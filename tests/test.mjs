@@ -26963,15 +26963,15 @@ test('#1469 an un-roled column of numbers sorts as numbers, and agrees with Calc
   assert.deepEqual(col(blanks, 1, 'asc'), ['3', '10', '']);
   assert.deepEqual(col(blanks, 1, 'desc'), ['10', '3', '']);
 
-  // cellNum is Calculate's reading: parseFloat, so "10 gold" is 10 (Calculate totals it as
-  // 10 too); blanks and null are nothing. #1693: a grouped or currency cell reads as the
-  // number it shows, as a property value does, not "1,000" as 1 and "$10" as nothing.
-  assert.deepEqual([c.cellNum('10'), c.cellNum('  10.5 '), c.cellNum('10 gold'), c.cellNum('-2')],
-    [10, 10.5, 10, -2]);
-  assert.deepEqual([c.cellNum('1,000'), c.cellNum('$10'), c.cellNum('$3,200.50'), c.cellNum('-$5'), c.cellNum('\u20ac7')],
+  // readNumber is Calculate's reading (#1733): strict, so "10 gold" is not a number (parseFloat
+  // read it as 10, and 10/12/2024 as 10 too); blanks and null are nothing. #1693: a grouped or
+  // currency cell reads as the number it shows, as a property value does.
+  assert.deepEqual([c.readNumber('10'), c.readNumber('  10.5 '), c.readNumber('10 gold'), c.readNumber('-2')],
+    [10, 10.5, null, -2]);
+  assert.deepEqual([c.readNumber('1,000'), c.readNumber('$10'), c.readNumber('$3,200.50'), c.readNumber('-$5'), c.readNumber('\u20ac7')],
     [1000, 10, 3200.5, -5, 7]);
-  assert.equal(c.cellNum('1,000'), c.propScalar('1,000'), 'one value, one number, cell or property');
-  assert.deepEqual([c.cellNum(''), c.cellNum('   '), c.cellNum(null), c.cellNum(undefined)],
+  assert.equal(c.readNumber('1,000'), c.propScalar('1,000'), 'one value, one number, cell or property');
+  assert.deepEqual([c.readNumber(''), c.readNumber('   '), c.readNumber(null), c.readNumber(undefined)],
     [null, null, null, null]);
   // and through both consumers: Calculate's total and Sort's order
   const sum = (md, f, r) => c.computeTable(c.parseTable(md), f)[r][1];
@@ -26982,15 +26982,15 @@ test('#1469 an un-roled column of numbers sorts as numbers, and agrees with Calc
   // #1672: an h:mm cell reads as decimal hours, as a property value does, not 1:15 as 1 (parseFloat
   // stops at the colon). A total over an all-duration range is written back h:mm, as the rollup pill
   // over the same values shows it; a mixed range, or a count, stays a plain number.
-  assert.deepEqual([c.cellNum('1:15'), c.cellNum('0:50'), c.cellNum('-0:30'), c.cellNum('1:00:36')], [1.25, 50 / 60, -0.5, 1.01]);
-  assert.equal(c.cellNum('1:15'), c.propScalar('1:15'), 'one value, one number, cell or property');
+  assert.deepEqual([c.readNumber('1:15'), c.readNumber('0:50'), c.readNumber('-0:30'), c.readNumber('1:00:36')], [1.25, 50 / 60, -0.5, 1.01]);
+  assert.equal(c.readNumber('1:15'), c.propScalar('1:15'), 'one value, one number, cell or property');
   const durs = '| item | dur |\n| --- | --- |\n| a | 1:15 |\n| b | 0:50 |\n| total | |';
   assert.equal(sum(durs, '@>$2=vsum(@2$2..@-1$2)', 3), '2:05', 'the shape Calculate writes');
   assert.equal(sum(durs, '@4$2=vmean(@2..@3)', 3), '1:02:30');
   assert.equal(sum(durs, '@4$2=vcount(@2..@3)', 3), '2', 'a count is a tally, not a duration');
   assert.equal(sum(durs, '@4$2=vsum(@2..@3)*2', 3), '4.16666666666667', 'arithmetic over a total is a plain number');
   assert.equal(sum('| item | dur |\n| --- | --- |\n| a | 1:15 |\n| b | 2 |\n| total | |', '@4$2=vsum(@2..@3)', 3), '3.25', 'mixed: a number');
-  assert.equal(c.cellNum('2:05'), c.cellNum('1:15') + c.cellNum('0:50'), 'the written total reads back as the sum');
+  assert.equal(c.readNumber('2:05'), c.readNumber('1:15') + c.readNumber('0:50'), 'the written total reads back as the sum');
   assert.deepEqual(col([['H', 'C'], ['a', '1:15'], ['b', '0:50'], ['c', '10:05']], 1, 'asc'), ['0:50', '1:15', '10:05']);
   // colIsNumeric: every non-empty cell must read, and an all-blank column is NOT numeric
   assert.equal(c.colIsNumeric(host(rows), 1, 4), true);
@@ -27000,16 +27000,13 @@ test('#1469 an un-roled column of numbers sorts as numbers, and agrees with Calc
 
   // CALL SITES — a tested core proves nothing about whether anything calls it right.
   // One numeric reading, two consumers: Calculate's literal() and Sort's gate.
-  assert.match(fnBody(_src, 'computeTable'), /const literal = \(r, c\) => cellNum\(/,
+  assert.match(fnBody(_src, 'computeTable'), /const literal = \(r, c\) => readNumber\(/,
     'Calculate reads cells through the shared rule, not a private copy');
   const so = fnBody(_src, 'mtSortOrder');
   assert.match(so, /const numericCol = !role && sortReading\(rows, col, role, lastDataRow\) === 'number'/,
     'Sort infers numeric ONLY when the user has set no role');
-  // #1706: h:mm first (a table view's cells are property values, read as hours); the rest is the shared rule
-  assert.match(so, /if \(numericCol\) return parseDuration\(v\) \?\? cellNum\(v\)/, 'and keys those cells with the shared rule');
-  // an explicit `number` role keeps Number(), because mtCellHtml FORMATS with Number():
-  // sort order and displayed value must agree about the same column
-  assert.match(so, /if \(role === 'number'\) \{ const n = Number\(v\)/);
+  // #1733: a `number` role and an inferred numeric column key cells with the one reader (h:mm as hours, #1706)
+  assert.match(so, /if \(role === 'number' \|\| numericCol\) return readNumber\(v\);/, 'and keys those cells with the shared rule');
   assert.match(fnBody(_src, 'mtCellHtml'), /role === 'number'\) \{\s*\n\s*const n = Number\(s\)/);
   // the sort door passes the roles through, so `role` is genuinely null on an un-roled base
   assert.match(fnBody(_src, 'mtSortBase'), /\(mtColRoles\(node\) \|\| \[\]\)\[colIdx\] \|\| null/);
@@ -32846,8 +32843,10 @@ test('#1666 h:mm inside a formula stays text, says why, and never touches the te
 
 test('#1666 census: every property-number reader takes a duration, the write-back one does not', () => {
   // the read-only family: each converts a property VALUE to a number for display, totals or checks
-  for (const [fn, needle] of [['propScalar', 'parseDuration(raw)'], ['nodePropVars', 'parseDuration(p.val)'],
-                              ['inferPropType', 'parseDuration(x)'], ['nudgeSumKey', 'parseDuration(p.val)']])
+  // #1733: through readNumber, which reads h:mm by construction (its own body calls parseDuration)
+  assert.ok(fnBody(NC, 'readNumber').includes('parseDuration(s)'), 'the core reads h:mm');
+  for (const [fn, needle] of [['propScalar', 'readNumber(raw0)'], ['nodePropVars', 'readNumber(p.val)'],
+                              ['inferPropType', 'readNumber(x)'], ['nudgeSumKey', 'readNumber(p.val)']])
     assert.ok(fnBody(NC, fn).includes(needle), `${fn} reads h:mm`);
   // the measured negative: the stat adjuster WRITES the number back, which would replace a typed 2:15 with 2.25
   assert.ok(!fnBody(NC, 'resolveStatTarget').includes('parseDuration'), 'a duration is deliberately not a stat');
@@ -32882,15 +32881,65 @@ test('#1706 search key:>N compares an h:mm property value as hours', () => {
   assert.equal(hits('dur:>1', 'soon'), false, 'a word never matches');
 });
 test('#1706 census: the sort key and the search compare read h:mm too', () => {
-  assert.ok(fnBody(NC, 'mtSortOrder').includes('parseDuration(v) ?? cellNum(v)'), 'inferred numeric sort');
-  assert.ok(between(NC, "if (term.kind === 'propnum')", "if (term.kind === 'prop')").includes('parseDuration('), 'search propnum arm');
-  // the ratchet: any function that turns a property VALUE into a number with Number()/parseFloat
-  // reads h:mm in the same body, so the next reader that forgets it fails here, not in a panel
-  const sites = nonEmpty([...NC.matchAll(/(?:parseFloat|Number)\((?:String\()?\w+\.val\b/g)]
-    .map(m => [...NC.slice(0, m.index).matchAll(/\nfunction (\w+)/g)].pop()[1]), 'property-value number readers');
-  assert.deepEqual([...new Set(sites)].filter(fn => !fnBody(NC, fn).includes('parseDuration(')), [], 'every reader takes a duration');
+  assert.ok(fnBody(NC, 'mtSortOrder').includes('if (role === \'number\' || numericCol) return readNumber(v);'), 'inferred numeric sort');
+  assert.ok(between(NC, "if (term.kind === 'propnum')", "if (term.kind === 'prop')").includes('readNumber(p.val)'), 'search propnum arm');
+  // the ratchet (#1733): no function turns a property VALUE into a number with Number()/parseFloat
+  // of its own; it asks readNumber, so the next reader cannot forget h:mm, 1,000 or $5. The
+  // prop-number-reader-ratchet mutant proves this can fail.
+  const sites = [...NC.matchAll(/\b(?:parseFloat|Number)\((?:String\()?\w+\.val\b/g)]
+    .map(m => [...NC.slice(0, m.index).matchAll(/\nfunction (\w+)/g)].pop()[1]);
+  assert.deepEqual([...new Set(sites)], [], 'every property-value number reader goes through readNumber');
 });
 
+// #1733/#1734: ONE table of awkward inputs and the number each reads as. Asserted for the core AND,
+// through it, for every value reader, so a reader that drifts from the core fails on the exact input.
+// null = not a number. Dates are deliberately not numbers (a slash date is not a fraction, #1699).
+const NUM_TABLE = [
+  ['1,000', 1000], ['$5', 5], ['1:15', 1.25], ['0:45', 0.75], ['-3', -3], ['1e-11', 1e-11], ['12%', 12],
+  ['10/12/2024', null], ['1.000,5', null], [' 7 ', 7], ['', null], ['abc', null], ['Infinity', null],
+  ['0x10', null], ['9'.repeat(400), null], ['12345678901234567890', 12345678901234567890],
+  ['-$5', -5], ['$3,200.50', 3200.5], ['+5', 5], ['.5', 0.5], ['1,2', null], ['10 gold', null],
+  ['2024-10-12', null], ['-0:30', -0.5], ['€7', 7], ['-', null], ['$', null], ['NaN', null], ['1e400', null],
+  ['5 %', 5], ['1:60', null], ['--5', null], ['1,000,000.25', 1000000.25], ['-.5', -0.5],
+];
+test('#1733 readNumber: the adversarial input table', () => {
+  for (const [raw, want] of NUM_TABLE) assert.equal(c.readNumber(raw), want, JSON.stringify(raw));
+  assert.deepEqual([c.readNumber(null), c.readNumber(undefined), c.readNumber('   ')], [null, null, null]);
+});
+test('#1733 every value reader reads the adversarial table as the core does', () => {
+  const near = (got, want, at) => assert.ok(Math.abs(got - want) <= Math.abs(want) * 1e-14, `${at}: ${got} vs ${want}`);
+  for (const [raw, want] of NUM_TABLE) {
+    const at = JSON.stringify(raw.length > 20 ? raw.slice(0, 20) + '...' : raw);
+    const pt = c.mkNode('p'); pt.props = [{ key: 'x', val: raw }];
+    // a property: totals (propScalar), formula variables (nodePropVars). A date adds its epoch-day on top.
+    const date = c.parseDueDate(raw.trim());
+    assert.equal(c.propScalar(raw), want ?? date, 'property ' + at);
+    assert.equal(c.nodePropVars(pt).x ?? null, want ?? date, 'formula variable ' + at);
+    // search key:>N: a reading matches its own value and nothing past it; no reading never matches
+    const hit = (op, num) => c.termMatchesNode({ neg: false, kind: 'propnum', key: 'x', op, num }, pt, [], {});
+    if (want === null) assert.equal(hit('>', -Infinity), false, 'search ' + at);
+    else assert.deepEqual([hit('>=', want), hit('>', want)], [true, false], 'search ' + at);
+    // Calculate: a cell counts iff it reads, and a reference to it is its number
+    const grid = c.parseTable(`| h |\n| --- |\n| ${raw} |\n| |`);
+    if (grid && grid.rows[1][0] === raw.trim()) {
+      assert.equal(c.computeTable(grid, '@3$1=vcount(@2..@2)')[2][0], want === null ? '0' : '1', 'Calculate count ' + at);
+      if (want !== null) near(Number(c.computeTable(grid, '@3$1=@2$1*1')[2][0]), want, 'Calculate ' + at);
+    }
+    // Sort: a `number` role keys the cell as its reading (nulls sink); the inferred gate agrees
+    const order = c.mtSortOrder(host([['H'], [raw], ['-1e300'], ['1e300']]), 0, 'asc', 'number', host([]), 3);
+    assert.deepEqual(host(order), want === null ? [2, 3, 1] : [2, 1, 3], 'Sort ' + at);
+    assert.equal(c.colIsNumeric(host([['H'], [raw]]), 0, 1), want !== null, 'Sort gate ' + at);
+    // a column of it is a number column, and import writes a value that reads back the same
+    if (want !== null) assert.equal(c.inferPropType([raw]), 'number', 'column type ' + at);
+    assert.equal(c.readNumber(c.importCellValue(raw)), want, 'import ' + at);
+    // and writes it bare (no sign of the $ or the commas), so any reader downstream sees a plain number
+    if (want !== null && c.parseDuration(raw) === null) assert.equal(Number(c.importCellValue(raw)), want, 'import writes ' + at);
+    // CSV export then import: the number survives, and a number is never defused as a formula
+    const back = c.importSplitRows(c.rowsToCsv([[raw, 'y']]), ',')[0][0];
+    assert.equal(c.readNumber(c.importCellValue(back)), want, 'CSV round trip ' + at);
+    if (want !== null) assert.ok(!c.csvCell(raw).replace(/^"/, '').startsWith("'"), 'CSV guard ' + at);
+  }
+});
 test('#809: aggHasSkippedValues flags non-empty non-numeric child values; a check errors, never passes', () => {
   const p = c.mkNode('Budget');
   const kid = (val) => { const n = c.mkNode('item'); n.props = [{ key: 'cost', val }]; return n; };
@@ -32916,7 +32965,9 @@ test('#1503 aggHasSkippedValues reads the SCOPE, so it agrees with auditAgg abou
   const tree = (kids) => { const p = c.mkNode('Parent'); p.children = kids; return p; };
 
   // a hole among the direct children: the reported case
-  assert.equal(c.aggHasSkippedValues(tree([kid('A', '1200'), kid('B', '\u00a3850')]), 'sum(cost)'), true);
+  assert.equal(c.aggHasSkippedValues(tree([kid('A', '1200'), kid('B', '850 GBP')]), 'sum(cost)'), true);
+  // #1733: a currency value is a number now (readNumber), so it totals instead of being a hole
+  assert.equal(c.aggHasSkippedValues(tree([kid('A', '1200'), kid('B', '\u00a3850')]), 'sum(cost)'), false);
   // #1503: and one THREE levels down under a subtree rollup. The old regex had no scope group and
   // the old walk read node.children only, so this matched nothing and reported clean -- silently
   // wrong in the case where the hole is hardest to see by eye.

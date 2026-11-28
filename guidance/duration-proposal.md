@@ -107,7 +107,7 @@ property parser already splits on the first colon, so `t: 1:15` was always store
 - **An h:mm query (`t:>1:00`).** Since #1706 the VALUE side of `key:>N` reads h:mm, so `t:>1`
   finds a point whose `t` is `1:30`. The number in the query is still decimal hours: `key:>N` is
   its own search grammar with its own UXP-20 decision, and extending it is a separate change.
-- **Markdown/base table cells.** Shipped in #1672: `cellNum` (Calculate and Sort) reads `1:15` as
+- **Markdown/base table cells.** Shipped in #1672: the base-cell reader (Calculate and Sort; `readNumber` since #1733) reads `1:15` as
   1.25 hours before its `parseFloat`, which had read it as `1`. A base cell's text is stored, so
   the write-back was its own call: a lone `vsum`/`vmean`/`vmin`/`vmax`/`vmedian` over a range whose
   every literal is h:mm is written `2:05`, as the rollup pill over the same values shows it, and it
