@@ -215,6 +215,7 @@ export function loadCores() {
     'nearestDistances', 'relaxSeparation', 'tapRadius',   // UXP-243: tap-target floor for graph nodes
     'markdownToPoints',   // #1265 v1: Markdown import (the inverse of toMarkdown)
     'importCellValue', 'importKeyName', 'importSplitRow', 'importSplitRows', 'sniffDelimited', 'tableToPoints',   // #1296: spreadsheet paste → props
+    'readNumber',                                 // #1733: the one numeric reader every value reader goes through
     'csvCell', 'rowsToCsv', 'sectionToCsvRows', 'propFormulaValue',   // #1310: CSV export (the OUT mirror; inverse of importSplitRow)
     'markdownVaultToPoints', 'resolveWikilinks',   // #1265 PR 2: multi-file vault import + wikilink resolution
     'builderPaneKind',   // UXP-336: what a builder row's pane shows, and so what applying it does
@@ -363,7 +364,7 @@ export function loadCores() {
     'remapColIndex','reindexTblfmCols','remapNodeColumns','extractTblfm','stripTblfm', // column-op integrity
     'mtSortRows','mtSortOrder','parseQBaseSort','qbaseNextSort','qbaseAriaSort','qbaseArrowTarget', // SV-1/SV-2 sorting, slice 2 header door
     'effectiveAlign',   // #1475: the alignment a base cell actually gets (menu + renderer share it)
-    'cellNum','colIsNumeric','sortReading','sortReadingCopy','capFirst',   // #1469: the one numeric reading Calculate and Sort share, and what it is called
+    'colIsNumeric','sortReading','sortReadingCopy','capFirst',   // #1469: the one numeric reading Calculate and Sort share, and what it is called
 
     'toggleSavedSearch','isSavedSearch',
     'tallyMarkers','progressCount','formatProgressCookie','countHiddenDone',

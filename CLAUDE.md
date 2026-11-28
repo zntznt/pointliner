@@ -116,6 +116,7 @@ User-facing copy says **"point"** and **"pill"** (code keeps `node`/`artifact`).
 | Single-file reassurance + scaling legibility | `guidance/single-file-reassurance-proposal.md` | Shipped |
 | Snippet / pattern palette (using `{…}` at speed) | `guidance/snippet-palette-proposal.md` | Shipped |
 | h:mm durations (read as hours, shown as h:mm) | `guidance/duration-proposal.md` | Shipped |
+| One numeric reader for every value (cells, properties, search, import, CSV) | `guidance/numeric-reader-proposal.md` | Slice 1 shipped |
 
 ## Working notes
 

@@ -3816,7 +3816,7 @@ test('#1503 a partial total says so, and a correct one is left alone', { skip: s
         hasPencil: !!pill?.querySelector('.math-edit'),
       };
     };
-    const HOLE = [['Cabinets', '1200'], ['Worktop', '£850'], ['Install', '600']];
+    const HOLE = [['Cabinets', '1200'], ['Worktop', 'about 850'], ['Install', '600']];
     const ALL  = [['Cabinets', '1200'], ['Worktop', '850'], ['Install', '600']];
     return {
       hole: build('sum(cost)', HOLE),
@@ -3825,7 +3825,7 @@ test('#1503 a partial total says so, and a correct one is left alone', { skip: s
       // a real hole AND an ordinary no-cost point together: the mark must count only the hole.
       // Without this case the count is unobservable -- auditAgg's `missing` mixes both reasons, and
       // a cue that counted them all would overstate on almost every real rollup.
-      mixed: build('sum(cost)', [['Cabinets', '1200'], ['Worktop', '£850'], ['Notes', null]]),
+      mixed: build('sum(cost)', [['Cabinets', '1200'], ['Worktop', 'about 850'], ['Notes', null]]),
       deep: build('sum(cost, subtree)', [['Cabinets', '1200'], ['Install', '600']], true),
     };
   });
