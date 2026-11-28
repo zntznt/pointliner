@@ -565,7 +565,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `arityPhrase` — #1169: name the function and a shape that works, in the #1159 house style ("name the fix, not
 - `unknownUnitPhrase` — A human phrase for a mathErrorReason code, so the math dialog, the check dialog,
 - `mathReasonPhrase`
-- `colIsNumeric` — What a base cell reads as a number when NO column role is set (#1469) is readNumber (#1733): one
+- `colIsNumeric` — Does EVERY non-empty cell in this column read as a number? The gate Sort gates its
 - `computeTable` — Apply TBLFM formulas to a table model, returning a new rows grid with every
 - `TBLFM_LINE_RE` — Split a table node's text into the grid portion and its trailing `#+TBLFM:` recipe.
 - `extractTblfm`

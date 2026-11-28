@@ -10002,10 +10002,6 @@ function mathReasonPhrase(why, expr) {
        : '';
 }
 
-// What a base cell reads as a number when NO column role is set (#1469) is readNumber (#1733): one
-// rule for Calculate and Sort, and the same one a property value, a search and an import read, so
-// "1,000" or "$5" or "1:15" is one number wherever it is written. Strict: "10 gold" and "10/12/2024"
-// are not numbers (parseFloat read them as 10).
 // Does EVERY non-empty cell in this column read as a number? The gate Sort gates its
 // numeric comparison on. Deliberately all-or-nothing: one word in the column and the
 // whole column sorts as text, where alphabetical is the defensible answer.
