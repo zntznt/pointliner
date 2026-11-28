@@ -23982,6 +23982,100 @@ test('#1700 delimited import: quoted multi-line cells, a } in a value, and two l
   assert.equal(c.tableToPoints(csv, ',').points[0].children[0].text, 'Sink {prop notes: two lines,\nand a "quote"}', 'the export round-trips');
 });
 
+// #1734: adversarial input tables, one per pure core. Each row is an INPUT a person will type next to
+// the feature (a variable named like a constant, a NaN condition, a d1, a quoted multi-line cell, a
+// nested fence), with the expected reading, run as a table so a new awkward input is one line. The
+// shapes that still break are filed (see each table's comment), not pinned here as correct.
+const MATH_TABLE = [
+  // [expression, variables, value]   null = no value (the pill shows its #ERR reason)
+  ['2+3*4', {}, 14], ['-2^2', {}, 4],                      // #759: the spreadsheet convention, by design
+  ['e*2', { e: 5 }, 10], ['pi + 1', { pi: 3 }, 4], ['tau', { tau: 1 }, 1], ['today', { today: 7 }, 7],   // #1695
+  ['e1*2', { e1: 3 }, 6], ['2e1', {}, 20], ['e1', {}, null], ['1e-11*1', {}, 1e-11],
+  ['if(log(-1), 10, 20)', {}, null], ['sqrt(-1) ? 1 : 2', {}, null], ['if(1, 10, sqrt(-1))', {}, 10],   // #1696
+  ['0/0', {}, null], ['1/0', {}, Infinity], ['1e308*10', {}, Infinity],   // non-finite: the pill labels it
+  ['x', { x: 'abc' }, null], ['x', { x: NaN }, null], ['x + 1', {}, null],
+  ['', {}, null], ['(', {}, null], ['1+', {}, null], ['((1))', {}, 1], ['('.repeat(5000) + '1' + ')'.repeat(5000), {}, null],
+  ['1,000', {}, null], ['1:30', {}, null], ['10/12/2024', {}, 10 / 12 / 2024], ['2**3', {}, null],
+  ['5%3', {}, 2], ['2^-1', {}, 0.5], ['1/3*3', {}, 1], ['abs(-3)', {}, 3], ['max(1)', {}, null], ['min()', {}, null],
+  ['9007199254740993', {}, 9007199254740992],
+  // not here until settled: round(-2.5) is -2, a spreadsheet's -3 (#1741)
+];
+test('#1734 evalMath: the adversarial input table', () => {
+  for (const [expr, vars, want] of MATH_TABLE)
+    assert.equal(c.evalMath(expr, vars), want, `${JSON.stringify(expr.slice(0, 30))} with ${JSON.stringify(vars)}`);
+});
+test('#1734 evalMath: a shown result reads back as the number it shows', () => {
+  // the display round trip: what formatMathResult writes, evalMath reads to the same 8 significant figures
+  for (const v of [1e-11, 3e-11, -1e-7, 0.1 + 0.2, 1 / 3, -0.5, 1234567.89, 123456789012, 1e21, 2.5e-300, 1e300]) {
+    const back = c.evalMath(c.formatMathResult(v));
+    assert.ok(Math.abs(back - v) <= Math.abs(v) * 1e-7, `${v} shows as ${c.formatMathResult(v)} and reads back as ${back}`);
+  }
+});
+
+const DICE_TABLE = [
+  // [notation, lowest total, highest total]   null = refused (the brace gets the .brace-attempt cue)
+  ['1d1', 1, 1], ['1d1!', null], ['999d1!', null], ['0d6', null], ['1d0', null], ['1d-6', null],   // #1697
+  ['d6', 1, 6], ['2d6+3', 5, 15], ['1d6 + 1', 2, 7], ['2d6+1d4', 3, 16], ['-1d6', -6, -1], ['1d100', 1, 100],
+  ['4d6kh3', 3, 18], ['3d6kl1', 1, 6], ['3d6kh5', null], ['4d6r1', 4, 24], ['4d6r6', null], ['4d6!r1', null],
+  ['1dF', -1, 1], ['4dF+1', -3, 5], ['100d6', 100, 600], ['1000000d6', null], ['2d6*2', null], ['d%', null],
+  ['1d2!', 1, Infinity], ['10d6!', 10, Infinity],   // exploding: only the floor is fixed
+];
+test('#1734 parseDice + rollParsed: the adversarial input table', () => {
+  const total = (p, r) => { c.seedSequence([r]); try { return c.rollParsed(p).total; } finally { c.resetRandom(); } };
+  for (const [d, lo, hi] of DICE_TABLE) {
+    const p = c.parseDice(d);
+    if (lo === null) { assert.equal(p, null, `${d} is refused`); continue; }
+    assert.ok(p, `${d} parses`);
+    const ends = [total(p, 0), hi === Infinity ? lo : total(p, 0.9999999)];
+    assert.deepEqual(ends.sort((a, b) => a - b), [lo, hi === Infinity ? lo : hi], `${d}: every die low, then every die high`);
+    // and any roll lands inside those ends (a seeded spread, not the live RNG)
+    const seq = Array.from({ length: 97 }, (_, i) => (i * 0.6180339887) % 1);
+    c.seedSequence(seq);
+    try { for (let i = 0; i < 20; i++) { const t = c.rollParsed(p).total; assert.ok(t >= lo && t <= hi, `${d} rolled ${t}`); } }
+    finally { c.resetRandom(); }
+  }
+});
+
+const CSV_TABLE = [
+  // [a cell value, what the export reads back as]   import trims a cell and reads CRLF as a newline;
+  // the formula guard (#1699) leaves its leading ' on purpose, so a shared sheet never runs it
+  ['plain', 'plain'], [' 7 ', '7'], ['a,b', 'a,b'], ['say "hi"', 'say "hi"'], ['"quoted"', '"quoted"'],
+  ['line1\nline2', 'line1\nline2'], ['line1\r\nline2', 'line1\nline2'], ['a\n\nb', 'a\n\nb'],   // #1700
+  ['5" pipe', '5" pipe'], [',', ','], ['"', '"'], ['""', '""'], ['trailing,', 'trailing,'], ['x}y', 'x}y'],
+  ['', ''], ['café ☕', 'café ☕'], ['a\tb', 'a\tb'], ['-5', '-5'], ['+3', '+3'], ['1:15', '1:15'],
+  ['=HYPERLINK("x")', '\'=HYPERLINK("x")'], ['=1+1', "'=1+1"], ['@sum', "'@sum"], ['\ttab', "'\ttab"],
+];
+test('#1734 CSV: the adversarial input table survives an export then an import', () => {
+  for (const [v, want] of CSV_TABLE) {
+    const csv = c.rowsToCsv([['name', 'v', 'n'], ['r', v, '1']]);
+    assert.equal(c.sniffDelimited(csv), ',', `the export of ${JSON.stringify(v)} sniffs as a table`);
+    assert.deepEqual(host(c.importSplitRows(csv, ',')), [['name', 'v', 'n'], ['r', want, '1']], JSON.stringify(v));
+  }
+});
+
+// Still broken, so not in the table below until fixed: a 4-backtick or ~~~ fence (#1738), an empty
+// point (#1739), and a note with list-shaped lines (#1740). A top-level heading keeps the bullets
+// that follow it: a heading OPENS a section, by design (markdown-import-proposal.md).
+const MD_TABLE = [
+  ['code with a blank line', N => [N('```\na\n\nb\n```', 'code')]],
+  ['code under a deep bullet keeps its own indent', N => [N('A', 'ul', [N('B', 'ul', [N('```\n  indented\n```', 'code')])])]],
+  ['code under a heading', N => [N('## H', 'h2', [N('```\nx\n```', 'code')])]],
+  ['five levels deep', N => [N('1', 'ul', [N('2', 'ul', [N('3', 'ul', [N('4', 'ul', [N('5', 'ul')])])])])]],
+  ['text that looks like markup stays text', N => ['#tag here', '1. not a list', '- dash', 'a | b', '*not em*', '+ plus', 'a\\b', '<b>x</b>'].map(t => N(t, 'ul'))],
+  ['a heading whose text starts with a number', N => [N('## 1. Intro', 'h2')]],
+  ['a property value with a colon', N => [N('T', 'ul', [], { props: [{ key: 'url', val: 'http://a:b' }] })]],
+  ['a quote', N => [N('> q', 'quote')]],
+];
+test('#1734 Markdown: the adversarial input table round-trips', () => {
+  const N = (t, ty, kids = [], extra = {}) => Object.assign(c.mkNode(t, ty), { children: kids }, extra);
+  const full = (ns) => ns.map(n => ({ text: n.text, type: n.type, note: n.note || '', props: (n.props || []).map(p => p.key + '=' + p.val), kids: full(n.children || []) }));
+  const trip = (kids) => c.markdownToPoints(c.toMarkdown(Object.assign(c.mkRoot(), { children: kids, footnotes: [] }))).points;
+  for (const [name, make] of MD_TABLE) {
+    const kids = make(N);
+    assert.equal(JSON.stringify(full(trip(kids))), JSON.stringify(full(kids)), name);
+  }
+});
+
 test('#1324 pasting a spreadsheet into the OUTLINE runs the same conversion (not just the Import dialog)', () => {
   // handlePaste sniffs a delimited paste and converts it to the table-of-points, promotes the {prop} tokens,
   // and tells the user with an undoable toast. Before, this ran ONLY inside the Import dialog, so a paste
