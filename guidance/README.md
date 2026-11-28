@@ -135,6 +135,7 @@ have shipped in full and are retained as design rationale); a **ledger/reference
 | `single-file-reassurance-proposal.md` | SHIPPED (2026-08) — the single-file anxiety (fear of loss + scaling legibility); #1268 |
 | `snippet-palette-proposal.md` | SHIPPED (2026-08) — a palette for USING `{…}` at speed, where guided authoring solved authoring it; #1267 |
 | `duration-proposal.md` | SHIPPED (2026-11): h:mm property values read as decimal hours, an h:mm display format, the three product calls with the standard behind each; #1666 |
+| `numeric-reader-proposal.md` | SLICE 1 SHIPPED (2026-11): `readNumber`, the one reader every value number goes through, its survey, contract and adversarial input table; #1733 |
 
 **Ledgers & references:**
 
