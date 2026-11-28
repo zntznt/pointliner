@@ -4563,6 +4563,22 @@ function parseDuration(raw) {
   const h = Number(m[2]) + Number(m[3]) / 60 + Number(m[4] || 0) / 3600;
   return m[1] ? -h : h;
 }
+// #1733: THE answer to "is this text a number, and which number", for every value reader (base cells
+// for Calculate and Sort, properties, search key:>N, import, the CSV guard), so they agree by
+// construction. It only unifies shapes the app already accepted somewhere: a plain decimal (Number()'s
+// grammar, minus hex/binary/octal and Infinity), strict thousands grouping (1,000; never 1,2 or the
+// European 1.000,5), a leading $ EUR GBP or YEN sign, a trailing % read as its number (45% is 45, as
+// import always read it), and an h:mm duration as hours (parseDuration). Dates are not numbers here;
+// a reader that wants a date's epoch-day asks parseDueDate after this. Pure; null when not a number.
+function readNumber(raw) {
+  const s = String(raw ?? '').trim();
+  const d = parseDuration(s);
+  if (d !== null) return d;
+  const m = /^([-+]?)[$€£¥]?\s*(\d{1,3}(?:,\d{3})+(?:\.\d+)?|(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)\s*%?$/i.exec(s);
+  if (!m) return null;
+  const n = Number(m[1] + m[2].replace(/,/g, ''));
+  return Number.isFinite(n) ? n : null;   // a 400-digit string overflows to Infinity, which is not a reading
+}
 // The display half: decimal hours as h:mm, with :ss only when the value has seconds once rounded to
 // the second (so 1:15 + 0:50 reads 2:05, never 2:04:59). Hours unpadded, as Intl.DurationFormat's
 // digital style. Pure.
@@ -4583,17 +4599,10 @@ function rollupFmt(node, expr, fmt) {
     .filter(p => p && String(p.val ?? '').trim() !== '');
   return vals.length && vals.every(p => parseDuration(p.val) !== null) ? { time: true } : fmt;
 }
-// A non-formula property value as a number: plain, thousands-grouped, an h:mm duration (hours) or a
-// date (epoch-day). null otherwise.
+// A non-formula property value as a number: readNumber's reading (#1733), else a date-shaped value
+// as its epoch-day, so a date column aggregates (strict). Number first, so "5" stays 5. null otherwise.
 function propScalar(raw0) {
-  if (!raw0) return null;                           // blank value is not a number (Number('')===0 would miscount)
-  // #809 (agent-review, UXP-203): accept locale thousands-separators ("3,000" = 3000) —
-  // strictly grouped only, so "1,2" stays non-numeric. A formatted cost silently dropping
-  // out of a budget sum flipped a failing check back to a green pass.
-  const raw = /^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(raw0) ? raw0.replace(/,/g, '') : raw0;
-  const n = Number(raw);
-  if (Number.isFinite(n)) return n;                 // numeric first, so "5" stays 5 (not a date)
-  return parseDuration(raw) ?? parseDueDate(raw);   // #1666: 1:15 is 1.25 hours; else a date-shaped value aggregates as its epoch-day (strict)
+  return readNumber(raw0) ?? parseDueDate(String(raw0 ?? '').trim());
 }
 // #1656 (the #1317 follow-up): the row's own properties as formula variables, so `cost: gal * ppg`
 // computes from the same row's gal and ppg. Plain values first, then formulas in passes, so a chain
@@ -4943,7 +4952,7 @@ function hasRollupFor(node, key) {
 function nudgeSumKey(node, siblings, key, parent) {
   const k = String(key || '').trim().toLowerCase();
   if (!k || DATE_KEYS.has(k) || k === CHECK_KEY || k === REPEAT_KEY || k === ALIAS_KEY) return null;   // reserved keys aren't user rollups
-  const num = (n) => { const p = (n?.props || []).find(x => (x.key || '').trim().toLowerCase() === k); if (!p) return null; return Number.isFinite(Number(String(p.val).trim())) ? Number(p.val) : parseDuration(p.val); };   // #1666: a duration column earns the tip too
+  const num = (n) => { const p = (n?.props || []).find(x => (x.key || '').trim().toLowerCase() === k); if (!p) return null; return readNumber(p.val); };   // #1666: a duration column earns the tip too
   if (num(node) == null) return null;                                  // the edited point's value isn't numeric
   // is there ANOTHER point with the same numeric key nearby (a sibling, or a child of the node)?
   const others = (siblings || []).filter(s => s !== node);
@@ -5780,9 +5789,9 @@ function nodePropVars(node) {
   for (const p of (node?.props || [])) {
     const k = (p.key || '').trim().toLowerCase();
     if (!k || k === CHECK_KEY || k === ALIAS_KEY || k === REPEAT_KEY || TIMESTAMP_KEYS.has(k)) continue;
-    const n = DATE_KEYS.has(k) ? NaN : Number(String(p.val).trim());
-    // #1666: an h:mm value is hours (drive: 11:15 fails drive <= 11); never on a date key
-    const v = Number.isFinite(n) ? n : (DATE_KEYS.has(k) ? null : parseDuration(p.val)) ?? parseDueDate(String(p.val ?? ''));
+    // #1733: readNumber, so 1,000 and $5 compute as they total, and an h:mm value is hours (#1666:
+    // drive: 11:15 fails drive <= 11); never on a date key, where only the date reading applies
+    const v = (DATE_KEYS.has(k) ? null : readNumber(p.val)) ?? parseDueDate(String(p.val ?? '').trim());
     if (v !== null && Number.isFinite(v)) out[k] = v;
   }
   return out;
@@ -9993,22 +10002,10 @@ function mathReasonPhrase(why, expr) {
        : '';
 }
 
-// What a base cell reads as a number when NO column role is set (#1469) — one rule, two
-// consumers: Calculate (which has always parsed cells this way) and Sort (which had no
-// numeric reading at all, so the same column summed to 212 and ordered 10, 100, 3, 99 —
-// two commands in one menu with two answers about what the column IS). Returns a number,
-// or null when the cell holds none. parseFloat and isNaN, as computeTable always read cells.
-// #1693: a grouped or currency cell ("1,000", "$5") is first reduced the way an imported
-// cell is, so it reads as the number it shows, as propScalar reads the same value as a
-// property. parseFloat alone read "1,000" as 1 and "$5" as nothing: silent wrong totals.
-function cellNum(raw) {
-  const s = (raw == null ? '' : String(raw)).trim();
-  if (s === '') return null;
-  const d = parseDuration(s);   // #1672: 1:15 is 1.25 hours, as a property value reads; parseFloat stopped at the colon
-  if (d !== null) return d;
-  const n = parseFloat(importCellValue(s));
-  return isNaN(n) ? null : n;   // isNaN, not isFinite: Calculate's exact reading
-}
+// What a base cell reads as a number when NO column role is set (#1469) is readNumber (#1733): one
+// rule for Calculate and Sort, and the same one a property value, a search and an import read, so
+// "1,000" or "$5" or "1:15" is one number wherever it is written. Strict: "10 gold" and "10/12/2024"
+// are not numbers (parseFloat read them as 10).
 // Does EVERY non-empty cell in this column read as a number? The gate Sort gates its
 // numeric comparison on. Deliberately all-or-nothing: one word in the column and the
 // whole column sorts as text, where alphabetical is the defensible answer.
@@ -10017,7 +10014,7 @@ function colIsNumeric(rows, col, lastDataRow) {
   for (let i = 1; i <= lastDataRow; i++) {
     const v = (rows[i] || [])[col];
     if ((v == null ? '' : String(v)).trim() === '') continue;
-    if (cellNum(v) === null) return false;
+    if (readNumber(v) === null) return false;
     seen++;
   }
   return seen > 0;
@@ -10054,7 +10051,7 @@ function computeTable(model, tblfm, vars = {}) {
   const ERR_OWN = Object.create(null);
   const ERR_UP  = Object.create(null);
   const isErrCell = v => v === ERR_OWN || v === ERR_UP;
-  const literal = (r, c) => cellNum(rows[r] && rows[r][c]);   // #1469: shared with Sort
+  const literal = (r, c) => readNumber(rows[r] && rows[r][c]);   // #1469: shared with Sort
   function valueAt(r, c) {
     if (r < 0 || c < 0 || r >= nrows || c >= ncols) return null;
     const key = r + ',' + c;
@@ -13814,12 +13811,9 @@ function mtSortOrder(rows, col, dir, role, seqs, lastDataRow) {
   const keyOf = raw => {
     const v = String(raw ?? '').trim();
     if (!v) return null;
-    // An explicit `number` role keeps Number(), because that is what mtCellHtml's number
-    // branch formats with — sort and display must agree about the SAME column. The inferred
-    // path keeps Calculate's parseFloat, because with no role there is no numeric display
-    // to agree with, and Calculate is the command it was disagreeing with.
-    if (role === 'number') { const n = Number(v); return Number.isFinite(n) ? n : null; }
-    if (numericCol) return parseDuration(v) ?? cellNum(v);   // #1706: a 1:30 property value sorts as 1.5 hours, as its total reads it
+    // #1733: a `number` role and an inferred numeric column key cells with the one reader Calculate
+    // totals with, so "$5" sorts as 5 and 1:30 as 1.5 hours (#1706). The display keeps the text.
+    if (role === 'number' || numericCol) return readNumber(v);
     if (role === 'date') return parseDueDate(v);
     if (role === 'status') { const i = seqOrder.get(v.toUpperCase()); return i === undefined ? null : i; }
     return v.toLowerCase();
@@ -19829,8 +19823,8 @@ function termMatchesNode(term, node, seqs, vars, links,
     // to due:/start:, so a date string is deliberately not numeric here.
     return (node.props || []).some(p => {
       if (p.key.toLowerCase() !== term.key) return false;
-      const v = String(p.val).trim(), n = parseDuration(v) ?? Number(v);   // #1706: 1:30 compares as 1.5 hours
-      if (!Number.isFinite(n)) return false;
+      const n = readNumber(p.val);   // #1733: 1,000, $5 and 1:30 (#1706) compare as they total; a blank is not 0
+      if (n === null) return false;
       switch (term.op) {
         case '>':  return n >  term.num;
         case '<':  return n <  term.num;
@@ -39715,8 +39709,8 @@ function resolveWikilinks(text, nameToId) {
 // else is kept as trimmed text. The regex gate is strict so "3 apples" or "v2" stay text, not 3 / 2.
 function importCellValue(v) {
   const s = String(v == null ? '' : v).trim().replace(/^"(.*)"$/s, '$1').trim();
-  if (/^[-+]?[$€£¥]?\s*(\d{1,3}(,\d{3})+|\d+)(\.\d+)?\s*%?$/.test(s)) return s.replace(/[^\d.\-]/g, '');
-  return s;
+  // #1733: the shapes readNumber reads, minus a duration (1:15 stays as written, and reads as hours)
+  return readNumber(s) !== null && parseDuration(s) === null ? s.replace(/[^\d.eE-]/g, '') : s;
 }
 // A header cell → a property key the engine can reference (evalMath idents are [a-z0-9_], and
 // sum(key) must resolve). "Unit Cost" → "unit_cost", "Cost ($)" → "cost". Empty → ''.
@@ -39810,7 +39804,7 @@ function csvCell(v) {
   let s = String(v == null ? '' : v);
   // #1699: OWASP CSV injection guard. A cell a spreadsheet would read as a formula gets a leading ',
   // so a shared document's `=HYPERLINK(...)` title stays text. A plain number (-5, +3) is left alone.
-  if (/^[=+\-@\t\r]/.test(s) && !Number.isFinite(Number(s))) s = "'" + s;
+  if (/^[=+\-@\t\r]/.test(s) && readNumber(s) === null) s = "'" + s;   // #1733: a number is one as the app reads it
   return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;   // quote + double-up, like sheet CSV
 }
 function rowsToCsv(rows) {
@@ -47208,7 +47202,7 @@ function inferPropType(vals) {
   const v = (vals || []).map(x => String(x == null ? '' : x).trim()).filter(x => x !== '');
   if (!v.length) return 'text';
   if (v.every(x => ROW_ISODATE_RE.test(x))) return 'date';
-  if (v.every(x => isFinite(Number(x)) || parseDuration(x) !== null || propExprValue(x) !== null)) return 'number';   // #1317: a formula column ("60*3.50") is numeric; #1666: so is an h:mm one
+  if (v.every(x => readNumber(x) !== null || propExprValue(x) !== null)) return 'number';   // #1317: a formula column ("60*3.50") is numeric; #1666: so is an h:mm one
   return 'text';
 }
 // Keys that are never a USER COLUMN, so they can neither become one nor make a row look like data.
