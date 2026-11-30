@@ -24047,7 +24047,24 @@ const MD_TABLE = [
   ['a heading whose text starts with a number', N => [N('## 1. Intro', 'h2')]],
   ['a property value with a colon', N => [N('T', 'ul', [], { props: [{ key: 'url', val: 'http://a:b' }] })]],
   ['a quote', N => [N('> q', 'quote')]],
+  ['a note with list-shaped lines (#1740)', N => [N('P', 'ul', [], { note: '- a\n- b' })]],
+  ['a note shaped like every other block (#1740)', N => [N('P', 'ul', [], { note: '> q\n# h\n1. x\n---\n```\n[^1]: f\n  - in\n\\x\n[k: v]' })]],
 ];
+test('#1740 note lines shaped like structure escape on export and unescape exactly on import', () => {
+  for (const l of ['- a', '* a', '+ a', '1. a', '2) a', '# h', '> q', '>', '```js', '~~~', '---', '***', '[^1]: f', '[k: v]', '\\x', '  - in']) {
+    const out = c.mdNoteLineOut(l);
+    assert.notEqual(out, l, 'escaped: ' + l);
+    assert.equal(c.mdNoteLineIn(out), l, 'round-trips: ' + l);
+  }
+  for (const l of ['plain', '-dash', '#tag', '[link](x)', '1.5 kg', '']) assert.equal(c.mdNoteLineOut(l), l, 'left alone: ' + l);
+  assert.equal(c.mdNoteLineOut('12. a'), '12\\. a', 'an ordered marker escapes its dot: CommonMark escapes punctuation, never a digit');
+  assert.equal(c.mdNoteLineOut('- a'), '\\- a', 'a bullet escapes its marker');
+  // a foreign file's own escapes are not ours to strip
+  for (const l of ['\\*not em*', '\\#tag']) assert.equal(c.mdNoteLineIn(l), l, 'foreign escape kept: ' + l);
+  assert.ok(fnBody(_src, 'toMarkdown').includes('mdNoteLineOut(l)'), 'the export calls the escape');
+  assert.ok(fnBody(_src, 'markdownToPoints').includes('mdNoteLineIn(raw.slice(tail.ind + 2))'), 'the import calls the unescape');
+});
+
 test('#1734 Markdown: the adversarial input table round-trips', () => {
   const N = (t, ty, kids = [], extra = {}) => Object.assign(c.mkNode(t, ty), { children: kids }, extra);
   const full = (ns) => ns.map(n => ({ text: n.text, type: n.type, note: n.note || '', props: (n.props || []).map(p => p.key + '=' + p.val), kids: full(n.children || []) }));

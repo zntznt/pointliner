@@ -214,6 +214,7 @@ export function loadCores() {
     'brokenNodeMessage',   // UXP-242: what a broken graph node says when activated
     'nearestDistances', 'relaxSeparation', 'tapRadius',   // UXP-243: tap-target floor for graph nodes
     'markdownToPoints',   // #1265 v1: Markdown import (the inverse of toMarkdown)
+    'mdNoteLineOut', 'mdNoteLineIn',   // #1740: note-line escape pair for the Markdown round trip
     'importCellValue', 'importKeyName', 'importSplitRow', 'importSplitRows', 'sniffDelimited', 'tableToPoints',   // #1296: spreadsheet paste → props
     'readNumber',                                 // #1733: the one numeric reader every value reader goes through
     'csvCell', 'rowsToCsv', 'sectionToCsvRows', 'propFormulaValue',   // #1310: CSV export (the OUT mirror; inverse of importSplitRow)
