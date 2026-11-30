@@ -18,6 +18,15 @@
   ],
   "mutants": [
     {
+      "id": "opml-sibling-index-as-depth",
+      "suite": "unit",
+      "why": "passing po directly to map uses the top-level sibling index as nesting depth",
+      "file": "index.html",
+      "find": "Array.from(body.children).filter(c=>c.tagName==='outline').map(c=>po(c, 0))",
+      "replace": "Array.from(body.children).filter(c=>c.tagName==='outline').map(po)",
+      "kills": "#1746 OPML parsing starts each top-level outline at depth zero"
+    },
+    {
       "id": "base-export-frozen-grid",
       "suite": "unit",
       "why": "a query base exports its frozen grid; exporting node.text again writes the whitespace-only line the existence guard must catch",
