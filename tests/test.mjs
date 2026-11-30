@@ -1829,15 +1829,8 @@ test('#1440 a view-only autosave tick does not rewrite the document file', () =>
     'the folder write must be gated on `dirty` — an agenda filter or a Gantt drag changes no point ' +
     'text, and rewriting the file anyway churns its mtime, wakes folder sync, and re-anchors the ' +
     'staleness guard');
-  // Gated at the CALL SITE only. flushWorkspaceFile's other callers are deliberate unconditional
-  // writes, and pushing the gate inside would silently break all three.
-  const fn = fnBody(_src, 'flushWorkspaceFile');
-  assert.ok(!/^\s*if \(!dirty\) return;/m.test(fn),
-    'flushWorkspaceFile itself must stay ungated: the reconcile "keep mine" overwrite and the docId ' +
-    're-stamp call it directly and must still write');
-  // And the deliberate callers are still there to be broken.
-  assert.ok(nonEmpty(_src.match(/flushWorkspaceFile\(\)/g) || [], 'flushWorkspaceFile callers').length >= 4,
-    'the reconcile, docId-restamp, _wsPending and autosave callers must all survive');
+  assert.match(fnBody(_src, 'flushWorkspaceFile'), /return await writeCurrentWorkspaceFile\(\)/);
+  assert.match(fnBody(_src, 'reconcileDuplicateDocIds'), /await flushWorkspaceFile\(\)/);
 });
 
 // ── #1438 / UXP-329: the keyboard route to "add a row like these" ──────────────────────────────
@@ -11862,7 +11855,7 @@ test('§5 spine wiring: index generation + own-doc liveness + refresh-on-save (s
   assert.ok(roi.includes('workspaceIndex.gen = ++_wsIndexGen'), 'refreshOwnDocInIndex must stamp the generation too');
   assert.ok(roi.includes('own ? root : r'), 'the rebuild must fold the LIVE root in for the current doc');
   // refresh-on-save: the folder-write path folds the just-written doc back into the index
-  assert.ok(fnBody(_src, 'flushWorkspaceFile').includes('refreshOwnDocInIndex()'),
+  assert.ok(fnBody(_src, 'writeCurrentWorkspaceFile').includes('refreshOwnDocInIndex()'),
     'flushWorkspaceFile must call refreshOwnDocInIndex after a successful write');
   // own-doc liveness: the chokepoint serves the LIVE root for the current doc
   const wdr = fnBody(_src, 'wsDocRoot');
@@ -23274,27 +23267,16 @@ test('writeOutcome: the race replayed with a controlled write promise', async ()
 test('the serialize-await-markClean sites gate markClean on writeOutcome (src pins)', () => {
   assert.ok(/function markDirty\(\) \{\s*\n\s*dirty = true;\s*_editGen\+\+;/.test(_src),
     'markDirty is the single invalidation point: it bumps the edit generation');
-  const fl = fnBody(_src, 'flushWorkspaceFile');
+  const fl = fnBody(_src, 'writeCurrentWorkspaceFile');
   const cap = fl.indexOf('const gen0 = _editGen, doc0 = root.docId;');
   const ser = fl.indexOf('withFoldedActive(() => toOpml(root))');
-  const wr = fl.indexOf('await safeWriteOpml(workspaceDir, fileName, opml)');
+  const wr = fl.indexOf('await safeWriteOpml(dir, name, opml)');
   const dec = fl.indexOf('writeOutcome(gen0, _editGen, doc0, root.docId)');
-  assert.ok(cap !== -1 && cap < ser && ser < wr && wr < dec, 'flush captures the generation BEFORE serializing and decides AFTER the await');
-  assert.ok(/if \(outcome === 'clean'\) markClean\(\);/.test(fl), 'flush marks clean only on a clean outcome');
-  assert.ok(!/^\s*markClean\(\);/m.test(fl), 'no unconditional markClean left in the flush');
-  assert.ok(/if \(outcome === 'swapped'\) \{ _wsPending = false; return; \}/.test(fl), 'a swap during the write touches nothing of the new doc');
-  assert.ok(dec < fl.indexOf('await anchorWorkspaceFile()'), 'an edited (not swapped) write still re-anchors to OUR write, so the follow-up is not read as external');
-  const wh = fnBody(_src, 'writeH');
-  assert.equal(nonEmpty(wh.match(/writeOutcome\(gen0, _editGen, doc0, root\.docId\)/g) || [], 'writeH outcome checks').length, 2,
-    'both writeH arms (folder and single-file) decide after the await');
-  assert.ok(!/markClean\(\); await anchorWorkspaceFile\(\)/.test(wh) && !/await w\.close\(\); markClean\(\)/.test(wh),
-    'writeH has no unconditional markClean after an await');
-  // The pre-swap flushes cannot leave the edit to a later write: the swap discards root. They rewrite until no edit landed.
-  for (const name of ['switchWorkspaceDoc', 'newWorkspaceDoc']) {
-    const fn = fnBody(_src, name);
-    assert.ok(/do \{ gen0 = _editGen;[^\n]*await safeWriteOpml\([^\n]*\} while \(gen0 !== _editGen\);\s*markClean\(\);/.test(fn),
-      name + ' must rewrite the outgoing doc until no edit landed during its own write, then mark clean');
-  }
+  assert.ok(cap !== -1 && cap < ser && ser < wr && wr < dec);
+  assert.match(fl, /if \(outcome === 'clean'\) markClean\(\);/);
+  assert.match(fl, /await safeWriteOpml\(dir, name, opml\);\s*if \(!current\(\)\) return 'swapped';/);
+  assert.ok(dec < fl.indexOf('await anchorWorkspaceFile()'), 'an edit during a write still re-anchors it');
+  assert.match(fnBody(_src, 'writeH'), /await w\.close\(\);\s*if \(writeOutcome\(gen0, _editGen, doc0, root\.docId\) === 'clean'\) markClean\(\);/);
 });
 
 // ── boot keeps a newer local copy of a folder document: it must not look saved ────────────────
@@ -23326,23 +23308,25 @@ test('reopenWorkspaceDoc marks a kept, newer local copy dirty, after the anchor 
 // (the tab-switch data-loss regression: the debounced folder write was orphaned by the
 // swap, so recent edits to the doc you left never reached disk). Src pins — the FS path
 // isn't reachable from the vm sandbox.
-test('tab switch persists the outgoing folder-backed doc before adopting the new one (src pins)', () => {
-  // switchWorkspaceDoc: for a folder-backed dirty doc, cancel the debounce and write it,
-  // awaited, before adopting — NOT a discard prompt.
-  assert.ok(_src.includes('if (workspaceFile && dirty)'), 'switch must branch on folder-backed + dirty');
-  const sw = fnBody(_src, 'switchWorkspaceDoc');
-  assert.ok(sw.includes('clearTimeout(autosaveTimer)'), 'switch must cancel the pending debounce');
-  assert.ok(sw.includes('safeWriteOpml(workspaceDir, outName, outOpml)'), 'switch must write the outgoing file directly, awaited');
-  assert.ok(sw.includes('adoptDoc('), 'switch still adopts after the flush');
-  // adoptDoc cancels any pending timer so an orphaned one can't misfire against the new root.
+test('#1745 manual Save, Switch and New await the shared folder conflict check', () => {
+  assert.match(fnBody(_src, 'writeH'), /if \(workspaceDir && h === workspaceFile\) return await writeCurrentWorkspaceFile\(\{ explicit: true, creating \}\);/);
+  for (const name of ['switchWorkspaceDoc', 'newWorkspaceDoc']) {
+    const fn = fnBody(_src, name);
+    assert.match(fn, /if \(workspaceFile && dirty\) \{\s*try \{\s*if \(!await writeCurrentWorkspaceFile\(\{ explicit: true \}\)\) return/);
+    assert.doesNotMatch(fn, /safeWriteOpml\(/);
+  }
   const ad = fnBody(_src, 'adoptDoc');
-  assert.ok(ad.includes('clearTimeout(autosaveTimer)'), 'adoptDoc must cancel the pending autosave');
-  // newWorkspaceDoc gets the same flush-not-discard treatment for a folder-backed doc.
-  const nw = fnBody(_src, 'newWorkspaceDoc');
-  assert.ok(nw.includes('safeWriteOpml(workspaceDir, fileName'), 'newWorkspaceDoc must flush the outgoing folder doc');
-  // UXP-165: adoptDoc resets the snapshot throttle on a doc swap so the new doc gets a fresh window.
-  const ad2 = fnBody(_src, 'adoptDoc');
-  assert.ok(ad2.includes('_lastSnapshotAt = 0'), 'adoptDoc must reset the snapshot throttle on doc swap (UXP-165)');
+  assert.match(ad, /clearTimeout\(autosaveTimer\)/);
+  assert.match(ad, /_lastSnapshotAt = 0/);
+});
+
+test('#1745 only an empty new folder file can be initialized without a conflict decision', () => {
+  for (const dirty of [false, true]) {
+    const previousDoc = { knownModified: 100, knownSize: 10, dirty, creating: true };
+    assert.equal(c.reconcileAction({ ...previousDoc, diskModified: 200, diskSize: 0 }), 'write');
+    assert.equal(c.reconcileAction({ ...previousDoc, diskModified: 100, diskSize: 10 }), 'prompt');
+    assert.equal(c.reconcileAction({ ...previousDoc, diskModified: 0 }), 'prompt');
+  }
 });
 
 test('Restore earlier version is doc-scoped: only the current document\'s snapshot (UXP-165, src pins)', () => {
@@ -23770,7 +23754,7 @@ test('#844 — background dialogs defer, wedge flags are finally-cleared, promis
   const hec = fnBody(_src, 'handleExternalChange');
   assert.match(hec, /withBgDialog\(\(\) =>[^\n]*openReconcileDialog\(/,
     'the reconcile prompt routes through the background-dialog queue, never wiping a user dialog');
-  assert.ok(hec.includes("workspaceFile === wf ? openReconcileDialog"),
+  assert.ok(hec.includes("current() ? openReconcileDialog"),
     'a doc swap during the deferral voids the prompt (never asks about a file no longer open)');
   assert.match(hec, /finally\s*\{\s*_wsReconciling = false;/,
     '_wsReconciling is cleared in a finally (stuck true = folder auto-write silently dead)');
@@ -23798,18 +23782,16 @@ test('#845 — dismissing the reconcile prompt defers; it never picks the destru
   assert.ok(dlg.includes("dismiss: () => finish('later', true)"), 'a superseded prompt also resolves later');
   assert.ok(dlg.includes('press Escape to decide later'), 'the dialog copy states what dismissal does (P4)');
   const hec = fnBody(_src, 'handleExternalChange');
-  assert.ok(hec.includes("else if (choice === 'mine')"), 'the force-write is gated on the explicit mine button');
-  const tail = hec.slice(hec.indexOf("else if (choice === 'mine')"));
-  assert.ok(tail.includes('_wsPromptSnooze = Date.now() + WS_PROMPT_SNOOZE_MS'),
-    'dismissal snoozes the re-ask instead of force-writing');
-  assert.ok(tail.includes('flashHint('), 'dismissal is announced, never silent (P4)');
+  assert.match(hec, /if \(choice === 'later'\) \{\s*_wsPromptSnooze = Date\.now\(\) \+ WS_PROMPT_SNOOZE_MS;\s*flashHint\([^)]+\);\s*return;/);
+  assert.match(hec, /if \(choice !== 'mine'\) return;\s*\} catch/);
+  assert.match(hec, /return await writeCurrentWorkspaceFile\(\{ explicit: true, force: true \}\)/);
   assert.ok(hec.includes('Date.now() < _wsPromptSnooze'), 'a snoozed prompt is not re-asked on the next tick');
 });
 
 test('#847 — presence suppresses the silent reload; announces ride the doc-swap chokepoint (src pins)', () => {
   const hec = fnBody(_src, 'handleExternalChange');
   const suppress = hec.indexOf('peerHasSameDoc()');
-  const reload = hec.indexOf('adoptDoc(fromOpml(');
+  const reload = hec.indexOf('adoptDoc(incoming,');
   assert.ok(suppress !== -1, 'the presence check exists');
   assert.ok(reload !== -1 && suppress < reload, 'the presence check runs BEFORE the silent-reload branch');
   const adopt = fnBody(_src, 'adoptDoc');
@@ -23916,7 +23898,7 @@ test('#1296 importCellValue: currency/thousands/percent reduce to a bare number;
   assert.equal(c.importCellValue('1,234'), '1234', 'thousands separators dropped');
   assert.equal(c.importCellValue('45%'), '45', 'a percent becomes its number');
   assert.equal(c.importCellValue('-5'), '-5', 'a negative keeps its sign');
-  assert.equal(c.importCellValue('  "quoted"  '), 'quoted', 'surrounding quotes stripped');
+  assert.equal(c.importCellValue('  "quoted"  '), '"quoted"', 'a decoded cell keeps literal quotes');
   assert.equal(c.importCellValue('3 apples'), '3 apples', 'a number with text stays text (not 3)');
   assert.equal(c.importCellValue('v2'), 'v2', 'a label with a digit stays text');
   assert.equal(c.importCellValue(''), '', 'an empty cell is empty');
@@ -24099,6 +24081,25 @@ test('#1310 CSV export: csvCell escaping and rowsToCsv are the inverse of the pa
   // Round-trip: a value with a comma survives export → re-parse by the #1296 importer.
   const csv = c.rowsToCsv([['name', 'note'], ['Sink', 'a, tricky value']]);
   assert.deepEqual(host(c.importSplitRow(csv.split('\r\n')[1], ',')), ['Sink', 'a, tricky value'], 'the exported quoting round-trips through importSplitRow');
+});
+
+test('#1748 CSV round trip preserves literal surrounding quotes in imported properties', () => {
+  const cases = [
+    ['"quoted text"', '"quoted text"'], ['"', '"'], ['""', '""'], ['"""', '"""'],
+    ['"one,\ntwo"', '"one,\ntwo"'], ['"$3,200.00"', '"$3,200.00"'],
+    ['$3,200.00', '3200.00'], ['1:15', '1:15'],
+  ];
+  const section = c.mkNode('## Example');
+  section.children = cases.map(([value], i) => {
+    const row = c.mkNode(`Row ${i + 1}`);
+    c.setProp(row, 'value', value);
+    return row;
+  });
+  const csv = c.rowsToCsv(c.sectionToCsvRows(section));
+  const [imported] = c.tableToPoints(csv, ',').points;
+  c.promoteLoadedShorthand(imported);
+  assert.deepEqual(host(imported.children.map(row => row.props)),
+    cases.map(([, val]) => [{ key: 'value', val }]));
 });
 
 test('#1310 sectionToCsvRows: rows become a grid (union of property columns, values frozen, empties filled)', () => {
@@ -27466,6 +27467,11 @@ test('HARD-11: treeDepthExceeds catches a pathologically deep tree without itsel
   assert.ok(_src.includes('if (treeDepthExceeds(data.root)) return false'), 'the autosave-restore depth guard is missing');
 });
 
+test('#1746 OPML parsing starts each top-level outline at depth zero', () => {
+  assert.ok(fnBody(_src, 'fromOpml').includes("Array.from(body.children).filter(c=>c.tagName==='outline').map(c=>po(c, 0))"),
+    'top-level parsing must pass zero depth explicitly so map cannot pass the sibling index');
+});
+
 // ── THE 3-POSITION VERBOSITY DIAL: guided → standard → lean (DOM/state-bound; src-pinned) ──
 test('DIAL: the 3-tier state machine + cycle + persistence is present', () => {
   // the 3-value state + the tier order + both predicates
@@ -30215,10 +30221,10 @@ test('folder rename (6a): commitFileName renames the folder file instead of bail
 test('folder create-name (6b): newWorkspaceDoc prompts for a name, blank keeps the default', () => {
   const fn = fnBody(_src, 'newWorkspaceDoc');
   assert.ok(/openInsertDialog\(\{[\s\S]*title: 'New document'/.test(fn), 'it must open a name prompt, not auto-create');
-  assert.ok(/onSubmit: v => createWorkspaceDocNamed\(v\.name\)/.test(fn), 'submit routes the chosen name to the create helper');
+  assert.ok(/onSubmit: v => createWorkspaceDocNamed\(v\.name, outgoing, generation, dir\)/.test(fn), 'submit routes the chosen name to the create helper');
   const helper = fnBody(_src, 'createWorkspaceDocNamed');
   assert.ok(/toFileName\(\(rawName \|\| ''\)\.trim\(\) \|\| 'outline'\)/.test(helper), 'a blank name falls back to the outline default (Enter = old one-tap behavior)');
-  assert.ok(/uniqueWorkspaceName\(await listWorkspaceNames\(workspaceDir\), base\)/.test(helper), 'the create is still collision-safe');
+  assert.ok(/uniqueWorkspaceName\(await listWorkspaceNames\(dir\), base\)/.test(helper), 'the create is still collision-safe');
 });
 
 // ── render() preserves scroll across a full rebuild (#488) ──
@@ -33714,32 +33720,24 @@ test('#840 — the size fingerprint is anchored wherever the mtime anchor is set
   // every direct `_wsKnownModified = file.lastModified` anchor site carries the size twin
   const direct = _fSync.split('_wsKnownModified = file.lastModified || 0;').length - 1;
   const twins  = _fSync.split('_wsKnownSize = file.size || 0;').length - 1;
-  assert.ok(direct >= 5, 'expected the reopen/switch/reload/theirs/copy direct anchor sites, saw ' + direct);
+  assert.ok(direct >= 3, 'expected the reopen, switch and conflict resolution anchors, saw ' + direct);
   assert.equal(twins, direct, 'every direct mtime anchor site must set _wsKnownSize from the same File');
   // teardown resets both
   assert.match(_fSync, /function stopWorkspaceWatch\(\) \{[\s\S]{0,200}_wsKnownModified = 0;\s*\n\s*_wsKnownSize = 0;/, 'stopWorkspaceWatch must drop the size anchor too');
 });
 test('#840 — the flush pre-write gate and the change detector pass both fingerprints', () => {
-  assert.match(_fSync, /let diskModified = _wsKnownModified, diskSize = _wsKnownSize;\s*\n\s*try \{ const f = await workspaceFile\.getFile\(\); diskModified = f\.lastModified \|\| 0; diskSize = f\.size \|\| 0; \} catch \(_\) \{\}\s*\n\s*const action = reconcileAction\(\{ diskModified, knownModified: _wsKnownModified, diskSize, knownSize: _wsKnownSize, dirty: true \}\);/,
-    'flushWorkspaceFile pre-write staleness gate must compare size too');
-  assert.match(_fSync, /catch \(_\) \{ return; \}\s*\n\s*const action = reconcileAction\(\{ diskModified, knownModified: _wsKnownModified, diskSize, knownSize: _wsKnownSize, dirty \}\);/,
-    'checkExternalChange must compare size too');
+  for (const name of ['writeCurrentWorkspaceFile', 'checkExternalChange']) {
+    assert.match(fnBody(_src, name), /reconcileAction\(\{ diskModified: disk\.lastModified, knownModified: _wsKnownModified,\s*diskSize: disk\.size, knownSize: _wsKnownSize, dirty/);
+  }
 });
-test('#842 — BOTH mid-session losing-copy branches stash the local copy before adopting (the #729/#746 doctrine)', () => {
-  const fn = between(_fSync, 'async function handleExternalChange(', 'function openReconcileDialog(');
-  // the silent 'reload' branch: capture pre-adopt, stash, and point at the restore door
-  const reload = fn.slice(0, fn.indexOf('_wsReconciling = true;'));
-  assert.match(reload, /localPayload = localStorage\.getItem\(AUTOSAVE_KEY\);[\s\S]{0,700}adoptDoc\(fromOpml\(await file\.text\(\)\)[\s\S]{0,400}stashPayloadAsPrev\(localPayload, localId\)/,
-    'reload branch must capture the payload pre-adopt and stash it');
-  assert.ok(reload.includes("(stashed ? ' Your previous copy: File menu, Restore earlier version.' : '')"), 'reload flash must carry the restore pointer when stashed');
-  // the 'theirs' choice: same capture-pre-adopt + stash + pointer
-  const theirs = between(fn, "if (choice === 'theirs')", "else if (choice === 'copy')");
-  assert.match(theirs, /localPayload = localStorage\.getItem\(AUTOSAVE_KEY\);[\s\S]{0,700}adoptDoc\(fromOpml\(await file\.text\(\)\)[\s\S]{0,400}stashPayloadAsPrev\(localPayload, localId\)/,
-    "'theirs' must capture the payload pre-adopt and stash it");
-  assert.ok(theirs.includes("(stashed ? ' Your previous copy: File menu, Restore earlier version.' : '')"), "'theirs' flash must carry the restore pointer when stashed");
-  // the recorded asymmetry: 'mine' deliberately does NOT stash the foreign disk tree
-  const mine = fn.slice(fn.indexOf("// 'mine' (or dismissed)"));
-  assert.ok(!mine.includes('stashPayloadAsPrev'), "'mine' must not stash (recorded asymmetry)");
+test('#842 — taking the disk version preserves the local copy in a file or a restore point', () => {
+  const fn = fnBody(_src, 'handleExternalChange');
+  const copy = fn.indexOf('await safeWriteOpml(dir, copyName,');
+  const capture = fn.indexOf('localPayload = copyName ? null : capturePayloadOf(root)');
+  const adopt = fn.indexOf('adoptDoc(incoming,');
+  const stash = fn.indexOf('await stashPayloadAsPrev(localPayload, localId)');
+  assert.ok(copy !== -1 && copy < adopt && capture !== -1 && capture < adopt && adopt < stash);
+  assert.match(fn, /Your previous copy: File menu, Restore earlier version/);
 });
 test('#845 item 1 — every boot losing-copy path flashes, honestly, whether or not the stash stuck', () => {
   const fn = between(_fSync, 'async function reopenWorkspaceDoc(', 'function unmarkedFilesNote(');

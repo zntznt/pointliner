@@ -10699,7 +10699,7 @@ function fromOpml(xml) {
   const unitsRaw      = doc.querySelector('head > _units')?.textContent?.trim();
   const units         = (() => { try { return normalizeUnits(JSON.parse(unitsRaw || 'null')) || undefined; } catch(_) { return undefined; } })();
   return { id: uid(), text: title, note: '', type: 'ul', checked: false, collapsed: false, footnotes, savedSearches, templates, inboxes, plugins, appearance, calendar, calendars, gamelog, units, docId, seed, journal, rollLog, allowWebImages,
-    children: body ? Array.from(body.children).filter(c=>c.tagName==='outline').map(po) : [] };
+    children: body ? Array.from(body.children).filter(c=>c.tagName==='outline').map(c=>po(c, 0)) : [] };
 }
 
 // ─── commands (unified) ───────────────────────────────────────────────────────
@@ -37635,19 +37635,10 @@ function dlOpml() {
     flashError('Could not save: ' + (e && e.message ? e.message : e));
   }
 }
-async function writeH(h) {
+async function writeH(h, creating = false) {
   try {
-    // sync-safety: a folder-backed save uses the atomic temp+move path and re-anchors;
-    // a plain single-file save (Save / Save As, h is not the workspace file) keeps the
-    // direct write — there's no folder handle to move() within and no sync race to guard.
+    if (workspaceDir && h === workspaceFile) return await writeCurrentWorkspaceFile({ explicit: true, creating });
     const gen0 = _editGen, doc0 = root.docId, opml = withFoldedActive(() => toOpml(root));
-    if (workspaceDir && h === workspaceFile) {
-      await safeWriteOpml(workspaceDir, fileName, opml);
-      const outcome = writeOutcome(gen0, _editGen, doc0, root.docId);
-      if (outcome === 'clean') markClean();
-      if (outcome !== 'swapped') await anchorWorkspaceFile();
-      return true;
-    }
     const w = await h.createWritable(); await w.write(opml); await w.close();
     if (writeOutcome(gen0, _editGen, doc0, root.docId) === 'clean') markClean();
     return true;
@@ -37685,13 +37676,12 @@ function captureDocView(name) {
 let workspaceFile = null;  // the current doc's FileSystemFileHandle within the folder, or null. Folder-backed ⇔ non-null (brief #4: continuous auto-write)
 let workspaceIndex = null; // CF-1: the in-memory cross-doc link/backlink index (buildWorkspaceIndex), or null when no workspace. NOT a _varsVer doc-cache — rebuilt on workspace/FS events, not per-edit.
 let _wsIndexGen = 0;       // §5.1: the cross-doc generation — monotonic, bumped on every successful index (re)build; every cross-doc memo (wsDocVars, future folder reducers) keys on workspaceIndex.gen, the _varsVer twin for the folder.
-let _wsWriting = false, _wsPending = false; // flushWorkspaceFile coalescing: one write in flight, re-run with the latest state if edits arrived mid-write
+let _wsWriting = null;     // The file and promise of the current version check + atomic write + re-anchor.
 let _wsWarned = false;     // one lost-access warning per event — never re-nag per tick (reset on reconnect/disconnect/swap)
 let _wsKnownModified = 0;  // sync-safety: lastModified of the workspace file as we last READ or WROTE it. The pre-write staleness check compares disk vs this; anchored on every load (anchorWorkspaceFile) and after every successful write (post-write getFile().lastModified, NOT wall-clock, so our own writes never read as external).
 let _wsKnownSize = 0;      // sync-safety #840: byte size (File.size) captured with the SAME getFile() as _wsKnownModified, everywhere the anchor is set. The second fingerprint: an external write landing in the same mtime bucket (FAT/exFAT 2s granularity, second-truncating or mtime-preserving sync tools) is caught by its size differing. 0 = never anchored (size-unknown → mtime-only verdict).
 let _wsSelfWriting = false;// sync-safety: true across our own atomic write+move, so the FileSystemObserver / refocus detector ignores the change WE just made (else it'd flag our own save as external and loop).
 let _wsReconciling = false;// sync-safety: a reconcile prompt is open; suppress autosave + further detection until the user decides.
-let _wsForceWrite = false; // sync-safety: the user chose "keep mine" — the next flush overwrites disk without re-checking staleness (one-shot, avoids a prompt loop).
 let _wsPromptSnooze = 0;   // #845: epoch-ms until which a DISMISSED reconcile prompt is not re-asked. Dismissal defers the decision (writes stay paused); it never picks a side.
 const WS_PROMPT_SNOOZE_MS = 2 * 60 * 1000;   // the re-ask window after Escape/backdrop on the reconcile prompt
 const WORKSPACE_KEY = 'workspaceDir';
@@ -37900,7 +37890,10 @@ function workspaceDocList(names) {
 // RESIDUAL (documented, accepted): an external write with an identical mtime AND
 // an identical byte size remains undetectable — mtime+size is the practical
 // fingerprint short of hashing the file on every check.
-function reconcileAction({ diskModified, knownModified, diskSize, knownSize, dirty }) {
+function reconcileAction({ diskModified, knownModified, diskSize, knownSize, dirty, creating = false }) {
+  // A newly allocated file has its own mtime, and no anchor yet. Only an empty
+  // target is safe to initialize. A non-empty file won the name race; ask first.
+  if (creating) return diskSize === 0 ? 'write' : 'prompt';
   const disk = Number(diskModified) || 0;
   const known = Number(knownModified) || 0;
   if (disk <= known) {
@@ -38611,33 +38604,25 @@ const DISCARD_CONFIRM = {
 // Switch to a different doc already in the folder. Dirty-guarded like Open.
 async function switchWorkspaceDoc(name) {
   if (name === fileName) return true;
-  // Persist the OUTGOING doc before we replace `root`. A folder-backed doc auto-saves on a
-  // debounce, so at switch time its most recent edits may not have hit disk yet — and the
-  // pending write reads the module-level root at fire time, so once we swap it's orphaned.
-  // This is the tab-switch data-loss bug (edits vanished on return). Snapshot the outgoing
-  // doc NOW and write it directly to ITS OWN handle before adopting, awaited so it lands.
-  if (workspaceFile && dirty) {
-    clearTimeout(autosaveTimer);          // stop the debounce firing against the new doc
-    const outName = fileName;
-    let gen0;
-    try {
-      // atomic write to the outgoing file; again if an edit landed during it, since the swap below discards root
-      do { gen0 = _editGen; const outOpml = withFoldedActive(() => toOpml(root)); await safeWriteOpml(workspaceDir, outName, outOpml); } while (gen0 !== _editGen);
-      markClean();
-    } catch (e) {
-      // Don't silently swap away from unsaved work if we couldn't save it.
-      if (!await openConfirmDialog({ title: 'Could not save this document', message: 'Saving “' + outName + '” to the folder failed, so switching would lose your recent edits. Switch anyway (and lose them), or stay to try again?', confirmLabel: 'Switch and lose edits', cancelLabel: 'Stay' })) return false;
-    }
-  } else if (!workspaceFile && dirty && !await openConfirmDialog(DISCARD_CONFIRM)) {
-    // Single-file (detached) doc with unsaved edits: no auto-save target, so still confirm.
-    return false;
-  }
-  captureDocView(fileName);   // idea 5: remember where we were in the OUTGOING doc before we swap it away
+  const outgoing = root, dir = workspaceDir;
   try {
-    const fh = await workspaceDir.getFileHandle(name);
+    // Read the destination first so edits made during that read are included in the
+    // outgoing flush. Once that flush succeeds, no I/O separates it from the swap.
+    const fh = await dir.getFileHandle(name);
     const file = await fh.getFile();
+    const incoming = fromOpml(await file.text());
+    if (outgoing !== root || dir !== workspaceDir) return false;
+    if (workspaceFile && dirty) {
+      try {
+        if (!await writeCurrentWorkspaceFile({ explicit: true })) return false;
+      } catch (_) {
+        if (!await openConfirmDialog({ title: 'Could not save this document', message: 'Saving “' + fileName + '” to the folder failed, so switching would lose your recent edits. Switch anyway (and lose them), or stay to try again?', confirmLabel: 'Switch and lose edits', cancelLabel: 'Stay' })) return false;
+      }
+    } else if (!workspaceFile && dirty && !await openConfirmDialog(DISCARD_CONFIRM)) return false;
+    if (outgoing !== root || dir !== workspaceDir) return false;
+    captureDocView(fileName);
     const saved = docViewState.get(name);
-    adoptDoc(fromOpml(await file.text()), { fileName: name, fileHandle: fh, workspaceFile: fh, restoreFocusId: saved?.focusedId ?? null });
+    adoptDoc(incoming, { fileName: name, fileHandle: fh, workspaceFile: fh, restoreFocusId: saved?.focusedId ?? null });
     // idea 5: restore the INCOMING doc's scroll after the render + height reconcile settle (the
     // outline scrolls the window; reconcile runs on a rAF, so wait one frame past it). Best-effort:
     // clamped to the document height so a shorter doc can't leave a blank scroll.
@@ -38661,35 +38646,40 @@ async function switchWorkspaceDoc(name) {
 // New document inside the folder (collision-safe). Reroutes File → New when a folder is
 // connected, so a fresh outline lands in the notebook and auto-writes from the first edit.
 async function newWorkspaceDoc() {
+  const outgoing = root, dir = workspaceDir;
   // Same data-safety rule as switchWorkspaceDoc: the current doc is folder-backed and
   // auto-saves, so flush its pending edits before we replace root with the new doc — never
   // silently discard them (the old DISCARD prompt was wrong for an auto-saving doc).
   if (workspaceFile && dirty) {
-    clearTimeout(autosaveTimer);
-    try { let gen0; do { gen0 = _editGen; await safeWriteOpml(workspaceDir, fileName, withFoldedActive(() => toOpml(root))); } while (gen0 !== _editGen); markClean(); }
+    try { if (!await writeCurrentWorkspaceFile({ explicit: true })) return; }
     catch (_) { if (!await openConfirmDialog({ title: 'Could not save this document', message: 'Saving the current document failed, so creating a new one would lose your recent edits. Continue anyway, or stay?', confirmLabel: 'Continue and lose edits', cancelLabel: 'Stay' })) return; }
   } else if (!workspaceFile && dirty && !await openConfirmDialog(DISCARD_CONFIRM)) return;
   // idea 6b: prompt for a name instead of auto-creating "outline.opml" (the single-file path lets
   // you name; the folder path silently didn't, so every new folder doc was outline / outline-2). A
   // blank name keeps the "outline" default, so pressing Enter is the old one-tap behavior, no worse.
+  if (outgoing !== root || dir !== workspaceDir) return;
+  const generation = _editGen;
   openInsertDialog({
     icon: { fa: 'fa-solid fa-plus', fb: '＋' },   // fa-plus is in the subset; fa-file-circle-plus is not
     title: 'New document',
     submitLabel: 'Create',
     fields: [{ key: 'name', label: 'Document name', placeholder: 'ideas', value: '' }],
-    onSubmit: v => createWorkspaceDocNamed(v.name),
+    onSubmit: v => createWorkspaceDocNamed(v.name, outgoing, generation, dir),
   });
 }
 
 // The actual folder-doc creation, given a chosen (possibly blank) name. Split out of
 // newWorkspaceDoc so the name prompt (6b) and any future caller share one collision-safe path.
-async function createWorkspaceDocNamed(rawName) {
+async function createWorkspaceDocNamed(rawName, outgoing = root, generation = _editGen, dir = workspaceDir) {
   try {
+    if (root !== outgoing || dir !== workspaceDir) return;
     const base = toFileName((rawName || '').trim() || 'outline');
-    const name = uniqueWorkspaceName(await listWorkspaceNames(workspaceDir), base);
-    const fh = await workspaceDir.getFileHandle(name, { create: true });
+    const name = uniqueWorkspaceName(await listWorkspaceNames(dir), base);
+    const fh = await dir.getFileHandle(name, { create: true });
+    if (root !== outgoing || dir !== workspaceDir) return;
+    if (generation !== _editGen && (!workspaceFile || !await writeCurrentWorkspaceFile({ explicit: true }))) return;
     adoptDoc(mkRoot(), { fileName: name, fileHandle: fh, workspaceFile: fh });
-    await writeH(fh);                                   // materialize the empty doc on disk (anchors via the atomic path)
+    if (!await writeH(fh, true)) return;                // materialize and anchor the new file
     startWorkspaceWatch();                              // sync-safety: watch the new file
     await idbSet(WORKSPACE_KEY, { dir: workspaceDir, name });
     renderWorkspaceAffordance();
@@ -38729,7 +38719,7 @@ async function saveToWorkspaceDoc() {
     const name = uniqueWorkspaceName(await listWorkspaceNames(workspaceDir), base);
     const fh = await workspaceDir.getFileHandle(name, { create: true });
     fileHandle = fh; fileName = name; workspaceFile = fh; _wsWarned = false;
-    if (!await writeH(fh)) return;     // write failed (writeH flashed) — don't claim it landed
+    if (!await writeH(fh, true)) return;     // only an empty, newly allocated file can be initialized
     startWorkspaceWatch();             // sync-safety: watch the newly folder-backed file
     await idbSet(WORKSPACE_KEY, { dir: workspaceDir, name });
     renderFileName(); updateTitle();
@@ -38813,6 +38803,7 @@ async function disconnectWorkspace() {
 // and warn once. Called from both the auto-write path and the manual Save path so they
 // behave identically on access loss.
 function degradeWorkspace(msg) {
+  if (fileHandle === workspaceFile) fileHandle = null;   // Save must not retry an unreadable folder target as an unchecked standalone write.
   workspaceFile = null; workspaceIndex = null;   // CF-1: lost folder access -> drop the cross-doc index
   stopWorkspaceWatch();                          // sync-safety: nothing to watch once degraded
   if (workspaceDir) { pendingDir = workspaceDir; workspaceDir = null; renderWorkspaceAffordance(); }
@@ -38827,7 +38818,10 @@ function degradeWorkspace(msg) {
 async function anchorWorkspaceFile() {
   if (!workspaceFile) { _wsKnownModified = 0; _wsKnownSize = 0; return; }
   try {
-    const f = await workspaceFile.getFile();
+    const wf = workspaceFile;
+    const handle = await workspaceDir.getFileHandle(fileName);
+    const f = await handle.getFile();
+    if (workspaceFile !== wf) return;
     _wsKnownModified = f.lastModified || 0;
     _wsKnownSize = f.size || 0;            // #840: the same getFile() carries the byte-size fingerprint
   }
@@ -38861,52 +38855,71 @@ async function safeWriteOpml(dir, name, opml) {
   }
 }
 
-// Continuous auto-write to the folder-backed file (brief #4). Called (not awaited) on
-// every debounced autosave tick when the doc is folder-backed. A coalesced async flush:
-// at most one write is in flight; if edits land mid-write, _wsPending re-runs it once
-// with the latest tree (so the file always converges on the newest state, never a torn
-// or stale write). Same withFoldedActive serialize as Save/autosave.
-//
-// sync-safety: before overwriting, a STALENESS CHECK (reconcileAction) compares the
-// on-disk lastModified against our anchor (_wsKnownModified). If the file changed under
-// us (folder sync from another device, or another app), we DON'T clobber: a clean doc
-// reloads losslessly; a dirty doc opens the reconcile prompt (keep mine / load theirs /
-// save a copy). The write itself is ATOMIC (safeWriteOpml: temp + move). A real-disk
-// write that holds every edit counts as saved → markClean (writeOutcome), then we re-anchor. On lost access it degrades.
-async function flushWorkspaceFile() {
-  if (!workspaceFile) return;
-  if (_wsReconciling) return;                      // a prompt is open — don't write until the user decides
-  if (_wsWriting) { _wsPending = true; return; }   // coalesce — re-run after the in-flight write
-  _wsWriting = true;
-  try {
-    // pre-write staleness check — the heart of clobber-prevention. _wsForceWrite skips
-    // it exactly once: the user explicitly chose "keep mine" in the reconcile prompt, so
-    // overwriting is their decision, not a silent clobber (and it avoids a prompt loop).
-    if (!_wsForceWrite) {
-      let diskModified = _wsKnownModified, diskSize = _wsKnownSize;
-      try { const f = await workspaceFile.getFile(); diskModified = f.lastModified || 0; diskSize = f.size || 0; } catch (_) {}
-      const action = reconcileAction({ diskModified, knownModified: _wsKnownModified, diskSize, knownSize: _wsKnownSize, dirty: true });
-      if (action !== 'write') {                     // disk changed externally → reconcile, do not overwrite
-        _wsWriting = false; _wsPending = false;
-        await handleExternalChange(action === 'reload');
-        return;
+// All overwrites of the active folder document use one lane. A caller arriving
+// during a write joins it; if its edits missed that snapshot, it takes the next
+// turn. Foreground callers also drain edits made while their own write awaited.
+async function writeCurrentWorkspaceFile({ explicit = false, creating = false, force = false } = {}) {
+  const file = workspaceFile, dir = workspaceDir, name = fileName, doc = root;
+  const current = () => workspaceFile === file && workspaceDir === dir && fileName === name && root === doc;
+  while (file && current() && !_wsReconciling) {
+    if (_wsWriting) {
+      const active = _wsWriting;
+      if (active.file !== file || active.doc !== doc) {
+        try { await active.promise; } catch (_) { /* a different target owns its failure */ }
+        continue;
       }
+      const outcome = await active.promise;
+      if (!current()) return false;
+      if (outcome !== 'clean' && outcome !== 'edited') return false;
+      if (!dirty) return true;
+      continue;
     }
-    _wsForceWrite = false;
+    // Keep the version read, write, and re-anchor together. Release the lane
+    // before asking for a decision: Keep my version needs a turn of its own.
+    const promise = writeVersion().finally(() => { _wsWriting = null; });
+    _wsWriting = { file, doc, promise };
+    const outcome = await promise;
+    if (!current()) return false;
+    if (outcome === 'prompt' || outcome === 'reload') {
+      if (explicit) _wsPromptSnooze = 0;  // a deliberate retry can ask again immediately
+      const saved = await handleExternalChange(outcome === 'reload');
+      return saved === true && current() && !dirty;   // only an explicit Keep my version wrote it
+    }
+    if (outcome === 'swapped') return false;
+    if (!dirty || !explicit) return !dirty;
+    creating = false; force = false;     // the next snapshot must check the new anchor
+  }
+  return false;
+
+  async function writeVersion() {
+    if (!force) {
+      // A sync client can replace the directory entry. Check the file at the
+      // name the atomic move will overwrite; a retained handle may be stale.
+      const handle = await dir.getFileHandle(name);
+      const disk = await handle.getFile();
+      if (!current() || _wsReconciling) return 'swapped';
+      const action = reconcileAction({ diskModified: disk.lastModified, knownModified: _wsKnownModified,
+        diskSize: disk.size, knownSize: _wsKnownSize, dirty, creating });
+      if (action !== 'write') return action;
+    }
     const gen0 = _editGen, doc0 = root.docId;
     const opml = withFoldedActive(() => toOpml(root));
-    await safeWriteOpml(workspaceDir, fileName, opml);
+    await safeWriteOpml(dir, name, opml);
+    if (!current()) return 'swapped';
     const outcome = writeOutcome(gen0, _editGen, doc0, root.docId);
-    if (outcome === 'swapped') { _wsPending = false; return; }   // the swap flushed and anchored its own docs; a re-run would rewrite the new one
-    if (outcome === 'clean') markClean();          // 'edited': stays dirty, so the debounce that edit scheduled writes it (or _wsPending, if it fires mid-write)
-    await anchorWorkspaceFile();                    // re-anchor to OUR write's lastModified, either way
-    refreshOwnDocInIndex();                         // §5.4: fold the just-written doc into the index (throttled)
-  } catch (e) {
-    degradeWorkspace();
-  } finally {
-    _wsWriting = false;
-    if (_wsPending) { _wsPending = false; flushWorkspaceFile(); }
+    if (outcome === 'clean') markClean();
+    await anchorWorkspaceFile();
+    if (!current()) return 'swapped';
+    refreshOwnDocInIndex();
+    return outcome;
   }
+}
+
+// Background writes leave edits received mid-write to their scheduled autosave.
+async function flushWorkspaceFile() {
+  const file = workspaceFile;
+  try { return await writeCurrentWorkspaceFile(); }
+  catch (_) { if (workspaceFile === file) degradeWorkspace(); return false; }
 }
 
 // sync-safety: the workspace file changed on disk under us (another device via folder
@@ -38915,87 +38928,66 @@ async function flushWorkspaceFile() {
 // two have genuinely diverged: open the reconcile prompt and let the user decide. The
 // _wsReconciling flag pauses autosave so we never race a write against the decision.
 async function handleExternalChange(canReloadLossless) {
-  if (_wsReconciling) return;
-  // #847: another tab of this browser holds the same document (presence via the
-  // BroadcastChannel below). Its auto-write looks like an external change here, and the
-  // silent reload would wipe THIS tab's undo stack without a word. While that presence
-  // is known, always ask instead of reloading silently.
-  let cleanTwoTab = false;
-  if (canReloadLossless && peerHasSameDoc()) { canReloadLossless = false; cleanTwoTab = true; }
-  if (canReloadLossless) {
-    try {
-      const file = await workspaceFile.getFile();
-      // #842: dirty===false only proves memory matches OUR last flush — a last-writer-wins sync
-      // tool may have already discarded that flushed content on disk, and adopting theirs would
-      // then discard it from memory too (the rolling snapshot trails by up to 5 minutes). Stash
-      // the local copy as an immediate restore point, captured BEFORE the adopt rewrites the
-      // autosave slot — the same #729/#746 doctrine as every boot-time losing-copy path.
-      let localPayload = null; try { localPayload = localStorage.getItem(AUTOSAVE_KEY); } catch (_) {}
-      const localId = root?.docId || null;
-      adoptDoc(fromOpml(await file.text()), { fileName, fileHandle: workspaceFile, workspaceFile });
-      _wsKnownModified = file.lastModified || 0;
-      _wsKnownSize = file.size || 0;               // #840: size fingerprint rides the same anchor
-      const stashed = await stashPayloadAsPrev(localPayload, localId); // async since #846 (prev-store lock)
-      flashHint('Reloaded “' + displayName(fileName) + '”. It was updated elsewhere (sync).'
-        + (stashed ? ' Your previous copy: File menu, Restore earlier version.' : ''));
-    } catch (_) { /* unreadable — leave the in-memory copy; next write will reconcile again */ }
-    return;
-  }
-  if (Date.now() < _wsPromptSnooze) return;        // #845: prompt was just dismissed — re-ask later; nothing is written meanwhile
-  // #844: the flag is set/cleared in try/finally so NO path (a throw, a superseded
-  // prompt) can leave it stuck — a stuck true silently kills folder auto-write for the
-  // whole session while the UI still claims auto-save.
+  if (_wsReconciling || !workspaceFile) return;
+  const wf = workspaceFile, doc = root, dir = workspaceDir, name = fileName;
+  const current = () => workspaceFile === wf && root === doc && workspaceDir === dir && fileName === name;
+  const cleanTwoTab = canReloadLossless && peerHasSameDoc();   // #847: even a clean reload would discard this tab's undo history
+  const silentReload = canReloadLossless && !cleanTwoTab;
+  if (!silentReload && Date.now() < _wsPromptSnooze) return;
   _wsReconciling = true;
-  let choice = 'later';
-  const wf = workspaceFile;   // the file this divergence belongs to; a doc swap while deferred voids the prompt
   try {
-    // #844: a background prompt DEFERS while any other dialog is open (withBgDialog) —
-    // it must never wipe a user-facing dialog off the shared card. If the user swapped
-    // documents during the deferral, the prompt is stale: don't ask about (or act on)
-    // a file that is no longer open; the new doc's own detection governs from here.
-    choice = await withBgDialog(() => (workspaceFile === wf ? openReconcileDialog(fileName, cleanTwoTab) : 'stale'));
+    // Keep all three choices tied to the document that opened the dialog, even if it was deferred.
+    const choice = silentReload ? 'theirs' : await withBgDialog(() => current() ? openReconcileDialog(name, cleanTwoTab) : 'stale');
+    if (!current() || choice === 'stale') return;
+    if (choice === 'later') {
+      _wsPromptSnooze = Date.now() + WS_PROMPT_SNOOZE_MS;
+      flashHint('Nothing was changed. Saving to the folder is paused; you will be asked again.');
+      return;
+    }
+    if (choice === 'theirs' || choice === 'copy') {
+      const generation = _editGen;
+      let copyName = null;
+      if (choice === 'copy') {
+        copyName = uniqueWorkspaceName(await listWorkspaceNames(dir), name.replace(/\.opml$/i, '') + '-mine.opml');
+        if (!current()) return;
+        await safeWriteOpml(dir, copyName, withFoldedActive(() => toOpml(root)));
+      }
+      const handle = await dir.getFileHandle(name);
+      const file = await handle.getFile();
+      const incoming = fromOpml(await file.text());
+      if (!current()) return;
+      if (generation !== _editGen || (silentReload && dirty)) {
+        flashHint('The document was edited while loading. Your edits were kept.');
+        scheduleAutosave();
+        return;
+      }
+      // #842: the losing local copy is recoverable from the copy file or a restore point.
+      const localPayload = copyName ? null : capturePayloadOf(root);   // a manual Save can beat the autosave debounce
+      const localId = root.docId;
+      adoptDoc(incoming, { fileName: name, fileHandle: handle, workspaceFile: handle });
+      _wsKnownModified = file.lastModified || 0;
+      _wsKnownSize = file.size || 0;
+      startWorkspaceWatch();
+      if (copyName) {
+        refreshWorkspaceIndex();
+        flashHint('Saved your version as “' + displayName(copyName) + '” and loaded the disk version.');
+      } else {
+        const stashed = await stashPayloadAsPrev(localPayload, localId);
+        flashHint((silentReload ? 'Reloaded “' + displayName(name) + '”. It was updated elsewhere (sync).' : 'Loaded the version from disk.')
+          + (stashed ? ' Your previous copy: File menu, Restore earlier version.' : ''));
+      }
+      return;
+    }
+    if (choice !== 'mine') return;
+  } catch (e) {
+    flashError('Could not resolve the folder change: ' + (e.message || e));
+    return;
   } finally {
     _wsReconciling = false;
   }
-  if (choice === 'stale') return;
-  if (choice === 'theirs') {                       // load the disk version, discard local edits
-    try {
-      const file = await workspaceFile.getFile();
-      // #842: the discarded local edits get an immediate restore point (payload captured before
-      // the adopt rewrites the autosave slot) — a mid-session loss is held to the same "never
-      // silent or unrecoverable" doctrine as the boot-time reconcile paths (#729/#746).
-      let localPayload = null; try { localPayload = localStorage.getItem(AUTOSAVE_KEY); } catch (_) {}
-      const localId = root?.docId || null;
-      adoptDoc(fromOpml(await file.text()), { fileName, fileHandle: workspaceFile, workspaceFile });
-      _wsKnownModified = file.lastModified || 0;
-      _wsKnownSize = file.size || 0;               // #840: size fingerprint rides the same anchor
-      const stashed = await stashPayloadAsPrev(localPayload, localId); // async since #846 (prev-store lock)
-      flashHint('Loaded the version from disk.' + (stashed ? ' Your previous copy: File menu, Restore earlier version.' : ''));
-    } catch (e) { flashError('Could not load the disk version: ' + (e.message || e)); }
-  } else if (choice === 'copy') {                  // save mine under a new name, then load theirs
-    try {
-      const copyName = uniqueWorkspaceName(await listWorkspaceNames(workspaceDir), fileName.replace(/\.opml$/i, '') + '-mine.opml');
-      await safeWriteOpml(workspaceDir, copyName, withFoldedActive(() => toOpml(root)));
-      const file = await workspaceFile.getFile();  // then adopt theirs as the active doc
-      adoptDoc(fromOpml(await file.text()), { fileName, fileHandle: workspaceFile, workspaceFile });
-      _wsKnownModified = file.lastModified || 0;
-      _wsKnownSize = file.size || 0;               // #840: size fingerprint rides the same anchor
-      refreshWorkspaceIndex();
-      flashHint('Saved your version as “' + displayName(copyName) + '” and loaded the disk version.');
-    } catch (e) { flashError('Could not save a copy: ' + (e.message || e)); }
-  } else if (choice === 'mine') {                   // the explicit button only — never a dismissal default (#845)
-    // #842 (recorded asymmetry): no stash of the DISK version here, deliberately — it usually
-    // survives in the sync tool's own history/trash, and serializing a foreign tree into the
-    // bounded localStorage restore budget could evict a real local restore point to keep it.
-    _wsForceWrite = true;                            // the next write wins without re-checking (our explicit choice)
-    flushWorkspaceFile();
-  } else {                                          // 'later': Escape / backdrop / superseded — keep BOTH versions untouched
-    // #845: dismissal defers the decision. The pre-write staleness check already keeps
-    // the folder write paused while the versions diverge; the snooze just stops the
-    // prompt from re-opening on the very next autosave tick. Say what happened (P4).
-    _wsPromptSnooze = Date.now() + WS_PROMPT_SNOOZE_MS;
-    flashHint('Nothing was changed. Saving to the folder is paused; you will be asked again.');
-  }
+  // Only Keep my version reaches this point. The override belongs to this call, not the next file.
+  try { return await writeCurrentWorkspaceFile({ explicit: true, force: true }); }
+  catch (_) { if (current()) degradeWorkspace(); return false; }
 }
 
 // sync-safety: the 3-way reconcile prompt. Modeled on openConfirmDialog (same io-card
@@ -39175,9 +39167,12 @@ async function reconcileDuplicateDocIds(dir) {
 let _wsObserver = null;
 async function checkExternalChange() {
   if (!workspaceFile || _wsSelfWriting || _wsReconciling || _wsWriting) return;
-  let diskModified = _wsKnownModified, diskSize = _wsKnownSize;
-  try { const f = await workspaceFile.getFile(); diskModified = f.lastModified || 0; diskSize = f.size || 0; } catch (_) { return; }
-  const action = reconcileAction({ diskModified, knownModified: _wsKnownModified, diskSize, knownSize: _wsKnownSize, dirty });
+  const wf = workspaceFile, doc = root;
+  let disk;
+  try { const handle = await workspaceDir.getFileHandle(fileName); disk = await handle.getFile(); } catch (_) { return; }
+  if (workspaceFile !== wf || root !== doc || _wsWriting || _wsReconciling || _wsSelfWriting) return;
+  const action = reconcileAction({ diskModified: disk.lastModified, knownModified: _wsKnownModified,
+    diskSize: disk.size, knownSize: _wsKnownSize, dirty });
   if (action === 'reload') await handleExternalChange(true);
   else if (action === 'prompt') await handleExternalChange(false);
 }
@@ -39706,11 +39701,11 @@ function resolveWikilinks(text, nameToId) {
 // door (#1281) totals a number column on the spot — the import bridge and the property wall solved
 // in one gesture. Pure + Node-testable; the DOM half is one branch in doImport.
 
-// A cell's value: strip surrounding quotes, and reduce a currency/thousands/percent-formatted number
-// to a bare numeric string ("$3,200.00" → "3200.00", "45%" → "45") so a {prop} sum reads it; anything
-// else is kept as trimmed text. The regex gate is strict so "3 apples" or "v2" stay text, not 3 / 2.
+// Normalize a decoded cell value while preserving literal quotes.
+// importSplitRows already removed CSV/TSV quoting. Reduce currency, thousands, and percent formats
+// to bare numbers ("$3,200.00" → "3200.00", "45%" → "45"). Other text is trimmed.
 function importCellValue(v) {
-  const s = String(v == null ? '' : v).trim().replace(/^"(.*)"$/s, '$1').trim();
+  const s = String(v == null ? '' : v).trim();
   // #1733: the shapes readNumber reads, minus a duration (1:15 stays as written, and reads as hours)
   return readNumber(s) !== null && parseDuration(s) === null ? s.replace(/[^\d.eE-]/g, '') : s;
 }
@@ -49171,9 +49166,7 @@ function writeAutosavePayloadNow() {
   // file, re-anchors the staleness guard that exists to prevent clobbering, and re-serializes the
   // entire tree on every drag frame of a Gantt resize.
   //
-  // Gated HERE and not inside flushWorkspaceFile, because its three other callers must keep writing
-  // unconditionally: the reconcile "keep mine" choice (an explicit overwrite), the docId re-stamp
-  // (which markDirty()s first anyway), and its own _wsPending re-run after a coalesced write.
+  // Gate view-only ticks here. Manual saves, first writes and conflict decisions share the writer.
   if (workspaceFile && dirty) flushWorkspaceFile();    // continuous folder write (brief #4) — coalesced, not awaited
   maybeBackupNudge(payload.length);                    // UXP-119: gentle backup reminder on the weakest durability tier
   _lastSavedAt = Date.now(); _savePending = false; updateSaveStatus();   // #1268: the working copy is written; the chip settles to "Saved just now"

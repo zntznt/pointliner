@@ -2152,7 +2152,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `_wsKnownSize`
 - `_wsSelfWriting`
 - `_wsReconciling`
-- `_wsForceWrite`
 - `_wsPromptSnooze`
 - `WS_PROMPT_SNOOZE_MS`
 - `WORKSPACE_KEY`
@@ -2233,7 +2232,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `degradeWorkspace` — Single degrade point: clear the folder-backed file, flip the affordance to Reconnect,
 - `anchorWorkspaceFile` — sync-safety: record the current workspace file's on-disk lastModified as our
 - `safeWriteOpml` — sync-safety: atomic OPML write. Write to a hidden temp sibling, then move() it over
-- `flushWorkspaceFile` — Continuous auto-write to the folder-backed file (brief #4). Called (not awaited) on
+- `writeCurrentWorkspaceFile` — All overwrites of the active folder document use one lane. A caller arriving
+- `flushWorkspaceFile` — Background writes leave edits received mid-write to their scheduled autosave.
 - `handleExternalChange` — sync-safety: the workspace file changed on disk under us (another device via folder
 - `openReconcileDialog` — sync-safety: the 3-way reconcile prompt. Modeled on openConfirmDialog (same io-card
 - `openDupDocIdDialog` — #745: let the user resolve a duplicate-docId collision — one button per file to KEEP the shared
@@ -2270,7 +2270,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## #1296: spreadsheet paste → points with tagged number properties
 
-- `importCellValue` — A cell's value: strip surrounding quotes, and reduce a currency/thousands/percent-formatted number
+- `importCellValue` — Normalize a decoded cell value while preserving literal quotes.
 - `importKeyName` — A header cell → a property key the engine can reference (evalMath idents are [a-z0-9_], and
 - `importSplitRows` — #1700: read delimited text into rows, RFC 4180 style. A cell that OPENS with a quote may hold the
 - `importSplitRow` — One delimited line (the first row of it).
