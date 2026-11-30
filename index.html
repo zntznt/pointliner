@@ -39700,11 +39700,11 @@ function resolveWikilinks(text, nameToId) {
 // door (#1281) totals a number column on the spot — the import bridge and the property wall solved
 // in one gesture. Pure + Node-testable; the DOM half is one branch in doImport.
 
-// A cell's value: strip surrounding quotes, and reduce a currency/thousands/percent-formatted number
-// to a bare numeric string ("$3,200.00" → "3200.00", "45%" → "45") so a {prop} sum reads it; anything
-// else is kept as trimmed text. The regex gate is strict so "3 apples" or "v2" stay text, not 3 / 2.
+// Normalize a decoded cell value while preserving literal quotes.
+// importSplitRows already removed CSV/TSV quoting. Reduce currency, thousands, and percent formats
+// to bare numbers ("$3,200.00" → "3200.00", "45%" → "45"). Other text is trimmed.
 function importCellValue(v) {
-  const s = String(v == null ? '' : v).trim().replace(/^"(.*)"$/s, '$1').trim();
+  const s = String(v == null ? '' : v).trim();
   // #1733: the shapes readNumber reads, minus a duration (1:15 stays as written, and reads as hours)
   return readNumber(s) !== null && parseDuration(s) === null ? s.replace(/[^\d.eE-]/g, '') : s;
 }
