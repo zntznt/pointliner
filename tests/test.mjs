@@ -27466,6 +27466,11 @@ test('HARD-11: treeDepthExceeds catches a pathologically deep tree without itsel
   assert.ok(_src.includes('if (treeDepthExceeds(data.root)) return false'), 'the autosave-restore depth guard is missing');
 });
 
+test('#1746 OPML parsing starts each top-level outline at depth zero', () => {
+  assert.ok(fnBody(_src, 'fromOpml').includes("Array.from(body.children).filter(c=>c.tagName==='outline').map(c=>po(c, 0))"),
+    'top-level parsing must pass zero depth explicitly so map cannot pass the sibling index');
+});
+
 // ── THE 3-POSITION VERBOSITY DIAL: guided → standard → lean (DOM/state-bound; src-pinned) ──
 test('DIAL: the 3-tier state machine + cycle + persistence is present', () => {
   // the 3-value state + the tier order + both predicates
