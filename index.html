@@ -4539,9 +4539,12 @@ function collectScoped(node, depth) {
 // #1656: `vars` lets a formula read the row's OWN other properties (gal * ppg); see rowPropVars.
 function propExprValue(raw, vars = {}) {
   const s = String(raw == null ? '' : raw).trim();
-  if (!s || !/[+*/^%()]/.test(s)) return null;        // needs a math operator/paren (a bare number, word, or "-5" is not a formula)
+  const hasOperator = /[+*/^%()]/.test(s);
   if (/^\d{4}-\d{2}-\d{2}/.test(s)) return null;       // an ISO date is not arithmetic (its dashes are not minus)
-  const v = evalMath(s, vars);
+  // A dash can also be part of a date, a unary sign or an exponent. Let the math parser
+  // distinguish binary subtraction when there is no other operator or parenthesis.
+  if (!hasOperator && (!/[-−]/.test(s) || parseDueDate(s) !== null)) return null;
+  const v = evalMath(s, vars, { requireSubtraction: !hasOperator });
   return (v !== null && Number.isFinite(v)) ? v : null;
 }
 // #1699: the value a property SHOWS as computed: propExprValue, except under a reserved key whose
@@ -31788,7 +31791,7 @@ function meterCompletions(prefix, propKeys) {
     .map(k => ({ name: k, group: 'op-prop', insert: k, caretBack: 0, hint: 'property', desc: 'a property on this point', guide: 'meter' }));
 }
 
-function evalMath(input, vars = {}) {
+function evalMath(input, vars = {}, { requireSubtraction = false } = {}) {
   // Pre-process: collapse whitespace, lowercase, map Unicode math symbols
   const s = (input || '')
     .replace(/\s+/g, '')
@@ -31803,6 +31806,7 @@ function evalMath(input, vars = {}) {
     .replace(/≠/g, '!=');
   if (!s) return null;
   let pos = 0;
+  let sawSubtraction = false;
   const peek = () => s[pos] || '';
   const eat  = () => s[pos++];
   const expect = ch => { if (s[pos] !== ch) throw 0; pos++; };
@@ -31939,6 +31943,7 @@ function evalMath(input, vars = {}) {
       if (op !== '+' && op !== '-') break;
       eat();
       const w = mulDiv();
+      sawSubtraction ||= op === '-';
       v = noiseSnap(op === '+' ? v + w : v - w, Math.max(Math.abs(v), Math.abs(w)));   // #1694
     }
     return v;
@@ -31981,6 +31986,7 @@ function evalMath(input, vars = {}) {
   try {
     const result = ternary();
     if (pos !== s.length) return null;   // unconsumed trailing characters
+    if (requireSubtraction && !sawSubtraction) return null;
     if (isNaN(result)) return null;
     return result;                        // Infinity/-Infinity are valid results
   } catch (_) { return null; }

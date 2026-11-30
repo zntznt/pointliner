@@ -9866,6 +9866,27 @@ test('#1666 a running order of h:mm times totals 2:05, and the h:mm box can be u
   } finally { await pg.close(); }
 });
 
+test('#1747 a subtraction property and its dependent display as numbers and the rollup counts them', { skip: skip() }, async () => {
+  const pg = await fresh();
+  try {
+    await pg.evaluate(() => {
+      adoptDoc(fromOpml('<opml version="2.0"><head><title>Inventory</title></head><body>' +
+        '<outline text="Inventory {= sum(remaining)}">' +
+        '<outline text="Stock {prop qty: 10} {prop used: 2} {prop remaining: qty - used} {prop available: remaining * 2}"/>' +
+        '<outline text="Adjustment {prop remaining: -2}"/>' +
+        '</outline></body></opml>'));
+      render();
+    });
+    const remaining = pg.locator('#outline [data-prop-key="remaining"] .prop-val');
+    const available = pg.locator('#outline [data-prop-key="available"] .prop-val');
+    const rollup = pg.locator('#outline .math-roll');
+    assert.deepEqual(await remaining.allTextContents(), ['8', '-2']);
+    assert.equal(await available.textContent(), '16');
+    assert.equal(await rollup.locator('.math-result').textContent(), '6');
+    assert.deepEqual(pageErrors, []);
+  } finally { await pg.close(); }
+});
+
 // table-view-proposal.md slice 4 (owner call 2026-11-26: "table should be able to add, reorder and
 // rename points"). A list table's rows ARE its list's points, so the grid renames, moves and adds them.
 // Driven with real keys, asserting what MOVED: the point's text and its place in the list, where focus

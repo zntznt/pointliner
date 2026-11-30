@@ -32860,6 +32860,52 @@ test('#1656 every row-formula reader passes the row, not an empty scope', () => 
   assert.deepEqual(bare.map(m => m[0]), ['propExprValue(x)'], 'only inferPropType (values only, already frozen) may omit the row');
 });
 
+test('#1747 binary subtraction computes while signed literals, dates and text keep their meaning', () => {
+  const vars = { qty: 10, used: 2 };
+  for (const [raw, expected] of [
+    ['10 - 2', 8], ['qty-used', 8], ['qty − used', 8], ['-10 --2', -8],
+    ['1e-2 - 1', -0.99], ['2026 - 11 - 29', 1986], ['10 + 2', 12],
+    ['-5', null], ['−5', null], ['-qty', null], ['--5', null], ['1e-2', null],
+    ['1e-2 < 1', null], ['2026-11-29', null], ['2026-02-30', null], ['-44-3-15', null],
+    ['2026-2-3', null], ['today-2', null], ['out-of-stock', null], ['qty - missing', null],
+  ]) assert.equal(c.propExprValue(raw, vars), expected, raw);
+  assert.equal(c.propFormulaValue('when', '10 - 2', vars), null, 'reserved date keys keep their raw value');
+  assert.equal(c.evalMath('-5'), -5, 'the math engine still accepts a signed literal');
+  assert.equal(c.evalMath('1e-2 < 1'), 1, 'the math engine still accepts an exponent in a comparison');
+  assert.equal(c.evalMath('2026-11-29'), 1986, 'the math engine still subtracts in an explicit formula');
+});
+
+test('#1747 subtraction feeds dependent properties, rollups, row inference and CSV', () => {
+  const parent = c.mkNode('## Inventory');
+  const stock = c.mkNode('Stock');
+  stock.props = [
+    { key: 'available', val: 'remaining * 2' },
+    { key: 'remaining', val: 'qty - used' },
+    { key: 'qty', val: '10' },
+    { key: 'used', val: '2' },
+  ];
+  const adjustment = c.mkNode('Adjustment');
+  adjustment.props = [{ key: 'remaining', val: '-2' }];
+  parent.children.push(stock, adjustment);
+
+  const vars = c.rowPropVars(stock);
+  assert.deepEqual({ ...vars }, { qty: 10, used: 2, remaining: 8, available: 16 });
+  assert.equal(c.propFormulaValue('remaining', 'qty - used', vars), 8);
+  assert.equal(c.childPropNumber(stock, 'available'), 16);
+  assert.equal(c.childPropNumber(adjustment, 'remaining'), -2);
+  for (const [fn, expected] of Object.entries({ sum: 6, avg: 3, count: 2, min: -2, max: 8 })) {
+    assert.equal(c.evalMath(c.expandAggExpr(`${fn}(remaining)`, parent, {})), expected, fn);
+  }
+  assert.equal(c.aggHasSkippedValues(parent, 'sum(remaining)'), false);
+  const column = c.inferRowShape(parent.children, {}).props.find(p => p.key === 'remaining');
+  assert.equal(column?.type, 'number');
+  assert.deepEqual(host(c.sectionToCsvRows(parent, {})), [
+    ['name', 'available', 'remaining', 'qty', 'used'],
+    ['Stock', '16', '8', '10', '2'],
+    ['Adjustment', '', '-2', '', ''],
+  ]);
+});
+
 // ── #1666: h:mm durations are numbers (decimal hours) and show back as h:mm ─────────────────────────
 // Panel #8: a stage manager's `{prop t: 1:15}` was "not a number" to every rollup, so sum(t) read
 // `0 2 not counted`, and a total could only be shown as 0.7500 hr. guidance/duration-proposal.md has
