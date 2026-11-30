@@ -300,6 +300,8 @@ dates, functions and variables all work inside a formula (see [Computing numbers
 - `#ERR (another cell)`: the cell is built on one that already failed, so fixing the first brings the
   rest back.
 - `#ERR (bad ref)`: the formula names something the document does not carry.
+- `#ERR (non-numeric)`: a cell the formula reads, or one inside its range, holds a word rather than
+  a number. A blank cell is skipped in a range and reads as 0 elsewhere; a word never is.
 
 ## Footnotes, links and images
 
