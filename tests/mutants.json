@@ -589,7 +589,7 @@
       "suite": "unit",
       "why": "the original defect: newline-to-space in an inline span, so multi-line code did not survive an export",
       "file": "index.html",
-      "find": "        const cb = codeBlockSource(node);\n        body = '```' + cb.lang + '\\n' + cb.body + '\\n```';",
+      "find": "        const cb = codeBlockSource(node);\n        body = cb.fence + cb.lang + '\\n' + cb.body + '\\n' + cb.fence;",
       "replace": "        body = '`' + body.replace(/\\n/g, ' ') + '`';",
       "kills": "all three surfaces read a code block through the ONE reader"
     },
@@ -616,8 +616,8 @@
       "suite": "unit",
       "why": "without the language split the `js` token ships as the first line of the code",
       "file": "index.html",
-      "find": "  if (lm) { lang = lm[1]; t = t.slice(lm[0].length); }",
-      "replace": "  if (lm) { lang = ''; }",
+      "find": "  const lang = om ? om[2] : '';",
+      "replace": "  const lang = '';",
       "kills": "codeBlockParts separates the language from the body"
     },
     {
