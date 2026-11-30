@@ -6069,6 +6069,36 @@ test('#1582 census: every document and point field toOpml saves comes back from 
   await pg.close();
 });
 
+test('#1746 wide OPML round-trips flat lists and late nested points', { skip: skip() }, async () => {
+  const pg = await fresh();
+  try {
+    for (const withChild of [false, true]) {
+      const count = withChild ? 1001 : 1002;
+      const points = Array.from({ length: count }, (_, i) => `Point ${i}`);
+      const reopened = await pg.evaluate(({ points, withChild }) => {
+        const doc = mkRoot();
+        doc.children = points.map(text => mkNode(text));
+        if (withChild) doc.children.at(-1).children = [mkNode('Nested point')];
+        return fromOpml(toOpml(doc)).children.map(point => [point.text, point.children.map(child => child.text)]);
+      }, { points, withChild });
+      assert.deepEqual(reopened, points.map((text, i) => [text, withChild && i === count - 1 ? ['Nested point'] : []]));
+    }
+    assert.deepEqual(pageErrors, []);
+  } finally { await pg.close(); }
+});
+
+test('#1746 OPML still rejects excessive nesting', { skip: skip() }, async () => {
+  const pg = await fresh();
+  try {
+    await assert.rejects(pg.evaluate(() => {
+      const count = MAX_OPML_DEPTH + 2; // The first outline is at depth zero.
+      return fromOpml('<opml version="2.0"><body>' + '<outline text="Point">'.repeat(count)
+        + '</outline>'.repeat(count) + '</body></opml>');
+    }), /Document nesting is too deep \(over 1000 levels\)/);
+    assert.deepEqual(pageErrors, []);
+  } finally { await pg.close(); }
+});
+
 // 75. #1518 — `#fn-panel` docked at `bottom:0` under the opaque (z-640) touch quick bar, so the
 // whole footnote editor was invisible: 53px overlap, the panel's only interactive row entirely
 // inside the bar, and `elementFromPoint` on that row returning `qb-capture`. The editor was FOCUSED

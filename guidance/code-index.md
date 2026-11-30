@@ -2270,7 +2270,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## #1296: spreadsheet paste → points with tagged number properties
 
-- `importCellValue` — A cell's value: strip surrounding quotes, and reduce a currency/thousands/percent-formatted number
+- `importCellValue` — Normalize a decoded cell value while preserving literal quotes.
 - `importKeyName` — A header cell → a property key the engine can reference (evalMath idents are [a-z0-9_], and
 - `importSplitRows` — #1700: read delimited text into rows, RFC 4180 style. A cell that OPENS with a quote may hold the
 - `importSplitRow` — One delimited line (the first row of it).

@@ -23898,7 +23898,7 @@ test('#1296 importCellValue: currency/thousands/percent reduce to a bare number;
   assert.equal(c.importCellValue('1,234'), '1234', 'thousands separators dropped');
   assert.equal(c.importCellValue('45%'), '45', 'a percent becomes its number');
   assert.equal(c.importCellValue('-5'), '-5', 'a negative keeps its sign');
-  assert.equal(c.importCellValue('  "quoted"  '), 'quoted', 'surrounding quotes stripped');
+  assert.equal(c.importCellValue('  "quoted"  '), '"quoted"', 'a decoded cell keeps literal quotes');
   assert.equal(c.importCellValue('3 apples'), '3 apples', 'a number with text stays text (not 3)');
   assert.equal(c.importCellValue('v2'), 'v2', 'a label with a digit stays text');
   assert.equal(c.importCellValue(''), '', 'an empty cell is empty');
@@ -24081,6 +24081,25 @@ test('#1310 CSV export: csvCell escaping and rowsToCsv are the inverse of the pa
   // Round-trip: a value with a comma survives export → re-parse by the #1296 importer.
   const csv = c.rowsToCsv([['name', 'note'], ['Sink', 'a, tricky value']]);
   assert.deepEqual(host(c.importSplitRow(csv.split('\r\n')[1], ',')), ['Sink', 'a, tricky value'], 'the exported quoting round-trips through importSplitRow');
+});
+
+test('#1748 CSV round trip preserves literal surrounding quotes in imported properties', () => {
+  const cases = [
+    ['"quoted text"', '"quoted text"'], ['"', '"'], ['""', '""'], ['"""', '"""'],
+    ['"one,\ntwo"', '"one,\ntwo"'], ['"$3,200.00"', '"$3,200.00"'],
+    ['$3,200.00', '3200.00'], ['1:15', '1:15'],
+  ];
+  const section = c.mkNode('## Example');
+  section.children = cases.map(([value], i) => {
+    const row = c.mkNode(`Row ${i + 1}`);
+    c.setProp(row, 'value', value);
+    return row;
+  });
+  const csv = c.rowsToCsv(c.sectionToCsvRows(section));
+  const [imported] = c.tableToPoints(csv, ',').points;
+  c.promoteLoadedShorthand(imported);
+  assert.deepEqual(host(imported.children.map(row => row.props)),
+    cases.map(([, val]) => [{ key: 'value', val }]));
 });
 
 test('#1310 sectionToCsvRows: rows become a grid (union of property columns, values frozen, empties filled)', () => {
@@ -27446,6 +27465,11 @@ test('HARD-11: treeDepthExceeds catches a pathologically deep tree without itsel
   assert.ok(_src.includes('const MAX_OPML_DEPTH = 1000'), 'the depth cap constant is missing');
   assert.ok(_src.includes('function po(el, depth = 0)'), 'po() is not depth-parameterized');
   assert.ok(_src.includes('if (treeDepthExceeds(data.root)) return false'), 'the autosave-restore depth guard is missing');
+});
+
+test('#1746 OPML parsing starts each top-level outline at depth zero', () => {
+  assert.ok(fnBody(_src, 'fromOpml').includes("Array.from(body.children).filter(c=>c.tagName==='outline').map(c=>po(c, 0))"),
+    'top-level parsing must pass zero depth explicitly so map cannot pass the sibling index');
 });
 
 // ── THE 3-POSITION VERBOSITY DIAL: guided → standard → lean (DOM/state-bound; src-pinned) ──
