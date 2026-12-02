@@ -112,6 +112,147 @@ async function blankWithCaret(pg) {
 const REQUIRE_BROWSER = !!process.env.POINTLINER_REQUIRE_BROWSER;
 const skip = () => (REQUIRE_BROWSER ? false : (launchErr || false));
 
+test('lazy render context: a real plain outline skips unused document preparation', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const r = await pg.evaluate(() => {
+    commitActiveEdit(); document.activeElement?.blur();
+    root = mkRoot();
+    root.children = Array.from({ length: 2000 }, (_, i) => {
+      const n = mkNode('Point ' + i + ' with plain words'); n.id = 'plain' + i; return n;
+    });
+    root.children[1].text = 'Read [[#plain0|a fixed caption]]';
+    buildIndex(root, null); resetDocCaches(); focusedId = null;
+    const calls = { varMapAt: 0, renderPosVarMaps: 0, collectRules: 0, knownStates: 0 };
+    const originals = {};
+    for (const name of Object.keys(calls)) {
+      originals[name] = window[name];
+      window[name] = function (...args) { calls[name]++; return originals[name].apply(this, args); };
+    }
+    try {
+      render();
+      return { calls, rows: flatRows.length, mounted: document.querySelectorAll('.node-content[data-id]').length,
+        caption: document.querySelector('.node-link')?.textContent };
+    } finally {
+      for (const name of Object.keys(calls)) window[name] = originals[name];
+      clearTimeout(autosaveTimer);
+    }
+  });
+  assert.deepEqual(r.calls, { varMapAt: 0, renderPosVarMaps: 0, collectRules: 0, knownStates: 0 });
+  assert.equal(r.rows, 2000);
+  assert.ok(r.mounted > 0 && r.mounted < 100, 'the real outline still paints a virtual window');
+  assert.equal(r.caption, 'a fixed caption');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('lazy render context: calculations, mirrors and task states follow changes without scope leaks', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.setViewportSize({ width: 1280, height: 1100 });
+  const r = await pg.evaluate(() => {
+    commitActiveEdit(); document.activeElement?.blur(); root = mkRoot(); root.docId = 'doca';
+    const add = (id, text) => { const n = mkNode(text); n.id = id; root.children.push(n); return n; };
+    add('decl', '{v := 10}');
+    add('early', 'First {= v + 2}');
+    add('plain', 'Ordinary text between calculations');
+    add('shadow', '{v := 20}');
+    add('late', 'Second {= v + 5}');
+    add('inline', '{v} {v := 30} {v}');
+    add('mirror', 'Mirror [[#early|]]');
+    add('inlinemirror', '[[#inline|]]');
+    add('seq', '{seq Flow: DOING | SHIPPED}');
+    add('task', '#DOING [#A] Work');
+    const rule = add('rule', '[[grammar:gr]]');
+    rule.grammar = [{ key: 'gr', def: 'weapon: sword', origin: 'weapon', result: 'sword' }];
+    const raw = add('raw', 'placeholder');
+    add('plain2', 'Ordinary text clears the grammar snapshot');
+    add('rawmirror', 'Mirror [[#raw|]]');
+    add('foreign', 'Foreign [[docb#fm|]]');
+    add('qualified', 'Self [[doca#early|]]');
+    add('afterforeign', 'Local again {= v + 1}');
+    buildIndex(root, null); resetDocCaches(); promoteLoadedShorthand(root);
+    raw.text = 'Raw {weapon}'; // left authored, so mdInline exercises its diagnostics fallback
+    const other = mkRoot(); other.docId = 'docb';
+    const fv = mkNode('[[var:fv]]'); fv.vars = [{ key: 'fv', name: 'v', expr: '99' }];
+    const fm = mkNode('Foreign {= v + 1}'); fm.id = 'fm'; other.children = [fv, fm];
+    promoteLoadedShorthand(other);
+    workspaceIndex = buildWorkspaceIndex([{ docId: 'doca', name: 'A.opml', root },
+      { docId: 'docb', name: 'B.opml', root: other }]);
+    resetDocCaches(); focusedId = null; render();
+    const take = () => {
+      const row = id => document.querySelector('.node-content[data-id="' + id + '"]');
+      const math = id => row(id).querySelector('.math-result').textContent;
+      const vars = id => [...row(id).querySelectorAll('.var-val')].map(e => e.textContent);
+      return { early: math('early'), late: math('late'), mirror: math('mirror'),
+        inline: vars('inline'), inlineMirror: vars('inlinemirror'), foreign: math('foreign'),
+        qualified: math('qualified'), afterForeign: math('afterforeign'),
+        state: row('task').querySelector('.todo-state')?.textContent,
+        priority: row('task').querySelector('.todo-prio')?.textContent,
+        rawInvalid: !!row('raw').querySelector('.brace-attempt'),
+        mirrorInvalid: !!row('rawmirror').querySelector('.brace-attempt') };
+    };
+    const before = take();
+    nodeById('decl').vars[0].expr = '11';
+    rule.grammar[0].def = 'blade: axe';
+    nodeById('seq').seq[0].states[0] = 'BUILD'; nodeById('task').text = '#BUILD [#B] Work';
+    markDirty(); render(); const after = take(); clearTimeout(autosaveTimer);
+    return { before, after };
+  });
+  assert.deepEqual(r.before, { early: '12', late: '25', mirror: '12', inline: ['20', '30', '30'],
+    inlineMirror: ['20', '30', '30'], foreign: '100', qualified: '12', afterForeign: '31',
+    state: 'DOING', priority: '[#A]', rawInvalid: false, mirrorInvalid: false });
+  assert.deepEqual(r.after, { ...r.before, early: '13', mirror: '13', qualified: '13',
+    state: 'BUILD', priority: '[#B]', rawInvalid: true, mirrorInvalid: true });
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('lazy render context: Enter keeps focus and typing survives structural undo and redo', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    commitActiveEdit(); document.activeElement?.blur(); root = mkRoot();
+    root.children = [mkNode('first'), mkNode('other')]; buildIndex(root, null);
+    resetDocCaches(); undoStack = []; redoStack = []; render();
+  });
+  await pg.locator('.node-content[data-id]').first().click();
+  await pg.keyboard.press('End');
+  await pg.keyboard.press('Enter');
+  await waitFn(pg, () => root.children.length === 3 && document.activeElement?.dataset.id === root.children[1].id);
+  await pg.keyboard.type('new text');
+  await pg.keyboard.press('Escape');
+  const r = await pg.evaluate(async () => {
+    commitActiveEdit(); document.activeElement?.blur();
+    const text = () => root.children.map(n => n.text);
+    const entered = text(); undo(); const noTyping = text(); undo(); const noInsert = text();
+    redo(); redo();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    clearTimeout(autosaveTimer);
+    return { entered, noTyping, noInsert, redone: text(), focused: document.activeElement?.dataset.id === root.children[1].id };
+  });
+  assert.deepEqual(r.entered, ['first', 'new text', 'other']);
+  assert.deepEqual(r.noTyping, ['first', '', 'other']);
+  assert.deepEqual(r.noInsert, ['first', 'other']);
+  assert.deepEqual(r.redone, r.entered);
+  assert.equal(r.focused, true);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('render benchmark: the paired driver measures real rows and verifies structural recovery', { skip: skip() }, async () => {
+  const { runRenderBenchmark } = await import('../tools/render-benchmark.mjs');
+  const result = await runRenderBenchmark({ sizes: [200], samples: 2, editTrials: 1, computedSize: 50, log: () => {} });
+  assert.equal(typeof result.completedAt, 'string');
+  assert.equal(result.error, undefined);
+  const renders = result.events.filter(e => e.stage === 'render');
+  assert.equal(renders.length, 4);
+  for (const r of renders) {
+    assert.equal(r.samples.length, 2);
+    for (const sample of r.samples) { assert.equal(sample.rows, r.n); assert.ok(sample.ms >= 0); }
+  }
+  const edits = result.events.filter(e => e.stage === 'edit');
+  assert.equal(edits.length, 2);
+  for (const e of edits) assert.deepEqual([e.focused, e.undoRestored, e.redoRestored], [true, true, true]);
+});
+
 test('boot: the app loads and renders an outline with no page errors', { skip: skip() }, async () => {
   const pg = await fresh();
   const state = await pg.evaluate(() => ({

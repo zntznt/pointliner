@@ -4105,10 +4105,14 @@ const LEAD_WORD_RE = /^#([A-Z][A-Z0-9_-]*)(?=[\s\[]|$)/;
 // priority null, body = the whole text. Priority is only read after a keyword.
 // `states` is the recognized-keyword set (defaults to the document's, cached).
 // keyword is returned WITHOUT the leading `#` (e.g. 'TODO', not '#TODO').
-function parseTodo(text, states = knownStates()) {
+function parseTodo(text, states) {
   const s = text == null ? '' : String(text);
   let km = s.match(LEAD_WORD_RE);
-  if (!km || !states.has(km[1])) return { keyword: '', priority: null, body: s };
+  // Most rows are prose. Do not walk the document for custom sequences until a leading
+  // state-shaped word can actually use them (explicit caller-provided sets still win).
+  if (!km) return { keyword: '', priority: null, body: s };
+  if (states === undefined) states = knownStates();
+  if (!states.has(km[1])) return { keyword: '', priority: null, body: s };
   let rest = s.slice(km[0].length).replace(/^\s+/, '');  // km[0] = '#KEYWORD'
   // #947: a leading RUN of state keywords collapses to the LAST one (last-typed wins). Enter after a
   // `#TODO` writes `#TODO ` into the sibling; typing `#NEXT [#B] …` there means NEXT, not "#TODO with
@@ -7400,6 +7404,14 @@ function codeBlockParts(text) {
 // the convention was written down at one site and missed at ten.)
 const INLINE_CTL = 'contenteditable="false" tabindex="-1"';
 
+// Whether this row may need positional variables or document grammar. Conservatively keep
+// context for every artifact/foreign-link token and raw brace, including escaped/code text.
+// Same-document links need none at the outer row: mirrors bind their TARGET's scope in
+// renderNodeInline, and raw-brace diagnostics can collect rules on demand in mdInline.
+function needsScopedRenderContext(text) {
+  return /\[\[(?!#)|\{/.test(text || '');
+}
+
 // Render a node's display HTML with its dice/markov/grammar data in scope so
 // inline tokens ([[dice:KEY]] etc.) can resolve. mdToHtml is synchronous, so
 // the globals are safe (no re-entrance).
@@ -7419,14 +7431,17 @@ function renderContentHTML(node) {
     seqRenderList     = node.seq     || null;
     queryRenderList   = node.query   || null;
     cookieNode        = node;
+    const needsScope = needsScopedRenderContext(node.text);
     globalVarMap      = collectVars();
-    globalRuleMap      = collectRules();   // document-wide rule map — the globalVarMap twin, so mdInline never calls collectRules() per cell
+    // Plain rows do not use grammar. Clear the previous row's snapshot; a mirrored target's
+    // raw-brace diagnostics can request the current cached rules through mdInline's fallback.
+    globalRuleMap     = needsScope ? collectRules() : null;
     // Positional resolution (Stage B): this node's pills resolve {name} against the variables
     // visible AT this node (declarations above it), not the document-wide last-wins map. The
     // render-path readers (renderVarPill, the math-pill eval below) use renderVarMap; search /
     // check eval use the document-wide collectVars() (#1581: never this snapshot, see globalVarMap).
-    renderVarMap      = varMapAt(node);
-    renderPosVarMap   = renderPosVarMaps(node);   // #767: per-pill positional maps when this point declares vars inline
+    renderVarMap      = needsScope ? varMapAt(node) : globalVarMap;
+    renderPosVarMap   = needsScope ? renderPosVarMaps(node) : null;   // #767: declarations within this point
     // Pass the RAW text (with any `# `, `> ` prefix intact) so mdToHtml renders the
     // block element itself — headings/quotes are markdown-driven now, not CSS-on-prefix.
     // Whole-node code blocks get their own fence-aware renderer.

@@ -5,6 +5,8 @@
 > **Partially re-measured 2026-08-07** at `main` @ `2294775`, 685 commits later — see
 > "Re-measurement 2026-08-07" below. **`applySearch` has regressed ~65% at 50k** since this
 > baseline; `toOpml` improved ~70%. The tables in this section are still the July numbers.
+> **Render re-measured 2026-12-02:** see "Lazy row context" below for a paired browser comparison
+> against `76f6c5c`, plus the maintained `tools/render-benchmark.mjs` driver.
 **Method:** synthetic trees of N nodes driven through the live code paths; times in ms.
 Re-run harness at the bottom; re-measure and update the date/commit when the numbers
 move materially.
@@ -257,6 +259,61 @@ benchmark by ~0.2 ms, because nothing expensive runs on the render path any more
 the "can I paint now?" signal: a hit paints the section complete and instantly, a miss defers and
 costs a visible blank-then-fill. Without it every render would defer, including ones that changed
 nothing.
+
+### Lazy row context (2026-12-02)
+
+`renderContentHTML` used to prepare positional variables and grammar rules even for plain prose.
+`parseTodo` also requested the document's task sequences before checking whether the text could
+start with a state keyword. At 100k expanded points these cold-cache walks cost much more than
+mounting the roughly 40 visible rows.
+
+`needsScopedRenderContext` now keeps positional/grammar preparation for artifact tokens, raw braces
+and foreign links. Plain text and same-document links skip it; mirrors bind the **target's** scope
+inside `renderNodeInline`, and raw-brace diagnostics can request rules through `mdInline`'s fallback.
+The document-wide variable snapshot is still populated. `parseTodo` obtains the state set only after
+the leading-keyword pattern matches. The existing incremental positional index remains in use for
+computed content.
+
+**Paired measurement:** baseline `76f6c5c` versus this change, Apple M4, 16 GiB RAM,
+Darwin 27.3.0, Chromium 153.0.8010.12, 1280×900, no throttling. Medians in ms:
+
+| Workload | Baseline | Lazy context |
+|---|---:|---:|
+| Render 10k points | 5.4 | 4.0 |
+| Render 50k points | 44.1 | 24.2 |
+| Render 100k points | 105.8 | 57.2 |
+| Render 5k computation-heavy points | 6.5 | 6.8 |
+| Insert at 100k: synchronous work | 163.6 | 138.8 |
+| Insert at 100k: through focus and two animation frames | 210.9 | 191.0 |
+
+The driver alternates build order each pass, uses a fresh page for each size, resets document caches
+before each render, and discards two warmups before seven render measurements. Four insert trials
+per build verify focused identity and undo/redo recovery. The seeded tree has at most six children
+per point, 10% tags and 4% valid fixed-caption links; the computation-heavy control has a variable
+declaration followed by dice and variable-reference pills. This is repeated-render performance,
+not first-load time or physical input-to-photon latency. Small samples on one fast machine are not
+a low-end/mobile claim; compare paired measurements rather than combining values from different runs.
+
+Ordinary 50k–100k rendering improved about 45–46% in this run. Computation-heavy rows still need
+the context and show no meaningful gain. Full-document undo serialization and deferred focus work
+remain, so structural edits improve less than rendering; this change does not replace undo entries.
+
+Reproduce from the checkout, with Playwright installed as for `tests/browser.mjs`:
+
+```sh
+node tools/render-benchmark.mjs --baseline 76f6c5c --output /tmp/pointliner-render.json
+```
+
+`PLAYWRIGHT_CHROMIUM_PATH` can select an installed Chromium. `--sizes 10000,50000,100000` and
+`--samples 7` are the defaults. The candidate is the checkout's `index.html`; output records its
+SHA-256, baseline commit, browser/machine, fixture validation and every sample. The fixture uses
+alphanumeric IDs accepted by `linkTokenRe` and checks every link target: hyphenated scratch IDs
+silently benchmark literal link-shaped text. Unit tests pin fixture counts and determinism, and a
+small browser control exercises the same driver in CI. No wall-clock threshold gates CI.
+
+Standing regression coverage also asserts zero unused context calls for a real plain outline,
+then drives changing variables, within-point shadowing, mirrors, foreign scope, custom task states,
+raw-brace diagnostics, keyboard focus and undo/redo. The five setup wiring guards have kill-mutations.
 
 ### `varMapAt` at the END of a document: one walk per generation (2026-11-26)
 
