@@ -18,6 +18,51 @@
   ],
   "mutants": [
     {
+      "id": "render-scope-gate-bypassed",
+      "suite": "unit",
+      "why": "ordinary rows skip unused scoped preparation while preserving the global variable snapshot",
+      "file": "index.html",
+      "find": "const needsScope = needsScopedRenderContext(node.text);",
+      "replace": "const needsScope = true;",
+      "kills": "lazy render context: row setup gates"
+    },
+    {
+      "id": "render-rules-eager",
+      "suite": "unit",
+      "why": "ordinary rows skip unused scoped preparation while preserving the global variable snapshot",
+      "file": "index.html",
+      "find": "globalRuleMap     = needsScope ? collectRules() : null;",
+      "replace": "globalRuleMap     = collectRules();",
+      "kills": "lazy render context: row setup gates"
+    },
+    {
+      "id": "render-positional-vars-eager",
+      "suite": "unit",
+      "why": "ordinary rows skip unused scoped preparation while preserving the global variable snapshot",
+      "file": "index.html",
+      "find": "renderVarMap      = needsScope ? varMapAt(node) : globalVarMap;",
+      "replace": "renderVarMap      = varMapAt(node);",
+      "kills": "lazy render context: row setup gates"
+    },
+    {
+      "id": "render-inline-vars-eager",
+      "suite": "unit",
+      "why": "ordinary rows skip unused scoped preparation while preserving the global variable snapshot",
+      "file": "index.html",
+      "find": "renderPosVarMap   = needsScope ? renderPosVarMaps(node) : null;",
+      "replace": "renderPosVarMap   = renderPosVarMaps(node);",
+      "kills": "lazy render context: row setup gates"
+    },
+    {
+      "id": "render-global-vars-omitted",
+      "suite": "unit",
+      "why": "ordinary rows skip unused scoped preparation while preserving the global variable snapshot",
+      "file": "index.html",
+      "find": "const needsScope = needsScopedRenderContext(node.text);\n    globalVarMap      = collectVars();",
+      "replace": "const needsScope = needsScopedRenderContext(node.text);\n    globalVarMap      = {};",
+      "kills": "lazy render context: row setup gates"
+    },
+    {
       "id": "manual-folder-save-bypasses-reconciliation",
       "suite": "unit",
       "why": "a bound folder save must take the checked writer before the standalone handle arm",

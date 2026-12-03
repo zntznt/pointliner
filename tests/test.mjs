@@ -29,6 +29,7 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { brotliDecompressSync } from 'node:zlib';
 import { loadCores } from './load-cores.mjs';
+import { makeRenderFixture } from '../tools/render-benchmark.mjs';
 import { inlineScripts, atPosition, allowedGlobals, CONFUSABLE_GLOBALS } from '../tools/check-undefined-names.mjs';
 
 const c = loadCores();
@@ -5228,6 +5229,63 @@ test('collectVars — an explicit-root (foreign-doc) call never clobbers the liv
     'foreign collectVars must not overwrite _varCycles (was {a,b} before the fix)');
 });
 
+test('lazy render context: ordinary rows and same-document links need no outer scope', () => {
+  for (const text of [null, undefined, '', 'Ordinary prose', '# Heading', '#TODO [#A] Ship',
+    '**bold** and #project/sub', '`plain code`', '| Name | Value |',
+    '[[#abc123]]', '[[#abc123|label]]', '[[#abc123|]]', 'Text [[#missing|]] after']) {
+    assert.equal(c.needsScopedRenderContext(text), false, String(text));
+  }
+  for (const text of ['{gold}', '{gold := 10}', '{= gold + 2}', 'literal {unfinished',
+    '\\{escaped}', '`{inside code}`', '[[math:a]]', '[[var:a]]', '[[dice:a]]',
+    '[[grammar:a]]', '[[seq:a]]', '[[markov:a]]', '[[est:a]]', '[[query:a]]',
+    '[[future:a]]', '[[doc#abc|]]', '[[doc#abc|label]]', '[[#abc|label {x}]]',
+    '[[#abc|]] then [[math:a]]']) {
+    assert.equal(c.needsScopedRenderContext(text), true, text);
+  }
+});
+
+test('render benchmark: seeded fixtures contain the stated points and real resolvable links', () => {
+  const { root, all } = makeRenderFixture(300, c.mkNode);
+  assert.equal(all.length, 301);
+  assert.deepEqual(host(root), host(makeRenderFixture(300, c.mkNode).root), 'fixture shape and text repeat exactly');
+  const ids = new Set(all.map(n => n.id));
+  assert.equal(ids.size, 301);
+  let links = 0, tagged = 0;
+  for (const n of all) {
+    assert.match(n.id, /^[a-z0-9]+$/, 'IDs must satisfy the app link grammar');
+    assert.ok(n.children.length <= 6);
+    if (n.text.includes('#project')) tagged++;
+    for (const m of n.text.matchAll(c.linkTokenRe())) { links++; assert.equal(ids.has(m[2]), true); }
+  }
+  assert.equal(links, 12); assert.equal(tagged, 30);
+  const computed = makeRenderFixture(300, c.mkNode, true);
+  assert.equal(computed.all.length, 301);
+  assert.equal(computed.all[1].text, '{strength := 10}');
+  assert.equal(computed.all.slice(2).filter(n => n.text.includes('{2d6}') && n.text.includes('{strength}')).length, 299);
+});
+
+test('lazy render context: seeded mixed lines conservatively retain expression scope', () => {
+  let seed = 13579;
+  const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0);
+  const plain = ['some prose', '#project', '**bold**', '[[#abc|]]', '[[#abc|caption]]'];
+  const scoped = ['{v}', '{= v + 1}', '[[math:a]]', '[[var:a]]', '[[foreign#abc|]]'];
+  for (let i = 0; i < 300; i++) {
+    const parts = [], expected = i % 3 !== 0;
+    for (let j = 0; j < 4; j++) parts.push(plain[rand() % plain.length]);
+    if (expected) parts.splice(rand() % (parts.length + 1), 0, scoped[rand() % scoped.length]);
+    assert.equal(c.needsScopedRenderContext(parts.join(' ')), expected, parts.join(' '));
+  }
+});
+
+test('lazy render context: row setup gates positional maps and grammar through the tested core', () => {
+  const body = fnBody(_src, 'renderContentHTML');
+  assert.match(body, /const needsScope = needsScopedRenderContext\(node\.text\);/);
+  assert.match(body, /globalVarMap\s*= collectVars\(\);/, 'retain the document-wide snapshot used outside row rendering');
+  assert.match(body, /globalRuleMap\s*= needsScope \? collectRules\(\) : null;/, 'plain rows must clear stale rules');
+  assert.match(body, /renderVarMap\s*= needsScope \? varMapAt\(node\) : globalVarMap;/);
+  assert.match(body, /renderPosVarMap\s*= needsScope \? renderPosVarMaps\(node\) : null;/);
+});
+
 test('renderPosVarMaps — intra-point positional: a ref reads the nearest declaration ABOVE its token (#767)', () => {
   // One point: {gold} {gold := 10} {gold} {gold := 50} {gold}. The middle ref must see 10 (the
   // declaration above it), not the point's whole-text last-wins (50); a ref before the FIRST
@@ -8216,6 +8274,28 @@ test('todo: parseTodo keyword + priority + body', () => {
 test('todo: no keyword → empty keyword, whole text as body', () => {
   assert.deepEqual(host(parseTodo('Buy milk')), { keyword: '', priority: null, body: 'Buy milk' });
   assert.deepEqual(host(parseTodo('TODOlist cleanup')), { keyword: '', priority: null, body: 'TODOlist cleanup' });
+});
+
+test('lazy task parsing: collect custom states only for a possible leading keyword', () => {
+  const original = c._context.knownStates;
+  let calls = 0;
+  c._context.knownStates = () => { calls++; return new Set(['DOING', 'SHIPPED']); };
+  try {
+    for (const text of [null, undefined, '', 12, 'plain text', 'TODO plain', '# Heading',
+      '#project', 'Text #DOING', '#DOINGsuffix']) {
+      assert.deepEqual(host(c.parseTodo(text)), { keyword: '', priority: null, body: text == null ? '' : String(text) });
+    }
+    assert.equal(calls, 0, 'ordinary rows never request document sequences');
+    assert.deepEqual(host(c.parseTodo('#DOING [#A] work')), { keyword: 'DOING', priority: 'A', body: 'work' });
+    assert.equal(calls, 1);
+    assert.deepEqual(host(c.parseTodo('#DOING #SHIPPED done')), { keyword: 'SHIPPED', priority: null, body: 'done' });
+    assert.equal(calls, 2, 'a leading run shares one state set');
+    assert.deepEqual(host(c.parseTodo('#UNKNOWN plain')), { keyword: '', priority: null, body: '#UNKNOWN plain' });
+    assert.equal(calls, 3, 'unknown uppercase keywords still consult document state');
+    assert.deepEqual(host(c.parseTodo('#CUSTOM [#B] work', new Set(['CUSTOM']))), { keyword: 'CUSTOM', priority: 'B', body: 'work' });
+    assert.deepEqual(host(c.parseTodo('#DOING work', new Set())), { keyword: '', priority: null, body: '#DOING work' });
+    assert.equal(calls, 3, 'explicit sets do not read document state');
+  } finally { c._context.knownStates = original; }
 });
 
 test('todo: tolerant of extra whitespace + lowercase priority', () => {
