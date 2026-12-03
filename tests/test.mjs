@@ -24115,13 +24115,15 @@ test('#1734 CSV: the adversarial input table survives an export then an import',
   }
 });
 
-// Still broken, so not in the table below until fixed: a 4-backtick or ~~~ fence (#1738), an empty
+// Still broken, so not in the table below until fixed: an empty
 // point (#1739), and a note with list-shaped lines (#1740). A top-level heading keeps the bullets
 // that follow it: a heading OPENS a section, by design (markdown-import-proposal.md).
 const MD_TABLE = [
   ['code with a blank line', N => [N('```\na\n\nb\n```', 'code')]],
   ['code under a deep bullet keeps its own indent', N => [N('A', 'ul', [N('B', 'ul', [N('```\n  indented\n```', 'code')])])]],
   ['code under a heading', N => [N('## H', 'h2', [N('```\nx\n```', 'code')])]],
+  ['a 4-backtick fence holding a ``` block', N => [N('````\n```\ninner\n```\n````', 'code')]],   // #1738
+  ['a ~~~ fence', N => [N('~~~js\nx\n~~~', 'code')]],   // #1738
   ['five levels deep', N => [N('1', 'ul', [N('2', 'ul', [N('3', 'ul', [N('4', 'ul', [N('5', 'ul')])])])])]],
   ['text that looks like markup stays text', N => ['#tag here', '1. not a list', '- dash', 'a | b', '*not em*', '+ plus', 'a\\b', '<b>x</b>'].map(t => N(t, 'ul'))],
   ['a heading whose text starts with a number', N => [N('## 1. Intro', 'h2')]],
@@ -40963,18 +40965,29 @@ test('#1244 the BibTeX import opts in, and the call site is what makes it citabl
 // the language token became code, and multi-line content was flattened to one line. Found on PLAIN
 // code blocks (no pill involved) while checking whether #1463 A4's blast radius reached the exports.
 test('#1493 codeBlockParts separates the language from the body, and drops a closing fence', () => {
-  assert.deepEqual(host(c.codeBlockParts('js\nconst x = 1;\nconsole.log(x);')),
+  const lb = (t) => { const { lang, body } = host(c.codeBlockParts(t)); return { lang, body }; };
+  assert.deepEqual(lb('js\nconst x = 1;\nconsole.log(x);'),
     { lang: 'js', body: 'const x = 1;\nconsole.log(x);' });
-  assert.deepEqual(host(c.codeBlockParts('\nhello world')), { lang: '', body: 'hello world' });
-  assert.deepEqual(host(c.codeBlockParts('hello world')), { lang: '', body: 'hello world' },
+  assert.deepEqual(lb('\nhello world'), { lang: '', body: 'hello world' });
+  assert.deepEqual(lb('hello world'), { lang: '', body: 'hello world' },
     'a single line with no leading newline is all body — never mistaken for a language token');
-  assert.deepEqual(host(c.codeBlockParts('py\nprint(1)\n```')), { lang: 'py', body: 'print(1)' },
+  assert.deepEqual(lb('py\nprint(1)\n```'), { lang: 'py', body: 'print(1)' },
     'a trailing closing fence is dropped');
-  assert.deepEqual(host(c.codeBlockParts('c++\nint x;')), { lang: 'c++', body: 'int x;' });
+  assert.deepEqual(lb('c++\nint x;'), { lang: 'c++', body: 'int x;' });
   // A first line that is not a lone token is CONTENT, or a comment would be eaten as a language.
-  assert.deepEqual(host(c.codeBlockParts('const x = 1;\nmore')), { lang: '', body: 'const x = 1;\nmore' });
-  assert.deepEqual(host(c.codeBlockParts('')), { lang: '', body: '' });
-  assert.deepEqual(host(c.codeBlockParts(null)), { lang: '', body: '' });
+  assert.deepEqual(lb('const x = 1;\nmore'), { lang: '', body: 'const x = 1;\nmore' });
+  assert.deepEqual(lb(''), { lang: '', body: '' });
+  assert.deepEqual(lb(null), { lang: '', body: '' });
+});
+
+test('#1738 codeBlockParts reads the point\'s own fence: a longer backtick run or ~~~, closed only by its match', () => {
+  // textForDisplay has already dropped the leading ```, so a ```` fence arrives as one extra backtick
+  assert.deepEqual(host(c.codeBlockParts('`\n```\ninner\n```\n````')), { lang: '', body: '```\ninner\n```', fence: '````' },
+    'the inner ``` is code: only a run of four or more closes a ```` fence');
+  assert.deepEqual(host(c.codeBlockParts('~~~js\nx\n~~~')), { lang: 'js', body: 'x', fence: '~~~' });
+  assert.deepEqual(host(c.codeBlockParts('~~~\nx\n```')), { lang: '', body: 'x\n```', fence: '~~~' }, 'a backtick run does not close a ~~~ fence');
+  assert.deepEqual(host(c.codeBlockParts('js\nx\n```')), { lang: 'js', body: 'x', fence: '```' }, 'the plain ``` fence is unchanged');
+  assert.deepEqual(host(c.codeBlockParts('`x` is code')), { lang: '', body: '`x` is code', fence: '```' }, 'an inline span on line 1 is content, not a fence');
 });
 
 test('#1493 all three surfaces read a code block through the ONE reader', () => {
@@ -40983,7 +40996,7 @@ test('#1493 all three surfaces read a code block through the ONE reader', () => 
   assert.match(fnBody(_src, 'codeNodeHTML'), /codeBlockSource\(node\)/, 'the renderer');
   const md = between(_src, "      else if (node.type === 'code') {", "      const lines = body.split");
   assert.match(md, /const cb = codeBlockSource\(node\);/, 'the Markdown export');
-  assert.match(md, /body = '```' \+ cb\.lang \+ '\\n' \+ cb\.body \+ '\\n```';/,
+  assert.match(md, /body = cb\.fence \+ cb\.lang \+ '\\n' \+ cb\.body \+ '\\n' \+ cb\.fence;/,
     'a real fence carrying the language, not an inline span');
   assert.doesNotMatch(md, /replace\(\/\\n\/g, ' '\)/,
     'and never the newline-to-space flatten that lost multi-line content');
