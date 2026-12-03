@@ -7368,12 +7368,14 @@ function codeBlockSource(node) {
 
 function codeBlockParts(text) {
   let t = String(text == null ? '' : text);
-  let lang = '';
-  const lm = t.match(/^([\w+-]+)[ \t]*\r?\n/);   // a lone language token on line 1
-  if (lm) { lang = lm[1]; t = t.slice(lm[0].length); }
-  else t = t.replace(/^\r?\n/, '');              // or just a leading blank line
-  t = t.replace(/\r?\n?`{3,}[ \t]*$/, '');       // drop a trailing closing fence
-  return { lang, body: t };
+  // #1738: the opening fence is the stripped ``` plus any extra backticks, or a ~~~ fence; the
+  // closing fence is the same character and at least as long (CommonMark), so an inner ``` stays code.
+  const om = t.match(/^(`*|~{3,})([\w+-]*)[ \t]*\r?\n/);   // rest of the fence, then a lone language token
+  const fence = om && om[1][0] === '~' ? om[1] : '```' + (om ? om[1] : '');
+  const lang = om ? om[2] : '';
+  if (om) t = t.slice(om[0].length);
+  t = t.replace(new RegExp('\\r?\\n?\\' + fence[0] + '{' + fence.length + ',}[ \\t]*$'), '');   // drop a closing fence
+  return { lang, body: t, fence };
 }
 
 // #1470: the two attributes every focusable control rendered INSIDE a point carries, as ONE string
@@ -39531,7 +39533,7 @@ function toMarkdown(rootNode) {
         // The SOURCE, deliberately bypassing the flatten/link/footnote chain above: a code block is
         // literal text, so its pills, links and markers are content rather than things to resolve.
         const cb = codeBlockSource(node);
-        body = '```' + cb.lang + '\n' + cb.body + '\n```';
+        body = cb.fence + cb.lang + '\n' + cb.body + '\n' + cb.fence;   // #1738: the point's own fence
       }
       const lines = body.split('\n');
       if (bareBlock) {
@@ -39628,11 +39630,13 @@ function markdownToPoints(md) {
     const t = raw.trim();
     if (t === '') { para = null; tail = null; continue; }
 
-    const fence = t.match(/^(```|~~~)/);          // fenced code -> one code point holding the block
+    const fence = t.match(/^(`{3,}|~{3,})/);      // fenced code -> one code point holding the block
     if (fence) {
       const buf = [raw];
+      // #1738: only the same character, at least as long, closes it (CommonMark), so a ```` fence keeps its inner ```
+      const close = new RegExp('^\\' + fence[1][0] + '{' + fence[1].length + ',}$');
       let j = i + 1;
-      for (; j < lines.length; j++) { buf.push(lines[j]); if (lines[j].trim().startsWith(fence[1])) break; }
+      for (; j < lines.length; j++) { buf.push(lines[j]); if (close.test(lines[j].trim())) break; }
       i = j;
       // #1701: a fence inside a list item sits at the item's content column; that indent is the
       // container's, not the code's, so it comes off every line (fences included).
