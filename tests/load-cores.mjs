@@ -184,6 +184,7 @@ export function loadCores() {
     'saveRoute','fmStatusLine','runPicker',   // #1583: what Save does by capability, the status line that says so, one picker at a time
     'estNumFmt','distHeadline',   // #1115: the estimate number, and the shared mean (p5 – p95) line
     'isComputedNode',       // #1109: does a point's render depend on document-wide state
+    'needsScopedRenderContext',   // skip unused positional/grammar preparation for ordinary rows
     'docCaches', 'makeDocCache', 'regDocCache',   // the DOC_CACHES registry
     'evalMath', 'formatMathResult', 'noiseSnap', 'snappedSum', 'formatCellValue', 'formatEpochDays', 'makeMathResult',
     'moonGlyph', 'isMoonExpr', 'formatMathDisplay', 'isDateExpr', 'groupThousands', 'formatNumDisplay', 'parseNumFmt',   // #649 moon phase + math display seam; #946 number formatting
@@ -253,7 +254,7 @@ export function loadCores() {
     'hasRollupFor',   // #1498: does this point already roll up that key (text OR folded math record)
     'parseRulesLoose',   // #582 pack-tolerant rule parser
     'collectUnlinkedRefs', 'collectCrossUnlinkedRefs', 'linkifyMention', 'aliasesOf', 'nodeNames',
-    'parseLinkToken', 'buildWorkspaceIndex', 'dupDocIdGroups',   // CF-1: cross-doc link index pure cores
+    'linkTokenRe', 'parseLinkToken', 'buildWorkspaceIndex', 'dupDocIdGroups',   // CF-1: cross-doc link index pure cores
     'scanReparseList',                          // §5.2: incremental-rescan fingerprint decision (pure)
     'linkText','stripCaptionTags',              // render link tokens to legible plain text (breadcrumb/backlinks); #943 tag-free captions
     'displayText',                              // rendered display text (markdown/pills resolved) for backlinks + unlinked-ref matching

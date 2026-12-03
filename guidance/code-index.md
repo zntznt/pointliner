@@ -401,6 +401,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `codeBlockSource` — #1493: the code-block reader, as a pure core, because THREE surfaces need it and only one had it.
 - `codeBlockParts`
 - `INLINE_CTL` — #1470: the two attributes every focusable control rendered INSIDE a point carries, as ONE string
+- `needsScopedRenderContext` — Whether this row may need positional variables or document grammar. Conservatively keep
 - `renderContentHTML` — Render a node's display HTML with its dice/markov/grammar data in scope so
 - `countVarRefs` — Count display-only `{name}` references to a variable across the document (the
 - `typedVarDeclSnapshot` — Snapshot a node's TYPED variable declarations as name→displayValue, for before/after
