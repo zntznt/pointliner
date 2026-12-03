@@ -7597,6 +7597,18 @@ test('table: field formula with vsum range over a column', () => {
   assert.equal(computeTable(tblModel(), '@4$3=vsum(@2$2..@4$2)')[3][2], '17');
 });
 
+test('#1742 a word in a range or a reference errors; a blank still reads as 0', () => {
+  const m = c.parseTable('| a | b |\n|---|---|\n| 10 | |\n| abc | |\n| 5 | |\n| | |');
+  for (const fn of ['vsum', 'vmean', 'vcount', 'vmax', 'vmin', 'vmedian'])
+    assert.equal(computeTable(m, `@5$1=${fn}(@2$1..@4$1)`)[4][0], '#ERR (non-numeric)', fn);
+  const col = Array.from(computeTable(m, '$2=$1*2'), r => r[1]);
+  assert.deepEqual(col, ['b', '20', '#ERR (non-numeric)', '10', '0'], 'scalar sibling; blank row stays 0');
+  // a cell built on the failed one names the other cell, as every other upstream error does
+  assert.equal(computeTable(m, '@2$2=vsum(@2$1..@4$1) :: @3$2=@2$2+1')[2][1], '#ERR (another cell)');
+  // blanks inside a range are still Org-suppressed
+  assert.equal(computeTable(m, '@5$2=vsum(@2$1..@2$1)+vsum(@5$1..@5$1)')[4][1], '10');
+});
+
 test('table: a cell formula can reference a document variable', () => {
   const m = { aligns: [null, null], rows: [['base', 'taxed'], ['100', ''], ['250', '']] };
   // tax declared elsewhere in the document; passed in as the vars map
@@ -33167,7 +33179,8 @@ test('#1733 every value reader reads the adversarial table as the core does', ()
     // Calculate: a cell counts iff it reads, and a reference to it is its number
     const grid = c.parseTable(`| h |\n| --- |\n| ${raw} |\n| |`);
     if (grid && grid.rows[1][0] === raw.trim()) {
-      assert.equal(c.computeTable(grid, '@3$1=vcount(@2..@2)')[2][0], want === null ? '0' : '1', 'Calculate count ' + at);
+      // #1742: a non-empty cell that does not read is a cue, never a silent skip (a blank still is)
+      assert.equal(c.computeTable(grid, '@3$1=vcount(@2..@2)')[2][0], want !== null ? '1' : raw.trim() ? '#ERR (non-numeric)' : '0', 'Calculate count ' + at);
       if (want !== null) near(Number(c.computeTable(grid, '@3$1=@2$1*1')[2][0]), want, 'Calculate ' + at);
     }
     // Sort: a `number` role keys the cell as its reading (nulls sink); the inferred gate agrees

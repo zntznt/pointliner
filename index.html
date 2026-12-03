@@ -10066,13 +10066,20 @@ function computeTable(model, tblfm, vars = {}) {
   // ERR_UP:  this cell's formula threw UPSTREAM — it referenced an already-errored cell.
   const ERR_OWN = Object.create(null);
   const ERR_UP  = Object.create(null);
-  const isErrCell = v => v === ERR_OWN || v === ERR_UP;
+  // #1742: ERR_NN: this cell's formula read a literal cell holding a word. Blank stays null (read as
+  // 0, Org's rule for EMPTY fields); a word is not empty, so it errors as a property rollup does (#809).
+  const ERR_NN  = Object.create(null);
+  const NON_NUM = Object.create(null);   // a literal cell's own value: non-empty, not a number
+  const isErrCell = v => v === ERR_OWN || v === ERR_UP || v === ERR_NN;
   const literal = (r, c) => readNumber(rows[r] && rows[r][c]);   // #1469: shared with Sort
   function valueAt(r, c) {
     if (r < 0 || c < 0 || r >= nrows || c >= ncols) return null;
     const key = r + ',' + c;
     if (memo.has(key)) return memo.get(key);
-    if (!fmap.has(key)) { const v = literal(r, c); memo.set(key, v); return v; }
+    if (!fmap.has(key)) {
+      const v = literal(r, c) ?? (String(rows[r][c] ?? '').trim() ? NON_NUM : null);
+      memo.set(key, v); return v;
+    }
     if (stack.has(key)) throw new Error('CYCLE');
     stack.add(key);
     let v;
@@ -10081,6 +10088,7 @@ function computeTable(model, tblfm, vars = {}) {
     } catch (err) {
       // Memoize upstream errors so later refs to this cell skip recomputation.
       if (err && err.message === 'UPSTREAM') memo.set(key, ERR_UP);
+      if (err && err.message === 'NONNUM') { memo.set(key, ERR_NN); return ERR_NN; }
       throw err;
     } finally { stack.delete(key); }
     // A formula cell returning null or non-finite is itself the error source.
@@ -10099,6 +10107,7 @@ function computeTable(model, tblfm, vars = {}) {
       for (let c = Math.min(a.col, b.col); c <= Math.max(a.col, b.col); c++) {
         const v = valueAt(r, c);
         if (isErrCell(v)) throw new Error('UPSTREAM'); // never sum around an errored cell
+        if (v === NON_NUM) throw new Error('NONNUM');  // #1742: nor around a word
         if (v !== null) vals.push(v);       // Org suppresses empty fields in ranges
       }
     return vals;
@@ -10132,6 +10141,7 @@ function computeTable(model, tblfm, vars = {}) {
       if (!ref) return tok;
       const v = valueAt(ref.row, ref.col);
       if (isErrCell(v)) throw new Error('UPSTREAM');
+      if (v === NON_NUM) throw new Error('NONNUM');   // #1742: a word is not a blank, so not 0
       return '(' + (v === null ? 0 : v) + ')';
     });
     // The full math grammar — including document variables — is available in cell
@@ -10168,6 +10178,8 @@ function computeTable(model, tblfm, vars = {}) {
         disp = reason ? `#ERR (${reason})` : '#ERR';
       } else if (v === ERR_UP) {
         disp = '#ERR (another cell)';
+      } else if (v === ERR_NN) {
+        disp = '#ERR (non-numeric)';   // #1742
       } else {
         disp = durationAgg(fmap.get(key), { row: r, col: c }) ? formatDuration(v)   // #1672
           : formatCellValue(v);   // #1694: persisted, so never the 8 s.f. display cut
@@ -45820,7 +45832,7 @@ const GUIDE = [
   // v-reducers) with zero guide coverage. Chrome-only: the doors are menu rows, not commands.
   { id:'base-formulas', cat:'writing',
     title:'Base formulas & totals',
-    body:"Total a cost column, multiply a quantity by a unit price all the way down or put a grand total under the table. Click the arrow on a column's header to open its menu, or press Shift+F10 on one of its cells, then pick Calculate for Sum, Average, Count, Min or Max. A footer row appears with the total, labeled with the kind you picked, and it keeps itself current as you edit the cells; Calculate then None takes it away again. Both Calculate and the formulas below are for a base you author: a query base's rows come from your points, so it has no column menu of its own.\n\nThe same menu's Formula rows go further. A Column formula fills every data row of that column from one recipe, and a Cell formula does a single cell and wins over the column's, so one hand-set answer can sit inside a computed column. Cell formula is listed only when you opened the menu on a cell rather than the header, and either dialog asks for the expression alone, since the target is already the column or cell you opened it on.\n\nA cell a formula targets becomes computed: it shows the answer, refreshes itself and no longer takes typing. Aim one at a column you want the app to fill rather than one you have already written in, and note that a spreadsheet-style `=$1*$2` typed straight into a cell is only text. The recipe itself lives on a `#+TBLFM:` line under the table, and the bullet menu's Edit as Markdown opens that line when you want to write or read several formulas at once.\n\nFormulas point at cells the way a spreadsheet does. `$3` is the third column of the row being computed, `@2$3` is one exact cell (row 1 is the header, so `@2` is the first data row), `@-1` is the row above and `@>` is the last row. A range like `@2$1..@>$3` feeds `vsum`, `vmean`, `vmax`, `vmin`, `vcount` or `vmedian`, and a total you write by hand should end at `@-1` rather than `@>`, since a Calculate footer is itself the last row. Everything else is the same math the rest of the app speaks, so units, dates, functions and variables all work inside a formula.\n\nA formula that cannot be worked out puts the reason in the cell instead of a number. A cell that ends up feeding itself, which is what a hand-written total whose range reaches `@>` does, reads `#ERR (loops on itself)`; a cell built on one that already failed reads `#ERR (another cell)`, so fixing the first brings the rest back; and a name the document does not carry reads `#ERR (bad ref)`.",
+    body:"Total a cost column, multiply a quantity by a unit price all the way down or put a grand total under the table. Click the arrow on a column's header to open its menu, or press Shift+F10 on one of its cells, then pick Calculate for Sum, Average, Count, Min or Max. A footer row appears with the total, labeled with the kind you picked, and it keeps itself current as you edit the cells; Calculate then None takes it away again. Both Calculate and the formulas below are for a base you author: a query base's rows come from your points, so it has no column menu of its own.\n\nThe same menu's Formula rows go further. A Column formula fills every data row of that column from one recipe, and a Cell formula does a single cell and wins over the column's, so one hand-set answer can sit inside a computed column. Cell formula is listed only when you opened the menu on a cell rather than the header, and either dialog asks for the expression alone, since the target is already the column or cell you opened it on.\n\nA cell a formula targets becomes computed: it shows the answer, refreshes itself and no longer takes typing. Aim one at a column you want the app to fill rather than one you have already written in, and note that a spreadsheet-style `=$1*$2` typed straight into a cell is only text. The recipe itself lives on a `#+TBLFM:` line under the table, and the bullet menu's Edit as Markdown opens that line when you want to write or read several formulas at once.\n\nFormulas point at cells the way a spreadsheet does. `$3` is the third column of the row being computed, `@2$3` is one exact cell (row 1 is the header, so `@2` is the first data row), `@-1` is the row above and `@>` is the last row. A range like `@2$1..@>$3` feeds `vsum`, `vmean`, `vmax`, `vmin`, `vcount` or `vmedian`, and a total you write by hand should end at `@-1` rather than `@>`, since a Calculate footer is itself the last row. Everything else is the same math the rest of the app speaks, so units, dates, functions and variables all work inside a formula.\n\nA formula that cannot be worked out puts the reason in the cell instead of a number. A cell that ends up feeding itself, which is what a hand-written total whose range reaches `@>` does, reads `#ERR (loops on itself)`; a cell built on one that already failed reads `#ERR (another cell)`, so fixing the first brings the rest back; a name the document does not carry reads `#ERR (bad ref)`; and a cell or range that reaches a word rather than a number reads `#ERR (non-numeric)`, where a blank cell is simply skipped.",
     related:['tables','base-views','bases-overview','math','rollups','number-format'],
     examples:[
       { syn:'Column menu → Calculate → Sum', desc:'add a footer that totals the column' },
