@@ -7368,12 +7368,14 @@ function codeBlockSource(node) {
 
 function codeBlockParts(text) {
   let t = String(text == null ? '' : text);
-  let lang = '';
-  const lm = t.match(/^([\w+-]+)[ \t]*\r?\n/);   // a lone language token on line 1
-  if (lm) { lang = lm[1]; t = t.slice(lm[0].length); }
-  else t = t.replace(/^\r?\n/, '');              // or just a leading blank line
-  t = t.replace(/\r?\n?`{3,}[ \t]*$/, '');       // drop a trailing closing fence
-  return { lang, body: t };
+  // #1738: the opening fence is the stripped ``` plus any extra backticks, or a ~~~ fence; the
+  // closing fence is the same character and at least as long (CommonMark), so an inner ``` stays code.
+  const om = t.match(/^(`*|~{3,})([\w+-]*)[ \t]*\r?\n/);   // rest of the fence, then a lone language token
+  const fence = om && om[1][0] === '~' ? om[1] : '```' + (om ? om[1] : '');
+  const lang = om ? om[2] : '';
+  if (om) t = t.slice(om[0].length);
+  t = t.replace(new RegExp('\\r?\\n?\\' + fence[0] + '{' + fence.length + ',}[ \\t]*$'), '');   // drop a closing fence
+  return { lang, body: t, fence };
 }
 
 // #1470: the two attributes every focusable control rendered INSIDE a point carries, as ONE string
@@ -39443,6 +39445,24 @@ function stripInlineMd(s) {
     .replace(/`([^`]+)`/g, '$1');
 }
 
+// #1740: a note is written as plain continuation lines, so a note line shaped like structure (a list
+// item, heading, quote, fence, rule, footnote definition, or the [key: value] property line) re-imported
+// as that structure. Such a line takes a CommonMark backslash escape, which also reads right in any
+// renderer; a line already starting with `\` takes one too, so the unescape is the exact inverse.
+const MD_NOTE_STRUCT = /^(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|>|```|~~~|\[\^[^\]]+\]:\s|\[[^\]:]+: [^\]]*\]$|\\)/;
+function mdNoteLineOut(l) {
+  const t = l.trimStart();
+  if (!MD_NOTE_STRUCT.test(t) && !HR_RE.test(t)) return l;
+  const lead = l.slice(0, l.length - t.length);
+  // CommonMark escapes punctuation only, so an ordered marker escapes its `.`/`)` (`1\.`), not the digit
+  return lead + (/^\d/.test(t) ? t.replace(/^(\d+)/, '$1\\') : '\\' + t);
+}
+// Strips the escape only where mdNoteLineOut would have added it, so a foreign file's own escapes stay.
+function mdNoteLineIn(l) {
+  const u = l.replace(/^( *)\\/, '$1').replace(/^( *\d+)\\(?=[.)])/, '$1');
+  return u !== l && mdNoteLineOut(u) === l ? u : l;
+}
+
 // Markdown export: a nested bullet list mirroring the outline, 2 spaces per level.
 //
 // BLANK LINES ARE LOAD-BEARING. This walk emitted one array entry per line and joined with '\n',
@@ -39543,7 +39563,7 @@ function toMarkdown(rootNode) {
         // The SOURCE, deliberately bypassing the flatten/link/footnote chain above: a code block is
         // literal text, so its pills, links and markers are content rather than things to resolve.
         const cb = codeBlockSource(node);
-        body = '```' + cb.lang + '\n' + cb.body + '\n```';
+        body = cb.fence + cb.lang + '\n' + cb.body + '\n' + cb.fence;   // #1738: the point's own fence
       }
       const lines = body.split('\n');
       if (bareBlock) {
@@ -39572,7 +39592,7 @@ function toMarkdown(rootNode) {
     // bypassed the link chain, so a link written in any of them shipped as a literal [[#id]] -
     // the raw-syntax-reaching-a-reader failure UXP-237 removed for footnote markers, still live
     // in four other sinks of the same two functions.
-    if (node.note) lt(node.note).split('\n').forEach(l => out.push(`${indent}  ${l}`));
+    if (node.note) lt(node.note).split('\n').forEach(l => out.push(`${indent}  ${mdNoteLineOut(l)}`));   // #1740
     // per-node properties as a single continuation line
     // #813 (agent-review, UXP-206): app-maintained timestamps stay out of the lossy exports —
     // four of seven review personas flagged the [created/edited] noise; OPML keeps them.
@@ -39640,11 +39660,13 @@ function markdownToPoints(md) {
     const t = raw.trim();
     if (t === '') { para = null; tail = null; continue; }
 
-    const fence = t.match(/^(```|~~~)/);          // fenced code -> one code point holding the block
+    const fence = t.match(/^(`{3,}|~{3,})/);      // fenced code -> one code point holding the block
     if (fence) {
       const buf = [raw];
+      // #1738: only the same character, at least as long, closes it (CommonMark), so a ```` fence keeps its inner ```
+      const close = new RegExp('^\\' + fence[1][0] + '{' + fence[1].length + ',}$');
       let j = i + 1;
-      for (; j < lines.length; j++) { buf.push(lines[j]); if (lines[j].trim().startsWith(fence[1])) break; }
+      for (; j < lines.length; j++) { buf.push(lines[j]); if (close.test(lines[j].trim())) break; }
       i = j;
       // #1701: a fence inside a list item sits at the item's content column; that indent is the
       // container's, not the code's, so it comes off every line (fences included).
@@ -39689,7 +39711,7 @@ function markdownToPoints(md) {
     if (tail && ind >= tail.ind + 2) {
       const pm = t.match(/^\[([^\]:]+: [^\]]*)\]$/);
       if (pm) { tail.node.props = pm[1].split(' · ').map(kv => { const k = kv.indexOf(': '); return { key: kv.slice(0, k), val: kv.slice(k + 2) }; }); tail = null; }
-      else tail.node.note = (tail.node.note ? tail.node.note + '\n' : '') + raw.slice(tail.ind + 2);
+      else tail.node.note = (tail.node.note ? tail.node.note + '\n' : '') + mdNoteLineIn(raw.slice(tail.ind + 2));   // #1740
       para = null;
       continue;
     }

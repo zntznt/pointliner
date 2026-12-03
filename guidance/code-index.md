@@ -2265,6 +2265,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `flattenArtifacts`
 - `flattenSpoilers` — A one-way export can't conceal, so a spoiler line ">! text" exports as "(spoiler) text"
 - `stripInlineMd` — Strip the inline markdown emphasis markers for a clean plain-text rendering.
+- `MD_NOTE_STRUCT` — #1740: a note is written as plain continuation lines, so a note line shaped like structure (a list
+- `mdNoteLineOut`
+- `mdNoteLineIn` — Strips the escape only where mdNoteLineOut would have added it, so a foreign file's own escapes stay.
 - `toMarkdown` — Markdown export: a nested bullet list mirroring the outline, 2 spaces per level.
 - `markdownToPoints` — #1265 v1: parse Markdown into an array of top-level point nodes. THE INVERSE of toMarkdown. Headings
 - `resolveWikilinks` — #1265 PR 2: resolve Obsidian-style [[wikilinks]] against a name->id map (names lowercased). A plain

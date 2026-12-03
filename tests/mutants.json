@@ -634,7 +634,7 @@
       "suite": "unit",
       "why": "the original defect: newline-to-space in an inline span, so multi-line code did not survive an export",
       "file": "index.html",
-      "find": "        const cb = codeBlockSource(node);\n        body = '```' + cb.lang + '\\n' + cb.body + '\\n```';",
+      "find": "        const cb = codeBlockSource(node);\n        body = cb.fence + cb.lang + '\\n' + cb.body + '\\n' + cb.fence;",
       "replace": "        body = '`' + body.replace(/\\n/g, ' ') + '`';",
       "kills": "all three surfaces read a code block through the ONE reader"
     },
@@ -661,8 +661,8 @@
       "suite": "unit",
       "why": "without the language split the `js` token ships as the first line of the code",
       "file": "index.html",
-      "find": "  if (lm) { lang = lm[1]; t = t.slice(lm[0].length); }",
-      "replace": "  if (lm) { lang = ''; }",
+      "find": "  const lang = om ? om[2] : '';",
+      "replace": "  const lang = '';",
       "kills": "codeBlockParts separates the language from the body"
     },
     {
@@ -4212,6 +4212,8 @@
     {"id": "propscalar-own-reader", "suite": "unit", "why": "#1733: a property reader with its own Number() drops $5 and reads 0x10 as 16", "file": "index.html", "find": "  return readNumber(raw0) ?? parseDueDate(String(raw0 ?? '').trim());", "replace": "  const n = Number(raw0); return raw0 && Number.isFinite(n) ? n : parseDuration(raw0) ?? parseDueDate(String(raw0 ?? '').trim());", "kills": "#1733 every value reader reads the adversarial table"},
     {"id": "import-cell-own-gate", "suite": "unit", "why": "#1733: import's old private gate drifts from the core on 5 % and 1,000,000.25-shaped edges; the table is what sees it", "file": "index.html", "find": "  return readNumber(s) !== null && parseDuration(s) === null ? s.replace(/[^\\d.eE-]/g, '') : s;", "replace": "  return /^[-+]?[$€£¥]?\\d+(\\.\\d+)?$/.test(s) ? s.replace(/[^\\d.\\-]/g, '') : s;", "kills": "#1733 every value reader reads the adversarial table"},
     {"id": "csv-guard-own-number", "suite": "unit", "why": "#1733: the CSV injection guard asking Number() defuses -$5 and -0:30 into text", "file": "index.html", "find": "readNumber(s) === null) s = \"'\" + s;", "replace": "!Number.isFinite(Number(s))) s = \"'\" + s;", "kills": "#1733 every value reader reads the adversarial table"},
-    {"id": "search-propnum-blank-zero", "suite": "unit", "why": "#1733: Number('') is 0, so a blank value matched x:<5", "file": "index.html", "find": "      const n = readNumber(p.val);", "replace": "      const n = String(p.val).trim() === '' ? 0 : readNumber(p.val);", "kills": "#1733 every value reader reads the adversarial table"}
+    {"id": "search-propnum-blank-zero", "suite": "unit", "why": "#1733: Number('') is 0, so a blank value matched x:<5", "file": "index.html", "find": "      const n = readNumber(p.val);", "replace": "      const n = String(p.val).trim() === '' ? 0 : readNumber(p.val);", "kills": "#1733 every value reader reads the adversarial table"},
+    {"id": "md-note-export-skips-escape", "suite": "unit", "why": "#1740: a structure-shaped note line must be escaped on Markdown export or it re-imports as a child point", "file": "index.html", "find": "out.push(`${indent}  ${mdNoteLineOut(l)}`));   // #1740", "replace": "out.push(`${indent}  ${l}`));   // #1740", "kills": "#1740 note lines shaped like structure"},
+    {"id": "md-note-import-skips-unescape", "suite": "unit", "why": "#1740: the Markdown import must undo the note-line escape or each escaped note line keeps a stray backslash", "file": "index.html", "find": "mdNoteLineIn(raw.slice(tail.ind + 2));   // #1740", "replace": "raw.slice(tail.ind + 2);   // #1740", "kills": "#1740 note lines shaped like structure"}
   ]
 }
