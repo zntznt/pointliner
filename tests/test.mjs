@@ -3798,10 +3798,11 @@ test('BRACE_FORMS: every form has a description and a valid concept-guide link',
 // that opens them); the old pin matched the guard in the dead base handler.
 test('picker click: the blur guard spans the pointer sequence and sits in the real blur handler', () => {
   // armed on pointerdown (capture) over each of the three caret picker menus
-  for (const menu of ['braceMenu', 'tagMenu', 'emojiMenu']) {
-    assert.ok(_src.includes(`${menu}.addEventListener('pointerdown', armPickerGuard, true)`),
-      `${menu} must arm the blur guard on pointerdown (capture)`);
-  }
+  assert.ok(_src.includes("braceMenu.addEventListener('pointerdown', armPickerGuard, true)"),
+    'braceMenu must arm the blur guard on pointerdown (capture)');
+  // the tag and emoji menus arm it inside the factory both are built from (#514)
+  assert.ok(fnBody(_src, 'makeSigilPicker').includes("menu.addEventListener('pointerdown', armPickerGuard, true)"),
+    'every sigil picker menu must arm the blur guard on pointerdown (capture)');
   // disarmed at the end of the interaction, not on a microtask
   assert.ok(_src.includes("window.addEventListener('click', disarmPickerGuard, true)"),
     'the guard disarms on the trailing click (the last event of mouse AND synthetic-touch sequences)');
@@ -4172,13 +4173,26 @@ test('applyBraceFormText — consumes a pre-existing closing brace so a re-pick 
   assert.equal(c.applyBraceFormText('a {p} and {q}', 2, 'p', '{2d6}'), 'a {2d6} and {q}');
 });
 
+test('#514 spliceSigil: a sigil picker replaces the sigil and its typed prefix, nothing else', () => {
+  assert.equal(c.spliceSigil('see #to now', 4, 'to', '#todo'), 'see #todo now');
+  assert.equal(c.spliceSigil('hi :sm', 3, 'sm', ':smile:'), 'hi :smile:');
+  assert.equal(c.spliceSigil(':', 0, '', ':tada:'), ':tada:');   // bare sigil, empty prefix
+  assert.equal(c.spliceSigil('a #x #x', 5, 'x', '#xy'), 'a #x #xy');   // only the occurrence at `at`
+});
+test('#514 the tag and emoji pickers are one factory: each wired once, apply goes through spliceSigil', () => {
+  assert.equal((_src.match(/= makeSigilPicker\(\{/g) || []).length, 2, 'exactly two sigil pickers');
+  assert.match(_src, /const tagPicker = makeSigilPicker\(\{ menu: document\.getElementById\('tag-menu'\)/);
+  assert.match(_src, /const emojiPicker = makeSigilPicker\(\{ menu: document\.getElementById\('emoji-menu'\)/);
+  const apply = between(fnBody(_src, 'makeSigilPicker'), 'p.apply = ', "menu.addEventListener('mousedown'");
+  assert.ok(apply.includes('node.text = spliceSigil(editableText(content), at, prefix, inserted)'), 'apply must splice via the pure core');
+});
 test('picker exclusion + lifecycle wiring pinned in source (one caret menu at a time; caret moves close them)', () => {
   // Tag yields to an open brace menu; emoji yields to both (priority = trigger-chain order).
   const tag = fnBody(_src, 'checkTagTrigger');
-  assert.ok(/if \(isBraceMenuOpen\(\)\) \{ hideTagMenu\(\); return; \}/.test(tag),
+  assert.ok(/if \(isBraceMenuOpen\(\)\) \{ tagPicker\.hide\(\); return; \}/.test(tag),
     'checkTagTrigger must bail (and hide itself) while the brace menu is open');
   const emoji = fnBody(_src, 'checkEmojiTrigger');
-  assert.ok(/if \(isBraceMenuOpen\(\) \|\| isTagMenuOpen\(\)\) \{ hideEmojiMenu\(\); return; \}/.test(emoji),
+  assert.ok(/if \(isBraceMenuOpen\(\) \|\| tagPicker\.isOpen\(\)\) \{ emojiPicker\.hide\(\); return; \}/.test(emoji),
     'checkEmojiTrigger must bail while the brace or tag menu is open');
   // Body-mode exact-match self-dismissal (mirrors filterTagCandidates): a lone completion
   // equal to the typed fragment closes the menu so Enter returns to the editor.
@@ -4194,7 +4208,7 @@ test('picker exclusion + lifecycle wiring pinned in source (one caret menu at a 
   // hide-list is centralized in hideInlineMenus — pin the helper's coverage once, then
   // that the caret-move block calls it.
   const him = fnBody(_src, 'hideInlineMenus');
-  for (const h of ['hideLinkMenu', 'hideSlashMenu', 'hideBraceMenu', 'hideTagMenu', 'hideEmojiMenu', 'hideBracePreview']) {
+  for (const h of ['hideLinkMenu', 'hideSlashMenu', 'hideBraceMenu', 'tagPicker.hide', 'emojiPicker.hide', 'hideBracePreview']) {
     assert.ok(him.includes(h + '()'), `hideInlineMenus must call ${h}`);
   }
   const kd = fnBody(_src, 'onKeyDown');
@@ -32910,8 +32924,8 @@ test('#802 wiring: pending autosave flushes on pagehide/hidden', () => {
 });
 test('#804 wiring: emoji trigger excludes code colons; unengaged menu never steals Enter', () => {
   assert.match(_fix, /\(\?<!\[a-zA-Z0-9\):\\\]\}\]\):/, 'lookbehind must exclude ) : ] }');
-  assert.match(_fix, /engaged: m\[1\]\.length > 0/, 'engagement flag missing from emojiState');
-  assert.match(_fix, /canApply: \(\) => !!emojiState\?\.engaged/, 'emoji canApply gate missing');
+  assert.match(_fix, /engaged: m\[1\]\.length > 0/, 'engagement flag missing from the emoji picker state');
+  assert.match(_fix, /canApply: \(\) => !!emojiPicker\.state\?\.engaged/, 'emoji canApply gate missing');
   // #913 generalized the gate to receive the key (so a menu can accept Tab while declining Enter)
   assert.match(_fix, /if \(m\.canApply && !m\.canApply\(e\.key\)\) \{ m\.hide\(\); break; \}/, 'dispatcher fall-through missing');
 });
@@ -32919,11 +32933,11 @@ test('#804 wiring: emoji trigger excludes code colons; unengaged menu never stea
 // highlighted longer tag and keep the caret on the line (which silently merged the next typed line).
 // Enter applies only when arrowed (engaged); Tab still completes. Unengaged Enter falls through → new point.
 test('#913 wiring: the tag picker declines an unengaged Enter but accepts Tab', () => {
-  assert.match(_fix, /tagState = \{ nodeId, content, hashAt, prefix: m\[1\], activeIdx: 0, matches, engaged: false \}/,
-    'tagState must carry an engaged flag (false at open)');
-  const tm = fnBody(_fix, 'tagMove');
-  assert.ok(tm.includes('tagState.engaged = true'), 'arrowing must engage the tag picker');
-  assert.match(_fix, /canApply: \(key\) => key === 'Tab' \|\| !!tagState\?\.engaged/,
+  assert.match(_fix, /tagPicker\.open\(\{ nodeId, content, at: hashAt, prefix: m\[1\], activeIdx: 0, matches, engaged: false \}\)/,
+    'the tag picker state must carry an engaged flag (false at open)');
+  const tm = between(fnBody(_fix, 'makeSigilPicker'), 'p.move = ', 'p.apply = ');
+  assert.ok(tm.includes('p.state.engaged = true'), 'arrowing must engage the sigil pickers');
+  assert.match(_fix, /canApply: \(key\) => key === 'Tab' \|\| !!tagPicker\.state\?\.engaged/,
     'the tag picker must accept Tab always but Enter only when engaged');
 });
 test('#807 wiring: adoptDoc resets doc caches BEFORE the migrations', () => {
@@ -41444,8 +41458,7 @@ test('#1586 every mousedown that acts has a keyboard twin, or a named and checke
     'renderLinkMenu:item':  { why: 'the [[ picker: aria-activedescendant, the caret owns the keys', proof: /lpState\.content\?\.setAttribute\('aria-activedescendant'/ },
     'renderBraceMenu:el':   { why: 'the { picker: aria-activedescendant', proof: /braceState\.content\?\.setAttribute\('aria-activedescendant'/ },
     'renderBraceMenu:help': { why: 'the F1 twin for the highlighted row (ux-discipline §3)', proof: /if \(e\.key==='F1' && m\.help\)/ },
-    'renderTagMenu:el':     { why: 'the # picker: aria-activedescendant', proof: /tagState\.content\?\.setAttribute\('aria-activedescendant'/ },
-    'renderEmojiMenu:el':   { why: 'the : picker: aria-activedescendant', proof: /emojiState\.content\?\.setAttribute\('aria-activedescendant'/ },
+    'makeSigilPicker:el':   { why: 'the # and : pickers: aria-activedescendant', proof: /p\.state\.content\?\.setAttribute\('aria-activedescendant'/ },
     'renderSizePicker:cell': { why: 'the table size grid: arrows size it and Enter creates, from the caret', proof: /if \(e\.key==='Enter'\|\|e\.key==='Tab'\) \{ e\.preventDefault\(\); sizePickerConfirm\(\); return; \}/ },
     'renderTreeRows:row':   { why: 'the point-tree picker: its search box owns ↑/↓/Enter (activedescendant)', proof: /search\.setAttribute\('aria-activedescendant', 'tp-opt-' \+ activeIdx\)/ },
     'showCellEditorPop:b':  { why: 'the status popover is the pointer path; the cell’s Shift+F10 menu "Set to" rows are its keyboard twin', proof: /addSection\('Set to', true\);/ },
