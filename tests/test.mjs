@@ -3502,6 +3502,130 @@ test('advanceSeq — a standalone shuffle deal is capped at the deck size, never
   assert.equal(c.advanceSeq(cyc, {}, {}).split(' ').length, 5, 'cycle keeps the requested count');
 });
 
+// ─── G6: unique draws from a named table ({shuffle 3: {loot}}) ───────────────
+const G6_RULES = c.parseRules('loot: sword | shield 2 | gold {2d6} | nothing 3\nnone: x {= 0} | y {= 0}\nmixed: on | off {= 0} | also').rules;
+G6_RULES.chain = { kind: 'markov', parsed: {}, start: 'a', steps: 3 };   // a markov chain is not a table
+
+test('G6 deckTable: only a deck whose WHOLE list is one reference to a named table reads as that table', () => {
+  const loot = G6_RULES.loot;
+  const rows = [
+    [['{loot}'], loot, 'the plain reference'],
+    [['{ loot }'], loot, 'spaced inside the braces'],
+    [['{LOOT}'], loot, 'names are case-insensitive, like {LOOT} elsewhere'],
+    [['  {loot}  '], loot, 'surrounding space'],
+    [['{loot}', 'x'], null, 'a second card makes it a typed list'],
+    [['{loot} gold'], null, 'text beside the reference is a template card'],
+    [['gold {loot}'], null, 'text before the reference is a template card'],
+    [['{nope}'], null, 'an unknown name stays one card (its unresolved marker speaks)'],
+    [['{loot.cap}'], null, 'a modifier on the table is a template, not the table'],
+    [['{chain}'], null, 'a markov chain has no entries to deal'],
+    [['{2d6}'], null, 'a roll is not a table'],
+    [['{{loot}}'], null, 'a nested brace is not a bare reference'],
+    [['loot'], null, 'the bare word is a card reading "loot"'],
+    [[], null, 'no cards'],
+    [null, null, 'no list'],
+  ];
+  for (const [items, want, why] of rows) assert.equal(c.deckTable(items, G6_RULES), want, why);
+  assert.equal(c.deckTable(['{loot}'], null), null, 'no rules at all');
+  assert.equal(c.deckTable(['{constructor}'], c.parseRules('a: b').rules), null, 'a prototype name is not a table');
+});
+
+test('G6 weightedOrder: a weighted order without replacement that never holds a weight-0 index', () => {
+  const half = () => 0.5;   // u^(1/w) with u fixed: the heavier entry always ranks first
+  assert.deepEqual(c.weightedOrder([1, 3, 2], half), [1, 2, 0]);
+  assert.deepEqual(c.weightedOrder([1, 0, 2], half), [2, 0], 'weight 0 is not a card');
+  assert.deepEqual(c.weightedOrder([0, 0], half), [], 'nothing to deal');
+  assert.deepEqual(c.weightedOrder([], half), []);
+  for (let i = 0; i < 50; i++) {
+    const o = c.weightedOrder([1, 1, 1, 1, 1]);
+    assert.deepEqual([...o].sort(), [0, 1, 2, 3, 4], `a permutation of every live index: ${o}`);
+  }
+  // the weights shape who comes first: [9, 1] puts index 0 first about 90% of the time
+  let first = 0;
+  for (let i = 0; i < 2000; i++) if (c.weightedOrder([9, 1])[0] === 0) first++;
+  assert.ok(first > 1650 && first < 1950, `index 0 led ${first} of 2000 deals; expected about 1800`);
+});
+
+test('G6 advanceSeq: {shuffle 3: {loot}} deals three DISTINCT entries of the table, every deal', () => {
+  const rec = { mode: 'shuffle', items: ['{loot}'], count: 3, bag: [] };
+  const names = ['sword', 'shield', 'gold', 'nothing'];
+  for (let i = 0; i < 200; i++) {
+    const d = c.advanceSeq(rec, G6_RULES, {}).replace(/gold \d+/, 'gold').split(' ');
+    assert.equal(d.length, 3, `deal ${i} dealt ${d.length} cards: ${d}`);
+    assert.equal(new Set(d).size, 3, `deal ${i} repeated an entry: ${d}`);
+    for (const x of d) assert.ok(names.includes(x), `deal ${i} dealt a non-entry ${JSON.stringify(x)}`);
+  }
+  // a plain single draw keeps deck memory: four draws empty the table without a repeat
+  const one = { mode: 'shuffle', items: ['{loot}'], bag: [] };
+  const seen = new Set(Array.from({ length: 4 }, () => c.advanceSeq(one, G6_RULES, {}).replace(/gold \d+/, 'gold')));
+  assert.equal(seen.size, 4, `one round of {shuffle: {loot}} dealt ${[...seen]}`);
+});
+
+test('G6 advanceSeq: asking for more than the table holds deals all of it, once each', () => {
+  const rec = { mode: 'shuffle', items: ['{loot}'], count: 9, bag: [] };
+  for (let i = 0; i < 20; i++) {
+    const d = c.advanceSeq(rec, G6_RULES, {}).replace(/gold \d+/, 'gold').split(' ');
+    assert.deepEqual([...d].sort(), ['gold', 'nothing', 'shield', 'sword'], `deal ${i}: ${d}`);
+  }
+});
+
+test('G6 advanceSeq: a weight-0 entry is never dealt; a table of only weight 0 stays one card', () => {
+  const rec = { mode: 'shuffle', items: ['{mixed}'], count: 5, bag: [] };
+  for (let i = 0; i < 20; i++) assert.deepEqual(c.advanceSeq(rec, G6_RULES, {}).split(' ').sort(), ['also', 'on']);
+  const dead = { mode: 'shuffle', items: ['{none}'], count: 2, bag: [] };
+  assert.equal(c.advanceSeq(dead, G6_RULES, {}).split(' ').length, 1, 'no live entry: the reference expands as one card');
+});
+
+test('G6 advanceSeq: a bag left from a bigger table never deals a missing entry', () => {
+  const rec = { mode: 'shuffle', items: ['{loot}'], bag: [3, 2, 1], last: 0 };
+  const small = c.parseRules('loot: a | b').rules;
+  for (let i = 0; i < 6; i++) assert.ok(['a', 'b'].includes(c.advanceSeq(rec, small, {})), 'dealt from the edited table');
+  const gone = { mode: 'shuffle', items: ['{loot}'], bag: [3, 2], last: 0 };
+  assert.equal(c.advanceSeq(gone, {}, {}), '{loot?}', 'the table was removed: one card, its marker speaks');
+});
+
+test('G6 advanceSeq: a typed list and the other deck modes are unchanged by a named table', () => {
+  const list = { mode: 'shuffle', items: ['{loot}', 'x'], count: 2, bag: [] };
+  assert.equal(c.advanceSeq(list, G6_RULES, {}).split(' ').filter(w => w === 'x').length, 1, 'a two-card list deals both cards');
+  const cyc = { mode: 'cycle', items: ['{loot}'], pos: 0 };
+  assert.equal(c.advanceSeq(cyc, G6_RULES, {}).split(' ').length <= 2, true, 'cycle still emits one pick of the table');
+});
+
+test('G6 resolveBrace: a counted shuffle of a named table nested in a rule deals distinct entries', () => {
+  const ctx = { rules: G6_RULES, vars: {}, depth: 0, stack: [] };
+  for (let i = 0; i < 50; i++) {
+    const d = c.resolveBrace('shuffle 2: {loot}', ctx).replace(/gold \d+/, 'gold').split(' ');
+    assert.equal(d.length, 2, `${d}`);
+    assert.equal(new Set(d).size, 2, `nested deal ${i} repeated: ${d}`);
+  }
+  assert.deepEqual(c.resolveBrace('shuffle 9: {mixed}', ctx).split(' ').sort(), ['also', 'on'], 'capped at the live entries');
+});
+
+test('G6 deckShortNote: an over-ask says so, naming the table; a deal that fits says nothing', () => {
+  const rows = [
+    [{ mode: 'shuffle', items: ['{loot}'], count: 9 }, 'Asked for 9, the loot table holds 4: dealt all 4.'],
+    [{ mode: 'shuffle', items: ['{mixed}'], count: 3 }, 'Asked for 3, the mixed table holds 2: dealt all 2.'],
+    [{ mode: 'shuffle', items: ['a', 'b', 'c'], count: 5 }, 'Asked for 5, the deck holds 3: dealt all 3.'],
+    [{ mode: 'shuffle', items: ['{loot}'], count: 4 }, null],
+    [{ mode: 'shuffle', items: ['{loot}'], count: 3 }, null],
+    [{ mode: 'shuffle', items: ['{loot}'] }, null],
+    [{ mode: 'cycle', items: ['a'], count: 5 }, null],
+    [{ mode: 'shuffle', items: ['{nope}'], count: 3 }, 'Asked for 3, the deck holds 1: dealt all 1.'],
+  ];
+  for (const [rec, want] of rows) assert.equal(c.deckShortNote(rec, G6_RULES, {}), want, JSON.stringify(rec));
+  for (const [rec] of rows) assert.ok(!/\u2014/.test(c.deckShortNote(rec, G6_RULES, {}) || ''), 'no em dash in user copy');
+});
+
+test('G6 wiring: the deck pill and its click both say an over-ask, and the size reads the table', () => {
+  const pill = fnBody(_src, 'renderSeqGenPill');
+  assert.ok(pill.includes('const shortNote = ended ? null : deckShortNote(g, collectRules(), collectVars());'), 'the pill title asks the core');
+  assert.ok(pill.includes('shortNote ? shortNote + '), 'and voices it in the title and aria');
+  assert.ok(pill.includes('${deckSize(g, collectRules(), collectVars()).n} cards left'), 'cards left counts the table, not the one reference');
+  const click = between(_src, "if (g.mode === 'once' && (g.pos || 0) >= (g.items?.length || 0))", "const el = repaintAfterRoll(node);");
+  assert.ok(click.includes('const short = deckShortNote(g, collectRules(), collectVars());') && click.includes('if (short) flashHint(short);'), 'a click flashes the over-ask');
+  assert.ok(fnBody(_src, 'resolveBrace').includes('deckTable(sp.items, ctx.rules)'), 'the nested path reads the table too');
+});
+
 test('advanceSeq — an exhausted once ends the deal early, never pads (#542 guard)', () => {
   // count only ships on shuffle, but advanceSeq must stay safe if a record carries one
   const rec = { mode: 'once', items: ['a', 'b'], count: 3, pos: 0 };

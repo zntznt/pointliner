@@ -97,7 +97,7 @@ becomes a clickable pill. Full guide: **[Generating text](generating-text.md)**.
   it: nat 1/20 crits, DC on the total, all in one line.
   ([test a captured roll](generating-text.md#test-a-captured-roll-crits-and-checks))
 - **Decks.** Draw without repeating, like a real deck of cards; `{shuffle 3: …}` deals three
-  at once. ([decks](generating-text.md#draw-without-repeating-decks))
+  at once, and `{shuffle 3: {loot}}` deals three different entries of a named table. ([decks](generating-text.md#draw-without-repeating-decks))
 - **Markov chains and a yes/no oracle** for organic sequences and solo-play decisions; type an
   oracle as `{oracle: likely}`.
   ([Markov](generating-text.md#markov-chains) · [oracle](generating-text.md#yesno-oracle))
