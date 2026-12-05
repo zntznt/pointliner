@@ -26696,15 +26696,15 @@ function parseRulesLoose(def) {
 // now against `vars` (A5). An unresolved expr → neutral weight 1 (the alt is not
 // dropped); a numeric ≤ 0 → 0, so `{= cond ? 1 : 0}` can conditionally disable an
 // alt. An all-zero total falls back to the last alt rather than dividing by zero.
+function altWeight(a, vars = {}) {
+  if (a.weightExpr != null) {
+    const v = evalMath(a.weightExpr, vars);
+    return v === null ? 1 : Math.max(0, v);
+  }
+  return a.weight;
+}
 function pickWeightedAlt(alts, vars = {}) {
-  const wOf = a => {
-    if (a.weightExpr != null) {
-      const v = evalMath(a.weightExpr, vars);
-      return v === null ? 1 : Math.max(0, v);
-    }
-    return a.weight;
-  };
-  const ws = alts.map(wOf);
+  const ws = alts.map(a => altWeight(a, vars));
   const total = ws.reduce((s, w) => s + w, 0);
   if (total <= 0) return alts[alts.length - 1];
   let r = Math.random() * total;
@@ -27287,6 +27287,37 @@ function deckSearchHint(body) {
   return 'A ' + m[1].toLowerCase() + ' deals from a list you type, not a search. To draw points that match, try {roll' + n + ': ' + q + '}.';
 }
 
+// G6: a deck whose whole list is ONE reference to a named table ({shuffle 3: {loot}}) deals that
+// table's ENTRIES, one card each, instead of one card holding the whole table. Returns the rule's
+// alternatives, or null for a typed list, an unknown name, or a markov chain. Pure.
+function deckTable(items, rules) {
+  const m = items && items.length === 1 && /^\{\s*([a-z_]\w*(?:\.[a-z_]\w*)*)\s*\}$/i.exec(items[0].trim());
+  const alts = m && rules ? rules[m[1].toLowerCase()] : null;
+  return Array.isArray(alts) ? alts : null;
+}
+// G6: a weighted order WITHOUT replacement over the indices whose weight is above 0 (Efraimidis and
+// Spirakis: each index draws u^(1/w), highest first), so a table's weights shape a unique deal the
+// way they shape a single pick. A weight of 0 is not a card. Pure given `rng`.
+function weightedOrder(ws, rng = Math.random) {
+  return ws.map((w, i) => [i, w > 0 ? Math.pow(rng(), 1 / w) : -1]).filter(p => p[1] >= 0)
+    .sort((a, b) => b[1] - a[1]).map(p => p[0]);
+}
+// How many distinct cards a shuffle deck holds right now (a table's entries with weight above 0).
+function deckSize(rec, rules, vars) {
+  const t = rec.mode === 'shuffle' ? deckTable(rec.items, rules) : null;
+  const live = t ? t.filter(a => altWeight(a, vars) > 0).length : 0;
+  return { n: live || (rec.items ? rec.items.length : 0), table: live ? rec.items[0].trim().slice(1, -1).trim() : null };
+}
+// G6: a counted shuffle asked for more cards than the deck holds deals all of them; say so (P4)
+// instead of quietly dealing fewer. null when the deal fits. Pure.
+function deckShortNote(rec, rules, vars) {
+  const want = rec.count || 1;
+  if (rec.mode !== 'shuffle' || want < 2) return null;
+  const { n, table } = deckSize(rec, rules, vars);
+  if (!n || want <= n) return null;
+  return `Asked for ${want}, ${table ? 'the ' + table + ' table' : 'the deck'} holds ${n}: dealt all ${n}.`;
+}
+
 // A fresh shuffled [0..n-1] (Fisher–Yates; routes through Math.random so tests can seed it). `rng`
 // lets an on-action caller (a stateful deck draw) route through the session RNG for reproducibility;
 // the stateless render-time shuffle keeps the default Math.random so it stays live.
@@ -27302,8 +27333,7 @@ function shuffledIndices(n, rng = Math.random) {
 // Advance a sequence record's state and return the index of the item to emit, or
 // -1 when an exhausted `once` has nothing left. Pure except for the record it
 // mutates (pos / bag) and Math.random for shuffle — no DOM, no document access.
-function nextSeqIndex(rec) {
-  const n = rec.items.length;
+function nextSeqIndex(rec, n = rec.items.length, fill = () => shuffledIndices(n, srand)) {
   if (n === 0) return -1;
   if (rec.mode === 'cycle') {
     const i = ((rec.pos || 0) % n + n) % n;
@@ -27326,9 +27356,9 @@ function nextSeqIndex(rec) {
   // never the item that just ended the previous round). `rec.last` round-trips on
   // the record like `pos`/`bag`.
   if (!Array.isArray(rec.bag) || rec.bag.length === 0) {
-    rec.bag = shuffledIndices(n, srand);   // #1243: a stateful deck draw is on-action -> session-seeded
-    if (n > 1 && rec.bag[0] === rec.last) {       // would repeat the last drawn item
-      const j = 1 + Math.floor(srand() * (n - 1));
+    rec.bag = fill();   // #1243: a stateful deck draw is on-action -> session-seeded (shuffledIndices(n, srand))
+    if (rec.bag.length > 1 && rec.bag[0] === rec.last) {       // would repeat the last drawn item
+      const j = 1 + Math.floor(srand() * (rec.bag.length - 1));
       const t = rec.bag[0]; rec.bag[0] = rec.bag[j]; rec.bag[j] = t;
     }
   }
@@ -27344,25 +27374,35 @@ function nextSeqIndex(rec) {
 // through nextSeqIndex — so a deal spanning an empty bag reshuffles mid-deal and
 // continues, like a real deck; draws are distinct while the bag lasts.
 function advanceSeq(rec, rules = collectRules(), vars = collectVars()) {
-  const n = rec.items ? rec.items.length : 0;
+  // G6: a shuffle over ONE named table deals the table's entries (weighted, distinct), not one card.
+  // A table whose every weight is 0 holds no card: it stays one card that expands the table as before.
+  let table = rec.mode === 'shuffle' ? deckTable(rec.items, rules) : null;
+  const ws = table ? table.map(a => altWeight(a, vars)) : null;
+  if (ws && !ws.some(w => w > 0)) table = null;
+  const items = table ? table.map(a => a.template) : rec.items;
+  const n = items ? items.length : 0;
+  const fill = table ? () => weightedOrder(ws, srand) : undefined;
+  // The bag holds indices into whatever the deck held last time: drop any the table no longer has.
+  if (rec.mode === 'shuffle' && Array.isArray(rec.bag)) rec.bag = rec.bag.filter(i => i < n && (!table || ws[i] > 0));
+  const size = table ? ws.filter(w => w > 0).length : n;
   // A shuffle deck draws WITHOUT replacement, so one deal can never exceed the deck size — else
   // the bag empties and reshuffles mid-deal, repeating a card (the nested-in-rule path caps it
   // the same way). cycle/once/stopping legitimately rotate and keep the requested count (once/
   // stopping self-limit via nextSeqIndex returning -1). (#763)
   const want = Math.max(1, rec.count || 1);
-  const deal = rec.mode === 'shuffle' && n > 0 ? Math.min(want, n) : want;
+  const deal = rec.mode === 'shuffle' && size > 0 ? Math.min(want, size) : want;
   const out = [];
   const dealt = new Set();   // one shuffle deal never repeats a card, even when it spans a mid-deal reshuffle
   for (let i = 0; i < deal; i++) {
-    let idx = nextSeqIndex(rec);
+    let idx = nextSeqIndex(rec, n, fill);
     if (idx < 0) break;                    // an exhausted `once` ends the deal
     // A deal starting with fewer than `deal` cards in the bag reshuffles mid-deal; nextSeqIndex only
     // blocks an ADJACENT repeat, so skip a card already dealt THIS hand (deal <= n guarantees one exists).
     if (rec.mode === 'shuffle') {
-      for (let g = 0; dealt.has(idx) && g < n; g++) idx = nextSeqIndex(rec);
+      for (let g = 0; dealt.has(idx) && g < n; g++) idx = nextSeqIndex(rec, n, fill);
       dealt.add(idx);
     }
-    out.push(expandTemplate(rec.items[idx], { rules, vars, depth: 0, stack: [] }));
+    out.push(expandTemplate(items[idx], { rules, vars, depth: 0, stack: [] }));
   }
   return out.join(' ').trim();
 }
@@ -27446,6 +27486,11 @@ function resolveBrace(body, ctx) {
     if (sp.count > 1) {
       // #542: a counted shuffle nested in a rule deals N DISTINCT items per expansion,
       // capped at the item count — a fresh stateless shuffle each time.
+      const tbl = sp.mode === 'shuffle' ? deckTable(sp.items, ctx.rules) : null;   // G6: over a named table
+      if (tbl) {
+        const order = weightedOrder(tbl.map(a => altWeight(a, ctx.vars)));
+        if (order.length) return order.slice(0, sp.count).map(i => expandTemplate(tbl[i].template, ctx)).join(' ').trim();
+      }
       return shuffledIndices(sp.items.length).slice(0, Math.min(sp.count, sp.items.length))
         .map(i => expandTemplate(sp.items[i], ctx)).join(' ').trim();
     }
@@ -29453,7 +29498,9 @@ function renderSeqGenPill(key, g) {
   // A deck deals TEMPLATES, so the card it drew can carry an unresolved reference exactly as a
   // rule's result can (`{shuffle: {adjective} | {noun}}` dealt above those rules). Same words.
   const seqNote = ended ? '' : unresolvedNote(g.result, collectRules(), collectVars(), 'draw again');
+  const shortNote = ended ? null : deckShortNote(g, collectRules(), collectVars());   // G6: dealt fewer than asked, say so
   const cta = ended ? 'Spent. Edit to reset'
+    : shortNote ? shortNote + ' Click to ' + verb
     : seqNote ? seqNote
     : willRecycle ? 'Last card. Click to reshuffle and draw'
     : ('Click to ' + verb);
@@ -29462,7 +29509,7 @@ function renderSeqGenPill(key, g) {
   // for a mid-round deck: a pristine bag is undefined (lazy), and the empty-bag boundary
   // is already voiced by the "Last card" cta. Display-layer only; draw state untouched.
   const left = g.mode === 'shuffle' && Array.isArray(g.bag) && g.bag.length > 0 && !ended
-    ? `${g.bag.length} of ${g.items.length} cards left. ` : '';
+    ? `${g.bag.length} of ${deckSize(g, collectRules(), collectVars()).n} cards left. ` : '';
   return `<span class="gr-roll gr-seq${ended ? ' gr-seq-end' : ''}${willRecycle ? ' gr-seq-last' : ''}${seqNote ? ' gr-stale' : ''}" data-key="${escQ(key)}" data-seq="${escQ(g.mode)}" contenteditable="false" tabindex="-1" title="Deck (${escQ(modeLabel)}). ${escQ(left + cta)}"`
     + ` aria-label="Deck (${escQ(modeLabel)}): ${escQ(ariaVal)}${willRecycle ? ' (last card)' : ''}. ${escQ(left + cta)}">`
     + `<span class="gr-ico"><i class="fa-solid fa-clone"></i></span>`
@@ -29836,7 +29883,9 @@ function rerollGrammar(node, key) {
     markDirty();
     announce(`Deck (${g.mode}): ${g.result || '(end)'}`);
     logRoll(node, `deck (${g.mode})`, g.result);   // #918 (a spent deck → '' → logRoll no-ops)
-    if (willReshuffle) flashHint('Deck reshuffled');
+    const short = deckShortNote(g, collectRules(), collectVars());   // G6: never deal fewer than asked silently
+    if (short) flashHint(short);
+    else if (willReshuffle) flashHint('Deck reshuffled');
     const el = repaintAfterRoll(node);
     el?.querySelector(`.gr-roll[data-key="${CSS.escape(key)}"]`)?.classList.add('gr-rolled');
     return;
@@ -45447,11 +45496,12 @@ const GUIDE = [
     ] },
   { id:'deck', cat:'generators', covers:['deck'],
     title:'Decks & repeats',
-    body:"Step through a list without repeating, cycle through states in rotation or deal from a shuffled deck. Useful for flashcard sequences, rotating chores, non-repeating daily prompts or any 'what's next' situation. Write a mode word before the colon: `{shuffle: a|b|c}` deals the choices without repeating, `{cycle: …}` goes in order and loops, `{once: …}` runs through and stops, and `{stopping: …}` advances then stays on the last. Click the pill to draw the next one.\n\nA number after shuffle deals that many cards at once (`{shuffle 3: …}`), the classic 'draw three, no duplicates'. To get several results in one click instead, repeat a template: `{3x: {beast}}` expands it three times, each rolled independently.",
+    body:"Step through a list without repeating, cycle through states in rotation or deal from a shuffled deck. Useful for flashcard sequences, rotating chores, non-repeating daily prompts or any 'what's next' situation. Write a mode word before the colon: `{shuffle: a|b|c}` deals the choices without repeating, `{cycle: …}` goes in order and loops, `{once: …}` runs through and stops, and `{stopping: …}` advances then stays on the last. Click the pill to draw the next one.\n\nA number after shuffle deals that many cards at once (`{shuffle 3: …}`), the classic 'draw three, no duplicates'. Point a deck at a named table and it deals that table's entries: with a rule `loot`, `{shuffle 3: {loot}}` deals three different entries of loot, weights included. Ask for more than the table holds and it deals every entry once and says so in the pill's tip. To get several results in one click instead, repeat a template: `{3x: {beast}}` expands it three times, each rolled independently.",
     related:['grammar','dice','oracle','random-seed','roll-log'],
     examples:[
       { syn:'{shuffle: a|b|c}', desc:'deal without repeats' },
       { syn:'{shuffle 3: a|b|c|d}', desc:'deal 3 at once, no duplicates' },
+      { syn:'{shuffle 3: {loot}}', desc:'deal 3 different entries of a named table' },
       { syn:'{cycle: a|b|c}',   desc:'go in order, then loop' },
       { syn:'{once: a|b|c}',    desc:'go through once, then stop' },
       { syn:'{stopping: a|b|c}',desc:'advance, then stay on the last' },

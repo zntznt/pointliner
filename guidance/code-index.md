@@ -1498,7 +1498,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `parseAlt` — One alternative "template 2" → {template, weight}; trailing integer = weight.
 - `parseRules` — Parse a multi-line definition into {rules:{name:[{template,weight}]}, order:[]}.
 - `parseRulesLoose` — #582: the TOLERANT twin of parseRules, for DATA PACKS ONLY. The strict parseRules
-- `pickWeightedAlt` — Weighted random choice among [{...,weight}] entries.
+- `altWeight` — Weighted random choice among [{...,weight}] entries.
+- `pickWeightedAlt`
 - `GRAMMAR_OUTPUT_CAP` — Replace every {...} in a template via resolveBrace, recursively.
 - `expandTemplate`
 - `condParts` — Parse a conditional brace body `COND : THEN [| ELSE]` (Ink-style conditional
@@ -1545,6 +1546,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `DECK_SEARCH_RE`
 - `seqParts` — Parse a {mode: a | b | c} body → {mode, items, count} or null. The FIRST top-level `:`
 - `deckSearchHint` — A deck whose whole list is ONE search ({shuffle 3: #history}) would deal the literal word
+- `deckTable` — G6: a deck whose whole list is ONE reference to a named table ({shuffle 3: {loot}}) deals that
+- `weightedOrder` — G6: a weighted order WITHOUT replacement over the indices whose weight is above 0 (Efraimidis and
+- `deckSize` — How many distinct cards a shuffle deck holds right now (a table's entries with weight above 0).
+- `deckShortNote` — G6: a counted shuffle asked for more cards than the deck holds deals all of them; say so (P4)
 - `shuffledIndices` — A fresh shuffled [0..n-1] (Fisher–Yates; routes through Math.random so tests can seed it). `rng`
 - `nextSeqIndex` — Advance a sequence record's state and return the index of the item to emit, or
 - `advanceSeq` — Advance a sequence and return its emitted text — the chosen item expanded

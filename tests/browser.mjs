@@ -4741,6 +4741,55 @@ test('#1505 a brace that is about to be deleted says so, and one that stays stil
 // "deck: a" a third of the time, and {deck: } leaked its braces with no word at all. Driven for the
 // #1505 reason: what is said as the `}` lands and what is done on exit are two moments no source pin
 // spans. The two neighbours that DO work are measured beside it, so the fix cannot land on them.
+// G6, driven. `{shuffle 3: {loot}}` used to deal ONE card holding the whole table. Typed with real
+// keystrokes under a rule typed the same way, it must deal three DISTINCT entries, keep doing so on
+// every click, and an over-ask must deal the whole table and SAY so in the tip and on the click.
+test('G6 a deck over a named table deals distinct entries, and an over-ask says so', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    const n = mkNode(''); n.type = 'ul';
+    root.children = [n]; nodeMap.set(n.id, n); parentMap.set(n.id, root);
+    buildIndex(root, null); markDirty(); render();
+    const c = document.querySelector('.node-content'); c.focus(); activeContentId = c.dataset.id;
+  });
+  await pg.waitForTimeout(200);
+  await pg.keyboard.type('{rule loot: sword | shield | gold | gem}', { delay: 5 });
+  await pg.keyboard.press('Escape'); await pg.waitForTimeout(300);
+  await pg.keyboard.press('Escape'); await pg.waitForTimeout(300);
+  await pg.evaluate(() => {   // a second point to type into, focused like a click would
+    const n = mkNode(''); n.type = 'ul'; root.children.push(n); nodeMap.set(n.id, n); parentMap.set(n.id, root);
+    buildIndex(root, null); markDirty(); render();
+    const c = document.querySelectorAll('.node-content')[1]; c.focus(); activeContentId = c.dataset.id;
+  });
+  await pg.waitForTimeout(200);
+  await pg.keyboard.type('Hoard {shuffle 3: {loot}} Pile {shuffle 9: {loot}}', { delay: 5 });
+  await pg.keyboard.press('Escape'); await pg.waitForTimeout(400);
+  const read = () => pg.evaluate(() => [...document.querySelectorAll('.node-content .gr-seq')]
+    .map(e => ({ cards: e.querySelector('.gr-result').textContent.trim().split(' '), tip: e.getAttribute('title') || '', aria: e.getAttribute('aria-label') || '' })));
+  const ENTRIES = ['sword', 'shield', 'gold', 'gem'];
+  const first = await read();
+  assert.equal(first.length, 2, 'both braces became deck pills: ' + JSON.stringify(await pg.evaluate(() => root.children.map(n => n.text))));
+  const [hoard, pile] = first;
+  assert.equal(hoard.cards.length, 3, 'three cards, not one card holding the table: ' + hoard.cards);
+  assert.equal(new Set(hoard.cards).size, 3, 'all distinct: ' + hoard.cards);
+  for (const x of hoard.cards) assert.ok(ENTRIES.includes(x), 'each card is an entry of loot: ' + x);
+  assert.doesNotMatch(hoard.tip, /Asked for/, 'a deal that fits says nothing extra');
+  assert.deepEqual([...pile.cards].sort(), [...ENTRIES].sort(), 'an over-ask deals the whole table, once each');
+  const NOTE = 'Asked for 9, the loot table holds 4: dealt all 4.';
+  assert.ok(pile.tip.includes(NOTE) && pile.aria.includes(NOTE), 'and says so to the eye and to assistive tech: ' + pile.tip);
+
+  for (let i = 0; i < 6; i++) {   // every click deals a fresh distinct hand
+    await pg.click('.node-content .gr-seq >> nth=0'); await pg.waitForTimeout(150);
+    const h = (await read())[0].cards;
+    assert.equal(new Set(h).size, 3, `click ${i + 1} repeated a card: ${h}`);
+  }
+  await pg.click('.node-content .gr-seq >> nth=1'); await pg.waitForTimeout(200);
+  const hint = await pg.evaluate(() => document.getElementById('flash-hint')?.textContent || '');
+  assert.equal(hint.trim(), NOTE, 'the over-ask click says it too');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 test('#1538 {deck: …} teaches the mode and never becomes a pill, while {shuffle: …} still deals', { skip: skip() }, async () => {
   const drive = async (body) => {
     const pg = await fresh();
