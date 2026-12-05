@@ -1969,25 +1969,15 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## # hashtag autocomplete (tag picker)
 
-- `tagMenu`
-- `tagState`
-- `isTagMenuOpen`
-- `hideTagMenu`
-- `emojiMenu` — UXP-106: the emoji picker — the fifth caret-anchored §7.1 picker, mirroring the tag picker
-- `emojiState`
-- `isEmojiMenuOpen`
-- `hideEmojiMenu`
+- `makeSigilPicker` — One caret-anchored sigil picker (#514): the tag and emoji menus differ only in their rows and
+- `spliceSigil` — Pure: replace the sigil and its typed prefix at `at` with `inserted`.
+- `tagPicker`
+- `emojiPicker` — UXP-106: the emoji picker, the fifth caret-anchored §7.1 picker, so `:` behaves like every other
 - `checkTagTrigger`
-- `renderTagMenu`
-- `tagMove`
-- `tagApply`
 
-## emoji picker (UXP-106) — mirrors the tag picker above
+## emoji picker (UXP-106)
 
 - `checkEmojiTrigger`
-- `renderEmojiMenu`
-- `emojiMove`
-- `emojiApply`
 - `checkMdBlockPrefix`
 - `applyBlockCmd` — Point-level command: change the node's type (or insert a table). Inline
 - `getCaretOffset` — Returns the logical character offset of the caret within el.

@@ -310,7 +310,7 @@ export function loadCores() {
     'blankInviteDecision',   // blank-canvas door: the pure show-decision (beginner PR B)
     'mathCompletions','mathFragmentAt','mathFnGroup',
     'searchTokenAt','searchCompletions','oracleCompletions','meterTokenAt','meterCompletions',
-    'applyBraceFormText','consumeTokenEnd','bodyCompletion','parsePrevStore','rekeyPayloadDocId','capturePayloadOf','defaultBraceChoice','tokenLeftOfCaret',
+    'applyBraceFormText','spliceSigil','consumeTokenEnd','bodyCompletion','parsePrevStore','rekeyPayloadDocId','capturePayloadOf','defaultBraceChoice','tokenLeftOfCaret',
     'collectPropKeys',
     'colonlessGenerateKeyword','colonlessGenerateAttempt',   // #1501: a generate keyword one colon short of its form
     'classifyBraceBody','braceAttemptReason','unresolvedRefs','unresolvedNote','isQuotedLiteral','braceTypeLabel','oracleParts','collectTags','filterTagCandidates','filterEmojiCandidates','parseVarDecl','varDeclIsPick','promoteBraceBodyIn','invalidDateFeedbackSummary','renderVarPill','codeSpanRanges','inCodeSpan','reorderInboxList',
