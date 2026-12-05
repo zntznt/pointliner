@@ -39696,12 +39696,13 @@ function markdownToPoints(md) {
     if (HR_RE.test(t)) { attach(ind, mkNode(t, 'divider')); continue; }   // thematic break -> divider
     const fd = t.match(/^\[\^([^\]]+)\]:\s+(.*)$/);                       // footnote definition
     if (fd) { fnDefs.push({ key: fd[1], text: fd[2].trim() }); para = null; continue; }
-    const li = t.match(/^([-*+]|\d+[.)])\s+(.*)$/);                       // list item (bullet/ordered/task)
-    if (li) {
-      let rest = li[2];
+    const li = t.match(/^([-*+]|\d+[.)])(?:\s+(.*))?$/);                 // list item (bullet/ordered/task)
+    // #1739: a bare marker (the trim ate `- `) is an empty item, but (CommonMark) never interrupts a paragraph
+    if (li && (li[2] !== undefined || !para)) {
+      let rest = li[2] ?? '';
       while (rest.endsWith('\\') && i + 1 < lines.length && lines[i + 1].trim()) rest = rest.slice(0, -1) + '\n' + lines[++i].trim();   // #1701: hard break = the item's next line
       if (HR_RE.test(rest)) attach(ind, mkNode(rest, 'divider'));         // `- ---` is our exported divider
-      else if (/^\[[ xX]\]\s/.test(rest)) attach(ind, mkNode(`- ${rest}`, 'todo'));   // a task keeps its box
+      else if (/^\[[ xX]\](\s|$)/.test(rest)) attach(ind, mkNode(`- ${rest}${rest.length === 3 ? ' ' : ''}`, 'todo'));   // a task keeps its box; #1739 an empty one is `- [ ] `
       else attach(ind, mkNode(rest, /^\d/.test(li[1]) ? 'ol' : 'ul'));
       continue;
     }

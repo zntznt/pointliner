@@ -24127,9 +24127,8 @@ test('#1734 CSV: the adversarial input table survives an export then an import',
   }
 });
 
-// Still broken, so not in the table below until fixed: an empty
-// point (#1739), and a note with list-shaped lines (#1740). A top-level heading keeps the bullets
-// that follow it: a heading OPENS a section, by design (markdown-import-proposal.md).
+// A top-level heading keeps the bullets that follow it: a heading OPENS a section, by design
+// (markdown-import-proposal.md).
 const MD_TABLE = [
   ['code with a blank line', N => [N('```\na\n\nb\n```', 'code')]],
   ['code under a deep bullet keeps its own indent', N => [N('A', 'ul', [N('B', 'ul', [N('```\n  indented\n```', 'code')])])]],
@@ -24141,6 +24140,8 @@ const MD_TABLE = [
   ['a heading whose text starts with a number', N => [N('## 1. Intro', 'h2')]],
   ['a property value with a colon', N => [N('T', 'ul', [], { props: [{ key: 'url', val: 'http://a:b' }] })]],
   ['a quote', N => [N('> q', 'quote')]],
+  ['an empty point, bullet and numbered (#1739)', N => [N('', 'ul'), N('x', 'ul'), N('', 'ol'), N('', 'ul', [N('k', 'ul')])]],
+  ['an empty to-do keeps its box (#1739)', N => [N('- [ ] ', 'todo'), N('- [x] ', 'todo')]],
   ['a note with list-shaped lines (#1740)', N => [N('P', 'ul', [], { note: '- a\n- b' })]],
   ['a note shaped like every other block (#1740)', N => [N('P', 'ul', [], { note: '> q\n# h\n1. x\n---\n```\n[^1]: f\n  - in\n\\x\n[k: v]' })]],
 ];
@@ -24157,6 +24158,12 @@ test('#1740 note lines shaped like structure escape on export and unescape exact
   for (const l of ['\\*not em*', '\\#tag']) assert.equal(c.mdNoteLineIn(l), l, 'foreign escape kept: ' + l);
   assert.ok(fnBody(_src, 'toMarkdown').includes('mdNoteLineOut(l)'), 'the export calls the escape');
   assert.ok(fnBody(_src, 'markdownToPoints').includes('mdNoteLineIn(raw.slice(tail.ind + 2))'), 'the import calls the unescape');
+});
+
+test('#1739 a bare list marker imports as an empty point, but never interrupts a paragraph', () => {
+  const pts = (md) => c.markdownToPoints(md).points.map(n => [n.text, n.type]);
+  assert.deepEqual(host(pts('-\n*\n1.\n- [ ]')), [['', 'ul'], ['', 'ul'], ['', 'ol'], ['- [ ] ', 'todo']]);
+  assert.deepEqual(host(pts('Foo\n-\nbar')), [['Foo\n-\nbar', 'para']], 'CommonMark: an empty item cannot interrupt a paragraph');
 });
 
 test('#1734 Markdown: the adversarial input table round-trips', () => {
