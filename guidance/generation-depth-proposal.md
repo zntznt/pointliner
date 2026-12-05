@@ -1,7 +1,7 @@
 # Generation depth: what a solo session still cannot do (proposal)
 
 **Status: Proposed (2026-12-05).** Scoping for #1736. Slices G1 (operand order), G2 (oracle odds
-from state) and G6 (unique draws from a named table) are built; the rest is not. The owner scopes first (see "Owner decisions needed" at the end).
+from state), G6 (unique draws from a named table) and G7 (contest point of view) are built; the rest is not. The owner scopes first (see "Owner decisions needed" at the end).
 
 Read alongside: `generation-direction.md` (the locked pick-variable model and its Won't-do list),
 `generative-status.md` (the completion ledger), `ux-discipline.md` (P5, the closed syntax inventory),
@@ -236,8 +236,12 @@ Each slice is its own PR, with both arms (pure core pinned in `tests/test.mjs`, 
    lines, detects the die from the ranges, and writes exact weights (including the bell curve of a
    2d6 table). Largest slice, last because it is a door and depends on no engine change.
 
-G7 needs only the owner's answer; if the answer is "keep it", the remedy is one line in the
-Ironsworn worked case.
+7. **G7, contest point of view.** **Status: built.** Core `versusPov(vs)`: when exactly one side
+   is fixed, that side is a bare variable name (not a math constant) and the roll names no variable,
+   the pill reads from the reader's side ("you beat it by 3", "you fall short by 4", "you match it").
+   A roll carrying the reader's own modifier (`2d6+str vs ac`) is their roll and keeps the roll's
+   wording. Wording only: the margin that feeds math is still the roll's, and the tip names it "the
+   roll's margin". Guide entry `contest-pov`.
 
 ---
 
@@ -266,6 +270,7 @@ Ironsworn worked case.
 4. **Range tables (G3):** should the converted table keep the **rolled number visible** in the
    result (`47: a stranger`), or show **only the result**, as weighted tables do today?
 5. **Contest point of view (G7):** keep "**beat by / short by**" from the roll's side always, or
-   read from the **fixed side** when that side is a variable the player owns?
+   read from the **fixed side** when that side is a variable the player owns? **Decided: read from the
+   fixed side** when it is the player's own variable (built with G7).
 6. **Order:** take the slices **as listed**, or pull **G4 (re-roll this point)** ahead of G2 for
    its Ironsworn payoff?

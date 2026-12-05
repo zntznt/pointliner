@@ -7754,6 +7754,38 @@ test('#1571 a left-fixed contest agrees with the number it feeds math', { skip: 
   await pg.close();
 });
 
+test('G7 a contest against your own number reads from your side', { skip: skip() }, async () => {
+  // Driven in the depth inventory: `{prog vs 1d10}` read "beat by 4" when the player MISSED, because
+  // the words followed the die. A d1 forces each outcome. The last row is the negative case: a roll
+  // that carries the player's own modifier is their roll, so it keeps the roll's wording.
+  const CASES = [
+    ['prog vs 1d1+9', 'you fall short by 4', 4],    // die 10 against progress 6
+    ['prog vs 1d1+2', 'you beat it by 3', -3],      // die 3
+    ['1d1+5 vs prog', 'you match it', 0],           // die 6, the reader on the right
+    ['1d1+prog vs 9', 'short by 2', -2],            // 7 against a DC: the roll is the reader's
+  ];
+  const pg = await fresh();
+  const bad = [];
+  for (const [src, label, margin] of CASES) {
+    await blankWithCaret(pg);
+    await pg.keyboard.type(`Track {prog := 6} then {p := ${src}} m {= p}`, { delay: 3 });
+    await pg.waitForTimeout(300);
+    await pg.keyboard.press('Escape');
+    await pg.waitForTimeout(360);
+    const r = await pg.evaluate(() => {
+      const el = document.querySelector('.var-versus');
+      return { pill: el ? el.querySelector('.vs-margin').innerText.trim() : null, tip: el && el.title,
+               math: [...document.querySelectorAll('.math-roll')].map(e => e.innerText.replace(/\s+/g, ' ').trim()).pop() };
+    });
+    if (r.pill !== label) bad.push(`${src}: pill reads "${r.pill}", expected "${label}"`);
+    if (!(r.math || '').includes(String(margin))) bad.push(`${src}: {= p} reads "${r.math}", expected the roll's margin ${margin}`);
+    if (label.startsWith('you') && !/the roll's margin/.test(r.tip || '')) bad.push(`${src}: tip "${r.tip}" does not name the roll's margin`);
+  }
+  assert.deepEqual(bad, [], 'your number reads from your side; the margin math reads stays the roll\'s:\n  ' + bad.join('\n  '));
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 test('#1571 freezing or exporting a contest keeps it, instead of writing a question mark', { skip: skip() }, async () => {
   // frozenTokenText's var arm read the resolved varMap, where a contest is not a plain number: an
   // ANONYMOUS one froze to " = ?" and a NAMED one to its bare margin. Not export-only -- "Freeze to

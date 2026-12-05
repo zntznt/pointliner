@@ -9147,6 +9147,18 @@ function rollVersus(left, right, vars = {}) {
   };
 }
 
+// G7: which side of a one-fixed contest is the READER's: the fixed side, when it is a bare name of
+// theirs (not a math constant) and the roll names no variable at all, as in `{prog vs 2d10}`. A roll
+// that carries the reader's own modifier (`2d6+str vs ac`) is theirs, so that reading stays the roll's.
+// Pure, from the stored text alone. Returns 'left' | 'right' | null.
+function versusPov(vs) {
+  if (!vs || !!vs.leftFixed === !!vs.rightFixed) return null;
+  const side = vs.leftFixed ? 'left' : 'right';
+  const fixed = String(vs[side] || '').trim(), roll = String(vs[side === 'left' ? 'right' : 'left'] || '').trim();
+  if (!VAR_NAME_RE.test(fixed) || MATH_CONST_NAMES.has(fixed.toLowerCase())) return null;
+  return parseDice(roll, {}) ? side : null;
+}
+
 // #1243/#1571: the verdict a contest reads out, from its stored record alone. Pure -- no DOM, no
 // globals -- so the pill's value cell, its tooltip, its accessible name AND its frozen/exported text
 // all read ONE source (#1571).
@@ -9163,6 +9175,10 @@ function versusVerdict(vs) {
   const leftWin = !vs.mismatch && diff > 0, rightWin = !vs.mismatch && diff < 0;
   if (vs.mismatch)
     return { who: 'mixed dice kinds, so the margin is unreliable', marginLabel: 'mixed', leftWin: false, rightWin: false };
+  if (versusPov(vs))   // G7: the reader's own number is the fixed side, so read from their side
+    return { who: beat === 0 ? 'you match the roll' : beat < 0 ? 'you beat the roll by ' + (-beat) : 'you fall short of the roll by ' + beat,
+             marginLabel: beat === 0 ? 'you match it' : beat < 0 ? 'you beat it by ' + (-beat) : 'you fall short by ' + beat,
+             leftWin, rightWin, pov: true };
   if (oneFixed)
     return { who: beat === 0 ? 'the roll meets the target' : beat > 0 ? 'the roll beats it by ' + beat : 'the roll is short by ' + (-beat),
              marginLabel: beat === 0 ? 'met it' : beat > 0 ? 'beat by ' + beat : 'short by ' + (-beat),
@@ -32882,6 +32898,7 @@ function renderVarPill(key, v) {
     const verdict = versusVerdict(vs) || {};
     const who = verdict.who, marginLabel = verdict.marginLabel;
     const leftWin = !!verdict.leftWin, rightWin = !!verdict.rightWin;
+    const marginWord = verdict.pov ? "the roll's margin" : 'margin';   // G7: the words read from your side, the number stays the roll's
     // A pick FREEZES one draw, so `{w := {weapon}}` written above the weapon rule freezes the
     // marker with it and every later `{w}` reads it. Same note as the grammar pill, same words as
     // plain text, and the pill wears .var-stale so the tip is not the only signal.
@@ -32889,7 +32906,7 @@ function renderVarPill(key, v) {
     if (pickNote) cls += ' var-stale';
     const title = shadowed ? 'Shadowed by a later declaration of this name'
       : pickNote ? pickNote
-      : vs ? `Contest: ${who}${anon ? '' : ` (margin ${signed(vs.margin)}, which feeds math)`}. Click to re-roll${anon ? '' : ' · pencil to edit'}`
+      : vs ? `Contest: ${who}${anon ? '' : ` (${marginWord} ${signed(vs.margin)}, which feeds math)`}. Click to re-roll${anon ? '' : ' · pencil to edit'}`
       : 'Click to re-roll · pencil to edit';
     // The value cell: a plain frozen pick shows its value; a contest shows both totals with the winner
     // emphasized and the gap spelled out ("won by 2" / "tie" / "mixed").
@@ -32901,7 +32918,7 @@ function renderVarPill(key, v) {
         + `<span class="vs-margin${vs.mismatch ? ' vs-mixed' : ''}">${escHtml(marginLabel)}</span>`
       : escHtml(rolled);
     const aria = vs
-      ? `Contest${anon ? '' : ' ' + v.name}: ${vs.leftTotal} versus ${vs.rightTotal}, ${who}${anon ? '' : `, margin ${signed(vs.margin)}`}. Click to re-roll`
+      ? `Contest${anon ? '' : ' ' + v.name}: ${vs.leftTotal} versus ${vs.rightTotal}, ${who}${anon ? '' : `, ${marginWord} ${signed(vs.margin)}`}. Click to re-roll`
       : `Random variable ${v.name} = ${rolled}. ${pickNote || 'Click to re-roll'}`;
     // escQ the title: braceAttemptReason QUOTES the name it reports ("No rule or variable named
     // \"adjective\"…"), which ends the attribute early if it goes in raw (as on the grammar pill,
@@ -45464,11 +45481,19 @@ const GUIDE = [
     ] },
   { id:'contest', cat:'generators', related:['dice','variables'],
     title:'Contested rolls',
-    body:"Pit two rolls against each other and read the margin: the most common tabletop resolution, an attack against a defense or a contest against a contest. Declare it as a variable with `vs` between the two sides, like `{hit := 2d6+str vs 2d6+def}`. Clicking rolls both sides at once and freezes them together; the pill shows each total and the margin, the winner's lead.\n\nThat margin is a number you can compute with: `{= hit}` is the margin, `{= hit > 0}` is true when the first side wins, `{= hit * 5}` scales damage by how decisively it won. It works at every level, from a simple `2d6 vs 2d6` up to a success pool against a success pool (`{tussle := 6d10>=7 vs 5d10>=7}`), where the margin is the net successes.\n\nEither side can also be a fixed target instead of a roll: a number for a difficulty, like `{check := 2d6+str vs 15}`, or one of your own variables on the right, like `{check := 2d6+str vs ac}`. When one side is a fixed target, the pill reads from the roll's point of view, beat by or short by, and the margin is how far over or under you landed. You do not even need a name: type `{2d6+2 vs 2d6+1}` on its own and it drops a one-off pill that just shows who won, no variable to feed. Compare like with like: a sum against a success pool mixes pips and successes, so the pill flags that with a dashed edge.",
+    body:"Pit two rolls against each other and read the margin: the most common tabletop resolution, an attack against a defense or a contest against a contest. Declare it as a variable with `vs` between the two sides, like `{hit := 2d6+str vs 2d6+def}`. Clicking rolls both sides at once and freezes them together; the pill shows each total and the margin, the winner's lead.\n\nThat margin is a number you can compute with: `{= hit}` is the margin, `{= hit > 0}` is true when the first side wins, `{= hit * 5}` scales damage by how decisively it won. It works at every level, from a simple `2d6 vs 2d6` up to a success pool against a success pool (`{tussle := 6d10>=7 vs 5d10>=7}`), where the margin is the net successes.\n\nEither side can also be a fixed target instead of a roll: a number for a difficulty, like `{check := 2d6+str vs 15}`, or one of your own variables on the right, like `{check := 2d6+str vs ac}`. When one side is a fixed target, the pill reads from the roll's point of view, beat by or short by, and the margin is how far over or under you landed. When that target is your own number and the roll is a bare die, like a progress score against the dice, the pill reads from your side instead (see Your number against the dice). You do not even need a name: type `{2d6+2 vs 2d6+1}` on its own and it drops a one-off pill that just shows who won, no variable to feed. Compare like with like: a sum against a success pool mixes pips and successes, so the pill flags that with a dashed edge.",
     examples:[
       { syn:'{hit := 2d6+str vs 2d6+def}', desc:'attack vs defense; the margin is the lead' },
       { syn:'{= hit > 0}',                 desc:'read the margin in math: did the first side win' },
       { syn:'{clash := 6d10>=7 vs 5d10>=7}', desc:'success pool vs pool: the margin is net successes' },
+    ] },
+  { id:'contest-pov', cat:'generators', related:['contest','variables'],
+    title:'Your number against the dice',
+    body:"Some checks pit a number you track against a bare roll, like an Ironsworn progress score against the challenge dice. Keep the number in a variable and put it on one side of `vs`: `{prog := 6}`, then `{prog vs 1d10}`. The pill reads from your side, because the number is yours: you beat it by 3, you fall short by 4, or you match it.\n\nThis happens only when the fixed side is one of your variables and the other side is a bare roll with no variable in it. A roll that carries your own modifier, like `{check := 2d6+str vs 15}`, is your roll, so it keeps reading from the roll's side: beat by or short by.\n\nOnly the words change. The margin a named contest feeds math is still the roll's, so `{= p > 0}` is true when the dice beat your number. The pill's tip names it the roll's margin.",
+    examples:[
+      { syn:'{prog := 6}', desc:'a number you track, like progress' },
+      { syn:'{prog vs 1d10}', desc:'your number against the die: reads you beat it by N or you fall short by N' },
+      { syn:'{p := prog vs 2d10}', desc:'named, so the roll\'s margin feeds math' },
     ] },
   { id:'random-seed', cat:'generators', related:['dice','deck'],
     title:'Reproducible rolls (random seed)',
