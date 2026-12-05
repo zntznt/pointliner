@@ -39577,6 +39577,74 @@ test('#1571 versusVerdict reads the totals, so the label and the winner never fl
     'the label is derived from the totals, so a stale stored margin cannot corrupt it');
 });
 
+// G7 (generation-depth-proposal.md): a contest against the READER's own fixed number reads from the
+// reader's side. Owner decision: only the words change; the margin that feeds math stays the roll's.
+test('G7 versusPov: your own number against a bare roll reads from your side', () => {
+  const mk = (left, right, lt, rt) => ({ left, right, leftTotal: lt, rightTotal: rt,
+    leftFixed: !c.parseDice(left, { prog: 1, str: 1, ac: 1, pi: 1 }), rightFixed: !c.parseDice(right, { prog: 1, str: 1, ac: 1, pi: 1 }), mismatch: false });
+  // [left, right, expected side] -- the adversarial half is every way a fixed side is NOT the reader's
+  const CASES = [
+    ['prog', '1d10', 'left'],          // the Ironsworn progress roll
+    ['1d10', 'prog', 'right'],         // either side
+    ['prog', '2d10', 'left'],
+    ['Prog_2', '4dF', 'left'],         // any name shape VAR_NAME_RE takes, and a fudge die
+    ['prog', '6d10>=7', 'left'],       // a success pool is still a bare roll
+    ['2d6+str', 'ac', null],           // the roll carries the reader's modifier: it is their roll
+    ['str+1d6', 'ac', null],           // modifier first (G1), same
+    ['2d6', '15', null],               // a DC, not a variable
+    ['2d6', 'ac+2', null],             // a formula, not a bare name
+    ['2d6', 'pi', null],               // a math constant is nobody's number
+    ['2d6', 'TODAY', null],            // constants match case-blind, as evalMath reads them
+    ['2d6', '2d6', null],              // two rolls: no fixed side
+    ['prog', 'str', null],             // two fixed values: no roll to read against
+    ['', '1d10', null],                // a record with no text (pre-#1243 shape) never guesses
+  ];
+  const got = CASES.map(([l, r]) => [l, r, c.versusPov(mk(l, r, 6, 4))]);
+  assert.deepEqual(got, CASES, 'which side is the reader\'s');
+  assert.equal(c.versusPov(null), null, 'no record, no side');
+  assert.equal(c.versusPov({ leftTotal: 6, rightTotal: 4, leftFixed: true, rightFixed: false }), null,
+    'a record without its side text (the renderVarPill fixtures above) keeps the roll\'s wording');
+
+  // The words, every outcome, both sides. Totals only, never the stored margin (#1571).
+  const L = (l, r, lt, rt) => host(c.versusVerdict(mk(l, r, lt, rt)));
+  assert.equal(L('prog', '1d10', 6, 10).marginLabel, 'you fall short by 4', 'the driven defect: "beat by 4" when the player missed');
+  assert.equal(L('prog', '1d10', 6, 3).marginLabel, 'you beat it by 3');
+  assert.equal(L('prog', '1d10', 6, 6).marginLabel, 'you match it');
+  assert.equal(L('1d10', 'prog', 3, 6).marginLabel, 'you beat it by 3', 'the reader on the right');
+  assert.equal(L('1d10', 'prog', 9, 6).marginLabel, 'you fall short by 3');
+  assert.equal(L('prog', '1d10', 6, 10).who, 'you fall short of the roll by 4', 'the tip and the accessible name agree');
+  assert.equal(L('prog', '1d10', 6, 10).pov, true, 'and tell the pill to name the roll\'s margin');
+  assert.equal(L('prog', '1d10', 6, 10).rightWin, true, 'the winner is still the bigger total');
+  // Otherwise the current wording stays, word for word.
+  assert.equal(L('2d6+str', 'ac', 9, 15).marginLabel, 'short by 6');
+  assert.equal(L('2d6', '15', 18, 15).marginLabel, 'beat by 3');
+  assert.equal(L('2d6', '2d6', 9, 7).marginLabel, 'won by 2');
+  assert.equal(L('2d6', '15', 18, 15).pov, undefined);
+  const mixed = mk('prog', '1d10', 6, 3); mixed.mismatch = true;
+  assert.equal(host(c.versusVerdict(mixed)).marginLabel, 'mixed', 'a mismatch still says so first');
+
+  // No new computation: the number math reads is the roll's, unchanged.
+  const r = c.rollPickRecord('prog vs 1d1+9', {}, { prog: 6 });
+  assert.equal(r.rolled, '4', 'roll 10 against progress 6 hands math +4, as before');
+  assert.equal(host(c.versusVerdict(r.versus)).marginLabel, 'you fall short by 4', 'while the words read from the player');
+});
+
+test('G7 the pill, its tip and its accessible name read the point of view', () => {
+  // #1133, the call sites. versusVerdict is the one source; it must ask versusPov.
+  assert.match(fnBody(_src, 'versusVerdict'), /if \(versusPov\(vs\)\)/, 'the verdict consults the point of view');
+  const rv = fnBody(_src, 'renderVarPill');
+  assert.match(rv, /const marginWord = verdict\.pov \? "the roll's margin" : 'margin'/,
+    'the pill names whose margin feeds math when the words read from the player');
+  assert.equal((rv.match(/\$\{marginWord\} \$\{signed\(vs\.margin\)\}/g) || []).length, 2, 'in the tip AND the accessible name');
+  const vs = c.rollPickRecord('prog vs 1d1+9', {}, { prog: 6 }).versus;
+  const html = c.renderVarPill('g7', { key: 'g7', name: 'p', kind: 'pick', expr: 'prog vs 1d1+9', rolled: '4', versus: vs });
+  assert.match(html, /<span class="vs-margin">you fall short by 4<\/span>/, 'the value cell');
+  assert.match(html, /title="Contest: you fall short of the roll by 4 \(the roll's margin \+4, which feeds math\)/, 'the tip');
+  assert.match(html, /aria-label="Contest p: 6 versus 10, you fall short of the roll by 4, the roll's margin \+4\./, 'the accessible name');
+  const entry = between(nonEmpty(between(_src, 'const GUIDE = [', '// GUIDE-END'), 'the GUIDE source block'), "{ id:'contest-pov'", '] },');
+  assert.match(entry, /\{ syn:'\{prog vs 1d10\}'/, 'the guide teaches it, with the case it fixes as an example');
+});
+
 test('#1571 a one-sided contest stores the margin the roll sees, not the left side', () => {
   // rollVersus is where the number that reaches math is decided. Driven with a fixed left target,
   // the pill said "short by 2" and `{= L}` said +2; this is that number.

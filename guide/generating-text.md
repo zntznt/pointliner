@@ -194,6 +194,19 @@ With one side fixed the pill reads from the roll's point of view, `beat by 3` or
 `met it`, because a static target does not "win". The margin follows the roll for the same reason, so
 `{= check > 0}` is ✓ exactly when the roll beat its target, whichever side you wrote the target on.
 
+**Your own number against the dice** reads from your side. When the fixed side is one of your
+variables and the other side is a bare roll with no variable in it, like an Ironsworn progress score
+against the challenge dice, the pill says `you beat it by 3`, `you fall short by 4` or `you match it`:
+
+```
+{prog := 6}
+{prog vs 1d10}                your number against the die
+```
+
+A roll that carries your own modifier (`2d6+str vs ac`) is your roll, so it keeps the roll's wording.
+Only the words change: the margin still feeds math from the roll's side, and the pill's tip calls it
+the roll's margin.
+
 **It works at every level**, because each side collapses to one total before the subtraction. A
 success pool against a success pool gives the **net successes**:
 

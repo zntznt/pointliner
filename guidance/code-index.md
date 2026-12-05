@@ -512,6 +512,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `versusSideKind` — The kind of one side WITHOUT rolling — 'roll' | 'fixed' | null — for classify/promote validity checks
 - `versusValid` — A contest is valid iff BOTH sides resolve to a number — a roll, a constant, or a variable/formula. So
 - `rollVersus` — Roll one contest: resolve each side (a roll collapses to a pip sum or success count; a fixed side is
+- `versusPov` — G7: which side of a one-fixed contest is the READER's: the fixed side, when it is a bare name of
 - `versusVerdict` — #1243/#1571: the verdict a contest reads out, from its stored record alone. Pure -- no DOM, no
 - `makeDiceRoll` — Build a fresh roll record from raw user input; null if the formula is invalid.
 - `diceBreakdownHTML` — Inline HTML for the formula breakdown — handles exploding, keep/drop, Fate, and
