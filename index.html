@@ -29911,8 +29911,7 @@ function parseVarDecl(body) {
 // A formula is the DEFAULT — `:=` means "assign", so a reference like {y := x} is a live
 // formula that resolves to x's value and self-heals when x is (re)defined, NOT a frozen
 // pick of the literal "{x?}". The classification must NOT depend on whether the referenced
-// vars are resolvable *right now* (the old `evalMath(expr, collectVars()) !== null` rule
-// mis-froze {y := x} as a pick whenever x wasn't yet visible at promote time). Pick is the
+// vars are resolvable *right now*. Pick is the
 // deliberate special case: only the unambiguous generative forms — a top-level alternation
 // ({a | b}), dice ({2d6}), a quoted string literal ({"text"}), or a multi-word bare string
 // (Acme Corp) — and only when the RHS is not otherwise a structurally-valid math expression
@@ -29932,12 +29931,9 @@ function varDeclIsPick(expr) {
 }
 const _VAR_PROBE = new Proxy({}, { has: () => true, get: () => 1 });
 
-// #952: a declaration's RHS is one of THREE kinds now, not two. The estimate case has to be named,
-// because `100 to 200` looks like a PICK to varDeclIsPick (evalMath cannot parse `to`), and the
-// pick path freezes it through resolveBrace into a display STRING — "145.7 (100.2 - 197.5) ▂▄█…"
-// stored as a variable's value. That was a silent wrong answer: not a distribution, not even
-// random (the nested-estimate branch passed the expression as its own seed, so every draw came
-// from seed 1 and every document got the same numbers).
+// A declaration's RHS is one of THREE kinds: dist, pick or formula (#952). The estimate case has to
+// be named, because `100 to 200` looks like a PICK to varDeclIsPick (evalMath cannot parse `to`),
+// and the pick path would freeze it through resolveBrace into a display STRING.
 //
 // The tie-break, stated because it is a real ambiguity: `lo to hi` and `go to market` are the same
 // shape. An RHS is a distribution when it sniffs as one AND carries evidence of being numeric —
@@ -29978,7 +29974,7 @@ function varDistHeadline(rec, vars = null, fmt = null) {   // #1115: fmt threads
 // one of those routes reaches the expander through a different branch below. This is the single
 // chokepoint for every promotion path (blur, base-cell commit, OPML/HTML load, starter insert),
 // so one wrapper fixes them all. See withHostScope.
-// #1584: it is also where a refusal is SAID. promoteBraceBodyIn hands its sentence to `say`, so the
+// It is also where a refusal is SAID (#1584). promoteBraceBodyIn hands its sentence to `say`, so the
 // core stays DOM-free and a test can hear it; this wrapper is the voice (flashHint), which makes it
 // and the promotion passes that call it DOM-wired (tests/load-cores.mjs lists them as such).
 function promoteBraceBody(node, body, say) {
@@ -29990,20 +29986,19 @@ function promoteBraceBodyIn(node, body, say) {
   if (!body) return null;
   // String literal: {"text"} / {'text'} is fixed prose, not a pill — stays literal (#521). Checked
   // FIRST so quotes win over every sniff, matching resolveBrace + classifyBraceBody; without it a
-  // quoted body with a top-level | (e.g. {"a | b"}) fell to the alternation split and promoted to a
-  // shredded grammar pill. (A quoted PICK-var RHS `{v := "a | b"}` is handled in the varDecl arm via
+  // quoted body with a top-level | (e.g. {"a | b"}) would fall to the alternation split and promote
+  // to a shredded grammar pill. (A quoted PICK-var RHS `{v := "a | b"}` is handled in the varDecl arm via
   // rollPickSource, not here — this only guards a STANDALONE quoted body.)
   if (isQuotedLiteral(body)) return null;
-  // #1213: an EMPTY-bodied keyword pill — a recognized keyword and nothing after it ({roll: }, {= },
-  // {count: }, {query: }, {shuffle: }, {oracle: }…) — is an unfinished pill. Left alone it stays raw
-  // text and its braces leak into the rendered prose, reading as a glitch (six panelists). Consume it
+  // An EMPTY-bodied keyword pill (#1213), a recognized keyword and nothing after it ({roll: }, {= },
+  // {count: }, {query: }, {shuffle: }, {oracle: }…), is an unfinished pill. Left alone it stays raw
+  // text and its braces leak into the rendered prose, reading as a glitch. Consume it
   // to nothing here, exactly as the empty {date due: } / {prop k: } stubs already do below — one
   // consistent "an empty pill vanishes" rule. Sniffed BEFORE every keyword parser (they all reject an
   // empty tail and would otherwise let it fall through to literal). NOT touched: a quoted literal
   // (handled just above), prose braces (no keyword — the alternation/escape-hatch paths keep them),
   // and a bare `{`/`{{` while typing (a different, edit-buffer path). `=` with an empty tail counts.
-  // #1505: the regex moved to braceBodyIsEmptyStub so the ANNOUNCEMENT can ask the same question.
-  // Two copies of it was how the app came to say "It stays plain text" about text it then deleted.
+  // The regex lives in braceBodyIsEmptyStub so the ANNOUNCEMENT asks the same question (#1505).
   if (braceBodyIsEmptyStub(body)) return '';
   // expression: {= expr}
   if (body[0] === '=') {
@@ -30096,8 +30091,8 @@ function promoteBraceBodyIn(node, body, say) {
     const rec = makeSeqGen(sp.mode, sp.items, undefined, sp.count);
     if (rec) { (node.grammar ||= []).push(rec); return `[[grammar:${rec.key}]]`; }
   }
-  // #1538: the family name used as a mode, {deck: a | b | c}. Stays literal so the cue can teach the
-  // mode; without this the alternation branch below froze it into a pill reading "deck: a". (The
+  // The family name used as a mode, {deck: a | b | c}, stays literal so the cue can teach the mode
+  // (#1538); otherwise the alternation branch below would freeze it into a pill reading "deck: a". (The
   // empty {deck: } never gets here: the stub guard at the top consumes it.)
   if (familyNameAttempt(body)) return null;
   // typed markov chain: {markov: a→b, b→c} → an anonymous, typed markov pill. The
@@ -30115,12 +30110,9 @@ function promoteBraceBodyIn(node, body, say) {
   // like a named markov/grammar.
   const sd = seqDeclParts(body);
   if (sd) {
-    // #1404: SPREAD, do not enumerate. Listing the fields is how this door came to drop heldFrom
-    // while the dialog door (`{ key: seqKey(), ...r }`) kept it -- the same states typed inline and
-    // entered in the dialog stored different records, and the held band silently vanished from the
-    // typed one. seqDeclParts already returns exactly the record's shape, so spreading makes the two
-    // doors agree by construction and carries any field the parser gains later. (UXP-160 fixed this
-    // on the dialog side; the typed twin was never brought along.)
+    // SPREAD, do not enumerate (#1404): seqDeclParts already returns exactly the record's shape, so
+    // spreading makes this door and the dialog door (`{ key: seqKey(), ...r }`) agree by construction
+    // and carries any field the parser gains later (heldFrom).
     const rec = { key: seqKey(), ...sd };
     (node.seq ||= []).push(rec);
     return `[[seq:${rec.key}]]`;
@@ -30131,9 +30123,8 @@ function promoteBraceBodyIn(node, body, say) {
   // #1591: the classifier's seq arm steps aside for a colon-less pick ({seq of events | timeline}), so this does too.
   if (/^seq\s/i.test(body) && !colonlessKeywordPick(body)) return null;
   // typed NAMED grammar declaration: {rule tavern: The {adj} {noun}} → a registered [[grammar:KEY]]
-  // pill callable as {tavern} anywhere in the document. The typed twin of the @/Grammar dialog, and
-  // the last of the three declaration forms to get one ({name := expr} and {seq Name: …} already
-  // had theirs). Sniffed here, in the keyword-declaration cluster and well BEFORE the alternation
+  // pill callable as {tavern} anywhere in the document. The typed twin of the @/Grammar dialog.
+  // Sniffed here, in the keyword-declaration cluster and well BEFORE the alternation
   // branch, which would otherwise swallow `rule loot: sword | shield 2` into a two-alternative
   // anonymous grammar. `typed: true` (not `anon`) is the whole difference from every other grammar
   // branch below: an anon record's synthetic `origin` is deliberately kept out of the document
@@ -30205,13 +30196,10 @@ function promoteBraceBodyIn(node, body, say) {
   }
   // {oracle: likely} → EXACTLY the anonymous Yes/No grammar the oracle dialog builds (#543):
   // same record, so the pill tints via isYesNoOracle.
-  // #1499: and the BAND rides the record. The sentence that used to end this comment said the typed
-  // form is "a constructor (the band name is the value), not a stored syntax" -- a real decision,
-  // but it left `{oracle: likely}` unfolding to `{Yes 3 | No 1}` with nothing anywhere saying the
-  // pill had ever been an oracle. Every other generator round-trips its own words. The odds alone
+  // The BAND rides the record, so the pill round-trips its own words (#1499). The odds alone
   // cannot recover it: they ARE a legal hand-typed source, so rebuilding `{oracle: …}` from them
-  // would rewrite an authored `{Yes 3 | No 1}` instead -- the same silent rewrite, reversed. The
-  // band is the one thing only the author knows, so the author's word is what gets stored.
+  // would rewrite an authored `{Yes 3 | No 1}` instead. The band is the one thing only the author
+  // knows, so the author's word is what gets stored.
   const orp = oracleParts(body);
   if (orp) {
     const roll = makeGrammarRoll(`origin: ${orp.body}`, 'origin');
@@ -30292,8 +30280,8 @@ function promoteBraceBodyIn(node, body, say) {
   // (that separation is exactly why a body could classify one way and promote another). Placed
   // immediately before the alternation arm, so every keyword form above still claims its own body.
   if (condAttempt(body)) return null;   // stays literal text; the .brace-attempt cue says why
-  // #1591: the same question the classifier asks before its alternation line. Without it {meter: a | b}
-  // was announced as staying plain text and then frozen into a pill reading "meter: a".
+  // The same question the classifier asks before its alternation line (#1591). Without it {meter: a | b}
+  // would be announced as staying plain text and then frozen into a pill reading "meter: a".
   if (keywordCommitted(body)) return null;
   // inline alternation: {a | b 2 | c} → an anonymous grammar. `anon` keeps its
   // synthetic `origin` rule out of the document-wide namespace (UXP-33) — the user
@@ -30389,13 +30377,10 @@ function promoteInlineShorthand(node, say) {
         // braces to fragments, destroying the form the user was building (and the render-side
         // .brace-attempt cue needs the intact text to flag). Prose braces ('literal') keep the
         // descent, so a {2d6} inside prose braces still comes alive.
-        // #1451: the test is "not PROSE", not "invalid" — the rule the UNCLOSED half below already
-        // uses, and the one both comments describe. The missing case is an `artifact` body that
-        // promoteBraceBody DECLINED: a meter is a real form whose recipe deliberately stays in
-        // node.text, so it is never promoted and never classified invalid. It fell through to the
-        // char walk, which descended inside and promoted its inner `{hp}` into a [[var:…]] token —
-        // corrupting the recipe on the load path, so {meter: {hp}/100} (the guide's own
-        // {meter: {done}/{goal}}) rendered {meter?} after a save and reopen.
+        // The test is "not PROSE", not "invalid", the same rule the UNCLOSED half below uses (#1451).
+        // It covers an `artifact` body that promoteBraceBody DECLINED: a meter is a real form whose
+        // recipe deliberately stays in node.text, so descending into it would promote its inner `{hp}`
+        // into a [[var:…]] token and corrupt the recipe.
         if (classifyBraceBody(text.slice(i + 1, j), collectRules(), collectVars()) !== 'literal') {
           out += text.slice(i, j + 1); i = j + 1; continue;
         }
@@ -30429,9 +30414,9 @@ function nameSetSignature(obj) {
   return Object.keys(obj || {}).sort().join(',');
 }
 
-// #1357: how many points were waiting on the value this edit just supplied. P4 — the promotion
+// How many points were waiting on the value this edit just supplied (#1357). P4: the promotion
 // happens away from the caret, on points the reader may not be looking at, so a silent success
-// reads as nothing having happened (which is the bug this closes, one step later). Empty string
+// reads as nothing having happened. Empty string
 // for zero, so the caller can branch on falsiness. Pure; no DOM.
 function pendingBraceMessage(n) {
   if (!n || n < 1) return '';
@@ -30451,14 +30436,10 @@ function offSearchMessage(matchedBefore, matchesNow, query) {
   return `That point no longer matches ${String(query).trim()}. It stays until the search runs again.`;
 }
 
-// #1357: promotion is ONE-SHOT. A `{…}` whose names were not resolvable when its point was
-// committed stays raw text forever, and nothing retries it when the value later arrives. So the
-// app's own coaching — "move it here or to a parent, or declare it as a variable" — produces no
-// visible change when a reader follows it exactly, which is the worst shape a cue can have.
-// Measured: `{= tension}` typed before the parent carries `tension: 7` never promotes; the same
-// text typed after promotes immediately. Same for own properties and for doc variables declared
-// above. The only recovery today is re-entering the point and blurring it again, which a reader
-// has no reason to do.
+// Re-promote braces that were waiting on a value this edit just supplied (#1357). Promotion is
+// ONE-SHOT: a `{…}` whose names were not resolvable when its point was committed stays raw text,
+// so without this retry the app's own coaching ("move it here or to a parent, or declare it as a
+// variable") would produce no visible change when a reader follows it exactly.
 //
 // Retry by calling promoteInlineShorthand VERBATIM rather than re-deriving what is promotable:
 // a retry can then never promote something the original commit would not have, so the code-span
@@ -30524,8 +30505,8 @@ function promoteCellShorthand(node, cellText, say) {
         if (token != null) { out += token; i = j + 1; changed = true; continue; }
         // #916 anti-shred (see promoteInlineShorthand): an attempted-but-invalid outer form stays
         // one intact literal span — never promoted piecemeal into fragments.
-        // #1451: same widening as its sibling, and for the same reason — a declined `artifact`
-        // (a meter in a cell) must not be descended into either. Fixed with the site, not after it.
+        // The same widening as its sibling (#1451): a declined `artifact` (a meter in a cell) must
+        // not be descended into either.
         if (classifyBraceBody(text.slice(i + 1, j), collectRules(), collectVars()) !== 'literal') {
           out += text.slice(i, j + 1); i = j + 1; continue;
         }
@@ -30566,8 +30547,8 @@ function promoteLoadedShorthand(rootNode, say) {
       if (!node) return;
       if (node.type === 'base' && !node.qbase) {
         // A base promotes PER CELL, never through the whole serialized table: the whole-text
-        // walk ran matchBrace over the escaped text, where a `{a | b}` cell's brace spanned a
-        // row delimiter and the promotion ate a cell boundary (column shift). Per-cell, a
+        // walk would run matchBrace over the escaped text, where a `{a | b}` cell's brace spans a
+        // row delimiter and the promotion eats a cell boundary (column shift). Per-cell, a
         // brace can only close inside its own cell — and this makes load and the cell
         // focusout path produce identical results.
         if (node.text && node.text.indexOf('{') >= 0) {
@@ -30740,10 +30721,9 @@ const _unfoldData = new WeakMap(); // node → [{sh, token}]
 // file already applies to parseSlashQuery.
 function artifactTokenRe() { return /\[\[(dice|math|var|grammar|est|markov|seq|query):([a-z0-9]+)\]\]/gi; }
 
-// #1467: the STRING half of unfolding -- tokens back to the shorthand the user typed -- with no
-// mutation and no _unfoldData bookkeeping. A base cell needs exactly this and nothing else: it
-// showed `[[dice:rm7fzzqv]]` the moment you clicked into it, because the cell editor fills itself
-// from the raw model text and the raw model text is where the opaque token lives. Pure.
+// The STRING half of unfolding -- tokens back to the shorthand the user typed -- with no
+// mutation and no _unfoldData bookkeeping (#1467). A base cell needs exactly this: the cell editor
+// fills itself from the raw model text, which is where the opaque token lives. Pure.
 function unfoldTokensIn(text, node) {
   return String(text == null ? '' : text).replace(artifactTokenRe(), (full, type, key) => {
     const t = String(type).toLowerCase();
@@ -30770,7 +30750,7 @@ function unfoldArtifacts(node) {
 // `pairs` is in document order (unfoldArtifacts pushes left-to-right), so we refold
 // left-to-right from a monotonic cursor: two identical shorthands map first→first,
 // never re-attaching a frozen roll to a user-typed duplicate that happens to sit
-// earlier in the text (the indexOf-from-0 bug). A pair whose sh is not found at or
+// earlier in the text. A pair whose sh is not found at or
 // after the cursor was edited/removed → left for promoteInlineShorthand.
 //
 // Duplicate-deletion guard (#448): when an sh value appears N times in `pairs` but only
@@ -30868,8 +30848,8 @@ function grSrcSpanClean(text) {
 // restore the caret by logical offset — highlightGrammarText re-bounds the span
 // at }, so a merged tail re-binds as plain text and the restored caret lands in
 // that plain text node, OUTSIDE the span. Runs synchronously in the input handler
-// (before paint), so the styled flash is never visible. Unlike the reverted #45
-// ZWSP anchor this adds NOTHING to the DOM, so Backspace always consumes a real
+// (before paint), so the styled flash is never visible. Unlike a ZWSP anchor (#45)
+// this adds NOTHING to the DOM, so Backspace always consumes a real
 // character and deletion can never loop. Callers MUST gate on IME composition
 // (e.isComposing) — a re-render mid-composition cancels the session and drops the
 // composed text; the compositionend listener normalizes once the commit lands.
@@ -30913,26 +30893,21 @@ function checkInlineHighlight(content, node) {
   const braceCls = classifyBraceBody(body, braceRules, braceScope);
   if (braceCls === 'literal') {
     hideBracePreview();
-    // #1505: five empty stubs ({seq: } {rule: } {cycle: } {once: } {stopping: }) classify as prose
-    // and returned here without a word, then vanished on exit. A deletion is never silent (P4).
+    // Empty stubs ({seq: } {rule: } {cycle: } {once: } {stopping: }) classify as prose but vanish
+    // on exit. A deletion is never silent (P4, #1505).
     if (braceBodyIsEmptyStub(body)) announce(braceAttemptAnnounce(body, braceRules, braceScope));
     return false;
   }
   // the marker's AT twin (UXP-15): the visual signal is also announced.
-  // #1353 Phase 1: announce the REASON, not the bare fact. The specific sentence already exists and
-  // already reaches the committed row's `.brace-attempt` title — but a title is hover-only (#1199),
-  // so the announcement was the only thing a reader actually received, and it said nothing useful.
-  // Driven: `{= tone}` on a text pick announced "Not recognized, so it stays plain text" while the
-  // committed row's tooltip said "a value that is not a number (a word or random pick can't be used
-  // in math)". Same moment, two different answers, and the useless one is the one that speaks.
+  // Announce the REASON, not the bare fact (#1353): the committed row's `.brace-attempt` title is
+  // hover-only (#1199), so the announcement is the only thing a reader actually receives.
   // braceAttemptReason falls back to its own generic line when it has nothing specific, so this can
   // never announce an empty string.
   if (braceCls === 'invalid') { hideBracePreview(); announce(braceAttemptAnnounce(body, braceRules, braceScope)); }
   content.innerHTML = editModeHTML(node);
-  // #942 (agent-review): restore the caret SYNCHRONOUSLY, not only in the deferred rAF below.
-  // The innerHTML rebuild collapses the selection to offset 0; at very fast typing speed the next
-  // keystrokes arrive BEFORE the rAF fires and insert at 0, pushing the just-typed segment to the
-  // end — the multi-pill line scramble (`{1d6}+2 vs challenge …Roll action:`). A sync restore
+  // Restore the caret SYNCHRONOUSLY, not only in the deferred rAF below (#942). The innerHTML
+  // rebuild collapses the selection to offset 0; at very fast typing speed the next keystrokes
+  // arrive BEFORE the rAF fires and would insert at 0, scrambling the line. A sync restore
   // closes that window so interim keystrokes land at the caret; the rAF still refines the parking
   // to just after the new grammar span.
   try { setCaretByOffset(content, off); } catch(_) {}
@@ -30942,9 +30917,8 @@ function checkInlineHighlight(content, node) {
   requestAnimationFrame(() => {
     if (myGen !== _highlightGen) return; // a subsequent input ran; skip stale restore
     // ...and the edit this restores may have ENDED before the frame: type a `}` and press Escape,
-    // Tab or click away inside one frame, and focus() here re-entered edit mode on a point the user
-    // had just left, undoing the commit (no cue, no promoted pill). A restore never starts an edit.
-    // This was the #1501 CI flake: rare on a fast machine, where the frame beats the next key.
+    // Tab or click away inside one frame, and focus() here would re-enter edit mode on a point the
+    // user had just left, undoing the commit. A restore never starts an edit (#1501).
     if (!content.dataset.editing) return;
     content.focus();
     try { if (!caretAfterGrSrc(content, off)) setCaretByOffset(content, off); } catch(_) {}
@@ -31104,8 +31078,7 @@ const FN3 = Object.assign(Object.create(null), {
     // A zero/NaN period has no cycle to be a fraction of. This returns NaN, but note where that
     // surfaces: the arity dispatch means moonphase(d, 0, 0) still parses, so NaN reaches evalMath's
     // final isNaN gate and the whole expression yields null - the pill does not promote and the
-    // brace-attempt cue explains it. It is NOT an #ERR pill, which an earlier version of this
-    // comment claimed (#1169).
+    // brace-attempt cue explains it. It is NOT an #ERR pill (#1169).
     if (!period) return NaN;                                       // period 0/NaN → visible error
     const frac = ((Math.round(date) - Math.round(offset)) / period) % 1;
     return (frac + 1) % 1;                                         // normalize negatives to [0, 1)
@@ -31133,9 +31106,8 @@ function mathFnGroup(name) {
 // typed. null when the caret isn't on a bare identifier (after a number, an operator,
 // a bracket, or empty), so a number or operator never opens the menu. Pure.
 // One scan-left tokenizer for every body-completion fragment: walk back over `scanRe`
-// chars, validate the run against the target grammar's own ref pattern. The two former
-// copies (mathFragmentAt / meterTokenAt) were byte-identical except for those two
-// regexes — and a fix to one silently missed the other (#736). Pure.
+// chars, validate the run against the target grammar's own ref pattern. Shared by
+// mathFragmentAt / meterTokenAt so a fix reaches both (#736). Pure.
 function tokenLeftOfCaret(text, caret, scanRe, validRe) {
   let i = caret;
   while (i > 0 && scanRe.test(text[i - 1])) i--;
@@ -31212,9 +31184,8 @@ function mathCompletions(prefix, vars) {
   }
   for (const n of Object.keys(vars || {})) {                                   // a document variable (no fixed desc/guide — it's the user's own)
     if (seen.has(n) || !match(n)) continue; seen.add(n);
-    // formatVarValue is the ONE var display path (CLAUDE.md) — hand-rolled precision here
-    // vs renderBraceMenu's meant the same variable showed 4 sig figs as a math completion
-    // and 6 as a name candidate, inside one menu (P1).
+    // formatVarValue is the ONE var display path (CLAUDE.md), so a variable shows the same
+    // precision here as it does as a name candidate in renderBraceMenu (P1).
     out.push({ name: n, group: 'var', insert: n, caretBack: 0, hint: '= ' + formatVarValue(vars[n]), desc: 'a variable you defined', guide: 'variables' });
   }
   const rank = { 'fn-core': 0, 'agg': 1, 'fn-conv': 2, 'fn-date': 3, 'const': 4, 'var': 5 };
@@ -31363,10 +31334,9 @@ function evalMath(input, vars = {}, { requireSubtraction = false } = {}) {
     let name = '';
     while (/[a-z0-9_]/.test(peek())) name += eat();
     // Dotted names (variable-base projections: orc.hp, monsters.orc.hp): consume a `.` only
-    // when an identifier char follows, so `3.5`, `.5` and a trailing `x.5` keep their current
-    // meaning (the dot stays unconsumed and the expression fails exactly as before). Inert on
-    // existing docs: a dotted name that is not in `vars` throws → null, the same observable
-    // result the unconsumed-tail guard produced before this change.
+    // when an identifier char follows, so `3.5`, `.5` and a trailing `x.5` keep their
+    // meaning (the dot stays unconsumed and the expression fails). A dotted name that is not
+    // in `vars` throws → null.
     while (peek() === '.' && /[a-z_]/.test(s[pos + 1] || '')) {
       name += eat();
       while (/[a-z0-9_]/.test(peek())) name += eat();
@@ -31559,7 +31529,7 @@ function isMoonExpr(expr) { return /^\s*moonphase\s*\(.*\)\s*$/i.test(expr || ''
 function isConvertExpr(expr) { return /^\s*convert\s*\(.*\)\s*$/i.test(expr || ''); }
 
 // 4 significant figures, not N decimal places. Two decimals reads fine at 289.68 and destroys
-// `1 in -> m`, printing 0.03 for 0.0254 — a worse answer than the raw float it replaced. Significant
+// `1 in -> m`, printing 0.03 for 0.0254. Significant
 // figures are scale-independent, so a small conversion survives.
 //
 // Two escapes, both toward MORE precision, never less:
@@ -31582,7 +31552,7 @@ function formatMathDisplay(v, expr, fmt) {
     // stating a precision. A fmt carrying only a prefix/suffix is not a precision, so it still gets
     // the default, and keeps its affixes.
     // #1175: an explicit SIGFIGS is equally the user stating a precision, so it yields to that too.
-    // This is the lab-notebook case: convert(12.4, mg, g) defaults to 0.01240 (exactly 4 s.f.) and an
+    // E.g. convert(12.4, mg, g) defaults to 0.01240 (exactly 4 s.f.) and an
     // author who says 3 s.f. gets 0.0124.
     : (isConvertExpr(expr) && !(fmt && (Number.isInteger(fmt.decimals) || Number.isInteger(fmt.sigfigs) || fmt.time)))
       ? (fmt?.prefix || '') + groupThousands(formatConvertResult(v)) + (fmt?.suffix || '')
@@ -31611,8 +31581,8 @@ function formatMathResult(n) {
   if (Number.isInteger(r) && Math.abs(r) < 1e15) return String(r);
   return parseFloat(n.toPrecision(8)).toString();
 }
-// #1694: the value a table formula WRITES into node.text. formatMathResult's 8 s.f. is a display
-// default (#1333) and cut a saved 1234567.89 to 1234567.9; 15 s.f. is every digit a double holds
+// The value a table formula WRITES into node.text (#1694). formatMathResult's 8 s.f. is a display
+// default (#1333) and would cut a saved 1234567.89 to 1234567.9; 15 s.f. is every digit a double holds
 // reliably, so any decimal a user can type survives while 0.1+0.2 still saves as 0.3.
 function formatCellValue(n) {
   if (!isFinite(n)) return formatMathResult(n);
@@ -31733,8 +31703,7 @@ function makeMathResult(expr, scope = null) {
     if (mathPrepassErrs(expr)) return { key: mathKey(), expr, result: '#ERR', fmt: undefined };
     // #1319: a COMPOSED rollup ({= round(100*sum(a)/sum(b))}) evaluates to NaN → null HERE (no render node,
     // so its aggregates are empty → 0, and dividing by that 0 sum poisons the whole expression) yet computes
-    // fine against the live node in renderMathPill. A bare {= sum(a)} already promotes because 0 is non-null;
-    // only the composed form was silently staying prose. Create the pill so render recomputes it against the
+    // fine against the live node in renderMathPill. Create the pill so render recomputes it against the
     // real children (or surfaces a loud #ERR). Lockstep with classifyBraceBody's {= } arm.
     if (/\b(?:sum|avg|count|min|max|words)\s*\(/i.test(expr)) return { key: mathKey(), expr, result: '#ERR', fmt: undefined };
     return null;
@@ -31916,10 +31885,9 @@ function parseUncertain(expr, vars = null) {
   }
 
   // Guard the recursive descent (#529): a pathologically nested body ({((((…1 to 2…))))} or
-  // deep normal(normal(…))) overflows the stack. evalMath's parser has this exact try/catch →
-  // null; parseUncertain lacked it, so the RangeError propagated uncaught through estParts →
-  // makeEstRoll → sampleUncertain and blanked the whole render (and re-threw on every reopen).
-  // Match evalMath's null-on-malformed contract so a bad est body fails visibly as #ERR / no-promote.
+  // deep normal(normal(…))) overflows the stack; uncaught, the RangeError would propagate through
+  // estParts → makeEstRoll → sampleUncertain and blank the whole render (and re-throw on every
+  // reopen). Match evalMath's null-on-malformed contract so a bad est body fails visibly as #ERR / no-promote.
   try {
     const ast = pTo();
     return (ast != null && pos === toks.length) ? ast : null;
@@ -32027,13 +31995,8 @@ function sampleUncertain(expr, n, seed, node, vars = null) {
   return sampleUncAst(ast, (n | 0) || EST_N, rng, node || null, vars);
 }
 
-// #1101: the quantile lived unexposed inside distSummary, which computed p5/p50/p95 and threw the
-// general function away. It is the whole of "what should I budget to be safe nine times in ten",
-// so it is a core now — and distSummary CALLS it rather than keeping a second copy, because two
-// implementations of the same interpolation are two things that can drift.
-// `p` is a fraction (0..1). Linear interpolation between the bracketing order statistics, which is
-// the same rule the old local used, so p5/p50/p95 are bit-for-bit what they were.
-// The interpolation itself, over an ALREADY-SORTED finite array. Split out so distSummary can sort
+// Quantile interpolation over an ALREADY-SORTED finite array, `f` a fraction (0..1) (#1101).
+// Linear interpolation between the bracketing order statistics. Split out so distSummary can sort
 // once and ask three times without paying for three sorts on every pill render, while both entry
 // points share one copy of the rule.
 function quantileSorted(xs, f) {
@@ -32116,9 +32079,8 @@ function distChanceAtMost(outcomes, t) {
 }
 
 // ─── #1298: combinatorial probability + Monte-Carlo, as COMPOSABLE evalMath scalars ───
-// Panel #4's two most-numerate users walked because the engine's probability is uniform-dice (WITH
-// replacement) and their real questions were draw-WITHOUT-replacement (a land count by turn N) and
-// simulate-a-condition. Both are pure and slot into {= …} beside chanceover as a number you keep in
+// The engine's dice probability is uniform (WITH replacement), but many real questions are
+// draw-WITHOUT-replacement (a land count by turn N) or simulate-a-condition. Both are pure and slot into {= …} beside chanceover as a number you keep in
 // the text and compute with (engine-2); simulate reuses the generative dice engine (engine-1).
 
 // Natural log of Γ(x) via the Lanczos approximation (g=7). Overflow-safe: hypergeom over a 60-card
@@ -32158,7 +32120,7 @@ function hypergeomAtLeast(pop, successes, draws, atleast) {
 
 // #1311: a Wilson score confidence-interval bound for an empirical proportion wins/games, as a
 // PERCENTAGE at 95% confidence — so a matchup win rate reads "55% (39-78%)" instead of a bare
-// percentage that can't tell a real edge from noise at small n (panel re-run, Kwame). Closed form,
+// percentage that can't tell a real edge from noise at small n. Closed form,
 // the trustworthy small-sample interval (unlike the naive Wald, it never runs past 0 or 100 and
 // behaves at k=0/k=n). NaN on nonsense (n<=0, k out of [0,n]) so evalMath surfaces #ERR, not a wrong
 // number. `hi` picks the upper bound. Wired as the FN2 pair wilsonlow(k,n)/wilsonhigh(k,n).
@@ -32269,65 +32231,38 @@ function sparkline(samples, buckets = 20) {
 
 // Shared number formatter (concise, finite-safe) so the pill, preview and export
 // agree on how a mean/percentile reads.
-// #1115: an estimate's number, ready to put in front of a client.
-//
-// This used to switch to toPrecision(3) at |x| >= 100000, so a costing memo read
-// `total ≈ 7.00e+5 (6.02e+5 – 8.05e+5)`. The consultant who hit it: "cannot go in front of a paying
-// client." It also never grouped thousands, so one line could read `86500 (67150 – 1.06e+5)` --
-// two ungrouped numbers and a scientific one, in the same headline.
-//
-// The rest of the app already had this right. formatNumDisplay(700000, null) is `700,000` with no
-// configuration at all; the estimate family simply never consulted it. So this now routes through
-// that shared formatter, which also brings the `fmt` record ({decimals, prefix, suffix}) the math
-// pill and base columns already use -- `£` is a prefix, `%` is a suffix, nothing new invented.
+// An estimate's number, ready to put in front of a client (#1115): large values group thousands
+// (`700,000`, never `7.00e+5`) via the shared formatNumDisplay, which also brings the `fmt` record
+// ({decimals, prefix, suffix}) the math pill and base columns use.
 //
 // Kept deliberately: the SMALL-number scientific branch (|x| < 0.001), where 1.2e-7 is readable and
 // 0.00000012 is not; and the adaptive default decimals (2 below 10, 1 below 1000, else 0), which is
 // what makes `5 (4.1 – 5.9)` read well. An explicit fmt.decimals overrides that.
 function estNumFmt(x, fmt) {
   if (!Number.isFinite(x)) return x > 0 ? '∞' : x < 0 ? '-∞' : 'NaN';
-  // #1177: THE EXPLICIT FORMAT IS CHECKED FIRST, and that ordering is load-bearing rather than tidy.
-  // The magnitude escape below used to run ahead of this and read only `sigfigs`, so an author's
-  // `decimals` was silently dropped for anything it caught. That was survivable while it caught only
-  // |x| < 0.001 (two decimals on 0.0004 is useless anyway); at the < 1 threshold this branch now
-  // needs, it would start ignoring a perfectly reasonable `decimals: 2` on 0.253.
+  // THE EXPLICIT FORMAT IS CHECKED FIRST, and that ordering is load-bearing (#1177): the magnitude
+  // escape below would otherwise ignore a perfectly reasonable `decimals: 2` on 0.253.
   if (fmt && ((Number.isInteger(fmt.decimals) && fmt.decimals >= 0) || Number.isInteger(fmt.sigfigs) || fmt.time))
     return formatNumDisplay(x, fmt);
   const a = Math.abs(x);
-  // #1177: ONE rule below 1 -- three significant figures, trailing zeros trimmed.
+  // ONE rule below 1 (#1177): three significant figures, trailing zeros trimmed. `toFixed(2)` only
+  // carries three significant figures once |x| >= 1, so it would print 0.0124 as `0.01` and a
+  // `{0.00212 to 0.00294}` as `0 (0 – 0)`.
   //
-  // This escape used to fire only below 0.001, and the ladder had a cliff at exactly that edge:
-  // 0.000999 rendered `0.000999` (3 s.f.) while 0.001 rendered `0`. It protected the SMALLER side and
-  // abandoned the band immediately above, which is backwards. Measured, the default printed a bare
-  // `0` for every non-zero value in [0.001, 0.005) -- a lab notebook's `{0.00212 to 0.00294}` read
-  // `0 (0 – 0)`, a spread of zero reported for a measurement that has one -- and lost digits all the
-  // way up to 1, because `toFixed(2)` only carries three significant figures once |x| >= 1
-  // (0.0124 -> `0.01`, 0.253 -> `0.25`, 0.999 -> `1`).
+  // `String(+…)` is the trim: the DEFAULT path trims (`5`, never `5.00`), while an explicit
+  // decimals/sigfigs keeps its zeros because the author asked for exactly that many (#1115 / #1175).
   //
-  // `String(+…)` is the trim, and it is the same split the rest of this function already records: the
-  // DEFAULT path trims (`5`, never `5.00`), while an explicit decimals/sigfigs keeps its zeros because
-  // the author asked for exactly that many (#1115 / #1175). Unifying costs one visible change below
-  // 0.001 -- 0.00004 now reads `0.00004` rather than `0.0000400` -- and buys a rule statable in one
-  // sentence instead of two bands that disagree at their boundary.
-  //
-  // The scientific tail is UNTOUCHED and that is deliberate, not luck: #1115 pins
-  // `estNumFmt(0.00000012)` as scientific ("a genuinely tiny number stays scientific"), and
-  // String(+(1.2e-7).toPrecision(3)) is still `1.2e-7`. Verified, not assumed -- an earlier draft of
-  // this change proposed removing exponentials entirely before that pin was found.
+  // The scientific tail is deliberate: #1115 pins `estNumFmt(0.00000012)` as scientific ("a genuinely
+  // tiny number stays scientific"), and String(+(1.2e-7).toPrecision(3)) is still `1.2e-7`.
   if (a !== 0 && a < 1) return (fmt?.prefix || '') + String(+x.toPrecision(3)) + (fmt?.suffix || '');
-  // (The explicit-format branch that used to sit here now runs FIRST -- see the top of the function.
-  // An explicit decimals means the author asked for exactly that many, trailing zeros included, and
-  // an explicit sigfigs is the same statement in the other unit, so both take the shared formatter.)
   // Otherwise keep the adaptive default AND its trailing-zero trim: `String(+x.toFixed(2))` is what
-  // makes a small estimate read `5 (4.1 – 5.9)` rather than `5.00 (4.10 – 5.90)`. Routing this
-  // through formatNumDisplay's decimals path lost the trim -- caught by re-measuring, not by the
-  // suite. Group and affix it here instead.
+  // makes a small estimate read `5 (4.1 – 5.9)` rather than `5.00 (4.10 – 5.90)`. formatNumDisplay's
+  // decimals path would lose the trim, so group and affix it here instead.
   const trimmed = String(+x.toFixed(a < 10 ? 2 : a < 1000 ? 1 : 0));
   return (fmt?.prefix || '') + groupThousands(trimmed) + (fmt?.suffix || '');
 }
 
-// The `mean (p5 – p95)` headline, in ONE place. Eight call sites used to build this string by hand,
-// which is why threading a format through them was worth doing once rather than eight times.
+// The `mean (p5 – p95)` headline, in ONE place, so a format threads through every caller at once.
 function distHeadline(sm, fmt) {
   return sm ? `${estNumFmt(sm.mean, fmt)} (${estNumFmt(sm.p5, fmt)} – ${estNumFmt(sm.p95, fmt)})` : null;
 }
@@ -32384,10 +32319,9 @@ function makeEstRoll(input, vars = null) {
 // aria-label is the mean±CI text; the sparkline is decorative (aria-hidden) — P3.
 function renderEstPill(key, e) {
   if (!e) return `<span class="est-pill est-bad" data-key="${escQ(key)}" aria-label="Estimate (missing data)">≈ ?</span>`;
-  // The render-set variable map: POSITIONAL, like every other pill (#767 / Stage B). It was
-  // document-wide (globalVarMap) here alone, which #952 made visible — an estimate referencing a
-  // redeclared name has to read the nearest declaration ABOVE it, the same rule its neighbours
-  // follow. renderVarMap defaults to globalVarMap outside a node render, so nothing loses scope.
+  // The render-set variable map: POSITIONAL, like every other pill (#767 / Stage B). An estimate
+  // referencing a redeclared name has to read the nearest declaration ABOVE it, the same rule its
+  // neighbours follow (#952). renderVarMap defaults to globalVarMap outside a node render, so nothing loses scope.
   const vmap = (renderPosVarMap && renderPosVarMap.get(key)) || renderVarMap || globalVarMap;
   const samples = sampleUncertain(e.expr, EST_N, e.seed, cookieNode, vmap);
   const sm = samples && distSummary(samples);
@@ -32432,12 +32366,8 @@ function openEstimateDialog({ title, submitLabel, expr = '', existing = null, no
     fields: [
       { key:'expr', label:'Uncertain value', placeholder:'e.g. 5 to 10  ·  normal(8, 2)  ·  sum(cost)', value: expr, chips: [...EST_CHIPS, ...propKeyChips()],   // #1281 residual: pick a property key; sum/avg are dialog-only (estParts rejects them), which is why they are shown HERE and not on the @ card
         hint:'An uncertain value: a 90% range lo to hi, normal(mean, sd) or uniform(lo, hi). Reference declared variables and combine with + − × ÷. Shown as mean ± [p5, p95] with a sparkline; click to re-sample. The concept guide covers how estimates combine.',
-        // #1178: takes the VALUE as its first parameter, like every other preview in the file. It read
-        // `v.expr` off it, and the shared runner passes `f.preview(inp.value, all)` — so `v` was the
-        // string, `'4 to 9'.expr` was undefined, and this returned '' on every keystroke. Driven at two
-        // viewports before the fix: the .io-preview div existed and was empty for a valid expression,
-        // and the two refusals below had never rendered once. `.est-preview` still has no CSS rule,
-        // which is the corroborating detail — nobody had ever seen it.
+        // Takes the VALUE as its first parameter, like every other preview in the file: the shared
+        // runner passes `f.preview(inp.value, all)` (#1178).
         preview: (v, all) => {
           const ex = (v || '').trim();
           if (!ex) return '';
@@ -32452,12 +32382,11 @@ function openEstimateDialog({ title, submitLabel, expr = '', existing = null, no
             // possible, and it is the same read openMathDialog's preview already does via fmtOf.
             const f = parseNumFmt(all?.decimals, all?.prefix, all?.suffix, all?.sigfigs, all?.time);
             // distHeadline is renderEstPill's OWN display function, so the preview cannot diverge from
-            // the pill (#1115, one number one display). The hand-rolled `estNumFmt(sm.mean)` string it
-            // replaces was a second display path, and being second is exactly why it ignored the fmt.
+            // the pill (#1115, one number one display).
             // Deliberately NOT renderEstPill: openMathDialog previews a real renderMathPill, which
             // drags in an "Edit formula and number format" pencil that does nothing inside a dialog.
-            // A preview shows the value, not a copy of the chrome. Filed separately.
-            // sparkline at 11, matching the pill and formatDist rather than the old 16.
+            // A preview shows the value, not a copy of the chrome.
+            // sparkline at 11, matching the pill and formatDist.
             return `<span class="est-preview">${escHtml(distHeadline(sm, f))} `
               + `<span class="est-preview-spark">${escHtml(sparkline(samples, 11))}</span></span>`;
           } finally { cookieNode = save; }
@@ -32465,8 +32394,7 @@ function openEstimateDialog({ title, submitLabel, expr = '', existing = null, no
       // #1115: the same three fields the math pill and base columns already use, verbatim, so a
       // costing memo can read £700,000 instead of 7.00e+5. Deliberately NOT a new format model --
       // parseNumFmt gives the identical {decimals, prefix, suffix} record, currency is a prefix and
-      // a percent is a suffix. The estimate family was simply the one number sink that never had a
-      // door onto it.
+      // a percent is a suffix.
       {
         key: 'decimals',
         label: 'Decimal places',
@@ -32521,7 +32449,7 @@ function rerollEst(node, key) {
   const sm = (() => { const s = sampleUncertain(e.expr, EST_N, e.seed, node, collectVars()); return s && distSummary(s); })();
   announce(sm ? `${e.expr} re-sampled: ${estNumFmt(sm.mean)} (${estNumFmt(sm.p5)} – ${estNumFmt(sm.p95)})` : `${e.expr} re-sampled`);
   logRoll(node, e.expr, sm ? `${estNumFmt(sm.mean)} (${estNumFmt(sm.p5)} – ${estNumFmt(sm.p95)})` : '');   // #918
-  const el = repaintAfterRoll(node);   // agent-review: full-render when the roll logged, so the log shows live
+  const el = repaintAfterRoll(node);   // full-render when the roll logged, so the log shows live
   // #1109: a re-sample changes a number OTHER points read (a {= percentile(x, 90)} elsewhere, a
   // rollup over this subtree). repaintAfterRoll only covers this node unless the roll logged, so
   // sweep the dependents too or they keep the previous draw with nothing saying so.
@@ -32554,29 +32482,18 @@ function pruneEst(node) {
   node.est = node.est.filter(e => node.text.includes(`[[est:${e.key}]]`));
 }
 
-// #1181: `opts.preview` renders the pill for a DIALOG PREVIEW rather than for the document. A preview
-// is `innerHTML` set from a string and nothing is ever wired to it, so every interactive affordance in
-// it announces an action it cannot perform. Driven before the fix, the math dialog's preview invited a
-// click TWICE -- the .math-edit pencil (role=button, "Edit formula and number format") and the pill's
-// own title/aria ("Click to edit the formula or number format.") -- while the reader was already inside
-// the dialog that click would have opened. Clicking either did nothing, with no page error. On touch it
-// was worse: hover:none makes the pencil a visible 26px chip with a 44px tap overlay.
+// Render a math pill. `opts.preview` renders it for a DIALOG PREVIEW rather than for the document
+// (#1181): a preview is `innerHTML` set from a string and nothing is ever wired to it, so the pencil
+// and the click invitation are dropped rather than announce an action they cannot perform.
 //
-// The two strings are hoisted here rather than gated at each of the five/two emission sites, and that
-// removes a real duplication: the pencil span was written out FIVE times verbatim and the click
-// invitation TWICE. An existing pin says of the latter "the two branches are separate string literals
-// and have drifted before: assert they still agree" -- one constant makes that drift impossible, so the
-// guard changes from counting occurrences to asserting the constant.
+// The pencil and the click invitation are each ONE string, hoisted here rather than written out at
+// every emission site, so the copies cannot drift.
 function renderMathPill(key, m, opts = {}) {
-  // Hoisting also settles a drift the five copies had already accumulated: three wrote the pen glyph as
-  // `<i class="fa-solid fa-pen">` and two as `<i class="fa-solid fa-pen" aria-hidden="true">`. The span
-  // carries the accessible name, so the glyph is decorative and aria-hidden is the correct spelling --
-  // canonical here, in one place, for all five.
+  // The span carries the accessible name, so the pen glyph is decorative and aria-hidden.
   const pencil = opts.preview ? ''
     : `<span class="math-edit" role="button" tabindex="-1" aria-label="Edit formula and number format" title="Edit formula and number format"><i class="fa-solid fa-pen" aria-hidden="true"></i></span>`;
-  // #1321: Explain this number was reachable only by right-click / menu key, so a mouse user who clicked a
-  // total to understand it landed in the format editor instead (a driven-panel miss). Give a rollup total a
-  // VISIBLE front door (P2): a magnifier beside the pencil that opens the same breakdown. It carries the
+  // Give a rollup total a VISIBLE front door to Explain this number (P2, #1321): a magnifier beside
+  // the pencil that opens the same breakdown, so a click is not the format editor alone. It carries the
   // .math-edit class so it inherits the hover-reveal, focus and keyboard-activation the pencil already has;
   // .math-explain is only the click hook. Gated to auditable child-prop rollups (the shape the breakdown
   // reads), so a plain {= 2*pi*r} keeps just the pencil. Suppressed in a non-interactive preview.
@@ -32606,7 +32523,7 @@ function renderMathPill(key, m, opts = {}) {
     // cyclic, or redeclared non-numeric). Surface the failure with its reason rather
     // than the stale last-good m.result (UXP-34); the pill stays clickable so the user
     // can fix the reference (`math-err`, unlike `math-bad`, keeps the edit affordance).
-    const reason = mathErrorReason(expr, scope, _varCycles, globalVarMap);   // agent-review: globalVarMap → distinguish a forward ref ("declared later") from a typo
+    const reason = mathErrorReason(expr, scope, _varCycles, globalVarMap);   // globalVarMap → distinguish a forward ref ("declared later") from a typo
     const label = reason ? `#ERR (${reason})` : '#ERR';
     const phrase = mathReasonPhrase(reason, expr);
     // The min/max depth trap gets its own tip, ahead of the generic one: `min(cost, 2)` reads as a
@@ -32627,17 +32544,15 @@ function renderMathPill(key, m, opts = {}) {
       + `</span>`;
   }
   const display = formatMathDisplay(fresh, m.expr, rollupFmt(cookieNode, m.expr, m.fmt));   // #946: grouping + optional per-pill format; #1666: an h:mm column's total reads h:mm
-  // #1332 (driven panel #7): a comparison / boolean pill ({= score >= 60}) computed 1 or 0 and rendered a bare
-  // "1"/"0" — a teacher: "0 is not something I'd hand a parent." When the expression is a TEST (a comparison
+  // A comparison / boolean pill ({= score >= 60}) computes 1 or 0, which reads poorly as a bare
+  // "1"/"0" (#1332). When the expression is a TEST (a comparison
   // or and/or/not/xor) AND the value is exactly 1 or 0, show a pass/fail glyph instead of the number. A numeric
   // result that merely passes through a comparison sub-term (e.g. (a>b)+2 → 2) is not 0/1, so it stays a number;
   // moon/date displays are excluded. Assistive tech gets the words, not the glyph.
-  // #1572: a CHOOSER returns the value it picked, not a truth value, and 0 is the standard "else".
-  // The test below looks for a comparison ANYWHERE in the expression, so a ternary or if() whose
-  // chosen number happened to be 0 or 1 was rendered as a glyph: the in-app guide's own verbatim
-  // example `{= if(stock>0, price, 0)}` showed `= ✗` for an ordinary out-of-stock item and was
-  // announced "false" over what is really a price of 0. There was no way out either -- dispVal
-  // discards m.fmt, so a pill the author formatted as $0.00 still read ✗.
+  // A CHOOSER returns the value it picked, not a truth value, and 0 is the standard "else" (#1572).
+  // The test below looks for a comparison ANYWHERE in the expression, so without this exclusion
+  // `{= if(stock>0, price, 0)}` would show `= ✗` for what is really a price of 0 (and dispVal
+  // discards m.fmt, so formatting it as $0.00 would not help).
   const isChooser = isChooserExpr(m.expr);
   const isBoolPill = (fresh === 0 || fresh === 1) && !isChooser && !isMoonExpr(m.expr) && !isDateExpr(m.expr)
     && (/(?:[<>]=?|[=!]=)/.test(m.expr) || /\b(?:and|or|not|xor)\s*\(/i.test(m.expr));
@@ -32705,8 +32620,7 @@ function renderMathPill(key, m, opts = {}) {
   // almost always a dashboard pill dropped on a leaf. Name it (P4, reusing the math-empty chrome)
   // and point at the two fixes, instead of a silent number that reads as broken.
   if (queryReducerLeaf(m.expr, cookieNode)) {
-    // #1331 (driven panel #7): the faint "0 in scope" let a caseworker's weekly briefing silently read 0 open
-    // cases — "worse than no tool." Make the cue LOUD and specific: run the SAME reducer over the whole
+    // Make the cue LOUD and specific (#1331), since a faint "0 in scope" reads as a real 0: run the SAME reducer over the whole
     // document (expandAggExpr against root), and when it would find matches, show that number and the one-word
     // fix right in the mark, so a silent 0 becomes "0 here · N in document". A search reducer on a leaf is
     // almost certainly a misplaced dashboard pill, so this never fires on a real subtree total.
@@ -32746,12 +32660,9 @@ function renderMathPill(key, m, opts = {}) {
       + pencil
       + `</span>`;
   }
-  // #1503: a rollup computed AROUND a hole. aggHasSkippedValues (#809) has known about this since
-  // it was written -- evalCheck consults it and auditAgg reports it -- and the PILL never asked. So
-  // a child whose `cost` reads `£850` was dropped and the short total rendered in the plain success
-  // chrome: identical className, border, colour, title and aria to an all-numeric control, with an
-  // empty live region. The helper's own comment names the case exactly: "never silently pass a sum
-  // computed around the hole -- the exact silent-wrong-success P4 exists to prevent."
+  // A rollup computed AROUND a hole (#1503): aggHasSkippedValues (#809) reports a child whose value
+  // was dropped (a `cost` reading `£850`), so the short total must not wear the plain success chrome.
+  // P4: never silently pass a sum computed around the hole.
   //
   // A CUE, not an error. The partial total is real and the reader wants it, so this reuses the
   // math-empty cue chrome and keeps the number legible rather than withholding it. A child with no
@@ -32838,9 +32749,9 @@ function renderVarPill(key, v) {
     // The signed margin still lives in the title/aria (and, for a NAMED contest, feeds math).
     // A roll against ONE fixed target (a DC / a variable) reads from the ROLL's point of view — "beat by"
     // / "short by" — since a static target does not "win". Two rolls (or two fixed values) read "won by".
-    // #1571: one source for the verdict, shared with the export. `leftWin`/`rightWin` used to read
-    // the MARGIN, which now points the roll's way on a left-fixed contest -- reading it here would
-    // have emphasised the losing side. versusVerdict reads the totals, which never flip.
+    // One source for the verdict, shared with the export (#1571). versusVerdict reads the totals,
+    // which never flip; the MARGIN points the roll's way on a left-fixed contest and would
+    // emphasise the losing side.
     const verdict = versusVerdict(vs) || {};
     const who = verdict.who, marginLabel = verdict.marginLabel;
     const leftWin = !!verdict.leftWin, rightWin = !!verdict.rightWin;
@@ -32866,8 +32777,8 @@ function renderVarPill(key, v) {
       ? `Contest${anon ? '' : ' ' + v.name}: ${vs.leftTotal} versus ${vs.rightTotal}, ${who}${anon ? '' : `, margin ${signed(vs.margin)}`}. Click to re-roll`
       : `Random variable ${v.name} = ${rolled}. ${pickNote || 'Click to re-roll'}`;
     // escQ the title: braceAttemptReason QUOTES the name it reports ("No rule or variable named
-    // \"adjective\"…"), which ends the attribute early if it goes in raw. #1361 fixed exactly this
-    // hole on the grammar pill; the same reason arrives here through the same door. The aria is
+    // \"adjective\"…"), which ends the attribute early if it goes in raw (as on the grammar pill,
+    // #1361). The aria is
     // escaped once at the sink too: the contest totals come straight from the file's _vars record.
     return `<span class="${cls}" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(title)}"`
       + ` aria-label="${escQ(aria)}">`
@@ -33092,7 +33003,7 @@ function openSeqDialog({ title, submitLabel, name = '', def = '', onResult }) {
   openInsertDialog({
     icon: { fa: 'fa-solid fa-list-check', fb: '⇶' },
     title,
-    guideId: 'sequences',   // #466; #1144 fixed the id ('sequence' had no entry, so ? opened Shortcuts)
+    guideId: 'sequences',   // #466; not 'sequence', which has no entry (#1144)
     submitLabel,
     fields: [
       { key: 'name', label: 'Name', placeholder: 'e.g. Flow, Pipeline, Review', value: name, required: true,
@@ -33115,9 +33026,8 @@ function openSeqDialog({ title, submitLabel, name = '', def = '', onResult }) {
     onSubmit: (v) => {
       const p = parseSequence(v.def);
       if (!p) return;
-      // UXP-160: forward heldFrom too (the dialog preview computes it but the old onSubmit dropped it,
-      // so a dialog-authored `A | B | C` stored heldFrom=undefined and its held band silently vanished).
-      // editSeq's Object.assign(sq, result) carries it, so this fixes create AND edit; editing down to
+      // Forward heldFrom too, or a dialog-authored `A | B | C` loses its held band (UXP-160).
+      // editSeq's Object.assign(sq, result) carries it, so this covers create AND edit; editing down to
       // one pipe re-derives heldFrom === doneFrom, clearing any stale held band.
       onResult({ name: v.name, states: p.states, doneFrom: p.doneFrom, heldFrom: p.heldFrom });
     },
@@ -33126,7 +33036,7 @@ function openSeqDialog({ title, submitLabel, name = '', def = '', onResult }) {
 
 // The search-operator chips shared by the query and query-base dialogs: TEACH chips that insert
 // an example of each operator in the closed search vocabulary (parseSearchQuery), with the value
-// part selected for editing. Every other authoring dialog gets insert chips; these two had none.
+// part selected for editing, like every other authoring dialog's insert chips.
 const QUERY_CHIPS = [
   { label:'is:',  title:'Filter by state: is:todo, is:done, is:note',        insert: el => insertAndSelect(el, 'is:', 'todo', '') },
   { label:'#tag', title:'Match a hashtag (nested tags too: #thread/torn)',   insert: el => insertAndSelect(el, '#', 'tag', '') },
@@ -33140,7 +33050,7 @@ function openQueryDialog({ title, submitLabel, expr = '', scope = '', folderOpti
                           folderHint = 'Matches in every document of the connected folder. Other documents count as saved on disk.',
                           onResult }) {
   // 4c: the folder checkbox is offered only where the capability exists (a connected folder).
-  // The preview follows the toggle live. #899: the {roll:} door now takes it too (its scope
+  // The preview follows the toggle live. The {roll:} door takes it too (#899; its scope
   // rides the `folder` modifier in the roll's own source text), with its own verb in the label —
   // the checkbox is shared, the wording is the caller's, so a roll never says "search".
   const offerFolder = folderOption && !!workspaceDir;
@@ -33284,7 +33194,7 @@ function editQBase(node) {
         ...(sort ? { sort } : {}),
         ...(scope ? { scope } : {}) };
       if (JSON.stringify(next) === JSON.stringify(node.qbase)) return;   // an unchanged Save is no undo step
-      pushUndo();   // #1691: a Save (the column ticks land here) was unrecoverable; Ctrl+Z reached PAST it
+      pushUndo();   // #1691: a Save (the column ticks land here) is its own undo step
       node.qbase = next;
       markDirty(); refreshTable(node);
     },
@@ -33384,7 +33294,7 @@ function editQuery(node, key) {
       if (scope) q.scope = scope; else delete q.scope;   // 4c: reflect the toggle both ways
       markDirty();
       // repaint the host point so the new results show; in edit mode it unfolds to {query: expr} text
-      // (LEAN FLOOR: query is now inline-editable), reflecting the just-saved expr.
+      // (LEAN FLOOR: query is inline-editable), reflecting the just-saved expr.
       const content = document.querySelector(`.node-content[data-id="${CSS.escape(node.id)}"]`);
       if (content) content.innerHTML = content.dataset.editing ? editModeHTML(node) : renderContentHTML(node);
       else render();
@@ -33430,9 +33340,8 @@ const MATH_CHIPS = [
 const REDUCER_CHIPS = ['sum', 'avg', 'count', 'min', 'max'].map(fn =>
   ({ label: fn + '( )', title: 'Roll up a number property over the children', insert: el => insertAndSelect(el, fn + '(', 'prop', ')') }));
 
-// #1323: date computation had no visible door — computing a date ("30 days from today", "days until the
-// deadline") was syntax-only, the only date door being /due (task scheduling). These clickable chips give
-// date math the same front door the reducers have (P2), reusing the existing functions, no new syntax (P5).
+// Clickable chips give date math ("30 days from today", "days until the deadline") the same front door
+// the reducers have (P2, #1323), reusing the existing functions, no new syntax (P5).
 // asdate() wraps a number as a calendar date; the rest read as their question. Each seeds a selected
 // placeholder so the next click/keystroke replaces it, exactly like the reducer + property chips.
 const DATE_CHIPS = [
@@ -33484,9 +33393,8 @@ function openMathDialog({ title, submitLabel, expr = '', existing = null, node =
           const f = fmtOf(all);
           const save = cookieNode, saveVars = renderVarMap; cookieNode = node; // so the preview pill's own aggregation resolves too
           renderVarMap = pillVarsAt(node, existing, renderVarMap);   // #1657: and its recompute reads the same positional vars
-          // #1181: `{ preview: true }` strips the pill's interactive chrome. Without it this preview
-          // carried a role="button" pencil and a "Click to edit the formula or number format." title,
-          // both inert, inside the very dialog that click would have opened.
+          // `{ preview: true }` strips the pill's interactive chrome (#1181), which would be inert
+          // inside the very dialog that click opens.
           try { return renderMathPill('preview', { key:'preview', expr:v, result:formatMathDisplay(r, v, f), bare: !!(all && all.bare), fmt: f }, { preview: true }); }
           finally { cookieNode = save; renderVarMap = saveVars; }
         },
@@ -33568,10 +33476,9 @@ function openColFmtDialog(node, colIdx) {
         // live sample so the format is visible before Apply (reads all three fields via `all`).
         preview: (v, all) => {
           const f = parseNumFmt(all.decimals, all.prefix, all.suffix, all.sigfigs, all.time);
-          // #1184: the class is NOT repeated here. This span renders INSIDE the div that already
-          // carries it, so `.io-preview` appeared twice in one subtree -- visually harmless (the
-          // div's margin-top/min-height do not apply to an inline span) but it would make the named
-          // group above ambiguous to read, and a selector-based guard cannot tell the two apart.
+          // The class is NOT repeated here (#1184): this span renders INSIDE the div that already
+          // carries it, and a second `.io-preview` would make the named group above ambiguous to
+          // read, and a selector-based guard cannot tell the two apart.
           return `<span>1200 reads <strong>${escHtml(formatNumDisplay(1200, f))}</strong></span>`;
         },
       },
@@ -33656,9 +33563,8 @@ function openVarDialog({ title, submitLabel, name = '', expr = '', kind = undefi
 
   ioCard.innerHTML = '';
 
-  // UXP-247: the shell owns head, footer, cancel and the globals. The body keeps its picker grid and
-  // its io-seg mode control — the two things the field-vocabulary plan could not express, and the
-  // reason this dialog opted out of the builder and so missed the UXP-246 drafts fix.
+  // The shell owns head, footer, cancel and the globals (UXP-247). The body keeps its picker grid and
+  // its io-seg mode control, the two things the field-vocabulary plan cannot express.
   const _shell = openDialogShell({
     // #1144: 'variables' is the entry id; 'var' is only a covers token, which openGuide never reads
     icon: { fa:'fa-solid fa-dollar-sign', fb:'$' }, title, guideId: 'variables', ariaLabel: 'Variable',
@@ -33669,9 +33575,8 @@ function openVarDialog({ title, submitLabel, name = '', expr = '', kind = undefi
   });
 
   // Known-variable picker (only when vars exist)
-  // #1586: the cards were click-only <div>s with no tabindex, role or name, and the picked one said so
-  // by colour alone. They keep their click (the keyboard is added beside the mouse path, never by
-  // converting the control) and gain the Phase 1 kit: role=button, a name, aria-pressed for the pick,
+  // The cards keep their click (the keyboard is added beside the mouse path, never by
+  // converting the control) and carry the Phase 1 kit (#1586): role=button, a name, aria-pressed for the pick,
   // and Enter/Space through the SAME closure as the click. The grid is ONE roving Tab stop with the
   // arrows inside it (roveIndex/roveTo), because a document can declare dozens of variables and a
   // Tab stop per card would stand between the user and the Name field.
@@ -33778,11 +33683,8 @@ function openVarDialog({ title, submitLabel, name = '', expr = '', kind = undefi
       // the line is copy-pasteable rather than an abstract example the reader has to translate.
       const nm = (nameInp.value.trim() || 'name').toLowerCase();
       const mid = distQuantile(draw, 0.5);
-      // #1177: derived from the NUMBER, never from the formatted string. This read
-      // `Number(estNumFmt(mid))`, and estNumFmt groups thousands -- so `Number("700,000")` was NaN and
-      // the line below, whose whole recorded purpose is to be "copy-pasteable rather than an abstract
-      // example" (#1101), read `{= chanceover(cost, NaN)} is NaN%` for every median at or above 1000,
-      // which is the normal case for anything money-scale. A display string is not a number.
+      // Derived from the NUMBER, never from the formatted string (#1177): estNumFmt groups thousands,
+      // so `Number("700,000")` is NaN. A display string is not a number.
       // toPrecision(3) matches the precision shown beside it and rounds to something a reader would
       // actually type: a median of 149823.4 teaches 150000, not 149823.
       const t = Number.isFinite(mid) ? +(+mid.toPrecision(3)) : 0;
@@ -33844,7 +33746,7 @@ function openVarDialog({ title, submitLabel, name = '', expr = '', kind = undefi
     if (!VAR_NAME_RE.test(nm)) return false;
     if (mode === 'pick') return ex !== '';                  // any non-empty grammar source
     // #952: an uncertain value is a valid Formula-lane value too, so the pencil on a distribution
-    // variable is not a dead end (Save was permanently disabled: evalMath cannot parse `to`).
+    // variable is not a dead end (evalMath cannot parse `to`).
     return ex === '' || evalMath(ex, collectVars()) !== null || varDeclKind(ex, collectVars()) === 'dist';
   }
   function validate() { okBtn.disabled = !valid(); }
@@ -33891,9 +33793,8 @@ function openVarDialog({ title, submitLabel, name = '', expr = '', kind = undefi
   requestAnimationFrame(() => { nameInp.focus(); nameInp.select(); });
 }
 
-// #1403: ONE name for one door. The bullet-menu row, the dialog it opens and the pill's own pencil
-// all read the same words -- they were three different strings for the same dialog ("Edit uncertain
-// variable" on the pencil, "Edit variable" on the dialog it opened, and no row at all).
+// ONE name for one door (#1403): the bullet-menu row, the dialog it opens and the pill's own pencil
+// all read the same words.
 function varEditLabel(kind) {
   return kind === 'pick' ? 'Edit random variable' : kind === 'dist' ? 'Edit uncertain variable' : 'Edit variable';
 }
@@ -33913,8 +33814,6 @@ function editVar(node, key) {
       markDirty();
       // A variable's value is document-wide: {name} / {= name * …} references in OTHER points
       // depend on it, so a dialog Save must re-render everything, not just the declaring node.
-      // (Formerly only a pick re-rendered; a formula edit left dependents silently stale until
-      // reload, agent-review — inline retyping already recomputed via exitEdit's full render.)
       render();
     },
   });
@@ -33989,10 +33888,8 @@ function announceOverlayCount(panel) {
   if (msg) announce(msg);
 }
 
-// UXP-240: where a roving-tabindex group's focus goes for a navigation key. This file already grew
-// five of these groups (the agenda calendar grid, the table grid, the role="grid" helper, the
-// tablist, the search legend) and each inlined its own index math; this is the extraction, shared
-// by the graph and the timeline so the two overlays cannot drift apart.
+// UXP-240: where a roving-tabindex group's focus goes for a navigation key. Shared by the graph
+// and the timeline so the two overlays cannot drift apart.
 //
 // `groupStarts` is the ASCENDING list of indices that begin a group — the timeline's months. Pass
 // none and the paging keys decline, which is how the graph opts out of PageUp/PageDown and lets
@@ -34026,8 +33923,7 @@ function roveIndex(key, i, count, groupStarts = []) {
   return to === i ? null : to;
 }
 
-// Swap the group's single tab stop onto `to` and focus it. The other five groups each wrote this
-// inline; both overlays share it.
+// Swap the group's single tab stop onto `to` and focus it. Both overlays share it.
 function roveTo(from, to) {
   if (!to || to === from) return;
   from?.setAttribute('tabindex', '-1');
@@ -34038,8 +33934,8 @@ function roveTo(from, to) {
 function hideSlashMenu() { slashState?.content?.removeAttribute('aria-activedescendant'); slashState?.content?.removeAttribute('aria-controls'); slashMenu.classList.remove('on'); leanSlashTip?.classList.remove('on'); _leanSlashSaid = null; slashState = null; }
 
 // ─── link picker ([[ trigger) ─────────────────────────────────────────────────
-// Always on (UXP-4: a built capability with no front door is non-conformant; the
-// rollout kill switch retired 2026-07-02). The picker is a discoverability layer over
+// Always on (UXP-4: a built capability with no front door is non-conformant).
+// The picker is a discoverability layer over
 // the keyboard-first base path: type/paste a [[#id]] token directly (linkTokenRe +
 // renderLinkPill), or "Copy link to this node" (bullet menu / Ctrl-Shift-L) and paste,
 // never the only way; the trigger regex excludes `#` so a raw token is never intercepted.
@@ -34313,9 +34209,8 @@ function positionLinkMenu(content, offset) {
 // menu: FORMS (BRACE_FORMS — every {…} grammar shape, inserted as a scaffold with a
 // placeholder selected) and NAMES (this doc's rules/vars/chains, completed as
 // {name}). Both end in the same promotion-on-exit → pill. Forms are the P2
-// discoverability fix: the content-sniffed brace surface ({cond:}, {shuffle:},
-// {ref.mod}, {= sum()}, {5 to 10}, …) used to be reachable only if you already
-// knew it — the picker only listed names. It mints no syntax (P5): a form types
+// front door for the content-sniffed brace surface ({cond:}, {shuffle:},
+// {ref.mod}, {= sum()}, {5 to 10}, …). It mints no syntax (P5): a form types
 // what you could already type. Only fires on a bare identifier prefix (or empty)
 // inside an unclosed { — never after =, a dice pattern, or | (you're authoring then,
 // and the live-preview tooltip takes over).
@@ -34380,9 +34275,9 @@ function searchCtx() {
 // Per-SESSION vocabulary cache for body completion. The input handler runs markDirty()
 // (bumping _varsVer) BEFORE the trigger chain, so every _varsVer-keyed collector read
 // during completion is structurally guaranteed COLD — without this cache, typing inside
-// a {query|roll|count:} body re-walked the whole tree four times per keystroke
+// a {query|roll|count:} body would re-walk the whole tree four times per keystroke
 // (collectTags + collectVars + knownStates + collectPropKeys via searchCtx), and a
-// {= …} / conditional body re-resolved every document variable per keystroke, breaking
+// {= …} / conditional body would re-resolve every document variable per keystroke, breaking
 // guidance/performance.md's core invariant (the keystroke path must not pay whole-tree
 // walks). The vocabulary is frozen for the lifetime of ONE open brace in ONE point
 // (key: nodeId + braceStart) — the names a completion draws on pre-exist the edit
@@ -34398,9 +34293,9 @@ function bodyVocab(nodeId, braceStart) {
 // variables as of this point (varMapAt — a {name := …} declared above wins over a later
 // global, Stage B) overlaid with own + ancestor numeric properties (#461, nodePropVars'
 // rules: numeric values only, reserved keys excluded) — the same scope the math render
-// composes (renderVarMap + resolveNodeScope). Bare collectVars() omitted own/ancestor
-// property names entirely and hinted global last-wins values for positional vars, so the
-// menu taught names and values the pill would not use (P1). Computed once per completion
+// composes (renderVarMap + resolveNodeScope). Bare collectVars() would omit own/ancestor
+// property names and hint global last-wins values for positional vars, so the
+// menu would teach names and values the pill does not use (P1). Computed once per completion
 // session via the bodyVocab cache, never per keystroke.
 function completionScopeVars(nodeId) {
   return pillScopeAt(nodeById(nodeId), null, collectVars());
@@ -34416,7 +34311,7 @@ function pillVarsAt(node, key, fallback) {
 }
 function pillScopeAt(node, key, fallback) {
   // #1708: test the index, not `vars === fallback`: displayText passes varMapAt(node) as the fallback,
-  // the very map pillVarsAt returns, so a live point read as foreign and lost its own props (#ERR).
+  // the very map pillVarsAt returns, so that test would read a live point as foreign and drop its own props.
   if (!node || nodeById(node.id) !== node) return fallback;
   const vars = pillVarsAt(node, key, fallback);
   return resolveNodeScope(node, ancestorsOf(node), vars);
@@ -34492,8 +34387,8 @@ function checkBraceTrigger(content, nodeId) {
     const fragStart = braceStart + 1 + bc.fragStart;
     braceState = { nodeId, content, braceStart, mode: 'body', prefix: bc.prefix, fragStart, caret: pos, consume: bc.consume, activeIdx: 0, matches: bc.matches };
     // Guided gets the inline menu here too (see the forms branch below). Body completions are
-    // mid-authoring by definition — you are already inside `{= …}` or `{oracle: …}` — so handing
-    // them to a focus-stealing panel was the same keystroke-eating bug one level deeper.
+    // mid-authoring by definition (you are already inside `{= …}` or `{oracle: …}`), so a
+    // focus-stealing panel would eat the keystrokes.
     if (isLean()) { renderLeanBraceTip(); return; }   // lean: one-line tip, not the full menu (item 8)
     renderBraceMenu();
     // Anchor at the fragment, where the completion lands — clamped to the char before the
@@ -34516,12 +34411,10 @@ function checkBraceTrigger(content, nodeId) {
   if (!prefix) matches.push(BRACE_BROWSE_ROW);
   if (!matches.length) { hideBraceMenu(); return; }
   braceState = { nodeId, content, braceStart, mode: 'forms', prefix, activeIdx: defaultBraceChoice(matches, prefix), matches };
-  // Guided used to hand `{` to the full-screen picker here. That picker takes focus, so the point
-  // left edit mode and every keystroke after the brace was eaten: typing `{2d6}` — the app's own
-  // placeholder and welcome-tour example — left `{` and nothing else, on a blank point and mid-line
-  // alike. Guided now gets the SAME inline menu as Standard, which keeps the caret in the point,
-  // filters as you type, applies on Enter and navigates with the arrows. The picker is still one
-  // keystroke away on the Browse row above, and unchanged on @, the toolbar and Ctrl+K.
+  // Guided gets the SAME inline menu as Standard, which keeps the caret in the point, filters as
+  // you type, applies on Enter and navigates with the arrows. The full-screen picker takes focus, so
+  // the point would leave edit mode and every keystroke after the brace would be eaten. The picker
+  // is still one keystroke away on the Browse row above, and on @, the toolbar and Ctrl+K.
   if (isLean()) { renderLeanBraceTip(); return; }   // lean: one-line tip, not the full menu (item 8)
   renderBraceMenu();
   // Anchor at the `{` itself (always present), not braceStart+1 — when `{` is the
@@ -34547,7 +34440,7 @@ function renderBraceMenu() {
   if (!braceState) return;
   // Skip the innerHTML teardown + rebuild when nothing visible changed: same mode, same
   // highlight, same candidate names (hints are session-stable via the vocab cache). A
-  // keystroke that narrows nothing — common while typing a long token — otherwise paid
+  // keystroke that narrows nothing (common while typing a long token) would otherwise pay
   // a full ~18-row DOM rebuild per key (#736). positionCaretMenu still runs at the
   // caller, so the menu keeps tracking the caret.
   const key = braceState.mode + '|' + braceState.activeIdx + '|' + braceState.matches.map(m => m.name).join('\u0000');
@@ -34619,11 +34512,9 @@ function renderBraceMenu() {
 // text offset, flipping above the caret when it would clip the viewport bottom.
 function positionCaretMenu(menu, content, offset) {
   // ONE walker: delegate to domPointForLogical (the shared logical→DOM point finder)
-  // instead of keeping a third private copy of the ZWSP/token/BR walk — the copies had
-  // already diverged on boundary cases (#736; CLAUDE.md's "edit any one and you usually
-  // have to edit all of them" suite shrinks by one). Bonus over the old private copy:
-  // an offset at end-of-text now resolves to a collapsed rect at the caret instead of
-  // falling back to the 0,0 corner.
+  // instead of keeping a private copy of the ZWSP/token/BR walk that can diverge on
+  // boundary cases (#736). An offset at end-of-text resolves to a collapsed rect at the
+  // caret instead of falling back to the 0,0 corner.
   const p = domPointForLogical(content, offset);
   if (!p) { menu.style.left = '0'; menu.style.top = '0'; return; }
   const range = document.createRange();
@@ -34682,9 +34573,9 @@ function applyBraceFormText(fullText, braceStart, prefix, inserted) {
 }
 
 // Forward-consume the tail of the token the caret sits in, using the SAME boundary rule
-// as the backward scanner that defined the fragment. One hardcoded \w here corrupted
+// as the backward scanner that defined the fragment. A hardcoded \w would corrupt
 // search bodies: their tokens are whitespace-delimited (a term legitimately holds : # -),
-// so completing `-is:` in front of an existing `:done` stopped at the colon and glued the
+// so completing `-is:` in front of an existing `:done` would stop at the colon and glue the
 // old value on ({query: -is::done} — unparseable, silently zero-matching). Pure.
 function consumeTokenEnd(full, caret, boundary) {
   let end = caret;
@@ -34846,7 +34737,7 @@ function checkEmojiTrigger(content, nodeId) {
   const before = editableText(content).slice(0, pos);
   // `:` + word chars, boundary-guarded so a colon following a letter/digit (a time like
   // 12:30, a ratio, a ::before) never fires — same guard shape as checkTagTrigger's `#`.
-  // #804 (agent-review, UXP-196): the guard also excludes `)`/`:`/`]`/`}` so code colons
+  // #804 (UXP-196): the guard also excludes `)`/`:`/`]`/`}` so code colons
   // (`def f(x):`, C++ `std::`) never open the menu and steal the next Enter.
   const m = before.match(/(?<![a-zA-Z0-9):\]}]):([a-z0-9_+-]*)$/i);
   if (!m) { hideEmojiMenu(); return; }
@@ -35043,27 +34934,23 @@ function applyBlockCmd(id, nodeId, node, content, opts = {}) {
   // if currently editing this node, sync the live contenteditable
   const activeEl = document.querySelector(`.node-content[data-id="${nodeId}"][data-editing]`);
   if (activeEl) activeEl.innerHTML = editModeHTML(node);
-  // #1463: park the caret where the user's OWN content starts, i.e. just past the marker we wrote.
-  // Without this it landed at offset 1 -- INSIDE the syntax -- so typing `milk` right after picking
-  // /To-do gave `-milk [ ] `, which renders as literal text with no checkbox while the command
-  // announced success. Measured as the length actually prepended, so it is right for every marker
+  // Park the caret where the user's OWN content starts, i.e. just past the marker we wrote (#1463),
+  // never INSIDE the syntax (typing `milk` there would give `-milk [ ] `). Measured as the length
+  // actually prepended, so it is right for every marker
   // ('# ', '## ', '> ', '1. ', '- [ ] ') without a second table to keep in sync.
   // AFTER finishBlockCmd, not before: that repaints the row (rerenderNode), which discards any
-  // caret set on the element it replaces. Setting it first looks correct and does nothing.
+  // caret set on the element it replaces.
   const added = Math.max(0, node.text.length - cleanText.length);
   finishBlockCmd();
   // focusNodeAtOffset, not a hand-rolled setCaretByOffset: finishBlockCmd repaints and then focuses
-  // through _focusNodeGo, which owns the "element may not exist yet" rAF. Setting the caret before
-  // that runs looks right and is immediately overwritten; this asks the same primitive for the
-  // offset we want instead of racing it.
+  // through _focusNodeGo, which owns the "element may not exist yet" rAF; this asks the same
+  // primitive for the offset we want instead of racing it.
   // NOT gated on activeEl: on the builder door the point has already refolded and lost
-  // [data-editing] by the time we get here (#1396), so an activeEl guard skips exactly the door this
-  // bug lives on. finishBlockCmd's own non-display path focuses the row anyway; this only asks for
-  // an offset instead of end-of-line.
+  // [data-editing] by the time we get here (#1396). finishBlockCmd's own non-display path focuses
+  // the row anyway; this only asks for an offset instead of end-of-line.
   // ONE FRAME LATER. _focusNodeGo runs enterEdit() when the row is not already in edit mode, and
-  // enterEdit rewrites the element's content after we ask for the offset, so a same-tick call is
-  // measured back at 1 every time. Traced: `_focusNodeGo offset=6 sync=true` followed by a range at
-  // text-offset 1. Asking on the next frame lets edit mode settle first.
+  // enterEdit rewrites the element's content after we ask for the offset, so a same-tick call
+  // lands at 1. Asking on the next frame lets edit mode settle first.
   if (!opts.display) requestAnimationFrame(() => focusNodeAtOffset(nodeId, added));
 }
 
@@ -35173,7 +35060,7 @@ function domPointForLogical(el, target) {
       if (logical === rem) {
         // The point sits exactly ON this node's END boundary. Geometrically that can be
         // a dead spot — a collapsed range at the end of a "\n" text node has no box, so
-        // a menu anchored there fell back to the 0,0 corner (#736). Keep it only as a
+        // a menu anchored there would fall back to the 0,0 corner (#736). Keep it only as a
         // FALLBACK and keep walking: the same logical position at the START of the next
         // non-empty text node (or before the next pill/BR) is where the caret renders.
         if (!fallback) fallback = { node, off: i };
@@ -35182,8 +35069,7 @@ function domPointForLogical(el, target) {
     }
     if (node.nodeType !== 1) return;
     if (node.dataset?.token) {
-      // Mirror setCaretByOffset's pill discipline (the review found this copy had
-      // diverged, #736): an offset AT the pill start resolves before it; an offset
+      // Mirror setCaretByOffset's pill discipline (#736): an offset AT the pill start resolves before it; an offset
       // strictly inside/at its width resolves to the following text node's start
       // (the caret-visible position after an atomic pill), falling back to the
       // element boundary after it. rem must never go negative past a pill.
@@ -35199,8 +35085,7 @@ function domPointForLogical(el, target) {
     }
     if (node.nodeName === 'BR') {
       // An offset landing exactly ON a line break resolves BEFORE it (setCaretByOffset's
-      // rule) — the unconditional decrement resolved it to the end of the NEXT line's
-      // text, a divergence the review flagged as latent (#736).
+      // rule), not to the end of the NEXT line's text (#736).
       if (rem === 0) { res = { node: node.parentNode, off: [...node.parentNode.childNodes].indexOf(node) }; return; }
       rem -= 1; return;
     }
@@ -35231,12 +35116,10 @@ function selectLogicalRange(el, start, end) {
 // a full render (strikethrough class on the row, hide-done filter).
 function toggleTaskInNode(node, taskIndex) {
   if (!node) return;
-  // Ticking a box is a document edit and belongs in history. It did not record one, so undo popped
-  // whatever came BEFORE the tick and reverted that instead: an unrelated point lost its checkbox
-  // while the ticked one stayed ticked, and the tick itself was discarded rather than restored.
+  // Ticking a box is a document edit and belongs in history, or undo reverts whatever came before it.
   // Snapshot here rather than at the call sites, because there are two (the display-mode mousedown
-  // branch and the `change` listener for Space on a focused box) and only one of them had any
-  // snapshot at all. Both are display-mode only, and there is no load/migration caller, so this is
+  // branch and the `change` listener for Space on a focused box). Both are display-mode only, and
+  // there is no load/migration caller, so this is
   // safe. It also still precedes propagateCheckboxToSelection, which runs after the toggle, so a
   // bulk tick stays a single undo unit exactly as that call site's comment promises.
   pushUndo();
@@ -35346,7 +35229,7 @@ function scheduleVarBaseRender(host) {
 // full render(), the rerollPickVar idiom; any other node keeps the cheap single-node
 // repaint. Returns the node's content element (for the celebratory flash class).
 function repaintAfterRoll(node) {
-  // A logged roll appended an entry on the log-home subtree (agent-review); a varbase re-roll
+  // A logged roll appended an entry on the log-home subtree; a varbase re-roll
   // changes document-wide projections — both need a full render, not a single-node repaint.
   const logged = _rollLogged; _rollLogged = false;
   if (logged || isVarBase(node)) {
@@ -35397,10 +35280,9 @@ function editDice(node, key) {
 // orphan persists and is deleted only through the manager. A test pins that relationship, because
 // two hand-maintained lists of the same family is how a sidecar gets left out of one of them.
 const PRUNABLE_SIDECARS = ['dice', 'markov', 'math', 'est', 'vars', 'grammar', 'seq', 'query'];
-// #1507: returns what it DROPPED, `{sidecar: [record,…]}` or null. This is the one place in the app
-// that knows which records are about to stop existing, and it used to throw that away -- so undo
-// restored the token from the text with nothing behind it, leaving a "(missing data)" pill that
-// in-row editing cannot repair and that survives save. Measured on seven of the eight sidecars.
+// Returns what it DROPPED, `{sidecar: [record,…]}` or null. This is the one place in the app that
+// knows which records are about to stop existing; undo needs them, or it restores the token with
+// nothing behind it, a "(missing data)" pill that in-row editing cannot repair (#1507).
 function pruneArtifacts(node) {
   const before = {};
   for (const k of PRUNABLE_SIDECARS) if (node[k]?.length) before[k] = node[k];
@@ -35423,7 +35305,7 @@ function restoreArtifacts(node, dropped) {
     node[k] = [...(node[k] || []), ...dropped[k].filter(r => !have.has(r.key))];
   }
 }
-// #1571: union two `dropped` maps by record key, per sidecar kind. The prune that runs INSIDE
+// Union two `dropped` maps by record key, per sidecar kind (#1571). The prune that runs INSIDE
 // applyEntry orphans records of its own, and what it reports has to JOIN whatever the original edit
 // already carried rather than replace it -- one point can lose one pill to the edit and a different
 // one to the undo. Left wins on a duplicate key, since it is the older and more complete record.
@@ -35459,7 +35341,7 @@ function rerollMarkov(node, key) {
   markDirty();
   announce(`${mk.name || 'Chain'} re-rolled: ${mk.path.join(' → ')}`);
   logRoll(node, mk.name || 'chain', mk.path.join(' → '));   // #918
-  const el = repaintAfterRoll(node);   // agent-review: full-render when the roll logged, so the log shows live
+  const el = repaintAfterRoll(node);   // full-render when the roll logged, so the log shows live
   el?.querySelector(`.mk-roll[data-key="${CSS.escape(key)}"]`)?.classList.add('mk-rolled');
 }
 
@@ -35542,10 +35424,10 @@ function mergeUpText(prevText, body) {
   return { text: p + b, offset: p.length };
 }
 
-// #818 (agent-review, UXP-199): the body a merge carries up — the marker/keyword prefix
+// The body a merge carries up (#818): the marker/keyword prefix
 // stripped but the whitespace that FOLLOWED it preserved, so a caret-split point rejoins
 // byte-identically. textForDisplay is wrong here: it trims (right for breadcrumbs), which
-// glued `- [ ] alpha|beta` back together as `alphabeta`. Each form strips its marker plus
+// would glue `- [ ] alpha|beta` back together as `alphabeta`. Each form strips its marker plus
 // at most ONE canonical space; any further boundary whitespace is content. Pure.
 function mergeBodyText(node) {
   const t = node?.text == null ? '' : String(node.text);
@@ -35572,9 +35454,9 @@ function mergeBodyText(node) {
 // (clone-both-then-prune — safer than partitioning by key). props/note stay on the
 // source: a split continues the text, not the point's metadata.
 // The token-in-text sidecars carried across an Enter-split / Backspace-merge (they follow their
-// [[type:key]] token in node.text). `query` was omitted (audit #4): a [[query:KEY]] token moved
-// with the text but its node.query record was left behind, so the moved embedded search rendered
-// as query-bad ("missing data") after a normal keystroke. props/note/baseRows are point-level
+// [[type:key]] token in node.text). `query` belongs here: a [[query:KEY]] token moves with the
+// text, and without its node.query record the embedded search renders as query-bad ("missing
+// data"). props/note/baseRows are point-level
 // METADATA, deliberately NOT carried — a split continues the text, not the point's metadata.
 const ARTIFACT_SIDECARS = ['footnotes','dice','markov','math','vars','grammar','est','seq','query'];
 function cloneArtifactSidecars(srcNode, dst) {
@@ -35595,12 +35477,10 @@ function mergeArtifactSidecars(srcNode, dst) {
   }
 }
 
-// #1580: is this point a placeholder, or did a reader put something in it? ONE answer, shared by
+// Is this point a placeholder, or did a reader put something in it? ONE answer (#1580), shared by
 // every door that removes, replaces or fills a point it judges empty (dropProvisionalChild,
-// stampTemplate, insertRecipe, the spreadsheet paste) and by docIsBlank. Each of those kept its own
-// field list, and each list missed something the save path keeps: qbaseCreateAt builds a query base
-// IN PLACE on an empty point and stamps nothing, so zooming out of a fresh view deleted the base the
-// reader had just made.
+// stampTemplate, insertRecipe, the spreadsheet paste) and by docIsBlank, so no door keeps its own
+// field list that misses something the save path keeps.
 //
 // The fields are the ones toOpml writes for a point (plus the legacy per-point footnotes an old file
 // can still carry until they are lifted into the store), minus `children` (judged by isEmptyPoint, so
@@ -35615,15 +35495,12 @@ const POINT_CONTENT_FIELDS = ['text', 'note', 'props', ...ARTIFACT_SIDECARS, 'qb
 // `ignoreStamps` is for the doors that FILL or REPLACE a point in place: /template, a Patterns recipe
 // and a pasted spreadsheet. The created/edited stamps show no chip (hasVisibleProps), so a point the
 // reader typed into and cleared again looks exactly like a fresh one while it still carries them.
-// Counting them sent a recipe or a table below that blank line, which is the orphan the in-place fill
-// exists to avoid, while /template and /base filled the same point (measured, #1596). A fill writes
+// Counting them would send a recipe or a table below that blank line, the orphan the in-place fill
+// exists to avoid (#1596). A fill writes
 // the point's props or replaces the point, so the stamps leave with the placeholder they described.
-// A note or any other property still counts. #1613: removing the point render minted for a zoom
-// (provisionalToDrop) asks the same way, for the same reason: the stamps are all a cleared point
+// A note or any other property still counts. Removing the point render minted for a zoom
+// (provisionalToDrop, #1613) asks the same way, for the same reason: the stamps are all a cleared point
 // keeps. The default (counting them) is still what docIsBlank uses.
-//
-// #1596: typing `/` or `@` no longer stamps the point it is typed into (editStampVerdict), so a fresh
-// point reaches these doors with no stamps at all. ignoreStamps is not a workaround for that any more.
 function pointHasOwnContent(n, { ignoreStamps = false } = {}) {
   return !!n && POINT_CONTENT_FIELDS.some(k => {
     const v = n[k];
@@ -35664,7 +35541,7 @@ function insertSiblingAfter(id) {
     ed.blur();                                    // exit edit: refold + promote + prune → srcNode.text folded
     const foff = foldedOffsetFor(srcNode, off);
     const cont = continuationPrefix(srcNode.text);
-    // #819 (agent-review, UXP-198): Enter at the very START never splits — the leading half
+    // Enter at the very START never splits (#819): the leading half
     // would be EMPTY, and (children stay on the leading half, the mid-text rule) it would
     // divorce the children onto an empty point. Peer-standard instead: an empty continuation
     // sibling ABOVE; text + children stay together; caret stays at the start of the text.
@@ -35701,14 +35578,14 @@ function insertSiblingAfter(id) {
   // continues the same keyword, DONE restarts as TODO), a new quote its `> `. The
   // type then derives from that markdown. Elsewhere, type inheritance covers ul/ol/para.
   const cont = srcNode ? continuationPrefix(srcNode.text) : '';
-  // agent-review: Enter on an ALREADY-empty continuation stub — text is BYTE-IDENTICAL to
+  // Enter on an ALREADY-empty continuation stub (text BYTE-IDENTICAL to
   // the bare prefix continuationPrefix just produced, i.e. this very node was created by a
-  // PRIOR Enter and nothing has been typed into it since — EXITS the format instead of
+  // PRIOR Enter and nothing has been typed into it since) EXITS the format instead of
   // perpetuating another prefixed sibling. The standard "press Enter twice to break out of
   // a list" convention (Notion, WorkFlowy, org-mode). Without this, a #TODO/- [ ]/>/1. list
   // has no keyboard way to stop continuing: every following point (a section heading, a plain
-  // note) silently inherits the marker until manually deleted — the reported friction of
-  // headings becoming to-dos. Scoped tight: only fires on the untouched scaffold itself, never
+  // note) silently inherits the marker until manually deleted. Scoped tight: only fires on the
+  // untouched scaffold itself, never
   // on a point the user has actually typed content into (text is truth, never silently rewritten
   // once real content exists).
   if (cont && srcNode.text === cont) {
@@ -35781,17 +35658,16 @@ function mergeUpInto(id) {
   return true;
 }
 
-// #814 (agent-review, UXP-207): a structural op on the point being edited preserves the
-// caret — Tab/Shift+Tab/Alt-move used to teleport it to end-of-line (focusNode collapses
-// to end), fighting the indent-mid-thought flow. The offset is captured against the edit
+// A structural op on the point being edited preserves the caret (#814): focusNode alone
+// collapses it to end-of-line, fighting the indent-mid-thought flow. The offset is captured against the edit
 // buffer and restored into the identical re-rendered buffer (the text doesn't change, so
-// unfolded coordinates round-trip). The power-user persona's #1 switching blocker.
+// unfolded coordinates round-trip).
 function caretOffsetIfEditing(id) {
   const ed = document.querySelector(`.node-content[data-id="${id}"][data-editing]`);
   return ed ? getCaretOffset(ed) : null;
 }
 
-// #1589: can point `id` move sideways? right = indent (needs a previous sibling), left = outdent
+// Can point `id` move sideways (#1589)? right = indent (needs a previous sibling), left = outdent
 // (needs a parent that is neither the root, the zoom root nor detached). The ONE answer the swipe
 // cue and indentNode/outdentNode share, so the chip never offers a move the action would refuse.
 // Pure: tests pass pOf/rootNode/focusId; live callers take the defaults.
@@ -35822,13 +35698,12 @@ function outdentNode(id) {
   const parent = parentOf(id), gp = parentOf(parent.id);
   const off = caretOffsetIfEditing(id);   // #814
   pushUndo();
-  // agent-review: an outdented point whose text is STILL the bare continuation prefix (an
+  // An outdented point whose text is STILL the bare continuation prefix (an
   // untouched #TODO/- [ ]/>/1. scaffold, never typed into since the Enter that created it) drops
-  // the marker — outdenting is a clear "this isn't the next item in that list, it's a new branch"
-  // signal (the reported friction: a promoted section heading silently keeping the task marker
-  // from the list it grew out of). Scoped tight: only the untouched scaffold, never a point the
+  // the marker: outdenting is a clear "this isn't the next item in that list, it's a new branch"
+  // signal. Scoped tight: only the untouched scaffold, never a point the
   // user actually typed content into (text is truth, never rewritten once real content exists).
-  // Blur first (mirrors insertSiblingAfter's own fix): the DOM buffer may still be live and would
+  // Blur first (mirrors insertSiblingAfter): the DOM buffer may still be live and would
   // otherwise recommit the unchanged text over this mutation on its own later blur.
   const srcNode = nodeById(id);
   const cont = srcNode ? continuationPrefix(srcNode.text) : '';
@@ -35897,7 +35772,7 @@ function moveNode(id, dir) {
   const idx = parent.children.findIndex(c => c.id === id);
   const ni = idx + dir;
   if (ni < 0 || ni >= parent.children.length) {
-    // #825 (agent-review): a refused move must say why, not silently no-op (P4).
+    // A refused move must say why, not silently no-op (P4, #825).
     flashHint(dir < 0 ? 'Already first under its parent' : 'Already last under its parent');
     return;
   }
@@ -35955,10 +35830,9 @@ function expandAll() {
   render();
 }
 
-// #803 (agent-review, UXP-200): focus lands SYNCHRONOUSLY when the row already exists in
-// the DOM — the old unconditional rAF deferral left a ~1-frame gap after Enter/Tab during
-// which keystrokes landed on a stale element or nowhere (silent text corruption at fast
-// typing speeds; the review's strongest 5-persona convergence). Structural ops render()
+// Focus a point's row; focus lands SYNCHRONOUSLY when the row already exists in the DOM
+// (#803): a rAF deferral leaves a ~1-frame gap after Enter/Tab during which keystrokes land
+// on a stale element or nowhere (silent text corruption at fast typing speeds). Structural ops render()
 // before focusing, so the row is present and the caret is live before the next keystroke
 // can arrive. The rAF fallback remains for callers whose row isn't rendered yet
 // (virtual-window scroll-ins).
@@ -35993,7 +35867,7 @@ function _focusNodeGo(id, offset) {
 // Like focusNode but lands the caret at a logical character `offset` (unfolded
 // coordinates — enterEdit unfolds first) instead of at the end. Used by the
 // caret-split (UXP-60) to park the caret at the start of the new half's body.
-// #803: same sync-when-possible policy as focusNode — one shared body (_focusNodeGo).
+// Same sync-when-possible policy as focusNode, one shared body (_focusNodeGo, #803).
 function focusNodeAtOffset(id, offset) { _focusNodeGo(id, offset); }
 
 // ─── arrow-key cross-node navigation ─────────────────────────────────────────
@@ -36043,9 +35917,10 @@ function caretScrollDelta(caretTop, caretBottom, viewTop, viewBottom, margin = 0
   return 0;                                      // already visible: do not move
 }
 
-// #1210: a click on the empty canvas — below the last point, or in the wide margins of a short
-// document — lands on bare <body>, which cannot hold an edit caret, so the browser focuses <body>
-// and the user's typing is silently dropped (the panel's "typed a whole line and nothing landed").
+// A click on the empty canvas (below the last point, or in the wide margins of a short
+// document) lands on bare <body>, which cannot hold an edit caret, so the browser focuses <body>
+// and the user's typing is silently dropped (#1210).
+
 // Every outliner routes such a click to a point: below all points → the last; above → the first;
 // between two rows → the vertically nearer. Given the click Y and each visible row's {id, top,
 // bottom}, this returns the point id to focus, or null when there are no rows. Pure + Node-testable;
@@ -36161,8 +36036,8 @@ function navigateToNext(id) {
     const el = document.querySelector(`.node-content[data-id="${nextNode.id}"]`);
     if (!el) return;
     el.focus();
-    // #815 (agent-review, UXP-208): DOWNWARD entry lands on the FIRST line (collapse to
-    // start) — landing at the end made a multi-line point's interior lines unreachable by
+    // DOWNWARD entry lands on the FIRST line (collapse to start, #815): landing at the end
+    // would make a multi-line point's interior lines unreachable by
     // vertical navigation (Down entered at line N, one more Down exited). Upward entry
     // (navigateToPrev) keeps its end-landing: that IS the last line, the symmetric twin.
     const r = document.createRange(); r.selectNodeContents(el); r.collapse(true);
@@ -36195,10 +36070,10 @@ function clearAllDrag() {
   document.querySelectorAll('.dragging').forEach(el => el.classList.remove('dragging'));
 }
 
-// #1343: the bullet's "usual operations" — click zooms into the point (a paragraph folds instead), Enter/Space
+// The bullet's "usual operations" (#1343): click zooms into the point (a paragraph folds instead), Enter/Space
 // opens the point menu, and a 200ms hover dwell opens it too (blocked only while THIS point is the one being
-// edited, so the menu never covers the text you are typing — #455). Extracted from the outline row so the
-// CORKBOARD cards get the identical behavior (owner: "on card view, zoom on click + menu on hover"). The
+// edited, so the menu never covers the text you are typing, #455). Shared with the outline row so the
+// CORKBOARD cards get the identical behavior. The
 // caller still wires drag (attachDragHandlers) and, on touch, attachBulletTouchGestures.
 function attachBulletMenuGestures(bullet, node) {
   bullet.addEventListener('click', () => {
@@ -36351,7 +36226,7 @@ function attachBulletTouchGestures(bullet, node) {
     if (info) performDrop(node.id, info.targetId, info.position);
     // The flag suppresses the trailing click's zoom; a post-move touchend may not emit a
     // click at all, so clear it ourselves after any such click would have fired — else the
-    // NEXT tap on a bullet gets swallowed (line ~5497).
+    // NEXT tap on a bullet gets swallowed.
     setTimeout(() => { bulletLongPressed = false; }, 350);
   };
 
@@ -36375,7 +36250,7 @@ function attachBulletTouchGestures(bullet, node) {
     if (!timer) return;
     const dx = e.clientX - sx, dy = e.clientY - sy;
     // Horizontal intent (and past threshold) → start a drag. A vertical-first move is a
-    // scroll: cancel the menu and let the page scroll (the original behavior).
+    // scroll: cancel the menu and let the page scroll.
     if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
       cancelTimer();
       dragging = true;
@@ -36400,7 +36275,7 @@ function performDrop(fromId, targetId, position) {
   const fromNode   = nodeById(fromId);
   if (!fromParent || !fromNode) return;
 
-  pushUndo();   // UX audit: single-node drag-reorder must be undoable, like every other structural move
+  pushUndo();   // single-node drag-reorder must be undoable, like every other structural move
   const fromIdx = fromParent.children.findIndex(c => c.id === fromId);
   fromParent.children.splice(fromIdx, 1);
 
@@ -36516,7 +36391,7 @@ function markDirty() {
   // stop suppressing autosave and drop the "these are examples" banner. (Guarded so it's a no-op
   // in normal use; the flag only exists during a fresh first-run.)
   if (typeof _showingExamples !== 'undefined' && _showingExamples) { _showingExamples = false; hideExamplesBanner(); }
-  // Beginner PR B: hide the blank-canvas invite the moment typing makes the doc non-blank (a full
+  // Hide the blank-canvas invite the moment typing makes the doc non-blank (a full
   // render may not run mid-edit; markDirty does, via the reconcile). No-op unless the invite is up,
   // and the doc is tiny whenever it is, so the docIsBlank walk inside is cheap.
   if (_blankInviteReady && _warnAction === 'blankexamples') syncBlankInvite();
@@ -36583,8 +36458,8 @@ function trimStack(stack) {
 //   rollLog         a PREFERENCE whose own toggle deliberately does not pushUndo, so it never asked
 //                   to be in a snapshot at all (#1405).
 // Everything else -- appearance, calendar, units, seed, and a base's colW -- is authored CONTENT and
-// belongs in the snapshot. The one thing content needed was the other half of the rule: a mutation
-// that reshapes the document has to RECORD an undo of its own, which is why mtSetColWidth now does.
+// belongs in the snapshot. The other half of the rule: a mutation that reshapes the document has to
+// RECORD an undo of its own (as mtSetColWidth does).
 const SNAPSHOT_PRESERVE = ['docId', 'allowWebImages', 'rollLog'];
 function restoreSnapshot(snap) {
   const keep = {};
@@ -36593,29 +36468,19 @@ function restoreSnapshot(snap) {
   Object.assign(root, keep);
   focusedId = snap.focusedId;
   buildIndex(root, null); resetDocCaches();
-  // #1405: the toolbar toggle follows whatever root now holds. With rollLog preserved above it no
-  // longer MOVES on an undo, but this stays: the sync is what makes any path that replaces root
-  // honest, and removing it would only put the drift back the moment another one appears.
+  // The toolbar toggle follows whatever root now holds (#1405). rollLog is preserved above, but the
+  // sync keeps any other path that replaces root honest.
   syncRollLogLabel();
 }
 
 // Text edits are recorded as tiny {prev,next} entries instead of full-tree
 // snapshots, so editing a node is O(1) no matter how large the outline is.
-// #1369: a text entry may also carry the point's PROPERTY list, because a `{prop k: v}` / `{date k: v}`
+// A text entry may also carry the point's PROPERTY list (#1369), because a `{prop k: v}` / `{date k: v}`
 // brace is CONSUMED into node.props and leaves no inline token behind. Restoring the text alone
-// therefore un-typed the brace while the property stayed, so one undo left a point carrying a value
-// with nothing in its text to explain it. Measured on `origin/main` before this: undo took
-// "Scene {prop tension: 7}" back to "Scene" and left `props: ["tension=7"]`. #1374 made that worse in
-// the sense that matters — the orphan is now a visible chip rather than an invisible record.
+// would un-type the brace while the property stayed, a visible chip with nothing in the text to explain it.
 //
-// #1507 CORRECTED the paragraph that stood here. It read: every OTHER sidecar is keyed by a token
-// that lives IN the text, "so restoring the text restores the token and pruneArtifacts drops whatever
-// is orphaned" -- and concluded props were "the one thing undo could not reach". That reasoning is
-// ONE-DIRECTIONAL. It covers a RECORD with no token, which prune does handle. It says nothing about a
-// TOKEN with no record, because prune only ever DELETES: by the time undo restored the text, the
-// record its token names had already been pruned away and nothing in the app could bring it back.
-// Measured on seven of the eight prunable sidecars: Ctrl+Z after deleting a pill's shorthand left a
-// "(missing data)" pill that in-row editing could not repair and that survived save.
+// Prune only ever DELETES, so by the time undo restores a TOKEN, the record it names is already gone
+// and the pill shows "(missing data)" (#1507).
 // So the entry carries the records this edit ORPHANED, and applyEntry offers them back before letting
 // the text decide which survive. Props remain the only sidecar restored WHOLESALE, because they have
 // no token to reconcile against; the token-keyed ones are reconciled by the token.
@@ -36699,11 +36564,8 @@ function applyEntry(entry, intoStack, dir) {
       // back so the record survives, redoing takes the token away so it is dropped again. A `dir`
       // branch here would be two behaviours to keep in step, and the token is already the authority.
       if (entry.dropped) { try { restoreArtifacts(node, JSON.parse(entry.dropped)); } catch (_) {} }
-      // #1571: THIS prune orphans records too, and its return value was thrown away -- so the very
-      // first Ctrl+Z discarded exactly what the very next Ctrl+Shift+Z needed, and every one of the
-      // eight prunable sidecars came back as a "(missing data)" pill that then autosaved. #1507
-      // taught prune to REPORT what it destroys and taught `exitEdit` to listen; this caller, which
-      // runs the same prune, was never taught. Merging onto the entry (the same object that was just
+      // THIS prune orphans records too, and the very next Ctrl+Shift+Z needs them (#1571).
+      // Merging onto the entry (the same object that was just
       // pushed onto the opposite stack) means the reverse direction offers the records back and
       // prunes them against the text IT restores -- still one path for both directions, no `dir`
       // branch, with the token left as the authority.
@@ -36715,7 +36577,7 @@ function applyEntry(entry, intoStack, dir) {
         entry.size += merged.length - (entry.dropped ? entry.dropped.length : 0);   // keep trimStack honest
         entry.dropped = merged;
       }
-      rederiveFromText(node);   // type AND checked (audit #2: was type-only, so an undone to-do vanished with Show-Done off)
+      rederiveFromText(node);   // type AND checked (type alone lets an undone to-do vanish with Show-Done off)
     }
     markDirty(); render();
     if (node) { ensureRowVisible(entry.nodeId); focusNode(entry.nodeId); }
@@ -36783,8 +36645,8 @@ const hasFSA = 'showOpenFilePicker' in window;
 // #1112: hasFSA is PRESENCE. The method exists in profiles that refuse to open the picker,
 // so presence is not capability -- the same distinction #1113 drew for OPFS. fsaOk starts
 // optimistic and is cleared the first time a picker is actually refused.
-// #1583: and it must be READ. Until then nothing did, so every gate kept branching on presence and
-// a refusing profile reopened the refused picker on each Save. Anything asking "will the picker open
+// #1583: and it must be READ: a gate branching on presence reopens the refused picker on each
+// Save. Anything asking "will the picker open
 // here?" reads fsaOk (Save asks through currentSaveRoute); hasFSA is only for "does the API exist",
 // and a test censuses its reads. Session-scoped like opfsOk, deliberately not persisted: a reload
 // starts optimistic again, so a false refusal costs one session at most and needs no reset control.
@@ -36799,10 +36661,8 @@ function saveRoute({ bound, fsaOk } = {}) {
 }
 function currentSaveRoute() { return saveRoute({ bound: !!fileHandle, fsaOk }); }
 const OPML_TYPE = { description:'Pointliner document (.opml)', accept:{'text/x-opml':['.opml']} };
-// #1112: did the picker get REFUSED, or did the user cancel it? The two are indistinguishable by
-// error name, and treating a refusal as a cancel is why "Save did nothing at all" for a persona
-// whose browser would not grant the picker -- the same restricted profile that lost his session in
-// #1113. Measured in Chromium: a refused showSaveFilePicker rejects with **AbortError in 1ms**,
+// Did the picker get REFUSED, or did the user cancel it (#1112)? The two are indistinguishable by
+// error name, and treating a refusal as a cancel makes Save silently do nothing. Measured in Chromium: a refused showSaveFilePicker rejects with **AbortError in 1ms**,
 // message "The user aborted a request", when no user aborted anything. Other refusals arrive as
 // NotAllowedError, which the existing catches already report.
 //
@@ -36810,9 +36670,8 @@ const OPML_TYPE = { description:'Pointliner document (.opml)', accept:{'text/x-o
 // could see, reach and dismiss a native dialog is a refusal too.
 //
 // This is a HEURISTIC and the threshold is a judgement call, not a fact. The asymmetry is what
-// justifies it: a false "refused" costs a visible message plus a download that works (and, since
-// #1583, Save downloading until a reload), while a false "cancelled" is exactly the silence being
-// fixed. 250ms sits 250x above the measured refusal and well under any real dismissal, so both
+// justifies it: a false "refused" costs a visible message plus a download that works (and Save
+// downloading until a reload, #1583), while a false "cancelled" is a silent Save. 250ms sits 250x above the measured refusal and well under any real dismissal, so both
 // errors are unlikely and the cheap one is the survivor.
 const PICKER_REFUSAL_MS = 250;
 function pickerOutcome({ errName, elapsedMs, message } = {}) {
@@ -36830,7 +36689,7 @@ function pickerOutcome({ errName, elapsedMs, message } = {}) {
 //
 // #1583: ONE picker at a time. Chromium rejects a picker opened while another is showing with
 // NotAllowedError "File picker already active", and pickerOutcome reads a NotAllowedError as a
-// refusal. Once a refusal governs Save, a fast double ⌘S (or File, Save, then ⌘S) would have turned
+// refusal. Once a refusal governs Save, a fast double ⌘S (or File, Save, then ⌘S) would turn
 // Save into a download until reload. So a second call answers 'busy' WITHOUT opening anything, and
 // 'busy' never touches fsaOk. Every caller acts only on 'refused', so busy is a quiet no-op: the
 // picker already on screen is the feedback.
@@ -36908,28 +36767,27 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   _wsWarned = false;    // fresh doc → a later lost-access event may warn again
   _wsPromptSnooze = 0;  // #845: a dismissed prompt's snooze belongs to the outgoing doc, not this one
   focusedId = null;
-  // #1522: the row cursor and the selection belong to the OUTGOING document. `focusedId` was reset
-  // here and these three were not, so a swap left `selFocusId` naming a node this document has
-  // never contained: the arrows then moved nothing and scrolled the page instead, and the selection
-  // reported points that no longer existed (measured: 3 selected, 0 of them in the new document).
+  // The row cursor and the selection belong to the OUTGOING document (#1522): a stale `selFocusId`
+  // names a node this document never contained, so the arrows move nothing and scroll the page.
   selectedIds.clear(); selAnchorId = null; selFocusId = null;
   clearTimeout(searchDebounce);
   clearTimeout(_agendaTimer); _agendaTimer = null;   // a pending agenda rebuild belongs to the outgoing doc
   searchQuery = ''; searchQueryLC = ''; searchTerms = [];
   undoStack.length = 0; redoStack.length = 0;
   // #1581: the check chips' last verdicts belong to the OUTGOING document. Ids repeat across copies
-  // of a file, so without this the first paint of a reopened copy announced "Check failing" against
+  // of a file, so without this the first paint of a reopened copy would announce "Check failing" against
   // a verdict the user never saw change. (Not a DOC_CACHES reset: see _checkVerdicts.)
   _checkVerdicts.clear();
   autosaveDisabled = false; storageWarnState = null;
   renderFileName();
   updateTitle();
-  document.getElementById('search-box').value = '';            // normalization #1: clear stale search UI on every swap (the <input> path skipped this)
+  document.getElementById('search-box').value = '';            // clear stale search UI on every swap
   document.getElementById('search-clear').classList.remove('on');
-  // #807 (agent-review, UXP-197): reset the doc caches BEFORE the migrations — they consult
-  // knownStates()/collectSequences(), which until this bump still served the OUTGOING doc's
-  // cached state set, so an incoming doc's custom-sequence keywords (#BACKLOG …) read as
-  // unknown and migrateTodoText prepended task markers: silent, permanent text mutation on
+  // Reset the doc caches BEFORE the migrations (#807): they consult
+  // knownStates()/collectSequences(), which until this bump still serve the OUTGOING doc's
+  // cached state set, so an incoming doc's custom-sequence keywords (#BACKLOG …) would read as
+  // unknown and migrateTodoText would prepend task markers: silent, permanent text mutation on
+
   // File→Open. (The reset after buildIndex below stays — migrations/promotions may populate
   // caches mid-run with half-migrated data; that final bump re-clears them.)
   resetDocCaches();
@@ -36946,7 +36804,7 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   if (assigned) scheduleAutosave();                            // normalization #2: a freshly-assigned docId persists; final dirty state stays clean
   markClean();
   plAnnounce('open');   // #847: tell peer tabs which document this tab now holds (they reply if they hold it too)
-  // idea 5: restore a remembered zoom for this doc — but only if that point STILL EXISTS (the file
+  // Restore a remembered zoom for this doc, but only if that point STILL EXISTS (the file
   // may have changed on disk since we left). Guarded by nodeById; a missing/absent id stays at root.
   if (restoreFocusId && nodeById(restoreFocusId)) focusedId = restoreFocusId;
   syncRollLogLabel();   // #1405: rollLog belongs to the DOCUMENT, so a swap must re-derive it too
@@ -36957,11 +36815,10 @@ async function newFile() {
   if (workspaceDir) { await newWorkspaceDoc(); return; }   // folder connected → the new doc lands in the notebook (brief #5b)
   // Confirm whenever there is a document to lose, not only when a FILE would lose edits.
   //
-  // This used to gate on unsavedToDisk(), whose UXP-103 premise was "in pure default mode autosave
-  // keeps the doc safe, so a discard prompt is a lie". New is precisely what falsifies that premise:
+  // Not unsavedToDisk() (UXP-103's "autosave keeps the doc safe" does not hold for New):
   // adoptDoc mints a fresh root.docId, the next autosave overwrites AUTOSAVE_KEY in place, and the
   // prev snapshot is keyed by the OUTGOING docId so earlierVersionForCurrentDoc can never find it
-  // again. Default mode was the case that needed the prompt most, and it was the one case skipping it.
+  // again. Default mode needs the prompt most.
   //
   // The gate is docIsBlank, not `dirty`: a document restored from autosave and not yet touched is
   // clean, and New destroys it just the same. A genuinely blank canvas still gets no prompt, so a
@@ -37033,8 +36890,7 @@ async function commitFileName(rawDisplay) {
   if (next === fileName) return;              // unchanged
 
   if (workspaceDir) {
-    // Folder-backed rename (idea 6a): the single-file path below always could; a connected folder
-    // used to bail here, silently stripping the ability to name docs. Move the file within the
+    // Folder-backed rename: move the file within the
     // folder, collision-safe, then re-anchor + update every pointer that keys on the name (the
     // reopen record, the open-tab strip, the cross-doc index). Bracketed in _wsSelfWriting so the
     // sync observer ignores our own move (else it flags it external and loops).
@@ -37117,8 +36973,7 @@ async function saveAsFile() {
         types:[OPML_TYPE],
       }));
       // #1112: a REFUSED picker is not a cancel. Fall through to the download that already works
-      // (dlOpml is the non-FSA tier's save, three lines below) and say why, instead of the silence
-      // that made a persona believe Save was broken.
+      // (dlOpml is the non-FSA tier's save, three lines below) and say why, instead of a silent Save.
       if (!picked.ok) {
         if (picked.outcome === 'refused') { flashError(pickerRefusedMessage('saving', 'Downloading a copy instead, and Save will keep downloading until you reload.')); dlOpml(); }
         return;   // 'cancelled' stays silent, which is correct for a real dismissal
@@ -37128,8 +36983,9 @@ async function saveAsFile() {
       fileName = newHandle.name;
       saveLastFileHandle(newHandle, newHandle.name);   // UXP-127: remember this standalone file for next session
       // Save As makes a standalone file, so it DETACHES from any connected folder.
-      // Without this, workspaceFile kept pointing at the old folder file and autosave
-      // silently kept writing there while the user thought they'd moved to a copy.
+      // Without this, workspaceFile would keep pointing at the old folder file and autosave
+      // would silently keep writing there while the user thinks they moved to a copy.
+
       // Full teardown (same as disconnect) so we never leave a half-state: a tab/index
       // referencing a folder doc that is no longer the active file.
       const wasFolderBacked = !!workspaceFile;
@@ -37146,8 +37002,7 @@ async function saveAsFile() {
 }
 function dlOpml() {
   // try/catch mirrors writeH: a serialize failure (e.g. toOpml stack-overflow on a ~3000-deep tree)
-  // must flash the error, not fail the download silently with no feedback. (Adversarial pass, blast:
-  // degradation.) The localStorage autosave backstop still holds the doc, so this is a lost SAVE, not
+  // must flash the error, not fail the download silently with no feedback. The localStorage autosave backstop still holds the doc, so this is a lost SAVE, not
   // lost data — but the user must be told, like the FSA path already does.
   try {
     const blob = new Blob([withFoldedActive(() => toOpml(root))],{type:'text/x-opml'});
@@ -37175,19 +37030,16 @@ async function writeH(h, creating = false) {
 }
 
 // ─── workspace folder (connect · persist · reconnect) ─────────────────────────
-// Phase 1, step 3 (guidance/roadmap.md): a durable on-disk backing folder — the
-// "hard gate" for the multi-doc workspace. Connecting a folder writes the current
+// A durable on-disk backing folder for the multi-doc workspace. Connecting a folder writes the current
 // document into it once (reusing the existing OPML Save path) and remembers the
-// folder handle in IndexedDB, so the app auto-reconnects on the next launch. This is
-// NOT continuous auto-write (brief #4) and NOT multi-document (brief #5): the folder
-// simply supplies the backing fileHandle once. Chromium-gated on showDirectoryPicker
+// folder handle in IndexedDB, so the app auto-reconnects on the next launch. Chromium-gated on showDirectoryPicker
 // (the directory handle + queryPermission are a separate File System Access surface
 // from hasFSA's showOpenFilePicker).
 const hasWorkspace = 'showDirectoryPicker' in window;
 let workspaceDir = null;   // the permission-granted FileSystemDirectoryHandle this session, or null
 let pendingDir = null;     // a rehydrated stored handle awaiting a re-permission gesture (→ 'reconnect')
-// Per-doc view state (idea 5): switching between folder docs used to drop you at root, fully
-// collapsed, scroll lost — strictly worse than a reload (which keeps focusedId). Collapse already
+// Per-doc view state: switching between folder docs would otherwise drop you at root with the
+// scroll lost. Collapse already
 // round-trips through OPML (_collapsed), so only zoom + scroll are lost; remember them per doc,
 // keyed by fileName. IN-MEMORY ONLY (session ergonomics, not file storage): a zoomed-node id
 // baked into a portable OPML that syncs to another machine — where the node may not exist — is a
@@ -37212,10 +37064,9 @@ const WORKSPACE_KEY = 'workspaceDir';
 const OPEN_TABS_KEY = 'openTabs';   // IndexedDB: the persisted list of open document tabs
 const LASTFILE_KEY  = 'lastFile';   // IndexedDB: the last STANDALONE (non-folder) FileSystemFileHandle + name (UXP-127)
 
-// UXP-127: persist the last single-file handle so a returning session can reopen the same disk
-// file (the folder tier already does this via WORKSPACE_KEY; the single-file tier didn't, so a
-// reopened session booted the localStorage copy with no memory of which file it was, misreported
-// "All changes saved" against an unbound handle, and turned Ctrl+S into a fresh Save-As).
+// Persist the last single-file handle so a returning session can reopen the same disk
+// file, as the folder tier does via WORKSPACE_KEY; without it Ctrl+S in a reopened session
+// becomes a fresh Save-As (UXP-127).
 // FileSystemFileHandle is structured-clonable, so it round-trips through the kv store.
 async function saveLastFileHandle(handle, name) {
   try { await idbSet(LASTFILE_KEY, { handle, name }); } catch (_) {}
@@ -37341,9 +37192,9 @@ function uniqueWorkspaceName(existing, base) {
 // fresh-boot document. connectWorkspace uses this to decide that connecting a blank doc
 // to a folder that already holds a file under the derived name means OPENING that
 // document, never writing over it. (Node-testable; no DOM.)
-// #1580: a point counts through pointHasOwnContent, the predicate every "is it empty" door shares;
-// the old text/note/props check called a document holding only a query base blank, and connect then
-// opened the folder's file over it. Document config counts the way toOpml decides to write it, so a
+// A point counts through pointHasOwnContent, the predicate every "is it empty" door shares (#1580),
+// so a document holding only a query base is not blank. Document config counts the way toOpml decides to write it, so a
+
 // calendar, units or footnotes set up before the first point are not discarded either, while mkRoot's
 // empty defaults and the identity and preference fields (docId, seed, journal, rollLog) still read
 // as blank. A test censuses toOpml's head so a new document field cannot go unclassified.
@@ -37451,15 +37302,11 @@ function sameSavedOpml(a, b) {
 // Pure: the temp filename for an atomic write. We write here, then move() over the
 // real name, so a sync tool or a crash can never observe a half-written target.
 // A `.pltmp` suffix (not the live `.opml`) so a stray temp is never listed as a document by
-// workspaceDocList's `.opml$` filter. WAVE-2 HARD-10: a per-write unique suffix — the `_wsWriting`
+// workspaceDocList's `.opml$` filter. A per-write unique suffix: the `_wsWriting`
 // coalescing lock does NOT cover switchWorkspaceDoc's pre-swap flush (it bypasses the lock and writes
 // directly), so a switch racing the in-flight autosave CAN produce two concurrent writers on one
 // file; a unique temp keeps them off each other's temp so neither move() throws a false save error.
-// WAVE-2 HARD-10 (degradation): make the temp name per-write-unique so a switchWorkspaceDoc pre-swap
-// flush that races the in-flight autosave (both writing the same doc) cannot collide on one fixed
-// `.NAME.pltmp` — the collision made one move() throw, popping a spurious "could not save" prompt and
-// a false degradeWorkspace(). A monotonic suffix keeps each writer on its own temp; move() is still
-// atomic over the real target. No data was ever at risk; this removes the false alarm.
+// A monotonic suffix keeps each writer on its own temp; move() is still atomic over the real target.
 let _wsTmpSeq = 0;
 function tmpWriteName(name) {
   return '.' + String(name).replace(/\.opml$/i, '') + '.' + (_wsTmpSeq++) + '.pltmp';
@@ -37643,12 +37490,11 @@ function renderDocTabs() {
     close.className = 'doc-tab-close close-btn'; close.type = 'button';
     setIcon(close, { fa: 'fa-solid fa-xmark', fb: '✕' });
     close.setAttribute('aria-label', 'Close ' + displayName(name));
-    // #1514: NOT a Tab stop. A native <button> defaults to tabIndex 0, so every open document was
-    // adding a stop the roving pattern forbids -- measured six stops for four documents, and the
-    // FIRST stop inside the strip was a Close button belonging to a tab that was itself -1. The
+    // NOT a Tab stop (#1514): a native <button> defaults to tabIndex 0, which would add a stop per
+    // document that the roving pattern forbids. The
     // corkboard's card bullet is the precedent (`tabindex="-1"`, reached from the card, not by
-    // Tab). The keyboard door for closing is Delete/Backspace on the tab itself, which is why that
-    // path now announces and puts focus somewhere real.
+    // Tab). The keyboard door for closing is Delete/Backspace on the tab itself, which announces
+    // and puts focus somewhere real.
     close.setAttribute('tabindex', '-1');
     close.title = 'Close (or press Delete on the tab)';
     tab.appendChild(close);
@@ -37657,11 +37503,8 @@ function renderDocTabs() {
     tab.addEventListener('keydown', e => {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDocTab(name); }
       else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'Home' || e.key === 'End') {
-        // #1514: the shared roving core, like the graph, the timeline, the calendar grid, the table
-        // grid, the selection bar and the search legend. This was hand-rolled modulo arithmetic:
-        // Home/End were unbound, and nothing swapped the tab stop, so the ONE stop stayed pinned to
-        // the active tab and Tab-away-Tab-back always landed there rather than where you had roved.
-        // Ends now CLAMP, which is what §3 already said the tablist did. The WRAPPING sibling is
+        // The shared roving core (#1514), like the graph, the timeline, the calendar grid, the table
+        // grid, the selection bar and the search legend. Ends CLAMP, as §3 says the tablist does. The WRAPPING sibling is
         // Ctrl/Cmd+Shift+] / [, which §3 calls a cycle and `tabCycle` still implements.
         e.preventDefault();
         const tabs = [...strip.querySelectorAll('.doc-tab')];
@@ -37713,8 +37556,8 @@ async function closeDocTab(name, opts = {}) {
   if (opts.refocus) focusDocTab(tabFocusAfterClose(before, name));
 }
 
-// #1514: put focus somewhere real after a keyboard close. It fell to <body> -- the closed tab's own
-// element -- so the next arrow key had no group to move in and the row cursor silently took over.
+// Put focus somewhere real after a keyboard close (#1514): left on <body>, the next arrow key has
+// no group to move in and the row cursor silently takes over.
 // `name` null (the strip is now empty) hands the caret back to the document rather than leaving it
 // on a strip that no longer exists.
 function focusDocTab(name) {
@@ -37809,8 +37652,7 @@ async function connectAdoptExisting(dir, name) {
   catch (_) { fileRoot = null; }
   if (fileRoot) {
     // No restoreFocusId: this path only runs when the current doc is blank, so there is no zoom that
-    // belongs to the file being opened. It used to pass one that was never declared in this scope,
-    // and the ReferenceError failed every connect-by-opening with the folder already half-connected.
+    // belongs to the file being opened.
     adoptDoc(fileRoot, { fileName: name, fileHandle: fh, workspaceFile: fh });   // renders, marks clean, sets the title
     await anchorWorkspaceFile();       // sync-safety: anchor to the version we just read
     startWorkspaceWatch();             // sync-safety: watch the connected file
@@ -37836,9 +37678,8 @@ async function reconnectWorkspace() {
   if (!pendingDir) return;
   try {
     const perm = await pendingDir.requestPermission({ mode: 'readwrite' });
-    // #1112: a denied prompt had NO branch at all and the catch below swallowed every error, so
-    // "Reconnect folder" could be clicked forever with no response. reopenPendingFile -- the
-    // single-file twin -- already does this correctly; this copies it.
+    // A denied prompt must answer, or "Reconnect folder" can be clicked forever with no response
+    // (#1112). Mirrors reopenPendingFile, the single-file twin.
     if (perm !== 'granted') { flashHint('Permission needed to reconnect the folder'); return; }
     if (perm === 'granted') {
       workspaceDir = pendingDir; pendingDir = null;
@@ -37850,7 +37691,7 @@ async function reconnectWorkspace() {
       await reconcileDuplicateDocIds(workspaceDir);   // #745: repair any duplicate-docId collision
       refreshWorkspaceIndex();           // CF-1: rebuild after a successful reconnect
     }
-  } catch (_) { flashError('Could not reconnect the folder'); }   // #1112: was a bare swallow
+  } catch (_) { flashError('Could not reconnect the folder'); }   // never a bare swallow (#1112)
 }
 
 // Reopen the workspace doc from disk, honoring newer-wins, and rebind for auto-write.
@@ -37901,8 +37742,8 @@ async function reopenWorkspaceDoc(dir, name) {
     try { fileRoot = fromOpml(await file.text()); } catch (_) { fileRoot = null; }
     if (!fileRoot) {
       // The AUTHORITATIVE disk copy failed to parse (half-written by a sync tool, corrupt,
-      // over-depth). Do NOT rebind it as an auto-write target — the old code did, leaving `root`
-      // as the stale/empty boot doc while making the file writable, so the next edit clobbered the
+      // over-depth). Do NOT rebind it as an auto-write target: `root` is still the stale/empty boot
+      // doc, so the next edit would clobber the
       // real file with an empty tree (audit #1, silent on-disk data loss). Invariant: never make a
       // file an auto-write target when you failed to load its authoritative content. Detach + warn.
       workspaceFile = null;
@@ -37923,15 +37764,14 @@ async function reopenWorkspaceDoc(dir, name) {
         ? '“' + displayName(name) + '” was updated elsewhere, so the disk version was loaded. Your local copy: File menu, Restore earlier version.'
         : '“' + displayName(name) + '” was updated elsewhere, so the disk version was loaded. Your local copy could not be kept as a restore point; storage may be full.');
     } else if (otherDocumentLoses(localId, fileRoot.docId, restoreFocusId && restoreFocusId.docId)) {
-      await keepOtherDocument();   // this branch replaced it with no restore point and no word, unlike its sibling below
+      await keepOtherDocument();   // a restore point and a word, like its sibling below
     }
   } else {                                               // local autosave is newer than the file
     // A newer local timestamp does NOT prove the in-memory `root` is THIS file's document. On a fresh
     // boot, restoreAutosave() loaded the last-active doc into `root`, which may be a DIFFERENT document
     // than the one WORKSPACE_KEY points at (the two keys are written at different moments and can
-    // diverge). Rebinding blindly here bound doc A's content to file B's handle, so the next autosave
-    // wrote A over B on disk — silent cross-document data loss (audit #2, distinct names, distinct
-    // content). Guard on docId: only keep the local copy when it is genuinely a newer edit of THIS
+    // diverge). Rebinding blindly here would bind doc A's content to file B's handle, so the next
+    // autosave writes A over B on disk (silent cross-document data loss, audit #2). Guard on docId: only keep the local copy when it is genuinely a newer edit of THIS
     // file's document; on any mismatch the FILE is authoritative and we adopt its content, never
     // overwriting it with an unrelated in-memory doc.
     let fileRoot;
@@ -37949,7 +37789,7 @@ async function reopenWorkspaceDoc(dir, name) {
       // Different document, OR a file with no docId (a legacy/other-tool file that no
       // docId-aware build ever saved): the FILE wins. The risks are asymmetric — wrongly
       // keeping the local copy lets the next auto-write clobber the on-disk file (the
-      // audit-#2 disaster; the filesystem is the user's storage), while wrongly preferring
+      // audit-#2 loss; the filesystem is the user's storage), while wrongly preferring
       // the file loses only session edits. So the file stays authoritative, but the loss is
       // never SILENT or unrecoverable (#729): the losing local payload is stashed as a
       // restore point first, and the identity-unknown case says so out loud. adoptDoc mints
@@ -37965,8 +37805,9 @@ async function reopenWorkspaceDoc(dir, name) {
       // to that other document — keyed under its own id, they surface when it is opened again.
       const stashed = unknownIdentity && await stashPayloadAsPrev(rekeyPayloadDocId(localPayload, root.docId), root.docId);
       // #845: a losing local copy always gets a flash, and the failure variant is honest — a
-      // failed stash (localStorage full) means the discarded copy is NOT recoverable, which is
-      // the one case the old success-gated wording left the user uninformed about.
+      // failed stash (localStorage full) means the discarded copy is NOT recoverable, and the
+      // user must be told.
+
       if (unknownIdentity) {
         flashHint(stashed
           ? 'This file carries no identity mark, so the file\'s version was kept. Your newer local copy: File menu, Restore earlier version.'
@@ -38147,7 +37988,7 @@ async function switchWorkspaceDoc(name) {
     captureDocView(fileName);
     const saved = docViewState.get(name);
     adoptDoc(incoming, { fileName: name, fileHandle: fh, workspaceFile: fh, restoreFocusId: saved?.focusedId ?? null });
-    // idea 5: restore the INCOMING doc's scroll after the render + height reconcile settle (the
+    // Restore the INCOMING doc's scroll after the render + height reconcile settle (the
     // outline scrolls the window; reconcile runs on a rAF, so wait one frame past it). Best-effort:
     // clamped to the document height so a shorter doc can't leave a blank scroll.
     if (saved && saved.scrollY) requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -38173,14 +38014,13 @@ async function newWorkspaceDoc() {
   const outgoing = root, dir = workspaceDir;
   // Same data-safety rule as switchWorkspaceDoc: the current doc is folder-backed and
   // auto-saves, so flush its pending edits before we replace root with the new doc — never
-  // silently discard them (the old DISCARD prompt was wrong for an auto-saving doc).
+  // silently discard them.
   if (workspaceFile && dirty) {
     try { if (!await writeCurrentWorkspaceFile({ explicit: true })) return; }
     catch (_) { if (!await openConfirmDialog({ title: 'Could not save this document', message: 'Saving the current document failed, so creating a new one would lose your recent edits. Continue anyway, or stay?', confirmLabel: 'Continue and lose edits', cancelLabel: 'Stay' })) return; }
   } else if (!workspaceFile && dirty && !await openConfirmDialog(DISCARD_CONFIRM)) return;
-  // idea 6b: prompt for a name instead of auto-creating "outline.opml" (the single-file path lets
-  // you name; the folder path silently didn't, so every new folder doc was outline / outline-2). A
-  // blank name keeps the "outline" default, so pressing Enter is the old one-tap behavior, no worse.
+  // Prompt for a name, as the single-file path does. A blank name keeps the "outline" default,
+  // so pressing Enter stays a one-tap create.
   if (outgoing !== root || dir !== workspaceDir) return;
   const generation = _editGen;
   openInsertDialog({
@@ -38286,7 +38126,7 @@ async function deleteWorkspaceDoc(name) {
   }
   flashHint(stashed
     ? 'Deleted “' + displayName(name) + '”. Its last auto-saved copy was kept as a restore point in this browser'
-    : 'Deleted “' + displayName(name) + '”');   // UX audit: confirm a permanent delete (P4)
+    : 'Deleted “' + displayName(name) + '”');   // confirm a permanent delete (P4)
   // #843: a deleted document must leave the tab strip — a tab for a gone file could only
   // flash "Could not open". (The current-doc case re-registers the NEW active doc via
   // renderWorkspaceAffordance inside the switch/new fallthrough, as before.)
@@ -38355,8 +38195,7 @@ async function anchorWorkspaceFile() {
 // sync-safety: atomic OPML write. Write to a hidden temp sibling, then move() it over
 // the target name — so a sync tool or a crash can never observe a half-written .opml.
 // move() (Chrome 111+) is the atomicity guarantee; on older Chromium without it, fall
-// back to a direct write (the pre-existing behavior — corruption-prone but not worse
-// than before). Returns the post-write file handle's lastModified for re-anchoring,
+// back to a direct write (corruption-prone, but no atomic move exists there). Returns the post-write file handle's lastModified for re-anchoring,
 // or throws (caller degrades). `_wsSelfWriting` brackets the whole op so our own
 // directory change never trips the external-change detector.
 async function safeWriteOpml(dir, name, opml) {
@@ -38518,8 +38357,8 @@ async function handleExternalChange(canReloadLossless) {
 // harness, fully keyboard-solvable — Tab between buttons, Enter activates the focused
 // one). Resolves to 'mine' | 'theirs' | 'copy' | 'later'. Escape / backdrop / being
 // superseded resolve 'later' — decide later, write nothing — because dismissal is the
-// least-informed gesture and must never pick the destructive option (#845: the old
-// 'mine' default force-overwrote the disk version, i.e. another device's work, on a
+// least-informed gesture and must never pick the destructive option (#845: a 'mine'
+// default would overwrite the disk version, i.e. another device's work, on a
 // bare Escape). `cleanTwoTab` only adjusts the copy: the local doc has no unsaved
 // edits, but another tab holds it so the silent reload was suppressed (#847).
 function openReconcileDialog(name, cleanTwoTab) {
@@ -38814,9 +38653,7 @@ function frozenTokenText(type, key, node, varMap, rootNode = root, proseExport =
   if (type === 'est') {
     const e = node.est?.find(x => x.key === key); if (!e) return '';
     const samples = sampleUncertain(e.expr, EST_N, e.seed, node, varMap);   // SR-7: resolve declared vars in export too
-    // #1115: the export must show the SAME number as the pill, format included. Dropping e.fmt here
-    // meant a memo exported £699,467 as 699,467 -- one value, two displays, which is the bug this
-    // change exists to remove. Caught by driving the export, not by the suite.
+    // The export must show the SAME number as the pill, format included (#1115).
     const dist = samples ? formatDist(samples, e.fmt || null) : '#ERR';
     return prose ? dist : `${e.expr} ≈ ${dist}`;
   }
@@ -38859,10 +38696,9 @@ function frozenTokenText(type, key, node, varMap, rootNode = root, proseExport =
   // var: "name = value" for defining pills, or just "value" for display-only
   const rec = node.vars?.find(x => x.key === key);
   if (!rec) return '';
-  // #952: a DISTRIBUTION is deliberately not in the resolved map (it is not a number), so reading
-  // varMap alone froze and exported it as "?" — in the .md/.txt exports, in the bullet menu's
-  // freeze action, and in every displayText sink (backlinks, unlinked-reference matching, search
-  // snippets). Consult the sibling lane the way renderVarPill and vpRow do, and freeze to the SAME
+  // A DISTRIBUTION is deliberately not in the resolved map (it is not a number), so reading
+  // varMap alone would freeze it as "?" in the exports, the freeze action and every displayText
+  // sink (#952). Consult the sibling lane the way renderVarPill and vpRow do, and freeze to the SAME
   // shape the est arm above produces, so the two members of the estimate family export alike.
   // The separator is '≈', not '=': the frozen text must not claim a certainty the value lacks.
   const dRec = varDistRec(varMap, rec.name);
@@ -38871,13 +38707,12 @@ function frozenTokenText(type, key, node, varMap, rootNode = root, proseExport =
     const dist = samples ? formatDist(samples, dRec.fmt || null) : '#ERR';   // #1115: same format as the pill
     return (rec.expr && !prose) ? `${rec.name} ≈ ${dist}` : dist;
   }
-  // #1571: a CONTEST is the other var sub-kind whose value is not a plain number, and it fell
-  // straight through to the generic arm below. An ANONYMOUS one froze to " = ?" (varMap[''] is
-  // undefined) and a NAMED one to its bare margin, losing both totals and the verdict. Same shape as
-  // the distribution case above and the same remedy: read the sidecar lane rather than the resolved
-  // map, and freeze to what the PILL shows. This is not export-only -- "Freeze to text" writes this
-  // string into the live document, so the generic arm was destroying a roll behind a
-  // "Pill frozen to text." toast (P4), and it reached every display sink besides.
+  // A CONTEST is the other var sub-kind whose value is not a plain number (#1571). The generic arm
+  // below would freeze an ANONYMOUS one to " = ?" and a NAMED one to its bare margin, losing both
+  // totals and the verdict. Same remedy as the distribution case above: read the sidecar lane rather
+  // than the resolved map, and freeze to what the PILL shows. Not export-only: "Freeze to text"
+  // writes this string into the live document.
+
   if (rec.versus) {
     const v = rec.versus, verdict = versusVerdict(v);
     const body = `${v.leftTotal} vs ${v.rightTotal} · ${verdict ? verdict.marginLabel : ''}`.trim();
@@ -38960,12 +38795,10 @@ function mdNoteLineIn(l) {
 
 // Markdown export: a nested bullet list mirroring the outline, 2 spaces per level.
 //
-// BLANK LINES ARE LOAD-BEARING. This walk emitted one array entry per line and joined with '\n',
-// so it never produced a `\n\n` at all — designed as a single nested bullet list, never revisited
-// when paragraphs, headings, quotes, tables and footnote definitions arrived. Under CommonMark that
-// silently merges blocks that were separate on screen: para+para became one <p>, a footnote
-// definition after a paragraph became a lazy continuation (so `[^1]: …` printed literally AND the
-// reference was left undefined), a para after a quote was swallowed into the <blockquote>, and a
+// BLANK LINES ARE LOAD-BEARING. Without a `\n\n` between blocks, CommonMark silently merges blocks
+// that were separate on screen: para+para becomes one <p>, a footnote definition after a paragraph
+// becomes a lazy continuation (so `[^1]: …` prints literally AND the reference is left undefined),
+// a para after a quote is swallowed into the <blockquote>, and a
 // table cannot start on a continuation line at all.
 //
 // The rule cannot be a uniform "blank line between blocks", because A BLANK LINE BETWEEN TWO LIST
@@ -39002,9 +38835,8 @@ function toMarkdown(rootNode) {
     // Derived, not declared: textForDisplay strips a `> ` prefix via its own deriveTypeFromText
     // fallback REGARDLESS of node.type (the #420 guard, so foreign OPML with no _type still labels
     // correctly), and mdToHtml's blockquote branch tests BQ_RE against the raw line and never reads
-    // node.type either. Re-adding it only for node.type === 'quote' therefore dropped the `>` from
-    // every para holding a blockquote — the app drew <blockquote class="md-bq">, the export shipped
-    // a plain sentence. What you see was not what shipped, silently.
+    // node.type either. Keying it on node.type === 'quote' would drop the `>` from every para
+    // holding a blockquote, which the app draws as <blockquote class="md-bq">.
     const isQuote = node.type === 'quote' || deriveTypeFromText(node.text) === 'quote';
     const hLvlPre = { h1:1, h2:2, h3:3, h4:4, h5:5, h6:6 }[node.type];
     // UXP-235: a bare block emits no list marker, so its children have no list item to nest inside
@@ -39019,10 +38851,10 @@ function toMarkdown(rootNode) {
     // the heading level already encodes the hierarchy, and `- ## Section` would look broken in
     // every renderer. A pin holds this so nobody re-opens it as a gap.
     const hasKids = !!(node.children || []).length;
-    // #1493: a code block joins para/quote here for the same reason they are here. A fence is a
+    // A code block joins para/quote here for the same reason they are here (#1493). A fence is a
     // block, so childless it stands on its own; WITH children it takes a list marker, because a
     // list item is Markdown's only native container and its children would otherwise flatten up
-    // one level. It used to be neither: a one-line inline span, always.
+    // one level.
     const bareBlock = !!hLvlPre || ((node.type === 'para' || isQuote || node.type === 'code') && !hasKids);
     // A para-with-children is a LIST ITEM now, so it must not count as a block for the blank-line
     // policy — separating it from its own children would make the list loose and wrap every
@@ -39031,9 +38863,9 @@ function toMarkdown(rootNode) {
     if (isBlock || lastWasBlock) sep();
     if (node.type === 'base') {
       // a table node's text is already a markdown table — emit it as its own block
-      // #806 (agent-review, UXP-201): exports resolve node links to legible text — the same
+      // Exports resolve node links to legible text (#806): the same
       // linkText displayText already uses (label → live title → workspace-index title → bare
-      // id) — never the raw [[#hexid|]] token that made the exported knowledge graph noise.
+      // id), never the raw [[#hexid|]] token.
       const body = lt(flattenArtifacts(baseExportText(node), node, varMap));
       body.split('\n').forEach(l => out.push(indent + l));
     } else if (node.type === 'divider') {
@@ -39051,9 +38883,7 @@ function toMarkdown(rootNode) {
       // EVERY line, not just the first: a multi-line quote otherwise relies on lazy continuation to
       // stay one <blockquote>, which the blank-line policy above is specifically breaking.
       if (isQuote) body = body.split('\n').map(l => `> ${l}`).join('\n');
-      // #1493: a real fenced block, keeping its line breaks and its language. It used to be
-      // `'`' + body.replace(/\n/g, ' ') + '`'` — an inline span with every newline turned into a
-      // space, so a multi-line code block did not survive the export.
+      // A real fenced block, keeping its line breaks and its language (#1493).
       else if (node.type === 'code') {
         // The SOURCE, deliberately bypassing the flatten/link/footnote chain above: a code block is
         // literal text, so its pills, links and markers are content rather than things to resolve.
@@ -39083,21 +38913,17 @@ function toMarkdown(rootNode) {
       }
     }
     // the point's note: plain continuation lines indented under the item
-    // #1111: the note, the property line, the divider label and the footnote definition all
-    // bypassed the link chain, so a link written in any of them shipped as a literal [[#id]] -
-    // the raw-syntax-reaching-a-reader failure UXP-237 removed for footnote markers, still live
-    // in four other sinks of the same two functions.
+    // The note, the property line, the divider label and the footnote definition all take the
+    // link chain too, or a link written in any of them ships as a literal [[#id]] (#1111).
     if (node.note) lt(node.note).split('\n').forEach(l => out.push(`${indent}  ${mdNoteLineOut(l)}`));   // #1740
     // per-node properties as a single continuation line
-    // #813 (agent-review, UXP-206): app-maintained timestamps stay out of the lossy exports —
-    // four of seven review personas flagged the [created/edited] noise; OPML keeps them.
+    // App-maintained timestamps stay out of the lossy exports (#813); OPML keeps them.
     const exProps = (node.props || []).filter(p => !TIMESTAMP_KEYS.has((p.key || '').trim().toLowerCase()));
     if (exProps.length) out.push(`${indent}  [${exProps.map(p => `${p.key}: ${lt(p.val)}`).join(' · ')}]`);
     lastWasBlock = isBlock;
     // Footnote definitions in reference order, indented under the node. The run is its OWN block:
     // without the blank line it is a lazy continuation of the paragraph above, so `[^1]: …` prints
-    // as literal text and the reference it defines is left undefined. This is the transition that
-    // broke the loudest, because the reader sees a dangling [^1] with no footnote.
+    // as literal text and the reference it defines is left undefined.
     const fnLines = [];
     getFnRefs(node.text).forEach(id => {
       if (fnEmitted.has(id)) return;   // Phase A: a reused footnote defines once (doc store), at first reference
@@ -39113,7 +38939,7 @@ function toMarkdown(rootNode) {
   return out.join('\n') + '\n';
 }
 
-// #1265 v1: parse Markdown into an array of top-level point nodes. THE INVERSE of toMarkdown. Headings
+// Parse Markdown into an array of top-level point nodes (#1265). THE INVERSE of toMarkdown. Headings
 // nest by their `#` LEVEL (sections); lists / paras / quotes nest by indentation RELATIVE to their
 // section's first-content indent, so BOTH our own indented export and a flat foreign file (Obsidian,
 // Logseq, plain .md) map to the same tree. Foreign extras (frontmatter, tables, wikilinks, raw HTML)
@@ -39224,7 +39050,7 @@ function markdownToPoints(md) {
   return { points: rootKids, skipped: [...skipped] };
 }
 
-// #1265 PR 2: resolve Obsidian-style [[wikilinks]] against a name->id map (names lowercased). A plain
+// Resolve Obsidian-style [[wikilinks]] against a name->id map (names lowercased, #1265). A plain
 // [[Page]] becomes an internal link [[#id|Page]]; [[Page|alias]] -> [[#id|alias]]; an embed ![[Page]]
 // -> a live mirror [[#id|]]. An unresolved name stays literal text (no target to point at). A
 // [[Page#heading]] links the page; the sub-heading anchor is dropped in v1.
@@ -39240,8 +39066,8 @@ function resolveWikilinks(text, nameToId) {
 }
 
 // ─── #1296: spreadsheet paste → points with tagged number properties ───
-// Panel #4's top new lever: the data these people HAVE is a table (a budget sheet, a CSA list, a
-// decklist), and #1265 imports Markdown TEXT, not columns. Pasting a TSV/CSV lands each row as a
+// The data people HAVE is often a table (a budget sheet, a CSA list, a decklist), and the Markdown
+// import (#1265) reads TEXT, not columns. Pasting a TSV/CSV lands each row as a
 // point under a heading, with each column attached as a {prop key: value}, so the shipped + Total
 // door (#1281) totals a number column on the spot — the import bridge and the property wall solved
 // in one gesture. Pure + Node-testable; the DOM half is one branch in doImport.
@@ -39259,10 +39085,10 @@ function importCellValue(v) {
 function importKeyName(h) {
   return String(h == null ? '' : h).trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
 }
-// #1700: read delimited text into rows, RFC 4180 style. A cell that OPENS with a quote may hold the
+// Read delimited text into rows, RFC 4180 style (#1700). A cell that OPENS with a quote may hold the
 // delimiter, a doubled quote ("" = one ") or a newline, so our own CSV export and Excel's TSV clipboard
 // (both quote a multi-line cell) read back as one cell, not two points. Quotes elsewhere are literal
-// (5" pipe). Blank lines are dropped, as before. Pure.
+// (5" pipe). Blank lines are dropped. Pure.
 function importSplitRows(text, delim) {
   const s = String(text == null ? '' : text).replace(/\r\n?/g, '\n');
   const rows = []; let row = [], cur = '', q = false;
@@ -39338,7 +39164,7 @@ function tableToPoints(text, delim) {
 }
 
 // ─── #1310: CSV export, the OUT-seam mirror of the spreadsheet paste (#1296) ───
-// Panel re-run: Yuki's accountant and Diane want a grid, not the read-only HTML page. A section of
+// A section of
 // rows becomes a .csv an accountant or a spreadsheet opens: columns are the properties, one row per
 // point, values frozen. The exact inverse of importSplitRow, so an exported file round-trips back
 // through the paste importer. Pure string builders, Node-testable.
@@ -39378,7 +39204,7 @@ function sectionToCsvRows(node, states) {
   return rows;
 }
 
-// #1265 PR 2: import a set of Markdown files (a "vault") into ONE document. Each file becomes a
+// Import a set of Markdown files (a "vault") into ONE document (#1265). Each file becomes a
 // top-level section (its own leading `# H1`, or a `# <filename>` wrapper), and [[wikilinks]] between
 // the files resolve to internal links / mirrors, so a note wiki comes in with its cross-references
 // live. Names map by BOTH filename and leading-heading text (Obsidian resolves either). Pure +
@@ -39406,8 +39232,7 @@ function markdownVaultToPoints(files) {
 }
 
 // ─── #1265: BibTeX (.bib) → citations in the document footnote store ───
-// The panel's last unbuilt import bridge (Amara, postdoc): her sources live in a reference manager, so
-// every citation she writes here is "a parallel universe I have to retype later". Same rule as the
+// Sources live in a reference manager, and citing one here should not mean retyping it. Same rule as the
 // Markdown and spreadsheet bridges — import a FORMAT, never a product: one `.bib` parser serves Zotero,
 // Mendeley, JabRef, EndNote and BibLaTeX alike, and there is no vendor button anywhere in the app.
 // NOT a reference manager: no bibliography generation, no citation styles, no live sync. Each entry
@@ -39608,7 +39433,7 @@ function parseBibEntryBody(body) {
 // Returns { points, skipped } to match markdownToPoints and tableToPoints, so it rides the same
 // appendOpmlSubtrees path — clone, promote, ONE undo, and the footnote lift that remaps every [^key]
 // into this document's store. The cite key rides along as a {prop cite: …}: that is the identity that
-// has to survive the trip (it is what her reference manager calls this source), and as a property it
+// has to survive the trip (it is what the reference manager calls this source), and as a property it
 // is also filterable, while {prop year: …} makes a reading list sortable by year.
 function bibToPoints(text) {
   const parsed = parseBibtex(text);
@@ -39643,11 +39468,11 @@ function bibToPoints(text) {
 }
 
 // ─── #1282: read-only shareable web page — the OUT seam (mirror of Markdown import, the IN seam) ───
-// Panel #3/#4, 3-4 of 7, a dealbreaker for two. The existing HTML export packs the whole app and
+// The self-contained HTML export packs the whole app and
 // "reopens as the live app"; a client can't just READ it. This renders a STATIC page: every pill
 // frozen to its shown value (via the SAME flattenArtifacts the Markdown export uses, so the two never
-// diverge), a check shown as its verdict, no script, no editing, opens in any browser. Marcus: "a clean
-// shareable timeline and budget a bride opens with no app." Respects Exclude-from-export (the caller
+// diverge), a check shown as its verdict, no script, no editing, opens in any browser.
+// Respects Exclude-from-export (the caller
 // prunes first). Pure string builders, Node-testable.
 function checkVerdictHtml(v) {
   if (v === 'pass')  return ' <span class="ro-chk ro-pass" title="check passes">✓</span>';
@@ -39667,9 +39492,8 @@ function nodeToReadonlyHtml(node, varMap, hide) {
   const proseView = node.type === 'para' ? node : { ...node, type: 'para' };
   const roLink = (t, _d, id) => mdLinkOut(t, id, '');
   const flat = linkText(flattenArtifacts(node.text, proseView, varMap, true), 0, roLink, undefined, hide);
-  // #1493: a code block is a BLOCK, and this page is what a reader gets. It used to fall through to
-  // the paragraph path, so the literal ``` fence and any language token shipped as body text inside
-  // a <div> — not monospaced, and with the line breaks collapsed by HTML. Same reader as the app
+  // A code block is a BLOCK (#1493): the paragraph path would ship the literal ``` fence and any
+  // language token as body text, not monospaced, with the line breaks collapsed by HTML. Same reader as the app
   // (codeBlockParts), so the page and the screen agree on where the code starts.
   let inner;
   if (type === 'code') {
@@ -39742,8 +39566,7 @@ function toPlainText(rootNode) {
     } else {
       // To-dos: use the raw text (it carries the marker/keyword); reduce a leading
       // `- [ ]` list marker to the bare `[ ]` box, matching the old plain-text shape.
-      // UXP-237: both toPlainText branches strip unwritten markers, or the plain-text export is
-      // only half fixed (a base point takes the branch above).
+      // UXP-237: both toPlainText branches strip unwritten markers (a base point takes the branch above).
       let body = renumberFnMarkers(stripUnwrittenFnRefs(stripInlineMd(lt(flattenArtifacts(node.type === 'todo' ? node.text : textForDisplay(node), node, varMap, true))), fnStore), fnOrder); // #806: links → titles; #925f: para pills → result-only; Phase A: store + numbers
       if (node.type === 'todo') body = body.replace(TASK_KEEP_RE, '$1 ');
       const lines = body.split('\n');
@@ -39751,8 +39574,8 @@ function toPlainText(rootNode) {
       for (let i = 1; i < lines.length; i++) out.push(`${indent}\t${lines[i]}`);
     }
     // the point's note: continuation lines indented under the item
-    // #1111: these four sinks bypassed the link chain, so a link written in a note, a property, a
-    // divider label or a footnote shipped as a literal [[#id]] to the reader.
+    // These four sinks take the link chain too, or a link written in a note, a property, a
+    // divider label or a footnote ships as a literal [[#id]] to the reader (#1111).
     if (node.note) lt(node.note).split('\n').forEach(l => out.push(`${indent}\t${l}`));
     // per-node properties as a single continuation line
     const exProps = (node.props || []).filter(p => !TIMESTAMP_KEYS.has((p.key || '').trim().toLowerCase())); // #813
@@ -39771,7 +39594,7 @@ function toPlainText(rootNode) {
 
 // `nameOverride` (without extension) lets a partial export (a point / selection) name
 // the file after the content rather than the whole document. The full-document exports
-// pass nothing and keep naming after the document (unchanged behavior).
+// pass nothing and keep naming after the document.
 function downloadText(content, ext, mime, nameOverride) {
   const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
@@ -39782,20 +39605,18 @@ function downloadText(content, ext, mime, nameOverride) {
   a.click(); URL.revokeObjectURL(url);
   return a.download;
 }
-// P4: every export reports success, like the self-contained HTML export already does.
+// P4: every export reports success, like the self-contained HTML export.
 // "Exported a copy" (not "Saved") because these are one-way snapshots, not the live file.
 // UXP-237: the export DROPS markers for footnotes that were never written, so it says how many.
 // Removing them silently would trade one P4 failure (bracket junk in the file) for another (a
 // change to your prose you were never told about). Empty string when nothing was dropped, so the
-// common export flashes exactly the message it always did.
+// common export flashes just the plain message.
 // #1111: `flat` is set by the plain-text door, the one format that still dissolves links, so the
-// sentence is only ever claimed by the export that actually does it. Markdown keeps its links now
+// sentence is only ever claimed by the export that actually does it. Markdown keeps its links
 // and says nothing extra.
-// #1142: `findNode` is threaded only so the mirror count is TESTABLE DOM-free -- countMirrorRefs
+// `findNode` is threaded only so the mirror count is TESTABLE DOM-free (#1142) -- countMirrorRefs
 // resolves a link target, and nodeById reads the live index, which does not exist in plain Node. Both
-// app call sites omit it and get the real index. Without this the only possible pin was a source pin,
-// and a source pin on this function proved nothing: a mutation that computed the count and then never
-// used it passed green, which is the "pin that cannot fail" case #1133 exists for. Caught by mutation.
+// app call sites omit it and get the real index.
 function exportedNote(rootNode, flat, findNode) {
   const parts = [];
   const n = countUnwrittenFnRefs(rootNode);
@@ -39803,8 +39624,8 @@ function exportedNote(rootNode, flat, findNode) {
   const l = flat ? countExportLinks(rootNode) : 0;
   if (l) parts.push(`${l} link${l === 1 ? '' : 's'} flattened to plain words. Export Markdown or Web page to keep them.`);
   // #1142: BOTH text exports, unlike the link sentence above. A mirror flattens to its target's title
-  // in markdown exactly as it does in plain text -- #1111 fixed the link LAYER, not the transcluded
-  // rows -- so this is not `flat`-gated. The Web page export is unaffected: it round-trips the token
+  // in markdown exactly as it does in plain text (markdown keeps the link LAYER, #1111, not the
+  // transcluded rows), so this is not `flat`-gated. The Web page export is unaffected: it round-trips the token
   // and re-transcludes live, which is why that is the format named as keeping everything.
   const mr = countMirrorRefs(rootNode, findNode);
   if (mr) parts.push(`${mr} mirrored section${mr === 1 ? '' : 's'} exported as a title line, not the rows. Export Web page to keep them.`);
@@ -39861,9 +39682,8 @@ function embedOpmlIntoHtml(html, opml) {
     (_m, open, close) => open + opml + close);
 }
 function exportSelfContainedHtml() {
-  // #954 follow-through: this file is labelled "Shareable file", so it honors Exclude from export
-  // like the markdown and text exports do. Only the OPML SAVE keeps everything now, which is what
-  // makes the menu label accurate as written. Pruned INSIDE withFoldedActive so it reads the same
+  // This file is labelled "Shareable file", so it honors Exclude from export (#954)
+  // like the markdown and text exports do. Only the OPML SAVE keeps everything. Pruned INSIDE withFoldedActive so it reads the same
   // folded state every other toOpml caller does.
   // Both trees are read inside ONE withFoldedActive pass, so the diff compares like with like: it
   // temporarily rewrites the active node's text, and reading the full tree outside the pass while
@@ -39882,8 +39702,8 @@ function exportSelfContainedHtml() {
   const island = clone.querySelector('#pl-embedded-doc'); if (island) island.textContent = '';
   const shell = '<!DOCTYPE html>\n' + clone.outerHTML;
   downloadText(embedOpmlIntoHtml(shell, opml), '.html', 'text/html');
-  // P4: name what the copy does NOT contain. A leak used to be the silent failure here; after the
-  // prune the silent failure would be the opposite one, a copy quietly missing a declaration the
+  // P4: name what the copy does NOT contain, so it is never quietly missing a declaration the
+
   // prose still reads. Both halves get said, in one toast, and only when there is something to say.
   const left = impact.excluded
     ? ` It leaves out ${impact.excluded} point${impact.excluded === 1 ? '' : 's'} marked Exclude from export.`
