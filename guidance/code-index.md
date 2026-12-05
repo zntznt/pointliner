@@ -1488,6 +1488,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 ## generative grammar engine
 
 - `DICE_SNIFF`
+- `diceShaped` — Does a body look like a roll? Dice first ({2d6+a}), OR a die inside a body that is otherwise
 - `DICE_ATTEMPT` — A die STARTED but missing its number of sides: {2d}, {2d+3}, {10d}. The `d` must be followed by
 - `splitTopLevel` — Split `str` on top-level `sep`, ignoring separators nested inside {...}.
 - `braceDepthExceeds` — The brace walks that call matchBrace from every `{` (mdInline's nested pass, promoteInlineShorthand)
@@ -1802,6 +1803,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `mathHasDice`
 - `rollDiceTerm` — One roll of a single dice term → its total, or null if it doesn't parse.
 - `freezeDiceInExpr` — Substitute every dice term with its parenthesized rolled total; non-dice text (props, vars, sum(),
+- `diceMathRoll` — Freeze the dice in `expr` and evaluate it: a number, or null when it does not compute.
 - `makeMathResult`
 
 ## uncertainty fields (B2)

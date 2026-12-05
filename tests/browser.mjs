@@ -304,6 +304,41 @@ test('the atom: typing {2d6} produces a live pill showing a number', { skip: ski
   await pg.close();
 });
 
+test('G1: a modifier typed before the die rolls, and a declaration with dice inside math feeds its reader', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await blankWithCaret(pg);
+  for (const line of ['{a := 2}', 'Hit {a+1d6}', '{c := (a+1d6)*2}', 'Total {= c}']) {
+    await pg.keyboard.type(line, { delay: 5 });
+    await pg.keyboard.press('Enter');
+    await pg.waitForTimeout(250);
+  }
+  await pg.keyboard.press('Escape');
+  await pg.waitForTimeout(400);
+  const r = await pg.evaluate(() => {
+    const [, hit, decl, total] = root.children;
+    const row = n => document.querySelector(`[data-id="${n.id}"]`);
+    return {
+      hitText: hit.text, hitDice: (hit.dice || []).map(d => ({ expr: d.expr, total: d.total })),
+      hitPill: !!row(hit)?.querySelector('.dice-roll'),
+      declText: decl.text, declVar: (decl.vars || []).map(v => ({ name: v.name, kind: v.kind, rolled: v.rolled })),
+      totalText: total.text, totalShown: (row(total)?.innerText || '').replace(/\s+/g, ' ').trim(),
+    };
+  });
+  assert.match(r.hitText, /^Hit \[\[dice:[a-z0-9]+\]\]$/, '{a+1d6} promoted to a dice pill: ' + r.hitText);
+  assert.equal(r.hitDice.length, 1, 'with one dice record');
+  assert.equal(r.hitDice[0].expr, 'a+1d6', 'that keeps the typed order');
+  assert.ok(r.hitDice[0].total >= 3 && r.hitDice[0].total <= 8, 'and rolls 1d6 + 2: ' + r.hitDice[0].total);
+  assert.ok(r.hitPill, 'and renders as a pill');
+  assert.equal(r.declVar.length, 1, 'the declaration captured a variable: ' + r.declText);
+  assert.equal(r.declVar[0].kind, 'pick', 'as a frozen roll');
+  const c = Number(r.declVar[0].rolled);
+  assert.ok(Number.isInteger(c) && c >= 6 && c <= 16, 'holding (2 + 1d6) * 2 as a number, not its text: ' + r.declVar[0].rolled);
+  assert.doesNotMatch(r.totalText, /\{= c\}/, 'the reader promoted instead of staying raw: ' + r.totalText);
+  assert.ok(r.totalShown.includes(String(c)), `the reader shows the captured ${c}: ${r.totalShown}`);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 test('click re-rolls the pill, and the point survives the gesture', { skip: skip() }, async () => {
   // A RANDOM VALUE IS NOT AN ASSERTION. The first draft rolled {20d6} and asserted the total moved,
   // on the reasoning that a repeat was "vanishingly rare" -- a constant I never computed. 20d6 has
@@ -1311,8 +1346,10 @@ test('#1452 every concept-guide example renders, once its context exists', { ski
       const dists = [
         ...[...syn.matchAll(/\b(?:percentile|chanceover|chanceunder)\s*\(\s*([A-Za-z_]\w*)/g)].map(m => m[1]),
         // a BARE brace doing arithmetic ({cost * 2}) is only meaningful for an UNCERTAIN value —
-        // a plain number needs {= cost * 2}. So the shape itself names the kind.
-        ...[...syn.matchAll(/\{\s*([A-Za-z_]\w*)\s*[*/+-]/g)].map(m => m[1]),
+        // a plain number needs {= cost * 2}. So the shape itself names the kind. Unless the brace
+        // holds a DIE: {str+1d20} is a roll with a modifier first (G1), and its name is a number.
+        ...[...syn.matchAll(/\{\s*([A-Za-z_]\w*)\s*[*/+-][^{}]*\}/g)]
+          .filter(m => !/(?<![\w.])\d*d(?:\d+|[fF])/.test(m[0])).map(m => m[1]),
       ];
       // #tags an example rolls or searches over need points that actually carry them
       const tags = [...new Set([...syn.matchAll(/#([A-Za-z][\w-]*)/g)].map(m => m[1]))];

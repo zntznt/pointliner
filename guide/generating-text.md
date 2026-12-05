@@ -138,6 +138,7 @@ Dice are a built-in generator. The pattern is **N**d**M** (roll N dice of M side
 ```
 
 You can use a **variable** as a modifier: `{2d6+str_mod}` adds the value of a `str_mod` variable.
+The modifier can come first too: `{str_mod+2d6}` rolls exactly the same.
 
 The dice engine speaks the common tabletop notations:
 
