@@ -1751,6 +1751,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `ymdIntrinsic` — #544 date helpers: INTRINSIC (arithmetic-safe) y/m/d ↔ epoch and days-in-month, for the active
 - `ymdToEpoch`
 - `daysInMonthOf`
+- `roundHalfAway` — #1741: a spreadsheet's ROUND (half away from zero), not Math.round's half toward +Infinity.
 - `FN1`
 - `intGcd` — #544: integer GCD (Euclid), inputs rounded + made positive. gcd(n,0)=|n|, gcd(0,0)=0. Shared by
 - `FN2`
