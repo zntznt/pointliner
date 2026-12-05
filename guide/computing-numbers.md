@@ -88,6 +88,9 @@ Call a function with parentheses. The big ones:
 `clamp(x, lo, hi)` · `roundto(x, step)` → round to the nearest step (5, 25, 0.5) ·
 `gcd(a, b) lcm(a, b)`.
 
+`round` and `roundto` round a half away from zero, as a spreadsheet's ROUND does: `round(2.5)` is 3
+and `round(-2.5)` is -3.
+
 **Percentages:** `pctof(part, whole)` → part as a % of whole; `pctchange(from, to)` → % change.
 
 **Conditionals**, two equivalent forms:

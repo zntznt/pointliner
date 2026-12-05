@@ -24073,11 +24073,19 @@ const MATH_TABLE = [
   ['1,000', {}, null], ['1:30', {}, null], ['10/12/2024', {}, 10 / 12 / 2024], ['2**3', {}, null],
   ['5%3', {}, 2], ['2^-1', {}, 0.5], ['1/3*3', {}, 1], ['abs(-3)', {}, 3], ['max(1)', {}, null], ['min()', {}, null],
   ['9007199254740993', {}, 9007199254740992],
-  // not here until settled: round(-2.5) is -2, a spreadsheet's -3 (#1741)
+  ['round(-2.5)', {}, -3], ['round(2.5)', {}, 3], ['round(-0.4)', {}, 0], ['round(-1.4)', {}, -1],   // #1741: a spreadsheet's ROUND
+  ['roundto(-2.5, 1)', {}, -3], ['roundto(-12.5, 5)', {}, -15], ['roundto(12.5, 5)', {}, 15],
 ];
 test('#1734 evalMath: the adversarial input table', () => {
   for (const [expr, vars, want] of MATH_TABLE)
     assert.equal(c.evalMath(expr, vars), want, `${JSON.stringify(expr.slice(0, 30))} with ${JSON.stringify(vars)}`);
+});
+test('#1741 roundHalfAway: half away from zero, never a negative zero', () => {
+  for (const [x, want] of [[2.5, 3], [-2.5, -3], [0.5, 1], [-0.5, -1], [-1.5, -2], [1.4, 1], [-1.4, -1], [0, 0]])
+    assert.equal(c.roundHalfAway(x), want, String(x));
+  for (const x of [-0.4, -0, -1e-9]) assert.ok(Object.is(c.roundHalfAway(x), 0), `${x} rounds to 0, not -0`);
+  assert.ok(Object.is(c.evalMath('round(-0.4)'), 0), 'the round() call site uses it');
+  assert.ok(Object.is(c.evalMath('roundto(-0.2, 1)'), 0), 'the roundto() call site uses it');
 });
 test('#1734 evalMath: a shown result reads back as the number it shows', () => {
   // the display round trip: what formatMathResult writes, evalMath reads to the same 8 significant figures
