@@ -73,15 +73,15 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `mkNode`
 - `inheritedType` — type that a new Enter-sibling should inherit
 - `BLOCK_PREFIX_MAP` — Block types that store their markdown prefix in node.text
-- `textBlockPrefix` — #1463: which block prefix the TEXT actually carries, longest first. applyBlockCmd used to read the
+- `textBlockPrefix` — Which block prefix the TEXT actually carries, longest first (#1463). node.type is a DERIVED HINT
 - `deriveTypeFromText`
 - `rederiveFromText` — Re-derive BOTH derived hints (type AND checked) from node.text, the single source of truth.
 - `textForDisplay` — Text shown in rendered (non-edit) view — block prefix stripped. Also strips a
 - `LINK_RESOLVE_DEPTH` — Render `[[…]]` link tokens in a title to legible PLAIN TEXT for the no-pill,
 - `LINK_HIDDEN_TEXT`
-- `linkText` — #1528: `homeDocId` is the document the STRING came from, and it decides what a BARE `[[#id]]`
-- `mdLinkOut` — #1111: the markdown form a resolved link takes in an exported .md.
-- `CAPTION_TAG_RE` — #943: strip hashtag tokens from a title/snippet shown as a link CAPTION or backlink row.
+- `linkText` — `homeDocId` is the document the STRING came from, and it decides what a BARE `[[#id]]`
+- `mdLinkOut` — The markdown form a resolved link takes in an exported .md (#1111).
+- `CAPTION_TAG_RE` — Strip hashtag tokens from a title/snippet shown as a link CAPTION or backlink row (#943).
 - `stripCaptionTags`
 - `displayTitle` — Title for a no-pill display sink: textForDisplay (prefixes/markers stripped) with
 - `ART_SNIFF` — A point's text as it READS on screen — markdown, pill, and {…} syntax resolved
@@ -100,7 +100,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## Sequences: user-definable state sets
 
-- `DEFAULT_SEQUENCE` — UXP-158: WAITING is now a structural HELD state (heldFrom..doneFrom), not a hardcoded string in
+- `DEFAULT_SEQUENCE` — WAITING is a structural HELD state (heldFrom..doneFrom), not a hardcoded string in
 - `SEQ_STATE_RE`
 - `parseSequence` — "TODO NEXT | DONE" → { states, doneFrom, heldFrom } or null. UXP-158: an OPTIONAL middle band
 - `SEQ_NAME_RE` — seqDeclParts(body) — sniff a typed sequence DECLARATION: {seq Flow: BACKLOG DOING | SHIPPED}.
@@ -125,14 +125,14 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `calBaseItems` — calBaseItems(model, dateBy, lastRow) — the calendar view's pure item model
 - `baseInlineView` — baseInlineView(collapsed, baseRows, totalDataRows, isZoomed) — the pure decision for
 - `keywordIsDone` — Done-ness, generalized: the keyword sits at-or-right-of its sequence's done split.
-- `keywordIsHeld` — UXP-158: held-ness (blocked), generalized: the keyword sits in the [heldFrom, doneFrom) band. A
+- `keywordIsHeld` — Held-ness (blocked), generalized: the keyword sits in the [heldFrom, doneFrom) band (UXP-158). A
 - `_statesCacheVer` — Every recognized state keyword (default + declared), uppercase. Cached on
 - `knownStates`
 - `LEAD_WORD_RE` — Leading #STATUS word candidate (`#TODO`, `#NEXT`, etc.); only a member of
 - `parseTodo` — Split a node's text into { keyword, priority, body }. No keyword → keyword '',
 - `formatTodo` — Re-serialize a parsed todo to `#keyword [#P] body`, trimming cleanly when the
 - `collapseDoubledKeyword` — #947: collapse a leading RUN of ≥2 state keywords to the canonical single-keyword form
-- `collapseTaskKeywordCollision` — agent-review: the app's OTHER to-do dialect collision — a TASK-MARKER continuation prefix
+- `collapseTaskKeywordCollision` — The app's OTHER to-do dialect collision: a TASK-MARKER continuation prefix
 - `cycleIn` — Step through an ordered cycle list with wraparound; unknown current → start.
 - `cyclePriority`
 - `cycleTodoState` — Text-level mutators the DOM calls. Clearing the keyword also drops the priority
@@ -159,7 +159,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `TASK_STRIP_ONE`
 - `isTaskFirst`
 - `toggleTaskLine` — #437: toggle the to-do marker on the line the caret is in — a plain line gains `- [ ]`, a task
-- `taskShortcutAt` — #1471: what the Ctrl/⌘+Shift+X shortcut does to `text` with the caret at `off`, and WHAT TO SAY
+- `taskShortcutAt` — What the Ctrl/⌘+Shift+X shortcut does to `text` with the caret at `off`, and WHAT TO SAY
 - `taskShortcutSay` — What each outcome is called, so both entry paths (editing, and from the cursor) say the same
 - `todoDoneFromText` — Node-level done-ness from the text: keyword wins — done iff it sits right of
 
@@ -196,10 +196,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `formatDuration` — The display half: decimal hours as h:mm, with :ss only when the value has seconds once rounded to
 - `rollupFmt` — #1666: the format a rollup pill SHOWS. A bare sum/avg/min/max over a column whose every value is
 - `propScalar` — A non-formula property value as a number: readNumber's reading (#1733), else a date-shaped value
-- `rowPropVars` — #1656 (the #1317 follow-up): the row's own properties as formula variables, so `cost: gal * ppg`
+- `rowPropVars` — The row's own properties as formula variables (#1656), so `cost: gal * ppg`
 - `childPropNumber`
 - `aggHasSkippedValues` — #809: does an aggregated property in `expr` skip a child's NON-EMPTY, non-numeric value?
-- `isAuditableAgg` — #1284 "explain this number": the audit behind a child-rollup pill (the panel's "trust the numbers").
+- `isAuditableAgg` — The "explain this number" audit behind a child-rollup pill (#1284).
 - `auditAgg`
 - `hiddenBelowScope` — #1284: the value a scope-excluded point is HIDING, as { count, sum } or null. Walks the point's
 - `auditHiddenNote` — #1284: how a hidden-value row reads. Named separately so the copy is pinnable and says the AMOUNT,
@@ -218,7 +218,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 ## action pills: {HP -= damage} → click-to-apply a mutation to a named stat
 
 - `ACTION_RE` — The generative/compute engines READ; an action pill WRITES. Unlike a declaration
-- `ACTION_PHRASE` — #1573: one sentence per operator, because they are not one operation. This was built from a
+- `ACTION_PHRASE` — One sentence per operator, because they are not one operation (#1573). A single additive
 - `actionPillDesc`
 - `parseActionPill`
 - `actionRhsValue` — The right side of an action, as a number, rolling the GENERATIVE engine when it's there so
@@ -245,7 +245,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `normalizeUnits`
 - `UNIT_DIM_BASE` — The built-in base unit of each built-in dimension (the ratio-1 anchor), so unitsToText can
 - `unitsToText` — Reconstruct editable declaration text from a resolved table (the dialog's round-trip, the
-- `convertFailKind` — #1500: WHICH of convert()'s two failures happened. convertUnits collapses them into one null,
+- `convertFailKind` — WHICH of convert()'s two failures happened (#1500). convertUnits collapses them into one null,
 - `convertUnitErrToken` — #1500: the sentinel replaceConvert leaves for an unknown unit. It keeps the `#ERR` prefix, so
 - `convertUnits` — Same-dimension multiplicative convert; null on unknown unit / dimension mismatch / non-number.
 - `splitArgsTopLevel` — Split on TOP-LEVEL commas only (commas inside nested parens stay). Pure helper for convert().
@@ -254,7 +254,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `expandAggExpr`
 - `mathPrepassErrs` — #889: did the expandAggExpr pre-pass INTRODUCE a deterministic #ERR into an expression that
 - `firstEmptyRollup` — #557: the prop name of the FIRST rollup in `expr` whose scope matched ZERO values, or null. A
-- `emptyExtremalProp` — #1449: min/max over a QUOTED SEARCH that matched nothing. expandAggExpr collapses such a reducer
+- `emptyExtremalProp` — min/max over a QUOTED SEARCH that matched nothing (#1449). expandAggExpr collapses such a reducer
 - `depthExtremalProp` — The min/max DEPTH GAP, made actionable rather than closed. `sum(cost, 2)` reaches two levels down;
 - `childrenComputePillsNotProp` — #1200: an empty rollup ({= sum(fee)} that matched no `fee` property) has two distinguishable
 - `queryReducerLeaf` — #914: a QUOTED query reducer ({= count("q")} / {= sum("q", prop)}) that is subtree-scoped (no
@@ -292,7 +292,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `nodePropVars` — The point's OWN numeric properties as a { name: number } overlay, so a bare name
 - `resolveNodeScope` — The merged { name: number } variable scope visible AT a node — the ONE place the two
 - `_evalCheckActive` — Points whose check is being evaluated right now. A check that queries checks (count("is:failing",
-- `_evalCheckStack` — Per-pass verdict memo: a chain of N checks each counting the failing checks below it re-evaluated the
+- `_evalCheckStack` — Per-pass verdict memo: a chain of N checks each counting the failing checks below it would re-evaluate the
 - `_evalCheckCycles`
 - `evalCheck` — Evaluate a point's `check` constraint → 'pass' | 'fail' | 'error' | null.
 - `evalCheckOnce`
@@ -398,7 +398,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `continuationPrefix` — start with so the format continues (a new to-do gets its `- [ ]`, a new quote
 - `migrateTodoText` — Legacy migration: a `_type="todo"` node from before the markdown-first refactor
 - `codeNodeHTML` — Render a whole-node code block (node.type === 'code'). The text is `\`\`\`` +
-- `codeBlockSource` — #1493: the code-block reader, as a pure core, because THREE surfaces need it and only one had it.
+- `codeBlockSource` — The code-block reader, as a pure core, because THREE surfaces need it (#1493).
 - `codeBlockParts`
 - `INLINE_CTL` — #1470: the two attributes every focusable control rendered INSIDE a point carries, as ONE string
 - `needsScopedRenderContext` — Whether this row may need positional variables or document grammar. Conservatively keep
@@ -562,7 +562,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `mathErrorReason` — Classify *why* evalMath(expr, vars) returned null / non-finite, for the
 - `MATH_VARIADIC_NAMES` — #1169: the argument counts a known math function accepts. FN1/FN2/FN3 are keyed BY arity and one
 - `fnArities`
-- `fnArityProblem` — #1169: a KNOWN function called with the wrong number of values. evalMath's parser already detects
+- `fnArityProblem` — A KNOWN function called with the wrong number of values (#1169). evalMath's arity dispatch
 - `arityPhrase` — #1169: name the function and a shape that works, in the #1159 house style ("name the fix, not
 - `unknownUnitPhrase` — A human phrase for a mathErrorReason code, so the math dialog, the check dialog,
 - `mathReasonPhrase`
@@ -593,7 +593,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `exportExclusionImpact` — What a shared copy loses to those exclusions, so the person exporting learns it BEFORE they hand
 - `EX_SNIFF` — Encode newlines/tabs/CRs as numeric character references — XML attribute-value
 - `ex`
-- `MAX_OPML_DEPTH` — WAVE-3 HARD-11: max ingestion nesting. Well beyond any real document (deep outlines are a handful
+- `MAX_OPML_DEPTH` — Max ingestion nesting. Well beyond any real document (deep outlines are a handful
 - `treeDepthExceeds` — ITERATIVE depth check (a stack, so it can't itself overflow on the deep tree it's testing) — the
 - `arrAttr` — Parse an underscore-prefixed sidecar attribute as an ARRAY of records, defaulting to
 - `fromOpml`
@@ -664,7 +664,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## render
 
-- `_lastViewport` — #1573: the viewport render() last drew. Ten places assign `focusedId`, five of them real zoom
+- `_lastViewport` — The viewport render() last drew. Ten places assign `focusedId`, and render() is the one door
 - `render`
 - `_lastRenderFocusedId`
 
@@ -686,9 +686,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `winRaf`
 - `appendGhostRow`
 - `isVisible`
-- `countHiddenDone` — Pure (mobile-neophyte review, MOBILE-2): count the checked to-dos anywhere in `tree` that
+- `countHiddenDone` — Pure (MOBILE-2): count the checked to-dos anywhere in `tree` that
 - `flashHiddenIfDone` — A checked to-do is filtered out of the outline while show-done is off, so the row
-- `repeatIsDateless` — #1504: a repeat phrase with no date to anchor it is INERT. rollForwardRepeat has always known
+- `repeatIsDateless` — A repeat phrase with no date to anchor it is INERT (#1504).
 - `repeatNeedsDate`
 - `commitTodoDone` — Recurring tasks (#462): when a dated to-do carrying a `repeat` property flips to done,
 - `rollForwardRepeat`
@@ -765,7 +765,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `mtRecompute` — Re-run the table's formulas, baking computed display values into the target cells of
 - `mtCommitEpilogue` — Repaint every computed (non-focused) cell from the current model without rebuilding
 - `mtPatchCells`
-- `BASE_VIEW_KINDS` — #1383: put focus back on the SAME control after a base rebuild. refreshTable replaces the whole
+- `BASE_VIEW_KINDS` — Put focus back on the SAME control after a base rebuild (#1383). refreshTable replaces the whole
 - `BASE_CHROME_CLASSES`
 - `BASE_CARD_CLASSES`
 - `baseRefocusSelector`
@@ -791,7 +791,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 - `effectiveAlign` — exposed as explicit, keyboard-reachable panel actions) ───────────────────
 - `mtSetAlign`
-- `baseStructMessage` — #1400: what a structural base op says when it lands. Pure, so the six sentences are pinned as
+- `baseStructMessage` — What a structural base op says when it lands (#1400). Pure, so the sentences are pinned as data.
 - `COL_W_PRESETS` — #1415: the width presets, ONE home. The Column menu builds its rows from this and the message
 - `colWidthLabel`
 - `mtColLabel` — #1400: the header name a message should use for a column, or '' when it has none.
@@ -838,11 +838,11 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## base view system (BV-1)
 
-- `mtViewSwitcherHtml` — node.view = { kind: 'board', groupBy: colIdx } (absent = table view, today's
+- `mtViewSwitcherHtml` — node.view = { kind: 'board', groupBy: colIdx } (absent = table view;
 - `viewNeedHint` — #1707: what a dimmed Board/Calendar button needs, naming a door this base HAS. A query base's
 - `wireViewButtons` — Wire the view-switcher buttons (mousedown + preventDefault per the caret invariant, Enter/Space
 - `mtRefreshViewSwitcher` — #939: repaint the view-switcher strip IN PLACE so Board/Calendar enable/disable follows the
-- `statusColWarning` — #1114: WHICH half is missing, for the Board refusal. One message used to cover three different
+- `statusColWarning` — The unknown-values diagnostic for a Status column, shared by BOTH doors (#1401): Board's refusal
 - `boardBlockReason`
 - `mtSetView`
 - `mtBaseChromeHtml` — The strip(s) above a base's grid or board: the query strip (query bases) and the
@@ -884,7 +884,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `mtWireBaseChrome` — Wire the shared base chrome (query strip + view switcher + the query base's
 - `mtAddRowsCapSection` — The rows-cap section: All / 5 / 10 / 20, applied to node.baseRows (null = all).
 - `showBaseRowsMenu` — The rows-cap menu (the chrome button's pointer path). Reuses the shared
-- `showBaseSettingsMenu` — The unified whole-base settings menu (bases round 3): view + outline rows cap in
+- `showBaseSettingsMenu` — The unified whole-base settings menu: view + outline rows cap in
 - `mtColumnLabel` — Pure: the user-facing label for a base column — the header cell's text with
 - `showQColPanel` — #1707: a query base's Column menu. Its header click is the sort door, so this opens on right-click,
 - `showBaseColumnsMenu` — The bullet-menu door to per-column ops (#811): list the base's columns; picking
@@ -894,12 +894,12 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `buildBoardWidget` — The board view (BV-1): lanes are the owning sequence's states in declared order,
 - `buildCardsWidget` — The cards view (BV-2): a reading view. Every data row is a card in a responsive
 - `mtWireCardOps` — #955: the card-level structure ops for the gallery — reorder, add, delete. Every one is a DOOR
-- `showGalleryCardMenu` — The card's own menu. Driving showed why this is not showColPanel: handed a rowIdx it opens with
+- `showGalleryCardMenu` — The card's own menu: a card is a row, so its menu is the row ops and nothing else (showColPanel,
 - `mtMoveRowTo` — Move a row to an absolute index. mtMoveRow only steps by ±1 (it is the menu's Up/Down), and a
 - `_calMonthByNode` — The calendar view (BV-3): the FR-1 date column places each row on a month grid.
 - `buildCalendarWidget`
 - `buildTableWidget`
-- `mtWireCells` — #955: the cell edit/nav layer, lifted verbatim out of buildTableWidget so a NON-TABLE view can
+- `mtWireCells` — #955: the cell edit/nav layer, shared by the table and the NON-TABLE views. It closes over only
 - `mtInitGlobal` — global gesture + keyboard handlers for table cell selection (attached once)
 - `_descCache` — Total descendant count for a node's collapse-count badge. Memoized on _varsVer (#451
 - `countDescendants`
@@ -920,7 +920,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## properties
 
-- `hasVisibleProps` — #494: does this node produce ANY visible props chip? buildPropsArea skips the
+- `hasVisibleProps` — Does this node produce ANY visible props chip? buildPropsArea skips the
 - `buildPropsArea` — Build just the .props-area chip list (shared by outline row and zoom view).
 - `_checkVerdicts` — Last-seen check verdict per node id — so a re-eval that FLIPS the verdict (a child
 - `buildCheckChip` — The constraint chip: evaluates the point's `check` and renders a pass/fail/error
@@ -933,7 +933,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 - `CAL_PRESETS` — Two generic, original example calendars (P2: a preset is the field-format tutorial).
 - `buildCalendarFromFields` — Assemble a calendar object from the dialog's five field strings, or null when any field
-- `applyCalendarChange` — THE one path for every root.calendar change (#527 review: gating the audit on the Activate
+- `applyCalendarChange` — THE one path for every root.calendar change: editing an active calendar's months is the same
 - `openCalendarAuditConfirm` — The proportional warning (P4: never a silent reinterpretation). Counts, the first few
 - `showAdvanceMenu` — The campaign-clock advance menu (#527): "time passes" in the units a table actually uses.
 - `openCalendarDialog`
@@ -955,9 +955,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## #1506: a dialog Save that REFUSES
 
-- `refuseDialogSave` — Measured, driving the real app: the Save button is ENABLED, you press it, and nothing happens at
+- `refuseDialogSave` — A Save that stays ENABLED and refuses on press must say so, as the typed door (flashHint) and
 - `markFieldInvalid` — A field stops claiming to be invalid the moment it is not. Without this the attribute is a stale
-- `nameFieldPreview` — #1506: the inline message under a field is NAMED, exactly as UXP-281 named the io-preview divs.
+- `nameFieldPreview` — #1506: the inline message under a field is NAMED, like the io-preview divs (UXP-281).
 
 ## schedule dialog
 
@@ -984,11 +984,11 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## data-pack manager (#487)
 
-- `PACK_ICON` — The front door for declarative data packs (the engine — root.plugins + mergePackRules +
+- `PACK_ICON` — The front door for declarative data packs (root.plugins + mergePackRules + packVarDefs).
 - `_packEditId`
 - `_packDraft`
 - `_packFocusId`
-- `_packDrafts` — UXP-244: unsaved editor input, keyed by pack id, so dismissing the editor no longer destroys what
+- `_packDrafts` — UXP-244: unsaved editor input, keyed by pack id, so dismissing the editor does not destroy what
 - `_packReadFields` — Set by buildPackEditView to read its live fields; null while the list view is up. Both exits
 - `PACK_NEW_DRAFT_KEY` — Which slot a pack's draft lives in. A SAVED pack keys by its own id. An uncommitted new pack
 - `packDraftKey`
@@ -1011,8 +1011,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `_apprFocus`
 - `openAppearanceDialog`
 - `openWorkspaceSwitcher` — The document switcher (brief #5b): an io-card list of the connected folder's .opml docs.
-- `openSeedDialog` — Broken-links report (backlog #4): a maintenance view of every dangling link — same-doc AND, when a
-- `showBrokenLinksReport` — folder is connected, cross-doc — the first consumer of the pure collectBrokenLinks. Mirrors the
+- `openSeedDialog` — #1243: view/set the document session seed. A seed makes on-action draws (dice, deck shuffles, a
+- `showBrokenLinksReport` — Broken-links report (backlog #4): a maintenance view of every dangling link: same-doc AND, when a
 - `deleteFootnote` — Phase B: remove a footnote from the doc store. Undoable (pushUndo). Deleting a REFERENCED footnote
 - `showFootnotesReport` — Phase B: the Footnotes manager. A File-menu report (the Broken-links family), built on the shared
 - `openCitePicker` — Phase C: the "cite an existing footnote" picker — a P2 front door for reuse from the @ menu. Lists
@@ -1029,7 +1029,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `refileNodeTo`
 - `TP_INDENT` — Render a treeRows() result into `listEl` (role="tree"). The reusable DOM half of the
 - `renderTreeRows`
-- `buildTreePicker` — Modal point-TREE picker (supersedes the old flat list): a search box over the
+- `buildTreePicker` — Modal point-TREE picker: a search box over the
 - `selectionRoots` — UXP-133: the top-most selected subtrees — drop any selected node that has a selected ANCESTOR,
 - `refileNodesTo` — UXP-133: move several subtrees to one target in a single undo/render/toast. Skips a target that
 - `openBulkRefileDialog` — UXP-133: the bulk refile picker — the same tree navigator as single refile, excluding all
@@ -1045,9 +1045,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `captureDue`
 - `inboxAt` — Slot N's node (or null). Prunes a stale id (point deleted) lazily on read.
 - `resolveInbox`
-- `captureDestSlotId` — #1517: the ONE answer to "where does a capture land right now". The chip that NAMES the
+- `captureDestSlotId` — The ONE answer to "where does a capture land right now", shared by the chip that NAMES the
 - `captureDest` — The live reader both surfaces share. Returns `root` for the top level, never null.
-- `captureDestSay` — P4/P3: changing the target changes WHERE YOUR NEXT CAPTURE GOES, and the chord did it in silence
+- `captureDestSay` — P4/P3: changing the target changes WHERE YOUR NEXT CAPTURE GOES, so it is announced. Pure; `label` is the crumb, already resolved.
 - `inboxSlotOf`
 - `normalizeInboxSlots` — #1582: the ONE canonical form of the slot list, shared by every reader and writer. Slot N is
 - `inboxSlotsFromHead` — The OPML head's slot list, as fromOpml reads it. A file from before multi-inbox carries a single
@@ -1058,9 +1058,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `captureOpen` — Capture lives in a TOOLBAR STRIP (like the agenda), not a modal — you can insert without
 - `captureManage`
 - `openCaptureDialog` — Open (or re-target) the strip for `slot` (default: first non-empty slot, else 1). If a slot
-- `stripChordPasses` — #1515: ONE way back out of a toolbar strip. All THREE strips -- capture, journal, chronicle --
+- `stripChordPasses` — #1519: which keys a transient strip's input lets THROUGH to the global handler. A plain key in
 - `stripKeyEscapes` — The live reader: `typed` is stamped on the element by each strip's `input` listener, so a
-- `stripExitPlan`
+- `stripExitPlan` — #1515: ONE way back out of a toolbar strip, shared by capture, journal and chronicle. Each
 - `stripReturnFocus`
 - `captureReturnId`
 - `closeCapture`
@@ -1092,10 +1092,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `findOrCreateNamedHome` — Shared "dated log" home resolver (product-identity §8a substrate): a user-designated target
 - `findOrCreateJournalHome`
 - `resolveRollLogHome` — The roll-log home (#918). Same substrate as the journal: an explicit target or a top-level
-- `ROLL_LOG_HOME` — UXP-245: the roll-log home IF one exists — this never creates it. resolveRollLogHome does the
+- `ROLL_LOG_HOME` — The point that holds logged results. ROLL_LOG_HOME is what new homes are named; _LEGACY is the
 - `ROLL_LOG_HOME_LEGACY`
-- `rollLogHome`
-- `rollLogToggleMessage` — UXP-245: what toggling roll logging says. The old copy always promised "your Rolls log" — a
+- `rollLogHome` — UXP-245: the roll-log home IF one exists; this never creates it. resolveRollLogHome does the
+- `rollLogToggleMessage` — UXP-245: what toggling roll logging says. Before the first roll the log does not exist, and
 - `rollLogFirstEntryMessage` — UXP-245: the ONE confirmation a session gives that a roll was recorded, fired on the first logged
 - `rollLogEntry` — Pure: one log line, `HH:MM · <source> → <result>`. The source (the pill's expr / def / name) is
 - `logRoll` — #918: append ONE roll's result to the roll-log home when logging is on. This is the single
@@ -1146,7 +1146,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `queryReduce` — {roll: <search-query>} — pick ONE random point matching the query, returned as its title
 - `_qrMemo` — The live-document door to queryReduce for expandAggExpr's pills. A doc-wide reducer walks every
 - `queryReduceMemo`
-- `queryCountIn` — count("query") — the original cardinality form, now a thin delegate to the general reducer.
+- `queryCountIn` — count("query"): the cardinality form, a thin delegate to the general reducer.
 - `_qrfMemo` — 4c (cross-document-direction.md): the FOLDER-scoped reducer behind {= sum("query", prop,
 - `queryReduceFolder`
 - `_qpfMemo` — 4c: folder-scoped query ROWS — queryRows run over every doc in the reading set (own live,
@@ -1236,7 +1236,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `_editStampCarry` — #1596: the text a point's edit is judged against once the command browser has taken focus from it
 - `builderOwnText` — #1596: the point's text without the trigger run the open command browser holds, or null when the
 - `exitEdit`
-- `isComputedNode` — #801 (agent-review, UXP-194): repaint visible points whose DISPLAY depends on
+- `isComputedNode` — #801 (UXP-194): repaint visible points whose DISPLAY depends on
 - `repaintComputedDependents`
 - `caretFromPoint`
 
@@ -1327,7 +1327,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `selectedNodes` — Bulk edit a multi-selection the same way the bullet popup edits one point: the
 - `applyTodoCycleToNodes` — LEAN FLOOR: apply a to-do text-mutator (cycleTodoState / cycleTodoPriority) to every node in a list,
 - `bulkCycleTodo` — The keyboard bulk verb: cycle every SELECTED point's to-do state (or priority) with no picker/modal —
-- `addTagToText` — #1285: bulk-tag-by-search — the migration on-ramp (Jules: "a bulk-tag-by-search is the difference
+- `addTagToText` — #1285: bulk-tag-by-search, the migration on-ramp. #1265 gets imported text IN; this makes it QUERYABLE without
 - `bulkAddTag`
 - `openBulkTagDialog`
 - `showSelTypeMenu` — A compact "turn into" menu for the selection — the same type-switcher row the
@@ -1362,7 +1362,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `insertDistAsPoints`
 - `openDistributionPanel`
 - `AUDIT_ICON`
-- `openPillAudit` — #1284 "explain this number": the read-only audit for a child-rollup math pill (panel: "trust the
+- `openPillAudit` — #1284 "explain this number": the read-only audit for a child-rollup math pill. Shows the formula and result, every row that contributed with its value, and LOUD
 - `toggleSpoilersOf` — Toggle every spoiler block rendered under a node — the keyboard twin of clicking one. A
 - `showBulletPopup`
 - `scheduleBpopHide`
@@ -1383,7 +1383,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `slashFooterHTML` — Footer content for the / and @ menus: a one-line description plus, when the
 - `renderSlashMenu`
 - `positionSlashMenu`
-- `leanSlashTip` — LEAN MODE: the / @ menu renders nothing, but a fully-blind menu is a trap (panel review, 5/6 lenses:
+- `leanSlashTip` — LEAN MODE: the / @ menu renders nothing, but a fully-blind menu is a trap (
 - `_leanSlashSaid` — #1660: what the tip last spoke. slashState is rebuilt every keystroke, so this lives outside it and
 - `renderLeanSlashTip`
 - `placeAtCaret` — shared caret-anchored placement for a fixed-position element (menu + lean tip use it)
@@ -1402,7 +1402,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `sizePickerConfirm`
 - `closeSizePicker`
 - `focusNewBase` — Land focus in a freshly-created base's HEADER cell (#441; #922 header half). focusNode()
-- `createBaseAt` — Create a base (interactive grid) from /base — NON-DESTRUCTIVELY. This fixes the
+- `createBaseAt` — Create a base (interactive grid) from /base, NON-DESTRUCTIVELY.
 - `promoteStaticTable` — "Convert to base" on a static table (§6 promote). Splits the point around the table
 - `baseToStaticText` — IA-1 (product-identity §3b, freedom of form): the inverse of "Convert table to base".
 - `baseExportText` — #1708: what a base exports as. An authored base's text IS its table; a query base's text is empty
@@ -1457,11 +1457,11 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## the shared dialog shell (UXP-247)
 
-- `dialogReturnTarget` — The ONE place a dialog's shell lives. Every part of this was copy-pasted across 22 dialogs, and
+- `dialogReturnTarget` — The ONE place a dialog's shell lives, so a shell fix (drafts, cancel, focus) reaches every
 - `openDialogShell`
 - `openInsertDialog`
 - `closeIo`
-- `focusReturnTarget` — #1723: a point's focus handler enters edit and rebuilds its HTML, so a plain focus() left the caret
+- `focusReturnTarget` — #1723: a point's focus handler enters edit and rebuilds its HTML, so a plain focus() would leave the caret
 - `liveReturnTarget` — #1705: the element a dialog captured on open is stale by the time a COMMIT closes it, because the
 - `returnTwin` — The DOM half: a point by its data-id, a base control by the stable key refreshTable already uses.
 - `closeBuilderWindow` — Close the builder window after a nested dialog submits. Clears builder state,
@@ -1503,7 +1503,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `condParts` — Parse a conditional brace body `COND : THEN [| ELSE]` (Ink-style conditional
 - `splitCondTop` — splitCondTop(str, sep) — splitTopLevel plus QUOTE awareness, for the conditional only. #1363.
 - `condAttempt` — condAttempt(body) — TRUE when a body reads as an attempted TEST that condParts refused.
-- `condAttemptReason` — condAttemptReason(body) — the P4 half of condAttempt: name the fix, not just the miss (the house
+- `condAttemptReason` — condAttemptReason(body): the P4 half of condAttempt. Name the fix, not just the miss.
 - `MARKER_KEYWORDS` — unresolvedRefs(result) / unresolvedNote(...) — the SAME courtesy #1361 gave a conditional, for a
 - `unresolvedRefs`
 - `unresolvedNote` — `verb` is the pill's own re-run word (re-generate / re-roll / draw again), so the advice matches
@@ -1515,7 +1515,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `IRREGULAR_PLURALS` — Common-irregulars dictionaries for the word-shaping heuristics. Curated and CLOSED:
 - `IRREGULAR_PAST`
 - `irregularLookup`
-- `F_TO_VES` — English pluralizer: common irregulars first (the recorded A1 deferral, closed via the
+- `F_TO_VES` — English pluralizer: common irregulars first, then the regular heuristic. Order matters below: sibilant → +es;
 - `pluralize`
 - `pastTense` — English past tense: common irregulars first (same pass), then the regular heuristic:
 - `possessive` — Possessive (AP style; documented heuristic like pluralize): a word ending in s takes a
@@ -1533,7 +1533,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 ## hierarchical / property items (A6)
 
 - `fieldParts` — `{base.field}` reads a *field* of a picked item: with `weapon: sword | axe` and
-- `fieldModParts` — Field-then-modifier chain (#545, the A6 phase-2 half that shipped): {w.damage.cap} — a
+- `fieldModParts` — Field-then-modifier chain (#545): {w.damage.cap}, a
 - `dottedVarParts` — Detect a LONG dotted reference (≥3 identifier segments, e.g. a prefixed variable-base
 - `resolveDottedVar` — Resolve a long dotted reference against the vars map: the LONGEST dotted prefix (≥2
 - `resolveField` — Resolve a base.field read to its expanded string, or null when undefined (A6). The
@@ -1543,7 +1543,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `SEQ_MODES` — A {mode: a | b | c} brace whose leading `mode` keyword gives it MEMORY: a
 - `DECK_SEARCH_RE`
 - `seqParts` — Parse a {mode: a | b | c} body → {mode, items, count} or null. The FIRST top-level `:`
-- `deckSearchHint` — #1659: a deck whose whole list is ONE search ({shuffle 3: #history}) used to become a one-card deck
+- `deckSearchHint` — A deck whose whole list is ONE search ({shuffle 3: #history}) would deal the literal word
 - `shuffledIndices` — A fresh shuffled [0..n-1] (Fisher–Yates; routes through Math.random so tests can seed it). `rng`
 - `nextSeqIndex` — Advance a sequence record's state and return the index of the item to emit, or
 - `advanceSeq` — Advance a sequence and return its emitted text — the chosen item expanded
@@ -1632,7 +1632,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## UXP-249: the tap-floor guard
 
-- `tapFloorCandidates` — UXP-248 fixed nine controls under the 24px floor and pinned those nine BY NAME. Nothing stopped
+- `tapFloorCandidates` — Catches a NEW control under the 24px floor (UXP-248 fixed nine by name). The floor is properly checkable only by hit-testing the running app (the guardrail lets
 - `clampPositions` — Fit a position map inside [margin, dim-margin], PRESERVING the layout's shape: one scale for
 
 ## timeline (#516: recognition-by-time)
@@ -1713,7 +1713,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `parseVarDecl` — Typed variable declaration: {name := expr} → { name, expr } (or null). The `:=`
 - `varDeclIsPick` — Classify a typed declaration's RHS: a PICK (frozen text value) or a FORMULA (live math).
 - `_VAR_PROBE`
-- `varDeclKind` — #952: a declaration's RHS is one of THREE kinds now, not two. The estimate case has to be named,
+- `varDeclKind` — A declaration's RHS is one of THREE kinds: dist, pick or formula (#952). The estimate case has to
 - `varDistDraw` — The draw behind a distribution variable. Correlation is not a mechanism built here — it falls out
 - `varDistHeadline` — "mean (p5 – p95)" for a distribution variable, or null when it will not sample. The SAME
 - `promoteBraceBody` — Promotion is one of the two places a {roll:} resolves (the other is rerollGrammar), and it is
@@ -1721,9 +1721,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `_promotedLit` — Scan all top-level {…} in node.text and promote each valid one. Outer braces
 - `promoteInlineShorthand`
 - `nameSetSignature` — #1357: the set of NAMES in a { name: value } map, as a comparable string. Only the names
-- `pendingBraceMessage` — #1357: how many points were waiting on the value this edit just supplied. P4 — the promotion
+- `pendingBraceMessage` — How many points were waiting on the value this edit just supplied (#1357). P4: the promotion
 - `offSearchMessage` — #1375: the point you just edited no longer matches the search it is listed under. Said, not acted
-- `retryPendingBraces` — #1357: promotion is ONE-SHOT. A `{…}` whose names were not resolvable when its point was
+- `retryPendingBraces` — Re-promote braces that were waiting on a value this edit just supplied (#1357). Promotion is
 - `promoteCellShorthand` — Promote {…} shorthand inside ONE base cell string. The promoteInlineShorthand walk,
 - `promoteLoadedShorthand` — Promote {…} shorthand across a whole loaded document. The edit-commit path
 - `invalidDateFeedbackSummary` — Adoption can encounter several malformed date forms at once. Keep the individual
@@ -1732,7 +1732,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `foldedOffsetFor` — The inverse: translate an offset captured against the UNFOLDED edit buffer into
 - `_unfoldData` — While a node is in edit mode its text transiently holds {…} grammar source in
 - `artifactTokenRe` — Entering edit mode: rewrite each inline-able token in node.text to its {…} source
-- `unfoldTokensIn` — #1467: the STRING half of unfolding -- tokens back to the shorthand the user typed -- with no
+- `unfoldTokensIn` — The STRING half of unfolding -- tokens back to the shorthand the user typed -- with no
 - `unfoldArtifacts`
 - `applyRefold` — Restore each untouched unfolded {sh} in `text` back to its token (pure helper).
 - `refoldArtifacts` — Leaving edit mode: fold untouched {…} back to their original tokens (frozen state
@@ -1789,7 +1789,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `noiseSnap` — #1694: float noise is snapped where it is MADE, relative to the operands that made it, never by
 - `snappedSum`
 - `formatMathResult`
-- `formatCellValue` — #1694: the value a table formula WRITES into node.text. formatMathResult's 8 s.f. is a display
+- `formatCellValue` — The value a table formula WRITES into node.text (#1694). formatMathResult's 8 s.f. is a display
 - `groupThousands` — #946: DISPLAY-only number formatting — thousands separators by default, plus an optional
 - `formatNumDisplay`
 - `parseNumFmt` — Pure: build a lean fmt record from the math dialog's three text fields (or null when all blank),
@@ -1820,7 +1820,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `_distSampleStack` — Sample an AST node → a length-n array. Distributions zip element-wise under
 - `sampleUncAst`
 - `sampleUncertain` — THE public sampler: an uncertain expression → a length-n sample array, or null
-- `quantileSorted` — #1101: the quantile lived unexposed inside distSummary, which computed p5/p50/p95 and threw the
+- `quantileSorted` — Quantile interpolation over an ALREADY-SORTED finite array, `f` a fraction (0..1) (#1101).
 - `distQuantile`
 - `distChanceOver` — The share of the distribution strictly above / below a threshold, as a PERCENTAGE (0..100) —
 - `distChanceUnder`
@@ -1848,7 +1848,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `distSummary` — {mean, p5, p50, p95} of a sample array (non-finite values dropped), or null.
 - `sparkline` — A pure-string unicode histogram of a sample array (the export-safe inline viz).
 - `estNumFmt` — Shared number formatter (concise, finite-safe) so the pill, preview and export
-- `distHeadline` — The `mean (p5 – p95)` headline, in ONE place. Eight call sites used to build this string by hand,
+- `distHeadline` — The `mean (p5 – p95)` headline, in ONE place, so a format threads through every caller at once.
 - `formatDist` — "mean (p5 – p95) ▁▂▄▆█…" — the frozen headline display. Pure + export-safe.
 - `usesDistVar` — Sniff a {…} body that should promote to an estimate pill: an uncertain
 - `estParts`
@@ -1860,7 +1860,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `rerollEst` — Re-sample an estimate in place (click handler): a fresh seed, new draws.
 - `editEst` — Open the editor for an existing estimate; on submit, replace its expression.
 - `pruneEst` — Drop estimate records whose [[est:KEY]] token no longer appears in the text.
-- `renderMathPill` — #1181: `opts.preview` renders the pill for a DIALOG PREVIEW rather than for the document. A preview
+- `renderMathPill` — Render a math pill. `opts.preview` renders it for a DIALOG PREVIEW rather than for the document
 - `varKey`
 - `renderVarPill`
 - `pruneVars`
@@ -1892,7 +1892,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `editSeq`
 - `MATH_CHIPS` — Math chips: constants + operators that are tedious to type, plus the most
 - `REDUCER_CHIPS` — #1281 residual: the rollup reducers as click chips, so a total is built without typing a function
-- `DATE_CHIPS` — #1323: date computation had no visible door — computing a date ("30 days from today", "days until the
+- `DATE_CHIPS` — Clickable chips give date math ("30 days from today", "days until the deadline") the same front door
 - `propKeyChips` — #1281 residual: the document's own property keys as chips, so a key is PICKED, never typed — the last
 - `openMathDialog`
 - `openColFmtDialog` — ε: the base-column twin of the math pill's number format. The same three fields
@@ -1905,20 +1905,20 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `VAR_NAME_RE` — Validate an identifier: a-z, 0-9, underscore, must start with a letter/underscore.
 - `VAR_CHIPS` — Chips that insert common values/expressions into the variable dialog.
 - `openVarDialog`
-- `varEditLabel` — #1403: ONE name for one door. The bullet-menu row, the dialog it opens and the pill's own pencil
+- `varEditLabel` — ONE name for one door (#1403): the bullet-menu row, the dialog it opens and the pill's own pencil
 - `editVar`
 - `rerollPickVar` — Re-roll a random-pick variable from its declaration pill: re-expand the stored
 - `rerollDistVar` — #952: re-seed a DISTRIBUTION variable in place. The gesture is the existing one (body-click
 - `announce` — Write a short message into the polite live region so screen readers hear
 - `overlayCountMessage` — UXP-241: which of an overlay's two rendered strings is the honest thing to announce. The graph
 - `announceOverlayCount` — Read the RENDERED strings back rather than recomputing the count, so the announcement can never
-- `roveIndex` — UXP-240: where a roving-tabindex group's focus goes for a navigation key. This file already grew
-- `roveTo` — Swap the group's single tab stop onto `to` and focus it. The other five groups each wrote this
+- `roveIndex` — UXP-240: where a roving-tabindex group's focus goes for a navigation key. Shared by the graph
+- `roveTo` — Swap the group's single tab stop onto `to` and focus it. Both overlays share it.
 - `hideSlashMenu`
 
 ## link picker ([[ trigger)
 
-- `lpMenu` — Always on (UXP-4: a built capability with no front door is non-conformant; the
+- `lpMenu` — Always on (UXP-4: a built capability with no front door is non-conformant).
 - `lpState`
 - `isLpMenuOpen`
 - `hideLinkMenu`
@@ -2009,9 +2009,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `rerollDice`
 - `editDice` — Open the editor for an existing dice token; on submit, replace its formula
 - `PRUNABLE_SIDECARS` — Drop every sidecar record whose inline token no longer appears in node.text — the
-- `pruneArtifacts` — #1507: returns what it DROPPED, `{sidecar: [record,…]}` or null. This is the one place in the app
+- `pruneArtifacts` — Returns what it DROPPED, `{sidecar: [record,…]}` or null. This is the one place in the app that
 - `restoreArtifacts` — Put records back, skipping any key the point already carries. The caller prunes straight after, so
-- `mergeDropped` — #1571: union two `dropped` maps by record key, per sidecar kind. The prune that runs INSIDE
+- `mergeDropped` — Union two `dropped` maps by record key, per sidecar kind (#1571). The prune that runs INSIDE
 - `pruneDice` — Drop dice records whose [[dice:KEY]] token no longer appears in the text.
 - `rerollMarkov` — Re-walk a markov chain in place (click handler), keeping its definition.
 - `editMarkov` — Open the editor for an existing chain; on submit, replace its def + re-walk.
@@ -2023,17 +2023,17 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `splitForSibling` — Pure core (UXP-60): split `text` at `offset` for an Enter-keystroke sibling.
 - `inFence` — Pure (issue #405): would a split at `offset` break a fenced code block of `text`?
 - `mergeUpText` — Pure core (UXP-68): merge `body` (the prefix-stripped trailing point) onto the end of
-- `mergeBodyText` — #818 (agent-review, UXP-199): the body a merge carries up — the marker/keyword prefix
+- `mergeBodyText` — The body a merge carries up (#818): the marker/keyword prefix
 - `ARTIFACT_SIDECARS` — Token-keyed sidecars (the 8 with prune functions). Cloned whole onto a split's new
 - `cloneArtifactSidecars`
 - `mergeArtifactSidecars` — Merge counterpart (UXP-68): append a merged-away point's sidecar records onto the
-- `POINT_CONTENT_FIELDS` — #1580: is this point a placeholder, or did a reader put something in it? ONE answer, shared by
+- `POINT_CONTENT_FIELDS` — Is this point a placeholder, or did a reader put something in it? ONE answer (#1580), shared by
 - `pointHasOwnContent` — A field holds something when toOpml would write it: non-blank text, an array with a non-null entry
 - `isEmptyPoint` — Empty means no own content and no children: the shape of a fresh mkNode and of the point render mints.
 - `insertSiblingAfter`
 - `mergeUpInto` — UXP-68: Backspace at offset 0 of a non-empty point merges it UP into the previous
-- `caretOffsetIfEditing` — #814 (agent-review, UXP-207): a structural op on the point being edited preserves the
-- `canShiftPoint` — #1589: can point `id` move sideways? right = indent (needs a previous sibling), left = outdent
+- `caretOffsetIfEditing` — A structural op on the point being edited preserves the caret (#814): focusNode alone
+- `canShiftPoint` — Can point `id` move sideways (#1589)? right = indent (needs a previous sibling), left = outdent
 - `indentNode`
 - `outdentNode`
 - `deleteNode`
@@ -2046,7 +2046,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `toggleFold`
 - `collapseToLevel` — Collapse the whole (current viewport) outline so only its first `n` levels show.
 - `expandAll` — Expand every node in the current viewport (show all levels).
-- `focusNode` — #803 (agent-review, UXP-200): focus lands SYNCHRONOUSLY when the row already exists in
+- `focusNode` — Focus a point's row; focus lands SYNCHRONOUSLY when the row already exists in the DOM
 - `_focusNodeGo`
 - `focusNodeAtOffset` — Like focusNode but lands the caret at a logical character `offset` (unfolded
 
@@ -2055,7 +2055,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `lineH`
 - `insertLineBreak` — Shift+Enter: add a newline inside the same point (multi-line content).
 - `caretScrollDelta` — How far to scroll so the caret is visible, in pixels to ADD to the scroll position; 0 when it is
-- `nearestPointToClick` — #1210: a click on the empty canvas — below the last point, or in the wide margins of a short
+- `nearestPointToClick` — Every outliner routes such a click to a point: below all points → the last; above → the first;
 - `caretRectIn` — The caret's rect, or the element's as a fallback — a collapsed range yields no rects on an empty
 - `keepCaretInView` — Bring the caret back into view, but only if it has left it. Called when the user WORKS (types or
 - `CARET_KEEP_MARGIN`
@@ -2075,7 +2075,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `isDescOf`
 - `clearDropVisuals`
 - `clearAllDrag`
-- `attachBulletMenuGestures` — #1343: the bullet's "usual operations" — click zooms into the point (a paragraph folds instead), Enter/Space
+- `attachBulletMenuGestures` — The bullet's "usual operations" (#1343): click zooms into the point (a paragraph folds instead), Enter/Space
 - `attachDragHandlers`
 - `attachBulletTouchGestures` — Touch gestures on a bullet (HTML5 drag never fires on touch, so this is the touch
 - `performDrop`
@@ -2123,7 +2123,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `saveRoute` — #1583: what Save does right now, by capability. A bound file writes back in place with no picker,
 - `currentSaveRoute`
 - `OPML_TYPE`
-- `PICKER_REFUSAL_MS` — #1112: did the picker get REFUSED, or did the user cancel it? The two are indistinguishable by
+- `PICKER_REFUSAL_MS` — Did the picker get REFUSED, or did the user cancel it (#1112)? The two are indistinguishable by
 - `pickerOutcome`
 - `_pickerInFlight` — Run a picker and classify its failure. Returns { ok, value, outcome } -- outcome is null on
 - `runPicker`
@@ -2140,10 +2140,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## workspace folder (connect · persist · reconnect)
 
-- `hasWorkspace` — Phase 1, step 3 (guidance/roadmap.md): a durable on-disk backing folder — the
+- `hasWorkspace` — A durable on-disk backing folder for the multi-doc workspace. Connecting a folder writes the current
 - `workspaceDir`
 - `pendingDir`
-- `docViewState` — Per-doc view state (idea 5): switching between folder docs used to drop you at root, fully
+- `docViewState` — Per-doc view state: switching between folder docs would otherwise drop you at root with the
 - `captureDocView`
 - `workspaceFile`
 - `workspaceIndex`
@@ -2159,7 +2159,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `WORKSPACE_KEY`
 - `OPEN_TABS_KEY`
 - `LASTFILE_KEY`
-- `saveLastFileHandle` — UXP-127: persist the last single-file handle so a returning session can reopen the same disk
+- `saveLastFileHandle` — Persist the last single-file handle so a returning session can reopen the same disk
 - `clearLastFileHandle`
 
 ## document tabs (over the workspace switcher)
@@ -2174,7 +2174,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `firstLineTitle` — Pure: the document's title — its first point's display text, first line, markdown
 - `workspaceFileName` — Pure: the .opml filename to create in the connected folder. Mirrors saveAsFile's
 - `uniqueWorkspaceName` — Pure: a collision-safe filename within the folder (brief #5b). `existing` is the set of
-- `docIsBlank` — Pure (#839): is the document effectively blank — nothing a user would miss if it were
+- `docIsBlank` — calendar, units or footnotes set up before the first point are not discarded either, while mkRoot's
 - `connectWriteDecision` — Pure (#839): what should connect do about the filename it derived for the current doc?
 - `workspaceDocList` — Pure: shape a raw directory listing into the document list — keep only '.opml' files
 
@@ -2199,7 +2199,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `renderDocTabs` — Render the document-tabs strip. Shown ONLY with a connected workspace (gated on
 - `openDocTab` — Open a document into a tab. switchWorkspaceDoc does the swap AND registers the tab +
 - `closeDocTab` — Close a tab from the strip. If it's the active doc, switch to the neighbor first
-- `focusDocTab` — #1514: put focus somewhere real after a keyboard close. It fell to <body> -- the closed tab's own
+- `focusDocTab` — Put focus somewhere real after a keyboard close (#1514): left on <body>, the next arrow key has
 - `cycleDocTab` — Cycle to the next/prev open tab (Ctrl/Cmd+Shift+] / [). No-op with <2 tabs.
 - `gotoDocTab` — Jump straight to the Nth open tab, 1-based (Alt/Option+1..9). No-op if there is no such
 - `connectWorkspace` — Connect (user gesture): pick a folder, write the doc into it once via the existing OPML
@@ -2270,24 +2270,24 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `mdNoteLineOut`
 - `mdNoteLineIn` — Strips the escape only where mdNoteLineOut would have added it, so a foreign file's own escapes stay.
 - `toMarkdown` — Markdown export: a nested bullet list mirroring the outline, 2 spaces per level.
-- `markdownToPoints` — #1265 v1: parse Markdown into an array of top-level point nodes. THE INVERSE of toMarkdown. Headings
-- `resolveWikilinks` — #1265 PR 2: resolve Obsidian-style [[wikilinks]] against a name->id map (names lowercased). A plain
+- `markdownToPoints` — Parse Markdown into an array of top-level point nodes (#1265). THE INVERSE of toMarkdown. Headings
+- `resolveWikilinks` — Resolve Obsidian-style [[wikilinks]] against a name->id map (names lowercased, #1265). A plain
 
 ## #1296: spreadsheet paste → points with tagged number properties
 
 - `importCellValue` — Normalize a decoded cell value while preserving literal quotes.
 - `importKeyName` — A header cell → a property key the engine can reference (evalMath idents are [a-z0-9_], and
-- `importSplitRows` — #1700: read delimited text into rows, RFC 4180 style. A cell that OPENS with a quote may hold the
+- `importSplitRows` — Read delimited text into rows, RFC 4180 style (#1700). A cell that OPENS with a quote may hold the
 - `importSplitRow` — One delimited line (the first row of it).
 - `sniffDelimited` — Does this text look like a delimited table? Returns the delimiter ('\t' or ',') or null. Strict on
 - `tableToPoints` — Parse a delimited table into ONE heading subtree: row 1 is the header (its columns name the props),
 
 ## #1310: CSV export, the OUT-seam mirror of the spreadsheet paste (#1296)
 
-- `csvCell` — Panel re-run: Yuki's accountant and Diane want a grid, not the read-only HTML page. A section of
+- `csvCell` — A section of
 - `rowsToCsv`
 - `sectionToCsvRows` — A point's child rows → [headerRow, ...dataRows], or null when there is no table to export (fewer than
-- `markdownVaultToPoints` — #1265 PR 2: import a set of Markdown files (a "vault") into ONE document. Each file becomes a
+- `markdownVaultToPoints` — Import a set of Markdown files (a "vault") into ONE document (#1265). Each file becomes a
 
 ## #1265: BibTeX (.bib) → citations in the document footnote store
 
@@ -2305,14 +2305,14 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## #1282: read-only shareable web page — the OUT seam (mirror of Markdown import, the IN seam)
 
-- `checkVerdictHtml` — Panel #3/#4, 3-4 of 7, a dealbreaker for two. The existing HTML export packs the whole app and
+- `checkVerdictHtml` — The self-contained HTML export packs the whole app and
 - `nodeToReadonlyHtml`
 - `readonlyDocTitle` — A page title: the first heading point's cleaned text, else a neutral fallback (there is no doc-name
 - `RO_EXPORT_CSS`
 - `docToReadonlyHtml`
 - `toPlainText` — Plain-text export: tab-indented hierarchy, markdown emphasis stripped.
 - `downloadText` — `nameOverride` (without extension) lets a partial export (a point / selection) name
-- `exportedNote` — P4: every export reports success, like the self-contained HTML export already does.
+- `exportedNote` — P4: every export reports success, like the self-contained HTML export.
 - `exportMarkdown`
 - `exportPlainText`
 - `exportReadonlyHtml` — #1282: the read-only shareable page. Frozen like the .md/.txt exports (values, not the live app), so
