@@ -1346,8 +1346,10 @@ test('#1452 every concept-guide example renders, once its context exists', { ski
       const dists = [
         ...[...syn.matchAll(/\b(?:percentile|chanceover|chanceunder)\s*\(\s*([A-Za-z_]\w*)/g)].map(m => m[1]),
         // a BARE brace doing arithmetic ({cost * 2}) is only meaningful for an UNCERTAIN value —
-        // a plain number needs {= cost * 2}. So the shape itself names the kind.
-        ...[...syn.matchAll(/\{\s*([A-Za-z_]\w*)\s*[*/+-]/g)].map(m => m[1]),
+        // a plain number needs {= cost * 2}. So the shape itself names the kind. Unless the brace
+        // holds a DIE: {str+1d20} is a roll with a modifier first (G1), and its name is a number.
+        ...[...syn.matchAll(/\{\s*([A-Za-z_]\w*)\s*[*/+-][^{}]*\}/g)]
+          .filter(m => !/(?<![\w.])\d*d(?:\d+|[fF])/.test(m[0])).map(m => m[1]),
       ];
       // #tags an example rolls or searches over need points that actually carry them
       const tags = [...new Set([...syn.matchAll(/#([A-Za-z][\w-]*)/g)].map(m => m[1]))];
