@@ -73,15 +73,15 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `mkNode`
 - `inheritedType` — type that a new Enter-sibling should inherit
 - `BLOCK_PREFIX_MAP` — Block types that store their markdown prefix in node.text
-- `textBlockPrefix` — #1463: which block prefix the TEXT actually carries, longest first. applyBlockCmd used to read the
+- `textBlockPrefix` — Which block prefix the TEXT actually carries, longest first (#1463). node.type is a DERIVED HINT
 - `deriveTypeFromText`
 - `rederiveFromText` — Re-derive BOTH derived hints (type AND checked) from node.text, the single source of truth.
 - `textForDisplay` — Text shown in rendered (non-edit) view — block prefix stripped. Also strips a
 - `LINK_RESOLVE_DEPTH` — Render `[[…]]` link tokens in a title to legible PLAIN TEXT for the no-pill,
 - `LINK_HIDDEN_TEXT`
-- `linkText` — #1528: `homeDocId` is the document the STRING came from, and it decides what a BARE `[[#id]]`
-- `mdLinkOut` — #1111: the markdown form a resolved link takes in an exported .md.
-- `CAPTION_TAG_RE` — #943: strip hashtag tokens from a title/snippet shown as a link CAPTION or backlink row.
+- `linkText` — `homeDocId` is the document the STRING came from, and it decides what a BARE `[[#id]]`
+- `mdLinkOut` — The markdown form a resolved link takes in an exported .md (#1111).
+- `CAPTION_TAG_RE` — Strip hashtag tokens from a title/snippet shown as a link CAPTION or backlink row (#943).
 - `stripCaptionTags`
 - `displayTitle` — Title for a no-pill display sink: textForDisplay (prefixes/markers stripped) with
 - `ART_SNIFF` — A point's text as it READS on screen — markdown, pill, and {…} syntax resolved
@@ -100,7 +100,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## Sequences: user-definable state sets
 
-- `DEFAULT_SEQUENCE` — UXP-158: WAITING is now a structural HELD state (heldFrom..doneFrom), not a hardcoded string in
+- `DEFAULT_SEQUENCE` — WAITING is a structural HELD state (heldFrom..doneFrom), not a hardcoded string in
 - `SEQ_STATE_RE`
 - `parseSequence` — "TODO NEXT | DONE" → { states, doneFrom, heldFrom } or null. UXP-158: an OPTIONAL middle band
 - `SEQ_NAME_RE` — seqDeclParts(body) — sniff a typed sequence DECLARATION: {seq Flow: BACKLOG DOING | SHIPPED}.
@@ -125,14 +125,14 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `calBaseItems` — calBaseItems(model, dateBy, lastRow) — the calendar view's pure item model
 - `baseInlineView` — baseInlineView(collapsed, baseRows, totalDataRows, isZoomed) — the pure decision for
 - `keywordIsDone` — Done-ness, generalized: the keyword sits at-or-right-of its sequence's done split.
-- `keywordIsHeld` — UXP-158: held-ness (blocked), generalized: the keyword sits in the [heldFrom, doneFrom) band. A
+- `keywordIsHeld` — Held-ness (blocked), generalized: the keyword sits in the [heldFrom, doneFrom) band (UXP-158). A
 - `_statesCacheVer` — Every recognized state keyword (default + declared), uppercase. Cached on
 - `knownStates`
 - `LEAD_WORD_RE` — Leading #STATUS word candidate (`#TODO`, `#NEXT`, etc.); only a member of
 - `parseTodo` — Split a node's text into { keyword, priority, body }. No keyword → keyword '',
 - `formatTodo` — Re-serialize a parsed todo to `#keyword [#P] body`, trimming cleanly when the
 - `collapseDoubledKeyword` — #947: collapse a leading RUN of ≥2 state keywords to the canonical single-keyword form
-- `collapseTaskKeywordCollision` — agent-review: the app's OTHER to-do dialect collision — a TASK-MARKER continuation prefix
+- `collapseTaskKeywordCollision` — The app's OTHER to-do dialect collision: a TASK-MARKER continuation prefix
 - `cycleIn` — Step through an ordered cycle list with wraparound; unknown current → start.
 - `cyclePriority`
 - `cycleTodoState` — Text-level mutators the DOM calls. Clearing the keyword also drops the priority
@@ -159,7 +159,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `TASK_STRIP_ONE`
 - `isTaskFirst`
 - `toggleTaskLine` — #437: toggle the to-do marker on the line the caret is in — a plain line gains `- [ ]`, a task
-- `taskShortcutAt` — #1471: what the Ctrl/⌘+Shift+X shortcut does to `text` with the caret at `off`, and WHAT TO SAY
+- `taskShortcutAt` — What the Ctrl/⌘+Shift+X shortcut does to `text` with the caret at `off`, and WHAT TO SAY
 - `taskShortcutSay` — What each outcome is called, so both entry paths (editing, and from the cursor) say the same
 - `todoDoneFromText` — Node-level done-ness from the text: keyword wins — done iff it sits right of
 
@@ -196,10 +196,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `formatDuration` — The display half: decimal hours as h:mm, with :ss only when the value has seconds once rounded to
 - `rollupFmt` — #1666: the format a rollup pill SHOWS. A bare sum/avg/min/max over a column whose every value is
 - `propScalar` — A non-formula property value as a number: readNumber's reading (#1733), else a date-shaped value
-- `rowPropVars` — #1656 (the #1317 follow-up): the row's own properties as formula variables, so `cost: gal * ppg`
+- `rowPropVars` — The row's own properties as formula variables (#1656), so `cost: gal * ppg`
 - `childPropNumber`
 - `aggHasSkippedValues` — #809: does an aggregated property in `expr` skip a child's NON-EMPTY, non-numeric value?
-- `isAuditableAgg` — #1284 "explain this number": the audit behind a child-rollup pill (the panel's "trust the numbers").
+- `isAuditableAgg` — The "explain this number" audit behind a child-rollup pill (#1284).
 - `auditAgg`
 - `hiddenBelowScope` — #1284: the value a scope-excluded point is HIDING, as { count, sum } or null. Walks the point's
 - `auditHiddenNote` — #1284: how a hidden-value row reads. Named separately so the copy is pinnable and says the AMOUNT,
@@ -218,7 +218,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 ## action pills: {HP -= damage} → click-to-apply a mutation to a named stat
 
 - `ACTION_RE` — The generative/compute engines READ; an action pill WRITES. Unlike a declaration
-- `ACTION_PHRASE` — #1573: one sentence per operator, because they are not one operation. This was built from a
+- `ACTION_PHRASE` — One sentence per operator, because they are not one operation (#1573). A single additive
 - `actionPillDesc`
 - `parseActionPill`
 - `actionRhsValue` — The right side of an action, as a number, rolling the GENERATIVE engine when it's there so
@@ -245,7 +245,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `normalizeUnits`
 - `UNIT_DIM_BASE` — The built-in base unit of each built-in dimension (the ratio-1 anchor), so unitsToText can
 - `unitsToText` — Reconstruct editable declaration text from a resolved table (the dialog's round-trip, the
-- `convertFailKind` — #1500: WHICH of convert()'s two failures happened. convertUnits collapses them into one null,
+- `convertFailKind` — WHICH of convert()'s two failures happened (#1500). convertUnits collapses them into one null,
 - `convertUnitErrToken` — #1500: the sentinel replaceConvert leaves for an unknown unit. It keeps the `#ERR` prefix, so
 - `convertUnits` — Same-dimension multiplicative convert; null on unknown unit / dimension mismatch / non-number.
 - `splitArgsTopLevel` — Split on TOP-LEVEL commas only (commas inside nested parens stay). Pure helper for convert().
@@ -254,7 +254,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `expandAggExpr`
 - `mathPrepassErrs` — #889: did the expandAggExpr pre-pass INTRODUCE a deterministic #ERR into an expression that
 - `firstEmptyRollup` — #557: the prop name of the FIRST rollup in `expr` whose scope matched ZERO values, or null. A
-- `emptyExtremalProp` — #1449: min/max over a QUOTED SEARCH that matched nothing. expandAggExpr collapses such a reducer
+- `emptyExtremalProp` — min/max over a QUOTED SEARCH that matched nothing (#1449). expandAggExpr collapses such a reducer
 - `depthExtremalProp` — The min/max DEPTH GAP, made actionable rather than closed. `sum(cost, 2)` reaches two levels down;
 - `childrenComputePillsNotProp` — #1200: an empty rollup ({= sum(fee)} that matched no `fee` property) has two distinguishable
 - `queryReducerLeaf` — #914: a QUOTED query reducer ({= count("q")} / {= sum("q", prop)}) that is subtree-scoped (no
@@ -292,7 +292,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `nodePropVars` — The point's OWN numeric properties as a { name: number } overlay, so a bare name
 - `resolveNodeScope` — The merged { name: number } variable scope visible AT a node — the ONE place the two
 - `_evalCheckActive` — Points whose check is being evaluated right now. A check that queries checks (count("is:failing",
-- `_evalCheckStack` — Per-pass verdict memo: a chain of N checks each counting the failing checks below it re-evaluated the
+- `_evalCheckStack` — Per-pass verdict memo: a chain of N checks each counting the failing checks below it would re-evaluate the
 - `_evalCheckCycles`
 - `evalCheck` — Evaluate a point's `check` constraint → 'pass' | 'fail' | 'error' | null.
 - `evalCheckOnce`
@@ -398,7 +398,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `continuationPrefix` — start with so the format continues (a new to-do gets its `- [ ]`, a new quote
 - `migrateTodoText` — Legacy migration: a `_type="todo"` node from before the markdown-first refactor
 - `codeNodeHTML` — Render a whole-node code block (node.type === 'code'). The text is `\`\`\`` +
-- `codeBlockSource` — #1493: the code-block reader, as a pure core, because THREE surfaces need it and only one had it.
+- `codeBlockSource` — The code-block reader, as a pure core, because THREE surfaces need it (#1493).
 - `codeBlockParts`
 - `INLINE_CTL` — #1470: the two attributes every focusable control rendered INSIDE a point carries, as ONE string
 - `needsScopedRenderContext` — Whether this row may need positional variables or document grammar. Conservatively keep
@@ -562,7 +562,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `mathErrorReason` — Classify *why* evalMath(expr, vars) returned null / non-finite, for the
 - `MATH_VARIADIC_NAMES` — #1169: the argument counts a known math function accepts. FN1/FN2/FN3 are keyed BY arity and one
 - `fnArities`
-- `fnArityProblem` — #1169: a KNOWN function called with the wrong number of values. evalMath's parser already detects
+- `fnArityProblem` — A KNOWN function called with the wrong number of values (#1169). evalMath's arity dispatch
 - `arityPhrase` — #1169: name the function and a shape that works, in the #1159 house style ("name the fix, not
 - `unknownUnitPhrase` — A human phrase for a mathErrorReason code, so the math dialog, the check dialog,
 - `mathReasonPhrase`
@@ -593,7 +593,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `exportExclusionImpact` — What a shared copy loses to those exclusions, so the person exporting learns it BEFORE they hand
 - `EX_SNIFF` — Encode newlines/tabs/CRs as numeric character references — XML attribute-value
 - `ex`
-- `MAX_OPML_DEPTH` — WAVE-3 HARD-11: max ingestion nesting. Well beyond any real document (deep outlines are a handful
+- `MAX_OPML_DEPTH` — Max ingestion nesting. Well beyond any real document (deep outlines are a handful
 - `treeDepthExceeds` — ITERATIVE depth check (a stack, so it can't itself overflow on the deep tree it's testing) — the
 - `arrAttr` — Parse an underscore-prefixed sidecar attribute as an ARRAY of records, defaulting to
 - `fromOpml`
@@ -664,7 +664,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## render
 
-- `_lastViewport` — #1573: the viewport render() last drew. Ten places assign `focusedId`, five of them real zoom
+- `_lastViewport` — The viewport render() last drew. Ten places assign `focusedId`, and render() is the one door
 - `render`
 - `_lastRenderFocusedId`
 
@@ -686,9 +686,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `winRaf`
 - `appendGhostRow`
 - `isVisible`
-- `countHiddenDone` — Pure (mobile-neophyte review, MOBILE-2): count the checked to-dos anywhere in `tree` that
+- `countHiddenDone` — Pure (MOBILE-2): count the checked to-dos anywhere in `tree` that
 - `flashHiddenIfDone` — A checked to-do is filtered out of the outline while show-done is off, so the row
-- `repeatIsDateless` — #1504: a repeat phrase with no date to anchor it is INERT. rollForwardRepeat has always known
+- `repeatIsDateless` — A repeat phrase with no date to anchor it is INERT (#1504).
 - `repeatNeedsDate`
 - `commitTodoDone` — Recurring tasks (#462): when a dated to-do carrying a `repeat` property flips to done,
 - `rollForwardRepeat`
@@ -765,7 +765,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `mtRecompute` — Re-run the table's formulas, baking computed display values into the target cells of
 - `mtCommitEpilogue` — Repaint every computed (non-focused) cell from the current model without rebuilding
 - `mtPatchCells`
-- `BASE_VIEW_KINDS` — #1383: put focus back on the SAME control after a base rebuild. refreshTable replaces the whole
+- `BASE_VIEW_KINDS` — Put focus back on the SAME control after a base rebuild (#1383). refreshTable replaces the whole
 - `BASE_CHROME_CLASSES`
 - `BASE_CARD_CLASSES`
 - `baseRefocusSelector`
@@ -791,7 +791,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 - `effectiveAlign` — exposed as explicit, keyboard-reachable panel actions) ───────────────────
 - `mtSetAlign`
-- `baseStructMessage` — #1400: what a structural base op says when it lands. Pure, so the six sentences are pinned as
+- `baseStructMessage` — What a structural base op says when it lands (#1400). Pure, so the sentences are pinned as data.
 - `COL_W_PRESETS` — #1415: the width presets, ONE home. The Column menu builds its rows from this and the message
 - `colWidthLabel`
 - `mtColLabel` — #1400: the header name a message should use for a column, or '' when it has none.
@@ -838,11 +838,11 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## base view system (BV-1)
 
-- `mtViewSwitcherHtml` — node.view = { kind: 'board', groupBy: colIdx } (absent = table view, today's
+- `mtViewSwitcherHtml` — node.view = { kind: 'board', groupBy: colIdx } (absent = table view;
 - `viewNeedHint` — #1707: what a dimmed Board/Calendar button needs, naming a door this base HAS. A query base's
 - `wireViewButtons` — Wire the view-switcher buttons (mousedown + preventDefault per the caret invariant, Enter/Space
 - `mtRefreshViewSwitcher` — #939: repaint the view-switcher strip IN PLACE so Board/Calendar enable/disable follows the
-- `statusColWarning` — #1114: WHICH half is missing, for the Board refusal. One message used to cover three different
+- `statusColWarning` — The unknown-values diagnostic for a Status column, shared by BOTH doors (#1401): Board's refusal
 - `boardBlockReason`
 - `mtSetView`
 - `mtBaseChromeHtml` — The strip(s) above a base's grid or board: the query strip (query bases) and the
@@ -884,7 +884,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `mtWireBaseChrome` — Wire the shared base chrome (query strip + view switcher + the query base's
 - `mtAddRowsCapSection` — The rows-cap section: All / 5 / 10 / 20, applied to node.baseRows (null = all).
 - `showBaseRowsMenu` — The rows-cap menu (the chrome button's pointer path). Reuses the shared
-- `showBaseSettingsMenu` — The unified whole-base settings menu (bases round 3): view + outline rows cap in
+- `showBaseSettingsMenu` — The unified whole-base settings menu: view + outline rows cap in
 - `mtColumnLabel` — Pure: the user-facing label for a base column — the header cell's text with
 - `showQColPanel` — #1707: a query base's Column menu. Its header click is the sort door, so this opens on right-click,
 - `showBaseColumnsMenu` — The bullet-menu door to per-column ops (#811): list the base's columns; picking
@@ -894,12 +894,12 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `buildBoardWidget` — The board view (BV-1): lanes are the owning sequence's states in declared order,
 - `buildCardsWidget` — The cards view (BV-2): a reading view. Every data row is a card in a responsive
 - `mtWireCardOps` — #955: the card-level structure ops for the gallery — reorder, add, delete. Every one is a DOOR
-- `showGalleryCardMenu` — The card's own menu. Driving showed why this is not showColPanel: handed a rowIdx it opens with
+- `showGalleryCardMenu` — The card's own menu: a card is a row, so its menu is the row ops and nothing else (showColPanel,
 - `mtMoveRowTo` — Move a row to an absolute index. mtMoveRow only steps by ±1 (it is the menu's Up/Down), and a
 - `_calMonthByNode` — The calendar view (BV-3): the FR-1 date column places each row on a month grid.
 - `buildCalendarWidget`
 - `buildTableWidget`
-- `mtWireCells` — #955: the cell edit/nav layer, lifted verbatim out of buildTableWidget so a NON-TABLE view can
+- `mtWireCells` — #955: the cell edit/nav layer, shared by the table and the NON-TABLE views. It closes over only
 - `mtInitGlobal` — global gesture + keyboard handlers for table cell selection (attached once)
 - `_descCache` — Total descendant count for a node's collapse-count badge. Memoized on _varsVer (#451
 - `countDescendants`
