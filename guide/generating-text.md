@@ -565,6 +565,24 @@ The bands are `certain`, `likely`, `even`, `unlikely`, `impossible` (any capital
 number from 0 to 100 for a percentage of your own. The pill is a normal oracle: it edits back to the
 words you typed, `{oracle: likely}`; change its odds and it becomes a plain `{Yes N | No M}` pick.
 
+### Odds from your own state
+
+When the odds should follow something you track, like a chaos factor or a tension score, give the
+oracle a variable or a formula instead of a band:
+
+```
+{chaos := 5}
+{oracle: {= 25 + chaos*5}}       → 50% yes at chaos 5, 70% at chaos 9
+{oracle: chaos_odds}             → the odds held in a variable
+{oracle: {= 25 + chaos*5} + swing}   → the six-way answer at those odds
+```
+
+The odds are read again every time you click to ask, so raising `chaos` changes the next answer
+without touching the pill. They must be a percentage from 0 to 100: a value that is not a number, or
+falls outside that range, is never guessed at. The brace stays as text with a note saying what is
+wrong, and a pill whose variable later goes out of range shows "no answer" until you fix it. A band
+word always means the band, even if a variable shares its name.
+
 ---
 
 ## Reproducible rolls (random seed)

@@ -1701,6 +1701,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `oracleBandOf` — #1499: the {oracle: ARG} that produces a given odds BODY, or null. EXACT match only, and every
 - `oracleBandLive` — #1499: the band a stored oracle record STILL answers to, or null. `rec.oracle` is the argument the
 - `oracleParts` — oracleParts(body) — sniff the oracle's typed twin: {oracle: likely} / {oracle: likely + swing}
+- `oracleOddsBody`
+- `oracleOdds` — G2 (#1736): a state-read oracle's odds, NOW. `expr` is oracleParts' .expr (a variable name or the
 - `openOracleDialog`
 - `rerollGrammar`
 - `editGrammar`

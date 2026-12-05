@@ -218,6 +218,12 @@ Implemented:
   `{Yes N | No M}`. Because the odds field IS the weighted-alt body, the odds can be A5
   `{= expr}` weights for **state-modulated** odds (e.g. `Yes {= 3 + chaos} | No`).
   `openOracleDialog`/`ORACLE_BANDS`.
+- **Oracle odds from state (G2, #1736):** the typed oracle reads its odds from a variable
+  (`{oracle: chaos_odds}`) or a math expression (`{oracle: {= 50 + chaos*5}}`), re-read on every
+  ask, `+ swing` composing. A band word wins over a same-named variable. Odds that are not a
+  number or fall outside 0 to 100 never guess: the brace stays literal with a teaching cue, and a
+  pill whose value later stops reading shows "no answer" with the reason. Core `oracleOdds`; the
+  rule is the source itself (`origin: {oracle: …}`), so it unfolds verbatim.
 ### Computation (the math engine)
 
 - **A bare conversion rounds for display (#983)** — `{= convert(180, mi, km)}` printed `289.68192`.

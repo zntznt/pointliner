@@ -10740,7 +10740,7 @@ const INSERT_CMDS = [
   { id:'rollpick', icon:'🔀', fa:'fa-solid fa-shuffle',     keys:['random','pick'], label:'Roll on your document', desc:'Pick a random point matching a search: your own document is the table, or the whole folder. Click to re-roll.', ex:'{roll: #npc} · {roll folder: #npc}', section:'Generate' },
   { id:'grammar',  icon:'❖', fa:'fa-solid fa-shuffle',     keys:['generate','name','npc','tracery','generator','rule'], label:'Grammar',      desc:'Recursive text generator; rules call rules, dice and math. Type {rule name: a | b} to declare one inline, or use the dialog for several rules at once.', ex:'{rule origin: a {color} {animal}}', section:'Generate' },
   { id:'deck',     icon:'🃏', fa:'fa-solid fa-clone',       keys:['draw','shuffle','cards','cycle'], label:'Deck', desc:'Draw without replacement (shuffle), or cycle through in order; click the pill to advance.', ex:'shuffle: a | b | c', section:'Generate' },
-  { id:'oracle',   icon:'🔮', fa:'fa-solid fa-circle-question',                         keys:['yesno','yes','fate','ask','likely','even'], label:'Oracle (yes/no)', desc:'Ask a yes/no question at tunable odds; click to ask again. Type {oracle: likely} with any of certain, likely, even, unlikely, impossible, or a percentage like {oracle: 70}. Add + swing for a six-way answer with a twist.', ex:'{oracle: likely} · {oracle: 70} · {oracle: even + swing}', section:'Generate' },
+  { id:'oracle',   icon:'🔮', fa:'fa-solid fa-circle-question',                         keys:['yesno','yes','fate','ask','likely','even'], label:'Oracle (yes/no)', desc:'Ask a yes/no question at tunable odds; click to ask again. Type {oracle: likely} with any of certain, likely, even, unlikely, impossible, or a percentage like {oracle: 70}, or odds from your own state: a variable {oracle: chaos_odds} or a formula {oracle: {= 25 + chaos*5}}. Add + swing for a six-way answer with a twist.', ex:'{oracle: likely} · {oracle: 70} · {oracle: chaos_odds} · {oracle: even + swing}', section:'Generate' },
   // Compute — live numbers and values
   { id:'math',     icon:'=',  fa:'fa-solid fa-calculator',   keys:['calc','calculate','compute','sum','avg','average','words','formula','equation','format','currency','decimals','thousands','percent','money','budget'], label:'Math',         desc:'Live calculator; recomputes with variables. Also sum/avg/min/max/count over child properties, convert() between units (see @convert), and words() over the subtree.', ex:'sqrt(16) · 2*pi*r · sum(cost) · convert(10, km, mi)', section:'Compute' },
   { id:'var',      icon:'$',  fa:'fa-solid fa-dollar-sign', keys:['variable','value','let','define'], label:'Variable',     desc:'Declare a named value: a formula, or a random pick frozen until re-rolled. The operator is :=, so type {r := 5}. Reference it {name} anywhere. Pit two rolls (or a roll against a fixed target) with vs and the frozen margin feeds math: {hit := 2d6+str vs 2d6+def} or {check := 2d6 vs 15}, then {= hit > 0}.', ex:'{r := 5} · {beast := dragon | wyrm} · {hit := 2d6 vs 2d6} · {check := 2d6 vs 15}', section:'Compute' },
@@ -20905,7 +20905,7 @@ function classifyBraceBody(body, rules, vars) {
   if (/^(?:query|count|roll(?:\s+\d+)?(?:\s+folder)?)\s*:/i.test(body)) return 'invalid';
   // {oracle: likely} — the band name is a closed set, so an unknown band is an ATTEMPT
   // (typo styling), not prose; the text still stays literal on exit (#543, the #407 model).
-  if (/^oracle\s*:/i.test(body)) return oracleParts(body) ? 'artifact' : 'invalid';
+  if (/^oracle\s*:/i.test(body)) { const p = oracleParts(body); return p && (!p.dynamic || !oracleOdds(p.expr, vars).error) ? 'artifact' : 'invalid'; }
   // {meter: hp/hpmax} — a text-recipe pill (renders a live bar via resolveMeter, no sidecar,
   // like {= sum()}). The `meter:` keyword commits to the form, so a malformed body is an ATTEMPT,
   // not prose. Recognizing it here gives it grammar styling in edit mode, matching its render.
@@ -21215,7 +21215,10 @@ function braceAttemptReason(body, rules, vars) {
   }
   // {oracle: <bad band>} — the odds words are a closed set; list them (the bare-{oracle} NEAR_MISS
   // above never fires here because this body carries a tail after the colon).
-  if (/^oracle\s*:/i.test(body)) return 'An oracle takes an odds word: certain, likely, even, unlikely or impossible. Try {oracle: likely}.';
+  if (/^oracle\s*:/i.test(body)) {
+    const p = oracleParts(body);   // G2: a state-read oracle names why its odds will not read
+    return (p?.dynamic && oracleOdds(p.expr, vars).error) || 'An oracle takes an odds word: certain, likely, even, unlikely or impossible. Try {oracle: likely}.';
+  }
   // {meter: <bad recipe>}
   if (/^meter\s*:/i.test(body)) return 'A meter reads a value over its max: try {meter: hp/hpmax} or {meter: 8/12}.';
   // {shuffle|cycle|once|stopping: <bad list>}. #1591: each mode in its own words (#1505's rule).
@@ -27521,7 +27524,11 @@ function resolveBrace(body, ctx) {
   const cnp = countParts(body);
   if (cnp) return String(queryRows(cnp.expr, root, cookieNode ? cookieNode.id : null, 1).total);   // #541: live count; 0 is a valid answer
   const orp = oracleParts(body);
-  if (orp) return expandTemplate(`{${orp.body}}`, ctx);   // #543: a Yes/No pick at the band's odds
+  if (orp && !orp.dynamic) return expandTemplate(`{${orp.body}}`, ctx);   // #543: a Yes/No pick at the band's odds
+  if (orp) {   // G2: odds read from the variables at ask time; odds that will not read leave a visible marker (P4)
+    const o = oracleOdds(orp.expr, ctx.vars);
+    return o.error ? `{${body}?}` : expandTemplate(`{${oracleOddsBody(o.pct, orp.swing)}}`, ctx);
+  }
 
   const ep = estParts(body, ctx.vars);   // estParts returns the expr STRING (or null), not an object
   // A fresh seed per expansion, as the standalone pill does: a seed derived from the expression
@@ -29462,7 +29469,10 @@ function isYesNoOracle(g) {
   const origin = g.origin || parsed?.order?.[0];
   const alts = parsed?.rules?.[origin];
   if (!alts || !alts.length) return false;
-  return alts.every(a => /^(yes|no)\b/i.test(a.template || ''));
+  if (alts.every(a => /^(yes|no)\b/i.test(a.template || ''))) return true;
+  // G2: a state-read oracle's rule is its own source, {oracle: chaos_odds}; it answers Yes/No all the same.
+  const t = alts.length === 1 ? (alts[0].template || '').trim() : '';
+  return t[0] === '{' && matchBrace(t, 0) === t.length - 1 && !!oracleParts(t.slice(1, -1))?.dynamic;
 }
 
 function renderGrammarPill(key, g) {
@@ -29535,13 +29545,22 @@ function renderGrammarPill(key, g) {
   // A result that is only PARTLY unresolved: the empty branch above cannot see it (it tests the
   // whole result), so without this the pill shows `The {adjective?} {noun?}` under "Click to
   // re-generate" — chrome that says nothing is wrong. Display layer only, like #1361.
-  const unresNote = (!emptyMark && !condEmpty) ? unresolvedNote(g.result, collectRules(), collectVars(), 're-generate') : '';
+  // G2: a state-read oracle whose odds stopped reading (the variable became text, or left 0 to 100)
+  // left a `{oracle: …?}` marker. Say why in oracleOdds' words, not as an empty roll.
+  let oracleErr = '';
+  if (/\?\}$/.test(g.result || '')) {
+    const om = /^origin:\s*\{(oracle\s*:[\s\S]*)\}\s*$/i.exec((g.def || '').trim());
+    const op = om && oracleParts(om[1]);
+    if (op?.dynamic) oracleErr = oracleOdds(op.expr, collectVars()).error || 'The odds read as a number now.';
+  }
+  const unresNote = (!emptyMark && !condEmpty && !oracleErr) ? unresolvedNote(g.result, collectRules(), collectVars(), 're-generate') : '';
   const cta = (badFilter ? badFilter + ' Click to edit'
+            : oracleErr ? oracleErr + ' Click to ask again'
             : condEmpty ? condEmpty.cta
             : emptyMark ? 'Nothing matched yet. Click to try again, or add points that fit'
             : unresNote ? unresNote
             : stale ? 'Inputs changed. Click to re-generate' : 'Click to re-generate') + scopeTip;
-  const shownResult = condEmpty ? condEmpty.shown : emptyMark ? 'no match yet' : g.result;
+  const shownResult = oracleErr ? 'no answer' : condEmpty ? condEmpty.shown : emptyMark ? 'no match yet' : g.result;
   const scopeCls = folderRoll ? (folderLive ? ' gr-folder' : ' gr-folder-off') : '';
   // #1361: escQ the cta at BOTH attribute sites: the conditional reason interpolates the test text
   // (`mood == "angry"`) and the roll's badFilter interpolates user query text.
@@ -29555,7 +29574,7 @@ function renderGrammarPill(key, g) {
     + ` aria-label="${kindLabel}: ${escQ(shownResult)}. ${escQ(cta)}">`
     + `<span class="gr-ico"><i class="fa-solid fa-shuffle"></i></span>`
     + nameTag
-    + `<span class="gr-result${valence}${emptyMark ? ' gr-empty' : ''}">${escHtml(shownResult)}</span>`
+    + `<span class="gr-result${valence}${emptyMark || oracleErr ? ' gr-empty' : ''}">${escHtml(shownResult)}</span>`
     + `<span class="gr-edit" role="button" tabindex="-1" aria-label="Edit grammar" title="Edit grammar"><i class="fa-solid fa-pen" aria-hidden="true"></i></span>`
     + `</span>`;
 }
@@ -29732,7 +29751,7 @@ function oracleBandLive(rec) {
   const p = oracleParts('oracle: ' + arg);
   if (!p) return null;
   const m = /^[a-z_][\w]*\s*:\s*(.+)$/i.exec(String(rec.def || '').trim());
-  return m && m[1].trim() === p.body ? arg : null;
+  return m && m[1].trim() === (p.dynamic ? `{oracle: ${arg}}` : p.body) ? arg : null;   // G2: a state-read oracle stores its source
 }
 
 // oracleParts(body) — sniff the oracle's typed twin: {oracle: likely} / {oracle: likely + swing}
@@ -29743,17 +29762,45 @@ function oracleBandLive(rec) {
 // same likelihood, mirroring the dialog's chip rows. Returns { label, body, swing } or null
 // (unknown band → null; classifyBraceBody styles the attempt as invalid, and the text stays
 // literal on exit — the dateDeclParts model). Pure, Node-testable.
+//
+// G2 (#1736): the odds can also come from the session's state, a VARIABLE NAME ({oracle: chaos_odds})
+// or a math expression ({oracle: {= 50 + chaos*5}}). A band word wins over a variable of the same
+// name. Those return { label, expr, swing, dynamic: true, body: null }: the odds are not known until
+// ask time, so oracleOdds reads them against the variables then, on every ask.
 function oracleParts(body) {
-  const m = /^oracle\s*:\s*([a-z]+|\d{1,3})\s*(\+\s*swing)?\s*$/i.exec((body || '').trim());
+  const m = /^oracle\s*:\s*(\d{1,3}|[a-z_]\w*|\{=\s*([^{}\s][^{}]*?)\s*\})\s*(\+\s*swing)?\s*$/i.exec((body || '').trim());
   if (!m) return null;
-  const num = parseInt(m[1], 10);
-  if (!isNaN(num) && num >= 0 && num <= 100) {
-    const oddsBody = m[2] ? oracleSwingBody(num, 100 - num) : `Yes ${num} | No ${100 - num}`;
-    return { label: String(num), body: oddsBody, swing: !!m[2] };
+  const swing = !!m[3];
+  if (/^\d+$/.test(m[1])) {
+    const num = parseInt(m[1], 10);
+    return num <= 100 ? { label: String(num), body: oracleOddsBody(num, swing), swing } : null;
   }
-  const bands = m[2] ? ORACLE_SWING_BANDS : ORACLE_BANDS;
+  const bands = swing ? ORACLE_SWING_BANDS : ORACLE_BANDS;
   const band = bands.find(b => b.label.toLowerCase() === m[1].toLowerCase());
-  return band ? { label: band.label, body: band.body, swing: !!m[2] } : null;
+  if (band) return { label: band.label, body: band.body, swing };
+  return { label: m[1], expr: m[2] != null ? m[2] : m[1], swing, dynamic: true, body: null };
+}
+function oracleOddsBody(pct, swing) {
+  return swing ? oracleSwingBody(pct, 100 - pct) : `Yes ${pct} | No ${100 - pct}`;
+}
+
+// G2 (#1736): a state-read oracle's odds, NOW. `expr` is oracleParts' .expr (a variable name or the
+// inside of a {= }). Returns { pct } (rounded to a whole percent, the oracle's own grain) or
+// { error } with a message that teaches the fix (P4). An undefined bare name is most often a
+// misspelt band, so that message lists the bands first. Pure: vars are explicit.
+function oracleOdds(expr, vars) {
+  const e = String(expr || '').trim(), vs = vars || {};
+  if (/^[a-z_]\w*$/i.test(e) && !Object.prototype.hasOwnProperty.call(vs, e.toLowerCase())) {
+    return { error: `An oracle takes an odds word (certain, likely, even, unlikely or impossible), a percentage, or a variable that holds one, and \u201c${e}\u201d is none of these. Try {oracle: likely}.` };
+  }
+  const v = evalMath(e, vs);
+  if (typeof v !== 'number' || !isFinite(v)) {
+    return { error: `The oracle's odds \u201c${e}\u201d do not read as a number. Odds are a percentage from 0 to 100.` };
+  }
+  if (v < 0 || v > 100) {
+    return { error: `The oracle's odds \u201c${e}\u201d are ${formatMathResult(v)}, outside 0 to 100. Keep them in range, for example {= min(100, max(0, ${e}))}.` };
+  }
+  return { pct: Math.round(v) };
 }
 
 function openOracleDialog({ onResult }) {
@@ -30201,7 +30248,14 @@ function promoteBraceBodyIn(node, body, say) {
   // would rewrite an authored `{Yes 3 | No 1}` instead. The band is the one thing only the author
   // knows, so the author's word is what gets stored.
   const orp = oracleParts(body);
-  if (orp) {
+  // G2: a state-read oracle keeps its SOURCE as the rule, so every ask re-reads the variables. It
+  // promotes only while its odds read; otherwise it stays literal with the attempt cue (P4).
+  if (orp?.dynamic && !oracleOdds(orp.expr, collectVars()).error) {
+    const arg = orp.label + (orp.swing ? ' + swing' : '');
+    const roll = makeGrammarRoll(`origin: {oracle: ${arg}}`, 'origin');
+    if (roll) { roll.anon = true; roll.oracle = arg; (node.grammar ||= []).push(roll); return `[[grammar:${roll.key}]]`; }
+  }
+  if (orp && !orp.dynamic) {
     const roll = makeGrammarRoll(`origin: ${orp.body}`, 'origin');
     if (roll) {
       roll.anon = true;
@@ -45447,13 +45501,23 @@ const GUIDE = [
   { id:'oracle', cat:'generators', covers:['oracle'],
     title:'Yes/no oracle',
     body:"Resolve uncertain questions at a glance, useful in creative writing, brainstorming, solo tabletop games or any situation where you want a random yes or no with a bias toward likely or unlikely. Set the odds to match how plausible the answer feels (Certain, Likely, Even, Unlikely or Impossible), then click to ask. Even is a straight coin flip; the other bands lean the answer the way the situation already does.\n\nFor a yes/no with a twist, pick a \"+ swing\" likelihood: it answers six ways (Yes and, Yes, Yes but, No but, No, No and) so a complication or a bonus rides along. Type @ and choose Oracle, or type the band name directly: `{oracle: likely}`.",
-    related:['deck','dice','grammar'],
+    related:['oracle-state','deck','dice','grammar'],
     examples:[
       { syn:'@ → Oracle (yes/no)', desc:'add a yes/no oracle' },
       { syn:'{oracle: likely}',  desc:'type it: certain, likely, even, unlikely, impossible' },
       { syn:'{oracle: 70}', desc:'a custom percentage (70% yes)' },
       { syn:'{oracle: even + swing}', desc:'the six-way answer, typed' },
       { syn:'Yes 4 | No 1',      desc:'custom odds (80% yes here)' },
+    ] },
+  { id:'oracle-state', cat:'generators',
+    title:'Oracle odds from your state',
+    body:"Let the oracle read the odds from something you track, like a chaos factor or a tension score, so the answer leans further as the session heats up. Keep the number in a variable, then name it after the colon: `{oracle: chaos_odds}`. Or write the odds as a formula over your variables: `{oracle: {= 25 + chaos*5}}`.\n\nThe odds are a percentage from 0 to 100, read again every time you click to ask, so raising chaos changes the next answer. A pill whose inputs changed shows a dot until you ask again. Add `+ swing` for the six-way answer at the same odds.\n\nIf the odds do not read as a number, or fall outside 0 to 100, the oracle says so and tells you how to fix it instead of guessing. A band word (certain, likely, even, unlikely, impossible) always means the band, even if a variable shares its name.",
+    related:['oracle','variables','math'],
+    examples:[
+      { syn:'{chaos := 5}', desc:'a number you raise or lower as you play' },
+      { syn:'{oracle: {= 25 + chaos*5}}', desc:'odds from a formula: 50% yes at chaos 5, 70% at chaos 9' },
+      { syn:'{oracle: chaos_odds}', desc:'odds held in a variable' },
+      { syn:'{oracle: {= 25 + chaos*5} + swing}', desc:'the six-way answer at those odds' },
     ] },
 
   // ── Compute (guide) ───────────────────────────────────────────────────────

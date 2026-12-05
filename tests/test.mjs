@@ -2799,7 +2799,10 @@ test('oracleParts — + swing swaps in the six-way body at the same likelihood',
 });
 
 test('oracleParts — unknown band or malformed body is null (stays literal on exit)', () => {
-  assert.equal(c.oracleParts('oracle: maybe'), null);       // not a band
+  // G2: a bare unknown word is now a CANDIDATE variable, so the parse is dynamic; what keeps a typo
+  // literal is the classifier, which reads it against the variables and finds nothing.
+  assert.equal(c.oracleParts('oracle: maybe').dynamic, true);
+  assert.equal(c.classifyBraceBody('oracle: maybe', {}, {}), 'invalid');
   assert.equal(c.oracleParts('oracle:'), null);             // no band
   assert.equal(c.oracleParts('oracle likely'), null);       // no colon → not the keyword form
   assert.equal(c.oracleParts('oracles: likely'), null);     // not the reserved word
@@ -2827,6 +2830,118 @@ test('oracleParts — out-of-bounds numeric odds return null (stays literal)', (
 test('oracleParts — numeric and band-name forms coexist', () => {
   assert.equal(c.oracleParts('oracle: likely').body, 'Yes 3 | No 1');   // band name still works
   assert.equal(c.oracleParts('oracle: 25').body, 'Yes 25 | No 75');     // numeric still works
+});
+
+// ── G2 (#1736): oracle odds read from the session's state ──────────────────────────────────────
+// `{oracle: chaos}` and `{oracle: {= 50 + chaos*5}}` stayed raw: the odds took a band or a literal
+// percentage and nothing else, so every chaos-factor procedure had to abandon the oracle for
+// weighted alternation. The argument may now be a variable or a {= } expression, read on every ask.
+test('G2 oracleParts: a variable or a {= } expression parses as a dynamic oracle', () => {
+  const rows = [
+    // [body, expected { expr, label, swing } or null]
+    ['oracle: chaos_odds',              { expr: 'chaos_odds', label: 'chaos_odds', swing: false }],
+    ['oracle: {= 50 + chaos*5}',        { expr: '50 + chaos*5', label: '{= 50 + chaos*5}', swing: false }],
+    ['oracle: {=50+chaos*5}',           { expr: '50+chaos*5', label: '{=50+chaos*5}', swing: false }],
+    ['oracle: {= 50 + chaos*5} + swing', { expr: '50 + chaos*5', label: '{= 50 + chaos*5}', swing: true }],
+    ['ORACLE: Chaos + swing',           { expr: 'Chaos', label: 'Chaos', swing: true }],
+    ['oracle: {= }',                    null],   // an empty expression is not odds
+    ['oracle: {= a} {= b}',             null],   // two expressions
+    ['oracle: {= {x}}',                 null],   // a brace inside the expression
+    ['oracle: chaos + 5',               null],   // a BARE expression is not accepted: no new syntax (P5)
+    ['oracle: 2d6',                     null],   // dice are not odds
+    ['oracle: {chaos}',                 null],   // a reference brace is not the expression form
+    ['oracle: chaos swing',             null],
+  ];
+  for (const [body, want] of rows) {
+    const p = c.oracleParts(body);
+    if (want === null) { assert.equal(p, null, body); continue; }
+    assert.ok(p && p.dynamic === true && p.body === null, body);
+    assert.deepEqual({ expr: p.expr, label: p.label, swing: p.swing }, want, body);
+  }
+  // a band word always means the band, even where a variable could share the name
+  assert.equal(c.oracleParts('oracle: likely').dynamic, undefined);
+  assert.equal(c.oracleParts('oracle: 70').dynamic, undefined);
+});
+
+test('G2 oracleOdds: adversarial inputs: a whole percentage, or an error that teaches the fix', () => {
+  const ok = [
+    ['chaos', { chaos: 6 }, 6],
+    ['Chaos', { chaos: 6 }, 6],                       // names are case-insensitive, as everywhere
+    ['50 + chaos*5', { chaos: 6 }, 80],
+    ['chaos', { chaos: 37.5 }, 38],                   // the oracle's grain is a whole percent
+    ['chaos', { chaos: 0 }, 0],
+    ['chaos', { chaos: 100 }, 100],
+    ['min(100, max(0, chaos))', { chaos: 250 }, 100], // the clamp the out-of-range message suggests
+  ];
+  for (const [e, vars, pct] of ok) { const r = c.oracleOdds(e, vars); assert.equal(r.pct, pct, e); assert.equal(r.error, undefined, e); }
+  const bad = [
+    ['nope', {}, /none of these.*\{oracle: likely\}/],                 // a misspelt band reads as one
+    ['constructor', {}, /none of these/],                              // not a prototype hit
+    ['__proto__', {}, /none of these/],
+    ['chaos', null, /none of these/],
+    ['mood', { mood: 'grim' }, /do not read as a number/],             // a TEXT variable
+    ['1/0', {}, /do not read as a number/],
+    ['chaos*', { chaos: 2 }, /do not read as a number/],
+    ['', {}, /do not read as a number/],
+    ['chaos', { chaos: -1 }, /are -1, outside 0 to 100/],
+    ['chaos', { chaos: 100.4 }, /outside 0 to 100/],                   // judged before rounding
+    ['50 + chaos*5', { chaos: 12 }, /are 110, outside 0 to 100.*min\(100, max\(0, 50 \+ chaos\*5\)\)/],
+  ];
+  for (const [e, vars, re] of bad) {
+    const r = c.oracleOdds(e, vars);
+    assert.ok(r.pct === undefined, `${e} must not produce odds`);
+    assert.match(r.error, re, e);
+    assert.ok(!/\u2014/.test(r.error), 'no em dash in user copy');
+  }
+});
+
+test('G2 an oracle reads its odds from the variables on every ask (seeded)', () => {
+  // r = Math.random() * 100 against `Yes p | No 100-p`: Yes while r < p. 0.75 → 75.
+  const ask = (src, vars) => { c.seedSequence([0.75]); try { return c.runGrammar(`origin: {${src}}`, 'origin', {}, vars); } finally { c.resetRandom(); } };
+  assert.equal(ask('oracle: {= 50 + chaos*5}', { chaos: 6 }), 'Yes');   // 80%
+  assert.equal(ask('oracle: {= 50 + chaos*5}', { chaos: 4 }), 'No');    // 70%: the SAME pill, a lower chaos
+  assert.equal(ask('oracle: chaos_odds', { chaos_odds: 76 }), 'Yes');
+  assert.equal(ask('oracle: chaos_odds', { chaos_odds: 75 }), 'No');
+  assert.match(ask('oracle: chaos_odds + swing', { chaos_odds: 90 }), /^Yes/);
+  // swing composes: the same six-way body the numeric form builds
+  assert.equal(c.oracleOddsBody(90, true), c.oracleParts('oracle: 90 + swing').body);
+  assert.equal(c.oracleOddsBody(90, false), c.oracleParts('oracle: 90').body);
+  // odds that will not read leave the visible marker, never a silent coin flip (P4)
+  assert.equal(ask('oracle: chaos_odds', { chaos_odds: 'high' }), '{oracle: chaos_odds?}');
+  assert.equal(ask('oracle: {= 50 + chaos*5}', { chaos: 20 }), '{oracle: {= 50 + chaos*5}?}');
+  assert.equal(ask('oracle: chaos_odds', {}), '{oracle: chaos_odds?}');
+});
+
+test('G2 the classifier and the attempt cue judge a dynamic oracle against the variables', () => {
+  assert.equal(c.classifyBraceBody('oracle: chaos', {}, { chaos: 6 }), 'artifact');
+  assert.equal(c.classifyBraceBody('oracle: {= 50 + chaos*5}', {}, { chaos: 6 }), 'artifact');
+  assert.equal(c.classifyBraceBody('oracle: chaos', {}, { chaos: 'grim' }), 'invalid');
+  assert.equal(c.classifyBraceBody('oracle: {= 50 + chaos*5}', {}, { chaos: 20 }), 'invalid');
+  assert.equal(c.classifyBraceBody('oracle: likely', {}, {}), 'artifact');   // a band needs no variables
+  assert.match(c.braceAttemptReason('oracle: chaos', {}, { chaos: 'grim' }), /do not read as a number/);
+  assert.match(c.braceAttemptReason('oracle: {= 50 + chaos*5}', {}, { chaos: 20 }), /are 150, outside 0 to 100/);
+  assert.match(c.braceAttemptReason('oracle: likly', {}, {}), /none of these.*\{oracle: likely\}/);
+  assert.match(c.braceAttemptReason('oracle: 101', {}, {}), /odds word/);   // the numeric arm is unchanged
+});
+
+test('G2 a dynamic oracle keeps its source, label and tint; the pill names a failure', () => {
+  const rec = (def, oracle) => ({ def, oracle, anon: true, origin: 'origin' });
+  assert.equal(c.oracleBandLive(rec('origin: {oracle: chaos_odds}', 'chaos_odds')), 'chaos_odds');
+  assert.equal(c.oracleBandLive(rec('origin: {oracle: {= 50 + chaos*5} + swing}', '{= 50 + chaos*5} + swing')), '{= 50 + chaos*5} + swing');
+  assert.equal(c.oracleBandLive(rec('origin: Yes 3 | No 1', 'chaos_odds')), null, 'a band that does not match its rule is not honoured');
+  assert.equal(c.isYesNoOracle({ def: 'origin: {oracle: chaos_odds}', origin: 'origin' }), true);
+  assert.equal(c.isYesNoOracle({ def: 'origin: {oracle: {= 50 + chaos*5}}', origin: 'origin' }), true);
+  assert.equal(c.isYesNoOracle({ def: 'origin: {chaos_odds}', origin: 'origin' }), false);
+  assert.equal(c.isYesNoOracle({ def: 'origin: {oracle: chaos} and more', origin: 'origin' }), false);
+  // CALL SITES: the typed door stores the source (so every ask re-reads the variables), only while
+  // the odds read; the pill's failure arm asks the same core for its words.
+  const promote = fnBody(_src, 'promoteBraceBodyIn');
+  assert.match(promote, /if \(orp\?\.dynamic && !oracleOdds\(orp\.expr, collectVars\(\)\)\.error\) \{/);
+  assert.match(promote, /makeGrammarRoll\(`origin: \{oracle: \$\{arg\}\}`, 'origin'\)/);
+  const pill = fnBody(_src, 'renderGrammarPill');
+  assert.match(pill, /if \(op\?\.dynamic\) oracleErr = oracleOdds\(op\.expr, collectVars\(\)\)\.error/);
+  assert.match(pill, /: oracleErr \? oracleErr \+ ' Click to ask again'/);
+  assert.match(fnBody(_src, 'resolveBrace'), /const o = oracleOdds\(orp\.expr, ctx\.vars\);/);
 });
 
 // ── #1499: the oracle keeps its own words ────────────────────────────────────────────────────
@@ -14158,6 +14273,8 @@ const MATH_CLAIMS = {
   'weight':                         { shows: '12 kg',     vars: { weight: 12 }, fmt: ['', '', ' kg', ''] },
   'and(hp > 0, gold > 0)':          { shows: '1', vars: { hp: 3, gold: 5 }, prose: true },
   'not(done)':                      { shows: '1', vars: { done: 0 },        prose: true },
+  // G2: the oracle's odds from a chaos factor; the claim is the percentage the formula yields.
+  '25 + chaos*5':                   { shows: '50', vars: { chaos: 5 },       prose: true },
 };
 
 // Mirrors index.html's own order: convert() substituted first (expandAggExpr does this with the
@@ -14276,6 +14393,11 @@ const GUIDE_VALUE_CLAIMS = {
     states: ['12 wins in 20 games', 'a flat 60%', '60% (39 to 78%)'],
     probes: [['12 / 20 * 100', '60'],
              ['round(wilsonlow(12, 20))', '39'], ['round(wilsonhigh(12, 20))', '78']] },
+  // G2: the numbers are the ODDS the oracle reads at two chaos values, not a pill's displayed output.
+  '{oracle: {= 25 + chaos*5}}': {
+    gloss: '50 and 70 are the percent odds the formula gives the oracle at chaos 5 and chaos 9',
+    states: ['50% yes at chaos 5, 70% at chaos 9'],
+    probes: [['25 + 5*5', '50'], ['25 + 9*5', '70']] },
 };
 
 // The `{=` / `{prop name:` wrapper is written by the guide; the engine wants what is inside it.
