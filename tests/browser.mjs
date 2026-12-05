@@ -3871,6 +3871,58 @@ test('#1499 an oracle keeps its own words through the authoring cycle, and a han
   await pg.close();
 });
 
+// 55b. G2 (#1736): the oracle's odds read the session's state. `{oracle: {= 50 + chaos*5}}` stayed raw
+// text, so every chaos-factor procedure abandoned the oracle for weighted alternation. Driven because
+// the claim is about TIME: the pill must re-read the variable on every ask, which only a click after
+// a change can show, and a value that stops reading must say why on the pill rather than flip a
+// coin. Math.random is pinned to 0.75 so each verdict is a fact: Yes exactly while the odds exceed 75.
+test('G2 an oracle reads its odds from a variable on every ask, and says why when they stop reading', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await blankWithCaret(pg);
+  await pg.keyboard.type('{chaos := 6} Rain? {oracle: {= 50 + chaos*5}} Calm? {oracle: chaos_odds}', { delay: 5 });
+  await pg.waitForTimeout(350);
+  await pg.keyboard.press('Escape');
+  await pg.waitForTimeout(400);
+  const read = () => pg.evaluate(() => {
+    const el = document.querySelector('.gr-roll');
+    const att = document.querySelector('.brace-attempt');
+    return { text: root.children[0].text, label: el && el.getAttribute('aria-label'),
+      shown: el && el.querySelector('.gr-result').textContent, stale: !!(el && el.classList.contains('gr-stale')),
+      yes: !!(el && el.querySelector('.gr-yes')), attempt: att && att.textContent, reason: att && att.getAttribute('aria-label') };
+  });
+  const setChaos = (v) => pg.evaluate((v) => { root.children[0].vars.find(x => x.name === 'chaos').expr = v; markDirty(); render(); }, v);
+  const ask = async () => { await pg.click('.gr-roll .gr-result'); await pg.waitForTimeout(300); return read(); };
+  await pg.evaluate(() => { Math.random = () => 0.75; });
+
+  const typed = await read();
+  assert.match(typed.text, /^\[\[var:\w+\]\] Rain\? \[\[grammar:\w+\]\] Calm\? \{oracle: chaos_odds\}$/,
+    'the expression form promotes to one pill; the undefined name stays literal');
+  assert.match(typed.label, /^Oracle \(\{= 50 \+ chaos\*5\}\): (Yes|No)\. /, 'the pill names itself an oracle, with its own words');
+  assert.equal(typed.attempt, '{oracle: chaos_odds}');
+  assert.match(typed.reason, /“chaos_odds” is none of these\. Try \{oracle: likely\}\./, 'and the literal one says why (P4)');
+
+  const at6 = await ask();
+  assert.equal(at6.shown, 'Yes', 'chaos 6 is 80% odds, and 75 < 80');
+  assert.ok(at6.yes, 'tinted as a Yes, like every oracle');
+
+  await setChaos('4');
+  const changed = await read();
+  assert.ok(changed.stale, 'the pill shows its input changed');
+  const at4 = await ask();
+  assert.equal(at4.shown, 'No', 'the SAME pill at chaos 4 is 70% odds, and 75 >= 70: the odds were re-read');
+
+  await setChaos('20');
+  const at20 = await ask();
+  assert.equal(at20.shown, 'no answer', 'odds past 100 do not answer');
+  assert.match(at20.label, /are 150, outside 0 to 100\. .*Click to ask again/, 'and the pill says why and what to do');
+
+  await setChaos('6');
+  const back = await ask();
+  assert.equal(back.shown, 'Yes', 'fixing the variable and asking again recovers the pill');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 // 56. #1500 — convert() fails in four ways and reported the fourth for all of them: an unknown unit
 // read as "a conversion between two different kinds of units (like a length and a mass)". Driven on
 // BOTH surfaces because the issue is that they agree on the wrong thing — the pill says it, and so
