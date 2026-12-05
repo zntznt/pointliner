@@ -18,6 +18,33 @@
   ],
   "mutants": [
     {
+      "id": "browser-shard-off-by-one",
+      "suite": "unit",
+      "why": "#1735: a shard split that drops a check runs green while proving less",
+      "file": "tools/browser-shards.mjs",
+      "find": "k % shard.total === shard.index - 1;",
+      "replace": "k % shard.total === shard.index;",
+      "kills": "#1735 browser shards"
+    },
+    {
+      "id": "browser-checks-bypass-the-shard-gate",
+      "suite": "unit",
+      "why": "#1735: checks registered straight on node:test would run in every shard",
+      "file": "tests/browser.mjs",
+      "find": "import { test as nodeTest, before, after, afterEach } from 'node:test';",
+      "replace": "import { test, test as nodeTest, before, after, afterEach } from 'node:test';",
+      "kills": "#1735 browser shards"
+    },
+    {
+      "id": "browser-checks-leak-pages",
+      "suite": "unit",
+      "why": "#1735: without the root afterEach a check that never closes its page, or fails, leaves it running for the rest of the run",
+      "file": "tests/browser.mjs",
+      "find": "afterEach(async () => { if (browser) await Promise.all(browser.contexts().map(c => c.close())); });",
+      "replace": "",
+      "kills": "#1735 every browser check closes what it opened"
+    },
+    {
       "id": "render-scope-gate-bypassed",
       "suite": "unit",
       "why": "ordinary rows skip unused scoped preparation while preserving the global variable snapshot",
