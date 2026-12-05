@@ -12,9 +12,8 @@ the *engine* underneath it, the loop most solo-RPG systems share:
 3. When you need a spark, pull two words from a meaning table.
 4. Keep a short list of open threads and pull one to feature next.
 
-Everything here is built from pills you already have. Nothing is a new syntax; a couple of the
-pieces reuse the same [dynamic-odds trick](../../generating-text.md#when-the-odds-depend-on-something-dynamic-odds) the generative
-guide already teaches, so this walkthrough points at that rather than repeating it.
+Everything here is built from pills you already have. Nothing is a new syntax: the interrupt
+check is the same yes/no oracle, reading its odds from a variable you keep.
 
 Open [oracle-play-demo.opml](oracle-play-demo.opml) (File menu, Open) to get all of this in front
 of you, then click the pills to watch it run.
@@ -39,21 +38,28 @@ are the rarer, spicier draws. The odds field stays editable, so you can dial the
 
 ## The interrupt check (a chaos factor)
 
-Between scenes, roll to see whether events break in. Keep a **chaos** variable for how unstable
-things are, then let it weight an interrupt roll. Higher chaos, more interruptions.
+Between scenes, ask the oracle whether events break in, at odds set by how unstable things are.
+Keep a **chaos** variable, then let the oracle read its odds from it. Higher chaos, more
+interruptions.
 
 ```
-{chaos := 3}                     (a variable, 1 = calm … 5 = chaos)
-{proceed | interrupted {= chaos}}
+{chaos := 3}                          (a variable, 1 = calm … 5 = chaos)
+Interrupted? {oracle: {= chaos * 15}}
 ```
 
 `{name := value}` is the declaration; a bare `chaos = 3` is ordinary text and declares nothing, so
-the roll below it would have no weight to read.
+the oracle below it would have no odds to read (it says so, rather than guessing).
 
-The `{= chaos}` weight is read at roll time, so raising `chaos` to 5 makes "interrupted" more
-likely without editing the roll. That weight-is-an-expression move is the
-[dynamic-odds](../../generating-text.md#when-the-odds-depend-on-something-dynamic-odds) pattern; see there for the full rules. Nudge
-`chaos` up when a scene ends badly and down when you get a firm grip on the situation.
+The odds are a percentage, worked out from `chaos` every time you click to ask: 15% at chaos 1,
+45% at chaos 3, 75% at chaos 5. Raise `chaos` and the next ask leans toward Yes without editing
+the pill; until you ask again, the pill shows a small dot to say its input changed. Nudge `chaos`
+up when a scene ends badly and down when you get a firm grip on the situation.
+
+If you would rather name the odds once and reuse them, keep them in a variable and give the oracle
+the name: `{interrupt_odds := chaos * 15}`, then `{oracle: interrupt_odds}`. Either way the odds
+must land between 0 and 100; past that the pill answers "no answer" and tells you which number
+went out of range. Add `+ swing` (`{oracle: {= chaos * 15} + swing}`) when an interruption should
+come with a twist.
 
 ## Meaning tables (two words for a spark)
 
@@ -122,7 +128,8 @@ A single played beat, start to finish:
 2. It is a yes with a catch, but what catch? Click the meaning table's two picks in the demo, or
    `{meaning}` if you named the rules yourself → "protect a debt".
 3. Read it: the merchant will help, but only to clear a debt he owes someone worse.
-4. End the scene, bump `chaos` if it went sideways, then roll `{proceed | interrupted {= chaos}}`.
+4. End the scene, bump `chaos` if it went sideways, then ask `{oracle: {= chaos * 15}}`: a Yes
+   means the next scene is interrupted.
 5. If interrupted, pull `{shuffle: …threads…}` to see which thread barges in.
 
 The demo has these pieces wired so you can click through the loop, with the meaning table in its
@@ -132,7 +139,7 @@ two-inline-picks form rather than as a named rule.
 
 ## Credit
 
-The apparatus this case is built on, a **chaos factor** that weights an interrupt check, and
+The apparatus this case is built on, a **chaos factor** that sets the odds of an interrupt check, and
 **meaning tables** read as a two-word spark, is the common vocabulary of solo play, and it was
 popularised by **Mythic Game Master Emulator** by **Tana Pigeon** (Word Mill Games). The tables and
 wording here are original and no text is reproduced, but the idea is not ours and the credit

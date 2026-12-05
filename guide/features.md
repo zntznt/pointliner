@@ -99,7 +99,8 @@ becomes a clickable pill. Full guide: **[Generating text](generating-text.md)**.
 - **Decks.** Draw without repeating, like a real deck of cards; `{shuffle 3: …}` deals three
   at once, and `{shuffle 3: {loot}}` deals three different entries of a named table. ([decks](generating-text.md#draw-without-repeating-decks))
 - **Markov chains and a yes/no oracle** for organic sequences and solo-play decisions; type an
-  oracle as `{oracle: likely}`.
+  oracle as `{oracle: likely}`, or let it read its odds from your own state, like a chaos factor:
+  `{oracle: {= 25 + chaos*5}}`.
   ([Markov](generating-text.md#markov-chains) · [oracle](generating-text.md#yesno-oracle))
 - **Roll on your own document.** `{roll: is:todo}` picks a random point from your live document (anywhere in it, like a search), so a random open thread or NPC gets chosen from what you already wrote. `{roll folder: #npc}` widens the table to every document in a connected folder, and `{roll 3: #history}` deals three different matching points at once, with no repeats.
   ([roll on your document](generating-text.md#roll-on-your-own-document))
