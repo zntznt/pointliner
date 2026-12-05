@@ -607,7 +607,7 @@
       "suite": "unit",
       "why": "an open-coded copy of the cursor move is how one of the two paths loses the announcement",
       "file": "index.html",
-      "find": "      moveRowCursor(nextId);   // #1490: same move as before, now announced (P3-5)",
+      "find": "      moveRowCursor(nextId);",
       "replace": "      selectedIds.clear();\n      selAnchorId = nextId;\n      selFocusId  = nextId;\n      ensureRowVisible(nextId);\n      updateSelVisuals();\n      updateNodeSelBar();",
       "kills": "blur leaves a cursor behind"
     },

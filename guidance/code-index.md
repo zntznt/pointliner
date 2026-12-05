@@ -2328,7 +2328,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## #1509: what a search says when the view is ZOOMED
 
-- `searchScopeSay` — The count and the empty state were scoped to the zoom root by construction
+- `searchScopeSay` — The count and the empty state are scoped to the zoom root, so a search must say when the zoom
 - `searchMatchCounts` — The empty state's sentence, same rule. Kept beside its announcement so the two cannot drift into
 - `searchEmptySay`
 
@@ -2347,7 +2347,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `renderWorkspaceSearchResults` — WS-2: cross-doc search results in the focus-shown search panel. The in-doc filter (render()
 - `openWorkspaceSearchHit` — Jump to a workspace search hit: switch to its doc (dirty-guarded), drop the filter for a
 - `shSavedList`
-- `CHIP_TEMPLATES` — #1513: TWELVE of the legend's chips are not operators, they are TEMPLATES -- their labels carry a
+- `CHIP_TEMPLATES` — Some legend chips are TEMPLATES, not operators: their labels carry a placeholder standing in
 - `chipTemplateLabels`
 - `chipTemplateSpan` — Where the placeholder sits inside the label, or null when the label is a complete operator.
 - `chipTemplateSay` — P4: picking a template chip is not a silent no-op. It says what landed and what to do with it.
@@ -2356,7 +2356,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `dragCarriesExternal`
 - `droppedDocFile` — The first dropped file Open would take (the same names its file input accepts), or null.
 - `openDroppedFile` — File > Open by drag: the picker-free path the "picker refused" message points at.
-- `handlePageFileDrop` — Anywhere on the page, not only the outline. A file drop nothing claimed used to fall through to
+- `handlePageFileDrop` — Anywhere on the page, not only the outline. A file drop nothing claims would otherwise fall
 - `handleExternalDrop`
 - `searchHashtag` — Apply a tag chip's filter — shared by the click handler and the Enter/Space
 - `_clockLongPressed` — Touch has no Shift, so step-back on a manual clock is a LONG-PRESS (tap still advances) —
@@ -2399,7 +2399,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## #1465 C2: the docked-panel ring (F6)
 
-- `DOCKED_PANELS` — The same three panels as the comment above: the ones that appear WITHOUT taking focus. That is
+- `DOCKED_PANELS` — The same three panels as the comment above: the ones that appear WITHOUT taking focus, so nothing
 - `DOCKED_PANEL_IDS`
 - `panelRingStep` — Pure. `openIds` are the docked panels currently open, in page order; `hereId` is the panel that
 - `panelSubjectId` — Which point a panel is ABOUT — where "back to the outline" lands when there is no armed caret
@@ -2429,7 +2429,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `wireCorkKeys` — Keyboard on the board. One Tab stop for the whole grid (the roving pattern this app uses in seven
 - `buildCorkToggle` — The Outline | Cards switch, in the zoom view. The `.ag-toggle` chip skin, the same one the graph
 - `buildCorkboard` — The board. Each card holds a REAL `.node-content[data-id]` handed to the point editor, so undo,
-- `CORK_SNIPPET` — #955 the corkboard: a zoomed point's children as index cards you can rearrange and write on.
+- `CORK_SNIPPET` — The corkboard: a zoomed point's children as index cards you can rearrange and write on (#955).
 - `corkboardCards`
 - `cardMoveIndex` — Where a keyboard move lands. `Alt` is the movement modifier everywhere in this app, and a grid
 - `buildZoomBacklinks` — #953: the note's own inbound refs, in flow under its children. Same rows, same model, same
@@ -2438,8 +2438,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `blShowWith`
 - `showBlPanel`
 - `hideBlPanel`
-- `renderBlPanel` — The bottom strip: the original caller, now a thin wrapper over the shared renderer.
-- `renderBlRows` — #953: the shared row renderer. This was renderBlPanel's body, with three things parameterised so
+- `renderBlPanel` — The bottom strip: a thin wrapper over the shared renderer.
+- `renderBlRows` — #953: the shared row renderer, with three things parameterised so a second surface reuses it
 - `updateBlPanel`
 - `panelFloorPx` — Keep the panel docked above the software keyboard on mobile. Crucially the
 - `currentBottomPanelFloorPx`
@@ -2527,7 +2527,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 - `fileMenu` — file menu
 - `logoBtn`
-- `fmActiveCat` — #603: the menu is a single scrollable page (all categories stacked), with a category nav that
+- `fmActiveCat` — The menu is a single scrollable page (all categories stacked), with a category nav that
 - `fmSetActiveNav`
 - `fmRestoreAll`
 - `fmShowCategory`
@@ -2536,27 +2536,27 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `fmSayFilter`
 - `fmEmptyMessage`
 - `fmScrollSpy` — Scroll-spy: as the single page scrolls, mark the nav for the section currently at the top (skip
-- `relTimeShort` — #1268: a compact relative time for the save chip ("just now", "3 min ago", "2 hr ago"). Pure.
-- `saveStatusLabel` — #1268: map the save state to the honest chip label. Pure + testable. The order encodes the truth:
+- `relTimeShort` — A compact relative time for the save chip ("just now", "3 min ago", "2 hr ago"). Pure. (#1268)
+- `saveStatusLabel` — Map the save state to the honest chip label (#1268). Pure + testable. The order encodes the truth:
 - `SS_GLYPH`
-- `SS_TITLE` — #1286: lead with the OWNED FILE, not "the browser." The nervous single-file user (Walter) read
-- `saveStatusState` — #1268: read the live save state for the chip. Impure (reads globals); the pure mapping is above.
+- `SS_TITLE` — Lead with the OWNED FILE, not "the browser": "saves to your browser" reads as LESS safe than a
+- `saveStatusState` — Read the live save state for the chip. Impure (reads globals); the pure mapping is above. (#1268)
 - `updateSaveStatus`
 - `fmStatusLine` — The File menu's status line. Pure: it reads the save ROUTE (#1583), so what it promises is what
 - `updateFmStatus`
 - `fmtKey`
 - `openFileMenu`
 - `closeFileMenu`
-- `closeFileMenuToCaret` — #1705: a row that ACTS and opens nothing (the exports) hands the caret back the way Escape does,
+- `closeFileMenuToCaret` — A row that ACTS and opens nothing (the exports) hands the caret back the way Escape does,
 - `fmItems` — keyboard path added ALONGSIDE the pointer path. Per ux-discipline §7.1 the file
 - `fmNavBtns`
-- `saveStatusEl` — #1268: the save-status chip is the door to the safety story — click it to open the File menu (export,
-- `syncRollLogLabel` — #918: the roll-log on/off toggle. Sets state IN PLACE (no closeFileMenu) so it reads like the
+- `saveStatusEl` — The save-status chip is the door to the safety story: click it to open the File menu (export,
+- `syncRollLogLabel` — The roll-log on/off toggle (#918). Sets state IN PLACE (no closeFileMenu) so it reads like the
 - `toggleRollLog`
-- `syncWebImagesToggle` — #1328: the per-document web-image control — the revocation half of the #1325 opt-in. The label names the
+- `syncWebImagesToggle` — The per-document web-image control (#1328), the revocation half of the #1325 opt-in. The label names the
 - `syncVerbosityCard` — Guidance level is a 3-choice CARD (modes batch, item 4): picking a tier sets it IN PLACE and
 - `syncVerbosityStrip`
-- `caretKeepPlan` — #1521: the verbosity dial is a DISPLAY setting -- it changes which teaching aids show -- so it
+- `caretKeepPlan` — The verbosity dial is a DISPLAY setting -- it changes which teaching aids show -- so it must not
 - `renderKeepingCaret`
 - `setVerbosity`
 
@@ -2591,14 +2591,14 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `applyTheme`
 - `fullWidth`
 - `applyWidth`
-- `zoomCleanupCopy` — #1613: the zoom-point cleanup toggle (zoomCleanup, read at boot beside provisionalToDrop). In place
+- `zoomCleanupCopy` — The zoom-point cleanup toggle (#1613) (zoomCleanup, read at boot beside provisionalToDrop). In place
 - `syncZoomCleanupRow`
 - `setZoomCleanup`
 - `syncDoneBadge` — MOBILE-2: the persistent "N done hidden" cue lives ON the Done button — the cue and the
 - `syncNotesBtn`
 - `IS_MAC` — The verbosity dial: cycle guided → standard → lean → guided, + persist + flash. Reachable via the
 - `MOD`
-- `VERBOSITY_FLASH` — #616: build the verbosity toasts with the platform MOD, not a hardcoded Mac ⌘ that non-Mac
+- `VERBOSITY_FLASH` — Build the verbosity toasts with the platform MOD, not a hardcoded Mac ⌘ that non-Mac
 - `syncVerbosityClass`
 - `toggleVerbosity`
 - `TB_GUIDE_MAP` — Right-click a toolbar button to open its concept guide entry.
@@ -2621,15 +2621,15 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## #1510: what a filter says when it changes the list under a caret that never moved
 
-- `filterResultSay` — The concept guide filtered 94 nav entries down to 18 and then to 0 with focus still in the search
+- `filterResultSay` — The concept guide and the File menu filter a list under a caret that never moves, so they must
 - `openGuide`
 
 ## builder window
 
 - `builderState` — Guided-only: a unified command browser that absorbs the /, @ and { inline menus.
-- `builderCmdSay` — UXP-173/#1660: the sentence that names a selected builder command. Pure, so the caller can compare
-- `builderFilterCmds` — #1106: the builder's search is the COMMAND LINE in Guided (the default tier) — `/` matches every
-- `builderBestIdx` — #1106: which row Enter actually fires. The list keeps POOL order so renderNav's section headers
+- `builderCmdSay` — The sentence that names a selected builder command (UXP-173, #1660). Pure, so the caller can compare
+- `builderFilterCmds` — The builder's search is the COMMAND LINE in Guided (the default tier): `/` matches every
+- `builderBestIdx` — Which row Enter actually fires. The list keeps POOL order so renderNav's section headers
 - `builderCmdPool`
 - `builderGuideEntry` — Find the GUIDE entry that covers a command. BLOCK_CMDS/INSERT_CMDS ids are
 - `PREVIEW_SAMPLES` — Curated, self-contained sample expressions for the builder pane's live preview — one runnable
@@ -2639,7 +2639,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## #1240 guided authoring: "Add another like this" — the pure shape core
 
-- `ROW_TAG_RE` — The panel's headline: reading a starter is delightful; authoring one means typing the brace language.
+- `ROW_TAG_RE` — Reading a starter is easy; authoring one means typing the brace language.
 - `ROW_LEAD_STATE_RE`
 - `ROW_CHECKBOX_RE`
 - `ROW_ISODATE_RE`
@@ -2666,11 +2666,11 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## #1438 / UXP-329: the keyboard route to "add a row like these"
 
-- `addRowTarget` — DOM-free. The "+ Add" door is mouse-only: every affordance is tabindex="-1" with no keydown
+- `addRowTarget` — DOM-free. The "+ Add" door is mouse-only (every affordance is tabindex="-1" with no keydown
 - `openAddRowForm`
 - `affordanceDirtyIds` — #1240 phase 1b: the VISIBLE front door. On a heading whose children share a shape, append a "+ Add"
 - `refreshRowChrome` — The DOM half. Everything buildRow puts on a point OUTSIDE `.node-content` goes stale after a commit,
-- `doorWritesShow` — #1658: may a door WRITE onto `node`? Not onto the document root: the top-level view renders no
+- `doorWritesShow` — May a door WRITE onto `node`? Not onto the document root: the top-level view renders no
 
 ## #1240 phase 4: the doors of the point you are LOOKING AT
 
@@ -2691,7 +2691,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 ## builder nested dialog helpers
 
 - `builderRestoreTrigger`
-- `builderSpliceText` — #1396: the text a builder apply must splice, and the offset in ITS coordinate space.
+- `builderSpliceText` — The text a builder apply must splice, and the offset in ITS coordinate space. (#1396)
 - `builderSpliceOffset`
 - `showNestedDialog`
 - `syncBuilderBtn` — Keep the toolbar Command-browser button's pressed state in sync with the modal.
@@ -2706,11 +2706,11 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `AUTOSAVE_KEY`
 - `AUTOSAVE_PREV_KEY` — UXP-147: ONE rolling pre-overwrite snapshot, so the in-session "Ctrl+Z to undo" promise survives a
 - `SNAPSHOT_EVERY_MS`
-- `PREV_KEEP_DOCS` — The prev-version store is a PER-DOC map { [docId]: { prev, at } } (was a single global slot, which
+- `PREV_KEEP_DOCS` — The prev-version store is a PER-DOC map { [docId]: { prev, at } }, so switching docs keeps each
 - `PREV_BYTE_CAP`
 - `parsePrevStore` — Parse the prev-version store into a { [docId]: {prev, at} } map. Migrates the LEGACY single-slot
 - `readPrevVersions`
-- `withPrevStoreLock` — #846: the prev-version store is ONE localStorage JSON map maintained by read-modify-
+- `withPrevStoreLock` — (#846) The prev-version store is ONE localStorage JSON map maintained by read-modify-
 - `capturePayloadOf` — Preserve an autosave payload as a restore point under the given docId, immediately
 - `stashPayloadAsPrev`
 - `rekeyPayloadDocId` — Rewrite an autosave payload's embedded docId. The reconnect stash keys an identity-
@@ -2722,7 +2722,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 ## OPFS durable autosave (the working-copy store on non-folder-backed browsers)
 
 - `hasOPFS` — The localStorage crash-buffer caps near 5MB and silently disables past it. OPFS
-- `opfsOk` — #1113: hasOPFS is PRESENCE. `getDirectory` exists in a private window and on file://,
+- `opfsOk` — hasOPFS is PRESENCE (#1113). `getDirectory` exists in a private window and on file://,
 - `_lastLsQuota`
 - `OPFS_AUTOSAVE_NAME`
 - `_opfsWriting`
@@ -2737,13 +2737,13 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `storageWarnMsg`
 - `storageWarnBtn`
 - `_warnAction` — The action button is mode-aware: normally "Save to file", the reconnect banner (folder needs a
-- `storageWarnExamples` — #565: a second action shown ONLY on the first-run examples banner, beside "Start a blank document".
+- `storageWarnExamples` — A second action shown ONLY on the first-run examples banner, beside "Start a blank document". (#565)
 - `showReconnectBanner` — A folder was connected in a previous session and its handle is still stored, but the
 - `pendingFile` — UXP-127: a single file was open in a previous session and its handle is stored, but the browser
 - `showReopenFileBanner`
 - `showExamplesBanner` — UXP-126: the first-run Examples banner. Reuses the soft #storage-warn surface with a "Start a
 - `hideExamplesBanner`
-- `_blankInviteDismissed` — The blank-canvas door (beginner program, PR B): past first-run, an empty document was a dead end,
+- `_blankInviteDismissed` — The blank-canvas door: past first-run, an empty document would be a dead end,
 - `_blankInviteReady`
 - `blankInviteDecision` — Pure show-decision (DOM-free, pinned): every gate in one testable place.
 - `showBlankInviteBanner`
@@ -2757,7 +2757,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `scheduleAutosave`
 - `_persistAsked`
 - `writeAutosavePayloadNow` — The debounce body, extracted so the pagehide flush below can run it synchronously.
-- `flushPendingAutosave` — #802 (agent-review, UXP-195): text typed in the debounce window must survive a tab
+- `flushPendingAutosave` — Text typed in the debounce window must survive a tab close: flush the PENDING autosave
 - `_backupNudged` — UXP-119: on the weakest durability tier (no working File System Access, so no folder auto-write and
 - `BACKUP_NUDGE_MIN`
 - `maybeBackupNudge`
@@ -2774,10 +2774,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `maybeNudgeFirstPill` — Trigger 3: the first time a user's OWN typing turns {…} into a live pill, welcome it once.
 - `fieldNudgeKey` — Trigger 4: a point whose text ENDS in a bare `word: number` (e.g. "Design mockups cost: 120") is a
 - `maybeNudgeField`
-- `isLongDecimal` — #1333 (driven panel #7): a division renders at 8 significant figures by default (91.666667), which a teacher
+- `isLongDecimal` — A division renders at 8 significant figures by default (91.666667), which is unusable on a
 - `maybeNudgeDecimals`
-- `sayLongDecimalShown` — #1584: the paint's half of the decimals tip. A paint that just put pills on screen calls this; the
-- `maybeAddFieldAffordance` — #1334 (driven panel #7): typing a bare `key: number` (hp: 15, cost: 120) is a beginner reaching for a
+- `sayLongDecimalShown` — The paint's half of the decimals tip (#1584). A paint that just put pills on screen calls this; the
+- `maybeAddFieldAffordance` — Typing a bare `key: number` (hp: 15, cost: 120) is a beginner reaching for a
 - `maybeNudgeTypedLink` — A hand-typed `[[Name]]` that resolveTypedLinks could NOT turn into a link (no point by that
 - `_autosaveDeferred`
 - `storageAdvice` — The localStorage crash-buffer write. With OPFS as the durable store, hitting the
@@ -2785,30 +2785,30 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `_lastSlotWrite`
 - `writeLocalAutosave`
 - `lastAutosaveSavedAt` — Returns the savedAt epoch-ms from the localStorage autosave, or 0 if absent/unreadable.
-- `lastAutosaveFileModified` — #746: the workspace file's lastModified as we recorded it (_wsKnownModified) at the moment
+- `lastAutosaveFileModified` — (#746) The workspace file's lastModified as we recorded it (_wsKnownModified) at the moment
 - `loadedFromEmbed` — C1: a self-contained export inlines its outline in #pl-embedded-doc. When that
 - `embedRestoreFailed`
 - `applyAutosaveData` — Apply a parsed autosave payload (root + view prefs) to the live app. Shared by the
-- `earlierVersionForCurrentDoc` — UXP-147/165: is there a rolling pre-overwrite snapshot to restore FOR THE CURRENT DOCUMENT? The
+- `earlierVersionForCurrentDoc` — (UXP-147/165) Is there a rolling pre-overwrite snapshot to restore FOR THE CURRENT DOCUMENT? The
 - `hasEarlierVersion`
-- `restoreEarlierVersion` — UXP-147: swap the live doc for the pre-overwrite snapshot, behind the same confirm New/Open use so
+- `restoreEarlierVersion` — Swap the live doc for the pre-overwrite snapshot (UXP-147), behind the same confirm New/Open use so
 - `_showingExamples` — UXP-126 first-run Examples state. DECLARED here, ABOVE the boot restore, because the restore
 - `_adoptingExamples`
 - `_restoredFromAutosave`
-- `RESTORE_FAIL_MSG` — #1136: WHY a boot restore failed, and what the user can do about it. Pure + Node-testable.
+- `RESTORE_FAIL_MSG` — WHY a boot restore failed, and what the user can do about it. Pure + Node-testable. (#1136)
 - `restoreFailMessage`
 - `autosaveRestoreFailed`
 - `FIRST_RUN_EXAMPLES` — UXP-126: first-run Examples. On a genuinely-fresh boot (no restored autosave, not a snapshot,
-- `STARTERS` — #565: "Start from an example" gallery. The turnkey solo-RPG content already exists in
+- `STARTERS` — "Start from an example" gallery (#565). The turnkey solo-RPG content lives in guide/solo-rpg/ (eleven
 - `startBlankOutline` — (_showingExamples / _adoptingExamples are declared above the boot restore — see the
-- `showExamplesDoc` — Load the Welcome tour AS the whole document. This was the forced first-run path until #1192;
+- `showExamplesDoc` — Load the Welcome tour AS the whole document: one explicit pick in the Welcome chooser ("Poke a
 - `maybeShowFirstRun`
-- `appendOpmlSubtrees` — #565/#518: append OPML subtree(s) additively — a non-destructive append-and-zoom that never
-- `insertStarterSubtree` — #565: the starter gallery's additive insert — one `# heading` root subtree, and no toast on a
-- `IMPORT_ICON` — #518: the "Import points" door. Bring the points from another Pointliner .opml file (or pasted
+- `appendOpmlSubtrees` — Append OPML subtree(s) additively: a non-destructive append-and-zoom that never
+- `insertStarterSubtree` — The starter gallery's additive insert (#565): one `# heading` root subtree, and no toast on a
+- `IMPORT_ICON` — The "Import points" door (#518). Bring the points from another Pointliner .opml file (or pasted
 - `openImportDialog`
-- `STARTER_ICON` — #565: the "Start from an example" gallery. A picker over the embedded STARTERS (each inserts
-- `WELCOME_QUICK_PICKS` — #1192/#1214: the six starters the Welcome chooser leads with. Everyday domains a stranger
+- `STARTER_ICON` — The "Start from an example" gallery (#565). A picker over the embedded STARTERS (each inserts
+- `WELCOME_QUICK_PICKS` — The six starters the Welcome chooser leads with. Everyday domains a stranger
 - `_welcomeOpen` — var (hoisted, #854's rule): closeIo and adoptDoc are declared thousands of lines ABOVE this and
 - `openStarterGallery`
-- `dismissWelcome` — #1192 (§3c): dismissing the Welcome chooser is a real exit, not a deferral. Clear the pristine
+- `dismissWelcome` — Dismissing the Welcome chooser is a real exit (#1192), not a deferral (§3c). Clear the pristine
