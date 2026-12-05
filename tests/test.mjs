@@ -19276,6 +19276,93 @@ test('Slice 3: a roll inside math freezes and re-rolls (the two-engine seam)', (
   assert.equal(c.classifyBraceBody('= max(1d6, 1d8)', {}, {}), 'artifact');
 });
 
+test('G1: a roll reads the same whatever the operand order (adversarial table)', () => {
+  // DICE_SNIFF used to be anchored at the start of the body, so {1d6+a} rolled and {a+1d6} stayed raw.
+  const vars = { a: 2, b: 3, d6: 10 };
+  const rollRange = (src, lo, hi) => {
+    const seen = new Set();
+    for (let i = 0; i < 200; i++) {
+      const v = Number(c.rollPickSource(src, {}, vars));
+      assert.ok(Number.isInteger(v) && v >= lo && v <= hi, `${src} rolled ${v}, outside ${lo}..${hi}`);
+      seen.add(v);
+    }
+    assert.equal(seen.size, hi - lo + 1, `${src} reaches every total in ${lo}..${hi}`);
+  };
+  // [mirror pair, range of the total]. `d6` is ALSO a variable here: a bare d6 reads as a die in both
+  // orders (as {d6} always has), so the order still cannot change what it means.
+  const pairs = [
+    ['a+1d6', '1d6+a', 3, 8],
+    ['a-1d6', '-1d6+a', -4, 1],
+    ['a+1d6+b', '1d6+a+b', 6, 11],
+    ['a+d6', 'd6+a', 3, 8],
+    ['3 + 1d6', '1d6 + 3', 4, 9],
+  ];
+  for (const [mod1st, die1st, lo, hi] of nonEmpty(pairs, 'operand-order pairs')) {
+    assert.equal(c.classifyBraceBody(mod1st, {}, vars), 'artifact', `{${mod1st}} promotes`);
+    assert.equal(c.braceTypeLabel(mod1st, {}, vars)[0], 'dice', `{${mod1st}} is a dice pill`);
+    assert.equal(c.braceTypeLabel(die1st, {}, vars)[0], 'dice', `{${die1st}} is a dice pill`);
+    rollRange(mod1st, lo, hi);
+    rollRange(die1st, lo, hi);
+    // the declaration of either order is a pick that rolls (never a formula frozen as text)
+    assert.equal(c.classifyBraceBody(`c := ${mod1st}`, {}, vars), 'artifact', `{c := ${mod1st}} promotes`);
+    assert.equal(c.varDeclKind(mod1st, vars), 'pick', `{c := ${mod1st}} is a captured roll`);
+    const rec = c.rollPickRecord(mod1st, {}, vars);
+    assert.ok(rec && Number.isInteger(Number(rec.rolled)), `{c := ${mod1st}} freezes a number, got ${rec && rec.rolled}`);
+  }
+  // Arithmetic a dice pill cannot show is refused the same way in both orders, with the dice reason.
+  for (const [x, y] of nonEmpty([['2*1d6+a', '1d6*2+a'], ['(a+1d6)*2', '(1d6+a)*2']], 'non-sum pairs')) {
+    assert.equal(c.classifyBraceBody(x, {}, vars), c.classifyBraceBody(y, {}, vars), `{${x}} classifies like {${y}}`);
+    assert.equal(c.classifyBraceBody(x, {}, vars), 'invalid', `{${x}} is a visible attempt, not silent prose`);
+    assert.match(c.braceAttemptReason(x, {}, vars), /looks like a dice roll/, `{${x}} names the dice`);
+  }
+  // ...but as a DECLARATION it rolls through the dice-in-math freeze path, so readers get a number.
+  for (const [src, lo, hi] of nonEmpty([['2*1d6+a', 4, 14], ['(a+1d6)*2', 6, 16], ['(1d6+a)*2', 6, 16]], 'math decls')) {
+    assert.equal(c.classifyBraceBody(`c := ${src}`, {}, vars), 'artifact', `{c := ${src}} promotes`);
+    for (let i = 0; i < 50; i++) {
+      const v = Number(c.rollPickRecord(src, {}, vars).rolled);
+      assert.ok(Number.isInteger(v) && v >= lo && v <= hi, `{c := ${src}} froze ${v}, outside ${lo}..${hi}`);
+    }
+  }
+  // A declaration whose roll cannot resolve is refused visibly, never frozen as its own text.
+  for (const src of nonEmpty(['q + 1d6', '2*1d6+q'], 'unresolvable decls')) {
+    assert.equal(c.classifyBraceBody(`c := ${src}`, {}, vars), 'invalid', `{c := ${src}} stays a visible attempt`);
+  }
+  // Negative cases: no die, no dice pill. A word ending in d6 is not a die.
+  for (const body of nonEmpty(['a+b', '5', 'bad6+1', 'a.d6+1', 'roll a d6 later'], 'no-die bodies')) {
+    assert.notEqual(c.braceTypeLabel(body, {}, vars)[0], 'dice', `{${body}} is not a dice pill`);
+  }
+  // Prose that merely mentions a die stays prose: the wider sniff must not turn it into a refused roll.
+  for (const body of nonEmpty(['roll a d6 later', 'note to self {2d6} damage', 'hit for 1d6 or so'], 'prose with a die')) {
+    assert.equal(c.diceShaped(body), false, `{${body}} is not shaped like a roll`);
+    assert.equal(c.classifyBraceBody(body, {}, vars), 'literal', `{${body}} stays prose`);
+  }
+  for (const body of nonEmpty(['a+1d6', '2*1d6+a', '(a+1d6)*2', '1d6+a', '-1d6+a', 'a+d6'], 'roll-shaped')) {
+    assert.equal(c.diceShaped(body), true, `{${body}} is shaped like a roll`);
+  }
+  // The rest of the family, in both orders: typed promotion, a dice repeat count, a braced die.
+  for (const [x, y] of nonEmpty([['3+1d6', '1d6+3'], ['-2+1d4', '1d4-2']], 'promote pairs')) {
+    for (const body of [x, y]) {
+      const n = c.mkNode(`hit {${body}} now`);
+      assert.ok(c.promoteInlineShorthand(n), `{${body}} promotes as typed`);
+      assert.equal((n.dice || []).length, 1, `{${body}} became one dice pill`);
+      assert.equal(n.dice[0].expr, body, `{${body}} keeps its expression`);
+    }
+  }
+  assert.equal(c.repeatParts('2+1d4x: goblin')?.dice, '2+1d4', 'a modifier-first dice repeat count reads');
+  assert.equal(c.repeatParts('1d4+2x: goblin')?.dice, '1d4+2', 'the die-first count still reads');
+  assert.equal(c.bracedDiceParts('2+{n}d6'), '2+{n}d6', 'a modifier-first braced die reads');
+});
+
+test('G1 census: every dice-shape sniff goes through diceShaped', () => {
+  // The anchored DICE_SNIFF was copied to eight call sites, and every copy was dice-first. One reader
+  // now owns the question, so a new site that tests the bare regex reintroduces the operand-order bug.
+  const uses = nonEmpty(_src.match(/DICE_SNIFF\.test\(/g) || [], 'DICE_SNIFF uses');
+  assert.equal(uses.length, 1, 'exactly one DICE_SNIFF.test in the app');
+  assert.ok(fnBody(_src, 'diceShaped').includes('DICE_SNIFF.test('), 'and it is inside diceShaped');
+  const sites = nonEmpty(_src.match(/\bdiceShaped\(/g) || [], 'diceShaped call sites');
+  assert.ok(sites.length >= 9, `diceShaped has its 8 callers plus its declaration (found ${sites.length})`);
+});
+
 test('Slice 3: the gen math pill freezes on render and re-rolls on click (src pins)', () => {
   const rmp = fnBody(_src, 'renderMathPill');
   assert.ok(rmp.includes('const evalSrc = m.gen ? (m.rolled || m.expr) : m.expr;'), 'render evaluates the FROZEN roll, never re-rolls on paint');

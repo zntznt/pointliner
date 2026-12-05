@@ -167,7 +167,7 @@ export function loadCores() {
   }
 
   const need = [
-    'parseDice', 'rollParsed', 'mathHasDice', 'freezeDiceInExpr', 'rollDiceTerm',
+    'parseDice', 'rollParsed', 'mathHasDice', 'freezeDiceInExpr', 'rollDiceTerm', 'diceMathRoll', 'diceShaped',
     'parseVersus', 'versusKind', 'rollVersus', 'versusSide', 'versusSideKind', 'versusValid', 'rollPickRecord', 'versusVerdict',   // #1243 opposed/margin rolls (contest cores; sides may be a roll, a constant, or a variable)
     'roundHalfAway',        // #1741: round/roundto use the spreadsheet's half-away-from-zero rule
     'checkQuery',           // #1195: the query embedded in a check, for the reveal-offenders affordance

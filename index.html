@@ -20849,6 +20849,9 @@ function classifyBraceBody(body, rules, vars) {
     // condition rollPickRecord promotes on, so classify and promote stay in lockstep (#952).
     const vs = parseVersus(decl.expr);
     if (vs) return versusValid(vs.left, vs.right, vars) ? 'artifact' : 'invalid';
+    // G1: a roll inside arithmetic is valid iff it rolls, so it never freezes as its own text.
+    // Lockstep with rollPickSource's freeze arm.
+    if (mathHasDice(decl.expr) && !parseDice(decl.expr, vars)) return diceMathRoll(decl.expr, vars) !== null ? 'artifact' : 'invalid';
     const c = classifyBraceBody(decl.expr, rules, vars);
     // A quoted-string RHS classifies 'literal' (a fixed text value) — it IS a usable pick source,
     // exactly what rollPickSource accepts (#522).
@@ -20940,7 +20943,7 @@ function classifyBraceBody(body, rules, vars) {
   // later sniffs, exactly like the resolveBrace branch, so it ends 'literal' the same way.
   if (dvp0 && resolveDottedVar(dvp0.segs, vars) != null) return 'artifact';
   const diceClean = body.replace(/\s/g, '');
-  const diceish = DICE_SNIFF.test(diceClean) || DICE_ATTEMPT.test(diceClean);   // {2d6}, or a faceless {2d}
+  const diceish = diceShaped(body) || DICE_ATTEMPT.test(diceClean);   // {2d6}, {a+1d6}, or a faceless {2d}
   if (diceish && parseDice(body, vars)) return 'artifact';
   // UXP-254: the LAST silent rejected input, and it must sit AFTER the parseDice line above —
   // dice is the only pill form whose keyword is its SHAPE, so a commit placed with the keyword
@@ -21246,7 +21249,7 @@ function braceAttemptReason(body, rules, vars) {
   if (DICE_ATTEMPT.test(diceClean)) {                                  // {2d} — a die with no sides
     return 'This looks like a dice roll but is missing its number of sides. Try a form like 2d6 or d20.';
   }
-  if (DICE_SNIFF.test(diceClean)) {                                    // {2d6x} — dice-looking
+  if (diceShaped(body)) {                                              // {2d6x} — dice-looking
     return 'This looks like a dice roll but could not be read. Try a form like 2d6 or d20+3.';
   }
   return 'This looks like a pill but could not be created. Check the syntax, or wrap it in backticks to keep it as text.';
@@ -21305,8 +21308,7 @@ function braceTypeLabel(body, rules, vars) {
     }
     return ['grammar', body];
   }
-  const diceish = DICE_SNIFF.test(body.replace(/\s/g, ''));
-  if (diceish && parseDice(body, vars)) return ['dice', null];
+  if (diceShaped(body) && parseDice(body, vars)) return ['dice', null];
   if (estParts(body, vars)) return ['estimate', null];                 // {5 to 10} / {lo to hi}
   if (splitTopLevel(body, '|').length > 1) return ['grammar', null];
   if (/^[a-z_][\w]*$/i.test(body)) {
@@ -26541,6 +26543,17 @@ function migrateRolltables(n) {
 // Pure: no DOM. Tested standalone in Node (see working notes).
 
 const DICE_SNIFF = /^[+-]?\d*d[0-9Ff]/i;
+// Does a body look like a roll? Dice first ({2d6+a}), OR a die inside a body that is otherwise
+// arithmetic ({a+1d6}, {2*1d6+a}), so the operand order never decides (G1). Prose with a die in it
+// ({roll a d6 later}) is not arithmetic, so it stays prose. A sniff only: parseDice still decides.
+function diceShaped(body) {
+  const s = String(body == null ? '' : body);
+  if (DICE_SNIFF.test(s.replace(/\s/g, ''))) return true;
+  if (!mathHasDice(s)) return false;
+  const probe = s.replace(new RegExp(MATH_DICE_RE.source, 'gi'), '1');
+  // two operands with only a space between them are words, not math (evalMath ignores the space)
+  return !/[\w.)]\s+[\w.(]/.test(probe) && evalMath(probe, _VAR_PROBE) !== null;
+}
 // A die STARTED but missing its number of sides: {2d}, {2d+3}, {10d}. The `d` must be followed by
 // end-of-body or a +/- modifier, so prose like {2days}/{2dogs} (a letter after d) stays literal and
 // a valid/other-broken die ({2d6}, {2d6x}) is left to DICE_SNIFF. Used to flag the faceless attempt
@@ -27135,7 +27148,7 @@ function bracedDiceParts(body) {
   body = (body || '').trim();
   if (body.indexOf('{') < 0) return null;
   const skeleton = body.replace(/\{[^{}]*\}/g, '2').replace(/\s/g, '');
-  return (DICE_SNIFF.test(skeleton) && parseDice(skeleton)) ? body : null;
+  return (diceShaped(skeleton) && parseDice(skeleton)) ? body : null;
 }
 
 // ─── hierarchical / property items (A6) ──────────────────────────────────────
@@ -27545,7 +27558,7 @@ function resolveBrace(body, ctx) {
     const terms = parseDice(expandTemplate(body, ctx), ctx.vars);
     return terms ? String(rollParsed(terms).total) : `{${body}?}`;   // params didn't make a valid die → visible marker (P4)
   }
-  if (DICE_SNIFF.test(body.replace(/\s/g, ''))) {
+  if (diceShaped(body)) {
     const terms = parseDice(body, ctx.vars);
     if (terms) return String(rollParsed(terms).total);
   }
@@ -27686,6 +27699,12 @@ function rollPickSource(source, rules = collectRules(), vars = collectVars()) {
   // source is a body too (the literal-string escape) even when it embeds {…} — so
   // resolveBrace's quote-strip handles `"say {hello}"` instead of leaving the quotes.
   const q = source[0], quoted = (q === '"' || q === "'") && source[source.length - 1] === q && source.length >= 2;
+  // G1: dice inside arithmetic a dice pill cannot read ({c := (a+1d6)*2}) rolls through the
+  // dice-in-math freeze path, so the var captures a number instead of its own formula text.
+  if (!quoted && !source.includes('{') && mathHasDice(source) && !parseDice(source, vars)) {
+    const v = diceMathRoll(source, vars);
+    if (v !== null) return String(v);   // the raw total, like the dice arm of resolveBrace
+  }
   const isBody = quoted || splitTopLevel(source, '|').length > 1 || !source.includes('{');
   return isBody ? resolveBrace(source, ctx) : expandTemplate(source, ctx);
 }
@@ -29398,7 +29417,7 @@ function repeatParts(body) {
     if (n < 1 || n > 99) return null;
     return { n, template: m[2].trim() };
   }
-  if (DICE_SNIFF.test(head.replace(/\s/g, '')) && parseDice(head)) {
+  if (diceShaped(head) && parseDice(head)) {
     return { dice: head, template: m[2].trim() };
   }
   return null;
@@ -29920,7 +29939,7 @@ function varDeclIsPick(expr) {
   expr = (expr || '').trim();
   if (!expr) return false;
   if (splitTopLevel(expr, '|').length > 1) return true;          // alternation → pick
-  if (DICE_SNIFF.test(expr.replace(/\s/g, ''))) return true;     // dice → pick
+  if (diceShaped(expr)) return true;                             // dice, in any operand order → pick
   const q = expr[0];                                             // quoted literal → pick
   if ((q === '"' || q === "'") && expr[expr.length - 1] === q && expr.length >= 2) return true;
   if (/[A-Za-z_][A-Za-z0-9_]*\s+[A-Za-z_]/.test(expr)) return true; // adjacent bare words (Acme Corp) → pick
@@ -30063,7 +30082,7 @@ function promoteBraceBodyIn(node, body, say) {
     }
   }
   // dice: {2d6}, {4d6kh3}, {2d6!}, {4dF}
-  if (DICE_SNIFF.test(body.replace(/\s/g, ''))) {
+  if (diceShaped(body)) {
     const roll = makeDiceRoll(body);
     if (roll) { (node.dice ||= []).push(roll); return `[[dice:${roll.key}]]`; }
   }
@@ -31672,6 +31691,11 @@ function freezeDiceInExpr(expr) {
     const total = rollDiceTerm(m);
     return total === null ? m : '(' + total + ')';
   });
+}
+// Freeze the dice in `expr` and evaluate it: a number, or null when it does not compute.
+function diceMathRoll(expr, vars) {
+  const v = evalMath(expandAggExpr(freezeDiceInExpr(expr), null), vars);
+  return v !== null && Number.isFinite(v) ? v : null;
 }
 function makeMathResult(expr, scope = null) {
   // A dice-bearing math expr that evalMath cannot parse ({= 1d6+2}) is a GENERATIVE math pill: freeze
@@ -45325,7 +45349,7 @@ const GUIDE = [
     ] },
   { id:'dice', cat:'generators', covers:['dice'],
     title:'Dice rolls',
-    body:"Roll dice for random generation, decision-making, tabletop RPGs or any time you need a number from a range. Results stay frozen until you click to re-roll, so they won't change just from opening the file.\n\nType `@` and choose Dice roll, or type the formula in braces: `{2d6}` for two six-sided dice. The braces are what make it a pill, so bare `2d6` stays plain text, and an unclosed `{2d6` waits until you type the closing brace. Advanced options let you keep the highest rolls, explode on a max, re-roll low results or count successes against a threshold.",
+    body:"Roll dice for random generation, decision-making, tabletop RPGs or any time you need a number from a range. Results stay frozen until you click to re-roll, so they won't change just from opening the file.\n\nType `@` and choose Dice roll, or type the formula in braces: `{2d6}` for two six-sided dice. The braces are what make it a pill, so bare `2d6` stays plain text, and an unclosed `{2d6` waits until you type the closing brace. A modifier can sit on either side of the die: `{1d20+str}` and `{str+1d20}` roll the same. Advanced options let you keep the highest rolls, explode on a max, re-roll low results or count successes against a threshold.",
     related:['grammar','deck','variables','contest','roll-log','random-seed'],
     examples:[
       { syn:'{2d6}',      desc:'roll two six-sided dice' },
