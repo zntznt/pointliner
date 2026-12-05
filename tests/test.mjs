@@ -3617,6 +3617,58 @@ test('advanceSeq — a standalone shuffle deal is capped at the deck size, never
   assert.equal(c.advanceSeq(cyc, {}, {}).split(' ').length, 5, 'cycle keeps the requested count');
 });
 
+// ─── G4: re-roll this point ───────────────────────────────────────────────────
+test('G4 pointRerollPlan: every random pill in the point, in reading order; the rest left alone', () => {
+  const plan = n => Array.from(c.pointRerollPlan(n), p => p.type + ':' + p.key);
+  const T = (type, key) => `[[${type}:${key}]]`;
+  const CASES = [
+    ['null node', null, []],
+    ['no text', { dice: [{ key: 'd1' }] }, []],
+    ['empty point', { text: '', dice: [], vars: [] }, []],
+    ['reading order, not type order',
+      { text: `${T('math', 'm1')} ${T('var', 'a')} vs ${T('dice', 'c')} ${T('grammar', 'g')}`,
+        vars: [{ key: 'a', kind: 'pick' }], dice: [{ key: 'c' }], grammar: [{ key: 'g' }], math: [{ key: 'm1', gen: true }] },
+      ['math:m1', 'var:a', 'dice:c', 'grammar:g']],
+    ['a dead sidecar (token gone) is skipped', { text: 'x', dice: [{ key: 'gone' }] }, []],
+    ['a math pill without dice is deterministic', { text: T('math', 'm'), math: [{ key: 'm' }] }, []],
+    ['value and formula variables do not roll',
+      { text: `${T('var', 'v')} ${T('var', 'f')} ${T('var', 'p')} ${T('var', 'd')}`,
+        vars: [{ key: 'v', kind: 'value' }, { key: 'f', kind: 'formula' }, { key: 'p', kind: 'pick' }, { key: 'd', kind: 'dist' }] },
+      ['var:p', 'var:d']],
+    ['only a shuffle deck is random; cycle, once and stopping step in order',
+      { text: ['s', 'c', 'o', 't', 'g'].map(k => T('grammar', k)).join(' '),
+        grammar: [{ key: 's', mode: 'shuffle' }, { key: 'c', mode: 'cycle' }, { key: 'o', mode: 'once' }, { key: 't', mode: 'stopping' }, { key: 'g' }] },
+      ['grammar:s', 'grammar:g']],
+    ['estimates and chains always re-sample', { text: `${T('markov', 'k')} ${T('est', 'e')}`, est: [{ key: 'e' }], markov: [{ key: 'k' }] }, ['markov:k', 'est:e']],
+    ['a duplicated record rolls once', { text: T('dice', 'd'), dice: [{ key: 'd' }, { key: 'd' }] }, ['dice:d']],
+    ['a key is matched whole, not as a prefix', { text: T('dice', 'd10'), dice: [{ key: 'd1' }, { key: 'd10' }] }, ['dice:d10']],
+    ['the same key under another type is not this pill', { text: T('est', 'k'), dice: [{ key: 'k' }] }, []],
+    ['junk records and non-array sidecars are ignored',
+      { text: T('dice', 'ok'), dice: [null, {}, { key: null }, { key: 'ok' }], est: 'nope', vars: {} }, ['dice:ok']],
+  ];
+  for (const [label, node, want] of nonEmpty(CASES, 'G4 cases')) assert.deepEqual(plan(node), want, label);
+});
+
+test('G4 rerollPoint: one undo step, one roll-log group, each pill through its own reroll', () => {
+  const body = fnBody(_src, 'rerollPoint');
+  assert.ok(/pushUndo\(\);\s*_undoHeld = true;/.test(body), 'one undo step pushed, then the per-pill pushes held');
+  assert.ok(/finally \{ _undoHeld = false; _rollLogGroup = null; \}/.test(body), 'the hold and the group must always release');
+  assert.ok(body.includes('REROLL_BY_TYPE[p.type](node, p.key'), 'each pill goes through its own reroll function');
+  assert.ok(body.includes("flashHint('No random pills in this point to re-roll.')"), 'nothing to roll must say so (P4)');
+  assert.ok(/if \(ed\) ed\.blur\(\);\s*const plan = pointRerollPlan\(node\);/.test(body), 'an edited point is refolded into pills BEFORE the plan reads it');
+  assert.ok(body.includes('if (ed) focusNode(node.id);'), 'and the caret returns to the point');
+  const by = between(_src, 'const REROLL_BY_TYPE = {', '};');
+  for (const f of ['rerollDice', 'rerollEst', 'rerollMarkov', 'rerollGrammar', 'rerollMath', 'rerollPickVar', 'rerollDistVar'])
+    assert.ok(by.includes(f), `${f} must be reachable from the batch`);
+  assert.ok(/function pushUndo\(\) \{\s*flushActiveTextEdit\(\);\s*if \(_undoHeld\) return;/.test(_src), 'pushUndo must honor the hold');
+  const log = fnBody(_src, 'logRoll');
+  assert.ok(/if \(_rollLogGroup\)/.test(log) && log.includes('parent = _rollLogGroup.pt;') && log.includes('parent.children.push(pt)'), 'logRoll must nest a batch under its group heading');
+  // The two doors: the /reroll command and the row in the point's pill actions (Shift+F10).
+  assert.ok(/cmd\.id === 'reroll'\) \{\s*const cur = nodeById\(nodeId\); if \(cur\) rerollPoint\(cur\);/.test(_src), '/reroll must run the command');
+  assert.ok(/if \(scopeText == null && pointRerollPlan\(node\)\.length > 1\) rows\.push\(\{ icon:\{[^}]*\}, label:'Re-roll this point', fn:\(\) => rerollPoint\(node\) \}\);/.test(fnBody(_src, 'collectPillActions')),
+    'the pill-actions row must be offered once a point holds two or more random pills, and run the command');
+});
+
 // ─── G6: unique draws from a named table ({shuffle 3: {loot}}) ───────────────
 const G6_RULES = c.parseRules('loot: sword | shield 2 | gold {2d6} | nothing 3\nnone: x {= 0} | y {= 0}\nmixed: on | off {= 0} | also').rules;
 G6_RULES.chain = { kind: 'markov', parsed: {}, start: 'a', steps: 3 };   // a markov chain is not a table

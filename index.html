@@ -10648,6 +10648,7 @@ const BLOCK_CMDS = [
   { id:'note',    icon:'≡',    fa:'fa-solid fa-pen',           label:'Note',       desc:'Add a plain-text note under this point for context that does not belong on the line. Opens the note editor right below the point, no dialog.', ex:'/note', section:'Organize' },
   { id:'refile',  icon:'⇄',    fa:'fa-solid fa-arrow-right-arrow-left', keys:['move'], label:'Refile', desc:'Move this point and its children under another point. Type /refile:title to move it there directly (or /refile:top to lift it out), or /refile to pick from a tree.', ex:'/refile:Inbox · /refile:top', section:'Organize' },
   { id:'journal', icon:'📖',  fa:'fa-solid fa-book',  keys:['daily','diary','today','log'], label:'Journal',    desc:'Open or create today\'s journal entry. Set a home point via the bullet menu.', ex:'/journal', section:'Organize' },
+  { id:'reroll',  icon:'🎲',  fa:'fa-solid fa-dice-d20', keys:['roll','again','all','dice','redraw','resample'], label:'Re-roll this point', desc:'Roll every random pill in this point again at once: dice, picks, tables, decks, estimates. One undo puts them all back, and the roll log files them together.', ex:'/reroll', section:'Organize' },
   { id:'variables', icon:'$', fa:'fa-solid fa-dollar-sign', label:'Variables panel', desc:'Open the Variables panel: every variable in the document with its live value.', ex:'/variables', section:'Organize' },
   { id:'builder', icon:'▤', fa:'fa-solid fa-list-check', keys:['commands','palette','browse','insert','build','menu'], label:'All commands', desc:'Open All commands: search and insert any point command, generator, or pill from one place. Also on the toolbar and Ctrl/Cmd+K.', ex:'/builder', section:'Organize' },
   { id:'units', icon:'⚖', fa:'', keys:['unit','convert','define','custom','measure'], label:'Custom units', desc:'Define your own units (coins, tokens, anything), then convert with {= convert(x, from, to)} or @convert. Built-in length, area, mass, volume and time units already work.', ex:'/units', section:'Organize' },
@@ -18889,8 +18890,15 @@ function logRoll(node, source, result) {
   const d = new Date(), pad = x => String(x).padStart(2, '0');
   // `node` is the point whose pill produced this result; passing its id makes each entry link
   // back to its origin.
-  const pt = mk(rollLogEntry(source, r, `${pad(d.getHours())}:${pad(d.getMinutes())}`, node?.id), day);
-  day.children.push(pt);
+  const hhmm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  // G4: a whole-point re-roll files its lines under one heading entry, created on its first line.
+  let parent = day;
+  if (_rollLogGroup) {
+    if (!_rollLogGroup.pt) { _rollLogGroup.pt = mk(rollLogEntry(_rollLogGroup.label, 're-rolled together', hhmm, node?.id), day); day.children.push(_rollLogGroup.pt); }
+    parent = _rollLogGroup.pt;
+  }
+  const pt = mk(rollLogEntry(source, r, hhmm, node?.id), parent);
+  parent.children.push(pt);
   // The entry lands on the log-HOME subtree, elsewhere in the tree, so the
   // rolled pill's partial repaint would never show it. Flag it so repaintAfterRoll full-renders
   // (a roll is a user click, not a hot path), keeping the roll log visibly live as you roll.
@@ -18906,6 +18914,7 @@ function logRoll(node, source, result) {
   return true;
 }
 let _rollLogged = false;
+let _rollLogGroup = null;   // G4: { label, pt } while rerollPoint runs; logRoll nests under pt
 let _rollLogAnnounced = false;   // UXP-245: reset by toggleRollLog, so each switch-on confirms once
 // The roll-log source label for a grammar pill: a NAMED grammar/table logs its callable name; an
 // ANONYMOUS one (an inline {a|b}, oracle, glue template, {ref}) logs its template (the def's RHS),
@@ -20240,6 +20249,54 @@ const REROLL_PILLS = [
   { sel: '.mk-roll',   bad: 'mk-bad',   editSel: '.mk-edit',   edit: (n, k) => editMarkov(n, k),  reroll: (n, k) => rerollMarkov(n, k) },
   { sel: '.gr-roll',   bad: 'gr-bad',   editSel: '.gr-edit',   edit: (n, k) => editGrammar(n, k), reroll: (n, k) => rerollGrammar(n, k) },
 ];
+
+// G4: the random pills of ONE point, in reading order, for "Re-roll this point". A pill counts when
+// its token is live in the text and it draws something new each time: a math pill only with dice,
+// a variable only as a pick or a distribution, a deck only when shuffled (cycle, once and stopping
+// step in a fixed order). Reading order matters: `{a := 1d6}` re-rolls before the `{= a + 1}` after
+// it. Pure; a missing node or empty text gives [].
+function pointRerollPlan(node) {
+  const text = String(node?.text ?? ''), out = [], seen = new Set();
+  const add = (type, list, random) => {
+    for (const r of Array.isArray(list) ? list : []) {
+      if (!r || r.key == null || !random(r)) continue;
+      const tok = `[[${type}:${r.key}]]`, at = text.indexOf(tok);
+      if (at < 0 || seen.has(tok)) continue;
+      seen.add(tok); out.push({ type, key: r.key, at });
+    }
+  };
+  add('var', node?.vars, v => v.kind === 'pick' || v.kind === 'dist');
+  add('dice', node?.dice, () => true);
+  add('est', node?.est, () => true);
+  add('markov', node?.markov, () => true);
+  add('grammar', node?.grammar, g => !g.mode || g.mode === 'shuffle');
+  add('math', node?.math, m => !!m.gen);
+  return out.sort((a, b) => a.at - b.at).map(({ type, key }) => ({ type, key }));
+}
+
+// G4: re-roll every random pill in a point as ONE undo step and ONE roll-log group. Each pill goes
+// through its own reroll function (no shared reroll(), #513); the batch only holds the undo stack to
+// the single step it pushes first and files the log lines under one heading. A point being edited
+// is left first, as /note does: its text is the unfolded {…} buffer until exitEdit refolds it, so a
+// pill typed a moment ago is a pill (and rolls) only after that. The caret then returns to the point.
+const REROLL_BY_TYPE = {
+  dice: rerollDice, est: rerollEst, markov: rerollMarkov, grammar: rerollGrammar, math: rerollMath,
+  var: (n, k, o) => (n.vars.find(v => v.key === k)?.kind === 'pick' ? rerollPickVar : rerollDistVar)(n, k, o),
+};
+function rerollPoint(node) {
+  const ed = document.querySelector(`.node-content[data-id="${CSS.escape(node.id)}"][data-editing]`);
+  if (ed) ed.blur();
+  const plan = pointRerollPlan(node);
+  if (!plan.length) { flashHint('No random pills in this point to re-roll.'); if (ed) focusNode(node.id); return; }
+  pushUndo();
+  _undoHeld = true; _rollLogGroup = { label: crumbLabel(node), pt: null };
+  try { for (const p of plan) REROLL_BY_TYPE[p.type](node, p.key, { repaintAll: false }); }
+  finally { _undoHeld = false; _rollLogGroup = null; }
+  _rollLogged = false; render();
+  if (ed) focusNode(node.id);
+  const msg = plan.length === 1 ? 'Re-rolled 1 pill in this point.' : `Re-rolled ${plan.length} pills in this point.`;
+  announce(msg); flashHint(msg);
+}
 
 function attachContentEvents(content, node) {
   // #1116: a pill's own door to freezePillToText (UXP-137), which otherwise sits behind the ROW's
@@ -23619,6 +23676,8 @@ function collectPillActions(node, scopeText = null) {
   const FRZ = { fa:'fa-solid fa-snowflake', fb:'❄' };   // UXP-137: freeze-to-text (degrades to ❄)
   const DIST = { fa:'fa-solid fa-wave-square', fb:'📊' };   // "Show distribution" (reuses the estimate glyph)
   const freeze = (type, key) => ({ icon:FRZ, label:'Freeze to text', fn:() => freezePillToText(node, type, key) });
+  // G4: with two or more random pills, one row rolls them all (a single pill already has its own row).
+  if (scopeText == null && pointRerollPlan(node).length > 1) rows.push({ icon:{ fa:'fa-solid fa-dice-d20', fb:'🎲' }, label:'Re-roll this point', fn:() => rerollPoint(node) });
   for (const d of node.dice || []) if (has('dice', d.key)) {
     rows.push({ icon:{ fa:'fa-solid fa-dice-d20', fb:'🎲' }, label:'Re-roll dice' + tag(d.expr), fn:() => rerollDice(node, d.key) });
     rows.push({ icon:DIST, label:'Show distribution' + tag(d.expr), fn:() => openDistributionPanel(node, 'dice', d.key) });
@@ -24935,6 +24994,11 @@ function slashApply() {
   }
   // /variables opens the panel in place (the keyboard door beside the toolbar button
   // and the Ctrl/Cmd+Shift+V chord); the caret stays where it was.
+  // G4: /reroll re-rolls every random pill in this point (one undo step, one roll-log group).
+  if (trigger !== '@' && cmd.id === 'reroll') {
+    const cur = nodeById(nodeId); if (cur) rerollPoint(cur);
+    return;
+  }
   if (trigger !== '@' && cmd.id === 'variables') {
     openVarPanel();
     return;
@@ -36610,9 +36674,11 @@ function flushActiveTextEdit() {
   el.dataset.prevText = next; // folded baseline so exitEdit won't double-record
 }
 
+let _undoHeld = false;   // G4: rerollPoint already pushed its one step, so its pills add none
 // structural ops: flush any in-progress text edit, then snapshot the whole tree
 function pushUndo() {
   flushActiveTextEdit();
+  if (_undoHeld) return;
   undoStack.push(snapshot());
   trimStack(undoStack);
   redoStack.length = 0;
@@ -45607,6 +45673,14 @@ const GUIDE = [
       { syn:'{oracle: 70}', desc:'a custom percentage (70% yes)' },
       { syn:'{oracle: even + swing}', desc:'the six-way answer, typed' },
       { syn:'Yes 4 | No 1',      desc:'custom odds (80% yes here)' },
+    ] },
+  { id:'reroll-point', cat:'generators', covers:['reroll'],
+    title:'Re-roll a whole point',
+    body:"Roll everything in one point again with a single command, for a procedure that takes several dice or draws at once: an action roll against two challenge dice, a fate check with its event check, an encounter with its reaction and loot. Put the pieces in one point, then type `/reroll` there, or open its bullet menu and choose Re-roll this point.\n\nEvery random pill in the point rolls again, in reading order, so a variable declared first is fresh before the formula after it reads it: dice, picks and contests, tables and generators, shuffled decks, chains, estimates and math with dice in it. Pills that do not roll, like a plain total, a meter or a deck that steps in order, are left alone. One undo puts them all back, and with the roll log on the results are filed together under one heading that links to the point.",
+    related:['dice','variables','contest','roll-log'],
+    examples:[
+      { syn:'/reroll', desc:'roll every random pill in this point again' },
+      { syn:'Menu → Re-roll this point', desc:'the same, from the bullet menu, once the point holds two or more' },
     ] },
   { id:'oracle-state', cat:'generators',
     title:'Oracle odds from your state',

@@ -1101,6 +1101,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `rollLogEntry` — Pure: one log line, `HH:MM · <source> → <result>`. The source (the pill's expr / def / name) is
 - `logRoll` — #918: append ONE roll's result to the roll-log home when logging is on. This is the single
 - `_rollLogged`
+- `_rollLogGroup`
 - `_rollLogAnnounced`
 - `grammarLogSource` — The roll-log source label for a grammar pill: a NAMED grammar/table logs its callable name; an
 
@@ -1198,6 +1199,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `PILL_TITLE_SEL` — The pill-tooltip policy for a DOM subtree. Standard and Lean strip the "Click to re-roll/edit"
 - `applyPillTitlePolicy`
 - `REROLL_PILLS` — The generative re-rollable pills, data-driving the four identical mousedown branches (#450).
+- `pointRerollPlan` — G4: the random pills of ONE point, in reading order, for "Re-roll this point". A pill counts when
+- `REROLL_BY_TYPE` — G4: re-roll every random pill in a point as ONE undo step and ONE roll-log group. Each pill goes
+- `rerollPoint`
 - `attachContentEvents`
 - `attachSwipeIndent` — Swipe-to-indent for touch (single point). Bound on the row content; active only in
 - `isQuotedLiteral` — The ONE quote-literal test the three lockstep functions share (#521/#522). A body is a
@@ -2103,6 +2107,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `restoreSnapshot`
 - `recordTextEdit` — Text edits are recorded as tiny {prev,next} entries instead of full-tree
 - `flushActiveTextEdit` — Commit an in-progress text edit before a structural op snapshots the tree,
+- `_undoHeld`
 - `pushUndo` — structural ops: flush any in-progress text edit, then snapshot the whole tree
 - `applyEntry` — apply one history entry; `dir` is 'prev' for undo, 'next' for redo
 - `undo`
