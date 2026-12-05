@@ -32,25 +32,22 @@ game and want it running in Pointliner.
 Ironsworn's core move is the **action roll**: you roll one six-sided **action die**, add a **stat**
 (and any adds) and compare that total against **two 10-sided challenge dice**, read separately.
 The outcome is a **strong hit** (beat both challenge dice), a **weak hit** (beat one) or a **miss**
-(beat neither). In Pointliner that is three pills side by side:
-
-```
-Action die + stat: {1d6+2}        (edit the +2 to your stat + adds)
-Challenge dice: {1d10} and {1d10}
-```
-
-Click the action pill to roll, click each challenge pill to roll and read the three numbers by the
-strong/weak/miss rule above. To keep it to one click, you can roll both challenge dice at once with a
-repeat: `{2x: {1d10}}` shows two challenge results together.
-
-A cleaner single-line version puts your stat in a **variable** so every roll reads the same number:
+(beat neither). In Pointliner that is one point: your stat in a **variable**, the action die and the
+two challenge dice beside it.
 
 ```
 {edge := 2}
 Face danger with Edge: {1d6} + {edge} vs {1d10} / {1d10}
 ```
 
-Change `edge` in one place and every action roll that reads it updates.
+To make a new roll, type `/reroll` in that point, or open its bullet menu and choose **Re-roll this
+point**. All three dice roll again at once, and the stat is left alone because it does not roll. One
+Undo puts the whole roll back, and with the roll log on the three results are filed together under
+one heading. Read the action die plus `edge` against each challenge die by the strong/weak/miss rule
+above.
+
+Change `edge` in one place and every action roll that reads it updates. Clicking a single pill still
+re-rolls just that die, for an asset that lets you reroll one challenge die.
 
 ## Momentum
 
@@ -129,7 +126,8 @@ action pill and reading the outcome the SRD lists for your result.
 
 ## Run it yourself
 
-- **Make an action roll:** click `{1d6+2}` and the two `{1d10}` pills; read strong/weak/miss.
+- **Make an action roll:** type `/reroll` in the action roll point to roll all three dice at once;
+  read strong/weak/miss.
 - **Track a vow:** check a box on a progress cookie as you advance; when it fills, roll against it.
 - **Ask an oracle:** click an oracle pill for a result, or two for an Action + Theme spark.
 - **Swing with momentum:** edit the `momentum` variable up and down; burn it by reading it against a

@@ -108,9 +108,10 @@ places, each of which a solo player meets in the first session:
 
 1. **One event, several pills.** Ironsworn's action roll is one action die plus a stat against two
    challenge dice. Built correctly it is four declarations (`a`, `c1`, `c2`, and the read), and a
-   new roll is three separate clicks. The shipped Ironsworn worked case
-   (`guide/solo-rpg/ironsworn/ironsworn.md`) tells the reader to compare by eye instead:
-   `{1d6} + {edge} vs {1d10} / {1d10}`.
+   new roll is three separate clicks. The Ironsworn worked case
+   (`guide/solo-rpg/ironsworn/ironsworn.md`) taught three clicks and comparing by eye. Since G4 the
+   same point `{1d6} + {edge} vs {1d10} / {1d10}` rolls with one `/reroll`; reading the result is
+   still by eye until G5.
 2. **The oracle cannot read the session's state.** Every chaos-factor or tension procedure adjusts
    the odds by a number the player tracks. The oracle takes a band or a literal percentage and
    nothing else, so `guide/solo-rpg/oracle-play/oracle-play.md` has to teach weighted alternation
@@ -229,6 +230,13 @@ Each slice is its own PR, with both arms (pure core pinned in `tests/test.mjs`, 
    table holds deals every entry once and says so in the pill's tip and on the click.
 4. **G4, re-roll this point.** One command re-rolls every frozen random pill in the focused point,
    as one undo step and one roll-log entry group. Rewrite the Ironsworn worked case around it.
+   **Status: built.** Core `pointRerollPlan(node)` lists the point's random pills in reading order
+   (dice, picks and contests, distributions, generators, shuffled decks, chains, estimates, math with
+   dice); a plain total, a value variable and an ordered deck are left alone (owner decision: every
+   random pill, not a named group). Doors: `/reroll` and the bullet menu's Re-roll this point (offered
+   once a point holds two or more). Each pill goes through its own reroll function under one held undo
+   step; the roll log files the lines under one heading linking to the point. Guide entry
+   `reroll-point`; the Ironsworn case now rolls `{1d6} + {edge} vs {1d10} / {1d10}` with one `/reroll`.
 5. **G5, read the faces.** After the owner picks the form (decision 2). With slice 4 it makes the
    Ironsworn action roll one point and one click: `{a := 1d6+edge}`, `{c := 2d10}`, and the read
    `{(a > face(c,1)) + (a > face(c,2)) == 2: strong hit | …}`.
@@ -266,7 +274,7 @@ Each slice is its own PR, with both arms (pure core pinned in `tests/test.mjs`, 
 2. **Reading faces (G5):** **`face(c, n)` functions in math**, or a **dotted `{c.1}` reference**
    on the variable?
 3. **Re-roll this point (G4):** should the command re-roll **every random pill in the point**, or
-   **only those under one named group** (a parent point)?
+   **only those under one named group** (a parent point)? **Decided: every random pill in the point** (shipped with G4).
 4. **Range tables (G3):** should the converted table keep the **rolled number visible** in the
    result (`47: a stranger`), or show **only the result**, as weighted tables do today?
 5. **Contest point of view (G7):** keep "**beat by / short by**" from the roll's side always, or
