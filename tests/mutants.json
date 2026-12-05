@@ -1138,7 +1138,7 @@
       "suite": "unit",
       "why": "UXP-281 named the io-preview divs and skipped the hand-built ones, which is why four shipped as loose unnamed text",
       "file": "index.html",
-      "find": "    nameFieldPreview(preview, labelText);   // #1506: UXP-281 named the io-preview divs and skipped these",
+      "find": "    nameFieldPreview(preview, labelText);",
       "replace": "    ;",
       "kills": "every dialog preview is NAMED"
     },

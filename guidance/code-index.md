@@ -920,7 +920,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## properties
 
-- `hasVisibleProps` — #494: does this node produce ANY visible props chip? buildPropsArea skips the
+- `hasVisibleProps` — Does this node produce ANY visible props chip? buildPropsArea skips the
 - `buildPropsArea` — Build just the .props-area chip list (shared by outline row and zoom view).
 - `_checkVerdicts` — Last-seen check verdict per node id — so a re-eval that FLIPS the verdict (a child
 - `buildCheckChip` — The constraint chip: evaluates the point's `check` and renders a pass/fail/error
@@ -933,7 +933,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 - `CAL_PRESETS` — Two generic, original example calendars (P2: a preset is the field-format tutorial).
 - `buildCalendarFromFields` — Assemble a calendar object from the dialog's five field strings, or null when any field
-- `applyCalendarChange` — THE one path for every root.calendar change (#527 review: gating the audit on the Activate
+- `applyCalendarChange` — THE one path for every root.calendar change: editing an active calendar's months is the same
 - `openCalendarAuditConfirm` — The proportional warning (P4: never a silent reinterpretation). Counts, the first few
 - `showAdvanceMenu` — The campaign-clock advance menu (#527): "time passes" in the units a table actually uses.
 - `openCalendarDialog`
@@ -955,9 +955,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## #1506: a dialog Save that REFUSES
 
-- `refuseDialogSave` — Measured, driving the real app: the Save button is ENABLED, you press it, and nothing happens at
+- `refuseDialogSave` — A Save that stays ENABLED and refuses on press must say so, as the typed door (flashHint) and
 - `markFieldInvalid` — A field stops claiming to be invalid the moment it is not. Without this the attribute is a stale
-- `nameFieldPreview` — #1506: the inline message under a field is NAMED, exactly as UXP-281 named the io-preview divs.
+- `nameFieldPreview` — #1506: the inline message under a field is NAMED, like the io-preview divs (UXP-281).
 
 ## schedule dialog
 
@@ -984,11 +984,11 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## data-pack manager (#487)
 
-- `PACK_ICON` — The front door for declarative data packs (the engine — root.plugins + mergePackRules +
+- `PACK_ICON` — The front door for declarative data packs (root.plugins + mergePackRules + packVarDefs).
 - `_packEditId`
 - `_packDraft`
 - `_packFocusId`
-- `_packDrafts` — UXP-244: unsaved editor input, keyed by pack id, so dismissing the editor no longer destroys what
+- `_packDrafts` — UXP-244: unsaved editor input, keyed by pack id, so dismissing the editor does not destroy what
 - `_packReadFields` — Set by buildPackEditView to read its live fields; null while the list view is up. Both exits
 - `PACK_NEW_DRAFT_KEY` — Which slot a pack's draft lives in. A SAVED pack keys by its own id. An uncommitted new pack
 - `packDraftKey`
@@ -1011,8 +1011,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `_apprFocus`
 - `openAppearanceDialog`
 - `openWorkspaceSwitcher` — The document switcher (brief #5b): an io-card list of the connected folder's .opml docs.
-- `openSeedDialog` — Broken-links report (backlog #4): a maintenance view of every dangling link — same-doc AND, when a
-- `showBrokenLinksReport` — folder is connected, cross-doc — the first consumer of the pure collectBrokenLinks. Mirrors the
+- `openSeedDialog` — #1243: view/set the document session seed. A seed makes on-action draws (dice, deck shuffles, a
+- `showBrokenLinksReport` — Broken-links report (backlog #4): a maintenance view of every dangling link: same-doc AND, when a
 - `deleteFootnote` — Phase B: remove a footnote from the doc store. Undoable (pushUndo). Deleting a REFERENCED footnote
 - `showFootnotesReport` — Phase B: the Footnotes manager. A File-menu report (the Broken-links family), built on the shared
 - `openCitePicker` — Phase C: the "cite an existing footnote" picker — a P2 front door for reuse from the @ menu. Lists
@@ -1029,7 +1029,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `refileNodeTo`
 - `TP_INDENT` — Render a treeRows() result into `listEl` (role="tree"). The reusable DOM half of the
 - `renderTreeRows`
-- `buildTreePicker` — Modal point-TREE picker (supersedes the old flat list): a search box over the
+- `buildTreePicker` — Modal point-TREE picker: a search box over the
 - `selectionRoots` — UXP-133: the top-most selected subtrees — drop any selected node that has a selected ANCESTOR,
 - `refileNodesTo` — UXP-133: move several subtrees to one target in a single undo/render/toast. Skips a target that
 - `openBulkRefileDialog` — UXP-133: the bulk refile picker — the same tree navigator as single refile, excluding all
@@ -1045,9 +1045,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `captureDue`
 - `inboxAt` — Slot N's node (or null). Prunes a stale id (point deleted) lazily on read.
 - `resolveInbox`
-- `captureDestSlotId` — #1517: the ONE answer to "where does a capture land right now". The chip that NAMES the
+- `captureDestSlotId` — The ONE answer to "where does a capture land right now", shared by the chip that NAMES the
 - `captureDest` — The live reader both surfaces share. Returns `root` for the top level, never null.
-- `captureDestSay` — P4/P3: changing the target changes WHERE YOUR NEXT CAPTURE GOES, and the chord did it in silence
+- `captureDestSay` — P4/P3: changing the target changes WHERE YOUR NEXT CAPTURE GOES, so it is announced. Pure; `label` is the crumb, already resolved.
 - `inboxSlotOf`
 - `normalizeInboxSlots` — #1582: the ONE canonical form of the slot list, shared by every reader and writer. Slot N is
 - `inboxSlotsFromHead` — The OPML head's slot list, as fromOpml reads it. A file from before multi-inbox carries a single
@@ -1058,9 +1058,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `captureOpen` — Capture lives in a TOOLBAR STRIP (like the agenda), not a modal — you can insert without
 - `captureManage`
 - `openCaptureDialog` — Open (or re-target) the strip for `slot` (default: first non-empty slot, else 1). If a slot
-- `stripChordPasses` — #1515: ONE way back out of a toolbar strip. All THREE strips -- capture, journal, chronicle --
+- `stripChordPasses` — #1519: which keys a transient strip's input lets THROUGH to the global handler. A plain key in
 - `stripKeyEscapes` — The live reader: `typed` is stamped on the element by each strip's `input` listener, so a
-- `stripExitPlan`
+- `stripExitPlan` — #1515: ONE way back out of a toolbar strip, shared by capture, journal and chronicle. Each
 - `stripReturnFocus`
 - `captureReturnId`
 - `closeCapture`
@@ -1092,10 +1092,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `findOrCreateNamedHome` — Shared "dated log" home resolver (product-identity §8a substrate): a user-designated target
 - `findOrCreateJournalHome`
 - `resolveRollLogHome` — The roll-log home (#918). Same substrate as the journal: an explicit target or a top-level
-- `ROLL_LOG_HOME` — UXP-245: the roll-log home IF one exists — this never creates it. resolveRollLogHome does the
+- `ROLL_LOG_HOME` — The point that holds logged results. ROLL_LOG_HOME is what new homes are named; _LEGACY is the
 - `ROLL_LOG_HOME_LEGACY`
-- `rollLogHome`
-- `rollLogToggleMessage` — UXP-245: what toggling roll logging says. The old copy always promised "your Rolls log" — a
+- `rollLogHome` — UXP-245: the roll-log home IF one exists; this never creates it. resolveRollLogHome does the
+- `rollLogToggleMessage` — UXP-245: what toggling roll logging says. Before the first roll the log does not exist, and
 - `rollLogFirstEntryMessage` — UXP-245: the ONE confirmation a session gives that a roll was recorded, fired on the first logged
 - `rollLogEntry` — Pure: one log line, `HH:MM · <source> → <result>`. The source (the pill's expr / def / name) is
 - `logRoll` — #918: append ONE roll's result to the roll-log home when logging is on. This is the single
@@ -1146,7 +1146,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `queryReduce` — {roll: <search-query>} — pick ONE random point matching the query, returned as its title
 - `_qrMemo` — The live-document door to queryReduce for expandAggExpr's pills. A doc-wide reducer walks every
 - `queryReduceMemo`
-- `queryCountIn` — count("query") — the original cardinality form, now a thin delegate to the general reducer.
+- `queryCountIn` — count("query"): the cardinality form, a thin delegate to the general reducer.
 - `_qrfMemo` — 4c (cross-document-direction.md): the FOLDER-scoped reducer behind {= sum("query", prop,
 - `queryReduceFolder`
 - `_qpfMemo` — 4c: folder-scoped query ROWS — queryRows run over every doc in the reading set (own live,
@@ -1236,7 +1236,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `_editStampCarry` — #1596: the text a point's edit is judged against once the command browser has taken focus from it
 - `builderOwnText` — #1596: the point's text without the trigger run the open command browser holds, or null when the
 - `exitEdit`
-- `isComputedNode` — #801 (agent-review, UXP-194): repaint visible points whose DISPLAY depends on
+- `isComputedNode` — #801 (UXP-194): repaint visible points whose DISPLAY depends on
 - `repaintComputedDependents`
 - `caretFromPoint`
 
@@ -1327,7 +1327,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `selectedNodes` — Bulk edit a multi-selection the same way the bullet popup edits one point: the
 - `applyTodoCycleToNodes` — LEAN FLOOR: apply a to-do text-mutator (cycleTodoState / cycleTodoPriority) to every node in a list,
 - `bulkCycleTodo` — The keyboard bulk verb: cycle every SELECTED point's to-do state (or priority) with no picker/modal —
-- `addTagToText` — #1285: bulk-tag-by-search — the migration on-ramp (Jules: "a bulk-tag-by-search is the difference
+- `addTagToText` — #1285: bulk-tag-by-search, the migration on-ramp. #1265 gets imported text IN; this makes it QUERYABLE without
 - `bulkAddTag`
 - `openBulkTagDialog`
 - `showSelTypeMenu` — A compact "turn into" menu for the selection — the same type-switcher row the
@@ -1362,7 +1362,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `insertDistAsPoints`
 - `openDistributionPanel`
 - `AUDIT_ICON`
-- `openPillAudit` — #1284 "explain this number": the read-only audit for a child-rollup math pill (panel: "trust the
+- `openPillAudit` — #1284 "explain this number": the read-only audit for a child-rollup math pill. Shows the formula and result, every row that contributed with its value, and LOUD
 - `toggleSpoilersOf` — Toggle every spoiler block rendered under a node — the keyboard twin of clicking one. A
 - `showBulletPopup`
 - `scheduleBpopHide`
@@ -1383,7 +1383,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `slashFooterHTML` — Footer content for the / and @ menus: a one-line description plus, when the
 - `renderSlashMenu`
 - `positionSlashMenu`
-- `leanSlashTip` — LEAN MODE: the / @ menu renders nothing, but a fully-blind menu is a trap (panel review, 5/6 lenses:
+- `leanSlashTip` — LEAN MODE: the / @ menu renders nothing, but a fully-blind menu is a trap (
 - `_leanSlashSaid` — #1660: what the tip last spoke. slashState is rebuilt every keystroke, so this lives outside it and
 - `renderLeanSlashTip`
 - `placeAtCaret` — shared caret-anchored placement for a fixed-position element (menu + lean tip use it)
@@ -1402,7 +1402,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `sizePickerConfirm`
 - `closeSizePicker`
 - `focusNewBase` — Land focus in a freshly-created base's HEADER cell (#441; #922 header half). focusNode()
-- `createBaseAt` — Create a base (interactive grid) from /base — NON-DESTRUCTIVELY. This fixes the
+- `createBaseAt` — Create a base (interactive grid) from /base, NON-DESTRUCTIVELY.
 - `promoteStaticTable` — "Convert to base" on a static table (§6 promote). Splits the point around the table
 - `baseToStaticText` — IA-1 (product-identity §3b, freedom of form): the inverse of "Convert table to base".
 - `baseExportText` — #1708: what a base exports as. An authored base's text IS its table; a query base's text is empty
@@ -1457,11 +1457,11 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## the shared dialog shell (UXP-247)
 
-- `dialogReturnTarget` — The ONE place a dialog's shell lives. Every part of this was copy-pasted across 22 dialogs, and
+- `dialogReturnTarget` — The ONE place a dialog's shell lives, so a shell fix (drafts, cancel, focus) reaches every
 - `openDialogShell`
 - `openInsertDialog`
 - `closeIo`
-- `focusReturnTarget` — #1723: a point's focus handler enters edit and rebuilds its HTML, so a plain focus() left the caret
+- `focusReturnTarget` — #1723: a point's focus handler enters edit and rebuilds its HTML, so a plain focus() would leave the caret
 - `liveReturnTarget` — #1705: the element a dialog captured on open is stale by the time a COMMIT closes it, because the
 - `returnTwin` — The DOM half: a point by its data-id, a base control by the stable key refreshTable already uses.
 - `closeBuilderWindow` — Close the builder window after a nested dialog submits. Clears builder state,
@@ -1503,7 +1503,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `condParts` — Parse a conditional brace body `COND : THEN [| ELSE]` (Ink-style conditional
 - `splitCondTop` — splitCondTop(str, sep) — splitTopLevel plus QUOTE awareness, for the conditional only. #1363.
 - `condAttempt` — condAttempt(body) — TRUE when a body reads as an attempted TEST that condParts refused.
-- `condAttemptReason` — condAttemptReason(body) — the P4 half of condAttempt: name the fix, not just the miss (the house
+- `condAttemptReason` — condAttemptReason(body): the P4 half of condAttempt. Name the fix, not just the miss.
 - `MARKER_KEYWORDS` — unresolvedRefs(result) / unresolvedNote(...) — the SAME courtesy #1361 gave a conditional, for a
 - `unresolvedRefs`
 - `unresolvedNote` — `verb` is the pill's own re-run word (re-generate / re-roll / draw again), so the advice matches
@@ -1515,7 +1515,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `IRREGULAR_PLURALS` — Common-irregulars dictionaries for the word-shaping heuristics. Curated and CLOSED:
 - `IRREGULAR_PAST`
 - `irregularLookup`
-- `F_TO_VES` — English pluralizer: common irregulars first (the recorded A1 deferral, closed via the
+- `F_TO_VES` — English pluralizer: common irregulars first, then the regular heuristic. Order matters below: sibilant → +es;
 - `pluralize`
 - `pastTense` — English past tense: common irregulars first (same pass), then the regular heuristic:
 - `possessive` — Possessive (AP style; documented heuristic like pluralize): a word ending in s takes a
@@ -1533,7 +1533,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 ## hierarchical / property items (A6)
 
 - `fieldParts` — `{base.field}` reads a *field* of a picked item: with `weapon: sword | axe` and
-- `fieldModParts` — Field-then-modifier chain (#545, the A6 phase-2 half that shipped): {w.damage.cap} — a
+- `fieldModParts` — Field-then-modifier chain (#545): {w.damage.cap}, a
 - `dottedVarParts` — Detect a LONG dotted reference (≥3 identifier segments, e.g. a prefixed variable-base
 - `resolveDottedVar` — Resolve a long dotted reference against the vars map: the LONGEST dotted prefix (≥2
 - `resolveField` — Resolve a base.field read to its expanded string, or null when undefined (A6). The
@@ -1543,7 +1543,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `SEQ_MODES` — A {mode: a | b | c} brace whose leading `mode` keyword gives it MEMORY: a
 - `DECK_SEARCH_RE`
 - `seqParts` — Parse a {mode: a | b | c} body → {mode, items, count} or null. The FIRST top-level `:`
-- `deckSearchHint` — #1659: a deck whose whole list is ONE search ({shuffle 3: #history}) used to become a one-card deck
+- `deckSearchHint` — A deck whose whole list is ONE search ({shuffle 3: #history}) would deal the literal word
 - `shuffledIndices` — A fresh shuffled [0..n-1] (Fisher–Yates; routes through Math.random so tests can seed it). `rng`
 - `nextSeqIndex` — Advance a sequence record's state and return the index of the item to emit, or
 - `advanceSeq` — Advance a sequence and return its emitted text — the chosen item expanded
@@ -1632,7 +1632,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## UXP-249: the tap-floor guard
 
-- `tapFloorCandidates` — UXP-248 fixed nine controls under the 24px floor and pinned those nine BY NAME. Nothing stopped
+- `tapFloorCandidates` — Catches a NEW control under the 24px floor (UXP-248 fixed nine by name). The floor is properly checkable only by hit-testing the running app (the guardrail lets
 - `clampPositions` — Fit a position map inside [margin, dim-margin], PRESERVING the layout's shape: one scale for
 
 ## timeline (#516: recognition-by-time)
