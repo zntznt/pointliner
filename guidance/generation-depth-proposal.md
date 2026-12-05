@@ -1,7 +1,7 @@
 # Generation depth: what a solo session still cannot do (proposal)
 
-**Status: Proposed (2026-12-05).** Scoping for #1736 only. Nothing is built and no issue is filed:
-the owner scopes first (see "Owner decisions needed" at the end).
+**Status: Proposed (2026-12-05).** Scoping for #1736. Slice G2 (oracle odds from state) is built
+(2026-12-05); the rest is not. The owner scopes first (see "Owner decisions needed" at the end).
 
 Read alongside: `generation-direction.md` (the locked pick-variable model and its Won't-do list),
 `generative-status.md` (the completion ledger), `ux-discipline.md` (P5, the closed syntax inventory),
@@ -218,6 +218,10 @@ Each slice is its own PR, with both arms (pure core pinned in `tests/test.mjs`, 
    freezes as text. A bug fix before any depth work, because G4 and G5 build on captured rolls.
 2. **G2, oracle odds from state.** `{oracle: chaos_odds}` and `{oracle: {= 50 + chaos*5}}` resolve;
    swing composes; a non-number fails visibly. Rewrite the oracle-play worked case to use it.
+   **Built (2026-12-05).** Core `oracleOdds(expr, vars)`; the odds are re-read on every ask; a
+   non-number or out-of-range value stays literal with a teaching cue at type time, and a pill whose
+   value later stops reading answers "no answer" and names why. Guide entry `oracle-state`; the
+   oracle-play case now asks `{oracle: {= chaos * 15}}` instead of weighting an alternation.
 3. **G6, unique draws from a named table.** `{shuffle 3: {loot}}` deals three distinct entries of
    `loot`. Small, and it completes the deck family.
 4. **G4, re-roll this point.** One command re-rolls every frozen random pill in the focused point,
@@ -251,7 +255,7 @@ Ironsworn worked case.
 ## Owner decisions needed
 
 1. **Oracle odds from state (G2):** should `{oracle: …}` accept a **variable name only**, or **any
-   `{= …}` expression** as well?
+   `{= …}` expression** as well? **Decided: any expression** (both forms shipped with G2).
 2. **Reading faces (G5):** **`face(c, n)` functions in math**, or a **dotted `{c.1}` reference**
    on the variable?
 3. **Re-roll this point (G4):** should the command re-roll **every random pill in the point**, or
