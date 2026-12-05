@@ -7,6 +7,7 @@ A single-file, offline, vanilla-JS outliner. Every point can generate (`{2d6}`) 
 ```bash
 node --test tests/test.mjs      # the gate: pure cores + source pins + drift guards, offline
 node --test tests/browser.mjs   # checks driving real Chromium; skips cleanly without playwright
+node tools/browser-shards.mjs   # the same checks as 3 parallel shards on one shared Chromium (local, ~6.5 min)
 node tools/check-undefined-names.mjs --self-test   # undefined names in the shipped code; needs eslint (see the tool's header)
 ```
 

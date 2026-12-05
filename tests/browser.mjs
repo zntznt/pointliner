@@ -18,7 +18,8 @@
 // RUNNING. `node --test tests/browser.mjs`. Playwright is NOT a committed dependency (see
 // .gitignore: this is a no-build single-file repo), so CI installs it for the job and a developer
 // without it gets a clean skip rather than a failure. Set PLAYWRIGHT_CHROMIUM_PATH to point at an
-// already-installed browser binary; otherwise Playwright resolves its own.
+// already-installed browser binary; otherwise Playwright resolves its own. Locally,
+// `node tools/browser-shards.mjs` runs the same checks as parallel shards on one shared Chromium.
 //
 // THE SKIP IS THE DANGEROUS PART, so it is fenced. A gate that skips is a gate that passed while
 // proving nothing (#1133) -- and this whole file exists because presence is not proof. CI runs the
@@ -27,7 +28,7 @@
 // skip into a failure; a launch error is never a skip in either environment, because a developer
 // who has playwright and a broken browser wants to hear about it.
 
-import { test, before, after } from 'node:test';
+import { test as nodeTest, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -35,6 +36,15 @@ import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { gzipSync } from 'node:zlib';
+import { parseShard, inShard } from '../tools/browser-shards.mjs';
+
+// #1735: tools/browser-shards.mjs runs this file as N shards against one shared Chromium. A shard
+// registers only its own checks, counted in definition order; with no shard set, every check runs.
+const SHARD = parseShard(process.env.POINTLINER_BROWSER_SHARD);
+if (process.env.POINTLINER_BROWSER_SHARD && !SHARD)
+  throw new Error(`POINTLINER_BROWSER_SHARD must look like 2/3, got ${process.env.POINTLINER_BROWSER_SHARD}`);
+let checkNo = 0;
+const test = (...args) => { if (inShard(checkNo++, SHARD)) nodeTest(...args); };
 
 const APP = 'file://' + join(dirname(fileURLToPath(import.meta.url)), '..', 'index.html');
 
@@ -48,10 +58,18 @@ before(async () => {
   if (!chromium) return;
   const opts = process.env.PLAYWRIGHT_CHROMIUM_PATH
     ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH } : {};
-  try { browser = await chromium.launch(opts); }
+  try {
+    browser = process.env.POINTLINER_BROWSER_WS
+      ? await chromium.connect(process.env.POINTLINER_BROWSER_WS) : await chromium.launch(opts);
+  }
   catch (e) { launchErr = 'could not launch chromium: ' + String(e).split('\n')[0]; }
 });
 after(async () => { if (browser) await browser.close(); });
+// #1735: every page and context a check opened closes when the check ends, passed or failed. 26
+// checks never closed theirs and a failing one leaks whatever it held, so a full run kept ~27 live
+// renderers and 6.8 GB, all still running their timers, and several runs at once ran the box out of
+// memory. browser.newPage() makes a context too, so this reaches every page.
+afterEach(async () => { if (browser) await Promise.all(browser.contexts().map(c => c.close())); });
 
 // One fresh page per check: a shared page would let an earlier failure cascade, and these are
 // cheap. Every page records its own page errors, which check 1 asserts and the rest inherit.
