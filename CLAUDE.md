@@ -109,6 +109,7 @@ User-facing copy says **"point"** and **"pill"** (code keeps `node`/`artifact`).
 | Variable-kind unification, measured plan (#1353) | `guidance/variable-kind-unification-plan.md` | Shipped |
 | Discoverability strategy (verbosity dial) | `guidance/ux.md` | Vision |
 | Generation model (Perchance-style picks) | `guidance/generation-direction.md` | Direction |
+| Generation depth: driven inventory, standards gap table, slice plan (#1736) | `guidance/generation-depth-proposal.md` | Proposed |
 | Contextual `{` body completion | `guidance/brace-completion-proposal.md` | Shipped |
 | Guided authoring (no-syntax "Add another") | `guidance/guided-authoring-proposal.md` | Shipped |
 | Document footnote store + Footnotes manager | `guidance/footnote-store-proposal.md` | Shipped |
