@@ -220,6 +220,9 @@ Each slice is its own PR, with both arms (pure core pinned in `tests/test.mjs`, 
    swing composes; a non-number fails visibly. Rewrite the oracle-play worked case to use it.
 3. **G6, unique draws from a named table.** `{shuffle 3: {loot}}` deals three distinct entries of
    `loot`. Small, and it completes the deck family.
+   **Status: built.** A deck whose whole list is one reference to a named table deals that table's
+   entries, distinct and weighted (an entry weighted 0 is never dealt); asking for more than the
+   table holds deals every entry once and says so in the pill's tip and on the click.
 4. **G4, re-roll this point.** One command re-rolls every frozen random pill in the focused point,
    as one undo step and one roll-log entry group. Rewrite the Ironsworn worked case around it.
 5. **G5, read the faces.** After the owner picks the form (decision 2). With slice 4 it makes the

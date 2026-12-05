@@ -179,6 +179,9 @@ Implemented:
   `{mode: a | b | c}` where `mode` is one of **shuffle** (a DECK — draw without
   replacement, reshuffle when the bag empties), **cycle** (loop in order), **once**
   (each item once, then nothing), **stopping** (advance, then stick on the last).
+  A shuffle whose whole list is one reference to a named table (`{shuffle 3: {loot}}`, G6)
+  deals that table's entries, weighted and distinct (`deckTable`, `weightedOrder`); an over-ask
+  deals every entry and says so (`deckShortNote`).
   Unlike every other generator these have **memory**: a grammar record carries
   `mode`/`items` + draw state (`pos` for cycle/once/stopping, a remaining `bag` for
   shuffle), which round-trips through the `_grammar` OPML attribute. The pill

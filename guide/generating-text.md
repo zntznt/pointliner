@@ -353,6 +353,19 @@ Its position is saved with the document.
 Each click deals 3, no duplicates while the deck lasts; when the deck runs out mid-deal it
 reshuffles and keeps dealing, like a real deck. The count is 1 to 99 and works on `shuffle` only.
 
+**Deal from a named table.** When the whole list is one reference to a rule, the deck deals that
+rule's entries instead of one card holding the whole table:
+
+```
+{rule loot: sword | shield 2 | gold {2d6} | nothing 3}
+{shuffle 3: {loot}}   → "nothing shield sword"
+```
+
+Each click deals three different entries of `loot`, and the table's weights still decide which
+come up first (an entry weighted 0 is never dealt). Ask for more than the table holds, like
+`{shuffle 9: {loot}}`, and it deals every entry once and says so in the pill's tip and when you
+click it.
+
 The stateful, no-repeat behavior only holds when the deck is **its own pill**. If you nest a
 `{shuffle: ...}` (or any mode) inside a named rule, it becomes an ordinary random pick with no
 memory, so items can repeat. Keep a deck as a standalone pill when the draw order matters.
