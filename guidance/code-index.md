@@ -1713,7 +1713,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `parseVarDecl` — Typed variable declaration: {name := expr} → { name, expr } (or null). The `:=`
 - `varDeclIsPick` — Classify a typed declaration's RHS: a PICK (frozen text value) or a FORMULA (live math).
 - `_VAR_PROBE`
-- `varDeclKind` — #952: a declaration's RHS is one of THREE kinds now, not two. The estimate case has to be named,
+- `varDeclKind` — A declaration's RHS is one of THREE kinds: dist, pick or formula (#952). The estimate case has to
 - `varDistDraw` — The draw behind a distribution variable. Correlation is not a mechanism built here — it falls out
 - `varDistHeadline` — "mean (p5 – p95)" for a distribution variable, or null when it will not sample. The SAME
 - `promoteBraceBody` — Promotion is one of the two places a {roll:} resolves (the other is rerollGrammar), and it is
@@ -1721,9 +1721,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `_promotedLit` — Scan all top-level {…} in node.text and promote each valid one. Outer braces
 - `promoteInlineShorthand`
 - `nameSetSignature` — #1357: the set of NAMES in a { name: value } map, as a comparable string. Only the names
-- `pendingBraceMessage` — #1357: how many points were waiting on the value this edit just supplied. P4 — the promotion
+- `pendingBraceMessage` — How many points were waiting on the value this edit just supplied (#1357). P4: the promotion
 - `offSearchMessage` — #1375: the point you just edited no longer matches the search it is listed under. Said, not acted
-- `retryPendingBraces` — #1357: promotion is ONE-SHOT. A `{…}` whose names were not resolvable when its point was
+- `retryPendingBraces` — Re-promote braces that were waiting on a value this edit just supplied (#1357). Promotion is
 - `promoteCellShorthand` — Promote {…} shorthand inside ONE base cell string. The promoteInlineShorthand walk,
 - `promoteLoadedShorthand` — Promote {…} shorthand across a whole loaded document. The edit-commit path
 - `invalidDateFeedbackSummary` — Adoption can encounter several malformed date forms at once. Keep the individual
@@ -1732,7 +1732,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `foldedOffsetFor` — The inverse: translate an offset captured against the UNFOLDED edit buffer into
 - `_unfoldData` — While a node is in edit mode its text transiently holds {…} grammar source in
 - `artifactTokenRe` — Entering edit mode: rewrite each inline-able token in node.text to its {…} source
-- `unfoldTokensIn` — #1467: the STRING half of unfolding -- tokens back to the shorthand the user typed -- with no
+- `unfoldTokensIn` — The STRING half of unfolding -- tokens back to the shorthand the user typed -- with no
 - `unfoldArtifacts`
 - `applyRefold` — Restore each untouched unfolded {sh} in `text` back to its token (pure helper).
 - `refoldArtifacts` — Leaving edit mode: fold untouched {…} back to their original tokens (frozen state
@@ -1789,7 +1789,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `noiseSnap` — #1694: float noise is snapped where it is MADE, relative to the operands that made it, never by
 - `snappedSum`
 - `formatMathResult`
-- `formatCellValue` — #1694: the value a table formula WRITES into node.text. formatMathResult's 8 s.f. is a display
+- `formatCellValue` — The value a table formula WRITES into node.text (#1694). formatMathResult's 8 s.f. is a display
 - `groupThousands` — #946: DISPLAY-only number formatting — thousands separators by default, plus an optional
 - `formatNumDisplay`
 - `parseNumFmt` — Pure: build a lean fmt record from the math dialog's three text fields (or null when all blank),
@@ -1820,7 +1820,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `_distSampleStack` — Sample an AST node → a length-n array. Distributions zip element-wise under
 - `sampleUncAst`
 - `sampleUncertain` — THE public sampler: an uncertain expression → a length-n sample array, or null
-- `quantileSorted` — #1101: the quantile lived unexposed inside distSummary, which computed p5/p50/p95 and threw the
+- `quantileSorted` — Quantile interpolation over an ALREADY-SORTED finite array, `f` a fraction (0..1) (#1101).
 - `distQuantile`
 - `distChanceOver` — The share of the distribution strictly above / below a threshold, as a PERCENTAGE (0..100) —
 - `distChanceUnder`
@@ -1848,7 +1848,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `distSummary` — {mean, p5, p50, p95} of a sample array (non-finite values dropped), or null.
 - `sparkline` — A pure-string unicode histogram of a sample array (the export-safe inline viz).
 - `estNumFmt` — Shared number formatter (concise, finite-safe) so the pill, preview and export
-- `distHeadline` — The `mean (p5 – p95)` headline, in ONE place. Eight call sites used to build this string by hand,
+- `distHeadline` — The `mean (p5 – p95)` headline, in ONE place, so a format threads through every caller at once.
 - `formatDist` — "mean (p5 – p95) ▁▂▄▆█…" — the frozen headline display. Pure + export-safe.
 - `usesDistVar` — Sniff a {…} body that should promote to an estimate pill: an uncertain
 - `estParts`
@@ -1860,7 +1860,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `rerollEst` — Re-sample an estimate in place (click handler): a fresh seed, new draws.
 - `editEst` — Open the editor for an existing estimate; on submit, replace its expression.
 - `pruneEst` — Drop estimate records whose [[est:KEY]] token no longer appears in the text.
-- `renderMathPill` — #1181: `opts.preview` renders the pill for a DIALOG PREVIEW rather than for the document. A preview
+- `renderMathPill` — Render a math pill. `opts.preview` renders it for a DIALOG PREVIEW rather than for the document
 - `varKey`
 - `renderVarPill`
 - `pruneVars`
@@ -1892,7 +1892,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `editSeq`
 - `MATH_CHIPS` — Math chips: constants + operators that are tedious to type, plus the most
 - `REDUCER_CHIPS` — #1281 residual: the rollup reducers as click chips, so a total is built without typing a function
-- `DATE_CHIPS` — #1323: date computation had no visible door — computing a date ("30 days from today", "days until the
+- `DATE_CHIPS` — Clickable chips give date math ("30 days from today", "days until the deadline") the same front door
 - `propKeyChips` — #1281 residual: the document's own property keys as chips, so a key is PICKED, never typed — the last
 - `openMathDialog`
 - `openColFmtDialog` — ε: the base-column twin of the math pill's number format. The same three fields
@@ -1905,20 +1905,20 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `VAR_NAME_RE` — Validate an identifier: a-z, 0-9, underscore, must start with a letter/underscore.
 - `VAR_CHIPS` — Chips that insert common values/expressions into the variable dialog.
 - `openVarDialog`
-- `varEditLabel` — #1403: ONE name for one door. The bullet-menu row, the dialog it opens and the pill's own pencil
+- `varEditLabel` — ONE name for one door (#1403): the bullet-menu row, the dialog it opens and the pill's own pencil
 - `editVar`
 - `rerollPickVar` — Re-roll a random-pick variable from its declaration pill: re-expand the stored
 - `rerollDistVar` — #952: re-seed a DISTRIBUTION variable in place. The gesture is the existing one (body-click
 - `announce` — Write a short message into the polite live region so screen readers hear
 - `overlayCountMessage` — UXP-241: which of an overlay's two rendered strings is the honest thing to announce. The graph
 - `announceOverlayCount` — Read the RENDERED strings back rather than recomputing the count, so the announcement can never
-- `roveIndex` — UXP-240: where a roving-tabindex group's focus goes for a navigation key. This file already grew
-- `roveTo` — Swap the group's single tab stop onto `to` and focus it. The other five groups each wrote this
+- `roveIndex` — UXP-240: where a roving-tabindex group's focus goes for a navigation key. Shared by the graph
+- `roveTo` — Swap the group's single tab stop onto `to` and focus it. Both overlays share it.
 - `hideSlashMenu`
 
 ## link picker ([[ trigger)
 
-- `lpMenu` — Always on (UXP-4: a built capability with no front door is non-conformant; the
+- `lpMenu` — Always on (UXP-4: a built capability with no front door is non-conformant).
 - `lpState`
 - `isLpMenuOpen`
 - `hideLinkMenu`
@@ -2009,9 +2009,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `rerollDice`
 - `editDice` — Open the editor for an existing dice token; on submit, replace its formula
 - `PRUNABLE_SIDECARS` — Drop every sidecar record whose inline token no longer appears in node.text — the
-- `pruneArtifacts` — #1507: returns what it DROPPED, `{sidecar: [record,…]}` or null. This is the one place in the app
+- `pruneArtifacts` — Returns what it DROPPED, `{sidecar: [record,…]}` or null. This is the one place in the app that
 - `restoreArtifacts` — Put records back, skipping any key the point already carries. The caller prunes straight after, so
-- `mergeDropped` — #1571: union two `dropped` maps by record key, per sidecar kind. The prune that runs INSIDE
+- `mergeDropped` — Union two `dropped` maps by record key, per sidecar kind (#1571). The prune that runs INSIDE
 - `pruneDice` — Drop dice records whose [[dice:KEY]] token no longer appears in the text.
 - `rerollMarkov` — Re-walk a markov chain in place (click handler), keeping its definition.
 - `editMarkov` — Open the editor for an existing chain; on submit, replace its def + re-walk.
@@ -2023,17 +2023,17 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `splitForSibling` — Pure core (UXP-60): split `text` at `offset` for an Enter-keystroke sibling.
 - `inFence` — Pure (issue #405): would a split at `offset` break a fenced code block of `text`?
 - `mergeUpText` — Pure core (UXP-68): merge `body` (the prefix-stripped trailing point) onto the end of
-- `mergeBodyText` — #818 (agent-review, UXP-199): the body a merge carries up — the marker/keyword prefix
+- `mergeBodyText` — The body a merge carries up (#818): the marker/keyword prefix
 - `ARTIFACT_SIDECARS` — Token-keyed sidecars (the 8 with prune functions). Cloned whole onto a split's new
 - `cloneArtifactSidecars`
 - `mergeArtifactSidecars` — Merge counterpart (UXP-68): append a merged-away point's sidecar records onto the
-- `POINT_CONTENT_FIELDS` — #1580: is this point a placeholder, or did a reader put something in it? ONE answer, shared by
+- `POINT_CONTENT_FIELDS` — Is this point a placeholder, or did a reader put something in it? ONE answer (#1580), shared by
 - `pointHasOwnContent` — A field holds something when toOpml would write it: non-blank text, an array with a non-null entry
 - `isEmptyPoint` — Empty means no own content and no children: the shape of a fresh mkNode and of the point render mints.
 - `insertSiblingAfter`
 - `mergeUpInto` — UXP-68: Backspace at offset 0 of a non-empty point merges it UP into the previous
-- `caretOffsetIfEditing` — #814 (agent-review, UXP-207): a structural op on the point being edited preserves the
-- `canShiftPoint` — #1589: can point `id` move sideways? right = indent (needs a previous sibling), left = outdent
+- `caretOffsetIfEditing` — A structural op on the point being edited preserves the caret (#814): focusNode alone
+- `canShiftPoint` — Can point `id` move sideways (#1589)? right = indent (needs a previous sibling), left = outdent
 - `indentNode`
 - `outdentNode`
 - `deleteNode`
@@ -2046,7 +2046,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `toggleFold`
 - `collapseToLevel` — Collapse the whole (current viewport) outline so only its first `n` levels show.
 - `expandAll` — Expand every node in the current viewport (show all levels).
-- `focusNode` — #803 (agent-review, UXP-200): focus lands SYNCHRONOUSLY when the row already exists in
+- `focusNode` — Focus a point's row; focus lands SYNCHRONOUSLY when the row already exists in the DOM
 - `_focusNodeGo`
 - `focusNodeAtOffset` — Like focusNode but lands the caret at a logical character `offset` (unfolded
 
@@ -2055,7 +2055,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `lineH`
 - `insertLineBreak` — Shift+Enter: add a newline inside the same point (multi-line content).
 - `caretScrollDelta` — How far to scroll so the caret is visible, in pixels to ADD to the scroll position; 0 when it is
-- `nearestPointToClick` — #1210: a click on the empty canvas — below the last point, or in the wide margins of a short
+- `nearestPointToClick` — Every outliner routes such a click to a point: below all points → the last; above → the first;
 - `caretRectIn` — The caret's rect, or the element's as a fallback — a collapsed range yields no rects on an empty
 - `keepCaretInView` — Bring the caret back into view, but only if it has left it. Called when the user WORKS (types or
 - `CARET_KEEP_MARGIN`
@@ -2075,7 +2075,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `isDescOf`
 - `clearDropVisuals`
 - `clearAllDrag`
-- `attachBulletMenuGestures` — #1343: the bullet's "usual operations" — click zooms into the point (a paragraph folds instead), Enter/Space
+- `attachBulletMenuGestures` — The bullet's "usual operations" (#1343): click zooms into the point (a paragraph folds instead), Enter/Space
 - `attachDragHandlers`
 - `attachBulletTouchGestures` — Touch gestures on a bullet (HTML5 drag never fires on touch, so this is the touch
 - `performDrop`
@@ -2123,7 +2123,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `saveRoute` — #1583: what Save does right now, by capability. A bound file writes back in place with no picker,
 - `currentSaveRoute`
 - `OPML_TYPE`
-- `PICKER_REFUSAL_MS` — #1112: did the picker get REFUSED, or did the user cancel it? The two are indistinguishable by
+- `PICKER_REFUSAL_MS` — Did the picker get REFUSED, or did the user cancel it (#1112)? The two are indistinguishable by
 - `pickerOutcome`
 - `_pickerInFlight` — Run a picker and classify its failure. Returns { ok, value, outcome } -- outcome is null on
 - `runPicker`
@@ -2140,10 +2140,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## workspace folder (connect · persist · reconnect)
 
-- `hasWorkspace` — Phase 1, step 3 (guidance/roadmap.md): a durable on-disk backing folder — the
+- `hasWorkspace` — A durable on-disk backing folder for the multi-doc workspace. Connecting a folder writes the current
 - `workspaceDir`
 - `pendingDir`
-- `docViewState` — Per-doc view state (idea 5): switching between folder docs used to drop you at root, fully
+- `docViewState` — Per-doc view state: switching between folder docs would otherwise drop you at root with the
 - `captureDocView`
 - `workspaceFile`
 - `workspaceIndex`
@@ -2159,7 +2159,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `WORKSPACE_KEY`
 - `OPEN_TABS_KEY`
 - `LASTFILE_KEY`
-- `saveLastFileHandle` — UXP-127: persist the last single-file handle so a returning session can reopen the same disk
+- `saveLastFileHandle` — Persist the last single-file handle so a returning session can reopen the same disk
 - `clearLastFileHandle`
 
 ## document tabs (over the workspace switcher)
@@ -2174,7 +2174,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `firstLineTitle` — Pure: the document's title — its first point's display text, first line, markdown
 - `workspaceFileName` — Pure: the .opml filename to create in the connected folder. Mirrors saveAsFile's
 - `uniqueWorkspaceName` — Pure: a collision-safe filename within the folder (brief #5b). `existing` is the set of
-- `docIsBlank` — Pure (#839): is the document effectively blank — nothing a user would miss if it were
+- `docIsBlank` — calendar, units or footnotes set up before the first point are not discarded either, while mkRoot's
 - `connectWriteDecision` — Pure (#839): what should connect do about the filename it derived for the current doc?
 - `workspaceDocList` — Pure: shape a raw directory listing into the document list — keep only '.opml' files
 
@@ -2199,7 +2199,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `renderDocTabs` — Render the document-tabs strip. Shown ONLY with a connected workspace (gated on
 - `openDocTab` — Open a document into a tab. switchWorkspaceDoc does the swap AND registers the tab +
 - `closeDocTab` — Close a tab from the strip. If it's the active doc, switch to the neighbor first
-- `focusDocTab` — #1514: put focus somewhere real after a keyboard close. It fell to <body> -- the closed tab's own
+- `focusDocTab` — Put focus somewhere real after a keyboard close (#1514): left on <body>, the next arrow key has
 - `cycleDocTab` — Cycle to the next/prev open tab (Ctrl/Cmd+Shift+] / [). No-op with <2 tabs.
 - `gotoDocTab` — Jump straight to the Nth open tab, 1-based (Alt/Option+1..9). No-op if there is no such
 - `connectWorkspace` — Connect (user gesture): pick a folder, write the doc into it once via the existing OPML
@@ -2270,24 +2270,24 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `mdNoteLineOut`
 - `mdNoteLineIn` — Strips the escape only where mdNoteLineOut would have added it, so a foreign file's own escapes stay.
 - `toMarkdown` — Markdown export: a nested bullet list mirroring the outline, 2 spaces per level.
-- `markdownToPoints` — #1265 v1: parse Markdown into an array of top-level point nodes. THE INVERSE of toMarkdown. Headings
-- `resolveWikilinks` — #1265 PR 2: resolve Obsidian-style [[wikilinks]] against a name->id map (names lowercased). A plain
+- `markdownToPoints` — Parse Markdown into an array of top-level point nodes (#1265). THE INVERSE of toMarkdown. Headings
+- `resolveWikilinks` — Resolve Obsidian-style [[wikilinks]] against a name->id map (names lowercased, #1265). A plain
 
 ## #1296: spreadsheet paste → points with tagged number properties
 
 - `importCellValue` — Normalize a decoded cell value while preserving literal quotes.
 - `importKeyName` — A header cell → a property key the engine can reference (evalMath idents are [a-z0-9_], and
-- `importSplitRows` — #1700: read delimited text into rows, RFC 4180 style. A cell that OPENS with a quote may hold the
+- `importSplitRows` — Read delimited text into rows, RFC 4180 style (#1700). A cell that OPENS with a quote may hold the
 - `importSplitRow` — One delimited line (the first row of it).
 - `sniffDelimited` — Does this text look like a delimited table? Returns the delimiter ('\t' or ',') or null. Strict on
 - `tableToPoints` — Parse a delimited table into ONE heading subtree: row 1 is the header (its columns name the props),
 
 ## #1310: CSV export, the OUT-seam mirror of the spreadsheet paste (#1296)
 
-- `csvCell` — Panel re-run: Yuki's accountant and Diane want a grid, not the read-only HTML page. A section of
+- `csvCell` — A section of
 - `rowsToCsv`
 - `sectionToCsvRows` — A point's child rows → [headerRow, ...dataRows], or null when there is no table to export (fewer than
-- `markdownVaultToPoints` — #1265 PR 2: import a set of Markdown files (a "vault") into ONE document. Each file becomes a
+- `markdownVaultToPoints` — Import a set of Markdown files (a "vault") into ONE document (#1265). Each file becomes a
 
 ## #1265: BibTeX (.bib) → citations in the document footnote store
 
@@ -2305,14 +2305,14 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## #1282: read-only shareable web page — the OUT seam (mirror of Markdown import, the IN seam)
 
-- `checkVerdictHtml` — Panel #3/#4, 3-4 of 7, a dealbreaker for two. The existing HTML export packs the whole app and
+- `checkVerdictHtml` — The self-contained HTML export packs the whole app and
 - `nodeToReadonlyHtml`
 - `readonlyDocTitle` — A page title: the first heading point's cleaned text, else a neutral fallback (there is no doc-name
 - `RO_EXPORT_CSS`
 - `docToReadonlyHtml`
 - `toPlainText` — Plain-text export: tab-indented hierarchy, markdown emphasis stripped.
 - `downloadText` — `nameOverride` (without extension) lets a partial export (a point / selection) name
-- `exportedNote` — P4: every export reports success, like the self-contained HTML export already does.
+- `exportedNote` — P4: every export reports success, like the self-contained HTML export.
 - `exportMarkdown`
 - `exportPlainText`
 - `exportReadonlyHtml` — #1282: the read-only shareable page. Frozen like the .md/.txt exports (values, not the live app), so

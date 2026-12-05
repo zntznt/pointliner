@@ -8667,10 +8667,8 @@ test('agent-review (#942): checkInlineHighlight restores the caret SYNCHRONOUSLY
   // the next keystrokes arrive before the deferred rAF and insert at 0, scrambling a multi-pill
   // line. A synchronous setCaretByOffset right after the rebuild closes that window. Verified in
   // headless Chromium: 0/30 scrambled at 3ms/char (was ~4/12); this pin guards the fix from regressing.
-  // Anchor on checkInlineHighlight's own innerHTML rebuild (the one followed by showBracePreview).
-  const anchor = _src.indexOf('content.innerHTML = editModeHTML(node);\n  // #942');
-  assert.ok(anchor >= 0, 'the #942 sync-restore comment tags checkInlineHighlight’s innerHTML rebuild');
-  const region = _src.slice(anchor, anchor + 900);   // #1133: the last fixed window; no natural end marker here
+  // Anchor on checkInlineHighlight's own innerHTML rebuild, read from its body (code, not a comment).
+  const region = between(fnBody(_src, 'checkInlineHighlight'), 'content.innerHTML = editModeHTML(node);', 'return true;');
   const syncIdx = region.indexOf('setCaretByOffset(content, off)');
   const rafIdx = region.indexOf('requestAnimationFrame');
   assert.ok(syncIdx >= 0 && rafIdx >= 0 && syncIdx < rafIdx,
@@ -41082,7 +41080,7 @@ test('#1493 all three surfaces read a code block through the ONE reader', () => 
 test('#1493 a code point is a bare block only while it is childless', () => {
   // Markdown's one native container is a list item, so a code block WITH children has to take a
   // marker or its children flatten up a level — the same rule para and quote follow.
-  const bare = between(_src, '// #1493: a code block joins para/quote here', 'const bareBlock =');
+  const bare = between(_src, 'const hasKids = !!(node.children || []).length;', 'const bareBlock =');
   assert.match(bare, /list item is Markdown's only native container/);
   assert.match(_src, /\(node\.type === 'para' \|\| isQuote \|\| node\.type === 'code'\) && !hasKids/);
 });
