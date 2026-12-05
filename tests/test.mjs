@@ -30,6 +30,7 @@ import vm from 'node:vm';
 import { brotliDecompressSync } from 'node:zlib';
 import { loadCores } from './load-cores.mjs';
 import { makeRenderFixture } from '../tools/render-benchmark.mjs';
+import { parseShard, inShard } from '../tools/browser-shards.mjs';
 import { inlineScripts, atPosition, allowedGlobals, CONFUSABLE_GLOBALS } from '../tools/check-undefined-names.mjs';
 
 const c = loadCores();
@@ -32084,6 +32085,42 @@ test('#1427 the browser smoke still covers every defect class it was built for',
   // The classes themselves, named so a rename that guts one is visible in the diff.
   for (const want of [/boot/, /pill/i, /re-roll/, /Shift\+F10/, /Escape/, /command/, /\+ Add door/])
     assert.ok(checks.some(c => want.test(c)), 'a check still covers ' + want);
+});
+
+// #1735: a check that never closed its page left it running for the rest of the suite. 26 did, and
+// a FAILING check leaks whatever it held, so a full run carried ~27 live renderers and 6 GB and did
+// not finish in 15 minutes. One root hook closes every context after every check; a per-check
+// `pg.close()` cannot be the guard, because the failure path never reaches it.
+test('#1735 every browser check closes what it opened, even when it fails', () => {
+  assert.match(_browserSrc, /^import \{[^}]*\bafterEach\b[^}]*\} from 'node:test';$/m, 'afterEach comes from node:test');
+  // Top level (column 0), so it runs after EVERY check rather than inside one of them.
+  assert.match(_browserSrc,
+    /^afterEach\(async \(\) => \{ if \(browser\) await Promise\.all\(browser\.contexts\(\)\.map\(c => c\.close\(\)\)\); \}\);$/m,
+    'a root afterEach closes every open context; browser.newPage() makes one too, so this reaches every page');
+});
+
+// #1735: the local runner splits the suite into shards. A split that drops a check, or runs one twice,
+// is a gate that passes while proving less, so the split itself is proved: every check, one owner.
+test('#1735 browser shards: every check belongs to exactly one shard, and a bad spec is refused', () => {
+  assert.deepEqual(parseShard('2/3'), { index: 2, total: 3 });
+  for (const bad of ['', undefined, '0/3', '4/3', '3', '1/0', '1/3x', ' 1/3'])
+    assert.equal(parseShard(bad), null, `refuses ${JSON.stringify(bad)}`);
+  for (let total = 1; total <= 6; total++)
+    for (let k = 0; k < 200; k++) {
+      const owners = [];
+      for (let index = 1; index <= total; index++) if (inShard(k, { index, total })) owners.push(index);
+      assert.deepEqual(owners, [k % total + 1], `check ${k} of ${total} shards`);
+    }
+  assert.equal(inShard(7, null), true, 'no shard runs every check');
+  // The call site: every check in the file goes through the gate, and a shard connects to the
+  // runner's one Chromium rather than launching its own.
+  assert.match(_browserSrc, /^const test = \(\.\.\.args\) => \{ if \(inShard\(checkNo\+\+, SHARD\)\) nodeTest\(\.\.\.args\); \};$/m,
+    'test() is the shard gate over node:test');
+  const nodeTestImports = /^import \{([^}]*)\} from 'node:test';$/m.exec(_browserSrc)[1].split(',').map(x => x.trim());
+  assert.ok(nodeTestImports.includes('test as nodeTest') && !nodeTestImports.includes('test'),
+    'and node:test\'s own test() is not imported under that name');
+  assert.match(_browserSrc, /process\.env\.POINTLINER_BROWSER_WS\s*\? await chromium\.connect\(process\.env\.POINTLINER_BROWSER_WS\)/,
+    'a shard connects to the shared browser');
 });
 
 // ── #1166: the Font Awesome rebuild job ──────────────────────────────────────────────────────────
