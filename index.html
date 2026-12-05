@@ -20580,11 +20580,11 @@ function attachContentEvents(content, node) {
     keepCaretInView(content);
     node.text = editableText(content); markDirty();
     scheduleReconcile(); // row may have grown/shrunk a line — keep offsets honest
-    if (checkInlineHighlight(content, node)) { hideBraceMenu(); hideTagMenu(); hideEmojiMenu(); return; } // typed {2d6} / {=x} / {a|b} → grammar-styled text (promotes to a pill on exit)
+    if (checkInlineHighlight(content, node)) { hideBraceMenu(); tagPicker.hide(); emojiPicker.hide(); return; } // typed {2d6} / {=x} / {a|b} → grammar-styled text (promotes to a pill on exit)
     // Re-bind any .gr-src span the browser merged typed text into (UXP-28) —
     // skipped mid-IME-composition (re-render would drop the composed text;
     // the compositionend listener below catches up on commit).
-    if (!e.isComposing && normalizeGrSrcSpans(content, node)) { hideBraceMenu(); hideTagMenu(); hideEmojiMenu(); hideBracePreview(); return; }
+    if (!e.isComposing && normalizeGrSrcSpans(content, node)) { hideBraceMenu(); tagPicker.hide(); emojiPicker.hide(); hideBracePreview(); return; }
     if (checkMdBlockPrefix(content, node)) return;
     // IME: composition updates carry isComposing=true. The pickers must not derive
     // against uncommitted composition text — the commit replaces it with a different-
@@ -20607,7 +20607,7 @@ function attachContentEvents(content, node) {
   content.addEventListener('compositionend', () => {
     if (!content.dataset.editing) return;
     node.text = editableText(content); markDirty();
-    if (normalizeGrSrcSpans(content, node)) { hideBraceMenu(); hideTagMenu(); hideEmojiMenu(); hideBracePreview(); return; }
+    if (normalizeGrSrcSpans(content, node)) { hideBraceMenu(); tagPicker.hide(); emojiPicker.hide(); hideBracePreview(); return; }
     checkSlash(content, node.id);
     checkLinkTrigger(content, node.id);
     checkBraceTrigger(content, node.id);
@@ -21666,7 +21666,7 @@ function exitEdit(content, node) {
   { const msg = pendingBraceMessage(promotedPending.length); if (msg) flashHint(msg); }
   { const m = offSearchMessage(matchedSearchBefore, searchTerms.length ? nodeMatchesSearch(node) : true, searchQuery); if (m) flashHint(m); }
   delete content.dataset.prevText;
-  hideSlashMenu(); hideBraceMenu(); hideTagMenu(); hideEmojiMenu(); hideBracePreview(); updateSelToolbar(); scheduleReconcile();
+  hideSlashMenu(); hideBraceMenu(); tagPicker.hide(); emojiPicker.hide(); hideBracePreview(); updateSelToolbar(); scheduleReconcile();
 }
 
 // #801 (UXP-194): repaint visible points whose DISPLAY depends on
@@ -21943,7 +21943,7 @@ function parseMLlines(lines) {
 // content DOM out from under them (undo/redo's render()) must tear them down — an open menu
 // would keep owning Enter/Tab against stale coordinates or a detached element.
 function hideInlineMenus() {
-  hideLinkMenu(); hideSlashMenu(); hideBraceMenu(); hideTagMenu(); hideEmojiMenu(); hideBracePreview();
+  hideLinkMenu(); hideSlashMenu(); hideBraceMenu(); tagPicker.hide(); emojiPicker.hide(); hideBracePreview();
 }
 
 // The single-column inline picker menus, data-driving their identical ↓/↑/Enter/Tab/Escape
@@ -21957,18 +21957,18 @@ const INLINE_MENU_NAV = [
     // with typing by construction (every printable char, `?` included, must keep going
     // into the text). The keyboard twin of the mouse-only .bm-help mark (P3, #736).
     help: () => { const it = braceState?.matches[braceState.activeIdx]; openBraceHelp(it?.guide || 'brace-picker'); } },
-  { open: () => tagState && isTagMenuOpen(),     move: tagMove,   apply: tagApply,   hide: hideTagMenu,
+  { open: () => tagPicker.state && tagPicker.isOpen(), move: d => tagPicker.move(d), apply: () => tagPicker.apply(), hide: () => tagPicker.hide(),   // arrows: the pickers are declared later (TDZ)
     // #913: a tag you type IS the final content (unlike an emoji shortcode you want replaced), so
     // Enter must not silently swap it for the highlighted longer tag and keep the caret on the line
     // (which would merge the next typed line). Enter applies only when you deliberately arrowed (engaged);
     // Tab still completes to the top candidate (the autocomplete convention). Unengaged Enter falls
     // through to "new point" (P1). Same shape as the emoji canApply, but keyed.
-    canApply: (key) => key === 'Tab' || !!tagState?.engaged },
-  { open: () => emojiState && isEmojiMenuOpen(), move: emojiMove, apply: emojiApply, hide: hideEmojiMenu,
+    canApply: (key) => key === 'Tab' || !!tagPicker.state?.engaged },
+  { open: () => emojiPicker.state && emojiPicker.isOpen(), move: d => emojiPicker.move(d), apply: () => emojiPicker.apply(), hide: () => emojiPicker.hide(),
     // #804 (UXP-196): an UNENGAGED emoji menu (opened by a bare `:` with no
     // filter chars typed and no arrowing) must never steal Enter/Tab — the menu closes and
     // the key falls through to its normal meaning (new point / indent). P1: Enter = new point.
-    canApply: () => !!emojiState?.engaged },
+    canApply: () => !!emojiPicker.state?.engaged },
 ];
 
 function onKeyDown(e, id, content) {
@@ -34634,23 +34634,76 @@ function braceApply() {
 // already exists, with usage counts (UXP-10). Fires on #prefix at the caret,
 // mirroring mdInline's sigil rule; never inside a [[#id|…]] link token.
 
-const tagMenu = document.getElementById('tag-menu');
-let tagState = null;
-function isTagMenuOpen() { return tagMenu.classList.contains('on'); }
-function hideTagMenu() { tagState?.content?.removeAttribute('aria-activedescendant'); tagState?.content?.removeAttribute('aria-controls'); tagMenu.classList.remove('on'); tagState = null; }
+// One caret-anchored sigil picker (#514): the tag and emoji menus differ only in their rows and
+// in the text a pick writes, so both are built here. State is { nodeId, content, at (the sigil's
+// offset), prefix, activeIdx, matches, engaged }; `engaged` gates Enter (#804, #913).
+function makeSigilPicker({ menu, optPrefix, cells, insert }) {
+  const p = { state: null };
+  p.isOpen = () => menu.classList.contains('on');
+  p.hide = () => { p.state?.content?.removeAttribute('aria-activedescendant'); p.state?.content?.removeAttribute('aria-controls'); menu.classList.remove('on'); p.state = null; };
+  p.open = (state) => { p.state = state; p.render(); positionCaretMenu(menu, state.content, state.at); }; // anchor at the sigil, which always exists
+  p.render = () => {
+    if (!p.state) return;
+    menu.innerHTML = '';
+    p.state.matches.forEach((item, i) => {
+      const el = document.createElement('div');
+      el.className = 'bm-item' + (i === p.state.activeIdx ? ' hi' : '');
+      el.setAttribute('role', 'option');
+      el.id = optPrefix + i;
+      el.setAttribute('aria-selected', String(i === p.state.activeIdx));
+      cells(item).forEach((text, c) => {   // [leading cell, trailing cell]
+        const cell = document.createElement('span');
+        cell.className = c ? 'bm-val' : 'bm-name';
+        cell.textContent = text;
+        el.appendChild(cell);
+      });
+      el.addEventListener('mouseenter', () => { p.state.activeIdx = i; p.render(); });
+      el.addEventListener('mousedown', e => { e.preventDefault(); p.state.activeIdx = i; p.apply(); });
+      menu.appendChild(el);
+    });
+    // focus stays at the caret; the active option is exposed via activedescendant (UXP-14)
+    p.state.content?.setAttribute('aria-activedescendant', optPrefix + p.state.activeIdx);
+    p.state.content?.setAttribute('aria-controls', menu.id);
+    menu.classList.add('on');
+    menu.querySelector('.hi')?.scrollIntoView({ block: 'nearest' });
+  };
+  p.move = (dir) => {
+    if (!p.state) return;
+    const n = p.state.matches.length;
+    p.state.activeIdx = (p.state.activeIdx + dir + n) % n;
+    p.state.engaged = true;   // arrowing is deliberate engagement: Enter may now apply
+    p.render();
+  };
+  p.apply = () => {
+    if (!p.state) return;
+    const { nodeId, content, at, prefix, activeIdx, matches } = p.state;
+    p.hide();
+    const inserted = insert(matches[activeIdx]);
+    const node = nodeById(nodeId); if (!node) return;
+    node.text = spliceSigil(editableText(content), at, prefix, inserted);
+    content.innerHTML = editModeHTML(node);
+    try { setCaretByOffset(content, at + inserted.length); } catch(_) {}
+    markDirty();
+  };
+  menu.addEventListener('mousedown', e => e.preventDefault());
+  menu.addEventListener('pointerdown', armPickerGuard, true); // the blur guard (see armPickerGuard by the brace menu)
+  return p;
+}
 
-// UXP-106: the emoji picker — the fifth caret-anchored §7.1 picker, mirroring the tag picker
-// function-for-function so `:` behaves like every other authoring sigil (a sigil-then-prefix
-// opens a filtering menu). It writes the existing :shortcode: form, so no new syntax.
-const emojiMenu = document.getElementById('emoji-menu');
-let emojiState = null;
-function isEmojiMenuOpen() { return emojiMenu.classList.contains('on'); }
-function hideEmojiMenu() { emojiState?.content?.removeAttribute('aria-activedescendant'); emojiState?.content?.removeAttribute('aria-controls'); emojiMenu.classList.remove('on'); emojiState = null; }
-emojiMenu.addEventListener('mousedown', e => e.preventDefault());
-tagMenu.addEventListener('mousedown', e => e.preventDefault());
-// The blur guard covers all three caret pickers (see armPickerGuard by the brace menu).
-tagMenu.addEventListener('pointerdown', armPickerGuard, true);
-emojiMenu.addEventListener('pointerdown', armPickerGuard, true);
+// Pure: replace the sigil and its typed prefix at `at` with `inserted`.
+function spliceSigil(text, at, prefix, inserted) {
+  return text.slice(0, at) + inserted + text.slice(at + 1 + prefix.length);
+}
+
+const tagPicker = makeSigilPicker({ menu: document.getElementById('tag-menu'), optPrefix: 'tm-opt-',
+  cells: t => ['#' + t.name, '×' + t.count],   // count = occurrences across the document
+  insert: t => `#${t.name}` });
+// UXP-106: the emoji picker, the fifth caret-anchored §7.1 picker, so `:` behaves like every other
+// authoring sigil. It writes the canonical :shortcode: (not the raw glyph): plain text in node.text,
+// rendered to the glyph by mdInline's colon pass, round-tripping through OPML unchanged.
+const emojiPicker = makeSigilPicker({ menu: document.getElementById('emoji-menu'), optPrefix: 'em-opt-',
+  cells: e => [e.glyph, ':' + e.name + ':'],
+  insert: e => `:${e.name}:` });
 
 function checkTagTrigger(content, nodeId) {
   // Picker exclusion: the trigger chain runs brace → tag → emoji each input, and the
@@ -34659,80 +34712,27 @@ function checkTagTrigger(content, nodeId) {
   // keyboard from paint — INLINE_MENU_NAV drives the brace menu while the later-in-DOM
   // tag menu covers it, and applying one leaves the other on stale offsets (a second
   // Enter then corrupts the text). One menu at a time: brace owns the caret, tag yields.
-  if (isBraceMenuOpen()) { hideTagMenu(); return; }
+  if (isBraceMenuOpen()) { tagPicker.hide(); return; }
   const pos = getCaretOffset(content);
   const before = editableText(content).slice(0, pos);
   const m = before.match(/(?<![a-zA-Z0-9])#(\w*)$/);
-  if (!m) { hideTagMenu(); return; }
+  if (!m) { tagPicker.hide(); return; }
   const hashAt = pos - m[1].length - 1;
-  if (before.slice(Math.max(0, hashAt - 2), hashAt) === '[[') { hideTagMenu(); return; } // link token target, not a tag
+  if (before.slice(Math.max(0, hashAt - 2), hashAt) === '[[') { tagPicker.hide(); return; } // link token target, not a tag
   // The prefix being typed is itself already indexed (the input handler wrote
   // node.text before this ran) — a count-1 exact match is that self-occurrence,
   // not a real tag, so it must not offer itself.
   const matches = filterTagCandidates(collectTags(), m[1])
     .filter(t => !(t.count === 1 && t.name === m[1]));
-  if (!matches.length) { hideTagMenu(); return; }
-  tagState = { nodeId, content, hashAt, prefix: m[1], activeIdx: 0, matches, engaged: false };   // #913: engaged only on arrow-nav
-  renderTagMenu();
-  positionCaretMenu(tagMenu, content, hashAt); // anchor at the #, which always exists
+  if (!matches.length) { tagPicker.hide(); return; }
+  tagPicker.open({ nodeId, content, at: hashAt, prefix: m[1], activeIdx: 0, matches, engaged: false });   // #913: engaged only on arrow-nav
 }
 
-function renderTagMenu() {
-  if (!tagState) return;
-  tagMenu.innerHTML = '';
-  tagState.matches.forEach((item, i) => {
-    const el = document.createElement('div');
-    el.className = 'bm-item' + (i === tagState.activeIdx ? ' hi' : '');
-    el.setAttribute('role', 'option');
-    el.id = 'tm-opt-' + i;
-    el.setAttribute('aria-selected', String(i === tagState.activeIdx));
-    const nameEl = document.createElement('span');
-    nameEl.className = 'bm-name';
-    nameEl.textContent = '#' + item.name;
-    el.appendChild(nameEl);
-    const valEl = document.createElement('span');
-    valEl.className = 'bm-val';
-    valEl.textContent = '×' + item.count; // occurrences across the document
-    el.appendChild(valEl);
-    el.addEventListener('mouseenter', () => { tagState.activeIdx = i; renderTagMenu(); });
-    el.addEventListener('mousedown', e => { e.preventDefault(); tagState.activeIdx = i; tagApply(); });
-    tagMenu.appendChild(el);
-  });
-  // focus stays at the caret — active option exposed via activedescendant (UXP-14)
-  tagState.content?.setAttribute('aria-activedescendant', 'tm-opt-' + tagState.activeIdx);
-  tagState.content?.setAttribute('aria-controls', 'tag-menu');
-  tagMenu.classList.add('on');
-  tagMenu.querySelector('.hi')?.scrollIntoView({ block: 'nearest' });
-}
-
-function tagMove(dir) {
-  if (!tagState) return;
-  const n = tagState.matches.length;
-  tagState.activeIdx = (tagState.activeIdx + dir + n) % n;
-  tagState.engaged = true;   // #913: arrowing = deliberate engagement — Enter may now apply
-  renderTagMenu();
-}
-
-function tagApply() {
-  if (!tagState) return;
-  const { nodeId, content, hashAt, prefix, activeIdx, matches } = tagState;
-  const chosen = matches[activeIdx];
-  hideTagMenu();
-  const fullText = editableText(content);
-  const inserted = `#${chosen.name}`;
-  const newText = fullText.slice(0, hashAt) + inserted + fullText.slice(hashAt + 1 + prefix.length);
-  const node = nodeById(nodeId); if (!node) return;
-  node.text = newText;
-  content.innerHTML = editModeHTML(node);
-  try { setCaretByOffset(content, hashAt + inserted.length); } catch(_) {}
-  markDirty();
-}
-
-// ── emoji picker (UXP-106) — mirrors the tag picker above ────────────────────
+// ── emoji picker (UXP-106) ────────────────────────────────────────────────────
 function checkEmojiTrigger(content, nodeId) {
   // Picker exclusion (see checkTagTrigger): one caret menu at a time, priority
   // brace > tag > emoji — matching the trigger-chain and INLINE_MENU_NAV order.
-  if (isBraceMenuOpen() || isTagMenuOpen()) { hideEmojiMenu(); return; }
+  if (isBraceMenuOpen() || tagPicker.isOpen()) { emojiPicker.hide(); return; }
   const pos = getCaretOffset(content);
   const before = editableText(content).slice(0, pos);
   // `:` + word chars, boundary-guarded so a colon following a letter/digit (a time like
@@ -34740,68 +34740,13 @@ function checkEmojiTrigger(content, nodeId) {
   // #804 (UXP-196): the guard also excludes `)`/`:`/`]`/`}` so code colons
   // (`def f(x):`, C++ `std::`) never open the menu and steal the next Enter.
   const m = before.match(/(?<![a-zA-Z0-9):\]}]):([a-z0-9_+-]*)$/i);
-  if (!m) { hideEmojiMenu(); return; }
+  if (!m) { emojiPicker.hide(); return; }
   const colonAt = pos - m[1].length - 1;
   const matches = filterEmojiCandidates(m[1]);
-  if (!matches.length) { hideEmojiMenu(); return; }
+  if (!matches.length) { emojiPicker.hide(); return; }
   // #804: `engaged` gates Enter/Tab-apply — a bare `:` shows the menu as a HINT, but it
-  // only owns Enter once the user has typed a filter char (or arrowed, see emojiMove).
-  emojiState = { nodeId, content, colonAt, prefix: m[1], activeIdx: 0, matches: matches.slice(0, 60), engaged: m[1].length > 0 };
-  renderEmojiMenu();
-  positionCaretMenu(emojiMenu, content, colonAt); // anchor at the `:`, which always exists
-}
-
-function renderEmojiMenu() {
-  if (!emojiState) return;
-  emojiMenu.innerHTML = '';
-  emojiState.matches.forEach((item, i) => {
-    const el = document.createElement('div');
-    el.className = 'bm-item' + (i === emojiState.activeIdx ? ' hi' : '');
-    el.setAttribute('role', 'option');
-    el.id = 'em-opt-' + i;
-    el.setAttribute('aria-selected', String(i === emojiState.activeIdx));
-    const glyphEl = document.createElement('span');
-    glyphEl.className = 'bm-name';   // reuses the picker's leading-cell slot
-    glyphEl.textContent = item.glyph;
-    el.appendChild(glyphEl);
-    const nameEl = document.createElement('span');
-    nameEl.className = 'bm-val';
-    nameEl.textContent = ':' + item.name + ':';
-    el.appendChild(nameEl);
-    el.addEventListener('mouseenter', () => { emojiState.activeIdx = i; renderEmojiMenu(); });
-    el.addEventListener('mousedown', e => { e.preventDefault(); emojiState.activeIdx = i; emojiApply(); });
-    emojiMenu.appendChild(el);
-  });
-  emojiState.content?.setAttribute('aria-activedescendant', 'em-opt-' + emojiState.activeIdx);
-  emojiState.content?.setAttribute('aria-controls', 'emoji-menu');
-  emojiMenu.classList.add('on');
-  emojiMenu.querySelector('.hi')?.scrollIntoView({ block: 'nearest' });
-}
-
-function emojiMove(dir) {
-  if (!emojiState) return;
-  emojiState.engaged = true;   // #804: arrowing = deliberate engagement — Enter may now apply
-  const n = emojiState.matches.length;
-  emojiState.activeIdx = (emojiState.activeIdx + dir + n) % n;
-  renderEmojiMenu();
-}
-
-function emojiApply() {
-  if (!emojiState) return;
-  const { nodeId, content, colonAt, prefix, activeIdx, matches } = emojiState;
-  const chosen = matches[activeIdx];
-  hideEmojiMenu();
-  const fullText = editableText(content);
-  // Write the canonical :shortcode: (not the raw glyph): it stays plain text in node.text,
-  // renders to the glyph via mdInline's existing colon pass — the same source-vs-render model
-  // as every other token, and it round-trips through OPML unchanged.
-  const inserted = `:${chosen.name}:`;
-  const newText = fullText.slice(0, colonAt) + inserted + fullText.slice(colonAt + 1 + prefix.length);
-  const node = nodeById(nodeId); if (!node) return;
-  node.text = newText;
-  content.innerHTML = editModeHTML(node);
-  try { setCaretByOffset(content, colonAt + inserted.length); } catch(_) {}
-  markDirty();
+  // only owns Enter once the user has typed a filter char (or arrowed, see the picker's move).
+  emojiPicker.open({ nodeId, content, at: colonAt, prefix: m[1], activeIdx: 0, matches: matches.slice(0, 60), engaged: m[1].length > 0 });
 }
 
 function checkMdBlockPrefix(content, node) {

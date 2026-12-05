@@ -371,6 +371,56 @@ test('keyboard door: Shift+F10 opens the bullet menu and focus lands INSIDE it',
   await pg.close();
 });
 
+test('#514 the # and : pickers apply by mouse and keyboard, land the caret after the pick and tidy ARIA', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => { root.children = [mkNode('a #travel'), mkNode('b #travel'), mkNode('')]; buildIndex(root); markDirty(); render(); });
+  await pg.waitForTimeout(250);
+  await pg.evaluate(() => {
+    const c = document.querySelectorAll('.node-content[data-id]')[2];
+    const n = nodeById(c.dataset.id);
+    enterEdit(c, n); c.focus(); activeContentId = n.id;
+  });
+  await pg.waitForTimeout(150);
+  const probe = () => pg.evaluate(() => {
+    const c = document.activeElement;
+    return { text: root.children[2].text, caret: getCaretOffset(c), inPoint: c?.dataset?.id === root.children[2].id,
+      tagOn: tagPicker.isOpen(), emojiOn: emojiPicker.isOpen(),
+      desc: c.getAttribute('aria-activedescendant'), controls: c.getAttribute('aria-controls'),
+      rows: [...document.querySelectorAll('#tag-menu .bm-item, #emoji-menu .bm-item')].map(r => r.textContent) };
+  });
+  // # by mouse: the row's mousedown applies without stealing the caret
+  await pg.keyboard.type('#tr', { delay: 5 });
+  await pg.waitForTimeout(200);
+  let r = await probe();
+  assert.ok(r.tagOn, 'the tag menu opened on #tr');
+  assert.deepEqual(r.rows, ['#travel\u00d72'], 'one row: the tag and its count');
+  assert.equal(r.desc, 'tm-opt-0'); assert.equal(r.controls, 'tag-menu');
+  // a raw pointer, not locator.click: mouseenter re-renders the rows, which detaches a held handle
+  const box = await pg.locator('#tag-menu .bm-item').boundingBox();
+  await pg.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await pg.waitForTimeout(200);
+  r = await probe();
+  assert.equal(r.text, '#travel'); assert.equal(r.caret, 7, 'caret after the pick');
+  assert.ok(r.inPoint && !r.tagOn, 'menu closed, focus still in the point');
+  assert.equal(r.desc, null); assert.equal(r.controls, null);
+  // : by keyboard: a typed filter engages, so Enter applies the highlighted shortcode
+  await pg.keyboard.type(' :smil', { delay: 5 });
+  await pg.waitForTimeout(200);
+  r = await probe();
+  assert.ok(r.emojiOn, 'the emoji menu opened on :smil');
+  assert.equal(r.desc, 'em-opt-0'); assert.equal(r.controls, 'emoji-menu');
+  await pg.keyboard.press('ArrowDown');
+  const want = await pg.evaluate(() => emojiPicker.state.matches[emojiPicker.state.activeIdx].name);
+  await pg.keyboard.press('Enter');
+  await pg.waitForTimeout(200);
+  r = await probe();
+  assert.equal(r.text, `#travel :${want}:`);
+  assert.equal(r.caret, r.text.length, 'caret after the shortcode');
+  assert.ok(r.inPoint && !r.emojiOn); assert.equal(r.desc, null);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 test('dismissal: Escape from the menu puts the caret back in the point', { skip: skip() }, async () => {
   const pg = await fresh();
   await blankWithCaret(pg);
