@@ -35,6 +35,16 @@ resolves declared bounds; no new syntax, record stays `{key, expr, seed}`. (3) *
 over a live query set (`queryReduce`/`reduceAgg`), the quoted-first-arg convention that already
 distinguished `count("query")`. Rows below are updated where these landed.
 
+**2026-12-05 addendum (ledger catch-up):** three things had shipped without this ledger saying so,
+found by the generation-depth survey (`generation-depth-proposal.md` §4). (1) The **user-facing RNG
+seed** shipped 2026-08-01 (#1263): File menu, Random seed, a per-document `root.seed` that makes dice,
+deck shuffles and roll picks reproducible; it was still listed as an A8 deferral below. (2) The
+**probability primitives** `hypergeom` and `simulate` shipped 2026-08-02 (#1299), both scalar
+substitutions in the `expandAggExpr` pre-pass, so `evalMath` stays number-only. (3) **Variable-kind
+unification** (#1353) is complete: all three phases shipped, recorded in
+`variable-kind-unification-plan.md` §13. No new delimiter in any of them, so the completeness claim
+still holds.
+
 ## Shipped (the engine, end to end)
 
 **Engine 1 — generative / random (`{…}` grammar + dice/markov):**
@@ -52,6 +62,12 @@ distinguished `count("query")`. Rows below are updated where these landed.
   the render path, and a memo over a random draw would freeze the re-roll). This closed the last
   member of the query family still stuck at the document edge.
 - Variables: **formula** + **random pick** (frozen, re-rollable) — the locked consistency model.
+  Every kind (formula, numeric pick, contest, distribution) composes the same way in `{= …}` and in
+  conditions, and the Variables panel names the kind: #1353, complete as of 2026-08
+  (`variable-kind-unification-plan.md` §13).
+- **Document seed** (#1263): File menu, Random seed. A per-document seed makes on-action draws
+  (dice, deck shuffles, roll picks) reproducible, so a shared copy on the same seed replays the
+  session; blank turns it off.
 - **Typed inline declaration** `{name := expr}` (Stage A) + **positional resolution** (Stage B):
   declare a variable by typing, and a `{name}` resolves to the nearest preceding declaration. See
   `typed-var-declaration-proposal.md` (SHIPPED).
@@ -71,6 +87,11 @@ distinguished `count("query")`. Rows below are updated where these landed.
   live; numeric **and date-shaped** props (epoch-days), so F2 date-range checks compute. Two QUOTED
   overloads reduce over a **live query set** by the same substitution: `count("query")` (F5-lite, #577)
   and the generalized `{= sum|avg|min|max("query", prop)}` reducers (SR-8/#877, `queryReduce`/`reduceAgg`).
+- **Probability primitives** (#1299): `hypergeom(pop, successes, draws, atleast)` (exact odds of
+  drawing at least N successes without replacement) and `simulate(N, dice, <op> threshold)` (the
+  percentage of N seeded rolls meeting a comparison, engine 1 feeding engine 2). Both are scalar
+  substitutions in the `expandAggExpr` pre-pass, like `percentile`, so a plain number reaches
+  `evalMath`; an unresolvable argument leaves the call literal and surfaces `#ERR`.
 
 **Engine 3 — uncertainty sampler (B2, frontier F3, first-in-class):**
 - The `est` artifact: `lo to hi` / `normal` / `uniform` / `+−×÷`, Phase-2 `sum|avg(prop)` tree rollup;
@@ -144,8 +165,9 @@ Typing a bare `2d6` or a comma-separated `{a, b, c}` stays plain text with no nu
   child SHAPES beyond what a search can express) remain the F5 frontier. Still open: cross-parent
   (sibling-subtree) references; date-valued *own*-props as check variables (only *child* date props
   aggregate today).
-- **A8 knobs:** a user-facing RNG **seed** (pairs with C1 snapshot sharing) — the one survivor of
-  this row; `random(lo,hi)` and the cycling-link pill moved to Won't-do below (2026-07-12 review).
+- **A8 knobs:** ~~a user-facing RNG **seed**~~ shipped 2026-08-01 via #1263 (File menu, Random
+  seed), so this row is closed; `random(lo,hi)` and the cycling-link pill moved to Won't-do below
+  (2026-07-12 review).
 - **B3/B4/B5:** B3 living-document line refs / running totals (unchanged — positional line identity
   is fragile in a reorderable tree). B4: only unit **dimension-tracking** remains (`gcd`/`lcm`/
   `roundto` shipped in #554). B5: only richer **display-layer** interval formatting remains
