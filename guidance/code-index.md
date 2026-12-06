@@ -1498,6 +1498,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 - `DICE_SNIFF`
 - `diceShaped` — Does a body look like a roll? Dice first ({2d6+a}), OR a die inside a body that is otherwise
+- `diceArithProbe` — The body with every die read as 1, when what is left is arithmetic (any name reads as 1 too),
 - `DICE_ATTEMPT` — A die STARTED but missing its number of sides: {2d}, {2d+3}, {10d}. The `d` must be followed by
 - `splitTopLevel` — Split `str` on top-level `sep`, ignoring separators nested inside {...}.
 - `braceDepthExceeds` — The brace walks that call matchBrace from every `{` (mdInline's nested pass, promoteInlineShorthand)
