@@ -1,7 +1,7 @@
 # Generation depth: what a solo session still cannot do (proposal)
 
 **Status: Proposed (2026-12-05).** Scoping for #1736. Slices G1 (operand order), G2 (oracle odds
-from state), G4 (re-roll this point), G5 (read the faces), G6 (unique draws from a named table) and G7 (contest point of view) are built; the rest is not. The owner scopes first (see "Owner decisions needed" at the end).
+from state), G3 (paste a printed table), G4 (re-roll this point), G5 (read the faces), G6 (unique draws from a named table) and G7 (contest point of view) are built; the rest is not. The owner scopes first (see "Owner decisions needed" at the end).
 
 Read alongside: `generation-direction.md` (the locked pick-variable model and its Won't-do list),
 `generative-status.md` (the completion ledger), `ux-discipline.md` (P5, the closed syntax inventory),
@@ -247,6 +247,13 @@ Each slice is its own PR, with both arms (pure core pinned in `tests/test.mjs`, 
 6. **G3, paste a printed table.** The Roll table dialog accepts `01-05 Result` and `2-4: Result`
    lines, detects the die from the ranges, and writes exact weights (including the bell curve of a
    2d6 table). Largest slice, last because it is a door and depends on no engine change.
+   **Status: built.** Core `rangeTableParts(text)`: an optional title line names the table (`{encounters}`),
+   rows take `01-15`, `1-2`, `2-4:` and a single roll, with a hyphen or an en dash, and `00` is 100;
+   a line with no range continues the row above. The die is read from the ranges (d6, d8, d10, d12,
+   d20, d66 counted in base 6, d100) and each row weighs the rolls it covers. A gap, an overlap, a
+   backwards range or an end that is no die fails in the preview, naming the line, and the dialog
+   will not submit. The pill shows only the result (owner decision 4). Guide entry `range-table`.
+   The 2d6 bell curve named above is not in this slice: a table whose rows start at 2 fails as a gap.
 
 7. **G7, contest point of view.** **Status: built.** Core `versusPov(vs)`: when exactly one side
    is fixed, that side is a bare variable name (not a math constant) and the roll names no variable,
@@ -280,7 +287,8 @@ Each slice is its own PR, with both arms (pure core pinned in `tests/test.mjs`, 
 3. **Re-roll this point (G4):** should the command re-roll **every random pill in the point**, or
    **only those under one named group** (a parent point)? **Decided: every random pill in the point** (shipped with G4).
 4. **Range tables (G3):** should the converted table keep the **rolled number visible** in the
-   result (`47: a stranger`), or show **only the result**, as weighted tables do today?
+   result (`47: a stranger`), or show **only the result**, as weighted tables do today? **Decided:
+   only the result** (built with G3).
 5. **Contest point of view (G7):** keep "**beat by / short by**" from the roll's side always, or
    read from the **fixed side** when that side is a variable the player owns? **Decided: read from the
    fixed side** when it is the player's own variable (built with G7).

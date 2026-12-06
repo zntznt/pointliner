@@ -7894,6 +7894,50 @@ test('G7 a contest against your own number reads from your side', { skip: skip()
   await pg.close();
 });
 
+test('G3 a printed range table pasted into the Roll table dialog rolls with the book\'s odds', { skip: skip() }, async () => {
+  // Driven in the depth inventory: `{rule r: 1-3 gold | 4-6 gem}` rolled "1-3 gold", the range as
+  // text and every row equally likely. Typed with real keystrokes into the @ Roll table dialog:
+  // a gap first (the preview names the line and the dialog will not submit), then the fixed table.
+  const pg = await fresh();
+  await blankWithCaret(pg);
+  await pg.keyboard.type('@loot', { delay: 14 }); await pg.waitForTimeout(650);
+  await pg.evaluate(() => document.querySelector('#io-card .builder-insert-btn')?.click());
+  await pg.waitForTimeout(700);
+  const title = await pg.evaluate(() => document.querySelector('#io-card')?.innerText || '');
+  assert.match(title, /New roll table/, 'the @ menu opened the Roll table dialog');
+  await pg.evaluate(() => document.querySelector('#io-card textarea').focus());
+  const state = () => pg.evaluate(() => ({
+    bad: document.querySelector('#io-card .io-preview-bad')?.textContent || null,
+    note: document.querySelector('#io-card .io-preview-note')?.textContent || null,
+    disabled: document.querySelector('#io-card .io-btn.primary')?.disabled,
+  }));
+  await pg.keyboard.type('Encounters\n01-14 Goblins\n16-30 Wolves\n31-95 Nothing\n96-00 Dragon', { delay: 3 });
+  await pg.waitForTimeout(300);
+  let s = await state();
+  assert.match(s.bad || '', /^Nothing covers 15: line 2 \(“01-14 Goblins”\) ends at 14 and line 3/, 'the gap is named, by line');
+  assert.equal(s.disabled, true, 'and a table with a gap cannot be made');
+  // fix the row the message named: 01-14 becomes 01-15
+  await pg.keyboard.press('Control+Home'); await pg.keyboard.press('ArrowDown');
+  await pg.keyboard.press('End'); for (let i = 0; i < 'Goblins'.length + 1; i++) await pg.keyboard.press('ArrowLeft');
+  await pg.keyboard.press('Backspace'); await pg.keyboard.type('5', { delay: 3 });
+  await pg.waitForTimeout(300);
+  s = await state();
+  assert.equal(s.bad, null, `the fixed table reads: ${s.bad}`);
+  assert.match(s.note || '', /^A d100 table named encounters/, 'the preview names the die it found');
+  assert.equal(s.disabled, false);
+  await pg.keyboard.press('Control+Enter');
+  await pg.waitForTimeout(500);
+  const r = await pg.evaluate(() => {
+    const n = root.children[0], g = (n.grammar || [])[0];
+    return { def: g && g.def, shown: [...document.querySelectorAll('.gr-roll .gr-result')].map(e => e.textContent), dialog: !!document.querySelector('#io-card') && document.querySelector('#io-card').offsetParent !== null };
+  });
+  assert.equal(r.def, 'encounters: Goblins 15 | Wolves 15 | Nothing 65 | Dragon 5', 'the weights are the book\'s odds');
+  assert.equal(r.shown.length, 1, 'one pill');
+  assert.ok(['Goblins', 'Wolves', 'Nothing', 'Dragon'].includes(r.shown[0]), `the pill shows only the result, got ${JSON.stringify(r.shown[0])}`);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 test('#1571 freezing or exporting a contest keeps it, instead of writing a question mark', { skip: skip() }, async () => {
   // frozenTokenText's var arm read the resolved varMap, where a contest is not a plain number: an
   // ANONYMOUS one froze to " = ?" and a NAMED one to its bare margin. Not export-only -- "Freeze to

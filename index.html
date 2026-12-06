@@ -29791,10 +29791,67 @@ const GRAMMAR_CHIPS = [
   { label:'{Nx}',   insert: el => insertAndSelect(el, '{', '3x', ': {rule}}') },
 ];
 
+// G3: one printed row, `01-15 Goblins`: a roll or a range (hyphen or en dash), a separator, the result
+const RANGE_ROW_RE = /^(\d{1,3})(?:\s*[-\u2013]\s*(\d{1,3}))?(?:\s*[:.)]\s*|\s+)(\S.*)$/;
+// G3 (#1736): a printed range table, as pasted from a book, read into the one-rule grammar the
+// Roll table dialog already builds. An optional title line names it, then one row per line:
+// `01-15 Goblins`, `16-30: Wolves`, `7 Dragon` (hyphen or en dash; `00` is 100); a line with no
+// range continues the row above (a wrapped cell). The die is the highest number (d6, d8, d10, d12,
+// d20, d100), or d66 when every bound is a d66 roll. Each row's weight is the count of rolls it
+// covers, so the odds are the book's. Returns null when the text is not range-shaped (the dialog
+// then reads it as rules, as before), { error } naming the bad line, or { name, die, def }. Pure.
+function rangeTableParts(text) {
+  const lines = String(text || '').split('\n').map((t, i) => ({ t: t.trim(), n: i + 1 })).filter(l => l.t);
+  let title = '';
+  if (lines.length && !RANGE_ROW_RE.test(lines[0].t)) {
+    if (lines[0].t.includes('|')) return null;
+    title = lines.shift().t;
+  }
+  if (!lines.length || !RANGE_ROW_RE.test(lines[0].t)) return null;
+  const q = l => `line ${l.n} (“${l.t}”)`;
+  const num = s => s === '00' ? 100 : parseInt(s, 10);
+  const rows = [];
+  for (const l of lines) {
+    const m = RANGE_ROW_RE.exec(l.t);
+    if (!m) { rows[rows.length - 1].text += ' ' + l.t; continue; }   // a wrapped cell
+    const lo = num(m[1]), hi = m[2] == null ? lo : num(m[2]);
+    if (hi < lo) return { error: `The range on ${q(l)} runs backwards. Write the smaller number first: ${hi}-${lo}.` };
+    rows.push({ lo, hi, text: m[3].trim(), l });
+  }
+  const bad = rows.find(r => splitTopLevel(r.text, '|').length > 1);
+  if (bad) return { error: `A | separates results, so ${q(bad.l)} would split into two. Write it another way, for example with a slash.` };
+  const max = Math.max(...rows.map(r => r.hi));
+  const d66 = max === 66 && rows.every(r => [r.lo, r.hi].every(v => /^[1-6][1-6]$/.test(String(v))));
+  if (!d66 && ![6, 8, 10, 12, 20, 100].includes(max)) {
+    return { error: `The ranges end at ${max}, on ${q(rows.find(r => r.hi === max).l)}, and no die stops there: a table runs to 6, 8, 10, 12, 20, 66 or 100.` };
+  }
+  // d66 rolls count in base 6 (11..16, 21..26, ..., 66), so 15-22 covers 15, 16, 21 and 22
+  const ord = v => d66 ? (Math.floor(v / 10) - 1) * 6 + (v % 10) : v;
+  const roll = o => d66 ? `${Math.floor((o - 1) / 6) + 1}${(o - 1) % 6 + 1}` : String(o);
+  const span = (a, b) => a === b ? roll(a) : `${roll(a)} to ${roll(b)}`;
+  const sorted = rows.slice().sort((a, b) => ord(a.lo) - ord(b.lo));
+  const first = ord(sorted[0].lo);
+  if (first !== 1) return { error: `The table starts at ${sorted[0].lo} on ${q(sorted[0].l)}, ` + (first < 1 ? 'but dice roll from 1.' : `so ${span(1, first - 1)} has no result.`) };
+  for (let i = 1; i < sorted.length; i++) {
+    const a = sorted[i - 1], b = sorted[i], end = ord(a.hi), start = ord(b.lo);
+    if (start > end + 1) return { error: `Nothing covers ${span(end + 1, start - 1)}: ${q(a.l)} ends at ${a.hi} and ${q(b.l)} starts at ${b.lo}.` };
+    if (start <= end) return { error: `${q(b.l)} overlaps ${q(a.l)}: both cover ${span(start, Math.min(end, ord(b.hi)))}.`.replace(/^l/, 'L') };
+  }
+  const name = title.replace(/\([^)]*\)/g, '').replace(/:\s*$/, '').toLowerCase().replace(/\W+/g, '_').replace(/^_+|_+$/g, '');
+  const rule = /^[a-z_]/.test(name) ? name : 'table';
+  return { name: rule, die: d66 ? 'd66' : 'd' + max,
+           def: `${rule}: ` + rows.map(r => `${r.text} ${ord(r.hi) - ord(r.lo) + 1}`).join(' | ') };
+}
+
 // `tableFlavor` is the "Roll table" door: same dialog, same grammar record —
 // only the teaching copy changes (a roll table IS a one-rule grammar; the menu
 // teaches the syntax rather than minting a second one).
 function openGrammarDialog({ title, submitLabel, def = '', origin = '', existing = null, tableFlavor = false, onResult }) {
+  // G3: the Roll table door also reads a printed range table into the same one-rule grammar
+  const build = v => {
+    const rt = tableFlavor ? rangeTableParts(v.def) : null;
+    return rt ? (rt.error ? null : makeGrammarRoll(rt.def)) : makeGrammarRoll(v.def, v.origin);
+  };
   openInsertDialog({
     icon: tableFlavor ? { fa:'fa-solid fa-table-list', fb:'🎯' } : { fa:'fa-solid fa-shuffle', fb:'❖' },
     title,
@@ -29806,19 +29863,21 @@ function openGrammarDialog({ title, submitLabel, def = '', origin = '', existing
           ? 'loot: sword | shield 2 | {2d6} gold'
           : 'origin: A wild {monster} appears! (HP {2d6})\nmonster: goblin | orc 2 | dragon',
         hint: tableFlavor
-          ? 'A table is one rule: name: entry | entry | entry. A number after an entry weights it. Entries may use {2d6}, {= expr}, {rule}; the name is callable anywhere as {name}.'
+          ? 'A table is one rule: name: entry | entry | entry. A number after an entry weights it. Entries may use {2d6}, {= expr}, {rule}; the name is callable anywhere as {name}. Or paste a printed table, its title on the first line and one row per line (01-15 Goblins): the die and the odds come from the ranges.'
           : 'One named rule per line. {rule} calls a rule · | picks an alternative (a trailing number weights it: sword | shield 2) · {2d6} dice · {= expr} math · {name.cap} text modifier. See the concept guide for conditionals, repeats and item fields.',
         preview: v => {
-          const r = runGrammar(v, origin || undefined);
+          const rt = tableFlavor ? rangeTableParts(v) : null;   // G3: a pasted printed table
+          if (rt?.error) return `<span class="io-preview-bad">${escHtml(rt.error)}</span>`;
+          const r = runGrammar(rt ? rt.def : v, rt ? undefined : origin || undefined);
           if (r === null) return `<span class="io-preview-bad">Invalid grammar</span>`;
-          return `<span class="gr-preview-result">${escHtml(r)}</span>`;
+          return (rt ? `<span class="io-preview-note">A ${rt.die} table named ${escHtml(rt.name)}: </span>` : '') + `<span class="gr-preview-result">${escHtml(r)}</span>`;
         } },
       { key:'origin', label:'Start rule (optional)', placeholder:'defaults to the first rule', value:origin,
         hint:'Which rule to expand. Leave blank to use the first one declared.' },
     ],
-    validate: v => !!makeGrammarRoll(v.def, v.origin),
+    validate: v => !!build(v),
     onSubmit: v => {
-      const roll = makeGrammarRoll(v.def, v.origin);
+      const roll = build(v);
       if (!roll) return;
       if (existing) roll.key = existing;
       onResult(roll);
@@ -45625,7 +45684,7 @@ const GUIDE = [
     examples:[
       { syn:'File → Random seed', desc:'fix the document to a seed number' },
     ] },
-  { id:'grammar', cat:'generators', covers:['grammar','rolltable'], related:['gen-rules','dice','deck','recipe-npc','markov'],
+  { id:'grammar', cat:'generators', covers:['grammar','rolltable'], related:['range-table','gen-rules','dice','deck','recipe-npc','markov'],
     title:'Random picks & tables',
     body:"Build a random-anything picker. Choose a random lunch spot from a short list, run a loot drop that favors common items, generate story prompts or make a raffle picker.\n\nWrite choices in CURLY braces and one is picked at random each click: `{red|blue|green}`. Square brackets do not make a pill: `[red|blue]` stays plain text, so use `{ }` not `[ ]`. Add a number after a choice to make it more likely, or mix in a dice roll or calculation. Type @ and choose Grammar or Roll table to start.",
     examples:[
@@ -45633,6 +45692,13 @@ const GUIDE = [
       { syn:'{sword|gem 5}',          desc:'weighted: gem 5x as likely as sword' },
       { syn:'a {2d6} gold purse',     desc:'mix in a dice roll' },
       { syn:'{= 1 + 1} apples',       desc:'mix in a calculation' },
+    ] },
+  { id:'range-table', cat:'generators', related:['grammar','gen-rules','dice'],
+    title:'Paste a printed table',
+    body:"Most published random tables are printed with ranges: roll a d100, and 01-15 is Goblins, 16-30 is Wolves. Paste one straight into the Roll table dialog (type @ and choose Roll table), with its title on the first line and one row per line:\n\n```\nEncounters\n01-15 Goblins\n16-30 Wolves\n31-95 Nothing\n96-00 Dragon\n```\n\nThe dialog finds the die from the ranges (d6, d8, d10, d12, d20, d66 or d100), and each row is as likely as the book makes it, so Nothing comes up 65 times in 100. The title names the table, so it is callable anywhere as `{encounters}`. Ranges may use a hyphen or an en dash, `00` reads as 100, and a line with no range continues the row above. The pill shows only the result.\n\nThe preview tells you which die it found. If two rows overlap or a number is missing, it names the line to fix instead, and the table is not made until every roll has exactly one result. What you get is an ordinary weighted table, the one you could write by hand.",
+    examples:[
+      { syn:'{rule encounters: Goblins 15 | Wolves 15 | Nothing 65 | Dragon 5}', desc:'what the pasted d100 table above becomes' },
+      { syn:'{encounters}', desc:'roll it anywhere' },
     ] },
   { id:'roll-query', cat:'generators', covers:['rollpick'],
     title:'Roll on your own document',

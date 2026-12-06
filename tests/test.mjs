@@ -39776,6 +39776,65 @@ test('G7 the pill, its tip and its accessible name read the point of view', () =
   assert.match(entry, /\{ syn:'\{prog vs 1d10\}'/, 'the guide teaches it, with the case it fixes as an example');
 });
 
+// G3 (generation-depth-proposal.md): a printed range table pasted into the Roll table dialog reads
+// into the same one-rule weighted grammar the dialog builds, with the book's odds. Owner decision:
+// the result shows only the entry, never the rolled number.
+test('G3 rangeTableParts reads a printed range table, and names the bad line', () => {
+  const ok = t => { const r = c.rangeTableParts(t); assert.ok(r && !r.error, `${JSON.stringify(t)} reads: ${JSON.stringify(r)}`); return [r.die, r.name, r.def]; };
+  // [pasted text, die, rule name, grammar written]
+  const GOOD = [
+    ['Encounters (d100)\n01-15 Goblins\n16-30 Wolves\n31-95 Nothing\n96-00 Dragon', 'd100', 'encounters', 'encounters: Goblins 15 | Wolves 15 | Nothing 65 | Dragon 5'],
+    ['1-2 Goblins\n3-4 Wolves\n5-6 Orcs', 'd6', 'table', 'table: Goblins 2 | Wolves 2 | Orcs 2'],        // unpadded, no title
+    ['1-2: a\n3) b\n4–6. c', 'd6', 'table', 'table: a 2 | b 1 | c 3'],                              // colon, paren, dot, en dash, a single roll
+    ['Loot:\n1-4 coins\n5-8 a gem', 'd8', 'loot', 'loot: coins 4 | a gem 4'],                             // a grammar-style title
+    ['1-5 x\n6-10 y', 'd10', 'table', 'table: x 5 | y 5'],
+    ['1-11 x\n12 y', 'd12', 'table', 'table: x 11 | y 1'],
+    ['1-19 miss\n20 crit', 'd20', 'table', 'table: miss 19 | crit 1'],
+    ['11-16 a\n21-36 b\n41-66 c', 'd66', 'table', 'table: a 6 | b 12 | c 18'],                          // d66 counts in base 6
+    ['11-14 a\n15-22 b\n23-66 c', 'd66', 'table', 'table: a 4 | b 4 | c 28'],                           // 15-22 is 15, 16, 21, 22
+    ['3-6 a\n1-2 b', 'd6', 'table', 'table: a 4 | b 2'],                                                 // out of order still covers
+    ['1-3 gold coins\nin a pouch\n4-6 gem 2', 'd6', 'table', 'table: gold coins in a pouch 3 | gem 2 3'], // a wrapped cell; a trailing number stays text
+    ['  \n1-6 everything\n\n', 'd6', 'table', 'table: everything 6'],
+    ['2nd Wave\n1-3 a\n4-6 b', 'd6', 'table', 'table: a 3 | b 3'],                                      // a title that cannot be a name
+  ];
+  assert.deepEqual(GOOD.map(([t]) => [t, ...ok(t)]), GOOD, 'die, name and weights');
+  // The weights are the book's odds: every table's weights sum to its die's face count.
+  for (const [t] of GOOD) {
+    const r = c.rangeTableParts(t), alts = c.parseRules(r.def).rules[r.name];
+    assert.equal(alts.reduce((s, a) => s + a.weight, 0), r.die === 'd66' ? 36 : +r.die.slice(1), `${r.die} weights sum to its faces`);
+  }
+  // Not a range table: the dialog reads it as rules, exactly as before.
+  for (const t of ['', 'loot: sword | shield 2', 'origin: a {m}\nm: goblin | orc', 'loot: a | b\n1-3 c', 'Goblins\nWolves'])
+    assert.equal(c.rangeTableParts(t), null, `${JSON.stringify(t)} is not a printed table`);
+  // Every failure names the line at fault and says what to do (P4).
+  const BAD = [
+    ['01-14 a\n16-30 b\n31-00 c', /^Nothing covers 15: line 1 \(“01-14 a”\) ends at 14 and line 2 \(“16-30 b”\) starts at 16\.$/],
+    ['01-20 a\n15-30 b\n31-00 c', /^Line 2 \(“15-30 b”\) overlaps line 1 \(“01-20 a”\): both cover 15 to 20\.$/],
+    ['1-3 a\n3-6 b', /overlaps line 1 .*both cover 3\.$/],
+    ['Title\n2-6 a', /^The table starts at 2 on line 2 \(“2-6 a”\), so 1 has no result\.$/],
+    ['0 a\n1-5 b', /no die stops there/],
+    ['0 a\n1-6 b', /starts at 0 on line 1 .*but dice roll from 1\.$/],
+    ['1-3 a\n4-7 b', /^The ranges end at 7, on line 2 \(“4-7 b”\), and no die stops there/],
+    ['11-14 a\n21-66 b', /^Nothing covers 15 to 16: line 1/],                                           // d66 gaps speak in d66 rolls
+    ['6-1 a', /^The range on line 1 \(“6-1 a”\) runs backwards\. Write the smaller number first: 1-6\.$/],
+    ['1-3 a | b\n4-6 c', /^A \| separates results, so line 1 \(“1-3 a \| b”\) would split into two/],
+  ];
+  for (const [t, re] of BAD) assert.match(c.rangeTableParts(t)?.error || '', re, JSON.stringify(t));
+});
+
+test('G3 the Roll table dialog reads a pasted table through rangeTableParts', () => {
+  // #1133, the call sites: the core is only a door if the dialog's build, preview and copy use it.
+  const g = fnBody(_src, 'openGrammarDialog');
+  assert.match(g, /const rt = tableFlavor \? rangeTableParts\(v\.def\) : null;\n\s*return rt \? \(rt\.error \? null : makeGrammarRoll\(rt\.def\)\) : makeGrammarRoll\(v\.def, v\.origin\);/,
+    'submit and validate build the converted grammar, and only in the Roll table flavor');
+  assert.match(g, /validate: v => !!build\(v\)/, 'a table with a gap or an overlap cannot be submitted');
+  assert.match(g, /const roll = build\(v\);/, 'submit builds through the same path');
+  assert.match(g, /if \(rt\?\.error\) return `<span class="io-preview-bad">\$\{escHtml\(rt\.error\)\}<\/span>`/, 'the preview shows the teaching message');
+  assert.match(g, /Or paste a printed table/, 'the dialog says it takes one (P2)');
+  const entry = between(nonEmpty(between(_src, 'const GUIDE = [', '// GUIDE-END'), 'the GUIDE source block'), "{ id:'range-table'", '] },');
+  assert.match(entry, /01-15 Goblins/, 'the guide teaches the pasted form');
+});
+
 test('#1571 a one-sided contest stores the margin the roll sees, not the left side', () => {
   // rollVersus is where the number that reaches math is decided. Driven with a fixed left target,
   // the pill said "short by 2" and `{= L}` said +2; this is that number.

@@ -498,6 +498,24 @@ Reference it as `{loot}`, or let the pill itself be the table. Weights (`2`, `3`
 entries can roll dice or call other tables. It's the same engine as everything above; "roll
 table" is just a familiar name for it.
 
+**Paste a printed table.** The same dialog reads a range table as printed in a book: the title on
+the first line, then one row per line.
+
+```
+Encounters
+01-15 Goblins
+16-30 Wolves
+31-95 Nothing
+96-00 Dragon
+```
+
+It finds the die from the ranges (d6, d8, d10, d12, d20, d66 or d100) and weights each row by the
+rolls it covers, so this becomes `encounters: Goblins 15 | Wolves 15 | Nothing 65 | Dragon 5`,
+callable as `{encounters}`. A hyphen or an en dash both work, `00` is 100, and a line with no range
+continues the row above. The pill shows only the result. If a number is missing or two rows
+overlap, the preview names the line to fix and the table is not made until every roll has one
+result.
+
 ---
 
 ## Markov chains
