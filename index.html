@@ -15821,7 +15821,7 @@ function buildPropsRow(node, opts = {}) {
 }
 
 // Properties editor dialog — opens from bullet menu or chip click.
-function openPropsDialog(nodeId, targets = null) {
+function openPropsDialog(nodeId, targets = null, focusKey = null) {
   const node = targets ? targets[0] : nodeById(nodeId);
   if (!node) return;
   const applyList = targets || [node];
@@ -15976,7 +15976,11 @@ function openPropsDialog(nodeId, targets = null) {
     if (applyList.length === 1) for (const p of cleaned) maybeNudgeSum(node, p.key);
   }
   requestAnimationFrame(() => {
-    if (!props.length) addBtn.focus();
+    // #1777: a value chip opens on ITS value (chips carry the key lowercased), the thing it was clicked to change
+    const at = focusKey ? props.findIndex(p => p.key.trim().toLowerCase() === focusKey) : -1;
+    const val = at >= 0 && list.querySelectorAll('.val-in')[at];
+    if (val) { val.focus(); val.select(); }
+    else if (!props.length) addBtn.focus();
     else list.querySelector('.props-input')?.focus();
   });
 }
@@ -16390,8 +16394,8 @@ function attachDateCalendar(input, host, isDate, onPicked) {
 // there is a stream of interruptions (UXP-281, #1184). A refusal is one discrete action, which is
 // what announce() is for.
 //
-// openInsertDialog and openVarDialog DISABLE their commit instead (a visible state), so they do
-// not use this.
+// openInsertDialog and openVarDialog DISABLE their commit (a visible state), but Enter in a field
+// still reaches their submit, so that path refuses through here too (#1777).
 function refuseDialogSave(input, why) {
   announce(why);                                    // P4: a failed action is an event, not a state
   if (input) {
@@ -16424,7 +16428,7 @@ function nameFieldPreview(el, label) {
 // inline calendar (see attachDateCalendar) shown while the field is focused.
 const DUE_ICON = { fa: 'fa-solid fa-calendar-day', fb: '📅' };
 
-function openDueDateDialog(nodeId, targets = null) {
+function openDueDateDialog(nodeId, targets = null, focusKey = 'due') {
   const node = targets ? targets[0] : nodeById(nodeId);
   if (!node) return;
   const applyList = targets || [node];   // bulk: apply the saved dates to every selected point
@@ -16565,7 +16569,9 @@ function openDueDateDialog(nodeId, targets = null) {
     if (e.key === 'Enter') { e.preventDefault(); save(); }
     if (e.key === 'Escape') { e.preventDefault(); _cancelDue(); }   // the shell's close: keeps the draft
   }));
-  requestAnimationFrame(() => { dueF.inp.select(); dueF.inp.focus(); });
+  // #1777: a start or repeat chip opens on the field it was clicked to change; any other door on Due
+  const first = (focusKey === 'start' ? startF : focusKey === REPEAT_KEY ? repeatF : dueF).inp;
+  requestAnimationFrame(() => { first.select(); first.focus(); });
 }
 
 // ─── outline constraint / lint dialog (F2) ───────────────────────────────────
@@ -26343,9 +26349,17 @@ function openInsertDialog(opts) {
   // trimmed value against an untrimmed seed would read trailing whitespace as an edit worth keeping.
   const rawVals = () => { const v = {}; for (const k in inputs) v[k] = inputs[k].type === 'checkbox' ? String(inputs[k].checked) : inputs[k].value; return v; };
   const valid = () => opts.fields.every(f => !f.required || vals()[f.key]) && (!opts.validate || opts.validate(vals()));
-  function validate() { okBtn.disabled = !valid(); }
+  function validate() {
+    okBtn.disabled = !valid();
+    for (const k in inputs) markFieldInvalid(inputs[k], false);   // a refusal's mark lasts until the next edit
+  }
   function submit() {
-    if (!valid()) return;
+    if (!valid()) {
+      // #1777: the disabled button is silent to a keyboard Enter, so the refusal speaks; opts.validate
+      // gives no reason, so only an empty required field can be named
+      const miss = opts.fields.find(f => f.required && !vals()[f.key]);
+      return refuseDialogSave(miss && inputs[miss.key], miss ? `Not saved. ${miss.label} is required.` : 'Not saved. Check the fields above.');
+    }
     delete _insertDrafts[_draftKey];   // UXP-246: committed, so the kept draft has served its purpose
     opts.onSubmit(vals());
     if (isNested) { closeBuilderWindow(); return; }
@@ -33870,6 +33884,19 @@ function pruneMath(node) {
 // Validate an identifier: a-z, 0-9, underscore, must start with a letter/underscore.
 const VAR_NAME_RE = /^[a-z_][a-z0-9_]*$/i;
 
+// #1777: why the variable dialog cannot save, and which field that is about; null when it can.
+// The Save button's disabled state and a keyboard Enter both read this, so they cannot disagree.
+function varDialogRefusal(name, expr, mode, vars) {
+  const nm = String(name).trim(), ex = String(expr).trim();
+  if (!VAR_NAME_RE.test(nm)) return { field: 'name', why: nm
+    ? `Not saved. "${nm}" is not a variable name. Use letters, digits and _, starting with a letter or _.`
+    : 'Not saved. The variable needs a name.' };
+  if (mode === 'pick') return ex ? null : { field: 'expr', why: 'Not saved. A random pick needs something to pick from.' };
+  // #952: an uncertain value is a valid Formula-lane value too (evalMath cannot parse `to`)
+  if (ex === '' || evalMath(ex, vars) !== null || varDeclKind(ex, vars) === 'dist') return null;
+  return { field: 'expr', why: 'Not saved. The value is not a valid expression.' };
+}
+
 // Chips that insert common values/expressions into the variable dialog.
 const VAR_CHIPS = [
   { label:'π',   insert: 'π' },
@@ -34065,17 +34092,15 @@ function openVarDialog({ title, submitLabel, name = '', expr = '', kind = undefi
   // element back rather than owning the label.
   const okBtn = _shell.btns.ok;
 
-  function valid() {
-    const nm = nameInp.value.trim(), ex = exprInp.value.trim();
-    if (!VAR_NAME_RE.test(nm)) return false;
-    if (mode === 'pick') return ex !== '';                  // any non-empty grammar source
-    // #952: an uncertain value is a valid Formula-lane value too, so the pencil on a distribution
-    // variable is not a dead end (evalMath cannot parse `to`).
-    return ex === '' || evalMath(ex, collectVars()) !== null || varDeclKind(ex, collectVars()) === 'dist';
+  const valid = () => varDialogRefusal(nameInp.value, exprInp.value, mode, collectVars()) === null;
+  function validate() {
+    okBtn.disabled = !valid();
+    markFieldInvalid(nameInp, false); markFieldInvalid(exprInp, false);   // a refusal's mark lasts until the next edit
   }
-  function validate() { okBtn.disabled = !valid(); }
   function submit() {
-    if (!valid()) return;
+    // #1777: the button disables, but Enter in a field still arrives here, so a refusal must speak
+    const no = varDialogRefusal(nameInp.value, exprInp.value, mode, collectVars());
+    if (no) return refuseDialogSave(no.field === 'name' ? nameInp : exprInp, no.why);
     delete _insertDrafts['var-dialog'];   // UXP-246: committed, so the kept draft has served its purpose
     const nm = nameInp.value.trim(), ex = exprInp.value.trim();
     if (mode === 'pick') {
@@ -34114,7 +34139,9 @@ function openVarDialog({ title, submitLabel, name = '', expr = '', kind = undefi
   }
 
   setMode(mode); // applies label/placeholder/hint/button text, then validates + previews
-  requestAnimationFrame(() => { nameInp.focus(); nameInp.select(); });
+  // #1777: editing an existing variable is almost always changing its value; the name is its identity
+  const first = existing ? exprInp : nameInp;
+  requestAnimationFrame(() => { first.focus(); first.select(); });
 }
 
 // ONE name for one door (#1403): the bullet-menu row, the dialog it opens and the pill's own pencil
@@ -40743,10 +40770,10 @@ function runActionPill(span) {
 // A property chip opens its editor: a date chip (due/start) → the Schedule
 // dialog (with the calendar); any other property → the generic Properties dialog.
 function openPropChip(chip) {
-  if (DATE_KEYS.has(chip.dataset.propKey) || chip.dataset.propKey === REPEAT_KEY) openDueDateDialog(chip.dataset.propsId);
+  if (DATE_KEYS.has(chip.dataset.propKey) || chip.dataset.propKey === REPEAT_KEY) openDueDateDialog(chip.dataset.propsId, null, chip.dataset.propKey);
   else if (chip.dataset.propKey === CHECK_KEY) openCheckDialog(chip.dataset.propsId);
   else if (chip.dataset.propKey === ALIAS_KEY) openAliasDialog(chip.dataset.propsId);
-  else openPropsDialog(chip.dataset.propsId);
+  else openPropsDialog(chip.dataset.propsId, null, chip.dataset.propKey);
 }
 
 // #1195: reveal the points a failing check flags. For a subtree-scoped check, zoom to the check's own

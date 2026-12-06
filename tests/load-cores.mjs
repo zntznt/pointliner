@@ -242,6 +242,7 @@ export function loadCores() {
     'cardDropAfter', 'reorderIndex',   // #955: shared card-reorder geometry + index math
     'corkboardCards', 'cardMoveIndex',   // #955: the corkboard's card model + keyboard move
     'isConvertExpr', 'formatConvertResult',   // #983: a bare conversion rounds for display
+    'varDialogRefusal',                          // #1777: why the variable dialog cannot save, on which field
     'varDeclKind', 'varDistDraw', 'varDistHeadline',   // #952: a variable may hold a distribution; readers correlate
     'distQuantile', 'distChanceOver', 'distChanceUnder',   // #1101: ask a distribution for a percentile or a probability
     'lgamma', 'lnChoose', 'hypergeomAtLeast', 'simulateChance',   // #1298: hypergeometric odds + Monte-Carlo reducer
