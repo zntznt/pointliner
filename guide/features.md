@@ -88,6 +88,9 @@ becomes a clickable pill. Full guide: **[Generating text](generating-text.md)**.
   when the first side won). Either side can be a fixed target: `{check := 2d6 vs 15}`.
   Your own number against a bare roll, `{prog vs 1d10}`, reads from your side: "you fall short by 4".
   ([contested rolls](generating-text.md#contested-rolls-a-vs-b))
+- **Read the dice of a roll.** Capture a roll in a variable, `{c := 2d10}`, and `{= face(c, 1)}` is its
+  first die, so doubles or an Ironsworn match read as math: `{face(c, 1) == face(c, 2): a match | no match}`.
+  A die the roll does not have, or a name with no dice, shows an error that says which.
 - **Named rules.** Build a name generator or loot table once, reuse it anywhere.
   ([rules](generating-text.md#name-things-youll-reuse-rules))
 - **Shape words.** `{beast.a}` becomes "an ogre"; pluralize, capitalize, past tense, possessive,

@@ -1326,7 +1326,7 @@ test('#1452 every concept-guide example renders, once its context exists', { ski
       ...Object.keys(typeof FN1 !== 'undefined' ? FN1 : {}),
       ...Object.keys(typeof FN2 !== 'undefined' ? FN2 : {}),
       ...Object.keys(typeof FN3 !== 'undefined' ? FN3 : {}),
-      'sum','avg','count','min','max','and','or','if','words','simulate','percentile','chanceover','chanceunder',
+      'sum','avg','count','min','max','and','or','if','words','simulate','percentile','chanceover','chanceunder','face',
       'self','children','subtree','document','doc','folder','notes','true','false','pi','e',
       'meter','roll','rule','shuffle','cycle','once','stopping','markov','oracle','query','prop','date',
       'is','has','tag','hearts','stars','blocks','dots','likely','unlikely','even',
@@ -1357,7 +1357,9 @@ test('#1452 every concept-guide example renders, once its context exists', { ski
       const dotted = [...syn.matchAll(/\b([A-Z][A-Za-z0-9_]*)\.([A-Za-z_]\w*)(?:\.([A-Za-z_]\w*))?/g)]
         .map(m => ({ a: m[1], b: m[2], c: m[3] }));
       const aggBase = /\b(?:sum|avg|count|min|max)\s*\(\s*([A-Z][A-Za-z0-9_]*)\.([A-Za-z_]\w*)\s*\)/.exec(syn);
-      const typed = new Set([...dists, ...units, ...dotted.flatMap(d => [d.a, d.b, d.c].filter(Boolean))]);
+      // G5: face(c, n) reads the DICE of a captured roll, so its name must hold a roll, not 12
+      const rolls = [...syn.matchAll(/\bface\s*\(\s*([A-Za-z_]\w*)/g)].map(m => m[1]);
+      const typed = new Set([...dists, ...units, ...rolls, ...dotted.flatMap(d => [d.a, d.b, d.c].filter(Boolean))]);
       const names = namesIn(syn).filter(n => !typed.has(n));
 
       const props = names.map(n => `{prop ${n}: 12}`).join(' ');
@@ -1365,7 +1367,7 @@ test('#1452 every concept-guide example renders, once its context exists', { ski
       host.children = [mkNode('Row A ' + props), mkNode('Row B ' + props)];
       const target = mkNode(syn);
       host.children.push(target);
-      const decls = [...names.map(n => `{${n} := 12}`), ...dists.map(n => `{${n} := 100 to 200}`)].join('');
+      const decls = [...names.map(n => `{${n} := 12}`), ...dists.map(n => `{${n} := 100 to 200}`), ...rolls.map(n => `{${n} := 2d10}`)].join('');
       root.children = [mkNode(decls || 'ctx')];
       // two tagged points per tag: enough for a roll to pick and a query to match
       for (const t of tags) { root.children.push(mkNode(`Ana #${t}`), mkNode(`Bo #${t}`)); }
@@ -4896,6 +4898,54 @@ test('G4 /reroll re-rolls every random pill in the point as one undo step and on
   await pg.keyboard.press('Control+z'); await pg.waitForTimeout(400);
   const undone = await read();
   assert.deepEqual([undone.a, undone.dice], ['1', [2, 1]], 'one Ctrl+Z puts every pill back: ' + JSON.stringify(undone));
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('G5 face(c, n) reads the dice of a captured roll, follows a re-roll, and a missing die says why', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await blankWithCaret(pg);
+  // A counter, not a constant: uid() draws from Math.random too, and a constant mints one key twice.
+  await pg.evaluate(() => {
+    let i = 0; window.__hi = false;
+    Math.random = () => { const d = (i++ % 997) * 1e-5; return window.__hi ? 0.99 - d : d; };
+    markNudgeSeen('firstpill');
+  });
+  await pg.keyboard.type('Act {hp := 5} {c := 2d10} first {= face(c, 1)} {face(c, 1) == face(c, 2): match | no match} bad {= face(c, 3)} odd {= face(hp, 1)}', { delay: 5 });
+  await pg.keyboard.press('Escape'); await pg.waitForTimeout(400);
+  const read = () => pg.evaluate(() => {
+    const n = root.children[0], el = document.querySelector(`.node-content[data-id="${n.id}"]`);
+    const errs = [...el.querySelectorAll('.brace-attempt')].map(x => x.dataset.reason);
+    return { faces: n.vars.find(v => v.name === 'c')?.faces, text: el.innerText.replace(/\s+/g, ' ').trim(), errs };
+  });
+  const before = await read();
+  assert.deepEqual(before.faces, [1, 1], 'typed at the floor, the roll kept its dice: ' + JSON.stringify(before));
+  assert.match(before.text, /first face\(c, 1\) = 1 match bad/, 'face(c, 1) reads the first die and the check reads both: ' + before.text);
+  assert.equal(before.errs.length, 2, 'both bad calls stay braces that say why, never a pill: ' + JSON.stringify(before.errs));
+  assert.match(before.errs[0], /a die the roll does not have/, 'a missing die says so (P4)');
+  assert.match(before.errs[1], /holds no dice/, 'a name with no dice says so (P4)');
+  // Re-roll the point by real keystrokes; every face must follow.
+  await pg.evaluate(() => {
+    const c = document.querySelector('.node-content[data-id]'), n = nodeById(c.dataset.id);
+    enterEdit(c, n); c.focus(); activeContentId = n.id; setCaretByOffset(c, editableText(c).length);
+    window.__hi = true;
+  });
+  await pg.waitForTimeout(200);
+  await pg.keyboard.type(' /reroll', { delay: 5 }); await pg.waitForTimeout(400);
+  await pg.keyboard.press('Enter'); await pg.waitForTimeout(500);
+  await pg.keyboard.press('Escape'); await pg.waitForTimeout(400);
+  const after = await read();
+  assert.deepEqual(after.faces, [10, 10], 'the re-roll captured fresh dice: ' + JSON.stringify(after));
+  assert.match(after.text, /first face\(c, 1\) = 10 match bad/, 'and the readers follow: ' + after.text);
+  // The function menu offers face while typing a calculation.
+  await pg.evaluate(() => {
+    const c = document.querySelector('.node-content[data-id]'), n = nodeById(c.dataset.id);
+    enterEdit(c, n); c.focus(); activeContentId = n.id; setCaretByOffset(c, editableText(c).length);
+  });
+  await pg.waitForTimeout(200);
+  await pg.keyboard.type(' {= fac', { delay: 5 }); await pg.waitForTimeout(400);
+  const offered = await pg.evaluate(() => [...document.querySelectorAll('[role="option"]')].filter(o => o.offsetParent).map(o => o.textContent.trim()));
+  assert.equal(offered.filter(t => t.startsWith('faceface(roll, n)')).length, 1, 'the menu offers face exactly once: ' + JSON.stringify(offered));
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });

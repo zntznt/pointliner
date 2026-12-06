@@ -5364,6 +5364,17 @@ function expandAggExpr(expr, node, vars = null) {
         return v === null ? m : '(' + v + ')';
       });
   }
+  // G5: face(c, n) → die n (counted from 1) of the roll captured in `c` ({c := 2d10}). A scalar
+  // substitution like percentile, read from the same lane, so a match is `face(c, 1) == face(c, 2)`.
+  // n is a literal or a resolved expression. Not a captured roll, or no such die, leaves the call
+  // literal so evalMath surfaces #ERR and mathErrorReason says which (P4).
+  if (/\bface\s*\(/i.test(e)) {
+    e = e.replace(/\bface\s*\(\s*([A-Za-z_]\w*)\s*,\s*([^,()]+?)\s*\)/gi, (m, name, arg) => {
+      const vars = varsMap();
+      const v = faceAt(varRollFaces(vars, name), /^\d+$/.test(arg.trim()) ? Number(arg) : evalMath(arg, vars));
+      return v === null ? m : '(' + v + ')';
+    });
+  }
   // #1298: hypergeom(pop, successes, draws, atleast) → the PERCENTAGE odds of drawing at least
   // `atleast` successes WITHOUT replacement. A scalar substitution like percentile, so it composes
   // ({= round(hypergeom(60, 24, 10, 3))}% reads as a sentence). Each arg is a literal or a resolved
@@ -7641,7 +7652,7 @@ function collectVars(rootNode) {
         else delete pickVals[nm];
         // #952: a distribution declaration claims the name in the sibling lane and, because a
         // later formula/pick of the same name must clear it, the delete is unconditional first.
-        if (v.kind === 'dist') dists[nm] = v; else delete dists[nm];
+        const lane = varLaneRec(v); if (lane) dists[nm] = lane; else delete dists[nm];   // G5: a captured roll's faces too
         propScopes[nm] = ps ??= resolveNodeScope(node, ancStack.slice().reverse());
         lastKeyForName[nm] = v.key;
         (allKeysForName[nm] ||= []).push(v.key);
@@ -7779,7 +7790,7 @@ function collectNodeDecls(node, add, anc = []) {
   while ((m = re.exec(node.text || '')) !== null) {
     const v = node.vars?.find(v => v.key === m[1]);
     if (v?.name && v.expr) add(v.name.toLowerCase(), v.expr, v.kind === 'pick' ? String(v.rolled ?? '') : undefined,
-                               v.kind === 'dist' ? v : undefined, ps ??= resolveNodeScope(node, anc));
+                               varLaneRec(v), ps ??= resolveNodeScope(node, anc));
   }
   // A variable base is a declaration site like any other: its projected rows enter the
   // positional walk here (covers varMapAt AND renderPosVarMaps), after the node's own
@@ -7823,7 +7834,7 @@ function renderPosVarMaps(node) {
     if (m[1] === 'var') {                                              // a declaration adds itself, so a
       const v = node.vars?.find(x => x.key === m[2]);                  // LATER ref sees it, an earlier one not
       if (v?.name && v.expr) pending.push([v.name.toLowerCase(), v.expr, v.kind === 'pick' ? String(v.rolled ?? '') : undefined,
-                                           v.kind === 'dist' ? v : undefined, ownProps]);
+                                           varLaneRec(v), ownProps]);
     }
   }
   if (node.id != null) _posVarMapCache.set(node.id, byKey);
@@ -7858,7 +7869,19 @@ function attachVarDists(resolved, dists) {
 function varDistRec(vars, name) {
   const d = varDistsOf(vars);
   const rec = d && d[String(name || '').toLowerCase()];
-  return rec || null;
+  return rec && rec.kind === 'dist' ? rec : null;
+}
+// G5: the lane also carries a CAPTURED ROLL ({c := 2d10}): its total is the number in `resolved`,
+// and its faces ride here, so face(c, n) can read one die. The record a declaration puts in the
+// lane, or undefined for a kind that rides `resolved` alone.
+function varLaneRec(v) {
+  return v && (v.kind === 'dist' || (v.kind === 'pick' && Array.isArray(v.faces))) ? v : undefined;
+}
+// G5: the faces of the captured roll `name` visible in `vars`, or null when it is not one.
+function varRollFaces(vars, name) {
+  const d = varDistsOf(vars);
+  const rec = d && d[String(name || '').toLowerCase()];
+  return rec && rec.kind === 'pick' && Array.isArray(rec.faces) ? rec.faces : null;
 }
 
 // Resolve a name→expr `defs` map (+ frozen `pickVals` + first-seen `order`) into a
@@ -9090,6 +9113,18 @@ function rollParsed(terms) {
 
 function diceKey() { return 'r' + Math.random().toString(36).slice(2, 9); }
 
+// G5: the faces of a rollParsed result, one per die in the order rolled. An exploding die is one
+// die, its chain added up; a dropped die (4d6kh3) is still a face. What face(c, n) reads. Pure.
+function diceFaces(result) {
+  return (result?.parts || []).filter(p => p.kind === 'dice').flatMap(p => p.rolls.map(c => c.reduce((a, b) => a + b, 0)));
+}
+// G5: face n (counted from 1) of a captured roll's faces, or null when there is no such die. A face
+// read from a hand-edited file that is not a number is no die either: it is substituted into math. Pure.
+function faceAt(faces, n) {
+  const f = Array.isArray(faces) && Number.isInteger(n) && n >= 1 && n <= faces.length ? faces[n - 1] : null;
+  return typeof f === 'number' && Number.isFinite(f) ? f : null;
+}
+
 // #1243 opposed rolls. Split "A vs B" into its two dice-expression sides at the top level. Exactly
 // two non-empty sides, split on a whitespace-delimited `vs` (so "2d6+strvs" never splits and a lone
 // "vs" inside a name is safe). Returns {left, right} strings, or null when it is not a contest.
@@ -9793,6 +9828,17 @@ function mathErrorReason(expr, vars = {}, cycles = new Set(), globalVars = null)
     const known = (id in vars) || !!(globalVars && id in globalVars);
     if (known && !varDistRec(vars, id) && !varDistRec(globalVars, id)) return 'not-uncertain';
   }
+  // G5: face(c, n) left literal by the pre-pass. A known name with no dice is not a captured roll; a
+  // captured roll with a resolvable n asked for a die it does not have. An unknown name or an
+  // unresolvable n falls through to the scan below ('bad ref' names the typo).
+  const fre = /\bface\s*\(\s*([A-Za-z_]\w*)\s*,\s*([^,()]+?)\s*\)/i.exec(s);
+  if (fre) {
+    const id = fre[1].toLowerCase();
+    const faces = varRollFaces(vars, id) || varRollFaces(globalVars, id);
+    if (!faces && ((id in vars) || !!(globalVars && id in globalVars) || varDistRec(vars, id) || varDistRec(globalVars, id))) return 'face-not-roll';
+    const n = faces ? evalMath(fre[2], vars) : null;
+    if (n !== null && faceAt(faces, n) === null) return 'face-range';
+  }
   const re = /[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*/g;   // a dotted name (variable-base projection) is ONE identifier
   let m, sawNonNumeric = false, sawBadRef = false, sawLater = false, sawDist = false;
   while ((m = re.exec(s)) !== null) {
@@ -9893,6 +9939,8 @@ function unknownUnitPhrase(expr) {
 }
 function mathReasonPhrase(why, expr) {
   return why === 'arity' ? arityPhrase(expr)
+       : why === 'face-not-roll' ? 'face() given a name that holds no dice. It reads one die of a roll captured in a variable, like c := 2d10, where face(c, 1) is the first die. A roll captured before face() existed needs one re-roll'
+       : why === 'face-range' ? 'face() asking for a die the roll does not have. Dice count from 1, so face(c, 1) is the first die and the last is the number of dice it rolled'
        : why === 'not-uncertain' ? 'a plain number where an uncertain value was expected; percentile() and chanceover() only work on a variable declared as a range, like cost := 100 to 200'
        : why === 'estimate'    ? 'an estimate like 5 to 10 (or a variable holding one), which works on its own but not inside a math formula or check. Write it without the = to keep it an estimate, like {cost * 2}'
        : why === 'convert'     ? 'a conversion between two different kinds of units (like a length and a mass), which has no answer'
@@ -27856,6 +27904,13 @@ function rollPickRecord(source, rules = collectRules(), vars = collectVars()) {
       leftFixed: r.leftFixed, rightFixed: r.rightFixed,   // #1243: which side is a fixed target (a DC / a variable), for the "beat by / short by" read
     } };
   }
+  // G5: a plain dice source keeps its faces as well as its total, so face(c, n) can read one die.
+  // The same roll rollPickSource's dice arm would make, so nothing else about the value changes.
+  const src = String(source || '').trim();
+  if (diceShaped(src)) {
+    const terms = parseDice(src, vars);
+    if (terms) { const r = rollParsed(terms); return { rolled: String(r.total), faces: diceFaces(r) }; }
+  }
   const rolled = rollPickSource(source, rules, vars);
   return rolled === null ? null : { rolled: String(rolled) };
 }
@@ -30234,7 +30289,7 @@ function promoteBraceBodyIn(node, body, say) {
     }
     const pr = rollPickRecord(decl.expr);
     if (pr !== null) {
-      const rec = { key: varKey(), name: decl.name, kind: 'pick', expr: decl.expr, rolled: pr.rolled, versus: pr.versus, typed: true };
+      const rec = { key: varKey(), name: decl.name, kind: 'pick', expr: decl.expr, rolled: pr.rolled, versus: pr.versus, faces: pr.faces, typed: true };
       (node.vars ||= []).push(rec);
       // Without this, a conditional/grammar promoted right after ({r := 1d20} {r == 20: …})
       // expands against the stale collectVars cache and freezes the unresolved marker.
@@ -31339,6 +31394,7 @@ const MATH_FN_DESC = {
   wilsonlow:'low bound of a wins/games rate (95%)', wilsonhigh:'high bound of a wins/games rate (95%)',
   min:'the smallest of the values', max:'the largest of the values', and:'1 if all are true, else 0',
   or:'1 if any is true, else 0', not:'flip a true/false (1/0)',
+  face:'one die of a captured roll: face(c, 1) is the first',
   // aggregates over children
   sum:"add up a property across this point's children", avg:"average a property across children",
   count:"how many children have the property", here:'1 when THIS point matches a search, else 0', words:'count words in a scope (subtree, self, children); words(scope, notes) counts notes too',
@@ -31370,9 +31426,9 @@ function mathCompletions(prefix, vars) {
   if (!lo) return [];                                    // no empty-prefix flood (decision A)
   const out = [], seen = new Set();
   const match = (n) => n.toLowerCase().startsWith(lo);
-  const pushFn = (name, group, hint) => {
+  const pushFn = (name, group, hint, guide = mathGuideFor(group)) => {
     if (seen.has(name) || !match(name)) return; seen.add(name);
-    out.push({ name, group, insert: name + '()', caretBack: 1, hint, desc: MATH_FN_DESC[name], guide: mathGuideFor(group) });
+    out.push({ name, group, insert: name + '()', caretBack: 1, hint, desc: MATH_FN_DESC[name], guide });
   };
   for (const n of Object.keys(FN1)) pushFn(n, mathFnGroup(n), n + '(x)');
   for (const n of Object.keys(FN2)) pushFn(n, mathFnGroup(n), n + '(a, b)');
@@ -31380,6 +31436,7 @@ function mathCompletions(prefix, vars) {
   for (const n of ['min','max','and','or']) pushFn(n, 'fn-core', n + '(…)');   // variadics (parser-level, not in the FN tables)
   for (const n of ['sum','avg','count']) pushFn(n, 'agg', n + '(prop)');       // child roll-ups (expandAggExpr)
   pushFn('words', 'agg', 'words(subtree)');
+  pushFn('face', 'fn-core', 'face(roll, n)', 'roll-faces');                   // G5: one die of a captured roll (expandAggExpr)
   for (const n of [...Object.keys(MATH_CONSTS), 'today']) {                    // today is dynamic, added by hand
     if (seen.has(n) || (vars && n in vars) || !match(n)) continue; seen.add(n);   // #1695: a declared variable shadows it, so offer the variable
     out.push({ name: n, group: 'const', insert: n, caretBack: 0, hint: 'constant', desc: MATH_FN_DESC[n], guide: 'math' });
@@ -33966,7 +34023,7 @@ function openVarDialog({ title, submitLabel, name = '', expr = '', kind = undefi
       const pr = rollPickRecord(ex);                        // THE roll — once, here (contest-aware)
       if (pr === null) return;
       closeIo();
-      onResult({ key: existing || varKey(), name: nm, kind: 'pick', expr: ex, rolled: pr.rolled, versus: pr.versus });
+      onResult({ key: existing || varKey(), name: nm, kind: 'pick', expr: ex, rolled: pr.rolled, versus: pr.versus, faces: pr.faces });
       return;
     }
     closeIo();
@@ -34018,7 +34075,7 @@ function editVar(node, key) {
       // assign the full shape: a pick→formula save must clear kind+rolled
       // (undefined fields drop out of the JSON sidecar on serialize). #952 adds `seed`, which
       // must be assigned on BOTH arms so a dist→formula save clears it and a formula→dist mints it.
-      Object.assign(v, { name: result.name, expr: result.expr, kind: result.kind, rolled: result.rolled, seed: result.seed });
+      Object.assign(v, { name: result.name, expr: result.expr, kind: result.kind, rolled: result.rolled, seed: result.seed, faces: result.faces });
       markDirty();
       // A variable's value is document-wide: {name} / {= name * …} references in OTHER points
       // depend on it, so a dialog Save must re-render everything, not just the declaring node.
@@ -34039,6 +34096,7 @@ function rerollPickVar(node, key, opts) {
   if (activeContentId == null) pushUndo();   // undoable in display mode (E2; see rerollDice)
   v.rolled = pr.rolled;
   v.versus = pr.versus;   // #1243: carry (or clear) the contest's two-sided display record
+  v.faces = pr.faces;     // G5: carry (or clear) the dice face(c, n) reads
   const shown = v.versus ? `${v.versus.leftTotal} vs ${v.versus.rightTotal} = ${pr.rolled}` : pr.rolled;
   markDirty();
   const label = v.name || 'Contest';   // #1243: a bare `{A vs B}` contest has no name
@@ -40617,7 +40675,7 @@ function runActionPill(span) {
   const val = formatStatValue(nv);
   pushUndo();
   if (tgt.kind === 'prop') setProp(tgt.node, act.target, val);
-  else { tgt.rec.expr = val; tgt.rec.kind = undefined; tgt.rec.rolled = undefined; tgt.rec.versus = undefined; }
+  else { tgt.rec.expr = val; tgt.rec.kind = undefined; tgt.rec.rolled = undefined; tgt.rec.versus = undefined; tgt.rec.faces = undefined; }
   markDirty();
   render();   // a stat change ripples to readers across the document — a full repaint is correct here
   announce(`${act.target} is now ${val}`);
@@ -45681,6 +45739,14 @@ const GUIDE = [
     examples:[
       { syn:'/reroll', desc:'roll every random pill in this point again' },
       { syn:'Menu → Re-roll this point', desc:'the same, from the bullet menu, once the point holds two or more' },
+    ] },
+  { id:'roll-faces', cat:'generators', related:['dice','variables','contest','reroll-point'],
+    title:'Read the dice of a roll',
+    body:"Some rules read the dice, not the total: doubles for a critical or a random event, or an Ironsworn match when both challenge dice show the same number. Capture the roll in a variable, like `{c := 2d10}`, and `face(c, 1)` is its first die and `face(c, 2)` its second, counted from 1 in the order they were rolled. Type `face` in a calculation and the function menu offers it.\n\nA face is an ordinary number, so it goes anywhere math does: `{= face(c, 1) == face(c, 2)}` is 1 on doubles, and a check reads it too, like `{face(c, 1) == face(c, 2): a match | no match}`. Re-roll the variable, or the whole point with `/reroll`, and every face follows.\n\nEvery die counts, kept or dropped, and an exploding die is one die with its chain added up. Ask for a die the roll does not have, like `face(c, 3)` on two dice, or give it a name that holds no dice, and the pill shows an error that says which. A roll captured before face() existed needs one re-roll to keep its dice.",
+    examples:[
+      { syn:'{c := 2d10}', desc:'capture a roll of two dice in a variable' },
+      { syn:'{= face(c, 1)}', desc:'its first die' },
+      { syn:'{face(c, 1) == face(c, 2): a match | no match}', desc:'both dice show the same number' },
     ] },
   { id:'oracle-state', cat:'generators',
     title:'Oracle odds from your state',
