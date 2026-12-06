@@ -9967,6 +9967,61 @@ test('#1586 the Known variables cards are one Tab stop, arrows move, and Enter o
   await pg.close();
 });
 
+// #1777: an edit door lands on the VALUE it was opened to change, and an Enter that cannot save says
+// why on the field it is about. Driven because focus is exactly what a source pin cannot see.
+test('#1777 Edit variable opens on the value; a bad-name Enter refuses out loud; chips open on their field', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await blankWithCaret(pg);
+  await pg.keyboard.type('{chaos := 5}', { delay: 5 });
+  await pg.waitForTimeout(350);
+  await pg.keyboard.press('Escape');
+  await pg.waitForTimeout(400);
+  const at = () => pg.evaluate(() => ({ value: document.activeElement.value,
+    label: document.activeElement.closest('.io-field')?.querySelector('label')?.textContent || document.activeElement.getAttribute('aria-label'),
+    invalid: document.activeElement.getAttribute('aria-invalid'), open: ioBack.classList.contains('on') }));
+  await pg.evaluate(() => { const n = root.children[0]; editVar(n, n.vars[0].key); });
+  await pg.waitForTimeout(400);
+  assert.deepEqual(await at(), { value: '5', label: 'Value (optional)', invalid: null, open: true }, 'the pencil opens on the value');
+  await pg.keyboard.press('Control+a'); await pg.keyboard.type('7'); await pg.keyboard.press('Enter');
+  await pg.waitForTimeout(400);
+  assert.equal(await pg.evaluate(() => root.children[0].vars[0].expr), '7', 'typing a new value changes the value, not the name');
+
+  // a bad name: Enter refuses, says why, and lands on the name, marked
+  await pg.evaluate(() => { const n = root.children[0]; editVar(n, n.vars[0].key);
+    window.__said = []; const oa = window.announce; window.announce = m => { window.__said.push(m); return oa(m); }; });
+  await pg.waitForTimeout(400);
+  await pg.evaluate(() => { const nm = [...ioCard.querySelectorAll('.io-field')].find(f => f.querySelector('label')?.textContent === 'Name').querySelector('input');
+    nm.value = '7'; nm.dispatchEvent(new Event('input')); nm.focus(); });
+  await pg.keyboard.press('Enter');
+  await pg.waitForTimeout(300);
+  assert.deepEqual(await at(), { value: '7', label: 'Name', invalid: 'true', open: true }, 'the refusal lands on the name and marks it');
+  // filtered: the deferred debut hint for the new pill replays on its own schedule, unrelated to this
+  assert.deepEqual(await pg.evaluate(() => window.__said.filter(m => m.startsWith('Not saved'))),
+    ['Not saved. "7" is not a variable name. Use letters, digits and _, starting with a letter or _.'], 'and says why, once');
+  assert.equal(await pg.evaluate(() => root.children[0].vars[0].name), 'chaos', 'nothing was renamed');
+  await pg.keyboard.type('x');
+  assert.equal((await at()).invalid, null, 'the mark clears on the next edit');
+  await pg.evaluate(() => closeIo());
+  await pg.waitForTimeout(250);
+
+  // siblings: a property chip opens on ITS value, a start chip on Start
+  await pg.evaluate(() => { const n = root.children[0];
+    n.props = [{ key: 'hp', val: '10' }, { key: 'Mood', val: 'calm' }, { key: 'start', val: '2026-01-02' }, { key: 'due', val: '2026-02-03' }];
+    markDirty(); render(); });
+  await pg.waitForTimeout(300);
+  const chip = k => pg.evaluate(k => openPropChip(document.querySelector(`.prop-chip[data-prop-key="${k}"]`)), k);
+  await chip('mood'); await pg.waitForTimeout(350);
+  assert.deepEqual(await at(), { value: 'calm', label: 'Property value', invalid: null, open: true }, 'Mood\'s chip opens on calm, not on hp\'s key');
+  await pg.evaluate(() => closeIo()); await pg.waitForTimeout(250);
+  await chip('start'); await pg.waitForTimeout(350);
+  assert.equal((await at()).value, '2026-01-02', 'the start chip opens on Start');
+  await pg.evaluate(() => closeIo()); await pg.waitForTimeout(250);
+  await chip('due'); await pg.waitForTimeout(350);
+  assert.equal((await at()).value, '2026-02-03', 'and the due chip still on Due');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 // #1584: three live paths whose tested twin was a function nothing called. Each is driven here
 // because the twin's tests are what used to stand in for it, and presence in the source is not proof.
 

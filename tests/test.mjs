@@ -42852,3 +42852,31 @@ test('#1707 a query base has a Column menu: header right-click/Shift+F10 and the
   assert.match(p, /if \(cd\.field\.trim\(\)\[0\] === '='\)\s*addItem\('Number format…'/, 'a formula column offers the format');
   assert.match(p, /addItem\('Edit columns…'/, 'every column offers the columns editor');
 });
+
+test('#1777 Edit variable lands on the value, and an Enter that cannot save says why', () => {
+  const R = (n, e, m = 'formula', v = {}) => host(c.varDialogRefusal(n, e, m, v));
+  assert.equal(R('chaos', '7'), null, 'a valid name and value saves');
+  assert.equal(R(' chaos ', ''), null, 'a blank formula value displays the variable');
+  assert.equal(R('area', '100 to 200'), null, 'an uncertain value is a Formula-lane value (#952)');
+  assert.equal(R('npc', 'dwarf|elf', 'pick'), null, 'a pick with a source saves');
+  assert.deepEqual(R('7', '5'), { field: 'name', why: 'Not saved. "7" is not a variable name. Use letters, digits and _, starting with a letter or _.' },
+    'the persona\'s rename-to-7 names the name');
+  assert.deepEqual(R('  ', '5'), { field: 'name', why: 'Not saved. The variable needs a name.' });
+  assert.deepEqual(R('chaos', '5 +'), { field: 'expr', why: 'Not saved. The value is not a valid expression.' });
+  assert.deepEqual(R('npc', ' ', 'pick'), { field: 'expr', why: 'Not saved. A random pick needs something to pick from.' });
+  for (const n of ['7', '', 'a-b']) for (const m of ['formula', 'pick'])
+    assert.doesNotMatch(R(n, 'x', m).why, /—/, 'no em dash in a user string');
+
+  const d = fnBody(_src, 'openVarDialog');
+  assert.match(d, /const valid = \(\) => varDialogRefusal\(nameInp\.value, exprInp\.value, mode, collectVars\(\)\) === null;/, 'Save state and Enter share the one core');
+  assert.match(d, /const no = varDialogRefusal\(nameInp\.value, exprInp\.value, mode, collectVars\(\)\);\s*if \(no\) return refuseDialogSave\(no\.field === 'name' \? nameInp : exprInp, no\.why\);/,
+    'a refused Enter announces and marks the field it is about');
+  assert.match(d, /const first = existing \? exprInp : nameInp;\s*requestAnimationFrame\(\(\) => \{ first\.focus\(\); first\.select\(\); \}\);/,
+    'an edit of an existing variable opens on the value');
+  assert.match(fnBody(_src, 'openPropChip'), /else openPropsDialog\(chip\.dataset\.propsId, null, chip\.dataset\.propKey\);/, 'a value chip names its key');
+  assert.match(fnBody(_src, 'openPropChip'), /openDueDateDialog\(chip\.dataset\.propsId, null, chip\.dataset\.propKey\)/, 'a date chip names its key');
+  assert.match(fnBody(_src, 'openPropsDialog'), /const at = focusKey \? props\.findIndex\(p => p\.key\.trim\(\)\.toLowerCase\(\) === focusKey\) : -1;/, 'Properties finds the chip\'s row');
+  assert.match(fnBody(_src, 'openDueDateDialog'), /const first = \(focusKey === 'start' \? startF : focusKey === REPEAT_KEY \? repeatF : dueF\)\.inp;/, 'Schedule lands on the chip\'s date');
+  assert.match(fnBody(_src, 'openInsertDialog'), /if \(!valid\(\)\) \{[^}]*return refuseDialogSave\(miss && inputs\[miss\.key\], miss \? `Not saved\. \$\{miss\.label\} is required\.` : 'Not saved\. Check the fields above\.'\);/,
+    'the insert dialog sibling refuses out loud too');
+});

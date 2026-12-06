@@ -1925,6 +1925,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 ## variables
 
 - `VAR_NAME_RE` — Validate an identifier: a-z, 0-9, underscore, must start with a letter/underscore.
+- `varDialogRefusal` — #1777: why the variable dialog cannot save, and which field that is about; null when it can.
 - `VAR_CHIPS` — Chips that insert common values/expressions into the variable dialog.
 - `openVarDialog`
 - `varEditLabel` — ONE name for one door (#1403): the bullet-menu row, the dialog it opens and the pill's own pencil
