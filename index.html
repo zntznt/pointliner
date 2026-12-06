@@ -21374,6 +21374,10 @@ function braceAttemptReason(body, rules, vars) {
     return 'This looks like a dice roll but is missing its number of sides. Try a form like 2d6 or d20.';
   }
   if (diceShaped(body)) {                                              // {2d6x} — dice-looking
+    // #1776: dice that read, around a name with no value here. Name the value, as {= } does.
+    const probe = diceArithProbe(body);
+    const phrase = probe && mathReasonPhrase(mathErrorReason(probe, vars), probe);
+    if (phrase) return 'This roll uses ' + phrase + '.';
     return 'This looks like a dice roll but could not be read. Try a form like 2d6 or d20+3.';
   }
   return 'This looks like a pill but could not be created. Check the syntax, or wrap it in backticks to keep it as text.';
@@ -26680,10 +26684,14 @@ const DICE_SNIFF = /^[+-]?\d*d[0-9Ff]/i;
 function diceShaped(body) {
   const s = String(body == null ? '' : body);
   if (DICE_SNIFF.test(s.replace(/\s/g, ''))) return true;
-  if (!mathHasDice(s)) return false;
-  const probe = s.replace(new RegExp(MATH_DICE_RE.source, 'gi'), '1');
+  return mathHasDice(s) && diceArithProbe(s) !== null;
+}
+// The body with every die read as 1, when what is left is arithmetic (any name reads as 1 too),
+// else null. diceShaped's test, and the cue's way to ask what is wrong besides the dice (#1776).
+function diceArithProbe(s) {
+  const probe = String(s).replace(new RegExp(MATH_DICE_RE.source, 'gi'), '1');
   // two operands with only a space between them are words, not math (evalMath ignores the space)
-  return !/[\w.)]\s+[\w.(]/.test(probe) && evalMath(probe, _VAR_PROBE) !== null;
+  return !/[\w.)]\s+[\w.(]/.test(probe) && evalMath(probe, _VAR_PROBE) !== null ? probe : null;
 }
 // A die STARTED but missing its number of sides: {2d}, {2d+3}, {10d}. The `d` must be followed by
 // end-of-body or a +/- modifier, so prose like {2days}/{2dogs} (a letter after d) stays literal and
@@ -30070,6 +30078,8 @@ function oracleOdds(expr, vars) {
   }
   const v = evalMath(e, vs);
   if (typeof v !== 'number' || !isFinite(v)) {
+    // #1776: a name with no value here is out of scope, not a bad number; say so as {= } does.
+    if (mathErrorReason(e, vs) === 'bad ref') return { error: `The oracle's odds use ${mathReasonPhrase('bad ref', e)}.` };
     return { error: `The oracle's odds \u201c${e}\u201d do not read as a number. Odds are a percentage from 0 to 100.` };
   }
   if (v < 0 || v > 100) {

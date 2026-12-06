@@ -19730,6 +19730,23 @@ test('G1: a roll reads the same whatever the operand order (adversarial table)',
   assert.equal(c.bracedDiceParts('2+{n}d6'), '2+{n}d6', 'a modifier-first braced die reads');
 });
 
+test('#1776 a roll whose only fault is a name names the missing value, not the dice form', () => {
+  const scope = /^This roll uses a name with no value here\. A property is read from this point/;
+  for (const body of nonEmpty(['str+1d20', 'zz+1d20', '1d20+zz', '2*1d6+zz', '(zz+1d6)*2'], 'unresolved-name rolls')) {
+    const why = c.braceAttemptReason(body, {}, { other: 3 });
+    assert.match(why, scope, `{${body}} names the missing value`);
+    assert.doesNotMatch(why, /Try a form like/, `{${body}} is not told its dice are wrong`);
+  }
+  assert.match(c.braceAttemptReason('mood+1d20', {}, { mood: 'grim' }), /^This roll uses a value that is not a number/);
+  // A roll that is really malformed keeps the dice-form cue: a glued letter is not a name.
+  for (const body of nonEmpty(['2d6x', '1d20+', '1d20 zz'], 'malformed rolls')) {
+    assert.match(c.braceAttemptReason(body, {}, {}), /looks like a dice roll but could not be read/, `{${body}}`);
+  }
+  // Sibling: a state-read oracle over a name with no value says the same thing, not "not a number".
+  assert.match(c.oracleOdds('50 + chaos*5', {}).error, /^The oracle's odds use a name with no value here\./);
+  assert.match(c.braceAttemptReason('oracle: {= 50 + chaos*5}', {}, {}), /use a name with no value here/);
+});
+
 test('G1 census: every dice-shape sniff goes through diceShaped', () => {
   // The anchored DICE_SNIFF was copied to eight call sites, and every copy was dice-first. One reader
   // now owns the question, so a new site that tests the bare regex reintroduces the operand-order bug.
