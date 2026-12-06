@@ -1703,6 +1703,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `GRAMMAR_CHIPS`
 - `RANGE_ROW_RE` — G3: one printed row, `01-15 Goblins`: a roll or a range (hyphen or en dash), a separator, the result
 - `rangeTableParts` — G3 (#1736): a printed range table, as pasted from a book, read into the one-rule grammar the
+- `diceSumWays` — #1774: ways[t] is how many of the sides^n landings of n dice sum to t (2d6: ways[7] is 6). Pure.
 - `openGrammarDialog` — `tableFlavor` is the "Roll table" door: same dialog, same grammar record —
 - `SEQ_CHIPS`
 - `openDeckDialog` — Front door for the deck/cycle pill (the @ "Deck" door). One field: the
