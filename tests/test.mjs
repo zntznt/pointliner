@@ -19730,6 +19730,23 @@ test('G1: a roll reads the same whatever the operand order (adversarial table)',
   assert.equal(c.bracedDiceParts('2+{n}d6'), '2+{n}d6', 'a modifier-first braced die reads');
 });
 
+test('#1776 a roll whose only fault is a name names the missing value, not the dice form', () => {
+  const scope = /^This roll uses a name with no value here\. A property is read from this point/;
+  for (const body of nonEmpty(['str+1d20', 'zz+1d20', '1d20+zz', '2*1d6+zz', '(zz+1d6)*2'], 'unresolved-name rolls')) {
+    const why = c.braceAttemptReason(body, {}, { other: 3 });
+    assert.match(why, scope, `{${body}} names the missing value`);
+    assert.doesNotMatch(why, /Try a form like/, `{${body}} is not told its dice are wrong`);
+  }
+  assert.match(c.braceAttemptReason('mood+1d20', {}, { mood: 'grim' }), /^This roll uses a value that is not a number/);
+  // A roll that is really malformed keeps the dice-form cue: a glued letter is not a name.
+  for (const body of nonEmpty(['2d6x', '1d20+', '1d20 zz'], 'malformed rolls')) {
+    assert.match(c.braceAttemptReason(body, {}, {}), /looks like a dice roll but could not be read/, `{${body}}`);
+  }
+  // Sibling: a state-read oracle over a name with no value says the same thing, not "not a number".
+  assert.match(c.oracleOdds('50 + chaos*5', {}).error, /^The oracle's odds use a name with no value here\./);
+  assert.match(c.braceAttemptReason('oracle: {= 50 + chaos*5}', {}, {}), /use a name with no value here/);
+});
+
 test('G1 census: every dice-shape sniff goes through diceShaped', () => {
   // The anchored DICE_SNIFF was copied to eight call sites, and every copy was dice-first. One reader
   // now owns the question, so a new site that tests the bare regex reintroduces the operand-order bug.
@@ -39796,12 +39813,16 @@ test('G3 rangeTableParts reads a printed range table, and names the bad line', (
     ['1-3 gold coins\nin a pouch\n4-6 gem 2', 'd6', 'table', 'table: gold coins in a pouch 3 | gem 2 3'], // a wrapped cell; a trailing number stays text
     ['  \n1-6 everything\n\n', 'd6', 'table', 'table: everything 6'],
     ['2nd Wave\n1-3 a\n4-6 b', 'd6', 'table', 'table: a 3 | b 3'],                                      // a title that cannot be a name
+    // #1774: a table rolled on a sum (2 to 12, 3 to 18) weighs each row by the ways the dice land in it
+    ['Terrain\n2-4 Ash dunes\n5-7 Cinder forest\n8-10 Lava fields\n11-12 Glass lake', '2d6', 'terrain', 'terrain: Ash dunes 6 | Cinder forest 15 | Lava fields 12 | Glass lake 3'],
+    ['Weather\n3-8 Clear\n9-14 Wind\n15-18 Storm', '3d6', 'weather', 'weather: Clear 56 | Wind 140 | Storm 20'],
+    ['2 a\n3-7 b\n8 c', '2d4', 'table', 'table: a 1 | b 14 | c 1'],
   ];
   assert.deepEqual(GOOD.map(([t]) => [t, ...ok(t)]), GOOD, 'die, name and weights');
   // The weights are the book's odds: every table's weights sum to its die's face count.
   for (const [t] of GOOD) {
     const r = c.rangeTableParts(t), alts = c.parseRules(r.def).rules[r.name];
-    assert.equal(alts.reduce((s, a) => s + a.weight, 0), r.die === 'd66' ? 36 : +r.die.slice(1), `${r.die} weights sum to its faces`);
+    assert.equal(alts.reduce((s, a) => s + a.weight, 0), r.die === 'd66' ? 36 : (+r.die.split('d')[1]) ** (+r.die.split('d')[0] || 1), `${r.die} weights sum to its faces`);
   }
   // Not a range table: the dialog reads it as rules, exactly as before.
   for (const t of ['', 'loot: sword | shield 2', 'origin: a {m}\nm: goblin | orc', 'loot: a | b\n1-3 c', 'Goblins\nWolves'])
@@ -39815,6 +39836,7 @@ test('G3 rangeTableParts reads a printed range table, and names the bad line', (
     ['0 a\n1-5 b', /no die stops there/],
     ['0 a\n1-6 b', /starts at 0 on line 1 .*but dice roll from 1\.$/],
     ['1-3 a\n4-7 b', /^The ranges end at 7, on line 2 \(“4-7 b”\), and no die stops there/],
+    ['1-3 a\n4-18 b', /no die stops there: a table runs to 6, 8, 10, 12, 20, 66 or 100, or from 2 to 12 on 2d6 and 3 to 18 on 3d6\.$/],
     ['11-14 a\n21-66 b', /^Nothing covers 15 to 16: line 1/],                                           // d66 gaps speak in d66 rolls
     ['6-1 a', /^The range on line 1 \(“6-1 a”\) runs backwards\. Write the smaller number first: 1-6\.$/],
     ['1-3 a | b\n4-6 c', /^A \| separates results, so line 1 \(“1-3 a \| b”\) would split into two/],

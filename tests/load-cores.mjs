@@ -389,6 +389,7 @@ export function loadCores() {
     'oracleBandOf','oracleBandLive',   // #1499: odds -> band, and the stored band verified against its odds
     'oracleOdds','oracleOddsBody',   // G2: an oracle's odds read from the variables at ask time
     'rangeTableParts',      // G3: a pasted printed range table read into a one-rule grammar
+    'diceSumWays',          // #1774: how many landings of n dice give each sum (2d6, 3d6 range tables)
     'dueDateToday','parseDueDate','formatDueDate','formatDateConcrete','parseRepeat','nextOccurrence','describeRepeat','ordinalSuffix','buildSharePointText','collectDueDates','collectActions','priorityRank','oracleSwingBody',
     'collectJournalDates','collectLoreDates','collectTimelineItems',   // #647 timeline sources
     'collectChronicleDates',   // #652 chronicle (in-world game log) timeline source

@@ -21380,6 +21380,10 @@ function braceAttemptReason(body, rules, vars) {
     return 'This looks like a dice roll but is missing its number of sides. Try a form like 2d6 or d20.';
   }
   if (diceShaped(body)) {                                              // {2d6x} — dice-looking
+    // #1776: dice that read, around a name with no value here. Name the value, as {= } does.
+    const probe = diceArithProbe(body);
+    const phrase = probe && mathReasonPhrase(mathErrorReason(probe, vars), probe);
+    if (phrase) return 'This roll uses ' + phrase + '.';
     return 'This looks like a dice roll but could not be read. Try a form like 2d6 or d20+3.';
   }
   return 'This looks like a pill but could not be created. Check the syntax, or wrap it in backticks to keep it as text.';
@@ -26694,10 +26698,14 @@ const DICE_SNIFF = /^[+-]?\d*d[0-9Ff]/i;
 function diceShaped(body) {
   const s = String(body == null ? '' : body);
   if (DICE_SNIFF.test(s.replace(/\s/g, ''))) return true;
-  if (!mathHasDice(s)) return false;
-  const probe = s.replace(new RegExp(MATH_DICE_RE.source, 'gi'), '1');
+  return mathHasDice(s) && diceArithProbe(s) !== null;
+}
+// The body with every die read as 1, when what is left is arithmetic (any name reads as 1 too),
+// else null. diceShaped's test, and the cue's way to ask what is wrong besides the dice (#1776).
+function diceArithProbe(s) {
+  const probe = String(s).replace(new RegExp(MATH_DICE_RE.source, 'gi'), '1');
   // two operands with only a space between them are words, not math (evalMath ignores the space)
-  return !/[\w.)]\s+[\w.(]/.test(probe) && evalMath(probe, _VAR_PROBE) !== null;
+  return !/[\w.)]\s+[\w.(]/.test(probe) && evalMath(probe, _VAR_PROBE) !== null ? probe : null;
 }
 // A die STARTED but missing its number of sides: {2d}, {2d+3}, {10d}. The `d` must be followed by
 // end-of-body or a +/- modifier, so prose like {2days}/{2dogs} (a letter after d) stays literal and
@@ -29811,8 +29819,9 @@ const RANGE_ROW_RE = /^(\d{1,3})(?:\s*[-\u2013]\s*(\d{1,3}))?(?:\s*[:.)]\s*|\s+)
 // Roll table dialog already builds. An optional title line names it, then one row per line:
 // `01-15 Goblins`, `16-30: Wolves`, `7 Dragon` (hyphen or en dash; `00` is 100); a line with no
 // range continues the row above (a wrapped cell). The die is the highest number (d6, d8, d10, d12,
-// d20, d100), or d66 when every bound is a d66 roll. Each row's weight is the count of rolls it
-// covers, so the odds are the book's. Returns null when the text is not range-shaped (the dialog
+// d20, d100), or d66 when every bound is a d66 roll, or a sum (2d6, 3d6) when the lowest is N and
+// the highest N times a die. Each row's weight is the count of rolls (or dice landings) it covers,
+// so the odds are the book's. Returns null when the text is not range-shaped (the dialog
 // then reads it as rules, as before), { error } naming the bad line, or { name, die, def }. Pure.
 function rangeTableParts(text) {
   const lines = String(text || '').split('\n').map((t, i) => ({ t: t.trim(), n: i + 1 })).filter(l => l.t);
@@ -29834,10 +29843,13 @@ function rangeTableParts(text) {
   }
   const bad = rows.find(r => splitTopLevel(r.text, '|').length > 1);
   if (bad) return { error: `A | separates results, so ${q(bad.l)} would split into two. Write it another way, for example with a slash.` };
-  const max = Math.max(...rows.map(r => r.hi));
+  const max = Math.max(...rows.map(r => r.hi)), min = Math.min(...rows.map(r => r.lo));
   const d66 = max === 66 && rows.every(r => [r.lo, r.hi].every(v => /^[1-6][1-6]$/.test(String(v))));
-  if (!d66 && ![6, 8, 10, 12, 20, 100].includes(max)) {
-    return { error: `The ranges end at ${max}, on ${q(rows.find(r => r.hi === max).l)}, and no die stops there: a table runs to 6, 8, 10, 12, 20, 66 or 100.` };
+  // #1774: a sum of N dice runs N to N*sides (2d6 is 2 to 12), so the lowest bound names N
+  const sides = !d66 && min >= 2 && min <= 10 && max % min === 0 && [4, 6, 8, 10, 12, 20].includes(max / min) ? max / min : 0;
+  const ways = sides ? diceSumWays(min, sides) : null;
+  if (!d66 && !sides && ![6, 8, 10, 12, 20, 100].includes(max)) {
+    return { error: `The ranges end at ${max}, on ${q(rows.find(r => r.hi === max).l)}, and no die stops there: a table runs to 6, 8, 10, 12, 20, 66 or 100, or from 2 to 12 on 2d6 and 3 to 18 on 3d6.` };
   }
   // d66 rolls count in base 6 (11..16, 21..26, ..., 66), so 15-22 covers 15, 16, 21 and 22
   const ord = v => d66 ? (Math.floor(v / 10) - 1) * 6 + (v % 10) : v;
@@ -29845,7 +29857,7 @@ function rangeTableParts(text) {
   const span = (a, b) => a === b ? roll(a) : `${roll(a)} to ${roll(b)}`;
   const sorted = rows.slice().sort((a, b) => ord(a.lo) - ord(b.lo));
   const first = ord(sorted[0].lo);
-  if (first !== 1) return { error: `The table starts at ${sorted[0].lo} on ${q(sorted[0].l)}, ` + (first < 1 ? 'but dice roll from 1.' : `so ${span(1, first - 1)} has no result.`) };
+  if (first !== (sides ? min : 1)) return { error: `The table starts at ${sorted[0].lo} on ${q(sorted[0].l)}, ` + (first < 1 ? 'but dice roll from 1.' : `so ${span(1, first - 1)} has no result.`) };
   for (let i = 1; i < sorted.length; i++) {
     const a = sorted[i - 1], b = sorted[i], end = ord(a.hi), start = ord(b.lo);
     if (start > end + 1) return { error: `Nothing covers ${span(end + 1, start - 1)}: ${q(a.l)} ends at ${a.hi} and ${q(b.l)} starts at ${b.lo}.` };
@@ -29853,8 +29865,19 @@ function rangeTableParts(text) {
   }
   const name = title.replace(/\([^)]*\)/g, '').replace(/:\s*$/, '').toLowerCase().replace(/\W+/g, '_').replace(/^_+|_+$/g, '');
   const rule = /^[a-z_]/.test(name) ? name : 'table';
-  return { name: rule, die: d66 ? 'd66' : 'd' + max,
-           def: `${rule}: ` + rows.map(r => `${r.text} ${ord(r.hi) - ord(r.lo) + 1}`).join(' | ') };
+  const weight = r => ways ? ways.slice(r.lo, r.hi + 1).reduce((a, b) => a + b, 0) : ord(r.hi) - ord(r.lo) + 1;
+  return { name: rule, die: d66 ? 'd66' : sides ? `${min}d${sides}` : 'd' + max,
+           def: `${rule}: ` + rows.map(r => `${r.text} ${weight(r)}`).join(' | ') };
+}
+// #1774: ways[t] is how many of the sides^n landings of n dice sum to t (2d6: ways[7] is 6). Pure.
+function diceSumWays(n, sides) {
+  let ways = [1];
+  for (let i = 0; i < n; i++) {
+    const next = new Array(ways.length + sides).fill(0);
+    ways.forEach((w, t) => { for (let f = 1; f <= sides; f++) next[t + f] += w; });
+    ways = next;
+  }
+  return ways;
 }
 
 // `tableFlavor` is the "Roll table" door: same dialog, same grammar record —
@@ -30069,6 +30092,8 @@ function oracleOdds(expr, vars) {
   }
   const v = evalMath(e, vs);
   if (typeof v !== 'number' || !isFinite(v)) {
+    // #1776: a name with no value here is out of scope, not a bad number; say so as {= } does.
+    if (mathErrorReason(e, vs) === 'bad ref') return { error: `The oracle's odds use ${mathReasonPhrase('bad ref', e)}.` };
     return { error: `The oracle's odds \u201c${e}\u201d do not read as a number. Odds are a percentage from 0 to 100.` };
   }
   if (v < 0 || v > 100) {
@@ -45722,7 +45747,7 @@ const GUIDE = [
     ] },
   { id:'range-table', cat:'generators', related:['grammar','gen-rules','dice'],
     title:'Paste a printed table',
-    body:"Most published random tables are printed with ranges: roll a d100, and 01-15 is Goblins, 16-30 is Wolves. Paste one straight into the Roll table dialog (type @ and choose Roll table), with its title on the first line and one row per line:\n\n```\nEncounters\n01-15 Goblins\n16-30 Wolves\n31-95 Nothing\n96-00 Dragon\n```\n\nThe dialog finds the die from the ranges (d6, d8, d10, d12, d20, d66 or d100), and each row is as likely as the book makes it, so Nothing comes up 65 times in 100. The title names the table, so it is callable anywhere as `{encounters}`. Ranges may use a hyphen or an en dash, `00` reads as 100, and a line with no range continues the row above. The pill shows only the result.\n\nThe preview tells you which die it found. If two rows overlap or a number is missing, it names the line to fix instead, and the table is not made until every roll has exactly one result. What you get is an ordinary weighted table, the one you could write by hand.",
+    body:"Most published random tables are printed with ranges: roll a d100, and 01-15 is Goblins, 16-30 is Wolves. Paste one straight into the Roll table dialog (type @ and choose Roll table), with its title on the first line and one row per line:\n\n```\nEncounters\n01-15 Goblins\n16-30 Wolves\n31-95 Nothing\n96-00 Dragon\n```\n\nThe dialog finds the die from the ranges (d6, d8, d10, d12, d20, d66 or d100), and each row is as likely as the book makes it, so Nothing comes up 65 times in 100. A table that runs from 2 to 12 is read as 2d6, and one from 3 to 18 as 3d6: the middle rows come up more often, as the dice make them. The title names the table, so it is callable anywhere as `{encounters}`. Ranges may use a hyphen or an en dash, `00` reads as 100, and a line with no range continues the row above. The pill shows only the result.\n\nThe preview tells you which die it found. If two rows overlap or a number is missing, it names the line to fix instead, and the table is not made until every roll has exactly one result. What you get is an ordinary weighted table, the one you could write by hand.",
     examples:[
       { syn:'{rule encounters: Goblins 15 | Wolves 15 | Nothing 65 | Dragon 5}', desc:'what the pasted d100 table above becomes' },
       { syn:'{encounters}', desc:'roll it anywhere' },

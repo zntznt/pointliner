@@ -253,7 +253,8 @@ Each slice is its own PR, with both arms (pure core pinned in `tests/test.mjs`, 
    d20, d66 counted in base 6, d100) and each row weighs the rolls it covers. A gap, an overlap, a
    backwards range or an end that is no die fails in the preview, naming the line, and the dialog
    will not submit. The pill shows only the result (owner decision 4). Guide entry `range-table`.
-   The 2d6 bell curve named above is not in this slice: a table whose rows start at 2 fails as a gap.
+   A sum table (#1774): when the lowest bound is N and the highest N times a die (2 to 12, 3 to 18),
+   it reads as Nd6 (or Nd4 to Nd20) and each row weighs the ways the dice sum into it (`diceSumWays`).
 
 7. **G7, contest point of view.** **Status: built.** Core `versusPov(vs)`: when exactly one side
    is fixed, that side is a bare variable name (not a math constant) and the roll names no variable,
