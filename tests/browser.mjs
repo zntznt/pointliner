@@ -4842,6 +4842,64 @@ test('G6 a deck over a named table deals distinct entries, and an over-ask says 
   await pg.close();
 });
 
+// G4, driven. A multi-die procedure was one click per pill and one undo per click. Typed with real
+// keystrokes, `/reroll` in the point must roll every random pill again (and leave the plain total
+// alone), push ONE undo step that a single Ctrl+Z reverses, and file the roll log as ONE group.
+// Math.random is pinned low while typing and high for the re-roll, so every new value is a fact.
+test('G4 /reroll re-rolls every random pill in the point as one undo step and one roll-log group', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await blankWithCaret(pg);
+  // A counter, not a constant: uid() draws from Math.random too, and a constant mints one key twice.
+  await pg.evaluate(() => {
+    let i = 0; window.__hi = false;
+    Math.random = () => { const d = (i++ % 997) * 1e-5; return window.__hi ? 0.99 - d : d; };
+    root.rollLog = { on: true, targetId: null };
+    markNudgeSeen('firstpill');   // the once-ever welcome tip lands on a timer; keep it out of the way
+  });
+  await pg.keyboard.type('Act {a := 1d6} vs {2d10} harm {1d4} base {= 2+3}', { delay: 5 });
+  await pg.keyboard.press('Escape'); await pg.waitForTimeout(400);
+  const read = () => pg.evaluate(() => {
+    const n = root.children[0];
+    return { a: n.vars.find(v => v.name === 'a')?.rolled, dice: n.dice.map(d => d.total), math: JSON.stringify(n.math),
+      snaps: undoStack.filter(e => e.kind !== 'text').length, editing: activeContentId === n.id };
+  });
+  const before = await read();
+  assert.deepEqual([before.a, before.dice], ['1', [2, 1]], 'typed at the floor: ' + JSON.stringify(before));
+  // Back into the point with the caret at its end, then the command by real keystrokes.
+  await pg.evaluate(() => {
+    const c = document.querySelector('.node-content[data-id]'), n = nodeById(c.dataset.id);
+    enterEdit(c, n); c.focus(); activeContentId = n.id; setCaretByOffset(c, editableText(c).length);
+    window.__hi = true;
+  });
+  await pg.waitForTimeout(200);
+  await pg.keyboard.type(' /reroll', { delay: 5 }); await pg.waitForTimeout(400);
+  await pg.keyboard.press('Enter'); await pg.waitForTimeout(500);
+  const after = await read();
+  assert.deepEqual([after.a, after.dice], ['6', [20, 4]], 'every random pill rolled again: ' + JSON.stringify(after));
+  assert.equal(after.math, before.math, 'the plain total was left alone');
+  assert.equal(after.snaps - before.snaps, 1, 'one undo step for the whole point');
+  assert.ok(after.editing, 'the caret is back in the point');
+  assert.equal(await pg.evaluate(() => root.children[0].text.includes('/reroll')), false, 'the typed command left no trace');
+  const said = await pg.evaluate(() => ['flash-hint', 'a11y-live'].map(id => (document.getElementById(id)?.textContent || '').trim()));
+  assert.deepEqual(said, ['Re-rolled 3 pills in this point.', 'Re-rolled 3 pills in this point.'], 'said on screen and to assistive tech (P4)');
+  const log = await pg.evaluate(() => {
+    const find = n => /re-rolled together/.test(n.text) ? n : (n.children || []).reduce((h, c) => h || find(c), null);
+    const home = rollLogHome(), head = home && find(home);
+    return head && { head: head.text, lines: head.children.map(c => c.text), groups: (function count(n) { return (/re-rolled together/.test(n.text) ? 1 : 0) + (n.children || []).reduce((s, c) => s + count(c), 0); })(home) };
+  });
+  assert.ok(log, 'the roll log holds a group heading');
+  assert.equal(log.groups, 1, 'exactly one group');
+  assert.match(log.head, /\[\[#\w+\|Act/, 'the heading links back to the point');
+  assert.equal(log.lines.length, 3, 'the three logged rolls sit under the one heading: ' + JSON.stringify(log.lines));
+
+  await pg.keyboard.press('Escape'); await pg.waitForTimeout(300);
+  await pg.keyboard.press('Control+z'); await pg.waitForTimeout(400);
+  const undone = await read();
+  assert.deepEqual([undone.a, undone.dice], ['1', [2, 1]], 'one Ctrl+Z puts every pill back: ' + JSON.stringify(undone));
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 test('#1538 {deck: …} teaches the mode and never becomes a pill, while {shuffle: …} still deals', { skip: skip() }, async () => {
   const drive = async (body) => {
     const pg = await fresh();
