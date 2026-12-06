@@ -3669,6 +3669,85 @@ test('G4 rerollPoint: one undo step, one roll-log group, each pill through its o
     'the pill-actions row must be offered once a point holds two or more random pills, and run the command');
 });
 
+test('G5 faceAt: die n of a captured roll, counted from 1; anything else is no die', () => {
+  const CASES = [
+    [[3, 6, 1], 1, 3], [[3, 6, 1], 3, 1], [[-1, 0, 1], 1, -1], [[0], 1, 0],
+    [[3, 6, 1], 0, null], [[3, 6, 1], 4, null], [[3, 6, 1], -1, null], [[3, 6, 1], 1.5, null],
+    [[3, 6, 1], NaN, null], [[3, 6, 1], Infinity, null], [[3, 6, 1], '1', null], [[3, 6, 1], null, null],
+    [[], 1, null], [null, 1, null], [undefined, 1, null], ['361', 1, null], [{ length: 2, 0: 4 }, 1, null],
+    [['hp'], 1, null], [[NaN], 1, null], [[Infinity], 1, null], [[null, 4], 1, null], [[null, 4], 2, 4],
+  ];
+  for (const [faces, n, want] of nonEmpty(CASES, 'faceAt cases')) assert.equal(c.faceAt(faces, n), want, `faceAt(${JSON.stringify(faces)}, ${n})`);
+});
+
+test('G5 diceFaces: one face per die in the order rolled, across terms', () => {
+  assert.deepEqual([...c.diceFaces({ total: 17, parts: [{ kind: 'dice', rolls: [[6, 6, 2], [3]] }, { kind: 'mod', value: 0 }] })], [14, 3], 'an exploding chain is one die, added up');
+  assert.deepEqual([...c.diceFaces({ parts: [{ kind: 'mod' }] })], [], 'a modifier is not a die');
+  for (const junk of [null, undefined, {}, { parts: [] }]) assert.deepEqual([...c.diceFaces(junk)], []);
+  const roll = src => c.rollParsed(c.parseDice(src));
+  for (const [src, n, lo, hi] of [['2d10', 2, 1, 10], ['4d6kh3', 4, 1, 6], ['1d6+3', 1, 1, 6], ['2d6 - 1d4', 3, 1, 6], ['4dF', 4, -1, 1]]) {
+    for (let i = 0; i < 30; i++) {
+      const f = c.diceFaces(roll(src));
+      assert.equal(f.length, n, `${src}: ${n} faces`);
+      assert.ok(f.every(x => Number.isInteger(x) && x >= lo && x <= hi), `${src}: faces in ${lo}..${hi}, got ${f}`);
+    }
+  }
+  for (let i = 0; i < 30; i++) { const r = roll('3d8'); assert.equal(c.diceFaces(r).reduce((a, b) => a + b, 0), r.total, 'plain dice: the faces add up to the total'); }
+});
+
+test('G5 rollPickRecord: a captured dice roll keeps its faces; other sources carry none', () => {
+  for (let i = 0; i < 30; i++) {
+    const r = c.rollPickRecord('2d10', {}, {});
+    assert.equal(r.faces.length, 2);
+    assert.equal(Number(r.rolled), r.faces[0] + r.faces[1], 'the total is the faces it shows');
+    const m = c.rollPickRecord(' 1d6+edge ', {}, Object.assign(Object.create(null), { edge: 2 }));
+    assert.equal(m.faces.length, 1, 'a modifier is not a face');
+    assert.equal(Number(m.rolled), m.faces[0] + 2);
+  }
+  assert.equal(c.rollPickRecord('red | blue', {}, {}).faces, undefined, 'a pick has no dice');
+  assert.equal(c.rollPickRecord('2d6 vs 2d6', {}, {}).faces, undefined, 'a contest keeps its own record');
+});
+
+test('G5 face(c, n) in math: reads the lane; a bad call stays #ERR and says why', () => {
+  const vars = c.attachVarDists(Object.assign(Object.create(null), { c: 9, hp: 5, k: 2 }),
+    { c: { key: 'c', name: 'c', kind: 'pick', expr: '2d10', rolled: '9', faces: [3, 6] },
+      cost: { key: 'd', name: 'cost', kind: 'dist', expr: '1 to 2', seed: 1 } });
+  const val = e => c.evalMath(c.expandAggExpr(e, null, vars), vars);
+  const why = e => c.mathErrorReason(e, vars);
+  const CASES = [
+    ['face(c, 1)', 3, ''], ['face(c,2)', 6, ''], ['FACE(C, 1)', 3, ''], ['face(c, k)', 6, ''], ['face(c, 1 + 1)', 6, ''],
+    ['face(c, 1) == face(c, 2)', 0, ''], ['face(c, 1) + face(c, 2) == c', 1, ''],
+    ['(hp > face(c,1)) + (hp > face(c,2))', 1, ''],
+    ['face(c, 3)', null, 'face-range'], ['face(c, 0)', null, 'face-range'], ['face(c, 1.5)', null, 'face-range'],
+    ['face(hp, 1)', null, 'face-not-roll'], ['face(cost, 1)', null, 'face-not-roll'],
+    ['face(zz, 1)', null, 'bad ref'], ['face(c, zz)', null, 'bad ref'], ['face(c, 1) + zz', null, 'bad ref'],
+    ['face(c)', null, ''], ['face(1, 1)', null, ''],
+  ];
+  for (const [e, want, reason] of nonEmpty(CASES, 'face cases')) {
+    assert.equal(val(e), want, `value of ${e}`);
+    if (want === null && reason) assert.equal(why(e), reason, `reason for ${e}`);
+  }
+  assert.equal(c.varDistRec(vars, 'c'), null, 'a captured roll is not a distribution');
+  assert.deepEqual([...c.varRollFaces(vars, 'C')], [3, 6]);
+  assert.equal(c.varRollFaces(vars, 'cost'), null);
+  assert.equal(c.varLaneRec({ kind: 'pick', rolled: '9' }), undefined, 'a pick without dice rides resolved alone');
+  assert.equal(c.varLaneRec({ kind: 'pick', faces: 'x' }), undefined);
+  for (const w of ['face-range', 'face-not-roll']) {
+    const p = c.mathReasonPhrase(w, 'face(c, 3)');
+    assert.ok(p.includes('face(c, 1)') && !p.includes('\u2014'), `${w}: teaches the shape, no em dash`);
+  }
+});
+
+test('G5 face(): faces are captured, carried and offered at every door', () => {
+  for (const f of ['collectNodeDecls', 'renderPosVarMaps', 'collectVars'])
+    assert.ok(fnBody(_src, f).includes('varLaneRec(v)'), `${f} must put a captured roll in the lane`);
+  assert.ok(fnBody(_src, 'rerollPickVar').includes('v.faces = pr.faces;'), 'a re-roll must refresh the faces');
+  assert.ok(fnBody(_src, 'promoteBraceBodyIn').includes('versus: pr.versus, faces: pr.faces, typed: true'), 'a typed {c := 2d10} must keep its faces');
+  assert.ok(fnBody(_src, 'runActionPill').includes('tgt.rec.faces = undefined;'), 'a stat write turns the roll into a plain value');
+  const menu = c.mathCompletions('fac', null).find(x => x.name === 'face');
+  assert.ok(menu && menu.guide === 'roll-faces' && menu.desc, 'the function menu offers face with its own guide entry');
+});
+
 // ─── G6: unique draws from a named table ({shuffle 3: {loot}}) ───────────────
 const G6_RULES = c.parseRules('loot: sword | shield 2 | gold {2d6} | nothing 3\nnone: x {= 0} | y {= 0}\nmixed: on | off {= 0} | also').rules;
 G6_RULES.chain = { kind: 'markov', parsed: {}, start: 'a', steps: 3 };   // a markov chain is not a table
@@ -19272,7 +19351,7 @@ test('varMapAt + renderPosVarMaps: the shared declaration index gives every poin
       if (m[1] === 'var') {
         const v = node.vars?.find(x => x.key === m[2]);
         if (v?.name && v.expr) add(v.name.toLowerCase(), v.expr, v.kind === 'pick' ? String(v.rolled ?? '') : undefined,
-                                   v.kind === 'dist' ? v : undefined, ownProps);
+                                   varLaneRec(v), ownProps);
       }
     }
     return byKey;

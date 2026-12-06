@@ -423,6 +423,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `varDistsOf`
 - `attachVarDists`
 - `varDistRec` — A distribution record for a name visible in `vars`, or null. Positional by construction: the
+- `varLaneRec` — G5: the lane also carries a CAPTURED ROLL ({c := 2d10}): its total is the number in `resolved`,
+- `varRollFaces` — G5: the faces of the captured roll `name` visible in `vars`, or null when it is not one.
 - `resolveVarDefs` — Resolve a name→expr `defs` map (+ frozen `pickVals` + first-seen `order`) into a
 - `migrateEmphasisText` — Add block prefix to nodes that have a type but no prefix in text (migration)
 - `migrateNodePrefixes`
@@ -506,6 +508,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `rnd`
 - `rollParsed` — Roll a parsed term list into {total, parts} — parts keep individual roll chains.
 - `diceKey`
+- `diceFaces` — G5: the faces of a rollParsed result, one per die in the order rolled. An exploding die is one
+- `faceAt` — G5: face n (counted from 1) of a captured roll's faces, or null when there is no such die. A face
 - `parseVersus` — #1243 opposed rolls. Split "A vs B" into its two dice-expression sides at the top level. Exactly
 - `versusKind` — A parsed dice term list is a success POOL when any term counts successes, else a SUM.
 - `versusSide` — Resolve ONE side of a contest to a total. A dice expression (with any +modifiers) ROLLS; a plain
