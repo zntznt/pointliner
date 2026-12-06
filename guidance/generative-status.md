@@ -92,6 +92,10 @@ still holds.
   percentage of N seeded rolls meeting a comparison, engine 1 feeding engine 2). Both are scalar
   substitutions in the `expandAggExpr` pre-pass, like `percentile`, so a plain number reaches
   `evalMath`; an unresolvable argument leaves the call literal and surfaces `#ERR`.
+- **Faces of a captured roll** (G5, 2026-12-06): `face(c, n)` is die n (from 1) of a roll captured in a
+  variable (`{c := 2d10}`). The pick record keeps `faces` beside its frozen total, the faces ride the
+  variable lane `percentile` reads, and the `expandAggExpr` pre-pass substitutes a scalar. Not a
+  captured roll, or no such die, stays literal and `#ERR` names which (`face-not-roll` / `face-range`).
 
 **Engine 3 — uncertainty sampler (B2, frontier F3, first-in-class):**
 - The `est` artifact: `lo to hi` / `normal` / `uniform` / `+−×÷`, Phase-2 `sum|avg(prop)` tree rollup;

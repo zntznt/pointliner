@@ -1,7 +1,7 @@
 # Generation depth: what a solo session still cannot do (proposal)
 
 **Status: Proposed (2026-12-05).** Scoping for #1736. Slices G1 (operand order), G2 (oracle odds
-from state), G6 (unique draws from a named table) and G7 (contest point of view) are built; the rest is not. The owner scopes first (see "Owner decisions needed" at the end).
+from state), G4 (re-roll this point), G5 (read the faces), G6 (unique draws from a named table) and G7 (contest point of view) are built; the rest is not. The owner scopes first (see "Owner decisions needed" at the end).
 
 Read alongside: `generation-direction.md` (the locked pick-variable model and its Won't-do list),
 `generative-status.md` (the completion ledger), `ux-discipline.md` (P5, the closed syntax inventory),
@@ -110,8 +110,8 @@ places, each of which a solo player meets in the first session:
    challenge dice. Built correctly it is four declarations (`a`, `c1`, `c2`, and the read), and a
    new roll is three separate clicks. The Ironsworn worked case
    (`guide/solo-rpg/ironsworn/ironsworn.md`) taught three clicks and comparing by eye. Since G4 the
-   same point `{1d6} + {edge} vs {1d10} / {1d10}` rolls with one `/reroll`; reading the result is
-   still by eye until G5.
+   same point `{1d6} + {edge} vs {1d10} / {1d10}` rolls with one `/reroll`; since G5 the read is math
+   too: `face(c, 1) == face(c, 2)` is a match.
 2. **The oracle cannot read the session's state.** Every chaos-factor or tension procedure adjusts
    the odds by a number the player tracks. The oracle takes a band or a literal percentage and
    nothing else, so `guide/solo-rpg/oracle-play/oracle-play.md` has to teach weighted alternation
@@ -240,6 +240,10 @@ Each slice is its own PR, with both arms (pure core pinned in `tests/test.mjs`, 
 5. **G5, read the faces.** After the owner picks the form (decision 2). With slice 4 it makes the
    Ironsworn action roll one point and one click: `{a := 1d6+edge}`, `{c := 2d10}`, and the read
    `{(a > face(c,1)) + (a > face(c,2)) == 2: strong hit | …}`.
+   **Status: built.** Owner decision: `face(c, n)` in math, not a dotted reference. A captured dice
+   roll keeps its faces beside its total (cores `diceFaces`, `faceAt`); `face(c, n)` substitutes the
+   n-th face (from 1) before evalMath. A name with no dice or a die the roll does not have stays
+   `#ERR` with a teaching reason. Offered in the function menu; guide entry `roll-faces`.
 6. **G3, paste a printed table.** The Roll table dialog accepts `01-05 Result` and `2-4: Result`
    lines, detects the die from the ranges, and writes exact weights (including the bell curve of a
    2d6 table). Largest slice, last because it is a door and depends on no engine change.
@@ -272,7 +276,7 @@ Each slice is its own PR, with both arms (pure core pinned in `tests/test.mjs`, 
 1. **Oracle odds from state (G2):** should `{oracle: …}` accept a **variable name only**, or **any
    `{= …}` expression** as well? **Decided: any expression** (both forms shipped with G2).
 2. **Reading faces (G5):** **`face(c, n)` functions in math**, or a **dotted `{c.1}` reference**
-   on the variable?
+   on the variable? **Decided: `face(c, n)`** (built with G5).
 3. **Re-roll this point (G4):** should the command re-roll **every random pill in the point**, or
    **only those under one named group** (a parent point)? **Decided: every random pill in the point** (shipped with G4).
 4. **Range tables (G3):** should the converted table keep the **rolled number visible** in the
