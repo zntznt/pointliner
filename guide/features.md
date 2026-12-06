@@ -92,6 +92,7 @@ becomes a clickable pill. Full guide: **[Generating text](generating-text.md)**.
   first die, so doubles or an Ironsworn match read as math: `{face(c, 1) == face(c, 2): a match | no match}`.
   A die the roll does not have, or a name with no dice, shows an error that says which.
 - **Named rules.** Build a name generator or loot table once, reuse it anywhere.
+  Paste a printed range table (`01-15 Goblins`) into **@ → Roll table** and it keeps the book's odds.
   ([rules](generating-text.md#name-things-youll-reuse-rules))
 - **Shape words.** `{beast.a}` becomes "an ogre"; pluralize, capitalize, past tense, possessive,
   present participle. ([modifiers](generating-text.md#shape-the-words-modifiers))
