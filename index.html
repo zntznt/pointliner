@@ -13608,9 +13608,8 @@ function mtBaseChromeHtml(node, model, readOnly) {
       : (node.qbase.showAll && qm.total > QBASE_ROW_CAP
         ? `<button type="button" class="mt-qbase-cap" aria-label="Cap the list at ${QBASE_ROW_CAP} rows (currently showing all ${escQ(String(qm.total))})">Cap at ${QBASE_ROW_CAP}</button>`
         : '');
-    // A list's table view names its list, not an empty search (table-view-proposal.md slice 1).
     const list = node.qbase.scope === 'siblings' ? parentOf(node.id) : null;
-    const src = qbaseSourceText(node.qbase, list ? (list === root ? 'this document' : displayText(list)) : '');
+    const src = qbaseCaption(node);
     h += `<div class="mt-qbase-strip"><div class="mt-qbase-head" role="button" tabindex="0"`
       + ` aria-label="${list ? 'Table view' : 'Query base'}: ${escQ(src)}. ${escQ(count)} matching point${qm.total === 1 ? '' : 's'}. Press Enter to edit the query and columns."`
       + ` title="Edit query and columns">`
@@ -13855,12 +13854,28 @@ function qbaseTitleHtml(nid) {
   const src = nid && nodeById(nid);
   return escHtml(src ? stripCaptionTags(displayText(src)) : '');
 }
+// A list's table view names its list, not an empty search (table-view-proposal.md slice 1).
+function qbaseCaption(node) {
+  const list = node.qbase.scope === 'siblings' ? parentOf(node.id) : null;
+  return qbaseSourceText(node.qbase, list ? (list === root ? 'this document' : displayText(list)) : '');
+}
 // #1704: a cell commit repaints the point's outline row on the spot, its text AND the chrome outside
 // it (the due chip lives in .node-props-row), the way exitEdit does. The deferred full render below
 // skips while focus stays in the grid.
+// #1778: and its READERS, the way exitEdit does: a total over the column (the list heading's
+// `{= sum(hours)}`) and every table caption repeating one. Text only, so focus stays in the cell.
 function qbaseRepaintSource(src) {
   repaintNodeContent(src);
   for (const id of affordanceDirtyIds(src, parentOf(src.id) || null)) refreshRowChrome(id);
+  repaintComputedDependents(src.id);
+  for (const ex of document.querySelectorAll('.md-table-host[data-id] .mt-qbase-expr')) {
+    const b = nodeById(ex.closest('.md-table-host').dataset.id);
+    const was = ex.textContent, now = b?.qbase ? qbaseCaption(b) : was;
+    if (now === was) continue;
+    ex.textContent = now;
+    const head = ex.closest('.mt-qbase-head');   // its spoken label names the list too
+    head?.setAttribute('aria-label', head.getAttribute('aria-label').replace(was, () => now));
+  }
 }
 function qbaseRowLabel(src) { return (src && displayText(src) || '(untitled)').slice(0, 40); }
 function qbaseRenameCommit(host, node, cell, nid, raw, was, srcText) {
@@ -14921,7 +14936,8 @@ function mtWireCells(host, node) {
     scheduleCellPopHide(cell);   // FR-1: close the role popover on a genuine focus-leave
     // B1: and referencing points ELSEWHERE repaint via a deferred, focus-aware render —
     // only when the value actually changed on a projecting base.
-    if (raw !== enteredWith && isVarBase(node)) scheduleVarBaseRender(host);
+    // #1778: their pill text now, as exitEdit does; the deferred render skips while focus stays here.
+    if (raw !== enteredWith && isVarBase(node)) { repaintComputedDependents(node.id); scheduleVarBaseRender(host); }
     // #1387: the edit is fully settled (commit, promote, epilogue) — record it as ONE text entry.
     if (_mtCellEditStart && _mtCellEditStart.id === node.id) {
       recordTextEdit(node.id, _mtCellEditStart.text, node.text);
