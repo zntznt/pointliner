@@ -1061,6 +1061,26 @@ test('runGrammar — embedded math and dice primitives', () => {
   } finally { c.resetRandom(); }
 });
 
+test('#1790 nested {= …} evaluates like the top-level pill: dice, inner braces, convert, dates, rollups', () => {
+  const g = src => c.runGrammar('origin: ' + src, 'origin', {}, { hp: 4 });
+  c.seedSequence([0]); // every die lands on 1
+  try {
+    assert.equal(g('{3x: {= 1d6+1}}'), '2 2 2', 'dice inside nested math roll');
+    assert.equal(g('{= 2d6 + 1}'), '3');
+    assert.equal(g('{= {2d6} + 1}'), '3', 'inner braces compose inside nested math');
+    assert.equal(g('{hp > 1: {= hp*2} left | none}'), '8 left', 'the conditional-branch shape the code comment names');
+  } finally { c.resetRandom(); }
+  assert.equal(g('{= convert(1, km, m)}'), c.makeMathResult('convert(1, km, m)').result, 'convert reads as the pill shows it');
+  assert.equal(g('{= convert(1, km, m)}'), '1,000');
+  assert.match(g('{= asdate(today)}'), /^\d{4}-\d\d-\d\d$/, 'a date, not epoch days');
+  assert.equal(g('{= not math}'), '?', 'a non-expression still degrades to ?');
+  // rollups read the host point, as renderMathPill does with cookieNode
+  const kid = c.mkNode('k'); kid.props = [{ key: 'cost', val: '4' }];
+  const parent = c.mkNode('p'); parent.children.push(kid);
+  assert.equal(c.evalMathLikePill('sum(cost) + 1', parent, {}), '5');
+  assert.equal(c.evalMathLikePill('sum(cost)', null, {}), '0');
+});
+
 test('runGrammar — invalid definition returns null', () => {
   assert.equal(c.runGrammar('not a rule line', 'origin', {}, {}), null);
 });
@@ -17905,6 +17925,38 @@ test('action: an action body stays LITERAL text — promoteBraceBodyIn never tok
   assert.ok(between(_src, 'function runActionPill', 'announce(').includes("tgt.rec.expr = val"), 'a var write rewrites the declaration expr');
   assert.ok(fnBody(_src, 'resolveStatTarget').includes('ancestorsOf(node)'), 'a stat resolves own→ancestor like a read');
 });
+// #1788 + #1789: the write door must target what the point READS. Two characters each declaring
+// hp, and a formatted own property the reader understands, used to send the write elsewhere.
+test('action: the stat an action writes is the one its point reads (#1788 positional var, #1789 formatted prop)', () => {
+  const setRoot = vm.runInContext('(r) => { root = r; buildIndex(root, null); resetDocCaches(); }', c._context);
+  const decl = (text, key, name, expr) => { const n = c.mkNode(text.replace('$', `[[var:${key}]]`)); n.vars = [{ key, name, expr }]; return n; };
+  const r = c.mkRoot();
+  const alice = decl('Alice $', 'va', 'hp', '10'), hit = c.mkNode('Hit {hp -= 1}'), bob = decl('Bob $', 'vb', 'hp', '12');
+  alice.children.push(hit); r.children.push(alice, bob);
+  const party = c.mkNode('Party'); party.props = [{ key: 'gold', val: '50' }];
+  const shop = c.mkNode('Shop {gold -= 5}'); shop.props = [{ key: 'gold', val: '1,200' }];
+  party.children.push(shop); r.children.push(party);
+  try {
+    setRoot(r);
+    const t = c.resolveStatTarget(hit, 'hp');
+    assert.equal(t?.rec, alice.vars[0], '#1788: the nearest declaration above the point, not the last in the document');
+    assert.equal(c.varMapAt(hit).hp, 10, 'what {hp} on that point shows');
+    const s = c.resolveStatTarget(shop, 'gold');
+    assert.equal(s?.node, shop, '#1789: a formatted own property is the stat, never the ancestor');
+    assert.equal(c.resolveStatTarget(c.mkNode('stray'), 'nope'), null, 'no such stat → null');
+  } finally { setRoot(c.mkRoot()); }
+  // the new value goes back in the property's own shape, so a typed 1,200 never turns into 1195
+  assert.equal(c.formatStatLike('1,200', 1195), '1,195');
+  assert.equal(c.formatStatLike('$5', 4), '$4');
+  assert.equal(c.formatStatLike('$1,000.50', -2000), '-$2,000');
+  assert.equal(c.formatStatLike('45%', 50), '50%');
+  assert.equal(c.formatStatLike('2:15', 3.25), '3:15', 'a duration stays h:mm');
+  assert.equal(c.formatStatLike('50', 49.5), '49.5', 'a plain value stays plain');
+  // the call site: the scope is the positional one every display pill on the point reads
+  const run = fnBody(_src, 'runActionPill');
+  assert.ok(run.includes('resolveNodeScope(node, ancestorsOf(node), varMapAt(node))'), 'reads with varMapAt, not collectVars');
+  assert.ok(run.includes("const val = tgt.kind === 'prop' ? formatStatLike(tgt.val, nv) : formatStatValue(nv);"), 'a prop write keeps its format');
+});
 
 // ── #645 secret/spoiler blocks: lock the parse regex (src pin, it is a const) ──
 test('#645 secret blocks: the >! spoiler line pattern + render/reveal wiring (src pins)', () => {
@@ -33695,8 +33747,10 @@ test('#1666 census: every property-number reader takes a duration, the write-bac
   for (const [fn, needle] of [['propScalar', 'readNumber(raw0)'], ['nodePropVars', 'readNumber(p.val)'],
                               ['inferPropType', 'readNumber(x)'], ['nudgeSumKey', 'readNumber(p.val)']])
     assert.ok(fnBody(NC, fn).includes(needle), `${fn} reads h:mm`);
-  // the measured negative: the stat adjuster WRITES the number back, which would replace a typed 2:15 with 2.25
-  assert.ok(!fnBody(NC, 'resolveStatTarget').includes('parseDuration'), 'a duration is deliberately not a stat');
+  // the stat adjuster WRITES the number back: #1789 reads it with the one reader and writes it back in its
+  // own shape (formatStatLike), so a typed 2:15 becomes 3:15, never 3.25, and is never skipped for an ancestor
+  assert.ok(fnBody(NC, 'resolveStatTarget').includes('readNumber(p.val)'), 'a stat property is what the reader reads');
+  assert.ok(fnBody(NC, 'formatStatLike').includes('formatDuration(n)'), 'a duration stat writes back as h:mm');
   // every display of a rollup pill's value goes through rollupFmt, so no surface shows 2.0833333 beside a 2:05
   const sites = nonEmpty([...NC.matchAll(/formatMathDisplay\((?:fresh|a\.result|v), (?:m\.expr|src), ([^)]*\)?)\)/g)].map(m => m[1]), 'rollup display sites');
   assert.deepEqual(sites.filter(a => !/^(rollupFmt\(|shown$)/.test(a)), [], 'every pill/export/Explain/query display inherits h:mm');

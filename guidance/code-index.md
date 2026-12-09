@@ -224,6 +224,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `actionRhsValue` — The right side of an action, as a number, rolling the GENERATIVE engine when it's there so
 - `actionNewValue` — The value an action pill writes: `current OP rhs`, with the right side resolved through
 - `formatStatValue` — A mutated stat should read cleanly: a whole result stays whole (14, not 14.0000000),
+- `formatStatLike` — #1789: a stat property's new value in the shape its old one was typed, the shapes readNumber reads
 
 ## depth nudges (#519): point-of-relevance discovery
 
@@ -1824,6 +1825,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `rollDiceTerm` — One roll of a single dice term → its total, or null if it doesn't parse.
 - `freezeDiceInExpr` — Substitute every dice term with its parenthesized rolled total; non-dice text (props, vars, sum(),
 - `diceMathRoll` — Freeze the dice in `expr` and evaluate it: a number, or null when it does not compute.
+- `evalMathLikePill` — #1790: a {= …} nested in a template evaluates the way the top-level pill does: rollups against the
 - `makeMathResult`
 
 ## uncertainty fields (B2)
@@ -2382,7 +2384,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `advanceClockAt`
 - `advanceClockOrdinal` — Advance the ORDINAL-th manual clock in node.text by dir. Shared by the pointer/keyboard
 - `clockAtOrdinal` — The {done,total} of the ORDINAL-th valid clock in text (manual or computed alike), or null.
-- `resolveStatTarget` — Where a stat NAME lives, so an action pill can write its new value back: a numeric property
+- `resolveStatTarget` — Where a stat NAME lives, so an action pill can write its new value back: the one the point READS.
 - `runActionPill` — Apply an action pill: read its {target OP rhs} from data-act-body, compute the new value in the
 - `openPropChip` — A property chip opens its editor: a date chip (due/start) → the Schedule
 - `revealCheckOffenders` — #1195: reveal the points a failing check flags. For a subtree-scoped check, zoom to the check's own
