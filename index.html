@@ -21600,6 +21600,13 @@ function builderOwnText(node) {
   const text = builderSpliceText(node), off = builderSpliceOffset(node, st.offset);
   return stripTriggerRun(text, off, (st.query || '').length).text;
 }
+// #1795: everything a point holds except its children, as one comparable string. exitEdit bumps the
+// generation only when this differs across the commit: typing already bumped it per keystroke, so a
+// point left unchanged is not an edit, and bumping anyway made every caret move to another point
+// rebuild every document cache (the unlinked-references walk among them). Pure.
+function ownStateSig(node) {
+  return JSON.stringify({ ...node, children: undefined });
+}
 function exitEdit(content, node) {
   // Record where the caret stood (unfolded coordinates) so a chrome excursion —
   // search / file menu / help — can restore it on Escape (armChromeReturn).
@@ -21612,6 +21619,7 @@ function exitEdit(content, node) {
     };
   }
   const prevText = content.dataset.prevText ?? '';
+  const sigBefore = ownStateSig(node);   // #1795: before the commit touches anything
   node.text = editableText(content);
   node.text = collapseTaskKeywordCollision(node.text);   // a retyped keyword replaces a task-marker continuation too (run first, see comment)
   node.text = collapseDoubledKeyword(node.text);   // #947: a retyped state keyword replaces the continuation's prefix, never stacks
@@ -21722,12 +21730,12 @@ function exitEdit(content, node) {
   const droppedHere = _suppressPruneOnFlush ? null : pruneArtifacts(node); // (skipped on a mid-insert flush — see _suppressPruneOnFlush)
   if (fnNodeId === node.id) updateFnPanel(node); // keep open panel in sync after a prune
   delete content.dataset.editing;
-  markDirty();
+  if (ownStateSig(node) !== sigBefore) markDirty();   // #1795: leaving an unchanged point is not an edit
   // #1357: this edit may have supplied a name that other points' braces were waiting on (a
   // property on this point, which its descendants inherit, or a doc variable). Gated on the NAMES
   // changing, so ordinary typing never pays for the sweep, and SCOPED to how far each kind of name
   // reaches: a doc variable document-wide, a property down its own subtree only. markDirty() above
-  // already bumped _varsVer, so collectVars() here is the post-edit map.
+  // already bumped _varsVer (or nothing changed), so collectVars() here is the post-edit map.
   const promotedPending =
       nameSetSignature(collectVars()) !== varsBefore ? retryPendingBraces(root)
     : nameSetSignature(nodePropVars(node)) !== propsBefore ? retryPendingBraces(node)
@@ -29488,31 +29496,51 @@ function unlinkedNameRegex(target) {
   return new RegExp(`(?<![a-zA-Z0-9])(?:${alt})(?![a-zA-Z0-9])`, 'i');
 }
 
-function collectUnlinkedRefs(targetId, rootNode) {
-  if (rootNode === undefined) rootNode = root;
-  let target = null;
-  (function find(n) {
-    if (target) return;
-    if (n.id === targetId) { target = n; return; }
-    for (const c of n.children || []) find(c);
+// doc-cache: unlinkedMatchTexts: every point (root included, tree order) with its matchable text:
+// DISPLAYED text only, markdown stripped, pills/{…} resolved to their shown values, link + footnote
+// tokens removed, so syntax never trips a false ref and a name living only inside an existing link
+// doesn't count. Rendering it is the whole cost of the scan, and the row focus listener runs the scan
+// on every caret move (#1795), so it is built once per generation.
+const unlinkedMatchTexts = makeDocCache('unlinkedMatchTexts', (rootNode) => {
+  const out = [];
+  (function walk(n) {
+    out.push({ node: n, text: displayText(n, { forMatch: true }) });
+    for (const c of n.children || []) walk(c);
   })(rootNode);
+  return out;
+});
+
+function collectUnlinkedRefs(targetId, rootNode) {
+  const index = unlinkedMatchTexts(rootNode);
+  const target = (index.find(e => e.node.id === targetId) || {}).node;
   if (!target) return [];
   const re = unlinkedNameRegex(target);
   if (!re) return [];
   const linkers = new Set(collectLinks(rootNode).backlinks[targetId] || []);
   const out = [];
-  (function walk(n) {
-    if (n.id !== targetId && !linkers.has(n.id)) {
-      // match against DISPLAYED text only: markdown stripped, pills/{…} resolved to
-      // their shown values, link + footnote tokens removed — so syntax never trips a
-      // false ref and a name living only inside an existing link doesn't count.
-      if (re.test(displayText(n, { forMatch: true }))) {
-        out.push({ id: n.id, title: displayText(n) || '(untitled)' });  // row label: legible (links resolved)
-      }
-    }
-    for (const c of n.children || []) walk(c);
-  })(rootNode);
+  for (const { node: n, text } of index)
+    if (n.id !== targetId && !linkers.has(n.id) && re.test(text))
+      out.push({ id: n.id, title: displayText(n) || '(untitled)' });  // row label: legible (links resolved)
   return out;
+}
+
+// The foreign twin of unlinkedMatchTexts, memoized on the folder generation like wsDocVars (#1795):
+// a scan that runs on every caret move must not render every other document's points each time.
+// varMap:{}: a foreign-doc node must NOT resolve its pills against the LIVE doc's vars (varMapAt
+// reads the current doc); name-matching only needs the prose, so pass an empty map. No generation
+// (a hand-built index) means no memo.
+let _wsUnlinkedMemo = new WeakMap();   // doc-cache: wsUnlinkedTexts (foreign docRoot -> { gen, list }; see DOC_CACHES)
+regDocCache('wsUnlinkedTexts', { reset: () => { _wsUnlinkedMemo = new WeakMap(); } });
+function wsUnlinkedTexts(docRoot, gen) {
+  const hit = gen != null && _wsUnlinkedMemo.get(docRoot);
+  if (hit && hit.gen === gen) return hit.list;
+  const list = [];
+  (function walk(n) {
+    list.push({ node: n, text: displayText(n, { forMatch: true, varMap: {} }) });
+    for (const c of n.children || []) walk(c);
+  })(docRoot);
+  if (gen != null) _wsUnlinkedMemo.set(docRoot, { gen, list });
+  return list;
 }
 
 // Cross-document unlinked references (backlog #3, view-only): the same name-scan as collectUnlinkedRefs
@@ -29534,14 +29562,9 @@ function collectCrossUnlinkedRefs(target, ownDocId, wsIndex) {
   for (const [docId, docRoot] of wsIndex.roots) {
     if (docId === ownDocId) continue;                                  // same-doc is collectUnlinkedRefs' job
     const docName = (wsIndex.nameByDocId && wsIndex.nameByDocId.get(docId)) || null;
-    (function walk(n) {
-      // varMap:{} — a foreign-doc node must NOT resolve its pills against the LIVE doc's vars
-      // (varMapAt reads the current doc); name-matching only needs the prose, so pass an empty map.
-      if (!already.has(docId + '#' + n.id) && re.test(displayText(n, { forMatch: true, varMap: {} }))) {
+    for (const { node: n, text } of wsUnlinkedTexts(docRoot, wsIndex.gen))
+      if (!already.has(docId + '#' + n.id) && re.test(text))
         out.push({ docId, docName, nodeId: n.id, title: displayText(n, { varMap: {}, homeDocId: docId }) || '(untitled)' });   // #1528: its links belong to ITS doc, like its vars
-      }
-      for (const c of n.children || []) walk(c);
-    })(docRoot);
   }
   out.sort((a, b) => (a.docName || '').localeCompare(b.docName || '') || a.title.localeCompare(b.title));
   return out;

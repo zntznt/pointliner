@@ -818,6 +818,9 @@
       "replace": "        out.push({ docId, docName, nodeId: n.id, title: displayText(n, { varMap: {} }) || '(untitled)' });",
       "kills": "every sink that reads a foreign title is anchored"
     },
+    {"id": "1795-exit-edit-always-bumps", "suite": "unit", "why": "#1795: an unchanged point left by the caret must not bump the generation, or every caret move rebuilds every document cache", "file": "index.html", "find": "  if (ownStateSig(node) !== sigBefore) markDirty();   // #1795: leaving an unchanged point is not an edit", "replace": "  markDirty();", "kills": "#1795 exitEdit bumps the generation only when the commit changed the point"},
+    {"id": "1795-unlinked-scan-uncached", "suite": "unit", "why": "#1795: the unlinked-references scan must read the per-generation texts, not render every point on each call", "file": "index.html", "find": "  const index = unlinkedMatchTexts(rootNode);", "replace": "  const index = unlinkedMatchTexts(rootNode === undefined ? root : rootNode);", "kills": "#1795 collectUnlinkedRefs: a warm generation renders no point again"},
+    {"id": "1795-cross-unlinked-uncached", "suite": "unit", "why": "#1795 sibling: the folder scan must reuse a foreign document's texts within one folder generation", "file": "index.html", "find": "  if (hit && hit.gen === gen) return hit.list;", "replace": "  if (false) return hit.list;", "kills": "#1795 collectCrossUnlinkedRefs: one folder generation renders each foreign point once"},
     {
       "id": "cross-pill-caption-unanchored",
       "suite": "unit",

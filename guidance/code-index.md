@@ -1244,6 +1244,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `_pendingFullRender` — Set when a STRUCTURAL change happens mid-edit (e.g. link-and-create adds a new
 - `_editStampCarry` — #1596: the text a point's edit is judged against once the command browser has taken focus from it
 - `builderOwnText` — #1596: the point's text without the trigger run the open command browser holds, or null when the
+- `ownStateSig` — #1795: everything a point holds except its children, as one comparable string. exitEdit bumps the
 - `exitEdit`
 - `isComputedNode` — #801 (UXP-194): repaint visible points whose DISPLAY depends on
 - `repaintComputedDependents`
@@ -1688,7 +1689,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `UNLINKED_MIN_LEN` — Minimum title length for unlinked-reference matching (1-2 char titles would match too broadly).
 - `matchableNodeNames` — Pure: list points that mention any of targetId's names (canonical title OR an
 - `unlinkedNameRegex` — The shared name-matcher behind BOTH the same-doc and cross-doc unlinked-reference scans: build a
+- `unlinkedMatchTexts` — doc-cache: unlinkedMatchTexts: every point (root included, tree order) with its matchable text:
 - `collectUnlinkedRefs`
+- `_wsUnlinkedMemo` — The foreign twin of unlinkedMatchTexts, memoized on the folder generation like wsDocVars (#1795):
+- `wsUnlinkedTexts`
 - `collectCrossUnlinkedRefs` — Cross-document unlinked references (backlog #3, view-only): the same name-scan as collectUnlinkedRefs
 - `linkifyMention` — Pure: replace the first outside-token occurrence of title in text with [[#targetId|]].
 - `grammarKey`
