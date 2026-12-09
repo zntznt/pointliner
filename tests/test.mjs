@@ -28705,7 +28705,7 @@ test('#1420 an undo moves CONTENT, and leaves identity, permission and preferenc
   const rs = fnBody(_src, 'restoreSnapshot');
   assert.ok(/for \(const k of SNAPSHOT_PRESERVE\) if \(k in root\) keep\[k\] = root\[k\];/.test(rs),
     'read from the LIVE root, before it is replaced');
-  assert.ok(rs.indexOf('keep[k] = root[k]') < rs.indexOf('root = JSON.parse(snap.root)'),
+  assert.ok(rs.indexOf('keep[k] = root[k]') < rs.indexOf('root = unpackTree(snap.pieces)'),
     'and read BEFORE the assignment, or it would capture the snapshot it is meant to override');
   assert.ok(/Object\.assign\(root, keep\);/.test(rs), 'then put back over the restored root');
   // the three are chosen, not swept: each has a reason no other field has.
@@ -42387,6 +42387,62 @@ test('#1639 restoreSnapshot leaves no removed point in nodeById', () => {
   assert.equal(r.after, null, 'and is gone from nodeById after it');
   assert.equal(r.parent, undefined, 'and from parentMap');
   assert.equal(r.kept, 'kept', 'while the surviving point still resolves');
+});
+
+// #1796: a structural snapshot was the whole tree as one string, so at 50k points ONE entry filled the
+// 24 MB budget and every earlier step was evicted, silently. Snapshots are now per-point pieces that
+// share every unchanged point with the previous snapshot.
+test('#1796 packTree/unpackTree round-trip the tree exactly, key order included', () => {
+  const t = { id: 'r', text: '', children: [
+    { id: 'a', text: 'A', children: [{ id: 'a1', text: 'deep', props: [{ k: 'children', v: 2 }], children: [] }], collapsed: true },
+    { id: 'b', text: 'no children key' },
+    { id: 'c', text: 'C', children: [] },
+  ], docId: 'd1' };
+  const p = c.packTree(t, null);
+  assert.equal(p.pieces.length, 5, 'one piece per point, root included');
+  assert.equal(JSON.stringify(c.unpackTree(p.pieces)), JSON.stringify(t));
+});
+
+test('#1796 an unchanged point reuses the previous snapshot\'s piece and is not counted again', () => {
+  const t = { id: 'r', text: '', children: [{ id: 'a', text: 'A', children: [] }, { id: 'b', text: 'B', children: [] }] };
+  const first = c.packTree(t, null);
+  t.children[1].text = 'B edited';
+  const second = c.packTree(t, first.byId);
+  assert.equal(second.pieces[1], first.pieces[1], 'the untouched point is the same piece');
+  assert.equal(second.pieces[0], first.pieces[0], 'and so is its parent, whose child count held');
+  assert.equal(second.size, second.pieces[2].length + 3 * 8, 'only the changed point costs bytes, plus a pointer per point');
+});
+
+test('#1796 ten structural steps at 50k points all stay undoable', () => {
+  const r = vm.runInContext(`(() => {
+    root = mkRoot(); root.children = [];
+    for (let i = 0; i < 50000; i++) root.children.push({ id: 'u' + i, text: 'point ' + i + ' with some prose in it', type: 'bullet', children: [] });
+    buildIndex(root, null); undoStack.length = 0; redoStack.length = 0;
+    for (let k = 0; k < 10; k++) { pushUndo(); root.children.splice(5, 0, { id: 'e' + k, text: '', children: [] }); }
+    const depth = undoStack.length;
+    while (undoStack.length) { const e = undoStack.pop(); redoStack.push(snapshot()); restoreSnapshot(e); }   // applyEntry's snapshot arm, minus render
+    const out = { depth, after: root.children.length };
+    undoStack.length = 0; redoStack.length = 0; root = mkRoot(); buildIndex(root, null); resetDocCaches();
+    return out;
+  })()`, c._context);
+  assert.equal(r.depth, 10, 'every step is still on the stack');
+  assert.equal(r.after, 50000, 'and undoing them all removes every inserted point');
+});
+
+test('#1796 Ctrl+Z and Ctrl+Shift+Z on an empty history say so', () => {
+  const r = vm.runInContext(`(() => {
+    const said = [], real = flashHint;
+    flashHint = m => said.push(m);
+    try { undoStack.length = 0; redoStack.length = 0; undo(); redo(); } finally { flashHint = real; }
+    return said.join(' | ');
+  })()`, c._context);
+  assert.equal(r, 'Nothing more to undo | Nothing more to redo');
+});
+
+test('#1796 snapshot and restore go through the shared-piece pack', () => {
+  assert.match(fnBody(_src, 'snapshot'), /packTree\(root, _undoPieces\)/);
+  assert.match(fnBody(_src, 'snapshot'), /_undoPieces = p\.byId;/);
+  assert.match(fnBody(_src, 'restoreSnapshot'), /root = unpackTree\(snap\.pieces\);/);
 });
 
 // #1589: these declarations had no reader (eslint no-unused-vars) and were deleted. A declaration

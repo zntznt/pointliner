@@ -255,6 +255,33 @@ test('lazy render context: Enter keeps focus and typing survives structural undo
   await pg.close();
 });
 
+// #1796, driven with real keys at the size the review measured: one whole-tree snapshot per Enter let
+// a single entry fill the budget at 50k points, so 10 Ctrl+Z left 9 Enters in place, and the presses
+// past the end said nothing.
+test('#1796 at 50k points, Ctrl+Z walks back typing and ten Enters, then says there is nothing more', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    commitActiveEdit(); document.activeElement?.blur(); root = mkRoot();
+    for (let i = 0; i < 50000; i++) root.children.push(mkNode('point ' + i));
+    buildIndex(root, null); resetDocCaches(); undoStack = []; redoStack = []; render();
+  });
+  await pg.locator('.node-content[data-id]').first().click();
+  await pg.keyboard.press('End');
+  await pg.keyboard.type(' edited');
+  for (let i = 0; i < 10; i++) await pg.keyboard.press('Enter');
+  await waitFn(pg, () => root.children.length === 50010, null, 20000);
+  for (let i = 0; i < 11; i++) await pg.keyboard.press('Control+z');
+  const undone = await pg.evaluate(() => ({ count: root.children.length, first: root.children[0].text }));
+  assert.deepEqual(undone, { count: 50000, first: 'point 0' }, 'every Enter and the typing are undone');
+  await pg.keyboard.press('Control+z');
+  await waitFn(pg, () => document.getElementById('a11y-live').textContent === 'Nothing more to undo');
+  const hint = await pg.evaluate(() => document.getElementById('flash-hint')?.textContent);
+  await pg.evaluate(() => clearTimeout(autosaveTimer));
+  assert.equal(hint, 'Nothing more to undo', 'the press past the end is visible, not silent');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 test('render benchmark: the paired driver measures real rows and verifies structural recovery', { skip: skip() }, async () => {
   const { runRenderBenchmark } = await import('../tools/render-benchmark.mjs');
   const result = await runRenderBenchmark({ sizes: [200], samples: 2, editTrials: 1, computedSize: 50, log: () => {} });
