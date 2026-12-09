@@ -11436,6 +11436,44 @@ test('#1802 storage: an autosave that cannot write says so, full and blocked ali
   }
 });
 
+// #1802: folder-access loss was only ever simulated by calling degradeWorkspace() directly. Here the
+// bound folder really goes away and a real edit's autosave has to find out: the folder binding
+// drops, the error banner says so once, the Reconnect door appears, and the edit is still kept.
+test('#1802 a folder that disappears under a real edit degrades to Reconnect and keeps the edit', { skip: skip() }, async t => {
+  const origin = swOrigin();
+  const url = await origin.listen();        // hosted: file:// has no OPFS to stand in for the folder
+  t.after(() => origin.close());
+  const pg = await fresh(url);
+  await pg.evaluate(async () => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('lost', { create: true });
+    const doc = mkRoot(); doc.docId = 'doc-lost'; doc.children.push(mkNode('On disk'));
+    await safeWriteOpml(dir, 'a.opml', toOpml(doc));
+    const handle = await dir.getFileHandle('a.opml');
+    adoptDoc(doc, { fileName: 'a.opml', fileHandle: handle, workspaceFile: handle });
+    workspaceDir = dir; await anchorWorkspaceFile(); renderWorkspaceAffordance(); render();
+    await (await navigator.storage.getDirectory()).removeEntry('lost', { recursive: true });   // the folder goes away
+  });
+  assert.equal(await pg.evaluate(() => !!workspaceFile), true, 'precondition: the document is folder-backed');
+  await pg.locator('.node-content[data-id]').first().click();
+  await pg.keyboard.press('End');
+  await pg.keyboard.type(' and an edit');
+  await waitFn(pg, () => workspaceFile === null);
+  const got = await pg.evaluate(() => ({
+    banner: document.getElementById('storage-warn').classList.contains('on') ? document.getElementById('storage-warn').textContent : '',
+    soft: document.getElementById('storage-warn').classList.contains('soft'),
+    door: document.getElementById('workspace-label').textContent,
+    pending: !!pendingDir,
+    text: (commitActiveEdit(), root.children[0].text),
+  }));
+  assert.match(got.banner, /Lost access to the folder\. Reconnect, or use Save as to keep your work\./, 'the loss is announced');
+  assert.equal(got.soft, false, 'as an error, not a caution');
+  assert.equal(got.pending, true, 'the folder is remembered for a reconnect');
+  assert.match(got.door, /Reconnect/, 'the folder door now offers Reconnect');
+  assert.equal(got.text, 'On disk and an edit', 'the edit is kept in memory');
+  await slotHas(pg, 'On disk and an edit');   // and in the browser slot, the copy that survives a reload
+  assert.deepEqual(pageErrors, []);
+});
+
 // #1802: a document saved before the footnote store carries its footnotes on each point. The OPFS
 // boot restore is the load path only applyAutosaveData covers (the boot-time lift runs before it, on
 // the Examples doc), so a legacy autosave restored from OPFS must arrive with its footnotes lifted
