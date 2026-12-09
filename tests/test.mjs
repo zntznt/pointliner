@@ -1625,6 +1625,16 @@ test('#1512 the outline acts on arrows and Delete only when it owns the keyboard
   assert.equal(asks.length, 2, `both branches ask and nothing else does; found ${asks.length}`);
 });
 
+// #1793: a base grid is an island INSIDE #outline, so containment alone said the outline owned a
+// cell's keys: Shift+ArrowDown twice in a cell selected 3 points and Backspace deleted the base.
+// The driven proof is in tests/browser.mjs; this pins the rule and its ORDER (before containment).
+test('#1793 an interactive grid inside the outline owns its own keys', () => {
+  const owns = between(_src, 'const outlineOwnsKeys = ()', '  };');
+  const grid = owns.indexOf("if (a.closest('[role=grid]')) return false;");
+  assert.ok(grid > 0, 'a focused element inside any role=grid is not the outline\'s');
+  assert.ok(grid < owns.indexOf("closest('#outline, #node-sel-bar')"), 'and the grid test runs before the #outline containment that would claim it');
+});
+
 // ─── #1511: a legend row that documents syntax is not a filter chip ───────────────────────────
 // wireSearchExamples stamped role=button, roving tabindex and "Add <token> to the search" onto
 // EVERY kbd in the legend. Five trailing rows document AUTHORING syntax -- {query:}, {count:},

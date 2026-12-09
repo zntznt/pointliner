@@ -1291,9 +1291,18 @@
       "suite": "unit",
       "why": "type is the wrong predicate: one Tab apart in one dialog, its INPUT was inert and the BUTTON beside it cut the document",
       "file": "index.html",
-      "find": "    const a = document.activeElement;\n    if (!a || a === document.body) return true;              // the row-cursor state\n    return !!a.closest('#outline, #node-sel-bar');           // the outline and its own selection chrome",
+      "find": "    const a = document.activeElement;\n    if (!a || a === document.body) return true;              // the row-cursor state\n    // An interactive grid (a base, a Table view, a calendar) is an island INSIDE #outline: its cells\n    // own their arrows and Backspace, so the row cursor must not move or select behind them. (#1793)\n    if (a.closest('[role=grid]')) return false;\n    return !!a.closest('#outline, #node-sel-bar');           // the outline and its own selection chrome",
       "replace": "    const a = document.activeElement;\n    return !(a && a.tagName === 'INPUT');",
       "kills": "the outline acts on arrows and Delete only when it owns the keyboard"
+    },
+    {
+      "id": "1793-grid-keys-leak-to-outline",
+      "suite": "unit",
+      "why": "#1793: without the grid island, Shift+ArrowDown in a base cell selects points and Backspace deletes the base",
+      "file": "index.html",
+      "find": "    if (a.closest('[role=grid]')) return false;\n",
+      "replace": "",
+      "kills": "#1793 an interactive grid inside the outline owns its own keys"
     },
     {
       "id": "ownership-gate-ignores-open-layers",

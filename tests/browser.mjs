@@ -1994,6 +1994,34 @@ test('#1468 arrowing inside a base lands in the cell above and keeps what you ty
   assert.match(after, /\b99\b/, 'and be the value you typed');
 });
 
+// #1793: a base grid is an island inside #outline. Its cells own their keys, so the outline's row
+// cursor, Shift+Arrow range select and bulk delete must not also act on them. Measured on main:
+// Shift+ArrowDown twice in a cell selected 3 points and Backspace deleted the base with its neighbours.
+test('#1793 keys pressed in a base cell do not drive the outline behind it', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    root.children = [mkNode('Inventory'), mkNode('After'), mkNode('Third')]; buildIndex(root); markDirty(); render();
+    createBaseAt(root.children[0].id, 3, 3);
+  });
+  await pg.waitForTimeout(500);
+  const ids = await pg.evaluate(() => root.children.map(n => n.id));
+  const inGrid = () => pg.evaluate(() => !!document.activeElement.closest('[role=grid]'));
+  assert.ok(await inGrid(), 'focus starts inside the base grid');
+
+  const cursor = await pg.evaluate(() => selFocusId);
+  await pg.keyboard.press('ArrowDown'); await pg.waitForTimeout(200);
+  assert.ok(await inGrid(), 'ArrowDown moves within the grid');
+  assert.equal(await pg.evaluate(() => selFocusId), cursor, 'and leaves the outline row cursor where it was');
+
+  for (let i = 0; i < 2; i++) { await pg.keyboard.press('Shift+ArrowDown'); await pg.waitForTimeout(200); }
+  assert.equal(await pg.evaluate(() => selectedIds.size), 0, 'Shift+ArrowDown in a cell selects no points');
+
+  await pg.keyboard.press('Backspace'); await pg.waitForTimeout(300);
+  assert.deepEqual(await pg.evaluate(() => root.children.map(n => n.id)), ids, 'Backspace in a cell deletes no points');
+  assert.ok(await inGrid(), 'and focus stays in the grid');
+  assert.deepEqual(pageErrors, []);
+});
+
 // 24. #1469 — the same column, two commands in one menu, two answers. Calculate → Sum read the
 //     Cost column as 10+3+99+100 = 212; Sort → Ascending read it as words and ordered 10, 100,
 //     3, 99. A pure test can prove the comparator; only a driven one proves that the MENU the
