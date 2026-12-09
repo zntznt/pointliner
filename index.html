@@ -27759,8 +27759,10 @@ function resolveBrace(body, ctx) {
   const alts = splitTopLevel(body, '|');
   if (alts.length > 1) return expandTemplate(pickWeightedAlt(alts.map(parseAlt), ctx.vars).template, ctx);
   if (body[0] === '=') {
-    const r = evalMath(body.slice(1), ctx.vars);
-    return r === null ? '?' : formatMathResult(r);
+    // inner braces first ({= {2d6} + 1}), then the same pipeline as the top-level pill (#1790)
+    const expr = body.includes('{') ? expandTemplate(body.slice(1), ctx) : body.slice(1);
+    const r = evalMathLikePill(expr, cookieNode || null, ctx.vars);
+    return r === null ? '?' : r;
   }
   // {{a}d{b}} / {2d{sides}} — a die whose count/faces come from a {…}. Resolve the embedded braces to
   // numbers first (live vars / a calculation), THEN roll the resulting dice expression. Before the plain
@@ -32043,6 +32045,14 @@ function freezeDiceInExpr(expr) {
 function diceMathRoll(expr, vars) {
   const v = evalMath(expandAggExpr(freezeDiceInExpr(expr), null), vars);
   return v !== null && Number.isFinite(v) ? v : null;
+}
+// #1790: a {= …} nested in a template evaluates the way the top-level pill does: rollups against the
+// host point, then (only when that fails) the dice frozen, in makeMathResult's order so simulate(N, 2d6, …)
+// keeps its dice argument. Returns the pill's display text, or null when it does not compute.
+function evalMathLikePill(expr, node, vars) {
+  let v = evalMath(expandAggExpr(expr, node, vars), vars);
+  if (v === null && mathHasDice(expr)) v = evalMath(expandAggExpr(freezeDiceInExpr(expr), node, vars), vars);
+  return v === null ? null : formatMathDisplay(v, expr);
 }
 function makeMathResult(expr, scope = null) {
   // A dice-bearing math expr that evalMath cannot parse ({= 1d6+2}) is a GENERATIVE math pill: freeze

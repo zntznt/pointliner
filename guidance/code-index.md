@@ -1825,6 +1825,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `rollDiceTerm` — One roll of a single dice term → its total, or null if it doesn't parse.
 - `freezeDiceInExpr` — Substitute every dice term with its parenthesized rolled total; non-dice text (props, vars, sum(),
 - `diceMathRoll` — Freeze the dice in `expr` and evaluate it: a number, or null when it does not compute.
+- `evalMathLikePill` — #1790: a {= …} nested in a template evaluates the way the top-level pill does: rollups against the
 - `makeMathResult`
 
 ## uncertainty fields (B2)
