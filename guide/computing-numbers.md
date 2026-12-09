@@ -396,6 +396,11 @@ The argument (`cost`, `score`) is a **property key**, not a value. To use it:
 1. Give each child point a property (bullet menu → **Add property**), e.g. `cost: 12`.
 2. On the parent, write `{= sum(cost)}`.
 
+Already wrote the list as plain lines, like `Rent 1200`, `Food 300`, `Bus pass 60`? Every line ends in
+a number, so the parent shows a **+ Total** door. Click it, name the column (it suggests `amount`),
+and each point keeps its number as that property while the parent gains the `{= sum(…)}`. One undo
+puts the plain lines back.
+
 By default a roll-up counts the **direct children**. Add a scope to reach deeper:
 
 ```

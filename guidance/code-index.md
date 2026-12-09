@@ -2665,6 +2665,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `SHAPE_SKIP_KEYS` — Keys that are never a USER COLUMN, so they can neither become one nor make a row look like data.
 - `dataPropKeys`
 - `inferRowShape` — inferRowShape(siblings, states?) → { sharedTags:[...], props:[{key,type}], todo } | null. A tag/prop is
+- `bareNumberRows` — #1797: the spreadsheet user's first list, "Rent 1200 / Food 300 / Bus pass 60". Each line ends in a
+- `bareTotalKey` — The column name that door proposes: the key an existing sum(KEY) on the parent already asks for
+- `totalBareRows` — The door's one write: each row becomes `label {prop KEY: N}`, and the parent gains {= sum(KEY)}
 - `tableViewListFor` — Which list a point's menu offers to show as a table view: the point's own list (it is the heading),
 - `listTableSpec` — table-view-proposal.md slice 1: the columns a list's "+ Table view" shows (Name, then each property
 - `buildRow` — buildRow(shape, values, textValue) → the bullet text a filled form produces, in the authored order the

@@ -32960,7 +32960,10 @@ function renderMathPill(key, m, opts = {}) {
     // the generic "check the property name," so a numbers person is not left retyping their own totals.
     const tip = childrenComputePillsNotProp(cookieNode, emptyProp)
       ? `The points below compute their values with pills, but a rollup adds up stored ${emptyProp} properties, not pill results. Store the value as ${emptyProp}: a number on each, or declare a variable`
-      : `No ${emptyProp} below this point. Move the pill onto the parent, or check the property name.${widen}`;
+      // #1797: plain numbers at the end of the lines are not a property yet; the door converts them.
+      : bareNumberRows(cookieNode && cookieNode.children)
+      ? `The points below end in plain numbers, not ${emptyProp} properties. Click + Total on this point to store each number as ${emptyProp}.`
+      : `No ${emptyProp} below this point. Give each point below a ${emptyProp}, like {prop ${emptyProp}: 1200}, or move the pill onto the parent, or check the property name.${widen}`;
     return `<span class="math-roll math-empty" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}"`
       + ` aria-label="Math ${escQ(m.expr)}: nothing matched. ${escQ(tip)}">`
       + `<span class="math-ico"><i class="fa-solid fa-calculator"></i></span>`
@@ -46929,6 +46932,40 @@ function inferRowShape(siblings, states) {
   if (!sharedTags.length && !props.length && !todo) return null;
   return { sharedTags, props, todo };
 }
+// #1797: the spreadsheet user's first list, "Rent 1200 / Food 300 / Bus pass 60". Each line ends in a
+// plain number, a column the engine cannot read until it is a property, so inferRowShape sees nothing.
+// Every non-blank row (2+) must be a label then a number readNumber accepts, with no property or pill
+// yet: a half-converted list belongs to the shape doors. Pure; [{ node, label, num }] or null.
+function bareNumberRows(siblings) {
+  const rows = (siblings || []).filter(n => n && String(n.text || '').trim());
+  if (rows.length < 2) return null;
+  const out = [];
+  for (const n of rows) {
+    const m = /^(.*\S)\s+(\S+)$/.exec(n.text.trim());
+    if (!m || dataPropKeys(n).length || n.text.includes('[[') || readNumber(m[2]) === null) return null;
+    out.push({ node: n, label: m[1].replace(/\s*:$/, ''), num: m[2] });
+  }
+  return out;
+}
+// The column name that door proposes: the key an existing sum(KEY) on the parent already asks for
+// (it matches nothing yet, the rows have no properties), else "amount". Pure.
+function bareTotalKey(node) {
+  for (const m of (node && node.math) || []) {
+    const k = /\bsum\(\s*([A-Za-z_]\w*)\s*\)/i.exec(String(m.expr || ''));
+    if (k) return k[1];
+  }
+  return 'amount';
+}
+// The door's one write: each row becomes `label {prop KEY: N}`, and the parent gains {= sum(KEY)}
+// unless it already sums KEY. Shorthand only, the caller promotes. Pure; false for a bad key or list.
+function totalBareRows(node, key) {
+  const rows = bareNumberRows(node && node.children);
+  if (!rows || !/^[A-Za-z_]\w*$/.test(String(key || ''))) return false;
+  for (const r of rows) r.node.text = r.label + ' {prop ' + key + ': ' + r.num + '}';
+  const sums = (node.math || []).some(m => new RegExp('\\bsum\\(\\s*' + key + '\\s*\\)', 'i').test(String(m.expr || '')));
+  if (!sums) node.text = node.text.replace(/\s+$/, '') + ' {= sum(' + key + ')}';
+  return true;
+}
 // Which list a point's menu offers to show as a table view: the point's own list (it is the heading),
 // else the list it sits in (it is a row), the way /addrow works from either. {list, cols} or null. Pure.
 function tableViewListFor(node, parent, states) {
@@ -47214,7 +47251,9 @@ function maybeAddRowAffordance(node, row, opts = {}) {
   // A plain-BULLET parent (the section container users actually make) earns the doors too, but only
   // when its rows form a real NUMBER column (gated below); this cheap pre-filter skips the shape walk for an
   // ordinary prose outline (no propertied/computed child), so a normal outline never sprouts a door. (#1330)
-  if (!isHeading && !node.children.some(c => (c.props || []).length || (c.math || []).length)) return;
+  // #1797: a list of "label number" lines is the other way in: it has no property yet, only numbers.
+  const bare = bareNumberRows(node.children);
+  if (!isHeading && !bare && !node.children.some(c => (c.props || []).length || (c.math || []).length)) return;
   const template = richestStructuredSibling(node.children);            // structured rows (pages) → stamp a scaffold
   const shape = template ? null : inferRowShape(node.children, knownStates(root));  // flat rows → the values form
   // The "two number systems" nudge (#1317). If the rows carry a MATH PILL but no numeric property
@@ -47222,14 +47261,14 @@ function maybeAddRowAffordance(node, row, opts = {}) {
   // its result and rolls up. Fires once; only when every row has a math pill and none has a number column.
   if (!template && (!shape || !shape.props.some(p => p.type === 'number')) && node.children.every(c => (c.math || []).length))
     fireNudge('formula-prop', 'Tip: to total a column of computed values, write each line as a property, {prop cost: 60 * 3.50}, and a + Total door appears.');
-  if (!template && !shape) return;                                     // no usable shape either way → no door
+  if (!template && !shape && !bare) return;                            // no usable shape either way → no door
   const numKeys = (shape ? shape.props : []).filter(p => p.type === 'number').map(p => p.key);
   // A heading earns the doors on ANY shape (a tag-only / to-do list still gets the + Add helper); a
   // plain bullet earns them only when there is a NUMBER column to total, so a tagged/checkbox outline stays
   // door-free unless the user deliberately made it a heading. (A structured-template list stays heading-only
   // too: template stamping is the #1240 heading behavior.) (#1330)
-  if (!isHeading && !numKeys.length) return;
-  const noun = rowNoun(node, shape || { sharedTags: rowContentTags(template.text) });
+  if (!isHeading && !numKeys.length && (template || shape)) return;   // #1797: a bare-number list passes
+  const noun = rowNoun(node, shape || { sharedTags: template ? rowContentTags(template.text) : [] });
   // One affordance builder so the caret-invariant guards (mousedown preventDefault+stopPropagation, a
   // keyboard path alongside) live in ONE place for the + Add and + Total doors alike. (#1278)
   const mkAff = (label, aria, onClick) => {
@@ -47245,6 +47284,26 @@ function maybeAddRowAffordance(node, row, opts = {}) {
     b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } });
     row.appendChild(b);
   };
+  const writes = fn => opts.noWrite ? () => flashHint('The top of a document has no line to show this on. Indent these points under a heading first.') : fn;
+  // #1797: plain numbers, no column yet. The one door names the column, then converts and totals.
+  if (!template && !shape) {
+    mkAff('+ Total', 'Name the numbers in this list and total them', writes(() => openInsertDialog({
+      icon: { fa: 'fa-solid fa-calculator', fb: '∑' },
+      title: 'Total these numbers',
+      submitLabel: 'Total',
+      fields: [{ key: 'key', label: 'Column name (each point keeps its number under this name)', value: bareTotalKey(node), required: true }],
+      validate: v => /^[A-Za-z_]\w*$/.test(String(v.key || '').trim()),
+      onSubmit: v => {
+        const key = String(v.key).trim();
+        pushUndo();                      // the whole conversion is one undo step
+        if (!totalBareRows(node, key)) return;
+        promoteLoadedShorthand(node);    // every {prop}/{= sum} it wrote becomes a live pill
+        buildIndex(root, null); markDirty(); render();
+        flashHint('Totalling ' + key);
+      },
+    })));
+    return;
+  }
   const onAdd = template ? () => { if (stampScaffold(node, template)) flashHint('Added to ' + noun); }
                          : () => openAddRowForm(node.id);
   mkAff('+ Add', 'Add to ' + noun, onAdd);
@@ -47255,8 +47314,7 @@ function maybeAddRowAffordance(node, row, opts = {}) {
   fireNudge('addrow-affordance', 'Tip: the + Add on a section grows the list without typing tags or braces');
   // Every door below WRITES onto `node` (#1658) (a sum, a check, a variance). Where its text is never
   // rendered (the document root) the result would be invisible, so the door stays (P2) but refuses
-  // with the way out instead of a "Totalling" toast over nothing (P4).
-  const writes = fn => opts.noWrite ? () => flashHint('The top of a document has no line to show this on. Indent these points under a heading first.') : fn;
+  // with the way out instead of a "Totalling" toast over nothing (P4). (writes is defined above.)
   // "Add up a column here" (#1281): when the flat rows carry a number property, a
   // point-and-click door totals that column with a child-scoped {= sum(KEY)} (correct on THIS heading, no
   // scope recall, no braces typed). One number column -> "+ Total"; several -> one door each. Skip a
