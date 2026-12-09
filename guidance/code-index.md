@@ -2594,7 +2594,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `forcedTheme`
 - `themeStyle`
 - `accentStyle`
-- `ACCENT_PRESETS`
+- `ACCENT_PRESETS` — #1794: the accent is also TEXT (dice totals, results, values), so every hex clears 4.5:1 on every surface it sits on (tests/test.mjs)
 - `accentId`
 - `hexToRgb`
 - `applyAccentCSS`
