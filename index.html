@@ -37397,6 +37397,7 @@ let workspaceIndex = null; // CF-1: the in-memory cross-doc link/backlink index 
 let _wsIndexGen = 0;       // §5.1: the cross-doc generation — monotonic, bumped on every successful index (re)build; every cross-doc memo (wsDocVars, future folder reducers) keys on workspaceIndex.gen, the _varsVer twin for the folder.
 let _wsWriting = null;     // The file and promise of the current version check + atomic write + re-anchor.
 let _wsWarned = false;     // one lost-access warning per event — never re-nag per tick (reset on reconnect/disconnect/swap)
+let _wsLostAnchor = null;  // #1786: the anchor at the moment folder access was lost, read once by the reconnect
 let _wsKnownModified = 0;  // sync-safety: lastModified of the workspace file as we last READ or WROTE it. The pre-write staleness check compares disk vs this; anchored on every load (anchorWorkspaceFile) and after every successful write (post-write getFile().lastModified, NOT wall-clock, so our own writes never read as external).
 let _wsKnownSize = 0;      // sync-safety #840: byte size (File.size) captured with the SAME getFile() as _wsKnownModified, everywhere the anchor is set. The second fingerprint: an external write landing in the same mtime bucket (FAT/exFAT 2s granularity, second-truncating or mtime-preserving sync tools) is caught by its size differing. 0 = never anchored (size-unknown → mtime-only verdict).
 let _wsSelfWriting = false;// sync-safety: true across our own atomic write+move, so the FileSystemObserver / refocus detector ignores the change WE just made (else it'd flag our own save as external and loop).
@@ -37640,6 +37641,19 @@ function bootPrefersFile({ diskModified, knownFileMod, localSavedAt }) {
 function sameSavedOpml(a, b) {
   const body = s => String(s).replace(/<dateModified>[^<]*<\/dateModified>/, '');
   return body(a) === body(b);
+}
+// Pure (#1785): did the file win over a copy of the SAME document that holds something the file
+// lacks? The browser slot records the mtime from BEFORE the folder write it triggered, so after any
+// edit the file reads as newer at boot; only different content is a real divergence worth a restore
+// point and an "updated elsewhere" notice.
+function bootCopyDiverged({ knownFileMod, localId, fileId, localOpml, fileOpml }) {
+  return Number(knownFileMod) > 0 && !!localId && localId === fileId && !sameSavedOpml(localOpml, fileOpml);
+}
+// Pure (#1786): the file mtime to compare against on reopen. A reconnect after lost access has the
+// anchor this session last wrote, newer than a browser slot that may have stopped updating (a doc
+// past the localStorage ceiling); it applies only to the same file and document it was taken from.
+function reopenKnownFileMod({ lost, name, docId, slotMod }) {
+  return lost && lost.mod > 0 && lost.name === name && lost.docId && lost.docId === docId ? lost.mod : slotMod;
 }
 
 // Pure: the temp filename for an atomic write. We write here, then move() over the
@@ -38057,7 +38071,8 @@ async function reopenWorkspaceDoc(dir, name) {
   // cross-device clock skew can invert that into keeping a stale local copy over a newer file.
   // Fall back to the legacy wall-clock compare only when no mtime was recorded (a pre-#746
   // autosave, or a doc that never had a folder file), so upgrading never demotes a newer edit.
-  const knownFileMod = lastAutosaveFileModified();
+  const lost = _wsLostAnchor; _wsLostAnchor = null;
+  const knownFileMod = reopenKnownFileMod({ lost, name, docId: root && root.docId, slotMod: lastAutosaveFileModified() });
   const fileIsAuthoritative = bootPrefersFile({ diskModified: file.lastModified, knownFileMod, localSavedAt: lastAutosaveSavedAt() });
   let localPayload = null; try { localPayload = localStorage.getItem(AUTOSAVE_KEY); } catch (_) {}
   const localId = root?.docId || null;   // the in-memory doc's identity, captured before any adopt
@@ -38099,10 +38114,14 @@ async function reopenWorkspaceDoc(dir, name) {
     // #845: the losing copy ALWAYS gets a flash — a failed stash (localStorage full, the likeliest
     // case on a large doc) is exactly when silence would hide an unrecoverable loss, so the
     // failure variant says so honestly instead of gating the whole hint on success.
-    const sameDocDiverged = knownFileMod > 0 && localId && fileRoot.docId && localId === fileRoot.docId;
+    // #1786: stash the copy in memory, not the slot: past the localStorage ceiling the slot stopped
+    // updating, and on a reconnect the edits made while the folder was unreachable live only here.
+    const livePayload = capturePayloadOf(root);
+    const sameDocDiverged = bootCopyDiverged({ knownFileMod, localId, fileId: fileRoot.docId,
+      localOpml: root ? withFoldedActive(() => toOpml(root)) : '', fileOpml: toOpml(fileRoot) });
     adoptDoc(fileRoot, { fileName: name, fileHandle: fh, workspaceFile: fh, restoreFocusId: restoreFocusId && fileRoot.docId && restoreFocusId.docId === fileRoot.docId ? restoreFocusId.focusedId : null });
     if (sameDocDiverged) {
-      const stashed = await stashPayloadAsPrev(localPayload, localId);
+      const stashed = await stashPayloadAsPrev(livePayload || localPayload, localId);
       flashHint(stashed
         ? '“' + displayName(name) + '” was updated elsewhere, so the disk version was loaded. Your local copy: File menu, Restore earlier version.'
         : '“' + displayName(name) + '” was updated elsewhere, so the disk version was loaded. Your local copy could not be kept as a restore point; storage may be full.');
@@ -38510,6 +38529,7 @@ async function disconnectWorkspace() {
 // and warn once. Called from both the auto-write path and the manual Save path so they
 // behave identically on access loss.
 function degradeWorkspace(msg) {
+  if (workspaceFile) _wsLostAnchor = { name: fileName, docId: root && root.docId, mod: _wsKnownModified };   // #1786: stopWorkspaceWatch zeroes it; reconnect needs it
   if (fileHandle === workspaceFile) fileHandle = null;   // Save must not retry an unreadable folder target as an unchecked standalone write.
   workspaceFile = null; workspaceIndex = null;   // CF-1: lost folder access -> drop the cross-doc index
   stopWorkspaceWatch();                          // sync-safety: nothing to watch once degraded
@@ -50483,9 +50503,12 @@ if (hasWorkspace) (async function reopenStoredWorkspace() {
       // path here (#729/#845). Capture BEFORE the adopt; stash AFTER, rekeyed to the doc now on screen
       // so File → Restore earlier version surfaces it (the newFile/reopenWorkspaceDoc unknownIdentity
       // precedent). docIsBlank, not `dirty`: a pristine first-run canvas has nothing to lose.
-      const firstRunTyped = !docIsBlank(root) ? capturePayloadOf(root) : null;
+      // #1785: only a first-run canvas holds "text you just started"; a returning user's restored
+      // document is the folder doc itself, which reopenWorkspaceDoc already reconciled.
+      const typedId = root && root.docId;
+      const firstRunTyped = !_restoredFromAutosave && !docIsBlank(root) ? capturePayloadOf(root) : null;
       workspaceDir = dir; await reopenWorkspaceDoc(dir, name);
-      if (firstRunTyped) {
+      if (firstRunTyped && typedId !== root.docId) {
         const rekeyed = rekeyPayloadDocId(firstRunTyped, root.docId);   // root.docId is now the folder doc's
         const stashed = rekeyed && await stashPayloadAsPrev(rekeyed, root.docId);
         flashHint(stashed
