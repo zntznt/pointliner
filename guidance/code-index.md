@@ -2164,6 +2164,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `_wsIndexGen`
 - `_wsWriting`
 - `_wsWarned`
+- `_wsLostAnchor`
 - `_wsKnownModified`
 - `_wsKnownSize`
 - `_wsSelfWriting`
@@ -2197,6 +2198,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `reconcileAction` — Folder sync (Dropbox/iCloud/Drive on the workspace folder) can change a doc's
 - `bootPrefersFile` — #746 pure decision: at boot, is the on-disk file the authoritative copy (vs the local
 - `sameSavedOpml` — Pure: do two toOpml() outputs hold the same document? Ignores <dateModified>, stamped fresh on
+- `bootCopyDiverged` — Pure (#1785): did the file win over a copy of the SAME document that holds something the file
+- `reopenKnownFileMod` — Pure (#1786): the file mtime to compare against on reopen. A reconnect after lost access has the
 - `_wsTmpSeq` — Pure: the temp filename for an atomic write. We write here, then move() over the
 - `tmpWriteName`
 
