@@ -4895,6 +4895,15 @@ function actionNewValue(act, node, scope) {
 function formatStatValue(n) {
   return String(+Number(n).toPrecision(10));
 }
+// #1789: a stat property's new value in the shape its old one was typed, the shapes readNumber reads
+// (#1733): h:mm stays h:mm, a currency sign, thousands grouping and a trailing % carry over. Pure.
+function formatStatLike(raw, n) {
+  const s = String(raw ?? '').trim();
+  if (parseDuration(s) !== null) return formatDuration(n);
+  const v = formatStatValue(n), neg = v.startsWith('-'), cur = (/^[-+]?([$€£¥])/.exec(s) || [])[1] || '';
+  const abs = /\d,\d{3}/.test(s) ? (neg ? v.slice(1) : v).replace(/^\d+/, d => d.replace(/\B(?=(\d{3})+$)/g, ',')) : (neg ? v.slice(1) : v);
+  return (neg ? '-' : '') + cur + abs + (/%$/.test(s) ? '%' : '');
+}
 // ── depth nudges (#519): point-of-relevance discovery ────────────────────────
 // The pure PREDICATE half — decides IF a nudge is warranted, given plain data. The
 // firing side (verbosity gate, once-only persistence, flashHint) lives in fireNudge.
@@ -40747,20 +40756,25 @@ function clockAtOrdinal(text, ordinal) {
   return out;
 }
 
-// Where a stat NAME lives, so an action pill can write its new value back: a numeric property
-// on this point or its NEAREST ancestor that carries one (the same own→ancestor precedence a
-// {= name} read uses), else the LAST document-order declaration of a variable by that name.
-// Returns {kind:'prop', node} | {kind:'var', rec} | null (no such stat → the caller flashes why).
+// Where a stat NAME lives, so an action pill can write its new value back: the one the point READS.
+// A numeric property (readNumber, #1733, as nodePropVars reads it: #1789) on this point or its NEAREST
+// ancestor that carries one (the own→ancestor precedence of a {= name} read), else the nearest
+// declaration at or above the point in document order, varMapAt's positional rule (#767, #1788).
+// Returns {kind:'prop', node, val} | {kind:'var', rec} | null (no such stat → the caller flashes why).
 function resolveStatTarget(node, name) {
   const key = String(name || '').toLowerCase();
   for (const n of [node, ...ancestorsOf(node)]) {
     const p = (n.props || []).find(p => (p.key || '').trim().toLowerCase() === key);
-    if (p && Number.isFinite(+p.val) && String(p.val).trim() !== '') return { kind: 'prop', node: n };
+    if (p && readNumber(p.val) !== null) return { kind: 'prop', node: n, val: p.val };
   }
-  let rec = null;   // last declaration wins, matching collectVars' document-order last-wins
+  let rec = null, done = false;   // token order within a point, as collectNodeDecls reads it
   (function walk(n) {
-    for (const r of (n.vars || [])) if ((r.name || '').toLowerCase() === key && r.expr !== undefined) rec = r;
-    for (const c of n.children) walk(c);
+    for (const m of String(n.text || '').matchAll(/\[\[var:([a-z0-9]+)\]\]/gi)) {
+      const r = (n.vars || []).find(v => v.key === m[1]);
+      if (r?.expr && (r.name || '').toLowerCase() === key) rec = r;
+    }
+    if (n === node) { done = true; return; }
+    for (const c of n.children || []) { walk(c); if (done) return; }
   })(root);
   return rec ? { kind: 'var', rec } : null;
 }
@@ -40778,12 +40792,12 @@ function runActionPill(span) {
   if (!node) return;
   const act = parseActionPill(span.dataset.actBody || '');
   if (!act) return;
-  const scope = resolveNodeScope(node, ancestorsOf(node), collectVars());
+  const scope = resolveNodeScope(node, ancestorsOf(node), varMapAt(node));   // #1788: the map its pills read
   const tgt = resolveStatTarget(node, act.target);
   if (!tgt) { flashHint(`No stat named ${act.target} to change here. Give this point (or one above it) a ${act.target} property, or declare {${act.target} := 0}.`); return; }
   const nv = actionNewValue(act, node, scope);
   if (nv === null) { flashError(`Could not apply ${act.target} ${act.op} ${act.rhs}. Check the values it uses are numbers.`); return; }
-  const val = formatStatValue(nv);
+  const val = tgt.kind === 'prop' ? formatStatLike(tgt.val, nv) : formatStatValue(nv);   // #1789: in the prop's own shape
   pushUndo();
   if (tgt.kind === 'prop') setProp(tgt.node, act.target, val);
   else { tgt.rec.expr = val; tgt.rec.kind = undefined; tgt.rec.rolled = undefined; tgt.rec.versus = undefined; tgt.rec.faces = undefined; }
