@@ -22713,7 +22713,7 @@ function copySelection() {
   const tops = getTopLevelSelected();
   if (!tops.length) return;
   const text = serializeNodesToText(tops);
-  nodeClipboard = { nodes: tops.map(n => structuredClone(n)), text };   // #1617: the text, so a paste can tell it is these points
+  nodeClipboard = { nodes: tops.map(n => structuredClone(n)), text, footnotes: root.footnotes };   // #1617: the text, so a paste can tell it is these points; #1787: the store the markers point at
   const count = tops.reduce((n, t) => n + countPoints(t), 0);
   // #1585: "Copied N points" only once the system clipboard has them. On a refused write the
   // points are still held for an in-app paste, and the failure says so.
@@ -22730,7 +22730,7 @@ function cutSelection() {
   const tops = getTopLevelSelected();
   if (!tops.length) return;
   const text = serializeNodesToText(tops);
-  nodeClipboard = { nodes: tops.map(n => structuredClone(n)), text };   // #1617: as copySelection
+  nodeClipboard = { nodes: tops.map(n => structuredClone(n)), text, footnotes: root.footnotes };   // #1617, #1787: as copySelection
   const count = tops.reduce((n, t) => n + countPoints(t), 0);
   const wrote = writeClipboard(text);                         // started inside the gesture
   deleteSelected('Cut');                                      // says "Cut N points. ⌘+Z to undo"
@@ -22834,6 +22834,11 @@ function pasteFromNodeClipboard(atId, from = 'row') {
   if (!plan) return;
   pushUndo();
   const newNodes = nodeClipboard.nodes.map(n => deepCloneNodeNewIds(n));
+  // #1787: copied in another document, so its notes come along (same store = same document, a no-op).
+  if (nodeClipboard.footnotes !== root.footnotes) {
+    if (!Array.isArray(root.footnotes)) root.footnotes = [];
+    carryFootnotes(newNodes, nodeClipboard.footnotes, root.footnotes, fnId);
+  }
   parent.children.splice(plan.index, plan.remove, ...newNodes).forEach(deregisterSubtree);
   buildIndex(root, null);
   markDirty();
@@ -40877,6 +40882,24 @@ function migrateFootnotesToStore(subtree, store) {
   })(subtree);
 }
 
+// #1787: points that move between documents (Import points, a paste from another document) bring
+// the store entries their [^id] markers point at. `from` is the store they left. An id `store`
+// lacks joins with its text; one it holds with the same text is the same note; one it holds with
+// other text is a different note, so it re-mints and the markers follow, never re-pointing either.
+function carryFootnotes(subtrees, from, store, mint) {
+  const src = new Map((from || []).map(f => [f.id, String(f.text || '')]));
+  const remap = new Map();
+  const each = fn => subtrees.forEach(function walk(n) { fn(n); (n.children || []).forEach(walk); });
+  each(n => getFnRefs(n.text).forEach(id => {
+    if (!src.has(id) || remap.has(id)) return;
+    const text = src.get(id), have = store.find(f => f.id === id);
+    const nid = !have || String(have.text || '') === text ? id : mint();
+    if (!have || nid !== id) store.push({ id: nid, text });
+    remap.set(id, nid);
+  }));
+  each(n => { for (const [id, nid] of remap) if (id !== nid) n.text = String(n.text).split(`[^${id}]`).join(`[^${nid}]`); });
+}
+
 // Doc-level load hook: lift every point's legacy per-node footnotes into the root store. Skips the
 // root itself (its .footnotes IS the store, not a legacy per-node array). Idempotent — runs after
 // migrateNodePrefixes at each load site; a new-format doc has nothing to lift.
@@ -49970,7 +49993,7 @@ function maybeShowFirstRun() {
 // root. `opts.announce` surfaces a malformed/empty message — ON for user input (Import), OFF for the
 // trusted embedded starters (a bad embedded starter must no-op silently, never toast).
 function appendOpmlSubtrees(opml, label, opts = {}) {
-  let tops;
+  let tops, srcFootnotes = [];
   if (opts.trees) {
     // Pre-parsed point trees (a Markdown import), skipping the OPML round-trip so legacy
     // per-node footnotes survive to be lifted below (toOpml does not emit them). (#1265)
@@ -49980,6 +50003,7 @@ function appendOpmlSubtrees(opml, label, opts = {}) {
     try { parsed = fromOpml(opml); }
     catch (_) { if (opts.announce) flashError('That does not look like a Pointliner .opml file.'); return false; }
     tops = (parsed && parsed.children) || [];
+    srcFootnotes = (parsed && parsed.footnotes) || [];   // #1787: the file's head store
   }
   const pick = opts.all ? tops : tops.slice(0, 1);
   if (!pick.length) { if (opts.announce) flashHint('No points found to import.'); return false; }
@@ -50005,6 +50029,7 @@ function appendOpmlSubtrees(opml, label, opts = {}) {
   // footnote set (and never collide with an existing [^1]).
   if (!Array.isArray(root.footnotes)) root.footnotes = [];
   for (const cl of clones) migrateFootnotesToStore(cl, root.footnotes);
+  carryFootnotes(clones, srcFootnotes, root.footnotes, fnId);   // #1787
   buildIndex(root, null);
   markDirty();
   render();

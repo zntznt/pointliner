@@ -226,7 +226,7 @@ export function loadCores() {
     'recipeToNodes', 'recipeSelRange',   // #1267: snippet/pattern palette (PATTERN_RECIPES data is parsed from _src in the pins); where a recipe's first value sits
     'relTimeShort', 'saveStatusLabel',   // #1268: single-file reassurance (save-status chip)
     'fnIsWritten', 'getFnRefs', 'stripUnwrittenFnRefs', 'countUnwrittenFnRefs',   // UXP-237: unwritten footnotes leave the exports
-    'footnoteOrder', 'migrateNodeFootnotes', 'migrateFootnotesToStore', 'renumberFnMarkers', 'fnId',   // Phase A: doc-level footnote store (numbering, migration, export renumber)
+    'footnoteOrder', 'migrateNodeFootnotes', 'migrateFootnotesToStore', 'carryFootnotes', 'renumberFnMarkers', 'fnId',   // Phase A: doc-level footnote store (numbering, migration, export renumber)
     'footnoteReport',   // Phase B: the Footnotes manager model (numbered rows + orphans)
     // #1111: markdown keeps the link layer; plain text cannot, so it reports. `exportedNote` is the
     // UXP-237 message builder, which was never added here — so the sentence CI shows a user has

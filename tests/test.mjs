@@ -16955,6 +16955,30 @@ test('Phase A migrateFootnotesToStore: lifts across every depth using the real i
   assert.deepEqual(store.map(f => f.text).sort(), ['child', 'top']);
 });
 
+test('#1787 carryFootnotes: moved points bring their notes; a clash re-mints, a match is shared', () => {
+  let n = 0; const mint = () => 'M' + (++n);
+  const from = [{ id: 'fabc', text: 'Smith 2020, p. 4' }, { id: 'ives', text: 'Ives 2019' },
+    { id: 'same', text: 'shared' }, { id: 'unused', text: 'not referenced' }];
+  const store = [{ id: 'ives', text: 'Another Ives' }, { id: 'same', text: 'shared' }];
+  const tree = { text: 'claim [^fabc] and [^ives]', children: [{ text: 'deep [^ives] [^same] [^ghost]', children: [] }] };
+  c.carryFootnotes([tree], from, store, mint);
+  assert.equal(JSON.stringify(store), JSON.stringify([{ id: 'ives', text: 'Another Ives' }, { id: 'same', text: 'shared' },
+    { id: 'fabc', text: 'Smith 2020, p. 4' }, { id: 'M1', text: 'Ives 2019' }]),
+    'a missing id joins with its text, a clash re-mints once, a matching note and an unreferenced one add nothing');
+  assert.equal(tree.text, 'claim [^fabc] and [^M1]', 'the clashing marker follows its new id');
+  assert.equal(tree.children[0].text, 'deep [^M1] [^same] [^ghost]', 'at every depth; an id the source never held is left alone');
+  const again = { text: 'x [^fabc]' };
+  c.carryFootnotes([again], from, store, mint);
+  assert.equal(store.length, 4, 'carrying the same note twice into the same store adds nothing');
+  // Both doors call it, with the store the points left.
+  assert.match(fnBody(_src, 'appendOpmlSubtrees'), /srcFootnotes = \(parsed && parsed\.footnotes\) \|\| \[\];[^]*carryFootnotes\(clones, srcFootnotes, root\.footnotes, fnId\);/,
+    'Import points carries the file head store');
+  assert.match(fnBody(_src, 'pasteFromNodeClipboard'), /if \(nodeClipboard\.footnotes !== root\.footnotes\) \{[^}]*carryFootnotes\(newNodes, nodeClipboard\.footnotes, root\.footnotes, fnId\);/,
+    'a paste from another document carries the copied store');
+  for (const f of ['copySelection', 'cutSelection'])
+    assert.match(fnBody(_src, f), /nodeClipboard = \{ nodes: [^\n]*, footnotes: root\.footnotes \};/, `${f} holds the store`);
+});
+
 test('Phase A renumberFnMarkers: [^id] -> [^number] via the order map; unknown ids untouched', () => {
   const order = new Map([['abc', 1], ['xyz', 2]]);
   assert.equal(c.renumberFnMarkers('see[^abc] and[^xyz]', order), 'see[^1] and[^2]');
@@ -21041,7 +21065,7 @@ test('#1585 census: every clipboard write goes through writeClipboard, and every
 // refused write said out loud with the two ways back.
 test('#1585 cut holds the points before it removes them, and a refused write says how to get them back', () => {
   const cut = fnBody(_src, 'cutSelection');
-  const held = nonEmptyIdx(cut, 'nodeClipboard = { nodes: tops.map(n => structuredClone(n)), text };');
+  const held = nonEmptyIdx(cut, 'nodeClipboard = { nodes: tops.map(n => structuredClone(n)), text, footnotes: root.footnotes };');
   const wrote = nonEmptyIdx(cut, 'writeClipboard(text)');
   const removed = nonEmptyIdx(cut, "deleteSelected('Cut')");
   assert.ok(held < removed, 'the in-app copy exists before a single point is removed');
@@ -21055,7 +21079,7 @@ test('#1585 cut holds the points before it removes them, and a refused write say
   for (const [fn, write] of [['copySelection', 'copyTextToClipboard(text, '], ['cutSelection', 'writeClipboard(text)']]) {
     const body = fnBody(_src, fn);
     const made = nonEmptyIdx(body, 'const text = serializeNodesToText(tops);');
-    assert.ok(made < nonEmptyIdx(body, 'nodeClipboard = { nodes: tops.map(n => structuredClone(n)), text };'), `${fn}: holds the text it made`);
+    assert.ok(made < nonEmptyIdx(body, 'nodeClipboard = { nodes: tops.map(n => structuredClone(n)), text, footnotes: root.footnotes };'), `${fn}: holds the text it made`);
     assert.ok(made < nonEmptyIdx(body, write), `${fn}: and writes that same text`);
     assert.equal(body.split('serializeNodesToText(').length, 2, `${fn}: the text is made once, so what is held and what is written cannot differ`);
   }

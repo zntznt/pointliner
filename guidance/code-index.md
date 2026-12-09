@@ -2391,6 +2391,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `newFootnote` — Create a footnote in the doc store and return its stable id (the key to put in a [^id] marker).
 - `migrateNodeFootnotes` — Lift a node's legacy per-node footnotes into the doc-level store, remapping [^key] -> [^id] in the
 - `migrateFootnotesToStore` — Walk `subtree` (INCLUDING its root) migrating every node's legacy footnotes into `store`. Used at
+- `carryFootnotes` — #1787: points that move between documents (Import points, a paste from another document) bring
 - `migrateDocFootnotes` — Doc-level load hook: lift every point's legacy per-node footnotes into the root store. Skips the
 - `footnoteOrder` — doc-cache: footnoteOrder — document-order footnote numbering. Walk points in render order; each
 - `footnoteReport` — Phase B: the Footnotes manager model (pure). Every store entry with its document-order number (null
