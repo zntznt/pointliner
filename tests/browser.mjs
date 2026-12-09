@@ -304,6 +304,48 @@ test('the atom: typing {2d6} produces a live pill showing a number', { skip: ski
   await pg.close();
 });
 
+// #1794: a pill's result is painted in the accent, so every accent preset the picker offers must
+// read at 4.5:1 on the pill it sits in, in both themes. Seven light presets shipped at ~2.5:1. The
+// unit guard measures the palette tokens; this measures what Chromium actually painted.
+test('#1794 every accent preset paints pill results at 4.5:1 on their own pill, in both themes', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => showExamplesDoc());
+  await pg.waitForTimeout(500);
+  const r = await pg.evaluate(() => {
+    // the pills animate their background, so a just-flipped theme still reads the old tint: measure
+    // the settled paint, not the first frame of the transition
+    const still = document.createElement('style');
+    still.textContent = '*{transition:none!important}';
+    document.head.appendChild(still);
+    // Chromium serializes color-mix() as oklab(); a 1px canvas turns any CSS colour into sRGB bytes
+    const cx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const rgba = s => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = s; cx.fillRect(0, 0, 1, 1); return [...cx.getImageData(0, 0, 1, 1).data]; };
+    const lum = c => c.slice(0, 3).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })
+      .reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const backdrop = el => { for (; el; el = el.parentElement) { const bg = rgba(getComputedStyle(el).backgroundColor);
+      if (bg[3] === 255) return bg; } return [255, 255, 255]; };
+    const KINDS = ['.math-result', '.dice-total', '.var-val'];
+    const failures = [], seen = {};
+    for (const theme of ['light', 'dark']) for (const p of ACCENT_PRESETS) {
+      forcedTheme = theme; accentId = p.id; applyTheme();
+      for (const sel of KINDS) for (const el of document.querySelectorAll('#outline ' + sel)) {
+        const cr = ratio(rgba(getComputedStyle(el).color), backdrop(el));
+        seen[sel] = (seen[sel] || 0) + 1;
+        if (cr < 4.5) failures.push(`${theme} ${p.id} ${sel} ${cr.toFixed(2)}:1`);
+      }
+    }
+    return { failures: [...new Set(failures)], seen, presets: ACCENT_PRESETS.length };
+  });
+  assert.equal(r.presets, 9, 'the picker offers nine presets');
+  // a guard that measured nothing must not pass (#1133): every result kind was on screen
+  for (const sel of ['.math-result', '.dice-total', '.var-val'])
+    assert.ok(r.seen[sel] > 0, `precondition: the examples document renders a ${sel}`);
+  assert.deepEqual(r.failures, [], 'accent text below 4.5:1 on its pill');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 test('G1: a modifier typed before the die rolls, and a declaration with dice inside math feeds its reader', { skip: skip() }, async () => {
   const pg = await fresh();
   await blankWithCaret(pg);
