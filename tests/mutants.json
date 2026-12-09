@@ -19,6 +19,7 @@
   "mutants": [
     {"id": "1788-action-scope-doc-wide", "suite": "unit", "why": "#1788: an action pill computed from the document-wide map while its point reads the positional one", "file": "index.html", "find": "  const scope = resolveNodeScope(node, ancestorsOf(node), varMapAt(node));   // #1788: the map its pills read", "replace": "  const scope = resolveNodeScope(node, ancestorsOf(node), collectVars());", "kills": "the stat an action writes is the one its point reads"},
     {"id": "1789-action-prop-plain-only", "suite": "unit", "why": "#1789: a formatted numeric property skipped for the ancestor's", "file": "index.html", "find": "    if (p && readNumber(p.val) !== null) return { kind: 'prop', node: n, val: p.val };", "replace": "    if (p && Number.isFinite(+p.val)) return { kind: 'prop', node: n, val: p.val };", "kills": "the stat an action writes is the one its point reads"},
+    {"id": "1798-nested-glue-template-raw", "suite": "unit", "why": "#1798: the census's value half is a negative check (not a marker, not the raw body); without the glue-template arm {a|b}{c|d} nested echoes its source and the census must see it", "file": "index.html", "find": "  if (templateParts(body, ctx.rules, ctx.vars)) return expandTemplate(body, ctx);   // #1798: {a|b}{c|d} glue template\n", "replace": "", "kills": "#1798 census"},
     {
       "id": "browser-shard-off-by-one",
       "suite": "unit",

@@ -9232,6 +9232,12 @@ function versusVerdict(vs) {
            marginLabel: 'won by ' + Math.abs(diff), leftWin, rightWin };
 }
 
+// #1798: the one line a contest reads as in text, frozen or nested in a rule ("8 vs 7 · beat by 1"). Pure.
+function versusText(vs) {
+  const verdict = versusVerdict(vs);
+  return `${vs.leftTotal} vs ${vs.rightTotal} · ${verdict ? verdict.marginLabel : ''}`.trim();
+}
+
 // Build a fresh roll record from raw user input; null if the formula is invalid.
 function makeDiceRoll(input) {
   const vars = collectVars();
@@ -27584,6 +27590,19 @@ function resolveBrace(body, ctx) {
   if (isQuotedLiteral(body)) {
     return expandTemplate(body.slice(1, -1), ctx);   // the inside, quotes stripped (nested {…} still interpolate)
   }
+  // #1798: classifyBraceBody's order. `=` is math before anything splits it ({= 1 | 2} is a broken sum,
+  // not a pick), and a declaration is top-level only: a config write has no meaning inside an expansion,
+  // so it reads as a visible marker instead of being shredded ({x := a | b}) or sniffed as {roll:}.
+  if (body[0] === '=') {
+    // inner braces first ({= {2d6} + 1}), then the same pipeline as the top-level pill (#1790)
+    const expr = body.includes('{') ? expandTemplate(body.slice(1), ctx) : body.slice(1);
+    const r = evalMathLikePill(expr, cookieNode || null, ctx.vars);
+    return r === null ? '?' : r;
+  }
+  if (parseVarDecl(body)) return `{${body}?}`;
+  // a bare contest reads as its frozen text: both totals and the verdict
+  const vsp = parseVersus(body);
+  if (vsp && versusValid(vsp.left, vsp.right, ctx.vars)) return versusText(rollVersus(vsp.left, vsp.right, ctx.vars));
   // {roll: <search-query>} — pick a random point matching the query, DOCUMENT-wide, exactly like
   // its siblings `{query:}` and `{count:}`. The generative reader of the LIVE outline: it rolls on
   // your actual points, not literal typed text. Keyword-sniffed first (before condParts) so a
@@ -27756,14 +27775,11 @@ function resolveBrace(body, ctx) {
   // could not read, instead of a silent coin flip between "COND: THEN" and "ELSE" (P1: one
   // meaning everywhere). Placed immediately before the alternation split, its only competitor.
   if (condAttempt(body)) return `{${splitCondTop(body, ':')[0].trim()}?}`;
+  // #1591/#1798: a keyword the arms above did not take (meter, prop, seq, rule, date, a family name, an
+  // action) is top-level only or an attempt, as classifyBraceBody says, so never a pick of its fragments
+  if (keywordCommitted(body) || familyNameAttempt(body) || dateDeclParts(body) || parseActionPill(body)) return `{${body}?}`;
   const alts = splitTopLevel(body, '|');
   if (alts.length > 1) return expandTemplate(pickWeightedAlt(alts.map(parseAlt), ctx.vars).template, ctx);
-  if (body[0] === '=') {
-    // inner braces first ({= {2d6} + 1}), then the same pipeline as the top-level pill (#1790)
-    const expr = body.includes('{') ? expandTemplate(body.slice(1), ctx) : body.slice(1);
-    const r = evalMathLikePill(expr, cookieNode || null, ctx.vars);
-    return r === null ? '?' : r;
-  }
   // {{a}d{b}} / {2d{sides}} — a die whose count/faces come from a {…}. Resolve the embedded braces to
   // numbers first (live vars / a calculation), THEN roll the resulting dice expression. Before the plain
   // dice arm, whose sniff cannot see through braces. Params re-resolve each roll (a live pool size).
@@ -27781,6 +27797,7 @@ function resolveBrace(body, ctx) {
     if (ctx.vars && Object.prototype.hasOwnProperty.call(ctx.vars, low)) return formatVarValue(ctx.vars[low]);
     return `{${body}?}`;
   }
+  if (templateParts(body, ctx.rules, ctx.vars)) return expandTemplate(body, ctx);   // #1798: {a|b}{c|d} glue template
   return body;
 }
 
@@ -39057,8 +39074,7 @@ function frozenTokenText(type, key, node, varMap, rootNode = root, proseExport =
   // writes this string into the live document.
 
   if (rec.versus) {
-    const v = rec.versus, verdict = versusVerdict(v);
-    const body = `${v.leftTotal} vs ${v.rightTotal} · ${verdict ? verdict.marginLabel : ''}`.trim();
+    const body = versusText(rec.versus);
     return (rec.name && !prose) ? `${rec.name} = ${body}` : body;
   }
   // #1657: positional, as the pill. A reference reads the vars at its token; a declaration reads its point's map

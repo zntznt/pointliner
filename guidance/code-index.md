@@ -519,6 +519,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `rollVersus` — Roll one contest: resolve each side (a roll collapses to a pip sum or success count; a fixed side is
 - `versusPov` — G7: which side of a one-fixed contest is the READER's: the fixed side, when it is a bare name of
 - `versusVerdict` — #1243/#1571: the verdict a contest reads out, from its stored record alone. Pure -- no DOM, no
+- `versusText` — #1798: the one line a contest reads as in text, frozen or nested in a rule ("8 vs 7 · beat by 1"). Pure.
 - `makeDiceRoll` — Build a fresh roll record from raw user input; null if the formula is invalid.
 - `diceBreakdownHTML` — Inline HTML for the formula breakdown — handles exploding, keep/drop, Fate, and
 - `diceTotalStr` — Displayed total for a dice record — success pools show "N succ", Fate shows a
