@@ -8166,9 +8166,9 @@ function safeUrl(u, allowDataImage) {
 // reader's IP + activity to the host. Local/relative/data:/blob: references never touch the network.
 // #1792: decided on what the browser RESOLVES, not the spelling: after the URL parser drops controls and
 // spaces, a leading pair of / or \ is protocol-relative (a web host from a hosted copy), any scheme but
-// data/blob/file is remote even without slashes (https:host keeps the host from file://), and so is a
-// file: URL naming a host (a network share). A one-letter "scheme" is a drive letter, left local.
-function isRemoteUrl(u) { return /^(?:[\/\\]{2}|(?!(?:data|blob|file):)[a-z][a-z0-9+.-]+:|file:[\/\\]{2}[^\/\\])/i.test(String(u || '').replace(/[\u0000-\u0020]+/g, '')); }
+// data/blob/file is remote even without slashes (https:host keeps the host from file://), and so is any
+// file: URL but file:///path or file:path (two or 4+ slashes name a host, a network share on Windows). A one-letter "scheme" is a drive letter, left local.
+function isRemoteUrl(u) { return /^(?:[\/\\]{2}|(?!(?:data|blob|file):)[a-z][a-z0-9+.-]+:|file:(?![\/\\]{3}[^\/\\]|[\/\\]?[^\/\\]))/i.test(String(u || '').replace(/[\u0000-\u0020]+/g, '')); }
 // #1327: does this reference clearly point at an image? A data:image, or a URL/path (has a scheme or a
 // slash — so a bare "cat.jpg" of prose is NOT hijacked) that ends in a known image extension, query/hash
 // tolerated. Used to turn a pasted or dropped image address into a rendered ![](…).

@@ -5007,9 +5007,10 @@ test('#1325 web-image opt-in cores: isRemoteUrl / urlHost / the blocked placehol
   // #1792: remoteness is what the BROWSER resolves, not the spelling. Each of these reaches a web host
   // (protocol-relative from a hosted copy; a special scheme with no slashes keeps the host from file://).
   for (const r of ['//pr-rel.example/a.png', '\\\\bs.example/b.png', '/\\mix.example/c.png', 'https:noslash.example/a.png',
-    'HTTP:/one.example/a.png', ' \t//ws.example/a.png', '\x01//ctl.example/a.png', 'ftp://f.example/a.png', 'file://smb-host/share/a.png'])
+    'HTTP:/one.example/a.png', ' \t//ws.example/a.png', '\x01//ctl.example/a.png', 'ftp://f.example/a.png', 'file://smb-host/share/a.png',
+    'file:////smb-host/share/a.png', 'file:\\\\\\\\smb-host\\share\\a.png'])
     assert.equal(c.isRemoteUrl(r), true, `${JSON.stringify(r)} reaches the network, so it is remote`);
-  for (const l of ['photos/build.jpg', '/pics/a.png', './a.png', '../a.png', 'blob:https://x.com/1', 'file:///C:/p.png', 'C:\\pics\\a.png', ''])
+  for (const l of ['photos/build.jpg', '/pics/a.png', './a.png', '../a.png', 'blob:https://x.com/1', 'file:///C:/p.png', 'file:/Users/me/p.png', 'file:p.png', 'C:\\pics\\a.png', ''])
     assert.equal(c.isRemoteUrl(l), false, `${JSON.stringify(l)} never leaves the device or origin`);
   assert.equal(c.urlHost('https://example.com/pics/a.png'), 'example.com');
   // #1792: the consent copy names the host the browser would actually contact, for every remote spelling
@@ -21799,7 +21800,7 @@ test('fnBody stops at its own closing brace: no body swallows a top-level functi
   // …and the specific shape that caused it, kept as a named case so the fix is legible. fnBody
   // returns the BLOCK (from the opening brace), so the whole of this one-liner is 56 characters.
   const one = fnBody(_src, 'isRemoteUrl');
-  assert.equal(one, "{ return /^(?:[\\/\\\\]{2}|(?!(?:data|blob|file):)[a-z][a-z0-9+.-]+:|file:[\\/\\\\]{2}[^\\/\\\\])/i.test(String(u || '').replace(/[\\u0000-\\u0020]+/g, '')); }",
+  assert.equal(one, "{ return /^(?:[\\/\\\\]{2}|(?!(?:data|blob|file):)[a-z][a-z0-9+.-]+:|file:(?![\\/\\\\]{3}[^\\/\\\\]|[\\/\\\\]?[^\\/\\\\]))/i.test(String(u || '').replace(/[\\u0000-\\u0020]+/g, '')); }",
     'a one-line function opening with a regex must come back as exactly its own block');
 });
 
