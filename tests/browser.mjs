@@ -11206,6 +11206,62 @@ test('url-append: ?append= survives the OPFS boot reconcile, is capped, and one 
   } finally { await ctx.close(); await origin.close(); }
 });
 
+test('url-append: a capture on a first-run install closes the Welcome chooser and survives a reload (#1791)', { skip: skip() }, async () => {
+  if (!browser) assert.fail(launchErr || 'no browser was launched');
+  const origin = swOrigin();
+  const url = await origin.listen();
+  const ctx = await browser.newContext({ serviceWorkers: 'block' });
+  const CAP = 'Shared page: shared body';
+  try {
+    // Raw boot, NOT bootIn: bootIn dismisses the chooser itself, which is how this loss stayed hidden.
+    const pg = await ctx.newPage();
+    const errs = []; pg.on('pageerror', e => errs.push(String(e).split('\n')[0]));
+    await pg.goto(url + '?title=Shared%20page&append=shared%20body');
+    await waitFn(pg, t => root.children.some(n => n.text === t), CAP);
+    assert.equal(await pg.evaluate(() => _welcomeOpen), false, 'the capture ends the first-run chooser, as a pick does');
+    await slotHas(pg, CAP);
+    await pg.reload();
+    await waitFn(pg, () => typeof _opfsReconciled !== 'undefined' && _opfsReconciled === true);
+    assert.deepEqual(await pg.evaluate(t => [_welcomeOpen, root.children.some(n => n.text === t)], CAP), [false, true],
+      'after a reload the captured point is still there and the Welcome chooser does not come back');
+    assert.deepEqual(errs, []);
+  } finally { await ctx.close(); await origin.close(); }
+});
+
+test('web images: protocol-relative, backslash and slashless spellings stay blocked until the opt-in (#1792)', { skip: skip() }, async () => {
+  if (!browser) assert.fail(launchErr || 'no browser was launched');
+  const origin = swOrigin();
+  const url = await origin.listen();        // hosted: here //host and \\host resolve to a web host
+  const ctx = await browser.newContext({ serviceWorkers: 'block' });
+  const hits = [];
+  await ctx.route(/\.example\//, r => { hits.push(new URL(r.request().url()).host); r.fulfill({ status: 204 }); });
+  try {
+    // The cross-site door: any link can ?append= a point, so it must not plant a beacon either.
+    const pg = await bootIn(ctx, url + '?append=' + encodeURIComponent('hello ![a](//pr-rel.example/a.png)'));
+    await waitFn(pg, () => root.children.some(n => n.text.startsWith('hello ')));
+    await pg.evaluate(() => {
+      root.children.push(mkNode('![b](\\\\bs.example/b.png)'), mkNode('![c](https:noslash.example/c.png)'), mkNode('![d](/\\mix.example/d.png)'));
+      buildIndex(root, null); markDirty(); render(); document.activeElement?.blur?.();
+    });
+    const off = await pg.evaluate(() => ({ allowed: !!root.allowWebImages, imgs: document.querySelectorAll('#outline img.md-img').length,
+      blocked: [...document.querySelectorAll('#outline .web-img-blocked')].map(e => urlHost(e.dataset.webimg)).sort() }));
+    assert.deepEqual(off, { allowed: false, imgs: 0, blocked: ['bs.example', 'mix.example', 'noslash.example', 'pr-rel.example'] },
+      'every spelling renders the consent placeholder naming its real host, never an <img>');
+    await pg.waitForTimeout(300);
+    assert.deepEqual(hits, [], 'and nothing reached the network while the document is private');
+    // Control, once the document opts in: the browser resolves every spelling to a web host (so each was
+    // remote), and a request does go out, so the empty list above is not a dead listener. Only the https
+    // one is fetched here: this test server is http, so //host resolves to http:, which the CSP refuses.
+    await pg.evaluate(() => { root.allowWebImages = true; markDirty(); render(); });
+    await waitFn(pg, () => document.querySelectorAll('#outline img.md-img').length === 4);
+    assert.deepEqual(await pg.evaluate(() => [...document.querySelectorAll('#outline img.md-img')].map(i => new URL(i.src).host).sort()),
+      ['bs.example', 'mix.example', 'noslash.example', 'pr-rel.example']);
+    for (let i = 0; i < 100 && !hits.includes('noslash.example'); i++) await pg.waitForTimeout(50);
+    assert.ok(hits.includes('noslash.example'), 'the opted-in https image is requested');
+    assert.deepEqual(pg.__errs, []);
+  } finally { await ctx.close(); await origin.close(); }
+});
+
 test('storage: navigator.storage.persist() is asked once, after the first autosave, and a refusal is ignored', { skip: skip() }, async () => {
   if (!browser) assert.fail(launchErr || 'no browser was launched');
   const ctx = await browser.newContext();

@@ -5004,7 +5004,17 @@ test('#1325 web-image opt-in cores: isRemoteUrl / urlHost / the blocked placehol
   assert.equal(c.isRemoteUrl('photo.jpg'), false, 'a relative local ref is not remote');
   assert.equal(c.isRemoteUrl('data:image/png;base64,AAAA'), false, 'a data: ref is not remote');
   assert.equal(c.isRemoteUrl('file:///Users/me/p.png'), false, 'a file:// local ref is not remote');
+  // #1792: remoteness is what the BROWSER resolves, not the spelling. Each of these reaches a web host
+  // (protocol-relative from a hosted copy; a special scheme with no slashes keeps the host from file://).
+  for (const r of ['//pr-rel.example/a.png', '\\\\bs.example/b.png', '/\\mix.example/c.png', 'https:noslash.example/a.png',
+    'HTTP:/one.example/a.png', ' \t//ws.example/a.png', '\x01//ctl.example/a.png', 'ftp://f.example/a.png', 'file://smb-host/share/a.png'])
+    assert.equal(c.isRemoteUrl(r), true, `${JSON.stringify(r)} reaches the network, so it is remote`);
+  for (const l of ['photos/build.jpg', '/pics/a.png', './a.png', '../a.png', 'blob:https://x.com/1', 'file:///C:/p.png', 'C:\\pics\\a.png', ''])
+    assert.equal(c.isRemoteUrl(l), false, `${JSON.stringify(l)} never leaves the device or origin`);
   assert.equal(c.urlHost('https://example.com/pics/a.png'), 'example.com');
+  // #1792: the consent copy names the host the browser would actually contact, for every remote spelling
+  assert.deepEqual(['//pr-rel.example/a.png', '\\\\bs.example/b.png', 'https:noslash.example/a.png'].map(c.urlHost),
+    ['pr-rel.example', 'bs.example', 'noslash.example']);
   const ph = c.webImageBlockedHtml('https://example.com/a.png', 'a diagram');
   assert.ok(ph.includes('web-img-blocked') && ph.includes('data-webimg="https://example.com/a.png"'), 'the placeholder carries the url for the consent click');
   assert.ok(ph.includes('example.com') && /click to allow/i.test(ph), 'it names the host and the action');
@@ -21789,7 +21799,7 @@ test('fnBody stops at its own closing brace: no body swallows a top-level functi
   // …and the specific shape that caused it, kept as a named case so the fix is legible. fnBody
   // returns the BLOCK (from the opening brace), so the whole of this one-liner is 56 characters.
   const one = fnBody(_src, 'isRemoteUrl');
-  assert.equal(one, "{ return /^https?:\\/\\//i.test(String(u || '').trim()); }",
+  assert.equal(one, "{ return /^(?:[\\/\\\\]{2}|(?!(?:data|blob|file):)[a-z][a-z0-9+.-]+:|file:[\\/\\\\]{2}[^\\/\\\\])/i.test(String(u || '').replace(/[\\u0000-\\u0020]+/g, '')); }",
     'a one-line function opening with a regex must come back as exactly its own block');
 });
 
@@ -30764,6 +30774,8 @@ test('#465 URL-append wiring: hosted-only, param-stripped, plain-text, top-level
   assert.ok(/location\.protocol === 'file:' \|\| !window\.isSecureContext/.test(fn), 'inert on file:// and non-secure (PWA-exception rule)');
   assert.ok(/history\.replaceState/.test(fn) && /searchParams\.delete/.test(fn), 'strips the param so a reload never re-appends');
   assert.ok(/appendTextToInbox\(text\)/.test(fn), 'routes through the shared inbox-append helper');
+  assert.ok(between(fn, 'if (!full) return;', 'appendTextToInbox(text)').includes('if (_welcomeOpen) closeIo();'),
+    '#1791: a capture closes the first-run Welcome chooser BEFORE it appends, or the #1192 gate never saves it');
   assert.ok(/top level/.test(fn), '#559: no inbox → the toast names the top-level fallback (the capture still lands)');
   // it is called in the boot sequence after render(), and the manifest advertises share_target
   // ...chained on the OPFS boot reconcile, which can swap in the durable copy and erased an earlier append

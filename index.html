@@ -8162,9 +8162,13 @@ function safeUrl(u, allowDataImage) {
   if (/^data:/i.test(t) && !(allowDataImage && /^data:image\//i.test(t))) return '';
   return t;
 }
-// #1325: a REMOTE image reference (http/https) makes a network request when it renders — it leaks the
+// #1325: a REMOTE image reference makes a network request when it renders: it leaks the
 // reader's IP + activity to the host. Local/relative/data:/blob: references never touch the network.
-function isRemoteUrl(u) { return /^https?:\/\//i.test(String(u || '').trim()); }
+// #1792: decided on what the browser RESOLVES, not the spelling: after the URL parser drops controls and
+// spaces, a leading pair of / or \ is protocol-relative (a web host from a hosted copy), any scheme but
+// data/blob/file is remote even without slashes (https:host keeps the host from file://), and so is a
+// file: URL naming a host (a network share). A one-letter "scheme" is a drive letter, left local.
+function isRemoteUrl(u) { return /^(?:[\/\\]{2}|(?!(?:data|blob|file):)[a-z][a-z0-9+.-]+:|file:[\/\\]{2}[^\/\\])/i.test(String(u || '').replace(/[\u0000-\u0020]+/g, '')); }
 // #1327: does this reference clearly point at an image? A data:image, or a URL/path (has a scheme or a
 // slash — so a bare "cat.jpg" of prose is NOT hijacked) that ends in a known image extension, query/hash
 // tolerated. Used to turn a pasted or dropped image address into a rendered ![](…).
@@ -8190,7 +8194,7 @@ function imgSrcFromHtml(html) {
 function webImagesAllowed() { return !!(typeof root !== 'undefined' && root && root.allowWebImages); }
 // The host of a URL for the consent copy ("load pictures from example.com"); the bare string on a miss.
 // A regex, not new URL(), so it is pure (no realm dependency) and works identically under file://.
-function urlHost(u) { const m = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)/i.exec(String(u || '')); return m ? m[1] : String(u || ''); }
+function urlHost(u) { const m = /^(?:[a-z][a-z0-9+.-]*:)?[\/\\]*([^/\\?#]+)/i.exec(String(u || '')); return m ? m[1] : String(u || ''); }
 // #1325: the stand-in for a not-yet-allowed remote image. Clickable (and keyboard-operable) — it opens the
 // consent prompt for THIS document. `u` is already &<>-escaped by mdInline; escQ closes the attribute quote.
 function webImageBlockedHtml(u, alt) {
@@ -18682,6 +18686,9 @@ function handleUrlAppend() {
   const full = buildSharePointText(params.get('append'), params.get('title'), params.get('url'));
   if (!full) return;
   const text = full.slice(0, URL_APPEND_MAX).replace(/[\uD800-\uDBFF]$/, '');   // never split a surrogate pair
+  // #1791: a capture is the user acting, so it ends the first-run Welcome chooser as any pick does. Left
+  // open, its #1192 gate keeps the captured point out of autosave while the toast says Captured.
+  if (_welcomeOpen) closeIo();
   const n = appendTextToInbox(text);   // never null for non-blank text (#559: top level is the zero-setup default)
   if (!n) return;
   render();
