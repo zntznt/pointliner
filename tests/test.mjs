@@ -1061,6 +1061,26 @@ test('runGrammar — embedded math and dice primitives', () => {
   } finally { c.resetRandom(); }
 });
 
+test('#1790 nested {= …} evaluates like the top-level pill: dice, inner braces, convert, dates, rollups', () => {
+  const g = src => c.runGrammar('origin: ' + src, 'origin', {}, { hp: 4 });
+  c.seedSequence([0]); // every die lands on 1
+  try {
+    assert.equal(g('{3x: {= 1d6+1}}'), '2 2 2', 'dice inside nested math roll');
+    assert.equal(g('{= 2d6 + 1}'), '3');
+    assert.equal(g('{= {2d6} + 1}'), '3', 'inner braces compose inside nested math');
+    assert.equal(g('{hp > 1: {= hp*2} left | none}'), '8 left', 'the conditional-branch shape the code comment names');
+  } finally { c.resetRandom(); }
+  assert.equal(g('{= convert(1, km, m)}'), c.makeMathResult('convert(1, km, m)').result, 'convert reads as the pill shows it');
+  assert.equal(g('{= convert(1, km, m)}'), '1,000');
+  assert.match(g('{= asdate(today)}'), /^\d{4}-\d\d-\d\d$/, 'a date, not epoch days');
+  assert.equal(g('{= not math}'), '?', 'a non-expression still degrades to ?');
+  // rollups read the host point, as renderMathPill does with cookieNode
+  const kid = c.mkNode('k'); kid.props = [{ key: 'cost', val: '4' }];
+  const parent = c.mkNode('p'); parent.children.push(kid);
+  assert.equal(c.evalMathLikePill('sum(cost) + 1', parent, {}), '5');
+  assert.equal(c.evalMathLikePill('sum(cost)', null, {}), '0');
+});
+
 test('runGrammar — invalid definition returns null', () => {
   assert.equal(c.runGrammar('not a rule line', 'origin', {}, {}), null);
 });
