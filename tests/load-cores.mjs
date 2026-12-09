@@ -343,7 +343,7 @@ export function loadCores() {
     'parseClock','clockGlyph','formatClock','advanceClock','advanceClockInText','clockAtOrdinal','manualClocksOf','collectPillActions','varEditLabel', 'pillTokenFor',   // #1116: a rendered pill can name its own token
     'clockFillFor','completingChildIndex','clockCompletionCue','progressCount','tallyMarkers',
     'parseMeter','resolveMeter','meterBar','formatMeter','meterPool','childPropNumber',
-    'parseActionPill','actionRhsValue','actionNewValue','formatStatValue',
+    'parseActionPill','actionRhsValue','actionNewValue','formatStatValue','resolveStatTarget','formatStatLike',
     'artifactToShorthand','unfoldedPrefixLen','foldedOffsetFor',
     'unfoldArtifacts','refoldArtifacts','applyRefold','foldedTextForSave',
     'anchorEditInlines','highlightGrammarText','grSrcSpanClean',
