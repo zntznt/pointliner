@@ -74,7 +74,8 @@ jobs:
   # EXISTENCE shape (a substring of the whole source, an accessible name matched with `includes`,
   # "the menu offered something", a source-ORDER pin). Each was found by hand-mutating the app and
   # watching the guard stay green, which proved it at one instant and then evaporated. This job makes
-  # it standing: every mutant in tests/mutants.json is applied and its named guard MUST go red.
+  # it standing: every suite:"unit" mutant in tests/mutants.json is applied and its named guard MUST go red
+  # (the suite:"browser" ones run in mutation-browser, below).
   # Each mutant runs ONLY the guard it names (~0.7s); the whole suite runs again only when a mutant
   # looks like it SURVIVED, which is the verdict worth paying for. That is what keeps this on the
   # common path as the registry grows: the first version ran the full suite per mutant, and at ~46
@@ -141,6 +142,30 @@ jobs:
       # Without this the job passes on SKIPS if playwright fails to resolve, which is a green
       # gate that proved nothing -- the exact shape this file exists to catch.
       - run: node --test tests/browser.mjs
+        env:
+          POINTLINER_REQUIRE_BROWSER: '1'
+
+  # #1801: the suite:"browser" mutants. `mutation` above runs only the unit ones, so every driven
+  # guard in the registry (focus, caret, undo grouping: the class source pins cannot prove) was
+  # proved once by hand and never again, while this file said every entry was re-proved. Its own job
+  # because it needs playwright, installed exactly as browser-smoke does; each mutant runs only the
+  # check it names, against one fresh Chromium per mutant. POINTLINER_REQUIRE_BROWSER makes an
+  # absent browser fail rather than skip, so a skipped guard can never read as a killed one.
+  mutation-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --no-package-lock playwright@1.49.1
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ms-playwright-${{ runner.os }}-1.49.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tools/mutation-check.mjs --suite browser
         env:
           POINTLINER_REQUIRE_BROWSER: '1'
 
