@@ -28916,7 +28916,7 @@ test('HARD-11: treeDepthExceeds catches a pathologically deep tree without itsel
   assert.equal(c.treeDepthExceeds({ id:'r', text:'', children:[] }), false, 'a single node passes');
   // the po() import clamp + the constant are src-pinned (fromOpml is DOM-bound, not harvestable)
   assert.ok(_src.includes('const MAX_OPML_DEPTH = 1000'), 'the depth cap constant is missing');
-  assert.ok(_src.includes('function po(el, depth = 0)'), 'po() is not depth-parameterized');
+  assert.ok(_src.includes('function po(node, depth = 0)'), 'po() is not depth-parameterized');
   assert.ok(_src.includes('if (treeDepthExceeds(data.root)) return false'), 'the autosave-restore depth guard is missing');
 });
 
@@ -43965,6 +43965,32 @@ test('untrusted file: arrAttr keeps only object records with a string key', () =
   assert.deepEqual(arr('{"key": "k"}', '_dice'), [], 'the #448 non-array guard still holds');
   assert.match(fnBody(_src, 'fromOpml'), /const freshId = \(raw\) => \{ let id = raw && !\/\["\\\\\\x00-\\x1f\]\/\.test\(raw\) \? raw : uid\(\);/,
     'an id that cannot sit inside the raw [data-id="…"] selectors is reassigned');
+});
+// #1889: opening a large OPML spent its time on ~30 getAttribute calls per point and a whole-tree
+// querySelector('parsererror'). The attributes are now read once; the parse error is looked for where
+// engines put it. fromOpml needs a real DOMParser, so the helpers are tested here and the call sites pinned.
+test('#1889 fromOpml reads each point\'s attributes once and finds a parse error without a tree search', () => {
+  const a = c.opmlAttrs({ attributes: [{ name: 'text', value: '' }, { name: '_id', value: 'n1' }, { name: '_x', value: 'v' }] });
+  assert.equal(a.getAttribute('_id'), 'n1');
+  assert.equal(a.getAttribute('text'), '', 'an empty attribute is still present, as getAttribute says');
+  assert.equal(a.getAttribute('_note'), null, 'absent reads null, as getAttribute does');
+  assert.equal(a.getAttribute('toString'), null, 'no inherited name leaks through');
+  assert.deepEqual(JSON.parse(JSON.stringify(a.pairs)), [['text', ''], ['_id', 'n1'], ['_x', 'v']], 'opmlExtras gets every pair in order');
+  assert.deepEqual(JSON.parse(JSON.stringify(c.arrAttr(a, '_dice', () => assert.fail('an absent sidecar is not a drop')))), []);
+  // Shapes measured in Chromium (root's first child; html > body when nothing parsed) and Firefox (the root).
+  const e = (localName, first = null) => ({ localName, firstElementChild: first });
+  const failed = root => c.xmlParseFailed({ documentElement: root });
+  assert.equal(failed(e('parsererror')), true, 'Firefox: the error is the root');
+  assert.equal(failed(e('opml', e('parsererror'))), true, 'Chromium: the error is the root\'s first child');
+  assert.equal(failed(e('html', e('body', e('parsererror')))), true, 'Chromium, nothing parsed: html > body > error');
+  assert.equal(failed(null), true, 'no root at all');
+  assert.equal(failed(e('opml', e('head', e('title')))), false, 'a valid OPML');
+  assert.equal(failed(e('opml', e('body', e('outline')))), false, 'a valid OPML with no head');
+  const fn = fnBody(_src, 'fromOpml');
+  assert.ok(fn.includes("if (xmlParseFailed(doc)) throw new Error('Invalid OPML');"), 'File > Open still rejects a malformed file');
+  assert.ok(!fn.includes("querySelector('parsererror')"), 'no whole-document search');
+  assert.ok(fn.includes('function po(node, depth = 0) {\n    const el = opmlAttrs(node);'), 'every point reads through the one-pass view');
+  assert.ok(fn.includes('opmlExtras(el.pairs, OPML_KNOWN_ATTRS)'), 'unknown attributes come from the same pass');
 });
 test('untrusted file: a throwing pill renderer costs one row its pills, never the whole render', () => {
   const ctx = c._context;
