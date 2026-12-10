@@ -37,7 +37,7 @@ Markdown, plain text, OPML, or a self-contained runnable HTML you can hand to an
 | `{sword \| shield \| potion}` | a random pick from the list |
 | `{= 2 * 19}` | a math result: **38** |
 | `{= sum(cost)}` | the total of a `cost` property across child points |
-| `{5 to 10}` | an estimate: **7.2 (5 to 10)** with a distribution sparkline |
+| `{5 to 10}` | an estimate: about **7.2 (5 – 9.9)**, the mean and its 90% range, with a distribution sparkline |
 | `{shuffle: a \| b \| c}` | a deck you draw from without replacement |
 | `{roll: #npc}` | a random point from your own document (tag some points, roll on them) |
 
@@ -65,7 +65,7 @@ not a browse of a maintained graph.
 **The solo-RPG table you have to leave your notes for.** Dice, oracles, name generators, decks,
 journals, and your own cast of characters as the random tables, all in one document that rolls
 and tracks state for you. Pointliner was born here, and the [worked examples](guide/solo-rpg/README.md)
-(thirteen cases with importable demos) are the fastest way to see the whole engine at work.
+(each with an importable demo) are the fastest way to see the whole engine at work.
 
 And underneath it all, a full outliner: nested points, Markdown, to-dos with states and priorities,
 per-point notes, properties, `[[links]]` with backlinks and live mirrors, a multi-document folder
@@ -97,8 +97,9 @@ deliberately not your tool, and it will not grow into one.
    Or download [`index.html`](index.html) and open it from disk. Same app either way.
 2. **Type:** Press `Enter` for a new point, `Tab`/`Shift+Tab` to indent or outdent. Type `{2d6}`
    and click away to see your first pill.
-3. **Learn:** The **`?` button** (bottom right) is the always-there cheat sheet. The
-   Concept guide (in the File menu / `?` panel) explains every feature with examples.
+3. **Learn:** The **`?` button** (bottom right, on a desktop in the default view) opens the
+   cheat sheet; **File menu → Help & guide** opens it everywhere, including Lean mode and touch
+   screens. The Concept guide (same panel) explains every feature with examples.
 
 The [pill guide](guide/README.md) covers the two engine families behind everything:
 [generating text](guide/generating-text.md) and [computing numbers](guide/computing-numbers.md),
