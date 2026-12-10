@@ -1061,6 +1061,26 @@ test('runGrammar — embedded math and dice primitives', () => {
   } finally { c.resetRandom(); }
 });
 
+test('#1790 nested {= …} evaluates like the top-level pill: dice, inner braces, convert, dates, rollups', () => {
+  const g = src => c.runGrammar('origin: ' + src, 'origin', {}, { hp: 4 });
+  c.seedSequence([0]); // every die lands on 1
+  try {
+    assert.equal(g('{3x: {= 1d6+1}}'), '2 2 2', 'dice inside nested math roll');
+    assert.equal(g('{= 2d6 + 1}'), '3');
+    assert.equal(g('{= {2d6} + 1}'), '3', 'inner braces compose inside nested math');
+    assert.equal(g('{hp > 1: {= hp*2} left | none}'), '8 left', 'the conditional-branch shape the code comment names');
+  } finally { c.resetRandom(); }
+  assert.equal(g('{= convert(1, km, m)}'), c.makeMathResult('convert(1, km, m)').result, 'convert reads as the pill shows it');
+  assert.equal(g('{= convert(1, km, m)}'), '1,000');
+  assert.match(g('{= asdate(today)}'), /^\d{4}-\d\d-\d\d$/, 'a date, not epoch days');
+  assert.equal(g('{= not math}'), '?', 'a non-expression still degrades to ?');
+  // rollups read the host point, as renderMathPill does with cookieNode
+  const kid = c.mkNode('k'); kid.props = [{ key: 'cost', val: '4' }];
+  const parent = c.mkNode('p'); parent.children.push(kid);
+  assert.equal(c.evalMathLikePill('sum(cost) + 1', parent, {}), '5');
+  assert.equal(c.evalMathLikePill('sum(cost)', null, {}), '0');
+});
+
 test('runGrammar — invalid definition returns null', () => {
   assert.equal(c.runGrammar('not a rule line', 'origin', {}, {}), null);
 });
@@ -17915,6 +17935,38 @@ test('action: an action body stays LITERAL text — promoteBraceBodyIn never tok
   assert.ok(between(_src, 'function runActionPill', 'announce(').includes("tgt.rec.expr = val"), 'a var write rewrites the declaration expr');
   assert.ok(fnBody(_src, 'resolveStatTarget').includes('ancestorsOf(node)'), 'a stat resolves own→ancestor like a read');
 });
+// #1788 + #1789: the write door must target what the point READS. Two characters each declaring
+// hp, and a formatted own property the reader understands, used to send the write elsewhere.
+test('action: the stat an action writes is the one its point reads (#1788 positional var, #1789 formatted prop)', () => {
+  const setRoot = vm.runInContext('(r) => { root = r; buildIndex(root, null); resetDocCaches(); }', c._context);
+  const decl = (text, key, name, expr) => { const n = c.mkNode(text.replace('$', `[[var:${key}]]`)); n.vars = [{ key, name, expr }]; return n; };
+  const r = c.mkRoot();
+  const alice = decl('Alice $', 'va', 'hp', '10'), hit = c.mkNode('Hit {hp -= 1}'), bob = decl('Bob $', 'vb', 'hp', '12');
+  alice.children.push(hit); r.children.push(alice, bob);
+  const party = c.mkNode('Party'); party.props = [{ key: 'gold', val: '50' }];
+  const shop = c.mkNode('Shop {gold -= 5}'); shop.props = [{ key: 'gold', val: '1,200' }];
+  party.children.push(shop); r.children.push(party);
+  try {
+    setRoot(r);
+    const t = c.resolveStatTarget(hit, 'hp');
+    assert.equal(t?.rec, alice.vars[0], '#1788: the nearest declaration above the point, not the last in the document');
+    assert.equal(c.varMapAt(hit).hp, 10, 'what {hp} on that point shows');
+    const s = c.resolveStatTarget(shop, 'gold');
+    assert.equal(s?.node, shop, '#1789: a formatted own property is the stat, never the ancestor');
+    assert.equal(c.resolveStatTarget(c.mkNode('stray'), 'nope'), null, 'no such stat → null');
+  } finally { setRoot(c.mkRoot()); }
+  // the new value goes back in the property's own shape, so a typed 1,200 never turns into 1195
+  assert.equal(c.formatStatLike('1,200', 1195), '1,195');
+  assert.equal(c.formatStatLike('$5', 4), '$4');
+  assert.equal(c.formatStatLike('$1,000.50', -2000), '-$2,000');
+  assert.equal(c.formatStatLike('45%', 50), '50%');
+  assert.equal(c.formatStatLike('2:15', 3.25), '3:15', 'a duration stays h:mm');
+  assert.equal(c.formatStatLike('50', 49.5), '49.5', 'a plain value stays plain');
+  // the call site: the scope is the positional one every display pill on the point reads
+  const run = fnBody(_src, 'runActionPill');
+  assert.ok(run.includes('resolveNodeScope(node, ancestorsOf(node), varMapAt(node))'), 'reads with varMapAt, not collectVars');
+  assert.ok(run.includes("const val = tgt.kind === 'prop' ? formatStatLike(tgt.val, nv) : formatStatValue(nv);"), 'a prop write keeps its format');
+});
 
 // ── #645 secret/spoiler blocks: lock the parse regex (src pin, it is a const) ──
 test('#645 secret blocks: the >! spoiler line pattern + render/reveal wiring (src pins)', () => {
@@ -23898,6 +23950,51 @@ test('reopenWorkspaceDoc marks a kept, newer local copy dirty, after the anchor 
   assert.ok(keep !== -1 && keep < fn.indexOf('} else {', keep), 'the keep-local branch decides whether the file lacks the local copy');
   assert.ok(anchor !== -1 && mark > anchor, 'markDirty only after the external-change anchor exists, so the write it schedules is checked against it');
   assert.ok(!_src.includes('so the next edit reconverges the two'), 'the boot comment no longer promises an edit will do it');
+});
+
+// ── #1785 / #1786: reopening a folder doc must not invent a divergence nor drop the live copy ───
+// The slot stamps the mtime from BEFORE the folder write it triggers, so after any edit the file
+// reads newer at boot; every reload then stashed the slot over the rolling restore point and said
+// "updated elsewhere". And a reconnect after lost access compared against that slot, frozen once a
+// doc passes the localStorage ceiling, so edits made while the folder was unreachable were dropped.
+test('#1785 bootCopyDiverged: a newer mtime over the same content is not a divergence', () => {
+  const r = c.mkRoot(); r.docId = 'd1'; r.children.push(c.mkNode('v1'));
+  const same = c.toOpml(r);
+  const base = { knownFileMod: 500, localId: 'd1', fileId: 'd1', localOpml: same, fileOpml: same };
+  assert.equal(c.bootCopyDiverged(base), false, 'the file holds what this browser holds: nothing to stash, nothing to say');
+  r.children[0].text = 'v1 edited elsewhere';
+  assert.equal(c.bootCopyDiverged({ ...base, fileOpml: c.toOpml(r) }), true, 'different content of the same document diverged');
+  assert.equal(c.bootCopyDiverged({ ...base, fileOpml: c.toOpml(r), fileId: 'd2' }), false, 'a different document is otherDocumentLoses, not this');
+  assert.equal(c.bootCopyDiverged({ ...base, fileOpml: c.toOpml(r), knownFileMod: 0 }), false, 'no recorded mtime keeps the legacy path');
+  assert.equal(c.bootCopyDiverged({ ...base, fileOpml: c.toOpml(r), localId: null }), false);
+});
+
+test('#1786 reopenKnownFileMod: a reconnect compares against the anchor lost access left, not a frozen slot', () => {
+  const lost = { name: 'a.opml', docId: 'd1', mod: 900 };
+  assert.equal(c.reopenKnownFileMod({ lost, name: 'a.opml', docId: 'd1', slotMod: 400 }), 900);
+  assert.equal(c.reopenKnownFileMod({ lost, name: 'b.opml', docId: 'd1', slotMod: 400 }), 400, 'another file: the slot');
+  assert.equal(c.reopenKnownFileMod({ lost, name: 'a.opml', docId: 'd2', slotMod: 400 }), 400, 'another document on screen: the slot');
+  assert.equal(c.reopenKnownFileMod({ lost: { ...lost, mod: 0 }, name: 'a.opml', docId: 'd1', slotMod: 400 }), 400);
+  assert.equal(c.reopenKnownFileMod({ lost: { ...lost, docId: null }, name: 'a.opml', docId: null, slotMod: 400 }), 400);
+  assert.equal(c.reopenKnownFileMod({ lost: null, name: 'a.opml', docId: 'd1', slotMod: 400 }), 400, 'a cold boot: the slot');
+});
+
+test('#1785 #1786 the reopen wiring: lost anchor kept, live copy stashed, first-run capture gated (src pins)', () => {
+  const dg = fnBody(_src, 'degradeWorkspace');
+  const keep = dg.indexOf('_wsLostAnchor = { name: fileName, docId: root && root.docId, mod: _wsKnownModified }');
+  assert.ok(keep !== -1 && keep < dg.indexOf('stopWorkspaceWatch()'), 'the anchor is kept before stopWorkspaceWatch zeroes it');
+  const fn = fnBody(_src, 'reopenWorkspaceDoc');
+  assert.ok(fn.includes('const lost = _wsLostAnchor; _wsLostAnchor = null;'), 'read once, so a later reopen falls back to the slot');
+  assert.ok(fn.includes('const knownFileMod = reopenKnownFileMod({ lost, name, docId: root && root.docId, slotMod: lastAutosaveFileModified() });'));
+  const cap = fn.indexOf('const livePayload = capturePayloadOf(root);');
+  const dec = fn.indexOf('const sameDocDiverged = bootCopyDiverged({');
+  const adopt = fn.indexOf('adoptDoc(fileRoot', dec);
+  assert.ok(cap !== -1 && dec !== -1 && cap < adopt && dec < adopt, 'captured and compared before adoptDoc replaces root');
+  assert.ok(fn.includes('await stashPayloadAsPrev(livePayload || localPayload, localId);'), 'the losing copy is the one in memory');
+  const rs = fnBody(_src, 'reopenStoredWorkspace');
+  assert.ok(rs.includes('const firstRunTyped = !_restoredFromAutosave && !docIsBlank(root) ? capturePayloadOf(root) : null;'),
+    'a returning user\'s restored document is not "text you just started"');
+  assert.ok(rs.includes('if (firstRunTyped && typedId !== root.docId) {'), 'nor is a copy of the folder doc itself');
 });
 
 // ── data-safety: switching/creating a folder doc must PERSIST the outgoing one first ──
@@ -32523,6 +32620,24 @@ test('#1597 the mutation verdicts are proved on the current Node, and proved bef
     'every real run must pass the self-test before it judges a single mutant');
 });
 
+// #1801: the registry held 23 suite:"browser" mutants and the tool judged every mutant with
+// tests/test.mjs, so CI skipped them all and `--only <browser-id>` read SURVIVED by construction. A
+// census: every suite the registry uses must map to a suite FILE in the tool, the judge must run that
+// file, and some CI job must run the tool for that suite (browser with the no-skip fence on).
+test('#1801 every mutant suite in the registry is run by CI, against its own suite file', () => {
+  const tool = readFileSync(new URL('../tools/mutation-check.mjs', import.meta.url), 'utf8');
+  const SUITES = new Function(`return ${/\nconst SUITES = (\{[^}]*\});\n/.exec(tool)[1]}`)();
+  assert.deepEqual(SUITES, { unit: 'tests/test.mjs', browser: 'tests/browser.mjs' });
+  const used = nonEmpty([...new Set(_mutants.map(m => m.suite))], 'suites the registry uses');
+  assert.deepEqual(used.filter(s => !SUITES[s]), [], 'a mutant names a suite the tool cannot run');
+  assert.match(tool, /results\.push\(judge\(m, \{ root: ROOT, suite: SUITES\[m\.suite\],/,
+    'the judge must run the mutant\'s OWN suite file, or --only on a browser id runs the wrong file');
+  const runs = { unit: /\n {6}- run: node tools\/mutation-check\.mjs\n/,
+    browser: /\n {6}- run: node tools\/mutation-check\.mjs --suite browser\n {8}env:\n {10}POINTLINER_REQUIRE_BROWSER: '1'\n/ };
+  assert.deepEqual(used.filter(s => !(runs[s] && runs[s].test(_wfTests))), [],
+    'every suite in the registry needs a CI job that runs it, or its mutants are proved once and never again');
+});
+
 // ── the undefined-name gate (tools/check-undefined-names.mjs) ────────────────────────────────────
 // The lint itself needs ESLint, which CI installs for its own job. What can be proved offline, here,
 // is everything the gate's verdict depends on besides ESLint: that it reads the RIGHT code at the
@@ -32776,6 +32891,46 @@ test('commit hygiene: the workflow reads COMMITS whole, and the BODY narrowly', 
   assert.match(_wfHygiene, /\^\[ \\\\t>\]\*\(\?:/,
     'and anchor the trailer to line start, or a body that DISCUSSES the rule fails again');
   assert.match(_wfHygiene, /CLAUDE\.md/, "the failure message names the rule's home");
+});
+
+
+// #1799: the conformance verdict was `/(✅|N\/?-?A)/i`, the letters "na" anywhere on a line, so a
+// statement marking all five principles ❌ passed on "signal", "internal", "name", "final". The fix is
+// one function, copied verbatim into the CI job and the PreToolUse hook. Parsed out of BOTH files, held
+// equal (the copies drifting is how one door gets fixed and the other not), and run on real bodies.
+const _hookConformance = readFileSync(new URL('../.claude/hooks/check-pr-conformance.mjs', import.meta.url), 'utf8');
+function conformanceVerdictsFrom(src) {
+  const text = between(src, '// CONFORMANCE_VERDICTS {', '// } CONFORMANCE_VERDICTS')
+    .split('\n').map(l => l.trim()).join('\n');
+  return { text, fn: new Function(`${text}\nreturn conformanceVerdicts;`)() };
+}
+test('#1799 the conformance verdict is one function in both doors, and it rejects ❌', () => {
+  const wf = conformanceVerdictsFrom(_wfHygiene), hook = conformanceVerdictsFrom(_hookConformance);
+  assert.equal(hook.text, wf.text, 'the CI job and the hook must judge a statement with the same code');
+  for (const { fn } of [wf, hook]) {
+    // The review's repro, verbatim: every principle admitted failed. It used to pass.
+    const allFailed = 'UX Conformance\nP1 ❌ breaks Enter (signal)\nP2 ❌ no front door (internal)\n' +
+      'P3 ❌ no aria name\nP4 ❌ silent (canal)\nP5 ❌ new syntax (final)';
+    assert.deepEqual(fn(allFailed), { failed: ['P1', 'P2', 'P3', 'P4', 'P5'], missing: [] });
+    // Words that contain "na" are not a verdict.
+    assert.deepEqual(fn('P1 signal\nP2 internal\nP3 an accessible name\nP4 canal\nP5 final').missing,
+      ['P1', 'P2', 'P3', 'P4', 'P5']);
+    // The template's own ✅ lines inside a fence prove nothing.
+    assert.deepEqual(fn('```\nP1 ✅ a\nP2 ✅ b\nP3 ✅ c\nP4 ✅ d\nP5 ✅ e\n```').missing, ['P1', 'P2', 'P3', 'P4', 'P5']);
+    // One ❌ on a one-line statement fails that principle and only that one.
+    assert.deepEqual(fn('P1 ✅ a P2 ✅ b P3 ❌ c P4 ✅ d P5 ✅ e'), { failed: ['P3'], missing: [] });
+    // The negative: real filled statements still pass, in the template's shape and the DoD's.
+    const template = '- **P1 Predictable** — ✅ Enter unchanged\n- **P2 Discoverable** — N/A: no new capability\n' +
+      '- **P3 Reachable** — ✅ named\n- **P4 Responsive** — N/A — copy only\n- **P5 Coherent** — ✅ no new syntax · (n/a)';
+    assert.deepEqual(fn(template), { failed: [], missing: [] });
+    assert.deepEqual(fn('P1 ✅ a   P2 N/A, b   P3 (N/A) c   P4 ✅ d   P5 ✅ e'), { failed: [], missing: [] });
+  }
+  // And each door CALLS it and acts on both answers (a tested function nobody calls proves nothing).
+  for (const src of [_wfHygiene, _hookConformance]) {
+    assert.match(src, /const \{ failed, missing \} = conformanceVerdicts\(body\);/);
+    assert.match(src, /if \(failed\.length\)/);
+    assert.doesNotMatch(src, /N\\\/\?-\?A/, 'the old substring verdict is gone');
+  }
 });
 
 // ── #1115: an estimate number a client can read ──
@@ -33660,8 +33815,10 @@ test('#1666 census: every property-number reader takes a duration, the write-bac
   for (const [fn, needle] of [['propScalar', 'readNumber(raw0)'], ['nodePropVars', 'readNumber(p.val)'],
                               ['inferPropType', 'readNumber(x)'], ['nudgeSumKey', 'readNumber(p.val)']])
     assert.ok(fnBody(NC, fn).includes(needle), `${fn} reads h:mm`);
-  // the measured negative: the stat adjuster WRITES the number back, which would replace a typed 2:15 with 2.25
-  assert.ok(!fnBody(NC, 'resolveStatTarget').includes('parseDuration'), 'a duration is deliberately not a stat');
+  // the stat adjuster WRITES the number back: #1789 reads it with the one reader and writes it back in its
+  // own shape (formatStatLike), so a typed 2:15 becomes 3:15, never 3.25, and is never skipped for an ancestor
+  assert.ok(fnBody(NC, 'resolveStatTarget').includes('readNumber(p.val)'), 'a stat property is what the reader reads');
+  assert.ok(fnBody(NC, 'formatStatLike').includes('formatDuration(n)'), 'a duration stat writes back as h:mm');
   // every display of a rollup pill's value goes through rollupFmt, so no surface shows 2.0833333 beside a 2:05
   const sites = nonEmpty([...NC.matchAll(/formatMathDisplay\((?:fresh|a\.result|v), (?:m\.expr|src), ([^)]*\)?)\)/g)].map(m => m[1]), 'rollup display sites');
   assert.deepEqual(sites.filter(a => !/^(rollupFmt\(|shown$)/.test(a)), [], 'every pill/export/Explain/query display inherits h:mm');
@@ -34411,7 +34568,7 @@ test('#845 item 1 — every boot losing-copy path flashes, honestly, whether or 
   // sameDocDiverged: the old code gated the whole hint on stash success — silence exactly when storage is full
   assert.ok(!fn.includes('sameDocDiverged && stashPayloadAsPrev'), 'the success-gated hint must be gone');
   // (the stash is awaited since #846 made stashPayloadAsPrev async under the prev-store lock)
-  assert.match(fn, /if \(sameDocDiverged\) \{\s*\n\s*const stashed = await stashPayloadAsPrev\(localPayload, localId\);/, 'sameDocDiverged must stash then branch the flash');
+  assert.match(fn, /if \(sameDocDiverged\) \{\s*\n\s*const stashed = await stashPayloadAsPrev\(livePayload \|\| localPayload, localId\);/, 'sameDocDiverged must stash then branch the flash');
   // three honest failure variants (sameDocDiverged, identity-unknown, provably-different)
   const failures = fn.split('could not be kept as a restore point; storage may be full.').length - 1;
   assert.equal(failures, 3, 'all three losing-copy paths must name a failed stash');

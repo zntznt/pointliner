@@ -167,7 +167,7 @@ export function loadCores() {
   }
 
   const need = [
-    'parseDice', 'rollParsed', 'mathHasDice', 'freezeDiceInExpr', 'rollDiceTerm', 'diceMathRoll', 'diceShaped',
+    'parseDice', 'rollParsed', 'mathHasDice', 'freezeDiceInExpr', 'rollDiceTerm', 'diceMathRoll', 'evalMathLikePill', 'diceShaped',
     'parseVersus', 'versusKind', 'rollVersus', 'versusSide', 'versusSideKind', 'versusValid', 'rollPickRecord', 'versusVerdict', 'versusPov',   // #1243 opposed/margin rolls (contest cores; sides may be a roll, a constant, or a variable)
     'pointRerollPlan',      // G4: the random pills of one point, in reading order, for Re-roll this point
     'roundHalfAway',        // #1741: round/roundto use the spreadsheet's half-away-from-zero rule
@@ -282,7 +282,7 @@ export function loadCores() {
     'isEmptyPoint', 'pointHasOwnContent',       // #1580: the one "is this point a placeholder" predicate
     'provisionalToDrop', 'zoomCleanupFromStored', 'zoomCleanupCopy',   // #1613: which zoom point goes on zoom out, the stored setting, and its words
     'reconcileAction', 'bootPrefersFile', 'tmpWriteName', 'treeDepthExceeds',   // sync-safety + WAVE-3 ingestion depth clamp
-    'writeOutcome', 'sameSavedOpml',            // a write that awaited across an edit or a swap; a kept boot copy the file lacks
+    'writeOutcome', 'sameSavedOpml', 'bootCopyDiverged', 'reopenKnownFileMod',            // a write that awaited across an edit or a swap; a kept boot copy the file lacks
     'unmarkedFilesNote',                        // #845: no-docId files skipped by the folder scan, surfaced in the broken-links report
     'displayName', 'toFileName',                // file-name display/normalize
 
@@ -343,7 +343,7 @@ export function loadCores() {
     'parseClock','clockGlyph','formatClock','advanceClock','advanceClockInText','clockAtOrdinal','manualClocksOf','collectPillActions','varEditLabel', 'pillTokenFor',   // #1116: a rendered pill can name its own token
     'clockFillFor','completingChildIndex','clockCompletionCue','progressCount','tallyMarkers',
     'parseMeter','resolveMeter','meterBar','formatMeter','meterPool','childPropNumber',
-    'parseActionPill','actionRhsValue','actionNewValue','formatStatValue',
+    'parseActionPill','actionRhsValue','actionNewValue','formatStatValue','resolveStatTarget','formatStatLike',
     'artifactToShorthand','unfoldedPrefixLen','foldedOffsetFor',
     'unfoldArtifacts','refoldArtifacts','applyRefold','foldedTextForSave',
     'anchorEditInlines','highlightGrammarText','grSrcSpanClean',
