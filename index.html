@@ -48232,6 +48232,9 @@ document.addEventListener('keydown', e => {
     // an open-flag -- is the right test there.
     const a = document.activeElement;
     if (!a || a === document.body) return true;              // the row-cursor state
+    // An interactive grid (a base, a Table view, a calendar) is an island INSIDE #outline: its cells
+    // own their arrows and Backspace, so the row cursor must not move or select behind them. (#1793)
+    if (a.closest('[role=grid]')) return false;
     return !!a.closest('#outline, #node-sel-bar');           // the outline and its own selection chrome
   };
   // Backspace deletes the selection too — on Mac the only "delete" key IS Backspace
