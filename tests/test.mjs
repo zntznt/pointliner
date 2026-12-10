@@ -13240,7 +13240,7 @@ test('#1613 the setting reads back from storage with a safe default, and its wor
 });
 
 test('#1613 the setting is a Settings row in the File menu, wired, kept in this browser, and not a toolbar button', () => {
-  const menu = between(_src, '<div id="file-menu"', '<div id="outline">');
+  const menu = between(_src, '<div id="file-menu"', '<div id="outline"');
   const settings = between(menu, '<div class="fm-cat" data-cat="settings">', '<div class="fm-cat" data-cat="learn">');
   assert.equal((_src.match(/id="btn-zoomcleanup"/g) || []).length, 1, 'exactly one element carries the id');
   assert.match(settings, /<div class="cmd-item" id="btn-zoomcleanup" role="button" aria-pressed="true">/,
@@ -17801,6 +17801,21 @@ test('UXP-240 overlay roving tabindex: seeds, key claims, and the trap selector 
   const traps = _src.split('\n').filter(l => l.includes("[tabindex=\"0\"],button:not(:disabled)"));
   assert.equal(traps.length, 2, 'expected exactly the two overlay Tab traps');
   for (const t of traps) assert.ok(t.includes(':not([tabindex="-1"])'), 'an overlay Tab trap must exclude roved-out items or Tab walks out of the modal');
+});
+
+// #1825: two discovery tips fired in one render (the + Add and + Card doors, 15ms apart) both reached the
+// single polite live region; the second overwrote the first before AT spoke it. Tips now take turns: the
+// second speaks once the first has faded, and none is dropped.
+test('#1825 nudgeHold: a second tip waits for the first to fade instead of speaking over it', () => {
+  const first = c.nudgeHold(0, 1000, 'Tip: one');
+  assert.deepEqual([first.at, first.until], [2500, 2500 + c.hintDwell('Tip: one')], 'a free channel: speak after the yield, hold through the dwell');
+  const second = c.nudgeHold(first.until, 1015, 'Tip: two');
+  assert.equal(second.at, first.until, 'a tip 15ms later speaks only once the first has faded');
+  assert.equal(second.until, first.until + c.hintDwell('Tip: two'), 'and then holds the channel itself');
+  assert.equal(c.nudgeHold(first.until, first.until + 10, 'x').at, first.until + 10 + 1500, 'an idle channel only costs the yield');
+  const fn = fnBody(_src, 'fireNudge');
+  assert.match(fn, /slot = nudgeHold\(_nudgeBusyUntil, now, msg\);\n  _nudgeBusyUntil = slot\.until;/, 'fireNudge books the channel through nudgeHold');
+  assert.match(fn, /setTimeout\(\(\) => flashHint\(msg\), slot\.at - now\);/, 'and speaks at the booked time, not a flat yield');
 });
 
 test('#519 depth nudges: Guided-only, once-ever, toast channel, wired at trigger points (src pins)', () => {
@@ -32691,7 +32706,7 @@ test('#612 — parity chips: estimate avg(), query operator chips, trimmed var c
 // nav + a search box, opened over the shared #io-back scrim. Src-pins over GUIDE_SRC lock the
 // structure and, critically, that NO action was dropped in the restructure (every row id survives).
 test('#603 — the file menu uses the two-pane overlay shell (nav + search + categories)', () => {
-  const menu = between(GUIDE_SRC, 'id="file-menu"', '<div id="outline">');
+  const menu = between(GUIDE_SRC, 'id="file-menu"', '<div id="outline"');
   assert.ok(menu.includes('id="fm-search"'), 'the menu search box is missing');
   assert.ok(menu.includes('id="fm-nav"') && menu.includes('class="guide-nav"'), 'the category nav (reusing .guide-nav) is missing');
   const cats = ['document', 'export', 'settings', 'learn', 'tools'];
@@ -32711,7 +32726,7 @@ test('#603 — the file menu uses the two-pane overlay shell (nav + search + cat
 });
 
 test('#603 — every menu action survived the restructure (no dropped rows)', () => {
-  const menu = between(GUIDE_SRC, 'id="file-menu"', '<div id="outline">');
+  const menu = between(GUIDE_SRC, 'id="file-menu"', '<div id="outline"');
   // The full inventory of action rows + their special controls, as before the restructure.
   const ids = [
     'btn-new', 'btn-open', 'btn-save', 'btn-save-as', 'btn-restore', 'btn-workspace',
@@ -32733,7 +32748,7 @@ test('#603 — every menu action survived the restructure (no dropped rows)', ()
 // the menu — guidance is a 3-choice radiogroup, the toolbar chooser is a checkbox list — and the
 // "File ▾" cue is Guided-only.
 test('modes batch — verbosity card, toolbar chooser, File-pill gate, no-close settings', () => {
-  const menu = between(GUIDE_SRC, 'id="file-menu"', '<div id="outline">');
+  const menu = between(GUIDE_SRC, 'id="file-menu"', '<div id="outline"');
   // item 4: guidance is a 3-choice radiogroup card, not a cycle button.
   assert.ok(menu.includes('id="fm-verbosity-card"') && menu.includes('role="radiogroup"'),
     'the guidance card (radiogroup) is missing');
@@ -32773,7 +32788,7 @@ test('modes batch — verbosity card, toolbar chooser, File-pill gate, no-close 
 // shared-CSS decision; the behavioral JS is intentionally separate (different data models: the guide
 // filters entry objects, the menu filters DOM rows) and is NOT asserted to be shared.
 test('#603 — menu and concept guide share the guide-* overlay classes (consistency)', () => {
-  const menu = between(GUIDE_SRC, 'id="file-menu"', '<div id="outline">');
+  const menu = between(GUIDE_SRC, 'id="file-menu"', '<div id="outline"');
   const guideFn = fnBody(GUIDE_SRC, 'openGuide');
   for (const cls of ['guide-header', 'guide-search', 'guide-nav', 'guide-pane']) {
     assert.ok(menu.includes(cls), `the menu must reuse .${cls}, not a bespoke skin`);
@@ -32819,7 +32834,7 @@ test('#603 — single-page menu: nav scrolls to sections (not hide-others)', () 
   assert.ok(/scrollTop/.test(showCat), 'fmShowCategory must scroll to the section (single-page model)');
   assert.ok(!/sec\.hidden = sec\.dataset\.cat !== cat/.test(showCat),
     'fmShowCategory must NOT hide the other categories (that was the old show-one model)');
-  const menu = between(GUIDE_SRC, 'id="file-menu"', '<div id="outline">');
+  const menu = between(GUIDE_SRC, 'id="file-menu"', '<div id="outline"');
   assert.ok((menu.match(/class="fm-cat-head"/g) || []).length >= 4, 'each non-document category needs a section heading');
   assert.ok(GUIDE_SRC.includes('function fmScrollSpy('), 'a scroll-spy must highlight the section currently in view');
 });
@@ -42600,8 +42615,10 @@ test('#1498 the flip announcement reads a label a person can hear, and a tip yie
   // The clobber: announce() clears synchronously and sets on rAF, so two messages in one tick both
   // land in the same frame and the FIRST is never a settled value. A teaching tip must wait.
   const fire = fnBody(_src, 'fireNudge');
-  assert.match(fire, /setTimeout\(\(\) => flashHint\(msg\), NUDGE_YIELD_MS\);/,
+  assert.match(fire, /setTimeout\(\(\) => flashHint\(msg\), slot\.at - now\);/,
     'a coaching aid yields to whatever the app is saying about what the user just did');
+  assert.match(fnBody(_src, 'nudgeHold'), /Math\.max\(now \+ NUDGE_YIELD_MS, busyUntil\)/,
+    'the booked time always includes the yield (#1825 queues tips behind it, never ahead of it)');
   assert.doesNotMatch(fire, /^\s*flashHint\(msg\);\s*$/m, 'and not immediately');
   assert.match(_src, /const NUDGE_YIELD_MS = \d+;/);
   // announce()'s clear-then-rAF shape is WHY the yield is needed; pin it so the reason stays true.

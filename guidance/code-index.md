@@ -2845,6 +2845,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `NUDGE_YIELD_MS` — Long enough that a same-tick functional announcement settles and is spoken first, short enough
 - `nudgeSeen`
 - `markNudgeSeen`
+- `nudgeHold` — #1825: tips take turns. Two tips in one render (the + Add and + Card doors) both reached the single
+- `_nudgeBusyUntil`
 - `fireNudge` — The single door. Returns true if it fired (for tests / callers that want to stop probing).
 - `maybeNudgeSum` — Trigger 1: a numeric property just added to a point that has a sibling/child sharing it.
 - `maybeNudgeRoll` — Trigger 2: a #tag roster grew big enough to be a random-draw pool. Called after a
