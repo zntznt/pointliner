@@ -22489,6 +22489,8 @@ function rowCursorSay(title, i, total) {
   return Number.isFinite(i) && Number.isFinite(total) && total > 0 ? `${name}, ${i + 1} of ${total}` : name;
 }
 
+// A pill token, the only text that reads variables when flattened (flattenArtifacts).
+const PILL_TOKEN_SNIFF = /\[\[(?:dice|markov|math|var|grammar|seq|est|query):/i;
 // #1818/#1822: the words a row is known by, to the row cursor AND to the tree. A base's text is its
 // Markdown table source, so it reads as a summary built from the model instead of pipe soup; a
 // divider's text is a rule, so it says what it is before its label. Every other point is its
@@ -22502,7 +22504,9 @@ function rowSpokenName(node) {
     const cols = t.rows[0].length, rows = t.rows.length - 1 - (mtHasFooter(extractTblfm(node.text)) ? 1 : 0);
     return `Base, ${cols} column${cols === 1 ? '' : 's'}, ${rows} row${rows === 1 ? '' : 's'}`;
   }
-  const shown = displayText(node);
+  // Only a pill token reads variables; a link or a brace does not, and this runs for every built row, so a
+  // plain outline must not pay for the document's variable map (the lazy render context).
+  const shown = displayText(node, PILL_TOKEN_SNIFF.test(node.text || '') ? {} : { varMap: EMPTY_VARMAP });
   if (node.type === 'divider') return shown ? `Divider, ${shown}` : 'Divider';   // a section label is kept
   return shown;
 }
