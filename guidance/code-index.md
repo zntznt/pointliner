@@ -199,6 +199,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `rowPropVars` — The row's own properties as formula variables (#1656), so `cost: gal * ppg`
 - `childPropNumber`
 - `aggHasSkippedValues` — #809: does an aggregated property in `expr` skip a child's NON-EMPTY, non-numeric value?
+- `foldAggCase` — #1863: the rollup words (reducer names and scope keywords) lowercased, outside "quoted queries".
 - `isAuditableAgg` — The "explain this number" audit behind a child-rollup pill (#1284).
 - `auditAgg`
 - `hiddenBelowScope` — #1284: the value a scope-excluded point is HIDING, as { count, sum } or null. Walks the point's
@@ -1777,9 +1778,11 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `DAY_MS` — evalMath's lookup tables are hoisted to module scope so they're allocated once
 - `MATH_CONSTS` — All lookup tables are null-proto: ident() probes them with `in`, and on a plain
 - `ymdIntrinsic` — #544 date helpers: INTRINSIC (arithmetic-safe) y/m/d ↔ epoch and days-in-month, for the active
+- `utcMs` — #1867: Date.UTC with the year read as written. Date.UTC maps years 0-99 to 1900-1999 (eom of
 - `ymdToEpoch`
 - `daysInMonthOf`
 - `roundHalfAway` — #1741: a spreadsheet's ROUND (half away from zero), not Math.round's half toward +Infinity.
+- `snap15` — #1868: x snapped to 15 s.f. before a half-way test. 0.15 / 0.1 is 1.4999999999999998 and 2.675 * 100
 - `FN1`
 - `intGcd` — #544: integer GCD (Euclid), inputs rounded + made positive. gcd(n,0)=|n|, gcd(0,0)=0. Shared by
 - `FN2`
@@ -2105,6 +2108,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 ## dirty
 
 - `resetDocCaches` — Invalidate every registered document cache. This bump is the single invalidation point shared
+- `_seenToday`
+- `syncDayRollover` — #1866: a new day is an invalidation with no edit. evalMath reads `today` per call, but collectVars,
 - `diskTargetOpen` — UXP-103: the persistence signals must all mean the SAME thing — "unsaved to a named disk
 - `unsavedToDisk`
 - `updateDirtyDot`

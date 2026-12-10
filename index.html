@@ -4622,7 +4622,7 @@ function aggHasSkippedValues(node, expr) {
   // The scope argument is READ, not ignored (#1503): a non-numeric value three levels down under
   // `sum(cost, subtree)` must flag. Same regex and same collectScoped walk as auditAgg, so the two
   // agree about what a rollup counts.
-  String(expr || '').replace(/\b(?:sum|avg|count|min|max)\s*\(\s*([A-Za-z_]\w*)\s*(?:,\s*(subtree|\d+))?\s*\)/g, (m, prop, scope) => {
+  foldAggCase(expr).replace(/\b(?:sum|avg|count|min|max)\s*\(\s*([A-Za-z_]\w*)\s*(?:,\s*(subtree|\d+))?\s*\)/g, (m, prop, scope) => {
     const depth = scope === 'subtree' ? Infinity : scope ? Number(scope) : 1;
     for (const ch of collectScoped(node, depth)) {
       const p = (ch.props || []).find(x => (x.key || '').trim().toLowerCase() === prop.toLowerCase());
@@ -4631,6 +4631,15 @@ function aggHasSkippedValues(node, expr) {
     return m;
   });
   return bad;
+}
+
+// #1863: the rollup words (reducer names and scope keywords) lowercased, outside "quoted queries".
+// Rollups are substituted BEFORE evalMath, by lowercase regexes, so SUM(cost) stayed literal and failed
+// as an out-of-scope name while MAX(1,2) worked: evalMath reads every name case-blind. Every reader of
+// the rollup shapes folds first. Only these words change, so a preview still echoes "Total" as typed.
+function foldAggCase(expr) {
+  return String(expr ?? '').replace(/("[^"]*")|\b(?:sum|avg|count|min|max|here|words|self|children|subtree|document|doc|folder|notes)\b/gi,
+    (m, q) => q || m.toLowerCase());
 }
 
 // The "explain this number" audit behind a child-rollup pill (#1284).
@@ -4644,10 +4653,10 @@ function aggHasSkippedValues(node, expr) {
 // without walking the subtree every render; the full auditAgg still runs when the breakdown is opened.
 // Same shape auditAgg matches, so the visible door and the action-menu row appear in lockstep.
 function isAuditableAgg(expr) {
-  return /\b(?:sum|avg|count|min|max)\s*\(\s*[A-Za-z_]\w*\s*(?:,\s*(?:subtree|\d+))?\s*\)/.test(String(expr || ''));
+  return /\b(?:sum|avg|count|min|max)\s*\(\s*[A-Za-z_]\w*\s*(?:,\s*(?:subtree|\d+))?\s*\)/.test(foldAggCase(expr));
 }
 function auditAgg(node, expr) {
-  const m = /\b(sum|avg|count|min|max)\s*\(\s*([A-Za-z_]\w*)\s*(?:,\s*(subtree|\d+))?\s*\)/.exec(String(expr || ''));
+  const m = /\b(sum|avg|count|min|max)\s*\(\s*([A-Za-z_]\w*)\s*(?:,\s*(subtree|\d+))?\s*\)/.exec(foldAggCase(expr));
   if (!m || !node) return null;
   const fn = m[1].toLowerCase(), prop = m[2];
   const depth = m[3] === 'subtree' ? Infinity : m[3] ? Number(m[3]) : 1;
@@ -4890,10 +4899,10 @@ function actionNewValue(act, node, scope) {
   return null;
 }
 // A mutated stat should read cleanly: a whole result stays whole (14, not 14.0000000),
-// a fraction collapses float dust (4.5, not 4.4999999998). Reused for a property write
+// a fraction collapses float dust (0.3, not 0.30000000000000004). Reused for a property write
 // and a variable-expr rewrite alike. Pure.
 function formatStatValue(n) {
-  return String(+Number(n).toPrecision(10));
+  return formatCellValue(Number(n));   // #1861: 15 s.f., so gold 12345678901 + 1 is not cut to 12345678900
 }
 // #1789: a stat property's new value in the shape its old one was typed, the shapes readNumber reads
 // (#1733): h:mm stays h:mm, a currency sign, thousands grouping and a trailing % carry over. Pure.
@@ -5205,7 +5214,7 @@ function replaceConvert(str, evalFn, table) {
 // match, never throws). An empty query ("") is returned as-is; the caller guards it (nothing to reveal).
 function checkQuery(expr) {
   if (!expr) return null;
-  const s = String(expr);
+  const s = foldAggCase(expr);
   const cm = /\bcount\s*\(\s*"([^"]*)"\s*(?:,\s*(folder|document|doc)\s*)?\)/.exec(s);
   const rm = /\b(sum|avg|min|max)\s*\(\s*"([^"]*)"\s*,\s*[A-Za-z_]\w*\s*(?:,\s*(folder|document|doc)\s*)?\)/.exec(s);
   const normScope = w => w === 'folder' ? 'folder' : (w === 'document' || w === 'doc') ? 'document' : 'subtree';
@@ -5216,7 +5225,7 @@ function checkQuery(expr) {
 
 function expandAggExpr(expr, node, vars = null) {
   if (!expr) return expr;
-  let e = String(expr);
+  let e = foldAggCase(expr);
   // Lazy vars: only resolved when a dotted (variable-base column) prop is actually seen,
   // so the common bare-prop path pays nothing. Callers with a positional map pass it in.
   const varsMap = () => (vars ??= collectVars());
@@ -5476,7 +5485,8 @@ function mathPrepassErrs(expr) {
 // Pure; mirrors the parse in expandAggExpr so detection and computation agree on scope/depth.
 function firstEmptyRollup(expr, node, opts = {}) {
   const fns = opts.extrema ? 'sum|avg|min|max' : 'sum|avg';
-  if (!expr || !new RegExp(`\\b(?:${fns})\\s*\\(`).test(String(expr))) return null;
+  expr = foldAggCase(expr);
+  if (!expr || !new RegExp(`\\b(?:${fns})\\s*\\(`).test(expr)) return null;
   const re = new RegExp(`\\b(?:${fns})\\s*\\(\\s*([A-Za-z_]\\w*)\\s*(?:,\\s*(self|children|subtree|\\d+)\\s*)?\\)`, 'g');
   let m;
   while ((m = re.exec(String(expr)))) {
@@ -5504,7 +5514,7 @@ function firstEmptyRollup(expr, node, opts = {}) {
 function emptyExtremalProp(expr, value) {
   if (value !== Infinity && value !== -Infinity) return null;
   const fn = value === -Infinity ? 'max' : 'min';
-  const m = new RegExp('\\b' + fn + '\\s*\\(\\s*"[^"]*"\\s*,\\s*([A-Za-z_]\\w*)\\s*(?:,[^)]*)?\\)').exec(String(expr || ''));
+  const m = new RegExp('\\b' + fn + '\\s*\\(\\s*"[^"]*"\\s*,\\s*([A-Za-z_]\\w*)\\s*(?:,[^)]*)?\\)').exec(foldAggCase(expr));
   return m ? m[1] : null;
 }
 
@@ -5525,7 +5535,7 @@ function emptyExtremalProp(expr, value) {
 // point. A missing capability is better than a formula that changes answer behind you (P1).
 // Returns the property name, or null. Pure.
 function depthExtremalProp(expr, node, scope = null) {
-  const m = /\b(?:min|max)\s*\(\s*([A-Za-z_]\w*)\s*,\s*(\d+)\s*\)/.exec(String(expr || ''));
+  const m = /\b(?:min|max)\s*\(\s*([A-Za-z_]\w*)\s*,\s*(\d+)\s*\)/.exec(foldAggCase(expr));
   if (!m) return null;
   if (resolveScopeDepth(m[2]) === null) return null;     // 0 is not a depth; `self` spells that
   const prop = m[1];
@@ -5560,7 +5570,7 @@ function childrenComputePillsNotProp(node, prop, depth = 1) {
 // earns a quiet P4 cue instead of a number that reads as broken. Pure (explicit node).
 function queryReducerLeaf(expr, node) {
   if (!expr || !node) return false;
-  const s = String(expr);
+  const s = foldAggCase(expr);
   if (!/\b(?:count|sum|avg|min|max)\s*\(\s*"/.test(s)) return false;   // a quoted reducer is present…
   if (/,\s*(?:folder|document|doc)\s*\)/.test(s)) return false;         // …but not one already widened past the subtree
   return collectScoped(node, Infinity).length === 0;                    // …and the node has nothing below it
@@ -6788,7 +6798,7 @@ function collectJournalDates(rootNode = root) {
         const dd = first(dNode).match(/^\d{1,2}/);                // '13' or '13 Monday'
         if (!dd) continue;
         const Y = +y, MO = +mo[0], D = +dd[0];
-        const ep = Math.floor(Date.UTC(Y, MO - 1, D) / DAY_MS);   // Gregorian, regardless of any active fiction calendar
+        const ep = Math.floor(utcMs(Y, MO - 1, D) / DAY_MS);   // Gregorian, regardless of any active fiction calendar
         if (!Number.isFinite(ep)) continue;
         // The day rung ('13') is just a wrapper; the ENTRIES are its children. Emit one row per
         // entry so the timeline shows what you journaled, not a bare date. A day with no entries
@@ -6837,7 +6847,7 @@ function collectChronicleDates(rootNode = root, homeId = null, cal = null) {
         const dd = first(dNode).match(/^\d{1,2}/); if (!dd) continue;
         const Y = +ym[0], MO = +mo[0], D = +dd[0];
         // parse the rungs under the GAME calendar; calToEpoch returns null for an out-of-range m/d.
-        const ep = cal ? calToEpoch(Y, MO, D, cal) : Math.floor(Date.UTC(Y, MO - 1, D) / DAY_MS);
+        const ep = cal ? calToEpoch(Y, MO, D, cal) : Math.floor(utcMs(Y, MO - 1, D) / DAY_MS);
         if (ep == null || !Number.isFinite(ep)) continue;
         // like the journal: the day rung is a wrapper; emit one row per logged BEAT (its children),
         // falling back to the day node itself only when the day has no beats yet.
@@ -6931,7 +6941,7 @@ function calendarMonthGrid(epochDay, cal = activeCalendar()) {
     return grid;
   }
   const d = new Date((epochDay || 0) * 86400000);
-  const first = Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 86400000);
+  const first = Math.floor(utcMs(d.getUTCFullYear(), d.getUTCMonth(), 1) / 86400000);
   const firstDow = new Date(first * 86400000).getUTCDay(); // 0=Sun … 6=Sat
   const start = first - firstDow;
   const grid = [];
@@ -7016,8 +7026,8 @@ function addMonths(epochDay, delta, cal = activeCalendar()) {
   }
   const d = new Date((epochDay || 0) * 86400000);
   const y = d.getUTCFullYear(), m = d.getUTCMonth(), day = d.getUTCDate();
-  const lastOfTarget = new Date(Date.UTC(y, m + delta + 1, 0)).getUTCDate();
-  return Math.floor(Date.UTC(y, m + delta, Math.min(day, lastOfTarget)) / 86400000);
+  const lastOfTarget = new Date(utcMs(y, m + delta + 1, 0)).getUTCDate();
+  return Math.floor(utcMs(y, m + delta, Math.min(day, lastOfTarget)) / 86400000);
 }
 
 // Pure: map dated items onto a month's 42-cell calendar grid for the agenda
@@ -7208,8 +7218,8 @@ function nextOccurrence(desc, fromEpochDay, today = null, cal = activeCalendar()
       // next month's clamped Nth (from the 1st of the month AFTER `from`, then set the day)
       const d = new Date(from * 86400000);
       const y = d.getUTCFullYear(), mo = d.getUTCMonth();
-      const lastOfNext = new Date(Date.UTC(y, mo + 2, 0)).getUTCDate();
-      return Math.floor(Date.UTC(y, mo + 1, Math.min(desc.day, lastOfNext)) / 86400000);
+      const lastOfNext = new Date(utcMs(y, mo + 2, 0)).getUTCDate();
+      return Math.floor(utcMs(y, mo + 1, Math.min(desc.day, lastOfNext)) / 86400000);
     }
     return null;
   };
@@ -31392,17 +31402,25 @@ function ymdIntrinsic(ep, cal) {
   const d = new Date(ep * DAY_MS);
   return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() };
 }
+// #1867: Date.UTC with the year read as written. Date.UTC maps years 0-99 to 1900-1999 (eom of
+// 0050-03-15 printed 1950-03-31); setUTCFullYear does not, and normalizes month/day overflow the
+// same way (day 0 = last of the previous month). Every y/m/d -> UTC ms in the date code goes here.
+function utcMs(y, m0, d) { const dt = new Date(0); dt.setUTCFullYear(y, m0, d); return dt.getTime(); }
 function ymdToEpoch(y, m, d, cal) {   // inverse of ymdIntrinsic (intrinsic year in, epoch out; null if out of range)
   if (cal) return calToEpoch(y, m, d, cal);
-  return Math.floor(Date.UTC(y, m - 1, d) / DAY_MS);
+  return Math.floor(utcMs(y, m - 1, d) / DAY_MS);
 }
 function daysInMonthOf(y, m, cal) {   // days in month m of intrinsic year y
   if (cal) return (m >= 1 && m <= cal.months.length) ? cal.months[m - 1].days : NaN;
-  return new Date(Date.UTC(y, m, 0)).getUTCDate();   // day 0 of month m+1 = last day of m (leap-aware)
+  return new Date(utcMs(y, m, 0)).getUTCDate();   // day 0 of month m+1 = last day of m (leap-aware)
 }
 // #1741: a spreadsheet's ROUND (half away from zero), not Math.round's half toward +Infinity.
 // round(-2.5) is -3 and round(-0.5) is -1; `+ 0` turns a negative zero into 0.
 function roundHalfAway(x) { return (x < 0 ? -Math.round(-x) : Math.round(x)) + 0; }
+// #1868: x snapped to 15 s.f. before a half-way test. 0.15 / 0.1 is 1.4999999999999998 and 2.675 * 100
+// is 267.49999999999997, so a bare round lands a decimal half on the wrong side (roundto(0.15, 0.1) was
+// 0.1, Excel's MROUND 0.2). 15 s.f. is every digit a double holds reliably, the cut formatCellValue uses.
+function snap15(x) { return parseFloat(x.toPrecision(15)); }
 const FN1 = Object.assign(Object.create(null), {
   sqrt: Math.sqrt, abs: Math.abs, floor: Math.floor, ceil: Math.ceil,
   round: roundHalfAway, sin: x => noiseSnap(Math.sin(x), x), cos: x => noiseSnap(Math.cos(x), x), tan: x => noiseSnap(Math.tan(x), x),   // #1694: sin(pi) is 0
@@ -31443,7 +31461,7 @@ const FN1 = Object.assign(Object.create(null), {
     const dt = new Date(Math.round(d) * DAY_MS);
     const day = (dt.getUTCDay() + 6) % 7;                             // Mon=0 … Sun=6
     const thu = new Date(dt.getTime()); thu.setUTCDate(dt.getUTCDate() - day + 3);   // the Thursday of this week
-    const jan4 = new Date(Date.UTC(thu.getUTCFullYear(), 0, 4));
+    const jan4 = new Date(utcMs(thu.getUTCFullYear(), 0, 4));
     const w1 = new Date(jan4.getTime()); w1.setUTCDate(jan4.getUTCDate() - ((jan4.getUTCDay() + 6) % 7) + 3);  // week 1's Thursday
     return 1 + Math.round((thu - w1) / (7 * DAY_MS));
   },
@@ -31471,7 +31489,7 @@ const FN2 = Object.assign(Object.create(null), {
   // #544 numeric additions (units-adjacent, B4 lane): all pure, calendar-independent.
   gcd: (a, b) => intGcd(a, b),                                     // greatest common divisor (integers)
   lcm: (a, b) => { const g = intGcd(a, b); return g === 0 ? 0 : Math.abs(Math.round(a) * Math.round(b)) / g; }, // least common multiple
-  roundto: (x, step) => step === 0 ? x : roundHalfAway(x / step) * step + 0,  // round x to the nearest multiple of step
+  roundto: (x, step) => step === 0 ? x : roundHalfAway(snap15(x / step)) * step + 0,  // round x to the nearest multiple of step
   // #544 date additions (B5 lane). addmonths is calendar-aware (fiction month count + lengths, day
   // clamped like spreadsheet EDATE); workdaysbetween is Mon-Fri, a Gregorian-only concept.
   addmonths: (d, n) => {                                           // shift d by n calendar months, day-clamped
@@ -31500,7 +31518,7 @@ const FN3 = Object.assign(Object.create(null), {
     // date (date(2026,2,30) → Mar 2, date(2025,13,40) → next year), so a bad date would read as a
     // valid one. Reject it (→ NaN → #ERR) instead. (#760)
     const yi = Math.trunc(y), mi = Math.trunc(m), di = Math.trunc(d);
-    const ms = Date.UTC(yi, mi - 1, di), dt = new Date(ms);
+    const ms = utcMs(yi, mi - 1, di), dt = new Date(ms);
     if (dt.getUTCFullYear() !== yi || dt.getUTCMonth() !== mi - 1 || dt.getUTCDate() !== di) return NaN;
     return Math.floor(ms / DAY_MS); },
   clamp: (x, lo, hi) => Math.min(Math.max(x, lo), hi),            // bound x to [lo, hi]
@@ -32042,7 +32060,11 @@ function formatNumDisplay(n, fmt) {
   if (fmt?.time) return (fmt.prefix || '') + formatDuration(n) + (fmt.suffix || '');
   let body;
   if (fmt && Number.isInteger(fmt.decimals) && fmt.decimals >= 0 && Math.abs(n) < 1e15) {
-    body = n.toFixed(Math.min(fmt.decimals, 20));
+    // #1868: round as roundto does (snapped, half away from zero), not toFixed's binary value, so 2.675
+    // at 2 decimals shows 2.68 like roundto(2.675, 0.01), and -0.4 at 0 shows 0, not -0. Past 15 digits
+    // the snap would itself cut a digit, so toFixed keeps those.
+    const d = Math.min(fmt.decimals, 20), p = 10 ** d, s = n * p;
+    body = (Math.abs(s) < 1e15 ? roundHalfAway(snap15(s)) / p : n).toFixed(d);
   } else if (fmt && Number.isInteger(fmt.sigfigs)) {
     // #1175: SIGNIFICANT figures, the scale-independent sibling of decimals. Trailing zeros are KEPT
     // (2.5 at 3 s.f. is "2.50") for the same reason an explicit decimals keeps them: the author asked
@@ -33030,7 +33052,7 @@ function renderMathPill(key, m, opts = {}) {
     // If the rollup uses the DEFAULT (direct-children) scope, the props may simply sit deeper; a bare
     // rollup widens by depth (sum(cost, subtree)), NOT the query-only , document/, folder. Only suggest
     // it for the no-scope-word form, so a sum(cost, subtree) that is genuinely empty gets no redundant tip.
-    const bareScoped = new RegExp('\\b(?:sum|avg)\\s*\\(\\s*' + emptyProp + '\\s*\\)').test(m.expr);
+    const bareScoped = new RegExp('\\b(?:sum|avg)\\s*\\(\\s*' + emptyProp + '\\s*\\)', 'i').test(m.expr);
     const widen = bareScoped ? ` Add ", subtree" to include every level below (like sum(${emptyProp}, subtree)).` : '';
     // #1200: distinguish the two empty causes. If the children COMPUTE their values with pills but
     // never stored a matching property, the honest cause is that a rollup adds up stored properties,
@@ -36771,6 +36793,19 @@ function performMultiDrop(ids, targetId, position) {
 // `root` without an edit — so the previous document's caches would be served until the first
 // keystroke (UXP-32). Call beside every buildIndex(root, null) that swaps the tree.
 function resetDocCaches() { _varsVer++; for (const e of DOC_CACHES) if (e.reset) e.reset(); }
+let _seenToday = null;   // #1866: the day syncDayRollover last saw
+// #1866: a new day is an invalidation with no edit. evalMath reads `today` per call, but collectVars,
+// queryRowsMemo (due:overdue) and every makeDocCache key on _varsVer, so a planner left open overnight
+// showed yesterday's variables and agenda beside a current {= today} pill. Checked on the refocus
+// hooks and the 30s poll; true when the day moved and the caches were dropped. Mid-edit it waits for
+// the next tick: a full render commits the edit, and each keystroke already bumps _varsVer.
+function syncDayRollover(today = dueDateToday()) {
+  if (_seenToday === null) _seenToday = today;
+  if (today === _seenToday || activeContentId != null) return false;
+  _seenToday = today;
+  resetDocCaches(); render(); scheduleVarPanelUpdate(); scheduleAgendaRender();
+  return true;
+}
 
 // UXP-103: the persistence signals must all mean the SAME thing — "unsaved to a named disk
 // target," not "there is any unpersisted keystroke." In default (no-handle) mode autosave keeps
@@ -39028,15 +39063,15 @@ function stopWorkspaceWatch() {
   _wsKnownSize = 0;
 }
 // (2) refocus reload — universal fallback, registered once
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkExternalChange(); });
-window.addEventListener('focus', () => { checkExternalChange(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { syncDayRollover(); checkExternalChange(); } });
+window.addEventListener('focus', () => { syncDayRollover(); checkExternalChange(); });
 // (3) low-frequency poll — #749. The FileSystemObserver observes a SINGLE handle and can go
 // silent when a sync tool replaces the file via unlink+create (rename), and the refocus/
 // visibility pull never fires while the tab stays focused and idle. A 30s poll closes that gap:
 // checkExternalChange re-resolves the handle by name and reconciles, so an external change is
 // still caught after the observer detaches. It no-ops when there is no workspace file, and its
 // own guards skip a poll that would race an in-flight write or an open reconcile prompt.
-setInterval(() => { checkExternalChange(); }, 30000);
+setInterval(() => { syncDayRollover(); checkExternalChange(); }, 30000);
 
 // ── #847: same-origin multi-tab presence (lightweight; deliberately NOT live sync) ──
 // Two Pointliner tabs holding the SAME document degrade each other: each tab's flush
