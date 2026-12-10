@@ -11169,6 +11169,46 @@ test('#1704 a list table view: arrows and Shift+Tab keep focus in the grid, and 
   } finally { await pg.close(); }
 });
 
+// #1778 (panel #10): a cell commit repainted the SOURCE row (#1704) but not its readers, so the
+// list heading's `{= sum(hours)}` and the table caption repeating it kept the old total for as long
+// as focus stayed in the grid. Driven: commit a cell with Enter, stay in the grid, read the heading.
+test('#1778 a table view cell commit repaints the list total and the caption while focus stays in the grid', { skip: skip() }, async () => {
+  const pg = await fresh();
+  try {
+    await pg.evaluate(() => { adoptDoc(fromOpml('<?xml version="1.0"?><opml version="2.0"><head><title>W</title></head><body>'
+      + '<outline text="Week {= sum(hours)}"><outline text="A {prop hours: 2:30}"/><outline text="B {prop hours: 0:45}"/></outline></body></opml>'));
+      render(); const l = root.children[0]; createListTableView(l, listTableSpec(l, knownStates(root)).cols); });
+    await pg.waitForTimeout(400);
+    const hc = await pg.evaluate(() => String(qbaseColList(root.children[0].children[0].qbase.cols).findIndex(x => x.field.trim() === 'hours')));
+    assert.notEqual(hc, '-1', 'the table has an hours column');
+    const head = () => pg.evaluate(() => document.querySelector(`.node-content[data-id="${root.children[0].id}"]`).innerText.trim());
+    const cap = () => pg.evaluate(() => document.querySelector('.md-table-host').innerText);
+    assert.match(await head(), /3:15/, 'the total before');
+    await cellOf(pg, 'B', hc).click();
+    await pg.keyboard.press('Control+a'); await pg.keyboard.type('1:00'); await pg.keyboard.press('Enter');
+    await pg.waitForTimeout(400);
+    assert.ok(await pg.evaluate(() => !!document.activeElement.closest('.md-table-host')), 'focus stayed in the grid');
+    assert.match(await head(), /3:30/, 'the heading total reads the committed cell');
+    assert.ok(!/3:15/.test(await cap()), 'and nothing in the table still shows the old total');
+    assert.match(await pg.evaluate(() => document.querySelector('.mt-qbase-head').getAttribute('aria-label')), /^Table view: Points in Week 3:30\. /,
+      'and its spoken label says the new total too');
+
+    // The sibling: an authored base that projects variables. `{= Orc.HP + 0}` elsewhere read 12 until focus left.
+    await pg.evaluate(() => { const bs = mkNode('| Name | HP |\n| --- | --- |\n| Orc | 12 |\n| Goblin | 7 |', 'base'); bs.varbase = {};
+      root.children = [bs, mkNode('Orc has {= Orc.HP + 0}')];
+      markDirty(); buildIndex(root, null); promoteLoadedShorthand(root); buildIndex(root, null); render(); });
+    await pg.waitForTimeout(400);
+    const reader = () => pg.evaluate(() => document.querySelector(`.node-content[data-id="${root.children[1].id}"]`).innerText.replace(/\s+/g, ' '));
+    assert.match(await reader(), /= 12$/, 'the reader before');
+    await pg.locator('.md-table-host td.mt-cell').filter({ hasText: /^12$/ }).first().click();
+    await pg.keyboard.press('Control+a'); await pg.keyboard.type('20'); await pg.keyboard.press('Enter');
+    await pg.waitForTimeout(400);
+    assert.ok(await pg.evaluate(() => !!document.activeElement.closest('.md-table-host')), 'focus stayed in the authored grid');
+    assert.match(await reader(), /= 20$/, 'the point reading Orc.HP shows the committed cell');
+    assert.deepEqual(pageErrors, []);
+  } finally { await pg.close(); }
+});
+
 // #1707: a query base had no Column menu, so a formula column could not be rounded or shown as h:mm,
 // and the dimmed Calendar sent the user to a menu that was not there. Driven: Shift+F10 and right-click
 // on a header open the menu, Number format applies, and Edit query's Save keeps the format.
