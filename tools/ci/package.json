@@ -1,0 +1,9 @@
+{
+  "private": true,
+  "description": "CI-only tools, installed with npm ci so the whole tree is locked. The app has no dependencies.",
+  "dependencies": {
+    "eslint": "10.11.0",
+    "globals": "17.12.0",
+    "playwright": "1.49.1"
+  }
+}
