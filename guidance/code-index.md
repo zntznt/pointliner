@@ -447,7 +447,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `stripTriggerRun`
 - `editableTextBlocks` — Block-aware serialization for the table "✏ markdown" editor. That editor is a plain
 - `safeUrl` — reject URLs that could execute script; allow data:image only for <img>
-- `isRemoteUrl` — #1325: a REMOTE image reference (http/https) makes a network request when it renders — it leaks the
+- `isRemoteUrl` — #1325: a REMOTE image reference makes a network request when it renders: it leaks the
 - `isImageUrl` — #1327: does this reference clearly point at an image? A data:image, or a URL/path (has a scheme or a
 - `imgSrcFromHtml` — #1327: the src (+ alt) of a clipboard/drag "copy image" payload — text/html that LEADS with an <img>.
 - `webImagesAllowed` — Whether THIS document has opted in to loading web images (default off — the zero-network promise). A
