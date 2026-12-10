@@ -27623,7 +27623,7 @@ test('bases round 1 — B1/B2/B3 wiring (source pins)', () => {
   // ...and the token scope skips pill-less cells (round 4, the measured 870ms-at-5k fix)
   assert.ok(/onlyTokenCells && !raw\.includes\('\[\['\)/.test(fnBody(_src, 'mtPatchCells')), 'token scope patches only pill cells');
   // B1b: cross-outline refs repaint via the deferred, focus-aware render — only on a real change
-  assert.ok(/raw !== enteredWith && isVarBase\(node\)\) scheduleVarBaseRender\(host\)/.test(btw), 'focusout schedules the outline repaint');
+  assert.ok(/raw !== enteredWith && isVarBase\(node\)\) \{ repaintComputedDependents\(node\.id\); scheduleVarBaseRender\(host\); \}/.test(btw), 'focusout schedules the outline repaint');
   const svr = fnBody(_src, 'scheduleVarBaseRender');
   assert.ok(/contains\(document\.activeElement\)/.test(svr) && /_pendingVarBaseRender = true/.test(svr) && /render\(\)/.test(svr),
     'the deferred render is focus-aware and hands off to a live editor');
@@ -43056,7 +43056,7 @@ test('table view: the wiring (door, model, strip, editor) passes the scope throu
   const mk = fnBody(_src, 'createListTableView');
   assert.ok(mk.includes("scope: 'siblings'") && mk.includes('pushUndo()') && mk.includes('children.unshift('),
     'one undoable insert, as the list\'s first point, scoped to its siblings');
-  assert.ok(fnBody(_src, 'mtBaseChromeHtml').includes('qbaseSourceText('), 'the strip names the source in words');
+  assert.ok(fnBody(_src, 'qbaseCaption').includes('qbaseSourceText(') && fnBody(_src, 'mtBaseChromeHtml').includes('qbaseCaption(node)'), 'the strip names the source in words');
 });
 
 // Sibling census: every field a query base's config carries must survive the query editor. showAll
@@ -43270,6 +43270,20 @@ test('#1704 query base: arrows and the Tab/Enter edges are wired, and a commit r
   assert.ok(rs.includes('repaintNodeContent(src)') && rs.includes('refreshRowChrome(id)'), 'its text and the props row outside it');
   const fo = between(ed, "host.addEventListener('focusout'", 'mtWireQBaseArrows(host, node);');
   assert.ok(/markDirty\(\);\s*qbaseRepaintSource\(src\);/.test(fo), 'a property commit repaints the point\'s row');
+});
+
+// #1778: a cell commit repainted the source row (#1704) but not its READERS, so the list heading's
+// `{= sum(hours)}`, the table caption repeating it, and a point reading an authored base's Orc.HP all
+// kept the old value while focus stayed in the grid. Driven in tests/browser.mjs; these pin the wiring.
+test('#1778 a cell commit repaints the readers of the value, not only its row', () => {
+  const rs = fnBody(_src, 'qbaseRepaintSource');
+  assert.ok(rs.includes('repaintComputedDependents(src.id);'), 'the computed pills that read the value (the list total)');
+  assert.ok(rs.includes("querySelectorAll('.md-table-host[data-id] .mt-qbase-expr')") && rs.includes('ex.textContent = now;'),
+    'every mounted table caption, in place');
+  assert.ok(rs.includes("head?.setAttribute('aria-label',"), 'and its spoken label');
+  assert.ok(fnBody(_src, 'mtBaseChromeHtml').includes('const src = qbaseCaption(node);'), 'the strip builds from the same caption');
+  assert.ok(_src.includes('if (raw !== enteredWith && isVarBase(node)) { repaintComputedDependents(node.id); scheduleVarBaseRender(host); }'),
+    'the authored grid sibling: a projecting base repaints its readers on the commit too');
 });
 
 // ─── untrusted-file hardening: a shared OPML's sidecar records are attacker-shaped ───────────────

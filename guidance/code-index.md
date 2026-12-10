@@ -865,6 +865,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 ## table-view-proposal.md slice 4: a list table's rows are its list's points
 
 - `qbaseTitleHtml` — Owner call 2026-11-26: "table should be able to add, reorder and rename points." Only for a
+- `qbaseCaption` — A list's table view names its list, not an empty search (table-view-proposal.md slice 1).
 - `qbaseRepaintSource` — #1704: a cell commit repaints the point's outline row on the spot, its text AND the chrome outside
 - `qbaseRowLabel`
 - `qbaseRenameCommit`
