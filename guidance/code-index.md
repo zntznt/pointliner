@@ -1221,6 +1221,24 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `REPEAT_KEYWORD_RE`
 - `colonlessGenerateKeyword`
 - `colonlessGenerateAttempt`
+
+## #1814: BRACE_KINDS, the one ordered table every brace walk reads
+
+- `BRACE_ATTEMPT` — A {body} is asked four questions, by four walks that used to be four hand-ordered if-chains:
+- `braceMarker`
+- `anonGrammarToken` — Anonymous grammar wrapping `origin: <src>`: the record most promotions ride (unfold, refold, prune,
+- `displayVarToken`
+- `ownKey`
+- `braceRefResolves` — A reference reads when a rule or a variable of that name exists. Dotted names check the dotted
+- `keywordReason` — What a keyword-committed body that did not parse says about itself. One function for every keyword
+- `keywordKindReason`
+- `templateReason` — An attempted glue template ({{The} {Rusty|Gilded} {Flagon|Crown}}): the shape is right, so the fault
+- `BARE_KEYWORD_REASON` — A generator keyword typed with no argument ({oracle}, {roll}, {shuffle}, {deck}) reads as a bare
+- `dottedVarReads` — The long dotted reference a body names, when the longest dotted prefix is a real variable, or null.
+- `diceish`
+- `BRACE_KINDS`
+- `braceClaim` — The first kind that claims `body` for `walk`, and what it answered, or null when none does. Pure as
+- `braceKindOf` — The id of the kind a body classifies as, or null for prose. Pure; the census reads it.
 - `classifyBraceBody`
 - `templateAttempt` — #916: a GLUE TEMPLATE body — nested balanced {…} groups optionally glued to bare literal
 - `templateParts`

@@ -19,7 +19,11 @@
   "mutants": [
     {"id": "1788-action-scope-doc-wide", "suite": "unit", "why": "#1788: an action pill computed from the document-wide map while its point reads the positional one", "file": "index.html", "find": "  const scope = resolveNodeScope(node, ancestorsOf(node), varMapAt(node));   // #1788: the map its pills read", "replace": "  const scope = resolveNodeScope(node, ancestorsOf(node), collectVars());", "kills": "the stat an action writes is the one its point reads"},
     {"id": "1789-action-prop-plain-only", "suite": "unit", "why": "#1789: a formatted numeric property skipped for the ancestor's", "file": "index.html", "find": "    if (p && readNumber(p.val) !== null) return { kind: 'prop', node: n, val: p.val };", "replace": "    if (p && Number.isFinite(+p.val)) return { kind: 'prop', node: n, val: p.val };", "kills": "the stat an action writes is the one its point reads"},
-    {"id": "1798-nested-glue-template-raw", "suite": "unit", "why": "#1798: the census's value half is a negative check (not a marker, not the raw body); without the glue-template arm {a|b}{c|d} nested echoes its source and the census must see it", "file": "index.html", "find": "  if (templateParts(body, ctx.rules, ctx.vars)) return expandTemplate(body, ctx);   // #1798: {a|b}{c|d} glue template\n", "replace": "", "kills": "#1798 census"},
+    {"id": "1814-attempt-kind-promoted-anyway", "suite": "unit", "why": "#1814: an attempt kind that promotion skips is the old split walk again; {shuffle 0: a | b} is cued as staying text and then frozen into a pill", "file": "index.html", "find": "  { id: 'deckAttempt', attempt: true,\n", "replace": "  { id: 'deckAttempt', attempt: true, promote: () => undefined,\n", "kills": "#1814 census"},
+    {"id": "1814-reason-ignores-the-claiming-kind", "suite": "unit", "why": "#1814: the reason must come from the kind classify chose; without it every attempt reads the generic sentence", "file": "index.html", "find": "  return (hit && hit.kind.reason && hit.kind.reason(hit.p, body, env))\n", "replace": "  return (false && hit)\n", "kills": "#1814 census"},
+    {"id": "1814-kind-without-a-census-row", "suite": "unit", "why": "#1814: the census ratchet; a kind added to BRACE_KINDS with no row would skip every cross-walk check", "file": "index.html", "find": "const BRACE_KINDS = [\n", "replace": "const BRACE_KINDS = [\n  { id: 'ghost', sniff: () => null },\n", "kills": "#1814 census"},
+    {"id": "1814-field-claims-a-base-variable", "suite": "unit", "why": "#1814: an unresolved field reference must step aside, or {Orc.Name.s} (the variable of a base named Orc) is called prose by the cue while promotion makes it a pill", "file": "index.html", "find": "    classify: (fmp, body, env) => braceRefResolves(fmp.base, fmp.field, env) ? 'artifact' : undefined,", "replace": "    classify: (fmp, body, env) => braceRefResolves(fmp.base, fmp.field, env) ? 'artifact' : 'literal',", "kills": "#1814 census"},
+    {"id": "1798-nested-glue-template-raw", "suite": "unit", "why": "#1798: the census's value half is a negative check (not a marker, not the raw body); without the glue-template arm {a|b}{c|d} nested echoes its source and the census must see it", "file": "index.html", "find": "    resolve: (t, body, ctx) => t.bodies.every(b => classifyBraceBody(b, ctx.rules, ctx.vars) === 'artifact')\n      ? expandTemplate(body, ctx) : `{${body}?}`,\n", "replace": "", "kills": "#1798 census"},
     {"id": "1866-day-poll-unhooked", "suite": "unit", "why": "#1866: the 30s poll stops asking whether the day changed, so an idle open tab keeps yesterday's caches", "file": "index.html", "find": "setInterval(() => { syncDayRollover(); checkExternalChange(); }, 30000);", "replace": "setInterval(() => { checkExternalChange(); }, 30000);", "kills": "#1866 a new day"},
     {"id": "1863-sibling-unfolded", "suite": "unit", "why": "#1863: one rollup reader matches the lowercase shapes without folding, so SUM( disagrees with sum( there", "file": "index.html", "find": "  const s = foldAggCase(expr);\n  if (!/\\b(?:count|sum|avg|min|max)\\s*\\(\\s*\"/.test(s)) return false;", "replace": "  const s = String(expr);\n  if (!/\\b(?:count|sum|avg|min|max)\\s*\\(\\s*\"/.test(s)) return false;", "kills": "#1863 rollups read case-blind"},
     {"id": "1867-month-grid-date-utc", "suite": "unit", "why": "#1867: a date sibling goes back to Date.UTC, which maps years 0-99 to the 1900s; only the census sees the month grid", "file": "index.html", "find": "const first = Math.floor(utcMs(d.getUTCFullYear(), d.getUTCMonth(), 1) / 86400000);", "replace": "const first = Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 86400000);", "kills": "#1867 date math reads years"},
@@ -41,6 +45,8 @@
       "replace": "k % shard.total === shard.index;",
       "kills": "#1735 browser shards"
     },
+    {"id": "1850-nav-col-bare-comma", "suite": "unit", "why": "#1850: the Shortcuts sheet advertised a bare comma for expand, which no handler binds", "file": "index.html", "find": "keys:[`${MOD}+.`,`${MOD}+,`]", "replace": "keys:[`${MOD}+.`,',']", "kills": "#1850"},
+    {"id": "1856-doc-drops-head-element", "suite": "unit", "why": "#1856: the OPML head inventory in architecture-reference.md fell behind toOpml", "file": "guidance/architecture-reference.md", "find": "`<_rolllog>`, ", "replace": "", "kills": "#1856"},
     {
       "id": "browser-checks-bypass-the-shard-gate",
       "suite": "unit",
@@ -976,8 +982,8 @@
       "suite": "unit",
       "why": "an oracle takes a band and a roll takes a query; a generic 'a | b | c' sends the reader one wrong step further",
       "file": "index.html",
-      "find": "    + (REPEAT_KEYWORD_RE.test(ck) ? `${ck}: {a|b}` : GENERATE_FORM_HINT[ck]) + '}.';",
-      "replace": "    + `${ck}: a | b | c` + '}.';",
+      "find": "+ (REPEAT_KEYWORD_RE.test(ck) ? `${ck}: {a|b}` : GENERATE_FORM_HINT[ck]) + '}.';",
+      "replace": "+ `${ck}: a | b | c` + '}.';",
       "kills": "every keyword has a form hint, and every hint is a form that really parses"
     },
     {
@@ -1102,8 +1108,8 @@
       "suite": "unit",
       "why": "a second copy of the deletion test is exactly how the announcement and the deletion drifted apart",
       "file": "index.html",
-      "find": "  if (braceBodyIsEmptyStub(body)) return '';",
-      "replace": "  if (/^(?:=|(?:roll|count|query|shuffle|cycle|once|stopping|markov|oracle|seq|rule)\\s*:)\\s*$/i.test(body)) return '';",
+      "find": "    sniff: (body) => braceBodyIsEmptyStub(body),",
+      "replace": "    sniff: (body) => /^(?:=|(?:roll|count|query|shuffle|cycle|once|stopping|markov|oracle|seq|rule)\\s*:)\\s*$/i.test(body),",
       "kills": "one predicate answers"
     },
     {
@@ -3508,8 +3514,8 @@
       "suite": "unit",
       "why": "#1591: the reported bug, restored. Promotion stops asking whether a keyword committed, so {meter: a | b} is announced as staying plain text and then frozen into a pill reading \"meter: a\"",
       "file": "index.html",
-      "find": "  if (keywordCommitted(body)) return null;\n",
-      "replace": "",
+      "find": "  { id: 'keyword', attempt: true,\n",
+      "replace": "  { id: 'keyword', attempt: true, promote: () => undefined,\n",
       "kills": "#1591 census: for every reserved keyword"
     },
     {
@@ -3517,17 +3523,17 @@
       "suite": "unit",
       "why": "#1591: the other walk. The classifier stops asking, so {rule: a | b} previews as a pill and then stays text, the same split in reverse",
       "file": "index.html",
-      "find": "  if (keywordCommitted(body)) return 'invalid';\n",
-      "replace": "",
+      "find": "  { id: 'keyword', attempt: true,\n",
+      "replace": "  { id: 'keyword', attempt: true, classify: () => undefined,\n",
       "kills": "#1591 census: for every reserved keyword"
     },
     {
       "id": "next-keyword-skips-the-commit",
       "suite": "unit",
-      "why": "#1591: the next keyword, simulated. A new keyword-commit sniff in the classifier with no matching entry in the commit lists is exactly how meter, oracle and markov drifted apart; the census reads the sniffs, so it must notice",
+      "why": "#1591/#1814: the next keyword, simulated. A keyword-commit kind only the classifier sees (no attempt answer for the other walks) is exactly how meter, oracle and markov drifted apart; the census reads the sniffs, so it must notice",
       "file": "index.html",
-      "find": "  if (/^markov\\s*:/i.test(body)) return 'invalid';\n",
-      "replace": "  if (/^markov\\s*:/i.test(body)) return 'invalid';\n  if (/^stat\\s*:/i.test(body)) return 'invalid';\n",
+      "find": "  { id: 'keyword', attempt: true,\n",
+      "replace": "  { id: 'statAttempt', sniff: (body) => /^stat\\s*:/i.test(body), classify: () => 'invalid' },\n  { id: 'keyword', attempt: true,\n",
       "kills": "#1591 census: for every reserved keyword"
     },
     {
@@ -3562,8 +3568,8 @@
       "suite": "unit",
       "why": "#1591 review: the classifier's rule arm re-flags a colon-less phrase, so {rule word | other} is announced as staying plain text and then becomes the pill, the original contradiction in the other direction",
       "file": "index.html",
-      "find": "  if (/^rule\\s/i.test(body) && !colonlessKeywordPick(body)) return ruleDeclParts(body) ? 'artifact' : 'invalid';",
-      "replace": "  if (/^rule\\s/i.test(body)) return ruleDeclParts(body) ? 'artifact' : 'invalid';",
+      "find": "sniff: (body) => /^rule\\s/i.test(body) && !colonlessKeywordPick(body) && { rd:",
+      "replace": "sniff: (body) => /^rule\\s/i.test(body) && { rd:",
       "kills": "#1591 census: for every reserved keyword"
     },
     {
@@ -3571,8 +3577,8 @@
       "suite": "unit",
       "why": "#1591 review: promotion's seq arm keeps a colon-less phrase as text while the classifier previews the pick, so {seq word | other} promises a pill and never makes one",
       "file": "index.html",
-      "find": "  if (/^seq\\s/i.test(body) && !colonlessKeywordPick(body)) return null;",
-      "replace": "  if (/^seq\\s/i.test(body)) return null;",
+      "find": "sniff: (body) => /^seq\\s/i.test(body) && !colonlessKeywordPick(body) && { sd:",
+      "replace": "sniff: (body) => /^seq\\s/i.test(body) && { sd:",
       "kills": "#1591 census: for every reserved keyword"
     },
     {
@@ -4289,15 +4295,15 @@
     {"id": "g1-dice-shape-first-only", "suite": "unit", "why": "G1: with only the dice-first sniff, {a+1d6} stays raw while {1d6+a} rolls", "file": "index.html", "find": "  return mathHasDice(s) && diceArithProbe(s) !== null;", "replace": "  return false;", "kills": "G1: a roll reads the same whatever the operand order"},
     {"id": "g1-dice-shape-eats-prose", "suite": "unit", "why": "G1: without the adjacent-words rule, prose that mentions a die ({roll a d6 later}) becomes a refused roll", "file": "index.html", "find": "  return !/[\\w.)]\\s+[\\w.(]/.test(probe) && evalMath(probe, _VAR_PROBE) !== null ? probe : null;", "replace": "  return evalMath(probe, _VAR_PROBE) !== null ? probe : null;", "kills": "G1: a roll reads the same whatever the operand order"},
     {"id": "g1-pick-freezes-formula-text", "suite": "unit", "why": "G1: without the freeze arm, {c := (a+1d6)*2} captures its own formula as text and every {= c} stays raw", "file": "index.html", "find": "    if (v !== null) return String(v);   // the raw total, like the dice arm of resolveBrace", "replace": "    if (false) return String(v);   // the raw total, like the dice arm of resolveBrace", "kills": "G1: a roll reads the same whatever the operand order"},
-    {"id": "g1-decl-accepts-unrollable", "suite": "unit", "why": "G1: a declaration whose roll cannot resolve must be refused visibly, not promoted to frozen text", "file": "index.html", "find": "return diceMathRoll(decl.expr, vars) !== null ? 'artifact' : 'invalid';", "replace": "return 'artifact';", "kills": "G1: a roll reads the same whatever the operand order"},
+    {"id": "g1-decl-accepts-unrollable", "suite": "unit", "why": "G1: a declaration whose roll cannot resolve must be refused visibly, not promoted to frozen text", "file": "index.html", "find": "return diceMathRoll(decl.expr, env.vars) !== null ? 'artifact' : 'invalid';", "replace": "return 'artifact';", "kills": "G1: a roll reads the same whatever the operand order"},
     {"id": "g1-decl-sniff-dice-first", "suite": "unit", "why": "G1 census: a call site back on the bare dice-first regex makes {c := a+d6} a formula while {c := d6+a} rolls", "file": "index.html", "find": "  if (diceShaped(expr)) return true;                             // dice, in any operand order → pick", "replace": "  if (DICE_SNIFF.test(expr.replace(/\\s/g, ''))) return true;     // dice → pick", "kills": "G1 census: every dice-shape sniff goes through diceShaped"},
     {"id": "g6-deck-ignores-table", "suite": "unit", "why": "G6: a deck over one named table must deal the table's entries, not one card holding the table", "file": "index.html", "find": "  return Array.isArray(alts) ? alts : null;\n}", "replace": "  return null;\n}", "kills": "G6 advanceSeq: {shuffle 3: {loot}} deals three DISTINCT entries"},
     {"id": "g6-pill-silent-overask", "suite": "unit", "why": "G6: an over-ask must be said in the deck pill's title and aria, never dealt short in silence", "file": "index.html", "find": "    : shortNote ? shortNote + ' Click to ' + verb\n", "replace": "", "kills": "G6 wiring"},
     {"id": "g6-click-silent-overask", "suite": "unit", "why": "G6: clicking an over-asked deck must flash the note, not only the reshuffle courtesy", "file": "index.html", "find": "    if (short) flashHint(short);\n    else if (willReshuffle)", "replace": "    if (willReshuffle)", "kills": "G6 wiring"},
     {"id": "g6-deck-ignores-table-browser", "suite": "browser", "why": "G6: the driven check must see three distinct entries, not one card holding the table", "file": "index.html", "find": "  return Array.isArray(alts) ? alts : null;\n}", "replace": "  return null;\n}", "kills": "G6 a deck over a named table deals distinct entries"},
-    {"id": "oracle-dynamic-promotes-unread-odds", "suite": "unit", "why": "G2: a state-read oracle must promote only while its odds read, or a typo becomes a pill that never answers", "file": "index.html", "find": "  if (orp?.dynamic && !oracleOdds(orp.expr, collectVars()).error) {", "replace": "  if (orp?.dynamic) {", "kills": "G2 a dynamic oracle keeps its source"},
+    {"id": "oracle-dynamic-promotes-unread-odds", "suite": "unit", "why": "G2: a state-read oracle must promote only while its odds read, or a typo becomes a pill that never answers", "file": "index.html", "find": "        if (oracleOdds(orp.expr, collectVars()).error) return null;\n", "replace": "", "kills": "G2 a dynamic oracle keeps its source"},
     {"id": "oracle-dynamic-ignores-vars", "suite": "unit", "why": "G2: the oracle must read its odds from the variables at ask time, not from nothing", "file": "index.html", "find": "    const o = oracleOdds(orp.expr, ctx.vars);", "replace": "    const o = oracleOdds(orp.expr, {});", "kills": "G2 an oracle reads its odds from the variables on every ask"},
-    {"id": "oracle-dynamic-classify-skips-vars", "suite": "unit", "why": "G2: an oracle whose odds will not read is an attempt with a cue, not an artifact", "file": "index.html", "find": "return p && (!p.dynamic || !oracleOdds(p.expr, vars).error) ? 'artifact' : 'invalid'; }", "replace": "return p ? 'artifact' : 'invalid'; }", "kills": "G2 the classifier and the attempt cue"},
+    {"id": "oracle-dynamic-classify-skips-vars", "suite": "unit", "why": "G2: an oracle whose odds will not read is an attempt with a cue, not an artifact", "file": "index.html", "find": "classify: ({ orp }, body, env) => orp && (!orp.dynamic || !oracleOdds(orp.expr, env.vars).error) ? 'artifact' : 'invalid',", "replace": "classify: ({ orp }) => orp ? 'artifact' : 'invalid',", "kills": "G2 the classifier and the attempt cue"},
     {"id": "g3-dialog-ignores-range-table", "suite": "unit", "why": "G3: the Roll table dialog must read a pasted printed table, or the core is a door to nowhere", "file": "index.html", "find": "    const rt = tableFlavor ? rangeTableParts(v.def) : null;\n    return rt ?", "replace": "    const rt = null;\n    return rt ?", "kills": "G3 the Roll table dialog reads"},
     {"id": "g3-gap-passes", "suite": "unit", "why": "G3: a missing roll must fail visibly, naming the line", "file": "index.html", "find": "    if (start > end + 1) return", "replace": "    if (false) return", "kills": "G3 rangeTableParts"},
     {"id": "g3-overlap-passes", "suite": "unit", "why": "G3: two rows covering one roll must fail visibly, naming the line", "file": "index.html", "find": "    if (start <= end) return", "replace": "    if (false) return", "kills": "G3 rangeTableParts"},
