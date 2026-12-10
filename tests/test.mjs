@@ -32610,6 +32610,24 @@ test('#1597 the mutation verdicts are proved on the current Node, and proved bef
     'every real run must pass the self-test before it judges a single mutant');
 });
 
+// #1801: the registry held 23 suite:"browser" mutants and the tool judged every mutant with
+// tests/test.mjs, so CI skipped them all and `--only <browser-id>` read SURVIVED by construction. A
+// census: every suite the registry uses must map to a suite FILE in the tool, the judge must run that
+// file, and some CI job must run the tool for that suite (browser with the no-skip fence on).
+test('#1801 every mutant suite in the registry is run by CI, against its own suite file', () => {
+  const tool = readFileSync(new URL('../tools/mutation-check.mjs', import.meta.url), 'utf8');
+  const SUITES = new Function(`return ${/\nconst SUITES = (\{[^}]*\});\n/.exec(tool)[1]}`)();
+  assert.deepEqual(SUITES, { unit: 'tests/test.mjs', browser: 'tests/browser.mjs' });
+  const used = nonEmpty([...new Set(_mutants.map(m => m.suite))], 'suites the registry uses');
+  assert.deepEqual(used.filter(s => !SUITES[s]), [], 'a mutant names a suite the tool cannot run');
+  assert.match(tool, /results\.push\(judge\(m, \{ root: ROOT, suite: SUITES\[m\.suite\],/,
+    'the judge must run the mutant\'s OWN suite file, or --only on a browser id runs the wrong file');
+  const runs = { unit: /\n {6}- run: node tools\/mutation-check\.mjs\n/,
+    browser: /\n {6}- run: node tools\/mutation-check\.mjs --suite browser\n {8}env:\n {10}POINTLINER_REQUIRE_BROWSER: '1'\n/ };
+  assert.deepEqual(used.filter(s => !(runs[s] && runs[s].test(_wfTests))), [],
+    'every suite in the registry needs a CI job that runs it, or its mutants are proved once and never again');
+});
+
 // ── the undefined-name gate (tools/check-undefined-names.mjs) ────────────────────────────────────
 // The lint itself needs ESLint, which CI installs for its own job. What can be proved offline, here,
 // is everything the gate's verdict depends on besides ESLint: that it reads the RIGHT code at the
@@ -32863,6 +32881,46 @@ test('commit hygiene: the workflow reads COMMITS whole, and the BODY narrowly', 
   assert.match(_wfHygiene, /\^\[ \\\\t>\]\*\(\?:/,
     'and anchor the trailer to line start, or a body that DISCUSSES the rule fails again');
   assert.match(_wfHygiene, /CLAUDE\.md/, "the failure message names the rule's home");
+});
+
+
+// #1799: the conformance verdict was `/(✅|N\/?-?A)/i`, the letters "na" anywhere on a line, so a
+// statement marking all five principles ❌ passed on "signal", "internal", "name", "final". The fix is
+// one function, copied verbatim into the CI job and the PreToolUse hook. Parsed out of BOTH files, held
+// equal (the copies drifting is how one door gets fixed and the other not), and run on real bodies.
+const _hookConformance = readFileSync(new URL('../.claude/hooks/check-pr-conformance.mjs', import.meta.url), 'utf8');
+function conformanceVerdictsFrom(src) {
+  const text = between(src, '// CONFORMANCE_VERDICTS {', '// } CONFORMANCE_VERDICTS')
+    .split('\n').map(l => l.trim()).join('\n');
+  return { text, fn: new Function(`${text}\nreturn conformanceVerdicts;`)() };
+}
+test('#1799 the conformance verdict is one function in both doors, and it rejects ❌', () => {
+  const wf = conformanceVerdictsFrom(_wfHygiene), hook = conformanceVerdictsFrom(_hookConformance);
+  assert.equal(hook.text, wf.text, 'the CI job and the hook must judge a statement with the same code');
+  for (const { fn } of [wf, hook]) {
+    // The review's repro, verbatim: every principle admitted failed. It used to pass.
+    const allFailed = 'UX Conformance\nP1 ❌ breaks Enter (signal)\nP2 ❌ no front door (internal)\n' +
+      'P3 ❌ no aria name\nP4 ❌ silent (canal)\nP5 ❌ new syntax (final)';
+    assert.deepEqual(fn(allFailed), { failed: ['P1', 'P2', 'P3', 'P4', 'P5'], missing: [] });
+    // Words that contain "na" are not a verdict.
+    assert.deepEqual(fn('P1 signal\nP2 internal\nP3 an accessible name\nP4 canal\nP5 final').missing,
+      ['P1', 'P2', 'P3', 'P4', 'P5']);
+    // The template's own ✅ lines inside a fence prove nothing.
+    assert.deepEqual(fn('```\nP1 ✅ a\nP2 ✅ b\nP3 ✅ c\nP4 ✅ d\nP5 ✅ e\n```').missing, ['P1', 'P2', 'P3', 'P4', 'P5']);
+    // One ❌ on a one-line statement fails that principle and only that one.
+    assert.deepEqual(fn('P1 ✅ a P2 ✅ b P3 ❌ c P4 ✅ d P5 ✅ e'), { failed: ['P3'], missing: [] });
+    // The negative: real filled statements still pass, in the template's shape and the DoD's.
+    const template = '- **P1 Predictable** — ✅ Enter unchanged\n- **P2 Discoverable** — N/A: no new capability\n' +
+      '- **P3 Reachable** — ✅ named\n- **P4 Responsive** — N/A — copy only\n- **P5 Coherent** — ✅ no new syntax · (n/a)';
+    assert.deepEqual(fn(template), { failed: [], missing: [] });
+    assert.deepEqual(fn('P1 ✅ a   P2 N/A, b   P3 (N/A) c   P4 ✅ d   P5 ✅ e'), { failed: [], missing: [] });
+  }
+  // And each door CALLS it and acts on both answers (a tested function nobody calls proves nothing).
+  for (const src of [_wfHygiene, _hookConformance]) {
+    assert.match(src, /const \{ failed, missing \} = conformanceVerdicts\(body\);/);
+    assert.match(src, /if \(failed\.length\)/);
+    assert.doesNotMatch(src, /N\\\/\?-\?A/, 'the old substring verdict is gone');
+  }
 });
 
 // ── #1115: an estimate number a client can read ──
