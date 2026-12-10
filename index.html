@@ -8984,14 +8984,15 @@ let _varActiveExprs   = {};        // name -> expr for the last/active declarati
 // A node carries a `dice` array of {key, expr, total, parts}; the text holds
 // [[dice:KEY]] tokens. mdInline reads from diceRenderList (set per-node render).
 
-// Parse "XdY" dice notation with +/- modifiers and multiple terms, e.g.
-// "4d6-2+5d12" or "d20+5". Returns an array of terms, or null if malformed.
-// vars is an optional {name: value} map (from collectVars) so dice expressions
-// can reference document variables, e.g. "2d6+str_mod" where str_mod = 3.
 // #1831: THE dice term, the one grammar both engines read: MATH_DICE_RE is built from it, so a term
 // means the same in {3d6>4} and {= 3d6>4}. NdM / NdF + optional ! (exploding) + optional rK (reroll
 // <=K once) + optional kh/kl/dl/dh N + optional success comparison (>=,<=,>,<,= N). 8 groups.
 const DICE_TERM_SRC = '(\\d*)d([0-9]+|[Ff])(!)?(?:r(\\d+))?(?:(kh|kl|dl|dh)(\\d+))?(?:(>=|<=|>|<|=)(\\d+))?';
+
+// Parse "XdY" dice notation with +/- modifiers and multiple terms, e.g.
+// "4d6-2+5d12" or "d20+5". Returns an array of terms, or null if malformed.
+// vars is an optional {name: value} map (from collectVars) so dice expressions
+// can reference document variables, e.g. "2d6+str_mod" where str_mod = 3.
 function parseDice(input, vars = {}) {
   const expr = (input || '').replace(/\s+/g, '');
   if (!expr) return null;

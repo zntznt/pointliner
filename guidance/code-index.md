@@ -501,6 +501,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## dice rolls
 
+- `DICE_TERM_SRC` — #1831: THE dice term, the one grammar both engines read: MATH_DICE_RE is built from it, so a term
 - `parseDice` — Parse "XdY" dice notation with +/- modifiers and multiple terms, e.g.
 - `_sessionRng` — #1243 (deferred): the document session RNG. When a doc carries a seed, the FROZEN/on-action draws
 - `srand`
