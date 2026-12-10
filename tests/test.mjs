@@ -17928,6 +17928,19 @@ test('deepCloneNodeNewIds remaps INTERNAL [[#id]] links to the new ids (stamped 
   assert.ok(cl.text.includes('[[zzz#bbb|cross]]'), 'a cross-doc link is never remapped');
 });
 
+test('#1846 deepCloneNodeNewIds remaps internal links in the note and property values too', () => {
+  const src = { id: 'aaa', text: 't', note: 'see [[#bbb|kid]] and [[#xxx|out]]',
+    props: [{ key: 'ref', val: '[[#bbb|kid]]' }, { key: 'n', val: '3' }],
+    children: [{ id: 'bbb', text: 'kid', note: 'back to [[#aaa|]]', children: [] }] };
+  const cl = c.deepCloneNodeNewIds(src);
+  const newA = cl.id, newB = cl.children[0].id;
+  assert.equal(cl.note, `see [[#${newB}|kid]] and [[#xxx|out]]`, 'the note follows the clone; a link out stays');
+  assert.deepEqual(host(cl.props), [{ key: 'ref', val: `[[#${newB}|kid]]` }, { key: 'n', val: '3' }], 'a property value follows the clone');
+  assert.equal(cl.children[0].note, `back to [[#${newA}|]]`, 'children\'s notes too');
+  assert.equal(src.note, 'see [[#bbb|kid]] and [[#xxx|out]]', 'the source is untouched');
+  assert.equal(src.props[0].val, '[[#bbb|kid]]', 'the source\'s properties are untouched');
+});
+
 test('deepCloneNodeNewIds is the remapping wrapper over _cloneNodeNewIds (src pin)', () => {
   const wrap = fnBody(_src, 'deepCloneNodeNewIds');
   assert.ok(/_cloneNodeNewIds\(node, idMap\)/.test(wrap) && /remapClonedLinks\(clone, idMap\)/.test(wrap),
@@ -24925,6 +24938,9 @@ test('deleteWorkspaceDoc neutralizes the write target after a successful delete 
   assert.ok(swtch > nullify && swtch > clean && swtch > stopw, 'the switch/new fallthrough runs only after the write machinery is neutral');
   assert.ok(fn.includes('name === fileName && workspaceFile'), 'neutralization is scoped to the folder-backed current doc');
   assert.ok(fn.includes('was kept as a restore point'), 'the stash is mentioned in the delete flash (P4)');
+  // #1843: the live document, not the slot, which lags the debounce and freezes past its ceiling
+  assert.ok(fn.includes('stashPayloadAsPrev(capturePayloadOf(root), root?.docId)') && !fn.includes('getItem(AUTOSAVE_KEY)'),
+    'the restore point is the document as it is on screen');
 });
 
 test('a deleted or unopenable document leaves the tab strip (#843, src pins)', () => {
@@ -25427,6 +25443,25 @@ test('#1748 CSV round trip preserves literal surrounding quotes in imported prop
   c.promoteLoadedShorthand(imported);
   assert.deepEqual(host(imported.children.map(row => row.props)),
     cases.map(([, val]) => [{ key: 'value', val }]));
+});
+
+test('#1845 CSV import undoes the formula guard, keeps non-ASCII headers, and keeps extra cells', () => {
+  // 1. The export's formula guard is reversed on import, in the title column and the value columns.
+  const csv = c.rowsToCsv([['name', 'note'], ['-dash text', '=SUM(1)'], ['@home', "'already quoted"]]);
+  const [back] = c.tableToPoints(csv, ',').points;
+  c.promoteLoadedShorthand(back);
+  assert.deepEqual(host(back.children.map(r => [r.text.trim(), r.props.map(p => p.val)])),
+    [['-dash text', ['=SUM(1)']], ['@home', ["'already quoted"]]], 'a guarded cell comes back as it was written');
+  assert.equal(c.importCellValue("'-5"), "'-5", 'a quote the guard would not add (before a number) is the user\'s and stays');
+  // 2. A header in another script keeps its name instead of becoming colN.
+  assert.equal(c.importKeyName('Цена'), 'цена');
+  assert.equal(c.importKeyName('Unit Cost'), 'unit_cost', 'ASCII headers are unchanged');
+  assert.equal(c.importKeyName('Café Price'), 'cafe_price', 'accented Latin folds to a key sum() can read');
+  const [ru] = c.tableToPoints('Имя,Цена,Количество\nяблоко,3,4', ',').points;
+  assert.equal(ru.children[0].text, 'яблоко {prop цена: 3} {prop количество: 4}');
+  // 3. A row longer than the header keeps its extra cells, under the next free colN key.
+  const [rag] = c.tableToPoints('name,price\napple,3,EXTRA\npear,5', ',').points;
+  assert.deepEqual(host(rag.children.map(r => r.text)), ['apple {prop price: 3} {prop col3: EXTRA}', 'pear {prop price: 5}']);
 });
 
 test('#1310 sectionToCsvRows: rows become a grid (union of property columns, values frozen, empties filled)', () => {
@@ -29051,8 +29086,11 @@ test('#1192 the chooser gate suppresses autosave and the boot caret, and every e
   assert.ok(_src.includes('_showingExamples || _welcomeOpen, _blankInviteDismissed'),
     'syncBlankInvite treats an open chooser as first-run');
   // a saved document rehydrating async takes the chooser down with it
-  assert.ok(fnBody(_src, 'adoptDoc').includes('if (_welcomeOpen) closeIo();'),
-    'adopting a real doc (workspace/single-file reopen) must close the chooser');
+  // #1841: at the top level, not only while the examples show (_showingExamples is false by the end of boot)
+  assert.match(fnBody(_src, 'adoptDoc'), /\n  if \(_welcomeOpen && !keepWelcome\) closeIo\(\);/,
+    'adopting a real doc (workspace/single-file reopen) must close the chooser, outside the _showingExamples branch');
+  assert.ok(fnBody(_src, 'maybeShowFirstRun').includes("adoptDoc(mkRoot(), { fileName: 'unsaved', keepWelcome: true });"),
+    'first run adopts its blank document under the chooser it just opened');
   assert.ok(_src.includes('if (_welcomeOpen) closeIo();   // #1192: nor may the first-run Welcome chooser outlive the real doc'),
     'the OPFS boot reconcile must close it too (it restores via applyAutosaveData, not adoptDoc)');
 });

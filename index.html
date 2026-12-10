@@ -23241,8 +23241,11 @@ function deepCloneNodeNewIds(node) {
   return clone;
 }
 function remapClonedLinks(node, idMap) {
-  if (node.text) node.text = node.text.replace(WLINK_RE, (m, docId, id, label) =>
+  const remap = s => s.replace(WLINK_RE, (m, docId, id, label) =>
     (!docId && idMap.has(id)) ? `[[#${idMap.get(id)}${label !== undefined ? '|' + label : ''}]]` : m);
+  if (node.text) node.text = remap(node.text);
+  if (node.note) node.note = remap(node.note);   // #1846: a link in the note or a property value is the same link
+  for (const p of (node.props || [])) if (typeof p.val === 'string') p.val = remap(p.val);
   for (const c of (node.children || [])) remapClonedLinks(c, idMap);
 }
 function _cloneNodeNewIds(node, idMap) {
@@ -37253,7 +37256,7 @@ function pickerRefusedMessage(what, fallback) {
 // App-wide prefs NOT touched (they survive a swap): showDone · showNotes ·
 // forcedTheme · fullWidth · accentId · agendaView · agendaShowRunning ·
 // agendaShowDone.
-function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null, workspaceFile: wf = null, restoreFocusId = null } = {}) {
+function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null, workspaceFile: wf = null, restoreFocusId = null, keepWelcome = false } = {}) {
   // Cancel any pending debounced autosave from the OUTGOING doc. The timer closure reads
   // the module-level root/fileName/workspaceFile at fire time, so if it fired AFTER this
   // swap it would write the NEW doc's content — or, worse, be orphaned so the outgoing
@@ -37271,11 +37274,13 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   if (typeof _showingExamples !== 'undefined' && _showingExamples && !_adoptingExamples) {
     _showingExamples = false;
     if (typeof hideExamplesBanner === 'function') hideExamplesBanner();
-    // #1192: a stored doc rehydrating ASYNC (workspace reopen, single-file reopen) lands here after
-    // first-run already put the Welcome chooser on screen. Take it down, or a returning user meets a
-    // welcome modal floating over their own restored work.
-    if (_welcomeOpen) closeIo();
   }
+  // #1192: a stored doc rehydrating ASYNC (workspace reopen, single-file reopen) lands here after
+  // first-run already put the Welcome chooser on screen. Take it down, or a returning user meets a
+  // welcome modal floating over their own restored work. #1841: outside the branch above, because
+  // _showingExamples is already false by the end of boot, and the chooser also blocks autosave.
+  // Only first run's own blank document, adopted under the chooser it just opened, keeps it.
+  if (_welcomeOpen && !keepWelcome) closeIo();
   root = newRoot;
   fileHandle = fh;
   fileName = fname;
@@ -38655,18 +38660,18 @@ async function deleteWorkspaceDoc(name) {
     // target intact) and BEFORE the switch/new fallthrough below. A write already
     // in flight when removeEntry lands (the milliseconds-wide temp+move window)
     // can still resurrect the file once; that residual race is accepted — deleting
-    // again clears it. First, cheap insurance: keep the doc's last autosave as a
+    // again clears it. First, cheap insurance: keep the doc as it is now as a
     // restore point under its own docId, so "deleted by accident" is never a total
     // loss (the #729 discipline: destruction is visible AND leaves a recovery trail).
-    let payload = null; try { payload = localStorage.getItem(AUTOSAVE_KEY); } catch (_) {}
-    stashed = await stashPayloadAsPrev(payload, root?.docId); // async since #846 (prev-store lock)
+    // #1843: from memory, as handleExternalChange does; the slot lags the debounce and stops updating past its ceiling
+    stashed = await stashPayloadAsPrev(capturePayloadOf(root), root?.docId); // async since #846 (prev-store lock)
     cancelPendingAutosave();       // a pending debounce would flush to the deleted file
     markClean();                   // nothing left to flush; the doc is deliberately gone
     workspaceFile = null;          // no auto-write target
     stopWorkspaceWatch();          // nothing to watch; drop the staleness anchor
   }
   flashHint(stashed
-    ? 'Deleted “' + displayName(name) + '”. Its last auto-saved copy was kept as a restore point in this browser'
+    ? 'Deleted “' + displayName(name) + '”. Its last copy was kept as a restore point in this browser'
     : 'Deleted “' + displayName(name) + '”');   // confirm a permanent delete (P4)
   // #843: a deleted document must leave the tab strip — a tab for a gone file could only
   // flash "Could not open". (The current-doc case re-registers the NEW active doc via
@@ -39658,14 +39663,23 @@ function resolveWikilinks(text, nameToId) {
 // importSplitRows already removed CSV/TSV quoting. Reduce currency, thousands, and percent formats
 // to bare numbers ("$3,200.00" → "3200.00", "45%" → "45"). Other text is trimmed.
 function importCellValue(v) {
-  const s = String(v == null ? '' : v).trim();
+  const s = unguardCsvCell(String(v == null ? '' : v).trim());
   // #1733: the shapes readNumber reads, minus a duration (1:15 stays as written, and reads as hours)
   return readNumber(s) !== null && parseDuration(s) === null ? s.replace(/[^\d.eE-]/g, '') : s;
 }
 // A header cell → a property key the engine can reference (evalMath idents are [a-z0-9_], and
-// sum(key) must resolve). "Unit Cost" → "unit_cost", "Cost ($)" → "cost". Empty → ''.
+// sum(key) must resolve). "Unit Cost" → "unit_cost", "Cost ($)" → "cost", "Café" → "cafe". Empty → ''.
+// #1845: a header in another script ("Цена") keeps its letters rather than becoming colN; the
+// engine cannot sum it by name, but the column keeps the name the sheet gave it.
 function importKeyName(h) {
-  return String(h == null ? '' : h).trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  const s = String(h == null ? '' : h).trim().toLowerCase();
+  const folded = s.normalize('NFD').replace(/\p{M}+/gu, '');
+  return (/^[\x00-\x7f]*$/.test(folded) ? folded : s).replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '');
+}
+// #1845: undo csvCell's formula guard, so an exported cell imports as it was written. Only the exact
+// shape the guard adds: a quote before = + - @ that does not read as a number.
+function unguardCsvCell(s) {
+  return /^'[=+\-@]/.test(s) && readNumber(s.slice(1)) === null ? s.slice(1) : s;
 }
 // Read delimited text into rows, RFC 4180 style (#1700). A cell that OPENS with a quote may hold the
 // delimiter, a doubled quote ("" = one ") or a newline, so our own CSV export and Excel's TSV clipboard
@@ -39717,9 +39731,9 @@ function sniffDelimited(text) {
 function tableToPoints(text, delim) {
   const rows = importSplitRows(text, delim);
   if (rows.length < 2) return { points: [], skipped: [] };
-  const ncol = rows[0].length;
+  const ncol = Math.max(...rows.map(r => r.length));   // #1845: a cell past the header is kept, under colN
   const used = new Set();
-  const keys = rows[0].map((h, i) => {
+  const keys = Array.from({ length: ncol }, (_, i) => rows[0][i] || '').map((h, i) => {
     if (i === 0) return null;                                   // column 0 is the point text, not a prop
     let k = importKeyName(h) || ('col' + (i + 1));
     let base = k, n = 2; while (used.has(k)) k = base + '_' + n++;  // de-dupe collided keys
@@ -39728,7 +39742,7 @@ function tableToPoints(text, delim) {
   const heading = mkNode('## Imported table', 'h2');
   for (let r = 1; r < rows.length; r++) {
     const cells = rows[r];
-    let t = (cells[0] || '').trim() || ('Row ' + r);
+    let t = unguardCsvCell((cells[0] || '').trim()) || ('Row ' + r);
     const direct = [];
     for (let c = 1; c < ncol; c++) {
       const v = importCellValue(cells[c] || '');
@@ -49340,6 +49354,9 @@ let _lastSlotWrite = null, _foreignSlotNoticed = false;
 // adoptDocWithRestorePoint precedent: rekeyed, so File > Restore earlier version finds it). Both
 // sinks call this: the slot, and OPFS, which is the only durable copy past the slot's ceiling (#1840).
 // shortcut: fire-and-forget like the rolling snapshot; a closing tab may outrun the stash.
+// #1843: this replaces THIS document's own restore point. Deliberate while restore points are one per
+// document and reachable only from the document on screen: filed under its own docId, or skipped while
+// its tab is open, the other document is lost once that tab closes clean. Per-document slots lift it.
 function keepForeignAutosave(cur) {
   stashPayloadAsPrev(rekeyPayloadDocId(cur, root.docId), root.docId).then(ok => {
     if (ok && _foreignSlotNoticed) return;
@@ -50331,7 +50348,7 @@ function maybeShowFirstRun() {
   // would do nothing.
   try {
     openStarterGallery({ welcome: true });
-    adoptDoc(mkRoot(), { fileName: 'unsaved' });
+    adoptDoc(mkRoot(), { fileName: 'unsaved', keepWelcome: true });
   } catch (_) {
     // Never strand a first-run user on a blank screen with no door: fall back to the pre-chooser
     // path (the tour as the document, with its Start-blank banner).

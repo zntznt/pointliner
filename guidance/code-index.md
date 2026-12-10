@@ -2346,6 +2346,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 - `importCellValue` — Normalize a decoded cell value while preserving literal quotes.
 - `importKeyName` — A header cell → a property key the engine can reference (evalMath idents are [a-z0-9_], and
+- `unguardCsvCell` — #1845: undo csvCell's formula guard, so an exported cell imports as it was written. Only the exact
 - `importSplitRows` — Read delimited text into rows, RFC 4180 style (#1700). A cell that OPENS with a quote may hold the
 - `importSplitRow` — One delimited line (the first row of it).
 - `sniffDelimited` — Does this text look like a delimited table? Returns the delimiter ('\t' or ',') or null. Strict on

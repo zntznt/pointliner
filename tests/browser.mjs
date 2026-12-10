@@ -1410,6 +1410,45 @@ test('#1785 reloading a folder document keeps its restore point and claims no ou
   assert.deepEqual(pageErrors, []);
 });
 
+// #1841: a folder reopen at boot with an EMPTY browser slot (cleared site data, or a document past the
+// slot's ceiling) left the first-run Welcome chooser over the user's own document, and autosave off.
+// #1843: deleting the open folder document kept the slot as its restore point, which lags the debounce.
+test('#1841 #1843 a folder reopen with an empty slot drops the chooser; deleting keeps the live copy', { skip: skip() }, async t => {
+  const origin = swOrigin();
+  const url = await origin.listen();
+  t.after(() => origin.close());
+  const pg = await fresh(url);
+  await pg.evaluate(async () => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('empty-slot', { create: true });
+    const r = mkRoot(); r.docId = 'doc-empty-slot'; r.children.push(mkNode('folder text'));
+    await safeWriteOpml(dir, 'a.opml', toOpml(r));
+    await safeWriteOpml(dir, 'b.opml', toOpml(mkRoot()));
+    await idbSet(WORKSPACE_KEY, { dir, name: 'a.opml' });
+    clearTimeout(autosaveTimer);
+    localStorage.removeItem('pointliner_autosave');
+    await (await navigator.storage.getDirectory()).removeEntry('autosave.json').catch(() => {});
+  });
+  await pg.reload();
+  await waitFn(pg, () => typeof workspaceFile !== 'undefined' && !!workspaceFile && _opfsReconciled);
+  assert.deepEqual(await pg.evaluate(() => ({
+    welcome: _welcomeOpen, overlay: document.getElementById('io-back').classList.contains('on'),
+    file: fileName, texts: root.children.map(n => n.text),
+  })), { welcome: false, overlay: false, file: 'a.opml', texts: ['folder text'] }, 'the reopened document, with no chooser over it');
+  // autosave is on again: an edit reaches the folder file through the ordinary debounce
+  await pg.evaluate(() => { root.children.push(mkNode('typed after reopen')); markDirty(); });
+  await waitFn(pg, async () => (await (await workspaceDir.getFileHandle('a.opml')).getFile()).text().then(s => s.includes('typed after reopen')));
+  // #1843: an edit still inside the debounce is in the restore point the delete keeps
+  const kept = await pg.evaluate(async () => {
+    root.children.push(mkNode('LATEST edit')); markDirty();
+    openConfirmDialog = async () => true;
+    await deleteWorkspaceDoc('a.opml');
+    const entry = readPrevVersions()['doc-empty-slot'];
+    return entry && JSON.parse(entry.prev).root.children.map(n => n.text);
+  });
+  assert.deepEqual(kept, ['folder text', 'typed after reopen', 'LATEST edit'], 'the deleted document, as it was on screen');
+  assert.deepEqual(pageErrors, []);
+});
+
 // #1786: a reconnect after lost access decided from the browser slot, which stops updating once a
 // document passes the localStorage ceiling, so everything written while the folder was unreachable
 // was replaced by the disk copy and no restore point held it. Unchanged disk: the live copy is kept
