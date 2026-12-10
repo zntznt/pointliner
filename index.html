@@ -39235,9 +39235,10 @@ function stripInlineMd(s) {
 // item, heading, quote, fence, rule, footnote definition, or the [key: value] property line) re-imported
 // as that structure. Such a line takes a CommonMark backslash escape, which also reads right in any
 // renderer; a line already starting with `\` takes one too, so the unescape is the exact inverse.
-const MD_NOTE_STRUCT = /^(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|>|```|~~~|\[\^[^\]]+\]:\s|\[[^\]:]+: [^\]]*\]$|\\)/;
+const MD_NOTE_STRUCT = /^(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|>|```|~~~|\[\^[^\]]+\]:\s|\[[^\]:]+: (?:[^\]\\]|\\.)*\]$|\\)/;
 function mdNoteLineOut(l) {
   const t = l.trimStart();
+  if (!t) return l + '\\';   // #1844: a blank line would end the point, so it is written as a lone `\` (a hard break)
   if (!MD_NOTE_STRUCT.test(t) && !HR_RE.test(t)) return l;
   const lead = l.slice(0, l.length - t.length);
   // CommonMark escapes punctuation only, so an ordered marker escapes its `.`/`)` (`1\.`), not the digit
@@ -39247,6 +39248,32 @@ function mdNoteLineOut(l) {
 function mdNoteLineIn(l) {
   const u = l.replace(/^( *)\\/, '$1').replace(/^( *\d+)\\(?=[.)])/, '$1');
   return u !== l && mdNoteLineOut(u) === l ? u : l;
+}
+// #1844: leading whitespace on a point's own lines is not indentation, but Markdown reads it as such
+// (or trims it after a list marker), so it is written as character references, which render as the
+// spaces they stand for. A rest already opening with that shape takes a `\`, so the decode is exact.
+function mdLeadOut(l) {
+  const lead = l.match(/^[ \t]*/)[0], rest = l.slice(lead.length);
+  return lead.replace(/ /g, '&#32;').replace(/\t/g, '&#9;') + (/^\\*&#(?:32|9);/.test(rest) ? '\\' : '') + rest;
+}
+function mdLeadIn(l) {
+  const lead = l.match(/^(?:&#(?:32|9);)*/)[0], rest = l.slice(lead.length);
+  return lead.replace(/&#32;/g, ' ').replace(/&#9;/g, '\t') + (/^\\+&#(?:32|9);/.test(rest) ? rest.slice(1) : rest);
+}
+// #1844: a property value holding `]`, `·` or a line break would end or split the [k: v · k: v] line,
+// so those and `\` itself take a backslash escape (a line break is `\n`). mdPropsIn is the inverse.
+const MD_PROP_LINE = /^\[([^\]:]+: (?:[^\]\\]|\\.)*)\]$/;
+function mdPropValOut(v) { return String(v).replace(/[\\\]·]/g, '\\$&').replace(/\n/g, '\\n'); }
+function mdPropsIn(line) {
+  const m = MD_PROP_LINE.exec(line);
+  if (!m) return null;
+  const s = m[1], parts = [''];
+  for (let k = 0; k < s.length; k++) {
+    if (s[k] === '\\' && '\\]·n'.includes(s[k + 1] || ' ')) { parts[parts.length - 1] += s[k + 1] === 'n' ? '\n' : s[k + 1]; k++; }
+    else if (s.startsWith(' · ', k)) { parts.push(''); k += 2; }
+    else parts[parts.length - 1] += s[k];
+  }
+  return parts.map(kv => { const k = kv.indexOf(': '); return { key: kv.slice(0, k), val: kv.slice(k + 2) }; });
 }
 
 // Markdown export: a nested bullet list mirroring the outline, 2 spaces per level.
@@ -39354,9 +39381,14 @@ function toMarkdown(rootNode) {
         // blockquote nested in that item. A quote WITH children falls to the branch below and emits
         // `- > text` — a list item wrapping a blockquote, which is the only way Markdown can hold a
         // subtree under a quotation.
+        // #1844: a heading's later lines follow a hard break (`\`), as a list item's do, or they import
+        // as a paragraph under it; a paragraph's later lines take the note escapes, so a blank or
+        // structure-shaped line stays inside it. Leading whitespace is never read as indentation.
         const prefix = hLvl ? '#'.repeat(hLvl) + ' ' : '';
-        out.push(`${indent}${prefix}${lines[0]}`);
-        for (let i = 1; i < lines.length; i++) out.push(`${indent}${lines[i]}`);
+        const prose = !isQuote && node.type !== 'code';
+        const hb = (k) => (hLvl && k < lines.length - 1) ? '\\' : '';
+        out.push(`${indent}${prefix}${prose ? mdLeadOut(lines[0]) : lines[0]}${hb(0)}`);
+        for (let i = 1; i < lines.length; i++) out.push(`${indent}${!prose ? lines[i] : mdLeadOut(hLvl ? lines[i] : mdNoteLineOut(lines[i]))}${hb(i)}`);
       } else {
         const ownMarker = isTodo && isTaskFirst(body); // task form: the text IS the list item
         const marker = node.type === 'ol' ? `${ordinal}.` : '-';
@@ -39364,8 +39396,9 @@ function toMarkdown(rootNode) {
         // stay distinct from its note (plain continuation lines below) and re-import as its text.
         // A quote keeps `> ` per line and a fence is literal, so neither takes one.
         const brk = (k) => (k < lines.length - 1 && !isQuote && node.type !== 'code') ? '\\' : '';
-        out.push(ownMarker ? `${indent}${lines[0]}${brk(0)}` : `${indent}${marker} ${lines[0]}${brk(0)}`);
-        for (let i = 1; i < lines.length; i++) out.push(`${indent}  ${lines[i]}${brk(i)}`);
+        const lo = (l) => (isQuote || node.type === 'code') ? l : mdLeadOut(l);   // #1844
+        out.push(ownMarker ? `${indent}${lines[0]}${brk(0)}` : `${indent}${marker} ${lo(lines[0])}${brk(0)}`);
+        for (let i = 1; i < lines.length; i++) out.push(`${indent}  ${lo(lines[i])}${brk(i)}`);
       }
     }
     // the point's note: plain continuation lines indented under the item
@@ -39375,7 +39408,7 @@ function toMarkdown(rootNode) {
     // per-node properties as a single continuation line
     // App-maintained timestamps stay out of the lossy exports (#813); OPML keeps them.
     const exProps = (node.props || []).filter(p => !TIMESTAMP_KEYS.has((p.key || '').trim().toLowerCase()));
-    if (exProps.length) out.push(`${indent}  [${exProps.map(p => `${p.key}: ${lt(p.val)}`).join(' · ')}]`);
+    if (exProps.length) out.push(`${indent}  [${exProps.map(p => `${p.key}: ${mdPropValOut(lt(p.val))}`).join(' · ')}]`);   // #1844
     lastWasBlock = isBlock;
     // Footnote definitions in reference order, indented under the node. The run is its OWN block:
     // without the blank line it is a lazy continuation of the paragraph above, so `[^1]: …` prints
@@ -39414,6 +39447,10 @@ function markdownToPoints(md) {
   const fnDefs = [];    // {key, text} footnote definitions, attached at the end
   let tail = null;      // #1701 {node, ind}: the point the last line opened, until a blank line
   const indentOf = (s) => s.length - s.replace(/^ +/, '').length;
+  // #1844: drops a container's indent (a tab counts two columns) and keeps the rest verbatim, tabs included
+  const dropCols = (s, n) => { let k = 0; for (let col = 0; k < s.length && col < n && (s[k] === ' ' || s[k] === '\t'); k++) col += s[k] === '\t' ? 2 : 1; return s.slice(k); };
+  // #1701/#1844: a line ending in a hard break (`\`) continues on the next line, for an item and a heading alike
+  const joinBreaks = (s) => { while (s.endsWith('\\') && i + 1 < lines.length && lines[i + 1].trim()) s = s.slice(0, -1) + '\n' + mdLeadIn(lines[++i].trim()); return s; };
   const newSection = () => { base = null; listStack = []; para = null; };
   const attach = (ind, node) => {
     para = null; tail = { node, ind };
@@ -39432,14 +39469,14 @@ function markdownToPoints(md) {
   }
 
   for (; i < lines.length; i++) {
-    const raw = lines[i].replace(/\t/g, '  ');
+    const raw = lines[i].replace(/^[ \t]+/, m => m.replace(/\t/g, '  '));   // #1844: only indentation tabs widen
     const ind = indentOf(raw);
     const t = raw.trim();
     if (t === '') { para = null; tail = null; continue; }
 
     const fence = t.match(/^(`{3,}|~{3,})/);      // fenced code -> one code point holding the block
     if (fence) {
-      const buf = [raw];
+      const buf = [lines[i]];
       // #1738: only the same character, at least as long, closes it (CommonMark), so a ```` fence keeps its inner ```
       const close = new RegExp('^\\' + fence[1][0] + '{' + fence[1].length + ',}$');
       let j = i + 1;
@@ -39447,8 +39484,7 @@ function markdownToPoints(md) {
       i = j;
       // #1701: a fence inside a list item sits at the item's content column; that indent is the
       // container's, not the code's, so it comes off every line (fences included).
-      const strip = new RegExp('^ {0,' + ind + '}');
-      attach(ind, mkNode(buf.map(l => l.replace(/\t/g, '  ').replace(strip, '')).join('\n'), 'code'));
+      attach(ind, mkNode(buf.map(l => dropCols(l, ind)).join('\n'), 'code'));
       continue;
     }
     const h = t.match(/^(#{1,6})\s+(.*)$/);       // ATX heading -> a section (nest by level)
@@ -39456,14 +39492,14 @@ function markdownToPoints(md) {
     // heading under a bullet that way), so it nests like an item instead of opening a top-level section
     // that would swallow the siblings after it. A heading at the section's own column still sections.
     if (h && base !== null && listStack.length && ind - base > listStack[0].rel) {
-      attach(ind, mkNode(`${'#'.repeat(h[1].length)} ${h[2].trim()}`, `h${h[1].length}`));
+      attach(ind, mkNode(`${'#'.repeat(h[1].length)} ${joinBreaks(h[2].trim())}`, `h${h[1].length}`));
       continue;
     }
     if (h) {
       para = null;
       const level = h[1].length;
       while (sections.length > 1 && sections[sections.length - 1].level >= level) sections.pop();
-      const node = mkNode(`${'#'.repeat(level)} ${h[2].trim()}`, `h${level}`);
+      const node = mkNode(`${'#'.repeat(level)} ${joinBreaks(h[2].trim())}`, `h${level}`);
       sections[sections.length - 1].kids.push(node);
       sections.push({ level, kids: node.children });
       newSection();
@@ -39476,25 +39512,30 @@ function markdownToPoints(md) {
     const li = t.match(/^([-*+]|\d+[.)])(?:\s+(.*))?$/);                 // list item (bullet/ordered/task)
     // #1739: a bare marker (the trim ate `- `) is an empty item, but (CommonMark) never interrupts a paragraph
     if (li && (li[2] !== undefined || !para)) {
-      let rest = li[2] ?? '';
-      while (rest.endsWith('\\') && i + 1 < lines.length && lines[i + 1].trim()) rest = rest.slice(0, -1) + '\n' + lines[++i].trim();   // #1701: hard break = the item's next line
+      const rest = joinBreaks(mdLeadIn(li[2] ?? ''));   // #1701: hard break = the item's next line
       if (HR_RE.test(rest)) attach(ind, mkNode(rest, 'divider'));         // `- ---` is our exported divider
       else if (/^\[[ xX]\](\s|$)/.test(rest)) attach(ind, mkNode(`- ${rest}${rest.length === 3 ? ' ' : ''}`, 'todo'));   // a task keeps its box; #1739 an empty one is `- [ ] `
       else attach(ind, mkNode(rest, /^\d/.test(li[1]) ? 'ol' : 'ul'));
       continue;
     }
-    if (t.startsWith('> ') || t === '>') { attach(ind, mkNode(t, 'quote')); continue; }   // blockquote
+    const bq = t.startsWith('> ') || t === '>';
+    // #1844: a `>` line straight under a quote point, on its own or its content column, continues it
+    // (CommonMark reads consecutive `>` lines as one blockquote; toMarkdown writes one per line)
+    if (bq && tail && tail.node.text.startsWith('>') && !tail.noted && (ind === tail.ind || ind === tail.ind + 2)) {
+      tail.node.text += '\n' + t.replace(/^> ?/, ''); continue;
+    }
+    if (bq) { attach(ind, mkNode(t, 'quote')); continue; }   // blockquote
     // #1701: a plain line straight under a point (no blank line) on its content column is that point's
     // continuation, which toMarkdown writes for the note and, last, the [key: value · ...] property line.
     if (tail && ind >= tail.ind + 2) {
-      const pm = t.match(/^\[([^\]:]+: [^\]]*)\]$/);
-      if (pm) { tail.node.props = pm[1].split(' · ').map(kv => { const k = kv.indexOf(': '); return { key: kv.slice(0, k), val: kv.slice(k + 2) }; }); tail = null; }
-      else tail.node.note = (tail.node.note ? tail.node.note + '\n' : '') + mdNoteLineIn(raw.slice(tail.ind + 2));   // #1740
+      const pm = mdPropsIn(t);   // #1844
+      if (pm) { tail.node.props = pm; tail = null; }
+      else { tail.node.note = (tail.noted ? tail.node.note + '\n' : '') + mdNoteLineIn(dropCols(lines[i], tail.ind + 2)); tail.noted = true; }   // #1740; #1844 an empty first line counts
       para = null;
       continue;
     }
-    if (para) para.text += '\n' + t;                                     // paragraph: coalesce lines
-    else { const node = mkNode(t, 'para'); attach(ind, node); para = node; }
+    if (para) para.text += '\n' + mdNoteLineIn(mdLeadIn(t));            // paragraph: coalesce lines (#1844: the escapes toMarkdown wrote)
+    else { const node = mkNode(mdLeadIn(t), 'para'); attach(ind, node); para = node; }
   }
 
   for (const def of fnDefs) {   // attach each def to EVERY point that references it, so a source cited
