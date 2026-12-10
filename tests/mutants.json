@@ -19,6 +19,7 @@
   "mutants": [
     {"id": "1788-action-scope-doc-wide", "suite": "unit", "why": "#1788: an action pill computed from the document-wide map while its point reads the positional one", "file": "index.html", "find": "  const scope = resolveNodeScope(node, ancestorsOf(node), varMapAt(node));   // #1788: the map its pills read", "replace": "  const scope = resolveNodeScope(node, ancestorsOf(node), collectVars());", "kills": "the stat an action writes is the one its point reads"},
     {"id": "1789-action-prop-plain-only", "suite": "unit", "why": "#1789: a formatted numeric property skipped for the ancestor's", "file": "index.html", "find": "    if (p && readNumber(p.val) !== null) return { kind: 'prop', node: n, val: p.val };", "replace": "    if (p && Number.isFinite(+p.val)) return { kind: 'prop', node: n, val: p.val };", "kills": "the stat an action writes is the one its point reads"},
+    {"id": "1798-nested-glue-template-raw", "suite": "unit", "why": "#1798: the census's value half is a negative check (not a marker, not the raw body); without the glue-template arm {a|b}{c|d} nested echoes its source and the census must see it", "file": "index.html", "find": "  if (templateParts(body, ctx.rules, ctx.vars)) return expandTemplate(body, ctx);   // #1798: {a|b}{c|d} glue template\n", "replace": "", "kills": "#1798 census"},
     {
       "id": "cross-doc-paste-drops-footnotes",
       "suite": "unit",
@@ -2731,6 +2732,9 @@
       "replace": "  stampNewPoints(pastedTops);   // #1614: every pasted line is a point the reader wrote, nested ones too\n  buildIndex(root, null);\n  pastedTops.forEach(promoteLoadedShorthand);",
       "kills": "a pasted point gets the same"
     },
+    {"id": "1796-undo-empty-silent", "suite": "unit", "why": "#1796: Ctrl+Z past the end of history did nothing and said nothing", "file": "index.html", "find": "  if (!undoStack.length) { flashHint('Nothing more to undo'); return; }", "replace": "  if (!undoStack.length) return;", "kills": "on an empty history say so"},
+    {"id": "1796-redo-empty-silent", "suite": "unit", "why": "#1796: Ctrl+Shift+Z past the end of the redo branch did nothing and said nothing", "file": "index.html", "find": "  if (!redoStack.length) { flashHint('Nothing more to redo'); return; }", "replace": "  if (!redoStack.length) return;", "kills": "on an empty history say so"},
+    {"id": "1796-snapshot-shares-nothing", "suite": "unit", "why": "#1796: each snapshot packed cold, so every entry cost the whole tree again", "file": "index.html", "find": "  const p = withFoldedActive(() => packTree(root, _undoPieces));", "replace": "  const p = withFoldedActive(() => packTree(root, null));", "kills": "ten structural steps at 50k points"},
     {
       "id": "undo-redo-orphans-clobber-the-edit",
       "suite": "unit",
@@ -4325,6 +4329,8 @@
     {"id": "1799-hook-reads-fenced-template", "suite": "unit", "why": "#1799: the hook must drop fenced code, or the template's own lines pass it", "file": ".claude/hooks/check-pr-conformance.mjs", "find": "const prose = String(body || '').replace(/```[\\s\\S]*?```/g, '');", "replace": "const prose = String(body || '');", "kills": "#1799 the conformance verdict is one function in both doors"},
     {"id": "1801-browser-mutants-unrun", "suite": "unit", "why": "#1801: the browser mutants need a CI job that runs them, or they are proved once and never again", "file": ".github/workflows/tests.yml", "find": "node tools/mutation-check.mjs --suite browser", "replace": "node tools/mutation-check.mjs --suite unit", "kills": "#1801 every mutant suite in the registry is run by CI"},
     {"id": "1801-judge-wrong-suite-file", "suite": "unit", "why": "#1801: a mutant is judged by its own suite file, not always tests/test.mjs", "file": "tools/mutation-check.mjs", "find": "suite: SUITES[m.suite], full", "replace": "suite: 'tests/test.mjs', full", "kills": "#1801 every mutant suite in the registry is run by CI"},
+    {"id": "1797-bare-list-no-door", "suite": "unit", "why": "#1797: a list of label-number lines must earn the + Total door", "file": "index.html", "find": "  const bare = bareNumberRows(node.children);", "replace": "  const bare = null;", "kills": "#1797 bareNumberRows / totalBareRows"},
+    {"id": "1797-total-ignores-empty-sum", "suite": "browser", "why": "#1797: the door adopts the column an empty sum already asks for, instead of a second pill", "file": "index.html", "find": "value: bareTotalKey(node), required: true", "replace": "value: 'amount', required: true", "kills": "#1797 a list of label-number lines earns a + Total"},
     {"id": "1794-blue-accent-text", "suite": "unit", "why": "#1794: a preset that fails 4.5:1 as pill text must turn the palette guard red", "file": "index.html", "find": "light: '#336396', dark: '#5ba3e8'", "replace": "light: '#4a90d9', dark: '#5ba3e8'", "kills": "#1794: every accent preset reads at 4.5:1 as text"}
   ]
 }

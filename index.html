@@ -9236,6 +9236,12 @@ function versusVerdict(vs) {
            marginLabel: 'won by ' + Math.abs(diff), leftWin, rightWin };
 }
 
+// #1798: the one line a contest reads as in text, frozen or nested in a rule ("8 vs 7 · beat by 1"). Pure.
+function versusText(vs) {
+  const verdict = versusVerdict(vs);
+  return `${vs.leftTotal} vs ${vs.rightTotal} · ${verdict ? verdict.marginLabel : ''}`.trim();
+}
+
 // Build a fresh roll record from raw user input; null if the formula is invalid.
 function makeDiceRoll(input) {
   const vars = collectVars();
@@ -27604,6 +27610,19 @@ function resolveBrace(body, ctx) {
   if (isQuotedLiteral(body)) {
     return expandTemplate(body.slice(1, -1), ctx);   // the inside, quotes stripped (nested {…} still interpolate)
   }
+  // #1798: classifyBraceBody's order. `=` is math before anything splits it ({= 1 | 2} is a broken sum,
+  // not a pick), and a declaration is top-level only: a config write has no meaning inside an expansion,
+  // so it reads as a visible marker instead of being shredded ({x := a | b}) or sniffed as {roll:}.
+  if (body[0] === '=') {
+    // inner braces first ({= {2d6} + 1}), then the same pipeline as the top-level pill (#1790)
+    const expr = body.includes('{') ? expandTemplate(body.slice(1), ctx) : body.slice(1);
+    const r = evalMathLikePill(expr, cookieNode || null, ctx.vars);
+    return r === null ? '?' : r;
+  }
+  if (parseVarDecl(body)) return `{${body}?}`;
+  // a bare contest reads as its frozen text: both totals and the verdict
+  const vsp = parseVersus(body);
+  if (vsp && versusValid(vsp.left, vsp.right, ctx.vars)) return versusText(rollVersus(vsp.left, vsp.right, ctx.vars));
   // {roll: <search-query>} — pick a random point matching the query, DOCUMENT-wide, exactly like
   // its siblings `{query:}` and `{count:}`. The generative reader of the LIVE outline: it rolls on
   // your actual points, not literal typed text. Keyword-sniffed first (before condParts) so a
@@ -27776,14 +27795,11 @@ function resolveBrace(body, ctx) {
   // could not read, instead of a silent coin flip between "COND: THEN" and "ELSE" (P1: one
   // meaning everywhere). Placed immediately before the alternation split, its only competitor.
   if (condAttempt(body)) return `{${splitCondTop(body, ':')[0].trim()}?}`;
+  // #1591/#1798: a keyword the arms above did not take (meter, prop, seq, rule, date, a family name, an
+  // action) is top-level only or an attempt, as classifyBraceBody says, so never a pick of its fragments
+  if (keywordCommitted(body) || familyNameAttempt(body) || dateDeclParts(body) || parseActionPill(body)) return `{${body}?}`;
   const alts = splitTopLevel(body, '|');
   if (alts.length > 1) return expandTemplate(pickWeightedAlt(alts.map(parseAlt), ctx.vars).template, ctx);
-  if (body[0] === '=') {
-    // inner braces first ({= {2d6} + 1}), then the same pipeline as the top-level pill (#1790)
-    const expr = body.includes('{') ? expandTemplate(body.slice(1), ctx) : body.slice(1);
-    const r = evalMathLikePill(expr, cookieNode || null, ctx.vars);
-    return r === null ? '?' : r;
-  }
   // {{a}d{b}} / {2d{sides}} — a die whose count/faces come from a {…}. Resolve the embedded braces to
   // numbers first (live vars / a calculation), THEN roll the resulting dice expression. Before the plain
   // dice arm, whose sniff cannot see through braces. Params re-resolve each roll (a live pool size).
@@ -27801,6 +27817,7 @@ function resolveBrace(body, ctx) {
     if (ctx.vars && Object.prototype.hasOwnProperty.call(ctx.vars, low)) return formatVarValue(ctx.vars[low]);
     return `{${body}?}`;
   }
+  if (templateParts(body, ctx.rules, ctx.vars)) return expandTemplate(body, ctx);   // #1798: {a|b}{c|d} glue template
   return body;
 }
 
@@ -33005,7 +33022,10 @@ function renderMathPill(key, m, opts = {}) {
     // the generic "check the property name," so a numbers person is not left retyping their own totals.
     const tip = childrenComputePillsNotProp(cookieNode, emptyProp)
       ? `The points below compute their values with pills, but a rollup adds up stored ${emptyProp} properties, not pill results. Store the value as ${emptyProp}: a number on each, or declare a variable`
-      : `No ${emptyProp} below this point. Move the pill onto the parent, or check the property name.${widen}`;
+      // #1797: plain numbers at the end of the lines are not a property yet; the door converts them.
+      : bareNumberRows(cookieNode && cookieNode.children)
+      ? `The points below end in plain numbers, not ${emptyProp} properties. Click + Total on this point to store each number as ${emptyProp}.`
+      : `No ${emptyProp} below this point. Give each point below a ${emptyProp}, like {prop ${emptyProp}: 1200}, or move the pill onto the parent, or check the property name.${widen}`;
     return `<span class="math-roll math-empty" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}"`
       + ` aria-label="Math ${escQ(m.expr)}: nothing matched. ${escQ(tip)}">`
       + `<span class="math-ico"><i class="fa-solid fa-calculator"></i></span>`
@@ -36811,9 +36831,48 @@ function scheduleAgendaRender() {
 const UNDO_MAX_ENTRIES = 100;
 const UNDO_MAX_BYTES    = 24 * 1024 * 1024; // ~24MB of undo history
 
+// #1796: one whole-tree string per structural op let a single snapshot of a 50k-point doc fill the
+// budget, so history collapsed to one step. A snapshot is now one JSON piece per point, in pre-order,
+// with `children` as a count. A piece equal to the last snapshot's piece for that id reuses that very
+// string, so consecutive snapshots share every unchanged point: an entry costs what changed plus a
+// pointer per point. Pure: `prev` is the byId of the previous pack (or null).
+function packTree(tree, prev) {
+  const pieces = [], byId = new Map(), todo = [tree];
+  let fresh = 0;
+  while (todo.length) {
+    const n = todo.pop();
+    const kids = n.children;   // a leaf's `children: []` round-trips as is, so only parents pay for a copy
+    let s = JSON.stringify(kids && kids.length ? { ...n, children: kids.length } : n);
+    const old = prev ? prev.get(n.id) : undefined;
+    if (old === s) s = old; else fresh += s.length;
+    byId.set(n.id, s);
+    pieces.push(s);
+    if (kids) for (let j = kids.length; j--;) todo.push(kids[j]);
+  }
+  return { pieces, byId, size: fresh + pieces.length * 8 };
+}
+function unpackTree(pieces) {
+  let top = null;
+  const open = [];   // [node, children still to read]
+  for (const p of pieces) {
+    const n = JSON.parse(p), k = n.children;
+    if (open.length) {
+      const f = open[open.length - 1];
+      f[0].children.push(n);
+      if (--f[1] === 0) open.pop();
+    } else top = n;
+    if (typeof k === 'number') { n.children = []; open.push([n, k]); }   // packTree writes a count only when k > 0
+  }
+  return top;
+}
+// The last snapshot's pieces by id, so the next one can share them. Content-compared, never stale.
+// Sizes count only fresh pieces, so a string still shared with an entry trimStack dropped is held
+// uncounted: at most one tree's worth over the budget.
+let _undoPieces = null;
 function snapshot() {
-  const s = withFoldedActive(() => JSON.stringify(root));
-  return { kind: 'snapshot', root: s, focusedId, size: s.length };
+  const p = withFoldedActive(() => packTree(root, _undoPieces));
+  _undoPieces = p.byId;
+  return { kind: 'snapshot', pieces: p.pieces, focusedId, size: p.size };
 }
 function trimStack(stack) {
   while (stack.length > UNDO_MAX_ENTRIES) stack.shift();
@@ -36840,7 +36899,7 @@ const SNAPSHOT_PRESERVE = ['docId', 'allowWebImages', 'rollLog'];
 function restoreSnapshot(snap) {
   const keep = {};
   for (const k of SNAPSHOT_PRESERVE) if (k in root) keep[k] = root[k];
-  root = JSON.parse(snap.root);
+  root = unpackTree(snap.pieces);
   Object.assign(root, keep);
   focusedId = snap.focusedId;
   buildIndex(root, null); resetDocCaches();
@@ -36970,13 +37029,13 @@ function applyEntry(entry, intoStack, dir) {
 
 function undo() {
   flushActiveTextEdit();
-  if (!undoStack.length) return;
+  if (!undoStack.length) { flashHint('Nothing more to undo'); return; }   // #1796: P4, never a silent no-op
   applyEntry(undoStack.pop(), redoStack, 'prev');
 }
 
 function redo() {
   flushActiveTextEdit();   // #1702: record fresh typing first, which ends the redo branch
-  if (!redoStack.length) return;
+  if (!redoStack.length) { flashHint('Nothing more to redo'); return; }
   applyEntry(redoStack.pop(), undoStack, 'next');
 }
 function markClean() {
@@ -39112,8 +39171,7 @@ function frozenTokenText(type, key, node, varMap, rootNode = root, proseExport =
   // writes this string into the live document.
 
   if (rec.versus) {
-    const v = rec.versus, verdict = versusVerdict(v);
-    const body = `${v.leftTotal} vs ${v.rightTotal} · ${verdict ? verdict.marginLabel : ''}`.trim();
+    const body = versusText(rec.versus);
     return (rec.name && !prose) ? `${rec.name} = ${body}` : body;
   }
   // #1657: positional, as the pill. A reference reads the vars at its token; a declaration reads its point's map
@@ -47013,6 +47071,40 @@ function inferRowShape(siblings, states) {
   if (!sharedTags.length && !props.length && !todo) return null;
   return { sharedTags, props, todo };
 }
+// #1797: the spreadsheet user's first list, "Rent 1200 / Food 300 / Bus pass 60". Each line ends in a
+// plain number, a column the engine cannot read until it is a property, so inferRowShape sees nothing.
+// Every non-blank row (2+) must be a label then a number readNumber accepts, with no property or pill
+// yet: a half-converted list belongs to the shape doors. Pure; [{ node, label, num }] or null.
+function bareNumberRows(siblings) {
+  const rows = (siblings || []).filter(n => n && String(n.text || '').trim());
+  if (rows.length < 2) return null;
+  const out = [];
+  for (const n of rows) {
+    const m = /^(.*\S)\s+(\S+)$/.exec(n.text.trim());
+    if (!m || dataPropKeys(n).length || n.text.includes('[[') || readNumber(m[2]) === null) return null;
+    out.push({ node: n, label: m[1].replace(/\s*:$/, ''), num: m[2] });
+  }
+  return out;
+}
+// The column name that door proposes: the key an existing sum(KEY) on the parent already asks for
+// (it matches nothing yet, the rows have no properties), else "amount". Pure.
+function bareTotalKey(node) {
+  for (const m of (node && node.math) || []) {
+    const k = /\bsum\(\s*([A-Za-z_]\w*)\s*\)/i.exec(String(m.expr || ''));
+    if (k) return k[1];
+  }
+  return 'amount';
+}
+// The door's one write: each row becomes `label {prop KEY: N}`, and the parent gains {= sum(KEY)}
+// unless it already sums KEY. Shorthand only, the caller promotes. Pure; false for a bad key or list.
+function totalBareRows(node, key) {
+  const rows = bareNumberRows(node && node.children);
+  if (!rows || !/^[A-Za-z_]\w*$/.test(String(key || ''))) return false;
+  for (const r of rows) r.node.text = r.label + ' {prop ' + key + ': ' + r.num + '}';
+  const sums = (node.math || []).some(m => new RegExp('\\bsum\\(\\s*' + key + '\\s*\\)', 'i').test(String(m.expr || '')));
+  if (!sums) node.text = node.text.replace(/\s+$/, '') + ' {= sum(' + key + ')}';
+  return true;
+}
 // Which list a point's menu offers to show as a table view: the point's own list (it is the heading),
 // else the list it sits in (it is a row), the way /addrow works from either. {list, cols} or null. Pure.
 function tableViewListFor(node, parent, states) {
@@ -47298,7 +47390,9 @@ function maybeAddRowAffordance(node, row, opts = {}) {
   // A plain-BULLET parent (the section container users actually make) earns the doors too, but only
   // when its rows form a real NUMBER column (gated below); this cheap pre-filter skips the shape walk for an
   // ordinary prose outline (no propertied/computed child), so a normal outline never sprouts a door. (#1330)
-  if (!isHeading && !node.children.some(c => (c.props || []).length || (c.math || []).length)) return;
+  // #1797: a list of "label number" lines is the other way in: it has no property yet, only numbers.
+  const bare = bareNumberRows(node.children);
+  if (!isHeading && !bare && !node.children.some(c => (c.props || []).length || (c.math || []).length)) return;
   const template = richestStructuredSibling(node.children);            // structured rows (pages) → stamp a scaffold
   const shape = template ? null : inferRowShape(node.children, knownStates(root));  // flat rows → the values form
   // The "two number systems" nudge (#1317). If the rows carry a MATH PILL but no numeric property
@@ -47306,14 +47400,14 @@ function maybeAddRowAffordance(node, row, opts = {}) {
   // its result and rolls up. Fires once; only when every row has a math pill and none has a number column.
   if (!template && (!shape || !shape.props.some(p => p.type === 'number')) && node.children.every(c => (c.math || []).length))
     fireNudge('formula-prop', 'Tip: to total a column of computed values, write each line as a property, {prop cost: 60 * 3.50}, and a + Total door appears.');
-  if (!template && !shape) return;                                     // no usable shape either way → no door
+  if (!template && !shape && !bare) return;                            // no usable shape either way → no door
   const numKeys = (shape ? shape.props : []).filter(p => p.type === 'number').map(p => p.key);
   // A heading earns the doors on ANY shape (a tag-only / to-do list still gets the + Add helper); a
   // plain bullet earns them only when there is a NUMBER column to total, so a tagged/checkbox outline stays
   // door-free unless the user deliberately made it a heading. (A structured-template list stays heading-only
   // too: template stamping is the #1240 heading behavior.) (#1330)
-  if (!isHeading && !numKeys.length) return;
-  const noun = rowNoun(node, shape || { sharedTags: rowContentTags(template.text) });
+  if (!isHeading && !numKeys.length && (template || shape)) return;   // #1797: a bare-number list passes
+  const noun = rowNoun(node, shape || { sharedTags: template ? rowContentTags(template.text) : [] });
   // One affordance builder so the caret-invariant guards (mousedown preventDefault+stopPropagation, a
   // keyboard path alongside) live in ONE place for the + Add and + Total doors alike. (#1278)
   const mkAff = (label, aria, onClick) => {
@@ -47329,6 +47423,26 @@ function maybeAddRowAffordance(node, row, opts = {}) {
     b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } });
     row.appendChild(b);
   };
+  const writes = fn => opts.noWrite ? () => flashHint('The top of a document has no line to show this on. Indent these points under a heading first.') : fn;
+  // #1797: plain numbers, no column yet. The one door names the column, then converts and totals.
+  if (!template && !shape) {
+    mkAff('+ Total', 'Name the numbers in this list and total them', writes(() => openInsertDialog({
+      icon: { fa: 'fa-solid fa-calculator', fb: '∑' },
+      title: 'Total these numbers',
+      submitLabel: 'Total',
+      fields: [{ key: 'key', label: 'Column name (each point keeps its number under this name)', value: bareTotalKey(node), required: true }],
+      validate: v => /^[A-Za-z_]\w*$/.test(String(v.key || '').trim()),
+      onSubmit: v => {
+        const key = String(v.key).trim();
+        pushUndo();                      // the whole conversion is one undo step
+        if (!totalBareRows(node, key)) return;
+        promoteLoadedShorthand(node);    // every {prop}/{= sum} it wrote becomes a live pill
+        buildIndex(root, null); markDirty(); render();
+        flashHint('Totalling ' + key);
+      },
+    })));
+    return;
+  }
   const onAdd = template ? () => { if (stampScaffold(node, template)) flashHint('Added to ' + noun); }
                          : () => openAddRowForm(node.id);
   mkAff('+ Add', 'Add to ' + noun, onAdd);
@@ -47339,8 +47453,7 @@ function maybeAddRowAffordance(node, row, opts = {}) {
   fireNudge('addrow-affordance', 'Tip: the + Add on a section grows the list without typing tags or braces');
   // Every door below WRITES onto `node` (#1658) (a sum, a check, a variance). Where its text is never
   // rendered (the document root) the result would be invisible, so the door stays (P2) but refuses
-  // with the way out instead of a "Totalling" toast over nothing (P4).
-  const writes = fn => opts.noWrite ? () => flashHint('The top of a document has no line to show this on. Indent these points under a heading first.') : fn;
+  // with the way out instead of a "Totalling" toast over nothing (P4). (writes is defined above.)
   // "Add up a column here" (#1281): when the flat rows carry a number property, a
   // point-and-click door totals that column with a child-scoped {= sum(KEY)} (correct on THIS heading, no
   // scope recall, no braces typed). One number column -> "+ Total"; several -> one door each. Skip a

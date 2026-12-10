@@ -519,6 +519,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `rollVersus` — Roll one contest: resolve each side (a roll collapses to a pip sum or success count; a fixed side is
 - `versusPov` — G7: which side of a one-fixed contest is the READER's: the fixed side, when it is a bare name of
 - `versusVerdict` — #1243/#1571: the verdict a contest reads out, from its stored record alone. Pure -- no DOM, no
+- `versusText` — #1798: the one line a contest reads as in text, frozen or nested in a rule ("8 vs 7 · beat by 1"). Pure.
 - `makeDiceRoll` — Build a fresh roll record from raw user input; null if the formula is invalid.
 - `diceBreakdownHTML` — Inline HTML for the formula breakdown — handles exploding, keep/drop, Fate, and
 - `diceTotalStr` — Displayed total for a dice record — success pools show "N succ", Fate shows a
@@ -2116,6 +2117,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 - `UNDO_MAX_ENTRIES` — Snapshots are stored as JSON strings, not live object graphs: a parsed
 - `UNDO_MAX_BYTES`
+- `packTree` — #1796: one whole-tree string per structural op let a single snapshot of a 50k-point doc fill the
+- `unpackTree`
+- `_undoPieces` — The last snapshot's pieces by id, so the next one can share them. Content-compared, never stale.
 - `snapshot`
 - `trimStack`
 - `SNAPSHOT_PRESERVE` — #1420: the fields an undo must NOT move. A snapshot is the whole root, so every document-level
@@ -2674,6 +2678,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `SHAPE_SKIP_KEYS` — Keys that are never a USER COLUMN, so they can neither become one nor make a row look like data.
 - `dataPropKeys`
 - `inferRowShape` — inferRowShape(siblings, states?) → { sharedTags:[...], props:[{key,type}], todo } | null. A tag/prop is
+- `bareNumberRows` — #1797: the spreadsheet user's first list, "Rent 1200 / Food 300 / Bus pass 60". Each line ends in a
+- `bareTotalKey` — The column name that door proposes: the key an existing sum(KEY) on the parent already asks for
+- `totalBareRows` — The door's one write: each row becomes `label {prop KEY: N}`, and the parent gains {= sum(KEY)}
 - `tableViewListFor` — Which list a point's menu offers to show as a table view: the point's own list (it is the heading),
 - `listTableSpec` — table-view-proposal.md slice 1: the columns a list's "+ Table view" shows (Name, then each property
 - `buildRow` — buildRow(shape, values, textValue) → the bullet text a filled form produces, in the authored order the

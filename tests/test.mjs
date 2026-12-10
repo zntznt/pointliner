@@ -1081,6 +1081,36 @@ test('#1790 nested {= …} evaluates like the top-level pill: dice, inner braces
   assert.equal(c.evalMathLikePill('sum(cost)', null, {}), '0');
 });
 
+// #1798: the top-level walk (classifyBraceBody) and the nested walk (resolveBrace) answer one question
+// about a body. A form that is a pill at the top level reads as a value inside a rule; a form that is
+// top-level only (a declaration, a config write) or an attempt reads as a visible {…?} marker there.
+// Never raw source, never a fragment of a shredded alternation. One row per kind.
+test('#1798 census: every brace kind means the same thing nested in a rule as at the top level', () => {
+  const rules = { beast: [{ template: 'wolf', weight: 1 }] }, vars = { hp: 4, hpmax: 9 };
+  const VALUE = [   // pills at the top level, so a value nested
+    'a|b', '2d6', '= 2+3', '= 1d6+2', 'hp > 1: a | b', 'shuffle: a | b', '3x: a', 'beast.cap', 'markov: a→b, b→a',
+    '2d6 vs 2d6', '2d6 vs 7', '{a|b}{c|d}', '5 to 10', 'oracle: likely',
+  ];
+  const MARKER = [   // top-level only, or an attempt: a marker nested
+    'x := a | b', 'x := 5', 'roll := a | b', 'prop owner: zeo | kim', 'date due: friday | monday', 'meter: hp/hpmax',
+    'hp -= 1', 'seq Flow: A B | C', 'rule t: a | b', '= 1 | 2', 'meter: a | b', 'deck: a | b', 'oracle: nope | x',
+  ];
+  const nested = (b) => { const out = new Set(); for (let i = 0; i < 12; i++) out.add(c.runGrammar(`origin: [{${b}}]`, 'origin', rules, vars)); return [...out]; };
+  for (const b of nonEmpty(VALUE, 'value kinds')) {
+    assert.equal(c.classifyBraceBody(b, rules, vars), 'artifact', `{${b}} is a pill at the top level`);
+    for (const o of nested(b)) {
+      assert.ok(!/\?\}?\]$/.test(o) && o !== `[${b}]`, `{${b}} nested reads as a value, got ${o}`);
+    }
+  }
+  for (const b of nonEmpty(MARKER, 'top-level-only kinds and attempts')) {
+    assert.notEqual(c.classifyBraceBody(b, rules, vars), 'literal', `{${b}} is a pill or an attempt at the top level`);
+    assert.deepEqual(nested(b), [b[0] === '=' ? '[?]' : `[{${b}?}]`], `{${b}} nested is one visible marker, never a fragment`);
+  }
+  // the contest reads nested exactly as its frozen text does: both totals and the verdict
+  c.seedSequence([0]);
+  try { assert.equal(c.runGrammar('origin: {2d6 vs 7}', 'origin', {}, {}), '2 vs 7 · short by 5'); } finally { c.resetRandom(); }
+});
+
 test('runGrammar — invalid definition returns null', () => {
   assert.equal(c.runGrammar('not a rule line', 'origin', {}, {}), null);
 });
@@ -1940,7 +1970,7 @@ test('#1658 doorWritesShow: the document root is never written by a door', () =>
   assert.match(fnBody(_src, 'renderViewDoors'), /maybeAddRowAffordance\(host, bar, \{ noWrite: !doorWritesShow\(host\) \}\)/);
   const aff = fnBody(_src, 'maybeAddRowAffordance');
   assert.match(aff, /const writes = fn => opts\.noWrite \? \(\) => flashHint\('The top of a document/, 'a refusal says why (P4)');
-  assert.equal((aff.match(/', writes\(\(\) =>/g) || []).length, 3, '+ Total, + Check and + Variance all go through writes()');
+  assert.equal((aff.match(/', writes\(\(\) =>/g) || []).length, 4, 'both + Total doors, + Check and + Variance all go through writes()');
   assert.ok(!/mkAff\('\+ Add'[^\n]*writes\(/.test(aff), '+ Add still adds at the top level');
 });
 
@@ -1979,6 +2009,42 @@ test('#1658 inferRowShape: a sparse number column is still a column', () => {
   // + Variance pairs columns that live on the SAME rows; two sparse columns that never meet would
   // write a meaningless sum(hours) - sum(parts).
   assert.match(fnBody(_src, 'maybeAddRowAffordance'), /numKeys\.length === 2 && !shape\.props\.some\(p => p\.sparse\)/);
+});
+
+// #1797: "Rent 1200 / Food 300 / Bus pass 60" is the spreadsheet user's first list. No property, so
+// inferRowShape sees nothing and no door appeared. bareNumberRows reads the plain numbers as a column
+// candidate; totalBareRows is the door's one write.
+test('#1797 bareNumberRows / totalBareRows: a list of label-number lines becomes a totalled column', () => {
+  const row = (text, props = []) => ({ id: 'x', text, props, children: [] });
+  const budget = () => ({ id: 'b', text: 'Budget', props: [], math: [], children: [row('Rent 1200'), row('Food: 300'), row('Bus pass $60'), row('')] });
+  const b = budget();
+  assert.equal(JSON.stringify(nonEmpty(c.bareNumberRows(b.children), 'bare rows').map(r => [r.label, r.num])),
+    JSON.stringify([['Rent', '1200'], ['Food', '300'], ['Bus pass', '$60']]), 'label then number; a trailing colon and a blank row drop out');
+  assert.equal(c.bareNumberRows([row('Rent 1200')]), null, 'one line is not a column');
+  assert.equal(c.bareNumberRows([row('Rent 1200'), row('Food is cheap')]), null, 'every line must end in a number');
+  assert.equal(c.bareNumberRows([row('Rent 1200'), row('Food 300', [{ key: 'cost', val: '300' }])]), null,
+    'a half-converted list belongs to the shape doors');
+  assert.equal(c.bareNumberRows([row('1200'), row('300')]), null, 'a number with no label is not a labelled line');
+  assert.equal(c.bareTotalKey(b), 'amount', 'the default column name');
+  assert.equal(c.bareTotalKey({ math: [{ expr: 'sum(cost)' }] }), 'cost', 'an existing empty sum names the column');
+
+  assert.equal(c.totalBareRows(b, 'two words'), false, 'a key that cannot be a property is refused');
+  assert.equal(b.children[0].text, 'Rent 1200', 'and nothing was written');
+  assert.equal(c.totalBareRows(b, 'cost'), true);
+  assert.equal(JSON.stringify(b.children.map(r => r.text)), JSON.stringify(['Rent {prop cost: 1200}', 'Food {prop cost: 300}', 'Bus pass {prop cost: $60}', '']));
+  assert.equal(b.text, 'Budget {= sum(cost)}');
+  const s = budget(); s.math = [{ key: 'k', expr: 'sum( cost )' }];
+  c.totalBareRows(s, 'cost');
+  assert.equal(s.text, 'Budget', 'a parent that already sums the column gains no second pill');
+
+  // CALL SITES: the door gates on the core and writes through it in one undo step, and the empty
+  // rollup tip names the door for this list and the property form everywhere else.
+  const aff = fnBody(_src, 'maybeAddRowAffordance');
+  assert.match(aff, /const bare = bareNumberRows\(node\.children\);\n\s*if \(!isHeading && !bare && /);
+  assert.match(aff, /pushUndo\(\);[^\n]*\n\s*if \(!totalBareRows\(node, key\)\) return;\n\s*promoteLoadedShorthand\(node\);/);
+  const pill = fnBody(_src, 'renderMathPill');
+  assert.match(pill, /: bareNumberRows\(cookieNode && cookieNode\.children\)\n\s*\? `The points below end in plain numbers[^`]*Click \+ Total/);
+  assert.match(pill, /Give each point below a \$\{emptyProp\}, like \{prop \$\{emptyProp\}: 1200\}/);
 });
 
 test('#1240 phase 4 wiring: the view bar is rendered, refreshed, and reuses the row builders', () => {
@@ -2371,7 +2437,7 @@ test('#1330 row-affordance doors fire on a plain-bullet parent with a number col
   const aff = fnBody(_src, 'maybeAddRowAffordance');
   assert.ok(aff.includes('const isHeading = /^h[1-6]$/.test(deriveTypeFromText(node.text)'), 'heading is a FLAG now, not a hard gate');
   assert.ok(!aff.includes("if (!/^h[1-6]$/.test(deriveTypeFromText(node.text) || '')) return"), 'the heading-only early return is gone (the panel #7 blocker)');
-  assert.ok(aff.includes('if (!isHeading && !numKeys.length) return'), 'a non-heading earns a door only when there is a number column to total');
+  assert.ok(aff.includes('if (!isHeading && !numKeys.length && (template || shape)) return'), 'a non-heading earns a door only when there is a number column to total (or #1797 plain numbers to name)');
   assert.ok(aff.includes("!node.children.some(c => (c.props || []).length || (c.math || []).length)"), 'a prose/tag outline (no props/math on children) bails cheaply — no door spam');
 });
 
@@ -28930,7 +28996,7 @@ test('#1420 an undo moves CONTENT, and leaves identity, permission and preferenc
   const rs = fnBody(_src, 'restoreSnapshot');
   assert.ok(/for \(const k of SNAPSHOT_PRESERVE\) if \(k in root\) keep\[k\] = root\[k\];/.test(rs),
     'read from the LIVE root, before it is replaced');
-  assert.ok(rs.indexOf('keep[k] = root[k]') < rs.indexOf('root = JSON.parse(snap.root)'),
+  assert.ok(rs.indexOf('keep[k] = root[k]') < rs.indexOf('root = unpackTree(snap.pieces)'),
     'and read BEFORE the assignment, or it would capture the snapshot it is meant to override');
   assert.ok(/Object\.assign\(root, keep\);/.test(rs), 'then put back over the restored root');
   // the three are chosen, not swept: each has a reason no other field has.
@@ -31196,8 +31262,9 @@ test('#523: a nested markov/est body resolves instead of leaking raw source', ()
 
 test('#523: declaration forms are deliberately NOT resolved nested (top-level-only), and the fix does not regress the working forms', () => {
   const ctx = { rules: {}, vars: {} };
-  // a declaration nested in a rule stays passthrough — a config-write has no nested meaning
-  assert.equal(c.resolveBrace('x := 3', ctx), 'x := 3');
+  // a declaration nested in a rule has no nested meaning (a config write), so it is a visible marker,
+  // as classifyBraceBody's top-level-only verdict says (#1798; it used to pass through as raw source)
+  assert.equal(c.resolveBrace('x := 3', ctx), '{x := 3?}');
   // the generator branches sit BEFORE the | split, so a quoted literal and alternation are untouched
   assert.equal(c.resolveBrace('"quoted | lit"', ctx), 'quoted | lit');
   assert.equal(c.resolveBrace('= 2+2', ctx), '4');
@@ -40221,7 +40288,8 @@ test('#1571 the pill and the export read the same verdict, and freeze keeps the 
   const ft = fnBody(_src, 'frozenTokenText');
   assert.match(ft, /if \(rec\.versus\) \{/,
     'freeze/export has a contest arm at all -- without one it fell through to the varMap lookup');
-  assert.match(ft, /versusVerdict\(v\)/, 'and reads the same verdict the pill shows');
+  assert.match(ft, /versusText\(rec\.versus\)/, 'and reads the same verdict the pill shows');
+  assert.match(fnBody(_src, 'versusText'), /versusVerdict\(vs\)/, 'through versusText, which the nested walk shares (#1798)');
   assert.ok(ft.indexOf('if (rec.versus) {') < ft.indexOf('const val = (rootNode === root ? pillVarsAt('),
     'BEFORE the generic var arm, which is the arm that produced " = ?" for an anonymous contest');
 });
@@ -40878,6 +40946,8 @@ test('#1591 census: for every reserved keyword, what the cue says about {kw: a |
         assert.equal(tok, null, `{${body}} is announced as staying plain text, so it must stay text`);
         assert.equal(records1591(n), 0, `{${body}} must not leave a record`);
         assert.match(c.braceAttemptAnnounce(body, {}, {}), /It stays plain text\.$/, `{${body}} says so`);
+        // #1798: the nested walk agrees, so the attempt is one marker in a rule, never "meter: a"
+        assert.equal(c.runGrammar(`origin: [{${body}}]`, 'origin', {}, {}), `[{${body}?}]`, `{${body}} nested is a marker`);
       } else {
         assert.equal(cls, 'artifact', `{${body}} is a pill or an attempt, never prose`);
         assert.ok(tok != null, `{${body}} previews as a pill, so it must become one`);
@@ -42672,6 +42742,62 @@ test('#1639 restoreSnapshot leaves no removed point in nodeById', () => {
   assert.equal(r.after, null, 'and is gone from nodeById after it');
   assert.equal(r.parent, undefined, 'and from parentMap');
   assert.equal(r.kept, 'kept', 'while the surviving point still resolves');
+});
+
+// #1796: a structural snapshot was the whole tree as one string, so at 50k points ONE entry filled the
+// 24 MB budget and every earlier step was evicted, silently. Snapshots are now per-point pieces that
+// share every unchanged point with the previous snapshot.
+test('#1796 packTree/unpackTree round-trip the tree exactly, key order included', () => {
+  const t = { id: 'r', text: '', children: [
+    { id: 'a', text: 'A', children: [{ id: 'a1', text: 'deep', props: [{ k: 'children', v: 2 }], children: [] }], collapsed: true },
+    { id: 'b', text: 'no children key' },
+    { id: 'c', text: 'C', children: [] },
+  ], docId: 'd1' };
+  const p = c.packTree(t, null);
+  assert.equal(p.pieces.length, 5, 'one piece per point, root included');
+  assert.equal(JSON.stringify(c.unpackTree(p.pieces)), JSON.stringify(t));
+});
+
+test('#1796 an unchanged point reuses the previous snapshot\'s piece and is not counted again', () => {
+  const t = { id: 'r', text: '', children: [{ id: 'a', text: 'A', children: [] }, { id: 'b', text: 'B', children: [] }] };
+  const first = c.packTree(t, null);
+  t.children[1].text = 'B edited';
+  const second = c.packTree(t, first.byId);
+  assert.equal(second.pieces[1], first.pieces[1], 'the untouched point is the same piece');
+  assert.equal(second.pieces[0], first.pieces[0], 'and so is its parent, whose child count held');
+  assert.equal(second.size, second.pieces[2].length + 3 * 8, 'only the changed point costs bytes, plus a pointer per point');
+});
+
+test('#1796 ten structural steps at 50k points all stay undoable', () => {
+  const r = vm.runInContext(`(() => {
+    root = mkRoot(); root.children = [];
+    for (let i = 0; i < 50000; i++) root.children.push({ id: 'u' + i, text: 'point ' + i + ' with some prose in it', type: 'bullet', children: [] });
+    buildIndex(root, null); undoStack.length = 0; redoStack.length = 0;
+    for (let k = 0; k < 10; k++) { pushUndo(); root.children.splice(5, 0, { id: 'e' + k, text: '', children: [] }); }
+    const depth = undoStack.length;
+    while (undoStack.length) { const e = undoStack.pop(); redoStack.push(snapshot()); restoreSnapshot(e); }   // applyEntry's snapshot arm, minus render
+    const out = { depth, after: root.children.length };
+    undoStack.length = 0; redoStack.length = 0; root = mkRoot(); buildIndex(root, null); resetDocCaches();
+    return out;
+  })()`, c._context);
+  assert.equal(r.depth, 10, 'every step is still on the stack');
+  assert.equal(r.after, 50000, 'and undoing them all removes every inserted point');
+});
+
+test('#1796 Ctrl+Z and Ctrl+Shift+Z on an empty history say so', () => {
+  const r = vm.runInContext(`(() => {
+    const said = [], real = flashHint;
+    flashHint = m => said.push(m);
+    try { undoStack.length = 0; redoStack.length = 0; undo(); redo(); } finally { flashHint = real; }
+    return said.join(' | ');
+  })()`, c._context);
+  assert.equal(r, 'Nothing more to undo | Nothing more to redo');
+});
+
+test('#1796 snapshot and restore go through the shared-piece pack', () => {
+  assert.match(fnBody(_src, 'snapshot'), /packTree\(root, _undoPieces\)/);
+  assert.match(fnBody(_src, 'snapshot'), /_undoPieces = p\.byId;/);
+  assert.match(fnBody(_src, 'restoreSnapshot'), /root = unpackTree\(snap\.pieces\);/);
 });
 
 // #1589: these declarations had no reader (eslint no-unused-vars) and were deleted. A declaration
