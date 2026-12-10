@@ -17,9 +17,25 @@
     "drifted would apply nothing and the mutant would 'survive' for a reason unrelated to the guard."
   ],
   "mutants": [
+    {"id": "1888-adopt-cancels-timer-only", "suite": "unit", "why": "#1888: a doc swap that stops only the debounce timer leaves a write waiting in the idle queue, which then lands on the next document", "file": "index.html", "find": "  cancelPendingAutosave();   // #1888: the idle-time write too, not only the timer", "replace": "  clearTimeout(autosaveTimer);", "kills": "#1888 every pending-autosave cancel"},
+    {"id": "1888-autosave-in-timer-task", "suite": "browser", "why": "#1888: the driven check asserts the write HAPPENED from the idle queue; a debounce that serializes inside its timer task again must fail it", "file": "index.html", "find": "autosaveTimer = setTimeout(() => { _autosaveIdleCancel = whenIdle(writeAutosavePayloadNow, 1000, window); }, 800);", "replace": "autosaveTimer = setTimeout(writeAutosavePayloadNow, 800);", "kills": "#1888 the debounced autosave writes from an idle callback"},
     {"id": "1788-action-scope-doc-wide", "suite": "unit", "why": "#1788: an action pill computed from the document-wide map while its point reads the positional one", "file": "index.html", "find": "  const scope = resolveNodeScope(node, ancestorsOf(node), varMapAt(node));   // #1788: the map its pills read", "replace": "  const scope = resolveNodeScope(node, ancestorsOf(node), collectVars());", "kills": "the stat an action writes is the one its point reads"},
     {"id": "1789-action-prop-plain-only", "suite": "unit", "why": "#1789: a formatted numeric property skipped for the ancestor's", "file": "index.html", "find": "    if (p && readNumber(p.val) !== null) return { kind: 'prop', node: n, val: p.val };", "replace": "    if (p && Number.isFinite(+p.val)) return { kind: 'prop', node: n, val: p.val };", "kills": "the stat an action writes is the one its point reads"},
-    {"id": "1798-nested-glue-template-raw", "suite": "unit", "why": "#1798: the census's value half is a negative check (not a marker, not the raw body); without the glue-template arm {a|b}{c|d} nested echoes its source and the census must see it", "file": "index.html", "find": "  if (templateParts(body, ctx.rules, ctx.vars)) return expandTemplate(body, ctx);   // #1798: {a|b}{c|d} glue template\n", "replace": "", "kills": "#1798 census"},
+    {"id": "1840-opfs-foreign-unkept", "suite": "browser", "why": "#1840: with the slot off, OPFS is the only durable copy and another tab's document in it was overwritten with no restore point", "file": "index.html", "find": "      if (isForeignAutosave(cur, null, root.docId, performance.timeOrigin)) keepForeignAutosave(cur);\n", "replace": "", "kills": "#1840 a tab overwriting another document in OPFS"},
+    {"id": "1840-opfs-foreign-unkept-pin", "suite": "unit", "why": "#1840: the OPFS foreign check pinned before the write", "file": "index.html", "find": "      if (isForeignAutosave(cur, null, root.docId, performance.timeOrigin)) keepForeignAutosave(cur);\n", "replace": "", "kills": "#1840 two tabs, one OPFS file"},
+    {"id": "1834-point-drop-unreported", "suite": "browser", "why": "#1834: a malformed sidecar was dropped at load with no message", "file": "index.html", "find": "    const drop = attr => report.dropped.push({ attr, point: true });", "replace": "    const drop = attr => {};", "kills": "#1834 #1842 a malformed sidecar"},
+    {"id": "1842-xattrs-not-kept", "suite": "browser", "why": "#1842: a newer build's attribute was dropped on load and absent from the next save", "file": "index.html", "find": "    if (xattrs) n.xattrs = xattrs;", "replace": "", "kills": "#1834 #1842 a malformed sidecar"},
+    {"id": "1842-xattrs-not-written", "suite": "unit", "why": "#1842: kept attributes never reached the save", "file": "index.html", "find": "    if (n.xattrs) for (const k in n.xattrs) if (OPML_EXTRA_NAME.test(k) && !attrs.includes(` ${k}=\"`)) attrs += ` ${k}=\"${ex(String(n.xattrs[k]))}\"`;\n", "replace": "", "kills": "#1842 toOpml writes a newer build"},
+    {"id": "1832-render-context-always-doc-map", "suite": "unit", "why": "#1832: a base cell inside a row render must put back the row's scope, not reset it to the document map", "file": "index.html", "find": "    if (outside) renderVarMap = globalVarMap;", "replace": "    renderVarMap = globalVarMap;", "kills": "#1832 render context: a base cell inside a render puts back every global it set"},
+    {"id": "1832-render-context-hand-copy", "suite": "unit", "why": "#1832: a site that sets a render global by hand again, as rerollInEdit did, must turn the census red", "file": "index.html", "find": "  doReroll();\n  content.innerHTML = withRenderContext(", "replace": "  doReroll();\n  renderVarMap = varMapAt(node);\n  content.innerHTML = withRenderContext(", "kills": "#1832 census: only withRenderContext assigns the per-point render globals"},
+    {"id": "1814-attempt-kind-promoted-anyway", "suite": "unit", "why": "#1814: an attempt kind that promotion skips is the old split walk again; {shuffle 0: a | b} is cued as staying text and then frozen into a pill", "file": "index.html", "find": "  { id: 'deckAttempt', attempt: true,\n", "replace": "  { id: 'deckAttempt', attempt: true, promote: () => undefined,\n", "kills": "#1814 census"},
+    {"id": "1814-reason-ignores-the-claiming-kind", "suite": "unit", "why": "#1814: the reason must come from the kind classify chose; without it every attempt reads the generic sentence", "file": "index.html", "find": "  return (hit && hit.kind.reason && hit.kind.reason(hit.p, body, env))\n", "replace": "  return (false && hit)\n", "kills": "#1814 census"},
+    {"id": "1814-kind-without-a-census-row", "suite": "unit", "why": "#1814: the census ratchet; a kind added to BRACE_KINDS with no row would skip every cross-walk check", "file": "index.html", "find": "const BRACE_KINDS = [\n", "replace": "const BRACE_KINDS = [\n  { id: 'ghost', sniff: () => null },\n", "kills": "#1814 census"},
+    {"id": "1814-field-claims-a-base-variable", "suite": "unit", "why": "#1814: an unresolved field reference must step aside, or {Orc.Name.s} (the variable of a base named Orc) is called prose by the cue while promotion makes it a pill", "file": "index.html", "find": "    classify: (fmp, body, env) => braceRefResolves(fmp.base, fmp.field, env) ? 'artifact' : undefined,", "replace": "    classify: (fmp, body, env) => braceRefResolves(fmp.base, fmp.field, env) ? 'artifact' : 'literal',", "kills": "#1814 census"},
+    {"id": "1798-nested-glue-template-raw", "suite": "unit", "why": "#1798: the census's value half is a negative check (not a marker, not the raw body); without the glue-template arm {a|b}{c|d} nested echoes its source and the census must see it", "file": "index.html", "find": "    resolve: (t, body, ctx) => t.bodies.every(b => classifyBraceBody(b, ctx.rules, ctx.vars) === 'artifact')\n      ? expandTemplate(body, ctx) : `{${body}?}`,\n", "replace": "", "kills": "#1798 census"},
+    {"id": "1866-day-poll-unhooked", "suite": "unit", "why": "#1866: the 30s poll stops asking whether the day changed, so an idle open tab keeps yesterday's caches", "file": "index.html", "find": "setInterval(() => { syncDayRollover(); checkExternalChange(); }, 30000);", "replace": "setInterval(() => { checkExternalChange(); }, 30000);", "kills": "#1866 a new day"},
+    {"id": "1863-sibling-unfolded", "suite": "unit", "why": "#1863: one rollup reader matches the lowercase shapes without folding, so SUM( disagrees with sum( there", "file": "index.html", "find": "  const s = foldAggCase(expr);\n  if (!/\\b(?:count|sum|avg|min|max)\\s*\\(\\s*\"/.test(s)) return false;", "replace": "  const s = String(expr);\n  if (!/\\b(?:count|sum|avg|min|max)\\s*\\(\\s*\"/.test(s)) return false;", "kills": "#1863 rollups read case-blind"},
+    {"id": "1867-month-grid-date-utc", "suite": "unit", "why": "#1867: a date sibling goes back to Date.UTC, which maps years 0-99 to the 1900s; only the census sees the month grid", "file": "index.html", "find": "const first = Math.floor(utcMs(d.getUTCFullYear(), d.getUTCMonth(), 1) / 86400000);", "replace": "const first = Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 86400000);", "kills": "#1867 date math reads years"},
     {
       "id": "cross-doc-paste-drops-footnotes",
       "suite": "unit",
@@ -38,6 +54,8 @@
       "replace": "k % shard.total === shard.index;",
       "kills": "#1735 browser shards"
     },
+    {"id": "1850-nav-col-bare-comma", "suite": "unit", "why": "#1850: the Shortcuts sheet advertised a bare comma for expand, which no handler binds", "file": "index.html", "find": "keys:[`${MOD}+.`,`${MOD}+,`]", "replace": "keys:[`${MOD}+.`,',']", "kills": "#1850"},
+    {"id": "1856-doc-drops-head-element", "suite": "unit", "why": "#1856: the OPML head inventory in architecture-reference.md fell behind toOpml", "file": "guidance/architecture-reference.md", "find": "`<_rolllog>`, ", "replace": "", "kills": "#1856"},
     {
       "id": "browser-checks-bypass-the-shard-gate",
       "suite": "unit",
@@ -70,8 +88,8 @@
       "suite": "unit",
       "why": "ordinary rows skip unused scoped preparation while preserving the global variable snapshot",
       "file": "index.html",
-      "find": "globalRuleMap     = needsScope ? collectRules() : null;",
-      "replace": "globalRuleMap     = collectRules();",
+      "find": "      rules:   needsScope ? collectRules() : null,",
+      "replace": "      rules:   collectRules(),",
       "kills": "lazy render context: row setup gates"
     },
     {
@@ -79,8 +97,8 @@
       "suite": "unit",
       "why": "ordinary rows skip unused scoped preparation while preserving the global variable snapshot",
       "file": "index.html",
-      "find": "renderVarMap      = needsScope ? varMapAt(node) : globalVarMap;",
-      "replace": "renderVarMap      = varMapAt(node);",
+      "find": "      vars:    needsScope ? varMapAt(node) : docVars,",
+      "replace": "      vars:    varMapAt(node),",
       "kills": "lazy render context: row setup gates"
     },
     {
@@ -88,8 +106,8 @@
       "suite": "unit",
       "why": "ordinary rows skip unused scoped preparation while preserving the global variable snapshot",
       "file": "index.html",
-      "find": "renderPosVarMap   = needsScope ? renderPosVarMaps(node) : null;",
-      "replace": "renderPosVarMap   = renderPosVarMaps(node);",
+      "find": "      posVars: needsScope ? renderPosVarMaps(node) : null,",
+      "replace": "      posVars: renderPosVarMaps(node),",
       "kills": "lazy render context: row setup gates"
     },
     {
@@ -97,8 +115,8 @@
       "suite": "unit",
       "why": "ordinary rows skip unused scoped preparation while preserving the global variable snapshot",
       "file": "index.html",
-      "find": "const needsScope = needsScopedRenderContext(node.text);\n    globalVarMap      = collectVars();",
-      "replace": "const needsScope = needsScopedRenderContext(node.text);\n    globalVarMap      = {};",
+      "find": "const needsScope = needsScopedRenderContext(node.text);\n    const docVars = collectVars();",
+      "replace": "const needsScope = needsScopedRenderContext(node.text);\n    const docVars = {};",
       "kills": "lazy render context: row setup gates"
     },
     {
@@ -1072,8 +1090,8 @@
       "suite": "unit",
       "why": "an oracle takes a band and a roll takes a query; a generic 'a | b | c' sends the reader one wrong step further",
       "file": "index.html",
-      "find": "    + (REPEAT_KEYWORD_RE.test(ck) ? `${ck}: {a|b}` : GENERATE_FORM_HINT[ck]) + '}.';",
-      "replace": "    + `${ck}: a | b | c` + '}.';",
+      "find": "+ (REPEAT_KEYWORD_RE.test(ck) ? `${ck}: {a|b}` : GENERATE_FORM_HINT[ck]) + '}.';",
+      "replace": "+ `${ck}: a | b | c` + '}.';",
       "kills": "every keyword has a form hint, and every hint is a form that really parses"
     },
     {
@@ -1198,8 +1216,8 @@
       "suite": "unit",
       "why": "a second copy of the deletion test is exactly how the announcement and the deletion drifted apart",
       "file": "index.html",
-      "find": "  if (braceBodyIsEmptyStub(body)) return '';",
-      "replace": "  if (/^(?:=|(?:roll|count|query|shuffle|cycle|once|stopping|markov|oracle|seq|rule)\\s*:)\\s*$/i.test(body)) return '';",
+      "find": "    sniff: (body) => braceBodyIsEmptyStub(body),",
+      "replace": "    sniff: (body) => /^(?:=|(?:roll|count|query|shuffle|cycle|once|stopping|markov|oracle|seq|rule)\\s*:)\\s*$/i.test(body),",
       "kills": "one predicate answers"
     },
     {
@@ -3604,8 +3622,8 @@
       "suite": "unit",
       "why": "#1591: the reported bug, restored. Promotion stops asking whether a keyword committed, so {meter: a | b} is announced as staying plain text and then frozen into a pill reading \"meter: a\"",
       "file": "index.html",
-      "find": "  if (keywordCommitted(body)) return null;\n",
-      "replace": "",
+      "find": "  { id: 'keyword', attempt: true,\n",
+      "replace": "  { id: 'keyword', attempt: true, promote: () => undefined,\n",
       "kills": "#1591 census: for every reserved keyword"
     },
     {
@@ -3613,17 +3631,17 @@
       "suite": "unit",
       "why": "#1591: the other walk. The classifier stops asking, so {rule: a | b} previews as a pill and then stays text, the same split in reverse",
       "file": "index.html",
-      "find": "  if (keywordCommitted(body)) return 'invalid';\n",
-      "replace": "",
+      "find": "  { id: 'keyword', attempt: true,\n",
+      "replace": "  { id: 'keyword', attempt: true, classify: () => undefined,\n",
       "kills": "#1591 census: for every reserved keyword"
     },
     {
       "id": "next-keyword-skips-the-commit",
       "suite": "unit",
-      "why": "#1591: the next keyword, simulated. A new keyword-commit sniff in the classifier with no matching entry in the commit lists is exactly how meter, oracle and markov drifted apart; the census reads the sniffs, so it must notice",
+      "why": "#1591/#1814: the next keyword, simulated. A keyword-commit kind only the classifier sees (no attempt answer for the other walks) is exactly how meter, oracle and markov drifted apart; the census reads the sniffs, so it must notice",
       "file": "index.html",
-      "find": "  if (/^markov\\s*:/i.test(body)) return 'invalid';\n",
-      "replace": "  if (/^markov\\s*:/i.test(body)) return 'invalid';\n  if (/^stat\\s*:/i.test(body)) return 'invalid';\n",
+      "find": "  { id: 'keyword', attempt: true,\n",
+      "replace": "  { id: 'statAttempt', sniff: (body) => /^stat\\s*:/i.test(body), classify: () => 'invalid' },\n  { id: 'keyword', attempt: true,\n",
       "kills": "#1591 census: for every reserved keyword"
     },
     {
@@ -3658,8 +3676,8 @@
       "suite": "unit",
       "why": "#1591 review: the classifier's rule arm re-flags a colon-less phrase, so {rule word | other} is announced as staying plain text and then becomes the pill, the original contradiction in the other direction",
       "file": "index.html",
-      "find": "  if (/^rule\\s/i.test(body) && !colonlessKeywordPick(body)) return ruleDeclParts(body) ? 'artifact' : 'invalid';",
-      "replace": "  if (/^rule\\s/i.test(body)) return ruleDeclParts(body) ? 'artifact' : 'invalid';",
+      "find": "sniff: (body) => /^rule\\s/i.test(body) && !colonlessKeywordPick(body) && { rd:",
+      "replace": "sniff: (body) => /^rule\\s/i.test(body) && { rd:",
       "kills": "#1591 census: for every reserved keyword"
     },
     {
@@ -3667,8 +3685,8 @@
       "suite": "unit",
       "why": "#1591 review: promotion's seq arm keeps a colon-less phrase as text while the classifier previews the pick, so {seq word | other} promises a pill and never makes one",
       "file": "index.html",
-      "find": "  if (/^seq\\s/i.test(body) && !colonlessKeywordPick(body)) return null;",
-      "replace": "  if (/^seq\\s/i.test(body)) return null;",
+      "find": "sniff: (body) => /^seq\\s/i.test(body) && !colonlessKeywordPick(body) && { sd:",
+      "replace": "sniff: (body) => /^seq\\s/i.test(body) && { sd:",
       "kills": "#1591 census: for every reserved keyword"
     },
     {
@@ -4176,6 +4194,42 @@
       "kills": "#1589 canShiftPoint"
     },
     {
+      "id": "touch-hint-ignores-dialog",
+      "suite": "unit",
+      "why": "#1880: the touch tip stops waiting for the Welcome chooser and burns its once-only key under it",
+      "file": "index.html",
+      "find": "return !!isTouch && !seen && !dialogOpen; }",
+      "replace": "return !!isTouch && !seen; }",
+      "kills": "#1880 touchHintDue"
+    },
+    {
+      "id": "touch-hint-never-retried",
+      "suite": "browser",
+      "why": "#1880: a tip deferred by the Welcome chooser is never retried when it closes, so a phone user never sees it",
+      "file": "index.html",
+      "find": "  setTimeout(maybeShowTouchHint, 900);   // #1880: a touch tip deferred by this dialog lands now, over the outline\n",
+      "replace": "",
+      "kills": "#1880 the touch tip waits for the Welcome chooser"
+    },
+    {
+      "id": "swipe-refocuses",
+      "suite": "browser",
+      "why": "#1881: a display-mode swipe enters edit again and raises the soft keyboard",
+      "file": "index.html",
+      "find": "if (goIndent) indentNode(node.id, false); else outdentNode(node.id, false);",
+      "replace": "if (goIndent) indentNode(node.id); else outdentNode(node.id);",
+      "kills": "#1881 a swipe or long-press move"
+    },
+    {
+      "id": "bpop-move-refocuses-on-touch",
+      "suite": "browser",
+      "why": "#1881: the long-press bullet menu Move down enters edit on touch again (the sibling door)",
+      "file": "index.html",
+      "find": "moveNode(nodeId, 1, !IS_TOUCH); hideBpop();",
+      "replace": "moveNode(nodeId, 1); hideBpop();",
+      "kills": "#1881 a swipe or long-press move"
+    },
+    {
       "id": "palette-phantom-token",
       "suite": "unit",
       "why": "#1590: .web-img-blocked reads a --bg-2 that no palette home declares again, so it silently means its fallback forever",
@@ -4296,6 +4350,14 @@
       "replace": "",
       "kills": "the doors of a list stay on a 320px screen"
     },
+    {"id": "1873-click-keeps-dwell", "suite": "unit", "why": "#1873: the bullet click must cancel the pending hover-show before it zooms", "file": "index.html", "find": "    clearTimeout(bpopShowTimer);   // #1873: a click inside the hover dwell must not open the menu after it zooms\n", "replace": "", "kills": "#1343 corkboard cards get the usual bullet gestures"},
+    {"id": "1873-dwell-on-detached", "suite": "unit", "why": "#1873: the dwell must refuse a bullet a re-render detached", "file": "index.html", "find": "!dragId && bullet.isConnected && ", "replace": "!dragId && ", "kills": "#1343 corkboard cards get the usual bullet gestures"},
+    {"id": "1873-quick-click-menu-browser", "suite": "browser", "why": "#1873: with neither defence, a click inside the dwell opens the menu at 0,0 after the zoom", "file": "index.html", "find": "    clearTimeout(bpopShowTimer);   // #1873: a click inside the hover dwell must not open the menu after it zooms\n    if (bulletDragMoved || bulletLongPressed) { bulletLongPressed = false; return; }\n    if (node.type === 'divider') return;\n    if (node.type === 'para') { hideBpop(); toggleFold(node.id); return; }\n    hideBpop(); zoomInto(node.id);\n    if (!_zoomToastShown) { _zoomToastShown = true; flashHint('Zoomed into one point. Esc or the breadcrumb takes you back'); }\n  });\n  bullet.addEventListener('keydown', e => {\n    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showBulletPopup(node.id, bullet, { keyboard: true }); }\n  });\n  if (IS_TOUCH) return;   // touch opens the menu via attachBulletTouchGestures (long-press), wired by the caller\n  bullet.addEventListener('mouseenter', () => {\n    clearTimeout(bpopShowTimer);\n    bpopShowTimer = setTimeout(() => {\n      const editingEl = document.querySelector('.node-content[data-editing]');\n      // #1873: a re-render may have replaced this bullet; a detached one would pin the menu at 0,0\n      if (!dragId && bullet.isConnected && ", "replace": "    if (bulletDragMoved || bulletLongPressed) { bulletLongPressed = false; return; }\n    if (node.type === 'divider') return;\n    if (node.type === 'para') { hideBpop(); toggleFold(node.id); return; }\n    hideBpop(); zoomInto(node.id);\n    if (!_zoomToastShown) { _zoomToastShown = true; flashHint('Zoomed into one point. Esc or the breadcrumb takes you back'); }\n  });\n  bullet.addEventListener('keydown', e => {\n    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showBulletPopup(node.id, bullet, { keyboard: true }); }\n  });\n  if (IS_TOUCH) return;   // touch opens the menu via attachBulletTouchGestures (long-press), wired by the caller\n  bullet.addEventListener('mouseenter', () => {\n    clearTimeout(bpopShowTimer);\n    bpopShowTimer = setTimeout(() => {\n      const editingEl = document.querySelector('.node-content[data-editing]');\n      // #1873: a re-render may have replaced this bullet; a detached one would pin the menu at 0,0\n      if (!dragId && ", "kills": "#1873 a quick click on a bullet"},
+    {"id": "1877-cancel-drops-focus", "suite": "unit", "why": "#1877: an embedded form's Cancel must hand focus to the builder search", "file": "index.html", "find": "    // #1877: the form held focus and is gone now, so hand it to the builder search, as _dialogCancel does\n    const searchEl = ioCard.querySelector('.builder-search');\n    if (searchEl && searchEl.isConnected) searchEl.focus();\n", "replace": "", "kills": "#1877 an embedded builder form hands focus"},
+    {"id": "1877-cancel-drops-focus-browser", "suite": "browser", "why": "#1877: driven, Escape from every embedded form must land in the builder search", "file": "index.html", "find": "    // #1877: the form held focus and is gone now, so hand it to the builder search, as _dialogCancel does\n    const searchEl = ioCard.querySelector('.builder-search');\n    if (searchEl && searchEl.isConnected) searchEl.focus();\n", "replace": "", "kills": "#1877 Escape from every embedded builder form"},
+    {"id": "1874-doors-last-browser", "suite": "browser", "why": "#1874: the doors appended after every template group fall below the card's bottom edge", "file": "index.html", "find": "    const doors = addGroup('Start here');\n", "replace": "    const doors = document.createElement('div'); queueMicrotask(() => tlist.append(doors));\n", "kills": "#1874 the Welcome card shows Start blank"},
+    {"id": "1871-tip-one-sentence-browser", "suite": "browser", "why": "#1871: the first-pill tip must be chosen for the typed pill at the exitEdit call site", "file": "index.html", "find": "fireNudge('firstpill', firstPillNudgeText(node, _promotedLit));", "replace": "fireNudge('firstpill', 'Nice, that is a live pill. Click it and it answers again, or click the text beside it to edit.');", "kills": "#1871 the first-pill tip names the gesture"},
+    {"id": "1872-dialog-no-habit", "suite": "unit", "why": "#1872 sibling: the @math dialog preview must name the habit and quote the name too", "file": "index.html", "find": "            const phrase = mathHabitPhrase(ex, why) || mathReasonPhrase(why, ex, mathUnknownName(ex, vars));   // #1872: name the habit, quote the name\n", "replace": "            const phrase = mathReasonPhrase(why, ex);\n", "kills": "#1872 a refused formula names the spreadsheet habit"},
     {"id": "1666-tip-drops-duration", "suite": "unit", "why": "the census asserts the sum tip's reader is PRESENT in the duration family; reverting it to plain Number() must turn it red", "file": "index.html", "find": "if (!p) return null; return readNumber(p.val); };", "replace": "if (!p) return null; return Number(p.val); };", "kills": "#1666 census: every property-number reader takes a duration"},
     {"id": "1666-pill-display-skips-inherit", "suite": "unit", "why": "the display census asserts every rollup display goes through rollupFmt; the pill reverting to its bare fmt must turn it red", "file": "index.html", "find": "const display = formatMathDisplay(fresh, m.expr, rollupFmt(cookieNode, m.expr, m.fmt));", "replace": "const display = formatMathDisplay(fresh, m.expr, m.fmt);", "kills": "#1666 census: every property-number reader takes a duration"},
     {"id": "1666-export-skips-inherit", "suite": "unit", "why": "the export must show what the pill shows; a 2.0833333 export beside a 2:05 pill must turn the census red", "file": "index.html", "find": "formatMathDisplay(fresh, m.expr, rollupFmt(node, m.expr, m.fmt)) : rootNode === root", "replace": "formatMathDisplay(fresh, m.expr, m.fmt) : rootNode === root", "kills": "#1666 census: every property-number reader takes a duration"},
@@ -4313,9 +4375,9 @@
     {"id": "tv2-no-aria-sort", "suite": "unit", "why": "the sort state must be announced on the <th>; without aria-sort a screen reader hears no state change", "file": "index.html", "find": "${as ? ` aria-sort=\"${as}\"` : ''}", "replace": "", "kills": "table view slice 2: the header door is rendered, wired both ways, and writes qbase.sort"},
     {"id": "tv2-no-keyboard-path", "suite": "unit", "why": "the keyboard path must exist alongside mousedown (P3-3); a pointer-only header is unreachable", "file": "index.html", "find": "e.preventDefault(); e.stopPropagation(); qbaseSortByHeader(node, c, true);", "replace": "e.preventDefault(); e.stopPropagation();", "kills": "table view slice 2: the header door is rendered, wired both ways, and writes qbase.sort"},
     {"id": "tv2-keyboard-drops-focus", "suite": "browser", "why": "after an Enter the rebuild replaces the header; without the refocus focus falls to <body> and the cycle cannot be pressed through", "file": "index.html", "find": "if (refocus) mtHost(node.id)", "replace": "if (false) mtHost(node.id)", "kills": "table view slice 2: a header press and Enter cycle the sort"},
-    {"id": "untrusted-arrattr-keyless", "suite": "unit", "why": "a shared file's [null] or keyless sidecar record must be dropped at parse; the collectors and pill renderers read .key off every entry", "file": "index.html", "find": "return Array.isArray(v) ? v.filter(r => r && typeof r === 'object' && typeof r.key === 'string') : [];", "replace": "return Array.isArray(v) ? v : [];", "kills": "untrusted file: arrAttr keeps only object records"},
+    {"id": "untrusted-arrattr-keyless", "suite": "unit", "why": "a shared file's [null] or keyless sidecar record must be dropped at parse; the collectors and pill renderers read .key off every entry", "file": "index.html", "find": "const kept = Array.isArray(v) ? v.filter(r => r && typeof r === 'object' && typeof r.key === 'string') : [];", "replace": "const kept = Array.isArray(v) ? v : [];", "kills": "untrusted file: arrAttr keeps only object records"},
     {"id": "untrusted-fresh-id-raw", "suite": "unit", "why": "an _id with a quote breaks the 74 raw [data-id=\"...\"] selectors; it must be reassigned at parse", "file": "index.html", "find": "let id = raw && !/[\"\\\\\\x00-\\x1f]/.test(raw) ? raw : uid();", "replace": "let id = raw || uid();", "kills": "untrusted file: arrAttr keeps only object records"},
-    {"id": "untrusted-row-boundary-rethrows", "suite": "unit", "why": "the per-row boundary must swallow a throwing pill renderer, or one bad record aborts render(), gets autosaved and bricks every boot", "file": "index.html", "find": "    html = escHtml(node.text);\n  }\n  diceRenderList", "replace": "    throw e;\n  }\n  diceRenderList", "kills": "untrusted file: a throwing pill renderer costs one row"},
+    {"id": "untrusted-row-boundary-rethrows", "suite": "unit", "why": "the per-row boundary must swallow a throwing pill renderer, or one bad record aborts render(), gets autosaved and bricks every boot", "file": "index.html", "find": "    html = escHtml(node.text);\n  }\n  // #1832", "replace": "    throw e;\n  }\n  // #1832", "kills": "untrusted file: a throwing pill renderer costs one row"},
     {"id": "untrusted-mdinline-brace-cap", "suite": "unit", "why": "without the depth cap a 5000-deep brace line costs O(n^2) in mdInline's nested pass (20 s+)", "file": "index.html", "find": "if (/\\{[^{}]*\\{/.test(s) && !braceDepthExceeds(s)) {", "replace": "if (/\\{[^{}]*\\{/.test(s)) {", "kills": "untrusted file: a 5000-deep brace line"},
     {"id": "untrusted-promote-brace-cap", "suite": "unit", "why": "without the depth cap a 5000-deep brace point costs O(n^2) in load-time promotion (20 s+)", "file": "index.html", "find": "if (text.indexOf('{') < 0 || braceDepthExceeds(text)) return false;", "replace": "if (text.indexOf('{') < 0) return false;", "kills": "untrusted file: a 5000-deep brace line"},
     {"id": "doc-swap-open-input-no-restore-point", "suite": "unit", "why": "the <input type=file> Open branch swapping through bare adoptDoc, which left a browser-only document unreachable", "file": "index.html", "find": "try { await adoptDocWithRestorePoint(fromOpml(await file.text()), { fileName: file.name }); }", "replace": "try { adoptDoc(fromOpml(await file.text()), { fileName: file.name }); }", "kills": "File > Open leaves the outgoing document a restore point on both branches"},
@@ -4332,7 +4394,7 @@
     {"id": "varmap-shared-by-count", "suite": "unit", "why": "the sharing guard asserts the cache HIT happened; resolving afresh per call keeps every value right and must still turn it red", "file": "index.html", "find": "let rec = idx.maps.get(k);", "replace": "let rec = null;", "kills": "points between two declarations share one map"},
     {"id": "varmap-rebuild-on-miss", "suite": "unit", "why": "a point added before the generation bump must make the index rebuild, not read as below everything", "file": "index.html", "find": "(target && !_varDeclIdx.at.has(target))", "replace": "false", "kills": "points between two declarations share one map"},
     {"id": "query-reduce-memo-stale", "suite": "unit", "why": "a doc-wide query reducer pill must re-read the document after an edit, not serve the memoized total from before it", "file": "index.html", "find": "if (_qrVer !== _varsVer) { _qrMemo.clear(); _qrVer = _varsVer; }", "replace": "if (_qrVer === -1) { _qrMemo.clear(); _qrVer = _varsVer; }", "kills": "queryReduceMemo"},
-    {"id": "foreign-slot-stash-unwired", "suite": "unit", "why": "the pure check is tested and nothing calls it: a second tab's document is overwritten without a restore point", "file": "index.html", "find": "    if (isForeignAutosave(cur, _lastSlotWrite, root.docId, performance.timeOrigin)) {", "replace": "    if (false) {", "kills": "two tabs, one slot"},
+    {"id": "foreign-slot-stash-unwired", "suite": "unit", "why": "the pure check is tested and nothing calls it: a second tab's document is overwritten without a restore point", "file": "index.html", "find": "    if (isForeignAutosave(cur, _lastSlotWrite, root.docId, performance.timeOrigin)) keepForeignAutosave(cur);", "replace": "    if (false) keepForeignAutosave(cur);", "kills": "two tabs, one slot"},
     {"id": "url-append-before-reconcile", "suite": "unit", "why": "an append made before the OPFS reconcile is erased by its swap while the toast says Captured", "file": "index.html", "find": "})().then(handleUrlAppend);", "replace": "})();", "kills": "#465 URL-append wiring"},
     {"id": "url-append-under-welcome", "suite": "unit", "why": "a capture on a first-run install leaves the Welcome chooser open, so its #1192 gate never saves the point the toast called Captured", "file": "index.html", "find": "  if (_welcomeOpen) closeIo();\n  const n = appendTextToInbox(text);", "replace": "  const n = appendTextToInbox(text);", "kills": "#465 URL-append wiring"},
     {"id": "header-sort-undo", "suite": "unit", "why": "a header sort with no undo step: Ctrl+Z after it deletes a just-made table view", "file": "index.html", "find": "  const next = qbaseNextSort(node.qbase.sort, col);\n  pushUndo();", "replace": "  //", "kills": "#1691 a header sort"},
@@ -4340,7 +4402,7 @@
     {"id": "qbase-arrows-unwired", "suite": "unit", "why": "a list table's cells with no arrow grammar: ArrowUp drops focus to <body> (#1704)", "file": "index.html", "find": "  mtWireQBaseArrows(host, node);   // #1704", "replace": "  //", "kills": "#1704 query base: arrows"},
     {"id": "qbase-rename-row-stale", "suite": "unit", "why": "a Name cell rename that leaves the outline row reading the old name (#1704)", "file": "index.html", "find": "  qbaseRepaintSource(src);   // #1704: its outline row now", "replace": "  // its outline row now", "kills": "#1704 query base: arrows"},
     {"id": "qbase-prop-row-stale", "suite": "unit", "why": "a date or property cell commit that leaves the outline row without its chip (#1704)", "file": "index.html", "find": "    qbaseRepaintSource(src);   // #1704: the outline row too", "replace": "    // the outline row too", "kills": "#1704 query base: arrows"},
-    {"id": "qbase-source-chrome-stale", "suite": "unit", "why": "a date cell commit repaints the text but not the props row, so no due chip (#1704)", "file": "index.html", "find": "  for (const id of affordanceDirtyIds(src, parentOf(src.id) || null)) refreshRowChrome(id);\n}\nfunction qbaseRowLabel", "replace": "}\nfunction qbaseRowLabel", "kills": "#1704 query base: arrows"},
+    {"id": "qbase-source-chrome-stale", "suite": "unit", "why": "a date cell commit repaints the text but not the props row, so no due chip (#1704)", "file": "index.html", "find": "  for (const id of affordanceDirtyIds(src, parentOf(src.id) || null)) refreshRowChrome(id);\n  repaintComputedDependents(src.id);", "replace": "  repaintComputedDependents(src.id);", "kills": "#1704 query base: arrows"},
     {"id": "dialog-return-twin-unfound", "suite": "browser", "why": "a commit re-renders and detaches the captured return target; with no twin lookup, Save and Enter drop focus to <body> again", "file": "index.html", "find": "function returnTwin(el) {\n", "replace": "function returnTwin(el) {\n  return null;\n", "kills": "#1705 confirming a dialog hands focus back"},
     {"id": "dialog-return-caret-at-start", "suite": "unit", "why": "a returned point keeps the caret focus() gave it, offset 0, so the next keystroke is prepended (XTask)", "file": "index.html", "find": "  try { setCaretByOffset(el, caretRestoreOffset(null, editableText(el).length)); } catch (_) {}\n}", "replace": "}", "kills": "#1705 a dialog that commits"},
     {"id": "export-row-drops-caret", "suite": "unit", "why": "one export row left on plain closeFileMenu clears the armed caret and lands on the File button", "file": "index.html", "find": "() => { exportPlainText(); closeFileMenuToCaret(); }", "replace": "() => { exportPlainText(); closeFileMenu(); }", "kills": "#1705 a dialog that commits"},
@@ -4385,15 +4447,15 @@
     {"id": "g1-dice-shape-first-only", "suite": "unit", "why": "G1: with only the dice-first sniff, {a+1d6} stays raw while {1d6+a} rolls", "file": "index.html", "find": "  return mathHasDice(s) && diceArithProbe(s) !== null;", "replace": "  return false;", "kills": "G1: a roll reads the same whatever the operand order"},
     {"id": "g1-dice-shape-eats-prose", "suite": "unit", "why": "G1: without the adjacent-words rule, prose that mentions a die ({roll a d6 later}) becomes a refused roll", "file": "index.html", "find": "  return !/[\\w.)]\\s+[\\w.(]/.test(probe) && evalMath(probe, _VAR_PROBE) !== null ? probe : null;", "replace": "  return evalMath(probe, _VAR_PROBE) !== null ? probe : null;", "kills": "G1: a roll reads the same whatever the operand order"},
     {"id": "g1-pick-freezes-formula-text", "suite": "unit", "why": "G1: without the freeze arm, {c := (a+1d6)*2} captures its own formula as text and every {= c} stays raw", "file": "index.html", "find": "    if (v !== null) return String(v);   // the raw total, like the dice arm of resolveBrace", "replace": "    if (false) return String(v);   // the raw total, like the dice arm of resolveBrace", "kills": "G1: a roll reads the same whatever the operand order"},
-    {"id": "g1-decl-accepts-unrollable", "suite": "unit", "why": "G1: a declaration whose roll cannot resolve must be refused visibly, not promoted to frozen text", "file": "index.html", "find": "return diceMathRoll(decl.expr, vars) !== null ? 'artifact' : 'invalid';", "replace": "return 'artifact';", "kills": "G1: a roll reads the same whatever the operand order"},
+    {"id": "g1-decl-accepts-unrollable", "suite": "unit", "why": "G1: a declaration whose roll cannot resolve must be refused visibly, not promoted to frozen text", "file": "index.html", "find": "return diceMathRoll(decl.expr, env.vars) !== null ? 'artifact' : 'invalid';", "replace": "return 'artifact';", "kills": "G1: a roll reads the same whatever the operand order"},
     {"id": "g1-decl-sniff-dice-first", "suite": "unit", "why": "G1 census: a call site back on the bare dice-first regex makes {c := a+d6} a formula while {c := d6+a} rolls", "file": "index.html", "find": "  if (diceShaped(expr)) return true;                             // dice, in any operand order → pick", "replace": "  if (DICE_SNIFF.test(expr.replace(/\\s/g, ''))) return true;     // dice → pick", "kills": "G1 census: every dice-shape sniff goes through diceShaped"},
     {"id": "g6-deck-ignores-table", "suite": "unit", "why": "G6: a deck over one named table must deal the table's entries, not one card holding the table", "file": "index.html", "find": "  return Array.isArray(alts) ? alts : null;\n}", "replace": "  return null;\n}", "kills": "G6 advanceSeq: {shuffle 3: {loot}} deals three DISTINCT entries"},
     {"id": "g6-pill-silent-overask", "suite": "unit", "why": "G6: an over-ask must be said in the deck pill's title and aria, never dealt short in silence", "file": "index.html", "find": "    : shortNote ? shortNote + ' Click to ' + verb\n", "replace": "", "kills": "G6 wiring"},
     {"id": "g6-click-silent-overask", "suite": "unit", "why": "G6: clicking an over-asked deck must flash the note, not only the reshuffle courtesy", "file": "index.html", "find": "    if (short) flashHint(short);\n    else if (willReshuffle)", "replace": "    if (willReshuffle)", "kills": "G6 wiring"},
     {"id": "g6-deck-ignores-table-browser", "suite": "browser", "why": "G6: the driven check must see three distinct entries, not one card holding the table", "file": "index.html", "find": "  return Array.isArray(alts) ? alts : null;\n}", "replace": "  return null;\n}", "kills": "G6 a deck over a named table deals distinct entries"},
-    {"id": "oracle-dynamic-promotes-unread-odds", "suite": "unit", "why": "G2: a state-read oracle must promote only while its odds read, or a typo becomes a pill that never answers", "file": "index.html", "find": "  if (orp?.dynamic && !oracleOdds(orp.expr, collectVars()).error) {", "replace": "  if (orp?.dynamic) {", "kills": "G2 a dynamic oracle keeps its source"},
+    {"id": "oracle-dynamic-promotes-unread-odds", "suite": "unit", "why": "G2: a state-read oracle must promote only while its odds read, or a typo becomes a pill that never answers", "file": "index.html", "find": "        if (oracleOdds(orp.expr, collectVars()).error) return null;\n", "replace": "", "kills": "G2 a dynamic oracle keeps its source"},
     {"id": "oracle-dynamic-ignores-vars", "suite": "unit", "why": "G2: the oracle must read its odds from the variables at ask time, not from nothing", "file": "index.html", "find": "    const o = oracleOdds(orp.expr, ctx.vars);", "replace": "    const o = oracleOdds(orp.expr, {});", "kills": "G2 an oracle reads its odds from the variables on every ask"},
-    {"id": "oracle-dynamic-classify-skips-vars", "suite": "unit", "why": "G2: an oracle whose odds will not read is an attempt with a cue, not an artifact", "file": "index.html", "find": "return p && (!p.dynamic || !oracleOdds(p.expr, vars).error) ? 'artifact' : 'invalid'; }", "replace": "return p ? 'artifact' : 'invalid'; }", "kills": "G2 the classifier and the attempt cue"},
+    {"id": "oracle-dynamic-classify-skips-vars", "suite": "unit", "why": "G2: an oracle whose odds will not read is an attempt with a cue, not an artifact", "file": "index.html", "find": "classify: ({ orp }, body, env) => orp && (!orp.dynamic || !oracleOdds(orp.expr, env.vars).error) ? 'artifact' : 'invalid',", "replace": "classify: ({ orp }) => orp ? 'artifact' : 'invalid',", "kills": "G2 the classifier and the attempt cue"},
     {"id": "g3-dialog-ignores-range-table", "suite": "unit", "why": "G3: the Roll table dialog must read a pasted printed table, or the core is a door to nowhere", "file": "index.html", "find": "    const rt = tableFlavor ? rangeTableParts(v.def) : null;\n    return rt ?", "replace": "    const rt = null;\n    return rt ?", "kills": "G3 the Roll table dialog reads"},
     {"id": "g3-gap-passes", "suite": "unit", "why": "G3: a missing roll must fail visibly, naming the line", "file": "index.html", "find": "    if (start > end + 1) return", "replace": "    if (false) return", "kills": "G3 rangeTableParts"},
     {"id": "g3-overlap-passes", "suite": "unit", "why": "G3: two rows covering one roll must fail visibly, naming the line", "file": "index.html", "find": "    if (start <= end) return", "replace": "    if (false) return", "kills": "G3 rangeTableParts"},
@@ -4439,6 +4501,15 @@
     {"id": "1801-judge-wrong-suite-file", "suite": "unit", "why": "#1801: a mutant is judged by its own suite file, not always tests/test.mjs", "file": "tools/mutation-check.mjs", "find": "suite: SUITES[m.suite], full", "replace": "suite: 'tests/test.mjs', full", "kills": "#1801 every mutant suite in the registry is run by CI"},
     {"id": "1797-bare-list-no-door", "suite": "unit", "why": "#1797: a list of label-number lines must earn the + Total door", "file": "index.html", "find": "  const bare = bareNumberRows(node.children);", "replace": "  const bare = null;", "kills": "#1797 bareNumberRows / totalBareRows"},
     {"id": "1797-total-ignores-empty-sum", "suite": "browser", "why": "#1797: the door adopts the column an empty sum already asks for, instead of a second pill", "file": "index.html", "find": "value: bareTotalKey(node), required: true", "replace": "value: 'amount', required: true", "kills": "#1797 a list of label-number lines earns a + Total"},
-    {"id": "1794-blue-accent-text", "suite": "unit", "why": "#1794: a preset that fails 4.5:1 as pill text must turn the palette guard red", "file": "index.html", "find": "light: '#336396', dark: '#5ba3e8'", "replace": "light: '#4a90d9', dark: '#5ba3e8'", "kills": "#1794: every accent preset reads at 4.5:1 as text"}
+    {"id": "1794-blue-accent-text", "suite": "unit", "why": "#1794: a preset that fails 4.5:1 as pill text must turn the palette guard red", "file": "index.html", "find": "light: '#336396', dark: '#5ba3e8'", "replace": "light: '#4a90d9', dark: '#5ba3e8'", "kills": "#1794: every accent preset reads at 4.5:1 as text"},
+    {"id": "1817-muted-light-string-back", "suite": "unit", "why": "#1817: the applyTheme light string drifting back to the old muted must turn the pill-tint guard red, not only the CSS home", "file": "index.html", "find": ":root{color-scheme:light;--bg:#f7f4ed;--fg:#1f1d1a;--muted:#625d54;", "replace": ":root{color-scheme:light;--bg:#f7f4ed;--fg:#1f1d1a;--muted:#6b665c;", "kills": "#1817: --muted reads at 4.5:1"},
+    {"id": "1820-selection-forced-colors-dropped", "suite": "unit", "why": "#1820: without the forced-colors block a selection is invisible in High Contrast", "file": "index.html", "find": "@media(forced-colors:active){.node-selected>.node-row{background:Highlight;color:HighlightText}}/* #1820: forced colors drops the tint and the bar */\n", "replace": "", "kills": "#1820: the row cursor and the selection carry"},
+    {"id": "1820-selection-forced-colors-dropped-browser", "suite": "browser", "why": "#1820: the driven check must see a selected row paint like an unselected one under forced colors", "file": "index.html", "find": "@media(forced-colors:active){.node-selected>.node-row{background:Highlight;color:HighlightText}}/* #1820: forced colors drops the tint and the bar */\n", "replace": "", "kills": "#1820 the row cursor clears 3:1"},
+    {"id": "1819-ghost-row-outline-none", "suite": "unit", "why": "#1819: the add-row door suppressing its outline again must fail the focus census", "file": "index.html", "find": ".ghost-row:hover,.ghost-row:focus-visible{background:color-mix(in srgb,var(--acc) 8%,transparent);color:var(--fg);outline:2px solid transparent}", "replace": ".ghost-row:hover,.ghost-row:focus-visible{background:color-mix(in srgb,var(--acc) 8%,transparent);color:var(--fg);outline:none}", "kills": "#1819: no :focus-visible rule suppresses"},
+    {"id": "1819-tpl-pick-outline-none-browser", "suite": "browser", "why": "#1819: the starter gallery losing its forced-colors outline must fail the driven check", "file": "index.html", "find": ".tpl-pick:hover,.tpl-pick:focus-visible{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 8%,transparent);outline:2px solid transparent}", "replace": ".tpl-pick:hover,.tpl-pick:focus-visible{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 8%,transparent);outline:none}", "kills": "#1819 focus stays visible under forced colors"},
+    {"id": "1778-qbase-readers-browser", "suite": "browser", "why": "#1778: the driven check reads the heading total after a commit; dropping the reader sweep must fail it", "file": "index.html", "find": "  repaintComputedDependents(src.id);\n", "replace": "", "kills": "#1778 a table view cell commit repaints"},
+    {"id": "1778-qbase-caption-browser", "suite": "browser", "why": "#1778: the caption must say the new total; skipping the in-place caption write must fail the driven check", "file": "index.html", "find": "    ex.textContent = now;\n", "replace": "", "kills": "#1778 a table view cell commit repaints"},
+    {"id": "1778-varbase-readers-browser", "suite": "browser", "why": "#1778 sibling: an authored projecting base's reader must update while focus stays in the grid", "file": "index.html", "find": "{ repaintComputedDependents(node.id); scheduleVarBaseRender(host); }", "replace": "scheduleVarBaseRender(host);", "kills": "#1778 a table view cell commit repaints"},
+    {"id": "1778-varbase-readers-unit", "suite": "unit", "why": "#1778 sibling: the pin on the authored grid's reader repaint must bite", "file": "index.html", "find": "{ repaintComputedDependents(node.id); scheduleVarBaseRender(host); }", "replace": "scheduleVarBaseRender(host);", "kills": "#1778 a cell commit repaints the readers"}
   ]
 }
