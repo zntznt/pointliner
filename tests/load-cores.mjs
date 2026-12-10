@@ -223,7 +223,7 @@ export function loadCores() {
     'markdownToPoints',   // #1265 v1: Markdown import (the inverse of toMarkdown)
     'mdNoteLineOut', 'mdNoteLineIn',   // #1740: note-line escape pair for the Markdown round trip
     'mdLeadOut', 'mdLeadIn', 'mdPropValOut', 'mdPropsIn',   // #1844: leading-whitespace and property-value escape pairs
-    'importCellValue', 'importKeyName', 'importSplitRow', 'importSplitRows', 'sniffDelimited', 'tableToPoints',   // #1296: spreadsheet paste → props
+    'importCellValue', 'importKeyName', 'unguardCsvCell', 'importSplitRow', 'importSplitRows', 'sniffDelimited', 'tableToPoints',   // #1296: spreadsheet paste → props
     'readNumber',                                 // #1733: the one numeric reader every value reader goes through
     'csvCell', 'rowsToCsv', 'sectionToCsvRows', 'propFormulaValue',   // #1310: CSV export (the OUT mirror; inverse of importSplitRow)
     'markdownVaultToPoints', 'resolveWikilinks',   // #1265 PR 2: multi-file vault import + wikilink resolution
