@@ -28,8 +28,8 @@
 // feature-detected API (`typeof FileSystemObserver !== 'undefined'`) is fine.
 //
 // RUNNING
-// ESLint is not a committed dependency (no package.json in this repo, by design). CI installs the
-// two pinned versions below for the job. Locally:
+// ESLint is not an app dependency (the app has none, by design). CI installs it from the CI-only
+// lockfile in tools/ci (#1892), at the two versions below. Locally:
 //     npm i --no-save --no-package-lock eslint@10.11.0 globals@17.12.0
 //     node tools/check-undefined-names.mjs              # the check
 //     node tools/check-undefined-names.mjs --self-test  # prove it can fail, then the check
