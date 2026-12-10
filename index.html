@@ -10322,13 +10322,45 @@ function headEl(tag, value) {
   if (Array.isArray(value)) return value.length ? `<${tag}>${ex(JSON.stringify(value))}</${tag}>` : '';
   return value ? `<${tag}>${ex(String(value))}</${tag}>` : '';
 }
-function headJSONArray(doc, tag, valid) {
+function headJSONArray(doc, tag, valid, drop) {
   try {
     const a = JSON.parse(doc.querySelector('head > ' + tag)?.textContent || '[]');
-    return Array.isArray(a) ? (valid ? a.filter(valid) : a) : [];
-  } catch (_) { return []; }
+    const kept = Array.isArray(a) ? (valid ? a.filter(valid) : a) : [];
+    if (drop && (!Array.isArray(a) || kept.length < a.length)) drop(tag);
+    return kept;
+  } catch (_) { if (drop) drop(tag); return []; }
 }
 
+// #1842: the OPML format this build writes. A cached older build (the service worker serves one on a
+// slow network) reads a newer file, so the file says which format it is and the older build can warn.
+// Bump it when a build adds an attribute or head element, or changes the shape of an existing one.
+const OPML_FORMAT = 1;
+// What this build reads (or migrates) by name. Any other `_` attribute or head element was written by
+// a newer build, so it is kept verbatim and written back rather than dropped on the next save.
+const OPML_KNOWN_ATTRS = new Set(['text', '_type', '_id', '_note', '_italic', '_underline', '_checked', '_collapsed', '_folded', '_cards', '_noexport',
+  '_footnotes', '_dice', '_markov', '_rolltable', '_math', '_vars', '_grammar', '_est', '_seq', '_query', '_props',
+  '_colw', '_baserows', '_view', '_colrole', '_colfmt', '_qbase', '_varbase', '_varrefs']);
+const OPML_KNOWN_HEAD = new Set(['title', 'dateModified', '_footnotes', '_savedSearches', '_templates', '_inboxes', '_inbox', '_plugins', '_appearance',
+  '_calendar', '_calendars', '_gamelog', '_units', '_docid', '_seed', '_journal', '_rolllog', '_allowwebimages', '_format']);
+const OPML_EXTRA_NAME = /^_[A-Za-z0-9_.-]+$/;   // a name safe to write back raw (it was read from XML, or from a stored autosave)
+// Pure: the [name, value] pairs this build does not know, as an object, or null when there are none.
+function opmlExtras(pairs, known) {
+  let out = null;
+  for (const [k, v] of pairs) if (OPML_EXTRA_NAME.test(k) && !known.has(k)) (out ||= {})[k] = v;
+  return out;
+}
+// #1834/#1842: what a load could not keep, as one message (or null). `report` is fromOpml's loadReport:
+// { dropped: [{ attr, point }], newer }. A point attribute is counted per point; a head element once.
+function opmlLoadMessage(report) {
+  if (!report) return null;
+  const counts = new Map();
+  for (const d of report.dropped || []) counts.set(d.attr, (counts.get(d.attr) || 0) + (d.point ? 1 : 0));
+  const parts = [];
+  if (report.newer) parts.push('This file was saved by a newer version of Pointliner. Reload the page to update before editing, or its newer settings may be lost.');
+  if (counts.size) parts.push('Some saved data in this file could not be read and does not show here: '
+    + [...counts].map(([a, n]) => n ? `${a} on ${n} point${n === 1 ? '' : 's'}` : a).join(', ') + '. Keep a copy of the original file.');
+  return parts.length ? parts.join(' ') : null;
+}
 function toOpml(r) {
   // Perf shape (measured 56-72 ms at 50k before, on the autosave/folder-flush path): emit LINES
   // into one accumulator and join once, instead of nested children.map().join() intermediates per
@@ -10367,6 +10399,9 @@ function toOpml(r) {
     if (n.colFmt?.some(x => x != null))  attrs += ` _colfmt="${ex(JSON.stringify(n.colFmt))}"`;   // per-column number formats (ε)
     if (n.view)              attrs += ` _view="${ex(JSON.stringify(n.view))}"`;                  // base view config (BV-1)
     if (Number.isFinite(n.baseRows) && n.baseRows > 0) attrs += ` _baserows="${n.baseRows}"`;    // inline row cap
+    // #1842: attributes a newer build wrote, kept verbatim. Never one this build just emitted: a
+    // duplicate attribute makes the whole file unreadable.
+    if (n.xattrs) for (const k in n.xattrs) if (OPML_EXTRA_NAME.test(k) && !attrs.includes(` ${k}="`)) attrs += ` ${k}="${ex(String(n.xattrs[k]))}"`;
     attrs += ` _id="${ex(n.id)}"`;
     if (!n.children.length) { out.push(`${pad}<outline ${attrs}/>`); return; }
     out.push(`${pad}<outline ${attrs}>`);
@@ -10386,10 +10421,13 @@ function toOpml(r) {
   const calsHas = r.calendars && Object.keys(r.calendars).length;
   const gamelogHas = r.gamelog && r.gamelog.targetId != null;
   const unitsHas = r.units && typeof r.units === 'object' && Object.keys(r.units).length;   // #875: declared units only, built-ins never serialized
-  const headCfg = headEl('_footnotes', r.footnotes) + headEl('_savedSearches', r.savedSearches) + headEl('_templates', r.templates) + headEl('_inboxes', normalizeInboxSlots(r.inboxes)) + headEl('_plugins', r.plugins) + (appHas ? headEl('_appearance', JSON.stringify(r.appearance)) : '') + (r.calendar ? headEl('_calendar', JSON.stringify(r.calendar)) : '') + (calsHas ? headEl('_calendars', JSON.stringify(r.calendars)) : '') + (gamelogHas ? headEl('_gamelog', JSON.stringify(r.gamelog)) : '') + (unitsHas ? headEl('_units', JSON.stringify(r.units)) : '') + headEl('_docid', r.docId) + (r.seed != null ? headEl('_seed', String(r.seed >>> 0)) : '') + (journalHas ? headEl('_journal', JSON.stringify(r.journal)) : '') + (rollLogHas ? headEl('_rolllog', JSON.stringify(r.rollLog)) : '') + (r.allowWebImages ? headEl('_allowwebimages', '1') : '');   // #1325: per-doc web-image opt-in
+  const headCfg = headEl('_footnotes', r.footnotes) + headEl('_savedSearches', r.savedSearches) + headEl('_templates', r.templates) + headEl('_inboxes', normalizeInboxSlots(r.inboxes)) + headEl('_plugins', r.plugins) + (appHas ? headEl('_appearance', JSON.stringify(r.appearance)) : '') + (r.calendar ? headEl('_calendar', JSON.stringify(r.calendar)) : '') + (calsHas ? headEl('_calendars', JSON.stringify(r.calendars)) : '') + (gamelogHas ? headEl('_gamelog', JSON.stringify(r.gamelog)) : '') + (unitsHas ? headEl('_units', JSON.stringify(r.units)) : '') + headEl('_docid', r.docId) + (r.seed != null ? headEl('_seed', String(r.seed >>> 0)) : '') + (journalHas ? headEl('_journal', JSON.stringify(r.journal)) : '') + (rollLogHas ? headEl('_rolllog', JSON.stringify(r.rollLog)) : '') + (r.allowWebImages ? headEl('_allowwebimages', '1') : '')   // #1325: per-doc web-image opt-in
+    + headEl('_format', String(OPML_FORMAT));   // #1842: which build's format this is (fromOpml warns when it is newer than its own)
+  // #1842: head elements a newer build wrote, kept verbatim (never a tag already emitted above).
+  const headXtra = Object.entries(r.xhead || {}).filter(([t]) => OPML_EXTRA_NAME.test(t) && !headCfg.includes(`<${t}>`)).map(([t, v]) => headEl(t, String(v))).join('');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <opml version="2.0">
-  <head><title>${ex(r.text||'Pointliner')}</title><dateModified>${new Date().toUTCString()}</dateModified>${headCfg}</head>
+  <head><title>${ex(r.text||'Pointliner')}</title><dateModified>${new Date().toUTCString()}</dateModified>${headCfg}${headXtra}</head>
   <body>
 ${(r.children.forEach(c=>nx(c,2)), out.join('\n'))}
   </body>
@@ -10518,9 +10556,15 @@ function treeDepthExceeds(node, max = MAX_OPML_DEPTH) {
 // Every record read through here is keyed by a string `key` (the [[type:key]] token it backs), so a
 // record that is null, not an object, or keyless is dropped too: the collectors and pill renderers
 // read `.key` off every entry, and one `[null]` in a shared file would throw out of render().
-function arrAttr(el, name) {
-  try { const v = JSON.parse(el.getAttribute(name) || '[]'); return Array.isArray(v) ? v.filter(r => r && typeof r === 'object' && typeof r.key === 'string') : []; }
-  catch (_) { return []; }
+// #1834: `drop(name)` hears about whatever was left out, so the load can say so.
+function arrAttr(el, name, drop) {
+  try {
+    const v = JSON.parse(el.getAttribute(name) || '[]');
+    const kept = Array.isArray(v) ? v.filter(r => r && typeof r === 'object' && typeof r.key === 'string') : [];
+    if (drop && (!Array.isArray(v) || kept.length < v.length)) drop(name);
+    return kept;
+  }
+  catch (_) { if (drop) drop(name); return []; }
 }
 function fromOpml(xml) {
   const doc = new DOMParser().parseFromString(xml,'application/xml');
@@ -10534,6 +10578,9 @@ function fromOpml(xml) {
   // An id with a quote, backslash or control char cannot sit in the `[data-id="…"]` selectors the app
   // builds raw, and never comes from uid(), so it is reassigned like a duplicate.
   const freshId = (raw) => { let id = raw && !/["\\\x00-\x1f]/.test(raw) ? raw : uid(); if (seenIds.has(id)) id = uid(); seenIds.add(id); return id; };
+  // #1834: every sidecar a load leaves out is reported, never silently dropped (adoptDoc says so).
+  const report = { dropped: [], newer: false };
+  const dropHead = tag => report.dropped.push({ attr: tag, point: false });
   function po(el, depth = 0) {
     // Clamp ingestion nesting. The recursive tree-walkers downstream
     // (toOpml / collectVars / collectRules / render) overflow the stack, so the clamp is set LOWER —
@@ -10555,6 +10602,7 @@ function fromOpml(xml) {
     if (depth > MAX_OPML_DEPTH) throw new Error('Document nesting is too deep (over ' + MAX_OPML_DEPTH + ' levels)');
     const typeAttr = el.getAttribute('_type');
     const raw = typeAttr || 'ul';
+    const drop = attr => report.dropped.push({ attr, point: true });
     const n = {
       id: freshId(el.getAttribute('_id')),
       text: el.getAttribute('text') || '',
@@ -10572,37 +10620,37 @@ function fromOpml(xml) {
       // Every sidecar is an ARRAY of records; downstream code calls .find/.map on it. A
       // corrupt/hostile .opml can carry valid JSON that isn't an array (_dice="{}"), which
       // would make renderContentHTML throw. arrAttr guards ALL of them uniformly (#448).
-      footnotes: arrAttr(el, '_footnotes'),
-      dice:      arrAttr(el, '_dice'),
-      markov:    arrAttr(el, '_markov'),
+      footnotes: arrAttr(el, '_footnotes', drop),
+      dice:      arrAttr(el, '_dice', drop),
+      markov:    arrAttr(el, '_markov', drop),
       // legacy roll tables: still read (migrateRolltables folds them into grammar
       // records on load — see migrateNodePrefixes), never written back
-      rolltable: arrAttr(el, '_rolltable'),
-      math:      arrAttr(el, '_math'),
-      vars:      arrAttr(el, '_vars'),
-      grammar:   arrAttr(el, '_grammar'),
-      est:       arrAttr(el, '_est'),
-      seq:       arrAttr(el, '_seq'),
-      query:     arrAttr(el, '_query'),
-      props:     arrAttr(el, '_props'),
+      rolltable: arrAttr(el, '_rolltable', drop),
+      math:      arrAttr(el, '_math', drop),
+      vars:      arrAttr(el, '_vars', drop),
+      grammar:   arrAttr(el, '_grammar', drop),
+      est:       arrAttr(el, '_est', drop),
+      seq:       arrAttr(el, '_seq', drop),
+      query:     arrAttr(el, '_query', drop),
+      props:     arrAttr(el, '_props', drop),
       children: Array.from(el.children).filter(c=>c.tagName==='outline').map(c=>po(c, depth + 1)),
     };
     // Base column widths (px|null): only attach when present, so non-bases stay clean.
     const colwAttr = el.getAttribute('_colw');
-    if (colwAttr) { try { const a = JSON.parse(colwAttr); if (Array.isArray(a)) n.colW = a; } catch(_) {} }
+    if (colwAttr) { try { const a = JSON.parse(colwAttr); if (Array.isArray(a)) n.colW = a; else drop('_colw'); } catch(_) { drop('_colw'); } }
     const brAttr = el.getAttribute('_baserows');
     if (brAttr) { const v = parseInt(brAttr, 10); if (Number.isFinite(v) && v > 0) n.baseRows = v; }
     const vwAttr = el.getAttribute('_view');
-    if (vwAttr) { try { const o = JSON.parse(vwAttr); if (o && ((o.kind === 'board' && Number.isInteger(o.groupBy)) || o.kind === 'cards' || (o.kind === 'calendar' && Number.isInteger(o.dateBy)))) n.view = o; } catch(_) {} }
+    if (vwAttr) { try { const o = JSON.parse(vwAttr); if (o && ((o.kind === 'board' && Number.isInteger(o.groupBy)) || o.kind === 'cards' || (o.kind === 'calendar' && Number.isInteger(o.dateBy)))) n.view = o; else drop('_view'); } catch(_) { drop('_view'); } }
     const crAttr = el.getAttribute('_colrole');
-    if (crAttr) { try { const a = JSON.parse(crAttr); if (Array.isArray(a)) n.colRole = a; } catch(_) {} }
+    if (crAttr) { try { const a = JSON.parse(crAttr); if (Array.isArray(a)) n.colRole = a; else drop('_colrole'); } catch(_) { drop('_colrole'); } }
     // Per-column number formats (ε): {decimals?,prefix?,suffix?}|null per column. Attach only when present.
     const cfAttr = el.getAttribute('_colfmt');
-    if (cfAttr) { try { const a = JSON.parse(cfAttr); if (Array.isArray(a)) n.colFmt = a; } catch(_) {} }
+    if (cfAttr) { try { const a = JSON.parse(cfAttr); if (Array.isArray(a)) n.colFmt = a; else drop('_colfmt'); } catch(_) { drop('_colfmt'); } }
     const qbAttr = el.getAttribute('_qbase');
-    if (qbAttr) { try { const o = JSON.parse(qbAttr); if (o && typeof o.expr === 'string' && Array.isArray(o.cols)) n.qbase = o; } catch(_) {} }
+    if (qbAttr) { try { const o = JSON.parse(qbAttr); if (o && typeof o.expr === 'string' && Array.isArray(o.cols)) n.qbase = o; else drop('_qbase'); } catch(_) { drop('_qbase'); } }
     const vbAttr = el.getAttribute('_varbase');
-    if (vbAttr) { try { const o = JSON.parse(vbAttr); if (o && typeof o === 'object' && !Array.isArray(o) && (o.name === undefined || typeof o.name === 'string')) n.varbase = o; } catch(_) {} }
+    if (vbAttr) { try { const o = JSON.parse(vbAttr); if (o && typeof o === 'object' && !Array.isArray(o) && (o.name === undefined || typeof o.name === 'string')) n.varbase = o; else drop('_varbase'); } catch(_) { drop('_varbase'); } }
     // Legacy migration: convert old [[varref:KEY]] tokens to display-only [[var:KEY]] records
     const legacyVarrefs = el.getAttribute('_varrefs');
     if (legacyVarrefs) {
@@ -10612,8 +10660,11 @@ function fromOpml(xml) {
           n.vars.push({ key: vr.key, name: vr.name, expr: '' });
           n.text = n.text.replace(`[[varref:${vr.key}]]`, `[[var:${vr.key}]]`);
         }
-      } catch(_) {}
+      } catch(_) { drop('_varrefs'); }
     }
+    // #1842: attributes a newer build wrote ride along verbatim, so this build's next save keeps them.
+    const xattrs = opmlExtras(Array.from(el.attributes, a => [a.name, a.value]), OPML_KNOWN_ATTRS);
+    if (xattrs) n.xattrs = xattrs;
     // Markdown-first: a point saved WITHOUT an explicit _type (a plain 'ul') derives its block type
     // from its own text on load, exactly as typing that text live does (rederiveFromText's contract:
     // "every path that replaces node.text must re-derive"). toOpml only omits _type for the 'ul'
@@ -10631,18 +10682,18 @@ function fromOpml(xml) {
   // Doc-level footnote store (r.footnotes = [{id, text}]). Points reference entries via [^id]
   // markers. A legacy file has no head store and per-node _footnotes attrs instead; those lift
   // into the store on load (migrateFootnotesToStore), so this is empty for legacy files.
-  const footnotes = headJSONArray(doc, '_footnotes', f => f && typeof f.id === 'string' && typeof f.text === 'string');
-  const savedSearches = headJSONArray(doc, '_savedSearches', s => typeof s === 'string');
-  const templates     = headJSONArray(doc, '_templates', t => t && typeof t.name === 'string' && t.node);
+  const footnotes = headJSONArray(doc, '_footnotes', f => f && typeof f.id === 'string' && typeof f.text === 'string', dropHead);
+  const savedSearches = headJSONArray(doc, '_savedSearches', s => typeof s === 'string', dropHead);
+  const templates     = headJSONArray(doc, '_templates', t => t && typeof t.name === 'string' && t.node, dropHead);
   // Multi-inbox: an ordered list of up to 10 point ids (slot N = inboxes[N-1]), empty slots kept in
   // place (#1582), or the legacy single <_inbox> pointer migrated into slot 1.
   const inboxes = inboxSlotsFromHead(doc);
   const journalRaw    = doc.querySelector('head > _journal')?.textContent?.trim();
-  const journal       = (() => { try { const j = JSON.parse(journalRaw || 'null'); return (j && typeof j.mode === 'string') ? j : { mode: 'append', targetId: null }; } catch(_) { return { mode: 'append', targetId: null }; } })();
+  const journal       = (() => { try { const j = JSON.parse(journalRaw || 'null'); if (j && typeof j.mode === 'string') return j; if (journalRaw) dropHead('_journal'); return { mode: 'append', targetId: null }; } catch(_) { dropHead('_journal'); return { mode: 'append', targetId: null }; } })();
   // #918: the roll-log config — { on, targetId }. Validated to booleans/string-or-null so a
   // tampered <_rolllog> can never inject a bad shape; default off, so a legacy doc loads unchanged.
   const rollLogRaw    = doc.querySelector('head > _rolllog')?.textContent?.trim();
-  const rollLog       = (() => { try { const j = JSON.parse(rollLogRaw || 'null'); return (j && typeof j === 'object') ? { on: !!j.on, targetId: typeof j.targetId === 'string' ? j.targetId : null } : { on: false, targetId: null }; } catch(_) { return { on: false, targetId: null }; } })();
+  const rollLog       = (() => { try { const j = JSON.parse(rollLogRaw || 'null'); return (j && typeof j === 'object') ? { on: !!j.on, targetId: typeof j.targetId === 'string' ? j.targetId : null } : { on: false, targetId: null }; } catch(_) { dropHead('_rolllog'); return { on: false, targetId: null }; } })();
   const docId         = doc.querySelector('head > _docid')?.textContent?.trim() || null;
   // #1325: the per-document web-image opt-in. Absent/anything-but-1 = off (the private default).
   const allowWebImages = doc.querySelector('head > _allowwebimages')?.textContent?.trim() === '1';
@@ -10651,34 +10702,40 @@ function fromOpml(xml) {
   const seed          = (() => { const s = doc.querySelector('head > _seed')?.textContent?.trim(); if (!s) return null; const n = parseInt(s, 10); return Number.isFinite(n) ? (n >>> 0) : null; })();
   // data packs (plugins): the validator drops shape-invalid packs (no string id);
   // bad rules/vars inside a kept pack are neutralized defensively at collect time.
-  const plugins       = headJSONArray(doc, '_plugins', validPluginPack);
+  const plugins       = headJSONArray(doc, '_plugins', validPluginPack, dropHead);
   // #464: appearance config — validated to known swatch/icon names, never throws
   const appearanceRaw = doc.querySelector('head > _appearance')?.textContent?.trim();
-  const appearance    = (() => { try { return normalizeAppearance(JSON.parse(appearanceRaw || 'null')); } catch(_) { return { tags: {}, props: {} }; } })();
+  const appearance    = (() => { try { return normalizeAppearance(JSON.parse(appearanceRaw || 'null')); } catch(_) { dropHead('_appearance'); return { tags: {}, props: {} }; } })();
   // #527: the custom calendar (or null). normalizeCalendar IS the load-time validator — it returns
   // null on anything malformed, so a hostile or half-written <_calendar> can never activate a
   // broken calendar (the whole date layer just stays Gregorian).
   const calendarRaw   = doc.querySelector('head > _calendar')?.textContent?.trim();
-  const calendar      = (() => { try { return normalizeCalendar(JSON.parse(calendarRaw || 'null')); } catch(_) { return null; } })();
+  const calendar      = (() => { try { const c = normalizeCalendar(JSON.parse(calendarRaw || 'null')); if (calendarRaw && !c) dropHead('_calendar'); return c; } catch(_) { dropHead('_calendar'); return null; } })();
   // #653: extra named calendars (each re-validated through normalizeCalendar; a broken one drops,
   // never activates) + the game-log binding. Both default empty, so a legacy doc loads unchanged.
   const calendarsRaw  = doc.querySelector('head > _calendars')?.textContent?.trim();
   const calendars     = (() => { try {
       const raw = JSON.parse(calendarsRaw || 'null'); if (!raw || typeof raw !== 'object') return {};
-      const out = {}; for (const k of Object.keys(raw)) { const c = normalizeCalendar(raw[k]); if (c) out[k] = c; } return out;
-    } catch(_) { return {}; } })();
+      const out = {}; for (const k of Object.keys(raw)) { const c = normalizeCalendar(raw[k]); if (c) out[k] = c; else dropHead('_calendars'); } return out;
+    } catch(_) { dropHead('_calendars'); return {}; } })();
   const gamelogRaw    = doc.querySelector('head > _gamelog')?.textContent?.trim();
   const gamelog       = (() => { try {
       const g = JSON.parse(gamelogRaw || 'null');
       return (g && typeof g === 'object' && typeof g.targetId === 'string') ? { targetId: g.targetId, calendarId: typeof g.calendarId === 'string' ? g.calendarId : null, cursor: Number.isSafeInteger(g.cursor) ? g.cursor : null } : null;
-    } catch(_) { return null; } })();
+    } catch(_) { dropHead('_gamelog'); return null; } })();
   // #875 declared units: the doc's own convert() table, re-validated on load (a tampered
   // <_units> drops to null, never injects a NaN/negative ratio). Default undefined, so a
   // legacy doc loads unchanged and convert() still works off the built-ins.
   const unitsRaw      = doc.querySelector('head > _units')?.textContent?.trim();
-  const units         = (() => { try { return normalizeUnits(JSON.parse(unitsRaw || 'null')) || undefined; } catch(_) { return undefined; } })();
-  return { id: uid(), text: title, note: '', type: 'ul', checked: false, collapsed: false, footnotes, savedSearches, templates, inboxes, plugins, appearance, calendar, calendars, gamelog, units, docId, seed, journal, rollLog, allowWebImages,
+  const units         = (() => { try { const u = normalizeUnits(JSON.parse(unitsRaw || 'null')) || undefined; if (unitsRaw && !u) dropHead('_units'); return u; } catch(_) { dropHead('_units'); return undefined; } })();
+  // #1842: a file from a newer build says so, and its unknown head elements ride along verbatim.
+  report.newer = (parseInt(doc.querySelector('head > _format')?.textContent, 10) || 0) > OPML_FORMAT;
+  const xhead = opmlExtras(Array.from(doc.querySelector('head')?.children || [], h => [h.tagName, h.textContent]), OPML_KNOWN_HEAD);
+  const r = { id: uid(), text: title, note: '', type: 'ul', checked: false, collapsed: false, footnotes, savedSearches, templates, inboxes, plugins, appearance, calendar, calendars, gamelog, units, docId, seed, journal, rollLog, allowWebImages,
+    ...(xhead ? { xhead } : {}),
     children: body ? Array.from(body.children).filter(c=>c.tagName==='outline').map(c=>po(c, 0)) : [] };
+  Object.defineProperty(r, 'loadReport', { value: report });   // not enumerable: never rides an autosave or a save
+  return r;
 }
 
 // ─── commands (unified) ───────────────────────────────────────────────────────
@@ -35793,7 +35850,7 @@ function mergeArtifactSidecars(srcNode, dst) {
 // noexport and baseRows say how a point is shown, and a placeholder carrying one is still a
 // placeholder. A test reads toOpml and fails on any persisted field left unclassified, so this list
 // cannot drift from what a save keeps.
-const POINT_CONTENT_FIELDS = ['text', 'note', 'props', ...ARTIFACT_SIDECARS, 'qbase', 'varbase', 'view', 'colW', 'colRole', 'colFmt'];
+const POINT_CONTENT_FIELDS = ['text', 'note', 'props', ...ARTIFACT_SIDECARS, 'qbase', 'varbase', 'view', 'colW', 'colRole', 'colFmt', 'xattrs'];   // xattrs: a newer build's data (#1842)
 // A field holds something when toOpml would write it: non-blank text, an array with a non-null entry
 // (an all-null colW is skipped on save), or any other set value.
 //
@@ -37158,6 +37215,8 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   const invalidDateMessages = [];
   promoteLoadedShorthand(root, message => invalidDateMessages.push(message)); // keep adoption feedback out of the toast until the walk finishes
   if (invalidDateMessages.length) flashHint(invalidDateFeedbackSummary(invalidDateMessages));
+  const loadMessage = opmlLoadMessage(newRoot.loadReport);   // #1834/#1842: what the file held that this load could not keep
+  if (loadMessage) flashError(loadMessage);
   buildIndex(root, null);
   resetDocCaches();
   const assigned = !root.docId; ensureDocId(root);
@@ -37564,7 +37623,7 @@ function docIsBlank(doc) {
   if ((doc.savedSearches || []).length || (doc.templates || []).length || (doc.plugins || []).length) return false;
   const app = doc.appearance;
   if ((doc.footnotes || []).length || doc.calendar || Object.keys(doc.calendars || {}).length
-    || Object.keys(doc.units || {}).length
+    || Object.keys(doc.units || {}).length || Object.keys(doc.xhead || {}).length   // xhead: a newer build's config (#1842)
     || (app && (Object.keys(app.tags || {}).length || Object.keys(app.props || {}).length))) return false;
   const blank = n => !pointHasOwnContent(n) && (n.children || []).every(blank);
   return (doc.children || []).every(blank);
@@ -48614,6 +48673,7 @@ let opfsOk = hasOPFS;
 let _lastLsQuota = false;   // #1113: was the last localStorage failure a quota one, or a block?
 const OPFS_AUTOSAVE_NAME = 'autosave.json';
 let _opfsWriting = false, _opfsPending = null;   // coalesce: one write in flight, keep only the latest pending payload
+let _lastOpfsModified = 0;   // #1840: autosave.json's lastModified after THIS tab's last write (unchanged = ours)
 // Gate: until the boot reconcile has read OPFS, autosave is held entirely, or the
 // fresh-boot empty doc would clobber a durable OPFS copy before we can restore it (the
 // reload race). Set true once reconcileOpfsOnBoot finishes (or when there's no OPFS).
@@ -48630,8 +48690,16 @@ async function writeOpfsAutosave(payload) {
   _opfsWriting = true;
   try {
     const fh = await opfsHandle(true);
+    // #1840: other tabs share this one file. The slot's foreign-document guard, for OPFS: a copy this
+    // tab did not write (it changed since our last write) that holds another document is kept first.
+    const f = await fh.getFile();
+    if (f.size && f.lastModified !== _lastOpfsModified) {
+      const cur = await f.text();
+      if (isForeignAutosave(cur, null, root.docId, performance.timeOrigin)) keepForeignAutosave(cur);
+    }
     const w = await fh.createWritable();
     await w.write(payload); await w.close();
+    _lastOpfsModified = (await fh.getFile()).lastModified;
     return true;
   } catch (_) {
     opfsOk = false;   // #1113: capability learned by experience -- this sink does not work here
@@ -49096,6 +49164,18 @@ function isForeignAutosave(cur, mine, docId, since) {
   catch (_) { return false; }
 }
 let _lastSlotWrite = null, _foreignSlotNoticed = false;
+// Before overwriting another tab's document, keep it as this document's restore point (the
+// adoptDocWithRestorePoint precedent: rekeyed, so File > Restore earlier version finds it). Both
+// sinks call this: the slot, and OPFS, which is the only durable copy past the slot's ceiling (#1840).
+// shortcut: fire-and-forget like the rolling snapshot; a closing tab may outrun the stash.
+function keepForeignAutosave(cur) {
+  stashPayloadAsPrev(rekeyPayloadDocId(cur, root.docId), root.docId).then(ok => {
+    if (ok && _foreignSlotNoticed) return;
+    _foreignSlotNoticed = true;
+    flashHint(ok ? 'Another tab is saving a different document in this browser. Its latest copy is kept: File menu, Restore earlier version.'
+      : 'Another tab is saving a different document in this browser, and its copy could not be kept; storage may be full. Save one of them to a file.');
+  });
+}
 
 function writeLocalAutosave(payload) {
   if (payload == null) payload = withFoldedActive(() => JSON.stringify({ root, focusedId, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), fileModified: (workspaceFile ? _wsKnownModified : 0) }));
@@ -49139,18 +49219,8 @@ function writeLocalAutosave(payload) {
         }
       }
     }
-    // Before overwriting another tab's document, keep it as this document's restore point (the
-    // adoptDocWithRestorePoint precedent: rekeyed, so File > Restore earlier version finds it).
-    // shortcut: fire-and-forget like the rolling snapshot above; a closing tab may outrun the stash.
     const cur = localStorage.getItem(AUTOSAVE_KEY);
-    if (isForeignAutosave(cur, _lastSlotWrite, root.docId, performance.timeOrigin)) {
-      stashPayloadAsPrev(rekeyPayloadDocId(cur, root.docId), root.docId).then(ok => {
-        if (ok && _foreignSlotNoticed) return;
-        _foreignSlotNoticed = true;
-        flashHint(ok ? 'Another tab is saving a different document in this browser. Its latest copy is kept: File menu, Restore earlier version.'
-          : 'Another tab is saving a different document in this browser, and its copy could not be kept; storage may be full. Save one of them to a file.');
-      });
-    }
+    if (isForeignAutosave(cur, _lastSlotWrite, root.docId, performance.timeOrigin)) keepForeignAutosave(cur);
     localStorage.setItem(AUTOSAVE_KEY, payload);
     _lastSlotWrite = payload;
     if (!opfsOk && payload.length > STORAGE_SOFT_LIMIT) {   // #1113: capability, not presence

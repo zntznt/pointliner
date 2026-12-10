@@ -596,6 +596,12 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 - `headEl` — Doc-level config rides the <head> as underscore-prefixed custom ELEMENTS
 - `headJSONArray`
+- `OPML_FORMAT` — #1842: the OPML format this build writes. A cached older build (the service worker serves one on a
+- `OPML_KNOWN_ATTRS` — What this build reads (or migrates) by name. Any other `_` attribute or head element was written by
+- `OPML_KNOWN_HEAD`
+- `OPML_EXTRA_NAME`
+- `opmlExtras` — Pure: the [name, value] pairs this build does not know, as an object, or null when there are none.
+- `opmlLoadMessage` — #1834/#1842: what a load could not keep, as one message (or null). `report` is fromOpml's loadReport:
 - `toOpml`
 - `pruneNoexport` — A root-shaped COPY with every `noexport` subtree removed, for the one serializer whose output
 - `noexportIds` — #1698: the ids of every point inside an excluded subtree. The prose exports resolve a link with an
@@ -2781,6 +2787,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `_lastLsQuota`
 - `OPFS_AUTOSAVE_NAME`
 - `_opfsWriting`
+- `_lastOpfsModified`
 - `_opfsReconciled` — Gate: until the boot reconcile has read OPFS, autosave is held entirely, or the
 - `opfsHandle`
 - `writeOpfsAutosave` — Coalesced async write of the autosave payload to OPFS. Never throws to callers.
@@ -2838,6 +2845,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `storageAdvice` — The localStorage crash-buffer write. With OPFS as the durable store, hitting the
 - `isForeignAutosave` — Two same-origin tabs in browser mode share ONE autosave slot, so the last writer wins and the
 - `_lastSlotWrite`
+- `keepForeignAutosave` — Before overwriting another tab's document, keep it as this document's restore point (the
 - `writeLocalAutosave`
 - `lastAutosaveSavedAt` — Returns the savedAt epoch-ms from the localStorage autosave, or 0 if absent/unreadable.
 - `lastAutosaveFileModified` — (#746) The workspace file's lastModified as we recorded it (_wsKnownModified) at the moment

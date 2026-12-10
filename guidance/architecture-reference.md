@@ -331,11 +331,14 @@ all app-specific data rides on **underscore-prefixed custom attributes**
 an attribute. **Doc-level config rides the `<head>`** as underscore-prefixed custom
 *elements*, one per `headEl(...)` call in `toOpml`: `<_footnotes>`, `<_savedSearches>`,
 `<_templates>`, `<_inboxes>`, `<_plugins>`, `<_appearance>`, `<_calendar>`, `<_calendars>`,
-`<_gamelog>`, `<_units>`, `<_docid>`, `<_seed>`, `<_journal>`, `<_rolllog>`, `<_allowwebimages>`
+`<_gamelog>`, `<_units>`, `<_docid>`, `<_seed>`, `<_journal>`, `<_rolllog>`, `<_allowwebimages>`, `<_format>`
 (JSON or scalar content, same serialize+parse-in-one-change rule; `headEl`/`headJSONArray`
 are the shared serialize/parse pair, the validator dropping malformed entries on load). Optional
 elements are written only when non-default, so a plain document stays clean. A legacy single
-`<_inbox>` pointer is read on load and migrated into inbox slot 1; it is never written. A test
+`<_inbox>` pointer is read on load and migrated into inbox slot 1; it is never written. `<_format>` is the
+file format number (`OPML_FORMAT`): a file with a higher number was saved by a newer build and
+the app says so on open. Unknown `_` head elements and point attributes from a newer build ride
+`root.xhead` and `node.xattrs` and are written back unchanged on save (#1842). A test
 holds this list equal to `toOpml`'s `headEl` calls.
 `ex()` encodes `\n` as `&#10;` because XML attribute normalization
 would otherwise collapse literal newlines to spaces on re-parse. **OPML here is a
