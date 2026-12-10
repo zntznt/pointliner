@@ -112,6 +112,10 @@ cursor into a selection of several points instead.
 Every move says the point and its position out loud ("Two, 2 of 3") for a screen reader. At this
 moment nothing on the page holds focus, so the cursor is the only thing that knows where you are.
 
+The point shortcuts work on the cursor point too, exactly as they do while you edit it:
+`Ctrl/Cmd+Shift+S` cycles its to-do state, `Ctrl/Cmd+Shift+P` its priority, `Ctrl/Cmd+Shift+L`
+copies its link, `Shift+F10` opens its menu and `Ctrl/Cmd+D` duplicates it.
+
 ## Selecting many points
 
 Work on many points at once instead of one at a time: copy or move a batch, indent or outdent a whole
@@ -133,7 +137,8 @@ place of an empty one, with their pills, notes and properties. In a note or a se
 their text.
 
 `Ctrl/Cmd+Shift+S` cycles the to-do state and `Ctrl/Cmd+Shift+P` cycles the priority across every
-selected point at once (the same two chords cycle a single point while you are editing it).
+selected point at once (the same two chords cycle a single point while you are editing it or standing
+on it with the row cursor).
 
 ## Refile a point
 

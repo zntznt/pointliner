@@ -2975,6 +2975,37 @@ test('#1471 the cursor-state path agrees, and the refusals name their remedy', {
   await pg.close();
 });
 
+// #1851: the Shortcuts sheet says Ctrl/Cmd+Shift+S and +P act on "this point", but from the row
+//     cursor (no selection) they fell through to the browser (Firefox: a private window). Their
+//     siblings L and Shift+F10 also only worked while editing. Driven from a real Escape-to-cursor.
+test('#1851 the row cursor cycles state and priority, copies a link and opens the menu', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    root.children = [mkNode('Call Rosa'), mkNode('Buy milk')];
+    buildIndex(root, null); markDirty(); render();
+    const c = document.querySelector('.node-content'); enterEdit(c, nodeById(c.dataset.id)); c.focus();
+  });
+  await pg.waitForTimeout(250);
+  await pg.keyboard.press('Escape'); await pg.waitForTimeout(250);
+  const cursor = await pg.evaluate(() => ({ editing: activeContentId, sel: selectedIds.size, on: selFocusId === root.children[0].id }));
+  assert.deepEqual(cursor, { editing: null, sel: 0, on: true }, 'precondition: standing on the first point, not editing, nothing selected');
+  const press = async (k) => pg.evaluate(k => {
+    const ev = new KeyboardEvent('keydown', { key: k, ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true });
+    (document.activeElement || document.body).dispatchEvent(ev); return ev.defaultPrevented;
+  }, k);
+  assert.equal(await press('S'), true, 'S is the app\'s, not the browser\'s');
+  assert.match(await pg.evaluate(() => root.children[0].text), /^#TODO Call Rosa$/, 'S gave the cursor point a state');
+  assert.equal(await press('P'), true);
+  assert.match(await pg.evaluate(() => root.children[0].text), /^#TODO \[#A\] Call Rosa$/, 'P gave it a priority');
+  assert.equal(await pg.evaluate(() => root.children[1].text), 'Buy milk', 'only the cursor point moved');
+  assert.equal(await pg.evaluate(() => activeContentId), null, 'and it stayed out of edit');
+  assert.equal(await press('L'), true, 'L copies the cursor point\'s link');
+  await pg.keyboard.press('Shift+F10'); await pg.waitForTimeout(300);
+  assert.equal(await pg.evaluate(() => document.getElementById('bpop')?.classList.contains('on') && bpopReturnFocus === root.children[0].id), true,
+    'Shift+F10 opens the cursor point\'s menu');
+  await pg.close();
+});
+
 // 30. #1472 — typing a command's whole name pre-selected a DIFFERENT command, and Enter then did
 //     something unrelated: `Variable` selected `Variables panel` (a side-panel toggle whose id
 //     starts with the word) and opened a panel instead of declaring a variable. Driven because the
@@ -3012,6 +3043,30 @@ test('#1472 typing a command name selects that command, and Enter runs it', { sk
   }));
   assert.equal(after.varPanelOpen, false, 'Enter must not open the Variables side panel');
   assert.ok(!/\/Variable/i.test(after.text), 'and must not leave the typed command sitting in the point');
+  await pg.close();
+});
+
+// #1878: `/roll` + Enter wrote {roll: is:todo} (a pick from your document, empty on a fresh one)
+//     because that form's id is the word itself. At a table the word means dice.
+test('#1878 /roll pre-selects Dice roll and Enter opens the dice form', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await blankWithCaret(pg);
+  await pg.keyboard.type('/', { delay: 20 }); await pg.waitForTimeout(450);
+  await pg.keyboard.type('roll', { delay: 22 }); await pg.waitForTimeout(500);
+  const menu = await pg.evaluate(() => {
+    const items = [...document.querySelectorAll('.builder-item')];
+    const name = el => (el.querySelector('.cmd-label')?.innerText || '').trim();
+    const act = items.filter(i => i.classList.contains('active'));
+    return { labels: items.map(name), active: act.length === 1 ? name(act[0]) : `${act.length} active` };
+  });
+  assert.ok(menu.labels.filter(l => l === 'roll').length >= 1, `precondition: the roll form is still offered, got ${JSON.stringify(menu.labels)}`);
+  assert.equal(menu.active, 'Dice roll');
+  await pg.keyboard.press('Enter'); await pg.waitForTimeout(700);
+  const t = await pg.evaluate(() => ({ text: root.children[0].text }));
+  assert.ok(!/roll:/.test(t.text), `Enter must not write the roll-on-document form, got ${JSON.stringify(t.text)}`);
+  assert.equal(await pg.evaluate(() => document.activeElement.id), 'io-fld-expr', 'Enter opened the dice form');
+  await pg.keyboard.type('2d6', { delay: 20 }); await pg.keyboard.press('Enter'); await pg.waitForTimeout(700);
+  assert.deepEqual(await pg.evaluate(() => (root.children[0].dice || []).map(d => d.expr)), ['2d6'], 'and the point holds one live dice roll');
   await pg.close();
 });
 
@@ -12199,6 +12254,32 @@ test('#1874 the Welcome card shows Start blank and the tour without scrolling', 
     }
     await ctx.close();
   }
+});
+
+// #1875: picking a starter from the Welcome card left the fresh document's empty point above it,
+//     opened the title as raw `# ` source, and toasted it as a demo to delete.
+test('#1875 a Welcome starter replaces the empty point and lands on its rendered title', { skip: skip() }, async () => {
+  if (!browser) assert.fail(launchErr || 'no browser was launched');
+  const ctx = await browser.newContext();
+  const pg = await ctx.newPage();
+  await pg.goto(APP);
+  await waitFn(pg, () => _welcomeOpen && document.getElementById('io-card').contains(document.activeElement), null, 10000);
+  assert.deepEqual(await pg.evaluate(() => root.children.map(n => n.text)), [''], 'precondition: a fresh document is one empty point');
+  await pg.locator('#io-card .tpl-pick[aria-label="Insert the Weekly meal planner example"]').click();
+  await waitFn(pg, () => !_welcomeOpen && root.children.some(n => n.text === '# Weekly meal planner'), null, 10000);
+  await pg.waitForTimeout(300);
+  const r = await pg.evaluate(() => ({
+    tops: root.children.map(n => n.text),
+    editing: document.querySelectorAll('.node-content[data-editing]').length,
+    cursor: document.querySelector('.node.node-cursor')?.dataset.id === root.children[0].id,
+    toast: document.getElementById('flash-hint')?.textContent || '',
+  }));
+  assert.deepEqual(r.tops, ['# Weekly meal planner'], 'the starter is the document, no stray empty point above it');
+  assert.equal(r.editing, 0, 'the title shows rendered, not as raw source in edit');
+  assert.equal(r.cursor, true, 'the row cursor stands on the title');
+  assert.match(r.toast, /"Weekly meal planner" is ready/);
+  assert.doesNotMatch(r.toast, /done exploring/);
+  await ctx.close();
 });
 
 test('web images: protocol-relative, backslash and slashless spellings stay blocked until the opt-in (#1792)', { skip: skip() }, async () => {
