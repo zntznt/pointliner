@@ -594,8 +594,13 @@
       "file": ".github/workflows/tests.yml",
       "find": "    timeout-minutes: 25",
       "replace": "    # timeout-minutes: 25 (removed)",
-      "kills": "every CI job in tests.yml is bounded by a timeout"
+      "kills": "every CI job in every workflow is bounded by a timeout"
     },
+    {"id": "1896-required-gate-unbounded", "suite": "unit", "why": "#1896: the timeout census used to read tests.yml alone, so the REQUIRED ux-conformance job could wedge and block every merge for six hours", "file": ".github/workflows/ux-conformance.yml", "find": "  ux-conformance:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5", "replace": "  ux-conformance:\n    runs-on: ubuntu-latest", "kills": "every CI job in every workflow is bounded by a timeout"},
+    {"id": "1892-action-by-tag", "suite": "unit", "why": "#1892: a tag is a pointer its owner can move, so an action referenced by one can change under a green run", "file": ".github/workflows/fa-embed.yml", "find": "actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0", "replace": "actions/setup-python@v5", "kills": "#1892 every action is pinned by commit SHA"},
+    {"id": "1892-npm-install-floats", "suite": "unit", "why": "#1892: an npm install pinned only at the top level leaves the transitive tree to float", "file": ".github/workflows/tests.yml", "find": "      - run: npm ci --prefix tools/ci --no-audit --no-fund && ln -s tools/ci/node_modules node_modules\n      - run: node tools/check-undefined-names.mjs --self-test", "replace": "      - run: npm install --no-save --no-package-lock eslint@10.11.0 globals@17.12.0\n      - run: node tools/check-undefined-names.mjs --self-test", "kills": "#1892 every action is pinned by commit SHA"},
+    {"id": "1892-lock-out-of-sync", "suite": "unit", "why": "#1892: a package.json bumped without regenerating the lock makes npm ci refuse, turning every network job red", "file": "tools/ci/package.json", "find": "\"playwright\": \"1.49.1\"", "replace": "\"playwright\": \"1.50.0\"", "kills": "#1892 every action is pinned by commit SHA"},
+    {"id": "1896-shard-untimed", "suite": "unit", "why": "#1896: a hung shard with no timeout holds the run and the shared Chromium open forever", "file": "tools/browser-shards.mjs", "find": "      timeout: SHARD_TIMEOUT_MS,\n", "replace": "", "kills": "#1735 browser shards"},
     {
       "id": "code-block-leaks-the-token",
       "suite": "unit",
@@ -2721,7 +2726,7 @@
       "file": "index.html",
       "find": "roll them up on the parent with `sum`, `avg`, `count`, `min` or `max`",
       "replace": "roll them up on the parent with `sum` or `avg`",
-      "kills": "subtree aggregation"
+      "kills": "subtree aggregation: render + export + front-door wiring"
     },
     {
       "id": "guide-action-multiplier-advice",
@@ -4395,7 +4400,7 @@
     {"id": "simulate-work-cap", "suite": "unit", "why": "a simulate() over the work cap (999d6! x 20000 froze the tab 26 s) must be #ERR before it rolls", "file": "index.html", "find": "if (trials * simDiceCost(terms) > SIM_WORK_MAX) return m;", "replace": "if (false) return m;", "kills": "simulate work cap:"},
     {"id": "varmap-shared-by-count", "suite": "unit", "why": "the sharing guard asserts the cache HIT happened; resolving afresh per call keeps every value right and must still turn it red", "file": "index.html", "find": "let rec = idx.maps.get(k);", "replace": "let rec = null;", "kills": "points between two declarations share one map"},
     {"id": "varmap-rebuild-on-miss", "suite": "unit", "why": "a point added before the generation bump must make the index rebuild, not read as below everything", "file": "index.html", "find": "(target && !_varDeclIdx.at.has(target))", "replace": "false", "kills": "points between two declarations share one map"},
-    {"id": "query-reduce-memo-stale", "suite": "unit", "why": "a doc-wide query reducer pill must re-read the document after an edit, not serve the memoized total from before it", "file": "index.html", "find": "if (_qrVer !== _varsVer) { _qrMemo.clear(); _qrVer = _varsVer; }", "replace": "if (_qrVer === -1) { _qrMemo.clear(); _qrVer = _varsVer; }", "kills": "queryReduceMemo"},
+    {"id": "query-reduce-memo-stale", "suite": "unit", "why": "a doc-wide query reducer pill must re-read the document after an edit, not serve the memoized total from before it", "file": "index.html", "find": "if (_qrVer !== _varsVer) { _qrMemo.clear(); _qrVer = _varsVer; }", "replace": "if (_qrVer === -1) { _qrMemo.clear(); _qrVer = _varsVer; }", "kills": "a doc-wide query reducer is memoized per generation, and an edit invalidates it"},
     {"id": "foreign-slot-stash-unwired", "suite": "unit", "why": "the pure check is tested and nothing calls it: a second tab's document is overwritten without a restore point", "file": "index.html", "find": "    if (isForeignAutosave(cur, _lastSlotWrite, root.docId, performance.timeOrigin)) keepForeignAutosave(cur);", "replace": "    if (false) keepForeignAutosave(cur);", "kills": "two tabs, one slot"},
     {"id": "url-append-before-reconcile", "suite": "unit", "why": "an append made before the OPFS reconcile is erased by its swap while the toast says Captured", "file": "index.html", "find": "})().then(handleUrlAppend);", "replace": "})();", "kills": "#465 URL-append wiring"},
     {"id": "url-append-under-welcome", "suite": "unit", "why": "a capture on a first-run install leaves the Welcome chooser open, so its #1192 gate never saves the point the toast called Captured", "file": "index.html", "find": "  if (_welcomeOpen) closeIo();\n  const n = appendTextToInbox(text);", "replace": "  const n = appendTextToInbox(text);", "kills": "#465 URL-append wiring"},
