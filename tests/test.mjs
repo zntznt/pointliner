@@ -11435,6 +11435,28 @@ test('collectCrossUnlinkedRefs: no workspace / no roots / short title → empty,
   assert.equal(c.collectCrossUnlinkedRefs(shortT, 'docA', { roots: new Map([['docB', docB]]), nameByDocId: new Map(), backlinks: new Map() }).length, 0);
 });
 
+// #1795: the same scan across the folder runs on every caret move too. Another document's points are
+// rendered once per folder generation; a new generation (a rescan) renders them again.
+test('#1795 collectCrossUnlinkedRefs: one folder generation renders each foreign point once', () => {
+  const target = c.mkNode('Roadmap'); target.id = 'rm';
+  const docB = c.mkRoot(); docB.docId = 'docB';
+  const bm = c.mkNode('see the Roadmap'); bm.id = 'bm'; docB.children.push(bm, c.mkNode('nothing'));
+  const ws = { roots: new Map([['docB', docB]]), nameByDocId: new Map([['docB', 'b.opml']]), backlinks: new Map(), gen: 41 };
+  const original = c._context.displayText;
+  let calls = 0;
+  c._context.displayText = function (n, o) { if (o && o.forMatch) calls++; return original.call(this, n, o); };
+  try {
+    assert.deepEqual(host(c.collectCrossUnlinkedRefs(target, 'docA', ws).map(r => r.nodeId)), ['bm']);
+    assert.ok(calls >= 3, `the first call reads every foreign point (${calls})`);
+    calls = 0;
+    assert.deepEqual(host(c.collectCrossUnlinkedRefs(target, 'docA', ws).map(r => r.nodeId)), ['bm']);
+    assert.equal(calls, 1, 'the same folder generation renders only the target, for its own name');
+    ws.gen = 42;
+    c.collectCrossUnlinkedRefs(target, 'docA', ws);
+    assert.ok(calls >= 3, 'a new folder generation reads the foreign points again');
+  } finally { c._context.displayText = original; }
+});
+
 test('displayText: resolves markdown to shown text (default) and strips link tokens (forMatch)', () => {
   const root2 = c.mkRoot();
   const other = c.mkNode('Other'); other.id = 'oth';
@@ -11460,6 +11482,32 @@ test('collectUnlinkedRefs: unknown targetId → []', () => {
   root2.children.push(c.mkNode('something'));
   const out = c.collectUnlinkedRefs('nonexistent', root2);
   assert.equal(out.length, 0);
+});
+
+// #1795: the row focus listener runs this scan on EVERY caret move between points. Each point's
+// matchable text is built once per generation; a warm call re-reads it and renders nothing, and an
+// edit (the generation bump) still reaches the answer.
+test('#1795 collectUnlinkedRefs: a warm generation renders no point again, a bump sees the edit', () => {
+  const { root2, sib1, sib3 } = makeRefTree();
+  c._context.__ulRoot = root2;
+  vm.runInContext('root = __ulRoot; buildIndex(root, null); resetDocCaches();', c._context);
+  const original = c._context.displayText;
+  let calls = 0;
+  c._context.displayText = function (n, o) { if (o && o.forMatch) calls++; return original.call(this, n, o); };
+  try {
+    assert.deepEqual(host(c.collectUnlinkedRefs('drg').map(r => r.id)), ['s1']);
+    assert.ok(calls >= 5, `the cold call reads every point (${calls})`);
+    calls = 0;
+    assert.deepEqual(host(c.collectUnlinkedRefs('drg').map(r => r.id)), ['s1']);
+    assert.equal(calls, 1, 'a warm call renders only the target, for its own name');
+    sib3.text = 'the dragon wakes';
+    c._context.resetDocCaches();
+    assert.deepEqual(host(c.collectUnlinkedRefs('drg').map(r => r.id)), [sib1.id, sib3.id],
+      'after the generation bump the edited point is found');
+  } finally {
+    c._context.displayText = original;
+    vm.runInContext('root = mkRoot(); buildIndex(root, null); resetDocCaches();', c._context);
+  }
 });
 
 // agent-review: a point's title and its #tags share one line, so the RAW title carries the tag
@@ -13041,6 +13089,32 @@ test('#1594 census: every door that fills a point it judges empty leaves the edi
     const body = fnBody(_src, name);
     assert.ok(leaves.test(body) && body.search(leaves) < body.indexOf('pushUndo();'), `${name}: leaves the edit before it writes`);
   }
+});
+
+// #1795: leaving a point unchanged bumped the generation, so every caret move rebuilt every document
+// cache. The commit compares the point's own state across itself and bumps only on a difference.
+test('#1795 ownStateSig: a point\'s own state, children excluded, every own field counted', () => {
+  const a = c.mkNode('Dragon'); a.id = 'sa';
+  const sig = c.ownStateSig(a);
+  a.children.push(c.mkNode('a child'));
+  assert.equal(c.ownStateSig(a), sig, 'children are not the point\'s own state (their edits bump themselves)');
+  for (const [what, edit] of [['text', n => { n.text = 'Dragons'; }], ['type', n => { n.type = 'todo'; }],
+    ['props', n => { n.props.push({ key: 'cost', val: '3' }); }], ['checked', n => { n.checked = true; }],
+    ['a sidecar', n => { n.dice.push({ key: 'k1', expr: '2d6' }); }]]) {
+    const b = c.mkNode('Dragon'); b.id = 'sa'; edit(b);
+    assert.notEqual(c.ownStateSig(b), sig, `a change to ${what} must differ`);
+  }
+});
+
+test('#1795 exitEdit bumps the generation only when the commit changed the point', () => {
+  const ex = fnBody(_src, 'exitEdit');
+  const at = nonEmptyIdx(ex, 'const sigBefore = ownStateSig(node);');
+  assert.ok(at < nonEmptyIdx(ex, '\n  node.text = editableText(content);\n'), 'captured before the commit writes anything');
+  const bump = nonEmptyIdx(ex, '\n  if (ownStateSig(node) !== sigBefore) markDirty();');
+  assert.ok(bump > nonEmptyIdx(ex, 'pruneArtifacts(node)'), 'compared after every rewrite the commit makes');
+  assert.equal(between(ex, '\n  delete content.dataset.editing;\n', '\n  // #1357: this edit'),
+    '\n  delete content.dataset.editing;\n  if (ownStateSig(node) !== sigBefore) markDirty();   // #1795: leaving an unchanged point is not an edit',
+    'the one bump of the commit is the conditional one');
 });
 
 // #1596: the doors that open the command browser on a point. Each one's blur is the one that used to

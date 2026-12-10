@@ -3144,6 +3144,56 @@ test('#1465 C2 F6 reaches the Linked from rows, and comes back to the caret', { 
 // The census half: every member of the family, plus the NEGATIVE case. Five findings in a row
 // were a capability applied to some siblings and not others, so the ring is driven per member
 // rather than proved once on the one the issue happened to name.
+// #1795: the row focus listener fills the Linked from / Unlinked references strip, and the old row's
+// commit used to bump the generation on every move, so each arrow press re-rendered every point to
+// look for mentions. Driven with real keys: the caret moves, the generation does not, the scan reads
+// only the target's own name, and a real edit still reaches the strip.
+test('#1795 arrowing between points leaves the generation alone, and an edit still reaches the strip', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    const pts = ['Dragon', 'the cave', 'a dragon sleeps here', 'the hoard'].map(t => mkNode(t));
+    for (let i = 0; i < 60; i++) pts.push(mkNode('filler ' + i));
+    pts.forEach(n => { n.type = 'ul'; });
+    root.children = pts; buildIndex(root, null); markDirty(); render();
+    const c = document.querySelector(`.node-content[data-id="${pts[0].id}"]`);
+    enterEdit(c, pts[0]); c.focus(); activeContentId = pts[0].id;
+    const dt = window.displayText;
+    window.__forMatch = 0;
+    window.displayText = function (n, o) { if (o && o.forMatch) window.__forMatch++; return dt.apply(this, arguments); };
+  });
+  await pg.waitForTimeout(200);
+  const st = () => pg.evaluate(() => ({
+    at: nodeById(document.activeElement.dataset.id)?.text, ver: _varsVer, reads: window.__forMatch,
+    unlinked: [...document.querySelectorAll('#bl-panel.on .bl-unlinked-label')].map(e => e.textContent),
+  }));
+  const start = await st();
+  assert.equal(start.at, 'Dragon');
+  assert.deepEqual(start.unlinked, ['a dragon sleeps here'], 'precondition: the strip lists the one mention');
+  await pg.evaluate(() => { window.__forMatch = 0; });
+  const visited = [];
+  for (const key of ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp', 'ArrowUp']) {
+    await pg.keyboard.press(key); await pg.waitForTimeout(60);
+    visited.push((await st()).at);
+  }
+  assert.deepEqual(visited, ['the cave', 'a dragon sleeps here', 'the hoard', 'a dragon sleeps here', 'the cave', 'Dragon'],
+    'the caret really moved point to point');
+  const moved = await st();
+  assert.equal(moved.ver, start.ver, 'leaving a point unchanged is not an edit, so the generation holds');
+  assert.ok(moved.reads <= 12, `six moves read only the targets' own names, not all 64 points (${moved.reads} reads)`);
+  assert.deepEqual(moved.unlinked, ['a dragon sleeps here'], 'and the strip still answers for Dragon');
+
+  // A real edit: go to the hoard, mention the dragon, come back.
+  for (let i = 0; i < 3; i++) { await pg.keyboard.press('ArrowDown'); await pg.waitForTimeout(60); }
+  await pg.keyboard.press('End');
+  await pg.keyboard.type(' and the Dragon');
+  for (let i = 0; i < 3; i++) { await pg.keyboard.press('ArrowUp'); await pg.waitForTimeout(60); }
+  const after = await st();
+  assert.equal(after.at, 'Dragon');
+  assert.ok(after.ver > moved.ver, 'typing bumped the generation');
+  assert.deepEqual(after.unlinked.sort(), ['a dragon sleeps here', 'the hoard and the Dragon'], 'the edited point is found');
+  assert.deepEqual(pageErrors, []);
+});
+
 test('#1465 C2 every docked panel is reachable, and F6 is unclaimed when none is', { skip: skip() }, async () => {
   // mode -> [what to seed, which panel id must take focus]
   const cases = [
