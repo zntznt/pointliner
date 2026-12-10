@@ -146,7 +146,7 @@ text ink; this recipe passed AA at badge size in both themes — keep the percen
 
 **Decision: contrast floors are merge criteria, not aspirations.**
 - `--muted` ≥ 4.5:1 on `--bg` in both themes (it styles *content* — placeholders,
-  formulas, eyebrows). Light `#6b665c`, dark `#a39a8d`. Never push it back toward `#999`
+  formulas, eyebrows). Light `#625d54` (#1817: clears 4.5:1 on every pill tint), dark `#a39a8d`. Never push it back toward `#999`
   for tone; de-emphasize with *role* (size, caps, spacing), not failing ink. **Placeholders
   are content and clear the floor** — de-emphasize an empty field by role (weight, and the
   fact that filled text is full `--fg`), never by an opacity fade on `--muted` (UXP-74, UXP-107).
@@ -231,6 +231,11 @@ two shapes, two meanings, shared vertical metrics (`.72em/600/.06em`, `padding:1
 - **The `--ring` glow means focus, not hover.** Pill hover = accent border + 6% tint;
   `:focus-visible` = solid accent outline (the glow may remain as decoration around it).
   Don't re-blur the focus indicator into a 20%-alpha ghost.
+  A control that keeps a tint or box-shadow look sets `outline:2px solid transparent`, never
+  `outline:none`: forced colors (High Contrast) drops shadows and tints and paints only the outline
+  (#1819, census-tested). The row cursor is the focus indicator in row mode, so it is the same solid
+  2px accent outline; a selected row adds a 3px accent bar to its tint, and paints `Highlight`
+  under forced colors (#1820).
 - **Sanctioned exception — the prose-mode pill (`.nt-para`, #925f).** Inside a **paragraph**
   point the stadium is *dropped*: inline generators (dice/grammar/markov/est/var/seq) shed the
   capsule, the leading icon, and the **recipe** (`.dice-formula`/`.dice-eq` and
