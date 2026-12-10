@@ -994,6 +994,41 @@ test('braceAttemptReason — explains why an INVALID {…} did not become a pill
   assert.equal(c.classifyBraceBody('prop hp: 12', {}, {}), 'artifact');
 });
 
+// #1872: the spreadsheet habits a numerate newcomer brings each got "Check the formula", and an x for
+// multiply got a lecture on property scope. Each now names its fix, and an unknown name is quoted.
+test('#1872 a refused formula names the spreadsheet habit it tripped on, and quotes an unknown name', () => {
+  const cue = b => c.braceAttemptReason(b, {}, {});
+  for (const [body, want] of [
+    ['= 10%', /percent sign, which here means remainder.*10\/100 or 0\.1/],
+    ['= 50% * 3', /percent sign/],
+    ['= 1,200 + 300', /thousands comma.*1200 rather than 1,200/],
+    ['= $5 + 3', /currency sign.*Prefix/],
+    ['= €5', /currency sign/],
+    ['= 2 x 3', /an x between two numbers\. Multiply with \*/],
+    ['= 2x3', /an x between two numbers/],
+  ]) {
+    assert.match(cue(body), want, body);
+    assert.doesNotMatch(cue(body), /Check the formula|no value here/, body + ' is not the generic or the scope cue');
+    assert.doesNotMatch(cue(body), /\u2014/, 'no em dashes in user copy');
+  }
+  // the unknown name is QUOTED, the way the bare-name cue says No rule or variable named "foo"
+  assert.match(cue('= x+1'), /^This calculation uses "x", a name with no value here\./);
+  assert.match(cue('= badname + 1'), /"badname", a name with no value here/);
+  assert.equal(c.mathUnknownName('sqrt(cost) + pi + hp', { cost: 4 }), 'hp', 'a call, a constant and a known name are skipped');
+  assert.equal(c.mathUnknownName('2 + 2', {}), null);
+  // a habit is only named for a formula that FAILED with no reason of its own: a valid call, and the
+  // specific reasons, are untouched
+  assert.equal(c.mathHabitPhrase('max(1,200)', 'arity'), null);
+  assert.equal(c.mathHabitPhrase('$5', 'cycle'), null);
+  assert.equal(c.mathHabitPhrase('7 % 3', ''), null, 'remainder written as remainder is not a percent');
+  assert.equal(c.mathHabitPhrase('cost x 2', 'bad ref'), null, 'a word before the x is a name, not a multiply');
+  // without a name the bad-ref phrase is unchanged for its other callers
+  assert.match(c.mathReasonPhrase('bad ref', 'x'), /^a name with no value here/);
+  // the @math dialog preview is the same question asked by another door: it uses both helpers
+  assert.match(_src, /const phrase = mathHabitPhrase\(ex, why\) \|\| mathReasonPhrase\(why, ex, mathUnknownName\(ex, vars\)\);/,
+    'the math dialog preview names the habit and quotes the name too');
+});
+
 // #1199: braceAttemptReason is good copy, but it lived only in a `title`/`aria-label` on a
 // non-focusable span, so on a laptop it was hover-only (the #1021 dead-element shape). The reason is
 // now stashed at render as `data-reason` and flashed on click, so a keyboard/pointer user who reads
@@ -5404,6 +5439,10 @@ test('#1343 corkboard cards get the usual bullet gestures (click zooms, hover op
   assert.ok(g.includes('hideBpop(); zoomInto(node.id)'), 'a bullet click zooms into the point');
   assert.ok(g.includes("addEventListener('mouseenter'") && g.includes('showBulletPopup(node.id, bullet)'), 'a 200ms hover dwell opens the menu');
   assert.ok(g.includes('editingEl?.dataset.id !== node.id'), 'the hover is blocked only while THIS point is being edited (#455)');
+  // #1873: a click inside the dwell zooms, re-renders the row away, and the timer then opened the menu
+  // against the detached bullet at 0,0. The click cancels the dwell; the dwell refuses a detached anchor.
+  assert.match(g, /addEventListener\('click', \(\) => \{\s*clearTimeout\(bpopShowTimer\);/, '#1873: the click cancels the pending hover-show first');
+  assert.ok(g.includes('!dragId && bullet.isConnected && '), '#1873: the dwell never opens the menu on a detached bullet');
   assert.ok((_src.match(/attachBulletMenuGestures\(bullet, node\)/g) || []).length >= 2, 'wired on BOTH the outline row and the corkboard card');
   const cb = fnBody(_src, 'buildCorkboard');
   assert.ok(cb.includes('attachBulletMenuGestures(bullet, node)') && cb.includes("bullet.setAttribute('aria-haspopup', 'menu')"),
@@ -10267,7 +10306,7 @@ test('the hover point-menu gates on LIVE dom editing state, blocking ONLY the po
   // without exitEdit, blocking hover-open for the whole session. It now reads the DOM (can't drift), AND blocks
   // only THIS point when it is the one being edited — hovering another point's bullet mid-edit still opens.
   assert.ok(_src.includes("const editingEl = document.querySelector('.node-content[data-editing]')") &&
-    _src.includes('if (!dragId && editingEl?.dataset.id !== node.id) showBulletPopup(node.id, bullet)'),
+    _src.includes('if (!dragId && bullet.isConnected && editingEl?.dataset.id !== node.id) showBulletPopup(node.id, bullet)'),   // #1873 added the detached-bullet guard
     'the 200ms hover-open opens unless THIS point is the one being edited (#455 covers its own text only)');
   assert.ok(!_src.includes('if (!dragId && activeContentId == null) showBulletPopup'),
     'the stale-prone activeContentId guard is gone from the hover path');
@@ -17526,16 +17565,16 @@ test('#519 depth nudges: Guided-only, once-ever, toast channel, wired at trigger
   // Trigger 3 (#H): the first self-authored pill is greeted once. Guarded on a real pill token
   // produced this exit (_promotedLit), and wired into exitEdit right after the promote pass.
   const mfp = fnBody(_src, 'maybeNudgeFirstPill');
-  assert.ok(mfp.includes('_promotedLit.size === 0') && mfp.includes("fireNudge('firstpill', 'Nice, that is a live pill."),
-    'maybeNudgeFirstPill must guard on a produced pill token, then fire the firstpill nudge');
-  assert.match(_src, /promoteInlineShorthand\(node\);[\s\S]{0,120}?maybeNudgeFirstPill\(\);/,
+  assert.ok(mfp.includes('_promotedLit.size === 0') && mfp.includes("fireNudge('firstpill', firstPillNudgeText(node, _promotedLit))"),
+    'maybeNudgeFirstPill must guard on a produced pill token, then fire the firstpill nudge in the words for that pill (#1871)');
+  assert.match(_src, /promoteInlineShorthand\(node\);[\s\S]{0,120}?maybeNudgeFirstPill\(node\);/,
     'the first-pill nudge must run in exitEdit right after the promote pass (so _promotedLit is fresh)');
   // Trigger 4 (γ): a bare "cost: 120" tail teaches the /prop door once, Guided-only, never rewriting text.
   const mnf = fnBody(_src, 'maybeNudgeField');
   assert.ok(mnf.includes("!isGuided() || nudgeSeen('field')") && mnf.includes('fieldNudgeKey(node.text)') && mnf.includes("fireNudge('field'"),
     'maybeNudgeField must guard (Guided/once-ever), read the pure predicate, and fire the field nudge');
   assert.ok(/\/prop:\$\{f\.key\}=\$\{f\.val\}/.test(_src), 'the field nudge names the /prop door with the typed key and value');
-  assert.match(_src, /maybeNudgeFirstPill\(\);[\s\S]{0,120}?maybeNudgeField\(node\);/, 'the field nudge runs in exitEdit beside the other post-commit nudges');
+  assert.match(_src, /maybeNudgeFirstPill\(node\);[\s\S]{0,120}?maybeNudgeField\(node\);/, 'the field nudge runs in exitEdit beside the other post-commit nudges');
   // #1334: the PERSISTENT one-click twin of the toast — a "+ property" door on a bare `key: number` point.
   const faf = fnBody(_src, 'maybeAddFieldAffordance');
   assert.ok(faf.includes('if (!isGuided()) return') && faf.includes('fieldNudgeKey(node.text)'), 'Guided-only, gated on the same bare-field predicate as the toast');
@@ -17555,6 +17594,29 @@ test('#519 depth nudges: Guided-only, once-ever, toast channel, wired at trigger
     'the typed-link resolve runs in exitEdit right after the field nudge');
   assert.ok(/if \(lr\.text !== node\.text\) node\.text = lr\.text;/.test(_src), 'text is rewritten only when the resolve actually changed it');
   assert.ok(/if \(lr\.unresolved\.length\) maybeNudgeTypedLink\(lr\.unresolved\[0\]\)/.test(_src), 'an unresolved typed link fires the nudge');
+});
+
+// #1871: the first-pill tip teaches the click the new pill really has. Keys are the promote map's.
+test('#1871 firstPillNudgeText: a random pill answers again, a calculation recalculates', () => {
+  const AGAIN = /Click it and it answers again/, CALC = /recalculates by itself when its inputs change\. Click it to edit the formula\./;
+  const pt = (text, recs) => Object.assign({ text }, recs);
+  const keys = (...k) => new Map(k.map(x => [x, 5]));
+  // the issue's repro: a plain formula
+  assert.match(c.firstPillNudgeText(pt('Total [[math:m1]]', { math: [{ key: 'm1' }] }), keys('m1')), CALC);
+  // a plain variable draws nothing either; a pick variable does
+  assert.match(c.firstPillNudgeText(pt('[[var:v1]]', { vars: [{ key: 'v1', kind: 'num' }] }), keys('v1')), CALC);
+  assert.match(c.firstPillNudgeText(pt('[[var:v1]]', { vars: [{ key: 'v1', kind: 'pick' }] }), keys('v1')), AGAIN);
+  // a generative formula ({= 1d6+2}) re-rolls on a click, so it keeps the re-roll words
+  assert.match(c.firstPillNudgeText(pt('[[math:m1]]', { math: [{ key: 'm1', gen: true }] }), keys('m1')), AGAIN);
+  // every generator answers again, including a deck that steps in order (not in the re-roll census)
+  assert.match(c.firstPillNudgeText(pt('[[dice:d1]]', { dice: [{ key: 'd1' }] }), keys('d1')), AGAIN);
+  assert.match(c.firstPillNudgeText(pt('[[grammar:g1]]', { grammar: [{ key: 'g1', mode: 'cycle' }] }), keys('g1')), AGAIN);
+  // only the pills promoted THIS exit count: an older dice pill beside a new formula is not the one greeted
+  assert.match(c.firstPillNudgeText(pt('[[dice:d0]] [[math:m1]]', { dice: [{ key: 'd0' }], math: [{ key: 'm1' }] }), keys('m1')), CALC);
+  // a new roll and a new formula together: the roll's gesture is the one worth teaching
+  assert.match(c.firstPillNudgeText(pt('[[dice:d1]] [[math:m1]]', { dice: [{ key: 'd1' }], math: [{ key: 'm1' }] }), keys('d1', 'm1')), AGAIN);
+  for (const t of [c.firstPillNudgeText(pt('[[math:m1]]', {}), keys('m1')), c.firstPillNudgeText(pt('[[dice:d1]]', {}), keys('d1'))])
+    assert.doesNotMatch(t, /\u2014/, 'no em dashes in user copy');
 });
 
 test('#585 pack pick vars: editor wiring (parse classifies, save rolls, seeds pickVals) (src pins)', () => {
@@ -28580,7 +28642,7 @@ test('#1192 the chooser leads with everyday domains, then blank and the tour, ev
   // Three labelled, grid-laid groups instead of 14 rows in one 260px single-column scroll: the quick
   // picks lead under "Popular", the rest follow under "More templates", and the two structural doors
   // sit apart in their own group so they are not buried at the bottom of the template list (#1192
-  // follow-up). Order matters: Popular before the rest, both before the doors.
+  // follow-up). Order matters: the doors first (#1874), then Popular, then the rest.
   assert.ok(fn.includes("addGroup('Popular')"), 'the quick picks lead under a Popular group');
   // #1241: the rest is grouped by LIFE-AREA so a work/money or creative person finds their starter, instead
   // of digging one flat "More templates" list (the miss that bounced the freelancer and the shop owner).
@@ -28590,10 +28652,11 @@ test('#1192 the chooser leads with everyday domains, then blank and the tour, ev
     '#1241: a leftover net ensures no starter is ever dropped from the chooser');
   assert.ok(fn.indexOf("addGroup('Popular')") < fn.indexOf("['Money & work'"),
     'Popular (everyday) leads, before the life-area groups');
-  // The two structural doors live in their OWN group, after the template groups, so a user who wants
-  // to just start writing or take the tour finds them at a glance. Wired to the existing loaders.
-  const doorsAt = fn.indexOf("addGroup('Or')");
-  assert.ok(doorsAt > fn.indexOf("['Creative & games'"), 'the blank/tour doors come after the templates');
+  // The two structural doors live in their OWN group, ABOVE the template groups, so a user who wants
+  // to just start writing or take the tour finds them at a glance. Below the templates they sat past
+  // the card's bottom edge on every common laptop screen (#1874; driven in tests/browser.mjs).
+  const doorsAt = fn.indexOf("addGroup('Start here')");
+  assert.ok(doorsAt > -1 && doorsAt < fn.indexOf("addGroup('Popular')"), '#1874: the blank/tour doors come before the templates');
   assert.ok(fn.includes('closeIo(); startBlankOutline();'), 'a blank door');
   assert.ok(fn.includes('closeIo(); showExamplesDoc();'), 'and the tour, as a pick rather than the default');
   // The doors land in the doors group, not the template grids: their addPick passes the doors container.
@@ -33557,6 +33620,15 @@ test('#1464 B6: a menu row that acts leaves focus somewhere usable', () => {
   assert.match(helper, /if \(ae && ae !== document\.body && !bpop\.contains\(ae\)\) return;/,
     'a row that placed focus deliberately keeps it, and the dismissed menu counts as nowhere');
   assert.match(helper, /bpopRestoreFocus\(fallbackIdx\)/, 'reusing the #1411 restore, fallback included');
+});
+
+// #1877: the embedded-form half of #1464. Cancel re-rendered the pane and focused nothing, so Escape
+// from Table, Meter, Link, Image or Convert left focus on <body> and the builder unclosable by key.
+// Driven for every BUILDER_FORMS member in tests/browser.mjs; this pins the handler they all share.
+test('#1877 an embedded builder form hands focus to the builder search when it cancels', () => {
+  const cancel = between(fnBody(_src, 'showBuilderForm'), ".builder-form-cancel').addEventListener('click'", 'return true;');
+  assert.match(cancel, /renderBuilderPane\(cmd\);\s*\/\/[^\n]*\n\s*const searchEl = ioCard\.querySelector\('\.builder-search'\);\s*if \(searchEl && searchEl\.isConnected\) searchEl\.focus\(\);/,
+    'after the pane re-renders, focus goes to the builder search, as the _dialogCancel branch does');
 });
 
 test('#1464 B3: a dialog never hands focus back to a surface that closed behind it', () => {

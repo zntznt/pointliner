@@ -9956,7 +9956,7 @@ function unknownUnitPhrase(expr) {
     + '. Built-in units cover length, area, mass, volume and time; define your own with /units (File then Custom units),'
     + ' one per line and the base first, like "cp" then "gp = 100 cp"';
 }
-function mathReasonPhrase(why, expr) {
+function mathReasonPhrase(why, expr, name) {
   return why === 'arity' ? arityPhrase(expr)
        : why === 'face-not-roll' ? 'face() given a name that holds no dice. It reads one die of a roll captured in a variable, like c := 2d10, where face(c, 1) is the first die. A roll captured before face() existed needs one re-roll'
        : why === 'face-range' ? 'face() asking for a die the roll does not have. Dice count from 1, so face(c, 1) is the first die and the last is the number of dice it rolled'
@@ -9975,11 +9975,38 @@ function mathReasonPhrase(why, expr) {
        // Properties are read from the point itself and the points above it (nodePropVars via
        // resolveNodeScope), never sideways (guide/computing-numbers.md), so the message states that
        // rule with the two remedies that work; "add it as a property" is usually already done (#1159).
-       : why === 'bad ref'     ? 'a name with no value here. A property is read from this point and the points above it, so a value on a sibling is out of scope: move it here or to a parent, or declare it as a variable like {cost := 40} to use it anywhere'
+       : why === 'bad ref'     ? (name ? `"${name}", ` : '') + 'a name with no value here. A property is read from this point and the points above it, so a value on a sibling is out of scope: move it here or to a parent, or declare it as a variable like {cost := 40} to use it anywhere'
        : why === 'non-numeric' ? 'a value that is not a number (a word or random pick can\'t be used in math)'
        : why === 'cycle'       ? 'a loop where a value depends on itself'
        : why === 'duration'    ? 'a time written like 1:15, which a formula cannot read. Put it on a point as a property, like {prop t: 1:15}, and total it with {= sum(t)}, or write it in hours, like 1.25'
        : '';
+}
+// #1872: the spreadsheet habits a numerate newcomer brings. Each fails evalMath with no reason of its
+// own ('' generic, or 'bad ref' for the x), so without this the cue said "check the formula" or
+// lectured on property scope. Only asked about a formula that already failed, so a valid
+// max(1,200) is never second-guessed. A noun phrase, like mathReasonPhrase. Pure.
+function mathHabitPhrase(expr, why) {
+  if (why !== '' && why !== 'bad ref') return null;
+  const s = String(expr || '');
+  if (/\d\s*[x×]\s*\d/i.test(s)) return 'an x between two numbers. Multiply with *, like 2 * 3';
+  if (/[$€£¥]\s*\d/.test(s)) return 'a currency sign, which a formula cannot read. Leave it out, and to show one on the result, open the pill and set its Prefix';
+  if (/\d,\d{3}(?!\d)/.test(s)) return 'a thousands comma, which a formula cannot read. Leave it out, like 1200 rather than 1,200';
+  if (/\d\s*%(?!\s*[\w(.])/.test(s)) return 'a percent sign, which here means remainder. Write a percentage as a fraction, like 10/100 or 0.1';
+  return null;
+}
+// #1872: the first name in a formula that resolves to nothing, as typed, so a 'bad ref' cue can
+// quote it the way the bare-name cue does (No rule or variable named "foo"). The same skips as
+// mathErrorReason's scan: a call, a built-in constant, a declared value or distribution. Pure.
+function mathUnknownName(expr, vars = {}) {
+  const s = String(expr || ''), re = /[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*/g;
+  let m;
+  while ((m = re.exec(s)) !== null) {
+    if (/^\s*\(/.test(s.slice(re.lastIndex))) continue;
+    const id = m[0].toLowerCase();
+    if ((MATH_CONST_NAMES.has(id) && !(id in vars)) || (id in vars) || varDistRec(vars, id)) continue;
+    return m[0];
+  }
+  return null;
 }
 
 // Does EVERY non-empty cell in this column read as a number? The gate Sort gates its
@@ -21278,7 +21305,8 @@ function braceAttemptAnnounce(body, rules, vars) {
 function braceAttemptReason(body, rules, vars) {
   body = (body || '').trim();
   if (body[0] === '=') {                                                // {= expr}
-    const phrase = mathReasonPhrase(mathErrorReason(body.slice(1).trim(), vars), body.slice(1).trim());
+    const expr = body.slice(1).trim(), why = mathErrorReason(expr, vars);
+    const phrase = mathHabitPhrase(expr, why) || mathReasonPhrase(why, expr, mathUnknownName(expr, vars));   // #1872
     return phrase ? 'This calculation uses ' + phrase + '.'
                   : 'This calculation could not be evaluated. Check the formula.';
   }
@@ -21717,7 +21745,7 @@ function exitEdit(content, node) {
   const matchedSearchBefore = searchTerms.length ? nodeMatchesSearch({ ...node, text: prevText }) : false;
   refoldArtifacts(node); // restore untouched unfolded {…} to their original pills (keeps frozen state)
   promoteInlineShorthand(node); // promote any new/edited {…} shorthand to fresh pills
-  maybeNudgeFirstPill(); // #H: greet the user's first self-authored pill once (reads _promotedLit from the promote above)
+  maybeNudgeFirstPill(node); // #H: greet the user's first self-authored pill once (reads _promotedLit from the promote above)
   maybeNudgeField(node); // a bare "cost: 120" tail is a beginner reaching for a field; teach /prop once (never rewrites text)
   // A hand-typed `[[Name]]` (no #) is a beginner reaching for a link the picker would write as
   // `[[#id]]`. Resolve the unambiguous case to that exact token on commit; on zero/many matches
@@ -33824,7 +33852,8 @@ function openMathDialog({ title, submitLabel, expr = '', existing = null, node =
           const vars = pillScopeAt(node, existing, collectVars());   // #1657: the pill's scope, props and position included
           const r = evalMath(expandAggExpr(v, node, vars), vars); // node → sum/avg/count(prop) preview against real children
           if (r === null) {
-            const phrase = mathReasonPhrase(mathErrorReason(expandAggExpr(v, node, vars), vars, _varCycles, collectVars()), expandAggExpr(v, node, vars));   // doc-wide map: names "declared later" as the pill does
+            const ex = expandAggExpr(v, node, vars), why = mathErrorReason(ex, vars, _varCycles, collectVars());   // doc-wide map: names "declared later" as the pill does
+            const phrase = mathHabitPhrase(ex, why) || mathReasonPhrase(why, ex, mathUnknownName(ex, vars));   // #1872: name the habit, quote the name
             return `<span class="io-preview-bad">Invalid expression${phrase ? ': ' + phrase : ''}</span>`;
           }
           const f = fmtOf(all);
@@ -36473,6 +36502,7 @@ function clearAllDrag() {
 // caller still wires drag (attachDragHandlers) and, on touch, attachBulletTouchGestures.
 function attachBulletMenuGestures(bullet, node) {
   bullet.addEventListener('click', () => {
+    clearTimeout(bpopShowTimer);   // #1873: a click inside the hover dwell must not open the menu after it zooms
     if (bulletDragMoved || bulletLongPressed) { bulletLongPressed = false; return; }
     if (node.type === 'divider') return;
     if (node.type === 'para') { hideBpop(); toggleFold(node.id); return; }
@@ -36487,7 +36517,8 @@ function attachBulletMenuGestures(bullet, node) {
     clearTimeout(bpopShowTimer);
     bpopShowTimer = setTimeout(() => {
       const editingEl = document.querySelector('.node-content[data-editing]');
-      if (!dragId && editingEl?.dataset.id !== node.id) showBulletPopup(node.id, bullet);
+      // #1873: a re-render may have replaced this bullet; a detached one would pin the menu at 0,0
+      if (!dragId && bullet.isConnected && editingEl?.dataset.id !== node.id) showBulletPopup(node.id, bullet);
     }, 200);
   });
   bullet.addEventListener('mouseleave', () => { clearTimeout(bpopShowTimer); scheduleBpopHide(); });
@@ -47647,6 +47678,9 @@ function showBuilderForm(cmd, pane, cfgOverride) {
     else delete _builderFormDrafts[cmd.id];
     _builderFormCmd = null;
     renderBuilderPane(cmd);
+    // #1877: the form held focus and is gone now, so hand it to the builder search, as _dialogCancel does
+    const searchEl = ioCard.querySelector('.builder-search');
+    if (searchEl && searchEl.isConnected) searchEl.focus();
   });
   return true;
 }
@@ -49055,9 +49089,20 @@ function maybeNudgeRoll() {
 // Called from exitEdit right after the promote pass, gated on a real pill token being produced
 // this exit (_promotedLit is empty for a chip-only or no-op pass). Loads/examples never reach
 // exitEdit, so this greets genuine authoring, not the first-run tour or an inserted starter.
-function maybeNudgeFirstPill() {
+function maybeNudgeFirstPill(node) {
   if (_promotedLit.size === 0) return;   // no real pill token created this exit
-  fireNudge('firstpill', 'Nice, that is a live pill. Click it and it answers again, or click the text beside it to edit.');
+  fireNudge('firstpill', firstPillNudgeText(node, _promotedLit));
+}
+// #1871: the tip teaches the click the new pill really has. A random pill (pointRerollPlan's census,
+// or any generator) answers again; a calculation or variable that draws nothing opens its editor,
+// so telling a spreadsheet user that it re-rolls is wrong at the one moment they are coached. Pure.
+const FIRST_PILL_CALC_TYPES = new Set(['math', 'var', 'varref', 'query']);
+function firstPillNudgeText(node, promoted) {
+  const random = new Set(pointRerollPlan(node).map(p => p.key));
+  const toks = [...String(node?.text ?? '').matchAll(/\[\[([a-z]+):([a-z0-9]+)\]\]/gi)].filter(m => promoted.has(m[2]));
+  return toks.some(m => random.has(m[2]) || !FIRST_PILL_CALC_TYPES.has(m[1]))
+    ? 'Nice, that is a live pill. Click it and it answers again, or click the text beside it to edit.'
+    : 'Nice, that is a live pill. It recalculates by itself when its inputs change. Click it to edit the formula.';
 }
 // Trigger 4: a point whose text ENDS in a bare `word: number` (e.g. "Design mockups cost: 120") is a
 // beginner reaching for a trackable field, but a colon in prose is not a property today, so nothing
@@ -50473,6 +50518,14 @@ function openStarterGallery(opts = {}) {
       tlist.append(h, g);
       return g;
     };
+    // The two structural doors, set apart from the templates so a user who wants to just start writing
+    // or take the tour finds them at a glance. FIRST, above the templates (#1874): below them they sat
+    // past the card's bottom edge on every common laptop screen. Blank keeps the invitation.
+    const doors = addGroup('Start here');
+    addPick('Start with a blank document', 'An empty page. Write a point, press Enter for the next one.',
+      'Start with a blank document', () => { closeIo(); startBlankOutline(); }, doors);
+    addPick('Poke a live example', 'The guided tour of what a point can do, as a document you can play with.',
+      'Open the Welcome tour as a live example', () => { closeIo(); showExamplesDoc(); }, doors);
     const quick = WELCOME_QUICK_PICKS.map(id => STARTERS.find(s => s.id === id)).filter(Boolean);
     const popular = addGroup('Popular');
     quick.forEach(st => addPick(st.name, st.desc, `Insert the ${st.name} example`, () => pickStarter(st), popular));
@@ -50495,14 +50548,6 @@ function openStarterGallery(opts = {}) {
     // Safety net: any starter not in Popular or a named group still shows — a new starter is never dropped.
     const leftover = STARTERS.filter(st => !placed.has(st.id));
     if (leftover.length) { const moreG = addGroup('More'); leftover.forEach(st => addPick(st.name, st.desc, `Insert the ${st.name} example`, () => pickStarter(st), moreG)); }
-    // The two structural doors, set apart from the templates so a user who wants to just start writing
-    // or take the tour finds them at a glance rather than scrolling past twelve templates. Blank keeps
-    // the invitation (you can just start writing).
-    const doors = addGroup('Or');
-    addPick('Start with a blank document', 'An empty page. Write a point, press Enter for the next one.',
-      'Start with a blank document', () => { closeIo(); startBlankOutline(); }, doors);
-    addPick('Poke a live example', 'The guided tour of what a point can do, as a document you can play with.',
-      'Open the Welcome tour as a live example', () => { closeIo(); showExamplesDoc(); }, doors);
   } else {
     // Menu mode: the plain gallery, one flat list in the gallery's own order, unchanged.
     STARTERS.forEach(st => addPick(st.name, st.desc, `Insert the ${st.name} example`, () => pickStarter(st)));

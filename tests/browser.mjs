@@ -548,6 +548,26 @@ test('keyboard door: Shift+F10 opens the bullet menu and focus lands INSIDE it',
   await pg.close();
 });
 
+// #1873: a click inside the 200 ms hover dwell zoomed in, re-rendered the row away, and then the
+// dwell timer opened the point menu against the DETACHED bullet, pinned at the window's top-left.
+test('#1873 a quick click on a bullet zooms in and never opens the point menu afterwards', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await blankWithCaret(pg);
+  await pg.keyboard.type('Rent 1200', { delay: 5 });
+  await pg.keyboard.press('Escape'); await pg.waitForTimeout(300);
+  const id = await pg.evaluate(() => root.children[0].id);
+  const box = await pg.locator(`.node[data-id="${id}"] .bullet`).first().boundingBox();
+  await pg.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await pg.waitForTimeout(50);
+  await pg.mouse.down(); await pg.mouse.up();
+  await pg.waitForTimeout(450);
+  const r = await pg.evaluate(() => ({ zoomed: focusedId, menu: !!document.querySelector('#bpop.on') }));
+  assert.equal(r.zoomed, id, 'the click zoomed into the point');
+  assert.equal(r.menu, false, 'the point menu stays shut after the dwell would have fired');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 test('#514 the # and : pickers apply by mouse and keyboard, land the caret after the pick and tidy ARIA', { skip: skip() }, async () => {
   const pg = await fresh();
   await pg.evaluate(() => { root.children = [mkNode('a #travel'), mkNode('b #travel'), mkNode('')]; buildIndex(root); markDirty(); render(); });
@@ -2069,6 +2089,31 @@ test('#1464 Escape from a command form returns to the builder, not behind it', {
   }));
   assert.equal(out.overlay, 'none', 'the second Escape closes the builder');
   assert.match(out.active, /node-content/, 'and the caret is back in the point');
+});
+
+// #1877: the same walk for every EMBEDDED form (BUILDER_FORMS). Their Cancel re-rendered the pane
+// and focused nothing, so Escape dropped focus on <body> and a second Escape could not close the
+// builder. One handler serves the whole family, so every member is driven.
+test('#1877 Escape from every embedded builder form returns to the builder, and a second Escape closes it', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const doors = await pg.evaluate(() => Object.keys(BUILDER_FORMS));
+  assert.deepEqual(doors.slice().sort(), ['@table', 'convert', 'image', 'link', 'meter'],
+    'the census: a new embedded form joins this walk');
+  for (const typed of ['/table', '/meter', '@link', '@image', '@convert']) {
+    await blankWithCaret(pg);
+    await pg.keyboard.type(typed, { delay: 25 }); await pg.waitForTimeout(420);
+    await pg.keyboard.press('Enter'); await pg.waitForTimeout(450);
+    assert.ok(await pg.evaluate(() => document.activeElement.matches('.builder-field-input')),
+      `${typed}: the embedded form opened with focus in its first field`);
+    await pg.keyboard.press('Escape'); await pg.waitForTimeout(350);
+    assert.ok(await pg.evaluate(() => document.activeElement.matches('.builder-search')),
+      `${typed}: Escape lands focus in the builder search, not on <body>`);
+    await pg.keyboard.press('Escape'); await pg.waitForTimeout(400);
+    assert.equal(await pg.evaluate(() => getComputedStyle(document.getElementById('io-back')).display), 'none',
+      `${typed}: a second Escape closes the builder`);
+  }
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
 });
 
 test('#1464 Enter on Cancel cancels, and Enter on the commit button still commits', { skip: skip() }, async () => {
@@ -5219,6 +5264,31 @@ test('G6 a deck over a named table deals distinct entries, and an over-ask says 
   await pg.click('.node-content .gr-seq >> nth=1'); await pg.waitForTimeout(200);
   const hint = await pg.evaluate(() => document.getElementById('flash-hint')?.textContent || '');
   assert.equal(hint.trim(), NOTE, 'the over-ask click says it too');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+// #1871: the once-ever first-pill tip taught "click it and it answers again" even when the first
+// pill was a calculation, whose click opens its editor. Typed for real, both kinds, with the tip's
+// once-ever memory cleared between them.
+test('#1871 the first-pill tip names the gesture the typed pill actually has', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => { window.__said = []; const f = flashHint; flashHint = (m, ...a) => { window.__said.push(m); return f(m, ...a); }; });
+  const tipFor = async typed => {
+    await pg.evaluate(() => { localStorage.removeItem(NUDGE_STORE_KEY); window.__said = []; });
+    await blankWithCaret(pg);
+    await pg.keyboard.type(typed, { delay: 5 });
+    await pg.keyboard.press('Enter');
+    await waitFn(pg, () => window.__said.some(m => m.startsWith('Nice, that is a live pill.')), null, 5000);
+    return pg.evaluate(() => window.__said.filter(m => m.startsWith('Nice, that is a live pill.')));
+  };
+  const calc = await tipFor('Total {= 120 + 80}');
+  assert.equal(calc.length, 1, 'exactly one tip for the calculation');
+  assert.doesNotMatch(calc[0], /answers again/, 'a calculation is not re-rolled by a click');
+  assert.match(calc[0], /recalculates by itself/, 'it says what a calculation does instead');
+  const roll = await tipFor('Attack {2d6}');
+  assert.equal(roll.length, 1, 'exactly one tip for the roll');
+  assert.match(roll[0], /Click it and it answers again/, 'a random pill keeps the re-roll gesture');
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });
@@ -11605,6 +11675,32 @@ test('url-append: a capture on a first-run install closes the Welcome chooser an
       'after a reload the captured point is still there and the Welcome chooser does not come back');
     assert.deepEqual(errs, []);
   } finally { await ctx.close(); await origin.close(); }
+});
+
+// #1874: the two structural doors (blank, tour) sat below every template group, past the bottom of
+// the card on common laptop screens. Measured where they land, unscrolled, at three real sizes.
+test('#1874 the Welcome card shows Start blank and the tour without scrolling', { skip: skip() }, async () => {
+  if (!browser) assert.fail(launchErr || 'no browser was launched');
+  for (const [width, height] of [[1366, 768], [1280, 800], [390, 844]]) {
+    const ctx = await browser.newContext({ viewport: { width, height } });
+    const pg = await ctx.newPage();
+    await pg.goto(APP);
+    await waitFn(pg, () => _welcomeOpen && document.getElementById('io-card').contains(document.activeElement), null, 10000);
+    const r = await pg.evaluate(() => {
+      const card = document.getElementById('io-card').getBoundingClientRect();
+      const bottom = Math.min(card.bottom, innerHeight);
+      return ['Start with a blank document', 'Open the Welcome tour as a live example'].map(label => {
+        const doors = [...document.querySelectorAll('#io-card .tpl-pick')].filter(b => b.getAttribute('aria-label') === label);
+        const b = doors.length === 1 && doors[0].getBoundingClientRect();
+        return { label, found: doors.length, visible: !!b && b.top >= card.top && b.bottom <= bottom };
+      });
+    });
+    for (const d of r) {
+      assert.equal(d.found, 1, `${width}x${height}: exactly one "${d.label}" door`);
+      assert.ok(d.visible, `${width}x${height}: "${d.label}" is inside the card's visible box without scrolling`);
+    }
+    await ctx.close();
+  }
 });
 
 test('web images: protocol-relative, backslash and slashless spellings stay blocked until the opt-in (#1792)', { skip: skip() }, async () => {

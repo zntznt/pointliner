@@ -573,6 +573,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `arityPhrase` — #1169: name the function and a shape that works, in the #1159 house style ("name the fix, not
 - `unknownUnitPhrase` — A human phrase for a mathErrorReason code, so the math dialog, the check dialog,
 - `mathReasonPhrase`
+- `mathHabitPhrase` — #1872: the spreadsheet habits a numerate newcomer brings. Each fails evalMath with no reason of its
+- `mathUnknownName` — #1872: the first name in a formula that resolves to nothing, as typed, so a 'bad ref' cue can
 - `colIsNumeric` — Does EVERY non-empty cell in this column read as a number? The gate Sort gates its
 - `computeTable` — Apply TBLFM formulas to a table model, returning a new rows grid with every
 - `TBLFM_LINE_RE` — Split a table node's text into the grid portion and its trailing `#+TBLFM:` recipe.
@@ -2803,6 +2805,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `maybeNudgeSum` — Trigger 1: a numeric property just added to a point that has a sibling/child sharing it.
 - `maybeNudgeRoll` — Trigger 2: a #tag roster grew big enough to be a random-draw pool. Called after a
 - `maybeNudgeFirstPill` — Trigger 3: the first time a user's OWN typing turns {…} into a live pill, welcome it once.
+- `FIRST_PILL_CALC_TYPES` — #1871: the tip teaches the click the new pill really has. A random pill (pointRerollPlan's census,
+- `firstPillNudgeText`
 - `fieldNudgeKey` — Trigger 4: a point whose text ENDS in a bare `word: number` (e.g. "Design mockups cost: 120") is a
 - `maybeNudgeField`
 - `isLongDecimal` — A division renders at 8 significant figures by default (91.666667), which is unusable on a
