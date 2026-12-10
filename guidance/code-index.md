@@ -224,6 +224,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `actionRhsValue` — The right side of an action, as a number, rolling the GENERATIVE engine when it's there so
 - `actionNewValue` — The value an action pill writes: `current OP rhs`, with the right side resolved through
 - `formatStatValue` — A mutated stat should read cleanly: a whole result stays whole (14, not 14.0000000),
+- `formatStatLike` — #1789: a stat property's new value in the shape its old one was typed, the shapes readNumber reads
 
 ## depth nudges (#519): point-of-relevance discovery
 
@@ -1824,6 +1825,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `rollDiceTerm` — One roll of a single dice term → its total, or null if it doesn't parse.
 - `freezeDiceInExpr` — Substitute every dice term with its parenthesized rolled total; non-dice text (props, vars, sum(),
 - `diceMathRoll` — Freeze the dice in `expr` and evaluate it: a number, or null when it does not compute.
+- `evalMathLikePill` — #1790: a {= …} nested in a template evaluates the way the top-level pill does: rollups against the
 - `makeMathResult`
 
 ## uncertainty fields (B2)
@@ -2164,6 +2166,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `_wsIndexGen`
 - `_wsWriting`
 - `_wsWarned`
+- `_wsLostAnchor`
 - `_wsKnownModified`
 - `_wsKnownSize`
 - `_wsSelfWriting`
@@ -2197,6 +2200,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `reconcileAction` — Folder sync (Dropbox/iCloud/Drive on the workspace folder) can change a doc's
 - `bootPrefersFile` — #746 pure decision: at boot, is the on-disk file the authoritative copy (vs the local
 - `sameSavedOpml` — Pure: do two toOpml() outputs hold the same document? Ignores <dateModified>, stamped fresh on
+- `bootCopyDiverged` — Pure (#1785): did the file win over a copy of the SAME document that holds something the file
+- `reopenKnownFileMod` — Pure (#1786): the file mtime to compare against on reopen. A reconnect after lost access has the
 - `_wsTmpSeq` — Pure: the temp filename for an atomic write. We write here, then move() over the
 - `tmpWriteName`
 
@@ -2379,7 +2384,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `advanceClockAt`
 - `advanceClockOrdinal` — Advance the ORDINAL-th manual clock in node.text by dir. Shared by the pointer/keyboard
 - `clockAtOrdinal` — The {done,total} of the ORDINAL-th valid clock in text (manual or computed alike), or null.
-- `resolveStatTarget` — Where a stat NAME lives, so an action pill can write its new value back: a numeric property
+- `resolveStatTarget` — Where a stat NAME lives, so an action pill can write its new value back: the one the point READS.
 - `runActionPill` — Apply an action pill: read its {target OP rhs} from data-act-body, compute the new value in the
 - `openPropChip` — A property chip opens its editor: a date chip (due/start) → the Schedule
 - `revealCheckOffenders` — #1195: reveal the points a failing check flags. For a subtree-scoped check, zoom to the check's own
@@ -2391,6 +2396,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `newFootnote` — Create a footnote in the doc store and return its stable id (the key to put in a [^id] marker).
 - `migrateNodeFootnotes` — Lift a node's legacy per-node footnotes into the doc-level store, remapping [^key] -> [^id] in the
 - `migrateFootnotesToStore` — Walk `subtree` (INCLUDING its root) migrating every node's legacy footnotes into `store`. Used at
+- `carryFootnotes` — #1787: points that move between documents (Import points, a paste from another document) bring
 - `migrateDocFootnotes` — Doc-level load hook: lift every point's legacy per-node footnotes into the root store. Skips the
 - `footnoteOrder` — doc-cache: footnoteOrder — document-order footnote numbering. Walk points in render order; each
 - `footnoteReport` — Phase B: the Footnotes manager model (pure). Every store entry with its document-order number (null
