@@ -2732,6 +2732,9 @@
       "replace": "  stampNewPoints(pastedTops);   // #1614: every pasted line is a point the reader wrote, nested ones too\n  buildIndex(root, null);\n  pastedTops.forEach(promoteLoadedShorthand);",
       "kills": "a pasted point gets the same"
     },
+    {"id": "1796-undo-empty-silent", "suite": "unit", "why": "#1796: Ctrl+Z past the end of history did nothing and said nothing", "file": "index.html", "find": "  if (!undoStack.length) { flashHint('Nothing more to undo'); return; }", "replace": "  if (!undoStack.length) return;", "kills": "on an empty history say so"},
+    {"id": "1796-redo-empty-silent", "suite": "unit", "why": "#1796: Ctrl+Shift+Z past the end of the redo branch did nothing and said nothing", "file": "index.html", "find": "  if (!redoStack.length) { flashHint('Nothing more to redo'); return; }", "replace": "  if (!redoStack.length) return;", "kills": "on an empty history say so"},
+    {"id": "1796-snapshot-shares-nothing", "suite": "unit", "why": "#1796: each snapshot packed cold, so every entry cost the whole tree again", "file": "index.html", "find": "  const p = withFoldedActive(() => packTree(root, _undoPieces));", "replace": "  const p = withFoldedActive(() => packTree(root, null));", "kills": "ten structural steps at 50k points"},
     {
       "id": "undo-redo-orphans-clobber-the-edit",
       "suite": "unit",

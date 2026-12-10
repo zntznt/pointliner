@@ -2117,6 +2117,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 - `UNDO_MAX_ENTRIES` — Snapshots are stored as JSON strings, not live object graphs: a parsed
 - `UNDO_MAX_BYTES`
+- `packTree` — #1796: one whole-tree string per structural op let a single snapshot of a 50k-point doc fill the
+- `unpackTree`
+- `_undoPieces` — The last snapshot's pieces by id, so the next one can share them. Content-compared, never stale.
 - `snapshot`
 - `trimStack`
 - `SNAPSHOT_PRESERVE` — #1420: the fields an undo must NOT move. A snapshot is the whole root, so every document-level
