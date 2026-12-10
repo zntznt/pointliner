@@ -8171,9 +8171,13 @@ function safeUrl(u, allowDataImage) {
   if (/^data:/i.test(t) && !(allowDataImage && /^data:image\//i.test(t))) return '';
   return t;
 }
-// #1325: a REMOTE image reference (http/https) makes a network request when it renders — it leaks the
+// #1325: a REMOTE image reference makes a network request when it renders: it leaks the
 // reader's IP + activity to the host. Local/relative/data:/blob: references never touch the network.
-function isRemoteUrl(u) { return /^https?:\/\//i.test(String(u || '').trim()); }
+// #1792: decided on what the browser RESOLVES, not the spelling: after the URL parser drops controls and
+// spaces, a leading pair of / or \ is protocol-relative (a web host from a hosted copy), any scheme but
+// data/blob/file is remote even without slashes (https:host keeps the host from file://), and so is any
+// file: URL but file:///path or file:path (two or 4+ slashes name a host, a network share on Windows). A one-letter "scheme" is a drive letter, left local.
+function isRemoteUrl(u) { return /^(?:[\/\\]{2}|(?!(?:data|blob|file):)[a-z][a-z0-9+.-]+:|file:(?![\/\\]{3}[^\/\\]|[\/\\]?[^\/\\]))/i.test(String(u || '').replace(/[\u0000-\u0020]+/g, '')); }
 // #1327: does this reference clearly point at an image? A data:image, or a URL/path (has a scheme or a
 // slash — so a bare "cat.jpg" of prose is NOT hijacked) that ends in a known image extension, query/hash
 // tolerated. Used to turn a pasted or dropped image address into a rendered ![](…).
@@ -8199,7 +8203,7 @@ function imgSrcFromHtml(html) {
 function webImagesAllowed() { return !!(typeof root !== 'undefined' && root && root.allowWebImages); }
 // The host of a URL for the consent copy ("load pictures from example.com"); the bare string on a miss.
 // A regex, not new URL(), so it is pure (no realm dependency) and works identically under file://.
-function urlHost(u) { const m = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)/i.exec(String(u || '')); return m ? m[1] : String(u || ''); }
+function urlHost(u) { const m = /^(?:[a-z][a-z0-9+.-]*:)?[\/\\]*([^/\\?#]+)/i.exec(String(u || '')); return m ? m[1] : String(u || ''); }
 // #1325: the stand-in for a not-yet-allowed remote image. Clickable (and keyboard-operable) — it opens the
 // consent prompt for THIS document. `u` is already &<>-escaped by mdInline; escQ closes the attribute quote.
 function webImageBlockedHtml(u, alt) {
@@ -9230,6 +9234,12 @@ function versusVerdict(vs) {
   if (diff === 0) return { who: 'a tie', marginLabel: 'tie', leftWin: false, rightWin: false };
   return { who: (diff > 0 ? 'the left side' : 'the right side') + ' wins by ' + Math.abs(diff),
            marginLabel: 'won by ' + Math.abs(diff), leftWin, rightWin };
+}
+
+// #1798: the one line a contest reads as in text, frozen or nested in a rule ("8 vs 7 · beat by 1"). Pure.
+function versusText(vs) {
+  const verdict = versusVerdict(vs);
+  return `${vs.leftTotal} vs ${vs.rightTotal} · ${verdict ? verdict.marginLabel : ''}`.trim();
 }
 
 // Build a fresh roll record from raw user input; null if the formula is invalid.
@@ -18691,6 +18701,9 @@ function handleUrlAppend() {
   const full = buildSharePointText(params.get('append'), params.get('title'), params.get('url'));
   if (!full) return;
   const text = full.slice(0, URL_APPEND_MAX).replace(/[\uD800-\uDBFF]$/, '');   // never split a surrogate pair
+  // #1791: a capture is the user acting, so it ends the first-run Welcome chooser as any pick does. Left
+  // open, its #1192 gate keeps the captured point out of autosave while the toast says Captured.
+  if (_welcomeOpen) closeIo();
   const n = appendTextToInbox(text);   // never null for non-blank text (#559: top level is the zero-setup default)
   if (!n) return;
   render();
@@ -21609,6 +21622,13 @@ function builderOwnText(node) {
   const text = builderSpliceText(node), off = builderSpliceOffset(node, st.offset);
   return stripTriggerRun(text, off, (st.query || '').length).text;
 }
+// #1795: everything a point holds except its children, as one comparable string. exitEdit bumps the
+// generation only when this differs across the commit: typing already bumped it per keystroke, so a
+// point left unchanged is not an edit, and bumping anyway made every caret move to another point
+// rebuild every document cache (the unlinked-references walk among them). Pure.
+function ownStateSig(node) {
+  return JSON.stringify({ ...node, children: undefined });
+}
 function exitEdit(content, node) {
   // Record where the caret stood (unfolded coordinates) so a chrome excursion —
   // search / file menu / help — can restore it on Escape (armChromeReturn).
@@ -21621,6 +21641,7 @@ function exitEdit(content, node) {
     };
   }
   const prevText = content.dataset.prevText ?? '';
+  const sigBefore = ownStateSig(node);   // #1795: before the commit touches anything
   node.text = editableText(content);
   node.text = collapseTaskKeywordCollision(node.text);   // a retyped keyword replaces a task-marker continuation too (run first, see comment)
   node.text = collapseDoubledKeyword(node.text);   // #947: a retyped state keyword replaces the continuation's prefix, never stacks
@@ -21731,12 +21752,12 @@ function exitEdit(content, node) {
   const droppedHere = _suppressPruneOnFlush ? null : pruneArtifacts(node); // (skipped on a mid-insert flush — see _suppressPruneOnFlush)
   if (fnNodeId === node.id) updateFnPanel(node); // keep open panel in sync after a prune
   delete content.dataset.editing;
-  markDirty();
+  if (ownStateSig(node) !== sigBefore) markDirty();   // #1795: leaving an unchanged point is not an edit
   // #1357: this edit may have supplied a name that other points' braces were waiting on (a
   // property on this point, which its descendants inherit, or a doc variable). Gated on the NAMES
   // changing, so ordinary typing never pays for the sweep, and SCOPED to how far each kind of name
   // reaches: a doc variable document-wide, a property down its own subtree only. markDirty() above
-  // already bumped _varsVer, so collectVars() here is the post-edit map.
+  // already bumped _varsVer (or nothing changed), so collectVars() here is the post-edit map.
   const promotedPending =
       nameSetSignature(collectVars()) !== varsBefore ? retryPendingBraces(root)
     : nameSetSignature(nodePropVars(node)) !== propsBefore ? retryPendingBraces(node)
@@ -22722,7 +22743,7 @@ function copySelection() {
   const tops = getTopLevelSelected();
   if (!tops.length) return;
   const text = serializeNodesToText(tops);
-  nodeClipboard = { nodes: tops.map(n => structuredClone(n)), text };   // #1617: the text, so a paste can tell it is these points
+  nodeClipboard = { nodes: tops.map(n => structuredClone(n)), text, footnotes: root.footnotes };   // #1617: the text, so a paste can tell it is these points; #1787: the store the markers point at
   const count = tops.reduce((n, t) => n + countPoints(t), 0);
   // #1585: "Copied N points" only once the system clipboard has them. On a refused write the
   // points are still held for an in-app paste, and the failure says so.
@@ -22739,7 +22760,7 @@ function cutSelection() {
   const tops = getTopLevelSelected();
   if (!tops.length) return;
   const text = serializeNodesToText(tops);
-  nodeClipboard = { nodes: tops.map(n => structuredClone(n)), text };   // #1617: as copySelection
+  nodeClipboard = { nodes: tops.map(n => structuredClone(n)), text, footnotes: root.footnotes };   // #1617, #1787: as copySelection
   const count = tops.reduce((n, t) => n + countPoints(t), 0);
   const wrote = writeClipboard(text);                         // started inside the gesture
   deleteSelected('Cut');                                      // says "Cut N points. ⌘+Z to undo"
@@ -22843,6 +22864,11 @@ function pasteFromNodeClipboard(atId, from = 'row') {
   if (!plan) return;
   pushUndo();
   const newNodes = nodeClipboard.nodes.map(n => deepCloneNodeNewIds(n));
+  // #1787: copied in another document, so its notes come along (same store = same document, a no-op).
+  if (nodeClipboard.footnotes !== root.footnotes) {
+    if (!Array.isArray(root.footnotes)) root.footnotes = [];
+    carryFootnotes(newNodes, nodeClipboard.footnotes, root.footnotes, fnId);
+  }
   parent.children.splice(plan.index, plan.remove, ...newNodes).forEach(deregisterSubtree);
   buildIndex(root, null);
   markDirty();
@@ -27584,6 +27610,19 @@ function resolveBrace(body, ctx) {
   if (isQuotedLiteral(body)) {
     return expandTemplate(body.slice(1, -1), ctx);   // the inside, quotes stripped (nested {…} still interpolate)
   }
+  // #1798: classifyBraceBody's order. `=` is math before anything splits it ({= 1 | 2} is a broken sum,
+  // not a pick), and a declaration is top-level only: a config write has no meaning inside an expansion,
+  // so it reads as a visible marker instead of being shredded ({x := a | b}) or sniffed as {roll:}.
+  if (body[0] === '=') {
+    // inner braces first ({= {2d6} + 1}), then the same pipeline as the top-level pill (#1790)
+    const expr = body.includes('{') ? expandTemplate(body.slice(1), ctx) : body.slice(1);
+    const r = evalMathLikePill(expr, cookieNode || null, ctx.vars);
+    return r === null ? '?' : r;
+  }
+  if (parseVarDecl(body)) return `{${body}?}`;
+  // a bare contest reads as its frozen text: both totals and the verdict
+  const vsp = parseVersus(body);
+  if (vsp && versusValid(vsp.left, vsp.right, ctx.vars)) return versusText(rollVersus(vsp.left, vsp.right, ctx.vars));
   // {roll: <search-query>} — pick a random point matching the query, DOCUMENT-wide, exactly like
   // its siblings `{query:}` and `{count:}`. The generative reader of the LIVE outline: it rolls on
   // your actual points, not literal typed text. Keyword-sniffed first (before condParts) so a
@@ -27756,12 +27795,11 @@ function resolveBrace(body, ctx) {
   // could not read, instead of a silent coin flip between "COND: THEN" and "ELSE" (P1: one
   // meaning everywhere). Placed immediately before the alternation split, its only competitor.
   if (condAttempt(body)) return `{${splitCondTop(body, ':')[0].trim()}?}`;
+  // #1591/#1798: a keyword the arms above did not take (meter, prop, seq, rule, date, a family name, an
+  // action) is top-level only or an attempt, as classifyBraceBody says, so never a pick of its fragments
+  if (keywordCommitted(body) || familyNameAttempt(body) || dateDeclParts(body) || parseActionPill(body)) return `{${body}?}`;
   const alts = splitTopLevel(body, '|');
   if (alts.length > 1) return expandTemplate(pickWeightedAlt(alts.map(parseAlt), ctx.vars).template, ctx);
-  if (body[0] === '=') {
-    const r = evalMath(body.slice(1), ctx.vars);
-    return r === null ? '?' : formatMathResult(r);
-  }
   // {{a}d{b}} / {2d{sides}} — a die whose count/faces come from a {…}. Resolve the embedded braces to
   // numbers first (live vars / a calculation), THEN roll the resulting dice expression. Before the plain
   // dice arm, whose sniff cannot see through braces. Params re-resolve each roll (a live pool size).
@@ -27779,6 +27817,7 @@ function resolveBrace(body, ctx) {
     if (ctx.vars && Object.prototype.hasOwnProperty.call(ctx.vars, low)) return formatVarValue(ctx.vars[low]);
     return `{${body}?}`;
   }
+  if (templateParts(body, ctx.rules, ctx.vars)) return expandTemplate(body, ctx);   // #1798: {a|b}{c|d} glue template
   return body;
 }
 
@@ -29497,31 +29536,51 @@ function unlinkedNameRegex(target) {
   return new RegExp(`(?<![a-zA-Z0-9])(?:${alt})(?![a-zA-Z0-9])`, 'i');
 }
 
-function collectUnlinkedRefs(targetId, rootNode) {
-  if (rootNode === undefined) rootNode = root;
-  let target = null;
-  (function find(n) {
-    if (target) return;
-    if (n.id === targetId) { target = n; return; }
-    for (const c of n.children || []) find(c);
+// doc-cache: unlinkedMatchTexts: every point (root included, tree order) with its matchable text:
+// DISPLAYED text only, markdown stripped, pills/{…} resolved to their shown values, link + footnote
+// tokens removed, so syntax never trips a false ref and a name living only inside an existing link
+// doesn't count. Rendering it is the whole cost of the scan, and the row focus listener runs the scan
+// on every caret move (#1795), so it is built once per generation.
+const unlinkedMatchTexts = makeDocCache('unlinkedMatchTexts', (rootNode) => {
+  const out = [];
+  (function walk(n) {
+    out.push({ node: n, text: displayText(n, { forMatch: true }) });
+    for (const c of n.children || []) walk(c);
   })(rootNode);
+  return out;
+});
+
+function collectUnlinkedRefs(targetId, rootNode) {
+  const index = unlinkedMatchTexts(rootNode);
+  const target = (index.find(e => e.node.id === targetId) || {}).node;
   if (!target) return [];
   const re = unlinkedNameRegex(target);
   if (!re) return [];
   const linkers = new Set(collectLinks(rootNode).backlinks[targetId] || []);
   const out = [];
-  (function walk(n) {
-    if (n.id !== targetId && !linkers.has(n.id)) {
-      // match against DISPLAYED text only: markdown stripped, pills/{…} resolved to
-      // their shown values, link + footnote tokens removed — so syntax never trips a
-      // false ref and a name living only inside an existing link doesn't count.
-      if (re.test(displayText(n, { forMatch: true }))) {
-        out.push({ id: n.id, title: displayText(n) || '(untitled)' });  // row label: legible (links resolved)
-      }
-    }
-    for (const c of n.children || []) walk(c);
-  })(rootNode);
+  for (const { node: n, text } of index)
+    if (n.id !== targetId && !linkers.has(n.id) && re.test(text))
+      out.push({ id: n.id, title: displayText(n) || '(untitled)' });  // row label: legible (links resolved)
   return out;
+}
+
+// The foreign twin of unlinkedMatchTexts, memoized on the folder generation like wsDocVars (#1795):
+// a scan that runs on every caret move must not render every other document's points each time.
+// varMap:{}: a foreign-doc node must NOT resolve its pills against the LIVE doc's vars (varMapAt
+// reads the current doc); name-matching only needs the prose, so pass an empty map. No generation
+// (a hand-built index) means no memo.
+let _wsUnlinkedMemo = new WeakMap();   // doc-cache: wsUnlinkedTexts (foreign docRoot -> { gen, list }; see DOC_CACHES)
+regDocCache('wsUnlinkedTexts', { reset: () => { _wsUnlinkedMemo = new WeakMap(); } });
+function wsUnlinkedTexts(docRoot, gen) {
+  const hit = gen != null && _wsUnlinkedMemo.get(docRoot);
+  if (hit && hit.gen === gen) return hit.list;
+  const list = [];
+  (function walk(n) {
+    list.push({ node: n, text: displayText(n, { forMatch: true, varMap: {} }) });
+    for (const c of n.children || []) walk(c);
+  })(docRoot);
+  if (gen != null) _wsUnlinkedMemo.set(docRoot, { gen, list });
+  return list;
 }
 
 // Cross-document unlinked references (backlog #3, view-only): the same name-scan as collectUnlinkedRefs
@@ -29543,14 +29602,9 @@ function collectCrossUnlinkedRefs(target, ownDocId, wsIndex) {
   for (const [docId, docRoot] of wsIndex.roots) {
     if (docId === ownDocId) continue;                                  // same-doc is collectUnlinkedRefs' job
     const docName = (wsIndex.nameByDocId && wsIndex.nameByDocId.get(docId)) || null;
-    (function walk(n) {
-      // varMap:{} — a foreign-doc node must NOT resolve its pills against the LIVE doc's vars
-      // (varMapAt reads the current doc); name-matching only needs the prose, so pass an empty map.
-      if (!already.has(docId + '#' + n.id) && re.test(displayText(n, { forMatch: true, varMap: {} }))) {
+    for (const { node: n, text } of wsUnlinkedTexts(docRoot, wsIndex.gen))
+      if (!already.has(docId + '#' + n.id) && re.test(text))
         out.push({ docId, docName, nodeId: n.id, title: displayText(n, { varMap: {}, homeDocId: docId }) || '(untitled)' });   // #1528: its links belong to ITS doc, like its vars
-      }
-      for (const c of n.children || []) walk(c);
-    })(docRoot);
   }
   out.sort((a, b) => (a.docName || '').localeCompare(b.docName || '') || a.title.localeCompare(b.title));
   return out;
@@ -32043,6 +32097,14 @@ function freezeDiceInExpr(expr) {
 function diceMathRoll(expr, vars) {
   const v = evalMath(expandAggExpr(freezeDiceInExpr(expr), null), vars);
   return v !== null && Number.isFinite(v) ? v : null;
+}
+// #1790: a {= …} nested in a template evaluates the way the top-level pill does: rollups against the
+// host point, then (only when that fails) the dice frozen, in makeMathResult's order so simulate(N, 2d6, …)
+// keeps its dice argument. Returns the pill's display text, or null when it does not compute.
+function evalMathLikePill(expr, node, vars) {
+  let v = evalMath(expandAggExpr(expr, node, vars), vars);
+  if (v === null && mathHasDice(expr)) v = evalMath(expandAggExpr(freezeDiceInExpr(expr), node, vars), vars);
+  return v === null ? null : formatMathDisplay(v, expr);
 }
 function makeMathResult(expr, scope = null) {
   // A dice-bearing math expr that evalMath cannot parse ({= 1d6+2}) is a GENERATIVE math pill: freeze
@@ -37426,6 +37488,7 @@ let workspaceIndex = null; // CF-1: the in-memory cross-doc link/backlink index 
 let _wsIndexGen = 0;       // §5.1: the cross-doc generation — monotonic, bumped on every successful index (re)build; every cross-doc memo (wsDocVars, future folder reducers) keys on workspaceIndex.gen, the _varsVer twin for the folder.
 let _wsWriting = null;     // The file and promise of the current version check + atomic write + re-anchor.
 let _wsWarned = false;     // one lost-access warning per event — never re-nag per tick (reset on reconnect/disconnect/swap)
+let _wsLostAnchor = null;  // #1786: the anchor at the moment folder access was lost, read once by the reconnect
 let _wsKnownModified = 0;  // sync-safety: lastModified of the workspace file as we last READ or WROTE it. The pre-write staleness check compares disk vs this; anchored on every load (anchorWorkspaceFile) and after every successful write (post-write getFile().lastModified, NOT wall-clock, so our own writes never read as external).
 let _wsKnownSize = 0;      // sync-safety #840: byte size (File.size) captured with the SAME getFile() as _wsKnownModified, everywhere the anchor is set. The second fingerprint: an external write landing in the same mtime bucket (FAT/exFAT 2s granularity, second-truncating or mtime-preserving sync tools) is caught by its size differing. 0 = never anchored (size-unknown → mtime-only verdict).
 let _wsSelfWriting = false;// sync-safety: true across our own atomic write+move, so the FileSystemObserver / refocus detector ignores the change WE just made (else it'd flag our own save as external and loop).
@@ -37669,6 +37732,19 @@ function bootPrefersFile({ diskModified, knownFileMod, localSavedAt }) {
 function sameSavedOpml(a, b) {
   const body = s => String(s).replace(/<dateModified>[^<]*<\/dateModified>/, '');
   return body(a) === body(b);
+}
+// Pure (#1785): did the file win over a copy of the SAME document that holds something the file
+// lacks? The browser slot records the mtime from BEFORE the folder write it triggered, so after any
+// edit the file reads as newer at boot; only different content is a real divergence worth a restore
+// point and an "updated elsewhere" notice.
+function bootCopyDiverged({ knownFileMod, localId, fileId, localOpml, fileOpml }) {
+  return Number(knownFileMod) > 0 && !!localId && localId === fileId && !sameSavedOpml(localOpml, fileOpml);
+}
+// Pure (#1786): the file mtime to compare against on reopen. A reconnect after lost access has the
+// anchor this session last wrote, newer than a browser slot that may have stopped updating (a doc
+// past the localStorage ceiling); it applies only to the same file and document it was taken from.
+function reopenKnownFileMod({ lost, name, docId, slotMod }) {
+  return lost && lost.mod > 0 && lost.name === name && lost.docId && lost.docId === docId ? lost.mod : slotMod;
 }
 
 // Pure: the temp filename for an atomic write. We write here, then move() over the
@@ -38086,7 +38162,8 @@ async function reopenWorkspaceDoc(dir, name) {
   // cross-device clock skew can invert that into keeping a stale local copy over a newer file.
   // Fall back to the legacy wall-clock compare only when no mtime was recorded (a pre-#746
   // autosave, or a doc that never had a folder file), so upgrading never demotes a newer edit.
-  const knownFileMod = lastAutosaveFileModified();
+  const lost = _wsLostAnchor; _wsLostAnchor = null;
+  const knownFileMod = reopenKnownFileMod({ lost, name, docId: root && root.docId, slotMod: lastAutosaveFileModified() });
   const fileIsAuthoritative = bootPrefersFile({ diskModified: file.lastModified, knownFileMod, localSavedAt: lastAutosaveSavedAt() });
   let localPayload = null; try { localPayload = localStorage.getItem(AUTOSAVE_KEY); } catch (_) {}
   const localId = root?.docId || null;   // the in-memory doc's identity, captured before any adopt
@@ -38128,10 +38205,14 @@ async function reopenWorkspaceDoc(dir, name) {
     // #845: the losing copy ALWAYS gets a flash — a failed stash (localStorage full, the likeliest
     // case on a large doc) is exactly when silence would hide an unrecoverable loss, so the
     // failure variant says so honestly instead of gating the whole hint on success.
-    const sameDocDiverged = knownFileMod > 0 && localId && fileRoot.docId && localId === fileRoot.docId;
+    // #1786: stash the copy in memory, not the slot: past the localStorage ceiling the slot stopped
+    // updating, and on a reconnect the edits made while the folder was unreachable live only here.
+    const livePayload = capturePayloadOf(root);
+    const sameDocDiverged = bootCopyDiverged({ knownFileMod, localId, fileId: fileRoot.docId,
+      localOpml: root ? withFoldedActive(() => toOpml(root)) : '', fileOpml: toOpml(fileRoot) });
     adoptDoc(fileRoot, { fileName: name, fileHandle: fh, workspaceFile: fh, restoreFocusId: restoreFocusId && fileRoot.docId && restoreFocusId.docId === fileRoot.docId ? restoreFocusId.focusedId : null });
     if (sameDocDiverged) {
-      const stashed = await stashPayloadAsPrev(localPayload, localId);
+      const stashed = await stashPayloadAsPrev(livePayload || localPayload, localId);
       flashHint(stashed
         ? '“' + displayName(name) + '” was updated elsewhere, so the disk version was loaded. Your local copy: File menu, Restore earlier version.'
         : '“' + displayName(name) + '” was updated elsewhere, so the disk version was loaded. Your local copy could not be kept as a restore point; storage may be full.');
@@ -38539,6 +38620,7 @@ async function disconnectWorkspace() {
 // and warn once. Called from both the auto-write path and the manual Save path so they
 // behave identically on access loss.
 function degradeWorkspace(msg) {
+  if (workspaceFile) _wsLostAnchor = { name: fileName, docId: root && root.docId, mod: _wsKnownModified };   // #1786: stopWorkspaceWatch zeroes it; reconnect needs it
   if (fileHandle === workspaceFile) fileHandle = null;   // Save must not retry an unreadable folder target as an unchecked standalone write.
   workspaceFile = null; workspaceIndex = null;   // CF-1: lost folder access -> drop the cross-doc index
   stopWorkspaceWatch();                          // sync-safety: nothing to watch once degraded
@@ -39086,8 +39168,7 @@ function frozenTokenText(type, key, node, varMap, rootNode = root, proseExport =
   // writes this string into the live document.
 
   if (rec.versus) {
-    const v = rec.versus, verdict = versusVerdict(v);
-    const body = `${v.leftTotal} vs ${v.rightTotal} · ${verdict ? verdict.marginLabel : ''}`.trim();
+    const body = versusText(rec.versus);
     return (rec.name && !prose) ? `${rec.name} = ${body}` : body;
   }
   // #1657: positional, as the pill. A reference reads the vars at its token; a declaration reads its point's map
@@ -40928,6 +41009,24 @@ function migrateFootnotesToStore(subtree, store) {
     migrateNodeFootnotes(node, store, fnId);
     for (const c of (node.children || [])) walk(c);
   })(subtree);
+}
+
+// #1787: points that move between documents (Import points, a paste from another document) bring
+// the store entries their [^id] markers point at. `from` is the store they left. An id `store`
+// lacks joins with its text; one it holds with the same text is the same note; one it holds with
+// other text is a different note, so it re-mints and the markers follow, never re-pointing either.
+function carryFootnotes(subtrees, from, store, mint) {
+  const src = new Map((from || []).map(f => [f.id, String(f.text || '')]));
+  const remap = new Map();
+  const each = fn => subtrees.forEach(function walk(n) { fn(n); (n.children || []).forEach(walk); });
+  each(n => getFnRefs(n.text).forEach(id => {
+    if (!src.has(id) || remap.has(id)) return;
+    const text = src.get(id), have = store.find(f => f.id === id);
+    const nid = !have || String(have.text || '') === text ? id : mint();
+    if (!have || nid !== id) store.push({ id: nid, text });
+    remap.set(id, nid);
+  }));
+  each(n => { for (const [id, nid] of remap) if (id !== nid) n.text = String(n.text).split(`[^${id}]`).join(`[^${nid}]`); });
 }
 
 // Doc-level load hook: lift every point's legacy per-node footnotes into the root store. Skips the
@@ -48241,6 +48340,9 @@ document.addEventListener('keydown', e => {
     // an open-flag -- is the right test there.
     const a = document.activeElement;
     if (!a || a === document.body) return true;              // the row-cursor state
+    // An interactive grid (a base, a Table view, a calendar) is an island INSIDE #outline: its cells
+    // own their arrows and Backspace, so the row cursor must not move or select behind them. (#1793)
+    if (a.closest('[role=grid]')) return false;
     return !!a.closest('#outline, #node-sel-bar');           // the outline and its own selection chrome
   };
   // Backspace deletes the selection too — on Mac the only "delete" key IS Backspace
@@ -50023,7 +50125,7 @@ function maybeShowFirstRun() {
 // root. `opts.announce` surfaces a malformed/empty message — ON for user input (Import), OFF for the
 // trusted embedded starters (a bad embedded starter must no-op silently, never toast).
 function appendOpmlSubtrees(opml, label, opts = {}) {
-  let tops;
+  let tops, srcFootnotes = [];
   if (opts.trees) {
     // Pre-parsed point trees (a Markdown import), skipping the OPML round-trip so legacy
     // per-node footnotes survive to be lifted below (toOpml does not emit them). (#1265)
@@ -50033,6 +50135,7 @@ function appendOpmlSubtrees(opml, label, opts = {}) {
     try { parsed = fromOpml(opml); }
     catch (_) { if (opts.announce) flashError('That does not look like a Pointliner .opml file.'); return false; }
     tops = (parsed && parsed.children) || [];
+    srcFootnotes = (parsed && parsed.footnotes) || [];   // #1787: the file's head store
   }
   const pick = opts.all ? tops : tops.slice(0, 1);
   if (!pick.length) { if (opts.announce) flashHint('No points found to import.'); return false; }
@@ -50058,6 +50161,7 @@ function appendOpmlSubtrees(opml, label, opts = {}) {
   // footnote set (and never collide with an existing [^1]).
   if (!Array.isArray(root.footnotes)) root.footnotes = [];
   for (const cl of clones) migrateFootnotesToStore(cl, root.footnotes);
+  carryFootnotes(clones, srcFootnotes, root.footnotes, fnId);   // #1787
   buildIndex(root, null);
   markDirty();
   render();
@@ -50512,9 +50616,12 @@ if (hasWorkspace) (async function reopenStoredWorkspace() {
       // path here (#729/#845). Capture BEFORE the adopt; stash AFTER, rekeyed to the doc now on screen
       // so File → Restore earlier version surfaces it (the newFile/reopenWorkspaceDoc unknownIdentity
       // precedent). docIsBlank, not `dirty`: a pristine first-run canvas has nothing to lose.
-      const firstRunTyped = !docIsBlank(root) ? capturePayloadOf(root) : null;
+      // #1785: only a first-run canvas holds "text you just started"; a returning user's restored
+      // document is the folder doc itself, which reopenWorkspaceDoc already reconciled.
+      const typedId = root && root.docId;
+      const firstRunTyped = !_restoredFromAutosave && !docIsBlank(root) ? capturePayloadOf(root) : null;
       workspaceDir = dir; await reopenWorkspaceDoc(dir, name);
-      if (firstRunTyped) {
+      if (firstRunTyped && typedId !== root.docId) {
         const rekeyed = rekeyPayloadDocId(firstRunTyped, root.docId);   // root.docId is now the folder doc's
         const stashed = rekeyed && await stashPayloadAsPrev(rekeyed, root.docId);
         flashHint(stashed

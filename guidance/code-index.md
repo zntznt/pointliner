@@ -447,7 +447,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `stripTriggerRun`
 - `editableTextBlocks` — Block-aware serialization for the table "✏ markdown" editor. That editor is a plain
 - `safeUrl` — reject URLs that could execute script; allow data:image only for <img>
-- `isRemoteUrl` — #1325: a REMOTE image reference (http/https) makes a network request when it renders — it leaks the
+- `isRemoteUrl` — #1325: a REMOTE image reference makes a network request when it renders: it leaks the
 - `isImageUrl` — #1327: does this reference clearly point at an image? A data:image, or a URL/path (has a scheme or a
 - `imgSrcFromHtml` — #1327: the src (+ alt) of a clipboard/drag "copy image" payload — text/html that LEADS with an <img>.
 - `webImagesAllowed` — Whether THIS document has opted in to loading web images (default off — the zero-network promise). A
@@ -519,6 +519,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `rollVersus` — Roll one contest: resolve each side (a roll collapses to a pip sum or success count; a fixed side is
 - `versusPov` — G7: which side of a one-fixed contest is the READER's: the fixed side, when it is a bare name of
 - `versusVerdict` — #1243/#1571: the verdict a contest reads out, from its stored record alone. Pure -- no DOM, no
+- `versusText` — #1798: the one line a contest reads as in text, frozen or nested in a rule ("8 vs 7 · beat by 1"). Pure.
 - `makeDiceRoll` — Build a fresh roll record from raw user input; null if the formula is invalid.
 - `diceBreakdownHTML` — Inline HTML for the formula breakdown — handles exploding, keep/drop, Fate, and
 - `diceTotalStr` — Displayed total for a dice record — success pools show "N succ", Fate shows a
@@ -1245,6 +1246,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `_pendingFullRender` — Set when a STRUCTURAL change happens mid-edit (e.g. link-and-create adds a new
 - `_editStampCarry` — #1596: the text a point's edit is judged against once the command browser has taken focus from it
 - `builderOwnText` — #1596: the point's text without the trigger run the open command browser holds, or null when the
+- `ownStateSig` — #1795: everything a point holds except its children, as one comparable string. exitEdit bumps the
 - `exitEdit`
 - `isComputedNode` — #801 (UXP-194): repaint visible points whose DISPLAY depends on
 - `repaintComputedDependents`
@@ -1689,7 +1691,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `UNLINKED_MIN_LEN` — Minimum title length for unlinked-reference matching (1-2 char titles would match too broadly).
 - `matchableNodeNames` — Pure: list points that mention any of targetId's names (canonical title OR an
 - `unlinkedNameRegex` — The shared name-matcher behind BOTH the same-doc and cross-doc unlinked-reference scans: build a
+- `unlinkedMatchTexts` — doc-cache: unlinkedMatchTexts: every point (root included, tree order) with its matchable text:
 - `collectUnlinkedRefs`
+- `_wsUnlinkedMemo` — The foreign twin of unlinkedMatchTexts, memoized on the folder generation like wsDocVars (#1795):
+- `wsUnlinkedTexts`
 - `collectCrossUnlinkedRefs` — Cross-document unlinked references (backlog #3, view-only): the same name-scan as collectUnlinkedRefs
 - `linkifyMention` — Pure: replace the first outside-token occurrence of title in text with [[#targetId|]].
 - `grammarKey`
@@ -1825,6 +1830,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `rollDiceTerm` — One roll of a single dice term → its total, or null if it doesn't parse.
 - `freezeDiceInExpr` — Substitute every dice term with its parenthesized rolled total; non-dice text (props, vars, sum(),
 - `diceMathRoll` — Freeze the dice in `expr` and evaluate it: a number, or null when it does not compute.
+- `evalMathLikePill` — #1790: a {= …} nested in a template evaluates the way the top-level pill does: rollups against the
 - `makeMathResult`
 
 ## uncertainty fields (B2)
@@ -2168,6 +2174,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `_wsIndexGen`
 - `_wsWriting`
 - `_wsWarned`
+- `_wsLostAnchor`
 - `_wsKnownModified`
 - `_wsKnownSize`
 - `_wsSelfWriting`
@@ -2201,6 +2208,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `reconcileAction` — Folder sync (Dropbox/iCloud/Drive on the workspace folder) can change a doc's
 - `bootPrefersFile` — #746 pure decision: at boot, is the on-disk file the authoritative copy (vs the local
 - `sameSavedOpml` — Pure: do two toOpml() outputs hold the same document? Ignores <dateModified>, stamped fresh on
+- `bootCopyDiverged` — Pure (#1785): did the file win over a copy of the SAME document that holds something the file
+- `reopenKnownFileMod` — Pure (#1786): the file mtime to compare against on reopen. A reconnect after lost access has the
 - `_wsTmpSeq` — Pure: the temp filename for an atomic write. We write here, then move() over the
 - `tmpWriteName`
 
@@ -2395,6 +2404,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `newFootnote` — Create a footnote in the doc store and return its stable id (the key to put in a [^id] marker).
 - `migrateNodeFootnotes` — Lift a node's legacy per-node footnotes into the doc-level store, remapping [^key] -> [^id] in the
 - `migrateFootnotesToStore` — Walk `subtree` (INCLUDING its root) migrating every node's legacy footnotes into `store`. Used at
+- `carryFootnotes` — #1787: points that move between documents (Import points, a paste from another document) bring
 - `migrateDocFootnotes` — Doc-level load hook: lift every point's legacy per-node footnotes into the root store. Skips the
 - `footnoteOrder` — doc-cache: footnoteOrder — document-order footnote numbering. Walk points in render order; each
 - `footnoteReport` — Phase B: the Footnotes manager model (pure). Every store entry with its document-order number (null

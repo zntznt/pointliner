@@ -167,7 +167,7 @@ export function loadCores() {
   }
 
   const need = [
-    'parseDice', 'rollParsed', 'mathHasDice', 'freezeDiceInExpr', 'rollDiceTerm', 'diceMathRoll', 'diceShaped',
+    'parseDice', 'rollParsed', 'mathHasDice', 'freezeDiceInExpr', 'rollDiceTerm', 'diceMathRoll', 'evalMathLikePill', 'diceShaped',
     'parseVersus', 'versusKind', 'rollVersus', 'versusSide', 'versusSideKind', 'versusValid', 'rollPickRecord', 'versusVerdict', 'versusPov',   // #1243 opposed/margin rolls (contest cores; sides may be a roll, a constant, or a variable)
     'pointRerollPlan',      // G4: the random pills of one point, in reading order, for Re-roll this point
     'roundHalfAway',        // #1741: round/roundto use the spreadsheet's half-away-from-zero rule
@@ -226,7 +226,7 @@ export function loadCores() {
     'recipeToNodes', 'recipeSelRange',   // #1267: snippet/pattern palette (PATTERN_RECIPES data is parsed from _src in the pins); where a recipe's first value sits
     'relTimeShort', 'saveStatusLabel',   // #1268: single-file reassurance (save-status chip)
     'fnIsWritten', 'getFnRefs', 'stripUnwrittenFnRefs', 'countUnwrittenFnRefs',   // UXP-237: unwritten footnotes leave the exports
-    'footnoteOrder', 'migrateNodeFootnotes', 'migrateFootnotesToStore', 'renumberFnMarkers', 'fnId',   // Phase A: doc-level footnote store (numbering, migration, export renumber)
+    'footnoteOrder', 'migrateNodeFootnotes', 'migrateFootnotesToStore', 'carryFootnotes', 'renumberFnMarkers', 'fnId',   // Phase A: doc-level footnote store (numbering, migration, export renumber)
     'footnoteReport',   // Phase B: the Footnotes manager model (numbered rows + orphans)
     // #1111: markdown keeps the link layer; plain text cannot, so it reports. `exportedNote` is the
     // UXP-237 message builder, which was never added here — so the sentence CI shows a user has
@@ -282,7 +282,7 @@ export function loadCores() {
     'isEmptyPoint', 'pointHasOwnContent',       // #1580: the one "is this point a placeholder" predicate
     'provisionalToDrop', 'zoomCleanupFromStored', 'zoomCleanupCopy',   // #1613: which zoom point goes on zoom out, the stored setting, and its words
     'reconcileAction', 'bootPrefersFile', 'tmpWriteName', 'treeDepthExceeds',   // sync-safety + WAVE-3 ingestion depth clamp
-    'writeOutcome', 'sameSavedOpml',            // a write that awaited across an edit or a swap; a kept boot copy the file lacks
+    'writeOutcome', 'sameSavedOpml', 'bootCopyDiverged', 'reopenKnownFileMod',            // a write that awaited across an edit or a swap; a kept boot copy the file lacks
     'unmarkedFilesNote',                        // #845: no-docId files skipped by the folder scan, surfaced in the broken-links report
     'displayName', 'toFileName',                // file-name display/normalize
 
@@ -380,6 +380,7 @@ export function loadCores() {
     'resolveScopeDepth','collectScoped',
     'evalCheck','nodePropVars','resolveNodeScope','checkExprOf','hasVisibleProps','buildIndex','indexTree','packTree','unpackTree','ancestorsOf',
     'nowStamp','parseStamp','timestampOf','stampEdit','formatStampDisplay',
+    'ownStateSig',        // #1795: exitEdit bumps the generation only when the point's own state changed
     'editStampVerdict',   // #1596: the stamp is judged over the whole edit, and the command browser's trigger is not part of it
     'stampNewPoints',     // #1614: the points a paste, a drop or a recipe writes are stamped as typing them would be
     'rngFromSeed','parseUncertain','sampleUncertain','distSummary','sparkline','formatDist',
