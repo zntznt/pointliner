@@ -1178,6 +1178,8 @@ test('#1798 census: every brace kind means the same thing nested in a rule as at
     assert.notEqual(c.classifyBraceBody(b, rules, vars), 'literal', `{${b}} is a pill or an attempt at the top level`);
     assert.deepEqual(nested(b), [b[0] === '=' ? '[?]' : `[{${b}?}]`], `{${b}} nested is one visible marker, never a fragment`);
   }
+  // #1865: a dice-shaped roll that cannot be read is a marker nested, as a bare unknown name is, never its own text
+  for (const b of ['1d20+str', '1d0', '0d6', '1000d6', '1d6r6']) assert.deepEqual(nested(b), [`[{${b}?}]`], `{${b}} nested`);
   // the contest reads nested exactly as its frozen text does: both totals and the verdict
   c.seedSequence([0]);
   try { assert.equal(c.runGrammar('origin: {2d6 vs 7}', 'origin', {}, {}), '2 vs 7 · short by 5'); } finally { c.resetRandom(); }
@@ -4009,6 +4011,16 @@ test('G5 face(c, n) in math: reads the lane; a bad call stays #ERR and says why'
   assert.equal(c.varRollFaces(vars, 'cost'), null);
   assert.equal(c.varLaneRec({ kind: 'pick', rolled: '9' }), undefined, 'a pick without dice rides resolved alone');
   assert.equal(c.varLaneRec({ kind: 'pick', faces: 'x' }), undefined);
+  // #1779: the pill of a captured roll shows the faces face() reads, and says them
+  assert.deepEqual([...c.capturedRollFaces({ kind: 'pick', rolled: '4', faces: [1, 3] })], [1, 3]);
+  assert.equal(c.capturedRollFaces({ kind: 'pick', rolled: '14', faces: [14] }), null, 'one die: its face is the total');
+  assert.equal(c.capturedRollFaces({ kind: 'pick', rolled: 'x' }), null, 'a pick that is not a roll');
+  assert.equal(c.capturedRollFaces({ kind: 'pick', faces: [1, '<b>'] }), null, 'a hand-edited face is no die');
+  const pill = c.renderVarPill('k1', { key: 'k1', name: 'fate', kind: 'pick', expr: '2d10', rolled: '4', faces: [1, 3] });
+  assert.ok(pill.includes('<span class="var-val"><span class="dice-rolls"><span class="dice-roll-v">1</span><span class="dice-roll-v">3</span></span> = 4</span>'), 'shows the faces then the total');
+  assert.ok(pill.includes('aria-label="Random variable fate = 4, dice 1, 3. Click to re-roll"'), 'and says them');
+  const one = c.renderVarPill('k2', { key: 'k2', name: 'r', kind: 'pick', expr: '1d20', rolled: '14', faces: [14] });
+  assert.ok(one.includes('<span class="var-val">14</span>') && !one.includes('dice-rolls'), 'one die shows its total alone');
   for (const w of ['face-range', 'face-not-roll']) {
     const p = c.mathReasonPhrase(w, 'face(c, 3)');
     assert.ok(p.includes('face(c, 1)') && !p.includes('\u2014'), `${w}: teaches the shape, no em dash`);
@@ -5892,6 +5904,23 @@ test('collectVars — explicit root bypasses the cache (distinct roots, distinct
   assert.equal(c.collectVars(mkVarRoot([['n', 'n', '20']])).n, 20);
 });
 
+test('#1870 collectVars: a self-looping redeclaration keeps the last valid value document-wide', () => {
+  assert.equal(c.collectVars(mkVarRoot([['a', 'hp', '10'], ['b', 'hp', 'hp - 1']])).hp, 10, '{hp := hp - 1} does not erase {hp := 10}');
+  assert.equal(c.collectVars(mkVarRoot([['a', 'hp', '10'], ['b', 'hp', 'hp - 1'], ['c', 'hp', 'hp * 2']])).hp, 10, 'past a run of loops');
+  assert.equal(c.collectVars(mkVarRoot([['a', 'hp', '10'], ['b', 'hp', 'hp - 1'], ['c', 'hp', '4']])).hp, 4, 'a later valid one still wins');
+  assert.equal(c.collectVars(mkVarRoot([['a', 'hp', '10'], ['b', 'hp', 'hp - 1'], ['d', 'x', 'hp + 1']])).x, 11, 'a reader follows the kept value');
+  const mutual = c.collectVars(mkVarRoot([['a', 'a', 'b'], ['b', 'b', 'a']]));
+  assert.ok(!('a' in mutual) && !('b' in mutual), 'a loop with no valid declaration still has no value');
+  assert.equal(c.collectVars(mkVarRoot([['b', 'hp', 'hp - 1']])).hp, undefined, 'a lone loop has nothing to fall back to');
+  // the marker: only the declaration that reads the loop wears it
+  const cyc = new Set(['hp']);
+  assert.equal(c.declInCycle('hp', '10', cyc), false, 'the earlier valid {hp := 10} keeps its value');
+  assert.equal(c.declInCycle('HP', 'hp - 1', cyc), true, 'the looping one is flagged');
+  assert.equal(c.declInCycle('a', 'b', new Set(['a', 'b'])), true, 'a mutual loop flags each member');
+  assert.equal(c.declInCycle('x', 'hp + 1', cyc), false, 'a reader of a loop is not in it');
+  assert.match(fnBody(_src, 'renderVarPill'), /const cyclic\s*= declInCycle\(v\.name, v\.expr, _varCycles\);/, 'the pill asks per declaration, not per name');
+});
+
 test('collectVars — an explicit-root (foreign-doc) call never clobbers the live display globals (#754)', () => {
   // The live doc's resolved var state lives in module globals (_varActiveExprs/_varCycles),
   // read by the var panel + pill markers and only refreshed on the cached no-arg path. A
@@ -7294,6 +7323,10 @@ test('sampleUncertain — 5 to 10 lands its 90% CI at the bounds', () => {
   assert.ok(s.p50 > 5 && s.p50 < 10, 'median inside the CI');
 });
 
+test('#1869 sampleUncertain: a reversed range {10 to 5} is the same curve as {5 to 10}', () => {
+  assert.deepEqual(c.sampleUncertain('10 to 5', 500, 31), c.sampleUncertain('5 to 10', 500, 31), 'not a normal one way and a lognormal the other');
+});
+
 test('sampleUncertain — deterministic given (expr, seed); reseed shifts it', () => {
   const a = c.sampleUncertain('5 to 10', 1000, 777);
   const b = c.sampleUncertain('5 to 10', 1000, 777);
@@ -7395,6 +7428,9 @@ test('#1298 hypergeomAtLeast: exact odds of AT LEAST k successes drawn without r
   assert.ok(Math.abs(H(4, 2, 2, 1) - 500 / 6) < 1e-6, 'P(>=1) = 5/6 as a percentage');
   assert.ok(Math.abs(H(4, 2, 2, 2) - 100 / 6) < 1e-6, 'P(>=2) = 1/6 as a percentage');
   assert.equal(H(4, 2, 2, 0), 100, 'at least zero is certain');
+  // #1869: certain without being 0 (60 cards, 24 hits, draw 10: at least 0, or at least 1 of 40 misses)
+  assert.equal(H(60, 24, 10, 0), 100, 'a certain event is exactly 100, so floor() and >= 100 agree with the display');
+  assert.equal(H(10, 8, 5, 3), 100, 'drawing 5 from 10 with 8 hits always lands at least 3');
   assert.equal(H(4, 2, 2, 3), 0, 'at least more than you can draw is impossible');
   // Overflow-safe on a real deck size (log space), and monotone decreasing in the threshold.
   const a = H(60, 24, 10, 3), b = H(60, 24, 10, 4);
@@ -18465,6 +18501,21 @@ test('action: the amount ROLLS the generative engine — {hp -= 1d6} lands in ra
   const pick = new Set();
   for (let i = 0; i < 20; i++) pick.add(c.actionNewValue({ target: 'hp', op: '-=', rhs: '{2|4|6}' }, n, scope));
   assert.ok([...pick].every(v => [94, 96, 98].includes(v)), 'a braced {2|4|6} draws one listed amount');
+});
+test('#1862 action: dice arithmetic in the amount rolls, and a hyphenated stat is read by key', () => {
+  const n = c.mkNode('Goblin');
+  const seen = new Set();
+  for (let i = 0; i < 40; i++) {
+    const v = c.actionRhsValue('2d6*2', n, { hp: 30 });
+    assert.ok(Number.isInteger(v) && v >= 4 && v <= 24 && v % 2 === 0, `2d6*2 rolls as {= 2d6*2} does, got ${v}`);
+    seen.add(v);
+  }
+  assert.ok(seen.size > 1, 'a fresh roll per click');
+  const scope = { 'hit-points': 10, hp: 20 };
+  assert.equal(c.actionNewValue(c.parseActionPill('hit-points -= 1'), n, scope), 9, 'not evalMath("hit-points"), a subtraction');
+  assert.equal(c.actionNewValue(c.parseActionPill('hit-points *= 3'), n, scope), 30);
+  assert.equal(c.actionNewValue({ target: 'HP', op: '+=', rhs: '1' }, n, scope), 21, 'the key is read case-blind, like a property');
+  assert.equal(c.actionNewValue({ target: 'mana', op: '-=', rhs: '1' }, n, scope), null, 'still null for a missing stat');
 });
 test('action: formatStatValue — a whole result stays whole, float dust collapses', () => {
   assert.equal(c.formatStatValue(15), '15');
@@ -39903,6 +39954,11 @@ test('#983 formatMathResult is UNCHANGED — the default the convert rounding mu
   assert.equal(c.formatMathResult(160934.4), '160934.4');
   assert.equal(c.formatMathResult(1), '1');
   assert.equal(c.formatMathResult(123456789012), '123456789012', 'the big-integer guard still holds');
+  // #1869: exact to 2^53, then 15 s.f., never 8 s.f. digits that look exact and are invented
+  assert.equal(c.formatMathResult(Number.MAX_SAFE_INTEGER), '9007199254740991');
+  assert.equal(c.formatMathResult(1e15 + 1), '1000000000000001');
+  assert.equal(c.formatMathResult(2 ** 60), '1152921504606850000');
+  assert.equal(c.formatNumDisplay(2 ** 60), '1,152,921,504,606,850,000');
   assert.equal(c.formatMathResult(c.evalMath('sin(pi)')), '0', 'and the near-zero snap, now made in evalMath (#1694)');
   // Side by side, so the change is legible as exactly one thing: display rounds, persistence does not.
   for (const [n, lossless, shown] of [
@@ -40962,6 +41018,11 @@ test('G3 rangeTableParts reads a printed range table, and names the bad line', (
   // Not a range table: the dialog reads it as rules, exactly as before.
   for (const t of ['', 'loot: sword | shield 2', 'origin: a {m}\nm: goblin | orc', 'loot: a | b\n1-3 c', 'Goblins\nWolves'])
     assert.equal(c.rangeTableParts(t), null, `${JSON.stringify(t)} is not a printed table`);
+  // #1775: a title then one name per line (a class list) is a table of equal odds, a die per entry
+  assert.deepEqual(host(c.rangeTableParts('kids\nAva\nBen\nChloe')), { name: 'kids', die: 'd3', def: 'kids: Ava | Ben | Chloe' });
+  assert.deepEqual(host(c.rangeTableParts('Reading groups:\n  Ava\n\nBen Ortiz\n')), { name: 'reading_groups', die: 'd2', def: 'reading_groups: Ava | Ben Ortiz' });
+  for (const t of ['origin: a {m}\nm: goblin\nn: orc', 'title\nloot: a | b\nc', 'a | b\nc\nd'])
+    assert.equal(c.rangeTableParts(t), null, `${JSON.stringify(t)} has a rule line, so it reads as grammar`);
   // Every failure names the line at fault and says what to do (P4).
   const BAD = [
     ['01-14 a\n16-30 b\n31-00 c', /^Nothing covers 15: line 1 \(“01-14 a”\) ends at 14 and line 2 \(“16-30 b”\) starts at 16\.$/],
@@ -40988,6 +41049,9 @@ test('G3 the Roll table dialog reads a pasted table through rangeTableParts', ()
   assert.match(g, /const roll = build\(v\);/, 'submit builds through the same path');
   assert.match(g, /if \(rt\?\.error\) return `<span class="io-preview-bad">\$\{escHtml\(rt\.error\)\}<\/span>`/, 'the preview shows the teaching message');
   assert.match(g, /Or paste a printed table/, 'the dialog says it takes one (P2)');
+  assert.match(g, /\$\{tableFlavor \? TABLE_SHAPE_HINT : 'Invalid grammar'\}/, '#1775: the table door names the shapes it reads');
+  const hint = between(_src, 'const TABLE_SHAPE_HINT = ', ';\n');
+  assert.ok(!/\u2014/.test(hint) && /name: a \| b \| c/.test(hint) && /01-15 Goblins/.test(hint), 'it names both shapes, no em dash');
   const entry = between(nonEmpty(between(_src, 'const GUIDE = [', '// GUIDE-END'), 'the GUIDE source block'), "{ id:'range-table'", '] },');
   assert.match(entry, /01-15 Goblins/, 'the guide teaches the pasted form');
 });

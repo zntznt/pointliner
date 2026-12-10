@@ -423,6 +423,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `renderPosVarMaps`
 - `VAR_DISTS_KEY` — #952: THE DISTRIBUTION LANE. A variable may hold an uncertain quantity ({cost := 100 to 200}),
 - `varDistsOf`
+- `declInCycle` — #1870: is THIS declaration in a loop? Only when its own expression reads a looping name: an earlier,
 - `attachVarDists`
 - `varDistRec` — A distribution record for a name visible in `vars`, or null. Positional by construction: the
 - `varLaneRec` — G5: the lane also carries a CAPTURED ROLL ({c := 2d10}): its total is the number in `resolved`,
@@ -514,6 +515,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `diceKey`
 - `diceFaces` — G5: the faces of a rollParsed result, one per die in the order rolled. An exploding die is one
 - `faceAt` — G5: face n (counted from 1) of a captured roll's faces, or null when there is no such die. A face
+- `capturedRollFaces` — #1779: the faces a captured roll ({fate := 2d10}) shows beside its total, so a result computed with
 - `parseVersus` — #1243 opposed rolls. Split "A vs B" into its two dice-expression sides at the top level. Exactly
 - `versusKind` — A parsed dice term list is a success POOL when any term counts successes, else a SUM.
 - `versusSide` — Resolve ONE side of a contest to a total. A dice expression (with any +modifiers) ROLLS; a plain
@@ -1745,6 +1747,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `GRAMMAR_CHIPS`
 - `RANGE_ROW_RE` — G3: one printed row, `01-15 Goblins`: a roll or a range (hyphen or en dash), a separator, the result
 - `rangeTableParts` — G3 (#1736): a printed range table, as pasted from a book, read into the one-rule grammar the
+- `TABLE_SHAPE_HINT` — #1775: what the Roll table door reads, said when a paste is none of them
 - `diceSumWays` — #1774: ways[t] is how many of the sides^n landings of n dice sum to t (2d6: ways[7] is 6). Pure.
 - `openGrammarDialog` — `tableFlavor` is the "Roll table" door: same dialog, same grammar record —
 - `SEQ_CHIPS`
