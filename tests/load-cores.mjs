@@ -257,6 +257,7 @@ export function loadCores() {
     'varDistsOf', 'varDistRec', 'attachVarDists', 'usesDistVar',   // #952: the sibling lane that carries it alongside `resolved`
     'diceFaces', 'faceAt', 'varLaneRec', 'varRollFaces',   // G5: a captured roll's faces, read by face(c, n)
     'nudgeSumKey', 'nudgeRollTag',   // #519 depth-nudge pure predicates
+    'firstPillNudgeText',   // #1871: the first-pill tip names the click the new pill really has
     'hasRollupFor',   // #1498: does this point already roll up that key (text OR folded math record)
     'parseRulesLoose',   // #582 pack-tolerant rule parser
     'collectUnlinkedRefs', 'collectCrossUnlinkedRefs', 'linkifyMention', 'aliasesOf', 'nodeNames',
@@ -341,7 +342,7 @@ export function loadCores() {
     'droppedDocFile',        // the document among dropped files (drag to open)
     'otherDocumentLoses',    // reopen: the file replaces a different document we hold a copy of
     'rolltableDefToRules','migrateRolltables',
-    'rollPickSource','formatVarValue','flattenArtifacts','flattenSpoilers','frozenTokenText','mathErrorReason','mathReasonPhrase',
+    'rollPickSource','formatVarValue','flattenArtifacts','flattenSpoilers','frozenTokenText','mathErrorReason','mathReasonPhrase','mathHabitPhrase','mathUnknownName',   // #1872: spreadsheet habits + the quoted unknown name
     'fnArities','fnArityProblem','arityPhrase',   // #1169: a known function at the wrong arity
     'parseClock','clockGlyph','formatClock','advanceClock','advanceClockInText','clockAtOrdinal','manualClocksOf','collectPillActions','varEditLabel', 'pillTokenFor',   // #1116: a rendered pill can name its own token
     'clockFillFor','completingChildIndex','clockCompletionCue','progressCount','tallyMarkers',
