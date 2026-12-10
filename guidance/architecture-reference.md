@@ -88,9 +88,11 @@ canonical shape:
 ```
 
 The **root** node (`mkRoot()`) additionally carries the document-level config that
-rides the OPML `<head>`: `savedSearches`, `templates`, `inboxId`, `plugins`,
-`docId` (the workspace identity for cross-doc links), and `journal`
-(`{mode, targetId}` — see Journal below). These live only on root, not on every node.
+rides the OPML `<head>`: `footnotes` (the document footnote store), `savedSearches`,
+`templates`, `inboxes` (slots 1 to 10), `plugins`, `appearance`, `calendar`, `calendars`,
+`gamelog`, `units`, `docId` (the workspace identity for cross-doc links), `seed`, `journal`
+(`{mode, targetId}`, see Journal below), `rollLog` and `allowWebImages`. These live only on
+root, not on every node.
 
 - **`node.text` is plain text and is the source of truth.** It holds markdown
   (`**bold**`, `- item`, `# heading`) and opaque artifact tokens
@@ -327,9 +329,14 @@ changes.
 all app-specific data rides on **underscore-prefixed custom attributes**
 (`_type`, `_dice`, `_vars`, `_id`, …). Sidecar arrays are `JSON.stringify`'d into
 an attribute. **Doc-level config rides the `<head>`** as underscore-prefixed custom
-*elements* (`<_savedSearches>`, `<_templates>`, `<_inbox>`, `<_plugins>`, `<_docid>`,
-`<_journal>` — JSON content, same serialize+parse-in-one-change rule; `headEl`/`headJSONArray`
-are the shared serialize/parse pair, the validator dropping malformed entries on load).
+*elements*, one per `headEl(...)` call in `toOpml`: `<_footnotes>`, `<_savedSearches>`,
+`<_templates>`, `<_inboxes>`, `<_plugins>`, `<_appearance>`, `<_calendar>`, `<_calendars>`,
+`<_gamelog>`, `<_units>`, `<_docid>`, `<_seed>`, `<_journal>`, `<_rolllog>`, `<_allowwebimages>`
+(JSON or scalar content, same serialize+parse-in-one-change rule; `headEl`/`headJSONArray`
+are the shared serialize/parse pair, the validator dropping malformed entries on load). Optional
+elements are written only when non-default, so a plain document stays clean. A legacy single
+`<_inbox>` pointer is read on load and migrated into inbox slot 1; it is never written. A test
+holds this list equal to `toOpml`'s `headEl` calls.
 `ex()` encodes `\n` as `&#10;` because XML attribute normalization
 would otherwise collapse literal newlines to spaces on re-parse. **OPML here is a
 storage format, not an interchange format** — the app owns the files, so inventing

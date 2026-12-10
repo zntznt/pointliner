@@ -34,6 +34,9 @@ import { parseShard, inShard } from '../tools/browser-shards.mjs';
 import { inlineScripts, atPosition, allowedGlobals, CONFUSABLE_GLOBALS } from '../tools/check-undefined-names.mjs';
 
 const c = loadCores();
+// #1814: the order every brace walk reads ({…} classify, promote, resolve and reason). A table, not a
+// function, so it is read out of the context rather than through loadCores' function lookup.
+const BRACE_KIND_IDS = [...vm.runInContext('BRACE_KINDS.map(k => k.id)', c._context)];
 
 // ── shared fixtures, every one declared BEFORE the first test (#1609) ─────────────────────────────
 // A test that reads a module-level `const` declared further down passes in a full run and throws
@@ -163,6 +166,15 @@ function between(src, startMarker, endMarker) {
   const j = src.indexOf(endMarker, i + startMarker.length);
   if (j < 0) throw new Error(`between: end marker not found after the start: ${JSON.stringify(endMarker)}`);
   return src.slice(i, j);
+}
+
+// #1814: one kind of BRACE_KINDS, from its `{ id: '…'` to the next kind (or the end of the table).
+// Every brace walk reads that table, so a pin on one form pins its kind, not a walk's if-chain.
+function braceKindSrc(src, id) {
+  const table = between(src, 'const BRACE_KINDS = [', '\n];'), open = `{ id: '${id}',`, i = table.indexOf(open);
+  if (i < 0 || table.indexOf(open, i + 1) >= 0) throw new Error(`braceKindSrc: kind ${id} is not in BRACE_KINDS exactly once`);
+  const next = table.indexOf("{ id: '", i + open.length);
+  return table.slice(i, next >= 0 ? next : table.length);
 }
 
 // #1370: which character positions are CODE, as opposed to sitting inside a string, a template
@@ -514,6 +526,31 @@ test('#1243 session seed — the same seed reproduces the same roll sequence; nu
   finally { c.resetRandom(); }
 });
 
+test('#1864 session seed — alternations, Markov, nested sequences and shuffles replay under the same seed', () => {
+  // The seed dialog promises "dice, decks and rolls" reproduce. Before #1864 only dice did: every
+  // other pick read Math.random, so an oracle or table roll diverged on the same seed.
+  const rules = { t: [1, 2, 3, 4].map(n => ({ template: 't' + n, weight: 1 })) };
+  const ctx = () => ({ rules, vars: {}, depth: 0, stack: [] });
+  const forms = {
+    alternation: () => c.expandTemplate('{a|b|c|d|e|f|g|h}', ctx()),
+    table: () => c.expandTemplate('{t}', ctx()),
+    nestedPick: () => c.expandTemplate('{cycle: a|b|c|d}', ctx()),
+    nestedShuffle: () => c.expandTemplate('{shuffle 2: a|b|c|d|e}', ctx()),
+    tableShuffle: () => c.expandTemplate('{shuffle 2: {t}}', ctx()),
+    markov: () => c.weightedPick([{ to: 'x', w: 1 }, { to: 'y', w: 1 }, { to: 'z', w: 1 }]),
+  };
+  try {
+    for (const [name, f] of Object.entries(forms)) {
+      const run = () => { vm.runInContext('root.seed = 42; applyDocSeed();', c._context); return Array.from({ length: 12 }, f); };
+      const a = run();
+      assert.ok(new Set(a).size > 1, `${name}: the form actually draws (${a.join(',')})`);
+      assert.deepEqual(run(), a, `${name}: the same seed replays the same picks`);
+    }
+  } finally {
+    vm.runInContext('root.seed = null; applyDocSeed();', c._context);        // back to Math.random for the rest of the suite
+  }
+});
+
 test('#1243 session seed — round-trips in the head; a seed-free doc stays byte-clean', () => {
   const r = c.mkRoot(); r.seed = 424242;
   assert.match(c.toOpml(r), /<_seed>424242<\/_seed>/, 'the seed serializes as a <head> element');
@@ -523,7 +560,7 @@ test('#1243 session seed — round-trips in the head; a seed-free doc stays byte
 test('#1243 session seed — wiring (routing, load reset, File-menu door)', () => {
   assert.ok(/function srand\(\) \{ return _sessionRng \? _sessionRng\(\) : Math\.random\(\); \}/.test(_src), 'srand falls back to Math.random when no seed is set');
   assert.ok(/function rnd\(sides\) \{ return 1 \+ Math\.floor\(srand\(\) \* sides\); \}/.test(_src), 'dice route through srand');
-  assert.ok(/shuffledIndices\(n, srand\)/.test(_src), 'a stateful deck draw routes through srand (the stateless render-time shuffle does not)');
+  assert.ok(/shuffledIndices\(n, srand\)/.test(_src), 'a stateful deck draw routes through srand');
   assert.ok(/hits\[Math\.floor\(srand\(\) \* hits\.length\)\]/.test(_src), 'a roll pick routes through srand');
   assert.ok((_src.match(/applyDocSeed\(\)/g) || []).length >= 4, 'the session RNG is re-seeded at every doc-load site (def + 3 loads)');
   assert.ok(/id="btn-seed"/.test(_src) && /getElementById\('btn-seed'\)[\s\S]{0,90}openSeedDialog\(\)/.test(_src), 'a Random seed File-menu door opens the dialog');
@@ -1111,6 +1148,92 @@ test('#1798 census: every brace kind means the same thing nested in a rule as at
   try { assert.equal(c.runGrammar('origin: {2d6 vs 7}', 'origin', {}, {}), '2 vs 7 · short by 5'); } finally { c.resetRandom(); }
 });
 
+// #1814: the census over EVERY kind and EVERY walk. One row per BRACE_KINDS entry, and the classify
+// verdict is the contract the other three walks keep:
+//   artifact  promotion makes a token (or consumes the brace); nested it reads as a value, or as one
+//             marker for a top-level-only form (a declaration, a config write, a text recipe)
+//   invalid   promotion leaves it as text; nested it is one marker; the reason is that kind's own
+//   literal   promotion leaves it as text; nested it reads as its own text
+// The two deliberate exceptions are named, not hidden: a text recipe (meter, action) is a pill made
+// of its text, so promotion leaves the text; and an unresolved dotted field is prose at the top level
+// ({file.name}) but a marker inside a generator, where it can only be a typo (P4). A dotted variable
+// that only looks like a field with a modifier ({Band.Name.s}, a base named Band) is a pill in every walk.
+test('#1814 census: every brace kind means the same thing to classify, promote, resolve and reason', () => {
+  const ROWS = [   // [body, the kind that claims it, its verdict]
+    ['"a | b"', 'quoted', 'literal'], ['= ', 'stub', 'invalid'],
+    ['= 2+3', 'math', 'artifact'], ['= 1 | 2', 'math', 'invalid'],
+    ['x := 5', 'varDecl', 'artifact'], ['2d6 vs 7', 'versus', 'artifact'], ['hp > 1: a | b', 'cond', 'artifact'],
+    ['shuffle: a | b', 'deck', 'artifact'], ['markov: a→b, b→a', 'markov', 'artifact'],
+    ['shuffle 0: a | b', 'deckAttempt', 'invalid'], ['markov: a', 'markovAttempt', 'invalid'], ['deck: a | b', 'familyName', 'invalid'],
+    ['seq Flow: A B | C', 'seqDecl', 'artifact'], ['seq a b', 'seqDecl', 'invalid'],
+    ['rule t: a | b', 'ruleDecl', 'artifact'], ['rule x {a|b}', 'ruleDecl', 'invalid'],
+    ['prop owner: zeo', 'prop', 'artifact'], ['prop hp', 'prop', 'invalid'],
+    ['date due: tomorrow', 'date', 'artifact'], ['date due: xyz', 'date', 'invalid'],
+    ['query: #tag', 'query', 'artifact'], ['count: #tag', 'count', 'artifact'], ['roll: #tag', 'roll', 'artifact'],
+    ['roll 0: x', 'verbAttempt', 'invalid'],
+    ['oracle: likely', 'oracle', 'artifact'], ['oracle: nope', 'oracle', 'invalid'],
+    ['meter: hp/hpmax', 'meter', 'artifact'], ['meter: a | b', 'meter', 'invalid'], ['hp -= 1', 'action', 'artifact'],
+    ['3x: a', 'repeat', 'artifact'], ['beast.cap', 'mod', 'artifact'], ['nope.cap', 'mod', 'invalid'],
+    ['orc.hp', 'field', 'artifact'], ['file.name', null, 'literal'], ['orc.hp.cap', 'fieldMod', 'artifact'], ['file.name.cap', null, 'literal'],
+    ['monsters.orc.hp', 'dottedVar', 'artifact'], ['Band.Name.s', 'dottedVar', 'artifact'], ['2d6', 'dice', 'artifact'], ['2dx', 'diceTypo', 'invalid'], ['5 to 10', 'est', 'artifact'],
+    ['a ≥ 3: yes | no', 'condAttempt', 'invalid'], ['date: a | b', 'keyword', 'invalid'], ['a|b', 'alternation', 'artifact'],
+    ['beast', 'name', 'artifact'], ['nope', 'name', 'invalid'], ['{a|b}.cap', 'bracedMod', 'artifact'], ['{nope}.cap', 'bracedMod', 'invalid'],
+    ['{2}d{6}', 'bracedDice', 'artifact'], ['{a|b}{c|d}', 'template', 'artifact'], ['{The} {Rusty|Gilded}', 'template', 'invalid'],
+    ['shuffle {a|b}', 'colonless', 'invalid'], ['2d', 'diceAttempt', 'invalid'], ['once upon a time', null, 'literal'],
+  ];
+  // RATCHET: a kind added to the table without a row here fails, so no kind skips the census.
+  assert.deepEqual([...new Set(ROWS.map(r => r[1]).filter(Boolean))].sort(), [...nonEmpty(BRACE_KIND_IDS, 'BRACE_KINDS')].sort(),
+    'every kind of BRACE_KINDS has a census row');
+  // Read from the table, not listed here: a top-level-only kind is one whose nested answer is braceMarker.
+  const TOP_LEVEL_ONLY = BRACE_KIND_IDS.filter(id => /resolve: braceMarker,/.test(braceKindSrc(_src, id)));
+  assert.deepEqual(TOP_LEVEL_ONLY, ['varDecl', 'seqDecl', 'ruleDecl', 'prop', 'date', 'meter', 'action']);
+  // an unresolved dotted field: no kind claims it at the top level, and the field kinds mark it nested
+  const TEXT_RECIPE = new Set(['meter', 'action']), PROSE_TOP_MARKER_NESTED = new Set(['file.name', 'file.name.cap']);
+  const GENERIC = c.braceAttemptReason('once upon a time', {}, {});
+  // The document the rows read: variables, a rule and a tagged point, live for promotion and passed
+  // explicitly to the other walks, as each walk receives them in the app.
+  const setRoot = vm.runInContext('(r) => { root = r; buildIndex(root, null); resetDocCaches(); }', c._context);
+  const r = c.mkRoot(), stats = c.mkNode(''), beast = c.makeGrammarRoll('beast: wolf | bear', 'beast');
+  beast.typed = true;
+  // band.name.s: a base named Band with a row Name and a column s, which reads like a field with a modifier
+  stats.vars = [['hp', '4'], ['hpmax', '9'], ['orc.hp', '7'], ['monsters.orc.hp', '7'], ['band.name.s', '7']].map(([name, expr], i) => ({ key: 'v' + i, name, expr }));
+  stats.grammar = [beast];
+  stats.text = stats.vars.map(v => `[[var:${v.key}]]`).join(' ') + ` [[grammar:${beast.key}]]`;
+  r.children.push(stats, c.mkNode('loot #tag'));
+  setRoot(r);
+  try {
+    const rules = c.collectRules(), vars = c.collectVars();
+    for (const [body, kind, verdict] of nonEmpty(ROWS, 'census rows')) {
+      const n = c.mkNode(`x {${body}} y`);
+      const tok = c.promoteBraceBody(n, body, () => {});
+      if (kind === 'stub') {   // promotion only: the edit surface calls it an attempt, and it vanishes on exit (#1505)
+        assert.equal(tok, '', `{${body}} is consumed`);
+        assert.equal(c.classifyBraceBody(body, rules, vars), 'invalid', `{${body}} is still cued while it is being typed`);
+        continue;
+      }
+      assert.equal(c.braceKindOf(body, rules, vars), kind, `{${body}} is claimed by ${kind}`);
+      assert.equal(c.classifyBraceBody(body, rules, vars), verdict, `{${body}} classifies ${verdict}`);
+      const nested = c.runGrammar(`origin: [{${body}}]`, 'origin', rules, vars);
+      const marker = /^\[(?:\{[\s\S]*\?\}|\?)\]$/.test(nested);
+      const why = c.braceAttemptReason(body, rules, vars);
+      if (verdict === 'artifact') {
+        if (TEXT_RECIPE.has(kind)) assert.equal(tok, null, `{${body}} is a text recipe: its text is the pill`);
+        else assert.match(tok ?? 'null', /^(?:\[\[[a-z]+:[a-z0-9]+\]\])?$/, `{${body}} previews as a pill, so it becomes one`);
+        assert.equal(marker, TOP_LEVEL_ONLY.includes(kind), `{${body}} nested reads ${TOP_LEVEL_ONLY.includes(kind) ? 'as a marker (top-level only)' : 'as a value'}: ${nested}`);
+        assert.notEqual(nested, `[${body}]`, `{${body}} nested is never its raw source`);
+      } else if (verdict === 'invalid') {
+        assert.equal(tok, null, `{${body}} is announced as staying plain text, so it does`);
+        assert.ok(marker, `{${body}} nested is one marker, never a fragment: ${nested}`);
+        assert.notEqual(why, GENERIC, `{${body}} is explained by its own kind, ${kind}`);
+      } else {
+        assert.equal(tok, null, `{${body}} is prose, so it stays text`);
+        if (PROSE_TOP_MARKER_NESTED.has(body)) assert.ok(marker, `{${body}} nested is a marker: ${nested}`);
+        else assert.ok(!marker && nested !== '[]', `{${body}} nested reads as its own text: ${nested}`);
+      }
+    }
+  } finally { setRoot(c.mkRoot()); }
+});
+
 test('runGrammar — invalid definition returns null', () => {
   assert.equal(c.runGrammar('not a rule line', 'origin', {}, {}), null);
 });
@@ -1141,8 +1264,8 @@ test('#1356: the conditional arm gives the test the SAME scope a {= } on that po
   // the conditional calls it. This behaviour cannot be pinned purely: `cookieNode` is a render-time
   // module `let`, not on the ctx, so the vm sandbox cannot set it — hence a source pin here PLUS the
   // driven run recorded in UXP-288. A source pin proves presence, never behaviour.
-  const arm = between(NC, 'const cp = condParts(body);', 'const sp = seqParts(body);');
-  assert.ok(nonEmpty(arm.split('\n'), 'the conditional arm of resolveBrace').length > 4);
+  const arm = braceKindSrc(NC, 'cond');
+  assert.ok(nonEmpty(arm.split('\n'), 'the conditional kind of BRACE_KINDS').length > 4);
   assert.match(arm, /resolveNodeScope\(cookieNode, ancestorsOf\(cookieNode\), ctx\.vars\)/,
     'the test resolves against own props over ancestors over doc vars, like a math pill');
   assert.match(arm, /evalMath\(expandAggExpr\(cond, cookieNode, _scope\), _scope\)/,
@@ -1315,17 +1438,19 @@ test('#1359: a mistyped test never becomes a data-MUTATING action pill', () => {
   assert.deepEqual(host(c.parseActionPill('hp -= {roll: #trap}')), { target: 'hp', op: '-=', rhs: '{roll: #trap}' });
 });
 
-test('#1359: the guard sits in BOTH walks, and after every keyword form', () => {
-  // classify decides the CUE, promoteBraceBodyIn decides the PILL, and they are separate walks with
-  // separate orders — which is why wiring only classify left the live app still coin-flipping.
-  const cls = fnBody(NC, 'classifyBraceBody'), pro = fnBody(NC, 'promoteBraceBodyIn');
-  assert.ok(cls.includes("if (condAttempt(body)) return 'invalid';"), 'classify refuses an attempt');
-  assert.ok(pro.includes('if (condAttempt(body)) return null;'), 'promotion refuses an attempt');
-  for (const [name, body] of [['classifyBraceBody', cls], ['promoteBraceBodyIn', pro]])
-    assert.ok(body.indexOf('condAttempt(body)') < body.indexOf("splitTopLevel(body, '|')"),
-      `${name}: the guard precedes the alternation fall-through it exists to beat`);
-  assert.match(fnBody(NC, 'braceAttemptReason'), /condAttempt\(body\)\) return condAttemptReason\(body\)/,
-    'and the cue speaks a reason for it');
+test('#1359: the guard sits in every walk, and after every keyword form', () => {
+  // classify decides the CUE and promotion the PILL. They used to be separate walks with separate
+  // orders, which is why wiring only classify left the live app still coin-flipping. #1814: the guard
+  // is one attempt kind in BRACE_KINDS, so every walk meets it at the same place.
+  const k = braceKindSrc(NC, 'condAttempt');
+  assert.match(k, /\{ id: 'condAttempt', attempt: true,/, 'an attempt: invalid, stays text, a marker nested');
+  assert.match(k, /sniff: \(body\) => condAttempt\(body\),/);
+  const at = (id) => nonEmptyIdx(BRACE_KIND_IDS, id);
+  assert.ok(at('condAttempt') < at('alternation'), 'the guard precedes the alternation it exists to beat');
+  for (const kw of ['deck', 'markov', 'seqDecl', 'ruleDecl', 'prop', 'date', 'query', 'count', 'roll', 'oracle', 'meter', 'action'])
+    assert.ok(at(kw) < at('condAttempt'), `${kw} claims its own colon form before the guard`);
+  assert.match(k, /reason: \(p, body\) => condAttemptReason\(body\)/, 'and the cue speaks a reason for it');
+  assert.equal(c.promoteBraceBody({ text: '', grammar: [] }, 'a ≥ 3: yes | no'), null, 'promotion refuses an attempt');
 });
 
 test('#1361: a conditional that cannot read its test answers in its OWN terms, not the roll family’s', () => {
@@ -2833,8 +2958,8 @@ test('nested {query:} / {count:} stay DOCUMENT-wide even under a host scope (P1)
       'a nested count sees all four tagged points, not the host subtree two');
   });
   // and the source says so, so the two branches cannot quietly drift back to `cookieNode || root`
-  assert.ok(/if \(qp\) \{ const picked = pickFromQuery\(qp\.expr, root,/.test(_src), 'nested query reads root');
-  assert.ok(/if \(cnp\) return String\(queryRows\(cnp\.expr, root,/.test(_src), 'nested count reads root');
+  assert.ok(/resolve\(qp\) \{ const picked = pickFromQuery\(qp\.expr, root,/.test(braceKindSrc(_src, 'query')), 'nested query reads root');
+  assert.ok(/resolve: \(cnp\) => String\(queryRows\(cnp\.expr, root,/.test(braceKindSrc(_src, 'count')), 'nested count reads root');
 });
 
 test('the two {roll:} resolution chokepoints are wrapped in withHostScope', () => {
@@ -3031,13 +3156,13 @@ test('G2 a dynamic oracle keeps its source, label and tint; the pill names a fai
   assert.equal(c.isYesNoOracle({ def: 'origin: {oracle: chaos} and more', origin: 'origin' }), false);
   // CALL SITES: the typed door stores the source (so every ask re-reads the variables), only while
   // the odds read; the pill's failure arm asks the same core for its words.
-  const promote = fnBody(_src, 'promoteBraceBodyIn');
-  assert.match(promote, /if \(orp\?\.dynamic && !oracleOdds\(orp\.expr, collectVars\(\)\)\.error\) \{/);
+  const promote = braceKindSrc(_src, 'oracle');
+  assert.match(promote, /if \(orp\.dynamic\) \{\s*if \(oracleOdds\(orp\.expr, collectVars\(\)\)\.error\) return null;/);
   assert.match(promote, /makeGrammarRoll\(`origin: \{oracle: \$\{arg\}\}`, 'origin'\)/);
   const pill = fnBody(_src, 'renderGrammarPill');
   assert.match(pill, /if \(op\?\.dynamic\) oracleErr = oracleOdds\(op\.expr, collectVars\(\)\)\.error/);
   assert.match(pill, /: oracleErr \? oracleErr \+ ' Click to ask again'/);
-  assert.match(fnBody(_src, 'resolveBrace'), /const o = oracleOdds\(orp\.expr, ctx\.vars\);/);
+  assert.match(braceKindSrc(_src, 'oracle'), /const o = oracleOdds\(orp\.expr, ctx\.vars\);/);
 });
 
 // ── #1499: the oracle keeps its own words ────────────────────────────────────────────────────
@@ -3099,7 +3224,7 @@ test('#1499 both doors record the band, and the unfold and the label read it bac
   // Door 1, the typed shorthand: the author's own word is stored, because the odds cannot recover
   // it — they are a legal hand-typed source too, so rebuilding {oracle: …} from them would rewrite
   // an authored {Yes 3 | No 1} instead. That is the whole reason this is a stored field.
-  const promote = fnBody(_src, 'promoteBraceBodyIn');   // promoteBraceBody is the thin wrapper
+  const promote = braceKindSrc(_src, 'oracle');   // the oracle kind's promote, which every door reaches
   assert.match(promote, /roll\.oracle = orp\.label\.toLowerCase\(\) \+ \(orp\.swing \? ' \+ swing' : ''\);/,
     'the typed door stores the band it was given');
   // Door 2, the dialog: its field is ODDS, so the band is derived from the body a chip set — and a
@@ -3399,6 +3524,14 @@ test('article — .a chooses a/an by pronunciation for the common exceptions (#7
   assert.equal(art('apple'), 'an apple');
   assert.equal(art('sword'), 'a sword');
   assert.equal(art('umbrella'), 'an umbrella');    // unlisted 'u' → letter test → correct here
+});
+
+test('article — .a reads a number aloud: an 8, an 11, an 18, an 80, a 7 (#1847)', () => {
+  const art = w => c.applyMods(w, ['a']);
+  for (const n of ['8', '11', '18', '80', '86', '800', '8000', '8,000', '11000', '18000', '8th', '11th', '8.5'])
+    assert.equal(art(n), 'an ' + n, n);
+  for (const n of ['1', '7', '10', '12', '100', '110', '180', '1100', '1,100', '7th', '-8'])
+    assert.equal(art(n), 'a ' + n, n);
 });
 
 test('applyMods — folds modifiers left-to-right', () => {
@@ -3838,7 +3971,7 @@ test('G5 face(): faces are captured, carried and offered at every door', () => {
   for (const f of ['collectNodeDecls', 'renderPosVarMaps', 'collectVars'])
     assert.ok(fnBody(_src, f).includes('varLaneRec(v)'), `${f} must put a captured roll in the lane`);
   assert.ok(fnBody(_src, 'rerollPickVar').includes('v.faces = pr.faces;'), 'a re-roll must refresh the faces');
-  assert.ok(fnBody(_src, 'promoteBraceBodyIn').includes('versus: pr.versus, faces: pr.faces, typed: true'), 'a typed {c := 2d10} must keep its faces');
+  assert.ok(braceKindSrc(_src, 'varDecl').includes('versus: pr.versus, faces: pr.faces, typed: true'), 'a typed {c := 2d10} must keep its faces');
   assert.ok(fnBody(_src, 'runActionPill').includes('tgt.rec.faces = undefined;'), 'a stat write turns the roll into a plain value');
   const menu = c.mathCompletions('fac', null).find(x => x.name === 'face');
   assert.ok(menu && menu.guide === 'roll-faces' && menu.desc, 'the function menu offers face with its own guide entry');
@@ -3965,7 +4098,7 @@ test('G6 wiring: the deck pill and its click both say an over-ask, and the size 
   assert.ok(pill.includes('${deckSize(g, collectRules(), collectVars()).n} cards left'), 'cards left counts the table, not the one reference');
   const click = between(_src, "if (g.mode === 'once' && (g.pos || 0) >= (g.items?.length || 0))", "const el = repaintAfterRoll(node);");
   assert.ok(click.includes('const short = deckShortNote(g, collectRules(), collectVars());') && click.includes('if (short) flashHint(short);'), 'a click flashes the over-ask');
-  assert.ok(fnBody(_src, 'resolveBrace').includes('deckTable(sp.items, ctx.rules)'), 'the nested path reads the table too');
+  assert.ok(braceKindSrc(_src, 'deck').includes('deckTable(sp.items, ctx.rules)'), 'the nested path reads the table too');
 });
 
 test('advanceSeq — an exhausted once ends the deal early, never pads (#542 guard)', () => {
@@ -9367,10 +9500,10 @@ test('#1404 both seq doors store the SAME record — spread, never enumerate', (
   // This is UXP-160 recurring on the untouched door, so the guard is structural rather than a
   // field list: BOTH builders spread, which makes drift impossible and carries any field the
   // parser gains later.
-  const typed = between(NC, 'const sd = seqDeclParts(body);', 'return `[[seq:${rec.key}]]`;');
-  assert.ok(/const rec = \{ key: seqKey\(\), \.\.\.sd \};/.test(typed),
+  const typed = braceKindSrc(NC, 'seqDecl');
+  assert.ok(/const rec = \{ key: seqKey\(\), \.\.\.p\.sd \};/.test(typed),
     'the typed door spreads the parser record whole');
-  assert.ok(!/name: sd\.name/.test(typed), 'and does NOT enumerate its fields, which is how heldFrom was lost');
+  assert.ok(!/name: (?:p\.)?sd\.name/.test(typed), 'and does NOT enumerate its fields, which is how heldFrom was lost');
   assert.ok(/const rec = \{ key: seqKey\(\), \.\.\.r \};/.test(NC),
     'the dialog door still spreads its result too');
   // the parser has carried heldFrom since UXP-158; the record must therefore have it
@@ -14571,6 +14704,22 @@ test('GUIDE drift guard: every essSection has its own Shortcuts nav entry', () =
     "the id 'shortcuts' entry (the ? landing page) is missing from the Shortcuts group");
 });
 
+test('#1850 an essential row\'s sibling keys keep the modifier the first key carries', () => {
+  // keys:[`${MOD}+.`,','] advertised a bare comma for expand; only Ctrl/Cmd+, is handled, so a user
+  // pressing , typed a comma. A row whose first key is a MOD chord lists chords for its siblings,
+  // except a bare key that is deliberately bound on its own (the ? help key).
+  const DELIBERATE_BARE = new Set(['?']);
+  const rows = nonEmpty([...between(_src, 'const GUIDE = [', '// GUIDE-END')
+    .matchAll(/\{ id:'([\w-]+)',\s+essential:true[^\n]*?keys:\[([^\]]*)\]/g)], 'essential rows');
+  const bad = [];
+  for (const [, id, list] of rows) {
+    const keys = [...list.matchAll(/`([^`]*)`|'([^']*)'/g)].map(m => m[1] ?? m[2]);
+    if (!keys[0]?.startsWith('${MOD}+')) continue;
+    for (const k of keys.slice(1)) if (!k.startsWith('${MOD}+') && !DELIBERATE_BARE.has(k)) bad.push(`${id}: ${k}`);
+  }
+  assert.deepEqual(bad, [], 'a sibling key dropped its modifier');
+});
+
 test('#598 guideBodyHtml: a single-paragraph body renders byte-identically to the old one <p>', () => {
   // Backward-compat pin: an entry with no blank line and no backtick must produce exactly
   // the pre-change markup, so the whole existing GUIDE array renders unchanged.
@@ -15122,13 +15271,11 @@ test('shipped-syntax guard: every promotable {…} form is documented in a canon
   const guideArr = between(_src, 'const GUIDE = [', '// GUIDE-END');
   const documented = (sig) => guideArr.includes(sig);
 
-  // Extract the example tokens from classifyBraceBody's branch comments.
-  const cbStart = _src.indexOf('function classifyBraceBody');
-  assert.ok(cbStart !== -1, 'classifyBraceBody not found — the promotion path was renamed');
-  const cbBlock = _src.slice(cbStart, _src.indexOf('\n}', cbStart + 2000));
+  // Extract the example tokens from the BRACE_KINDS comments (#1814: every walk reads that table).
+  const cbBlock = between(_src, 'const BRACE_KINDS = [', '\n];');
   const exampleToks = [...new Set([...cbBlock.matchAll(/\/\/\s*(\{[^}]+\})/g)].map(m => m[1]))];
   assert.ok(exampleToks.length >= 8,
-    `parsed only ${exampleToks.length} promotable forms from classifyBraceBody; comments changed?`);
+    `parsed only ${exampleToks.length} promotable forms from BRACE_KINDS; comments changed?`);
 
   // Map each form to its distinguishing SIGNATURE (the operator/keyword a doc would
   // show). Generic forms (a bare dice/alt/rule) are covered by other guards and are
@@ -16804,6 +16951,19 @@ test('#1582 every door that reads or writes the slot list goes through normalize
   assert.match(fnBody(_src, 'setInboxSlot'), /root\.inboxes = normalizeInboxSlots\(list\);/, 'setting a slot');
   assert.match(fnBody(_src, 'removeInboxSlot'), /root\.inboxes = normalizeInboxSlots\(root\.inboxes\);/,
     'removing the last slot behind an empty one left a trailing null, so "Add inbox" offered a different number before and after a reopen');
+});
+
+test('#1856 architecture-reference names exactly the OPML head elements toOpml writes', () => {
+  // The serialize+parse-in-one-change rule is audited by reading this inventory. It listed six
+  // elements (one retired: <_inbox>, root.inboxId) while toOpml wrote fifteen, so an audit from
+  // the doc missed most of the head and one following it would write a dead element.
+  const written = new Set(nonEmpty([...fnBody(_src, 'toOpml').matchAll(/headEl\('(_\w+)'/g)], 'toOpml headEl calls').map(m => m[1]));
+  const doc = _repoDoc('guidance/architecture-reference.md');
+  const persistence = between(doc, '### Persistence — OPML', '### Export');
+  const named = new Set([...persistence.matchAll(/`<(_\w+)>`/g)].map(m => m[1]));
+  assert.deepEqual([...written].filter(t => !named.has(t)), [], 'head elements toOpml writes that the doc does not name');
+  assert.deepEqual([...named].filter(t => !written.has(t) && t !== '_inbox'), [], 'head elements the doc names that toOpml never writes');
+  assert.ok(!/\binboxId\b/.test(doc), 'root.inboxId is retired (slots live in root.inboxes)');
 });
 
 test('capture: UI wiring + front doors present (src pins)', () => {
@@ -19901,7 +20061,7 @@ test('ancestor inheritance is wired at the math pill + check chip, own-node at t
   // #1584: and hands it the voice for a refusal, the one DOM thing a promotion does.
   assert.ok(/function promoteBraceBody\(node, body, say\) \{\s*const voice = typeof say === 'function' \? say : flashHint;\s*return withHostScope\(node, \(\) => promoteBraceBodyIn\(node, body, voice\)\);\s*\}/.test(_src),
     'promoteBraceBody delegates to promoteBraceBodyIn inside withHostScope');
-  const pb = fnBody(_src, 'promoteBraceBodyIn');
+  const pb = braceKindSrc(_src, 'math');
   assert.ok(/makeMathResult\(body\.slice\(1\)\.trim\(\), resolveNodeScope\(node, ancestorsOf\(node\), collectVars\(\)\)\)/.test(pb),
     'promoteBraceBody validates {= } against the node inherited scope, so an ancestor-prop pill promotes');
   // makeMathResult accepts a scope to validate against (default = doc vars for pure/test callers)
@@ -27588,7 +27748,7 @@ test('bases round 1 — B1/B2/B3 wiring (source pins)', () => {
   // ...and the token scope skips pill-less cells (round 4, the measured 870ms-at-5k fix)
   assert.ok(/onlyTokenCells && !raw\.includes\('\[\['\)/.test(fnBody(_src, 'mtPatchCells')), 'token scope patches only pill cells');
   // B1b: cross-outline refs repaint via the deferred, focus-aware render — only on a real change
-  assert.ok(/raw !== enteredWith && isVarBase\(node\)\) scheduleVarBaseRender\(host\)/.test(btw), 'focusout schedules the outline repaint');
+  assert.ok(/raw !== enteredWith && isVarBase\(node\)\) \{ repaintComputedDependents\(node\.id\); scheduleVarBaseRender\(host\); \}/.test(btw), 'focusout schedules the outline repaint');
   const svr = fnBody(_src, 'scheduleVarBaseRender');
   assert.ok(/contains\(document\.activeElement\)/.test(svr) && /_pendingVarBaseRender = true/.test(svr) && /render\(\)/.test(svr),
     'the deferred render is focus-aware and hands off to a live editor');
@@ -30108,12 +30268,15 @@ test('conditional grammar — captured d20 crit/DC check expands through collect
 // (the promotion chain reads the module-level `root`, so it can't run against a test tree).
 test('typed var decl promotion — fresh name visible to later braces in the same pass', () => {
   const src = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '..', 'index.html'), 'utf8');
-  const declBlock = between(src, 'function promoteBraceBody', '// dice: {2d6}');
+  // #1814: the two declaration kinds of BRACE_KINDS, the named {x := …} and the bare contest.
+  const declBlock = braceKindSrc(src, 'varDecl') + braceKindSrc(src, 'versus');
   // Every arm that PUSHES a declaration record must reset the caches — count the pushes and
   // require a reset for each, rather than pinning a magic number that rots when a kind is added
   // (#952 added the 'dist' arm and the old literal 2 broke without anything being wrong).
   const pushes = (declBlock.match(/\(node\.vars \|\|= \[\]\)\.push\(rec\)/g) || []).length;
-  assert.ok(pushes >= 3, `all three decl kinds (formula, pick, dist) push a record; saw ${pushes}`);
+  assert.ok(pushes >= 2, `both declaration kinds push a record; saw ${pushes}`);
+  for (const kind of ["kind: 'dist'", 'kind: undefined', "kind: 'pick'"])
+    assert.ok(braceKindSrc(src, 'varDecl').includes(kind), `the ${kind} record reaches the one push`);
   assert.equal((declBlock.match(/resetDocCaches\(\)/g) || []).length, pushes,
     'every decl push (formula + pick + dist) must reset the doc caches');
   const walk = between(src, 'function promoteInlineShorthand', 'function promoteLoadedShorthand');
@@ -30166,16 +30329,15 @@ test('UXP-253 P4-1: shuffle: and markov: are keyword-commits like every other ke
   // why — but only for bodies classifyBraceBody calls 'invalid'. `seq`/`rule`/`oracle`/`meter`/
   // `date` all keyword-commit (typed the keyword, body will not parse -> invalid). `shuffle:` and
   // `markov:` did not, so the same typo said nothing at all after those two.
-  assert.ok(_src.includes("if (/^shuffle\\s*:/i.test(body)) return 'invalid';"),
+  assert.match(braceKindSrc(_src, 'deckAttempt'), /attempt: true,\s*\n[\s\S]*sniff: \(body\) => \/\^shuffle\\s\*:\/i\.test\(body\)/,
     'a body that opens with shuffle: and does not parse is an attempt, not prose');
-  assert.ok(_src.includes("if (/^markov\\s*:/i.test(body)) return 'invalid';"),
+  assert.match(braceKindSrc(_src, 'markovAttempt'), /attempt: true,\s*\n\s*sniff: \(body\) => \/\^markov\\s\*:\/i\.test\(body\)/,
     'a body that opens with markov: and does not parse is an attempt, not prose');
   // They must sit AFTER the parse attempts, or every valid shuffle/markov would be condemned.
-  const iSeq = _src.indexOf("if (seqParts(body)) return 'artifact';");
-  const iMk  = _src.indexOf("if (markovParts(body)) return 'artifact';");
-  const iCommit = _src.indexOf("if (/^shuffle\\s*:/i.test(body)) return 'invalid';");
-  assert.ok(iSeq > 0 && iMk > iSeq && iCommit > iMk,
+  const at = (id) => nonEmptyIdx(BRACE_KIND_IDS, id);
+  assert.ok(at('deck') < at('deckAttempt') && at('markov') < at('markovAttempt'),
     'the commit must follow seqParts/markovParts so a parsing body still wins');
+  assert.equal(c.classifyBraceBody('shuffle: a', {}, {}), 'artifact', 'a one-card deck still parses');
   // The cue those verdicts drive must still exist and still state a reason (P4-2).
   assert.ok(_src.includes('title="Not recognized, so it stays plain text"'),
     'the invalid mark must carry its reason, not just be a colour');
@@ -31334,13 +31496,12 @@ test('#523: declaration forms are deliberately NOT resolved nested (top-level-on
   // src-pin: the generator branches exist before the alternation split. Anchored by ORDER, not by
   // a byte window — a fixed-length slice silently rots as the block between them grows.
   {
-    const rb = fnBody(_src, 'resolveBrace');
-    const iMk = rb.indexOf('const mkp = markovParts(body);');
-    const iEst = rb.indexOf('estParts(');
-    const iAlts = rb.indexOf('const alts = splitTopLevel');
-    assert.ok(iMk >= 0 && iEst >= 0 && iAlts >= 0, 'the markov, est and alternation branches all live in resolveBrace');
-    assert.ok(iMk < iAlts, 'the markov branch must precede the | split (or a |-bearing markov body shreds)');
-    assert.ok(iEst < iAlts, 'the est branch must precede the | split (or a |-bearing est body shreds)');
+    // #1814: the nested walk is BRACE_KINDS read in order, so the kinds' order is the walk's.
+    for (const id of ['markov', 'est', 'alternation'])
+      assert.match(braceKindSrc(_src, id), /\bresolve[(:]/, `the ${id} kind answers the nested walk`);
+    const at = (id) => nonEmptyIdx(BRACE_KIND_IDS, id);
+    assert.ok(at('markov') < at('alternation'), 'the markov kind must precede the | split (or a |-bearing markov body shreds)');
+    assert.ok(at('est') < at('alternation'), 'the est kind must precede the | split (or a |-bearing est body shreds)');
   }
 });
 
@@ -37221,9 +37382,8 @@ test('UXP-254 a dice-shaped typo is an attempt, not prose', () => {
   // ORDER MATTERS, and getting it wrong condemned real dice. Dice is the only form whose keyword is
   // its SHAPE, so this commit must sit AFTER the parseDice line — placed up with the keyword
   // commits it fired first and marked VALID Fate dice invalid.
-  const iDice = _src.indexOf('if (diceish && parseDice(body, vars)) return \'artifact\';');
-  const iCommit = _src.indexOf("if (/^\\d+d[a-z]$/i.test(body)) return 'invalid';");
-  assert.ok(iDice > 0 && iCommit > iDice, 'the dice commit must follow the dice parse');
+  assert.match(braceKindSrc(_src, 'diceTypo'), /attempt: true,[\s\S]*sniff: \(body\) => \/\^\(\\d\+\)d\(\[a-z\]\)\$\/i\.exec\(body\)/);
+  assert.ok(nonEmptyIdx(BRACE_KIND_IDS, 'dice') < nonEmptyIdx(BRACE_KIND_IDS, 'diceTypo'), 'the dice commit must follow the dice parse');
   // The forms that must survive: Fate dice (guide/generating-text.md documents {4dF}), plain and
   // keep-highest dice.
   for (const b of ['4dF', '4df', '2d6', '1d20', '4d6kh3'])
@@ -39370,7 +39530,7 @@ test('#952 the P4 regression: a declaration no longer freezes into a display str
   assert.notEqual(c.varDeclKind('100 to 200'), 'pick', 'the pick path is the one that froze it');
   const a = c.rollPickSource('100 to 200'), b = c.rollPickSource('100 to 200');
   assert.notEqual(a, b, 'a nested estimate draws freshly each expansion (the seed was the expr string)');
-  const rb = fnBody(_src, 'resolveBrace');
+  const rb = braceKindSrc(_src, 'est');
   assert.ok(!/sampleUncertain\(ep, 400, ep,/.test(rb), 'the expression must never be its own seed');
   assert.ok(/sampleUncertain\(ep, 400, estNewSeed\(\)/.test(rb), 'a real seed is minted per expansion');
 });
@@ -39378,8 +39538,8 @@ test('#952 the P4 regression: a declaration no longer freezes into a display str
 test('#952 classify and promote agree about a distribution RHS (the #407/#522 lockstep rule)', () => {
   assert.equal(c.classifyBraceBody('cost := 100 to 200', {}, {}), 'artifact');
   // both sides route through the SAME classifier, which is what makes divergence impossible
-  const cbb = fnBody(_src, 'classifyBraceBody'), pbb = fnBody(_src, 'promoteBraceBodyIn');
-  assert.ok(/varDeclKind\(decl\.expr, vars\) !== 'pick'/.test(cbb), 'classify asks varDeclKind');
+  const cbb = braceKindSrc(_src, 'varDecl'), pbb = cbb.slice(nonEmptyIdx(cbb, 'promote(decl'));
+  assert.ok(/varDeclKind\(decl\.expr, env\.vars\) !== 'pick'/.test(cbb), 'classify asks varDeclKind');
   assert.ok(/varDeclKind\(decl\.expr, collectVars\(\)\)/.test(pbb), 'promote asks varDeclKind');
   assert.ok(pbb.indexOf("declKind === 'dist'") < pbb.indexOf('rollPickRecord(decl.expr)'),
     'the dist arm is claimed BEFORE the pick branch, or the freeze comes back');   // #1243: pick roll now goes through rollPickRecord (contest-aware)
@@ -39453,7 +39613,7 @@ test('#952 the reference paths: {cost} stays a variable, {cost * 2} becomes an e
   assert.equal(c.classifyBraceBody('cost', {}, vars), 'artifact', 'the bare-name branch consults the lane');
   assert.equal(c.classifyBraceBody('cost', {}, {}), 'invalid', 'and still says so when nothing declares it');
   // the promote side reads the lane at the bare-name branch too
-  assert.ok(/if \(low in cv \|\| varDistRec\(cv, low\)\)/.test(fnBody(_src, 'promoteBraceBodyIn')),
+  assert.ok(/if \(low in cv \|\| varDistRec\(cv, low\)\)/.test(braceKindSrc(_src, 'name')),
     'promote resolves {cost} through the lane');
 });
 
@@ -40697,8 +40857,10 @@ test('#1505 one predicate answers "will this be deleted", for the announcement a
     assert.equal(c.braceBodyIsEmptyStub(body), false, `{${body}} is not an empty stub and must not be`);
   }
   // and the deletion asks THIS predicate, rather than carrying a second copy of the regex
-  assert.match(fnBody(_src, 'promoteBraceBodyIn'), /if \(braceBodyIsEmptyStub\(body\)\) return '';/,
-    'promoteBraceBodyIn consumes via the shared predicate, or the two answers drift apart again');
+  const stub = braceKindSrc(_src, 'stub');
+  assert.match(stub, /sniff: \(body\) => braceBodyIsEmptyStub\(body\),\s*\n\s*promote: \(\) => '',/,
+    'promotion consumes via the shared predicate, or the two answers drift apart again');
+  assert.ok(nonEmptyIdx(BRACE_KIND_IDS, 'stub') < nonEmptyIdx(BRACE_KIND_IDS, 'math'), 'before every keyword parser, {= } included');
 });
 
 test('#1505 every empty stub says what actually happens to it, in its own words', () => {
@@ -40841,8 +41003,8 @@ test('#1538 census: a word the cue tables teach through another keyword is a reg
     if (form.toLowerCase().startsWith(word + ':') || (word === 'date' && form.toLowerCase().startsWith('date '))) continue;
     assert.ok(families.includes(word), `GENERATE_FORM_HINT teaches "${word}" through {${form}}, so it needs a FAMILY_NAME_CUE entry`);
   }
-  const nearMiss = nonEmpty([...between(fnBody(_src, 'braceAttemptReason'), 'const NEAR_MISS = {', '};').matchAll(/^\s*([a-z]+):/gm)]
-    .map(m => m[1]), 'NEAR_MISS entries');
+  const nearMiss = nonEmpty([...between(_src, 'const BARE_KEYWORD_REASON = {', '};').matchAll(/^\s*([a-z]+):/gm)]
+    .map(m => m[1]), 'BARE_KEYWORD_REASON entries');
   let notBrace = 0;
   for (const word of nearMiss) {
     const offered = /\{([a-z]+)[\s:]/i.exec(c.braceAttemptReason(word, {}, {}));
@@ -40981,10 +41143,10 @@ test('#1591 the valid forms beside the fix keep working, and {name: a | b} keeps
 
 // CENSUS RATCHET. The family is read from every place the source keeps a keyword: the published
 // keyword list (#1213/#1215), the colon-commit table (#1501), the family names (#1538), and the
-// keyword-commit sniffs classifyBraceBody itself carries (`/^kw\s/` and `/^kw\s*:/`). A keyword that
+// keyword-commit sniffs BRACE_KINDS itself carries (`/^kw\s/` and `/^kw\s*:/`). A keyword that
 // joins any of them joins this census, so the next one cannot say "It stays plain text" and then make
 // a pill, or preview as a pill and then stay text.
-const COMMIT_SNIFFS = [...fnBody(_src, 'classifyBraceBody')
+const COMMIT_SNIFFS = [...between(_src, 'const BRACE_KINDS = [', '\n];')
   .matchAll(/\/\^(?:\(\?:)?([a-z]+(?:\|[a-z]+)*)\)?\\s(\*:)?\/i\.test\(body\)/g)]
   .flatMap(m => m[1].split('|').map(kw => ({ kw, colon: !!m[2] })));
 test('#1591 census: for every reserved keyword, what the cue says about {kw: a | b | c} is what promotion does', () => {
@@ -41032,10 +41194,11 @@ test('#1591 census: for every reserved keyword, what the cue says about {kw: a |
   }
   // One predicate, asked by both walks, is the remedy #1505 named: the cue's walk and the pill's walk
   // cannot disagree about a committed keyword if they ask the same question at the same place.
-  assert.match(fnBody(_src, 'classifyBraceBody'), /if \(keywordCommitted\(body\)\) return 'invalid';\n\s*if \(splitTopLevel\(body, '\|'\)\.length > 1\) return 'artifact';/,
-    'the classifier asks it immediately before its alternation line');
-  assert.match(fnBody(_src, 'promoteBraceBodyIn'), /if \(keywordCommitted\(body\)\) return null;[^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*if \(splitTopLevel\(body, '\|'\)\.length > 1\) \{/,
-    'and promotion asks it immediately before its alternation arm');
+  // #1814: it is one attempt kind of BRACE_KINDS, immediately before the alternation kind.
+  assert.match(braceKindSrc(_src, 'keyword'), /\{ id: 'keyword', attempt: true,[\s\S]*sniff: \(body\) => keywordCommitted\(body\),/,
+    'every walk asks it, through the one attempt answer');
+  assert.equal(nonEmptyIdx(BRACE_KIND_IDS, 'keyword') + 1, nonEmptyIdx(BRACE_KIND_IDS, 'alternation'),
+    'immediately before the alternation kind');
 });
 
 test('#1353 Phase 3: the Variables panel names a kind the value cannot show', () => {
@@ -43018,7 +43181,7 @@ test('table view: the wiring (door, model, strip, editor) passes the scope throu
   const mk = fnBody(_src, 'createListTableView');
   assert.ok(mk.includes("scope: 'siblings'") && mk.includes('pushUndo()') && mk.includes('children.unshift('),
     'one undoable insert, as the list\'s first point, scoped to its siblings');
-  assert.ok(fnBody(_src, 'mtBaseChromeHtml').includes('qbaseSourceText('), 'the strip names the source in words');
+  assert.ok(fnBody(_src, 'qbaseCaption').includes('qbaseSourceText(') && fnBody(_src, 'mtBaseChromeHtml').includes('qbaseCaption(node)'), 'the strip names the source in words');
 });
 
 // Sibling census: every field a query base's config carries must survive the query editor. showAll
@@ -43232,6 +43395,20 @@ test('#1704 query base: arrows and the Tab/Enter edges are wired, and a commit r
   assert.ok(rs.includes('repaintNodeContent(src)') && rs.includes('refreshRowChrome(id)'), 'its text and the props row outside it');
   const fo = between(ed, "host.addEventListener('focusout'", 'mtWireQBaseArrows(host, node);');
   assert.ok(/markDirty\(\);\s*qbaseRepaintSource\(src\);/.test(fo), 'a property commit repaints the point\'s row');
+});
+
+// #1778: a cell commit repainted the source row (#1704) but not its READERS, so the list heading's
+// `{= sum(hours)}`, the table caption repeating it, and a point reading an authored base's Orc.HP all
+// kept the old value while focus stayed in the grid. Driven in tests/browser.mjs; these pin the wiring.
+test('#1778 a cell commit repaints the readers of the value, not only its row', () => {
+  const rs = fnBody(_src, 'qbaseRepaintSource');
+  assert.ok(rs.includes('repaintComputedDependents(src.id);'), 'the computed pills that read the value (the list total)');
+  assert.ok(rs.includes("querySelectorAll('.md-table-host[data-id] .mt-qbase-expr')") && rs.includes('ex.textContent = now;'),
+    'every mounted table caption, in place');
+  assert.ok(rs.includes("head?.setAttribute('aria-label',"), 'and its spoken label');
+  assert.ok(fnBody(_src, 'mtBaseChromeHtml').includes('const src = qbaseCaption(node);'), 'the strip builds from the same caption');
+  assert.ok(_src.includes('if (raw !== enteredWith && isVarBase(node)) { repaintComputedDependents(node.id); scheduleVarBaseRender(host); }'),
+    'the authored grid sibling: a projecting base repaints its readers on the commit too');
 });
 
 // ─── untrusted-file hardening: a shared OPML's sidecar records are attacker-shaped ───────────────
