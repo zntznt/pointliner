@@ -36828,9 +36828,48 @@ function scheduleAgendaRender() {
 const UNDO_MAX_ENTRIES = 100;
 const UNDO_MAX_BYTES    = 24 * 1024 * 1024; // ~24MB of undo history
 
+// #1796: one whole-tree string per structural op let a single snapshot of a 50k-point doc fill the
+// budget, so history collapsed to one step. A snapshot is now one JSON piece per point, in pre-order,
+// with `children` as a count. A piece equal to the last snapshot's piece for that id reuses that very
+// string, so consecutive snapshots share every unchanged point: an entry costs what changed plus a
+// pointer per point. Pure: `prev` is the byId of the previous pack (or null).
+function packTree(tree, prev) {
+  const pieces = [], byId = new Map(), todo = [tree];
+  let fresh = 0;
+  while (todo.length) {
+    const n = todo.pop();
+    const kids = n.children;   // a leaf's `children: []` round-trips as is, so only parents pay for a copy
+    let s = JSON.stringify(kids && kids.length ? { ...n, children: kids.length } : n);
+    const old = prev ? prev.get(n.id) : undefined;
+    if (old === s) s = old; else fresh += s.length;
+    byId.set(n.id, s);
+    pieces.push(s);
+    if (kids) for (let j = kids.length; j--;) todo.push(kids[j]);
+  }
+  return { pieces, byId, size: fresh + pieces.length * 8 };
+}
+function unpackTree(pieces) {
+  let top = null;
+  const open = [];   // [node, children still to read]
+  for (const p of pieces) {
+    const n = JSON.parse(p), k = n.children;
+    if (open.length) {
+      const f = open[open.length - 1];
+      f[0].children.push(n);
+      if (--f[1] === 0) open.pop();
+    } else top = n;
+    if (typeof k === 'number') { n.children = []; open.push([n, k]); }   // packTree writes a count only when k > 0
+  }
+  return top;
+}
+// The last snapshot's pieces by id, so the next one can share them. Content-compared, never stale.
+// Sizes count only fresh pieces, so a string still shared with an entry trimStack dropped is held
+// uncounted: at most one tree's worth over the budget.
+let _undoPieces = null;
 function snapshot() {
-  const s = withFoldedActive(() => JSON.stringify(root));
-  return { kind: 'snapshot', root: s, focusedId, size: s.length };
+  const p = withFoldedActive(() => packTree(root, _undoPieces));
+  _undoPieces = p.byId;
+  return { kind: 'snapshot', pieces: p.pieces, focusedId, size: p.size };
 }
 function trimStack(stack) {
   while (stack.length > UNDO_MAX_ENTRIES) stack.shift();
@@ -36857,7 +36896,7 @@ const SNAPSHOT_PRESERVE = ['docId', 'allowWebImages', 'rollLog'];
 function restoreSnapshot(snap) {
   const keep = {};
   for (const k of SNAPSHOT_PRESERVE) if (k in root) keep[k] = root[k];
-  root = JSON.parse(snap.root);
+  root = unpackTree(snap.pieces);
   Object.assign(root, keep);
   focusedId = snap.focusedId;
   buildIndex(root, null); resetDocCaches();
@@ -36987,13 +37026,13 @@ function applyEntry(entry, intoStack, dir) {
 
 function undo() {
   flushActiveTextEdit();
-  if (!undoStack.length) return;
+  if (!undoStack.length) { flashHint('Nothing more to undo'); return; }   // #1796: P4, never a silent no-op
   applyEntry(undoStack.pop(), redoStack, 'prev');
 }
 
 function redo() {
   flushActiveTextEdit();   // #1702: record fresh typing first, which ends the redo branch
-  if (!redoStack.length) return;
+  if (!redoStack.length) { flashHint('Nothing more to redo'); return; }
   applyEntry(redoStack.pop(), undoStack, 'next');
 }
 function markClean() {

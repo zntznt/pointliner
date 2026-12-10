@@ -941,7 +941,7 @@ first thing anyone feels, and the slower the machine the earlier it arrives.
    same contract every other doc-cache has) plus an id-collision case proving the WeakMap choice.
 
 2. **Structural-edit latency (grows with size, but stays under the line at 50k on both).**
-   Each structural op pays `pushUndo` → `snapshot` (`JSON.stringify(root)`, O(total)) + a
+   Each structural op pays `pushUndo` → `snapshot` (`packTree(root)`, O(total), #1796) + a
    full `render()` + the next reads of the doc-caches. M: ~11 ms at 25k, ~29 ms at 50k —
    down ~3× from the June run's 88 ms. W: ~11 ms at 10k, ~26 ms at 25k, ~63 ms at 50k, so
    W crosses the ~50 ms perceptible line only at 50k. D: ~75 ms at 25k, ~70 ms at 50k,
@@ -973,8 +973,12 @@ first thing anyone feels, and the slower the machine the earlier it arrives.
   all nine is ~6 ms at 10k, so even pathological invalidation is cheap. (`allSequences` is an uncached
   wrapper over the cached `collectSequences`.)
 - **Hybrid undo.** Text edits = O(1) `recordTextEdit` diffs; only *structural* ops snapshot
-  the tree. `UNDO_MAX_ENTRIES=100`, `UNDO_MAX_BYTES≈24 MB` — on a large tree the byte budget
-  caps history depth well below 100.
+  the tree. `UNDO_MAX_ENTRIES=100`, `UNDO_MAX_BYTES≈24 MB`. A snapshot was one whole-tree string,
+  so at 50k points ONE entry filled the budget and history collapsed to a single step (5 of 10 at
+  50k light points, 1 at the review's, #1796). `packTree` now stores one piece per point and reuses
+  every piece unchanged since the last snapshot, so an entry costs what changed plus 8 bytes a point
+  (~0.4 MB at 50k): ten Enters at 50k all stay undoable. The price is time, not memory: on a loaded
+  4-core Linux box a 50k snapshot went 12 → 41 ms and a restore 24 → 43 ms (minimum of 15).
 - **No reactive query engine.** Unlike Logseq/Roam (DataScript reactive queries re-running on
   edits), Pointliner computes lazily and renders on demand. That's precisely the layer whose
   absence keeps it fast at the scale those tools slow down.
