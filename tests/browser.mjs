@@ -6155,6 +6155,23 @@ test('#1508 the day’s expand button and the day cell both answer the keyboard'
   await pg.close();
 });
 
+// #1894: weekday names come from the document's <_calendar> head, so the Week header shows them as text.
+test('#1894 a calendar weekday name renders as text in the agenda Week header, never as markup', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const got = await pg.evaluate(() => {
+    const today = dueDateToday();
+    root.calendar = normalizeCalendar({ months: [{ name: 'Only', days: 400 }], epochDay: today, week: { length: 7, days: ['<b', '<i', '<u', '<s', '<q', '<p', '<a'] } });
+    buildIndex(root, null); markDirty(); render();
+    agendaView = 'week'; openAgenda();
+    const grid = document.querySelector('#agenda-strip');
+    return { dows: [...grid.querySelectorAll('.agw-dow')].map(e => e.textContent).sort(),
+      stray: grid.querySelectorAll('.agw-colhead b, .agw-colhead i, .agw-colhead u, .agw-colhead s, .agw-colhead q, .agw-colhead p, .agw-colhead a').length };
+  });
+  assert.deepEqual(got, { dows: ['<a', '<b', '<i', '<p', '<q', '<s', '<u'], stray: 0 });
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 // 66. #1509 — a search while ZOOMED counted only inside the zoom and said nothing about it. The
 // announcement and the empty state both did it. Driven, because the defect is the gap between a
 // number and what the reader thinks it covers: the counter was correct for its own scope, so no
@@ -12077,6 +12094,12 @@ test('doc-swap: a second tab saving a different document keeps the overwritten o
   } finally { await ctx.close(); }
 });
 
+// #1893: a link's ?append= text waits on a confirm; answer it the way a person does, by its button.
+async function answerAppend(pg, label) {
+  await waitFn(pg, () => ioBack.classList.contains('on') && ioCard.getAttribute('aria-label') === 'Add this point from a link?');
+  await pg.getByRole('button', { name: label, exact: true }).click();
+}
+
 test('url-append: ?append= survives the OPFS boot reconcile, is capped, and one Ctrl+Z removes it', { skip: skip() }, async () => {
   if (!browser) assert.fail(launchErr || 'no browser was launched');
   const origin = swOrigin();
@@ -12090,6 +12113,7 @@ test('url-append: ?append= survives the OPFS boot reconcile, is capped, and one 
     // The OPFS copy now matches localStorage, so the reconcile swaps it in: an append made before
     // that swap was erased while the toast still said "Captured".
     const pg = await bootIn(ctx, url + '?append=' + encodeURIComponent('Shared ' + 'x'.repeat(12000)));
+    await answerAppend(pg, 'Add point');
     await waitFn(pg, () => root.children.length === 2);
     const got = await pg.evaluate(() => ({ len: root.children[1].text.length, head: root.children[1].text.slice(0, 7),
       hint: document.getElementById('flash-hint')?.textContent || '', search: location.search }));
@@ -12114,6 +12138,7 @@ test('url-append: a capture on a first-run install closes the Welcome chooser an
     const pg = await ctx.newPage();
     const errs = []; pg.on('pageerror', e => errs.push(String(e).split('\n')[0]));
     await pg.goto(url + '?title=Shared%20page&append=shared%20body');
+    await answerAppend(pg, 'Add point');
     await waitFn(pg, t => root.children.some(n => n.text === t), CAP);
     assert.equal(await pg.evaluate(() => _welcomeOpen), false, 'the capture ends the first-run chooser, as a pick does');
     await slotHas(pg, CAP);
@@ -12122,6 +12147,31 @@ test('url-append: a capture on a first-run install closes the Welcome chooser an
     assert.deepEqual(await pg.evaluate(t => [_welcomeOpen, root.children.some(n => n.text === t)], CAP), [false, true],
       'after a reload the captured point is still there and the Welcome chooser does not come back');
     assert.deepEqual(errs, []);
+  } finally { await ctx.close(); await origin.close(); }
+});
+
+test('url-append: a link cannot write without the user, and Discard leaves the document untouched (#1893)', { skip: skip() }, async () => {
+  if (!browser) assert.fail(launchErr || 'no browser was launched');
+  const origin = swOrigin();
+  const url = await origin.listen();
+  const ctx = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const first = await bootIn(ctx, url);
+    await seedBrowserDoc(first, 'Mine');
+    await first.close();
+    const pg = await bootIn(ctx, url + '?append=' + encodeURIComponent('Planted by a website'));
+    await waitFn(pg, () => ioBack.classList.contains('on'));
+    const shown = await pg.evaluate(() => ({ kids: root.children.map(n => n.text), msg: ioCard.querySelector('p')?.textContent || '',
+      focus: document.activeElement?.textContent, search: location.search }));
+    assert.deepEqual(shown.kids, ['Mine'], 'nothing is written while the question is open');
+    assert.match(shown.msg, /"Planted by a website"/, 'the dialog shows the exact text the link would add');
+    assert.equal(shown.focus, 'Discard', 'focus starts on Discard, so a stray Enter adds nothing');
+    assert.equal(shown.search, '', 'the param is already gone, so a reload never asks again');
+    await pg.keyboard.press('Enter');
+    await waitFn(pg, () => !ioBack.classList.contains('on'));
+    const after = await pg.evaluate(() => ({ kids: root.children.map(n => n.text), hint: document.getElementById('flash-hint')?.textContent || '' }));
+    assert.deepEqual(after, { kids: ['Mine'], hint: 'Discarded. Nothing was added to your document.' });
+    assert.deepEqual(pg.__errs, []);
   } finally { await ctx.close(); await origin.close(); }
 });
 
@@ -12161,6 +12211,7 @@ test('web images: protocol-relative, backslash and slashless spellings stay bloc
   try {
     // The cross-site door: any link can ?append= a point, so it must not plant a beacon either.
     const pg = await bootIn(ctx, url + '?append=' + encodeURIComponent('hello ![a](//pr-rel.example/a.png)'));
+    await answerAppend(pg, 'Add point');
     await waitFn(pg, () => root.children.some(n => n.text.startsWith('hello ')));
     await pg.evaluate(() => {
       root.children.push(mkNode('![b](\\\\bs.example/b.png)'), mkNode('![c](https:noslash.example/c.png)'), mkNode('![d](/\\mix.example/d.png)'));

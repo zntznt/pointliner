@@ -1099,6 +1099,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `appendTextToInbox` — Append one markdown-aware point (like doCapture) to the resolved inbox, or to the top
 - `buildSharePointText` — Combine a shared body / title / url into one point's plain text (#465). The body leads; a
 - `URL_APPEND_MAX` — #465: URL-based capture. `?append=<text>` (and the PWA share_target, which routes shared
+- `urlAppendConfirm` — #1893: any website can link here with ?append=, so the captured text is shown and the user decides
 - `handleUrlAppend`
 
 ## journal strip: capture's twin for today's entry (DL §4: docked strips share one
@@ -2382,6 +2383,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `nodeToReadonlyHtml`
 - `readonlyDocTitle` — A page title: the first heading point's cleaned text, else a neutral fallback (there is no doc-name
 - `RO_EXPORT_CSS`
+- `readonlyExportCsp` — #1890: the shared page opens OUTSIDE the app, where the app's CSP does not reach. Its own policy
 - `docToReadonlyHtml`
 - `toPlainText` — Plain-text export: tab-indented hierarchy, markdown emphasis stripped.
 - `downloadText` — `nameOverride` (without extension) lets a partial export (a point / selection) name

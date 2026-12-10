@@ -858,7 +858,8 @@ Implemented:
   to-do, `# x` a heading — as that inbox's **last child**, then **clears and keeps the
   strip open** (the brain-dump flow) with a running **"✓ Captured N"** confirmation.
   **Enter** captures, **Shift+Enter** is a line break. Plus **`?append=text`** on the URL
-  and the **PWA share-target** append to slot 1 without opening the app (#465). Helpers
+  and the **PWA share-target** append to slot 1 without opening the app (#465), after an
+  **Add point / Discard** confirm that shows the text, since any website can link there (#1893). Helpers
   `openCaptureDialog` / `doCapture` / `setInboxSlot` / `reorderInboxList` /
   `handleUrlAppend`. No new syntax.
 ### Dates, journal & agenda

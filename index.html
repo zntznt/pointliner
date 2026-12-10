@@ -18841,7 +18841,18 @@ function buildSharePointText(body, title, url) {
 // erase an append made before it. Any link can trigger
 // this, so the write is capped, one undo step, and the toast names it and the undo key.
 const URL_APPEND_MAX = 10000;   // chars: far past any real share, short of a link-sized flood
-function handleUrlAppend() {
+// #1893: any website can link here with ?append=, so the captured text is shown and the user decides
+// before it is written. Pure: the dialog's options for openConfirmDialog.
+function urlAppendConfirm(text) {
+  const t = String(text || ''), preview = t.length > 200 ? t.slice(0, 200).replace(/[\uD800-\uDBFF]$/, '') + '...' : t;
+  return {
+    title: 'Add this point from a link?',
+    message: `A link asked to add this to your document: "${preview}". Add it only if you opened the link or shared it yourself.`,
+    confirmLabel: 'Add point',
+    cancelLabel: 'Discard',
+  };
+}
+async function handleUrlAppend() {
   if (location.protocol === 'file:' || !window.isSecureContext) return; // hosted enhancement only
   let params;
   try { params = new URL(location.href).searchParams; } catch { return; }
@@ -18861,6 +18872,7 @@ function handleUrlAppend() {
   // #1791: a capture is the user acting, so it ends the first-run Welcome chooser as any pick does. Left
   // open, its #1192 gate keeps the captured point out of autosave while the toast says Captured.
   if (_welcomeOpen) closeIo();
+  if (!(await openConfirmDialog(urlAppendConfirm(text)))) { flashHint('Discarded. Nothing was added to your document.'); return; }
   const n = appendTextToInbox(text);   // never null for non-blank text (#559: top level is the zero-setup default)
   if (!n) return;
   render();
@@ -40173,12 +40185,19 @@ const RO_EXPORT_CSS =
   '.ro-chk{font-weight:700}.ro-pass{color:var(--ro-ok)}.ro-fail{color:var(--ro-bad)}.ro-err{color:var(--ro-warn)}' +
   '.ro-foot{max-width:44rem;margin:2rem auto 0;padding:1rem 1.25rem;border-top:1px solid var(--ro-line);color:var(--ro-muted);font-size:.85rem}' +
   '.ro-empty{color:var(--ro-muted)}';
+// #1890: the shared page opens OUTSIDE the app, where the app's CSP does not reach. Its own policy
+// runs no script even if an escape is ever missed, and loads web images only when the document opted in (#1325).
+function readonlyExportCsp(allowWebImages) {
+  return "default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:" + (allowWebImages ? ' https:' : '') + "; base-uri 'none'; form-action 'none'";
+}
 function docToReadonlyHtml(rootNode) {
   const varMap = collectVars(rootNode);
   const title = escHtml(readonlyDocTitle(rootNode));
   const hide = noexportIds(root);   // #1698: a link to an excluded point never prints its title (live root, as in toMarkdown)
   const body = (rootNode?.children || []).map(n => nodeToReadonlyHtml(n, varMap, hide)).join('');
   return '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">' +
+    '<meta http-equiv="Content-Security-Policy" content="' + readonlyExportCsp(!!rootNode?.allowWebImages) + '">' +
+    '<meta name="referrer" content="no-referrer">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<title>' + title + '</title><style>' + RO_EXPORT_CSS + '</style></head>' +
     '<body><main class="ro-doc">' + (body || '<p class="ro-empty">This document has no points to share.</p>') + '</main>' +
@@ -43416,7 +43435,7 @@ function renderAgendaWeek(host, visible, totalDated) {
       const label = heads[cell.dow].full + ' ' + cell.dom + (cell.isToday ? ' (today)' : '') + (summary ? ', ' + summary : ', nothing');
       col.setAttribute('aria-label', label);
       const h = document.createElement('div'); h.className = 'agw-colhead'; h.setAttribute('aria-hidden','true');
-      h.innerHTML = `<span class="agw-dow">${heads[cell.dow].short}</span> <span class="agw-dom">${cell.dom}</span>`;
+      h.innerHTML = `<span class="agw-dow">${escHtml(heads[cell.dow].short)}</span> <span class="agw-dom">${escHtml(String(cell.dom))}</span>`;   // #1894: weekday names are document data
       col.appendChild(h);
       fillAgendaDay(col, cell.epochDay, cell.items, mkItem, { repaint: paint });
       grid.appendChild(col);
@@ -45924,7 +45943,7 @@ const GUIDE = [
     ] },
   { id:'capture-inbox', cat:'todos',
     title:'Capture & quick inbox',
-    body:"Jot down a task, an idea or a quick note the moment it strikes without leaving what you're doing or hunting for the right spot. It works with nothing set up: with no inbox chosen, captures land at the top level of the document. What you type is Markdown-aware, so a typed `- [ ]` becomes a to-do.\n\nCapture is a toolbar strip, not a pop-up dialog. Press `Ctrl/Cmd+Shift+I` (or the toolbar inbox button) to toggle it open below the toolbar with the cursor in its input, while the document stays fully visible and usable underneath. The strip stays open after each capture with a running count, so you can empty your head in one sitting. Enter captures, Shift+Enter adds a line break, Esc closes.\n\nSet up to 10 inboxes, numbered 1 to 10, and capture into any of them from anywhere; each entry lands as a new point at the bottom of that inbox. `Ctrl/Cmd+Shift+1` through 0 open the strip targeting inbox 1 to 10. If a numbered slot has no inbox yet and a point is selected, that point becomes that inbox. `Ctrl/Cmd+Alt+1` through 0 set the current point as inbox 1 to 10, and the point's menu adds or removes an inbox slot too.\n\nWhile the strip is open, the same number keys switch the destination (they move the selector, they do not reopen it). Click the destination name to open the inbox manager, where you pick a slot or add and remove inboxes inline; the small ↗ next to the name jumps to that inbox's point. In the manager, clicking a chip (its number badge or its name) selects it as the capture target, and each chip's own ↗ jumps to that inbox's point. To change which number a chip answers to, reorder the chips: drag one, or focus it and press Alt+Left or Alt+Right.\n\nWhen Pointliner is installed as an app (or open on the web), you can also capture from a link. Opening it with `?append=your%20text` in the address adds that text as a point to your inbox, and sharing a page or selection to Pointliner from your system share menu does the same. It is added as plain text, never run as a pill, and the address is cleaned up so a reload will not add it twice; with no inbox set it lands at the top level, like any capture.",
+    body:"Jot down a task, an idea or a quick note the moment it strikes without leaving what you're doing or hunting for the right spot. It works with nothing set up: with no inbox chosen, captures land at the top level of the document. What you type is Markdown-aware, so a typed `- [ ]` becomes a to-do.\n\nCapture is a toolbar strip, not a pop-up dialog. Press `Ctrl/Cmd+Shift+I` (or the toolbar inbox button) to toggle it open below the toolbar with the cursor in its input, while the document stays fully visible and usable underneath. The strip stays open after each capture with a running count, so you can empty your head in one sitting. Enter captures, Shift+Enter adds a line break, Esc closes.\n\nSet up to 10 inboxes, numbered 1 to 10, and capture into any of them from anywhere; each entry lands as a new point at the bottom of that inbox. `Ctrl/Cmd+Shift+1` through 0 open the strip targeting inbox 1 to 10. If a numbered slot has no inbox yet and a point is selected, that point becomes that inbox. `Ctrl/Cmd+Alt+1` through 0 set the current point as inbox 1 to 10, and the point's menu adds or removes an inbox slot too.\n\nWhile the strip is open, the same number keys switch the destination (they move the selector, they do not reopen it). Click the destination name to open the inbox manager, where you pick a slot or add and remove inboxes inline; the small ↗ next to the name jumps to that inbox's point. In the manager, clicking a chip (its number badge or its name) selects it as the capture target, and each chip's own ↗ jumps to that inbox's point. To change which number a chip answers to, reorder the chips: drag one, or focus it and press Alt+Left or Alt+Right.\n\nWhen Pointliner is installed as an app (or open on the web), you can also capture from a link. Opening it with `?append=your%20text` in the address adds that text as a point to your inbox, and sharing a page or selection to Pointliner from your system share menu does the same. Since any website can link to that address, Pointliner first shows you the text and asks: Add point adds it, Discard adds nothing. It is added as plain text, never run as a pill, and the address is cleaned up so a reload will not add it twice; with no inbox set it lands at the top level, like any capture.",
     related:['templates','journal'],
     examples:[
       { syn:'Ctrl/Cmd+Shift+I / toolbar button', desc:'toggle the Capture strip from anywhere' },
