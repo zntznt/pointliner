@@ -1661,7 +1661,8 @@ test('#1512 the outline acts on arrows and Delete only when it owns the keyboard
   // would BREAK bulk delete: measured, Shift+ArrowDown moves focus onto the selection action bar,
   // so at the moment Backspace is pressed in the legitimate flow the active element is
   // BUTTON.nsb-btn, not <body>.
-  assert.match(owns, /a === document\.body\) return true/, 'the row-cursor state still owns the keys');
+  // #1824: the row cursor now parks focus on #vlist, so the home test names both, in one predicate.
+  assert.match(owns, /isRowCursorHome\(a, document\.body\)\) return true/, 'the row-cursor state still owns the keys');
   assert.match(owns, /closest\('#outline, #node-sel-bar'\)/,
     'and so does the outline with its own selection chrome, or bulk delete stops working');
 
@@ -34517,7 +34518,7 @@ test('#817 wiring: keyboard paste targets the row cursor before the last-row fal
 test('#816 wiring: zoom focuses the title; stranded-focus Esc zooms out', () => {
   assert.match(_fix4, /function zoomInto[\s\S]{0,800}focusNode\(vp\.children\[0\]\.id\)/, 'zoomInto must focus the first child (Esc there zooms out)');
   assert.match(_fix4, /function zoomInto[\s\S]{0,900}querySelector\('\.zoom-title'\)\?\.focus\(\)/, 'childless fallback: the title');
-  assert.match(_fix4, /focusedId && activeContentId == null && document\.activeElement === document\.body\) \{ e\.preventDefault\(\); zoomOut\(\); \}/, 'global Esc fallback missing');
+  assert.match(_fix4, /focusedId && activeContentId == null && isRowCursorHome\(document\.activeElement, document\.body\)\) \{ e\.preventDefault\(\); zoomOut\(\); \}/, 'global Esc fallback missing');
 });
 
 // ─── test-user review fix batch 5 (#812/#821/#822/#825) ───────────────────────
@@ -41842,6 +41843,51 @@ test('#1490 the row cursor says where it is, with its position', () => {
   assert.equal(c.rowCursorSay('Two', 1, 0), 'Two');
 });
 
+test('#1818 a base is spoken as a summary built from its model, never its Markdown source', () => {
+  const base = text => ({ type: 'base', text, children: [] });
+  assert.equal(c.rowSpokenName(base('| A | B | C |\n| --- | --- | --- |\n| | | |\n| | | |')), 'Base, 3 columns, 2 rows');
+  assert.equal(c.rowSpokenName(base('| Only |\n| --- |\n| x |')), 'Base, 1 column, 1 row');
+  assert.equal(c.rowSpokenName(base('| A | B |\n| --- | --- |')), 'Base, 2 columns, 0 rows');
+  // A Calculate footer is a summary row, not a data row: the grid's own count leaves it out too.
+  assert.equal(c.rowSpokenName(base('| A | n |\n| --- | --- |\n| x | 1 |\n| y | 2 |\n| | 3 |\n#+TBLFM: @>$2=vsum(@2..@-1)')),
+    'Base, 2 columns, 2 rows');
+  assert.equal(c.rowSpokenName(base('')), 'Base', 'an unparsable base still says what it is');
+  assert.equal(c.rowSpokenName({ type: 'base', text: '', qbase: { scope: 'siblings' }, children: [] }), 'Table view');
+  assert.equal(c.rowSpokenName({ type: 'base', text: '', qbase: { expr: '#npc' }, children: [] }), 'Query base');
+  const rule = c.mkNode('---'); rule.type = 'divider';
+  assert.equal(c.rowSpokenName(rule), 'Divider');
+  const labeled = c.mkNode('---\nnorth wing'); labeled.type = 'divider';
+  assert.equal(c.rowSpokenName(labeled), 'Divider, north wing', 'a section label is kept, the rule is named');
+  // Every other point is its display text: Markdown stripped, the same words the outline shows.
+  assert.equal(c.rowSpokenName({ type: 'ul', text: 'Pack **the** tent', children: [] }), 'Pack the tent');
+  assert.doesNotMatch(c.rowSpokenName(base('| A | B |\n| --- | --- |\n| 1 | 2 |')), /\|/, 'no pipe ever reaches the speaker');
+  assert.equal(c.rowSpokenName(null), '');
+});
+
+test('#1824 the row cursor is home on <body> or on the tree, and nowhere else', () => {
+  const body = { id: '' };
+  assert.equal(c.isRowCursorHome(null, body), true);
+  assert.equal(c.isRowCursorHome(body, body), true);
+  assert.equal(c.isRowCursorHome({ id: 'vlist' }, body), true, 'the tree holds focus so AT passes the arrows through');
+  assert.equal(c.isRowCursorHome({ id: 'search-box' }, body), false, 'a field owns its own keys');
+  assert.equal(c.isRowCursorHome({ id: '' }, body), false, 'a dialog button owns its own Enter');
+});
+
+test('#1823 an activatable pill is a button to AT, a dead one a labelled image', () => {
+  const dice = c.pillWithRole(c.renderDicePill('k1', { key: 'k1', expr: '2d6', total: 7, parts: [] }));
+  assert.match(dice, /^<span role="button" class="dice-roll"/);
+  assert.equal((dice.slice(0, dice.indexOf('>')).match(/ role="/g) || []).length, 1, 'one role on the pill itself');
+  // The pencil inside keeps its own button role: Chromium still exposes a focusable descendant of a
+  // button, so the edit door stays reachable (measured in the AX tree, tests/browser.mjs #1823).
+  assert.match(dice, /<span class="dice-edit" role="button"/);
+  assert.match(c.pillWithRole(c.renderDicePill('k2', null)), /^<span role="img" class="dice-roll dice-bad"/,
+    'the missing-data pill does nothing, so it is not offered as a button');
+  const has = '<span class="x" role="link" tabindex="-1">a</span>';
+  assert.equal(c.pillWithRole(has), has, 'a pill that already states its role keeps it');
+  assert.equal(c.pillWithRole('plain'), 'plain');
+  assert.equal(c.pillWithRole(null), '');
+});
+
 // ── #1498: what the check flip says, and who the sum tip is for ─────────────────────────────
 test('#1498 hasRollupFor sees a rollup whether the pill is folded or not', () => {
   // The same pill reads `{= sum(cost)}` before promotion and `[[math:key]]` after, and the nudge
@@ -41980,7 +42026,7 @@ test('#1490 blur leaves a cursor behind, and Enter gets back in at that point', 
   // One writer for the cursor, so the arrows and the Escape rung cannot drift.
   const mv = fnBody(_src, 'moveRowCursor');
   assert.match(mv, /selFocusId {2}= id;/);
-  assert.match(mv, /announce\(rowCursorSay\(displayText\(nodeById\(id\)\), i, flatRows\.length\)\)/);
+  assert.match(mv, /announce\(rowCursorSay\(rowSpokenName\(nodeById\(id\)\), i, flatRows\.length\)\)/);
   assert.match(mv, /if \(opts && opts\.silent\) return true;/, 'a caller may move it without speaking');
   // The arrow branch routes through it rather than hand-rolling the same four lines.
   const arrows = between(_src, '// Arrow row-nav and Shift+Arrow range selection', '// #1490: Enter is the way back IN');
@@ -41988,16 +42034,51 @@ test('#1490 blur leaves a cursor behind, and Enter gets back in at that point', 
   assert.doesNotMatch(arrows, /selFocusId {2}= nextId;\s*\n\s*ensureRowVisible/,
     'the open-coded copy is gone, or the announcement would be missing from one of the two paths');
 
-  // Enter: gated on <body> holding focus, which IS the stranded state and nothing else. Any
+  // Enter: gated on the row cursor's home (<body>, or #vlist since #1824) holding focus. Any
   // dialog, menu or field owns its own Enter and holds focus, so this branch cannot see it.
   const ent = between(_src, '// #1490: Enter is the way back IN', '});');
-  assert.match(ent, /document\.activeElement === document\.body/,
+  assert.match(ent, /isRowCursorHome\(document\.activeElement, document\.body\)/,
     'the guard that keeps every dialog’s Enter its own');
   assert.match(ent, /activeContentId == null && !ctrl && !e\.altKey && !e\.shiftKey/);
   assert.match(ent, /selectedIds\.size === 0 && selFocusId != null/);
   assert.match(ent, /setCaretByOffset\(el, editableText\(el\)\.length\)/,
     'resuming lands at the end of the text, as the chrome restore does');
   assert.match(ent, /node\.type !== 'base'/, 'a base focuses without a caret');
+});
+
+test('#1822 #1823 #1824 wiring: the tree names rows, pills and editors have roles, the cursor holds focus', () => {
+  // #1822: a treeitem is named by its row's words, and keeps them through an in-place repaint.
+  const row = fnBody(_src, 'renderRow');
+  assert.match(row, /div\.setAttribute\('role', 'treeitem'\);[\s\S]{0,400}div\.setAttribute\('aria-label', rowSpokenName\(node\)\);/);
+  assert.match(fnBody(_src, 'applyPillTitlePolicy'),
+    /if \(isContent\) scope\.closest\('\[role="treeitem"\]'\)\?\.setAttribute\('aria-label', rowSpokenName\(nodeById\(scope\.dataset\.id\)\)\);/,
+    'every repaint (a re-roll, a committed edit) renames the row');
+  // #1818: the cursor says the same words the tree does.
+  assert.match(fnBody(_src, 'moveRowCursor'), /rowCursorSay\(rowSpokenName\(nodeById\(id\)\)/);
+
+  // #1823 CENSUS: every pill dispatch goes through pillWithRole, so a ninth pill kind cannot ship generic.
+  assert.doesNotMatch(_src, /stash\(render\w+Pill\(/, 'a pill stashed without pillWithRole maps to a generic');
+  for (const kind of nonEmpty(['Dice', 'Markov', 'Math', 'Est', 'Var', 'Grammar', 'Seq', 'Query'], 'pill kinds'))
+    assert.equal(_src.split(`stash(pillWithRole(render${kind}Pill(`).length - 1, 1, `${kind}: its display-mode pill gets a role`);
+  assert.match(fnBody(_src, 'editModeHTML'), /data-token="\$\{escQ\(raw\)\}">\$\{pillWithRole\(pill\)\}<\/span>/,
+    'and so does the edit-mode pill');
+  // ...and every editor is a named multi-line textbox.
+  assert.match(row, /if \(!opts\.searchCtx && !isTable\) \{\n\s*content\.setAttribute\('role', 'textbox'\);\n\s*content\.setAttribute\('aria-multiline', 'true'\);/);
+  assert.match(fnBody(_src, 'render'), /te\.setAttribute\('role', 'textbox'\);/, 'the zoom title');
+  assert.match(fnBody(_src, 'buildNoteEl'), /noteEl\.setAttribute\('role', 'textbox'\);/, 'the note');
+
+  // #1824: the tree is focusable but never a Tab stop, the cursor row is its active descendant, and
+  // moving the cursor parks focus on it only when nothing else holds focus.
+  assert.match(fnBody(_src, 'render'), /vlist\.tabIndex = -1;/);
+  assert.match(fnBody(_src, 'updateSelVisuals'),
+    /if \(active\) vlist\.setAttribute\('aria-activedescendant', active\); else vlist\.removeAttribute\('aria-activedescendant'\);/);
+  assert.match(row, /div\.id = 'row-' \+ node\.id;/, 'the id the active descendant names');
+  assert.match(fnBody(_src, 'moveRowCursor'),
+    /if \(vlist && isRowCursorHome\(document\.activeElement, document\.body\)\) vlist\.focus\(\{ preventScroll: true \}\);/);
+  // Every gate that meant "the row-cursor state" accepts the tree too, or parking focus there would
+  // strand Enter, the zoomed Escape and the selection bar's focus claim.
+  const gates = _src.split('isRowCursorHome(document.activeElement, document.body)').length - 1;
+  assert.equal(gates, 5, 'moveRowCursor, the selection bar (twice), the zoomed Escape, the Enter way back in');
 });
 
 // ── #1244: an imported bibliography you can actually CITE ────────────────────

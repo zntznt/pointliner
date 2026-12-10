@@ -1273,6 +1273,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 ## #1490: the row cursor, said out loud and reachable
 
 - `rowCursorSay` — Escape out of an edit lands on <body> by design — the ladder's last rung IS "blur", and focus
+- `rowSpokenName` — #1818/#1822: the words a row is known by, to the row cursor AND to the tree. A base's text is its
+- `isRowCursorHome` — #1824: the row cursor's home. Focus parks on the tree (#vlist, which carries the cursor row as its
+- `pillWithRole` — #1823: a pill is an activatable atom (Enter/Space, plus its mousedown door), so it is a button to
 - `moveRowCursor` — Put the row cursor on a point and say so. One writer, so the arrows, the Escape rung and any
 - `updateSelVisuals`
 - `_nsbSaid`

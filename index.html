@@ -600,7 +600,7 @@ body.base-zoom:not(.full-width) #vlist{max-width:720px;margin:0 auto}#search-emp
 .se-zoomout:hover{background:color-mix(in srgb,var(--acc) 12%,transparent);border-color:var(--acc)}
 .se-zoomout:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 /* virtual list: only a window of rows is in the DOM; spacers reserve the rest */
-#vlist{position:relative}
+#vlist{position:relative}#vlist:focus{outline:none}
 .vspacer{flex:none;width:100%}
 #vlist>.node{position:relative}
 /* The edited row while the viewport has scrolled away from it: kept in the DOM (and focusable, so
@@ -8720,26 +8720,26 @@ function mdInline(s) {
   });
   // dice rolls — [[dice:KEY]] resolves against the node's stored roll data
   s = s.replace(/\[\[dice:([a-z0-9]+)\]\]/gi, (_, k) =>
-    stash(renderDicePill(k, diceRenderList?.find(d => d.key === k))));
+    stash(pillWithRole(renderDicePill(k, diceRenderList?.find(d => d.key === k)))));
   // markov chains — [[markov:KEY]] resolves against the node's stored chain
   s = s.replace(/\[\[markov:([a-z0-9]+)\]\]/gi, (_, k) =>
-    stash(renderMarkovPill(k, markovRenderList?.find(m => m.key === k))));
+    stash(pillWithRole(renderMarkovPill(k, markovRenderList?.find(m => m.key === k)))));
   // math expressions — [[math:KEY]] resolves against the node's stored expressions
   s = s.replace(/\[\[math:([a-z0-9]+)\]\]/gi, (_, k) =>
-    stash(renderMathPill(k, mathRenderList?.find(m => m.key === k))));
+    stash(pillWithRole(renderMathPill(k, mathRenderList?.find(m => m.key === k)))));
   // estimates — [[est:KEY]] resolves against the node's stored uncertain values
   s = s.replace(/\[\[est:([a-z0-9]+)\]\]/gi, (_, k) =>
-    stash(renderEstPill(k, estRenderList?.find(e => e.key === k))));
+    stash(pillWithRole(renderEstPill(k, estRenderList?.find(e => e.key === k)))));
   s = s.replace(/\[\[var:([a-z0-9]+)\]\]/gi, (_, k) =>
-    stash(renderVarPill(k, varRenderList?.find(v => v.key === k))));
+    stash(pillWithRole(renderVarPill(k, varRenderList?.find(v => v.key === k)))));
   s = s.replace(/\[\[grammar:([a-z0-9]+)\]\]/gi, (_, k) =>
-    stash(renderGrammarPill(k, grammarRenderList?.find(g => g.key === k))));
+    stash(pillWithRole(renderGrammarPill(k, grammarRenderList?.find(g => g.key === k)))));
   // sequence declarations — [[seq:KEY]] resolves against the node's stored sequences
   s = s.replace(/\[\[seq:([a-z0-9]+)\]\]/gi, (_, k) =>
-    stash(renderSeqPill(k, seqRenderList?.find(q => q.key === k))));
+    stash(pillWithRole(renderSeqPill(k, seqRenderList?.find(q => q.key === k)))));
   // query pills — [[query:KEY]] runs the stored search over the live document
   s = s.replace(/\[\[query:([a-z0-9]+)\]\]/gi, (_, k) =>
-    stash(renderQueryPill(k, queryRenderList?.find(q => q.key === k))));
+    stash(pillWithRole(renderQueryPill(k, queryRenderList?.find(q => q.key === k)))));
   // node links, one pass over the one grammar (linkTokenRe, #1584).
   // cross-document: [[DOCID#TARGETID]] or [[DOCID#TARGETID|label]] (CF-2).
   // same-document: [[#TARGETID]] or [[#TARGETID|label]]. The pipe CARRIES MEANING (#805):
@@ -11315,6 +11315,9 @@ function render() {
     te.className = 'zoom-title';
     te.contentEditable = 'true';
     te.dataset.id = vp.id;
+    te.setAttribute('role', 'textbox');            // #1823: the zoomed point's editor, as in the outline
+    te.setAttribute('aria-multiline', 'true');
+    te.setAttribute('aria-label', 'Zoomed point');
     te.innerHTML = renderContentHTML(vp); applyPillTitlePolicy(te);   // display mode: rendered HTML
 
     let zpPrevText = '', zpUndoDepth = 0;
@@ -11485,6 +11488,7 @@ function render() {
   vlist.setAttribute('role', 'tree');
   vlist.setAttribute('aria-label', 'Outline');
   vlist.setAttribute('aria-multiselectable', 'true');
+  vlist.tabIndex = -1;   // #1824: the row cursor's focus home (moveRowCursor), never a Tab stop
   vTop = document.createElement('div'); vTop.className = 'vspacer';
   vBot = document.createElement('div'); vBot.className = 'vspacer';
   vTop.setAttribute('role', 'presentation');
@@ -15302,6 +15306,11 @@ function renderRow(r) {
   // hierarchy the flat virtualized DOM can't; aria-expanded only on parents;
   // aria-selected mirrors multi-select (kept in sync by updateSelVisuals).
   div.setAttribute('role', 'treeitem');
+  // #1822: named by its text alone. Unnamed, the name was computed from every descendant, so each
+  // row read its controls first ("Collapse Point actions ...") and an add door repeated the text.
+  // #1824: the id is what #vlist's aria-activedescendant points at.
+  div.id = 'row-' + node.id;
+  div.setAttribute('aria-label', rowSpokenName(node));
   div.setAttribute('aria-level', String(depth + 1));
   if (r.pos) {
     div.setAttribute('aria-posinset', String(r.pos));
@@ -15389,6 +15398,13 @@ function renderRow(r) {
   content.contentEditable = (opts.searchCtx || isTable) ? 'false' : 'true';
   content.spellcheck = !isTable;
   content.dataset.id = node.id;
+  // #1823: the surface a user types in is a multi-line text field to AT, not an unnamed generic.
+  // A base hosts its own grid, and a search-context row is read-only, so neither is a textbox.
+  if (!opts.searchCtx && !isTable) {
+    content.setAttribute('role', 'textbox');
+    content.setAttribute('aria-multiline', 'true');
+    content.setAttribute('aria-label', isDivider ? 'Section label' : 'Point');
+  }
   // UXP-104: the empty-point placeholder is the first-open front door to the syntax (P2).
   // A blank canvas must cue that /, @, [[ exist, not just say "Start writing…". Shown at the
   // structural entry points a newcomer lands on (top level + a parent's first child); deeper
@@ -15538,6 +15554,8 @@ function buildNoteEl(node, opts = {}) {
   if (!opts.searchCtx) {
     noteEl.contentEditable = 'plaintext-only';
     if (noteEl.contentEditable !== 'plaintext-only') noteEl.contentEditable = 'true'; // non-Chromium fallback
+    noteEl.setAttribute('role', 'textbox');        // #1823: its 'Note' name sat on a generic
+    noteEl.setAttribute('aria-multiline', 'true');
     noteEl.spellcheck = true;   // a per-point note is prose (policy: prose on); make it explicit, not the inherited default
     noteEl.addEventListener('focus', () => {
       noteEl.dataset.editing = '1'; noteEditId = node.id;
@@ -20303,8 +20321,12 @@ function pillTitleWithMenu(title) {
 const PILL_TITLE_SEL = '.node-content .dice-roll[title], .node-content .mk-roll[title], .node-content .gr-roll[title], .node-content .math-roll[title], .node-content .seq-pill[title], .node-content .est-pill[title], .node-content .var-pill[title], .node-content [class$="-edit"][title]';
 function applyPillTitlePolicy(scope) {
   if (!scope) return;
+  const isContent = !!(scope.matches && scope.matches('.node-content'));
+  // #1822: every in-place repaint of a point runs this, so its tree row's name follows the new text
+  // (a re-roll, an edit committed) instead of keeping the words the row was built with.
+  if (isContent) scope.closest('[role="treeitem"]')?.setAttribute('aria-label', rowSpokenName(nodeById(scope.dataset.id)));
   // a repaint hands us the .node-content itself, which the selector expects as an ANCESTOR
-  const roots = scope.matches && scope.matches('.node-content') ? [scope.parentElement || scope] : [scope];
+  const roots = isContent ? [scope.parentElement || scope] : [scope];
   for (const r of roots) {
     if (!r || !r.querySelectorAll) continue;
     for (const el of r.querySelectorAll(PILL_TITLE_SEL)) {
@@ -21557,7 +21579,7 @@ function editModeHTML(node) {
     else if (type === 'seq')       pill = renderSeqPill(key, node.seq?.find(d => d.key === key));
     else if (type === 'query')     pill = renderQueryPill(key, node.query?.find(d => d.key === key));
     else                           pill = renderVarPill(key, node.vars?.find(d => d.key === key));
-    html += `<span contenteditable="false" data-token="${escQ(raw)}">${pill}</span>${EDIT_ANCHOR}`;
+    html += `<span contenteditable="false" data-token="${escQ(raw)}">${pillWithRole(pill)}</span>${EDIT_ANCHOR}`;
     last = m.index + m[0].length;
   }
   if (last < node.text.length) html += highlightGrammarText(node.text.slice(last), unfoldedSet);
@@ -22467,6 +22489,41 @@ function rowCursorSay(title, i, total) {
   return Number.isFinite(i) && Number.isFinite(total) && total > 0 ? `${name}, ${i + 1} of ${total}` : name;
 }
 
+// #1818/#1822: the words a row is known by, to the row cursor AND to the tree. A base's text is its
+// Markdown table source, so it reads as a summary built from the model instead of pipe soup; a
+// divider's text is a rule, so it says what it is before its label. Every other point is its
+// display text. Pure.
+function rowSpokenName(node) {
+  if (!node) return '';
+  if (node.type === 'base') {
+    if (node.qbase) return node.qbase.scope === 'siblings' ? 'Table view' : 'Query base';
+    const t = parseTable(node.text);
+    if (!t) return 'Base';
+    const cols = t.rows[0].length, rows = t.rows.length - 1 - (mtHasFooter(extractTblfm(node.text)) ? 1 : 0);
+    return `Base, ${cols} column${cols === 1 ? '' : 's'}, ${rows} row${rows === 1 ? '' : 's'}`;
+  }
+  const shown = displayText(node);
+  if (node.type === 'divider') return shown ? `Divider, ${shown}` : 'Divider';   // a section label is kept
+  return shown;
+}
+
+// #1824: the row cursor's home. Focus parks on the tree (#vlist, which carries the cursor row as its
+// aria-activedescendant) so screen readers switch to focus mode and pass the arrows through; <body>
+// stays home too, because any re-render replaces #vlist and drops its focus there. Pure.
+function isRowCursorHome(a, body) {
+  return !a || a === body || a.id === 'vlist';
+}
+
+// #1823: a pill is an activatable atom (Enter/Space, plus its mousedown door), so it is a button to
+// assistive tech; ARIA prohibits naming a generic, which is all a bare <span aria-label> maps to. A
+// pill with no tabindex (the missing-data state) does nothing, so it is a labelled image. Pure.
+function pillWithRole(html) {
+  const s = String(html == null ? '' : html);
+  if (!/^<\w+/.test(s) || /^<\w+[^>]*\srole="/.test(s)) return s;
+  const role = /^<\w+[^>]*\stabindex="-1"/.test(s) ? 'button' : 'img';
+  return s.replace(/^<(\w+)/, `<$1 role="${role}"`);
+}
+
 // Put the row cursor on a point and say so. One writer, so the arrows, the Escape rung and any
 // later caller cannot drift on what the cursor does or how it reads.
 function moveRowCursor(id, opts) {
@@ -22477,21 +22534,28 @@ function moveRowCursor(id, opts) {
   ensureRowVisible(id);
   updateSelVisuals();
   updateNodeSelBar();
+  // #1824: park focus on the tree, never over a field or dialog that holds it.
+  if (vlist && isRowCursorHome(document.activeElement, document.body)) vlist.focus({ preventScroll: true });
   if (opts && opts.silent) return true;
   const i = typeof flatIndex !== 'undefined' ? flatIndex.get(id) : null;
-  announce(rowCursorSay(displayText(nodeById(id)), i, flatRows.length));
+  announce(rowCursorSay(rowSpokenName(nodeById(id)), i, flatRows.length));
   return true;
 }
 
 function updateSelVisuals() {
   if (!vlist) return;
   const showCursor = selectedIds.size === 0 && activeContentId == null;
+  let active = null;
   vlist.querySelectorAll('.node[data-id]').forEach(el => {
     const sel = selectedIds.has(el.dataset.id);
     el.classList.toggle('node-selected', sel);
     el.setAttribute('aria-selected', sel ? 'true' : 'false'); // treeitem state (UXP-19)
-    el.classList.toggle('node-cursor', showCursor && el.dataset.id === selFocusId);
+    const cur = showCursor && el.dataset.id === selFocusId;
+    el.classList.toggle('node-cursor', cur);
+    if (cur) active = el.id;
   });
+  // #1824: the painted cursor row is the tree's active descendant, what AT reads when #vlist has focus.
+  if (active) vlist.setAttribute('aria-activedescendant', active); else vlist.removeAttribute('aria-activedescendant');
 }
 
 let _nsbSaid = 0;   // #1465: last announced selection size, so re-renders do not re-announce
@@ -22514,10 +22578,10 @@ function updateNodeSelBar() {
   // appears, so nothing is taken from anywhere real; Shift+arrows still extend the selection from
   // inside the bar; and Escape still clears it. Claim focus ONLY when it is homeless, so a mouse
   // drag or a caret still in the outline is never yanked mid-gesture.
-  if (wasOff && (!document.activeElement || document.activeElement === document.body)) {
+  if (wasOff && isRowCursorHome(document.activeElement, document.body)) {
     requestAnimationFrame(() => {
       if (!bar.classList.contains('on')) return;
-      if (document.activeElement && document.activeElement !== document.body) return;
+      if (!isRowCursorHome(document.activeElement, document.body)) return;
       bar.querySelector('button')?.focus();
     });
   }
@@ -48398,7 +48462,7 @@ document.addEventListener('keydown', e => {
     // strip (the agenda) is not modal and the outline stays usable behind it, so containment -- not
     // an open-flag -- is the right test there.
     const a = document.activeElement;
-    if (!a || a === document.body) return true;              // the row-cursor state
+    if (isRowCursorHome(a, document.body)) return true;      // the row-cursor state (#1824: #vlist or <body>)
     // An interactive grid (a base, a Table view, a calendar) is an island INSIDE #outline: its cells
     // own their arrows and Backspace, so the row cursor must not move or select behind them. (#1793)
     if (a.closest('[role=grid]')) return false;
@@ -48412,7 +48476,7 @@ document.addEventListener('keydown', e => {
   // Zoomed with focus stranded on <body> (#816) (a dialog close, a stray blur), the
   // advertised Esc = zoom out must still fire even though the title/content handlers
   // can't see the key. Runs after the selection-clear above (back-out order, P1-3).
-  else if (e.key==='Escape' && focusedId && activeContentId == null && document.activeElement === document.body) { e.preventDefault(); zoomOut(); }
+  else if (e.key==='Escape' && focusedId && activeContentId == null && isRowCursorHome(document.activeElement, document.body)) { e.preventDefault(); zoomOut(); }
   if (e.key==='Tab' && selectedIds.size > 0 && activeContentId == null) {
     e.preventDefault();
     if (e.shiftKey) outdentSelected(); else indentSelected();
@@ -48466,7 +48530,7 @@ document.addEventListener('keydown', e => {
   // preventDefault before acting, so this covers the whole family — present and future — rather
   // than the one control that happened to be reported.
   if (e.key === 'Enter' && !e.defaultPrevented && activeContentId == null && !ctrl && !e.altKey && !e.shiftKey
-      && selectedIds.size === 0 && selFocusId != null && document.activeElement === document.body) {
+      && selectedIds.size === 0 && selFocusId != null && isRowCursorHome(document.activeElement, document.body)) {
     const el = document.querySelector(`.node-content[data-id="${CSS.escape(String(selFocusId))}"]`);
     const node = nodeById(selFocusId);
     if (el && node) {
