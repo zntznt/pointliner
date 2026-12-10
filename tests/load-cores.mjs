@@ -176,6 +176,7 @@ export function loadCores() {
     'distReadout', 'sampleGenerator', 'distChanceAtLeast', 'distChanceAtMost', 'pickOneHit',   // distribution peek
     'tapFloorCandidates',   // UXP-249: the static tap-floor guard
     'canShiftPoint',        // #1589: can a point indent/outdent (swipe cue + Tab share it)
+    'touchHintDue',         // #1880: the one-time touch tip waits for no dialog over the outline
     'scrollCueClasses',     // UXP-259: which edge fades a .scroll-strip shows
     'tagHit', 'stripStateTags', 'ancestorTagText', 'tagScanText', 'extendAncTagText',   // tag inheritance
     'searchBlob',           // doc-cache: the text-term haystack
@@ -316,7 +317,7 @@ export function loadCores() {
     'applyBraceFormText','spliceSigil','consumeTokenEnd','bodyCompletion','parsePrevStore','rekeyPayloadDocId','capturePayloadOf','defaultBraceChoice','tokenLeftOfCaret',
     'collectPropKeys',
     'colonlessGenerateKeyword','colonlessGenerateAttempt',   // #1501: a generate keyword one colon short of its form
-    'classifyBraceBody','braceAttemptReason','unresolvedRefs','unresolvedNote','isQuotedLiteral','braceTypeLabel','oracleParts','collectTags','filterTagCandidates','filterEmojiCandidates','parseVarDecl','varDeclIsPick','promoteBraceBodyIn','invalidDateFeedbackSummary','renderVarPill','codeSpanRanges','inCodeSpan','reorderInboxList',
+    'classifyBraceBody','braceAttemptReason','braceKindOf','unresolvedRefs','unresolvedNote','isQuotedLiteral','braceTypeLabel','oracleParts','collectTags','filterTagCandidates','filterEmojiCandidates','parseVarDecl','varDeclIsPick','promoteBraceBodyIn','invalidDateFeedbackSummary','renderVarPill','codeSpanRanges','inCodeSpan','reorderInboxList',
     'nameSetSignature','pendingBraceMessage',   // #1357: the retry-promotion gate + its report
     'affordanceDirtyIds',                       // #1281: which rows a commit can change the doors on
     'pillTitleWithMenu',                        // #1373: joining a pill tooltip to the menu tip

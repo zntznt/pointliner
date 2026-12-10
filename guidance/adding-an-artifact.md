@@ -10,15 +10,18 @@ UX standard's one-language principle (`guidance/ux-discipline.md` §2/P5):
 - A new **generative** behavior → a new `resolveBrace` branch in the `{…}` grammar engine.
 - A new **named** generator → register it in `collectRules` so `{name}` calls it.
 
-**A new `{…}` kind has four readers, not one** (#1798). Each sniffs the body in its own walk, and
-they must agree: `classifyBraceBody` (the top-level verdict and the edit cue), `promoteBraceBodyIn`
-(what the body becomes on exit), `resolveBrace` (the same body nested in a rule or template), and
-`braceAttemptReason` (what an attempt says). A promoted pill stores its source and `resolveBrace`
-re-reads it, so a kind missing from one walk is shredded or echoed raw there. Add the kind to all
-four in the same order, and add a keyword to the shared keyword lists (`EMPTY_STUB_KEYWORDS`,
-`GENERATE_FORM_HINT`, `NAME_COMMIT_KEYWORDS`) so `keywordCommitted` covers it. A top-level-only kind
-(a declaration or config write) resolves nested to a visible `{body?}` marker. Then add a row to the
-`#1798 census` test in `tests/test.mjs`, which runs every kind through the top-level and nested walks.
+**A new `{…}` kind is one entry in `BRACE_KINDS`** (#1798, #1814). Four walks read that one ordered
+table: `classifyBraceBody` (the top-level verdict and the edit cue), `promoteBraceBodyIn` (what the body
+becomes on exit), `resolveBrace` (the same body nested in a rule or template) and `braceAttemptReason`
+(what an attempt says, asked of the kind classify chose). An entry is `{ id, sniff, classify, promote,
+resolve, reason }`: a walk method that returns `undefined` steps aside to the next kind, and a kind with
+no method for a walk is invisible to it. `attempt: true` is the keyword-commit shape (invalid, stays
+text, one marker nested), answered once by `BRACE_ATTEMPT`. Place the entry once, where its sniff must
+win, and every walk meets it there. Add a keyword to the shared keyword lists (`EMPTY_STUB_KEYWORDS`,
+`GENERATE_FORM_HINT`, `NAME_COMMIT_KEYWORDS`) so `keywordCommitted` covers it. A top-level-only kind (a
+declaration or config write) resolves nested with `braceMarker`, a visible `{body?}` marker. Then add a
+row to the `#1814 census` in `tests/test.mjs`, which runs every kind through all four walks and fails
+when a kind has no row.
 
 A genuinely new artifact (its own token, sidecar, pill, dialog) is justified only when the
 config is **richer than text and stateful** in a way the grammar engine can't carry. If you

@@ -494,6 +494,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `globalRuleMap`
 - `renderVarMap` — Positional (per-node) variable map for the node currently rendering — the variables
 - `renderPosVarMap`
+- `withRenderContext` — #1832: the ONE place the per-point render globals are set and put back. Every route that paints a
 - `_varsCacheVer`
 - `_varCycles`
 - `_varShadowedKeys`
@@ -654,6 +655,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `hintDwell` — #655: how long a hint stays up, by message length. Floor 1400ms (a short "Saved" confirmation),
 - `flashError` — Error toast: same #flash-hint element as flashHint, but red-tinted and longer-lived so a
 - `TOUCH_HINT_KEY` — One-time touch onboarding (D4): on touch there's no hover, so the bullet's press-hold
+- `touchHintDue` — #1880: due only on touch, only once, and only with no dialog over the outline. Under the first-run
 - `maybeShowTouchHint`
 - `ptsLabel` — Confirmation-toast helpers (P4-3, UXP-12): every structural/destructive action
 - `countPoints`
@@ -718,10 +720,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `COL_W_STEP` — LEAN FLOOR phase 3: the keyed column-resize step — the keyboard twin of the fine resize DRAG (the
 - `stepColW`
 - `mtHost`
-- `mtInlineSetup` — Pre-set the render globals for a base node so every subsequent mtInlineRaw() call skips
-- `mtInlineTeardown`
-- `mtInlineRaw` — Render one cell's raw text through mdInline, assuming mtInlineSetup() was called
-- `mtInline` — Standalone cell render — sets up & tears down globals (the pre-batch form).
+- `mtInlineRaw` — Render one cell's raw text through mdInline, inside mtInline's render context.
+- `mtInline` — One cell render. #1832: through withRenderContext, so a cell puts back the scope of any render it
 - `mtSelectCellContents` — Select a cell's whole contents (type-to-overwrite) and remember the cell so the
 - `mtSpliceCell` — Replace the [start,end) span of one cell's raw text, then repaint that cell.
 - `mtMoveItem`
@@ -1220,6 +1220,24 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `REPEAT_KEYWORD_RE`
 - `colonlessGenerateKeyword`
 - `colonlessGenerateAttempt`
+
+## #1814: BRACE_KINDS, the one ordered table every brace walk reads
+
+- `BRACE_ATTEMPT` — A {body} is asked four questions, by four walks that used to be four hand-ordered if-chains:
+- `braceMarker`
+- `anonGrammarToken` — Anonymous grammar wrapping `origin: <src>`: the record most promotions ride (unfold, refold, prune,
+- `displayVarToken`
+- `ownKey`
+- `braceRefResolves` — A reference reads when a rule or a variable of that name exists. Dotted names check the dotted
+- `keywordReason` — What a keyword-committed body that did not parse says about itself. One function for every keyword
+- `keywordKindReason`
+- `templateReason` — An attempted glue template ({{The} {Rusty|Gilded} {Flagon|Crown}}): the shape is right, so the fault
+- `BARE_KEYWORD_REASON` — A generator keyword typed with no argument ({oracle}, {roll}, {shuffle}, {deck}) reads as a bare
+- `dottedVarReads` — The long dotted reference a body names, when the longest dotted prefix is a real variable, or null.
+- `diceish`
+- `BRACE_KINDS`
+- `braceClaim` — The first kind that claims `body` for `walk`, and what it answered, or null when none does. Pure as
+- `braceKindOf` — The id of the kind a body classifies as, or null for prose. Pure; the census reads it.
 - `classifyBraceBody`
 - `templateAttempt` — #916: a GLUE TEMPLATE body — nested balanced {…} groups optionally glued to bare literal
 - `templateParts`
@@ -2055,7 +2073,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `mergeUpInto` — UXP-68: Backspace at offset 0 of a non-empty point merges it UP into the previous
 - `caretOffsetIfEditing` — A structural op on the point being edited preserves the caret (#814): focusNode alone
 - `canShiftPoint` — Can point `id` move sideways (#1589)? right = indent (needs a previous sibling), left = outdent
-- `indentNode`
+- `indentNode` — #1881: refocus=false is the display-mode swipe: focusing would enter edit and raise the soft keyboard.
 - `outdentNode`
 - `deleteNode`
 - `duplicateNode` — Duplicate a point and its whole subtree, inserting the copy as the next sibling. Fresh
