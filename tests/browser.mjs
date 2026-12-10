@@ -255,6 +255,79 @@ test('lazy render context: Enter keeps focus and typing survives structural undo
   await pg.close();
 });
 
+// #1802: the structural moves were pinned or untested, never driven. Each one moves whole subtrees,
+// so a regression here drops or misfiles a user's points. These drive the real gesture and read the
+// tree afterwards: a bullet dragged by the mouse (alone and as a Ctrl-click selection), Backspace at
+// the start of a point that has children, and Alt+Up/Down.
+const shape = pg => pg.evaluate(() => (function walk(n) {
+  return n.children.map(c => c.children.length ? { [c.text]: walk(c) } : c.text);
+})(root));
+async function threePoints(pg, kids = {}) {
+  await pg.evaluate(k => {
+    commitActiveEdit(); document.activeElement?.blur(); clearSelection(); root = mkRoot();
+    root.children = ['A', 'B', 'C'].map(t => {
+      const n = mkNode(t); n.id = 'p' + t; n.children = (k[t] || []).map(x => { const c = mkNode(x); c.id = 'k' + x; return c; });
+      return n;
+    });
+    buildIndex(root, null); resetDocCaches(); undoStack = []; redoStack = []; render();
+  }, kids);
+}
+const bulletOf = id => `.node[data-id="${id}"] > .node-row .bullet`;
+const rowOf = id => `.node[data-id="${id}"] > .node-row`;
+
+test('#1802 dragging a bullet reorders and nests the point, alone and as a selection, and undo reverses it', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await threePoints(pg);
+  const box = async id => pg.locator(rowOf(id)).boundingBox();
+  // The drop zone is the row's own math: top 45% is "before", below it and right of the text is "child".
+  const dropChild = async id => { const b = await box(id); return { x: b.width - 12, y: b.height * 0.8 }; };
+  const dropBefore = { x: 40, y: 2 };
+
+  await pg.dragAndDrop(bulletOf('pA'), rowOf('pC'), { targetPosition: await dropChild('pC') });
+  assert.deepEqual(await shape(pg), ['B', { C: ['A'] }], 'A dropped as the child of C');
+  await pg.dragAndDrop(bulletOf('pA'), rowOf('pB'), { targetPosition: dropBefore });
+  assert.deepEqual(await shape(pg), ['A', 'B', 'C'], 'A dropped back before B, out of C');
+  await pg.evaluate(() => undo());
+  assert.deepEqual(await shape(pg), ['B', { C: ['A'] }], 'one undo reverses one drop');
+  await pg.evaluate(() => undo());
+  assert.deepEqual(await shape(pg), ['A', 'B', 'C']);
+
+  // Multi: Ctrl-click two points, then drag one of them: both move, in document order.
+  await pg.locator('.node-content[data-id="pB"]').click({ modifiers: ['Control'] });
+  await pg.locator('.node-content[data-id="pA"]').click({ modifiers: ['Control'] });
+  assert.deepEqual(await pg.evaluate(() => [...selectedIds].sort()), ['pA', 'pB'], 'precondition: two points selected');
+  await pg.dragAndDrop(bulletOf('pB'), rowOf('pC'), { targetPosition: await dropChild('pC') });
+  assert.deepEqual(await shape(pg), [{ C: ['A', 'B'] }], 'the whole selection nests under C in document order');
+  assert.equal(await pg.evaluate(() => selectedIds.size), 0, 'the drop clears the selection');
+  await pg.evaluate(() => undo());
+  assert.deepEqual(await shape(pg), ['A', 'B', 'C'], 'one undo reverses the multi drop');
+  assert.deepEqual(pageErrors, []);
+});
+
+test('#1802 Backspace merges a point and its children up, and Alt+Up/Down move a point with its subtree', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await threePoints(pg, { B: ['b1', 'b2'] });
+  await pg.locator('.node-content[data-id="pB"]').click();
+  await pg.keyboard.press('Home');
+  await pg.keyboard.press('Backspace');
+  await waitFn(pg, () => root.children.length === 2);
+  assert.deepEqual(await shape(pg), [{ AB: ['b1', 'b2'] }, 'C'], 'B joins A and its children come with it');
+  assert.deepEqual(await pg.evaluate(() => ({ id: document.activeElement?.dataset.id, off: getCaretOffset(document.activeElement) })),
+    { id: 'pA', off: 1 }, 'the caret lands at the join');
+
+  await pg.keyboard.press('Alt+ArrowDown');
+  assert.deepEqual(await shape(pg), ['C', { AB: ['b1', 'b2'] }], 'Alt+Down moves the point and its children');
+  assert.equal(await pg.evaluate(() => document.activeElement?.dataset.id), 'pA', 'focus follows the moved point');
+  await pg.keyboard.press('Alt+ArrowDown');
+  assert.equal(await pg.evaluate(() => document.getElementById('flash-hint')?.textContent), 'Already last under its parent',
+    'a refused move says why');
+  await pg.keyboard.press('Alt+ArrowUp');
+  assert.deepEqual(await shape(pg), [{ AB: ['b1', 'b2'] }, 'C'], 'Alt+Up moves it back');
+  await pg.evaluate(() => { commitActiveEdit(); undo(); undo(); undo(); });
+  assert.deepEqual(await shape(pg), ['A', { B: ['b1', 'b2'] }, 'C'], 'undo restores the unmerged tree');
+  assert.deepEqual(pageErrors, []);
+});
+
 // #1796, driven with real keys at the size the review measured: one whole-tree snapshot per Enter let
 // a single entry fill the budget at 50k points, so 10 Ctrl+Z left 9 Enters in place, and the presses
 // past the end said nothing.
@@ -11582,4 +11655,122 @@ test('storage: navigator.storage.persist() is asked once, after the first autosa
     assert.equal(await pg.evaluate(() => window.__persistCalls), 1, 'asked exactly once across two autosaves');
     assert.deepEqual(pg.__errs, [], 'the refusal never surfaces as an error');
   } finally { await ctx.close(); }
+});
+
+// #1802: the "no silent failure" save path (P4) had no driven check: nothing made localStorage throw.
+// A browser without OPFS, where the slot is the only copy, and a real edit whose autosave hits a full
+// or a blocked store. Each failure has its own remedy, so each must say its own message.
+test('#1802 storage: an autosave that cannot write says so, full and blocked alike', { skip: skip() }, async () => {
+  if (!browser) assert.fail(launchErr || 'no browser was launched');
+  const cases = [
+    { name: 'QuotaExceededError', says: /too large for browser auto-backup/ },
+    { name: 'SecurityError', says: /blocking storage, so your work is only in memory/ },
+  ];
+  for (const c of cases) {
+    const ctx = await browser.newContext();
+    try {
+      const pg = await bootIn(ctx, APP, () => {
+        delete StorageManager.prototype.getDirectory;   // no OPFS: the slot is the only durable copy
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (k, v) {
+          if (window.__lsThrow && k === 'pointliner_autosave') throw new DOMException('refused', window.__lsThrow);
+          return set.call(this, k, v);
+        };
+      });
+      assert.equal(await pg.evaluate(() => hasOPFS), false, 'precondition: no OPFS');
+      await seedBrowserDoc(pg, 'Saved once');
+      assert.equal(await pg.evaluate(() => document.getElementById('storage-warn').classList.contains('on')), false,
+        'precondition: no warning while the write works');
+      await pg.evaluate(n => { window.__lsThrow = n; }, c.name);
+      await pg.locator('.node-content[data-id]').first().click();
+      await pg.keyboard.press('End');
+      await pg.keyboard.type(' then more');
+      await waitFn(pg, () => document.getElementById('storage-warn').classList.contains('on'));
+      const got = await pg.evaluate(() => ({ msg: document.getElementById('storage-warn').textContent,
+        soft: document.getElementById('storage-warn').classList.contains('soft'), disabled: autosaveDisabled }));
+      assert.match(got.msg, c.says, `${c.name}: the banner names the failure`);
+      assert.equal(got.soft, false, `${c.name}: a loss risk is the error tier`);
+      assert.equal(got.disabled, true, `${c.name}: the dead sink stops being retried`);
+      assert.match(await pg.evaluate(() => (commitActiveEdit(), root.children[0].text)), /then more$/, 'the edit itself is kept in memory');
+      assert.deepEqual(pg.__errs, []);
+    } finally { await ctx.close(); }
+  }
+});
+
+// #1802: folder-access loss was only ever simulated by calling degradeWorkspace() directly. Here the
+// bound folder really goes away and a real edit's autosave has to find out: the folder binding
+// drops, the error banner says so once, the Reconnect door appears, and the edit is still kept.
+test('#1802 a folder that disappears under a real edit degrades to Reconnect and keeps the edit', { skip: skip() }, async t => {
+  const origin = swOrigin();
+  const url = await origin.listen();        // hosted: file:// has no OPFS to stand in for the folder
+  t.after(() => origin.close());
+  const pg = await fresh(url);
+  await pg.evaluate(async () => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('lost', { create: true });
+    const doc = mkRoot(); doc.docId = 'doc-lost'; doc.children.push(mkNode('On disk'));
+    await safeWriteOpml(dir, 'a.opml', toOpml(doc));
+    const handle = await dir.getFileHandle('a.opml');
+    adoptDoc(doc, { fileName: 'a.opml', fileHandle: handle, workspaceFile: handle });
+    workspaceDir = dir; await anchorWorkspaceFile(); renderWorkspaceAffordance(); render();
+    await (await navigator.storage.getDirectory()).removeEntry('lost', { recursive: true });   // the folder goes away
+  });
+  assert.equal(await pg.evaluate(() => !!workspaceFile), true, 'precondition: the document is folder-backed');
+  await pg.locator('.node-content[data-id]').first().click();
+  await pg.keyboard.press('End');
+  await pg.keyboard.type(' and an edit');
+  await waitFn(pg, () => workspaceFile === null);
+  const got = await pg.evaluate(() => ({
+    banner: document.getElementById('storage-warn').classList.contains('on') ? document.getElementById('storage-warn').textContent : '',
+    soft: document.getElementById('storage-warn').classList.contains('soft'),
+    door: document.getElementById('workspace-label').textContent,
+    pending: !!pendingDir,
+    text: (commitActiveEdit(), root.children[0].text),
+  }));
+  assert.match(got.banner, /Lost access to the folder\. Reconnect, or use Save as to keep your work\./, 'the loss is announced');
+  assert.equal(got.soft, false, 'as an error, not a caution');
+  assert.equal(got.pending, true, 'the folder is remembered for a reconnect');
+  assert.match(got.door, /Reconnect/, 'the folder door now offers Reconnect');
+  assert.equal(got.text, 'On disk and an edit', 'the edit is kept in memory');
+  await slotHas(pg, 'On disk and an edit');   // and in the browser slot, the copy that survives a reload
+  assert.deepEqual(pageErrors, []);
+});
+
+// #1802: a document saved before the footnote store carries its footnotes on each point. The OPFS
+// boot restore is the load path only applyAutosaveData covers (the boot-time lift runs before it, on
+// the Examples doc), so a legacy autosave restored from OPFS must arrive with its footnotes lifted
+// into the store and every marker still pointing at its own text.
+test('#1802 an old-format footnote autosave restored from OPFS lifts its footnotes into the store', { skip: skip() }, async () => {
+  if (!browser) assert.fail(launchErr || 'no browser was launched');
+  const origin = swOrigin();
+  const url = await origin.listen();        // hosted: file:// has no OPFS
+  const ctx = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const first = await bootIn(ctx, url);
+    await waitFn(first, () => autosaveTimer === null && !_savePending);
+    await first.evaluate(async () => {
+      const r = mkRoot(); r.docId = 'legacy-fn'; delete r.footnotes;
+      const n = mkNode('Claim[^a] and[^b]'); n.id = 'claim';
+      n.footnotes = [{ key: 'a', text: 'Source A', stable: true }, { key: 'b', text: 'Source B' }];
+      r.children = [n];
+      const w = await (await opfsHandle(true)).createWritable();
+      await w.write(JSON.stringify({ root: r, savedAt: Date.now() + 1e9 }));   // newer than anything this page writes
+      await w.close();
+      localStorage.removeItem(AUTOSAVE_KEY);
+    });
+    await first.close();
+    const pg = await bootIn(ctx, url);
+    await waitFn(pg, () => root.docId === 'legacy-fn');
+    const got = await pg.evaluate(() => {
+      const n = nodeById('claim');
+      return { legacy: n.footnotes, store: root.footnotes.map(f => f.text), text: n.text,
+        refs: getFnRefs(n.text), ids: root.footnotes.map(f => f.id),
+        rendered: document.querySelectorAll('.node-content[data-id="claim"] .fn-ref:not(.fn-ref-empty)').length };
+    });
+    assert.deepEqual(got.store, ['Source A', 'Source B'], 'both footnotes reach the document store');
+    assert.deepEqual(got.legacy, [], 'the per-point copy is emptied');
+    assert.deepEqual(got.refs, got.ids, 'each marker names its own store entry');
+    assert.equal(got.refs[0], 'a', 'a stable key is kept');
+    assert.equal(got.rendered, 2, 'both markers render as written footnotes, not empty ones');
+    assert.deepEqual(pg.__errs, []);
+  } finally { await ctx.close(); await origin.close(); }
 });

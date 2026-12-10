@@ -33812,6 +33812,16 @@ test('#807 wiring: adoptDoc resets doc caches BEFORE the migrations', () => {
   assert.ok(reset >= 0 && mig >= 0 && reset < mig,
     'resetDocCaches() must run before migrateNodePrefixes(root) in adoptDoc');
 });
+// #1802: only adoptDoc's call ORDER was pinned, so the autosave restore and the boot load could drop
+// their footnote lift and nothing failed. Every load site runs the two migrations as a pair; a new
+// load site that copies one without the other fails here, and the two restore paths are named.
+test('#1802 census: every document load site lifts legacy footnotes right after the prefix migration', () => {
+  const sites = nonEmpty([..._fix.matchAll(/^[ \t]*migrateNodePrefixes\(root\);\n(.*)$/gm)], 'migrateNodePrefixes(root) load sites');
+  for (const m of sites)
+    assert.match(m[1], /^[ \t]*migrateDocFootnotes\(root\);/, `a load site runs migrateNodePrefixes without the footnote lift: ${m[1].trim()}`);
+  for (const fn of ['adoptDoc', 'applyAutosaveData'])
+    assert.ok(fnBody(_fix, fn).includes('\n  migrateDocFootnotes(root);'), `${fn} must lift legacy footnotes`);
+});
 test('#819 wiring: Enter at offset 0 inserts an empty sibling ABOVE instead of splitting', () => {
   assert.match(_fix, /function insertSiblingAfter[\s\S]{0,2400}if \(foff === 0\) \{[\s\S]{0,600}parent\.children\.splice\(idx, 0, nn0\)/,
     'insertSiblingAfter must special-case the offset-0 split');
