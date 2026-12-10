@@ -526,6 +526,31 @@ test('#1243 session seed — the same seed reproduces the same roll sequence; nu
   finally { c.resetRandom(); }
 });
 
+test('#1864 session seed — alternations, Markov, nested sequences and shuffles replay under the same seed', () => {
+  // The seed dialog promises "dice, decks and rolls" reproduce. Before #1864 only dice did: every
+  // other pick read Math.random, so an oracle or table roll diverged on the same seed.
+  const rules = { t: [1, 2, 3, 4].map(n => ({ template: 't' + n, weight: 1 })) };
+  const ctx = () => ({ rules, vars: {}, depth: 0, stack: [] });
+  const forms = {
+    alternation: () => c.expandTemplate('{a|b|c|d|e|f|g|h}', ctx()),
+    table: () => c.expandTemplate('{t}', ctx()),
+    nestedPick: () => c.expandTemplate('{cycle: a|b|c|d}', ctx()),
+    nestedShuffle: () => c.expandTemplate('{shuffle 2: a|b|c|d|e}', ctx()),
+    tableShuffle: () => c.expandTemplate('{shuffle 2: {t}}', ctx()),
+    markov: () => c.weightedPick([{ to: 'x', w: 1 }, { to: 'y', w: 1 }, { to: 'z', w: 1 }]),
+  };
+  try {
+    for (const [name, f] of Object.entries(forms)) {
+      const run = () => { vm.runInContext('root.seed = 42; applyDocSeed();', c._context); return Array.from({ length: 12 }, f); };
+      const a = run();
+      assert.ok(new Set(a).size > 1, `${name}: the form actually draws (${a.join(',')})`);
+      assert.deepEqual(run(), a, `${name}: the same seed replays the same picks`);
+    }
+  } finally {
+    vm.runInContext('root.seed = null; applyDocSeed();', c._context);        // back to Math.random for the rest of the suite
+  }
+});
+
 test('#1243 session seed — round-trips in the head; a seed-free doc stays byte-clean', () => {
   const r = c.mkRoot(); r.seed = 424242;
   assert.match(c.toOpml(r), /<_seed>424242<\/_seed>/, 'the seed serializes as a <head> element');
@@ -535,7 +560,7 @@ test('#1243 session seed — round-trips in the head; a seed-free doc stays byte
 test('#1243 session seed — wiring (routing, load reset, File-menu door)', () => {
   assert.ok(/function srand\(\) \{ return _sessionRng \? _sessionRng\(\) : Math\.random\(\); \}/.test(_src), 'srand falls back to Math.random when no seed is set');
   assert.ok(/function rnd\(sides\) \{ return 1 \+ Math\.floor\(srand\(\) \* sides\); \}/.test(_src), 'dice route through srand');
-  assert.ok(/shuffledIndices\(n, srand\)/.test(_src), 'a stateful deck draw routes through srand (the stateless render-time shuffle does not)');
+  assert.ok(/shuffledIndices\(n, srand\)/.test(_src), 'a stateful deck draw routes through srand');
   assert.ok(/hits\[Math\.floor\(srand\(\) \* hits\.length\)\]/.test(_src), 'a roll pick routes through srand');
   assert.ok((_src.match(/applyDocSeed\(\)/g) || []).length >= 4, 'the session RNG is re-seeded at every doc-load site (def + 3 loads)');
   assert.ok(/id="btn-seed"/.test(_src) && /getElementById\('btn-seed'\)[\s\S]{0,90}openSeedDialog\(\)/.test(_src), 'a Random seed File-menu door opens the dialog');
@@ -3499,6 +3524,14 @@ test('article — .a chooses a/an by pronunciation for the common exceptions (#7
   assert.equal(art('apple'), 'an apple');
   assert.equal(art('sword'), 'a sword');
   assert.equal(art('umbrella'), 'an umbrella');    // unlisted 'u' → letter test → correct here
+});
+
+test('article — .a reads a number aloud: an 8, an 11, an 18, an 80, a 7 (#1847)', () => {
+  const art = w => c.applyMods(w, ['a']);
+  for (const n of ['8', '11', '18', '80', '86', '800', '8000', '8,000', '11000', '18000', '8th', '11th', '8.5'])
+    assert.equal(art(n), 'an ' + n, n);
+  for (const n of ['1', '7', '10', '12', '100', '110', '180', '1100', '1,100', '7th', '-8'])
+    assert.equal(art(n), 'a ' + n, n);
 });
 
 test('applyMods — folds modifiers left-to-right', () => {
