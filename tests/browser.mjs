@@ -1420,6 +1420,45 @@ test('#1786 reconnecting a folder keeps the work done while it was unreachable',
   assert.deepEqual(pageErrors, []);
 });
 
+// #1840: two tabs share ONE OPFS autosave.json. With the localStorage slot off (past its ceiling),
+// the slot's foreign-document guard never ran, so the last tab to write erased the other tab's
+// only durable copy. Two real pages on one origin, real OPFS.
+test('#1840 a tab overwriting another document in OPFS keeps it as a restore point and says so', { skip: skip() }, async t => {
+  const origin = swOrigin();
+  const url = await origin.listen();
+  t.after(() => origin.close());
+  const ctx = await browser.newContext();   // one context: both tabs share the origin's OPFS
+  pageErrors = [];
+  const tab = async () => {
+    const pg = await ctx.newPage();
+    pg.on('pageerror', e => pageErrors.push(String(e).split('\n')[0]));
+    await pg.goto(url);
+    await waitFn(pg, () => _opfsReconciled, null, 10000);
+    return pg;
+  };
+  const a = await tab(), b = await tab();
+  const save = (pg, id, text) => pg.evaluate(async ([id, text]) => {
+    if (_welcomeOpen) closeIo();
+    root.docId = id; root.children = [mkNode(text)]; buildIndex(root); markDirty();
+    window.__hints = window.__hints || []; const hint = flashHint; flashHint = m => { window.__hints.push(m); hint(m); };
+    autosaveDisabled = true;   // past the localStorage ceiling: OPFS is the only durable copy
+    clearTimeout(autosaveTimer); writeAutosavePayloadNow();
+    while (_opfsWriting) await new Promise(r => setTimeout(r, 20));
+    await new Promise(r => setTimeout(r, 100));   // the fire-and-forget stash and its toast
+    flashHint = hint;
+    return { hints: window.__hints, opfs: JSON.parse((await readOpfsAutosave()).text).root.docId };
+  }, [id, text]);
+  await save(b, 'doc-b', 'DOC-B only copy');
+  const r = await save(a, 'doc-a', 'DOC-A only copy');
+  assert.equal(r.opfs, 'doc-a', 'the writing tab still owns the live copy');
+  const kept = await a.evaluate(() => earlierVersionForCurrentDoc()?.root.children.map(n => n.text));
+  assert.deepEqual(kept, ['DOC-B only copy'], 'the other tab\'s document is a restore point, not gone');
+  assert.equal(r.hints.filter(h => /Another tab is saving a different document/.test(h)).length, 1, 'and one message says so');
+  const again = await save(a, 'doc-a', 'A second edit');
+  assert.equal(again.hints.filter(h => /Another tab/.test(h)).length, 1, 'this tab\'s own later writes are not foreign');
+  assert.deepEqual(pageErrors, []);
+});
+
 // "Drag a file onto the page" is what the app says when the file picker is refused, and nothing
 // opened a dropped document: the browser took the drop and replaced the app with the file.
 test('a document dropped on the page opens; any other file is refused without leaving the app', { skip: skip() }, async () => {
@@ -1550,6 +1589,37 @@ test('#1609 adopting several malformed dates shows one summary and keeps their b
     'adoption announces one aggregated summary');
   assert.deepEqual(r.text, ['{date due: bad-one}', '{date start: bad-two}'], 'the malformed braces remain literal');
   assert.equal(r.toast, r.said[0], 'the visible toast is the same single summary');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+// #1834: a malformed sidecar used to vanish at load with no word, and the next save made it permanent.
+// #1842: a file from a newer build lost the attributes and head elements this build did not know.
+test('#1834 #1842 a malformed sidecar is named on open, and a newer build\'s data survives the save', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const r = await pg.evaluate(() => {
+    const said = [];
+    const original = window.announce;
+    window.announce = (message, ...args) => { said.push(message); return original(message, ...args); };
+    adoptDoc(fromOpml('<?xml version="1.0"?><opml version="2.0"><head><title>N</title><_format>999</_format><_boards>[1]</_boards></head><body>'
+      + '<outline text="a [[dice:d1]]" _dice="[{broken" _id="a"/><outline text="b [[dice:d2]]" _dice="{}" _id="b"/>'
+      + '<outline text="c" _gallery="{&quot;kind&quot;:&quot;wall&quot;}" _id="c"/></body></opml>'), { fileName: 'n.opml' });
+    window.announce = original;
+    const saved = toOpml(root);
+    return { said: said.filter(m => /saved by a newer version|could not be read/.test(m)), saved };
+  });
+  assert.deepEqual(r.said, ['This file was saved by a newer version of Pointliner. Reload the page to update before editing, or its newer settings may be lost.'
+    + ' Some saved data in this file could not be read and does not show here: _dice on 2 points. Keep a copy of the original file.'], 'one message names both');
+  assert.ok(r.saved.includes('_gallery="{&quot;kind&quot;:&quot;wall&quot;}"'), 'the newer attribute reaches the next save');
+  assert.ok(r.saved.includes('<_boards>[1]</_boards>'), 'and so does the newer head element');
+  const clean = await pg.evaluate(() => {
+    const said = []; const original = window.announce;
+    window.announce = (m, ...a) => { said.push(m); return original(m, ...a); };
+    adoptDoc(fromOpml(toOpml(root)), { fileName: 'n.opml' });
+    window.announce = original;
+    return said.filter(m => /could not be read/.test(m));
+  });
+  assert.deepEqual(clean, [], 'a file this build wrote opens without a message');
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });
@@ -7122,6 +7192,7 @@ test('#1582 census: every document and point field toOpml saves comes back from 
       units: normalizeUnits({ gp: { dim: 'coin', ratio: 1 }, sp: { dim: 'coin', ratio: 0.1 } }),
       docId: 'census-doc', seed: 1582, journal: { mode: 'file', targetId: 'census-kid' },
       rollLog: { on: true, targetId: 'census-kid' }, allowWebImages: true,
+      xhead: { _boards: '[1]' },   // #1842: a newer build's head element, kept verbatim
     };
     const POINT = {
       id: 'census-pt', text: 'Census & "point" <b>', type: 'todo', checked: true, collapsed: true, folded: true, cards: true, noexport: true,
@@ -7131,6 +7202,7 @@ test('#1582 census: every document and point field toOpml saves comes back from 
       colW: [null, 120], colRole: [null, 'title'], colFmt: [null, { decimals: 2 }],   // sparse too, the same shape as inboxes
       qbase: { expr: 'is:todo', cols: [{ name: 'Title', field: 'title' }] }, varbase: { name: 'stats' },
       view: { kind: 'board', groupBy: 1 }, baseRows: 5,
+      xattrs: { _gallery: '{"kind":"wall"}' },   // #1842: a newer build's attribute, kept verbatim
     };
     const build = (docOverride = {}, pointOverride = {}) => {
       const d = mkRoot();

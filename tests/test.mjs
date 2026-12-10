@@ -13062,6 +13062,7 @@ test('#1580 a point is empty only when nothing toOpml would save for it holds an
     grammar: [{ key: 'g1' }], est: [{ key: 'e1' }], seq: [{ key: 's1' }], query: [{ key: 'q1', expr: 'is:todo' }],
     qbase: { expr: 'is:todo', cols: [{ name: 'Title', field: 'title' }] }, varbase: {}, view: { kind: 'board' },
     colW: [null, 120], colRole: [null, 'title'], colFmt: [null, { decimals: 2 }],
+    xattrs: { _gallery: '{"kind":"wall"}' },   // #1842: a newer build's attribute, kept verbatim
   };
   // STATE: how a point is shown or where it sits. Set on a placeholder, it is still a placeholder,
   // and treating it as content would stop the minted point from ever being cleaned up.
@@ -13130,6 +13131,7 @@ test('#1580 docIsBlank counts a query base and authored document config as conte
     footnotes: [{ id: 'f1', text: 'Source' }], savedSearches: ['#tag'], templates: [{ name: 't', node: {} }], plugins: [{ id: 'p1' }],
     appearance: { tags: { urgent: 'red' }, props: {} }, calendar: { name: 'Harptos', months: [{ name: 'Hammer', days: 30 }] },
     calendars: { harptos: { name: 'Harptos' } }, units: { gp: { factor: 1, dim: 'coin' } },
+    xhead: { _boards: '[]' },   // #1842: a newer build's head element, kept verbatim
   };
   // Identity, preferences and bindings: a blank document carries them too (docId is minted at boot).
   const NOT = { docId: 'd1', seed: 42, journal: { mode: 'file', targetId: null }, rollLog: { on: true, targetId: null },
@@ -31201,12 +31203,50 @@ test('expandAggExpr — min/max numeric 2nd arg is a variadic arg, not a rollup 
 // renderContentHTML throw on .find/.map. (DOM-coupled, so pinned at the source.)
 test('fromOpml — every array sidecar is Array-guarded via arrAttr (#448)', () => {
   assert.ok(_src.includes('function arrAttr('), 'the arrAttr helper must exist');
-  assert.ok(/return Array\.isArray\(v\) \? v\.filter\(r => r && typeof r === 'object' && typeof r\.key === 'string'\) : \[\]/.test(_src), 'arrAttr must Array-guard the parsed value');
+  assert.ok(/const kept = Array\.isArray\(v\) \? v\.filter\(r => r && typeof r === 'object' && typeof r\.key === 'string'\) : \[\]/.test(_src), 'arrAttr must Array-guard the parsed value');
   for (const key of ['footnotes', 'dice', 'markov', 'rolltable', 'math', 'vars', 'grammar', 'est', 'seq', 'query', 'props']) {
-    assert.ok(new RegExp(`${key}:\\s*arrAttr\\(el, '_${key === 'footnotes' ? 'footnotes' : key}'\\)`).test(_src)
-      || new RegExp(`${key}:\\s*arrAttr\\(el, '_\\w+'\\)`).test(_src),
-      `${key} sidecar must parse via arrAttr`);
+    assert.ok(new RegExp(`${key}:\\s*arrAttr\\(el, '_\\w+', drop\\)`).test(_src),
+      `${key} sidecar must parse via arrAttr, reporting what it drops (#1834)`);
   }
+});
+
+// #1834: a malformed sidecar is left out of the load, and the load says so in ONE message. #1842:
+// a newer build's file says so too. fromOpml needs a real DOMParser (tests/browser.mjs drives it);
+// the message, the extras filter and the write-back are pure.
+test('#1834 #1842 opmlLoadMessage names what a load left out, once per attribute', () => {
+  assert.equal(c.opmlLoadMessage(null), null);
+  assert.equal(c.opmlLoadMessage({ dropped: [], newer: false }), null, 'a clean load says nothing');
+  const msg = c.opmlLoadMessage({ dropped: [{ attr: '_dice', point: true }, { attr: '_dice', point: true }, { attr: '_view', point: true }, { attr: '_journal', point: false }], newer: false });
+  assert.equal(msg, 'Some saved data in this file could not be read and does not show here: _dice on 2 points, _view on 1 point, _journal. Keep a copy of the original file.');
+  assert.match(c.opmlLoadMessage({ dropped: [], newer: true }), /^This file was saved by a newer version of Pointliner\. Reload the page/);
+  assert.ok(!/\u2014/.test(msg + c.opmlLoadMessage({ dropped: [], newer: true })), 'no em dashes in user copy');
+});
+// The two known-name sets and the format number are consts, which the loader cannot reach: read them.
+const opmlKnown = name => new Set(nonEmpty([...(new RegExp(`const ${name} = new Set\\(\\[([^\\]]+)\\]`).exec(_src)?.[1] || '').matchAll(/'([^']+)'/g)].map(m => m[1]), name));
+const OPML_FORMAT = Number(/const OPML_FORMAT = (\d+);/.exec(_src)?.[1]);
+test('#1842 opmlExtras keeps only unknown underscore names, safe to write back raw', () => {
+  const KNOWN = opmlKnown('OPML_KNOWN_ATTRS'), HEAD = opmlKnown('OPML_KNOWN_HEAD');
+  assert.equal(c.opmlExtras([['text', 'a'], ['_dice', '[]'], ['_id', 'x']], KNOWN), null, 'nothing unknown');
+  assert.deepEqual({ ...c.opmlExtras([['_gallery', '{"k":1}'], ['url', 'http://x'], ['_bad name', '1'], ['_x"y', '1']], KNOWN) },
+    { _gallery: '{"k":1}' }, 'a foreign non-underscore attribute and an unsafe name are not ours to keep');
+  // The known sets must cover every name fromOpml reads, or a known attribute is ALSO kept raw.
+  const body = fnBody(_src, 'fromOpml');
+  for (const [, a] of nonEmpty([...body.matchAll(/getAttribute\('(_\w+)'\)/g)], 'attributes fromOpml reads')) assert.ok(KNOWN.has(a), `${a} is read, so it is known`);
+  for (const [, h] of nonEmpty([...body.matchAll(/head > (_\w+)/g)], 'head elements fromOpml reads')) assert.ok(HEAD.has(h), `${h} is read, so it is known`);
+  for (const [, h] of nonEmpty([...body.matchAll(/headJSONArray\(doc, '(_\w+)'/g)], 'head arrays fromOpml reads')) assert.ok(HEAD.has(h), `${h} is read, so it is known`);
+});
+test('#1842 toOpml writes a newer build\'s attributes and head elements back, and stamps its format', () => {
+  const n = c.mkNode('kept'); n.id = 'k1'; n.dice = [{ key: 'd1' }];
+  n.xattrs = { _gallery: '{"kind":"wall"}', _dice: 'stale', '_bad name': 'x' };
+  const r = c.mkRoot(); r.children = [n]; r.xhead = { _boards: '[1]', _docid: 'stale', '_no<pe': 'x' };
+  const out = c.toOpml(r);
+  assert.ok(out.includes(` _gallery="{&quot;kind&quot;:&quot;wall&quot;}"`), 'an unknown attribute is written back verbatim');
+  assert.equal(out.match(/ _dice="/g).length, 1, 'never a second copy of an attribute this build wrote: that file would not parse');
+  assert.ok(!out.includes('_bad name'), 'an unsafe name is never written raw');
+  assert.ok(out.includes('<_boards>[1]</_boards>'), 'an unknown head element is written back verbatim');
+  assert.ok(!out.includes('_no<pe'), 'an unsafe head name is never written raw');
+  assert.ok(Number.isInteger(OPML_FORMAT) && out.includes(`<_format>${OPML_FORMAT}</_format>`), 'the file says which format it is');
+  assert.ok(!c.toOpml(Object.assign(c.mkRoot(), { docId: 'd' })).includes('<_boards>'), 'a document without extras writes none');
 });
 
 // Hazard 3: applyRefold must not reattach the WRONG frozen roll to a surviving duplicate.
@@ -31604,12 +31644,23 @@ test('isForeignAutosave: only a DIFFERENT document another tab wrote while this 
 });
 test('two tabs, one slot: writeLocalAutosave stashes a foreign document before overwriting it, and says so (src pins)', () => {
   const fn = fnBody(_src, 'writeLocalAutosave');
-  const check = nonEmptyIdx(fn, 'isForeignAutosave(cur, _lastSlotWrite, root.docId, performance.timeOrigin)');
-  const stash = nonEmptyIdx(fn, 'stashPayloadAsPrev(rekeyPayloadDocId(cur, root.docId), root.docId)');
+  const check = nonEmptyIdx(fn, 'isForeignAutosave(cur, _lastSlotWrite, root.docId, performance.timeOrigin)) keepForeignAutosave(cur);');
   const write = nonEmptyIdx(fn, 'localStorage.setItem(AUTOSAVE_KEY, payload);');
-  assert.ok(check < stash && stash < write, 'checked and stashed BEFORE the live slot is overwritten');
+  assert.ok(check < write, 'checked and stashed BEFORE the live slot is overwritten');
   assert.ok(fn.slice(write).includes('_lastSlotWrite = payload;'), 'records what this tab wrote, so its own later writes are not foreign');
-  assert.ok(fn.includes("flashHint(ok ? 'Another tab is saving a different document"), 'the stash is announced, never silent (P4)');
+  const keep = fnBody(_src, 'keepForeignAutosave');
+  assert.ok(keep.includes('stashPayloadAsPrev(rekeyPayloadDocId(cur, root.docId), root.docId)'), 'kept under THIS document, rekeyed so Restore finds it');
+  assert.ok(keep.includes("flashHint(ok ? 'Another tab is saving a different document"), 'the stash is announced, never silent (P4)');
+});
+test('#1840 two tabs, one OPFS file: writeOpfsAutosave keeps a foreign document before overwriting it (src pins)', () => {
+  // The slot guard above never runs once the slot is off (past its ceiling), and OPFS is then the
+  // only durable copy. Driven in tests/browser.mjs; this pins the order the driven check relies on.
+  const fn = fnBody(_src, 'writeOpfsAutosave');
+  const check = nonEmptyIdx(fn, 'if (f.size && f.lastModified !== _lastOpfsModified) {');
+  const keep = nonEmptyIdx(fn, 'isForeignAutosave(cur, null, root.docId, performance.timeOrigin)) keepForeignAutosave(cur);');
+  const write = nonEmptyIdx(fn, 'await w.write(payload);');
+  assert.ok(check < keep && keep < write, 'checked and kept BEFORE the shared file is overwritten');
+  assert.ok(fn.slice(write).includes('_lastOpfsModified = (await fh.getFile()).lastModified;'), 'records its own write, so its later writes are not foreign');
 });
 test('storage: navigator.storage.persist() is requested once, feature-detected, rejection ignored (src pin)', () => {
   const fn = fnBody(_src, 'writeAutosavePayloadNow');
@@ -39877,7 +39928,7 @@ test('#952 the reroll gesture reaches every door, and the record shape survives 
   assert.ok(/kind: 'dist', seed: seed \|\| estNewSeed\(\)/.test(ovd), 'and an existing seed is KEPT, so a rename does not re-draw');
   // OPML: the record is plain JSON on the existing _vars attribute, and arrAttr imposes no per-kind
   // shape, so the round-trip is free — pinned so a future validator cannot silently drop `dist`.
-  assert.ok(/vars: *arrAttr\(el, '_vars'\)/.test(_src), '_vars parses through the shared array guard');
+  assert.ok(/vars: *arrAttr\(el, '_vars', drop\)/.test(_src), '_vars parses through the shared array guard');
   const rec = { key: 'v1', name: 'cost', kind: 'dist', expr: '100 to 200', seed: 12345, typed: true };
   assert.deepEqual(JSON.parse(JSON.stringify([rec]))[0], rec, 'every field survives JSON, including the seed');
   assert.equal(c.artifactToShorthand('var', rec), '{cost := 100 to 200}', 'and a typed declaration still unfolds to editable text');
