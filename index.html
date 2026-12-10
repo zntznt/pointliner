@@ -21095,6 +21095,8 @@ const BARE_KEYWORD_REASON = {
   deck:    FAMILY_NAME_CUE.deck,   // #1538: one sentence for the word, bare or with a colon
   clock:   'A clock is not a brace pill. Type a bracket clock like [o 0/6], then click it to advance.',
 };
+// The long dotted reference a body names, when the longest dotted prefix is a real variable, or null.
+function dottedVarReads(body, vars) { const dvp = dottedVarParts(body); return dvp && resolveDottedVar(dvp.segs, vars) != null ? dvp : null; }
 const diceish = (body) => diceShaped(body) || DICE_ATTEMPT.test(body.replace(/\s/g, ''));   // {2d6}, {a+1d6}, or a faceless {2d}
 
 const BRACE_KINDS = [
@@ -21525,11 +21527,12 @@ const BRACE_KINDS = [
   },
   { id: 'field',
     // {weapon.damage}: a sub-rule field of a picked item (A6), or a dotted VARIABLE (a variable-base
-    // projection like orc.hp). After mod so a modifier suffix wins the `.` overlap. At the top level an
-    // unresolved one is 'literal', so prose like {file.name} stays plain text; nested, inside a
-    // generator, it is a visible marker (P4).
+    // projection like orc.hp). After mod so a modifier suffix wins the `.` overlap. An unresolved one
+    // steps aside, so a long dotted variable can still claim it (dottedVar), and otherwise ends as
+    // prose: {file.name} stays plain text at the top level, and nested, inside a generator, it is a
+    // visible marker (P4).
     sniff: (body) => fieldParts(body),
-    classify: (fp, body, env) => braceRefResolves(fp.base, fp.field, env) ? 'artifact' : 'literal',
+    classify: (fp, body, env) => braceRefResolves(fp.base, fp.field, env) ? 'artifact' : undefined,
     promote(fp, node, body, env) {
       const b = fp.base.toLowerCase(), dotted = `${b}.${fp.field.toLowerCase()}`;
       // rules first; then a dotted VARIABLE promotes to a DISPLAY-ONLY var pill (a live value read,
@@ -21537,31 +21540,32 @@ const BRACE_KINDS = [
       if (env.rules[dotted] || env.rules[b]) { const t = anonGrammarToken(node, `{${body}}`); if (t) return t; }
       if (dotted in env.vars) return displayVarToken(node, body);
       if (b in env.vars) return anonGrammarToken(node, `{${body}}`);
-      return null;
+      return undefined;
     },
     resolve(fp, body, ctx) {
       const s = resolveField(fp.base.toLowerCase(), fp.field.toLowerCase(), ctx);
-      return s != null ? s : `{${fp.base}.${fp.field}?}`;
+      return s != null ? s : dottedVarReads(body, ctx.vars) ? undefined : `{${fp.base}.${fp.field}?}`;
     },
   },
   { id: 'fieldMod',
-    // {weapon.damage.cap}: a field read shaped by modifiers (#545, A6 phase 2). Same verdicts as field.
+    // {weapon.damage.cap}: a field read shaped by modifiers (#545, A6 phase 2). Same verdicts as field:
+    // unresolved, it steps aside, so the base variable {Orc.Name.s} of a base named Orc still reads.
     sniff: (body) => fieldModParts(body),
-    classify: (fmp, body, env) => braceRefResolves(fmp.base, fmp.field, env) ? 'artifact' : 'literal',
+    classify: (fmp, body, env) => braceRefResolves(fmp.base, fmp.field, env) ? 'artifact' : undefined,
     promote(fmp, node, body, env) {
       const b = fmp.base.toLowerCase(), dotted = `${b}.${fmp.field.toLowerCase()}`;
-      return (env.rules[dotted] || dotted in env.vars || env.rules[b] || b in env.vars) ? anonGrammarToken(node, `{${body}}`) : null;
+      return (env.rules[dotted] || dotted in env.vars || env.rules[b] || b in env.vars) ? anonGrammarToken(node, `{${body}}`) : undefined;
     },
     resolve(fmp, body, ctx) {
       const s = resolveField(fmp.base.toLowerCase(), fmp.field.toLowerCase(), ctx);
-      return s != null ? applyMods(s, fmp.mods) : `{${body}?}`;
+      return s != null ? applyMods(s, fmp.mods) : dottedVarReads(body, ctx.vars) ? undefined : `{${body}?}`;
     },
   },
   { id: 'dottedVar',
     // {monsters.orc.hp[.mod…]}: a LONG dotted reference. Claims only when the longest dotted prefix is
     // a real variable (resolveDottedVar); otherwise later kinds read it, so an unrelated dotted phrase
     // stays literal text. Exact name → a display-only var pill; a modifier tail → the grammar wrap.
-    sniff(body, env) { const dvp = dottedVarParts(body); return dvp && resolveDottedVar(dvp.segs, env.vars) != null ? dvp : null; },
+    sniff: (body, env) => dottedVarReads(body, env.vars),
     classify: () => 'artifact',
     promote: (dvp, node, body, env) => dvp.segs.join('.').toLowerCase() in env.vars
       ? displayVarToken(node, body) : anonGrammarToken(node, `{${body}}`),

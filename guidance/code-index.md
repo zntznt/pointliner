@@ -1232,6 +1232,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `keywordKindReason`
 - `templateReason` — An attempted glue template ({{The} {Rusty|Gilded} {Flagon|Crown}}): the shape is right, so the fault
 - `BARE_KEYWORD_REASON` — A generator keyword typed with no argument ({oracle}, {roll}, {shuffle}, {deck}) reads as a bare
+- `dottedVarReads` — The long dotted reference a body names, when the longest dotted prefix is a real variable, or null.
 - `diceish`
 - `BRACE_KINDS`
 - `braceClaim` — The first kind that claims `body` for `walk`, and what it answered, or null when none does. Pure as

@@ -1131,7 +1131,8 @@ test('#1798 census: every brace kind means the same thing nested in a rule as at
 //   literal   promotion leaves it as text; nested it reads as its own text
 // The two deliberate exceptions are named, not hidden: a text recipe (meter, action) is a pill made
 // of its text, so promotion leaves the text; and an unresolved dotted field is prose at the top level
-// ({file.name}) but a marker inside a generator, where it can only be a typo (P4).
+// ({file.name}) but a marker inside a generator, where it can only be a typo (P4). A dotted variable
+// that only looks like a field with a modifier ({Band.Name.s}, a base named Band) is a pill in every walk.
 test('#1814 census: every brace kind means the same thing to classify, promote, resolve and reason', () => {
   const ROWS = [   // [body, the kind that claims it, its verdict]
     ['"a | b"', 'quoted', 'literal'], ['= ', 'stub', 'invalid'],
@@ -1148,8 +1149,8 @@ test('#1814 census: every brace kind means the same thing to classify, promote, 
     ['oracle: likely', 'oracle', 'artifact'], ['oracle: nope', 'oracle', 'invalid'],
     ['meter: hp/hpmax', 'meter', 'artifact'], ['meter: a | b', 'meter', 'invalid'], ['hp -= 1', 'action', 'artifact'],
     ['3x: a', 'repeat', 'artifact'], ['beast.cap', 'mod', 'artifact'], ['nope.cap', 'mod', 'invalid'],
-    ['orc.hp', 'field', 'artifact'], ['file.name', 'field', 'literal'], ['orc.hp.cap', 'fieldMod', 'artifact'], ['file.name.cap', 'fieldMod', 'literal'],
-    ['monsters.orc.hp', 'dottedVar', 'artifact'], ['2d6', 'dice', 'artifact'], ['2dx', 'diceTypo', 'invalid'], ['5 to 10', 'est', 'artifact'],
+    ['orc.hp', 'field', 'artifact'], ['file.name', null, 'literal'], ['orc.hp.cap', 'fieldMod', 'artifact'], ['file.name.cap', null, 'literal'],
+    ['monsters.orc.hp', 'dottedVar', 'artifact'], ['Band.Name.s', 'dottedVar', 'artifact'], ['2d6', 'dice', 'artifact'], ['2dx', 'diceTypo', 'invalid'], ['5 to 10', 'est', 'artifact'],
     ['a ≥ 3: yes | no', 'condAttempt', 'invalid'], ['date: a | b', 'keyword', 'invalid'], ['a|b', 'alternation', 'artifact'],
     ['beast', 'name', 'artifact'], ['nope', 'name', 'invalid'], ['{a|b}.cap', 'bracedMod', 'artifact'], ['{nope}.cap', 'bracedMod', 'invalid'],
     ['{2}d{6}', 'bracedDice', 'artifact'], ['{a|b}{c|d}', 'template', 'artifact'], ['{The} {Rusty|Gilded}', 'template', 'invalid'],
@@ -1161,14 +1162,16 @@ test('#1814 census: every brace kind means the same thing to classify, promote, 
   // Read from the table, not listed here: a top-level-only kind is one whose nested answer is braceMarker.
   const TOP_LEVEL_ONLY = BRACE_KIND_IDS.filter(id => /resolve: braceMarker,/.test(braceKindSrc(_src, id)));
   assert.deepEqual(TOP_LEVEL_ONLY, ['varDecl', 'seqDecl', 'ruleDecl', 'prop', 'date', 'meter', 'action']);
-  const TEXT_RECIPE = new Set(['meter', 'action']), PROSE_TOP_MARKER_NESTED = new Set(['field', 'fieldMod']);
+  // an unresolved dotted field: no kind claims it at the top level, and the field kinds mark it nested
+  const TEXT_RECIPE = new Set(['meter', 'action']), PROSE_TOP_MARKER_NESTED = new Set(['file.name', 'file.name.cap']);
   const GENERIC = c.braceAttemptReason('once upon a time', {}, {});
   // The document the rows read: variables, a rule and a tagged point, live for promotion and passed
   // explicitly to the other walks, as each walk receives them in the app.
   const setRoot = vm.runInContext('(r) => { root = r; buildIndex(root, null); resetDocCaches(); }', c._context);
   const r = c.mkRoot(), stats = c.mkNode(''), beast = c.makeGrammarRoll('beast: wolf | bear', 'beast');
   beast.typed = true;
-  stats.vars = [['hp', '4'], ['hpmax', '9'], ['orc.hp', '7'], ['monsters.orc.hp', '7']].map(([name, expr], i) => ({ key: 'v' + i, name, expr }));
+  // band.name.s: a base named Band with a row Name and a column s, which reads like a field with a modifier
+  stats.vars = [['hp', '4'], ['hpmax', '9'], ['orc.hp', '7'], ['monsters.orc.hp', '7'], ['band.name.s', '7']].map(([name, expr], i) => ({ key: 'v' + i, name, expr }));
   stats.grammar = [beast];
   stats.text = stats.vars.map(v => `[[var:${v.key}]]`).join(' ') + ` [[grammar:${beast.key}]]`;
   r.children.push(stats, c.mkNode('loot #tag'));
@@ -1199,7 +1202,7 @@ test('#1814 census: every brace kind means the same thing to classify, promote, 
         assert.notEqual(why, GENERIC, `{${body}} is explained by its own kind, ${kind}`);
       } else {
         assert.equal(tok, null, `{${body}} is prose, so it stays text`);
-        if (PROSE_TOP_MARKER_NESTED.has(kind)) assert.ok(marker, `{${body}} nested is a marker: ${nested}`);
+        if (PROSE_TOP_MARKER_NESTED.has(body)) assert.ok(marker, `{${body}} nested is a marker: ${nested}`);
         else assert.ok(!marker && nested !== '[]', `{${body}} nested reads as its own text: ${nested}`);
       }
     }
