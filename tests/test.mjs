@@ -2280,6 +2280,14 @@ test('every kill-mutation still anchors to real code and a real guard', () => {
   };
   const testNames = readFileSync(new URL('./test.mjs', import.meta.url), 'utf8')
     + readFileSync(new URL('./browser.mjs', import.meta.url), 'utf8');
+  // The quoted first argument of every test(...) call, per suite (a mutant is judged by its own file).
+  const testNamesIn = (txt) => [...txt.matchAll(/\btest\(\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1/g)].map(x => x[2]);
+  assert.deepEqual(testNamesIn("test('a', f); test(\"b's\", f); test(`c`, f); nodeTest(...a);"), ['a', "b's", 'c'],
+    'the name reader sees every quoting style and only test() calls');
+  const namesBySuite = {
+    unit: nonEmpty(testNamesIn(readFileSync(new URL('./test.mjs', import.meta.url), 'utf8')), 'unit test names'),
+    browser: nonEmpty(testNamesIn(readFileSync(new URL('./browser.mjs', import.meta.url), 'utf8')), 'browser test names'),
+  };
   const bad = [];
   for (const m of ms) {
     for (const k of ['id', 'suite', 'why', 'file', 'find', 'replace', 'kills'])
@@ -2296,6 +2304,10 @@ test('every kill-mutation still anchors to real code and a real guard', () => {
     if (hits !== 1) bad.push(`${m.id}: its find string matches ${hits} times in ${m.file}, expected exactly 1`);
     // `kills` must name a guard that exists, or the runner is waiting for a failure that can never come
     if (!testNames.includes(m.kills)) bad.push(`${m.id}: no test name contains ${JSON.stringify(m.kills)}`);
+    // #1897: and exactly ONE guard. The runner credits a kill to any failing test whose name contains
+    // `kills`, so a string that names several lets a sibling earn the kill for a vacuous guard.
+    const named = (namesBySuite[m.suite] || []).filter(n => n.includes(m.kills)).length;
+    if (named !== 1) bad.push(`${m.id}: ${JSON.stringify(m.kills)} names ${named} ${m.suite} tests, expected exactly 1`);
   }
   assert.deepEqual(bad, [],
     'the kill-mutation registry has drifted from the code it mutates. A mutant that no longer ' +
@@ -33374,14 +33386,14 @@ const _browserSrc = readFileSync(new URL('./browser.mjs', import.meta.url), 'utf
 test('#1427 CI runs the browser smoke, and installs what it needs', () => {
   assert.ok(/node --test tests\/browser\.mjs/.test(_wfTests),
     'the browser smoke must actually be invoked by CI, or it rots like any unrun guard');
-  assert.ok(/npm install .*playwright@\d+\.\d+\.\d+/.test(_wfTests),
-    'playwright is installed at job time and PINNED — .gitignore keeps it out of source, and an ' +
+  assert.ok(between(_wfTests, '\n  browser-smoke:', '\n  mutation-browser:').includes('npm ci --prefix tools/ci'),
+    'playwright is installed at job time from the CI lockfile (#1892), which pins it and its tree; an ' +
     'unpinned install lets an upstream release turn the gate red with no change here');
   assert.ok(/playwright install .*chromium/.test(_wfTests),
     'and the browser binary too: the module alone launches nothing');
   // The browser cache is keyed on the version by hand; a key left behind on a bump restores stale
   // binaries and never re-saves, so every run downloads again with nothing to say so.
-  const pw = /playwright@(\d+\.\d+\.\d+)/.exec(_wfTests)[1];
+  const pw = JSON.parse(readFileSync(new URL('../tools/ci/package.json', import.meta.url), 'utf8')).dependencies.playwright;
   assert.match(_wfTests, new RegExp(`key: ms-playwright-\\$\\{\\{ runner\\.os \\}\\}-${pw.replace(/\./g, '\\.')}\\n`),
     'the ms-playwright cache key names the playwright version that is installed');
   // The offline job must stay offline. tests/test.mjs is the gate that works with no network, and
@@ -33419,19 +33431,62 @@ test('#1557 the fast offline guards do not sit downstream of the suite', () => {
 // its one step reports "in_progress" for hours and reads exactly like a slow suite. #1465's PR sat
 // an hour on `mutation`, a job that finishes in six minutes. A census, not a spot check: a NEW job
 // added without a timeout is the same hole reopened, and this is the only place that would notice.
-test('every CI job in tests.yml is bounded by a timeout', () => {
-  const body = _wfTests.slice(_wfTests.indexOf('\njobs:\n'));
-  assert.ok(body, 'tests.yml must declare a jobs: block');
-  const jobs = nonEmpty([...body.matchAll(/^  ([a-z][a-z0-9-]*):$/gm)].map(m => m[1]),
-    'jobs declared in tests.yml');
-  assert.ok(jobs.length >= 4, `found only ${jobs.length} jobs — did the workflow move?`);
-  const unbounded = jobs.filter(name => {
-    const decl = _wfTests.slice(_wfTests.indexOf(`\n  ${name}:\n`));
-    const head = decl.slice(0, decl.indexOf('\n    steps:'));
-    return !/^ {4}timeout-minutes: \d+/m.test(head);
-  });
+// #1896: it used to read tests.yml alone, so the two other workflows (one of them the REQUIRED
+// ux-conformance check) carried three unbounded jobs. Every workflow file is enumerated now.
+const _wfDir = new URL('../.github/workflows/', import.meta.url);
+const _wfAll = () => nonEmpty(readdirSync(_wfDir).filter(f => f.endsWith('.yml')), 'workflow files')
+  .map(f => ({ f, src: readFileSync(new URL(f, _wfDir), 'utf8') }));
+
+test('every CI job in every workflow is bounded by a timeout', () => {
+  const wfs = _wfAll();
+  assert.ok(wfs.length >= 3, `found only ${wfs.length} workflows; did they move?`);
+  const unbounded = [];
+  let jobCount = 0;
+  for (const { f, src } of wfs) {
+    const body = src.slice(nonEmptyIdx(src, '\njobs:\n'));
+    const jobs = nonEmpty([...body.matchAll(/^  ([a-z][a-z0-9-]*):$/gm)].map(m => m[1]), `jobs declared in ${f}`);
+    jobCount += jobs.length;
+    for (const name of jobs) {
+      const decl = body.slice(nonEmptyIdx(body, `\n  ${name}:\n`));
+      const head = decl.slice(0, nonEmptyIdx(decl, '\n    steps:'));
+      if (!/^ {4}timeout-minutes: \d+/m.test(head)) unbounded.push(`${f}: ${name}`);
+    }
+  }
+  assert.ok(jobCount >= 9, `found only ${jobCount} jobs across the workflows; did the census stop reading them?`);
   assert.deepEqual(unbounded, [],
     'a CI job with no timeout-minutes can wedge for six hours and still look like it is working');
+});
+
+// #1892: the supply chain of CI itself. A tag (`@v4`) is a pointer its owner can move, so every
+// action is pinned by commit SHA. The npm installs pinned only the top-level version and left the
+// transitive tree to float; they now `npm ci` from the committed lockfile in tools/ci, which pins
+// every package by version and integrity hash.
+const _ciPkg = JSON.parse(readFileSync(new URL('../tools/ci/package.json', import.meta.url), 'utf8'));
+const _ciLock = JSON.parse(readFileSync(new URL('../tools/ci/package-lock.json', import.meta.url), 'utf8'));
+
+test('#1892 every action is pinned by commit SHA, and every npm install is locked', () => {
+  const uses = [], npm = [];
+  for (const { f, src } of _wfAll()) {
+    for (const m of src.matchAll(/^\s*(?:- )?uses: (\S+)(.*)$/gm)) uses.push({ f, ref: m[1], note: m[2] });
+    for (const m of src.matchAll(/\bnpm (?:i|install|ci|add)\b[^\n]*/g)) npm.push({ f, cmd: m[0] });
+  }
+  const floating = nonEmpty(uses, 'action references').filter(u => !/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/.test(u.ref));
+  assert.deepEqual(floating.map(u => `${u.f}: ${u.ref}`), [], 'an action referenced by tag or branch can change under a green run');
+  // The version a SHA stands for is read by humans, so it rides beside it.
+  assert.deepEqual(uses.filter(u => !/^ # v\d+(\.\d+)*$/.test(u.note)).map(u => `${u.f}: ${u.ref}`), [],
+    'each SHA carries a `# vX.Y.Z` note naming the release it is');
+  const LOCKED = 'npm ci --prefix tools/ci --no-audit --no-fund && ln -s tools/ci/node_modules node_modules';
+  assert.deepEqual(nonEmpty(npm, 'npm commands in CI').filter(n => n.cmd !== LOCKED).map(n => `${n.f}: ${n.cmd}`), [],
+    'every npm install in CI is `npm ci` from the committed lockfile, never a floating `npm install`');
+  // The lockfile must describe package.json, or npm ci refuses and every network job goes red.
+  const deps = _ciPkg.dependencies;
+  assert.ok(nonEmpty(Object.keys(deps), 'CI tool dependencies').length >= 3, 'playwright, eslint and globals at least');
+  assert.deepEqual(Object.entries(deps).filter(([, v]) => !/^\d+\.\d+\.\d+$/.test(v)), [], 'top-level versions are exact');
+  assert.deepEqual(_ciLock.packages[''].dependencies, deps, 'package-lock.json is in sync with package.json');
+  for (const [name, v] of Object.entries(deps))
+    assert.equal(_ciLock.packages[`node_modules/${name}`]?.version, v, `the lock resolves ${name} to ${v}`);
+  assert.deepEqual(Object.entries(_ciLock.packages).filter(([k, p]) => k && !p.integrity).map(([k]) => k), [],
+    'every locked package carries an integrity hash');
 });
 
 // #1597: Node 23 changed `node --test`'s default reporter, the mutation tool parsed the old one, and
@@ -33505,8 +33560,11 @@ test('undefined-name gate: CI runs it after proving it can fail, on the versions
     'the job runs the gate WITH --self-test, which must see it fail on known cases before a pass counts');
   const pinned = (txt) => (/eslint@(\d+\.\d+\.\d+) globals@(\d+\.\d+\.\d+)/.exec(txt) || []).slice(1).join(' ');
   const tool = readFileSync(new URL('../tools/check-undefined-names.mjs', import.meta.url), 'utf8');
-  assert.ok(pinned(steps), 'CI pins exact eslint and globals versions');
-  assert.equal(pinned(tool), pinned(steps), 'the versions the tool tells a developer to install are the ones CI runs');
+  // #1892: CI installs from the lockfile, so its versions are the ones tools/ci/package.json names.
+  const ci = JSON.parse(readFileSync(new URL('../tools/ci/package.json', import.meta.url), 'utf8')).dependencies;
+  assert.ok(steps.includes('npm ci --prefix tools/ci'), 'the job installs from the CI lockfile');
+  assert.ok(pinned(tool), 'the tool names exact eslint and globals versions');
+  assert.equal(pinned(tool), `${ci.eslint} ${ci.globals}`, 'the versions the tool tells a developer to install are the ones CI runs');
   // It needs the network, so it must not sit among the jobs pinned offline.
   assert.ok(_wfTests.indexOf('\n  undefined-names:') > _wfTests.indexOf('\n  browser-smoke:'), 'after browser-smoke, outside the offline span');
 });
@@ -33579,6 +33637,13 @@ test('#1735 browser shards: every check belongs to exactly one shard, and a bad 
     'and node:test\'s own test() is not imported under that name');
   assert.match(_browserSrc, /process\.env\.POINTLINER_BROWSER_WS\s*\? await chromium\.connect\(process\.env\.POINTLINER_BROWSER_WS\)/,
     'a shard connects to the shared browser');
+  // #1896: a hung shard is killed rather than holding the run open, and a signal closes the shared
+  // Chromium on the way out (the `finally` that otherwise does it never runs on a signal).
+  const runner = readFileSync(new URL('../tools/browser-shards.mjs', import.meta.url), 'utf8');
+  const spawnCall = between(runner, "spawn(process.execPath, ['--test', 'tests/browser.mjs'], {", '});');
+  assert.ok(spawnCall.includes('timeout: SHARD_TIMEOUT_MS,'), 'each shard spawn carries the per-shard timeout');
+  assert.match(runner, /for \(const sig of \['SIGINT', 'SIGTERM'\]\)\n\s*process\.once\(sig, \(\) => \{ server\.close\(\)/,
+    'a signal closes the shared Chromium');
 });
 
 // ── #1166: the Font Awesome rebuild job ──────────────────────────────────────────────────────────
