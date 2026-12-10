@@ -6925,6 +6925,7 @@ test('#1582 census: every document and point field toOpml saves comes back from 
       units: normalizeUnits({ gp: { dim: 'coin', ratio: 1 }, sp: { dim: 'coin', ratio: 0.1 } }),
       docId: 'census-doc', seed: 1582, journal: { mode: 'file', targetId: 'census-kid' },
       rollLog: { on: true, targetId: 'census-kid' }, allowWebImages: true,
+      xhead: { _boards: '[1]' },   // #1842: a newer build's head element, kept verbatim
     };
     const POINT = {
       id: 'census-pt', text: 'Census & "point" <b>', type: 'todo', checked: true, collapsed: true, folded: true, cards: true, noexport: true,
@@ -6934,6 +6935,7 @@ test('#1582 census: every document and point field toOpml saves comes back from 
       colW: [null, 120], colRole: [null, 'title'], colFmt: [null, { decimals: 2 }],   // sparse too, the same shape as inboxes
       qbase: { expr: 'is:todo', cols: [{ name: 'Title', field: 'title' }] }, varbase: { name: 'stats' },
       view: { kind: 'board', groupBy: 1 }, baseRows: 5,
+      xattrs: { _gallery: '{"kind":"wall"}' },   // #1842: a newer build's attribute, kept verbatim
     };
     const build = (docOverride = {}, pointOverride = {}) => {
       const d = mkRoot();
