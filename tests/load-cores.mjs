@@ -205,7 +205,7 @@ export function loadCores() {
     'templateParts', 'templateAttempt',   // #916 glue templates ({Ael|Bor}{ric|wyn} as one pill)
     'rollLogEntry', 'grammarLogSource',   // #918 roll-log line + grammar source label (pure)
     'rollLogHome', 'rollLogToggleMessage', 'rollLogFirstEntryMessage',   // UXP-245: the log's door + what it says
-    'collectVars', 'orphanedVarRefCount', 'exprNamesVar', 'freezeOrphanNote', 'shadowedDeclKeys', 'toastGate', 'hintDwell', 'collectRules', 'collectLinks', 'collectBrokenLinks', 'tokenUnderCaret', 'linkCandidates', 'linkCreateOption',
+    'collectVars', 'orphanedVarRefCount', 'exprNamesVar', 'declInCycle', 'freezeOrphanNote', 'shadowedDeclKeys', 'toastGate', 'hintDwell', 'collectRules', 'collectLinks', 'collectBrokenLinks', 'tokenUnderCaret', 'linkCandidates', 'linkCreateOption',
     'renderPosVarMaps',   // #767 positional per-pill var maps
     'pillScopeAt', 'pillVarsAt',   // #1657 the one scope a pill, its dialog and the exports read
     'graphModel', 'graphLayout', 'clampPositions', 'graphNodeLabel',   // #516 relationship graph pure cores
@@ -257,7 +257,7 @@ export function loadCores() {
     'caretScrollDelta',   // outline scroll: how far to move so the caret is visible, 0 when it already is
     'nearestPointToClick',   // #1210: which point an empty-canvas click routes the caret to
     'varDistsOf', 'varDistRec', 'attachVarDists', 'usesDistVar',   // #952: the sibling lane that carries it alongside `resolved`
-    'diceFaces', 'faceAt', 'varLaneRec', 'varRollFaces',   // G5: a captured roll's faces, read by face(c, n)
+    'diceFaces', 'faceAt', 'varLaneRec', 'varRollFaces', 'capturedRollFaces',   // G5: a captured roll's faces, read by face(c, n)
     'nudgeSumKey', 'nudgeRollTag',   // #519 depth-nudge pure predicates
     'firstPillNudgeText',   // #1871: the first-pill tip names the click the new pill really has
     'hasRollupFor',   // #1498: does this point already roll up that key (text OR folded math record)

@@ -4879,7 +4879,9 @@ function actionRhsValue(rhs, node, scope) {
     const rolled = Number(rollPickSource(expr, collectRules(), scope));   // one fresh roll of the source
     return Number.isFinite(rolled) ? rolled : null;
   }
-  const v = evalMath(expandAggExpr(expr, node, scope), scope);
+  let v = evalMath(expandAggExpr(expr, node, scope), scope);
+  // #1862: dice inside arithmetic ({hp -= 2d6*2}) rolls as {= 2d6*2} does, in evalMathLikePill's order
+  if (v === null && mathHasDice(expr)) v = evalMath(expandAggExpr(freezeDiceInExpr(expr), node, scope), scope);
   return (v === null || !Number.isFinite(v)) ? null : v;
 }
 // The value an action pill writes: `current OP rhs`, with the right side resolved through
@@ -4891,7 +4893,9 @@ function actionNewValue(act, node, scope) {
   const rhsVal = actionRhsValue(act.rhs, node, scope);
   if (rhsVal === null || !Number.isFinite(rhsVal)) return null;
   if (act.op === '=') return rhsVal;
-  const cur = evalMath(act.target, scope);   // the stat's current value, read from scope
+  // the stat's current value, read from scope BY KEY: evalMath('hit-points') is a subtraction (#1862)
+  const k = act.target.toLowerCase();
+  const cur = typeof scope?.[k] === 'number' ? scope[k] : evalMath(act.target, scope);
   if (cur === null || !Number.isFinite(cur)) return null;
   if (act.op === '+=') return cur + rhsVal;
   if (act.op === '-=') return cur - rhsVal;
@@ -7635,6 +7639,9 @@ function collectVars(rootNode) {
   // NO reference falls in its range — between it and the next same-name declaration (Stage B).
   const events = [];
   const propScopes = Object.create(null), ancStack = [];   // #1657: props at each name's declaring point
+  // #1870: per name, the last declaration whose expression does not read the name itself. A later
+  // `{hp := hp - 1}` loops, and that must not erase a valid `{hp := 10}` for every doc-wide reader.
+  const stable = Object.create(null);
   function gather(node) {
     const re = /\[\[var:([a-z0-9]+)\]\]/gi;
     let m, ps;
@@ -7654,6 +7661,7 @@ function collectVars(rootNode) {
         // later formula/pick of the same name must clear it, the delete is unconditional first.
         const lane = varLaneRec(v); if (lane) dists[nm] = lane; else delete dists[nm];   // G5: a captured roll's faces too
         propScopes[nm] = ps ??= resolveNodeScope(node, ancStack.slice().reverse());
+        if (v.kind === 'pick' || !exprNamesVar(v.expr, nm)) stable[nm] = { expr: v.expr, pick: pickVals[nm], lane, ps: propScopes[nm] };
         lastKeyForName[nm] = v.key;
         (allKeysForName[nm] ||= []).push(v.key);
         events.push({ name: nm, key: v.key, isDecl: true });
@@ -7689,7 +7697,21 @@ function collectVars(rootNode) {
     else delete pickVals[nm];
   }
   if (rootNode?.children) for (const c of rootNode.children) gather(c);
-  const { resolved, cycles } = resolveVarDefs(defs, pickVals, order, propScopes);
+  let { resolved, cycles } = resolveVarDefs(defs, pickVals, order, propScopes);
+  // #1870: a name whose last declaration loops reads its last declaration that does not, document-wide.
+  // The loop stays in `cycles`, so the looping pill and the panel still say so.
+  const back = [...cycles].filter(nm => stable[nm] && stable[nm].expr !== defs[nm]);
+  if (back.length) {
+    const d2 = Object.assign(Object.create(null), defs);   // defs stays the active exprs the panel shows
+    for (const nm of back) {
+      const st = stable[nm];
+      d2[nm] = st.expr;
+      if (st.pick !== undefined) pickVals[nm] = st.pick; else delete pickVals[nm];
+      if (st.lane) dists[nm] = st.lane; else delete dists[nm];
+      if (st.ps) propScopes[nm] = st.ps; else delete propScopes[nm];
+    }
+    resolved = resolveVarDefs(d2, pickVals, order, propScopes).resolved;
+  }
   attachVarDists(resolved, dists);
   // Only the live-document pass owns the display globals. An explicit-root call
   // (e.g. workspace search resolving a FOREIGN doc's vars) must not clobber them:
@@ -7855,6 +7877,11 @@ function renderPosVarMaps(node) {
 const VAR_DISTS_KEY = '#dists';
 function varDistsOf(vars) {
   return (vars && typeof vars === 'object' && vars[VAR_DISTS_KEY]) || null;
+}
+// #1870: is THIS declaration in a loop? Only when its own expression reads a looping name: an earlier,
+// valid `{hp := 10}` of a name that `{hp := hp - 1}` later loops is not, and keeps its value. Pure.
+function declInCycle(name, expr, cycles) {
+  return !!cycles?.has(String(name || '').toLowerCase()) && [...cycles].some(c => exprNamesVar(expr, c));
 }
 function attachVarDists(resolved, dists) {
   if (dists && Object.keys(dists).length) {
@@ -9138,6 +9165,13 @@ function diceFaces(result) {
 function faceAt(faces, n) {
   const f = Array.isArray(faces) && Number.isInteger(n) && n >= 1 && n <= faces.length ? faces[n - 1] : null;
   return typeof f === 'number' && Number.isFinite(f) ? f : null;
+}
+
+// #1779: the faces a captured roll ({fate := 2d10}) shows beside its total, so a result computed with
+// face() can be checked by eye. Null for one die (its face is the total) or a record with a bad face. Pure.
+function capturedRollFaces(v) {
+  const f = v && Array.isArray(v.faces) ? v.faces : null;
+  return f && f.length > 1 && f.every(n => typeof n === 'number' && Number.isFinite(n)) ? f : null;
 }
 
 // #1243 opposed rolls. Split "A vs B" into its two dice-expression sides at the top level. Exactly
@@ -30304,6 +30338,14 @@ function rangeTableParts(text) {
     if (lines[0].t.includes('|')) return null;
     title = lines.shift().t;
   }
+  const name = title.replace(/\([^)]*\)/g, '').replace(/:\s*$/, '').toLowerCase().replace(/\W+/g, '_').replace(/^_+|_+$/g, '');
+  const rule = /^[a-z_]/.test(name) ? name : 'table';
+  // #1775: a title then one entry per line, no ranges (a class list): equal odds, a die per entry.
+  // Not when a line is a rule (`name: a | b`), so typed grammar still reads as grammar.
+  const ruleLine = t => /^[A-Za-z_][\w.-]*\s*:/.test(t) || t.includes('|');
+  if (title && !ruleLine(title) && lines.length > 1 && lines.every(l => !RANGE_ROW_RE.test(l.t) && !ruleLine(l.t))) {
+    return { name: rule, die: 'd' + lines.length, def: `${rule}: ` + lines.map(l => l.t).join(' | ') };
+  }
   if (!lines.length || !RANGE_ROW_RE.test(lines[0].t)) return null;
   const q = l => `line ${l.n} (“${l.t}”)`;
   const num = s => s === '00' ? 100 : parseInt(s, 10);
@@ -30337,12 +30379,12 @@ function rangeTableParts(text) {
     if (start > end + 1) return { error: `Nothing covers ${span(end + 1, start - 1)}: ${q(a.l)} ends at ${a.hi} and ${q(b.l)} starts at ${b.lo}.` };
     if (start <= end) return { error: `${q(b.l)} overlaps ${q(a.l)}: both cover ${span(start, Math.min(end, ord(b.hi)))}.`.replace(/^l/, 'L') };
   }
-  const name = title.replace(/\([^)]*\)/g, '').replace(/:\s*$/, '').toLowerCase().replace(/\W+/g, '_').replace(/^_+|_+$/g, '');
-  const rule = /^[a-z_]/.test(name) ? name : 'table';
   const weight = r => ways ? ways.slice(r.lo, r.hi + 1).reduce((a, b) => a + b, 0) : ord(r.hi) - ord(r.lo) + 1;
   return { name: rule, die: d66 ? 'd66' : sides ? `${min}d${sides}` : 'd' + max,
            def: `${rule}: ` + rows.map(r => `${r.text} ${weight(r)}`).join(' | ') };
 }
+// #1775: what the Roll table door reads, said when a paste is none of them
+const TABLE_SHAPE_HINT = 'Not a table yet. Write name: a | b | c, or a title line, then one entry per line (a range first, like 01-15 Goblins, sets the odds).';
 // #1774: ways[t] is how many of the sides^n landings of n dice sum to t (2d6: ways[7] is 6). Pure.
 function diceSumWays(n, sides) {
   let ways = [1];
@@ -30374,13 +30416,13 @@ function openGrammarDialog({ title, submitLabel, def = '', origin = '', existing
           ? 'loot: sword | shield 2 | {2d6} gold'
           : 'origin: A wild {monster} appears! (HP {2d6})\nmonster: goblin | orc 2 | dragon',
         hint: tableFlavor
-          ? 'A table is one rule: name: entry | entry | entry. A number after an entry weights it. Entries may use {2d6}, {= expr}, {rule}; the name is callable anywhere as {name}. Or paste a printed table, its title on the first line and one row per line (01-15 Goblins): the die and the odds come from the ranges.'
+          ? 'A table is one rule: name: entry | entry | entry. A number after an entry weights it. Entries may use {2d6}, {= expr}, {rule}; the name is callable anywhere as {name}. Or paste a printed table, its title on the first line and one row per line (01-15 Goblins): the die and the odds come from the ranges. With no ranges, each line is one equal entry.'
           : 'One named rule per line. {rule} calls a rule · | picks an alternative (a trailing number weights it: sword | shield 2) · {2d6} dice · {= expr} math · {name.cap} text modifier. See the concept guide for conditionals, repeats and item fields.',
         preview: v => {
           const rt = tableFlavor ? rangeTableParts(v) : null;   // G3: a pasted printed table
           if (rt?.error) return `<span class="io-preview-bad">${escHtml(rt.error)}</span>`;
           const r = runGrammar(rt ? rt.def : v, rt ? undefined : origin || undefined);
-          if (r === null) return `<span class="io-preview-bad">Invalid grammar</span>`;
+          if (r === null) return `<span class="io-preview-bad">${tableFlavor ? TABLE_SHAPE_HINT : 'Invalid grammar'}</span>`;   // #1775: name this door's shapes
           return (rt ? `<span class="io-preview-note">A ${rt.die} table named ${escHtml(rt.name)}: </span>` : '') + `<span class="gr-preview-result">${escHtml(r)}</span>`;
         } },
       { key:'origin', label:'Start rule (optional)', placeholder:'defaults to the first rule', value:origin,
@@ -32059,7 +32101,9 @@ function formatMathResult(n) {
   // An exact integer prints in full — never round-trip it through toPrecision(10),
   // which truncates the low digits of an integer with >10 significant figures
   // (123456789012 → 123456789000).
-  if (Number.isInteger(n) && Math.abs(n) < 1e15) return String(n);
+  // #1869: exact up to 2^53; past it the low digits are not held, so 15 s.f. (8 s.f. invented digits)
+  if (Number.isInteger(n) && Math.abs(n) <= Number.MAX_SAFE_INTEGER) return String(n);
+  if (Math.abs(n) >= 1e15) return String(parseFloat(n.toPrecision(15)));
   // Round to 10 significant figures to wash out floating-point noise
   const r = parseFloat(n.toPrecision(10));
   if (Number.isInteger(r) && Math.abs(r) < 1e15) return String(r);
@@ -32255,6 +32299,7 @@ function meanOfSamples(arr) {
 // degenerates to a normal with the same CI when a bound is ≤ 0 (log undefined).
 function sampleLogNormalCI(lo, hi, n, rng) {
   const out = new Array(n);
+  if (lo > hi) [lo, hi] = [hi, lo];   // #1869: {10 to 5} is the same range as {5 to 10}, so the same curve
   if (lo > 0 && hi > 0 && hi > lo) {
     const mu = (Math.log(lo) + Math.log(hi)) / 2;
     const sigma = (Math.log(hi) - Math.log(lo)) / (2 * EST_Z95);
@@ -32613,6 +32658,7 @@ function hypergeomAtLeast(pop, successes, draws, atleast) {
   const lo = Math.max(k0, 0, n - (N - K));                            // smallest achievable count >= atleast
   const hi = Math.min(K, n);                                          // largest achievable count
   if (lo > hi) return 0;                                              // atleast beyond the max achievable
+  if (k0 <= Math.max(0, n - (N - K))) return 100;                     // #1869: certain; the sum drifts to 99.999…
   const lnDen = lnChoose(N, n);
   let p = 0;
   for (let k = lo; k <= hi; k++) p += Math.exp(lnChoose(K, k) + lnChoose(N - K, n - k) - lnDen);
@@ -33268,6 +33314,7 @@ function renderVarPill(key, v) {
       : pickNote ? pickNote
       : vs ? `Contest: ${who}${anon ? '' : ` (${marginWord} ${signed(vs.margin)}, which feeds math)`}. Click to re-roll${anon ? '' : ' · pencil to edit'}`
       : 'Click to re-roll · pencil to edit';
+    const faces = vs ? null : capturedRollFaces(v);   // #1779: the dice face() reads, shown beside the total
     // The value cell: a plain frozen pick shows its value; a contest shows both totals with the winner
     // emphasized and the gap spelled out ("won by 2" / "tie" / "mixed").
     const valHtml = vs
@@ -33276,10 +33323,11 @@ function renderVarPill(key, v) {
         + `<span class="vs-side${rightWin ? ' vs-win' : ''}">${escHtml(String(vs.rightTotal))}</span>`
         + `<span class="vs-sep"> · </span>`
         + `<span class="vs-margin${vs.mismatch ? ' vs-mixed' : ''}">${escHtml(marginLabel)}</span>`
+      : faces ? `<span class="dice-rolls">${faces.map(f => `<span class="dice-roll-v">${escHtml(String(f))}</span>`).join('')}</span> = ${escHtml(rolled)}`
       : escHtml(rolled);
     const aria = vs
       ? `Contest${anon ? '' : ' ' + v.name}: ${vs.leftTotal} versus ${vs.rightTotal}, ${who}${anon ? '' : `, ${marginWord} ${signed(vs.margin)}`}. Click to re-roll`
-      : `Random variable ${v.name} = ${rolled}. ${pickNote || 'Click to re-roll'}`;
+      : `Random variable ${v.name} = ${rolled}${faces ? `, dice ${faces.join(', ')}` : ''}. ${pickNote || 'Click to re-roll'}`;
     // escQ the title: braceAttemptReason QUOTES the name it reports ("No rule or variable named
     // \"adjective\"…"), which ends the attribute early if it goes in raw (as on the grammar pill,
     // #1361). The aria is
@@ -33359,7 +33407,7 @@ function renderVarPill(key, v) {
       + `<span class="var-edit" role="button" tabindex="-1" aria-label="Edit variable reference" title="Edit variable reference"><i class="fa-solid fa-pen" aria-hidden="true"></i></span>`
       + `</span>`;
   }
-  const cyclic   = _varCycles.has((v.name || '').toLowerCase());
+  const cyclic   = declInCycle(v.name, v.expr, _varCycles);   // #1870
   const shadowed = _varShadowedKeys.has(key);
   const declVars = (renderPosVarMap && renderPosVarMap.get(key)) || renderVarMap;   // #767: positional
   // #1657: a declaration reads its point's own + ancestor props, as a {= } pill beside it does
@@ -46029,7 +46077,7 @@ const GUIDE = [
     ] },
   { id:'range-table', cat:'generators', related:['grammar','gen-rules','dice'],
     title:'Paste a printed table',
-    body:"Most published random tables are printed with ranges: roll a d100, and 01-15 is Goblins, 16-30 is Wolves. Paste one straight into the Roll table dialog (type @ and choose Roll table), with its title on the first line and one row per line:\n\n```\nEncounters\n01-15 Goblins\n16-30 Wolves\n31-95 Nothing\n96-00 Dragon\n```\n\nThe dialog finds the die from the ranges (d6, d8, d10, d12, d20, d66 or d100), and each row is as likely as the book makes it, so Nothing comes up 65 times in 100. A table that runs from 2 to 12 is read as 2d6, and one from 3 to 18 as 3d6: the middle rows come up more often, as the dice make them. The title names the table, so it is callable anywhere as `{encounters}`. Ranges may use a hyphen or an en dash, `00` reads as 100, and a line with no range continues the row above. The pill shows only the result.\n\nThe preview tells you which die it found. If two rows overlap or a number is missing, it names the line to fix instead, and the table is not made until every roll has exactly one result. What you get is an ordinary weighted table, the one you could write by hand.",
+    body:"Most published random tables are printed with ranges: roll a d100, and 01-15 is Goblins, 16-30 is Wolves. Paste one straight into the Roll table dialog (type @ and choose Roll table), with its title on the first line and one row per line:\n\n```\nEncounters\n01-15 Goblins\n16-30 Wolves\n31-95 Nothing\n96-00 Dragon\n```\n\nThe dialog finds the die from the ranges (d6, d8, d10, d12, d20, d66 or d100), and each row is as likely as the book makes it, so Nothing comes up 65 times in 100. A table that runs from 2 to 12 is read as 2d6, and one from 3 to 18 as 3d6: the middle rows come up more often, as the dice make them. The title names the table, so it is callable anywhere as `{encounters}`. Ranges may use a hyphen or an en dash, `00` reads as 100, and a line with no range continues the row above. The pill shows only the result.\n\nA list with no ranges works too: a title, then one name per line, and each line is one equally likely entry.\n\nThe preview tells you which die it found. If two rows overlap or a number is missing, it names the line to fix instead, and the table is not made until every roll has exactly one result. What you get is an ordinary weighted table, the one you could write by hand.",
     examples:[
       { syn:'{rule encounters: Goblins 15 | Wolves 15 | Nothing 65 | Dragon 5}', desc:'what the pasted d100 table above becomes' },
       { syn:'{encounters}', desc:'roll it anywhere' },
