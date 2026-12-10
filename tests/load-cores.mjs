@@ -397,7 +397,7 @@ export function loadCores() {
     'oracleOdds','oracleOddsBody',   // G2: an oracle's odds read from the variables at ask time
     'rangeTableParts',      // G3: a pasted printed range table read into a one-rule grammar
     'diceSumWays',          // #1774: how many landings of n dice give each sum (2d6, 3d6 range tables)
-    'dueDateToday','parseDueDate','formatDueDate','formatDateConcrete','parseRepeat','nextOccurrence','describeRepeat','ordinalSuffix','buildSharePointText','collectDueDates','collectActions','priorityRank','oracleSwingBody',
+    'dueDateToday','parseDueDate','formatDueDate','formatDateConcrete','parseRepeat','nextOccurrence','describeRepeat','ordinalSuffix','buildSharePointText','urlAppendConfirm','collectDueDates','collectActions','priorityRank','oracleSwingBody',
     'collectJournalDates','collectLoreDates','collectTimelineItems',   // #647 timeline sources
     'collectChronicleDates',   // #652 chronicle (in-world game log) timeline source
     'normalizeCalendar','calYearLength','epochToCal','calToEpoch','calEraYear','calYearFromEra','calWeekdayName','calMonthName','calComponents','dueWindowDays',
@@ -418,7 +418,7 @@ export function loadCores() {
     'auditAgg', 'auditTitle', 'isAuditableAgg',   // #1284/#1321: explain-this-number audit + its cheap shape gate
     'dateSeries',   // #1297: the pure date-series generator (start, step, end → epochs, capped)
     'addTagToText',   // #1285: append a tag to a point's text, deduped + sanitized (bulk-tag-by-search)
-    'docToReadonlyHtml', 'nodeToReadonlyHtml', 'checkVerdictHtml', 'readonlyDocTitle',   // #1282: read-only shareable page
+    'docToReadonlyHtml', 'readonlyExportCsp', 'nodeToReadonlyHtml', 'checkVerdictHtml', 'readonlyDocTitle',   // #1282: read-only shareable page
     'flatRowStep',
     'splitTopLevel', 'olNum',   // #452 boundary coverage
     'duplicateTitleIds',        // #468 is:duplicate-title

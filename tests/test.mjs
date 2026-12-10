@@ -20978,6 +20978,13 @@ test('the render-label cores: fiction labels + byte-identical Gregorian arms (#5
     assert.doesNotThrow(() => c.calDayShort(bad, cal));
   }
 });
+test('#1894 a calendar weekday name never reaches innerHTML raw', () => {
+  // The names come from the document's <_calendar> head. Every template that interpolates a week head
+  // must escape it; the agenda week header was the one raw sibling.
+  const sinks = nonEmpty(_src.match(/innerHTML\s*\+?=\s*`[^`]*\$\{[^}`]*\.(short|full)\b[^`]*`/g) || []);
+  for (const s of sinks) for (const [, e] of s.matchAll(/\$\{([^}]*\.(?:short|full)\b[^}]*)\}/g))
+    assert.match(e, /^escHtml\(/, `escaped: ${e}`);
+});
 test('the Calendar dialog line grammars: value or a line-naming error (#527 PR-C)', () => {
   // months: "Name: days" | "Name days"; multi-word names survive; the LAST number is the count
   const m = c.parseCalMonths('Hammer: 30\n\nThe Fading 28');
@@ -26306,6 +26313,19 @@ test('#1282 docToReadonlyHtml: a self-contained STATIC page — styled, titled, 
   assert.ok(page.includes('<style>') && page.includes('ro-doc'), 'styling is inlined — self-contained, no external CSS');
   assert.ok(!/<script/i.test(page), 'the read-only page carries NO script, so it can never reopen as the app');
   assert.ok(page.includes('prefers-color-scheme:dark'), 'readable in both light and dark');
+});
+
+test('#1890 the shareable page carries its own CSP and no-referrer, and web images follow the document opt-in', () => {
+  assert.equal(c.readonlyExportCsp(false), "default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'");
+  assert.equal(c.readonlyExportCsp(true), "default-src 'none'; style-src 'unsafe-inline'; img-src data: blob: https:; base-uri 'none'; form-action 'none'");
+  const r = c.mkNode(''); r.children.push(c.mkNode('a point'));
+  const head = p => p.slice(0, p.indexOf('</head>'));
+  const metas = p => head(p).match(/<meta http-equiv="Content-Security-Policy" content="[^"]*">/g) || [];
+  assert.deepEqual(metas(c.docToReadonlyHtml(r)), [`<meta http-equiv="Content-Security-Policy" content="${c.readonlyExportCsp(false)}">`]);
+  assert.ok(head(c.docToReadonlyHtml(r)).includes('<meta name="referrer" content="no-referrer">'));
+  r.allowWebImages = true;
+  assert.deepEqual(metas(c.docToReadonlyHtml(r)), [`<meta http-equiv="Content-Security-Policy" content="${c.readonlyExportCsp(true)}">`]);
+  assert.ok(head(c.docToReadonlyHtml(r)).indexOf('Content-Security-Policy') < head(c.docToReadonlyHtml(r)).indexOf('<style>'), 'the policy precedes the content it governs');
 });
 
 test('#1282 the shareable page is wired into the File menu (its own one-way export)', () => {
@@ -31664,6 +31684,15 @@ test('buildSharePointText — combines a shared body / title / url into one plai
   assert.equal(c.buildSharePointText('', '', ''), '');
 });
 
+test('#1893 urlAppendConfirm: shows the linked text, previewed, with Add point / Discard', () => {
+  const d = c.urlAppendConfirm('Buy milk');
+  assert.deepEqual([d.title, d.confirmLabel, d.cancelLabel], ['Add this point from a link?', 'Add point', 'Discard']);
+  assert.ok(d.message.includes('"Buy milk"'), 'the exact text the link would write is shown');
+  const long = c.urlAppendConfirm('x'.repeat(199) + '😀' + 'y'.repeat(50)).message;
+  assert.ok(long.includes('x'.repeat(199) + '..."') && !/[\uD800-\uDBFF]\.\.\./.test(long), 'a long capture is previewed without splitting a surrogate pair');
+  assert.ok(!/—/.test(JSON.stringify(d)), 'no em dash in user copy');
+});
+
 test('#465 URL-append wiring: hosted-only, param-stripped, plain-text, top-level fallback', () => {
   const fn = fnBody(_src, 'handleUrlAppend');
   assert.ok(fn, 'handleUrlAppend must exist');
@@ -31679,6 +31708,9 @@ test('#465 URL-append wiring: hosted-only, param-stripped, plain-text, top-level
   assert.ok(!/^handleUrlAppend\(\);/m.test(_src), 'not also called before the reconcile');
   assert.ok(fn.includes('full.slice(0, URL_APPEND_MAX)'), 'the text a link can write is capped');
   assert.ok(fn.includes('${MOD}+Z to undo'), 'the toast names the undo, since any link can trigger the write');
+  // #1893: any website can link here, so the user sees the text and decides before anything is written
+  assert.ok(between(fn, 'if (_welcomeOpen) closeIo();', 'appendTextToInbox(text)').includes('if (!(await openConfirmDialog(urlAppendConfirm(text)))) {'),
+    '#1893: the confirm sits between the Welcome close and the write');
   // the append helper never evaluates the param — plain text into node.text (no promoteInlineShorthand)
   const app = fnBody(_src, 'appendTextToInbox');
   assert.ok(/mkNode\(t\)/.test(app) && !/promoteInlineShorthand/.test(app), 'plain text only, never promotes a pill from the URL param');
