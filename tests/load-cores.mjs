@@ -171,11 +171,13 @@ export function loadCores() {
     'parseVersus', 'versusKind', 'rollVersus', 'versusSide', 'versusSideKind', 'versusValid', 'rollPickRecord', 'versusVerdict', 'versusPov',   // #1243 opposed/margin rolls (contest cores; sides may be a roll, a constant, or a variable)
     'pointRerollPlan',      // G4: the random pills of one point, in reading order, for Re-roll this point
     'roundHalfAway',        // #1741: round/roundto use the spreadsheet's half-away-from-zero rule
+    'snap15', 'utcMs', 'foldAggCase',   // #1868 halves snapped before rounding; #1867 years 0-99 as written; #1863 SUM( reads as sum(
     'checkQuery',           // #1195: the query embedded in a check, for the reveal-offenders affordance
     'deepCloneNodeNewIds', '_cloneNodeNewIds', 'remapClonedLinks', 'uid',   // clone + internal-link remap
     'distReadout', 'sampleGenerator', 'distChanceAtLeast', 'distChanceAtMost', 'pickOneHit',   // distribution peek
     'tapFloorCandidates',   // UXP-249: the static tap-floor guard
     'canShiftPoint',        // #1589: can a point indent/outdent (swipe cue + Tab share it)
+    'touchHintDue',         // #1880: the one-time touch tip waits for no dialog over the outline
     'scrollCueClasses',     // UXP-259: which edge fades a .scroll-strip shows
     'tagHit', 'stripStateTags', 'ancestorTagText', 'tagScanText', 'extendAncTagText',   // tag inheritance
     'searchBlob',           // doc-cache: the text-term haystack
@@ -218,6 +220,7 @@ export function loadCores() {
     'nearestDistances', 'relaxSeparation', 'tapRadius',   // UXP-243: tap-target floor for graph nodes
     'markdownToPoints',   // #1265 v1: Markdown import (the inverse of toMarkdown)
     'mdNoteLineOut', 'mdNoteLineIn',   // #1740: note-line escape pair for the Markdown round trip
+    'mdLeadOut', 'mdLeadIn', 'mdPropValOut', 'mdPropsIn',   // #1844: leading-whitespace and property-value escape pairs
     'importCellValue', 'importKeyName', 'importSplitRow', 'importSplitRows', 'sniffDelimited', 'tableToPoints',   // #1296: spreadsheet paste → props
     'readNumber',                                 // #1733: the one numeric reader every value reader goes through
     'csvCell', 'rowsToCsv', 'sectionToCsvRows', 'propFormulaValue',   // #1310: CSV export (the OUT mirror; inverse of importSplitRow)
@@ -237,6 +240,7 @@ export function loadCores() {
     'blSectionModel','panelOpenSay',   // #953: the shared backlinks section model (strip + in-flow zoom footer)
     'panelRingStep',   // #1465 C2: the F6 docked-panel ring (outline -> each open panel -> outline)
     'rowCursorSay',   // #1490: what the row cursor says when it moves (no focused element to fall back on)
+    'rowSpokenName', 'isRowCursorHome', 'pillWithRole',   // #1818/#1822/#1823/#1824: what a row and a pill are to AT, and where the cursor's focus lives
     'codeBlockParts',   // #1493: the code-block reader (fence + language), shared by the renderer and BOTH exports
     'nearbyAdjacency', 'nearbyGraphModel', 'qid', 'unqid',   // #898: neighborhood graph (current point +/- N hops, cross-doc)
     'cardDropAfter', 'reorderIndex',   // #955: shared card-reorder geometry + index math
@@ -255,6 +259,7 @@ export function loadCores() {
     'varDistsOf', 'varDistRec', 'attachVarDists', 'usesDistVar',   // #952: the sibling lane that carries it alongside `resolved`
     'diceFaces', 'faceAt', 'varLaneRec', 'varRollFaces',   // G5: a captured roll's faces, read by face(c, n)
     'nudgeSumKey', 'nudgeRollTag',   // #519 depth-nudge pure predicates
+    'firstPillNudgeText',   // #1871: the first-pill tip names the click the new pill really has
     'hasRollupFor',   // #1498: does this point already roll up that key (text OR folded math record)
     'parseRulesLoose',   // #582 pack-tolerant rule parser
     'collectUnlinkedRefs', 'collectCrossUnlinkedRefs', 'linkifyMention', 'aliasesOf', 'nodeNames',
@@ -330,6 +335,7 @@ export function loadCores() {
     'diceTotalStr','renderDicePill','renderMarkovPill','renderGrammarPill','renderSeqPill','renderSeqGenPill',
     'diceBreakdownHTML','mdInline',            // function decls that were simply not listed
     'arrAttr', 'braceDepthExceeds', 'matchBrace',   // untrusted-file hardening: sidecar record filter, the brace-walk cap
+    'opmlExtras', 'opmlLoadMessage',   // #1834/#1842: what a load keeps, drops and says
     'escHtml','escAttr','escQ','safeUrl','ex','toOpml',       // const-arrow escapers + URL scheme sanitizer (reached via the const pass)
     'isRemoteUrl','urlHost','webImagesAllowed','webImageBlockedHtml',   // #1325: web-image opt-in cores
     'imageDialogFields',   // #1326: the shared Insert-image fields + opt-in-aware preview
@@ -338,7 +344,7 @@ export function loadCores() {
     'droppedDocFile',        // the document among dropped files (drag to open)
     'otherDocumentLoses',    // reopen: the file replaces a different document we hold a copy of
     'rolltableDefToRules','migrateRolltables',
-    'rollPickSource','formatVarValue','flattenArtifacts','flattenSpoilers','frozenTokenText','mathErrorReason','mathReasonPhrase',
+    'rollPickSource','formatVarValue','flattenArtifacts','flattenSpoilers','frozenTokenText','mathErrorReason','mathReasonPhrase','mathHabitPhrase','mathUnknownName',   // #1872: spreadsheet habits + the quoted unknown name
     'fnArities','fnArityProblem','arityPhrase',   // #1169: a known function at the wrong arity
     'parseClock','clockGlyph','formatClock','advanceClock','advanceClockInText','clockAtOrdinal','manualClocksOf','collectPillActions','varEditLabel', 'pillTokenFor',   // #1116: a rendered pill can name its own token
     'clockFillFor','completingChildIndex','clockCompletionCue','progressCount','tallyMarkers',
@@ -420,6 +426,7 @@ export function loadCores() {
     'clipboardWriteVia','clipboardFailMessage',   // #1585: the one clipboard write decision, and what a refusal says
     'serializeNodesToText', 'clipboardTextKey', 'isHeldClipboardText',   // #1617: is a pasted text the points the copy held
     'heldPastePlan', 'takesTypedText',   // #1617: where a paste of the held points lands, and which fields keep the clipboard keys
+    'whenIdle',   // #1888: the autosave waits for idle time (the window is passed in)
   ];
   // #1584: DOM-WIRED, and named as such. Loaded exactly like `need` so tests can reach them, but each
   // touches document / window / storage / a timer, directly or through what it calls, so it is NOT a

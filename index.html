@@ -160,7 +160,7 @@
 button,[contenteditable],input{touch-action:manipulation}
 :root{
   color-scheme:light;
-  --bg:#f7f4ed;--fg:#1f1d1a;--muted:#6b665c;--bullet:#8f887b;--bullet-h:#4338ca;
+  --bg:#f7f4ed;--fg:#1f1d1a;--muted:#625d54;--bullet:#8f887b;--bullet-h:#4338ca;
   --cb:#8f887b;--ind:24px;--lh:1.55;
   /* A point's text box is inset from the column by the bullet gutter on the left and by this
      padding on the right. #992's full-bleed images need the RIGHT one to re-centre exactly,
@@ -600,7 +600,7 @@ body.base-zoom:not(.full-width) #vlist{max-width:720px;margin:0 auto}#search-emp
 .se-zoomout:hover{background:color-mix(in srgb,var(--acc) 12%,transparent);border-color:var(--acc)}
 .se-zoomout:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 /* virtual list: only a window of rows is in the DOM; spacers reserve the rest */
-#vlist{position:relative}
+#vlist{position:relative}#vlist:focus{outline:none}
 .vspacer{flex:none;width:100%}
 #vlist>.node{position:relative}
 /* The edited row while the viewport has scrolled away from it: kept in the DOM (and focusable, so
@@ -839,7 +839,7 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
    another node), and the zoomed-title view. */
 .mt-promote{position:absolute;top:4px;right:2px;z-index:2;font-family:var(--font);font-size:.7em;line-height:1.4;padding:2px 9px;border:1px solid var(--bdr);border-radius:999px;background:var(--bg);color:var(--muted);cursor:pointer;opacity:0;transition:opacity .12s,color .12s,border-color .12s}
 .md-table-static:hover .mt-promote,.mt-promote:focus-visible{opacity:1}
-.mt-promote:hover,.mt-promote:focus-visible{color:var(--acc);border-color:var(--acc);outline:none}
+.mt-promote:hover,.mt-promote:focus-visible{color:var(--acc);border-color:var(--acc);outline:2px solid transparent}/* #1819: transparent, not none: forced colors paints it */
 @media(hover:none){.mt-promote{opacity:.7}}
 .search-ctx .mt-promote,.node-link-mirror .mt-promote,.zoom-title .mt-promote{display:none}
 .md-table-host{padding:2px 0;max-width:none}
@@ -952,7 +952,7 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
 .md-table th.mt-colhead{border-bottom-width:2px}/* #411: the DL §4 2px header rule needs 0,1,2 specificity to beat the td/th border above */
 .mt-cell{font-variant-numeric:tabular-nums;padding:5px 9px;min-width:64px;max-width:340px;outline:none;vertical-align:top;word-break:break-word;cursor:text}
 .mt-cell:focus{box-shadow:inset 0 0 0 2px var(--ring)}
-.mt-cell:focus-visible{box-shadow:inset 0 0 0 2px var(--acc)}
+.mt-cell:focus-visible{box-shadow:inset 0 0 0 2px var(--acc);outline:2px solid transparent;outline-offset:-2px}/* #1819 */
 .mt-cell.mt-selected{background:var(--cell-sel)}
 .mt-headcell{font-weight:600;background:var(--cbg);border-bottom-width:2px}
 .mt-qsort{cursor:pointer;user-select:none;border-radius:var(--r-sm)}/* slice 2: a query base header sorts */
@@ -993,7 +993,7 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
 .mt-name-pill{display:inline-block;max-width:100%;padding:1px 7px;border-radius:var(--r-sm);font-weight:600;cursor:text;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom;min-width:1.4em;min-height:1.25em;line-height:1.3;outline:none;background:transparent;transition:background .12s}
 .mt-name-pill:hover{background:var(--bg)}
 .mt-name-pill:focus{background:var(--bg);box-shadow:inset 0 0 0 2px var(--ring);overflow:visible;text-overflow:clip}
-.mt-name-pill:focus-visible{box-shadow:inset 0 0 0 2px var(--acc)}
+.mt-name-pill:focus-visible{box-shadow:inset 0 0 0 2px var(--acc);outline:2px solid transparent;outline-offset:-2px}/* #1819 */
 .mt-name-pill:empty::before{content:attr(data-ph);color:var(--muted);font-weight:400}/* UXP-107: no opacity fade (kept it sub-floor); weight 400 vs filled 600 carries the empty cue (#411: 600, never 700 — DL §4 header echo) */
 @media(prefers-reduced-motion:reduce){.mt-name-pill{transition:none}}
 /* column resize: an invisible grab zone straddling the column's right border. No
@@ -1061,7 +1061,7 @@ body.mt-resizing,body.mt-resizing *{user-select:none}
 .md-img{max-width:100%;max-height:360px;width:auto;height:auto;border-radius:var(--r-sm);margin:3px 0;display:block;vertical-align:bottom;object-fit:contain}
 /* #1325: a not-yet-allowed remote image renders as this click-to-allow chip instead of an <img> (privacy). */
 .web-img-blocked{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border:1px dashed var(--bdr-ui);border-radius:var(--r-md);background:var(--bg);color:var(--muted);font-size:12.5px;cursor:pointer;max-width:100%;transition:border-color .12s,color .12s}
-.web-img-blocked:hover,.web-img-blocked:focus-visible{border-color:var(--acc);color:var(--fg);outline:none}
+.web-img-blocked:hover,.web-img-blocked:focus-visible{border-color:var(--acc);color:var(--fg);outline:2px solid transparent}/* #1819: transparent, not none: forced colors paints it */
 .web-img-blocked:focus-visible{box-shadow:0 0 0 3px var(--ring)}
 .web-img-blocked i{font-size:.95em}
 /* #992 image width modes. The mode raises the CEILING; an inline width:N% (also from the title)
@@ -1634,7 +1634,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
    and it's hidden on an empty doc where the auto-created first point already invites you
    to "Start writing…". The + sits at the bullet column, the label at the text column. */
 .ghost-row{display:inline-flex;align-items:center;gap:4px;margin:6px 0 4px;padding:4px 8px 4px 8px;border-radius:var(--r-md);cursor:pointer;user-select:none;color:var(--muted);transition:background .12s,color .12s}
-.ghost-row:hover,.ghost-row:focus-visible{background:color-mix(in srgb,var(--acc) 8%,transparent);color:var(--fg);outline:none}
+.ghost-row:hover,.ghost-row:focus-visible{background:color-mix(in srgb,var(--acc) 8%,transparent);color:var(--fg);outline:2px solid transparent}/* #1819: transparent, not none: forced colors paints it */
 .ghost-row:focus-visible{box-shadow:inset 0 0 0 2px var(--acc)}
 .ghost-plus{width:16px;height:16px;flex-shrink:0;display:flex;align-items:center;justify-content:center;border-radius:var(--r-sm);border:1px solid var(--bdr);font-size:12px;line-height:1;font-family:var(--mono);transition:background .12s,border-color .12s,color .12s}
 .ghost-row:hover .ghost-plus,.ghost-row:focus-visible .ghost-plus{background:var(--acc);border-color:var(--acc);color:var(--acc-fg)}
@@ -1883,10 +1883,10 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .pack-tpl-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--fg);background:var(--bg);border:1px solid var(--bdr);border-radius:var(--r-sm);padding:5px 9px}
 .pack-tpl-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pack-tpl-rm{flex:0 0 auto;font-size:11.5px;color:var(--muted);background:transparent;border:1px solid var(--bdr);border-radius:var(--r-xs);padding:2px 8px;cursor:pointer}
-.pack-tpl-rm:hover,.pack-tpl-rm:focus-visible{color:var(--bad);border-color:var(--bad);outline:none}
+.pack-tpl-rm:hover,.pack-tpl-rm:focus-visible{color:var(--bad);border-color:var(--bad);outline:2px solid transparent}/* #1819: transparent, not none: forced colors paints it */
 .pack-tpl-empty{font-size:12px;color:var(--muted);line-height:1.5}
 .tpl-pick{flex:1;display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-family:var(--font);font-size:13.5px;color:var(--fg);background:var(--bg);border:1px solid var(--bdr);border-radius:var(--r-md);padding:8px 11px;cursor:pointer;text-align:left;transition:border-color .12s,background .12s}
-.tpl-pick:hover,.tpl-pick:focus-visible{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 8%,transparent);outline:none}
+.tpl-pick:hover,.tpl-pick:focus-visible{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 8%,transparent);outline:2px solid transparent}/* #1819: transparent, not none: forced colors paints it */
 .tpl-name{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* #1192 follow-up: the welcome chooser is a wider, sectioned, grid card. Scoped to #io-card.welcome so
    the menu gallery and the pack editor's own .tpl-list stay one-column and unchanged. */
@@ -2455,8 +2455,9 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 .bullet[draggable=true]:active{cursor:grabbing}
 
 /* multi-select */
-.node-selected>.node-row{background:var(--sel);border-radius:var(--r-sm)}/* UXP-156 */
-.node-cursor>.node-row{background:color-mix(in srgb,var(--acc) 4%,transparent);outline:1px solid color-mix(in srgb,var(--acc) 20%,transparent);outline-offset:-1px;border-radius:var(--r-sm)}/* UXP-156 */
+.node-selected>.node-row{background:var(--sel);box-shadow:inset 3px 0 0 var(--acc);border-radius:var(--r-sm)}/* UXP-156; #1820: the accent bar carries the 3:1 the 10% tint cannot */
+@media(forced-colors:active){.node-selected>.node-row{background:Highlight;color:HighlightText}}/* #1820: forced colors drops the tint and the bar */
+.node-cursor>.node-row{background:color-mix(in srgb,var(--acc) 4%,transparent);outline:2px solid var(--acc);outline-offset:-2px;border-radius:var(--r-sm)}/* UXP-156 */
 @keyframes bar-up{from{opacity:0;transform:translateX(-50%) translateY(8px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}
 /* Cap to the viewport and wrap onto multiple centered rows, so the 13 controls never
    clip off the sides on a narrow screen (they were nowrap + fixed-width, overflowing
@@ -2484,7 +2485,7 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 #roll-palette{position:fixed;left:8px;right:8px;bottom:calc(var(--qbar-h,52px) + 6px);z-index:660;display:flex;flex-wrap:wrap;gap:6px;padding:10px;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-md);box-shadow:var(--sh-2);max-height:40vh;overflow-y:auto}
 #roll-palette[hidden]{display:none}
 .rp-chip{flex:0 0 auto;min-height:40px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;padding:5px 11px;border:1px solid var(--bdr);border-radius:var(--r-sm);background:var(--bg);color:var(--fg);font:inherit;cursor:pointer;text-align:left}
-.rp-chip:active,.rp-chip:focus-visible{background:color-mix(in srgb,var(--acc) 12%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent);outline:none}
+.rp-chip:active,.rp-chip:focus-visible{background:color-mix(in srgb,var(--acc) 12%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent);outline:2px solid transparent}/* #1819: transparent, not none: forced colors paints it */
 .rp-chip .rp-syn{font-family:var(--mono);font-size:12.5px;color:var(--acc)}
 .rp-chip .rp-lbl{font-size:10.5px;color:var(--muted)}
 /* #437: prefer a 44px tap target, but shrink gracefully toward 38px on the narrowest phones so the
@@ -4622,7 +4623,7 @@ function aggHasSkippedValues(node, expr) {
   // The scope argument is READ, not ignored (#1503): a non-numeric value three levels down under
   // `sum(cost, subtree)` must flag. Same regex and same collectScoped walk as auditAgg, so the two
   // agree about what a rollup counts.
-  String(expr || '').replace(/\b(?:sum|avg|count|min|max)\s*\(\s*([A-Za-z_]\w*)\s*(?:,\s*(subtree|\d+))?\s*\)/g, (m, prop, scope) => {
+  foldAggCase(expr).replace(/\b(?:sum|avg|count|min|max)\s*\(\s*([A-Za-z_]\w*)\s*(?:,\s*(subtree|\d+))?\s*\)/g, (m, prop, scope) => {
     const depth = scope === 'subtree' ? Infinity : scope ? Number(scope) : 1;
     for (const ch of collectScoped(node, depth)) {
       const p = (ch.props || []).find(x => (x.key || '').trim().toLowerCase() === prop.toLowerCase());
@@ -4631,6 +4632,15 @@ function aggHasSkippedValues(node, expr) {
     return m;
   });
   return bad;
+}
+
+// #1863: the rollup words (reducer names and scope keywords) lowercased, outside "quoted queries".
+// Rollups are substituted BEFORE evalMath, by lowercase regexes, so SUM(cost) stayed literal and failed
+// as an out-of-scope name while MAX(1,2) worked: evalMath reads every name case-blind. Every reader of
+// the rollup shapes folds first. Only these words change, so a preview still echoes "Total" as typed.
+function foldAggCase(expr) {
+  return String(expr ?? '').replace(/("[^"]*")|\b(?:sum|avg|count|min|max|here|words|self|children|subtree|document|doc|folder|notes)\b/gi,
+    (m, q) => q || m.toLowerCase());
 }
 
 // The "explain this number" audit behind a child-rollup pill (#1284).
@@ -4644,10 +4654,10 @@ function aggHasSkippedValues(node, expr) {
 // without walking the subtree every render; the full auditAgg still runs when the breakdown is opened.
 // Same shape auditAgg matches, so the visible door and the action-menu row appear in lockstep.
 function isAuditableAgg(expr) {
-  return /\b(?:sum|avg|count|min|max)\s*\(\s*[A-Za-z_]\w*\s*(?:,\s*(?:subtree|\d+))?\s*\)/.test(String(expr || ''));
+  return /\b(?:sum|avg|count|min|max)\s*\(\s*[A-Za-z_]\w*\s*(?:,\s*(?:subtree|\d+))?\s*\)/.test(foldAggCase(expr));
 }
 function auditAgg(node, expr) {
-  const m = /\b(sum|avg|count|min|max)\s*\(\s*([A-Za-z_]\w*)\s*(?:,\s*(subtree|\d+))?\s*\)/.exec(String(expr || ''));
+  const m = /\b(sum|avg|count|min|max)\s*\(\s*([A-Za-z_]\w*)\s*(?:,\s*(subtree|\d+))?\s*\)/.exec(foldAggCase(expr));
   if (!m || !node) return null;
   const fn = m[1].toLowerCase(), prop = m[2];
   const depth = m[3] === 'subtree' ? Infinity : m[3] ? Number(m[3]) : 1;
@@ -4890,10 +4900,10 @@ function actionNewValue(act, node, scope) {
   return null;
 }
 // A mutated stat should read cleanly: a whole result stays whole (14, not 14.0000000),
-// a fraction collapses float dust (4.5, not 4.4999999998). Reused for a property write
+// a fraction collapses float dust (0.3, not 0.30000000000000004). Reused for a property write
 // and a variable-expr rewrite alike. Pure.
 function formatStatValue(n) {
-  return String(+Number(n).toPrecision(10));
+  return formatCellValue(Number(n));   // #1861: 15 s.f., so gold 12345678901 + 1 is not cut to 12345678900
 }
 // #1789: a stat property's new value in the shape its old one was typed, the shapes readNumber reads
 // (#1733): h:mm stays h:mm, a currency sign, thousands grouping and a trailing % carry over. Pure.
@@ -5205,7 +5215,7 @@ function replaceConvert(str, evalFn, table) {
 // match, never throws). An empty query ("") is returned as-is; the caller guards it (nothing to reveal).
 function checkQuery(expr) {
   if (!expr) return null;
-  const s = String(expr);
+  const s = foldAggCase(expr);
   const cm = /\bcount\s*\(\s*"([^"]*)"\s*(?:,\s*(folder|document|doc)\s*)?\)/.exec(s);
   const rm = /\b(sum|avg|min|max)\s*\(\s*"([^"]*)"\s*,\s*[A-Za-z_]\w*\s*(?:,\s*(folder|document|doc)\s*)?\)/.exec(s);
   const normScope = w => w === 'folder' ? 'folder' : (w === 'document' || w === 'doc') ? 'document' : 'subtree';
@@ -5216,7 +5226,7 @@ function checkQuery(expr) {
 
 function expandAggExpr(expr, node, vars = null) {
   if (!expr) return expr;
-  let e = String(expr);
+  let e = foldAggCase(expr);
   // Lazy vars: only resolved when a dotted (variable-base column) prop is actually seen,
   // so the common bare-prop path pays nothing. Callers with a positional map pass it in.
   const varsMap = () => (vars ??= collectVars());
@@ -5476,7 +5486,8 @@ function mathPrepassErrs(expr) {
 // Pure; mirrors the parse in expandAggExpr so detection and computation agree on scope/depth.
 function firstEmptyRollup(expr, node, opts = {}) {
   const fns = opts.extrema ? 'sum|avg|min|max' : 'sum|avg';
-  if (!expr || !new RegExp(`\\b(?:${fns})\\s*\\(`).test(String(expr))) return null;
+  expr = foldAggCase(expr);
+  if (!expr || !new RegExp(`\\b(?:${fns})\\s*\\(`).test(expr)) return null;
   const re = new RegExp(`\\b(?:${fns})\\s*\\(\\s*([A-Za-z_]\\w*)\\s*(?:,\\s*(self|children|subtree|\\d+)\\s*)?\\)`, 'g');
   let m;
   while ((m = re.exec(String(expr)))) {
@@ -5504,7 +5515,7 @@ function firstEmptyRollup(expr, node, opts = {}) {
 function emptyExtremalProp(expr, value) {
   if (value !== Infinity && value !== -Infinity) return null;
   const fn = value === -Infinity ? 'max' : 'min';
-  const m = new RegExp('\\b' + fn + '\\s*\\(\\s*"[^"]*"\\s*,\\s*([A-Za-z_]\\w*)\\s*(?:,[^)]*)?\\)').exec(String(expr || ''));
+  const m = new RegExp('\\b' + fn + '\\s*\\(\\s*"[^"]*"\\s*,\\s*([A-Za-z_]\\w*)\\s*(?:,[^)]*)?\\)').exec(foldAggCase(expr));
   return m ? m[1] : null;
 }
 
@@ -5525,7 +5536,7 @@ function emptyExtremalProp(expr, value) {
 // point. A missing capability is better than a formula that changes answer behind you (P1).
 // Returns the property name, or null. Pure.
 function depthExtremalProp(expr, node, scope = null) {
-  const m = /\b(?:min|max)\s*\(\s*([A-Za-z_]\w*)\s*,\s*(\d+)\s*\)/.exec(String(expr || ''));
+  const m = /\b(?:min|max)\s*\(\s*([A-Za-z_]\w*)\s*,\s*(\d+)\s*\)/.exec(foldAggCase(expr));
   if (!m) return null;
   if (resolveScopeDepth(m[2]) === null) return null;     // 0 is not a depth; `self` spells that
   const prop = m[1];
@@ -5560,7 +5571,7 @@ function childrenComputePillsNotProp(node, prop, depth = 1) {
 // earns a quiet P4 cue instead of a number that reads as broken. Pure (explicit node).
 function queryReducerLeaf(expr, node) {
   if (!expr || !node) return false;
-  const s = String(expr);
+  const s = foldAggCase(expr);
   if (!/\b(?:count|sum|avg|min|max)\s*\(\s*"/.test(s)) return false;   // a quoted reducer is present…
   if (/,\s*(?:folder|document|doc)\s*\)/.test(s)) return false;         // …but not one already widened past the subtree
   return collectScoped(node, Infinity).length === 0;                    // …and the node has nothing below it
@@ -6788,7 +6799,7 @@ function collectJournalDates(rootNode = root) {
         const dd = first(dNode).match(/^\d{1,2}/);                // '13' or '13 Monday'
         if (!dd) continue;
         const Y = +y, MO = +mo[0], D = +dd[0];
-        const ep = Math.floor(Date.UTC(Y, MO - 1, D) / DAY_MS);   // Gregorian, regardless of any active fiction calendar
+        const ep = Math.floor(utcMs(Y, MO - 1, D) / DAY_MS);   // Gregorian, regardless of any active fiction calendar
         if (!Number.isFinite(ep)) continue;
         // The day rung ('13') is just a wrapper; the ENTRIES are its children. Emit one row per
         // entry so the timeline shows what you journaled, not a bare date. A day with no entries
@@ -6837,7 +6848,7 @@ function collectChronicleDates(rootNode = root, homeId = null, cal = null) {
         const dd = first(dNode).match(/^\d{1,2}/); if (!dd) continue;
         const Y = +ym[0], MO = +mo[0], D = +dd[0];
         // parse the rungs under the GAME calendar; calToEpoch returns null for an out-of-range m/d.
-        const ep = cal ? calToEpoch(Y, MO, D, cal) : Math.floor(Date.UTC(Y, MO - 1, D) / DAY_MS);
+        const ep = cal ? calToEpoch(Y, MO, D, cal) : Math.floor(utcMs(Y, MO - 1, D) / DAY_MS);
         if (ep == null || !Number.isFinite(ep)) continue;
         // like the journal: the day rung is a wrapper; emit one row per logged BEAT (its children),
         // falling back to the day node itself only when the day has no beats yet.
@@ -6931,7 +6942,7 @@ function calendarMonthGrid(epochDay, cal = activeCalendar()) {
     return grid;
   }
   const d = new Date((epochDay || 0) * 86400000);
-  const first = Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 86400000);
+  const first = Math.floor(utcMs(d.getUTCFullYear(), d.getUTCMonth(), 1) / 86400000);
   const firstDow = new Date(first * 86400000).getUTCDay(); // 0=Sun … 6=Sat
   const start = first - firstDow;
   const grid = [];
@@ -7016,8 +7027,8 @@ function addMonths(epochDay, delta, cal = activeCalendar()) {
   }
   const d = new Date((epochDay || 0) * 86400000);
   const y = d.getUTCFullYear(), m = d.getUTCMonth(), day = d.getUTCDate();
-  const lastOfTarget = new Date(Date.UTC(y, m + delta + 1, 0)).getUTCDate();
-  return Math.floor(Date.UTC(y, m + delta, Math.min(day, lastOfTarget)) / 86400000);
+  const lastOfTarget = new Date(utcMs(y, m + delta + 1, 0)).getUTCDate();
+  return Math.floor(utcMs(y, m + delta, Math.min(day, lastOfTarget)) / 86400000);
 }
 
 // Pure: map dated items onto a month's 42-cell calendar grid for the agenda
@@ -7208,8 +7219,8 @@ function nextOccurrence(desc, fromEpochDay, today = null, cal = activeCalendar()
       // next month's clamped Nth (from the 1st of the month AFTER `from`, then set the day)
       const d = new Date(from * 86400000);
       const y = d.getUTCFullYear(), mo = d.getUTCMonth();
-      const lastOfNext = new Date(Date.UTC(y, mo + 2, 0)).getUTCDate();
-      return Math.floor(Date.UTC(y, mo + 1, Math.min(desc.day, lastOfNext)) / 86400000);
+      const lastOfNext = new Date(utcMs(y, mo + 2, 0)).getUTCDate();
+      return Math.floor(utcMs(y, mo + 1, Math.min(desc.day, lastOfNext)) / 86400000);
     }
     return null;
   };
@@ -7381,26 +7392,20 @@ function renderContentHTML(node) {
   let html;
   try {
     _longDecimalShown = null;   // #1584: only a pill THIS paint shows may teach the decimals door
-    diceRenderList    = node.dice    || null;
-    markovRenderList  = node.markov  || null;
-    mathRenderList    = node.math    || null;
-    estRenderList     = node.est     || null;
-    varRenderList     = node.vars    || null;
-    grammarRenderList = node.grammar || null;
-    seqRenderList     = node.seq     || null;
-    queryRenderList   = node.query   || null;
-    cookieNode        = node;
     const needsScope = needsScopedRenderContext(node.text);
-    globalVarMap      = collectVars();
-    // Plain rows do not use grammar. Clear the previous row's snapshot; a mirrored target's
-    // raw-brace diagnostics can request the current cached rules through mdInline's fallback.
-    globalRuleMap     = needsScope ? collectRules() : null;
+    const docVars = collectVars();
     // Positional resolution (Stage B): this node's pills resolve {name} against the variables
     // visible AT this node (declarations above it), not the document-wide last-wins map. The
     // render-path readers (renderVarPill, the math-pill eval below) use renderVarMap; search /
     // check eval use the document-wide collectVars() (#1581: never this snapshot, see globalVarMap).
-    renderVarMap      = needsScope ? varMapAt(node) : globalVarMap;
-    renderPosVarMap   = needsScope ? renderPosVarMaps(node) : null;   // #767: declarations within this point
+    // Plain rows do not use grammar: rules null clears the previous row's snapshot; a mirrored
+    // target's raw-brace diagnostics can request the current cached rules through mdInline's fallback.
+    html = withRenderContext(node, {
+      docVars,
+      rules:   needsScope ? collectRules() : null,
+      vars:    needsScope ? varMapAt(node) : docVars,
+      posVars: needsScope ? renderPosVarMaps(node) : null,   // #767: declarations within this point
+    }, () => {
     // Pass the RAW text (with any `# `, `> ` prefix intact) so mdToHtml renders the
     // block element itself — headings/quotes are markdown-driven now, not CSS-on-prefix.
     // Whole-node code blocks get their own fence-aware renderer.
@@ -7434,27 +7439,13 @@ function renderContentHTML(node) {
         html = mdToHtml(node.text);
       }
     }
+    return html;
+    });
   } catch (e) {
     console.error('renderContentHTML: row', node && node.id, 'shown as plain text:', e);
     html = escHtml(node.text);
   }
-  diceRenderList    = null;
-  markovRenderList  = null;
-  mathRenderList    = null;
-  estRenderList     = null;
-  varRenderList     = null;
-  grammarRenderList = null;
-  seqRenderList     = null;
-  // Clear the two per-node render globals (#451). queryRenderList is
-  // per-node context (→ null, like the sidecar lists); renderVarMap is POSITIONAL scope, so
-  // reset it to the document-wide map (its declared default), the value readers outside a
-  // node render expect. globalVarMap is left set, but it is a snapshot of THIS render: search and
-  // check eval outside a render read collectVars() instead, because a filter that paints no row
-  // never refreshes it (#1581).
-  queryRenderList   = null;
-  renderVarMap      = globalVarMap;
-  renderPosVarMap   = null;
-  cookieNode        = null;
+  // #1832: withRenderContext put back the per-point globals (#451: on a throw too).
   sayLongDecimalShown();
   return html;
 }
@@ -8478,49 +8469,25 @@ let _mirrorBlockLine = false;
 let _mirrorBlockSuppress = false;
 function renderNodeInline(node, docId = null) {
   const foreign = docId != null && docId !== (root.docId || '');
-  const saved = { dice: diceRenderList, markov: markovRenderList,
-                  math: mathRenderList, est: estRenderList,
-                  vars: varRenderList, grammar: grammarRenderList, seq: seqRenderList,
-                  query: queryRenderList,
-                  cookie: cookieNode, varMap: renderVarMap, posVarMap: renderPosVarMap,
-                  inlineDoc: _inlineDocId };
+  const savedDoc = _inlineDocId;
   _inlineDepth++;
-  // try/finally so a throw inside the mirrored target's render (a malformed sidecar surfacing in
-  // a pill renderer, codeNodeHTML) can never leave these module-level render globals pointing at
-  // the target — which would leak the target's sidecars into the rest of the synchronous pass —
-  // or jam _inlineDepth > 0 (every later mirror silently degrading to title-only). (#764)
+  // try/finally (and withRenderContext's own) so a throw inside the mirrored target's render (a
+  // malformed sidecar surfacing in a pill renderer, codeNodeHTML) can never leave the render globals
+  // pointing at the target, leaking its sidecars into the rest of the synchronous pass, or jam
+  // _inlineDepth > 0 (every later mirror silently degrading to title-only). (#764)
   try {
-    diceRenderList = node.dice || null; markovRenderList = node.markov || null;
-    mathRenderList = node.math || null; estRenderList = node.est || null;
-    varRenderList = node.vars || null; grammarRenderList = node.grammar || null;
-    seqRenderList = node.seq || null;
-    queryRenderList = node.query || null;
-    cookieNode = node;
-    if (foreign) {
-      // Foreign doc: var scope is THAT doc's resolved map (wsDocVars, memoized on the index
-      // generation). Positional maps (varMapAt/renderPosVarMaps) are live-doc walks cached on
-      // _varsVer, so they don't apply; foreign pills read the doc-wide map — a documented
-      // approximation (a positional {name := …} elsewhere in the foreign doc resolves globally).
-      renderVarMap = wsDocVars(docId);
-      renderPosVarMap = null;
-      _inlineDocId = docId;
-    } else {
-      // globalVarMap is document-wide — leave it. renderVarMap is POSITIONAL scope, so it must
-      // follow the mirrored target or its var/math pills resolve against the source's scope.
-      renderVarMap = varMapAt(node);
-      renderPosVarMap = renderPosVarMaps(node);   // #767: positional per-pill maps follow the mirrored target
-    }
-    return node.type === 'code' ? codeNodeHTML(node) : mdToHtml(node.text);
+    // Foreign doc: var scope is THAT doc's resolved map (wsDocVars, memoized on the index
+    // generation). Positional maps (varMapAt/renderPosVarMaps) are live-doc walks cached on
+    // _varsVer, so they don't apply; foreign pills read the doc-wide map, a documented
+    // approximation (a positional {name := …} elsewhere in the foreign doc resolves globally).
+    // Same doc: globalVarMap is document-wide, so leave it. renderVarMap is POSITIONAL scope, so it
+    // must follow the mirrored target or its var/math pills resolve against the source's scope.
+    if (foreign) _inlineDocId = docId;
+    const ctx = foreign ? { vars: wsDocVars(docId), posVars: null }
+                        : { vars: varMapAt(node), posVars: renderPosVarMaps(node) };   // #767: per-pill maps follow the target
+    return withRenderContext(node, ctx, () => node.type === 'code' ? codeNodeHTML(node) : mdToHtml(node.text));
   } finally {
-    diceRenderList = saved.dice; markovRenderList = saved.markov;
-    mathRenderList = saved.math; estRenderList = saved.est;
-    varRenderList = saved.vars; grammarRenderList = saved.grammar;
-    seqRenderList = saved.seq;
-    queryRenderList = saved.query;
-    cookieNode = saved.cookie;
-    renderVarMap = saved.varMap;
-    renderPosVarMap = saved.posVarMap;
-    _inlineDocId = saved.inlineDoc;
+    _inlineDocId = savedDoc;
     _inlineDepth--;
   }
 }
@@ -8720,26 +8687,26 @@ function mdInline(s) {
   });
   // dice rolls — [[dice:KEY]] resolves against the node's stored roll data
   s = s.replace(/\[\[dice:([a-z0-9]+)\]\]/gi, (_, k) =>
-    stash(renderDicePill(k, diceRenderList?.find(d => d.key === k))));
+    stash(pillWithRole(renderDicePill(k, diceRenderList?.find(d => d.key === k)))));
   // markov chains — [[markov:KEY]] resolves against the node's stored chain
   s = s.replace(/\[\[markov:([a-z0-9]+)\]\]/gi, (_, k) =>
-    stash(renderMarkovPill(k, markovRenderList?.find(m => m.key === k))));
+    stash(pillWithRole(renderMarkovPill(k, markovRenderList?.find(m => m.key === k)))));
   // math expressions — [[math:KEY]] resolves against the node's stored expressions
   s = s.replace(/\[\[math:([a-z0-9]+)\]\]/gi, (_, k) =>
-    stash(renderMathPill(k, mathRenderList?.find(m => m.key === k))));
+    stash(pillWithRole(renderMathPill(k, mathRenderList?.find(m => m.key === k)))));
   // estimates — [[est:KEY]] resolves against the node's stored uncertain values
   s = s.replace(/\[\[est:([a-z0-9]+)\]\]/gi, (_, k) =>
-    stash(renderEstPill(k, estRenderList?.find(e => e.key === k))));
+    stash(pillWithRole(renderEstPill(k, estRenderList?.find(e => e.key === k)))));
   s = s.replace(/\[\[var:([a-z0-9]+)\]\]/gi, (_, k) =>
-    stash(renderVarPill(k, varRenderList?.find(v => v.key === k))));
+    stash(pillWithRole(renderVarPill(k, varRenderList?.find(v => v.key === k)))));
   s = s.replace(/\[\[grammar:([a-z0-9]+)\]\]/gi, (_, k) =>
-    stash(renderGrammarPill(k, grammarRenderList?.find(g => g.key === k))));
+    stash(pillWithRole(renderGrammarPill(k, grammarRenderList?.find(g => g.key === k)))));
   // sequence declarations — [[seq:KEY]] resolves against the node's stored sequences
   s = s.replace(/\[\[seq:([a-z0-9]+)\]\]/gi, (_, k) =>
-    stash(renderSeqPill(k, seqRenderList?.find(q => q.key === k))));
+    stash(pillWithRole(renderSeqPill(k, seqRenderList?.find(q => q.key === k)))));
   // query pills — [[query:KEY]] runs the stored search over the live document
   s = s.replace(/\[\[query:([a-z0-9]+)\]\]/gi, (_, k) =>
-    stash(renderQueryPill(k, queryRenderList?.find(q => q.key === k))));
+    stash(pillWithRole(renderQueryPill(k, queryRenderList?.find(q => q.key === k)))));
   // node links, one pass over the one grammar (linkTokenRe, #1584).
   // cross-document: [[DOCID#TARGETID]] or [[DOCID#TARGETID|label]] (CF-2).
   // same-document: [[#TARGETID]] or [[#TARGETID|label]]. The pipe CARRIES MEANING (#805):
@@ -8962,7 +8929,7 @@ function withHostScope(node, fn) {
   try { return fn(); } finally { cookieNode = save; }
 }
 // Collected variable map {name: value} for the current render; a SNAPSHOT of collectVars() taken by
-// the render setup (renderContentHTML, mtInlineSetup, rerollInEdit), read by mdInline and the pill
+// the render setup (withRenderContext, for renderContentHTML, mtInline, rerollInEdit), read by mdInline and the pill
 // renderers it calls. #1581: current only while a render is painting. Anything that can run outside
 // one (search, check chips, the Check dialog) reads collectVars(), which is the registered,
 // _varsVer-keyed cache; a census test fails on a new reader outside the render path.
@@ -8974,6 +8941,35 @@ let globalRuleMap = null; // document-wide grammar rule map, cached per _varsVer
 // Defaults to globalVarMap so any reader outside a node render still resolves globally.
 let renderVarMap = {};
 let renderPosVarMap = null;   // #767: per-pill positional var maps (key -> map) for the node being rendered; null = share renderVarMap
+// #1832: the ONE place the per-point render globals are set and put back. Every route that paints a
+// point's pills (a row, a mirror, a base cell, an edit-mode reroll, a dialog preview) runs fn inside
+// it, so a new sidecar list is one line here, and a throw or a nested render cannot strand any of
+// them. ctx: vars = the scope its pills read, posVars = per-pill maps (#767) or null, docVars /
+// rules = fresh document snapshots (left set after, like a row's; see globalVarMap).
+function withRenderContext(node, ctx, fn) {
+  const saved = [diceRenderList, markovRenderList, mathRenderList, estRenderList, varRenderList,
+    grammarRenderList, seqRenderList, queryRenderList, cookieNode, renderVarMap, renderPosVarMap];
+  const outside = cookieNode === null;   // no host point: not inside another render
+  if (ctx.docVars) globalVarMap = ctx.docVars;
+  if (ctx.rules !== undefined) globalRuleMap = ctx.rules;
+  const n = node || {};   // a dialog preview may have no host point yet (a new pill), as withHostScope allows
+  diceRenderList    = n.dice    || null;
+  markovRenderList  = n.markov  || null;
+  mathRenderList    = n.math    || null;
+  estRenderList     = n.est     || null;
+  varRenderList     = n.vars    || null;
+  grammarRenderList = n.grammar || null;
+  seqRenderList     = n.seq     || null;
+  queryRenderList   = n.query   || null;
+  cookieNode        = node || null;
+  renderVarMap      = ctx.vars;
+  renderPosVarMap   = ctx.posVars || null;
+  try { return fn(); } finally {
+    [diceRenderList, markovRenderList, mathRenderList, estRenderList, varRenderList,
+      grammarRenderList, seqRenderList, queryRenderList, cookieNode, renderVarMap, renderPosVarMap] = saved;
+    if (outside) renderVarMap = globalVarMap;   // outside a render, readers get the document map (its declared default)
+  }
+}
 let _varsCacheVer = -1, _varsVer = 0, _varsCached = {}; // doc-cache: collectVars — bespoke (Proxy/cycle side effects), registered read only; _varsVer is the shared generation counter (see DOC_CACHES)
 regDocCache('collectVars', { read: () => collectVars() });
 let _varCycles        = new Set(); // names that participate in a reference cycle
@@ -9057,8 +9053,9 @@ function parseDice(input, vars = {}) {
 // (dice, deck shuffles, a roll's pick) come from a mulberry32 stream seeded by root.seed, so opening a
 // shared doc with the same seed reproduces the same session. `srand` falls back to Math.random when no
 // seed is set, so default docs behave exactly as before and the test harness's Math.random hook still
-// works. It is NOT used for keys/ids (those must stay unique) or for LIVE render-time re-rolls (a bare
-// alternation), which would make the frozen stream depend on render count.
+// works. It is NOT used for keys/ids (those must stay unique). #1864: every generator pick routes
+// through it (dice, alternations, Markov steps, nested sequences and shuffles), so the seed dialog's
+// promise covers oracle answers and table rolls, not only dice.
 let _sessionRng = null;
 function srand() { return _sessionRng ? _sessionRng() : Math.random(); }
 // (Re)seed the session RNG from the current doc. Called on every doc load and whenever the seed is
@@ -9395,7 +9392,7 @@ function parseMarkov(def) {
 function weightedPick(targets) {
   const total = targets.reduce((a, t) => a + t.w, 0);
   if (total <= 0) return null;
-  let r = Math.random() * total;
+  let r = srand() * total;
   for (const t of targets) { r -= t.w; if (r < 0) return t.to; }
   return targets[targets.length - 1].to;
 }
@@ -9961,7 +9958,7 @@ function unknownUnitPhrase(expr) {
     + '. Built-in units cover length, area, mass, volume and time; define your own with /units (File then Custom units),'
     + ' one per line and the base first, like "cp" then "gp = 100 cp"';
 }
-function mathReasonPhrase(why, expr) {
+function mathReasonPhrase(why, expr, name) {
   return why === 'arity' ? arityPhrase(expr)
        : why === 'face-not-roll' ? 'face() given a name that holds no dice. It reads one die of a roll captured in a variable, like c := 2d10, where face(c, 1) is the first die. A roll captured before face() existed needs one re-roll'
        : why === 'face-range' ? 'face() asking for a die the roll does not have. Dice count from 1, so face(c, 1) is the first die and the last is the number of dice it rolled'
@@ -9980,11 +9977,38 @@ function mathReasonPhrase(why, expr) {
        // Properties are read from the point itself and the points above it (nodePropVars via
        // resolveNodeScope), never sideways (guide/computing-numbers.md), so the message states that
        // rule with the two remedies that work; "add it as a property" is usually already done (#1159).
-       : why === 'bad ref'     ? 'a name with no value here. A property is read from this point and the points above it, so a value on a sibling is out of scope: move it here or to a parent, or declare it as a variable like {cost := 40} to use it anywhere'
+       : why === 'bad ref'     ? (name ? `"${name}", ` : '') + 'a name with no value here. A property is read from this point and the points above it, so a value on a sibling is out of scope: move it here or to a parent, or declare it as a variable like {cost := 40} to use it anywhere'
        : why === 'non-numeric' ? 'a value that is not a number (a word or random pick can\'t be used in math)'
        : why === 'cycle'       ? 'a loop where a value depends on itself'
        : why === 'duration'    ? 'a time written like 1:15, which a formula cannot read. Put it on a point as a property, like {prop t: 1:15}, and total it with {= sum(t)}, or write it in hours, like 1.25'
        : '';
+}
+// #1872: the spreadsheet habits a numerate newcomer brings. Each fails evalMath with no reason of its
+// own ('' generic, or 'bad ref' for the x), so without this the cue said "check the formula" or
+// lectured on property scope. Only asked about a formula that already failed, so a valid
+// max(1,200) is never second-guessed. A noun phrase, like mathReasonPhrase. Pure.
+function mathHabitPhrase(expr, why) {
+  if (why !== '' && why !== 'bad ref') return null;
+  const s = String(expr || '');
+  if (/\d\s*[x×]\s*\d/i.test(s)) return 'an x between two numbers. Multiply with *, like 2 * 3';
+  if (/[$€£¥]\s*\d/.test(s)) return 'a currency sign, which a formula cannot read. Leave it out, and to show one on the result, open the pill and set its Prefix';
+  if (/\d,\d{3}(?!\d)/.test(s)) return 'a thousands comma, which a formula cannot read. Leave it out, like 1200 rather than 1,200';
+  if (/\d\s*%(?!\s*[\w(.])/.test(s)) return 'a percent sign, which here means remainder. Write a percentage as a fraction, like 10/100 or 0.1';
+  return null;
+}
+// #1872: the first name in a formula that resolves to nothing, as typed, so a 'bad ref' cue can
+// quote it the way the bare-name cue does (No rule or variable named "foo"). The same skips as
+// mathErrorReason's scan: a call, a built-in constant, a declared value or distribution. Pure.
+function mathUnknownName(expr, vars = {}) {
+  const s = String(expr || ''), re = /[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*/g;
+  let m;
+  while ((m = re.exec(s)) !== null) {
+    if (/^\s*\(/.test(s.slice(re.lastIndex))) continue;
+    const id = m[0].toLowerCase();
+    if ((MATH_CONST_NAMES.has(id) && !(id in vars)) || (id in vars) || varDistRec(vars, id)) continue;
+    return m[0];
+  }
+  return null;
 }
 
 // Does EVERY non-empty cell in this column read as a number? The gate Sort gates its
@@ -10330,13 +10354,45 @@ function headEl(tag, value) {
   if (Array.isArray(value)) return value.length ? `<${tag}>${ex(JSON.stringify(value))}</${tag}>` : '';
   return value ? `<${tag}>${ex(String(value))}</${tag}>` : '';
 }
-function headJSONArray(doc, tag, valid) {
+function headJSONArray(doc, tag, valid, drop) {
   try {
     const a = JSON.parse(doc.querySelector('head > ' + tag)?.textContent || '[]');
-    return Array.isArray(a) ? (valid ? a.filter(valid) : a) : [];
-  } catch (_) { return []; }
+    const kept = Array.isArray(a) ? (valid ? a.filter(valid) : a) : [];
+    if (drop && (!Array.isArray(a) || kept.length < a.length)) drop(tag);
+    return kept;
+  } catch (_) { if (drop) drop(tag); return []; }
 }
 
+// #1842: the OPML format this build writes. A cached older build (the service worker serves one on a
+// slow network) reads a newer file, so the file says which format it is and the older build can warn.
+// Bump it when a build adds an attribute or head element, or changes the shape of an existing one.
+const OPML_FORMAT = 1;
+// What this build reads (or migrates) by name. Any other `_` attribute or head element was written by
+// a newer build, so it is kept verbatim and written back rather than dropped on the next save.
+const OPML_KNOWN_ATTRS = new Set(['text', '_type', '_id', '_note', '_italic', '_underline', '_checked', '_collapsed', '_folded', '_cards', '_noexport',
+  '_footnotes', '_dice', '_markov', '_rolltable', '_math', '_vars', '_grammar', '_est', '_seq', '_query', '_props',
+  '_colw', '_baserows', '_view', '_colrole', '_colfmt', '_qbase', '_varbase', '_varrefs']);
+const OPML_KNOWN_HEAD = new Set(['title', 'dateModified', '_footnotes', '_savedSearches', '_templates', '_inboxes', '_inbox', '_plugins', '_appearance',
+  '_calendar', '_calendars', '_gamelog', '_units', '_docid', '_seed', '_journal', '_rolllog', '_allowwebimages', '_format']);
+const OPML_EXTRA_NAME = /^_[A-Za-z0-9_.-]+$/;   // a name safe to write back raw (it was read from XML, or from a stored autosave)
+// Pure: the [name, value] pairs this build does not know, as an object, or null when there are none.
+function opmlExtras(pairs, known) {
+  let out = null;
+  for (const [k, v] of pairs) if (OPML_EXTRA_NAME.test(k) && !known.has(k)) (out ||= {})[k] = v;
+  return out;
+}
+// #1834/#1842: what a load could not keep, as one message (or null). `report` is fromOpml's loadReport:
+// { dropped: [{ attr, point }], newer }. A point attribute is counted per point; a head element once.
+function opmlLoadMessage(report) {
+  if (!report) return null;
+  const counts = new Map();
+  for (const d of report.dropped || []) counts.set(d.attr, (counts.get(d.attr) || 0) + (d.point ? 1 : 0));
+  const parts = [];
+  if (report.newer) parts.push('This file was saved by a newer version of Pointliner. Reload the page to update before editing, or its newer settings may be lost.');
+  if (counts.size) parts.push('Some saved data in this file could not be read and does not show here: '
+    + [...counts].map(([a, n]) => n ? `${a} on ${n} point${n === 1 ? '' : 's'}` : a).join(', ') + '. Keep a copy of the original file.');
+  return parts.length ? parts.join(' ') : null;
+}
 function toOpml(r) {
   // Perf shape (measured 56-72 ms at 50k before, on the autosave/folder-flush path): emit LINES
   // into one accumulator and join once, instead of nested children.map().join() intermediates per
@@ -10375,6 +10431,9 @@ function toOpml(r) {
     if (n.colFmt?.some(x => x != null))  attrs += ` _colfmt="${ex(JSON.stringify(n.colFmt))}"`;   // per-column number formats (ε)
     if (n.view)              attrs += ` _view="${ex(JSON.stringify(n.view))}"`;                  // base view config (BV-1)
     if (Number.isFinite(n.baseRows) && n.baseRows > 0) attrs += ` _baserows="${n.baseRows}"`;    // inline row cap
+    // #1842: attributes a newer build wrote, kept verbatim. Never one this build just emitted: a
+    // duplicate attribute makes the whole file unreadable.
+    if (n.xattrs) for (const k in n.xattrs) if (OPML_EXTRA_NAME.test(k) && !attrs.includes(` ${k}="`)) attrs += ` ${k}="${ex(String(n.xattrs[k]))}"`;
     attrs += ` _id="${ex(n.id)}"`;
     if (!n.children.length) { out.push(`${pad}<outline ${attrs}/>`); return; }
     out.push(`${pad}<outline ${attrs}>`);
@@ -10394,10 +10453,13 @@ function toOpml(r) {
   const calsHas = r.calendars && Object.keys(r.calendars).length;
   const gamelogHas = r.gamelog && r.gamelog.targetId != null;
   const unitsHas = r.units && typeof r.units === 'object' && Object.keys(r.units).length;   // #875: declared units only, built-ins never serialized
-  const headCfg = headEl('_footnotes', r.footnotes) + headEl('_savedSearches', r.savedSearches) + headEl('_templates', r.templates) + headEl('_inboxes', normalizeInboxSlots(r.inboxes)) + headEl('_plugins', r.plugins) + (appHas ? headEl('_appearance', JSON.stringify(r.appearance)) : '') + (r.calendar ? headEl('_calendar', JSON.stringify(r.calendar)) : '') + (calsHas ? headEl('_calendars', JSON.stringify(r.calendars)) : '') + (gamelogHas ? headEl('_gamelog', JSON.stringify(r.gamelog)) : '') + (unitsHas ? headEl('_units', JSON.stringify(r.units)) : '') + headEl('_docid', r.docId) + (r.seed != null ? headEl('_seed', String(r.seed >>> 0)) : '') + (journalHas ? headEl('_journal', JSON.stringify(r.journal)) : '') + (rollLogHas ? headEl('_rolllog', JSON.stringify(r.rollLog)) : '') + (r.allowWebImages ? headEl('_allowwebimages', '1') : '');   // #1325: per-doc web-image opt-in
+  const headCfg = headEl('_footnotes', r.footnotes) + headEl('_savedSearches', r.savedSearches) + headEl('_templates', r.templates) + headEl('_inboxes', normalizeInboxSlots(r.inboxes)) + headEl('_plugins', r.plugins) + (appHas ? headEl('_appearance', JSON.stringify(r.appearance)) : '') + (r.calendar ? headEl('_calendar', JSON.stringify(r.calendar)) : '') + (calsHas ? headEl('_calendars', JSON.stringify(r.calendars)) : '') + (gamelogHas ? headEl('_gamelog', JSON.stringify(r.gamelog)) : '') + (unitsHas ? headEl('_units', JSON.stringify(r.units)) : '') + headEl('_docid', r.docId) + (r.seed != null ? headEl('_seed', String(r.seed >>> 0)) : '') + (journalHas ? headEl('_journal', JSON.stringify(r.journal)) : '') + (rollLogHas ? headEl('_rolllog', JSON.stringify(r.rollLog)) : '') + (r.allowWebImages ? headEl('_allowwebimages', '1') : '')   // #1325: per-doc web-image opt-in
+    + headEl('_format', String(OPML_FORMAT));   // #1842: which build's format this is (fromOpml warns when it is newer than its own)
+  // #1842: head elements a newer build wrote, kept verbatim (never a tag already emitted above).
+  const headXtra = Object.entries(r.xhead || {}).filter(([t]) => OPML_EXTRA_NAME.test(t) && !headCfg.includes(`<${t}>`)).map(([t, v]) => headEl(t, String(v))).join('');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <opml version="2.0">
-  <head><title>${ex(r.text||'Pointliner')}</title><dateModified>${new Date().toUTCString()}</dateModified>${headCfg}</head>
+  <head><title>${ex(r.text||'Pointliner')}</title><dateModified>${new Date().toUTCString()}</dateModified>${headCfg}${headXtra}</head>
   <body>
 ${(r.children.forEach(c=>nx(c,2)), out.join('\n'))}
   </body>
@@ -10526,9 +10588,15 @@ function treeDepthExceeds(node, max = MAX_OPML_DEPTH) {
 // Every record read through here is keyed by a string `key` (the [[type:key]] token it backs), so a
 // record that is null, not an object, or keyless is dropped too: the collectors and pill renderers
 // read `.key` off every entry, and one `[null]` in a shared file would throw out of render().
-function arrAttr(el, name) {
-  try { const v = JSON.parse(el.getAttribute(name) || '[]'); return Array.isArray(v) ? v.filter(r => r && typeof r === 'object' && typeof r.key === 'string') : []; }
-  catch (_) { return []; }
+// #1834: `drop(name)` hears about whatever was left out, so the load can say so.
+function arrAttr(el, name, drop) {
+  try {
+    const v = JSON.parse(el.getAttribute(name) || '[]');
+    const kept = Array.isArray(v) ? v.filter(r => r && typeof r === 'object' && typeof r.key === 'string') : [];
+    if (drop && (!Array.isArray(v) || kept.length < v.length)) drop(name);
+    return kept;
+  }
+  catch (_) { if (drop) drop(name); return []; }
 }
 function fromOpml(xml) {
   const doc = new DOMParser().parseFromString(xml,'application/xml');
@@ -10542,6 +10610,9 @@ function fromOpml(xml) {
   // An id with a quote, backslash or control char cannot sit in the `[data-id="…"]` selectors the app
   // builds raw, and never comes from uid(), so it is reassigned like a duplicate.
   const freshId = (raw) => { let id = raw && !/["\\\x00-\x1f]/.test(raw) ? raw : uid(); if (seenIds.has(id)) id = uid(); seenIds.add(id); return id; };
+  // #1834: every sidecar a load leaves out is reported, never silently dropped (adoptDoc says so).
+  const report = { dropped: [], newer: false };
+  const dropHead = tag => report.dropped.push({ attr: tag, point: false });
   function po(el, depth = 0) {
     // Clamp ingestion nesting. The recursive tree-walkers downstream
     // (toOpml / collectVars / collectRules / render) overflow the stack, so the clamp is set LOWER —
@@ -10563,6 +10634,7 @@ function fromOpml(xml) {
     if (depth > MAX_OPML_DEPTH) throw new Error('Document nesting is too deep (over ' + MAX_OPML_DEPTH + ' levels)');
     const typeAttr = el.getAttribute('_type');
     const raw = typeAttr || 'ul';
+    const drop = attr => report.dropped.push({ attr, point: true });
     const n = {
       id: freshId(el.getAttribute('_id')),
       text: el.getAttribute('text') || '',
@@ -10580,37 +10652,37 @@ function fromOpml(xml) {
       // Every sidecar is an ARRAY of records; downstream code calls .find/.map on it. A
       // corrupt/hostile .opml can carry valid JSON that isn't an array (_dice="{}"), which
       // would make renderContentHTML throw. arrAttr guards ALL of them uniformly (#448).
-      footnotes: arrAttr(el, '_footnotes'),
-      dice:      arrAttr(el, '_dice'),
-      markov:    arrAttr(el, '_markov'),
+      footnotes: arrAttr(el, '_footnotes', drop),
+      dice:      arrAttr(el, '_dice', drop),
+      markov:    arrAttr(el, '_markov', drop),
       // legacy roll tables: still read (migrateRolltables folds them into grammar
       // records on load — see migrateNodePrefixes), never written back
-      rolltable: arrAttr(el, '_rolltable'),
-      math:      arrAttr(el, '_math'),
-      vars:      arrAttr(el, '_vars'),
-      grammar:   arrAttr(el, '_grammar'),
-      est:       arrAttr(el, '_est'),
-      seq:       arrAttr(el, '_seq'),
-      query:     arrAttr(el, '_query'),
-      props:     arrAttr(el, '_props'),
+      rolltable: arrAttr(el, '_rolltable', drop),
+      math:      arrAttr(el, '_math', drop),
+      vars:      arrAttr(el, '_vars', drop),
+      grammar:   arrAttr(el, '_grammar', drop),
+      est:       arrAttr(el, '_est', drop),
+      seq:       arrAttr(el, '_seq', drop),
+      query:     arrAttr(el, '_query', drop),
+      props:     arrAttr(el, '_props', drop),
       children: Array.from(el.children).filter(c=>c.tagName==='outline').map(c=>po(c, depth + 1)),
     };
     // Base column widths (px|null): only attach when present, so non-bases stay clean.
     const colwAttr = el.getAttribute('_colw');
-    if (colwAttr) { try { const a = JSON.parse(colwAttr); if (Array.isArray(a)) n.colW = a; } catch(_) {} }
+    if (colwAttr) { try { const a = JSON.parse(colwAttr); if (Array.isArray(a)) n.colW = a; else drop('_colw'); } catch(_) { drop('_colw'); } }
     const brAttr = el.getAttribute('_baserows');
     if (brAttr) { const v = parseInt(brAttr, 10); if (Number.isFinite(v) && v > 0) n.baseRows = v; }
     const vwAttr = el.getAttribute('_view');
-    if (vwAttr) { try { const o = JSON.parse(vwAttr); if (o && ((o.kind === 'board' && Number.isInteger(o.groupBy)) || o.kind === 'cards' || (o.kind === 'calendar' && Number.isInteger(o.dateBy)))) n.view = o; } catch(_) {} }
+    if (vwAttr) { try { const o = JSON.parse(vwAttr); if (o && ((o.kind === 'board' && Number.isInteger(o.groupBy)) || o.kind === 'cards' || (o.kind === 'calendar' && Number.isInteger(o.dateBy)))) n.view = o; else drop('_view'); } catch(_) { drop('_view'); } }
     const crAttr = el.getAttribute('_colrole');
-    if (crAttr) { try { const a = JSON.parse(crAttr); if (Array.isArray(a)) n.colRole = a; } catch(_) {} }
+    if (crAttr) { try { const a = JSON.parse(crAttr); if (Array.isArray(a)) n.colRole = a; else drop('_colrole'); } catch(_) { drop('_colrole'); } }
     // Per-column number formats (ε): {decimals?,prefix?,suffix?}|null per column. Attach only when present.
     const cfAttr = el.getAttribute('_colfmt');
-    if (cfAttr) { try { const a = JSON.parse(cfAttr); if (Array.isArray(a)) n.colFmt = a; } catch(_) {} }
+    if (cfAttr) { try { const a = JSON.parse(cfAttr); if (Array.isArray(a)) n.colFmt = a; else drop('_colfmt'); } catch(_) { drop('_colfmt'); } }
     const qbAttr = el.getAttribute('_qbase');
-    if (qbAttr) { try { const o = JSON.parse(qbAttr); if (o && typeof o.expr === 'string' && Array.isArray(o.cols)) n.qbase = o; } catch(_) {} }
+    if (qbAttr) { try { const o = JSON.parse(qbAttr); if (o && typeof o.expr === 'string' && Array.isArray(o.cols)) n.qbase = o; else drop('_qbase'); } catch(_) { drop('_qbase'); } }
     const vbAttr = el.getAttribute('_varbase');
-    if (vbAttr) { try { const o = JSON.parse(vbAttr); if (o && typeof o === 'object' && !Array.isArray(o) && (o.name === undefined || typeof o.name === 'string')) n.varbase = o; } catch(_) {} }
+    if (vbAttr) { try { const o = JSON.parse(vbAttr); if (o && typeof o === 'object' && !Array.isArray(o) && (o.name === undefined || typeof o.name === 'string')) n.varbase = o; else drop('_varbase'); } catch(_) { drop('_varbase'); } }
     // Legacy migration: convert old [[varref:KEY]] tokens to display-only [[var:KEY]] records
     const legacyVarrefs = el.getAttribute('_varrefs');
     if (legacyVarrefs) {
@@ -10620,8 +10692,11 @@ function fromOpml(xml) {
           n.vars.push({ key: vr.key, name: vr.name, expr: '' });
           n.text = n.text.replace(`[[varref:${vr.key}]]`, `[[var:${vr.key}]]`);
         }
-      } catch(_) {}
+      } catch(_) { drop('_varrefs'); }
     }
+    // #1842: attributes a newer build wrote ride along verbatim, so this build's next save keeps them.
+    const xattrs = opmlExtras(Array.from(el.attributes, a => [a.name, a.value]), OPML_KNOWN_ATTRS);
+    if (xattrs) n.xattrs = xattrs;
     // Markdown-first: a point saved WITHOUT an explicit _type (a plain 'ul') derives its block type
     // from its own text on load, exactly as typing that text live does (rederiveFromText's contract:
     // "every path that replaces node.text must re-derive"). toOpml only omits _type for the 'ul'
@@ -10639,18 +10714,18 @@ function fromOpml(xml) {
   // Doc-level footnote store (r.footnotes = [{id, text}]). Points reference entries via [^id]
   // markers. A legacy file has no head store and per-node _footnotes attrs instead; those lift
   // into the store on load (migrateFootnotesToStore), so this is empty for legacy files.
-  const footnotes = headJSONArray(doc, '_footnotes', f => f && typeof f.id === 'string' && typeof f.text === 'string');
-  const savedSearches = headJSONArray(doc, '_savedSearches', s => typeof s === 'string');
-  const templates     = headJSONArray(doc, '_templates', t => t && typeof t.name === 'string' && t.node);
+  const footnotes = headJSONArray(doc, '_footnotes', f => f && typeof f.id === 'string' && typeof f.text === 'string', dropHead);
+  const savedSearches = headJSONArray(doc, '_savedSearches', s => typeof s === 'string', dropHead);
+  const templates     = headJSONArray(doc, '_templates', t => t && typeof t.name === 'string' && t.node, dropHead);
   // Multi-inbox: an ordered list of up to 10 point ids (slot N = inboxes[N-1]), empty slots kept in
   // place (#1582), or the legacy single <_inbox> pointer migrated into slot 1.
   const inboxes = inboxSlotsFromHead(doc);
   const journalRaw    = doc.querySelector('head > _journal')?.textContent?.trim();
-  const journal       = (() => { try { const j = JSON.parse(journalRaw || 'null'); return (j && typeof j.mode === 'string') ? j : { mode: 'append', targetId: null }; } catch(_) { return { mode: 'append', targetId: null }; } })();
+  const journal       = (() => { try { const j = JSON.parse(journalRaw || 'null'); if (j && typeof j.mode === 'string') return j; if (journalRaw) dropHead('_journal'); return { mode: 'append', targetId: null }; } catch(_) { dropHead('_journal'); return { mode: 'append', targetId: null }; } })();
   // #918: the roll-log config — { on, targetId }. Validated to booleans/string-or-null so a
   // tampered <_rolllog> can never inject a bad shape; default off, so a legacy doc loads unchanged.
   const rollLogRaw    = doc.querySelector('head > _rolllog')?.textContent?.trim();
-  const rollLog       = (() => { try { const j = JSON.parse(rollLogRaw || 'null'); return (j && typeof j === 'object') ? { on: !!j.on, targetId: typeof j.targetId === 'string' ? j.targetId : null } : { on: false, targetId: null }; } catch(_) { return { on: false, targetId: null }; } })();
+  const rollLog       = (() => { try { const j = JSON.parse(rollLogRaw || 'null'); return (j && typeof j === 'object') ? { on: !!j.on, targetId: typeof j.targetId === 'string' ? j.targetId : null } : { on: false, targetId: null }; } catch(_) { dropHead('_rolllog'); return { on: false, targetId: null }; } })();
   const docId         = doc.querySelector('head > _docid')?.textContent?.trim() || null;
   // #1325: the per-document web-image opt-in. Absent/anything-but-1 = off (the private default).
   const allowWebImages = doc.querySelector('head > _allowwebimages')?.textContent?.trim() === '1';
@@ -10659,34 +10734,40 @@ function fromOpml(xml) {
   const seed          = (() => { const s = doc.querySelector('head > _seed')?.textContent?.trim(); if (!s) return null; const n = parseInt(s, 10); return Number.isFinite(n) ? (n >>> 0) : null; })();
   // data packs (plugins): the validator drops shape-invalid packs (no string id);
   // bad rules/vars inside a kept pack are neutralized defensively at collect time.
-  const plugins       = headJSONArray(doc, '_plugins', validPluginPack);
+  const plugins       = headJSONArray(doc, '_plugins', validPluginPack, dropHead);
   // #464: appearance config — validated to known swatch/icon names, never throws
   const appearanceRaw = doc.querySelector('head > _appearance')?.textContent?.trim();
-  const appearance    = (() => { try { return normalizeAppearance(JSON.parse(appearanceRaw || 'null')); } catch(_) { return { tags: {}, props: {} }; } })();
+  const appearance    = (() => { try { return normalizeAppearance(JSON.parse(appearanceRaw || 'null')); } catch(_) { dropHead('_appearance'); return { tags: {}, props: {} }; } })();
   // #527: the custom calendar (or null). normalizeCalendar IS the load-time validator — it returns
   // null on anything malformed, so a hostile or half-written <_calendar> can never activate a
   // broken calendar (the whole date layer just stays Gregorian).
   const calendarRaw   = doc.querySelector('head > _calendar')?.textContent?.trim();
-  const calendar      = (() => { try { return normalizeCalendar(JSON.parse(calendarRaw || 'null')); } catch(_) { return null; } })();
+  const calendar      = (() => { try { const c = normalizeCalendar(JSON.parse(calendarRaw || 'null')); if (calendarRaw && !c) dropHead('_calendar'); return c; } catch(_) { dropHead('_calendar'); return null; } })();
   // #653: extra named calendars (each re-validated through normalizeCalendar; a broken one drops,
   // never activates) + the game-log binding. Both default empty, so a legacy doc loads unchanged.
   const calendarsRaw  = doc.querySelector('head > _calendars')?.textContent?.trim();
   const calendars     = (() => { try {
       const raw = JSON.parse(calendarsRaw || 'null'); if (!raw || typeof raw !== 'object') return {};
-      const out = {}; for (const k of Object.keys(raw)) { const c = normalizeCalendar(raw[k]); if (c) out[k] = c; } return out;
-    } catch(_) { return {}; } })();
+      const out = {}; for (const k of Object.keys(raw)) { const c = normalizeCalendar(raw[k]); if (c) out[k] = c; else dropHead('_calendars'); } return out;
+    } catch(_) { dropHead('_calendars'); return {}; } })();
   const gamelogRaw    = doc.querySelector('head > _gamelog')?.textContent?.trim();
   const gamelog       = (() => { try {
       const g = JSON.parse(gamelogRaw || 'null');
       return (g && typeof g === 'object' && typeof g.targetId === 'string') ? { targetId: g.targetId, calendarId: typeof g.calendarId === 'string' ? g.calendarId : null, cursor: Number.isSafeInteger(g.cursor) ? g.cursor : null } : null;
-    } catch(_) { return null; } })();
+    } catch(_) { dropHead('_gamelog'); return null; } })();
   // #875 declared units: the doc's own convert() table, re-validated on load (a tampered
   // <_units> drops to null, never injects a NaN/negative ratio). Default undefined, so a
   // legacy doc loads unchanged and convert() still works off the built-ins.
   const unitsRaw      = doc.querySelector('head > _units')?.textContent?.trim();
-  const units         = (() => { try { return normalizeUnits(JSON.parse(unitsRaw || 'null')) || undefined; } catch(_) { return undefined; } })();
-  return { id: uid(), text: title, note: '', type: 'ul', checked: false, collapsed: false, footnotes, savedSearches, templates, inboxes, plugins, appearance, calendar, calendars, gamelog, units, docId, seed, journal, rollLog, allowWebImages,
+  const units         = (() => { try { const u = normalizeUnits(JSON.parse(unitsRaw || 'null')) || undefined; if (unitsRaw && !u) dropHead('_units'); return u; } catch(_) { dropHead('_units'); return undefined; } })();
+  // #1842: a file from a newer build says so, and its unknown head elements ride along verbatim.
+  report.newer = (parseInt(doc.querySelector('head > _format')?.textContent, 10) || 0) > OPML_FORMAT;
+  const xhead = opmlExtras(Array.from(doc.querySelector('head')?.children || [], h => [h.tagName, h.textContent]), OPML_KNOWN_HEAD);
+  const r = { id: uid(), text: title, note: '', type: 'ul', checked: false, collapsed: false, footnotes, savedSearches, templates, inboxes, plugins, appearance, calendar, calendars, gamelog, units, docId, seed, journal, rollLog, allowWebImages,
+    ...(xhead ? { xhead } : {}),
     children: body ? Array.from(body.children).filter(c=>c.tagName==='outline').map(c=>po(c, 0)) : [] };
+  Object.defineProperty(r, 'loadReport', { value: report });   // not enumerable: never rides an autosave or a save
+  return r;
 }
 
 // ─── commands (unified) ───────────────────────────────────────────────────────
@@ -11143,9 +11224,13 @@ function flashError(msg) {
 // the first time the app runs on a touch device. Persisted so it never nags again; a
 // failed localStorage read just skips it (never blocks boot).
 const TOUCH_HINT_KEY = 'pointliner_touchhint';
+// #1880: due only on touch, only once, and only with no dialog over the outline. Under the first-run
+// Welcome chooser the tip used to paint, time out before a pick, and still burn its key. Pure.
+function touchHintDue(isTouch, seen, dialogOpen) { return !!isTouch && !seen && !dialogOpen; }
 function maybeShowTouchHint() {
-  if (!IS_TOUCH) return;
-  try { if (localStorage.getItem(TOUCH_HINT_KEY)) return; } catch (_) { return; }
+  let seen;
+  try { seen = localStorage.getItem(TOUCH_HINT_KEY); } catch (_) { return; }
+  if (!touchHintDue(IS_TOUCH, seen, ioBack.classList.contains('on'))) return;   // closeIo retries it
   try { localStorage.setItem(TOUCH_HINT_KEY, '1'); } catch (_) {}
   // Route through flashHint, never hand-write the shared element (#660): flashHint consults
   // toastGate (an active error toast keeps its dwell), resets neutral styling, and scales the dwell with the message length (hintDwell caps at 6s, ample for
@@ -11320,6 +11405,9 @@ function render() {
     te.className = 'zoom-title';
     te.contentEditable = 'true';
     te.dataset.id = vp.id;
+    te.setAttribute('role', 'textbox');            // #1823: the zoomed point's editor, as in the outline
+    te.setAttribute('aria-multiline', 'true');
+    te.setAttribute('aria-label', 'Zoomed point');
     te.innerHTML = renderContentHTML(vp); applyPillTitlePolicy(te);   // display mode: rendered HTML
 
     let zpPrevText = '', zpUndoDepth = 0;
@@ -11490,6 +11578,7 @@ function render() {
   vlist.setAttribute('role', 'tree');
   vlist.setAttribute('aria-label', 'Outline');
   vlist.setAttribute('aria-multiselectable', 'true');
+  vlist.tabIndex = -1;   // #1824: the row cursor's focus home (moveRowCursor), never a Tab stop
   vTop = document.createElement('div'); vTop.className = 'vspacer';
   vBot = document.createElement('div'); vBot.className = 'vspacer';
   vTop.setAttribute('role', 'presentation');
@@ -12015,39 +12104,21 @@ function stepColW(base, dir) {
 }
 
 function mtHost(id) { return document.querySelector(`.md-table-host[data-id="${id}"]`); }
-// Pre-set the render globals for a base node so every subsequent mtInlineRaw() call skips
-// the per-cell global setup (the caller holds them across a batch of cells from the SAME node,
-// then calls mtInlineTeardown()). The standalone mtInline() path uses these internally.
-function mtInlineSetup(node) {
-  diceRenderList    = node.dice    || null;
-  markovRenderList  = node.markov  || null;
-  mathRenderList    = node.math    || null;
-  estRenderList     = node.est     || null;
-  varRenderList     = node.vars    || null;
-  grammarRenderList = node.grammar || null;
-  seqRenderList     = node.seq     || null;
-  queryRenderList   = node.query   || null;
-  cookieNode        = node;
-  globalVarMap      = collectVars();
-  globalRuleMap      = collectRules();
-  renderVarMap      = varMapAt(node);
-  _mirrorBlockSuppress = true;          // #917: a solo-mirror CELL keeps the single-line form (no block in a grid cell)
-}
-function mtInlineTeardown() {
-  diceRenderList = markovRenderList = mathRenderList = estRenderList = varRenderList = grammarRenderList = seqRenderList = queryRenderList = null;
-  cookieNode = null;
-  _mirrorBlockSuppress = false;
-}
-// Render one cell's raw text through mdInline, assuming mtInlineSetup() was called
-// ahead of a batch. The #ERR guard is downstream (mdInline handles it via escHtml).
+// Render one cell's raw text through mdInline, inside mtInline's render context.
+// The #ERR guard is downstream (mdInline handles it via escHtml).
 function mtInlineRaw(raw) {
   if (/^#ERR\b/.test(String(raw || '').trim())) return escHtml(raw);
   return mdInline(raw || '');
 }
-// Standalone cell render — sets up & tears down globals (the pre-batch form).
+// One cell render. #1832: through withRenderContext, so a cell puts back the scope of any render it
+// runs inside (and the document map outside one), and its pills get the point's per-pill maps.
 function mtInline(node, raw) {
-  mtInlineSetup(node);
-  try { return mtInlineRaw(raw); } finally { mtInlineTeardown(); }
+  const suppress = _mirrorBlockSuppress;
+  _mirrorBlockSuppress = true;          // #917: a solo-mirror CELL keeps the single-line form (no block in a grid cell)
+  try {
+    return withRenderContext(node, { docVars: collectVars(), rules: collectRules(), vars: varMapAt(node), posVars: renderPosVarMaps(node) },
+      () => mtInlineRaw(raw));
+  } finally { _mirrorBlockSuppress = suppress; }
 }
 // Select a cell's whole contents (type-to-overwrite) and remember the cell so the
 // selection toolbar knows this selection was navigation-placed, not intentional.
@@ -15323,6 +15394,11 @@ function renderRow(r) {
   // hierarchy the flat virtualized DOM can't; aria-expanded only on parents;
   // aria-selected mirrors multi-select (kept in sync by updateSelVisuals).
   div.setAttribute('role', 'treeitem');
+  // #1822: named by its text alone. Unnamed, the name was computed from every descendant, so each
+  // row read its controls first ("Collapse Point actions ...") and an add door repeated the text.
+  // #1824: the id is what #vlist's aria-activedescendant points at.
+  div.id = 'row-' + node.id;
+  div.setAttribute('aria-label', rowSpokenName(node));
   div.setAttribute('aria-level', String(depth + 1));
   if (r.pos) {
     div.setAttribute('aria-posinset', String(r.pos));
@@ -15410,6 +15486,13 @@ function renderRow(r) {
   content.contentEditable = (opts.searchCtx || isTable) ? 'false' : 'true';
   content.spellcheck = !isTable;
   content.dataset.id = node.id;
+  // #1823: the surface a user types in is a multi-line text field to AT, not an unnamed generic.
+  // A base hosts its own grid, and a search-context row is read-only, so neither is a textbox.
+  if (!opts.searchCtx && !isTable) {
+    content.setAttribute('role', 'textbox');
+    content.setAttribute('aria-multiline', 'true');
+    content.setAttribute('aria-label', isDivider ? 'Section label' : 'Point');
+  }
   // UXP-104: the empty-point placeholder is the first-open front door to the syntax (P2).
   // A blank canvas must cue that /, @, [[ exist, not just say "Start writing…". Shown at the
   // structural entry points a newcomer lands on (top level + a parent's first child); deeper
@@ -15559,6 +15642,8 @@ function buildNoteEl(node, opts = {}) {
   if (!opts.searchCtx) {
     noteEl.contentEditable = 'plaintext-only';
     if (noteEl.contentEditable !== 'plaintext-only') noteEl.contentEditable = 'true'; // non-Chromium fallback
+    noteEl.setAttribute('role', 'textbox');        // #1823: its 'Note' name sat on a generic
+    noteEl.setAttribute('aria-multiline', 'true');
     noteEl.spellcheck = true;   // a per-point note is prose (policy: prose on); make it explicit, not the inherited default
     noteEl.addEventListener('focus', () => {
       noteEl.dataset.editing = '1'; noteEditId = node.id;
@@ -20280,9 +20365,8 @@ function caretRestoreOffset(offset, max) { return Math.min(offset ?? max, max); 
 function rerollInEdit(content, node, doReroll) {
   const off = getCaretOffset(content);
   doReroll();
-  globalVarMap = collectVars();
-  renderVarMap = varMapAt(node);
-  content.innerHTML = editModeHTML(node);
+  content.innerHTML = withRenderContext(node, { docVars: collectVars(), vars: varMapAt(node), posVars: renderPosVarMaps(node) },
+    () => editModeHTML(node));
   try { setCaretByOffset(content, off); } catch (_) {}
 }
 
@@ -20324,8 +20408,12 @@ function pillTitleWithMenu(title) {
 const PILL_TITLE_SEL = '.node-content .dice-roll[title], .node-content .mk-roll[title], .node-content .gr-roll[title], .node-content .math-roll[title], .node-content .seq-pill[title], .node-content .est-pill[title], .node-content .var-pill[title], .node-content [class$="-edit"][title]';
 function applyPillTitlePolicy(scope) {
   if (!scope) return;
+  const isContent = !!(scope.matches && scope.matches('.node-content'));
+  // #1822: every in-place repaint of a point runs this, so its tree row's name follows the new text
+  // (a re-roll, an edit committed) instead of keeping the words the row was built with.
+  if (isContent) scope.closest('[role="treeitem"]')?.setAttribute('aria-label', rowSpokenName(nodeById(scope.dataset.id)));
   // a repaint hands us the .node-content itself, which the selector expects as an ANCESTOR
-  const roots = scope.matches && scope.matches('.node-content') ? [scope.parentElement || scope] : [scope];
+  const roots = isContent ? [scope.parentElement || scope] : [scope];
   for (const r of roots) {
     if (!r || !r.querySelectorAll) continue;
     for (const el of r.querySelectorAll(PILL_TITLE_SEL)) {
@@ -20888,7 +20976,7 @@ function attachSwipeIndent(content, node) {
     reset(true);
     sx = sy = 0;
     if (commit) {
-      if (goIndent) indentNode(node.id); else outdentNode(node.id);
+      if (goIndent) indentNode(node.id, false); else outdentNode(node.id, false);   // #1881: stay in display mode
       if (navigator.vibrate) try { navigator.vibrate(6); } catch (_) {}
     }
   };
@@ -21173,8 +21261,8 @@ const BRACE_KINDS = [
       return r === null ? '?' : r;
     },
     reason(p, body, env) {
-      const expr = body.slice(1).trim();
-      const phrase = mathReasonPhrase(mathErrorReason(expr, env.vars), expr);
+      const expr = body.slice(1).trim(), why = mathErrorReason(expr, env.vars);
+      const phrase = mathHabitPhrase(expr, why) || mathReasonPhrase(why, expr, mathUnknownName(expr, env.vars));   // #1872
       return phrase ? 'This calculation uses ' + phrase + '.' : 'This calculation could not be evaluated. Check the formula.';
     },
   },
@@ -21286,13 +21374,13 @@ const BRACE_KINDS = [
         // item count: a fresh stateless shuffle each time.
         const tbl = sp.mode === 'shuffle' ? deckTable(sp.items, ctx.rules) : null;   // G6: over a named table
         if (tbl) {
-          const order = weightedOrder(tbl.map(a => altWeight(a, ctx.vars)));
+          const order = weightedOrder(tbl.map(a => altWeight(a, ctx.vars)), srand);
           if (order.length) return order.slice(0, sp.count).map(i => expandTemplate(tbl[i].template, ctx)).join(' ').trim();
         }
-        return shuffledIndices(sp.items.length).slice(0, Math.min(sp.count, sp.items.length))
+        return shuffledIndices(sp.items.length, srand).slice(0, Math.min(sp.count, sp.items.length))
           .map(i => expandTemplate(sp.items[i], ctx)).join(' ').trim();
       }
-      return expandTemplate(sp.items[Math.floor(Math.random() * sp.items.length)], ctx);
+      return expandTemplate(sp.items[Math.floor(srand() * sp.items.length)], ctx);
     },
   },
   { id: 'markov',
@@ -22044,7 +22132,7 @@ function editModeHTML(node) {
     else if (type === 'seq')       pill = renderSeqPill(key, node.seq?.find(d => d.key === key));
     else if (type === 'query')     pill = renderQueryPill(key, node.query?.find(d => d.key === key));
     else                           pill = renderVarPill(key, node.vars?.find(d => d.key === key));
-    html += `<span contenteditable="false" data-token="${escQ(raw)}">${pill}</span>${EDIT_ANCHOR}`;
+    html += `<span contenteditable="false" data-token="${escQ(raw)}">${pillWithRole(pill)}</span>${EDIT_ANCHOR}`;
     last = m.index + m[0].length;
   }
   if (last < node.text.length) html += highlightGrammarText(node.text.slice(last), unfoldedSet);
@@ -22204,7 +22292,7 @@ function exitEdit(content, node) {
   const matchedSearchBefore = searchTerms.length ? nodeMatchesSearch({ ...node, text: prevText }) : false;
   refoldArtifacts(node); // restore untouched unfolded {…} to their original pills (keeps frozen state)
   promoteInlineShorthand(node); // promote any new/edited {…} shorthand to fresh pills
-  maybeNudgeFirstPill(); // #H: greet the user's first self-authored pill once (reads _promotedLit from the promote above)
+  maybeNudgeFirstPill(node); // #H: greet the user's first self-authored pill once (reads _promotedLit from the promote above)
   maybeNudgeField(node); // a bare "cost: 120" tail is a beginner reaching for a field; teach /prop once (never rewrites text)
   // A hand-typed `[[Name]]` (no #) is a beginner reaching for a link the picker would write as
   // `[[#id]]`. Resolve the unambiguous case to that exact token on commit; on zero/many matches
@@ -22954,6 +23042,45 @@ function rowCursorSay(title, i, total) {
   return Number.isFinite(i) && Number.isFinite(total) && total > 0 ? `${name}, ${i + 1} of ${total}` : name;
 }
 
+// A pill token, the only text that reads variables when flattened (flattenArtifacts).
+const PILL_TOKEN_SNIFF = /\[\[(?:dice|markov|math|var|grammar|seq|est|query):/i;
+// #1818/#1822: the words a row is known by, to the row cursor AND to the tree. A base's text is its
+// Markdown table source, so it reads as a summary built from the model instead of pipe soup; a
+// divider's text is a rule, so it says what it is before its label. Every other point is its
+// display text. Pure.
+function rowSpokenName(node) {
+  if (!node) return '';
+  if (node.type === 'base') {
+    if (node.qbase) return node.qbase.scope === 'siblings' ? 'Table view' : 'Query base';
+    const t = parseTable(node.text);
+    if (!t) return 'Base';
+    const cols = t.rows[0].length, rows = t.rows.length - 1 - (mtHasFooter(extractTblfm(node.text)) ? 1 : 0);
+    return `Base, ${cols} column${cols === 1 ? '' : 's'}, ${rows} row${rows === 1 ? '' : 's'}`;
+  }
+  // Only a pill token reads variables; a link or a brace does not, and this runs for every built row, so a
+  // plain outline must not pay for the document's variable map (the lazy render context).
+  const shown = displayText(node, PILL_TOKEN_SNIFF.test(node.text || '') ? {} : { varMap: EMPTY_VARMAP });
+  if (node.type === 'divider') return shown ? `Divider, ${shown}` : 'Divider';   // a section label is kept
+  return shown;
+}
+
+// #1824: the row cursor's home. Focus parks on the tree (#vlist, which carries the cursor row as its
+// aria-activedescendant) so screen readers switch to focus mode and pass the arrows through; <body>
+// stays home too, because any re-render replaces #vlist and drops its focus there. Pure.
+function isRowCursorHome(a, body) {
+  return !a || a === body || a.id === 'vlist';
+}
+
+// #1823: a pill is an activatable atom (Enter/Space, plus its mousedown door), so it is a button to
+// assistive tech; ARIA prohibits naming a generic, which is all a bare <span aria-label> maps to. A
+// pill with no tabindex (the missing-data state) does nothing, so it is a labelled image. Pure.
+function pillWithRole(html) {
+  const s = String(html == null ? '' : html);
+  if (!/^<\w+/.test(s) || /^<\w+[^>]*\srole="/.test(s)) return s;
+  const role = /^<\w+[^>]*\stabindex="-1"/.test(s) ? 'button' : 'img';
+  return s.replace(/^<(\w+)/, `<$1 role="${role}"`);
+}
+
 // Put the row cursor on a point and say so. One writer, so the arrows, the Escape rung and any
 // later caller cannot drift on what the cursor does or how it reads.
 function moveRowCursor(id, opts) {
@@ -22964,21 +23091,28 @@ function moveRowCursor(id, opts) {
   ensureRowVisible(id);
   updateSelVisuals();
   updateNodeSelBar();
+  // #1824: park focus on the tree, never over a field or dialog that holds it.
+  if (vlist && isRowCursorHome(document.activeElement, document.body)) vlist.focus({ preventScroll: true });
   if (opts && opts.silent) return true;
   const i = typeof flatIndex !== 'undefined' ? flatIndex.get(id) : null;
-  announce(rowCursorSay(displayText(nodeById(id)), i, flatRows.length));
+  announce(rowCursorSay(rowSpokenName(nodeById(id)), i, flatRows.length));
   return true;
 }
 
 function updateSelVisuals() {
   if (!vlist) return;
   const showCursor = selectedIds.size === 0 && activeContentId == null;
+  let active = null;
   vlist.querySelectorAll('.node[data-id]').forEach(el => {
     const sel = selectedIds.has(el.dataset.id);
     el.classList.toggle('node-selected', sel);
     el.setAttribute('aria-selected', sel ? 'true' : 'false'); // treeitem state (UXP-19)
-    el.classList.toggle('node-cursor', showCursor && el.dataset.id === selFocusId);
+    const cur = showCursor && el.dataset.id === selFocusId;
+    el.classList.toggle('node-cursor', cur);
+    if (cur) active = el.id;
   });
+  // #1824: the painted cursor row is the tree's active descendant, what AT reads when #vlist has focus.
+  if (active) vlist.setAttribute('aria-activedescendant', active); else vlist.removeAttribute('aria-activedescendant');
 }
 
 let _nsbSaid = 0;   // #1465: last announced selection size, so re-renders do not re-announce
@@ -23001,10 +23135,10 @@ function updateNodeSelBar() {
   // appears, so nothing is taken from anywhere real; Shift+arrows still extend the selection from
   // inside the bar; and Escape still clears it. Claim focus ONLY when it is homeless, so a mouse
   // drag or a caret still in the outline is never yanked mid-gesture.
-  if (wasOff && (!document.activeElement || document.activeElement === document.body)) {
+  if (wasOff && isRowCursorHome(document.activeElement, document.body)) {
     requestAnimationFrame(() => {
       if (!bar.classList.contains('on')) return;
-      if (document.activeElement && document.activeElement !== document.body) return;
+      if (!isRowCursorHome(document.activeElement, document.body)) return;
       bar.querySelector('button')?.focus();
     });
   }
@@ -24665,8 +24799,8 @@ function showBulletPopup(nodeId, bulletEl, opts = {}) {
       fn: () => { hideBpop(); openPropsDialog(nodeId); } },
     { sec:'Organize', icon:{ fa:'fa-solid fa-arrow-right-arrow-left', fb:'⇄' }, label:'Refile…',
       fn: () => { hideBpop(); openRefileDialog(nodeId); } },
-    { sec:'Organize', prim:true, icon:{ fa:'fa-solid fa-arrow-up',   fb:'↑' }, label:'Move up',   fn: () => { moveNode(nodeId,-1); hideBpop(); } },
-    { sec:'Organize', prim:true, icon:{ fa:'fa-solid fa-arrow-down', fb:'↓' }, label:'Move down', fn: () => { moveNode(nodeId, 1); hideBpop(); } },
+    { sec:'Organize', prim:true, icon:{ fa:'fa-solid fa-arrow-up',   fb:'↑' }, label:'Move up',   fn: () => { moveNode(nodeId,-1, !IS_TOUCH); hideBpop(); } },   // #1881: a long-press move stays out of edit
+    { sec:'Organize', prim:true, icon:{ fa:'fa-solid fa-arrow-down', fb:'↓' }, label:'Move down', fn: () => { moveNode(nodeId, 1, !IS_TOUCH); hideBpop(); } },
     { sec:'More', icon: TEMPLATE_ICON, label:'Save as template',
       fn: () => { hideBpop(); openSaveTemplateDialog(nodeId); } },
     { sec:'More', icon:{ fa:'fa-solid fa-circle-nodes', fb:'📦' }, label:'Add to a pack…',
@@ -26917,6 +27051,7 @@ function closeIo() {
   ioCard.removeAttribute('aria-label');
   ioCard.removeAttribute('aria-labelledby');   // UXP-181: prevent leak across dialogs
   _welcomeOpen = false;   // #1192: whatever closed it, the Welcome chooser is no longer on the card
+  setTimeout(maybeShowTouchHint, 900);   // #1880: a touch tip deferred by this dialog lands now, over the outline
   const ret = ioReturnFocus; ioReturnFocus = null;
   if (!ret) return;
   try { focusReturnTarget(liveReturnTarget(ret, returnTwin)); } catch (_) {}
@@ -27382,7 +27517,7 @@ function pickWeightedAlt(alts, vars = {}) {
   const ws = alts.map(a => altWeight(a, vars));
   const total = ws.reduce((s, w) => s + w, 0);
   if (total <= 0) return alts[alts.length - 1];
-  let r = Math.random() * total;
+  let r = srand() * total;
   for (let i = 0; i < alts.length; i++) { r -= ws[i]; if (r < 0) return alts[i]; }
   return alts[alts.length - 1];
 }
@@ -27758,6 +27893,10 @@ const ARTICLE_A = new Set(['one','once','ewe','ewes','euro','euros','europe','eu
   'useless','user','users','usual','usually','usurp','utensil','utility','utopia','ukulele','ubiquitous',
   'uranium','ufo']);
 function indefiniteArticle(word) {
+  // #1847: a number takes the article of how it is read aloud. Only "eight..." (8, 80-89, 800-899),
+  // "eleven" and "eighteen" open on a vowel; the leading thousands group is the part said first.
+  const num = String(word).trim().match(/^\d[\d,]*/)?.[0].replace(/,/g, '');
+  if (num) { const lead = num.slice(0, num.length % 3 || 3); return lead[0] === '8' || lead === '11' || lead === '18' ? 'an' : 'a'; }
   const first = String(word).trim().toLowerCase().match(/^[a-z]+/)?.[0] || '';
   if (ARTICLE_AN.has(first)) return 'an';
   if (ARTICLE_A.has(first)) return 'a';
@@ -27994,8 +28133,7 @@ function deckShortNote(rec, rules, vars) {
 }
 
 // A fresh shuffled [0..n-1] (Fisher–Yates; routes through Math.random so tests can seed it). `rng`
-// lets an on-action caller (a stateful deck draw) route through the session RNG for reproducibility;
-// the stateless render-time shuffle keeps the default Math.random so it stays live.
+// lets a caller route through the session RNG (srand) for reproducibility under a document seed.
 function shuffledIndices(n, rng = Math.random) {
   const a = Array.from({ length: n }, (_, i) => i);
   for (let i = n - 1; i > 0; i--) {
@@ -31294,17 +31432,25 @@ function ymdIntrinsic(ep, cal) {
   const d = new Date(ep * DAY_MS);
   return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() };
 }
+// #1867: Date.UTC with the year read as written. Date.UTC maps years 0-99 to 1900-1999 (eom of
+// 0050-03-15 printed 1950-03-31); setUTCFullYear does not, and normalizes month/day overflow the
+// same way (day 0 = last of the previous month). Every y/m/d -> UTC ms in the date code goes here.
+function utcMs(y, m0, d) { const dt = new Date(0); dt.setUTCFullYear(y, m0, d); return dt.getTime(); }
 function ymdToEpoch(y, m, d, cal) {   // inverse of ymdIntrinsic (intrinsic year in, epoch out; null if out of range)
   if (cal) return calToEpoch(y, m, d, cal);
-  return Math.floor(Date.UTC(y, m - 1, d) / DAY_MS);
+  return Math.floor(utcMs(y, m - 1, d) / DAY_MS);
 }
 function daysInMonthOf(y, m, cal) {   // days in month m of intrinsic year y
   if (cal) return (m >= 1 && m <= cal.months.length) ? cal.months[m - 1].days : NaN;
-  return new Date(Date.UTC(y, m, 0)).getUTCDate();   // day 0 of month m+1 = last day of m (leap-aware)
+  return new Date(utcMs(y, m, 0)).getUTCDate();   // day 0 of month m+1 = last day of m (leap-aware)
 }
 // #1741: a spreadsheet's ROUND (half away from zero), not Math.round's half toward +Infinity.
 // round(-2.5) is -3 and round(-0.5) is -1; `+ 0` turns a negative zero into 0.
 function roundHalfAway(x) { return (x < 0 ? -Math.round(-x) : Math.round(x)) + 0; }
+// #1868: x snapped to 15 s.f. before a half-way test. 0.15 / 0.1 is 1.4999999999999998 and 2.675 * 100
+// is 267.49999999999997, so a bare round lands a decimal half on the wrong side (roundto(0.15, 0.1) was
+// 0.1, Excel's MROUND 0.2). 15 s.f. is every digit a double holds reliably, the cut formatCellValue uses.
+function snap15(x) { return parseFloat(x.toPrecision(15)); }
 const FN1 = Object.assign(Object.create(null), {
   sqrt: Math.sqrt, abs: Math.abs, floor: Math.floor, ceil: Math.ceil,
   round: roundHalfAway, sin: x => noiseSnap(Math.sin(x), x), cos: x => noiseSnap(Math.cos(x), x), tan: x => noiseSnap(Math.tan(x), x),   // #1694: sin(pi) is 0
@@ -31345,7 +31491,7 @@ const FN1 = Object.assign(Object.create(null), {
     const dt = new Date(Math.round(d) * DAY_MS);
     const day = (dt.getUTCDay() + 6) % 7;                             // Mon=0 … Sun=6
     const thu = new Date(dt.getTime()); thu.setUTCDate(dt.getUTCDate() - day + 3);   // the Thursday of this week
-    const jan4 = new Date(Date.UTC(thu.getUTCFullYear(), 0, 4));
+    const jan4 = new Date(utcMs(thu.getUTCFullYear(), 0, 4));
     const w1 = new Date(jan4.getTime()); w1.setUTCDate(jan4.getUTCDate() - ((jan4.getUTCDay() + 6) % 7) + 3);  // week 1's Thursday
     return 1 + Math.round((thu - w1) / (7 * DAY_MS));
   },
@@ -31373,7 +31519,7 @@ const FN2 = Object.assign(Object.create(null), {
   // #544 numeric additions (units-adjacent, B4 lane): all pure, calendar-independent.
   gcd: (a, b) => intGcd(a, b),                                     // greatest common divisor (integers)
   lcm: (a, b) => { const g = intGcd(a, b); return g === 0 ? 0 : Math.abs(Math.round(a) * Math.round(b)) / g; }, // least common multiple
-  roundto: (x, step) => step === 0 ? x : roundHalfAway(x / step) * step + 0,  // round x to the nearest multiple of step
+  roundto: (x, step) => step === 0 ? x : roundHalfAway(snap15(x / step)) * step + 0,  // round x to the nearest multiple of step
   // #544 date additions (B5 lane). addmonths is calendar-aware (fiction month count + lengths, day
   // clamped like spreadsheet EDATE); workdaysbetween is Mon-Fri, a Gregorian-only concept.
   addmonths: (d, n) => {                                           // shift d by n calendar months, day-clamped
@@ -31402,7 +31548,7 @@ const FN3 = Object.assign(Object.create(null), {
     // date (date(2026,2,30) → Mar 2, date(2025,13,40) → next year), so a bad date would read as a
     // valid one. Reject it (→ NaN → #ERR) instead. (#760)
     const yi = Math.trunc(y), mi = Math.trunc(m), di = Math.trunc(d);
-    const ms = Date.UTC(yi, mi - 1, di), dt = new Date(ms);
+    const ms = utcMs(yi, mi - 1, di), dt = new Date(ms);
     if (dt.getUTCFullYear() !== yi || dt.getUTCMonth() !== mi - 1 || dt.getUTCDate() !== di) return NaN;
     return Math.floor(ms / DAY_MS); },
   clamp: (x, lo, hi) => Math.min(Math.max(x, lo), hi),            // bound x to [lo, hi]
@@ -31944,7 +32090,11 @@ function formatNumDisplay(n, fmt) {
   if (fmt?.time) return (fmt.prefix || '') + formatDuration(n) + (fmt.suffix || '');
   let body;
   if (fmt && Number.isInteger(fmt.decimals) && fmt.decimals >= 0 && Math.abs(n) < 1e15) {
-    body = n.toFixed(Math.min(fmt.decimals, 20));
+    // #1868: round as roundto does (snapped, half away from zero), not toFixed's binary value, so 2.675
+    // at 2 decimals shows 2.68 like roundto(2.675, 0.01), and -0.4 at 0 shows 0, not -0. Past 15 digits
+    // the snap would itself cut a digit, so toFixed keeps those.
+    const d = Math.min(fmt.decimals, 20), p = 10 ** d, s = n * p;
+    body = (Math.abs(s) < 1e15 ? roundHalfAway(snap15(s)) / p : n).toFixed(d);
   } else if (fmt && Number.isInteger(fmt.sigfigs)) {
     // #1175: SIGNIFICANT figures, the scale-independent sibling of decimals. Trailing zeros are KEPT
     // (2.5 at 3 s.f. is "2.50") for the same reason an explicit decimals keeps them: the author asked
@@ -32723,8 +32873,7 @@ function openEstimateDialog({ title, submitLabel, expr = '', existing = null, no
           const ex = (v || '').trim();
           if (!ex) return '';
           if (!parseUncertain(ex, dlgVars)) return `<span class="io-preview-bad">Not a valid uncertain expression</span>`;
-          const save = cookieNode; cookieNode = node || null;   // so a sum(prop) preview resolves against this point's children
-          try {
+          return withHostScope(node, () => {   // so a sum(prop) preview resolves against this point's children
             const samples = sampleUncertain(ex, EST_N, 0x9e3779b9, cookieNode, dlgVars);  // fixed preview seed → stable while typing
             const sm = samples && distSummary(samples);
             if (!sm) return `<span class="io-preview-bad">No finite samples</span>`;
@@ -32740,7 +32889,7 @@ function openEstimateDialog({ title, submitLabel, expr = '', existing = null, no
             // sparkline at 11, matching the pill and formatDist.
             return `<span class="est-preview">${escHtml(distHeadline(sm, f))} `
               + `<span class="est-preview-spark">${escHtml(sparkline(samples, 11))}</span></span>`;
-          } finally { cookieNode = save; }
+          });
         } },
       // #1115: the same three fields the math pill and base columns already use, verbatim, so a
       // costing memo can read £700,000 instead of 7.00e+5. Deliberately NOT a new format model --
@@ -32932,7 +33081,7 @@ function renderMathPill(key, m, opts = {}) {
     // If the rollup uses the DEFAULT (direct-children) scope, the props may simply sit deeper; a bare
     // rollup widens by depth (sum(cost, subtree)), NOT the query-only , document/, folder. Only suggest
     // it for the no-scope-word form, so a sum(cost, subtree) that is genuinely empty gets no redundant tip.
-    const bareScoped = new RegExp('\\b(?:sum|avg)\\s*\\(\\s*' + emptyProp + '\\s*\\)').test(m.expr);
+    const bareScoped = new RegExp('\\b(?:sum|avg)\\s*\\(\\s*' + emptyProp + '\\s*\\)', 'i').test(m.expr);
     const widen = bareScoped ? ` Add ", subtree" to include every level below (like sum(${emptyProp}, subtree)).` : '';
     // #1200: distinguish the two empty causes. If the children COMPUTE their values with pills but
     // never stored a matching property, the honest cause is that a rollup adds up stored properties,
@@ -33742,16 +33891,16 @@ function openMathDialog({ title, submitLabel, expr = '', existing = null, node =
           const vars = pillScopeAt(node, existing, collectVars());   // #1657: the pill's scope, props and position included
           const r = evalMath(expandAggExpr(v, node, vars), vars); // node → sum/avg/count(prop) preview against real children
           if (r === null) {
-            const phrase = mathReasonPhrase(mathErrorReason(expandAggExpr(v, node, vars), vars, _varCycles, collectVars()), expandAggExpr(v, node, vars));   // doc-wide map: names "declared later" as the pill does
+            const ex = expandAggExpr(v, node, vars), why = mathErrorReason(ex, vars, _varCycles, collectVars());   // doc-wide map: names "declared later" as the pill does
+            const phrase = mathHabitPhrase(ex, why) || mathReasonPhrase(why, ex, mathUnknownName(ex, vars));   // #1872: name the habit, quote the name
             return `<span class="io-preview-bad">Invalid expression${phrase ? ': ' + phrase : ''}</span>`;
           }
           const f = fmtOf(all);
-          const save = cookieNode, saveVars = renderVarMap; cookieNode = node; // so the preview pill's own aggregation resolves too
-          renderVarMap = pillVarsAt(node, existing, renderVarMap);   // #1657: and its recompute reads the same positional vars
-          // `{ preview: true }` strips the pill's interactive chrome (#1181), which would be inert
-          // inside the very dialog that click opens.
-          try { return renderMathPill('preview', { key:'preview', expr:v, result:formatMathDisplay(r, v, f), bare: !!(all && all.bare), fmt: f }, { preview: true }); }
-          finally { cookieNode = save; renderVarMap = saveVars; }
+          // node as the host so the preview pill's own aggregation resolves too, and #1657: its
+          // recompute reads the same positional vars. `{ preview: true }` strips the pill's
+          // interactive chrome (#1181), which would be inert inside the very dialog that click opens.
+          return withRenderContext(node, { vars: pillVarsAt(node, existing, renderVarMap) },
+            () => renderMathPill('preview', { key:'preview', expr:v, result:formatMathDisplay(r, v, f), bare: !!(all && all.bare), fmt: f }, { preview: true }));
         },
       },
       {
@@ -35802,7 +35951,7 @@ function mergeArtifactSidecars(srcNode, dst) {
 // noexport and baseRows say how a point is shown, and a placeholder carrying one is still a
 // placeholder. A test reads toOpml and fails on any persisted field left unclassified, so this list
 // cannot drift from what a save keeps.
-const POINT_CONTENT_FIELDS = ['text', 'note', 'props', ...ARTIFACT_SIDECARS, 'qbase', 'varbase', 'view', 'colW', 'colRole', 'colFmt'];
+const POINT_CONTENT_FIELDS = ['text', 'note', 'props', ...ARTIFACT_SIDECARS, 'qbase', 'varbase', 'view', 'colW', 'colRole', 'colFmt', 'xattrs'];   // xattrs: a newer build's data (#1842)
 // A field holds something when toOpml would write it: non-blank text, an array with a non-null entry
 // (an all-null colW is skipped on save), or any other set value.
 //
@@ -35992,7 +36141,8 @@ function canShiftPoint(id, right, pOf = parentOf, rootNode = root, focusId = foc
   return p !== rootNode && !(focusId && p.id === focusId) && !!pOf(p.id);
 }
 
-function indentNode(id) {
+// #1881: refocus=false is the display-mode swipe: focusing would enter edit and raise the soft keyboard.
+function indentNode(id, refocus = true) {
   if (!canShiftPoint(id, true)) return;
   const parent = parentOf(id);
   const idx = parent.children.findIndex(c => c.id === id);
@@ -36004,10 +36154,10 @@ function indentNode(id) {
   parentMap.set(node.id, np);
   if (np.collapsed) np.collapsed = false;
   markDirty(); render();
-  off === null ? focusNode(id) : focusNodeAtOffset(id, off);
+  if (off !== null) focusNodeAtOffset(id, off); else if (refocus) focusNode(id);
 }
 
-function outdentNode(id) {
+function outdentNode(id, refocus = true) {
   if (!canShiftPoint(id, false)) return;
   const parent = parentOf(id), gp = parentOf(parent.id);
   const off = caretOffsetIfEditing(id);   // #814
@@ -36033,7 +36183,7 @@ function outdentNode(id) {
   gp.children.splice(pi+1, 0, node);
   parentMap.set(node.id, gp);
   markDirty(); render();
-  off === null ? focusNode(id) : focusNodeAtOffset(id, off);
+  if (off !== null) focusNodeAtOffset(id, off); else if (refocus) focusNode(id);
 }
 
 function deleteNode(id) {
@@ -36080,7 +36230,7 @@ function lastVis(node) {
   return lastVis(v[v.length-1]);
 }
 
-function moveNode(id, dir) {
+function moveNode(id, dir, refocus = true) {   // #1881: refocus as indentNode
   const parent = parentOf(id);
   if (!parent) return;
   const idx = parent.children.findIndex(c => c.id === id);
@@ -36095,7 +36245,7 @@ function moveNode(id, dir) {
   [parent.children[idx], parent.children[ni]] = [parent.children[ni], parent.children[idx]];
   markDirty();
   render();
-  off === null ? focusNode(id) : focusNodeAtOffset(id, off);
+  if (off !== null) focusNodeAtOffset(id, off); else if (refocus) focusNode(id);
 }
 
 function setCollapsed(id, val) {
@@ -36391,6 +36541,7 @@ function clearAllDrag() {
 // caller still wires drag (attachDragHandlers) and, on touch, attachBulletTouchGestures.
 function attachBulletMenuGestures(bullet, node) {
   bullet.addEventListener('click', () => {
+    clearTimeout(bpopShowTimer);   // #1873: a click inside the hover dwell must not open the menu after it zooms
     if (bulletDragMoved || bulletLongPressed) { bulletLongPressed = false; return; }
     if (node.type === 'divider') return;
     if (node.type === 'para') { hideBpop(); toggleFold(node.id); return; }
@@ -36405,7 +36556,8 @@ function attachBulletMenuGestures(bullet, node) {
     clearTimeout(bpopShowTimer);
     bpopShowTimer = setTimeout(() => {
       const editingEl = document.querySelector('.node-content[data-editing]');
-      if (!dragId && editingEl?.dataset.id !== node.id) showBulletPopup(node.id, bullet);
+      // #1873: a re-render may have replaced this bullet; a detached one would pin the menu at 0,0
+      if (!dragId && bullet.isConnected && editingEl?.dataset.id !== node.id) showBulletPopup(node.id, bullet);
     }, 200);
   });
   bullet.addEventListener('mouseleave', () => { clearTimeout(bpopShowTimer); scheduleBpopHide(); });
@@ -36673,6 +36825,19 @@ function performMultiDrop(ids, targetId, position) {
 // `root` without an edit — so the previous document's caches would be served until the first
 // keystroke (UXP-32). Call beside every buildIndex(root, null) that swaps the tree.
 function resetDocCaches() { _varsVer++; for (const e of DOC_CACHES) if (e.reset) e.reset(); }
+let _seenToday = null;   // #1866: the day syncDayRollover last saw
+// #1866: a new day is an invalidation with no edit. evalMath reads `today` per call, but collectVars,
+// queryRowsMemo (due:overdue) and every makeDocCache key on _varsVer, so a planner left open overnight
+// showed yesterday's variables and agenda beside a current {= today} pill. Checked on the refocus
+// hooks and the 30s poll; true when the day moved and the caches were dropped. Mid-edit it waits for
+// the next tick: a full render commits the edit, and each keystroke already bumps _varsVer.
+function syncDayRollover(today = dueDateToday()) {
+  if (_seenToday === null) _seenToday = today;
+  if (today === _seenToday || activeContentId != null) return false;
+  _seenToday = today;
+  resetDocCaches(); render(); scheduleVarPanelUpdate(); scheduleAgendaRender();
+  return true;
+}
 
 // UXP-103: the persistence signals must all mean the SAME thing — "unsaved to a named disk
 // target," not "there is any unpersisted keystroke." In default (no-handle) mode autosave keeps
@@ -37094,7 +37259,7 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   // swap it would write the NEW doc's content — or, worse, be orphaned so the outgoing
   // doc's last edits never reached disk. Callers that need the outgoing doc persisted must
   // flush BEFORE calling adoptDoc (switchWorkspaceDoc does). This just prevents a misfire.
-  clearTimeout(autosaveTimer);
+  cancelPendingAutosave();   // #1888: the idle-time write too, not only the timer
   // UXP-165: reset the snapshot throttle on a doc swap so the NEW doc gets its own snapshot window
   // promptly (rather than inheriting the outgoing doc's cooling timer). The docId gate on restore is
   // what prevents a cross-doc restore; this just makes each doc's rolling snapshot timely. (Declared
@@ -37153,6 +37318,8 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   const invalidDateMessages = [];
   promoteLoadedShorthand(root, message => invalidDateMessages.push(message)); // keep adoption feedback out of the toast until the walk finishes
   if (invalidDateMessages.length) flashHint(invalidDateFeedbackSummary(invalidDateMessages));
+  const loadMessage = opmlLoadMessage(newRoot.loadReport);   // #1834/#1842: what the file held that this load could not keep
+  if (loadMessage) flashError(loadMessage);
   buildIndex(root, null);
   resetDocCaches();
   const assigned = !root.docId; ensureDocId(root);
@@ -37559,7 +37726,7 @@ function docIsBlank(doc) {
   if ((doc.savedSearches || []).length || (doc.templates || []).length || (doc.plugins || []).length) return false;
   const app = doc.appearance;
   if ((doc.footnotes || []).length || doc.calendar || Object.keys(doc.calendars || {}).length
-    || Object.keys(doc.units || {}).length
+    || Object.keys(doc.units || {}).length || Object.keys(doc.xhead || {}).length   // xhead: a newer build's config (#1842)
     || (app && (Object.keys(app.tags || {}).length || Object.keys(app.props || {}).length))) return false;
   const blank = n => !pointHasOwnContent(n) && (n.children || []).every(blank);
   return (doc.children || []).every(blank);
@@ -38493,7 +38660,7 @@ async function deleteWorkspaceDoc(name) {
     // loss (the #729 discipline: destruction is visible AND leaves a recovery trail).
     let payload = null; try { payload = localStorage.getItem(AUTOSAVE_KEY); } catch (_) {}
     stashed = await stashPayloadAsPrev(payload, root?.docId); // async since #846 (prev-store lock)
-    clearTimeout(autosaveTimer);   // a pending debounce would flush to the deleted file
+    cancelPendingAutosave();       // a pending debounce would flush to the deleted file
     markClean();                   // nothing left to flush; the doc is deliberately gone
     workspaceFile = null;          // no auto-write target
     stopWorkspaceWatch();          // nothing to watch; drop the staleness anchor
@@ -38930,15 +39097,15 @@ function stopWorkspaceWatch() {
   _wsKnownSize = 0;
 }
 // (2) refocus reload — universal fallback, registered once
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkExternalChange(); });
-window.addEventListener('focus', () => { checkExternalChange(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { syncDayRollover(); checkExternalChange(); } });
+window.addEventListener('focus', () => { syncDayRollover(); checkExternalChange(); });
 // (3) low-frequency poll — #749. The FileSystemObserver observes a SINGLE handle and can go
 // silent when a sync tool replaces the file via unlink+create (rename), and the refocus/
 // visibility pull never fires while the tab stays focused and idle. A 30s poll closes that gap:
 // checkExternalChange re-resolves the handle by name and reconciles, so an external change is
 // still caught after the observer detaches. It no-ops when there is no workspace file, and its
 // own guards skip a poll that would race an in-flight write or an open reconcile prompt.
-setInterval(() => { checkExternalChange(); }, 30000);
+setInterval(() => { syncDayRollover(); checkExternalChange(); }, 30000);
 
 // ── #847: same-origin multi-tab presence (lightweight; deliberately NOT live sync) ──
 // Two Pointliner tabs holding the SAME document degrade each other: each tab's flush
@@ -39153,9 +39320,10 @@ function stripInlineMd(s) {
 // item, heading, quote, fence, rule, footnote definition, or the [key: value] property line) re-imported
 // as that structure. Such a line takes a CommonMark backslash escape, which also reads right in any
 // renderer; a line already starting with `\` takes one too, so the unescape is the exact inverse.
-const MD_NOTE_STRUCT = /^(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|>|```|~~~|\[\^[^\]]+\]:\s|\[[^\]:]+: [^\]]*\]$|\\)/;
+const MD_NOTE_STRUCT = /^(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|>|```|~~~|\[\^[^\]]+\]:\s|\[[^\]:]+: (?:[^\]\\]|\\.)*\]$|\\)/;
 function mdNoteLineOut(l) {
   const t = l.trimStart();
+  if (!t) return l + '\\';   // #1844: a blank line would end the point, so it is written as a lone `\` (a hard break)
   if (!MD_NOTE_STRUCT.test(t) && !HR_RE.test(t)) return l;
   const lead = l.slice(0, l.length - t.length);
   // CommonMark escapes punctuation only, so an ordered marker escapes its `.`/`)` (`1\.`), not the digit
@@ -39165,6 +39333,32 @@ function mdNoteLineOut(l) {
 function mdNoteLineIn(l) {
   const u = l.replace(/^( *)\\/, '$1').replace(/^( *\d+)\\(?=[.)])/, '$1');
   return u !== l && mdNoteLineOut(u) === l ? u : l;
+}
+// #1844: leading whitespace on a point's own lines is not indentation, but Markdown reads it as such
+// (or trims it after a list marker), so it is written as character references, which render as the
+// spaces they stand for. A rest already opening with that shape takes a `\`, so the decode is exact.
+function mdLeadOut(l) {
+  const lead = l.match(/^[ \t]*/)[0], rest = l.slice(lead.length);
+  return lead.replace(/ /g, '&#32;').replace(/\t/g, '&#9;') + (/^\\*&#(?:32|9);/.test(rest) ? '\\' : '') + rest;
+}
+function mdLeadIn(l) {
+  const lead = l.match(/^(?:&#(?:32|9);)*/)[0], rest = l.slice(lead.length);
+  return lead.replace(/&#32;/g, ' ').replace(/&#9;/g, '\t') + (/^\\+&#(?:32|9);/.test(rest) ? rest.slice(1) : rest);
+}
+// #1844: a property value holding `]`, `·` or a line break would end or split the [k: v · k: v] line,
+// so those and `\` itself take a backslash escape (a line break is `\n`). mdPropsIn is the inverse.
+const MD_PROP_LINE = /^\[([^\]:]+: (?:[^\]\\]|\\.)*)\]$/;
+function mdPropValOut(v) { return String(v).replace(/[\\\]·]/g, '\\$&').replace(/\n/g, '\\n'); }
+function mdPropsIn(line) {
+  const m = MD_PROP_LINE.exec(line);
+  if (!m) return null;
+  const s = m[1], parts = [''];
+  for (let k = 0; k < s.length; k++) {
+    if (s[k] === '\\' && '\\]·n'.includes(s[k + 1] || ' ')) { parts[parts.length - 1] += s[k + 1] === 'n' ? '\n' : s[k + 1]; k++; }
+    else if (s.startsWith(' · ', k)) { parts.push(''); k += 2; }
+    else parts[parts.length - 1] += s[k];
+  }
+  return parts.map(kv => { const k = kv.indexOf(': '); return { key: kv.slice(0, k), val: kv.slice(k + 2) }; });
 }
 
 // Markdown export: a nested bullet list mirroring the outline, 2 spaces per level.
@@ -39272,9 +39466,14 @@ function toMarkdown(rootNode) {
         // blockquote nested in that item. A quote WITH children falls to the branch below and emits
         // `- > text` — a list item wrapping a blockquote, which is the only way Markdown can hold a
         // subtree under a quotation.
+        // #1844: a heading's later lines follow a hard break (`\`), as a list item's do, or they import
+        // as a paragraph under it; a paragraph's later lines take the note escapes, so a blank or
+        // structure-shaped line stays inside it. Leading whitespace is never read as indentation.
         const prefix = hLvl ? '#'.repeat(hLvl) + ' ' : '';
-        out.push(`${indent}${prefix}${lines[0]}`);
-        for (let i = 1; i < lines.length; i++) out.push(`${indent}${lines[i]}`);
+        const prose = !isQuote && node.type !== 'code';
+        const hb = (k) => (hLvl && k < lines.length - 1) ? '\\' : '';
+        out.push(`${indent}${prefix}${prose ? mdLeadOut(lines[0]) : lines[0]}${hb(0)}`);
+        for (let i = 1; i < lines.length; i++) out.push(`${indent}${!prose ? lines[i] : mdLeadOut(hLvl ? lines[i] : mdNoteLineOut(lines[i]))}${hb(i)}`);
       } else {
         const ownMarker = isTodo && isTaskFirst(body); // task form: the text IS the list item
         const marker = node.type === 'ol' ? `${ordinal}.` : '-';
@@ -39282,8 +39481,9 @@ function toMarkdown(rootNode) {
         // stay distinct from its note (plain continuation lines below) and re-import as its text.
         // A quote keeps `> ` per line and a fence is literal, so neither takes one.
         const brk = (k) => (k < lines.length - 1 && !isQuote && node.type !== 'code') ? '\\' : '';
-        out.push(ownMarker ? `${indent}${lines[0]}${brk(0)}` : `${indent}${marker} ${lines[0]}${brk(0)}`);
-        for (let i = 1; i < lines.length; i++) out.push(`${indent}  ${lines[i]}${brk(i)}`);
+        const lo = (l) => (isQuote || node.type === 'code') ? l : mdLeadOut(l);   // #1844
+        out.push(ownMarker ? `${indent}${lines[0]}${brk(0)}` : `${indent}${marker} ${lo(lines[0])}${brk(0)}`);
+        for (let i = 1; i < lines.length; i++) out.push(`${indent}  ${lo(lines[i])}${brk(i)}`);
       }
     }
     // the point's note: plain continuation lines indented under the item
@@ -39293,7 +39493,7 @@ function toMarkdown(rootNode) {
     // per-node properties as a single continuation line
     // App-maintained timestamps stay out of the lossy exports (#813); OPML keeps them.
     const exProps = (node.props || []).filter(p => !TIMESTAMP_KEYS.has((p.key || '').trim().toLowerCase()));
-    if (exProps.length) out.push(`${indent}  [${exProps.map(p => `${p.key}: ${lt(p.val)}`).join(' · ')}]`);
+    if (exProps.length) out.push(`${indent}  [${exProps.map(p => `${p.key}: ${mdPropValOut(lt(p.val))}`).join(' · ')}]`);   // #1844
     lastWasBlock = isBlock;
     // Footnote definitions in reference order, indented under the node. The run is its OWN block:
     // without the blank line it is a lazy continuation of the paragraph above, so `[^1]: …` prints
@@ -39332,6 +39532,10 @@ function markdownToPoints(md) {
   const fnDefs = [];    // {key, text} footnote definitions, attached at the end
   let tail = null;      // #1701 {node, ind}: the point the last line opened, until a blank line
   const indentOf = (s) => s.length - s.replace(/^ +/, '').length;
+  // #1844: drops a container's indent (a tab counts two columns) and keeps the rest verbatim, tabs included
+  const dropCols = (s, n) => { let k = 0; for (let col = 0; k < s.length && col < n && (s[k] === ' ' || s[k] === '\t'); k++) col += s[k] === '\t' ? 2 : 1; return s.slice(k); };
+  // #1701/#1844: a line ending in a hard break (`\`) continues on the next line, for an item and a heading alike
+  const joinBreaks = (s) => { while (s.endsWith('\\') && i + 1 < lines.length && lines[i + 1].trim()) s = s.slice(0, -1) + '\n' + mdLeadIn(lines[++i].trim()); return s; };
   const newSection = () => { base = null; listStack = []; para = null; };
   const attach = (ind, node) => {
     para = null; tail = { node, ind };
@@ -39350,14 +39554,14 @@ function markdownToPoints(md) {
   }
 
   for (; i < lines.length; i++) {
-    const raw = lines[i].replace(/\t/g, '  ');
+    const raw = lines[i].replace(/^[ \t]+/, m => m.replace(/\t/g, '  '));   // #1844: only indentation tabs widen
     const ind = indentOf(raw);
     const t = raw.trim();
     if (t === '') { para = null; tail = null; continue; }
 
     const fence = t.match(/^(`{3,}|~{3,})/);      // fenced code -> one code point holding the block
     if (fence) {
-      const buf = [raw];
+      const buf = [lines[i]];
       // #1738: only the same character, at least as long, closes it (CommonMark), so a ```` fence keeps its inner ```
       const close = new RegExp('^\\' + fence[1][0] + '{' + fence[1].length + ',}$');
       let j = i + 1;
@@ -39365,8 +39569,7 @@ function markdownToPoints(md) {
       i = j;
       // #1701: a fence inside a list item sits at the item's content column; that indent is the
       // container's, not the code's, so it comes off every line (fences included).
-      const strip = new RegExp('^ {0,' + ind + '}');
-      attach(ind, mkNode(buf.map(l => l.replace(/\t/g, '  ').replace(strip, '')).join('\n'), 'code'));
+      attach(ind, mkNode(buf.map(l => dropCols(l, ind)).join('\n'), 'code'));
       continue;
     }
     const h = t.match(/^(#{1,6})\s+(.*)$/);       // ATX heading -> a section (nest by level)
@@ -39374,14 +39577,14 @@ function markdownToPoints(md) {
     // heading under a bullet that way), so it nests like an item instead of opening a top-level section
     // that would swallow the siblings after it. A heading at the section's own column still sections.
     if (h && base !== null && listStack.length && ind - base > listStack[0].rel) {
-      attach(ind, mkNode(`${'#'.repeat(h[1].length)} ${h[2].trim()}`, `h${h[1].length}`));
+      attach(ind, mkNode(`${'#'.repeat(h[1].length)} ${joinBreaks(h[2].trim())}`, `h${h[1].length}`));
       continue;
     }
     if (h) {
       para = null;
       const level = h[1].length;
       while (sections.length > 1 && sections[sections.length - 1].level >= level) sections.pop();
-      const node = mkNode(`${'#'.repeat(level)} ${h[2].trim()}`, `h${level}`);
+      const node = mkNode(`${'#'.repeat(level)} ${joinBreaks(h[2].trim())}`, `h${level}`);
       sections[sections.length - 1].kids.push(node);
       sections.push({ level, kids: node.children });
       newSection();
@@ -39394,25 +39597,30 @@ function markdownToPoints(md) {
     const li = t.match(/^([-*+]|\d+[.)])(?:\s+(.*))?$/);                 // list item (bullet/ordered/task)
     // #1739: a bare marker (the trim ate `- `) is an empty item, but (CommonMark) never interrupts a paragraph
     if (li && (li[2] !== undefined || !para)) {
-      let rest = li[2] ?? '';
-      while (rest.endsWith('\\') && i + 1 < lines.length && lines[i + 1].trim()) rest = rest.slice(0, -1) + '\n' + lines[++i].trim();   // #1701: hard break = the item's next line
+      const rest = joinBreaks(mdLeadIn(li[2] ?? ''));   // #1701: hard break = the item's next line
       if (HR_RE.test(rest)) attach(ind, mkNode(rest, 'divider'));         // `- ---` is our exported divider
       else if (/^\[[ xX]\](\s|$)/.test(rest)) attach(ind, mkNode(`- ${rest}${rest.length === 3 ? ' ' : ''}`, 'todo'));   // a task keeps its box; #1739 an empty one is `- [ ] `
       else attach(ind, mkNode(rest, /^\d/.test(li[1]) ? 'ol' : 'ul'));
       continue;
     }
-    if (t.startsWith('> ') || t === '>') { attach(ind, mkNode(t, 'quote')); continue; }   // blockquote
+    const bq = t.startsWith('> ') || t === '>';
+    // #1844: a `>` line straight under a quote point, on its own or its content column, continues it
+    // (CommonMark reads consecutive `>` lines as one blockquote; toMarkdown writes one per line)
+    if (bq && tail && tail.node.text.startsWith('>') && !tail.noted && (ind === tail.ind || ind === tail.ind + 2)) {
+      tail.node.text += '\n' + t.replace(/^> ?/, ''); continue;
+    }
+    if (bq) { attach(ind, mkNode(t, 'quote')); continue; }   // blockquote
     // #1701: a plain line straight under a point (no blank line) on its content column is that point's
     // continuation, which toMarkdown writes for the note and, last, the [key: value · ...] property line.
     if (tail && ind >= tail.ind + 2) {
-      const pm = t.match(/^\[([^\]:]+: [^\]]*)\]$/);
-      if (pm) { tail.node.props = pm[1].split(' · ').map(kv => { const k = kv.indexOf(': '); return { key: kv.slice(0, k), val: kv.slice(k + 2) }; }); tail = null; }
-      else tail.node.note = (tail.node.note ? tail.node.note + '\n' : '') + mdNoteLineIn(raw.slice(tail.ind + 2));   // #1740
+      const pm = mdPropsIn(t);   // #1844
+      if (pm) { tail.node.props = pm; tail = null; }
+      else { tail.node.note = (tail.noted ? tail.node.note + '\n' : '') + mdNoteLineIn(dropCols(lines[i], tail.ind + 2)); tail.noted = true; }   // #1740; #1844 an empty first line counts
       para = null;
       continue;
     }
-    if (para) para.text += '\n' + t;                                     // paragraph: coalesce lines
-    else { const node = mkNode(t, 'para'); attach(ind, node); para = node; }
+    if (para) para.text += '\n' + mdNoteLineIn(mdLeadIn(t));            // paragraph: coalesce lines (#1844: the escapes toMarkdown wrote)
+    else { const node = mkNode(mdLeadIn(t), 'para'); attach(ind, node); para = node; }
   }
 
   for (const def of fnDefs) {   // attach each def to EVERY point that references it, so a source cited
@@ -44914,7 +45122,7 @@ function applyTheme() {
   themeColorMetas.forEach(m => { m.content = forcedMeta ? forcedMeta.dataset.sys : m.dataset.sys; });
   themeStyle.textContent = forcedTheme ? (forcedTheme === 'dark'
     ? ':root{color-scheme:dark;--bg:#1b1815;--fg:#ece7de;--muted:#a39a8d;--bullet:#7a7268;--cb:#7a7268;--hbg:#252220;--bdr:#37322b;--bdr-ui:#7a7268;--cbg:#272320;--del:#a39a8d;--ok:#84b389;--warn:#d9a25a;--bad:#f0928b;--info:#82b4e8;--sw-blue:#82b4e8;--sw-purple:#c4b5fd;--sw-green:#84b389;--sw-teal:#5ec8bd;--sw-orange:#e0a45e;--sw-red:#f0928b;--sw-pink:#e79ac8;--sw-indigo:#a5b4fc;--sw-oxblood:#e0937a;--sh-1:0 2px 6px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.40);--sh-2:0 4px 10px rgba(0,0,0,.5),0 14px 28px rgba(0,0,0,.48);--sh-up:0 -6px 28px rgba(0,0,0,.5);--row-hover:rgba(255,255,255,.04);--edit-row:color-mix(in srgb,var(--acc) 8%,transparent);--sel:color-mix(in srgb,var(--acc) 12%,transparent);--cell-sel:color-mix(in srgb,var(--acc) 22%,transparent);--hl:color-mix(in srgb,#caa53d 42%,transparent);--scrim:rgba(0,0,0,.55);--bad-fg:#16130f}'
-    : ':root{color-scheme:light;--bg:#f7f4ed;--fg:#1f1d1a;--muted:#6b665c;--bullet:#8f887b;--cb:#8f887b;--hbg:#fcfaf5;--bdr:#e5dfd2;--bdr-ui:#8f887b;--cbg:#eee9dd;--del:#6b665c;--ok:#1e7029;--warn:#8a5300;--bad:#b3271f;--info:#0f5cb0;--sw-blue:#0f5cb0;--sw-purple:#6d28d9;--sw-green:#1e7029;--sw-teal:#0f766e;--sw-orange:#9a5518;--sw-red:#b3271f;--sw-pink:#a3327a;--sw-indigo:#4338ca;--sw-oxblood:#8f2f22;--sh-1:0 1px 2px rgba(45,35,25,.08),0 6px 18px rgba(45,35,25,.10);--sh-2:0 2px 4px rgba(45,35,25,.10),0 12px 26px rgba(45,35,25,.14);--sh-up:0 -4px 24px rgba(45,35,25,.10);--row-hover:rgba(0,0,0,.028);--edit-row:color-mix(in srgb,var(--acc) 5.5%,transparent);--sel:color-mix(in srgb,var(--acc) 10%,transparent);--cell-sel:color-mix(in srgb,var(--acc) 18%,transparent);--hl:color-mix(in srgb,#e2c044 40%,transparent);--scrim:rgba(30,24,18,.38);--bad-fg:#fff}'
+    : ':root{color-scheme:light;--bg:#f7f4ed;--fg:#1f1d1a;--muted:#625d54;--bullet:#8f887b;--cb:#8f887b;--hbg:#fcfaf5;--bdr:#e5dfd2;--bdr-ui:#8f887b;--cbg:#eee9dd;--del:#6b665c;--ok:#1e7029;--warn:#8a5300;--bad:#b3271f;--info:#0f5cb0;--sw-blue:#0f5cb0;--sw-purple:#6d28d9;--sw-green:#1e7029;--sw-teal:#0f766e;--sw-orange:#9a5518;--sw-red:#b3271f;--sw-pink:#a3327a;--sw-indigo:#4338ca;--sw-oxblood:#8f2f22;--sh-1:0 1px 2px rgba(45,35,25,.08),0 6px 18px rgba(45,35,25,.10);--sh-2:0 2px 4px rgba(45,35,25,.10),0 12px 26px rgba(45,35,25,.14);--sh-up:0 -4px 24px rgba(45,35,25,.10);--row-hover:rgba(0,0,0,.028);--edit-row:color-mix(in srgb,var(--acc) 5.5%,transparent);--sel:color-mix(in srgb,var(--acc) 10%,transparent);--cell-sel:color-mix(in srgb,var(--acc) 18%,transparent);--hl:color-mix(in srgb,#e2c044 40%,transparent);--scrim:rgba(30,24,18,.38);--bad-fg:#fff}'
   ) : '';
   document.documentElement.style.colorScheme = forcedTheme || '';
   applyAccentCSS(dark);
@@ -45132,7 +45340,7 @@ const GUIDE = [
   // ── Navigate (essentials only) ────────────────────────────────────────────
   { id:'nav-move',    essential:true, essSection:'Navigate', keys:['↑','↓'],      essLabel:'Move between points' },
   { id:'nav-enter',   essential:true, essSection:'Navigate', keys:['Enter'],         essLabel:'Edit the point the cursor is on (after Esc leaves an edit)' },
-  { id:'nav-col',     essential:true, essSection:'Navigate', keys:[`${MOD}+.`,','],  essLabel:'Collapse / expand' },
+  { id:'nav-col',     essential:true, essSection:'Navigate', keys:[`${MOD}+.`,`${MOD}+,`], essLabel:'Collapse / expand' },
   { id:'nav-levels',  essential:true, essSection:'Navigate', keys:[`${MOD}+1–6`],     essLabel:'Collapse to N levels (browser may reserve; use 1/2/3/All)' },
   { id:'nav-zoom',    essential:true, essSection:'Navigate', keys:[`${MOD}+Enter`],  essLabel:'Zoom into point' },
   { id:'nav-esc',     essential:true, essSection:'Navigate', keys:['Esc'],           essLabel:'Zoom out / close panel' },
@@ -47565,6 +47773,9 @@ function showBuilderForm(cmd, pane, cfgOverride) {
     else delete _builderFormDrafts[cmd.id];
     _builderFormCmd = null;
     renderBuilderPane(cmd);
+    // #1877: the form held focus and is gone now, so hand it to the builder search, as _dialogCancel does
+    const searchEl = ioCard.querySelector('.builder-search');
+    if (searchEl && searchEl.isConnected) searchEl.focus();
   });
   return true;
 }
@@ -48316,7 +48527,7 @@ document.addEventListener('keydown', e => {
     // strip (the agenda) is not modal and the outline stays usable behind it, so containment -- not
     // an open-flag -- is the right test there.
     const a = document.activeElement;
-    if (!a || a === document.body) return true;              // the row-cursor state
+    if (isRowCursorHome(a, document.body)) return true;      // the row-cursor state (#1824: #vlist or <body>)
     // An interactive grid (a base, a Table view, a calendar) is an island INSIDE #outline: its cells
     // own their arrows and Backspace, so the row cursor must not move or select behind them. (#1793)
     if (a.closest('[role=grid]')) return false;
@@ -48330,7 +48541,7 @@ document.addEventListener('keydown', e => {
   // Zoomed with focus stranded on <body> (#816) (a dialog close, a stray blur), the
   // advertised Esc = zoom out must still fire even though the title/content handlers
   // can't see the key. Runs after the selection-clear above (back-out order, P1-3).
-  else if (e.key==='Escape' && focusedId && activeContentId == null && document.activeElement === document.body) { e.preventDefault(); zoomOut(); }
+  else if (e.key==='Escape' && focusedId && activeContentId == null && isRowCursorHome(document.activeElement, document.body)) { e.preventDefault(); zoomOut(); }
   if (e.key==='Tab' && selectedIds.size > 0 && activeContentId == null) {
     e.preventDefault();
     if (e.shiftKey) outdentSelected(); else indentSelected();
@@ -48384,7 +48595,7 @@ document.addEventListener('keydown', e => {
   // preventDefault before acting, so this covers the whole family — present and future — rather
   // than the one control that happened to be reported.
   if (e.key === 'Enter' && !e.defaultPrevented && activeContentId == null && !ctrl && !e.altKey && !e.shiftKey
-      && selectedIds.size === 0 && selFocusId != null && document.activeElement === document.body) {
+      && selectedIds.size === 0 && selFocusId != null && isRowCursorHome(document.activeElement, document.body)) {
     const el = document.querySelector(`.node-content[data-id="${CSS.escape(String(selFocusId))}"]`);
     const node = nodeById(selFocusId);
     if (el && node) {
@@ -48587,6 +48798,7 @@ function evictPrevVersions(map, keepN = PREV_KEEP_DOCS, byteCap = PREV_BYTE_CAP,
 }
 let _lastSnapshotAt = 0;
 let autosaveTimer = null;
+let _autosaveIdleCancel = null;   // the idle-time write the debounce queued (#1888)
 let autosaveDisabled = false; // set once an outline proves too large for localStorage
 
 // ── OPFS durable autosave (the working-copy store on non-folder-backed browsers) ──
@@ -48609,6 +48821,7 @@ let opfsOk = hasOPFS;
 let _lastLsQuota = false;   // #1113: was the last localStorage failure a quota one, or a block?
 const OPFS_AUTOSAVE_NAME = 'autosave.json';
 let _opfsWriting = false, _opfsPending = null;   // coalesce: one write in flight, keep only the latest pending payload
+let _lastOpfsModified = 0;   // #1840: autosave.json's lastModified after THIS tab's last write (unchanged = ours)
 // Gate: until the boot reconcile has read OPFS, autosave is held entirely, or the
 // fresh-boot empty doc would clobber a durable OPFS copy before we can restore it (the
 // reload race). Set true once reconcileOpfsOnBoot finishes (or when there's no OPFS).
@@ -48625,8 +48838,16 @@ async function writeOpfsAutosave(payload) {
   _opfsWriting = true;
   try {
     const fh = await opfsHandle(true);
+    // #1840: other tabs share this one file. The slot's foreign-document guard, for OPFS: a copy this
+    // tab did not write (it changed since our last write) that holds another document is kept first.
+    const f = await fh.getFile();
+    if (f.size && f.lastModified !== _lastOpfsModified) {
+      const cur = await f.text();
+      if (isForeignAutosave(cur, null, root.docId, performance.timeOrigin)) keepForeignAutosave(cur);
+    }
     const w = await fh.createWritable();
     await w.write(payload); await w.close();
+    _lastOpfsModified = (await fh.getFile()).lastModified;
     return true;
   } catch (_) {
     opfsOk = false;   // #1113: capability learned by experience -- this sink does not work here
@@ -48861,14 +49082,28 @@ function scheduleAutosave() {
   // A real user keypress in that tiny window sets _userEdited, so we don't lose it: the
   // pending flag re-fires the autosave the moment reconcile completes.
   if (!_opfsReconciled) { _autosaveDeferred = true; return; }
-  clearTimeout(autosaveTimer);
-  autosaveTimer = setTimeout(writeAutosavePayloadNow, 800);
+  cancelPendingAutosave();
+  // #1888: the write serializes the whole document (~118 ms at 50k points), so after the pause it
+  // waits for idle time, at most a second, instead of blocking the next keystroke.
+  autosaveTimer = setTimeout(() => { _autosaveIdleCancel = whenIdle(writeAutosavePayloadNow, 1000, window); }, 800);
   _savePending = true; updateSaveStatus();   // #1268: the chip reads "Saving…" until the debounced write lands
 }
 let _persistAsked = false;   // navigator.storage.persist() is requested once, on the first autosave write
+// #1888: run fn once the main thread is idle, at most `timeout` ms late; returns its cancel. `env` is
+// the window (passed, so this stays testable); without requestIdleCallback (Safari) a 0 ms timeout.
+function whenIdle(fn, timeout, env) {
+  if (typeof env.requestIdleCallback === 'function') { const id = env.requestIdleCallback(() => fn(), { timeout }); return () => env.cancelIdleCallback(id); }
+  const id = env.setTimeout(fn, 0);
+  return () => env.clearTimeout(id);
+}
+// Drops a pending autosave in either phase: the debounce timer or the queued idle-time write.
+function cancelPendingAutosave() {
+  clearTimeout(autosaveTimer); autosaveTimer = null;
+  if (_autosaveIdleCancel) { _autosaveIdleCancel(); _autosaveIdleCancel = null; }
+}
 // The debounce body, extracted so the pagehide flush below can run it synchronously.
 function writeAutosavePayloadNow() {
-  autosaveTimer = null;
+  cancelPendingAutosave();   // a flush writes now, so the queued idle-time copy must not write again
   const payload = withFoldedActive(() => JSON.stringify({ root, focusedId, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), fileModified: (workspaceFile ? _wsKnownModified : 0) }));
   // A shared snapshot never writes the browser slot: the embed wins every reload, so it could never
   // read the write back, and the slot belongs to the user's OWN document on this origin.
@@ -48898,7 +49133,6 @@ function writeAutosavePayloadNow() {
 // best-effort). The beforeunload guard only covers disk-mode (unsavedToDisk). (#802, UXP-195)
 function flushPendingAutosave() {
   if (!autosaveTimer) return;                          // nothing pending — already written
-  clearTimeout(autosaveTimer);
   writeAutosavePayloadNow();
 }
 window.addEventListener('pagehide', flushPendingAutosave);
@@ -48973,9 +49207,20 @@ function maybeNudgeRoll() {
 // Called from exitEdit right after the promote pass, gated on a real pill token being produced
 // this exit (_promotedLit is empty for a chip-only or no-op pass). Loads/examples never reach
 // exitEdit, so this greets genuine authoring, not the first-run tour or an inserted starter.
-function maybeNudgeFirstPill() {
+function maybeNudgeFirstPill(node) {
   if (_promotedLit.size === 0) return;   // no real pill token created this exit
-  fireNudge('firstpill', 'Nice, that is a live pill. Click it and it answers again, or click the text beside it to edit.');
+  fireNudge('firstpill', firstPillNudgeText(node, _promotedLit));
+}
+// #1871: the tip teaches the click the new pill really has. A random pill (pointRerollPlan's census,
+// or any generator) answers again; a calculation or variable that draws nothing opens its editor,
+// so telling a spreadsheet user that it re-rolls is wrong at the one moment they are coached. Pure.
+const FIRST_PILL_CALC_TYPES = new Set(['math', 'var', 'varref', 'query']);
+function firstPillNudgeText(node, promoted) {
+  const random = new Set(pointRerollPlan(node).map(p => p.key));
+  const toks = [...String(node?.text ?? '').matchAll(/\[\[([a-z]+):([a-z0-9]+)\]\]/gi)].filter(m => promoted.has(m[2]));
+  return toks.some(m => random.has(m[2]) || !FIRST_PILL_CALC_TYPES.has(m[1]))
+    ? 'Nice, that is a live pill. Click it and it answers again, or click the text beside it to edit.'
+    : 'Nice, that is a live pill. It recalculates by itself when its inputs change. Click it to edit the formula.';
 }
 // Trigger 4: a point whose text ENDS in a bare `word: number` (e.g. "Design mockups cost: 120") is a
 // beginner reaching for a trackable field, but a colon in prose is not a property today, so nothing
@@ -49091,6 +49336,18 @@ function isForeignAutosave(cur, mine, docId, since) {
   catch (_) { return false; }
 }
 let _lastSlotWrite = null, _foreignSlotNoticed = false;
+// Before overwriting another tab's document, keep it as this document's restore point (the
+// adoptDocWithRestorePoint precedent: rekeyed, so File > Restore earlier version finds it). Both
+// sinks call this: the slot, and OPFS, which is the only durable copy past the slot's ceiling (#1840).
+// shortcut: fire-and-forget like the rolling snapshot; a closing tab may outrun the stash.
+function keepForeignAutosave(cur) {
+  stashPayloadAsPrev(rekeyPayloadDocId(cur, root.docId), root.docId).then(ok => {
+    if (ok && _foreignSlotNoticed) return;
+    _foreignSlotNoticed = true;
+    flashHint(ok ? 'Another tab is saving a different document in this browser. Its latest copy is kept: File menu, Restore earlier version.'
+      : 'Another tab is saving a different document in this browser, and its copy could not be kept; storage may be full. Save one of them to a file.');
+  });
+}
 
 function writeLocalAutosave(payload) {
   if (payload == null) payload = withFoldedActive(() => JSON.stringify({ root, focusedId, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), fileModified: (workspaceFile ? _wsKnownModified : 0) }));
@@ -49134,18 +49391,8 @@ function writeLocalAutosave(payload) {
         }
       }
     }
-    // Before overwriting another tab's document, keep it as this document's restore point (the
-    // adoptDocWithRestorePoint precedent: rekeyed, so File > Restore earlier version finds it).
-    // shortcut: fire-and-forget like the rolling snapshot above; a closing tab may outrun the stash.
     const cur = localStorage.getItem(AUTOSAVE_KEY);
-    if (isForeignAutosave(cur, _lastSlotWrite, root.docId, performance.timeOrigin)) {
-      stashPayloadAsPrev(rekeyPayloadDocId(cur, root.docId), root.docId).then(ok => {
-        if (ok && _foreignSlotNoticed) return;
-        _foreignSlotNoticed = true;
-        flashHint(ok ? 'Another tab is saving a different document in this browser. Its latest copy is kept: File menu, Restore earlier version.'
-          : 'Another tab is saving a different document in this browser, and its copy could not be kept; storage may be full. Save one of them to a file.');
-      });
-    }
+    if (isForeignAutosave(cur, _lastSlotWrite, root.docId, performance.timeOrigin)) keepForeignAutosave(cur);
     localStorage.setItem(AUTOSAVE_KEY, payload);
     _lastSlotWrite = payload;
     if (!opfsOk && payload.length > STORAGE_SOFT_LIMIT) {   // #1113: capability, not presence
@@ -50391,6 +50638,14 @@ function openStarterGallery(opts = {}) {
       tlist.append(h, g);
       return g;
     };
+    // The two structural doors, set apart from the templates so a user who wants to just start writing
+    // or take the tour finds them at a glance. FIRST, above the templates (#1874): below them they sat
+    // past the card's bottom edge on every common laptop screen. Blank keeps the invitation.
+    const doors = addGroup('Start here');
+    addPick('Start with a blank document', 'An empty page. Write a point, press Enter for the next one.',
+      'Start with a blank document', () => { closeIo(); startBlankOutline(); }, doors);
+    addPick('Poke a live example', 'The guided tour of what a point can do, as a document you can play with.',
+      'Open the Welcome tour as a live example', () => { closeIo(); showExamplesDoc(); }, doors);
     const quick = WELCOME_QUICK_PICKS.map(id => STARTERS.find(s => s.id === id)).filter(Boolean);
     const popular = addGroup('Popular');
     quick.forEach(st => addPick(st.name, st.desc, `Insert the ${st.name} example`, () => pickStarter(st), popular));
@@ -50413,14 +50668,6 @@ function openStarterGallery(opts = {}) {
     // Safety net: any starter not in Popular or a named group still shows — a new starter is never dropped.
     const leftover = STARTERS.filter(st => !placed.has(st.id));
     if (leftover.length) { const moreG = addGroup('More'); leftover.forEach(st => addPick(st.name, st.desc, `Insert the ${st.name} example`, () => pickStarter(st), moreG)); }
-    // The two structural doors, set apart from the templates so a user who wants to just start writing
-    // or take the tour finds them at a glance rather than scrolling past twelve templates. Blank keeps
-    // the invitation (you can just start writing).
-    const doors = addGroup('Or');
-    addPick('Start with a blank document', 'An empty page. Write a point, press Enter for the next one.',
-      'Start with a blank document', () => { closeIo(); startBlankOutline(); }, doors);
-    addPick('Poke a live example', 'The guided tour of what a point can do, as a document you can play with.',
-      'Open the Welcome tour as a live example', () => { closeIo(); showExamplesDoc(); }, doors);
   } else {
     // Menu mode: the plain gallery, one flat list in the gallery's own order, unchanged.
     STARTERS.forEach(st => addPick(st.name, st.desc, `Insert the ${st.name} example`, () => pickStarter(st)));

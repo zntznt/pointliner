@@ -88,9 +88,11 @@ canonical shape:
 ```
 
 The **root** node (`mkRoot()`) additionally carries the document-level config that
-rides the OPML `<head>`: `savedSearches`, `templates`, `inboxId`, `plugins`,
-`docId` (the workspace identity for cross-doc links), and `journal`
-(`{mode, targetId}` — see Journal below). These live only on root, not on every node.
+rides the OPML `<head>`: `footnotes` (the document footnote store), `savedSearches`,
+`templates`, `inboxes` (slots 1 to 10), `plugins`, `appearance`, `calendar`, `calendars`,
+`gamelog`, `units`, `docId` (the workspace identity for cross-doc links), `seed`, `journal`
+(`{mode, targetId}`, see Journal below), `rollLog` and `allowWebImages`. These live only on
+root, not on every node.
 
 - **`node.text` is plain text and is the source of truth.** It holds markdown
   (`**bold**`, `- item`, `# heading`) and opaque artifact tokens
@@ -248,10 +250,13 @@ passes through `exitEdit`, so it would render typed `{…}` as raw source.**
 ### Render context globals (read this before touching rendering)
 
 `mdInline`'s pill handlers need each node's sidecar data but take no arguments.
-`renderContentHTML` sets module-level globals (`diceRenderList`,
-`markovRenderList`, `mathRenderList`, `varRenderList`,
-`grammarRenderList`, `globalVarMap`) immediately before calling
-`mdToHtml`, then clears them after.
+`withRenderContext(node, ctx, fn)` sets the module-level globals (the eight
+sidecar lists `diceRenderList` … `queryRenderList`, `cookieNode`, `renderVarMap`,
+`renderPosVarMap`, and optionally the `globalVarMap`/`globalRuleMap` snapshots),
+runs `fn`, and puts them back in `finally` (#1832). It is the only code that
+assigns them: rows (`renderContentHTML`), mirrors (`renderNodeInline`), base cells
+(`mtInline`), edit-mode rerolls and the math dialog preview all call it, and a
+census test fails on any other assignment. A new sidecar kind is one line there.
 This is safe **only because `mdToHtml` is fully synchronous** — there is no
 re-entrance. Any change that makes rendering async would break this and must
 thread the data through arguments instead.
@@ -260,7 +265,7 @@ The **one deliberate re-entrance** is the link *mirror* (`[[#id|]]` transcluding
 target node's rendered content inside a link). Because that render happens *during*
 `renderContentHTML` of the source node, `renderNodeInline` must **save the
 current globals, set them for the target, render, and then RESTORE them** (not clear
-to null — that would break the rest of the source render). A depth guard caps nesting
+to null, which would break the rest of the source render); `withRenderContext` does that. A depth guard caps nesting
 at 1 (a link inside a mirror renders title-only) so `A↔B` links can't recurse. Any new
 "render a node inside another" path must follow the same save/restore + depth discipline.
 **The cross-doc mirror rides the same wrapper** (4a, `guidance/cross-document-direction.md`):
@@ -324,9 +329,17 @@ changes.
 all app-specific data rides on **underscore-prefixed custom attributes**
 (`_type`, `_dice`, `_vars`, `_id`, …). Sidecar arrays are `JSON.stringify`'d into
 an attribute. **Doc-level config rides the `<head>`** as underscore-prefixed custom
-*elements* (`<_savedSearches>`, `<_templates>`, `<_inbox>`, `<_plugins>`, `<_docid>`,
-`<_journal>` — JSON content, same serialize+parse-in-one-change rule; `headEl`/`headJSONArray`
-are the shared serialize/parse pair, the validator dropping malformed entries on load).
+*elements*, one per `headEl(...)` call in `toOpml`: `<_footnotes>`, `<_savedSearches>`,
+`<_templates>`, `<_inboxes>`, `<_plugins>`, `<_appearance>`, `<_calendar>`, `<_calendars>`,
+`<_gamelog>`, `<_units>`, `<_docid>`, `<_seed>`, `<_journal>`, `<_rolllog>`, `<_allowwebimages>`, `<_format>`
+(JSON or scalar content, same serialize+parse-in-one-change rule; `headEl`/`headJSONArray`
+are the shared serialize/parse pair, the validator dropping malformed entries on load). Optional
+elements are written only when non-default, so a plain document stays clean. A legacy single
+`<_inbox>` pointer is read on load and migrated into inbox slot 1; it is never written. `<_format>` is the
+file format number (`OPML_FORMAT`): a file with a higher number was saved by a newer build and
+the app says so on open. Unknown `_` head elements and point attributes from a newer build ride
+`root.xhead` and `node.xattrs` and are written back unchanged on save (#1842). A test
+holds this list equal to `toOpml`'s `headEl` calls.
 `ex()` encodes `\n` as `&#10;` because XML attribute normalization
 would otherwise collapse literal newlines to spaces on re-parse. **OPML here is a
 storage format, not an interchange format** — the app owns the files, so inventing

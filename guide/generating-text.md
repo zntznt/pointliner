@@ -640,7 +640,8 @@ Rolls are normally fresh randomness, so two people opening the same file and cli
 get different results. When you want them to match, give the document a **seed**: the **File** menu,
 then **Random seed**, then a whole number.
 
-From then on **dice, decks and `{roll:}` draws** follow that seed, so a copy shared at the same seed
+From then on **dice, decks, `{roll:}` draws and every pick** (alternations, tables, oracles, Markov
+text) follow that seed, so a copy shared at the same seed
 replays the same session. Leave the field blank to turn it back off.
 
 A seed changes future rolls, not the ones already frozen on the page, so re-roll a pill to draw the

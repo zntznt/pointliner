@@ -446,6 +446,134 @@ test('#1794 every accent preset paints pill results at 4.5:1 on their own pill, 
   await pg.close();
 });
 
+// #1817: the expression echo inside a pill (`2d6`, `price * qty`) is muted ink on the pill's tint,
+// which the token-level audit never measured. Measured where it paints, every preset, both themes.
+test('#1817 the muted expression inside math, estimate and dice pills reads at 4.5:1 on its pill', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => showExamplesDoc());
+  await pg.waitForTimeout(500);
+  const r = await pg.evaluate(() => {
+    const still = document.createElement('style');
+    still.textContent = '*{transition:none!important}';
+    document.head.appendChild(still);
+    const cx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const rgba = s => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = s; cx.fillRect(0, 0, 1, 1); return [...cx.getImageData(0, 0, 1, 1).data]; };
+    const lum = c => c.slice(0, 3).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })
+      .reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const backdrop = el => { for (; el; el = el.parentElement) { const bg = rgba(getComputedStyle(el).backgroundColor);
+      if (bg[3] === 255) return bg; } return [255, 255, 255]; };
+    // a pill's own background is translucent-free (color-mix over --cbg), so it is the backdrop found
+    const KINDS = ['.math-expr', '.est-expr', '.dice-rolls'];
+    const failures = [], seen = {};
+    for (const theme of ['light', 'dark']) for (const p of ACCENT_PRESETS) {
+      forcedTheme = theme; accentId = p.id; applyTheme();
+      for (const sel of KINDS) for (const el of document.querySelectorAll('#outline ' + sel)) {
+        const cr = ratio(rgba(getComputedStyle(el).color), backdrop(el));
+        seen[sel] = (seen[sel] || 0) + 1;
+        if (cr < 4.5) failures.push(`${theme} ${p.id} ${sel} ${cr.toFixed(2)}:1`);
+      }
+    }
+    return { failures: [...new Set(failures)], seen };
+  });
+  for (const sel of ['.math-expr', '.est-expr', '.dice-rolls'])
+    assert.ok(r.seen[sel] > 0, `precondition: the examples document renders a ${sel}`);
+  assert.deepEqual(r.failures, [], 'muted expression ink below 4.5:1 on its pill');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+// #1820: in row mode focus sits on <body>, so the row cursor is the only focus indicator, and a
+// selection is what a bulk delete hits. The cursor must clear 3:1 against the page, and under forced
+// colors (Windows High Contrast) a selected row must still look different from an unselected one.
+test('#1820 the row cursor clears 3:1 and a selection stays visible under forced colors', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    root.children = [mkNode('One'), mkNode('Two'), mkNode('Three'), mkNode('Four')];
+    buildIndex(root, null); markDirty(); render();
+    const c = document.querySelectorAll('.node-content[data-id]')[1];
+    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
+  });
+  await pg.waitForTimeout(250);
+  await pg.keyboard.press('Escape'); await pg.waitForTimeout(250);
+  const cursor = await pg.evaluate(() => {
+    const cx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const rgba = s => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = s; cx.fillRect(0, 0, 1, 1); return [...cx.getImageData(0, 0, 1, 1).data]; };
+    const lum = c => c.slice(0, 3).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })
+      .reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const out = [];
+    for (const theme of ['light', 'dark']) for (const p of ACCENT_PRESETS) {
+      forcedTheme = theme; accentId = p.id; applyTheme();
+      const rows = document.querySelectorAll('.node-cursor>.node-row');
+      if (rows.length !== 1) { out.push(`${theme} ${p.id}: ${rows.length} cursor rows`); continue; }
+      const cs = getComputedStyle(rows[0]);
+      const oc = rgba(cs.outlineColor);
+      const cr = ratio(oc, rgba(getComputedStyle(document.body).backgroundColor));
+      if (cs.outlineStyle === 'none' || parseFloat(cs.outlineWidth) < 2 || oc[3] !== 255 || cr < 3)
+        out.push(`${theme} ${p.id}: ${cs.outlineStyle} ${cs.outlineWidth} alpha ${oc[3]} ${cr.toFixed(2)}:1`);
+    }
+    forcedTheme = 'light'; accentId = ACCENT_PRESETS[0].id; applyTheme();
+    return out;
+  });
+  assert.deepEqual(cursor, [], 'the row cursor must be one solid 2px outline at 3:1 or better');
+
+  await pg.emulateMedia({ forcedColors: 'active' });
+  await pg.keyboard.press('Shift+ArrowDown'); await pg.waitForTimeout(400);
+  const fc = await pg.evaluate(() => {
+    // compare what PAINTS: forced colors keeps a tint's alpha, so a 10% white over white is a
+    // different string from transparent and the same pixel. Composite each row over the page.
+    const cx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const paint = el => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = getComputedStyle(document.body).backgroundColor; cx.fillRect(0, 0, 1, 1);
+      cx.fillStyle = getComputedStyle(el).backgroundColor; cx.fillRect(0, 0, 1, 1); return [...cx.getImageData(0, 0, 1, 1).data]; };
+    const lum = c => c.slice(0, 3).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })
+      .reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const sel = [...document.querySelectorAll('.node-selected>.node-row')];
+    const plain = [...document.querySelectorAll('.node:not(.node-selected)>.node-row')];
+    return { forced: matchMedia('(forced-colors: active)').matches, nSel: sel.length, nPlain: plain.length,
+      ratios: sel.flatMap(s => plain.map(p => ratio(paint(s), paint(p)))) };
+  });
+  assert.ok(fc.forced, 'precondition: forced colors is emulated');
+  assert.equal(fc.nSel, 2, 'precondition: two points are selected');
+  assert.ok(fc.nPlain > 0, 'precondition: some point is not selected');
+  const worst = Math.min(...fc.ratios);
+  assert.ok(worst >= 3, `under forced colors a selected row paints at ${worst.toFixed(2)}:1 against an unselected one`);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+// #1819: seven focusable controls signalled focus by box-shadow or tint alone with outline:none, and
+// forced colors drops both. Each must show a real outline there. Driven with real :focus-visible
+// (a keyboard press first), since that is the state whose paint was missing.
+test('#1819 focus stays visible under forced colors on the add-row door, starter gallery and their siblings', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.emulateMedia({ forcedColors: 'active' });
+  const CLASSES = ['ghost-row', 'tpl-pick', 'rp-chip', 'mt-promote', 'web-img-blocked', 'pack-tpl-rm'];
+  await pg.evaluate(cls => {
+    const box = document.createElement('div'); box.id = 'fc-1819';
+    for (const c of cls) { const b = document.createElement('button'); b.className = c; b.textContent = c; box.appendChild(b); }
+    document.body.appendChild(box);
+  }, CLASSES);
+  await pg.keyboard.press('Shift');
+  const r = await pg.evaluate(cls => {
+    const out = { forced: matchMedia('(forced-colors: active)').matches, bad: [], visible: 0 };
+    for (const c of cls) {
+      const el = document.querySelector('#fc-1819 .' + c); el.focus();
+      if (!el.matches(':focus-visible')) continue;
+      out.visible++;
+      const cs = getComputedStyle(el);
+      if (cs.outlineStyle === 'none' || parseFloat(cs.outlineWidth) < 2) out.bad.push(`${c}: ${cs.outlineStyle} ${cs.outlineWidth}`);
+    }
+    return out;
+  }, CLASSES);
+  assert.ok(r.forced, 'precondition: forced colors is emulated');
+  assert.equal(r.visible, CLASSES.length, 'precondition: every control matched :focus-visible');
+  assert.deepEqual(r.bad, [], 'focus indicators that vanish under forced colors');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 test('G1: a modifier typed before the die rolls, and a declaration with dice inside math feeds its reader', { skip: skip() }, async () => {
   const pg = await fresh();
   await blankWithCaret(pg);
@@ -545,6 +673,26 @@ test('keyboard door: Shift+F10 opens the bullet menu and focus lands INSIDE it',
   assert.ok(r.menuOpen, 'the menu opened');
   assert.ok(!r.onBody, 'focus did not fall to <body>');
   assert.ok(r.focusInMenu, 'focus is inside the menu, not merely near it: ' + r.landed);
+  await pg.close();
+});
+
+// #1873: a click inside the 200 ms hover dwell zoomed in, re-rendered the row away, and then the
+// dwell timer opened the point menu against the DETACHED bullet, pinned at the window's top-left.
+test('#1873 a quick click on a bullet zooms in and never opens the point menu afterwards', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await blankWithCaret(pg);
+  await pg.keyboard.type('Rent 1200', { delay: 5 });
+  await pg.keyboard.press('Escape'); await pg.waitForTimeout(300);
+  const id = await pg.evaluate(() => root.children[0].id);
+  const box = await pg.locator(`.node[data-id="${id}"] .bullet`).first().boundingBox();
+  await pg.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await pg.waitForTimeout(50);
+  await pg.mouse.down(); await pg.mouse.up();
+  await pg.waitForTimeout(450);
+  const r = await pg.evaluate(() => ({ zoomed: focusedId, menu: !!document.querySelector('#bpop.on') }));
+  assert.equal(r.zoomed, id, 'the click zoomed into the point');
+  assert.equal(r.menu, false, 'the point menu stays shut after the dwell would have fired');
+  assert.deepEqual(pageErrors, []);
   await pg.close();
 });
 
@@ -949,6 +1097,40 @@ test('a keystroke during an in-flight folder write stays unsaved and reaches the
   assert.deepEqual(pageErrors, []);
 });
 
+// #1888: the debounced autosave serializes the whole document (~118 ms at 50k points). Run from the
+// 800 ms timer it landed exactly when the user paused, so a keystroke resumed in that window waited
+// for all of it. It now runs from requestIdleCallback. The idle queue is held by this check, so the
+// order is decided by construction, not by a timer. Driven on the pre-fix build: the queue never
+// received the write (it ran inside the timer task) and the first wait timed out.
+test('#1888 the debounced autosave writes from an idle callback; typing or a flush cancels it', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    window.__idle = []; window.__writes = [];
+    window.requestIdleCallback = (fn, opts) => window.__idle.push({ fn, opts, cancelled: false });
+    window.cancelIdleCallback = (id) => { if (window.__idle[id - 1]) window.__idle[id - 1].cancelled = true; };
+    const w = writeLocalAutosave;
+    window.writeLocalAutosave = (p) => { window.__writes.push(JSON.parse(p).root.children[0].text); w(p); };
+  });
+  await pg.keyboard.type('a');
+  await waitFn(pg, () => window.__idle.length === 1);
+  const queued = await pg.evaluate(() => ({ writes: window.__writes.length, timeout: window.__idle[0].opts?.timeout }));
+  assert.equal(queued.writes, 0, 'the debounce queues the write for idle time instead of running it in the timer task');
+  assert.ok(queued.timeout > 0 && queued.timeout <= 2000, 'with a deadline, so a busy page still saves');
+
+  await pg.keyboard.type('b');           // typing resumed before the idle callback ran
+  assert.equal(await pg.evaluate(() => window.__idle[0].cancelled), true, 'a keystroke cancels the queued write');
+  await waitFn(pg, () => window.__idle.length === 2);
+  await pg.evaluate(() => window.__idle[1].fn({ timeRemaining: () => 50, didTimeout: false }));
+  assert.deepEqual(await pg.evaluate(() => window.__writes), ['ab'], 'the idle callback writes once, with both keys');
+
+  await pg.keyboard.type('c');
+  await waitFn(pg, () => window.__idle.length === 3);
+  const flushed = await pg.evaluate(() => { flushPendingAutosave(); return { writes: window.__writes.slice(), cancelled: window.__idle[2].cancelled }; });
+  assert.deepEqual(flushed, { writes: ['ab', 'abc'], cancelled: true },
+    'pagehide still writes a write that is waiting for idle time, synchronously, and cancels the idle copy');
+  assert.deepEqual(pageErrors, []);
+});
+
 // Use real Chromium OPFS files so both the conflict fingerprint and resulting
 // bytes come from the filesystem. The only synthetic timing is when the user edits.
 async function folderConflictPage(t) {
@@ -1272,6 +1454,45 @@ test('#1786 reconnecting a folder keeps the work done while it was unreachable',
   assert.deepEqual(pageErrors, []);
 });
 
+// #1840: two tabs share ONE OPFS autosave.json. With the localStorage slot off (past its ceiling),
+// the slot's foreign-document guard never ran, so the last tab to write erased the other tab's
+// only durable copy. Two real pages on one origin, real OPFS.
+test('#1840 a tab overwriting another document in OPFS keeps it as a restore point and says so', { skip: skip() }, async t => {
+  const origin = swOrigin();
+  const url = await origin.listen();
+  t.after(() => origin.close());
+  const ctx = await browser.newContext();   // one context: both tabs share the origin's OPFS
+  pageErrors = [];
+  const tab = async () => {
+    const pg = await ctx.newPage();
+    pg.on('pageerror', e => pageErrors.push(String(e).split('\n')[0]));
+    await pg.goto(url);
+    await waitFn(pg, () => _opfsReconciled, null, 10000);
+    return pg;
+  };
+  const a = await tab(), b = await tab();
+  const save = (pg, id, text) => pg.evaluate(async ([id, text]) => {
+    if (_welcomeOpen) closeIo();
+    root.docId = id; root.children = [mkNode(text)]; buildIndex(root); markDirty();
+    window.__hints = window.__hints || []; const hint = flashHint; flashHint = m => { window.__hints.push(m); hint(m); };
+    autosaveDisabled = true;   // past the localStorage ceiling: OPFS is the only durable copy
+    clearTimeout(autosaveTimer); writeAutosavePayloadNow();
+    while (_opfsWriting) await new Promise(r => setTimeout(r, 20));
+    await new Promise(r => setTimeout(r, 100));   // the fire-and-forget stash and its toast
+    flashHint = hint;
+    return { hints: window.__hints, opfs: JSON.parse((await readOpfsAutosave()).text).root.docId };
+  }, [id, text]);
+  await save(b, 'doc-b', 'DOC-B only copy');
+  const r = await save(a, 'doc-a', 'DOC-A only copy');
+  assert.equal(r.opfs, 'doc-a', 'the writing tab still owns the live copy');
+  const kept = await a.evaluate(() => earlierVersionForCurrentDoc()?.root.children.map(n => n.text));
+  assert.deepEqual(kept, ['DOC-B only copy'], 'the other tab\'s document is a restore point, not gone');
+  assert.equal(r.hints.filter(h => /Another tab is saving a different document/.test(h)).length, 1, 'and one message says so');
+  const again = await save(a, 'doc-a', 'A second edit');
+  assert.equal(again.hints.filter(h => /Another tab/.test(h)).length, 1, 'this tab\'s own later writes are not foreign');
+  assert.deepEqual(pageErrors, []);
+});
+
 // "Drag a file onto the page" is what the app says when the file picker is refused, and nothing
 // opened a dropped document: the browser took the drop and replaced the app with the file.
 test('a document dropped on the page opens; any other file is refused without leaving the app', { skip: skip() }, async () => {
@@ -1402,6 +1623,37 @@ test('#1609 adopting several malformed dates shows one summary and keeps their b
     'adoption announces one aggregated summary');
   assert.deepEqual(r.text, ['{date due: bad-one}', '{date start: bad-two}'], 'the malformed braces remain literal');
   assert.equal(r.toast, r.said[0], 'the visible toast is the same single summary');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+// #1834: a malformed sidecar used to vanish at load with no word, and the next save made it permanent.
+// #1842: a file from a newer build lost the attributes and head elements this build did not know.
+test('#1834 #1842 a malformed sidecar is named on open, and a newer build\'s data survives the save', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const r = await pg.evaluate(() => {
+    const said = [];
+    const original = window.announce;
+    window.announce = (message, ...args) => { said.push(message); return original(message, ...args); };
+    adoptDoc(fromOpml('<?xml version="1.0"?><opml version="2.0"><head><title>N</title><_format>999</_format><_boards>[1]</_boards></head><body>'
+      + '<outline text="a [[dice:d1]]" _dice="[{broken" _id="a"/><outline text="b [[dice:d2]]" _dice="{}" _id="b"/>'
+      + '<outline text="c" _gallery="{&quot;kind&quot;:&quot;wall&quot;}" _id="c"/></body></opml>'), { fileName: 'n.opml' });
+    window.announce = original;
+    const saved = toOpml(root);
+    return { said: said.filter(m => /saved by a newer version|could not be read/.test(m)), saved };
+  });
+  assert.deepEqual(r.said, ['This file was saved by a newer version of Pointliner. Reload the page to update before editing, or its newer settings may be lost.'
+    + ' Some saved data in this file could not be read and does not show here: _dice on 2 points. Keep a copy of the original file.'], 'one message names both');
+  assert.ok(r.saved.includes('_gallery="{&quot;kind&quot;:&quot;wall&quot;}"'), 'the newer attribute reaches the next save');
+  assert.ok(r.saved.includes('<_boards>[1]</_boards>'), 'and so does the newer head element');
+  const clean = await pg.evaluate(() => {
+    const said = []; const original = window.announce;
+    window.announce = (m, ...a) => { said.push(m); return original(m, ...a); };
+    adoptDoc(fromOpml(toOpml(root)), { fileName: 'n.opml' });
+    window.announce = original;
+    return said.filter(m => /could not be read/.test(m));
+  });
+  assert.deepEqual(clean, [], 'a file this build wrote opens without a message');
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });
@@ -2069,6 +2321,31 @@ test('#1464 Escape from a command form returns to the builder, not behind it', {
   }));
   assert.equal(out.overlay, 'none', 'the second Escape closes the builder');
   assert.match(out.active, /node-content/, 'and the caret is back in the point');
+});
+
+// #1877: the same walk for every EMBEDDED form (BUILDER_FORMS). Their Cancel re-rendered the pane
+// and focused nothing, so Escape dropped focus on <body> and a second Escape could not close the
+// builder. One handler serves the whole family, so every member is driven.
+test('#1877 Escape from every embedded builder form returns to the builder, and a second Escape closes it', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const doors = await pg.evaluate(() => Object.keys(BUILDER_FORMS));
+  assert.deepEqual(doors.slice().sort(), ['@table', 'convert', 'image', 'link', 'meter'],
+    'the census: a new embedded form joins this walk');
+  for (const typed of ['/table', '/meter', '@link', '@image', '@convert']) {
+    await blankWithCaret(pg);
+    await pg.keyboard.type(typed, { delay: 25 }); await pg.waitForTimeout(420);
+    await pg.keyboard.press('Enter'); await pg.waitForTimeout(450);
+    assert.ok(await pg.evaluate(() => document.activeElement.matches('.builder-field-input')),
+      `${typed}: the embedded form opened with focus in its first field`);
+    await pg.keyboard.press('Escape'); await pg.waitForTimeout(350);
+    assert.ok(await pg.evaluate(() => document.activeElement.matches('.builder-search')),
+      `${typed}: Escape lands focus in the builder search, not on <body>`);
+    await pg.keyboard.press('Escape'); await pg.waitForTimeout(400);
+    assert.equal(await pg.evaluate(() => getComputedStyle(document.getElementById('io-back')).display), 'none',
+      `${typed}: a second Escape closes the builder`);
+  }
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
 });
 
 test('#1464 Enter on Cancel cancels, and Enter on the commit button still commits', { skip: skip() }, async () => {
@@ -3531,7 +3808,7 @@ test('#1490 Escape leaves a cursor you can hear, and Enter gets back into that p
   const st = () => pg.evaluate(() => {
     const a = document.activeElement, cur = document.querySelector('.node-cursor');
     return {
-      onBody: a === document.body,
+      onBody: a === document.body || a === vlist,   // #1824: the rung parks on the tree, still not on a point
       editing: a.classList?.contains('node-content') && a.dataset.editing ? nodeById(a.dataset.id)?.text : null,
       caret: a.classList?.contains('node-content') && a.dataset.editing ? getCaretOffset(a) : null,
       cursorRow: cur ? nodeById(cur.dataset.id)?.text : null,
@@ -3542,7 +3819,7 @@ test('#1490 Escape leaves a cursor you can hear, and Enter gets back into that p
 
   await pg.keyboard.press('Escape'); await pg.waitForTimeout(550);
   const esc = await st();
-  assert.equal(esc.onBody, true, 'blur is still the rung — focus on the point would re-enter the edit');
+  assert.equal(esc.onBody, true, 'blur is still the rung (focus on the tree, #1824): focus on the point would re-enter the edit');
   assert.equal(esc.cursorRow, 'Two', 'but the cursor is PAINTED on the point you left, not nowhere');
   assert.equal(esc.live, 'Two, 2 of 3', 'and said, with its position — there is no focused element to fall back on');
 
@@ -3579,6 +3856,75 @@ test('#1490 Escape leaves a cursor you can hear, and Enter gets back into that p
   assert.equal(await pg2.evaluate(() => document.activeElement === document.body), false,
     'precondition: the builder holds focus, so the row-cursor Enter is out of reach');
   await pg2.close(); await pg.close();
+});
+
+// 42b. #1818 #1822 #1823 #1824: what assistive tech is handed, read from Chromium's own AX tree.
+// Driven because every one of these is a fact about the computed tree (accessible names, roles,
+// focus) that no source pin can see: an aria-label the name computation ignores passes its pin.
+test('#1822 the tree, its pills and the row cursor read as what they are to assistive tech', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    root.children = [mkNode('One'), mkNode('| A | B |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |'), mkNode('Three')];
+    root.children.forEach(n => { n.type = 'ul'; nodeMap.set(n.id, n); parentMap.set(n.id, root); });
+    root.children[1].type = 'base';
+    buildIndex(root, null); markDirty(); render();
+    const c = document.querySelectorAll('.node-content')[0];
+    enterEdit(c, nodeById(c.dataset.id)); c.focus(); activeContentId = c.dataset.id;
+  });
+  await pg.waitForTimeout(350);
+  await pg.keyboard.press('End'); await pg.keyboard.type(' {2d6}', { delay: 30 }); await pg.waitForTimeout(300);
+  await pg.keyboard.press('Escape'); await pg.waitForTimeout(550);
+  const cdp = await pg.context().newCDPSession(pg);
+  const ax = async () => (await cdp.send('Accessibility.getFullAXTree')).nodes
+    .filter(n => !n.ignored).map(n => ({ role: n.role?.value, name: n.name?.value || '' }));
+  const live = () => pg.evaluate(() => (document.getElementById('a11y-live') || {}).textContent || '');
+  const total = () => pg.evaluate(() => document.querySelector('.dice-roll .dice-total')?.textContent);
+
+  // #1822: each row is named by its words alone, no control labels around them.
+  let tree = await ax();
+  const items = tree.filter(n => n.role === 'treeitem').map(n => n.name);
+  assert.equal(items.length, 3, `three rows in the tree (${items})`);
+  assert.equal(items[0], `One 2d6 = ${await total()}`);
+  assert.equal(items[1], 'Base, 2 columns, 2 rows', '#1818: a base is a summary, not its source');
+  assert.equal(items[2], 'Three');
+  // #1823: the pill is a button (its pencil still one too), the editor a named textbox.
+  const pills = tree.filter(n => n.name.startsWith('Dice roll 2d6'));
+  assert.deepEqual(pills.map(n => n.role), ['button'], 'exactly one dice pill, and it is a button');
+  assert.deepEqual(tree.filter(n => n.name === 'Edit dice').map(n => n.role), ['button'], 'the edit door stays reachable');
+  assert.equal(tree.filter(n => n.role === 'textbox' && n.name === 'Point').length, 2, 'two text points, the base is no textbox');
+
+  // #1824: the cursor's focus home is the tree, with the cursor row as its active descendant.
+  const focus = () => pg.evaluate(() => {
+    const ad = vlist.getAttribute('aria-activedescendant'), el = ad && document.getElementById(ad);
+    return { onTree: document.activeElement === vlist, ad: el ? nodeById(el.dataset.id).text.split('\n')[0] : ad,
+             cursorIsAd: !!el && el.classList.contains('node-cursor') };
+  });
+  let f = await focus();
+  assert.equal(f.onTree, true, 'Escape parks focus on the tree, so a screen reader passes the arrows through');
+  assert.match(String(f.ad), /^One /, 'with the row it left as the active descendant');
+  assert.equal(f.cursorIsAd, true, 'the same row the cursor paints');
+  assert.match(await live(), /^One 2d6 = \d+, 1 of 3$/);
+  await pg.keyboard.press('ArrowDown'); await pg.waitForTimeout(300);
+  f = await focus();
+  assert.equal(f.onTree, true, 'the arrows keep focus on the tree');
+  assert.equal(f.ad, '| A | B |', 'and the active descendant follows the cursor');
+  assert.equal(await live(), 'Base, 2 columns, 2 rows, 2 of 3', '#1818: the cursor says the summary too');
+
+  // #1822: the name follows an in-place repaint (a re-roll), not the words the row was built with.
+  const before = await total();
+  for (let i = 0; i < 12 && (await total()) === before; i++)
+    await pg.evaluate(() => { const n = root.children[0]; rerollDice(n, n.dice[0].key); });
+  const after = await total();
+  assert.notEqual(after, before, 'precondition: a re-roll changed the total');
+  assert.equal(await pg.evaluate(() => document.querySelector('.node[data-id="' + root.children[0].id + '"]').getAttribute('aria-label')),
+    `One 2d6 = ${after}`);
+
+  // and Enter from the tree still gets back in (the #1490 way in, now gated on the tree too).
+  await pg.keyboard.press('ArrowDown'); await pg.waitForTimeout(250);
+  await pg.keyboard.press('Enter'); await pg.waitForTimeout(450);
+  assert.equal(await pg.evaluate(() => document.activeElement.dataset?.editing ? nodeById(document.activeElement.dataset.id).text : null),
+    'Three', 'Enter on the tree re-enters the point under the cursor');
+  await pg.close();
 });
 
 // 43. #1244 — an imported bibliography you can CITE. Driven because the claim is about what the two
@@ -3794,10 +4140,10 @@ test('#1496 the row-cursor Enter still works when nothing else handled the key',
   await pg.waitForTimeout(400);
   await pg.keyboard.press('Escape'); await pg.waitForTimeout(550);
   const parked = await pg.evaluate(() => ({
-    onBody: document.activeElement === document.body,
+    onBody: document.activeElement === document.body || document.activeElement === vlist,
     cursor: document.querySelector('.node-cursor') ? nodeById(document.querySelector('.node-cursor').dataset.id).text : null,
   }));
-  assert.equal(parked.onBody, true, 'precondition: the blur rung parks focus on the page body');
+  assert.equal(parked.onBody, true, 'precondition: the blur rung parks focus on the tree (#1824), no field or dialog');
   assert.equal(parked.cursor, 'Two', 'with the row cursor on the point it left');
 
   await pg.keyboard.press('Enter'); await pg.waitForTimeout(500);
@@ -5225,6 +5571,31 @@ test('G6 a deck over a named table deals distinct entries, and an over-ask says 
   await pg.close();
 });
 
+// #1871: the once-ever first-pill tip taught "click it and it answers again" even when the first
+// pill was a calculation, whose click opens its editor. Typed for real, both kinds, with the tip's
+// once-ever memory cleared between them.
+test('#1871 the first-pill tip names the gesture the typed pill actually has', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => { window.__said = []; const f = flashHint; flashHint = (m, ...a) => { window.__said.push(m); return f(m, ...a); }; });
+  const tipFor = async typed => {
+    await pg.evaluate(() => { localStorage.removeItem(NUDGE_STORE_KEY); window.__said = []; });
+    await blankWithCaret(pg);
+    await pg.keyboard.type(typed, { delay: 5 });
+    await pg.keyboard.press('Enter');
+    await waitFn(pg, () => window.__said.some(m => m.startsWith('Nice, that is a live pill.')), null, 5000);
+    return pg.evaluate(() => window.__said.filter(m => m.startsWith('Nice, that is a live pill.')));
+  };
+  const calc = await tipFor('Total {= 120 + 80}');
+  assert.equal(calc.length, 1, 'exactly one tip for the calculation');
+  assert.doesNotMatch(calc[0], /answers again/, 'a calculation is not re-rolled by a click');
+  assert.match(calc[0], /recalculates by itself/, 'it says what a calculation does instead');
+  const roll = await tipFor('Attack {2d6}');
+  assert.equal(roll.length, 1, 'exactly one tip for the roll');
+  assert.match(roll[0], /Click it and it answers again/, 'a random pill keeps the re-roll gesture');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 // G4, driven. A multi-die procedure was one click per pill and one undo per click. Typed with real
 // keystrokes, `/reroll` in the point must roll every random pill again (and leave the plain total
 // alone), push ONE undo step that a single Ctrl+Z reverses, and file the roll log as ONE group.
@@ -6100,7 +6471,8 @@ test('#1512 an open dialog owns its keys, and the outline still owns its own', {
   await pg.keyboard.press('Escape');            // row-cursor state
   await pg.waitForTimeout(300);
   const cursor0 = await state();
-  assert.match(cursor0.ae, /BODY/, 'precondition: the row cursor really does leave focus on <body>');
+  assert.equal(await pg.evaluate(() => document.activeElement === document.body || document.activeElement === vlist), true,
+    'precondition: the row cursor leaves focus on its home (the tree since #1824), not on a control');
   await pg.keyboard.press('ArrowDown');
   await pg.waitForTimeout(200);
   const moved = await state();
@@ -6509,7 +6881,8 @@ test('#1515 every toolbar strip hands the caret back to the interrupted edit', {
   await pg.keyboard.press('Escape');
   await pg.waitForTimeout(400);
   const rung = await state();
-  assert.equal(rung.tag, 'BODY', 'with no edit to return to, Escape lands on the blur rung');
+  assert.equal(await pg.evaluate(() => document.activeElement === document.body || document.activeElement === vlist), true,
+    'with no edit to return to, Escape lands on the blur rung (the tree, #1824)');
   assert.equal(rung.cursor, '▶Alpha', 'and the row cursor is PAINTED, not merely implied');
   assert.equal(rung.live, 'Alpha, 1 of 3', 'and announced with its position');
   await pg.keyboard.press('ArrowDown');
@@ -6663,6 +7036,75 @@ test('#1516 the touch Insert-a-pill button opens the menu at any caret', { skip:
 
   assert.deepEqual(pageErrors, [], 'no page errors on the touch surface');
   await pg.close();
+  await touchCtx.close();
+});
+
+// #1880 — the one-time touch tip fired on a 900 ms boot timer, under the first-run Welcome chooser,
+// timed out before a starter was picked, and burned its once-only key: a phone user never saw the only
+// explanation of the touch gestures. Driven on a FRESH profile, because the bug is the first run.
+test('#1880 the touch tip waits for the Welcome chooser, then shows once over the outline', { skip: skip() }, async () => {
+  if (!browser) assert.fail(launchErr || 'no browser was launched');
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true });
+  const pg = await ctx.newPage();
+  pageErrors = [];
+  pg.on('pageerror', e => pageErrors.push(String(e).split('\n')[0]));
+  await pg.goto(APP);
+  await waitFn(pg, () => IS_TOUCH && _welcomeOpen && document.getElementById('io-card').contains(document.activeElement), null, 10000);
+  const tip = () => pg.evaluate(() => ({ key: localStorage.getItem(TOUCH_HINT_KEY),
+    shown: (document.getElementById('flash-hint')?.textContent || '').startsWith('Tip: swipe') }));
+  await pg.waitForTimeout(1600);   // well past the boot timer
+  assert.deepEqual(await tip(), { key: null, shown: false },
+    'under the Welcome chooser the tip neither paints nor spends its once-only key');
+  await pg.keyboard.press('Escape');   // Start blank
+  await waitFn(pg, () => !_welcomeOpen && (document.getElementById('flash-hint')?.textContent || '').startsWith('Tip: swipe'), null, 5000);
+  assert.deepEqual(await tip(), { key: '1', shown: true }, 'once the outline is in view the tip shows, and only then is it keyed');
+  assert.deepEqual(pageErrors, [], 'no page errors');
+  await ctx.close();
+});
+
+// #1881 — a swipe to indent a point nobody was editing ran the Tab path's "focus the moved point"
+// contract, so it entered edit and, inside the pointerup's user activation, raised the soft keyboard
+// after every swipe. Real CDP touch, so the swipe's own pointer handlers decide the gesture.
+test('#1881 a swipe or long-press move on a point not being edited stays out of edit', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.evaluate(() => {
+    if (_welcomeOpen) closeIo();
+    root.children = ['Alpha', 'Beta', 'Gamma'].map(t => mkNode(t));
+    buildIndex(root, null); markDirty(); render(); document.activeElement?.blur();
+  });
+  await pg.waitForTimeout(250);
+  const cdp = await touchCtx.newCDPSession(pg);
+  const swipe = async (text, dx) => {
+    const b = await pg.locator('.node-content', { hasText: text }).boundingBox();
+    const x = b.x + 60, y = b.y + b.height / 2;
+    const at = (type, xx) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: xx, y }] });
+    await at('touchStart', x);
+    for (let i = 1; i <= 9; i++) await at('touchMove', x + dx * i / 9);
+    await at('touchEnd', x + dx);
+    await pg.waitForTimeout(300);
+  };
+  const state = () => pg.evaluate(() => ({
+    shape: root.children.map(n => n.text + (n.children.length ? '[' + n.children.map(k => k.text).join(',') + ']' : '')),
+    editing: document.querySelector('.node-content[data-editing]')?.textContent ?? null,
+    editBar: document.getElementById('edit-bar').classList.contains('on'),
+  }));
+  await swipe('Beta', 90);
+  assert.deepEqual(await state(), { shape: ['Alpha[Beta]', 'Gamma'], editing: null, editBar: false },
+    'a right swipe indents the point and leaves the outline in display mode');
+  await swipe('Beta', -90);
+  assert.deepEqual(await state(), { shape: ['Alpha', 'Beta', 'Gamma'], editing: null, editBar: false },
+    'a left swipe outdents it, still without entering edit');
+  // The sibling door: the long-press bullet menu's Move down is display-mode reshaping on touch too.
+  await pg.evaluate(() => {
+    const id = root.children[0].id;
+    showBulletPopup(id, document.querySelector(`.node-row:has(.node-content[data-id="${id}"]) .bullet`));
+    const item = [...document.querySelectorAll('#bpop .cmd-item')].find(el => el.textContent.trim() === 'Move down');
+    item.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  });
+  await pg.waitForTimeout(300);
+  assert.deepEqual(await state(), { shape: ['Beta', 'Alpha', 'Gamma'], editing: null, editBar: false },
+    'the bullet menu Move down reorders without entering edit');
+  assert.deepEqual(pageErrors, [], 'no page errors on the touch surface');
   await touchCtx.close();
 });
 
@@ -6857,6 +7299,7 @@ test('#1582 census: every document and point field toOpml saves comes back from 
       units: normalizeUnits({ gp: { dim: 'coin', ratio: 1 }, sp: { dim: 'coin', ratio: 0.1 } }),
       docId: 'census-doc', seed: 1582, journal: { mode: 'file', targetId: 'census-kid' },
       rollLog: { on: true, targetId: 'census-kid' }, allowWebImages: true,
+      xhead: { _boards: '[1]' },   // #1842: a newer build's head element, kept verbatim
     };
     const POINT = {
       id: 'census-pt', text: 'Census & "point" <b>', type: 'todo', checked: true, collapsed: true, folded: true, cards: true, noexport: true,
@@ -6866,6 +7309,7 @@ test('#1582 census: every document and point field toOpml saves comes back from 
       colW: [null, 120], colRole: [null, 'title'], colFmt: [null, { decimals: 2 }],   // sparse too, the same shape as inboxes
       qbase: { expr: 'is:todo', cols: [{ name: 'Title', field: 'title' }] }, varbase: { name: 'stats' },
       view: { kind: 'board', groupBy: 1 }, baseRows: 5,
+      xattrs: { _gallery: '{"kind":"wall"}' },   // #1842: a newer build's attribute, kept verbatim
     };
     const build = (docOverride = {}, pointOverride = {}) => {
       const d = mkRoot();
@@ -11647,6 +12091,32 @@ test('url-append: a capture on a first-run install closes the Welcome chooser an
       'after a reload the captured point is still there and the Welcome chooser does not come back');
     assert.deepEqual(errs, []);
   } finally { await ctx.close(); await origin.close(); }
+});
+
+// #1874: the two structural doors (blank, tour) sat below every template group, past the bottom of
+// the card on common laptop screens. Measured where they land, unscrolled, at three real sizes.
+test('#1874 the Welcome card shows Start blank and the tour without scrolling', { skip: skip() }, async () => {
+  if (!browser) assert.fail(launchErr || 'no browser was launched');
+  for (const [width, height] of [[1366, 768], [1280, 800], [390, 844]]) {
+    const ctx = await browser.newContext({ viewport: { width, height } });
+    const pg = await ctx.newPage();
+    await pg.goto(APP);
+    await waitFn(pg, () => _welcomeOpen && document.getElementById('io-card').contains(document.activeElement), null, 10000);
+    const r = await pg.evaluate(() => {
+      const card = document.getElementById('io-card').getBoundingClientRect();
+      const bottom = Math.min(card.bottom, innerHeight);
+      return ['Start with a blank document', 'Open the Welcome tour as a live example'].map(label => {
+        const doors = [...document.querySelectorAll('#io-card .tpl-pick')].filter(b => b.getAttribute('aria-label') === label);
+        const b = doors.length === 1 && doors[0].getBoundingClientRect();
+        return { label, found: doors.length, visible: !!b && b.top >= card.top && b.bottom <= bottom };
+      });
+    });
+    for (const d of r) {
+      assert.equal(d.found, 1, `${width}x${height}: exactly one "${d.label}" door`);
+      assert.ok(d.visible, `${width}x${height}: "${d.label}" is inside the card's visible box without scrolling`);
+    }
+    await ctx.close();
+  }
 });
 
 test('web images: protocol-relative, backslash and slashless spellings stay blocked until the opt-in (#1792)', { skip: skip() }, async () => {
