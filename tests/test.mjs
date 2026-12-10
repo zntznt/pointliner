@@ -1061,6 +1061,56 @@ test('runGrammar — embedded math and dice primitives', () => {
   } finally { c.resetRandom(); }
 });
 
+test('#1790 nested {= …} evaluates like the top-level pill: dice, inner braces, convert, dates, rollups', () => {
+  const g = src => c.runGrammar('origin: ' + src, 'origin', {}, { hp: 4 });
+  c.seedSequence([0]); // every die lands on 1
+  try {
+    assert.equal(g('{3x: {= 1d6+1}}'), '2 2 2', 'dice inside nested math roll');
+    assert.equal(g('{= 2d6 + 1}'), '3');
+    assert.equal(g('{= {2d6} + 1}'), '3', 'inner braces compose inside nested math');
+    assert.equal(g('{hp > 1: {= hp*2} left | none}'), '8 left', 'the conditional-branch shape the code comment names');
+  } finally { c.resetRandom(); }
+  assert.equal(g('{= convert(1, km, m)}'), c.makeMathResult('convert(1, km, m)').result, 'convert reads as the pill shows it');
+  assert.equal(g('{= convert(1, km, m)}'), '1,000');
+  assert.match(g('{= asdate(today)}'), /^\d{4}-\d\d-\d\d$/, 'a date, not epoch days');
+  assert.equal(g('{= not math}'), '?', 'a non-expression still degrades to ?');
+  // rollups read the host point, as renderMathPill does with cookieNode
+  const kid = c.mkNode('k'); kid.props = [{ key: 'cost', val: '4' }];
+  const parent = c.mkNode('p'); parent.children.push(kid);
+  assert.equal(c.evalMathLikePill('sum(cost) + 1', parent, {}), '5');
+  assert.equal(c.evalMathLikePill('sum(cost)', null, {}), '0');
+});
+
+// #1798: the top-level walk (classifyBraceBody) and the nested walk (resolveBrace) answer one question
+// about a body. A form that is a pill at the top level reads as a value inside a rule; a form that is
+// top-level only (a declaration, a config write) or an attempt reads as a visible {…?} marker there.
+// Never raw source, never a fragment of a shredded alternation. One row per kind.
+test('#1798 census: every brace kind means the same thing nested in a rule as at the top level', () => {
+  const rules = { beast: [{ template: 'wolf', weight: 1 }] }, vars = { hp: 4, hpmax: 9 };
+  const VALUE = [   // pills at the top level, so a value nested
+    'a|b', '2d6', '= 2+3', '= 1d6+2', 'hp > 1: a | b', 'shuffle: a | b', '3x: a', 'beast.cap', 'markov: a→b, b→a',
+    '2d6 vs 2d6', '2d6 vs 7', '{a|b}{c|d}', '5 to 10', 'oracle: likely',
+  ];
+  const MARKER = [   // top-level only, or an attempt: a marker nested
+    'x := a | b', 'x := 5', 'roll := a | b', 'prop owner: zeo | kim', 'date due: friday | monday', 'meter: hp/hpmax',
+    'hp -= 1', 'seq Flow: A B | C', 'rule t: a | b', '= 1 | 2', 'meter: a | b', 'deck: a | b', 'oracle: nope | x',
+  ];
+  const nested = (b) => { const out = new Set(); for (let i = 0; i < 12; i++) out.add(c.runGrammar(`origin: [{${b}}]`, 'origin', rules, vars)); return [...out]; };
+  for (const b of nonEmpty(VALUE, 'value kinds')) {
+    assert.equal(c.classifyBraceBody(b, rules, vars), 'artifact', `{${b}} is a pill at the top level`);
+    for (const o of nested(b)) {
+      assert.ok(!/\?\}?\]$/.test(o) && o !== `[${b}]`, `{${b}} nested reads as a value, got ${o}`);
+    }
+  }
+  for (const b of nonEmpty(MARKER, 'top-level-only kinds and attempts')) {
+    assert.notEqual(c.classifyBraceBody(b, rules, vars), 'literal', `{${b}} is a pill or an attempt at the top level`);
+    assert.deepEqual(nested(b), [b[0] === '=' ? '[?]' : `[{${b}?}]`], `{${b}} nested is one visible marker, never a fragment`);
+  }
+  // the contest reads nested exactly as its frozen text does: both totals and the verdict
+  c.seedSequence([0]);
+  try { assert.equal(c.runGrammar('origin: {2d6 vs 7}', 'origin', {}, {}), '2 vs 7 · short by 5'); } finally { c.resetRandom(); }
+});
+
 test('runGrammar — invalid definition returns null', () => {
   assert.equal(c.runGrammar('not a rule line', 'origin', {}, {}), null);
 });
@@ -1625,6 +1675,16 @@ test('#1512 the outline acts on arrows and Delete only when it owns the keyboard
   assert.equal(asks.length, 2, `both branches ask and nothing else does; found ${asks.length}`);
 });
 
+// #1793: a base grid is an island INSIDE #outline, so containment alone said the outline owned a
+// cell's keys: Shift+ArrowDown twice in a cell selected 3 points and Backspace deleted the base.
+// The driven proof is in tests/browser.mjs; this pins the rule and its ORDER (before containment).
+test('#1793 an interactive grid inside the outline owns its own keys', () => {
+  const owns = between(_src, 'const outlineOwnsKeys = ()', '  };');
+  const grid = owns.indexOf("if (a.closest('[role=grid]')) return false;");
+  assert.ok(grid > 0, 'a focused element inside any role=grid is not the outline\'s');
+  assert.ok(grid < owns.indexOf("closest('#outline, #node-sel-bar')"), 'and the grid test runs before the #outline containment that would claim it');
+});
+
 // ─── #1511: a legend row that documents syntax is not a filter chip ───────────────────────────
 // wireSearchExamples stamped role=button, roving tabindex and "Add <token> to the search" onto
 // EVERY kbd in the legend. Five trailing rows document AUTHORING syntax -- {query:}, {count:},
@@ -1910,7 +1970,7 @@ test('#1658 doorWritesShow: the document root is never written by a door', () =>
   assert.match(fnBody(_src, 'renderViewDoors'), /maybeAddRowAffordance\(host, bar, \{ noWrite: !doorWritesShow\(host\) \}\)/);
   const aff = fnBody(_src, 'maybeAddRowAffordance');
   assert.match(aff, /const writes = fn => opts\.noWrite \? \(\) => flashHint\('The top of a document/, 'a refusal says why (P4)');
-  assert.equal((aff.match(/', writes\(\(\) =>/g) || []).length, 3, '+ Total, + Check and + Variance all go through writes()');
+  assert.equal((aff.match(/', writes\(\(\) =>/g) || []).length, 4, 'both + Total doors, + Check and + Variance all go through writes()');
   assert.ok(!/mkAff\('\+ Add'[^\n]*writes\(/.test(aff), '+ Add still adds at the top level');
 });
 
@@ -1949,6 +2009,42 @@ test('#1658 inferRowShape: a sparse number column is still a column', () => {
   // + Variance pairs columns that live on the SAME rows; two sparse columns that never meet would
   // write a meaningless sum(hours) - sum(parts).
   assert.match(fnBody(_src, 'maybeAddRowAffordance'), /numKeys\.length === 2 && !shape\.props\.some\(p => p\.sparse\)/);
+});
+
+// #1797: "Rent 1200 / Food 300 / Bus pass 60" is the spreadsheet user's first list. No property, so
+// inferRowShape sees nothing and no door appeared. bareNumberRows reads the plain numbers as a column
+// candidate; totalBareRows is the door's one write.
+test('#1797 bareNumberRows / totalBareRows: a list of label-number lines becomes a totalled column', () => {
+  const row = (text, props = []) => ({ id: 'x', text, props, children: [] });
+  const budget = () => ({ id: 'b', text: 'Budget', props: [], math: [], children: [row('Rent 1200'), row('Food: 300'), row('Bus pass $60'), row('')] });
+  const b = budget();
+  assert.equal(JSON.stringify(nonEmpty(c.bareNumberRows(b.children), 'bare rows').map(r => [r.label, r.num])),
+    JSON.stringify([['Rent', '1200'], ['Food', '300'], ['Bus pass', '$60']]), 'label then number; a trailing colon and a blank row drop out');
+  assert.equal(c.bareNumberRows([row('Rent 1200')]), null, 'one line is not a column');
+  assert.equal(c.bareNumberRows([row('Rent 1200'), row('Food is cheap')]), null, 'every line must end in a number');
+  assert.equal(c.bareNumberRows([row('Rent 1200'), row('Food 300', [{ key: 'cost', val: '300' }])]), null,
+    'a half-converted list belongs to the shape doors');
+  assert.equal(c.bareNumberRows([row('1200'), row('300')]), null, 'a number with no label is not a labelled line');
+  assert.equal(c.bareTotalKey(b), 'amount', 'the default column name');
+  assert.equal(c.bareTotalKey({ math: [{ expr: 'sum(cost)' }] }), 'cost', 'an existing empty sum names the column');
+
+  assert.equal(c.totalBareRows(b, 'two words'), false, 'a key that cannot be a property is refused');
+  assert.equal(b.children[0].text, 'Rent 1200', 'and nothing was written');
+  assert.equal(c.totalBareRows(b, 'cost'), true);
+  assert.equal(JSON.stringify(b.children.map(r => r.text)), JSON.stringify(['Rent {prop cost: 1200}', 'Food {prop cost: 300}', 'Bus pass {prop cost: $60}', '']));
+  assert.equal(b.text, 'Budget {= sum(cost)}');
+  const s = budget(); s.math = [{ key: 'k', expr: 'sum( cost )' }];
+  c.totalBareRows(s, 'cost');
+  assert.equal(s.text, 'Budget', 'a parent that already sums the column gains no second pill');
+
+  // CALL SITES: the door gates on the core and writes through it in one undo step, and the empty
+  // rollup tip names the door for this list and the property form everywhere else.
+  const aff = fnBody(_src, 'maybeAddRowAffordance');
+  assert.match(aff, /const bare = bareNumberRows\(node\.children\);\n\s*if \(!isHeading && !bare && /);
+  assert.match(aff, /pushUndo\(\);[^\n]*\n\s*if \(!totalBareRows\(node, key\)\) return;\n\s*promoteLoadedShorthand\(node\);/);
+  const pill = fnBody(_src, 'renderMathPill');
+  assert.match(pill, /: bareNumberRows\(cookieNode && cookieNode\.children\)\n\s*\? `The points below end in plain numbers[^`]*Click \+ Total/);
+  assert.match(pill, /Give each point below a \$\{emptyProp\}, like \{prop \$\{emptyProp\}: 1200\}/);
 });
 
 test('#1240 phase 4 wiring: the view bar is rendered, refreshed, and reuses the row builders', () => {
@@ -2341,7 +2437,7 @@ test('#1330 row-affordance doors fire on a plain-bullet parent with a number col
   const aff = fnBody(_src, 'maybeAddRowAffordance');
   assert.ok(aff.includes('const isHeading = /^h[1-6]$/.test(deriveTypeFromText(node.text)'), 'heading is a FLAG now, not a hard gate');
   assert.ok(!aff.includes("if (!/^h[1-6]$/.test(deriveTypeFromText(node.text) || '')) return"), 'the heading-only early return is gone (the panel #7 blocker)');
-  assert.ok(aff.includes('if (!isHeading && !numKeys.length) return'), 'a non-heading earns a door only when there is a number column to total');
+  assert.ok(aff.includes('if (!isHeading && !numKeys.length && (template || shape)) return'), 'a non-heading earns a door only when there is a number column to total (or #1797 plain numbers to name)');
   assert.ok(aff.includes("!node.children.some(c => (c.props || []).length || (c.math || []).length)"), 'a prose/tag outline (no props/math on children) bails cheaply — no door spam');
 });
 
@@ -5004,7 +5100,18 @@ test('#1325 web-image opt-in cores: isRemoteUrl / urlHost / the blocked placehol
   assert.equal(c.isRemoteUrl('photo.jpg'), false, 'a relative local ref is not remote');
   assert.equal(c.isRemoteUrl('data:image/png;base64,AAAA'), false, 'a data: ref is not remote');
   assert.equal(c.isRemoteUrl('file:///Users/me/p.png'), false, 'a file:// local ref is not remote');
+  // #1792: remoteness is what the BROWSER resolves, not the spelling. Each of these reaches a web host
+  // (protocol-relative from a hosted copy; a special scheme with no slashes keeps the host from file://).
+  for (const r of ['//pr-rel.example/a.png', '\\\\bs.example/b.png', '/\\mix.example/c.png', 'https:noslash.example/a.png',
+    'HTTP:/one.example/a.png', ' \t//ws.example/a.png', '\x01//ctl.example/a.png', 'ftp://f.example/a.png', 'file://smb-host/share/a.png',
+    'file:////smb-host/share/a.png', 'file:\\\\\\\\smb-host\\share\\a.png'])
+    assert.equal(c.isRemoteUrl(r), true, `${JSON.stringify(r)} reaches the network, so it is remote`);
+  for (const l of ['photos/build.jpg', '/pics/a.png', './a.png', '../a.png', 'blob:https://x.com/1', 'file:///C:/p.png', 'file:/Users/me/p.png', 'file:p.png', 'C:\\pics\\a.png', ''])
+    assert.equal(c.isRemoteUrl(l), false, `${JSON.stringify(l)} never leaves the device or origin`);
   assert.equal(c.urlHost('https://example.com/pics/a.png'), 'example.com');
+  // #1792: the consent copy names the host the browser would actually contact, for every remote spelling
+  assert.deepEqual(['//pr-rel.example/a.png', '\\\\bs.example/b.png', 'https:noslash.example/a.png'].map(c.urlHost),
+    ['pr-rel.example', 'bs.example', 'noslash.example']);
   const ph = c.webImageBlockedHtml('https://example.com/a.png', 'a diagram');
   assert.ok(ph.includes('web-img-blocked') && ph.includes('data-webimg="https://example.com/a.png"'), 'the placeholder carries the url for the consent click');
   assert.ok(ph.includes('example.com') && /click to allow/i.test(ph), 'it names the host and the action');
@@ -11394,6 +11501,28 @@ test('collectCrossUnlinkedRefs: no workspace / no roots / short title → empty,
   assert.equal(c.collectCrossUnlinkedRefs(shortT, 'docA', { roots: new Map([['docB', docB]]), nameByDocId: new Map(), backlinks: new Map() }).length, 0);
 });
 
+// #1795: the same scan across the folder runs on every caret move too. Another document's points are
+// rendered once per folder generation; a new generation (a rescan) renders them again.
+test('#1795 collectCrossUnlinkedRefs: one folder generation renders each foreign point once', () => {
+  const target = c.mkNode('Roadmap'); target.id = 'rm';
+  const docB = c.mkRoot(); docB.docId = 'docB';
+  const bm = c.mkNode('see the Roadmap'); bm.id = 'bm'; docB.children.push(bm, c.mkNode('nothing'));
+  const ws = { roots: new Map([['docB', docB]]), nameByDocId: new Map([['docB', 'b.opml']]), backlinks: new Map(), gen: 41 };
+  const original = c._context.displayText;
+  let calls = 0;
+  c._context.displayText = function (n, o) { if (o && o.forMatch) calls++; return original.call(this, n, o); };
+  try {
+    assert.deepEqual(host(c.collectCrossUnlinkedRefs(target, 'docA', ws).map(r => r.nodeId)), ['bm']);
+    assert.ok(calls >= 3, `the first call reads every foreign point (${calls})`);
+    calls = 0;
+    assert.deepEqual(host(c.collectCrossUnlinkedRefs(target, 'docA', ws).map(r => r.nodeId)), ['bm']);
+    assert.equal(calls, 1, 'the same folder generation renders only the target, for its own name');
+    ws.gen = 42;
+    c.collectCrossUnlinkedRefs(target, 'docA', ws);
+    assert.ok(calls >= 3, 'a new folder generation reads the foreign points again');
+  } finally { c._context.displayText = original; }
+});
+
 test('displayText: resolves markdown to shown text (default) and strips link tokens (forMatch)', () => {
   const root2 = c.mkRoot();
   const other = c.mkNode('Other'); other.id = 'oth';
@@ -11419,6 +11548,32 @@ test('collectUnlinkedRefs: unknown targetId → []', () => {
   root2.children.push(c.mkNode('something'));
   const out = c.collectUnlinkedRefs('nonexistent', root2);
   assert.equal(out.length, 0);
+});
+
+// #1795: the row focus listener runs this scan on EVERY caret move between points. Each point's
+// matchable text is built once per generation; a warm call re-reads it and renders nothing, and an
+// edit (the generation bump) still reaches the answer.
+test('#1795 collectUnlinkedRefs: a warm generation renders no point again, a bump sees the edit', () => {
+  const { root2, sib1, sib3 } = makeRefTree();
+  c._context.__ulRoot = root2;
+  vm.runInContext('root = __ulRoot; buildIndex(root, null); resetDocCaches();', c._context);
+  const original = c._context.displayText;
+  let calls = 0;
+  c._context.displayText = function (n, o) { if (o && o.forMatch) calls++; return original.call(this, n, o); };
+  try {
+    assert.deepEqual(host(c.collectUnlinkedRefs('drg').map(r => r.id)), ['s1']);
+    assert.ok(calls >= 5, `the cold call reads every point (${calls})`);
+    calls = 0;
+    assert.deepEqual(host(c.collectUnlinkedRefs('drg').map(r => r.id)), ['s1']);
+    assert.equal(calls, 1, 'a warm call renders only the target, for its own name');
+    sib3.text = 'the dragon wakes';
+    c._context.resetDocCaches();
+    assert.deepEqual(host(c.collectUnlinkedRefs('drg').map(r => r.id)), [sib1.id, sib3.id],
+      'after the generation bump the edited point is found');
+  } finally {
+    c._context.displayText = original;
+    vm.runInContext('root = mkRoot(); buildIndex(root, null); resetDocCaches();', c._context);
+  }
 });
 
 // agent-review: a point's title and its #tags share one line, so the RAW title carries the tag
@@ -13000,6 +13155,32 @@ test('#1594 census: every door that fills a point it judges empty leaves the edi
     const body = fnBody(_src, name);
     assert.ok(leaves.test(body) && body.search(leaves) < body.indexOf('pushUndo();'), `${name}: leaves the edit before it writes`);
   }
+});
+
+// #1795: leaving a point unchanged bumped the generation, so every caret move rebuilt every document
+// cache. The commit compares the point's own state across itself and bumps only on a difference.
+test('#1795 ownStateSig: a point\'s own state, children excluded, every own field counted', () => {
+  const a = c.mkNode('Dragon'); a.id = 'sa';
+  const sig = c.ownStateSig(a);
+  a.children.push(c.mkNode('a child'));
+  assert.equal(c.ownStateSig(a), sig, 'children are not the point\'s own state (their edits bump themselves)');
+  for (const [what, edit] of [['text', n => { n.text = 'Dragons'; }], ['type', n => { n.type = 'todo'; }],
+    ['props', n => { n.props.push({ key: 'cost', val: '3' }); }], ['checked', n => { n.checked = true; }],
+    ['a sidecar', n => { n.dice.push({ key: 'k1', expr: '2d6' }); }]]) {
+    const b = c.mkNode('Dragon'); b.id = 'sa'; edit(b);
+    assert.notEqual(c.ownStateSig(b), sig, `a change to ${what} must differ`);
+  }
+});
+
+test('#1795 exitEdit bumps the generation only when the commit changed the point', () => {
+  const ex = fnBody(_src, 'exitEdit');
+  const at = nonEmptyIdx(ex, 'const sigBefore = ownStateSig(node);');
+  assert.ok(at < nonEmptyIdx(ex, '\n  node.text = editableText(content);\n'), 'captured before the commit writes anything');
+  const bump = nonEmptyIdx(ex, '\n  if (ownStateSig(node) !== sigBefore) markDirty();');
+  assert.ok(bump > nonEmptyIdx(ex, 'pruneArtifacts(node)'), 'compared after every rewrite the commit makes');
+  assert.equal(between(ex, '\n  delete content.dataset.editing;\n', '\n  // #1357: this edit'),
+    '\n  delete content.dataset.editing;\n  if (ownStateSig(node) !== sigBefore) markDirty();   // #1795: leaving an unchanged point is not an edit',
+    'the one bump of the commit is the conditional one');
 });
 
 // #1596: the doors that open the command browser on a point. Each one's blur is the one that used to
@@ -16955,6 +17136,30 @@ test('Phase A migrateFootnotesToStore: lifts across every depth using the real i
   assert.deepEqual(store.map(f => f.text).sort(), ['child', 'top']);
 });
 
+test('#1787 carryFootnotes: moved points bring their notes; a clash re-mints, a match is shared', () => {
+  let n = 0; const mint = () => 'M' + (++n);
+  const from = [{ id: 'fabc', text: 'Smith 2020, p. 4' }, { id: 'ives', text: 'Ives 2019' },
+    { id: 'same', text: 'shared' }, { id: 'unused', text: 'not referenced' }];
+  const store = [{ id: 'ives', text: 'Another Ives' }, { id: 'same', text: 'shared' }];
+  const tree = { text: 'claim [^fabc] and [^ives]', children: [{ text: 'deep [^ives] [^same] [^ghost]', children: [] }] };
+  c.carryFootnotes([tree], from, store, mint);
+  assert.equal(JSON.stringify(store), JSON.stringify([{ id: 'ives', text: 'Another Ives' }, { id: 'same', text: 'shared' },
+    { id: 'fabc', text: 'Smith 2020, p. 4' }, { id: 'M1', text: 'Ives 2019' }]),
+    'a missing id joins with its text, a clash re-mints once, a matching note and an unreferenced one add nothing');
+  assert.equal(tree.text, 'claim [^fabc] and [^M1]', 'the clashing marker follows its new id');
+  assert.equal(tree.children[0].text, 'deep [^M1] [^same] [^ghost]', 'at every depth; an id the source never held is left alone');
+  const again = { text: 'x [^fabc]' };
+  c.carryFootnotes([again], from, store, mint);
+  assert.equal(store.length, 4, 'carrying the same note twice into the same store adds nothing');
+  // Both doors call it, with the store the points left.
+  assert.match(fnBody(_src, 'appendOpmlSubtrees'), /srcFootnotes = \(parsed && parsed\.footnotes\) \|\| \[\];[^]*carryFootnotes\(clones, srcFootnotes, root\.footnotes, fnId\);/,
+    'Import points carries the file head store');
+  assert.match(fnBody(_src, 'pasteFromNodeClipboard'), /if \(nodeClipboard\.footnotes !== root\.footnotes\) \{[^}]*carryFootnotes\(newNodes, nodeClipboard\.footnotes, root\.footnotes, fnId\);/,
+    'a paste from another document carries the copied store');
+  for (const f of ['copySelection', 'cutSelection'])
+    assert.match(fnBody(_src, f), /nodeClipboard = \{ nodes: [^\n]*, footnotes: root\.footnotes \};/, `${f} holds the store`);
+});
+
 test('Phase A renumberFnMarkers: [^id] -> [^number] via the order map; unknown ids untouched', () => {
   const order = new Map([['abc', 1], ['xyz', 2]]);
   assert.equal(c.renumberFnMarkers('see[^abc] and[^xyz]', order), 'see[^1] and[^2]');
@@ -17904,6 +18109,38 @@ test('action: an action body stays LITERAL text — promoteBraceBodyIn never tok
   assert.ok(between(_src, 'function runActionPill', 'setProp(tgt.node, act.target, val)').includes('pushUndo()'), 'a prop write is one undoable change');
   assert.ok(between(_src, 'function runActionPill', 'announce(').includes("tgt.rec.expr = val"), 'a var write rewrites the declaration expr');
   assert.ok(fnBody(_src, 'resolveStatTarget').includes('ancestorsOf(node)'), 'a stat resolves own→ancestor like a read');
+});
+// #1788 + #1789: the write door must target what the point READS. Two characters each declaring
+// hp, and a formatted own property the reader understands, used to send the write elsewhere.
+test('action: the stat an action writes is the one its point reads (#1788 positional var, #1789 formatted prop)', () => {
+  const setRoot = vm.runInContext('(r) => { root = r; buildIndex(root, null); resetDocCaches(); }', c._context);
+  const decl = (text, key, name, expr) => { const n = c.mkNode(text.replace('$', `[[var:${key}]]`)); n.vars = [{ key, name, expr }]; return n; };
+  const r = c.mkRoot();
+  const alice = decl('Alice $', 'va', 'hp', '10'), hit = c.mkNode('Hit {hp -= 1}'), bob = decl('Bob $', 'vb', 'hp', '12');
+  alice.children.push(hit); r.children.push(alice, bob);
+  const party = c.mkNode('Party'); party.props = [{ key: 'gold', val: '50' }];
+  const shop = c.mkNode('Shop {gold -= 5}'); shop.props = [{ key: 'gold', val: '1,200' }];
+  party.children.push(shop); r.children.push(party);
+  try {
+    setRoot(r);
+    const t = c.resolveStatTarget(hit, 'hp');
+    assert.equal(t?.rec, alice.vars[0], '#1788: the nearest declaration above the point, not the last in the document');
+    assert.equal(c.varMapAt(hit).hp, 10, 'what {hp} on that point shows');
+    const s = c.resolveStatTarget(shop, 'gold');
+    assert.equal(s?.node, shop, '#1789: a formatted own property is the stat, never the ancestor');
+    assert.equal(c.resolveStatTarget(c.mkNode('stray'), 'nope'), null, 'no such stat → null');
+  } finally { setRoot(c.mkRoot()); }
+  // the new value goes back in the property's own shape, so a typed 1,200 never turns into 1195
+  assert.equal(c.formatStatLike('1,200', 1195), '1,195');
+  assert.equal(c.formatStatLike('$5', 4), '$4');
+  assert.equal(c.formatStatLike('$1,000.50', -2000), '-$2,000');
+  assert.equal(c.formatStatLike('45%', 50), '50%');
+  assert.equal(c.formatStatLike('2:15', 3.25), '3:15', 'a duration stays h:mm');
+  assert.equal(c.formatStatLike('50', 49.5), '49.5', 'a plain value stays plain');
+  // the call site: the scope is the positional one every display pill on the point reads
+  const run = fnBody(_src, 'runActionPill');
+  assert.ok(run.includes('resolveNodeScope(node, ancestorsOf(node), varMapAt(node))'), 'reads with varMapAt, not collectVars');
+  assert.ok(run.includes("const val = tgt.kind === 'prop' ? formatStatLike(tgt.val, nv) : formatStatValue(nv);"), 'a prop write keeps its format');
 });
 
 // ── #645 secret/spoiler blocks: lock the parse regex (src pin, it is a const) ──
@@ -21041,7 +21278,7 @@ test('#1585 census: every clipboard write goes through writeClipboard, and every
 // refused write said out loud with the two ways back.
 test('#1585 cut holds the points before it removes them, and a refused write says how to get them back', () => {
   const cut = fnBody(_src, 'cutSelection');
-  const held = nonEmptyIdx(cut, 'nodeClipboard = { nodes: tops.map(n => structuredClone(n)), text };');
+  const held = nonEmptyIdx(cut, 'nodeClipboard = { nodes: tops.map(n => structuredClone(n)), text, footnotes: root.footnotes };');
   const wrote = nonEmptyIdx(cut, 'writeClipboard(text)');
   const removed = nonEmptyIdx(cut, "deleteSelected('Cut')");
   assert.ok(held < removed, 'the in-app copy exists before a single point is removed');
@@ -21055,7 +21292,7 @@ test('#1585 cut holds the points before it removes them, and a refused write say
   for (const [fn, write] of [['copySelection', 'copyTextToClipboard(text, '], ['cutSelection', 'writeClipboard(text)']]) {
     const body = fnBody(_src, fn);
     const made = nonEmptyIdx(body, 'const text = serializeNodesToText(tops);');
-    assert.ok(made < nonEmptyIdx(body, 'nodeClipboard = { nodes: tops.map(n => structuredClone(n)), text };'), `${fn}: holds the text it made`);
+    assert.ok(made < nonEmptyIdx(body, 'nodeClipboard = { nodes: tops.map(n => structuredClone(n)), text, footnotes: root.footnotes };'), `${fn}: holds the text it made`);
     assert.ok(made < nonEmptyIdx(body, write), `${fn}: and writes that same text`);
     assert.equal(body.split('serializeNodesToText(').length, 2, `${fn}: the text is made once, so what is held and what is written cannot differ`);
   }
@@ -21789,7 +22026,7 @@ test('fnBody stops at its own closing brace: no body swallows a top-level functi
   // …and the specific shape that caused it, kept as a named case so the fix is legible. fnBody
   // returns the BLOCK (from the opening brace), so the whole of this one-liner is 56 characters.
   const one = fnBody(_src, 'isRemoteUrl');
-  assert.equal(one, "{ return /^https?:\\/\\//i.test(String(u || '').trim()); }",
+  assert.equal(one, "{ return /^(?:[\\/\\\\]{2}|(?!(?:data|blob|file):)[a-z][a-z0-9+.-]+:|file:(?![\\/\\\\]{3}[^\\/\\\\]|[\\/\\\\]?[^\\/\\\\]))/i.test(String(u || '').replace(/[\\u0000-\\u0020]+/g, '')); }",
     'a one-line function opening with a regex must come back as exactly its own block');
 });
 
@@ -23890,6 +24127,51 @@ test('reopenWorkspaceDoc marks a kept, newer local copy dirty, after the anchor 
   assert.ok(!_src.includes('so the next edit reconverges the two'), 'the boot comment no longer promises an edit will do it');
 });
 
+// ── #1785 / #1786: reopening a folder doc must not invent a divergence nor drop the live copy ───
+// The slot stamps the mtime from BEFORE the folder write it triggers, so after any edit the file
+// reads newer at boot; every reload then stashed the slot over the rolling restore point and said
+// "updated elsewhere". And a reconnect after lost access compared against that slot, frozen once a
+// doc passes the localStorage ceiling, so edits made while the folder was unreachable were dropped.
+test('#1785 bootCopyDiverged: a newer mtime over the same content is not a divergence', () => {
+  const r = c.mkRoot(); r.docId = 'd1'; r.children.push(c.mkNode('v1'));
+  const same = c.toOpml(r);
+  const base = { knownFileMod: 500, localId: 'd1', fileId: 'd1', localOpml: same, fileOpml: same };
+  assert.equal(c.bootCopyDiverged(base), false, 'the file holds what this browser holds: nothing to stash, nothing to say');
+  r.children[0].text = 'v1 edited elsewhere';
+  assert.equal(c.bootCopyDiverged({ ...base, fileOpml: c.toOpml(r) }), true, 'different content of the same document diverged');
+  assert.equal(c.bootCopyDiverged({ ...base, fileOpml: c.toOpml(r), fileId: 'd2' }), false, 'a different document is otherDocumentLoses, not this');
+  assert.equal(c.bootCopyDiverged({ ...base, fileOpml: c.toOpml(r), knownFileMod: 0 }), false, 'no recorded mtime keeps the legacy path');
+  assert.equal(c.bootCopyDiverged({ ...base, fileOpml: c.toOpml(r), localId: null }), false);
+});
+
+test('#1786 reopenKnownFileMod: a reconnect compares against the anchor lost access left, not a frozen slot', () => {
+  const lost = { name: 'a.opml', docId: 'd1', mod: 900 };
+  assert.equal(c.reopenKnownFileMod({ lost, name: 'a.opml', docId: 'd1', slotMod: 400 }), 900);
+  assert.equal(c.reopenKnownFileMod({ lost, name: 'b.opml', docId: 'd1', slotMod: 400 }), 400, 'another file: the slot');
+  assert.equal(c.reopenKnownFileMod({ lost, name: 'a.opml', docId: 'd2', slotMod: 400 }), 400, 'another document on screen: the slot');
+  assert.equal(c.reopenKnownFileMod({ lost: { ...lost, mod: 0 }, name: 'a.opml', docId: 'd1', slotMod: 400 }), 400);
+  assert.equal(c.reopenKnownFileMod({ lost: { ...lost, docId: null }, name: 'a.opml', docId: null, slotMod: 400 }), 400);
+  assert.equal(c.reopenKnownFileMod({ lost: null, name: 'a.opml', docId: 'd1', slotMod: 400 }), 400, 'a cold boot: the slot');
+});
+
+test('#1785 #1786 the reopen wiring: lost anchor kept, live copy stashed, first-run capture gated (src pins)', () => {
+  const dg = fnBody(_src, 'degradeWorkspace');
+  const keep = dg.indexOf('_wsLostAnchor = { name: fileName, docId: root && root.docId, mod: _wsKnownModified }');
+  assert.ok(keep !== -1 && keep < dg.indexOf('stopWorkspaceWatch()'), 'the anchor is kept before stopWorkspaceWatch zeroes it');
+  const fn = fnBody(_src, 'reopenWorkspaceDoc');
+  assert.ok(fn.includes('const lost = _wsLostAnchor; _wsLostAnchor = null;'), 'read once, so a later reopen falls back to the slot');
+  assert.ok(fn.includes('const knownFileMod = reopenKnownFileMod({ lost, name, docId: root && root.docId, slotMod: lastAutosaveFileModified() });'));
+  const cap = fn.indexOf('const livePayload = capturePayloadOf(root);');
+  const dec = fn.indexOf('const sameDocDiverged = bootCopyDiverged({');
+  const adopt = fn.indexOf('adoptDoc(fileRoot', dec);
+  assert.ok(cap !== -1 && dec !== -1 && cap < adopt && dec < adopt, 'captured and compared before adoptDoc replaces root');
+  assert.ok(fn.includes('await stashPayloadAsPrev(livePayload || localPayload, localId);'), 'the losing copy is the one in memory');
+  const rs = fnBody(_src, 'reopenStoredWorkspace');
+  assert.ok(rs.includes('const firstRunTyped = !_restoredFromAutosave && !docIsBlank(root) ? capturePayloadOf(root) : null;'),
+    'a returning user\'s restored document is not "text you just started"');
+  assert.ok(rs.includes('if (firstRunTyped && typedId !== root.docId) {'), 'nor is a copy of the folder doc itself');
+});
+
 // ── data-safety: switching/creating a folder doc must PERSIST the outgoing one first ──
 // (the tab-switch data-loss regression: the debounced folder write was orphaned by the
 // swap, so recent edits to the doc you left never reached disk). Src pins — the FS path
@@ -25936,6 +26218,47 @@ test('#1150: the broken and unlinked edges stay distinguishable by DASH, not by 
   const dashB = broken.match(/stroke-dasharray:([^;]+)/), dashU = unl.match(/stroke-dasharray:([^;]+)/);
   assert.ok(dashB, 'broken edge lost its dash'); assert.ok(dashU, 'unlinked edge lost its dash');
   assert.notEqual(dashB[1].trim(), dashU[1].trim(), 'broken and unlinked must not share one dash pattern');
+});
+
+// #1794. The accent is TEXT as well as fill: the dice total, the math result and the variable value
+// are all painted color:var(--acc), and they are the product's core content. Seven of the nine light
+// presets shipped at ~2.5:1 on their pill, because only --acc-fg (text ON the accent) was ever
+// computed. Every preset must clear 4.5:1 on every surface it is read on, in both themes: the page,
+// the panels, each pill family's tint, the pill's own accent hover and a selected row. Surfaces are
+// read from the CSS, so retuning a token or a mix re-runs the measurement.
+test('#1794: every accent preset reads at 4.5:1 as text on every surface it sits on, in both themes', () => {
+  const presets = [...RAW_HTML.match(/const ACCENT_PRESETS = \[([\s\S]*?)\];/)[1]
+    .matchAll(/id: '(\w+)'[^}]*light: '(#[0-9a-f]{6})', dark: '(#[0-9a-f]{6})'/g)].map(m => ({ id: m[1], light: m[2], dark: m[3] }));
+  assert.equal(presets.length, 9, 'expected the nine accent presets the picker offers');
+  const light = _tokens(CSS_TEXT.match(/:root\{([\s\S]*?)\}/)[1]);
+  const dark = new Map([...light, ..._tokens(CSS_TEXT.match(/@media\(prefers-color-scheme:dark\)\{:root\{([\s\S]*?)\}\}/)[1])]);
+  const pills = [...light.keys()].filter(k => k.startsWith('--pill-'));
+  assert.equal(pills.length, 7, 'expected seven pill family hues');
+  const pct = (re, what) => { const m = CSS_TEXT.match(re); assert.ok(m, `${what} not found: re-point this guard`); return m[1] / 100; };
+  const pillMix = pct(/\.est-pill\{\s*padding:[^}]*background:color-mix\(in srgb,var\(--pill\) ([\d.]+)%,var\(--cbg\)\)/, 'the pill family tint');
+  const hoverMix = pct(/\.dice-roll:hover\{[^}]*background:color-mix\(in srgb,var\(--acc\) ([\d.]+)%,var\(--cbg\)\)/, 'the pill hover tint');
+  const failures = [];
+  let checked = 0;
+  for (const [theme, tok] of [['light', light], ['dark', dark]]) {
+    const t = k => _hex(tok.get(k));
+    const selMix = Number(tok.get('--sel').match(/var\(--acc\) ([\d.]+)%/)[1]) / 100;
+    for (const p of presets) {
+      const acc = _hex(p[theme]);
+      const surfaces = [
+        ['--bg', t('--bg')], ['--cbg', t('--cbg')], ['--hbg', t('--hbg')],
+        ...pills.map(k => [k + ' pill', _over(t(k), pillMix, t('--cbg'))]),
+        ['pill hover', _over(acc, hoverMix, t('--cbg'))],
+        ['selected row', _over(acc, selMix, t('--bg'))],
+      ];
+      for (const [name, bg] of surfaces) {
+        const r = contrastRatio(acc, bg);
+        checked++;
+        if (r < 4.5) failures.push(`${theme} ${p.id} ${p[theme]} on ${name} = ${r.toFixed(2)}:1`);
+      }
+    }
+  }
+  assert.equal(checked, 2 * 9 * 12, `expected 216 measurements (2 themes x 9 presets x 12 surfaces), made ${checked}`);
+  assert.deepEqual(failures, [], 'accent presets below 4.5:1 as text');
 });
 
 test('UXP-191: the base font is rem, not px, so the browser font-size preference is honored (P3-3)', () => {
@@ -28673,7 +28996,7 @@ test('#1420 an undo moves CONTENT, and leaves identity, permission and preferenc
   const rs = fnBody(_src, 'restoreSnapshot');
   assert.ok(/for \(const k of SNAPSHOT_PRESERVE\) if \(k in root\) keep\[k\] = root\[k\];/.test(rs),
     'read from the LIVE root, before it is replaced');
-  assert.ok(rs.indexOf('keep[k] = root[k]') < rs.indexOf('root = JSON.parse(snap.root)'),
+  assert.ok(rs.indexOf('keep[k] = root[k]') < rs.indexOf('root = unpackTree(snap.pieces)'),
     'and read BEFORE the assignment, or it would capture the snapshot it is meant to override');
   assert.ok(/Object\.assign\(root, keep\);/.test(rs), 'then put back over the restored root');
   // the three are chosen, not swept: each has a reason no other field has.
@@ -30764,6 +31087,8 @@ test('#465 URL-append wiring: hosted-only, param-stripped, plain-text, top-level
   assert.ok(/location\.protocol === 'file:' \|\| !window\.isSecureContext/.test(fn), 'inert on file:// and non-secure (PWA-exception rule)');
   assert.ok(/history\.replaceState/.test(fn) && /searchParams\.delete/.test(fn), 'strips the param so a reload never re-appends');
   assert.ok(/appendTextToInbox\(text\)/.test(fn), 'routes through the shared inbox-append helper');
+  assert.ok(between(fn, 'if (!full) return;', 'appendTextToInbox(text)').includes('if (_welcomeOpen) closeIo();'),
+    '#1791: a capture closes the first-run Welcome chooser BEFORE it appends, or the #1192 gate never saves it');
   assert.ok(/top level/.test(fn), '#559: no inbox → the toast names the top-level fallback (the capture still lands)');
   // it is called in the boot sequence after render(), and the manifest advertises share_target
   // ...chained on the OPFS boot reconcile, which can swap in the durable copy and erased an earlier append
@@ -30937,8 +31262,9 @@ test('#523: a nested markov/est body resolves instead of leaking raw source', ()
 
 test('#523: declaration forms are deliberately NOT resolved nested (top-level-only), and the fix does not regress the working forms', () => {
   const ctx = { rules: {}, vars: {} };
-  // a declaration nested in a rule stays passthrough — a config-write has no nested meaning
-  assert.equal(c.resolveBrace('x := 3', ctx), 'x := 3');
+  // a declaration nested in a rule has no nested meaning (a config write), so it is a visible marker,
+  // as classifyBraceBody's top-level-only verdict says (#1798; it used to pass through as raw source)
+  assert.equal(c.resolveBrace('x := 3', ctx), '{x := 3?}');
   // the generator branches sit BEFORE the | split, so a quoted literal and alternation are untouched
   assert.equal(c.resolveBrace('"quoted | lit"', ctx), 'quoted | lit');
   assert.equal(c.resolveBrace('= 2+2', ctx), '4');
@@ -32513,6 +32839,24 @@ test('#1597 the mutation verdicts are proved on the current Node, and proved bef
     'every real run must pass the self-test before it judges a single mutant');
 });
 
+// #1801: the registry held 23 suite:"browser" mutants and the tool judged every mutant with
+// tests/test.mjs, so CI skipped them all and `--only <browser-id>` read SURVIVED by construction. A
+// census: every suite the registry uses must map to a suite FILE in the tool, the judge must run that
+// file, and some CI job must run the tool for that suite (browser with the no-skip fence on).
+test('#1801 every mutant suite in the registry is run by CI, against its own suite file', () => {
+  const tool = readFileSync(new URL('../tools/mutation-check.mjs', import.meta.url), 'utf8');
+  const SUITES = new Function(`return ${/\nconst SUITES = (\{[^}]*\});\n/.exec(tool)[1]}`)();
+  assert.deepEqual(SUITES, { unit: 'tests/test.mjs', browser: 'tests/browser.mjs' });
+  const used = nonEmpty([...new Set(_mutants.map(m => m.suite))], 'suites the registry uses');
+  assert.deepEqual(used.filter(s => !SUITES[s]), [], 'a mutant names a suite the tool cannot run');
+  assert.match(tool, /results\.push\(judge\(m, \{ root: ROOT, suite: SUITES\[m\.suite\],/,
+    'the judge must run the mutant\'s OWN suite file, or --only on a browser id runs the wrong file');
+  const runs = { unit: /\n {6}- run: node tools\/mutation-check\.mjs\n/,
+    browser: /\n {6}- run: node tools\/mutation-check\.mjs --suite browser\n {8}env:\n {10}POINTLINER_REQUIRE_BROWSER: '1'\n/ };
+  assert.deepEqual(used.filter(s => !(runs[s] && runs[s].test(_wfTests))), [],
+    'every suite in the registry needs a CI job that runs it, or its mutants are proved once and never again');
+});
+
 // ── the undefined-name gate (tools/check-undefined-names.mjs) ────────────────────────────────────
 // The lint itself needs ESLint, which CI installs for its own job. What can be proved offline, here,
 // is everything the gate's verdict depends on besides ESLint: that it reads the RIGHT code at the
@@ -32766,6 +33110,46 @@ test('commit hygiene: the workflow reads COMMITS whole, and the BODY narrowly', 
   assert.match(_wfHygiene, /\^\[ \\\\t>\]\*\(\?:/,
     'and anchor the trailer to line start, or a body that DISCUSSES the rule fails again');
   assert.match(_wfHygiene, /CLAUDE\.md/, "the failure message names the rule's home");
+});
+
+
+// #1799: the conformance verdict was `/(✅|N\/?-?A)/i`, the letters "na" anywhere on a line, so a
+// statement marking all five principles ❌ passed on "signal", "internal", "name", "final". The fix is
+// one function, copied verbatim into the CI job and the PreToolUse hook. Parsed out of BOTH files, held
+// equal (the copies drifting is how one door gets fixed and the other not), and run on real bodies.
+const _hookConformance = readFileSync(new URL('../.claude/hooks/check-pr-conformance.mjs', import.meta.url), 'utf8');
+function conformanceVerdictsFrom(src) {
+  const text = between(src, '// CONFORMANCE_VERDICTS {', '// } CONFORMANCE_VERDICTS')
+    .split('\n').map(l => l.trim()).join('\n');
+  return { text, fn: new Function(`${text}\nreturn conformanceVerdicts;`)() };
+}
+test('#1799 the conformance verdict is one function in both doors, and it rejects ❌', () => {
+  const wf = conformanceVerdictsFrom(_wfHygiene), hook = conformanceVerdictsFrom(_hookConformance);
+  assert.equal(hook.text, wf.text, 'the CI job and the hook must judge a statement with the same code');
+  for (const { fn } of [wf, hook]) {
+    // The review's repro, verbatim: every principle admitted failed. It used to pass.
+    const allFailed = 'UX Conformance\nP1 ❌ breaks Enter (signal)\nP2 ❌ no front door (internal)\n' +
+      'P3 ❌ no aria name\nP4 ❌ silent (canal)\nP5 ❌ new syntax (final)';
+    assert.deepEqual(fn(allFailed), { failed: ['P1', 'P2', 'P3', 'P4', 'P5'], missing: [] });
+    // Words that contain "na" are not a verdict.
+    assert.deepEqual(fn('P1 signal\nP2 internal\nP3 an accessible name\nP4 canal\nP5 final').missing,
+      ['P1', 'P2', 'P3', 'P4', 'P5']);
+    // The template's own ✅ lines inside a fence prove nothing.
+    assert.deepEqual(fn('```\nP1 ✅ a\nP2 ✅ b\nP3 ✅ c\nP4 ✅ d\nP5 ✅ e\n```').missing, ['P1', 'P2', 'P3', 'P4', 'P5']);
+    // One ❌ on a one-line statement fails that principle and only that one.
+    assert.deepEqual(fn('P1 ✅ a P2 ✅ b P3 ❌ c P4 ✅ d P5 ✅ e'), { failed: ['P3'], missing: [] });
+    // The negative: real filled statements still pass, in the template's shape and the DoD's.
+    const template = '- **P1 Predictable** — ✅ Enter unchanged\n- **P2 Discoverable** — N/A: no new capability\n' +
+      '- **P3 Reachable** — ✅ named\n- **P4 Responsive** — N/A — copy only\n- **P5 Coherent** — ✅ no new syntax · (n/a)';
+    assert.deepEqual(fn(template), { failed: [], missing: [] });
+    assert.deepEqual(fn('P1 ✅ a   P2 N/A, b   P3 (N/A) c   P4 ✅ d   P5 ✅ e'), { failed: [], missing: [] });
+  }
+  // And each door CALLS it and acts on both answers (a tested function nobody calls proves nothing).
+  for (const src of [_wfHygiene, _hookConformance]) {
+    assert.match(src, /const \{ failed, missing \} = conformanceVerdicts\(body\);/);
+    assert.match(src, /if \(failed\.length\)/);
+    assert.doesNotMatch(src, /N\\\/\?-\?A/, 'the old substring verdict is gone');
+  }
 });
 
 // ── #1115: an estimate number a client can read ──
@@ -33428,6 +33812,16 @@ test('#807 wiring: adoptDoc resets doc caches BEFORE the migrations', () => {
   assert.ok(reset >= 0 && mig >= 0 && reset < mig,
     'resetDocCaches() must run before migrateNodePrefixes(root) in adoptDoc');
 });
+// #1802: only adoptDoc's call ORDER was pinned, so the autosave restore and the boot load could drop
+// their footnote lift and nothing failed. Every load site runs the two migrations as a pair; a new
+// load site that copies one without the other fails here, and the two restore paths are named.
+test('#1802 census: every document load site lifts legacy footnotes right after the prefix migration', () => {
+  const sites = nonEmpty([..._fix.matchAll(/^[ \t]*migrateNodePrefixes\(root\);\n(.*)$/gm)], 'migrateNodePrefixes(root) load sites');
+  for (const m of sites)
+    assert.match(m[1], /^[ \t]*migrateDocFootnotes\(root\);/, `a load site runs migrateNodePrefixes without the footnote lift: ${m[1].trim()}`);
+  for (const fn of ['adoptDoc', 'applyAutosaveData'])
+    assert.ok(fnBody(_fix, fn).includes('\n  migrateDocFootnotes(root);'), `${fn} must lift legacy footnotes`);
+});
 test('#819 wiring: Enter at offset 0 inserts an empty sibling ABOVE instead of splitting', () => {
   assert.match(_fix, /function insertSiblingAfter[\s\S]{0,2400}if \(foff === 0\) \{[\s\S]{0,600}parent\.children\.splice\(idx, 0, nn0\)/,
     'insertSiblingAfter must special-case the offset-0 split');
@@ -33650,8 +34044,10 @@ test('#1666 census: every property-number reader takes a duration, the write-bac
   for (const [fn, needle] of [['propScalar', 'readNumber(raw0)'], ['nodePropVars', 'readNumber(p.val)'],
                               ['inferPropType', 'readNumber(x)'], ['nudgeSumKey', 'readNumber(p.val)']])
     assert.ok(fnBody(NC, fn).includes(needle), `${fn} reads h:mm`);
-  // the measured negative: the stat adjuster WRITES the number back, which would replace a typed 2:15 with 2.25
-  assert.ok(!fnBody(NC, 'resolveStatTarget').includes('parseDuration'), 'a duration is deliberately not a stat');
+  // the stat adjuster WRITES the number back: #1789 reads it with the one reader and writes it back in its
+  // own shape (formatStatLike), so a typed 2:15 becomes 3:15, never 3.25, and is never skipped for an ancestor
+  assert.ok(fnBody(NC, 'resolveStatTarget').includes('readNumber(p.val)'), 'a stat property is what the reader reads');
+  assert.ok(fnBody(NC, 'formatStatLike').includes('formatDuration(n)'), 'a duration stat writes back as h:mm');
   // every display of a rollup pill's value goes through rollupFmt, so no surface shows 2.0833333 beside a 2:05
   const sites = nonEmpty([...NC.matchAll(/formatMathDisplay\((?:fresh|a\.result|v), (?:m\.expr|src), ([^)]*\)?)\)/g)].map(m => m[1]), 'rollup display sites');
   assert.deepEqual(sites.filter(a => !/^(rollupFmt\(|shown$)/.test(a)), [], 'every pill/export/Explain/query display inherits h:mm');
@@ -34401,7 +34797,7 @@ test('#845 item 1 — every boot losing-copy path flashes, honestly, whether or 
   // sameDocDiverged: the old code gated the whole hint on stash success — silence exactly when storage is full
   assert.ok(!fn.includes('sameDocDiverged && stashPayloadAsPrev'), 'the success-gated hint must be gone');
   // (the stash is awaited since #846 made stashPayloadAsPrev async under the prev-store lock)
-  assert.match(fn, /if \(sameDocDiverged\) \{\s*\n\s*const stashed = await stashPayloadAsPrev\(localPayload, localId\);/, 'sameDocDiverged must stash then branch the flash');
+  assert.match(fn, /if \(sameDocDiverged\) \{\s*\n\s*const stashed = await stashPayloadAsPrev\(livePayload \|\| localPayload, localId\);/, 'sameDocDiverged must stash then branch the flash');
   // three honest failure variants (sameDocDiverged, identity-unknown, provably-different)
   const failures = fn.split('could not be kept as a restore point; storage may be full.').length - 1;
   assert.equal(failures, 3, 'all three losing-copy paths must name a failed stash');
@@ -39902,7 +40298,8 @@ test('#1571 the pill and the export read the same verdict, and freeze keeps the 
   const ft = fnBody(_src, 'frozenTokenText');
   assert.match(ft, /if \(rec\.versus\) \{/,
     'freeze/export has a contest arm at all -- without one it fell through to the varMap lookup');
-  assert.match(ft, /versusVerdict\(v\)/, 'and reads the same verdict the pill shows');
+  assert.match(ft, /versusText\(rec\.versus\)/, 'and reads the same verdict the pill shows');
+  assert.match(fnBody(_src, 'versusText'), /versusVerdict\(vs\)/, 'through versusText, which the nested walk shares (#1798)');
   assert.ok(ft.indexOf('if (rec.versus) {') < ft.indexOf('const val = (rootNode === root ? pillVarsAt('),
     'BEFORE the generic var arm, which is the arm that produced " = ?" for an anonymous contest');
 });
@@ -40559,6 +40956,8 @@ test('#1591 census: for every reserved keyword, what the cue says about {kw: a |
         assert.equal(tok, null, `{${body}} is announced as staying plain text, so it must stay text`);
         assert.equal(records1591(n), 0, `{${body}} must not leave a record`);
         assert.match(c.braceAttemptAnnounce(body, {}, {}), /It stays plain text\.$/, `{${body}} says so`);
+        // #1798: the nested walk agrees, so the attempt is one marker in a rule, never "meter: a"
+        assert.equal(c.runGrammar(`origin: [{${body}}]`, 'origin', {}, {}), `[{${body}?}]`, `{${body}} nested is a marker`);
       } else {
         assert.equal(cls, 'artifact', `{${body}} is a pill or an attempt, never prose`);
         assert.ok(tok != null, `{${body}} previews as a pill, so it must become one`);
@@ -42353,6 +42752,62 @@ test('#1639 restoreSnapshot leaves no removed point in nodeById', () => {
   assert.equal(r.after, null, 'and is gone from nodeById after it');
   assert.equal(r.parent, undefined, 'and from parentMap');
   assert.equal(r.kept, 'kept', 'while the surviving point still resolves');
+});
+
+// #1796: a structural snapshot was the whole tree as one string, so at 50k points ONE entry filled the
+// 24 MB budget and every earlier step was evicted, silently. Snapshots are now per-point pieces that
+// share every unchanged point with the previous snapshot.
+test('#1796 packTree/unpackTree round-trip the tree exactly, key order included', () => {
+  const t = { id: 'r', text: '', children: [
+    { id: 'a', text: 'A', children: [{ id: 'a1', text: 'deep', props: [{ k: 'children', v: 2 }], children: [] }], collapsed: true },
+    { id: 'b', text: 'no children key' },
+    { id: 'c', text: 'C', children: [] },
+  ], docId: 'd1' };
+  const p = c.packTree(t, null);
+  assert.equal(p.pieces.length, 5, 'one piece per point, root included');
+  assert.equal(JSON.stringify(c.unpackTree(p.pieces)), JSON.stringify(t));
+});
+
+test('#1796 an unchanged point reuses the previous snapshot\'s piece and is not counted again', () => {
+  const t = { id: 'r', text: '', children: [{ id: 'a', text: 'A', children: [] }, { id: 'b', text: 'B', children: [] }] };
+  const first = c.packTree(t, null);
+  t.children[1].text = 'B edited';
+  const second = c.packTree(t, first.byId);
+  assert.equal(second.pieces[1], first.pieces[1], 'the untouched point is the same piece');
+  assert.equal(second.pieces[0], first.pieces[0], 'and so is its parent, whose child count held');
+  assert.equal(second.size, second.pieces[2].length + 3 * 8, 'only the changed point costs bytes, plus a pointer per point');
+});
+
+test('#1796 ten structural steps at 50k points all stay undoable', () => {
+  const r = vm.runInContext(`(() => {
+    root = mkRoot(); root.children = [];
+    for (let i = 0; i < 50000; i++) root.children.push({ id: 'u' + i, text: 'point ' + i + ' with some prose in it', type: 'bullet', children: [] });
+    buildIndex(root, null); undoStack.length = 0; redoStack.length = 0;
+    for (let k = 0; k < 10; k++) { pushUndo(); root.children.splice(5, 0, { id: 'e' + k, text: '', children: [] }); }
+    const depth = undoStack.length;
+    while (undoStack.length) { const e = undoStack.pop(); redoStack.push(snapshot()); restoreSnapshot(e); }   // applyEntry's snapshot arm, minus render
+    const out = { depth, after: root.children.length };
+    undoStack.length = 0; redoStack.length = 0; root = mkRoot(); buildIndex(root, null); resetDocCaches();
+    return out;
+  })()`, c._context);
+  assert.equal(r.depth, 10, 'every step is still on the stack');
+  assert.equal(r.after, 50000, 'and undoing them all removes every inserted point');
+});
+
+test('#1796 Ctrl+Z and Ctrl+Shift+Z on an empty history say so', () => {
+  const r = vm.runInContext(`(() => {
+    const said = [], real = flashHint;
+    flashHint = m => said.push(m);
+    try { undoStack.length = 0; redoStack.length = 0; undo(); redo(); } finally { flashHint = real; }
+    return said.join(' | ');
+  })()`, c._context);
+  assert.equal(r, 'Nothing more to undo | Nothing more to redo');
+});
+
+test('#1796 snapshot and restore go through the shared-piece pack', () => {
+  assert.match(fnBody(_src, 'snapshot'), /packTree\(root, _undoPieces\)/);
+  assert.match(fnBody(_src, 'snapshot'), /_undoPieces = p\.byId;/);
+  assert.match(fnBody(_src, 'restoreSnapshot'), /root = unpackTree\(snap\.pieces\);/);
 });
 
 // #1589: these declarations had no reader (eslint no-unused-vars) and were deleted. A declaration

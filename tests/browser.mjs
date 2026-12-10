@@ -255,6 +255,106 @@ test('lazy render context: Enter keeps focus and typing survives structural undo
   await pg.close();
 });
 
+// #1802: the structural moves were pinned or untested, never driven. Each one moves whole subtrees,
+// so a regression here drops or misfiles a user's points. These drive the real gesture and read the
+// tree afterwards: a bullet dragged by the mouse (alone and as a Ctrl-click selection), Backspace at
+// the start of a point that has children, and Alt+Up/Down.
+const shape = pg => pg.evaluate(() => (function walk(n) {
+  return n.children.map(c => c.children.length ? { [c.text]: walk(c) } : c.text);
+})(root));
+async function threePoints(pg, kids = {}) {
+  await pg.evaluate(k => {
+    commitActiveEdit(); document.activeElement?.blur(); clearSelection(); root = mkRoot();
+    root.children = ['A', 'B', 'C'].map(t => {
+      const n = mkNode(t); n.id = 'p' + t; n.children = (k[t] || []).map(x => { const c = mkNode(x); c.id = 'k' + x; return c; });
+      return n;
+    });
+    buildIndex(root, null); resetDocCaches(); undoStack = []; redoStack = []; render();
+  }, kids);
+}
+const bulletOf = id => `.node[data-id="${id}"] > .node-row .bullet`;
+const rowOf = id => `.node[data-id="${id}"] > .node-row`;
+
+test('#1802 dragging a bullet reorders and nests the point, alone and as a selection, and undo reverses it', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await threePoints(pg);
+  const box = async id => pg.locator(rowOf(id)).boundingBox();
+  // The drop zone is the row's own math: top 45% is "before", below it and right of the text is "child".
+  const dropChild = async id => { const b = await box(id); return { x: b.width - 12, y: b.height * 0.8 }; };
+  const dropBefore = { x: 40, y: 2 };
+
+  await pg.dragAndDrop(bulletOf('pA'), rowOf('pC'), { targetPosition: await dropChild('pC') });
+  assert.deepEqual(await shape(pg), ['B', { C: ['A'] }], 'A dropped as the child of C');
+  await pg.dragAndDrop(bulletOf('pA'), rowOf('pB'), { targetPosition: dropBefore });
+  assert.deepEqual(await shape(pg), ['A', 'B', 'C'], 'A dropped back before B, out of C');
+  await pg.evaluate(() => undo());
+  assert.deepEqual(await shape(pg), ['B', { C: ['A'] }], 'one undo reverses one drop');
+  await pg.evaluate(() => undo());
+  assert.deepEqual(await shape(pg), ['A', 'B', 'C']);
+
+  // Multi: Ctrl-click two points, then drag one of them: both move, in document order.
+  await pg.locator('.node-content[data-id="pB"]').click({ modifiers: ['Control'] });
+  await pg.locator('.node-content[data-id="pA"]').click({ modifiers: ['Control'] });
+  assert.deepEqual(await pg.evaluate(() => [...selectedIds].sort()), ['pA', 'pB'], 'precondition: two points selected');
+  await pg.dragAndDrop(bulletOf('pB'), rowOf('pC'), { targetPosition: await dropChild('pC') });
+  assert.deepEqual(await shape(pg), [{ C: ['A', 'B'] }], 'the whole selection nests under C in document order');
+  assert.equal(await pg.evaluate(() => selectedIds.size), 0, 'the drop clears the selection');
+  await pg.evaluate(() => undo());
+  assert.deepEqual(await shape(pg), ['A', 'B', 'C'], 'one undo reverses the multi drop');
+  assert.deepEqual(pageErrors, []);
+});
+
+test('#1802 Backspace merges a point and its children up, and Alt+Up/Down move a point with its subtree', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await threePoints(pg, { B: ['b1', 'b2'] });
+  await pg.locator('.node-content[data-id="pB"]').click();
+  await pg.keyboard.press('Home');
+  await pg.keyboard.press('Backspace');
+  await waitFn(pg, () => root.children.length === 2);
+  assert.deepEqual(await shape(pg), [{ AB: ['b1', 'b2'] }, 'C'], 'B joins A and its children come with it');
+  assert.deepEqual(await pg.evaluate(() => ({ id: document.activeElement?.dataset.id, off: getCaretOffset(document.activeElement) })),
+    { id: 'pA', off: 1 }, 'the caret lands at the join');
+
+  await pg.keyboard.press('Alt+ArrowDown');
+  assert.deepEqual(await shape(pg), ['C', { AB: ['b1', 'b2'] }], 'Alt+Down moves the point and its children');
+  assert.equal(await pg.evaluate(() => document.activeElement?.dataset.id), 'pA', 'focus follows the moved point');
+  await pg.keyboard.press('Alt+ArrowDown');
+  assert.equal(await pg.evaluate(() => document.getElementById('flash-hint')?.textContent), 'Already last under its parent',
+    'a refused move says why');
+  await pg.keyboard.press('Alt+ArrowUp');
+  assert.deepEqual(await shape(pg), [{ AB: ['b1', 'b2'] }, 'C'], 'Alt+Up moves it back');
+  await pg.evaluate(() => { commitActiveEdit(); undo(); undo(); undo(); });
+  assert.deepEqual(await shape(pg), ['A', { B: ['b1', 'b2'] }, 'C'], 'undo restores the unmerged tree');
+  assert.deepEqual(pageErrors, []);
+});
+
+// #1796, driven with real keys at the size the review measured: one whole-tree snapshot per Enter let
+// a single entry fill the budget at 50k points, so 10 Ctrl+Z left 9 Enters in place, and the presses
+// past the end said nothing.
+test('#1796 at 50k points, Ctrl+Z walks back typing and ten Enters, then says there is nothing more', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    commitActiveEdit(); document.activeElement?.blur(); root = mkRoot();
+    for (let i = 0; i < 50000; i++) root.children.push(mkNode('point ' + i));
+    buildIndex(root, null); resetDocCaches(); undoStack = []; redoStack = []; render();
+  });
+  await pg.locator('.node-content[data-id]').first().click();
+  await pg.keyboard.press('End');
+  await pg.keyboard.type(' edited');
+  for (let i = 0; i < 10; i++) await pg.keyboard.press('Enter');
+  await waitFn(pg, () => root.children.length === 50010, null, 20000);
+  for (let i = 0; i < 11; i++) await pg.keyboard.press('Control+z');
+  const undone = await pg.evaluate(() => ({ count: root.children.length, first: root.children[0].text }));
+  assert.deepEqual(undone, { count: 50000, first: 'point 0' }, 'every Enter and the typing are undone');
+  await pg.keyboard.press('Control+z');
+  await waitFn(pg, () => document.getElementById('a11y-live').textContent === 'Nothing more to undo');
+  const hint = await pg.evaluate(() => document.getElementById('flash-hint')?.textContent);
+  await pg.evaluate(() => clearTimeout(autosaveTimer));
+  assert.equal(hint, 'Nothing more to undo', 'the press past the end is visible, not silent');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 test('render benchmark: the paired driver measures real rows and verifies structural recovery', { skip: skip() }, async () => {
   const { runRenderBenchmark } = await import('../tools/render-benchmark.mjs');
   const result = await runRenderBenchmark({ sizes: [200], samples: 2, editTrials: 1, computedSize: 50, log: () => {} });
@@ -300,6 +400,48 @@ test('the atom: typing {2d6} produces a live pill showing a number', { skip: ski
   assert.equal(r.records, 1, 'with exactly one sidecar record');
   assert.ok(r.pillPresent, 'and a rendered pill');
   assert.match(r.shown, /\d/, 'that shows a number: ' + r.shown);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+// #1794: a pill's result is painted in the accent, so every accent preset the picker offers must
+// read at 4.5:1 on the pill it sits in, in both themes. Seven light presets shipped at ~2.5:1. The
+// unit guard measures the palette tokens; this measures what Chromium actually painted.
+test('#1794 every accent preset paints pill results at 4.5:1 on their own pill, in both themes', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => showExamplesDoc());
+  await pg.waitForTimeout(500);
+  const r = await pg.evaluate(() => {
+    // the pills animate their background, so a just-flipped theme still reads the old tint: measure
+    // the settled paint, not the first frame of the transition
+    const still = document.createElement('style');
+    still.textContent = '*{transition:none!important}';
+    document.head.appendChild(still);
+    // Chromium serializes color-mix() as oklab(); a 1px canvas turns any CSS colour into sRGB bytes
+    const cx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const rgba = s => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = s; cx.fillRect(0, 0, 1, 1); return [...cx.getImageData(0, 0, 1, 1).data]; };
+    const lum = c => c.slice(0, 3).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })
+      .reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const backdrop = el => { for (; el; el = el.parentElement) { const bg = rgba(getComputedStyle(el).backgroundColor);
+      if (bg[3] === 255) return bg; } return [255, 255, 255]; };
+    const KINDS = ['.math-result', '.dice-total', '.var-val'];
+    const failures = [], seen = {};
+    for (const theme of ['light', 'dark']) for (const p of ACCENT_PRESETS) {
+      forcedTheme = theme; accentId = p.id; applyTheme();
+      for (const sel of KINDS) for (const el of document.querySelectorAll('#outline ' + sel)) {
+        const cr = ratio(rgba(getComputedStyle(el).color), backdrop(el));
+        seen[sel] = (seen[sel] || 0) + 1;
+        if (cr < 4.5) failures.push(`${theme} ${p.id} ${sel} ${cr.toFixed(2)}:1`);
+      }
+    }
+    return { failures: [...new Set(failures)], seen, presets: ACCENT_PRESETS.length };
+  });
+  assert.equal(r.presets, 9, 'the picker offers nine presets');
+  // a guard that measured nothing must not pass (#1133): every result kind was on screen
+  for (const sel of ['.math-result', '.dice-total', '.var-val'])
+    assert.ok(r.seen[sel] > 0, `precondition: the examples document renders a ${sel}`);
+  assert.deepEqual(r.failures, [], 'accent text below 4.5:1 on its pill');
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });
@@ -599,6 +741,64 @@ test('#1240 the view parent keeps its doors when its row is not on screen', { sk
     return !!bar;
   });
   assert.ok(acted === false, 'prose left no bar behind to click');
+});
+
+// #1797: the spreadsheet user's first list is "Rent 1200 / Food 300 / Bus pass 60", plain numbers at
+// the end of plain lines. No property, so no shape, so no door, and a hand-typed {= sum(cost)} said
+// "check the property name" without ever naming the property. Drives the door end to end: it
+// appears, it asks for the column name, one click converts every line and totals them, and ONE undo
+// puts the plain lines back.
+test('#1797 a list of label-number lines earns a + Total that names the column and totals it', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const doc = body => `<?xml version="1.0" encoding="UTF-8"?><opml version="2.0">` +
+    `<head><title>Notes</title></head><body>${body}</body></opml>`;
+  const budget = head => doc(`<outline text="${head}"><outline text="Rent 1200"/><outline text="Food 300"/><outline text="Bus pass 60"/></outline>`);
+  const doors = () => pg.evaluate(() => [...document.querySelectorAll('.node-row .addrow-affordance')].map(e => e.textContent.trim()));
+  await pg.evaluate(x => { adoptDoc(fromOpml(x)); focusedId = null; render(); }, budget('Budget'));
+  assert.deepEqual(await doors(), ['+ Total'], 'a plain-bullet list of label-number lines earns exactly one door');
+
+  await pg.click('.node-row .addrow-affordance');
+  await pg.waitForSelector('#io-fld-key');
+  assert.equal(await pg.inputValue('#io-fld-key'), 'amount', 'the column name defaults to amount');
+  await pg.fill('#io-fld-key', 'cost');
+  await pg.press('#io-fld-key', 'Enter');
+  await pg.waitForTimeout(200);
+  const done = await pg.evaluate(() => {
+    const b = root.children[0];
+    return {
+      props: b.children.map(c => (c.props || []).map(p => p.key + '=' + p.val).join()),
+      raw: b.children.some(c => /\{prop/.test(c.text)),
+      expr: (b.math || []).map(m => m.expr),
+      shown: document.querySelector('.node-row .math-result')?.textContent,
+    };
+  });
+  assert.deepEqual(done.props, ['cost=1200', 'cost=300', 'cost=60'], 'every line now carries its number as cost');
+  assert.equal(done.raw, false, 'the {prop} shorthand promoted, no raw braces left in the text');
+  assert.deepEqual(done.expr, ['sum(cost)'], 'the parent totals the new column');
+  assert.match(done.shown || '', /1,?560/, 'and shows the total');
+
+  await pg.evaluate(() => undo());
+  const back = await pg.evaluate(() => root.children[0].children.map(c => c.text).concat(root.children[0].text));
+  assert.deepEqual(back, ['Rent 1200', 'Food 300', 'Bus pass 60', 'Budget'], 'one undo restores the plain lines');
+
+  // The empty-rollup tip on the same list names the door, not "check the property name".
+  await pg.evaluate(x => { adoptDoc(fromOpml(x)); promoteLoadedShorthand(root); focusedId = null; render(); }, budget('Budget {= sum(cost)}'));
+  const tip = await pg.evaluate(() => document.querySelector('.math-empty')?.getAttribute('title') || '');
+  assert.match(tip, /\+ Total/, 'the tip points at the door: ' + tip);
+  // Submitting over an existing empty sum(cost) adopts it, so the column fills the pill already there.
+  await pg.click('.node-row .addrow-affordance');
+  await pg.waitForSelector('#io-fld-key');
+  assert.equal(await pg.inputValue('#io-fld-key'), 'cost', 'the default is the column the empty pill asks for');
+  await pg.press('#io-fld-key', 'Enter');
+  await pg.waitForTimeout(200);
+  assert.deepEqual(await pg.evaluate(() => root.children[0].math.map(m => m.expr)), ['sum(cost)'], 'no second sum pill');
+
+  // Elsewhere the tip names the property door.
+  await pg.evaluate(x => { adoptDoc(fromOpml(x)); promoteLoadedShorthand(root); focusedId = null; render(); },
+    doc(`<outline text="Budget {= sum(cost)}"><outline text="Rent"/><outline text="Food"/></outline>`));
+  const tip2 = await pg.evaluate(() => document.querySelector('.math-empty')?.getAttribute('title') || '');
+  assert.match(tip2, /\{prop cost: /, 'the generic tip shows how to give a point a cost: ' + tip2);
+  assert.deepEqual(pageErrors, []);
 });
 
 // #1438 / UXP-329 — the KEYBOARD route to "add a row like these".
@@ -968,6 +1168,107 @@ test('a folder file that replaces a different document leaves that document a re
   assert.equal(r.shown, 'from the folder', 'the folder file is loaded');
   assert.equal(r.kept, 'only in the browser', 'the replaced document is a restore point under its own identity');
   assert.equal(r.hints.filter(h => /The document open before was kept/.test(h)).length, 1, 'and one message says so');
+  assert.deepEqual(pageErrors, []);
+});
+
+// #1785: the browser slot records the folder file's mtime from BEFORE the write it triggers, so after
+// any edit a plain reload read the file as changed elsewhere: it stashed the slot over the rolling
+// restore point (the only cross-reload undo of an autosaved mistake) and flashed "updated elsewhere",
+// then flashed again that the restored document was "text you just started". Real OPFS, real reload.
+test('#1785 reloading a folder document keeps its restore point and claims no outside change', { skip: skip() }, async t => {
+  const origin = swOrigin();
+  const url = await origin.listen();
+  t.after(() => origin.close());
+  const pg = await fresh(url);
+  await pg.context().addInitScript(() => {
+    window.__flashes = [];
+    new MutationObserver(() => {
+      const e = document.getElementById('flash-hint');
+      if (e && e.textContent && window.__flashes[window.__flashes.length - 1] !== e.textContent) window.__flashes.push(e.textContent);
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  });
+  const reopened = async () => {
+    await waitFn(pg, () => typeof workspaceFile !== 'undefined' && !!workspaceFile && _opfsReconciled);
+    await pg.waitForTimeout(500);   // the reopen's own notices land after it rebinds
+  };
+  const autosave = () => pg.evaluate(async () => {
+    clearTimeout(autosaveTimer); writeAutosavePayloadNow();
+    while (_wsWriting || dirty) await new Promise(r => setTimeout(r, 20));
+  });
+  await pg.evaluate(async () => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('reload', { create: true });
+    const r = mkRoot(); r.docId = 'doc-reload'; r.children.push(mkNode('v1'), mkNode('PRECIOUS subtree'));
+    await safeWriteOpml(dir, 'a.opml', toOpml(r));
+    await idbSet(WORKSPACE_KEY, { dir, name: 'a.opml' });
+  });
+  await pg.reload(); await reopened();
+  await pg.evaluate(() => { if (_welcomeOpen) closeIo(); root.children.push(mkNode('edit A')); markDirty(); });
+  await autosave();
+  await pg.evaluate(async () => { await stashPayloadAsPrev(capturePayloadOf(root), root.docId); });   // the copy from before the mistake
+  await pg.evaluate(() => { root.children.splice(1, 1); markDirty(); });                                // the mistake, autosaved
+  await autosave();
+  assert.equal(await pg.evaluate(() => JSON.stringify(earlierVersionForCurrentDoc()).includes('PRECIOUS')), true, 'setup: the restore point holds it');
+  await pg.reload(); await reopened();
+  assert.deepEqual(await pg.evaluate(() => ({
+    texts: root.children.map(n => n.text),
+    restorable: JSON.stringify(earlierVersionForCurrentDoc()).includes('PRECIOUS'),
+    flashes: window.__flashes,
+  })), { texts: ['v1', 'edit A'], restorable: true, flashes: [] });
+  assert.deepEqual(pageErrors, []);
+});
+
+// #1786: a reconnect after lost access decided from the browser slot, which stops updating once a
+// document passes the localStorage ceiling, so everything written while the folder was unreachable
+// was replaced by the disk copy and no restore point held it. Unchanged disk: the live copy is kept
+// and written. Disk changed elsewhere meanwhile: the disk wins and the live copy is the restore point.
+test('#1786 reconnecting a folder keeps the work done while it was unreachable', { skip: skip() }, async t => {
+  const origin = swOrigin();
+  const url = await origin.listen();
+  t.after(() => origin.close());
+  const pg = await fresh(url);
+  for (const changedElsewhere of [false, true]) {
+    const r = await pg.evaluate(async changedElsewhere => {
+      const settle = async () => { while (_wsWriting || dirty) await new Promise(r => setTimeout(r, 20)); };
+      const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('reconnect-' + changedElsewhere, { create: true });
+      const doc = mkRoot(); doc.docId = 'doc-reconnect-' + changedElsewhere; doc.children.push(mkNode('v1'));
+      await safeWriteOpml(dir, 'a.opml', toOpml(doc));
+      await idbSet(WORKSPACE_KEY, { dir, name: 'a.opml' });
+      const handle = await dir.getFileHandle('a.opml');
+      adoptDoc(doc, { fileName: 'a.opml', fileHandle: handle, workspaceFile: handle });
+      workspaceDir = dir; await anchorWorkspaceFile();
+      root.children.push(mkNode('edit A')); markDirty(); clearTimeout(autosaveTimer); writeAutosavePayloadNow(); await settle();
+      autosaveDisabled = true;   // past the localStorage ceiling: the state QuotaExceededError leaves
+      root.children.push(mkNode('edit B')); markDirty(); clearTimeout(autosaveTimer); writeAutosavePayloadNow(); await settle();
+      degradeWorkspace();
+      root.children.push(mkNode('while unreachable')); markDirty(); clearTimeout(autosaveTimer); writeAutosavePayloadNow();
+      if (changedElsewhere) {
+        await new Promise(r => setTimeout(r, 50));   // a later mtime than our last write
+        const other = mkRoot(); other.docId = root.docId; other.children.push(mkNode('from another device'));
+        await safeWriteOpml(dir, 'a.opml', toOpml(other));
+      }
+      window.__hints = []; const hint = flashHint; flashHint = m => { window.__hints.push(m); hint(m); };
+      await reconnectWorkspace();
+      flashHint = hint;
+      // Read before the next autosave: this test doc is small, so that write rolls the old slot into
+      // the restore store, a roll a document truly past the ceiling never takes.
+      const earlier = earlierVersionForCurrentDoc();
+      clearTimeout(autosaveTimer); writeAutosavePayloadNow(); await settle();
+      const disk = fromOpml(await (await (await dir.getFileHandle('a.opml')).getFile()).text());
+      return {
+        shown: root.children.map(n => n.text), disk: disk.children.map(n => n.text),
+        restore: earlier ? earlier.root.children.map(n => n.text) : null, hints: window.__hints,
+      };
+    }, changedElsewhere);
+    if (!changedElsewhere) {
+      assert.deepEqual(r.shown, ['v1', 'edit A', 'edit B', 'while unreachable'], 'the live copy stays on screen');
+      assert.deepEqual(r.disk, r.shown, 'and reaches the file');
+      assert.deepEqual(r.hints, ['Folder reconnected: “reconnect-false”'], 'with no claim of an outside change');
+    } else {
+      assert.deepEqual(r.shown, ['from another device'], 'a real outside change still wins');
+      assert.deepEqual(r.restore, ['v1', 'edit A', 'edit B', 'while unreachable'], 'and the restore point is the live copy, not the frozen slot');
+      assert.equal(r.hints.filter(h => /was updated elsewhere/.test(h) && /Restore earlier version/.test(h)).length, 1);
+    }
+  }
   assert.deepEqual(pageErrors, []);
 });
 
@@ -1994,6 +2295,34 @@ test('#1468 arrowing inside a base lands in the cell above and keeps what you ty
   assert.match(after, /\b99\b/, 'and be the value you typed');
 });
 
+// #1793: a base grid is an island inside #outline. Its cells own their keys, so the outline's row
+// cursor, Shift+Arrow range select and bulk delete must not also act on them. Measured on main:
+// Shift+ArrowDown twice in a cell selected 3 points and Backspace deleted the base with its neighbours.
+test('#1793 keys pressed in a base cell do not drive the outline behind it', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    root.children = [mkNode('Inventory'), mkNode('After'), mkNode('Third')]; buildIndex(root); markDirty(); render();
+    createBaseAt(root.children[0].id, 3, 3);
+  });
+  await pg.waitForTimeout(500);
+  const ids = await pg.evaluate(() => root.children.map(n => n.id));
+  const inGrid = () => pg.evaluate(() => !!document.activeElement.closest('[role=grid]'));
+  assert.ok(await inGrid(), 'focus starts inside the base grid');
+
+  const cursor = await pg.evaluate(() => selFocusId);
+  await pg.keyboard.press('ArrowDown'); await pg.waitForTimeout(200);
+  assert.ok(await inGrid(), 'ArrowDown moves within the grid');
+  assert.equal(await pg.evaluate(() => selFocusId), cursor, 'and leaves the outline row cursor where it was');
+
+  for (let i = 0; i < 2; i++) { await pg.keyboard.press('Shift+ArrowDown'); await pg.waitForTimeout(200); }
+  assert.equal(await pg.evaluate(() => selectedIds.size), 0, 'Shift+ArrowDown in a cell selects no points');
+
+  await pg.keyboard.press('Backspace'); await pg.waitForTimeout(300);
+  assert.deepEqual(await pg.evaluate(() => root.children.map(n => n.id)), ids, 'Backspace in a cell deletes no points');
+  assert.ok(await inGrid(), 'and focus stays in the grid');
+  assert.deepEqual(pageErrors, []);
+});
+
 // 24. #1469 — the same column, two commands in one menu, two answers. Calculate → Sum read the
 //     Cost column as 10+3+99+100 = 212; Sort → Ascending read it as words and ordered 10, 100,
 //     3, 99. A pure test can prove the comparator; only a driven one proves that the MENU the
@@ -3015,6 +3344,56 @@ test('#1465 C2 F6 reaches the Linked from rows, and comes back to the caret', { 
 // The census half: every member of the family, plus the NEGATIVE case. Five findings in a row
 // were a capability applied to some siblings and not others, so the ring is driven per member
 // rather than proved once on the one the issue happened to name.
+// #1795: the row focus listener fills the Linked from / Unlinked references strip, and the old row's
+// commit used to bump the generation on every move, so each arrow press re-rendered every point to
+// look for mentions. Driven with real keys: the caret moves, the generation does not, the scan reads
+// only the target's own name, and a real edit still reaches the strip.
+test('#1795 arrowing between points leaves the generation alone, and an edit still reaches the strip', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    const pts = ['Dragon', 'the cave', 'a dragon sleeps here', 'the hoard'].map(t => mkNode(t));
+    for (let i = 0; i < 60; i++) pts.push(mkNode('filler ' + i));
+    pts.forEach(n => { n.type = 'ul'; });
+    root.children = pts; buildIndex(root, null); markDirty(); render();
+    const c = document.querySelector(`.node-content[data-id="${pts[0].id}"]`);
+    enterEdit(c, pts[0]); c.focus(); activeContentId = pts[0].id;
+    const dt = window.displayText;
+    window.__forMatch = 0;
+    window.displayText = function (n, o) { if (o && o.forMatch) window.__forMatch++; return dt.apply(this, arguments); };
+  });
+  await pg.waitForTimeout(200);
+  const st = () => pg.evaluate(() => ({
+    at: nodeById(document.activeElement.dataset.id)?.text, ver: _varsVer, reads: window.__forMatch,
+    unlinked: [...document.querySelectorAll('#bl-panel.on .bl-unlinked-label')].map(e => e.textContent),
+  }));
+  const start = await st();
+  assert.equal(start.at, 'Dragon');
+  assert.deepEqual(start.unlinked, ['a dragon sleeps here'], 'precondition: the strip lists the one mention');
+  await pg.evaluate(() => { window.__forMatch = 0; });
+  const visited = [];
+  for (const key of ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp', 'ArrowUp']) {
+    await pg.keyboard.press(key); await pg.waitForTimeout(60);
+    visited.push((await st()).at);
+  }
+  assert.deepEqual(visited, ['the cave', 'a dragon sleeps here', 'the hoard', 'a dragon sleeps here', 'the cave', 'Dragon'],
+    'the caret really moved point to point');
+  const moved = await st();
+  assert.equal(moved.ver, start.ver, 'leaving a point unchanged is not an edit, so the generation holds');
+  assert.ok(moved.reads <= 12, `six moves read only the targets' own names, not all 64 points (${moved.reads} reads)`);
+  assert.deepEqual(moved.unlinked, ['a dragon sleeps here'], 'and the strip still answers for Dragon');
+
+  // A real edit: go to the hoard, mention the dragon, come back.
+  for (let i = 0; i < 3; i++) { await pg.keyboard.press('ArrowDown'); await pg.waitForTimeout(60); }
+  await pg.keyboard.press('End');
+  await pg.keyboard.type(' and the Dragon');
+  for (let i = 0; i < 3; i++) { await pg.keyboard.press('ArrowUp'); await pg.waitForTimeout(60); }
+  const after = await st();
+  assert.equal(after.at, 'Dragon');
+  assert.ok(after.ver > moved.ver, 'typing bumped the generation');
+  assert.deepEqual(after.unlinked.sort(), ['a dragon sleeps here', 'the hoard and the Dragon'], 'the edited point is found');
+  assert.deepEqual(pageErrors, []);
+});
+
 test('#1465 C2 every docked panel is reachable, and F6 is unclaimed when none is', { skip: skip() }, async () => {
   // mode -> [what to seed, which panel id must take focus]
   const cases = [
@@ -11246,6 +11625,62 @@ test('url-append: ?append= survives the OPFS boot reconcile, is capped, and one 
   } finally { await ctx.close(); await origin.close(); }
 });
 
+test('url-append: a capture on a first-run install closes the Welcome chooser and survives a reload (#1791)', { skip: skip() }, async () => {
+  if (!browser) assert.fail(launchErr || 'no browser was launched');
+  const origin = swOrigin();
+  const url = await origin.listen();
+  const ctx = await browser.newContext({ serviceWorkers: 'block' });
+  const CAP = 'Shared page: shared body';
+  try {
+    // Raw boot, NOT bootIn: bootIn dismisses the chooser itself, which is how this loss stayed hidden.
+    const pg = await ctx.newPage();
+    const errs = []; pg.on('pageerror', e => errs.push(String(e).split('\n')[0]));
+    await pg.goto(url + '?title=Shared%20page&append=shared%20body');
+    await waitFn(pg, t => root.children.some(n => n.text === t), CAP);
+    assert.equal(await pg.evaluate(() => _welcomeOpen), false, 'the capture ends the first-run chooser, as a pick does');
+    await slotHas(pg, CAP);
+    await pg.reload();
+    await waitFn(pg, () => typeof _opfsReconciled !== 'undefined' && _opfsReconciled === true);
+    assert.deepEqual(await pg.evaluate(t => [_welcomeOpen, root.children.some(n => n.text === t)], CAP), [false, true],
+      'after a reload the captured point is still there and the Welcome chooser does not come back');
+    assert.deepEqual(errs, []);
+  } finally { await ctx.close(); await origin.close(); }
+});
+
+test('web images: protocol-relative, backslash and slashless spellings stay blocked until the opt-in (#1792)', { skip: skip() }, async () => {
+  if (!browser) assert.fail(launchErr || 'no browser was launched');
+  const origin = swOrigin();
+  const url = await origin.listen();        // hosted: here //host and \\host resolve to a web host
+  const ctx = await browser.newContext({ serviceWorkers: 'block' });
+  const hits = [];
+  await ctx.route(/\.example\//, r => { hits.push(new URL(r.request().url()).host); r.fulfill({ status: 204 }); });
+  try {
+    // The cross-site door: any link can ?append= a point, so it must not plant a beacon either.
+    const pg = await bootIn(ctx, url + '?append=' + encodeURIComponent('hello ![a](//pr-rel.example/a.png)'));
+    await waitFn(pg, () => root.children.some(n => n.text.startsWith('hello ')));
+    await pg.evaluate(() => {
+      root.children.push(mkNode('![b](\\\\bs.example/b.png)'), mkNode('![c](https:noslash.example/c.png)'), mkNode('![d](/\\mix.example/d.png)'));
+      buildIndex(root, null); markDirty(); render(); document.activeElement?.blur?.();
+    });
+    const off = await pg.evaluate(() => ({ allowed: !!root.allowWebImages, imgs: document.querySelectorAll('#outline img.md-img').length,
+      blocked: [...document.querySelectorAll('#outline .web-img-blocked')].map(e => urlHost(e.dataset.webimg)).sort() }));
+    assert.deepEqual(off, { allowed: false, imgs: 0, blocked: ['bs.example', 'mix.example', 'noslash.example', 'pr-rel.example'] },
+      'every spelling renders the consent placeholder naming its real host, never an <img>');
+    await pg.waitForTimeout(300);
+    assert.deepEqual(hits, [], 'and nothing reached the network while the document is private');
+    // Control, once the document opts in: the browser resolves every spelling to a web host (so each was
+    // remote), and a request does go out, so the empty list above is not a dead listener. Only the https
+    // one is fetched here: this test server is http, so //host resolves to http:, which the CSP refuses.
+    await pg.evaluate(() => { root.allowWebImages = true; markDirty(); render(); });
+    await waitFn(pg, () => document.querySelectorAll('#outline img.md-img').length === 4);
+    assert.deepEqual(await pg.evaluate(() => [...document.querySelectorAll('#outline img.md-img')].map(i => new URL(i.src).host).sort()),
+      ['bs.example', 'mix.example', 'noslash.example', 'pr-rel.example']);
+    for (let i = 0; i < 100 && !hits.includes('noslash.example'); i++) await pg.waitForTimeout(50);
+    assert.ok(hits.includes('noslash.example'), 'the opted-in https image is requested');
+    assert.deepEqual(pg.__errs, []);
+  } finally { await ctx.close(); await origin.close(); }
+});
+
 test('storage: navigator.storage.persist() is asked once, after the first autosave, and a refusal is ignored', { skip: skip() }, async () => {
   if (!browser) assert.fail(launchErr || 'no browser was launched');
   const ctx = await browser.newContext();
@@ -11260,4 +11695,122 @@ test('storage: navigator.storage.persist() is asked once, after the first autosa
     assert.equal(await pg.evaluate(() => window.__persistCalls), 1, 'asked exactly once across two autosaves');
     assert.deepEqual(pg.__errs, [], 'the refusal never surfaces as an error');
   } finally { await ctx.close(); }
+});
+
+// #1802: the "no silent failure" save path (P4) had no driven check: nothing made localStorage throw.
+// A browser without OPFS, where the slot is the only copy, and a real edit whose autosave hits a full
+// or a blocked store. Each failure has its own remedy, so each must say its own message.
+test('#1802 storage: an autosave that cannot write says so, full and blocked alike', { skip: skip() }, async () => {
+  if (!browser) assert.fail(launchErr || 'no browser was launched');
+  const cases = [
+    { name: 'QuotaExceededError', says: /too large for browser auto-backup/ },
+    { name: 'SecurityError', says: /blocking storage, so your work is only in memory/ },
+  ];
+  for (const c of cases) {
+    const ctx = await browser.newContext();
+    try {
+      const pg = await bootIn(ctx, APP, () => {
+        delete StorageManager.prototype.getDirectory;   // no OPFS: the slot is the only durable copy
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (k, v) {
+          if (window.__lsThrow && k === 'pointliner_autosave') throw new DOMException('refused', window.__lsThrow);
+          return set.call(this, k, v);
+        };
+      });
+      assert.equal(await pg.evaluate(() => hasOPFS), false, 'precondition: no OPFS');
+      await seedBrowserDoc(pg, 'Saved once');
+      assert.equal(await pg.evaluate(() => document.getElementById('storage-warn').classList.contains('on')), false,
+        'precondition: no warning while the write works');
+      await pg.evaluate(n => { window.__lsThrow = n; }, c.name);
+      await pg.locator('.node-content[data-id]').first().click();
+      await pg.keyboard.press('End');
+      await pg.keyboard.type(' then more');
+      await waitFn(pg, () => document.getElementById('storage-warn').classList.contains('on'));
+      const got = await pg.evaluate(() => ({ msg: document.getElementById('storage-warn').textContent,
+        soft: document.getElementById('storage-warn').classList.contains('soft'), disabled: autosaveDisabled }));
+      assert.match(got.msg, c.says, `${c.name}: the banner names the failure`);
+      assert.equal(got.soft, false, `${c.name}: a loss risk is the error tier`);
+      assert.equal(got.disabled, true, `${c.name}: the dead sink stops being retried`);
+      assert.match(await pg.evaluate(() => (commitActiveEdit(), root.children[0].text)), /then more$/, 'the edit itself is kept in memory');
+      assert.deepEqual(pg.__errs, []);
+    } finally { await ctx.close(); }
+  }
+});
+
+// #1802: folder-access loss was only ever simulated by calling degradeWorkspace() directly. Here the
+// bound folder really goes away and a real edit's autosave has to find out: the folder binding
+// drops, the error banner says so once, the Reconnect door appears, and the edit is still kept.
+test('#1802 a folder that disappears under a real edit degrades to Reconnect and keeps the edit', { skip: skip() }, async t => {
+  const origin = swOrigin();
+  const url = await origin.listen();        // hosted: file:// has no OPFS to stand in for the folder
+  t.after(() => origin.close());
+  const pg = await fresh(url);
+  await pg.evaluate(async () => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('lost', { create: true });
+    const doc = mkRoot(); doc.docId = 'doc-lost'; doc.children.push(mkNode('On disk'));
+    await safeWriteOpml(dir, 'a.opml', toOpml(doc));
+    const handle = await dir.getFileHandle('a.opml');
+    adoptDoc(doc, { fileName: 'a.opml', fileHandle: handle, workspaceFile: handle });
+    workspaceDir = dir; await anchorWorkspaceFile(); renderWorkspaceAffordance(); render();
+    await (await navigator.storage.getDirectory()).removeEntry('lost', { recursive: true });   // the folder goes away
+  });
+  assert.equal(await pg.evaluate(() => !!workspaceFile), true, 'precondition: the document is folder-backed');
+  await pg.locator('.node-content[data-id]').first().click();
+  await pg.keyboard.press('End');
+  await pg.keyboard.type(' and an edit');
+  await waitFn(pg, () => workspaceFile === null);
+  const got = await pg.evaluate(() => ({
+    banner: document.getElementById('storage-warn').classList.contains('on') ? document.getElementById('storage-warn').textContent : '',
+    soft: document.getElementById('storage-warn').classList.contains('soft'),
+    door: document.getElementById('workspace-label').textContent,
+    pending: !!pendingDir,
+    text: (commitActiveEdit(), root.children[0].text),
+  }));
+  assert.match(got.banner, /Lost access to the folder\. Reconnect, or use Save as to keep your work\./, 'the loss is announced');
+  assert.equal(got.soft, false, 'as an error, not a caution');
+  assert.equal(got.pending, true, 'the folder is remembered for a reconnect');
+  assert.match(got.door, /Reconnect/, 'the folder door now offers Reconnect');
+  assert.equal(got.text, 'On disk and an edit', 'the edit is kept in memory');
+  await slotHas(pg, 'On disk and an edit');   // and in the browser slot, the copy that survives a reload
+  assert.deepEqual(pageErrors, []);
+});
+
+// #1802: a document saved before the footnote store carries its footnotes on each point. The OPFS
+// boot restore is the load path only applyAutosaveData covers (the boot-time lift runs before it, on
+// the Examples doc), so a legacy autosave restored from OPFS must arrive with its footnotes lifted
+// into the store and every marker still pointing at its own text.
+test('#1802 an old-format footnote autosave restored from OPFS lifts its footnotes into the store', { skip: skip() }, async () => {
+  if (!browser) assert.fail(launchErr || 'no browser was launched');
+  const origin = swOrigin();
+  const url = await origin.listen();        // hosted: file:// has no OPFS
+  const ctx = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const first = await bootIn(ctx, url);
+    await waitFn(first, () => autosaveTimer === null && !_savePending);
+    await first.evaluate(async () => {
+      const r = mkRoot(); r.docId = 'legacy-fn'; delete r.footnotes;
+      const n = mkNode('Claim[^a] and[^b]'); n.id = 'claim';
+      n.footnotes = [{ key: 'a', text: 'Source A', stable: true }, { key: 'b', text: 'Source B' }];
+      r.children = [n];
+      const w = await (await opfsHandle(true)).createWritable();
+      await w.write(JSON.stringify({ root: r, savedAt: Date.now() + 1e9 }));   // newer than anything this page writes
+      await w.close();
+      localStorage.removeItem(AUTOSAVE_KEY);
+    });
+    await first.close();
+    const pg = await bootIn(ctx, url);
+    await waitFn(pg, () => root.docId === 'legacy-fn');
+    const got = await pg.evaluate(() => {
+      const n = nodeById('claim');
+      return { legacy: n.footnotes, store: root.footnotes.map(f => f.text), text: n.text,
+        refs: getFnRefs(n.text), ids: root.footnotes.map(f => f.id),
+        rendered: document.querySelectorAll('.node-content[data-id="claim"] .fn-ref:not(.fn-ref-empty)').length };
+    });
+    assert.deepEqual(got.store, ['Source A', 'Source B'], 'both footnotes reach the document store');
+    assert.deepEqual(got.legacy, [], 'the per-point copy is emptied');
+    assert.deepEqual(got.refs, got.ids, 'each marker names its own store entry');
+    assert.equal(got.refs[0], 'a', 'a stable key is kept');
+    assert.equal(got.rendered, 2, 'both markers render as written footnotes, not empty ones');
+    assert.deepEqual(pg.__errs, []);
+  } finally { await ctx.close(); await origin.close(); }
 });

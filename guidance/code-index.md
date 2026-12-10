@@ -224,6 +224,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `actionRhsValue` — The right side of an action, as a number, rolling the GENERATIVE engine when it's there so
 - `actionNewValue` — The value an action pill writes: `current OP rhs`, with the right side resolved through
 - `formatStatValue` — A mutated stat should read cleanly: a whole result stays whole (14, not 14.0000000),
+- `formatStatLike` — #1789: a stat property's new value in the shape its old one was typed, the shapes readNumber reads
 
 ## depth nudges (#519): point-of-relevance discovery
 
@@ -446,7 +447,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `stripTriggerRun`
 - `editableTextBlocks` — Block-aware serialization for the table "✏ markdown" editor. That editor is a plain
 - `safeUrl` — reject URLs that could execute script; allow data:image only for <img>
-- `isRemoteUrl` — #1325: a REMOTE image reference (http/https) makes a network request when it renders — it leaks the
+- `isRemoteUrl` — #1325: a REMOTE image reference makes a network request when it renders: it leaks the
 - `isImageUrl` — #1327: does this reference clearly point at an image? A data:image, or a URL/path (has a scheme or a
 - `imgSrcFromHtml` — #1327: the src (+ alt) of a clipboard/drag "copy image" payload — text/html that LEADS with an <img>.
 - `webImagesAllowed` — Whether THIS document has opted in to loading web images (default off — the zero-network promise). A
@@ -518,6 +519,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `rollVersus` — Roll one contest: resolve each side (a roll collapses to a pip sum or success count; a fixed side is
 - `versusPov` — G7: which side of a one-fixed contest is the READER's: the fixed side, when it is a bare name of
 - `versusVerdict` — #1243/#1571: the verdict a contest reads out, from its stored record alone. Pure -- no DOM, no
+- `versusText` — #1798: the one line a contest reads as in text, frozen or nested in a rule ("8 vs 7 · beat by 1"). Pure.
 - `makeDiceRoll` — Build a fresh roll record from raw user input; null if the formula is invalid.
 - `diceBreakdownHTML` — Inline HTML for the formula breakdown — handles exploding, keep/drop, Fate, and
 - `diceTotalStr` — Displayed total for a dice record — success pools show "N succ", Fate shows a
@@ -1245,6 +1247,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `_pendingFullRender` — Set when a STRUCTURAL change happens mid-edit (e.g. link-and-create adds a new
 - `_editStampCarry` — #1596: the text a point's edit is judged against once the command browser has taken focus from it
 - `builderOwnText` — #1596: the point's text without the trigger run the open command browser holds, or null when the
+- `ownStateSig` — #1795: everything a point holds except its children, as one comparable string. exitEdit bumps the
 - `exitEdit`
 - `isComputedNode` — #801 (UXP-194): repaint visible points whose DISPLAY depends on
 - `repaintComputedDependents`
@@ -1689,7 +1692,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `UNLINKED_MIN_LEN` — Minimum title length for unlinked-reference matching (1-2 char titles would match too broadly).
 - `matchableNodeNames` — Pure: list points that mention any of targetId's names (canonical title OR an
 - `unlinkedNameRegex` — The shared name-matcher behind BOTH the same-doc and cross-doc unlinked-reference scans: build a
+- `unlinkedMatchTexts` — doc-cache: unlinkedMatchTexts: every point (root included, tree order) with its matchable text:
 - `collectUnlinkedRefs`
+- `_wsUnlinkedMemo` — The foreign twin of unlinkedMatchTexts, memoized on the folder generation like wsDocVars (#1795):
+- `wsUnlinkedTexts`
 - `collectCrossUnlinkedRefs` — Cross-document unlinked references (backlog #3, view-only): the same name-scan as collectUnlinkedRefs
 - `linkifyMention` — Pure: replace the first outside-token occurrence of title in text with [[#targetId|]].
 - `grammarKey`
@@ -1825,6 +1831,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `rollDiceTerm` — One roll of a single dice term → its total, or null if it doesn't parse.
 - `freezeDiceInExpr` — Substitute every dice term with its parenthesized rolled total; non-dice text (props, vars, sum(),
 - `diceMathRoll` — Freeze the dice in `expr` and evaluate it: a number, or null when it does not compute.
+- `evalMathLikePill` — #1790: a {= …} nested in a template evaluates the way the top-level pill does: rollups against the
 - `makeMathResult`
 
 ## uncertainty fields (B2)
@@ -2111,6 +2118,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 - `UNDO_MAX_ENTRIES` — Snapshots are stored as JSON strings, not live object graphs: a parsed
 - `UNDO_MAX_BYTES`
+- `packTree` — #1796: one whole-tree string per structural op let a single snapshot of a 50k-point doc fill the
+- `unpackTree`
+- `_undoPieces` — The last snapshot's pieces by id, so the next one can share them. Content-compared, never stale.
 - `snapshot`
 - `trimStack`
 - `SNAPSHOT_PRESERVE` — #1420: the fields an undo must NOT move. A snapshot is the whole root, so every document-level
@@ -2165,6 +2175,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `_wsIndexGen`
 - `_wsWriting`
 - `_wsWarned`
+- `_wsLostAnchor`
 - `_wsKnownModified`
 - `_wsKnownSize`
 - `_wsSelfWriting`
@@ -2198,6 +2209,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `reconcileAction` — Folder sync (Dropbox/iCloud/Drive on the workspace folder) can change a doc's
 - `bootPrefersFile` — #746 pure decision: at boot, is the on-disk file the authoritative copy (vs the local
 - `sameSavedOpml` — Pure: do two toOpml() outputs hold the same document? Ignores <dateModified>, stamped fresh on
+- `bootCopyDiverged` — Pure (#1785): did the file win over a copy of the SAME document that holds something the file
+- `reopenKnownFileMod` — Pure (#1786): the file mtime to compare against on reopen. A reconnect after lost access has the
 - `_wsTmpSeq` — Pure: the temp filename for an atomic write. We write here, then move() over the
 - `tmpWriteName`
 
@@ -2380,7 +2393,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `advanceClockAt`
 - `advanceClockOrdinal` — Advance the ORDINAL-th manual clock in node.text by dir. Shared by the pointer/keyboard
 - `clockAtOrdinal` — The {done,total} of the ORDINAL-th valid clock in text (manual or computed alike), or null.
-- `resolveStatTarget` — Where a stat NAME lives, so an action pill can write its new value back: a numeric property
+- `resolveStatTarget` — Where a stat NAME lives, so an action pill can write its new value back: the one the point READS.
 - `runActionPill` — Apply an action pill: read its {target OP rhs} from data-act-body, compute the new value in the
 - `openPropChip` — A property chip opens its editor: a date chip (due/start) → the Schedule
 - `revealCheckOffenders` — #1195: reveal the points a failing check flags. For a subtree-scoped check, zoom to the check's own
@@ -2392,6 +2405,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `newFootnote` — Create a footnote in the doc store and return its stable id (the key to put in a [^id] marker).
 - `migrateNodeFootnotes` — Lift a node's legacy per-node footnotes into the doc-level store, remapping [^key] -> [^id] in the
 - `migrateFootnotesToStore` — Walk `subtree` (INCLUDING its root) migrating every node's legacy footnotes into `store`. Used at
+- `carryFootnotes` — #1787: points that move between documents (Import points, a paste from another document) bring
 - `migrateDocFootnotes` — Doc-level load hook: lift every point's legacy per-node footnotes into the root store. Skips the
 - `footnoteOrder` — doc-cache: footnoteOrder — document-order footnote numbering. Walk points in render order; each
 - `footnoteReport` — Phase B: the Footnotes manager model (pure). Every store entry with its document-order number (null
@@ -2595,7 +2609,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `forcedTheme`
 - `themeStyle`
 - `accentStyle`
-- `ACCENT_PRESETS`
+- `ACCENT_PRESETS` — #1794: the accent is also TEXT (dice totals, results, values), so every hex clears 4.5:1 on every surface it sits on (tests/test.mjs)
 - `accentId`
 - `hexToRgb`
 - `applyAccentCSS`
@@ -2665,6 +2679,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `SHAPE_SKIP_KEYS` — Keys that are never a USER COLUMN, so they can neither become one nor make a row look like data.
 - `dataPropKeys`
 - `inferRowShape` — inferRowShape(siblings, states?) → { sharedTags:[...], props:[{key,type}], todo } | null. A tag/prop is
+- `bareNumberRows` — #1797: the spreadsheet user's first list, "Rent 1200 / Food 300 / Bus pass 60". Each line ends in a
+- `bareTotalKey` — The column name that door proposes: the key an existing sum(KEY) on the parent already asks for
+- `totalBareRows` — The door's one write: each row becomes `label {prop KEY: N}`, and the parent gains {= sum(KEY)}
 - `tableViewListFor` — Which list a point's menu offers to show as a table view: the point's own list (it is the heading),
 - `listTableSpec` — table-view-proposal.md slice 1: the columns a list's "+ Table view" shows (Name, then each property
 - `buildRow` — buildRow(shape, values, textValue) → the bullet text a filled form produces, in the authored order the
