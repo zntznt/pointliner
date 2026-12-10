@@ -14465,7 +14465,7 @@ test('every guidance/*.md is indexed in BOTH CLAUDE.md and guidance/README.md', 
 });
 
 test('the five-principle table is verbatim identical in all three homes', () => {
-  // ux-discipline.md §2 is canonical; CLAUDE.md and guidance/README.md restate it. The
+  // ux-discipline.md §0 is canonical; CLAUDE.md and guidance/README.md restate it. The
   // restatements had drifted on THREE of the five laws. The one that mattered: CLAUDE.md's P2 read
   // "never syntax-only", dropping "at the floor", so the always-loaded file banned outright what
   // the standard explicitly permits above the floor. A stricter-but-wrong copy is worse than none.
@@ -14485,14 +14485,14 @@ test('the five-principle table is verbatim identical in all three homes', () => 
     return out;
   };
   const canon = laws(_repoDoc('guidance/ux-discipline.md'), 'ux-discipline.md');
-  assert.equal(Object.keys(canon).length, 5, 'ux-discipline.md §2 must yield exactly P1–P5');
+  assert.equal(Object.keys(canon).length, 5, 'ux-discipline.md §0 must yield exactly P1–P5');
   for (const [file, txt] of [['CLAUDE.md', _repoDoc('CLAUDE.md')], ['guidance/README.md', _repoDoc('guidance/README.md')]]) {
     const copy = laws(txt, file);
     assert.equal(Object.keys(copy).length, 5, `${file} must carry all five principles`);
     for (const p of ['P1', 'P2', 'P3', 'P4', 'P5']) {
       assert.equal(copy[p][0], canon[p][0], `${file} ${p}: principle NAME differs from ux-discipline.md`);
       assert.equal(copy[p][1], canon[p][1],
-        `${file} ${p}: the law differs from canonical ux-discipline.md §2. Copy it verbatim — a ` +
+        `${file} ${p}: the law differs from canonical ux-discipline.md §0. Copy it verbatim — a ` +
         'paraphrase in a more-read file silently becomes the rule people apply.');
     }
   }
@@ -14776,6 +14776,19 @@ test('GUIDE drift guard: every essSection has its own Shortcuts nav entry', () =
   // the ? button's landing id stays on the first Shortcuts entry
   assert.ok(/id:'shortcuts',\s*cat:'shortcuts'/.test(guideBlock),
     "the id 'shortcuts' entry (the ? landing page) is missing from the Shortcuts group");
+});
+
+test('#1853 the shortcut sheet lists every chord the redo and point-menu handlers accept', () => {
+  // Cmd+Shift+Z (the Mac redo) and the Menu key both worked but appeared in no list, so a user
+  // reading the sheet could not find them. Pin each sheet row to the handler line it documents.
+  const guideBlock = between(_src, 'const GUIDE = [', '// GUIDE-END');
+  const row = id => (guideBlock.match(new RegExp(`\\{ id:'${id}'[^}]*keys:\\[([^\\]]*)\\]`)) || [])[1] || '';
+  assert.ok(_src.includes("if (ctrl && (e.key==='y' || (e.shiftKey && (e.key==='z' || e.key==='Z')))) { e.preventDefault(); redo(); }"),
+    'the global redo handler moved: re-check which chords the sheet must list');
+  assert.deepEqual(row('file-undo').split(',').map(s => s.trim()), ['`${MOD}+Z`', '`${MOD}+Y`', '`${MOD}+⇧+Z`']);
+  assert.ok(_src.includes("  if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {\n    const bullet = content.closest('.node-row')?.querySelector('.bullet');"),
+    'the row point-menu handler moved: re-check which keys the sheet must list');
+  assert.deepEqual(row('edit-menu').split(',').map(s => s.trim()), ["'⇧+F10'", "'Menu'"]);
 });
 
 test('#1850 an essential row\'s sibling keys keep the modifier the first key carries', () => {
