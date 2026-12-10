@@ -160,7 +160,7 @@
 button,[contenteditable],input{touch-action:manipulation}
 :root{
   color-scheme:light;
-  --bg:#f7f4ed;--fg:#1f1d1a;--muted:#6b665c;--bullet:#8f887b;--bullet-h:#4338ca;
+  --bg:#f7f4ed;--fg:#1f1d1a;--muted:#625d54;--bullet:#8f887b;--bullet-h:#4338ca;
   --cb:#8f887b;--ind:24px;--lh:1.55;
   /* A point's text box is inset from the column by the bullet gutter on the left and by this
      padding on the right. #992's full-bleed images need the RIGHT one to re-centre exactly,
@@ -839,7 +839,7 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
    another node), and the zoomed-title view. */
 .mt-promote{position:absolute;top:4px;right:2px;z-index:2;font-family:var(--font);font-size:.7em;line-height:1.4;padding:2px 9px;border:1px solid var(--bdr);border-radius:999px;background:var(--bg);color:var(--muted);cursor:pointer;opacity:0;transition:opacity .12s,color .12s,border-color .12s}
 .md-table-static:hover .mt-promote,.mt-promote:focus-visible{opacity:1}
-.mt-promote:hover,.mt-promote:focus-visible{color:var(--acc);border-color:var(--acc);outline:none}
+.mt-promote:hover,.mt-promote:focus-visible{color:var(--acc);border-color:var(--acc);outline:2px solid transparent}/* #1819: transparent, not none: forced colors paints it */
 @media(hover:none){.mt-promote{opacity:.7}}
 .search-ctx .mt-promote,.node-link-mirror .mt-promote,.zoom-title .mt-promote{display:none}
 .md-table-host{padding:2px 0;max-width:none}
@@ -952,7 +952,7 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
 .md-table th.mt-colhead{border-bottom-width:2px}/* #411: the DL §4 2px header rule needs 0,1,2 specificity to beat the td/th border above */
 .mt-cell{font-variant-numeric:tabular-nums;padding:5px 9px;min-width:64px;max-width:340px;outline:none;vertical-align:top;word-break:break-word;cursor:text}
 .mt-cell:focus{box-shadow:inset 0 0 0 2px var(--ring)}
-.mt-cell:focus-visible{box-shadow:inset 0 0 0 2px var(--acc)}
+.mt-cell:focus-visible{box-shadow:inset 0 0 0 2px var(--acc);outline:2px solid transparent;outline-offset:-2px}/* #1819 */
 .mt-cell.mt-selected{background:var(--cell-sel)}
 .mt-headcell{font-weight:600;background:var(--cbg);border-bottom-width:2px}
 .mt-qsort{cursor:pointer;user-select:none;border-radius:var(--r-sm)}/* slice 2: a query base header sorts */
@@ -993,7 +993,7 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
 .mt-name-pill{display:inline-block;max-width:100%;padding:1px 7px;border-radius:var(--r-sm);font-weight:600;cursor:text;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom;min-width:1.4em;min-height:1.25em;line-height:1.3;outline:none;background:transparent;transition:background .12s}
 .mt-name-pill:hover{background:var(--bg)}
 .mt-name-pill:focus{background:var(--bg);box-shadow:inset 0 0 0 2px var(--ring);overflow:visible;text-overflow:clip}
-.mt-name-pill:focus-visible{box-shadow:inset 0 0 0 2px var(--acc)}
+.mt-name-pill:focus-visible{box-shadow:inset 0 0 0 2px var(--acc);outline:2px solid transparent;outline-offset:-2px}/* #1819 */
 .mt-name-pill:empty::before{content:attr(data-ph);color:var(--muted);font-weight:400}/* UXP-107: no opacity fade (kept it sub-floor); weight 400 vs filled 600 carries the empty cue (#411: 600, never 700 — DL §4 header echo) */
 @media(prefers-reduced-motion:reduce){.mt-name-pill{transition:none}}
 /* column resize: an invisible grab zone straddling the column's right border. No
@@ -1061,7 +1061,7 @@ body.mt-resizing,body.mt-resizing *{user-select:none}
 .md-img{max-width:100%;max-height:360px;width:auto;height:auto;border-radius:var(--r-sm);margin:3px 0;display:block;vertical-align:bottom;object-fit:contain}
 /* #1325: a not-yet-allowed remote image renders as this click-to-allow chip instead of an <img> (privacy). */
 .web-img-blocked{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border:1px dashed var(--bdr-ui);border-radius:var(--r-md);background:var(--bg);color:var(--muted);font-size:12.5px;cursor:pointer;max-width:100%;transition:border-color .12s,color .12s}
-.web-img-blocked:hover,.web-img-blocked:focus-visible{border-color:var(--acc);color:var(--fg);outline:none}
+.web-img-blocked:hover,.web-img-blocked:focus-visible{border-color:var(--acc);color:var(--fg);outline:2px solid transparent}/* #1819: transparent, not none: forced colors paints it */
 .web-img-blocked:focus-visible{box-shadow:0 0 0 3px var(--ring)}
 .web-img-blocked i{font-size:.95em}
 /* #992 image width modes. The mode raises the CEILING; an inline width:N% (also from the title)
@@ -1634,7 +1634,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
    and it's hidden on an empty doc where the auto-created first point already invites you
    to "Start writing…". The + sits at the bullet column, the label at the text column. */
 .ghost-row{display:inline-flex;align-items:center;gap:4px;margin:6px 0 4px;padding:4px 8px 4px 8px;border-radius:var(--r-md);cursor:pointer;user-select:none;color:var(--muted);transition:background .12s,color .12s}
-.ghost-row:hover,.ghost-row:focus-visible{background:color-mix(in srgb,var(--acc) 8%,transparent);color:var(--fg);outline:none}
+.ghost-row:hover,.ghost-row:focus-visible{background:color-mix(in srgb,var(--acc) 8%,transparent);color:var(--fg);outline:2px solid transparent}/* #1819: transparent, not none: forced colors paints it */
 .ghost-row:focus-visible{box-shadow:inset 0 0 0 2px var(--acc)}
 .ghost-plus{width:16px;height:16px;flex-shrink:0;display:flex;align-items:center;justify-content:center;border-radius:var(--r-sm);border:1px solid var(--bdr);font-size:12px;line-height:1;font-family:var(--mono);transition:background .12s,border-color .12s,color .12s}
 .ghost-row:hover .ghost-plus,.ghost-row:focus-visible .ghost-plus{background:var(--acc);border-color:var(--acc);color:var(--acc-fg)}
@@ -1883,10 +1883,10 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .pack-tpl-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--fg);background:var(--bg);border:1px solid var(--bdr);border-radius:var(--r-sm);padding:5px 9px}
 .pack-tpl-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pack-tpl-rm{flex:0 0 auto;font-size:11.5px;color:var(--muted);background:transparent;border:1px solid var(--bdr);border-radius:var(--r-xs);padding:2px 8px;cursor:pointer}
-.pack-tpl-rm:hover,.pack-tpl-rm:focus-visible{color:var(--bad);border-color:var(--bad);outline:none}
+.pack-tpl-rm:hover,.pack-tpl-rm:focus-visible{color:var(--bad);border-color:var(--bad);outline:2px solid transparent}/* #1819: transparent, not none: forced colors paints it */
 .pack-tpl-empty{font-size:12px;color:var(--muted);line-height:1.5}
 .tpl-pick{flex:1;display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-family:var(--font);font-size:13.5px;color:var(--fg);background:var(--bg);border:1px solid var(--bdr);border-radius:var(--r-md);padding:8px 11px;cursor:pointer;text-align:left;transition:border-color .12s,background .12s}
-.tpl-pick:hover,.tpl-pick:focus-visible{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 8%,transparent);outline:none}
+.tpl-pick:hover,.tpl-pick:focus-visible{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 8%,transparent);outline:2px solid transparent}/* #1819: transparent, not none: forced colors paints it */
 .tpl-name{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* #1192 follow-up: the welcome chooser is a wider, sectioned, grid card. Scoped to #io-card.welcome so
    the menu gallery and the pack editor's own .tpl-list stay one-column and unchanged. */
@@ -2455,8 +2455,9 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 .bullet[draggable=true]:active{cursor:grabbing}
 
 /* multi-select */
-.node-selected>.node-row{background:var(--sel);border-radius:var(--r-sm)}/* UXP-156 */
-.node-cursor>.node-row{background:color-mix(in srgb,var(--acc) 4%,transparent);outline:1px solid color-mix(in srgb,var(--acc) 20%,transparent);outline-offset:-1px;border-radius:var(--r-sm)}/* UXP-156 */
+.node-selected>.node-row{background:var(--sel);box-shadow:inset 3px 0 0 var(--acc);border-radius:var(--r-sm)}/* UXP-156; #1820: the accent bar carries the 3:1 the 10% tint cannot */
+@media(forced-colors:active){.node-selected>.node-row{background:Highlight;color:HighlightText}}/* #1820: forced colors drops the tint and the bar */
+.node-cursor>.node-row{background:color-mix(in srgb,var(--acc) 4%,transparent);outline:2px solid var(--acc);outline-offset:-2px;border-radius:var(--r-sm)}/* UXP-156 */
 @keyframes bar-up{from{opacity:0;transform:translateX(-50%) translateY(8px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}
 /* Cap to the viewport and wrap onto multiple centered rows, so the 13 controls never
    clip off the sides on a narrow screen (they were nowrap + fixed-width, overflowing
@@ -2484,7 +2485,7 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 #roll-palette{position:fixed;left:8px;right:8px;bottom:calc(var(--qbar-h,52px) + 6px);z-index:660;display:flex;flex-wrap:wrap;gap:6px;padding:10px;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-md);box-shadow:var(--sh-2);max-height:40vh;overflow-y:auto}
 #roll-palette[hidden]{display:none}
 .rp-chip{flex:0 0 auto;min-height:40px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;padding:5px 11px;border:1px solid var(--bdr);border-radius:var(--r-sm);background:var(--bg);color:var(--fg);font:inherit;cursor:pointer;text-align:left}
-.rp-chip:active,.rp-chip:focus-visible{background:color-mix(in srgb,var(--acc) 12%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent);outline:none}
+.rp-chip:active,.rp-chip:focus-visible{background:color-mix(in srgb,var(--acc) 12%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent);outline:2px solid transparent}/* #1819: transparent, not none: forced colors paints it */
 .rp-chip .rp-syn{font-family:var(--mono);font-size:12.5px;color:var(--acc)}
 .rp-chip .rp-lbl{font-size:10.5px;color:var(--muted)}
 /* #437: prefer a 44px tap target, but shrink gracefully toward 38px on the narrowest phones so the
@@ -44883,7 +44884,7 @@ function applyTheme() {
   themeColorMetas.forEach(m => { m.content = forcedMeta ? forcedMeta.dataset.sys : m.dataset.sys; });
   themeStyle.textContent = forcedTheme ? (forcedTheme === 'dark'
     ? ':root{color-scheme:dark;--bg:#1b1815;--fg:#ece7de;--muted:#a39a8d;--bullet:#7a7268;--cb:#7a7268;--hbg:#252220;--bdr:#37322b;--bdr-ui:#7a7268;--cbg:#272320;--del:#a39a8d;--ok:#84b389;--warn:#d9a25a;--bad:#f0928b;--info:#82b4e8;--sw-blue:#82b4e8;--sw-purple:#c4b5fd;--sw-green:#84b389;--sw-teal:#5ec8bd;--sw-orange:#e0a45e;--sw-red:#f0928b;--sw-pink:#e79ac8;--sw-indigo:#a5b4fc;--sw-oxblood:#e0937a;--sh-1:0 2px 6px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.40);--sh-2:0 4px 10px rgba(0,0,0,.5),0 14px 28px rgba(0,0,0,.48);--sh-up:0 -6px 28px rgba(0,0,0,.5);--row-hover:rgba(255,255,255,.04);--edit-row:color-mix(in srgb,var(--acc) 8%,transparent);--sel:color-mix(in srgb,var(--acc) 12%,transparent);--cell-sel:color-mix(in srgb,var(--acc) 22%,transparent);--hl:color-mix(in srgb,#caa53d 42%,transparent);--scrim:rgba(0,0,0,.55);--bad-fg:#16130f}'
-    : ':root{color-scheme:light;--bg:#f7f4ed;--fg:#1f1d1a;--muted:#6b665c;--bullet:#8f887b;--cb:#8f887b;--hbg:#fcfaf5;--bdr:#e5dfd2;--bdr-ui:#8f887b;--cbg:#eee9dd;--del:#6b665c;--ok:#1e7029;--warn:#8a5300;--bad:#b3271f;--info:#0f5cb0;--sw-blue:#0f5cb0;--sw-purple:#6d28d9;--sw-green:#1e7029;--sw-teal:#0f766e;--sw-orange:#9a5518;--sw-red:#b3271f;--sw-pink:#a3327a;--sw-indigo:#4338ca;--sw-oxblood:#8f2f22;--sh-1:0 1px 2px rgba(45,35,25,.08),0 6px 18px rgba(45,35,25,.10);--sh-2:0 2px 4px rgba(45,35,25,.10),0 12px 26px rgba(45,35,25,.14);--sh-up:0 -4px 24px rgba(45,35,25,.10);--row-hover:rgba(0,0,0,.028);--edit-row:color-mix(in srgb,var(--acc) 5.5%,transparent);--sel:color-mix(in srgb,var(--acc) 10%,transparent);--cell-sel:color-mix(in srgb,var(--acc) 18%,transparent);--hl:color-mix(in srgb,#e2c044 40%,transparent);--scrim:rgba(30,24,18,.38);--bad-fg:#fff}'
+    : ':root{color-scheme:light;--bg:#f7f4ed;--fg:#1f1d1a;--muted:#625d54;--bullet:#8f887b;--cb:#8f887b;--hbg:#fcfaf5;--bdr:#e5dfd2;--bdr-ui:#8f887b;--cbg:#eee9dd;--del:#6b665c;--ok:#1e7029;--warn:#8a5300;--bad:#b3271f;--info:#0f5cb0;--sw-blue:#0f5cb0;--sw-purple:#6d28d9;--sw-green:#1e7029;--sw-teal:#0f766e;--sw-orange:#9a5518;--sw-red:#b3271f;--sw-pink:#a3327a;--sw-indigo:#4338ca;--sw-oxblood:#8f2f22;--sh-1:0 1px 2px rgba(45,35,25,.08),0 6px 18px rgba(45,35,25,.10);--sh-2:0 2px 4px rgba(45,35,25,.10),0 12px 26px rgba(45,35,25,.14);--sh-up:0 -4px 24px rgba(45,35,25,.10);--row-hover:rgba(0,0,0,.028);--edit-row:color-mix(in srgb,var(--acc) 5.5%,transparent);--sel:color-mix(in srgb,var(--acc) 10%,transparent);--cell-sel:color-mix(in srgb,var(--acc) 18%,transparent);--hl:color-mix(in srgb,#e2c044 40%,transparent);--scrim:rgba(30,24,18,.38);--bad-fg:#fff}'
   ) : '';
   document.documentElement.style.colorScheme = forcedTheme || '';
   applyAccentCSS(dark);

@@ -26484,6 +26484,72 @@ test('#1794: every accent preset reads at 4.5:1 as text on every surface it sits
   assert.deepEqual(failures, [], 'accent presets below 4.5:1 as text');
 });
 
+// #1817. --muted passed on the page (5.19:1) and the panels, so the AA audit called it done; but the
+// pill's expression echo (`2d6`, `price * qty`) is muted ink on a PILL tint, and the tint pushed it to
+// 4.26:1. The expression is information, not a connective glyph. Measure muted on every surface it is
+// read on, in all four palette homes, so neither a token retune nor a tint change can slip it under.
+test('#1817: --muted reads at 4.5:1 on the page, the panels, every pill tint and the pill hover, in all four homes', () => {
+  const light = _tokens(CSS_TEXT.match(/:root\{([\s\S]*?)\}/)[1]);
+  const withLight = m => new Map([...light, ...m]);
+  const HOMES = {
+    'CSS :root (light)': ['light', light],
+    'CSS dark media block': ['dark', withLight(_tokens(CSS_TEXT.match(/@media\(prefers-color-scheme:dark\)\{:root\{([\s\S]*?)\}\}/)[1]))],
+    'applyTheme light string': ['light', withLight(_tokens(RAW_HTML.match(/:root\{color-scheme:light;([^}]*)\}/)[1]))],
+    'applyTheme dark string': ['dark', withLight(_tokens(RAW_HTML.match(/:root\{color-scheme:dark;([^}]*)\}/)[1]))],
+  };
+  const presets = [...RAW_HTML.match(/const ACCENT_PRESETS = \[([\s\S]*?)\];/)[1]
+    .matchAll(/id: '(\w+)'[^}]*light: '(#[0-9a-f]{6})', dark: '(#[0-9a-f]{6})'/g)].map(m => ({ id: m[1], light: m[2], dark: m[3] }));
+  assert.equal(presets.length, 9, 'expected the nine accent presets');
+  const pills = [...light.keys()].filter(k => k.startsWith('--pill-'));
+  assert.equal(pills.length, 7, 'expected seven pill family hues');
+  const pct = (re, what) => { const m = CSS_TEXT.match(re); assert.ok(m, `${what} not found: re-point this guard`); return m[1] / 100; };
+  const pillMix = pct(/\.est-pill\{\s*padding:[^}]*background:color-mix\(in srgb,var\(--pill\) ([\d.]+)%,var\(--cbg\)\)/, 'the pill family tint');
+  const hoverMix = pct(/\.dice-roll:hover\{[^}]*background:color-mix\(in srgb,var\(--acc\) ([\d.]+)%,var\(--cbg\)\)/, 'the pill hover tint');
+  // the expression echoes really are muted ink: if one moves to another token, measure that instead
+  for (const sel of ['.math-expr', '.est-pill .est-expr', '.dice-rolls'])
+    assert.match(CSS_TEXT, new RegExp('(?:^|\\})' + sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\{color:var\\(--muted\\)|(?:^|\\})' + sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\{[^}]*;color:var\\(--muted\\)', 'm'), `${sel} no longer reads --muted`);
+  const failures = [];
+  let checked = 0;
+  for (const [home, [theme, tok]] of Object.entries(HOMES)) {
+    const t = k => { const v = tok.get(k); assert.ok(v && /^#[0-9a-f]{6}$/i.test(v), `${home}: ${k} missing or not a hex`); return _hex(v); };
+    const muted = t('--muted');
+    const surfaces = [
+      ['--bg', t('--bg')], ['--cbg', t('--cbg')], ['--hbg', t('--hbg')],
+      ...pills.map(k => [k + ' pill', _over(t(k), pillMix, t('--cbg'))]),
+      ...presets.map(p => [`${p.id} pill hover`, _over(_hex(p[theme]), hoverMix, t('--cbg'))]),
+    ];
+    for (const [name, bg] of surfaces) {
+      const r = contrastRatio(muted, bg);
+      checked++;
+      if (r < 4.5) failures.push(`${home} --muted on ${name} = ${r.toFixed(2)}:1`);
+    }
+  }
+  assert.equal(checked, 4 * (3 + 7 + 9), `expected 76 measurements (4 homes x 19 surfaces), made ${checked}`);
+  assert.deepEqual(failures, [], '--muted below 4.5:1 as text');
+});
+
+// #1820. In row mode focus is on <body>, so the row cursor IS the focus indicator, and it was a 1px
+// outline at 20% accent (1.2 to 1.5:1). Selection was a 10% tint alone (1.17:1), and forced colors
+// replaced that tint with nothing, so a bulk delete's targets were invisible in High Contrast. The
+// accent itself clears 4.5:1 on --bg for every preset (#1794), so the cue must BE the accent, solid.
+test('#1820: the row cursor and the selection carry a solid accent cue, and selection survives forced colors', () => {
+  const rule = sel => {
+    const m = CSS_TEXT.match(new RegExp('(?:^|\\})' + sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\{([^}]*)\\}', 'm'));
+    assert.ok(m, `${sel} rule not found: re-point this guard`);
+    return m[1];
+  };
+  const cursor = rule('.node-cursor>.node-row');
+  const ow = cursor.match(/outline:(\d+)px solid var\(--acc\)/);
+  assert.ok(ow, `the row cursor outline must be solid var(--acc), not a translucent mix: "${cursor}"`);
+  assert.ok(Number(ow[1]) >= 2, 'the row cursor outline must be at least 2px (DL §3 focus recipe)');
+  const sel = rule('.node-selected>.node-row');
+  const bar = sel.match(/box-shadow:inset (\d+)px 0 0 var\(--acc\)/);
+  assert.ok(bar && Number(bar[1]) >= 2, `the selected row needs a solid accent bar, not the tint alone: "${sel}"`);
+  const fc = CSS_TEXT.match(/@media\(forced-colors:active\)\{([^@]*?)\}\s*\}/);
+  assert.ok(fc, 'no @media(forced-colors:active) block');
+  assert.match(fc[1], /\.node-selected>\.node-row\{[^}]*background:Highlight/, 'forced colors: a selected row must paint the system Highlight');
+});
+
 test('UXP-191: the base font is rem, not px, so the browser font-size preference is honored (P3-3)', () => {
   // a bare px root silently overrides the user's browser default-font-size setting (the primary
   // low-vision control). rem inherits it. pin the intent so a future edit can't regress to px.
@@ -26524,6 +26590,25 @@ test('drift guard: border radii come from the token set (design-language §4)', 
 const CSS_RULES = [...CSS_TEXT.replace(/@font-face\s*\{[^}]*\}/g, '')
   .matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(m => ({ sel: m[1].trim(), body: m[2] }));
 const JS_TEXT = NC.replace(/<style[^>]*>[\s\S]*?<\/style>/g, '');
+
+// #1819. `outline:none` + a box-shadow or tint ring looks fine until forced colors (Windows High
+// Contrast), which drops box-shadow and repaints backgrounds: seven controls, the base "add row" door
+// and the starter gallery among them, then had no focus indicator at all. UXP-179 had already named
+// this failure for the base-view controls; these drifted from it. A transparent outline keeps the
+// look and is what forced colors paints. Census: no :focus-visible rule may suppress the outline, and
+// any :focus-visible selector that rings by box-shadow must also declare a real outline somewhere.
+test('#1819: no :focus-visible rule suppresses the outline, and box-shadow rings carry one for forced colors', () => {
+  const fv = nonEmpty(CSS_RULES.filter(r => /:focus-visible/.test(r.sel)), ':focus-visible rules');
+  const suppressing = fv.filter(r => /(?:^|;)\s*outline\s*:\s*(?:none|0)\s*(?:;|$)/.test(r.body)).map(r => r.sel);
+  assert.deepEqual(suppressing, [], ':focus-visible rules that set outline:none');
+  const selsOf = r => r.sel.split(',').map(x => x.trim());
+  const hasOutline = new Set(fv.filter(r => /(?:^|;)\s*outline\s*:\s*(?!none|0\b)/.test(r.body)).flatMap(selsOf));
+  const rings = nonEmpty(fv.filter(r => /box-shadow\s*:\s*(?!none)/.test(r.body)).flatMap(selsOf).filter(x => /:focus-visible$/.test(x)), 'box-shadow focus rings');
+  assert.deepEqual(rings.filter(x => !hasOutline.has(x)), [], 'box-shadow focus rings with no outline for forced colors');
+  // the issue's named doors stay covered (identity, not just "the census passed")
+  for (const x of ['.ghost-row', '.tpl-pick', '.rp-chip', '.mt-promote', '.web-img-blocked', '.pack-tpl-rm'])
+    assert.ok(hasOutline.has(x + ':focus-visible'), `${x}:focus-visible lost its forced-colors outline`);
+});
 
 test('drift guard: no text weight above 700 (design-language §4 weight set)', () => {
   // Icon-font weight SELECTION is exempt: @font-face descriptors (stripped)
