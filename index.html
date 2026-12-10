@@ -37186,7 +37186,7 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   // swap it would write the NEW doc's content — or, worse, be orphaned so the outgoing
   // doc's last edits never reached disk. Callers that need the outgoing doc persisted must
   // flush BEFORE calling adoptDoc (switchWorkspaceDoc does). This just prevents a misfire.
-  clearTimeout(autosaveTimer);
+  cancelPendingAutosave();   // #1888: the idle-time write too, not only the timer
   // UXP-165: reset the snapshot throttle on a doc swap so the NEW doc gets its own snapshot window
   // promptly (rather than inheriting the outgoing doc's cooling timer). The docId gate on restore is
   // what prevents a cross-doc restore; this just makes each doc's rolling snapshot timely. (Declared
@@ -38587,7 +38587,7 @@ async function deleteWorkspaceDoc(name) {
     // loss (the #729 discipline: destruction is visible AND leaves a recovery trail).
     let payload = null; try { payload = localStorage.getItem(AUTOSAVE_KEY); } catch (_) {}
     stashed = await stashPayloadAsPrev(payload, root?.docId); // async since #846 (prev-store lock)
-    clearTimeout(autosaveTimer);   // a pending debounce would flush to the deleted file
+    cancelPendingAutosave();       // a pending debounce would flush to the deleted file
     markClean();                   // nothing left to flush; the doc is deliberately gone
     workspaceFile = null;          // no auto-write target
     stopWorkspaceWatch();          // nothing to watch; drop the staleness anchor
@@ -48684,6 +48684,7 @@ function evictPrevVersions(map, keepN = PREV_KEEP_DOCS, byteCap = PREV_BYTE_CAP,
 }
 let _lastSnapshotAt = 0;
 let autosaveTimer = null;
+let _autosaveIdleCancel = null;   // the idle-time write the debounce queued (#1888)
 let autosaveDisabled = false; // set once an outline proves too large for localStorage
 
 // ── OPFS durable autosave (the working-copy store on non-folder-backed browsers) ──
@@ -48967,14 +48968,28 @@ function scheduleAutosave() {
   // A real user keypress in that tiny window sets _userEdited, so we don't lose it: the
   // pending flag re-fires the autosave the moment reconcile completes.
   if (!_opfsReconciled) { _autosaveDeferred = true; return; }
-  clearTimeout(autosaveTimer);
-  autosaveTimer = setTimeout(writeAutosavePayloadNow, 800);
+  cancelPendingAutosave();
+  // #1888: the write serializes the whole document (~118 ms at 50k points), so after the pause it
+  // waits for idle time, at most a second, instead of blocking the next keystroke.
+  autosaveTimer = setTimeout(() => { _autosaveIdleCancel = whenIdle(writeAutosavePayloadNow, 1000, window); }, 800);
   _savePending = true; updateSaveStatus();   // #1268: the chip reads "Saving…" until the debounced write lands
 }
 let _persistAsked = false;   // navigator.storage.persist() is requested once, on the first autosave write
+// #1888: run fn once the main thread is idle, at most `timeout` ms late; returns its cancel. `env` is
+// the window (passed, so this stays testable); without requestIdleCallback (Safari) a 0 ms timeout.
+function whenIdle(fn, timeout, env) {
+  if (typeof env.requestIdleCallback === 'function') { const id = env.requestIdleCallback(() => fn(), { timeout }); return () => env.cancelIdleCallback(id); }
+  const id = env.setTimeout(fn, 0);
+  return () => env.clearTimeout(id);
+}
+// Drops a pending autosave in either phase: the debounce timer or the queued idle-time write.
+function cancelPendingAutosave() {
+  clearTimeout(autosaveTimer); autosaveTimer = null;
+  if (_autosaveIdleCancel) { _autosaveIdleCancel(); _autosaveIdleCancel = null; }
+}
 // The debounce body, extracted so the pagehide flush below can run it synchronously.
 function writeAutosavePayloadNow() {
-  autosaveTimer = null;
+  cancelPendingAutosave();   // a flush writes now, so the queued idle-time copy must not write again
   const payload = withFoldedActive(() => JSON.stringify({ root, focusedId, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), fileModified: (workspaceFile ? _wsKnownModified : 0) }));
   // A shared snapshot never writes the browser slot: the embed wins every reload, so it could never
   // read the write back, and the slot belongs to the user's OWN document on this origin.
@@ -49004,7 +49019,6 @@ function writeAutosavePayloadNow() {
 // best-effort). The beforeunload guard only covers disk-mode (unsavedToDisk). (#802, UXP-195)
 function flushPendingAutosave() {
   if (!autosaveTimer) return;                          // nothing pending — already written
-  clearTimeout(autosaveTimer);
   writeAutosavePayloadNow();
 }
 window.addEventListener('pagehide', flushPendingAutosave);

@@ -24538,7 +24538,7 @@ test('#1745 manual Save, Switch and New await the shared folder conflict check',
     assert.doesNotMatch(fn, /safeWriteOpml\(/);
   }
   const ad = fnBody(_src, 'adoptDoc');
-  assert.match(ad, /clearTimeout\(autosaveTimer\)/);
+  assert.match(ad, /cancelPendingAutosave\(\)/);   // #1888: the timer AND the idle-time write
   assert.match(ad, /_lastSnapshotAt = 0/);
 });
 
@@ -24882,7 +24882,7 @@ test('deleteWorkspaceDoc neutralizes the write target after a successful delete 
   const fn = fnBody(_src, 'deleteWorkspaceDoc');
   const remove = fn.indexOf('removeEntry(name)');
   const stash = fn.indexOf('stashPayloadAsPrev(');
-  const cleart = fn.indexOf('clearTimeout(autosaveTimer)');
+  const cleart = fn.indexOf('cancelPendingAutosave()');   // #1888: the timer AND the idle-time write
   const clean = fn.indexOf('markClean()');
   const nullify = fn.indexOf('workspaceFile = null');
   const stopw = fn.indexOf('stopWorkspaceWatch()');
@@ -34353,7 +34353,47 @@ test('#802 wiring: pending autosave flushes on pagehide/hidden', () => {
   assert.ok(_fix.includes('function flushPendingAutosave'), 'flush fn missing');
   assert.match(_fix, /addEventListener\('pagehide', flushPendingAutosave\)/, 'pagehide hook missing');
   assert.match(_fix, /visibilitychange[\s\S]{0,120}hidden[\s\S]{0,60}flushPendingAutosave\(\)/, 'hidden hook missing');
-  assert.match(_fix, /autosaveTimer = setTimeout\(writeAutosavePayloadNow, 800\)/, 'debounce must reuse the extracted body');
+  assert.match(_fix, /autosaveTimer = setTimeout\(\(\) => \{ _autosaveIdleCancel = whenIdle\(writeAutosavePayloadNow, 1000, window\); \}, 800\)/,
+    'debounce must reuse the extracted body (#1888: from idle time)');
+});
+// #1888: the debounced write serializes the whole document (~118 ms at 50k points), so it waits for
+// idle time. The driven half (the order of keystroke, idle callback and flush) is in tests/browser.mjs.
+function fakeIdleEnv({ ric = true } = {}) {
+  const log = [];
+  const env = { setTimeout: (fn, ms) => (log.push(['timeout', ms]), log.length), clearTimeout: (id) => log.push(['clearTimeout', id]) };
+  if (ric) Object.assign(env, {
+    requestIdleCallback: (fn, opts) => { log.push(['idle', opts.timeout]); env.run = fn; return log.length; },
+    cancelIdleCallback: (id) => log.push(['cancelIdle', id]),
+  });
+  return { env, log };
+}
+test('#1888 whenIdle queues for idle time with a deadline, and its cancel cancels that request', () => {
+  const { env, log } = fakeIdleEnv();
+  let ran = 0;
+  const cancel = c.whenIdle(() => ran++, 1000, env);
+  assert.deepEqual(log, [['idle', 1000]], 'one idle request, carrying the deadline; nothing ran yet');
+  assert.equal(ran, 0);
+  env.run({ didTimeout: false, timeRemaining: () => 10 });
+  assert.equal(ran, 1, 'the idle callback runs it');
+  cancel();
+  assert.deepEqual(log.at(-1), ['cancelIdle', 1], 'the cancel names the id the request returned');
+});
+test('#1888 whenIdle falls back to a 0 ms timeout where requestIdleCallback is missing (Safari)', () => {
+  const { env, log } = fakeIdleEnv({ ric: false });
+  c.whenIdle(() => {}, 1000, env)();
+  assert.deepEqual(log, [['timeout', 0], ['clearTimeout', 1]]);
+});
+test('#1888 every pending-autosave cancel goes through cancelPendingAutosave (census)', () => {
+  // A bare clearTimeout(autosaveTimer) stops only the debounce: once the timer has fired, the write
+  // waits in the idle queue and would still land, on the next document or on a deleted file.
+  const bare = (_src.match(/clearTimeout\(autosaveTimer\)/g) || []).length;
+  assert.equal(bare, 1, 'exactly one bare clearTimeout(autosaveTimer), inside cancelPendingAutosave');
+  assert.match(fnBody(_src, 'cancelPendingAutosave'), /clearTimeout\(autosaveTimer\); autosaveTimer = null;\s*if \(_autosaveIdleCancel\) \{ _autosaveIdleCancel\(\); _autosaveIdleCancel = null; \}/);
+  for (const name of ['scheduleAutosave', 'writeAutosavePayloadNow', 'adoptDoc', 'deleteWorkspaceDoc'])
+    assert.match(fnBody(_src, name), /cancelPendingAutosave\(\)/, `${name} must cancel both phases`);
+  // the flush still writes while the write waits in the idle queue: it keys on autosaveTimer, which
+  // stays set until the write itself clears it
+  assert.match(fnBody(_src, 'flushPendingAutosave'), /if \(!autosaveTimer\) return;[^\n]*\n\s*writeAutosavePayloadNow\(\);/);
 });
 test('#804 wiring: emoji trigger excludes code colons; unengaged menu never steals Enter', () => {
   assert.match(_fix, /\(\?<!\[a-zA-Z0-9\):\\\]\}\]\):/, 'lookbehind must exclude ) : ] }');
