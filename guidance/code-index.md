@@ -115,8 +115,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `dateDeclParts` — LEAN FLOOR: the date twin of propDeclParts — {date due: VALUE} / {date start: VALUE}, the promoting
 - `setProp` — Pure: set (or replace) an arbitrary property key on a node, mirroring setAliasProp/setDateProp. An
 - `sequenceLint` — Pure P4 advisory for the @sequence dialog (C5). parseSequence tokenizes states on
-- `_seqsCacheVer` — Document-wide declared sequences in document order (token-gated like the other
-- `collectSequences`
+- `collectSequences` — Document-wide declared sequences in document order (token-gated like the other
+- `_seqsCache`
 - `allSequences` — Default first, then declared in document order — built-in keywords keep their
 - `normStateKey` — The sequence a keyword belongs to (first match), or null — null also means
 - `sequenceForKeyword`
@@ -1181,7 +1181,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `pickOneHit`
 - `dealHits` — #1659: {roll N: …} deals N DISTINCT hits (no repeats), capped at the pool, joined the way a
 - `queryHitsFolder` — #899: the FOLDER-scoped pool behind {roll folder: <query>} — the generative member of the 4c
-- `pickFromQueryFolder`
 - `queryTableRows` — queryTableRows(expr, cols, rootNode, hostId, cap) — the query-base row engine
 - `searchHighlightNeedles` — The strings worth <mark>ing for a parsed query: positive text terms plus
 - `nodeMatchesSearch`
@@ -1254,7 +1253,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `braceKindOf` — The id of the kind a body classifies as, or null for prose. Pure; the census reads it.
 - `classifyBraceBody`
 - `templateAttempt` — #916: a GLUE TEMPLATE body — nested balanced {…} groups optionally glued to bare literal
-- `templateParts`
+- `templateParts` — test hook: only tests/test.mjs calls it; the `template` kind in BRACE_KINDS runs the same check inline.
 
 ## #1505: what a body that is about to be DELETED says about itself
 
@@ -1651,8 +1650,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `stripStateTags`
 - `extendAncTagText` — Extend an accumulated ancestor-tag string by ONE level — the walkers' per-descent step.
 - `ancestorTagText` — The tag text an ancestor chain contributes: each ancestor's scan text, states stripped.
-- `_tagsCacheVer` — Pure over rootNode (tests); no-arg = the live document, cached on _varsVer.
-- `collectTags`
+- `collectTags` — Pure over rootNode (tests); no-arg = the live document, cached on _varsVer.
+- `_tagsCache`
 - `collectPropKeys` — doc-cache: collectPropKeys (see DOC_CACHES) — the living makeDocCache tenant: the factory owns
 - `_collectPropKeysCache`
 - `_dupTitleCacheVer` — Ids of every point whose display title collides (case-insensitively) with at least one
@@ -1662,8 +1661,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## node links (same-document)
 
-- `_linksCacheVer` — A link is a [[#TARGETID|label]] token in node.text pointing at another node by id.
-- `collectLinks`
+- `collectLinks` — A link is a [[#TARGETID|label]] token in node.text pointing at another node by id.
+- `_linksCache`
 
 ## relationship graph (#516: the browsable recognition surface)
 
@@ -2422,7 +2421,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `openWorkspaceSearchHit` — Jump to a workspace search hit: switch to its doc (dirty-guarded), drop the filter for a
 - `shSavedList`
 - `CHIP_TEMPLATES` — Some legend chips are TEMPLATES, not operators: their labels carry a placeholder standing in
-- `chipTemplateLabels`
+- `chipTemplateLabels` — test hook: the chip-template census in tests/test.mjs is its only caller.
 - `chipTemplateSpan` — Where the placeholder sits inside the label, or null when the label is a complete operator.
 - `chipTemplateSay` — P4: picking a template chip is not a silent no-op. It says what landed and what to do with it.
 - `chipAriaLabel`
