@@ -971,6 +971,107 @@ test('a folder file that replaces a different document leaves that document a re
   assert.deepEqual(pageErrors, []);
 });
 
+// #1785: the browser slot records the folder file's mtime from BEFORE the write it triggers, so after
+// any edit a plain reload read the file as changed elsewhere: it stashed the slot over the rolling
+// restore point (the only cross-reload undo of an autosaved mistake) and flashed "updated elsewhere",
+// then flashed again that the restored document was "text you just started". Real OPFS, real reload.
+test('#1785 reloading a folder document keeps its restore point and claims no outside change', { skip: skip() }, async t => {
+  const origin = swOrigin();
+  const url = await origin.listen();
+  t.after(() => origin.close());
+  const pg = await fresh(url);
+  await pg.context().addInitScript(() => {
+    window.__flashes = [];
+    new MutationObserver(() => {
+      const e = document.getElementById('flash-hint');
+      if (e && e.textContent && window.__flashes[window.__flashes.length - 1] !== e.textContent) window.__flashes.push(e.textContent);
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  });
+  const reopened = async () => {
+    await waitFn(pg, () => typeof workspaceFile !== 'undefined' && !!workspaceFile && _opfsReconciled);
+    await pg.waitForTimeout(500);   // the reopen's own notices land after it rebinds
+  };
+  const autosave = () => pg.evaluate(async () => {
+    clearTimeout(autosaveTimer); writeAutosavePayloadNow();
+    while (_wsWriting || dirty) await new Promise(r => setTimeout(r, 20));
+  });
+  await pg.evaluate(async () => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('reload', { create: true });
+    const r = mkRoot(); r.docId = 'doc-reload'; r.children.push(mkNode('v1'), mkNode('PRECIOUS subtree'));
+    await safeWriteOpml(dir, 'a.opml', toOpml(r));
+    await idbSet(WORKSPACE_KEY, { dir, name: 'a.opml' });
+  });
+  await pg.reload(); await reopened();
+  await pg.evaluate(() => { if (_welcomeOpen) closeIo(); root.children.push(mkNode('edit A')); markDirty(); });
+  await autosave();
+  await pg.evaluate(async () => { await stashPayloadAsPrev(capturePayloadOf(root), root.docId); });   // the copy from before the mistake
+  await pg.evaluate(() => { root.children.splice(1, 1); markDirty(); });                                // the mistake, autosaved
+  await autosave();
+  assert.equal(await pg.evaluate(() => JSON.stringify(earlierVersionForCurrentDoc()).includes('PRECIOUS')), true, 'setup: the restore point holds it');
+  await pg.reload(); await reopened();
+  assert.deepEqual(await pg.evaluate(() => ({
+    texts: root.children.map(n => n.text),
+    restorable: JSON.stringify(earlierVersionForCurrentDoc()).includes('PRECIOUS'),
+    flashes: window.__flashes,
+  })), { texts: ['v1', 'edit A'], restorable: true, flashes: [] });
+  assert.deepEqual(pageErrors, []);
+});
+
+// #1786: a reconnect after lost access decided from the browser slot, which stops updating once a
+// document passes the localStorage ceiling, so everything written while the folder was unreachable
+// was replaced by the disk copy and no restore point held it. Unchanged disk: the live copy is kept
+// and written. Disk changed elsewhere meanwhile: the disk wins and the live copy is the restore point.
+test('#1786 reconnecting a folder keeps the work done while it was unreachable', { skip: skip() }, async t => {
+  const origin = swOrigin();
+  const url = await origin.listen();
+  t.after(() => origin.close());
+  const pg = await fresh(url);
+  for (const changedElsewhere of [false, true]) {
+    const r = await pg.evaluate(async changedElsewhere => {
+      const settle = async () => { while (_wsWriting || dirty) await new Promise(r => setTimeout(r, 20)); };
+      const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('reconnect-' + changedElsewhere, { create: true });
+      const doc = mkRoot(); doc.docId = 'doc-reconnect-' + changedElsewhere; doc.children.push(mkNode('v1'));
+      await safeWriteOpml(dir, 'a.opml', toOpml(doc));
+      await idbSet(WORKSPACE_KEY, { dir, name: 'a.opml' });
+      const handle = await dir.getFileHandle('a.opml');
+      adoptDoc(doc, { fileName: 'a.opml', fileHandle: handle, workspaceFile: handle });
+      workspaceDir = dir; await anchorWorkspaceFile();
+      root.children.push(mkNode('edit A')); markDirty(); clearTimeout(autosaveTimer); writeAutosavePayloadNow(); await settle();
+      autosaveDisabled = true;   // past the localStorage ceiling: the state QuotaExceededError leaves
+      root.children.push(mkNode('edit B')); markDirty(); clearTimeout(autosaveTimer); writeAutosavePayloadNow(); await settle();
+      degradeWorkspace();
+      root.children.push(mkNode('while unreachable')); markDirty(); clearTimeout(autosaveTimer); writeAutosavePayloadNow();
+      if (changedElsewhere) {
+        await new Promise(r => setTimeout(r, 50));   // a later mtime than our last write
+        const other = mkRoot(); other.docId = root.docId; other.children.push(mkNode('from another device'));
+        await safeWriteOpml(dir, 'a.opml', toOpml(other));
+      }
+      window.__hints = []; const hint = flashHint; flashHint = m => { window.__hints.push(m); hint(m); };
+      await reconnectWorkspace();
+      flashHint = hint;
+      // Read before the next autosave: this test doc is small, so that write rolls the old slot into
+      // the restore store, a roll a document truly past the ceiling never takes.
+      const earlier = earlierVersionForCurrentDoc();
+      clearTimeout(autosaveTimer); writeAutosavePayloadNow(); await settle();
+      const disk = fromOpml(await (await (await dir.getFileHandle('a.opml')).getFile()).text());
+      return {
+        shown: root.children.map(n => n.text), disk: disk.children.map(n => n.text),
+        restore: earlier ? earlier.root.children.map(n => n.text) : null, hints: window.__hints,
+      };
+    }, changedElsewhere);
+    if (!changedElsewhere) {
+      assert.deepEqual(r.shown, ['v1', 'edit A', 'edit B', 'while unreachable'], 'the live copy stays on screen');
+      assert.deepEqual(r.disk, r.shown, 'and reaches the file');
+      assert.deepEqual(r.hints, ['Folder reconnected: “reconnect-false”'], 'with no claim of an outside change');
+    } else {
+      assert.deepEqual(r.shown, ['from another device'], 'a real outside change still wins');
+      assert.deepEqual(r.restore, ['v1', 'edit A', 'edit B', 'while unreachable'], 'and the restore point is the live copy, not the frozen slot');
+      assert.equal(r.hints.filter(h => /was updated elsewhere/.test(h) && /Restore earlier version/.test(h)).length, 1);
+    }
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
 // "Drag a file onto the page" is what the app says when the file picker is refused, and nothing
 // opened a dropped document: the browser took the drop and replaced the app with the file.
 test('a document dropped on the page opens; any other file is refused without leaving the app', { skip: skip() }, async () => {
@@ -1992,6 +2093,34 @@ test('#1468 arrowing inside a base lands in the cell above and keeps what you ty
   const after = await pg.evaluate(i => root.children[i].text, baseIdx);
   assert.notEqual(after, before, 'what you type after arrowing must reach the model, not vanish');
   assert.match(after, /\b99\b/, 'and be the value you typed');
+});
+
+// #1793: a base grid is an island inside #outline. Its cells own their keys, so the outline's row
+// cursor, Shift+Arrow range select and bulk delete must not also act on them. Measured on main:
+// Shift+ArrowDown twice in a cell selected 3 points and Backspace deleted the base with its neighbours.
+test('#1793 keys pressed in a base cell do not drive the outline behind it', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    root.children = [mkNode('Inventory'), mkNode('After'), mkNode('Third')]; buildIndex(root); markDirty(); render();
+    createBaseAt(root.children[0].id, 3, 3);
+  });
+  await pg.waitForTimeout(500);
+  const ids = await pg.evaluate(() => root.children.map(n => n.id));
+  const inGrid = () => pg.evaluate(() => !!document.activeElement.closest('[role=grid]'));
+  assert.ok(await inGrid(), 'focus starts inside the base grid');
+
+  const cursor = await pg.evaluate(() => selFocusId);
+  await pg.keyboard.press('ArrowDown'); await pg.waitForTimeout(200);
+  assert.ok(await inGrid(), 'ArrowDown moves within the grid');
+  assert.equal(await pg.evaluate(() => selFocusId), cursor, 'and leaves the outline row cursor where it was');
+
+  for (let i = 0; i < 2; i++) { await pg.keyboard.press('Shift+ArrowDown'); await pg.waitForTimeout(200); }
+  assert.equal(await pg.evaluate(() => selectedIds.size), 0, 'Shift+ArrowDown in a cell selects no points');
+
+  await pg.keyboard.press('Backspace'); await pg.waitForTimeout(300);
+  assert.deepEqual(await pg.evaluate(() => root.children.map(n => n.id)), ids, 'Backspace in a cell deletes no points');
+  assert.ok(await inGrid(), 'and focus stays in the grid');
+  assert.deepEqual(pageErrors, []);
 });
 
 // 24. #1469 — the same column, two commands in one menu, two answers. Calculate → Sum read the
@@ -11252,6 +11381,62 @@ test('url-append: ?append= survives the OPFS boot reconcile, is capped, and one 
     await pg.evaluate(() => document.activeElement?.blur?.());
     await pg.keyboard.press('Control+z');
     assert.deepEqual(await pg.evaluate(() => root.children.map(n => n.text)), ['Mine'], 'one undo removes the captured point');
+    assert.deepEqual(pg.__errs, []);
+  } finally { await ctx.close(); await origin.close(); }
+});
+
+test('url-append: a capture on a first-run install closes the Welcome chooser and survives a reload (#1791)', { skip: skip() }, async () => {
+  if (!browser) assert.fail(launchErr || 'no browser was launched');
+  const origin = swOrigin();
+  const url = await origin.listen();
+  const ctx = await browser.newContext({ serviceWorkers: 'block' });
+  const CAP = 'Shared page: shared body';
+  try {
+    // Raw boot, NOT bootIn: bootIn dismisses the chooser itself, which is how this loss stayed hidden.
+    const pg = await ctx.newPage();
+    const errs = []; pg.on('pageerror', e => errs.push(String(e).split('\n')[0]));
+    await pg.goto(url + '?title=Shared%20page&append=shared%20body');
+    await waitFn(pg, t => root.children.some(n => n.text === t), CAP);
+    assert.equal(await pg.evaluate(() => _welcomeOpen), false, 'the capture ends the first-run chooser, as a pick does');
+    await slotHas(pg, CAP);
+    await pg.reload();
+    await waitFn(pg, () => typeof _opfsReconciled !== 'undefined' && _opfsReconciled === true);
+    assert.deepEqual(await pg.evaluate(t => [_welcomeOpen, root.children.some(n => n.text === t)], CAP), [false, true],
+      'after a reload the captured point is still there and the Welcome chooser does not come back');
+    assert.deepEqual(errs, []);
+  } finally { await ctx.close(); await origin.close(); }
+});
+
+test('web images: protocol-relative, backslash and slashless spellings stay blocked until the opt-in (#1792)', { skip: skip() }, async () => {
+  if (!browser) assert.fail(launchErr || 'no browser was launched');
+  const origin = swOrigin();
+  const url = await origin.listen();        // hosted: here //host and \\host resolve to a web host
+  const ctx = await browser.newContext({ serviceWorkers: 'block' });
+  const hits = [];
+  await ctx.route(/\.example\//, r => { hits.push(new URL(r.request().url()).host); r.fulfill({ status: 204 }); });
+  try {
+    // The cross-site door: any link can ?append= a point, so it must not plant a beacon either.
+    const pg = await bootIn(ctx, url + '?append=' + encodeURIComponent('hello ![a](//pr-rel.example/a.png)'));
+    await waitFn(pg, () => root.children.some(n => n.text.startsWith('hello ')));
+    await pg.evaluate(() => {
+      root.children.push(mkNode('![b](\\\\bs.example/b.png)'), mkNode('![c](https:noslash.example/c.png)'), mkNode('![d](/\\mix.example/d.png)'));
+      buildIndex(root, null); markDirty(); render(); document.activeElement?.blur?.();
+    });
+    const off = await pg.evaluate(() => ({ allowed: !!root.allowWebImages, imgs: document.querySelectorAll('#outline img.md-img').length,
+      blocked: [...document.querySelectorAll('#outline .web-img-blocked')].map(e => urlHost(e.dataset.webimg)).sort() }));
+    assert.deepEqual(off, { allowed: false, imgs: 0, blocked: ['bs.example', 'mix.example', 'noslash.example', 'pr-rel.example'] },
+      'every spelling renders the consent placeholder naming its real host, never an <img>');
+    await pg.waitForTimeout(300);
+    assert.deepEqual(hits, [], 'and nothing reached the network while the document is private');
+    // Control, once the document opts in: the browser resolves every spelling to a web host (so each was
+    // remote), and a request does go out, so the empty list above is not a dead listener. Only the https
+    // one is fetched here: this test server is http, so //host resolves to http:, which the CSP refuses.
+    await pg.evaluate(() => { root.allowWebImages = true; markDirty(); render(); });
+    await waitFn(pg, () => document.querySelectorAll('#outline img.md-img').length === 4);
+    assert.deepEqual(await pg.evaluate(() => [...document.querySelectorAll('#outline img.md-img')].map(i => new URL(i.src).host).sort()),
+      ['bs.example', 'mix.example', 'noslash.example', 'pr-rel.example']);
+    for (let i = 0; i < 100 && !hits.includes('noslash.example'); i++) await pg.waitForTimeout(50);
+    assert.ok(hits.includes('noslash.example'), 'the opted-in https image is requested');
     assert.deepEqual(pg.__errs, []);
   } finally { await ctx.close(); await origin.close(); }
 });
