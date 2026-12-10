@@ -1081,6 +1081,36 @@ test('#1790 nested {= …} evaluates like the top-level pill: dice, inner braces
   assert.equal(c.evalMathLikePill('sum(cost)', null, {}), '0');
 });
 
+// #1798: the top-level walk (classifyBraceBody) and the nested walk (resolveBrace) answer one question
+// about a body. A form that is a pill at the top level reads as a value inside a rule; a form that is
+// top-level only (a declaration, a config write) or an attempt reads as a visible {…?} marker there.
+// Never raw source, never a fragment of a shredded alternation. One row per kind.
+test('#1798 census: every brace kind means the same thing nested in a rule as at the top level', () => {
+  const rules = { beast: [{ template: 'wolf', weight: 1 }] }, vars = { hp: 4, hpmax: 9 };
+  const VALUE = [   // pills at the top level, so a value nested
+    'a|b', '2d6', '= 2+3', '= 1d6+2', 'hp > 1: a | b', 'shuffle: a | b', '3x: a', 'beast.cap', 'markov: a→b, b→a',
+    '2d6 vs 2d6', '2d6 vs 7', '{a|b}{c|d}', '5 to 10', 'oracle: likely',
+  ];
+  const MARKER = [   // top-level only, or an attempt: a marker nested
+    'x := a | b', 'x := 5', 'roll := a | b', 'prop owner: zeo | kim', 'date due: friday | monday', 'meter: hp/hpmax',
+    'hp -= 1', 'seq Flow: A B | C', 'rule t: a | b', '= 1 | 2', 'meter: a | b', 'deck: a | b', 'oracle: nope | x',
+  ];
+  const nested = (b) => { const out = new Set(); for (let i = 0; i < 12; i++) out.add(c.runGrammar(`origin: [{${b}}]`, 'origin', rules, vars)); return [...out]; };
+  for (const b of nonEmpty(VALUE, 'value kinds')) {
+    assert.equal(c.classifyBraceBody(b, rules, vars), 'artifact', `{${b}} is a pill at the top level`);
+    for (const o of nested(b)) {
+      assert.ok(!/\?\}?\]$/.test(o) && o !== `[${b}]`, `{${b}} nested reads as a value, got ${o}`);
+    }
+  }
+  for (const b of nonEmpty(MARKER, 'top-level-only kinds and attempts')) {
+    assert.notEqual(c.classifyBraceBody(b, rules, vars), 'literal', `{${b}} is a pill or an attempt at the top level`);
+    assert.deepEqual(nested(b), [b[0] === '=' ? '[?]' : `[{${b}?}]`], `{${b}} nested is one visible marker, never a fragment`);
+  }
+  // the contest reads nested exactly as its frozen text does: both totals and the verdict
+  c.seedSequence([0]);
+  try { assert.equal(c.runGrammar('origin: {2d6 vs 7}', 'origin', {}, {}), '2 vs 7 · short by 5'); } finally { c.resetRandom(); }
+});
+
 test('runGrammar — invalid definition returns null', () => {
   assert.equal(c.runGrammar('not a rule line', 'origin', {}, {}), null);
 });
@@ -31155,8 +31185,9 @@ test('#523: a nested markov/est body resolves instead of leaking raw source', ()
 
 test('#523: declaration forms are deliberately NOT resolved nested (top-level-only), and the fix does not regress the working forms', () => {
   const ctx = { rules: {}, vars: {} };
-  // a declaration nested in a rule stays passthrough — a config-write has no nested meaning
-  assert.equal(c.resolveBrace('x := 3', ctx), 'x := 3');
+  // a declaration nested in a rule has no nested meaning (a config write), so it is a visible marker,
+  // as classifyBraceBody's top-level-only verdict says (#1798; it used to pass through as raw source)
+  assert.equal(c.resolveBrace('x := 3', ctx), '{x := 3?}');
   // the generator branches sit BEFORE the | split, so a quoted literal and alternation are untouched
   assert.equal(c.resolveBrace('"quoted | lit"', ctx), 'quoted | lit');
   assert.equal(c.resolveBrace('= 2+2', ctx), '4');
@@ -40180,7 +40211,8 @@ test('#1571 the pill and the export read the same verdict, and freeze keeps the 
   const ft = fnBody(_src, 'frozenTokenText');
   assert.match(ft, /if \(rec\.versus\) \{/,
     'freeze/export has a contest arm at all -- without one it fell through to the varMap lookup');
-  assert.match(ft, /versusVerdict\(v\)/, 'and reads the same verdict the pill shows');
+  assert.match(ft, /versusText\(rec\.versus\)/, 'and reads the same verdict the pill shows');
+  assert.match(fnBody(_src, 'versusText'), /versusVerdict\(vs\)/, 'through versusText, which the nested walk shares (#1798)');
   assert.ok(ft.indexOf('if (rec.versus) {') < ft.indexOf('const val = (rootNode === root ? pillVarsAt('),
     'BEFORE the generic var arm, which is the arm that produced " = ?" for an anonymous contest');
 });
@@ -40837,6 +40869,8 @@ test('#1591 census: for every reserved keyword, what the cue says about {kw: a |
         assert.equal(tok, null, `{${body}} is announced as staying plain text, so it must stay text`);
         assert.equal(records1591(n), 0, `{${body}} must not leave a record`);
         assert.match(c.braceAttemptAnnounce(body, {}, {}), /It stays plain text\.$/, `{${body}} says so`);
+        // #1798: the nested walk agrees, so the attempt is one marker in a rule, never "meter: a"
+        assert.equal(c.runGrammar(`origin: [{${body}}]`, 'origin', {}, {}), `[{${body}?}]`, `{${body}} nested is a marker`);
       } else {
         assert.equal(cls, 'artifact', `{${body}} is a pill or an attempt, never prose`);
         assert.ok(tok != null, `{${body}} previews as a pill, so it must become one`);
