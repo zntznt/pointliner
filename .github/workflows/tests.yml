@@ -27,8 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       # Node 22 resolves a bare directory as a module; pass the explicit path.
@@ -48,8 +48,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5   # these read files, they do not run a suite
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       # #1130: the PreToolUse hook has its own self-check, which until now nothing
@@ -86,8 +86,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       # The tool runs its own --self-test first and refuses to judge any mutant if that fails.
@@ -103,8 +103,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5   # the self-test is seconds; the Node download is most of it
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: current
       - run: node tools/mutation-check.mjs --self-test
@@ -124,17 +124,17 @@ jobs:
     # on a slow runner and a run was killed by it.
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      # --no-save / --no-package-lock: nothing is written back into the tree, so a
-      # run cannot leave a package.json behind for someone to commit by accident.
-      - run: npm install --no-save --no-package-lock playwright@1.49.1
+      # #1892: from the committed CI lockfile, so the transitive tree is pinned too, not just the
+      # top-level version. Installed under tools/ci and linked in, so the root stays package-free.
+      - run: npm ci --prefix tools/ci --no-audit --no-fund && ln -s tools/ci/node_modules node_modules
       # The browser binary is the big download. Keyed on the playwright version above (a test holds
       # the two equal): a bump misses once and saves a fresh entry. --with-deps still runs on a hit,
       # because the apt packages are not in the cache.
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/ms-playwright
           key: ms-playwright-${{ runner.os }}-1.49.1
@@ -155,12 +155,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      - run: npm install --no-save --no-package-lock playwright@1.49.1
-      - uses: actions/cache@v4
+      - run: npm ci --prefix tools/ci --no-audit --no-fund && ln -s tools/ci/node_modules node_modules
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/ms-playwright
           key: ms-playwright-${{ runner.os }}-1.49.1
@@ -177,15 +177,16 @@ jobs:
   # that sees the whole class.
   #
   # After browser-smoke because it needs the network (the jobs above it are pinned offline). The
-  # versions are pinned here AND in the tool's header, and a test holds the two equal. --self-test
-  # runs first and must see the gate fail on known cases, or a pass below would prove nothing.
+  # versions are pinned in tools/ci/package.json AND in the tool's header, and a test holds the two
+  # equal. --self-test runs first and must see the gate fail on known cases, or a pass below would
+  # prove nothing.
   undefined-names:
     runs-on: ubuntu-latest
     timeout-minutes: 5   # the check is seconds; the install is most of it
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      - run: npm install --no-save --no-package-lock eslint@10.11.0 globals@17.12.0
+      - run: npm ci --prefix tools/ci --no-audit --no-fund && ln -s tools/ci/node_modules node_modules
       - run: node tools/check-undefined-names.mjs --self-test
