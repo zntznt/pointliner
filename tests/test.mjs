@@ -26220,6 +26220,47 @@ test('#1150: the broken and unlinked edges stay distinguishable by DASH, not by 
   assert.notEqual(dashB[1].trim(), dashU[1].trim(), 'broken and unlinked must not share one dash pattern');
 });
 
+// #1794. The accent is TEXT as well as fill: the dice total, the math result and the variable value
+// are all painted color:var(--acc), and they are the product's core content. Seven of the nine light
+// presets shipped at ~2.5:1 on their pill, because only --acc-fg (text ON the accent) was ever
+// computed. Every preset must clear 4.5:1 on every surface it is read on, in both themes: the page,
+// the panels, each pill family's tint, the pill's own accent hover and a selected row. Surfaces are
+// read from the CSS, so retuning a token or a mix re-runs the measurement.
+test('#1794: every accent preset reads at 4.5:1 as text on every surface it sits on, in both themes', () => {
+  const presets = [...RAW_HTML.match(/const ACCENT_PRESETS = \[([\s\S]*?)\];/)[1]
+    .matchAll(/id: '(\w+)'[^}]*light: '(#[0-9a-f]{6})', dark: '(#[0-9a-f]{6})'/g)].map(m => ({ id: m[1], light: m[2], dark: m[3] }));
+  assert.equal(presets.length, 9, 'expected the nine accent presets the picker offers');
+  const light = _tokens(CSS_TEXT.match(/:root\{([\s\S]*?)\}/)[1]);
+  const dark = new Map([...light, ..._tokens(CSS_TEXT.match(/@media\(prefers-color-scheme:dark\)\{:root\{([\s\S]*?)\}\}/)[1])]);
+  const pills = [...light.keys()].filter(k => k.startsWith('--pill-'));
+  assert.equal(pills.length, 7, 'expected seven pill family hues');
+  const pct = (re, what) => { const m = CSS_TEXT.match(re); assert.ok(m, `${what} not found: re-point this guard`); return m[1] / 100; };
+  const pillMix = pct(/\.est-pill\{\s*padding:[^}]*background:color-mix\(in srgb,var\(--pill\) ([\d.]+)%,var\(--cbg\)\)/, 'the pill family tint');
+  const hoverMix = pct(/\.dice-roll:hover\{[^}]*background:color-mix\(in srgb,var\(--acc\) ([\d.]+)%,var\(--cbg\)\)/, 'the pill hover tint');
+  const failures = [];
+  let checked = 0;
+  for (const [theme, tok] of [['light', light], ['dark', dark]]) {
+    const t = k => _hex(tok.get(k));
+    const selMix = Number(tok.get('--sel').match(/var\(--acc\) ([\d.]+)%/)[1]) / 100;
+    for (const p of presets) {
+      const acc = _hex(p[theme]);
+      const surfaces = [
+        ['--bg', t('--bg')], ['--cbg', t('--cbg')], ['--hbg', t('--hbg')],
+        ...pills.map(k => [k + ' pill', _over(t(k), pillMix, t('--cbg'))]),
+        ['pill hover', _over(acc, hoverMix, t('--cbg'))],
+        ['selected row', _over(acc, selMix, t('--bg'))],
+      ];
+      for (const [name, bg] of surfaces) {
+        const r = contrastRatio(acc, bg);
+        checked++;
+        if (r < 4.5) failures.push(`${theme} ${p.id} ${p[theme]} on ${name} = ${r.toFixed(2)}:1`);
+      }
+    }
+  }
+  assert.equal(checked, 2 * 9 * 12, `expected 216 measurements (2 themes x 9 presets x 12 surfaces), made ${checked}`);
+  assert.deepEqual(failures, [], 'accent presets below 4.5:1 as text');
+});
+
 test('UXP-191: the base font is rem, not px, so the browser font-size preference is honored (P3-3)', () => {
   // a bare px root silently overrides the user's browser default-font-size setting (the primary
   // low-vision control). rem inherits it. pin the intent so a future edit can't regress to px.

@@ -161,6 +161,10 @@ text ink; this recipe passed AA at badge size in both themes — keep the percen
   computes the higher-contrast ink (white vs `#16130f`) per accent, because dark-mode
   accents are pastels (white-on-`#a5b4fc` was 1.99:1). Any new `background:var(--acc)`
   rule pairs with `color:var(--acc-fg)`.
+- The accent is also **text**: the dice total, the math result and the variable value are
+  `color:var(--acc)`. So every `ACCENT_PRESETS` hex, light and dark, clears 4.5:1 on every
+  surface it is read on (page, panels, each pill tint, the accent hover, a selected row).
+  A new or retuned preset that fails turns the #1794 guard in `tests/test.mjs` red.
 - `--bdr` is decorative (hairlines may whisper); **`--bdr-ui` (≈3:1) exists for functional
   boundaries** — use it when a border is the only thing delineating a control.
   - **The clearest case is a line that IS the information, not a border around it.** Graph edges

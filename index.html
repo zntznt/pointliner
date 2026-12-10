@@ -44887,14 +44887,15 @@ const accentStyle = document.createElement('style');
 document.head.appendChild(themeStyle);
 document.head.appendChild(accentStyle);
 
+// #1794: the accent is also TEXT (dice totals, results, values), so every hex clears 4.5:1 on every surface it sits on (tests/test.mjs)
 const ACCENT_PRESETS = [
-  { id: 'blue',   label: 'Blue',   light: '#4a90d9', dark: '#5ba3e8' },
-  { id: 'purple', label: 'Purple', light: '#7c5cbf', dark: '#9b7fe8' },
-  { id: 'green',  label: 'Green',  light: '#2e9b5a', dark: '#4db87a' },
-  { id: 'teal',   label: 'Teal',   light: '#2a9b94', dark: '#3bbdb5' },
-  { id: 'orange', label: 'Orange', light: '#c97a2e', dark: '#e89a4a' },
-  { id: 'red',    label: 'Red',    light: '#c94040', dark: '#e06060' },
-  { id: 'pink',   label: 'Pink',   light: '#bf4090', dark: '#e060b8' },
+  { id: 'blue',  label: 'Blue',   light: '#336396', dark: '#5ba3e8' },
+  { id: 'purple', label: 'Purple', light: '#6d51a8', dark: '#9b7fe8' },
+  { id: 'green',  label: 'Green',  light: '#216e40', dark: '#4db87a' },
+  { id: 'teal',   label: 'Teal',   light: '#1d6b66', dark: '#3bbdb5' },
+  { id: 'orange', label: 'Orange', light: '#8b5420', dark: '#e89a4a' },
+  { id: 'red',    label: 'Red',    light: '#ad3737', dark: '#e36e6e' },
+  { id: 'pink',   label: 'Pink',   light: '#a2367a', dark: '#e165ba' },
   { id: 'indigo', label: 'Indigo', light: '#4338ca', dark: '#a5b4fc' },
   { id: 'oxblood', label: 'Oxblood', light: '#9a3b2e', dark: '#e08a6d' },
 ];
