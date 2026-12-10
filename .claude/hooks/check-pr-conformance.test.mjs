@@ -48,6 +48,10 @@ console.log('— Bash door: real invocations —');
   ['create: placeholder left',  `${PHRASE} create --body "UX Conformance\nP1 ✅ <how> P2 ✅ b P3 ✅ c P4 ✅ d P5 ✅ e"`, BLOCK],
   ['create: missing P3',        `${PHRASE} create --body "UX Conformance\nP1 ✅ a P2 ✅ b P4 ✅ d P5 ✅ e"`,            BLOCK],
   ['create: full valid',        `${PHRASE} create --body "UX Conformance\nP1 ✅ a P2 ✅ b P3 ✅ c P4 ✅ d P5 ✅ e"`,     ALLOW],
+  // #1799: the verdict was the letters "na" anywhere on the line, so every one of these passed.
+  ['create: every P marked ❌',  `${PHRASE} create --body "UX Conformance\nP1 ❌ breaks Enter (signal)\nP2 ❌ no door (internal)\nP3 ❌ no aria name\nP4 ❌ silent (canal)\nP5 ❌ new syntax (final)"`, BLOCK],
+  ['create: one P marked ❌',    `${PHRASE} create --body "UX Conformance\nP1 ✅ a P2 ✅ b P3 ❌ c P4 ✅ d P5 ✅ e"`,     BLOCK],
+  ['create: N/A as a token',    `${PHRASE} create --body "UX Conformance\nP1 N/A: copy P2 ✅ b P3 (N/A) c P4 ✅ d P5 n/a, none"`, ALLOW],
   ['edit: title only',          `${PHRASE} edit 181 --title y`,                      ALLOW],
   ['body-file: valid',          `${PHRASE} edit 181 --body-file ${fg}`,              ALLOW],
   ['body-file: missing',        `${PHRASE} edit 181 --body-file ${fb}`,              BLOCK],
