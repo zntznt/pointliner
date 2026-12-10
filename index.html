@@ -8941,15 +8941,16 @@ function withRenderContext(node, ctx, fn) {
   const outside = cookieNode === null;   // no host point: not inside another render
   if (ctx.docVars) globalVarMap = ctx.docVars;
   if (ctx.rules !== undefined) globalRuleMap = ctx.rules;
-  diceRenderList    = node.dice    || null;
-  markovRenderList  = node.markov  || null;
-  mathRenderList    = node.math    || null;
-  estRenderList     = node.est     || null;
-  varRenderList     = node.vars    || null;
-  grammarRenderList = node.grammar || null;
-  seqRenderList     = node.seq     || null;
-  queryRenderList   = node.query   || null;
-  cookieNode        = node;
+  const n = node || {};   // a dialog preview may have no host point yet (a new pill), as withHostScope allows
+  diceRenderList    = n.dice    || null;
+  markovRenderList  = n.markov  || null;
+  mathRenderList    = n.math    || null;
+  estRenderList     = n.est     || null;
+  varRenderList     = n.vars    || null;
+  grammarRenderList = n.grammar || null;
+  seqRenderList     = n.seq     || null;
+  queryRenderList   = n.query   || null;
+  cookieNode        = node || null;
   renderVarMap      = ctx.vars;
   renderPosVarMap   = ctx.posVars || null;
   try { return fn(); } finally {

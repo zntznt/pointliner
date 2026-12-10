@@ -5822,6 +5822,13 @@ test('#1832 render context: outside a render, renderVarMap is the document map a
     }
   });
 });
+test('#1832 render context: a preview with no host point renders, and leaves no host behind', () => {
+  // openMathDialog's preview runs with node = null for a brand-new pill; a throw here blanked it.
+  renderCtxRoot(() => {
+    assert.equal(vm.runInContext('withRenderContext(null, { vars: { a: 2 } }, () => [cookieNode, mathRenderList, renderVarMap.a].join("|"))', c._context), '||2');
+    assert.equal(vm.runInContext('cookieNode === null && renderVarMap === globalVarMap', c._context), true);
+  });
+});
 test('#1832 census: only withRenderContext assigns the per-point render globals', () => {
   const code = _src.split('\n').filter(l => !/^\s*(?:\/\/|\/\*|\*)/.test(l)).map(l => l.replace(/\s\/\/\s.*$/, '')).join('\n');
   const assigns = (s, n) => (s.match(new RegExp('(?<!let\\s+)\\b' + n + '\\s*=(?!=)', 'g')) || []).length;
