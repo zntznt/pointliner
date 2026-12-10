@@ -248,10 +248,13 @@ passes through `exitEdit`, so it would render typed `{…}` as raw source.**
 ### Render context globals (read this before touching rendering)
 
 `mdInline`'s pill handlers need each node's sidecar data but take no arguments.
-`renderContentHTML` sets module-level globals (`diceRenderList`,
-`markovRenderList`, `mathRenderList`, `varRenderList`,
-`grammarRenderList`, `globalVarMap`) immediately before calling
-`mdToHtml`, then clears them after.
+`withRenderContext(node, ctx, fn)` sets the module-level globals (the eight
+sidecar lists `diceRenderList` … `queryRenderList`, `cookieNode`, `renderVarMap`,
+`renderPosVarMap`, and optionally the `globalVarMap`/`globalRuleMap` snapshots),
+runs `fn`, and puts them back in `finally` (#1832). It is the only code that
+assigns them: rows (`renderContentHTML`), mirrors (`renderNodeInline`), base cells
+(`mtInline`), edit-mode rerolls and the math dialog preview all call it, and a
+census test fails on any other assignment. A new sidecar kind is one line there.
 This is safe **only because `mdToHtml` is fully synchronous** — there is no
 re-entrance. Any change that makes rendering async would break this and must
 thread the data through arguments instead.
@@ -260,7 +263,7 @@ The **one deliberate re-entrance** is the link *mirror* (`[[#id|]]` transcluding
 target node's rendered content inside a link). Because that render happens *during*
 `renderContentHTML` of the source node, `renderNodeInline` must **save the
 current globals, set them for the target, render, and then RESTORE them** (not clear
-to null — that would break the rest of the source render). A depth guard caps nesting
+to null, which would break the rest of the source render); `withRenderContext` does that. A depth guard caps nesting
 at 1 (a link inside a mirror renders title-only) so `A↔B` links can't recurse. Any new
 "render a node inside another" path must follow the same save/restore + depth discipline.
 **The cross-doc mirror rides the same wrapper** (4a, `guidance/cross-document-direction.md`):
