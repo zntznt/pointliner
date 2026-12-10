@@ -171,6 +171,7 @@ export function loadCores() {
     'parseVersus', 'versusKind', 'rollVersus', 'versusSide', 'versusSideKind', 'versusValid', 'rollPickRecord', 'versusVerdict', 'versusPov',   // #1243 opposed/margin rolls (contest cores; sides may be a roll, a constant, or a variable)
     'pointRerollPlan',      // G4: the random pills of one point, in reading order, for Re-roll this point
     'roundHalfAway',        // #1741: round/roundto use the spreadsheet's half-away-from-zero rule
+    'snap15', 'utcMs', 'foldAggCase',   // #1868 halves snapped before rounding; #1867 years 0-99 as written; #1863 SUM( reads as sum(
     'checkQuery',           // #1195: the query embedded in a check, for the reveal-offenders affordance
     'deepCloneNodeNewIds', '_cloneNodeNewIds', 'remapClonedLinks', 'uid',   // clone + internal-link remap
     'distReadout', 'sampleGenerator', 'distChanceAtLeast', 'distChanceAtMost', 'pickOneHit',   // distribution peek

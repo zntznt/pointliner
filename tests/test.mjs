@@ -14096,6 +14096,30 @@ test('doc-cache: every _varsVer-keyed collector caches within a generation and r
     assert.notStrictEqual(fn(), a, `${name}: a generation bump must invalidate the cache (fresh object)`);
   }
 });
+test('#1866 a new day drops the _varsVer caches, with no edit', () => {
+  const sync = c._context.syncDayRollover;
+  const ver = () => vm.runInContext('_varsVer', c._context);
+  assert.equal(typeof sync, 'function');
+  vm.runInContext('globalThis.__render = render; render = () => {};', c._context);   // the row painter needs a real DOM
+  try {
+    sync(20796);                                     // the first sighting only records the day
+    const v0 = ver(), vars0 = c.collectVars();
+    assert.equal(sync(20796), false, 'the same day is not a change');
+    assert.equal(ver(), v0);
+    assert.strictEqual(c.collectVars(), vars0, 'the caches stay warm within a day');
+    assert.equal(sync(20797), true, 'midnight passed');
+    assert.ok(ver() > v0, '_varsVer moved, so every generation-keyed cache rebuilds');
+    assert.notStrictEqual(c.collectVars(), vars0);
+    assert.equal(sync(20797), false, 'once per day');
+    vm.runInContext("activeContentId = 'n1';", c._context);
+    assert.equal(sync(20798), false, 'not while a point is being edited (a render would commit it)');
+    vm.runInContext('activeContentId = null;', c._context);
+    assert.equal(sync(20798), true, 'the next tick after the edit catches up');
+  } finally { vm.runInContext('render = globalThis.__render;', c._context); }
+  // call sites: the refocus hooks and the 30s poll all ask
+  const hooks = between(_src, '// (2) refocus reload', '// ── #847');
+  assert.equal(hooks.match(/syncDayRollover\(\);/g)?.length, 3, hooks);
+});
 
 // ── SHORTCUTS registry drift guard (UXP-36) ───────────────────────────────────
 // These tests read the raw HTML source and assert that critical keyboard handler
@@ -18110,6 +18134,43 @@ test('expandAggExpr depth arg: sum(prop, scope) parses; bad scope → literal �
   // an unrecognized scope stays literal, so evalMath (downstream) reports #ERR, not a wrong number
   assert.equal(c.expandAggExpr('sum(cost, nonsense)', cart), 'sum(cost, nonsense)');
 });
+test('#1863 rollups read case-blind like every other function: SUM(cost) is sum(cost)', () => {
+  const cart = c.mkNode('Cart');
+  const a = c.mkNode('a #todo'); a.props.push({ key: 'cost', val: '4' });
+  const b = c.mkNode('b'); const b1 = c.mkNode('b1'); b1.props.push({ key: 'cost', val: 'n/a' });
+  b.children.push(b1); cart.children.push(a, b);
+  for (const [up, low] of [['SUM(cost)', 'sum(cost)'], ['Sum(Cost)', 'sum(cost)'], ['SUM(cost, SUBTREE)', 'sum(cost, subtree)'],
+    ['COUNT("#todo")', 'count("#todo")'], ['AVG(cost)', 'avg(cost)'], ['MAX(cost)', 'max(cost)'], ['WORDS(Children)', 'words(children)'],
+    ['Here("#todo")', 'here("#todo")'], ['SUM("#todo", cost, Document)', 'sum("#todo", cost, document)']])
+    assert.equal(c.expandAggExpr(up, cart), c.expandAggExpr(low, cart), up);
+  assert.equal(c.expandAggExpr('SUM(cost)', cart), '(4)');
+  assert.equal(c.evalMath(c.expandAggExpr('SUM(cost) + MAX(1, 2)', cart), {}), 6);
+  // a quoted query keeps its case; a name that is not a rollup word is left as typed
+  assert.equal(c.foldAggCase('COUNT("Sum #ToDo") > Total'), 'count("Sum #ToDo") > Total');
+  // every sibling that reads the rollup shapes agrees (the Explain door, the empty cue, checks…)
+  const same = (f, up, low) => assert.deepEqual(f(up), f(low), up);
+  same(e => c.isAuditableAgg(e), 'SUM(cost)', 'sum(cost)');
+  same(e => c.auditAgg(cart, e), 'SUM(cost, SUBTREE)', 'sum(cost, subtree)');
+  same(e => c.aggHasSkippedValues(cart, e), 'SUM(cost, SUBTREE)', 'sum(cost, subtree)');
+  same(e => c.checkQuery(e), 'COUNT("#todo") > 0', 'count("#todo") > 0');
+  same(e => c.firstEmptyRollup(e, cart), 'SUM(fee)', 'sum(fee)');
+  same(e => c.depthExtremalProp(e, cart), 'MAX(cost, 2)', 'max(cost, 2)');
+  same(e => c.queryReducerLeaf(e, a), 'COUNT("#x")', 'count("#x")');
+  same(e => c.emptyExtremalProp(e, -Infinity), 'MAX("#x", cost)', 'max("#x", cost)');
+  assert.ok(c.isAuditableAgg('SUM(cost)') && c.firstEmptyRollup('SUM(fee)', cart) === 'fee', 'not vacuously equal');
+  // census: a function that matches a rollup word with a case-sensitive regex must fold first
+  const lines = _src.split('\n'); let fn = ''; const offenders = new Set(), seen = new Set();
+  for (const l of lines) {
+    const d = /^(?:async )?function ([\w$]+)\(/.exec(l); if (d) fn = d[1];
+    if (/^\s*\/\//.test(l)) continue;
+    if (!/\\b\(\?:(?:sum|count|min|avg|words|here)|\\b\((?:sum|count|min|avg)|\\b(?:count|here|words|sum)\\\\?s\*|\$\{fns\}/.test(l)) continue;
+    seen.add(fn);
+    if (!/\/[gs]*i[gs]*\.(?:test|exec)|'g?ig?'\)|\/gi,/.test(l) && !fnBody(_src, fn).includes('foldAggCase(')) offenders.add(fn);
+  }
+  nonEmpty(seen, 'rollup-sniffing functions');
+  assert.ok(seen.has('expandAggExpr') && seen.has('firstEmptyRollup'), [...seen].join(','));
+  assert.deepEqual([...offenders], [], 'fold with foldAggCase or match with the i flag');
+});
 
 test('words() depth: a number picks an exact depth; keywords unchanged (UXP-159)', () => {
   const root = c.mkNode('root has three words');   // 4 words
@@ -18312,6 +18373,12 @@ test('action: formatStatValue — a whole result stays whole, float dust collaps
   assert.equal(c.formatStatValue(4.5), '4.5');
   assert.equal(c.formatStatValue(0.1 + 0.2), '0.3', 'binary float dust collapses');
   assert.equal(c.formatStatValue(-3), '-3');
+});
+test('#1861 formatStatValue keeps every digit of a large count (15 s.f., like formatCellValue)', () => {
+  assert.equal(c.formatStatValue(12345678901), '12345678901', 'gold 12345678900 + 1 is not cut back');
+  assert.equal(c.formatStatValue(123456789012.34), '123456789012.34');
+  assert.equal(c.formatStatValue('7'), '7', 'a string reads as its number');
+  assert.equal(fnBody(_src, 'formatStatValue').includes('formatCellValue('), true, 'one value writer, not a third copy');
 });
 test('action: classifyBraceBody / braceTypeLabel — a valid action body is a recognized live form', () => {
   const rules = host(c.collectRules ? c.collectRules() : {}), vars = {};
@@ -25084,6 +25151,23 @@ test('#1741 roundHalfAway: half away from zero, never a negative zero', () => {
   for (const x of [-0.4, -0, -1e-9]) assert.ok(Object.is(c.roundHalfAway(x), 0), `${x} rounds to 0, not -0`);
   assert.ok(Object.is(c.evalMath('round(-0.4)'), 0), 'the round() call site uses it');
   assert.ok(Object.is(c.evalMath('roundto(-0.2, 1)'), 0), 'the roundto() call site uses it');
+});
+test('#1868 roundto and a decimals format round a decimal half the same way, up', () => {
+  const m = e => c.evalMath(e, {});
+  // x / step and n * 10^d miss an exact decimal half by one ulp; both snap to 15 s.f. first
+  assert.equal(m('roundto(0.15, 0.1)'), 0.2, 'MROUND(0.15, 0.1) is 0.2');
+  assert.equal(m('roundto(1.005, 0.01)'), 1.01);
+  assert.equal(m('roundto(2.675, 0.01)'), 2.68);
+  assert.equal(m('roundto(-0.15, 0.1)'), -0.2, 'half away from zero on the negative side too');
+  assert.equal(c.snap15(1.4999999999999998), 1.5);
+  assert.equal(c.formatNumDisplay(2.675, { decimals: 2 }), '2.68', 'the shown cent matches roundto(2.675, 0.01)');
+  assert.equal(c.formatNumDisplay(1.005, { decimals: 2 }), '1.01', 'as a spreadsheet shows it');
+  assert.equal(c.formatNumDisplay(-2.675, { decimals: 2 }), '-2.68');
+  assert.equal(c.formatNumDisplay(-0.4, { decimals: 0 }), '0', 'no negative zero');
+  assert.equal(c.formatNumDisplay(-0.004, { decimals: 2, prefix: '$' }), '$0.00');
+  assert.equal(c.formatNumDisplay(1234567.891, { decimals: 2 }), '1,234,567.89', 'ordinary values unchanged');
+  // past 15 digits the snap would cut a digit, so toFixed keeps them
+  assert.equal(c.formatNumDisplay(123456789012.3456, { decimals: 4 }), '123,456,789,012.3456');
 });
 test('#1734 evalMath: a shown result reads back as the number it shows', () => {
   // the display round trip: what formatMathResult writes, evalMath reads to the same 8 significant figures
@@ -32666,6 +32750,26 @@ test('#544 — evalMath dates: weeknum, eom, age, addmonths, workdaysbetween', (
   assert.equal(m('workdaysbetween(date(2024,1,1), date(2024,1,1))'), 0);  // same day
   assert.equal(m('workdaysbetween(date(2024,1,5), date(2024,1,8))'), 1);  // Fri..Mon = just Fri
   assert.equal(m('workdaysbetween(date(2024,1,8), date(2024,1,1))'), 5);  // order-independent
+});
+test('#1867 date math reads years 0 to 99 as written, not as 1900 to 1999', () => {
+  const d = c.parseDueDate('0050-03-15');
+  const m = e => c.evalMath(e, { d });
+  assert.equal(c.formatEpochDays(m('eom(d)')), c.formatEpochDays(c.parseDueDate('0050-03-31')), 'eom stays in year 50');
+  assert.equal(m('eom(d)'), c.parseDueDate('0050-03-31'));
+  assert.equal(m('addmonths(d, 1)'), c.parseDueDate('0050-04-15'));
+  assert.equal(m('addmonths(d, -3)'), c.parseDueDate('0049-12-15'), 'a year carry below 100');
+  assert.equal(m('weeknum(d)'), 11);
+  assert.equal(m('date(50, 1, 1)'), c.parseDueDate('0050-01-01'), 'date() agrees with a typed due date');
+  assert.equal(m('date(0, 2, 29)'), c.parseDueDate('0000-02-29'), 'year 0 is a leap year (proleptic Gregorian)');
+  assert.ok(Number.isNaN(c.evalMath('date(50, 2, 30)')) || c.evalMath('date(50, 2, 30)') === null, 'Feb 30 still rejects');
+  assert.equal(c.utcMs(50, 0, 1), c.parseDueDate('0050-01-01') * 86400000);
+  assert.equal(c.utcMs(2024, 2, 0), Date.UTC(2024, 2, 0), 'day 0 = the last of the previous month, like Date.UTC');
+  // census: Date.UTC remaps 0-99, so only the two calls that cannot meet such a year may keep it:
+  // dueDateToday (the wall clock) and parseDueDate's m/d check (year 2000, then setUTCFullYear)
+  const uses = _src.split('\n').filter(l => !/^\s*\/\//.test(l) && l.split(' // ')[0].includes('Date.UTC('));
+  assert.equal(uses.length, 2, uses.join('\n'));
+  assert.ok(fnBody(_src, 'dueDateToday').includes('Date.UTC(d.getFullYear()'));
+  assert.ok(fnBody(_src, 'parseDueDate').includes('Date.UTC(2000, mo - 1, d)'));
 });
 
 // #649 — moonphase(date, period, offset) → 0..1 through a lunar cycle (0 new, 0.5 full). A bare
