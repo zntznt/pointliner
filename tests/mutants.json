@@ -4085,6 +4085,42 @@
       "kills": "#1589 canShiftPoint"
     },
     {
+      "id": "touch-hint-ignores-dialog",
+      "suite": "unit",
+      "why": "#1880: the touch tip stops waiting for the Welcome chooser and burns its once-only key under it",
+      "file": "index.html",
+      "find": "return !!isTouch && !seen && !dialogOpen; }",
+      "replace": "return !!isTouch && !seen; }",
+      "kills": "#1880 touchHintDue"
+    },
+    {
+      "id": "touch-hint-never-retried",
+      "suite": "browser",
+      "why": "#1880: a tip deferred by the Welcome chooser is never retried when it closes, so a phone user never sees it",
+      "file": "index.html",
+      "find": "  setTimeout(maybeShowTouchHint, 900);   // #1880: a touch tip deferred by this dialog lands now, over the outline\n",
+      "replace": "",
+      "kills": "#1880 the touch tip waits for the Welcome chooser"
+    },
+    {
+      "id": "swipe-refocuses",
+      "suite": "browser",
+      "why": "#1881: a display-mode swipe enters edit again and raises the soft keyboard",
+      "file": "index.html",
+      "find": "if (goIndent) indentNode(node.id, false); else outdentNode(node.id, false);",
+      "replace": "if (goIndent) indentNode(node.id); else outdentNode(node.id);",
+      "kills": "#1881 a swipe or long-press move"
+    },
+    {
+      "id": "bpop-move-refocuses-on-touch",
+      "suite": "browser",
+      "why": "#1881: the long-press bullet menu Move down enters edit on touch again (the sibling door)",
+      "file": "index.html",
+      "find": "moveNode(nodeId, 1, !IS_TOUCH); hideBpop();",
+      "replace": "moveNode(nodeId, 1); hideBpop();",
+      "kills": "#1881 a swipe or long-press move"
+    },
+    {
       "id": "palette-phantom-token",
       "suite": "unit",
       "why": "#1590: .web-img-blocked reads a --bg-2 that no palette home declares again, so it silently means its fallback forever",

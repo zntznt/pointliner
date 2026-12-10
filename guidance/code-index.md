@@ -655,6 +655,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `hintDwell` — #655: how long a hint stays up, by message length. Floor 1400ms (a short "Saved" confirmation),
 - `flashError` — Error toast: same #flash-hint element as flashHint, but red-tinted and longer-lived so a
 - `TOUCH_HINT_KEY` — One-time touch onboarding (D4): on touch there's no hover, so the bullet's press-hold
+- `touchHintDue` — #1880: due only on touch, only once, and only with no dialog over the outline. Under the first-run
 - `maybeShowTouchHint`
 - `ptsLabel` — Confirmation-toast helpers (P4-3, UXP-12): every structural/destructive action
 - `countPoints`
@@ -2072,7 +2073,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `mergeUpInto` — UXP-68: Backspace at offset 0 of a non-empty point merges it UP into the previous
 - `caretOffsetIfEditing` — A structural op on the point being edited preserves the caret (#814): focusNode alone
 - `canShiftPoint` — Can point `id` move sideways (#1589)? right = indent (needs a previous sibling), left = outdent
-- `indentNode`
+- `indentNode` — #1881: refocus=false is the display-mode swipe: focusing would enter edit and raise the soft keyboard.
 - `outdentNode`
 - `deleteNode`
 - `duplicateNode` — Duplicate a point and its whole subtree, inserting the copy as the next sibling. Fresh
