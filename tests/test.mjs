@@ -8271,6 +8271,17 @@ import assert2 from 'node:assert/strict';
     // gated on a selection AND not editing (so it never collides with the single-node in-edit chord)
     assert.ok(_src.includes("(e.key==='s' || e.key==='S') && selectedIds.size > 0 && activeContentId == null"), 'the bulk-state shortcut must gate on a selection + not-editing');
   });
+
+  // #1851: the sheet says S/P act on "this point", but from the row cursor (no selection) they fell
+  // through to the browser. The cursor arm now answers S, P, L and Shift+F10 like the editing path.
+  test('#1851 the row cursor answers the point chords the Shortcuts sheet promises', () => {
+    const arm = between(_src, '// #1851: the rest of the point chords', '// ⌘/Ctrl+D duplicate the current point');
+    assert.match(arm, /if \(activeContentId == null && selectedIds\.size === 0\) \{/, 'cursor only: a selection keeps its bulk branch');
+    assert.match(arm, /bulkCycleTodo\(k === 'p' \? 'priority' : 'state', 1, \[n\]\)/, 'S and P cycle the cursor point');
+    assert.match(arm, /k === 'l'\) \{ e\.preventDefault\(\); copyNodeLink\(n\.id\)/, 'L copies its link');
+    assert.match(arm, /showBulletPopup\(n\.id, bullet, \{ keyboard: true \}\)/, 'Shift+F10 opens its menu');
+    assert.match(_src, /\nfunction bulkCycleTodo\(which, dir = 1, nodes = selectedNodes\(\)\)/, 'the bulk verb takes the nodes it acts on');
+  });
 }
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -19460,6 +19471,20 @@ test('#1200 childrenComputePillsNotProp — pills-but-no-property is distinguish
   assert.equal(c.childrenComputePillsNotProp(c.mkNode('empty'), 'fee'), false, 'no children → not flagged');
 });
 
+test('#1879 childrenComputePillsNotProp: one computed row among plain rows is not "the points below compute"', () => {
+  // the report: Rent 1200, Food 300, Total {= 1200+300}. Two of three children are plain text.
+  const budget = c.mkNode('Budget');
+  budget.children.push(c.mkNode('Rent 1200'), c.mkNode('Food 300'));
+  const total = c.mkNode('Total'); total.math = [{ key: 'm', expr: '1200+300' }]; budget.children.push(total);
+  assert.equal(c.childrenComputePillsNotProp(budget, 'cost'), false, 'some-but-not-all compute: not the pills case');
+  // the negative: when every row computes, the tip still fires
+  const all = c.mkNode('Budget');
+  const r1 = c.mkNode('row'); r1.math = [{ key: 'a', expr: 'a*2' }];
+  const r2 = c.mkNode('row'); r2.math = [{ key: 'b', expr: 'b*2' }];
+  all.children.push(r1, r2);
+  assert.equal(c.childrenComputePillsNotProp(all, 'cost'), true);
+});
+
 test('#1709 childrenComputePillsNotProp: a subtotal pill over a deeper property is a scope case, not a pills case', () => {
   // Ravi's shape: Top {= sum(k)} > Mid {= sum(k)} > leaf k=5. Mid's pill is a SUBTOTAL; the fix is sum(k, subtree).
   const top = c.mkNode('Top'); const mid = c.mkNode('Mid'); mid.math = [{ key: 'm', expr: 'sum(k)' }];
@@ -19478,6 +19503,9 @@ test('#1200 wiring: renderMathPill names the pills-vs-property cause on an empty
     'the empty-rollup branch must branch on the pills-vs-property predicate');
   assert.ok(/compute their values with pills[\s\S]{0,120}not pill results/.test(fn),
     'the differentiated tip names that a rollup reads properties, not pill results');
+  // #1879: the advice names a syntax that makes a property, not prose ("cost: a number") that does not
+  assert.ok(/not pill results\. Give each one a \$\{emptyProp\}, like \{prop \$\{emptyProp\}: 1200\}/.test(fn),
+    'the pills tip shows the {prop name: value} door');
   // the generic tip is still there for the plain name-typo case
   assert.ok(/check the property name/.test(fn), 'the generic name-typo tip remains for the non-pills case');
 });
@@ -29845,6 +29873,19 @@ test('appendOpmlSubtrees: appends fresh-id clones, undo-able once, never overwri
   assert.ok(body.includes('opts.announce'), 'the announce gate keeps embedded starters silent on a bad parse');
 });
 
+// #1875: a starter picked on a fresh document landed under a stray empty point, opened its title as
+// raw `# ` source, and was toasted as a demo to delete.
+test('#1875 a starter replaces a blank document\'s empty point and lands on its rendered title', () => {
+  const body = fnBody(_src, 'appendOpmlSubtrees');
+  assert.match(body, /pushUndo\(\);[^\n]*\n[\s\S]{0,240}if \(docIsBlank\(root\)\) root\.children = \[\];\n\s*for \(const cl of clones\) root\.children\.push\(cl\);/,
+    'the blank doc\'s empty point is dropped after the one undo and before the append');
+  assert.match(body, /if \(opts\.all\) focusNode\(clones\[0\]\.id\); else moveRowCursor\(clones\[0\]\.id\);/, 'a starter lands on the row cursor, not in edit');
+  assert.match(body, /: starterReadySay\(label, total\)\);/, 'the starter toast');
+  const say = c.starterReadySay('Weekly meal planner', 38);
+  assert.equal(say, '"Weekly meal planner" is ready (38 points). Every pill in it is live: click one to see it work.');
+  assert.ok(!/delete|exploring/i.test(say), 'the chosen starting point is not framed as a throwaway');
+});
+
 test('insertStarterSubtree delegates to the shared append core (#518)', () => {
   const body = fnBody(_src, 'insertStarterSubtree');
   assert.ok(/appendOpmlSubtrees\(opml, label, \{ all: false \}\)/.test(body),
@@ -35694,7 +35735,7 @@ test('#1472 an exact label beats a prefix of someone else\'s id', () => {
 // The ratchet. Enumerated from the pool rather than a hand list, so a command added later whose id
 // prefixes another command's label fails HERE instead of being reported by a user.
 test('#1472 census: every command in every pool is selected by its own name', () => {
-  const wrong = [], byExactId = [];
+  const wrong = [], byExactId = [], byOwner = [];
   let checked = 0;
   for (const trig of nonEmpty(['/', '@', '{'], 'builder triggers')) {
     const pool = Array.from(c.builderCmdPool(trig));
@@ -35712,6 +35753,8 @@ test('#1472 census: every command in every pool is selected by its own name', ()
       // The one sanctioned loss: this label is exactly ANOTHER command's id, and an exact id is the
       // stronger signal. Collected rather than waved through, so the exemption is proven to fire.
       if (String(got.id || '').toLowerCase() === label.toLowerCase()) { byExactId.push(`${trig} ${label} → ${got.id}`); continue; }
+      // #1878: a word another command `owns` (roll → Dice roll) goes to that owner outside the { menu.
+      if (got.owns === label.toLowerCase() && trig !== '{') { byOwner.push(`${trig} ${label} → ${got.id}`); continue; }
       wrong.push(`${trig} ${JSON.stringify(label)} (id=${cmd.id}) selected ${JSON.stringify(got.label)} (id=${got.id})`);
     }
   }
@@ -35721,6 +35764,20 @@ test('#1472 census: every command in every pool is selected by its own name', ()
   assert.ok(byExactId.length > 0, 'the exact-id exemption must actually fire, or it is dead code in the test');
   assert.deepEqual([...new Set(byExactId.map(s => s.split(' ')[1]))], ['TODO'],
     'exactly one label in the pool is another command id, and it is the one measured');
+  assert.deepEqual(byOwner.sort(), ['/ roll → dice', '@ roll → dice'],
+    'the owned-word exemption is the {roll:} form outside the { menu, and nothing else');
+});
+
+// #1878: `/roll` + Enter wrote {roll: is:todo} (a pick from your document) because that form's id is
+// the word itself; at a table the word means dice. The { menu keeps the form, where it is the form.
+test('#1878 the bare word roll selects Dice roll in the / and @ menus, the roll form in the { menu', () => {
+  const pick = (q, trig) => { const vis = c.builderFilterCmds(c.builderCmdPool(trig), q, trig); return vis[c.builderBestIdx(vis, q, trig)]; };
+  // precondition: the form whose id IS the word is still in the / list, so exact-id alone would pick it
+  assert.equal(Array.from(c.builderFilterCmds(c.builderCmdPool('/'), 'roll', '/')).filter(x => x.id === 'roll' && x.type === 'brace').length, 1);
+  assert.equal(pick('roll', '/').id, 'dice');
+  assert.equal(pick('roll', '@').id, 'dice', 'the @ sibling had the same flaw');
+  assert.equal(pick('roll', '{').id, 'roll', 'inside { the word is the roll form');
+  assert.equal(pick('rol', '/').id, 'rolltable', 'a prefix is not the owned word: ranking below it is untouched');
 });
 
 test('#1106: the guided builder delegates every / command to slashApply, ungated', () => {
@@ -35840,6 +35897,8 @@ test('Guided types pills inline; the picker is a door, not an ambush', () => {
     'a bare { offers the full picker as an explicit last row');
   assert.ok(/const BRACE_BROWSE_ROW = \{ group: 'browse'/.test(_src), 'the row exists');
   assert.ok(/BM_GROUP_LABELS = \{ browse:/.test(_src), 'and renders under its own header');
+  // #1876: the forms group lists math, dice, roll-up: not "Grammar" in the user's sense
+  assert.match(_src, /BM_GROUP_LABELS = \{ browse: 'More', form: 'Pill forms',/);
   // braceApply routes it to the picker instead of inserting text
   const ba = fnBody(_src, 'braceApply');
   assert.ok(/if \(chosen\.group === 'browse'\) \{[\s\S]*openBuilder\('\{'\);[\s\S]*return;/.test(ba),

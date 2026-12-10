@@ -2884,6 +2884,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `showExamplesDoc` — Load the Welcome tour AS the whole document: one explicit pick in the Welcome chooser ("Poke a
 - `maybeShowFirstRun`
 - `appendOpmlSubtrees` — Append OPML subtree(s) additively: a non-destructive append-and-zoom that never
+- `starterReadySay` — #1875: the toast after a starter pick. The user chose it as their starting point, so it is not
 - `insertStarterSubtree` — The starter gallery's additive insert (#565): one `# heading` root subtree, and no toast on a
 - `IMPORT_ICON` — The "Import points" door (#518). Bring the points from another Pointliner .opml file (or pasted
 - `openImportDialog`

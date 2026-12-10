@@ -283,7 +283,7 @@ export function loadCores() {
     'mkRoot', 'mkNode', 'ensureDocId', 'toOpml', 'toMarkdown', 'toPlainText',
     'workspaceAffordance', 'workspaceFileName', 'firstLineTitle',
     'uniqueWorkspaceName', 'workspaceDocList', 'tabAdd', 'tabClose', 'tabCycle',
-    'docIsBlank', 'connectWriteDecision',       // #839: connect-collision guard cores
+    'docIsBlank', 'starterReadySay', 'connectWriteDecision',       // #839: connect-collision guard cores
     'isEmptyPoint', 'pointHasOwnContent',       // #1580: the one "is this point a placeholder" predicate
     'provisionalToDrop', 'zoomCleanupFromStored', 'zoomCleanupCopy',   // #1613: which zoom point goes on zoom out, the stored setting, and its words
     'reconcileAction', 'bootPrefersFile', 'tmpWriteName', 'treeDepthExceeds',   // sync-safety + WAVE-3 ingestion depth clamp

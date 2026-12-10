@@ -5552,13 +5552,14 @@ function depthExtremalProp(expr, node, scope = null) {
 // children COMPUTE their values with pills (a `{= words * rate}` on each row) and simply never stored
 // a `fee` PROPERTY, the cause is that a rollup reads stored properties, not pill results — a real
 // dead-end after the engine just did the per-row work. Detect that second state so the cue can name
-// it: the scoped children have at least one computed pill (math / declared var / estimate) AND none
-// carries the rolled-up property. Pure; same collectScoped scope as firstEmptyRollup so they agree.
+// it: EVERY scoped child computes a pill (math / declared var / estimate) AND none carries the
+// rolled-up property. Every, not some (#1879): one computed Total among plain rows is not "the points
+// below compute their values". Pure; same collectScoped scope as firstEmptyRollup so they agree.
 function childrenComputePillsNotProp(node, prop, depth = 1) {
   const kids = collectScoped(node || {}, depth);
   if (!kids.length) return false;
   const computes = c => (c.math?.length) || (c.vars?.length) || (c.est?.length);
-  if (!kids.some(computes) || !kids.every(c => childPropNumber(c, prop) === null)) return false;
+  if (!kids.every(computes) || !kids.every(c => childPropNumber(c, prop) === null)) return false;
   // #1709: the prop stored DEEPER means those pills are subtotals, and widening the scope is the fix
   return !collectScoped(node || {}, Infinity).some(c => childPropNumber(c, prop) !== null);
 }
@@ -10904,7 +10905,7 @@ const INSERT_CMDS = [
   // can generate or compute). A curious @ opens on the thesis, not below the basic inserts. The
   // sections are named for the thesis words (Generate / Compute) so the door is self-labelling.
   // Generate — the generative pills
-  { id:'dice',     icon:'🎲', fa:'fa-solid fa-dice-d20',     keys:['roll','d20','d100','d6','fudge','pool'], label:'Dice roll',    desc:'Live dice; click the pill to re-roll.',      ex:'2d6+3 · 4d6kh3 · 4d6r1 · 2d6! · 4dF · 6d10>=7', section:'Generate' },
+  { id:'dice',     icon:'🎲', fa:'fa-solid fa-dice-d20',     keys:['roll','d20','d100','d6','fudge','pool'], owns:'roll', label:'Dice roll',    desc:'Live dice; click the pill to re-roll.',      ex:'2d6+3 · 4d6kh3 · 4d6r1 · 2d6! · 4dF · 6d10>=7', section:'Generate' },
   { id:'markov',   icon:'⛓', fa:'fa-solid fa-circle-nodes', keys:['chain'], label:'Markov chain', desc:'Weighted random walk; click to re-walk. Type {markov: a→b, b→c} to make one inline, or use the dialog to name it and call it as {name}.', ex:'{markov: a→b, b→c}', section:'Generate' },
   { id:'rolltable',icon:'🎯', fa:'fa-solid fa-table-list',  keys:['loot','treasure','encounter'], label:'Roll table',   desc:'A named weighted table built from one grammar rule. Click to re-roll. Type {rule loot: sword | shield 2} to make one inline, then call it as {loot}.',  ex:'{rule loot: sword | shield 2}',  section:'Generate' },
   { id:'rollpick', icon:'🔀', fa:'fa-solid fa-shuffle',     keys:['random','pick'], label:'Roll on your document', desc:'Pick a random point matching a search: your own document is the table, or the whole folder. Click to re-roll.', ex:'{roll: #npc} · {roll folder: #npc}', section:'Generate' },
@@ -23972,13 +23973,12 @@ function applyTodoCycleToNodes(nodes, mutator, say) {
 // The keyboard bulk verb: cycle every SELECTED point's to-do state (or priority) with no picker/modal —
 // the floor path for the enumerable bulk verb (a free-value verb like a date can't go here, since there
 // is no edit caret to type into once a selection is active). One undo for the whole batch; renders once.
-function bulkCycleTodo(which, dir = 1) {
-  const nodes = selectedNodes();
+function bulkCycleTodo(which, dir = 1, nodes = selectedNodes()) {
   if (!nodes.length) return;
   const mutator = which === 'priority' ? (t => cycleTodoPriority(t, dir)) : (t => cycleTodoState(t, dir));
   pushUndo();
   const n = applyTodoCycleToNodes(nodes, mutator, flashHint);
-  if (!n) { flashHint(which === 'priority' ? 'No to-do points in the selection to prioritize.' : 'Cycled no points (selection has no to-dos).'); return; }
+  if (!n) { flashHint(which === 'priority' ? `No to-do points to prioritize. Press ${MOD}+Shift+S to give one a state first.` : 'Cycled no points (no to-dos here).'); return; }
   markDirty(); render();
   announce(`${which === 'priority' ? 'Priority' : 'State'} cycled on ${n} point${n === 1 ? '' : 's'}`);
 }
@@ -33088,7 +33088,7 @@ function renderMathPill(key, m, opts = {}) {
     // not pill results (a dead end right after the engine did the per-row work). Name that, instead of
     // the generic "check the property name," so a numbers person is not left retyping their own totals.
     const tip = childrenComputePillsNotProp(cookieNode, emptyProp)
-      ? `The points below compute their values with pills, but a rollup adds up stored ${emptyProp} properties, not pill results. Store the value as ${emptyProp}: a number on each, or declare a variable`
+      ? `The points below compute their values with pills, but a rollup adds up stored ${emptyProp} properties, not pill results. Give each one a ${emptyProp}, like {prop ${emptyProp}: 1200}, or declare a variable`
       // #1797: plain numbers at the end of the lines are not a property yet; the door converts them.
       : bareNumberRows(cookieNode && cookieNode.children)
       ? `The points below end in plain numbers, not ${emptyProp} properties. Click + Total on this point to store each number as ${emptyProp}.`
@@ -34946,7 +34946,7 @@ function checkBraceTrigger(content, nodeId) {
 // on a bare `{` only, so browsing is an explicit choice. Carries a `group` of its own so
 // renderBraceMenu gives it a header and braceApply can branch on it.
 const BRACE_BROWSE_ROW = { group: 'browse', name: 'Browse all pills', insert: '', desc: 'Open the full picker' };
-const BM_GROUP_LABELS = { browse: 'More', form: 'Grammar forms', var: 'Variables', rule: 'Rules', chain: 'Chains',
+const BM_GROUP_LABELS = { browse: 'More', form: 'Pill forms', var: 'Variables', rule: 'Rules', chain: 'Chains',
   // math body-completion groups (stage 2, inside {= …})
   'fn-core': 'Functions', 'agg': 'Roll-ups (over child points)', 'fn-conv': 'Conversions', 'fn-date': 'Dates', 'const': 'Constants',
   // search / oracle / meter body-completion groups (stage 2)
@@ -46911,9 +46911,12 @@ function builderBestIdx(vis, rawQuery, trigger) {
   // not names, and promoting an exact key over an id prefix reorders five unrelated queries that
   // nobody reported (`state`, `stat`, `item`, `unit`, `like` — measured across 1818 queries). One
   // inversion is the bug; the rest is a separate judgement call and is left alone.
+  // #1878: `owns` is the one everyday word a command answers ahead of any id. At a table "roll"
+  // means dice, but the {roll:} form's id is the word itself. Not in the { menu, where it is that form.
   const rank = c => {
     const id = (c.id || '').toLowerCase();
     const label = (c.label || '').toLowerCase();
+    if (c.owns === q && trigger !== '{') return -1;
     if (id === q) return 0;
     if (label === q) return 1;
     if (id.startsWith(q)) return 2;
@@ -48466,6 +48469,18 @@ document.addEventListener('keydown', e => {
         }
         if (r) announce(taskShortcutSay(r.action, MOD));
         return;
+      }
+    }
+    // #1851: the rest of the point chords the Shortcuts sheet promises for "this point" answer from
+    // the cursor too, as they do while editing (P1). A selection keeps its own bulk S/P branch below.
+    if (activeContentId == null && selectedIds.size === 0) {
+      const n = nodeById(kbdTargetId());
+      const k = e.key.toLowerCase();
+      if (n && ctrl && e.shiftKey && (k === 's' || k === 'p')) { e.preventDefault(); bulkCycleTodo(k === 'p' ? 'priority' : 'state', 1, [n]); return; }
+      if (n && ctrl && e.shiftKey && k === 'l') { e.preventDefault(); copyNodeLink(n.id); return; }
+      if (n && (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) {
+        const bullet = document.querySelector(`.node[data-id="${CSS.escape(n.id)}"] .bullet`);
+        if (bullet) { e.preventDefault(); showBulletPopup(n.id, bullet, { keyboard: true }); return; }
       }
     }
     // ⌘/Ctrl+D duplicate the current point (subtree). Works editing or from the cursor.
@@ -50372,6 +50387,9 @@ function appendOpmlSubtrees(opml, label, opts = {}) {
   // so noClone appends the trees as-is (ids are unique, no collision to fix).
   const clones = opts.noClone ? pick : pick.map(deepCloneNodeNewIds);
   pushUndo();   // exactly once: one undo reverts the whole import together
+  // #1875: a blank document's empty point holds nothing, so the appended tree replaces it instead of
+  // sitting under a stray empty bullet. docIsBlank, so any typed text or doc config keeps it.
+  if (docIsBlank(root)) root.children = [];
   for (const cl of clones) root.children.push(cl);
   // The OPML source carries typed {…} shorthand ({roll:}, {2d6}, {level := 3}); fromOpml does
   // NOT promote it (only adoptDoc's load path does, via promoteLoadedShorthand). Promote each
@@ -50389,14 +50407,20 @@ function appendOpmlSubtrees(opml, label, opts = {}) {
   buildIndex(root, null);
   markDirty();
   render();
-  focusNode(clones[0].id);
+  // #1875: a starter lands on its rendered title (row cursor), not its raw `# ` source in edit mode
+  if (opts.all) focusNode(clones[0].id); else moveRowCursor(clones[0].id);
   const total = clones.reduce((n, cl) => n + countPoints(cl), 0);
   const successMessage = opts.successMessage || (opts.all
     ? `Imported ${ptsLabel(total)} from "${label}". Undo removes it in one step.`
-    : `Added "${label}" (${ptsLabel(total)}). Delete it when you are done exploring.`);
+    : starterReadySay(label, total));
   if (opts.successError) flashError(successMessage);
   else flashHint(successMessage);
   return true;
+}
+// #1875: the toast after a starter pick. The user chose it as their starting point, so it is not
+// framed as a demo to delete. Pure.
+function starterReadySay(label, total) {
+  return `"${label}" is ready (${ptsLabel(total)}). Every pill in it is live: click one to see it work.`;
 }
 // The starter gallery's additive insert (#565): one `# heading` root subtree, and no toast on a
 // malformed embedded starter (announce off). Delegates so there is ONE promote/undo/focus path.
