@@ -20,6 +20,15 @@
     {"id": "1788-action-scope-doc-wide", "suite": "unit", "why": "#1788: an action pill computed from the document-wide map while its point reads the positional one", "file": "index.html", "find": "  const scope = resolveNodeScope(node, ancestorsOf(node), varMapAt(node));   // #1788: the map its pills read", "replace": "  const scope = resolveNodeScope(node, ancestorsOf(node), collectVars());", "kills": "the stat an action writes is the one its point reads"},
     {"id": "1789-action-prop-plain-only", "suite": "unit", "why": "#1789: a formatted numeric property skipped for the ancestor's", "file": "index.html", "find": "    if (p && readNumber(p.val) !== null) return { kind: 'prop', node: n, val: p.val };", "replace": "    if (p && Number.isFinite(+p.val)) return { kind: 'prop', node: n, val: p.val };", "kills": "the stat an action writes is the one its point reads"},
     {
+      "id": "cross-doc-paste-drops-footnotes",
+      "suite": "unit",
+      "why": "#1787: a paste from another document kept the markers and dropped the notes they point at",
+      "file": "index.html",
+      "find": "    carryFootnotes(newNodes, nodeClipboard.footnotes, root.footnotes, fnId);\n",
+      "replace": "",
+      "kills": "#1787 carryFootnotes"
+    },
+    {
       "id": "browser-shard-off-by-one",
       "suite": "unit",
       "why": "#1735: a shard split that drops a check runs green while proving less",
@@ -3336,7 +3345,7 @@
       "suite": "unit",
       "why": "#1585 data safety: the cut points must be held for an in-app paste before anything is removed, whatever the system write does",
       "file": "index.html",
-      "find": "  nodeClipboard = { nodes: tops.map(n => structuredClone(n)), text };   // #1617: as copySelection\n  const count = tops.reduce((n, t) => n + countPoints(t), 0);\n  const wrote = writeClipboard(",
+      "find": "  nodeClipboard = { nodes: tops.map(n => structuredClone(n)), text, footnotes: root.footnotes };   // #1617, #1787: as copySelection\n  const count = tops.reduce((n, t) => n + countPoints(t), 0);\n  const wrote = writeClipboard(",
       "replace": "  const count = tops.reduce((n, t) => n + countPoints(t), 0);\n  const wrote = writeClipboard(",
       "kills": "cut holds the points before it removes them"
     },
@@ -3921,8 +3930,8 @@
       "suite": "unit",
       "why": "#1617: a copy that does not hold the text it wrote can never be recognised when it is pasted back",
       "file": "index.html",
-      "find": "  nodeClipboard = { nodes: tops.map(n => structuredClone(n)), text };   // #1617: the text, so a paste can tell it is these points",
-      "replace": "  nodeClipboard = { nodes: tops.map(n => structuredClone(n)) };",
+      "find": "  nodeClipboard = { nodes: tops.map(n => structuredClone(n)), text, footnotes: root.footnotes };   // #1617: the text, so a paste can tell it is these points; #1787: the store the markers point at",
+      "replace": "  nodeClipboard = { nodes: tops.map(n => structuredClone(n)), footnotes: root.footnotes };",
       "kills": "cut holds the points before it removes them"
     },
     {
