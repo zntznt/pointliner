@@ -25300,6 +25300,15 @@ const MD_TABLE = [
   ['an empty to-do keeps its box (#1739)', N => [N('- [ ] ', 'todo'), N('- [x] ', 'todo')]],
   ['a note with list-shaped lines (#1740)', N => [N('P', 'ul', [], { note: '- a\n- b' })]],
   ['a note shaped like every other block (#1740)', N => [N('P', 'ul', [], { note: '> q\n# h\n1. x\n---\n```\n[^1]: f\n  - in\n\\x\n[k: v]' })]],
+  ['a note with blank lines, first, inner, whitespace-only and last (#1844)', N => [N('P', 'ul', [], { note: '\npara one\n\npara two\n   \n' })]],
+  ['a paragraph with a blank line and structure-shaped lines (#1844)', N => [N('para a\n\npara b\n- c\n> d', 'para')]],
+  ['a paragraph line that starts indented (#1844)', N => [N('a\n  b', 'para'), N('A', 'ul', [N('  p\n q', 'para')])]],
+  ['a multi-line quote (#1844)', N => [N('> a\nb\n\n c', 'quote'), N('> next', 'quote')]],
+  ['a multi-line heading (#1844)', N => [N('# Title\nsubtitle\n\nmore', 'h1', [N('x', 'ul')])]],
+  ['a multi-line heading under a bullet (#1844)', N => [N('A', 'ul', [N('## H\nsub', 'h2', [N('x', 'ul')])]), N('B', 'ul')]],
+  ['property values holding the separator, a bracket, a backslash and a line break (#1844)', N => [N('T', 'ul', [], { props: [{ key: 'a', val: 'x · b: y' }, { key: 'c', val: 'x]y' }, { key: 'd', val: 'C:\\new' }, { key: 'e', val: 'l1\nl2' }] })]],
+  ['leading whitespace on item lines, and text shaped like its escape (#1844)', N => [N('  lead\n\tsecond', 'ul'), N('&#32;x', 'ul'), N(' &#9;y', 'ul'), N('\\&#32;z', 'ul')]],
+  ['tabs inside notes and code (#1844)', N => [N('P', 'ul', [N('```\n\tx\n```', 'code')], { note: 'a\tb\n\tc' })]],
 ];
 test('#1740 note lines shaped like structure escape on export and unescape exactly on import', () => {
   for (const l of ['- a', '* a', '+ a', '1. a', '2) a', '# h', '> q', '>', '```js', '~~~', '---', '***', '[^1]: f', '[k: v]', '\\x', '  - in']) {
@@ -25307,13 +25316,28 @@ test('#1740 note lines shaped like structure escape on export and unescape exact
     assert.notEqual(out, l, 'escaped: ' + l);
     assert.equal(c.mdNoteLineIn(out), l, 'round-trips: ' + l);
   }
-  for (const l of ['plain', '-dash', '#tag', '[link](x)', '1.5 kg', '']) assert.equal(c.mdNoteLineOut(l), l, 'left alone: ' + l);
+  for (const l of ['plain', '-dash', '#tag', '[link](x)', '1.5 kg']) assert.equal(c.mdNoteLineOut(l), l, 'left alone: ' + l);
+  for (const l of ['', '   ', '[k: a\\]b]']) assert.equal(c.mdNoteLineIn(c.mdNoteLineOut(l)), l, '#1844 round-trips: ' + JSON.stringify(l));
+  assert.equal(c.mdNoteLineOut(''), '\\', '#1844 a blank note line is a lone hard break, never a blank line that ends the point');
   assert.equal(c.mdNoteLineOut('12. a'), '12\\. a', 'an ordered marker escapes its dot: CommonMark escapes punctuation, never a digit');
   assert.equal(c.mdNoteLineOut('- a'), '\\- a', 'a bullet escapes its marker');
   // a foreign file's own escapes are not ours to strip
   for (const l of ['\\*not em*', '\\#tag']) assert.equal(c.mdNoteLineIn(l), l, 'foreign escape kept: ' + l);
   assert.ok(fnBody(_src, 'toMarkdown').includes('mdNoteLineOut(l)'), 'the export calls the escape');
-  assert.ok(fnBody(_src, 'markdownToPoints').includes('mdNoteLineIn(raw.slice(tail.ind + 2))'), 'the import calls the unescape');
+  assert.ok(fnBody(_src, 'markdownToPoints').includes('mdNoteLineIn(dropCols(lines[i], tail.ind + 2))'), 'the import calls the unescape');
+});
+
+test('#1844 Markdown escapes: leading whitespace and property values decode exactly, and both doors call them', () => {
+  for (const l of ['', 'x', '  x', '\tx', ' \t x', '&#32;x', ' &#9;y', '\\&#32;z', '\\\\&#9;', 'a &#32; b']) assert.equal(c.mdLeadIn(c.mdLeadOut(l)), l, 'lead: ' + JSON.stringify(l));
+  assert.equal(c.mdLeadOut('  x'), '&#32;&#32;x', 'leading spaces become character references, which render as spaces');
+  const vals = ['plain', 'x · b: y', 'x]y', 'C:\\new', 'l1\nl2', 'a·b', '\\', ''];
+  const line = '[' + vals.map((v, k) => `k${k}: ${c.mdPropValOut(v)}`).join(' · ') + ']';
+  assert.deepEqual(host(c.mdPropsIn(line)), vals.map((v, k) => ({ key: 'k' + k, val: v })), 'every value comes back whole');
+  assert.equal(c.mdPropsIn('[a: x]y]'), null, 'an unescaped bracket is not a property line');
+  const out = fnBody(_src, 'toMarkdown'), inn = fnBody(_src, 'markdownToPoints');
+  assert.ok(out.includes('${mdPropValOut(lt(p.val))}'), 'the export escapes each property value');
+  assert.ok(inn.includes('const pm = mdPropsIn(t);'), 'the import reads the property line through the inverse');
+  assert.ok(inn.includes("tail.node.text += '\\n' + t.replace(/^> ?/, '')"), 'a > line under a quote continues it');
 });
 
 test('#1739 a bare list marker imports as an empty point, but never interrupts a paragraph', () => {

@@ -2332,6 +2332,11 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `MD_NOTE_STRUCT` — #1740: a note is written as plain continuation lines, so a note line shaped like structure (a list
 - `mdNoteLineOut`
 - `mdNoteLineIn` — Strips the escape only where mdNoteLineOut would have added it, so a foreign file's own escapes stay.
+- `mdLeadOut` — #1844: leading whitespace on a point's own lines is not indentation, but Markdown reads it as such
+- `mdLeadIn`
+- `MD_PROP_LINE` — #1844: a property value holding `]`, `·` or a line break would end or split the [k: v · k: v] line,
+- `mdPropValOut`
+- `mdPropsIn`
 - `toMarkdown` — Markdown export: a nested bullet list mirroring the outline, 2 spaces per level.
 - `markdownToPoints` — Parse Markdown into an array of top-level point nodes (#1265). THE INVERSE of toMarkdown. Headings
 - `resolveWikilinks` — Resolve Obsidian-style [[wikilinks]] against a name->id map (names lowercased, #1265). A plain
