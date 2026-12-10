@@ -41,6 +41,7 @@
 //
 // USAGE
 //     node tools/mutation-check.mjs              # self-test, then every unit-suite mutant
+//     node tools/mutation-check.mjs --suite browser   # self-test, then every browser-suite mutant
 //     node tools/mutation-check.mjs --list       # print the registry, change nothing
 //     node tools/mutation-check.mjs --only <id>  # self-test, then that one mutant
 //     node tools/mutation-check.mjs --self-test  # only the self-test; touches nothing in the repo
@@ -54,6 +55,12 @@ import { tmpdir } from 'node:os';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const REGISTRY = join(ROOT, 'tests', 'mutants.json');
 const SIDECAR = join(ROOT, 'tools', '.mutation-backup.json');
+
+// #1801: a mutant's `suite` names the file whose guard it kills. Every entry used to be judged by
+// tests/test.mjs, where no browser guard lives, so the 23 suite:"browser" mutants were skipped in CI
+// and `--only <browser-id>` read SURVIVED by construction. Each suite here has a CI job that runs it;
+// tests/test.mjs holds that census against the registry.
+const SUITES = { unit: 'tests/test.mjs', browser: 'tests/browser.mjs' };
 
 // Every spawn is bounded. #1496's CI run wedged inside this loop for the full 25-minute job budget
 // against a ~5s-per-mutant baseline, and from the outside a wedged child is indistinguishable from a
@@ -150,7 +157,7 @@ const undo = () => {
 
 // One mutant, one verdict: killed, SURVIVED, STALE or BROKEN. `root` is the tree the mutant's
 // `file` is relative to and the suite runs in; the self-test points it at a scratch fixture.
-function judge(m, { root, suite, env, sidecar }) {
+function judge(m, { root, suite, env, sidecar, full = true }) {
   const path = join(root, m.file);
   const original = readFileSync(path, 'utf8');
   const hits = original.split(m.find).length - 1;
@@ -174,7 +181,9 @@ function judge(m, { root, suite, env, sidecar }) {
     // the mutant really is harmless to the named guard and to produce the honest diagnostic --
     // "N failing, none of them X" is what says something ELSE caught the mutation, and it is how
     // two guards in this registry were found to be pinning the wrong claim.
-    const r = killed ? quick : runSuite({ cwd: root, file: suite, env });
+    // `full` is off for the browser suite: its whole run is ~20 minutes serially, past the per-run
+    // timeout, so a survivor there is judged by its own guard's narrowed run alone.
+    const r = killed || !full ? quick : runSuite({ cwd: root, file: suite, env });
     if (!r.ran) return { id: m.id, verdict: 'BROKEN',
       detail: r.timedOut ? 'the suite HUNG under this mutant and was killed by the per-run timeout'
                          : r.detail || 'the suite did not run to completion under this mutant' };
@@ -263,10 +272,14 @@ if (args.includes('--list')) {
   process.exit(0);
 }
 
-// Only suite:"unit" entries run. Any other suite (an old suite:"browser" entry on a branch) is
-// skipped, and the skip is COUNTED and printed rather than silent -- a quiet skip reads as
-// coverage that was never run, which is the failure this whole file exists to catch.
-const selected = mutants.filter(m => (only ? m.id === only : m.suite === 'unit'));
+// One suite per run (default unit; the browser one needs playwright, so CI runs it in its own job).
+// The other suite's entries are skipped, and the skip is COUNTED and printed rather than silent --
+// a quiet skip reads as coverage that was never run, which is the failure this whole file exists to catch.
+const suite = args.includes('--suite') ? args[args.indexOf('--suite') + 1] : 'unit';
+if (!SUITES[suite]) { console.error(`mutation-check: unknown --suite ${suite}; expected one of ${Object.keys(SUITES).join(', ')}`); process.exit(2); }
+const unknown = mutants.filter(m => !SUITES[m.suite]);
+if (unknown.length) { console.error(`mutation-check: no suite file for ${unknown.map(m => `${m.id} (${m.suite})`).join(', ')}`); process.exit(2); }
+const selected = mutants.filter(m => (only ? m.id === only : m.suite === suite));
 const skipped = mutants.filter(m => !selected.includes(m));
 
 // No verdict is worth reading until the reading itself is proved, on this Node, in this environment.
@@ -276,13 +289,13 @@ process.on('SIGINT', () => { undo(); process.exit(130); });
 process.on('SIGTERM', () => { undo(); process.exit(143); });
 
 const results = [];
-for (const m of selected) results.push(judge(m, { root: ROOT, suite: 'tests/test.mjs', env: process.env, sidecar: SIDECAR }));
+for (const m of selected) results.push(judge(m, { root: ROOT, suite: SUITES[m.suite], full: m.suite === 'unit', env: process.env, sidecar: SIDECAR }));
 
 for (const r of results) {
   const mark = r.verdict === 'killed' ? '  ok  ' : ' FAIL ';
   console.log(`${mark} ${r.id.padEnd(28)} ${r.verdict.padEnd(9)} ${r.detail}`);
 }
-if (skipped.length) console.log(`\n${skipped.length} mutant(s) not run here (suite is not "unit"):${skipped.map(m => m.id).join(', ')}`);
+if (skipped.length) console.log(`\n${skipped.length} mutant(s) not run here (suite is not "${suite}"):${skipped.map(m => m.id).join(', ')}`);
 
 const bad = results.filter(r => r.verdict !== 'killed');
 if (bad.length) {

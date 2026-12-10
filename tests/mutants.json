@@ -19,6 +19,16 @@
   "mutants": [
     {"id": "1788-action-scope-doc-wide", "suite": "unit", "why": "#1788: an action pill computed from the document-wide map while its point reads the positional one", "file": "index.html", "find": "  const scope = resolveNodeScope(node, ancestorsOf(node), varMapAt(node));   // #1788: the map its pills read", "replace": "  const scope = resolveNodeScope(node, ancestorsOf(node), collectVars());", "kills": "the stat an action writes is the one its point reads"},
     {"id": "1789-action-prop-plain-only", "suite": "unit", "why": "#1789: a formatted numeric property skipped for the ancestor's", "file": "index.html", "find": "    if (p && readNumber(p.val) !== null) return { kind: 'prop', node: n, val: p.val };", "replace": "    if (p && Number.isFinite(+p.val)) return { kind: 'prop', node: n, val: p.val };", "kills": "the stat an action writes is the one its point reads"},
+    {"id": "1798-nested-glue-template-raw", "suite": "unit", "why": "#1798: the census's value half is a negative check (not a marker, not the raw body); without the glue-template arm {a|b}{c|d} nested echoes its source and the census must see it", "file": "index.html", "find": "  if (templateParts(body, ctx.rules, ctx.vars)) return expandTemplate(body, ctx);   // #1798: {a|b}{c|d} glue template\n", "replace": "", "kills": "#1798 census"},
+    {
+      "id": "cross-doc-paste-drops-footnotes",
+      "suite": "unit",
+      "why": "#1787: a paste from another document kept the markers and dropped the notes they point at",
+      "file": "index.html",
+      "find": "    carryFootnotes(newNodes, nodeClipboard.footnotes, root.footnotes, fnId);\n",
+      "replace": "",
+      "kills": "#1787 carryFootnotes"
+    },
     {
       "id": "browser-shard-off-by-one",
       "suite": "unit",
@@ -820,6 +830,9 @@
       "replace": "        out.push({ docId, docName, nodeId: n.id, title: displayText(n, { varMap: {} }) || '(untitled)' });",
       "kills": "every sink that reads a foreign title is anchored"
     },
+    {"id": "1795-exit-edit-always-bumps", "suite": "unit", "why": "#1795: an unchanged point left by the caret must not bump the generation, or every caret move rebuilds every document cache", "file": "index.html", "find": "  if (ownStateSig(node) !== sigBefore) markDirty();   // #1795: leaving an unchanged point is not an edit", "replace": "  markDirty();", "kills": "#1795 exitEdit bumps the generation only when the commit changed the point"},
+    {"id": "1795-unlinked-scan-uncached", "suite": "unit", "why": "#1795: the unlinked-references scan must read the per-generation texts, not render every point on each call", "file": "index.html", "find": "  const index = unlinkedMatchTexts(rootNode);", "replace": "  const index = unlinkedMatchTexts(rootNode === undefined ? root : rootNode);", "kills": "#1795 collectUnlinkedRefs: a warm generation renders no point again"},
+    {"id": "1795-cross-unlinked-uncached", "suite": "unit", "why": "#1795 sibling: the folder scan must reuse a foreign document's texts within one folder generation", "file": "index.html", "find": "  if (hit && hit.gen === gen) return hit.list;", "replace": "  if (false) return hit.list;", "kills": "#1795 collectCrossUnlinkedRefs: one folder generation renders each foreign point once"},
     {
       "id": "cross-pill-caption-unanchored",
       "suite": "unit",
@@ -1293,9 +1306,18 @@
       "suite": "unit",
       "why": "type is the wrong predicate: one Tab apart in one dialog, its INPUT was inert and the BUTTON beside it cut the document",
       "file": "index.html",
-      "find": "    const a = document.activeElement;\n    if (!a || a === document.body) return true;              // the row-cursor state\n    return !!a.closest('#outline, #node-sel-bar');           // the outline and its own selection chrome",
+      "find": "    const a = document.activeElement;\n    if (!a || a === document.body) return true;              // the row-cursor state\n    // An interactive grid (a base, a Table view, a calendar) is an island INSIDE #outline: its cells\n    // own their arrows and Backspace, so the row cursor must not move or select behind them. (#1793)\n    if (a.closest('[role=grid]')) return false;\n    return !!a.closest('#outline, #node-sel-bar');           // the outline and its own selection chrome",
       "replace": "    const a = document.activeElement;\n    return !(a && a.tagName === 'INPUT');",
       "kills": "the outline acts on arrows and Delete only when it owns the keyboard"
+    },
+    {
+      "id": "1793-grid-keys-leak-to-outline",
+      "suite": "unit",
+      "why": "#1793: without the grid island, Shift+ArrowDown in a base cell selects points and Backspace deletes the base",
+      "file": "index.html",
+      "find": "    if (a.closest('[role=grid]')) return false;\n",
+      "replace": "",
+      "kills": "#1793 an interactive grid inside the outline owns its own keys"
     },
     {
       "id": "ownership-gate-ignores-open-layers",
@@ -3327,7 +3349,7 @@
       "suite": "unit",
       "why": "#1585 data safety: the cut points must be held for an in-app paste before anything is removed, whatever the system write does",
       "file": "index.html",
-      "find": "  nodeClipboard = { nodes: tops.map(n => structuredClone(n)), text };   // #1617: as copySelection\n  const count = tops.reduce((n, t) => n + countPoints(t), 0);\n  const wrote = writeClipboard(",
+      "find": "  nodeClipboard = { nodes: tops.map(n => structuredClone(n)), text, footnotes: root.footnotes };   // #1617, #1787: as copySelection\n  const count = tops.reduce((n, t) => n + countPoints(t), 0);\n  const wrote = writeClipboard(",
       "replace": "  const count = tops.reduce((n, t) => n + countPoints(t), 0);\n  const wrote = writeClipboard(",
       "kills": "cut holds the points before it removes them"
     },
@@ -3912,8 +3934,8 @@
       "suite": "unit",
       "why": "#1617: a copy that does not hold the text it wrote can never be recognised when it is pasted back",
       "file": "index.html",
-      "find": "  nodeClipboard = { nodes: tops.map(n => structuredClone(n)), text };   // #1617: the text, so a paste can tell it is these points",
-      "replace": "  nodeClipboard = { nodes: tops.map(n => structuredClone(n)) };",
+      "find": "  nodeClipboard = { nodes: tops.map(n => structuredClone(n)), text, footnotes: root.footnotes };   // #1617: the text, so a paste can tell it is these points; #1787: the store the markers point at",
+      "replace": "  nodeClipboard = { nodes: tops.map(n => structuredClone(n)), footnotes: root.footnotes };",
       "kills": "cut holds the points before it removes them"
     },
     {
@@ -4210,6 +4232,7 @@
     {"id": "query-reduce-memo-stale", "suite": "unit", "why": "a doc-wide query reducer pill must re-read the document after an edit, not serve the memoized total from before it", "file": "index.html", "find": "if (_qrVer !== _varsVer) { _qrMemo.clear(); _qrVer = _varsVer; }", "replace": "if (_qrVer === -1) { _qrMemo.clear(); _qrVer = _varsVer; }", "kills": "queryReduceMemo"},
     {"id": "foreign-slot-stash-unwired", "suite": "unit", "why": "the pure check is tested and nothing calls it: a second tab's document is overwritten without a restore point", "file": "index.html", "find": "    if (isForeignAutosave(cur, _lastSlotWrite, root.docId, performance.timeOrigin)) {", "replace": "    if (false) {", "kills": "two tabs, one slot"},
     {"id": "url-append-before-reconcile", "suite": "unit", "why": "an append made before the OPFS reconcile is erased by its swap while the toast says Captured", "file": "index.html", "find": "})().then(handleUrlAppend);", "replace": "})();", "kills": "#465 URL-append wiring"},
+    {"id": "url-append-under-welcome", "suite": "unit", "why": "a capture on a first-run install leaves the Welcome chooser open, so its #1192 gate never saves the point the toast called Captured", "file": "index.html", "find": "  if (_welcomeOpen) closeIo();\n  const n = appendTextToInbox(text);", "replace": "  const n = appendTextToInbox(text);", "kills": "#465 URL-append wiring"},
     {"id": "header-sort-undo", "suite": "unit", "why": "a header sort with no undo step: Ctrl+Z after it deletes a just-made table view", "file": "index.html", "find": "  const next = qbaseNextSort(node.qbase.sort, col);\n  pushUndo();", "replace": "  //", "kills": "#1691 a header sort"},
     {"id": "qbase-save-undo", "suite": "unit", "why": "a query-editor Save (column ticks) with no undo step: Ctrl+Z reaches past it", "file": "index.html", "find": "      pushUndo();   // #1691: a Save", "replace": "      // a Save", "kills": "#1691 a header sort"},
     {"id": "qbase-arrows-unwired", "suite": "unit", "why": "a list table's cells with no arrow grammar: ArrowUp drops focus to <body> (#1704)", "file": "index.html", "find": "  mtWireQBaseArrows(host, node);   // #1704", "replace": "  //", "kills": "#1704 query base: arrows"},
@@ -4231,6 +4254,9 @@
     {"id": "prop-number-reader-ratchet", "suite": "unit", "why": "the ratchet must catch a property-value Number() reader of its own, beside readNumber", "file": "index.html", "find": "(DATE_KEYS.has(k) ? null : readNumber(p.val))", "replace": "(DATE_KEYS.has(k) ? null : Number(p.val))", "kills": "#1706 census: the sort key"},
     {"id": "csv-skips-bookkeeping", "suite": "unit", "why": "CSV columns read every prop again, so created/edited/check come back as columns the user never typed", "file": "index.html", "find": "for (const key of dataPropKeys(c)) {", "replace": "for (const key of (c.props || []).map(p => p.key)) {", "kills": "#1671 sectionToCsvRows"},
     {"id": "check-counts-itself", "suite": "unit", "why": "a check that counts failing checks saw itself as an error mid-evaluation, so it could never pass", "file": "index.html", "find": "    return null;                                    // not counted: neither passing nor failing yet", "replace": "    return 'error';", "kills": "evalCheck: a check that queries checks re-entering its own host answers, never overflows"},
+    {"id": "1785-first-run-capture-ungated", "suite": "unit", "why": "#1785: a returning user's restored document was captured as first-run typing and stashed over its own restore point on every reload", "file": "index.html", "find": "const firstRunTyped = !_restoredFromAutosave && !docIsBlank(root)", "replace": "const firstRunTyped = !docIsBlank(root)", "kills": "the reopen wiring"},
+    {"id": "1786-lost-anchor-dropped", "suite": "unit", "why": "#1786: without the anchor lost access left, a reconnect compares against a slot frozen past the localStorage ceiling and drops the edits made meanwhile", "file": "index.html", "find": "  if (workspaceFile) _wsLostAnchor = { name: fileName, docId: root && root.docId, mod: _wsKnownModified };", "replace": "  if (workspaceFile) _wsLostAnchor = null;", "kills": "the reopen wiring"},
+    {"id": "1786-stash-frozen-slot", "suite": "unit", "why": "#1786: the restore point after a lost-access reconnect held the frozen slot, not the copy in memory", "file": "index.html", "find": "await stashPayloadAsPrev(livePayload || localPayload, localId);", "replace": "await stashPayloadAsPrev(localPayload, localId);", "kills": "the reopen wiring"},
     {"id": "reopen-other-doc-no-restore-point", "suite": "unit", "why": "the folder file winning over a different document replaced it with no restore point and no message", "file": "index.html", "find": "      await keepOtherDocument();", "replace": "      ;", "kills": "#845 item 1"},
     {"id": "dropped-doc-not-picked", "suite": "unit", "why": "a dropped .opml must be recognised as a document, or the drag-to-open path the refusal message names opens nothing", "file": "index.html", "find": "/\\.(opml|xml)$/i.test(f.name || '')", "replace": "/\\.(nothing)$/i.test(f.name || '')", "kills": "a dropped document opens, anywhere on the page"},
     {"id": "page-file-drop-not-cancelled", "suite": "unit", "why": "an unclaimed file drop must be cancelled, or the browser replaces the app with the file", "file": "index.html", "find": "document.addEventListener('drop', handlePageFileDrop);", "replace": "", "kills": "a dropped document opens, anywhere on the page"},
@@ -4296,6 +4322,10 @@
     {"id": "1777-var-enter-silent", "suite": "browser", "why": "#1777: an Enter the dialog refuses must say why, on the field", "file": "index.html", "find": "    if (no) return refuseDialogSave(no.field === 'name' ? nameInp : exprInp, no.why);", "replace": "    if (no) return;", "kills": "#1777 Edit variable opens on the value; a bad-name Enter refuses out loud"},
     {"id": "1777-prop-chip-first-row", "suite": "browser", "why": "#1777: a value chip opens on its own value, not the first row's key", "file": "index.html", "find": "    if (val) { val.focus(); val.select(); }", "replace": "    if (false) { val.focus(); val.select(); }", "kills": "#1777 Edit variable opens on the value; a bad-name Enter refuses out loud"},
     {"id": "1777-insert-enter-silent", "suite": "unit", "why": "#1777 sibling: openInsertDialog's refused Enter must speak too", "file": "index.html", "find": "      return refuseDialogSave(miss && inputs[miss.key], miss ? `Not saved. ${miss.label} is required.` : 'Not saved. Check the fields above.');", "replace": "      return;", "kills": "#1777 Edit variable lands on the value, and an Enter that cannot save says why"},
+    {"id": "1799-verdict-ignores-fail", "suite": "unit", "why": "#1799: a principle marked failed must fail the conformance gate, not pass on a stray N/A", "file": ".github/workflows/ux-conformance.yml", "find": "said[p].some(s => s.includes('❌'))", "replace": "false", "kills": "#1799 the conformance verdict is one function in both doors"},
+    {"id": "1799-hook-reads-fenced-template", "suite": "unit", "why": "#1799: the hook must drop fenced code, or the template's own lines pass it", "file": ".claude/hooks/check-pr-conformance.mjs", "find": "const prose = String(body || '').replace(/```[\\s\\S]*?```/g, '');", "replace": "const prose = String(body || '');", "kills": "#1799 the conformance verdict is one function in both doors"},
+    {"id": "1801-browser-mutants-unrun", "suite": "unit", "why": "#1801: the browser mutants need a CI job that runs them, or they are proved once and never again", "file": ".github/workflows/tests.yml", "find": "node tools/mutation-check.mjs --suite browser", "replace": "node tools/mutation-check.mjs --suite unit", "kills": "#1801 every mutant suite in the registry is run by CI"},
+    {"id": "1801-judge-wrong-suite-file", "suite": "unit", "why": "#1801: a mutant is judged by its own suite file, not always tests/test.mjs", "file": "tools/mutation-check.mjs", "find": "suite: SUITES[m.suite], full", "replace": "suite: 'tests/test.mjs', full", "kills": "#1801 every mutant suite in the registry is run by CI"},
     {"id": "1797-bare-list-no-door", "suite": "unit", "why": "#1797: a list of label-number lines must earn the + Total door", "file": "index.html", "find": "  const bare = bareNumberRows(node.children);", "replace": "  const bare = null;", "kills": "#1797 bareNumberRows / totalBareRows"},
     {"id": "1797-total-ignores-empty-sum", "suite": "browser", "why": "#1797: the door adopts the column an empty sum already asks for, instead of a second pill", "file": "index.html", "find": "value: bareTotalKey(node), required: true", "replace": "value: 'amount', required: true", "kills": "#1797 a list of label-number lines earns a + Total"}
   ]
