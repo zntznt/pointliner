@@ -19,6 +19,8 @@ Reshape the document as your thinking changes: reorder points and change how dee
   `Ctrl/Cmd+D` duplicates a point and its subtree; `Ctrl/Cmd+Shift+Backspace` deletes it.
   `Ctrl/Cmd+.` and `Ctrl/Cmd+,` collapse and expand a point (while editing it, or while navigating
   rows with the arrow keys).
+  `Ctrl/Cmd+Z` undoes; `Ctrl/Cmd+Y` or `Ctrl/Cmd+Shift+Z` redoes. `Shift+F10` or the `Menu` key
+  opens the point's menu (zoom, move, copy link, delete and more) from the keyboard.
 - **Mouse:** drag a point's bullet. Drop between rows to reorder, or drop to the right of a point to
   nest under it.
 - **Touch (phone or tablet):** there is no `Tab` key, so **swipe a point sideways** instead: swipe

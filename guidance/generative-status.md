@@ -45,6 +45,20 @@ unification** (#1353) is complete: all three phases shipped, recorded in
 `variable-kind-unification-plan.md` §13. No new delimiter in any of them, so the completeness claim
 still holds.
 
+**2026-12-06 addendum (generation depth, G1 to G7):** the seven slices of
+`generation-depth-proposal.md` shipped 2026-12-05 and 2026-12-06, each inside the charter (one
+function name, `face`, and no new delimiter). Detail in `features.md`.
+
+| Slice | What it does | Core | PR |
+|---|---|---|---|
+| G1 operand order | `{a+1d6}` rolls like `{1d6+a}`; a dice declaration that cannot roll is refused, never frozen as text | `diceShaped`, `freezeDiceInExpr` | #1767 |
+| G2 oracle odds from state | `{oracle: chaos_odds}`, `{oracle: {= 50 + chaos*5}}`, re-read on every ask | `oracleOdds` | #1769 |
+| G3 paste a printed table | the Roll table dialog reads `01-15 Result` range rows and weights them by the die | `rangeTableParts`, `diceSumWays` | #1773 |
+| G4 re-roll this point | `/reroll` and Re-roll this point: every random pill in the point, one undo step | `pointRerollPlan` | #1771 |
+| G5 read the faces | `face(c, n)` in math reads one die of a captured roll | `diceFaces`, `faceAt` | #1772 |
+| G6 unique draws from a table | `{shuffle 3: {loot}}` deals distinct, weighted entries of `loot` | `deckTable`, `weightedOrder` | #1768 |
+| G7 contest point of view | `{prog vs 1d10}` reads from the player's fixed side | `versusPov` | #1770 |
+
 ## Shipped (the engine, end to end)
 
 **Engine 1 — generative / random (`{…}` grammar + dice/markov):**

@@ -92,7 +92,7 @@ becomes a clickable pill. Full guide: **[Generating text](generating-text.md)**.
   first die, so doubles or an Ironsworn match read as math: `{face(c, 1) == face(c, 2): a match | no match}`.
   A die the roll does not have, or a name with no dice, shows an error that says which.
 - **Named rules.** Build a name generator or loot table once, reuse it anywhere.
-  Paste a printed range table (`01-15 Goblins`) into **@ → Roll table** and it keeps the book's odds, including the bell curve of a 2d6 or 3d6 table.
+  Paste a printed range table (`01-15 Goblins`) into **@ → Roll table** and it keeps the book's odds, including the bell curve of a 2d6 or 3d6 table. A titled list with no ranges (one name per line) reads as equal odds.
   ([rules](generating-text.md#name-things-youll-reuse-rules))
 - **Shape words.** `{beast.a}` becomes "an ogre"; pluralize, capitalize, past tense, possessive,
   present participle. ([modifiers](generating-text.md#shape-the-words-modifiers))
@@ -331,7 +331,8 @@ Build a connected folder of documents (Zettelkasten style), not just a single on
   works with zero setup. ([capture](tasks-and-organizing.md#capture-and-quick-inbox))
 - **Capture from a link.** Opening Pointliner (installed or on the web) with `?append=your text`
   in the address adds that text to your inbox as a point; sharing a page or selection to it from
-  your system share menu does the same, as plain text.
+  your system share menu does the same, as plain text. It shows you the text and asks first, since
+  any website can link there.
   ([capture](tasks-and-organizing.md#capture-and-quick-inbox))
 - **Templates and refile.** Save a subtree as a reusable template; move any point's subtree
   elsewhere with a searchable picker.

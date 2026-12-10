@@ -14,7 +14,7 @@ little live element you can click.
 | `{2d6}` | a dice pill that rolled, say, **9** (click it to re-roll) |
 | `{sword \| shield \| potion}` | a pill showing one of the three (click to re-pick) |
 | `{= 2 * 19}` | a math pill showing **38** |
-| `{5 to 10}` | an estimate pill: **7.2 (5 to 10) ▁▂▄▆█▆▄▂▁** |
+| `{5 to 10}` | an estimate pill: about **7.2 (5 – 9.9) ▁▂▄▆█▆▄▂▁** |
 
 That's the whole model. **Type in braces, get a live pill.** No coding required: if you can type
 `{` you can use everything in this guide. There are two families of pills, **Generate** (random
