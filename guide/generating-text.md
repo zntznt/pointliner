@@ -153,6 +153,10 @@ The dice engine speaks the common tabletop notations:
 | `{4dF}`    | **Fate/Fudge dice** (each −1, 0 or +1) |
 | `{6d10>=7}`| **success pool** (count dice that meet the target) |
 
+A dice term reads the same inside a calculation: `{= 6d10>=7}` counts successes too. Put a space
+before the comparison, `{= 2d6 >= 8}`, to compare the total instead. Terms join with `+` or `-`, so
+`{4d6d1}` is refused; drop the lowest die with `{4d6dl1}`.
+
 Click the pill to re-roll. (All of this is also in the **`@` → Dice** dialog.)
 
 ---

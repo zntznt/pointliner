@@ -2365,6 +2365,8 @@ test('#1464 Enter on Cancel cancels, and Enter on the commit button still commit
     await pg.keyboard.type('/', { delay: 25 }); await pg.waitForTimeout(420);
     await pg.keyboard.type('Dice roll', { delay: 25 }); await pg.waitForTimeout(380);
     await pg.keyboard.press('Enter'); await pg.waitForTimeout(450);
+    // the cancelled half's draft survives (UXP-246): replace it, or this types 3d83d8, which is no roll (#1831)
+    await pg.keyboard.press('ControlOrMeta+A');
     await pg.keyboard.type('3d8', { delay: 30 }); await pg.waitForTimeout(220);
   };
   const tabTo = async (label) => {
