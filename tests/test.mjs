@@ -1675,6 +1675,16 @@ test('#1512 the outline acts on arrows and Delete only when it owns the keyboard
   assert.equal(asks.length, 2, `both branches ask and nothing else does; found ${asks.length}`);
 });
 
+// #1793: a base grid is an island INSIDE #outline, so containment alone said the outline owned a
+// cell's keys: Shift+ArrowDown twice in a cell selected 3 points and Backspace deleted the base.
+// The driven proof is in tests/browser.mjs; this pins the rule and its ORDER (before containment).
+test('#1793 an interactive grid inside the outline owns its own keys', () => {
+  const owns = between(_src, 'const outlineOwnsKeys = ()', '  };');
+  const grid = owns.indexOf("if (a.closest('[role=grid]')) return false;");
+  assert.ok(grid > 0, 'a focused element inside any role=grid is not the outline\'s');
+  assert.ok(grid < owns.indexOf("closest('#outline, #node-sel-bar')"), 'and the grid test runs before the #outline containment that would claim it');
+});
+
 // ─── #1511: a legend row that documents syntax is not a filter chip ───────────────────────────
 // wireSearchExamples stamped role=button, roving tabindex and "Add <token> to the search" onto
 // EVERY kbd in the legend. Five trailing rows document AUTHORING syntax -- {query:}, {count:},
@@ -5054,7 +5064,18 @@ test('#1325 web-image opt-in cores: isRemoteUrl / urlHost / the blocked placehol
   assert.equal(c.isRemoteUrl('photo.jpg'), false, 'a relative local ref is not remote');
   assert.equal(c.isRemoteUrl('data:image/png;base64,AAAA'), false, 'a data: ref is not remote');
   assert.equal(c.isRemoteUrl('file:///Users/me/p.png'), false, 'a file:// local ref is not remote');
+  // #1792: remoteness is what the BROWSER resolves, not the spelling. Each of these reaches a web host
+  // (protocol-relative from a hosted copy; a special scheme with no slashes keeps the host from file://).
+  for (const r of ['//pr-rel.example/a.png', '\\\\bs.example/b.png', '/\\mix.example/c.png', 'https:noslash.example/a.png',
+    'HTTP:/one.example/a.png', ' \t//ws.example/a.png', '\x01//ctl.example/a.png', 'ftp://f.example/a.png', 'file://smb-host/share/a.png',
+    'file:////smb-host/share/a.png', 'file:\\\\\\\\smb-host\\share\\a.png'])
+    assert.equal(c.isRemoteUrl(r), true, `${JSON.stringify(r)} reaches the network, so it is remote`);
+  for (const l of ['photos/build.jpg', '/pics/a.png', './a.png', '../a.png', 'blob:https://x.com/1', 'file:///C:/p.png', 'file:/Users/me/p.png', 'file:p.png', 'C:\\pics\\a.png', ''])
+    assert.equal(c.isRemoteUrl(l), false, `${JSON.stringify(l)} never leaves the device or origin`);
   assert.equal(c.urlHost('https://example.com/pics/a.png'), 'example.com');
+  // #1792: the consent copy names the host the browser would actually contact, for every remote spelling
+  assert.deepEqual(['//pr-rel.example/a.png', '\\\\bs.example/b.png', 'https:noslash.example/a.png'].map(c.urlHost),
+    ['pr-rel.example', 'bs.example', 'noslash.example']);
   const ph = c.webImageBlockedHtml('https://example.com/a.png', 'a diagram');
   assert.ok(ph.includes('web-img-blocked') && ph.includes('data-webimg="https://example.com/a.png"'), 'the placeholder carries the url for the consent click');
   assert.ok(ph.includes('example.com') && /click to allow/i.test(ph), 'it names the host and the action');
@@ -11444,6 +11465,28 @@ test('collectCrossUnlinkedRefs: no workspace / no roots / short title → empty,
   assert.equal(c.collectCrossUnlinkedRefs(shortT, 'docA', { roots: new Map([['docB', docB]]), nameByDocId: new Map(), backlinks: new Map() }).length, 0);
 });
 
+// #1795: the same scan across the folder runs on every caret move too. Another document's points are
+// rendered once per folder generation; a new generation (a rescan) renders them again.
+test('#1795 collectCrossUnlinkedRefs: one folder generation renders each foreign point once', () => {
+  const target = c.mkNode('Roadmap'); target.id = 'rm';
+  const docB = c.mkRoot(); docB.docId = 'docB';
+  const bm = c.mkNode('see the Roadmap'); bm.id = 'bm'; docB.children.push(bm, c.mkNode('nothing'));
+  const ws = { roots: new Map([['docB', docB]]), nameByDocId: new Map([['docB', 'b.opml']]), backlinks: new Map(), gen: 41 };
+  const original = c._context.displayText;
+  let calls = 0;
+  c._context.displayText = function (n, o) { if (o && o.forMatch) calls++; return original.call(this, n, o); };
+  try {
+    assert.deepEqual(host(c.collectCrossUnlinkedRefs(target, 'docA', ws).map(r => r.nodeId)), ['bm']);
+    assert.ok(calls >= 3, `the first call reads every foreign point (${calls})`);
+    calls = 0;
+    assert.deepEqual(host(c.collectCrossUnlinkedRefs(target, 'docA', ws).map(r => r.nodeId)), ['bm']);
+    assert.equal(calls, 1, 'the same folder generation renders only the target, for its own name');
+    ws.gen = 42;
+    c.collectCrossUnlinkedRefs(target, 'docA', ws);
+    assert.ok(calls >= 3, 'a new folder generation reads the foreign points again');
+  } finally { c._context.displayText = original; }
+});
+
 test('displayText: resolves markdown to shown text (default) and strips link tokens (forMatch)', () => {
   const root2 = c.mkRoot();
   const other = c.mkNode('Other'); other.id = 'oth';
@@ -11469,6 +11512,32 @@ test('collectUnlinkedRefs: unknown targetId → []', () => {
   root2.children.push(c.mkNode('something'));
   const out = c.collectUnlinkedRefs('nonexistent', root2);
   assert.equal(out.length, 0);
+});
+
+// #1795: the row focus listener runs this scan on EVERY caret move between points. Each point's
+// matchable text is built once per generation; a warm call re-reads it and renders nothing, and an
+// edit (the generation bump) still reaches the answer.
+test('#1795 collectUnlinkedRefs: a warm generation renders no point again, a bump sees the edit', () => {
+  const { root2, sib1, sib3 } = makeRefTree();
+  c._context.__ulRoot = root2;
+  vm.runInContext('root = __ulRoot; buildIndex(root, null); resetDocCaches();', c._context);
+  const original = c._context.displayText;
+  let calls = 0;
+  c._context.displayText = function (n, o) { if (o && o.forMatch) calls++; return original.call(this, n, o); };
+  try {
+    assert.deepEqual(host(c.collectUnlinkedRefs('drg').map(r => r.id)), ['s1']);
+    assert.ok(calls >= 5, `the cold call reads every point (${calls})`);
+    calls = 0;
+    assert.deepEqual(host(c.collectUnlinkedRefs('drg').map(r => r.id)), ['s1']);
+    assert.equal(calls, 1, 'a warm call renders only the target, for its own name');
+    sib3.text = 'the dragon wakes';
+    c._context.resetDocCaches();
+    assert.deepEqual(host(c.collectUnlinkedRefs('drg').map(r => r.id)), [sib1.id, sib3.id],
+      'after the generation bump the edited point is found');
+  } finally {
+    c._context.displayText = original;
+    vm.runInContext('root = mkRoot(); buildIndex(root, null); resetDocCaches();', c._context);
+  }
 });
 
 // agent-review: a point's title and its #tags share one line, so the RAW title carries the tag
@@ -13050,6 +13119,32 @@ test('#1594 census: every door that fills a point it judges empty leaves the edi
     const body = fnBody(_src, name);
     assert.ok(leaves.test(body) && body.search(leaves) < body.indexOf('pushUndo();'), `${name}: leaves the edit before it writes`);
   }
+});
+
+// #1795: leaving a point unchanged bumped the generation, so every caret move rebuilt every document
+// cache. The commit compares the point's own state across itself and bumps only on a difference.
+test('#1795 ownStateSig: a point\'s own state, children excluded, every own field counted', () => {
+  const a = c.mkNode('Dragon'); a.id = 'sa';
+  const sig = c.ownStateSig(a);
+  a.children.push(c.mkNode('a child'));
+  assert.equal(c.ownStateSig(a), sig, 'children are not the point\'s own state (their edits bump themselves)');
+  for (const [what, edit] of [['text', n => { n.text = 'Dragons'; }], ['type', n => { n.type = 'todo'; }],
+    ['props', n => { n.props.push({ key: 'cost', val: '3' }); }], ['checked', n => { n.checked = true; }],
+    ['a sidecar', n => { n.dice.push({ key: 'k1', expr: '2d6' }); }]]) {
+    const b = c.mkNode('Dragon'); b.id = 'sa'; edit(b);
+    assert.notEqual(c.ownStateSig(b), sig, `a change to ${what} must differ`);
+  }
+});
+
+test('#1795 exitEdit bumps the generation only when the commit changed the point', () => {
+  const ex = fnBody(_src, 'exitEdit');
+  const at = nonEmptyIdx(ex, 'const sigBefore = ownStateSig(node);');
+  assert.ok(at < nonEmptyIdx(ex, '\n  node.text = editableText(content);\n'), 'captured before the commit writes anything');
+  const bump = nonEmptyIdx(ex, '\n  if (ownStateSig(node) !== sigBefore) markDirty();');
+  assert.ok(bump > nonEmptyIdx(ex, 'pruneArtifacts(node)'), 'compared after every rewrite the commit makes');
+  assert.equal(between(ex, '\n  delete content.dataset.editing;\n', '\n  // #1357: this edit'),
+    '\n  delete content.dataset.editing;\n  if (ownStateSig(node) !== sigBefore) markDirty();   // #1795: leaving an unchanged point is not an edit',
+    'the one bump of the commit is the conditional one');
 });
 
 // #1596: the doors that open the command browser on a point. Each one's blur is the one that used to
@@ -17003,6 +17098,30 @@ test('Phase A migrateFootnotesToStore: lifts across every depth using the real i
   assert.ok(store.every(f => /^f/.test(f.id)), 'store ids use the fnId (f…) shape');
   assert.ok(/\[\^f/.test(root.text) && /\[\^f/.test(root.children[0].text), 'markers remapped at every depth');
   assert.deepEqual(store.map(f => f.text).sort(), ['child', 'top']);
+});
+
+test('#1787 carryFootnotes: moved points bring their notes; a clash re-mints, a match is shared', () => {
+  let n = 0; const mint = () => 'M' + (++n);
+  const from = [{ id: 'fabc', text: 'Smith 2020, p. 4' }, { id: 'ives', text: 'Ives 2019' },
+    { id: 'same', text: 'shared' }, { id: 'unused', text: 'not referenced' }];
+  const store = [{ id: 'ives', text: 'Another Ives' }, { id: 'same', text: 'shared' }];
+  const tree = { text: 'claim [^fabc] and [^ives]', children: [{ text: 'deep [^ives] [^same] [^ghost]', children: [] }] };
+  c.carryFootnotes([tree], from, store, mint);
+  assert.equal(JSON.stringify(store), JSON.stringify([{ id: 'ives', text: 'Another Ives' }, { id: 'same', text: 'shared' },
+    { id: 'fabc', text: 'Smith 2020, p. 4' }, { id: 'M1', text: 'Ives 2019' }]),
+    'a missing id joins with its text, a clash re-mints once, a matching note and an unreferenced one add nothing');
+  assert.equal(tree.text, 'claim [^fabc] and [^M1]', 'the clashing marker follows its new id');
+  assert.equal(tree.children[0].text, 'deep [^M1] [^same] [^ghost]', 'at every depth; an id the source never held is left alone');
+  const again = { text: 'x [^fabc]' };
+  c.carryFootnotes([again], from, store, mint);
+  assert.equal(store.length, 4, 'carrying the same note twice into the same store adds nothing');
+  // Both doors call it, with the store the points left.
+  assert.match(fnBody(_src, 'appendOpmlSubtrees'), /srcFootnotes = \(parsed && parsed\.footnotes\) \|\| \[\];[^]*carryFootnotes\(clones, srcFootnotes, root\.footnotes, fnId\);/,
+    'Import points carries the file head store');
+  assert.match(fnBody(_src, 'pasteFromNodeClipboard'), /if \(nodeClipboard\.footnotes !== root\.footnotes\) \{[^}]*carryFootnotes\(newNodes, nodeClipboard\.footnotes, root\.footnotes, fnId\);/,
+    'a paste from another document carries the copied store');
+  for (const f of ['copySelection', 'cutSelection'])
+    assert.match(fnBody(_src, f), /nodeClipboard = \{ nodes: [^\n]*, footnotes: root\.footnotes \};/, `${f} holds the store`);
 });
 
 test('Phase A renumberFnMarkers: [^id] -> [^number] via the order map; unknown ids untouched', () => {
@@ -21123,7 +21242,7 @@ test('#1585 census: every clipboard write goes through writeClipboard, and every
 // refused write said out loud with the two ways back.
 test('#1585 cut holds the points before it removes them, and a refused write says how to get them back', () => {
   const cut = fnBody(_src, 'cutSelection');
-  const held = nonEmptyIdx(cut, 'nodeClipboard = { nodes: tops.map(n => structuredClone(n)), text };');
+  const held = nonEmptyIdx(cut, 'nodeClipboard = { nodes: tops.map(n => structuredClone(n)), text, footnotes: root.footnotes };');
   const wrote = nonEmptyIdx(cut, 'writeClipboard(text)');
   const removed = nonEmptyIdx(cut, "deleteSelected('Cut')");
   assert.ok(held < removed, 'the in-app copy exists before a single point is removed');
@@ -21137,7 +21256,7 @@ test('#1585 cut holds the points before it removes them, and a refused write say
   for (const [fn, write] of [['copySelection', 'copyTextToClipboard(text, '], ['cutSelection', 'writeClipboard(text)']]) {
     const body = fnBody(_src, fn);
     const made = nonEmptyIdx(body, 'const text = serializeNodesToText(tops);');
-    assert.ok(made < nonEmptyIdx(body, 'nodeClipboard = { nodes: tops.map(n => structuredClone(n)), text };'), `${fn}: holds the text it made`);
+    assert.ok(made < nonEmptyIdx(body, 'nodeClipboard = { nodes: tops.map(n => structuredClone(n)), text, footnotes: root.footnotes };'), `${fn}: holds the text it made`);
     assert.ok(made < nonEmptyIdx(body, write), `${fn}: and writes that same text`);
     assert.equal(body.split('serializeNodesToText(').length, 2, `${fn}: the text is made once, so what is held and what is written cannot differ`);
   }
@@ -21871,7 +21990,7 @@ test('fnBody stops at its own closing brace: no body swallows a top-level functi
   // …and the specific shape that caused it, kept as a named case so the fix is legible. fnBody
   // returns the BLOCK (from the opening brace), so the whole of this one-liner is 56 characters.
   const one = fnBody(_src, 'isRemoteUrl');
-  assert.equal(one, "{ return /^https?:\\/\\//i.test(String(u || '').trim()); }",
+  assert.equal(one, "{ return /^(?:[\\/\\\\]{2}|(?!(?:data|blob|file):)[a-z][a-z0-9+.-]+:|file:(?![\\/\\\\]{3}[^\\/\\\\]|[\\/\\\\]?[^\\/\\\\]))/i.test(String(u || '').replace(/[\\u0000-\\u0020]+/g, '')); }",
     'a one-line function opening with a regex must come back as exactly its own block');
 });
 
@@ -23970,6 +24089,51 @@ test('reopenWorkspaceDoc marks a kept, newer local copy dirty, after the anchor 
   assert.ok(keep !== -1 && keep < fn.indexOf('} else {', keep), 'the keep-local branch decides whether the file lacks the local copy');
   assert.ok(anchor !== -1 && mark > anchor, 'markDirty only after the external-change anchor exists, so the write it schedules is checked against it');
   assert.ok(!_src.includes('so the next edit reconverges the two'), 'the boot comment no longer promises an edit will do it');
+});
+
+// ── #1785 / #1786: reopening a folder doc must not invent a divergence nor drop the live copy ───
+// The slot stamps the mtime from BEFORE the folder write it triggers, so after any edit the file
+// reads newer at boot; every reload then stashed the slot over the rolling restore point and said
+// "updated elsewhere". And a reconnect after lost access compared against that slot, frozen once a
+// doc passes the localStorage ceiling, so edits made while the folder was unreachable were dropped.
+test('#1785 bootCopyDiverged: a newer mtime over the same content is not a divergence', () => {
+  const r = c.mkRoot(); r.docId = 'd1'; r.children.push(c.mkNode('v1'));
+  const same = c.toOpml(r);
+  const base = { knownFileMod: 500, localId: 'd1', fileId: 'd1', localOpml: same, fileOpml: same };
+  assert.equal(c.bootCopyDiverged(base), false, 'the file holds what this browser holds: nothing to stash, nothing to say');
+  r.children[0].text = 'v1 edited elsewhere';
+  assert.equal(c.bootCopyDiverged({ ...base, fileOpml: c.toOpml(r) }), true, 'different content of the same document diverged');
+  assert.equal(c.bootCopyDiverged({ ...base, fileOpml: c.toOpml(r), fileId: 'd2' }), false, 'a different document is otherDocumentLoses, not this');
+  assert.equal(c.bootCopyDiverged({ ...base, fileOpml: c.toOpml(r), knownFileMod: 0 }), false, 'no recorded mtime keeps the legacy path');
+  assert.equal(c.bootCopyDiverged({ ...base, fileOpml: c.toOpml(r), localId: null }), false);
+});
+
+test('#1786 reopenKnownFileMod: a reconnect compares against the anchor lost access left, not a frozen slot', () => {
+  const lost = { name: 'a.opml', docId: 'd1', mod: 900 };
+  assert.equal(c.reopenKnownFileMod({ lost, name: 'a.opml', docId: 'd1', slotMod: 400 }), 900);
+  assert.equal(c.reopenKnownFileMod({ lost, name: 'b.opml', docId: 'd1', slotMod: 400 }), 400, 'another file: the slot');
+  assert.equal(c.reopenKnownFileMod({ lost, name: 'a.opml', docId: 'd2', slotMod: 400 }), 400, 'another document on screen: the slot');
+  assert.equal(c.reopenKnownFileMod({ lost: { ...lost, mod: 0 }, name: 'a.opml', docId: 'd1', slotMod: 400 }), 400);
+  assert.equal(c.reopenKnownFileMod({ lost: { ...lost, docId: null }, name: 'a.opml', docId: null, slotMod: 400 }), 400);
+  assert.equal(c.reopenKnownFileMod({ lost: null, name: 'a.opml', docId: 'd1', slotMod: 400 }), 400, 'a cold boot: the slot');
+});
+
+test('#1785 #1786 the reopen wiring: lost anchor kept, live copy stashed, first-run capture gated (src pins)', () => {
+  const dg = fnBody(_src, 'degradeWorkspace');
+  const keep = dg.indexOf('_wsLostAnchor = { name: fileName, docId: root && root.docId, mod: _wsKnownModified }');
+  assert.ok(keep !== -1 && keep < dg.indexOf('stopWorkspaceWatch()'), 'the anchor is kept before stopWorkspaceWatch zeroes it');
+  const fn = fnBody(_src, 'reopenWorkspaceDoc');
+  assert.ok(fn.includes('const lost = _wsLostAnchor; _wsLostAnchor = null;'), 'read once, so a later reopen falls back to the slot');
+  assert.ok(fn.includes('const knownFileMod = reopenKnownFileMod({ lost, name, docId: root && root.docId, slotMod: lastAutosaveFileModified() });'));
+  const cap = fn.indexOf('const livePayload = capturePayloadOf(root);');
+  const dec = fn.indexOf('const sameDocDiverged = bootCopyDiverged({');
+  const adopt = fn.indexOf('adoptDoc(fileRoot', dec);
+  assert.ok(cap !== -1 && dec !== -1 && cap < adopt && dec < adopt, 'captured and compared before adoptDoc replaces root');
+  assert.ok(fn.includes('await stashPayloadAsPrev(livePayload || localPayload, localId);'), 'the losing copy is the one in memory');
+  const rs = fnBody(_src, 'reopenStoredWorkspace');
+  assert.ok(rs.includes('const firstRunTyped = !_restoredFromAutosave && !docIsBlank(root) ? capturePayloadOf(root) : null;'),
+    'a returning user\'s restored document is not "text you just started"');
+  assert.ok(rs.includes('if (firstRunTyped && typedId !== root.docId) {'), 'nor is a copy of the folder doc itself');
 });
 
 // ── data-safety: switching/creating a folder doc must PERSIST the outgoing one first ──
@@ -30846,6 +31010,8 @@ test('#465 URL-append wiring: hosted-only, param-stripped, plain-text, top-level
   assert.ok(/location\.protocol === 'file:' \|\| !window\.isSecureContext/.test(fn), 'inert on file:// and non-secure (PWA-exception rule)');
   assert.ok(/history\.replaceState/.test(fn) && /searchParams\.delete/.test(fn), 'strips the param so a reload never re-appends');
   assert.ok(/appendTextToInbox\(text\)/.test(fn), 'routes through the shared inbox-append helper');
+  assert.ok(between(fn, 'if (!full) return;', 'appendTextToInbox(text)').includes('if (_welcomeOpen) closeIo();'),
+    '#1791: a capture closes the first-run Welcome chooser BEFORE it appends, or the #1192 gate never saves it');
   assert.ok(/top level/.test(fn), '#559: no inbox → the toast names the top-level fallback (the capture still lands)');
   // it is called in the boot sequence after render(), and the manifest advertises share_target
   // ...chained on the OPFS boot reconcile, which can swap in the durable copy and erased an earlier append
@@ -32596,6 +32762,24 @@ test('#1597 the mutation verdicts are proved on the current Node, and proved bef
     'every real run must pass the self-test before it judges a single mutant');
 });
 
+// #1801: the registry held 23 suite:"browser" mutants and the tool judged every mutant with
+// tests/test.mjs, so CI skipped them all and `--only <browser-id>` read SURVIVED by construction. A
+// census: every suite the registry uses must map to a suite FILE in the tool, the judge must run that
+// file, and some CI job must run the tool for that suite (browser with the no-skip fence on).
+test('#1801 every mutant suite in the registry is run by CI, against its own suite file', () => {
+  const tool = readFileSync(new URL('../tools/mutation-check.mjs', import.meta.url), 'utf8');
+  const SUITES = new Function(`return ${/\nconst SUITES = (\{[^}]*\});\n/.exec(tool)[1]}`)();
+  assert.deepEqual(SUITES, { unit: 'tests/test.mjs', browser: 'tests/browser.mjs' });
+  const used = nonEmpty([...new Set(_mutants.map(m => m.suite))], 'suites the registry uses');
+  assert.deepEqual(used.filter(s => !SUITES[s]), [], 'a mutant names a suite the tool cannot run');
+  assert.match(tool, /results\.push\(judge\(m, \{ root: ROOT, suite: SUITES\[m\.suite\],/,
+    'the judge must run the mutant\'s OWN suite file, or --only on a browser id runs the wrong file');
+  const runs = { unit: /\n {6}- run: node tools\/mutation-check\.mjs\n/,
+    browser: /\n {6}- run: node tools\/mutation-check\.mjs --suite browser\n {8}env:\n {10}POINTLINER_REQUIRE_BROWSER: '1'\n/ };
+  assert.deepEqual(used.filter(s => !(runs[s] && runs[s].test(_wfTests))), [],
+    'every suite in the registry needs a CI job that runs it, or its mutants are proved once and never again');
+});
+
 // ── the undefined-name gate (tools/check-undefined-names.mjs) ────────────────────────────────────
 // The lint itself needs ESLint, which CI installs for its own job. What can be proved offline, here,
 // is everything the gate's verdict depends on besides ESLint: that it reads the RIGHT code at the
@@ -32849,6 +33033,46 @@ test('commit hygiene: the workflow reads COMMITS whole, and the BODY narrowly', 
   assert.match(_wfHygiene, /\^\[ \\\\t>\]\*\(\?:/,
     'and anchor the trailer to line start, or a body that DISCUSSES the rule fails again');
   assert.match(_wfHygiene, /CLAUDE\.md/, "the failure message names the rule's home");
+});
+
+
+// #1799: the conformance verdict was `/(✅|N\/?-?A)/i`, the letters "na" anywhere on a line, so a
+// statement marking all five principles ❌ passed on "signal", "internal", "name", "final". The fix is
+// one function, copied verbatim into the CI job and the PreToolUse hook. Parsed out of BOTH files, held
+// equal (the copies drifting is how one door gets fixed and the other not), and run on real bodies.
+const _hookConformance = readFileSync(new URL('../.claude/hooks/check-pr-conformance.mjs', import.meta.url), 'utf8');
+function conformanceVerdictsFrom(src) {
+  const text = between(src, '// CONFORMANCE_VERDICTS {', '// } CONFORMANCE_VERDICTS')
+    .split('\n').map(l => l.trim()).join('\n');
+  return { text, fn: new Function(`${text}\nreturn conformanceVerdicts;`)() };
+}
+test('#1799 the conformance verdict is one function in both doors, and it rejects ❌', () => {
+  const wf = conformanceVerdictsFrom(_wfHygiene), hook = conformanceVerdictsFrom(_hookConformance);
+  assert.equal(hook.text, wf.text, 'the CI job and the hook must judge a statement with the same code');
+  for (const { fn } of [wf, hook]) {
+    // The review's repro, verbatim: every principle admitted failed. It used to pass.
+    const allFailed = 'UX Conformance\nP1 ❌ breaks Enter (signal)\nP2 ❌ no front door (internal)\n' +
+      'P3 ❌ no aria name\nP4 ❌ silent (canal)\nP5 ❌ new syntax (final)';
+    assert.deepEqual(fn(allFailed), { failed: ['P1', 'P2', 'P3', 'P4', 'P5'], missing: [] });
+    // Words that contain "na" are not a verdict.
+    assert.deepEqual(fn('P1 signal\nP2 internal\nP3 an accessible name\nP4 canal\nP5 final').missing,
+      ['P1', 'P2', 'P3', 'P4', 'P5']);
+    // The template's own ✅ lines inside a fence prove nothing.
+    assert.deepEqual(fn('```\nP1 ✅ a\nP2 ✅ b\nP3 ✅ c\nP4 ✅ d\nP5 ✅ e\n```').missing, ['P1', 'P2', 'P3', 'P4', 'P5']);
+    // One ❌ on a one-line statement fails that principle and only that one.
+    assert.deepEqual(fn('P1 ✅ a P2 ✅ b P3 ❌ c P4 ✅ d P5 ✅ e'), { failed: ['P3'], missing: [] });
+    // The negative: real filled statements still pass, in the template's shape and the DoD's.
+    const template = '- **P1 Predictable** — ✅ Enter unchanged\n- **P2 Discoverable** — N/A: no new capability\n' +
+      '- **P3 Reachable** — ✅ named\n- **P4 Responsive** — N/A — copy only\n- **P5 Coherent** — ✅ no new syntax · (n/a)';
+    assert.deepEqual(fn(template), { failed: [], missing: [] });
+    assert.deepEqual(fn('P1 ✅ a   P2 N/A, b   P3 (N/A) c   P4 ✅ d   P5 ✅ e'), { failed: [], missing: [] });
+  }
+  // And each door CALLS it and acts on both answers (a tested function nobody calls proves nothing).
+  for (const src of [_wfHygiene, _hookConformance]) {
+    assert.match(src, /const \{ failed, missing \} = conformanceVerdicts\(body\);/);
+    assert.match(src, /if \(failed\.length\)/);
+    assert.doesNotMatch(src, /N\\\/\?-\?A/, 'the old substring verdict is gone');
+  }
 });
 
 // ── #1115: an estimate number a client can read ──
@@ -34486,7 +34710,7 @@ test('#845 item 1 — every boot losing-copy path flashes, honestly, whether or 
   // sameDocDiverged: the old code gated the whole hint on stash success — silence exactly when storage is full
   assert.ok(!fn.includes('sameDocDiverged && stashPayloadAsPrev'), 'the success-gated hint must be gone');
   // (the stash is awaited since #846 made stashPayloadAsPrev async under the prev-store lock)
-  assert.match(fn, /if \(sameDocDiverged\) \{\s*\n\s*const stashed = await stashPayloadAsPrev\(localPayload, localId\);/, 'sameDocDiverged must stash then branch the flash');
+  assert.match(fn, /if \(sameDocDiverged\) \{\s*\n\s*const stashed = await stashPayloadAsPrev\(livePayload \|\| localPayload, localId\);/, 'sameDocDiverged must stash then branch the flash');
   // three honest failure variants (sameDocDiverged, identity-unknown, provably-different)
   const failures = fn.split('could not be kept as a restore point; storage may be full.').length - 1;
   assert.equal(failures, 3, 'all three losing-copy paths must name a failed stash');
