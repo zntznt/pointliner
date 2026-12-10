@@ -628,6 +628,64 @@ test('#1240 the view parent keeps its doors when its row is not on screen', { sk
   assert.ok(acted === false, 'prose left no bar behind to click');
 });
 
+// #1797: the spreadsheet user's first list is "Rent 1200 / Food 300 / Bus pass 60", plain numbers at
+// the end of plain lines. No property, so no shape, so no door, and a hand-typed {= sum(cost)} said
+// "check the property name" without ever naming the property. Drives the door end to end: it
+// appears, it asks for the column name, one click converts every line and totals them, and ONE undo
+// puts the plain lines back.
+test('#1797 a list of label-number lines earns a + Total that names the column and totals it', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const doc = body => `<?xml version="1.0" encoding="UTF-8"?><opml version="2.0">` +
+    `<head><title>Notes</title></head><body>${body}</body></opml>`;
+  const budget = head => doc(`<outline text="${head}"><outline text="Rent 1200"/><outline text="Food 300"/><outline text="Bus pass 60"/></outline>`);
+  const doors = () => pg.evaluate(() => [...document.querySelectorAll('.node-row .addrow-affordance')].map(e => e.textContent.trim()));
+  await pg.evaluate(x => { adoptDoc(fromOpml(x)); focusedId = null; render(); }, budget('Budget'));
+  assert.deepEqual(await doors(), ['+ Total'], 'a plain-bullet list of label-number lines earns exactly one door');
+
+  await pg.click('.node-row .addrow-affordance');
+  await pg.waitForSelector('#io-fld-key');
+  assert.equal(await pg.inputValue('#io-fld-key'), 'amount', 'the column name defaults to amount');
+  await pg.fill('#io-fld-key', 'cost');
+  await pg.press('#io-fld-key', 'Enter');
+  await pg.waitForTimeout(200);
+  const done = await pg.evaluate(() => {
+    const b = root.children[0];
+    return {
+      props: b.children.map(c => (c.props || []).map(p => p.key + '=' + p.val).join()),
+      raw: b.children.some(c => /\{prop/.test(c.text)),
+      expr: (b.math || []).map(m => m.expr),
+      shown: document.querySelector('.node-row .math-result')?.textContent,
+    };
+  });
+  assert.deepEqual(done.props, ['cost=1200', 'cost=300', 'cost=60'], 'every line now carries its number as cost');
+  assert.equal(done.raw, false, 'the {prop} shorthand promoted, no raw braces left in the text');
+  assert.deepEqual(done.expr, ['sum(cost)'], 'the parent totals the new column');
+  assert.match(done.shown || '', /1,?560/, 'and shows the total');
+
+  await pg.evaluate(() => undo());
+  const back = await pg.evaluate(() => root.children[0].children.map(c => c.text).concat(root.children[0].text));
+  assert.deepEqual(back, ['Rent 1200', 'Food 300', 'Bus pass 60', 'Budget'], 'one undo restores the plain lines');
+
+  // The empty-rollup tip on the same list names the door, not "check the property name".
+  await pg.evaluate(x => { adoptDoc(fromOpml(x)); promoteLoadedShorthand(root); focusedId = null; render(); }, budget('Budget {= sum(cost)}'));
+  const tip = await pg.evaluate(() => document.querySelector('.math-empty')?.getAttribute('title') || '');
+  assert.match(tip, /\+ Total/, 'the tip points at the door: ' + tip);
+  // Submitting over an existing empty sum(cost) adopts it, so the column fills the pill already there.
+  await pg.click('.node-row .addrow-affordance');
+  await pg.waitForSelector('#io-fld-key');
+  assert.equal(await pg.inputValue('#io-fld-key'), 'cost', 'the default is the column the empty pill asks for');
+  await pg.press('#io-fld-key', 'Enter');
+  await pg.waitForTimeout(200);
+  assert.deepEqual(await pg.evaluate(() => root.children[0].math.map(m => m.expr)), ['sum(cost)'], 'no second sum pill');
+
+  // Elsewhere the tip names the property door.
+  await pg.evaluate(x => { adoptDoc(fromOpml(x)); promoteLoadedShorthand(root); focusedId = null; render(); },
+    doc(`<outline text="Budget {= sum(cost)}"><outline text="Rent"/><outline text="Food"/></outline>`));
+  const tip2 = await pg.evaluate(() => document.querySelector('.math-empty')?.getAttribute('title') || '');
+  assert.match(tip2, /\{prop cost: /, 'the generic tip shows how to give a point a cost: ' + tip2);
+  assert.deepEqual(pageErrors, []);
+});
+
 // #1438 / UXP-329 — the KEYBOARD route to "add a row like these".
 //
 // The "+ Add" door was mouse-only: every affordance is tabindex="-1" with no keydown path, and

@@ -1970,7 +1970,7 @@ test('#1658 doorWritesShow: the document root is never written by a door', () =>
   assert.match(fnBody(_src, 'renderViewDoors'), /maybeAddRowAffordance\(host, bar, \{ noWrite: !doorWritesShow\(host\) \}\)/);
   const aff = fnBody(_src, 'maybeAddRowAffordance');
   assert.match(aff, /const writes = fn => opts\.noWrite \? \(\) => flashHint\('The top of a document/, 'a refusal says why (P4)');
-  assert.equal((aff.match(/', writes\(\(\) =>/g) || []).length, 3, '+ Total, + Check and + Variance all go through writes()');
+  assert.equal((aff.match(/', writes\(\(\) =>/g) || []).length, 4, 'both + Total doors, + Check and + Variance all go through writes()');
   assert.ok(!/mkAff\('\+ Add'[^\n]*writes\(/.test(aff), '+ Add still adds at the top level');
 });
 
@@ -2009,6 +2009,42 @@ test('#1658 inferRowShape: a sparse number column is still a column', () => {
   // + Variance pairs columns that live on the SAME rows; two sparse columns that never meet would
   // write a meaningless sum(hours) - sum(parts).
   assert.match(fnBody(_src, 'maybeAddRowAffordance'), /numKeys\.length === 2 && !shape\.props\.some\(p => p\.sparse\)/);
+});
+
+// #1797: "Rent 1200 / Food 300 / Bus pass 60" is the spreadsheet user's first list. No property, so
+// inferRowShape sees nothing and no door appeared. bareNumberRows reads the plain numbers as a column
+// candidate; totalBareRows is the door's one write.
+test('#1797 bareNumberRows / totalBareRows: a list of label-number lines becomes a totalled column', () => {
+  const row = (text, props = []) => ({ id: 'x', text, props, children: [] });
+  const budget = () => ({ id: 'b', text: 'Budget', props: [], math: [], children: [row('Rent 1200'), row('Food: 300'), row('Bus pass $60'), row('')] });
+  const b = budget();
+  assert.equal(JSON.stringify(nonEmpty(c.bareNumberRows(b.children), 'bare rows').map(r => [r.label, r.num])),
+    JSON.stringify([['Rent', '1200'], ['Food', '300'], ['Bus pass', '$60']]), 'label then number; a trailing colon and a blank row drop out');
+  assert.equal(c.bareNumberRows([row('Rent 1200')]), null, 'one line is not a column');
+  assert.equal(c.bareNumberRows([row('Rent 1200'), row('Food is cheap')]), null, 'every line must end in a number');
+  assert.equal(c.bareNumberRows([row('Rent 1200'), row('Food 300', [{ key: 'cost', val: '300' }])]), null,
+    'a half-converted list belongs to the shape doors');
+  assert.equal(c.bareNumberRows([row('1200'), row('300')]), null, 'a number with no label is not a labelled line');
+  assert.equal(c.bareTotalKey(b), 'amount', 'the default column name');
+  assert.equal(c.bareTotalKey({ math: [{ expr: 'sum(cost)' }] }), 'cost', 'an existing empty sum names the column');
+
+  assert.equal(c.totalBareRows(b, 'two words'), false, 'a key that cannot be a property is refused');
+  assert.equal(b.children[0].text, 'Rent 1200', 'and nothing was written');
+  assert.equal(c.totalBareRows(b, 'cost'), true);
+  assert.equal(JSON.stringify(b.children.map(r => r.text)), JSON.stringify(['Rent {prop cost: 1200}', 'Food {prop cost: 300}', 'Bus pass {prop cost: $60}', '']));
+  assert.equal(b.text, 'Budget {= sum(cost)}');
+  const s = budget(); s.math = [{ key: 'k', expr: 'sum( cost )' }];
+  c.totalBareRows(s, 'cost');
+  assert.equal(s.text, 'Budget', 'a parent that already sums the column gains no second pill');
+
+  // CALL SITES: the door gates on the core and writes through it in one undo step, and the empty
+  // rollup tip names the door for this list and the property form everywhere else.
+  const aff = fnBody(_src, 'maybeAddRowAffordance');
+  assert.match(aff, /const bare = bareNumberRows\(node\.children\);\n\s*if \(!isHeading && !bare && /);
+  assert.match(aff, /pushUndo\(\);[^\n]*\n\s*if \(!totalBareRows\(node, key\)\) return;\n\s*promoteLoadedShorthand\(node\);/);
+  const pill = fnBody(_src, 'renderMathPill');
+  assert.match(pill, /: bareNumberRows\(cookieNode && cookieNode\.children\)\n\s*\? `The points below end in plain numbers[^`]*Click \+ Total/);
+  assert.match(pill, /Give each point below a \$\{emptyProp\}, like \{prop \$\{emptyProp\}: 1200\}/);
 });
 
 test('#1240 phase 4 wiring: the view bar is rendered, refreshed, and reuses the row builders', () => {
@@ -2401,7 +2437,7 @@ test('#1330 row-affordance doors fire on a plain-bullet parent with a number col
   const aff = fnBody(_src, 'maybeAddRowAffordance');
   assert.ok(aff.includes('const isHeading = /^h[1-6]$/.test(deriveTypeFromText(node.text)'), 'heading is a FLAG now, not a hard gate');
   assert.ok(!aff.includes("if (!/^h[1-6]$/.test(deriveTypeFromText(node.text) || '')) return"), 'the heading-only early return is gone (the panel #7 blocker)');
-  assert.ok(aff.includes('if (!isHeading && !numKeys.length) return'), 'a non-heading earns a door only when there is a number column to total');
+  assert.ok(aff.includes('if (!isHeading && !numKeys.length && (template || shape)) return'), 'a non-heading earns a door only when there is a number column to total (or #1797 plain numbers to name)');
   assert.ok(aff.includes("!node.children.some(c => (c.props || []).length || (c.math || []).length)"), 'a prose/tag outline (no props/math on children) bails cheaply — no door spam');
 });
 
