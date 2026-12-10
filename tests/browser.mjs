@@ -11091,6 +11091,27 @@ test('Open selects the correct document and Save target after success or failure
   }
 });
 
+// #1889: fromOpml stopped searching the whole tree for <parsererror> and looks where the engine puts
+// it. Where that is was measured in Chromium, so it is checked here, in Chromium, for every shape:
+// nothing parsed (html > body > error), an error mid-file (the root's first child), and a valid file
+// whose attributes, read once into a Map, must all still arrive.
+test('#1889 fromOpml rejects every malformed shape and still reads a valid file whole', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const out = await pg.evaluate(() => {
+    const bad = ['', 'not xml', '<opml><body>', '<opml><body><outline text="a"></body></opml>', '<opml/>trailing'];
+    const threw = bad.map(x => { try { fromOpml(x); return false; } catch (e) { return e.message; } });
+    const r = fromOpml('<opml version="2.0"><head><title>T</title></head><body>' +
+      '<outline text="- [x] done" _id="a1" _note="n" _collapsed="true" _dice=\'[{"key":"k","expr":"2d6"}]\' _future="v">' +
+      '<outline text="child"/></outline></body></opml>');
+    const n = r.children[0];
+    return { threw, n: { id: n.id, text: n.text, note: n.note, type: n.type, checked: n.checked, collapsed: n.collapsed,
+      dice: n.dice, math: n.math, xattrs: n.xattrs, kids: n.children.map(c => c.text) } };
+  });
+  assert.deepEqual(out.threw, Array(5).fill('Invalid OPML'));
+  assert.deepEqual(out.n, { id: 'a1', text: '- [x] done', note: 'n', type: 'todo', checked: true, collapsed: true,
+    dice: [{ key: 'k', expr: '2d6' }], math: [], xattrs: { _future: 'v' }, kids: ['child'] });
+});
+
 // #1592: the toolbar chooser's drag dropped a row BEFORE its target and then corrected for the
 // removal anyway, so a drop on the next row down did nothing and no row could reach the last slot.
 // Driven with the real pointer through the grip, because the drop resolves its target from the
