@@ -5944,10 +5944,73 @@ test('lazy render context: seeded mixed lines conservatively retain expression s
 test('lazy render context: row setup gates positional maps and grammar through the tested core', () => {
   const body = fnBody(_src, 'renderContentHTML');
   assert.match(body, /const needsScope = needsScopedRenderContext\(node\.text\);/);
-  assert.match(body, /globalVarMap\s*= collectVars\(\);/, 'retain the document-wide snapshot used outside row rendering');
-  assert.match(body, /globalRuleMap\s*= needsScope \? collectRules\(\) : null;/, 'plain rows must clear stale rules');
-  assert.match(body, /renderVarMap\s*= needsScope \? varMapAt\(node\) : globalVarMap;/);
-  assert.match(body, /renderPosVarMap\s*= needsScope \? renderPosVarMaps\(node\) : null;/);
+  assert.match(body, /const docVars = collectVars\(\);/, 'retain the document-wide snapshot used outside row rendering');
+  assert.match(body, /html = withRenderContext\(node, \{\s*docVars,/, 'the row hands the snapshot to the one context owner (#1832)');
+  assert.match(body, /rules:\s*needsScope \? collectRules\(\) : null,/, 'plain rows must clear stale rules');
+  assert.match(body, /vars:\s*needsScope \? varMapAt\(node\) : docVars,/);
+  assert.match(body, /posVars: needsScope \? renderPosVarMaps\(node\) : null,/);
+});
+
+// #1832: the per-point render globals had four hand-written set/clear copies, and they drifted. A
+// base cell (mtInline) set renderVarMap to the base point's scope and left it there, never set
+// renderPosVarMap, and nulled the sidecar lists of any render it ran inside. One helper now sets
+// and puts back the whole set; these drive it through every route that renders a point's pills.
+const RENDER_CTX_NAMES = ['diceRenderList', 'markovRenderList', 'mathRenderList', 'estRenderList',
+  'varRenderList', 'grammarRenderList', 'seqRenderList', 'queryRenderList', 'cookieNode',
+  'renderVarMap', 'renderPosVarMap'];
+function renderCtxRoot(fn) {
+  const pt = { id: 'p1', text: 'Rate {rate := 3} then [[math:m1]]', children: [], props: [],
+    vars: [], math: [{ key: 'm1', expr: 'rate', result: '3' }] };
+  c._context.__ctxRoot = { id: 'r', text: '', children: [pt], props: [] };
+  vm.runInContext('root = __ctxRoot; resetDocCaches();', c._context);
+  try { return fn(pt); }
+  finally {
+    vm.runInContext(RENDER_CTX_NAMES.map(n => `${n} = null;`).join(' ') +
+      ' root = mkRoot(); resetDocCaches(); renderVarMap = globalVarMap;', c._context);
+  }
+}
+const ctxSnap = () => vm.runInContext(`[${RENDER_CTX_NAMES.join(',')}]`, c._context);
+test('#1832 render context: a base cell inside a render puts back every global it set', () => {
+  renderCtxRoot(pt => {
+    // stand-in for an outer row render in progress: every name holds a distinct sentinel
+    vm.runInContext(RENDER_CTX_NAMES.map((n, i) => `${n} = { __sentinel: ${i} };`).join(' '), c._context);
+    const before = ctxSnap();
+    c._context.__ctxPt = pt;
+    vm.runInContext('mtInline(__ctxPt, "cell")', c._context);
+    const after = ctxSnap();
+    RENDER_CTX_NAMES.forEach((n, i) => assert.strictEqual(after[i], before[i], `${n} leaked out of a base cell`));
+  });
+});
+test('#1832 render context: outside a render, renderVarMap is the document map again', () => {
+  renderCtxRoot(pt => {
+    c._context.__ctxPt = pt;
+    for (const call of ['renderContentHTML(__ctxPt)', 'mtInline(__ctxPt, "cell")', 'renderNodeInline(__ctxPt)']) {
+      vm.runInContext(call, c._context);
+      const [vm_, gm, pos, ck, dice] = vm.runInContext('[renderVarMap, globalVarMap, renderPosVarMap, cookieNode, diceRenderList]', c._context);
+      assert.strictEqual(vm_, gm, `${call} left renderVarMap on the point's positional scope`);
+      assert.equal(pos, null, `${call} left renderPosVarMap set`);
+      assert.equal(ck, null, `${call} left cookieNode set`);
+      assert.equal(dice, null, `${call} left a sidecar list set`);
+    }
+  });
+});
+test('#1832 render context: a preview with no host point renders, and leaves no host behind', () => {
+  // openMathDialog's preview runs with node = null for a brand-new pill; a throw here blanked it.
+  renderCtxRoot(() => {
+    assert.equal(vm.runInContext('withRenderContext(null, { vars: { a: 2 } }, () => [cookieNode, mathRenderList, renderVarMap.a].join("|"))', c._context), '||2');
+    assert.equal(vm.runInContext('cookieNode === null && renderVarMap === globalVarMap', c._context), true);
+  });
+});
+test('#1832 census: only withRenderContext assigns the per-point render globals', () => {
+  const code = _src.split('\n').filter(l => !/^\s*(?:\/\/|\/\*|\*)/.test(l)).map(l => l.replace(/\s\/\/\s.*$/, '')).join('\n');
+  const assigns = (s, n) => (s.match(new RegExp('(?<!let\\s+)\\b' + n + '\\s*=(?!=)', 'g')) || []).length;
+  const owner = fnBody(_src, 'withRenderContext');
+  const hostScope = fnBody(_src, 'withHostScope');   // cookieNode only: the {roll:} host, not a render
+  for (const n of nonEmpty(RENDER_CTX_NAMES, 'render context names')) {
+    const inOwner = assigns(owner, n) + (n === 'cookieNode' ? assigns(hostScope, n) : 0);
+    assert.ok(assigns(owner, n) >= 1, `withRenderContext no longer sets ${n}`);
+    assert.equal(assigns(code, n), inOwner, `${n} is assigned outside withRenderContext: route that site through it`);
+  }
 });
 
 test('renderPosVarMaps — intra-point positional: a ref reads the nearest declaration ABOVE its token (#767)', () => {
@@ -12669,9 +12732,9 @@ test('§5 spine wiring: index generation + own-doc liveness + refresh-on-save (s
     'wsDocVars must memo on workspaceIndex.gen and route the live doc to collectVars()');
   // foreign render context: renderNodeInline sets the foreign var scope + doc id, restores both
   const rni = fnBody(_src, 'renderNodeInline');
-  assert.ok(rni.includes('renderVarMap = wsDocVars(docId)') && rni.includes('renderPosVarMap = null'),
+  assert.ok(rni.includes('{ vars: wsDocVars(docId), posVars: null }') && rni.includes('withRenderContext(node, ctx,'),
     'the foreign branch must scope vars to the target doc');
-  assert.ok(rni.includes('_inlineDocId = saved.inlineDoc'), 'the foreign doc context must restore in finally');
+  assert.ok(/finally \{\s*_inlineDocId = savedDoc;/.test(rni), 'the foreign doc context must restore in finally');
 });
 
 test('docGraphModel — documents as nodes, undirected weighted edges, current + missing flags (4b)', () => {
@@ -14071,6 +14134,30 @@ test('doc-cache: every _varsVer-keyed collector caches within a generation and r
     bump();                                          // _varsVer++ — the shared invalidation point
     assert.notStrictEqual(fn(), a, `${name}: a generation bump must invalidate the cache (fresh object)`);
   }
+});
+test('#1866 a new day drops the _varsVer caches, with no edit', () => {
+  const sync = c._context.syncDayRollover;
+  const ver = () => vm.runInContext('_varsVer', c._context);
+  assert.equal(typeof sync, 'function');
+  vm.runInContext('globalThis.__render = render; render = () => {};', c._context);   // the row painter needs a real DOM
+  try {
+    sync(20796);                                     // the first sighting only records the day
+    const v0 = ver(), vars0 = c.collectVars();
+    assert.equal(sync(20796), false, 'the same day is not a change');
+    assert.equal(ver(), v0);
+    assert.strictEqual(c.collectVars(), vars0, 'the caches stay warm within a day');
+    assert.equal(sync(20797), true, 'midnight passed');
+    assert.ok(ver() > v0, '_varsVer moved, so every generation-keyed cache rebuilds');
+    assert.notStrictEqual(c.collectVars(), vars0);
+    assert.equal(sync(20797), false, 'once per day');
+    vm.runInContext("activeContentId = 'n1';", c._context);
+    assert.equal(sync(20798), false, 'not while a point is being edited (a render would commit it)');
+    vm.runInContext('activeContentId = null;', c._context);
+    assert.equal(sync(20798), true, 'the next tick after the edit catches up');
+  } finally { vm.runInContext('render = globalThis.__render;', c._context); }
+  // call sites: the refocus hooks and the 30s poll all ask
+  const hooks = between(_src, '// (2) refocus reload', '// ── #847');
+  assert.equal(hooks.match(/syncDayRollover\(\);/g)?.length, 3, hooks);
 });
 
 // ── SHORTCUTS registry drift guard (UXP-36) ───────────────────────────────────
@@ -18109,6 +18196,43 @@ test('expandAggExpr depth arg: sum(prop, scope) parses; bad scope → literal �
   // an unrecognized scope stays literal, so evalMath (downstream) reports #ERR, not a wrong number
   assert.equal(c.expandAggExpr('sum(cost, nonsense)', cart), 'sum(cost, nonsense)');
 });
+test('#1863 rollups read case-blind like every other function: SUM(cost) is sum(cost)', () => {
+  const cart = c.mkNode('Cart');
+  const a = c.mkNode('a #todo'); a.props.push({ key: 'cost', val: '4' });
+  const b = c.mkNode('b'); const b1 = c.mkNode('b1'); b1.props.push({ key: 'cost', val: 'n/a' });
+  b.children.push(b1); cart.children.push(a, b);
+  for (const [up, low] of [['SUM(cost)', 'sum(cost)'], ['Sum(Cost)', 'sum(cost)'], ['SUM(cost, SUBTREE)', 'sum(cost, subtree)'],
+    ['COUNT("#todo")', 'count("#todo")'], ['AVG(cost)', 'avg(cost)'], ['MAX(cost)', 'max(cost)'], ['WORDS(Children)', 'words(children)'],
+    ['Here("#todo")', 'here("#todo")'], ['SUM("#todo", cost, Document)', 'sum("#todo", cost, document)']])
+    assert.equal(c.expandAggExpr(up, cart), c.expandAggExpr(low, cart), up);
+  assert.equal(c.expandAggExpr('SUM(cost)', cart), '(4)');
+  assert.equal(c.evalMath(c.expandAggExpr('SUM(cost) + MAX(1, 2)', cart), {}), 6);
+  // a quoted query keeps its case; a name that is not a rollup word is left as typed
+  assert.equal(c.foldAggCase('COUNT("Sum #ToDo") > Total'), 'count("Sum #ToDo") > Total');
+  // every sibling that reads the rollup shapes agrees (the Explain door, the empty cue, checks…)
+  const same = (f, up, low) => assert.deepEqual(f(up), f(low), up);
+  same(e => c.isAuditableAgg(e), 'SUM(cost)', 'sum(cost)');
+  same(e => c.auditAgg(cart, e), 'SUM(cost, SUBTREE)', 'sum(cost, subtree)');
+  same(e => c.aggHasSkippedValues(cart, e), 'SUM(cost, SUBTREE)', 'sum(cost, subtree)');
+  same(e => c.checkQuery(e), 'COUNT("#todo") > 0', 'count("#todo") > 0');
+  same(e => c.firstEmptyRollup(e, cart), 'SUM(fee)', 'sum(fee)');
+  same(e => c.depthExtremalProp(e, cart), 'MAX(cost, 2)', 'max(cost, 2)');
+  same(e => c.queryReducerLeaf(e, a), 'COUNT("#x")', 'count("#x")');
+  same(e => c.emptyExtremalProp(e, -Infinity), 'MAX("#x", cost)', 'max("#x", cost)');
+  assert.ok(c.isAuditableAgg('SUM(cost)') && c.firstEmptyRollup('SUM(fee)', cart) === 'fee', 'not vacuously equal');
+  // census: a function that matches a rollup word with a case-sensitive regex must fold first
+  const lines = _src.split('\n'); let fn = ''; const offenders = new Set(), seen = new Set();
+  for (const l of lines) {
+    const d = /^(?:async )?function ([\w$]+)\(/.exec(l); if (d) fn = d[1];
+    if (/^\s*\/\//.test(l)) continue;
+    if (!/\\b\(\?:(?:sum|count|min|avg|words|here)|\\b\((?:sum|count|min|avg)|\\b(?:count|here|words|sum)\\\\?s\*|\$\{fns\}/.test(l)) continue;
+    seen.add(fn);
+    if (!/\/[gs]*i[gs]*\.(?:test|exec)|'g?ig?'\)|\/gi,/.test(l) && !fnBody(_src, fn).includes('foldAggCase(')) offenders.add(fn);
+  }
+  nonEmpty(seen, 'rollup-sniffing functions');
+  assert.ok(seen.has('expandAggExpr') && seen.has('firstEmptyRollup'), [...seen].join(','));
+  assert.deepEqual([...offenders], [], 'fold with foldAggCase or match with the i flag');
+});
 
 test('words() depth: a number picks an exact depth; keywords unchanged (UXP-159)', () => {
   const root = c.mkNode('root has three words');   // 4 words
@@ -18311,6 +18435,12 @@ test('action: formatStatValue — a whole result stays whole, float dust collaps
   assert.equal(c.formatStatValue(4.5), '4.5');
   assert.equal(c.formatStatValue(0.1 + 0.2), '0.3', 'binary float dust collapses');
   assert.equal(c.formatStatValue(-3), '-3');
+});
+test('#1861 formatStatValue keeps every digit of a large count (15 s.f., like formatCellValue)', () => {
+  assert.equal(c.formatStatValue(12345678901), '12345678901', 'gold 12345678900 + 1 is not cut back');
+  assert.equal(c.formatStatValue(123456789012.34), '123456789012.34');
+  assert.equal(c.formatStatValue('7'), '7', 'a string reads as its number');
+  assert.equal(fnBody(_src, 'formatStatValue').includes('formatCellValue('), true, 'one value writer, not a third copy');
 });
 test('action: classifyBraceBody / braceTypeLabel — a valid action body is a recognized live form', () => {
   const rules = host(c.collectRules ? c.collectRules() : {}), vars = {};
@@ -25084,6 +25214,23 @@ test('#1741 roundHalfAway: half away from zero, never a negative zero', () => {
   assert.ok(Object.is(c.evalMath('round(-0.4)'), 0), 'the round() call site uses it');
   assert.ok(Object.is(c.evalMath('roundto(-0.2, 1)'), 0), 'the roundto() call site uses it');
 });
+test('#1868 roundto and a decimals format round a decimal half the same way, up', () => {
+  const m = e => c.evalMath(e, {});
+  // x / step and n * 10^d miss an exact decimal half by one ulp; both snap to 15 s.f. first
+  assert.equal(m('roundto(0.15, 0.1)'), 0.2, 'MROUND(0.15, 0.1) is 0.2');
+  assert.equal(m('roundto(1.005, 0.01)'), 1.01);
+  assert.equal(m('roundto(2.675, 0.01)'), 2.68);
+  assert.equal(m('roundto(-0.15, 0.1)'), -0.2, 'half away from zero on the negative side too');
+  assert.equal(c.snap15(1.4999999999999998), 1.5);
+  assert.equal(c.formatNumDisplay(2.675, { decimals: 2 }), '2.68', 'the shown cent matches roundto(2.675, 0.01)');
+  assert.equal(c.formatNumDisplay(1.005, { decimals: 2 }), '1.01', 'as a spreadsheet shows it');
+  assert.equal(c.formatNumDisplay(-2.675, { decimals: 2 }), '-2.68');
+  assert.equal(c.formatNumDisplay(-0.4, { decimals: 0 }), '0', 'no negative zero');
+  assert.equal(c.formatNumDisplay(-0.004, { decimals: 2, prefix: '$' }), '$0.00');
+  assert.equal(c.formatNumDisplay(1234567.891, { decimals: 2 }), '1,234,567.89', 'ordinary values unchanged');
+  // past 15 digits the snap would cut a digit, so toFixed keeps them
+  assert.equal(c.formatNumDisplay(123456789012.3456, { decimals: 4 }), '123,456,789,012.3456');
+});
 test('#1734 evalMath: a shown result reads back as the number it shows', () => {
   // the display round trip: what formatMathResult writes, evalMath reads to the same 8 significant figures
   for (const v of [1e-11, 3e-11, -1e-7, 0.1 + 0.2, 1 / 3, -0.5, 1234567.89, 123456789012, 1e21, 2.5e-300, 1e300]) {
@@ -26483,6 +26630,72 @@ test('#1794: every accent preset reads at 4.5:1 as text on every surface it sits
   assert.deepEqual(failures, [], 'accent presets below 4.5:1 as text');
 });
 
+// #1817. --muted passed on the page (5.19:1) and the panels, so the AA audit called it done; but the
+// pill's expression echo (`2d6`, `price * qty`) is muted ink on a PILL tint, and the tint pushed it to
+// 4.26:1. The expression is information, not a connective glyph. Measure muted on every surface it is
+// read on, in all four palette homes, so neither a token retune nor a tint change can slip it under.
+test('#1817: --muted reads at 4.5:1 on the page, the panels, every pill tint and the pill hover, in all four homes', () => {
+  const light = _tokens(CSS_TEXT.match(/:root\{([\s\S]*?)\}/)[1]);
+  const withLight = m => new Map([...light, ...m]);
+  const HOMES = {
+    'CSS :root (light)': ['light', light],
+    'CSS dark media block': ['dark', withLight(_tokens(CSS_TEXT.match(/@media\(prefers-color-scheme:dark\)\{:root\{([\s\S]*?)\}\}/)[1]))],
+    'applyTheme light string': ['light', withLight(_tokens(RAW_HTML.match(/:root\{color-scheme:light;([^}]*)\}/)[1]))],
+    'applyTheme dark string': ['dark', withLight(_tokens(RAW_HTML.match(/:root\{color-scheme:dark;([^}]*)\}/)[1]))],
+  };
+  const presets = [...RAW_HTML.match(/const ACCENT_PRESETS = \[([\s\S]*?)\];/)[1]
+    .matchAll(/id: '(\w+)'[^}]*light: '(#[0-9a-f]{6})', dark: '(#[0-9a-f]{6})'/g)].map(m => ({ id: m[1], light: m[2], dark: m[3] }));
+  assert.equal(presets.length, 9, 'expected the nine accent presets');
+  const pills = [...light.keys()].filter(k => k.startsWith('--pill-'));
+  assert.equal(pills.length, 7, 'expected seven pill family hues');
+  const pct = (re, what) => { const m = CSS_TEXT.match(re); assert.ok(m, `${what} not found: re-point this guard`); return m[1] / 100; };
+  const pillMix = pct(/\.est-pill\{\s*padding:[^}]*background:color-mix\(in srgb,var\(--pill\) ([\d.]+)%,var\(--cbg\)\)/, 'the pill family tint');
+  const hoverMix = pct(/\.dice-roll:hover\{[^}]*background:color-mix\(in srgb,var\(--acc\) ([\d.]+)%,var\(--cbg\)\)/, 'the pill hover tint');
+  // the expression echoes really are muted ink: if one moves to another token, measure that instead
+  for (const sel of ['.math-expr', '.est-pill .est-expr', '.dice-rolls'])
+    assert.match(CSS_TEXT, new RegExp('(?:^|\\})' + sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\{color:var\\(--muted\\)|(?:^|\\})' + sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\{[^}]*;color:var\\(--muted\\)', 'm'), `${sel} no longer reads --muted`);
+  const failures = [];
+  let checked = 0;
+  for (const [home, [theme, tok]] of Object.entries(HOMES)) {
+    const t = k => { const v = tok.get(k); assert.ok(v && /^#[0-9a-f]{6}$/i.test(v), `${home}: ${k} missing or not a hex`); return _hex(v); };
+    const muted = t('--muted');
+    const surfaces = [
+      ['--bg', t('--bg')], ['--cbg', t('--cbg')], ['--hbg', t('--hbg')],
+      ...pills.map(k => [k + ' pill', _over(t(k), pillMix, t('--cbg'))]),
+      ...presets.map(p => [`${p.id} pill hover`, _over(_hex(p[theme]), hoverMix, t('--cbg'))]),
+    ];
+    for (const [name, bg] of surfaces) {
+      const r = contrastRatio(muted, bg);
+      checked++;
+      if (r < 4.5) failures.push(`${home} --muted on ${name} = ${r.toFixed(2)}:1`);
+    }
+  }
+  assert.equal(checked, 4 * (3 + 7 + 9), `expected 76 measurements (4 homes x 19 surfaces), made ${checked}`);
+  assert.deepEqual(failures, [], '--muted below 4.5:1 as text');
+});
+
+// #1820. In row mode focus is on <body>, so the row cursor IS the focus indicator, and it was a 1px
+// outline at 20% accent (1.2 to 1.5:1). Selection was a 10% tint alone (1.17:1), and forced colors
+// replaced that tint with nothing, so a bulk delete's targets were invisible in High Contrast. The
+// accent itself clears 4.5:1 on --bg for every preset (#1794), so the cue must BE the accent, solid.
+test('#1820: the row cursor and the selection carry a solid accent cue, and selection survives forced colors', () => {
+  const rule = sel => {
+    const m = CSS_TEXT.match(new RegExp('(?:^|\\})' + sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\{([^}]*)\\}', 'm'));
+    assert.ok(m, `${sel} rule not found: re-point this guard`);
+    return m[1];
+  };
+  const cursor = rule('.node-cursor>.node-row');
+  const ow = cursor.match(/outline:(\d+)px solid var\(--acc\)/);
+  assert.ok(ow, `the row cursor outline must be solid var(--acc), not a translucent mix: "${cursor}"`);
+  assert.ok(Number(ow[1]) >= 2, 'the row cursor outline must be at least 2px (DL §3 focus recipe)');
+  const sel = rule('.node-selected>.node-row');
+  const bar = sel.match(/box-shadow:inset (\d+)px 0 0 var\(--acc\)/);
+  assert.ok(bar && Number(bar[1]) >= 2, `the selected row needs a solid accent bar, not the tint alone: "${sel}"`);
+  const fc = CSS_TEXT.match(/@media\(forced-colors:active\)\{([^@]*?)\}\s*\}/);
+  assert.ok(fc, 'no @media(forced-colors:active) block');
+  assert.match(fc[1], /\.node-selected>\.node-row\{[^}]*background:Highlight/, 'forced colors: a selected row must paint the system Highlight');
+});
+
 test('UXP-191: the base font is rem, not px, so the browser font-size preference is honored (P3-3)', () => {
   // a bare px root silently overrides the user's browser default-font-size setting (the primary
   // low-vision control). rem inherits it. pin the intent so a future edit can't regress to px.
@@ -26523,6 +26736,25 @@ test('drift guard: border radii come from the token set (design-language §4)', 
 const CSS_RULES = [...CSS_TEXT.replace(/@font-face\s*\{[^}]*\}/g, '')
   .matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(m => ({ sel: m[1].trim(), body: m[2] }));
 const JS_TEXT = NC.replace(/<style[^>]*>[\s\S]*?<\/style>/g, '');
+
+// #1819. `outline:none` + a box-shadow or tint ring looks fine until forced colors (Windows High
+// Contrast), which drops box-shadow and repaints backgrounds: seven controls, the base "add row" door
+// and the starter gallery among them, then had no focus indicator at all. UXP-179 had already named
+// this failure for the base-view controls; these drifted from it. A transparent outline keeps the
+// look and is what forced colors paints. Census: no :focus-visible rule may suppress the outline, and
+// any :focus-visible selector that rings by box-shadow must also declare a real outline somewhere.
+test('#1819: no :focus-visible rule suppresses the outline, and box-shadow rings carry one for forced colors', () => {
+  const fv = nonEmpty(CSS_RULES.filter(r => /:focus-visible/.test(r.sel)), ':focus-visible rules');
+  const suppressing = fv.filter(r => /(?:^|;)\s*outline\s*:\s*(?:none|0)\s*(?:;|$)/.test(r.body)).map(r => r.sel);
+  assert.deepEqual(suppressing, [], ':focus-visible rules that set outline:none');
+  const selsOf = r => r.sel.split(',').map(x => x.trim());
+  const hasOutline = new Set(fv.filter(r => /(?:^|;)\s*outline\s*:\s*(?!none|0\b)/.test(r.body)).flatMap(selsOf));
+  const rings = nonEmpty(fv.filter(r => /box-shadow\s*:\s*(?!none)/.test(r.body)).flatMap(selsOf).filter(x => /:focus-visible$/.test(x)), 'box-shadow focus rings');
+  assert.deepEqual(rings.filter(x => !hasOutline.has(x)), [], 'box-shadow focus rings with no outline for forced colors');
+  // the issue's named doors stay covered (identity, not just "the census passed")
+  for (const x of ['.ghost-row', '.tpl-pick', '.rp-chip', '.mt-promote', '.web-img-blocked', '.pack-tpl-rm'])
+    assert.ok(hasOutline.has(x + ':focus-visible'), `${x}:focus-visible lost its forced-colors outline`);
+});
 
 test('drift guard: no text weight above 700 (design-language §4 weight set)', () => {
   // Icon-font weight SELECTION is exempt: @font-face descriptors (stripped)
@@ -29914,6 +30146,38 @@ test('#1589 the swipe cue and the Tab actions share canShiftPoint (src pins)', (
   assert.ok(fnBody(_src, 'outdentNode').includes('if (!canShiftPoint(id, false)) return;'), 'outdentNode guards with the same answer');
 });
 
+test('#1881 a display-mode swipe or long-press move reshapes without entering edit (src pins)', () => {
+  // The Tab path's "focus the moved point" contract ran for a point nobody was editing, so every
+  // swipe put it into edit and, on a phone, raised the soft keyboard over half the outline.
+  const sw = fnBody(_src, 'attachSwipeIndent');
+  assert.ok(sw.includes('if (goIndent) indentNode(node.id, false); else outdentNode(node.id, false);'),
+    'the swipe asks indentNode/outdentNode not to refocus');
+  for (const [fn, sig] of [['indentNode', '(id, refocus = true)'], ['outdentNode', '(id, refocus = true)'], ['moveNode', '(id, dir, refocus = true)']]) {
+    const b = fnBody(_src, fn);
+    assert.ok(_src.includes(`function ${fn}${sig}`), `${fn} keeps refocusing by default (Tab, Alt+arrows, edit bar)`);
+    assert.ok(b.includes('if (off !== null) focusNodeAtOffset(id, off); else if (refocus) focusNode(id);'),
+      `${fn}: a point being edited keeps its caret; one that was not is focused only on request`);
+  }
+  // The sibling door: the long-press bullet menu's Move up/down is display-mode reshaping on touch too.
+  assert.ok(_src.includes("moveNode(nodeId,-1, !IS_TOUCH); hideBpop();") && _src.includes("moveNode(nodeId, 1, !IS_TOUCH); hideBpop();"),
+    'the bullet menu moves stay out of edit on touch');
+});
+
+test('#1880 touchHintDue: the touch tip waits for a dialog to close, and shows once', () => {
+  assert.equal(c.touchHintDue(true, null, false), true, 'first run on touch, nothing over the outline');
+  assert.equal(c.touchHintDue(true, null, true), false, 'the Welcome chooser (or any dialog) is open: wait');
+  assert.equal(c.touchHintDue(true, '1', false), false, 'already shown: never again');
+  assert.equal(c.touchHintDue(false, null, false), false, 'not a touch device');
+});
+
+test('#1880 the touch tip is deferred past the Welcome chooser and keyed only when shown (src pins)', () => {
+  const th = fnBody(_src, 'maybeShowTouchHint');
+  const gate = th.indexOf("if (!touchHintDue(IS_TOUCH, seen, ioBack.classList.contains('on'))) return;");
+  assert.ok(gate > 0, 'the tip asks touchHintDue with the live dialog state');
+  assert.ok(gate < th.indexOf('localStorage.setItem(TOUCH_HINT_KEY'), 'the key is written only after the gate passes');
+  assert.ok(fnBody(_src, 'closeIo').includes('setTimeout(maybeShowTouchHint, 900);'), 'closing a dialog retries a deferred tip');
+});
+
 test('#658/#659/#660 toast + banner positioning (src pins)', () => {
   // #660: the touch onboarding hint routes through flashHint (gate-aware, styling-reset) instead of
   // hand-writing the shared element (which clobbered an active error toast and inherited its tint).
@@ -32549,6 +32813,26 @@ test('#544 — evalMath dates: weeknum, eom, age, addmonths, workdaysbetween', (
   assert.equal(m('workdaysbetween(date(2024,1,1), date(2024,1,1))'), 0);  // same day
   assert.equal(m('workdaysbetween(date(2024,1,5), date(2024,1,8))'), 1);  // Fri..Mon = just Fri
   assert.equal(m('workdaysbetween(date(2024,1,8), date(2024,1,1))'), 5);  // order-independent
+});
+test('#1867 date math reads years 0 to 99 as written, not as 1900 to 1999', () => {
+  const d = c.parseDueDate('0050-03-15');
+  const m = e => c.evalMath(e, { d });
+  assert.equal(c.formatEpochDays(m('eom(d)')), c.formatEpochDays(c.parseDueDate('0050-03-31')), 'eom stays in year 50');
+  assert.equal(m('eom(d)'), c.parseDueDate('0050-03-31'));
+  assert.equal(m('addmonths(d, 1)'), c.parseDueDate('0050-04-15'));
+  assert.equal(m('addmonths(d, -3)'), c.parseDueDate('0049-12-15'), 'a year carry below 100');
+  assert.equal(m('weeknum(d)'), 11);
+  assert.equal(m('date(50, 1, 1)'), c.parseDueDate('0050-01-01'), 'date() agrees with a typed due date');
+  assert.equal(m('date(0, 2, 29)'), c.parseDueDate('0000-02-29'), 'year 0 is a leap year (proleptic Gregorian)');
+  assert.ok(Number.isNaN(c.evalMath('date(50, 2, 30)')) || c.evalMath('date(50, 2, 30)') === null, 'Feb 30 still rejects');
+  assert.equal(c.utcMs(50, 0, 1), c.parseDueDate('0050-01-01') * 86400000);
+  assert.equal(c.utcMs(2024, 2, 0), Date.UTC(2024, 2, 0), 'day 0 = the last of the previous month, like Date.UTC');
+  // census: Date.UTC remaps 0-99, so only the two calls that cannot meet such a year may keep it:
+  // dueDateToday (the wall clock) and parseDueDate's m/d check (year 2000, then setUTCFullYear)
+  const uses = _src.split('\n').filter(l => !/^\s*\/\//.test(l) && l.split(' // ')[0].includes('Date.UTC('));
+  assert.equal(uses.length, 2, uses.join('\n'));
+  assert.ok(fnBody(_src, 'dueDateToday').includes('Date.UTC(d.getFullYear()'));
+  assert.ok(fnBody(_src, 'parseDueDate').includes('Date.UTC(2000, mo - 1, d)'));
 });
 
 // #649 — moonphase(date, period, offset) → 0..1 through a lunar cycle (0 new, 0.5 full). A bare
@@ -37937,7 +38221,7 @@ test('#1581 census: every module-level cache is in DOC_CACHES or named as exempt
 });
 
 // #1581 SP-2, as a family: globalVarMap and globalRuleMap are SNAPSHOTS the render setup takes
-// (renderContentHTML, mtInlineSetup, rerollInEdit), current only while a render is painting. Read
+// (withRenderContext, for renderContentHTML, mtInline, rerollInEdit), current only while a render is painting. Read
 // anywhere else, they are whatever the last row painted saw, and that is how is:failing went stale.
 // The registered collectors (collectVars / collectRules, keyed on _varsVer) are the live read. Every
 // code read of a snapshot must sit inside a function on its render-path list; a new reader elsewhere
@@ -37946,7 +38230,7 @@ test('#1581 census: the render-time variable snapshots are read only inside a re
   const code = s => s.split('\n').filter(l => !/^\s*(?:\/\/|\/\*|\*)/.test(l)).map(l => l.replace(/\s\/\/\s.*$/, '')).join('\n');
   const reads = (s, name) => (code(s).match(new RegExp('\\b' + name + '\\b(?!\\s*=(?!=))', 'g')) || []).length;
   const RENDER_PATH = {
-    globalVarMap: ['renderContentHTML', 'mdInline', 'renderEstPill', 'renderMathPill'],
+    globalVarMap: ['withRenderContext', 'mdInline', 'renderEstPill', 'renderMathPill'],
     globalRuleMap: ['mdInline'],
   };
   for (const [snap, fns] of Object.entries(RENDER_PATH)) {

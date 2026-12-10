@@ -446,6 +446,134 @@ test('#1794 every accent preset paints pill results at 4.5:1 on their own pill, 
   await pg.close();
 });
 
+// #1817: the expression echo inside a pill (`2d6`, `price * qty`) is muted ink on the pill's tint,
+// which the token-level audit never measured. Measured where it paints, every preset, both themes.
+test('#1817 the muted expression inside math, estimate and dice pills reads at 4.5:1 on its pill', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => showExamplesDoc());
+  await pg.waitForTimeout(500);
+  const r = await pg.evaluate(() => {
+    const still = document.createElement('style');
+    still.textContent = '*{transition:none!important}';
+    document.head.appendChild(still);
+    const cx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const rgba = s => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = s; cx.fillRect(0, 0, 1, 1); return [...cx.getImageData(0, 0, 1, 1).data]; };
+    const lum = c => c.slice(0, 3).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })
+      .reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const backdrop = el => { for (; el; el = el.parentElement) { const bg = rgba(getComputedStyle(el).backgroundColor);
+      if (bg[3] === 255) return bg; } return [255, 255, 255]; };
+    // a pill's own background is translucent-free (color-mix over --cbg), so it is the backdrop found
+    const KINDS = ['.math-expr', '.est-expr', '.dice-rolls'];
+    const failures = [], seen = {};
+    for (const theme of ['light', 'dark']) for (const p of ACCENT_PRESETS) {
+      forcedTheme = theme; accentId = p.id; applyTheme();
+      for (const sel of KINDS) for (const el of document.querySelectorAll('#outline ' + sel)) {
+        const cr = ratio(rgba(getComputedStyle(el).color), backdrop(el));
+        seen[sel] = (seen[sel] || 0) + 1;
+        if (cr < 4.5) failures.push(`${theme} ${p.id} ${sel} ${cr.toFixed(2)}:1`);
+      }
+    }
+    return { failures: [...new Set(failures)], seen };
+  });
+  for (const sel of ['.math-expr', '.est-expr', '.dice-rolls'])
+    assert.ok(r.seen[sel] > 0, `precondition: the examples document renders a ${sel}`);
+  assert.deepEqual(r.failures, [], 'muted expression ink below 4.5:1 on its pill');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+// #1820: in row mode focus sits on <body>, so the row cursor is the only focus indicator, and a
+// selection is what a bulk delete hits. The cursor must clear 3:1 against the page, and under forced
+// colors (Windows High Contrast) a selected row must still look different from an unselected one.
+test('#1820 the row cursor clears 3:1 and a selection stays visible under forced colors', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    root.children = [mkNode('One'), mkNode('Two'), mkNode('Three'), mkNode('Four')];
+    buildIndex(root, null); markDirty(); render();
+    const c = document.querySelectorAll('.node-content[data-id]')[1];
+    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
+  });
+  await pg.waitForTimeout(250);
+  await pg.keyboard.press('Escape'); await pg.waitForTimeout(250);
+  const cursor = await pg.evaluate(() => {
+    const cx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const rgba = s => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = s; cx.fillRect(0, 0, 1, 1); return [...cx.getImageData(0, 0, 1, 1).data]; };
+    const lum = c => c.slice(0, 3).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })
+      .reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const out = [];
+    for (const theme of ['light', 'dark']) for (const p of ACCENT_PRESETS) {
+      forcedTheme = theme; accentId = p.id; applyTheme();
+      const rows = document.querySelectorAll('.node-cursor>.node-row');
+      if (rows.length !== 1) { out.push(`${theme} ${p.id}: ${rows.length} cursor rows`); continue; }
+      const cs = getComputedStyle(rows[0]);
+      const oc = rgba(cs.outlineColor);
+      const cr = ratio(oc, rgba(getComputedStyle(document.body).backgroundColor));
+      if (cs.outlineStyle === 'none' || parseFloat(cs.outlineWidth) < 2 || oc[3] !== 255 || cr < 3)
+        out.push(`${theme} ${p.id}: ${cs.outlineStyle} ${cs.outlineWidth} alpha ${oc[3]} ${cr.toFixed(2)}:1`);
+    }
+    forcedTheme = 'light'; accentId = ACCENT_PRESETS[0].id; applyTheme();
+    return out;
+  });
+  assert.deepEqual(cursor, [], 'the row cursor must be one solid 2px outline at 3:1 or better');
+
+  await pg.emulateMedia({ forcedColors: 'active' });
+  await pg.keyboard.press('Shift+ArrowDown'); await pg.waitForTimeout(400);
+  const fc = await pg.evaluate(() => {
+    // compare what PAINTS: forced colors keeps a tint's alpha, so a 10% white over white is a
+    // different string from transparent and the same pixel. Composite each row over the page.
+    const cx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const paint = el => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = getComputedStyle(document.body).backgroundColor; cx.fillRect(0, 0, 1, 1);
+      cx.fillStyle = getComputedStyle(el).backgroundColor; cx.fillRect(0, 0, 1, 1); return [...cx.getImageData(0, 0, 1, 1).data]; };
+    const lum = c => c.slice(0, 3).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })
+      .reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const sel = [...document.querySelectorAll('.node-selected>.node-row')];
+    const plain = [...document.querySelectorAll('.node:not(.node-selected)>.node-row')];
+    return { forced: matchMedia('(forced-colors: active)').matches, nSel: sel.length, nPlain: plain.length,
+      ratios: sel.flatMap(s => plain.map(p => ratio(paint(s), paint(p)))) };
+  });
+  assert.ok(fc.forced, 'precondition: forced colors is emulated');
+  assert.equal(fc.nSel, 2, 'precondition: two points are selected');
+  assert.ok(fc.nPlain > 0, 'precondition: some point is not selected');
+  const worst = Math.min(...fc.ratios);
+  assert.ok(worst >= 3, `under forced colors a selected row paints at ${worst.toFixed(2)}:1 against an unselected one`);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+// #1819: seven focusable controls signalled focus by box-shadow or tint alone with outline:none, and
+// forced colors drops both. Each must show a real outline there. Driven with real :focus-visible
+// (a keyboard press first), since that is the state whose paint was missing.
+test('#1819 focus stays visible under forced colors on the add-row door, starter gallery and their siblings', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.emulateMedia({ forcedColors: 'active' });
+  const CLASSES = ['ghost-row', 'tpl-pick', 'rp-chip', 'mt-promote', 'web-img-blocked', 'pack-tpl-rm'];
+  await pg.evaluate(cls => {
+    const box = document.createElement('div'); box.id = 'fc-1819';
+    for (const c of cls) { const b = document.createElement('button'); b.className = c; b.textContent = c; box.appendChild(b); }
+    document.body.appendChild(box);
+  }, CLASSES);
+  await pg.keyboard.press('Shift');
+  const r = await pg.evaluate(cls => {
+    const out = { forced: matchMedia('(forced-colors: active)').matches, bad: [], visible: 0 };
+    for (const c of cls) {
+      const el = document.querySelector('#fc-1819 .' + c); el.focus();
+      if (!el.matches(':focus-visible')) continue;
+      out.visible++;
+      const cs = getComputedStyle(el);
+      if (cs.outlineStyle === 'none' || parseFloat(cs.outlineWidth) < 2) out.bad.push(`${c}: ${cs.outlineStyle} ${cs.outlineWidth}`);
+    }
+    return out;
+  }, CLASSES);
+  assert.ok(r.forced, 'precondition: forced colors is emulated');
+  assert.equal(r.visible, CLASSES.length, 'precondition: every control matched :focus-visible');
+  assert.deepEqual(r.bad, [], 'focus indicators that vanish under forced colors');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 test('G1: a modifier typed before the die rolls, and a declaration with dice inside math feeds its reader', { skip: skip() }, async () => {
   const pg = await fresh();
   await blankWithCaret(pg);
@@ -6731,6 +6859,75 @@ test('#1516 the touch Insert-a-pill button opens the menu at any caret', { skip:
 
   assert.deepEqual(pageErrors, [], 'no page errors on the touch surface');
   await pg.close();
+  await touchCtx.close();
+});
+
+// #1880 — the one-time touch tip fired on a 900 ms boot timer, under the first-run Welcome chooser,
+// timed out before a starter was picked, and burned its once-only key: a phone user never saw the only
+// explanation of the touch gestures. Driven on a FRESH profile, because the bug is the first run.
+test('#1880 the touch tip waits for the Welcome chooser, then shows once over the outline', { skip: skip() }, async () => {
+  if (!browser) assert.fail(launchErr || 'no browser was launched');
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true });
+  const pg = await ctx.newPage();
+  pageErrors = [];
+  pg.on('pageerror', e => pageErrors.push(String(e).split('\n')[0]));
+  await pg.goto(APP);
+  await waitFn(pg, () => IS_TOUCH && _welcomeOpen && document.getElementById('io-card').contains(document.activeElement), null, 10000);
+  const tip = () => pg.evaluate(() => ({ key: localStorage.getItem(TOUCH_HINT_KEY),
+    shown: (document.getElementById('flash-hint')?.textContent || '').startsWith('Tip: swipe') }));
+  await pg.waitForTimeout(1600);   // well past the boot timer
+  assert.deepEqual(await tip(), { key: null, shown: false },
+    'under the Welcome chooser the tip neither paints nor spends its once-only key');
+  await pg.keyboard.press('Escape');   // Start blank
+  await waitFn(pg, () => !_welcomeOpen && (document.getElementById('flash-hint')?.textContent || '').startsWith('Tip: swipe'), null, 5000);
+  assert.deepEqual(await tip(), { key: '1', shown: true }, 'once the outline is in view the tip shows, and only then is it keyed');
+  assert.deepEqual(pageErrors, [], 'no page errors');
+  await ctx.close();
+});
+
+// #1881 — a swipe to indent a point nobody was editing ran the Tab path's "focus the moved point"
+// contract, so it entered edit and, inside the pointerup's user activation, raised the soft keyboard
+// after every swipe. Real CDP touch, so the swipe's own pointer handlers decide the gesture.
+test('#1881 a swipe or long-press move on a point not being edited stays out of edit', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.evaluate(() => {
+    if (_welcomeOpen) closeIo();
+    root.children = ['Alpha', 'Beta', 'Gamma'].map(t => mkNode(t));
+    buildIndex(root, null); markDirty(); render(); document.activeElement?.blur();
+  });
+  await pg.waitForTimeout(250);
+  const cdp = await touchCtx.newCDPSession(pg);
+  const swipe = async (text, dx) => {
+    const b = await pg.locator('.node-content', { hasText: text }).boundingBox();
+    const x = b.x + 60, y = b.y + b.height / 2;
+    const at = (type, xx) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: xx, y }] });
+    await at('touchStart', x);
+    for (let i = 1; i <= 9; i++) await at('touchMove', x + dx * i / 9);
+    await at('touchEnd', x + dx);
+    await pg.waitForTimeout(300);
+  };
+  const state = () => pg.evaluate(() => ({
+    shape: root.children.map(n => n.text + (n.children.length ? '[' + n.children.map(k => k.text).join(',') + ']' : '')),
+    editing: document.querySelector('.node-content[data-editing]')?.textContent ?? null,
+    editBar: document.getElementById('edit-bar').classList.contains('on'),
+  }));
+  await swipe('Beta', 90);
+  assert.deepEqual(await state(), { shape: ['Alpha[Beta]', 'Gamma'], editing: null, editBar: false },
+    'a right swipe indents the point and leaves the outline in display mode');
+  await swipe('Beta', -90);
+  assert.deepEqual(await state(), { shape: ['Alpha', 'Beta', 'Gamma'], editing: null, editBar: false },
+    'a left swipe outdents it, still without entering edit');
+  // The sibling door: the long-press bullet menu's Move down is display-mode reshaping on touch too.
+  await pg.evaluate(() => {
+    const id = root.children[0].id;
+    showBulletPopup(id, document.querySelector(`.node-row:has(.node-content[data-id="${id}"]) .bullet`));
+    const item = [...document.querySelectorAll('#bpop .cmd-item')].find(el => el.textContent.trim() === 'Move down');
+    item.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  });
+  await pg.waitForTimeout(300);
+  assert.deepEqual(await state(), { shape: ['Beta', 'Alpha', 'Gamma'], editing: null, editBar: false },
+    'the bullet menu Move down reorders without entering edit');
+  assert.deepEqual(pageErrors, [], 'no page errors on the touch surface');
   await touchCtx.close();
 });
 
