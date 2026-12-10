@@ -3370,10 +3370,13 @@
       "suite": "unit",
       "why": "a memo keyed on something other than _varsVer is invisible to the stamp arm; only the name arm can see it",
       "file": "index.html",
-      "find": "let _wsVarsMemo = new Map();   // doc-cache: wsDocVars (docId -> { gen, vars }; see DOC_CACHES)\nregDocCache('wsDocVars', { reset: () => _wsVarsMemo.clear() });",
-      "replace": "let _wsVarsMemo = new Map();   // docId -> { gen, vars }",
+      "find": "const _wsVarsMemo = new Map();   // doc-cache: wsDocVars (docId -> { gen, vars }; see DOC_CACHES)\nregDocCache('wsDocVars', { reset: () => _wsVarsMemo.clear() });",
+      "replace": "const _wsVarsMemo = new Map();   // docId -> { gen, vars }",
       "kills": "#1581 census: every module-level cache is in DOC_CACHES or named as exempt"
     },
+    {"id": "1837-nodemap-back-to-let", "suite": "unit", "why": "#1837: a module-level let that nothing reassigns must turn the const census red", "file": "index.html", "find": "const nodeMap   = new Map(); // id → node", "replace": "let nodeMap   = new Map(); // id → node", "kills": "#1837 census: a module-level let that nothing reassigns"},
+    {"id": "1838-untagged-test-hook", "suite": "unit", "why": "#1838: a function only the tests call must carry the test-hook tag", "file": "index.html", "find": "// test hook: only tests/test.mjs calls it; the app calls parsePropArg.\n", "replace": "", "kills": "#1838 census: every app function with no app caller"},
+    {"id": "1838-folder-roll-ignores-folder", "suite": "unit", "why": "#1838: the folder roll test drives the real roll arm, so dropping its folder pool must fail it", "file": "index.html", "find": "dealHits(rlp.folder ? queryHitsFolder(rlp.expr, hostId) : queryHits(", "replace": "dealHits(rlp.folder ? queryHits(rlp.expr, root, hostId, root) : queryHits(", "kills": "#899 queryHitsFolder: own doc LIVE"},
     {
       "id": "check-verdicts-outlive-doc",
       "suite": "unit",

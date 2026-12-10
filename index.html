@@ -3356,13 +3356,14 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
 // the parity test holds the two in set-equality, so an unregistered cache fails CI.
 const DOC_CACHES = [];
 function regDocCache(name, entry) { DOC_CACHES.push({ name, ...entry }); return entry; }
-function docCaches() { return DOC_CACHES; }   // function declaration: harvestable by load-cores
+function docCaches() { return DOC_CACHES; }   // test hook: a function declaration, so load-cores can harvest the registry
 // makeDocCache(name, compute) — the sanctioned door for a NEW whole-tree cache: the standard
 // dual-mode collector (an explicit rootNode bypasses the cache — that is what makes it testable
 // over a plain tree; no-arg reads the live document, cached per _varsVer generation) with the
 // registry entry built in, so cache twelve is auto-covered by the derived test the day it lands.
-// collectPropKeys is the living tenant; the older collectors predate this and stay
-// bespoke-but-registered (their bodies differ in load-bearing quirks — see the backlog entry).
+// Tenants include collectPropKeys, collectSequences, collectTags and collectLinks (#1839). The rest stay
+// bespoke-but-registered for load-bearing quirks: knownStates and collectCallables hand their rootNode to
+// another cached collector, and the factory always passes an explicit root, which would bypass that cache.
 function makeDocCache(name, compute) {
   const slot = { ver: -1, val: null };
   const fn = (rootNode) => {
@@ -3414,7 +3415,7 @@ let flatIndex = new Map();   // node id → index in flatRows
 let rowTops   = [];    // cumulative top offset of each row (length flatRows.length+1)
 let _vlParkedIdx = null;  // row index of the edited row while it sits OUTSIDE the window (parked)
 let totalHeight = 0;
-let heightCache = new Map(); // node id → measured px height
+const heightCache = new Map(); // node id → measured px height
 let vlist = null, vTop = null, vBot = null;
 let winStart = 0, winEnd = -1;
 let dirty     = false;
@@ -3425,8 +3426,8 @@ let fileHandle = null;
 let fileName  = 'unsaved';
 let undoStack = [];
 let redoStack = [];
-let nodeMap   = new Map(); // id → node
-let parentMap = new Map(); // id → parent node (null for root)
+const nodeMap   = new Map(); // id → node
+const parentMap = new Map(); // id → parent node (null for root)
 let selectedIds  = new Set();
 let selAnchorId  = null;
 let selFocusId   = null;  // keyboard cursor (moveable selection end), UXP-57
@@ -3919,12 +3920,9 @@ function sequenceLint(def) {
 // Document-wide declared sequences in document order (token-gated like the other
 // sidecar indexes). No-arg = the live document with the per-generation cache;
 // an explicit root bypasses the cache (pure function of its argument — tests).
-let _seqsCacheVer = -1, _seqsCached = []; // doc-cache: collectSequences (see DOC_CACHES)
-regDocCache('collectSequences', { read: () => collectSequences() });
-function collectSequences(rootNode) {
-  const useCache = rootNode === undefined;
-  if (useCache) rootNode = root;
-  if (useCache && _seqsCacheVer === _varsVer) return _seqsCached;
+// doc-cache: collectSequences (see DOC_CACHES), built by makeDocCache; the hoisted wrapper keeps earlier callers and load-cores harvesting unchanged.
+function collectSequences(rootNode) { return _seqsCache(rootNode); }
+const _seqsCache = makeDocCache('collectSequences', (rootNode) => {
   const out = [];
   function gather(node) {
     for (const sq of (node.seq || [])) {
@@ -3936,9 +3934,8 @@ function collectSequences(rootNode) {
     for (const c of node.children) gather(c);
   }
   if (rootNode?.children) for (const c of rootNode.children) gather(c);
-  if (useCache) { _seqsCacheVer = _varsVer; _seqsCached = out; }
   return out;
-}
+});
 
 // Default first, then declared in document order — built-in keywords keep their
 // meaning even if a user sequence re-uses one (first-match, the MVP collision rule).
@@ -6508,6 +6505,7 @@ function parsePropArg(rest) {
 // query arrives as "prop:REST"; REST is "key=value" or "key:value". Returns { key, val } or null when
 // there's no value. Kept as the prefix-stripping wrapper over parsePropArg so its contract (and its
 // pins) are unchanged; the live slash arm now calls parsePropArg directly with `rawArg`. Node-testable.
+// test hook: only tests/test.mjs calls it; the app calls parsePropArg.
 function parsePropSlash(query) {
   const m = String(query || '').match(/^prop:(.+)$/i);
   return m ? parsePropArg(m[1]) : null;
@@ -10953,7 +10951,7 @@ const FORMAT_SHORTCUTS = { b: 'bold', i: 'italic', u: 'uline' };
 // always available offline — no CDN, no FOUT. Every glyph still carries a
 // unicode fallback char (data-fb) as defence in case a class lacks a glyph;
 // flip FA_OK to false to fall back to unicode everywhere.
-let FA_OK = true;
+const FA_OK = true;
 const FA_GLYPHS = new Set(['fa-list-ul','fa-list-ol','fa-quote-right','fa-code','fa-minus','fa-table-cells','fa-link','fa-superscript','fa-bold','fa-italic','fa-underline','fa-strikethrough','fa-highlighter','fa-paragraph','fa-table-list','fa-image','fa-file-lines','fa-magnifying-glass-plus','fa-magnifying-glass','fa-arrow-up','fa-arrow-down','fa-arrow-down-wide-short','fa-trash-can','fa-plus','fa-folder-open','fa-floppy-disk','fa-file-export','fa-circle-half-stroke','fa-left-right','fa-moon','fa-sun','fa-keyboard','fa-angles-right','fa-hourglass-half','fa-inbox','fa-tag','fa-github','fa-calendar-day','fa-calendar-days','fa-pen','fa-dice-d20','fa-circle-nodes','fa-calculator','fa-dollar-sign','fa-shuffle','fa-list-check','fa-clone','fa-circle-check','fa-check','fa-square-check','fa-circle','fa-circle-question','fa-square','fa-book','fa-triangle-exclamation','fa-xmark','fa-arrow-right-arrow-left','fa-folder-plus','fa-folder-minus','fa-copy','fa-stamp','fa-bars-progress','fa-clipboard-check','fa-arrow-up-right-from-square','fa-heart','fa-skull','fa-star','fa-shield','fa-droplet','fa-scroll','fa-angles-down','fa-clock-rotate-left','fa-download','fa-eye-slash','fa-list','fa-fingerprint','fa-snowflake','fa-wave-square','fa-arrow-up-a-z','fa-hashtag','fa-wand-magic-sparkles']);
 function paintIcon(el) {
   const fa = el.dataset.fa;
@@ -16948,7 +16946,7 @@ let _packFocusId = null; // UX-1: the pack whose row control to re-focus after a
 // you typed. The rule captureDraft / journalDraft / chronicleDraft / _builderFormDrafts keep: a
 // draft survives close and reopen, and is cleared only by a successful Save. It holds TEXT, never a
 // pack: root.plugins is untouched until you commit, so "New pack -> Back leaves no junk" holds.
-let _packDrafts = {};
+const _packDrafts = {};
 // Set by buildPackEditView to read its live fields; null while the list view is up. Both exits
 // (the Back button and ioCancel, which Escape and the backdrop route through) stash through this,
 // so no dismissal path can quietly skip the draft.
@@ -20103,9 +20101,6 @@ function queryHitsFolder(expr, hostId) {
   }
   return hits;
 }
-function pickFromQueryFolder(expr, hostId) {
-  return pickOneHit(queryHitsFolder(expr, hostId));
-}
 
 // queryTableRows(expr, cols, rootNode, hostId, cap) — the query-base row engine
 // (QP-2; see bases-direction §4). Same walk +
@@ -21832,6 +21827,7 @@ function braceClaim(walk, body, env, node, say) {
   return null;
 }
 // The id of the kind a body classifies as, or null for prose. Pure; the census reads it.
+// test hook: the BRACE_KINDS census in tests/test.mjs is its only caller.
 function braceKindOf(body, rules, vars) {
   return braceClaim('classify', String(body ?? '').trim(), { rules, vars })?.kind.id ?? null;
 }
@@ -21883,6 +21879,7 @@ function templateAttempt(body) {
   for (const chunk of body.split(/\s+/)) if (chunk && chunk.indexOf('{') < 0) return null;  // a bare-word chunk = prose
   return { bodies };
 }
+// test hook: only tests/test.mjs calls it; the `template` kind in BRACE_KINDS runs the same check inline.
 function templateParts(body, rules, vars) {
   const t = templateAttempt(body);
   if (!t) return null;
@@ -26647,7 +26644,7 @@ let _builderFormCmd = null;    // UXP-180: cmd obj of the currently shown embedd
 // UXP-246: unsaved insert-dialog input, keyed by dialog kind. The rule the pack editor, the capture
 // strip, the journal, the chronicle and the builder's own forms all keep (`ux-definition-of-done.md`
 // §4, "Drafts survive dismissal") reaches TEN more surfaces through this one shared builder.
-let _insertDrafts = {};
+const _insertDrafts = {};
 
 // UXP-246: should a dismissed insert dialog leave a draft, and what is in it? Pure.
 //
@@ -28775,12 +28772,9 @@ function ancestorTagText(ancestors, states) {
   return out;
 }
 // Pure over rootNode (tests); no-arg = the live document, cached on _varsVer.
-let _tagsCacheVer = -1, _tagsCached = null; // doc-cache: collectTags (see DOC_CACHES)
-regDocCache('collectTags', { read: () => collectTags() });
-function collectTags(rootNode) {
-  const useCache = rootNode === undefined;
-  if (useCache) rootNode = root;
-  if (useCache && _tagsCacheVer === _varsVer && _tagsCached) return _tagsCached;
+// doc-cache: collectTags (see DOC_CACHES), built by makeDocCache; the hoisted wrapper keeps earlier callers and load-cores harvesting unchanged.
+function collectTags(rootNode) { return _tagsCache(rootNode); }
+const _tagsCache = makeDocCache('collectTags', (rootNode) => {
   const counts = new Map();
   // mirror mdInline's hashtag rule (nested tags via /; #827 item 3: the first segment
   // needs a letter, so a bare "#1" is never indexed as a tag)
@@ -28800,9 +28794,8 @@ function collectTags(rootNode) {
   const result = [...counts.entries()]
     .map(([name, count]) => ({ name, count }))
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
-  if (useCache) { _tagsCacheVer = _varsVer; _tagsCached = result; }
   return result;
-}
+});
 
 // doc-cache: collectPropKeys (see DOC_CACHES) — the living makeDocCache tenant: the factory owns
 // the dual-mode idiom (explicit rootNode bypasses; no-arg cached per generation) and the registry
@@ -28908,12 +28901,9 @@ function filterTagCandidates(tags, prefix) {
 // A link is a [[#TARGETID|label]] token in node.text pointing at another node by id.
 // `label` is only a fallback caption — display resolves the target's LIVE title.
 // Pure over rootNode; cached on _varsVer for the live document (mirrors collectVars).
-let _linksCacheVer = -1, _linksCached = null; // doc-cache: collectLinks (see DOC_CACHES)
-regDocCache('collectLinks', { read: () => collectLinks() });
-function collectLinks(rootNode) {
-  const useCache = rootNode === undefined;
-  if (useCache) rootNode = root;
-  if (useCache && _linksCacheVer === _varsVer && _linksCached) return _linksCached;
+// doc-cache: collectLinks (see DOC_CACHES), built by makeDocCache; the hoisted wrapper keeps earlier callers and load-cores harvesting unchanged.
+function collectLinks(rootNode) { return _linksCache(rootNode); }
+const _linksCache = makeDocCache('collectLinks', (rootNode) => {
   const outgoing = {};   // sourceId -> [{ target, label, mirror }]  (every occurrence)
   const backlinks = {};  // targetId -> [sourceId]                   (each source once)
   const ids = new Set(); // every node id, to flag broken targets
@@ -28948,9 +28938,8 @@ function collectLinks(rootNode) {
   if (rootNode?.children) for (const c of rootNode.children) walk(c, c === logHome);
   const broken = Object.keys(backlinks).filter(t => !ids.has(t));
   const result = { outgoing, backlinks, broken };
-  if (useCache) { _linksCacheVer = _varsVer; _linksCached = result; }
   return result;
-}
+});
 
 // ── relationship graph (#516: the browsable recognition surface) ──────────────
 // The outline is recallable by QUERYING (search/tag/link); the graph is the
@@ -29470,6 +29459,7 @@ function tapRadius(visualR, nearestDist, floor = GRAPH_TAP_MIN / 2) {
 // means "nobody added a control with no touch treatment at all", not "the floor is met".
 //
 // Pure: CSS text in, class names out.
+// test hook: the touch-floor census in tests/test.mjs is its only caller.
 function tapFloorCandidates(cssText) {
   const src = String(cssText || '');
   // every class whose OWN rule declares cursor:pointer — the static stand-in for "tappable"
@@ -29808,7 +29798,7 @@ function findNodeInRoot(rootNode, id) {
 // invalidates for free. The live doc routes to its own per-_varsVer cache (identity path).
 // gen is monotonic (++_wsIndexGen), so the key alone is sound; the reset is the doc-swap clear its
 // folder-memo siblings (_qrfMemo, _qpfMemo) carry, so resetDocCaches covers it too (#1581).
-let _wsVarsMemo = new Map();   // doc-cache: wsDocVars (docId -> { gen, vars }; see DOC_CACHES)
+const _wsVarsMemo = new Map();   // doc-cache: wsDocVars (docId -> { gen, vars }; see DOC_CACHES)
 regDocCache('wsDocVars', { reset: () => _wsVarsMemo.clear() });
 function wsDocVars(docId) {
   if (root && (root.docId || '') === docId) return collectVars();
@@ -39687,6 +39677,7 @@ function importSplitRows(text, delim) {
   return rows.filter(r => r.length > 1 || r[0]);
 }
 // One delimited line (the first row of it).
+// test hook: only tests/test.mjs calls it; the importer splits whole texts with importSplitRows.
 function importSplitRow(line, delim) {
   return importSplitRows(line, delim)[0] || [''];
 }
@@ -40602,6 +40593,7 @@ const CHIP_TEMPLATES = {
   'state:value': 'value',
   'var:name': 'name',
 };
+// test hook: the chip-template census in tests/test.mjs is its only caller.
 function chipTemplateLabels() { return Object.keys(CHIP_TEMPLATES); }
 // Where the placeholder sits inside the label, or null when the label is a complete operator.
 // Two-placeholder labels (`key:value`, `a | b`) hand back the FIRST, which is what the @ Query
@@ -41417,7 +41409,7 @@ function panelOpenSay(name, n) {
 // Measured across all eight docked panels; the three that reach this are the footnote strip and
 // the backlinks strip, which appear as a side effect of moving the caret and must leave the caret
 // where it is, and the variables panel, which is asked for but lands focus nowhere.
-let _panelSaid = Object.create(null);
+const _panelSaid = Object.create(null);
 // The name the accessibility tree reads for a panel. ONE source, so what is announced and what
 // the region is called cannot drift apart — the appearance announcement and the F6 arrival
 // (#1465 C2) both read it here.
@@ -42500,7 +42492,7 @@ function toggleVarPanel() { if (isVarPanelOpen()) closeVarPanel(); else openVarP
 
 // Variable-base panel groups: a base's ~rows×cols projections collapse under one header so
 // hand-declared variables stay front and center. Session-only expand state (default collapsed).
-let _vpExpandedGroups = new Set();
+const _vpExpandedGroups = new Set();
 // #1353 Phase 3: the word for a variable's KIND in the Variables panel, or '' when it needs none.
 // Without it, `a = 40` (a formula) and `b = 20` (a frozen 1d20) read identically, though
 // one is stable and the other re-rolls on click: same presentation, different behaviour (P1). A
@@ -44050,7 +44042,7 @@ function toggleTimeline() { if (timelineOpen) closeTimeline(); else openTimeline
 
 // #647: which of the three date-sources the timeline shows (session-only, like agendaMonth). All on
 // by default — the timeline chronicles everything dated; toggles carve out a personal or world review.
-let timelineSources = { task: true, journal: true, lore: true, chronicle: true };
+const timelineSources = { task: true, journal: true, lore: true, chronicle: true };
 const TL_SRC_LABELS = { task: 'Tasks', journal: 'Journal', lore: 'Lore', chronicle: 'Chronicle' };
 function renderTimeline(panel) {
   panel.innerHTML = '';

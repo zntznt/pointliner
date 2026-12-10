@@ -12886,9 +12886,16 @@ test('#899 queryHitsFolder: own doc LIVE + every other as saved, with per-doc co
     live.children.push(l2);
     assert.deepEqual(host(c.queryHitsFolder('#npc', 'lh')).sort(), ['Alia', 'Bram', 'Cass', 'Dara'],
       'the own-doc tree is read live, with no cache to go stale');
-    // the pick is a member, and over many draws it reaches the FOREIGN document (the whole point)
+    // #1838: the pick is drawn through the roll the app runs (resolveBrace's roll arm, so
+    // dealHits(queryHitsFolder(...)) with the host taken from cookieNode), not a wrapper nobody calls.
+    // It is a member, never the host, and over many draws it reaches the FOREIGN document (the whole point).
     const seen = new Set();
-    for (let i = 0; i < 200; i++) seen.add(c.pickFromQueryFolder('#npc', 'lh'));
+    vm.runInContext('cookieNode = root.children[1];', c._context);
+    const ctx = { rules: {}, vars: {}, depth: 0, stack: [] };
+    try { for (let i = 0; i < 200; i++) seen.add(c.resolveBrace('roll folder: #npc', ctx)); }
+    finally { vm.runInContext('cookieNode = null;', c._context); }
+    assert.deepEqual([...seen].filter(x => !['Alia', 'Bram', 'Cass', 'Dara'].includes(x)), [],
+      'every folder roll is a member of the pool, and never the host point');
     assert.ok(seen.has('Bram') || seen.has('Cass'), 'a folder roll can land on a foreign document');
     // no folder connected → a folder of one, never an empty pool (the P4 degradation the pill names)
     vm.runInContext('workspaceIndex = null; resetDocCaches();', c._context);
@@ -37788,7 +37795,7 @@ test('UXP-247 the dialog shell is the one place a dialog shell lives', () => {
 test('UXP-246 openInsertDialog stashes on cancel and clears on submit', () => {
   // Source pins: this is DOM wiring. The stash must happen inside cancel() BEFORE the nested/plain
   // teardown branches, or the card is already emptied when the values are read.
-  assert.ok(_src.includes('let _insertDrafts = {};'), 'the shared draft store must exist');
+  assert.ok(_src.includes('const _insertDrafts = {};'), 'the shared draft store must exist');
   // UXP-247 MOVED this, it did not change it. The stash-before-teardown ordering used to live in
   // openInsertDialog's own `cancel()`; it now lives once in openDialogShell's `close`, which every
   // dialog shares. Re-proved by driving before this pin was touched: 10/10 insert surfaces still
@@ -38363,6 +38370,56 @@ test('#1581 census: every module-level cache is in DOC_CACHES or named as exempt
     if (!EXEMPT[id] && !marked(declLine.get(id))) bad.push(`${id} looks like a cache and is neither registered nor exempt`);
   assert.deepEqual(bad, [], 'register each in DOC_CACHES at its declaration (marker + regDocCache), ' +
     'or, if it holds no document data, add it to EXEMPT with the reason:\n  ' + bad.join('\n  '));
+});
+
+// #1837: a module-level `let` that nothing reassigns reads as shared mutable state when it is not.
+// 17 had drifted that way (undoStack, nodeMap, the folder memos). The writes are found the way the
+// #1581 census finds declarations, by line and by name, so a new never-reassigned `let` fails here.
+test('#1837 census: a module-level let that nothing reassigns is declared const', () => {
+  const code = _src.split('\n').map(l => l.replace(/(^|\s)\/\/.*$/, '')).join('\n');
+  const decls = nonEmpty([...code.matchAll(/^let\s+([^;\n]*);/gm)].flatMap(m =>
+    [...m[1].matchAll(/(?:^|,)\s*([A-Za-z_$][\w$]*)\s*(=(?!=)|,|$)/g)].map(x => ({ name: x[1], init: x[2].startsWith('=') }))),
+  'module-level let declarators');
+  assert.ok(decls.length >= 200, `the declaration scan found only ${decls.length}; did the form change?`);
+  const writes = n => (code.match(new RegExp(`(?<![\\w$.])${n.replace(/\$/g, '\\$')}\\s*(?:\\*\\*|<<|>>>?|&&|\\|\\||\\?\\?|[-+*/%&|^])?=(?!=)` +
+    `|(?:\\+\\+|--)\\s*${n.replace(/\$/g, '\\$')}(?![\\w$])|(?<![\\w$.])${n.replace(/\$/g, '\\$')}\\s*(?:\\+\\+|--)`, 'g')) || []).length;
+  const KEEP_LET = {
+    undoStack: 'tests/browser.mjs and tools/render-benchmark.mjs reset it between fixtures',
+    redoStack: 'tests/browser.mjs and tools/render-benchmark.mjs reset it between fixtures',
+    selectedIds: 'tests/browser.mjs assigns a selection directly',
+    _recentEditNowOverride: 'the stub a test sets to freeze the search clock',
+    _qrMemo: 'shares one line with its generation stamp, which the #1581 census reads as one declaration',
+    _qrfMemo: 'shares one line with its generation stamps, which the #1581 census reads as one declaration',
+    _qpfMemo: 'shares one line with its generation stamps, which the #1581 census reads as one declaration',
+  };
+  const names = new Set(decls.map(d => d.name));
+  for (const n of Object.keys(KEEP_LET)) assert.ok(names.has(n), `${n} is no longer a module-level let: drop it from KEEP_LET`);
+  const never = decls.filter(d => !KEEP_LET[d.name] && writes(d.name) <= (d.init ? 1 : 0)).map(d => d.name);
+  assert.deepEqual(never, [], 'nothing reassigns these, so declare them const (or name the outside writer in KEEP_LET): ' + never.join(', '));
+});
+
+// #1838: a shipped function with no caller in the app is either dead or a deliberate test hook, and
+// nothing told the two apart (a 2026-11 review called four hooks dead). A hook now says so with a
+// `// test hook:` comment on its line or the line above, and the tag is held honest both ways.
+test('#1838 census: every app function with no app caller is tagged as a test hook, and every tag is true', () => {
+  const lines = _src.split('\n');
+  const code = lines.map(l => l.replace(/(^|\s)\/\/.*$/, '')).join('\n');
+  const testSrc = readFileSync(fileURLToPath(import.meta.url), 'utf8');
+  const tagged = i => lines[i].includes('// test hook:') || (i > 0 && /^\s*\/\/ test hook:/.test(lines[i - 1]));
+  const fns = [];
+  lines.forEach((l, i) => { const m = /^(?:async\s+)?function\*?\s+([A-Za-z_$][\w$]*)/.exec(l); if (m) fns.push({ name: m[1], i }); });
+  nonEmpty(fns, 'top-level function declarations');
+  // a reference not preceded by `.` (a property), but a spread `...name` still counts
+  const refs = n => (code.match(new RegExp(`(?<![\\w$])(?<!(?<!\\.)\\.)${n.replace(/\$/g, '\\$')}(?![\\w$])`, 'g')) || []).length;
+  const bad = [];
+  for (const f of fns) {
+    const uncalled = refs(f.name) <= 1;
+    if (uncalled && !tagged(f.i)) bad.push(`${f.name} has no caller in the app: tag it \`// test hook:\` with its caller, or delete it`);
+    if (!uncalled && tagged(f.i)) bad.push(`${f.name} is tagged as a test hook but the app calls it: drop the tag`);
+    if (uncalled && tagged(f.i) && !new RegExp(`\\b${f.name}\\b`).test(testSrc)) bad.push(`${f.name} is a test hook no test calls: delete it`);
+  }
+  assert.deepEqual(bad, []);
+  assert.ok(fns.filter(f => tagged(f.i)).length >= 5, 'the tagged set collapsed: did the tag form change?');
 });
 
 // #1581 SP-2, as a family: globalVarMap and globalRuleMap are SNAPSHOTS the render setup takes
@@ -43444,7 +43501,8 @@ test('#1584 the link-token grammar is spelled once, and every reader builds from
     handlePaste: /const tok = parseLinkToken\(text\);/,
   };
   for (const [fn, re] of nonEmpty(Object.entries(READERS), 'link readers'))
-    assert.match(fnBody(_src, fn), re, `${fn} must read link tokens through the one grammar`);
+    assert.match(fn === 'collectLinks' ? between(_src, "makeDocCache('collectLinks',", '\n});') : fnBody(_src, fn), re,
+      `${fn} must read link tokens through the one grammar`);   // #1839: collectLinks is a makeDocCache tenant
   assert.match(_src, /\nconst WLINK_RE = linkTokenRe\(\);\n/, 'the shared scanner is the grammar too');
   // the paste door's caret step reads the label parseLinkToken returned
   assert.match(fnBody(_src, 'handlePaste'), /getCaretOffset\(content\) - linkOnly\.label\.length - 2/);
