@@ -31,6 +31,22 @@ Implemented:
   `parts[].success` (`{op,target}`), nested `parts[].hits` (parallel to `rolls`),
   and `parts[].successes`. Old flat-number saves still render via a compat branch
   in `diceBreakdownHTML`.
+- **Operand order (G1, #1767):** `{a+1d6}` rolls exactly like `{1d6+a}`. `diceShaped` owns the
+  "is this dice?" question at every sniff site (a die first, or a die inside otherwise-arithmetic
+  text; prose that mentions a die stays prose), and a declaration with dice inside arithmetic
+  (`{c := (a+1d6)*2}`) rolls through `freezeDiceInExpr`, so it captures a number; one that cannot
+  roll is refused visibly instead of freezing as its own text.
+- **Faces of a captured roll (G5, #1772):** `face(c, n)` in math is die n (from 1) of a roll
+  captured in a variable (`{c := 2d10}`), so doubles and an Ironsworn match are computable. Cores
+  `diceFaces`, `faceAt`; not a captured roll, or no such die, is `#ERR` with a reason.
+- **Contest point of view (G7, #1770):** `{prog vs 1d10}`, where exactly one side is a bare
+  variable the player owns and the roll names none, reads from that side ("you beat it by 3",
+  "you fall short by 4", "you match it"). Core `versusPov`; wording only, the margin math reads is
+  still the roll's.
+- **Re-roll this point (G4, #1771):** `/reroll` and the bullet menu's **Re-roll this point**
+  (offered once a point holds two or more random pills) re-roll every random pill in the point,
+  in reading order, as one undo step and one roll-log group. Core `pointRerollPlan`; a plain
+  total, a value variable and an ordered deck are left alone.
 - **Markov chains** — `@markov`: weighted transition rules, walk N steps from a
   start state; click to re-walk. An optional **name** registers the chain so
   `{name}` runs a fresh walk from any grammar or shorthand (joined with ` → `).
@@ -40,6 +56,11 @@ Implemented:
   entries compose through the grammar engine, the name is callable anywhere as
   `{name}`, click re-rolls. Legacy `[[rolltable:]]` records migrate on load
   (`migrateRolltables`; frozen result preserved — a migration never re-rolls).
+- **Paste a printed range table (G3, #1773):** the Roll table dialog accepts `01-15 Result` and
+  `2-4: Result` lines, reads the die from the ranges (d6 to d100, d66, and a sum of dice such as
+  2d6 via `diceSumWays`), and weights each row by the rolls it covers. Core `rangeTableParts`; a
+  gap, overlap, backwards range or impossible end fails in the preview, naming the line. The pill
+  shows only the result.
 - **Malformed `{seq …}` narration** (keyword-commit): once a body opens with `seq `, a tail that
   will not parse classifies `invalid` instead of falling through. This closed TWO failures with one
   branch: a bad tail WITH a pipe reached the alternation branch and froze a nonsense pill

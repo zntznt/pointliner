@@ -11,3 +11,7 @@
 node_modules
 package.json
 package-lock.json
+# #1892: the one exception, CI's own tools, locked so their transitive tree is
+# pinned. The app still has no dependencies.
+!tools/ci/package.json
+!tools/ci/package-lock.json

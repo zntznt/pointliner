@@ -520,6 +520,10 @@ continues the row above. The pill shows only the result. If a number is missing 
 overlap, the preview names the line to fix and the table is not made until every roll has one
 result.
 
+A list with no ranges works too: a title, then one entry per line (a class register, a list of
+names). Each line is one equally likely entry, so `kids`, `Ava`, `Ben`, `Chloe` becomes
+`kids: Ava | Ben | Chloe`, callable as `{kids}`.
+
 ---
 
 ## Markov chains
