@@ -9052,8 +9052,9 @@ function parseDice(input, vars = {}) {
 // (dice, deck shuffles, a roll's pick) come from a mulberry32 stream seeded by root.seed, so opening a
 // shared doc with the same seed reproduces the same session. `srand` falls back to Math.random when no
 // seed is set, so default docs behave exactly as before and the test harness's Math.random hook still
-// works. It is NOT used for keys/ids (those must stay unique) or for LIVE render-time re-rolls (a bare
-// alternation), which would make the frozen stream depend on render count.
+// works. It is NOT used for keys/ids (those must stay unique). #1864: every generator pick routes
+// through it (dice, alternations, Markov steps, nested sequences and shuffles), so the seed dialog's
+// promise covers oracle answers and table rolls, not only dice.
 let _sessionRng = null;
 function srand() { return _sessionRng ? _sessionRng() : Math.random(); }
 // (Re)seed the session RNG from the current doc. Called on every doc load and whenever the seed is
@@ -9390,7 +9391,7 @@ function parseMarkov(def) {
 function weightedPick(targets) {
   const total = targets.reduce((a, t) => a + t.w, 0);
   if (total <= 0) return null;
-  let r = Math.random() * total;
+  let r = srand() * total;
   for (const t of targets) { r -= t.w; if (r < 0) return t.to; }
   return targets[targets.length - 1].to;
 }
@@ -13684,9 +13685,8 @@ function mtBaseChromeHtml(node, model, readOnly) {
       : (node.qbase.showAll && qm.total > QBASE_ROW_CAP
         ? `<button type="button" class="mt-qbase-cap" aria-label="Cap the list at ${QBASE_ROW_CAP} rows (currently showing all ${escQ(String(qm.total))})">Cap at ${QBASE_ROW_CAP}</button>`
         : '');
-    // A list's table view names its list, not an empty search (table-view-proposal.md slice 1).
     const list = node.qbase.scope === 'siblings' ? parentOf(node.id) : null;
-    const src = qbaseSourceText(node.qbase, list ? (list === root ? 'this document' : displayText(list)) : '');
+    const src = qbaseCaption(node);
     h += `<div class="mt-qbase-strip"><div class="mt-qbase-head" role="button" tabindex="0"`
       + ` aria-label="${list ? 'Table view' : 'Query base'}: ${escQ(src)}. ${escQ(count)} matching point${qm.total === 1 ? '' : 's'}. Press Enter to edit the query and columns."`
       + ` title="Edit query and columns">`
@@ -13931,12 +13931,28 @@ function qbaseTitleHtml(nid) {
   const src = nid && nodeById(nid);
   return escHtml(src ? stripCaptionTags(displayText(src)) : '');
 }
+// A list's table view names its list, not an empty search (table-view-proposal.md slice 1).
+function qbaseCaption(node) {
+  const list = node.qbase.scope === 'siblings' ? parentOf(node.id) : null;
+  return qbaseSourceText(node.qbase, list ? (list === root ? 'this document' : displayText(list)) : '');
+}
 // #1704: a cell commit repaints the point's outline row on the spot, its text AND the chrome outside
 // it (the due chip lives in .node-props-row), the way exitEdit does. The deferred full render below
 // skips while focus stays in the grid.
+// #1778: and its READERS, the way exitEdit does: a total over the column (the list heading's
+// `{= sum(hours)}`) and every table caption repeating one. Text only, so focus stays in the cell.
 function qbaseRepaintSource(src) {
   repaintNodeContent(src);
   for (const id of affordanceDirtyIds(src, parentOf(src.id) || null)) refreshRowChrome(id);
+  repaintComputedDependents(src.id);
+  for (const ex of document.querySelectorAll('.md-table-host[data-id] .mt-qbase-expr')) {
+    const b = nodeById(ex.closest('.md-table-host').dataset.id);
+    const was = ex.textContent, now = b?.qbase ? qbaseCaption(b) : was;
+    if (now === was) continue;
+    ex.textContent = now;
+    const head = ex.closest('.mt-qbase-head');   // its spoken label names the list too
+    head?.setAttribute('aria-label', head.getAttribute('aria-label').replace(was, () => now));
+  }
 }
 function qbaseRowLabel(src) { return (src && displayText(src) || '(untitled)').slice(0, 40); }
 function qbaseRenameCommit(host, node, cell, nid, raw, was, srcText) {
@@ -14997,7 +15013,8 @@ function mtWireCells(host, node) {
     scheduleCellPopHide(cell);   // FR-1: close the role popover on a genuine focus-leave
     // B1: and referencing points ELSEWHERE repaint via a deferred, focus-aware render —
     // only when the value actually changed on a projecting base.
-    if (raw !== enteredWith && isVarBase(node)) scheduleVarBaseRender(host);
+    // #1778: their pill text now, as exitEdit does; the deferred render skips while focus stays here.
+    if (raw !== enteredWith && isVarBase(node)) { repaintComputedDependents(node.id); scheduleVarBaseRender(host); }
     // #1387: the edit is fully settled (commit, promote, epilogue) — record it as ONE text entry.
     if (_mtCellEditStart && _mtCellEditStart.id === node.id) {
       recordTextEdit(node.id, _mtCellEditStart.text, node.text);
@@ -21016,184 +21033,777 @@ function colonlessGenerateKeyword(body) {
   return rest.includes('{') ? w : null;     // only a nested brace can be shredded
 }
 const colonlessGenerateAttempt = (body) => colonlessGenerateKeyword(body) !== null;
+// ── #1814: BRACE_KINDS, the one ordered table every brace walk reads ───────────────────────────
+// A {body} is asked four questions, by four walks that used to be four hand-ordered if-chains:
+//   classify  what the edit surface and the cue say it is: 'artifact' | 'invalid' | 'literal'
+//   promote   what leaving the point turns it into: a [[type:KEY]] token, '' (consumed) or null (stays text)
+//   resolve   what it reads as nested inside a rule or a pick: a value, or a visible {…?} marker
+//   reason    why an 'invalid' body did not become a pill
+// Each walk kept its own order, so the same body could be sniffed as one kind by one walk and another
+// kind by the next (#1798, #1591, #1359 were all that). Now there is ONE order, this array, and a body
+// belongs to the first kind that claims it. A kind is
+//   { id, sniff(body, env) -> parts | falsy,
+//     classify(p, body, env), promote(p, node, body, env, say), resolve(p, body, ctx), reason(p, body, env) }
+// A walk method returning undefined steps aside to the next kind (a sniff that matched but a builder
+// that refused, or a reference that does not resolve where a later kind may still read it). A kind with
+// no method for a walk is invisible to that walk. `attempt: true` is the keyword-commit shape: the body
+// committed to a form its parser turned down, so it is 'invalid', it stays text, and nested it is a
+// marker; BRACE_ATTEMPT below is that answer, written once. `reason` is never a walk of its own: it asks the
+// classify walk which kind claimed the body and lets THAT kind explain, so the explanation can never
+// describe a different kind from the one the cue was drawn for.
+// env is { rules, vars }: the classifier's arguments, the nested walk's ctx, or the live document for
+// promotion (read lazily, as the old chain did). A census in tests/test.mjs runs a row of every kind
+// through all four walks and fails when they disagree.
+const BRACE_ATTEMPT = {
+  classify: () => 'invalid',
+  promote: () => null,
+  resolve: (p, body) => `{${body}?}`,
+};
+const braceMarker = (p, body) => `{${body}?}`;   // a top-level-only form nested inside an expansion
+// Anonymous grammar wrapping `origin: <src>`: the record most promotions ride (unfold, refold, prune,
+// export and re-roll all come from the grammar machinery). undefined when the def will not build, so
+// the walk steps aside exactly as the old chain fell through.
+function anonGrammarToken(node, src) {
+  const roll = makeGrammarRoll(`origin: ${src}`, 'origin');
+  if (!roll) return undefined;
+  roll.anon = true;   // UXP-33: the synthetic `origin` stays out of the document namespace
+  (node.grammar ||= []).push(roll);
+  return `[[grammar:${roll.key}]]`;
+}
+function displayVarToken(node, name) {
+  const rec = { key: varKey(), name, expr: '' };
+  (node.vars ||= []).push(rec);
+  return `[[var:${rec.key}]]`;
+}
+const ownKey = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
+// A reference reads when a rule or a variable of that name exists. Dotted names check the dotted
+// sub-rule or variable first, then the base (the A6 indirection).
+function braceRefResolves(base, field, env) {
+  const b = base.toLowerCase(), dotted = field == null ? null : `${b}.${field.toLowerCase()}`;
+  return !!((dotted && (env.rules[dotted] || ownKey(env.vars, dotted))) || env.rules[b] || ownKey(env.vars, b));
+}
+// What a keyword-committed body that did not parse says about itself. One function for every keyword
+// kind, in the order the old reason chain kept, so each keyword names its own form (#1505's rule).
+function keywordReason(body, vars) {
+  // A {rule …}: the keyword committed, so the tail is what went wrong. Name the shape rather than the
+  // parser, and separate the two ways it fails. #1591: `[\s:]` so {rule: a | b} gets the first of them.
+  if (/^rule[\s:]/i.test(body)) {
+    const rm = /^rule\s+([^:]+?)\s*:(.*)$/i.exec(body);
+    if (!rm || !rm[1].trim()) return 'A rule needs a name before the colon: try {rule tavern: The Rusty Flagon}.';
+    const name = rm[1].trim();
+    if (/\s/.test(name)) return 'A rule name has to be one word: try {rule ' + name.replace(/\s+/g, '') + ': option | option}.';
+    if (!rm[2].trim()) return 'A rule named "' + name + '" needs something after the colon: try {rule ' + name + ': option | option}.';
+    return 'This rule could not be read. A name, a colon, then the options: try {rule ' + name + ': option | option}.';
+  }
+  // A {seq …}. The separators are the whole difficulty here, so lead with them, and where the fix is
+  // mechanical (commas) hand back the corrected line. States are separated by SPACES; `|` marks where
+  // done begins. #1591: `[\s:]` so {seq: a | b} is asked for its name.
+  if (/^seq[\s:]/i.test(body)) {
+    const sm = /^seq\s+([^:]*?)\s*:(.*)$/i.exec(body);
+    if (!sm || !sm[1].trim()) return 'A sequence needs a name before the colon: try {seq Flow: TODO | DONE}.';
+    const name = sm[1].trim(), tail = (sm[2] || '').trim();
+    if (/\s/.test(name)) return 'A sequence name has to be one word: try {seq ' + name.replace(/\s+/g, '') + ': ' + (tail || 'TODO | DONE') + '}.';
+    if (!tail) return 'A sequence named "' + name + '" needs its states: try {seq ' + name + ': TODO | DONE}.';
+    if (tail.indexOf(',') >= 0) {
+      const fixed = tail.replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
+      return 'States are separated by spaces, not commas: try {seq ' + name + ': ' + fixed + '}.';
+    }
+    if (tail.indexOf('|') < 0) return 'A sequence needs a | to mark where done begins: try {seq ' + name + ': ' + tail.replace(/\s+(\S+)$/, ' | $1') + '}.';
+    return 'This sequence could not be read. States are separated by spaces and a | marks where done begins: try {seq ' + name + ': TODO | DONE}.';
+  }
+  // query/count/roll committed to their keyword but the tail is empty or unparseable.
+  // #1814: with the count and folder a roll may carry ({roll 0: x}), the same prefix verbAttempt claims.
+  const VERB = /^(query|count|roll)(?:\s+\d+)?(?:\s+folder)?\s*:/i;
+  if (VERB.test(body)) {
+    const verb = VERB.exec(body)[1].toLowerCase();
+    const had = body.replace(VERB, '').trim() ? 'This ' + verb + ' could not be read. ' : '';
+    if (verb === 'count') return had + 'A count needs a search after the colon: try {count: is:todo} or {count: #tag}.';
+    if (verb === 'roll')  return had + 'A roll needs something to roll on: try {roll: #tag} to pick a random point with that tag.';
+    return had + 'A query needs a search after the colon: try {query: is:todo}.';
+  }
+  // {prop …} with no key: value. #1591: and {prop: …}, the colon with no key.
+  if (/^prop[\s:]/i.test(body)) {
+    const key = /^prop\s+([^:]+?)\s*:/i.exec(body)?.[1]?.trim();
+    if (key && /^(?:due|start)$/i.test(key)) return 'A date needs a date value: try {date ' + key.toLowerCase() + ': tomorrow}.';
+    return 'A property needs a key and a value: try {prop hp: 12}.';
+  }
+  if (/^date\s*:/i.test(body)) return 'A date needs a key and a date value: try {date due: tomorrow}.';
+  if (/^date\s+(?:due|start)\s*:/i.test(body)) {
+    const key = /^date\s+(due|start)\s*:/i.exec(body)[1].toLowerCase();
+    return 'A date needs a valid date value: try {date ' + key + ': tomorrow}.';
+  }
+  // {oracle: <bad band>}: the odds words are a closed set, so list them.
+  if (/^oracle\s*:/i.test(body)) {
+    const p = oracleParts(body);   // G2: a state-read oracle names why its odds will not read
+    return (p?.dynamic && oracleOdds(p.expr, vars).error) || 'An oracle takes an odds word: certain, likely, even, unlikely or impossible. Try {oracle: likely}.';
+  }
+  if (/^meter\s*:/i.test(body)) return 'A meter reads a value over its max: try {meter: hp/hpmax} or {meter: 8/12}.';
+  // {shuffle|cycle|once|stopping: <bad list>}. #1591: each mode in its own words (#1505's rule).
+  const dsh = deckSearchHint(body);
+  if (dsh) return dsh;
+  const deckMode = /^(shuffle|cycle|once|stopping)(?:\s+\d{1,2})?\s*:/i.exec(body);
+  if (deckMode) return EMPTY_STUB_FORM[deckMode[1].toLowerCase()];
+  if (/^markov\s*:/i.test(body)) return 'A markov chain links states with arrows: try {markov: a→b, b→c}.';
+  return undefined;
+}
+const keywordKindReason = (p, body, env) => keywordReason(body, env.vars);
+// An attempted glue template ({{The} {Rusty|Gilded} {Flagon|Crown}}): the shape is right, so the fault
+// is one of its parts. Name the first part that does not resolve, since "this template is invalid"
+// would leave the user rereading three groups looking for the bad one.
+function templateReason(p, body, env) {
+  const ta = templateAttempt(body);
+  const bad = ta && ta.bodies.find(b => classifyBraceBody(b, env.rules, env.vars) !== 'artifact');
+  if (bad == null) return undefined;
+  const one = bad.trim();
+  const named = /^[a-z_][\w]*$/i.test(one)
+    ? ' Type {rule ' + one.toLowerCase() + ': option | option} to make it one, or take the braces off it to keep it as plain words.'
+    : ' Give it options like {a | b}, or take the braces off it to keep it as plain words.';
+  return 'Every part of a template has to be a picker or a defined rule. "{' + one + '}" is neither.' + named;
+}
+// A generator keyword typed with no argument ({oracle}, {roll}, {shuffle}, {deck}) reads as a bare
+// undefined name; point at the form it actually needs. Only reached when no rule/var owns the name.
+const BARE_KEYWORD_REASON = {
+  oracle:  'An oracle needs an odds word: try {oracle: likely} (or certain, even, unlikely, impossible).',
+  roll:    'A roll needs something to roll on: try {roll: #tag} to pick a random point with that tag.',
+  shuffle: 'A shuffle needs a list to deal from: try {shuffle: a | b | c}.',
+  deck:    FAMILY_NAME_CUE.deck,   // #1538: one sentence for the word, bare or with a colon
+  clock:   'A clock is not a brace pill. Type a bracket clock like [o 0/6], then click it to advance.',
+};
+// The long dotted reference a body names, when the longest dotted prefix is a real variable, or null.
+function dottedVarReads(body, vars) { const dvp = dottedVarParts(body); return dvp && resolveDottedVar(dvp.segs, vars) != null ? dvp : null; }
+const diceish = (body) => diceShaped(body) || DICE_ATTEMPT.test(body.replace(/\s/g, ''));   // {2d6}, {a+1d6}, or a faceless {2d}
+
+const BRACE_KINDS = [
+  { id: 'quoted',
+    // {"text"} / {'text'} is fixed prose, not a rule/var lookup: the escape hatch for a bare word as a
+    // string ({label := "hello"}). First, so quotes win over every sniff (#521): a quoted body holding
+    // a top-level | ({"a | b"}) must never reach the alternation split. Nested, the inside still
+    // interpolates (a literal text frame with live {…}).
+    sniff: (body) => isQuotedLiteral(body),
+    classify: () => 'literal',
+    promote: () => null,
+    resolve: (p, body, ctx) => expandTemplate(body.slice(1, -1), ctx),
+  },
+  { id: 'stub',
+    // An EMPTY-bodied keyword pill (#1213), {roll: }, {= }, {count: }, {shuffle: }…, is an unfinished
+    // pill. Left alone its braces leak into the rendered prose, so promotion consumes it to nothing,
+    // the one "an empty pill vanishes" rule. Before every keyword parser (they all reject an empty
+    // tail). The predicate lives in braceBodyIsEmptyStub so the ANNOUNCEMENT asks the same question
+    // (#1505). Promotion only: the edit surface still calls it an attempt, which is what earns the cue.
+    sniff: (body) => braceBodyIsEmptyStub(body),
+    promote: () => '',
+  },
+  { id: 'math',
+    sniff: (body) => body[0] === '=',
+    classify(p, body, env) {
+      const expr = body.slice(1).trim();
+      if (!expr) return 'invalid';
+      if (evalMath(expandAggExpr(expr, null), env.vars) !== null) return 'artifact';
+      // a roll inside math ({= 1d6+2}) is a generative math pill: evalMath can't see the die, so freeze it
+      // and validate the frozen numeric form. AFTER the normal path so simulate(N, 2d6, …) (whose dice is a
+      // function ARGUMENT, resolved by expandAggExpr) is never mistaken for a raw roll.
+      if (mathHasDice(expr) && evalMath(expandAggExpr(freezeDiceInExpr(expr), null), env.vars) !== null) return 'artifact';
+      // #1319: a rollup/word aggregate returns 0 with the null node used here, so an expression that
+      // COMBINES them ({= round(100*sum(a)/sum(b))}) can read as null AT CLASSIFY TIME while it computes
+      // fine against the live node at render. Any node-dependent aggregate is a real compute pill.
+      if (/\b(?:sum|avg|count|min|max|words)\s*\(/i.test(expr)) return 'artifact';
+      // #889: a deterministic conversion error is a real calculation that errors: a loud #ERR pill.
+      return mathPrepassErrs(expr) ? 'artifact' : 'invalid';
+    },
+    promote(p, node, body) {
+      // validate against the node's inherited scope (#461) so a pill referencing an own/ancestor prop
+      // promotes; falls back to doc vars for a node with no props / no ancestors.
+      const roll = makeMathResult(body.slice(1).trim(), resolveNodeScope(node, ancestorsOf(node), collectVars()));
+      if (!roll) return null;
+      (node.math ||= []).push(roll);
+      return `[[math:${roll.key}]]`;
+    },
+    resolve(p, body, ctx) {
+      // #1798: math before anything splits it ({= 1 | 2} is a broken sum, not a pick). Inner braces
+      // first ({= {2d6} + 1}), then the same pipeline as the top-level pill (#1790).
+      const expr = body.includes('{') ? expandTemplate(body.slice(1), ctx) : body.slice(1);
+      const r = evalMathLikePill(expr, cookieNode || null, ctx.vars);
+      return r === null ? '?' : r;
+    },
+    reason(p, body, env) {
+      const expr = body.slice(1).trim();
+      const phrase = mathReasonPhrase(mathErrorReason(expr, env.vars), expr);
+      return phrase ? 'This calculation uses ' + phrase + '.' : 'This calculation could not be evaluated. Check the formula.';
+    },
+  },
+  { id: 'varDecl',
+    // {name := expr}: a formula, a distribution or a random pick, frozen like the dialog's. Right after
+    // {= } so `:=` can never reach the grammar rule parser. Top-level only: a config write has no
+    // meaning inside an expansion, so nested it is a visible marker, never shredded ({x := a | b}).
+    sniff: (body) => parseVarDecl(body),
+    classify(decl, body, env) {
+      // #952: lockstep with promotion through the shared varDeclKind: a formula (live, self-heals) and
+      // a distribution (a seeded uncertain value) are both valid.
+      if (varDeclKind(decl.expr, env.vars) !== 'pick') return 'artifact';
+      // #1243: a contest source ("A vs B") is a valid pick when BOTH sides parse as dice, the exact
+      // condition rollPickRecord promotes on.
+      const vs = parseVersus(decl.expr);
+      if (vs) return versusValid(vs.left, vs.right, env.vars) ? 'artifact' : 'invalid';
+      // G1: a roll inside arithmetic is valid iff it rolls, so it never freezes as its own text.
+      if (mathHasDice(decl.expr) && !parseDice(decl.expr, env.vars)) return diceMathRoll(decl.expr, env.vars) !== null ? 'artifact' : 'invalid';
+      const c = classifyBraceBody(decl.expr, env.rules, env.vars);
+      // A quoted-string RHS classifies 'literal' (a fixed text value): it IS a usable pick source (#522).
+      return (c === 'artifact' || c === 'literal' || splitTopLevel(decl.expr, '|').length > 1) ? 'artifact' : 'invalid';
+    },
+    promote(decl, node) {
+      // `typed: true` marks a declaration authored via {name := expr} (vs the dialog): only typed
+      // declarations unfold back to editable text, safe because the name lives in the text.
+      // #952: the distribution case is claimed before the pick branch: an estimate RHS reads as a pick
+      // to varDeclIsPick, and the pick path would freeze it into a display STRING. The record stores a
+      // SEED, never samples, so every reader re-derives the identical array (references correlate).
+      const declKind = varDeclKind(decl.expr, collectVars());
+      let rec = null;
+      if (declKind === 'dist') rec = { key: varKey(), name: decl.name, kind: 'dist', expr: decl.expr, seed: estNewSeed(), typed: true };
+      else if (declKind === 'formula') rec = { key: varKey(), name: decl.name, expr: decl.expr, kind: undefined, rolled: undefined, typed: true };
+      else {
+        const pr = rollPickRecord(decl.expr);
+        if (pr === null) return null;   // RHS resolves as neither math nor a pick source: stays literal
+        rec = { key: varKey(), name: decl.name, kind: 'pick', expr: decl.expr, rolled: pr.rolled, versus: pr.versus, faces: pr.faces, typed: true };
+      }
+      (node.vars ||= []).push(rec);
+      // a later brace in this same promotion pass may read the fresh name ({r := 1d20} {r == 20: …})
+      resetDocCaches();
+      return `[[var:${rec.key}]]`;
+    },
+    resolve: braceMarker,
+  },
+  { id: 'versus',
+    // #1243: a BARE contest {A vs B} is an anonymous comparison, valid iff both sides resolve to a
+    // number. Before dice so `2d6 vs 2d6` never reads as one broken dice expression.
+    sniff(body, env) { const vs = parseVersus(body); return vs && versusValid(vs.left, vs.right, env.vars) ? vs : null; },
+    classify: () => 'artifact',
+    promote(vs, node, body) {
+      // The pick-var machinery with an EMPTY name: collectVars skips a nameless var (no namespace
+      // pollution), renderVarPill drops the `$name =` prefix, and it re-rolls / unfolds like the named form.
+      const pr = rollPickRecord(body);
+      if (pr === null || !pr.versus) return undefined;
+      const rec = { key: varKey(), name: '', kind: 'pick', expr: body.replace(/\s+/g, ' ').trim(), rolled: pr.rolled, versus: pr.versus, typed: true };
+      (node.vars ||= []).push(rec);
+      resetDocCaches();
+      return `[[var:${rec.key}]]`;
+    },
+    resolve: (vs, body, ctx) => versusText(rollVersus(vs.left, vs.right, ctx.vars)),   // both totals and the verdict
+  },
+  { id: 'cond',
+    // {cond: then | else}. Before alternation, since the else-branch carries a top-level `|`.
+    sniff: (body) => condParts(body),
+    classify: () => 'artifact',
+    // Wrapped in a brace so the synthetic origin rule expands through resolveBrace (which resolves the
+    // conditional) rather than the rule-level `|` split.
+    promote: (cp, node, body) => anonGrammarToken(node, `{${body}}`),
+    resolve(cp, body, ctx) {
+      // A roll can drive the branch: {{2d6} > 3: hit | miss} rolls the test each time the conditional
+      // rolls. Resolve an embedded {…} and freeze a BARE die before evaluating. A brace-free, die-free
+      // test (danger > 3) is untouched.
+      let cond = cp.cond;
+      if (cond.indexOf('{') >= 0) cond = expandTemplate(cond, ctx);
+      if (mathHasDice(cond)) cond = freezeDiceInExpr(cond);
+      // #540: the string-equality arm first (a quoted side makes it a TEXT comparison); not applicable
+      // → the numeric evalMath path. NaN = a string condition whose ref can't resolve.
+      // A condition gets the SAME scope a `{= }` on this point gets, so one name means one thing on one
+      // point (P1, #1356): resolveNodeScope layers own props over ancestors over doc vars, and
+      // expandAggExpr pre-substitutes sum()/count("…") so evalMath's number-only contract is untouched.
+      // A node-less caller keeps the document-only scope, which is what the dialog previews want.
+      // NOTE, deliberately NOT claimed: nodePropVars keeps NUMERIC props only, so a TEXT property still
+      // cannot drive a string condition.
+      const _scope = cookieNode ? resolveNodeScope(cookieNode, ancestorsOf(cookieNode), ctx.vars) : ctx.vars;
+      const sv = strCondVerdict(cond, _scope);
+      const v = sv !== null ? (isNaN(sv) ? null : sv) : evalMath(expandAggExpr(cond, cookieNode, _scope), _scope);
+      if (v === null) return `{${cp.cond}?}`;             // condition couldn't resolve → visible marker (P4)
+      // The chosen BRANCH gets the same widened scope as the test, or `{hp > 1: {= hp * 2} left | none}`
+      // takes the right branch and then renders `? left`. Same scope on both sides of the colon.
+      return expandTemplate(v ? cp.then : cp.else, _scope === ctx.vars ? ctx : { ...ctx, vars: _scope });
+    },
+  },
+  { id: 'deck',
+    // {shuffle|cycle|once|stopping: a | b | c}: a deck/cycle pill (a grammar record carrying mode/items
+    // + draw state). Before alternation since the items carry a top-level `|`.
+    sniff: (body) => seqParts(body),
+    classify: () => 'artifact',
+    promote(sp, node) {
+      const rec = makeSeqGen(sp.mode, sp.items, undefined, sp.count);
+      if (!rec) return undefined;
+      (node.grammar ||= []).push(rec);
+      return `[[grammar:${rec.key}]]`;
+    },
+    resolve(sp, body, ctx) {
+      // Nested, a deck has no per-instance record to hold state, so it degrades to a uniform random
+      // draw from its items (the stateful behaviour lives only in the standalone pill).
+      if (sp.count > 1) {
+        // #542: a counted shuffle nested in a rule deals N DISTINCT items per expansion, capped at the
+        // item count: a fresh stateless shuffle each time.
+        const tbl = sp.mode === 'shuffle' ? deckTable(sp.items, ctx.rules) : null;   // G6: over a named table
+        if (tbl) {
+          const order = weightedOrder(tbl.map(a => altWeight(a, ctx.vars)), srand);
+          if (order.length) return order.slice(0, sp.count).map(i => expandTemplate(tbl[i].template, ctx)).join(' ').trim();
+        }
+        return shuffledIndices(sp.items.length, srand).slice(0, Math.min(sp.count, sp.items.length))
+          .map(i => expandTemplate(sp.items[i], ctx)).join(' ').trim();
+      }
+      return expandTemplate(sp.items[Math.floor(srand() * sp.items.length)], ctx);
+    },
+  },
+  { id: 'markov',
+    // {markov: a→b, b→c}: an anonymous, typed markov pill. A NAMED chain stays a dialog feature.
+    sniff: (body) => markovParts(body),
+    classify: () => 'artifact',
+    promote(mk, node) {
+      const roll = makeTypedMarkovRoll(mk.def);
+      if (!roll) return undefined;
+      (node.markov ||= []).push(roll);
+      return `[[markov:${roll.key}]]`;
+    },
+    resolve(mk) { const roll = makeTypedMarkovRoll(mk.def); return roll ? roll.path.join(' → ') : `{markov?}`; },
+  },
+  { id: 'deckAttempt', attempt: true,
+    // UXP-253: `shuffle:` is a keyword-commit, like `seq`/`rule`/`oracle`/`meter`/`date`: reaching here
+    // means the keyword WAS typed and its body did not parse. #1659: a counted shuffle ({shuffle 3: …}),
+    // and any deck whose list is one search, are attempts too.
+    sniff: (body) => /^shuffle\s*:/i.test(body) || /^shuffle\s+\d{1,2}\s*:/i.test(body) || deckSearchHint(body),
+    reason: keywordKindReason,
+  },
+  { id: 'markovAttempt', attempt: true,
+    sniff: (body) => /^markov\s*:/i.test(body),
+    reason: keywordKindReason,
+  },
+  { id: 'familyName', attempt: true,
+    // #1538: a family name with a colon ({deck: a | b | c}) is an attempt at a deck, not a pick between
+    // "deck: a" and "b". It stays text so the cue can teach the mode. (The empty {deck: } is a stub.)
+    sniff: (body) => familyNameAttempt(body),
+    reason: (fam) => FAMILY_NAME_CUE[fam],
+  },
+  { id: 'seqDecl',
+    // {seq Flow: BACKLOG DOING | SHIPPED}: a named [[seq:KEY]] pill, the typed twin of the @ Sequence
+    // dialog. KEYWORD-COMMIT: once a body opens with `seq `, a tail that will not parse is INVALID,
+    // otherwise a broken tail WITH a pipe would reach alternation and freeze a nonsense pill.
+    // #1591: unless it is a colon-less pick that only starts with the word ({seq of events | timeline}).
+    // A sequence is named doc-wide config: the pill is ATOMIC, and nested it is a marker.
+    sniff: (body) => /^seq\s/i.test(body) && !colonlessKeywordPick(body) && { sd: seqDeclParts(body) },
+    classify: (p) => p.sd ? 'artifact' : 'invalid',
+    promote(p, node) {
+      if (!p.sd) return null;
+      // SPREAD, do not enumerate (#1404): seqDeclParts already returns exactly the record's shape, so
+      // this door and the dialog door agree by construction and carry any field the parser gains later.
+      const rec = { key: seqKey(), ...p.sd };
+      (node.seq ||= []).push(rec);
+      return `[[seq:${rec.key}]]`;
+    },
+    resolve: braceMarker,
+    reason: keywordKindReason,
+  },
+  { id: 'ruleDecl',
+    // {rule tavern: The {adj} {noun}}: a registered [[grammar:KEY]] pill callable as {tavern} anywhere.
+    // KEYWORD-COMMIT (the oracle/meter shape): a tail that will not parse is INVALID, never prose. That
+    // verdict earns the .brace-attempt cue and engages promoteInlineShorthand's anti-shred guard;
+    // without it a broken {rule x: The {a} {b}} would have its inner braces promoted as orphan pills.
+    // #1591: a colon-less pick that only starts with the word ({rule of thumb | rule of law}) is not one.
+    sniff: (body) => /^rule\s/i.test(body) && !colonlessKeywordPick(body) && { rd: ruleDeclParts(body) },
+    classify: (p) => p.rd ? 'artifact' : 'invalid',
+    promote(p, node) {
+      if (!p.rd) return null;
+      const roll = makeGrammarRoll(`${p.rd.name}: ${p.rd.rhs}`, p.rd.name);
+      if (!roll) return null;   // a well-formed keyword with an unrollable tail stays literal
+      // `typed: true` (not `anon`): a DECLARED name is the point of this form, so collectRules and
+      // collectCallables must see it; resetDocCaches so a later brace in this pass can call it.
+      roll.typed = true;
+      (node.grammar ||= []).push(roll);
+      resetDocCaches();
+      return `[[grammar:${roll.key}]]`;
+    },
+    resolve: braceMarker,
+    reason: keywordKindReason,
+  },
+  { id: 'prop',
+    // LEAN FLOOR: {prop KEY: VALUE} writes a property and CONSUMES the brace (it shows as a chip). An
+    // empty value clears the key. {prop …} with no `key: value` is an ATTEMPT, not prose (UXP-253),
+    // except a colon-less pick that only starts with the word ({prop up | lean on}, #1591).
+    sniff(body) {
+      const pd = propDeclParts(body);
+      return pd ? { pd } : (/^prop\s/i.test(body) && !colonlessKeywordPick(body) && { pd: null });
+    },
+    classify: (p) => p.pd ? 'artifact' : 'invalid',
+    promote(p, node) { if (!p.pd) return null; setProp(node, p.pd.key, p.pd.val); return ''; },
+    resolve: braceMarker,
+    reason: keywordKindReason,
+  },
+  { id: 'date',
+    // LEAN FLOOR: {date due: VALUE} / {date start: VALUE}, the sidecar date. An empty value is valid (it
+    // clears the date); an unparseable one stays literal on exit, so the edit surface says so LIVE (#407).
+    sniff: (body) => dateDeclParts(body),
+    classify: (dd) => (!dd.val || parseDueDate(dd.val) !== null) ? 'artifact' : 'invalid',
+    promote(dd, node, body, env, say) {
+      if (!dd.val) { setDateProp(node, dd.key, ''); return ''; }        // empty → clear
+      if (parseDueDate(dd.val) === null) {                               // invalid → stays literal {date …}
+        if (typeof say === 'function') say('Not a valid date: ' + dd.val + '. ' + dateFormsHint()); // P4 parity with /due:value (#407)
+        return null;
+      }
+      setDateProp(node, dd.key, dd.val); return '';
+    },
+    resolve: braceMarker,
+    reason: keywordKindReason,
+  },
+  { id: 'query',
+    // {query: is:todo | due:week}: a live [[query:KEY]] embedded search.
+    sniff: (body) => queryParts(body),
+    classify: () => 'artifact',
+    promote(qp, node) {
+      const rec = { key: queryKey(), expr: qp.expr };
+      (node.query ||= []).push(rec);
+      return `[[query:${rec.key}]]`;
+    },
+    // P1: a query/count is DOCUMENT-wide, nested or not, so these read `root` rather than
+    // `cookieNode || root`; cookieNode stays the self-exclusion. {roll:} reads `root` too (#1107).
+    resolve(qp) { const picked = pickFromQuery(qp.expr, root, cookieNode ? cookieNode.id : null); return picked || `{query: ${qp.expr}?}`; },
+  },
+  { id: 'count',
+    // {count: <query>}: the SAME query sidecar with show:'count' (#541). Recomputed live each render.
+    sniff: (body) => countParts(body),
+    classify: () => 'artifact',
+    promote(cnp, node) {
+      const rec = { key: queryKey(), expr: cnp.expr, show: 'count' };
+      (node.query ||= []).push(rec);
+      return `[[query:${rec.key}]]`;
+    },
+    resolve: (cnp) => String(queryRows(cnp.expr, root, cookieNode ? cookieNode.id : null, 1).total),   // #541: 0 is a valid answer
+  },
+  { id: 'roll',
+    // {roll: <search-query>}: pick a random point matching the query, DOCUMENT-wide (#1107), like its
+    // siblings. Promotes to an anonymous grammar wrapping `origin: {roll: …}`, so it freezes and
+    // re-rolls like any grammar pill. Before alternation: its query carries `|` for OR-clauses.
+    sniff: (body) => rollParts(body),
+    classify: () => 'artifact',
+    promote(rlp, node, body) {
+      // Freeze the first value with this brace's raw source hidden from its own query: while
+      // `{roll: #tag}` is still in node.text, the host line MATCHES the tag it queries and could be
+      // picked as its own first value. The token replaces the source right after promotion.
+      const rawText = node.text;
+      node.text = rawText.replace(`{${body}}`, '');
+      let roll;
+      try { roll = makeGrammarRoll(`origin: {${body}}`, 'origin'); }
+      finally { node.text = rawText; }
+      if (!roll) return undefined;
+      roll.anon = true; (node.grammar ||= []).push(roll); return `[[grammar:${roll.key}]]`;
+    },
+    resolve(rlp) {
+      // #899: `{roll folder: …}` draws from the whole reading set instead. hostId still excludes the
+      // pill's own point on both paths, so a roll can never draw itself. A scope that changes with the
+      // query's CONTENT is deliberately NOT offered (P1): `folder` stays the single opt-in widening.
+      const hostId = cookieNode ? cookieNode.id : null;
+      const picked = dealHits(rlp.folder ? queryHitsFolder(rlp.expr, hostId) : queryHits(rlp.expr, root, hostId, root), rlp.count);
+      // The marker is inline TEXT, so it stays short; renderGrammarPill turns it into the tooltip
+      // (UXP-232). It echoes the modifier so the marker reads back as the source that made it.
+      return picked || `{roll${rlp.count > 1 ? ' ' + rlp.count : ''}${rlp.folder ? ' folder' : ''}: ${rlp.expr}?}`;
+    },
+  },
+  { id: 'verbAttempt', attempt: true,
+    // UXP-253 parity: query/count/roll committed to their keyword but the tail did not parse. Without
+    // this `{count: }` / `{query:}` would fall through to 'literal' and leak its raw braces with no cue.
+    sniff: (body) => /^(?:query|count|roll(?:\s+\d+)?(?:\s+folder)?)\s*:/i.test(body),
+    reason: keywordKindReason,
+  },
+  { id: 'oracle',
+    // {oracle: likely}: the band name is a closed set, so an unknown band is an ATTEMPT (#543). It
+    // promotes to EXACTLY the anonymous Yes/No grammar the oracle dialog builds, and the BAND rides
+    // the record so the pill round-trips its own words (#1499).
+    sniff: (body, env) => /^oracle\s*:/i.test(body) && { orp: oracleParts(body) },
+    classify: ({ orp }, body, env) => orp && (!orp.dynamic || !oracleOdds(orp.expr, env.vars).error) ? 'artifact' : 'invalid',
+    promote({ orp }, node) {
+      if (!orp) return null;
+      // G2: a state-read oracle keeps its SOURCE as the rule, so every ask re-reads the variables. It
+      // promotes only while its odds read; otherwise it stays literal with the attempt cue (P4).
+      if (orp.dynamic) {
+        if (oracleOdds(orp.expr, collectVars()).error) return null;
+        const arg = orp.label + (orp.swing ? ' + swing' : '');
+        const roll = makeGrammarRoll(`origin: {oracle: ${arg}}`, 'origin');
+        if (!roll) return undefined;
+        roll.anon = true; roll.oracle = arg; (node.grammar ||= []).push(roll); return `[[grammar:${roll.key}]]`;
+      }
+      const roll = makeGrammarRoll(`origin: ${orp.body}`, 'origin');
+      if (!roll) return undefined;
+      roll.anon = true;
+      roll.oracle = orp.label.toLowerCase() + (orp.swing ? ' + swing' : '');   // rides _grammar with the rest of the record
+      (node.grammar ||= []).push(roll); return `[[grammar:${roll.key}]]`;
+    },
+    resolve({ orp }, body, ctx) {
+      if (!orp) return `{${body}?}`;
+      if (!orp.dynamic) return expandTemplate(`{${orp.body}}`, ctx);   // #543: a Yes/No pick at the band's odds
+      const o = oracleOdds(orp.expr, ctx.vars);   // G2: odds read at ask time; unreadable odds → marker (P4)
+      return o.error ? `{${body}?}` : expandTemplate(`{${oracleOddsBody(o.pct, orp.swing)}}`, ctx);
+    },
+    reason: keywordKindReason,
+  },
+  { id: 'meter',
+    // {meter: hp/hpmax}: a text-recipe pill (a live bar via resolveMeter, no sidecar, like {= sum()}).
+    // The text IS the pill, so promotion leaves it as text; the keyword commits, so a malformed body
+    // is an ATTEMPT. Top-level only: nested it is a marker.
+    sniff: (body) => /^meter\s*:/i.test(body),
+    classify: (p, body) => parseMeter(body) ? 'artifact' : 'invalid',
+    promote: () => null,
+    resolve: braceMarker,
+    reason: keywordKindReason,
+  },
+  { id: 'action',
+    // {HP -= damage}: an action pill, a text recipe like meter (run live on click). Before the
+    // alternation/template kinds, since its rhs is a bare expression. Text, and top-level only.
+    sniff: (body) => parseActionPill(body),
+    classify: () => 'artifact',
+    promote: () => null,
+    resolve: braceMarker,
+  },
+  { id: 'repeat',
+    // {3x: template}: emit the template N times. Promotes to an anonymous grammar wrapping the body.
+    sniff: (body) => repeatParts(body),
+    classify: () => 'artifact',
+    promote: (rp, node, body) => anonGrammarToken(node, `{${body}}`),
+    resolve(rp, body, ctx) {
+      // Each expansion is independent (dice re-roll, rules re-pick), joined by a single space.
+      // #545: a dice-shaped count ({2d4x: goblin}) rolls N fresh per expansion, clamped to [0, 99].
+      let n = rp.n;
+      if (rp.dice) {
+        const terms = parseDice(rp.dice, ctx.vars);
+        n = terms ? Math.max(0, Math.min(99, rollParsed(terms).total)) : 0;
+      }
+      const out = [];
+      // stop the fan-out the moment the shared output budget is blown, so a nested {Nx:{Nx:…}} bomb
+      // can't keep multiplying after the cap is hit (expandTemplate catches the depth; this the width).
+      for (let i = 0; i < n; i++) {
+        if (ctx && ctx.emitted !== undefined && ctx.emitted > GRAMMAR_OUTPUT_CAP) { out.push('…'); break; }
+        out.push(expandTemplate(rp.template, ctx));
+      }
+      return out.join(' ').trim();
+    },
+  },
+  { id: 'mod',
+    // {beast.cap} / {3.ord}: a modified reference. A literal-integer base always resolves; an unknown
+    // base is an attempt. Promotes through the grammar wrap (the load-bearing A1 decision: rule and var
+    // bases both route through grammar, never the var-pill path).
+    sniff: (body) => modParts(body),
+    classify: (mp, body, env) => (/^\d+$/.test(mp.base) || braceRefResolves(mp.base, null, env)) ? 'artifact' : 'invalid',
+    promote: (mp, node, body, env) => (/^\d+$/.test(mp.base) || env.rules[mp.base.toLowerCase()] || mp.base.toLowerCase() in env.vars)
+      ? anonGrammarToken(node, `{${body}}`) : null,
+    resolve(mp, body, ctx) {
+      const low = mp.base.toLowerCase();
+      let s;
+      if (/^\d+$/.test(mp.base)) s = mp.base;             // literal integer base → apply mods to the digits
+      else if (ctx.rules[low]) s = expandRule(low, ctx);
+      else if (ownKey(ctx.vars, low)) s = formatVarValue(ctx.vars[low]);
+      else return `{${mp.base}?}`;                         // undefined name → visible marker, mods not applied
+      return applyMods(s, mp.mods);
+    },
+    // Name the fix, not just the miss.
+    reason: (mp) => /^\d+$/.test(mp.base) ? undefined
+      : 'No rule or variable named "' + mp.base + '" to build this from. Type {rule ' + mp.base + ': option | option} to define it as a rule.',
+  },
+  { id: 'field',
+    // {weapon.damage}: a sub-rule field of a picked item (A6), or a dotted VARIABLE (a variable-base
+    // projection like orc.hp). After mod so a modifier suffix wins the `.` overlap. An unresolved one
+    // steps aside, so a long dotted variable can still claim it (dottedVar), and otherwise ends as
+    // prose: {file.name} stays plain text at the top level, and nested, inside a generator, it is a
+    // visible marker (P4).
+    sniff: (body) => fieldParts(body),
+    classify: (fp, body, env) => braceRefResolves(fp.base, fp.field, env) ? 'artifact' : undefined,
+    promote(fp, node, body, env) {
+      const b = fp.base.toLowerCase(), dotted = `${b}.${fp.field.toLowerCase()}`;
+      // rules first; then a dotted VARIABLE promotes to a DISPLAY-ONLY var pill (a live value read,
+      // like a bare {knownVar}); the A6 base var indirection keeps its grammar wrap last.
+      if (env.rules[dotted] || env.rules[b]) { const t = anonGrammarToken(node, `{${body}}`); if (t) return t; }
+      if (dotted in env.vars) return displayVarToken(node, body);
+      if (b in env.vars) return anonGrammarToken(node, `{${body}}`);
+      return undefined;
+    },
+    resolve(fp, body, ctx) {
+      const s = resolveField(fp.base.toLowerCase(), fp.field.toLowerCase(), ctx);
+      return s != null ? s : dottedVarReads(body, ctx.vars) ? undefined : `{${fp.base}.${fp.field}?}`;
+    },
+  },
+  { id: 'fieldMod',
+    // {weapon.damage.cap}: a field read shaped by modifiers (#545, A6 phase 2). Same verdicts as field:
+    // unresolved, it steps aside, so the base variable {Orc.Name.s} of a base named Orc still reads.
+    sniff: (body) => fieldModParts(body),
+    classify: (fmp, body, env) => braceRefResolves(fmp.base, fmp.field, env) ? 'artifact' : undefined,
+    promote(fmp, node, body, env) {
+      const b = fmp.base.toLowerCase(), dotted = `${b}.${fmp.field.toLowerCase()}`;
+      return (env.rules[dotted] || dotted in env.vars || env.rules[b] || b in env.vars) ? anonGrammarToken(node, `{${body}}`) : undefined;
+    },
+    resolve(fmp, body, ctx) {
+      const s = resolveField(fmp.base.toLowerCase(), fmp.field.toLowerCase(), ctx);
+      return s != null ? applyMods(s, fmp.mods) : dottedVarReads(body, ctx.vars) ? undefined : `{${body}?}`;
+    },
+  },
+  { id: 'dottedVar',
+    // {monsters.orc.hp[.mod…]}: a LONG dotted reference. Claims only when the longest dotted prefix is
+    // a real variable (resolveDottedVar); otherwise later kinds read it, so an unrelated dotted phrase
+    // stays literal text. Exact name → a display-only var pill; a modifier tail → the grammar wrap.
+    sniff: (body, env) => dottedVarReads(body, env.vars),
+    classify: () => 'artifact',
+    promote: (dvp, node, body, env) => dvp.segs.join('.').toLowerCase() in env.vars
+      ? displayVarToken(node, body) : anonGrammarToken(node, `{${body}}`),
+    resolve: (dvp, body, ctx) => resolveDottedVar(dvp.segs, ctx.vars),
+  },
+  { id: 'dice',
+    // {2d6}, {4d6kh3}, {2d6!}, {4dF}.
+    sniff: (body, env) => diceish(body) && parseDice(body, env.vars),
+    classify: () => 'artifact',
+    promote(terms, node, body) {
+      if (!diceShaped(body)) return undefined;
+      const roll = makeDiceRoll(body);
+      if (!roll) return undefined;
+      (node.dice ||= []).push(roll); return `[[dice:${roll.key}]]`;
+    },
+    resolve: (terms, body) => diceShaped(body) ? String(rollParsed(terms).total) : undefined,
+  },
+  { id: 'diceTypo', attempt: true,
+    // UXP-254: AFTER dice, because dice is the only pill form whose keyword is its SHAPE: placed earlier
+    // it would condemn VALID Fate dice ({4dF}). The tail is a SINGLE letter on purpose: an existing pin
+    // records that {2days} is prose.
+    sniff: (body) => /^(\d+)d([a-z])$/i.exec(body),
+    reason: (dm) => `Dice need a number of sides: try {${dm[1]}d6}. "${dm[2]}" is not a number.`,
+  },
+  { id: 'est',
+    // {5 to 10}, {normal(8, 2)}: an uncertain estimate. SR-7: a constructor may reference variables.
+    sniff: (body, env) => estParts(body, env.vars),   // the expr STRING (or null), not an object
+    classify: () => 'artifact',
+    promote(estE, node, body, env) {
+      const rec = makeEstRoll(estE, env.vars);
+      if (!rec) return undefined;
+      (node.est ||= []).push(rec); return `[[est:${rec.key}]]`;
+    },
+    // A fresh seed per expansion, as the standalone pill does: a seed derived from the expression
+    // string would give every nested estimate the same numbers (#952).
+    resolve(ep, body, ctx) { const s = sampleUncertain(ep, 400, estNewSeed(), cookieNode || null, ctx.vars); return s ? formatDist(s) : `{est?}`; },
+  },
+  { id: 'condAttempt', attempt: true,
+    // #1359: a body that reads as an attempted TEST is an attempt, not a two-way pick. Late, so every
+    // legitimate colon form above has already claimed its body; nested it names the term it could
+    // not read instead of a silent coin flip between "COND: THEN" and "ELSE".
+    sniff: (body) => condAttempt(body),
+    resolve: (p, body) => `{${splitCondTop(body, ':')[0].trim()}?}`,
+    reason: (p, body) => condAttemptReason(body),
+  },
+  { id: 'keyword', attempt: true,
+    // #1591: a keyword committed and nothing above accepted its tail, so it is an attempt, not a pick.
+    // Without it {meter: a | b} would be announced as staying text and then frozen as "meter: a".
+    sniff: (body) => keywordCommitted(body),
+    reason: keywordKindReason,
+  },
+  { id: 'alternation',
+    // {a | b 2 | c}: an anonymous grammar.
+    sniff: (body) => { const alts = splitTopLevel(body, '|'); return alts.length > 1 && alts; },
+    classify: () => 'artifact',
+    promote: (alts, node, body) => anonGrammarToken(node, body),
+    resolve: (alts, body, ctx) => expandTemplate(pickWeightedAlt(alts.map(parseAlt), ctx.vars).template, ctx),
+  },
+  { id: 'name',
+    // {color} → a known rule/table; {strength} → a display-only variable pill. A stray {word} that
+    // matches neither is an attempt at the top level and a marker nested.
+    sniff: (body) => /^[a-z_][\w]*$/i.test(body),
+    classify(p, body, env) {
+      const low = body.toLowerCase();
+      return (env.rules[low] || ownKey(env.vars, low) || varDistRec(env.vars, low)) ? 'artifact' : 'invalid';
+    },
+    promote(p, node, body, env) {
+      const low = body.toLowerCase();
+      if (env.rules[low]) { const t = anonGrammarToken(node, `{${body}}`); if (t) return t; }
+      // #952: a distribution is not IN the resolved map (it is not a number), so the sibling lane is
+      // consulted too, or {cost} stays raw prose for the very variable just declared.
+      const cv = env.vars;
+      if (low in cv || varDistRec(cv, low)) return displayVarToken(node, body);
+      return null;
+    },
+    resolve(p, body, ctx) {
+      const low = body.toLowerCase();
+      if (ctx.rules[low]) return expandRule(low, ctx);
+      if (ownKey(ctx.vars, low)) return formatVarValue(ctx.vars[low]);
+      return `{${body}?}`;
+    },
+    reason: (p, body) => BARE_KEYWORD_REASON[body.toLowerCase()]
+      || 'No rule or variable named "' + body + '" is defined. Type {rule ' + body + ': option | option} to make it a rule, {' + body + ' := 5} to make it a variable, or wrap it in backticks to keep it as text.',
+  },
+  { id: 'bracedMod',
+    // {{a|b}.cap}: a modifier chain on an inline generator. Before template so a trailing .mod is a
+    // modifier, not glued text. Valid iff the {…} base is a valid pill; promotes as one brace group so
+    // the nested walk resolves the base and folds the modifiers.
+    sniff: (body) => bracedModParts(body),
+    classify: (bmc, body, env) => classifyBraceBody(bmc.inner.slice(1, -1), env.rules, env.vars) === 'artifact' ? 'artifact' : 'invalid',
+    promote: (bmc, node, body, env) => classifyBraceBody(bmc.inner.slice(1, -1), env.rules, env.vars) === 'artifact'
+      ? anonGrammarToken(node, `{${body}}`) : null,
+    resolve: (bmc, body, ctx) => applyMods(expandTemplate(bmc.inner, ctx), bmc.mods),
+    reason: templateReason,
+  },
+  { id: 'bracedDice',
+    // {{a}d{b}} / {2d{sides}}: a parametrized die. Before template so it is a die, not glued text.
+    // Params re-resolve each roll (a live pool size).
+    sniff: (body) => bracedDiceParts(body),
+    classify: () => 'artifact',
+    promote: (p, node, body) => anonGrammarToken(node, `{${body}}`),
+    resolve(p, body, ctx) {
+      const terms = parseDice(expandTemplate(body, ctx), ctx.vars);
+      return terms ? String(rollParsed(terms).total) : `{${body}?}`;   // params didn't make a valid die → marker (P4)
+    },
+  },
+  { id: 'template',
+    // {Ael|Bor}{ric|wyn} glue template (#916): ONE anonymous grammar whose single alternative is the
+    // template. Template-SHAPED with a part that does not resolve is an ATTEMPT, so it earns the cue and
+    // the anti-shred guard instead of being shredded into orphan pills; a bare-word chunk
+    // ({see {color} sample}) fails templateAttempt and stays prose.
+    sniff: (body) => templateAttempt(body),
+    classify: (t, body, env) => t.bodies.every(b => classifyBraceBody(b, env.rules, env.vars) === 'artifact') ? 'artifact' : 'invalid',
+    promote: (t, node, body, env) => t.bodies.every(b => classifyBraceBody(b, env.rules, env.vars) === 'artifact')
+      ? anonGrammarToken(node, body) : null,
+    resolve: (t, body, ctx) => t.bodies.every(b => classifyBraceBody(b, ctx.rules, ctx.vars) === 'artifact')
+      ? expandTemplate(body, ctx) : `{${body}?}`,
+    reason: templateReason,
+  },
+  { id: 'colonless', attempt: true,
+    // #1501: a generate keyword one punctuation mark short ({shuffle {a|b}}). Only a nested brace can be
+    // shredded, so only a nested brace triggers it. Not position-sensitive: it excludes any body
+    // carrying its colon, so no valid form can reach it wherever it sits.
+    sniff: (body) => colonlessGenerateKeyword(body),
+    reason(ck) {
+      // #1538: "needs a colon after deck" would send the reader to {deck: …}, which is the mistake.
+      if (FAMILY_NAME_CUE[ck]) return FAMILY_NAME_CUE[ck];
+      return `This needs a colon after ${ck}: try {` + (REPEAT_KEYWORD_RE.test(ck) ? `${ck}: {a|b}` : GENERATE_FORM_HINT[ck]) + '}.';
+    },
+  },
+  { id: 'diceAttempt', attempt: true,
+    // Dice-looking but unparseable: an attempted roll. Last, so every form above has had its chance.
+    sniff: (body) => diceish(body),
+    reason(p, body, env) {
+      if (DICE_ATTEMPT.test(body.replace(/\s/g, ''))) return 'This looks like a dice roll but is missing its number of sides. Try a form like 2d6 or d20.';
+      // #1776: dice that read, around a name with no value here. Name the value, as {= } does.
+      const probe = diceArithProbe(body);
+      const phrase = probe && mathReasonPhrase(mathErrorReason(probe, env.vars), probe);
+      if (phrase) return 'This roll uses ' + phrase + '.';
+      return 'This looks like a dice roll but could not be read. Try a form like 2d6 or d20+3.';
+    },
+  },
+];
+// The first kind that claims `body` for `walk`, and what it answered, or null when none does. Pure as
+// far as the walk method is (promotion writes the node it is handed).
+function braceClaim(walk, body, env, node, say) {
+  for (const kind of BRACE_KINDS) {
+    const fn = kind[walk] || (kind.attempt && BRACE_ATTEMPT[walk]);
+    if (!fn) continue;
+    const p = kind.sniff(body, env);
+    if (!p) continue;
+    const answer = walk === 'promote' ? fn(p, node, body, env, say) : fn(p, body, env);
+    if (answer !== undefined) return { kind, p, answer };
+  }
+  return null;
+}
+// The id of the kind a body classifies as, or null for prose. Pure; the census reads it.
+function braceKindOf(body, rules, vars) {
+  return braceClaim('classify', String(body ?? '').trim(), { rules, vars })?.kind.id ?? null;
+}
 function classifyBraceBody(body, rules, vars) {
   body = (body || '').trim();
   if (!body) return 'literal';
-  // String literal: {"text"} / {'text'} is a fixed literal, checked FIRST so quotes always
-  // win — mirroring resolveBrace's quote-first rule (#521). Without this, a quoted body whose
-  // inner text holds a top-level | (e.g. {"a | b"}) would fall through to the alternation split
-  // and promote to a shredded alternation.
-  if (isQuotedLiteral(body)) return 'literal';
-  if (body[0] === '=') {                                                // {= expr}
-    const expr = body.slice(1).trim();
-    if (!expr) return 'invalid';
-    if (evalMath(expandAggExpr(expr, null), vars) !== null) return 'artifact';
-    // a roll inside math ({= 1d6+2}) is a generative math pill — evalMath can't see the die, so freeze it
-    // and validate the frozen numeric form. Checked AFTER the normal path so simulate(N, 2d6, …) (whose
-    // dice is a function ARGUMENT, resolved by expandAggExpr) is never mistaken for a raw roll. Deep pass.
-    if (mathHasDice(expr) && evalMath(expandAggExpr(freezeDiceInExpr(expr), null), vars) !== null) return 'artifact';
-    // #1319: a rollup/word aggregate returns 0 with the null node used here, so an
-    // expression that COMBINES them ({= round(100*sum(a)/sum(b))}, a division by a sum) can go NaN and
-    // read as null AT CLASSIFY TIME while it computes fine against the live node at render (or errors
-    // loudly as #ERR). Recognize any node-dependent aggregate as a real compute pill, so it promotes instead of
-    // silently staying prose.
-    if (/\b(?:sum|avg|count|min|max|words)\s*\(/i.test(expr)) return 'artifact';
-    // #889: a deterministic conversion error (cross-dimension convert → #ERR from the pre-pass) is a
-    // real calculation that errors → promote to a loud #ERR pill, not raw-braces prose on load.
-    return mathPrepassErrs(expr) ? 'artifact' : 'invalid';
-  }
-  const decl = parseVarDecl(body);                                     // {name := expr}
-  if (decl) {
-    // valid if the RHS is a formula OR a usable pick source. Mirrors promoteBraceBody's
-    // formula-vs-pick inference via the shared varDeclIsPick(): a formula (incl. a
-    // reference to a not-yet-defined var, {y := x}) is always a valid artifact; a pick
-    // source is valid when it actually resolves (a rule / alternation / dice / literal).
-    // #952: lockstep with promoteBraceBodyIn's varDecl arm through the shared varDeclKind — a
-    // formula (live, self-heals) and a distribution (a seeded uncertain value) are both valid.
-    if (varDeclKind(decl.expr, vars) !== 'pick') return 'artifact';
-    // #1243: a contest source ("A vs B") is a valid pick when BOTH sides parse as dice — the exact
-    // condition rollPickRecord promotes on, so classify and promote stay in lockstep (#952).
-    const vs = parseVersus(decl.expr);
-    if (vs) return versusValid(vs.left, vs.right, vars) ? 'artifact' : 'invalid';
-    // G1: a roll inside arithmetic is valid iff it rolls, so it never freezes as its own text.
-    // Lockstep with rollPickSource's freeze arm.
-    if (mathHasDice(decl.expr) && !parseDice(decl.expr, vars)) return diceMathRoll(decl.expr, vars) !== null ? 'artifact' : 'invalid';
-    const c = classifyBraceBody(decl.expr, rules, vars);
-    // A quoted-string RHS classifies 'literal' (a fixed text value) — it IS a usable pick source,
-    // exactly what rollPickSource accepts (#522).
-    return (c === 'artifact' || c === 'literal' || splitTopLevel(decl.expr, '|').length > 1) ? 'artifact' : 'invalid';
-  }
-  // #1243: a BARE contest `{A vs B}` (no `name :=`) is an anonymous comparison — valid iff both sides
-  // resolve to a number, the same test the named form uses. Promotes to a nameless pill (promoteBraceBodyIn).
-  const bareVs = parseVersus(body);
-  if (bareVs && versusValid(bareVs.left, bareVs.right, vars)) return 'artifact';
-  if (condParts(body)) return 'artifact';                              // {cond: a|b}
-  if (seqParts(body)) return 'artifact';                               // {shuffle: a|b|c}
-  if (markovParts(body)) return 'artifact';                            // {markov: a→b, b→c}
-  // UXP-253: `shuffle:` and `markov:` are keyword-commits too, like `seq`/`rule`/`oracle`/`meter`/`date`.
-  // Reaching this line means the keyword WAS typed and its body did not parse, so it is an attempt,
-  // not prose.
-  // (Unlike `seq`, there is no shred to close here: `seqParts` accepts comma-separated items, so
-  // `{shuffle: a, b | c}` parses and stays a real pill. Verified, not assumed.)
-  if (/^shuffle\s*:/i.test(body)) return 'invalid';
-  // #1659: a counted shuffle ({shuffle 3: …}), and any deck whose list is one search, are attempts too
-  if (/^shuffle\s+\d{1,2}\s*:/i.test(body) || deckSearchHint(body)) return 'invalid';
-  if (/^markov\s*:/i.test(body)) return 'invalid';
-  // #1538: a family name with a colon ({deck: a | b | c}) is an attempt at a deck, not a pick
-  // between "deck: a" and "b". Saying so here is what keeps it off the alternation line below.
-  if (familyNameAttempt(body)) return 'invalid';
-  // {seq Flow: A B | C} — KEYWORD-COMMIT, like oracle/meter/rule. Once a body opens with `seq `, a
-  // tail that will not parse is INVALID. Otherwise a broken tail WITH a pipe would reach the
-  // alternation branch and become a nonsense pill, and one WITHOUT a pipe would say nothing.
-  // #1591: unless it is a colon-less pick that only starts with the word ({seq of events | timeline}).
-  if (/^seq\s/i.test(body) && !colonlessKeywordPick(body)) return seqDeclParts(body) ? 'artifact' : 'invalid';
-  // {rule tavern: The {adj} {noun}} — a typed named grammar declaration. KEYWORD-COMMIT (the
-  // oracle/meter shape): once the body opens with `rule `, a tail that will not parse is INVALID,
-  // never prose. That verdict is what earns it the .brace-attempt cue and, more importantly, what
-  // engages promoteInlineShorthand's anti-shred guard — without it a broken {rule x: The {a} {b}}
-  // classifies 'literal' and the walk descends to promote its inner braces as orphan pills.
-  // #1591: a colon-less pick that only starts with the word ({rule of thumb | rule of law}) is not one.
-  if (/^rule\s/i.test(body) && !colonlessKeywordPick(body)) return ruleDeclParts(body) ? 'artifact' : 'invalid';
-  if (propDeclParts(body)) return 'artifact';                          // {prop owner: zeo} (LEAN FLOOR)
-  // {prop …} committed to the keyword but has no `key: value` → an ATTEMPT, not prose (the same
-  // keyword-commit shuffle/markov/seq/rule/oracle/meter already carry, UXP-253). Without it a
-  // `{prop hp}` (no colon) or `{prop : 5}` (no key) would fall through to 'literal' and leak raw braces.
-  // #1591: except a colon-less pick that only starts with the word ({prop up | lean on}).
-  if (/^prop\s/i.test(body) && !colonlessKeywordPick(body)) return 'invalid';
-  const dd0 = dateDeclParts(body);                                     // {date due: friday} (LEAN FLOOR)
-  // lockstep with promoteBraceBody (#407): an unparseable value stays literal on exit,
-  // so the edit surface must say so LIVE (gr-bad) instead of promising a promotion.
-  // An empty value is valid (it clears the date on exit).
-  if (dd0) return (!dd0.val || parseDueDate(dd0.val) !== null) ? 'artifact' : 'invalid';
-  if (queryParts(body)) return 'artifact';                             // {query: is:todo}
-  if (countParts(body)) return 'artifact';                             // {count: is:todo} — a live inline count (#541)
-  if (rollParts(body)) return 'artifact';                              // {roll: is:todo} — pick a random matching point
-  // UXP-253 parity: query/count/roll committed to their keyword (opened with `verb:`) but the tail did
-  // not parse — an ATTEMPT, not prose. Without this a `{count: }` / `{query:}` / `{roll: }` (empty or
-  // malformed tail) would fall through to 'literal' and leak its raw braces into rendered prose with no cue.
-  if (/^(?:query|count|roll(?:\s+\d+)?(?:\s+folder)?)\s*:/i.test(body)) return 'invalid';
-  // {oracle: likely} — the band name is a closed set, so an unknown band is an ATTEMPT
-  // (typo styling), not prose; the text still stays literal on exit (#543, the #407 model).
-  if (/^oracle\s*:/i.test(body)) { const p = oracleParts(body); return p && (!p.dynamic || !oracleOdds(p.expr, vars).error) ? 'artifact' : 'invalid'; }
-  // {meter: hp/hpmax} — a text-recipe pill (renders a live bar via resolveMeter, no sidecar,
-  // like {= sum()}). The `meter:` keyword commits to the form, so a malformed body is an ATTEMPT,
-  // not prose. Recognizing it here gives it grammar styling in edit mode, matching its render.
-  if (/^meter\s*:/i.test(body)) return parseMeter(body) ? 'artifact' : 'invalid';
-  // {HP -= damage} — an action pill (a text-recipe like meter: the {…} stays literal, run live
-  // on click). Recognized here so it styles as a real pill in edit mode and never promotes to a
-  // sidecar. Sniffed before the alternation/template branches (its rhs is a bare expression).
-  if (parseActionPill(body)) return 'artifact';
-  if (repeatParts(body)) return 'artifact';                            // {3x: template}
-  const mp = modParts(body);                                           // {beast.cap} / {3.ord}
-  if (mp) {
-    if (/^\d+$/.test(mp.base)) return 'artifact';                      // literal integer base always resolves
-    const low = mp.base.toLowerCase();
-    return (rules[low] || Object.prototype.hasOwnProperty.call(vars, low)) ? 'artifact' : 'invalid';
-  }
-  const fp = fieldParts(body);                                         // {weapon.damage}
-  if (fp) {
-    const b = fp.base.toLowerCase();
-    // artifact only when it resolves (direct sub-rule, a dotted VARIABLE — a variable-base
-    // projection like orc.hp — or the base is a known rule/var); else 'literal' so prose
-    // like {file.name} with no such rule stays plain text.
-    return (rules[`${b}.${fp.field.toLowerCase()}`] || Object.prototype.hasOwnProperty.call(vars, `${b}.${fp.field.toLowerCase()}`) || rules[b] || Object.prototype.hasOwnProperty.call(vars, b)) ? 'artifact' : 'literal';
-  }
-  const fmp0 = fieldModParts(body);                                    // {weapon.damage.cap} (#545)
-  if (fmp0) {
-    const b = fmp0.base.toLowerCase();
-    return (rules[`${b}.${fmp0.field.toLowerCase()}`] || Object.prototype.hasOwnProperty.call(vars, `${b}.${fmp0.field.toLowerCase()}`) || rules[b] || Object.prototype.hasOwnProperty.call(vars, b)) ? 'artifact' : 'literal';
-  }
-  const dvp0 = dottedVarParts(body);                                   // {monsters.orc.hp[.mod…]}
-  // artifact iff the longest-dotted-prefix + all-modifier-tail rule resolves against the vars
-  // map (mirrors resolveDottedVar). An unresolvable body does NOT claim — fall through to the
-  // later sniffs, exactly like the resolveBrace branch, so it ends 'literal' the same way.
-  if (dvp0 && resolveDottedVar(dvp0.segs, vars) != null) return 'artifact';
-  const diceClean = body.replace(/\s/g, '');
-  const diceish = diceShaped(body) || DICE_ATTEMPT.test(diceClean);   // {2d6}, {a+1d6}, or a faceless {2d}
-  if (diceish && parseDice(body, vars)) return 'artifact';
-  // UXP-254: the LAST silent rejected input, and it must sit AFTER the parseDice line above —
-  // dice is the only pill form whose keyword is its SHAPE, so a commit placed with the keyword
-  // commits fires before dice are ever parsed and condemns VALID Fate dice (`{4dF}`, documented in
-  // guide/generating-text.md). Reaching here means the shape looks like dice and parseDice refused
-  // it, so it is an attempt, not prose. The tail is a SINGLE letter
-  // on purpose: an existing pin records that `{2days}` is prose, and a looser `\d+d[a-z]` broke it.
-  if (/^\d+d[a-z]$/i.test(body)) return 'invalid';
-  if (estParts(body, vars)) return 'artifact';                         // {5 to 10} / {lo to hi}
-  // #1359: a body that reads as an attempted TEST is an attempt, not a two-way pick. Placed HERE,
-  // last before the alternation fall-through, so every legitimate colon form above (roll/query/
-  // count/oracle/prop/date/seq/rule/markov/shuffle/meter/action) has already claimed its body.
-  if (condAttempt(body)) return 'invalid';
-  // #1591: a keyword committed and nothing above accepted its tail, so it is an attempt, not a pick.
-  if (keywordCommitted(body)) return 'invalid';
-  if (splitTopLevel(body, '|').length > 1) return 'artifact';           // {a|b}
-  if (/^[a-z_][\w]*$/i.test(body)) {                                    // {rule} / {var}
-    const low = body.toLowerCase();
-    return (rules[low] || Object.prototype.hasOwnProperty.call(vars, low) || varDistRec(vars, low)) ? 'artifact' : 'invalid';
-  }
-  // {{a|b}.cap} — a modifier chain on an inline generator. Checked BEFORE templateParts so a trailing
-  // .mod is a modifier, not glued literal text. Valid iff the {…} base itself is a valid pill; an
-  // unresolvable base ({{nope}.cap}) is an ATTEMPT, so it gets a cue rather than silently promoting.
-  const bmc = bracedModParts(body);
-  if (bmc) return classifyBraceBody(bmc.inner.slice(1, -1), rules, vars) === 'artifact' ? 'artifact' : 'invalid';
-  // {{a}d{b}} / {2d{sides}} — a parametrized die. Before templateParts so it is a die, not glued text.
-  if (bracedDiceParts(body)) return 'artifact';
-  if (templateParts(body, rules, vars)) return 'artifact';              // {…}glue{…} template (#916)
-  // A body that is template-SHAPED but whose parts don't all resolve is an ATTEMPT, not prose:
-  // {{The} {Rusty|Gilded} {Flagon|Crown}} is one word away from working, and calling it 'literal'
-  // would let promoteInlineShorthand descend and shred it into two orphan pills plus dead braces. Saying
-  // 'invalid' both earns the cue and engages the anti-shred guard, so it stays whole and explains
-  // itself. Prose braces are unaffected: a bare-word chunk ({see {color} sample}) fails
-  // templateAttempt's chunk gate, stays 'literal', and its inner braces still promote as before.
-  if (templateAttempt(body)) return 'invalid';                          // an attempted template (#916)
-  // #1501: saying 'invalid' earns the .brace-attempt cue AND engages
-  // promoteInlineShorthand's anti-shred guard, so the form stays whole instead of being taken apart
-  // around a promoted inner pill (the #916/UXP-253 mechanism).
-  // Placed last for readability rather than for correctness: colonlessGenerateKeyword excludes any
-  // body carrying its colon, so no valid form can reach it wherever it sits. Measured -- a mutant
-  // that moves it above the parsers survives, so this position is not load-bearing and is not pinned
-  // as if it were.
-  if (colonlessGenerateAttempt(body)) return 'invalid';
-  return diceish ? 'invalid' : 'literal'; // dice-looking but unparseable → attempted roll
+  return braceClaim('classify', body, { rules, vars })?.answer ?? 'literal';
 }
 
 // #916: a GLUE TEMPLATE body — nested balanced {…} groups optionally glued to bare literal
@@ -21334,138 +21944,11 @@ function braceAttemptAnnounce(body, rules, vars) {
 
 function braceAttemptReason(body, rules, vars) {
   body = (body || '').trim();
-  if (body[0] === '=') {                                                // {= expr}
-    const phrase = mathReasonPhrase(mathErrorReason(body.slice(1).trim(), vars), body.slice(1).trim());
-    return phrase ? 'This calculation uses ' + phrase + '.'
-                  : 'This calculation could not be evaluated. Check the formula.';
-  }
-  if (condAttempt(body)) return condAttemptReason(body);               // #1359: an attempted test, not a pick
-  const mp = modParts(body);                                           // {beast.cap} with no such rule/var
-  if (mp && !/^\d+$/.test(mp.base)) {
-    // Name the fix, not just the miss.
-    return 'No rule or variable named "' + mp.base + '" to build this from. Type {rule ' + mp.base + ': option | option} to define it as a rule.';
-  }
-  // A generator keyword typed with no argument ({oracle}, {roll}, {shuffle}, {deck}) reads as a
-  // bare undefined name today; point at the form it actually needs. Before the bare-name branch,
-  // since that branch would otherwise swallow these. Only reached when no rule/var owns the name.
-  const NEAR_MISS = {
-    oracle:  'An oracle needs an odds word: try {oracle: likely} (or certain, even, unlikely, impossible).',
-    roll:    'A roll needs something to roll on: try {roll: #tag} to pick a random point with that tag.',
-    shuffle: 'A shuffle needs a list to deal from: try {shuffle: a | b | c}.',
-    deck:    FAMILY_NAME_CUE.deck,   // #1538: one sentence for the word, bare or with a colon
-    clock:   'A clock is not a brace pill. Type a bracket clock like [o 0/6], then click it to advance.',
-  };
-  const nm = NEAR_MISS[body.toLowerCase()];
-  if (nm) return nm;
-  // #1538: the same family name WITH a colon, {deck: a | b | c} or an empty {deck: }. The word is
-  // the mistake, so name the modes it stands for.
-  const fam = familyNameAttempt(body);
-  if (fam) return FAMILY_NAME_CUE[fam];
-  // #1501: the same keywords one punctuation mark short. The NEAR_MISS map above only covers the
-  // BARE word ({oracle}); this is `{shuffle {a|b}}`: the keyword, an argument, and no colon.
-  // Name the missing colon and show the form, the way the rule branch does.
-  const ck = colonlessGenerateKeyword(body);
-  // #1538: "needs a colon after deck" would send the reader to {deck: …}, which is the mistake above.
-  if (ck && FAMILY_NAME_CUE[ck]) return FAMILY_NAME_CUE[ck];
-  if (ck) return `This needs a colon after ${ck}: try {`
-    + (REPEAT_KEYWORD_RE.test(ck) ? `${ck}: {a|b}` : GENERATE_FORM_HINT[ck]) + '}.';
-  // UXP-254: a dice-shaped typo. Pattern-matched rather than keyed like the entries above, because
-  // dice has no keyword — its shape IS the keyword. Names the fix, not just the miss, the same way
-  // the modifier branch above does.
-  const dm = /^(\d+)d([a-z])$/i.exec(body);
-  if (dm) return `Dice need a number of sides: try {${dm[1]}d6}. "${dm[2]}" is not a number.`;
-  // A {rule …} that classified invalid: the keyword committed, so the tail is what went wrong.
-  // Name the shape rather than the parser, and separate the two ways it fails.
-  // #1591: `[\s:]` so the colon with no name, {rule: a | b}, gets the first of them.
-  if (/^rule[\s:]/i.test(body)) {
-    const rm = /^rule\s+([^:]+?)\s*:(.*)$/i.exec(body);
-    if (!rm || !rm[1].trim()) return 'A rule needs a name before the colon: try {rule tavern: The Rusty Flagon}.';
-    const name = rm[1].trim();
-    if (/\s/.test(name)) return 'A rule name has to be one word: try {rule ' + name.replace(/\s+/g, '') + ': option | option}.';
-    if (!rm[2].trim()) return 'A rule named "' + name + '" needs something after the colon: try {rule ' + name + ': option | option}.';
-    return 'This rule could not be read. A name, a colon, then the options: try {rule ' + name + ': option | option}.';
-  }
-  // A {seq …} that classified invalid. The separators are the whole difficulty here, so lead with
-  // them, and where the fix is mechanical (commas) hand back the corrected line rather than
-  // describing it. States are separated by SPACES; `|` marks where done begins.
-  // #1591: `[\s:]` so the colon with no name, {seq: a | b}, is asked for its name.
-  if (/^seq[\s:]/i.test(body)) {
-    const sm = /^seq\s+([^:]*?)\s*:(.*)$/i.exec(body);
-    if (!sm || !sm[1].trim()) return 'A sequence needs a name before the colon: try {seq Flow: TODO | DONE}.';
-    const name = sm[1].trim(), tail = (sm[2] || '').trim();
-    if (/\s/.test(name)) return 'A sequence name has to be one word: try {seq ' + name.replace(/\s+/g, '') + ': ' + (tail || 'TODO | DONE') + '}.';
-    if (!tail) return 'A sequence named "' + name + '" needs its states: try {seq ' + name + ': TODO | DONE}.';
-    if (tail.indexOf(',') >= 0) {
-      const fixed = tail.replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
-      return 'States are separated by spaces, not commas: try {seq ' + name + ': ' + fixed + '}.';
-    }
-    if (tail.indexOf('|') < 0) return 'A sequence needs a | to mark where done begins: try {seq ' + name + ': ' + tail.replace(/\s+(\S+)$/, ' | $1') + '}.';
-    return 'This sequence could not be read. States are separated by spaces and a | marks where done begins: try {seq ' + name + ': TODO | DONE}.';
-  }
-  // query/count/roll committed to their keyword but the tail is empty or unparseable. Name the shape
-  // and the fix, matching the quality the rule/seq arms above already reach.
-  if (/^(?:query|count|roll)\s*:/i.test(body)) {
-    const verb = body.match(/^(query|count|roll)/i)[1].toLowerCase();
-    const had = body.replace(/^(?:query|count|roll)\s*:/i, '').trim() ? 'This ' + verb + ' could not be read. ' : '';
-    if (verb === 'count') return had + 'A count needs a search after the colon: try {count: is:todo} or {count: #tag}.';
-    if (verb === 'roll')  return had + 'A roll needs something to roll on: try {roll: #tag} to pick a random point with that tag.';
-    return had + 'A query needs a search after the colon: try {query: is:todo}.';
-  }
-  // {prop …} with no key: value. #1591: and {prop: …}, the colon with no key.
-  if (/^prop[\s:]/i.test(body)) {
-    const key = /^prop\s+([^:]+?)\s*:/i.exec(body)?.[1]?.trim();
-    if (key && /^(?:due|start)$/i.test(key)) return 'A date needs a date value: try {date ' + key.toLowerCase() + ': tomorrow}.';
-    return 'A property needs a key and a value: try {prop hp: 12}.';
-  }
-  if (/^date\s*:/i.test(body)) return 'A date needs a key and a date value: try {date due: tomorrow}.';
-  if (/^date\s+(?:due|start)\s*:/i.test(body)) {
-    const key = /^date\s+(due|start)\s*:/i.exec(body)[1].toLowerCase();
-    return 'A date needs a valid date value: try {date ' + key + ': tomorrow}.';
-  }
-  // {oracle: <bad band>} — the odds words are a closed set; list them (the bare-{oracle} NEAR_MISS
-  // above never fires here because this body carries a tail after the colon).
-  if (/^oracle\s*:/i.test(body)) {
-    const p = oracleParts(body);   // G2: a state-read oracle names why its odds will not read
-    return (p?.dynamic && oracleOdds(p.expr, vars).error) || 'An oracle takes an odds word: certain, likely, even, unlikely or impossible. Try {oracle: likely}.';
-  }
-  // {meter: <bad recipe>}
-  if (/^meter\s*:/i.test(body)) return 'A meter reads a value over its max: try {meter: hp/hpmax} or {meter: 8/12}.';
-  // {shuffle|cycle|once|stopping: <bad list>}. #1591: each mode in its own words (#1505's rule).
-  const dsh = deckSearchHint(body);
-  if (dsh) return dsh;
-  const deckMode = /^(shuffle|cycle|once|stopping)(?:\s+\d{1,2})?\s*:/i.exec(body);
-  if (deckMode) return EMPTY_STUB_FORM[deckMode[1].toLowerCase()];
-  // {markov: <no arrows>}
-  if (/^markov\s*:/i.test(body)) return 'A markov chain links states with arrows: try {markov: a→b, b→c}.';
-  if (/^[a-z_][\w]*$/i.test(body)) {                                   // {rumor} — a bare name
-    return 'No rule or variable named "' + body + '" is defined. Type {rule ' + body + ': option | option} to make it a rule, {' + body + ' := 5} to make it a variable, or wrap it in backticks to keep it as text.';
-  }
-  // An attempted glue template ({{The} {Rusty|Gilded} {Flagon|Crown}}): the shape is right, so the
-  // fault is one of its parts. Name the first part that does not resolve, since "this template is
-  // invalid" would leave the user rereading three groups looking for the bad one.
-  const ta = templateAttempt(body);
-  if (ta) {
-    const bad = ta.bodies.find(b => classifyBraceBody(b, rules, vars) !== 'artifact');
-    if (bad != null) {
-      const one = bad.trim();
-      const named = /^[a-z_][\w]*$/i.test(one)
-        ? ' Type {rule ' + one.toLowerCase() + ': option | option} to make it one, or take the braces off it to keep it as plain words.'
-        : ' Give it options like {a | b}, or take the braces off it to keep it as plain words.';
-      return 'Every part of a template has to be a picker or a defined rule. "{' + one + '}" is neither.' + named;
-    }
-  }
-  const diceClean = body.replace(/\s/g, '');
-  if (DICE_ATTEMPT.test(diceClean)) {                                  // {2d} — a die with no sides
-    return 'This looks like a dice roll but is missing its number of sides. Try a form like 2d6 or d20.';
-  }
-  if (diceShaped(body)) {                                              // {2d6x} — dice-looking
-    // #1776: dice that read, around a name with no value here. Name the value, as {= } does.
-    const probe = diceArithProbe(body);
-    const phrase = probe && mathReasonPhrase(mathErrorReason(probe, vars), probe);
-    if (phrase) return 'This roll uses ' + phrase + '.';
-    return 'This looks like a dice roll but could not be read. Try a form like 2d6 or d20+3.';
-  }
-  return 'This looks like a pill but could not be created. Check the syntax, or wrap it in backticks to keep it as text.';
+  // #1814: the kind that classified the body explains it, so the reason and the cue cannot disagree.
+  const env = { rules, vars }, hit = body ? braceClaim('classify', body, env) : null;
+  return (hit && hit.kind.reason && hit.kind.reason(hit.p, body, env))
+    || (!hit && keywordReason(body, vars))   // an unclaimed keyword-shaped body ({cycle:}) still names its form
+    || 'This looks like a pill but could not be created. Check the syntax, or wrap it in backticks to keep it as text.';
 }
 
 // What pill type will a valid {body} become? Returns [pillType, detail|null].
@@ -26952,7 +27435,7 @@ function pickWeightedAlt(alts, vars = {}) {
   const ws = alts.map(a => altWeight(a, vars));
   const total = ws.reduce((s, w) => s + w, 0);
   if (total <= 0) return alts[alts.length - 1];
-  let r = Math.random() * total;
+  let r = srand() * total;
   for (let i = 0; i < alts.length; i++) { r -= ws[i]; if (r < 0) return alts[i]; }
   return alts[alts.length - 1];
 }
@@ -27328,6 +27811,10 @@ const ARTICLE_A = new Set(['one','once','ewe','ewes','euro','euros','europe','eu
   'useless','user','users','usual','usually','usurp','utensil','utility','utopia','ukulele','ubiquitous',
   'uranium','ufo']);
 function indefiniteArticle(word) {
+  // #1847: a number takes the article of how it is read aloud. Only "eight..." (8, 80-89, 800-899),
+  // "eleven" and "eighteen" open on a vowel; the leading thousands group is the part said first.
+  const num = String(word).trim().match(/^\d[\d,]*/)?.[0].replace(/,/g, '');
+  if (num) { const lead = num.slice(0, num.length % 3 || 3); return lead[0] === '8' || lead === '11' || lead === '18' ? 'an' : 'a'; }
   const first = String(word).trim().toLowerCase().match(/^[a-z]+/)?.[0] || '';
   if (ARTICLE_AN.has(first)) return 'an';
   if (ARTICLE_A.has(first)) return 'a';
@@ -27564,8 +28051,7 @@ function deckShortNote(rec, rules, vars) {
 }
 
 // A fresh shuffled [0..n-1] (Fisher–Yates; routes through Math.random so tests can seed it). `rng`
-// lets an on-action caller (a stateful deck draw) route through the session RNG for reproducibility;
-// the stateless render-time shuffle keeps the default Math.random so it stays live.
+// lets a caller route through the session RNG (srand) for reproducibility under a document seed.
 function shuffledIndices(n, rng = Math.random) {
   const a = Array.from({ length: n }, (_, i) => i);
   for (let i = n - 1; i > 0; i--) {
@@ -27660,222 +28146,8 @@ function advanceSeq(rec, rules = collectRules(), vars = collectVars()) {
 function resolveBrace(body, ctx) {
   body = body.trim();
   if (body === '') return '';
-  // String literal: {"text"} (or '…') is literal text, NOT a rule/var lookup — the
-  // escape hatch so a bare word can be a fixed string ({label := "hello"}) instead of
-  // hunting for a rule named `hello`. Checked first so quotes always win. Nested {…}
-  // still expand inside (a literal text frame with live interpolation), like any template.
-  if (isQuotedLiteral(body)) {
-    return expandTemplate(body.slice(1, -1), ctx);   // the inside, quotes stripped (nested {…} still interpolate)
-  }
-  // #1798: classifyBraceBody's order. `=` is math before anything splits it ({= 1 | 2} is a broken sum,
-  // not a pick), and a declaration is top-level only: a config write has no meaning inside an expansion,
-  // so it reads as a visible marker instead of being shredded ({x := a | b}) or sniffed as {roll:}.
-  if (body[0] === '=') {
-    // inner braces first ({= {2d6} + 1}), then the same pipeline as the top-level pill (#1790)
-    const expr = body.includes('{') ? expandTemplate(body.slice(1), ctx) : body.slice(1);
-    const r = evalMathLikePill(expr, cookieNode || null, ctx.vars);
-    return r === null ? '?' : r;
-  }
-  if (parseVarDecl(body)) return `{${body}?}`;
-  // a bare contest reads as its frozen text: both totals and the verdict
-  const vsp = parseVersus(body);
-  if (vsp && versusValid(vsp.left, vsp.right, ctx.vars)) return versusText(rollVersus(vsp.left, vsp.right, ctx.vars));
-  // {roll: <search-query>} — pick a random point matching the query, DOCUMENT-wide, exactly like
-  // its siblings `{query:}` and `{count:}`. The generative reader of the LIVE outline: it rolls on
-  // your actual points, not literal typed text. Keyword-sniffed first (before condParts) so a
-  // query's `:` never mis-parses as a conditional. No match → visible empty marker (P4).
-  // Consistency across repeated references rides a pick var, like {shuffle:} in a rule.
-  //
-  // Document scope, not the host's subtree (#1107): the starters, the first-run welcome document and
-  // the living-oracle demo place the roll as a LEAF beside the tagged list, and the insert dialog
-  // previews the pool document-wide.
-  //
-  // A scope that changes with the query's CONTENT is deliberately NOT offered: it is the same context inversion P1 forbids and that the query/count comment below
-  // rejects in its own words. One verb, one scope; `folder` stays the single opt-in widening.
-  const rlp = rollParts(body);
-  if (rlp) {
-    // #899: `{roll folder: …}` draws from the whole reading set instead. hostId still excludes the
-    // pill's own point on both paths, so a roll can never draw itself.
-    const hostId = cookieNode ? cookieNode.id : null;
-    const picked = dealHits(rlp.folder ? queryHitsFolder(rlp.expr, hostId) : queryHits(rlp.expr, root, hostId, root), rlp.count);
-    // The marker keeps its shape: it is inline TEXT inside the point, so a full sentence does not
-    // belong here. renderGrammarPill turns it into the pill's tooltip instead (UXP-232). It echoes
-    // the modifier so the marker reads back as the source that made it.
-    return picked || `{roll${rlp.count > 1 ? ' ' + rlp.count : ''}${rlp.folder ? ' folder' : ''}: ${rlp.expr}?}`;
-  }
-  const cp = condParts(body);
-  if (cp) {
-    // A roll can drive the branch: {{2d6} > 3: hit | miss} rolls the test each time the conditional
-    // rolls (a conditional is a generative pill — its chosen branch freezes and re-rolls on click, so
-    // the die inside it rides that same freeze). Resolve an embedded {…} (a {roll}/{var}/{2d6}) and
-    // freeze a BARE die before evaluating. A brace-free, die-free test (danger > 3) is untouched, so
-    // the existing numeric/text paths are byte-identical.
-    let cond = cp.cond;
-    if (cond.indexOf('{') >= 0) cond = expandTemplate(cond, ctx);
-    if (mathHasDice(cond)) cond = freezeDiceInExpr(cond);
-    // #540: try the string-equality arm first — a quoted side makes it a TEXT comparison
-    // (the missing half of #429: text pick vars driving a branch). Not applicable → the
-    // numeric evalMath path, unchanged. NaN = a string condition whose ref can't resolve.
-    // A condition gets the SAME scope a `{= }` on this point gets, so one name means one thing on
-    // one point (P1, #1356). Both halves of the math pill's scope are
-    // applied here, in its order: resolveNodeScope layers own props over ancestors over doc vars,
-    // and expandAggExpr pre-substitutes sum()/count("…") to literal numbers so evalMath's
-    // number-only contract is untouched (the same translation model every rollup already uses).
-    // cookieNode is the render node and is already in scope above; a node-less caller keeps the
-    // document-only scope, which is what the dialog previews want.
-    // NOTE, deliberately NOT claimed: nodePropVars keeps NUMERIC props only, so a TEXT property
-    // still cannot drive a string condition. Different question, filed separately.
-    const _scope = cookieNode ? resolveNodeScope(cookieNode, ancestorsOf(cookieNode), ctx.vars) : ctx.vars;
-    const sv = strCondVerdict(cond, _scope);
-    const v = sv !== null ? (isNaN(sv) ? null : sv) : evalMath(expandAggExpr(cond, cookieNode, _scope), _scope);
-    if (v === null) return `{${cp.cond}?}`;             // condition couldn't resolve → visible marker (P4)
-    // The chosen BRANCH gets the same widened scope as the test. Otherwise
-    // `{hp > 1: {= hp * 2} left | none}` on a point with
-    // `hp: 3` would take the right branch and then render `? left`, because the branch's own `{= }`
-    // resolves through ctx.vars. Same scope on both sides of the colon, or the form is half-alive.
-    return expandTemplate(v ? cp.then : cp.else, _scope === ctx.vars ? ctx : { ...ctx, vars: _scope });
-  }
-  const sp = seqParts(body);
-  if (sp) {
-    // A {mode: …} INSIDE a rule / pick source has no per-instance record to hold
-    // state, so it degrades to a uniform random draw from its items (the stateful
-    // deck/cycle behaviour lives only in the standalone pill, which advances via
-    // nextSeqIndex, not through here).
-    if (sp.count > 1) {
-      // #542: a counted shuffle nested in a rule deals N DISTINCT items per expansion,
-      // capped at the item count — a fresh stateless shuffle each time.
-      const tbl = sp.mode === 'shuffle' ? deckTable(sp.items, ctx.rules) : null;   // G6: over a named table
-      if (tbl) {
-        const order = weightedOrder(tbl.map(a => altWeight(a, ctx.vars)));
-        if (order.length) return order.slice(0, sp.count).map(i => expandTemplate(tbl[i].template, ctx)).join(' ').trim();
-      }
-      return shuffledIndices(sp.items.length).slice(0, Math.min(sp.count, sp.items.length))
-        .map(i => expandTemplate(sp.items[i], ctx)).join(' ').trim();
-    }
-    return expandTemplate(sp.items[Math.floor(Math.random() * sp.items.length)], ctx);
-  }
-  const bmp = bracedModParts(body);
-  if (bmp) {
-    // {{a|b}.cap} — shape the result of an inline generator. Resolve the {…} base through the core
-    // (a pick, a roll, a nested template all resolve here), then fold the modifiers over the text.
-    return applyMods(expandTemplate(bmp.inner, ctx), bmp.mods);
-  }
-  const mp = modParts(body);
-  if (mp) {
-    // a modified reference: resolve the base (rule, variable, or a literal integer) then
-    // shape it. A literal-integer base ({3.ord}) resolves to itself; an undefined name →
-    // visible marker (P4), modifiers not applied.
-    const low = mp.base.toLowerCase();
-    let s;
-    if (/^\d+$/.test(mp.base)) s = mp.base;             // literal integer base → apply mods to the digits
-    else if (ctx.rules[low]) s = expandRule(low, ctx);
-    else if (ctx.vars && Object.prototype.hasOwnProperty.call(ctx.vars, low)) s = formatVarValue(ctx.vars[low]);
-    else return `{${mp.base}?}`;
-    return applyMods(s, mp.mods);
-  }
-  const fp = fieldParts(body);
-  if (fp) {
-    // {base.field} — read a sub-rule field of a picked item (A6). Checked AFTER
-    // modParts so a modifier suffix wins the `.` overlap.
-    const s = resolveField(fp.base.toLowerCase(), fp.field.toLowerCase(), ctx);
-    return s != null ? s : `{${fp.base}.${fp.field}?}`;   // undefined field → visible marker (P4)
-  }
-  const fmp = fieldModParts(body);
-  if (fmp) {
-    // {base.field.mod+} — a field read shaped by modifiers ({w.damage.cap}, #545 / A6
-    // phase 2): resolve the field exactly like the plain form, then fold applyMods.
-    const s = resolveField(fmp.base.toLowerCase(), fmp.field.toLowerCase(), ctx);
-    return s != null ? applyMods(s, fmp.mods) : `{${body}?}`;   // undefined → marker, mods not applied
-  }
-  const dvp = dottedVarParts(body);
-  if (dvp) {
-    // {a.b.c…} — a LONG dotted reference (a prefixed variable-base projection like
-    // {monsters.orc.hp}, optionally ending in modifiers). Only resolves when the longest
-    // dotted prefix is a real variable; otherwise DON'T claim the body — fall through so
-    // an unrelated dotted phrase stays literal text.
-    const s = resolveDottedVar(dvp.segs, ctx.vars);
-    if (s != null) return s;
-  }
-  const rp = repeatParts(body);
-  if (rp) {
-    // Emit the template N times (each expansion is independent — dice re-roll,
-    // rules re-pick), joined by a single space. Nested {…} braces in the template
-    // are each re-expanded by expandTemplate, so {3x: {2d6}} rolls three times.
-    // #545: a dice-shaped count ({2d4x: goblin}) rolls N fresh per expansion —
-    // clamped to [0, 99]; a 0 roll honestly emits nothing ("1d4-2 wolves: none").
-    let n = rp.n;
-    if (rp.dice) {
-      const terms = parseDice(rp.dice, ctx.vars);
-      n = terms ? Math.max(0, Math.min(99, rollParsed(terms).total)) : 0;
-    }
-    const out = [];
-    // stop the fan-out the moment the shared output budget is blown, so a nested {Nx:{Nx:…}} bomb
-    // can't keep multiplying after the cap is hit (the per-frame check in expandTemplate catches the
-    // depth; this catches the width).
-    for (let i = 0; i < n; i++) {
-      if (ctx && ctx.emitted !== undefined && ctx.emitted > GRAMMAR_OUTPUT_CAP) { out.push('…'); break; }
-      out.push(expandTemplate(rp.template, ctx));
-    }
-    return out.join(' ').trim();
-  }
-  // Nested GENERATORS (#523): markov / query / est classify + promote at the top level, so resolve
-  // them nested too, BEFORE the | split (which would shred a |-bearing body), reusing the exact
-  // top-level builders — so `{name}` calling a rule that contains a nested generator produces its
-  // value, matching classify/promote. (Declaration forms — prop/date/seqDecl/varDecl — are
-  // deliberately NOT resolved nested: a config-write has no sensible meaning inside an expansion;
-  // they stay top-level-only, and classifyBraceBody does not call them a nested artifact.)
-  const mkp = markovParts(body);
-  if (mkp) { const roll = makeTypedMarkovRoll(mkp.def); return roll ? roll.path.join(' → ') : `{markov?}`; }
-  // P1: a query/count is DOCUMENT-wide, nested or not. Their top-level pill twins always search the
-  // whole document (renderQueryPill → queryRowsMemo → queryRows(expr, root, hostId), with an opt-in
-  // folder widening), so these read `root` explicitly rather than `cookieNode || root`. Otherwise
-  // the same token would mean two different scopes depending on whether it sat inside a rule — the
-  // context inversion P1 forbids. cookieNode stays the self-exclusion. {roll:} reads `root`
-  // too (#1107), so all three query verbs agree.
-  const qp = queryParts(body);
-  if (qp) { const picked = pickFromQuery(qp.expr, root, cookieNode ? cookieNode.id : null); return picked || `{query: ${qp.expr}?}`; }
-  const cnp = countParts(body);
-  if (cnp) return String(queryRows(cnp.expr, root, cookieNode ? cookieNode.id : null, 1).total);   // #541: live count; 0 is a valid answer
-  const orp = oracleParts(body);
-  if (orp && !orp.dynamic) return expandTemplate(`{${orp.body}}`, ctx);   // #543: a Yes/No pick at the band's odds
-  if (orp) {   // G2: odds read from the variables at ask time; odds that will not read leave a visible marker (P4)
-    const o = oracleOdds(orp.expr, ctx.vars);
-    return o.error ? `{${body}?}` : expandTemplate(`{${oracleOddsBody(o.pct, orp.swing)}}`, ctx);
-  }
-
-  const ep = estParts(body, ctx.vars);   // estParts returns the expr STRING (or null), not an object
-  // A fresh seed per expansion, as the standalone pill does: a seed derived from the expression
-  // string would give every nested estimate the same numbers (#952).
-  if (ep) { const s = sampleUncertain(ep, 400, estNewSeed(), cookieNode || null, ctx.vars); return s ? formatDist(s) : `{est?}`; }
-  // #1359: same rule as classifyBraceBody's, applied to the NESTED path so a conditional attempt
-  // inside a rule degrades the same way it does at the top level — visibly, naming the term it
-  // could not read, instead of a silent coin flip between "COND: THEN" and "ELSE" (P1: one
-  // meaning everywhere). Placed immediately before the alternation split, its only competitor.
-  if (condAttempt(body)) return `{${splitCondTop(body, ':')[0].trim()}?}`;
-  // #1591/#1798: a keyword the arms above did not take (meter, prop, seq, rule, date, a family name, an
-  // action) is top-level only or an attempt, as classifyBraceBody says, so never a pick of its fragments
-  if (keywordCommitted(body) || familyNameAttempt(body) || dateDeclParts(body) || parseActionPill(body)) return `{${body}?}`;
-  const alts = splitTopLevel(body, '|');
-  if (alts.length > 1) return expandTemplate(pickWeightedAlt(alts.map(parseAlt), ctx.vars).template, ctx);
-  // {{a}d{b}} / {2d{sides}} — a die whose count/faces come from a {…}. Resolve the embedded braces to
-  // numbers first (live vars / a calculation), THEN roll the resulting dice expression. Before the plain
-  // dice arm, whose sniff cannot see through braces. Params re-resolve each roll (a live pool size).
-  if (bracedDiceParts(body)) {
-    const terms = parseDice(expandTemplate(body, ctx), ctx.vars);
-    return terms ? String(rollParsed(terms).total) : `{${body}?}`;   // params didn't make a valid die → visible marker (P4)
-  }
-  if (diceShaped(body)) {
-    const terms = parseDice(body, ctx.vars);
-    if (terms) return String(rollParsed(terms).total);
-  }
-  if (/^[a-z_][\w]*$/i.test(body)) {
-    const low = body.toLowerCase();
-    if (ctx.rules[low]) return expandRule(low, ctx);
-    if (ctx.vars && Object.prototype.hasOwnProperty.call(ctx.vars, low)) return formatVarValue(ctx.vars[low]);
-    return `{${body}?}`;
-  }
-  if (templateParts(body, ctx.rules, ctx.vars)) return expandTemplate(body, ctx);   // #1798: {a|b}{c|d} glue template
-  return body;
+  const hit = braceClaim('resolve', body, ctx);
+  return hit ? hit.answer : body;   // prose nested in a rule reads as its own text
 }
 
 // Expand a named rule, guarding against cycles (↻) and runaway depth (…). A rule
@@ -30452,364 +30724,9 @@ function promoteBraceBody(node, body, say) {
 function promoteBraceBodyIn(node, body, say) {
   body = body.trim();
   if (!body) return null;
-  // String literal: {"text"} / {'text'} is fixed prose, not a pill — stays literal (#521). Checked
-  // FIRST so quotes win over every sniff, matching resolveBrace + classifyBraceBody; without it a
-  // quoted body with a top-level | (e.g. {"a | b"}) would fall to the alternation split and promote
-  // to a shredded grammar pill. (A quoted PICK-var RHS `{v := "a | b"}` is handled in the varDecl arm via
-  // rollPickSource, not here — this only guards a STANDALONE quoted body.)
-  if (isQuotedLiteral(body)) return null;
-  // An EMPTY-bodied keyword pill (#1213), a recognized keyword and nothing after it ({roll: }, {= },
-  // {count: }, {query: }, {shuffle: }, {oracle: }…), is an unfinished pill. Left alone it stays raw
-  // text and its braces leak into the rendered prose, reading as a glitch. Consume it
-  // to nothing here, exactly as the empty {date due: } / {prop k: } stubs already do below — one
-  // consistent "an empty pill vanishes" rule. Sniffed BEFORE every keyword parser (they all reject an
-  // empty tail and would otherwise let it fall through to literal). NOT touched: a quoted literal
-  // (handled just above), prose braces (no keyword — the alternation/escape-hatch paths keep them),
-  // and a bare `{`/`{{` while typing (a different, edit-buffer path). `=` with an empty tail counts.
-  // The regex lives in braceBodyIsEmptyStub so the ANNOUNCEMENT asks the same question (#1505).
-  if (braceBodyIsEmptyStub(body)) return '';
-  // expression: {= expr}
-  if (body[0] === '=') {
-    // validate against the node's inherited scope (#461) so a pill referencing an own/ancestor
-    // prop promotes; falls back to doc vars for a node with no props / no ancestors.
-    const roll = makeMathResult(body.slice(1).trim(), resolveNodeScope(node, ancestorsOf(node), collectVars()));
-    if (!roll) return null;
-    (node.math ||= []).push(roll);
-    return `[[math:${roll.key}]]`;
-  }
-  // variable declaration: {name := expr} — a formula or a random pick, frozen like the
-  // dialog's. Sniffed here (second, right after {= }) so `:=` can never reach the grammar
-  // rule parser. Formula vs pick inferred from the RHS: an evalMath-able expr is a formula;
-  // anything else is a random-pick grammar source (rolled once, frozen).
-  const decl = parseVarDecl(body);
-  if (decl) {
-    // `typed: true` marks a declaration authored via {name := expr} (vs the dialog). Only
-    // typed declarations unfold back to editable `{name := expr}` text — safe because the
-    // name lives in the text, so re-promotion never loses it. Dialog-declared vars have no
-    // flag and stay atomic (artifactToShorthand). See the proposal's §4 / O1.
-    // #952: THREE kinds, and the distribution case is claimed before the pick branch — an
-    // estimate RHS reads as a pick to varDeclIsPick (evalMath cannot parse `to`), and the pick
-    // path would freeze it into a display STRING. The record stores a SEED, never samples: every
-    // reader re-derives the identical array from (expr, seed), which is what makes references
-    // correlate. classifyBraceBody uses the same varDeclKind so the editor's promise matches.
-    const declKind = varDeclKind(decl.expr, collectVars());
-    if (declKind === 'dist') {
-      const rec = { key: varKey(), name: decl.name, kind: 'dist', expr: decl.expr, seed: estNewSeed(), typed: true };
-      (node.vars ||= []).push(rec);
-      resetDocCaches();
-      return `[[var:${rec.key}]]`;
-    }
-    if (declKind === 'formula') {
-      const rec = { key: varKey(), name: decl.name, expr: decl.expr, kind: undefined, rolled: undefined, typed: true };
-      (node.vars ||= []).push(rec);
-      resetDocCaches();   // a later brace in this same promotion pass may read the fresh name
-      return `[[var:${rec.key}]]`;
-    }
-    const pr = rollPickRecord(decl.expr);
-    if (pr !== null) {
-      const rec = { key: varKey(), name: decl.name, kind: 'pick', expr: decl.expr, rolled: pr.rolled, versus: pr.versus, faces: pr.faces, typed: true };
-      (node.vars ||= []).push(rec);
-      // Without this, a conditional/grammar promoted right after ({r := 1d20} {r == 20: …})
-      // expands against the stale collectVars cache and freezes the unresolved marker.
-      resetDocCaches();
-      return `[[var:${rec.key}]]`;
-    }
-    return null; // RHS resolves as neither math nor a pick source → stays literal (escape hatch)
-  }
-  // #1243: a BARE contest `{A vs B}` — an anonymous opposed roll, no name to feed math. Reuses the
-  // pick-var machinery with an EMPTY name: collectVars skips a nameless var (no namespace pollution,
-  // not in the var panel), renderVarPill drops the `$name =` prefix, and it re-rolls / unfolds like the
-  // named form. Sniffed BEFORE dice so `2d6 vs 2d6` never reads as a broken single dice expression.
-  const bareVs = parseVersus(body);
-  if (bareVs && versusValid(bareVs.left, bareVs.right, collectVars())) {
-    const pr = rollPickRecord(body);
-    if (pr !== null && pr.versus) {
-      const rec = { key: varKey(), name: '', kind: 'pick', expr: body.replace(/\s+/g, ' ').trim(), rolled: pr.rolled, versus: pr.versus, typed: true };
-      (node.vars ||= []).push(rec);
-      resetDocCaches();
-      return `[[var:${rec.key}]]`;
-    }
-  }
-  // dice: {2d6}, {4d6kh3}, {2d6!}, {4dF}
-  if (diceShaped(body)) {
-    const roll = makeDiceRoll(body);
-    if (roll) { (node.dice ||= []).push(roll); return `[[dice:${roll.key}]]`; }
-  }
-  // uncertain estimate: {5 to 10}, {normal(8, 2)}, {uniform(0, 10)} — a distribution
-  // constructor (sum/avg rollups are authored via the @estimate dialog, not typed).
-  const estVars = collectVars();   // SR-7: a constructor may reference declared variables ({lo to hi})
-  const estE = estParts(body, estVars);
-  if (estE) {
-    const rec = makeEstRoll(estE, estVars);
-    if (rec) { (node.est ||= []).push(rec); return `[[est:${rec.key}]]`; }
-  }
-  // conditional text: {cond: then | else} → an anonymous grammar. Wrap the body
-  // in a brace so the synthetic origin rule expands through resolveBrace (which
-  // resolves the conditional) rather than the rule-level `|` split. Checked before
-  // alternation since a conditional's else-branch carries a top-level `|`.
-  if (condParts(body)) {
-    const roll = makeGrammarRoll(`origin: {${body}}`, 'origin');
-    if (roll) { roll.anon = true; (node.grammar ||= []).push(roll); return `[[grammar:${roll.key}]]`; }
-  }
-  // stateful sequence: {shuffle|cycle|once|stopping: a | b | c} → a deck/cycle pill
-  // (a grammar record carrying mode/items + draw state). Checked before alternation
-  // since the items carry a top-level `|`.
-  const sp = seqParts(body);
-  if (sp) {
-    const rec = makeSeqGen(sp.mode, sp.items, undefined, sp.count);
-    if (rec) { (node.grammar ||= []).push(rec); return `[[grammar:${rec.key}]]`; }
-  }
-  // The family name used as a mode, {deck: a | b | c}, stays literal so the cue can teach the mode
-  // (#1538); otherwise the alternation branch below would freeze it into a pill reading "deck: a". (The
-  // empty {deck: } never gets here: the stub guard at the top consumes it.)
-  if (familyNameAttempt(body)) return null;
-  // typed markov chain: {markov: a→b, b→c} → an anonymous, typed markov pill. The
-  // `markov:` keyword is sniffed (like the sequence modes) so it never reaches the
-  // alternation / bare-name paths below. A NAMED chain stays a dialog feature.
-  const mk = markovParts(body);
-  if (mk) {
-    const roll = makeTypedMarkovRoll(mk.def);
-    if (roll) { (node.markov ||= []).push(roll); return `[[markov:${roll.key}]]`; }
-  }
-  // typed sequence declaration: {seq Flow: BACKLOG DOING | SHIPPED} → a named [[seq:KEY]]
-  // pill (node.seq sidecar), the typed twin of the @ Sequence dialog. The `seq ` keyword
-  // is sniffed before the alternation path (the states carry a top-level `|`). A sequence
-  // is named doc-wide config, so the pill is ATOMIC (does not unfold) — edited via dialog,
-  // like a named markov/grammar.
-  const sd = seqDeclParts(body);
-  if (sd) {
-    // SPREAD, do not enumerate (#1404): seqDeclParts already returns exactly the record's shape, so
-    // spreading makes this door and the dialog door (`{ key: seqKey(), ...r }`) agree by construction
-    // and carries any field the parser gains later (heldFrom).
-    const rec = { key: seqKey(), ...sd };
-    (node.seq ||= []).push(rec);
-    return `[[seq:${rec.key}]]`;
-  }
-  // Keyword committed but the tail did not parse: stay literal so the cue can explain it. Without
-  // this the body falls through to the alternation branch far below, which happily reads
-  // `seq Growth: Seed, Sprout | Bloom` as two alternatives and freezes a nonsense pill.
-  // #1591: the classifier's seq arm steps aside for a colon-less pick ({seq of events | timeline}), so this does too.
-  if (/^seq\s/i.test(body) && !colonlessKeywordPick(body)) return null;
-  // typed NAMED grammar declaration: {rule tavern: The {adj} {noun}} → a registered [[grammar:KEY]]
-  // pill callable as {tavern} anywhere in the document. The typed twin of the @/Grammar dialog.
-  // Sniffed here, in the keyword-declaration cluster and well BEFORE the alternation
-  // branch, which would otherwise swallow `rule loot: sword | shield 2` into a two-alternative
-  // anonymous grammar. `typed: true` (not `anon`) is the whole difference from every other grammar
-  // branch below: an anon record's synthetic `origin` is deliberately kept out of the document
-  // namespace (UXP-33), while a DECLARED name is the entire point of this form, so collectRules
-  // and collectCallables must both see it. resetDocCaches() copies the var-decl arm so a later
-  // brace in this same promotion pass can already call the fresh rule.
-  const rd = ruleDeclParts(body);
-  if (rd) {
-    const roll = makeGrammarRoll(`${rd.name}: ${rd.rhs}`, rd.name);
-    if (roll) {
-      roll.typed = true;
-      (node.grammar ||= []).push(roll);
-      resetDocCaches();
-      return `[[grammar:${roll.key}]]`;
-    }
-    return null;   // a well-formed keyword with an unrollable tail stays literal (escape hatch)
-  }
-  // LEAN FLOOR: {prop KEY: VALUE} writes an arbitrary property to the sidecar and CONSUMES the brace
-  // (returns '' — the property shows as a chip below the point, so it leaves no inline token). This is
-  // the keyboard-inline path for properties: /prop writes the `{prop ▮: }` stub, you fill it, exit
-  // promotes it here. An empty value clears the key (setProp). No dialog.
-  const pd = propDeclParts(body);
-  if (pd) { setProp(node, pd.key, pd.val); return ''; }
-  // LEAN FLOOR: {date due: VALUE} / {date start: VALUE} → the sidecar date, via setDateProp (validated).
-  // An empty value clears it; an invalid date leaves the brace literal (the escape hatch) so a typo isn't
-  // silently promoted to nothing. Consumes the brace on success (a date renders as a chip, not a pill).
-  const dd = dateDeclParts(body);
-  if (dd) {
-    if (!dd.val) { setDateProp(node, dd.key, ''); return ''; }        // empty → clear
-    if (parseDueDate(dd.val) === null) {                               // invalid → stays literal {date …}
-      if (typeof say === 'function') say('Not a valid date: ' + dd.val + '. ' + dateFormsHint()); // P4 parity with /due:value (#407)
-      return null;
-    }
-    setDateProp(node, dd.key, dd.val); return '';
-  }
-  // typed query pill: {query: is:todo | due:week} → a live [[query:KEY]] embedded search.
-  const qp = queryParts(body);
-  if (qp) {
-    const rec = { key: queryKey(), expr: qp.expr };
-    (node.query ||= []).push(rec);
-    return `[[query:${rec.key}]]`;
-  }
-  // {count: <query>} → the SAME query sidecar with show:'count' (#541): prune, _query
-  // OPML round-trip, and the edit dialog are inherited; only the render is the compact
-  // number. Recomputed live each render — never frozen (see countParts).
-  const cnp = countParts(body);
-  if (cnp) {
-    const rec = { key: queryKey(), expr: cnp.expr, show: 'count' };
-    (node.query ||= []).push(rec);
-    return `[[query:${rec.key}]]`;
-  }
-  // {roll: <query>} → an anonymous grammar wrapping `origin: {roll: …}`, so it rides the grammar
-  // machinery exactly like inline alternation: resolveBrace's roll branch resolves it (picking a
-  // random matching point from the render node's subtree), it freezes like any grammar pill, and
-  // re-rolls on click via rerollGrammar. No new pill/sidecar/reroll fn — the generative reader of
-  // the live outline is just a grammar rule that reads the tree. The `roll:` keyword is sniffed
-  // before alternation (its query carries a top-level `|` for OR-clauses).
-  if (rollParts(body)) {
-    // Freeze the first value with this brace's raw source hidden from its own query: while
-    // `{roll: #tag}` is still in node.text, the host line MATCHES the tag it queries and can
-    // be picked as its own first value (a 1-in-N lottery on every OPML load). The token
-    // replaces the source right after promotion, so the hazard exists only during this call.
-    const rawText = node.text;
-    node.text = rawText.replace(`{${body}}`, '');
-    let roll;
-    try { roll = makeGrammarRoll(`origin: {${body}}`, 'origin'); }
-    finally { node.text = rawText; }
-    if (roll) { roll.anon = true; (node.grammar ||= []).push(roll); return `[[grammar:${roll.key}]]`; }
-  }
-  // {oracle: likely} → EXACTLY the anonymous Yes/No grammar the oracle dialog builds (#543):
-  // same record, so the pill tints via isYesNoOracle.
-  // The BAND rides the record, so the pill round-trips its own words (#1499). The odds alone
-  // cannot recover it: they ARE a legal hand-typed source, so rebuilding `{oracle: …}` from them
-  // would rewrite an authored `{Yes 3 | No 1}` instead. The band is the one thing only the author
-  // knows, so the author's word is what gets stored.
-  const orp = oracleParts(body);
-  // G2: a state-read oracle keeps its SOURCE as the rule, so every ask re-reads the variables. It
-  // promotes only while its odds read; otherwise it stays literal with the attempt cue (P4).
-  if (orp?.dynamic && !oracleOdds(orp.expr, collectVars()).error) {
-    const arg = orp.label + (orp.swing ? ' + swing' : '');
-    const roll = makeGrammarRoll(`origin: {oracle: ${arg}}`, 'origin');
-    if (roll) { roll.anon = true; roll.oracle = arg; (node.grammar ||= []).push(roll); return `[[grammar:${roll.key}]]`; }
-  }
-  if (orp && !orp.dynamic) {
-    const roll = makeGrammarRoll(`origin: ${orp.body}`, 'origin');
-    if (roll) {
-      roll.anon = true;
-      roll.oracle = orp.label.toLowerCase() + (orp.swing ? ' + swing' : '');   // rides _grammar with the rest of the record
-      (node.grammar ||= []).push(roll); return `[[grammar:${roll.key}]]`;
-    }
-  }
-  // text modifier: {beast.cap} / {var.s} → an anonymous grammar wrapped `origin:
-  // {ref.mod}`, so unfold/refold/prune/export all reuse the grammar machinery (the
-  // load-bearing A1 decision — both rule and var bases route through grammar, never
-  // the var-pill path). Undefined base → falls through → stays literal (escape hatch).
-  const mp = modParts(body);
-  if (mp && (/^\d+$/.test(mp.base) || collectRules()[mp.base.toLowerCase()] || mp.base.toLowerCase() in collectVars())) {
-    const roll = makeGrammarRoll(`origin: {${body}}`, 'origin');
-    if (roll) { roll.anon = true; (node.grammar ||= []).push(roll); return `[[grammar:${roll.key}]]`; }
-  }
-  // item field: {weapon.damage} / {sword.damage} → an anonymous grammar wrapped
-  // `origin: {base.field}`, so it routes through resolveBrace's field branch (and
-  // unfold/refold/prune/export reuse the grammar machinery, like A1). Promotes only
-  // when it resolves (a direct sub-rule, or a known rule/var base) — else falls
-  // through → stays literal, the escape hatch for prose like {file.name}.
-  const fp = fieldParts(body);
-  if (fp) {
-    const b = fp.base.toLowerCase(), dotted = `${b}.${fp.field.toLowerCase()}`;
-    // rules first (existing precedence); then a dotted VARIABLE (a variable-base projection
-    // like orc.hp) promotes to a DISPLAY-ONLY var pill — a live value read, exactly like a
-    // bare {knownVar}; the A6 base-rule/var indirection keeps its grammar wrap last.
-    if (collectRules()[dotted] || collectRules()[b]) {
-      const roll = makeGrammarRoll(`origin: {${body}}`, 'origin');
-      if (roll) { roll.anon = true; (node.grammar ||= []).push(roll); return `[[grammar:${roll.key}]]`; }
-    }
-    if (dotted in collectVars()) {
-      const rec = { key: varKey(), name: body, expr: '' };
-      (node.vars ||= []).push(rec);
-      return `[[var:${rec.key}]]`;
-    }
-    if (b in collectVars()) {
-      const roll = makeGrammarRoll(`origin: {${body}}`, 'origin');
-      if (roll) { roll.anon = true; (node.grammar ||= []).push(roll); return `[[grammar:${roll.key}]]`; }
-    }
-  }
-  // field-then-modifier chain: {weapon.damage.cap} → the same anonymous grammar wrap as
-  // the plain field read (#545, A6 phase 2). A dotted VARIABLE with a modifier tail also
-  // routes through grammar (mods are a text op — the A1 rule). Undefined base → literal.
-  const fmp = fieldModParts(body);
-  if (fmp) {
-    const b = fmp.base.toLowerCase();
-    if (collectRules()[`${b}.${fmp.field.toLowerCase()}`] || `${b}.${fmp.field.toLowerCase()}` in collectVars() || collectRules()[b] || b in collectVars()) {
-      const roll = makeGrammarRoll(`origin: {${body}}`, 'origin');
-      if (roll) { roll.anon = true; (node.grammar ||= []).push(roll); return `[[grammar:${roll.key}]]`; }
-    }
-  }
-  // long dotted reference: {monsters.orc.hp} → a display-only var pill when the exact
-  // dotted name is a variable; with a trailing modifier chain → the grammar wrap. An
-  // unresolvable body falls through → stays literal (the escape hatch).
-  const dvp = dottedVarParts(body);
-  if (dvp && resolveDottedVar(dvp.segs, collectVars()) != null) {
-    const bare = dvp.segs.join('.').toLowerCase();
-    if (bare in collectVars()) {
-      const rec = { key: varKey(), name: body, expr: '' };
-      (node.vars ||= []).push(rec);
-      return `[[var:${rec.key}]]`;
-    }
-    const roll = makeGrammarRoll(`origin: {${body}}`, 'origin');
-    if (roll) { roll.anon = true; (node.grammar ||= []).push(roll); return `[[grammar:${roll.key}]]`; }
-  }
-  // repeat: {3x: template} → an anonymous grammar wrapping the body in a synthetic
-  // origin rule so it unfolds/refolds/prunes/exports via the grammar machinery. The
-  // anon flag keeps the synthetic origin rule out of the document-wide namespace.
-  if (repeatParts(body)) {
-    const roll = makeGrammarRoll(`origin: {${body}}`, 'origin');
-    if (roll) { roll.anon = true; (node.grammar ||= []).push(roll); return `[[grammar:${roll.key}]]`; }
-  }
-  // #1359: an attempted TEST is not a two-way pick. classifyBraceBody carries the same guard for the
-  // CUE; this is the half that decides the pill, and the two are separate walks with separate orders
-  // (that separation is exactly why a body could classify one way and promote another). Placed
-  // immediately before the alternation arm, so every keyword form above still claims its own body.
-  if (condAttempt(body)) return null;   // stays literal text; the .brace-attempt cue says why
-  // The same question the classifier asks before its alternation line (#1591). Without it {meter: a | b}
-  // would be announced as staying plain text and then frozen into a pill reading "meter: a".
-  if (keywordCommitted(body)) return null;
-  // inline alternation: {a | b 2 | c} → an anonymous grammar. `anon` keeps its
-  // synthetic `origin` rule out of the document-wide namespace (UXP-33) — the user
-  // never declared `origin`, so it must not become a callable `{origin}` elsewhere.
-  if (splitTopLevel(body, '|').length > 1) {
-    const roll = makeGrammarRoll(`origin: ${body}`, 'origin');
-    if (roll) { roll.anon = true; (node.grammar ||= []).push(roll); return `[[grammar:${roll.key}]]`; }
-  }
-  // bare identifier: {color} → grammar that expands a known rule/table; else
-  // {strength} → a display-only variable pill if it's a defined variable. A
-  // stray {word} that matches neither stays plain text.
-  if (/^[a-z_][\w]*$/i.test(body)) {
-    const low = body.toLowerCase();
-    if (collectRules()[low]) {
-      const roll = makeGrammarRoll(`origin: {${body}}`, 'origin');
-      if (roll) { roll.anon = true; (node.grammar ||= []).push(roll); return `[[grammar:${roll.key}]]`; }
-    }
-    // #952: a distribution is not IN the resolved map (it is not a number), so the sibling lane
-    // is consulted too — otherwise {cost} stays raw prose for the very variable just declared.
-    const cv = collectVars();
-    if (low in cv || varDistRec(cv, low)) {
-      const rec = { key: varKey(), name: body, expr: '' };
-      (node.vars ||= []).push(rec);
-      return `[[var:${rec.key}]]`;
-    }
-  }
-  // glue template: {{Ael|Bor}{ric|wyn}} / {{Grey|Salt|Storm}haven} → ONE anonymous grammar
-  // pill whose single alternative is the template — the engine's existing rule-level template
-  // expansion (a rule alternative already expands its nested braces + concatenates literals),
-  // surfaced at the top level so a syllable name is one re-rollable unit (#916). Placed LAST,
-  // mirroring classifyBraceBody: every keyword/alternation form wins first, and the strict
-  // templateParts sniff keeps prose braces prose.
-  // {{a|b}.cap} — a modifier chain on an inline generator. Wrap the whole body as one brace group
-  // (origin: {{a|b}.cap}) so resolveBrace's bracedMod arm resolves the base and folds the modifiers,
-  // exactly as {beast.cap} rides `origin: {beast.cap}`. Before templateParts so a trailing .mod is a
-  // modifier, not glued text; gated on the base resolving so a broken base stays a literal attempt.
-  const bmp = bracedModParts(body);
-  if (bmp && classifyBraceBody(bmp.inner.slice(1, -1), collectRules(), collectVars()) === 'artifact') {
-    const roll = makeGrammarRoll(`origin: {${body}}`, 'origin');
-    if (roll) { roll.anon = true; (node.grammar ||= []).push(roll); return `[[grammar:${roll.key}]]`; }
-  }
-  // {{a}d{b}} / {2d{sides}} — a parametrized die. Wrap the whole body as one brace group so resolveBrace's
-  // braced-dice arm resolves the {…} params and rolls; rides the grammar machinery (live params, re-rolls
-  // on click) like the braced modifier above. Before templateParts so it is a die, not glued "2d6" text.
-  if (bracedDiceParts(body)) {
-    const roll = makeGrammarRoll(`origin: {${body}}`, 'origin');
-    if (roll) { roll.anon = true; (node.grammar ||= []).push(roll); return `[[grammar:${roll.key}]]`; }
-  }
-  if (templateParts(body, collectRules(), collectVars())) {
-    const roll = makeGrammarRoll(`origin: ${body}`, 'origin');
-    if (roll) { roll.anon = true; (node.grammar ||= []).push(roll); return `[[grammar:${roll.key}]]`; }
-  }
-  return null;
+  // The live document, read only when a kind asks, as each arm of the old chain did.
+  const env = { get rules() { return collectRules(); }, get vars() { return collectVars(); } };
+  return braceClaim('promote', body, env, node, say)?.answer ?? null;
 }
 
 // Scan all top-level {…} in node.text and promote each valid one. Outer braces
@@ -45273,7 +45190,7 @@ const GUIDE = [
   // ── Navigate (essentials only) ────────────────────────────────────────────
   { id:'nav-move',    essential:true, essSection:'Navigate', keys:['↑','↓'],      essLabel:'Move between points' },
   { id:'nav-enter',   essential:true, essSection:'Navigate', keys:['Enter'],         essLabel:'Edit the point the cursor is on (after Esc leaves an edit)' },
-  { id:'nav-col',     essential:true, essSection:'Navigate', keys:[`${MOD}+.`,','],  essLabel:'Collapse / expand' },
+  { id:'nav-col',     essential:true, essSection:'Navigate', keys:[`${MOD}+.`,`${MOD}+,`], essLabel:'Collapse / expand' },
   { id:'nav-levels',  essential:true, essSection:'Navigate', keys:[`${MOD}+1–6`],     essLabel:'Collapse to N levels (browser may reserve; use 1/2/3/All)' },
   { id:'nav-zoom',    essential:true, essSection:'Navigate', keys:[`${MOD}+Enter`],  essLabel:'Zoom into point' },
   { id:'nav-esc',     essential:true, essSection:'Navigate', keys:['Esc'],           essLabel:'Zoom out / close panel' },
