@@ -14508,6 +14508,22 @@ test('GUIDE drift guard: every essSection has its own Shortcuts nav entry', () =
     "the id 'shortcuts' entry (the ? landing page) is missing from the Shortcuts group");
 });
 
+test('#1850 an essential row\'s sibling keys keep the modifier the first key carries', () => {
+  // keys:[`${MOD}+.`,','] advertised a bare comma for expand; only Ctrl/Cmd+, is handled, so a user
+  // pressing , typed a comma. A row whose first key is a MOD chord lists chords for its siblings,
+  // except a bare key that is deliberately bound on its own (the ? help key).
+  const DELIBERATE_BARE = new Set(['?']);
+  const rows = nonEmpty([...between(_src, 'const GUIDE = [', '// GUIDE-END')
+    .matchAll(/\{ id:'([\w-]+)',\s+essential:true[^\n]*?keys:\[([^\]]*)\]/g)], 'essential rows');
+  const bad = [];
+  for (const [, id, list] of rows) {
+    const keys = [...list.matchAll(/`([^`]*)`|'([^']*)'/g)].map(m => m[1] ?? m[2]);
+    if (!keys[0]?.startsWith('${MOD}+')) continue;
+    for (const k of keys.slice(1)) if (!k.startsWith('${MOD}+') && !DELIBERATE_BARE.has(k)) bad.push(`${id}: ${k}`);
+  }
+  assert.deepEqual(bad, [], 'a sibling key dropped its modifier');
+});
+
 test('#598 guideBodyHtml: a single-paragraph body renders byte-identically to the old one <p>', () => {
   // Backward-compat pin: an entry with no blank line and no backtick must produce exactly
   // the pre-change markup, so the whole existing GUIDE array renders unchanged.
@@ -16741,6 +16757,19 @@ test('#1582 every door that reads or writes the slot list goes through normalize
   assert.match(fnBody(_src, 'setInboxSlot'), /root\.inboxes = normalizeInboxSlots\(list\);/, 'setting a slot');
   assert.match(fnBody(_src, 'removeInboxSlot'), /root\.inboxes = normalizeInboxSlots\(root\.inboxes\);/,
     'removing the last slot behind an empty one left a trailing null, so "Add inbox" offered a different number before and after a reopen');
+});
+
+test('#1856 architecture-reference names exactly the OPML head elements toOpml writes', () => {
+  // The serialize+parse-in-one-change rule is audited by reading this inventory. It listed six
+  // elements (one retired: <_inbox>, root.inboxId) while toOpml wrote fifteen, so an audit from
+  // the doc missed most of the head and one following it would write a dead element.
+  const written = new Set(nonEmpty([...fnBody(_src, 'toOpml').matchAll(/headEl\('(_\w+)'/g)], 'toOpml headEl calls').map(m => m[1]));
+  const doc = _repoDoc('guidance/architecture-reference.md');
+  const persistence = between(doc, '### Persistence — OPML', '### Export');
+  const named = new Set([...persistence.matchAll(/`<(_\w+)>`/g)].map(m => m[1]));
+  assert.deepEqual([...written].filter(t => !named.has(t)), [], 'head elements toOpml writes that the doc does not name');
+  assert.deepEqual([...named].filter(t => !written.has(t) && t !== '_inbox'), [], 'head elements the doc names that toOpml never writes');
+  assert.ok(!/\binboxId\b/.test(doc), 'root.inboxId is retired (slots live in root.inboxes)');
 });
 
 test('capture: UI wiring + front doors present (src pins)', () => {

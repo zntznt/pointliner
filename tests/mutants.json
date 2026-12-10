@@ -38,6 +38,8 @@
       "replace": "k % shard.total === shard.index;",
       "kills": "#1735 browser shards"
     },
+    {"id": "1850-nav-col-bare-comma", "suite": "unit", "why": "#1850: the Shortcuts sheet advertised a bare comma for expand, which no handler binds", "file": "index.html", "find": "keys:[`${MOD}+.`,`${MOD}+,`]", "replace": "keys:[`${MOD}+.`,',']", "kills": "#1850"},
+    {"id": "1856-doc-drops-head-element", "suite": "unit", "why": "#1856: the OPML head inventory in architecture-reference.md fell behind toOpml", "file": "guidance/architecture-reference.md", "find": "`<_rolllog>`, ", "replace": "", "kills": "#1856"},
     {
       "id": "browser-checks-bypass-the-shard-gate",
       "suite": "unit",
