@@ -6927,6 +6927,14 @@ test('parseDice — success pools reject mixing and bad combos', () => {
   assert.equal(c.parseDice('4dF>=1'), null);        // Fate + success disallowed
 });
 
+test('#1831 parseDice: terms join by + or -, never side by side', () => {
+  assert.equal(c.parseDice('4d6d1'), null, '4d6d1 is no 4d6 + 1d1 (drop lowest is 4d6dl1)');
+  assert.equal(c.parseDice('2d6str', { str: 3 }), null, 'a name glued to a die is no modifier');
+  assert.equal(c.parseDice('2d6+str', { str: 3 }).length, 2, 'the joined form still reads');
+  assert.equal(c.parseDice('4d6dl1')[0].keepCount, 3, 'drop lowest still reads');
+  assert.equal(c.parseDice('-1d4+2d6').length, 2, 'a leading sign still reads');
+});
+
 // Seed each d6 to a known face: rnd(6)=1+floor(r*6), so r=(face-1)/6.
 const seedFaces = (...faces) => c.seedSequence(faces.map(f => (f - 1) / 6));
 
@@ -19986,6 +19994,27 @@ test('Slice 3: a roll inside math freezes and re-rolls (the two-engine seam)', (
   // classifyBraceBody: a dice-bearing {= } is a valid artifact
   assert.equal(c.classifyBraceBody('= 1d6 + 2', {}, {}), 'artifact');
   assert.equal(c.classifyBraceBody('= max(1d6, 1d8)', {}, {}), 'artifact');
+});
+
+test('#1831 a dice term means the same in a roll and in a calculation', () => {
+  // MATH_DICE_RE is parseDice's own term, so it takes each whole valid term, suffix included
+  for (const t of ['4d6r1kh3', '2d6!', '6d10>=7', '4dF', 'd20', '4d6dl1']) {
+    assert.equal(c.parseDice(t) !== null, true, t);
+    assert.equal(c.freezeDiceInExpr(t + ' + 0').replace(/^\(-?\d+\) \+ 0$/, 'frozen'), 'frozen', `${t} freezes whole`);
+  }
+  // {6d6>4} counts successes, and so does {= 6d6>4}: faces 1..6 give 2 either way
+  for (const e of ['6d6>4', '6d6>=4', '6d6<=2', '6d6=6']) {
+    seedFaces(1, 2, 3, 4, 5, 6);
+    let pill; try { pill = c.rollParsed(c.parseDice(e)).total; } finally { c.resetRandom(); }
+    seedFaces(1, 2, 3, 4, 5, 6);
+    try { assert.equal(c.diceMathRoll(e, {}), pill, e); } finally { c.resetRandom(); }
+  }
+  // spaced, the comparison is math's: the total 21 is over 4
+  seedFaces(1, 2, 3, 4, 5, 6);
+  try { assert.equal(c.diceMathRoll('6d6 > 4', {}), 1); } finally { c.resetRandom(); }
+  // {4d6d1} and {= 4d6d1} are both refused, not one a roll and the other nothing
+  assert.equal(c.classifyBraceBody('4d6d1', {}, {}), 'invalid');
+  assert.equal(c.makeMathResult('4d6d1'), null);
 });
 
 test('G1: a roll reads the same whatever the operand order (adversarial table)', () => {

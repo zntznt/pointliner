@@ -8988,16 +8988,20 @@ let _varActiveExprs   = {};        // name -> expr for the last/active declarati
 // "4d6-2+5d12" or "d20+5". Returns an array of terms, or null if malformed.
 // vars is an optional {name: value} map (from collectVars) so dice expressions
 // can reference document variables, e.g. "2d6+str_mod" where str_mod = 3.
+// #1831: THE dice term, the one grammar both engines read: MATH_DICE_RE is built from it, so a term
+// means the same in {3d6>4} and {= 3d6>4}. NdM / NdF + optional ! (exploding) + optional rK (reroll
+// <=K once) + optional kh/kl/dl/dh N + optional success comparison (>=,<=,>,<,= N). 8 groups.
+const DICE_TERM_SRC = '(\\d*)d([0-9]+|[Ff])(!)?(?:r(\\d+))?(?:(kh|kl|dl|dh)(\\d+))?(?:(>=|<=|>|<|=)(\\d+))?';
 function parseDice(input, vars = {}) {
   const expr = (input || '').replace(/\s+/g, '');
   if (!expr) return null;
-  // NdM / NdF  +  optional ! (exploding)  +  optional rK (reroll ≤K once)  +  optional
-  // kh/kl/dl/dh N  +  optional success comparison (>=,<=,>,<,= N)  |  flat number  |  variable
-  const re = /([+-]?)(?:(\d*)d([0-9]+|[Ff])(!)?(?:r(\d+))?(?:(kh|kl|dl|dh)(\d+))?(?:(>=|<=|>|<|=)(\d+))?|(\d+)|([a-z_][a-z0-9_]*))/gi;
+  // a dice term  |  flat number  |  variable
+  const re = new RegExp('([+-]?)(?:' + DICE_TERM_SRC + '|(\\d+)|([a-z_][a-z0-9_]*))', 'gi');
   const terms = [];
   let m, consumed = 0;
   while ((m = re.exec(expr)) !== null) {
     if (m.index !== consumed) return null;
+    if (terms.length && !m[1]) return null;               // #1831: terms join by + or -, so 4d6d1 is no 4d6 + 1d1
     consumed = re.lastIndex;
     const sign = m[1] === '-' ? -1 : 1;
     if (m[3] !== undefined) {                              // dice term
@@ -31990,7 +31994,7 @@ function mathKey() { return 'x' + Math.random().toString(36).slice(2, 9); }
 // decision: a math pill that contains a roll behaves like a dice pill (freeze + click to re-roll);
 // {= sum(cost)} with no roll stays live. Deep pass, the two-engine seam.
 // A dice term (1d6, d20, 2d6!, 4d6kh3), anchored so a variable named d6 or a word ...d6 is not eaten.
-const MATH_DICE_RE = /(?<![\w.])\d*d(?:\d+|[fF])(?:(?:kh|kl|dh|dl|!|rr?|ro|min|max)\d*)*/;
+const MATH_DICE_RE = new RegExp('(?<![\\w.])' + DICE_TERM_SRC);   // #1831: parseDice's own term, so {= 3d6>4} counts successes as {3d6>4} does
 function mathHasDice(expr) { return new RegExp(MATH_DICE_RE.source, 'i').test(String(expr == null ? '' : expr)); }
 // One roll of a single dice term → its total, or null if it doesn't parse.
 function rollDiceTerm(term) {
