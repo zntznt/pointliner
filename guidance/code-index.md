@@ -199,6 +199,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `rowPropVars` — The row's own properties as formula variables (#1656), so `cost: gal * ppg`
 - `childPropNumber`
 - `aggHasSkippedValues` — #809: does an aggregated property in `expr` skip a child's NON-EMPTY, non-numeric value?
+- `foldAggCase` — #1863: the rollup words (reducer names and scope keywords) lowercased, outside "quoted queries".
 - `isAuditableAgg` — The "explain this number" audit behind a child-rollup pill (#1284).
 - `auditAgg`
 - `hiddenBelowScope` — #1284: the value a scope-excluded point is HIDING, as { count, sum } or null. Walks the point's
@@ -494,6 +495,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `globalRuleMap`
 - `renderVarMap` — Positional (per-node) variable map for the node currently rendering — the variables
 - `renderPosVarMap`
+- `withRenderContext` — #1832: the ONE place the per-point render globals are set and put back. Every route that paints a
 - `_varsCacheVer`
 - `_varCycles`
 - `_varShadowedKeys`
@@ -594,6 +596,12 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 - `headEl` — Doc-level config rides the <head> as underscore-prefixed custom ELEMENTS
 - `headJSONArray`
+- `OPML_FORMAT` — #1842: the OPML format this build writes. A cached older build (the service worker serves one on a
+- `OPML_KNOWN_ATTRS` — What this build reads (or migrates) by name. Any other `_` attribute or head element was written by
+- `OPML_KNOWN_HEAD`
+- `OPML_EXTRA_NAME`
+- `opmlExtras` — Pure: the [name, value] pairs this build does not know, as an object, or null when there are none.
+- `opmlLoadMessage` — #1834/#1842: what a load could not keep, as one message (or null). `report` is fromOpml's loadReport:
 - `toOpml`
 - `pruneNoexport` — A root-shaped COPY with every `noexport` subtree removed, for the one serializer whose output
 - `noexportIds` — #1698: the ids of every point inside an excluded subtree. The prose exports resolve a link with an
@@ -654,6 +662,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `hintDwell` — #655: how long a hint stays up, by message length. Floor 1400ms (a short "Saved" confirmation),
 - `flashError` — Error toast: same #flash-hint element as flashHint, but red-tinted and longer-lived so a
 - `TOUCH_HINT_KEY` — One-time touch onboarding (D4): on touch there's no hover, so the bullet's press-hold
+- `touchHintDue` — #1880: due only on touch, only once, and only with no dialog over the outline. Under the first-run
 - `maybeShowTouchHint`
 - `ptsLabel` — Confirmation-toast helpers (P4-3, UXP-12): every structural/destructive action
 - `countPoints`
@@ -718,10 +727,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `COL_W_STEP` — LEAN FLOOR phase 3: the keyed column-resize step — the keyboard twin of the fine resize DRAG (the
 - `stepColW`
 - `mtHost`
-- `mtInlineSetup` — Pre-set the render globals for a base node so every subsequent mtInlineRaw() call skips
-- `mtInlineTeardown`
-- `mtInlineRaw` — Render one cell's raw text through mdInline, assuming mtInlineSetup() was called
-- `mtInline` — Standalone cell render — sets up & tears down globals (the pre-batch form).
+- `mtInlineRaw` — Render one cell's raw text through mdInline, inside mtInline's render context.
+- `mtInline` — One cell render. #1832: through withRenderContext, so a cell puts back the scope of any render it
 - `mtSelectCellContents` — Select a cell's whole contents (type-to-overwrite) and remember the cell so the
 - `mtSpliceCell` — Replace the [start,end) span of one cell's raw text, then repaint that cell.
 - `mtMoveItem`
@@ -865,6 +872,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 ## table-view-proposal.md slice 4: a list table's rows are its list's points
 
 - `qbaseTitleHtml` — Owner call 2026-11-26: "table should be able to add, reorder and rename points." Only for a
+- `qbaseCaption` — A list's table view names its list, not an empty search (table-view-proposal.md slice 1).
 - `qbaseRepaintSource` — #1704: a cell commit repaints the point's outline row on the spot, its text AND the chrome outside
 - `qbaseRowLabel`
 - `qbaseRenameCommit`
@@ -1219,6 +1227,24 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `REPEAT_KEYWORD_RE`
 - `colonlessGenerateKeyword`
 - `colonlessGenerateAttempt`
+
+## #1814: BRACE_KINDS, the one ordered table every brace walk reads
+
+- `BRACE_ATTEMPT` — A {body} is asked four questions, by four walks that used to be four hand-ordered if-chains:
+- `braceMarker`
+- `anonGrammarToken` — Anonymous grammar wrapping `origin: <src>`: the record most promotions ride (unfold, refold, prune,
+- `displayVarToken`
+- `ownKey`
+- `braceRefResolves` — A reference reads when a rule or a variable of that name exists. Dotted names check the dotted
+- `keywordReason` — What a keyword-committed body that did not parse says about itself. One function for every keyword
+- `keywordKindReason`
+- `templateReason` — An attempted glue template ({{The} {Rusty|Gilded} {Flagon|Crown}}): the shape is right, so the fault
+- `BARE_KEYWORD_REASON` — A generator keyword typed with no argument ({oracle}, {roll}, {shuffle}, {deck}) reads as a bare
+- `dottedVarReads` — The long dotted reference a body names, when the longest dotted prefix is a real variable, or null.
+- `diceish`
+- `BRACE_KINDS`
+- `braceClaim` — The first kind that claims `body` for `walk`, and what it answered, or null when none does. Pure as
+- `braceKindOf` — The id of the kind a body classifies as, or null for prose. Pure; the census reads it.
 - `classifyBraceBody`
 - `templateAttempt` — #916: a GLUE TEMPLATE body — nested balanced {…} groups optionally glued to bare literal
 - `templateParts`
@@ -1776,9 +1802,11 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `DAY_MS` — evalMath's lookup tables are hoisted to module scope so they're allocated once
 - `MATH_CONSTS` — All lookup tables are null-proto: ident() probes them with `in`, and on a plain
 - `ymdIntrinsic` — #544 date helpers: INTRINSIC (arithmetic-safe) y/m/d ↔ epoch and days-in-month, for the active
+- `utcMs` — #1867: Date.UTC with the year read as written. Date.UTC maps years 0-99 to 1900-1999 (eom of
 - `ymdToEpoch`
 - `daysInMonthOf`
 - `roundHalfAway` — #1741: a spreadsheet's ROUND (half away from zero), not Math.round's half toward +Infinity.
+- `snap15` — #1868: x snapped to 15 s.f. before a half-way test. 0.15 / 0.1 is 1.4999999999999998 and 2.675 * 100
 - `FN1`
 - `intGcd` — #544: integer GCD (Euclid), inputs rounded + made positive. gcd(n,0)=|n|, gcd(0,0)=0. Shared by
 - `FN2`
@@ -2054,7 +2082,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `mergeUpInto` — UXP-68: Backspace at offset 0 of a non-empty point merges it UP into the previous
 - `caretOffsetIfEditing` — A structural op on the point being edited preserves the caret (#814): focusNode alone
 - `canShiftPoint` — Can point `id` move sideways (#1589)? right = indent (needs a previous sibling), left = outdent
-- `indentNode`
+- `indentNode` — #1881: refocus=false is the display-mode swipe: focusing would enter edit and raise the soft keyboard.
 - `outdentNode`
 - `deleteNode`
 - `duplicateNode` — Duplicate a point and its whole subtree, inserting the copy as the next sibling. Fresh
@@ -2104,6 +2132,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 ## dirty
 
 - `resetDocCaches` — Invalidate every registered document cache. This bump is the single invalidation point shared
+- `_seenToday`
+- `syncDayRollover` — #1866: a new day is an invalidation with no edit. evalMath reads `today` per call, but collectVars,
 - `diskTargetOpen` — UXP-103: the persistence signals must all mean the SAME thing — "unsaved to a named disk
 - `unsavedToDisk`
 - `updateDirtyDot`
@@ -2758,6 +2788,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `_lastLsQuota`
 - `OPFS_AUTOSAVE_NAME`
 - `_opfsWriting`
+- `_lastOpfsModified`
 - `_opfsReconciled` — Gate: until the boot reconcile has read OPFS, autosave is held entirely, or the
 - `opfsHandle`
 - `writeOpfsAutosave` — Coalesced async write of the autosave payload to OPFS. Never throws to callers.
@@ -2817,6 +2848,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `storageAdvice` — The localStorage crash-buffer write. With OPFS as the durable store, hitting the
 - `isForeignAutosave` — Two same-origin tabs in browser mode share ONE autosave slot, so the last writer wins and the
 - `_lastSlotWrite`
+- `keepForeignAutosave` — Before overwriting another tab's document, keep it as this document's restore point (the
 - `writeLocalAutosave`
 - `lastAutosaveSavedAt` — Returns the savedAt epoch-ms from the localStorage autosave, or 0 if absent/unreadable.
 - `lastAutosaveFileModified` — (#746) The workspace file's lastModified as we recorded it (_wsKnownModified) at the moment

@@ -171,11 +171,13 @@ export function loadCores() {
     'parseVersus', 'versusKind', 'rollVersus', 'versusSide', 'versusSideKind', 'versusValid', 'rollPickRecord', 'versusVerdict', 'versusPov',   // #1243 opposed/margin rolls (contest cores; sides may be a roll, a constant, or a variable)
     'pointRerollPlan',      // G4: the random pills of one point, in reading order, for Re-roll this point
     'roundHalfAway',        // #1741: round/roundto use the spreadsheet's half-away-from-zero rule
+    'snap15', 'utcMs', 'foldAggCase',   // #1868 halves snapped before rounding; #1867 years 0-99 as written; #1863 SUM( reads as sum(
     'checkQuery',           // #1195: the query embedded in a check, for the reveal-offenders affordance
     'deepCloneNodeNewIds', '_cloneNodeNewIds', 'remapClonedLinks', 'uid',   // clone + internal-link remap
     'distReadout', 'sampleGenerator', 'distChanceAtLeast', 'distChanceAtMost', 'pickOneHit',   // distribution peek
     'tapFloorCandidates',   // UXP-249: the static tap-floor guard
     'canShiftPoint',        // #1589: can a point indent/outdent (swipe cue + Tab share it)
+    'touchHintDue',         // #1880: the one-time touch tip waits for no dialog over the outline
     'scrollCueClasses',     // UXP-259: which edge fades a .scroll-strip shows
     'tagHit', 'stripStateTags', 'ancestorTagText', 'tagScanText', 'extendAncTagText',   // tag inheritance
     'searchBlob',           // doc-cache: the text-term haystack
@@ -316,7 +318,7 @@ export function loadCores() {
     'applyBraceFormText','spliceSigil','consumeTokenEnd','bodyCompletion','parsePrevStore','rekeyPayloadDocId','capturePayloadOf','defaultBraceChoice','tokenLeftOfCaret',
     'collectPropKeys',
     'colonlessGenerateKeyword','colonlessGenerateAttempt',   // #1501: a generate keyword one colon short of its form
-    'classifyBraceBody','braceAttemptReason','unresolvedRefs','unresolvedNote','isQuotedLiteral','braceTypeLabel','oracleParts','collectTags','filterTagCandidates','filterEmojiCandidates','parseVarDecl','varDeclIsPick','promoteBraceBodyIn','invalidDateFeedbackSummary','renderVarPill','codeSpanRanges','inCodeSpan','reorderInboxList',
+    'classifyBraceBody','braceAttemptReason','braceKindOf','unresolvedRefs','unresolvedNote','isQuotedLiteral','braceTypeLabel','oracleParts','collectTags','filterTagCandidates','filterEmojiCandidates','parseVarDecl','varDeclIsPick','promoteBraceBodyIn','invalidDateFeedbackSummary','renderVarPill','codeSpanRanges','inCodeSpan','reorderInboxList',
     'nameSetSignature','pendingBraceMessage',   // #1357: the retry-promotion gate + its report
     'affordanceDirtyIds',                       // #1281: which rows a commit can change the doors on
     'pillTitleWithMenu',                        // #1373: joining a pill tooltip to the menu tip
@@ -330,6 +332,7 @@ export function loadCores() {
     'diceTotalStr','renderDicePill','renderMarkovPill','renderGrammarPill','renderSeqPill','renderSeqGenPill',
     'diceBreakdownHTML','mdInline',            // function decls that were simply not listed
     'arrAttr', 'braceDepthExceeds', 'matchBrace',   // untrusted-file hardening: sidecar record filter, the brace-walk cap
+    'opmlExtras', 'opmlLoadMessage',   // #1834/#1842: what a load keeps, drops and says
     'escHtml','escAttr','escQ','safeUrl','ex','toOpml',       // const-arrow escapers + URL scheme sanitizer (reached via the const pass)
     'isRemoteUrl','urlHost','webImagesAllowed','webImageBlockedHtml',   // #1325: web-image opt-in cores
     'imageDialogFields',   // #1326: the shared Insert-image fields + opt-in-aware preview

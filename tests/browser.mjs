@@ -446,6 +446,134 @@ test('#1794 every accent preset paints pill results at 4.5:1 on their own pill, 
   await pg.close();
 });
 
+// #1817: the expression echo inside a pill (`2d6`, `price * qty`) is muted ink on the pill's tint,
+// which the token-level audit never measured. Measured where it paints, every preset, both themes.
+test('#1817 the muted expression inside math, estimate and dice pills reads at 4.5:1 on its pill', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => showExamplesDoc());
+  await pg.waitForTimeout(500);
+  const r = await pg.evaluate(() => {
+    const still = document.createElement('style');
+    still.textContent = '*{transition:none!important}';
+    document.head.appendChild(still);
+    const cx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const rgba = s => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = s; cx.fillRect(0, 0, 1, 1); return [...cx.getImageData(0, 0, 1, 1).data]; };
+    const lum = c => c.slice(0, 3).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })
+      .reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const backdrop = el => { for (; el; el = el.parentElement) { const bg = rgba(getComputedStyle(el).backgroundColor);
+      if (bg[3] === 255) return bg; } return [255, 255, 255]; };
+    // a pill's own background is translucent-free (color-mix over --cbg), so it is the backdrop found
+    const KINDS = ['.math-expr', '.est-expr', '.dice-rolls'];
+    const failures = [], seen = {};
+    for (const theme of ['light', 'dark']) for (const p of ACCENT_PRESETS) {
+      forcedTheme = theme; accentId = p.id; applyTheme();
+      for (const sel of KINDS) for (const el of document.querySelectorAll('#outline ' + sel)) {
+        const cr = ratio(rgba(getComputedStyle(el).color), backdrop(el));
+        seen[sel] = (seen[sel] || 0) + 1;
+        if (cr < 4.5) failures.push(`${theme} ${p.id} ${sel} ${cr.toFixed(2)}:1`);
+      }
+    }
+    return { failures: [...new Set(failures)], seen };
+  });
+  for (const sel of ['.math-expr', '.est-expr', '.dice-rolls'])
+    assert.ok(r.seen[sel] > 0, `precondition: the examples document renders a ${sel}`);
+  assert.deepEqual(r.failures, [], 'muted expression ink below 4.5:1 on its pill');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+// #1820: in row mode focus sits on <body>, so the row cursor is the only focus indicator, and a
+// selection is what a bulk delete hits. The cursor must clear 3:1 against the page, and under forced
+// colors (Windows High Contrast) a selected row must still look different from an unselected one.
+test('#1820 the row cursor clears 3:1 and a selection stays visible under forced colors', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    root.children = [mkNode('One'), mkNode('Two'), mkNode('Three'), mkNode('Four')];
+    buildIndex(root, null); markDirty(); render();
+    const c = document.querySelectorAll('.node-content[data-id]')[1];
+    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
+  });
+  await pg.waitForTimeout(250);
+  await pg.keyboard.press('Escape'); await pg.waitForTimeout(250);
+  const cursor = await pg.evaluate(() => {
+    const cx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const rgba = s => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = s; cx.fillRect(0, 0, 1, 1); return [...cx.getImageData(0, 0, 1, 1).data]; };
+    const lum = c => c.slice(0, 3).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })
+      .reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const out = [];
+    for (const theme of ['light', 'dark']) for (const p of ACCENT_PRESETS) {
+      forcedTheme = theme; accentId = p.id; applyTheme();
+      const rows = document.querySelectorAll('.node-cursor>.node-row');
+      if (rows.length !== 1) { out.push(`${theme} ${p.id}: ${rows.length} cursor rows`); continue; }
+      const cs = getComputedStyle(rows[0]);
+      const oc = rgba(cs.outlineColor);
+      const cr = ratio(oc, rgba(getComputedStyle(document.body).backgroundColor));
+      if (cs.outlineStyle === 'none' || parseFloat(cs.outlineWidth) < 2 || oc[3] !== 255 || cr < 3)
+        out.push(`${theme} ${p.id}: ${cs.outlineStyle} ${cs.outlineWidth} alpha ${oc[3]} ${cr.toFixed(2)}:1`);
+    }
+    forcedTheme = 'light'; accentId = ACCENT_PRESETS[0].id; applyTheme();
+    return out;
+  });
+  assert.deepEqual(cursor, [], 'the row cursor must be one solid 2px outline at 3:1 or better');
+
+  await pg.emulateMedia({ forcedColors: 'active' });
+  await pg.keyboard.press('Shift+ArrowDown'); await pg.waitForTimeout(400);
+  const fc = await pg.evaluate(() => {
+    // compare what PAINTS: forced colors keeps a tint's alpha, so a 10% white over white is a
+    // different string from transparent and the same pixel. Composite each row over the page.
+    const cx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const paint = el => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = getComputedStyle(document.body).backgroundColor; cx.fillRect(0, 0, 1, 1);
+      cx.fillStyle = getComputedStyle(el).backgroundColor; cx.fillRect(0, 0, 1, 1); return [...cx.getImageData(0, 0, 1, 1).data]; };
+    const lum = c => c.slice(0, 3).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })
+      .reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const sel = [...document.querySelectorAll('.node-selected>.node-row')];
+    const plain = [...document.querySelectorAll('.node:not(.node-selected)>.node-row')];
+    return { forced: matchMedia('(forced-colors: active)').matches, nSel: sel.length, nPlain: plain.length,
+      ratios: sel.flatMap(s => plain.map(p => ratio(paint(s), paint(p)))) };
+  });
+  assert.ok(fc.forced, 'precondition: forced colors is emulated');
+  assert.equal(fc.nSel, 2, 'precondition: two points are selected');
+  assert.ok(fc.nPlain > 0, 'precondition: some point is not selected');
+  const worst = Math.min(...fc.ratios);
+  assert.ok(worst >= 3, `under forced colors a selected row paints at ${worst.toFixed(2)}:1 against an unselected one`);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+// #1819: seven focusable controls signalled focus by box-shadow or tint alone with outline:none, and
+// forced colors drops both. Each must show a real outline there. Driven with real :focus-visible
+// (a keyboard press first), since that is the state whose paint was missing.
+test('#1819 focus stays visible under forced colors on the add-row door, starter gallery and their siblings', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.emulateMedia({ forcedColors: 'active' });
+  const CLASSES = ['ghost-row', 'tpl-pick', 'rp-chip', 'mt-promote', 'web-img-blocked', 'pack-tpl-rm'];
+  await pg.evaluate(cls => {
+    const box = document.createElement('div'); box.id = 'fc-1819';
+    for (const c of cls) { const b = document.createElement('button'); b.className = c; b.textContent = c; box.appendChild(b); }
+    document.body.appendChild(box);
+  }, CLASSES);
+  await pg.keyboard.press('Shift');
+  const r = await pg.evaluate(cls => {
+    const out = { forced: matchMedia('(forced-colors: active)').matches, bad: [], visible: 0 };
+    for (const c of cls) {
+      const el = document.querySelector('#fc-1819 .' + c); el.focus();
+      if (!el.matches(':focus-visible')) continue;
+      out.visible++;
+      const cs = getComputedStyle(el);
+      if (cs.outlineStyle === 'none' || parseFloat(cs.outlineWidth) < 2) out.bad.push(`${c}: ${cs.outlineStyle} ${cs.outlineWidth}`);
+    }
+    return out;
+  }, CLASSES);
+  assert.ok(r.forced, 'precondition: forced colors is emulated');
+  assert.equal(r.visible, CLASSES.length, 'precondition: every control matched :focus-visible');
+  assert.deepEqual(r.bad, [], 'focus indicators that vanish under forced colors');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 test('G1: a modifier typed before the die rolls, and a declaration with dice inside math feeds its reader', { skip: skip() }, async () => {
   const pg = await fresh();
   await blankWithCaret(pg);
@@ -1306,6 +1434,45 @@ test('#1786 reconnecting a folder keeps the work done while it was unreachable',
   assert.deepEqual(pageErrors, []);
 });
 
+// #1840: two tabs share ONE OPFS autosave.json. With the localStorage slot off (past its ceiling),
+// the slot's foreign-document guard never ran, so the last tab to write erased the other tab's
+// only durable copy. Two real pages on one origin, real OPFS.
+test('#1840 a tab overwriting another document in OPFS keeps it as a restore point and says so', { skip: skip() }, async t => {
+  const origin = swOrigin();
+  const url = await origin.listen();
+  t.after(() => origin.close());
+  const ctx = await browser.newContext();   // one context: both tabs share the origin's OPFS
+  pageErrors = [];
+  const tab = async () => {
+    const pg = await ctx.newPage();
+    pg.on('pageerror', e => pageErrors.push(String(e).split('\n')[0]));
+    await pg.goto(url);
+    await waitFn(pg, () => _opfsReconciled, null, 10000);
+    return pg;
+  };
+  const a = await tab(), b = await tab();
+  const save = (pg, id, text) => pg.evaluate(async ([id, text]) => {
+    if (_welcomeOpen) closeIo();
+    root.docId = id; root.children = [mkNode(text)]; buildIndex(root); markDirty();
+    window.__hints = window.__hints || []; const hint = flashHint; flashHint = m => { window.__hints.push(m); hint(m); };
+    autosaveDisabled = true;   // past the localStorage ceiling: OPFS is the only durable copy
+    clearTimeout(autosaveTimer); writeAutosavePayloadNow();
+    while (_opfsWriting) await new Promise(r => setTimeout(r, 20));
+    await new Promise(r => setTimeout(r, 100));   // the fire-and-forget stash and its toast
+    flashHint = hint;
+    return { hints: window.__hints, opfs: JSON.parse((await readOpfsAutosave()).text).root.docId };
+  }, [id, text]);
+  await save(b, 'doc-b', 'DOC-B only copy');
+  const r = await save(a, 'doc-a', 'DOC-A only copy');
+  assert.equal(r.opfs, 'doc-a', 'the writing tab still owns the live copy');
+  const kept = await a.evaluate(() => earlierVersionForCurrentDoc()?.root.children.map(n => n.text));
+  assert.deepEqual(kept, ['DOC-B only copy'], 'the other tab\'s document is a restore point, not gone');
+  assert.equal(r.hints.filter(h => /Another tab is saving a different document/.test(h)).length, 1, 'and one message says so');
+  const again = await save(a, 'doc-a', 'A second edit');
+  assert.equal(again.hints.filter(h => /Another tab/.test(h)).length, 1, 'this tab\'s own later writes are not foreign');
+  assert.deepEqual(pageErrors, []);
+});
+
 // "Drag a file onto the page" is what the app says when the file picker is refused, and nothing
 // opened a dropped document: the browser took the drop and replaced the app with the file.
 test('a document dropped on the page opens; any other file is refused without leaving the app', { skip: skip() }, async () => {
@@ -1436,6 +1603,37 @@ test('#1609 adopting several malformed dates shows one summary and keeps their b
     'adoption announces one aggregated summary');
   assert.deepEqual(r.text, ['{date due: bad-one}', '{date start: bad-two}'], 'the malformed braces remain literal');
   assert.equal(r.toast, r.said[0], 'the visible toast is the same single summary');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+// #1834: a malformed sidecar used to vanish at load with no word, and the next save made it permanent.
+// #1842: a file from a newer build lost the attributes and head elements this build did not know.
+test('#1834 #1842 a malformed sidecar is named on open, and a newer build\'s data survives the save', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const r = await pg.evaluate(() => {
+    const said = [];
+    const original = window.announce;
+    window.announce = (message, ...args) => { said.push(message); return original(message, ...args); };
+    adoptDoc(fromOpml('<?xml version="1.0"?><opml version="2.0"><head><title>N</title><_format>999</_format><_boards>[1]</_boards></head><body>'
+      + '<outline text="a [[dice:d1]]" _dice="[{broken" _id="a"/><outline text="b [[dice:d2]]" _dice="{}" _id="b"/>'
+      + '<outline text="c" _gallery="{&quot;kind&quot;:&quot;wall&quot;}" _id="c"/></body></opml>'), { fileName: 'n.opml' });
+    window.announce = original;
+    const saved = toOpml(root);
+    return { said: said.filter(m => /saved by a newer version|could not be read/.test(m)), saved };
+  });
+  assert.deepEqual(r.said, ['This file was saved by a newer version of Pointliner. Reload the page to update before editing, or its newer settings may be lost.'
+    + ' Some saved data in this file could not be read and does not show here: _dice on 2 points. Keep a copy of the original file.'], 'one message names both');
+  assert.ok(r.saved.includes('_gallery="{&quot;kind&quot;:&quot;wall&quot;}"'), 'the newer attribute reaches the next save');
+  assert.ok(r.saved.includes('<_boards>[1]</_boards>'), 'and so does the newer head element');
+  const clean = await pg.evaluate(() => {
+    const said = []; const original = window.announce;
+    window.announce = (m, ...a) => { said.push(m); return original(m, ...a); };
+    adoptDoc(fromOpml(toOpml(root)), { fileName: 'n.opml' });
+    window.announce = original;
+    return said.filter(m => /could not be read/.test(m));
+  });
+  assert.deepEqual(clean, [], 'a file this build wrote opens without a message');
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });
@@ -6698,6 +6896,75 @@ test('#1516 the touch Insert-a-pill button opens the menu at any caret', { skip:
   await touchCtx.close();
 });
 
+// #1880 — the one-time touch tip fired on a 900 ms boot timer, under the first-run Welcome chooser,
+// timed out before a starter was picked, and burned its once-only key: a phone user never saw the only
+// explanation of the touch gestures. Driven on a FRESH profile, because the bug is the first run.
+test('#1880 the touch tip waits for the Welcome chooser, then shows once over the outline', { skip: skip() }, async () => {
+  if (!browser) assert.fail(launchErr || 'no browser was launched');
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true });
+  const pg = await ctx.newPage();
+  pageErrors = [];
+  pg.on('pageerror', e => pageErrors.push(String(e).split('\n')[0]));
+  await pg.goto(APP);
+  await waitFn(pg, () => IS_TOUCH && _welcomeOpen && document.getElementById('io-card').contains(document.activeElement), null, 10000);
+  const tip = () => pg.evaluate(() => ({ key: localStorage.getItem(TOUCH_HINT_KEY),
+    shown: (document.getElementById('flash-hint')?.textContent || '').startsWith('Tip: swipe') }));
+  await pg.waitForTimeout(1600);   // well past the boot timer
+  assert.deepEqual(await tip(), { key: null, shown: false },
+    'under the Welcome chooser the tip neither paints nor spends its once-only key');
+  await pg.keyboard.press('Escape');   // Start blank
+  await waitFn(pg, () => !_welcomeOpen && (document.getElementById('flash-hint')?.textContent || '').startsWith('Tip: swipe'), null, 5000);
+  assert.deepEqual(await tip(), { key: '1', shown: true }, 'once the outline is in view the tip shows, and only then is it keyed');
+  assert.deepEqual(pageErrors, [], 'no page errors');
+  await ctx.close();
+});
+
+// #1881 — a swipe to indent a point nobody was editing ran the Tab path's "focus the moved point"
+// contract, so it entered edit and, inside the pointerup's user activation, raised the soft keyboard
+// after every swipe. Real CDP touch, so the swipe's own pointer handlers decide the gesture.
+test('#1881 a swipe or long-press move on a point not being edited stays out of edit', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.evaluate(() => {
+    if (_welcomeOpen) closeIo();
+    root.children = ['Alpha', 'Beta', 'Gamma'].map(t => mkNode(t));
+    buildIndex(root, null); markDirty(); render(); document.activeElement?.blur();
+  });
+  await pg.waitForTimeout(250);
+  const cdp = await touchCtx.newCDPSession(pg);
+  const swipe = async (text, dx) => {
+    const b = await pg.locator('.node-content', { hasText: text }).boundingBox();
+    const x = b.x + 60, y = b.y + b.height / 2;
+    const at = (type, xx) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: xx, y }] });
+    await at('touchStart', x);
+    for (let i = 1; i <= 9; i++) await at('touchMove', x + dx * i / 9);
+    await at('touchEnd', x + dx);
+    await pg.waitForTimeout(300);
+  };
+  const state = () => pg.evaluate(() => ({
+    shape: root.children.map(n => n.text + (n.children.length ? '[' + n.children.map(k => k.text).join(',') + ']' : '')),
+    editing: document.querySelector('.node-content[data-editing]')?.textContent ?? null,
+    editBar: document.getElementById('edit-bar').classList.contains('on'),
+  }));
+  await swipe('Beta', 90);
+  assert.deepEqual(await state(), { shape: ['Alpha[Beta]', 'Gamma'], editing: null, editBar: false },
+    'a right swipe indents the point and leaves the outline in display mode');
+  await swipe('Beta', -90);
+  assert.deepEqual(await state(), { shape: ['Alpha', 'Beta', 'Gamma'], editing: null, editBar: false },
+    'a left swipe outdents it, still without entering edit');
+  // The sibling door: the long-press bullet menu's Move down is display-mode reshaping on touch too.
+  await pg.evaluate(() => {
+    const id = root.children[0].id;
+    showBulletPopup(id, document.querySelector(`.node-row:has(.node-content[data-id="${id}"]) .bullet`));
+    const item = [...document.querySelectorAll('#bpop .cmd-item')].find(el => el.textContent.trim() === 'Move down');
+    item.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  });
+  await pg.waitForTimeout(300);
+  assert.deepEqual(await state(), { shape: ['Beta', 'Alpha', 'Gamma'], editing: null, editBar: false },
+    'the bullet menu Move down reorders without entering edit');
+  assert.deepEqual(pageErrors, [], 'no page errors on the touch surface');
+  await touchCtx.close();
+});
+
 // 74. #1517 — the capture strip's destination chip said "top level (no inbox set)" while the commit
 // dropped the point into ANOTHER slot's inbox and its toast said so: the strip and the toast
 // contradicted each other on screen at the same moment, and the chip stayed wrong for every later
@@ -6889,6 +7156,7 @@ test('#1582 census: every document and point field toOpml saves comes back from 
       units: normalizeUnits({ gp: { dim: 'coin', ratio: 1 }, sp: { dim: 'coin', ratio: 0.1 } }),
       docId: 'census-doc', seed: 1582, journal: { mode: 'file', targetId: 'census-kid' },
       rollLog: { on: true, targetId: 'census-kid' }, allowWebImages: true,
+      xhead: { _boards: '[1]' },   // #1842: a newer build's head element, kept verbatim
     };
     const POINT = {
       id: 'census-pt', text: 'Census & "point" <b>', type: 'todo', checked: true, collapsed: true, folded: true, cards: true, noexport: true,
@@ -6898,6 +7166,7 @@ test('#1582 census: every document and point field toOpml saves comes back from 
       colW: [null, 120], colRole: [null, 'title'], colFmt: [null, { decimals: 2 }],   // sparse too, the same shape as inboxes
       qbase: { expr: 'is:todo', cols: [{ name: 'Title', field: 'title' }] }, varbase: { name: 'stats' },
       view: { kind: 'board', groupBy: 1 }, baseRows: 5,
+      xattrs: { _gallery: '{"kind":"wall"}' },   // #1842: a newer build's attribute, kept verbatim
     };
     const build = (docOverride = {}, pointOverride = {}) => {
       const d = mkRoot();
@@ -11199,6 +11468,46 @@ test('#1704 a list table view: arrows and Shift+Tab keep focus in the grid, and 
     assert.equal(await pg.evaluate(() => root.children[0].children.at(-1).props.find(p => p.key === 'due')?.val), '2026-12-03');
     const dueNow = (await row('Beans'))[1];
     assert.ok(/due/.test(dueNow) && dueNow !== dueWas, `the outline row's due chip shows the new date on the same commit: ${dueWas} -> ${dueNow}`);
+    assert.deepEqual(pageErrors, []);
+  } finally { await pg.close(); }
+});
+
+// #1778 (panel #10): a cell commit repainted the SOURCE row (#1704) but not its readers, so the
+// list heading's `{= sum(hours)}` and the table caption repeating it kept the old total for as long
+// as focus stayed in the grid. Driven: commit a cell with Enter, stay in the grid, read the heading.
+test('#1778 a table view cell commit repaints the list total and the caption while focus stays in the grid', { skip: skip() }, async () => {
+  const pg = await fresh();
+  try {
+    await pg.evaluate(() => { adoptDoc(fromOpml('<?xml version="1.0"?><opml version="2.0"><head><title>W</title></head><body>'
+      + '<outline text="Week {= sum(hours)}"><outline text="A {prop hours: 2:30}"/><outline text="B {prop hours: 0:45}"/></outline></body></opml>'));
+      render(); const l = root.children[0]; createListTableView(l, listTableSpec(l, knownStates(root)).cols); });
+    await pg.waitForTimeout(400);
+    const hc = await pg.evaluate(() => String(qbaseColList(root.children[0].children[0].qbase.cols).findIndex(x => x.field.trim() === 'hours')));
+    assert.notEqual(hc, '-1', 'the table has an hours column');
+    const head = () => pg.evaluate(() => document.querySelector(`.node-content[data-id="${root.children[0].id}"]`).innerText.trim());
+    const cap = () => pg.evaluate(() => document.querySelector('.md-table-host').innerText);
+    assert.match(await head(), /3:15/, 'the total before');
+    await cellOf(pg, 'B', hc).click();
+    await pg.keyboard.press('Control+a'); await pg.keyboard.type('1:00'); await pg.keyboard.press('Enter');
+    await pg.waitForTimeout(400);
+    assert.ok(await pg.evaluate(() => !!document.activeElement.closest('.md-table-host')), 'focus stayed in the grid');
+    assert.match(await head(), /3:30/, 'the heading total reads the committed cell');
+    assert.ok(!/3:15/.test(await cap()), 'and nothing in the table still shows the old total');
+    assert.match(await pg.evaluate(() => document.querySelector('.mt-qbase-head').getAttribute('aria-label')), /^Table view: Points in Week 3:30\. /,
+      'and its spoken label says the new total too');
+
+    // The sibling: an authored base that projects variables. `{= Orc.HP + 0}` elsewhere read 12 until focus left.
+    await pg.evaluate(() => { const bs = mkNode('| Name | HP |\n| --- | --- |\n| Orc | 12 |\n| Goblin | 7 |', 'base'); bs.varbase = {};
+      root.children = [bs, mkNode('Orc has {= Orc.HP + 0}')];
+      markDirty(); buildIndex(root, null); promoteLoadedShorthand(root); buildIndex(root, null); render(); });
+    await pg.waitForTimeout(400);
+    const reader = () => pg.evaluate(() => document.querySelector(`.node-content[data-id="${root.children[1].id}"]`).innerText.replace(/\s+/g, ' '));
+    assert.match(await reader(), /= 12$/, 'the reader before');
+    await pg.locator('.md-table-host td.mt-cell').filter({ hasText: /^12$/ }).first().click();
+    await pg.keyboard.press('Control+a'); await pg.keyboard.type('20'); await pg.keyboard.press('Enter');
+    await pg.waitForTimeout(400);
+    assert.ok(await pg.evaluate(() => !!document.activeElement.closest('.md-table-host')), 'focus stayed in the authored grid');
+    assert.match(await reader(), /= 20$/, 'the point reading Orc.HP shows the committed cell');
     assert.deepEqual(pageErrors, []);
   } finally { await pg.close(); }
 });
