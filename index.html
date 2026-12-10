@@ -9052,8 +9052,9 @@ function parseDice(input, vars = {}) {
 // (dice, deck shuffles, a roll's pick) come from a mulberry32 stream seeded by root.seed, so opening a
 // shared doc with the same seed reproduces the same session. `srand` falls back to Math.random when no
 // seed is set, so default docs behave exactly as before and the test harness's Math.random hook still
-// works. It is NOT used for keys/ids (those must stay unique) or for LIVE render-time re-rolls (a bare
-// alternation), which would make the frozen stream depend on render count.
+// works. It is NOT used for keys/ids (those must stay unique). #1864: every generator pick routes
+// through it (dice, alternations, Markov steps, nested sequences and shuffles), so the seed dialog's
+// promise covers oracle answers and table rolls, not only dice.
 let _sessionRng = null;
 function srand() { return _sessionRng ? _sessionRng() : Math.random(); }
 // (Re)seed the session RNG from the current doc. Called on every doc load and whenever the seed is
@@ -9390,7 +9391,7 @@ function parseMarkov(def) {
 function weightedPick(targets) {
   const total = targets.reduce((a, t) => a + t.w, 0);
   if (total <= 0) return null;
-  let r = Math.random() * total;
+  let r = srand() * total;
   for (const t of targets) { r -= t.w; if (r < 0) return t.to; }
   return targets[targets.length - 1].to;
 }
@@ -21285,13 +21286,13 @@ const BRACE_KINDS = [
         // item count: a fresh stateless shuffle each time.
         const tbl = sp.mode === 'shuffle' ? deckTable(sp.items, ctx.rules) : null;   // G6: over a named table
         if (tbl) {
-          const order = weightedOrder(tbl.map(a => altWeight(a, ctx.vars)));
+          const order = weightedOrder(tbl.map(a => altWeight(a, ctx.vars)), srand);
           if (order.length) return order.slice(0, sp.count).map(i => expandTemplate(tbl[i].template, ctx)).join(' ').trim();
         }
-        return shuffledIndices(sp.items.length).slice(0, Math.min(sp.count, sp.items.length))
+        return shuffledIndices(sp.items.length, srand).slice(0, Math.min(sp.count, sp.items.length))
           .map(i => expandTemplate(sp.items[i], ctx)).join(' ').trim();
       }
-      return expandTemplate(sp.items[Math.floor(Math.random() * sp.items.length)], ctx);
+      return expandTemplate(sp.items[Math.floor(srand() * sp.items.length)], ctx);
     },
   },
   { id: 'markov',
@@ -27382,7 +27383,7 @@ function pickWeightedAlt(alts, vars = {}) {
   const ws = alts.map(a => altWeight(a, vars));
   const total = ws.reduce((s, w) => s + w, 0);
   if (total <= 0) return alts[alts.length - 1];
-  let r = Math.random() * total;
+  let r = srand() * total;
   for (let i = 0; i < alts.length; i++) { r -= ws[i]; if (r < 0) return alts[i]; }
   return alts[alts.length - 1];
 }
@@ -27758,6 +27759,10 @@ const ARTICLE_A = new Set(['one','once','ewe','ewes','euro','euros','europe','eu
   'useless','user','users','usual','usually','usurp','utensil','utility','utopia','ukulele','ubiquitous',
   'uranium','ufo']);
 function indefiniteArticle(word) {
+  // #1847: a number takes the article of how it is read aloud. Only "eight..." (8, 80-89, 800-899),
+  // "eleven" and "eighteen" open on a vowel; the leading thousands group is the part said first.
+  const num = String(word).trim().match(/^\d[\d,]*/)?.[0].replace(/,/g, '');
+  if (num) { const lead = num.slice(0, num.length % 3 || 3); return lead[0] === '8' || lead === '11' || lead === '18' ? 'an' : 'a'; }
   const first = String(word).trim().toLowerCase().match(/^[a-z]+/)?.[0] || '';
   if (ARTICLE_AN.has(first)) return 'an';
   if (ARTICLE_A.has(first)) return 'a';
@@ -27994,8 +27999,7 @@ function deckShortNote(rec, rules, vars) {
 }
 
 // A fresh shuffled [0..n-1] (Fisher–Yates; routes through Math.random so tests can seed it). `rng`
-// lets an on-action caller (a stateful deck draw) route through the session RNG for reproducibility;
-// the stateless render-time shuffle keeps the default Math.random so it stays live.
+// lets a caller route through the session RNG (srand) for reproducibility under a document seed.
 function shuffledIndices(n, rng = Math.random) {
   const a = Array.from({ length: n }, (_, i) => i);
   for (let i = n - 1; i > 0; i--) {
