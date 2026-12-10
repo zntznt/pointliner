@@ -226,7 +226,7 @@ export function loadCores() {
     'recipeToNodes', 'recipeSelRange',   // #1267: snippet/pattern palette (PATTERN_RECIPES data is parsed from _src in the pins); where a recipe's first value sits
     'relTimeShort', 'saveStatusLabel',   // #1268: single-file reassurance (save-status chip)
     'fnIsWritten', 'getFnRefs', 'stripUnwrittenFnRefs', 'countUnwrittenFnRefs',   // UXP-237: unwritten footnotes leave the exports
-    'footnoteOrder', 'migrateNodeFootnotes', 'migrateFootnotesToStore', 'renumberFnMarkers', 'fnId',   // Phase A: doc-level footnote store (numbering, migration, export renumber)
+    'footnoteOrder', 'migrateNodeFootnotes', 'migrateFootnotesToStore', 'carryFootnotes', 'renumberFnMarkers', 'fnId',   // Phase A: doc-level footnote store (numbering, migration, export renumber)
     'footnoteReport',   // Phase B: the Footnotes manager model (numbered rows + orphans)
     // #1111: markdown keeps the link layer; plain text cannot, so it reports. `exportedNote` is the
     // UXP-237 message builder, which was never added here — so the sentence CI shows a user has
@@ -366,7 +366,7 @@ export function loadCores() {
     'stripChordPasses',                          // #1519: which keys a transient strip lets through to the global handler
     'caretKeepPlan',                             // #1521: whether a re-render hands the caret back, and where to
     'rowCursorAnchorId','rowCursorEntryIndex',   // #1522: which row the arrows act from when the remembered id is stale
-    'parseSearchQuery','termMatchesNode','queryMatchesNode','searchHighlightNeedles','highlightRanges','searchTermProblems','dateStillTyping','resolveSearchExpr','queryRows','queryParts','countParts','pickFromQuery','queryHits','queryHitsFolder','pickFromQueryFolder','stripQueryTags','rollLabel','queryCountIn','rollParts','inferRowShape','dataPropKeys','buildRow','inferPropType','rowContentTags','rowIsTodo','richestStructuredSibling','blankScaffoldText','blankScaffoldNode','findDeckRecord','deckCardText','queryTableRows','listTableSpec','tableViewListFor','qbaseSourceText','parseQBaseCols','qbaseColsHave','qbaseColsToggle','listColumnKeys','mtCellHtml','mtWriteColRole','mtWriteColFmt','qbaseCarryFmt','viewNeedHint','cycleColRole','qbaseColRoles','mtColRoles','inferColRolesFromModel','qbaseColList','qbaseFieldWritable','qbaseListScoped','qbaseMoveBlock','listMoveIndices','pointTitleParts','retitleText','boardLanes','nextLaneKw','stepColW','calBaseItems','baseInlineView',
+    'parseSearchQuery','termMatchesNode','queryMatchesNode','searchHighlightNeedles','highlightRanges','searchTermProblems','dateStillTyping','resolveSearchExpr','queryRows','queryParts','countParts','pickFromQuery','queryHits','queryHitsFolder','pickFromQueryFolder','stripQueryTags','rollLabel','queryCountIn','rollParts','inferRowShape','bareNumberRows','bareTotalKey','totalBareRows','dataPropKeys','buildRow','inferPropType','rowContentTags','rowIsTodo','richestStructuredSibling','blankScaffoldText','blankScaffoldNode','findDeckRecord','deckCardText','queryTableRows','listTableSpec','tableViewListFor','qbaseSourceText','parseQBaseCols','qbaseColsHave','qbaseColsToggle','listColumnKeys','mtCellHtml','mtWriteColRole','mtWriteColFmt','qbaseCarryFmt','viewNeedHint','cycleColRole','qbaseColRoles','mtColRoles','inferColRolesFromModel','qbaseColList','qbaseFieldWritable','qbaseListScoped','qbaseMoveBlock','listMoveIndices','pointTitleParts','retitleText','boardLanes','nextLaneKw','stepColW','calBaseItems','baseInlineView',
     'remapColIndex','reindexTblfmCols','remapNodeColumns','extractTblfm','stripTblfm', // column-op integrity
     'mtSortRows','mtSortOrder','parseQBaseSort','qbaseNextSort','qbaseAriaSort','qbaseArrowTarget', // SV-1/SV-2 sorting, slice 2 header door
     'effectiveAlign',   // #1475: the alignment a base cell actually gets (menu + renderer share it)
@@ -378,8 +378,9 @@ export function loadCores() {
     'parseUnitDecls','unitTable','normalizeUnits','convertUnits','splitArgsTopLevel','replaceConvert','unitsToText', // #875 units
     'convertFailKind','convertUnitErrToken','unknownUnitPhrase',   // #1500: WHICH of convert()'s four failures happened
     'resolveScopeDepth','collectScoped',
-    'evalCheck','nodePropVars','resolveNodeScope','checkExprOf','hasVisibleProps','buildIndex','indexTree','ancestorsOf',
+    'evalCheck','nodePropVars','resolveNodeScope','checkExprOf','hasVisibleProps','buildIndex','indexTree','packTree','unpackTree','ancestorsOf',
     'nowStamp','parseStamp','timestampOf','stampEdit','formatStampDisplay',
+    'ownStateSig',        // #1795: exitEdit bumps the generation only when the point's own state changed
     'editStampVerdict',   // #1596: the stamp is judged over the whole edit, and the command browser's trigger is not part of it
     'stampNewPoints',     // #1614: the points a paste, a drop or a recipe writes are stamped as typing them would be
     'rngFromSeed','parseUncertain','sampleUncertain','distSummary','sparkline','formatDist',

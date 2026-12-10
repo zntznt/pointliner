@@ -328,6 +328,33 @@ test('#1802 Backspace merges a point and its children up, and Alt+Up/Down move a
   assert.deepEqual(pageErrors, []);
 });
 
+// #1796, driven with real keys at the size the review measured: one whole-tree snapshot per Enter let
+// a single entry fill the budget at 50k points, so 10 Ctrl+Z left 9 Enters in place, and the presses
+// past the end said nothing.
+test('#1796 at 50k points, Ctrl+Z walks back typing and ten Enters, then says there is nothing more', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    commitActiveEdit(); document.activeElement?.blur(); root = mkRoot();
+    for (let i = 0; i < 50000; i++) root.children.push(mkNode('point ' + i));
+    buildIndex(root, null); resetDocCaches(); undoStack = []; redoStack = []; render();
+  });
+  await pg.locator('.node-content[data-id]').first().click();
+  await pg.keyboard.press('End');
+  await pg.keyboard.type(' edited');
+  for (let i = 0; i < 10; i++) await pg.keyboard.press('Enter');
+  await waitFn(pg, () => root.children.length === 50010, null, 20000);
+  for (let i = 0; i < 11; i++) await pg.keyboard.press('Control+z');
+  const undone = await pg.evaluate(() => ({ count: root.children.length, first: root.children[0].text }));
+  assert.deepEqual(undone, { count: 50000, first: 'point 0' }, 'every Enter and the typing are undone');
+  await pg.keyboard.press('Control+z');
+  await waitFn(pg, () => document.getElementById('a11y-live').textContent === 'Nothing more to undo');
+  const hint = await pg.evaluate(() => document.getElementById('flash-hint')?.textContent);
+  await pg.evaluate(() => clearTimeout(autosaveTimer));
+  assert.equal(hint, 'Nothing more to undo', 'the press past the end is visible, not silent');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 test('render benchmark: the paired driver measures real rows and verifies structural recovery', { skip: skip() }, async () => {
   const { runRenderBenchmark } = await import('../tools/render-benchmark.mjs');
   const result = await runRenderBenchmark({ sizes: [200], samples: 2, editTrials: 1, computedSize: 50, log: () => {} });
@@ -672,6 +699,64 @@ test('#1240 the view parent keeps its doors when its row is not on screen', { sk
     return !!bar;
   });
   assert.ok(acted === false, 'prose left no bar behind to click');
+});
+
+// #1797: the spreadsheet user's first list is "Rent 1200 / Food 300 / Bus pass 60", plain numbers at
+// the end of plain lines. No property, so no shape, so no door, and a hand-typed {= sum(cost)} said
+// "check the property name" without ever naming the property. Drives the door end to end: it
+// appears, it asks for the column name, one click converts every line and totals them, and ONE undo
+// puts the plain lines back.
+test('#1797 a list of label-number lines earns a + Total that names the column and totals it', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const doc = body => `<?xml version="1.0" encoding="UTF-8"?><opml version="2.0">` +
+    `<head><title>Notes</title></head><body>${body}</body></opml>`;
+  const budget = head => doc(`<outline text="${head}"><outline text="Rent 1200"/><outline text="Food 300"/><outline text="Bus pass 60"/></outline>`);
+  const doors = () => pg.evaluate(() => [...document.querySelectorAll('.node-row .addrow-affordance')].map(e => e.textContent.trim()));
+  await pg.evaluate(x => { adoptDoc(fromOpml(x)); focusedId = null; render(); }, budget('Budget'));
+  assert.deepEqual(await doors(), ['+ Total'], 'a plain-bullet list of label-number lines earns exactly one door');
+
+  await pg.click('.node-row .addrow-affordance');
+  await pg.waitForSelector('#io-fld-key');
+  assert.equal(await pg.inputValue('#io-fld-key'), 'amount', 'the column name defaults to amount');
+  await pg.fill('#io-fld-key', 'cost');
+  await pg.press('#io-fld-key', 'Enter');
+  await pg.waitForTimeout(200);
+  const done = await pg.evaluate(() => {
+    const b = root.children[0];
+    return {
+      props: b.children.map(c => (c.props || []).map(p => p.key + '=' + p.val).join()),
+      raw: b.children.some(c => /\{prop/.test(c.text)),
+      expr: (b.math || []).map(m => m.expr),
+      shown: document.querySelector('.node-row .math-result')?.textContent,
+    };
+  });
+  assert.deepEqual(done.props, ['cost=1200', 'cost=300', 'cost=60'], 'every line now carries its number as cost');
+  assert.equal(done.raw, false, 'the {prop} shorthand promoted, no raw braces left in the text');
+  assert.deepEqual(done.expr, ['sum(cost)'], 'the parent totals the new column');
+  assert.match(done.shown || '', /1,?560/, 'and shows the total');
+
+  await pg.evaluate(() => undo());
+  const back = await pg.evaluate(() => root.children[0].children.map(c => c.text).concat(root.children[0].text));
+  assert.deepEqual(back, ['Rent 1200', 'Food 300', 'Bus pass 60', 'Budget'], 'one undo restores the plain lines');
+
+  // The empty-rollup tip on the same list names the door, not "check the property name".
+  await pg.evaluate(x => { adoptDoc(fromOpml(x)); promoteLoadedShorthand(root); focusedId = null; render(); }, budget('Budget {= sum(cost)}'));
+  const tip = await pg.evaluate(() => document.querySelector('.math-empty')?.getAttribute('title') || '');
+  assert.match(tip, /\+ Total/, 'the tip points at the door: ' + tip);
+  // Submitting over an existing empty sum(cost) adopts it, so the column fills the pill already there.
+  await pg.click('.node-row .addrow-affordance');
+  await pg.waitForSelector('#io-fld-key');
+  assert.equal(await pg.inputValue('#io-fld-key'), 'cost', 'the default is the column the empty pill asks for');
+  await pg.press('#io-fld-key', 'Enter');
+  await pg.waitForTimeout(200);
+  assert.deepEqual(await pg.evaluate(() => root.children[0].math.map(m => m.expr)), ['sum(cost)'], 'no second sum pill');
+
+  // Elsewhere the tip names the property door.
+  await pg.evaluate(x => { adoptDoc(fromOpml(x)); promoteLoadedShorthand(root); focusedId = null; render(); },
+    doc(`<outline text="Budget {= sum(cost)}"><outline text="Rent"/><outline text="Food"/></outline>`));
+  const tip2 = await pg.evaluate(() => document.querySelector('.math-empty')?.getAttribute('title') || '');
+  assert.match(tip2, /\{prop cost: /, 'the generic tip shows how to give a point a cost: ' + tip2);
+  assert.deepEqual(pageErrors, []);
 });
 
 // #1438 / UXP-329 — the KEYBOARD route to "add a row like these".
@@ -2168,6 +2253,34 @@ test('#1468 arrowing inside a base lands in the cell above and keeps what you ty
   assert.match(after, /\b99\b/, 'and be the value you typed');
 });
 
+// #1793: a base grid is an island inside #outline. Its cells own their keys, so the outline's row
+// cursor, Shift+Arrow range select and bulk delete must not also act on them. Measured on main:
+// Shift+ArrowDown twice in a cell selected 3 points and Backspace deleted the base with its neighbours.
+test('#1793 keys pressed in a base cell do not drive the outline behind it', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    root.children = [mkNode('Inventory'), mkNode('After'), mkNode('Third')]; buildIndex(root); markDirty(); render();
+    createBaseAt(root.children[0].id, 3, 3);
+  });
+  await pg.waitForTimeout(500);
+  const ids = await pg.evaluate(() => root.children.map(n => n.id));
+  const inGrid = () => pg.evaluate(() => !!document.activeElement.closest('[role=grid]'));
+  assert.ok(await inGrid(), 'focus starts inside the base grid');
+
+  const cursor = await pg.evaluate(() => selFocusId);
+  await pg.keyboard.press('ArrowDown'); await pg.waitForTimeout(200);
+  assert.ok(await inGrid(), 'ArrowDown moves within the grid');
+  assert.equal(await pg.evaluate(() => selFocusId), cursor, 'and leaves the outline row cursor where it was');
+
+  for (let i = 0; i < 2; i++) { await pg.keyboard.press('Shift+ArrowDown'); await pg.waitForTimeout(200); }
+  assert.equal(await pg.evaluate(() => selectedIds.size), 0, 'Shift+ArrowDown in a cell selects no points');
+
+  await pg.keyboard.press('Backspace'); await pg.waitForTimeout(300);
+  assert.deepEqual(await pg.evaluate(() => root.children.map(n => n.id)), ids, 'Backspace in a cell deletes no points');
+  assert.ok(await inGrid(), 'and focus stays in the grid');
+  assert.deepEqual(pageErrors, []);
+});
+
 // 24. #1469 — the same column, two commands in one menu, two answers. Calculate → Sum read the
 //     Cost column as 10+3+99+100 = 212; Sort → Ascending read it as words and ordered 10, 100,
 //     3, 99. A pure test can prove the comparator; only a driven one proves that the MENU the
@@ -3189,6 +3302,56 @@ test('#1465 C2 F6 reaches the Linked from rows, and comes back to the caret', { 
 // The census half: every member of the family, plus the NEGATIVE case. Five findings in a row
 // were a capability applied to some siblings and not others, so the ring is driven per member
 // rather than proved once on the one the issue happened to name.
+// #1795: the row focus listener fills the Linked from / Unlinked references strip, and the old row's
+// commit used to bump the generation on every move, so each arrow press re-rendered every point to
+// look for mentions. Driven with real keys: the caret moves, the generation does not, the scan reads
+// only the target's own name, and a real edit still reaches the strip.
+test('#1795 arrowing between points leaves the generation alone, and an edit still reaches the strip', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    const pts = ['Dragon', 'the cave', 'a dragon sleeps here', 'the hoard'].map(t => mkNode(t));
+    for (let i = 0; i < 60; i++) pts.push(mkNode('filler ' + i));
+    pts.forEach(n => { n.type = 'ul'; });
+    root.children = pts; buildIndex(root, null); markDirty(); render();
+    const c = document.querySelector(`.node-content[data-id="${pts[0].id}"]`);
+    enterEdit(c, pts[0]); c.focus(); activeContentId = pts[0].id;
+    const dt = window.displayText;
+    window.__forMatch = 0;
+    window.displayText = function (n, o) { if (o && o.forMatch) window.__forMatch++; return dt.apply(this, arguments); };
+  });
+  await pg.waitForTimeout(200);
+  const st = () => pg.evaluate(() => ({
+    at: nodeById(document.activeElement.dataset.id)?.text, ver: _varsVer, reads: window.__forMatch,
+    unlinked: [...document.querySelectorAll('#bl-panel.on .bl-unlinked-label')].map(e => e.textContent),
+  }));
+  const start = await st();
+  assert.equal(start.at, 'Dragon');
+  assert.deepEqual(start.unlinked, ['a dragon sleeps here'], 'precondition: the strip lists the one mention');
+  await pg.evaluate(() => { window.__forMatch = 0; });
+  const visited = [];
+  for (const key of ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp', 'ArrowUp']) {
+    await pg.keyboard.press(key); await pg.waitForTimeout(60);
+    visited.push((await st()).at);
+  }
+  assert.deepEqual(visited, ['the cave', 'a dragon sleeps here', 'the hoard', 'a dragon sleeps here', 'the cave', 'Dragon'],
+    'the caret really moved point to point');
+  const moved = await st();
+  assert.equal(moved.ver, start.ver, 'leaving a point unchanged is not an edit, so the generation holds');
+  assert.ok(moved.reads <= 12, `six moves read only the targets' own names, not all 64 points (${moved.reads} reads)`);
+  assert.deepEqual(moved.unlinked, ['a dragon sleeps here'], 'and the strip still answers for Dragon');
+
+  // A real edit: go to the hoard, mention the dragon, come back.
+  for (let i = 0; i < 3; i++) { await pg.keyboard.press('ArrowDown'); await pg.waitForTimeout(60); }
+  await pg.keyboard.press('End');
+  await pg.keyboard.type(' and the Dragon');
+  for (let i = 0; i < 3; i++) { await pg.keyboard.press('ArrowUp'); await pg.waitForTimeout(60); }
+  const after = await st();
+  assert.equal(after.at, 'Dragon');
+  assert.ok(after.ver > moved.ver, 'typing bumped the generation');
+  assert.deepEqual(after.unlinked.sort(), ['a dragon sleeps here', 'the hoard and the Dragon'], 'the edited point is found');
+  assert.deepEqual(pageErrors, []);
+});
+
 test('#1465 C2 every docked panel is reachable, and F6 is unclaimed when none is', { skip: skip() }, async () => {
   // mode -> [what to seed, which panel id must take focus]
   const cases = [
@@ -11376,6 +11539,62 @@ test('url-append: ?append= survives the OPFS boot reconcile, is capped, and one 
     await pg.evaluate(() => document.activeElement?.blur?.());
     await pg.keyboard.press('Control+z');
     assert.deepEqual(await pg.evaluate(() => root.children.map(n => n.text)), ['Mine'], 'one undo removes the captured point');
+    assert.deepEqual(pg.__errs, []);
+  } finally { await ctx.close(); await origin.close(); }
+});
+
+test('url-append: a capture on a first-run install closes the Welcome chooser and survives a reload (#1791)', { skip: skip() }, async () => {
+  if (!browser) assert.fail(launchErr || 'no browser was launched');
+  const origin = swOrigin();
+  const url = await origin.listen();
+  const ctx = await browser.newContext({ serviceWorkers: 'block' });
+  const CAP = 'Shared page: shared body';
+  try {
+    // Raw boot, NOT bootIn: bootIn dismisses the chooser itself, which is how this loss stayed hidden.
+    const pg = await ctx.newPage();
+    const errs = []; pg.on('pageerror', e => errs.push(String(e).split('\n')[0]));
+    await pg.goto(url + '?title=Shared%20page&append=shared%20body');
+    await waitFn(pg, t => root.children.some(n => n.text === t), CAP);
+    assert.equal(await pg.evaluate(() => _welcomeOpen), false, 'the capture ends the first-run chooser, as a pick does');
+    await slotHas(pg, CAP);
+    await pg.reload();
+    await waitFn(pg, () => typeof _opfsReconciled !== 'undefined' && _opfsReconciled === true);
+    assert.deepEqual(await pg.evaluate(t => [_welcomeOpen, root.children.some(n => n.text === t)], CAP), [false, true],
+      'after a reload the captured point is still there and the Welcome chooser does not come back');
+    assert.deepEqual(errs, []);
+  } finally { await ctx.close(); await origin.close(); }
+});
+
+test('web images: protocol-relative, backslash and slashless spellings stay blocked until the opt-in (#1792)', { skip: skip() }, async () => {
+  if (!browser) assert.fail(launchErr || 'no browser was launched');
+  const origin = swOrigin();
+  const url = await origin.listen();        // hosted: here //host and \\host resolve to a web host
+  const ctx = await browser.newContext({ serviceWorkers: 'block' });
+  const hits = [];
+  await ctx.route(/\.example\//, r => { hits.push(new URL(r.request().url()).host); r.fulfill({ status: 204 }); });
+  try {
+    // The cross-site door: any link can ?append= a point, so it must not plant a beacon either.
+    const pg = await bootIn(ctx, url + '?append=' + encodeURIComponent('hello ![a](//pr-rel.example/a.png)'));
+    await waitFn(pg, () => root.children.some(n => n.text.startsWith('hello ')));
+    await pg.evaluate(() => {
+      root.children.push(mkNode('![b](\\\\bs.example/b.png)'), mkNode('![c](https:noslash.example/c.png)'), mkNode('![d](/\\mix.example/d.png)'));
+      buildIndex(root, null); markDirty(); render(); document.activeElement?.blur?.();
+    });
+    const off = await pg.evaluate(() => ({ allowed: !!root.allowWebImages, imgs: document.querySelectorAll('#outline img.md-img').length,
+      blocked: [...document.querySelectorAll('#outline .web-img-blocked')].map(e => urlHost(e.dataset.webimg)).sort() }));
+    assert.deepEqual(off, { allowed: false, imgs: 0, blocked: ['bs.example', 'mix.example', 'noslash.example', 'pr-rel.example'] },
+      'every spelling renders the consent placeholder naming its real host, never an <img>');
+    await pg.waitForTimeout(300);
+    assert.deepEqual(hits, [], 'and nothing reached the network while the document is private');
+    // Control, once the document opts in: the browser resolves every spelling to a web host (so each was
+    // remote), and a request does go out, so the empty list above is not a dead listener. Only the https
+    // one is fetched here: this test server is http, so //host resolves to http:, which the CSP refuses.
+    await pg.evaluate(() => { root.allowWebImages = true; markDirty(); render(); });
+    await waitFn(pg, () => document.querySelectorAll('#outline img.md-img').length === 4);
+    assert.deepEqual(await pg.evaluate(() => [...document.querySelectorAll('#outline img.md-img')].map(i => new URL(i.src).host).sort()),
+      ['bs.example', 'mix.example', 'noslash.example', 'pr-rel.example']);
+    for (let i = 0; i < 100 && !hits.includes('noslash.example'); i++) await pg.waitForTimeout(50);
+    assert.ok(hits.includes('noslash.example'), 'the opted-in https image is requested');
     assert.deepEqual(pg.__errs, []);
   } finally { await ctx.close(); await origin.close(); }
 });
