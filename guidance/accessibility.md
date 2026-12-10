@@ -110,6 +110,13 @@ correctly has nowhere to go, and the graph's `className` is an `SVGAnimatedStrin
 string. **Re-run this table when a new list surface ships**; the previous claim rested on phase
 history, this one rests on a measurement with a date.
 
+**What this audit does not cover: key ownership.** The table drives thirteen list surfaces and asks
+only "does the arrow move something". The base grid is not in it, and its 2026-12 bug would have
+passed that predicate anyway: keys pressed in a cell ALSO drove the outline, so `Shift+Down`,
+`Shift+Down`, `Backspace` in a cell deleted the base and its neighbours (#1793, fixed). A door that
+works and leaks is a different failure from a dead door; a surface that owns keys needs its own
+check that the outline does not see them.
+
 ## Phase 0 — Accessible names (quick wins, zero risk)
 
 Scope: icon-only controls that are **already real `<button>`/`<a>` elements**
@@ -153,7 +160,9 @@ by replacing the existing `mousedown`**.
 
 Controls that need this treatment:
 - ✅ **File-menu items** — **done (chrome design pass).** `#logo-btn` has `role="button"`/`tabindex="0"`/`aria-haspopup="dialog"`/`aria-expanded` + Enter/Space keydown beside its click handler; `#file-menu` is `role="dialog"` (a settings panel, not a menu — see §7.1 note below and `ux-discipline.md`); row items have `role="button"`/`tabindex="-1"`, roving ↑/↓/Home/End focus, Enter/Space activate, Esc closes + restores focus (caret-exact via `restoreChromeReturn`). See UXP-14 in `ux-remediation.md`.
-- `.collapse-btn` — also needs `aria-expanded` toggled on each collapse/expand.
+- ✅ `.collapse-btn`: **done.** `role="button"`, `aria-label` Expand/Collapse and `aria-expanded`
+  stamped per render; `tabindex="-1"` for the same Tab-flood reason as the bullet (collapse from the
+  keyboard is `Ctrl/Cmd+.` / `Ctrl/Cmd+,`). Re-checked 2026-12-10 against the source.
 - ✅ `.bullet` — **done.** Now `role="button"` + `aria-label` ("Point/Base actions") +
   `aria-haspopup="menu"` + `tabindex="-1"` + a `keydown` (Enter/Space) opening the popup.
   Reached from the keyboard via `Shift+F10` / the Menu key on the focused point
@@ -165,15 +174,19 @@ Controls that need this treatment:
   navigation, Enter/Space activate (dispatch the item's `mousedown`), Escape closes and
   returns focus to the point. Focus-visible rings added (`#bpop .cmd-item:focus-visible`,
   `#bpop .bpop-type:focus-visible`). Same §7 menu pattern as the Column panel.
-- `.crumb` items in the breadcrumb trail.
+- ✅ `.crumb` items in the breadcrumb trail: **done.** `mkCrumb` gives a navigable crumb
+  `role="link"` + `tabindex="0"` + an Enter/Space `keydown` beside its `click`.
 - ✅ `.cmd-item` in the slash menu — **done (chrome design pass, screen-reader path).** The slash menu uses `role="listbox"` on the dropdown + `role="option"` on each item + `aria-activedescendant` tracking on the editing element. Focus **never leaves the caret** (no `tabindex` on the rows), which avoids any caret-invariant conflict; keyboard navigation (`↑/↓/Enter/Esc`) was already wired. See UXP-14 in `ux-remediation.md`.
 - ✅ `#sc-toggle` — **done (chrome design pass).** Now a `<button>` with Enter/Space keydown; the shortcuts panel takes focus on open so keyboard users can scroll it.
-- `#storage-warn-close` — convert to `<button>`.
-- `.fn-key` footnote markers.
+- ✅ `#storage-warn-close`: **done.** A real `<button>` with `aria-label="Dismiss"`.
+- ✅ `.fn-key` footnote markers: **done.** `role="button"` + `tabindex="0"` + an `aria-label`
+  naming the footnote.
 - ✅ `.ghost-row` (table "add row" affordance) — **done (chrome design pass).** Now `role="button"`/`tabindex="0"` + Enter/Space keydown.
-- Table column/row handles (`.mt-colh`, `.mt-rowh`).
-- Table delete controls (`.mt-delcol`, `.mt-delrow`) — confirmed `<span>` elements
-  inside the column/row handle `<th>`s, not buttons.
+- ✅ Table column/row handles: **superseded.** The column handle is now the `.mt-colhead` header
+  cell itself (click or `Shift+F10` for the column menu); the `.mt-rowh` gutter cells are
+  `aria-hidden`, because row operations are reached from a cell's context menu (`Shift+F10`).
+- ✅ Table delete controls: **removed.** `.mt-delcol` / `.mt-delrow` no longer exist; deleting a
+  column or row lives in those menus, so there is no separate control to make reachable.
 - `.mt-promote` — the static-table "Convert to base" button. Already a real `<button>`
   with an `aria-label`, a `:focus-visible` ring, and a `keydown` (Enter/Space) handler
   beside its `mousedown` (the P3-2 pattern is in place). What it still needs from this
@@ -204,6 +217,9 @@ Scope: dice/markov/rolltable/math/grammar/var pills.
   After any reroll/regeneration, write a short text description into it
   (e.g. `"Rolled 2d6: 9"`). This tells screen-reader users that something changed
   without requiring focus to move.
+- **The label alone was not enough (#1823).** An `aria-label` on a role-less `<span>` is a name
+  ARIA prohibits, so screen readers could drop it. Pills now carry `role="button"` (or `role="img"`
+  for a missing-data pill) via `pillWithRole`; see "What the AX tree actually received" below.
 
 **Pill `tabindex` (resolved in the UXP-19 dedicated pass — `tabindex="-1"`, not
 `0`).** The risk this section flagged was specifically `tabindex="0"`: Tab landing
@@ -256,26 +272,19 @@ existing `@media(hover:none)` block.
 
 ## Phase 5 — Alerts and contrast
 
-**`role="alert"` on `#storage-warn`:** the storage quota warning currently
-appears visually but is not announced to screen readers. Add `role="alert"` so
-it is announced automatically when it appears.
+**`#storage-warn` announces by variant (done, UXP-18 and #404).** The banner ships
+`role="alert"`, so a storage caution is announced assertively. It also carries the examples
+invite and the "Starting fresh?" greeting, and a greeting is not a warning: those variants switch
+it to `role="status"` (polite), and `hideStorageWarn` puts `alert` back for the caution lane. Keep
+that split; one fixed role would either shout a greeting or murmur a data-loss warning.
 
-**Contrast — `--muted` (both themes, computed against the real backgrounds):**
-
-- **Light mode:** `--muted: #999` on `--bg: #fafaf8` is ≈2.8:1 — below the WCAG
-  AA threshold of 4.5:1. The earlier "`#767676` is exactly 4.5:1 on white"
-  recommendation was computed against pure white; on the actual `#fafaf8`
-  background `#767676` only reaches ≈4.35:1 and still **fails**. Recomputed
-  against `#fafaf8`, the lightest passing gray is ≈`#737373` (~4.54:1); use
-  `#6f6f6f` (~4.8:1) for a small margin.
-- **Dark mode:** `--muted: #6a6a6a` on `--bg: #1c1c1e` is ≈3.1:1 — also fails,
-  and the original brief omitted it entirely. The lightest passing gray here is
-  ≈`#838383` (~4.5:1); lighten a touch for margin.
-
-Both are owner decisions because they shift the muted tone slightly — flag them
-explicitly rather than changing them silently. The two `--muted` definitions live
-together at the top of the `<style>` block (`:root` light, the dark-mode media
-query); change both in the same edit.
+**Contrast, `--muted` (decided and shipped; re-checked 2026-12-10).** The `#999` / `#6a6a6a`
+grays this phase once flagged are long gone. The palette is now `--muted:#625d54` on
+`--bg:#f7f4ed` (5.95:1, light) and `#a39a8d` on `#1b1815` (6.37:1, dark), both above AA on the page
+background. The page was never the hard case: muted text on a pill's tint and pill results on
+seven of the nine accent presets failed AA, and both were fixed (#1817, #1794). Any change to
+`--muted` still goes in both homes, the CSS `:root` blocks and `applyTheme`, per
+`design-language.md`.
 
 **The dedicated pass — `role="tree"` / `role="grid"` / pill `tabindex` — SHIPPED
 (UXP-19).** Originally deferred from phases 0–5 as high-risk; the risk dissolved
