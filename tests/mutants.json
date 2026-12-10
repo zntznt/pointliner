@@ -19,6 +19,8 @@
   "mutants": [
     {"id": "1788-action-scope-doc-wide", "suite": "unit", "why": "#1788: an action pill computed from the document-wide map while its point reads the positional one", "file": "index.html", "find": "  const scope = resolveNodeScope(node, ancestorsOf(node), varMapAt(node));   // #1788: the map its pills read", "replace": "  const scope = resolveNodeScope(node, ancestorsOf(node), collectVars());", "kills": "the stat an action writes is the one its point reads"},
     {"id": "1789-action-prop-plain-only", "suite": "unit", "why": "#1789: a formatted numeric property skipped for the ancestor's", "file": "index.html", "find": "    if (p && readNumber(p.val) !== null) return { kind: 'prop', node: n, val: p.val };", "replace": "    if (p && Number.isFinite(+p.val)) return { kind: 'prop', node: n, val: p.val };", "kills": "the stat an action writes is the one its point reads"},
+    {"id": "1832-render-context-always-doc-map", "suite": "unit", "why": "#1832: a base cell inside a row render must put back the row's scope, not reset it to the document map", "file": "index.html", "find": "    if (outside) renderVarMap = globalVarMap;", "replace": "    renderVarMap = globalVarMap;", "kills": "#1832 render context: a base cell inside a render puts back every global it set"},
+    {"id": "1832-render-context-hand-copy", "suite": "unit", "why": "#1832: a site that sets a render global by hand again, as rerollInEdit did, must turn the census red", "file": "index.html", "find": "  doReroll();\n  content.innerHTML = withRenderContext(", "replace": "  doReroll();\n  renderVarMap = varMapAt(node);\n  content.innerHTML = withRenderContext(", "kills": "#1832 census: only withRenderContext assigns the per-point render globals"},
     {"id": "1814-attempt-kind-promoted-anyway", "suite": "unit", "why": "#1814: an attempt kind that promotion skips is the old split walk again; {shuffle 0: a | b} is cued as staying text and then frozen into a pill", "file": "index.html", "find": "  { id: 'deckAttempt', attempt: true,\n", "replace": "  { id: 'deckAttempt', attempt: true, promote: () => undefined,\n", "kills": "#1814 census"},
     {"id": "1814-reason-ignores-the-claiming-kind", "suite": "unit", "why": "#1814: the reason must come from the kind classify chose; without it every attempt reads the generic sentence", "file": "index.html", "find": "  return (hit && hit.kind.reason && hit.kind.reason(hit.p, body, env))\n", "replace": "  return (false && hit)\n", "kills": "#1814 census"},
     {"id": "1814-kind-without-a-census-row", "suite": "unit", "why": "#1814: the census ratchet; a kind added to BRACE_KINDS with no row would skip every cross-walk check", "file": "index.html", "find": "const BRACE_KINDS = [\n", "replace": "const BRACE_KINDS = [\n  { id: 'ghost', sniff: () => null },\n", "kills": "#1814 census"},
@@ -76,8 +78,8 @@
       "suite": "unit",
       "why": "ordinary rows skip unused scoped preparation while preserving the global variable snapshot",
       "file": "index.html",
-      "find": "globalRuleMap     = needsScope ? collectRules() : null;",
-      "replace": "globalRuleMap     = collectRules();",
+      "find": "      rules:   needsScope ? collectRules() : null,",
+      "replace": "      rules:   collectRules(),",
       "kills": "lazy render context: row setup gates"
     },
     {
@@ -85,8 +87,8 @@
       "suite": "unit",
       "why": "ordinary rows skip unused scoped preparation while preserving the global variable snapshot",
       "file": "index.html",
-      "find": "renderVarMap      = needsScope ? varMapAt(node) : globalVarMap;",
-      "replace": "renderVarMap      = varMapAt(node);",
+      "find": "      vars:    needsScope ? varMapAt(node) : docVars,",
+      "replace": "      vars:    varMapAt(node),",
       "kills": "lazy render context: row setup gates"
     },
     {
@@ -94,8 +96,8 @@
       "suite": "unit",
       "why": "ordinary rows skip unused scoped preparation while preserving the global variable snapshot",
       "file": "index.html",
-      "find": "renderPosVarMap   = needsScope ? renderPosVarMaps(node) : null;",
-      "replace": "renderPosVarMap   = renderPosVarMaps(node);",
+      "find": "      posVars: needsScope ? renderPosVarMaps(node) : null,",
+      "replace": "      posVars: renderPosVarMaps(node),",
       "kills": "lazy render context: row setup gates"
     },
     {
@@ -103,8 +105,8 @@
       "suite": "unit",
       "why": "ordinary rows skip unused scoped preparation while preserving the global variable snapshot",
       "file": "index.html",
-      "find": "const needsScope = needsScopedRenderContext(node.text);\n    globalVarMap      = collectVars();",
-      "replace": "const needsScope = needsScopedRenderContext(node.text);\n    globalVarMap      = {};",
+      "find": "const needsScope = needsScopedRenderContext(node.text);\n    const docVars = collectVars();",
+      "replace": "const needsScope = needsScopedRenderContext(node.text);\n    const docVars = {};",
       "kills": "lazy render context: row setup gates"
     },
     {
@@ -4258,7 +4260,7 @@
     {"id": "tv2-keyboard-drops-focus", "suite": "browser", "why": "after an Enter the rebuild replaces the header; without the refocus focus falls to <body> and the cycle cannot be pressed through", "file": "index.html", "find": "if (refocus) mtHost(node.id)", "replace": "if (false) mtHost(node.id)", "kills": "table view slice 2: a header press and Enter cycle the sort"},
     {"id": "untrusted-arrattr-keyless", "suite": "unit", "why": "a shared file's [null] or keyless sidecar record must be dropped at parse; the collectors and pill renderers read .key off every entry", "file": "index.html", "find": "return Array.isArray(v) ? v.filter(r => r && typeof r === 'object' && typeof r.key === 'string') : [];", "replace": "return Array.isArray(v) ? v : [];", "kills": "untrusted file: arrAttr keeps only object records"},
     {"id": "untrusted-fresh-id-raw", "suite": "unit", "why": "an _id with a quote breaks the 74 raw [data-id=\"...\"] selectors; it must be reassigned at parse", "file": "index.html", "find": "let id = raw && !/[\"\\\\\\x00-\\x1f]/.test(raw) ? raw : uid();", "replace": "let id = raw || uid();", "kills": "untrusted file: arrAttr keeps only object records"},
-    {"id": "untrusted-row-boundary-rethrows", "suite": "unit", "why": "the per-row boundary must swallow a throwing pill renderer, or one bad record aborts render(), gets autosaved and bricks every boot", "file": "index.html", "find": "    html = escHtml(node.text);\n  }\n  diceRenderList", "replace": "    throw e;\n  }\n  diceRenderList", "kills": "untrusted file: a throwing pill renderer costs one row"},
+    {"id": "untrusted-row-boundary-rethrows", "suite": "unit", "why": "the per-row boundary must swallow a throwing pill renderer, or one bad record aborts render(), gets autosaved and bricks every boot", "file": "index.html", "find": "    html = escHtml(node.text);\n  }\n  // #1832", "replace": "    throw e;\n  }\n  // #1832", "kills": "untrusted file: a throwing pill renderer costs one row"},
     {"id": "untrusted-mdinline-brace-cap", "suite": "unit", "why": "without the depth cap a 5000-deep brace line costs O(n^2) in mdInline's nested pass (20 s+)", "file": "index.html", "find": "if (/\\{[^{}]*\\{/.test(s) && !braceDepthExceeds(s)) {", "replace": "if (/\\{[^{}]*\\{/.test(s)) {", "kills": "untrusted file: a 5000-deep brace line"},
     {"id": "untrusted-promote-brace-cap", "suite": "unit", "why": "without the depth cap a 5000-deep brace point costs O(n^2) in load-time promotion (20 s+)", "file": "index.html", "find": "if (text.indexOf('{') < 0 || braceDepthExceeds(text)) return false;", "replace": "if (text.indexOf('{') < 0) return false;", "kills": "untrusted file: a 5000-deep brace line"},
     {"id": "doc-swap-open-input-no-restore-point", "suite": "unit", "why": "the <input type=file> Open branch swapping through bare adoptDoc, which left a browser-only document unreachable", "file": "index.html", "find": "try { await adoptDocWithRestorePoint(fromOpml(await file.text()), { fileName: file.name }); }", "replace": "try { adoptDoc(fromOpml(await file.text()), { fileName: file.name }); }", "kills": "File > Open leaves the outgoing document a restore point on both branches"},

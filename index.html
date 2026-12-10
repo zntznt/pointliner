@@ -7381,26 +7381,20 @@ function renderContentHTML(node) {
   let html;
   try {
     _longDecimalShown = null;   // #1584: only a pill THIS paint shows may teach the decimals door
-    diceRenderList    = node.dice    || null;
-    markovRenderList  = node.markov  || null;
-    mathRenderList    = node.math    || null;
-    estRenderList     = node.est     || null;
-    varRenderList     = node.vars    || null;
-    grammarRenderList = node.grammar || null;
-    seqRenderList     = node.seq     || null;
-    queryRenderList   = node.query   || null;
-    cookieNode        = node;
     const needsScope = needsScopedRenderContext(node.text);
-    globalVarMap      = collectVars();
-    // Plain rows do not use grammar. Clear the previous row's snapshot; a mirrored target's
-    // raw-brace diagnostics can request the current cached rules through mdInline's fallback.
-    globalRuleMap     = needsScope ? collectRules() : null;
+    const docVars = collectVars();
     // Positional resolution (Stage B): this node's pills resolve {name} against the variables
     // visible AT this node (declarations above it), not the document-wide last-wins map. The
     // render-path readers (renderVarPill, the math-pill eval below) use renderVarMap; search /
     // check eval use the document-wide collectVars() (#1581: never this snapshot, see globalVarMap).
-    renderVarMap      = needsScope ? varMapAt(node) : globalVarMap;
-    renderPosVarMap   = needsScope ? renderPosVarMaps(node) : null;   // #767: declarations within this point
+    // Plain rows do not use grammar: rules null clears the previous row's snapshot; a mirrored
+    // target's raw-brace diagnostics can request the current cached rules through mdInline's fallback.
+    html = withRenderContext(node, {
+      docVars,
+      rules:   needsScope ? collectRules() : null,
+      vars:    needsScope ? varMapAt(node) : docVars,
+      posVars: needsScope ? renderPosVarMaps(node) : null,   // #767: declarations within this point
+    }, () => {
     // Pass the RAW text (with any `# `, `> ` prefix intact) so mdToHtml renders the
     // block element itself — headings/quotes are markdown-driven now, not CSS-on-prefix.
     // Whole-node code blocks get their own fence-aware renderer.
@@ -7434,27 +7428,13 @@ function renderContentHTML(node) {
         html = mdToHtml(node.text);
       }
     }
+    return html;
+    });
   } catch (e) {
     console.error('renderContentHTML: row', node && node.id, 'shown as plain text:', e);
     html = escHtml(node.text);
   }
-  diceRenderList    = null;
-  markovRenderList  = null;
-  mathRenderList    = null;
-  estRenderList     = null;
-  varRenderList     = null;
-  grammarRenderList = null;
-  seqRenderList     = null;
-  // Clear the two per-node render globals (#451). queryRenderList is
-  // per-node context (→ null, like the sidecar lists); renderVarMap is POSITIONAL scope, so
-  // reset it to the document-wide map (its declared default), the value readers outside a
-  // node render expect. globalVarMap is left set, but it is a snapshot of THIS render: search and
-  // check eval outside a render read collectVars() instead, because a filter that paints no row
-  // never refreshes it (#1581).
-  queryRenderList   = null;
-  renderVarMap      = globalVarMap;
-  renderPosVarMap   = null;
-  cookieNode        = null;
+  // #1832: withRenderContext put back the per-point globals (#451: on a throw too).
   sayLongDecimalShown();
   return html;
 }
@@ -8478,49 +8458,25 @@ let _mirrorBlockLine = false;
 let _mirrorBlockSuppress = false;
 function renderNodeInline(node, docId = null) {
   const foreign = docId != null && docId !== (root.docId || '');
-  const saved = { dice: diceRenderList, markov: markovRenderList,
-                  math: mathRenderList, est: estRenderList,
-                  vars: varRenderList, grammar: grammarRenderList, seq: seqRenderList,
-                  query: queryRenderList,
-                  cookie: cookieNode, varMap: renderVarMap, posVarMap: renderPosVarMap,
-                  inlineDoc: _inlineDocId };
+  const savedDoc = _inlineDocId;
   _inlineDepth++;
-  // try/finally so a throw inside the mirrored target's render (a malformed sidecar surfacing in
-  // a pill renderer, codeNodeHTML) can never leave these module-level render globals pointing at
-  // the target — which would leak the target's sidecars into the rest of the synchronous pass —
-  // or jam _inlineDepth > 0 (every later mirror silently degrading to title-only). (#764)
+  // try/finally (and withRenderContext's own) so a throw inside the mirrored target's render (a
+  // malformed sidecar surfacing in a pill renderer, codeNodeHTML) can never leave the render globals
+  // pointing at the target, leaking its sidecars into the rest of the synchronous pass, or jam
+  // _inlineDepth > 0 (every later mirror silently degrading to title-only). (#764)
   try {
-    diceRenderList = node.dice || null; markovRenderList = node.markov || null;
-    mathRenderList = node.math || null; estRenderList = node.est || null;
-    varRenderList = node.vars || null; grammarRenderList = node.grammar || null;
-    seqRenderList = node.seq || null;
-    queryRenderList = node.query || null;
-    cookieNode = node;
-    if (foreign) {
-      // Foreign doc: var scope is THAT doc's resolved map (wsDocVars, memoized on the index
-      // generation). Positional maps (varMapAt/renderPosVarMaps) are live-doc walks cached on
-      // _varsVer, so they don't apply; foreign pills read the doc-wide map — a documented
-      // approximation (a positional {name := …} elsewhere in the foreign doc resolves globally).
-      renderVarMap = wsDocVars(docId);
-      renderPosVarMap = null;
-      _inlineDocId = docId;
-    } else {
-      // globalVarMap is document-wide — leave it. renderVarMap is POSITIONAL scope, so it must
-      // follow the mirrored target or its var/math pills resolve against the source's scope.
-      renderVarMap = varMapAt(node);
-      renderPosVarMap = renderPosVarMaps(node);   // #767: positional per-pill maps follow the mirrored target
-    }
-    return node.type === 'code' ? codeNodeHTML(node) : mdToHtml(node.text);
+    // Foreign doc: var scope is THAT doc's resolved map (wsDocVars, memoized on the index
+    // generation). Positional maps (varMapAt/renderPosVarMaps) are live-doc walks cached on
+    // _varsVer, so they don't apply; foreign pills read the doc-wide map, a documented
+    // approximation (a positional {name := …} elsewhere in the foreign doc resolves globally).
+    // Same doc: globalVarMap is document-wide, so leave it. renderVarMap is POSITIONAL scope, so it
+    // must follow the mirrored target or its var/math pills resolve against the source's scope.
+    if (foreign) _inlineDocId = docId;
+    const ctx = foreign ? { vars: wsDocVars(docId), posVars: null }
+                        : { vars: varMapAt(node), posVars: renderPosVarMaps(node) };   // #767: per-pill maps follow the target
+    return withRenderContext(node, ctx, () => node.type === 'code' ? codeNodeHTML(node) : mdToHtml(node.text));
   } finally {
-    diceRenderList = saved.dice; markovRenderList = saved.markov;
-    mathRenderList = saved.math; estRenderList = saved.est;
-    varRenderList = saved.vars; grammarRenderList = saved.grammar;
-    seqRenderList = saved.seq;
-    queryRenderList = saved.query;
-    cookieNode = saved.cookie;
-    renderVarMap = saved.varMap;
-    renderPosVarMap = saved.posVarMap;
-    _inlineDocId = saved.inlineDoc;
+    _inlineDocId = savedDoc;
     _inlineDepth--;
   }
 }
@@ -8962,7 +8918,7 @@ function withHostScope(node, fn) {
   try { return fn(); } finally { cookieNode = save; }
 }
 // Collected variable map {name: value} for the current render; a SNAPSHOT of collectVars() taken by
-// the render setup (renderContentHTML, mtInlineSetup, rerollInEdit), read by mdInline and the pill
+// the render setup (withRenderContext, for renderContentHTML, mtInline, rerollInEdit), read by mdInline and the pill
 // renderers it calls. #1581: current only while a render is painting. Anything that can run outside
 // one (search, check chips, the Check dialog) reads collectVars(), which is the registered,
 // _varsVer-keyed cache; a census test fails on a new reader outside the render path.
@@ -8974,6 +8930,35 @@ let globalRuleMap = null; // document-wide grammar rule map, cached per _varsVer
 // Defaults to globalVarMap so any reader outside a node render still resolves globally.
 let renderVarMap = {};
 let renderPosVarMap = null;   // #767: per-pill positional var maps (key -> map) for the node being rendered; null = share renderVarMap
+// #1832: the ONE place the per-point render globals are set and put back. Every route that paints a
+// point's pills (a row, a mirror, a base cell, an edit-mode reroll, a dialog preview) runs fn inside
+// it, so a new sidecar list is one line here, and a throw or a nested render cannot strand any of
+// them. ctx: vars = the scope its pills read, posVars = per-pill maps (#767) or null, docVars /
+// rules = fresh document snapshots (left set after, like a row's; see globalVarMap).
+function withRenderContext(node, ctx, fn) {
+  const saved = [diceRenderList, markovRenderList, mathRenderList, estRenderList, varRenderList,
+    grammarRenderList, seqRenderList, queryRenderList, cookieNode, renderVarMap, renderPosVarMap];
+  const outside = cookieNode === null;   // no host point: not inside another render
+  if (ctx.docVars) globalVarMap = ctx.docVars;
+  if (ctx.rules !== undefined) globalRuleMap = ctx.rules;
+  const n = node || {};   // a dialog preview may have no host point yet (a new pill), as withHostScope allows
+  diceRenderList    = n.dice    || null;
+  markovRenderList  = n.markov  || null;
+  mathRenderList    = n.math    || null;
+  estRenderList     = n.est     || null;
+  varRenderList     = n.vars    || null;
+  grammarRenderList = n.grammar || null;
+  seqRenderList     = n.seq     || null;
+  queryRenderList   = n.query   || null;
+  cookieNode        = node || null;
+  renderVarMap      = ctx.vars;
+  renderPosVarMap   = ctx.posVars || null;
+  try { return fn(); } finally {
+    [diceRenderList, markovRenderList, mathRenderList, estRenderList, varRenderList,
+      grammarRenderList, seqRenderList, queryRenderList, cookieNode, renderVarMap, renderPosVarMap] = saved;
+    if (outside) renderVarMap = globalVarMap;   // outside a render, readers get the document map (its declared default)
+  }
+}
 let _varsCacheVer = -1, _varsVer = 0, _varsCached = {}; // doc-cache: collectVars — bespoke (Proxy/cycle side effects), registered read only; _varsVer is the shared generation counter (see DOC_CACHES)
 regDocCache('collectVars', { read: () => collectVars() });
 let _varCycles        = new Set(); // names that participate in a reference cycle
@@ -12015,39 +12000,21 @@ function stepColW(base, dir) {
 }
 
 function mtHost(id) { return document.querySelector(`.md-table-host[data-id="${id}"]`); }
-// Pre-set the render globals for a base node so every subsequent mtInlineRaw() call skips
-// the per-cell global setup (the caller holds them across a batch of cells from the SAME node,
-// then calls mtInlineTeardown()). The standalone mtInline() path uses these internally.
-function mtInlineSetup(node) {
-  diceRenderList    = node.dice    || null;
-  markovRenderList  = node.markov  || null;
-  mathRenderList    = node.math    || null;
-  estRenderList     = node.est     || null;
-  varRenderList     = node.vars    || null;
-  grammarRenderList = node.grammar || null;
-  seqRenderList     = node.seq     || null;
-  queryRenderList   = node.query   || null;
-  cookieNode        = node;
-  globalVarMap      = collectVars();
-  globalRuleMap      = collectRules();
-  renderVarMap      = varMapAt(node);
-  _mirrorBlockSuppress = true;          // #917: a solo-mirror CELL keeps the single-line form (no block in a grid cell)
-}
-function mtInlineTeardown() {
-  diceRenderList = markovRenderList = mathRenderList = estRenderList = varRenderList = grammarRenderList = seqRenderList = queryRenderList = null;
-  cookieNode = null;
-  _mirrorBlockSuppress = false;
-}
-// Render one cell's raw text through mdInline, assuming mtInlineSetup() was called
-// ahead of a batch. The #ERR guard is downstream (mdInline handles it via escHtml).
+// Render one cell's raw text through mdInline, inside mtInline's render context.
+// The #ERR guard is downstream (mdInline handles it via escHtml).
 function mtInlineRaw(raw) {
   if (/^#ERR\b/.test(String(raw || '').trim())) return escHtml(raw);
   return mdInline(raw || '');
 }
-// Standalone cell render — sets up & tears down globals (the pre-batch form).
+// One cell render. #1832: through withRenderContext, so a cell puts back the scope of any render it
+// runs inside (and the document map outside one), and its pills get the point's per-pill maps.
 function mtInline(node, raw) {
-  mtInlineSetup(node);
-  try { return mtInlineRaw(raw); } finally { mtInlineTeardown(); }
+  const suppress = _mirrorBlockSuppress;
+  _mirrorBlockSuppress = true;          // #917: a solo-mirror CELL keeps the single-line form (no block in a grid cell)
+  try {
+    return withRenderContext(node, { docVars: collectVars(), rules: collectRules(), vars: varMapAt(node), posVars: renderPosVarMaps(node) },
+      () => mtInlineRaw(raw));
+  } finally { _mirrorBlockSuppress = suppress; }
 }
 // Select a cell's whole contents (type-to-overwrite) and remember the cell so the
 // selection toolbar knows this selection was navigation-placed, not intentional.
@@ -20280,9 +20247,8 @@ function caretRestoreOffset(offset, max) { return Math.min(offset ?? max, max); 
 function rerollInEdit(content, node, doReroll) {
   const off = getCaretOffset(content);
   doReroll();
-  globalVarMap = collectVars();
-  renderVarMap = varMapAt(node);
-  content.innerHTML = editModeHTML(node);
+  content.innerHTML = withRenderContext(node, { docVars: collectVars(), vars: varMapAt(node), posVars: renderPosVarMaps(node) },
+    () => editModeHTML(node));
   try { setCaretByOffset(content, off); } catch (_) {}
 }
 
@@ -32727,8 +32693,7 @@ function openEstimateDialog({ title, submitLabel, expr = '', existing = null, no
           const ex = (v || '').trim();
           if (!ex) return '';
           if (!parseUncertain(ex, dlgVars)) return `<span class="io-preview-bad">Not a valid uncertain expression</span>`;
-          const save = cookieNode; cookieNode = node || null;   // so a sum(prop) preview resolves against this point's children
-          try {
+          return withHostScope(node, () => {   // so a sum(prop) preview resolves against this point's children
             const samples = sampleUncertain(ex, EST_N, 0x9e3779b9, cookieNode, dlgVars);  // fixed preview seed → stable while typing
             const sm = samples && distSummary(samples);
             if (!sm) return `<span class="io-preview-bad">No finite samples</span>`;
@@ -32744,7 +32709,7 @@ function openEstimateDialog({ title, submitLabel, expr = '', existing = null, no
             // sparkline at 11, matching the pill and formatDist.
             return `<span class="est-preview">${escHtml(distHeadline(sm, f))} `
               + `<span class="est-preview-spark">${escHtml(sparkline(samples, 11))}</span></span>`;
-          } finally { cookieNode = save; }
+          });
         } },
       // #1115: the same three fields the math pill and base columns already use, verbatim, so a
       // costing memo can read £700,000 instead of 7.00e+5. Deliberately NOT a new format model --
@@ -33750,12 +33715,11 @@ function openMathDialog({ title, submitLabel, expr = '', existing = null, node =
             return `<span class="io-preview-bad">Invalid expression${phrase ? ': ' + phrase : ''}</span>`;
           }
           const f = fmtOf(all);
-          const save = cookieNode, saveVars = renderVarMap; cookieNode = node; // so the preview pill's own aggregation resolves too
-          renderVarMap = pillVarsAt(node, existing, renderVarMap);   // #1657: and its recompute reads the same positional vars
-          // `{ preview: true }` strips the pill's interactive chrome (#1181), which would be inert
-          // inside the very dialog that click opens.
-          try { return renderMathPill('preview', { key:'preview', expr:v, result:formatMathDisplay(r, v, f), bare: !!(all && all.bare), fmt: f }, { preview: true }); }
-          finally { cookieNode = save; renderVarMap = saveVars; }
+          // node as the host so the preview pill's own aggregation resolves too, and #1657: its
+          // recompute reads the same positional vars. `{ preview: true }` strips the pill's
+          // interactive chrome (#1181), which would be inert inside the very dialog that click opens.
+          return withRenderContext(node, { vars: pillVarsAt(node, existing, renderVarMap) },
+            () => renderMathPill('preview', { key:'preview', expr:v, result:formatMathDisplay(r, v, f), bare: !!(all && all.bare), fmt: f }, { preview: true }));
         },
       },
       {

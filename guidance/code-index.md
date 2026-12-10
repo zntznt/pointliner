@@ -494,6 +494,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `globalRuleMap`
 - `renderVarMap` — Positional (per-node) variable map for the node currently rendering — the variables
 - `renderPosVarMap`
+- `withRenderContext` — #1832: the ONE place the per-point render globals are set and put back. Every route that paints a
 - `_varsCacheVer`
 - `_varCycles`
 - `_varShadowedKeys`
@@ -719,10 +720,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `COL_W_STEP` — LEAN FLOOR phase 3: the keyed column-resize step — the keyboard twin of the fine resize DRAG (the
 - `stepColW`
 - `mtHost`
-- `mtInlineSetup` — Pre-set the render globals for a base node so every subsequent mtInlineRaw() call skips
-- `mtInlineTeardown`
-- `mtInlineRaw` — Render one cell's raw text through mdInline, assuming mtInlineSetup() was called
-- `mtInline` — Standalone cell render — sets up & tears down globals (the pre-batch form).
+- `mtInlineRaw` — Render one cell's raw text through mdInline, inside mtInline's render context.
+- `mtInline` — One cell render. #1832: through withRenderContext, so a cell puts back the scope of any render it
 - `mtSelectCellContents` — Select a cell's whole contents (type-to-overwrite) and remember the cell so the
 - `mtSpliceCell` — Replace the [start,end) span of one cell's raw text, then repaint that cell.
 - `mtMoveItem`

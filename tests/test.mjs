@@ -5905,10 +5905,73 @@ test('lazy render context: seeded mixed lines conservatively retain expression s
 test('lazy render context: row setup gates positional maps and grammar through the tested core', () => {
   const body = fnBody(_src, 'renderContentHTML');
   assert.match(body, /const needsScope = needsScopedRenderContext\(node\.text\);/);
-  assert.match(body, /globalVarMap\s*= collectVars\(\);/, 'retain the document-wide snapshot used outside row rendering');
-  assert.match(body, /globalRuleMap\s*= needsScope \? collectRules\(\) : null;/, 'plain rows must clear stale rules');
-  assert.match(body, /renderVarMap\s*= needsScope \? varMapAt\(node\) : globalVarMap;/);
-  assert.match(body, /renderPosVarMap\s*= needsScope \? renderPosVarMaps\(node\) : null;/);
+  assert.match(body, /const docVars = collectVars\(\);/, 'retain the document-wide snapshot used outside row rendering');
+  assert.match(body, /html = withRenderContext\(node, \{\s*docVars,/, 'the row hands the snapshot to the one context owner (#1832)');
+  assert.match(body, /rules:\s*needsScope \? collectRules\(\) : null,/, 'plain rows must clear stale rules');
+  assert.match(body, /vars:\s*needsScope \? varMapAt\(node\) : docVars,/);
+  assert.match(body, /posVars: needsScope \? renderPosVarMaps\(node\) : null,/);
+});
+
+// #1832: the per-point render globals had four hand-written set/clear copies, and they drifted. A
+// base cell (mtInline) set renderVarMap to the base point's scope and left it there, never set
+// renderPosVarMap, and nulled the sidecar lists of any render it ran inside. One helper now sets
+// and puts back the whole set; these drive it through every route that renders a point's pills.
+const RENDER_CTX_NAMES = ['diceRenderList', 'markovRenderList', 'mathRenderList', 'estRenderList',
+  'varRenderList', 'grammarRenderList', 'seqRenderList', 'queryRenderList', 'cookieNode',
+  'renderVarMap', 'renderPosVarMap'];
+function renderCtxRoot(fn) {
+  const pt = { id: 'p1', text: 'Rate {rate := 3} then [[math:m1]]', children: [], props: [],
+    vars: [], math: [{ key: 'm1', expr: 'rate', result: '3' }] };
+  c._context.__ctxRoot = { id: 'r', text: '', children: [pt], props: [] };
+  vm.runInContext('root = __ctxRoot; resetDocCaches();', c._context);
+  try { return fn(pt); }
+  finally {
+    vm.runInContext(RENDER_CTX_NAMES.map(n => `${n} = null;`).join(' ') +
+      ' root = mkRoot(); resetDocCaches(); renderVarMap = globalVarMap;', c._context);
+  }
+}
+const ctxSnap = () => vm.runInContext(`[${RENDER_CTX_NAMES.join(',')}]`, c._context);
+test('#1832 render context: a base cell inside a render puts back every global it set', () => {
+  renderCtxRoot(pt => {
+    // stand-in for an outer row render in progress: every name holds a distinct sentinel
+    vm.runInContext(RENDER_CTX_NAMES.map((n, i) => `${n} = { __sentinel: ${i} };`).join(' '), c._context);
+    const before = ctxSnap();
+    c._context.__ctxPt = pt;
+    vm.runInContext('mtInline(__ctxPt, "cell")', c._context);
+    const after = ctxSnap();
+    RENDER_CTX_NAMES.forEach((n, i) => assert.strictEqual(after[i], before[i], `${n} leaked out of a base cell`));
+  });
+});
+test('#1832 render context: outside a render, renderVarMap is the document map again', () => {
+  renderCtxRoot(pt => {
+    c._context.__ctxPt = pt;
+    for (const call of ['renderContentHTML(__ctxPt)', 'mtInline(__ctxPt, "cell")', 'renderNodeInline(__ctxPt)']) {
+      vm.runInContext(call, c._context);
+      const [vm_, gm, pos, ck, dice] = vm.runInContext('[renderVarMap, globalVarMap, renderPosVarMap, cookieNode, diceRenderList]', c._context);
+      assert.strictEqual(vm_, gm, `${call} left renderVarMap on the point's positional scope`);
+      assert.equal(pos, null, `${call} left renderPosVarMap set`);
+      assert.equal(ck, null, `${call} left cookieNode set`);
+      assert.equal(dice, null, `${call} left a sidecar list set`);
+    }
+  });
+});
+test('#1832 render context: a preview with no host point renders, and leaves no host behind', () => {
+  // openMathDialog's preview runs with node = null for a brand-new pill; a throw here blanked it.
+  renderCtxRoot(() => {
+    assert.equal(vm.runInContext('withRenderContext(null, { vars: { a: 2 } }, () => [cookieNode, mathRenderList, renderVarMap.a].join("|"))', c._context), '||2');
+    assert.equal(vm.runInContext('cookieNode === null && renderVarMap === globalVarMap', c._context), true);
+  });
+});
+test('#1832 census: only withRenderContext assigns the per-point render globals', () => {
+  const code = _src.split('\n').filter(l => !/^\s*(?:\/\/|\/\*|\*)/.test(l)).map(l => l.replace(/\s\/\/\s.*$/, '')).join('\n');
+  const assigns = (s, n) => (s.match(new RegExp('(?<!let\\s+)\\b' + n + '\\s*=(?!=)', 'g')) || []).length;
+  const owner = fnBody(_src, 'withRenderContext');
+  const hostScope = fnBody(_src, 'withHostScope');   // cookieNode only: the {roll:} host, not a render
+  for (const n of nonEmpty(RENDER_CTX_NAMES, 'render context names')) {
+    const inOwner = assigns(owner, n) + (n === 'cookieNode' ? assigns(hostScope, n) : 0);
+    assert.ok(assigns(owner, n) >= 1, `withRenderContext no longer sets ${n}`);
+    assert.equal(assigns(code, n), inOwner, `${n} is assigned outside withRenderContext: route that site through it`);
+  }
 });
 
 test('renderPosVarMaps — intra-point positional: a ref reads the nearest declaration ABOVE its token (#767)', () => {
@@ -12630,9 +12693,9 @@ test('§5 spine wiring: index generation + own-doc liveness + refresh-on-save (s
     'wsDocVars must memo on workspaceIndex.gen and route the live doc to collectVars()');
   // foreign render context: renderNodeInline sets the foreign var scope + doc id, restores both
   const rni = fnBody(_src, 'renderNodeInline');
-  assert.ok(rni.includes('renderVarMap = wsDocVars(docId)') && rni.includes('renderPosVarMap = null'),
+  assert.ok(rni.includes('{ vars: wsDocVars(docId), posVars: null }') && rni.includes('withRenderContext(node, ctx,'),
     'the foreign branch must scope vars to the target doc');
-  assert.ok(rni.includes('_inlineDocId = saved.inlineDoc'), 'the foreign doc context must restore in finally');
+  assert.ok(/finally \{\s*_inlineDocId = savedDoc;/.test(rni), 'the foreign doc context must restore in finally');
 });
 
 test('docGraphModel — documents as nodes, undirected weighted edges, current + missing flags (4b)', () => {
@@ -37897,7 +37960,7 @@ test('#1581 census: every module-level cache is in DOC_CACHES or named as exempt
 });
 
 // #1581 SP-2, as a family: globalVarMap and globalRuleMap are SNAPSHOTS the render setup takes
-// (renderContentHTML, mtInlineSetup, rerollInEdit), current only while a render is painting. Read
+// (withRenderContext, for renderContentHTML, mtInline, rerollInEdit), current only while a render is painting. Read
 // anywhere else, they are whatever the last row painted saw, and that is how is:failing went stale.
 // The registered collectors (collectVars / collectRules, keyed on _varsVer) are the live read. Every
 // code read of a snapshot must sit inside a function on its render-path list; a new reader elsewhere
@@ -37906,7 +37969,7 @@ test('#1581 census: the render-time variable snapshots are read only inside a re
   const code = s => s.split('\n').filter(l => !/^\s*(?:\/\/|\/\*|\*)/.test(l)).map(l => l.replace(/\s\/\/\s.*$/, '')).join('\n');
   const reads = (s, name) => (code(s).match(new RegExp('\\b' + name + '\\b(?!\\s*=(?!=))', 'g')) || []).length;
   const RENDER_PATH = {
-    globalVarMap: ['renderContentHTML', 'mdInline', 'renderEstPill', 'renderMathPill'],
+    globalVarMap: ['withRenderContext', 'mdInline', 'renderEstPill', 'renderMathPill'],
     globalRuleMap: ['mdInline'],
   };
   for (const [snap, fns] of Object.entries(RENDER_PATH)) {
