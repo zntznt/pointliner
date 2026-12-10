@@ -11139,9 +11139,13 @@ function flashError(msg) {
 // the first time the app runs on a touch device. Persisted so it never nags again; a
 // failed localStorage read just skips it (never blocks boot).
 const TOUCH_HINT_KEY = 'pointliner_touchhint';
+// #1880: due only on touch, only once, and only with no dialog over the outline. Under the first-run
+// Welcome chooser the tip used to paint, time out before a pick, and still burn its key. Pure.
+function touchHintDue(isTouch, seen, dialogOpen) { return !!isTouch && !seen && !dialogOpen; }
 function maybeShowTouchHint() {
-  if (!IS_TOUCH) return;
-  try { if (localStorage.getItem(TOUCH_HINT_KEY)) return; } catch (_) { return; }
+  let seen;
+  try { seen = localStorage.getItem(TOUCH_HINT_KEY); } catch (_) { return; }
+  if (!touchHintDue(IS_TOUCH, seen, ioBack.classList.contains('on'))) return;   // closeIo retries it
   try { localStorage.setItem(TOUCH_HINT_KEY, '1'); } catch (_) {}
   // Route through flashHint, never hand-write the shared element (#660): flashHint consults
   // toastGate (an active error toast keeps its dwell), resets neutral styling, and scales the dwell with the message length (hintDwell caps at 6s, ample for
@@ -20884,7 +20888,7 @@ function attachSwipeIndent(content, node) {
     reset(true);
     sx = sy = 0;
     if (commit) {
-      if (goIndent) indentNode(node.id); else outdentNode(node.id);
+      if (goIndent) indentNode(node.id, false); else outdentNode(node.id, false);   // #1881: stay in display mode
       if (navigator.vibrate) try { navigator.vibrate(6); } catch (_) {}
     }
   };
@@ -24661,8 +24665,8 @@ function showBulletPopup(nodeId, bulletEl, opts = {}) {
       fn: () => { hideBpop(); openPropsDialog(nodeId); } },
     { sec:'Organize', icon:{ fa:'fa-solid fa-arrow-right-arrow-left', fb:'⇄' }, label:'Refile…',
       fn: () => { hideBpop(); openRefileDialog(nodeId); } },
-    { sec:'Organize', prim:true, icon:{ fa:'fa-solid fa-arrow-up',   fb:'↑' }, label:'Move up',   fn: () => { moveNode(nodeId,-1); hideBpop(); } },
-    { sec:'Organize', prim:true, icon:{ fa:'fa-solid fa-arrow-down', fb:'↓' }, label:'Move down', fn: () => { moveNode(nodeId, 1); hideBpop(); } },
+    { sec:'Organize', prim:true, icon:{ fa:'fa-solid fa-arrow-up',   fb:'↑' }, label:'Move up',   fn: () => { moveNode(nodeId,-1, !IS_TOUCH); hideBpop(); } },   // #1881: a long-press move stays out of edit
+    { sec:'Organize', prim:true, icon:{ fa:'fa-solid fa-arrow-down', fb:'↓' }, label:'Move down', fn: () => { moveNode(nodeId, 1, !IS_TOUCH); hideBpop(); } },
     { sec:'More', icon: TEMPLATE_ICON, label:'Save as template',
       fn: () => { hideBpop(); openSaveTemplateDialog(nodeId); } },
     { sec:'More', icon:{ fa:'fa-solid fa-circle-nodes', fb:'📦' }, label:'Add to a pack…',
@@ -26913,6 +26917,7 @@ function closeIo() {
   ioCard.removeAttribute('aria-label');
   ioCard.removeAttribute('aria-labelledby');   // UXP-181: prevent leak across dialogs
   _welcomeOpen = false;   // #1192: whatever closed it, the Welcome chooser is no longer on the card
+  setTimeout(maybeShowTouchHint, 900);   // #1880: a touch tip deferred by this dialog lands now, over the outline
   const ret = ioReturnFocus; ioReturnFocus = null;
   if (!ret) return;
   try { focusReturnTarget(liveReturnTarget(ret, returnTwin)); } catch (_) {}
@@ -35991,7 +35996,8 @@ function canShiftPoint(id, right, pOf = parentOf, rootNode = root, focusId = foc
   return p !== rootNode && !(focusId && p.id === focusId) && !!pOf(p.id);
 }
 
-function indentNode(id) {
+// #1881: refocus=false is the display-mode swipe: focusing would enter edit and raise the soft keyboard.
+function indentNode(id, refocus = true) {
   if (!canShiftPoint(id, true)) return;
   const parent = parentOf(id);
   const idx = parent.children.findIndex(c => c.id === id);
@@ -36003,10 +36009,10 @@ function indentNode(id) {
   parentMap.set(node.id, np);
   if (np.collapsed) np.collapsed = false;
   markDirty(); render();
-  off === null ? focusNode(id) : focusNodeAtOffset(id, off);
+  if (off !== null) focusNodeAtOffset(id, off); else if (refocus) focusNode(id);
 }
 
-function outdentNode(id) {
+function outdentNode(id, refocus = true) {
   if (!canShiftPoint(id, false)) return;
   const parent = parentOf(id), gp = parentOf(parent.id);
   const off = caretOffsetIfEditing(id);   // #814
@@ -36032,7 +36038,7 @@ function outdentNode(id) {
   gp.children.splice(pi+1, 0, node);
   parentMap.set(node.id, gp);
   markDirty(); render();
-  off === null ? focusNode(id) : focusNodeAtOffset(id, off);
+  if (off !== null) focusNodeAtOffset(id, off); else if (refocus) focusNode(id);
 }
 
 function deleteNode(id) {
@@ -36079,7 +36085,7 @@ function lastVis(node) {
   return lastVis(v[v.length-1]);
 }
 
-function moveNode(id, dir) {
+function moveNode(id, dir, refocus = true) {   // #1881: refocus as indentNode
   const parent = parentOf(id);
   if (!parent) return;
   const idx = parent.children.findIndex(c => c.id === id);
@@ -36094,7 +36100,7 @@ function moveNode(id, dir) {
   [parent.children[idx], parent.children[ni]] = [parent.children[ni], parent.children[idx]];
   markDirty();
   render();
-  off === null ? focusNode(id) : focusNodeAtOffset(id, off);
+  if (off !== null) focusNodeAtOffset(id, off); else if (refocus) focusNode(id);
 }
 
 function setCollapsed(id, val) {

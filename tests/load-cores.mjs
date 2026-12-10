@@ -176,6 +176,7 @@ export function loadCores() {
     'distReadout', 'sampleGenerator', 'distChanceAtLeast', 'distChanceAtMost', 'pickOneHit',   // distribution peek
     'tapFloorCandidates',   // UXP-249: the static tap-floor guard
     'canShiftPoint',        // #1589: can a point indent/outdent (swipe cue + Tab share it)
+    'touchHintDue',         // #1880: the one-time touch tip waits for no dialog over the outline
     'scrollCueClasses',     // UXP-259: which edge fades a .scroll-strip shows
     'tagHit', 'stripStateTags', 'ancestorTagText', 'tagScanText', 'extendAncTagText',   // tag inheritance
     'searchBlob',           // doc-cache: the text-term haystack

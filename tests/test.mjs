@@ -29851,6 +29851,38 @@ test('#1589 the swipe cue and the Tab actions share canShiftPoint (src pins)', (
   assert.ok(fnBody(_src, 'outdentNode').includes('if (!canShiftPoint(id, false)) return;'), 'outdentNode guards with the same answer');
 });
 
+test('#1881 a display-mode swipe or long-press move reshapes without entering edit (src pins)', () => {
+  // The Tab path's "focus the moved point" contract ran for a point nobody was editing, so every
+  // swipe put it into edit and, on a phone, raised the soft keyboard over half the outline.
+  const sw = fnBody(_src, 'attachSwipeIndent');
+  assert.ok(sw.includes('if (goIndent) indentNode(node.id, false); else outdentNode(node.id, false);'),
+    'the swipe asks indentNode/outdentNode not to refocus');
+  for (const [fn, sig] of [['indentNode', '(id, refocus = true)'], ['outdentNode', '(id, refocus = true)'], ['moveNode', '(id, dir, refocus = true)']]) {
+    const b = fnBody(_src, fn);
+    assert.ok(_src.includes(`function ${fn}${sig}`), `${fn} keeps refocusing by default (Tab, Alt+arrows, edit bar)`);
+    assert.ok(b.includes('if (off !== null) focusNodeAtOffset(id, off); else if (refocus) focusNode(id);'),
+      `${fn}: a point being edited keeps its caret; one that was not is focused only on request`);
+  }
+  // The sibling door: the long-press bullet menu's Move up/down is display-mode reshaping on touch too.
+  assert.ok(_src.includes("moveNode(nodeId,-1, !IS_TOUCH); hideBpop();") && _src.includes("moveNode(nodeId, 1, !IS_TOUCH); hideBpop();"),
+    'the bullet menu moves stay out of edit on touch');
+});
+
+test('#1880 touchHintDue: the touch tip waits for a dialog to close, and shows once', () => {
+  assert.equal(c.touchHintDue(true, null, false), true, 'first run on touch, nothing over the outline');
+  assert.equal(c.touchHintDue(true, null, true), false, 'the Welcome chooser (or any dialog) is open: wait');
+  assert.equal(c.touchHintDue(true, '1', false), false, 'already shown: never again');
+  assert.equal(c.touchHintDue(false, null, false), false, 'not a touch device');
+});
+
+test('#1880 the touch tip is deferred past the Welcome chooser and keyed only when shown (src pins)', () => {
+  const th = fnBody(_src, 'maybeShowTouchHint');
+  const gate = th.indexOf("if (!touchHintDue(IS_TOUCH, seen, ioBack.classList.contains('on'))) return;");
+  assert.ok(gate > 0, 'the tip asks touchHintDue with the live dialog state');
+  assert.ok(gate < th.indexOf('localStorage.setItem(TOUCH_HINT_KEY'), 'the key is written only after the gate passes');
+  assert.ok(fnBody(_src, 'closeIo').includes('setTimeout(maybeShowTouchHint, 900);'), 'closing a dialog retries a deferred tip');
+});
+
 test('#658/#659/#660 toast + banner positioning (src pins)', () => {
   // #660: the touch onboarding hint routes through flashHint (gate-aware, styling-reset) instead of
   // hand-writing the shared element (which clobbered an active error toast and inherited its tint).

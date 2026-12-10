@@ -6664,6 +6664,75 @@ test('#1516 the touch Insert-a-pill button opens the menu at any caret', { skip:
   await touchCtx.close();
 });
 
+// #1880 — the one-time touch tip fired on a 900 ms boot timer, under the first-run Welcome chooser,
+// timed out before a starter was picked, and burned its once-only key: a phone user never saw the only
+// explanation of the touch gestures. Driven on a FRESH profile, because the bug is the first run.
+test('#1880 the touch tip waits for the Welcome chooser, then shows once over the outline', { skip: skip() }, async () => {
+  if (!browser) assert.fail(launchErr || 'no browser was launched');
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true });
+  const pg = await ctx.newPage();
+  pageErrors = [];
+  pg.on('pageerror', e => pageErrors.push(String(e).split('\n')[0]));
+  await pg.goto(APP);
+  await waitFn(pg, () => IS_TOUCH && _welcomeOpen && document.getElementById('io-card').contains(document.activeElement), null, 10000);
+  const tip = () => pg.evaluate(() => ({ key: localStorage.getItem(TOUCH_HINT_KEY),
+    shown: (document.getElementById('flash-hint')?.textContent || '').startsWith('Tip: swipe') }));
+  await pg.waitForTimeout(1600);   // well past the boot timer
+  assert.deepEqual(await tip(), { key: null, shown: false },
+    'under the Welcome chooser the tip neither paints nor spends its once-only key');
+  await pg.keyboard.press('Escape');   // Start blank
+  await waitFn(pg, () => !_welcomeOpen && (document.getElementById('flash-hint')?.textContent || '').startsWith('Tip: swipe'), null, 5000);
+  assert.deepEqual(await tip(), { key: '1', shown: true }, 'once the outline is in view the tip shows, and only then is it keyed');
+  assert.deepEqual(pageErrors, [], 'no page errors');
+  await ctx.close();
+});
+
+// #1881 — a swipe to indent a point nobody was editing ran the Tab path's "focus the moved point"
+// contract, so it entered edit and, inside the pointerup's user activation, raised the soft keyboard
+// after every swipe. Real CDP touch, so the swipe's own pointer handlers decide the gesture.
+test('#1881 a swipe or long-press move on a point not being edited stays out of edit', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.evaluate(() => {
+    if (_welcomeOpen) closeIo();
+    root.children = ['Alpha', 'Beta', 'Gamma'].map(t => mkNode(t));
+    buildIndex(root, null); markDirty(); render(); document.activeElement?.blur();
+  });
+  await pg.waitForTimeout(250);
+  const cdp = await touchCtx.newCDPSession(pg);
+  const swipe = async (text, dx) => {
+    const b = await pg.locator('.node-content', { hasText: text }).boundingBox();
+    const x = b.x + 60, y = b.y + b.height / 2;
+    const at = (type, xx) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: xx, y }] });
+    await at('touchStart', x);
+    for (let i = 1; i <= 9; i++) await at('touchMove', x + dx * i / 9);
+    await at('touchEnd', x + dx);
+    await pg.waitForTimeout(300);
+  };
+  const state = () => pg.evaluate(() => ({
+    shape: root.children.map(n => n.text + (n.children.length ? '[' + n.children.map(k => k.text).join(',') + ']' : '')),
+    editing: document.querySelector('.node-content[data-editing]')?.textContent ?? null,
+    editBar: document.getElementById('edit-bar').classList.contains('on'),
+  }));
+  await swipe('Beta', 90);
+  assert.deepEqual(await state(), { shape: ['Alpha[Beta]', 'Gamma'], editing: null, editBar: false },
+    'a right swipe indents the point and leaves the outline in display mode');
+  await swipe('Beta', -90);
+  assert.deepEqual(await state(), { shape: ['Alpha', 'Beta', 'Gamma'], editing: null, editBar: false },
+    'a left swipe outdents it, still without entering edit');
+  // The sibling door: the long-press bullet menu's Move down is display-mode reshaping on touch too.
+  await pg.evaluate(() => {
+    const id = root.children[0].id;
+    showBulletPopup(id, document.querySelector(`.node-row:has(.node-content[data-id="${id}"]) .bullet`));
+    const item = [...document.querySelectorAll('#bpop .cmd-item')].find(el => el.textContent.trim() === 'Move down');
+    item.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  });
+  await pg.waitForTimeout(300);
+  assert.deepEqual(await state(), { shape: ['Beta', 'Alpha', 'Gamma'], editing: null, editBar: false },
+    'the bullet menu Move down reorders without entering edit');
+  assert.deepEqual(pageErrors, [], 'no page errors on the touch surface');
+  await touchCtx.close();
+});
+
 // 74. #1517 — the capture strip's destination chip said "top level (no inbox set)" while the commit
 // dropped the point into ANOTHER slot's inbox and its toast said so: the strip and the toast
 // contradicted each other on screen at the same moment, and the chip stayed wrong for every later
