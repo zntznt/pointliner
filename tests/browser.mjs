@@ -949,6 +949,40 @@ test('a keystroke during an in-flight folder write stays unsaved and reaches the
   assert.deepEqual(pageErrors, []);
 });
 
+// #1888: the debounced autosave serializes the whole document (~118 ms at 50k points). Run from the
+// 800 ms timer it landed exactly when the user paused, so a keystroke resumed in that window waited
+// for all of it. It now runs from requestIdleCallback. The idle queue is held by this check, so the
+// order is decided by construction, not by a timer. Driven on the pre-fix build: the queue never
+// received the write (it ran inside the timer task) and the first wait timed out.
+test('#1888 the debounced autosave writes from an idle callback; typing or a flush cancels it', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    window.__idle = []; window.__writes = [];
+    window.requestIdleCallback = (fn, opts) => window.__idle.push({ fn, opts, cancelled: false });
+    window.cancelIdleCallback = (id) => { if (window.__idle[id - 1]) window.__idle[id - 1].cancelled = true; };
+    const w = writeLocalAutosave;
+    window.writeLocalAutosave = (p) => { window.__writes.push(JSON.parse(p).root.children[0].text); w(p); };
+  });
+  await pg.keyboard.type('a');
+  await waitFn(pg, () => window.__idle.length === 1);
+  const queued = await pg.evaluate(() => ({ writes: window.__writes.length, timeout: window.__idle[0].opts?.timeout }));
+  assert.equal(queued.writes, 0, 'the debounce queues the write for idle time instead of running it in the timer task');
+  assert.ok(queued.timeout > 0 && queued.timeout <= 2000, 'with a deadline, so a busy page still saves');
+
+  await pg.keyboard.type('b');           // typing resumed before the idle callback ran
+  assert.equal(await pg.evaluate(() => window.__idle[0].cancelled), true, 'a keystroke cancels the queued write');
+  await waitFn(pg, () => window.__idle.length === 2);
+  await pg.evaluate(() => window.__idle[1].fn({ timeRemaining: () => 50, didTimeout: false }));
+  assert.deepEqual(await pg.evaluate(() => window.__writes), ['ab'], 'the idle callback writes once, with both keys');
+
+  await pg.keyboard.type('c');
+  await waitFn(pg, () => window.__idle.length === 3);
+  const flushed = await pg.evaluate(() => { flushPendingAutosave(); return { writes: window.__writes.slice(), cancelled: window.__idle[2].cancelled }; });
+  assert.deepEqual(flushed, { writes: ['ab', 'abc'], cancelled: true },
+    'pagehide still writes a write that is waiting for idle time, synchronously, and cancels the idle copy');
+  assert.deepEqual(pageErrors, []);
+});
+
 // Use real Chromium OPFS files so both the conflict fingerprint and resulting
 // bytes come from the filesystem. The only synthetic timing is when the user edits.
 async function folderConflictPage(t) {

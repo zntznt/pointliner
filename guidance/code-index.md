@@ -2748,6 +2748,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `evictPrevVersions` — `strict` drops the keep-at-least-the-newest exemption: the quota-budgeted stash (see
 - `_lastSnapshotAt`
 - `autosaveTimer`
+- `_autosaveIdleCancel`
 - `autosaveDisabled`
 
 ## OPFS durable autosave (the working-copy store on non-folder-backed browsers)
@@ -2787,6 +2788,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `showWorkspaceWarn` — Lost-workspace-access banner (brief #4). Reuses the dismissible #storage-warn alert
 - `scheduleAutosave`
 - `_persistAsked`
+- `whenIdle` — #1888: run fn once the main thread is idle, at most `timeout` ms late; returns its cancel. `env` is
+- `cancelPendingAutosave` — Drops a pending autosave in either phase: the debounce timer or the queued idle-time write.
 - `writeAutosavePayloadNow` — The debounce body, extracted so the pagehide flush below can run it synchronously.
 - `flushPendingAutosave` — Text typed in the debounce window must survive a tab close: flush the PENDING autosave
 - `_backupNudged` — UXP-119: on the weakest durability tier (no working File System Access, so no folder auto-write and

@@ -420,6 +420,7 @@ export function loadCores() {
     'clipboardWriteVia','clipboardFailMessage',   // #1585: the one clipboard write decision, and what a refusal says
     'serializeNodesToText', 'clipboardTextKey', 'isHeldClipboardText',   // #1617: is a pasted text the points the copy held
     'heldPastePlan', 'takesTypedText',   // #1617: where a paste of the held points lands, and which fields keep the clipboard keys
+    'whenIdle',   // #1888: the autosave waits for idle time (the window is passed in)
   ];
   // #1584: DOM-WIRED, and named as such. Loaded exactly like `need` so tests can reach them, but each
   // touches document / window / storage / a timer, directly or through what it calls, so it is NOT a
