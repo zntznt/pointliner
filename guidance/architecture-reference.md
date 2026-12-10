@@ -367,8 +367,8 @@ The **self-contained-HTML export honors it too**, by a different mechanism: it e
 rather than walking an emit, so `exportSelfContainedHtml` calls `toOpml(pruneNoexport(root))`.
 `pruneNoexport` returns a root-shaped COPY (shallow per node, sidecar arrays shared by reference
 since `toOpml` only reads them) and never mutates the input, because the save paths run on that
-same live object. The prune is deliberately NOT an option on `toOpml`: it has eleven callers and
-ten are saves, so a flag would put silent data loss one argument away from all of them.
+same live object. The prune is deliberately NOT an option on `toOpml`: most of its callers are saves, so a flag
+would put silent data loss one argument away from every one of them.
 
 **The OPML save is now the only writer that keeps everything**, which is what makes the flat menu
 label "Exclude from export" accurate as written. It also means the HTML export can lose a

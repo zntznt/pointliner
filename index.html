@@ -10624,17 +10624,35 @@ function treeDepthExceeds(node, max = MAX_OPML_DEPTH) {
 // read `.key` off every entry, and one `[null]` in a shared file would throw out of render().
 // #1834: `drop(name)` hears about whatever was left out, so the load can say so.
 function arrAttr(el, name, drop) {
+  const raw = el.getAttribute(name);
+  if (!raw) return [];   // #1889: most points carry few sidecars; skip parsing '[]' a dozen times each
   try {
-    const v = JSON.parse(el.getAttribute(name) || '[]');
+    const v = JSON.parse(raw);
     const kept = Array.isArray(v) ? v.filter(r => r && typeof r === 'object' && typeof r.key === 'string') : [];
     if (drop && (!Array.isArray(v) || kept.length < v.length)) drop(name);
     return kept;
   }
   catch (_) { if (drop) drop(name); return []; }
 }
+// #1889: an element's attributes read in ONE pass; fromOpml's ~30 lookups per point then hit a Map,
+// not the DOM. Same contract as Element.getAttribute (null when absent); `pairs` feeds opmlExtras.
+function opmlAttrs(el) {
+  const pairs = Array.from(el.attributes, a => [a.name, a.value]);
+  const m = new Map(pairs);
+  return { pairs, getAttribute: name => m.has(name) ? m.get(name) : null };
+}
+// #1889: did DOMParser fail? Checked where engines put the <parsererror>, not by searching the whole
+// tree: Firefox makes it the root; Chromium makes it the root's first child, or html > body > first
+// child when nothing parsed. Measured in Chromium; looking at the root alone misses every Chromium error.
+function xmlParseFailed(doc) {
+  const r = doc.documentElement, isErr = e => !!e && e.localName === 'parsererror';
+  if (!r || isErr(r)) return true;
+  const first = r.firstElementChild;
+  return isErr(first) || (!!first && first.localName === 'body' && isErr(first.firstElementChild));
+}
 function fromOpml(xml) {
   const doc = new DOMParser().parseFromString(xml,'application/xml');
-  if (doc.querySelector('parsererror')) throw new Error('Invalid OPML');
+  if (xmlParseFailed(doc)) throw new Error('Invalid OPML');
   // Dedup _id at ingestion. A hand-edited / concatenated / buggy-exporter
   // OPML can carry two outlines with the same _id; buildIndex's nodeMap.set is last-wins, so one id
   // resolves to a single node while render() paints two rows — a ghost row you can see but whose
@@ -10647,7 +10665,8 @@ function fromOpml(xml) {
   // #1834: every sidecar a load leaves out is reported, never silently dropped (adoptDoc says so).
   const report = { dropped: [], newer: false };
   const dropHead = tag => report.dropped.push({ attr: tag, point: false });
-  function po(el, depth = 0) {
+  function po(node, depth = 0) {
+    const el = opmlAttrs(node);
     // Clamp ingestion nesting. The recursive tree-walkers downstream
     // (toOpml / collectVars / collectRules / render) overflow the stack, so the clamp is set LOWER —
     // at MAX_OPML_DEPTH (1000, see its declaration) — well under that crash point.
@@ -10699,7 +10718,7 @@ function fromOpml(xml) {
       seq:       arrAttr(el, '_seq', drop),
       query:     arrAttr(el, '_query', drop),
       props:     arrAttr(el, '_props', drop),
-      children: Array.from(el.children).filter(c=>c.tagName==='outline').map(c=>po(c, depth + 1)),
+      children: Array.from(node.children).filter(c=>c.tagName==='outline').map(c=>po(c, depth + 1)),
     };
     // Base column widths (px|null): only attach when present, so non-bases stay clean.
     const colwAttr = el.getAttribute('_colw');
@@ -10729,7 +10748,7 @@ function fromOpml(xml) {
       } catch(_) { drop('_varrefs'); }
     }
     // #1842: attributes a newer build wrote ride along verbatim, so this build's next save keeps them.
-    const xattrs = opmlExtras(Array.from(el.attributes, a => [a.name, a.value]), OPML_KNOWN_ATTRS);
+    const xattrs = opmlExtras(el.pairs, OPML_KNOWN_ATTRS);
     if (xattrs) n.xattrs = xattrs;
     // Markdown-first: a point saved WITHOUT an explicit _type (a plain 'ul') derives its block type
     // from its own text on load, exactly as typing that text live does (rederiveFromText's contract:
@@ -45405,7 +45424,7 @@ const GUIDE = [
   { id:'edit-indent',  essential:true, essSection:'Edit', keys:['Tab','⇧+Tab'],           essLabel:'Indent / outdent' },
   { id:'ins-builder',  essential:true, essSection:'Insert', keys:[`${MOD}+K`],             essLabel:'All commands' },
   { id:'edit-move',    essential:true, essSection:'Edit', keys:['Alt+↑','Alt+↓'],     essLabel:'Move point up / down' },
-  { id:'edit-menu',    essential:true, essSection:'Edit', keys:['⇧+F10'],               essLabel:'Point menu' },
+  { id:'edit-menu',    essential:true, essSection:'Edit', keys:['⇧+F10','Menu'],        essLabel:'Point menu' },
   // Touch GESTURES are intentionally NOT here: this panel is keys + syntax only. Gestures
   // (hold/drag/swipe the bullet, the edit-bar) live in the concept guide's "Moving and
   // nesting points" entry, reached via the panel's "Concept guide ›" footer.
@@ -45429,7 +45448,7 @@ const GUIDE = [
 
   // ── File & history (essentials only) ──────────────────────────────────────
   { id:'file-save', essential:true, essSection:'File', keys:[`${MOD}+S`,`${MOD}+O`], essLabel:'Save / open' },
-  { id:'file-undo', essential:true, essSection:'File', keys:[`${MOD}+Z`,`${MOD}+Y`], essLabel:'Undo / redo' },
+  { id:'file-undo', essential:true, essSection:'File', keys:[`${MOD}+Z`,`${MOD}+Y`,`${MOD}+⇧+Z`], essLabel:'Undo / redo' },
   { id:'file-vars', essential:true, essSection:'File', keys:[`${MOD}+⇧+V`],         essLabel:'Variables panel' },
   { id:'file-verb', essential:true, essSection:'File', keys:[`${MOD}+⇧+.`,`${MOD}+⇧+,`], essLabel:'Verbosity dial: quieter / more guidance' },
   { id:'file-jmode', essential:true, essSection:'File', keys:[`${MOD}+⇧+J`],        essLabel:'Journal mode: in-doc / file per day' },

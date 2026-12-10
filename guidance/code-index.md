@@ -616,6 +616,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `MAX_OPML_DEPTH` — Max ingestion nesting. Well beyond any real document (deep outlines are a handful
 - `treeDepthExceeds` — ITERATIVE depth check (a stack, so it can't itself overflow on the deep tree it's testing) — the
 - `arrAttr` — Parse an underscore-prefixed sidecar attribute as an ARRAY of records, defaulting to
+- `opmlAttrs` — #1889: an element's attributes read in ONE pass; fromOpml's ~30 lookups per point then hit a Map,
+- `xmlParseFailed` — #1889: did DOMParser fail? Checked where engines put the <parsererror>, not by searching the whole
 - `fromOpml`
 
 ## commands (unified)

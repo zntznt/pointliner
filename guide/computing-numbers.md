@@ -513,7 +513,8 @@ count them too, with any scope: `{= words(subtree, notes)}`, `{= words(self, not
 
 Some numbers aren't a single value; they're a *range*. An **estimate** pill models that with a
 quick Monte-Carlo simulation and shows you the **mean with a low-to-high range** in parentheses
-(e.g. `7.2 (5 to 10)`) plus a little sparkline of the distribution. Build one in
+(for `{5 to 10}`, about `7.2 (5 – 9.9)`: the range is the sampled 5th to 95th percentile, so its
+ends wobble a little from roll to roll) plus a little sparkline of the distribution. Build one in
 **`@` → Estimate**, or type the shorthand:
 
 ```

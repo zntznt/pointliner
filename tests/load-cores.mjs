@@ -105,7 +105,9 @@ export function loadCores() {
     clearInterval: () => {},
     ResizeObserver: stub,
     MutationObserver: stub,
-    DOMParser: stub,                 // fromOpml would need a real one; not used at load
+    // fromOpml needs a real one. Boot reaches it, so every parse reports failure, as it did when its
+    // check was querySelector('parsererror') on the stub; a stub tree that "parsed" loads a junk root (#1889).
+    DOMParser: class { parseFromString() { return { documentElement: null }; } },
     getComputedStyle: () => stub,
     // Faithful-enough CSS.escape: escape every char that is not an unreserved CSS identifier
     // char. The lenient identity `(s) => String(s)` was a latent trap — a pure core that ever
@@ -336,6 +338,7 @@ export function loadCores() {
     'diceBreakdownHTML','mdInline',            // function decls that were simply not listed
     'arrAttr', 'braceDepthExceeds', 'matchBrace',   // untrusted-file hardening: sidecar record filter, the brace-walk cap
     'opmlExtras', 'opmlLoadMessage',   // #1834/#1842: what a load keeps, drops and says
+    'opmlAttrs', 'xmlParseFailed',     // #1889: fromOpml's one-pass attribute view and parse-error check
     'escHtml','escAttr','escQ','safeUrl','ex','toOpml',       // const-arrow escapers + URL scheme sanitizer (reached via the const pass)
     'isRemoteUrl','urlHost','webImagesAllowed','webImageBlockedHtml',   // #1325: web-image opt-in cores
     'imageDialogFields',   // #1326: the shared Insert-image fields + opt-in-aware preview

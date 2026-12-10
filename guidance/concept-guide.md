@@ -16,9 +16,11 @@ Everything is in `index.html`:
 
 - **`const GUIDE = [ … ]`** — one flat array, two kinds of object:
   - **Essential shortcuts** carry `essential:true` + `essSection` + `keys` + `essLabel`.
-    These build the guide's **Shortcuts pages** — one page per `essSection`, rendered by
-    `shortcutsSectionBody(sec)`. A NEW `essSection` value also needs its page entry in the
-    Shortcuts group of `GUIDE` (a drift-guard test pins the two sets against each other),
+    These build the guide's **Shortcuts pages**: one nav entry per `essSection`, all rendering
+    the same scrollable page `shortcutsAllBody(active)` and scrolling to their own section
+    (`SC_SECTIONS` sets the order; `shortcutsSectionText(sec)` is each entry's search text).
+    A NEW `essSection` value also needs its name in `SC_SECTIONS` and its nav entry in the
+    Shortcuts group of `GUIDE` (a drift-guard test pins all three sets against each other),
     and the first page keeps `id:'shortcuts'` (the `?` button's landing entry).
   - **Concept entries** carry **`cat`** (and `title`/`body`/`examples`). These ARE the
     concept guide. `openGuide()` does `GUIDE.filter(e => e.cat)` — *the presence of `cat`
