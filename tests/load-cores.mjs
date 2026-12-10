@@ -255,6 +255,8 @@ export function loadCores() {
     'agendaScopeMessage',   // #1099: the folder agenda's staleness line (pure, like overlayCountMessage)
     'agToggleKey',   // #1385: the identity an agenda chip keeps across a strip rebuild
     'caretScrollDelta',   // outline scroll: how far to move so the caret is visible, 0 when it already is
+    'caretViewBand',   // #1883: the visible band, panned on iOS and short of the edit bar
+    'undoHint',   // #1882: the undo route a toast names, the ↺ button on touch
     'nearestPointToClick',   // #1210: which point an empty-canvas click routes the caret to
     'varDistsOf', 'varDistRec', 'attachVarDists', 'usesDistVar',   // #952: the sibling lane that carries it alongside `resolved`
     'diceFaces', 'faceAt', 'varLaneRec', 'varRollFaces',   // G5: a captured roll's faces, read by face(c, n)
