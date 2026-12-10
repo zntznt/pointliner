@@ -3806,7 +3806,7 @@ test('#1490 Escape leaves a cursor you can hear, and Enter gets back into that p
   const st = () => pg.evaluate(() => {
     const a = document.activeElement, cur = document.querySelector('.node-cursor');
     return {
-      onBody: a === document.body,
+      onBody: a === document.body || a === vlist,   // #1824: the rung parks on the tree, still not on a point
       editing: a.classList?.contains('node-content') && a.dataset.editing ? nodeById(a.dataset.id)?.text : null,
       caret: a.classList?.contains('node-content') && a.dataset.editing ? getCaretOffset(a) : null,
       cursorRow: cur ? nodeById(cur.dataset.id)?.text : null,
@@ -3817,7 +3817,7 @@ test('#1490 Escape leaves a cursor you can hear, and Enter gets back into that p
 
   await pg.keyboard.press('Escape'); await pg.waitForTimeout(550);
   const esc = await st();
-  assert.equal(esc.onBody, true, 'blur is still the rung — focus on the point would re-enter the edit');
+  assert.equal(esc.onBody, true, 'blur is still the rung (focus on the tree, #1824): focus on the point would re-enter the edit');
   assert.equal(esc.cursorRow, 'Two', 'but the cursor is PAINTED on the point you left, not nowhere');
   assert.equal(esc.live, 'Two, 2 of 3', 'and said, with its position — there is no focused element to fall back on');
 
@@ -3854,6 +3854,75 @@ test('#1490 Escape leaves a cursor you can hear, and Enter gets back into that p
   assert.equal(await pg2.evaluate(() => document.activeElement === document.body), false,
     'precondition: the builder holds focus, so the row-cursor Enter is out of reach');
   await pg2.close(); await pg.close();
+});
+
+// 42b. #1818 #1822 #1823 #1824: what assistive tech is handed, read from Chromium's own AX tree.
+// Driven because every one of these is a fact about the computed tree (accessible names, roles,
+// focus) that no source pin can see: an aria-label the name computation ignores passes its pin.
+test('#1822 the tree, its pills and the row cursor read as what they are to assistive tech', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    root.children = [mkNode('One'), mkNode('| A | B |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |'), mkNode('Three')];
+    root.children.forEach(n => { n.type = 'ul'; nodeMap.set(n.id, n); parentMap.set(n.id, root); });
+    root.children[1].type = 'base';
+    buildIndex(root, null); markDirty(); render();
+    const c = document.querySelectorAll('.node-content')[0];
+    enterEdit(c, nodeById(c.dataset.id)); c.focus(); activeContentId = c.dataset.id;
+  });
+  await pg.waitForTimeout(350);
+  await pg.keyboard.press('End'); await pg.keyboard.type(' {2d6}', { delay: 30 }); await pg.waitForTimeout(300);
+  await pg.keyboard.press('Escape'); await pg.waitForTimeout(550);
+  const cdp = await pg.context().newCDPSession(pg);
+  const ax = async () => (await cdp.send('Accessibility.getFullAXTree')).nodes
+    .filter(n => !n.ignored).map(n => ({ role: n.role?.value, name: n.name?.value || '' }));
+  const live = () => pg.evaluate(() => (document.getElementById('a11y-live') || {}).textContent || '');
+  const total = () => pg.evaluate(() => document.querySelector('.dice-roll .dice-total')?.textContent);
+
+  // #1822: each row is named by its words alone, no control labels around them.
+  let tree = await ax();
+  const items = tree.filter(n => n.role === 'treeitem').map(n => n.name);
+  assert.equal(items.length, 3, `three rows in the tree (${items})`);
+  assert.equal(items[0], `One 2d6 = ${await total()}`);
+  assert.equal(items[1], 'Base, 2 columns, 2 rows', '#1818: a base is a summary, not its source');
+  assert.equal(items[2], 'Three');
+  // #1823: the pill is a button (its pencil still one too), the editor a named textbox.
+  const pills = tree.filter(n => n.name.startsWith('Dice roll 2d6'));
+  assert.deepEqual(pills.map(n => n.role), ['button'], 'exactly one dice pill, and it is a button');
+  assert.deepEqual(tree.filter(n => n.name === 'Edit dice').map(n => n.role), ['button'], 'the edit door stays reachable');
+  assert.equal(tree.filter(n => n.role === 'textbox' && n.name === 'Point').length, 2, 'two text points, the base is no textbox');
+
+  // #1824: the cursor's focus home is the tree, with the cursor row as its active descendant.
+  const focus = () => pg.evaluate(() => {
+    const ad = vlist.getAttribute('aria-activedescendant'), el = ad && document.getElementById(ad);
+    return { onTree: document.activeElement === vlist, ad: el ? nodeById(el.dataset.id).text.split('\n')[0] : ad,
+             cursorIsAd: !!el && el.classList.contains('node-cursor') };
+  });
+  let f = await focus();
+  assert.equal(f.onTree, true, 'Escape parks focus on the tree, so a screen reader passes the arrows through');
+  assert.match(String(f.ad), /^One /, 'with the row it left as the active descendant');
+  assert.equal(f.cursorIsAd, true, 'the same row the cursor paints');
+  assert.match(await live(), /^One 2d6 = \d+, 1 of 3$/);
+  await pg.keyboard.press('ArrowDown'); await pg.waitForTimeout(300);
+  f = await focus();
+  assert.equal(f.onTree, true, 'the arrows keep focus on the tree');
+  assert.equal(f.ad, '| A | B |', 'and the active descendant follows the cursor');
+  assert.equal(await live(), 'Base, 2 columns, 2 rows, 2 of 3', '#1818: the cursor says the summary too');
+
+  // #1822: the name follows an in-place repaint (a re-roll), not the words the row was built with.
+  const before = await total();
+  for (let i = 0; i < 12 && (await total()) === before; i++)
+    await pg.evaluate(() => { const n = root.children[0]; rerollDice(n, n.dice[0].key); });
+  const after = await total();
+  assert.notEqual(after, before, 'precondition: a re-roll changed the total');
+  assert.equal(await pg.evaluate(() => document.querySelector('.node[data-id="' + root.children[0].id + '"]').getAttribute('aria-label')),
+    `One 2d6 = ${after}`);
+
+  // and Enter from the tree still gets back in (the #1490 way in, now gated on the tree too).
+  await pg.keyboard.press('ArrowDown'); await pg.waitForTimeout(250);
+  await pg.keyboard.press('Enter'); await pg.waitForTimeout(450);
+  assert.equal(await pg.evaluate(() => document.activeElement.dataset?.editing ? nodeById(document.activeElement.dataset.id).text : null),
+    'Three', 'Enter on the tree re-enters the point under the cursor');
+  await pg.close();
 });
 
 // 43. #1244 — an imported bibliography you can CITE. Driven because the claim is about what the two
@@ -4069,10 +4138,10 @@ test('#1496 the row-cursor Enter still works when nothing else handled the key',
   await pg.waitForTimeout(400);
   await pg.keyboard.press('Escape'); await pg.waitForTimeout(550);
   const parked = await pg.evaluate(() => ({
-    onBody: document.activeElement === document.body,
+    onBody: document.activeElement === document.body || document.activeElement === vlist,
     cursor: document.querySelector('.node-cursor') ? nodeById(document.querySelector('.node-cursor').dataset.id).text : null,
   }));
-  assert.equal(parked.onBody, true, 'precondition: the blur rung parks focus on the page body');
+  assert.equal(parked.onBody, true, 'precondition: the blur rung parks focus on the tree (#1824), no field or dialog');
   assert.equal(parked.cursor, 'Two', 'with the row cursor on the point it left');
 
   await pg.keyboard.press('Enter'); await pg.waitForTimeout(500);
@@ -6400,7 +6469,8 @@ test('#1512 an open dialog owns its keys, and the outline still owns its own', {
   await pg.keyboard.press('Escape');            // row-cursor state
   await pg.waitForTimeout(300);
   const cursor0 = await state();
-  assert.match(cursor0.ae, /BODY/, 'precondition: the row cursor really does leave focus on <body>');
+  assert.equal(await pg.evaluate(() => document.activeElement === document.body || document.activeElement === vlist), true,
+    'precondition: the row cursor leaves focus on its home (the tree since #1824), not on a control');
   await pg.keyboard.press('ArrowDown');
   await pg.waitForTimeout(200);
   const moved = await state();
@@ -6809,7 +6879,8 @@ test('#1515 every toolbar strip hands the caret back to the interrupted edit', {
   await pg.keyboard.press('Escape');
   await pg.waitForTimeout(400);
   const rung = await state();
-  assert.equal(rung.tag, 'BODY', 'with no edit to return to, Escape lands on the blur rung');
+  assert.equal(await pg.evaluate(() => document.activeElement === document.body || document.activeElement === vlist), true,
+    'with no edit to return to, Escape lands on the blur rung (the tree, #1824)');
   assert.equal(rung.cursor, '▶Alpha', 'and the row cursor is PAINTED, not merely implied');
   assert.equal(rung.live, 'Alpha, 1 of 3', 'and announced with its position');
   await pg.keyboard.press('ArrowDown');

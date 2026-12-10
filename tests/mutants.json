@@ -610,8 +610,8 @@
       "suite": "unit",
       "why": "the cursor moves with nothing announced, which is the state a screen-reader user cannot distinguish from a dead key",
       "file": "index.html",
-      "find": "  announce(rowCursorSay(displayText(nodeById(id)), i, flatRows.length));",
-      "replace": "  void rowCursorSay(displayText(nodeById(id)), i, flatRows.length);",
+      "find": "  announce(rowCursorSay(rowSpokenName(nodeById(id)), i, flatRows.length));",
+      "replace": "  void rowCursorSay(rowSpokenName(nodeById(id)), i, flatRows.length);",
       "kills": "blur leaves a cursor behind"
     },
     {
@@ -628,9 +628,108 @@
       "suite": "unit",
       "why": "without the <body> gate the row cursor fires Enter under every open dialog, menu and field",
       "file": "index.html",
-      "find": "      && selectedIds.size === 0 && selFocusId != null && document.activeElement === document.body) {",
+      "find": "      && selectedIds.size === 0 && selFocusId != null && isRowCursorHome(document.activeElement, document.body)) {",
       "replace": "      && selectedIds.size === 0 && selFocusId != null) {",
       "kills": "blur leaves a cursor behind"
+    },
+    {
+      "id": "tree-row-named-by-its-controls",
+      "suite": "unit",
+      "why": "unnamed, a treeitem's name is computed from every descendant, so each row reads 'Collapse Point actions' before its text (#1822)",
+      "file": "index.html",
+      "find": "  div.setAttribute('aria-label', rowSpokenName(node));\n",
+      "replace": "",
+      "kills": "#1822 #1823 #1824 wiring"
+    },
+    {
+      "id": "tree-row-named-by-its-controls-browser",
+      "suite": "browser",
+      "why": "the AX tree is the truth: without the label Chromium names the row from its controls (#1822)",
+      "file": "index.html",
+      "find": "  div.setAttribute('aria-label', rowSpokenName(node));\n",
+      "replace": "",
+      "kills": "#1822 the tree"
+    },
+    {
+      "id": "tree-row-name-stale-after-repaint",
+      "suite": "browser",
+      "why": "a re-roll repaints the point in place, so the row would keep reading the total it was built with",
+      "file": "index.html",
+      "find": "  if (isContent) scope.closest('[role=\"treeitem\"]')?.setAttribute('aria-label', rowSpokenName(nodeById(scope.dataset.id)));\n",
+      "replace": "",
+      "kills": "#1822 the tree"
+    },
+    {
+      "id": "pill-stashed-generic",
+      "suite": "unit",
+      "why": "a pill stashed without pillWithRole maps to a generic, whose aria-label ARIA prohibits and screen readers drop (#1823)",
+      "file": "index.html",
+      "find": "stash(pillWithRole(renderDicePill(k, diceRenderList?.find(d => d.key === k)))));",
+      "replace": "stash(renderDicePill(k, diceRenderList?.find(d => d.key === k))));",
+      "kills": "#1822 #1823 #1824 wiring"
+    },
+    {
+      "id": "pill-stashed-generic-browser",
+      "suite": "browser",
+      "why": "the dice pill must reach the AX tree as a button, not a generic (#1823)",
+      "file": "index.html",
+      "find": "stash(pillWithRole(renderDicePill(k, diceRenderList?.find(d => d.key === k)))));",
+      "replace": "stash(renderDicePill(k, diceRenderList?.find(d => d.key === k))));",
+      "kills": "#1822 the tree"
+    },
+    {
+      "id": "dead-pill-offered-as-button",
+      "suite": "unit",
+      "why": "a missing-data pill does nothing, so calling it a button promises an action that never runs",
+      "file": "index.html",
+      "find": "  const role = /^<\\w+[^>]*\\stabindex=\"-1\"/.test(s) ? 'button' : 'img';",
+      "replace": "  const role = 'button';",
+      "kills": "#1823 an activatable pill"
+    },
+    {
+      "id": "base-spoken-as-markdown",
+      "suite": "unit",
+      "why": "a base's text is its table source, so without its branch the cursor reads pipe soup (#1818)",
+      "file": "index.html",
+      "find": "  if (node.type === 'base') {\n    if (node.qbase)",
+      "replace": "  if (false) {\n    if (node.qbase)",
+      "kills": "#1818 a base is spoken"
+    },
+    {
+      "id": "base-spoken-as-markdown-browser",
+      "suite": "browser",
+      "why": "the live region must say the summary, not the source (#1818)",
+      "file": "index.html",
+      "find": "  announce(rowCursorSay(rowSpokenName(nodeById(id)), i, flatRows.length));",
+      "replace": "  announce(rowCursorSay(displayText(nodeById(id)), i, flatRows.length));",
+      "kills": "#1822 the tree"
+    },
+    {
+      "id": "row-cursor-home-is-body-only",
+      "suite": "unit",
+      "why": "with the tree left out of the home test, parking focus there strands Enter and the zoomed Escape (#1824)",
+      "file": "index.html",
+      "find": "  return !a || a === body || a.id === 'vlist';",
+      "replace": "  return !a || a === body;",
+      "kills": "#1824 the row cursor is home"
+    },
+    {
+      "id": "row-cursor-leaves-focus-on-body",
+      "suite": "browser",
+      "why": "focus on <body> puts NVDA and JAWS in browse mode, which swallows the arrows before the app sees them (#1824)",
+      "file": "index.html",
+      "find": "  if (vlist && isRowCursorHome(document.activeElement, document.body)) vlist.focus({ preventScroll: true });\n",
+      "replace": "",
+      "kills": "#1822 the tree"
+    },
+    {
+      "id": "tree-has-no-active-descendant",
+      "suite": "browser",
+      "why": "focus on the tree with no active descendant names no row at all (#1824)",
+      "file": "index.html",
+      "find": "  if (active) vlist.setAttribute('aria-activedescendant', active); else vlist.removeAttribute('aria-activedescendant');",
+      "replace": "  vlist.removeAttribute('aria-activedescendant');",
+      "kills": "#1822 the tree"
     },
     {
       "id": "arrows-bypass-the-one-writer",
@@ -1324,7 +1423,7 @@
       "suite": "unit",
       "why": "type is the wrong predicate: one Tab apart in one dialog, its INPUT was inert and the BUTTON beside it cut the document",
       "file": "index.html",
-      "find": "    const a = document.activeElement;\n    if (!a || a === document.body) return true;              // the row-cursor state\n    // An interactive grid (a base, a Table view, a calendar) is an island INSIDE #outline: its cells\n    // own their arrows and Backspace, so the row cursor must not move or select behind them. (#1793)\n    if (a.closest('[role=grid]')) return false;\n    return !!a.closest('#outline, #node-sel-bar');           // the outline and its own selection chrome",
+      "find": "    const a = document.activeElement;\n    if (isRowCursorHome(a, document.body)) return true;      // the row-cursor state (#1824: #vlist or <body>)\n    // An interactive grid (a base, a Table view, a calendar) is an island INSIDE #outline: its cells\n    // own their arrows and Backspace, so the row cursor must not move or select behind them. (#1793)\n    if (a.closest('[role=grid]')) return false;\n    return !!a.closest('#outline, #node-sel-bar');           // the outline and its own selection chrome",
       "replace": "    const a = document.activeElement;\n    return !(a && a.tagName === 'INPUT');",
       "kills": "the outline acts on arrows and Delete only when it owns the keyboard"
     },
