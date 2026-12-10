@@ -199,6 +199,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `rowPropVars` — The row's own properties as formula variables (#1656), so `cost: gal * ppg`
 - `childPropNumber`
 - `aggHasSkippedValues` — #809: does an aggregated property in `expr` skip a child's NON-EMPTY, non-numeric value?
+- `foldAggCase` — #1863: the rollup words (reducer names and scope keywords) lowercased, outside "quoted queries".
 - `isAuditableAgg` — The "explain this number" audit behind a child-rollup pill (#1284).
 - `auditAgg`
 - `hiddenBelowScope` — #1284: the value a scope-excluded point is HIDING, as { count, sum } or null. Walks the point's
@@ -494,6 +495,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `globalRuleMap`
 - `renderVarMap` — Positional (per-node) variable map for the node currently rendering — the variables
 - `renderPosVarMap`
+- `withRenderContext` — #1832: the ONE place the per-point render globals are set and put back. Every route that paints a
 - `_varsCacheVer`
 - `_varCycles`
 - `_varShadowedKeys`
@@ -660,6 +662,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `hintDwell` — #655: how long a hint stays up, by message length. Floor 1400ms (a short "Saved" confirmation),
 - `flashError` — Error toast: same #flash-hint element as flashHint, but red-tinted and longer-lived so a
 - `TOUCH_HINT_KEY` — One-time touch onboarding (D4): on touch there's no hover, so the bullet's press-hold
+- `touchHintDue` — #1880: due only on touch, only once, and only with no dialog over the outline. Under the first-run
 - `maybeShowTouchHint`
 - `ptsLabel` — Confirmation-toast helpers (P4-3, UXP-12): every structural/destructive action
 - `countPoints`
@@ -724,10 +727,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `COL_W_STEP` — LEAN FLOOR phase 3: the keyed column-resize step — the keyboard twin of the fine resize DRAG (the
 - `stepColW`
 - `mtHost`
-- `mtInlineSetup` — Pre-set the render globals for a base node so every subsequent mtInlineRaw() call skips
-- `mtInlineTeardown`
-- `mtInlineRaw` — Render one cell's raw text through mdInline, assuming mtInlineSetup() was called
-- `mtInline` — Standalone cell render — sets up & tears down globals (the pre-batch form).
+- `mtInlineRaw` — Render one cell's raw text through mdInline, inside mtInline's render context.
+- `mtInline` — One cell render. #1832: through withRenderContext, so a cell puts back the scope of any render it
 - `mtSelectCellContents` — Select a cell's whole contents (type-to-overwrite) and remember the cell so the
 - `mtSpliceCell` — Replace the [start,end) span of one cell's raw text, then repaint that cell.
 - `mtMoveItem`
@@ -1801,9 +1802,11 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `DAY_MS` — evalMath's lookup tables are hoisted to module scope so they're allocated once
 - `MATH_CONSTS` — All lookup tables are null-proto: ident() probes them with `in`, and on a plain
 - `ymdIntrinsic` — #544 date helpers: INTRINSIC (arithmetic-safe) y/m/d ↔ epoch and days-in-month, for the active
+- `utcMs` — #1867: Date.UTC with the year read as written. Date.UTC maps years 0-99 to 1900-1999 (eom of
 - `ymdToEpoch`
 - `daysInMonthOf`
 - `roundHalfAway` — #1741: a spreadsheet's ROUND (half away from zero), not Math.round's half toward +Infinity.
+- `snap15` — #1868: x snapped to 15 s.f. before a half-way test. 0.15 / 0.1 is 1.4999999999999998 and 2.675 * 100
 - `FN1`
 - `intGcd` — #544: integer GCD (Euclid), inputs rounded + made positive. gcd(n,0)=|n|, gcd(0,0)=0. Shared by
 - `FN2`
@@ -2079,7 +2082,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `mergeUpInto` — UXP-68: Backspace at offset 0 of a non-empty point merges it UP into the previous
 - `caretOffsetIfEditing` — A structural op on the point being edited preserves the caret (#814): focusNode alone
 - `canShiftPoint` — Can point `id` move sideways (#1589)? right = indent (needs a previous sibling), left = outdent
-- `indentNode`
+- `indentNode` — #1881: refocus=false is the display-mode swipe: focusing would enter edit and raise the soft keyboard.
 - `outdentNode`
 - `deleteNode`
 - `duplicateNode` — Duplicate a point and its whole subtree, inserting the copy as the next sibling. Fresh
@@ -2129,6 +2132,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 ## dirty
 
 - `resetDocCaches` — Invalidate every registered document cache. This bump is the single invalidation point shared
+- `_seenToday`
+- `syncDayRollover` — #1866: a new day is an invalidation with no edit. evalMath reads `today` per call, but collectVars,
 - `diskTargetOpen` — UXP-103: the persistence signals must all mean the SAME thing — "unsaved to a named disk
 - `unsavedToDisk`
 - `updateDirtyDot`

@@ -24,11 +24,16 @@
     {"id": "1834-point-drop-unreported", "suite": "browser", "why": "#1834: a malformed sidecar was dropped at load with no message", "file": "index.html", "find": "    const drop = attr => report.dropped.push({ attr, point: true });", "replace": "    const drop = attr => {};", "kills": "#1834 #1842 a malformed sidecar"},
     {"id": "1842-xattrs-not-kept", "suite": "browser", "why": "#1842: a newer build's attribute was dropped on load and absent from the next save", "file": "index.html", "find": "    if (xattrs) n.xattrs = xattrs;", "replace": "", "kills": "#1834 #1842 a malformed sidecar"},
     {"id": "1842-xattrs-not-written", "suite": "unit", "why": "#1842: kept attributes never reached the save", "file": "index.html", "find": "    if (n.xattrs) for (const k in n.xattrs) if (OPML_EXTRA_NAME.test(k) && !attrs.includes(` ${k}=\"`)) attrs += ` ${k}=\"${ex(String(n.xattrs[k]))}\"`;\n", "replace": "", "kills": "#1842 toOpml writes a newer build"},
+    {"id": "1832-render-context-always-doc-map", "suite": "unit", "why": "#1832: a base cell inside a row render must put back the row's scope, not reset it to the document map", "file": "index.html", "find": "    if (outside) renderVarMap = globalVarMap;", "replace": "    renderVarMap = globalVarMap;", "kills": "#1832 render context: a base cell inside a render puts back every global it set"},
+    {"id": "1832-render-context-hand-copy", "suite": "unit", "why": "#1832: a site that sets a render global by hand again, as rerollInEdit did, must turn the census red", "file": "index.html", "find": "  doReroll();\n  content.innerHTML = withRenderContext(", "replace": "  doReroll();\n  renderVarMap = varMapAt(node);\n  content.innerHTML = withRenderContext(", "kills": "#1832 census: only withRenderContext assigns the per-point render globals"},
     {"id": "1814-attempt-kind-promoted-anyway", "suite": "unit", "why": "#1814: an attempt kind that promotion skips is the old split walk again; {shuffle 0: a | b} is cued as staying text and then frozen into a pill", "file": "index.html", "find": "  { id: 'deckAttempt', attempt: true,\n", "replace": "  { id: 'deckAttempt', attempt: true, promote: () => undefined,\n", "kills": "#1814 census"},
     {"id": "1814-reason-ignores-the-claiming-kind", "suite": "unit", "why": "#1814: the reason must come from the kind classify chose; without it every attempt reads the generic sentence", "file": "index.html", "find": "  return (hit && hit.kind.reason && hit.kind.reason(hit.p, body, env))\n", "replace": "  return (false && hit)\n", "kills": "#1814 census"},
     {"id": "1814-kind-without-a-census-row", "suite": "unit", "why": "#1814: the census ratchet; a kind added to BRACE_KINDS with no row would skip every cross-walk check", "file": "index.html", "find": "const BRACE_KINDS = [\n", "replace": "const BRACE_KINDS = [\n  { id: 'ghost', sniff: () => null },\n", "kills": "#1814 census"},
     {"id": "1814-field-claims-a-base-variable", "suite": "unit", "why": "#1814: an unresolved field reference must step aside, or {Orc.Name.s} (the variable of a base named Orc) is called prose by the cue while promotion makes it a pill", "file": "index.html", "find": "    classify: (fmp, body, env) => braceRefResolves(fmp.base, fmp.field, env) ? 'artifact' : undefined,", "replace": "    classify: (fmp, body, env) => braceRefResolves(fmp.base, fmp.field, env) ? 'artifact' : 'literal',", "kills": "#1814 census"},
     {"id": "1798-nested-glue-template-raw", "suite": "unit", "why": "#1798: the census's value half is a negative check (not a marker, not the raw body); without the glue-template arm {a|b}{c|d} nested echoes its source and the census must see it", "file": "index.html", "find": "    resolve: (t, body, ctx) => t.bodies.every(b => classifyBraceBody(b, ctx.rules, ctx.vars) === 'artifact')\n      ? expandTemplate(body, ctx) : `{${body}?}`,\n", "replace": "", "kills": "#1798 census"},
+    {"id": "1866-day-poll-unhooked", "suite": "unit", "why": "#1866: the 30s poll stops asking whether the day changed, so an idle open tab keeps yesterday's caches", "file": "index.html", "find": "setInterval(() => { syncDayRollover(); checkExternalChange(); }, 30000);", "replace": "setInterval(() => { checkExternalChange(); }, 30000);", "kills": "#1866 a new day"},
+    {"id": "1863-sibling-unfolded", "suite": "unit", "why": "#1863: one rollup reader matches the lowercase shapes without folding, so SUM( disagrees with sum( there", "file": "index.html", "find": "  const s = foldAggCase(expr);\n  if (!/\\b(?:count|sum|avg|min|max)\\s*\\(\\s*\"/.test(s)) return false;", "replace": "  const s = String(expr);\n  if (!/\\b(?:count|sum|avg|min|max)\\s*\\(\\s*\"/.test(s)) return false;", "kills": "#1863 rollups read case-blind"},
+    {"id": "1867-month-grid-date-utc", "suite": "unit", "why": "#1867: a date sibling goes back to Date.UTC, which maps years 0-99 to the 1900s; only the census sees the month grid", "file": "index.html", "find": "const first = Math.floor(utcMs(d.getUTCFullYear(), d.getUTCMonth(), 1) / 86400000);", "replace": "const first = Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 86400000);", "kills": "#1867 date math reads years"},
     {
       "id": "cross-doc-paste-drops-footnotes",
       "suite": "unit",
@@ -81,8 +86,8 @@
       "suite": "unit",
       "why": "ordinary rows skip unused scoped preparation while preserving the global variable snapshot",
       "file": "index.html",
-      "find": "globalRuleMap     = needsScope ? collectRules() : null;",
-      "replace": "globalRuleMap     = collectRules();",
+      "find": "      rules:   needsScope ? collectRules() : null,",
+      "replace": "      rules:   collectRules(),",
       "kills": "lazy render context: row setup gates"
     },
     {
@@ -90,8 +95,8 @@
       "suite": "unit",
       "why": "ordinary rows skip unused scoped preparation while preserving the global variable snapshot",
       "file": "index.html",
-      "find": "renderVarMap      = needsScope ? varMapAt(node) : globalVarMap;",
-      "replace": "renderVarMap      = varMapAt(node);",
+      "find": "      vars:    needsScope ? varMapAt(node) : docVars,",
+      "replace": "      vars:    varMapAt(node),",
       "kills": "lazy render context: row setup gates"
     },
     {
@@ -99,8 +104,8 @@
       "suite": "unit",
       "why": "ordinary rows skip unused scoped preparation while preserving the global variable snapshot",
       "file": "index.html",
-      "find": "renderPosVarMap   = needsScope ? renderPosVarMaps(node) : null;",
-      "replace": "renderPosVarMap   = renderPosVarMaps(node);",
+      "find": "      posVars: needsScope ? renderPosVarMaps(node) : null,",
+      "replace": "      posVars: renderPosVarMaps(node),",
       "kills": "lazy render context: row setup gates"
     },
     {
@@ -108,8 +113,8 @@
       "suite": "unit",
       "why": "ordinary rows skip unused scoped preparation while preserving the global variable snapshot",
       "file": "index.html",
-      "find": "const needsScope = needsScopedRenderContext(node.text);\n    globalVarMap      = collectVars();",
-      "replace": "const needsScope = needsScopedRenderContext(node.text);\n    globalVarMap      = {};",
+      "find": "const needsScope = needsScopedRenderContext(node.text);\n    const docVars = collectVars();",
+      "replace": "const needsScope = needsScopedRenderContext(node.text);\n    const docVars = {};",
       "kills": "lazy render context: row setup gates"
     },
     {
@@ -4088,6 +4093,42 @@
       "kills": "#1589 canShiftPoint"
     },
     {
+      "id": "touch-hint-ignores-dialog",
+      "suite": "unit",
+      "why": "#1880: the touch tip stops waiting for the Welcome chooser and burns its once-only key under it",
+      "file": "index.html",
+      "find": "return !!isTouch && !seen && !dialogOpen; }",
+      "replace": "return !!isTouch && !seen; }",
+      "kills": "#1880 touchHintDue"
+    },
+    {
+      "id": "touch-hint-never-retried",
+      "suite": "browser",
+      "why": "#1880: a tip deferred by the Welcome chooser is never retried when it closes, so a phone user never sees it",
+      "file": "index.html",
+      "find": "  setTimeout(maybeShowTouchHint, 900);   // #1880: a touch tip deferred by this dialog lands now, over the outline\n",
+      "replace": "",
+      "kills": "#1880 the touch tip waits for the Welcome chooser"
+    },
+    {
+      "id": "swipe-refocuses",
+      "suite": "browser",
+      "why": "#1881: a display-mode swipe enters edit again and raises the soft keyboard",
+      "file": "index.html",
+      "find": "if (goIndent) indentNode(node.id, false); else outdentNode(node.id, false);",
+      "replace": "if (goIndent) indentNode(node.id); else outdentNode(node.id);",
+      "kills": "#1881 a swipe or long-press move"
+    },
+    {
+      "id": "bpop-move-refocuses-on-touch",
+      "suite": "browser",
+      "why": "#1881: the long-press bullet menu Move down enters edit on touch again (the sibling door)",
+      "file": "index.html",
+      "find": "moveNode(nodeId, 1, !IS_TOUCH); hideBpop();",
+      "replace": "moveNode(nodeId, 1); hideBpop();",
+      "kills": "#1881 a swipe or long-press move"
+    },
+    {
       "id": "palette-phantom-token",
       "suite": "unit",
       "why": "#1590: .web-img-blocked reads a --bg-2 that no palette home declares again, so it silently means its fallback forever",
@@ -4227,7 +4268,7 @@
     {"id": "tv2-keyboard-drops-focus", "suite": "browser", "why": "after an Enter the rebuild replaces the header; without the refocus focus falls to <body> and the cycle cannot be pressed through", "file": "index.html", "find": "if (refocus) mtHost(node.id)", "replace": "if (false) mtHost(node.id)", "kills": "table view slice 2: a header press and Enter cycle the sort"},
     {"id": "untrusted-arrattr-keyless", "suite": "unit", "why": "a shared file's [null] or keyless sidecar record must be dropped at parse; the collectors and pill renderers read .key off every entry", "file": "index.html", "find": "const kept = Array.isArray(v) ? v.filter(r => r && typeof r === 'object' && typeof r.key === 'string') : [];", "replace": "const kept = Array.isArray(v) ? v : [];", "kills": "untrusted file: arrAttr keeps only object records"},
     {"id": "untrusted-fresh-id-raw", "suite": "unit", "why": "an _id with a quote breaks the 74 raw [data-id=\"...\"] selectors; it must be reassigned at parse", "file": "index.html", "find": "let id = raw && !/[\"\\\\\\x00-\\x1f]/.test(raw) ? raw : uid();", "replace": "let id = raw || uid();", "kills": "untrusted file: arrAttr keeps only object records"},
-    {"id": "untrusted-row-boundary-rethrows", "suite": "unit", "why": "the per-row boundary must swallow a throwing pill renderer, or one bad record aborts render(), gets autosaved and bricks every boot", "file": "index.html", "find": "    html = escHtml(node.text);\n  }\n  diceRenderList", "replace": "    throw e;\n  }\n  diceRenderList", "kills": "untrusted file: a throwing pill renderer costs one row"},
+    {"id": "untrusted-row-boundary-rethrows", "suite": "unit", "why": "the per-row boundary must swallow a throwing pill renderer, or one bad record aborts render(), gets autosaved and bricks every boot", "file": "index.html", "find": "    html = escHtml(node.text);\n  }\n  // #1832", "replace": "    throw e;\n  }\n  // #1832", "kills": "untrusted file: a throwing pill renderer costs one row"},
     {"id": "untrusted-mdinline-brace-cap", "suite": "unit", "why": "without the depth cap a 5000-deep brace line costs O(n^2) in mdInline's nested pass (20 s+)", "file": "index.html", "find": "if (/\\{[^{}]*\\{/.test(s) && !braceDepthExceeds(s)) {", "replace": "if (/\\{[^{}]*\\{/.test(s)) {", "kills": "untrusted file: a 5000-deep brace line"},
     {"id": "untrusted-promote-brace-cap", "suite": "unit", "why": "without the depth cap a 5000-deep brace point costs O(n^2) in load-time promotion (20 s+)", "file": "index.html", "find": "if (text.indexOf('{') < 0 || braceDepthExceeds(text)) return false;", "replace": "if (text.indexOf('{') < 0) return false;", "kills": "untrusted file: a 5000-deep brace line"},
     {"id": "doc-swap-open-input-no-restore-point", "suite": "unit", "why": "the <input type=file> Open branch swapping through bare adoptDoc, which left a browser-only document unreachable", "file": "index.html", "find": "try { await adoptDocWithRestorePoint(fromOpml(await file.text()), { fileName: file.name }); }", "replace": "try { adoptDoc(fromOpml(await file.text()), { fileName: file.name }); }", "kills": "File > Open leaves the outgoing document a restore point on both branches"},
@@ -4352,6 +4393,11 @@
     {"id": "1797-bare-list-no-door", "suite": "unit", "why": "#1797: a list of label-number lines must earn the + Total door", "file": "index.html", "find": "  const bare = bareNumberRows(node.children);", "replace": "  const bare = null;", "kills": "#1797 bareNumberRows / totalBareRows"},
     {"id": "1797-total-ignores-empty-sum", "suite": "browser", "why": "#1797: the door adopts the column an empty sum already asks for, instead of a second pill", "file": "index.html", "find": "value: bareTotalKey(node), required: true", "replace": "value: 'amount', required: true", "kills": "#1797 a list of label-number lines earns a + Total"},
     {"id": "1794-blue-accent-text", "suite": "unit", "why": "#1794: a preset that fails 4.5:1 as pill text must turn the palette guard red", "file": "index.html", "find": "light: '#336396', dark: '#5ba3e8'", "replace": "light: '#4a90d9', dark: '#5ba3e8'", "kills": "#1794: every accent preset reads at 4.5:1 as text"},
+    {"id": "1817-muted-light-string-back", "suite": "unit", "why": "#1817: the applyTheme light string drifting back to the old muted must turn the pill-tint guard red, not only the CSS home", "file": "index.html", "find": ":root{color-scheme:light;--bg:#f7f4ed;--fg:#1f1d1a;--muted:#625d54;", "replace": ":root{color-scheme:light;--bg:#f7f4ed;--fg:#1f1d1a;--muted:#6b665c;", "kills": "#1817: --muted reads at 4.5:1"},
+    {"id": "1820-selection-forced-colors-dropped", "suite": "unit", "why": "#1820: without the forced-colors block a selection is invisible in High Contrast", "file": "index.html", "find": "@media(forced-colors:active){.node-selected>.node-row{background:Highlight;color:HighlightText}}/* #1820: forced colors drops the tint and the bar */\n", "replace": "", "kills": "#1820: the row cursor and the selection carry"},
+    {"id": "1820-selection-forced-colors-dropped-browser", "suite": "browser", "why": "#1820: the driven check must see a selected row paint like an unselected one under forced colors", "file": "index.html", "find": "@media(forced-colors:active){.node-selected>.node-row{background:Highlight;color:HighlightText}}/* #1820: forced colors drops the tint and the bar */\n", "replace": "", "kills": "#1820 the row cursor clears 3:1"},
+    {"id": "1819-ghost-row-outline-none", "suite": "unit", "why": "#1819: the add-row door suppressing its outline again must fail the focus census", "file": "index.html", "find": ".ghost-row:hover,.ghost-row:focus-visible{background:color-mix(in srgb,var(--acc) 8%,transparent);color:var(--fg);outline:2px solid transparent}", "replace": ".ghost-row:hover,.ghost-row:focus-visible{background:color-mix(in srgb,var(--acc) 8%,transparent);color:var(--fg);outline:none}", "kills": "#1819: no :focus-visible rule suppresses"},
+    {"id": "1819-tpl-pick-outline-none-browser", "suite": "browser", "why": "#1819: the starter gallery losing its forced-colors outline must fail the driven check", "file": "index.html", "find": ".tpl-pick:hover,.tpl-pick:focus-visible{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 8%,transparent);outline:2px solid transparent}", "replace": ".tpl-pick:hover,.tpl-pick:focus-visible{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 8%,transparent);outline:none}", "kills": "#1819 focus stays visible under forced colors"},
     {"id": "1778-qbase-readers-browser", "suite": "browser", "why": "#1778: the driven check reads the heading total after a commit; dropping the reader sweep must fail it", "file": "index.html", "find": "  repaintComputedDependents(src.id);\n", "replace": "", "kills": "#1778 a table view cell commit repaints"},
     {"id": "1778-qbase-caption-browser", "suite": "browser", "why": "#1778: the caption must say the new total; skipping the in-place caption write must fail the driven check", "file": "index.html", "find": "    ex.textContent = now;\n", "replace": "", "kills": "#1778 a table view cell commit repaints"},
     {"id": "1778-varbase-readers-browser", "suite": "browser", "why": "#1778 sibling: an authored projecting base's reader must update while focus stays in the grid", "file": "index.html", "find": "{ repaintComputedDependents(node.id); scheduleVarBaseRender(host); }", "replace": "scheduleVarBaseRender(host);", "kills": "#1778 a table view cell commit repaints"},
