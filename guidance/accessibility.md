@@ -292,6 +292,20 @@ free), computed cells are `aria-readonly`, and pills carry `tabindex="-1"` +
 Enter/Space activation via the same bubbling-`mousedown` dispatch the pencils
 use. Details in `ux-remediation.md` § UXP-19.
 
+**What the AX tree actually received, fixed 2026-12 (#1818, #1822, #1823, #1824).** Read
+back from Chromium's computed tree, the pass above had four gaps. A treeitem had no name of
+its own, so it was named from every descendant ("Collapse Point actions ..."): it now carries
+`aria-label` from `rowSpokenName`, refreshed on every in-place repaint. A pill was a `<span
+aria-label>` with no role, a generic whose name ARIA prohibits: `pillWithRole` makes every
+dispatched pill `role="button"` (a missing-data pill, which does nothing, `role="img"`), and
+the point, zoom-title and note editors are named `role="textbox" aria-multiline="true"`. A base
+was spoken as its Markdown source: `rowSpokenName` says "Base, 3 columns, 2 rows". And the row
+cursor left focus on `<body>`, where NVDA and JAWS browse mode take the arrows before the app
+sees them: `moveRowCursor` now parks focus on `#vlist` (`tabindex="-1"`, never a Tab stop) with
+the cursor row as its `aria-activedescendant`, and every gate that meant "the row-cursor state"
+asks `isRowCursorHome`. The browse-mode claim is traced, not heard: a manual NVDA/JAWS pass is
+still owed. Driven in `tests/browser.mjs` ("#1822 the tree, its pills and the row cursor").
+
 ---
 
 ## Guardrail 5 has a CI guard now, and it is a proxy (UXP-249)
