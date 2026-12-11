@@ -4845,6 +4845,30 @@ test('#514 the tag and emoji pickers are one factory: each wired once, apply goe
   const apply = between(fnBody(_src, 'makeSigilPicker'), 'p.apply = ', "menu.addEventListener('mousedown'");
   assert.ok(apply.includes('node.text = spliceSigil(editableText(content), at, prefix, inserted)'), 'apply must splice via the pure core');
 });
+test('#1912 pointerMoved: a hover counts only when the pointer is somewhere new', () => {
+  assert.equal(c.pointerMoved(null, 3, 4), true, 'no known place yet: a real arrival');
+  assert.equal(c.pointerMoved({ x: 3, y: 4 }, 3, 4), false, 'zero distance: the replay Chromium sends after a re-render');
+  assert.equal(c.pointerMoved({ x: 3, y: 4 }, 3, 5), true);
+  assert.equal(c.pointerMoved({ x: 3, y: 4 }, 2, 4), true);
+});
+test('#1912 census: every mouseenter that moves a menu highlight is gated on realHover', () => {
+  // The handler body, brace-matched: `=> { ... }` or a one-line `=> expr`.
+  const handlers = [..._src.matchAll(/addEventListener\('mouseenter', (?:\(\w*\)|\w+) => /g)].map(m => {
+    let i = m.index + m[0].length;
+    if (_src[i] !== '{') return _src.slice(i, _src.indexOf('\n', i));
+    for (let d = 0, j = i; j < _src.length; j++) {
+      if (_src[j] === '{') d++;
+      else if (_src[j] === '}' && --d === 0) return _src.slice(i, j + 1);
+    }
+    throw new Error('unbalanced mouseenter handler');
+  });
+  const selecting = nonEmpty(handlers.filter(h => /activeIdx\s*=|onHover\(|sizePickerState\.\w+\s*=/.test(h)), 'selection-moving mouseenter handlers');
+  // tree rows, slash, size picker, three link rows, brace, sigil (tag + emoji): add a member, gate it
+  assert.equal(selecting.length, 8, 'the family is eight handlers; a new one must join the gate');
+  for (const h of selecting) assert.match(h, /realHover\(e\)/, 'a menu hover must ignore a pointer that did not move: ' + h.slice(0, 80));
+  assert.match(_src, /document\.addEventListener\('mousemove', notePointer, true\);/, 'the tracker hears every move, in capture');
+  assert.match(_src, /const realHover = notePointer;/, 'the hover notes its own place: its re-render detaches the next mousemove target');
+});
 test('picker exclusion + lifecycle wiring pinned in source (one caret menu at a time; caret moves close them)', () => {
   // Tag yields to an open brace menu; emoji yields to both (priority = trigger-chain order).
   const tag = fnBody(_src, 'checkTagTrigger');

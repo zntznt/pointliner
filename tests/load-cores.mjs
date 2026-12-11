@@ -178,6 +178,7 @@ export function loadCores() {
     'deepCloneNodeNewIds', '_cloneNodeNewIds', 'remapClonedLinks', 'uid',   // clone + internal-link remap
     'distReadout', 'sampleGenerator', 'distChanceAtLeast', 'distChanceAtMost', 'pickOneHit',   // distribution peek
     'tapFloorCandidates',   // UXP-249: the static tap-floor guard
+    'pointerMoved',         // #1912: a menu hover counts only when the pointer really moved
     'canShiftPoint',        // #1589: can a point indent/outdent (swipe cue + Tab share it)
     'touchHintDue',         // #1880: the one-time touch tip waits for no dialog over the outline
     'scrollCueClasses',     // UXP-259: which edge fades a .scroll-strip shows

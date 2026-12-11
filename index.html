@@ -18069,6 +18069,16 @@ function refileNodeTo(moveId, targetId) {
 // search box, click picks, the twist (chevron) toggles expand. `h` = handlers:
 //   { activeIdx, filtering, emptyText?, onHover(i), onToggle(i), onPick(i) }
 const TP_INDENT = 15; // px per depth level (modal-narrow; the main outline uses IND)
+// #1912: a menu re-rendered by the arrow keys rebuilds its rows under a resting pointer, and
+// Chromium replays a mousemove at that same point, so the new row under it gets mouseenter and
+// steals the keyboard highlight. A hover counts only when the pointer is somewhere new.
+function pointerMoved(prev, x, y) { return !prev || prev.x !== x || prev.y !== y; }
+let lastPointer = null;   // the pointer's last known place; mouseenter fires before the mousemove
+const notePointer = e => { const moved = pointerMoved(lastPointer, e.clientX, e.clientY); lastPointer = { x: e.clientX, y: e.clientY }; return moved; };
+document.addEventListener('mousemove', notePointer, true);
+// The hover also notes the place: its handler re-renders, which detaches the row the following
+// mousemove targets, so that move never reaches the document listener.
+const realHover = notePointer;
 function renderTreeRows(listEl, rows, h) {
   listEl.innerHTML = '';
   if (!rows.length) {
@@ -18117,7 +18127,7 @@ function renderTreeRows(listEl, rows, h) {
       row.appendChild(badge);
     }
 
-    row.addEventListener('mouseenter', () => h.onHover(i));
+    row.addEventListener('mouseenter', e => { if (realHover(e)) h.onHover(i); });
     row.addEventListener('mousedown', e => { e.preventDefault(); h.onHover(i); });
     row.addEventListener('click', () => h.onPick(i));
     listEl.appendChild(row);
@@ -25434,7 +25444,8 @@ function renderSlashMenu() {
     }
     const item = mkCmdItem({ fa:cmd.fa, fb:cmd.icon }, cmd.label, cmd.desc,
       () => { slashState.activeIdx = i; slashApply(); }, i === slashState.activeIdx);
-    item.addEventListener('mouseenter', () => {
+    item.addEventListener('mouseenter', e => {
+      if (!realHover(e)) return;
       slashState.activeIdx = i;
       items.forEach((it, j) => {
         it.classList.toggle('hi', j === i);
@@ -25896,7 +25907,7 @@ function renderSizePicker() {
   for (let r = 0; r < SIZE_PICKER_MAX; r++) for (let c = 0; c < SIZE_PICKER_MAX; c++) {
     const cell = document.createElement('div');
     cell.className = 'sp-cell' + (r < rows && c < cols ? ' on' : '');
-    cell.addEventListener('mouseenter', () => { sizePickerState.rows = r + 1; sizePickerState.cols = c + 1; renderSizePicker(); });
+    cell.addEventListener('mouseenter', e => { if (!realHover(e)) return; sizePickerState.rows = r + 1; sizePickerState.cols = c + 1; renderSizePicker(); });
     cell.addEventListener('mousedown', e => { e.preventDefault(); sizePickerState.rows = r + 1; sizePickerState.cols = c + 1; sizePickerConfirm(); });
     grid.appendChild(cell);
   }
@@ -34669,7 +34680,7 @@ function renderLinkMenu() {
     item.setAttribute('role', 'option');
     item.id = 'lp-opt-' + i;
     item.setAttribute('aria-selected', String(i === lpState.activeIdx));
-    item.addEventListener('mouseenter', () => { lpState.activeIdx = i; renderLinkMenu(); });
+    item.addEventListener('mouseenter', e => { if (!realHover(e)) return; lpState.activeIdx = i; renderLinkMenu(); });
     // #945: Shift+click embeds (mirror) instead of title-referencing — the pointer twin of Shift+Enter.
     item.addEventListener('mousedown', e => { e.preventDefault(); lpState.activeIdx = i; lpApply(e.shiftKey); });
     lpMenu.appendChild(item);
@@ -34684,7 +34695,7 @@ function renderLinkMenu() {
     item.setAttribute('role', 'option');
     item.id = 'lp-opt-' + ci;
     item.setAttribute('aria-selected', String(ci === lpState.activeIdx));
-    item.addEventListener('mouseenter', () => { lpState.activeIdx = ci; renderLinkMenu(); });
+    item.addEventListener('mouseenter', e => { if (!realHover(e)) return; lpState.activeIdx = ci; renderLinkMenu(); });
     item.addEventListener('mousedown', e => { e.preventDefault(); lpState.activeIdx = ci; lpApply(); });
     lpMenu.appendChild(item);
   }
@@ -34699,7 +34710,7 @@ function renderLinkMenu() {
     item.id = 'lp-opt-' + ni;
     item.setAttribute('aria-selected', String(ni === lpState.activeIdx));
     item.setAttribute('aria-label', `Create a new document "${lpState.createNote.title}" and link to it`);
-    item.addEventListener('mouseenter', () => { lpState.activeIdx = ni; renderLinkMenu(); });
+    item.addEventListener('mouseenter', e => { if (!realHover(e)) return; lpState.activeIdx = ni; renderLinkMenu(); });
     item.addEventListener('mousedown', e => { e.preventDefault(); lpState.activeIdx = ni; lpApply(); });
     lpMenu.appendChild(item);
   }
@@ -35113,7 +35124,7 @@ function renderBraceMenu() {
       d.className = 'bm-desc'; d.textContent = item.desc;
       el.appendChild(d);
     }
-    el.addEventListener('mouseenter', () => { braceState.activeIdx = i; renderBraceMenu(); });
+    el.addEventListener('mouseenter', e => { if (!realHover(e)) return; braceState.activeIdx = i; renderBraceMenu(); });
     el.addEventListener('mousedown', e => { e.preventDefault(); braceState.activeIdx = i; braceApply(); });
     braceMenu.appendChild(el);
   });
@@ -35273,7 +35284,7 @@ function makeSigilPicker({ menu, optPrefix, cells, insert }) {
         cell.textContent = text;
         el.appendChild(cell);
       });
-      el.addEventListener('mouseenter', () => { p.state.activeIdx = i; p.render(); });
+      el.addEventListener('mouseenter', e => { if (!realHover(e)) return; p.state.activeIdx = i; p.render(); });
       el.addEventListener('mousedown', e => { e.preventDefault(); p.state.activeIdx = i; p.apply(); });
       menu.appendChild(el);
     });

@@ -815,7 +815,7 @@ test('#514 the # and : pickers apply by mouse and keyboard, land the caret after
   assert.equal(r.desc, 'tm-opt-0'); assert.equal(r.controls, 'tag-menu');
   // a raw pointer, not locator.click: mouseenter re-renders the rows, which detaches a held handle
   const box = await pg.locator('#tag-menu .bm-item').boundingBox();
-  let ptr = { x: box.x + box.width / 2, y: box.y + box.height / 2 };   // where the pointer rests
+  const ptr = { x: box.x + box.width / 2, y: box.y + box.height / 2 };   // where the pointer rests
   await pg.mouse.click(ptr.x, ptr.y);
   await pg.waitForTimeout(200);
   r = await probe();
@@ -823,12 +823,9 @@ test('#514 the # and : pickers apply by mouse and keyboard, land the caret after
   assert.ok(r.inPoint && !r.tagOn, 'menu closed, focus still in the point');
   assert.equal(r.desc, null); assert.equal(r.controls, null);
   // : by keyboard: a typed filter engages, so Enter applies the highlighted shortcode.
-  // #1911: the pointer is still parked where it clicked the # row, and the emoji menu opens under
-  // it. Chromium replays a mousemove at the same point after a layout change, so row 0's
-  // mouseenter took the highlight back from ArrowDown on a timer (a flake; the app side is #1912).
-  // Park it on bare body.
-  const vp = pg.viewportSize();
-  ptr = { x: vp.width - 2, y: vp.height - 2 }; await pg.mouse.move(ptr.x, ptr.y);
+  // The pointer stays where it clicked the # row, so the emoji menu opens under it: the real-user
+  // path of #1912. Chromium replays a mousemove at that same point after a layout change, and a row's
+  // mouseenter used to take the highlight back from ArrowDown (the #1911 flake).
   await pg.keyboard.type(' :smil', { delay: 5 });
   await pg.waitForTimeout(200);
   r = await probe();
@@ -846,6 +843,65 @@ test('#514 the # and : pickers apply by mouse and keyboard, land the caret after
   assert.equal(r.text, `#travel :${want}:`);
   assert.equal(r.caret, r.text.length, 'caret after the shortcode');
   assert.ok(r.inPoint && !r.emojiOn); assert.equal(r.desc, null);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+// #1912: every caret menu re-renders under a pointer that is not moving, and Chromium replays a
+// mousemove at that same point after the layout change. The row now under it got mouseenter and
+// took the highlight back from the keyboard, so Enter applied a row the user never chose. Each
+// member: rest the pointer on a row, arrow away, replay the zero-distance move (the highlight must
+// stay put), then really move off and back (the hover must still count, or the fix killed hover).
+test('#1912 a pointer resting on a caret menu never takes the highlight back from the arrow keys', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const vp = pg.viewportSize();
+  const editLast = async (texts) => {
+    await pg.mouse.move(vp.width - 2, vp.height - 2);   // off every menu while it opens
+    await pg.evaluate((texts) => { root.children = texts.map(t => mkNode(t)); buildIndex(root); markDirty(); render(); }, texts);
+    await pg.waitForTimeout(250);
+    await pg.evaluate(() => {
+      const all = document.querySelectorAll('.node-content[data-id]'), c = all[all.length - 1];
+      const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
+    });
+    await pg.waitForTimeout(150);
+  };
+  const hiOf = sel => pg.evaluate(sel => [...document.querySelectorAll(sel)].findIndex(r => r.classList.contains('hi')), sel);
+  // The inline / and @ menus are the Standard tier's door; the default tier opens the builder.
+  const members = [
+    { name: 'emoji', rows: '#emoji-menu .bm-item', key: 'ArrowDown', open: async () => { await editLast(['']); await pg.keyboard.type(':smil', { delay: 5 }); } },
+    { name: 'tag', rows: '#tag-menu .bm-item', key: 'ArrowDown', open: async () => { await editLast(['a #travel', 'b #trek', '']); await pg.keyboard.type('#tr', { delay: 5 }); } },
+    { name: 'brace', rows: '#brace-menu .bm-item', key: 'ArrowDown', open: async () => { await editLast(['']); await pg.keyboard.type('{', { delay: 5 }); } },
+    { name: 'link', rows: '#lp-menu .lp-item', key: 'ArrowDown', open: async () => { await editLast(['Alpha', 'Alps', '']); await pg.keyboard.type('[[Al', { delay: 5 }); } },
+    { name: 'slash', rows: '#slash-menu .cmd-item', key: 'ArrowDown', open: async () => { await editLast(['']); await pg.evaluate(() => { verbosity = 'standard'; }); await pg.keyboard.type('/', { delay: 5 }); } },
+    { name: 'size', rows: '#size-picker .sp-cell', key: 'ArrowRight', hi: () => pg.evaluate(() => sizePickerState && sizePickerState.cols),
+      open: async () => { await editLast(['']); await pg.evaluate(() => { verbosity = 'standard'; }); await pg.keyboard.type('@table', { delay: 5 }); await pg.waitForTimeout(200);
+        await pg.evaluate(() => { slashState.activeIdx = slashState.matches.findIndex(c => c.id === 'table'); slashApply(); }); } },   // @rolltable ranks first
+    { name: 'tree', rows: '#tp-list .tp-row', key: 'ArrowDown', open: async () => { await editLast(['one', 'two', 'three', 'four']); await pg.keyboard.press('Escape'); await pg.evaluate(() => openRefileDialog(root.children[3].id)); } },
+  ];
+  for (const m of members) {
+    await m.open();
+    await pg.waitForTimeout(250);
+    const hi = m.hi || (() => hiOf(m.rows));
+    const n = await pg.locator(m.rows).count();
+    assert.ok(n >= 2, `${m.name}: the menu opened with rows to move between (${n})`);
+    const box = await pg.locator(m.rows).first().boundingBox();
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await pg.mouse.move(at.x, at.y, { steps: 2 });   // a real move onto the first row
+    await pg.waitForTimeout(100);
+    const rested = await hi();
+    await pg.keyboard.press(m.key);
+    await pg.waitForTimeout(100);
+    const moved = await hi();
+    assert.notEqual(moved, rested, `${m.name}: ${m.key} moved the highlight`);
+    await pg.mouse.move(at.x, at.y);   // Chromium's synthetic replay: zero distance
+    await pg.waitForTimeout(150);
+    assert.equal(await hi(), moved, `${m.name}: a pointer that did not move left the keyboard highlight alone`);
+    await pg.mouse.move(vp.width - 2, vp.height - 2, { steps: 2 });   // the negative case: a real hover still counts
+    await pg.mouse.move(at.x, at.y, { steps: 2 });
+    await pg.waitForTimeout(150);
+    assert.equal(await hi(), rested, `${m.name}: a pointer that really moved onto a row still highlights it`);
+    await pg.keyboard.press('Escape'); await pg.waitForTimeout(150);
+  }
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });
