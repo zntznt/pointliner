@@ -5102,7 +5102,7 @@ function parseUnitDecls(text, builtins = BUILTIN_UNITS) {
     if (!m) { warnings.push('Skipped (not a unit line): ' + line); continue; }
     const name = m[1].toLowerCase();
     if (m[2] === undefined) { table[name] = { dim: name, ratio: 1 }; continue; }  // bare → new base
-    const rhs = m[2].trim().match(/^(-?\d+(?:\.\d+)?)\s+([A-Za-z][\w]*)$/);
+    const rhs = m[2].trim().match(/^(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)\s+([A-Za-z][\w]*)$/i);
     if (!rhs) { warnings.push('"' + line + '": use "name = number unit", like "gp = 10 sp"'); continue; }
     const n = parseFloat(rhs[1]), ref = look(rhs[2].toLowerCase());
     if (!(n > 0)) { warnings.push('"' + line + '": the multiple must be a positive number'); continue; }
