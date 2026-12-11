@@ -33834,6 +33834,34 @@ test('undefined-name gate: CI runs it after proving it can fail, on the versions
   assert.ok(_wfTests.indexOf('\n  undefined-names:') > _wfTests.indexOf('\n  browser-smoke:'), 'after browser-smoke, outside the offline span');
 });
 
+test('#1835 ratchet: comment bytes in index.html may only fall', () => {
+  // #1835: issue-history narrative was 28% of the script's lines and nothing stopped it growing.
+  // Bytes of comment-only lines (a `//` line, or a line inside or opening a `/* */` block) in every
+  // inline script. shortcut: a template-literal line that starts with `//` counts too; the pin is
+  // measured by this same function, so it stays consistent.
+  function commentLoad(code) {
+    let bytes = 0, lines = 0, inBlock = false;
+    for (const l of code.split('\n')) {
+      const t = l.trim();
+      const isComment = inBlock || t.startsWith('//') || t.startsWith('/*');
+      if (t.startsWith('/*') && !t.includes('*/')) inBlock = true;
+      else if (inBlock && t.includes('*/')) inBlock = false;
+      if (isComment) { lines++; bytes += Buffer.byteLength(l); }
+    }
+    return { bytes, lines };
+  }
+  // The scanner, on a known input, so a broken one cannot pass by measuring zero.
+  assert.deepEqual(commentLoad('// a\nx(); // trailing\n/* b\n * c\n */\ny("//");'), { bytes: 15, lines: 4 });
+  const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
+    .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
+  // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
+  const MAX_COMMENT_BYTES = 1175750;
+  assert.ok(load.bytes <= MAX_COMMENT_BYTES,
+    `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
+    `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
+    'domain you touched until it fits; the history lives in git and the issues. Do not raise the number.');
+});
+
 test('#1427 a skipped browser smoke cannot pass in CI', () => {
   // Half one: the workflow sets the fence, on the step that runs the smoke rather than anywhere.
   const smokeStep = between(_wfTests, 'node --test tests/browser.mjs', 'POINTLINER_REQUIRE_BROWSER');
