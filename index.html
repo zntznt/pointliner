@@ -1977,6 +1977,12 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .cap-chip-badge{flex-shrink:0;display:inline-flex;align-items:center;font-size:11px;line-height:1.4;background:none;border:none;padding:0 4px 0 6px;cursor:pointer}  /* select this inbox as the capture target. font-size:11px (not font:inherit, which reset to the 17px body size) keeps it on the strip scale */
 .cap-chip-pick{display:inline-flex;align-items:center;font:inherit;font-size:11px;font-weight:600;line-height:1.4;color:var(--muted);background:none;border:none;border-left:1px solid var(--bdr-ui);padding:2px 4px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex-shrink:1}  /* the name: zoom to the inbox point; it is the one segment that truncates. flex-shrink:1 OVERRIDES the global button{flex-shrink:0} — without it the label refuses to shrink, the ellipsis never fires, and it pushes the ✕ out of the (overflow:hidden) chip. The real root cause, browser-verified. */
 .cap-chip-pick:hover,.cap-chip-badge:hover{color:var(--fg);background:color-mix(in srgb,var(--fg) 6%,transparent)}  /* the .close-btn neutral segment hover; also keeps the generic button:hover --bdr wash out of the .cur tint */
+/* #1827: the 22px strip chip (design-language §4) leaves its segments 20px tall, under the 24px floor on desktop.
+   The overlay path (guardrail 5) lifts the HIT area 2px each way and leaves the box alone. Both clips get a margin so
+   the overlay survives: the chip clips for its rounding, the name for its ellipsis (8px: the touch overlay below). */
+.cap-chip{overflow:clip;overflow-clip-margin:2px}.cap-chip-pick{overflow:clip;overflow-clip-margin:8px}
+.cap-chip-badge,.cap-chip-pick,.cap-chip-rm,.cap-chip-jump{position:relative}
+.cap-chip-badge::after,.cap-chip-pick::after,.cap-chip-rm::after,.cap-chip-jump::after{content:'';position:absolute;inset:-2px 0}
 .cap-chip.cur .cap-slot-n{background:var(--acc);color:var(--acc-fg)}
 .cap-chip.cur .cap-chip-pick{color:var(--acc)}
 .cap-chip-jump{flex-shrink:0;display:inline-flex;align-items:center;font-size:11px;color:var(--muted);background:none;border:none;border-left:1px solid var(--bdr-ui);padding:0 6px;cursor:pointer}/* #421: the chip's ↗ jump segment */
@@ -2073,7 +2079,7 @@ body.v-guided #sc-toggle:hover{background:color-mix(in srgb,var(--acc) 16%,trans
 .guide-nav{width:194px;flex-shrink:0;overflow-y:auto;border-right:1px solid var(--bdr);padding:6px 0}
 .guide-nav-group{font-size:10px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:11px 12px 3px;user-select:none}/* UXP-154: eyebrow recipe */
 .guide-nav-group:first-child{padding-top:3px}
-.guide-nav-btn{display:block;width:100%;text-align:left;white-space:normal;padding:4px 12px 4px 18px;font-size:11.5px;line-height:1.3;color:var(--fg);border:none;background:none;cursor:pointer;transition:background .09s}
+.guide-nav-btn{display:block;width:100%;min-height:24px;text-align:left;white-space:normal;padding:4px 12px 4px 18px;font-size:11.5px;line-height:1.3;color:var(--fg);border:none;background:none;cursor:pointer;transition:background .09s}/* #1827: min-height lifts the 22.9px row to the 24px floor (the File menu rail reuses it) */
 .guide-nav-btn:hover{background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .guide-nav-btn.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc);font-weight:600;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--acc) 35%,transparent)}
 
@@ -2799,7 +2805,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
 .vp-eq{color:var(--muted);font-size:11px}
 .vp-val{font-family:var(--mono);font-size:12px;color:var(--acc)}
 .vp-cycle{color:var(--bad);font-size:11px}
-#var-panel-close{margin-left:auto;font-size:14px;padding:0 4px;flex-shrink:0}
+#var-panel-close{margin-left:auto;font-size:14px;padding:0 4px;flex-shrink:0;min-width:24px;min-height:24px}/* #1827: measured 19x14 on desktop, under the 24px floor (WCAG 2.2 2.5.8) */
 /* #1399: the .on rules now declare a transition of their own (see the visibility note on #fn-panel),
    which outranks a plain #var-panel override, so the reduce rule has to name both states. It also
    only ever covered one of the three docked panels; the siblings slide under reduce today. */
@@ -3037,7 +3043,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
      OPML never contains the literal "</script>" (user '<'/'>' are escaped to entities
      inside attributes), so a raw <script> data-island round-trips safely. -->
 <script type="application/xml" id="pl-embedded-doc"></script>
-<div id="toolbar">
+<div id="toolbar" role="banner">
   <div id="toolbar-row">
     <!-- #827 item 1: the logo alone never read as a menu door — the welcome copy says "open the
          File menu" but nothing on screen said File. The "File ▾" cue names the door (it stays
@@ -3225,7 +3231,8 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
     </div>
   </div>
 </div>
-<div id="outline"></div>
+<!-- #1828: the outline is the main landmark and the toolbar the banner, so AT users get a jump target to each -->
+<div id="outline" role="main"></div>
 
 <!-- selection toolbar (dark) -->
 <div id="sel-tb" role="toolbar" aria-label="Format the selection"></div>
@@ -16489,8 +16496,10 @@ function buildDatePicker(opts) {
     el.style.setProperty('--cal-cols', String(cols));
     el.classList.toggle('cal-wide', cols > 8);
   }
-  const dow = document.createElement('div'); dow.className = 'cal-dow'; dow.setAttribute('role', 'row');
-  calWeekHeads().forEach(hd => { const s = document.createElement('span'); s.textContent = hd.short; s.setAttribute('role', 'columnheader'); s.setAttribute('aria-label', hd.full); dow.appendChild(s); });
+  // #1821: a role=row outside its grid is an orphan (axe aria-required-parent). Hidden like its .cv-dow and
+  // .agc-dow siblings: every day cell already speaks its full weekday through calDayLabel.
+  const dow = document.createElement('div'); dow.className = 'cal-dow'; dow.setAttribute('aria-hidden', 'true');
+  calWeekHeads().forEach(hd => { const s = document.createElement('span'); s.textContent = hd.short; dow.appendChild(s); });
 
   const grid = document.createElement('div'); grid.className = 'cal-grid'; grid.setAttribute('role', 'grid'); grid.setAttribute('aria-label', 'Choose a date');
   el.append(head, dow, grid);
@@ -26705,7 +26714,7 @@ function dialogHelp(head, guideId) {
   const go = () => {
     if (_dialogRoot) {
       const guideAfter = _dialogRoot.querySelector('.builder-guide-after');
-      if (guideAfter) guideAfter.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      if (guideAfter) guideAfter.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });   // #1829: an explicit behavior overrides the CSS reduce rule
     } else {
       closeIo(); openGuide(guideId);
     }
@@ -49309,17 +49318,28 @@ function markNudgeSeen(id) {
   try { const seen = JSON.parse(localStorage.getItem(NUDGE_STORE_KEY) || '{}'); seen[id] = true; localStorage.setItem(NUDGE_STORE_KEY, JSON.stringify(seen)); }
   catch (_) {}
 }
+// #1825: tips take turns. Two tips in one render (the + Add and + Card doors) both reached the single
+// polite region 15ms apart and the second overwrote the first before it was spoken. Each tip now books
+// the channel: it speaks after its yield AND after the previous tip's toast has faded, and holds the
+// channel through its own dwell. Queued, never dropped: a tip that waits is still said. Pure.
+function nudgeHold(busyUntil, now, msg) {
+  const at = Math.max(now + NUDGE_YIELD_MS, busyUntil);
+  return { at, until: at + hintDwell(msg) };
+}
+let _nudgeBusyUntil = 0;
 // The single door. Returns true if it fired (for tests / callers that want to stop probing).
 function fireNudge(id, msg) {
   if (!isGuided()) return false;        // the verbosity dial: teaching aids are Guided-only
   if (nudgeSeen(id)) return false;      // once ever, never a nag
+  const now = Date.now(), slot = nudgeHold(_nudgeBusyUntil, now, msg);
+  _nudgeBusyUntil = slot.until;
   markNudgeSeen(id);
   // A tip YIELDS to whatever the app is saying about the thing the user just did. announce()
   // clears synchronously and sets on rAF, so two messages in one tick both clear and then both set
   // in the same frame -- the first is never a settled value of the polite region and is therefore
   // never spoken at all. A coaching aid is the lowest-
   // priority thing on this channel, so it waits for the functional message to settle and be read. (#1498)
-  setTimeout(() => flashHint(msg), NUDGE_YIELD_MS);
+  setTimeout(() => flashHint(msg), slot.at - now);
   return true;
 }
 // Trigger 1: a numeric property just added to a point that has a sibling/child sharing it.

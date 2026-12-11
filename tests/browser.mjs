@@ -574,6 +574,99 @@ test('#1819 focus stays visible under forced colors on the add-row door, starter
   await pg.close();
 });
 
+// #1821 #1827 #1828 #1829: four LOW accessibility findings from the 2026-12-09 review, each measured on
+// the running page. The date picker's weekday row sat outside its grid (axe aria-required-parent); the app
+// had no main landmark; four controls measured under the 24px floor on desktop; and the dialog help button
+// scrolled smoothly under reduced motion because an explicit `behavior` overrides the CSS reduce rule.
+test('#1821 #1827 #1828 #1829 picker rows, landmarks, desktop targets and reduced-motion scroll', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.setViewportSize({ width: 1280, height: 900 });
+  // #1821: every row and column header in the Schedule dialog's picker lives inside its grid
+  const cal = await pg.evaluate(() => {
+    openDueDateDialog(root.children[0].id);
+    const q = sel => [...document.querySelectorAll('#io-card ' + sel)];
+    return { cells: q('.cal [role=gridcell]').length,
+      orphans: q('.cal [role=row], .cal [role=columnheader]').filter(e => !e.closest('[role=grid]')).length };
+  });
+  assert.ok(cal.cells >= 28, `precondition: the Schedule dialog painted a picker (${cal.cells} day cells)`);
+  assert.equal(cal.orphans, 0, 'no row or column header sits outside its grid');
+  await pg.evaluate(() => closeIo());
+  // #1828: exactly one main landmark, and it is the outline; the search box sits in the banner
+  const land = await pg.evaluate(() => ({ mains: [...document.querySelectorAll('main,[role=main]')].map(e => e.id),
+    banner: document.getElementById('search-box').closest('[role=banner]')?.id || null }));
+  assert.deepEqual(land.mains, ['outline'], 'the outline is the one main landmark');
+  assert.equal(land.banner, 'toolbar', 'the toolbar is the banner landmark holding search');
+  // #1827: hit-testable height and width (elementFromPoint, the repo's measure: an ::after overlay
+  // counts, a bare rect does not) of each control the review measured under 24px on desktop
+  const hit = sel => pg.evaluate(s => [...document.querySelectorAll(s)].filter(e => e.offsetParent).map(e => {
+    const r = e.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const own = (x, y) => { const t = document.elementFromPoint(x, y); return !!t && (t === e || e.contains(t)); };
+    let h = 0, w = 0;
+    for (let y = Math.floor(r.top) - 12; y <= r.bottom + 12; y++) if (own(cx, y + 0.5)) h++;
+    for (let x = Math.floor(r.left) - 12; x <= r.right + 12; x++) if (own(x + 0.5, cy)) w++;
+    return { label: e.getAttribute('aria-label') || e.textContent.trim().slice(0, 20), w, h };
+  }), sel);
+  const floor = (name, list) => {
+    assert.ok(list.length > 0, `precondition: ${name} is on screen`);
+    for (const t of list) assert.ok(t.w >= 24 && t.h >= 24, `${name} "${t.label}" offers ${t.w}x${t.h} hit-testable px (floor 24)`);
+  };
+  await pg.evaluate(() => openVarPanel()); await pg.waitForTimeout(300);
+  floor('#var-panel-close', await hit('#var-panel-close'));
+  await pg.evaluate(() => { closeVarPanel(); openJournalStrip(); }); await pg.waitForTimeout(300);
+  const strip = await hit('#journal-strip .cap-chip-pick');
+  assert.equal(strip.length, 3, 'precondition: the journal date chip has its year, month and day');
+  for (const t of strip) assert.ok(t.h >= 24, `journal "${t.label}" is ${t.h}px tall to the pointer (floor 24)`);
+  await pg.evaluate(() => openFileMenu()); await pg.waitForTimeout(300);
+  floor('the File menu rail', await hit('#file-menu .guide-nav-btn'));
+  await pg.keyboard.press('Escape'); await pg.waitForTimeout(200);
+  await pg.evaluate(() => openGuide()); await pg.waitForTimeout(300);
+  floor('the Concept guide rail', (await hit('#io-card .guide-nav-btn')).slice(0, 6));
+  await pg.evaluate(() => closeIo());
+  // #1829: the help button asks for an instant scroll under reduced motion, and keeps smooth otherwise
+  const behaviorFor = async reducedMotion => {
+    await pg.emulateMedia({ reducedMotion });
+    return pg.evaluate(() => {
+      const pane = document.createElement('div'), after = document.createElement('div'), head = document.createElement('div');
+      after.className = 'builder-guide-after'; pane.append(head, after); document.body.appendChild(pane);
+      let asked = null; after.scrollIntoView = o => { asked = o?.behavior ?? null; };
+      const was = _dialogRoot; _dialogRoot = pane;
+      try { dialogHelp(head, 'templates'); head.querySelector('.io-help').click(); }
+      finally { _dialogRoot = was; pane.remove(); }
+      return asked;
+    });
+  };
+  assert.equal(await behaviorFor('reduce'), 'auto', 'reduced motion: the guide jumps, it does not glide');
+  assert.equal(await behaviorFor('no-preference'), 'smooth', 'no preference: the smooth scroll stays');
+  assert.deepEqual(pageErrors, []);
+});
+
+// #1825: on the Examples doc, one ArrowDown from the row cursor painted the + Add AND + Card doors, and
+// both once-ever tips fired 15ms apart into the single polite region: the second overwrote the first, which
+// was never spoken. Tips now take turns: each is written only after the one before it has faded.
+test('#1825 two tips fired in one render take turns in the live region instead of overwriting', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    window.__said = [];
+    const live = document.getElementById('a11y-live');
+    new MutationObserver(() => window.__said.push({ t: Date.now(), v: live.textContent })).observe(live, { childList: true, characterData: true, subtree: true });
+  });
+  await pg.waitForTimeout(300);
+  // the two door tips, fired in one tick exactly as one render that paints both doors fires them
+  const seen = await pg.evaluate(() => [
+    fireNudge('addrow-affordance', 'Tip: the + Add on a section grows the list without typing tags or braces'),
+    fireNudge('addcard-affordance', 'Tip: + Card adds to a deck without editing the pipe list')]);
+  assert.deepEqual(seen, [true, true], 'precondition: both once-ever tips were unspent and fired');
+  await waitFn(pg, () => new Set(window.__said.filter(e => /^Tip: /.test(e.v || '')).map(e => e.v)).size === 2, null, 15000).catch(() => {});
+  const tips = await pg.evaluate(() => {
+    const first = new Map();
+    for (const e of window.__said) if (/^Tip: /.test(e.v || '') && !first.has(e.v)) first.set(e.v, e.t);
+    return [...first.values()];
+  });
+  assert.equal(tips.length, 2, 'both tips are said, neither is dropped');
+  assert.ok(tips[1] - tips[0] >= 1400, `the second tip waits for the first to fade (${tips[1] - tips[0]}ms apart, dwell floor 1400)`);
+  assert.deepEqual(pageErrors, []);
+});
+
 test('G1: a modifier typed before the die rolls, and a declaration with dice inside math feeds its reader', { skip: skip() }, async () => {
   const pg = await fresh();
   await blankWithCaret(pg);
@@ -11176,7 +11269,8 @@ test('#1584 the decimals tip is said by the page, never by the formula preview',
   await pg.keyboard.type('Share {= 10/3}', { delay: 5 });
   await pg.waitForTimeout(350);
   await pg.keyboard.press('Escape');
-  await pg.waitForTimeout(2200);
+  // #1825: a tip waits its turn behind any tip already speaking (here, the first-pill welcome), so wait for it
+  await waitFn(pg, () => window.__said.some(s => /Tip: to round/.test(s || '')), null, 15000).catch(() => {});
   const onPage = await pg.evaluate(() => ({ pill: (document.querySelector('.node-content .math-roll') || {}).textContent || '',
     seen: nudgeSeen('decimals'), said: window.__said.filter(s => /Tip: to round/.test(s || '')) }));
   assert.match(onPage.pill, /3\.3333/, 'precondition: the pill shows the long decimal on the page');
