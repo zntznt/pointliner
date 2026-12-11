@@ -19,6 +19,8 @@ Reshape the document as your thinking changes: reorder points and change how dee
   `Ctrl/Cmd+D` duplicates a point and its subtree; `Ctrl/Cmd+Shift+Backspace` deletes it.
   `Ctrl/Cmd+.` and `Ctrl/Cmd+,` collapse and expand a point (while editing it, or while navigating
   rows with the arrow keys).
+  `Ctrl/Cmd+Z` undoes; `Ctrl/Cmd+Y` or `Ctrl/Cmd+Shift+Z` redoes. `Shift+F10` or the `Menu` key
+  opens the point's menu (zoom, move, copy link, delete and more) from the keyboard.
 - **Mouse:** drag a point's bullet. Drop between rows to reorder, or drop to the right of a point to
   nest under it.
 - **Touch (phone or tablet):** there is no `Tab` key, so **swipe a point sideways** instead: swipe
@@ -110,6 +112,10 @@ cursor into a selection of several points instead.
 Every move says the point and its position out loud ("Two, 2 of 3") for a screen reader. At this
 moment nothing on the page holds focus, so the cursor is the only thing that knows where you are.
 
+The point shortcuts work on the cursor point too, exactly as they do while you edit it:
+`Ctrl/Cmd+Shift+S` cycles its to-do state, `Ctrl/Cmd+Shift+P` its priority, `Ctrl/Cmd+Shift+L`
+copies its link, `Shift+F10` opens its menu and `Ctrl/Cmd+D` duplicates it.
+
 ## Selecting many points
 
 Work on many points at once instead of one at a time: copy or move a batch, indent or outdent a whole
@@ -131,7 +137,8 @@ place of an empty one, with their pills, notes and properties. In a note or a se
 their text.
 
 `Ctrl/Cmd+Shift+S` cycles the to-do state and `Ctrl/Cmd+Shift+P` cycles the priority across every
-selected point at once (the same two chords cycle a single point while you are editing it).
+selected point at once (the same two chords cycle a single point while you are editing it or standing
+on it with the row cursor).
 
 ## Refile a point
 

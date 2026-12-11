@@ -1,7 +1,12 @@
 # Generation depth: what a solo session still cannot do (proposal)
 
-**Status: Proposed (2026-12-05).** Scoping for #1736. Slices G1 (operand order), G2 (oracle odds
-from state), G3 (paste a printed table), G4 (re-roll this point), G5 (read the faces), G6 (unique draws from a named table) and G7 (contest point of view) are built; the rest is not. The owner scopes first (see "Owner decisions needed" at the end).
+**Status: Shipped (proposed 2026-12-05; G1 to G7 built 2026-12-05 and 2026-12-06).** Scoping for
+#1736. Every slice in section 5 is built: G1 (operand order), G2 (oracle odds from state), G3 (paste
+a printed table), G4 (re-roll this point), G5 (read the faces), G6 (unique draws from a named table)
+and G7 (contest point of view); all six owner decisions are recorded at the end. What stays open is
+only what section 3 lists as "Not proposed" (compound and penetrating dice among them). Section 1 is
+the inventory as driven BEFORE the slices, kept as the evidence they were cut from: its "defect"
+and "stays raw text" verdicts describe the app on 2026-12-05, not today.
 
 Read alongside: `generation-direction.md` (the locked pick-variable model and its Won't-do list),
 `generative-status.md` (the completion ledger), `ux-discipline.md` (P5, the closed syntax inventory),
@@ -20,7 +25,13 @@ was listed as a candidate, but it is complete (see section 4).
 
 ---
 
-## 1. Inventory: what generation does today
+## 1. Inventory as driven on 2026-12-05 (before G1 to G7)
+
+> **Historical.** Every row marked with a slice below is fixed: `{a+1d6}` and `{c := a + 1d6}` (G1),
+> `{oracle: chaos}` and `{oracle: {= …}}` (G2), `{rule r: 1-3 gold | 4-6 gem}` through the Roll
+> table dialog (G3), the several-click Ironsworn roll (G4), `{c.1}` as `face(c, 1)` (G5),
+> `{shuffle 2: {loot}}` (G6) and `{prog vs 1d10}` (G7). The ledger of what shipped is
+> `generative-status.md`.
 
 ### Dice
 
@@ -100,7 +111,7 @@ was listed as a candidate, but it is complete (see section 4).
 Also present and not re-driven here: the roll log (every random result filed to a dated log), the
 document seed (reproducible sessions, File menu), progress clocks `[o N/M]`, and data packs.
 
-### What this means at the table
+### What this meant at the table (2026-12-05, before the slices)
 
 The engine is deep. Almost every standard procedure **can** be built, and the 2026-07 panel's
 verdict ("the grammar engine is absurdly powerful", Dani) still holds. The friction is in four

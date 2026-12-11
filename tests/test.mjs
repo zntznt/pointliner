@@ -1178,6 +1178,8 @@ test('#1798 census: every brace kind means the same thing nested in a rule as at
     assert.notEqual(c.classifyBraceBody(b, rules, vars), 'literal', `{${b}} is a pill or an attempt at the top level`);
     assert.deepEqual(nested(b), [b[0] === '=' ? '[?]' : `[{${b}?}]`], `{${b}} nested is one visible marker, never a fragment`);
   }
+  // #1865: a dice-shaped roll that cannot be read is a marker nested, as a bare unknown name is, never its own text
+  for (const b of ['1d20+str', '1d0', '0d6', '1000d6', '1d6r6']) assert.deepEqual(nested(b), [`[{${b}?}]`], `{${b}} nested`);
   // the contest reads nested exactly as its frozen text does: both totals and the verdict
   c.seedSequence([0]);
   try { assert.equal(c.runGrammar('origin: {2d6 vs 7}', 'origin', {}, {}), '2 vs 7 · short by 5'); } finally { c.resetRandom(); }
@@ -2280,6 +2282,14 @@ test('every kill-mutation still anchors to real code and a real guard', () => {
   };
   const testNames = readFileSync(new URL('./test.mjs', import.meta.url), 'utf8')
     + readFileSync(new URL('./browser.mjs', import.meta.url), 'utf8');
+  // The quoted first argument of every test(...) call, per suite (a mutant is judged by its own file).
+  const testNamesIn = (txt) => [...txt.matchAll(/\btest\(\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1/g)].map(x => x[2]);
+  assert.deepEqual(testNamesIn("test('a', f); test(\"b's\", f); test(`c`, f); nodeTest(...a);"), ['a', "b's", 'c'],
+    'the name reader sees every quoting style and only test() calls');
+  const namesBySuite = {
+    unit: nonEmpty(testNamesIn(readFileSync(new URL('./test.mjs', import.meta.url), 'utf8')), 'unit test names'),
+    browser: nonEmpty(testNamesIn(readFileSync(new URL('./browser.mjs', import.meta.url), 'utf8')), 'browser test names'),
+  };
   const bad = [];
   for (const m of ms) {
     for (const k of ['id', 'suite', 'why', 'file', 'find', 'replace', 'kills'])
@@ -2296,6 +2306,10 @@ test('every kill-mutation still anchors to real code and a real guard', () => {
     if (hits !== 1) bad.push(`${m.id}: its find string matches ${hits} times in ${m.file}, expected exactly 1`);
     // `kills` must name a guard that exists, or the runner is waiting for a failure that can never come
     if (!testNames.includes(m.kills)) bad.push(`${m.id}: no test name contains ${JSON.stringify(m.kills)}`);
+    // #1897: and exactly ONE guard. The runner credits a kill to any failing test whose name contains
+    // `kills`, so a string that names several lets a sibling earn the kill for a vacuous guard.
+    const named = (namesBySuite[m.suite] || []).filter(n => n.includes(m.kills)).length;
+    if (named !== 1) bad.push(`${m.id}: ${JSON.stringify(m.kills)} names ${named} ${m.suite} tests, expected exactly 1`);
   }
   assert.deepEqual(bad, [],
     'the kill-mutation registry has drifted from the code it mutates. A mutant that no longer ' +
@@ -3997,6 +4011,16 @@ test('G5 face(c, n) in math: reads the lane; a bad call stays #ERR and says why'
   assert.equal(c.varRollFaces(vars, 'cost'), null);
   assert.equal(c.varLaneRec({ kind: 'pick', rolled: '9' }), undefined, 'a pick without dice rides resolved alone');
   assert.equal(c.varLaneRec({ kind: 'pick', faces: 'x' }), undefined);
+  // #1779: the pill of a captured roll shows the faces face() reads, and says them
+  assert.deepEqual([...c.capturedRollFaces({ kind: 'pick', rolled: '4', faces: [1, 3] })], [1, 3]);
+  assert.equal(c.capturedRollFaces({ kind: 'pick', rolled: '14', faces: [14] }), null, 'one die: its face is the total');
+  assert.equal(c.capturedRollFaces({ kind: 'pick', rolled: 'x' }), null, 'a pick that is not a roll');
+  assert.equal(c.capturedRollFaces({ kind: 'pick', faces: [1, '<b>'] }), null, 'a hand-edited face is no die');
+  const pill = c.renderVarPill('k1', { key: 'k1', name: 'fate', kind: 'pick', expr: '2d10', rolled: '4', faces: [1, 3] });
+  assert.ok(pill.includes('<span class="var-val"><span class="dice-rolls"><span class="dice-roll-v">1</span><span class="dice-roll-v">3</span></span> = 4</span>'), 'shows the faces then the total');
+  assert.ok(pill.includes('aria-label="Random variable fate = 4, dice 1, 3. Click to re-roll"'), 'and says them');
+  const one = c.renderVarPill('k2', { key: 'k2', name: 'r', kind: 'pick', expr: '1d20', rolled: '14', faces: [14] });
+  assert.ok(one.includes('<span class="var-val">14</span>') && !one.includes('dice-rolls'), 'one die shows its total alone');
   for (const w of ['face-range', 'face-not-roll']) {
     const p = c.mathReasonPhrase(w, 'face(c, 3)');
     assert.ok(p.includes('face(c, 1)') && !p.includes('\u2014'), `${w}: teaches the shape, no em dash`);
@@ -5880,6 +5904,23 @@ test('collectVars — explicit root bypasses the cache (distinct roots, distinct
   assert.equal(c.collectVars(mkVarRoot([['n', 'n', '20']])).n, 20);
 });
 
+test('#1870 collectVars: a self-looping redeclaration keeps the last valid value document-wide', () => {
+  assert.equal(c.collectVars(mkVarRoot([['a', 'hp', '10'], ['b', 'hp', 'hp - 1']])).hp, 10, '{hp := hp - 1} does not erase {hp := 10}');
+  assert.equal(c.collectVars(mkVarRoot([['a', 'hp', '10'], ['b', 'hp', 'hp - 1'], ['c', 'hp', 'hp * 2']])).hp, 10, 'past a run of loops');
+  assert.equal(c.collectVars(mkVarRoot([['a', 'hp', '10'], ['b', 'hp', 'hp - 1'], ['c', 'hp', '4']])).hp, 4, 'a later valid one still wins');
+  assert.equal(c.collectVars(mkVarRoot([['a', 'hp', '10'], ['b', 'hp', 'hp - 1'], ['d', 'x', 'hp + 1']])).x, 11, 'a reader follows the kept value');
+  const mutual = c.collectVars(mkVarRoot([['a', 'a', 'b'], ['b', 'b', 'a']]));
+  assert.ok(!('a' in mutual) && !('b' in mutual), 'a loop with no valid declaration still has no value');
+  assert.equal(c.collectVars(mkVarRoot([['b', 'hp', 'hp - 1']])).hp, undefined, 'a lone loop has nothing to fall back to');
+  // the marker: only the declaration that reads the loop wears it
+  const cyc = new Set(['hp']);
+  assert.equal(c.declInCycle('hp', '10', cyc), false, 'the earlier valid {hp := 10} keeps its value');
+  assert.equal(c.declInCycle('HP', 'hp - 1', cyc), true, 'the looping one is flagged');
+  assert.equal(c.declInCycle('a', 'b', new Set(['a', 'b'])), true, 'a mutual loop flags each member');
+  assert.equal(c.declInCycle('x', 'hp + 1', cyc), false, 'a reader of a loop is not in it');
+  assert.match(fnBody(_src, 'renderVarPill'), /const cyclic\s*= declInCycle\(v\.name, v\.expr, _varCycles\);/, 'the pill asks per declaration, not per name');
+});
+
 test('collectVars — an explicit-root (foreign-doc) call never clobbers the live display globals (#754)', () => {
   // The live doc's resolved var state lives in module globals (_varActiveExprs/_varCycles),
   // read by the var panel + pill markers and only refreshed on the cached no-arg path. A
@@ -7282,6 +7323,10 @@ test('sampleUncertain — 5 to 10 lands its 90% CI at the bounds', () => {
   assert.ok(s.p50 > 5 && s.p50 < 10, 'median inside the CI');
 });
 
+test('#1869 sampleUncertain: a reversed range {10 to 5} is the same curve as {5 to 10}', () => {
+  assert.deepEqual(c.sampleUncertain('10 to 5', 500, 31), c.sampleUncertain('5 to 10', 500, 31), 'not a normal one way and a lognormal the other');
+});
+
 test('sampleUncertain — deterministic given (expr, seed); reseed shifts it', () => {
   const a = c.sampleUncertain('5 to 10', 1000, 777);
   const b = c.sampleUncertain('5 to 10', 1000, 777);
@@ -7383,6 +7428,9 @@ test('#1298 hypergeomAtLeast: exact odds of AT LEAST k successes drawn without r
   assert.ok(Math.abs(H(4, 2, 2, 1) - 500 / 6) < 1e-6, 'P(>=1) = 5/6 as a percentage');
   assert.ok(Math.abs(H(4, 2, 2, 2) - 100 / 6) < 1e-6, 'P(>=2) = 1/6 as a percentage');
   assert.equal(H(4, 2, 2, 0), 100, 'at least zero is certain');
+  // #1869: certain without being 0 (60 cards, 24 hits, draw 10: at least 0, or at least 1 of 40 misses)
+  assert.equal(H(60, 24, 10, 0), 100, 'a certain event is exactly 100, so floor() and >= 100 agree with the display');
+  assert.equal(H(10, 8, 5, 3), 100, 'drawing 5 from 10 with 8 hits always lands at least 3');
   assert.equal(H(4, 2, 2, 3), 0, 'at least more than you can draw is impossible');
   // Overflow-safe on a real deck size (log space), and monotone decreasing in the threshold.
   const a = H(60, 24, 10, 3), b = H(60, 24, 10, 4);
@@ -8270,6 +8318,17 @@ import assert2 from 'node:assert/strict';
     assert.ok(_src.includes("bulkCycleTodo('state', 1)") && _src.includes("bulkCycleTodo('priority', 1)"), 'the bulk cycle handlers are missing');
     // gated on a selection AND not editing (so it never collides with the single-node in-edit chord)
     assert.ok(_src.includes("(e.key==='s' || e.key==='S') && selectedIds.size > 0 && activeContentId == null"), 'the bulk-state shortcut must gate on a selection + not-editing');
+  });
+
+  // #1851: the sheet says S/P act on "this point", but from the row cursor (no selection) they fell
+  // through to the browser. The cursor arm now answers S, P, L and Shift+F10 like the editing path.
+  test('#1851 the row cursor answers the point chords the Shortcuts sheet promises', () => {
+    const arm = between(_src, '// #1851: the rest of the point chords', '// ⌘/Ctrl+D duplicate the current point');
+    assert.match(arm, /if \(activeContentId == null && selectedIds\.size === 0\) \{/, 'cursor only: a selection keeps its bulk branch');
+    assert.match(arm, /bulkCycleTodo\(k === 'p' \? 'priority' : 'state', 1, \[n\]\)/, 'S and P cycle the cursor point');
+    assert.match(arm, /k === 'l'\) \{ e\.preventDefault\(\); copyNodeLink\(n\.id\)/, 'L copies its link');
+    assert.match(arm, /showBulletPopup\(n\.id, bullet, \{ keyboard: true \}\)/, 'Shift+F10 opens its menu');
+    assert.match(_src, /\nfunction bulkCycleTodo\(which, dir = 1, nodes = selectedNodes\(\)\)/, 'the bulk verb takes the nodes it acts on');
   });
 }
 
@@ -12886,9 +12945,16 @@ test('#899 queryHitsFolder: own doc LIVE + every other as saved, with per-doc co
     live.children.push(l2);
     assert.deepEqual(host(c.queryHitsFolder('#npc', 'lh')).sort(), ['Alia', 'Bram', 'Cass', 'Dara'],
       'the own-doc tree is read live, with no cache to go stale');
-    // the pick is a member, and over many draws it reaches the FOREIGN document (the whole point)
+    // #1838: the pick is drawn through the roll the app runs (resolveBrace's roll arm, so
+    // dealHits(queryHitsFolder(...)) with the host taken from cookieNode), not a wrapper nobody calls.
+    // It is a member, never the host, and over many draws it reaches the FOREIGN document (the whole point).
     const seen = new Set();
-    for (let i = 0; i < 200; i++) seen.add(c.pickFromQueryFolder('#npc', 'lh'));
+    vm.runInContext('cookieNode = root.children[1];', c._context);
+    const ctx = { rules: {}, vars: {}, depth: 0, stack: [] };
+    try { for (let i = 0; i < 200; i++) seen.add(c.resolveBrace('roll folder: #npc', ctx)); }
+    finally { vm.runInContext('cookieNode = null;', c._context); }
+    assert.deepEqual([...seen].filter(x => !['Alia', 'Bram', 'Cass', 'Dara'].includes(x)), [],
+      'every folder roll is a member of the pool, and never the host point');
     assert.ok(seen.has('Bram') || seen.has('Cass'), 'a folder roll can land on a foreign document');
     // no folder connected → a folder of one, never an empty pool (the P4 degradation the pill names)
     vm.runInContext('workspaceIndex = null; resetDocCaches();', c._context);
@@ -14465,7 +14531,7 @@ test('every guidance/*.md is indexed in BOTH CLAUDE.md and guidance/README.md', 
 });
 
 test('the five-principle table is verbatim identical in all three homes', () => {
-  // ux-discipline.md §2 is canonical; CLAUDE.md and guidance/README.md restate it. The
+  // ux-discipline.md §0 is canonical; CLAUDE.md and guidance/README.md restate it. The
   // restatements had drifted on THREE of the five laws. The one that mattered: CLAUDE.md's P2 read
   // "never syntax-only", dropping "at the floor", so the always-loaded file banned outright what
   // the standard explicitly permits above the floor. A stricter-but-wrong copy is worse than none.
@@ -14485,14 +14551,14 @@ test('the five-principle table is verbatim identical in all three homes', () => 
     return out;
   };
   const canon = laws(_repoDoc('guidance/ux-discipline.md'), 'ux-discipline.md');
-  assert.equal(Object.keys(canon).length, 5, 'ux-discipline.md §2 must yield exactly P1–P5');
+  assert.equal(Object.keys(canon).length, 5, 'ux-discipline.md §0 must yield exactly P1–P5');
   for (const [file, txt] of [['CLAUDE.md', _repoDoc('CLAUDE.md')], ['guidance/README.md', _repoDoc('guidance/README.md')]]) {
     const copy = laws(txt, file);
     assert.equal(Object.keys(copy).length, 5, `${file} must carry all five principles`);
     for (const p of ['P1', 'P2', 'P3', 'P4', 'P5']) {
       assert.equal(copy[p][0], canon[p][0], `${file} ${p}: principle NAME differs from ux-discipline.md`);
       assert.equal(copy[p][1], canon[p][1],
-        `${file} ${p}: the law differs from canonical ux-discipline.md §2. Copy it verbatim — a ` +
+        `${file} ${p}: the law differs from canonical ux-discipline.md §0. Copy it verbatim — a ` +
         'paraphrase in a more-read file silently becomes the rule people apply.');
     }
   }
@@ -14776,6 +14842,19 @@ test('GUIDE drift guard: every essSection has its own Shortcuts nav entry', () =
   // the ? button's landing id stays on the first Shortcuts entry
   assert.ok(/id:'shortcuts',\s*cat:'shortcuts'/.test(guideBlock),
     "the id 'shortcuts' entry (the ? landing page) is missing from the Shortcuts group");
+});
+
+test('#1853 the shortcut sheet lists every chord the redo and point-menu handlers accept', () => {
+  // Cmd+Shift+Z (the Mac redo) and the Menu key both worked but appeared in no list, so a user
+  // reading the sheet could not find them. Pin each sheet row to the handler line it documents.
+  const guideBlock = between(_src, 'const GUIDE = [', '// GUIDE-END');
+  const row = id => (guideBlock.match(new RegExp(`\\{ id:'${id}'[^}]*keys:\\[([^\\]]*)\\]`)) || [])[1] || '';
+  assert.ok(_src.includes("if (ctrl && (e.key==='y' || (e.shiftKey && (e.key==='z' || e.key==='Z')))) { e.preventDefault(); redo(); }"),
+    'the global redo handler moved: re-check which chords the sheet must list');
+  assert.deepEqual(row('file-undo').split(',').map(s => s.trim()), ['`${MOD}+Z`', '`${MOD}+Y`', '`${MOD}+⇧+Z`']);
+  assert.ok(_src.includes("  if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {\n    const bullet = content.closest('.node-row')?.querySelector('.bullet');"),
+    'the row point-menu handler moved: re-check which keys the sheet must list');
+  assert.deepEqual(row('edit-menu').split(',').map(s => s.trim()), ["'⇧+F10'", "'Menu'"]);
 });
 
 test('#1850 an essential row\'s sibling keys keep the modifier the first key carries', () => {
@@ -17943,6 +18022,19 @@ test('deepCloneNodeNewIds remaps INTERNAL [[#id]] links to the new ids (stamped 
   assert.ok(cl.text.includes('[[zzz#bbb|cross]]'), 'a cross-doc link is never remapped');
 });
 
+test('#1846 deepCloneNodeNewIds remaps internal links in the note and property values too', () => {
+  const src = { id: 'aaa', text: 't', note: 'see [[#bbb|kid]] and [[#xxx|out]]',
+    props: [{ key: 'ref', val: '[[#bbb|kid]]' }, { key: 'n', val: '3' }],
+    children: [{ id: 'bbb', text: 'kid', note: 'back to [[#aaa|]]', children: [] }] };
+  const cl = c.deepCloneNodeNewIds(src);
+  const newA = cl.id, newB = cl.children[0].id;
+  assert.equal(cl.note, `see [[#${newB}|kid]] and [[#xxx|out]]`, 'the note follows the clone; a link out stays');
+  assert.deepEqual(host(cl.props), [{ key: 'ref', val: `[[#${newB}|kid]]` }, { key: 'n', val: '3' }], 'a property value follows the clone');
+  assert.equal(cl.children[0].note, `back to [[#${newA}|]]`, 'children\'s notes too');
+  assert.equal(src.note, 'see [[#bbb|kid]] and [[#xxx|out]]', 'the source is untouched');
+  assert.equal(src.props[0].val, '[[#bbb|kid]]', 'the source\'s properties are untouched');
+});
+
 test('deepCloneNodeNewIds is the remapping wrapper over _cloneNodeNewIds (src pin)', () => {
   const wrap = fnBody(_src, 'deepCloneNodeNewIds');
   assert.ok(/_cloneNodeNewIds\(node, idMap\)/.test(wrap) && /remapClonedLinks\(clone, idMap\)/.test(wrap),
@@ -18455,6 +18547,21 @@ test('action: the amount ROLLS the generative engine — {hp -= 1d6} lands in ra
   const pick = new Set();
   for (let i = 0; i < 20; i++) pick.add(c.actionNewValue({ target: 'hp', op: '-=', rhs: '{2|4|6}' }, n, scope));
   assert.ok([...pick].every(v => [94, 96, 98].includes(v)), 'a braced {2|4|6} draws one listed amount');
+});
+test('#1862 action: dice arithmetic in the amount rolls, and a hyphenated stat is read by key', () => {
+  const n = c.mkNode('Goblin');
+  const seen = new Set();
+  for (let i = 0; i < 40; i++) {
+    const v = c.actionRhsValue('2d6*2', n, { hp: 30 });
+    assert.ok(Number.isInteger(v) && v >= 4 && v <= 24 && v % 2 === 0, `2d6*2 rolls as {= 2d6*2} does, got ${v}`);
+    seen.add(v);
+  }
+  assert.ok(seen.size > 1, 'a fresh roll per click');
+  const scope = { 'hit-points': 10, hp: 20 };
+  assert.equal(c.actionNewValue(c.parseActionPill('hit-points -= 1'), n, scope), 9, 'not evalMath("hit-points"), a subtraction');
+  assert.equal(c.actionNewValue(c.parseActionPill('hit-points *= 3'), n, scope), 30);
+  assert.equal(c.actionNewValue({ target: 'HP', op: '+=', rhs: '1' }, n, scope), 21, 'the key is read case-blind, like a property');
+  assert.equal(c.actionNewValue({ target: 'mana', op: '-=', rhs: '1' }, n, scope), null, 'still null for a missing stat');
 });
 test('action: formatStatValue — a whole result stays whole, float dust collapses', () => {
   assert.equal(c.formatStatValue(15), '15');
@@ -19475,6 +19582,20 @@ test('#1200 childrenComputePillsNotProp — pills-but-no-property is distinguish
   assert.equal(c.childrenComputePillsNotProp(c.mkNode('empty'), 'fee'), false, 'no children → not flagged');
 });
 
+test('#1879 childrenComputePillsNotProp: one computed row among plain rows is not "the points below compute"', () => {
+  // the report: Rent 1200, Food 300, Total {= 1200+300}. Two of three children are plain text.
+  const budget = c.mkNode('Budget');
+  budget.children.push(c.mkNode('Rent 1200'), c.mkNode('Food 300'));
+  const total = c.mkNode('Total'); total.math = [{ key: 'm', expr: '1200+300' }]; budget.children.push(total);
+  assert.equal(c.childrenComputePillsNotProp(budget, 'cost'), false, 'some-but-not-all compute: not the pills case');
+  // the negative: when every row computes, the tip still fires
+  const all = c.mkNode('Budget');
+  const r1 = c.mkNode('row'); r1.math = [{ key: 'a', expr: 'a*2' }];
+  const r2 = c.mkNode('row'); r2.math = [{ key: 'b', expr: 'b*2' }];
+  all.children.push(r1, r2);
+  assert.equal(c.childrenComputePillsNotProp(all, 'cost'), true);
+});
+
 test('#1709 childrenComputePillsNotProp: a subtotal pill over a deeper property is a scope case, not a pills case', () => {
   // Ravi's shape: Top {= sum(k)} > Mid {= sum(k)} > leaf k=5. Mid's pill is a SUBTOTAL; the fix is sum(k, subtree).
   const top = c.mkNode('Top'); const mid = c.mkNode('Mid'); mid.math = [{ key: 'm', expr: 'sum(k)' }];
@@ -19493,6 +19614,9 @@ test('#1200 wiring: renderMathPill names the pills-vs-property cause on an empty
     'the empty-rollup branch must branch on the pills-vs-property predicate');
   assert.ok(/compute their values with pills[\s\S]{0,120}not pill results/.test(fn),
     'the differentiated tip names that a rollup reads properties, not pill results');
+  // #1879: the advice names a syntax that makes a property, not prose ("cost: a number") that does not
+  assert.ok(/not pill results\. Give each one a \$\{emptyProp\}, like \{prop \$\{emptyProp\}: 1200\}/.test(fn),
+    'the pills tip shows the {prop name: value} door');
   // the generic tip is still there for the plain name-typo case
   assert.ok(/check the property name/.test(fn), 'the generic name-typo tip remains for the non-pills case');
 });
@@ -20992,6 +21116,13 @@ test('the render-label cores: fiction labels + byte-identical Gregorian arms (#5
     assert.doesNotThrow(() => c.calDayLabel(bad, cal));
     assert.doesNotThrow(() => c.calDayShort(bad, cal));
   }
+});
+test('#1894 a calendar weekday name never reaches innerHTML raw', () => {
+  // The names come from the document's <_calendar> head. Every template that interpolates a week head
+  // must escape it; the agenda week header was the one raw sibling.
+  const sinks = nonEmpty(_src.match(/innerHTML\s*\+?=\s*`[^`]*\$\{[^}`]*\.(short|full)\b[^`]*`/g) || []);
+  for (const s of sinks) for (const [, e] of s.matchAll(/\$\{([^}]*\.(?:short|full)\b[^}]*)\}/g))
+    assert.match(e, /^escHtml\(/, `escaped: ${e}`);
 });
 test('the Calendar dialog line grammars: value or a line-naming error (#527 PR-C)', () => {
   // months: "Name: days" | "Name days"; multi-word names survive; the LAST number is the count
@@ -24940,6 +25071,9 @@ test('deleteWorkspaceDoc neutralizes the write target after a successful delete 
   assert.ok(swtch > nullify && swtch > clean && swtch > stopw, 'the switch/new fallthrough runs only after the write machinery is neutral');
   assert.ok(fn.includes('name === fileName && workspaceFile'), 'neutralization is scoped to the folder-backed current doc');
   assert.ok(fn.includes('was kept as a restore point'), 'the stash is mentioned in the delete flash (P4)');
+  // #1843: the live document, not the slot, which lags the debounce and freezes past its ceiling
+  assert.ok(fn.includes('stashPayloadAsPrev(capturePayloadOf(root), root?.docId)') && !fn.includes('getItem(AUTOSAVE_KEY)'),
+    'the restore point is the document as it is on screen');
 });
 
 test('a deleted or unopenable document leaves the tab strip (#843, src pins)', () => {
@@ -25442,6 +25576,25 @@ test('#1748 CSV round trip preserves literal surrounding quotes in imported prop
   c.promoteLoadedShorthand(imported);
   assert.deepEqual(host(imported.children.map(row => row.props)),
     cases.map(([, val]) => [{ key: 'value', val }]));
+});
+
+test('#1845 CSV import undoes the formula guard, keeps non-ASCII headers, and keeps extra cells', () => {
+  // 1. The export's formula guard is reversed on import, in the title column and the value columns.
+  const csv = c.rowsToCsv([['name', 'note'], ['-dash text', '=SUM(1)'], ['@home', "'already quoted"]]);
+  const [back] = c.tableToPoints(csv, ',').points;
+  c.promoteLoadedShorthand(back);
+  assert.deepEqual(host(back.children.map(r => [r.text.trim(), r.props.map(p => p.val)])),
+    [['-dash text', ['=SUM(1)']], ['@home', ["'already quoted"]]], 'a guarded cell comes back as it was written');
+  assert.equal(c.importCellValue("'-5"), "'-5", 'a quote the guard would not add (before a number) is the user\'s and stays');
+  // 2. A header in another script keeps its name instead of becoming colN.
+  assert.equal(c.importKeyName('Цена'), 'цена');
+  assert.equal(c.importKeyName('Unit Cost'), 'unit_cost', 'ASCII headers are unchanged');
+  assert.equal(c.importKeyName('Café Price'), 'cafe_price', 'accented Latin folds to a key sum() can read');
+  const [ru] = c.tableToPoints('Имя,Цена,Количество\nяблоко,3,4', ',').points;
+  assert.equal(ru.children[0].text, 'яблоко {prop цена: 3} {prop количество: 4}');
+  // 3. A row longer than the header keeps its extra cells, under the next free colN key.
+  const [rag] = c.tableToPoints('name,price\napple,3,EXTRA\npear,5', ',').points;
+  assert.deepEqual(host(rag.children.map(r => r.text)), ['apple {prop price: 3} {prop col3: EXTRA}', 'pear {prop price: 5}']);
 });
 
 test('#1310 sectionToCsvRows: rows become a grid (union of property columns, values frozen, empties filled)', () => {
@@ -26321,6 +26474,19 @@ test('#1282 docToReadonlyHtml: a self-contained STATIC page — styled, titled, 
   assert.ok(page.includes('<style>') && page.includes('ro-doc'), 'styling is inlined — self-contained, no external CSS');
   assert.ok(!/<script/i.test(page), 'the read-only page carries NO script, so it can never reopen as the app');
   assert.ok(page.includes('prefers-color-scheme:dark'), 'readable in both light and dark');
+});
+
+test('#1890 the shareable page carries its own CSP and no-referrer, and web images follow the document opt-in', () => {
+  assert.equal(c.readonlyExportCsp(false), "default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'");
+  assert.equal(c.readonlyExportCsp(true), "default-src 'none'; style-src 'unsafe-inline'; img-src data: blob: https:; base-uri 'none'; form-action 'none'");
+  const r = c.mkNode(''); r.children.push(c.mkNode('a point'));
+  const head = p => p.slice(0, p.indexOf('</head>'));
+  const metas = p => head(p).match(/<meta http-equiv="Content-Security-Policy" content="[^"]*">/g) || [];
+  assert.deepEqual(metas(c.docToReadonlyHtml(r)), [`<meta http-equiv="Content-Security-Policy" content="${c.readonlyExportCsp(false)}">`]);
+  assert.ok(head(c.docToReadonlyHtml(r)).includes('<meta name="referrer" content="no-referrer">'));
+  r.allowWebImages = true;
+  assert.deepEqual(metas(c.docToReadonlyHtml(r)), [`<meta http-equiv="Content-Security-Policy" content="${c.readonlyExportCsp(true)}">`]);
+  assert.ok(head(c.docToReadonlyHtml(r)).indexOf('Content-Security-Policy') < head(c.docToReadonlyHtml(r)).indexOf('<style>'), 'the policy precedes the content it governs');
 });
 
 test('#1282 the shareable page is wired into the File menu (its own one-way export)', () => {
@@ -28931,7 +29097,7 @@ test('HARD-11: treeDepthExceeds catches a pathologically deep tree without itsel
   assert.equal(c.treeDepthExceeds({ id:'r', text:'', children:[] }), false, 'a single node passes');
   // the po() import clamp + the constant are src-pinned (fromOpml is DOM-bound, not harvestable)
   assert.ok(_src.includes('const MAX_OPML_DEPTH = 1000'), 'the depth cap constant is missing');
-  assert.ok(_src.includes('function po(el, depth = 0)'), 'po() is not depth-parameterized');
+  assert.ok(_src.includes('function po(node, depth = 0)'), 'po() is not depth-parameterized');
   assert.ok(_src.includes('if (treeDepthExceeds(data.root)) return false'), 'the autosave-restore depth guard is missing');
 });
 
@@ -29066,8 +29232,11 @@ test('#1192 the chooser gate suppresses autosave and the boot caret, and every e
   assert.ok(_src.includes('_showingExamples || _welcomeOpen, _blankInviteDismissed'),
     'syncBlankInvite treats an open chooser as first-run');
   // a saved document rehydrating async takes the chooser down with it
-  assert.ok(fnBody(_src, 'adoptDoc').includes('if (_welcomeOpen) closeIo();'),
-    'adopting a real doc (workspace/single-file reopen) must close the chooser');
+  // #1841: at the top level, not only while the examples show (_showingExamples is false by the end of boot)
+  assert.match(fnBody(_src, 'adoptDoc'), /\n  if \(_welcomeOpen && !keepWelcome\) closeIo\(\);/,
+    'adopting a real doc (workspace/single-file reopen) must close the chooser, outside the _showingExamples branch');
+  assert.ok(fnBody(_src, 'maybeShowFirstRun').includes("adoptDoc(mkRoot(), { fileName: 'unsaved', keepWelcome: true });"),
+    'first run adopts its blank document under the chooser it just opened');
   assert.ok(_src.includes('if (_welcomeOpen) closeIo();   // #1192: nor may the first-run Welcome chooser outlive the real doc'),
     'the OPFS boot reconcile must close it too (it restores via applyAutosaveData, not adoptDoc)');
 });
@@ -29858,6 +30027,19 @@ test('appendOpmlSubtrees: appends fresh-id clones, undo-able once, never overwri
   assert.ok(/catch[\s\S]{0,80}flashError\('That does not look like a Pointliner/.test(body), 'a malformed file is caught and explained (P4)');
   assert.ok(body.includes("flashHint('No points found to import.')"), 'an empty file says so (P4)');
   assert.ok(body.includes('opts.announce'), 'the announce gate keeps embedded starters silent on a bad parse');
+});
+
+// #1875: a starter picked on a fresh document landed under a stray empty point, opened its title as
+// raw `# ` source, and was toasted as a demo to delete.
+test('#1875 a starter replaces a blank document\'s empty point and lands on its rendered title', () => {
+  const body = fnBody(_src, 'appendOpmlSubtrees');
+  assert.match(body, /pushUndo\(\);[^\n]*\n[\s\S]{0,240}if \(docIsBlank\(root\)\) root\.children = \[\];\n\s*for \(const cl of clones\) root\.children\.push\(cl\);/,
+    'the blank doc\'s empty point is dropped after the one undo and before the append');
+  assert.match(body, /if \(opts\.all\) focusNode\(clones\[0\]\.id\); else moveRowCursor\(clones\[0\]\.id\);/, 'a starter lands on the row cursor, not in edit');
+  assert.match(body, /: starterReadySay\(label, total\)\);/, 'the starter toast');
+  const say = c.starterReadySay('Weekly meal planner', 38);
+  assert.equal(say, '"Weekly meal planner" is ready (38 points). Every pill in it is live: click one to see it work.');
+  assert.ok(!/delete|exploring/i.test(say), 'the chosen starting point is not framed as a throwaway');
 });
 
 test('insertStarterSubtree delegates to the shared append core (#518)', () => {
@@ -31679,6 +31861,15 @@ test('buildSharePointText — combines a shared body / title / url into one plai
   assert.equal(c.buildSharePointText('', '', ''), '');
 });
 
+test('#1893 urlAppendConfirm: shows the linked text, previewed, with Add point / Discard', () => {
+  const d = c.urlAppendConfirm('Buy milk');
+  assert.deepEqual([d.title, d.confirmLabel, d.cancelLabel], ['Add this point from a link?', 'Add point', 'Discard']);
+  assert.ok(d.message.includes('"Buy milk"'), 'the exact text the link would write is shown');
+  const long = c.urlAppendConfirm('x'.repeat(199) + '😀' + 'y'.repeat(50)).message;
+  assert.ok(long.includes('x'.repeat(199) + '..."') && !/[\uD800-\uDBFF]\.\.\./.test(long), 'a long capture is previewed without splitting a surrogate pair');
+  assert.ok(!/—/.test(JSON.stringify(d)), 'no em dash in user copy');
+});
+
 test('#465 URL-append wiring: hosted-only, param-stripped, plain-text, top-level fallback', () => {
   const fn = fnBody(_src, 'handleUrlAppend');
   assert.ok(fn, 'handleUrlAppend must exist');
@@ -31694,6 +31885,9 @@ test('#465 URL-append wiring: hosted-only, param-stripped, plain-text, top-level
   assert.ok(!/^handleUrlAppend\(\);/m.test(_src), 'not also called before the reconcile');
   assert.ok(fn.includes('full.slice(0, URL_APPEND_MAX)'), 'the text a link can write is capped');
   assert.ok(fn.includes('${MOD}+Z to undo'), 'the toast names the undo, since any link can trigger the write');
+  // #1893: any website can link here, so the user sees the text and decides before anything is written
+  assert.ok(between(fn, 'if (_welcomeOpen) closeIo();', 'appendTextToInbox(text)').includes('if (!(await openConfirmDialog(urlAppendConfirm(text)))) {'),
+    '#1893: the confirm sits between the Welcome close and the write');
   // the append helper never evaluates the param — plain text into node.text (no promoteInlineShorthand)
   const app = fnBody(_src, 'appendTextToInbox');
   assert.ok(/mkNode\(t\)/.test(app) && !/promoteInlineShorthand/.test(app), 'plain text only, never promotes a pill from the URL param');
@@ -33389,14 +33583,14 @@ const _browserSrc = readFileSync(new URL('./browser.mjs', import.meta.url), 'utf
 test('#1427 CI runs the browser smoke, and installs what it needs', () => {
   assert.ok(/node --test tests\/browser\.mjs/.test(_wfTests),
     'the browser smoke must actually be invoked by CI, or it rots like any unrun guard');
-  assert.ok(/npm install .*playwright@\d+\.\d+\.\d+/.test(_wfTests),
-    'playwright is installed at job time and PINNED — .gitignore keeps it out of source, and an ' +
+  assert.ok(between(_wfTests, '\n  browser-smoke:', '\n  mutation-browser:').includes('npm ci --prefix tools/ci'),
+    'playwright is installed at job time from the CI lockfile (#1892), which pins it and its tree; an ' +
     'unpinned install lets an upstream release turn the gate red with no change here');
   assert.ok(/playwright install .*chromium/.test(_wfTests),
     'and the browser binary too: the module alone launches nothing');
   // The browser cache is keyed on the version by hand; a key left behind on a bump restores stale
   // binaries and never re-saves, so every run downloads again with nothing to say so.
-  const pw = /playwright@(\d+\.\d+\.\d+)/.exec(_wfTests)[1];
+  const pw = JSON.parse(readFileSync(new URL('../tools/ci/package.json', import.meta.url), 'utf8')).dependencies.playwright;
   assert.match(_wfTests, new RegExp(`key: ms-playwright-\\$\\{\\{ runner\\.os \\}\\}-${pw.replace(/\./g, '\\.')}\\n`),
     'the ms-playwright cache key names the playwright version that is installed');
   // The offline job must stay offline. tests/test.mjs is the gate that works with no network, and
@@ -33434,19 +33628,62 @@ test('#1557 the fast offline guards do not sit downstream of the suite', () => {
 // its one step reports "in_progress" for hours and reads exactly like a slow suite. #1465's PR sat
 // an hour on `mutation`, a job that finishes in six minutes. A census, not a spot check: a NEW job
 // added without a timeout is the same hole reopened, and this is the only place that would notice.
-test('every CI job in tests.yml is bounded by a timeout', () => {
-  const body = _wfTests.slice(_wfTests.indexOf('\njobs:\n'));
-  assert.ok(body, 'tests.yml must declare a jobs: block');
-  const jobs = nonEmpty([...body.matchAll(/^  ([a-z][a-z0-9-]*):$/gm)].map(m => m[1]),
-    'jobs declared in tests.yml');
-  assert.ok(jobs.length >= 4, `found only ${jobs.length} jobs — did the workflow move?`);
-  const unbounded = jobs.filter(name => {
-    const decl = _wfTests.slice(_wfTests.indexOf(`\n  ${name}:\n`));
-    const head = decl.slice(0, decl.indexOf('\n    steps:'));
-    return !/^ {4}timeout-minutes: \d+/m.test(head);
-  });
+// #1896: it used to read tests.yml alone, so the two other workflows (one of them the REQUIRED
+// ux-conformance check) carried three unbounded jobs. Every workflow file is enumerated now.
+const _wfDir = new URL('../.github/workflows/', import.meta.url);
+const _wfAll = () => nonEmpty(readdirSync(_wfDir).filter(f => f.endsWith('.yml')), 'workflow files')
+  .map(f => ({ f, src: readFileSync(new URL(f, _wfDir), 'utf8') }));
+
+test('every CI job in every workflow is bounded by a timeout', () => {
+  const wfs = _wfAll();
+  assert.ok(wfs.length >= 3, `found only ${wfs.length} workflows; did they move?`);
+  const unbounded = [];
+  let jobCount = 0;
+  for (const { f, src } of wfs) {
+    const body = src.slice(nonEmptyIdx(src, '\njobs:\n'));
+    const jobs = nonEmpty([...body.matchAll(/^  ([a-z][a-z0-9-]*):$/gm)].map(m => m[1]), `jobs declared in ${f}`);
+    jobCount += jobs.length;
+    for (const name of jobs) {
+      const decl = body.slice(nonEmptyIdx(body, `\n  ${name}:\n`));
+      const head = decl.slice(0, nonEmptyIdx(decl, '\n    steps:'));
+      if (!/^ {4}timeout-minutes: \d+/m.test(head)) unbounded.push(`${f}: ${name}`);
+    }
+  }
+  assert.ok(jobCount >= 9, `found only ${jobCount} jobs across the workflows; did the census stop reading them?`);
   assert.deepEqual(unbounded, [],
     'a CI job with no timeout-minutes can wedge for six hours and still look like it is working');
+});
+
+// #1892: the supply chain of CI itself. A tag (`@v4`) is a pointer its owner can move, so every
+// action is pinned by commit SHA. The npm installs pinned only the top-level version and left the
+// transitive tree to float; they now `npm ci` from the committed lockfile in tools/ci, which pins
+// every package by version and integrity hash.
+const _ciPkg = JSON.parse(readFileSync(new URL('../tools/ci/package.json', import.meta.url), 'utf8'));
+const _ciLock = JSON.parse(readFileSync(new URL('../tools/ci/package-lock.json', import.meta.url), 'utf8'));
+
+test('#1892 every action is pinned by commit SHA, and every npm install is locked', () => {
+  const uses = [], npm = [];
+  for (const { f, src } of _wfAll()) {
+    for (const m of src.matchAll(/^\s*(?:- )?uses: (\S+)(.*)$/gm)) uses.push({ f, ref: m[1], note: m[2] });
+    for (const m of src.matchAll(/\bnpm (?:i|install|ci|add)\b[^\n]*/g)) npm.push({ f, cmd: m[0] });
+  }
+  const floating = nonEmpty(uses, 'action references').filter(u => !/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/.test(u.ref));
+  assert.deepEqual(floating.map(u => `${u.f}: ${u.ref}`), [], 'an action referenced by tag or branch can change under a green run');
+  // The version a SHA stands for is read by humans, so it rides beside it.
+  assert.deepEqual(uses.filter(u => !/^ # v\d+(\.\d+)*$/.test(u.note)).map(u => `${u.f}: ${u.ref}`), [],
+    'each SHA carries a `# vX.Y.Z` note naming the release it is');
+  const LOCKED = 'npm ci --prefix tools/ci --no-audit --no-fund && ln -s tools/ci/node_modules node_modules';
+  assert.deepEqual(nonEmpty(npm, 'npm commands in CI').filter(n => n.cmd !== LOCKED).map(n => `${n.f}: ${n.cmd}`), [],
+    'every npm install in CI is `npm ci` from the committed lockfile, never a floating `npm install`');
+  // The lockfile must describe package.json, or npm ci refuses and every network job goes red.
+  const deps = _ciPkg.dependencies;
+  assert.ok(nonEmpty(Object.keys(deps), 'CI tool dependencies').length >= 3, 'playwright, eslint and globals at least');
+  assert.deepEqual(Object.entries(deps).filter(([, v]) => !/^\d+\.\d+\.\d+$/.test(v)), [], 'top-level versions are exact');
+  assert.deepEqual(_ciLock.packages[''].dependencies, deps, 'package-lock.json is in sync with package.json');
+  for (const [name, v] of Object.entries(deps))
+    assert.equal(_ciLock.packages[`node_modules/${name}`]?.version, v, `the lock resolves ${name} to ${v}`);
+  assert.deepEqual(Object.entries(_ciLock.packages).filter(([k, p]) => k && !p.integrity).map(([k]) => k), [],
+    'every locked package carries an integrity hash');
 });
 
 // #1597: Node 23 changed `node --test`'s default reporter, the mutation tool parsed the old one, and
@@ -33520,8 +33757,11 @@ test('undefined-name gate: CI runs it after proving it can fail, on the versions
     'the job runs the gate WITH --self-test, which must see it fail on known cases before a pass counts');
   const pinned = (txt) => (/eslint@(\d+\.\d+\.\d+) globals@(\d+\.\d+\.\d+)/.exec(txt) || []).slice(1).join(' ');
   const tool = readFileSync(new URL('../tools/check-undefined-names.mjs', import.meta.url), 'utf8');
-  assert.ok(pinned(steps), 'CI pins exact eslint and globals versions');
-  assert.equal(pinned(tool), pinned(steps), 'the versions the tool tells a developer to install are the ones CI runs');
+  // #1892: CI installs from the lockfile, so its versions are the ones tools/ci/package.json names.
+  const ci = JSON.parse(readFileSync(new URL('../tools/ci/package.json', import.meta.url), 'utf8')).dependencies;
+  assert.ok(steps.includes('npm ci --prefix tools/ci'), 'the job installs from the CI lockfile');
+  assert.ok(pinned(tool), 'the tool names exact eslint and globals versions');
+  assert.equal(pinned(tool), `${ci.eslint} ${ci.globals}`, 'the versions the tool tells a developer to install are the ones CI runs');
   // It needs the network, so it must not sit among the jobs pinned offline.
   assert.ok(_wfTests.indexOf('\n  undefined-names:') > _wfTests.indexOf('\n  browser-smoke:'), 'after browser-smoke, outside the offline span');
 });
@@ -33594,6 +33834,13 @@ test('#1735 browser shards: every check belongs to exactly one shard, and a bad 
     'and node:test\'s own test() is not imported under that name');
   assert.match(_browserSrc, /process\.env\.POINTLINER_BROWSER_WS\s*\? await chromium\.connect\(process\.env\.POINTLINER_BROWSER_WS\)/,
     'a shard connects to the shared browser');
+  // #1896: a hung shard is killed rather than holding the run open, and a signal closes the shared
+  // Chromium on the way out (the `finally` that otherwise does it never runs on a signal).
+  const runner = readFileSync(new URL('../tools/browser-shards.mjs', import.meta.url), 'utf8');
+  const spawnCall = between(runner, "spawn(process.execPath, ['--test', 'tests/browser.mjs'], {", '});');
+  assert.ok(spawnCall.includes('timeout: SHARD_TIMEOUT_MS,'), 'each shard spawn carries the per-shard timeout');
+  assert.match(runner, /for \(const sig of \['SIGINT', 'SIGTERM'\]\)\n\s*process\.once\(sig, \(\) => \{ server\.close\(\)/,
+    'a signal closes the shared Chromium');
 });
 
 // ── #1166: the Font Awesome rebuild job ──────────────────────────────────────────────────────────
@@ -35709,7 +35956,7 @@ test('#1472 an exact label beats a prefix of someone else\'s id', () => {
 // The ratchet. Enumerated from the pool rather than a hand list, so a command added later whose id
 // prefixes another command's label fails HERE instead of being reported by a user.
 test('#1472 census: every command in every pool is selected by its own name', () => {
-  const wrong = [], byExactId = [];
+  const wrong = [], byExactId = [], byOwner = [];
   let checked = 0;
   for (const trig of nonEmpty(['/', '@', '{'], 'builder triggers')) {
     const pool = Array.from(c.builderCmdPool(trig));
@@ -35727,6 +35974,8 @@ test('#1472 census: every command in every pool is selected by its own name', ()
       // The one sanctioned loss: this label is exactly ANOTHER command's id, and an exact id is the
       // stronger signal. Collected rather than waved through, so the exemption is proven to fire.
       if (String(got.id || '').toLowerCase() === label.toLowerCase()) { byExactId.push(`${trig} ${label} → ${got.id}`); continue; }
+      // #1878: a word another command `owns` (roll → Dice roll) goes to that owner outside the { menu.
+      if (got.owns === label.toLowerCase() && trig !== '{') { byOwner.push(`${trig} ${label} → ${got.id}`); continue; }
       wrong.push(`${trig} ${JSON.stringify(label)} (id=${cmd.id}) selected ${JSON.stringify(got.label)} (id=${got.id})`);
     }
   }
@@ -35736,6 +35985,20 @@ test('#1472 census: every command in every pool is selected by its own name', ()
   assert.ok(byExactId.length > 0, 'the exact-id exemption must actually fire, or it is dead code in the test');
   assert.deepEqual([...new Set(byExactId.map(s => s.split(' ')[1]))], ['TODO'],
     'exactly one label in the pool is another command id, and it is the one measured');
+  assert.deepEqual(byOwner.sort(), ['/ roll → dice', '@ roll → dice'],
+    'the owned-word exemption is the {roll:} form outside the { menu, and nothing else');
+});
+
+// #1878: `/roll` + Enter wrote {roll: is:todo} (a pick from your document) because that form's id is
+// the word itself; at a table the word means dice. The { menu keeps the form, where it is the form.
+test('#1878 the bare word roll selects Dice roll in the / and @ menus, the roll form in the { menu', () => {
+  const pick = (q, trig) => { const vis = c.builderFilterCmds(c.builderCmdPool(trig), q, trig); return vis[c.builderBestIdx(vis, q, trig)]; };
+  // precondition: the form whose id IS the word is still in the / list, so exact-id alone would pick it
+  assert.equal(Array.from(c.builderFilterCmds(c.builderCmdPool('/'), 'roll', '/')).filter(x => x.id === 'roll' && x.type === 'brace').length, 1);
+  assert.equal(pick('roll', '/').id, 'dice');
+  assert.equal(pick('roll', '@').id, 'dice', 'the @ sibling had the same flaw');
+  assert.equal(pick('roll', '{').id, 'roll', 'inside { the word is the roll form');
+  assert.equal(pick('rol', '/').id, 'rolltable', 'a prefix is not the owned word: ranking below it is untouched');
 });
 
 test('#1106: the guided builder delegates every / command to slashApply, ungated', () => {
@@ -35855,6 +36118,8 @@ test('Guided types pills inline; the picker is a door, not an ambush', () => {
     'a bare { offers the full picker as an explicit last row');
   assert.ok(/const BRACE_BROWSE_ROW = \{ group: 'browse'/.test(_src), 'the row exists');
   assert.ok(/BM_GROUP_LABELS = \{ browse:/.test(_src), 'and renders under its own header');
+  // #1876: the forms group lists math, dice, roll-up: not "Grammar" in the user's sense
+  assert.match(_src, /BM_GROUP_LABELS = \{ browse: 'More', form: 'Pill forms',/);
   // braceApply routes it to the picker instead of inserting text
   const ba = fnBody(_src, 'braceApply');
   assert.ok(/if \(chosen\.group === 'browse'\) \{[\s\S]*openBuilder\('\{'\);[\s\S]*return;/.test(ba),
@@ -37803,7 +38068,7 @@ test('UXP-247 the dialog shell is the one place a dialog shell lives', () => {
 test('UXP-246 openInsertDialog stashes on cancel and clears on submit', () => {
   // Source pins: this is DOM wiring. The stash must happen inside cancel() BEFORE the nested/plain
   // teardown branches, or the card is already emptied when the values are read.
-  assert.ok(_src.includes('let _insertDrafts = {};'), 'the shared draft store must exist');
+  assert.ok(_src.includes('const _insertDrafts = {};'), 'the shared draft store must exist');
   // UXP-247 MOVED this, it did not change it. The stash-before-teardown ordering used to live in
   // openInsertDialog's own `cancel()`; it now lives once in openDialogShell's `close`, which every
   // dialog shares. Re-proved by driving before this pin was touched: 10/10 insert surfaces still
@@ -38378,6 +38643,56 @@ test('#1581 census: every module-level cache is in DOC_CACHES or named as exempt
     if (!EXEMPT[id] && !marked(declLine.get(id))) bad.push(`${id} looks like a cache and is neither registered nor exempt`);
   assert.deepEqual(bad, [], 'register each in DOC_CACHES at its declaration (marker + regDocCache), ' +
     'or, if it holds no document data, add it to EXEMPT with the reason:\n  ' + bad.join('\n  '));
+});
+
+// #1837: a module-level `let` that nothing reassigns reads as shared mutable state when it is not.
+// 17 had drifted that way (undoStack, nodeMap, the folder memos). The writes are found the way the
+// #1581 census finds declarations, by line and by name, so a new never-reassigned `let` fails here.
+test('#1837 census: a module-level let that nothing reassigns is declared const', () => {
+  const code = _src.split('\n').map(l => l.replace(/(^|\s)\/\/.*$/, '')).join('\n');
+  const decls = nonEmpty([...code.matchAll(/^let\s+([^;\n]*);/gm)].flatMap(m =>
+    [...m[1].matchAll(/(?:^|,)\s*([A-Za-z_$][\w$]*)\s*(=(?!=)|,|$)/g)].map(x => ({ name: x[1], init: x[2].startsWith('=') }))),
+  'module-level let declarators');
+  assert.ok(decls.length >= 200, `the declaration scan found only ${decls.length}; did the form change?`);
+  const writes = n => (code.match(new RegExp(`(?<![\\w$.])${n.replace(/\$/g, '\\$')}\\s*(?:\\*\\*|<<|>>>?|&&|\\|\\||\\?\\?|[-+*/%&|^])?=(?!=)` +
+    `|(?:\\+\\+|--)\\s*${n.replace(/\$/g, '\\$')}(?![\\w$])|(?<![\\w$.])${n.replace(/\$/g, '\\$')}\\s*(?:\\+\\+|--)`, 'g')) || []).length;
+  const KEEP_LET = {
+    undoStack: 'tests/browser.mjs and tools/render-benchmark.mjs reset it between fixtures',
+    redoStack: 'tests/browser.mjs and tools/render-benchmark.mjs reset it between fixtures',
+    selectedIds: 'tests/browser.mjs assigns a selection directly',
+    _recentEditNowOverride: 'the stub a test sets to freeze the search clock',
+    _qrMemo: 'shares one line with its generation stamp, which the #1581 census reads as one declaration',
+    _qrfMemo: 'shares one line with its generation stamps, which the #1581 census reads as one declaration',
+    _qpfMemo: 'shares one line with its generation stamps, which the #1581 census reads as one declaration',
+  };
+  const names = new Set(decls.map(d => d.name));
+  for (const n of Object.keys(KEEP_LET)) assert.ok(names.has(n), `${n} is no longer a module-level let: drop it from KEEP_LET`);
+  const never = decls.filter(d => !KEEP_LET[d.name] && writes(d.name) <= (d.init ? 1 : 0)).map(d => d.name);
+  assert.deepEqual(never, [], 'nothing reassigns these, so declare them const (or name the outside writer in KEEP_LET): ' + never.join(', '));
+});
+
+// #1838: a shipped function with no caller in the app is either dead or a deliberate test hook, and
+// nothing told the two apart (a 2026-11 review called four hooks dead). A hook now says so with a
+// `// test hook:` comment on its line or the line above, and the tag is held honest both ways.
+test('#1838 census: every app function with no app caller is tagged as a test hook, and every tag is true', () => {
+  const lines = _src.split('\n');
+  const code = lines.map(l => l.replace(/(^|\s)\/\/.*$/, '')).join('\n');
+  const testSrc = readFileSync(fileURLToPath(import.meta.url), 'utf8');
+  const tagged = i => lines[i].includes('// test hook:') || (i > 0 && /^\s*\/\/ test hook:/.test(lines[i - 1]));
+  const fns = [];
+  lines.forEach((l, i) => { const m = /^(?:async\s+)?function\*?\s+([A-Za-z_$][\w$]*)/.exec(l); if (m) fns.push({ name: m[1], i }); });
+  nonEmpty(fns, 'top-level function declarations');
+  // a reference not preceded by `.` (a property), but a spread `...name` still counts
+  const refs = n => (code.match(new RegExp(`(?<![\\w$])(?<!(?<!\\.)\\.)${n.replace(/\$/g, '\\$')}(?![\\w$])`, 'g')) || []).length;
+  const bad = [];
+  for (const f of fns) {
+    const uncalled = refs(f.name) <= 1;
+    if (uncalled && !tagged(f.i)) bad.push(`${f.name} has no caller in the app: tag it \`// test hook:\` with its caller, or delete it`);
+    if (!uncalled && tagged(f.i)) bad.push(`${f.name} is tagged as a test hook but the app calls it: drop the tag`);
+    if (uncalled && tagged(f.i) && !new RegExp(`\\b${f.name}\\b`).test(testSrc)) bad.push(`${f.name} is a test hook no test calls: delete it`);
+  }
+  assert.deepEqual(bad, []);
+  assert.ok(fns.filter(f => tagged(f.i)).length >= 5, 'the tagged set collapsed: did the tag form change?');
 });
 
 // #1581 SP-2, as a family: globalVarMap and globalRuleMap are SNAPSHOTS the render setup takes
@@ -39840,6 +40155,11 @@ test('#983 formatMathResult is UNCHANGED — the default the convert rounding mu
   assert.equal(c.formatMathResult(160934.4), '160934.4');
   assert.equal(c.formatMathResult(1), '1');
   assert.equal(c.formatMathResult(123456789012), '123456789012', 'the big-integer guard still holds');
+  // #1869: exact to 2^53, then 15 s.f., never 8 s.f. digits that look exact and are invented
+  assert.equal(c.formatMathResult(Number.MAX_SAFE_INTEGER), '9007199254740991');
+  assert.equal(c.formatMathResult(1e15 + 1), '1000000000000001');
+  assert.equal(c.formatMathResult(2 ** 60), '1152921504606850000');
+  assert.equal(c.formatNumDisplay(2 ** 60), '1,152,921,504,606,850,000');
   assert.equal(c.formatMathResult(c.evalMath('sin(pi)')), '0', 'and the near-zero snap, now made in evalMath (#1694)');
   // Side by side, so the change is legible as exactly one thing: display rounds, persistence does not.
   for (const [n, lossless, shown] of [
@@ -40899,6 +41219,11 @@ test('G3 rangeTableParts reads a printed range table, and names the bad line', (
   // Not a range table: the dialog reads it as rules, exactly as before.
   for (const t of ['', 'loot: sword | shield 2', 'origin: a {m}\nm: goblin | orc', 'loot: a | b\n1-3 c', 'Goblins\nWolves'])
     assert.equal(c.rangeTableParts(t), null, `${JSON.stringify(t)} is not a printed table`);
+  // #1775: a title then one name per line (a class list) is a table of equal odds, a die per entry
+  assert.deepEqual(host(c.rangeTableParts('kids\nAva\nBen\nChloe')), { name: 'kids', die: 'd3', def: 'kids: Ava | Ben | Chloe' });
+  assert.deepEqual(host(c.rangeTableParts('Reading groups:\n  Ava\n\nBen Ortiz\n')), { name: 'reading_groups', die: 'd2', def: 'reading_groups: Ava | Ben Ortiz' });
+  for (const t of ['origin: a {m}\nm: goblin\nn: orc', 'title\nloot: a | b\nc', 'a | b\nc\nd'])
+    assert.equal(c.rangeTableParts(t), null, `${JSON.stringify(t)} has a rule line, so it reads as grammar`);
   // Every failure names the line at fault and says what to do (P4).
   const BAD = [
     ['01-14 a\n16-30 b\n31-00 c', /^Nothing covers 15: line 1 \(“01-14 a”\) ends at 14 and line 2 \(“16-30 b”\) starts at 16\.$/],
@@ -40925,6 +41250,9 @@ test('G3 the Roll table dialog reads a pasted table through rangeTableParts', ()
   assert.match(g, /const roll = build\(v\);/, 'submit builds through the same path');
   assert.match(g, /if \(rt\?\.error\) return `<span class="io-preview-bad">\$\{escHtml\(rt\.error\)\}<\/span>`/, 'the preview shows the teaching message');
   assert.match(g, /Or paste a printed table/, 'the dialog says it takes one (P2)');
+  assert.match(g, /\$\{tableFlavor \? TABLE_SHAPE_HINT : 'Invalid grammar'\}/, '#1775: the table door names the shapes it reads');
+  const hint = between(_src, 'const TABLE_SHAPE_HINT = ', ';\n');
+  assert.ok(!/\u2014/.test(hint) && /name: a \| b \| c/.test(hint) && /01-15 Goblins/.test(hint), 'it names both shapes, no em dash');
   const entry = between(nonEmpty(between(_src, 'const GUIDE = [', '// GUIDE-END'), 'the GUIDE source block'), "{ id:'range-table'", '] },');
   assert.match(entry, /01-15 Goblins/, 'the guide teaches the pasted form');
 });
@@ -43461,7 +43789,8 @@ test('#1584 the link-token grammar is spelled once, and every reader builds from
     handlePaste: /const tok = parseLinkToken\(text\);/,
   };
   for (const [fn, re] of nonEmpty(Object.entries(READERS), 'link readers'))
-    assert.match(fnBody(_src, fn), re, `${fn} must read link tokens through the one grammar`);
+    assert.match(fn === 'collectLinks' ? between(_src, "makeDocCache('collectLinks',", '\n});') : fnBody(_src, fn), re,
+      `${fn} must read link tokens through the one grammar`);   // #1839: collectLinks is a makeDocCache tenant
   assert.match(_src, /\nconst WLINK_RE = linkTokenRe\(\);\n/, 'the shared scanner is the grammar too');
   // the paste door's caret step reads the label parseLinkToken returned
   assert.match(fnBody(_src, 'handlePaste'), /getCaretOffset\(content\) - linkOnly\.label\.length - 2/);
@@ -43982,6 +44311,32 @@ test('untrusted file: arrAttr keeps only object records with a string key', () =
   assert.deepEqual(arr('{"key": "k"}', '_dice'), [], 'the #448 non-array guard still holds');
   assert.match(fnBody(_src, 'fromOpml'), /const freshId = \(raw\) => \{ let id = raw && !\/\["\\\\\\x00-\\x1f\]\/\.test\(raw\) \? raw : uid\(\);/,
     'an id that cannot sit inside the raw [data-id="…"] selectors is reassigned');
+});
+// #1889: opening a large OPML spent its time on ~30 getAttribute calls per point and a whole-tree
+// querySelector('parsererror'). The attributes are now read once; the parse error is looked for where
+// engines put it. fromOpml needs a real DOMParser, so the helpers are tested here and the call sites pinned.
+test('#1889 fromOpml reads each point\'s attributes once and finds a parse error without a tree search', () => {
+  const a = c.opmlAttrs({ attributes: [{ name: 'text', value: '' }, { name: '_id', value: 'n1' }, { name: '_x', value: 'v' }] });
+  assert.equal(a.getAttribute('_id'), 'n1');
+  assert.equal(a.getAttribute('text'), '', 'an empty attribute is still present, as getAttribute says');
+  assert.equal(a.getAttribute('_note'), null, 'absent reads null, as getAttribute does');
+  assert.equal(a.getAttribute('toString'), null, 'no inherited name leaks through');
+  assert.deepEqual(JSON.parse(JSON.stringify(a.pairs)), [['text', ''], ['_id', 'n1'], ['_x', 'v']], 'opmlExtras gets every pair in order');
+  assert.deepEqual(JSON.parse(JSON.stringify(c.arrAttr(a, '_dice', () => assert.fail('an absent sidecar is not a drop')))), []);
+  // Shapes measured in Chromium (root's first child; html > body when nothing parsed) and Firefox (the root).
+  const e = (localName, first = null) => ({ localName, firstElementChild: first });
+  const failed = root => c.xmlParseFailed({ documentElement: root });
+  assert.equal(failed(e('parsererror')), true, 'Firefox: the error is the root');
+  assert.equal(failed(e('opml', e('parsererror'))), true, 'Chromium: the error is the root\'s first child');
+  assert.equal(failed(e('html', e('body', e('parsererror')))), true, 'Chromium, nothing parsed: html > body > error');
+  assert.equal(failed(null), true, 'no root at all');
+  assert.equal(failed(e('opml', e('head', e('title')))), false, 'a valid OPML');
+  assert.equal(failed(e('opml', e('body', e('outline')))), false, 'a valid OPML with no head');
+  const fn = fnBody(_src, 'fromOpml');
+  assert.ok(fn.includes("if (xmlParseFailed(doc)) throw new Error('Invalid OPML');"), 'File > Open still rejects a malformed file');
+  assert.ok(!fn.includes("querySelector('parsererror')"), 'no whole-document search');
+  assert.ok(fn.includes('function po(node, depth = 0) {\n    const el = opmlAttrs(node);'), 'every point reads through the one-pass view');
+  assert.ok(fn.includes('opmlExtras(el.pairs, OPML_KNOWN_ATTRS)'), 'unknown attributes come from the same pass');
 });
 test('untrusted file: a throwing pill renderer costs one row its pills, never the whole render', () => {
   const ctx = c._context;

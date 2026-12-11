@@ -264,15 +264,16 @@ sitting. `Enter` captures; `Shift+Enter` adds a line break; `Esc` closes.
 
 **Capture from a link.** With Pointliner installed as an app, or open from a web address, opening
 it with `?append=your text` in the address adds that text as a point, and sharing a page or a
-selection to it from your system share menu does the same.
+selection to it from your system share menu does the same. Any website can link to that address, so
+Pointliner first shows you the text and asks: **Add point** adds it, **Discard** adds nothing.
 
 It arrives as plain text, never run as a pill, and the address is cleaned up so a reload cannot add
 it twice. With no inbox set it lands at the top level, like any other capture.
 
 **Capture from a link.** Opening Pointliner with `?append=your text` on the end of its address adds
 that text to your inbox as a point, and sharing a page or a selection to it from your system share
-menu does the same, as plain text. Both work on the web or in the installed app, not on a document
-opened as a local file.
+menu does the same, as plain text, once you choose **Add point** in the dialog that shows it. Both
+work on the web or in the installed app, not on a document opened as a local file.
 
 ## Nicknames (aliases)
 

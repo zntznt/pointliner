@@ -32,22 +32,33 @@ export function parseShard(spec) {
 // shard most of them. No shard means every check.
 export const inShard = (k, shard) => !shard || k % shard.total === shard.index - 1;
 
+// #1896: a wedged shard used to hold the run (and the shared Chromium) open forever. A whole local
+// run is about 6.5 min, so 30 min per shard only ever fires on a hang, as mutation-check's does.
+export const SHARD_TIMEOUT_MS = 30 * 60 * 1000;
+
 async function main() {
   const total = Number(process.argv[2] || 3);
   if (!Number.isInteger(total) || total < 1) throw new Error('usage: node tools/browser-shards.mjs [shards]');
   const { chromium } = await import('playwright');
   const server = await chromium.launchServer(process.env.PLAYWRIGHT_CHROMIUM_PATH
     ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH } : {});
+  // `finally` below does not run on a signal, so Ctrl+C would orphan the shared Chromium.
+  for (const sig of ['SIGINT', 'SIGTERM'])
+    process.once(sig, () => { server.close().finally(() => process.exit(130)); });
   const run = index => new Promise(resolve => {
     const child = spawn(process.execPath, ['--test', 'tests/browser.mjs'], {
       cwd: ROOT,
       env: { ...process.env, POINTLINER_BROWSER_SHARD: `${index}/${total}`, POINTLINER_BROWSER_WS: server.wsEndpoint() },
+      timeout: SHARD_TIMEOUT_MS,
     });
     let out = '';
     child.stdout.on('data', d => { out += d; });
     child.stderr.on('data', d => { out += d; });
     // Printed whole when the shard ends, so three TAP streams do not interleave.
-    child.on('close', code => { process.stdout.write(`\n# ── shard ${index}/${total} ──\n${out}`); resolve(code); });
+    child.on('close', (code, signal) => {
+      if (signal) out += `\n# shard killed by ${signal}${signal === 'SIGTERM' ? ' (hung past the per-shard timeout?)' : ''}\n`;
+      process.stdout.write(`\n# ── shard ${index}/${total} ──\n${out}`); resolve(code ?? 1);
+    });
   });
   try {
     const codes = await Promise.all(Array.from({ length: total }, (_, i) => run(i + 1)));
