@@ -204,6 +204,24 @@ ways out depending on what you want to keep:
 Plain text everywhere, no lock-in: Pointliner is built to slot into your process and let you leave
 it whenever you want, taking your work with you.
 
+### Pointliner in git
+
+The `.opml` file is a good citizen in version control. Each point is one line, each document
+setting (footnotes, units, saved searches, templates) is one line of the head, and the file carries
+no save timestamp, so saving an unchanged document changes nothing. A commit shows only the lines you
+actually changed, and two branches that edit points in different places merge without a conflict.
+Renaming one point reads like this:
+
+```diff
+   <body>
+-    <outline text="Buy milk" _id="k3x9a1"/>
++    <outline text="Buy oat milk" _id="k3x9a1"/>
+     <outline text="Call the vet" _id="m2p7q0"/>
+```
+
+Two branches that both add a footnote, or both change the same point, still conflict on that one
+line, as any text file would.
+
 ---
 
 **Next:** [Getting around](getting-around.md), [Tasks and organizing](tasks-and-organizing.md), or
