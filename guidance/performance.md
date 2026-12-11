@@ -7,6 +7,9 @@
 > baseline; `toOpml` improved ~70%. The tables in this section are still the July numbers.
 > **Render re-measured 2026-12-02:** see "Lazy row context" below for a paired browser comparison
 > against `76f6c5c`, plus the maintained `tools/render-benchmark.mjs` driver.
+> **Ceilings re-ranked 2026-12-10 (#1887)** from the 2026-12-09 review's paired A/B (July `68a3f00`,
+> October `f7104c9` and `5dd931f`, one browser session, alternating order). Search is no longer the
+> first ceiling; see "The three ceilings, ranked". The July tables below stay as dated history.
 **Method:** synthetic trees of N nodes driven through the live code paths; times in ms.
 Re-run harness at the bottom; re-measure and update the date/commit when the numbers
 move materially.
@@ -42,8 +45,8 @@ confirms no regression at 50k nodes.
 > **One-line positioning:** as fast as the good lightweight virtualized outliners
 > (Workflowy-class), and notably *better* than the reactive-graph-DB tools (Logseq /
 > Roam) in the few-thousand-to-10k range that trips them up — because Pointliner has no
-> eager reactive query layer. Its honest ceiling is **search latency**, and it arrives
-> gradually: storage stopped being the wall once OPFS became the durable primary
+> eager reactive query layer. Its honest ceiling is **structural-edit latency** (search until
+> the 2026-12-10 re-rank), and it arrives gradually: storage stopped being the wall once OPFS became the durable primary
 > (measured 2026-07-28 — a 100k-point / 26 MB document autosaves and survives a reload).
 
 ---
@@ -67,19 +70,23 @@ confirms no regression at 50k nodes.
   points the `localStorage` write fails and `autosaveDisabled` flips true, OPFS takes the whole
   payload (6.6 / 13.2 / **26.4 MB**), and **every point comes back after a reload** — 100,000 of
   100,000, with zero page errors. See "Past the `localStorage` wall".
-- **The ceiling that remains is search, and it arrives gradually.** No cliff: at 100k points
-  typing is still 5.8 ms median and a structural edit 313 ms, while an applied query is 1.6 s. So
-  the document stops being *pleasant* long before it stops *working*, which is the opposite of the
+- **The ceiling that remains is the structural edit, and it arrives gradually.** No cliff: the
+  document stops being *pleasant* long before it stops *working*, which is the opposite of the
   old storage wall's behaviour (fine, fine, fine, then auto-backup off).
-- **The first thing you *feel* is search — past ~25k on M, past ~10k on W.** Each applied
-  query walks the whole tree: 34 / 82 / 156ms at 10k / 25k / 50k on M, and 83 / 201 / 372ms
-  on W. Structural edits (Enter / indent / delete / move: a full `render()` + a whole-tree
-  `JSON.stringify` undo snapshot) came down ~3× since the June run and stay under ~30ms
-  even at 50k on M, ~63ms on W. Plain typing pays neither cost.
+- **What you *feel* first in a big document (re-ranked 2026-12-10):** a structural edit (Enter /
+  indent / delete / move: a full `render()` plus an O(total) undo snapshot), ~165 to 181 ms per
+  Enter at 50k on the 2026-12-09 review host and flat across July, October and December builds.
+  Search came down 3 to 5x since July (`applySearch('words')` 639 to 761 ms then, 128 to 212 ms now,
+  50k, same host), so it is now second. Two ceilings the July ranking never named were measured by
+  that review and fixed the same day: the caret leaving a point re-scanned the whole document for
+  unlinked references (226 to 257 ms per move at 50k; #1795, now ~10 ms), and one 50k snapshot
+  filled the whole undo budget (#1796, ten Enters now stay undoable). Plain typing pays none of it.
+  The July per-machine figures (search 34 / 82 / 156 ms on M, 83 / 201 / 372 ms on W) are history.
 - **Why it doesn't lag like Logseq/Roam at a few thousand nodes:** two deliberate choices —
   (1) a genuinely **virtualized DOM** (~35 row elements exist at any size), and (2) the
-  **keystroke hot path does near-zero whole-tree work** (the 9 doc-caches are lazy *and*
-  not read on every keystroke — only when you type a trigger like `/`, `{`, `#`).
+  **keystroke hot path does near-zero whole-tree work** (the doc-caches registered in
+  `DOC_CACHES` are lazy *and* not read on every keystroke, only when you type a trigger like
+  `/`, `{`, `#`). That held for characters but not for the caret leaving a point until #1795.
 - **The 2026-07-21 batch-table render optimization did not regress pure-core costs** at 50k nodes.
   The DOM-bounded gains (`repaintComputedDependents` target-set, `mtInline` batch, `mdInline`
   fast-path, `globalRuleMap`) will be verified on the next M/W browser re-run.
@@ -88,8 +95,11 @@ confirms no regression at 50k nodes.
 
 ## Pure-core measurements — Debian container (D)
 
-Measured 2026-07-21 at `a631c2c` in Node v22.14.0 via `tests/performance.mjs` (the same
-load-cores sandbox the test suite uses). Times in ms; 10% of synthetic nodes carry math
+Measured 2026-07-21 at `a631c2c` in Node v22.14.0 via a scratch script in the same
+load-cores sandbox the test suite uses; that script was never committed (there is no
+`tests/performance.mjs`). The maintained, re-runnable driver is `tools/render-benchmark.mjs`
+(paired browser timings of render and Enter + undo), and the console harness at the bottom of
+this file reproduces the sweep. Times in ms; 10% of synthetic nodes carry math
 pills to exercise the collector paths realistically. The browser tables below capture the
 hot-path (render / keystroke / scroll) numbers these can't measure.
 
@@ -120,7 +130,7 @@ shape is what matters here (it's linear in pills, as expected).
 ### Per-keystroke latency — the number that matters most
 
 Real `input` events fired through the live `attachContentEvents` handler (`editableText` +
-`markDirty` + `scheduleReconcile` + the `checkSlash`/`checkBrace`/`checkTag`/… chain), in a
+`markDirty` + `scheduleReconcile` + the `checkSlash`/`checkBraceTrigger`/`checkTagTrigger`/… chain), in a
 **fully-expanded** 10k-node document (all 10,000 rows visible, nothing collapsed):
 
 | metric | M (Mac) | W (Ryzen 5800H) |
@@ -870,11 +880,27 @@ perceptible line, so it moves the envelope.
 > warning and no loss (measured to 100k points / 26 MB), so **search is now the ceiling a user
 > hits first** on any browser with OPFS. Storage drops to third, and applies only to the browsers
 > without it.
+>
+> **Re-ranked again 2026-12-10 (#1887).** The 2026-12-09 review's paired A/B (three builds, one
+> browser session, alternating order, 50k points, medians in ms) showed search is no longer first:
+>
+> | 50k points | Jul `68a3f00` | Oct `f7104c9` | Dec `5dd931f` |
+> |---|---:|---:|---:|
+> | `applySearch('words')` | 639 to 761 | 107 | 128 to 212 |
+> | Enter (`insertSiblingAfter`, sync) | 164 to 316 | 185 to 205 | 165 to 181 |
+> | focus move to the next row | 8,824 to 14,902 | 10,577 to 10,686 | 226 to 257 |
+> | `snapshot()` | 63 to 78 | 57 to 58 | 61 to 71 |
+>
+> The focus move was the first thing a user felt; #1795 took it to ~10 ms at 50k, and #1796 made
+> undo history survive at 50k. Both are guarded by driven checks in `tests/browser.mjs` (the
+> generation stays put while arrowing; ten Enters at 50k all undo). So the order is now:
+> **structural edit, then search, then storage.** Items 1 and 2 below are numbered in the July
+> order and their M/W/D figures are July's; read them as history until re-measured.
 
-**The ranking is machine-independent; only the distance between rungs changes.** Search is the
-first thing anyone feels, and the slower the machine the earlier it arrives.
+**The ranking is machine-independent; only the distance between rungs changes.** In July search was
+the first thing anyone felt, and the slower the machine the earlier it arrived.
 
-1. **Search (M ~156 ms, W ~372 ms per query at 50k; D ~678 ms).** Each *applied* query (debounced
+1. **Search (July: M ~156 ms, W ~372 ms per query at 50k; D ~678 ms; now second).** Each *applied* query (debounced
    140 ms, so not per-keystroke) is a full `computeMatchSet` walk; `is:failing` additionally
    runs `evalCheck` per node. Fine to ~10k on M (~34 ms), noticeable past ~25k (~82 ms). On
    W it is fine to ~5k (~44 ms) and noticeable from ~10k (~83 ms) — **the one ceiling the
@@ -940,7 +966,7 @@ first thing anyone feels, and the slower the machine the earlier it arrives.
    the pin includes the negative control (an unbumped mutation keeps serving the stale blob — the
    same contract every other doc-cache has) plus an id-collision case proving the WeakMap choice.
 
-2. **Structural-edit latency (grows with size, but stays under the line at 50k on both).**
+2. **Structural-edit latency (now first; grows with size, and in July stayed under the line at 50k on both).**
    Each structural op pays `pushUndo` → `snapshot` (`packTree(root)`, O(total), #1796) + a
    full `render()` + the next reads of the doc-caches. M: ~11 ms at 25k, ~29 ms at 50k —
    down ~3× from the June run's 88 ms. W: ~11 ms at 10k, ~26 ms at 25k, ~63 ms at 50k, so
@@ -968,9 +994,10 @@ first thing anyone feels, and the slower the machine the earlier it arrives.
   reason it doesn't die where DOM-the-whole-tree outliners do.
 - **Lazy, generation-keyed caches.** `markDirty()`/`resetDocCaches()` do exactly `_varsVer++`;
   the whole-tree collectors, all registered in `DOC_CACHES` (see CLAUDE.md) (`collectVars`, `collectRules`, `collectLinks`, `collectTags`,
-  `collectCallables`, `collectSequences`, `knownStates`, `stateCmds`, `collectPropKeys`) re-walk only
-  on the *next read after* an edit — and the keystroke path doesn't read them. A full cold re-walk of
-  all nine is ~6 ms at 10k, so even pathological invalidation is cheap. (`allSequences` is an uncached
+  `collectCallables`, `collectSequences`, `knownStates`, `stateCmds`, `collectPropKeys`, and many more
+  since) re-walk only on the *next read after* an edit, and the keystroke path doesn't read them. In
+  July a full cold re-walk of the nine that existed then was ~6 ms at 10k; the registry has roughly
+  tripled since and the whole set has not been re-measured cold. (`allSequences` is an uncached
   wrapper over the cached `collectSequences`.)
 - **Hybrid undo.** Text edits = O(1) `recordTextEdit` diffs; only *structural* ops snapshot
   the tree. `UNDO_MAX_ENTRIES=100`, `UNDO_MAX_BYTES≈24 MB`. A snapshot was one whole-tree string,

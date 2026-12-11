@@ -1410,6 +1410,45 @@ test('#1785 reloading a folder document keeps its restore point and claims no ou
   assert.deepEqual(pageErrors, []);
 });
 
+// #1841: a folder reopen at boot with an EMPTY browser slot (cleared site data, or a document past the
+// slot's ceiling) left the first-run Welcome chooser over the user's own document, and autosave off.
+// #1843: deleting the open folder document kept the slot as its restore point, which lags the debounce.
+test('#1841 #1843 a folder reopen with an empty slot drops the chooser; deleting keeps the live copy', { skip: skip() }, async t => {
+  const origin = swOrigin();
+  const url = await origin.listen();
+  t.after(() => origin.close());
+  const pg = await fresh(url);
+  await pg.evaluate(async () => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('empty-slot', { create: true });
+    const r = mkRoot(); r.docId = 'doc-empty-slot'; r.children.push(mkNode('folder text'));
+    await safeWriteOpml(dir, 'a.opml', toOpml(r));
+    await safeWriteOpml(dir, 'b.opml', toOpml(mkRoot()));
+    await idbSet(WORKSPACE_KEY, { dir, name: 'a.opml' });
+    clearTimeout(autosaveTimer);
+    localStorage.removeItem('pointliner_autosave');
+    await (await navigator.storage.getDirectory()).removeEntry('autosave.json').catch(() => {});
+  });
+  await pg.reload();
+  await waitFn(pg, () => typeof workspaceFile !== 'undefined' && !!workspaceFile && _opfsReconciled);
+  assert.deepEqual(await pg.evaluate(() => ({
+    welcome: _welcomeOpen, overlay: document.getElementById('io-back').classList.contains('on'),
+    file: fileName, texts: root.children.map(n => n.text),
+  })), { welcome: false, overlay: false, file: 'a.opml', texts: ['folder text'] }, 'the reopened document, with no chooser over it');
+  // autosave is on again: an edit reaches the folder file through the ordinary debounce
+  await pg.evaluate(() => { root.children.push(mkNode('typed after reopen')); markDirty(); });
+  await waitFn(pg, async () => (await (await workspaceDir.getFileHandle('a.opml')).getFile()).text().then(s => s.includes('typed after reopen')));
+  // #1843: an edit still inside the debounce is in the restore point the delete keeps
+  const kept = await pg.evaluate(async () => {
+    root.children.push(mkNode('LATEST edit')); markDirty();
+    openConfirmDialog = async () => true;
+    await deleteWorkspaceDoc('a.opml');
+    const entry = readPrevVersions()['doc-empty-slot'];
+    return entry && JSON.parse(entry.prev).root.children.map(n => n.text);
+  });
+  assert.deepEqual(kept, ['folder text', 'typed after reopen', 'LATEST edit'], 'the deleted document, as it was on screen');
+  assert.deepEqual(pageErrors, []);
+});
+
 // #1786: a reconnect after lost access decided from the browser slot, which stops updating once a
 // document passes the localStorage ceiling, so everything written while the folder was unreachable
 // was replaced by the disk copy and no restore point held it. Unchanged disk: the live copy is kept
@@ -2975,6 +3014,37 @@ test('#1471 the cursor-state path agrees, and the refusals name their remedy', {
   await pg.close();
 });
 
+// #1851: the Shortcuts sheet says Ctrl/Cmd+Shift+S and +P act on "this point", but from the row
+//     cursor (no selection) they fell through to the browser (Firefox: a private window). Their
+//     siblings L and Shift+F10 also only worked while editing. Driven from a real Escape-to-cursor.
+test('#1851 the row cursor cycles state and priority, copies a link and opens the menu', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    root.children = [mkNode('Call Rosa'), mkNode('Buy milk')];
+    buildIndex(root, null); markDirty(); render();
+    const c = document.querySelector('.node-content'); enterEdit(c, nodeById(c.dataset.id)); c.focus();
+  });
+  await pg.waitForTimeout(250);
+  await pg.keyboard.press('Escape'); await pg.waitForTimeout(250);
+  const cursor = await pg.evaluate(() => ({ editing: activeContentId, sel: selectedIds.size, on: selFocusId === root.children[0].id }));
+  assert.deepEqual(cursor, { editing: null, sel: 0, on: true }, 'precondition: standing on the first point, not editing, nothing selected');
+  const press = async (k) => pg.evaluate(k => {
+    const ev = new KeyboardEvent('keydown', { key: k, ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true });
+    (document.activeElement || document.body).dispatchEvent(ev); return ev.defaultPrevented;
+  }, k);
+  assert.equal(await press('S'), true, 'S is the app\'s, not the browser\'s');
+  assert.match(await pg.evaluate(() => root.children[0].text), /^#TODO Call Rosa$/, 'S gave the cursor point a state');
+  assert.equal(await press('P'), true);
+  assert.match(await pg.evaluate(() => root.children[0].text), /^#TODO \[#A\] Call Rosa$/, 'P gave it a priority');
+  assert.equal(await pg.evaluate(() => root.children[1].text), 'Buy milk', 'only the cursor point moved');
+  assert.equal(await pg.evaluate(() => activeContentId), null, 'and it stayed out of edit');
+  assert.equal(await press('L'), true, 'L copies the cursor point\'s link');
+  await pg.keyboard.press('Shift+F10'); await pg.waitForTimeout(300);
+  assert.equal(await pg.evaluate(() => document.getElementById('bpop')?.classList.contains('on') && bpopReturnFocus === root.children[0].id), true,
+    'Shift+F10 opens the cursor point\'s menu');
+  await pg.close();
+});
+
 // 30. #1472 — typing a command's whole name pre-selected a DIFFERENT command, and Enter then did
 //     something unrelated: `Variable` selected `Variables panel` (a side-panel toggle whose id
 //     starts with the word) and opened a panel instead of declaring a variable. Driven because the
@@ -3012,6 +3082,30 @@ test('#1472 typing a command name selects that command, and Enter runs it', { sk
   }));
   assert.equal(after.varPanelOpen, false, 'Enter must not open the Variables side panel');
   assert.ok(!/\/Variable/i.test(after.text), 'and must not leave the typed command sitting in the point');
+  await pg.close();
+});
+
+// #1878: `/roll` + Enter wrote {roll: is:todo} (a pick from your document, empty on a fresh one)
+//     because that form's id is the word itself. At a table the word means dice.
+test('#1878 /roll pre-selects Dice roll and Enter opens the dice form', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await blankWithCaret(pg);
+  await pg.keyboard.type('/', { delay: 20 }); await pg.waitForTimeout(450);
+  await pg.keyboard.type('roll', { delay: 22 }); await pg.waitForTimeout(500);
+  const menu = await pg.evaluate(() => {
+    const items = [...document.querySelectorAll('.builder-item')];
+    const name = el => (el.querySelector('.cmd-label')?.innerText || '').trim();
+    const act = items.filter(i => i.classList.contains('active'));
+    return { labels: items.map(name), active: act.length === 1 ? name(act[0]) : `${act.length} active` };
+  });
+  assert.ok(menu.labels.filter(l => l === 'roll').length >= 1, `precondition: the roll form is still offered, got ${JSON.stringify(menu.labels)}`);
+  assert.equal(menu.active, 'Dice roll');
+  await pg.keyboard.press('Enter'); await pg.waitForTimeout(700);
+  const t = await pg.evaluate(() => ({ text: root.children[0].text }));
+  assert.ok(!/roll:/.test(t.text), `Enter must not write the roll-on-document form, got ${JSON.stringify(t.text)}`);
+  assert.equal(await pg.evaluate(() => document.activeElement.id), 'io-fld-expr', 'Enter opened the dice form');
+  await pg.keyboard.type('2d6', { delay: 20 }); await pg.keyboard.press('Enter'); await pg.waitForTimeout(700);
+  assert.deepEqual(await pg.evaluate(() => (root.children[0].dice || []).map(d => d.expr)), ['2d6'], 'and the point holds one live dice roll');
   await pg.close();
 });
 
@@ -6152,6 +6246,23 @@ test('#1508 the day’s expand button and the day cell both answer the keyboard'
     'Enter on a day cell must not leave the keyboard on <body> with nowhere to go');
   assert.match(acted.ae, /cap-input/, 'it lands in the capture strip, where the point gets typed');
   assert.match(acted.live, /schedule/i, 'and says what it opened, for a reader who cannot see it');
+  await pg.close();
+});
+
+// #1894: weekday names come from the document's <_calendar> head, so the Week header shows them as text.
+test('#1894 a calendar weekday name renders as text in the agenda Week header, never as markup', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const got = await pg.evaluate(() => {
+    const today = dueDateToday();
+    root.calendar = normalizeCalendar({ months: [{ name: 'Only', days: 400 }], epochDay: today, week: { length: 7, days: ['<b', '<i', '<u', '<s', '<q', '<p', '<a'] } });
+    buildIndex(root, null); markDirty(); render();
+    agendaView = 'week'; openAgenda();
+    const grid = document.querySelector('#agenda-strip');
+    return { dows: [...grid.querySelectorAll('.agw-dow')].map(e => e.textContent).sort(),
+      stray: grid.querySelectorAll('.agw-colhead b, .agw-colhead i, .agw-colhead u, .agw-colhead s, .agw-colhead q, .agw-colhead p, .agw-colhead a').length };
+  });
+  assert.deepEqual(got, { dows: ['<a', '<b', '<i', '<p', '<q', '<s', '<u'], stray: 0 });
+  assert.deepEqual(pageErrors, []);
   await pg.close();
 });
 
@@ -11178,6 +11289,27 @@ test('Open selects the correct document and Save target after success or failure
   }
 });
 
+// #1889: fromOpml stopped searching the whole tree for <parsererror> and looks where the engine puts
+// it. Where that is was measured in Chromium, so it is checked here, in Chromium, for every shape:
+// nothing parsed (html > body > error), an error mid-file (the root's first child), and a valid file
+// whose attributes, read once into a Map, must all still arrive.
+test('#1889 fromOpml rejects every malformed shape and still reads a valid file whole', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const out = await pg.evaluate(() => {
+    const bad = ['', 'not xml', '<opml><body>', '<opml><body><outline text="a"></body></opml>', '<opml/>trailing'];
+    const threw = bad.map(x => { try { fromOpml(x); return false; } catch (e) { return e.message; } });
+    const r = fromOpml('<opml version="2.0"><head><title>T</title></head><body>' +
+      '<outline text="- [x] done" _id="a1" _note="n" _collapsed="true" _dice=\'[{"key":"k","expr":"2d6"}]\' _future="v">' +
+      '<outline text="child"/></outline></body></opml>');
+    const n = r.children[0];
+    return { threw, n: { id: n.id, text: n.text, note: n.note, type: n.type, checked: n.checked, collapsed: n.collapsed,
+      dice: n.dice, math: n.math, xattrs: n.xattrs, kids: n.children.map(c => c.text) } };
+  });
+  assert.deepEqual(out.threw, Array(5).fill('Invalid OPML'));
+  assert.deepEqual(out.n, { id: 'a1', text: '- [x] done', note: 'n', type: 'todo', checked: true, collapsed: true,
+    dice: [{ key: 'k', expr: '2d6' }], math: [], xattrs: { _future: 'v' }, kids: ['child'] });
+});
+
 // #1592: the toolbar chooser's drag dropped a row BEFORE its target and then corrected for the
 // removal anyway, so a drop on the next row down did nothing and no row could reach the last slot.
 // Driven with the real pointer through the grip, because the drop resolves its target from the
@@ -12143,6 +12275,12 @@ test('doc-swap: a second tab saving a different document keeps the overwritten o
   } finally { await ctx.close(); }
 });
 
+// #1893: a link's ?append= text waits on a confirm; answer it the way a person does, by its button.
+async function answerAppend(pg, label) {
+  await waitFn(pg, () => ioBack.classList.contains('on') && ioCard.getAttribute('aria-label') === 'Add this point from a link?');
+  await pg.getByRole('button', { name: label, exact: true }).click();
+}
+
 test('url-append: ?append= survives the OPFS boot reconcile, is capped, and one Ctrl+Z removes it', { skip: skip() }, async () => {
   if (!browser) assert.fail(launchErr || 'no browser was launched');
   const origin = swOrigin();
@@ -12156,6 +12294,7 @@ test('url-append: ?append= survives the OPFS boot reconcile, is capped, and one 
     // The OPFS copy now matches localStorage, so the reconcile swaps it in: an append made before
     // that swap was erased while the toast still said "Captured".
     const pg = await bootIn(ctx, url + '?append=' + encodeURIComponent('Shared ' + 'x'.repeat(12000)));
+    await answerAppend(pg, 'Add point');
     await waitFn(pg, () => root.children.length === 2);
     const got = await pg.evaluate(() => ({ len: root.children[1].text.length, head: root.children[1].text.slice(0, 7),
       hint: document.getElementById('flash-hint')?.textContent || '', search: location.search }));
@@ -12180,6 +12319,7 @@ test('url-append: a capture on a first-run install closes the Welcome chooser an
     const pg = await ctx.newPage();
     const errs = []; pg.on('pageerror', e => errs.push(String(e).split('\n')[0]));
     await pg.goto(url + '?title=Shared%20page&append=shared%20body');
+    await answerAppend(pg, 'Add point');
     await waitFn(pg, t => root.children.some(n => n.text === t), CAP);
     assert.equal(await pg.evaluate(() => _welcomeOpen), false, 'the capture ends the first-run chooser, as a pick does');
     await slotHas(pg, CAP);
@@ -12188,6 +12328,31 @@ test('url-append: a capture on a first-run install closes the Welcome chooser an
     assert.deepEqual(await pg.evaluate(t => [_welcomeOpen, root.children.some(n => n.text === t)], CAP), [false, true],
       'after a reload the captured point is still there and the Welcome chooser does not come back');
     assert.deepEqual(errs, []);
+  } finally { await ctx.close(); await origin.close(); }
+});
+
+test('url-append: a link cannot write without the user, and Discard leaves the document untouched (#1893)', { skip: skip() }, async () => {
+  if (!browser) assert.fail(launchErr || 'no browser was launched');
+  const origin = swOrigin();
+  const url = await origin.listen();
+  const ctx = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const first = await bootIn(ctx, url);
+    await seedBrowserDoc(first, 'Mine');
+    await first.close();
+    const pg = await bootIn(ctx, url + '?append=' + encodeURIComponent('Planted by a website'));
+    await waitFn(pg, () => ioBack.classList.contains('on'));
+    const shown = await pg.evaluate(() => ({ kids: root.children.map(n => n.text), msg: ioCard.querySelector('p')?.textContent || '',
+      focus: document.activeElement?.textContent, search: location.search }));
+    assert.deepEqual(shown.kids, ['Mine'], 'nothing is written while the question is open');
+    assert.match(shown.msg, /"Planted by a website"/, 'the dialog shows the exact text the link would add');
+    assert.equal(shown.focus, 'Discard', 'focus starts on Discard, so a stray Enter adds nothing');
+    assert.equal(shown.search, '', 'the param is already gone, so a reload never asks again');
+    await pg.keyboard.press('Enter');
+    await waitFn(pg, () => !ioBack.classList.contains('on'));
+    const after = await pg.evaluate(() => ({ kids: root.children.map(n => n.text), hint: document.getElementById('flash-hint')?.textContent || '' }));
+    assert.deepEqual(after, { kids: ['Mine'], hint: 'Discarded. Nothing was added to your document.' });
+    assert.deepEqual(pg.__errs, []);
   } finally { await ctx.close(); await origin.close(); }
 });
 
@@ -12217,6 +12382,32 @@ test('#1874 the Welcome card shows Start blank and the tour without scrolling', 
   }
 });
 
+// #1875: picking a starter from the Welcome card left the fresh document's empty point above it,
+//     opened the title as raw `# ` source, and toasted it as a demo to delete.
+test('#1875 a Welcome starter replaces the empty point and lands on its rendered title', { skip: skip() }, async () => {
+  if (!browser) assert.fail(launchErr || 'no browser was launched');
+  const ctx = await browser.newContext();
+  const pg = await ctx.newPage();
+  await pg.goto(APP);
+  await waitFn(pg, () => _welcomeOpen && document.getElementById('io-card').contains(document.activeElement), null, 10000);
+  assert.deepEqual(await pg.evaluate(() => root.children.map(n => n.text)), [''], 'precondition: a fresh document is one empty point');
+  await pg.locator('#io-card .tpl-pick[aria-label="Insert the Weekly meal planner example"]').click();
+  await waitFn(pg, () => !_welcomeOpen && root.children.some(n => n.text === '# Weekly meal planner'), null, 10000);
+  await pg.waitForTimeout(300);
+  const r = await pg.evaluate(() => ({
+    tops: root.children.map(n => n.text),
+    editing: document.querySelectorAll('.node-content[data-editing]').length,
+    cursor: document.querySelector('.node.node-cursor')?.dataset.id === root.children[0].id,
+    toast: document.getElementById('flash-hint')?.textContent || '',
+  }));
+  assert.deepEqual(r.tops, ['# Weekly meal planner'], 'the starter is the document, no stray empty point above it');
+  assert.equal(r.editing, 0, 'the title shows rendered, not as raw source in edit');
+  assert.equal(r.cursor, true, 'the row cursor stands on the title');
+  assert.match(r.toast, /"Weekly meal planner" is ready/);
+  assert.doesNotMatch(r.toast, /done exploring/);
+  await ctx.close();
+});
+
 test('web images: protocol-relative, backslash and slashless spellings stay blocked until the opt-in (#1792)', { skip: skip() }, async () => {
   if (!browser) assert.fail(launchErr || 'no browser was launched');
   const origin = swOrigin();
@@ -12227,6 +12418,7 @@ test('web images: protocol-relative, backslash and slashless spellings stay bloc
   try {
     // The cross-site door: any link can ?append= a point, so it must not plant a beacon either.
     const pg = await bootIn(ctx, url + '?append=' + encodeURIComponent('hello ![a](//pr-rel.example/a.png)'));
+    await answerAppend(pg, 'Add point');
     await waitFn(pg, () => root.children.some(n => n.text.startsWith('hello ')));
     await pg.evaluate(() => {
       root.children.push(mkNode('![b](\\\\bs.example/b.png)'), mkNode('![c](https:noslash.example/c.png)'), mkNode('![d](/\\mix.example/d.png)'));

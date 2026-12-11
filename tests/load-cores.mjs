@@ -105,7 +105,9 @@ export function loadCores() {
     clearInterval: () => {},
     ResizeObserver: stub,
     MutationObserver: stub,
-    DOMParser: stub,                 // fromOpml would need a real one; not used at load
+    // fromOpml needs a real one. Boot reaches it, so every parse reports failure, as it did when its
+    // check was querySelector('parsererror') on the stub; a stub tree that "parsed" loads a junk root (#1889).
+    DOMParser: class { parseFromString() { return { documentElement: null }; } },
     getComputedStyle: () => stub,
     // Faithful-enough CSS.escape: escape every char that is not an unreserved CSS identifier
     // char. The lenient identity `(s) => String(s)` was a latent trap — a pure core that ever
@@ -205,7 +207,7 @@ export function loadCores() {
     'templateParts', 'templateAttempt',   // #916 glue templates ({Ael|Bor}{ric|wyn} as one pill)
     'rollLogEntry', 'grammarLogSource',   // #918 roll-log line + grammar source label (pure)
     'rollLogHome', 'rollLogToggleMessage', 'rollLogFirstEntryMessage',   // UXP-245: the log's door + what it says
-    'collectVars', 'orphanedVarRefCount', 'exprNamesVar', 'freezeOrphanNote', 'shadowedDeclKeys', 'toastGate', 'hintDwell', 'collectRules', 'collectLinks', 'collectBrokenLinks', 'tokenUnderCaret', 'linkCandidates', 'linkCreateOption',
+    'collectVars', 'orphanedVarRefCount', 'exprNamesVar', 'declInCycle', 'freezeOrphanNote', 'shadowedDeclKeys', 'toastGate', 'hintDwell', 'collectRules', 'collectLinks', 'collectBrokenLinks', 'tokenUnderCaret', 'linkCandidates', 'linkCreateOption',
     'renderPosVarMaps',   // #767 positional per-pill var maps
     'pillScopeAt', 'pillVarsAt',   // #1657 the one scope a pill, its dialog and the exports read
     'graphModel', 'graphLayout', 'clampPositions', 'graphNodeLabel',   // #516 relationship graph pure cores
@@ -221,7 +223,7 @@ export function loadCores() {
     'markdownToPoints',   // #1265 v1: Markdown import (the inverse of toMarkdown)
     'mdNoteLineOut', 'mdNoteLineIn',   // #1740: note-line escape pair for the Markdown round trip
     'mdLeadOut', 'mdLeadIn', 'mdPropValOut', 'mdPropsIn',   // #1844: leading-whitespace and property-value escape pairs
-    'importCellValue', 'importKeyName', 'importSplitRow', 'importSplitRows', 'sniffDelimited', 'tableToPoints',   // #1296: spreadsheet paste → props
+    'importCellValue', 'importKeyName', 'unguardCsvCell', 'importSplitRow', 'importSplitRows', 'sniffDelimited', 'tableToPoints',   // #1296: spreadsheet paste → props
     'readNumber',                                 // #1733: the one numeric reader every value reader goes through
     'csvCell', 'rowsToCsv', 'sectionToCsvRows', 'propFormulaValue',   // #1310: CSV export (the OUT mirror; inverse of importSplitRow)
     'markdownVaultToPoints', 'resolveWikilinks',   // #1265 PR 2: multi-file vault import + wikilink resolution
@@ -259,7 +261,7 @@ export function loadCores() {
     'undoHint',   // #1882: the undo route a toast names, the ↺ button on touch
     'nearestPointToClick',   // #1210: which point an empty-canvas click routes the caret to
     'varDistsOf', 'varDistRec', 'attachVarDists', 'usesDistVar',   // #952: the sibling lane that carries it alongside `resolved`
-    'diceFaces', 'faceAt', 'varLaneRec', 'varRollFaces',   // G5: a captured roll's faces, read by face(c, n)
+    'diceFaces', 'faceAt', 'varLaneRec', 'varRollFaces', 'capturedRollFaces',   // G5: a captured roll's faces, read by face(c, n)
     'nudgeSumKey', 'nudgeRollTag',   // #519 depth-nudge pure predicates
     'firstPillNudgeText',   // #1871: the first-pill tip names the click the new pill really has
     'hasRollupFor',   // #1498: does this point already roll up that key (text OR folded math record)
@@ -285,7 +287,7 @@ export function loadCores() {
     'mkRoot', 'mkNode', 'ensureDocId', 'toOpml', 'toMarkdown', 'toPlainText',
     'workspaceAffordance', 'workspaceFileName', 'firstLineTitle',
     'uniqueWorkspaceName', 'workspaceDocList', 'tabAdd', 'tabClose', 'tabCycle',
-    'docIsBlank', 'connectWriteDecision',       // #839: connect-collision guard cores
+    'docIsBlank', 'starterReadySay', 'connectWriteDecision',       // #839: connect-collision guard cores
     'isEmptyPoint', 'pointHasOwnContent',       // #1580: the one "is this point a placeholder" predicate
     'provisionalToDrop', 'zoomCleanupFromStored', 'zoomCleanupCopy',   // #1613: which zoom point goes on zoom out, the stored setting, and its words
     'reconcileAction', 'bootPrefersFile', 'tmpWriteName', 'treeDepthExceeds',   // sync-safety + WAVE-3 ingestion depth clamp
@@ -338,6 +340,7 @@ export function loadCores() {
     'diceBreakdownHTML','mdInline',            // function decls that were simply not listed
     'arrAttr', 'braceDepthExceeds', 'matchBrace',   // untrusted-file hardening: sidecar record filter, the brace-walk cap
     'opmlExtras', 'opmlLoadMessage',   // #1834/#1842: what a load keeps, drops and says
+    'opmlAttrs', 'xmlParseFailed',     // #1889: fromOpml's one-pass attribute view and parse-error check
     'escHtml','escAttr','escQ','safeUrl','ex','toOpml',       // const-arrow escapers + URL scheme sanitizer (reached via the const pass)
     'isRemoteUrl','urlHost','webImagesAllowed','webImageBlockedHtml',   // #1325: web-image opt-in cores
     'imageDialogFields',   // #1326: the shared Insert-image fields + opt-in-aware preview
@@ -374,7 +377,7 @@ export function loadCores() {
     'stripChordPasses',                          // #1519: which keys a transient strip lets through to the global handler
     'caretKeepPlan',                             // #1521: whether a re-render hands the caret back, and where to
     'rowCursorAnchorId','rowCursorEntryIndex',   // #1522: which row the arrows act from when the remembered id is stale
-    'parseSearchQuery','termMatchesNode','queryMatchesNode','searchHighlightNeedles','highlightRanges','searchTermProblems','dateStillTyping','resolveSearchExpr','queryRows','queryParts','countParts','pickFromQuery','queryHits','queryHitsFolder','pickFromQueryFolder','stripQueryTags','rollLabel','queryCountIn','rollParts','inferRowShape','bareNumberRows','bareTotalKey','totalBareRows','dataPropKeys','buildRow','inferPropType','rowContentTags','rowIsTodo','richestStructuredSibling','blankScaffoldText','blankScaffoldNode','findDeckRecord','deckCardText','queryTableRows','listTableSpec','tableViewListFor','qbaseSourceText','parseQBaseCols','qbaseColsHave','qbaseColsToggle','listColumnKeys','mtCellHtml','mtWriteColRole','mtWriteColFmt','qbaseCarryFmt','viewNeedHint','cycleColRole','qbaseColRoles','mtColRoles','inferColRolesFromModel','qbaseColList','qbaseFieldWritable','qbaseListScoped','qbaseMoveBlock','listMoveIndices','pointTitleParts','retitleText','boardLanes','nextLaneKw','stepColW','calBaseItems','baseInlineView',
+    'parseSearchQuery','termMatchesNode','queryMatchesNode','searchHighlightNeedles','highlightRanges','searchTermProblems','dateStillTyping','resolveSearchExpr','queryRows','queryParts','countParts','pickFromQuery','queryHits','queryHitsFolder','stripQueryTags','rollLabel','queryCountIn','rollParts','inferRowShape','bareNumberRows','bareTotalKey','totalBareRows','dataPropKeys','buildRow','inferPropType','rowContentTags','rowIsTodo','richestStructuredSibling','blankScaffoldText','blankScaffoldNode','findDeckRecord','deckCardText','queryTableRows','listTableSpec','tableViewListFor','qbaseSourceText','parseQBaseCols','qbaseColsHave','qbaseColsToggle','listColumnKeys','mtCellHtml','mtWriteColRole','mtWriteColFmt','qbaseCarryFmt','viewNeedHint','cycleColRole','qbaseColRoles','mtColRoles','inferColRolesFromModel','qbaseColList','qbaseFieldWritable','qbaseListScoped','qbaseMoveBlock','listMoveIndices','pointTitleParts','retitleText','boardLanes','nextLaneKw','stepColW','calBaseItems','baseInlineView',
     'remapColIndex','reindexTblfmCols','remapNodeColumns','extractTblfm','stripTblfm', // column-op integrity
     'mtSortRows','mtSortOrder','parseQBaseSort','qbaseNextSort','qbaseAriaSort','qbaseArrowTarget', // SV-1/SV-2 sorting, slice 2 header door
     'effectiveAlign',   // #1475: the alignment a base cell actually gets (menu + renderer share it)
@@ -399,7 +402,7 @@ export function loadCores() {
     'oracleOdds','oracleOddsBody',   // G2: an oracle's odds read from the variables at ask time
     'rangeTableParts',      // G3: a pasted printed range table read into a one-rule grammar
     'diceSumWays',          // #1774: how many landings of n dice give each sum (2d6, 3d6 range tables)
-    'dueDateToday','parseDueDate','formatDueDate','formatDateConcrete','parseRepeat','nextOccurrence','describeRepeat','ordinalSuffix','buildSharePointText','collectDueDates','collectActions','priorityRank','oracleSwingBody',
+    'dueDateToday','parseDueDate','formatDueDate','formatDateConcrete','parseRepeat','nextOccurrence','describeRepeat','ordinalSuffix','buildSharePointText','urlAppendConfirm','collectDueDates','collectActions','priorityRank','oracleSwingBody',
     'collectJournalDates','collectLoreDates','collectTimelineItems',   // #647 timeline sources
     'collectChronicleDates',   // #652 chronicle (in-world game log) timeline source
     'normalizeCalendar','calYearLength','epochToCal','calToEpoch','calEraYear','calYearFromEra','calWeekdayName','calMonthName','calComponents','dueWindowDays',
@@ -420,7 +423,7 @@ export function loadCores() {
     'auditAgg', 'auditTitle', 'isAuditableAgg',   // #1284/#1321: explain-this-number audit + its cheap shape gate
     'dateSeries',   // #1297: the pure date-series generator (start, step, end → epochs, capped)
     'addTagToText',   // #1285: append a tag to a point's text, deduped + sanitized (bulk-tag-by-search)
-    'docToReadonlyHtml', 'nodeToReadonlyHtml', 'checkVerdictHtml', 'readonlyDocTitle',   // #1282: read-only shareable page
+    'docToReadonlyHtml', 'readonlyExportCsp', 'nodeToReadonlyHtml', 'checkVerdictHtml', 'readonlyDocTitle',   // #1282: read-only shareable page
     'flatRowStep',
     'splitTopLevel', 'olNum',   // #452 boundary coverage
     'duplicateTitleIds',        // #468 is:duplicate-title

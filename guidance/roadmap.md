@@ -11,6 +11,12 @@ The open-issue labels are the queue, so no list here can go stale:
 `standing-guard` issues are rules, not work; `experimental` issues (the live bridge) are parked
 from the main queue. Every new issue gets one of these labels when it is filed (see CLAUDE.md).
 
+**Live bridge threat model (#1891), binding before the bridge merges.** The bridge's browser role
+accepts `Origin: null` by necessity: the app opened from `file://` sends it. Every opaque-origin page
+sends it too (a sandboxed iframe on any website, a `data:` URL, any other local file), so CORS is no
+barrier there, and the per-request rotating token is the only guard. The bridge ships with a test that
+requests with no, empty or wrong `Authorization` are refused from both roles.
+
 ## Decisions locked
 1. **Positioning: lead with solo-RPG; the engine stays two-family (#515, decided 2026-07-13).**
    The `{…}`→pill engine keeps both families — GENERATE (dice/grammar/oracles/decks) and COMPUTE

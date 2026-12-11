@@ -30,7 +30,7 @@ No build or typecheck — it's one file. The one lint is ESLint's `no-undef`, an
 
 ## UX principles
 
-Laws copied **verbatim** from `guidance/ux-discipline.md` §2, which is canonical; a test pins them
+Laws copied **verbatim** from `guidance/ux-discipline.md` §0, which is canonical; a test pins them
 equal. Do not paraphrase here — this is the always-loaded file, so a tightened restatement becomes
 the rule everyone actually applies. That already happened: this table read "never syntax-only",
 dropping the standard's "**at the floor**", which banned outright what the standard permits above
@@ -110,7 +110,7 @@ User-facing copy says **"point"** and **"pill"** (code keeps `node`/`artifact`).
 | Variable-kind unification, measured plan (#1353) | `guidance/variable-kind-unification-plan.md` | Shipped |
 | Discoverability strategy (verbosity dial) | `guidance/ux.md` | Vision |
 | Generation model (Perchance-style picks) | `guidance/generation-direction.md` | Direction |
-| Generation depth: driven inventory, standards gap table, slice plan (#1736) | `guidance/generation-depth-proposal.md` | Proposed |
+| Generation depth: driven inventory, standards gap table, slice plan (#1736) | `guidance/generation-depth-proposal.md` | Shipped |
 | Contextual `{` body completion | `guidance/brace-completion-proposal.md` | Shipped |
 | Guided authoring (no-syntax "Add another") | `guidance/guided-authoring-proposal.md` | Shipped |
 | Document footnote store + Footnotes manager | `guidance/footnote-store-proposal.md` | Shipped |

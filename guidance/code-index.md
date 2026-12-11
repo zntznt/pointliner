@@ -115,8 +115,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `dateDeclParts` — LEAN FLOOR: the date twin of propDeclParts — {date due: VALUE} / {date start: VALUE}, the promoting
 - `setProp` — Pure: set (or replace) an arbitrary property key on a node, mirroring setAliasProp/setDateProp. An
 - `sequenceLint` — Pure P4 advisory for the @sequence dialog (C5). parseSequence tokenizes states on
-- `_seqsCacheVer` — Document-wide declared sequences in document order (token-gated like the other
-- `collectSequences`
+- `collectSequences` — Document-wide declared sequences in document order (token-gated like the other
+- `_seqsCache`
 - `allSequences` — Default first, then declared in document order — built-in keywords keep their
 - `normStateKey` — The sequence a keyword belongs to (first match), or null — null also means
 - `sequenceForKeyword`
@@ -423,6 +423,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `renderPosVarMaps`
 - `VAR_DISTS_KEY` — #952: THE DISTRIBUTION LANE. A variable may hold an uncertain quantity ({cost := 100 to 200}),
 - `varDistsOf`
+- `declInCycle` — #1870: is THIS declaration in a loop? Only when its own expression reads a looping name: an earlier,
 - `attachVarDists`
 - `varDistRec` — A distribution record for a name visible in `vars`, or null. Positional by construction: the
 - `varLaneRec` — G5: the lane also carries a CAPTURED ROLL ({c := 2d10}): its total is the number in `resolved`,
@@ -514,6 +515,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `diceKey`
 - `diceFaces` — G5: the faces of a rollParsed result, one per die in the order rolled. An exploding die is one
 - `faceAt` — G5: face n (counted from 1) of a captured roll's faces, or null when there is no such die. A face
+- `capturedRollFaces` — #1779: the faces a captured roll ({fate := 2d10}) shows beside its total, so a result computed with
 - `parseVersus` — #1243 opposed rolls. Split "A vs B" into its two dice-expression sides at the top level. Exactly
 - `versusKind` — A parsed dice term list is a success POOL when any term counts successes, else a SUM.
 - `versusSide` — Resolve ONE side of a contest to a total. A dice expression (with any +modifiers) ROLLS; a plain
@@ -614,6 +616,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `MAX_OPML_DEPTH` — Max ingestion nesting. Well beyond any real document (deep outlines are a handful
 - `treeDepthExceeds` — ITERATIVE depth check (a stack, so it can't itself overflow on the deep tree it's testing) — the
 - `arrAttr` — Parse an underscore-prefixed sidecar attribute as an ARRAY of records, defaulting to
+- `opmlAttrs` — #1889: an element's attributes read in ONE pass; fromOpml's ~30 lookups per point then hit a Map,
+- `xmlParseFailed` — #1889: did DOMParser fail? Checked where engines put the <parsererror>, not by searching the whole
 - `fromOpml`
 
 ## commands (unified)
@@ -1095,6 +1099,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `appendTextToInbox` — Append one markdown-aware point (like doCapture) to the resolved inbox, or to the top
 - `buildSharePointText` — Combine a shared body / title / url into one point's plain text (#465). The body leads; a
 - `URL_APPEND_MAX` — #465: URL-based capture. `?append=<text>` (and the PWA share_target, which routes shared
+- `urlAppendConfirm` — #1893: any website can link here with ?append=, so the captured text is shown and the user decides
 - `handleUrlAppend`
 
 ## journal strip: capture's twin for today's entry (DL §4: docked strips share one
@@ -1177,7 +1182,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `pickOneHit`
 - `dealHits` — #1659: {roll N: …} deals N DISTINCT hits (no repeats), capped at the pool, joined the way a
 - `queryHitsFolder` — #899: the FOLDER-scoped pool behind {roll folder: <query>} — the generative member of the 4c
-- `pickFromQueryFolder`
 - `queryTableRows` — queryTableRows(expr, cols, rootNode, hostId, cap) — the query-base row engine
 - `searchHighlightNeedles` — The strings worth <mark>ing for a parsed query: positive text terms plus
 - `nodeMatchesSearch`
@@ -1250,7 +1254,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `braceKindOf` — The id of the kind a body classifies as, or null for prose. Pure; the census reads it.
 - `classifyBraceBody`
 - `templateAttempt` — #916: a GLUE TEMPLATE body — nested balanced {…} groups optionally glued to bare literal
-- `templateParts`
+- `templateParts` — test hook: only tests/test.mjs calls it; the `template` kind in BRACE_KINDS runs the same check inline.
 
 ## #1505: what a body that is about to be DELETED says about itself
 
@@ -1647,8 +1651,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `stripStateTags`
 - `extendAncTagText` — Extend an accumulated ancestor-tag string by ONE level — the walkers' per-descent step.
 - `ancestorTagText` — The tag text an ancestor chain contributes: each ancestor's scan text, states stripped.
-- `_tagsCacheVer` — Pure over rootNode (tests); no-arg = the live document, cached on _varsVer.
-- `collectTags`
+- `collectTags` — Pure over rootNode (tests); no-arg = the live document, cached on _varsVer.
+- `_tagsCache`
 - `collectPropKeys` — doc-cache: collectPropKeys (see DOC_CACHES) — the living makeDocCache tenant: the factory owns
 - `_collectPropKeysCache`
 - `_dupTitleCacheVer` — Ids of every point whose display title collides (case-insensitively) with at least one
@@ -1658,8 +1662,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## node links (same-document)
 
-- `_linksCacheVer` — A link is a [[#TARGETID|label]] token in node.text pointing at another node by id.
-- `collectLinks`
+- `collectLinks` — A link is a [[#TARGETID|label]] token in node.text pointing at another node by id.
+- `_linksCache`
 
 ## relationship graph (#516: the browsable recognition surface)
 
@@ -1743,6 +1747,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `GRAMMAR_CHIPS`
 - `RANGE_ROW_RE` — G3: one printed row, `01-15 Goblins`: a roll or a range (hyphen or en dash), a separator, the result
 - `rangeTableParts` — G3 (#1736): a printed range table, as pasted from a book, read into the one-rule grammar the
+- `TABLE_SHAPE_HINT` — #1775: what the Roll table door reads, said when a paste is none of them
 - `diceSumWays` — #1774: ways[t] is how many of the sides^n landings of n dice sum to t (2d6: ways[7] is 6). Pure.
 - `openGrammarDialog` — `tableFlavor` is the "Roll table" door: same dialog, same grammar record —
 - `SEQ_CHIPS`
@@ -2347,6 +2352,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 - `importCellValue` — Normalize a decoded cell value while preserving literal quotes.
 - `importKeyName` — A header cell → a property key the engine can reference (evalMath idents are [a-z0-9_], and
+- `unguardCsvCell` — #1845: undo csvCell's formula guard, so an exported cell imports as it was written. Only the exact
 - `importSplitRows` — Read delimited text into rows, RFC 4180 style (#1700). A cell that OPENS with a quote may hold the
 - `importSplitRow` — One delimited line (the first row of it).
 - `sniffDelimited` — Does this text look like a delimited table? Returns the delimiter ('\t' or ',') or null. Strict on
@@ -2379,6 +2385,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `nodeToReadonlyHtml`
 - `readonlyDocTitle` — A page title: the first heading point's cleaned text, else a neutral fallback (there is no doc-name
 - `RO_EXPORT_CSS`
+- `readonlyExportCsp` — #1890: the shared page opens OUTSIDE the app, where the app's CSP does not reach. Its own policy
 - `docToReadonlyHtml`
 - `toPlainText` — Plain-text export: tab-indented hierarchy, markdown emphasis stripped.
 - `downloadText` — `nameOverride` (without extension) lets a partial export (a point / selection) name
@@ -2418,7 +2425,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `openWorkspaceSearchHit` — Jump to a workspace search hit: switch to its doc (dirty-guarded), drop the filter for a
 - `shSavedList`
 - `CHIP_TEMPLATES` — Some legend chips are TEMPLATES, not operators: their labels carry a placeholder standing in
-- `chipTemplateLabels`
+- `chipTemplateLabels` — test hook: the chip-template census in tests/test.mjs is its only caller.
 - `chipTemplateSpan` — Where the placeholder sits inside the label, or null when the label is a complete operator.
 - `chipTemplateSay` — P4: picking a template chip is not a silent no-op. It says what landed and what to do with it.
 - `chipAriaLabel`
@@ -2886,6 +2893,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `showExamplesDoc` — Load the Welcome tour AS the whole document: one explicit pick in the Welcome chooser ("Poke a
 - `maybeShowFirstRun`
 - `appendOpmlSubtrees` — Append OPML subtree(s) additively: a non-destructive append-and-zoom that never
+- `starterReadySay` — #1875: the toast after a starter pick. The user chose it as their starting point, so it is not
 - `insertStarterSubtree` — The starter gallery's additive insert (#565): one `# heading` root subtree, and no toast on a
 - `IMPORT_ICON` — The "Import points" door (#518). Bring the points from another Pointliner .opml file (or pasted
 - `openImportDialog`

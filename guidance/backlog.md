@@ -411,6 +411,11 @@ hot-path functions for zero user value is the risk this entry itself named. (A c
 mis-listed `allSequences` as a cache; the actual member is `collectSequences` — `allSequences` is an
 uncached wrapper.)
 
+**#1839 follow-up (2026-12-10):** `collectSequences`, `collectTags` and `collectLinks` moved onto
+`makeDocCache`; their bodies had no quirk. `knownStates` and `collectCallables` stay bespoke: each
+hands its `rootNode` to another cached collector, and the factory always passes an explicit root, so
+the inner cache would be bypassed. `collectVars` and `stateCmds` stay bespoke as specified above.
+
 ---
 
 ## Out of scope

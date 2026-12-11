@@ -21,7 +21,7 @@ engineering side already had.
 ## The five principles (the whole standard in one breath)
 
 
-Laws copied **verbatim** from `ux-discipline.md` §2, which is canonical; a test pins them equal.
+Laws copied **verbatim** from `ux-discipline.md` §0, which is canonical; a test pins them equal.
 
 | #      | Principle    | Law                                                                                            |
 | ------ | ------------ | ---------------------------------------------------------------------------------------------- |
@@ -136,7 +136,7 @@ have shipped in full and are retained as design rationale); a **ledger/reference
 | `snippet-palette-proposal.md` | SHIPPED (2026-08) — a palette for USING `{…}` at speed, where guided authoring solved authoring it; #1267 |
 | `duration-proposal.md` | SHIPPED (2026-11): h:mm property values read as decimal hours, an h:mm display format, the three product calls with the standard behind each; #1666 |
 | `numeric-reader-proposal.md` | SLICE 1 SHIPPED (2026-11): `readNumber`, the one reader every value number goes through, its survey, contract and adversarial input table; #1733 |
-| `generation-depth-proposal.md` | PROPOSED (2026-12): generation depth for solo play, a driven inventory, a gap table against the solo-RPG standards and an ordered slice plan; scoping for #1736, owner decisions open |
+| `generation-depth-proposal.md` | SHIPPED (2026-12): generation depth for solo play, a driven inventory (dated, before the slices), a gap table against the solo-RPG standards and the slice plan G1 to G7, all built; owner decisions recorded |
 
 **Ledgers & references:**
 
