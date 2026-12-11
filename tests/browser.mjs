@@ -815,7 +815,7 @@ test('#514 the # and : pickers apply by mouse and keyboard, land the caret after
   assert.equal(r.desc, 'tm-opt-0'); assert.equal(r.controls, 'tag-menu');
   // a raw pointer, not locator.click: mouseenter re-renders the rows, which detaches a held handle
   const box = await pg.locator('#tag-menu .bm-item').boundingBox();
-  let ptr = { x: box.x + box.width / 2, y: box.y + box.height / 2 };   // where the pointer rests
+  const ptr = { x: box.x + box.width / 2, y: box.y + box.height / 2 };   // where the pointer rests
   await pg.mouse.click(ptr.x, ptr.y);
   await pg.waitForTimeout(200);
   r = await probe();
@@ -823,12 +823,9 @@ test('#514 the # and : pickers apply by mouse and keyboard, land the caret after
   assert.ok(r.inPoint && !r.tagOn, 'menu closed, focus still in the point');
   assert.equal(r.desc, null); assert.equal(r.controls, null);
   // : by keyboard: a typed filter engages, so Enter applies the highlighted shortcode.
-  // #1911: the pointer is still parked where it clicked the # row, and the emoji menu opens under
-  // it. Chromium replays a mousemove at the same point after a layout change, so row 0's
-  // mouseenter took the highlight back from ArrowDown on a timer (a flake; the app side is #1912).
-  // Park it on bare body.
-  const vp = pg.viewportSize();
-  ptr = { x: vp.width - 2, y: vp.height - 2 }; await pg.mouse.move(ptr.x, ptr.y);
+  // The pointer stays where it clicked the # row, so the emoji menu opens under it: the real-user
+  // path of #1912. Chromium replays a mousemove at that same point after a layout change, and a row's
+  // mouseenter used to take the highlight back from ArrowDown (the #1911 flake).
   await pg.keyboard.type(' :smil', { delay: 5 });
   await pg.waitForTimeout(200);
   r = await probe();
