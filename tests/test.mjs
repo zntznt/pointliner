@@ -14745,12 +14745,29 @@ test('manifest.webmanifest colours are real palette homes, not orphan values', (
     `manifest background_color must equal the light --bg (${lightBg}); an orphan value is a visible ` +
     'splash-to-page seam that no reader cross-checks');
 
-  // theme_color is the documented neutral midpoint of the --hbg pair (design-language §3).
-  const ch = (h) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
-  const [tl, td, tm] = [ch(metas.light), ch(metas.dark), ch(mf.theme_color.toLowerCase())];
-  tm.forEach((v, i) => assert.ok(Math.abs(v - (tl[i] + td[i]) / 2) <= 0.5,
-    `manifest theme_color channel ${i} (${v}) is not the midpoint of the --hbg pair ` +
-    `(${tl[i]}/${td[i]} -> ${(tl[i] + td[i]) / 2})`));
+  // #1885: theme_color is the light --hbg, the title bar that pairs with the light splash above.
+  // It was the grey midpoint of the pair, which matched neither theme: a grey flash on every launch.
+  assert.equal(mf.theme_color.toLowerCase(), metas.light,
+    'manifest theme_color must equal the light theme-color meta (design-language §3)');
+});
+
+// #1885: a maskable icon is cropped by the launcher's mask, so it must be opaque to the edge. The
+// maskable slots reused the rounded "any" tiles, whose transparent corners show as notches under a
+// square or squircle mask. Read from the PNG header: colour type 2 (RGB) or 0 (grey) and no tRNS
+// chunk means no pixel can be transparent, whatever the art.
+test('#1885: the manifest maskable icons are their own full-bleed opaque PNGs', () => {
+  const mf = JSON.parse(_rootFile('manifest.webmanifest'));
+  const mask = nonEmpty(mf.icons.filter(i => i.purpose === 'maskable'), 'maskable icons');
+  const any = new Set(mf.icons.filter(i => i.purpose === 'any').map(i => i.src));
+  for (const icon of mask) {
+    assert.ok(!any.has(icon.src), `${icon.src} is also the "any" tile, whose rounded corners are transparent`);
+    const png = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '..', icon.src));
+    assert.equal(png.toString('latin1', 12, 16), 'IHDR', `${icon.src} is a PNG`);
+    const [w, h] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+    assert.equal(`${w}x${h}`, icon.sizes, `${icon.src} is the size the manifest declares`);
+    assert.ok([0, 2].includes(png[25]), `${icon.src} has an alpha channel (colour type ${png[25]})`);
+    assert.ok(!png.includes(Buffer.from('tRNS')), `${icon.src} carries a tRNS transparency chunk`);
+  }
 });
 
 // #915 (agent-review): the @ menu must LEAD with the generative + compute pills (the app's thesis),
@@ -31869,7 +31886,7 @@ test('#465 URL-append wiring: hosted-only, param-stripped, plain-text, top-level
   assert.ok(_src.includes('})().then(handleUrlAppend);'), 'called on boot, after the OPFS reconcile');
   assert.ok(!/^handleUrlAppend\(\);/m.test(_src), 'not also called before the reconcile');
   assert.ok(fn.includes('full.slice(0, URL_APPEND_MAX)'), 'the text a link can write is capped');
-  assert.ok(fn.includes('${MOD}+Z to undo'), 'the toast names the undo, since any link can trigger the write');
+  assert.ok(fn.includes('${undoHint(IS_TOUCH, MOD)}'), 'the toast names the undo, since any link can trigger the write');
   // #1893: any website can link here, so the user sees the text and decides before anything is written
   assert.ok(between(fn, 'if (_welcomeOpen) closeIo();', 'appendTextToInbox(text)').includes('if (!(await openConfirmDialog(urlAppendConfirm(text)))) {'),
     '#1893: the confirm sits between the Welcome close and the write');
@@ -33277,6 +33294,33 @@ test('ζ — the touch edit-bar carries a caret-safe undo button', () => {
   assert.ok(/id="eb-undo"[^>]*aria-label="Undo"[^>]*>↺</.test(bar), 'the edit-bar undo button carries the ↺ glyph + accessible name');
   // wired through ebBtn (mousedown+preventDefault) so a mid-edit tap does not blur-then-exit before undo() runs
   assert.ok(src.includes("ebBtn('eb-undo', () => undo())"), 'eb-undo must be wired through ebBtn to undo() (caret-safe)');
+});
+
+// #1882: the undo toasts named Ctrl+Z on a phone, where the door is the ↺ button above.
+test('#1882 undo toasts name the ↺ button on touch, and keycaps hide on a phone', () => {
+  assert.equal(c.undoHint(true, 'Ctrl'), 'Tap ↺ to undo');
+  assert.equal(c.undoHint(false, 'Ctrl'), 'Ctrl+Z to undo');
+  assert.equal(c.undoHint(false, '⌘'), '⌘+Z to undo');
+  // census: every toast that offers an undo goes through the helper, none hardcodes the chord
+  const sites = nonEmpty([..._src.matchAll(/flashHint\(`[^`]*undoHint\(IS_TOUCH, MOD\)\}`\)/g)], 'undoHint toasts');
+  assert.equal(sites.length, 4, 'capture, bulk delete, delete and duplicate');
+  assert.equal(_src.match(/\$\{MOD\}\+Z to undo/g), null, 'no toast names MOD+Z directly');
+  assert.ok(_src.includes('@media(hover:none) and (pointer:coarse){.cmd-key,#search-key{display:none}}'),
+    'keycaps (Ctrl+O, Ctrl+S, Ctrl+F) hide on a phone');
+});
+
+// #1826 / #1884 / #1886: narrow, short and notched screens.
+test('#1826 #1884 #1886 reflow, landscape and side safe-area CSS', () => {
+  assert.ok(_src.includes('@media(max-width:480px){.dice-roll,.mk-roll,.gr-roll,.math-roll,.var-pill,.seq-pill,.est-pill,.act-pill{max-width:100%;flex-wrap:wrap;white-space:normal;overflow-wrap:anywhere}}'),
+    'every inline pill wraps inside the line on a narrow screen');
+  assert.ok(_src.includes('@media(max-height:420px){#storage-warn.invite{position:absolute}}'), 'the examples banner scrolls away on a short screen');
+  assert.ok(_src.includes('@media(hover:none) and (max-height:420px){body.eb-on #toolbar{transform:translateY(-100%);visibility:hidden}}'),
+    'a short touch screen drops the toolbar while the edit bar is up');
+  assert.ok(/editBar\.setAttribute\('aria-hidden'[^\n]*\n\s*document\.body\.classList\.toggle\('eb-on', !!show\)/.test(fnBody(_src, 'updateEditBar')),
+    'updateEditBar sets body.eb-on with the bar');
+  assert.ok(_src.includes('#toolbar,body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}'));
+  assert.ok(_src.includes('#edit-bar{padding-left:calc(8px + env(safe-area-inset-left));padding-right:calc(8px + env(safe-area-inset-right))}'));
+  assert.ok(_src.includes('#quick-bar{padding-left:calc(10px + env(safe-area-inset-left));padding-right:calc(10px + env(safe-area-inset-right))}'));
 });
 
 // #647 — the timeline draws from three date-sources: tasks (start/due), journal (dated by tree
@@ -40649,6 +40693,22 @@ test('caretScrollDelta moves the minimum, and nothing at all when the caret is v
   assert.equal(D(10, 20, 0, 700, -5), D(10, 20, 0, 700, 0), 'a negative margin clamps to zero');
   // margins wider than the box: fall back to aligning the top rather than oscillating
   assert.equal(D(300, 320, 0, 100, 90), 300);
+});
+
+// #1883: iOS pans the visual viewport over an unshrunk layout viewport, so the visible band starts at
+// offsetTop. Measured from 0, a caret at layout y 60 under offsetTop 200 read as visible while it sat
+// above the screen, and moving it up was never followed.
+test('#1883 caretViewBand: the visible band follows visualViewport.offsetTop and stops above the edit bar', () => {
+  const B = (...a) => [...c.caretViewBand(...a)];   // copied out of the vm realm for deepEqual
+  assert.deepEqual(B(null, 800), [0, 800], 'no visualViewport: the window');
+  assert.deepEqual(B({ offsetTop: 0, height: 500 }, 800), [0, 500], 'a shrunk viewport (Android) is unchanged');
+  assert.deepEqual(B({ offsetTop: 200, height: 400 }, 800), [200, 600], 'a panned viewport (iOS) starts at offsetTop');
+  assert.deepEqual(B({ offsetTop: 200, height: 400 }, 800, 53), [200, 547], 'the edit bar eats the bottom of the band');
+  assert.notEqual(c.caretScrollDelta(60, 80, ...B({ offsetTop: 200, height: 400 }, 800), 48), 0,
+    'the caret above the panned band is followed');
+  const kc = fnBody(_src, 'keepCaretInView');
+  assert.ok(/caretViewBand\(window\.visualViewport, window\.innerHeight, bar\)/.test(kc), 'keepCaretInView reads its band from caretViewBand');
+  assert.ok(/editBar\.classList\.contains\('on'\) \? editBar\.offsetHeight : 0/.test(kc), 'and passes the edit bar height only while the bar is up');
 });
 
 test('the outline scrolls freely while editing, and returns to the caret only on USE', () => {

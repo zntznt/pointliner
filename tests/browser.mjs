@@ -7230,6 +7230,93 @@ test('#1881 a swipe or long-press move on a point not being edited stays out of 
   await touchCtx.close();
 });
 
+// #1826 — reflow at 320px (WCAG 1.4.10, the 400% case of 1280x1024): a long pill was nowrap and
+// pushed the page into horizontal scroll, and the fixed examples banner plus the toolbar left about
+// 90px of outline in a 256px-tall view. Measured, because the failure is a layout number.
+test('#1826 at 320px a long pill wraps inside the line, and the examples banner scrolls away', { skip: skip() }, async () => {
+  if (!browser) assert.fail(launchErr || 'no browser was launched');
+  const ctx = await browser.newContext({ viewport: { width: 320, height: 256 } });
+  const pg = await bootIn(ctx);
+  const r = await pg.evaluate(() => {
+    root.children = ['Total {= 123456789012 * 98765432109 * 1000000}', 'Roll {2d6+1d8+1d10+1d12+1d20+3}'].map(t => mkNode(t));
+    buildIndex(root, null); markDirty(); render();
+    root.children.forEach(n => promoteInlineShorthand(n));
+    buildIndex(root, null); markDirty(); render(); document.activeElement?.blur();
+    return { pills: document.querySelectorAll('#outline .math-roll, #outline .dice-roll').length,
+      sw: document.documentElement.scrollWidth };
+  });
+  assert.equal(r.pills, 2, 'precondition: both long pills rendered');
+  assert.ok(r.sw <= 320, `no horizontal scroll at 320px (scrollWidth ${r.sw})`);
+  const banner = await pg.evaluate(async () => {
+    showExamplesBanner();
+    const b = document.getElementById('storage-warn');
+    const before = b.getBoundingClientRect().top;
+    document.getElementById('outline').style.minHeight = '3000px';
+    window.scrollTo(0, 400);
+    await new Promise(r => requestAnimationFrame(r));
+    return { invite: b.matches('.invite.on'), moved: before - b.getBoundingClientRect().top };
+  });
+  assert.equal(banner.invite, true, 'precondition: the examples invite is showing');
+  assert.equal(banner.moved, 400, 'on a short screen the invite scrolls with the outline instead of pinning over it');
+  assert.deepEqual(pg.__errs, [], 'no page errors');
+  await ctx.close();
+});
+
+// #1884 + #1882 — a landscape phone (640x360). With the soft keyboard up, the toolbar and the edit
+// bar left two or three lines of outline, so the toolbar steps aside while the edit bar is up. The
+// same phone has no Ctrl key: the undo toast names the ↺ button and the File menu shows no keycaps.
+test('#1884 #1882 landscape phone: the toolbar steps aside mid-edit, and undo names the ↺ button', { skip: skip() }, async () => {
+  if (!browser) assert.fail(launchErr || 'no browser was launched');
+  const ctx = await browser.newContext({ viewport: { width: 640, height: 360 }, hasTouch: true, isMobile: true });
+  const pg = await bootIn(ctx);
+  const toolbar = () => pg.evaluate(() => ({ bar: document.getElementById('edit-bar').classList.contains('on'),
+    toolbar: getComputedStyle(document.getElementById('toolbar')).visibility }));
+  await pg.evaluate(() => {
+    root.children = ['Alpha', 'Beta', 'Gamma'].map(t => mkNode(t)); buildIndex(root, null); markDirty(); render();
+    const c = document.querySelector('.node-content[data-id]'); const n = nodeById(c.dataset.id);
+    enterEdit(c, n); c.focus(); activeContentId = n.id; updateEditBar();
+  });
+  assert.deepEqual(await toolbar(), { bar: true, toolbar: 'hidden' }, 'editing: the edit bar is up and the toolbar is out of the way');
+  await pg.evaluate(() => { document.activeElement.blur(); activeContentId = null; updateEditBar(); });
+  assert.deepEqual(await toolbar(), { bar: false, toolbar: 'visible' }, 'done editing: the toolbar is back');
+  const said = await pg.evaluate(() => {
+    deleteNode(root.children[1].id);
+    return document.getElementById('flash-hint').textContent;
+  });
+  assert.match(said, /^Deleted 1 point\. Tap ↺ to undo$/, 'the delete toast names the on-screen undo');
+  const caps = await pg.evaluate(() => [...document.querySelectorAll('.cmd-key, #search-key')]
+    .filter(k => getComputedStyle(k).display !== 'none').map(k => k.id || k.textContent));
+  assert.deepEqual(caps, [], 'no keyboard keycap is shown on a phone');
+  assert.deepEqual(pg.__errs, [], 'no page errors');
+  await ctx.close();
+});
+
+// #1883 — iOS pans the visual viewport over an unshrunk layout viewport for the keyboard. Chromium
+// cannot pan one, so the panned viewport is stood in for: with offsetTop 200, a caret at the top
+// of the layout viewport is above the screen and keepCaretInView must scroll up to it.
+test('#1883 keepCaretInView follows a caret above a panned visual viewport', { skip: skip() }, async () => {
+  if (!browser) assert.fail(launchErr || 'no browser was launched');
+  const ctx = await browser.newContext({ viewport: { width: 800, height: 600 } });
+  const pg = await bootIn(ctx);
+  const r = await pg.evaluate(async () => {
+    root.children = Array.from({ length: 80 }, (_, i) => mkNode('Point ' + i)); buildIndex(root, null); markDirty(); render();
+    window.scrollTo(0, 1200);
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const c = [...document.querySelectorAll('.node-content[data-id]')].find(e => e.getBoundingClientRect().top > 70);
+    enterEdit(c, nodeById(c.dataset.id)); c.focus({ preventScroll: true });
+    getSelection().collapse(c.firstChild || c, 0);
+    const top = caretRectIn(c).top, y0 = window.scrollY;
+    Object.defineProperty(window, 'visualViewport', { configurable: true,
+      value: { offsetTop: 200, height: 300, addEventListener() {}, removeEventListener() {} } });
+    keepCaretInView(c);
+    return { top, moved: window.scrollY - y0 };
+  });
+  assert.ok(r.top > 48 && r.top < 200, `precondition: the caret is inside the old [0, height] band but above the panned one (top ${r.top})`);
+  assert.ok(Math.abs(r.moved - (r.top - 248)) <= 1, `scrolled up to put the caret 48px into the panned band (moved ${r.moved})`);
+  assert.deepEqual(pg.__errs, [], 'no page errors');
+  await ctx.close();
+});
+
 // 74. #1517 — the capture strip's destination chip said "top level (no inbox set)" while the commit
 // dropped the point into ANOTHER slot's inbox and its toast said so: the strip and the toast
 // contradicted each other on screen at the same moment, and the chip stayed wrong for every later

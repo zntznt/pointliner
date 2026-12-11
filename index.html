@@ -432,6 +432,8 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 #search-wrap::before{content:'\f002';font-family:'Font Awesome 6 Free';font-weight:900;position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:11px;pointer-events:none}
 #search-key{position:absolute;right:8px;top:50%;transform:translateY(-50%);pointer-events:none}
 #search-wrap:focus-within #search-key,#search-wrap:has(#search-clear.on) #search-key{display:none}
+/* #1882: a phone has no Ctrl key, so a keycap there names a door that does not exist */
+@media(hover:none) and (pointer:coarse){.cmd-key,#search-key{display:none}}
 /* operator legend: a non-interactive cheat sheet shown while the box has focus
    (the front door that teaches the typed syntax — P2). pointer-events:none keeps
    it from stealing the caret; it's purely informational. */
@@ -724,6 +726,9 @@ body.v-lean #toolbar:hover,
 body.v-lean #toolbar:has(#search-box:focus){transform:translateY(0)}
 /* Touch devices have no hover — keep the toolbar always visible. */
 @media(hover:none){body.v-lean #toolbar{transform:none}}
+/* #1884: a landscape phone with the soft keyboard up has room for two or three lines between the
+   toolbar and the edit bar. The toolbar is not needed mid-edit, so it steps aside until Done. */
+@media(hover:none) and (max-height:420px){body.eb-on #toolbar{transform:translateY(-100%);visibility:hidden}}
 @media(prefers-reduced-motion:reduce){
   body.v-lean #toolbar{transition:none}
 }
@@ -1607,6 +1612,9 @@ body.zoomed .node-content h2.md-h{font-size:1.25em;font-variation-settings:'opsz
   background:color-mix(in srgb,var(--pill) 7%,var(--cbg));
   border-color:color-mix(in srgb,var(--pill) 22%,var(--bdr))}
 .dice-roll:focus-visible,.mk-roll:focus-visible,.gr-roll:focus-visible,.math-roll:focus-visible,.var-pill:focus-visible,.seq-pill:focus-visible,.est-pill:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+/* #1826: reflow at 320px (WCAG 1.4.10). A nowrap pill wider than the line pushed the page into
+   horizontal scroll; on a narrow screen the whole family wraps inside the line width instead. */
+@media(max-width:480px){.dice-roll,.mk-roll,.gr-roll,.math-roll,.var-pill,.seq-pill,.est-pill,.act-pill{max-width:100%;flex-wrap:wrap;white-space:normal;overflow-wrap:anywhere}}
 
 .children{padding-left:var(--ind)}
 /* indent thread: a hairline at every indent step, clipped to the row's depth gutter
@@ -2445,6 +2453,9 @@ body.agg-resizing{cursor:col-resize;user-select:none}
    word per line beside the fixed-width buttons. Span the viewport (minus the 12px
    gutters), give the message the full first row, and wrap the buttons below it. */
 @media(max-width:560px){#storage-warn{flex-wrap:wrap;width:calc(100vw - 24px)}#storage-warn-msg{flex-basis:100%}}
+/* #1826: on a short viewport (a landscape phone, 400% zoom) the fixed examples banner plus the
+   toolbar left about 90px of outline. The invite is an offer, not a warning: it scrolls away. */
+@media(max-height:420px){#storage-warn.invite{position:absolute}}
 
 /* drag and drop */
 .dragging{opacity:.3}
@@ -2503,6 +2514,11 @@ html{-webkit-text-size-adjust:100%}
 /* honor iOS safe-area insets on the fixed chrome (no-op on non-notched / desktop) */
 #toolbar{padding-top:env(safe-area-inset-top)}
 body{padding-top:calc(44px + env(safe-area-inset-top))}
+/* #1886: viewport-fit=cover lets a landscape notched phone draw under the sensor housing, so the
+   side insets apply too: on the fixed bars, and on body for the outline (both 0 off a notch) */
+#toolbar,body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+#edit-bar{padding-left:calc(8px + env(safe-area-inset-left));padding-right:calc(8px + env(safe-area-inset-right))}
+#quick-bar{padding-left:calc(10px + env(safe-area-inset-left));padding-right:calc(10px + env(safe-area-inset-right))}
 #fn-panel{padding-bottom:env(safe-area-inset-bottom)}
 #sc-toggle{bottom:calc(16px + env(safe-area-inset-bottom))}
 #node-sel-bar{bottom:calc(72px + env(safe-area-inset-bottom))}
@@ -18879,7 +18895,7 @@ async function handleUrlAppend() {
   render();
   const dest = resolveInbox();
   const cut = text.length < full.length ? ` (first ${URL_APPEND_MAX.toLocaleString('en-US')} characters)` : '';
-  flashHint(`✓ Captured to ${dest ? crumbLabel(dest) : 'top level'}${cut}: ${textForDisplay(n).slice(0, 40)}. ${MOD}+Z to undo`);
+  flashHint(`✓ Captured to ${dest ? crumbLabel(dest) : 'top level'}${cut}: ${textForDisplay(n).slice(0, 40)}. ${undoHint(IS_TOUCH, MOD)}`);
 }
 
 // ─── journal / daily-notes ────────────────────────────────────────────────────
@@ -23484,7 +23500,7 @@ function deleteSelected(verb = 'Deleted') {  // verb: 'Cut' on the Ctrl+X path (
   clearSelection();
   markDirty();
   render();
-  if (removed) flashHint(`${verb} ${ptsLabel(removed)}. ${MOD}+Z to undo`);
+  if (removed) flashHint(`${verb} ${ptsLabel(removed)}. ${undoHint(IS_TOUCH, MOD)}`);
 }
 
 function indentSelected() {
@@ -23678,6 +23694,7 @@ function updateEditBar() {
   const show = IS_TOUCH && node && node.type !== 'base';
   editBar.classList.toggle('on', !!show);
   editBar.setAttribute('aria-hidden', show ? 'false' : 'true');
+  document.body.classList.toggle('eb-on', !!show);   // #1884: lets a short landscape screen drop the toolbar mid-edit
   updateQuickBar();   // #566: the quick bar and the edit bar swap — one bottom bar at a time
   if (!show) return;
   positionEditBar();
@@ -36269,7 +36286,7 @@ function deleteNode(id) {
   // Confirm destruction of real content (UXP-12). Backspace on an empty leaf is
   // an editing-flow delete — visible at the caret — and stays quiet.
   if (removedNode.children.length || removedNode.text.trim()) {
-    flashHint(`Deleted ${ptsLabel(countPoints(removedNode))}. ${MOD}+Z to undo`);
+    flashHint(`Deleted ${ptsLabel(countPoints(removedNode))}. ${undoHint(IS_TOUCH, MOD)}`);
   }
   let ft = null;
   if (idx > 0) ft = lastVis(parent.children[idx-1]).id;
@@ -36293,7 +36310,7 @@ function duplicateNode(id) {
   markDirty();
   render();
   focusNode(clone.id);
-  flashHint(`Duplicated ${ptsLabel(countPoints(clone))}. ${MOD}+Z to undo`);
+  flashHint(`Duplicated ${ptsLabel(countPoints(clone))}. ${undoHint(IS_TOUCH, MOD)}`);
 }
 
 function lastVis(node) {
@@ -36504,10 +36521,17 @@ function keepCaretInView(el) {
   if (!el || !el.dataset.editing) return;
   const r = caretRectIn(el);
   if (!r) return;
-  const vv = window.visualViewport;
-  const viewTop = 0, viewBottom = vv ? vv.height : window.innerHeight;
+  const bar = editBar.classList.contains('on') ? editBar.offsetHeight : 0;
+  const [viewTop, viewBottom] = caretViewBand(window.visualViewport, window.innerHeight, bar);
   const d = caretScrollDelta(r.top, r.bottom, viewTop, viewBottom, CARET_KEEP_MARGIN);
   if (d) window.scrollBy(0, d);
+}
+// #1883: the visible band in layout-viewport coordinates (the caret rect's). iOS does not shrink
+// the layout viewport for the keyboard, it PANS the visual one, so the band starts at offsetTop;
+// the touch edit bar rides on its bottom edge and covers `barH` of it. Pure.
+function caretViewBand(vv, innerH, barH = 0) {
+  const top = vv ? Number(vv.offsetTop) || 0 : 0;
+  return [top, top + (vv ? vv.height : innerH) - (Number(barH) || 0)];
 }
 const CARET_KEEP_MARGIN = 48;   // keep the caret off the exact edge, about two lines of breathing room
 // The keys that mean "I am working at the caret" without producing input. Escape and chords are
@@ -45341,6 +45365,9 @@ document.getElementById('btn-notes').addEventListener('click', () => {
 // The modifier key is shown as ⌘ on Mac and Ctrl elsewhere to match what actually fires.
 const IS_MAC = /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent || '');
 const MOD = IS_MAC ? '⌘' : 'Ctrl';
+// #1882: the undo route a toast names. A phone has no Ctrl+Z; its door is the ↺ button on the
+// quick bar and the edit bar (qb-undo, eb-undo). Pure.
+function undoHint(touch, mod) { return touch ? 'Tap ↺ to undo' : `${mod}+Z to undo`; }
 // Build the verbosity toasts with the platform MOD, not a hardcoded Mac ⌘ that non-Mac
 // users can't press. AP style, no serial commas. (#616)
 const VERBOSITY_FLASH = {
