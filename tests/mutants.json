@@ -17,6 +17,7 @@
     "drifted would apply nothing and the mutant would 'survive' for a reason unrelated to the guard."
   ],
   "mutants": [
+    {"id": "1927-keyboard-arms-bpop-swallow", "suite": "browser", "why": "#1927: a keyboard-activated menu row arms the click swallow and eats the next real click", "file": "index.html", "find": "e.preventDefault(); if (e.isTrusted) _bpopSwallowClick = true;", "replace": "e.preventDefault(); _bpopSwallowClick = true;", "kills": "#1927 a keyboard-activated point-menu row"},
     {"id": "1882-toast-hardcodes-chord", "suite": "unit", "why": "#1882: a toast that spells MOD+Z again names a key a phone does not have", "file": "index.html", "find": "flashHint(`Deleted ${ptsLabel(countPoints(removedNode))}. ${undoHint(IS_TOUCH, MOD)}`);", "replace": "flashHint(`Deleted ${ptsLabel(countPoints(removedNode))}. ${MOD}+Z to undo`);", "kills": "#1882 undo toasts"},
     {"id": "1884-eb-on-unwired", "suite": "unit", "why": "#1884: without body.eb-on the short-screen rule never matches and the toolbar stays over the edit", "file": "index.html", "find": "  document.body.classList.toggle('eb-on', !!show);", "replace": "", "kills": "#1826 #1884 #1886"},
     {"id": "1883-band-ignores-bar", "suite": "unit", "why": "#1883: a band that ignores the edit bar lets the caret line sit under it", "file": "index.html", "find": "const bar = editBar.classList.contains('on') ? editBar.offsetHeight : 0;", "replace": "const bar = 0;", "kills": "#1883 caretViewBand"},

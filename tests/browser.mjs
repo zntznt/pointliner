@@ -3738,15 +3738,46 @@ test('#1464 B3/B5: forms hand the caret back, and Tab stays in the menu', { skip
   await pg.close();
 });
 
+// #1927: Enter on a point-menu row dispatches a synthetic mousedown, which used to arm #1211's
+// click swallow; with no trailing click to consume it, the next real click in the dialog was eaten.
+test('#1927 a keyboard-activated point-menu row does not swallow the next click; a mouse press still arms', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    root.children = [mkNode('Task'), mkNode('Two')];
+    root.children.forEach(n => { n.type = 'ul'; nodeMap.set(n.id, n); parentMap.set(n.id, root); });
+    buildIndex(root, null); markDirty(); render();
+    const c = document.querySelectorAll('.node-content')[0]; c.focus(); activeContentId = c.dataset.id;
+  });
+  await settle(pg);
+  const row = label => pg.evaluate(l => [...document.querySelectorAll('#bpop .bpop-type, #bpop .cmd-item')]
+    .find(e => (e.innerText || '').split('\n')[0].trim() === l).focus(), label);
+  await pg.keyboard.press('Shift+F10'); await settle(pg);
+  await row('Add property');
+  await pg.keyboard.press('Enter'); await settle(pg);
+  assert.equal(await pg.evaluate(() => _bpopSwallowClick), false, 'a keypress has no trailing click, so nothing is armed');
+  await pg.keyboard.type('status'); await pg.keyboard.press('Tab'); await pg.keyboard.type('open'); await settle(pg);
+  const save = await pg.evaluate(() => { const r = [...document.querySelectorAll('#io-card .io-btn')].find(x => x.textContent === 'Save').getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+  await pg.mouse.click(save.x, save.y); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => root.children[0].props), [{ key: 'status', val: 'open' }], 'the first real click on Save acts');
+  // the negative case: a real press on a row still arms the swallow for its fall-through click
+  await pg.evaluate(() => { const c = document.querySelectorAll('.node-content')[1]; c.focus(); activeContentId = c.dataset.id; });
+  await pg.keyboard.press('Shift+F10'); await settle(pg);
+  const box = await pg.evaluate(() => { const r = document.querySelector('#bpop .bpop-type').getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+  await pg.mouse.move(box.x, box.y); await pg.mouse.down();
+  assert.equal(await pg.evaluate(() => _bpopSwallowClick), true, 'a real mouse press on a row arms the #1211 swallow');
+  await pg.mouse.up(); await settle(pg);
+  assert.equal(await pg.evaluate(() => _bpopSwallowClick), false, 'and its trailing click consumes it');
+  await pg.close();
+});
+
 // #1705: the CONFIRM half of #1464 B3. Escape kept the caret because dismiss never re-renders; every
 // commit does, so the element captured on open was detached by close and focus fell to <body>. One
 // check per door the panel measured, each asserting where focus landed AND that typing reaches it.
 test('#1705 confirming a dialog hands focus back where dismissing does', { skip: skip() }, async () => {
   const onPoint = pg => pg.evaluate(() => document.activeElement.classList.contains('node-content'));
-  // A point-menu row activated from the keyboard arms #1211's one-shot click swallow, and only its
-  // 800 ms backstop clears it; a click before then is eaten as that row's tail (#1927). Wait on it.
   const clickBtn = async (pg, label) => {
-    await waitFn(pg, () => !_bpopSwallowClick);
     await pg.evaluate(l => [...document.querySelectorAll('#io-card .io-btn')].find(x => x.textContent === l).click(), label);
   };
   // `/` verbs: a value, then Enter
