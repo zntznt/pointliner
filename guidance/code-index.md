@@ -2118,6 +2118,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `nearestPointToClick` — Every outliner routes such a click to a point: below all points → the last; above → the first;
 - `caretRectIn` — The caret's rect, or the element's as a fallback — a collapsed range yields no rects on an empty
 - `keepCaretInView` — Bring the caret back into view, but only if it has left it. Called when the user WORKS (types or
+- `caretViewBand` — #1883: the visible band in layout-viewport coordinates (the caret rect's). iOS does not shrink
 - `CARET_KEEP_MARGIN`
 - `CARET_KEEP_KEYS` — The keys that mean "I am working at the caret" without producing input. Escape and chords are
 - `isAtFirstLine`
@@ -2675,6 +2676,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `syncNotesBtn`
 - `IS_MAC` — The verbosity dial: cycle guided → standard → lean → guided, + persist + flash. Reachable via the
 - `MOD`
+- `undoHint` — #1882: the undo route a toast names. A phone has no Ctrl+Z; its door is the ↺ button on the
 - `VERBOSITY_FLASH` — Build the verbosity toasts with the platform MOD, not a hardcoded Mac ⌘ that non-Mac
 - `syncVerbosityClass`
 - `toggleVerbosity`
