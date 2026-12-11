@@ -24351,15 +24351,11 @@ let bpopShowTimer = null;   // dwell-before-show timer for the bullet hover
 let bpopExpanded = false;
 bpop.addEventListener('mouseenter', () => clearTimeout(bpopTimer));
 bpop.addEventListener('mouseleave', scheduleBpopHide);
-// #1211: the bullet menu's items ACT on mousedown and call hideBpop() there, so by the time the
-// trailing click/mouseup fires the menu is gone and that click lands on whatever is now underneath
-// (the toolbar's roll-log button, a canvas point), firing an action the user never asked for.
-// #bpop floats with no covering backdrop, so nothing
-// swallows it. Arm a one-shot guard on any mousedown inside the menu; a capture-phase click handler
-// (below, beside hideBpop) consumes exactly that trailing click. Mirrors the caret-picker guard
-// (armPickerGuard), which solves the same down/up seam for the {…}/# menus. preventDefault stays —
-// the menu must not blur the editor (caret invariant).
-bpop.addEventListener('mousedown', e => { e.preventDefault(); _bpopSwallowClick = true; });
+// The menu's items act on mousedown and hide it, so the trailing click would land on whatever is
+// underneath. A real press arms a one-shot guard that the capture-phase click handler below
+// consumes. Keyboard Enter/Space dispatch an untrusted mousedown with no click to follow, so it
+// must not arm. preventDefault keeps the editor's caret.
+bpop.addEventListener('mousedown', e => { e.preventDefault(); if (e.isTrusted) _bpopSwallowClick = true; });
 // Keyboard nav (UXP-14): same §7 menu pattern as the Column panel. Items are the
 // type-switcher buttons + the action rows; Enter/Space fire their mousedown handler.
 bpop.addEventListener('keydown', e => {

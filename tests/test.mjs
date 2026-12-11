@@ -4487,8 +4487,9 @@ test('picker click: the blur guard spans the pointer sequence and sits in the re
 // were untouched — a source-pin proves presence only.)
 test('#1211 wiring: the bullet menu swallows its fall-through click (arm on mousedown, consume on capture click)', () => {
   // armed by any mousedown inside #bpop — the anchor is bpop's own caret-invariant mousedown
-  assert.ok(/bpop\.addEventListener\('mousedown', e => \{ e\.preventDefault\(\); _bpopSwallowClick = true; \}\)/.test(_src),
-    'a mousedown inside #bpop must arm the swallow guard (and keep preventDefault — the caret invariant)');
+  // #1927: only a trusted press; Enter/Space dispatch a synthetic mousedown that no click follows
+  assert.ok(/bpop\.addEventListener\('mousedown', e => \{ e\.preventDefault\(\); if \(e\.isTrusted\) _bpopSwallowClick = true; \}\)/.test(_src),
+    'a real mousedown inside #bpop must arm the swallow guard, a keyboard one must not (and keep preventDefault — the caret invariant)');
   // consumed in the CAPTURE phase, before any target handler (roll-log toggle / a point) can run
   const consumer = _src.match(/document\.addEventListener\('click', e => \{\s*\n\s*if \(_bpopSwallowClick[\s\S]*?\}, true\);/);
   assert.ok(consumer, 'a capture-phase click handler must consume the fall-through');
@@ -33855,7 +33856,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1175750;
+  const MAX_COMMENT_BYTES = 1175396;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
