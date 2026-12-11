@@ -33939,6 +33939,25 @@ test('#1735 browser shards: every check belongs to exactly one shard, and a bad 
     'a signal closes the shared Chromium');
 });
 
+// #1895: fixed sleeps were the floor of the browser smoke (891 of them, ~330 s) and its flake source,
+// since under load any fixed number is eventually too short. Checks wait on settle() (the app's own
+// queued short timers and frames) or a waitFn predicate. A ratchet: the count may fall, never rise.
+const SLEEP_CEILING = 7;
+test('#1895 browser checks wait on state, not the clock', () => {
+  const sleeps = (_browserSrc.match(/\.waitForTimeout\(/g) || []).length;
+  assert.ok(sleeps <= SLEEP_CEILING, `tests/browser.mjs has ${sleeps} waitForTimeout calls, over the ratchet of ` +
+    `${SLEEP_CEILING}: wait with settle(pg) or waitFn(pg, predicate) instead`);
+  // The page helpers every check starts from take no fixed sleep, and both factories record console errors.
+  for (const name of nonEmpty(['fresh', 'touchPage', 'blankWithCaret'], 'page helpers'))
+    assert.ok(!fnBody(_browserSrc, name).includes('waitForTimeout('), `${name}() waits on state, not a fixed sleep`);
+  for (const name of ['fresh', 'touchPage'])
+    assert.match(fnBody(_browserSrc, name), /\.on\('console', m => \{ if \(m\.type\(\) === 'error'\) pageErrors\.push\(/,
+      `${name}() records console errors`);
+  // settle() reads a tracker every context installs; without the install it throws on every page.
+  assert.match(_browserSrc, /browser\.newContext = async \(\.\.\.a\) => \{ const c = await newContext\(\.\.\.a\); await c\.addInitScript\(QUIET_TRACKER\); return c; \};/,
+    'every context carries the quiet tracker');
+});
+
 // ── #1166: the Font Awesome rebuild job ──────────────────────────────────────────────────────────
 // Nothing in CI ran tools/build-fa-subset.py, so a script that had stopped working passed every test
 // until a human rebuilt by hand -- the gap #1144 and #1155 both shipped through. The job that closes
