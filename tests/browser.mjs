@@ -829,7 +829,7 @@ test('#1873 a quick click on a bullet zooms in and never opens the point menu af
   const id = await pg.evaluate(() => root.children[0].id);
   const box = await pg.locator(`.node[data-id="${id}"] .bullet`).first().boundingBox();
   await pg.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await settle(pg);
+  // Click at once: the dwell is the subject, and settle() here would wait it out (#1895).
   await pg.mouse.down(); await pg.mouse.up();
   await settle(pg);
   const r = await pg.evaluate(() => ({ zoomed: focusedId, menu: !!document.querySelector('#bpop.on') }));
