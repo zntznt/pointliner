@@ -63,7 +63,53 @@ before(async () => {
       ? await chromium.connect(process.env.POINTLINER_BROWSER_WS) : await chromium.launch(opts);
   }
   catch (e) { launchErr = 'could not launch chromium: ' + String(e).split('\n')[0]; }
+  // #1895: every context, and so every page (browser.newPage makes its own), carries the quiet
+  // tracker that settle() reads.
+  if (browser) {
+    const newContext = browser.newContext.bind(browser);
+    browser.newContext = async (...a) => { const c = await newContext(...a); await c.addInitScript(QUIET_TRACKER); return c; };
+  }
 });
+
+// #1895: a fixed sleep was both the floor of this suite (891 of them, about 330 s) and its
+// flake source, because under load any fixed number is eventually too short. settle() waits on the
+// app's own queued work instead: no short timer and no animation frame pending, seen across two
+// frames, and no finite CSS transition or animation running. The tracker counts setTimeout callbacks
+// of at most QUIET_MS and rAF callbacks.
+// shortcut: timers longer than QUIET_MS (the 800 ms autosave debounce, toasts, the 500 ms tooltip
+// delay) are not waited on; a check that needs one waits on its own predicate.
+const QUIET_MS = 450;
+const QUIET_TRACKER = `(() => {
+  if (window.__plBusy) return;
+  const timers = new Set(), frames = new Set();
+  const sT = window.setTimeout, cT = window.clearTimeout, rAF = window.requestAnimationFrame, cAF = window.cancelAnimationFrame;
+  window.setTimeout = function (fn, ms, ...a) {
+    if (typeof fn !== 'function' || (+ms || 0) > ${QUIET_MS}) return sT.call(window, fn, ms, ...a);
+    const id = sT.call(window, function () { timers.delete(id); return fn.apply(this, arguments); }, ms, ...a);
+    timers.add(id); return id;
+  };
+  window.clearTimeout = function (id) { timers.delete(id); return cT.call(window, id); };
+  window.requestAnimationFrame = function (fn) {
+    const id = rAF.call(window, t => { frames.delete(id); return fn(t); });
+    frames.add(id); return id;
+  };
+  window.cancelAnimationFrame = function (id) { frames.delete(id); return cAF.call(window, id); };
+  window.__plRaf = rAF;
+  window.__plBusy = () => timers.size + frames.size;
+})();`;
+
+// Resolve once the page has nothing short queued across two frames. Throws (via waitFn) rather than
+// falling back to a sleep, so a page without the tracker or a never-quiet page is a red check.
+async function settle(pg, timeout = 10000) {
+  await waitFn(pg, () => {
+    if (!window.__plBusy) throw new Error('settle(): this page has no quiet tracker');
+    // A CSS transition or animation still running (a panel sliding in) counts as busy; an endless
+    // one (a spinner) never ends, so it cannot.
+    const moving = () => document.getAnimations().some(a => a.playState === 'running'
+      && a.effect?.getComputedTiming().endTime !== Infinity);
+    return new Promise(r => __plRaf(() => __plRaf(() => r(__plBusy() === 0 && !moving()))));
+  }, null, timeout);
+}
 after(async () => { if (browser) await browser.close(); });
 // #1735: every page and context a check opened closes when the check ends, passed or failed. 26
 // checks never closed theirs and a failing one leaks whatever it held, so a full run kept ~27 live
@@ -84,16 +130,21 @@ async function fresh(url = APP) {
   page.on('console', m => { if (m.type() === 'error') pageErrors.push('console: ' + m.text()); });
   await page.goto(url);
   await page.waitForSelector('#outline', { timeout: 10000 });
-  // Boot is settled once the OPFS reconcile has released autosave and the Welcome chooser's rAF has
-  // put focus on its card: Escape is handled on that overlay, so pressing it any earlier is lost.
-  await waitFn(page, () => _opfsReconciled && _welcomeOpen
-    && document.getElementById('io-card').contains(document.activeElement), null, 10000);
-  await page.keyboard.press('Escape');          // dismiss the first-run welcome
-  // dismissWelcome closes the card and focuses the first point synchronously; two frames let the
-  // deferred paint work it queued land before the check starts.
-  await waitFn(page, () => !_welcomeOpen && document.activeElement.matches('.node-content'), null, 10000);
-  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await dismissWelcomeByKey(page);
+  // On desktop dismissWelcome also focuses the first point.
+  await waitFn(page, () => document.activeElement.matches('.node-content'), null, 10000);
   return page;
+}
+
+// Boot is settled once the OPFS reconcile has released autosave and the Welcome chooser's rAF has
+// put focus on its card: Escape is handled on that overlay, so pressing it any earlier is lost.
+// #1895: every page that boots through the Welcome waits on this, never on a fixed 800 ms.
+async function dismissWelcomeByKey(pg) {
+  await waitFn(pg, () => _opfsReconciled && _welcomeOpen
+    && document.getElementById('io-card').contains(document.activeElement), null, 10000);
+  await pg.keyboard.press('Escape');          // dismiss the first-run welcome
+  await waitFn(pg, () => !_welcomeOpen, null, 10000);
+  await settle(pg);
 }
 
 // #1516: a PHONE page — 390x844, hasTouch, isMobile. The touch bars (#edit-bar, #quick-bar) are the
@@ -107,24 +158,23 @@ async function touchPage() {
   const pg = await touchCtx.newPage();
   pageErrors = [];
   pg.on('pageerror', e => pageErrors.push(String(e).split('\n')[0]));
+  pg.on('console', m => { if (m.type() === 'error') pageErrors.push('console: ' + m.text()); });
   await pg.goto(APP);
   await pg.waitForSelector('#outline', { timeout: 10000 });
-  await pg.waitForTimeout(800);
-  await pg.keyboard.press('Escape');
-  await pg.waitForTimeout(300);
+  await dismissWelcomeByKey(pg);   // #1895: was a fixed 800 ms, then Escape
   return pg;
 }
 
 // A blank document with the caret in its one point — the state every check below starts from.
 async function blankWithCaret(pg) {
   await pg.evaluate(() => { root.children = [mkNode('')]; buildIndex(root); markDirty(); render(); });
-  await pg.waitForTimeout(250);
+  await settle(pg);
   await pg.evaluate(() => {
     const c = document.querySelector('.node-content[data-id]');
     const n = nodeById(c.dataset.id);
     enterEdit(c, n); c.focus(); activeContentId = n.id;
   });
-  await pg.waitForTimeout(150);
+  await settle(pg);
 }
 
 const REQUIRE_BROWSER = !!process.env.POINTLINER_REQUIRE_BROWSER;
@@ -387,9 +437,9 @@ test('the atom: typing {2d6} produces a live pill showing a number', { skip: ski
   const pg = await fresh();
   await blankWithCaret(pg);
   await pg.keyboard.type('Damage {2d6}', { delay: 5 });
-  await pg.waitForTimeout(350);
+  await settle(pg);
   await pg.keyboard.press('Escape');
-  await pg.waitForTimeout(400);
+  await settle(pg);
   const r = await pg.evaluate(() => {
     const n = root.children[0];
     const pill = document.querySelector('.dice-roll');
@@ -410,7 +460,7 @@ test('the atom: typing {2d6} produces a live pill showing a number', { skip: ski
 test('#1794 every accent preset paints pill results at 4.5:1 on their own pill, in both themes', { skip: skip() }, async () => {
   const pg = await fresh();
   await pg.evaluate(() => showExamplesDoc());
-  await pg.waitForTimeout(500);
+  await settle(pg);
   const r = await pg.evaluate(() => {
     // the pills animate their background, so a just-flipped theme still reads the old tint: measure
     // the settled paint, not the first frame of the transition
@@ -451,7 +501,7 @@ test('#1794 every accent preset paints pill results at 4.5:1 on their own pill, 
 test('#1817 the muted expression inside math, estimate and dice pills reads at 4.5:1 on its pill', { skip: skip() }, async () => {
   const pg = await fresh();
   await pg.evaluate(() => showExamplesDoc());
-  await pg.waitForTimeout(500);
+  await settle(pg);
   const r = await pg.evaluate(() => {
     const still = document.createElement('style');
     still.textContent = '*{transition:none!important}';
@@ -494,8 +544,8 @@ test('#1820 the row cursor clears 3:1 and a selection stays visible under forced
     const c = document.querySelectorAll('.node-content[data-id]')[1];
     const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
   });
-  await pg.waitForTimeout(250);
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(250);
+  await settle(pg);
+  await pg.keyboard.press('Escape'); await settle(pg);
   const cursor = await pg.evaluate(() => {
     const cx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
     const rgba = s => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = s; cx.fillRect(0, 0, 1, 1); return [...cx.getImageData(0, 0, 1, 1).data]; };
@@ -519,7 +569,7 @@ test('#1820 the row cursor clears 3:1 and a selection stays visible under forced
   assert.deepEqual(cursor, [], 'the row cursor must be one solid 2px outline at 3:1 or better');
 
   await pg.emulateMedia({ forcedColors: 'active' });
-  await pg.keyboard.press('Shift+ArrowDown'); await pg.waitForTimeout(400);
+  await pg.keyboard.press('Shift+ArrowDown'); await settle(pg);
   const fc = await pg.evaluate(() => {
     // compare what PAINTS: forced colors keeps a tint's alpha, so a 10% white over white is a
     // different string from transparent and the same pixel. Composite each row over the page.
@@ -610,16 +660,16 @@ test('#1821 #1827 #1828 #1829 picker rows, landmarks, desktop targets and reduce
     assert.ok(list.length > 0, `precondition: ${name} is on screen`);
     for (const t of list) assert.ok(t.w >= 24 && t.h >= 24, `${name} "${t.label}" offers ${t.w}x${t.h} hit-testable px (floor 24)`);
   };
-  await pg.evaluate(() => openVarPanel()); await pg.waitForTimeout(300);
+  await pg.evaluate(() => openVarPanel()); await settle(pg);
   floor('#var-panel-close', await hit('#var-panel-close'));
-  await pg.evaluate(() => { closeVarPanel(); openJournalStrip(); }); await pg.waitForTimeout(300);
+  await pg.evaluate(() => { closeVarPanel(); openJournalStrip(); }); await settle(pg);
   const strip = await hit('#journal-strip .cap-chip-pick');
   assert.equal(strip.length, 3, 'precondition: the journal date chip has its year, month and day');
   for (const t of strip) assert.ok(t.h >= 24, `journal "${t.label}" is ${t.h}px tall to the pointer (floor 24)`);
-  await pg.evaluate(() => openFileMenu()); await pg.waitForTimeout(300);
+  await pg.evaluate(() => openFileMenu()); await settle(pg);
   floor('the File menu rail', await hit('#file-menu .guide-nav-btn'));
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(200);
-  await pg.evaluate(() => openGuide()); await pg.waitForTimeout(300);
+  await pg.keyboard.press('Escape'); await settle(pg);
+  await pg.evaluate(() => openGuide()); await settle(pg);
   floor('the Concept guide rail', (await hit('#io-card .guide-nav-btn')).slice(0, 6));
   await pg.evaluate(() => closeIo());
   // #1829: the help button asks for an instant scroll under reduced motion, and keeps smooth otherwise
@@ -650,7 +700,7 @@ test('#1825 two tips fired in one render take turns in the live region instead o
     const live = document.getElementById('a11y-live');
     new MutationObserver(() => window.__said.push({ t: Date.now(), v: live.textContent })).observe(live, { childList: true, characterData: true, subtree: true });
   });
-  await pg.waitForTimeout(300);
+  await settle(pg);
   // the two door tips, fired in one tick exactly as one render that paints both doors fires them
   const seen = await pg.evaluate(() => [
     fireNudge('addrow-affordance', 'Tip: the + Add on a section grows the list without typing tags or braces'),
@@ -673,10 +723,10 @@ test('G1: a modifier typed before the die rolls, and a declaration with dice ins
   for (const line of ['{a := 2}', 'Hit {a+1d6}', '{c := (a+1d6)*2}', 'Total {= c}']) {
     await pg.keyboard.type(line, { delay: 5 });
     await pg.keyboard.press('Enter');
-    await pg.waitForTimeout(250);
+    await settle(pg);
   }
   await pg.keyboard.press('Escape');
-  await pg.waitForTimeout(400);
+  await settle(pg);
   const r = await pg.evaluate(() => {
     const [, hit, decl, total] = root.children;
     const row = n => document.querySelector(`[data-id="${n.id}"]`);
@@ -714,9 +764,9 @@ test('click re-rolls the pill, and the point survives the gesture', { skip: skip
   const pg = await fresh();
   await blankWithCaret(pg);
   await pg.keyboard.type('{2d6}', { delay: 5 });
-  await pg.waitForTimeout(350);
+  await settle(pg);
   await pg.keyboard.press('Escape');
-  await pg.waitForTimeout(400);
+  await settle(pg);
   const before = await pg.evaluate(() => {
     window.__said = [];
     const oa = window.announce;
@@ -725,7 +775,7 @@ test('click re-rolls the pill, and the point survives the gesture', { skip: skip
   });
 
   await pg.click('.dice-roll');
-  await pg.waitForTimeout(400);
+  await settle(pg);
   const one = await pg.evaluate(() => ({ said: window.__said.slice(), text: root.children[0].text,
     records: (root.children[0].dice || []).length, pill: !!document.querySelector('.dice-roll'),
     // `parts` is per-TERM (one term for `2d6`); the per-die array is parts[0].rolls. Checked
@@ -741,7 +791,7 @@ test('click re-rolls the pill, and the point survives the gesture', { skip: skip
   const totals = new Set();
   for (let i = 0; i < 10; i++) {
     await pg.click('.dice-roll');
-    await pg.waitForTimeout(120);
+    await settle(pg);
     totals.add(await pg.evaluate(() => root.children[0].dice[0].total));
   }
   assert.ok(totals.size >= 2, 'ten clicks produced more than one total: ' + [...totals].join(','));
@@ -754,9 +804,9 @@ test('keyboard door: Shift+F10 opens the bullet menu and focus lands INSIDE it',
   const pg = await fresh();
   await blankWithCaret(pg);
   await pg.keyboard.type('a point', { delay: 5 });
-  await pg.waitForTimeout(250);
+  await settle(pg);
   await pg.keyboard.press('Shift+F10');
-  await pg.waitForTimeout(450);
+  await settle(pg);
   const r = await pg.evaluate(() => {
     const a = document.activeElement;
     return { menuOpen: !!document.querySelector('#bpop.on'),
@@ -775,13 +825,13 @@ test('#1873 a quick click on a bullet zooms in and never opens the point menu af
   const pg = await fresh();
   await blankWithCaret(pg);
   await pg.keyboard.type('Rent 1200', { delay: 5 });
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(300);
+  await pg.keyboard.press('Escape'); await settle(pg);
   const id = await pg.evaluate(() => root.children[0].id);
   const box = await pg.locator(`.node[data-id="${id}"] .bullet`).first().boundingBox();
   await pg.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await pg.waitForTimeout(50);
+  await settle(pg);
   await pg.mouse.down(); await pg.mouse.up();
-  await pg.waitForTimeout(450);
+  await settle(pg);
   const r = await pg.evaluate(() => ({ zoomed: focusedId, menu: !!document.querySelector('#bpop.on') }));
   assert.equal(r.zoomed, id, 'the click zoomed into the point');
   assert.equal(r.menu, false, 'the point menu stays shut after the dwell would have fired');
@@ -792,13 +842,13 @@ test('#1873 a quick click on a bullet zooms in and never opens the point menu af
 test('#514 the # and : pickers apply by mouse and keyboard, land the caret after the pick and tidy ARIA', { skip: skip() }, async () => {
   const pg = await fresh();
   await pg.evaluate(() => { root.children = [mkNode('a #travel'), mkNode('b #travel'), mkNode('')]; buildIndex(root); markDirty(); render(); });
-  await pg.waitForTimeout(250);
+  await settle(pg);
   await pg.evaluate(() => {
     const c = document.querySelectorAll('.node-content[data-id]')[2];
     const n = nodeById(c.dataset.id);
     enterEdit(c, n); c.focus(); activeContentId = n.id;
   });
-  await pg.waitForTimeout(150);
+  await settle(pg);
   const probe = () => pg.evaluate(() => {
     const c = document.activeElement;
     return { text: root.children[2].text, caret: getCaretOffset(c), inPoint: c?.dataset?.id === root.children[2].id,
@@ -808,7 +858,7 @@ test('#514 the # and : pickers apply by mouse and keyboard, land the caret after
   });
   // # by mouse: the row's mousedown applies without stealing the caret
   await pg.keyboard.type('#tr', { delay: 5 });
-  await pg.waitForTimeout(200);
+  await settle(pg);
   let r = await probe();
   assert.ok(r.tagOn, 'the tag menu opened on #tr');
   assert.deepEqual(r.rows, ['#travel\u00d72'], 'one row: the tag and its count');
@@ -817,7 +867,7 @@ test('#514 the # and : pickers apply by mouse and keyboard, land the caret after
   const box = await pg.locator('#tag-menu .bm-item').boundingBox();
   const ptr = { x: box.x + box.width / 2, y: box.y + box.height / 2 };   // where the pointer rests
   await pg.mouse.click(ptr.x, ptr.y);
-  await pg.waitForTimeout(200);
+  await settle(pg);
   r = await probe();
   assert.equal(r.text, '#travel'); assert.equal(r.caret, 7, 'caret after the pick');
   assert.ok(r.inPoint && !r.tagOn, 'menu closed, focus still in the point');
@@ -827,7 +877,7 @@ test('#514 the # and : pickers apply by mouse and keyboard, land the caret after
   // path of #1912. Chromium replays a mousemove at that same point after a layout change, and a row's
   // mouseenter used to take the highlight back from ArrowDown (the #1911 flake).
   await pg.keyboard.type(' :smil', { delay: 5 });
-  await pg.waitForTimeout(200);
+  await settle(pg);
   r = await probe();
   assert.ok(r.emojiOn, 'the emoji menu opened on :smil');
   assert.equal(r.desc, 'em-opt-0'); assert.equal(r.controls, 'emoji-menu');
@@ -838,7 +888,7 @@ test('#514 the # and : pickers apply by mouse and keyboard, land the caret after
   // menu then fails every run instead of one in N.
   await pg.mouse.move(ptr.x, ptr.y);
   await pg.keyboard.press('Enter');
-  await pg.waitForTimeout(200);
+  await settle(pg);
   r = await probe();
   assert.equal(r.text, `#travel :${want}:`);
   assert.equal(r.caret, r.text.length, 'caret after the shortcode');
@@ -858,12 +908,12 @@ test('#1912 a pointer resting on a caret menu never takes the highlight back fro
   const editLast = async (texts) => {
     await pg.mouse.move(vp.width - 2, vp.height - 2);   // off every menu while it opens
     await pg.evaluate((texts) => { root.children = texts.map(t => mkNode(t)); buildIndex(root); markDirty(); render(); }, texts);
-    await pg.waitForTimeout(250);
+    await settle(pg);
     await pg.evaluate(() => {
       const all = document.querySelectorAll('.node-content[data-id]'), c = all[all.length - 1];
       const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
     });
-    await pg.waitForTimeout(150);
+    await settle(pg);
   };
   const hiOf = sel => pg.evaluate(sel => [...document.querySelectorAll(sel)].findIndex(r => r.classList.contains('hi')), sel);
   // The inline / and @ menus are the Standard tier's door; the default tier opens the builder.
@@ -874,33 +924,33 @@ test('#1912 a pointer resting on a caret menu never takes the highlight back fro
     { name: 'link', rows: '#lp-menu .lp-item', key: 'ArrowDown', open: async () => { await editLast(['Alpha', 'Alps', '']); await pg.keyboard.type('[[Al', { delay: 5 }); } },
     { name: 'slash', rows: '#slash-menu .cmd-item', key: 'ArrowDown', open: async () => { await editLast(['']); await pg.evaluate(() => { verbosity = 'standard'; }); await pg.keyboard.type('/', { delay: 5 }); } },
     { name: 'size', rows: '#size-picker .sp-cell', key: 'ArrowRight', hi: () => pg.evaluate(() => sizePickerState && sizePickerState.cols),
-      open: async () => { await editLast(['']); await pg.evaluate(() => { verbosity = 'standard'; }); await pg.keyboard.type('@table', { delay: 5 }); await pg.waitForTimeout(200);
+      open: async () => { await editLast(['']); await pg.evaluate(() => { verbosity = 'standard'; }); await pg.keyboard.type('@table', { delay: 5 }); await settle(pg);
         await pg.evaluate(() => { slashState.activeIdx = slashState.matches.findIndex(c => c.id === 'table'); slashApply(); }); } },   // @rolltable ranks first
     { name: 'tree', rows: '#tp-list .tp-row', key: 'ArrowDown', open: async () => { await editLast(['one', 'two', 'three', 'four']); await pg.keyboard.press('Escape'); await pg.evaluate(() => openRefileDialog(root.children[3].id)); } },
   ];
   for (const m of members) {
     await m.open();
-    await pg.waitForTimeout(250);
+    await settle(pg);
     const hi = m.hi || (() => hiOf(m.rows));
     const n = await pg.locator(m.rows).count();
     assert.ok(n >= 2, `${m.name}: the menu opened with rows to move between (${n})`);
     const box = await pg.locator(m.rows).first().boundingBox();
     const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     await pg.mouse.move(at.x, at.y, { steps: 2 });   // a real move onto the first row
-    await pg.waitForTimeout(100);
+    await settle(pg);
     const rested = await hi();
     await pg.keyboard.press(m.key);
-    await pg.waitForTimeout(100);
+    await settle(pg);
     const moved = await hi();
     assert.notEqual(moved, rested, `${m.name}: ${m.key} moved the highlight`);
     await pg.mouse.move(at.x, at.y);   // Chromium's synthetic replay: zero distance
-    await pg.waitForTimeout(150);
+    await settle(pg);
     assert.equal(await hi(), moved, `${m.name}: a pointer that did not move left the keyboard highlight alone`);
     await pg.mouse.move(vp.width - 2, vp.height - 2, { steps: 2 });   // the negative case: a real hover still counts
     await pg.mouse.move(at.x, at.y, { steps: 2 });
-    await pg.waitForTimeout(150);
+    await settle(pg);
     assert.equal(await hi(), rested, `${m.name}: a pointer that really moved onto a row still highlights it`);
-    await pg.keyboard.press('Escape'); await pg.waitForTimeout(150);
+    await pg.keyboard.press('Escape'); await settle(pg);
   }
   assert.deepEqual(pageErrors, []);
   await pg.close();
@@ -910,12 +960,12 @@ test('dismissal: Escape from the menu puts the caret back in the point', { skip:
   const pg = await fresh();
   await blankWithCaret(pg);
   await pg.keyboard.type('a point', { delay: 5 });
-  await pg.waitForTimeout(250);
+  await settle(pg);
   const id = await pg.evaluate(() => root.children[0].id);
   await pg.keyboard.press('Shift+F10');
-  await pg.waitForTimeout(400);
+  await settle(pg);
   await pg.keyboard.press('Escape');
-  await pg.waitForTimeout(450);
+  await settle(pg);
   const r = await pg.evaluate((id) => {
     const a = document.activeElement;
     return { onBody: a === document.body, backInPoint: a?.dataset?.id === id,
@@ -933,9 +983,9 @@ test('a / command applied to a point carrying a pill keeps the pill', { skip: sk
   const pg = await fresh();
   await blankWithCaret(pg);
   await pg.keyboard.type('Damage {2d6}', { delay: 5 });
-  await pg.waitForTimeout(350);
+  await settle(pg);
   await pg.keyboard.press('Escape');
-  await pg.waitForTimeout(350);
+  await settle(pg);
   await pg.evaluate(() => {
     const c = document.querySelector('.node-content[data-id]');
     const n = nodeById(c.dataset.id);
@@ -943,13 +993,13 @@ test('a / command applied to a point carrying a pill keeps the pill', { skip: sk
     const r = document.createRange(); r.selectNodeContents(c); r.collapse(false);
     const s = getSelection(); s.removeAllRanges(); s.addRange(r);
   });
-  await pg.waitForTimeout(150);
+  await settle(pg);
   await pg.keyboard.type(' /todo', { delay: 6 });
-  await pg.waitForTimeout(450);
+  await settle(pg);
   await pg.keyboard.press('Enter');
-  await pg.waitForTimeout(600);
+  await settle(pg);
   await pg.evaluate(() => document.activeElement?.blur?.());
-  await pg.waitForTimeout(500);
+  await settle(pg);
   const r = await pg.evaluate(() => ({ text: root.children[0].text, records: (root.children[0].dice || []).length }));
   assert.match(r.text, /\[\[dice:[a-z0-9]+\]\]/, 'the pill token survived the command: ' + r.text);
   assert.equal(r.records, 1, 'and its record was not pruned');
@@ -964,7 +1014,7 @@ test('a shipped list section renders its + Add door, and the door adds a row', {
   const pg = await fresh();
   await pg.evaluate(() => { adoptDoc(fromOpml(STARTERS.find(s => s.id === 'freelance-costing').opml));
     markDirty(); render(); });
-  await pg.waitForTimeout(600);
+  await settle(pg);
   const seen = await pg.evaluate(() => {
     const sec = [...document.querySelectorAll('.node-row')].find(r =>
       /Hours logged so far/.test(r.querySelector('.node-content')?.innerText || ''));
@@ -986,7 +1036,7 @@ test('a shipped list section renders its + Add door, and the door adds a row', {
       /Hours logged so far/.test(r.querySelector('.node-content')?.innerText || ''));
     sec.querySelector(':scope > .addrow-affordance').click();
   });
-  await pg.waitForTimeout(600);
+  await settle(pg);
   const after = await pg.evaluate((id) => ({
     opened: !!document.querySelector('#io-card'),
     kids: nodeById(id).children.length,
@@ -1070,7 +1120,7 @@ test('#1797 a list of label-number lines earns a + Total that names the column a
   assert.equal(await pg.inputValue('#io-fld-key'), 'amount', 'the column name defaults to amount');
   await pg.fill('#io-fld-key', 'cost');
   await pg.press('#io-fld-key', 'Enter');
-  await pg.waitForTimeout(200);
+  await settle(pg);
   const done = await pg.evaluate(() => {
     const b = root.children[0];
     return {
@@ -1098,7 +1148,7 @@ test('#1797 a list of label-number lines earns a + Total that names the column a
   await pg.waitForSelector('#io-fld-key');
   assert.equal(await pg.inputValue('#io-fld-key'), 'cost', 'the default is the column the empty pill asks for');
   await pg.press('#io-fld-key', 'Enter');
-  await pg.waitForTimeout(200);
+  await settle(pg);
   assert.deepEqual(await pg.evaluate(() => root.children[0].math.map(m => m.expr)), ['sum(cost)'], 'no second sum pill');
 
   // Elsewhere the tip names the property door.
@@ -1142,8 +1192,8 @@ test('#1438 /addrow opens the same form from the keyboard, and refuses out loud'
              said: (document.getElementById('flash-hint')?.innerText || '').trim() || null };
   });
   const type = async () => {
-    await pg.keyboard.type(' /addrow'); await pg.waitForTimeout(400);
-    await pg.keyboard.press('Enter');  await pg.waitForTimeout(600);
+    await pg.keyboard.type(' /addrow'); await settle(pg);
+    await pg.keyboard.press('Enter');  await settle(pg);
   };
 
   // From a ROW inside the list.
@@ -1153,19 +1203,21 @@ test('#1438 /addrow opens the same form from the keyboard, and refuses out loud'
   assert.match(s.title, /Groceries/, 'and it targets the list, not the row: ' + JSON.stringify(s.title));
 
   // From the CONTAINER itself — the other caret position a user can be in.
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(250);
+  await pg.keyboard.press('Escape'); await settle(pg);
   await load(shaped); await caretInto('Groceries'); await type();
   assert.ok((await state()).open, 'and from the heading above the list');
 
   // P4, both refusals. They are DIFFERENT reasons and must not collapse into one:
   // "there is no list here" is not "these points share no shape".
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(250);
+  await pg.keyboard.press('Escape'); await settle(pg);
+  // A coaching tip queued by the opens above yields 1.5 s and would land on top of the refusal.
+  await waitFn(pg, () => Date.now() >= _nudgeBusyUntil);
   await load('<outline text="just one thought"/>'); await caretInto('one thought'); await type();
   s = await state();
   assert.equal(s.open, false, 'a lone point is not a list, so no form');
   assert.match(s.said || '', /caret in a list/, 'and it says so rather than no-opping: ' + JSON.stringify(s.said));
 
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(250);
+  await pg.keyboard.press('Escape'); await settle(pg);
   await load('<outline text="Alpha"/><outline text="Beta"/>'); await caretInto('Alpha'); await type();
   s = await state();
   assert.equal(s.open, false, 'two points sharing no shape earn no form');
@@ -1531,7 +1583,7 @@ test('#1785 reloading a folder document keeps its restore point and claims no ou
   });
   const reopened = async () => {
     await waitFn(pg, () => typeof workspaceFile !== 'undefined' && !!workspaceFile && _opfsReconciled);
-    await pg.waitForTimeout(500);   // the reopen's own notices land after it rebinds
+    await settle(pg);   // the reopen's own notices land after it rebinds
   };
   const autosave = () => pg.evaluate(async () => {
     clearTimeout(autosaveTimer); writeAutosavePayloadNow();
@@ -1881,14 +1933,14 @@ test('#1265 a pasted .bib imports as references, and its citations reach the foo
 
   const before = await pg.evaluate(() => (root.footnotes || []).length);
   await pg.click('#logo-btn');                       // the real File menu, then the real door
-  await pg.waitForTimeout(200);
+  await settle(pg);
   await pg.click('#btn-import');
-  await pg.waitForTimeout(300);
+  await settle(pg);
   await pg.fill('#io-import-paste', BIB);
   // the footer's commit button, by its visible label -- not by calling doImport ourselves
   await pg.evaluate(() => [...document.querySelectorAll('#io-card button')]
     .find(b => /Add pasted points/.test(b.textContent)).click());
-  await pg.waitForTimeout(600);
+  await settle(pg);
 
   const got = await pg.evaluate(() => {
     const sec = root.children.find(n => /Imported references/.test(n.text || ''));
@@ -2216,9 +2268,9 @@ test('#1459 every / and @ command the guide teaches selects that command in the 
         const r = document.createRange(); r.selectNodeContents(c); r.collapse(false);
         const s = getSelection(); s.removeAllRanges(); s.addRange(r);
       }, prefix);
-      await pg.waitForTimeout(120);
+      await settle(pg);
       await pg.keyboard.type(sigil + cmd);
-      await pg.waitForTimeout(300);
+      await settle(pg);
       const seen = await pg.evaluate(([sigil, cmd]) => {
         const rows = [...document.querySelectorAll('.builder-item')];
         const sel = document.querySelector('.builder-item[aria-selected="true"] .cmd-label');
@@ -2234,7 +2286,7 @@ test('#1459 every / and @ command the guide teaches selects that command in the 
       else if (seen.sel !== seen.want)
         bad.push(`[${entry}] ${sigil}${cmd} ${where} — builder selected ${JSON.stringify(seen.sel)}, ranking says ${JSON.stringify(seen.want)}`);
       await pg.keyboard.press('Escape');
-      await pg.waitForTimeout(80);
+      await settle(pg);
     }
   }
   assert.deepEqual(bad, [],
@@ -2373,19 +2425,19 @@ test('#1460 every control the guide points at is on screen under the name the gu
       const back = document.getElementById('io-back'); if (back) back.classList.remove('on');
       const card = document.getElementById('io-card'); if (card) card.classList.remove('builder-open');
     });
-    await pg.waitForTimeout(150);
+    await settle(pg);
     let seen = await pg.evaluate(look, ctl).catch(() => false);
     const open = OPEN[ctl] || OPEN[id];
     if (!seen && open) {
       await pg.evaluate(open);
-      await pg.waitForTimeout(600);
+      await settle(pg);
       seen = await pg.evaluate(look, ctl).catch(() => false);
     }
     if (seen) reached.push(ctl);
     else bad.push(`[${id}] ${JSON.stringify(syn)} points at a control named ${JSON.stringify(ctl)}, which is nowhere on screen`);
     await pg.keyboard.press('Escape');
     await pg.evaluate(() => { root.children = [mkNode('Parent')]; buildIndex(root); markDirty(); render(); }).catch(() => {});
-    await pg.waitForTimeout(120);
+    await settle(pg);
   }
   assert.deepEqual(bad, [],
     'the guide points a reader at a control that is not there under that name. Either the control was ' +
@@ -2431,9 +2483,9 @@ test('#1463 a / block command replaces the marker and leaves the caret past it',
     const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
   });
   const pick = async (name) => {
-    await pg.keyboard.type('/', { delay: 25 }); await pg.waitForTimeout(420);
-    await pg.keyboard.type(name, { delay: 30 }); await pg.waitForTimeout(380);
-    await pg.keyboard.press('Enter'); await pg.waitForTimeout(450);
+    await pg.keyboard.type('/', { delay: 25 }); await settle(pg);
+    await pg.keyboard.type(name, { delay: 30 }); await settle(pg);
+    await pg.keyboard.press('Enter'); await settle(pg);
   };
   const caret = () => pg.evaluate(() => {
     const el = document.activeElement.closest && document.activeElement.closest('.node-content');
@@ -2447,13 +2499,13 @@ test('#1463 a / block command replaces the marker and leaves the caret past it',
   // 1. the caret lands past the marker, so the next keystroke is CONTENT and not syntax
   await startEditing();
   await pg.keyboard.type('Shopping', { delay: 15 });
-  await pg.keyboard.press('Enter'); await pg.waitForTimeout(250);
+  await pg.keyboard.press('Enter'); await settle(pg);
   await pick('To-do');
   const c1 = await caret();
   assert.equal(c1.text, '- [ ] ', 'the marker is written');
   assert.equal(c1.caret, 6, `the caret must sit past the marker, not inside it (got ${c1.caret})`);
-  await pg.keyboard.type('milk', { delay: 30 }); await pg.waitForTimeout(250);
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(400);
+  await pg.keyboard.type('milk', { delay: 30 }); await settle(pg);
+  await pg.keyboard.press('Escape'); await settle(pg);
   assert.deepEqual(await pg.evaluate(() => root.children.map(n => n.text)), ['Shopping', '- [ ] milk'],
     'typing after the command must extend the to-do, not shred it into "-milk [ ] "');
   assert.ok(await pg.evaluate(() =>
@@ -2469,11 +2521,11 @@ test('#1463 a / block command replaces the marker and leaves the caret past it',
     ['Numbered', 'Bullet', 'Hello'],
   ]) {
     await pg.evaluate(() => { root.children = [mkNode('Hello')]; buildIndex(root, null); markDirty(); render(); });
-    await pg.waitForTimeout(200);
+    await settle(pg);
     await startEditing();
-    await pg.keyboard.press('Home'); await pg.waitForTimeout(120);
+    await pg.keyboard.press('Home'); await settle(pg);
     await pick(first);
-    await pg.keyboard.press('Home'); await pg.waitForTimeout(120);
+    await pg.keyboard.press('Home'); await settle(pg);
     await pick(second);
     assert.equal(await pg.evaluate(() => root.children[0].text), want,
       `/${first} then /${second} must land on ${JSON.stringify(want)}, not stack markers`);
@@ -2492,13 +2544,13 @@ test('#1464 Escape from a command form returns to the builder, not behind it', {
     const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
   });
   await pg.keyboard.type('Anchor', { delay: 15 });
-  await pg.keyboard.press('Enter'); await pg.waitForTimeout(220);
-  await pg.keyboard.type('/', { delay: 25 }); await pg.waitForTimeout(420);
-  await pg.keyboard.type('Dice roll', { delay: 25 }); await pg.waitForTimeout(380);
-  await pg.keyboard.press('Enter'); await pg.waitForTimeout(450);
+  await pg.keyboard.press('Enter'); await settle(pg);
+  await pg.keyboard.type('/', { delay: 25 }); await settle(pg);
+  await pg.keyboard.type('Dice roll', { delay: 25 }); await settle(pg);
+  await pg.keyboard.press('Enter'); await settle(pg);
   assert.match(await pg.evaluate(() => document.activeElement.id), /io-fld/, 'the form opened with focus in a field');
 
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(420);
+  await pg.keyboard.press('Escape'); await settle(pg);
   const back = await pg.evaluate(() => ({
     overlay: getComputedStyle(document.getElementById('io-back')).display,
     active: document.activeElement.className || document.activeElement.tagName,
@@ -2508,12 +2560,12 @@ test('#1464 Escape from a command form returns to the builder, not behind it', {
   // leaving it, which is what made the state unrecoverable.
   assert.match(back.active, /builder-search|guide-search/,
     `Escape must land focus back in the builder, got ${JSON.stringify(back.active)}`);
-  await pg.keyboard.type('hello', { delay: 25 }); await pg.waitForTimeout(250);
+  await pg.keyboard.type('hello', { delay: 25 }); await settle(pg);
   assert.deepEqual(await pg.evaluate(() => root.children.map(n => n.text)), back.rows,
     'typing after the dismissal must not fall through into the document beneath the modal');
 
   // and there IS a way out: a second Escape closes the builder and returns the caret to the point
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(450);
+  await pg.keyboard.press('Escape'); await settle(pg);
   const out = await pg.evaluate(() => ({
     overlay: getComputedStyle(document.getElementById('io-back')).display,
     active: document.activeElement.className || document.activeElement.tagName,
@@ -2532,14 +2584,14 @@ test('#1877 Escape from every embedded builder form returns to the builder, and 
     'the census: a new embedded form joins this walk');
   for (const typed of ['/table', '/meter', '@link', '@image', '@convert']) {
     await blankWithCaret(pg);
-    await pg.keyboard.type(typed, { delay: 25 }); await pg.waitForTimeout(420);
-    await pg.keyboard.press('Enter'); await pg.waitForTimeout(450);
+    await pg.keyboard.type(typed, { delay: 25 }); await settle(pg);
+    await pg.keyboard.press('Enter'); await settle(pg);
     assert.ok(await pg.evaluate(() => document.activeElement.matches('.builder-field-input')),
       `${typed}: the embedded form opened with focus in its first field`);
-    await pg.keyboard.press('Escape'); await pg.waitForTimeout(350);
+    await pg.keyboard.press('Escape'); await settle(pg);
     assert.ok(await pg.evaluate(() => document.activeElement.matches('.builder-search')),
       `${typed}: Escape lands focus in the builder search, not on <body>`);
-    await pg.keyboard.press('Escape'); await pg.waitForTimeout(400);
+    await pg.keyboard.press('Escape'); await settle(pg);
     assert.equal(await pg.evaluate(() => getComputedStyle(document.getElementById('io-back')).display), 'none',
       `${typed}: a second Escape closes the builder`);
   }
@@ -2553,24 +2605,24 @@ test('#1464 Enter on Cancel cancels, and Enter on the commit button still commit
     // the first half leaves the builder open; start each half from closed chrome or the `/` is
     // typed into the builder's search box instead of into a point
     await pg.evaluate(() => { if (typeof closeBuilderWindow === 'function') closeBuilderWindow(); });
-    await pg.waitForTimeout(200);
+    await settle(pg);
     await pg.evaluate(() => {
       root.children = [mkNode('Anchor'), mkNode('')];
       buildIndex(root, null); markDirty(); render();
       const c = document.querySelectorAll('.node-content[data-id]')[1];
       const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
     });
-    await pg.waitForTimeout(250);
-    await pg.keyboard.type('/', { delay: 25 }); await pg.waitForTimeout(420);
-    await pg.keyboard.type('Dice roll', { delay: 25 }); await pg.waitForTimeout(380);
-    await pg.keyboard.press('Enter'); await pg.waitForTimeout(450);
+    await settle(pg);
+    await pg.keyboard.type('/', { delay: 25 }); await settle(pg);
+    await pg.keyboard.type('Dice roll', { delay: 25 }); await settle(pg);
+    await pg.keyboard.press('Enter'); await settle(pg);
     // the cancelled half's draft survives (UXP-246): replace it, or this types 3d83d8, which is no roll (#1831)
     await pg.keyboard.press('ControlOrMeta+A');
-    await pg.keyboard.type('3d8', { delay: 30 }); await pg.waitForTimeout(220);
+    await pg.keyboard.type('3d8', { delay: 30 }); await settle(pg);
   };
   const tabTo = async (label) => {
     for (let i = 0; i < 6; i++) {
-      await pg.keyboard.press('Tab'); await pg.waitForTimeout(160);
+      await pg.keyboard.press('Tab'); await settle(pg);
       if (await pg.evaluate(l => (document.activeElement.textContent || '').trim() === l, label)) return true;
     }
     return false;
@@ -2583,13 +2635,13 @@ test('#1464 Enter on Cancel cancels, and Enter on the commit button still commit
 
   await openForm();
   assert.ok(await tabTo('Cancel'), 'the Cancel button is reachable by Tab');
-  await pg.keyboard.press('Enter'); await pg.waitForTimeout(450);
+  await pg.keyboard.press('Enter'); await settle(pg);
   assert.equal(await hasRoll(), false,
     'Enter on Cancel must CANCEL: it used to run the confirm action and insert the pill');
 
   await openForm();
   assert.ok(await tabTo('Roll'), 'the commit button is reachable by Tab');
-  await pg.keyboard.press('Enter'); await pg.waitForTimeout(500);
+  await pg.keyboard.press('Enter'); await settle(pg);
   assert.equal(await hasRoll(), true,
     'and Enter on the commit button must still commit');
 });
@@ -2597,14 +2649,14 @@ test('#1464 Enter on Cancel cancels, and Enter on the commit button still commit
 test('#1464 Escape closes the agenda the way it closes the graph and the timeline', { skip: skip() }, async () => {
   const pg = await fresh();
   await pg.evaluate(() => { root.children = [mkNode('Task')]; buildIndex(root, null); markDirty(); render(); });
-  await pg.waitForTimeout(250);
+  await settle(pg);
   await pg.evaluate(() => document.querySelector('#btn-agenda').click());
-  await pg.waitForTimeout(600);
+  await settle(pg);
   // openAgenda must put focus INSIDE the strip -- the strip's own keydown is what closes it, so
   // leaving focus on the toolbar button made Escape a no-op here while it worked on the other two.
   assert.ok(await pg.evaluate(() => document.getElementById('agenda-strip').contains(document.activeElement)),
     'opening the agenda must move focus into the strip');
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(450);
+  await pg.keyboard.press('Escape'); await settle(pg);
   assert.ok(!(await pg.evaluate(() => document.getElementById('agenda-strip').classList.contains('on'))),
     'Escape must close the agenda strip');
   assert.equal(await pg.evaluate(() => document.activeElement.id), 'btn-agenda',
@@ -2625,8 +2677,8 @@ test('#1465 the selection bar is reachable, announced, and does not steal Tab', 
     const c = document.querySelectorAll('.node-content[data-id]')[1];
     const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
   });
-  await pg.waitForTimeout(250);
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(250);
+  await settle(pg);
+  await pg.keyboard.press('Escape'); await settle(pg);
   const st = () => pg.evaluate(() => ({
     n: selectedIds.size,
     active: document.activeElement.id || document.activeElement.tagName,
@@ -2634,33 +2686,33 @@ test('#1465 the selection bar is reachable, announced, and does not steal Tab', 
     live: (document.getElementById('a11y-live') || {}).textContent || '',
   }));
 
-  await pg.keyboard.press('Shift+ArrowDown'); await pg.waitForTimeout(450);
+  await pg.keyboard.press('Shift+ArrowDown'); await settle(pg);
   const made = await st();
   assert.equal(made.n, 2, 'two points are selected');
   assert.ok(made.inBar, `focus must land in the selection bar, got ${JSON.stringify(made.active)}`);
   assert.match(made.live, /2 points selected/, 'and the selection must be announced, not silent');
 
   // arrows rove the group (UXP-240's convention), ends clamp via the shared roveIndex
-  await pg.keyboard.press('ArrowRight'); await pg.waitForTimeout(220);
+  await pg.keyboard.press('ArrowRight'); await settle(pg);
   const roved = await st();
   assert.ok(roved.inBar && roved.active !== made.active, 'ArrowRight moves along the bar');
-  await pg.keyboard.press('End'); await pg.waitForTimeout(220);
+  await pg.keyboard.press('End'); await settle(pg);
   assert.equal((await st()).active, 'nsb-clear', 'End reaches the last action');
 
   // Shift+arrows STILL extend from inside the bar, and the count re-announces
-  await pg.keyboard.press('Shift+ArrowDown'); await pg.waitForTimeout(380);
+  await pg.keyboard.press('Shift+ArrowDown'); await settle(pg);
   const ext = await st();
   assert.equal(ext.n, 3, 'Shift+arrows still extend the selection from inside the bar');
   assert.match(ext.live, /3 points selected/, 'and the new count is announced');
 
   // Tab still means DEPTH. This is the regression the fix could have caused and did not.
-  await pg.keyboard.press('Tab'); await pg.waitForTimeout(420);
+  await pg.keyboard.press('Tab'); await settle(pg);
   assert.deepEqual(await pg.evaluate(() => root.children.map(n => n.text)), ['One'],
     'Tab from the bar must still indent the selection, not move focus');
   assert.match((await st()).live, /Indented 3 points/, 'and say so');
 
   // Escape clears and hands focus back to the outline, not to <body>
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(400);
+  await pg.keyboard.press('Escape'); await settle(pg);
   const done = await st();
   assert.equal(done.n, 0, 'Escape clears the selection');
   assert.notEqual(done.active, 'BODY', 'and focus returns to the outline rather than going homeless');
@@ -2677,9 +2729,9 @@ test('#1467 a base cell shows {2d6} on entry and keeps its frozen roll when unto
     const c = document.querySelector('.node-content[data-id]');
     const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
   });
-  await pg.keyboard.type('/', { delay: 22 }); await pg.waitForTimeout(420);
-  await pg.keyboard.type('base', { delay: 25 }); await pg.waitForTimeout(380);
-  await pg.keyboard.press('Enter'); await pg.waitForTimeout(650);
+  await pg.keyboard.type('/', { delay: 22 }); await settle(pg);
+  await pg.keyboard.type('base', { delay: 25 }); await settle(pg);
+  await pg.keyboard.press('Enter'); await settle(pg);
 
   const SEL = '.mt-cell[data-r="1"][data-c="0"]';
   const focusCell = () => pg.evaluate((s) => document.querySelector(s).focus(), SEL);
@@ -2691,20 +2743,20 @@ test('#1467 a base cell shows {2d6} on entry and keeps its frozen roll when unto
              isPill: !!cell.querySelector('.dice-roll') };
   }, SEL);
 
-  await focusCell(); await pg.waitForTimeout(300);
-  await pg.keyboard.type('roll {2d6}', { delay: 30 }); await pg.waitForTimeout(320);
-  await blur(); await pg.waitForTimeout(600);
+  await focusCell(); await settle(pg);
+  await pg.keyboard.type('roll {2d6}', { delay: 30 }); await settle(pg);
+  await blur(); await settle(pg);
   const made = await state();
   assert.equal(made.tokens.length, 1, 'the typed shorthand promoted to a folded token');
   assert.ok(made.isPill, 'and renders as a pill');
 
   // 1. entering the cell shows the SOURCE
-  await focusCell(); await pg.waitForTimeout(400);
+  await focusCell(); await settle(pg);
   assert.equal((await state()).editText, 'roll {2d6}',
     'clicking into the cell must show the {2d6} that was typed, never the [[dice:key]] token');
 
   // 2. leaving it untouched changes nothing -- same token, same roll, still a pill
-  await blur(); await pg.waitForTimeout(600);
+  await blur(); await settle(pg);
   const through = await state();
   assert.deepEqual(through.tokens, made.tokens,
     'a click-through must not re-promote: the token (and its frozen roll) has to survive');
@@ -2712,10 +2764,10 @@ test('#1467 a base cell shows {2d6} on entry and keeps its frozen roll when unto
   assert.ok(through.isPill, 'and it is still a pill, not literal {2d6} text');
 
   // 3. a REAL edit still re-promotes
-  await focusCell(); await pg.waitForTimeout(400);
-  await pg.keyboard.press('Control+a'); await pg.waitForTimeout(140);
-  await pg.keyboard.type('roll {3d6}', { delay: 30 }); await pg.waitForTimeout(320);
-  await blur(); await pg.waitForTimeout(650);
+  await focusCell(); await settle(pg);
+  await pg.keyboard.press('Control+a'); await settle(pg);
+  await pg.keyboard.type('roll {3d6}', { delay: 30 }); await settle(pg);
+  await blur(); await settle(pg);
   const edited = await state();
   assert.equal(edited.tokens.length, 1, 'the edit promoted to one token');
   assert.notEqual(edited.tokens[0], made.tokens[0], 'a NEW record, since the expression changed');
@@ -2735,27 +2787,27 @@ test('#1468 arrowing inside a base lands in the cell above and keeps what you ty
     const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
   });
   await pg.keyboard.type('Shopping list', { delay: 15 });
-  await pg.keyboard.press('Enter'); await pg.waitForTimeout(220);
-  await pg.keyboard.type('/', { delay: 22 }); await pg.waitForTimeout(420);
-  await pg.keyboard.type('base', { delay: 25 }); await pg.waitForTimeout(380);
-  await pg.keyboard.press('Enter'); await pg.waitForTimeout(650);
+  await pg.keyboard.press('Enter'); await settle(pg);
+  await pg.keyboard.type('/', { delay: 22 }); await settle(pg);
+  await pg.keyboard.type('base', { delay: 25 }); await settle(pg);
+  await pg.keyboard.press('Enter'); await settle(pg);
 
   // fill the grid the way a person would, so the first arrow carries a pending commit
   await pg.evaluate(() => document.querySelector('.mt-cell[data-r="0"][data-c="0"]').focus());
-  await pg.waitForTimeout(220);
+  await settle(pg);
   for (const t of ['Item', 'Cost', 'Qty', 'Rope', '10', '2', 'Torch', '3', '5']) {
     await pg.keyboard.type(t, { delay: 18 });
-    await pg.keyboard.press('Tab'); await pg.waitForTimeout(100);
+    await pg.keyboard.press('Tab'); await settle(pg);
   }
-  await pg.evaluate(() => document.activeElement.blur()); await pg.waitForTimeout(600);
+  await pg.evaluate(() => document.activeElement.blur()); await settle(pg);
 
   const baseIdx = await pg.evaluate(() => root.children.findIndex(n => n.type === 'base'));
   assert.ok(baseIdx >= 0, 'the base exists');
   const before = await pg.evaluate(i => root.children[i].text, baseIdx);
 
   await pg.evaluate(() => document.querySelector('.mt-cell[data-r="2"][data-c="1"]').focus());
-  await pg.waitForTimeout(300);
-  await pg.keyboard.press('ArrowUp'); await pg.waitForTimeout(450);
+  await settle(pg);
+  await pg.keyboard.press('ArrowUp'); await settle(pg);
 
   const landed = await pg.evaluate(() => {
     const a = document.activeElement;
@@ -2767,7 +2819,7 @@ test('#1468 arrowing inside a base lands in the cell above and keeps what you ty
   assert.equal(landed.c, '1', 'in the same column');
   assert.ok(landed.ring, 'with a visible focus ring, not an invisible <body> focus');
 
-  await pg.keyboard.type('99', { delay: 35 }); await pg.waitForTimeout(400);
+  await pg.keyboard.type('99', { delay: 35 }); await settle(pg);
   const after = await pg.evaluate(i => root.children[i].text, baseIdx);
   assert.notEqual(after, before, 'what you type after arrowing must reach the model, not vanish');
   assert.match(after, /\b99\b/, 'and be the value you typed');
@@ -2782,20 +2834,20 @@ test('#1793 keys pressed in a base cell do not drive the outline behind it', { s
     root.children = [mkNode('Inventory'), mkNode('After'), mkNode('Third')]; buildIndex(root); markDirty(); render();
     createBaseAt(root.children[0].id, 3, 3);
   });
-  await pg.waitForTimeout(500);
+  await settle(pg);
   const ids = await pg.evaluate(() => root.children.map(n => n.id));
   const inGrid = () => pg.evaluate(() => !!document.activeElement.closest('[role=grid]'));
   assert.ok(await inGrid(), 'focus starts inside the base grid');
 
   const cursor = await pg.evaluate(() => selFocusId);
-  await pg.keyboard.press('ArrowDown'); await pg.waitForTimeout(200);
+  await pg.keyboard.press('ArrowDown'); await settle(pg);
   assert.ok(await inGrid(), 'ArrowDown moves within the grid');
   assert.equal(await pg.evaluate(() => selFocusId), cursor, 'and leaves the outline row cursor where it was');
 
-  for (let i = 0; i < 2; i++) { await pg.keyboard.press('Shift+ArrowDown'); await pg.waitForTimeout(200); }
+  for (let i = 0; i < 2; i++) { await pg.keyboard.press('Shift+ArrowDown'); await settle(pg); }
   assert.equal(await pg.evaluate(() => selectedIds.size), 0, 'Shift+ArrowDown in a cell selects no points');
 
-  await pg.keyboard.press('Backspace'); await pg.waitForTimeout(300);
+  await pg.keyboard.press('Backspace'); await settle(pg);
   assert.deepEqual(await pg.evaluate(() => root.children.map(n => n.id)), ids, 'Backspace in a cell deletes no points');
   assert.ok(await inGrid(), 'and focus stays in the grid');
   assert.deepEqual(pageErrors, []);
@@ -2812,21 +2864,21 @@ test('#1469 Sort and Calculate give the same column the same answer', { skip: sk
     const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
   });
   await pg.keyboard.type('Kit', { delay: 15 });
-  await pg.keyboard.press('Enter'); await pg.waitForTimeout(220);
-  await pg.keyboard.type('/', { delay: 22 }); await pg.waitForTimeout(420);
-  await pg.keyboard.type('base:5x3', { delay: 25 }); await pg.waitForTimeout(420);
-  await pg.keyboard.press('Enter'); await pg.waitForTimeout(700);
+  await pg.keyboard.press('Enter'); await settle(pg);
+  await pg.keyboard.type('/', { delay: 22 }); await settle(pg);
+  await pg.keyboard.type('base:5x3', { delay: 25 }); await settle(pg);
+  await pg.keyboard.press('Enter'); await settle(pg);
 
   // the issue's own grid, typed the way a person types it
   const cells = ['Item', 'Cost', 'Qty', 'Rope', '10', '2', 'Torch', '3', '5',
                  'Anvil', '99', '1', 'Lamp', '100', '7'];
   await pg.evaluate(() => document.querySelector('.mt-cell[data-r="0"][data-c="0"]').focus());
-  await pg.waitForTimeout(220);
+  await settle(pg);
   for (let i = 0; i < cells.length; i++) {
     await pg.keyboard.type(cells[i], { delay: 12 });
-    if (i < cells.length - 1) { await pg.keyboard.press('Tab'); await pg.waitForTimeout(80); }
+    if (i < cells.length - 1) { await pg.keyboard.press('Tab'); await settle(pg); }
   }
-  await pg.evaluate(() => document.activeElement.blur()); await pg.waitForTimeout(600);
+  await pg.evaluate(() => document.activeElement.blur()); await settle(pg);
 
   const baseIdx = await pg.evaluate(() => root.children.findIndex(n => n.type === 'base'));
   assert.ok(baseIdx >= 0, 'the base exists');
@@ -2837,8 +2889,8 @@ test('#1469 Sort and Calculate give the same column the same answer', { skip: sk
   // the keyboard door to the column menu, on a Cost cell
   const openColMenu = async () => {
     await pg.evaluate(() => document.querySelector('.mt-cell[data-r="1"][data-c="1"]').focus());
-    await pg.waitForTimeout(220);
-    await pg.keyboard.press('Shift+F10'); await pg.waitForTimeout(350);
+    await settle(pg);
+    await pg.keyboard.press('Shift+F10'); await settle(pg);
   };
   // identity, not existence: exactly one item carries this name, and that is the one we click
   const clickItem = async (label) => {
@@ -2847,7 +2899,7 @@ test('#1469 Sort and Calculate give the same column the same answer', { skip: sk
       .filter(([t]) => t === l).map(([, k]) => k), label);
     assert.equal(hits.length, 1, `exactly one menu item named "${label}"`);
     await pg.locator('#mt-colpanel .mt-col-item').nth(hits[0]).click();
-    await pg.waitForTimeout(550);
+    await settle(pg);
   };
 
   await openColMenu();
@@ -2883,8 +2935,8 @@ test('#1469 Sort and Calculate give the same column the same answer', { skip: sk
 
   // the Item column beside it is words, and it must still sort alphabetically
   await pg.evaluate(() => document.querySelector('.mt-cell[data-r="1"][data-c="0"]').focus());
-  await pg.waitForTimeout(220);
-  await pg.keyboard.press('Shift+F10'); await pg.waitForTimeout(350);
+  await settle(pg);
+  await pg.keyboard.press('Shift+F10'); await settle(pg);
   const saidText = await pg.evaluate(() => {
     const secs = [...document.querySelectorAll('#mt-colpanel .mt-col-section')].map(s => s.textContent.trim());
     const item = l => [...document.querySelectorAll('#mt-colpanel .mt-col-item')]
@@ -2913,7 +2965,7 @@ test('#1470 Enter on a cold footnote marker writes the footnote, not the point',
     root.children[0].type = 'ul';
     buildIndex(root); markDirty(); render();
   });
-  await pg.waitForTimeout(400);
+  await settle(pg);
   const marker = await pg.evaluate(() => {
     const el = document.querySelector('.node-content .fn-ref');
     return el ? { name: el.getAttribute('aria-label'), editable: el.isContentEditable } : null;
@@ -2924,10 +2976,10 @@ test('#1470 Enter on a cold footnote marker writes the footnote, not the point',
 
   // focus it the way assistive tech does, then activate it
   await pg.evaluate(() => document.querySelector('.node-content .fn-ref').focus());
-  await pg.waitForTimeout(200);
+  await settle(pg);
   assert.equal(await pg.evaluate(() => document.activeElement.className.split(' ')[0]), 'fn-ref',
     'the marker holds focus before the key');
-  await pg.keyboard.press('Enter'); await pg.waitForTimeout(500);
+  await pg.keyboard.press('Enter'); await settle(pg);
   const landed = await pg.evaluate(() => ({
     ae: document.activeElement.tagName + '.' + String(document.activeElement.className || '').split(' ')[0],
     panelOn: document.getElementById('fn-panel')?.classList.contains('on'),
@@ -2938,7 +2990,7 @@ test('#1470 Enter on a cold footnote marker writes the footnote, not the point',
   assert.equal(landed.points, 1, 'and Enter did NOT split the point');
 
   await pg.keyboard.type('Rosa M., interview.', { delay: 12 });
-  await pg.waitForTimeout(450);
+  await settle(pg);
   const wrote = await pg.evaluate(() => ({
     point: root.children[0].text,
     notes: (root.footnotes || []).map(f => f.text),
@@ -2969,7 +3021,7 @@ test('#1470 every focusable control inside a point is an atomic island', { skip:
   };
   const pg = await fresh();
   await pg.evaluate(seedFamily);
-  await pg.waitForTimeout(600);
+  await settle(pg);
 
   const found = await pg.evaluate(() => {
     const out = [];
@@ -3001,7 +3053,7 @@ test('#1470 every focusable control inside a point is an atomic island', { skip:
   for (const sel of MEMBERS) {
     const p2 = await fresh();
     await p2.evaluate(seedFamily);
-    await p2.waitForTimeout(500);
+    await settle(p2);
     const before = await p2.evaluate(() => root.children.length);
     const ok = await p2.evaluate(s => {
       const el = document.querySelector('.node-content ' + s);
@@ -3009,7 +3061,7 @@ test('#1470 every focusable control inside a point is an atomic island', { skip:
       el.focus(); return document.activeElement === el;
     }, sel);
     assert.ok(ok, `${sel} must be focusable for this to measure anything`);
-    await p2.keyboard.press('Enter'); await p2.waitForTimeout(380);
+    await p2.keyboard.press('Enter'); await settle(p2);
     const after = await p2.evaluate(() => ({ n: root.children.length,
       ae: document.activeElement.tagName + '.' + String(document.activeElement.className || '').split(' ')[0] }));
     assert.equal(after.n, before, `Enter on ${sel} split the point instead of activating it (${after.ae})`);
@@ -3031,12 +3083,12 @@ test('#1470 the task checkbox answers Enter, the meter says why, the link still 
     if (typeof promoteLoadedShorthand === 'function') promoteLoadedShorthand(root);
     buildIndex(root, null); markDirty(); render();
   });
-  await pg.waitForTimeout(500);
+  await settle(pg);
 
   // Enter toggles the box the way Space always did, and focus stays on the box you ticked
   await pg.evaluate(() => document.querySelector('.md-task-check').focus());
-  await pg.waitForTimeout(180);
-  await pg.keyboard.press('Enter'); await pg.waitForTimeout(450);
+  await settle(pg);
+  await pg.keyboard.press('Enter'); await settle(pg);
   let r = await pg.evaluate(() => ({ text: root.children[0].text,
     checked: document.querySelector('.md-task-check')?.checked,
     ae: document.activeElement.className.split(' ')[0] }));
@@ -3044,16 +3096,16 @@ test('#1470 the task checkbox answers Enter, the meter says why, the link still 
   assert.equal(r.checked, true, 'and the box shows it');
   assert.equal(r.ae, 'md-task-check', 'and you are still standing on the box');
   // Space keeps its native path and lands the same way (one write, not two)
-  await pg.keyboard.press('Space'); await pg.waitForTimeout(450);
+  await pg.keyboard.press('Space'); await settle(pg);
   r = await pg.evaluate(() => ({ text: root.children[0].text, ae: document.activeElement.className.split(' ')[0] }));
   assert.equal(r.text, '- [ ] a task item', 'Space still toggles, exactly once');
   assert.equal(r.ae, 'md-task-check', 'and also keeps focus');
 
   // the meter is a diagnostic: the key does nothing to the document and is not silent
   await pg.evaluate(() => { document.querySelector('.meter-bad').focus(); const a = document.getElementById('a11y-live'); if (a) a.textContent = ''; });
-  await pg.waitForTimeout(180);
+  await settle(pg);
   const nBefore = await pg.evaluate(() => root.children.length);
-  await pg.keyboard.press('Enter'); await pg.waitForTimeout(400);
+  await pg.keyboard.press('Enter'); await settle(pg);
   const m = await pg.evaluate(() => ({ n: root.children.length,
     ae: document.activeElement.className.split(' ')[0],
     said: (document.getElementById('a11y-live')?.textContent || '').trim() }));
@@ -3063,9 +3115,9 @@ test('#1470 the task checkbox answers Enter, the meter says why, the link still 
 
   // the link needed no change: it was already an island, and Enter follows it
   await pg.evaluate(() => document.querySelector('.node-content .node-link').focus());
-  await pg.waitForTimeout(180);
+  await settle(pg);
   const target = await pg.evaluate(() => root.children[2].id);
-  await pg.keyboard.press('Enter'); await pg.waitForTimeout(600);
+  await pg.keyboard.press('Enter'); await settle(pg);
   assert.equal(await pg.evaluate(() => focusedId), target,
     'the negative case: the link was never broken and still zooms to its target');
   await pg.close();
@@ -3079,14 +3131,14 @@ test('#1471 Ctrl+Shift+X makes a to-do, ticks it, and says so every time', { ski
   const pg = await fresh();
   await blankWithCaret(pg);
   await pg.keyboard.type('Buy milk', { delay: 12 });
-  await pg.waitForTimeout(250);
+  await settle(pg);
   // caret parked mid-word, so the marker must not drag it out of position
   await pg.evaluate(() => { setCaretByOffset(document.querySelector('.node-content[data-editing]'), 3);
     const a = document.getElementById('a11y-live'); if (a) a.textContent = ''; });
-  await pg.waitForTimeout(150);
+  await settle(pg);
 
   const press = async () => {
-    await pg.keyboard.press('Control+Shift+X'); await pg.waitForTimeout(420);
+    await pg.keyboard.press('Control+Shift+X'); await settle(pg);
     return pg.evaluate(() => ({ text: root.children[0].text,
       said: (document.getElementById('a11y-live')?.textContent || '').trim() }));
   };
@@ -3094,13 +3146,13 @@ test('#1471 Ctrl+Shift+X makes a to-do, ticks it, and says so every time', { ski
   assert.equal(r.text, '- [ ] Buy milk', 'a plain point becomes a to-do, which is what the label promises');
   assert.equal(r.said, 'Turned into a to-do', 'and it is not silent about it');
   // the caret rode along with the words: typing lands where it was, not at the marker
-  await pg.keyboard.type('X', { delay: 12 }); await pg.waitForTimeout(300);
+  await pg.keyboard.type('X', { delay: 12 }); await settle(pg);
   assert.equal(await pg.evaluate(() => root.children[0].text), '- [ ] BuyX milk',
     'the caret stays where the words are, not stranded inside the marker');
   await pg.evaluate(() => { root.children[0].text = '- [ ] Buy milk';
     const c = document.querySelector('.node-content[data-editing]');
     c.innerHTML = editModeHTML(root.children[0]); setCaretByOffset(c, 8); });
-  await pg.waitForTimeout(200);
+  await settle(pg);
 
   r = await press();
   assert.equal(r.text, '- [x] Buy milk', 'an unchecked box ticks');
@@ -3122,7 +3174,7 @@ test('#1471 the cursor-state path agrees, and the refusals name their remedy', {
     if (typeof promoteLoadedShorthand === 'function') promoteLoadedShorthand(root);
     buildIndex(root, null); markDirty(); render();
   });
-  await pg.waitForTimeout(400);
+  await settle(pg);
 
   // standing on a point without editing it
   const stand = async (i) => {
@@ -3131,12 +3183,12 @@ test('#1471 the cursor-state path agrees, and the refusals name their remedy', {
       selFocusId = selAnchorId = c.dataset.id; activeContentId = null;
       const a = document.getElementById('a11y-live'); if (a) a.textContent = '';
     }, i);
-    await pg.waitForTimeout(180);
+    await settle(pg);
   };
   const say = () => pg.evaluate(() => (document.getElementById('a11y-live')?.textContent || '').trim());
 
   await stand(0);
-  await pg.keyboard.press('Control+Shift+X'); await pg.waitForTimeout(450);
+  await pg.keyboard.press('Control+Shift+X'); await settle(pg);
   assert.equal(await pg.evaluate(() => root.children[0].text), '- [ ] Buy milk',
     'standing on a point answers the key the same way editing it does');
   assert.equal(await say(), 'Turned into a to-do');
@@ -3146,7 +3198,7 @@ test('#1471 the cursor-state path agrees, and the refusals name their remedy', {
 
   // a keyword to-do is already a to-do: refuse, and name the key that owns that form
   await stand(1);
-  await pg.keyboard.press('Control+Shift+X'); await pg.waitForTimeout(450);
+  await pg.keyboard.press('Control+Shift+X'); await settle(pg);
   assert.equal(await pg.evaluate(() => root.children[1].text), '#TODO Call Rosa', 'left alone');
   assert.match(await say(), /already uses a keyword.*Shift\+S/, 'and told why, with the remedy');
 
@@ -3156,8 +3208,8 @@ test('#1471 the cursor-state path agrees, and the refusals name their remedy', {
     const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
     const a = document.getElementById('a11y-live'); if (a) a.textContent = '';
   });
-  await pg.waitForTimeout(200);
-  await pg.keyboard.press('Control+Shift+P'); await pg.waitForTimeout(450);
+  await settle(pg);
+  await pg.keyboard.press('Control+Shift+P'); await settle(pg);
   assert.equal(await pg.evaluate(() => root.children[2].text), 'Plain again', 'nothing to prioritise');
   assert.match(await say(), /priority needs a state.*Shift\+S/, 'and it says so rather than nothing');
   await pg.close();
@@ -3173,8 +3225,8 @@ test('#1851 the row cursor cycles state and priority, copies a link and opens th
     buildIndex(root, null); markDirty(); render();
     const c = document.querySelector('.node-content'); enterEdit(c, nodeById(c.dataset.id)); c.focus();
   });
-  await pg.waitForTimeout(250);
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(250);
+  await settle(pg);
+  await pg.keyboard.press('Escape'); await settle(pg);
   const cursor = await pg.evaluate(() => ({ editing: activeContentId, sel: selectedIds.size, on: selFocusId === root.children[0].id }));
   assert.deepEqual(cursor, { editing: null, sel: 0, on: true }, 'precondition: standing on the first point, not editing, nothing selected');
   const press = async (k) => pg.evaluate(k => {
@@ -3188,7 +3240,7 @@ test('#1851 the row cursor cycles state and priority, copies a link and opens th
   assert.equal(await pg.evaluate(() => root.children[1].text), 'Buy milk', 'only the cursor point moved');
   assert.equal(await pg.evaluate(() => activeContentId), null, 'and it stayed out of edit');
   assert.equal(await press('L'), true, 'L copies the cursor point\'s link');
-  await pg.keyboard.press('Shift+F10'); await pg.waitForTimeout(300);
+  await pg.keyboard.press('Shift+F10'); await settle(pg);
   assert.equal(await pg.evaluate(() => document.getElementById('bpop')?.classList.contains('on') && bpopReturnFocus === root.children[0].id), true,
     'Shift+F10 opens the cursor point\'s menu');
   await pg.close();
@@ -3203,9 +3255,9 @@ test('#1472 typing a command name selects that command, and Enter runs it', { sk
   const pg = await fresh();
   await blankWithCaret(pg);
   await pg.keyboard.type('HP ', { delay: 14 });
-  await pg.waitForTimeout(200);
-  await pg.keyboard.type('/', { delay: 20 }); await pg.waitForTimeout(450);
-  await pg.keyboard.type('Variable', { delay: 22 }); await pg.waitForTimeout(500);
+  await settle(pg);
+  await pg.keyboard.type('/', { delay: 20 }); await settle(pg);
+  await pg.keyboard.type('Variable', { delay: 22 }); await settle(pg);
 
   const menu = await pg.evaluate(() => {
     const items = [...document.querySelectorAll('.builder-item')];
@@ -3223,7 +3275,7 @@ test('#1472 typing a command name selects that command, and Enter runs it', { sk
     'and the selection a screen reader hears is the same one, not just the painted highlight');
 
   // and Enter must run THAT command: a variable dialog, not the side panel
-  await pg.keyboard.press('Enter'); await pg.waitForTimeout(700);
+  await pg.keyboard.press('Enter'); await settle(pg);
   const after = await pg.evaluate(() => ({
     varPanelOpen: !!document.getElementById('var-panel')?.classList.contains('on'),
     dialogOpen: !!document.querySelector('#io-card.on, #io-card:not([hidden])'),
@@ -3239,8 +3291,8 @@ test('#1472 typing a command name selects that command, and Enter runs it', { sk
 test('#1878 /roll pre-selects Dice roll and Enter opens the dice form', { skip: skip() }, async () => {
   const pg = await fresh();
   await blankWithCaret(pg);
-  await pg.keyboard.type('/', { delay: 20 }); await pg.waitForTimeout(450);
-  await pg.keyboard.type('roll', { delay: 22 }); await pg.waitForTimeout(500);
+  await pg.keyboard.type('/', { delay: 20 }); await settle(pg);
+  await pg.keyboard.type('roll', { delay: 22 }); await settle(pg);
   const menu = await pg.evaluate(() => {
     const items = [...document.querySelectorAll('.builder-item')];
     const name = el => (el.querySelector('.cmd-label')?.innerText || '').trim();
@@ -3249,11 +3301,11 @@ test('#1878 /roll pre-selects Dice roll and Enter opens the dice form', { skip: 
   });
   assert.ok(menu.labels.filter(l => l === 'roll').length >= 1, `precondition: the roll form is still offered, got ${JSON.stringify(menu.labels)}`);
   assert.equal(menu.active, 'Dice roll');
-  await pg.keyboard.press('Enter'); await pg.waitForTimeout(700);
+  await pg.keyboard.press('Enter'); await settle(pg);
   const t = await pg.evaluate(() => ({ text: root.children[0].text }));
   assert.ok(!/roll:/.test(t.text), `Enter must not write the roll-on-document form, got ${JSON.stringify(t.text)}`);
   assert.equal(await pg.evaluate(() => document.activeElement.id), 'io-fld-expr', 'Enter opened the dice form');
-  await pg.keyboard.type('2d6', { delay: 20 }); await pg.keyboard.press('Enter'); await pg.waitForTimeout(700);
+  await pg.keyboard.type('2d6', { delay: 20 }); await pg.keyboard.press('Enter'); await settle(pg);
   assert.deepEqual(await pg.evaluate(() => (root.children[0].dice || []).map(d => d.expr)), ['2d6'], 'and the point holds one live dice roll');
   await pg.close();
 });
@@ -3272,7 +3324,7 @@ test('#1473 the docked strips are named, and say so when they appear', { skip: s
     if (typeof promoteLoadedShorthand === 'function') promoteLoadedShorthand(root);
     buildIndex(root, null); markDirty(); render();
   });
-  await pg.waitForTimeout(450);
+  await settle(pg);
 
   const sentinel = () => pg.evaluate(() => { document.getElementById('a11y-live').textContent = 'SENTINEL'; });
   const said = () => pg.evaluate(() => (document.getElementById('a11y-live').textContent || '').trim());
@@ -3290,7 +3342,7 @@ test('#1473 the docked strips are named, and say so when they appear', { skip: s
   }, sel);
 
   // the footnote strip: appears because the caret moved, so the caret must stay put AND it must speak
-  await sentinel(); await caretTo(0); await pg.waitForTimeout(600);
+  await sentinel(); await caretTo(0); await settle(pg);
   let p = await named('#fn-panel');
   assert.ok(p.open, 'the footnote strip is showing');
   assert.equal(p.role, 'region', 'it has a role, not a bare generic node');
@@ -3299,11 +3351,11 @@ test('#1473 the docked strips are named, and say so when they appear', { skip: s
   assert.equal(await said(), 'Footnotes, 3', 'and it says its own header, with the dot spoken as a pause');
 
   // it must not repeat itself on every caret move within the same point
-  await sentinel(); await caretTo(0); await pg.waitForTimeout(500);
+  await sentinel(); await caretTo(0); await settle(pg);
   assert.equal(await said(), 'SENTINEL', 're-announcing on every caret move would make the strip unusable');
 
   // the backlinks strip, same treatment
-  await sentinel(); await caretTo(2); await pg.waitForTimeout(700);
+  await sentinel(); await caretTo(2); await settle(pg);
   p = await named('#bl-panel');
   assert.ok(p.open, 'the backlinks strip is showing');
   assert.equal(p.role, 'region');
@@ -3312,8 +3364,8 @@ test('#1473 the docked strips are named, and say so when they appear', { skip: s
   assert.equal(await said(), 'Linked from, 1');
 
   // leaving and returning is news again, or the second appearance would be silent
-  await sentinel(); await caretTo(1); await pg.waitForTimeout(600);
-  await sentinel(); await caretTo(0); await pg.waitForTimeout(600);
+  await sentinel(); await caretTo(1); await settle(pg);
+  await sentinel(); await caretTo(0); await settle(pg);
   assert.equal(await said(), 'Footnotes, 3', 'a strip that hid and came back must speak again');
 
   // the negative case, measured: a panel the user ASKS for and that takes focus is announced by
@@ -3324,13 +3376,13 @@ test('#1473 the docked strips are named, and say so when they appear', { skip: s
     await p2.evaluate(() => { root.children = [mkNode('a'), mkNode('b')];
       root.children.forEach(n => { n.type = 'ul'; nodeMap.set(n.id, n); parentMap.set(n.id, root); });
       buildIndex(root, null); markDirty(); render(); });
-    await p2.waitForTimeout(300);
+    await settle(p2);
     await p2.evaluate(() => { document.getElementById('a11y-live').textContent = 'SENTINEL'; });
     // The opener is interpolated into the evaluated SOURCE, never eval()'d inside the page: the
     // app ships a CSP without unsafe-eval, and a swallowed CSP error here would leave the panel
     // shut and the assertions measuring nothing.
     await p2.evaluate('(async () => { ' + opener + ' })()');
-    await p2.waitForTimeout(600);
+    await settle(p2);
     const st = await p2.evaluate(s => {
       const el = document.querySelector(s);
       return { focusInside: !!(document.activeElement && el && el.contains(document.activeElement)),
@@ -3359,11 +3411,11 @@ test('#1474 the builder says when the list empties, once, and speaks again on re
       new MutationObserver(() => { const t = (el.textContent || '').trim(); if (t) window.__spoken.push(t); })
         .observe(el, { childList: true, characterData: true, subtree: true });
     });
-    const drain = async () => { await pg.waitForTimeout(420);
+    const drain = async () => { await settle(pg);
       return pg.evaluate(() => { const s = window.__spoken.slice(); window.__spoken.length = 0; return s; }); };
     const items = () => pg.evaluate(() => document.querySelectorAll('.builder-item').length);
 
-    await pg.keyboard.type(trig, { delay: 20 }); await pg.waitForTimeout(500);
+    await pg.keyboard.type(trig, { delay: 20 }); await settle(pg);
     assert.deepEqual(await drain(), [], `${trig}: opening the builder must not announce a command nobody chose`);
 
     await pg.keyboard.press('q'); const matched = await drain();
@@ -3405,7 +3457,7 @@ test('#1660 typing an argument does not re-announce the command it already named
       .observe(el, { childList: true, characterData: true, subtree: true });
   });
   await pg.keyboard.type('/check:hours <= 8', { delay: 30 });
-  await pg.waitForTimeout(500);
+  await settle(pg);
   const spoken = await pg.evaluate(() => window.__spoken.slice());
   const sel = await pg.evaluate(() => document.querySelector('.builder-item[aria-selected="true"] .cmd-label')?.textContent);
   assert.equal(sel, 'Check', 'precondition: the builder selected Check');
@@ -3428,7 +3480,7 @@ test('#1660 typing an argument does not re-announce the command it already named
       .observe(el, { childList: true, characterData: true, subtree: true });
   });
   await lp.keyboard.type('/check:hours <= 8', { delay: 30 });
-  await lp.waitForTimeout(500);
+  await settle(lp);
   const lean = await lp.evaluate(() => window.__spoken.slice());
   assert.equal(lean.filter(s => s === 'Check. Enter to insert.').length, 1,
     `Lean names Check once; heard ${JSON.stringify(lean)}`);
@@ -3448,12 +3500,12 @@ test('#1475 the Alignment tick says what the cells are doing, and the way back e
     root.children = [n]; nodeMap.set(n.id, n); parentMap.set(n.id, root);
     buildIndex(root, null); markDirty(); render();
   });
-  await pg.waitForTimeout(500);
+  await settle(pg);
 
   const openMenu = async () => {
     await pg.evaluate(() => document.querySelector('.mt-cell[data-r="1"][data-c="1"]').focus());
-    await pg.waitForTimeout(200);
-    await pg.keyboard.press('Shift+F10'); await pg.waitForTimeout(400);
+    await settle(pg);
+    await pg.keyboard.press('Shift+F10'); await settle(pg);
   };
   // the Alignment rows only, read between its header and the next one
   const alignRows = () => pg.evaluate(() => {
@@ -3473,7 +3525,7 @@ test('#1475 the Alignment tick says what the cells are doing, and the way back e
       .findIndex(i => i.querySelector('.mt-col-item-label')?.textContent.trim() === l), label);
     assert.ok(idx >= 0, `the menu must offer "${label}"`);
     await pg.locator('#mt-colpanel .mt-col-item').nth(idx).click();
-    await pg.waitForTimeout(550);
+    await settle(pg);
   };
   // "start" is how Chromium reports an unstyled cell; treat it as left
   const isRight = (a) => a.every(x => x === 'right');
@@ -3516,20 +3568,20 @@ test('#1466 dismissing a late-opening trigger writes what was typed, once', { sk
   for (const [trig, word] of [['@', 'dice'], ['/', 'head']]) {
     const pg = await fresh();
     await blankWithCaret(pg);
-    await pg.keyboard.type('Roll ', { delay: 14 }); await pg.waitForTimeout(200);
-    await pg.keyboard.type(trig, { delay: 20 }); await pg.waitForTimeout(400);
+    await pg.keyboard.type('Roll ', { delay: 14 }); await settle(pg);
+    await pg.keyboard.type(trig, { delay: 20 }); await settle(pg);
     assert.equal(await pg.evaluate(() => !!document.querySelector('.builder-search')), false,
       `${trig}: precondition, a bare trigger mid-text is punctuation until a word character follows`);
 
-    await pg.keyboard.type(word[0], { delay: 30 }); await pg.waitForTimeout(500);
+    await pg.keyboard.type(word[0], { delay: 30 }); await settle(pg);
     const opened = await pg.evaluate(() => ({ box: document.querySelector('.builder-search')?.value ?? null,
                                               text: root.children[0].text }));
     assert.equal(opened.box, word[0], `${trig}: precondition, the box is seeded with the character that opened it`);
     assert.equal(opened.text, 'Roll ' + trig + word[0],
       `${trig}: precondition, the point holds that character too — which is the whole bug`);
 
-    await pg.keyboard.type(word.slice(1), { delay: 30 }); await pg.waitForTimeout(400);
-    await pg.keyboard.press('Escape'); await pg.waitForTimeout(650);
+    await pg.keyboard.type(word.slice(1), { delay: 30 }); await settle(pg);
+    await pg.keyboard.press('Escape'); await settle(pg);
     assert.equal(await pg.evaluate(() => root.children[0].text), 'Roll ' + trig + word,
       `${trig}: the character that opened the palette must be counted once`);
     await pg.close();
@@ -3538,11 +3590,11 @@ test('#1466 dismissing a late-opening trigger writes what was typed, once', { sk
   // and the box is authoritative: editing it away from the seed leaves no stale character behind
   const pg = await fresh();
   await blankWithCaret(pg);
-  await pg.keyboard.type('Roll @d', { delay: 30 }); await pg.waitForTimeout(550);
+  await pg.keyboard.type('Roll @d', { delay: 30 }); await settle(pg);
   assert.ok(await pg.evaluate(() => !!document.querySelector('.builder-search')), 'the palette is open');
   await pg.keyboard.press('Backspace');
-  await pg.keyboard.type('note', { delay: 30 }); await pg.waitForTimeout(400);
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(650);
+  await pg.keyboard.type('note', { delay: 30 }); await settle(pg);
+  await pg.keyboard.press('Escape'); await settle(pg);
   assert.equal(await pg.evaluate(() => root.children[0].text), 'Roll @note',
     'backspacing the seed in the box removes it from the point too');
   await pg.close();
@@ -3562,8 +3614,8 @@ test('#1464 every point-actions row leaves focus somewhere usable', { skip: skip
       buildIndex(root, null); markDirty(); render();
       const c = document.querySelectorAll('.node-content')[0]; c.focus(); activeContentId = c.dataset.id;
     });
-    await pg.waitForTimeout(320);
-    await pg.keyboard.press('Shift+F10'); await pg.waitForTimeout(450);
+    await settle(pg);
+    await pg.keyboard.press('Shift+F10'); await settle(pg);
   };
   const first = await fresh();
   await seed(first);
@@ -3614,16 +3666,16 @@ test('#1464 B3/B5: forms hand the caret back, and Tab stays in the menu', { skip
       buildIndex(root, null); markDirty(); render();
       const c = document.querySelectorAll('.node-content')[0]; c.focus(); activeContentId = c.dataset.id;
     });
-    await pg.waitForTimeout(320);
-    await pg.keyboard.press('Shift+F10'); await pg.waitForTimeout(450);
+    await settle(pg);
+    await pg.keyboard.press('Shift+F10'); await settle(pg);
     const i = await pg.evaluate(l => [...document.querySelectorAll('#bpop .bpop-type, #bpop .cmd-item')]
       .findIndex(e => (e.innerText || '').split('\n')[0].trim() === l), label);
     assert.ok(i >= 0, `the menu must offer "${label}"`);
     await pg.evaluate(n => [...document.querySelectorAll('#bpop .bpop-type, #bpop .cmd-item')][n].focus(), i);
-    await pg.keyboard.press('Enter'); await pg.waitForTimeout(700);
+    await pg.keyboard.press('Enter'); await settle(pg);
     assert.notEqual(await pg.evaluate(() => document.activeElement.tagName), 'BODY',
       `${label}: precondition, the form takes focus when it opens`);
-    await pg.keyboard.press('Escape'); await pg.waitForTimeout(700);
+    await pg.keyboard.press('Escape'); await settle(pg);
     assert.equal(await pg.evaluate(() => document.activeElement.className.includes('node-content')), true,
       `${label}: Escape must hand the caret back to the point, not to <body>`);
     await pg.close();
@@ -3637,18 +3689,18 @@ test('#1464 B3/B5: forms hand the caret back, and Tab stays in the menu', { skip
   for (const cmd of ['Schedule', 'Check', 'Aliases', 'Refile']) {
     const p3 = await fresh();
     await blankWithCaret(p3);
-    await p3.keyboard.type('Buy milk', { delay: 12 }); await p3.waitForTimeout(200);
-    await p3.keyboard.press('Home'); await p3.waitForTimeout(150);
-    await p3.keyboard.type('/', { delay: 20 }); await p3.waitForTimeout(450);
-    await p3.keyboard.type(cmd, { delay: 25 }); await p3.waitForTimeout(450);
-    await p3.keyboard.press('Enter'); await p3.waitForTimeout(800);
+    await p3.keyboard.type('Buy milk', { delay: 12 }); await settle(p3);
+    await p3.keyboard.press('Home'); await settle(p3);
+    await p3.keyboard.type('/', { delay: 20 }); await settle(p3);
+    await p3.keyboard.type(cmd, { delay: 25 }); await settle(p3);
+    await p3.keyboard.press('Enter'); await settle(p3);
     const inForm = await p3.evaluate(() => {
       const a = document.activeElement;
       return { tag: a.tagName, isPoint: a.classList.contains('node-content') };
     });
     assert.equal(inForm.tag, 'INPUT',
       `/${cmd}: precondition, this verb opens a form and puts focus in it`);
-    await p3.keyboard.press('Escape'); await p3.waitForTimeout(800);
+    await p3.keyboard.press('Escape'); await settle(p3);
     assert.equal(await p3.evaluate(() => document.activeElement.classList.contains('node-content')), true,
       `/${cmd}: Escape must hand the caret back to the point it was typed from`);
     await p3.close();
@@ -3662,11 +3714,11 @@ test('#1464 B3/B5: forms hand the caret back, and Tab stays in the menu', { skip
     buildIndex(root, null); markDirty(); render();
     const c = document.querySelectorAll('.node-content')[0]; c.focus(); activeContentId = c.dataset.id;
   });
-  await pg.waitForTimeout(320);
-  await pg.keyboard.press('Shift+F10'); await pg.waitForTimeout(450);
+  await settle(pg);
+  await pg.keyboard.press('Shift+F10'); await settle(pg);
   const seen = [];
   for (let i = 0; i < 6; i++) {
-    await pg.keyboard.press('Tab'); await pg.waitForTimeout(140);
+    await pg.keyboard.press('Tab'); await settle(pg);
     const r = await pg.evaluate(() => {
       const a = document.activeElement;
       const items = [...document.querySelectorAll('#bpop .bpop-type, #bpop .cmd-item, #bpop .tp-chip')];
@@ -3676,11 +3728,11 @@ test('#1464 B3/B5: forms hand the caret back, and Tab stays in the menu', { skip
     seen.push(r.idx);
   }
   assert.ok(new Set(seen).size > 1, 'and Tab actually moves through the rows rather than sticking');
-  const back = await (async () => { await pg.keyboard.press('Shift+Tab'); await pg.waitForTimeout(150);
+  const back = await (async () => { await pg.keyboard.press('Shift+Tab'); await settle(pg);
     return pg.evaluate(() => { const items = [...document.querySelectorAll('#bpop .bpop-type, #bpop .cmd-item, #bpop .tp-chip')];
       return items.indexOf(document.activeElement); }); })();
   assert.equal(back, seen[seen.length - 1] - 1, 'Shift+Tab walks back');
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(500);
+  await pg.keyboard.press('Escape'); await settle(pg);
   assert.equal(await pg.evaluate(() => document.activeElement.className.includes('node-content')), true,
     'and Escape is still the way out, back to the point');
   await pg.close();
@@ -3691,17 +3743,22 @@ test('#1464 B3/B5: forms hand the caret back, and Tab stays in the menu', { skip
 // check per door the panel measured, each asserting where focus landed AND that typing reaches it.
 test('#1705 confirming a dialog hands focus back where dismissing does', { skip: skip() }, async () => {
   const onPoint = pg => pg.evaluate(() => document.activeElement.classList.contains('node-content'));
-  const clickBtn = (pg, label) => pg.evaluate(l => [...document.querySelectorAll('#io-card .io-btn')].find(x => x.textContent === l).click(), label);
+  // A point-menu row activated from the keyboard arms #1211's one-shot click swallow, and only its
+  // 800 ms backstop clears it; a click before then is eaten as that row's tail (#1927). Wait on it.
+  const clickBtn = async (pg, label) => {
+    await waitFn(pg, () => !_bpopSwallowClick);
+    await pg.evaluate(l => [...document.querySelectorAll('#io-card .io-btn')].find(x => x.textContent === l).click(), label);
+  };
   // `/` verbs: a value, then Enter
   for (const [cmd, val] of [['due', '2026-12-01'], ['check', '1 < 2']]) {
     const pg = await fresh();
     await blankWithCaret(pg);
-    await pg.keyboard.type('Task /' + cmd, { delay: 20 }); await pg.waitForTimeout(450);
-    await pg.keyboard.press('Enter'); await pg.waitForTimeout(700);
+    await pg.keyboard.type('Task /' + cmd, { delay: 20 }); await settle(pg);
+    await pg.keyboard.press('Enter'); await settle(pg);
     assert.equal(await pg.evaluate(() => document.activeElement.tagName), 'INPUT', `/${cmd}: precondition, the form has focus`);
-    await pg.keyboard.type(val, { delay: 15 }); await pg.keyboard.press('Enter'); await pg.waitForTimeout(700);
+    await pg.keyboard.type(val, { delay: 15 }); await pg.keyboard.press('Enter'); await settle(pg);
     assert.equal(await onPoint(pg), true, `/${cmd}: Enter must hand the caret back to the point, not to <body>`);
-    await pg.keyboard.type('X'); await pg.waitForTimeout(200);
+    await pg.keyboard.type('X'); await settle(pg);
     // #1723: at the END of the point. A bare /X/ passed with the caret at offset 0 ("XTask").
     assert.match(await pg.evaluate(() => editableText(document.activeElement)), /^Task.*X$/, `/${cmd}: and what is typed next lands at the end of the point`);
     await pg.close();
@@ -3714,52 +3771,52 @@ test('#1705 confirming a dialog hands focus back where dismissing does', { skip:
       buildIndex(root, null); markDirty(); render();
       const c = document.querySelectorAll('.node-content')[0]; c.focus(); activeContentId = c.dataset.id;
     });
-    await pg.waitForTimeout(320);
-    await pg.keyboard.press('Shift+F10'); await pg.waitForTimeout(450);
+    await settle(pg);
+    await pg.keyboard.press('Shift+F10'); await settle(pg);
     await pg.evaluate(() => [...document.querySelectorAll('#bpop .bpop-type, #bpop .cmd-item')]
       .find(e => (e.innerText || '').split('\n')[0].trim() === 'Add property').focus());
-    await pg.keyboard.press('Enter'); await pg.waitForTimeout(700);
-    await pg.keyboard.type('status'); await pg.keyboard.press('Tab'); await pg.keyboard.type('open'); await pg.waitForTimeout(200);
-    await clickBtn(pg, 'Save'); await pg.waitForTimeout(500);
+    await pg.keyboard.press('Enter'); await settle(pg);
+    await pg.keyboard.type('status'); await pg.keyboard.press('Tab'); await pg.keyboard.type('open'); await settle(pg);
+    await clickBtn(pg, 'Save'); await settle(pg);
     assert.deepEqual(await pg.evaluate(() => root.children[0].props), [{ key: 'status', val: 'open' }], 'precondition, Save saved');
     assert.equal(await onPoint(pg), true, 'Properties: Save must hand the caret back to the point');
-    await pg.keyboard.type('X'); await pg.waitForTimeout(200);
+    await pg.keyboard.type('X'); await settle(pg);
     assert.equal(await pg.evaluate(() => editableText(document.activeElement)), 'TaskX', '#1723 Properties: at the end of the point');
     await pg.close(); }
   // #1723: the DISMISS door shares closeIo, so Escape lands the caret at the end too
   { const pg = await fresh();
     await blankWithCaret(pg);
-    await pg.keyboard.type('Task /due', { delay: 20 }); await pg.waitForTimeout(450);
-    await pg.keyboard.press('Enter'); await pg.waitForTimeout(700);
-    await pg.keyboard.press('Escape'); await pg.waitForTimeout(500);
-    await pg.keyboard.type('X'); await pg.waitForTimeout(200);
+    await pg.keyboard.type('Task /due', { delay: 20 }); await settle(pg);
+    await pg.keyboard.press('Enter'); await settle(pg);
+    await pg.keyboard.press('Escape'); await settle(pg);
+    await pg.keyboard.type('X'); await settle(pg);
     assert.match(await pg.evaluate(() => editableText(document.activeElement)), /^Task.*X$/, '#1723 /due Escape: at the end of the point');
     await pg.close(); }
   // Edit query base, from the table view strip: Save
   { const pg = await fresh();
     await pg.evaluate(() => { adoptDoc(fromOpml('<?xml version="1.0"?><opml version="2.0"><head><title>F</title></head><body>' +
       '<outline text="## Crops"><outline text="Kale {prop beds: 4}"/><outline text="Chard {prop beds: 2}"/></outline></body></opml>')); render(); });
-    await pg.waitForTimeout(300);
+    await settle(pg);
     await pg.evaluate(() => [...document.querySelectorAll('.addrow-affordance')].find(d => d.textContent.trim() === '+ Table view').click());
-    await pg.waitForTimeout(500);
-    await pg.locator('.mt-qbase-head').first().focus(); await pg.keyboard.press('Enter'); await pg.waitForTimeout(500);
+    await settle(pg);
+    await pg.locator('.mt-qbase-head').first().focus(); await pg.keyboard.press('Enter'); await settle(pg);
     await pg.evaluate(() => { const c = document.getElementById('io-fld-cols'); c.value = 'Title: title'; c.dispatchEvent(new Event('input', { bubbles: true })); });
-    await clickBtn(pg, 'Save'); await pg.waitForTimeout(500);
+    await clickBtn(pg, 'Save'); await settle(pg);
     assert.equal(await pg.evaluate(() => document.activeElement.classList.contains('mt-qbase-head') && document.activeElement.isConnected), true,
       'Edit query base: Save must hand focus back to the strip it was opened from');
     await pg.close(); }
   // File menu: New (confirm, name, Create) and Export Markdown
   for (const row of ['btn-new', 'btn-export-md']) {
     const pg = await fresh();
-    await pg.keyboard.type('Task'); await pg.waitForTimeout(200);
-    await pg.evaluate(() => document.getElementById('logo-btn').click()); await pg.waitForTimeout(400);
-    await pg.evaluate(id => document.getElementById(id).click(), row); await pg.waitForTimeout(600);
+    await pg.keyboard.type('Task'); await settle(pg);
+    await pg.evaluate(() => document.getElementById('logo-btn').click()); await settle(pg);
+    await pg.evaluate(id => document.getElementById(id).click(), row); await settle(pg);
     if (row === 'btn-new') {
-      await clickBtn(pg, 'New document'); await pg.waitForTimeout(600);
-      await pg.keyboard.type('Second'); await pg.keyboard.press('Enter'); await pg.waitForTimeout(900);
+      await clickBtn(pg, 'New document'); await settle(pg);
+      await pg.keyboard.type('Second'); await pg.keyboard.press('Enter'); await settle(pg);
     }
     assert.equal(await onPoint(pg), true, `${row}: focus must land in a point, not on the File button`);
-    await pg.keyboard.type('Z'); await pg.waitForTimeout(250);
+    await pg.keyboard.type('Z'); await settle(pg);
     assert.match(await pg.evaluate(() => root.children[0].text), /Z/, `${row}: and typing reaches the document`);
     await pg.close();
   }
@@ -3784,7 +3841,7 @@ test('#1465 C2 F6 reaches the Linked from rows, and comes back to the caret', { 
     enterEdit(c, nodeById(c.dataset.id)); c.focus(); activeContentId = c.dataset.id;
     setCaretByOffset(c, 6);                        // mid-word, so a restore has something to prove
   });
-  await pg.waitForTimeout(500);
+  await settle(pg);
   const st = () => pg.evaluate(() => {
     const a = document.activeElement;
     return {
@@ -3802,7 +3859,7 @@ test('#1465 C2 F6 reaches the Linked from rows, and comes back to the caret', { 
     'precondition: the strip is open with two rows');
 
   // F6 is the door.
-  await pg.keyboard.press('F6'); await pg.waitForTimeout(450);
+  await pg.keyboard.press('F6'); await settle(pg);
   const inPanel = await st();
   assert.equal(inPanel.inPanel, true, 'F6 must land focus inside the strip');
   assert.equal(inPanel.isRow, true, 'and on a ROW, not on the panel or a header control');
@@ -3812,7 +3869,7 @@ test('#1465 C2 F6 reaches the Linked from rows, and comes back to the caret', { 
 
   // Enter on the row does what the row says.
   const opened = await (async () => {
-    await pg.keyboard.press('Enter'); await pg.waitForTimeout(700);
+    await pg.keyboard.press('Enter'); await settle(pg);
     return pg.evaluate(() => !!focusedId);
   })();
   assert.equal(opened, true, 'Enter on a row opens the source point');
@@ -3830,14 +3887,14 @@ test('#1465 C2 F6 reaches the Linked from rows, and comes back to the caret', { 
     enterEdit(c, nodeById(c.dataset.id)); c.focus(); activeContentId = c.dataset.id;
     setCaretByOffset(c, 6);
   });
-  await pg2.waitForTimeout(500);
+  await settle(pg2);
   const home = () => pg2.evaluate(() => {
     const a = document.activeElement;
     return { isPoint: !!a.classList?.contains('node-content'),
              caret: a.classList?.contains('node-content') && a.dataset.editing ? getCaretOffset(a) : null };
   });
   for (const [n, key] of [[1, 'F6'], [2, 'F6']]) {
-    await pg2.keyboard.press(key); await pg2.waitForTimeout(450);
+    await pg2.keyboard.press(key); await settle(pg2);
     if (n === 2) {
       const back = await home();
       assert.equal(back.isPoint, true, 'a step past the last panel goes back to the outline, not to <body>');
@@ -3845,9 +3902,9 @@ test('#1465 C2 F6 reaches the Linked from rows, and comes back to the caret', { 
     }
   }
   // Escape is the other way home, from a fresh trip in.
-  await pg2.keyboard.press('F6'); await pg2.waitForTimeout(450);
+  await pg2.keyboard.press('F6'); await settle(pg2);
   assert.equal(await pg2.evaluate(() => document.getElementById('bl-panel').contains(document.activeElement)), true);
-  await pg2.keyboard.press('Escape'); await pg2.waitForTimeout(500);
+  await pg2.keyboard.press('Escape'); await settle(pg2);
   const esc = await home();
   assert.equal(esc.isPoint, true, 'Escape from the panel returns to the point');
   assert.equal(esc.caret, 6, 'with the caret where it stood');
@@ -3865,8 +3922,8 @@ test('#1465 C2 F6 reaches the Linked from rows, and comes back to the caret', { 
     const c = [...document.querySelectorAll('.node-content')].find(e => e.dataset.id === target.id);
     enterEdit(c, nodeById(c.dataset.id)); c.focus(); activeContentId = c.dataset.id;
   });
-  await pg3.waitForTimeout(500);
-  await pg3.keyboard.press('Tab'); await pg3.waitForTimeout(450);
+  await settle(pg3);
+  await pg3.keyboard.press('Tab'); await settle(pg3);
   assert.deepEqual(await pg3.evaluate(() => root.children.map(n => n.text + '(' + n.children.length + ')')),
     ['Plan(2)'], 'Tab from a point still indents it — the ring must not redefine the depth key');
   assert.equal(await pg3.evaluate(() => document.getElementById('bl-panel').contains(document.activeElement)),
@@ -3894,7 +3951,7 @@ test('#1795 arrowing between points leaves the generation alone, and an edit sti
     window.__forMatch = 0;
     window.displayText = function (n, o) { if (o && o.forMatch) window.__forMatch++; return dt.apply(this, arguments); };
   });
-  await pg.waitForTimeout(200);
+  await settle(pg);
   const st = () => pg.evaluate(() => ({
     at: nodeById(document.activeElement.dataset.id)?.text, ver: _varsVer, reads: window.__forMatch,
     unlinked: [...document.querySelectorAll('#bl-panel.on .bl-unlinked-label')].map(e => e.textContent),
@@ -3905,7 +3962,7 @@ test('#1795 arrowing between points leaves the generation alone, and an edit sti
   await pg.evaluate(() => { window.__forMatch = 0; });
   const visited = [];
   for (const key of ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp', 'ArrowUp']) {
-    await pg.keyboard.press(key); await pg.waitForTimeout(60);
+    await pg.keyboard.press(key); await settle(pg);
     visited.push((await st()).at);
   }
   assert.deepEqual(visited, ['the cave', 'a dragon sleeps here', 'the hoard', 'a dragon sleeps here', 'the cave', 'Dragon'],
@@ -3916,10 +3973,10 @@ test('#1795 arrowing between points leaves the generation alone, and an edit sti
   assert.deepEqual(moved.unlinked, ['a dragon sleeps here'], 'and the strip still answers for Dragon');
 
   // A real edit: go to the hoard, mention the dragon, come back.
-  for (let i = 0; i < 3; i++) { await pg.keyboard.press('ArrowDown'); await pg.waitForTimeout(60); }
+  for (let i = 0; i < 3; i++) { await pg.keyboard.press('ArrowDown'); await settle(pg); }
   await pg.keyboard.press('End');
   await pg.keyboard.type(' and the Dragon');
-  for (let i = 0; i < 3; i++) { await pg.keyboard.press('ArrowUp'); await pg.waitForTimeout(60); }
+  for (let i = 0; i < 3; i++) { await pg.keyboard.press('ArrowUp'); await settle(pg); }
   const after = await st();
   assert.equal(after.at, 'Dragon');
   assert.ok(after.ver > moved.ver, 'typing bumped the generation');
@@ -3954,17 +4011,17 @@ test('#1465 C2 every docked panel is reachable, and F6 is unclaimed when none is
       buildIndex(root, null); markDirty(); render();
       window.__targetId = target.id;
     }, mode);
-    await pg.waitForTimeout(300);
+    await settle(pg);
     if (mode === 'zoom') {
       await pg.evaluate(() => zoomTo(window.__targetId));
-      await pg.waitForTimeout(900);
+      await settle(pg);
     } else {
       await pg.evaluate(() => {
         const c = [...document.querySelectorAll('.node-content')].find(e => e.dataset.id === window.__targetId);
         enterEdit(c, nodeById(c.dataset.id)); c.focus(); activeContentId = c.dataset.id;
       });
       if (mode === 'var') await pg.keyboard.press('Control+Shift+V');
-      await pg.waitForTimeout(500);
+      await settle(pg);
     }
     if (want) {
       assert.equal(await pg.evaluate(w => {
@@ -3972,7 +4029,7 @@ test('#1465 C2 every docked panel is reachable, and F6 is unclaimed when none is
         return !!e && (e.classList.contains('on') || e.classList.contains('zoom-bl'));
       }, want), true, `${mode}: precondition, ${want} is open`);
     }
-    await pg.keyboard.press('F6'); await pg.waitForTimeout(500);
+    await pg.keyboard.press('F6'); await settle(pg);
     const r = await pg.evaluate((w) => ({
       inWanted: w ? !!document.getElementById(w)?.contains(document.activeElement) : false,
       onBody: document.activeElement === document.body,
@@ -3984,7 +4041,7 @@ test('#1465 C2 every docked panel is reachable, and F6 is unclaimed when none is
       // Every member must also have a way BACK, or the ring is a new trap of the #1464 B1 kind.
       // The variables panel is the member that proves the armed-caret restore is load-bearing:
       // it is about the document, not a point, so it has no subject to fall back to.
-      await pg.keyboard.press('F6'); await pg.waitForTimeout(550);
+      await pg.keyboard.press('F6'); await settle(pg);
       const home = await pg.evaluate(() => {
         const a = document.activeElement;
         return { isPoint: !!(a.classList?.contains('node-content') || a.classList?.contains('zoom-title')),
@@ -4058,7 +4115,7 @@ test('#1490 Escape leaves a cursor you can hear, and Enter gets back into that p
     const c = document.querySelectorAll('.node-content')[1];
     enterEdit(c, nodeById(c.dataset.id)); c.focus(); activeContentId = c.dataset.id;
   });
-  await pg.waitForTimeout(400);
+  await settle(pg);
   const st = () => pg.evaluate(() => {
     const a = document.activeElement, cur = document.querySelector('.node-cursor');
     return {
@@ -4071,26 +4128,26 @@ test('#1490 Escape leaves a cursor you can hear, and Enter gets back into that p
     };
   });
 
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(550);
+  await pg.keyboard.press('Escape'); await settle(pg);
   const esc = await st();
   assert.equal(esc.onBody, true, 'blur is still the rung (focus on the tree, #1824): focus on the point would re-enter the edit');
   assert.equal(esc.cursorRow, 'Two', 'but the cursor is PAINTED on the point you left, not nowhere');
   assert.equal(esc.live, 'Two, 2 of 3', 'and said, with its position — there is no focused element to fall back on');
 
   // The arrows were never dead; they move the cursor. Now they say so too.
-  await pg.keyboard.press('ArrowDown'); await pg.waitForTimeout(400);
+  await pg.keyboard.press('ArrowDown'); await settle(pg);
   let r = await st();
   assert.equal(r.cursorRow, 'Three'); assert.equal(r.live, 'Three, 3 of 3');
-  await pg.keyboard.press('ArrowUp'); await pg.waitForTimeout(400);
+  await pg.keyboard.press('ArrowUp'); await settle(pg);
   r = await st();
   assert.equal(r.cursorRow, 'Two'); assert.equal(r.live, 'Two, 2 of 3');
 
   // Enter is the way back IN, on the point under the cursor — not the different point Tab lands on.
-  await pg.keyboard.press('Enter'); await pg.waitForTimeout(500);
+  await pg.keyboard.press('Enter'); await settle(pg);
   const back = await st();
   assert.equal(back.editing, 'Two', 'Enter re-enters the point the cursor was on');
   assert.equal(back.caret, 3, 'at the end of its text, as the chrome restore does');
-  await pg.keyboard.type('!', { delay: 40 }); await pg.waitForTimeout(400);
+  await pg.keyboard.type('!', { delay: 40 }); await settle(pg);
   assert.deepEqual((await st()).model, ['One', 'Two!', 'Three'], 'and typing goes where it looks like it will');
 
   // The negative case: a dialog owns its own Enter, because it holds focus and this branch is
@@ -4103,10 +4160,10 @@ test('#1490 Escape leaves a cursor you can hear, and Enter gets back into that p
     const c = document.querySelectorAll('.node-content')[1];
     enterEdit(c, nodeById(c.dataset.id)); c.focus(); activeContentId = c.dataset.id;
   });
-  await pg2.waitForTimeout(350);
-  await pg2.keyboard.press('Escape'); await pg2.waitForTimeout(450);
+  await settle(pg2);
+  await pg2.keyboard.press('Escape'); await settle(pg2);
   await pg2.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k');
-  await pg2.waitForTimeout(800);
+  await settle(pg2);
   assert.equal(await pg2.evaluate(() => document.activeElement === document.body), false,
     'precondition: the builder holds focus, so the row-cursor Enter is out of reach');
   await pg2.close(); await pg.close();
@@ -4125,9 +4182,9 @@ test('#1822 the tree, its pills and the row cursor read as what they are to assi
     const c = document.querySelectorAll('.node-content')[0];
     enterEdit(c, nodeById(c.dataset.id)); c.focus(); activeContentId = c.dataset.id;
   });
-  await pg.waitForTimeout(350);
-  await pg.keyboard.press('End'); await pg.keyboard.type(' {2d6}', { delay: 30 }); await pg.waitForTimeout(300);
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(550);
+  await settle(pg);
+  await pg.keyboard.press('End'); await pg.keyboard.type(' {2d6}', { delay: 30 }); await settle(pg);
+  await pg.keyboard.press('Escape'); await settle(pg);
   const cdp = await pg.context().newCDPSession(pg);
   const ax = async () => (await cdp.send('Accessibility.getFullAXTree')).nodes
     .filter(n => !n.ignored).map(n => ({ role: n.role?.value, name: n.name?.value || '' }));
@@ -4158,7 +4215,7 @@ test('#1822 the tree, its pills and the row cursor read as what they are to assi
   assert.match(String(f.ad), /^One /, 'with the row it left as the active descendant');
   assert.equal(f.cursorIsAd, true, 'the same row the cursor paints');
   assert.match(await live(), /^One 2d6 = \d+, 1 of 3$/);
-  await pg.keyboard.press('ArrowDown'); await pg.waitForTimeout(300);
+  await pg.keyboard.press('ArrowDown'); await settle(pg);
   f = await focus();
   assert.equal(f.onTree, true, 'the arrows keep focus on the tree');
   assert.equal(f.ad, '| A | B |', 'and the active descendant follows the cursor');
@@ -4174,8 +4231,8 @@ test('#1822 the tree, its pills and the row cursor read as what they are to assi
     `One 2d6 = ${after}`);
 
   // and Enter from the tree still gets back in (the #1490 way in, now gated on the tree too).
-  await pg.keyboard.press('ArrowDown'); await pg.waitForTimeout(250);
-  await pg.keyboard.press('Enter'); await pg.waitForTimeout(450);
+  await pg.keyboard.press('ArrowDown'); await settle(pg);
+  await pg.keyboard.press('Enter'); await settle(pg);
   assert.equal(await pg.evaluate(() => document.activeElement.dataset?.editing ? nodeById(document.activeElement.dataset.id).text : null),
     'Three', 'Enter on the tree re-enters the point under the cursor');
   await pg.close();
@@ -4199,7 +4256,7 @@ test('#1244 an imported source is citable by its own key, and both doors offer i
     buildIndex(root, null); markDirty(); render();
     window.__claimId = claim.id;
   }, BIB);
-  await pg.waitForTimeout(400);
+  await settle(pg);
 
   const imported = await pg.evaluate(() => ({
     refText: root.children[0].children[0].text,
@@ -4230,16 +4287,16 @@ test('#1244 an imported source is citable by its own key, and both doors offer i
     enterEdit(c, nodeById(c.dataset.id)); c.focus(); activeContentId = c.dataset.id;
     openCitePicker(window.__claimId, editableText(c).length);
   });
-  await pg.waitForTimeout(700);
+  await settle(pg);
   const picks = await pg.evaluate(() => [...document.querySelectorAll('.tpl-row .tpl-pick')]
     .map(e => e.getAttribute('aria-label')));
   assert.equal(picks.length, 1, 'exactly one citable footnote is offered');
   assert.match(picks[0], /Cite footnote 1: Ives, Sarah\. The Politics of Memory/);
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(400);
+  await pg.keyboard.press('Escape'); await settle(pg);
 
   // P2 door two: the Footnotes manager lists it, with its use count.
   await pg.evaluate(() => document.getElementById('btn-footnotes')?.click());
-  await pg.waitForTimeout(800);
+  await settle(pg);
   const rows = await pg.evaluate(() => [...document.querySelectorAll('.tpl-row')].map(e => (e.textContent || '').trim()));
   assert.equal(rows.length, 1, 'the manager lists the one imported source');
   assert.match(rows[0], /Ives, Sarah\. The Politics of Memory/);
@@ -4351,12 +4408,12 @@ test('#1496 Enter on a focused in-content control acts once and chains, on every
       const c = document.querySelector('.node-content');
       enterEdit(c, nodeById(c.dataset.id)); c.focus(); activeContentId = c.dataset.id;
     });
-    await pg.keyboard.type(typed, { delay: 18 }); await pg.waitForTimeout(250);
-    await pg.keyboard.press('Escape'); await pg.waitForTimeout(600);
+    await pg.keyboard.type(typed, { delay: 18 }); await settle(pg);
+    await pg.keyboard.press('Escape'); await settle(pg);
 
     const focused = await pg.evaluate(s => { const el = document.querySelector(s); if (!el) return false; el.focus(); return true; }, sel);
     assert.equal(focused, true, `${label}: precondition, the control rendered and can take focus`);
-    await pg.waitForTimeout(200);
+    await settle(pg);
 
     const snap = () => pg.evaluate(() => ({
       rows: root.children.length,
@@ -4367,13 +4424,13 @@ test('#1496 Enter on a focused in-content control acts once and chains, on every
     const before = await snap();
     assert.equal(before.rows, 1, `${label}: precondition, one point`);
 
-    await pg.keyboard.press('Enter'); await pg.waitForTimeout(450);
+    await pg.keyboard.press('Enter'); await settle(pg);
     const one = await snap();
     assert.equal(one.editing, false, `${label}: Enter must not open the point for editing`);
     assert.equal(one.rows, 1, `${label}: Enter must not change the document shape`);
     assert.equal(one.onControl, true, `${label}: focus must stay on the control so the next Enter repeats it`);
 
-    await pg.keyboard.press('Enter'); await pg.waitForTimeout(450);
+    await pg.keyboard.press('Enter'); await settle(pg);
     const two = await snap();
     assert.equal(two.rows, 1, `${label}: a SECOND Enter must not add a point — the reported symptom`);
     assert.equal(two.editing, false, `${label}: nor open the point`);
@@ -4391,8 +4448,8 @@ test('#1496 the row-cursor Enter still works when nothing else handled the key',
     const c = document.querySelectorAll('.node-content')[1];
     enterEdit(c, nodeById(c.dataset.id)); c.focus(); activeContentId = c.dataset.id;
   });
-  await pg.waitForTimeout(400);
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(550);
+  await settle(pg);
+  await pg.keyboard.press('Escape'); await settle(pg);
   const parked = await pg.evaluate(() => ({
     onBody: document.activeElement === document.body || document.activeElement === vlist,
     cursor: document.querySelector('.node-cursor') ? nodeById(document.querySelector('.node-cursor').dataset.id).text : null,
@@ -4400,7 +4457,7 @@ test('#1496 the row-cursor Enter still works when nothing else handled the key',
   assert.equal(parked.onBody, true, 'precondition: the blur rung parks focus on the tree (#1824), no field or dialog');
   assert.equal(parked.cursor, 'Two', 'with the row cursor on the point it left');
 
-  await pg.keyboard.press('Enter'); await pg.waitForTimeout(500);
+  await pg.keyboard.press('Enter'); await settle(pg);
   const back = await pg.evaluate(() => {
     const a = document.activeElement;
     return { editing: a.dataset && a.dataset.editing ? nodeById(a.dataset.id).text : null,
@@ -4425,18 +4482,18 @@ test('#1497 a dialog opened from the point menu takes focus, holds Tab, and Esca
     const c = [...document.querySelectorAll('.node-content')][1];
     enterEdit(c, nodeById(c.dataset.id)); c.focus(); activeContentId = c.dataset.id;
   });
-  await pg.waitForTimeout(350);
+  await settle(pg);
   const before = await pg.evaluate(() => root.children.map(n => n.text));
 
   // The real keyboard door: Shift+F10, walk to the row, Enter.
-  await pg.keyboard.press('Shift+F10'); await pg.waitForTimeout(500);
+  await pg.keyboard.press('Shift+F10'); await settle(pg);
   let reached = false;
   for (let i = 0; i < 30 && !reached; i++) {
-    await pg.keyboard.press('ArrowDown'); await pg.waitForTimeout(70);
+    await pg.keyboard.press('ArrowDown'); await settle(pg);
     reached = await pg.evaluate(() => /Show distribution/i.test((document.activeElement.textContent || '')));
   }
   assert.equal(reached, true, 'precondition: the Show distribution row is reachable in the point menu');
-  await pg.keyboard.press('Enter'); await pg.waitForTimeout(800);
+  await pg.keyboard.press('Enter'); await settle(pg);
 
   const st = () => pg.evaluate(() => {
     const card = document.getElementById('io-card'), a = document.activeElement;
@@ -4455,19 +4512,19 @@ test('#1497 a dialog opened from the point menu takes focus, holds Tab, and Esca
   const baseShape = opened.shape, baseTexts = opened.texts;
 
   // Tab must stay in the dialog rather than indenting the outline behind the scrim.
-  await pg.keyboard.press('Tab'); await pg.waitForTimeout(350);
+  await pg.keyboard.press('Tab'); await settle(pg);
   const tabbed = await st();
   assert.equal(tabbed.inDialog, true, 'Tab stays inside the dialog');
   assert.equal(tabbed.shape, baseShape, 'and does not indent the document behind it');
 
   // Typing must not author into the document under the scrim.
-  await pg.keyboard.type('XYZ', { delay: 40 }); await pg.waitForTimeout(400);
+  await pg.keyboard.type('XYZ', { delay: 40 }); await settle(pg);
   const typed = await st();
   assert.deepEqual(typed.texts, baseTexts, 'keystrokes must not reach the document behind an aria-modal dialog');
   assert.equal(typed.shape, baseShape);
 
   // Escape closes it and hands the caret back.
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(700);
+  await pg.keyboard.press('Escape'); await settle(pg);
   const closed = await st();
   assert.equal(closed.open, 'none', 'Escape closes it — it could not before, because Escape never reached it');
   assert.equal(closed.isPoint, true, 'and focus returns to the point');
@@ -4502,7 +4559,7 @@ test('#1497 every dialog lands focus inside itself, whichever door opened it', {
       root.children.forEach(n => { promoteInlineShorthand(n); (n.children || []).forEach(k => promoteInlineShorthand(k)); });
       buildIndex(root, null); markDirty(); render();
     });
-    await pg.waitForTimeout(400);
+    await settle(pg);
     const idx = DIALOGS.findIndex(d => d[0] === label);
     await pg.evaluate((i) => {
       const opens = [
@@ -4514,7 +4571,7 @@ test('#1497 every dialog lands focus inside itself, whichever door opened it', {
       ];
       opens[i]();
     }, idx);
-    await pg.waitForTimeout(800);
+    await settle(pg);
     const r = await pg.evaluate(() => {
       const card = document.getElementById('io-card'), a = document.activeElement;
       const SEL = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"]),[contenteditable="true"]';
@@ -4534,7 +4591,7 @@ test('#1497 every dialog lands focus inside itself, whichever door opened it', {
         `${label}: the dialog has ${r.controls} focusable control(s), so focus must be on one of them, not the card`);
 
     // and Escape must reach it, which is only true because focus is inside
-    await pg.keyboard.press('Escape'); await pg.waitForTimeout(600);
+    await pg.keyboard.press('Escape'); await settle(pg);
     assert.equal(await pg.evaluate(() => getComputedStyle(document.getElementById('io-card')).display), 'none',
       `${label}: Escape closes it`);
     await pg.close();
@@ -4566,7 +4623,7 @@ test('#1498 a check flip says a label a person can hear, and nothing buries it',
     new MutationObserver(() => window.__live.push({ t: Date.now(), v: el.textContent }))
       .observe(el, { childList: true, characterData: true, subtree: true });
   });
-  await pg.waitForTimeout(400);
+  await settle(pg);
   const chip = () => pg.evaluate(() => {
     const c = document.querySelector('.prop-check');
     return { cls: c.className, txt: c.textContent, aria: c.getAttribute('aria-label') };
@@ -4631,7 +4688,7 @@ test('#1498 the sum tip still fires when there is no rollup, and waits its turn'
     new MutationObserver(() => window.__live.push({ t: Date.now(), v: el.textContent }))
       .observe(el, { childList: true, characterData: true, subtree: true });
   });
-  await pg.waitForTimeout(400);
+  await settle(pg);
   assert.equal(await pg.evaluate(() => hasRollupFor(root.children[0], 'cost')), false,
     'precondition: this parent has no rollup, so withholding the tip here would be wrong');
 
@@ -4717,18 +4774,18 @@ test('#1526 a query base names its rows the way the points read', { skip: skip()
     const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
   });
   await pg.keyboard.type('Payroll {= 3 * 400} #pay', { delay: 12 });
-  await pg.keyboard.press('Enter'); await pg.waitForTimeout(450);
-  await pg.keyboard.type('/querybase', { delay: 16 }); await pg.waitForTimeout(700);
+  await pg.keyboard.press('Enter'); await settle(pg);
+  await pg.keyboard.type('/querybase', { delay: 16 }); await settle(pg);
   await pg.evaluate(() => document.querySelector('#io-card .builder-insert-btn').click());
-  await pg.waitForTimeout(800);
+  await settle(pg);
   await pg.evaluate(() => document.querySelector('#io-card input').focus());
-  await pg.keyboard.type('#pay', { delay: 18 }); await pg.waitForTimeout(180);
+  await pg.keyboard.type('#pay', { delay: 18 }); await settle(pg);
   await pg.evaluate(() => { const t = document.querySelector('#io-card textarea'); t.focus(); t.select(); });
-  await pg.keyboard.type('Title: title\ndue', { delay: 14 }); await pg.waitForTimeout(180);
+  await pg.keyboard.type('Title: title\ndue', { delay: 14 }); await settle(pg);
   await pg.evaluate(() => [...document.querySelectorAll('#io-card button')].find(b => /^Create$/.test(b.textContent.trim())).click());
-  await pg.waitForTimeout(900);
+  await settle(pg);
   await pg.evaluate(() => { setProp(root.children[0], 'due', '2026-09-01'); buildIndex(root, null); markDirty(); render(); });
-  await pg.waitForTimeout(600);
+  await settle(pg);
 
   const titleCell = () => pg.evaluate(() => {
     const c = document.querySelector('.mt-cell[data-r="1"][data-c="0"]');
@@ -4740,12 +4797,14 @@ test('#1526 a query base names its rows the way the points read', { skip: skip()
     'the projected title column must read what the point shows, not its [[math:key]]');
 
   // the same row's cell-commit toast names it the same way (it said "Payroll 🖩" before)
+  // The new pill's coaching tip yields 1.5 s and would land on top of the toast read below.
+  await waitFn(pg, () => Date.now() >= _nudgeBusyUntil);
   await pg.evaluate(() => document.querySelector('.mt-cell[data-r="1"][data-c="1"]').focus());
-  await pg.waitForTimeout(320);
+  await settle(pg);
   await pg.keyboard.press('Control+a'); await pg.keyboard.type('2026-10-05', { delay: 16 });
-  await pg.waitForTimeout(220);
+  await settle(pg);
   await pg.evaluate(() => document.activeElement.blur());
-  await pg.waitForTimeout(700);
+  await settle(pg);
   const said = await pg.evaluate(() => (document.getElementById('a11y-live').textContent || '').trim());
   assert.match(said, /Updated due on "Payroll 1,200/,
     `the toast must name the point the way the grid does, got ${JSON.stringify(said)}`);
@@ -4900,9 +4959,9 @@ test('G2 an oracle reads its odds from a variable on every ask, and says why whe
   const pg = await fresh();
   await blankWithCaret(pg);
   await pg.keyboard.type('{chaos := 6} Rain? {oracle: {= 50 + chaos*5}} Calm? {oracle: chaos_odds}', { delay: 5 });
-  await pg.waitForTimeout(350);
+  await settle(pg);
   await pg.keyboard.press('Escape');
-  await pg.waitForTimeout(400);
+  await settle(pg);
   const read = () => pg.evaluate(() => {
     const el = document.querySelector('.gr-roll');
     const att = document.querySelector('.brace-attempt');
@@ -4911,7 +4970,7 @@ test('G2 an oracle reads its odds from a variable on every ask, and says why whe
       yes: !!(el && el.querySelector('.gr-yes')), attempt: att && att.textContent, reason: att && att.getAttribute('aria-label') };
   });
   const setChaos = (v) => pg.evaluate((v) => { root.children[0].vars.find(x => x.name === 'chaos').expr = v; markDirty(); render(); }, v);
-  const ask = async () => { await pg.click('.gr-roll .gr-result'); await pg.waitForTimeout(300); return read(); };
+  const ask = async () => { await pg.click('.gr-roll .gr-result'); await settle(pg); return read(); };
   await pg.evaluate(() => { Math.random = () => 0.75; });
 
   const typed = await read();
@@ -4997,9 +5056,9 @@ test('#1500 convert() names the failure it actually had, on the pill and in the 
     const c = document.querySelector('.node-content[data-id]');
     const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
   });
-  await pg.keyboard.type('@math', { delay: 14 }); await pg.waitForTimeout(650);
+  await pg.keyboard.type('@math', { delay: 14 }); await settle(pg);
   await pg.evaluate(() => document.querySelector('#io-card .builder-insert-btn')?.click());
-  await pg.waitForTimeout(700);
+  await settle(pg);
   const field = await pg.evaluate(() => {
     const el = [...document.querySelectorAll('#io-card input, #io-card textarea')].find(e => !/builder-search/.test(e.className));
     return !!el;
@@ -5098,10 +5157,10 @@ test('#1501 a colon-less generate keyword survives whole, and the repair does no
     const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
     setCaretByOffset(c, editableText(c).indexOf('3x') + 2);
   });
-  await pg.waitForTimeout(200);
+  await settle(pg);
   await pg.keyboard.type(':', { delay: 20 });
   await pg.keyboard.press('Escape');
-  await pg.waitForTimeout(900);
+  await settle(pg);
 
   const fixed = await pg.evaluate(() => ({
     text: root.children[0].text,
@@ -5203,7 +5262,7 @@ test('#1609 checking a recurring task checkbox uses the shared completion path',
   const checkbox = pg.getByRole('checkbox', { name: 'Water plants', exact: true });
   assert.equal(await checkbox.count(), 1, 'precondition: the recurring task has its checkbox');
   await checkbox.click();
-  await pg.waitForTimeout(250);
+  await settle(pg);
   const after = await pg.evaluate(id => {
     const n = nodeById(id);
     return {
@@ -5335,7 +5394,7 @@ test('#1536 a copy that falls back to execCommand gives the caret back', { skip:
       const sel = window.getSelection(), r = document.createRange();
       r.setStart(c.firstChild, 6); r.collapse(true); sel.removeAllRanges(); sel.addRange(r);
     }, mode);
-    await pg.waitForTimeout(320);
+    await settle(pg);
     return pg;
   };
   const land = (pg) => pg.evaluate(async () => {
@@ -5370,7 +5429,7 @@ test('#1536 a copy that falls back to execCommand gives the caret back', { skip:
   // ── route B: the point-actions row, which is the case CI actually caught
   const viaMenu = async (mode) => {
     const pg = await setup(mode);
-    await pg.keyboard.press('Shift+F10'); await pg.waitForTimeout(450);
+    await pg.keyboard.press('Shift+F10'); await settle(pg);
     const found = await pg.evaluate(() => {
       const el = [...document.querySelectorAll('#bpop .bpop-type, #bpop .cmd-item')]
         .find(e => (e.innerText || '').split('\n')[0].trim() === 'Copy link');
@@ -5447,9 +5506,9 @@ test('#1585 every copy door says what the clipboard did, and a refused cut can b
     const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
   });
   const selectTwo = async (pg) => {
-    await editFirst(pg); await pg.waitForTimeout(200);
-    await pg.keyboard.press('Escape'); await pg.waitForTimeout(250);
-    await pg.keyboard.press('Shift+ArrowDown'); await pg.waitForTimeout(400);
+    await editFirst(pg); await settle(pg);
+    await pg.keyboard.press('Escape'); await settle(pg);
+    await pg.keyboard.press('Shift+ArrowDown'); await settle(pg);
   };
   const menuRow = async (pg, label) => {
     const focusRow = (l) => pg.evaluate((l) => {
@@ -5459,46 +5518,46 @@ test('#1585 every copy door says what the clipboard did, and a refused cut can b
     }, l);
     if (!(await focusRow(label))) {                       // the base copy rows sit under More actions
       assert.ok(await focusRow('More actions'), 'precondition: the base menu has More actions');
-      await pg.keyboard.press('Enter'); await pg.waitForTimeout(300);
+      await pg.keyboard.press('Enter'); await settle(pg);
       assert.ok(await focusRow(label), `precondition: the base menu offers ${label}`);
     }
     await pg.keyboard.press('Enter');
   };
   const DOORS = {
     'Copy link': {
-      run: async (pg) => { const id = await seedPoints(pg); await pg.waitForTimeout(200); await editFirst(pg); await pg.waitForTimeout(200);
+      run: async (pg) => { const id = await seedPoints(pg); await settle(pg); await editFirst(pg); await settle(pg);
         await pg.keyboard.press('Control+Shift+L'); return `[[#${id}]]`; },
       ok: /^Link copied$/, fail: /^The browser blocked the clipboard, so the link was not copied\./ },
     'Copy points': {
-      run: async (pg) => { await seedPoints(pg); await pg.waitForTimeout(200); await selectTwo(pg);
+      run: async (pg) => { await seedPoints(pg); await settle(pg); await selectTwo(pg);
         await pg.keyboard.press('Control+c'); return '- Damage to the orc\n- Second point'; },
       ok: /^Copied 2 points$/, fail: /^Copied 2 points for pasting inside Pointliner only\./ },
     'Cut points': {
-      run: async (pg) => { await seedPoints(pg); await pg.waitForTimeout(200); await selectTwo(pg);
+      run: async (pg) => { await seedPoints(pg); await settle(pg); await selectTwo(pg);
         await pg.keyboard.press('Control+x'); return '- Damage to the orc\n- Second point'; },
       ok: /^Cut 2 points\. /, fail: /^Cut 2 points for pasting inside Pointliner only\..*\+Z to undo\.$/ },
     'Footnote Copy': {
       run: async (pg) => { await pg.evaluate(() => {
           const n = mkNode('Claim [^fnA]'); n.type = 'ul'; root.children = [n]; root.footnotes = [{ id: 'fnA', text: 'A source' }];
           buildIndex(root, null); markDirty(); render(); showFootnotesReport(); });
-        await pg.waitForTimeout(400);
+        await settle(pg);
         assert.ok(await pg.evaluate(() => { const b = [...document.querySelectorAll('button')]
           .find(x => /^Copy the link for footnote/.test(x.getAttribute('aria-label') || '')); if (b) b.click(); return !!b; }),
           'precondition: the Footnotes manager offers Copy');
         return '[^fnA]'; },
       ok: /^Footnote link copied\./, fail: /^The browser blocked the clipboard, so the footnote link was not copied\./ },
     'Copy as Markdown': {
-      run: async (pg) => { const id = await seedBase(pg); await pg.waitForTimeout(300);
-        await pg.evaluate((id) => showBulletPopup(id, document.querySelector('.bullet')), id); await pg.waitForTimeout(300);
+      run: async (pg) => { const id = await seedBase(pg); await settle(pg);
+        await pg.evaluate((id) => showBulletPopup(id, document.querySelector('.bullet')), id); await settle(pg);
         await menuRow(pg, 'Copy as Markdown');
         return '| Task | Cost |\n| --- | --- |\n| Roof | 1200 |\n| Paint | 300 |'; },
       ok: /^Copied as Markdown$/, fail: /^The browser blocked the clipboard, so the table was not copied\./ },
     'Copy cells': {
-      run: async (pg) => { await seedBase(pg); await pg.waitForTimeout(300);
+      run: async (pg) => { await seedBase(pg); await settle(pg);
         const a = await pg.locator('.mt-cell[data-r="1"][data-c="0"]').boundingBox();
         const b = await pg.locator('.mt-cell[data-r="2"][data-c="1"]').boundingBox();
         await pg.mouse.move(a.x + 5, a.y + 5); await pg.mouse.down();
-        await pg.mouse.move(b.x + 5, b.y + 5, { steps: 5 }); await pg.mouse.up(); await pg.waitForTimeout(200);
+        await pg.mouse.move(b.x + 5, b.y + 5, { steps: 5 }); await pg.mouse.up(); await settle(pg);
         await pg.keyboard.press('Control+c'); return 'Roof\t1200\nPaint\t300'; },
       ok: /^Copied 4 cells$/, fail: /^The browser blocked the clipboard, so the cells were not copied\./ },
   };
@@ -5513,7 +5572,7 @@ test('#1585 every copy door says what the clipboard did, and a refused cut can b
     for (const mode of ['ok', 'false', 'throw']) {
       const pg = await setup(mode);
       const text = await d.run(pg);
-      await pg.waitForTimeout(450);
+      await settle(pg);
       const r = await read(pg);
       const where = `${door} (${mode})`;
       // per page: fresh() resets the list, and the base-cell copy used to leave an unhandled rejection
@@ -5533,7 +5592,7 @@ test('#1585 every copy door says what the clipboard did, and a refused cut can b
         if (door === 'Cut points') {
           // DATA SAFETY: the points left the outline, and the in-app paste the message names brings them back
           if (r.points.join('|') !== 'Third point') bad.push(`${where}: the cut removed ${JSON.stringify(r.points)}`);
-          await pg.keyboard.press('Control+v'); await pg.waitForTimeout(400);
+          await pg.keyboard.press('Control+v'); await settle(pg);
           const back = await pg.evaluate(() => root.children.map(n => n.text));
           if (back.filter(t => t === 'Damage to the orc' || t === 'Second point').length !== 2) bad.push(`${where}: Ctrl+V did not bring the cut points back: ${JSON.stringify(back)}`);
         }
@@ -5554,18 +5613,18 @@ test('#1621 refused selection copy tells you to Escape before in-app paste', { s
     });
     buildIndex(root, null); markDirty(); render();
   });
-  await pg.waitForTimeout(200);
+  await settle(pg);
   await pg.evaluate(() => {
     const c = document.querySelector('.node-content[data-id]');
     const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
   });
-  await pg.waitForTimeout(150);
+  await settle(pg);
   await pg.keyboard.press('Escape');
-  await pg.waitForTimeout(200);
+  await settle(pg);
   await pg.keyboard.press('Shift+ArrowDown');
-  await pg.waitForTimeout(250);
+  await settle(pg);
   await pg.keyboard.press('Control+c');
-  await pg.waitForTimeout(500);
+  await settle(pg);
 
   const refused = await pg.evaluate(() => ({
     message: (document.getElementById('a11y-live')?.textContent || '').trim(),
@@ -5579,7 +5638,7 @@ test('#1621 refused selection copy tells you to Escape before in-app paste', { s
   assert.deepEqual(refused.held, ['Held first', 'Held second'], 'the selected points remain held for an in-app paste');
 
   await pg.keyboard.press('Escape');
-  await pg.waitForTimeout(250);
+  await settle(pg);
   const cursor = await pg.evaluate(() => ({
     selected: selectedIds.size,
     cursor: document.querySelector('.node-cursor .node-content')?.innerText.trim() || null,
@@ -5590,7 +5649,7 @@ test('#1621 refused selection copy tells you to Escape before in-app paste', { s
   assert.deepEqual(cursor.held, ['Held first', 'Held second'], 'the in-app payload survives leaving selection mode');
 
   await pg.keyboard.press('Control+v');
-  await pg.waitForTimeout(450);
+  await settle(pg);
   const afterPaste = await pg.evaluate(() => root.children.map(n => n.text));
   assert.deepEqual(afterPaste, ['Held first', 'Held second', 'Held first', 'Held second', 'Leave in place'],
     'the held points paste in-app after the row cursor without consulting the OS clipboard');
@@ -5726,12 +5785,12 @@ test('#1505 a brace that is about to be deleted says so, and one that stays stil
       c.focus(); activeContentId = c.dataset.id;
       const a = document.getElementById('a11y-live'); if (a) a.textContent = '';
     });
-    await pg.waitForTimeout(200);
+    await settle(pg);
     await pg.keyboard.type('Subtotal {' + body + '}');   // the announcement fires on the closing }
-    await pg.waitForTimeout(350);
+    await settle(pg);
     const said = await pg.evaluate(() => (document.getElementById('a11y-live')?.textContent || '').trim());
     await pg.keyboard.press('Escape');
-    await pg.waitForTimeout(350);
+    await settle(pg);
     const after = await pg.evaluate(() => ({
       text: root.children[0].text,
       attempts: document.querySelectorAll('.brace-attempt').length,
@@ -5787,18 +5846,18 @@ test('G6 a deck over a named table deals distinct entries, and an over-ask says 
     buildIndex(root, null); markDirty(); render();
     const c = document.querySelector('.node-content'); c.focus(); activeContentId = c.dataset.id;
   });
-  await pg.waitForTimeout(200);
+  await settle(pg);
   await pg.keyboard.type('{rule loot: sword | shield | gold | gem}', { delay: 5 });
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(300);
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(300);
+  await pg.keyboard.press('Escape'); await settle(pg);
+  await pg.keyboard.press('Escape'); await settle(pg);
   await pg.evaluate(() => {   // a second point to type into, focused like a click would
     const n = mkNode(''); n.type = 'ul'; root.children.push(n); nodeMap.set(n.id, n); parentMap.set(n.id, root);
     buildIndex(root, null); markDirty(); render();
     const c = document.querySelectorAll('.node-content')[1]; c.focus(); activeContentId = c.dataset.id;
   });
-  await pg.waitForTimeout(200);
+  await settle(pg);
   await pg.keyboard.type('Hoard {shuffle 3: {loot}} Pile {shuffle 9: {loot}}', { delay: 5 });
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(400);
+  await pg.keyboard.press('Escape'); await settle(pg);
   const read = () => pg.evaluate(() => [...document.querySelectorAll('.node-content .gr-seq')]
     .map(e => ({ cards: e.querySelector('.gr-result').textContent.trim().split(' '), tip: e.getAttribute('title') || '', aria: e.getAttribute('aria-label') || '' })));
   const ENTRIES = ['sword', 'shield', 'gold', 'gem'];
@@ -5814,11 +5873,11 @@ test('G6 a deck over a named table deals distinct entries, and an over-ask says 
   assert.ok(pile.tip.includes(NOTE) && pile.aria.includes(NOTE), 'and says so to the eye and to assistive tech: ' + pile.tip);
 
   for (let i = 0; i < 6; i++) {   // every click deals a fresh distinct hand
-    await pg.click('.node-content .gr-seq >> nth=0'); await pg.waitForTimeout(150);
+    await pg.click('.node-content .gr-seq >> nth=0'); await settle(pg);
     const h = (await read())[0].cards;
     assert.equal(new Set(h).size, 3, `click ${i + 1} repeated a card: ${h}`);
   }
-  await pg.click('.node-content .gr-seq >> nth=1'); await pg.waitForTimeout(200);
+  await pg.click('.node-content .gr-seq >> nth=1'); await settle(pg);
   const hint = await pg.evaluate(() => document.getElementById('flash-hint')?.textContent || '');
   assert.equal(hint.trim(), NOTE, 'the over-ask click says it too');
   assert.deepEqual(pageErrors, []);
@@ -5865,7 +5924,7 @@ test('G4 /reroll re-rolls every random pill in the point as one undo step and on
     markNudgeSeen('firstpill');   // the once-ever welcome tip lands on a timer; keep it out of the way
   });
   await pg.keyboard.type('Act {a := 1d6} vs {2d10} harm {1d4} base {= 2+3}', { delay: 5 });
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(400);
+  await pg.keyboard.press('Escape'); await settle(pg);
   const read = () => pg.evaluate(() => {
     const n = root.children[0];
     return { a: n.vars.find(v => v.name === 'a')?.rolled, dice: n.dice.map(d => d.total), math: JSON.stringify(n.math),
@@ -5879,9 +5938,9 @@ test('G4 /reroll re-rolls every random pill in the point as one undo step and on
     enterEdit(c, n); c.focus(); activeContentId = n.id; setCaretByOffset(c, editableText(c).length);
     window.__hi = true;
   });
-  await pg.waitForTimeout(200);
-  await pg.keyboard.type(' /reroll', { delay: 5 }); await pg.waitForTimeout(400);
-  await pg.keyboard.press('Enter'); await pg.waitForTimeout(500);
+  await settle(pg);
+  await pg.keyboard.type(' /reroll', { delay: 5 }); await settle(pg);
+  await pg.keyboard.press('Enter'); await settle(pg);
   const after = await read();
   assert.deepEqual([after.a, after.dice], ['6', [20, 4]], 'every random pill rolled again: ' + JSON.stringify(after));
   assert.equal(after.math, before.math, 'the plain total was left alone');
@@ -5900,8 +5959,8 @@ test('G4 /reroll re-rolls every random pill in the point as one undo step and on
   assert.match(log.head, /\[\[#\w+\|Act/, 'the heading links back to the point');
   assert.equal(log.lines.length, 3, 'the three logged rolls sit under the one heading: ' + JSON.stringify(log.lines));
 
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(300);
-  await pg.keyboard.press('Control+z'); await pg.waitForTimeout(400);
+  await pg.keyboard.press('Escape'); await settle(pg);
+  await pg.keyboard.press('Control+z'); await settle(pg);
   const undone = await read();
   assert.deepEqual([undone.a, undone.dice], ['1', [2, 1]], 'one Ctrl+Z puts every pill back: ' + JSON.stringify(undone));
   assert.deepEqual(pageErrors, []);
@@ -5918,7 +5977,7 @@ test('G5 face(c, n) reads the dice of a captured roll, follows a re-roll, and a 
     markNudgeSeen('firstpill');
   });
   await pg.keyboard.type('Act {hp := 5} {c := 2d10} first {= face(c, 1)} {face(c, 1) == face(c, 2): match | no match} bad {= face(c, 3)} odd {= face(hp, 1)}', { delay: 5 });
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(400);
+  await pg.keyboard.press('Escape'); await settle(pg);
   const read = () => pg.evaluate(() => {
     const n = root.children[0], el = document.querySelector(`.node-content[data-id="${n.id}"]`);
     const errs = [...el.querySelectorAll('.brace-attempt')].map(x => x.dataset.reason);
@@ -5936,10 +5995,10 @@ test('G5 face(c, n) reads the dice of a captured roll, follows a re-roll, and a 
     enterEdit(c, n); c.focus(); activeContentId = n.id; setCaretByOffset(c, editableText(c).length);
     window.__hi = true;
   });
-  await pg.waitForTimeout(200);
-  await pg.keyboard.type(' /reroll', { delay: 5 }); await pg.waitForTimeout(400);
-  await pg.keyboard.press('Enter'); await pg.waitForTimeout(500);
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(400);
+  await settle(pg);
+  await pg.keyboard.type(' /reroll', { delay: 5 }); await settle(pg);
+  await pg.keyboard.press('Enter'); await settle(pg);
+  await pg.keyboard.press('Escape'); await settle(pg);
   const after = await read();
   assert.deepEqual(after.faces, [10, 10], 'the re-roll captured fresh dice: ' + JSON.stringify(after));
   assert.match(after.text, /first face\(c, 1\) = 10 match bad/, 'and the readers follow: ' + after.text);
@@ -5948,8 +6007,8 @@ test('G5 face(c, n) reads the dice of a captured roll, follows a re-roll, and a 
     const c = document.querySelector('.node-content[data-id]'), n = nodeById(c.dataset.id);
     enterEdit(c, n); c.focus(); activeContentId = n.id; setCaretByOffset(c, editableText(c).length);
   });
-  await pg.waitForTimeout(200);
-  await pg.keyboard.type(' {= fac', { delay: 5 }); await pg.waitForTimeout(400);
+  await settle(pg);
+  await pg.keyboard.type(' {= fac', { delay: 5 }); await settle(pg);
   const offered = await pg.evaluate(() => [...document.querySelectorAll('[role="option"]')].filter(o => o.offsetParent).map(o => o.textContent.trim()));
   assert.equal(offered.filter(t => t.startsWith('faceface(roll, n)')).length, 1, 'the menu offers face exactly once: ' + JSON.stringify(offered));
   assert.deepEqual(pageErrors, []);
@@ -5967,12 +6026,12 @@ test('#1538 {deck: …} teaches the mode and never becomes a pill, while {shuffl
       c.focus(); activeContentId = c.dataset.id;
       const a = document.getElementById('a11y-live'); if (a) a.textContent = '';
     });
-    await pg.waitForTimeout(200);
+    await settle(pg);
     await pg.keyboard.type('Draw {' + body + '}');   // the announcement fires on the closing }
-    await pg.waitForTimeout(350);
+    await settle(pg);
     const said = await pg.evaluate(() => (document.getElementById('a11y-live')?.textContent || '').trim());
     await pg.keyboard.press('Escape');
-    await pg.waitForTimeout(350);
+    await settle(pg);
     const after = await pg.evaluate(() => {
       const n = root.children[0], row = document.querySelector('.node-content');
       const cue = row ? [...row.querySelectorAll('.brace-attempt')] : [];
@@ -6033,12 +6092,12 @@ test('#1591 a keyword with a tail its parser rejects stays text as announced, an
       c.focus(); activeContentId = c.dataset.id;
       const a = document.getElementById('a11y-live'); if (a) a.textContent = '';
     });
-    await pg.waitForTimeout(200);
+    await settle(pg);
     await pg.keyboard.type('Draw {' + body + '}');   // the announcement fires on the closing }
-    await pg.waitForTimeout(350);
+    await settle(pg);
     const said = await pg.evaluate(() => (document.getElementById('a11y-live')?.textContent || '').trim());
     await pg.keyboard.press('Escape');
-    await pg.waitForTimeout(350);
+    await settle(pg);
     const after = await pg.evaluate(() => {
       const n = root.children[0], row = document.querySelector('.node-content');
       const cue = row ? [...row.querySelectorAll('.brace-attempt')] : [];
@@ -6128,7 +6187,6 @@ test('#1506 an enabled Save that refuses says why, and a valid one still saves',
     };
   });
   const open = (fn, id) => pg.evaluate(([f, i]) => { window[f](i); }, [fn, id]);
-  const settle = () => pg.waitForTimeout(150);             // the dialog's open-time focus rAF
   const type = (sel, v) => pg.evaluate(([s, val]) => {
     const d = document.querySelector(s); d.value = val; d.dispatchEvent(new Event('input', { bubbles: true }));
   }, [sel, v]);
@@ -6137,7 +6195,7 @@ test('#1506 an enabled Save that refuses says why, and a valid one still saves',
   const id = await setup();
 
   // ── the reported case: an impossible date the parser rejects
-  await open('openDueDateDialog', id); await settle();
+  await open('openDueDateDialog', id); await settle(pg);
   await type('[aria-label="Due date"]', '2026-02-30');
   const due = await commit();
   assert.equal(due.disabled, false, 'precondition: the button really is enabled, so pressing it is an action');
@@ -6152,7 +6210,7 @@ test('#1506 an enabled Save that refuses says why, and a valid one still saves',
   await close();
 
   // ── the sibling field, which must name ITSELF and not borrow the date wording
-  await open('openDueDateDialog', id); await settle();
+  await open('openDueDateDialog', id); await settle(pg);
   await type('[aria-label="Repeat schedule"]', 'every weekday');
   const rep = await commit();
   assert.match(rep.said, /^Not saved\./, 'the repeat refusal is announced too');
@@ -6168,7 +6226,7 @@ test('#1506 an enabled Save that refuses says why, and a valid one still saves',
   await close();
 
   // ── the sibling DIALOG: the issue said treat the family, and this one shared the silence
-  await open('openPropsDialog', id); await settle();
+  await open('openPropsDialog', id); await settle(pg);
   await pg.evaluate(() => {
     const k = document.querySelectorAll('#io-card .key-in'), v = document.querySelectorAll('#io-card .val-in');
     k[0].value = 'due'; k[0].dispatchEvent(new Event('input', { bubbles: true }));
@@ -6181,7 +6239,7 @@ test('#1506 an enabled Save that refuses says why, and a valid one still saves',
   await close();
 
   // ── THE CONTROL. A valid Save must still save, and must say nothing about refusing.
-  await open('openDueDateDialog', id); await settle();
+  await open('openDueDateDialog', id); await settle(pg);
   await type('[aria-label="Due date"]', '2026-09-01');
   await type('[aria-label="Repeat schedule"]', '');
   const ok = await commit();
@@ -6218,9 +6276,9 @@ test('#1507 undo brings back a deleted pill whole, and redo takes it away again'
     for (let i = 0; i < 4; i++) {
       if (!await pg.evaluate(() => !!document.querySelector('.node-content[data-editing]'))) break;
       await pg.keyboard.press('Escape');
-      await pg.waitForTimeout(200);
+      await settle(pg);
     }
-    await pg.waitForTimeout(100);
+    await settle(pg);
   };
   for (const [shorthand, sidecar] of CASES) {
     const pg = await fresh();
@@ -6238,7 +6296,7 @@ test('#1507 undo brings back a deleted pill whole, and redo takes it away again'
 
     // delete the shorthand the way a person does: click in, End, backspace it away
     await pg.evaluate(() => { const c = document.querySelectorAll('.node-content')[0]; c.focus(); c.click(); });
-    await pg.waitForTimeout(200);
+    await settle(pg);
     await pg.keyboard.press('End');
     for (let i = 0; i < shorthand.length; i++) await pg.keyboard.press('Backspace');
     await commitEdit(pg);
@@ -6249,7 +6307,7 @@ test('#1507 undo brings back a deleted pill whole, and redo takes it away again'
     assert.equal(gone.n, 0, `${sidecar}: and the prune really dropped the record`);
 
     await pg.keyboard.press('Control+z');
-    await pg.waitForTimeout(250);
+    await settle(pg);
     await commitEdit(pg);                         // undo focuses back into an edit session
     const undone = await pg.evaluate(sc => ({
       text: root.children[0].text, n: (root.children[0][sc] || []).length,
@@ -6283,17 +6341,17 @@ test('#1702 redo after fresh typing keeps that typing and redoes nothing', { ski
     root.children = [mkNode('one'), mkNode('other')]; buildIndex(root);
     undoStack.length = 0; redoStack.length = 0; markDirty(); render();
   });
-  await pg.waitForTimeout(250);
+  await settle(pg);
   const row = i => pg.locator('.node-content').nth(i);
   const text = () => pg.evaluate(() => root.children[0].text);
   await row(0).click(); await pg.keyboard.press('End'); await pg.keyboard.type(' two');
-  await row(1).click(); await pg.waitForTimeout(150);
+  await row(1).click(); await settle(pg);
   assert.equal(await text(), 'one two', 'precondition: the first edit committed');
-  await pg.keyboard.press('Control+z'); await pg.waitForTimeout(250);
+  await pg.keyboard.press('Control+z'); await settle(pg);
   assert.equal(await text(), 'one', 'precondition: undo took it back');
   await row(0).click(); await pg.keyboard.press('End'); await pg.keyboard.type(' three');
-  await pg.waitForTimeout(100);
-  await pg.keyboard.press('Control+Shift+z'); await pg.waitForTimeout(250);
+  await settle(pg);
+  await pg.keyboard.press('Control+Shift+z'); await settle(pg);
   const live = await pg.evaluate(() => ({
     model: root.children[0].text, dom: document.querySelectorAll('.node-content')[0].textContent,
     redo: redoStack.length,
@@ -6301,7 +6359,7 @@ test('#1702 redo after fresh typing keeps that typing and redoes nothing', { ski
   assert.equal(live.model, 'one three', 'redo must not lay the old future over the new typing');
   assert.equal(live.dom, 'one three', 'and the row must show it');
   assert.equal(live.redo, 0, 'the new typing ended the redo branch');
-  await pg.keyboard.press('Control+z'); await pg.waitForTimeout(250);
+  await pg.keyboard.press('Control+z'); await settle(pg);
   assert.equal(await text(), 'one', 'and the typing is one undo step, so it is recoverable');
   await pg.close();
 });
@@ -6326,7 +6384,7 @@ test('#1508 the day’s expand button and the day cell both answer the keyboard'
     buildIndex(root, null); markDirty(); render();
     agendaView = 'month'; openAgenda();
   });
-  await pg.waitForTimeout(900);
+  await settle(pg);
 
   // `button.agd-more`, not `.agd-more`: a SIDE-MONTH day renders the same class as an inert <div>
   // (fillAgendaDay: createElement(expandable ? 'button' : 'div'), and the side months pass
@@ -6346,7 +6404,7 @@ test('#1508 the day’s expand button and the day cell both answer the keyboard'
     const ok = await pg.evaluate(() => document.activeElement === document.querySelector('button.agd-more'));
     assert.equal(ok, true, 'precondition: the control takes focus');
     await pg.keyboard.press(key);
-    await pg.waitForTimeout(300);
+    await settle(pg);
     return pg.evaluate(() => ({
       expanded: document.querySelectorAll('.agd-expanded').length,
       label: document.querySelector('button.agd-more')?.getAttribute('aria-label') || null,
@@ -6362,7 +6420,7 @@ test('#1508 the day’s expand button and the day cell both answer the keyboard'
   // and the MOUSE path is untouched, which is the half that always worked
   await pg.evaluate(() => document.querySelector('button.agd-more')
     ?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })));
-  await pg.waitForTimeout(300);
+  await settle(pg);
   assert.equal(await pg.evaluate(() => document.querySelectorAll('.agd-expanded').length), 1,
     'mousedown still expands, so the keyboard was added beside it and not instead of it');
 
@@ -6370,7 +6428,7 @@ test('#1508 the day’s expand button and the day cell both answer the keyboard'
   await pg.evaluate(() => {
     _agExpandedDay = null; renderAgenda();
   });
-  await pg.waitForTimeout(500);
+  await settle(pg);
   const cellInfo = await pg.evaluate(() => {
     const want = calDayLabel(dueDateToday()).split(',')[1].trim().split(' ')[0];   // the current month
     const cells = [...document.querySelectorAll('.agc-cell:not(.oom)')]
@@ -6386,7 +6444,7 @@ test('#1508 the day’s expand button and the day cell both answer the keyboard'
   assert.equal(cellInfo.focused, true, 'precondition: and it takes focus');
 
   await pg.keyboard.press('Enter');
-  await pg.waitForTimeout(400);
+  await settle(pg);
   const acted = await pg.evaluate(() => ({
     ae: String(document.activeElement.className || document.activeElement.tagName),
     live: (document.getElementById('a11y-live')?.textContent || '').trim(),
@@ -6483,7 +6541,7 @@ test('#1509 a zoomed search says what the zoom is hiding, and offers the way out
   const focused = await pg.evaluate(() => document.activeElement?.className || '');
   assert.match(focused, /se-zoomout/, 'the door takes focus, or no key can reach it');
   await pg.keyboard.press('Enter');
-  await pg.waitForTimeout(300);
+  await settle(pg);
   const after = await pg.evaluate(() => ({
     zoomed: focusedId != null, q: searchQuery,
     rows: document.querySelectorAll('.node-content').length,
@@ -6504,7 +6562,7 @@ test('#1509 a zoomed search says what the zoom is hiding, and offers the way out
 test('#1510 a filter says what it did, drops the stale entry, and answers its keys', { skip: skip() }, async () => {
   const pg = await fresh();
   await pg.evaluate(() => openGuide());
-  await pg.waitForTimeout(400);
+  await settle(pg);
   // TWO surfaces carry class="guide-search": the File menu's and the guide's. Scoping to #io-card is
   // load-bearing -- an unscoped selector types into the File menu and measures a guide that never
   // filtered, which is exactly how the first run of this check "reproduced" nothing.
@@ -6524,7 +6582,7 @@ test('#1510 a filter says what it did, drops the stale entry, and answers its ke
       const s = document.querySelector('#io-card .guide-search');
       s.focus(); s.value = t; s.dispatchEvent(new Event('input', { bubbles: true }));
     }, v);
-    await pg.waitForTimeout(250);
+    await settle(pg);
     return snap();
   };
 
@@ -6559,7 +6617,7 @@ test('#1510 a filter says what it did, drops the stale entry, and answers its ke
       const a = document.getElementById('a11y-live'); if (a) a.textContent = '';
     });
     await pg.keyboard.press(key);
-    await pg.waitForTimeout(200);
+    await settle(pg);
     const said = await pg.evaluate(() => (document.getElementById('a11y-live')?.textContent || '').trim());
     assert.match(said, /No topics match your search\./, `${key} on an empty list must say why, not nothing`);
   }
@@ -6586,7 +6644,7 @@ test('#1511 a syntax sample does nothing to the search, and the filter chips sti
     buildIndex(root, null); markDirty(); render();
   });
   await pg.evaluate(() => document.getElementById('search-box').focus());
-  await pg.waitForTimeout(300);
+  await settle(pg);
 
   const census = await pg.evaluate(() => {
     const ks = [...document.querySelectorAll('#search-hint .sh-row kbd')];
@@ -6644,9 +6702,9 @@ test('#1511 a syntax sample does nothing to the search, and the filter chips sti
   // ...and by keyboard, where the issue's reader reached the samples by roving one past the end
   await pg.evaluate(() => { document.querySelector('#search-hint .sh-row kbd[tabindex="0"]').focus(); });
   await pg.keyboard.press('End');
-  await pg.waitForTimeout(150);
+  await settle(pg);
   await pg.keyboard.press('ArrowRight');   // one past the end
-  await pg.waitForTimeout(150);
+  await settle(pg);
   const landed = await pg.evaluate(() => ({
     isDoc: document.activeElement.hasAttribute?.('data-doc') ?? false,
     text: document.activeElement.textContent,
@@ -6685,20 +6743,20 @@ test('#1512 an open dialog owns its keys, and the outline still owns its own', {
     ['File menu', () => openFileMenu(), () => { try { closeFileMenu(); } catch (_) {} }],
   ]) {
     await seed();
-    await pg.waitForTimeout(200);
+    await settle(pg);
     await pg.evaluate(open);
-    await pg.waitForTimeout(450);
+    await settle(pg);
     const before = await state();
     assert.equal(before.n, 5, `${label}: precondition -- five points`);
-    for (let i = 0; i < 3; i++) { await pg.keyboard.press('Shift+ArrowDown'); await pg.waitForTimeout(120); }
+    for (let i = 0; i < 3; i++) { await pg.keyboard.press('Shift+ArrowDown'); await settle(pg); }
     await pg.keyboard.press('Backspace');
-    await pg.waitForTimeout(350);
+    await settle(pg);
     const after = await state();
     assert.equal(after.sel, 0, `${label}: arrows must not build a selection behind the scrim`);
     assert.equal(after.n, 5, `${label}: Backspace must not delete points through an open dialog`);
     assert.equal(after.texts, 'Alpha,Beta,Gamma,Delta,Eps', `${label}: and the document is untouched`);
     await pg.evaluate(close);
-    await pg.waitForTimeout(300);
+    await settle(pg);
   }
 
   // ── A SELECTION MADE FIRST, then a dialog opened over it. Without this case the delete branch's
@@ -6707,55 +6765,55 @@ test('#1512 an open dialog owns its keys, and the outline still owns its own', {
   // that mutant is what exposed the hole. It is also the more dangerous real sequence -- you have
   // points selected, you open the File menu, and Backspace reaches past it into the document.
   await seed();
-  await pg.waitForTimeout(200);
+  await settle(pg);
   await pg.evaluate(() => {
     const c = document.querySelectorAll('.node-content')[0];
     const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
   });
-  await pg.waitForTimeout(250);
+  await settle(pg);
   await pg.keyboard.press('Escape');
-  await pg.waitForTimeout(250);
-  for (let i = 0; i < 3; i++) { await pg.keyboard.press('Shift+ArrowDown'); await pg.waitForTimeout(120); }
+  await settle(pg);
+  for (let i = 0; i < 3; i++) { await pg.keyboard.press('Shift+ArrowDown'); await settle(pg); }
   const armed = await state();
   assert.ok(armed.sel >= 2, `precondition: a real selection exists first (${armed.sel})`);
   await pg.evaluate(() => openFileMenu());
-  await pg.waitForTimeout(450);
+  await settle(pg);
   await pg.keyboard.press('Backspace');
-  await pg.waitForTimeout(350);
+  await settle(pg);
   const survived = await state();
   assert.equal(survived.n, 5,
     'Backspace with a live selection must not reach past an open dialog into the document');
   assert.equal(survived.texts, 'Alpha,Beta,Gamma,Delta,Eps');
   await pg.evaluate(() => { try { closeFileMenu(); } catch (_) {} });
-  await pg.waitForTimeout(300);
+  await settle(pg);
 
   // ── THE CONTROL, and the reason a bare `activeElement === document.body` gate is wrong. This is
   // the flow the branches exist FOR, and Shift+ArrowDown moves focus onto the selection action bar,
   // so at the moment Backspace lands the active element is not <body>.
   await seed();
-  await pg.waitForTimeout(200);
+  await settle(pg);
   await pg.evaluate(() => {
     const c = document.querySelectorAll('.node-content')[0];
     const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
   });
-  await pg.waitForTimeout(250);
+  await settle(pg);
   await pg.keyboard.press('Escape');            // row-cursor state
-  await pg.waitForTimeout(300);
+  await settle(pg);
   const cursor0 = await state();
   assert.equal(await pg.evaluate(() => document.activeElement === document.body || document.activeElement === vlist), true,
     'precondition: the row cursor leaves focus on its home (the tree since #1824), not on a control');
   await pg.keyboard.press('ArrowDown');
-  await pg.waitForTimeout(200);
+  await settle(pg);
   const moved = await state();
   assert.notEqual(moved.cursor, cursor0.cursor, 'plain ArrowDown still moves the row cursor');
   await pg.keyboard.press('Shift+ArrowDown');
-  await pg.waitForTimeout(250);
+  await settle(pg);
   const picked = await state();
   assert.ok(picked.sel >= 2, `Shift+ArrowDown still builds a selection (${picked.sel})`);
   assert.doesNotMatch(picked.ae, /BODY/,
     'and it moves focus onto the selection bar, which is why identity-with-<body> is the wrong gate');
   await pg.keyboard.press('Backspace');
-  await pg.waitForTimeout(350);
+  await settle(pg);
   const deleted = await state();
   assert.ok(deleted.n < 5, `bulk delete must still work from the outline (${deleted.n} left)`);
   await pg.close();
@@ -6777,14 +6835,14 @@ test('#1513 a legend template chip lands ready to type, and an operator chip sti
     setProp(root.children[0], 'cost', '120');
     buildIndex(root, null); markDirty(); render();
   });
-  await pg.waitForTimeout(200);
+  await settle(pg);
   const reset = async () => {
     await pg.evaluate(() => {
       const sb = document.getElementById('search-box');
       sb.value = ''; applySearch(''); sb.focus();
       const a = document.getElementById('a11y-live'); if (a) a.textContent = '';
     });
-    await pg.waitForTimeout(150);
+    await settle(pg);
   };
   // mousedown, not click: the chips deliberately act on mousedown+preventDefault so the panel does
   // not blur shut mid-gesture, so a click() would measure a gesture the app never receives.
@@ -6794,7 +6852,7 @@ test('#1513 a legend template chip lands ready to type, and an operator chip sti
       if (!k) throw new Error('no legend chip labelled ' + t);
       k.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
     }, label);
-    await pg.waitForTimeout(220);
+    await settle(pg);
   };
   const state = () => pg.evaluate(() => {
     const sb = document.getElementById('search-box');
@@ -6806,7 +6864,7 @@ test('#1513 a legend template chip lands ready to type, and an operator chip sti
   });
 
   await pg.evaluate(() => document.getElementById('search-box').focus());
-  await pg.waitForTimeout(250);
+  await settle(pg);
   const labels = await pg.evaluate(() =>
     [...document.querySelectorAll('#search-hint .sh-row kbd:not([data-doc])')].map(k => k.textContent));
   assert.ok(labels.length >= 40, `the legend must actually be rendering its chips (${labels.length})`);
@@ -6871,7 +6929,7 @@ test('#1513 a legend template chip lands ready to type, and an operator chip sti
   await reset();
   await pick('key:value');
   await pg.keyboard.type('cost');
-  await pg.waitForTimeout(300);
+  await settle(pg);
   const typed = await state();
   assert.equal(typed.v, 'cost:value', 'typing replaces the selected placeholder, it does not append');
   assert.match(typed.live, /matching point/, 'and once you type, the search runs again');
@@ -6880,7 +6938,7 @@ test('#1513 a legend template chip lands ready to type, and an operator chip sti
   // running filter survives. A template branch anchored at 0 would select the wrong word here.
   await reset();
   await pg.evaluate(() => { const sb = document.getElementById('search-box'); sb.value = 'Alpha'; applySearch('Alpha'); sb.focus(); });
-  await pg.waitForTimeout(250);
+  await settle(pg);
   await pick('has:key');
   const stacked = await state();
   assert.equal(stacked.v, 'Alpha has:key', 'a chip still stacks onto the query you have built');
@@ -6894,7 +6952,7 @@ test('#1513 a legend template chip lands ready to type, and an operator chip sti
     k.setAttribute('tabindex', '0'); k.focus();
   });
   await pg.keyboard.press('Enter');
-  await pg.waitForTimeout(250);
+  await settle(pg);
   const kb = await state();
   assert.equal(kb.v.slice(kb.s, kb.e), 'name', 'Enter on a template chip selects the placeholder too');
   assert.deepEqual(kb.rows, ['Alpha', 'Beta', 'Gamma'], 'and it does not filter either');
@@ -6945,7 +7003,7 @@ test('#1514 the tab strip is one roving group whose stop follows focus, at any s
 
   const FOUR = ['one.opml', 'two.opml', 'three.opml', 'four.opml'];
   await seed(FOUR, 'two.opml');
-  await pg.waitForTimeout(250);
+  await settle(pg);
 
   // ── the close buttons are out of the Tab order. This is the growth defect.
   assert.deepEqual(await pg.evaluate(() => [...document.querySelectorAll('.doc-tab-close')].map(b => b.tabIndex)),
@@ -6963,7 +7021,7 @@ test('#1514 the tab strip is one roving group whose stop follows focus, at any s
     ['Home', 'Document one'], ['End', 'Document four'], ['End', 'Document four'],
   ]) {
     await pg.keyboard.press(key);
-    await pg.waitForTimeout(110);
+    await settle(pg);
     assert.equal(await label(), expect, `${key} must land on ${expect}`);
     assert.equal(await stops(), 1, `${key}: the group must keep exactly one tab stop`);
     assert.equal(await pg.evaluate(() => document.activeElement.tabIndex), 0,
@@ -6977,7 +7035,7 @@ test('#1514 the tab strip is one roving group whose stop follows focus, at any s
     const seen = [];
     for (let i = 0; i < n; i++) {
       await pg.keyboard.press('Tab');
-      await pg.waitForTimeout(60);
+      await settle(pg);
       seen.push(await pg.evaluate(() => document.activeElement.className || document.activeElement.tagName));
       if (!seen[seen.length - 1].includes('doc-tab')) break;
     }
@@ -6991,7 +7049,7 @@ test('#1514 the tab strip is one roving group whose stop follows focus, at any s
 
   const THIRTY = Array.from({ length: 30 }, (_, i) => `doc${i}.opml`);
   await seed(THIRTY, 'doc0.opml');
-  await pg.waitForTimeout(300);
+  await settle(pg);
   assert.ok(await pg.evaluate(() => {
     const s = document.getElementById('doc-tabs');
     return s.scrollWidth > s.clientWidth;
@@ -7003,19 +7061,19 @@ test('#1514 the tab strip is one roving group whose stop follows focus, at any s
   // and Home/End still reach the ends of a strip long enough to scroll
   await pg.evaluate(() => document.querySelector('#doc-tabs .doc-tab[tabindex="0"]').focus());
   await pg.keyboard.press('End');
-  await pg.waitForTimeout(150);
+  await settle(pg);
   assert.equal(await label(), 'Document doc29', 'End must reach the last tab of an overflowing strip');
   await pg.keyboard.press('Home');
-  await pg.waitForTimeout(150);
+  await settle(pg);
   assert.equal(await label(), 'Document doc0 (current)', 'and Home the first');
 
   // ── DELETE is now the keyboard door for closing, so it must land focus and say what happened.
   // Before: focus fell to BODY and the live region stayed empty.
   await seed(FOUR, 'two.opml');
-  await pg.waitForTimeout(250);
+  await settle(pg);
   await pg.evaluate(() => document.querySelector('#doc-tabs .doc-tab').focus());
   await pg.keyboard.press('Delete');
-  await pg.waitForTimeout(450);
+  await settle(pg);
   assert.deepEqual(await pg.evaluate(() => openTabs), ['two.opml', 'three.opml', 'four.opml'],
     'Delete on a tab closes it');
   assert.equal(await label(), 'Document two (current)',
@@ -7029,9 +7087,9 @@ test('#1514 the tab strip is one roving group whose stop follows focus, at any s
     const l = document.getElementById('a11y-live'); if (l) l.textContent = '';
     document.querySelector('#doc-tabs .doc-tab').focus();
   });
-  await pg.waitForTimeout(250);
+  await settle(pg);
   await pg.keyboard.press('Delete');
-  await pg.waitForTimeout(600);
+  await settle(pg);
   assert.equal(await live(), 'Closed solo. No documents open.');
   assert.doesNotMatch(await pg.evaluate(() => document.activeElement.tagName), /BODY/,
     'closing the last tab must hand focus back to the document, not strand it on <body>');
@@ -7039,14 +7097,14 @@ test('#1514 the tab strip is one roving group whose stop follows focus, at any s
   // ── THE NEGATIVE CASE: the keys that already worked still work. Enter opens a tab, and the +
   // is still its own Tab stop (it is not a tab, so it is not in the roving group).
   await seed(FOUR, 'two.opml');
-  await pg.waitForTimeout(250);
+  await settle(pg);
   assert.equal(await pg.evaluate(() => document.querySelector('.doc-tab-add').tabIndex), 0,
     'the + stays a Tab stop of its own');
   await pg.evaluate(() => { window.__opened = null; window.__origSwitch = switchWorkspaceDoc;
     switchWorkspaceDoc = async (n) => { window.__opened = n; return true; }; });
   await pg.evaluate(() => document.querySelectorAll('#doc-tabs .doc-tab')[2].focus());
   await pg.keyboard.press('Enter');
-  await pg.waitForTimeout(300);
+  await settle(pg);
   assert.equal(await pg.evaluate(() => window.__opened), 'three.opml',
     'Enter on a tab still opens that document');
   await pg.close();
@@ -7103,20 +7161,20 @@ test('#1515 every toolbar strip hands the caret back to the interrupted edit', {
   for (const commit of [false, true]) {
     for (const st of STRIPS) {
       await seed();
-      await pg.waitForTimeout(200);
+      await settle(pg);
       const betaId = await editBeta();
-      await pg.waitForTimeout(200);
+      await settle(pg);
       await pg.evaluate((o) => window[o](), st.open);
-      await pg.waitForTimeout(350);
+      await settle(pg);
       assert.equal(await pg.evaluate(() => document.activeElement.id), st.input,
         `${st.name}: precondition -- the strip opened and took the caret`);
       if (commit) {
         await pg.keyboard.type('note');
         await pg.keyboard.press('Enter');
-        await pg.waitForTimeout(400);
+        await settle(pg);
       }
       await pg.keyboard.press('Escape');
-      await pg.waitForTimeout(400);
+      await settle(pg);
       const after = await state();
       const why = `${st.name}, ${commit ? 'after a committed entry' : 'with nothing committed'}`;
       assert.notEqual(after.tag, 'BUTTON', `${why}: focus must not be stranded on the toolbar button`);
@@ -7127,37 +7185,37 @@ test('#1515 every toolbar strip hands the caret back to the interrupted edit', {
 
   // ── the double-close, counted. Uncommitted capture is the case that isolates it.
   await seed();
-  await pg.waitForTimeout(200);
+  await settle(pg);
   await editBeta();
-  await pg.waitForTimeout(200);
+  await settle(pg);
   await pg.evaluate(() => {
     window.__closes = 0;
     const orig = closeCapture;
     window.closeCapture = closeCapture = function () { window.__closes++; return orig.apply(this, arguments); };
     openCaptureDialog();
   });
-  await pg.waitForTimeout(350);
+  await settle(pg);
   await pg.evaluate(() => { window.__closes = 0; });
   await pg.keyboard.press('Escape');
-  await pg.waitForTimeout(350);
+  await settle(pg);
   assert.equal(await pg.evaluate(() => window.__closes), 1,
     'one Escape must close the strip ONCE -- the second pass is what overrode the restored focus');
 
   // ── NOTHING INTERRUPTED: the Escape blur rung. Not the toolbar button, where the outline arrows
   // never reach (#1512) and Enter re-opens the strip you were leaving.
   await seed();
-  await pg.waitForTimeout(250);
+  await settle(pg);
   await pg.evaluate(() => document.getElementById('btn-capture').click());
-  await pg.waitForTimeout(350);
+  await settle(pg);
   await pg.keyboard.press('Escape');
-  await pg.waitForTimeout(400);
+  await settle(pg);
   const rung = await state();
   assert.equal(await pg.evaluate(() => document.activeElement === document.body || document.activeElement === vlist), true,
     'with no edit to return to, Escape lands on the blur rung (the tree, #1824)');
   assert.equal(rung.cursor, '▶Alpha', 'and the row cursor is PAINTED, not merely implied');
   assert.equal(rung.live, 'Alpha, 1 of 3', 'and announced with its position');
   await pg.keyboard.press('ArrowDown');
-  await pg.waitForTimeout(250);
+  await settle(pg);
   const moved = await state();
   assert.equal(moved.cursor, '▶Beta', 'and the arrows actually reach it — the point of not parking on the button');
 
@@ -7177,13 +7235,13 @@ test('#1515 every toolbar strip hands the caret back to the interrupted edit', {
     p.collapsed = true; markDirty(); render();
     const l = document.getElementById('a11y-live'); if (l) l.textContent = '';
   });
-  await pg.waitForTimeout(300);
+  await settle(pg);
   assert.equal(await pg.evaluate(() => flatIndex.get(selFocusId) != null), false,
     'precondition: the remembered point is genuinely off screen');
   await pg.evaluate(() => openCaptureDialog());
-  await pg.waitForTimeout(350);
+  await settle(pg);
   await pg.keyboard.press('Escape');
-  await pg.waitForTimeout(400);
+  await settle(pg);
   const off = await state();
   assert.equal(off.cursor, '▶1Parent', 'an off-screen point must fall back to the first visible row');
   assert.match(off.live, /Parent, 1 of 2/, 'and be announced with a real position');
@@ -7191,13 +7249,13 @@ test('#1515 every toolbar strip hands the caret back to the interrupted edit', {
   // ── THE NEGATIVE CASE: Escape inside the destination manager still resolves ONE layer out, and
   // leaves the strip open. Making Escape stopPropagation must not collapse the two rungs (P1-3).
   await seed();
-  await pg.waitForTimeout(250);
+  await settle(pg);
   await pg.evaluate(() => { openCaptureDialog(); });
-  await pg.waitForTimeout(350);
+  await settle(pg);
   await pg.evaluate(() => { captureManage = true; renderCaptureStrip(); document.getElementById('cap-input')?.focus(); });
-  await pg.waitForTimeout(300);
+  await settle(pg);
   await pg.keyboard.press('Escape');
-  await pg.waitForTimeout(300);
+  await settle(pg);
   assert.equal(await pg.evaluate(() => captureManage), false, 'the first Escape closes the manager layer');
   assert.equal(await pg.evaluate(() => document.getElementById('capture-strip').classList.contains('on')), true,
     'and leaves the strip open -- one layer out, not two');
@@ -7238,7 +7296,7 @@ test('#1516 the touch Insert-a-pill button opens the menu at any caret', { skip:
   }));
 
   await seed('Buy milk');
-  await pg.waitForTimeout(400);
+  await settle(pg);
   assert.equal(await pg.evaluate(() => document.getElementById('edit-bar').classList.contains('on')), true,
     'precondition: the edit bar is actually on screen — this door does not exist on a desktop page');
 
@@ -7252,32 +7310,32 @@ test('#1516 the touch Insert-a-pill button opens the menu at any caret', { skip:
     ['', 'at caret 0 — the one position that always worked, and must keep working'],
   ]) {
     await seed(text);
-    await pg.waitForTimeout(350);
+    await settle(pg);
     await tapInsert();
-    await pg.waitForTimeout(500);
+    await settle(pg);
     const o = await open();
     assert.equal(o.builder, true, `"${text}": the insert menu must open — ${why}`);
     assert.equal(o.trigger, '@', `"${text}": and it must be the @ insert menu`);
     assert.equal(o.scrim, true, `"${text}": with its scrim up`);
     await pg.evaluate(() => closeBuilder(true));
-    await pg.waitForTimeout(250);
+    await settle(pg);
   }
 
   // ── END TO END: the pill has to land as its own token, with the text intact around it. A menu
   // that opens over a mangled `Buy milk@` would satisfy every assertion above and still be wrong.
   await seed('Buy milk');
-  await pg.waitForTimeout(350);
+  await settle(pg);
   await tapInsert();
-  await pg.waitForTimeout(500);
+  await settle(pg);
   await pg.keyboard.press('Enter');                      // first row of the @ menu: Dice roll
-  await pg.waitForTimeout(600);
+  await settle(pg);
   await pg.evaluate(() => {
     const f = [...document.querySelectorAll('#io-card input')].find(i => !i.classList.contains('builder-search'));
     f.focus(); f.value = '2d6'; f.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  await pg.waitForTimeout(350);
+  await settle(pg);
   await pg.evaluate(() => [...document.querySelectorAll('#io-card button')].find(b => /^insert$/i.test(b.textContent.trim()))?.click());
-  await pg.waitForTimeout(700);
+  await settle(pg);
   assert.equal(await pg.evaluate(() => root.children[0].text), 'Buy milk {2d6}',
     'the sigil is stripped, the inserted space survives, and the pill is its own token');
   assert.equal(await pg.evaluate(() => (root.children[0].dice || []).length), 1,
@@ -7286,23 +7344,23 @@ test('#1516 the touch Insert-a-pill button opens the menu at any caret', { skip:
   // ── THE NEGATIVE CASE. #1108 is why a bare mid-text sigil is suppressed, and the button's escape
   // hatch must not leak to TYPED input: "the harbour master / his son" must still stay prose.
   await seed('Buy milk');
-  await pg.waitForTimeout(350);
+  await settle(pg);
   await pg.evaluate(() => document.execCommand('insertText', false, ' @'));
-  await pg.waitForTimeout(450);
+  await settle(pg);
   assert.equal((await open()).builder, false,
     'typing a bare @ mid-text must STILL open nothing — that is #1108, and the fix must not lift it');
   await pg.evaluate(() => document.execCommand('insertText', false, 'd'));
-  await pg.waitForTimeout(450);
+  await settle(pg);
   assert.equal((await open()).builder, true,
     'and typing on must still recover, exactly as before');
   await pg.evaluate(() => closeBuilder(true));
-  await pg.waitForTimeout(250);
+  await settle(pg);
 
   // ── the sibling door, unchanged: the quick bar's @ makes a NEW point, so it always landed at 0.
   await seed('');
-  await pg.waitForTimeout(300);
+  await settle(pg);
   await pg.evaluate(() => document.getElementById('qb-insert').click());
-  await pg.waitForTimeout(800);
+  await settle(pg);
   assert.equal((await open()).builder, true, 'the quick-bar insert door still works');
 
   assert.deepEqual(pageErrors, [], 'no page errors on the touch surface');
@@ -7343,7 +7401,7 @@ test('#1881 a swipe or long-press move on a point not being edited stays out of 
     root.children = ['Alpha', 'Beta', 'Gamma'].map(t => mkNode(t));
     buildIndex(root, null); markDirty(); render(); document.activeElement?.blur();
   });
-  await pg.waitForTimeout(250);
+  await settle(pg);
   const cdp = await touchCtx.newCDPSession(pg);
   const swipe = async (text, dx) => {
     const b = await pg.locator('.node-content', { hasText: text }).boundingBox();
@@ -7352,7 +7410,7 @@ test('#1881 a swipe or long-press move on a point not being edited stays out of 
     await at('touchStart', x);
     for (let i = 1; i <= 9; i++) await at('touchMove', x + dx * i / 9);
     await at('touchEnd', x + dx);
-    await pg.waitForTimeout(300);
+    await settle(pg);
   };
   const state = () => pg.evaluate(() => ({
     shape: root.children.map(n => n.text + (n.children.length ? '[' + n.children.map(k => k.text).join(',') + ']' : '')),
@@ -7372,7 +7430,7 @@ test('#1881 a swipe or long-press move on a point not being edited stays out of 
     const item = [...document.querySelectorAll('#bpop .cmd-item')].find(el => el.textContent.trim() === 'Move down');
     item.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
   });
-  await pg.waitForTimeout(300);
+  await settle(pg);
   assert.deepEqual(await state(), { shape: ['Beta', 'Alpha', 'Gamma'], editing: null, editBar: false },
     'the bullet menu Move down reorders without entering edit');
   assert.deepEqual(pageErrors, [], 'no page errors on the touch surface');
@@ -7489,17 +7547,17 @@ test('#1517 the chip, the tree and the toast agree on where a capture went', { s
 
   // ── THE LIE. Inbox 1 = Beta, then target slot 4, which was never set.
   await seed();
-  await pg.waitForTimeout(250);
+  await settle(pg);
   await pg.evaluate(() => { setInboxSlot(1, root.children[1].id); captureSlot = 1; openCaptureDialog(); });
-  await pg.waitForTimeout(450);
+  await settle(pg);
   assert.equal(await chip(), '1 Beta', 'precondition: the chip names the set slot');
   await pg.evaluate(() => captureTargetSlot(4));
-  await pg.waitForTimeout(350);
+  await settle(pg);
   assert.equal(await chip(), 'top level', 'an unset slot names the top level');
   assert.equal(await live(), 'Inbox 4 is not set. Captures land at the top level.',
     'and says so — the chord used to change the destination in total silence');
   await pg.evaluate(() => { captureDraft = 'groceries'; doCapture(); });
-  await pg.waitForTimeout(500);
+  await settle(pg);
   assert.deepEqual(await tree(), ['Alpha[]', 'Beta[]', 'Gamma[]', 'groceries[]'],
     'the point must land where the chip SAID — not inside Beta');
   assert.match(await toast(), /· top level$/, 'and the toast must not contradict the chip');
@@ -7507,62 +7565,62 @@ test('#1517 the chip, the tree and the toast agree on where a capture went', { s
 
   // ── the same, reached WITHOUT an in-strip switch: the first capture of a session.
   await seed();
-  await pg.waitForTimeout(250);
+  await settle(pg);
   await pg.evaluate(() => { setInboxSlot(1, root.children[1].id); captureTargetSlot(4); openCaptureDialog(4); });
-  await pg.waitForTimeout(450);
+  await settle(pg);
   assert.equal(await chip(), 'top level');
   await pg.evaluate(() => { captureDraft = 'first capture'; doCapture(); });
-  await pg.waitForTimeout(450);
+  await settle(pg);
   assert.deepEqual(await tree(), ['Alpha[]', 'Beta[]', 'Gamma[]', 'first capture[]'],
     'the very first capture of a session must not be mislabelled either');
 
   // ── THE NEGATIVE CASES. Everything self-consistent stayed that way, including the two promises
   // this fix could plausibly have broken: #559 zero-setup, and the empty-slot adoption rule.
   await seed();
-  await pg.waitForTimeout(250);
+  await settle(pg);
   await pg.evaluate(() => { setInboxSlot(1, root.children[1].id); captureSlot = 1; openCaptureDialog(); });
-  await pg.waitForTimeout(450);
+  await settle(pg);
   await pg.evaluate(() => { captureDraft = 'x1'; doCapture(); });
-  await pg.waitForTimeout(450);
+  await settle(pg);
   assert.equal(await chip(), '1 Beta', 'a SET slot targeted in place still works');
   assert.deepEqual(await tree(), ['Alpha[]', 'Beta[x1]', 'Gamma[]'], 'and still lands in its inbox');
   assert.match(await toast(), /· Beta$/);
 
   await seed();
-  await pg.waitForTimeout(250);
+  await settle(pg);
   await pg.evaluate(() => openCaptureDialog());
-  await pg.waitForTimeout(450);
+  await settle(pg);
   await pg.evaluate(() => { captureDraft = 'x2'; doCapture(); });
-  await pg.waitForTimeout(450);
+  await settle(pg);
   assert.equal(await chip(), 'top level', '#559: no inbox at all is a working state');
   assert.deepEqual(await tree(), ['Alpha[]', 'Beta[]', 'Gamma[]', 'x2[]'], 'and the top level is where it lands');
 
   // the unspecified-slot default is what carries zero-setup, which is why the commit does not need
   // a cross-slot fallback of its own
   await seed();
-  await pg.waitForTimeout(250);
+  await settle(pg);
   await pg.evaluate(() => { setInboxSlot(3, root.children[2].id); captureSlot = 1; openCaptureDialog(); });
-  await pg.waitForTimeout(450);
+  await settle(pg);
   assert.equal(await chip(), '3 Gamma', 'opening with no slot still defaults to the first non-empty one');
   await pg.evaluate(() => { captureDraft = 'x3'; doCapture(); });
-  await pg.waitForTimeout(450);
+  await settle(pg);
   assert.deepEqual(await tree(), ['Alpha[]', 'Beta[]', 'Gamma[x3]']);
 
   await seed();
-  await pg.waitForTimeout(250);
+  await settle(pg);
   await pg.evaluate(() => {
     const el = document.querySelectorAll('.node-content')[0];
     const n = nodeById(el.dataset.id); enterEdit(el, n); el.focus(); activeContentId = n.id;
   });
-  await pg.waitForTimeout(250);
+  await settle(pg);
   await pg.evaluate(() => openCaptureDialog(4));
-  await pg.waitForTimeout(450);
+  await settle(pg);
   assert.equal(await chip(), '4 Alpha',
     'the documented rule survives: an empty slot ADOPTS the current point rather than redirecting');
 
   // ── the chipless door is untouched: it has no chip to contradict and names its own destination.
   await seed();
-  await pg.waitForTimeout(250);
+  await settle(pg);
   assert.deepEqual(await pg.evaluate(() => {
     setInboxSlot(2, root.children[2].id); captureSlot = 1;
     appendTextToInbox('from url'); render();
@@ -7590,25 +7648,25 @@ test('#1582 an inbox set past an empty slot keeps its number through Save and Op
     root.inboxes = [];
     buildIndex(root, null); markDirty(); render();
   });
-  await pg.waitForTimeout(300);
+  await settle(pg);
   await pg.evaluate(() => {
     const el = [...document.querySelectorAll('.node-content[data-id]')].find(e => nodeById(e.dataset.id).text === 'Gamma');
     const n = nodeById(el.dataset.id); enterEdit(el, n); el.focus(); activeContentId = n.id;
   });
-  await pg.waitForTimeout(150);
+  await settle(pg);
   await pg.keyboard.press('Control+Alt+Digit3');
-  await pg.waitForTimeout(300);
+  await settle(pg);
   await pg.keyboard.press('Escape');
-  await pg.waitForTimeout(200);
+  await settle(pg);
   const slots = () => pg.evaluate(() => (root.inboxes || []).map(id => (id ? nodeById(id)?.text ?? '(gone)' : null)));
   assert.deepEqual(await slots(), [null, null, 'Gamma'], 'precondition: the chord set inbox 3 and left 1 and 2 empty');
 
   await pg.keyboard.press('Control+s');
-  await pg.waitForTimeout(600);
+  await settle(pg);
   assert.match(await pg.evaluate(() => window.__disk || ''), /<_inboxes>\[null,null,&quot;[^&]+&quot;\]<\/_inboxes>/,
     'the file keeps the empty slots');
   await pg.keyboard.press('Control+o');
-  await pg.waitForTimeout(800);
+  await settle(pg);
   assert.equal(await pg.evaluate(() => fileName), 'inboxes.opml', 'the document was reopened from the file');
   assert.deepEqual(await slots(), [null, null, 'Gamma'], 'and inbox 3 is still inbox 3 after the reopen');
 
@@ -7618,18 +7676,18 @@ test('#1582 an inbox set past an empty slot keeps its number through Save and Op
   const chip = () => pg.evaluate(() => document.querySelector('.cap-dest-name-btn')?.textContent.trim() ?? null);
   await idle();
   await pg.keyboard.press('Control+Shift+Digit3');
-  await pg.waitForTimeout(500);
+  await settle(pg);
   assert.equal(await chip(), '3 Gamma', 'the chord for inbox 3 names Gamma');
   await pg.keyboard.type('milk', { delay: 5 });
   await pg.keyboard.press('Enter');
-  await pg.waitForTimeout(400);
+  await settle(pg);
   assert.deepEqual(await pg.evaluate(() => root.children.map(c => c.text + '[' + c.children.map(k => k.text).join(',') + ']')),
     ['Alpha[]', 'Beta[]', 'Gamma[milk]'], 'and a capture through it lands in Gamma');
   await pg.keyboard.press('Escape');
-  await pg.waitForTimeout(300);
+  await settle(pg);
   await idle();
   await pg.keyboard.press('Control+Shift+Digit1');
-  await pg.waitForTimeout(500);
+  await settle(pg);
   assert.equal(await chip(), 'top level', 'the chord for inbox 1 still has no inbox, as before the save');
   assert.deepEqual(pageErrors, []);
   await pg.close();
@@ -7750,22 +7808,20 @@ test('#1518 the footnote panel sits ON the touch quick bar, not under it', { ski
     pg.on('pageerror', e => errs.push(String(e).split('\n')[0]));
     await pg.goto(APP);
     await pg.waitForSelector('#outline', { timeout: 10000 });
-    await pg.waitForTimeout(800);
-    await pg.keyboard.press('Escape');
-    await pg.waitForTimeout(300);
+    await dismissWelcomeByKey(pg);
     await pg.evaluate(() => {
       nodeMap.clear(); parentMap.clear(); nodeMap.set(root.id, root);
       const n = mkNode('A claim worth citing[^src1]'); n.type = 'ul';
       root.children = [n]; nodeMap.set(n.id, n); parentMap.set(n.id, root);
       buildIndex(root, null); markDirty(); render();
     });
-    await pg.waitForTimeout(400);
+    await settle(pg);
     await pg.evaluate(() => {
       const m = document.querySelector('.fn-ref');
       m.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
       m.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     });
-    await pg.waitForTimeout(500);
+    await settle(pg);
 
     const g = await pg.evaluate(() => {
       const r = (id) => { const e = document.getElementById(id); const b = e.getBoundingClientRect();
@@ -7797,7 +7853,7 @@ test('#1518 the footnote panel sits ON the touch quick bar, not under it', { ski
       const p = document.getElementById('fn-panel');
       return { inline: p.style.bottom, bottom: p.getBoundingClientRect().bottom };
     });
-    await pg.waitForTimeout(200);
+    await settle(pg);
     assert.equal(lifted.inline, (vp.height - 544) + 'px',
       `${at}: with the keyboard up the panel clears the KEYBOARD, and does not also add the hidden bar`);
     assert.ok(Math.abs(lifted.bottom - 544) < 1,
@@ -7815,13 +7871,13 @@ test('#1518 the footnote panel sits ON the touch quick bar, not under it', { ski
     root.children[0].type = 'ul';
     buildIndex(root); markDirty(); render();
   });
-  await pg.waitForTimeout(300);
+  await settle(pg);
   await pg.evaluate(() => {
     const m = document.querySelector('.fn-ref');
     m.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
     m.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
   });
-  await pg.waitForTimeout(400);
+  await settle(pg);
   const desk = await pg.evaluate(() => {
     const p = document.getElementById('fn-panel');
     return { on: p.classList.contains('on'), inline: p.style.bottom, qb: document.getElementById('quick-bar').classList.contains('on') };
@@ -7839,9 +7895,7 @@ test('#1553 backlinks and variables panels stay above the visual viewport keyboa
   pg.on('pageerror', e => errs.push(String(e).split('\n')[0]));
   await pg.goto(APP);
   await pg.waitForSelector('#outline', { timeout: 10000 });
-  await pg.waitForTimeout(800);
-  await pg.keyboard.press('Escape');
-  await pg.waitForTimeout(300);
+  await dismissWelcomeByKey(pg);
   await pg.evaluate(() => {
     nodeMap.clear(); parentMap.clear(); nodeMap.set(root.id, root);
     const target = mkNode('Claim [^fnA]');
@@ -7853,14 +7907,14 @@ test('#1553 backlinks and variables panels stay above the visual viewport keyboa
     Object.defineProperty(window.visualViewport, 'height', { configurable: true, get() { return 544; } });
     window.visualViewport.dispatchEvent(new Event('resize'));
   });
-  await pg.waitForTimeout(300);
+  await settle(pg);
 
   const floor = () => pg.evaluate(() => window.visualViewport.offsetTop + window.visualViewport.height);
   const box = (selector) => pg.locator(selector).boundingBox();
   const targetId = await pg.evaluate(() => root.children[0].id);
 
   await pg.evaluate((id) => openVarPanel(), targetId);
-  await pg.waitForTimeout(250);
+  await settle(pg);
   let floorY = await floor();
   let vars = await box('#var-panel');
   assert.ok(vars, 'the Variables panel opened');
@@ -7869,7 +7923,7 @@ test('#1553 backlinks and variables panels stay above the visual viewport keyboa
   await pg.evaluate(() => closeVarPanel());
 
   await pg.evaluate((id) => { showFnPanel(id); showBlPanel(id); }, targetId);
-  await pg.waitForTimeout(300);
+  await settle(pg);
   floorY = await floor();
   const fn = await box('#fn-panel');
   const bl = await box('#bl-panel');
@@ -7922,19 +7976,19 @@ test('#1519 undo reaches the document from inside a strip, and the text chords s
   // ── EVERY strip: a committed entry must be undoable without leaving the strip.
   for (const s of STRIPS) {
     await seed();
-    await pg.waitForTimeout(250);
+    await settle(pg);
     await pg.evaluate((o) => window[o](), s.open);
-    await pg.waitForTimeout(400);
+    await settle(pg);
     assert.equal(await pg.evaluate(() => document.activeElement.id), s.input,
       `${s.name}: precondition — the strip took the caret`);
     await pg.keyboard.type('wrong list entirely');
     await pg.keyboard.press('Enter');
-    await pg.waitForTimeout(450);
+    await settle(pg);
     const committed = await st();
     assert.ok(committed.undo >= 1, `${s.name}: precondition — the commit is on the undo stack`);
 
     await pg.keyboard.press('Control+z');
-    await pg.waitForTimeout(300);
+    await settle(pg);
     const undone = await st();
     assert.equal(undone.undo, committed.undo - 1,
       `${s.name}: Ctrl+Z must reach the DOCUMENT stack, not vanish into the strip`);
@@ -7943,27 +7997,27 @@ test('#1519 undo reaches the document from inside a strip, and the text chords s
     assert.equal(undone.ae, s.input, `${s.name}: and keeps the caret`);
 
     await pg.keyboard.press('Control+Shift+z');
-    await pg.waitForTimeout(300);
+    await settle(pg);
     assert.equal((await st()).undo, committed.undo, `${s.name}: Ctrl+Shift+Z redoes`);
     await pg.keyboard.press('Control+z');
-    await pg.waitForTimeout(300);
+    await settle(pg);
     await pg.keyboard.press('Control+y');
-    await pg.waitForTimeout(300);
+    await settle(pg);
     assert.equal((await st()).undo, committed.undo, `${s.name}: and Ctrl+Y is the other redo spelling`);
   }
 
   // ── MID-DRAFT the box keeps its own undo. This is the behaviour a blanket forward destroys:
   // Ctrl+Z would undo a POINT while the user meant "take back what I just typed".
   await seed();
-  await pg.waitForTimeout(250);
+  await settle(pg);
   await pg.evaluate(() => openCaptureDialog());
-  await pg.waitForTimeout(400);
+  await settle(pg);
   await pg.keyboard.type('half a thought');
-  await pg.waitForTimeout(250);
+  await settle(pg);
   const drafted = await st();
   assert.equal(drafted.val, 'half a thought');
   await pg.keyboard.press('Control+z');
-  await pg.waitForTimeout(300);
+  await settle(pg);
   const afterDraftUndo = await st();
   assert.equal(afterDraftUndo.val, '', 'mid-draft Ctrl+Z is native TEXT undo');
   assert.equal(afterDraftUndo.n, drafted.n, 'and it must not touch the document');
@@ -7971,12 +8025,12 @@ test('#1519 undo reaches the document from inside a strip, and the text chords s
 
   // ── SYMPTOM B: the strip's own toggle closes it from inside, as §3 says it does.
   await seed();
-  await pg.waitForTimeout(250);
+  await settle(pg);
   await pg.evaluate(() => openCaptureDialog());
-  await pg.waitForTimeout(400);
+  await settle(pg);
   assert.deepEqual((await st()).open, ['capture'], 'precondition: the chord opened it');
   await pg.keyboard.press('Control+Shift+i');
-  await pg.waitForTimeout(400);
+  await settle(pg);
   const toggled = await st();
   assert.deepEqual(toggled.open, [], 'the same chord must close it from inside');
   assert.notEqual(toggled.ae, 'cap-input', 'and focus leaves the strip');
@@ -7996,16 +8050,16 @@ test('#1519 undo reaches the document from inside a strip, and the text chords s
     ['Control+v', async () => assert.equal((await st()).n, 3, 'Ctrl+V must not paste POINTS into the outline')],
   ]) {
     await seed(true);                       // points selected: the state that arms Ctrl+C / Ctrl+X
-    await pg.waitForTimeout(250);
+    await settle(pg);
     // the point clipboard is loaded ONLY for the paste case — it is Ctrl+V's precondition, and
     // pre-loading it for Ctrl+C would make "did it copy points" unmeasurable.
     await pg.evaluate((v) => { if (v) nodeClipboard = [mkNode('PASTED POINT')]; openCaptureDialog(); }, chord === 'Control+v');
-    await pg.waitForTimeout(400);
+    await settle(pg);
     await pg.keyboard.type('draft text');
-    await pg.waitForTimeout(200);
-    if (chord !== 'Control+a') { await pg.keyboard.press('Control+a'); await pg.waitForTimeout(150); }
+    await settle(pg);
+    if (chord !== 'Control+a') { await pg.keyboard.press('Control+a'); await settle(pg); }
     await pg.keyboard.press(chord);
-    await pg.waitForTimeout(350);
+    await settle(pg);
     await check();
   }
   await pg.close();
@@ -8034,9 +8088,7 @@ test('#1520 every command name and description renders inside the builder nav', 
     pg.on('pageerror', e => errs.push(String(e).split('\n')[0]));
     await pg.goto(APP);
     await pg.waitForSelector('#outline', { timeout: 10000 });
-    await pg.waitForTimeout(800);
-    await pg.keyboard.press('Escape');
-    await pg.waitForTimeout(300);
+    await dismissWelcomeByKey(pg);
 
     for (const sigil of ['@', '/']) {
       await pg.evaluate(() => {
@@ -8048,9 +8100,9 @@ test('#1520 every command name and description renders inside the builder nav', 
         const el = document.querySelector('.node-content');
         enterEdit(el, n); el.focus(); activeContentId = n.id;
       });
-      await pg.waitForTimeout(300);
+      await settle(pg);
       await pg.evaluate((sg) => document.execCommand('insertText', false, sg), sigil);
-      await pg.waitForTimeout(700);
+      await settle(pg);
 
       const g = await pg.evaluate(() => {
         const nav = document.querySelector('.builder-nav');
@@ -8122,11 +8174,11 @@ test('#1521 every verbosity door keeps the caret, and the next keystroke lands',
   ];
   for (const [name, act] of DOORS) {
     const id = await seed();
-    await pg.waitForTimeout(250);
+    await settle(pg);
     const before = await st();
     assert.equal(before.caret, 8, `${name}: precondition — the caret is at offset 8`);
     await act();
-    await pg.waitForTimeout(450);
+    await settle(pg);
     const after = await st();
     assert.notEqual(after.ae, 'BODY', `${name}: the dial must not drop the caret to <body>`);
     assert.equal(after.id, id, `${name}: the same point is still being edited`);
@@ -8134,7 +8186,7 @@ test('#1521 every verbosity door keeps the caret, and the next keystroke lands',
     assert.notEqual(after.tier, before.tier, `${name}: and the tier actually changed`);
     // the half a user feels: the next keystroke has to land
     await pg.keyboard.type(' XYZ');
-    await pg.waitForTimeout(300);
+    await settle(pg);
     assert.equal((await st()).text, 'Buy milk XYZ and bread',
       `${name}: typing after the dial must reach the point, not vanish`);
   }
@@ -8146,12 +8198,12 @@ test('#1521 every verbosity door keeps the caret, and the next keystroke lands',
     ['Ctrl+Shift+X', 'Control+Shift+X', '- [ ] Buy milk XYZ and bread'],
   ]) {
     await seed();
-    await pg.waitForTimeout(250);
+    await settle(pg);
     await pg.keyboard.press(key);
-    await pg.waitForTimeout(400);
+    await settle(pg);
     assert.notEqual((await st()).ae, 'BODY', `${name}: keeps the caret, as it always did`);
     await pg.keyboard.type(' XYZ');
-    await pg.waitForTimeout(300);
+    await settle(pg);
     assert.equal((await st()).text, expect, `${name}: and typing lands`);
   }
 
@@ -8164,9 +8216,9 @@ test('#1521 every verbosity door keeps the caret, and the next keystroke lands',
     buildIndex(root, null); markDirty(); render();
     document.activeElement.blur(); activeContentId = null;
   });
-  await pg.waitForTimeout(300);
+  await settle(pg);
   await pg.evaluate(() => toggleVerbosity(1));
-  await pg.waitForTimeout(400);
+  await settle(pg);
   assert.equal(await pg.evaluate(() => activeContentId), null,
     'with nothing being edited the dial must not pull the caret into a point');
   await pg.close();
@@ -8199,13 +8251,13 @@ test('#1522 a document swap leaves the arrows working, not scrolling', { skip: s
 
   // ── THE CAUSE: a swap taken while a cursor and a selection are live.
   await seed();
-  await pg.waitForTimeout(300);
+  await settle(pg);
   await pg.evaluate(() => {
     moveRowCursor(root.children[2].id, { silent: true });
     root.children.forEach(x => selectedIds.add(x.id));   // and a live multi-selection
     updateSelVisuals();
   });
-  await pg.waitForTimeout(250);
+  await settle(pg);
   const before = await st();
   assert.equal(before.inFlat, true, 'precondition: the cursor is on a real row');
   assert.equal(before.sel, 3, 'precondition: three points are selected');
@@ -8214,7 +8266,7 @@ test('#1522 a document swap leaves the arrows working, not scrolling', { skip: s
     const r = mkRoot(); const n = mkNode('Fresh'); n.type = 'ul'; r.children = [n];
     adoptDoc(r, { fileName: 'x.opml' });
   });
-  await pg.waitForTimeout(450);
+  await settle(pg);
   const swapped = await st();
   assert.equal(swapped.selFocusId, null, 'the swap must drop the row cursor of the outgoing document');
   assert.equal(swapped.selAnchorId, null, 'and its anchor');
@@ -8223,7 +8275,7 @@ test('#1522 a document swap leaves the arrows working, not scrolling', { skip: s
 
   // the arrows work, and the PAGE DOES NOT SCROLL
   await pg.keyboard.press('ArrowDown');
-  await pg.waitForTimeout(300);
+  await settle(pg);
   const moved = await st();
   assert.equal(moved.inFlat, true, 'ArrowDown must put the cursor on a real row of the NEW document');
   assert.equal(moved.cursors, 1, 'painted');
@@ -8233,18 +8285,18 @@ test('#1522 a document swap leaves the arrows working, not scrolling', { skip: s
   // ── THE DEFENCE, on a path that is NOT adoptDoc: undo replaces root too, and does not clear the
   // selection either. A cursor left on a point that undo removed must still yield a working arrow.
   await seed();
-  await pg.waitForTimeout(300);
+  await settle(pg);
   await pg.evaluate(() => {
     moveRowCursor(root.children[2].id, { silent: true });
     // drop the point the cursor is on, without touching selFocusId
     root.children = root.children.slice(0, 2);
     buildIndex(root, null); markDirty(); render();
   });
-  await pg.waitForTimeout(300);
+  await settle(pg);
   const stale = await st();
   assert.equal(stale.inFlat, false, 'precondition: the cursor names a point that is no longer on screen');
   await pg.keyboard.press('ArrowDown');
-  await pg.waitForTimeout(300);
+  await settle(pg);
   const rescued = await st();
   assert.equal(rescued.inFlat, true, 'a stale cursor from ANY path must still yield a working arrow');
   assert.equal(rescued.scrollY, 0, 'without scrolling the page');
@@ -8252,31 +8304,31 @@ test('#1522 a document swap leaves the arrows working, not scrolling', { skip: s
   // ── ENTRY LANDS ON THE NEAR END, both directions. The old fallback started at row 0 and STEPPED,
   // so ArrowDown skipped the first row and ArrowUp fell off the front and scrolled.
   await seed();
-  await pg.waitForTimeout(300);
+  await settle(pg);
   await pg.keyboard.press('ArrowDown');
-  await pg.waitForTimeout(300);
+  await settle(pg);
   assert.match((await st()).live, /Alpha, 1 of 3/, 'ArrowDown with no cursor enters at the FIRST row');
   await seed();
-  await pg.waitForTimeout(300);
+  await settle(pg);
   await pg.keyboard.press('ArrowUp');
-  await pg.waitForTimeout(300);
+  await settle(pg);
   assert.match((await st()).live, /Gamma, 3 of 3/, 'and ArrowUp at the last');
 
   // ── THE NEGATIVE CASE: a live cursor still steps, Shift+Arrow still ranges, Enter still re-enters.
   await seed();
-  await pg.waitForTimeout(300);
+  await settle(pg);
   await pg.evaluate(() => moveRowCursor(root.children[0].id, { silent: true }));
-  await pg.waitForTimeout(200);
+  await settle(pg);
   await pg.keyboard.press('ArrowDown');
-  await pg.waitForTimeout(250);
+  await settle(pg);
   assert.match((await st()).live, /Beta, 2 of 3/, 'an ordinary step is unchanged');
   await pg.keyboard.press('Shift+ArrowDown');
-  await pg.waitForTimeout(250);
+  await settle(pg);
   assert.equal((await st()).sel, 2, 'Shift+Arrow still extends a range');
   await pg.evaluate(() => { selectedIds.clear(); updateSelVisuals(); moveRowCursor(root.children[0].id, { silent: true }); });
-  await pg.waitForTimeout(200);
+  await settle(pg);
   await pg.keyboard.press('Enter');
-  await pg.waitForTimeout(350);
+  await settle(pg);
   assert.ok(await pg.evaluate(() => activeContentId != null),
     'and Enter is still the way back into the point');
   await pg.close();
@@ -8322,9 +8374,7 @@ test('#1523 every dialog footer button stays inside the card and stays tappable 
     pg.on('pageerror', e => errs.push(String(e).split('\n')[0]));
     await pg.goto(APP);
     await pg.waitForSelector('#outline', { timeout: 10000 });
-    await pg.waitForTimeout(800);
-    await pg.keyboard.press('Escape');          // dismiss the first-run welcome
-    await pg.waitForTimeout(300);
+    await dismissWelcomeByKey(pg);
 
     // The leak that made every measurement below worse: openStarterGallery sets `welcome` on the
     // SHARED #io-card, and closeIo used to remove `guide-open` but not `welcome`. The class then
@@ -8368,7 +8418,7 @@ test('#1523 every dialog footer button stays inside the card and stays tappable 
         assert.equal(g.rows, 1, `${width} ${name}: a two-button footer must still be one row, not stacked`);
       }
       await pg.evaluate(() => closeIo());
-      await pg.waitForTimeout(120);
+      await settle(pg);
     }
     assert.deepEqual(errs, [], `${width}: no page errors while driving the dialog footers`);
     await pg.close();
@@ -8404,13 +8454,13 @@ test('#1559 the layout sweep still measures: seed, freeze, and a live reach walk
   pg.on('pageerror', e => errs.push(String(e).split('\n')[0]));
   await pg.goto(APP);
   await pg.waitForSelector('#outline', { timeout: 10000 });
-  await pg.waitForTimeout(700);
+  await settle(pg);
 
   // Before the seed, the chooser really is up -- otherwise the assertion after it proves nothing.
   assert.equal(await pg.evaluate(() => document.getElementById('io-back').classList.contains('on')), true,
     'the first-run chooser should be open before the seed; if it is not, the next assertion is vacuous');
   await pg.evaluate(SEED);
-  await pg.waitForTimeout(400);
+  await settle(pg);
   assert.equal(await pg.evaluate(() => document.getElementById('io-back').classList.contains('on')), false,
     'SEED must clear the modal backdrop, or every control reads unreachable (the rot this gate exists for)');
   assert.equal(await pg.evaluate(() => document.querySelector('#save-status .ss-text').textContent),
@@ -8469,9 +8519,9 @@ test('#1560 every toolbar control is reachable at every width, and the level doo
     pg.on('pageerror', e => errs.push(String(e).split('\n')[0]));
     await pg.goto(APP);
     await pg.waitForSelector('#outline', { timeout: 10000 });
-    await pg.waitForTimeout(700);
+    await settle(pg);
     await pg.evaluate(SEED);            // also freezes the save chip, so this does not race autosave
-    await pg.waitForTimeout(350);
+    await settle(pg);
 
     const g = await pg.evaluate(async () => {
       // These buttons are MEANT to be reached by swiping, so each one is revealed in turn and then
@@ -8523,14 +8573,14 @@ test('#1560 the File-menu level control is tappable and actually changes the lev
   const pg = await ctx.newPage();
   await pg.goto(APP);
   await pg.waitForSelector('#outline', { timeout: 10000 });
-  await pg.waitForTimeout(700);
+  await settle(pg);
   await pg.evaluate(SEED);
   await pg.evaluate(() => {
     const par = root.children[0], kid = mkNode('Nested child'); kid.type = 'ul';
     par.children = [kid]; nodeMap.set(kid.id, kid); parentMap.set(kid.id, par);
     markDirty(); render();
   });
-  await pg.waitForTimeout(300);
+  await settle(pg);
 
   const r = await pg.evaluate(async () => {
     const before = document.querySelectorAll('.node-content').length;
@@ -8595,7 +8645,7 @@ test('#1557 scrolling an edited row out of the window and back does not commit t
     const orig = window.exitEdit;
     window.exitEdit = function (...a) { window.__exits++; return orig.apply(this, a); };
   });
-  await pg.waitForTimeout(400);
+  await settle(pg);
 
   const before = await pg.evaluate(async () => {
     const t = root.children[5];
@@ -8615,10 +8665,10 @@ test('#1557 scrolling an edited row out of the window and back does not commit t
   assert.equal(before.exits, 0, 'nothing has committed yet');
 
   await pg.evaluate(() => window.scrollTo(0, window.innerHeight * 1.5));
-  await pg.waitForTimeout(500);
+  await settle(pg);
   const away = await pg.evaluate(() => ({ winStart, parked: _vlParkedIdx }));
   await pg.evaluate(() => window.scrollTo(0, 0));
-  await pg.waitForTimeout(600);
+  await settle(pg);
 
   const back = await pg.evaluate((id) => {
     const el = document.querySelector(`.node-content[data-id="${id}"]`);
@@ -8641,7 +8691,7 @@ test('#1557 scrolling an edited row out of the window and back does not commit t
   // Inverse vacuity: `exits === 0` is also what a dead counter reports. Force a real commit and
   // watch it move, so the zero above means "did not happen" rather than "was never watched".
   await pg.evaluate((id) => document.querySelector(`.node-content[data-id="${id}"]`)?.blur(), before.id);
-  await pg.waitForTimeout(400);
+  await settle(pg);
   assert.ok(await pg.evaluate(() => window.__exits) >= 1,
     'the exitEdit counter must be live — a deliberate blur has to move it, or the zero above proved nothing');
   await pg.close();
@@ -8655,7 +8705,7 @@ test('#1557 scrolling an edited row out of the window and back does not commit t
 // with a Backspace must save what the same screen reached by typing alone saves.
 test('#1612 every editor cleared with the keyboard saves "", and a newline the reader typed is kept', { skip: skip() }, async () => {
   const pg = await fresh();
-  const W = (ms = 150) => pg.waitForTimeout(ms);
+  const W = () => settle(pg);   // #1895: was a fixed sleep of the given ms
   const keys = async (...ks) => {
     for (const k of ks) { if (k.startsWith('T:')) await pg.keyboard.type(k.slice(2), { delay: 10 }); else await pg.keyboard.press(k); }
     await W(100);
@@ -8765,7 +8815,7 @@ test('a custom calendar moves the chronicle and the due dates, never the journal
     root.gamelog = { targetId: root.children[1].id, calendarId: 'vale' };
     buildIndex(root); markDirty(); render();
   });
-  await pg.waitForTimeout(300);
+  await settle(pg);
 
   const r = await pg.evaluate(() => {
     const first = n => (n.text || '').split('\n', 1)[0].trim();
@@ -8809,7 +8859,7 @@ test('a pill frozen before its rule existed says so, and one click heals it', { 
     for (const n of root.children) { nodeMap.set(n.id, n); parentMap.set(n.id, root); }
     promoteLoadedShorthand(root); buildIndex(root, null); markDirty(); render();
   });
-  await pg.waitForTimeout(400);
+  await settle(pg);
 
   const read = () => pg.evaluate(() => [...document.querySelectorAll('.node-content [class*="-roll"], .node-content .var-pill')]
     .map(e => ({ txt: e.textContent, marked: /gr-stale|var-stale/.test(e.className), tip: e.getAttribute('title') || '' })));
@@ -8836,7 +8886,7 @@ test('a pill frozen before its rule existed says so, and one click heals it', { 
     const el = [...document.querySelectorAll('.node-content .gr-roll')].find(e => e.textContent.startsWith('tavern'));
     for (const t of ['mousedown', 'mouseup', 'click']) el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window }));
   });
-  await pg.waitForTimeout(400);
+  await settle(pg);
   const after = (await read()).find(p => p.txt.startsWith('tavern'));
   assert.doesNotMatch(after.txt, /\{adjective\?\}/, 'the click must actually re-generate: ' + after.txt);
   assert.equal(after.marked, false, 'and the mark clears with it');
@@ -8857,7 +8907,7 @@ test('#1552 the guide nav answers Home/End, and ArrowLeft returns from the readi
   { skip: skip() }, async () => {
   const pg = await fresh();
   await pg.click('#sc-toggle');
-  await pg.waitForTimeout(400);
+  await settle(pg);
 
   const at = () => pg.evaluate(() => {
     const a = document.activeElement;
@@ -8868,12 +8918,12 @@ test('#1552 the guide nav answers Home/End, and ArrowLeft returns from the readi
   assert.ok(navBtns > 40, `the guide nav should hold every topic (got ${navBtns}) — did the panel not open?`);
 
   await pg.keyboard.press('Tab');            // search box -> first nav button
-  await pg.waitForTimeout(150);
+  await settle(pg);
   const first = await at();
   assert.match(first.cls, /guide-nav-btn/, 'Tab from the search box must land in the nav');
 
   await pg.keyboard.press('End');
-  await pg.waitForTimeout(200);
+  await settle(pg);
   const last = await at();
   assert.match(last.cls, /guide-nav-btn/, 'End must keep focus in the nav');
   assert.notEqual(last.text, first.text, 'End must MOVE focus, not sit still (the defect this pins)');
@@ -8884,20 +8934,20 @@ test('#1552 the guide nav answers Home/End, and ArrowLeft returns from the readi
   assert.equal(last.text, lastLabel, 'End must land on the LAST topic, and clamp there');
 
   await pg.keyboard.press('End');            // clamps, never wraps (§3)
-  await pg.waitForTimeout(150);
+  await settle(pg);
   assert.equal((await at()).text, lastLabel, 'End again must clamp on the last topic, not wrap');
 
   await pg.keyboard.press('Home');
-  await pg.waitForTimeout(200);
+  await settle(pg);
   assert.equal((await at()).text, first.text, 'Home must return to the first topic');
 
   // ArrowRight into the pane, ArrowLeft back out — the round trip that used to be one-way.
   await pg.keyboard.press('ArrowRight');
-  await pg.waitForTimeout(200);
+  await settle(pg);
   const pane = await at();
   assert.match(pane.cls, /guide-pane/, 'ArrowRight must move focus into the reading pane');
   await pg.keyboard.press('ArrowLeft');
-  await pg.waitForTimeout(200);
+  await settle(pg);
   const back = await at();
   assert.match(back.cls, /guide-nav-btn/, 'ArrowLeft must bring focus back to the nav, not strand it on the pane');
 
@@ -8929,9 +8979,9 @@ test('#1571 every pasted line becomes a live pill, not just the last one', { ski
     dt.setData('text/plain', 'Session log\nDamage {2d6}\nCost {= 3 * 40}\nColour {red | blue}\nLast line {2d6}');
     el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
   });
-  await pg.waitForTimeout(600);
+  await settle(pg);
   await pg.keyboard.press('Escape');
-  await pg.waitForTimeout(600);
+  await settle(pg);
 
   const r = await pg.evaluate(() => ({
     texts: root.children.map(n => n.text),
@@ -8968,9 +9018,9 @@ test('#1571 undo then redo keeps the pill record, on every prunable sidecar', { 
   for (const [kind, line] of KINDS) {
     await blankWithCaret(pg);
     await pg.keyboard.type(line, { delay: 5 });
-    await pg.waitForTimeout(300);
+    await settle(pg);
     await pg.keyboard.press('Escape');
-    await pg.waitForTimeout(350);
+    await settle(pg);
     const before = await pg.evaluate(() => ({
       screen: document.querySelector('.node-content').innerText.replace(/\s+/g, ' ').trim(),
       text: root.children[0].text,
@@ -8979,14 +9029,14 @@ test('#1571 undo then redo keeps the pill record, on every prunable sidecar', { 
     if (before.text.includes('{')) { vacuous.push(kind); continue; }
 
     await pg.keyboard.press('Control+z');
-    await pg.waitForTimeout(350);
+    await settle(pg);
     await pg.keyboard.press('Control+Shift+z');
-    await pg.waitForTimeout(400);
+    await settle(pg);
     // applyEntry ends in focusNode, so the point is back in EDIT mode, where artifacts legitimately
     // unfold to `{…}`. Reading the screen there compares an unfolded buffer against a folded render
     // and reports a loss that is not one.
     await pg.keyboard.press('Escape');
-    await pg.waitForTimeout(350);
+    await settle(pg);
 
     const after = await pg.evaluate(() => ({
       screen: document.querySelector('.node-content').innerText.replace(/\s+/g, ' ').trim(),
@@ -9023,9 +9073,9 @@ test('#1571 a left-fixed contest agrees with the number it feeds math', { skip: 
   for (const [roll, label, margin] of CASES) {
     await blankWithCaret(pg);
     await pg.keyboard.type(`Duel {L := 7 vs ${roll}} m {= L} w {= L > 0}`, { delay: 3 });
-    await pg.waitForTimeout(300);
+    await settle(pg);
     await pg.keyboard.press('Escape');
-    await pg.waitForTimeout(360);
+    await settle(pg);
     const r = await pg.evaluate(() => {
       const rec = root.children[0].vars.find(v => v.versus);
       return { pill: document.querySelector('.var-versus').innerText.replace(/\s+/g, ' ').trim(),
@@ -9060,9 +9110,9 @@ test('G7 a contest against your own number reads from your side', { skip: skip()
   for (const [src, label, margin] of CASES) {
     await blankWithCaret(pg);
     await pg.keyboard.type(`Track {prog := 6} then {p := ${src}} m {= p}`, { delay: 3 });
-    await pg.waitForTimeout(300);
+    await settle(pg);
     await pg.keyboard.press('Escape');
-    await pg.waitForTimeout(360);
+    await settle(pg);
     const r = await pg.evaluate(() => {
       const el = document.querySelector('.var-versus');
       return { pill: el ? el.querySelector('.vs-margin').innerText.trim() : null, tip: el && el.title,
@@ -9083,9 +9133,9 @@ test('G3 a printed range table pasted into the Roll table dialog rolls with the 
   // a gap first (the preview names the line and the dialog will not submit), then the fixed table.
   const pg = await fresh();
   await blankWithCaret(pg);
-  await pg.keyboard.type('@loot', { delay: 14 }); await pg.waitForTimeout(650);
+  await pg.keyboard.type('@loot', { delay: 14 }); await settle(pg);
   await pg.evaluate(() => document.querySelector('#io-card .builder-insert-btn')?.click());
-  await pg.waitForTimeout(700);
+  await settle(pg);
   const title = await pg.evaluate(() => document.querySelector('#io-card')?.innerText || '');
   assert.match(title, /New roll table/, 'the @ menu opened the Roll table dialog');
   await pg.evaluate(() => document.querySelector('#io-card textarea').focus());
@@ -9095,7 +9145,7 @@ test('G3 a printed range table pasted into the Roll table dialog rolls with the 
     disabled: document.querySelector('#io-card .io-btn.primary')?.disabled,
   }));
   await pg.keyboard.type('Encounters\n01-14 Goblins\n16-30 Wolves\n31-95 Nothing\n96-00 Dragon', { delay: 3 });
-  await pg.waitForTimeout(300);
+  await settle(pg);
   let s = await state();
   assert.match(s.bad || '', /^Nothing covers 15: line 2 \(“01-14 Goblins”\) ends at 14 and line 3/, 'the gap is named, by line');
   assert.equal(s.disabled, true, 'and a table with a gap cannot be made');
@@ -9103,13 +9153,13 @@ test('G3 a printed range table pasted into the Roll table dialog rolls with the 
   await pg.keyboard.press('Control+Home'); await pg.keyboard.press('ArrowDown');
   await pg.keyboard.press('End'); for (let i = 0; i < 'Goblins'.length + 1; i++) await pg.keyboard.press('ArrowLeft');
   await pg.keyboard.press('Backspace'); await pg.keyboard.type('5', { delay: 3 });
-  await pg.waitForTimeout(300);
+  await settle(pg);
   s = await state();
   assert.equal(s.bad, null, `the fixed table reads: ${s.bad}`);
   assert.match(s.note || '', /^A d100 table named encounters/, 'the preview names the die it found');
   assert.equal(s.disabled, false);
   await pg.keyboard.press('Control+Enter');
-  await pg.waitForTimeout(500);
+  await settle(pg);
   const r = await pg.evaluate(() => {
     const n = root.children[0], g = (n.grammar || [])[0];
     return { def: g && g.def, shown: [...document.querySelectorAll('.gr-roll .gr-result')].map(e => e.textContent), dialog: !!document.querySelector('#io-card') && document.querySelector('#io-card').offsetParent !== null };
@@ -9129,9 +9179,9 @@ test('#1571 freezing or exporting a contest keeps it, instead of writing a quest
   const pg = await fresh();
   await blankWithCaret(pg);
   await pg.keyboard.type('Duel {2d6 vs 2d6} and {hit := 2d6 vs 2d6}', { delay: 4 });
-  await pg.waitForTimeout(400);
+  await settle(pg);
   await pg.keyboard.press('Escape');
-  await pg.waitForTimeout(500);
+  await settle(pg);
 
   const r = await pg.evaluate(() => ({
     screen: document.querySelector('.node-content').innerText.replace(/\s+/g, ' ').trim(),
@@ -9174,9 +9224,9 @@ test('#1572 the document-tab chords actually reach their handler', { skip: skip(
     'cycleDocTab must be reachable as a global for this spy to mean anything');
   await pg.evaluate(() => { window.__calls = []; window.cycleDocTab = (dir) => window.__calls.push(dir); });
   await pg.keyboard.press('Control+Shift+BracketRight');
-  await pg.waitForTimeout(150);
+  await settle(pg);
   await pg.keyboard.press('Control+Shift+BracketLeft');
-  await pg.waitForTimeout(150);
+  await settle(pg);
   assert.deepEqual(await pg.evaluate(() => window.__calls), [1, -1],
     'Ctrl/Cmd+Shift+] must cycle forward and Ctrl/Cmd+Shift+[ back');
   assert.deepEqual(pageErrors, []);
@@ -9188,9 +9238,9 @@ test('#1572 a to-do checkbox announces which to-do it ticks', { skip: skip() }, 
   const pg = await fresh();
   await blankWithCaret(pg);
   await pg.keyboard.type('- [ ] Buy milk', { delay: 5 });
-  await pg.waitForTimeout(250);
+  await settle(pg);
   await pg.keyboard.press('Escape');
-  await pg.waitForTimeout(400);
+  await settle(pg);
   const checkbox = pg.getByRole('checkbox', { name: 'Buy milk', exact: true });
   assert.equal(await checkbox.count(), 1, 'the checkbox is exposed by role with the to-do text as its accessible name');
   assert.deepEqual(pageErrors, []);
@@ -9217,21 +9267,21 @@ test('#1616 Enter and Tab while editing stamp the point and keep structural and 
         root.children = [mkNode('Anchor'), mkNode('')];
         buildIndex(root); markDirty(); render();
       });
-      await pg.waitForTimeout(250);
+      await settle(pg);
       await pg.evaluate(() => {
         const c = [...document.querySelectorAll('.node-content[data-id]')].find(el => nodeById(el.dataset.id)?.text === '');
         const n = nodeById(c.dataset.id);
         enterEdit(c, n); c.focus(); activeContentId = n.id;
       });
-      await pg.waitForTimeout(150);
+      await settle(pg);
     }
     await pg.evaluate(() => { undoStack.length = 0; redoStack.length = 0; });
     const initial = await inspect();
     await pg.keyboard.type(`typed-${key.toLowerCase()}`, { delay: 5 });
     await pg.keyboard.press(key); // still editing: Enter splits; Tab indents.
-    await pg.waitForTimeout(200);
+    await settle(pg);
     await pg.keyboard.press('Escape'); // leave the edit and commit it
-    await pg.waitForTimeout(350);
+    await settle(pg);
 
     const after = await inspect();
     const typedAfter = after.points.filter(p => p.text.includes(`typed-${key.toLowerCase()}`));
@@ -9244,7 +9294,7 @@ test('#1616 Enter and Tab while editing stamp the point and keep structural and 
     // The key's structural change is one undo entry; committing the typed text and stamps is the
     // previous entry. Undo the structure first and prove the stamped text survives it.
     await pg.keyboard.press('Control+z');
-    await pg.waitForTimeout(350);
+    await settle(pg);
     const structureUndone = await inspect();
     const typed = structureUndone.points.filter(p => p.text.includes(`typed-${key.toLowerCase()}`));
     if (typed.length !== 1 || typed[0].stamps !== 'created,edited') {
@@ -9254,7 +9304,7 @@ test('#1616 Enter and Tab while editing stamp the point and keep structural and 
     if (key === 'Tab' && typed[0]?.depth !== 0) failures.push(`Tab: one undo restores the point to its original depth, got ${JSON.stringify(structureUndone.points)}`);
 
     await pg.keyboard.press('Control+z');
-    await pg.waitForTimeout(350);
+    await settle(pg);
     const textUndone = await inspect();
     if (JSON.stringify(textUndone.points) !== JSON.stringify(initial.points)) {
       failures.push(`${key}: the second undo restores the original unstamped tree, got ${JSON.stringify(textUndone.points)}`);
@@ -9271,9 +9321,9 @@ test('#1572 a chooser pill shows the value it picked, even when that value is 0 
   const pg = await fresh();
   await blankWithCaret(pg);
   await pg.keyboard.type('Stock {stock := 0} Price {price := 25} Line {= if(stock>0, price, 0)}', { delay: 4 });
-  await pg.waitForTimeout(400);
+  await settle(pg);
   await pg.keyboard.press('Escape');
-  await pg.waitForTimeout(500);
+  await settle(pg);
   const chooser = await pg.evaluate(() => {
     const e = [...document.querySelectorAll('.math-roll')].pop();
     return { shown: e.innerText.replace(/\s+/g, ' ').trim(), aria: e.getAttribute('aria-label') };
@@ -9286,9 +9336,9 @@ test('#1572 a chooser pill shows the value it picked, even when that value is 0 
   // "fix" would just have deleted the ✓/✗ feature the guide documents.
   await blankWithCaret(pg);
   await pg.keyboard.type('Alive {hp := 3} {= hp > 0}', { delay: 4 });
-  await pg.waitForTimeout(350);
+  await settle(pg);
   await pg.keyboard.press('Escape');
-  await pg.waitForTimeout(450);
+  await settle(pg);
   const test0 = await pg.evaluate(() => {
     const e = [...document.querySelectorAll('.math-roll')].pop();
     return { shown: e.innerText.replace(/\s+/g, ' ').trim(), aria: e.getAttribute('aria-label') };
@@ -9324,49 +9374,49 @@ test('#1573 zooming into a childless point does not leave a point behind', { ski
   await seedDoc(['Alpha', '  Leaf', 'Beta']);
   const before = await tree();
   await pg.evaluate(() => zoomInto(root.children[0].children[0].id));
-  await pg.waitForTimeout(350);
+  await settle(pg);
   await pg.evaluate(() => zoomTo(null));
-  await pg.waitForTimeout(350);
+  await settle(pg);
   assert.deepEqual(await tree(), before, 'a round trip through a childless point must change nothing');
 
   // Zooming childless -> ANOTHER point cleans up too, not only zooming out.
   await seedDoc(['Alpha', '  Leaf', 'Beta']);
   await pg.evaluate(() => zoomInto(root.children[0].children[0].id));
-  await pg.waitForTimeout(300);
+  await settle(pg);
   await pg.evaluate(() => zoomInto(root.children[1].id));
-  await pg.waitForTimeout(300);
+  await settle(pg);
   await pg.evaluate(() => zoomTo(null));
-  await pg.waitForTimeout(300);
+  await settle(pg);
   assert.deepEqual(await tree(), before, 'and neither does a hop to a different point');
 
   // THE THREE THINGS THAT MUST NOT BREAK. The minted point is load-bearing: a blank document needs
   // one to type into, and a point the reader actually wrote in is theirs.
   await pg.evaluate(() => { root.children = []; buildIndex(root); markDirty(); render(); });
-  await pg.waitForTimeout(300);
+  await settle(pg);
   assert.deepEqual(await tree(), ['""'], 'a blank document still gets its one point to type into');
 
   await seedDoc(['Alpha', '  Leaf', 'Beta']);
   await pg.evaluate(() => zoomInto(root.children[0].children[0].id));
-  await pg.waitForTimeout(350);
+  await settle(pg);
   await pg.evaluate(() => {
     const c = document.querySelector('.node-content[data-id]');
     const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
   });
   await pg.keyboard.type('real content', { delay: 4 });
-  await pg.waitForTimeout(250);
+  await settle(pg);
   await pg.keyboard.press('Escape');
-  await pg.waitForTimeout(300);
+  await settle(pg);
   await pg.evaluate(() => zoomTo(null));
-  await pg.waitForTimeout(350);
+  await settle(pg);
   assert.deepEqual(await tree(), ['"Alpha"', '  "Leaf"', '    "real content"', '"Beta"'],
     'a point the reader typed into is theirs and stays');
 
   await seedDoc(['Alpha', '  Kid one', 'Beta']);
   const withKids = await tree();
   await pg.evaluate(() => zoomInto(root.children[0].id));
-  await pg.waitForTimeout(300);
+  await settle(pg);
   await pg.evaluate(() => zoomTo(null));
-  await pg.waitForTimeout(300);
+  await settle(pg);
   assert.deepEqual(await tree(), withKids, 'a point that already has children is untouched');
 
   // An EMPTY child the reader made is still theirs. This is the case the _provisional mark exists
@@ -9378,13 +9428,13 @@ test('#1573 zooming into a childless point does not leave a point behind', { ski
     root.children[0].children = [mkNode('')];          // the reader's own empty child, unmarked
     buildIndex(root); markDirty(); render();
   });
-  await pg.waitForTimeout(300);
+  await settle(pg);
   const withEmptyKid = await tree();
   assert.deepEqual(withEmptyKid, ['"Alpha"', '  ""', '"Beta"'], 'the fixture is what this claims to test');
   await pg.evaluate(() => zoomInto(root.children[0].id));
-  await pg.waitForTimeout(300);
+  await settle(pg);
   await pg.evaluate(() => zoomTo(null));
-  await pg.waitForTimeout(300);
+  await settle(pg);
   assert.deepEqual(await tree(), withEmptyKid,
     'an empty child the reader created must survive the round trip -- only render\'s own is cleaned up');
 
@@ -9399,27 +9449,27 @@ test('#1573 zooming into a childless point does not leave a point behind', { ski
 test('#1580 a query base built on the point a zoom minted survives the zoom out, and saves', { skip: skip() }, async () => {
   const pg = await fresh();
   await pg.evaluate(() => { root.children = [mkNode('Alpha'), mkNode('Beta')]; buildIndex(root); markDirty(); render(); });
-  await pg.waitForTimeout(250);
+  await settle(pg);
   const [alpha, beta] = await pg.evaluate(() => root.children.map(n => n.id));
   const kids = (id) => pg.evaluate((i) => nodeById(i).children.map(k => ({ text: k.text, qbase: k.qbase?.expr ?? null, mark: !!k._provisional })), id);
   await pg.evaluate((id) => { const c = document.querySelector(`.node-content[data-id="${id}"]`); enterEdit(c, nodeById(id)); c.focus(); activeContentId = id; }, alpha);
   await pg.keyboard.press('Control+Enter');                    // zoom in: render mints a point to type into
-  await pg.waitForTimeout(400);
+  await settle(pg);
   assert.deepEqual(await kids(alpha), [{ text: '', qbase: null, mark: true }], 'the fixture: one point, and render minted it');
 
-  await pg.keyboard.press('Control+k'); await pg.waitForTimeout(400);
-  await pg.keyboard.type('query base', { delay: 3 }); await pg.waitForTimeout(300);
-  await pg.keyboard.press('Enter'); await pg.waitForTimeout(500);
+  await pg.keyboard.press('Control+k'); await settle(pg);
+  await pg.keyboard.type('query base', { delay: 3 }); await settle(pg);
+  await pg.keyboard.press('Enter'); await settle(pg);
   assert.equal(await pg.evaluate(() => document.querySelector('#io-card .io-title')?.textContent), 'New query base');
-  await pg.keyboard.type('is:todo', { delay: 3 }); await pg.waitForTimeout(150);
+  await pg.keyboard.type('is:todo', { delay: 3 }); await settle(pg);
   await pg.evaluate(() => [...document.querySelectorAll('#io-card button')].find(b => b.textContent.trim() === 'Create').click());
-  await pg.waitForTimeout(500);
+  await settle(pg);
   const built = await pg.evaluate((id) => { const k = nodeById(id).children[0]; return { type: k.type, text: k.text, props: (k.props || []).length }; }, alpha);
   assert.deepEqual(built, { type: 'base', text: '', props: 0 },
     'the base is built in place and unstamped: exactly the shape the old list read as empty');
 
-  await pg.evaluate(() => document.activeElement?.blur()); await pg.waitForTimeout(150);
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(400);    // zoom out
+  await pg.evaluate(() => document.activeElement?.blur()); await settle(pg);
+  await pg.keyboard.press('Escape'); await settle(pg);    // zoom out
   assert.equal(await pg.evaluate(() => focusedId), null, 'Escape zoomed out');
   assert.deepEqual((await kids(alpha)).map(k => k.qbase), ['is:todo'], 'the query base is still there after the zoom out');
   const saved = await pg.evaluate((id) => {
@@ -9432,21 +9482,21 @@ test('#1580 a query base built on the point a zoom minted survives the zoom out,
   assert.deepEqual(saved, { opml: 'is:todo', autosave: 'is:todo' }, 'and it reaches the file and the autosave');
 
   // THE NEGATIVE CASE: a minted point nobody touched is still cleaned up.
-  await pg.evaluate((id) => zoomInto(id), beta); await pg.waitForTimeout(350);
+  await pg.evaluate((id) => zoomInto(id), beta); await settle(pg);
   assert.equal((await kids(beta)).length, 1, 'zooming into Beta mints one point');
-  await pg.evaluate(() => zoomTo(null)); await pg.waitForTimeout(350);
+  await pg.evaluate(() => zoomTo(null)); await settle(pg);
   assert.deepEqual(await kids(beta), [], 'and an untouched one is removed on the way out');
 
   // A COPY of the minted point is the reader's: Ctrl+D it, Backspace the original, zoom out. The
   // mark used to ride along in the clone's {...node} spread, so the cleanup ate the copy.
-  await pg.evaluate((id) => zoomInto(id), beta); await pg.waitForTimeout(400);
+  await pg.evaluate((id) => zoomInto(id), beta); await settle(pg);
   const minted = await pg.evaluate((id) => nodeById(id).children[0].id, beta);
-  await pg.keyboard.press('Control+d'); await pg.waitForTimeout(400);
+  await pg.keyboard.press('Control+d'); await settle(pg);
   await pg.evaluate((id) => { const c = document.querySelector(`.node-content[data-id="${id}"]`); if (!c.dataset.editing) enterEdit(c, nodeById(id)); c.focus(); activeContentId = id; }, minted);
-  await pg.keyboard.press('Backspace'); await pg.waitForTimeout(300);
+  await pg.keyboard.press('Backspace'); await settle(pg);
   assert.deepEqual(await kids(beta), [{ text: '', qbase: null, mark: false }], 'the copy is left, unmarked');
-  await pg.evaluate(() => document.activeElement?.blur()); await pg.waitForTimeout(150);
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(400);
+  await pg.evaluate(() => document.activeElement?.blur()); await settle(pg);
+  await pg.keyboard.press('Escape'); await settle(pg);
   assert.equal((await kids(beta)).length, 1, 'a point the reader made by duplicating survives the zoom out');
 
   assert.deepEqual(pageErrors, []);
@@ -9464,46 +9514,46 @@ test('#1613 a zoom point typed into and cleared goes on zoom out, and the File m
   const pg = await fresh();
   const seed = async () => {
     await pg.evaluate(() => { root.children = [mkNode('Alpha'), mkNode('Beta')]; buildIndex(root); markDirty(); render(); });
-    await pg.waitForTimeout(250);
+    await settle(pg);
   };
   const kids = () => pg.evaluate(() => root.children[0].children.map(k => ({
     text: k.text.trim(), note: k.note || '', stamped: (k.props || []).some(p => p.key === 'edited'), mark: !!k._provisional })));
   const zoomIn = async () => {
     const id = await pg.evaluate(() => root.children[0].id);
-    await pg.click(`.node-content[data-id="${id}"]`); await pg.waitForTimeout(200);
-    await pg.keyboard.press('Control+Enter'); await pg.waitForTimeout(400);
+    await pg.click(`.node-content[data-id="${id}"]`); await settle(pg);
+    await pg.keyboard.press('Control+Enter'); await settle(pg);
     assert.deepEqual(await kids(), [{ text: '', note: '', stamped: false, mark: true }], 'zooming in minted one point to type into');
     assert.equal(await pg.evaluate(() => activeContentId === root.children[0].children[0].id), true, 'and the caret is in it');
   };
   const zoomOut = async () => {
-    await pg.keyboard.press('Escape'); await pg.waitForTimeout(400);
+    await pg.keyboard.press('Escape'); await settle(pg);
     assert.equal(await pg.evaluate(() => focusedId), null, 'Escape zoomed out');
   };
   // Leave the point and come back, by the keyboard: focus the File button and press Enter, then Escape.
   const viaMenu = async (inMenu) => {
     const at = await pg.evaluate(() => activeContentId);
-    await pg.focus('#logo-btn'); await pg.keyboard.press('Enter'); await pg.waitForTimeout(350);
+    await pg.focus('#logo-btn'); await pg.keyboard.press('Enter'); await settle(pg);
     assert.equal(await pg.evaluate(() => fileMenu.classList.contains('on')), true, 'the File menu opened from the keyboard');
     if (inMenu) await inMenu();
-    await pg.keyboard.press('Escape'); await pg.waitForTimeout(400);
+    await pg.keyboard.press('Escape'); await settle(pg);
     assert.equal(await pg.evaluate(() => fileMenu.classList.contains('on')), false, 'and Escape closed it');
     if (at) assert.equal(await pg.evaluate(() => activeContentId), at, 'handing the caret back to the point it left');
   };
   const typeAndClear = async () => {
-    await pg.keyboard.type('abc', { delay: 5 }); await pg.waitForTimeout(150);
+    await pg.keyboard.type('abc', { delay: 5 }); await settle(pg);
     await viaMenu();
     assert.deepEqual(await kids(), [{ text: 'abc', note: '', stamped: true, mark: true }], 'leaving committed the typing and stamped it');
     for (let i = 0; i < 3; i++) await pg.keyboard.press('Backspace');
-    await pg.waitForTimeout(150);
+    await settle(pg);
     await viaMenu();
     assert.deepEqual(await kids(), [{ text: '', note: '', stamped: true, mark: true }],
       'the reported shape: cleared, still stamped, still the point render minted');
   };
   const noteOnly = async () => {
-    await pg.keyboard.type('/note', { delay: 5 }); await pg.waitForTimeout(400);
-    await pg.keyboard.press('Enter'); await pg.waitForTimeout(400);
-    await pg.keyboard.type('call the venue', { delay: 5 }); await pg.waitForTimeout(150);
-    await pg.keyboard.press('Escape'); await pg.waitForTimeout(350);   // commits the note, caret back in the point
+    await pg.keyboard.type('/note', { delay: 5 }); await settle(pg);
+    await pg.keyboard.press('Enter'); await settle(pg);
+    await pg.keyboard.type('call the venue', { delay: 5 }); await settle(pg);
+    await pg.keyboard.press('Escape'); await settle(pg);   // commits the note, caret back in the point
     assert.deepEqual(await kids(), [{ text: '', note: 'call the venue', stamped: true, mark: true }], 'the fixture: a note and nothing else');
   };
   const SHAPES = [['untouched', null], ['typed and cleared', typeAndClear], ['a note only', noteOnly]];
@@ -9523,19 +9573,19 @@ test('#1613 a zoom point typed into and cleared goes on zoom out, and the File m
   });
   // Find the row through the menu search, land on it with the arrow, and press `key` on it.
   const toggle = (key, want) => viaMenu(async () => {
-    await pg.keyboard.type('zoom out', { delay: 5 }); await pg.waitForTimeout(250);
+    await pg.keyboard.type('zoom out', { delay: 5 }); await settle(pg);
     assert.deepEqual(await pg.evaluate(() => fmItems().map(r => r.id)), ['btn-zoomcleanup'], 'the menu search finds the setting, and only it');
-    await pg.keyboard.press('ArrowDown'); await pg.waitForTimeout(120);
+    await pg.keyboard.press('ArrowDown'); await settle(pg);
     assert.equal(await pg.evaluate(() => document.activeElement.id), 'btn-zoomcleanup', 'the arrow lands on the row');
-    await pg.keyboard.press(key); await pg.waitForTimeout(300);
+    await pg.keyboard.press(key); await settle(pg);
     assert.deepEqual(await row(), want, `${JSON.stringify(key)} flips it, and the row and this browser's storage say so`);
     assert.equal(await pg.evaluate(() => fileMenu.classList.contains('on')), true, 'in place: the menu stays open');
     assert.equal(await pg.evaluate(() => document.getElementById('a11y-live').textContent.trim()),
       await pg.evaluate((on) => zoomCleanupCopy(on).say, want.pressed === 'true'), 'and the change is announced');
   });
   const reload = async () => {
-    await pg.reload(); await pg.waitForSelector('#outline', { timeout: 10000 }); await pg.waitForTimeout(700);
-    await pg.keyboard.press('Escape'); await pg.waitForTimeout(250);
+    await pg.reload(); await pg.waitForSelector('#outline', { timeout: 10000 }); await settle(pg);
+    await pg.keyboard.press('Escape'); await settle(pg);
   };
 
   // ON, the default: what is unused goes, a note keeps the point.
@@ -9586,19 +9636,19 @@ test('#1580 a point carrying a note is not empty to /template, a Patterns drop o
 
   // /template, with the note committed through the real note editor.
   await pg.evaluate(() => { root.templates = [{ name: 'Card', node: mkNode('Stamped card') }]; });
-  await plain(); await pg.waitForTimeout(200);
-  await pg.evaluate(() => openNoteEditor(root.children[0].id)); await pg.waitForTimeout(250);
+  await plain(); await settle(pg);
+  await pg.evaluate(() => openNoteEditor(root.children[0].id)); await settle(pg);
   await pg.keyboard.type('Remember to call the venue', { delay: 3 });
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(300);
+  await pg.keyboard.press('Escape'); await settle(pg);
   await caretIn(0);
-  await pg.keyboard.type('/template:Card', { delay: 3 }); await pg.waitForTimeout(300);
-  await pg.keyboard.press('Enter'); await pg.waitForTimeout(500);
+  await pg.keyboard.type('/template:Card', { delay: 3 }); await settle(pg);
+  await pg.keyboard.press('Enter'); await settle(pg);
   assert.deepEqual((await rows()).map(r => [r.text, r.note]),
     [['', 'Remember to call the venue'], ['Stamped card', ''], ['Next', '']], '/template keeps the noted point and stamps below it');
-  await plain(); await pg.waitForTimeout(200);
+  await plain(); await settle(pg);
   await caretIn(0);
-  await pg.keyboard.type('/template:Card', { delay: 3 }); await pg.waitForTimeout(300);
-  await pg.keyboard.press('Enter'); await pg.waitForTimeout(500);
+  await pg.keyboard.type('/template:Card', { delay: 3 }); await settle(pg);
+  await pg.keyboard.press('Enter'); await settle(pg);
   assert.deepEqual((await rows()).map(r => r.text), ['Stamped card', 'Next'], 'an empty point is still replaced');
 
   // A Patterns drop. The row is double-clicked as #1267 does; the builder is opened by Ctrl+K for the
@@ -9609,9 +9659,9 @@ test('#1580 a point carrying a note is not empty to /template, a Patterns drop o
     await caretIn(0);
     if (door === '@') await pg.keyboard.type('@', { delay: 25 });
     else await pg.keyboard.press('Control+k');
-    await pg.waitForTimeout(450);
+    await settle(pg);
     const r = await pg.evaluate(() => ({ label: PATTERN_RECIPES[0].label, desc: PATTERN_RECIPES[0].desc }));
-    await pg.fill('.builder-search', r.label); await pg.waitForTimeout(250);
+    await pg.fill('.builder-search', r.label); await settle(pg);
     const box = await pg.evaluate(({ label, desc }) => {
       const it = [...ioCard.querySelectorAll('.builder-item')].find(e =>
         e.querySelector('.cmd-label')?.textContent === label && e.querySelector('.cmd-desc')?.textContent === desc);
@@ -9620,17 +9670,17 @@ test('#1580 a point carrying a note is not empty to /template, a Patterns drop o
       const b = it.getBoundingClientRect(); return { x: b.x + 20, y: b.y + b.height / 2 };
     }, r);
     assert.ok(box, 'the Patterns row is in the builder');
-    await pg.mouse.dblclick(box.x, box.y); await pg.waitForTimeout(450);
-    await pg.keyboard.press('Escape'); await pg.waitForTimeout(300);
+    await pg.mouse.dblclick(box.x, box.y); await settle(pg);
+    await pg.keyboard.press('Escape'); await settle(pg);
   };
-  await imported(); await pg.waitForTimeout(200);
+  await imported(); await settle(pg);
   await dropRecipe('ctrl+k');
   let got = await rows();
   assert.deepEqual([got.length, got[0].text, got[0].note], [3, '', 'Imported note'], 'the noted point is left alone and the recipe lands below it');
   assert.ok(got[1].text.startsWith('Damage') && !got[1].note, 'the recipe is its own point, carrying no stranger\'s note');
   // The negative: a plain point still gets its recipe through the @ door, now IN PLACE: typing `@` no
   // longer stamps it (#1596), so it is empty and nothing is left above the recipe.
-  await plain(); await pg.waitForTimeout(200);
+  await plain(); await settle(pg);
   await dropRecipe('@');
   got = await rows();
   assert.deepEqual(got.map(r => r.text.slice(0, 6)), ['Damage', 'Next'], 'a plain point receives the recipe in place');
@@ -9641,12 +9691,12 @@ test('#1580 a point carrying a note is not empty to /template, a Patterns drop o
     const dt = new DataTransfer(); dt.setData('text/plain', 'name\tcost\nsword\t10\nshield\t5');
     c.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
   });
-  await imported(); await pg.waitForTimeout(200);
-  await caretIn(0); await pasteTable(); await pg.waitForTimeout(400);
+  await imported(); await settle(pg);
+  await caretIn(0); await pasteTable(); await settle(pg);
   got = await rows();
   assert.deepEqual(got.map(r => [r.note, r.kids]), [['Imported note', 0], ['', 2], ['', 0]], 'the table lands below the noted point');
-  await plain(); await pg.waitForTimeout(200);
-  await caretIn(0); await pasteTable(); await pg.waitForTimeout(400);
+  await plain(); await settle(pg);
+  await caretIn(0); await pasteTable(); await settle(pg);
   got = await rows();
   assert.deepEqual(got.map(r => r.kids), [2, 0], 'an empty point is still filled in place');
 
@@ -9670,12 +9720,12 @@ test('#1596 a recipe chosen on a blank point fills it in place, through every do
     '/': () => pg.keyboard.type('/', { delay: 25 }),
     '@': () => pg.keyboard.type('@', { delay: 25 }),
     '{ Browse': async () => {
-      await pg.keyboard.type('{', { delay: 25 }); await pg.waitForTimeout(400);
-      await pg.keyboard.press('ArrowUp'); await pg.waitForTimeout(120); await pg.keyboard.press('Enter');
+      await pg.keyboard.type('{', { delay: 25 }); await settle(pg);
+      await pg.keyboard.press('ArrowUp'); await settle(pg); await pg.keyboard.press('Enter');
     },
     'Ctrl+K': () => pg.keyboard.press('Control+k'),
     'toolbar': () => pg.click('#btn-builder'),
-    '/builder': async () => { await pg.keyboard.type('/builder', { delay: 25 }); await pg.waitForTimeout(350); await pg.keyboard.press('Enter'); },
+    '/builder': async () => { await pg.keyboard.type('/builder', { delay: 25 }); await settle(pg); await pg.keyboard.press('Enter'); },
   };
   const setup = (kind) => pg.evaluate((kind) => {
     root.children = kind === 'note'
@@ -9693,13 +9743,13 @@ test('#1596 a recipe chosen on a blank point fills it in place, through every do
   }, id);
   const bad = [];
   for (const [door, open] of Object.entries(DOORS)) for (const kind of ['fresh', 'note']) {
-    const id = await setup(kind); await pg.waitForTimeout(200);
-    await open(); await pg.waitForTimeout(450);
+    const id = await setup(kind); await settle(pg);
+    await open(); await settle(pg);
     if (!await pg.evaluate(() => ioCard.classList.contains('builder-open'))) { bad.push(`${door} ${kind}: the browser did not open`); continue; }
     // The source of #1596: the browser holds the point now, and the point must not be stamped for it.
     const held = await point(id);
     if (held.stamps) bad.push(`${door} ${kind}: opening the browser stamped the point`);
-    await pg.fill('.builder-search', recipe.label); await pg.waitForTimeout(250);
+    await pg.fill('.builder-search', recipe.label); await settle(pg);
     const box = await pg.evaluate(({ label, desc }) => {
       const it = [...ioCard.querySelectorAll('.builder-item')].find(e =>
         e.querySelector('.cmd-label')?.textContent === label && e.querySelector('.cmd-desc')?.textContent === desc);
@@ -9708,9 +9758,9 @@ test('#1596 a recipe chosen on a blank point fills it in place, through every do
       const b = it.getBoundingClientRect(); return { x: b.x + 20, y: b.y + b.height / 2 };
     }, recipe);
     if (!box) { bad.push(`${door} ${kind}: no Patterns row`); await pg.keyboard.press('Escape'); continue; }
-    await pg.mouse.dblclick(box.x, box.y); await pg.waitForTimeout(450);
+    await pg.mouse.dblclick(box.x, box.y); await settle(pg);
     const sel = await pg.evaluate(() => getSelection().toString());
-    await pg.keyboard.press('Escape'); await pg.waitForTimeout(250);
+    await pg.keyboard.press('Escape'); await settle(pg);
     const got = await pg.evaluate(() => root.children.map(n => n.id));
     const p = await point(id);
     if (kind === 'fresh') {
@@ -9744,8 +9794,8 @@ test('#1596 opening the command browser stamps nothing, and every real edit thro
     const n = root.children[0], c = document.querySelector(`.node-content[data-id="${n.id}"]`);
     enterEdit(c, n); c.focus(); activeContentId = n.id;
   }, tier);
-  const typeIn = async (s) => { await pg.keyboard.type(s, { delay: 25 }); await pg.waitForTimeout(400); };
-  const press = async (k) => { await pg.keyboard.press(k); await pg.waitForTimeout(400); };
+  const typeIn = async (s) => { await pg.keyboard.type(s, { delay: 25 }); await settle(pg); };
+  const press = async (k) => { await pg.keyboard.press(k); await settle(pg); };
   const CASES = [
     ['typing Hello', 'guided', async () => { await typeIn('Hello'); }, true],
     ['/ then Escape (the slash stays)', 'guided', async () => { await typeIn('/'); await press('Escape'); }, true],
@@ -9757,13 +9807,13 @@ test('#1596 opening the command browser stamps nothing, and every real edit thro
     ['Hi typed, then Ctrl+K and Escape', 'guided', async () => { await typeIn('Hi'); await press('Control+k'); await press('Escape'); }, true],
     ['Ctrl+K then Escape', 'guided', async () => { await press('Control+k'); await press('Escape'); }, false],
     // a command that changes nothing in the point: the trigger is stripped and the panel opens
-    ['/ then Variables', 'guided', async () => { await typeIn('/'); await pg.fill('.builder-search', 'variables'); await pg.waitForTimeout(250); await press('Enter'); }, false],
+    ['/ then Variables', 'guided', async () => { await typeIn('/'); await pg.fill('.builder-search', 'variables'); await settle(pg); await press('Enter'); }, false],
   ];
   const bad = [];
   for (const [name, tier, act, want] of CASES) {
-    await start(tier); await pg.waitForTimeout(200);
+    await start(tier); await settle(pg);
     await act();
-    await pg.evaluate(() => commitActiveEdit()); await pg.waitForTimeout(200);   // leave the point
+    await pg.evaluate(() => commitActiveEdit()); await settle(pg);   // leave the point
     const got = await pg.evaluate(() => {
       const n = root.children[0];
       return { text: n.text, stamps: (n.props || []).filter(p => TIMESTAMP_KEYS.has(p.key)).map(p => p.key).sort().join(',') };
@@ -9789,14 +9839,14 @@ test('#1595 a pasted table keeps its title, and a cleared point is blank to ever
   }, at);
   const blank = async (cleared) => {
     await pg.evaluate(() => { root.children = [mkNode(''), mkNode('Next')]; buildIndex(root, null); markDirty(); render(); });
-    await pg.waitForTimeout(200); await caret(); await pg.waitForTimeout(120);
+    await settle(pg); await caret(); await settle(pg);
     if (!cleared) return;
     await pg.keyboard.type('Draft', { delay: 10 });
-    await pg.evaluate(() => commitActiveEdit()); await pg.waitForTimeout(150);
-    await caret(5); await pg.waitForTimeout(100);
+    await pg.evaluate(() => commitActiveEdit()); await settle(pg);
+    await caret(5); await settle(pg);
     for (let i = 0; i < 5; i++) await pg.keyboard.press('Backspace');
-    await pg.evaluate(() => commitActiveEdit()); await pg.waitForTimeout(150);
-    await caret(); await pg.waitForTimeout(150);
+    await pg.evaluate(() => commitActiveEdit()); await settle(pg);
+    await caret(); await settle(pg);
   };
   const paste = () => pg.evaluate(() => {
     const c = document.querySelector(`.node-content[data-id="${root.children[0].id}"]`);
@@ -9804,9 +9854,9 @@ test('#1595 a pasted table keeps its title, and a cleared point is blank to ever
     c.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
   });
   const recipe = async () => {
-    await pg.keyboard.type('@', { delay: 25 }); await pg.waitForTimeout(450);
+    await pg.keyboard.type('@', { delay: 25 }); await settle(pg);
     const r = await pg.evaluate(() => ({ label: PATTERN_RECIPES[0].label, desc: PATTERN_RECIPES[0].desc }));
-    await pg.fill('.builder-search', r.label); await pg.waitForTimeout(250);
+    await pg.fill('.builder-search', r.label); await settle(pg);
     // label AND description: "Dice roll" is also the @dice command, which Enter would pick
     const box = await pg.evaluate(({ label, desc }) => {
       const it = [...ioCard.querySelectorAll('.builder-item')].find(e =>
@@ -9816,14 +9866,14 @@ test('#1595 a pasted table keeps its title, and a cleared point is blank to ever
       const b = it.getBoundingClientRect(); return { x: b.x + 20, y: b.y + b.height / 2 };
     }, r);
     assert.ok(box, 'the Patterns row is in the builder');
-    await pg.mouse.dblclick(box.x, box.y); await pg.waitForTimeout(450);
+    await pg.mouse.dblclick(box.x, box.y); await settle(pg);
   };
-  const template = async () => { await pg.keyboard.type('/template:Card', { delay: 20 }); await pg.waitForTimeout(350); await pg.keyboard.press('Enter'); await pg.waitForTimeout(450); };
+  const template = async () => { await pg.keyboard.type('/template:Card', { delay: 20 }); await settle(pg); await pg.keyboard.press('Enter'); await settle(pg); };
   const tops = () => pg.evaluate(() => root.children.map(n => n.text.replace(/\[\[[a-z]+:[^\]]+\]\]/g, '[pill]')));
 
   // The reported shape: the title survives the in-place fill.
-  await blank(false); await paste(); await pg.waitForTimeout(400);
-  await pg.keyboard.press('Escape'); await pg.evaluate(() => commitActiveEdit()); await pg.waitForTimeout(200);
+  await blank(false); await paste(); await settle(pg);
+  await pg.keyboard.press('Escape'); await pg.evaluate(() => commitActiveEdit()); await settle(pg);
   let kids = await pg.evaluate(() => root.children.map(n => (n.children || []).length));
   assert.deepEqual(await tops(), ['## Imported table', 'Next'], 'the pasted table fills the point and keeps its title');
   assert.deepEqual(kids, [2, 0], 'with its rows under it');
@@ -9833,8 +9883,8 @@ test('#1595 a pasted table keeps its title, and a cleared point is blank to ever
     await blank(true);
     const stamped = await pg.evaluate(() => (root.children[0].props || []).map(p => p.key).sort().join(','));
     if (stamped !== 'created,edited') { bad.push(`${door}: the fixture did not stamp the cleared point (${stamped})`); continue; }
-    await act(); await pg.waitForTimeout(300);
-    await pg.keyboard.press('Escape'); await pg.evaluate(() => commitActiveEdit()); await pg.waitForTimeout(200);
+    await act(); await settle(pg);
+    await pg.keyboard.press('Escape'); await pg.evaluate(() => commitActiveEdit()); await settle(pg);
     const got = await tops();
     if (JSON.stringify(got) !== JSON.stringify([want, 'Next'])) bad.push(`${door}: ${JSON.stringify(got)}`);
   }
@@ -9871,7 +9921,7 @@ test('#1614 every paste door stamps the points it writes as typing does, and a c
     const dt = new DataTransfer(); dt.setData('text/plain', text);
     c.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
   }, { text, i });
-  const leave = async () => { await pg.keyboard.press('Escape'); await pg.evaluate(() => commitActiveEdit()); await pg.waitForTimeout(250); };
+  const leave = async () => { await pg.keyboard.press('Escape'); await pg.evaluate(() => commitActiveEdit()); await settle(pg); };
   // every point in document order as `text [stamps]`, `old` marking a stamp the fixture wrote
   const tree = () => pg.evaluate((OLD) => {
     const st = n => (n.props || []).filter(p => TIMESTAMP_KEYS.has(p.key))
@@ -9889,19 +9939,19 @@ test('#1614 every paste door stamps the points it writes as typing does, and a c
   await setup([{}]); await caret(0); await paste('alpha'); await leave();
   await check('one pasted line', [`alpha [${S}]`]);
   // The reported case: two lines on a fresh point.
-  await setup([{}]); await caret(0); await paste('alpha\nbeta'); await pg.waitForTimeout(300); await leave();
+  await setup([{}]); await caret(0); await paste('alpha\nbeta'); await settle(pg); await leave();
   await check('two pasted lines', [`alpha [${S}]`, `beta [${S}]`]);
   // An outline: list markers and indentation nest, and a nested point is the reader's too.
-  await setup([{}]); await caret(0); await paste('- a\n  - b\n- c'); await pg.waitForTimeout(300); await leave();
+  await setup([{}]); await caret(0); await paste('- a\n  - b\n- c'); await settle(pg); await leave();
   await check('a pasted outline', [`a [${S}]`, `>b [${S}]`, `c [${S}]`]);
   // Typed text, then a paste, on one edit: the merge target says something else either way.
-  await setup([{}]); await caret(0); await pg.keyboard.type('x', { delay: 10 }); await paste('alpha\nbeta'); await pg.waitForTimeout(300); await leave();
+  await setup([{}]); await caret(0); await pg.keyboard.type('x', { delay: 10 }); await paste('alpha\nbeta'); await settle(pg); await leave();
   await check('typed, then pasted', [`xalpha [${S}]`, `beta [${S}]`]);
   // Into a point that already has text and stamps: its created stays, its edited moves on.
-  await setup([{ text: 'Existing', old: true }]); await caret(0, true); await paste('alpha\nbeta'); await pg.waitForTimeout(300); await leave();
+  await setup([{ text: 'Existing', old: true }]); await caret(0, true); await paste('alpha\nbeta'); await settle(pg); await leave();
   await check('into a stamped point', ['Existingalpha [created:old,edited]', `beta [${S}]`]);
   // A spreadsheet fills the fresh point in place (#1324): the heading and every row.
-  await setup([{}]); await caret(0); await paste('name\tcost\nsword\t10\nshield\t5'); await pg.waitForTimeout(400); await leave();
+  await setup([{}]); await caret(0); await paste('name\tcost\nsword\t10\nshield\t5'); await settle(pg); await leave();
   await check('a pasted spreadsheet', [`## Imported table [${S}]`, `>sword  [${S}]`, `>shield  [${S}]`]);
   // A dropped image makes a point, the drag twin of pasting its address.
   await setup([{ text: 'Here' }]);
@@ -9909,34 +9959,34 @@ test('#1614 every paste door stamps the points it writes as typing does, and a c
     const dt = new DataTransfer(); dt.setData('text/uri-list', 'https://example.com/cat.png');
     document.querySelector('.node-content[data-id]').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
   });
-  await pg.waitForTimeout(300); await leave();
+  await settle(pg); await leave();
   await check('a dropped image', ['Here [-]', `![image](https://example.com/cat.png) [${S}]`]);
   // A Patterns recipe on a fresh point (the command browser's doors to it are driven by #1596).
   await setup([{}]); await caret(0);
-  await pg.evaluate(() => insertRecipe(PATTERN_RECIPES[0], root.children[0].id)); await pg.waitForTimeout(400); await leave();
+  await pg.evaluate(() => insertRecipe(PATTERN_RECIPES[0], root.children[0].id)); await settle(pg); await leave();
   const recipe = await tree();
   if (recipe.length < 1 || !recipe.every(r => r.endsWith(`[${S}]`))) bad.push(`a Patterns recipe: ${JSON.stringify(recipe)}`);
 
   // One undo still takes the whole paste back, stamps included.
-  await setup([{ text: 'Keep', old: true }, {}]); await caret(1); await paste('alpha\nbeta', 1); await pg.waitForTimeout(300); await leave();
+  await setup([{ text: 'Keep', old: true }, {}]); await caret(1); await paste('alpha\nbeta', 1); await settle(pg); await leave();
   await check('before the undo', ['Keep [created:old,edited:old]', `alpha [${S}]`, `beta [${S}]`]);
-  await pg.keyboard.press('Control+z'); await pg.waitForTimeout(400);
+  await pg.keyboard.press('Control+z'); await settle(pg);
   await check('one undo', ['Keep [created:old,edited:old]', ' [-]']);
 
   // The negative: a copy keeps its source's stamps. A stamped point with a stamped child, selected from
   // the row (Shift+ArrowDown takes the child too, so the copy is the point and its subtree).
   const copyOf = async (chord) => {
     await setup([{ text: 'Old', old: true, children: [{ text: 'kid', old: true }] }, { text: 'Next' }]);
-    await caret(0); await pg.waitForTimeout(150);
-    await pg.keyboard.press('Escape'); await pg.waitForTimeout(250);
-    await pg.keyboard.press('Shift+ArrowDown'); await pg.waitForTimeout(350);
-    await pg.keyboard.press(chord); await pg.waitForTimeout(350);
+    await caret(0); await settle(pg);
+    await pg.keyboard.press('Escape'); await settle(pg);
+    await pg.keyboard.press('Shift+ArrowDown'); await settle(pg);
+    await pg.keyboard.press(chord); await settle(pg);
     // Ctrl+C hands the caret back to a point. A Ctrl+V there pastes the held points too (#1617), but
     // through the paste event that carries the copied text, which a key press here cannot deliver
     // (there is no system clipboard), so leave the edit to the row, where the key alone pastes them.
     // The point door is driven by the #1617 check below.
-    if (await pg.evaluate(() => activeContentId != null)) { await pg.keyboard.press('Escape'); await pg.waitForTimeout(250); }
-    await pg.keyboard.press('Control+v'); await pg.waitForTimeout(400);
+    if (await pg.evaluate(() => activeContentId != null)) { await pg.keyboard.press('Escape'); await settle(pg); }
+    await pg.keyboard.press('Control+v'); await settle(pg);
     return (await tree()).map(r => r.replace(/^>+/, '')).sort();
   };
   const keptOld = ['Old [created:old,edited:old]', 'kid [created:old,edited:old]'];
@@ -9964,7 +10014,7 @@ test('#1614 every paste door stamps the points it writes as typing does, and a c
 test('#1617 copied points pasted while a point is being edited arrive as the points, and a text field keeps the text (#1620 readable after reload)', { skip: skip() }, async () => {
   const pg = await fresh();
   const OLD = '2020-01-01T09:00';
-  const W = (ms) => pg.waitForTimeout(ms);
+  const W = () => settle(pg);   // #1895: was a fixed sleep of the given ms
   await pg.evaluate(() => {
     window.__wrote = [];
     navigator.clipboard.writeText = (t) => { window.__wrote.push(t); return Promise.resolve(); };
@@ -10132,9 +10182,9 @@ test('#1573 an action pill announces the arithmetic it actually does', { skip: s
   const pg = await fresh();
   await blankWithCaret(pg);
   await pg.keyboard.type('HP {hp := 10} A {hp += 2} B {hp -= 2} C {hp *= 2} D {hp /= 2} E {hp = 10}', { delay: 3 });
-  await pg.waitForTimeout(400);
+  await settle(pg);
   await pg.keyboard.press('Escape');
-  await pg.waitForTimeout(500);
+  await settle(pg);
   const pills = await pg.evaluate(() => [...document.querySelectorAll('.act-pill')].map(e => ({
     shown: e.innerText.replace(/\s+/g, ' ').trim(),
     aria: e.getAttribute('aria-label'),
@@ -10228,7 +10278,7 @@ async function swWarm(pg, url) {
       return k.length ? (await (await caches.open(k[0])).keys()).length : 0;
     });
     if (n >= 2) return true;
-    await pg.waitForTimeout(200);
+    await settle(pg);
   }
   return false;
 }
@@ -10381,9 +10431,9 @@ test('#839 connecting a folder that already holds this document opens it', { ski
     pg.on('pageerror', e => errs.push(String(e).split('\n')[0]));
     await pg.goto(url);
     await pg.waitForSelector('#outline', { timeout: 10000 });
-    await pg.waitForTimeout(700);
+    await settle(pg);
     await pg.keyboard.press('Escape');          // dismiss the first-run welcome
-    await pg.waitForTimeout(250);
+    await settle(pg);
     const r = await pg.evaluate(async () => {
       const name = workspaceFileName(root, fileName);
       const blank = docIsBlank(root) || _showingExamples;
@@ -10425,9 +10475,9 @@ test('#1580 connecting a folder never opens its file over a query base or a cale
       pg.on('pageerror', e => errs.push(String(e).split('\n')[0]));
       await pg.goto(url);
       await pg.waitForSelector('#outline', { timeout: 10000 });
-      await pg.waitForTimeout(700);
+      await settle(pg);
       await pg.keyboard.press('Escape');
-      await pg.waitForTimeout(250);
+      await settle(pg);
       const r = await pg.evaluate(async (kind) => {
         root.children = [mkNode('')]; buildIndex(root); markDirty(); render();
         if (kind === 'query base') qbaseCreateAt(root.children[0].id, 'is:todo', [{ name: 'Title', field: 'title' }]);
@@ -10475,7 +10525,7 @@ test('#1464 leaving a dialog opened by clicking a builder row returns focus to t
   const pg = await fresh();
   await blankWithCaret(pg);
   const pointId = await pg.evaluate(() => activeContentId);
-  await pg.keyboard.type('@', { delay: 25 }); await pg.waitForTimeout(450);
+  await pg.keyboard.type('@', { delay: 25 }); await settle(pg);
   assert.equal(await pg.evaluate(() => document.activeElement.classList.contains('builder-search')), true,
     'precondition: @ at the start of a point opens the builder');
   const family = await pg.evaluate(() => [...new Map(builderCmdPool('@')
@@ -10484,7 +10534,7 @@ test('#1464 leaving a dialog opened by clicking a builder row returns focus to t
   assert.ok(family.length >= 10, `the nested-dialog family should be most of the @ inserts, found ${family.length}`);
 
   const clickRow = async (m) => {
-    await pg.fill('.builder-search', m.label); await pg.waitForTimeout(250);
+    await pg.fill('.builder-search', m.label); await settle(pg);
     const box = await pg.evaluate(({ label, desc }) => {
       const it = [...ioCard.querySelectorAll('.builder-item')].find(e =>
         e.querySelector('.cmd-label')?.textContent === label && e.querySelector('.cmd-desc')?.textContent === desc);
@@ -10493,7 +10543,7 @@ test('#1464 leaving a dialog opened by clicking a builder row returns focus to t
       const r = it.getBoundingClientRect(); return { x: r.x + 20, y: r.y + r.height / 2 };
     }, m);
     if (!box) return false;
-    await pg.mouse.click(box.x, box.y); await pg.waitForTimeout(350);
+    await pg.mouse.click(box.x, box.y); await settle(pg);
     return pg.evaluate(() => typeof _dialogCancel === 'function' && !!_dialogRoot);
   };
   const after = () => pg.evaluate(() => ({
@@ -10508,14 +10558,14 @@ test('#1464 leaving a dialog opened by clicking a builder row returns focus to t
   assert.ok(v, 'var is in the family (it is the one member pinned as an exception)');
   assert.ok(await clickRow(v), 'var: clicking its row opens its dialog');
   await pg.evaluate(() => _dialogRoot.querySelector('input,select,textarea,button')?.focus());
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(400);
+  await pg.keyboard.press('Escape'); await settle(pg);
   assert.deepEqual(await pg.evaluate(() => ({ builderOpen: !!ioCard.querySelector('.builder-search'),
     inPoint: document.activeElement.classList.contains('node-content') ? document.activeElement.dataset.id : null })),
     { builderOpen: false, inPoint: pointId }, 'var: Escape closes the builder and hands the caret back to the point');
 
   // Every other member, browsed in one session.
   await blankWithCaret(pg);
-  await pg.keyboard.type('@', { delay: 25 }); await pg.waitForTimeout(450);
+  await pg.keyboard.type('@', { delay: 25 }); await settle(pg);
   const bad = [], cancelled = [];
   for (const m of family.filter(m => m.id !== 'var')) {
     for (const how of ['Escape', 'Cancel']) {
@@ -10531,11 +10581,11 @@ test('#1464 leaving a dialog opened by clicking a builder row returns focus to t
         });
         if (!has) {   // no Cancel on this dialog: leave the way the Escape pass did (already checked) and move on
           await pg.evaluate(() => _dialogRoot.querySelector('input,select,textarea,button')?.focus());
-          await pg.keyboard.press('Escape'); await pg.waitForTimeout(300); continue;
+          await pg.keyboard.press('Escape'); await settle(pg); continue;
         }
         cancelled.push(m.id);
       }
-      await pg.waitForTimeout(350);
+      await settle(pg);
       const r = await after();
       const errs = pageErrors.slice(e0);
       if (!/builder-search/.test(r.focus) || !r.builderOpen || errs.length)
@@ -10564,8 +10614,8 @@ test('#1267 every recipe drop selects its first value inside the pill, and typin
   const bad = [], typed = {};
   for (const r of recipes) {
     await blankWithCaret(pg);
-    await pg.keyboard.type('@', { delay: 25 }); await pg.waitForTimeout(450);
-    await pg.fill('.builder-search', r.label); await pg.waitForTimeout(250);
+    await pg.keyboard.type('@', { delay: 25 }); await settle(pg);
+    await pg.fill('.builder-search', r.label); await settle(pg);
     // label AND description: "Dice roll" is also the name of the @dice command, which ranks first
     const box = await pg.evaluate(({ label, desc }) => {
       const it = [...ioCard.querySelectorAll('.builder-item')].find(e =>
@@ -10575,9 +10625,9 @@ test('#1267 every recipe drop selects its first value inside the pill, and typin
       const b = it.getBoundingClientRect(); return { x: b.x + 20, y: b.y + b.height / 2 };
     }, r);
     if (!box) { bad.push(`${r.id}: no builder row`); continue; }
-    await pg.mouse.dblclick(box.x, box.y); await pg.waitForTimeout(450);
+    await pg.mouse.dblclick(box.x, box.y); await settle(pg);
     const got = await pg.evaluate(() => getSelection().toString());
-    await pg.keyboard.type('Q'); await pg.waitForTimeout(150);
+    await pg.keyboard.type('Q'); await settle(pg);
     const after = typed[r.id] = await pg.evaluate(() => nodeById(activeContentId)?.text ?? null);
     const want = await pg.evaluate(({ text, sel }) => { const at = recipeSelRange(text, sel); return at && text.slice(0, at[0]) + 'Q' + text.slice(at[1]); }, r);
     if (got !== r.sel || after !== want)
@@ -10602,23 +10652,23 @@ test('#1267 every { picker scaffold selects its placeholder, and typing replaces
   for (const f of forms) {
     await blankWithCaret(pg);
     // The real door: { opens the inline menu, whose last row hands off to the full picker.
-    await pg.keyboard.type('Damage {', { delay: 25 }); await pg.waitForTimeout(400);
-    await pg.keyboard.press('ArrowUp'); await pg.waitForTimeout(120);
+    await pg.keyboard.type('Damage {', { delay: 25 }); await settle(pg);
+    await pg.keyboard.press('ArrowUp'); await settle(pg);
     const browse = await pg.evaluate(() => braceState && braceState.matches[braceState.activeIdx]?.group);
     if (browse !== 'browse') { bad.push(`${f.id}: ArrowUp did not reach the Browse row (got ${browse})`); continue; }
-    await pg.keyboard.press('Enter'); await pg.waitForTimeout(450);
-    await pg.fill('.builder-search', f.label); await pg.waitForTimeout(250);
+    await pg.keyboard.press('Enter'); await settle(pg);
+    await pg.fill('.builder-search', f.label); await settle(pg);
     for (let k = 0; k < 8; k++) {
       if (await pg.evaluate(l => document.querySelector('.builder-item.active .cmd-label')?.textContent === l, f.label)) break;
-      await pg.keyboard.press('ArrowDown'); await pg.waitForTimeout(60);
+      await pg.keyboard.press('ArrowDown'); await settle(pg);
     }
     const onRow = await pg.evaluate(l => document.querySelector('.builder-item.active .cmd-label')?.textContent === l, f.label);
     if (!onRow) { bad.push(`${f.id}: could not make its row the active one`); await pg.keyboard.press('Escape'); continue; }
     await pg.evaluate(() => document.querySelector('.builder-search').focus());
-    await pg.keyboard.press('Enter'); await pg.waitForTimeout(450);
+    await pg.keyboard.press('Enter'); await settle(pg);
     const want = f.insert.slice(f.sel[0], f.sel[1]);
     const got = await pg.evaluate(() => getSelection().toString());
-    await pg.keyboard.type('Q'); await pg.waitForTimeout(150);
+    await pg.keyboard.type('Q'); await settle(pg);
     const after = await pg.evaluate(() => root.children[0].text);
     const wantAfter = 'Damage ' + f.insert.slice(0, f.sel[0]) + 'Q' + f.insert.slice(f.sel[1]);
     if (got !== want || after !== wantAfter)
@@ -10647,8 +10697,8 @@ test('UXP-336 a direct-insert builder row previews on click, and applying insert
   assert.ok(family.length >= 4, `found ${family.length} direct-insert rows`);
   const openOn = async (m) => {
     await blankWithCaret(pg);
-    await pg.keyboard.type('@', { delay: 25 }); await pg.waitForTimeout(450);
-    await pg.fill('.builder-search', m.label); await pg.waitForTimeout(250);
+    await pg.keyboard.type('@', { delay: 25 }); await settle(pg);
+    await pg.fill('.builder-search', m.label); await settle(pg);
     return pg.evaluate(({ label, desc }) => {
       const it = [...ioCard.querySelectorAll('.builder-item')].find(e =>
         e.querySelector('.cmd-label')?.textContent === label && e.querySelector('.cmd-desc')?.textContent === desc);
@@ -10665,7 +10715,7 @@ test('UXP-336 a direct-insert builder row previews on click, and applying insert
     // 1. a click previews: the point is untouched and the pane holds no dialog
     let box = await openOn(m);
     if (!box) { bad.push(`${m.id}: no builder row`); continue; }
-    await pg.mouse.click(box.x, box.y); await pg.waitForTimeout(400);
+    await pg.mouse.click(box.x, box.y); await settle(pg);
     let r = await look();
     if (r.text !== '@' || !r.builderOpen || r.dialog) bad.push(`${m.id} click: point ${JSON.stringify(r.text)}, builder ${r.builderOpen ? 'open' : 'closed'}${r.dialog ? ', a dialog in the pane' : ''}`);
     // 2. applying (double-click, and Enter) inserts exactly once and closes the builder
@@ -10673,16 +10723,16 @@ test('UXP-336 a direct-insert builder row previews on click, and applying insert
       box = await openOn(m);
       if (how === 'dblclick') await pg.mouse.dblclick(box.x, box.y);
       else {
-        await pg.mouse.click(box.x, box.y); await pg.waitForTimeout(200);   // make it the active row
+        await pg.mouse.click(box.x, box.y); await settle(pg);   // make it the active row
         await pg.evaluate(() => document.querySelector('.builder-search').focus());
         await pg.keyboard.press('Enter');
       }
-      await pg.waitForTimeout(450);
+      await settle(pg);
       r = await look();
       if (!INSERTS[m.id].test(r.text) || r.builderOpen) bad.push(`${m.id} ${how}: point ${JSON.stringify(r.text)}, builder ${r.builderOpen ? 'open' : 'closed'}`);
       // the caret is in the point, after what was inserted (a footnote hands focus to its note instead)
       if (m.id !== 'footnote' && !(r.caret && r.caret[0] === r.caret[1] && r.caret[1] > 0)) bad.push(`${m.id} ${how}: caret ${JSON.stringify(r.caret)}, not after the insert`);
-      await pg.keyboard.press('Escape'); await pg.waitForTimeout(200);
+      await pg.keyboard.press('Escape'); await settle(pg);
     }
   }
   assert.deepEqual(bad, [], 'a click previews a direct-insert row; applying it inserts once and closes the builder');
@@ -10694,9 +10744,9 @@ test('UXP-336 @action from the inline @ menu inserts a working action instead of
   const pg = await fresh();
   await blankWithCaret(pg);
   await pg.evaluate(() => { verbosity = 'standard'; });   // the inline menu is the Standard tier's @ door
-  await pg.keyboard.type('@action', { delay: 30 }); await pg.waitForTimeout(400);
+  await pg.keyboard.type('@action', { delay: 30 }); await settle(pg);
   assert.equal(await pg.evaluate(() => slashState && slashState.matches[slashState.activeIdx]?.id), 'action', 'the menu offers Action button first');
-  await pg.keyboard.press('Enter'); await pg.waitForTimeout(400);
+  await pg.keyboard.press('Enter'); await settle(pg);
   assert.equal(await pg.evaluate(() => root.children[0].text), '{hp -= 1d6}');
   assert.deepEqual(pageErrors, []);
   await pg.close();
@@ -10725,7 +10775,7 @@ async function pickerPage(mode) {
     window.__pickers = [];
     const abort = () => new DOMException('The user aborted a request.', 'AbortError');
     const picker = (name) => async () => {
-      window.__pickers.push(name);
+      window.__pickers.push(name); window.__pickerAt = performance.now();
       if (window.__mode === 'pending') {
         return new Promise((res, rej) => { window.__settle = (v) => (v === 'cancel' ? rej(abort()) : res(v)); });
       }
@@ -10741,8 +10791,8 @@ async function pickerPage(mode) {
   }, mode);
   await pg.goto(APP);
   await pg.waitForSelector('#outline', { timeout: 10000 });
-  await pg.waitForTimeout(700);
-  await pg.keyboard.press('Escape'); await pg.waitForTimeout(250);
+  await settle(pg);
+  await pg.keyboard.press('Escape'); await settle(pg);
   await pg.evaluate(() => {
     window.__said = [];
     const hint = flashHint, err = flashError;
@@ -10760,7 +10810,9 @@ async function pickerPage(mode) {
 async function pressSave(pg) {
   await pg.evaluate(() => document.activeElement && document.activeElement.blur());
   await pg.keyboard.press('ControlOrMeta+s');
-  await pg.waitForTimeout(800);
+  // The picker answers on a promise (the cancel stub after 600 ms), which settle() cannot see.
+  await waitFn(pg, () => !_pickerInFlight);
+  await settle(pg);
 }
 const pickerErrors = async (pg) => (await pg.evaluate(() => window.__said)).filter(x => x[0] === 'error').map(x => x[1]);
 const fileMenuState = (pg) => pg.evaluate(() => {
@@ -10944,9 +10996,10 @@ test('#1583 a second Save while the picker is open is busy, not a refusal', { sk
       assert.equal(r.fsaOk, true, 'and taught the app nothing');
       assert.deepEqual(await pickerErrors(pg), [], 'no refusal message');
       assert.equal(downloads.length, 0, 'no download');
-      await pg.waitForTimeout(400);
+      // "after a while" is the app's own line between a refusal and a cancel, not a guessed sleep
+      await waitFn(pg, () => performance.now() - window.__pickerAt > PICKER_REFUSAL_MS);
       await pg.evaluate(() => window.__settle('cancel'));   // the person dismisses the open picker
-      await pg.waitForTimeout(300);
+      await settle(pg);
       assert.equal(await pg.evaluate(() => fsaOk), true, 'a dismissal after a while is a cancel');
       // and the slot is free: the refusal path still works, and still flips the capability
       await pg.evaluate(() => { window.__mode = 'refuse'; });
@@ -10990,7 +11043,7 @@ test('#1586 an insert-dialog chip does from Enter and Space exactly what it does
   ];
   for (const [label, open, seed] of DIALOGS) {
     await pg.evaluate(open);
-    await pg.waitForTimeout(400);
+    await settle(pg);
     const n = await pg.evaluate(() => document.querySelectorAll('#io-card .io-chip').length);
     assert.ok(n >= 2, `${label}: precondition, the dialog renders its chip row (${n})`);
     // One chip's field, read back the way a user would meet it.
@@ -11014,7 +11067,7 @@ test('#1586 an insert-dialog chip does from Enter and Space exactly what it does
       assert.ok(chip.name, `${label} chip ${i}: and it has an accessible name`);
       await pg.evaluate((i) => document.querySelectorAll('#io-card .io-chip')[i]
         .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })), i);
-      await pg.waitForTimeout(60);
+      await settle(pg);
       const mouse = await read();
       assert.notEqual(mouse.value, seed, `${label} "${chip.label}": precondition, the mouse changes the field`);
       // the keyboard, from the same state: Tab stop on the chip, then the key
@@ -11024,7 +11077,7 @@ test('#1586 an insert-dialog chip does from Enter and Space exactly what it does
         const onChip = await pg.evaluate((i) => document.activeElement === document.querySelectorAll('#io-card .io-chip')[i], i);
         assert.equal(onChip, true, `${label} "${chip.label}": precondition, the chip takes focus`);
         await pg.keyboard.press(key);
-        await pg.waitForTimeout(60);
+        await settle(pg);
         const kb = await read();
         assert.deepEqual(kb, mouse, `${label} "${chip.label}": ${key} must leave what the mouse leaves`);
       }
@@ -11035,7 +11088,7 @@ test('#1586 an insert-dialog chip does from Enter and Space exactly what it does
     const tabbed = await pg.evaluate(() => document.activeElement === document.querySelectorAll('#io-card .io-chip')[0]);
     assert.equal(tabbed, true, `${label}: Tab from the field lands on its first chip, a real stop`);
     await pg.evaluate(() => closeIo());
-    await pg.waitForTimeout(250);
+    await settle(pg);
   }
   assert.deepEqual(pageErrors, []);
   await pg.close();
@@ -11055,10 +11108,10 @@ test('#1586 the Known variables cards are one Tab stop, arrows move, and Enter o
     }
     promoteLoadedShorthand(root); buildIndex(root, null); markDirty(); render();
   });
-  await pg.waitForTimeout(300);
+  await settle(pg);
   const docBefore = await pg.evaluate(() => JSON.stringify(root.children.map(c => c.text)));
   await pg.evaluate(() => openVarDialog({ title: 'Variable', onResult() {} }));
-  await pg.waitForTimeout(400);
+  await settle(pg);
   const state = () => pg.evaluate(() => {
     const cards = [...document.querySelectorAll('.var-pick-card')];
     const [nameInp, exprInp] = document.querySelectorAll('#io-card input[type=text]');
@@ -11090,7 +11143,7 @@ test('#1586 the Known variables cards are one Tab stop, arrows move, and Enter o
   const s1 = await state();
   assert.equal(s1.ae, 'card0', 'Shift+Tab from Name reaches the cards');
   await pg.keyboard.press('Enter');
-  await pg.waitForTimeout(150);
+  await settle(pg);
   const s2 = await state();
   assert.equal(s2.name, cards[0].name, 'Enter fills in the name');
   assert.notEqual(s2.expr, '', 'and the value');
@@ -11105,7 +11158,7 @@ test('#1586 the Known variables cards are one Tab stop, arrows move, and Enter o
   assert.deepEqual(s3.stops, ['-1', '0', '-1'], 'and the single Tab stop follows focus');
   assert.equal(s3.name, cards[0].name, 'moving does not pick');
   await pg.keyboard.press('Space');
-  await pg.waitForTimeout(150);
+  await settle(pg);
   const s4 = await state();
   assert.equal(s4.name, cards[1].name, 'Space picks the focused card');
   assert.deepEqual(s4.pressed, ['false', 'true', 'false'], 'and the pressed state moves with the pick');
@@ -11122,13 +11175,13 @@ test('#1586 the Known variables cards are one Tab stop, arrows move, and Enter o
 
   // the keyboard pick is the click pick: same form state from the same start
   await pg.evaluate(() => document.querySelectorAll('.var-pick-card')[2].click());
-  await pg.waitForTimeout(150);
+  await settle(pg);
   const byMouse = await state();
   await pg.evaluate(() => document.querySelectorAll('.var-pick-card')[0].click());
-  await pg.waitForTimeout(100);
+  await settle(pg);
   await pg.evaluate(() => document.querySelectorAll('.var-pick-card')[2].focus());
   await pg.keyboard.press('Enter');
-  await pg.waitForTimeout(150);
+  await settle(pg);
   const byKey = await state();
   for (const k of ['name', 'expr', 'mode', 'pressed']) {
     assert.deepEqual(byKey[k], byMouse[k], `Enter and a click leave the same ${k}`);
@@ -11137,11 +11190,11 @@ test('#1586 the Known variables cards are one Tab stop, arrows move, and Enter o
   assert.equal(await pg.evaluate(() => JSON.stringify(root.children.map(c => c.text))), docBefore,
     'no key reached the document behind the dialog');
   await pg.evaluate(() => closeIo());
-  await pg.waitForTimeout(250);
+  await settle(pg);
 
   // edit mode: the card for the variable being edited is the pressed one, and holds the Tab stop
   await pg.evaluate(() => openVarDialog({ title: 'Variable', name: 'dmg', expr: '2*3', onResult() {} }));
-  await pg.waitForTimeout(400);
+  await settle(pg);
   const ed = await state();
   const di = cards.findIndex(c => c.name === 'dmg');
   assert.equal(ed.pressed[di], 'true', 'editing dmg presses its card');
@@ -11156,27 +11209,27 @@ test('#1777 Edit variable opens on the value; a bad-name Enter refuses out loud;
   const pg = await fresh();
   await blankWithCaret(pg);
   await pg.keyboard.type('{chaos := 5}', { delay: 5 });
-  await pg.waitForTimeout(350);
+  await settle(pg);
   await pg.keyboard.press('Escape');
-  await pg.waitForTimeout(400);
+  await settle(pg);
   const at = () => pg.evaluate(() => ({ value: document.activeElement.value,
     label: document.activeElement.closest('.io-field')?.querySelector('label')?.textContent || document.activeElement.getAttribute('aria-label'),
     invalid: document.activeElement.getAttribute('aria-invalid'), open: ioBack.classList.contains('on') }));
   await pg.evaluate(() => { const n = root.children[0]; editVar(n, n.vars[0].key); });
-  await pg.waitForTimeout(400);
+  await settle(pg);
   assert.deepEqual(await at(), { value: '5', label: 'Value (optional)', invalid: null, open: true }, 'the pencil opens on the value');
   await pg.keyboard.press('Control+a'); await pg.keyboard.type('7'); await pg.keyboard.press('Enter');
-  await pg.waitForTimeout(400);
+  await settle(pg);
   assert.equal(await pg.evaluate(() => root.children[0].vars[0].expr), '7', 'typing a new value changes the value, not the name');
 
   // a bad name: Enter refuses, says why, and lands on the name, marked
   await pg.evaluate(() => { const n = root.children[0]; editVar(n, n.vars[0].key);
     window.__said = []; const oa = window.announce; window.announce = m => { window.__said.push(m); return oa(m); }; });
-  await pg.waitForTimeout(400);
+  await settle(pg);
   await pg.evaluate(() => { const nm = [...ioCard.querySelectorAll('.io-field')].find(f => f.querySelector('label')?.textContent === 'Name').querySelector('input');
     nm.value = '7'; nm.dispatchEvent(new Event('input')); nm.focus(); });
   await pg.keyboard.press('Enter');
-  await pg.waitForTimeout(300);
+  await settle(pg);
   assert.deepEqual(await at(), { value: '7', label: 'Name', invalid: 'true', open: true }, 'the refusal lands on the name and marks it');
   // filtered: the deferred debut hint for the new pill replays on its own schedule, unrelated to this
   assert.deepEqual(await pg.evaluate(() => window.__said.filter(m => m.startsWith('Not saved'))),
@@ -11185,21 +11238,21 @@ test('#1777 Edit variable opens on the value; a bad-name Enter refuses out loud;
   await pg.keyboard.type('x');
   assert.equal((await at()).invalid, null, 'the mark clears on the next edit');
   await pg.evaluate(() => closeIo());
-  await pg.waitForTimeout(250);
+  await settle(pg);
 
   // siblings: a property chip opens on ITS value, a start chip on Start
   await pg.evaluate(() => { const n = root.children[0];
     n.props = [{ key: 'hp', val: '10' }, { key: 'Mood', val: 'calm' }, { key: 'start', val: '2026-01-02' }, { key: 'due', val: '2026-02-03' }];
     markDirty(); render(); });
-  await pg.waitForTimeout(300);
+  await settle(pg);
   const chip = k => pg.evaluate(k => openPropChip(document.querySelector(`.prop-chip[data-prop-key="${k}"]`)), k);
-  await chip('mood'); await pg.waitForTimeout(350);
+  await chip('mood'); await settle(pg);
   assert.deepEqual(await at(), { value: 'calm', label: 'Property value', invalid: null, open: true }, 'Mood\'s chip opens on calm, not on hp\'s key');
-  await pg.evaluate(() => closeIo()); await pg.waitForTimeout(250);
-  await chip('start'); await pg.waitForTimeout(350);
+  await pg.evaluate(() => closeIo()); await settle(pg);
+  await chip('start'); await settle(pg);
   assert.equal((await at()).value, '2026-01-02', 'the start chip opens on Start');
-  await pg.evaluate(() => closeIo()); await pg.waitForTimeout(250);
-  await chip('due'); await pg.waitForTimeout(350);
+  await pg.evaluate(() => closeIo()); await settle(pg);
+  await chip('due'); await settle(pg);
   assert.equal((await at()).value, '2026-02-03', 'and the due chip still on Due');
   assert.deepEqual(pageErrors, []);
   await pg.close();
@@ -11235,7 +11288,7 @@ test('#1584 a self-contained export opens as the document it was saved from', { 
     opened.on('pageerror', e => errs.push(String(e).split('\n')[0]));
     await opened.goto('file://' + file);
     await opened.waitForSelector('#outline', { timeout: 10000 });
-    await opened.waitForTimeout(500);
+    await settle(opened);
     const r = await opened.evaluate(() => ({ embed: loadedFromEmbed, failed: embedRestoreFailed,
       texts: root.children.map(n => n.text), rows: document.querySelectorAll('.node-content[data-id]').length }));
     assert.equal(r.failed, false, 'the island parsed');
@@ -11311,7 +11364,7 @@ test('#1584 the decimals tip is said by the page, never by the formula preview',
     new MutationObserver(() => window.__said.push(live.textContent)).observe(live, { childList: true, characterData: true, subtree: true });
     openMathDialog({ title: 'Math', onResult() {} });
   });
-  await pg.waitForTimeout(300);
+  await settle(pg);
   await pg.locator('#io-card').getByLabel('Expression', { exact: true }).fill('10/3');
   await pg.waitForTimeout(2200);   // past the tip's 1.5s yield
   const inDialog = await pg.evaluate(() => ({ preview: (document.querySelector('#io-card .math-roll') || {}).textContent || '',
@@ -11320,10 +11373,10 @@ test('#1584 the decimals tip is said by the page, never by the formula preview',
   assert.equal(inDialog.seen, false, 'a preview is not a pill on the page, so the once-ever tip is not spent on it');
   assert.deepEqual(inDialog.said.filter(s => /Tip: to round/.test(s)), [], 'and nothing says it');
   await pg.evaluate(() => closeIo());
-  await pg.waitForTimeout(300);
+  await settle(pg);
   await blankWithCaret(pg);
   await pg.keyboard.type('Share {= 10/3}', { delay: 5 });
-  await pg.waitForTimeout(350);
+  await settle(pg);
   await pg.keyboard.press('Escape');
   // #1825: a tip waits its turn behind any tip already speaking (here, the first-pill welcome), so wait for it
   await waitFn(pg, () => window.__said.some(s => /Tip: to round/.test(s || '')), null, 15000).catch(() => {});
@@ -11355,9 +11408,9 @@ test('UXP-339 leaving a point right after typing a closing brace stays left, and
   const bad = [];
   for (const k of CASES) {
     await pg.evaluate(() => { root.children = [mkNode(''), mkNode('another point')]; buildIndex(root); markDirty(); render(); });
-    await pg.waitForTimeout(200);
+    await settle(pg);
     await pg.evaluate(() => { const c = document.querySelector('.node-content[data-id]'); const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id; });
-    await pg.keyboard.type(k.typed, { delay: 10 }); await pg.waitForTimeout(200);
+    await pg.keyboard.type(k.typed, { delay: 10 }); await settle(pg);
     const r = await pg.evaluate(async (last) => {
       const c = document.querySelector('.node-content[data-editing]');
       document.execCommand('insertText', false, last);   // the input that schedules the restore
@@ -11387,9 +11440,9 @@ test('Open selects the correct document and Save target after success or failure
       try {
         await pg.goto(APP);
         await pg.waitForSelector('#outline', { timeout: 10000 });
-        await pg.waitForTimeout(700);
+        await settle(pg);
         await pg.keyboard.press('Escape');
-        await pg.waitForTimeout(250);
+        await settle(pg);
         await pg.evaluate((mode) => {
           const opml = text => `<opml version="2.0"><head></head><body><outline text="${text}"/></body></opml>`;
           window.__writes = { old: [], next: [] };
@@ -11482,7 +11535,7 @@ test('#1592 dragging a toolbar chooser row moves it one down into the last slot,
       await pg.mouse.down();
       await pg.mouse.move(t.x + t.width / 2, t.y + t.height / 2, { steps: 5 });
       await pg.mouse.up();
-      await pg.waitForTimeout(100);
+      await settle(pg);
     };
     const before = (await order()).dom;
     const n = before.length;
@@ -11505,11 +11558,11 @@ test('#1661 printing shows only the outline, with no doors and the open point co
   const pg = await fresh();
   try {
     await pg.evaluate(() => adoptDoc(fromOpml(STARTERS[0].opml), { fileName: 'unsaved' }));
-    await pg.waitForTimeout(400);
+    await settle(pg);
     const id = await pg.evaluate(() => [...document.querySelectorAll('.node-content[data-id]')]
       .find(c => nodeById(c.dataset.id)?.text.startsWith('Open tasks left')).dataset.id);
     await pg.click(`.node-content[data-id="${id}"]`);
-    await pg.waitForTimeout(200);
+    await settle(pg);
     assert.ok(await pg.evaluate(i => document.querySelector(`.node-content[data-id="${i}"]`).dataset.editing, id),
       'precondition: the pill point is open, showing its source');
     await pg.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
@@ -11546,7 +11599,7 @@ test('#1542 Alt+F10 reaches the selection toolbar, and Enter, Space and Escape d
     const select = async () => {
       await pg.keyboard.press('End');
       for (let i = 0; i < 3; i++) await pg.keyboard.press('Shift+ArrowLeft');
-      await pg.waitForTimeout(250);
+      await settle(pg);
       assert.ok(await pg.evaluate(() => document.getElementById('sel-tb').classList.contains('on')),
         'precondition: an intentional selection shows the toolbar');
     };
@@ -11573,7 +11626,7 @@ test('#1542 Alt+F10 reaches the selection toolbar, and Enter, Space and Escape d
     assert.deepEqual([s.label, s.sel], ['Bold', 'now'], 'ArrowLeft at the first icon holds and keeps the selection');
     await roveTo('Strikethrough');
     assert.equal((await state()).sel, 'now', 'roving moves no caret and drops no selection');
-    await pg.keyboard.press('Enter'); await pg.waitForTimeout(200);
+    await pg.keyboard.press('Enter'); await settle(pg);
     s = await state();
     assert.equal(s.text, 'Buy milk ~~now~~', 'Enter runs the active action, the same wrap the mouse gets');
     assert.equal(s.label, null, 'and leaves the toolbar');
@@ -11582,13 +11635,13 @@ test('#1542 Alt+F10 reaches the selection toolbar, and Enter, Space and Escape d
       const c = document.querySelector('.node-content[data-editing]'); c.innerHTML = editModeHTML(root.children[0]); setCaretByOffset(c, 0); });
     await select();
     await pg.keyboard.press('Alt+F10'); await roveTo('Highlight');
-    await pg.keyboard.press(' '); await pg.waitForTimeout(200);
+    await pg.keyboard.press(' '); await settle(pg);
     assert.equal((await state()).text, 'Buy milk ==now==', 'Space runs it too');
 
     await pg.evaluate(() => { root.children[0].text = 'Buy milk now';
       const c = document.querySelector('.node-content[data-editing]'); c.innerHTML = editModeHTML(root.children[0]); setCaretByOffset(c, 0); });
     await select();
-    await pg.keyboard.press('Alt+F10'); await pg.keyboard.press('Escape'); await pg.waitForTimeout(200);
+    await pg.keyboard.press('Alt+F10'); await pg.keyboard.press('Escape'); await settle(pg);
     s = await state();
     assert.deepEqual([s.inPoint, s.label, s.painted, s.sel, s.text], [true, null, [], 'now', 'Buy milk now'],
       'Escape backs out of the toolbar only: still editing, selection kept, nothing applied');
@@ -11605,13 +11658,13 @@ test('table view: + Table view shows a typed list as a grid that edits its point
   const pg = await fresh();
   await pg.evaluate(() => { adoptDoc(fromOpml('<?xml version="1.0"?><opml version="2.0"><head><title>Farm</title></head>' +
     '<body><outline text=""/><outline text="## Last year"><outline text="Leek {prop beds: 9}"/></outline></body></opml>')); render(); });
-  await pg.waitForTimeout(300);
+  await settle(pg);
   await pg.click('.node-content');
   const type = s => pg.keyboard.type(s, { delay: 5 });
   await type('## Crops'); await pg.keyboard.press('Enter'); await pg.keyboard.press('Tab');
   await type('Kale {prop beds: 4} {prop yield: 30}'); await pg.keyboard.press('Enter');
   await type('Chard {prop beds: 2} {prop yield: 12}'); await pg.keyboard.press('Escape');
-  await pg.waitForTimeout(500);
+  await settle(pg);
 
   const doorsOn = title => pg.evaluate(t => {
     const r = [...document.querySelectorAll('.node-row')].find(r => (r.querySelector('.node-content')?.innerText || '').trim() === t);
@@ -11621,7 +11674,7 @@ test('table view: + Table view shows a typed list as a grid that edits its point
   await pg.evaluate(() => [...document.querySelectorAll('.node-row')]
     .find(r => (r.querySelector('.node-content')?.innerText || '').trim() === 'Crops')
     .querySelector(':scope > .addrow-affordance[aria-label="Show list as table view: Crops"]').click());
-  await pg.waitForTimeout(600);
+  await settle(pg);
 
   const grid = await pg.evaluate(() => {
     const hosts = document.querySelectorAll('.md-table-host');
@@ -11640,14 +11693,14 @@ test('table view: + Table view shows a typed list as a grid that edits its point
   // Edit through the grid with real keys: the POINT changes.
   await pg.locator('td.mt-qcell[data-c="1"]').first().click();
   await pg.keyboard.press('Control+a'); await type('7'); await pg.keyboard.press('Tab');
-  await pg.waitForTimeout(600);
+  await settle(pg);
   const beds = await pg.evaluate(() => nodeById(root.children[0].children.find(n => /Kale/.test(n.text)).id)
     .props.find(p => p.key === 'beds').val);
   assert.equal(beds, '7', 'a cell edit wrote back to Kale');
 
   // Undo twice (the edit, then the insert): the list is back to points only.
   await pg.evaluate(() => document.activeElement?.blur());
-  await pg.keyboard.press('Control+z'); await pg.keyboard.press('Control+z'); await pg.waitForTimeout(400);
+  await pg.keyboard.press('Control+z'); await pg.keyboard.press('Control+z'); await settle(pg);
   const after = await pg.evaluate(() => root.children[0].children.map(n => n.type));
   assert.ok(!after.includes('base'), 'undo takes the table view away: ' + JSON.stringify(after));
   await pg.close();
@@ -11660,9 +11713,9 @@ test('table view: the strip names a list whose title pill reads its own props', 
   await pg.evaluate(() => { adoptDoc(fromOpml('<?xml version="1.0"?><opml version="2.0"><head><title>T</title></head><body>' +
     '<outline text="Trip {= budget - sum(cost)} left {prop budget: 400}"><outline text="Train {prop cost: 120}"/>' +
     '<outline text="Hotel {prop cost: 180}"/></outline></body></opml>')); render(); });
-  await pg.waitForTimeout(300);
+  await settle(pg);
   await pg.evaluate(() => [...document.querySelectorAll('.addrow-affordance')].find(d => d.textContent.trim() === '+ Table view').click());
-  await pg.waitForTimeout(600);
+  await settle(pg);
   const strips = await pg.evaluate(() => [...document.querySelectorAll('.mt-qbase-expr')].map(e => e.textContent));
   assert.deepEqual(strips, ['Points in Trip 100 left'], 'the strip shows the value the point shows, not #ERR');
   await pg.close();
@@ -11678,8 +11731,8 @@ test('table view: Shift+F10 on a row reaches "Show list as table view" at the to
   const type = s => pg.keyboard.type(s, { delay: 5 });
   await type('Hive 1 {prop honey: 18}'); await pg.keyboard.press('Enter');
   await type('Hive 2 {prop honey: 11}');
-  await pg.waitForTimeout(300);
-  await pg.keyboard.press('Shift+F10'); await pg.waitForTimeout(450);
+  await settle(pg);
+  await pg.keyboard.press('Shift+F10'); await settle(pg);
   const steps = await pg.evaluate(() => {
     const items = [...document.querySelectorAll('#bpop [role=menuitem]')];
     return { at: items.indexOf(document.activeElement), want: items.findIndex(i => i.innerText.trim() === 'Show list as table view') };
@@ -11688,7 +11741,7 @@ test('table view: Shift+F10 on a row reaches "Show list as table view" at the to
   for (let i = steps.at; i < steps.want; i++) await pg.keyboard.press('ArrowDown');
   const focused = await pg.evaluate(() => document.activeElement?.innerText.trim());
   assert.equal(focused, 'Show list as table view', 'the arrows reach the item');
-  await pg.keyboard.press('Enter'); await pg.waitForTimeout(600);
+  await pg.keyboard.press('Enter'); await settle(pg);
   const r = await pg.evaluate(() => ({
     first: root.children[0].qbase || null,
     rows: [...(document.querySelector('.md-table-host')?.querySelectorAll('tr') || [])].map(tr => [...tr.children].filter(td => !td.classList.contains("mt-rowh")).map(td => td.innerText.trim())),
@@ -11707,7 +11760,7 @@ test('table view: the doors of a list stay on a 320px screen', { skip: skip() },
   await pg.evaluate(() => { adoptDoc(fromOpml('<?xml version="1.0"?><opml version="2.0"><head><title>F</title></head><body>' +
     '<outline text="## Crops"><outline text="Kale {prop beds: 4} {prop yield: 30}"/><outline text="Chard {prop beds: 2} {prop yield: 12}"/></outline>' +
     '</body></opml>')); render(); });
-  await pg.waitForTimeout(400);
+  await settle(pg);
   const r = await pg.evaluate(() => {
     const doors = [...document.querySelectorAll('.node-row > .addrow-affordance')];
     return { n: doors.length, off: doors.filter(d => d.getBoundingClientRect().right > innerWidth).map(d => d.textContent),
@@ -11730,9 +11783,9 @@ test('table view slice 2: a header press and Enter cycle the sort, announced, fo
     await pg.evaluate(() => { adoptDoc(fromOpml('<?xml version="1.0"?><opml version="2.0"><head><title>Farm</title></head><body>' +
       '<outline text="## Crops"><outline text="Kale {prop beds: 4} {prop yield: 30}"/><outline text="Chard {prop beds: 2} {prop yield: 12}"/>' +
       '<outline text="Beans {prop beds: 3} {prop yield: 20}"/></outline><outline text="Notes"/></body></opml>')); render(); });
-    await pg.waitForTimeout(400);
+    await settle(pg);
     await pg.evaluate(() => document.querySelector('.addrow-affordance[aria-label="Show list as table view: Crops"]').click());
-    await pg.waitForTimeout(600);
+    await settle(pg);
     // Read what the sort door SAID, not the shared toast: a deferred onboarding tip can repaint it.
     await pg.evaluate(() => { const hint = window.flashHint; window.__said = [];
       window.flashHint = (msg, replay) => { if (/^(Sorted by|Rows back)/.test(msg)) window.__said.push(msg); return hint(msg, replay); }; });
@@ -11755,7 +11808,7 @@ test('table view slice 2: a header press and Enter cycle the sort, announced, fo
     await pg.evaluate(() => { const n = root.children[1]; const el = document.querySelector(`.node-content[data-id="${n.id}"]`);
       enterEdit(el, n); el.focus(); activeContentId = n.id; });
     await pg.locator('.mt-qsort[data-c="1"]').click();
-    await pg.waitForTimeout(400);
+    await settle(pg);
     s = await st();
     assert.deepEqual(s.sort, { col: 1, dir: 'asc' }, 'the press wrote the same qbase.sort the editor writes');
     assert.deepEqual(s.names, ['Chard', 'Beans', 'Kale'], 'rows ordered by beds, smallest first');
@@ -11767,11 +11820,11 @@ test('table view slice 2: a header press and Enter cycle the sort, announced, fo
 
     // Keyboard: focus the header and press Enter twice; focus stays on the same header throughout.
     await pg.locator('.mt-qsort[data-c="1"]').focus();
-    await pg.keyboard.press('Enter'); await pg.waitForTimeout(400);
+    await pg.keyboard.press('Enter'); await settle(pg);
     s = await st();
     assert.deepEqual([s.sort, s.names, s.aria, s.active], [{ col: 1, dir: 'desc' }, ['Kale', 'Beans', 'Chard'], ['1:descending'], 'header 1'],
       'Enter reverses it and focus is still on the beds header');
-    await pg.keyboard.press('Enter'); await pg.waitForTimeout(400);
+    await pg.keyboard.press('Enter'); await settle(pg);
     s = await st();
     assert.deepEqual([s.sort, s.names, s.aria, s.active], [null, ['Kale', 'Chard', 'Beans'], [], 'header 1'],
       'a third Enter returns document order, and the header keeps focus');
@@ -11780,11 +11833,11 @@ test('table view slice 2: a header press and Enter cycle the sort, announced, fo
     assert.equal(s.strip, null, 'the strip stops naming a sort');
     await pg.keyboard.press('Shift+Tab'); await pg.keyboard.press('Tab');
     assert.equal((await st()).active, 'header 1', 'the header is in the Tab order');
-    await pg.keyboard.press('Space'); await pg.waitForTimeout(400);
+    await pg.keyboard.press('Space'); await settle(pg);
     assert.deepEqual((await st()).sort, { col: 1, dir: 'asc' }, 'Space works like Enter');
 
     for (const width of [320, 375]) {
-      await pg.setViewportSize({ width, height: 800 }); await pg.waitForTimeout(300);
+      await pg.setViewportSize({ width, height: 800 }); await settle(pg);
       const w = await pg.evaluate(() => document.documentElement.scrollWidth > innerWidth);
       assert.equal(w, false, `no sideways page scroll at ${width}px with a sorted header`);
     }
@@ -11805,13 +11858,13 @@ test('#1666 a running order of h:mm times totals 2:05, and the h:mm box can be u
     await k('## Run'); await pg.keyboard.press('Enter'); await pg.keyboard.press('Tab');
     await k('S1 {prop t: 1:15}'); await pg.keyboard.press('Enter');
     await k('S2 {prop t: 0:50}'); await pg.keyboard.press('Escape');
-    await pg.waitForTimeout(300);
+    await settle(pg);
     await pg.evaluate(() => {
       const c = document.querySelector(`.node-content[data-id="${root.children[0].id}"]`);
       enterEdit(c, root.children[0]); c.focus(); activeContentId = root.children[0].id;
     });
     await pg.keyboard.press('End'); await k(' {= sum(t)}'); await pg.keyboard.press('Escape');
-    await pg.waitForTimeout(400);
+    await settle(pg);
     const pill = () => pg.evaluate(() => {
       const el = document.querySelector(`.node-content[data-id="${root.children[0].id}"] .math-roll`);
       return el ? el.querySelector('.math-result')?.innerText.trim() + ' | ' + el.innerText.replace(/\s+/g, ' ') : null;
@@ -11826,14 +11879,14 @@ test('#1666 a running order of h:mm times totals 2:05, and the h:mm box can be u
       ed.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
       ed.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     });
-    await pg.waitForTimeout(300);
+    await settle(pg);
     const box = pg.getByLabel('Show as hours and minutes (h:mm)');
     assert.equal(await box.count(), 1, 'exactly one control carries the h:mm name');
     assert.equal(await box.isChecked(), true, 'it opens ticked, matching the pill');
     await box.focus(); await pg.keyboard.press('Space');
     assert.equal(await box.isChecked(), false, 'Space unticks it from the keyboard');
     await pg.keyboard.press('Enter');
-    await pg.waitForTimeout(400);
+    await settle(pg);
     const after = await pg.evaluate(() => ({ fmt: root.children[0].math?.[0]?.fmt || null }));
     assert.deepEqual(after.fmt, { time: false }, 'the opt-out is stored, so it sticks');
     assert.match((await pill()) || '', /^2\.083/, 'and the pill shows decimal hours again');
@@ -11873,9 +11926,9 @@ async function slice4Table(pg) {
   // every flash is logged, so a later tip cannot hide the announcement a write made
   await pg.evaluate(o => { const f = flashHint; window.__hints = []; flashHint = (m, ...r) => { __hints.push(String(m)); return f(m, ...r); };
     adoptDoc(fromOpml(o)); render(); }, SLICE4_OPML);
-  await pg.waitForTimeout(300);
+  await settle(pg);
   await pg.evaluate(() => { const l = root.children[0]; createListTableView(l, listTableSpec(l, knownStates(root)).cols); });
-  await pg.waitForTimeout(400);
+  await settle(pg);
 }
 const s4 = {
   list: () => root.children[0].children.filter(n => !n.qbase).map(n => n.text.trim()),
@@ -11892,13 +11945,13 @@ test('table view slice 4: the keyboard renames, moves and adds points, and undo 
     await slice4Table(pg);
     const type = s => pg.keyboard.type(s, { delay: 5 });
     const ev = fn => pg.evaluate(fn);
-    const blurUndo = async () => { await ev(() => document.activeElement?.blur()); await pg.keyboard.press('Control+z'); await pg.waitForTimeout(400); };
+    const blurUndo = async () => { await ev(() => document.activeElement?.blur()); await pg.keyboard.press('Control+z'); await settle(pg); };
 
     // Rename: the Name cell edits the title part; the tag and the property stay.
     await cellOf(pg, 'Kale', 0).click();
     assert.equal(await ev(() => document.activeElement.textContent), 'Kale', 'the cell shows the title part to edit');
     await pg.keyboard.press('Control+a'); await type('Curly kale'); await pg.keyboard.press('Tab');
-    await pg.waitForTimeout(500);
+    await settle(pg);
     assert.deepEqual(await ev(s4.list), ['Curly kale #veg', 'Chard', 'Beans'], 'renamed, tag kept');
     assert.equal(await ev(() => root.children[0].children[1].props.find(p => p.key === 'beds').val), '4', 'property kept');
     assert.match(await ev(s4.hint), /Renamed "Kale #veg" to "Curly kale #veg"/);
@@ -11908,12 +11961,12 @@ test('table view slice 4: the keyboard renames, moves and adds points, and undo 
 
     // Move: Alt+Up on Chard swaps it above Kale in the LIST, and focus follows it.
     await cellOf(pg, 'Chard', 1).click();
-    await pg.keyboard.press('Alt+ArrowUp'); await pg.waitForTimeout(400);
+    await pg.keyboard.press('Alt+ArrowUp'); await settle(pg);
     assert.deepEqual(await ev(s4.list), ['Chard', 'Kale #veg', 'Beans'], 'the point moved in the outline');
     let f = await ev(s4.focus);
     assert.deepEqual([f.title, f.c], ['Chard', '1'], 'focus stayed on the moved point, same column');
     assert.match(await ev(s4.hint), /Moved "Chard" up in Crops/);
-    await pg.keyboard.press('Alt+ArrowUp'); await pg.waitForTimeout(300);
+    await pg.keyboard.press('Alt+ArrowUp'); await settle(pg);
     assert.match(await ev(s4.hint), /Already the first point/, 'a move past the edge says why');
     assert.ok(await ev(() => !!root.children[0].children[0].qbase), 'the table itself stays the first point');
     await blurUndo();
@@ -11921,13 +11974,13 @@ test('table view slice 4: the keyboard renames, moves and adds points, and undo 
 
     // Add: Tab past the last cell makes a point at the end of the list and lands in its Name cell.
     await cellOf(pg, 'Beans', 1).click();
-    await pg.keyboard.press('Tab'); await pg.waitForTimeout(500);
+    await pg.keyboard.press('Tab'); await settle(pg);
     f = await ev(s4.focus);
     assert.equal(f.c, '0', 'the caret is in the new row');
     assert.equal((await ev(s4.list)).length, 4, 'a point was added to the list');
     assert.match(await ev(s4.hint), /Added a point to Crops/);
     await type('Peas'); await pg.keyboard.press('Tab'); await type('6'); await pg.keyboard.press('Enter');
-    await pg.waitForTimeout(500);
+    await settle(pg);
     const peas = await ev(() => { const n = root.children[0].children.at(-1); return [n.text.trim(), n.props.find(p => p.key === 'beds')?.val]; });
     assert.deepEqual(peas, ['Peas', '6'], 'typing the new row fills the point and its property');
     for (let i = 0; i < 3; i++) await blurUndo();
@@ -11935,9 +11988,9 @@ test('table view slice 4: the keyboard renames, moves and adds points, and undo 
 
     // Sorted: reorder means document order, so the move refuses and says how to get it back.
     await ev(() => { const b = root.children[0].children[0]; b.qbase.sort = { col: 1, dir: 'asc' }; markDirty(); render(); });
-    await pg.waitForTimeout(300);
+    await settle(pg);
     await cellOf(pg, 'Kale', 1).click();
-    await pg.keyboard.press('Alt+ArrowUp'); await pg.waitForTimeout(300);
+    await pg.keyboard.press('Alt+ArrowUp'); await settle(pg);
     assert.deepEqual(await ev(s4.list), ['Kale #veg', 'Chard', 'Beans'], 'a sorted table does not move points');
     assert.match(await ev(s4.hint), /sorted by beds\. Clear the sort/);
     assert.deepEqual(pageErrors, []);
@@ -11954,11 +12007,11 @@ test('#1704 a list table view: arrows and Shift+Tab keep focus in the grid, and 
     await pg.evaluate(o => { adoptDoc(fromOpml(o)); const l = root.children[0];
       l.children.forEach(n => setDateProp(n, 'due', '2026-12-01')); render();
       createListTableView(l, listTableSpec(l, knownStates(root)).cols); }, SLICE4_OPML);
-    await pg.waitForTimeout(400);
+    await settle(pg);
     const at = () => pg.evaluate(() => { const a = document.activeElement;
       return a.matches('.mt-qsort') ? 'head:' + a.dataset.c : a.matches('td.mt-cell') ? nodeById(a.closest('tr').dataset.nid).text.split(' ')[0] + ':' + a.dataset.c
         : a.matches('.node-content') ? 'point:' + a.innerText.trim() : a.tagName; });
-    const key = async k => { await pg.keyboard.press(k); await pg.waitForTimeout(150); return at(); };
+    const key = async k => { await pg.keyboard.press(k); await settle(pg); return at(); };
     const dueC = await pg.evaluate(() => String(qbaseColList(root.children[0].children[0].qbase.cols).findIndex(x => x.field.trim() === 'due')));
     assert.notEqual(dueC, '-1', 'the table has a due column');
 
@@ -11970,10 +12023,10 @@ test('#1704 a list table view: arrows and Shift+Tab keep focus in the grid, and 
     assert.equal(await key('ArrowDown'), 'point:Kale #veg', 'down past the last row leaves for the next point, not <body>');
     await cellOf(pg, 'Kale', 0).click();
     assert.equal(await key('Shift+Tab'), 'head:' + dueC, 'Shift+Tab from the first cell reaches the header, not <body>');
-    await pg.keyboard.press('Enter'); await pg.waitForTimeout(300);   // the header still sorts from here
+    await pg.keyboard.press('Enter'); await settle(pg);   // the header still sorts from here
     assert.ok((await at()).startsWith('head:'), 'Enter on the header keeps focus there');
     await pg.evaluate(() => { delete root.children[0].children[0].qbase.sort; markDirty(); render(); });
-    await pg.waitForTimeout(300);
+    await settle(pg);
 
     const row = t => pg.evaluate(t => { const n = root.children[0].children.find(n => n.text.startsWith(t));
       const d = document.querySelector(`.node[data-id="${n.id}"]`);
@@ -11981,13 +12034,13 @@ test('#1704 a list table view: arrows and Shift+Tab keep focus in the grid, and 
         d.querySelector(':scope > .node-props-row')?.innerText.replace(/\s+/g, ' ').trim() || '']; }, t);
     await cellOf(pg, 'Chard', 0).click();
     await pg.keyboard.press('End'); await pg.keyboard.type('s'); await pg.keyboard.press('Enter');
-    await pg.waitForTimeout(400);
+    await settle(pg);
     assert.equal(await at(), 'Beans:0', 'Enter moved down a row');
     assert.match((await row('Chards'))[0], /^Chards/, 'the renamed point\'s outline row reads the new name while focus stays in the grid');
     const dueWas = (await row('Beans'))[1];
     await cellOf(pg, 'Beans', dueC).click();
     await pg.keyboard.press('Control+a'); await pg.keyboard.type('2026-12-03'); await pg.keyboard.press('Shift+Enter');
-    await pg.waitForTimeout(400);
+    await settle(pg);
     assert.equal(await pg.evaluate(() => root.children[0].children.at(-1).props.find(p => p.key === 'due')?.val), '2026-12-03');
     const dueNow = (await row('Beans'))[1];
     assert.ok(/due/.test(dueNow) && dueNow !== dueWas, `the outline row's due chip shows the new date on the same commit: ${dueWas} -> ${dueNow}`);
@@ -12004,7 +12057,7 @@ test('#1778 a table view cell commit repaints the list total and the caption whi
     await pg.evaluate(() => { adoptDoc(fromOpml('<?xml version="1.0"?><opml version="2.0"><head><title>W</title></head><body>'
       + '<outline text="Week {= sum(hours)}"><outline text="A {prop hours: 2:30}"/><outline text="B {prop hours: 0:45}"/></outline></body></opml>'));
       render(); const l = root.children[0]; createListTableView(l, listTableSpec(l, knownStates(root)).cols); });
-    await pg.waitForTimeout(400);
+    await settle(pg);
     const hc = await pg.evaluate(() => String(qbaseColList(root.children[0].children[0].qbase.cols).findIndex(x => x.field.trim() === 'hours')));
     assert.notEqual(hc, '-1', 'the table has an hours column');
     const head = () => pg.evaluate(() => document.querySelector(`.node-content[data-id="${root.children[0].id}"]`).innerText.trim());
@@ -12012,7 +12065,7 @@ test('#1778 a table view cell commit repaints the list total and the caption whi
     assert.match(await head(), /3:15/, 'the total before');
     await cellOf(pg, 'B', hc).click();
     await pg.keyboard.press('Control+a'); await pg.keyboard.type('1:00'); await pg.keyboard.press('Enter');
-    await pg.waitForTimeout(400);
+    await settle(pg);
     assert.ok(await pg.evaluate(() => !!document.activeElement.closest('.md-table-host')), 'focus stayed in the grid');
     assert.match(await head(), /3:30/, 'the heading total reads the committed cell');
     assert.ok(!/3:15/.test(await cap()), 'and nothing in the table still shows the old total');
@@ -12023,12 +12076,12 @@ test('#1778 a table view cell commit repaints the list total and the caption whi
     await pg.evaluate(() => { const bs = mkNode('| Name | HP |\n| --- | --- |\n| Orc | 12 |\n| Goblin | 7 |', 'base'); bs.varbase = {};
       root.children = [bs, mkNode('Orc has {= Orc.HP + 0}')];
       markDirty(); buildIndex(root, null); promoteLoadedShorthand(root); buildIndex(root, null); render(); });
-    await pg.waitForTimeout(400);
+    await settle(pg);
     const reader = () => pg.evaluate(() => document.querySelector(`.node-content[data-id="${root.children[1].id}"]`).innerText.replace(/\s+/g, ' '));
     assert.match(await reader(), /= 12$/, 'the reader before');
     await pg.locator('.md-table-host td.mt-cell').filter({ hasText: /^12$/ }).first().click();
     await pg.keyboard.press('Control+a'); await pg.keyboard.type('20'); await pg.keyboard.press('Enter');
-    await pg.waitForTimeout(400);
+    await settle(pg);
     assert.ok(await pg.evaluate(() => !!document.activeElement.closest('.md-table-host')), 'focus stayed in the authored grid');
     assert.match(await reader(), /= 20$/, 'the point reading Orc.HP shows the committed cell');
     assert.deepEqual(pageErrors, []);
@@ -12045,7 +12098,7 @@ test('#1707 a table view column has a Column menu: Number format rounds a formul
       + '<outline text="## Station 4"><outline text="A {prop hours: 38:30}"/><outline text="B {prop hours: 41:20}"/></outline></body></opml>'));
       render(); const l = root.children[0]; createListTableView(l, listTableSpec(l, knownStates(root)).cols);
       const qb = l.children[0].qbase; qb.cols.push({ name: 'Short', field: '= 36 - hours' }); markDirty(); render(); });
-    await pg.waitForTimeout(400);
+    await settle(pg);
     const c = await pg.evaluate(() => String(root.children[0].children[0].qbase.cols.length - 1));
     const col = () => pg.evaluate(c => [...document.querySelectorAll(`.md-table-host tr[data-nid] td.mt-cell[data-c="${c}"]`)].map(td => td.innerText.trim()), c);
     const items = () => pg.evaluate(() => getComputedStyle(document.getElementById('mt-colpanel')).display === 'none' ? []
@@ -12055,22 +12108,22 @@ test('#1707 a table view column has a Column menu: Number format rounds a formul
       'the dimmed Calendar names the door a table view has');
 
     await pg.locator(`.mt-qsort[data-c="${c}"]`).focus();
-    await pg.keyboard.press('Shift+F10'); await pg.waitForTimeout(200);
+    await pg.keyboard.press('Shift+F10'); await settle(pg);
     assert.deepEqual(await items(), ['Number format…', 'Edit columns…'], 'Shift+F10 on a formula header opens its Column menu');
-    await pg.keyboard.press('Escape'); await pg.waitForTimeout(200);
-    await pg.locator('.mt-qsort[data-c="0"]').click({ button: 'right' }); await pg.waitForTimeout(200);
+    await pg.keyboard.press('Escape'); await settle(pg);
+    await pg.locator('.mt-qsort[data-c="0"]').click({ button: 'right' }); await settle(pg);
     assert.deepEqual(await items(), ['Edit columns…'], 'right-click opens it too; a title column has no number format');
     assert.equal(await pg.evaluate(() => root.children[0].children[0].qbase.sort), undefined, 'and a right-click does not sort');
-    await pg.keyboard.press('Escape'); await pg.waitForTimeout(200);
+    await pg.keyboard.press('Escape'); await settle(pg);
 
-    await pg.locator(`.mt-qsort[data-c="${c}"]`).click({ button: 'right' }); await pg.waitForTimeout(200);
-    await pg.locator('#mt-colpanel .mt-col-item').filter({ hasText: 'Number format' }).click(); await pg.waitForTimeout(300);
+    await pg.locator(`.mt-qsort[data-c="${c}"]`).click({ button: 'right' }); await settle(pg);
+    await pg.locator('#mt-colpanel .mt-col-item').filter({ hasText: 'Number format' }).click(); await settle(pg);
     await pg.locator('#io-fld-decimals').fill('1');
-    await pg.locator('#io-card').getByRole('button', { name: 'Apply', exact: true }).click(); await pg.waitForTimeout(400);
+    await pg.locator('#io-card').getByRole('button', { name: 'Apply', exact: true }).click(); await settle(pg);
     assert.deepEqual(await col(), ['-2.5', '-5.3'], 'Decimal places rounds the column');
 
-    await pg.evaluate(() => editQBase(root.children[0].children[0])); await pg.waitForTimeout(300);
-    await pg.locator('#io-card').getByRole('button', { name: 'Save', exact: true }).click(); await pg.waitForTimeout(400);
+    await pg.evaluate(() => editQBase(root.children[0].children[0])); await settle(pg);
+    await pg.locator('#io-card').getByRole('button', { name: 'Save', exact: true }).click(); await settle(pg);
     assert.deepEqual(await col(), ['-2.5', '-5.3'], 'an Edit query Save keeps the format');
     const opml = await pg.evaluate(() => toOpml(root));
     assert.match(opml, /&quot;fmt&quot;:\{&quot;decimals&quot;:1\}/, 'and it rides the _qbase attribute on save');
@@ -12090,20 +12143,20 @@ test('#1691 one Ctrl+Z reverses a header sort and an editor Save, and the table 
     const before = await st();
     assert.deepEqual([before.table, before.sort], [true, null], 'the fixture: a table view, unsorted');
 
-    await pg.locator('.mt-qsort[data-c="1"]').click(); await pg.waitForTimeout(300);
+    await pg.locator('.mt-qsort[data-c="1"]').click(); await settle(pg);
     assert.deepEqual((await st()).sort, { col: 1, dir: 'asc' }, 'precondition: the press sorted');
     await pg.evaluate(() => document.activeElement?.blur());
-    await pg.keyboard.press('Control+z'); await pg.waitForTimeout(400);
+    await pg.keyboard.press('Control+z'); await settle(pg);
     assert.deepEqual(await st(), before, 'one undo reverts the sort and leaves the table in place');
 
     // The editor: untick a column and Save, then undo.
-    await pg.evaluate(() => editQBase(root.children[0].children[0])); await pg.waitForTimeout(300);
+    await pg.evaluate(() => editQBase(root.children[0].children[0])); await settle(pg);
     await pg.locator('#io-card').getByRole('checkbox', { name: 'beds', exact: true }).uncheck();
     await pg.locator('#io-card').getByRole('button', { name: 'Save', exact: true }).click();
-    await pg.waitForTimeout(400);
+    await settle(pg);
     assert.equal((await st()).cols, 'title', 'precondition: Save dropped the unticked column');
     await pg.evaluate(() => document.activeElement?.blur());
-    await pg.keyboard.press('Control+z'); await pg.waitForTimeout(400);
+    await pg.keyboard.press('Control+z'); await settle(pg);
     assert.deepEqual(await st(), before, 'one undo reverts the Save and leaves the table in place');
     assert.deepEqual(pageErrors, []);
   } finally { await pg.close(); }
@@ -12119,22 +12172,22 @@ test('table view slice 4: the row handle and Shift+F10 open the same row menu', 
     const kaleId = await ev(() => root.children[0].children[1].id);
     await pg.hover(`tr[data-nid="${kaleId}"]`);
     await pg.click(`tr[data-nid="${kaleId}"] th.mt-rowh`);
-    await pg.waitForTimeout(250);
+    await settle(pg);
     assert.deepEqual(await items(), ['At the end of the list', 'Move up', 'Move down']);
     await pg.locator('#mt-colpanel [role=menuitem]', { hasText: 'Move down' }).dispatchEvent('mousedown');
-    await pg.waitForTimeout(400);
+    await settle(pg);
     assert.deepEqual(await ev(s4.list), ['Chard', 'Kale #veg', 'Beans'], 'the menu moved the point');
     // keyboard: Shift+F10 on a cell, focus lands inside the menu, Enter adds at the end
     await cellOf(pg, 'Beans', 1).click();
-    await pg.keyboard.press('Shift+F10'); await pg.waitForTimeout(300);
+    await pg.keyboard.press('Shift+F10'); await settle(pg);
     assert.equal(await ev(() => document.activeElement?.getAttribute('role')), 'menuitem', 'focus is in the menu');
     assert.equal(await ev(() => document.activeElement.innerText.trim()), 'At the end of the list');
-    await pg.keyboard.press('Enter'); await pg.waitForTimeout(400);
+    await pg.keyboard.press('Enter'); await settle(pg);
     assert.equal((await ev(s4.list)).length, 4, 'the keyboard added a point');
     assert.ok((await ev(s4.focus)).nid, 'and the caret is in the table, on the new row');
     // the + Add door shares the add path, so it is one undo step too (it had none)
     await ev(() => document.activeElement?.blur());
-    await pg.keyboard.press('Control+z'); await pg.waitForTimeout(400);
+    await pg.keyboard.press('Control+z'); await settle(pg);
     assert.equal((await ev(s4.list)).length, 3, 'undo removes the added point');
     assert.deepEqual(pageErrors, []);
   } finally { await pg.close(); }
@@ -12166,11 +12219,11 @@ test('table view: the query editor picks the columns of a list with checkboxes, 
     await pg.evaluate(() => { adoptDoc(fromOpml('<?xml version="1.0"?><opml version="2.0"><head><title>F</title></head><body>' +
       '<outline text="## Crops"><outline text="Kale {prop beds: 4} {prop yield: 30} {prop note: slugs}"/><outline text="Chard {prop beds: 2} {prop yield: 12}"/></outline>' +
       '</body></opml>')); render(); });
-    await pg.waitForTimeout(300);
+    await settle(pg);
     await pg.evaluate(() => [...document.querySelectorAll('.addrow-affordance')].find(d => d.textContent.trim() === '+ Table view').click());
-    await pg.waitForTimeout(500);
+    await settle(pg);
     await pg.locator('.mt-qbase-head').first().dispatchEvent('mousedown');
-    await pg.waitForTimeout(400);
+    await settle(pg);
     const box = name => pg.getByRole('group', { name: 'Show as columns' }).getByRole('checkbox', { name, exact: true });
     const state = () => pg.evaluate(() => ({
       boxes: [...document.querySelectorAll('.io-checks input')].map(b => [b.labels[0].textContent, b.checked]),
@@ -12204,7 +12257,7 @@ test('table view: the query editor picks the columns of a list with checkboxes, 
     await box('yield').focus(); await pg.keyboard.press('Space');   // and drop it again from the keyboard
 
     await pg.keyboard.press('Enter');   // Enter on a box saves, like every dialog field
-    await pg.waitForTimeout(500);
+    await settle(pg);
     const grid = await pg.evaluate(() => [...document.querySelector('.md-table-host').querySelectorAll('tr')]
       .map(tr => [...tr.children].filter(td => !td.classList.contains("mt-rowh")).map(td => td.innerText.trim())));
     assert.deepEqual(grid, [['Name', 'beds', 'note'], ['Kale', '4', 'slugs'], ['Chard', '2', '']], 'the grid shows the ticked columns');
@@ -12222,11 +12275,11 @@ test('table view: the column picker fits a 320px and a 375px screen', { skip: sk
         '<outline text="## Crops"><outline text="Kale {prop beds: 4} {prop yield: 30} {prop sowing_window_weeks: 6} {prop companion_planting_notes: x}"/>' +
         '<outline text="Chard {prop beds: 2} {prop yield: 12} {prop sowing_window_weeks: 3} {prop companion_planting_notes: y}"/></outline>' +
         '</body></opml>')); render(); });
-      await pg.waitForTimeout(300);
+      await settle(pg);
       await pg.evaluate(() => [...document.querySelectorAll('.addrow-affordance')].find(d => d.textContent.trim() === '+ Table view').click());
-      await pg.waitForTimeout(400);
+      await settle(pg);
       await pg.locator('.mt-qbase-head').first().dispatchEvent('mousedown');
-      await pg.waitForTimeout(300);
+      await settle(pg);
       const r = await pg.evaluate(() => {
         const opts = [...document.querySelectorAll('.io-checks-opt')];
         const card = document.getElementById('io-card');
@@ -12543,7 +12596,7 @@ test('#1875 a Welcome starter replaces the empty point and lands on its rendered
   assert.deepEqual(await pg.evaluate(() => root.children.map(n => n.text)), [''], 'precondition: a fresh document is one empty point');
   await pg.locator('#io-card .tpl-pick[aria-label="Insert the Weekly meal planner example"]').click();
   await waitFn(pg, () => !_welcomeOpen && root.children.some(n => n.text === '# Weekly meal planner'), null, 10000);
-  await pg.waitForTimeout(300);
+  await settle(pg);
   const r = await pg.evaluate(() => ({
     tops: root.children.map(n => n.text),
     editing: document.querySelectorAll('.node-content[data-editing]').length,
@@ -12578,7 +12631,7 @@ test('web images: protocol-relative, backslash and slashless spellings stay bloc
       blocked: [...document.querySelectorAll('#outline .web-img-blocked')].map(e => urlHost(e.dataset.webimg)).sort() }));
     assert.deepEqual(off, { allowed: false, imgs: 0, blocked: ['bs.example', 'mix.example', 'noslash.example', 'pr-rel.example'] },
       'every spelling renders the consent placeholder naming its real host, never an <img>');
-    await pg.waitForTimeout(300);
+    await settle(pg);
     assert.deepEqual(hits, [], 'and nothing reached the network while the document is private');
     // Control, once the document opts in: the browser resolves every spelling to a web host (so each was
     // remote), and a request does go out, so the empty list above is not a dead listener. Only the https
