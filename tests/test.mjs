@@ -28535,6 +28535,34 @@ test('units — parse decls, convert, normalize, and the substitution (SR-6)', (
   assert.equal(c.unitsToText(null), '', 'no units → empty text');
 });
 
+// The Custom units dialog opens on unitsToText(root.units) and saves by re-parsing that text, so
+// every line unitsToText writes must parse again. A ratio below 1e-6 or from 1e21 up prints in
+// e-notation (String(1e-9) is "1e-9"): micrograms ("mcg = 0.001 mg") came back as "mcg = 1e-9 kg",
+// the dialog warned about a line it wrote itself, and Save dropped the unit, so every convert()
+// pill that used it turned into an unknown-unit error.
+test('units — a ratio that prints in e-notation survives the Custom units dialog round-trip', () => {
+  const decls = 'mcg = 0.001 mg\nnm = 0.000001 mm\nzm = 1000000000000000000000 km\ncp\nmite = 0.0000001 cp';
+  const { value: t, warnings } = c.parseUnitDecls(decls);
+  assert.deepEqual(host(warnings), [], 'the typed declarations all parse');
+  const txt = c.unitsToText(host(t));
+  assert.match(txt, /^mcg = \d(?:\.\d+)?e-\d+ kg$/m, 'the case under test: unitsToText writes the tiny ratio in e-notation');
+  assert.match(txt, /^zm = \d(?:\.\d+)?e\+\d+ m$/m, 'and the huge one too');
+  const back = c.parseUnitDecls(txt);
+  assert.deepEqual(host(back.warnings), [], 'reopening the dialog shows no warning for its own text');
+  assert.deepEqual(Object.keys(back.value).sort(), Object.keys(t).sort(), 'saving again keeps every unit');
+  for (const k of nonEmpty(Object.keys(t), 'the declared units')) {
+    assert.equal(back.value[k].dim, t[k].dim, k + ' keeps its dimension');
+    assert.equal(back.value[k].ratio, t[k].ratio, k + ' keeps its exact ratio');
+  }
+  // the same notation typed by hand reads as the number it is
+  assert.equal(c.parseUnitDecls('ug = 1e-9 kg').value.ug.ratio, 1e-9);
+  assert.equal(c.parseUnitDecls('ug = 1E-3 mg').value.ug.ratio, 1e-3 * 1e-6);
+  assert.equal(c.parseUnitDecls('big = 2.5e3 m').value.big.ratio, 2500);
+  // and a malformed exponent still warns instead of guessing
+  for (const bad of nonEmpty(['x = 1e kg', 'x = 1e-  kg', 'x = e5 kg'], 'malformed exponents'))
+    assert.equal(c.parseUnitDecls(bad).warnings.length, 1, bad + ' warns');
+});
+
 // ── #1500: convert() has four failure modes and reported the fourth for all of them ──────────
 // `convert(10, blorp, kg)` and `convert(12, m2, ft2)` both read "a conversion between two different
 // kinds of units (like a length and a mass)", and there was no area dimension, so m2/ft2 (m3/ft3 here, since #1656 added area)
