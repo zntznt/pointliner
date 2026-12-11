@@ -27,6 +27,7 @@ No build or typecheck — it's one file. The one lint is ESLint's `no-undef`, an
 - **Custom OPML attributes are `_underscorePrefixed`.** Add serialize + parse in the same change or data drops on save.
 - **Theme via CSS custom properties.** The palette lives in two homes: CSS `:root` AND `applyTheme`/`applyAccentCSS`. A CSS-only edit silently regresses when the user toggles theme.
 - **No line numbers in docs.** Grep for function names — line numbers drift with every edit.
+- **Comment load is ratcheted (#1835).** A test pins the bytes of comment-only lines in `index.html` (`MAX_COMMENT_BYTES` in `tests/test.mjs`). It may only fall: a change that adds comment text prunes issue-history narrative (who found what, which PR) in the domain it touched, then lowers the number. Never raise it; the history lives in git and the issues.
 
 ## UX principles
 
