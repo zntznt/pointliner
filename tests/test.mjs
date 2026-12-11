@@ -28563,6 +28563,16 @@ test('units — a ratio that prints in e-notation survives the Custom units dial
     assert.equal(c.parseUnitDecls(bad).warnings.length, 1, bad + ' warns');
 });
 
+// #1932: an exponent lets the multiple, or a chain of them, leave the finite range.
+test('units — a multiple or chained ratio that overflows or underflows is refused with a warning', () => {
+  for (const decls of nonEmpty(['x = 1e999 kg', 'a = 1e200 kg\nx = 1e200 a', 'a = 1e-200 kg\nx = 1e-200 a'], 'out-of-range declarations')) {
+    const { value, warnings } = c.parseUnitDecls(decls);
+    assert.equal(value.x, undefined, decls + ' stores no unit x');
+    assert.deepEqual(host(warnings), ['"' + decls.split('\n').pop() + '": the multiple is too large or too small to convert with'], decls + ' warns');
+  }
+  assert.equal(c.parseUnitDecls('a = 1e200 kg\nx = 1e100 a').value.x.ratio, 1e300, 'a large ratio that still fits is kept');
+});
+
 // ── #1500: convert() has four failure modes and reported the fourth for all of them ──────────
 // `convert(10, blorp, kg)` and `convert(12, m2, ft2)` both read "a conversion between two different
 // kinds of units (like a length and a mass)", and there was no area dimension, so m2/ft2 (m3/ft3 here, since #1656 added area)

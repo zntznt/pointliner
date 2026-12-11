@@ -5107,7 +5107,9 @@ function parseUnitDecls(text, builtins = BUILTIN_UNITS) {
     const n = parseFloat(rhs[1]), ref = look(rhs[2].toLowerCase());
     if (!(n > 0)) { warnings.push('"' + line + '": the multiple must be a positive number'); continue; }
     if (!ref) { warnings.push('"' + line + '": unknown unit "' + rhs[2] + '" (define it above, or use a built-in)'); continue; }
-    table[name] = { dim: ref.dim, ratio: n * ref.ratio };
+    const ratio = n * ref.ratio;
+    if (!(Number.isFinite(ratio) && ratio > 0)) { warnings.push('"' + line + '": the multiple is too large or too small to convert with'); continue; }
+    table[name] = { dim: ref.dim, ratio };
   }
   return { value: table, warnings };
 }
