@@ -358,7 +358,7 @@ export function loadCores() {
     'parseActionPill','actionRhsValue','actionNewValue','formatStatValue','resolveStatTarget','formatStatLike',
     'artifactToShorthand','unfoldedPrefixLen','foldedOffsetFor',
     'unfoldArtifacts','refoldArtifacts','applyRefold','foldedTextForSave',
-    'anchorEditInlines','highlightGrammarText','grSrcSpanClean',
+    'anchorEditInlines','zwspOnlyToward','highlightGrammarText','grSrcSpanClean',
     'parseSequence','seqDeclParts','ruleDeclParts','makeGrammarRoll','sequenceLint','collectSequences','sequenceForKeyword','keywordIsDone','keywordIsHeld','seqDefString',
     'textBlockPrefix','unfoldTokensIn','artifactTokenRe','normStateKey','boardBlockReason','statusColWarning','baseStructMessage','colWidthLabel','mtColValueCount','mtRowValueCount','blockCmdsPool','slashActiveIdx',   // #1114: state matching, the Board refusal (#1401: and its now-shared unknown-values half), the slash pool
     'baseRefocusSelector',   // #1383: where focus goes back to after a base rebuild
@@ -399,7 +399,7 @@ export function loadCores() {
     'estParts','makeEstRoll','estChildPropExpr','renderEstPill',
     'upsertTemplate','removeTemplate','findTemplate','deepCloneNodeNewIds',
     'pickerTitle','treeRows','tagTreeRows','selectionRoots','resolveRefileTarget',   // LEAN FLOOR: /refile:title resolution; tag browser
-    'oracleBandOf','oracleBandLive',   // #1499: odds -> band, and the stored band verified against its odds
+    'oracleBandOf','oracleBandLive','oracleEditBody',   // #1499: odds -> band, and the stored band verified against its odds
     'oracleOdds','oracleOddsBody',   // G2: an oracle's odds read from the variables at ask time
     'rangeTableParts',      // G3: a pasted printed range table read into a one-rule grammar
     'diceSumWays',          // #1774: how many landings of n dice give each sum (2d6, 3d6 range tables)

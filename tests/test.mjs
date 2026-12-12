@@ -3270,6 +3270,26 @@ test('#1499 a stored band is VERIFIED against the odds, never trusted', () => {
   assert.equal(c.oracleBandLive(null), null);
 });
 
+test('#1935 an oracle record reopens in the oracle dialog with its odds, everything else in Edit grammar', () => {
+  const rec = (def, extra = {}) => ({ def, origin: 'origin', anon: true, ...extra });
+  assert.equal(c.oracleEditBody(rec('origin: Yes 3 | No 1', { oracle: 'likely' })), 'Yes 3 | No 1', 'a chip-made oracle');
+  assert.equal(c.oracleEditBody(rec('origin: Yes 5 | No 2')), 'Yes 5 | No 2', 'hand-tuned odds are still an oracle');
+  const swing = c.oracleParts('oracle: even + swing').body;
+  assert.equal(c.oracleEditBody(rec('origin: ' + swing)), swing, 'the six-way swing body');
+  assert.equal(c.oracleEditBody(rec('origin: {oracle: chaos_odds}', { oracle: 'chaos_odds' })), null,
+    'a state-read oracle has no odds to put in the field');
+  assert.equal(c.oracleEditBody(rec('origin: Yes 3 | No 1', { anon: false })), null, 'a named rule keeps Edit grammar');
+  assert.equal(c.oracleEditBody(rec('origin: red | blue')), null, 'not Yes/No');
+  assert.equal(c.oracleEditBody({ mode: 'cycle', items: ['Yes', 'No'], anon: true }), null, 'a deck');
+  assert.equal(c.oracleEditBody(null), null);
+  // the call sites: the pencil, the menu row and the edit path all ask the same core (P1)
+  assert.match(fnBody(_src, 'editGrammar'), /const odds = oracleEditBody\(g\);\s*\n\s*if \(odds != null\) \{\s*\n\s*openOracleDialog\(\{/,
+    'editGrammar routes an oracle to its own dialog');
+  assert.match(fnBody(_src, 'openOracleDialog'), /value: body, chips/, 'which opens on the stored odds');
+  assert.match(fnBody(_src, 'renderGrammarPill'), /const editLbl = oracleEditBody\(g\) != null \? 'Edit oracle' : 'Edit grammar';/);
+  assert.match(fnBody(_src, 'collectPillActions'), /oracleEditBody\(g\) != null \? 'Edit oracle' : 'Edit grammar'/);
+});
+
 test('#1499 both doors record the band, and the unfold and the label read it back', () => {
   // Door 1, the typed shorthand: the author's own word is stored, because the odds cannot recover
   // it — they are a legal hand-typed source too, so rebuilding {oracle: …} from them would rewrite
@@ -9451,6 +9471,21 @@ test('anchorEditInlines: no sentinels -> unchanged', () => {
   assert.equal(c.anchorEditInlines('plain <b>text</b>'), 'plain <b>text</b>');
 });
 
+test('#1935 zwspOnlyToward: only caret anchors lie between the caret and the edge', () => {
+  assert.equal(c.zwspOnlyToward(ZWSP, 1, true), true, 'Backspace from after a trailing anchor reaches the pill');
+  assert.equal(c.zwspOnlyToward('', 0, true), true);
+  assert.equal(c.zwspOnlyToward('ab', 0, true), true, 'caret at the start of following text');
+  assert.equal(c.zwspOnlyToward('ab', 1, true), false, 'a real character is in the way');
+  assert.equal(c.zwspOnlyToward(' b', 0, false), false, 'Delete sees the space');
+  assert.equal(c.zwspOnlyToward('ab', 2, false), true, 'caret at the end of preceding text');
+  assert.equal(c.zwspOnlyToward(ZWSP + 'x', 1, false), false);
+  // the call site: Backspace and Delete in edit mode select a pill before they delete it
+  const src = fnBody(_src, 'pillChipBeside');
+  assert.match(src, /zwspOnlyToward\(n\.data, sel\.anchorOffset, back\)/);
+  assert.match(src, /sib\.matches\('\[data-token\]'\)/);
+  assert.match(_src, /else if \(\(e\.key==='Backspace' \|\| e\.key==='Delete'\) && content\.dataset\.editing && \(chip = pillChipBeside\(content, e\.key==='Backspace'\)\)\) \{\s*\n\s*e\.preventDefault\(\);\s*\n\s*const r = document\.createRange\(\); r\.selectNode\(chip\);/);
+});
+
 test('highlightGrammarText: a promotable {…} is bounded at }, with NO sentinel/anchor', () => {
   // {a|b} promotes (alternation) without needing document vars; the span ends at }
   // and is followed by NOTHING extra — no U+0000 sentinel, no ZWSP anchor. The #45
@@ -10394,6 +10429,8 @@ test('#1403 every pill flavour with an edit dialog lists it — a census, not a 
     ['var pick',  { text: '[[var:k]]',     vars:    [{ key: 'k', name: 'who', expr: 'a|b', kind: 'pick' }] }],
     ['var dist',  { text: '[[var:k]]',     vars:    [{ key: 'k', name: 'cost', expr: '100 to 200', kind: 'dist' }] }],
     ['var formula', { text: '[[var:k]]',   vars:    [{ key: 'k', name: 'total', expr: '40 * 2' }] }],
+    ['seq',       { text: '[[seq:k]]',     seq:     [{ key: 'k', name: 'Flow', states: ['a', 'b'], doneFrom: 1 }] }],   // #1935
+    ['query',     { text: '[[query:k]]',   query:   [{ key: 'k', expr: 'is:todo' }] }],   // #1935
   ];
   for (const [name, node] of flavours) {
     const rows = nonEmpty(c.collectPillActions(node), name + ' pill rows');
@@ -10401,6 +10438,10 @@ test('#1403 every pill flavour with an edit dialog lists it — a census, not a 
       name + ' must offer its edit dialog here: ' + JSON.stringify(rows.map(r => r.label)));
     assert.ok(rows.some(r => r.label === 'Freeze to text'), name + ' keeps its freeze row');
   }
+  // #1935: and a focused pencil of every one of them answers Enter/Space
+  const pencilSel = /const pencil = e\.target\.closest\?\.\('([^']+)'\)/.exec(_src)?.[1] || '';
+  for (const cls of ['dice-edit', 'mk-edit', 'math-edit', 'gr-edit', 'var-edit', 'est-edit', 'seq-edit', 'query-edit'])
+    assert.ok(pencilSel.split(',').includes('.' + cls), cls + ' is in the pencil keyboard selector: ' + pencilSel);
   // the three variable flavours share ONE dialog, and the row must name the dialog it opens (P1) --
   // there were three different strings for it before ("Edit uncertain variable" on the pencil,
   // "Edit variable" on the dialog it opened, and no row at all).
@@ -33896,7 +33937,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1175396;
+  const MAX_COMMENT_BYTES = 1175394;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
@@ -42807,6 +42848,7 @@ test('#1470 every keyboard twin inside a point is an atomic island (census)', ()
     '.var-edit':  'nested inside .var-pill',
     '.est-edit':  'nested inside .est-pill',
     '.seq-edit':  'nested inside .seq-pill',
+    '.query-edit': 'nested inside .query-pill',
     '.prop-chip': 'lives in .props-area, a sibling of .node-content, not inside it',
   };
   // .note-ind is built with the DOM API, not a template string, and set it from the start.
