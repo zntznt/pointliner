@@ -10409,8 +10409,8 @@ function renderStaticTable(block, l0, l1) {
 // and both skip emission when empty. headJSONArray reads an array element back with
 // a per-item validator; scalar elements read directly via textContent.
 function headEl(tag, value) {
-  if (Array.isArray(value)) return value.length ? `<${tag}>${ex(JSON.stringify(value))}</${tag}>` : '';
-  return value ? `<${tag}>${ex(String(value))}</${tag}>` : '';
+  if (Array.isArray(value)) return value.length ? `\n    <${tag}>${ex(JSON.stringify(value))}</${tag}>` : '';
+  return value ? `\n    <${tag}>${ex(String(value))}</${tag}>` : '';
 }
 function headJSONArray(doc, tag, valid, drop) {
   try {
@@ -10517,7 +10517,9 @@ function toOpml(r) {
   const headXtra = Object.entries(r.xhead || {}).filter(([t]) => OPML_EXTRA_NAME.test(t) && !headCfg.includes(`<${t}>`)).map(([t, v]) => headEl(t, String(v))).join('');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <opml version="2.0">
-  <head><title>${ex(r.text||'Pointliner')}</title><dateModified>${new Date().toUTCString()}</dateModified>${headCfg}${headXtra}</head>
+  <head>
+    <title>${ex(r.text||'Pointliner')}</title>${headCfg}${headXtra}
+  </head>
   <body>
 ${(r.children.forEach(c=>nx(c,2)), out.join('\n'))}
   </body>
@@ -37931,11 +37933,10 @@ function bootPrefersFile({ diskModified, knownFileMod, localSavedAt }) {
   if (known > 0) return disk > known;              // same filesystem clock — robust
   return disk >= (Number(localSavedAt) || 0);      // legacy fallback (no recorded mtime)
 }
-// Pure: do two toOpml() outputs hold the same document? Ignores <dateModified>, stamped fresh on
-// every serialize, so a boot copy that only moved view state never reads as unsaved.
+// Pure: do two toOpml() outputs hold the same document? toOpml carries no clock, so a boot copy
+// that only moved view state serializes byte-identical and never reads as unsaved.
 function sameSavedOpml(a, b) {
-  const body = s => String(s).replace(/<dateModified>[^<]*<\/dateModified>/, '');
-  return body(a) === body(b);
+  return String(a) === String(b);
 }
 // Pure (#1785): did the file win over a copy of the SAME document that holds something the file
 // lacks? The browser slot records the mtime from BEFORE the folder write it triggered, so after any

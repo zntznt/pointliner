@@ -24679,12 +24679,14 @@ test('the serialize-await-markClean sites gate markClean on writeOutcome (src pi
 // but left it clean, so nothing wrote it to the file; a tab switch then skipped the pre-swap flush
 // and coming back loaded the stale file. The case: type, close the tab inside the 800 ms debounce
 // (pagehide reaches localStorage, the async folder write does not), reopen.
-test('sameSavedOpml: two serializations of one document match across a fresh <dateModified>', () => {
+test('sameSavedOpml: two serializations of one document match, a later save included (#1266: no clock)', () => {
   const r = c.mkRoot(); r.docId = 'd1'; r.children.push(c.mkNode('kept'));
   const a = c.toOpml(r);
-  const b = a.replace(/<dateModified>[^<]*<\/dateModified>/, '<dateModified>Thu, 01 Jan 1970 00:00:00 GMT</dateModified>');
-  assert.notEqual(a, b);
-  assert.equal(c.sameSavedOpml(a, b), true, 'only the timestamp differs: nothing to write');
+  // A save a minute later: toOpml once stamped <dateModified>, so every save rewrote a line and
+  // every two-branch git merge conflicted on it.
+  const b = vm.runInContext('(() => { const D = Date; Date = class extends D { constructor(...a) { super(...(a.length ? a : [D.now() + 60000])); } }; try { return toOpml(__r); } finally { Date = D; } })()', Object.assign(c._context, { __r: r }));
+  assert.equal(a, b, 'a later save of the same document is byte-identical');
+  assert.equal(c.sameSavedOpml(a, b), true, 'nothing to write');
   r.children[0].text = 'kept and edited';
   assert.equal(c.sameSavedOpml(a, c.toOpml(r)), false, 'a real edit differs');
 });
@@ -38934,8 +38936,11 @@ test('toOpml golden: byte-identical serialization across the perf rewrite', () =
   const tree = { text: 'Doc', children: [sink, parent], footnotes: [{ id: 'f1', text: 'note & so' }], savedSearches: [], templates: [], inboxes: [], plugins: [] };
   const body = c.toOpml(tree).split('<body>')[1].split('</body>')[0];
   assert.equal(body, "\n    <outline text=\"A &amp; B &quot;quoted&quot; &lt;tag&gt;&#10;line2&#9;tab\" _type=\"h1\" _checked=\"true\" _collapsed=\"true\" _folded=\"true\" _noexport=\"true\" _dice=\"[{&quot;key&quot;:&quot;d1&quot;,&quot;expr&quot;:&quot;2d6&quot;}]\" _markov=\"[{&quot;key&quot;:&quot;m1&quot;}]\" _math=\"[{&quot;key&quot;:&quot;x1&quot;}]\" _vars=\"[{&quot;name&quot;:&quot;v&quot;,&quot;expr&quot;:&quot;3&quot;}]\" _grammar=\"[{&quot;key&quot;:&quot;g1&quot;}]\" _est=\"[{&quot;key&quot;:&quot;e1&quot;}]\" _seq=\"[{&quot;key&quot;:&quot;s1&quot;}]\" _query=\"[{&quot;key&quot;:&quot;q1&quot;}]\" _note=\"a note&#10;with newline\" _props=\"[{&quot;key&quot;:&quot;due&quot;,&quot;val&quot;:&quot;2026-08-01&quot;}]\" _colw=\"[120,null]\" _qbase=\"{&quot;q&quot;:&quot;is:todo&quot;,&quot;cols&quot;:&quot;Title&quot;}\" _varbase=\"{&quot;name&quot;:&quot;Data&quot;}\" _colrole=\"[&quot;status&quot;,null]\" _colfmt=\"[null,&quot;int&quot;]\" _view=\"{&quot;kind&quot;:&quot;board&quot;}\" _baserows=\"7\" _id=\"sinkid1\"/>\n    <outline text=\"parent\" _id=\"par3\">\n      <outline text=\"just words\" _id=\"plainid2\"/>\n    </outline>\n  ");
-  // Phase A: the footnote store rides the <head> as <_footnotes>, beside _savedSearches et al.
-  assert.match(c.toOpml(tree), /<head>.*<_footnotes>\[\{&quot;id&quot;:&quot;f1&quot;,&quot;text&quot;:&quot;note &amp; so&quot;\}\]<\/_footnotes>.*<\/head>/s, 'the doc-level footnote store serializes into the head');
+  // The head, one element per line and no clock (#1266): a git diff or merge touches only the
+  // head lines whose content changed. Phase A: the footnote store rides it as <_footnotes>.
+  assert.equal(c.toOpml(tree).split('<body>')[0], '<?xml version="1.0" encoding="UTF-8"?>\n<opml version="2.0">\n  <head>\n    <title>Doc</title>\n'
+    + '    <_footnotes>[{&quot;id&quot;:&quot;f1&quot;,&quot;text&quot;:&quot;note &amp; so&quot;}]</_footnotes>\n    <_format>1</_format>\n  </head>\n  ',
+    'the head: one element per line, the footnote store in it, no <dateModified>');
   // The escape sniff must still fire on every escapable class, and pass plain text through as-is.
   assert.equal(c.ex('plain words 123'), 'plain words 123');
   assert.equal(c.ex('a & b'), 'a &amp; b');
