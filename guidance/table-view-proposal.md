@@ -218,9 +218,13 @@ Calendar on a query base stay read-only):
   `{nid, qc}` arm so a rebuild returns to the same cell of the same point).
 - **Every write** is one undo step, re-reads the live list first (a row that left the table is
   refused out loud), and flashes what changed on which point.
-- **Not built: deleting rows.** The authored base has *Delete row*, but it splices text the base
-  owns; deleting a point is the outline's operation and does not fall out of the same machinery.
-  Delete the point in the outline.
+- **Deleting rows (#1939, owner call 2026-12-12).** The row menu's *Delete* section has *Delete
+  point*, beside the authored base's *Delete row* (census-pinned). It does not splice text: it calls
+  the outline's own delete (`deletePointConfirmed`, shared with the bullet menu, so a base asks
+  first and children go with their point). One undo step; the flash names the point and counts
+  what went under it. Focus lands on the next row AS SHOWN (`qbaseRowAfterDelete`, so a sorted or
+  filtered table works), the previous at the end, and on the last header when the table is empty,
+  where Tab adds a point (an empty table has no cell to Tab past).
 
 **Sibling fix on the way.** The list's `+ Add` door, which the table's add reuses, pushed no undo:
 on `main`, Ctrl+Z after `+ Add` left the new point in place. `createPromotedRow` now takes one

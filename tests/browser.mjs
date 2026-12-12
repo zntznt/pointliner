@@ -12358,7 +12358,7 @@ test('table view slice 4: the row handle and Shift+F10 open the same row menu', 
     await pg.hover(`tr[data-nid="${kaleId}"]`);
     await pg.click(`tr[data-nid="${kaleId}"] th.mt-rowh`);
     await settle(pg);
-    assert.deepEqual(await items(), ['At the end of the list', 'Move up', 'Move down']);
+    assert.deepEqual(await items(), ['At the end of the list', 'Move up', 'Move down', 'Delete point']);
     await pg.locator('#mt-colpanel [role=menuitem]', { hasText: 'Move down' }).dispatchEvent('mousedown');
     await settle(pg);
     assert.deepEqual(await ev(s4.list), ['Chard', 'Kale #veg', 'Beans'], 'the menu moved the point');
@@ -12374,6 +12374,59 @@ test('table view slice 4: the row handle and Shift+F10 open the same row menu', 
     await ev(() => document.activeElement?.blur());
     await pg.keyboard.press('Control+z'); await settle(pg);
     assert.equal((await ev(s4.list)).length, 3, 'undo removes the added point');
+    assert.deepEqual(pageErrors, []);
+  } finally { await pg.close(); }
+});
+
+// #1939: the row menu deletes the POINT through the outline's path. Driven: what left the list, where
+// focus landed (the next row AS SHOWN, the previous at the end, the add door when empty), what the flash
+// said, and that one Ctrl+Z brings it back.
+test('#1939 table view: Delete point removes the point, lands on the next row, and undo restores it', { skip: skip() }, async () => {
+  const pg = await fresh();
+  try {
+    await slice4Table(pg);
+    const ev = fn => pg.evaluate(fn);
+    const del = async () => { await pg.locator('#mt-colpanel [role=menuitem]', { hasText: 'Delete point' }).dispatchEvent('mousedown'); await settle(pg); };
+    const undo = async () => { await ev(() => document.activeElement?.blur()); await pg.keyboard.press('Control+z'); await settle(pg); };
+
+    // Shift+F10 on Kale's beds cell, Delete point: gone from the list, focus on Chard's beds cell.
+    await cellOf(pg, 'Kale', 1).click();
+    await pg.keyboard.press('Shift+F10'); await settle(pg);
+    await del();
+    assert.deepEqual(await ev(s4.list), ['Chard', 'Beans'], 'the point left the list');
+    let f = await ev(s4.focus);
+    assert.deepEqual([f.title, f.c], ['Chard', '1'], 'focus on the next row, same cell');
+    assert.match(await ev(s4.hint), /Deleted "Kale #veg" from Crops\. /, 'the flash names the point');
+    await undo();
+    assert.deepEqual(await ev(s4.list), ['Kale #veg', 'Chard', 'Beans'], 'one undo restores it');
+
+    // Sorted by beds descending (Kale 4, Beans 3, Chard 2): after Beans comes Chard, though Beans is last in the list.
+    // Chard carries a child, which goes with it as in the outline, and the flash counts it.
+    await ev(() => { const l = root.children[0]; l.children[0].qbase.sort = { col: 1, dir: 'desc' };
+      l.children[2].children.push(mkNode('Sown late')); buildIndex(root, null); markDirty(); render(); });
+    await settle(pg);
+    const beansId = await ev(() => root.children[0].children[3].id);   // the middle row as shown, the last in the list
+    await pg.hover(`tr[data-nid="${beansId}"]`); await pg.click(`tr[data-nid="${beansId}"] th.mt-rowh`); await settle(pg);
+    await del();
+    f = await ev(s4.focus);
+    assert.equal(f.title, 'Chard', 'the next row in the sorted table, not in the list');
+    await cellOf(pg, 'Chard', 0).click();
+    await pg.keyboard.press('Shift+F10'); await settle(pg);
+    await del();
+    assert.deepEqual(await ev(s4.list), ['Kale #veg'], 'the last row as shown went');
+    assert.equal((await ev(s4.focus)).title, 'Kale #veg', 'the last row lands on the previous');
+    assert.match(await ev(s4.hint), /Deleted "Chard" and the 1 point under it from Crops/, 'children go with their point');
+
+    // The last one: the table is empty, focus is on its last header, and Tab there adds a point.
+    await cellOf(pg, 'Kale', 0).click();
+    await pg.keyboard.press('Shift+F10'); await settle(pg);
+    await del();
+    assert.deepEqual(await ev(s4.list), [], 'the table is empty');
+    assert.ok(await ev(() => document.activeElement.matches('.mt-qsort') && !document.activeElement.closest('th').nextElementSibling), 'focus on the last header');
+    assert.match(await ev(s4.hint), /The table is empty: press Tab to add a point/);
+    await pg.keyboard.press('Tab'); await settle(pg);
+    assert.equal((await ev(s4.list)).length, 1, 'Tab added a point');
+    assert.ok((await ev(s4.focus)).nid, 'and the caret is in its row');
     assert.deepEqual(pageErrors, []);
   } finally { await pg.close(); }
 });
