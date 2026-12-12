@@ -774,6 +774,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `qbaseListScoped` — Slice 4: a list-scoped base's rows can be added, moved and renamed; a search base has no list. Pure.
 - `qbaseMoveBlock` — Why a list table's rows cannot move, or null. Reorder means document order, so a sorted table
 - `listMoveIndices` — Where a moved row lands in its list: {from, to} indices into the list's children for moving `nid`
+- `qbaseRowAfterDelete` — Focus after a list table deletes `nid`: the next row as shown, else the previous, else null. Pure.
 - `pointTitleParts` — The part of a point's text its Name cell renames: after the block prefix, checkbox and leading
 - `retitleText` — The text with its title part replaced; pills, tags, the prefix and later lines stay as they were. Pure.
 - `qbaseModel`
@@ -878,7 +879,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## table-view-proposal.md slice 4: a list table's rows are its list's points
 
-- `qbaseTitleHtml` — Owner call 2026-11-26: "table should be able to add, reorder and rename points." Only for a
+- `qbaseTitleHtml` — Only a LIST-SCOPED base adds, moves, renames and deletes them. Each write is one undo step,
 - `qbaseCaption` — A list's table view names its list, not an empty search (table-view-proposal.md slice 1).
 - `qbaseRepaintSource` — #1704: a cell commit repaints the point's outline row on the spot, its text AND the chrome outside
 - `qbaseRowLabel`
@@ -887,6 +888,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `qbaseCommitOpenCell` — Commit a cell being edited before a row op reshapes the grid under it.
 - `qbaseMoveRow`
 - `qbaseAddRow`
+- `qbaseDeleteRow` — Deletes through the outline's path, so a base asks first and children go with their point.
 - `showQRowPanel`
 - `mtWireQBaseRows`
 - `mtWireQBaseSort` — Slice 2: the header sort door. Pointer acts on mousedown + preventDefault (the caret invariant:
@@ -2107,6 +2109,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `indentNode` — #1881: refocus=false is the display-mode swipe: focusing would enter edit and raise the soft keyboard.
 - `outdentNode`
 - `deleteNode`
+- `deletePointConfirmed` — The outline's delete and its confirm (a base asks first). True when deleted. Bullet and row menus share it.
 - `duplicateNode` — Duplicate a point and its whole subtree, inserting the copy as the next sibling. Fresh
 - `lastVis`
 - `moveNode`

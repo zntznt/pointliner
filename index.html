@@ -12577,8 +12577,7 @@ function qbaseColList(cols) {
 // Phase C: a column WRITES THROUGH when it projects a plain property key — the exact
 // complement of queryTableRows' special forms ('title' is a link, a '=' projection is
 // computed per row; both stay read-only). Pure.
-// table-view-proposal.md slice 4 (owner call 2026-11-26): on a LIST-SCOPED base the rows are the
-// points of its own list, so the title column writes too (it renames the point, title part only).
+// Slice 4: a LIST-SCOPED base's rows are its list's points, so the title column renames them.
 function qbaseFieldWritable(field, scope) {
   const f = String(field || '').trim();
   return !!f && (f === 'title' ? scope === 'siblings' : f[0] !== '=');
@@ -12600,6 +12599,11 @@ function qbaseMoveBlock(qbase) {
 function listMoveIndices(kidIds, nid, targetNid) {
   const from = kidIds.indexOf(nid), to = kidIds.indexOf(targetNid);
   return from < 0 || to < 0 || from === to ? null : { from, to };
+}
+// Focus after a list table deletes `nid`: the next row as shown, else the previous, else null. Pure.
+function qbaseRowAfterDelete(rowIds, nid) {
+  const i = rowIds.indexOf(nid);
+  return i < 0 ? null : rowIds[i + 1] ?? rowIds[i - 1] ?? null;
 }
 // The part of a point's text its Name cell renames: after the block prefix, checkbox and leading
 // state word (head), up to the first pill token, #tag or line break (tail, kept verbatim). Pure.
@@ -14021,11 +14025,8 @@ function mtWireQBaseEdit(host, node) {
 }
 
 // ── table-view-proposal.md slice 4: a list table's rows are its list's points ──────────────────
-// Owner call 2026-11-26: "table should be able to add, reorder and rename points." Only for a
-// LIST-SCOPED base (a search base has no list to add into or order to keep). Each write is one undo
-// step, re-checks the row against the live list first, says what it did, and keeps the caret where
-// the user is. The doors mirror the authored base's: the row handle's menu, Shift+F10 on a cell,
-// Alt+Up/Down to move, Tab past the last cell to add, and dragging the handle.
+// Only a LIST-SCOPED base adds, moves, renames and deletes them. Each write is one undo step,
+// re-reads the live list, says what it did and keeps the caret. Doors mirror the authored base's.
 function qbaseTitleHtml(nid) {
   const src = nid && nodeById(nid);
   return escHtml(src ? stripCaptionTags(displayText(src)) : '');
@@ -14112,6 +14113,24 @@ function qbaseAddRow(node, c = 0) {
   flashHint(shown ? `Added a point to ${qbaseRowLabel(list)}. Type its name, then Tab to its values. Undo removes it.`
                   : `Added a point to ${qbaseRowLabel(list)}. This table's search does not show it, so it is in the outline below.`);
 }
+// Deletes through the outline's path, so a base asks first and children go with their point.
+async function qbaseDeleteRow(node, nid, c = 0) {
+  const list = parentOf(node.id);
+  if (!list || !qbaseListScoped(node.qbase)) return;
+  qbaseCommitOpenCell();
+  const rowIds = qbaseModel(node).qids.slice(1);   // fresh: the row may have moved or left since
+  const src = rowIds.includes(nid) && nodeById(nid);
+  if (!src) { flashHint('That point is no longer in this table.'); return; }
+  const name = qbaseRowLabel(src), under = countPoints(src) - 1;
+  const after = qbaseRowAfterDelete(rowIds, nid);
+  if (!await deletePointConfirmed(nid, false)) return;
+  if (!after || !qbaseFocusRow(node, after, c)) {
+    const host = mtHost(node.id);
+    host && qbaseFocusAt(host, node, -1, host.querySelectorAll('.mt-qsort').length - 1);   // its last header: Tab adds
+  }
+  flashHint(`Deleted "${name}"${under ? ` and the ${ptsLabel(under)} under it` : ''} from ${qbaseRowLabel(list)}. `
+    + (after || IS_TOUCH ? '' : 'The table is empty: press Tab to add a point. ') + undoHint(IS_TOUCH, MOD));
+}
 function showQRowPanel(node, nid, anchorEl, c = 0) {
   const panel = document.getElementById('mt-colpanel');
   panel.innerHTML = '';
@@ -14123,6 +14142,8 @@ function showQRowPanel(node, nid, anchorEl, c = 0) {
   addSection(block ? 'Move point (sorted)' : 'Move point', true);
   addItem('Move up',   { disabled: !!block || i <= 0, title: block || '', onApply: () => qbaseMoveRow(node, nid, -1, c) });
   addItem('Move down', { disabled: !!block || i < 0 || i >= rowIds.length - 1, title: block || '', onApply: () => qbaseMoveRow(node, nid, 1, c) });
+  addSection('Delete', true);
+  addItem('Delete point', { danger: true, disabled: i < 0, onApply: () => qbaseDeleteRow(node, nid, c) });
   mtOpenMenu(panel, anchorEl);
 }
 function mtWireQBaseRows(host, node) {
@@ -14176,6 +14197,9 @@ function mtWireQBaseSort(host, node) {
     b.addEventListener('keydown', e => {
       if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) { e.preventDefault(); e.stopPropagation(); showQColPanel(node, c, b); return; }
       if (e.key.startsWith('Arrow')) { qbaseArrowNav(host, node, e, -1, c); return; }   // #1704
+      // an empty list table's add door
+      if (e.key === 'Tab' && !e.shiftKey && qbaseListScoped(node.qbase) && !host.querySelector('tr[data-nid]')
+        && b === [...host.querySelectorAll('.mt-qsort')].at(-1)) { e.preventDefault(); e.stopPropagation(); qbaseAddRow(node); return; }
       if (e.key !== 'Enter' && e.key !== ' ') return;
       e.preventDefault(); e.stopPropagation(); qbaseSortByHeader(node, c, true);
     });
@@ -25016,16 +25040,7 @@ function showBulletPopup(nodeId, bulletEl, opts = {}) {
         flashHint('Chronicle set to ' + (cal.name || 'the custom calendar') + '. Its dates now read in that calendar.');
       } },
     { sec:'Danger', prim:true, lean:true, icon:{ fa:'fa-solid fa-trash-can',  fb:'✕' }, label:'Delete',
-      fn: isBase
-        ? async () => {
-            hideBpop();
-            if (await openConfirmDialog({
-              title: 'Delete base?',
-              message: 'This base and all its cell data will be removed. You can undo with ' + MOD + '+Z.',
-              confirmLabel: 'Delete base',
-            })) deleteNode(nodeId);
-          }
-        : () => { deleteNode(nodeId); hideBpop(); },
+      fn: isBase ? () => { hideBpop(); deletePointConfirmed(nodeId); } : () => { deleteNode(nodeId); hideBpop(); },
       danger:true },
   ];
   if (isBase && node.qbase) {
@@ -36381,7 +36396,7 @@ function outdentNode(id, refocus = true) {
   if (off !== null) focusNodeAtOffset(id, off); else if (refocus) focusNode(id);
 }
 
-function deleteNode(id) {
+function deleteNode(id, refocus = true) {   // refocus as moveNode: a list table puts focus back itself
   const parent = parentOf(id);
   if (!parent) return;
   pushUndo();
@@ -36398,7 +36413,18 @@ function deleteNode(id) {
   if (idx > 0) ft = lastVis(parent.children[idx-1]).id;
   else if (parent.id !== root.id && parent.id !== focusedId) ft = parent.id;
   render();
-  if (ft) focusNode(ft);
+  if (ft && refocus) focusNode(ft);
+}
+// The outline's delete and its confirm (a base asks first). True when deleted. Bullet and row menus share it.
+async function deletePointConfirmed(id, refocus = true) {
+  if (nodeById(id)?.type === 'base' && !await openConfirmDialog({
+    title: 'Delete base?',
+    message: 'This base and all its cell data will be removed. You can undo with ' + MOD + '+Z.',
+    confirmLabel: 'Delete base',
+  })) return false;
+  if (!parentOf(id)) return false;
+  deleteNode(id, refocus);
+  return true;
 }
 
 // Duplicate a point and its whole subtree, inserting the copy as the next sibling. Fresh
@@ -46060,7 +46086,7 @@ const GUIDE = [
     ] },
   { id:'list-table-view', cat:'todos',
     title:'See a list as a table',
-    body:"When the points in a list carry the same properties (crops with beds and yield, hives with honey, a cast with HP), you can see them as a table, like a spreadsheet grid with one row per point and one column per property. Click \u002b Table view at the end of the list, or open the menu on the list's heading or on any of its points and choose Show list as table view.\n\nThe table goes in as the first point of the list and shows only that list's points, kept up to date as you add, change or remove them. Nothing is copied: each row IS the point. Type a new number into a cell and the point's property changes too (Undo puts it back). Type in a Name cell to rename the point: its tags and pills stay.\n\nTo add a point, press Tab past the last cell, or open a row's menu (its handle, or Shift+F10 on a cell) and choose At the end of the list. To reorder, press Alt+Up or Alt+Down on a row, use Move up or Move down in the same menu, or drag the row's handle: the points move in the list too. A sorted table keeps its order, so clear the sort first. Delete a point in the outline.\n\nTo sort, click a column's header (or press Enter on it): once for ascending, again for descending, a third time for document order. To filter or pick columns, click the strip above the table: Sort rows also takes a column name and desc, Show as columns has a box per property to tick or untick (formula columns are still typed under Columns), a search narrows the rows within the list, and unticking Only the points in this list (with a search) widens it to the whole document. The table is a query base, so Board, Cards and Calendar work on it too, and Convert to text in its menu freezes it into a typed table.",
+    body:"When the points in a list carry the same properties (crops with beds and yield, hives with honey, a cast with HP), you can see them as a table, like a spreadsheet grid with one row per point and one column per property. Click \u002b Table view at the end of the list, or open the menu on the list's heading or on any of its points and choose Show list as table view.\n\nThe table goes in as the first point of the list and shows only that list's points, kept up to date as you add, change or remove them. Nothing is copied: each row IS the point. Type a new number into a cell and the point's property changes too (Undo puts it back). Type in a Name cell to rename the point: its tags and pills stay.\n\nTo add a point, press Tab past the last cell, or open a row's menu (its handle, or Shift+F10 on a cell) and choose At the end of the list. To reorder, press Alt+Up or Alt+Down on a row, use Move up or Move down in the same menu, or drag the row's handle: the points move in the list too. A sorted table keeps its order, so clear the sort first. To delete a point, choose Delete point in its row's menu: its points beneath go with it, as in the outline, and Undo brings them back.\n\nTo sort, click a column's header (or press Enter on it): once for ascending, again for descending, a third time for document order. To filter or pick columns, click the strip above the table: Sort rows also takes a column name and desc, Show as columns has a box per property to tick or untick (formula columns are still typed under Columns), a search narrows the rows within the list, and unticking Only the points in this list (with a search) widens it to the whole document. The table is a query base, so Board, Cards and Calendar work on it too, and Convert to text in its menu freezes it into a typed table.",
     related:['querybase','bases-overview','properties','addrow'],
     examples:[
       { syn:'\u002b Table view',            desc:'at the end of a list whose points share properties', ctl:'Show list as table view' },

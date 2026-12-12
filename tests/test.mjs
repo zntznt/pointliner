@@ -33961,7 +33961,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1175094;
+  const MAX_COMMENT_BYTES = 1175059;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
@@ -44348,9 +44348,18 @@ test('table view slice 4: moves land beside the neighbour in the table, and a so
   assert.equal(c.baseRefocusSelector({ nid: 'n7', qc: '0"]' }), 'tr[data-nid="n7"] .node-link', 'a non-integer column is never interpolated');
 });
 
-// Sibling census: the authored base and the list table expose the SAME row doors, one by one, and the
-// one the list table leaves out (delete) is left out on purpose. Each write takes one undo step and
-// re-reads the live list first. Pins name call sites, not just presence.
+// #1939: after a delete, focus goes to the next row AS SHOWN (sorted or filtered), else the previous,
+// else the empty table's add door (null).
+test('#1939 table view: focus after a row delete is the next row in the table, then the previous, then none', () => {
+  const rows = ['b', 'a', 'c'];   // a sorted table: not document order
+  assert.equal(c.qbaseRowAfterDelete(rows, 'b'), 'a', 'the next row as shown');
+  assert.equal(c.qbaseRowAfterDelete(rows, 'c'), 'a', 'the last row falls back to the previous');
+  assert.equal(c.qbaseRowAfterDelete(['a'], 'a'), null, 'the only row: the table is now empty');
+  assert.equal(c.qbaseRowAfterDelete(rows, 'gone'), null, 'a row that left the table has no neighbour');
+});
+
+// Sibling census: the authored base and the list table expose the SAME row doors, one by one. Each
+// write takes one undo step and re-reads the live list first. Pins name call sites, not just presence.
 test('table view slice 4: row ops census, authored base vs list table (same door on both)', () => {
   const authored = fnBody(_src, 'mtWireCells'), list = fnBody(_src, 'mtWireQBaseRows');
   const menu = fnBody(_src, 'showQRowPanel'), edit = fnBody(_src, 'mtWireQBaseEdit');
@@ -44362,10 +44371,19 @@ test('table view slice 4: row ops census, authored base vs list table (same door
     ['Tab past the last cell adds a row', authored.includes('add a row, land in its first cell'), edit.includes('qbaseListScoped(node.qbase)) qbaseAddRow(node)')],
     ['the menu moves up and down', fnBody(_src, 'showRowPanel').includes("'Move up'"), menu.includes("qbaseMoveRow(node, nid, -1, c)") && menu.includes("qbaseMoveRow(node, nid, 1, c)")],
     ['the menu adds', fnBody(_src, 'showRowPanel').includes("'Insert below'"), menu.includes('qbaseAddRow(node, c)')],
+    // #1939: the same Delete section, one danger item; the list table's deletes the POINT
+    ['the menu deletes', /addSection\('Delete', true\);\s*addItem\('Delete row', \{ danger: true/.test(fnBody(_src, 'showRowPanel')),
+      /addSection\('Delete', true\);\s*addItem\('Delete point', \{ danger: true, [^\n]*qbaseDeleteRow\(node, nid, c\)/.test(menu)],
   ];
   for (const [door, a, l] of nonEmpty(doors, 'row doors')) assert.deepEqual([door, a, l], [door, true, true], door);
-  assert.ok(fnBody(_src, 'showRowPanel').includes("'Delete row'") && !/delete/i.test(menu),
-    'delete stays out of the list table: deleting a point is the outline\'s job, not a text splice');
+  // #1939: the delete is the outline's (the bullet menu's confirm included), re-reads the list, and refocuses itself
+  const del = fnBody(_src, 'qbaseDeleteRow');
+  assert.ok(del.includes('qbaseModel(node).qids') && del.includes('await deletePointConfirmed(nid, false)')
+    && del.includes('qbaseRowAfterDelete(rowIds, nid)') && del.includes('flashHint(`Deleted "${name}"'), 'delete: fresh, outline path, focus, say');
+  assert.ok(fnBody(_src, 'showBulletPopup').includes('deletePointConfirmed(nodeId)'), 'the bullet menu confirms through the same helper');
+  assert.ok(/if \(ft && refocus\) focusNode\(ft\)/.test(fnBody(_src, 'deleteNode')), 'deleteNode can leave focus to its caller');
+  assert.ok(fnBody(_src, 'mtWireQBaseSort').includes("!host.querySelector('tr[data-nid]')") && fnBody(_src, 'mtWireQBaseSort').includes('qbaseAddRow(node)'),
+    'an empty list table keeps an add door: Tab past its last header');
   assert.ok(fnBody(_src, 'mtWireQBaseEdit').includes('if (qbaseListScoped(node.qbase)) mtWireQBaseRows(host, node)'), 'only a list table is wired');
   const btw = fnBody(_src, 'buildTableWidget');
   assert.ok(btw.includes('const _rowh = !readOnly || _qList;') && btw.includes('qbaseTitleHtml(nid)'), 'handles and the Name cell paint');

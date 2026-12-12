@@ -123,8 +123,8 @@ This deliberately diverges from Notion/Obsidian (whose bases anchor on links to 
   the handle drag moves a point within the list. This lifts `query-base-proposal.md` §3's row-op
   suppression and Phase C's never-`node.text` line for that kind of base and no other: search bases,
   and every query base's Board/Cards/Calendar, stay as they were. A sorted table refuses moves and
-  says to clear the sort. One undo per write, a stale-row check, an announced commit. Deleting rows
-  stays out (deleting a point is the outline's job). Detail: `table-view-proposal.md` slice 4.
+  says to clear the sort. One undo per write, a stale-row check, an announced commit. The row menu's
+  Delete point (#1939) runs the outline's own delete. Detail: `table-view-proposal.md` slice 4.
   Slice 3 (2026-11-26) adds a column picker to that base's query editor: checkboxes over the
   list's property keys that rewrite the same columns text (same spec, same storage; no new syntax).
 
