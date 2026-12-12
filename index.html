@@ -1833,9 +1833,11 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .io-help:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .io-field{margin-bottom:11px}
 .io-field label{display:block;font-size:10px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin-bottom:5px}/* UXP-154: the one eyebrow recipe (DL §4) */
-.io-field input{width:100%;font-family:var(--font);font-size:13.5px;color:var(--fg);background:var(--bg);border:1px solid var(--bdr-ui);border-radius:var(--r-md);padding:8px 11px;outline:none;transition:border-color .12s,box-shadow .12s}
+.io-field input,.io-field select{width:100%;font-family:var(--font);font-size:13.5px;color:var(--fg);background:var(--bg);border:1px solid var(--bdr-ui);border-radius:var(--r-md);padding:8px 11px;outline:none;transition:border-color .12s,box-shadow .12s}
 .io-field input::placeholder{color:var(--muted)}/* UXP-107: no opacity; filled text is --fg, so --muted already reads lighter than typed input */
-.io-field input:focus{border-color:var(--acc);box-shadow:0 0 0 3px var(--ring)}
+.io-field input:focus,.io-field select:focus{border-color:var(--acc);box-shadow:0 0 0 3px var(--ring)}
+.io-disclose>summary{cursor:pointer;font-size:12.5px;font-weight:500;color:var(--fg);padding:4px 0;margin-bottom:6px}
+.io-disclose>summary:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:var(--r-sm)}
 /* #1523: WRAP. Without it the row is a nowrap flex line justified to flex-end, so a footer
    wider than the card overflows to the LEFT, off the card and off the screen. Nothing can
    scroll to it: leftward overflow is invisible to scrollWidth (foot, #io-card and the
@@ -2935,7 +2937,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
   #sc-toggle{display:none}
   #fn-panel,#var-panel{bottom:var(--qbar-h,0px)}
   /* anti-zoom: iOS auto-zooms inputs/contenteditable whose font-size < 16px */
-  .io-field input,.io-field textarea,.props-input{font-size:16px}
+  .io-field input,.io-field select,.io-field textarea,.props-input{font-size:16px}
   #search-box{font-size:16px}
   .nt-base>.node-row>.node-content[data-editing]{font-size:16px}
   /* roomier action targets in menus / dialogs / bars */
@@ -27040,6 +27042,32 @@ function openInsertDialog(opts) {
       root.appendChild(fs);
       return;
     }
+    // #1937: a select fronting another field, like `checks`: `pick(all)` names the option shown, and null
+    // hides it and opens the fronted field; a choice calls `onPick`.
+    if (f.type === 'pick') {
+      const lab = document.createElement('label'); lab.textContent = f.label;
+      const sel = document.createElement('select'); sel.id = 'io-fld-' + f.key; lab.setAttribute('for', sel.id);
+      for (const o of f.options) sel.add(new Option(o, o));
+      if (i === 0) sel.dataset.first = '1';
+      sel.addEventListener('input', () => { f.onPick(sel.value, inputs); validate(); });
+      sel.addEventListener('keydown', e => {
+        if (e.key !== 'Tab') e.stopPropagation();
+        if (e.key === 'Escape') { e.preventDefault(); cancel(); }
+        else if (e.key === 'Enter') { e.preventDefault(); submit(); }
+      });
+      const syncPick = () => {
+        const v = f.pick({ [f.front]: inputs[f.front].value });
+        wrap.hidden = v == null;
+        if (v == null) { const d = inputs[f.front].closest('details'); if (d) d.open = true; return; }
+        if (![...sel.options].some(o => o.value === v)) sel.add(new Option(v, v));
+        sel.value = v;
+      };
+      _previewFns.push(syncPick); queueMicrotask(syncPick);   // the fronted field is built after this one
+      wrap.append(lab, sel);
+      if (f.hint) { const h = document.createElement('div'); h.className = 'io-hint'; h.textContent = f.hint; wrap.appendChild(h); }
+      root.appendChild(wrap);
+      return;
+    }
     const lab = document.createElement('label'); lab.textContent = f.label;
     const area = f.type === 'textarea';
     const inp = document.createElement(area ? 'textarea' : 'input');
@@ -27076,22 +27104,8 @@ function openInsertDialog(opts) {
     wrap.append(lab, inp);
     if (f.preview) {
       const prev = document.createElement('div'); prev.className = 'io-preview';
-      // NAMED, not announced (#1184). A preview answers "what will this do", and an unnamed div is
-      // loose text to a screen-reader user.
-      //
-      // `role="group"` is load-bearing, not decoration. A bare <div> maps to role `generic`, and
-      // ARIA-in-HTML PROHIBITS naming on generic, so an aria-label there is spec-invalid and
-      // inconsistently exposed (Chromium happens to surface it, measured).
-      // `group` supports a name and carries no live
-      // semantics, which is the requirement.
-      //
-      // NO aria-live, deliberately. These previews re-render on EVERY keystroke (#1178 made that the
-      // point, so the preview tracks the whole form), and a polite region on a per-keystroke target
-      // is a stream of interruptions users switch off. Announce-on-settle is the better answer and a
-      // separate decision; naming is the free, strictly-better half. Recorded in UXP-281.
-      //
-      // The name says where the preview SITS. It may reflect sibling fields too (#1178), so it is not
-      // a claim about which single input it reads.
+      // Named, not announced: `group` permits a name (a bare div is `generic`, which may not be named),
+      // and no aria-live, since the preview re-renders on every keystroke (UXP-281).
       prev.setAttribute('role', 'group');
       prev.setAttribute('aria-label', 'Preview: ' + f.label);
       const updatePrev = () => {
@@ -27108,6 +27122,8 @@ function openInsertDialog(opts) {
     }
     if (f.chips) wrap.appendChild(buildChipRow(f.chips, inp, validate));
     if (f.hint) { const h = document.createElement('div'); h.className = 'io-hint'; h.textContent = f.hint; wrap.appendChild(h); }
+    // The preview stays outside the disclosure, so the result shows while the formula is closed.
+    if (f.disclose) { const d = document.createElement('details'); d.className = 'io-disclose'; const s = document.createElement('summary'); s.textContent = f.disclose; d.append(s, wrap); root.append(...wrap.querySelectorAll(':scope > .io-preview'), d); return; }
     root.appendChild(wrap);
   });
   // Nested in builder: skip chip buttons in Tab order so the user tabs
@@ -27170,7 +27186,7 @@ function openInsertDialog(opts) {
     if (!f) return;
     f.focus();
     // #1322: a chip field opens caret-at-end (incremental build); everything else select-alls (replace).
-    if (f.dataset.caretEnd) { const p = f.value.length; f.setSelectionRange(p, p); } else f.select();
+    if (f.dataset.caretEnd) { const p = f.value.length; f.setSelectionRange(p, p); } else f.select?.();   // a select has no select()
   });
 }
 function closeIo() {
@@ -34019,6 +34035,20 @@ function propKeyChips() {
   return collectPropKeys(root).slice(0, 8).map(k =>
     ({ label: k, title: 'Insert the property ' + k, insert: el => insertAndSelect(el, '', k, '') }));
 }
+// #1937: the roll-up the no-syntax doors write (+ Total: sum(KEY)) as { fn, key }, else null.
+function plainRollup(expr) {
+  const m = /^\s*(sum)\s*\(\s*([A-Za-z_]\w*)\s*\)\s*$/.exec(String(expr ?? ''));
+  return m ? { fn: m[1], key: m[2] } : null;
+}
+function rollupExpr(parts) { return parts.fn + '(' + parts.key + ')'; }
+// The property keys on the points a child roll-up reads, current key first, each once whatever its case.
+function rollupKeyChoices(children, current) {
+  const keys = [];
+  const add = k => { k = String(k || '').trim(); if (k && !keys.some(x => x.toLowerCase() === k.toLowerCase())) keys.push(k); };
+  add(current);
+  for (const c of children || []) for (const p of c.props || []) add(p.key);
+  return keys;
+}
 
 function openMathDialog({ title, submitLabel, expr = '', existing = null, node = null, bare = false, fmt = null, onResult }) {
   const saveScope = () => node ? resolveNodeScope(node, ancestorsOf(node), collectVars()) : collectVars();   // #1657
@@ -34029,15 +34059,22 @@ function openMathDialog({ title, submitLabel, expr = '', existing = null, node =
   // and unticking it stores { time: false } so the opt-out sticks (an empty fmt would inherit again).
   // Keyed on what the rollup WOULD inherit, so re-saving an opted-out pill keeps its opt-out.
   const inherits = !!rollupFmt(node, expr, null)?.time;
+  // #1937: in Guided, the shape + Total writes is edited through a picker; the formula waits behind a disclosure.
+  const plain = isGuided() && node && plainRollup(expr);
   openInsertDialog({
     icon: { fa:'fa-solid fa-calculator', fb:'🖩' },
     title,
     guideId: 'math',   // #466
     submitLabel: submitLabel || 'Insert',
     fields: [
+      ...(plain ? [{ key: 'rollkey', type: 'pick', front: 'expr', label: 'What to add up', options: rollupKeyChoices(node.children, plain.key),
+        pick: all => plainRollup(all.expr)?.key ?? null,
+        onPick: (key, inputs) => { inputs.expr.value = rollupExpr({ fn: plain.fn, key }); },
+        hint: 'The property on the points below to total.' }] : []),
       {
         key: 'expr',
         label: 'Expression',
+        disclose: plain && 'Edit as a formula',
         placeholder: 'e.g. 2+2, sqrt(16), 2*pi*r, x > 0 ? x : 0, c2f(20), sum(cost), words(subtree)',
         value: expr,
         chips: [...MATH_CHIPS, ...REDUCER_CHIPS, ...DATE_CHIPS, ...propKeyChips()],
@@ -46482,7 +46519,7 @@ const GUIDE = [
     ] },
   { id:'rollups', cat:'compute',
     title:'Roll-up totals',
-    body:"Automatically total a budget across the tasks under a heading, find the most expensive item in a list, count how many children have a value set or surface the latest deadline in a project. The result updates whenever a child changes, with no manual adding. Name properties on child points, then roll them up on the parent with `sum`, `avg`, `count`, `min` or `max`.\n\nYou do not have to type any of it. On a heading whose rows carry a number, a + Total door totals the column in one click; and in the @ Math dialog, sum, avg, count, min and max are click chips (the `/check` dialog offers sum and count), and so are your own property keys, so a total is built by clicking the reducer and then the key, never spelling either out. When the rows carry exactly TWO number columns (a quote and an actual, an estimate and an invoice), a + Variance door writes the over-or-under for you: the difference on every row and the total on the heading, so a budget-vs-actual reads its variance without you authoring a single formula.\n\nBy default a roll-up counts the DIRECT children; add a scope to reach deeper: sum(cost, subtree) totals every descendant, and sum(cost, 2) reaches two levels down. Widen it all the way with sum(cost, document), which totals the property across the WHOLE document from any point, the same widener word a search reducer takes. min and max take these scopes too: max(cost, subtree) is the priciest point anywhere below, and min(cost, document) the cheapest in the document. The one exception is the NUMBER form: min(cost, 2) is the smaller of cost and 2, the everyday two-value min, not a depth. Use min(cost, subtree) when you mean depth. If you write min(cost, 2) meaning depth, the pill says so rather than leaving you to guess.\n\nYou can also roll up the prose itself: words(subtree) counts a point's own words and every word beneath it, a live word count for a writing target, and reading time is just words(subtree) / 200. Per-point notes stay out of the count unless you ask: words(subtree, notes) includes them.\n\nQuote the first argument and give a property as the second, and the SAME reducers total that property over a live SEARCH instead of by child position: sum(\"#task\", cost) totals the cost of everything tagged #task below this point, at any depth, and avg(\"#risk\", severity) averages a tag's severity. The query takes all the usual search operators, so the search is the filter and the property is what you add up. A bare name stays the child-position roll-up, so the two never collide; an empty match reduces to zero, like count(\"query\").\n\nA search reducer looks below the point it sits on by default. Widen it with a third word: sum(\"#task\", cost, document) totals across the WHOLE document, and count(\"is:todo\", folder) reaches every document in the folder. Every reducer takes the widener, so max(\"#task\", cost, folder) is the priciest tagged point across the whole folder. If a search reducer sits on a point that has nothing below it, the pill says so, reading \"0 here · N in document\" when the same search matches elsewhere and \"0 in scope\" when it does not, instead of a silent zero that looks broken.\n\nTo see exactly what a total is made of, hover the pill and click the magnifier beside the pencil (or open the pill's actions by right-clicking it, or by focusing it and pressing the menu key, then choose Explain this number). It lists every row that went into the sum with its value, and, importantly, every row that was left OUT because it carries no number for that property, so a point you forgot to price never hides inside a total that looks complete.",
+    body:"Automatically total a budget across the tasks under a heading, find the most expensive item in a list, count how many children have a value set or surface the latest deadline in a project. The result updates whenever a child changes, with no manual adding. Name properties on child points, then roll them up on the parent with `sum`, `avg`, `count`, `min` or `max`.\n\nYou do not have to type any of it. On a heading whose rows carry a number, a + Total door totals the column in one click; and in the @ Math dialog, sum, avg, count, min and max are click chips (the `/check` dialog offers sum and count), and so are your own property keys, so a total is built by clicking the reducer and then the key, never spelling either out. In Guided, editing a total a door made opens on a What to add up picker of the properties on the points below, so changing what it adds up is a pick too; the formula itself waits under Edit as a formula. When the rows carry exactly TWO number columns (a quote and an actual, an estimate and an invoice), a + Variance door writes the over-or-under for you: the difference on every row and the total on the heading, so a budget-vs-actual reads its variance without you authoring a single formula.\n\nBy default a roll-up counts the DIRECT children; add a scope to reach deeper: sum(cost, subtree) totals every descendant, and sum(cost, 2) reaches two levels down. Widen it all the way with sum(cost, document), which totals the property across the WHOLE document from any point, the same widener word a search reducer takes. min and max take these scopes too: max(cost, subtree) is the priciest point anywhere below, and min(cost, document) the cheapest in the document. The one exception is the NUMBER form: min(cost, 2) is the smaller of cost and 2, the everyday two-value min, not a depth. Use min(cost, subtree) when you mean depth. If you write min(cost, 2) meaning depth, the pill says so rather than leaving you to guess.\n\nYou can also roll up the prose itself: words(subtree) counts a point's own words and every word beneath it, a live word count for a writing target, and reading time is just words(subtree) / 200. Per-point notes stay out of the count unless you ask: words(subtree, notes) includes them.\n\nQuote the first argument and give a property as the second, and the SAME reducers total that property over a live SEARCH instead of by child position: sum(\"#task\", cost) totals the cost of everything tagged #task below this point, at any depth, and avg(\"#risk\", severity) averages a tag's severity. The query takes all the usual search operators, so the search is the filter and the property is what you add up. A bare name stays the child-position roll-up, so the two never collide; an empty match reduces to zero, like count(\"query\").\n\nA search reducer looks below the point it sits on by default. Widen it with a third word: sum(\"#task\", cost, document) totals across the WHOLE document, and count(\"is:todo\", folder) reaches every document in the folder. Every reducer takes the widener, so max(\"#task\", cost, folder) is the priciest tagged point across the whole folder. If a search reducer sits on a point that has nothing below it, the pill says so, reading \"0 here · N in document\" when the same search matches elsewhere and \"0 in scope\" when it does not, instead of a silent zero that looks broken.\n\nTo see exactly what a total is made of, hover the pill and click the magnifier beside the pencil (or open the pill's actions by right-clicking it, or by focusing it and pressing the menu key, then choose Explain this number). It lists every row that went into the sum with its value, and, importantly, every row that was left OUT because it carries no number for that property, so a point you forgot to price never hides inside a total that looks complete.",
     related:['math','properties','check'],
     examples:[
       { syn:'{= sum(cost)}',  desc:'total the cost of the direct children' },

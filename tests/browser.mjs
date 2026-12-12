@@ -1159,6 +1159,52 @@ test('#1797 a list of label-number lines earns a + Total that names the column a
   assert.deepEqual(pageErrors, []);
 });
 
+// #1937: in Guided, a total from the doors is edited through "What to add up", the formula behind a disclosure.
+test('#1937 Guided edits a total through a picker without showing the formula; Standard is unchanged', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const open = v => pg.evaluate(v => {
+    verbosity = v;
+    adoptDoc(fromOpml('<?xml version="1.0"?><opml version="2.0"><head><title>N</title></head><body>' +
+      '<outline text="Budget {= sum(cost)}"><outline text="Rent {prop cost: 1200} {prop hours: 3}"/>' +
+      '<outline text="Food {prop cost: 300} {prop hours: 2}"/></outline></body></opml>'));
+    promoteLoadedShorthand(root); focusedId = null; render();
+    const n = root.children[0]; editMath(n, n.math[0].key);
+  }, v);
+  const seen = () => pg.evaluate(() => ({
+    picker: !!document.getElementById('io-fld-rollkey')?.checkVisibility(),
+    options: [...document.querySelectorAll('#io-fld-rollkey option')].map(o => o.value),
+    formula: !!document.getElementById('io-fld-expr')?.checkVisibility(),
+    focus: document.activeElement.id,
+  }));
+  await open('guided');
+  await settle(pg);
+  const g = await seen();
+  assert.deepEqual(g, { picker: true, options: ['cost', 'hours'], formula: false, focus: 'io-fld-rollkey' }, 'the picker leads and the formula box is not shown');
+  await pg.selectOption('#io-fld-rollkey', 'hours');
+  assert.equal((await seen()).formula, false, 'choosing never shows the formula box');
+  assert.match(await pg.textContent('#io-card > .io-preview'), /=\s*5\b/, 'the preview totals the new property');
+  await pg.press('#io-fld-rollkey', 'Enter');
+  await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => [root.children[0].math[0].expr, document.querySelector('.node-row .math-result')?.textContent]),
+    ['sum(hours)', '5'], 'the total now adds up hours');
+
+  // The formula stays one click away, and leaving the plain shape falls back to the box.
+  await open('guided');
+  await settle(pg);
+  await pg.click('.io-disclose > summary');
+  await pg.fill('#io-fld-expr', 'sum(cost) * 2');
+  assert.deepEqual(await seen(), { picker: false, options: ['cost', 'hours'], formula: true, focus: 'io-fld-expr' }, 'a formula hides the picker');
+  await pg.keyboard.press('Escape');
+  await settle(pg);
+
+  await open('standard');
+  await settle(pg);
+  assert.deepEqual(await seen(), { picker: false, options: [], formula: true, focus: 'io-fld-expr' }, 'Standard opens the Expression box as before');
+  assert.equal(await pg.evaluate(() => document.querySelectorAll('#io-card .io-disclose').length), 0, 'and no disclosure');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 // #1438 / UXP-329 — the KEYBOARD route to "add a row like these".
 //
 // The "+ Add" door was mouse-only: every affordance is tabindex="-1" with no keydown path, and
