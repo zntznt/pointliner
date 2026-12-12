@@ -22208,6 +22208,23 @@ const EDIT_ANCHOR = '\x00';
 function anchorEditInlines(html) {
   return html.replace(/\x00(?=<|$)/g, ZWSP).replace(/\x00/g, '');
 }
+// #1935: true when nothing but ZWSP caret anchors lies between `offset` and the edge of `text`
+// that Backspace (back) or Delete would reach. Pure.
+function zwspOnlyToward(text, offset, back) {
+  const s = back ? text.slice(0, offset) : text.slice(offset);
+  return !s.replace(new RegExp(ZWSP, 'g'), '');
+}
+// The atomic pill chip the collapsed caret sits against, looking past ZWSP anchors, or null.
+function pillChipBeside(content, back) {
+  const sel = window.getSelection();
+  if (!sel?.isCollapsed || !sel.rangeCount || !content.contains(sel.anchorNode)) return null;
+  const n = sel.anchorNode, step = x => back ? x.previousSibling : x.nextSibling;
+  let sib;
+  if (n.nodeType === Node.TEXT_NODE) { if (!zwspOnlyToward(n.data, sel.anchorOffset, back)) return null; sib = step(n); }
+  else sib = n.childNodes[back ? sel.anchorOffset - 1 : sel.anchorOffset];
+  while (sib?.nodeType === Node.TEXT_NODE && zwspOnlyToward(sib.data, 0, false)) sib = step(sib);
+  return sib?.nodeType === Node.ELEMENT_NODE && sib.matches('[data-token]') ? sib : null;
+}
 
 // Build the innerHTML for a node in edit mode: plain text segments are HTML-escaped
 // (with {…} grammar styled), [[TYPE:KEY]] tokens for artifacts that have no inline
@@ -22834,7 +22851,7 @@ function onKeyDown(e, id, content) {
   // dispatches a mousedown that the content's existing pill-handler block already handles —
   // same action as a click, no duplicate logic.
   if (e.key === 'Enter' || e.key === ' ') {
-    const pencil = e.target.closest?.('.dice-edit,.mk-edit,.math-edit,.gr-edit,.var-edit,.est-edit,.seq-edit');
+    const pencil = e.target.closest?.('.dice-edit,.mk-edit,.math-edit,.gr-edit,.var-edit,.est-edit,.seq-edit,.query-edit');
     if (pencil) {
       e.preventDefault();
       pencil.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
@@ -23061,11 +23078,19 @@ function onKeyDown(e, id, content) {
   }
   // Paragraph is the sanctioned prose-mode exception (P1-1): Enter = line break, Shift+Enter = new point.
   const isPara = nodeById(id)?.type === 'para';
+  let chip;
   if (e.key==='Enter' && e.shiftKey && !ctrl) { e.preventDefault(); isPara ? insertSiblingAfter(id) : insertLineBreak(content); }
   else if (e.key==='Enter' && !ctrl) { e.preventDefault(); isPara ? insertLineBreak(content) : insertSiblingAfter(id); }
   else if (e.key==='Enter' && ctrl) { e.preventDefault(); if (isPara) { content.blur(); toggleFold(id); } else zoomInto(id); }
   else if (e.key==='Tab' && !e.shiftKey) { e.preventDefault(); indentNode(id); }
   else if (e.key==='Tab' && e.shiftKey)  { e.preventDefault(); outdentNode(id); }
+  // #1935: Backspace/Delete against an atomic pill selects it first; the next press deletes the selection.
+  else if ((e.key==='Backspace' || e.key==='Delete') && content.dataset.editing && (chip = pillChipBeside(content, e.key==='Backspace'))) {
+    e.preventDefault();
+    const r = document.createRange(); r.selectNode(chip);
+    const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    announce(`Pill selected. Press ${e.key} again to delete it.`);
+  }
   else if (e.key==='Backspace') {
     const node = nodeById(id);
     if (node && content.textContent==='' && node.children.length===0) { e.preventDefault(); deleteNode(id); }
@@ -24506,7 +24531,7 @@ function collectPillActions(node, scopeText = null) {
     const genIcon = g.mode ? { fa:'fa-solid fa-clone', fb:'🃏' } : { fa:'fa-solid fa-shuffle', fb:'❖' };
     rows.push({ icon:genIcon, label:verb + tag(g.mode ? g.mode : (g.origin || g.result)), fn:() => rerollGrammar(node, g.key) });
     rows.push({ icon:DIST, label:'Show distribution' + tag(g.mode ? g.mode : (g.origin || g.result)), fn:() => openDistributionPanel(node, g.mode ? 'deck' : 'grammar', g.key) });
-    rows.push({ icon:PEN, label:(g.mode ? 'Edit deck' : 'Edit grammar') + tag(g.mode ? g.mode : g.origin), fn:() => editGrammar(node, g.key) });
+    rows.push({ icon:PEN, label:(g.mode ? 'Edit deck' : oracleEditBody(g) != null ? 'Edit oracle' : 'Edit grammar') + tag(g.mode ? g.mode : g.origin), fn:() => editGrammar(node, g.key) });
     rows.push(freeze('grammar', g.key));
   }
   for (const m of node.math || []) if (has('math', m.key)) {
@@ -24526,17 +24551,21 @@ function collectPillActions(node, scopeText = null) {
     rows.push({ icon:PEN, label:'Edit chain' + tag(mk.name), fn:() => editMarkov(node, mk.key) });
     rows.push(freeze('markov', mk.key));
   }
-  // #1403: EVERY variable flavour, in one loop, not just those with a CLICK gesture (a pick
-  // re-rolls, a dist re-samples, #952). All three share ONE
-  // edit dialog (editVar handles every kind), and the pencil that opens it is tabindex="-1", so
-  // without a row here that dialog is mouse-only and the pill's own "Click to edit" is a promise a
-  // keyboard user cannot collect. The section IS the keyboard door (UXP-13/14).
+  // Every pill's pencil is tabindex="-1", so each Edit row below IS its keyboard door (UXP-13/14).
   for (const v of node.vars || []) if (has('var', v.key)) {
     const VAR = { fa:'fa-solid fa-dollar-sign', fb:'$' };
     if (v.kind === 'pick') rows.push({ icon:VAR, label:'Re-roll pick' + tag(v.name), fn:() => rerollPickVar(node, v.key) });
     if (v.kind === 'dist') rows.push({ icon:VAR, label:'Re-sample value' + tag(v.name), fn:() => rerollDistVar(node, v.key) });
     rows.push({ icon:PEN, label:varEditLabel(v.kind) + tag(v.name), fn:() => editVar(node, v.key) });
     rows.push(freeze('var', v.key));
+  }
+  for (const sq of node.seq || []) if (has('seq', sq.key)) {
+    rows.push({ icon:PEN, label:'Edit sequence' + tag(sq.name), fn:() => editSeq(node, sq.key) });
+    rows.push(freeze('seq', sq.key));
+  }
+  for (const q of node.query || []) if (has('query', q.key)) {
+    rows.push({ icon:PEN, label:'Edit query' + tag(q.expr), fn:() => editQuery(node, q.key) });
+    rows.push(freeze('query', q.key));
   }
   // Manual clocks and spoilers are plain-text tokens (no sidecar), so surface them by their
   // ORDINAL in node.text — the same position-based targeting advanceClockAt uses. This is the
@@ -30361,13 +30390,14 @@ function renderGrammarPill(key, g) {
   // record still carries, so an oracle whose odds were edited afterwards goes back to reading as
   // the plain grammar it now is, rather than naming a band it no longer rolls.
   const oracleBand = oracleBandLive(g);
+  const editLbl = oracleEditBody(g) != null ? 'Edit oracle' : 'Edit grammar';
   const kindLabel = oracleBand ? `Oracle (${escQ(oracleBand)})` : `Grammar${name ? ' ' + escQ(name) : ''}`;
   return `<span class="gr-roll${stale || unresNote ? ' gr-stale' : ''}${scopeCls}" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${name ? `{${escQ(name)}}. ${escQ(cta)}` : (oracleBand ? `Oracle (${escQ(oracleBand)}). ${escQ(cta)}` : escQ(cta))}"`
     + ` aria-label="${kindLabel}: ${escQ(shownResult)}. ${escQ(cta)}">`
     + `<span class="gr-ico"><i class="fa-solid fa-shuffle"></i></span>`
     + nameTag
     + `<span class="gr-result${valence}${emptyMark || oracleErr ? ' gr-empty' : ''}">${escHtml(shownResult)}</span>`
-    + `<span class="gr-edit" role="button" tabindex="-1" aria-label="Edit grammar" title="Edit grammar"><i class="fa-solid fa-pen" aria-hidden="true"></i></span>`
+    + `<span class="gr-edit" role="button" tabindex="-1" aria-label="${editLbl}" title="${editLbl}"><i class="fa-solid fa-pen" aria-hidden="true"></i></span>`
     + `</span>`;
 }
 
@@ -30584,9 +30614,7 @@ const ORACLE_SWING_CHIPS = ORACLE_SWING_BANDS.map(b => ({ label: b.label, insert
 // plausible-but-wrong band. It exists for the DIALOG door, whose field is odds rather than a band:
 // a chip sets a band's body and we can name it, while a body the user then tuned by hand is not a
 // band any more and must record nothing.
-// The map really is invertible -- measured over all 212 arguments oracleParts accepts (5 bands x
-// plain/swing, 0..100 x plain/swing): every one inverts, and no two produce the same body. That is
-// also why this is NOT used to rebuild the shorthand from odds alone: it cannot tell an authored
+// It is NOT used to rebuild the shorthand from odds alone: it cannot tell an authored
 // `{oracle: likely}` from an authored `{Yes 3 | No 1}`, and rewriting the second into the first
 // would silently rewrite what the user typed.
 function oracleBandOf(body) {
@@ -30626,6 +30654,14 @@ function oracleBandLive(rec) {
   if (!p) return null;
   const m = /^[a-z_][\w]*\s*:\s*(.+)$/i.exec(String(rec.def || '').trim());
   return m && m[1].trim() === (p.dynamic ? `{oracle: ${arg}}` : p.body) ? arg : null;   // G2: a state-read oracle stores its source
+}
+
+// #1935: the odds an oracle record reopens with in the oracle dialog, or null when it belongs in Edit
+// grammar (a named rule, a state-read oracle, any rule that is not all Yes/No). Pure.
+function oracleEditBody(g) {
+  if (!g?.anon || !isYesNoOracle(g)) return null;
+  const m = /^origin\s*:\s*(.+)$/.exec(String(g.def || '').trim());
+  return m && splitTopLevel(m[1], '|').length >= 2 ? m[1].trim() : null;
 }
 
 // oracleParts(body) — sniff the oracle's typed twin: {oracle: likely} / {oracle: likely + swing}
@@ -30679,7 +30715,7 @@ function oracleOdds(expr, vars) {
   return { pct: Math.round(v) };
 }
 
-function openOracleDialog({ onResult }) {
+function openOracleDialog({ title = 'Yes/No oracle', submitLabel = 'Insert', body = 'Yes 1 | No 1', onResult }) {
   const build = body => makeGrammarRoll('origin: ' + body, 'origin');
   // UXP-111: two chip rows. The top row sets plain Yes/No odds; the "with complication" row
   // fills the six-way swing body (Yes, and | Yes | Yes, but | No, but | No | No, and) at the same
@@ -30691,10 +30727,9 @@ function openOracleDialog({ onResult }) {
   openInsertDialog({
     icon: { fa: 'fa-solid fa-circle-question', fb: '🔮' },
     guideId: 'oracle',   // #466
-    title: 'Yes/No oracle',
-    submitLabel: 'Insert',
+    title, submitLabel,
     fields: [
-      { key: 'body', label: 'Odds (Yes weight | No weight)', value: 'Yes 1 | No 1', chips,
+      { key: 'body', label: 'Odds (Yes weight | No weight)', value: body, chips,
         placeholder: 'Yes 3 | No 1',
         hint: 'Pick a likelihood, or set the odds yourself. A "+ swing" chip adds the Yes-and / No-but twists (a six-way answer). The weight after each option tunes its chance, and can be a {= expression} over variables. Click the pill to ask again.',
         preview: v => {
@@ -30780,6 +30815,20 @@ function editGrammar(node, key) {
         const fresh = makeSeqGen(rec.mode, rec.items, key, rec.count);   // reuse the key; reset pos/bag
         if (!fresh) return;
         Object.assign(g, fresh);
+        markDirty();
+        repaintAfterRoll(node);
+      },
+    });
+    return;
+  }
+  const odds = oracleEditBody(g);
+  if (odds != null) {
+    openOracleDialog({
+      title: 'Edit oracle', submitLabel: 'Save', body: odds,
+      onResult: roll => {
+        Object.assign(g, { def: roll.def, origin: roll.origin, result: roll.result });
+        if (roll.oracle) g.oracle = roll.oracle; else delete g.oracle;
+        if (roll.deps) g.deps = roll.deps; else delete g.deps;
         markDirty();
         repaintAfterRoll(node);
       },

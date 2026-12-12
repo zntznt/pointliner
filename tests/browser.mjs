@@ -4981,6 +4981,114 @@ test('#1499 an oracle keeps its own words through the authoring cycle, and a han
   await pg.close();
 });
 
+// #1935: three pill edit doors. Sequence and query pills had no Shift+F10 Edit row (their pencils
+// are tabindex=-1, so the dialog was mouse-only); an oracle's pencil opened raw grammar code; and
+// Backspace or Delete against an atomic chip removed it in one keystroke with nothing selected.
+test('#1935 sequence and query pills edit from the keyboard, an oracle edits as an oracle, and a chip is selected before it is deleted', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const title = () => pg.evaluate(() => document.querySelector('#io-card .io-title')?.textContent || null);
+  const menuRow = async label => {
+    await pg.evaluate(() => { const c = document.querySelector('.node-content[data-id]'); c.focus(); });
+    await pg.keyboard.press('Shift+F10');
+    await settle(pg);
+    const found = await pg.evaluate(l => {
+      const row = [...document.querySelectorAll('#bpop [role=menuitem]')].find(e => e.textContent.trim().startsWith(l));
+      row?.focus();
+      return !!row && document.activeElement === row;
+    }, label);
+    assert.ok(found, `the Shift+F10 menu has a focusable "${label}" row`);
+    await pg.keyboard.press('Enter');
+    await settle(pg);
+  };
+  await pg.evaluate(() => {
+    const n = mkNode('Flow [[seq:s1]] and [[query:q1]]');
+    n.seq = [{ key: 's1', name: 'Flow', states: ['a', 'b'], doneFrom: 1 }];
+    n.query = [{ key: 'q1', expr: 'is:todo' }];
+    root.children = [n]; buildIndex(root); markDirty(); render();
+  });
+  await settle(pg);
+  await menuRow('Edit sequence');
+  assert.equal(await title(), 'Edit sequence', 'the row opens the sequence dialog');
+  await pg.keyboard.press('Escape');
+  await settle(pg);
+  await menuRow('Edit query');
+  assert.equal(await title(), 'Edit query', 'the row opens the query dialog');
+  await pg.keyboard.press('Escape');
+  await settle(pg);
+
+  // the oracle: its pencil names it and opens the oracle dialog on the stored odds
+  await pg.evaluate(() => {
+    const n = mkNode('Q {oracle: likely}'); root.children = [n];
+    promoteInlineShorthand(n); buildIndex(root); markDirty(); render();
+  });
+  await settle(pg);
+  const pen = await pg.evaluate(() => document.querySelector('.gr-roll .gr-edit')?.getAttribute('aria-label'));
+  assert.equal(pen, 'Edit oracle', 'the pencil says what it edits');
+  await pg.evaluate(() => document.querySelector('.gr-roll .gr-edit')
+    .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 })));
+  await settle(pg);
+  assert.equal(await title(), 'Edit oracle', 'the oracle dialog, not Edit grammar');
+  const field = await pg.evaluate(() => {
+    const f = document.querySelector('#io-card input, #io-card textarea');
+    return f && f.value;
+  });
+  assert.equal(field, 'Yes 3 | No 1', 'opened on the odds it rolls, not on `origin: ...` grammar code');
+  await pg.evaluate(() => {
+    const f = document.querySelector('#io-card input, #io-card textarea');
+    f.value = 'Yes 1 | No 3'; f.dispatchEvent(new Event('input', { bubbles: true }));
+    [...document.querySelectorAll('#io-card button')].find(b => b.textContent.trim() === 'Save').click();
+  });
+  await settle(pg);
+  const saved = await pg.evaluate(() => ({ def: root.children[0].grammar[0].def, band: root.children[0].grammar[0].oracle ?? null,
+    pills: root.children[0].grammar.length }));
+  assert.equal(saved.def, 'origin: Yes 1 | No 3', 'Save writes the new odds into the same record');
+  assert.equal(saved.pills, 1, 'and makes no second pill');
+  assert.equal(saved.band, 'unlikely', 'and records the band those odds name');
+
+  // the chip: Backspace after it and Delete before it each select it first, then delete it. The caret
+  // is placed where a click lands (End stops short of a trailing chip in Chromium): in the ZWSP anchor
+  // after it, or at the end of the text before it.
+  for (const key of ['Backspace', 'Delete']) {
+    await pg.evaluate(() => {
+      const n = mkNode('a [[query:q1]]'); n.query = [{ key: 'q1', expr: 'is:todo', scope: 'folder' }];
+      root.children = [n, mkNode('b')]; buildIndex(root); markDirty(); render();
+    });
+    await settle(pg);
+    await pg.evaluate(() => {
+      const c = document.querySelector('.node-content[data-id]'); const n = nodeById(c.dataset.id);
+      enterEdit(c, n); c.focus(); activeContentId = n.id;
+    });
+    await settle(pg);
+    await pg.evaluate(back => {
+      const c = document.querySelector('.node-content[data-id]');
+      const t = back ? c.lastChild : c.firstChild;
+      getSelection().collapse(t, t.data.length);
+    }, key === 'Backspace');
+    await pg.keyboard.press(key);
+    await settle(pg);
+    const first = await pg.evaluate(() => {
+      const chip = document.querySelector('.node-content[data-id] [data-token]');
+      const sel = getSelection();
+      return { present: !!chip, selected: !!chip && sel.rangeCount > 0 && sel.getRangeAt(0).cloneContents().querySelector?.('[data-token]') != null };
+    });
+    assert.deepEqual(first, { present: true, selected: true }, key + ': the first press selects the pill and keeps it');
+    await pg.keyboard.press(key);
+    await settle(pg);
+    assert.equal(await pg.evaluate(() => !!document.querySelector('.node-content[data-id] [data-token]')), false,
+      key + ': the second press deletes it');
+    await pg.keyboard.press('Escape');
+    await settle(pg);
+    assert.deepEqual(await pg.evaluate(() => [root.children[0].text, (root.children[0].query || []).length]), ['a ', 0],
+      key + ': the commit drops the token and its record');
+    await pg.keyboard.press('Control+z');
+    await settle(pg);
+    assert.deepEqual(await pg.evaluate(() => [root.children[0].text, (root.children[0].query || []).length]), ['a [[query:q1]]', 1],
+      key + ': undo restores the pill and its record');
+  }
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 // 55b. G2 (#1736): the oracle's odds read the session's state. `{oracle: {= 50 + chaos*5}}` stayed raw
 // text, so every chaos-factor procedure abandoned the oracle for weighted alternation. Driven because
 // the claim is about TIME: the pill must re-read the variable on every ask, which only a click after

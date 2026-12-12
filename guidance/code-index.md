@@ -1277,6 +1277,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `highlightGrammarText` — Escape a plain-text segment for edit mode, wrapping each top-level {…} that
 - `EDIT_ANCHOR` — A sentinel placed right after each ATOMIC pill span (contenteditable=false) in
 - `anchorEditInlines`
+- `zwspOnlyToward` — #1935: true when nothing but ZWSP caret anchors lies between `offset` and the edge of `text`
+- `pillChipBeside` — The atomic pill chip the collapsed caret sits against, looking past ZWSP anchors, or null.
 - `editModeHTML` — Build the innerHTML for a node in edit mode: plain text segments are HTML-escaped
 - `enterEdit`
 - `_suppressPruneOnFlush` — When applyInlineReplace flushes the active edit mid-insert (its `ed.blur()`), the
@@ -1767,6 +1769,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `ORACLE_SWING_CHIPS`
 - `oracleBandOf` — #1499: the {oracle: ARG} that produces a given odds BODY, or null. EXACT match only, and every
 - `oracleBandLive` — #1499: the band a stored oracle record STILL answers to, or null. `rec.oracle` is the argument the
+- `oracleEditBody` — #1935: the odds an oracle record reopens with in the oracle dialog, or null when it belongs in Edit
 - `oracleParts` — oracleParts(body) — sniff the oracle's typed twin: {oracle: likely} / {oracle: likely + swing}
 - `oracleOddsBody`
 - `oracleOdds` — G2 (#1736): a state-read oracle's odds, NOW. `expr` is oracleParts' .expr (a variable name or the
