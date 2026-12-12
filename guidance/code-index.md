@@ -1970,6 +1970,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `REDUCER_CHIPS` — #1281 residual: the rollup reducers as click chips, so a total is built without typing a function
 - `DATE_CHIPS` — Clickable chips give date math ("30 days from today", "days until the deadline") the same front door
 - `propKeyChips` — #1281 residual: the document's own property keys as chips, so a key is PICKED, never typed — the last
+- `plainRollup` — #1937: the roll-up the no-syntax doors write (+ Total: sum(KEY)) as { fn, key }, else null.
+- `rollupExpr`
+- `rollupKeyChoices` — The property keys on the points a child roll-up reads, current key first, each once whatever its case.
 - `openMathDialog`
 - `openColFmtDialog` — ε: the base-column twin of the math pill's number format. The same three fields
 - `rerollMath` — Edit an existing math expression in-place; re-evaluates and updates the pill.

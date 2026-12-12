@@ -141,6 +141,8 @@ A live calculator that can see your document. Math pills recompute on their own.
 - **Roll numbers up the tree.** `{= sum(cost)}` totals a property across child points, live, like a
   spreadsheet column, and `{= sum("#task", cost)}` totals it over everything matching a live search.
   Add `, document` (or `, folder`) to search the whole document or folder from any point.
+  In Guided, editing a total the + Total door made opens a **What to add up** picker of the properties
+  on the points below; the formula itself waits under **Edit as a formula**.
   ([aggregation](computing-numbers.md#roll-a-number-up-your-document-aggregation))
 - **Explain a total.** Open a roll-up pill's actions and choose Explain this number to see every row
   that went into it with its value, plus every row silently left out because it has no number for that

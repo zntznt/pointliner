@@ -2638,6 +2638,30 @@ test('#1281 residual: reducer chips (avg/count/min/max) + property-key chips bui
   assert.ok(_src.includes('[...EST_CHIPS, ...propKeyChips()]'), 'the estimate dialog gains the key chips');
 });
 
+test('#1937 the plain roll-up shape the doors write round-trips through a Guided picker', () => {
+  // Only the shape the no-syntax doors write (+ Total: sum(KEY)) is plain; everything else keeps the box.
+  assert.deepEqual({ ...c.plainRollup('sum(cost)') }, { fn: 'sum', key: 'cost' });
+  assert.deepEqual({ ...c.plainRollup('  sum( hours ) ') }, { fn: 'sum', key: 'hours' }, 'spacing is not a different shape');
+  for (const e of ['sum(cost) * 2', 'sum(cost, subtree)', 'sum("#task", cost)', 'sum(b) - sum(a)', 'avg(cost)', 'cost', 'sum()', '', null])
+    assert.equal(c.plainRollup(e), null, JSON.stringify(e) + ' is not the plain shape');
+  for (const e of ['sum(cost)', 'sum(Rent_2)']) assert.equal(c.rollupExpr(c.plainRollup(e)), e, 'round trip: ' + e);
+  assert.equal(c.rollupExpr({ fn: 'sum', key: 'hours' }), 'sum(hours)');
+  // The picker offers the keys on the points it reads, the current one first, each once whatever its case.
+  const kids = [{ props: [{ key: 'cost', val: '1' }, { key: 'hours', val: '2' }] }, { props: [{ key: 'Hours', val: '3' }] }, {}];
+  assert.deepEqual([...c.rollupKeyChoices(kids, 'hours')], ['hours', 'cost']);
+  assert.deepEqual([...c.rollupKeyChoices(kids, 'price')], ['price', 'cost', 'hours'], 'a key no point carries yet stays selectable');
+  assert.deepEqual([...c.rollupKeyChoices(undefined, 'cost')], ['cost']);
+  // CALL SITE: only Guided gets the picker, only for this shape, and it rewrites the expression through the core.
+  const md = fnBody(_src, 'openMathDialog');
+  assert.match(md, /const plain = isGuided\(\) && node && plainRollup\(expr\);/);
+  assert.match(md, /label: 'What to add up', options: rollupKeyChoices\(node\.children, plain\.key\)/);
+  assert.match(md, /onPick: \(key, inputs\) => \{ inputs\.expr\.value = rollupExpr\(\{ fn: plain\.fn, key \}\); \}/);
+  assert.match(md, /disclose: plain && 'Edit as a formula'/);
+  const io = fnBody(_src, 'openInsertDialog');
+  assert.match(io, /if \(f\.type === 'pick'\) \{/);
+  assert.match(io, /if \(f\.disclose\) \{ const d = document\.createElement\('details'\)/);
+});
+
 test('#1322 a chip field opens caret-at-end so the first chip does not wipe a prefill', () => {
   // The dialog select-alls the first field on open (good for a name/alias you replace). A chip field is
   // BUILT incrementally, and a chip inserts over the current selection, so a full select-all made the
@@ -2645,7 +2669,7 @@ test('#1322 a chip field opens caret-at-end so the first chip does not wipe a pr
   const io = fnBody(_src, 'openInsertDialog');
   assert.ok(io.includes("if (i === 0 && f.chips && f.chips.length) inp.dataset.caretEnd = '1'"),
     'the first field is marked caret-at-end when it carries chips');
-  assert.ok(/if \(f\.dataset\.caretEnd\) \{ const p = f\.value\.length; f\.setSelectionRange\(p, p\); \} else f\.select\(\)/.test(io),
+  assert.ok(/if \(f\.dataset\.caretEnd\) \{ const p = f\.value\.length; f\.setSelectionRange\(p, p\); \} else f\.select\?\.\(\)/.test(io),
     'the focus pass honors the flag: caret-at-end for chip fields, select-all otherwise');
   // the chip inserters splice at the caret (so caret-at-end => append, not replace)
   assert.match(fnBody(_src, 'insertAtCaret'), /el\.value\.slice\(0, s\) \+ text \+ el\.value\.slice\(e\)/, 'insertAtCaret splices at the selection');
@@ -33937,7 +33961,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1175394;
+  const MAX_COMMENT_BYTES = 1175094;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
