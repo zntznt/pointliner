@@ -29,15 +29,16 @@ You can use `×` `÷` `−` and `√` if you like typing them; `pi`, `e`, `tau` 
 
 ### Show just the value
 
-By default a math pill shows its recipe and its result together, like `sum(cost) = 70,000`, so you can
-read the calculation at a glance. Sometimes you want only the number, so it reads like part of the
-sentence: a live word count in a chapter heading, a total in a title.
+A math pill shows its result, like `70,000`. Hover it to read the calculation behind it
+(`sum(cost) = 70,000`), or click it to change the formula. **Explain** in that dialog lists every
+point that went into a total.
 
-Open the pill (click it, or its edit pencil) and check **Show value only** in the dialog. The pill
-then renders just the result, chrome-free, blending into the surrounding text.
+Sometimes you want no capsule at all, so the number reads like part of the sentence: a live word
+count in a chapter heading, a total in a title. Open the pill and check **Show as plain text (no
+pill)** in the dialog.
 
-The formula is not lost: it stays in the point and comes back the moment you edit the pill again. A
-pill that cannot compute still shows its loud error, so a failure never hides behind a bare number.
+A pill that cannot compute still shows its formula and a loud error, so a failure never hides behind
+a bare number.
 
 ### Format the number
 

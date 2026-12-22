@@ -529,6 +529,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `makeDiceRoll` — Build a fresh roll record from raw user input; null if the formula is invalid.
 - `diceBreakdownHTML` — Inline HTML for the formula breakdown — handles exploding, keep/drop, Fate, and
 - `diceTotalStr` — Displayed total for a dice record — success pools show "N succ", Fate shows a
+- `diceRecipe` — What was rolled, said once: `2d6: 6, 3 = 9`. The pill shows only the total, so its tooltip, its
 - `renderDicePill`
 
 ## markov chains

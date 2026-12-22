@@ -483,7 +483,7 @@ test('#1794 every accent preset paints pill results at 4.5:1 on their own pill, 
     const failures = [], seen = {};
     for (const theme of ['light', 'dark']) for (const p of ACCENT_PRESETS) {
       forcedTheme = theme; accentId = p.id; applyTheme();
-      for (const sel of KINDS) for (const el of document.querySelectorAll('#outline ' + sel)) {
+      for (const sel of KINDS) for (const el of [...document.querySelectorAll('#outline ' + sel)].filter(e => e.offsetWidth)) {
         const cr = ratio(rgba(getComputedStyle(el).color), backdrop(el));
         seen[sel] = (seen[sel] || 0) + 1;
         if (cr < 4.5) failures.push(`${theme} ${p.id} ${sel} ${cr.toFixed(2)}:1`);
@@ -504,7 +504,12 @@ test('#1794 every accent preset paints pill results at 4.5:1 on their own pill, 
 // which the token-level audit never measured. Measured where it paints, every preset, both themes.
 test('#1817 the muted expression inside math, estimate and dice pills reads at 4.5:1 on its pill', { skip: skip() }, async () => {
   const pg = await fresh();
-  await pg.evaluate(() => showExamplesDoc());
+  await pg.evaluate(() => {
+    showExamplesDoc();
+    const bad = mkNode('[[math:bad]] [[est:bad]]');   // a recipe paints only where something is wrong
+    bad.math = [{ key: 'bad', expr: 'nope + 1', result: '' }]; bad.est = [{ key: 'bad', expr: 'nope to 3', seed: 1 }];
+    root.children.unshift(bad); buildIndex(root, null); markDirty(); render();
+  });
   await settle(pg);
   const r = await pg.evaluate(() => {
     const still = document.createElement('style');
@@ -518,11 +523,11 @@ test('#1817 the muted expression inside math, estimate and dice pills reads at 4
     const backdrop = el => { for (; el; el = el.parentElement) { const bg = rgba(getComputedStyle(el).backgroundColor);
       if (bg[3] === 255) return bg; } return [255, 255, 255]; };
     // a pill's own background is translucent-free (color-mix over --cbg), so it is the backdrop found
-    const KINDS = ['.math-expr', '.est-expr', '.dice-rolls'];
+    const KINDS = ['.math-err .math-expr', '.est-err .est-expr', '.var-name'];
     const failures = [], seen = {};
     for (const theme of ['light', 'dark']) for (const p of ACCENT_PRESETS) {
       forcedTheme = theme; accentId = p.id; applyTheme();
-      for (const sel of KINDS) for (const el of document.querySelectorAll('#outline ' + sel)) {
+      for (const sel of KINDS) for (const el of [...document.querySelectorAll('#outline ' + sel)].filter(e => e.offsetWidth)) {
         const cr = ratio(rgba(getComputedStyle(el).color), backdrop(el));
         seen[sel] = (seen[sel] || 0) + 1;
         if (cr < 4.5) failures.push(`${theme} ${p.id} ${sel} ${cr.toFixed(2)}:1`);
@@ -530,9 +535,81 @@ test('#1817 the muted expression inside math, estimate and dice pills reads at 4
     }
     return { failures: [...new Set(failures)], seen };
   });
-  for (const sel of ['.math-expr', '.est-expr', '.dice-rolls'])
-    assert.ok(r.seen[sel] > 0, `precondition: the examples document renders a ${sel}`);
+  for (const sel of ['.math-err .math-expr', '.est-err .est-expr', '.var-name'])
+    assert.ok(r.seen[sel] > 0, `precondition: the document paints a ${sel}`);
   assert.deepEqual(r.failures, [], 'muted expression ink below 4.5:1 on its pill');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+// visual-spec §3, measured where it paints. A reserved pencil slot left 32px of blank on the right that
+// opened the editor, centred digits sat up to 2.5px off the words beside them, and long pills ran past
+// the text column.
+async function pillDoc(pg) {
+  await pg.evaluate(() => {
+    const n = mkNode('Spent [[math:m]] on [[dice:d]] now'), n2 = mkNode('At [[var:v]] for [[est:e]] nights');
+    n.math = [{ key: 'm', expr: 'sum(cost)', result: '390' }]; n.dice = [Object.assign(makeDiceRoll('2d6'), { key: 'd' })];
+    n2.vars = [{ key: 'v', name: 'price', expr: '1200' }]; n2.est = [{ key: 'e', expr: '5 to 10', seed: 3 }];
+    n.children = [mkNode('Train'), mkNode('Hotel')]; n.children.forEach((k, i) => { k.props = [{ key: 'cost', val: String(120 + i * 150) }]; });
+    root.children = [mkNode('Plain words'), n, n2]; buildIndex(root, null); markDirty(); render();
+  });
+  await settle(pg);
+}
+test('pills sit on the text baseline, stay balanced, and hovering one moves nothing', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pillDoc(pg);
+  const PILLS = '#outline :is(.math-roll,.dice-roll,.var-pill,.est-pill)';
+  const m = await pg.evaluate(PILLS => {
+    const base = el => { const p = document.createElement('span'); p.style.cssText = 'display:inline-block;width:0;height:0'; el.prepend(p); const y = p.getBoundingClientRect().bottom; p.remove(); return y; };
+    const col = document.querySelector('#outline .node-content').getBoundingClientRect().right;
+    return [...document.querySelectorAll(PILLS)].map(p => {
+      const line = document.createElement('span'); p.before(line); const text = base(line); line.remove();
+      const box = p.getBoundingClientRect();
+      const kids = [...p.children].filter(k => k.offsetWidth && getComputedStyle(k).position !== 'absolute').map(k => k.getBoundingClientRect());
+      return { cls: p.className, base: Math.abs(base(p.querySelector('.math-result,.dice-total,.var-val,.est-summary')) - text),
+        slack: Math.abs((Math.min(...kids.map(k => k.left)) - box.left) - (box.right - Math.max(...kids.map(k => k.right)))), past: box.right - col,
+        tall: box.height, recipe: [...p.querySelectorAll('.math-expr,.dice-formula,.est-expr')].some(k => k.offsetWidth) };
+    });
+  }, PILLS);
+  assert.equal(m.length, 4, 'four families measured');
+  for (const p of m) {
+    assert.ok(p.base < 0.5, `${p.cls}: value ${p.base}px off the text baseline`);
+    assert.ok(p.slack < 1.5, `${p.cls}: ${p.slack}px lopsided`);
+    assert.ok(p.past <= 0.5, `${p.cls}: ${p.past}px past the text column`);
+    assert.ok(p.tall < 27, `${p.cls}: ${p.tall}px tall`);
+    assert.equal(p.recipe, false, `${p.cls}: the recipe is off a healthy pill`);
+  }
+  const prose = await pg.evaluate(() => {
+    root.children.forEach(n => { n.type = 'para'; }); markDirty(); render();
+    return [...document.querySelectorAll('#outline :is(.math-roll,.dice-roll,.var-pill,.est-pill)')].map(p => ({
+      icon: [...p.querySelectorAll('[class$="-ico"]')].some(i => i.getClientRects().length), border: getComputedStyle(p).borderTopColor }));
+  });
+  assert.deepEqual(prose, Array(4).fill({ icon: false, border: 'rgba(0, 0, 0, 0)' }), 'a paragraph drops the icon and the capsule for every family');
+  await pillDoc(pg);
+  const place = () => pg.evaluate(() => { const r = document.createRange(); r.selectNodeContents([...document.querySelectorAll('#outline .node-content')][1]); const b = r.getBoundingClientRect(); return [b.width, b.height, document.documentElement.scrollWidth]; });
+  const rest = await place();
+  await pg.hover('#outline .dice-roll .dice-total');
+  await waitFn(pg, () => getComputedStyle(document.querySelector('#outline .dice-edit')).opacity === '1');
+  assert.deepEqual((await place()).slice(1), rest.slice(1), 'the pencil shows without moving a line');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('the recipe behind a pill is reachable in every verbosity tier and from the dialogs', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pillDoc(pg);
+  const tips = () => pg.evaluate(() => ['.math-roll', '.dice-roll', '.est-pill'].map(s => document.querySelector('#outline ' + s).title));
+  const RECIPES = [/^sum\(cost\) = 390/, /^2d6: \d, \d = \d+/, /^5 to 10 ≈ /];
+  for (const tier of ['guided', 'standard', 'lean']) {
+    await pg.evaluate(t => { setVerbosity(t); render(); }, tier); await settle(pg);
+    (await tips()).forEach((t, i) => assert.match(t, RECIPES[i], tier));
+    assert.equal((await tips())[1].includes('Click to re-roll'), tier === 'guided', `${tier}: the teaching stays a Guided thing`);
+  }
+  await pg.evaluate(() => { const n = root.children[1]; editDice(n, 'd'); });
+  assert.match(await pg.textContent('#io-card'), /Last roll: 2d6: \d, \d = \d+/, 'the dice dialog says what was rolled');
+  await pg.evaluate(() => { closeIo(); editMath(root.children[1], 'm'); });
+  await pg.click('#io-card .io-foot >> text=Explain');
+  assert.match(await pg.textContent('#io-card'), /Explain this number[\s\S]*Train[\s\S]*120/, 'Explain opens from the dialog, so touch reaches it');
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });
@@ -2134,7 +2211,7 @@ test('#1451 a meter reads a declared variable, and a property still wins over on
   assert.ok(/3\/10/.test(got.guide.text), "the guide's own {meter: {done}/{goal}} renders");
   assert.ok(/\{meter: \{done\}\/\{goal\}\}/.test(got.guide.text) === false, 'it is a bar, not literal text');
   // the anti-shred widening must not stop PROSE braces from bringing an inner pill alive
-  assert.ok(/2d6/.test(got.prose.text) && !/\{2d6\}/.test(got.prose.text),
+  assert.ok(/\d/.test(got.prose.text) && !/2d6/.test(got.prose.text),
     'a {2d6} inside prose braces still promotes, so the widened rule did not over-reach');
 });
 
@@ -2844,7 +2921,7 @@ test('#1467 a base cell shows {2d6} on entry and keeps its frozen roll when unto
   const edited = await state();
   assert.equal(edited.tokens.length, 1, 'the edit promoted to one token');
   assert.notEqual(edited.tokens[0], made.tokens[0], 'a NEW record, since the expression changed');
-  assert.match(edited.shown, /3d6/, 'and the pill now shows 3d6');
+  assert.match(await pg.evaluate(() => document.querySelector('.md-table-host .dice-roll').dataset.recipe), /^3d6: /, 'and the pill now rolls 3d6');
 });
 
 // 23. #1468 — the first arrow-nav inside a base must not throw focus away.
@@ -4299,7 +4376,7 @@ test('#1822 the tree, its pills and the row cursor read as what they are to assi
   let tree = await ax();
   const items = tree.filter(n => n.role === 'treeitem').map(n => n.name);
   assert.equal(items.length, 3, `three rows in the tree (${items})`);
-  assert.equal(items[0], `One 2d6 = ${await total()}`);
+  assert.equal(items[0], `One ${await total()}`, 'the row reads what it shows; the pill itself names the roll');
   assert.equal(items[1], 'Base, 2 columns, 2 rows', '#1818: a base is a summary, not its source');
   assert.equal(items[2], 'Three');
   // #1823: the pill is a button (its pencil still one too), the editor a named textbox.
@@ -4318,7 +4395,7 @@ test('#1822 the tree, its pills and the row cursor read as what they are to assi
   assert.equal(f.onTree, true, 'Escape parks focus on the tree, so a screen reader passes the arrows through');
   assert.match(String(f.ad), /^One /, 'with the row it left as the active descendant');
   assert.equal(f.cursorIsAd, true, 'the same row the cursor paints');
-  assert.match(await live(), /^One 2d6 = \d+, 1 of 3$/);
+  assert.match(await live(), /^One \d+, 1 of 3$/);
   await pg.keyboard.press('ArrowDown'); await settle(pg);
   f = await focus();
   assert.equal(f.onTree, true, 'the arrows keep focus on the tree');
@@ -4332,7 +4409,7 @@ test('#1822 the tree, its pills and the row cursor read as what they are to assi
   const after = await total();
   assert.notEqual(after, before, 'precondition: a re-roll changed the total');
   assert.equal(await pg.evaluate(() => document.querySelector('.node[data-id="' + root.children[0].id + '"]').getAttribute('aria-label')),
-    `One 2d6 = ${after}`);
+    `One ${after}`);
 
   // and Enter from the tree still gets back in (the #1490 way in, now gated on the tree too).
   await pg.keyboard.press('ArrowDown'); await settle(pg);
@@ -6197,7 +6274,7 @@ test('G5 face(c, n) reads the dice of a captured roll, follows a re-roll, and a 
   });
   const before = await read();
   assert.deepEqual(before.faces, [1, 1], 'typed at the floor, the roll kept its dice: ' + JSON.stringify(before));
-  assert.match(before.text, /first face\(c, 1\) = 1 match bad/, 'face(c, 1) reads the first die and the check reads both: ' + before.text);
+  assert.match(before.text, /first 1 match bad/, 'face(c, 1) reads the first die and the check reads both: ' + before.text);
   assert.equal(before.errs.length, 2, 'both bad calls stay braces that say why, never a pill: ' + JSON.stringify(before.errs));
   assert.match(before.errs[0], /a die the roll does not have/, 'a missing die says so (P4)');
   assert.match(before.errs[1], /holds no dice/, 'a name with no dice says so (P4)');
@@ -6213,7 +6290,7 @@ test('G5 face(c, n) reads the dice of a captured roll, follows a re-roll, and a 
   await pg.keyboard.press('Escape'); await settle(pg);
   const after = await read();
   assert.deepEqual(after.faces, [10, 10], 'the re-roll captured fresh dice: ' + JSON.stringify(after));
-  assert.match(after.text, /first face\(c, 1\) = 10 match bad/, 'and the readers follow: ' + after.text);
+  assert.match(after.text, /first 10 match bad/, 'and the readers follow: ' + after.text);
   // The function menu offers face while typing a calculation.
   await pg.evaluate(() => {
     const c = document.querySelector('.node-content[data-id]'), n = nodeById(c.dataset.id);
@@ -7657,11 +7734,12 @@ test('#1826 at 320px a long pill wraps inside the line, and the examples banner 
   const ctx = await browser.newContext({ viewport: { width: 320, height: 256 } });
   const pg = await bootIn(ctx);
   const r = await pg.evaluate(() => {
-    root.children = ['Total {= 123456789012 * 98765432109 * 1000000}', 'Roll {2d6+1d8+1d10+1d12+1d20+3}'].map(t => mkNode(t));
+    const line = 'the old lighthouse keeper counted nine ships before the fog came in';   // a result long enough to need the wrap
+    root.children = ['Total {= 123456789012 * 98765432109 * 1000000}', `Roll {${line} | ${line}}`].map(t => mkNode(t));
     buildIndex(root, null); markDirty(); render();
     root.children.forEach(n => promoteInlineShorthand(n));
     buildIndex(root, null); markDirty(); render(); document.activeElement?.blur();
-    return { pills: document.querySelectorAll('#outline .math-roll, #outline .dice-roll').length,
+    return { pills: document.querySelectorAll('#outline .math-roll, #outline .gr-roll').length,
       sw: document.documentElement.scrollWidth };
   });
   assert.equal(r.pills, 2, 'precondition: both long pills rendered');
@@ -9396,7 +9474,7 @@ test('#1571 freezing or exporting a contest keeps it, instead of writing a quest
   await settle(pg);
 
   const r = await pg.evaluate(() => ({
-    screen: document.querySelector('.node-content').innerText.replace(/\s+/g, ' ').trim(),
+    screen: document.querySelector('.node-content').innerText.replace(/\s*=\s*/g, ' = ').replace(/\s+/g, ' ').trim(),
     markdown: toMarkdown(root).trim(),
     plain: toPlainText(root).trim(),
   }));
@@ -9540,7 +9618,7 @@ test('#1572 a chooser pill shows the value it picked, even when that value is 0 
     const e = [...document.querySelectorAll('.math-roll')].pop();
     return { shown: e.innerText.replace(/\s+/g, ' ').trim(), aria: e.getAttribute('aria-label') };
   });
-  assert.match(chooser.shown, /=\s*0$/, 'the pill shows the chosen number: ' + chooser.shown);
+  assert.equal(chooser.shown, '0', 'the pill shows the chosen number: ' + chooser.shown);
   assert.doesNotMatch(chooser.shown, /[✓✗]/, 'never a verdict glyph for a chosen quantity');
   assert.match(chooser.aria, /=\s*0\./, 'and announces the number, not "false": ' + chooser.aria);
 
@@ -10313,7 +10391,7 @@ test('#1617 copied points pasted while a point is being edited arrive as the poi
   await expect('into a point with text', [...SRC, REST[0], ...COPY, ...REST.slice(1)]);
   const shown = await pg.evaluate(() => [...document.querySelectorAll('.node-content')].map(e => e.innerText.replace(/\s+/g, ' ').trim()).filter(t => t.startsWith('Hit')));
   assert.equal(shown.length, 2, 'the source and the copy are both shown');
-  assert.ok(shown.every(t => /^Hit 2d6 .*= \d+ (red|blue)$/.test(t)), `both show live pills, never a broken one: ${JSON.stringify(shown)}`);
+  assert.ok(shown.every(t => /^Hit \d+ (red|blue)$/.test(t)), `both show live pills, never a broken one: ${JSON.stringify(shown)}`);
   await pg.keyboard.press('Control+z'); await W(400);
   await expect('one Ctrl+Z', [...SRC, ...REST]);
 
@@ -12327,12 +12405,12 @@ test('#1778 a table view cell commit repaints the list total and the caption whi
       markDirty(); buildIndex(root, null); promoteLoadedShorthand(root); buildIndex(root, null); render(); });
     await settle(pg);
     const reader = () => pg.evaluate(() => document.querySelector(`.node-content[data-id="${root.children[1].id}"]`).innerText.replace(/\s+/g, ' '));
-    assert.match(await reader(), /= 12$/, 'the reader before');
+    assert.match(await reader(), / 12$/, 'the reader before');
     await pg.locator('.md-table-host td.mt-cell').filter({ hasText: /^12$/ }).first().click();
     await pg.keyboard.press('Control+a'); await pg.keyboard.type('20'); await pg.keyboard.press('Enter');
     await settle(pg);
     assert.ok(await pg.evaluate(() => !!document.activeElement.closest('.md-table-host')), 'focus stayed in the authored grid');
-    assert.match(await reader(), /= 20$/, 'the point reading Orc.HP shows the committed cell');
+    assert.match(await reader(), / 20$/, 'the point reading Orc.HP shows the committed cell');
     assert.deepEqual(pageErrors, []);
   } finally { await pg.close(); }
 });

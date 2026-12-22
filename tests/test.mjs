@@ -4069,7 +4069,8 @@ test('G5 face(c, n) in math: reads the lane; a bad call stays #ERR and says why'
   assert.equal(c.capturedRollFaces({ kind: 'pick', rolled: 'x' }), null, 'a pick that is not a roll');
   assert.equal(c.capturedRollFaces({ kind: 'pick', faces: [1, '<b>'] }), null, 'a hand-edited face is no die');
   const pill = c.renderVarPill('k1', { key: 'k1', name: 'fate', kind: 'pick', expr: '2d10', rolled: '4', faces: [1, 3] });
-  assert.ok(pill.includes('<span class="var-val"><span class="dice-rolls"><span class="dice-roll-v">1</span><span class="dice-roll-v">3</span></span> = 4</span>'), 'shows the faces then the total');
+  assert.ok(pill.includes('<span class="var-val">4</span>'), 'shows the total');
+  assert.match(pill, /data-recipe="\w+: 1, 3 = 4"/, 'and the faces read in the tooltip');
   assert.ok(pill.includes('aria-label="Random variable fate = 4, dice 1, 3. Click to re-roll"'), 'and says them');
   const one = c.renderVarPill('k2', { key: 'k2', name: 'r', kind: 'pick', expr: '1d20', rolled: '14', faces: [14] });
   assert.ok(one.includes('<span class="var-val">14</span>') && !one.includes('dice-rolls'), 'one die shows its total alone');
@@ -10346,24 +10347,22 @@ test('flattenArtifacts: a display-only reference to a pick exports the frozen te
 // RESULT — the recipe (2d6 =, name =, expr ≈) is dropped so the exported paragraph is clean prose.
 // A bullet, or any non-para type, keeps the informative recipe. Scoped to the export flag, so
 // display labels are untouched.
-test('#925f: a paragraph exports pills as result-only; a bullet keeps the recipe', () => {
+test('#925f: every export writes a pill as its result; a paragraph also drops variable names', () => {
   const dice = { key: 'd1', expr: '2d6', total: 9, parts: [{ kind: 'dice', sides: 6 }] };
   const defVar = { key: 'v1', name: 'beast', kind: 'pick', expr: 'dragon|wyrm', rolled: 'dragon' };
   // a PARAGRAPH: result-only
   const para = c.mkNode('You take [[dice:d1]] from the [[var:v1]]'); para.type = 'para';
   para.dice = [dice]; para.vars = [defVar];
   assert.equal(c.flattenArtifacts(para.text, para, { beast: 'dragon' }, true), 'You take 9 from the dragon');
-  // a BULLET (default type): the recipe stays
+  // a BULLET: the result too, as on screen, and a declaration keeps its name
   const bullet = c.mkNode('Damage [[dice:d1]] from [[var:v1]]');
   bullet.dice = [dice]; bullet.vars = [defVar];
-  assert.equal(c.flattenArtifacts(bullet.text, bullet, { beast: 'dragon' }, true), 'Damage 2d6 = 9 from beast = dragon',
-    'a non-para node ignores proseExport — the recipe is informative there');
-  // the SAME paragraph WITHOUT the export flag (a display label) keeps the recipe
-  assert.equal(c.flattenArtifacts(para.text, para, { beast: 'dragon' }, false), 'You take 2d6 = 9 from the beast = dragon',
-    'display sinks (proseExport=false) keep the recipe even for a paragraph');
-  // frozenTokenText directly: the para+prose combo drops the recipe, everything else keeps it
+  assert.equal(c.flattenArtifacts(bullet.text, bullet, { beast: 'dragon' }, true), 'Damage 9 from beast = dragon',
+    'the recipe is on neither the screen nor the page');
+  // the SAME paragraph WITHOUT the export flag (a display label) keeps the name, never the recipe
+  assert.equal(c.flattenArtifacts(para.text, para, { beast: 'dragon' }, false), 'You take 9 from the beast = dragon');
   assert.equal(c.frozenTokenText('dice', 'd1', para, {}, undefined, true), '9');
-  assert.equal(c.frozenTokenText('dice', 'd1', bullet, {}, undefined, true), '2d6 = 9');
+  assert.equal(c.frozenTokenText('dice', 'd1', bullet, {}, undefined, true), '9');
 });
 
 test('#925f: the prose-mode pill CSS drops the stadium in a paragraph', () => {
@@ -10371,21 +10370,14 @@ test('#925f: the prose-mode pill CSS drops the stadium in a paragraph', () => {
     'a .nt-para-scoped rule must lighten the inline pills');
   assert.ok(/\.nt-para \.dice-roll[^{]*\{[^}]*background:transparent/.test(_src),
     'para pills drop the capsule background');
-  // PER FAMILY, not just dice. The original pin asserted only the dice recipe, and that is exactly
-  // how the est family drifted: `.est-expr`/`.est-eq` were never hidden and `.est-summary` was never
-  // flattened, so a paragraph showed "Also 5 to 10 ≈ 7.13 (4.96 – 9.91)▃▅▇█ nights" while the EXPORT
-  // already dropped the recipe. Screen and file out of step, on the one invariant this exception is
-  // stated to hold. A per-family list is the only shape that cannot silently miss a family again.
+  // The recipe is hidden everywhere now (the result-first guard below); prose also drops the icon,
+  // per family, since a missed family is how the estimate once kept its chrome in a paragraph.
   const chromeDrop = between(_src, '.nt-para .dice-ico', '.nt-para .var-ref .var-name');
-  for (const sel of ['.nt-para .dice-formula', '.nt-para .dice-eq', '.nt-para .est-expr', '.nt-para .est-eq']) {
-    assert.ok(chromeDrop.includes(sel), `${sel} must be hidden in a paragraph (recipe off, result-only)`);
-  }
+  for (const f of ['dice', 'gr', 'mk', 'est', 'var', 'seq', 'math'])
+    assert.match(chromeDrop, new RegExp(`\\.nt-para [^{]*\\.${f}-ico`), `${f}: no icon in a paragraph`);
   assert.ok(/\{display:none\}/.test(chromeDrop), 'and the block actually hides them');
-  for (const sel of ['.nt-para .dice-total', '.nt-para .var-val', '.nt-para .est-summary']) {
-    assert.ok(new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '[^{]*\\{font-weight:inherit;font-family:inherit\\}|' +
-                         sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ',').test(_src),
-      `${sel} must read as prose, not a bold-mono island`);
-  }
+  for (const f of ['.dice-roll', '.gr-roll', '.mk-roll', '.est-pill', '.var-pill', '.seq-pill', '.math-roll'])
+    assert.match(_src, new RegExp(`\\.nt-para \\${f}[^{]*\\{\\s*display:inline;border-color:transparent;background:transparent;padding:0;margin:0;font:inherit`), `${f} reads as prose`);
   // both export paths (markdown + plain text) pass proseExport=true to flattenArtifacts
   assert.ok((_src.match(/flattenArtifacts\([\s\S]*?, node, varMap, true\)/g) || []).length >= 2,
     'both the markdown and plain-text export bodies must pass proseExport=true');
@@ -10727,11 +10719,7 @@ test('#952 the distribution pill does not fight the shipped prose-mode rules (#9
     'no font-weight override on .var-dist .var-val — it would out-specify the prose-mode flattening');
   assert.ok(/\.nt-para \.var-ref \.var-name, \.nt-para \.var-ref \.var-eq\{display:none\}/.test(_src),
     'the separator is hidden wherever the name is: it only ever separated the name from the value');
-  // the prose-mode rule still flattens .var-val (the rule being relied on). Asserted as MEMBERSHIP,
-  // not as the exact selector list — pinning the whole list broke the moment .est-summary joined it,
-  // which is the brittleness the widened #925f pin above exists to avoid.
-  assert.ok(/\.nt-para \.var-val[,{][^{]*\{font-weight:inherit;font-family:inherit\}/.test(_src),
-    'the prose-mode weight/family flattening covers .var-val');
+  assert.ok(!/\.var-val\{[^}]*font-(?:weight|family)/.test(_src), 'the value takes its weight and face from the pill, which prose sets to inherit');
   // and the DECLARATION keeps its separator in prose — only a reference drops name+separator (#944)
   assert.ok(!/\.nt-para \.var-pill \.var-eq\{display:none\}/.test(_src),
     'the chrome-drop is reference-only; a declaration still reads name ≈ value');
@@ -10786,7 +10774,7 @@ test('frozenTokenText — per type, and matches flattenArtifacts', () => {
   node.dice = [{ key: 'd1', expr: '2d6', total: 7, parts: [{ kind: 'dice', sides: 6 }] }];
   node.grammar = [{ key: 'g1', result: 'a goblin', anon: true }];
   node.markov = [{ key: 'm1', path: ['a', 'b', 'c'] }];
-  assert.equal(c.frozenTokenText('dice', 'd1', node, {}), '2d6 = 7');
+  assert.equal(c.frozenTokenText('dice', 'd1', node, {}), '7');
   assert.equal(c.frozenTokenText('grammar', 'g1', node, {}), 'a goblin');
   assert.equal(c.frozenTokenText('markov', 'm1', node, {}), 'a → b → c');
   assert.equal(c.frozenTokenText('dice', 'missing', node, {}), '');   // no record → ''
@@ -27168,6 +27156,22 @@ test('drift guard: no informational text below the 10px floor (design-language �
   assert.deepEqual(bad, [], 'font-size below the 10px floor');
 });
 
+// visual-spec §3: a pill shows its result. The recipe is one hover, one edit or one spoken label away
+// in every verbosity tier, and stays on the pill only when something is wrong.
+test('pills are result-first: the recipe leaves a healthy pill and reads in its tooltip and name', () => {
+  assert.match(CSS_TEXT, /\.math-roll:not\(\.math-err,\.math-empty,\.math-partial\) :is\(\.math-expr,\.math-eq\),\s*\.dice-formula,\.dice-eq,\.est-pill:not\(\.est-err\) :is\(\.est-expr,\.est-eq\)\{display:none\}/);
+  const dice = { expr: '2d6+1', total: 10, parts: [{ kind: 'dice', sides: 6, rolls: [[6], [3]] }, { kind: 'mod', value: 1 }] };
+  assert.equal(c.diceRecipe(dice), '2d6+1: 6, 3 = 10');
+  assert.equal(c.diceRecipe({ expr: '1d20', total: 4, parts: [{ kind: 'dice', sides: 20, rolls: [4] }] }), '1d20 = 4', 'one die: the face is the total');
+  const pill = c.renderDicePill('k', dice);
+  assert.ok(pill.includes('data-recipe="2d6+1: 6, 3 = 10"') && pill.includes('aria-label="Dice roll 2d6+1: 6, 3 = 10.'), pill);
+  const math = fnBody(_src, 'renderMathPill');
+  const opens = nonEmpty(math.match(/<span class="math-roll[^`]*title=[^`]*`/g) || [], 'math pills with a title');
+  for (const o of opens) assert.ok(o.includes('data-recipe='), 'every math pill state carries its recipe or its reason: ' + o.slice(0, 80));
+  const policy = fnBody(_src, 'applyPillTitlePolicy');
+  assert.ok(policy.includes('if (recipe) el.title = recipe; else el.removeAttribute'), 'Standard and Lean keep the recipe and drop the teaching');
+});
+
 // Pill hues used to be fixed: dark icons sank into the page (2.4 to 3.1:1) and math WAS the warning
 // colour. Every home, both surfaces, and no family may equal a semantic token.
 test('pill hues are theme-paired: icons read at 3:1 on their own fill and none is a semantic colour', () => {
@@ -27188,6 +27192,8 @@ test('pill hues are theme-paired: icons read at 3:1 on their own fill and none i
         const r = contrastRatio(hue, _over(hue, .09, _hex(tok.get(on))));
         checked++;
         if (r < 3) failures.push(`${home} ${k} on ${on} = ${r.toFixed(2)}:1`);
+        const prose = contrastRatio(_over(hue, .8, _hex(tok.get('--fg'))), _hex(tok.get(on)));   // a paragraph has no capsule: the hue is text there
+        if (prose < 4.5) failures.push(`${home} ${k} as prose on ${on} = ${prose.toFixed(2)}:1`);
       }
       for (const sem of ['--ok', '--warn', '--bad', '--info'])
         if (tok.get(k) === tok.get(sem)) failures.push(`${home} ${k} is ${sem}`);
@@ -27221,7 +27227,7 @@ test('visual scales: strays only fall (guidance/visual-spec.md)', () => {
     + 'background:color-mix(in srgb,var(--acc) 7%,red);transition:color .1s,top var(--dur-fast)}.b{font-size:var(--fs-xs);gap:8px}', 'font-size:12px'),
   { fontSizes: 1, fontSizesInJs: 1, spacing: 2, opacities: 1, accentTints: 1, durations: 1 }, 'the scanner, on a known input');
   assert.deepEqual(offScale(CSS_TEXT, JS_TEXT),
-    { fontSizes: 153, fontSizesInJs: 41, spacing: 281, opacities: 35, accentTints: 0, durations: 52 },
+    { fontSizes: 135, fontSizesInJs: 41, spacing: 271, opacities: 30, accentTints: 0, durations: 52 },
     'a value left or joined a scale: use a step from guidance/visual-spec.md, and lower the count when one moves onto it');
 });
 
@@ -31456,6 +31462,12 @@ test('#1173 the tap floor is COMPUTED from the CSS, and the sub-44 controls are 
     throw new Error(`overlay for ${sel} declares neither an inset nor a size`);
   };
 
+  const rolledPencil = () => {
+    const box = /-rolled\)>\[class\$="-edit"\]\{[^}]*width:(\d+)px;height:(\d+)px/.exec(TOUCH);
+    const ov = /-rolled\)>\[class\$="-edit"\]::before\{[^}]*width:(\d+)px;height:(\d+)px/.exec(TOUCH);
+    assert.ok(box && ov, 'a re-rolled pill shows its pencil on touch, with an overlay');
+    return { box: { w: +box[1], h: +box[2] }, ov: { w: +ov[1], h: +ov[2] } };
+  };
   // The registry. `floor` is what this control actually reaches, and every entry under 44 carries
   // the REASON, sourced from the code's own comments rather than invented. This is a ratchet, not a
   // proof: it detects a new sub-floor control and a shrinking hit area, and the list may shrink but
@@ -31463,8 +31475,8 @@ test('#1173 the tap floor is COMPUTED from the CSS, and the sub-44 controls are 
   const R = [
     { sel: '.bullet', box: { w: null, h: declared('.bullet', 'height') }, ov: overlayInset('.bullet'),
       want: { h: 44 }, why: 'reaches 44 vertically; horizontal growth stays modest ON PURPOSE so it never steals collapse-chevron or text taps' },
-    { sel: '.est-edit', box: { w: declared('.est-edit', 'width'), h: declared('.est-edit', 'height') }, ov: overlayInset('.est-edit'),
-      want: { w: 44, h: 44 }, why: 'the only control at 44 on BOTH axes: a fixed 44x44 overlay, biased right, away from the re-roll body' },
+    { sel: '.est-edit', ...rolledPencil(),
+      want: { w: 44, h: 44 }, why: 'the only control at 44 on BOTH axes: shown after a roll, a fixed 44x44 overlay above the re-roll body' },
     { sel: '.collapse-btn', box: { w: declared('.collapse-btn', 'width'), h: declared('.collapse-btn', 'height') },
       ov: overlayInset('.collapse-btn'), want: { w: 30, h: 30 },
       why: 'grows LEFT only and yields to the bullet, which reached back over it; contesting the same pixels is worse than 30' },
@@ -33549,8 +33561,8 @@ test('#1882 undo toasts name the ↺ button on touch, and keycaps hide on a phon
 
 // #1826 / #1884 / #1886: narrow, short and notched screens.
 test('#1826 #1884 #1886 reflow, landscape and side safe-area CSS', () => {
-  assert.ok(_src.includes('@media(max-width:480px){.dice-roll,.mk-roll,.gr-roll,.math-roll,.var-pill,.seq-pill,.est-pill,.act-pill{max-width:100%;flex-wrap:wrap;white-space:normal;overflow-wrap:anywhere}}'),
-    'every inline pill wraps inside the line on a narrow screen');
+  assert.match(_src, /\.dice-roll,\.est-pill\{[^}]*max-width:100%;[^}]*white-space:normal;overflow-wrap:break-word/, 'every inline pill wraps inside the line, at every width');
+  assert.ok(_src.includes('@media(max-width:480px){.act-pill{max-width:100%;'), 'and the action pill on a narrow screen');
   assert.ok(_src.includes('@media(max-height:420px){#storage-warn.invite{position:absolute}}'), 'the examples banner scrolls away on a short screen');
   assert.ok(_src.includes('@media(hover:none) and (max-height:420px){body.eb-on #toolbar{transform:translateY(-100%);visibility:hidden}}'),
     'a short touch screen drops the toolbar while the edit bar is up');
@@ -38523,25 +38535,11 @@ test('UXP-276 the estimate pill sheds its decoration on a phone, and the toolbar
   // What goes. Both are decoration by a decision the app had already made elsewhere.
   assert.ok(/\.est-spark,\.est-preview-spark\{display:none\}/.test(NARROW),
     'the sparkline is block characters restating the summary beside it, and it costs 92px + a gap');
-  assert.ok(/\.est-expr,\.est-eq\{display:none\}/.test(NARROW),
-    'the expr echo and its ≈ go too: dropping only the spark left the tour widest pill at 403px, ' +
-    'still past 393, and ellipsizing the expr instead squeezed `8 to 14` down to `8 t…`');
-  // …and it is the SAME call prose mode already made, which is why it is not a new judgement.
-  assert.ok(/\.nt-para \.est-expr, \.nt-para \.est-eq\{display:none\}/.test(_src),
-    'the prose-mode precedent must still exist — it is this rule\'s entire justification');
-
   // What stays, and why each one is load-bearing rather than merely surviving.
   assert.ok(!/\.est-summary\{display:none\}/.test(NARROW),
     'the summary is the information: `31.2 (19 – 46.6)` is recoverable from nowhere else');
   assert.ok(!/\.est-edit\{display:none\}/.test(NARROW) && !/\.est-pill \.est-edit\{display:none\}/.test(NARROW),
     'the pencil is a phone user\'s only door into the estimate — hiding it would strand them');
-  // The pencil is only that door because the touch block makes it visible and 44px-tappable. If
-  // that block ever goes, hiding the expr leaves a phone user with no way to read the recipe.
-  const TOUCH = between(_src, '/* ── touch devices: surface hover-only affordances + grow tap targets ── */', '\n}\n');
-  assert.ok(/\.est-edit[^{]*\{[^}]*opacity:\.7;width:26px/.test(TOUCH),
-    'the pencil must still be a visible 26px chip on touch');
-  assert.ok(/\.est-edit::before[^{]*\{[\s\S]{0,200}width:44px;height:44px/.test(TOUCH),
-    'and still carry the 44px tap overlay');
   // P3: the recipe is hidden, never lost. The pill speaks it in full.
   assert.ok(/aria-label="Estimate \$\{escQ\(e\.expr\)\}: mean/.test(_src),
     'the full expression must stay in the accessible name, since the visible echo is now gone on a phone');

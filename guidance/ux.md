@@ -66,7 +66,7 @@ This table records the SHIPPED strips (updated 2026-07-09 to match the code, #39
 |---|---|---|---|
 | Empty-state / entry hints (`type / …`, the paragraph hint) | shown | off | off |
 | Search cheatsheet (the focus-shown legend rows) | shown | off | off |
-| Pill tooltips (`title=`; each keeps its `aria-label` twin) | on | **stripped** (LF-2d supersedes the LF-2c skip — see note below) | stripped |
+| Pill tooltips (`title=`; each keeps its `aria-label` twin) | recipe + how to use it | recipe only | recipe only |
 | `/` `@` menu items | label + description + example | same (menus are conveniences, not teaching text) | **no menu** — a one-line caret tip of the current match (`renderLeanSlashTip`) |
 | Inline pill edit pencils | visible on hover | visible on hover | hidden until keyboard focus (still clickable) |
 | Modal chips (e.g. dice dialog) | full set | full set | full set — **not tier-gated** (the old "essential only / hidden" cells were never built) |

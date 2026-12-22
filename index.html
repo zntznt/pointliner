@@ -693,8 +693,7 @@ body.v-lean .addrow-affordance:focus-visible{opacity:1}
    visible there — the app's standard hover-with-touch-fallback rule. Placed AFTER the
    per-pill rules via higher specificity so it wins the cascade on touch. */
 @media(hover:none){
-  .dice-roll .dice-edit,.mk-roll .mk-edit,.gr-roll .gr-edit,
-  .math-roll .math-edit,.est-pill .est-edit,.var-pill .var-edit,.seq-pill .seq-edit,.query-pill .query-edit{opacity:.55}
+  .query-pill .query-edit{opacity:.55}
 }
 /* LEAN FLOOR phase 2b: lean mode hides the hover-reveal helpers at rest. The pencils stay in the DOM
    and keyboard-operable (focus still reveals them via :focus-visible below); lean just stops painting
@@ -709,7 +708,7 @@ body.v-lean .seq-pill:hover .seq-edit,
 body.v-lean .est-pill:hover .est-edit,
 body.v-lean .var-pill:hover .var-edit,
 body.v-lean .query-pill:hover .query-edit,
-body.v-lean .md-table-static:hover .mt-promote{opacity:0}
+body.v-lean .md-table-static:hover .mt-promote{opacity:0;pointer-events:none}
 body.v-lean .dice-edit:focus-visible,
 body.v-lean .mk-edit:focus-visible,
 body.v-lean .gr-edit:focus-visible,
@@ -1120,10 +1119,8 @@ body.mt-resizing,body.mt-resizing *{user-select:none}
 .hashtag[data-color=pink]{--tc:var(--sw-pink)}.hashtag[data-color=indigo]{--tc:var(--sw-indigo)}
 .hashtag[data-color=oxblood]{--tc:var(--sw-oxblood)}
 /* dice roll pill */
-.dice-roll{display:inline-flex;align-items:center;gap:5px;vertical-align:baseline;margin:0 1px;padding:1px 8px 1px 6px;border:1px solid var(--bdr);border-radius:999px;background:var(--cbg);font-size:.86em;line-height:1.5;cursor:pointer;user-select:none;white-space:nowrap;transition:border-color var(--dur-fast),background var(--dur-fast),box-shadow var(--dur-fast)}
-.dice-roll:hover{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .dice-roll:active{transform:translateY(.5px)}
-.dice-roll .dice-ico{color:var(--acc);font-size:var(--em-md);display:inline-flex;transition:transform .25s ease}
+.dice-roll .dice-ico{transition:transform .25s ease}
 .dice-roll:hover .dice-ico{transform:rotate(18deg)}
 .dice-formula{color:var(--muted);display:inline-flex;align-items:center;gap:3px}
 .dice-op{color:var(--muted);opacity:.7;font-weight:600;padding:0 1px}
@@ -1139,48 +1136,29 @@ body.mt-resizing,body.mt-resizing *{user-select:none}
 .fate-minus{color:var(--bad)}.fate-zero{color:var(--muted)}.fate-plus{color:var(--acc)}
 .dice-mod{font-family:var(--mono);color:var(--fg);opacity:.75}
 .dice-eq{color:var(--muted);opacity:.6;padding:0 1px}
-.dice-total{font-weight:700;color:var(--acc);font-variant-numeric:tabular-nums}
-.dice-edit{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;color:var(--muted);font-size:var(--em-xs);opacity:0;transition:opacity var(--dur-fast),background var(--dur-fast),color var(--dur-fast);flex-shrink:0}
-.dice-roll:hover .dice-edit{opacity:.6}
-.dice-edit:hover{opacity:1;background:var(--acc);color:var(--acc-fg)}
 .dice-roll.dice-bad{color:var(--del);border-style:dashed;cursor:default}
 .dice-roll.dice-bad:hover{box-shadow:none;border-color:var(--bdr)}
 @keyframes dice-pop{0%{transform:scale(.82)}60%{transform:scale(1.06)}100%{transform:scale(1)}}
 .dice-roll.dice-rolled .dice-total{display:inline-block;animation:dice-pop var(--dur-pop) cubic-bezier(.2,.8,.3,1)}
 /* markov chain pill */
-.mk-roll{display:inline-flex;align-items:center;gap:6px;vertical-align:baseline;margin:0 1px;padding:1px 4px 1px 7px;border:1px solid var(--bdr);border-radius:999px;background:var(--cbg);font-size:.86em;line-height:1.5;cursor:pointer;user-select:none;transition:border-color var(--dur-fast),box-shadow var(--dur-fast)}
-.mk-roll:hover{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .mk-roll:active{transform:translateY(.5px)}
-.mk-roll .mk-ico{color:var(--acc);font-size:var(--em-md);display:inline-flex;transition:transform .3s ease}
+.mk-roll .mk-ico{transition:transform .3s ease}
 .mk-roll:hover .mk-ico{transform:rotate(90deg)}
-.mk-path{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap}
-.mk-state{font-weight:600;color:var(--fg)}
-.mk-arrow{color:var(--muted);opacity:.55;font-size:.9em}
-.mk-name{font-family:var(--mono);font-style:italic;font-size:.82em;color:var(--muted);border-right:1px solid var(--bdr);padding-right:5px;margin-right:1px}
-.mk-edit{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;color:var(--muted);font-size:var(--em-xs);opacity:0;transition:opacity var(--dur-fast),background var(--dur-fast),color var(--dur-fast);flex-shrink:0}
-.mk-roll:hover .mk-edit{opacity:.6}
-.mk-edit:hover{opacity:1;background:var(--acc);color:var(--acc-fg)}
+.mk-arrow{color:var(--muted);display:inline-block;margin:0 .25em}
 .mk-roll.mk-bad{color:var(--del);border-style:dashed;cursor:default}
 .mk-roll.mk-bad:hover{box-shadow:none;border-color:var(--bdr)}
 .mk-terminal{color:var(--muted);opacity:.5;font-style:italic;font-size:.9em}
 @keyframes mk-pop{0%{opacity:.35;transform:translateY(2px)}100%{opacity:1;transform:none}}
 .mk-roll.mk-rolled .mk-path{animation:mk-pop .25s ease}
 /* grammar pill — generative recursive-substitution output */
-.gr-roll{display:inline-flex;align-items:center;gap:5px;vertical-align:baseline;margin:0 1px;padding:1px 8px 1px 6px;border:1px solid var(--bdr);border-radius:999px;background:var(--cbg);font-size:.86em;line-height:1.5;cursor:pointer;user-select:none;white-space:nowrap;transition:border-color var(--dur-fast),background var(--dur-fast),box-shadow var(--dur-fast)}
-.gr-roll:hover{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .gr-roll:active{transform:translateY(.5px)}
-.gr-roll .gr-ico{color:var(--acc);font-size:.9em;display:inline-flex;transition:transform .3s ease}
+.gr-roll .gr-ico{transition:transform .3s ease}
 .gr-roll:hover .gr-ico{transform:rotate(180deg)}
-.gr-name{font-family:var(--mono);font-style:italic;font-size:.82em;color:var(--muted);border-right:1px solid var(--bdr);padding-right:5px}
-.gr-result{font-weight:600;color:var(--fg)}
 .gr-result.gr-yes{background:color-mix(in srgb,var(--ok) 16%,transparent);border-radius:var(--r-xs);padding:0 4px}/* UXP-140: oracle Yes, a faint positive plate; ink stays --fg */
 .gr-result.gr-no{background:color-mix(in srgb,var(--muted) 16%,transparent);border-radius:var(--r-xs);padding:0 4px}/* UXP-140: oracle No, a muted plate (a No is not an error, so not --warn) */
 .gr-seq-end .gr-result{color:var(--muted);font-weight:400}
 .gr-result.gr-empty{color:var(--muted);font-weight:400;font-style:italic}/* a roll/cond that matched nothing: a muted "no match yet" instead of the raw {…?} marker */
 .gr-seq-last .gr-ico{color:var(--acc)}/* UXP-184: a shuffle deck's last card before it recycles — a whisper on the deck icon; the result ink is unchanged */
-.gr-edit{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;color:var(--muted);font-size:var(--em-xs);opacity:0;transition:opacity var(--dur-fast),background var(--dur-fast),color var(--dur-fast);flex-shrink:0}
-.gr-roll:hover .gr-edit{opacity:.6}
-.gr-edit:hover{opacity:1;background:var(--acc);color:var(--acc-fg)}
 .gr-roll.gr-bad{color:var(--del);border-style:dashed;cursor:default}
 .gr-roll.gr-bad:hover{box-shadow:none;border-color:var(--bdr)}
 /* #827 item 5: "inputs changed" whisper — a variable this frozen expansion read has a
@@ -1189,7 +1167,6 @@ body.mt-resizing,body.mt-resizing *{user-select:none}
    error), backed by the title/aria "Inputs changed. Click to re-generate" suffix.
    Anchored to the pill box, not .gr-ico, so the hover icon-spin doesn't swing it.
    Result ink and pill chrome are untouched — identity at whisper level. */
-.gr-roll.gr-stale{position:relative}
 .gr-roll.gr-stale::after{content:'';position:absolute;top:-2px;right:3px;width:5px;height:5px;border-radius:50%;background:var(--info);pointer-events:none}
 /* a frozen pick holding an unresolved {name?} wears the SAME --info dot as a stale grammar pill:
    one state, one mark, so the tip is never the only thing that says so (P3-4) */
@@ -1220,23 +1197,15 @@ body.mt-resizing,body.mt-resizing *{user-select:none}
 #tbtn-tooltip.on{display:block}
 #tbtn-tooltip .tt-hint{font-weight:500;color:var(--acc)}
 /* math expression pill */
-.math-roll{display:inline-flex;align-items:center;gap:5px;vertical-align:baseline;margin:0 1px;padding:1px 8px 1px 6px;border:1px solid var(--bdr);border-radius:999px;background:var(--cbg);font-size:.86em;line-height:1.5;cursor:pointer;user-select:none;white-space:nowrap;transition:border-color var(--dur-fast),background var(--dur-fast),box-shadow var(--dur-fast)}
 /* a generative math pill ({= 1d6+2}) re-rolls on click, like a dice pill — press feedback + an accent
    icon signal it is live/rollable, distinguishing it from a static formula total. Deep pass. */
-.math-gen .math-ico{color:var(--acc)}
 .math-gen:active{transform:translateY(.5px)}
-.math-roll:hover{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .math-roll:active{transform:translateY(.5px)}
-.math-roll .math-ico{color:var(--acc);font-size:.88em;display:inline-flex}
-.math-expr{color:var(--muted);font-family:var(--mono);font-size:.9em}
-.math-eq{color:var(--muted);opacity:.55;padding:0 3px}
-.math-result{font-weight:700;color:var(--acc);font-variant-numeric:tabular-nums;font-family:var(--mono)}
+.math-expr{color:var(--muted);font-family:var(--mono);font-weight:400;margin-right:.36em}
+.math-eq{color:var(--muted);margin-right:.36em}
 /* math + sequence edit pencils: added for visual consistency with the other pills.
    Same treatment as .dice-edit — hidden at rest, revealed on pill-hover, accent on
    direct hover. Body-click already edits, so the pencil routes to the same editor. */
-.math-edit,.seq-edit{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;color:var(--muted);font-size:var(--em-xs);opacity:0;transition:opacity var(--dur-fast),background var(--dur-fast),color var(--dur-fast);flex-shrink:0}
-.math-roll:hover .math-edit,.seq-pill:hover .seq-edit{opacity:.6}
-.math-edit:hover,.seq-edit:hover{opacity:1;background:var(--acc);color:var(--acc-fg)}
 .math-roll.math-bad{color:var(--del);border-style:dashed;cursor:default}
 .math-roll.math-bad:hover{box-shadow:none;border-color:var(--bdr)}
 .math-roll.math-err{border-color:var(--bad);border-style:dashed}
@@ -1245,9 +1214,8 @@ body.mt-resizing,body.mt-resizing *{user-select:none}
    chrome-free, so a number reads as part of the prose or heading instead of a monospace code
    capsule. The recipe still shows on edit; a failure never hides (bare applies only to a good
    value). Quiet by design — a faint hover tint + the edit pencil are the only affordances. */
-.math-roll.math-bare{border-color:transparent;background:transparent;padding:0 1px;gap:2px;font-size:inherit}
+.math-roll.math-bare{display:inline;border-color:transparent;background:transparent;padding:0;margin:0;font:inherit;letter-spacing:inherit;color:inherit}
 .math-roll.math-bare:hover{border-color:transparent;background:color-mix(in srgb,var(--acc) 10%,transparent);border-radius:var(--r-sm)}
-.math-roll.math-bare .math-result{font-family:inherit;color:inherit;font-weight:inherit}
 /* #557: a sum/avg that matched nothing — a muted WARNING (not an error): the 0 is real but likely
    unintended (pill on the wrong point / typo'd prop). Dashed warm border + a small muted tag. */
 .math-roll.math-empty{border-color:var(--warn);border-style:dashed}
@@ -1256,25 +1224,19 @@ body.mt-resizing,body.mt-resizing *{user-select:none}
    number is real and wanted. Not color alone (P3-4): the "N not counted" mark carries the words. */
 .math-roll.math-partial{border-color:var(--warn);border-style:dashed}
 .math-roll.math-empty .math-result{color:var(--muted)}
-.math-empty-mark{font-size:var(--fs-xs);color:var(--muted);font-style:normal}
+.math-empty-mark{font-size:var(--em-xs);font-weight:400;margin-left:.5em;color:var(--muted);font-style:normal}
 @keyframes math-pop{0%{opacity:.35;transform:scale(.88)}60%{transform:scale(1.05)}100%{opacity:1;transform:scale(1)}}
 .math-roll.math-edited .math-result{display:inline-block;animation:math-pop .25s cubic-bezier(.2,.8,.3,1)}
 /* #1332: a comparison / boolean math pill shows a pass/fail glyph (matching the check-chip palette). */
 .math-bool-true .math-result{color:var(--ok)}
 .math-bool-false .math-result{color:var(--bad);font-weight:600}
 /* estimate pill (B2 — uncertain value: mean ± range + a unicode sparkline) */
-.est-pill{display:inline-flex;align-items:center;gap:5px;vertical-align:baseline;margin:0 1px;padding:1px 8px 1px 6px;border:1px solid var(--bdr);border-radius:999px;background:var(--cbg);font-size:.86em;line-height:1.5;cursor:pointer;user-select:none;white-space:nowrap;transition:border-color var(--dur-fast),background var(--dur-fast),box-shadow var(--dur-fast)}
-.est-pill:hover{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .est-pill:active{transform:translateY(.5px)}
-.est-pill .est-ico{color:var(--acc);font-size:.86em;display:inline-flex;transition:transform .25s ease}
+.est-pill .est-ico{transition:transform .25s ease}
 .est-pill:hover .est-ico{transform:rotate(-18deg)}/* UXP-117: the est pill re-samples on click like dice reroll, so its icon tilts on hover like the rest of the family (DL §4/P1) */
-.est-pill .est-expr{color:var(--muted);font-family:var(--mono);font-size:.9em}
-.est-pill .est-eq{color:var(--muted);opacity:.55;padding:0 1px}
-.est-pill .est-summary{font-weight:700;color:var(--acc);font-variant-numeric:tabular-nums;font-family:var(--mono)}
+.est-pill .est-expr{color:var(--muted);font-family:var(--mono);font-weight:400;margin-right:.36em}
+.est-pill .est-eq{color:var(--muted)}
 .est-pill .est-spark{font-family:var(--mono);letter-spacing:-.03em;color:color-mix(in srgb,var(--pill) 62%,var(--fg))}/* UXP-155: em so the tightening scales when the pill sits in a heading (DL §2) */
-.est-edit{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;color:var(--muted);font-size:var(--em-xs);opacity:0;transition:opacity var(--dur-fast),background var(--dur-fast),color var(--dur-fast);flex-shrink:0}
-.est-pill:hover .est-edit{opacity:.6}
-.est-edit:hover{opacity:1;background:var(--acc);color:var(--acc-fg)}
 .est-pill.est-bad{color:var(--del);border-style:dashed;cursor:default}
 .est-pill.est-bad:hover{box-shadow:none;border-color:var(--bdr)}
 .est-pill.est-err{border-color:var(--bad);border-style:dashed}
@@ -1282,16 +1244,8 @@ body.mt-resizing,body.mt-resizing *{user-select:none}
 .est-pill.est-rolled .est-spark{display:inline-block;animation:dice-pop var(--dur-pop) cubic-bezier(.2,.8,.3,1)}
 .est-preview-spark{font-family:var(--mono);letter-spacing:-.03em;color:var(--acc)}/* UXP-155: em, matches .est-spark */
 /* variable pill */
-.var-pill{display:inline-flex;align-items:center;gap:4px;vertical-align:baseline;margin:0 1px;padding:1px 8px 1px 6px;border:1px solid var(--bdr);border-radius:999px;background:var(--cbg);font-size:.86em;line-height:1.5;cursor:pointer;user-select:none;white-space:nowrap;transition:border-color var(--dur-fast),background var(--dur-fast),box-shadow var(--dur-fast)}
-.var-pill:hover{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .var-pill:active{transform:translateY(.5px)}
-.var-pill .var-ico{color:var(--acc);font-size:.82em;display:inline-flex}
-.var-name{color:var(--fg);font-family:var(--mono);font-style:italic;font-size:.9em}
-.var-eq{color:var(--muted);opacity:.55;padding:0 2px}
-.var-val{font-weight:700;color:var(--acc);font-variant-numeric:tabular-nums;font-family:var(--mono)}
-.var-edit{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;color:var(--muted);font-size:var(--em-xs);opacity:0;transition:opacity var(--dur-fast),background var(--dur-fast),color var(--dur-fast);flex-shrink:0}
-.var-pill:hover .var-edit{opacity:.6}
-.var-edit:hover{opacity:1;background:var(--acc);color:var(--acc-fg)}
+.var-eq{color:var(--muted);font-weight:400;margin-right:.36em}
 .var-pill.var-bad{color:var(--del);border-style:dashed;cursor:default}
 .var-pill.var-bad:hover{box-shadow:none;border-color:var(--bdr)}
 .var-pill.var-cycle{border-color:var(--warn);border-style:dashed}
@@ -1299,9 +1253,10 @@ body.mt-resizing,body.mt-resizing *{user-select:none}
    the "vs" is quiet, and a sum-vs-pool mismatch reads as a dashed warn with a muted margin (P4). */
 .var-pill .vs-op{color:var(--muted)}
 .var-pill .vs-side{font-variant-numeric:tabular-nums}
-.var-pill .vs-win{font-weight:700;color:var(--fg)}      /* #1243: the winning total, so who won reads at a glance */
+.var-pill .vs-side{color:var(--muted)}
+.var-pill .vs-win{color:var(--fg)}      /* #1243: the winning total, so who won reads at a glance */
 .var-pill .vs-sep{color:var(--muted)}
-.var-pill .vs-margin{font-weight:600;color:var(--acc)}  /* "won by N" / "tie" — a label, never a bare +/- modifier */
+.var-pill .vs-margin{font-weight:400;color:var(--muted)}  /* "won by N" / "tie" — a label, never a bare +/- modifier */
 .var-pill .vs-margin.vs-mixed{color:var(--muted);font-weight:500}
 .var-pill.var-versus-mismatch{border-style:dashed}
 .var-pill.var-versus-mismatch .vs-margin{color:var(--muted)}
@@ -1314,11 +1269,7 @@ body.mt-resizing,body.mt-resizing *{user-select:none}
 .var-pill.var-undef{border-color:var(--del);border-style:dashed}
 /* var-dist (#952): a variable holding an uncertain value. Reads as an estimate — same headline,
    same sparkline treatment — because it IS one; the $ icon keeps it recognisable as a variable.
-   NOTE: no font-weight override here. A `.var-pill.var-dist .var-val` rule (0,3,0) out-specifies
-   the prose-mode `.nt-para .var-val{font-weight:inherit}` (0,2,0) and left a distribution bold
-   inside a paragraph while every neighbouring pill flattened — measured, not guessed. Inheriting
-   `.var-val`'s own weight also matches `.est-summary`, which is the point: one display for one
-   thing. */
+   No font override on its value: the pill sets the face, and a paragraph inherits its own. */
 .var-pill.var-dist .est-spark{font-family:var(--mono);letter-spacing:-.03em;color:color-mix(in srgb,var(--pill-est) 62%,var(--fg))}
 .var-pill.var-dist.var-rolled .est-spark{display:inline-block;animation:dice-pop var(--dur-pop) cubic-bezier(.2,.8,.3,1)}
 .var-pill.var-rolled .var-val{display:inline-block;animation:roll-pop var(--dur-pop) cubic-bezier(.2,.8,.3,1)}
@@ -1385,7 +1336,7 @@ body.mt-resizing,body.mt-resizing *{user-select:none}
    1.0625rem (keep the two in sync with the body font-size rule). Rem-anchored so every
    heading level, the zoomed step-downs, and the phone overrides all land on one pill scale;
    the smaller box also stops stretching the heading's tighter line box. */
-.md-h :is(.dice-roll,.mk-roll,.gr-roll,.math-roll,.est-pill,.var-pill,.seq-pill){font-size:calc(.86 * 1.0625rem)}
+:is(.md-h,.zoom-title) :is(.dice-roll,.mk-roll,.gr-roll,.math-roll,.est-pill,.var-pill,.seq-pill,.query-pill-count):not(.math-bare){font-size:calc(.92 * 1.0625rem)}
 /* UXP-108: inside a zoomed page the .zoom-title (30px / opsz 60, 22px mobile) is the masthead,
    so descendant headings step down beneath it — a `# child` must not out-size/out-grade the title
    of the page it lives on (DL §2). h1→1.5em (~25.5px) / opsz 60 sits clearly under the 30px title
@@ -1450,11 +1401,7 @@ body.zoomed .node-content h2.md-h{font-size:1.25em;font-variation-settings:'opsz
    Declared after the color variants + isdone so it wins for any held keyword (design-language §4). */
 .todo-state-isheld{background:color-mix(in srgb,var(--muted) 18%,transparent);color:var(--muted)}
 /* sequence declaration pill ([[seq:KEY]]) */
-.seq-pill{display:inline-flex;align-items:center;gap:4px;vertical-align:baseline;margin:0 1px;padding:1px 8px 1px 6px;border:1px solid var(--bdr);border-radius:999px;background:var(--cbg);font-size:.86em;line-height:1.5;cursor:pointer;user-select:none;white-space:nowrap;transition:border-color var(--dur-fast),box-shadow var(--dur-fast)}
-.seq-pill:hover{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent)}
-.seq-pill .seq-ico{color:var(--acc);font-size:.82em;display:inline-flex}
-.seq-pill .seq-name{font-weight:600}
-.seq-pill .seq-states{color:var(--muted);font-size:var(--em-md)}
+.seq-pill .seq-states{color:var(--muted);font-weight:400;margin-left:.36em}
 .seq-pill .seq-pipe{color:var(--acc);font-weight:700;padding:0 1px}
 .seq-pill.seq-bad{color:var(--del);border-style:dashed;cursor:default}
 /* #925f: PROSE-MODE PILLS. In a PARAGRAPH point, inline generators shed the stadium chrome (and
@@ -1466,18 +1413,13 @@ body.zoomed .node-content h2.md-h{font-size:1.25em;font-variation-settings:'opsz
    hover-revealed. On .md/.txt export a paragraph's pills flatten to their RESULT only (frozenTokenText),
    so the two stay in step: prose on screen, prose in the file. Recorded in design-language.md. */
 .nt-para .dice-roll, .nt-para .gr-roll, .nt-para .mk-roll,
-.nt-para .est-pill, .nt-para .var-pill, .nt-para .seq-pill{
-  border-color:transparent;background:transparent;padding:0;margin:0;gap:2px;font-size:inherit}
+.nt-para .est-pill, .nt-para .var-pill, .nt-para .seq-pill, .nt-para .math-roll:not(.math-err,.math-empty,.math-partial){
+  display:inline;border-color:transparent;background:transparent;padding:0;margin:0;font:inherit;letter-spacing:inherit;color:color-mix(in srgb,var(--pill) 80%,var(--fg))}   /* no capsule here, so the hue is what says live */
 .nt-para .dice-roll:hover, .nt-para .gr-roll:hover, .nt-para .mk-roll:hover,
-.nt-para .est-pill:hover, .nt-para .var-pill:hover, .nt-para .seq-pill:hover{
+.nt-para .est-pill:hover, .nt-para .var-pill:hover, .nt-para .seq-pill:hover, .nt-para .math-roll:not(.math-err,.math-empty,.math-partial):hover{
   border-color:transparent;background:color-mix(in srgb,var(--acc) 10%,transparent);border-radius:var(--r-sm)}
 .nt-para .dice-ico, .nt-para .gr-ico, .nt-para .mk-ico, .nt-para .est-ico, .nt-para .var-ico, .nt-para .seq-ico,
-/* The RECIPE, per family. Dice shipped with #925f; the est family was missed, so a paragraph read
-   "Also 5 to 10 ≈ 7.13 (4.96 – 9.91)▃▅▇█ nights" — the recipe still on screen. The export side
-   already dropped it (frozenTokenText's est arm honours proseExport), so screen and file were out
-   of step on the one invariant this exception exists to state. Measured, then fixed. */
-.nt-para .dice-formula, .nt-para .dice-eq,
-.nt-para .est-expr, .nt-para .est-eq{display:none}
+.nt-para .est-spark,.nt-para .math-roll:not(.math-err,.math-empty,.math-partial) .math-ico{display:none}
 /* #944: in prose, a variable REFERENCE reads as just its value (the name is shown on the
    declaration pill) — a reused frozen name renders "Sor", not "captainSor". Reference-only
    (.var-ref); the declaration pill keeps its name=value form.
@@ -1485,10 +1427,6 @@ body.zoomed .node-content h2.md-h{font-size:1.25em;font-variation-settings:'opsz
    without it left a dangling "≈ 143.2" mid-sentence. The separator only ever separated the
    name from the value, so it goes wherever the name goes. */
 .nt-para .var-ref .var-name, .nt-para .var-ref .var-eq{display:none}
-/* The VALUE, per family: read as prose, not a bold-mono island. .est-summary joins its siblings
-   here for the same reason the est recipe joins them above — the exception is stated for every
-   inline generator, so a per-family list is the only shape that cannot silently miss one. */
-.nt-para .dice-total, .nt-para .var-val, .nt-para .est-summary{font-weight:inherit;font-family:inherit}
 /* query pill (block): a live embedded search. --pill hue #4a6b8a (info-family blue, distinct
    from the artifact hues per design-language §4). Uses only tokens + the --r-* radii. */
 .query-pill{--pill:var(--pill-query);display:block;margin:3px 0;border:1px solid color-mix(in srgb,var(--pill) 22%,var(--bdr));border-radius:var(--r-md);background:color-mix(in srgb,var(--pill) 5%,var(--bg));font-size:var(--em-md);cursor:pointer;user-select:none;overflow:hidden}
@@ -1512,11 +1450,6 @@ body.zoomed .node-content h2.md-h{font-size:1.25em;font-variation-settings:'opsz
 .query-empty{display:block;padding:5px 10px;font-size:.86em;color:var(--muted)}
 .query-pill.query-bad{border-style:dashed;color:var(--del);cursor:default}
 /* #541: the count variant is a compact INLINE pill (the number is the content), not the block list */
-.query-pill.query-pill-count{display:inline-flex;align-items:center;gap:5px;margin:0 1px;padding:1px 8px;vertical-align:baseline}
-.query-pill-count .query-ico{color:color-mix(in srgb,var(--pill) 80%,var(--fg));font-size:.85em;display:inline-flex;flex-shrink:0}
-.query-pill-count .query-count{font-weight:600;font-variant-numeric:tabular-nums;color:var(--fg)}
-.query-pill-count .query-edit{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;color:var(--muted);font-size:var(--em-xs);opacity:0;transition:opacity var(--dur-fast),background var(--dur-fast),color var(--dur-fast);flex-shrink:0}
-.query-pill-count:hover .query-edit{opacity:.6}
 .todo-prio{display:inline-block;font-size:var(--em-xs);font-weight:600;letter-spacing:.06em;padding:1px 6px;border-radius:var(--r-badge);vertical-align:middle;margin-right:4px;line-height:1.5;user-select:none;cursor:pointer;background:color-mix(in srgb,var(--muted) 16%,transparent);color:var(--muted)}/* UXP-151: a muted fallback for out-of-range letters; the a/b/c variants override. UXP-177: cursor:pointer — it's clickable (opens the state/priority picker) like .todo-state */
 .todo-prio-a{background:color-mix(in srgb,var(--bad) 16%,transparent);color:var(--bad)}
 .todo-prio-b{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
@@ -1612,14 +1545,37 @@ body.zoomed .node-content h2.md-h{font-size:1.25em;font-variation-settings:'opsz
    each widget kind is identifiable without turning the line into candy */
 .dice-roll{--pill:var(--pill-dice)}.mk-roll{--pill:var(--pill-markov)}
 .gr-roll{--pill:var(--pill-grammar)}.math-roll{--pill:var(--pill-math)}.var-pill{--pill:var(--pill-var)}.seq-pill{--pill:var(--pill-markov)}.est-pill{--pill:var(--pill-est)}
-.dice-roll,.mk-roll,.gr-roll,.math-roll,.var-pill,.seq-pill,.est-pill{
-  padding:1px 8px 1px 6px;gap:5px;
+.query-pill.query-pill-count,.mk-roll,.gr-roll,.math-roll,.var-pill,.seq-pill,.dice-roll,.est-pill{
+  padding:1px 7px;margin:0 1px;border:1px solid;border-radius:var(--r-lg);
+  display:inline-block;position:relative;max-width:100%;box-sizing:border-box;vertical-align:baseline;
+  font:600 var(--em-md)/1.3 var(--font);font-variation-settings:normal;font-variant-numeric:tabular-nums;letter-spacing:0;color:var(--fg);
+  white-space:normal;overflow-wrap:break-word;overflow:visible;cursor:pointer;user-select:none;
+  transition:border-color var(--dur-fast),background var(--dur-fast);
   background:color-mix(in srgb,var(--pill) 9%,transparent);
   border-color:color-mix(in srgb,var(--pill) 24%,transparent)}
+.gr-roll{display:inline;-webkit-box-decoration-break:clone;box-decoration-break:clone}   /* a generated sentence flows with its line */
+.query-pill-count:hover,.mk-roll:hover,.gr-roll:hover,.math-roll:hover,.var-pill:hover,.seq-pill:hover,.est-pill:hover,.dice-roll:hover{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent)}
+/* The pill shows its RESULT (visual-spec §3). The recipe stays in the markup and comes back only when
+   something is wrong, because then it is the thing to fix; otherwise it is in the tooltip and editor. */
+.math-roll:not(.math-err,.math-empty,.math-partial) :is(.math-expr,.math-eq),
+.dice-formula,.dice-eq,.est-pill:not(.est-err) :is(.est-expr,.est-eq){display:none}
+.query-pill-count .query-ico,.dice-ico,.mk-ico,.gr-ico,.math-ico,.var-ico,.seq-ico,.est-ico{display:inline-block;font-size:.82em;margin-right:.36em;color:var(--pill)}
+.gr-ico,.var-ico,.gr-ico i,.var-ico i{display:inline}   /* inline, or the icon strands at a line end */
+:is(.var-name,.gr-name,.mk-name){font-weight:400;color:var(--muted);margin-right:.36em}
+.est-spark{margin-left:.36em;font-size:.8em;font-weight:400}
+/* Pencil and Explain are overlays on the top right corner: no reserved space, no moved text, and
+   nothing to hit until they show. Parked inside the box at rest so they never widen the page. */
+.query-pill-count .query-edit,.dice-edit,.mk-edit,.gr-edit,.math-edit,.var-edit,.est-edit,.seq-edit{
+  position:absolute;right:0;bottom:0;width:20px;height:20px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;
+  border:1px solid var(--bdr-ui);border-radius:50%;background:var(--hbg);color:var(--muted);font-size:var(--fs-label);line-height:1;
+  opacity:0;pointer-events:none;z-index:1}
+:is(.dice-roll,.mk-roll,.gr-roll,.math-roll,.var-pill,.seq-pill,.est-pill,.query-pill-count):hover>:is([class$="-edit"],.math-explain),
+:is([class$="-edit"],.math-explain):focus-visible{right:-12px;bottom:15px;opacity:1;pointer-events:auto}
+:is(.dice-roll,.mk-roll,.gr-roll,.math-roll,.var-pill,.seq-pill,.est-pill,.query-pill-count):hover>:is([class$="-edit"],.math-explain){transition:opacity var(--dur-fast);transition-delay:.16s}
+.math-roll:hover>.math-explain~.math-edit{right:-33px}
+:is(.dice-edit,.mk-edit,.gr-edit,.math-edit,.var-edit,.est-edit,.seq-edit):hover,.query-pill-count .query-edit:hover{border-color:var(--acc);background:var(--hbg);color:var(--acc)}
 .dice-roll:focus-visible,.mk-roll:focus-visible,.gr-roll:focus-visible,.math-roll:focus-visible,.var-pill:focus-visible,.seq-pill:focus-visible,.est-pill:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
-/* #1826: reflow at 320px (WCAG 1.4.10). A nowrap pill wider than the line pushed the page into
-   horizontal scroll; on a narrow screen the whole family wraps inside the line width instead. */
-@media(max-width:480px){.dice-roll,.mk-roll,.gr-roll,.math-roll,.var-pill,.seq-pill,.est-pill,.act-pill{max-width:100%;flex-wrap:wrap;white-space:normal;overflow-wrap:anywhere}}
+@media(max-width:480px){.act-pill{max-width:100%;flex-wrap:wrap;white-space:normal;overflow-wrap:anywhere}}
 
 .children{padding-left:var(--ind)}
 /* indent thread: a hairline at every indent step, clipped to the row's depth gutter
@@ -2663,7 +2619,6 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
      fit squeezed `8 to 14` down to `8 t…`, which reads as breakage rather than as brevity.
      Also catches .var-pill.var-dist, which renders the same spark for the same reason. */
   .est-spark,.est-preview-spark{display:none}
-  .est-expr,.est-eq{display:none}
   .crumb{max-width:120px}
   .zoom-title{--zoom-title-size:22px}
   /* UXP-121: the zoom-title drops to 22px here, but the body.zoomed heading cap is em-against-17px
@@ -2827,22 +2782,15 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
 
 /* ── touch devices: surface hover-only affordances + grow tap targets ── */
 @media(hover:none){
-  /* Edit pencils on pills are hover-revealed on desktop — always show on touch. */
-  .dice-edit,.mk-edit,.gr-edit,.var-edit,.est-edit,.math-edit,.seq-edit{
-    opacity:.7;width:26px;height:26px;font-size:.9em;background:var(--bg);border:1px solid var(--bdr);position:relative}
-  /* Grow the TAP TARGET to ~44px without growing the visible 26px chip or the pill's line
-     height: an invisible ::before overlay extends the hit area outward, biased to the right
-     (away from the re-roll body, which is the icon+result to the pencil's left), so a near-
-     miss opens edit instead of re-rolling (D6). Layout-neutral — the overlay is positioned. */
-  .dice-edit::before,.mk-edit::before,.gr-edit::before,.var-edit::before,.est-edit::before,.math-edit::before,.seq-edit::before{
-    content:'';position:absolute;top:50%;left:0;transform:translateY(-50%);
-    width:44px;height:44px}
+  /* No hover to reveal a pencil, and most pills already edit on tap. The ones that re-roll show it
+     after the roll: a 26px chip with a 44px tap area that stays off the pill body. */
+  :is(.dice-rolled,.est-rolled,.mk-rolled,.gr-rolled,.var-rolled)>[class$="-edit"]{opacity:1;pointer-events:auto;width:26px;height:26px;right:-12px;bottom:17px;font-size:var(--fs-sm)}
+  :is(.dice-rolled,.est-rolled,.mk-rolled,.gr-rolled,.var-rolled)>[class$="-edit"]::before{content:'';position:absolute;right:-2px;bottom:0;width:44px;height:44px}
   /* The pill BODY is the primary tap (re-roll / advance / open) but sits at its rendered
      ~26px height, under the 36-38px aim (#438). Same invisible-overlay idiom, VERTICAL
      only: growing sideways would swallow caret taps in the surrounding text, and the
      right edge stays clear of the pencil, whose own right-biased overlay (painted above,
      it is the later sibling) keeps a near-pencil tap opening edit instead of re-rolling. */
-  .dice-roll,.mk-roll,.gr-roll,.math-roll,.est-pill,.var-pill{position:relative}
   .dice-roll::before,.mk-roll::before,.gr-roll::before,.math-roll::before,.est-pill::before,.var-pill::before{
     content:'';position:absolute;left:0;right:0;top:-5px;bottom:-5px}
   /* table row handle: wider tap target on touch, always show the grip cue */
@@ -9408,11 +9356,18 @@ function diceTotalStr(d) {
     : (isFate && d.total > 0 ? '+' + d.total : String(d.total));
 }
 
+// What was rolled, said once: `2d6: 6, 3 = 9`. The pill shows only the total, so its tooltip, its
+// accessible name and the edit dialog are where the faces live.
+function diceRecipe(d) {
+  const faces = (d.parts || []).filter(p => p.kind === 'dice').flatMap(p => (p.rolls || []).flat());
+  return `${d.expr}${faces.length > 1 ? `: ${faces.join(', ')}` : ''} = ${diceTotalStr(d)}`;
+}
+
 function renderDicePill(key, d) {
   if (!d) return `<span class="dice-roll dice-bad" data-key="${escQ(key)}" aria-label="Dice roll (missing data)"><span class="dice-ico"><i class="fa-solid fa-dice-d20" aria-hidden="true"></i></span> ?</span>`;
   const totalStr = diceTotalStr(d);
-  return `<span class="dice-roll" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="Click to re-roll"`
-    + ` aria-label="Dice roll ${escQ(d.expr)} = ${escQ(totalStr)}. Click to re-roll">`
+  return `<span class="dice-roll" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="Click to re-roll" data-recipe="${escQ(diceRecipe(d))}"`
+    + ` aria-label="Dice roll ${escQ(diceRecipe(d))}. Click to re-roll">`
     + `<span class="dice-ico"><i class="fa-solid fa-dice-d20"></i></span>`
     + `<span class="dice-formula">${diceBreakdownHTML(d)}</span>`
     + `<span class="dice-eq">=</span>`
@@ -20558,10 +20513,12 @@ function applyPillTitlePolicy(scope) {
   for (const r of roots) {
     if (!r || !r.querySelectorAll) continue;
     for (const el of r.querySelectorAll(PILL_TITLE_SEL)) {
-      if (isStandardOrLean()) { el.removeAttribute('title'); continue; }
+      const recipe = el.dataset.recipe || '';   // not teaching: with the formula off the pill, this is where it reads
+      if (isStandardOrLean()) { if (recipe) el.title = recipe; else el.removeAttribute('title'); continue; }
       // the `-edit` pencils are their own door already, so they never gain the pointer
       if (/-edit$/.test(el.className)) continue;
-      el.title = pillTitleWithMenu(el.title);
+      const t = pillTitleWithMenu(el.title);
+      el.title = recipe && !t.startsWith(recipe) ? `${recipe}\n${t}` : t;
     }
   }
 }
@@ -20661,7 +20618,7 @@ function attachContentEvents(content, node) {
         return;
       }
       // artifact pills inside rendered cells stay live (reroll in place / open editor)
-      const pill = e.target.closest?.('.dice-roll,.mk-roll,.gr-roll,.math-roll,.var-pill');
+      const pill = e.target.closest?.('.dice-roll,.mk-roll,.gr-roll,.math-roll,.var-pill,.est-pill');
       if (pill && e.target.closest('.mt-cell, .bv-card, .gv-card, .cv-chip')) {
         e.preventDefault(); e.stopPropagation();
         mtPointerFocus = false; // focus was prevented — don't leave the flag armed
@@ -27405,7 +27362,7 @@ function openConfirmDialog({ title = 'Are you sure?', message, confirmLabel = 'O
 
 // Shared dialog for creating / editing a dice formula. Calls back with a fresh
 // roll object (existing key is reused when editing so the token stays valid).
-function openDiceDialog({ title, submitLabel, expr = '', existing = null, onResult }) {
+function openDiceDialog({ title, submitLabel, expr = '', existing = null, last = '', onResult }) {
   openInsertDialog({
     icon: { fa:'fa-solid fa-dice-d20', fb:'🎲' },
     title,
@@ -27413,7 +27370,7 @@ function openDiceDialog({ title, submitLabel, expr = '', existing = null, onResu
     submitLabel: submitLabel || 'Roll',
     fields: [
       { key:'expr', label:'Formula', placeholder:'e.g. 2d6+3  4d6kh3  2d6!  4dF', value: (expr || '').replace(/\s+/g,''), chips: DICE_CHIPS,
-        hint:'A dice expression like 2d6+3. Keep/reroll, exploding, Fate and success-pool syntax are in the concept guide.' },
+        hint: (last ? `Last roll: ${last}. ` : '') + 'A dice expression like 2d6+3. Keep/reroll, exploding, Fate and success-pool syntax are in the concept guide.' },
     ],
     validate: v => !!parseDice(v.expr, collectVars()),
     onSubmit: v => {
@@ -33032,7 +32989,7 @@ function renderEstPill(key, e) {
   const sm = samples && distSummary(samples);
   const fmt = e.fmt || null;   // #1115: same {decimals, prefix, suffix} record a math pill carries
   if (!sm) {
-    return `<span class="est-pill est-err" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="Invalid expression. Click to edit"`
+    return `<span class="est-pill est-err" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="Invalid expression. Click to edit" data-recipe="Invalid expression"`
       + ` aria-label="Estimate ${escQ(e.expr)} shows #ERR. Click to edit">`
       + `<span class="est-ico" aria-hidden="true"><i class="fa-solid fa-wave-square"></i></span>`
       + `<span class="est-expr">${escHtml(e.expr)}</span>`
@@ -33041,7 +32998,7 @@ function renderEstPill(key, e) {
       + `</span>`;
   }
   const headline = distHeadline(sm, fmt);
-  return `<span class="est-pill" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="Uncertain estimate. Click to re-sample"`
+  return `<span class="est-pill" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="Uncertain estimate. Click to re-sample" data-recipe="${escQ(`${e.expr} ≈ ${headline}`)}"`
     + ` aria-label="Estimate ${escQ(e.expr)}: mean ${escQ(headline)}. Click to re-sample">`
     + `<span class="est-ico" aria-hidden="true"><i class="fa-solid fa-wave-square"></i></span>`
     + `<span class="est-expr">${escHtml(e.expr)}</span>`
@@ -33239,7 +33196,7 @@ function renderMathPill(key, m, opts = {}) {
       ? `min and max take a word scope, not a depth number. min(${depthProp}, 2) is the smaller of `
         + `${depthProp} and 2. To reach every level below, write min(${depthProp}, subtree).`
       : phrase ? `This uses ${phrase}. Click to edit.` : 'This can\'t be computed. Click to edit.';
-    return `<span class="math-roll math-err" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}"`
+    return `<span class="math-roll math-err" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}" data-recipe="${escQ(tip)}"`
       + ` aria-label="Math ${escQ(m.expr)} shows ${escQ(label)}. ${escQ(tip)}">`
       + `<span class="math-ico"><i class="fa-solid fa-calculator"></i></span>`
       + `<span class="math-expr">${escHtml(m.expr)}</span>`
@@ -33297,7 +33254,7 @@ function renderMathPill(key, m, opts = {}) {
       : bareNumberRows(cookieNode && cookieNode.children)
       ? `The points below end in plain numbers, not ${emptyProp} properties. Click + Total on this point to store each number as ${emptyProp}.`
       : `No ${emptyProp} below this point. Give each point below a ${emptyProp}, like {prop ${emptyProp}: 1200}, or move the pill onto the parent, or check the property name.${widen}`;
-    return `<span class="math-roll math-empty" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}"`
+    return `<span class="math-roll math-empty" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}" data-recipe="${escQ(tip)}"`
       + ` aria-label="Math ${escQ(m.expr)}: nothing matched. ${escQ(tip)}">`
       + `<span class="math-ico"><i class="fa-solid fa-calculator"></i></span>`
       + `<span class="math-expr">${escHtml(m.expr)}</span>`
@@ -33315,7 +33272,7 @@ function renderMathPill(key, m, opts = {}) {
   if (!Number.isFinite(fresh)) {
     const label = '#ERR (divide by zero)';
     const tip = 'This has no number: it divides by zero. Click to edit.';
-    return `<span class="math-roll math-err" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}"`
+    return `<span class="math-roll math-err" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}" data-recipe="${escQ(tip)}"`
       + ` aria-label="Math ${escQ(m.expr)} shows ${escQ(label)}. ${escQ(tip)}">`
       + `<span class="math-ico"><i class="fa-solid fa-calculator"></i></span>`
       + `<span class="math-expr">${escHtml(m.expr)}</span>`
@@ -33342,7 +33299,7 @@ function renderMathPill(key, m, opts = {}) {
         ? `This counts only the points BELOW this one (none). Add ", document" inside the search to count all ${docStr} across the document (", folder" for the whole folder).`
         : 'No points below this one to search. Move the pill onto a parent, or add ", document" to search the whole document (", folder" for the whole folder).');
     const mark = hasDoc ? `0 here · ${docStr} in document` : '0 in scope';
-    return `<span class="math-roll math-empty" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}"`
+    return `<span class="math-roll math-empty" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}" data-recipe="${escQ(tip)}"`
       + ` aria-label="Math ${escQ(m.expr)}: ${hasDoc ? `0 below this point, ${escQ(docStr)} in the document` : 'nothing in scope'}. ${escQ(tip)}">`
       + `<span class="math-ico"><i class="fa-solid fa-calculator"></i></span>`
       + `<span class="math-expr">${escHtml(m.expr)}</span>`
@@ -33357,7 +33314,7 @@ function renderMathPill(key, m, opts = {}) {
   // the math-empty chrome) instead of a small number that reads as a correct total.
   if (wordsScopeLeaf(m.expr, cookieNode)) {
     const tip = 'No points below this one to count. Nest the text under this point, or count this point only with words(self).';
-    return `<span class="math-roll math-empty" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}"`
+    return `<span class="math-roll math-empty" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}" data-recipe="${escQ(tip)}"`
       + ` aria-label="Math ${escQ(m.expr)}: nothing below to count. ${escQ(tip)}">`
       + `<span class="math-ico"><i class="fa-solid fa-calculator"></i></span>`
       + `<span class="math-expr">${escHtml(m.expr)}</span>`
@@ -33386,7 +33343,7 @@ function renderMathPill(key, m, opts = {}) {
     const who = names.length ? ` (${names.join(', ')}${n > names.length ? ' and others' : ''})` : '';
     const tip = `${n} point${n === 1 ? '' : 's'} below this one ${n === 1 ? 'has a' : 'have a'} ${prop} that is not a number${who}`
       + `, so ${n === 1 ? 'it is' : 'they are'} left out of this total. Open Explain this number to see which, or make ${n === 1 ? 'that value a plain number' : 'those values plain numbers'}.`;
-    return `<span class="math-roll math-partial" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}"`
+    return `<span class="math-roll math-partial" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}" data-recipe="${escQ(tip)}"`
       + ` aria-label="Math ${escQ(m.expr)} = ${escQ(ariaVal)}, a partial total. ${escQ(tip)}">`
       + `<span class="math-ico"><i class="fa-solid fa-calculator"></i></span>`
       + `<span class="math-expr">${escHtml(m.expr)}</span>`
@@ -33412,7 +33369,7 @@ function renderMathPill(key, m, opts = {}) {
   const genCls = m.gen ? ' math-gen' : '';
   const gTip = m.gen ? ' Click to re-roll; edit with the pencil.' : editTip;
   if (m.bare) {
-    return `<span class="math-roll math-bare${boolCls}${genCls}" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${gTip.trim()}${escQ(folderTip)}${escQ(queryTip)}"`
+    return `<span class="math-roll math-bare${boolCls}${genCls}" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${gTip.trim()}${escQ(folderTip)}${escQ(queryTip)}" data-recipe="${escQ(`${m.expr} = ${dispVal}`)}"`
       + ` aria-label="Math ${escQ(m.expr)} = ${escQ(ariaVal)}.${escQ(folderTip)}${escQ(queryTip)}${gTip}">`
       + `<span class="math-result">${escHtml(dispVal)}</span>`
       + explain
@@ -33422,7 +33379,7 @@ function renderMathPill(key, m, opts = {}) {
   // Edit pencil for visual consistency with every other pill. Math is single-gesture
   // (body-click also edits), so the pencil routes to the same editMath via the .math-roll
   // click handler — a consistent affordance, not a new gesture. Hover-revealed like the rest.
-  return `<span class="math-roll${boolCls}${genCls}" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${gTip.trim()}${escQ(folderTip)}${escQ(queryTip)}"`
+  return `<span class="math-roll${boolCls}${genCls}" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${gTip.trim()}${escQ(folderTip)}${escQ(queryTip)}" data-recipe="${escQ(`${m.expr} = ${dispVal}`)}"`
     + ` aria-label="Math ${escQ(m.expr)} = ${escQ(ariaVal)}.${escQ(folderTip)}${escQ(queryTip)}${gTip}">`
     + `<span class="math-ico"><i class="fa-solid fa-calculator"></i></span>`
     + `<span class="math-expr">${escHtml(m.expr)}</span>`
@@ -33472,7 +33429,8 @@ function renderVarPill(key, v) {
       : pickNote ? pickNote
       : vs ? `Contest: ${who}${anon ? '' : ` (${marginWord} ${signed(vs.margin)}, which feeds math)`}. Click to re-roll${anon ? '' : ' · pencil to edit'}`
       : 'Click to re-roll · pencil to edit';
-    const faces = vs ? null : capturedRollFaces(v);   // #1779: the dice face() reads, shown beside the total
+    const faces = vs ? null : capturedRollFaces(v);   // #1779: the dice face() reads, in the tooltip and the name
+    const recipe = shadowed || pickNote ? title : vs ? title.split('. ')[0] : faces ? `${v.name}: ${faces.join(', ')} = ${rolled}` : '';
     // The value cell: a plain frozen pick shows its value; a contest shows both totals with the winner
     // emphasized and the gap spelled out ("won by 2" / "tie" / "mixed").
     const valHtml = vs
@@ -33481,7 +33439,6 @@ function renderVarPill(key, v) {
         + `<span class="vs-side${rightWin ? ' vs-win' : ''}">${escHtml(String(vs.rightTotal))}</span>`
         + `<span class="vs-sep"> · </span>`
         + `<span class="vs-margin${vs.mismatch ? ' vs-mixed' : ''}">${escHtml(marginLabel)}</span>`
-      : faces ? `<span class="dice-rolls">${faces.map(f => `<span class="dice-roll-v">${escHtml(String(f))}</span>`).join('')}</span> = ${escHtml(rolled)}`
       : escHtml(rolled);
     const aria = vs
       ? `Contest${anon ? '' : ' ' + v.name}: ${vs.leftTotal} versus ${vs.rightTotal}, ${who}${anon ? '' : `, ${marginWord} ${signed(vs.margin)}`}. Click to re-roll`
@@ -33490,7 +33447,7 @@ function renderVarPill(key, v) {
     // \"adjective\"…"), which ends the attribute early if it goes in raw (as on the grammar pill,
     // #1361). The aria is
     // escaped once at the sink too: the contest totals come straight from the file's _vars record.
-    return `<span class="${cls}" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(title)}"`
+    return `<span class="${cls}" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(title)}"${recipe ? ` data-recipe="${escQ(recipe)}"` : ''}`
       + ` aria-label="${escQ(aria)}">`
       + (anon ? '' : `<span class="var-ico"><i class="fa-solid fa-dollar-sign"></i></span>`
         + `<span class="var-name">${escHtml(v.name)}</span>`
@@ -33510,7 +33467,7 @@ function renderVarPill(key, v) {
     let cls = 'var-pill var-dist';
     if (shadowed) cls += ' var-shadowed';
     if (!head) {
-      return `<span class="var-pill var-dist var-cycle" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="Invalid uncertain value. Click to edit"`
+      return `<span class="var-pill var-dist var-cycle" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="Invalid uncertain value. Click to edit" data-recipe="Invalid uncertain value"`
         + ` aria-label="Uncertain variable ${escQ(v.name)} shows #ERR. Click to edit">`
         + `<span class="var-ico" aria-hidden="true"><i class="fa-solid fa-dollar-sign"></i></span>`
         + `<span class="var-name">${escHtml(v.name)}</span>`
@@ -33521,7 +33478,7 @@ function renderVarPill(key, v) {
     }
     const headline = distHeadline(head, fmt);
     const title = shadowed ? 'Shadowed by a later declaration of this name' : 'Uncertain value. Click to re-sample · pencil to edit';
-    return `<span class="${cls}" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${title}"`
+    return `<span class="${cls}" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${title}" data-recipe="${escQ(shadowed ? title : `${v.name} ≈ ${v.expr}`)}"`
       + ` aria-label="Uncertain variable ${escQ(v.name)}: mean ${escQ(headline)}${shadowed ? ' (shadowed by a later declaration)' : ''}. Click to re-sample">`
       + `<span class="var-ico" aria-hidden="true"><i class="fa-solid fa-dollar-sign"></i></span>`
       + `<span class="var-name">${escHtml(v.name)}</span>`
@@ -33570,16 +33527,17 @@ function renderVarPill(key, v) {
   const declVars = (renderPosVarMap && renderPosVarMap.get(key)) || renderVarMap;   // #767: positional
   // #1657: a declaration reads its point's own + ancestor props, as a {= } pill beside it does
   const fresh    = cyclic ? null : evalMath(v.expr, cookieNode ? resolveNodeScope(cookieNode, ancestorsOf(cookieNode), declVars) : declVars);
-  const display  = fresh !== null ? formatMathResult(fresh) : (cyclic ? '↻' : '?');
+  const display  = fresh !== null ? formatVarValue(fresh) : (cyclic ? '↻' : '?');
   let cls = 'var-pill';
   if (cyclic)   cls += ' var-cycle';
   if (shadowed) cls += ' var-shadowed';
   const title = cyclic   ? 'Circular reference. Click to edit'
     : shadowed ? 'Shadowed by a later declaration of this name'
     : 'Click to edit';
+  const recipe = cyclic ? 'Circular reference' : shadowed ? title : isNaN(v.expr) ? `${v.name} = ${v.expr}` : '';   // a plain number is its own recipe
   const declLabel = cyclic ? `Variable ${escQ(v.name)}: circular reference. Click to edit`
     : `Variable ${escQ(v.name)} = ${escQ(display)}${shadowed ? ' (shadowed by a later declaration)' : ''}. Click to edit`;
-  return `<span class="${cls}" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${title}" aria-label="${declLabel}">`
+  return `<span class="${cls}" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${title}"${recipe ? ` data-recipe="${escQ(recipe)}"` : ''} aria-label="${declLabel}">`
     + `<span class="var-ico"><i class="fa-solid fa-dollar-sign"></i></span>`
     + `<span class="var-name">${escHtml(v.name)}</span>`
     + `<span class="var-eq">=</span>`
@@ -34133,9 +34091,9 @@ function openMathDialog({ title, submitLabel, expr = '', existing = null, node =
       {
         key: 'bare',
         type: 'checkbox',
-        label: 'Show value only (hide the formula)',
+        label: 'Show as plain text (no pill)',
         value: bare,
-        hint: 'Renders just the result, so a number reads like part of the text. The formula shows again when you edit.',
+        hint: 'The number reads as part of the sentence. Click it to edit.',
       },
       {
         key: 'decimals',
@@ -34262,6 +34220,12 @@ function editMath(node, key) {
       el?.querySelector(`.math-roll[data-key="${CSS.escape(key)}"]`)?.classList.add('math-edited');
     },
   });
+  if (!isAuditableAgg(m.expr)) return;
+  const explain = document.createElement('button');   // the magnifier needs hover; this is its door on touch
+  explain.type = 'button'; explain.className = 'io-btn'; explain.textContent = 'Explain'; explain.style.marginRight = 'auto';
+  explain.title = 'See every point that went into this number';
+  explain.addEventListener('click', () => openPillAudit(node, key));
+  ioCard.querySelector('.io-foot')?.prepend(explain);
 }
 
 function pruneMath(node) {
@@ -35953,7 +35917,7 @@ function editDice(node, key) {
   openDiceDialog({
     title: 'Edit dice',
     submitLabel: 'Save',
-    expr: d.expr, existing: key,
+    expr: d.expr, existing: key, last: diceRecipe(d),
     onResult: roll => {
       Object.assign(d, { expr: roll.expr, total: roll.total, parts: roll.parts });
       markDirty();
@@ -39436,11 +39400,8 @@ function maybePeerNotice() {
 // text" action stay in lockstep (P1). Returns '' when the sidecar record is missing.
 function frozenTokenText(type, key, node, varMap, rootNode = root, proseExport = false) {
   type = type.toLowerCase();
-  // #925f: on a prose EXPORT of a PARAGRAPH point, a pill flattens to just its RESULT (the prose it
-  // reads as), not the recipe — `9`, not `2d6 = 9` — so the exported paragraph is clean prose. Only
-  // the recipe-carrying types differ (dice/est/var/query); grammar/markov/math already emit the
-  // result alone. Scoped to the export path (proseExport) + the para type, so display labels
-  // (breadcrumbs, backlinks, pickers) keep the informative `expr = value` form.
+  // A frozen pill reads as the pill does: its result, never the recipe. In a paragraph export the
+  // query also drops its search text and a reference its name, as they do on screen.
   const prose = proseExport && node?.type === 'para';
   if (type === 'grammar') {
     const g = node.grammar?.find(x => x.key === key); if (!g) return '';
@@ -39451,7 +39412,7 @@ function frozenTokenText(type, key, node, varMap, rootNode = root, proseExport =
     const samples = sampleUncertain(e.expr, EST_N, e.seed, node, varMap);   // SR-7: resolve declared vars in export too
     // The export must show the SAME number as the pill, format included (#1115).
     const dist = samples ? formatDist(samples, e.fmt || null) : '#ERR';
-    return prose ? dist : `${e.expr} ≈ ${dist}`;
+    return dist;
   }
   if (type === 'seq') {
     const sq = node.seq?.find(x => x.key === key); if (!sq) return '';
@@ -39459,9 +39420,7 @@ function frozenTokenText(type, key, node, varMap, rootNode = root, proseExport =
   }
   if (type === 'dice') {
     const d = node.dice?.find(x => x.key === key); if (!d) return '';
-    const isFate = d.parts?.some(p => p.kind === 'dice' && p.sides === 'F');
-    const total = isFate && d.total > 0 ? '+' + d.total : String(d.total);
-    return prose ? total : `${d.expr} = ${total}`;
+    return diceTotalStr(d);
   }
   if (type === 'markov') {
     const mk = node.markov?.find(x => x.key === key); if (!mk) return '';

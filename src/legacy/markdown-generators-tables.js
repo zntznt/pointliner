@@ -1201,11 +1201,18 @@ function diceTotalStr(d) {
     : (isFate && d.total > 0 ? '+' + d.total : String(d.total));
 }
 
+// What was rolled, said once: `2d6: 6, 3 = 9`. The pill shows only the total, so its tooltip, its
+// accessible name and the edit dialog are where the faces live.
+function diceRecipe(d) {
+  const faces = (d.parts || []).filter(p => p.kind === 'dice').flatMap(p => (p.rolls || []).flat());
+  return `${d.expr}${faces.length > 1 ? `: ${faces.join(', ')}` : ''} = ${diceTotalStr(d)}`;
+}
+
 function renderDicePill(key, d) {
   if (!d) return `<span class="dice-roll dice-bad" data-key="${escQ(key)}" aria-label="Dice roll (missing data)"><span class="dice-ico"><i class="fa-solid fa-dice-d20" aria-hidden="true"></i></span> ?</span>`;
   const totalStr = diceTotalStr(d);
-  return `<span class="dice-roll" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="Click to re-roll"`
-    + ` aria-label="Dice roll ${escQ(d.expr)} = ${escQ(totalStr)}. Click to re-roll">`
+  return `<span class="dice-roll" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="Click to re-roll" data-recipe="${escQ(diceRecipe(d))}"`
+    + ` aria-label="Dice roll ${escQ(diceRecipe(d))}. Click to re-roll">`
     + `<span class="dice-ico"><i class="fa-solid fa-dice-d20"></i></span>`
     + `<span class="dice-formula">${diceBreakdownHTML(d)}</span>`
     + `<span class="dice-eq">=</span>`

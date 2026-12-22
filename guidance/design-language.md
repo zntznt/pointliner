@@ -236,28 +236,21 @@ two shapes, two meanings, shared vertical metrics (`.72em/600/.06em`, `padding:1
   (#1819, census-tested). The row cursor is the focus indicator in row mode, so it is the same solid
   2px accent outline; a selected row adds a 3px accent bar to its tint, and paints `Highlight`
   under forced colors (#1820).
-- **Sanctioned exception — the prose-mode pill (`.nt-para`, #925f).** Inside a **paragraph**
-  point the stadium is *dropped*: inline generators (dice/grammar/markov/est/var/seq) shed the
-  capsule, the leading icon, and the **recipe** (`.dice-formula`/`.dice-eq` and
-  `.est-expr`/`.est-eq`), and read as tinted inline text so a generated sentence reads as prose,
-  not a row of widgets. This is the same restraint the math **"Show value
-  only"** (`.math-bare`) mode already established, generalized to every inline generator *in a
-  paragraph only*. The family hue survives at whisper level (identity is kept), the pill stays
-  clickable with a faint hover tint, and the stadium is untouched everywhere else (bullets, headings,
-  bases). Block pills (query) are exempt. This is the ONLY context in which the artifact signature is
-  suppressed, and it is intentional: the paragraph type is prose-first, so its export flattens pills
-  to their result too (the two stay in step). Do not extend the chrome-drop beyond paragraphs.
-  **The rules are written PER FAMILY, and that is load-bearing.** The estimate family shipped
-  missing from both lists for months: `.est-expr`/`.est-eq` were never hidden and `.est-summary`
-  was never flattened, so a paragraph rendered `Also 5 to 10 ≈ 7.13 (4.96 – 9.91)▃▅▇█ nights` while
-  `frozenTokenText` already exported the result alone — screen and file out of step on the one
-  invariant this exception is stated to hold. It survived because the `#925f` pin asserted only the
-  *dice* rule. Closed 2026-07-27; the pin now asserts each family, which is the only shape that
-  cannot silently miss the next one. A new inline artifact family joins both lists in its own PR.
-  **#944 (agent-review) extends this one step:** in a paragraph a variable *reference* pill
-  (`.var-ref`) also drops its **name**, reading as just its value — a reused frozen name renders
-  "Sor", not "captainSor" (the name still shows on the declaration pill; the aria-label keeps it).
-  Reference-only, paragraph-only; the declaration pill's name=value form is untouched.
+- **A pill shows its result.** The capsule already says something is computed, so the recipe
+  (`.math-expr`, `.dice-formula`, `.est-expr`) leaves a healthy pill and reads in its tooltip, its
+  accessible name and its editor, in every verbosity tier. It stays on the pill only when the pill is
+  broken, empty or partial, because then it is the thing to fix. A variable keeps its name: that is
+  how you refer to it. Exports write what the pill shows. Values are `--fg`; the family hue is on the
+  icon, fill and border. Geometry is in `guidance/visual-spec.md` §3 and measured in
+  `tests/browser.mjs`: text baseline, equal padding, no change to row height.
+- **Pill tools are overlays.** The pencil and Explain never reserve space or move text, and cannot be
+  hit until they show. On touch a pill that re-rolls shows its pencil after the roll; the rest edit on tap.
+- **Sanctioned exception: the prose-mode pill (`.nt-para`, #925f).** Inside a **paragraph** the
+  capsule and icon drop too, and the family hue becomes the text colour, so a generated sentence
+  reads as prose. A variable *reference* also drops its name (#944); a declaration keeps it. Block
+  pills (query) are exempt, and a broken pill keeps its capsule. Do not extend this beyond
+  paragraphs. The rules name every family, because a missed one is how the estimate once kept its
+  chrome; a new inline family joins the list in its own PR.
 
 **Decision: tables.** The **static** rendered table (`.md-table-static`) is editorial —
 horizontal rules only, 2px head rule, mono caps header, no vertical lines, no header fill.

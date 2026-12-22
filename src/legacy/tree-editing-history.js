@@ -156,7 +156,7 @@ function editDice(node, key) {
   openDiceDialog({
     title: 'Edit dice',
     submitLabel: 'Save',
-    expr: d.expr, existing: key,
+    expr: d.expr, existing: key, last: diceRecipe(d),
     onResult: roll => {
       Object.assign(d, { expr: roll.expr, total: roll.total, parts: roll.parts });
       markDirty();
