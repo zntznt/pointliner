@@ -973,8 +973,15 @@ function isDescOf(ancId, nodeId) {
 }
 
 function clearDropVisuals() {
-  document.querySelectorAll('.drop-child-hi').forEach(el => el.classList.remove('drop-child-hi'));
   dropLine.style.display = 'none';
+}
+// One mark for mouse and touch: a line where the point will land, stepped in when it lands as a child.
+function showDropLine(rr, cLeft, position) {
+  const left = cLeft + (position === 'child' ? IND : 0);
+  dropLine.style.display = 'block';
+  dropLine.style.top   = (position === 'before' ? rr.top : rr.bottom) - 1 + 'px';
+  dropLine.style.left  = left + 'px';
+  dropLine.style.width = Math.max(0, rr.right - left - 8) + 'px';
 }
 
 function clearAllDrag() {
@@ -1066,16 +1073,7 @@ function attachDragHandlers(bullet, row, node) {
     const position = isTop ? 'before' : isChild ? 'child' : 'after';
     dragDropInfo = { targetId: node.id, position };
 
-    clearDropVisuals();
-    if (position === 'child') {
-      document.querySelector(`.node[data-id="${node.id}"]`)?.classList.add('drop-child-hi');
-    } else {
-      const y = (position === 'before' ? rr.top : rr.bottom) - 1;
-      dropLine.style.display = 'block';
-      dropLine.style.top    = y + 'px';
-      dropLine.style.left   = cLeft + 'px';
-      dropLine.style.width  = Math.max(0, rr.right - cLeft - 8) + 'px';
-    }
+    showDropLine(rr, cLeft, position);
   });
 
   row.addEventListener('drop', e => {
@@ -1098,7 +1096,7 @@ function attachDragHandlers(bullet, row, node) {
 //   • move horizontally past a threshold → pick up and DRAG (reorder + nest), like the
 //     mouse HTML5 drag; vertical movement first is a scroll and cancels (unchanged).
 // The drag reuses the mouse path's drop model exactly (before/after/child via the same
-// Y-45%/X-past-content math, the same #drop-line/.drop-child-hi visuals, performDrop).
+// Y-45%/X-past-content math, the same #drop-line, performDrop).
 function attachBulletTouchGestures(bullet, node) {
   let timer = null, sx = 0, sy = 0, dragging = false;
   const cancelTimer = () => { if (timer) { clearTimeout(timer); timer = null; } };
@@ -1118,17 +1116,7 @@ function attachBulletTouchGestures(bullet, node) {
     return { targetId, position: isTop ? 'before' : isChild ? 'child' : 'after', rr, cLeft };
   }
   function paintDrop(info) {
-    clearDropVisuals();
-    if (!info) return;
-    if (info.position === 'child') {
-      document.querySelector(`.node[data-id="${info.targetId}"]`)?.classList.add('drop-child-hi');
-    } else {
-      const y = (info.position === 'before' ? info.rr.top : info.rr.bottom) - 1;
-      dropLine.style.display = 'block';
-      dropLine.style.top  = y + 'px';
-      dropLine.style.left = info.cLeft + 'px';
-      dropLine.style.width = Math.max(0, info.rr.right - info.cLeft - 8) + 'px';
-    }
+    if (info) showDropLine(info.rr, info.cLeft, info.position); else clearDropVisuals();
   }
   const endDrag = (commit, clientX, clientY) => {
     if (!dragging) return;

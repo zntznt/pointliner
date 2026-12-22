@@ -495,7 +495,7 @@ function reconcileHeights() {
   for (const el of vlist.children) {
     const id = el.dataset && el.dataset.id;
     if (!id) continue; // spacer
-    const h = el.offsetHeight;
+    const h = el.getBoundingClientRect().height;   // fractional: rounding drifted a pixel per row
     if (h && heightCache.get(id) !== h) { heightCache.set(id, h); changed = true; }
   }
   if (changed) {

@@ -4305,6 +4305,24 @@
       "kills": "#1661 beforeprint commits an open point"
     },
     {
+      "id": "heading-air-as-margin",
+      "suite": "browser",
+      "why": "the virtualiser measures the box: air as a margin makes text lurch when a heading leaves the window",
+      "file": "index.html",
+      "find": ".nt-h2{padding-top:1.625rem}",
+      "replace": ".nt-h2{margin-top:1.625rem}",
+      "kills": "scrolling past headings"
+    },
+    {
+      "id": "marker-ignores-its-line",
+      "suite": "browser",
+      "why": "a fixed marker height leaves the dot above every line that is not body text",
+      "file": "index.html",
+      "find": "{--line:calc(var(--h-size)*var(--h-lh)*1.0625rem)}",
+      "replace": "{}",
+      "kills": "on a desktop a marker sits on its first line"
+    },
+    {
       "id": "pill-tools-reserve-space",
       "suite": "browser",
       "why": "an in-flow pencil leaves every pill lopsided and opens the editor from the blank slot",

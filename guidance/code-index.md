@@ -2150,6 +2150,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `dropLine`
 - `isDescOf`
 - `clearDropVisuals`
+- `showDropLine` — One mark for mouse and touch: a line where the point will land, stepped in when it lands as a child.
 - `clearAllDrag`
 - `attachBulletMenuGestures` — The bullet's "usual operations" (#1343): click zooms into the point (a paragraph folds instead), Enter/Space
 - `attachDragHandlers`

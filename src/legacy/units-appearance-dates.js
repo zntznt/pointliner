@@ -2405,7 +2405,7 @@ function renderContentHTML(node) {
         // handler (beside its mousedown, caret invariant). tabindex="-1" = programmatic/AT focus, as
         // every peer inline chip uses.
         const badge = `<span class="todo-state todo-state-${kw}${doneCls}${heldCls}" data-todo-state="${keyword}" role="button" ${INLINE_CTL} aria-label="State: ${keyword}. Change state or priority" title="Change state or priority">${keyword}</span>`;
-        const chip = priority ? `<span class="todo-prio todo-prio-${priority.toLowerCase()}" role="button" ${INLINE_CTL} aria-label="Priority ${priority}. Change state or priority" title="Change state or priority">[#${priority}]</span>` : '';
+        const chip = priority ? `<span class="todo-prio todo-prio-${priority.toLowerCase()}" role="button" ${INLINE_CTL} aria-label="Priority ${priority}. Change state or priority" title="Change state or priority">${priority}</span>` : '';
         const bodyHtml = mdToHtml(body || '');
         // inject badges inside the first block-open tag so they flow inline with the text
         const m = bodyHtml.match(/^(<(?:p|li|h[1-6]|blockquote|div)[^>]*>)/);
