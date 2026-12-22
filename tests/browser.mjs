@@ -3759,7 +3759,7 @@ test('#1475 the Alignment tick says what the cells are doing, and the way back e
   const pg = await fresh();
   await pg.evaluate(() => {
     const rows = ['| Item | Cost | Qty |', '| --- | --- | --- |',
-                  '| Rope | 10 | 2 |', '| Torch | 3 | 5 |', '| Anvil | 99 | 1 |'];
+                  '| Rope | 10 | 2 |', '| Torch | 3 | 5 |', '| Anvil | free | 1 |'];   // one word: an all-number column starts right
     const n = mkNode(rows.join('\n')); n.type = 'base';
     root.children = [n]; nodeMap.set(n.id, n); parentMap.set(n.id, root);
     buildIndex(root, null); markDirty(); render();
