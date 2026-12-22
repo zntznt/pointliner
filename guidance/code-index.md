@@ -817,7 +817,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 ## column model ops (reuse the same model logic the header gestures used; now
 
 - `effectiveAlign` — exposed as explicit, keyboard-reachable panel actions) ───────────────────
-- `colIsNumeric` — True when every filled data cell of column `c` reads as a number. Pure.
 - `mtSetAlign`
 - `baseStructMessage` — What a structural base op says when it lands (#1400). Pure, so the sentences are pinned as data.
 - `COL_W_PRESETS` — #1415: the width presets, ONE home. The Column menu builds its rows from this and the message

@@ -1566,17 +1566,6 @@ function effectiveAlign(align, role, numeric = false) {
   return (align === 'left' || align === 'center' || align === 'right') ? align
        : role === 'number' || (!role && numeric) ? 'right' : 'left';
 }
-// True when every filled data cell of column `c` reads as a number. Pure.
-function colIsNumeric(rows, c, last) {
-  let seen = false;
-  for (let r = 1; r <= last; r++) {
-    const s = String(rows[r]?.[c] ?? '').trim();
-    if (!s) continue;
-    if (readNumber(s) === null) return false;
-    seen = true;
-  }
-  return seen;
-}
 
 function mtSetAlign(node, colIdx, align) {
   const m = mtModel(node);
