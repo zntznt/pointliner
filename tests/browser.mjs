@@ -537,6 +537,21 @@ test('#1817 the muted expression inside math, estimate and dice pills reads at 4
   await pg.close();
 });
 
+// Picking a starter with the mouse painted the 2px row cursor round its title, the loudest thing on a
+// first screen. It is a keyboard cursor: a press hides it and the next key brings it back.
+test('the row cursor paints for the keyboard, not for the mouse', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => { root.children = [mkNode('One'), mkNode('Two')]; buildIndex(root, null); markDirty(); render(); });
+  const ink = () => pg.evaluate(() => getComputedStyle(document.querySelector('.node-cursor>.node-row')).outlineColor);
+  await pg.mouse.click(5, 500);
+  await pg.evaluate(() => moveRowCursor(root.children[0].id));   // where a mouse-picked starter leaves it
+  assert.equal(await ink(), 'rgba(0, 0, 0, 0)', 'hidden after a mouse press');
+  await pg.keyboard.press('ArrowDown'); await settle(pg);
+  assert.notEqual(await ink(), 'rgba(0, 0, 0, 0)', 'painted once a key is used');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 // #1820: in row mode focus sits on <body>, so the row cursor is the only focus indicator, and a
 // selection is what a bulk delete hits. The cursor must clear 3:1 against the page, and under forced
 // colors (Windows High Contrast) a selected row must still look different from an unselected one.

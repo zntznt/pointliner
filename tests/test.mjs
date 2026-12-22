@@ -26977,8 +26977,8 @@ test('#1794: every accent preset reads at 4.5:1 as text on every surface it sits
   const pills = [...light.keys()].filter(k => k.startsWith('--pill-'));
   assert.equal(pills.length, 7, 'expected seven pill family hues');
   const pct = (re, what) => { const m = CSS_TEXT.match(re); assert.ok(m, `${what} not found: re-point this guard`); return m[1] / 100; };
-  const pillMix = pct(/\.est-pill\{\s*padding:[^}]*background:color-mix\(in srgb,var\(--pill\) ([\d.]+)%,var\(--cbg\)\)/, 'the pill family tint');
-  const hoverMix = pct(/\.dice-roll:hover\{[^}]*background:color-mix\(in srgb,var\(--acc\) ([\d.]+)%,var\(--cbg\)\)/, 'the pill hover tint');
+  const pillMix = pct(/\.est-pill\{\s*padding:[^}]*background:color-mix\(in srgb,var\(--pill\) ([\d.]+)%,transparent\)/, 'the pill family tint');
+  const hoverMix = pct(/\.dice-roll:hover\{[^}]*background:color-mix\(in srgb,var\(--acc\) ([\d.]+)%,transparent\)/, 'the pill hover tint');
   const failures = [];
   let checked = 0;
   for (const [theme, tok] of [['light', light], ['dark', dark]]) {
@@ -26988,8 +26988,11 @@ test('#1794: every accent preset reads at 4.5:1 as text on every surface it sits
       const acc = _hex(p[theme]);
       const surfaces = [
         ['--bg', t('--bg')], ['--cbg', t('--cbg')], ['--hbg', t('--hbg')],
-        ...pills.map(k => [k + ' pill', _over(t(k), pillMix, t('--cbg'))]),
-        ['pill hover', _over(acc, hoverMix, t('--cbg'))],
+        ...['--bg', '--hbg'].flatMap(on => [
+          ...pills.map(k => [`${k} pill on ${on}`, _over(t(k), pillMix, t(on))]),
+          ['pill hover on ' + on, _over(acc, hoverMix, t(on))],
+          ['active control on ' + on, _over(acc, .16, t(on))],   // the 16% "on" tint carries accent ink
+        ]),
         ['selected row', _over(acc, selMix, t('--bg'))],
       ];
       for (const [name, bg] of surfaces) {
@@ -26999,7 +27002,7 @@ test('#1794: every accent preset reads at 4.5:1 as text on every surface it sits
       }
     }
   }
-  assert.equal(checked, 2 * 9 * 12, `expected 216 measurements (2 themes x 9 presets x 12 surfaces), made ${checked}`);
+  assert.equal(checked, 2 * 9 * 22, `expected 396 measurements (2 themes x 9 presets x 22 surfaces), made ${checked}`);
   assert.deepEqual(failures, [], 'accent presets below 4.5:1 as text');
 });
 
@@ -27022,8 +27025,8 @@ test('#1817: --muted reads at 4.5:1 on the page, the panels, every pill tint and
   const pills = [...light.keys()].filter(k => k.startsWith('--pill-'));
   assert.equal(pills.length, 7, 'expected seven pill family hues');
   const pct = (re, what) => { const m = CSS_TEXT.match(re); assert.ok(m, `${what} not found: re-point this guard`); return m[1] / 100; };
-  const pillMix = pct(/\.est-pill\{\s*padding:[^}]*background:color-mix\(in srgb,var\(--pill\) ([\d.]+)%,var\(--cbg\)\)/, 'the pill family tint');
-  const hoverMix = pct(/\.dice-roll:hover\{[^}]*background:color-mix\(in srgb,var\(--acc\) ([\d.]+)%,var\(--cbg\)\)/, 'the pill hover tint');
+  const pillMix = pct(/\.est-pill\{\s*padding:[^}]*background:color-mix\(in srgb,var\(--pill\) ([\d.]+)%,transparent\)/, 'the pill family tint');
+  const hoverMix = pct(/\.dice-roll:hover\{[^}]*background:color-mix\(in srgb,var\(--acc\) ([\d.]+)%,transparent\)/, 'the pill hover tint');
   // the expression echoes really are muted ink: if one moves to another token, measure that instead
   for (const sel of ['.math-expr', '.est-pill .est-expr', '.dice-rolls'])
     assert.match(CSS_TEXT, new RegExp('(?:^|\\})' + sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\{color:var\\(--muted\\)|(?:^|\\})' + sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\{[^}]*;color:var\\(--muted\\)', 'm'), `${sel} no longer reads --muted`);
@@ -27034,8 +27037,10 @@ test('#1817: --muted reads at 4.5:1 on the page, the panels, every pill tint and
     const muted = t('--muted');
     const surfaces = [
       ['--bg', t('--bg')], ['--cbg', t('--cbg')], ['--hbg', t('--hbg')],
-      ...pills.map(k => [k + ' pill', _over(t(k), pillMix, t('--cbg'))]),
-      ...presets.map(p => [`${p.id} pill hover`, _over(_hex(p[theme]), hoverMix, t('--cbg'))]),
+      ...['--bg', '--hbg'].flatMap(on => [
+        ...pills.map(k => [`${k} pill on ${on}`, _over(t(k), pillMix, t(on))]),
+        ...presets.map(p => [`${p.id} pill hover on ${on}`, _over(_hex(p[theme]), hoverMix, t(on))]),
+      ]),
     ];
     for (const [name, bg] of surfaces) {
       const r = contrastRatio(muted, bg);
@@ -27043,7 +27048,7 @@ test('#1817: --muted reads at 4.5:1 on the page, the panels, every pill tint and
       if (r < 4.5) failures.push(`${home} --muted on ${name} = ${r.toFixed(2)}:1`);
     }
   }
-  assert.equal(checked, 4 * (3 + 7 + 9), `expected 76 measurements (4 homes x 19 surfaces), made ${checked}`);
+  assert.equal(checked, 4 * (3 + 2 * (7 + 9)), `expected 140 measurements (4 homes x 35 surfaces), made ${checked}`);
   assert.deepEqual(failures, [], '--muted below 4.5:1 as text');
 });
 
@@ -27163,6 +27168,38 @@ test('drift guard: no informational text below the 10px floor (design-language Â
   assert.deepEqual(bad, [], 'font-size below the 10px floor');
 });
 
+// Pill hues used to be fixed: dark icons sank into the page (2.4 to 3.1:1) and math WAS the warning
+// colour. Every home, both surfaces, and no family may equal a semantic token.
+test('pill hues are theme-paired: icons read at 3:1 on their own fill and none is a semantic colour', () => {
+  const light = _tokens(CSS_TEXT.match(/:root\{([\s\S]*?)\}/)[1]);
+  const over = body => new Map([...light, ..._tokens(body)]);
+  const HOMES = {
+    'CSS light': light,
+    'CSS dark': over(CSS_TEXT.match(/@media\(prefers-color-scheme:dark\)\{:root\{([\s\S]*?)\}\}/)[1]),
+    'forced light': over(RAW_HTML.match(/:root\{color-scheme:light;([^}]*)\}/)[1]),
+    'forced dark': over(RAW_HTML.match(/:root\{color-scheme:dark;([^}]*)\}/)[1]),
+  };
+  const failures = [];
+  let checked = 0;
+  for (const [home, tok] of Object.entries(HOMES)) {
+    for (const k of [...tok.keys()].filter(k => k.startsWith('--pill-'))) {
+      const hue = _hex(tok.get(k));
+      for (const on of ['--bg', '--hbg']) {
+        const r = contrastRatio(hue, _over(hue, .09, _hex(tok.get(on))));
+        checked++;
+        if (r < 3) failures.push(`${home} ${k} on ${on} = ${r.toFixed(2)}:1`);
+      }
+      for (const sem of ['--ok', '--warn', '--bad', '--info'])
+        if (tok.get(k) === tok.get(sem)) failures.push(`${home} ${k} is ${sem}`);
+    }
+  }
+  assert.equal(checked, 4 * 7 * 2, 'four homes, seven families, two surfaces');
+  assert.deepEqual(failures, []);
+  assert.notEqual(HOMES['CSS light'].get('--pill-dice'), HOMES['CSS dark'].get('--pill-dice'), 'dark has its own hues');
+  for (const k of ['--pill-dice', '--pill-math', '--cbg', '--bdr', '--bdr-ui'])
+    for (const t of ['light', 'dark']) assert.equal(HOMES['CSS ' + t].get(k), HOMES['forced ' + t].get(k), `${k}: the forced ${t} theme matches the OS one`);
+});
+
 // guidance/visual-spec.md: how many declarations still sit OFF the scales. Each count is exact, so
 // moving one onto its scale means lowering the number here, and a new stray value fails.
 function offScale(css, js) {
@@ -27184,7 +27221,7 @@ test('visual scales: strays only fall (guidance/visual-spec.md)', () => {
     + 'background:color-mix(in srgb,var(--acc) 7%,red);transition:color .1s,top var(--dur-fast)}.b{font-size:var(--fs-xs);gap:8px}', 'font-size:12px'),
   { fontSizes: 1, fontSizesInJs: 1, spacing: 2, opacities: 1, accentTints: 1, durations: 1 }, 'the scanner, on a known input');
   assert.deepEqual(offScale(CSS_TEXT, JS_TEXT),
-    { fontSizes: 153, fontSizesInJs: 41, spacing: 281, opacities: 42, accentTints: 64, durations: 52 },
+    { fontSizes: 153, fontSizesInJs: 41, spacing: 281, opacities: 35, accentTints: 0, durations: 52 },
     'a value left or joined a scale: use a step from guidance/visual-spec.md, and lower the count when one moves onto it');
 });
 
@@ -30893,7 +30930,8 @@ test('menu/table/strip CSS conformance pins (fleet CSS batch)', () => {
   assert.ok(/\.ag-toggle\{[^}]*height:22px/.test(_src), 'the canon chip pins the explicit 22px');
   // #398: the Week pane uses the shared urgency recipe + the one done opacity
   assert.ok(!/\.agw-item\.(overdue|today|soon)\{[^}]*(32%|28%|9%,)/.test(_src), 'the Week pane must not re-mint the urgency tints');
-  assert.ok(/\.agw-item\.done\{opacity:\.5;/.test(_src), 'one done opacity (.5) across the agenda panes');
+  for (const sel of ['.agw-item.done', '.agc-item.done'])
+    assert.ok(_src.includes(sel + '{color:var(--muted);text-decoration:line-through}'), sel + ': finished text is muted and struck, never faded');
   // #414: the sub-floor cluster is at/above the 11px floor or carries the caps exemption
   for (const sel of ['.sf-tip', '.sh-ws-snip', '.agd-count', '.agd-more']) {
     assert.ok(new RegExp(sel.replace('.', '\\.') + '\\{[^}]*font-size:var\\(--fs-xs\\)').test(_src), sel + ' must clear the 11px info-text floor');
