@@ -2470,6 +2470,7 @@ function openGuide(initialId) {
     '<div class="guide-wrap">' +
       '<div class="guide-header" role="search">' +
         '<span class="guide-title">Concept guide</span>' +
+        '<button type="button" class="guide-close close-btn" title="Close (Esc)" aria-label="Close guide"></button>' +
         '<input class="guide-search" type="search" placeholder="Search guide…" aria-label="Search guide" data-first>' +
       '</div>' +
       '<div class="guide-body">' +
@@ -2479,9 +2480,11 @@ function openGuide(initialId) {
     '</div>';
   ioBack.classList.add('on');
   ioReturnFocus = document.getElementById('sc-toggle');
-  // No X button: the guide closes by clicking away, Escape, or pressing ? again (it is a toggle).
   function close() { if (restoreChromeReturn()) ioReturnFocus = null; document.getElementById('sc-toggle')?.setAttribute('aria-expanded', 'false'); closeIo(); }
   ioCancel = close;
+  const closeBtn = ioCard.querySelector('.guide-close');
+  setIcon(closeBtn, { fa: 'fa-solid fa-xmark', fb: '✕' });
+  closeBtn.addEventListener('click', close);
   const searchEl = ioCard.querySelector('.guide-search');
   const nav      = ioCard.querySelector('.guide-nav');
   const pane     = ioCard.querySelector('.guide-pane');
@@ -2547,23 +2550,24 @@ function openGuide(initialId) {
     // paragraph — used by the Shortcuts entry to render the grouped key rows. The builder
     // is trusted app HTML (it escHtml's its own dynamic parts); e.body stays escaped.
     const bodyHtml = e.bodyHtml ? e.bodyHtml() : guideBodyHtml(e.body || '');
-    // The five Shortcuts entries all render the one continuous page, so they share the page
-    // title "Shortcuts" (their own title, e.g. "Edit", is the section eyebrow and the nav
-    // label, not the page heading).
-    const title = e.cat === 'shortcuts' ? 'Shortcuts' : (e.title || '');
+    // The five Shortcuts entries render one continuous page, so they share one title and drop
+    // the category label, which would only repeat it.
+    const sc = e.cat === 'shortcuts';
+    const title = sc ? 'Keyboard shortcuts' : (e.title || '');
     pane.innerHTML = '<div class="guide-entry">' +
-      '<div class="guide-cat-badge">' + escHtml(catLabels[e.cat] || e.cat) + '</div>' +
+      (sc ? '' : '<div class="guide-cat-badge">' + escHtml(catLabels[e.cat] || e.cat) + '</div>') +
       '<div class="guide-entry-title">' + escHtml(title) + '</div>' +
       bodyHtml + exHtml + relHtml + '</div>';
     // When a search is active, mark the matched text in the shown entry (like document search),
     // so a hit shows WHERE it matched, not just which entry survived the filter.
     const q = filterQ.trim().toLowerCase();
     if (q) highlightGuideMatch(pane, q);
-    // A Shortcuts entry scrolls the one page to its own section; every other entry starts at
-    // the top. scrollIntoView within the pane (an overflow container) never moves the page.
-    const target = e.scrollTo && pane.querySelector('#sc-sec-' + e.scrollTo);
+    // A Shortcuts entry scrolls the one page to its own section; the first section and every
+    // other entry start at the top, title in view.
+    const target = e.scrollTo && e.scrollTo !== SC_SECTIONS[0] && pane.querySelector('#sc-sec-' + e.scrollTo);
     if (target) target.scrollIntoView({ block: 'start' });
     else pane.scrollTop = 0;
+    nav.querySelector('.guide-nav-btn.active')?.scrollIntoView({ block: 'nearest' });
   }
   // Selecting only flips the .active class (no nav rebuild) so keyboard focus
   // survives arrow navigation; renderNav is reserved for search changes.

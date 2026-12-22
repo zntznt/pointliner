@@ -27150,7 +27150,7 @@ test('drift guard: no informational text below the 10px floor (design-language Â
   for (const m of JS_TEXT.matchAll(/font-size:\s*(\d+(?:\.\d+)?)px/g))
     if (+m[1] < 10) bad.push(`js ${m[0]}`);
   const tokens = [...CSS_TEXT.matchAll(/--fs-(\w+):([\d.]+)px/g)];
-  assert.equal(tokens.length, 5, 'expected the five --fs-* tokens');
+  assert.equal(tokens.length, 7, 'expected the seven --fs-* tokens');
   for (const [decl, , px] of tokens) if (+px < 10) bad.push(`token ${decl}`);
   assert.deepEqual(bad, [], 'font-size below the 10px floor');
 });
@@ -27226,7 +27226,7 @@ test('visual scales: strays only fall (guidance/visual-spec.md)', () => {
     + 'background:color-mix(in srgb,var(--acc) 7%,red);transition:color .1s,top var(--dur-fast)}.b{font-size:var(--fs-xs);gap:8px}', 'font-size:12px'),
   { fontSizes: 1, fontSizesInJs: 1, spacing: 2, opacities: 1, accentTints: 1, durations: 1 }, 'the scanner, on a known input');
   assert.deepEqual(offScale(CSS_TEXT, JS_TEXT),
-    { fontSizes: 119, fontSizesInJs: 41, spacing: 255, opacities: 30, accentTints: 0, durations: 52 },
+    { fontSizes: 116, fontSizesInJs: 41, spacing: 245, opacities: 30, accentTints: 0, durations: 52 },
     'a value left or joined a scale: use a step from guidance/visual-spec.md, and lower the count when one moves onto it');
 });
 

@@ -6957,6 +6957,36 @@ test('#1509 a zoomed search says what the zoom is hiding, and offers the way out
   await pg.close();
 });
 
+// The five Shortcuts topics share one page, so its category and its title were the same word, and
+// the first topic opened with that title scrolled out of view.
+test('the guide never says a heading twice, opens at its title, and has a close button', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => openGuide('shortcuts'));
+  await settle(pg);
+  const seen = await pg.evaluate(() => {
+    const card = document.getElementById('io-card'), norm = e => (e?.textContent || '').trim().toLowerCase();
+    return [...card.querySelectorAll('.guide-nav-btn')].map(b => {
+      b.click();
+      const pane = card.querySelector('.guide-pane'), row = card.querySelector('.guide-nav-btn.active').getBoundingClientRect();
+      const nav = card.querySelector('.guide-nav').getBoundingClientRect();
+      return { id: b.dataset.id, label: norm(pane.querySelector('.guide-cat-badge')), title: norm(pane.querySelector('.guide-entry-title')),
+        top: pane.scrollTop, rowShown: row.top >= nav.top && row.bottom <= nav.bottom };
+    });
+  });
+  assert.ok(seen.length > 50, `precondition: every topic was opened (${seen.length})`);
+  assert.deepEqual(seen.filter(s => !s.title || s.label === s.title).map(s => s.id), [], 'a topic repeats its category as its title');
+  assert.deepEqual(seen.filter(s => !s.rowShown).map(s => s.id), [], 'the rail must show the topic being read');
+  assert.equal(seen.find(s => s.id === 'shortcuts').top, 0, 'the first shortcuts topic opens at the page title');
+  assert.ok(seen.find(s => s.id === 'shortcuts-insert').top > 0, 'control: a later one still jumps to its section');
+
+  await pg.evaluate(() => openGuide('estimates'));
+  await settle(pg);
+  assert.ok(await pg.evaluate(() => document.querySelector('#io-card .guide-nav').scrollTop > 0), 'a deep link brings its row into view');
+  await pg.locator('#io-card .guide-close').click();
+  assert.equal(await pg.evaluate(() => document.getElementById('io-back').classList.contains('on')), false, 'the close button closes it');
+  await pg.close();
+});
+
 // 67. #1510 — the concept guide filtered 94 nav entries to 18 to 0 with focus still in its search
 // box and said nothing at any step, kept the previous entry on screen in full beside a "No results"
 // nav, and answered ArrowDown/Enter on the empty state with nothing at all. Driven, because all

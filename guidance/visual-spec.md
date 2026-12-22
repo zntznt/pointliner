@@ -16,6 +16,7 @@ Chrome text uses `--fs-*`, document text uses `--em-*`, and em sizes never nest:
 | `--fs-md` | 13px | 12.5, 13 |
 | `--fs-lg` | 14px | 13.5, 14 |
 | `--fs-xl` | 16px | 14.5, 15, 16 |
+| `--fs-title` | 20px, overlay titles in Fraunces | 13, 14.5 |
 | `--em-xs` | .72em | .70 to .76 |
 | `--em-sm` | .84em | .78 to .88 |
 | `--em-md` | .92em | .90 to .95 |
@@ -89,6 +90,7 @@ Chrome text uses `--fs-*`, document text uses `--em-*`, and em sizes never nest:
 - **Section label:** 10px 600 `.07em` caps, padding 8px 10px 4px, no rule beneath.
 - **Field:** 36px, Geist 13px, padding 8px 12px, `--r-md`, `--bdr-ui`; focus is an accent border plus a 2px ring. Recipe textareas are mono 13px.
 - Every overlay has a visible close or dismiss. Tips wait until the overlay closes; errors do not.
+- A label never repeats the heading beside it: the guide's Shortcuts page has a title and no category line.
 - One glyph per concept.
 
 ## 7. Tables, bases and views
