@@ -7,7 +7,7 @@ A single-file, offline, vanilla-JS outliner. Every point can generate (`{2d6}`) 
 ```bash
 node tools/build.mjs            # assemble src/ into index.html after editing (Node 22, no install)
 node tools/build.mjs --check    # read-only; fails on a missing or stale distribution
-node --test tests/build.test.mjs
+node --test tests/build.test.mjs tests/suite-modules.test.mjs
 node --test tests/test.mjs      # the gate: pure cores + source pins + drift guards, offline
 node --test tests/browser.mjs   # checks driving real Chromium; skips cleanly without playwright
 node tools/browser-shards.mjs   # the same checks as 3 parallel shards on one shared Chromium (local, ~6.5 min)
@@ -17,6 +17,8 @@ node tools/check-undefined-names.mjs --self-test   # undefined names in the ship
 Commit source changes and the rebuilt `index.html` together. Resolve conflicts in `src/`, then rebuild. The assembled classic script still shares one scope; do not load the fragments separately. All runtime tests and the symbol index read the assembled file. Never rebuild during a mutation run.
 
 No typecheck. The one lint is ESLint's `no-undef`, and only that: a name read but never declared throws only when its line runs, often inside a `try` that swallows it, and source pins cannot see it (they prove a name is present, not that it resolves). CI runs it in the `undefined-names` job.
+
+**Splitting tests:** keep the entry points and original registration order. See [suite modules](guidance/source-architecture.md#test-modules) for the injected runner, fixture scope and mutation checks.
 
 ## Architecture at a glance
 

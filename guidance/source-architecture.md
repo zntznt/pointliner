@@ -82,11 +82,36 @@ accessed through window, and runtime event ordering are not resolved. Acyclic do
 not imply pure. This measures the **legacy script**; once bundling rewrites it,
 measure source modules instead of treating generated identifiers as stable APIs.
 
+## Test modules
+
+Keep `tests/test.mjs` and `tests/browser.mjs` as the two runner entry points. Run them, not
+the individual modules. They own the shared VM fixtures and browser lifecycle respectively.
+A module registers synchronously **at the original location**: browser shard selection
+uses the registration ordinal. Never register through a top-level await or a dynamic import.
+
+- Put one related group in `tests/unit/<name>.mjs` or `tests/browser/<name>.mjs` with
+  a lowercase kebab-case filename. See `unit/duration.mjs` and `browser/standalone-save.mjs`.
+- Statically import its exported `register…Tests` function in the entry point. Replace
+  the original group with a call like
+  `browserModules.register('standalone-save', registerStandaloneSaveTests, { skip, fresh });`.
+  Inject any fixtures and helpers the group uses. Never import the entry point or
+  `node:test` in a module. The injected test function preserves filtering and sharding.
+- Keep the signature on one line and each test at two spaces with a single-quoted
+  literal title. Unit cases take a title and handler; browser cases also pass
+  `{ skip: skip() }`. Preserve titles: mutation checks select guards by name.
+- `tests/suite-modules.mjs` inventories each directory for both registration and source
+  checks. Registration order comes from explicit calls, **not** directory order.
+  The runner rejects missing, duplicate or inert registrations. The late-binding
+  check scans each file separately, including fixtures inside the registrar.
+- Run `node --test tests/suite-modules.test.mjs` and the full unit suite. Compare ordered
+  registrations before/after moves, including each browser shard. Exercise moved
+  guards in isolation and verify relevant mutants via `node tools/mutation-check.mjs
+  --only <id>` in an isolated, clean checkout.
+
 ## Next steps (not part of assembly)
 
-Before extracting modules, split the tests by behavior and establish stable test entry
-points. At the baseline 638 of 725 mutation cases target `index.html`. Verify mutation
-selection and shard coverage before and after each move.
+Continue moving cohesive groups as their shared helpers become available. The
+original runners still contain most tests. Keep the existing entry paths stable.
 
 ### Extract a first real module: numeric values
 
