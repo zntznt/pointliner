@@ -1757,7 +1757,7 @@ async function handleExternalChange(canReloadLossless) {
 function openReconcileDialog(name, cleanTwoTab) {
   return new Promise(resolve => {
     ioCard.innerHTML = '';
-    ioCard.appendChild(dialogHead({ icon: { fa:'fa-solid fa-arrow-right-arrow-left', fb:'⚠' }, title: 'This document changed on disk', tone: 'warn' }));
+    ioCard.appendChild(dialogHead({ icon: { fa:'fa-solid fa-triangle-exclamation', fb:'⚠' }, title: 'This document changed on disk', tone: 'warn' }));
 
     const msg = document.createElement('p');
     msg.className = 'io-lede';

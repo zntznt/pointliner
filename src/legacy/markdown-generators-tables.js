@@ -1346,7 +1346,7 @@ function makeMarkovRoll(def, startInput, stepsInput, name) {
 }
 
 function renderMarkovPill(key, mk) {
-  if (!mk) return `<span class="mk-roll mk-bad" data-key="${escQ(key)}" aria-label="Markov chain (missing data)"><span class="mk-ico"><i class="fa-solid fa-circle-nodes" aria-hidden="true"></i></span> ?</span>`;
+  if (!mk) return `<span class="mk-roll mk-bad" data-key="${escQ(key)}" aria-label="Markov chain (missing data)"><span class="mk-ico"><i class="fa-solid fa-route" aria-hidden="true"></i></span> ?</span>`;
   const stoppedEarly = mk.path.length - 1 < mk.steps;
   const path = mk.path
     .map(s => `<span class="mk-state">${escHtml(s)}</span>`)
@@ -1355,7 +1355,7 @@ function renderMarkovPill(key, mk) {
   const nameTag = mk.name ? `<span class="mk-name" title="Callable as {${escQ(mk.name)}}">${escHtml(mk.name)}</span>` : '';
   return `<span class="mk-roll" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${mk.name ? `{${escQ(mk.name)}}. Click to re-roll` : 'Click to re-roll'}"`
     + ` aria-label="Markov chain${mk.name ? ' ' + escQ(mk.name) : ''}: ${escQ(mk.path.join(' → '))}. Click to re-roll">`
-    + `<span class="mk-ico"><i class="fa-solid fa-circle-nodes"></i></span>`
+    + `<span class="mk-ico"><i class="fa-solid fa-route"></i></span>`
     + nameTag
     + `<span class="mk-path">${path}</span>`
     + `<span class="mk-edit" role="button" tabindex="-1" aria-label="Edit chain" title="Edit chain"><i class="fa-solid fa-pen" aria-hidden="true"></i></span>`

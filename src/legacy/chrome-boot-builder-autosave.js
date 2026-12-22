@@ -3767,7 +3767,6 @@ function openBuilder(trigger) {
         html += '<div class="builder-section-hdr">' + escHtml(cmd._section) + '</div>';
         lastSection = cmd._section;
       }
-      const icon = cmd.trigger === '/' ? '/' : cmd.trigger === '@' ? '@' : '{';
       // tabindex="-1" makes the option programmatically focusable — without it every
       // item.focus() in the nav/search handlers is a no-op, so arrow-nav never enters the
       // list and the Arrow/Home/End/PageUp/PageDown handler below is unreachable.
@@ -3777,7 +3776,7 @@ function openBuilder(trigger) {
       // slash menu uses. (UXP-250)
       const typed = cmd.ex ? cmd.ex : (cmd.trigger || '') + cmd.id;
       html += '<div class="builder-item' + (i === activeIdx ? ' active' : '') + '" tabindex="-1" data-i="' + i + '" role="option" aria-selected="' + (i === activeIdx ? 'true' : 'false') + '">' +
-        '<span class="cmd-icon">' + escHtml(icon) + '</span>' +
+        '<span class="cmd-icon"></span>' +
         '<span class="cmd-info">' +
           '<span class="cmd-label">' + escHtml(cmd.label) + '</span>' +
           '<span class="cmd-desc">' + escHtml(cmd.desc || '') + '</span>' +
@@ -3787,6 +3786,7 @@ function openBuilder(trigger) {
     });
     if (!html) html = '<div class="builder-no-results">No commands match your search.</div>';
     nav.innerHTML = html;
+    nav.querySelectorAll('.cmd-icon').forEach((el, i) => setIcon(el, { fa: vis[i].fa || '', fb: vis[i].icon || vis[i].trigger || '{' }));
   }
 
   // The empty-state words, read back off the RENDERED node rather than re-spelled, so the
@@ -6248,7 +6248,7 @@ function insertStarterSubtree(opml, label) {
 // (parsed.children) are read — the imported file's own packs/calendar/templates in its head are
 // ignored, so an import can never inject a data pack. One plain file input serves both the
 // File-System-Access and the download tiers (import keeps no file handle), like importDataPacks.
-const IMPORT_ICON = { fa: 'fa-solid fa-inbox', fb: '📥' };
+const IMPORT_ICON = { fa: 'fa-solid fa-file-import', fb: '📥' };
 function openImportDialog() {
   const _shell = openDialogShell({
     icon: IMPORT_ICON, title: 'Import points', guideId: 'import',

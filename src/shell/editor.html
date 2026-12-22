@@ -58,15 +58,15 @@
 <div id="edit-bar" role="toolbar" aria-label="Edit point" aria-hidden="true">
   <div id="eb-tools" class="scroll-strip">
     <button class="eb-btn" id="eb-insert" title="Insert a pill" aria-label="Insert a pill">@</button>
-    <button class="eb-btn" id="eb-todo" title="Toggle to-do" aria-label="Toggle to-do">☑</button>
+    <button class="eb-btn" id="eb-todo" title="Toggle to-do" aria-label="Toggle to-do"><i class="fa-solid fa-square-check" aria-hidden="true"></i></button>
     <span class="eb-sep"></span>
-    <button class="eb-btn" id="eb-outdent" title="Outdent" aria-label="Outdent point">⇤</button>
-    <button class="eb-btn" id="eb-indent"  title="Indent"  aria-label="Indent point">⇥</button>
+    <button class="eb-btn" id="eb-outdent" title="Outdent" aria-label="Outdent point"><i class="fa-solid fa-outdent" aria-hidden="true"></i></button>
+    <button class="eb-btn" id="eb-indent"  title="Indent"  aria-label="Indent point"><i class="fa-solid fa-indent" aria-hidden="true"></i></button>
     <span class="eb-sep"></span>
-    <button class="eb-btn" id="eb-up"   title="Move up"   aria-label="Move point up">↑</button>
-    <button class="eb-btn" id="eb-down" title="Move down" aria-label="Move point down">↓</button>
+    <button class="eb-btn" id="eb-up"   title="Move up"   aria-label="Move point up"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
+    <button class="eb-btn" id="eb-down" title="Move down" aria-label="Move point down"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
     <span class="eb-sep"></span>
-    <button class="eb-btn" id="eb-undo" title="Undo" aria-label="Undo">↺</button><!-- ζ: the Ctrl/Cmd+Z twin for touch (dead on a phone otherwise); a literal ↺ since bar buttons bypass paintIcon -->
+    <button class="eb-btn" id="eb-undo" title="Undo" aria-label="Undo"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i></button><!-- ζ: the Ctrl/Cmd+Z twin for touch (dead on a phone otherwise) -->
   </div>
   <span class="eb-spacer"></span>
   <button class="eb-btn" id="eb-done" title="Done editing" aria-label="Done editing">Done</button>
@@ -85,7 +85,7 @@
     <button class="eb-btn" id="qb-new" title="New point" aria-label="New point at the end">+</button>
     <button class="eb-btn" id="qb-insert" title="New point with the insert menu" aria-label="New point with the insert menu">@</button>
     <button class="eb-btn" id="qb-roll" title="Roll templates" aria-label="Insert a roll template" aria-haspopup="true" aria-expanded="false"><i class="fa-solid fa-dice-d20" aria-hidden="true"></i></button><!-- #812: fa-dice is NOT in the FA subset (painted blank); fa-dice-d20 is -->
-    <button class="eb-btn" id="qb-undo" title="Undo" aria-label="Undo">↺</button><!-- ζ: the Ctrl/Cmd+Z twin for touch; makes the "one undo takes it back" toasts true on a phone -->
+    <button class="eb-btn" id="qb-undo" title="Undo" aria-label="Undo"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i></button><!-- ζ: the Ctrl/Cmd+Z twin for touch; makes the "one undo takes it back" toasts true on a phone -->
   </div>
   <span class="eb-spacer"></span>
   <button class="eb-btn" id="qb-help" title="Help &amp; guide" aria-label="Help and concept guide">?</button>

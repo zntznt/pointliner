@@ -17276,7 +17276,7 @@ test('#566 touch quick bar: wiring, swap discipline, and the bottom-stack integr
     assert.ok(_src.includes(`id="${id}"`), `${id} button missing`);
   // ζ: the touch Undo button makes the "one undo takes it back" toasts true on a phone (Ctrl/Cmd+Z is
   // keyboard-only). Wired with a plain click (display mode, no caret to protect) through undo().
-  assert.match(_src, /id="qb-undo"[^>]*aria-label="Undo"[^>]*>↺</, 'qb-undo carries the ↺ glyph + accessible name');
+  assert.match(_src, /id="qb-undo"[^>]*aria-label="Undo"[^>]*><i class="fa-solid fa-rotate-left"/, 'qb-undo carries the undo glyph + accessible name');
   assert.match(_src, /getElementById\('qb-undo'\)\.addEventListener\('click', \(\) => undo\(\)\)/, 'qb-undo is wired to undo()');
   assert.ok(_src.includes('function updateQuickBar'), 'updateQuickBar missing');
   assert.match(_src, /IS_TOUCH && !editBar\.classList\.contains\('on'\)/, 'bar must show on touch only, hidden while the edit bar is up');
@@ -30963,6 +30963,19 @@ test('glyph identities: template/progress/check wear their own glyphs; deck and 
   }
 });
 
+test('glyph identities: a door, its dialog and its pill wear one glyph, and no two concepts share it', () => {
+  const door = id => (_src.match(new RegExp(`\\{ id:'${id}',[^\\n]*?\\bfa:'fa-\\w+ (fa-[\\w-]+)'`)) || [])[1];
+  const row = id => (_src.match(new RegExp(`id="${id}"[^\\n]*?(?:data-fa="|<i class=")fa-\\w+ (fa-[\\w-]+)"`)) || [])[1];
+  const icon = name => (_src.match(new RegExp(`const ${name}\\s*= \\{ fa: 'fa-\\w+ (fa-[\\w-]+)'`)) || [])[1];
+  const wears = { 'fa-route': [door('markov')], 'fa-clock': [door('clock')], 'fa-square-plus': [door('builder'), row('btn-builder')],
+    'fa-box': [row('btn-datapacks'), icon('PACK_ICON')], 'fa-scale-balanced': [door('convert'), row('btn-units')],
+    'fa-timeline': [row('btn-timeline')], 'fa-circle-nodes': [row('btn-graph')], 'fa-file-import': [row('btn-import'), icon('IMPORT_ICON')],
+    'fa-inbox': [row('btn-capture')], 'fa-signature': [icon('ALIAS_ICON')], 'fa-tag': [icon('PROPS_ICON')], 'fa-link-slash': [row('btn-brokenlinks')],
+    'fa-hashtag': [door('count')], 'fa-magnifying-glass': [door('query')], 'fa-circle-half-stroke': [row('btn-theme')] };
+  for (const [glyph, sites] of Object.entries(wears)) for (const s of sites) assert.equal(s, glyph);
+  assert.match(_src, /mk-ico"><i class="fa-solid fa-route"/, 'the Markov pill agrees with its door');
+});
+
 // ── UXP-170: estimate joins the same corollary, the last glyph carrying two meanings ──
 test('glyph identities: estimate is fa-wave-square; fa-left-right is the width control only', () => {
   // fa-left-right meant width AND estimate, the live contradiction §1 names. Refile already left
@@ -33539,7 +33552,7 @@ test('ζ — the touch edit-bar carries a caret-safe undo button', () => {
   const src = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '..', 'index.html'), 'utf8');
   const start = src.indexOf('id="edit-bar"');
   const bar = src.slice(start, src.indexOf('</div>', start));
-  assert.ok(/id="eb-undo"[^>]*aria-label="Undo"[^>]*>↺</.test(bar), 'the edit-bar undo button carries the ↺ glyph + accessible name');
+  assert.ok(/id="eb-undo"[^>]*aria-label="Undo"[^>]*><i class="fa-solid fa-rotate-left"/.test(bar), 'the edit-bar undo button carries the undo glyph + accessible name');
   // wired through ebBtn (mousedown+preventDefault) so a mid-edit tap does not blur-then-exit before undo() runs
   assert.ok(src.includes("ebBtn('eb-undo', () => undo())"), 'eb-undo must be wired through ebBtn to undo() (caret-safe)');
 });

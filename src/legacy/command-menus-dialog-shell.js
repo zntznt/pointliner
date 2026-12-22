@@ -2046,7 +2046,7 @@ function openDiceDialog({ title, submitLabel, expr = '', existing = null, last =
 // roll object (existing.key is reused when editing so the token stays valid).
 function openMarkovDialog({ title, submitLabel, def = '', start = '', steps = '', name = '', existing = null, onResult }) {
   openInsertDialog({
-    icon: { fa:'fa-solid fa-circle-nodes', fb:'⛓' },
+    icon: { fa:'fa-solid fa-route', fb:'⛓' },
     title,
     guideId: 'markov',   // #466
     submitLabel: submitLabel || 'Roll',
