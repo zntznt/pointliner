@@ -142,7 +142,7 @@
       "suite": "unit",
       "why": "a bound folder save must take the checked writer before the standalone handle arm",
       "file": "index.html",
-      "find": "if (workspaceDir && h === workspaceFile) return await writeCurrentWorkspaceFile({ explicit: true, creating });",
+      "find": "if (!saveAs && workspaceDir && h === workspaceFile) return await writeCurrentWorkspaceFile({ explicit: true, creating });",
       "replace": "if (false) return await writeCurrentWorkspaceFile({ explicit: true, creating });",
       "kills": "#1745 manual Save, Switch and New"
     },

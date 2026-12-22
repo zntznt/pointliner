@@ -37718,6 +37718,7 @@ async function saveFile() {
   else dlOpml();
 }
 async function saveAsFile() {
+  const doc = root;
   if (fsaOk) {   // #1583: capability, not presence -- a refused profile downloads, as the no-API tier does
     try {
       const picked = await runPicker(() => window.showSaveFilePicker({
@@ -37730,21 +37731,9 @@ async function saveAsFile() {
         if (picked.outcome === 'refused') { flashError(pickerRefusedMessage('saving', 'Downloading a copy instead, and Save will keep downloading until you reload.')); dlOpml(); }
         return;   // 'cancelled' stays silent, which is correct for a real dismissal
       }
-      const newHandle = picked.value;
-      fileHandle = newHandle;
-      fileName = newHandle.name;
-      saveLastFileHandle(newHandle, newHandle.name);   // UXP-127: remember this standalone file for next session
-      // Save As makes a standalone file, so it DETACHES from any connected folder.
-      // Without this, workspaceFile would keep pointing at the old folder file and autosave
-      // would silently keep writing there while the user thinks they moved to a copy.
-
-      // Full teardown (same as disconnect) so we never leave a half-state: a tab/index
-      // referencing a folder doc that is no longer the active file.
+      if (doc !== root) return;
       const wasFolderBacked = !!workspaceFile;
-      if (wasFolderBacked) await teardownWorkspace();
-      renderFileName();
-      updateTitle();
-      if (await writeH(fileHandle)) {
+      if (await writeH(picked.value, { saveAs: true })) {
         flashHint(wasFolderBacked
           ? 'Saved “' + displayName(fileName) + '” as a standalone file (no longer in the folder)'
           : 'Saved “' + displayName(fileName) + '”');
@@ -37766,16 +37755,33 @@ function dlOpml() {
     flashError('Could not save: ' + (e && e.message ? e.message : e));
   }
 }
-async function writeH(h, creating = false) {
+// Standalone writes must close in request order, even across different handles for one file.
+let standaloneWrites = Promise.resolve();
+async function writeH(h, { creating = false, saveAs = false } = {}) {
   try {
-    if (workspaceDir && h === workspaceFile) return await writeCurrentWorkspaceFile({ explicit: true, creating });
+    if (!saveAs && workspaceDir && h === workspaceFile) return await writeCurrentWorkspaceFile({ explicit: true, creating });
+    const doc = root, previous = fileHandle;
     const gen0 = _editGen, doc0 = root.docId, opml = withFoldedActive(() => toOpml(root));
-    const w = await h.createWritable(); await w.write(opml); await w.close();
+    const write = standaloneWrites.then(async () => {
+      const w = await h.createWritable(); await w.write(opml); await w.close();
+    });
+    standaloneWrites = write.catch(() => {});   // a failed save must not block retries
+    await write;
+    if (root !== doc || fileHandle !== previous) return false;
+    if (saveAs) {
+      fileHandle = h;
+      fileName = h.name;
+      saveLastFileHandle(h, h.name);
+      if (workspaceFile) await teardownWorkspace();
+      if (root !== doc || fileHandle !== h) return false;
+      renderFileName(); updateTitle();
+      if (gen0 !== _editGen) { dirty = true; updateDirtyDot(); updateSaveStatus(); }
+    }
     if (writeOutcome(gen0, _editGen, doc0, root.docId) === 'clean') markClean();
     return true;
   }
   catch(e) {
-    if (workspaceDir && (h === workspaceFile || h === fileHandle)) degradeWorkspace('Lost access to the folder. Reconnect, or use Save as to keep your work.');
+    if (!saveAs && workspaceDir && (h === workspaceFile || h === fileHandle)) degradeWorkspace('Lost access to the folder. Reconnect, or use Save as to keep your work.');
     else flashError('Save failed: ' + e.message);
     return false;
   }
@@ -38813,7 +38819,7 @@ async function createWorkspaceDocNamed(rawName, outgoing = root, generation = _e
     if (root !== outgoing || dir !== workspaceDir) return;
     if (generation !== _editGen && (!workspaceFile || !await writeCurrentWorkspaceFile({ explicit: true }))) return;
     adoptDoc(mkRoot(), { fileName: name, fileHandle: fh, workspaceFile: fh });
-    if (!await writeH(fh, true)) return;                // materialize and anchor the new file
+    if (!await writeH(fh, { creating: true })) return;                // materialize and anchor the new file
     startWorkspaceWatch();                              // sync-safety: watch the new file
     await idbSet(WORKSPACE_KEY, { dir: workspaceDir, name });
     renderWorkspaceAffordance();
@@ -38853,7 +38859,7 @@ async function saveToWorkspaceDoc() {
     const name = uniqueWorkspaceName(await listWorkspaceNames(workspaceDir), base);
     const fh = await workspaceDir.getFileHandle(name, { create: true });
     fileHandle = fh; fileName = name; workspaceFile = fh; _wsWarned = false;
-    if (!await writeH(fh, true)) return;     // only an empty, newly allocated file can be initialized
+    if (!await writeH(fh, { creating: true })) return;     // only an empty, newly allocated file can be initialized
     startWorkspaceWatch();             // sync-safety: watch the newly folder-backed file
     await idbSet(WORKSPACE_KEY, { dir: workspaceDir, name });
     renderFileName(); updateTitle();
@@ -38891,6 +38897,7 @@ async function deleteWorkspaceDoc(name) {
     stashed = await stashPayloadAsPrev(capturePayloadOf(root), root?.docId); // async since #846 (prev-store lock)
     cancelPendingAutosave();       // a pending debounce would flush to the deleted file
     markClean();                   // nothing left to flush; the doc is deliberately gone
+    fileHandle = null;             // no manual Save to the deleted file
     workspaceFile = null;          // no auto-write target
     stopWorkspaceWatch();          // nothing to watch; drop the staleness anchor
   }
@@ -38918,12 +38925,13 @@ async function deleteWorkspaceDoc(name) {
 // by Save As (which detaches the current doc into a standalone file). Callers flash
 // their own message.
 async function teardownWorkspace() {
-  try { await idbDel(WORKSPACE_KEY); } catch (_) {}
   workspaceDir = null; pendingDir = null;
   workspaceFile = null; _wsWarned = false;
   stopWorkspaceWatch();                     // sync-safety: stop watching, drop the anchor
   workspaceIndex = null;                    // CF-1: no workspace -> no cross-doc index
-  openTabs = []; try { await idbDel(OPEN_TABS_KEY); } catch (_) {}  // no workspace -> no tabs
+  openTabs = [];
+  try { await idbDel(WORKSPACE_KEY); } catch (_) {}
+  try { await idbDel(OPEN_TABS_KEY); } catch (_) {}
   renderWorkspaceAffordance(); renderDocTabs();
 }
 
@@ -39972,6 +39980,10 @@ function tableToPoints(text, delim) {
     for (let c = 1; c < ncol; c++) {
       const v = importCellValue(cells[c] || '');
       if (v === '') continue;
+      if (DATE_KEYS.has(keys[c]) && parseDueDate(v) !== null) {
+        t += ' {date ' + keys[c] + ': ' + v + '}';
+        continue;
+      }
       // #1700: a brace in the value would close (x}y) or unbalance the {prop} token, so write the prop
       // the token would have promoted to, through the same propDeclParts gate. A reserved key keeps the token.
       const pd = /[{}]/.test(v) && propDeclParts('prop ' + keys[c] + ': ' + v);
