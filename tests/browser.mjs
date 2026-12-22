@@ -7135,6 +7135,15 @@ test('a tip waits for the dialog to close, and an error does not', { skip: skip(
   await pg.close();
 });
 
+test('every shortcut in the File menu is written for this keyboard', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => openFileMenu());
+  const keys = await pg.evaluate(() => ({ mac: IS_MAC, keys: [...document.querySelectorAll('#file-menu .cmd-key')].map(e => e.textContent) }));
+  assert.ok(keys.keys.length >= 4, `precondition: the menu prints its shortcuts (${keys.keys})`);
+  assert.deepEqual(keys.keys.filter(k => k.includes('⌘') !== keys.mac), [], 'one row prints the other platform\'s keys');
+  await pg.close();
+});
+
 // 67. #1510 — the concept guide filtered 94 nav entries to 18 to 0 with focus still in its search
 // box and said nothing at any step, kept the previous entry on screen in full beside a "No results"
 // nav, and answered ArrowDown/Enter on the empty state with nothing at all. Driven, because all

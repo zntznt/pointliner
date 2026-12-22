@@ -44604,6 +44604,7 @@ function openFileMenu() {
   if (keyOpen) keyOpen.textContent = fmtKey('O');
   const guideKey = document.getElementById('guide-key');   // UXP-125: advertise the Concept guide chord
   if (guideKey) guideKey.textContent = fmtKey('⇧/');
+  document.getElementById('verbosity-key').textContent = fmtKey('⇧.');
   const searchKey = document.getElementById('search-key');
   if (searchKey) searchKey.textContent = fmtKey('F');
   renderFileName();
