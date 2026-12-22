@@ -8030,10 +8030,14 @@ import assert2 from 'node:assert/strict';
     const onEdge = pts.filter(p => Math.abs(p.x - M) < eps || Math.abs(p.x - (W - M)) < eps
                                 || Math.abs(p.y - M) < eps || Math.abs(p.y - (H - M)) < eps).length;
     assert2.ok(onEdge <= 2, `at most one axis may touch its bounds (got ${onEdge} of ${pts.length} on an edge)`);
-    // the giveaway of the old transform: BOTH axes filling their box exactly
-    const spanY = Math.max(...pts.map(p => p.y)) - Math.min(...pts.map(p => p.y));
-    assert2.ok(spanY < (H - 2 * M) * 0.9,
-      `a wide layout must not be stretched to fill the short axis too (filled ${(spanY / (H - 2 * M) * 100).toFixed(0)}%)`);
+    // the giveaway of the old transform: BOTH axes filling their box exactly. Read off the connected
+    // part alone: a second group now takes its own share of the canvas, so the pair fills more of it.
+    const main = { nodes: model.nodes.slice(0, 5), edges: model.edges.slice(0, 5) };
+    const wideW = 1600, wideH = 300;   // no layout is naturally this wide, so only a stretch could fill both axes
+    const one = [...c2.graphLayout(main, { width: wideW, height: wideH, margin: M, iterations: 320 }).values()];
+    const fill = k => (Math.max(...one.map(p => p[k])) - Math.min(...one.map(p => p[k]))) / ((k === 'x' ? wideW : wideH) - 2 * M);
+    assert2.ok(Math.min(fill('x'), fill('y')) < 0.95,
+      `one axis fits the box and the other keeps the shape (filled ${(fill('x') * 100).toFixed(0)}% by ${(fill('y') * 100).toFixed(0)}%)`);
   });
 
   ltest('graphLayout — a single node centers; empty model yields an empty map', () => {
@@ -17876,6 +17880,34 @@ test('UXP-243 relaxSeparation: separates, stays in the box, and is deterministic
   assert.equal(c.relaxSeparation(new Map([['a', { x: 1, y: 2 }]]), MIN, W, H, M).get('a').x, 1);
 });
 
+test('graph labels take a free slot, and wait for hover when there is none', () => {
+  const box = (o, s) => { const l = o.x + s.x - (s.anchor === 'end' ? o.w : s.anchor === 'middle' ? o.w / 2 : 0); return { l, r: l + o.w, t: o.y + s.y - 7, b: o.y + s.y + 7 }; };
+  const meet = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+  const items = [{ id: 'a', x: 100, y: 100, r: 8, w: 80 }, { id: 'b', x: 150, y: 100, r: 5, w: 60 }, { id: 'c', x: 390, y: 100, r: 5, w: 60 }];
+  const out = c.placeGraphLabels(items, [], 400, 200);
+  const boxes = nonEmpty(items.filter(o => out.get(o.id)).map(o => [o, box(o, out.get(o.id))]), 'placed labels');
+  assert.equal(boxes.length, 3);
+  for (const [o, b] of boxes) {
+    assert.ok(b.l >= 0 && b.r <= 400, `${o.id} stays on the canvas`);
+    for (const q of items) assert.ok(q === o || !meet(b, { l: q.x - q.r, r: q.x + q.r, t: q.y - q.r, b: q.y + q.r }), `${o.id} clears the dot of ${q.id}`);
+    for (const [p, d] of boxes) assert.ok(p === o || !meet(b, d), `${o.id} clears the label of ${p.id}`);
+  }
+  assert.equal(c.placeGraphLabels([{ id: 'x', x: 30, y: 30, r: 5, w: 500 }], [], 60, 60).get('x'), null, 'a label with nowhere to go is held back');
+  const edge = c.placeGraphLabels([{ id: 'e', x: 200, y: 100, r: 5, w: 60 }], [{ x1: 200, y1: 100, x2: 400, y2: 100 }], 400, 200).get('e');
+  assert.notEqual(edge.anchor === 'start' && edge.y === 0, true, 'and it prefers a side its own edge does not run through');
+});
+
+test('unlinked groups each get a share of the graph canvas', () => {
+  const model = { nodes: ['a', 'b', 'c', 'x', 'y'].map(id => ({ id, deg: 1 })), edges: [{ a: 'a', b: 'b' }, { a: 'b', b: 'c' }, { a: 'x', b: 'y' }] };
+  assert.deepEqual(host(c.graphComponents(model)).map(g => g.nodes.map(n => n.id).join('')), ['abc', 'xy']);
+  const cells = host(c.splitBox([4, 3, 1], { x: 0, y: 0, w: 800, h: 400 }));
+  assert.equal(cells.length, 3);
+  assert.equal(cells.reduce((s, b) => s + b.w * b.h, 0), 800 * 400, 'the cells cover the box and never overlap');
+  const pos = c.graphLayout(model, { width: 800, height: 400, margin: 40, iterations: 200 });
+  const xs = ids => ids.map(i => pos.get(i).x);
+  assert.ok(Math.max(...xs(['a', 'b', 'c'])) < Math.min(...xs(['x', 'y'])), 'the groups do not interleave');
+});
+
 test('UXP-243 graphLayout separates its own output (the two halves meet)', () => {
   const nodes = Array.from({ length: 12 }, (_, i) => ({ id: 'n' + i, title: 'N' + i, deg: 1 }));
   const edges = nodes.slice(1).map((n, i) => ({ a: nodes[i].id, b: n.id }));
@@ -17898,9 +17930,9 @@ test('UXP-243 graph node tap target: hit circle + touch gate (src pins)', () => 
   // the hit circle goes in BEFORE the visible one, or it paints over the dot's hover/focus state
   assert.ok(rg.indexOf('graph-hit') < rg.indexOf("c.setAttribute('r', r)"), 'the hit circle must be appended before the visible circle');
   // fill:transparent, never fill:none — `none` is not hit-tested, so the target would receive nothing
-  assert.ok(_src.includes('.graph-hit{fill:transparent'), 'the hit circle must be fill:transparent (fill:none is not hit-tested)');
-  assert.ok(_src.includes('@media(hover:none){.graph-hit{pointer-events:all}}'), 'the enlarged target must be gated to touch');
-  assert.ok(_src.includes('.graph-hit{fill:transparent;stroke:none;pointer-events:none}'), 'it must be inert on a pointer device');
+  assert.ok(_src.includes('.graph-node circle.graph-hit{fill:transparent'), 'the hit circle must be fill:transparent (fill:none is not hit-tested)');
+  assert.ok(_src.includes('@media(hover:none){.graph-node circle.graph-hit{pointer-events:all}}'), 'the enlarged target must be gated to touch');
+  assert.ok(_src.includes('.graph-node circle.graph-hit{fill:transparent;stroke:none;pointer-events:none}'), 'it must be inert on a pointer device');
   // the layout aims for a separation that lets the floor fit
   assert.ok(_src.includes('const GRAPH_TAP_MIN = 24'), 'the floor must name WCAG 2.2 24px');
   assert.ok(fnBody(_src, 'graphLayout').includes('relaxSeparation('), 'graphLayout must run the separation pass');
@@ -27226,7 +27258,7 @@ test('visual scales: strays only fall (guidance/visual-spec.md)', () => {
     + 'background:color-mix(in srgb,var(--acc) 7%,red);transition:color .1s,top var(--dur-fast)}.b{font-size:var(--fs-xs);gap:8px}', 'font-size:12px'),
   { fontSizes: 1, fontSizesInJs: 1, spacing: 2, opacities: 1, accentTints: 1, durations: 1 }, 'the scanner, on a known input');
   assert.deepEqual(offScale(CSS_TEXT, JS_TEXT),
-    { fontSizes: 98, fontSizesInJs: 24, spacing: 217, opacities: 29, accentTints: 0, durations: 52 },
+    { fontSizes: 98, fontSizesInJs: 24, spacing: 216, opacities: 29, accentTints: 0, durations: 52 },
     'a value left or joined a scale: use a step from guidance/visual-spec.md, and lower the count when one moves onto it');
 });
 

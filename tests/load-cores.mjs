@@ -381,7 +381,7 @@ export function loadCores() {
     'parseSearchQuery','termMatchesNode','queryMatchesNode','searchHighlightNeedles','highlightRanges','searchTermProblems','dateStillTyping','resolveSearchExpr','queryRows','queryParts','countParts','pickFromQuery','queryHits','queryHitsFolder','stripQueryTags','rollLabel','queryCountIn','rollParts','inferRowShape','bareNumberRows','bareTotalKey','totalBareRows','plainRollup','rollupExpr','rollupKeyChoices','dataPropKeys','buildRow','inferPropType','rowContentTags','rowIsTodo','richestStructuredSibling','blankScaffoldText','blankScaffoldNode','findDeckRecord','deckCardText','queryTableRows','listTableSpec','tableViewListFor','qbaseSourceText','parseQBaseCols','qbaseColsHave','qbaseColsToggle','listColumnKeys','mtCellHtml','mtWriteColRole','mtWriteColFmt','qbaseCarryFmt','viewNeedHint','cycleColRole','qbaseColRoles','mtColRoles','inferColRolesFromModel','qbaseColList','qbaseFieldWritable','qbaseListScoped','qbaseMoveBlock','listMoveIndices','qbaseRowAfterDelete','pointTitleParts','retitleText','boardLanes','nextLaneKw','stepColW','calBaseItems','baseInlineView',
     'remapColIndex','reindexTblfmCols','remapNodeColumns','extractTblfm','stripTblfm', // column-op integrity
     'mtSortRows','mtSortOrder','parseQBaseSort','qbaseNextSort','qbaseAriaSort','qbaseArrowTarget', // SV-1/SV-2 sorting, slice 2 header door
-    'cellDateLate',
+    'cellDateLate', 'placeGraphLabels', 'graphComponents', 'splitBox',
     'effectiveAlign',   // #1475: the alignment a base cell actually gets (menu + renderer share it)
     'colIsNumeric','sortReading','sortReadingCopy','capFirst',   // #1469: the one numeric reading Calculate and Sort share, and what it is called
 

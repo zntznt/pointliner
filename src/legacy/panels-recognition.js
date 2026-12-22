@@ -3371,6 +3371,7 @@ function closeGraph() {
   graphOpen = false;
   graphAnchorId = null;
   document.getElementById('graph-back').classList.remove('on');
+  setTimeout(replayTip, 300);
   const btn = document.getElementById('btn-graph');
   btn.classList.remove('active'); btn.setAttribute('aria-pressed', 'false');
   const rf = graphReturnFocus; graphReturnFocus = null;
@@ -3553,6 +3554,7 @@ function renderGraph(panel) {
   // switch); the current document wears an accent ring so "you are here" is visible.
   const maxDeg = Math.max(...model.nodes.map(n => n.deg), 1);
   const near = nearestDistances(pos);   // UXP-243: how far each node's tap area may grow
+  const labels = [];
   let nodeIdx = 0;   // UXP-240: roving tab stop, seeded over model.nodes = <g> document order
   // #898: a Nearby node is a qualified id, so ONE call routes it — followLinkTarget already handles
   // same-doc zoom, cross-doc switch-then-zoom, and both missing cases with their own P4 messages.
@@ -3611,12 +3613,9 @@ function renderGraph(panel) {
     c.setAttribute('r', r);
     g.appendChild(c);
     const t = document.createElementNS(SVG_NS, 'text');
-    // flip the label to the LEFT for nodes in the right ~30% of the canvas, so a label
-    // never runs off the right edge (the margin reserves room for the circle, not the text)
-    if (p.x > W * 0.7) { t.setAttribute('x', -(r + 4)); t.setAttribute('text-anchor', 'end'); }
-    else t.setAttribute('x', r + 4);
     t.textContent = label;
     g.appendChild(t);
+    labels.push({ id: n.id, x: p.x, y: p.y, r, t });
     // mousedown+preventDefault keeps the caret invariant; the click twin fires navigation
     g.addEventListener('mousedown', ev => ev.preventDefault());
     if (!n.broken) {
@@ -3651,6 +3650,16 @@ function renderGraph(panel) {
     svg.appendChild(g);
   }
   canvas.appendChild(svg);
+  // Labels are placed once the text is in the page and can be measured.
+  const lines = model.edges.map(e => ({ a: pos.get(e.a), b: pos.get(e.b) })).filter(e => e.a && e.b)
+    .map(({ a, b }) => ({ x1: a.x, y1: a.y, x2: b.x, y2: b.y }));
+  const slots = placeGraphLabels(labels.map(l => ({ ...l, w: l.t.getComputedTextLength() })), lines, W, H);
+  for (const l of labels) {
+    const s = slots.get(l.id);
+    if (!s) l.t.setAttribute('class', 'graph-label-crowded');
+    const at = s || (l.x > W / 2 ? { anchor: 'end', x: -l.r - 6, y: 0 } : { anchor: 'start', x: l.r + 6, y: 0 });
+    l.t.setAttribute('text-anchor', at.anchor); l.t.setAttribute('x', at.x); l.t.setAttribute('y', at.y);
+  }
 }
 
 // #898: snapshot the point the caret is in BEFORE this mousedown moves focus and ends the edit.
@@ -3714,6 +3723,7 @@ function openTimeline() {
 function closeTimeline() {
   timelineOpen = false;
   document.getElementById('timeline-back').classList.remove('on');
+  setTimeout(replayTip, 300);
   const btn = document.getElementById('btn-timeline');
   btn.classList.remove('active'); btn.setAttribute('aria-pressed', 'false');
   const rf = timelineReturnFocus; timelineReturnFocus = null;

@@ -7167,6 +7167,30 @@ test('a base lines its headers up with their columns, keeps numbers whole, and i
   await pg.close();
 });
 
+test('the graph paints dots and not their tap circles, and no label sits on another', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const seen = await pg.evaluate(() => {
+    const names = ['Hollow Coast', 'The merchant Aldous', 'A debt unpaid', 'Sergeant Voss', 'The lighthouse', 'Salt road', 'Old harbor', 'Smugglers cove', 'The drowned bell', 'Mother Ingrid', 'Festival of lamps'];
+    const ns = names.map(t => Object.assign(mkNode(t), { type: 'ul' }));
+    for (const [a, b] of [[0, 1], [0, 3], [0, 4], [0, 6], [1, 2], [1, 6], [4, 8], [5, 6], [6, 7], [7, 1], [9, 10]]) ns[a].text += ` [[#${ns[b].id}|${names[b]}]]`;
+    root.children = ns; buildIndex(root); markDirty(); render(); openGraph();
+    const out = { hits: [], clash: 0, shown: 0 }, boxes = [];
+    for (const g of document.querySelectorAll('.graph-node')) {
+      const h = getComputedStyle(g.querySelector('.graph-hit')); out.hits.push(h.fill + ' ' + h.stroke);
+      const t = g.querySelector('text');
+      if (getComputedStyle(t).visibility !== 'hidden') boxes.push(t.getBoundingClientRect());
+    }
+    boxes.forEach((a, i) => boxes.forEach((b, j) => { if (j > i && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) out.clash++; }));
+    out.shown = boxes.length;
+    return out;
+  });
+  assert.equal(seen.hits.length, 11, 'precondition: every linked point is drawn');
+  assert.deepEqual([...new Set(seen.hits)], ['rgba(0, 0, 0, 0) none'], 'a tap circle is never painted');
+  assert.ok(seen.shown >= 9, `most labels are shown on a desktop canvas (${seen.shown} of 11)`);
+  assert.equal(seen.clash, 0, 'no two labels overlap');
+  await pg.close();
+});
+
 // 67. #1510 — the concept guide filtered 94 nav entries to 18 to 0 with focus still in its search
 // box and said nothing at any step, kept the previous entry on screen in full beside a "No results"
 // nav, and answered ArrowDown/Enter on the empty state with nothing at all. Driven, because all
