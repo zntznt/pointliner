@@ -37,6 +37,8 @@ import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { gzipSync } from 'node:zlib';
 import { parseShard, inShard } from '../tools/browser-shards.mjs';
+import { suiteModules } from './suite-modules.mjs';
+import { registerStandaloneSaveTests } from './browser/standalone-save.mjs';
 
 // #1735: tools/browser-shards.mjs runs this file as N shards against one shared Chromium. A shard
 // registers only its own checks, counted in definition order; with no shard set, every check runs.
@@ -45,6 +47,8 @@ if (process.env.POINTLINER_BROWSER_SHARD && !SHARD)
   throw new Error(`POINTLINER_BROWSER_SHARD must look like 2/3, got ${process.env.POINTLINER_BROWSER_SHARD}`);
 let checkNo = 0;
 const test = (...args) => { if (inShard(checkNo++, SHARD)) nodeTest(...args); };
+
+const browserModules = suiteModules('browser', test);
 
 const APP = 'file://' + join(dirname(fileURLToPath(import.meta.url)), '..', 'index.html');
 
@@ -1657,63 +1661,7 @@ test('#1785 reloading a folder document keeps its restore point and claims no ou
   assert.deepEqual(pageErrors, []);
 });
 
-test('standalone saves close in request order and keep the latest edit', { skip: skip() }, async () => {
-  const pg = await fresh();
-  const result = await pg.evaluate(async () => {
-    let release, started, disk, opened = 0;
-    const first = new Promise(resolve => { started = resolve; });
-    const gate = new Promise(resolve => { release = resolve; });
-    fileHandle = { async createWritable() {
-      const n = ++opened;
-      let data;
-      return {
-        async write(bytes) { data = bytes; },
-        async close() {
-          if (n === 1) { started(); await gate; }
-          disk = data;
-        },
-      };
-    } };
-    root.children[0].text = 'old snapshot'; markDirty();
-    const a = saveFile();
-    await first;
-    root.children[0].text = 'new snapshot'; markDirty();
-    const b = saveFile();
-    await Promise.resolve();
-    const during = opened;
-    release();
-    await Promise.all([a, b]);
-    return [during, opened, fromOpml(disk).children[0].text, dirty];
-  });
-  assert.deepEqual(result, [1, 2, 'new snapshot', false]);
-});
-
-test('failed Save As keeps the folder binding and a retry commits only after close', { skip: skip() }, async () => {
-  const pg = await fresh();
-  const result = await pg.evaluate(async () => {
-    const dir = workspaceDir = {};
-    const old = fileHandle = workspaceFile = { name: 'old.opml' };
-    fileName = old.name;
-    markClean();
-    let fail = true, remembered = null, during;
-    saveLastFileHandle = async h => { remembered = h.name; };
-    const target = { name: 'copy.opml', async createWritable() {
-      return { async write() {}, async close() {
-        during = state();
-        if (fail) throw new Error('disk full');
-      } };
-    } };
-    window.showSaveFilePicker = async () => target;
-    const state = () => [fileName, fileHandle === old, workspaceFile === old, workspaceDir === dir, remembered, dirty];
-    await saveAsFile();
-    const failed = state();
-    fail = false;
-    await saveAsFile();
-    return [failed, during, state(), fileHandle === target];
-  });
-  const original = ['old.opml', true, true, true, null, false];
-  assert.deepEqual(result, [original, original, ['copy.opml', false, false, false, 'copy.opml', false], true]);
-});
+browserModules.register('standalone-save', registerStandaloneSaveTests, { skip, fresh });
 
 // #1841: a folder reopen at boot with an EMPTY browser slot (cleared site data, or a document past the
 // slot's ceiling) left the first-run Welcome chooser over the user's own document, and autosave off.
@@ -13104,3 +13052,5 @@ test('standalone distribution: index.html alone computes and reloads offline', {
   assert.match(await pg.innerText('#outline'), /Offline test/);
   assert.deepEqual(errors, []);
 });
+
+browserModules.finish();

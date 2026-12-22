@@ -72,7 +72,7 @@ jobs:
       - if: ${{ !cancelled() }}
         run: node tools/build.mjs --check
       - if: ${{ !cancelled() }}
-        run: node --test tests/build.test.mjs
+        run: node --test tests/build.test.mjs tests/suite-modules.test.mjs
 
   # A guard that CANNOT FAIL is indistinguishable from a passing guard in every report CI produces,
   # and measured over one session roughly one new guard in six was exactly that -- always the same
