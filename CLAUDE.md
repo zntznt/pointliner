@@ -82,6 +82,7 @@ User-facing copy says **"point"** and **"pill"** (code keeps `node`/`artifact`).
 | UX standard (principles, keyboard grammar, syntax inventory) | `guidance/ux-discipline.md` | Binding |
 | UX merge gate (checklist) | `guidance/ux-definition-of-done.md` | Binding |
 | Visual standard (type, color, components) | `guidance/design-language.md` | Binding |
+| Visual spec (the exact type, spacing, color and component values) | `guidance/visual-spec.md` | Active |
 | Plugin code-execution gate | `guidance/plugins-direction.md` | Locked |
 | Source layout, build contract and migration plan | `guidance/source-architecture.md` | Reference |
 | Architecture deep-dive (data model, engines, persistence) | `guidance/architecture-reference.md` | Reference |

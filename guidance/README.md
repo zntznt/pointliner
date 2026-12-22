@@ -104,6 +104,7 @@ have shipped in full and are retained as design rationale); a **ledger/reference
 | `ux-discipline.md` | **The binding UX standard** — vocabulary, the five principles, keyboard grammar, the closed syntax inventory, pattern catalog, conformance matrix |
 | `ux-definition-of-done.md` | **The merge gate** — the checklist + the Conformance Statement process |
 | `design-language.md` | **The locked visual standard** — type roles, palettes, contrast floors, component rules, anti-decisions |
+| `visual-spec.md` | The settled type, spacing, color and component values, with a ratchet on strays |
 
 **Direction (locked north stars + scope fences):**
 

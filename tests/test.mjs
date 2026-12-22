@@ -15583,7 +15583,7 @@ test('GUIDE drift guard: the guide is the one help surface, wired to the ? butto
 test('#664/#665 guide content sizing: sc-desc keeps a dialog font-size; the examples grid caps its term column', () => {
   // #664: .sc-desc must set its own font-size (the retired .sc-panel used to carry it) so shortcut
   // descriptions don't inherit the document body size inside the guide dialog. Regression guard.
-  assert.match(_src, /\.sc-desc\{[^}]*font-size:\s*\d/, '.sc-desc must set a font-size, not inherit the document 17px');
+  assert.match(_src, /\.sc-desc\{[^}]*font-size:\s*(?:\d|var\(--fs-)/, '.sc-desc must set a font-size, not inherit the document 17px');
   // #665: the examples grid term column is capped (minmax(0,40%)) so one wide chip can't squeeze
   // every description into a sliver; the chip wraps instead of forcing the column wide.
   assert.match(_src, /\.guide-ex\{[^}]*grid-template-columns:minmax\(0,40%\) 1fr/, 'the examples grid must cap its term column');
@@ -27157,7 +27157,35 @@ test('drift guard: no informational text below the 10px floor (design-language �
   }
   for (const m of JS_TEXT.matchAll(/font-size:\s*(\d+(?:\.\d+)?)px/g))
     if (+m[1] < 10) bad.push(`js ${m[0]}`);
+  const tokens = [...CSS_TEXT.matchAll(/--fs-(\w+):([\d.]+)px/g)];
+  assert.equal(tokens.length, 5, 'expected the five --fs-* tokens');
+  for (const [decl, , px] of tokens) if (+px < 10) bad.push(`token ${decl}`);
   assert.deepEqual(bad, [], 'font-size below the 10px floor');
+});
+
+// guidance/visual-spec.md: how many declarations still sit OFF the scales. Each count is exact, so
+// moving one onto its scale means lowering the number here, and a new stray value fails.
+function offScale(css, js) {
+  css = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/--[\w-]+:[^;}]+/g, '');
+  const px = v => [...v.matchAll(/(?<![\w.-])-?(\d*\.?\d+)px/g)].map(m => +m[1]);
+  const SPACE = [0, 1, 2, 4, 6, 8, 10, 12, 16, 24, 32], OPACITY = [0, .25, .4, .5, .6, .75, 1], TINT = [10, 16, 22, 35];
+  const decls = re => [...css.matchAll(re)].map(m => m[1]);
+  return {
+    fontSizes: decls(/font-size:([^;}]+)/g).filter(v => !/^(var\(|inherit|1em|100%)/.test(v)).length,
+    fontSizesInJs: [...js.matchAll(/font-size:\s*[\d.]+(?:px|em)/g)].length,
+    spacing: decls(/(?:padding|margin|gap)(?:-[a-z-]+)?:([^;}]+)/g).flatMap(px).filter(v => !SPACE.includes(v)).length,
+    opacities: decls(/[{;\s]opacity:([\d.]+)/g).filter(v => !OPACITY.includes(+v)).length,
+    accentTints: decls(/var\(--acc\) ([\d.]+)%/g).filter(v => !TINT.includes(+v)).length,
+    durations: decls(/(?:transition|animation):([^;}]+)/g).flatMap(v => v.match(/(?<![\d.])\d*\.\d+s(?!\w)/g) || []).length,
+  };
+}
+test('visual scales: strays only fall (guidance/visual-spec.md)', () => {
+  assert.deepEqual(offScale('/* font-size:9px */:root{--fs-x:9px}.a{font-size:9px;padding:3px 4px;margin:-5px 0;opacity:.45;'
+    + 'background:color-mix(in srgb,var(--acc) 7%,red);transition:color .1s,top var(--dur-fast)}.b{font-size:var(--fs-xs);gap:8px}', 'font-size:12px'),
+  { fontSizes: 1, fontSizesInJs: 1, spacing: 2, opacities: 1, accentTints: 1, durations: 1 }, 'the scanner, on a known input');
+  assert.deepEqual(offScale(CSS_TEXT, JS_TEXT),
+    { fontSizes: 153, fontSizesInJs: 41, spacing: 281, opacities: 42, accentTints: 64, durations: 52 },
+    'a value left or joined a scale: use a step from guidance/visual-spec.md, and lower the count when one moves onto it');
 });
 
 test('drift guard: no em dashes in user-facing copy (CLAUDE.md ban)', () => {
@@ -30429,8 +30457,8 @@ test('inbox manager chip: whole chip selects, the jump segment zooms (#421), and
 // ── Strip chip type scale: chip + badge must be 11px (docked-strip scale), not the 17px body size ──
 test('strip pill type scale: .cap-chip and .cap-chip-badge are on the 11px strip scale', () => {
   // design-language §4: docked-strip chips are 11px; without an explicit size they inherit the 17px body
-  assert.ok(/\.cap-chip\{[^}]*font-size:11px/.test(_src), 'the chip must declare font-size:11px (the strip scale), not inherit 17px');
-  assert.ok(/\.cap-chip-badge\{[^}]*font-size:11px/.test(_src), 'the badge must be font-size:11px, not font:inherit (which resets to 17px)');
+  assert.ok(/\.cap-chip\{[^}]*font-size:var\(--fs-xs\)/.test(_src), 'the chip must declare font-size:11px (the strip scale), not inherit 17px');
+  assert.ok(/\.cap-chip-badge\{[^}]*font-size:var\(--fs-xs\)/.test(_src), 'the badge must be font-size:11px, not font:inherit (which resets to 17px)');
   assert.ok(!/\.cap-chip-badge\{[^}]*font:inherit/.test(_src), 'the badge must NOT use font:inherit (it reset the size to the 17px body)');
 });
 
@@ -30441,11 +30469,11 @@ test('switcher chips: doc-tabs + agenda nav are 22px (strip height); date text c
   assert.ok(/\.doc-tab-add\{[^}]*width:22px;height:22px/.test(_src), 'doc-tab-add must be a 22px square');
   assert.ok(/\.agc-nav\{[^}]*width:22px;height:22px/.test(_src), 'the agenda nav arrows must be 22px, not 28px');
   // §176: no informational text below 11px — the day numbers + weekday labels were 10px
-  assert.ok(/\.agc-dom\{[^}]*font-size:11px/.test(_src), 'day numbers must be >= 11px (was 10px, under the info-text floor)');
-  assert.ok(/\.agc-dow span\{[^}]*font-size:11px/.test(_src), 'weekday labels must be >= 11px (was 10px)');
+  assert.ok(/\.agc-dom\{[^}]*font-size:var\(--fs-xs\)/.test(_src), 'day numbers must be >= 11px (was 10px, under the info-text floor)');
+  assert.ok(/\.agc-dow span\{[^}]*font-size:var\(--fs-xs\)/.test(_src), 'weekday labels must be >= 11px (was 10px)');
   // the nav glyph + title drop to a compact 13px that fits the 22px row (were 16px/15px, oversized)
-  assert.ok(/\.agc-nav\{[^}]*font-size:13px/.test(_src), 'the nav glyph must be 13px to fit the 22px row (was 16px)');
-  assert.ok(/\.agc-title\{[^}]*font-size:13px/.test(_src), 'the month title must be 13px to fit the strip band (was 15px)');
+  assert.ok(/\.agc-nav\{[^}]*font-size:var\(--fs-md\)/.test(_src), 'the nav glyph must be 13px to fit the 22px row (was 16px)');
+  assert.ok(/\.agc-title\{[^}]*font-size:var\(--fs-md\)/.test(_src), 'the month title must be 13px to fit the strip band (was 15px)');
 });
 
 // ── shadowedDeclKeys (#403): shadowed requires a LATER same-name declaration, not just zero refs ──
@@ -30861,16 +30889,16 @@ test('menu/table/strip CSS conformance pins (fleet CSS batch)', () => {
   // #397: doc-tab strip carries the full chip grammar; the canon chip pins its own 22px
   assert.ok(/\.doc-tab\{[^}]*border:1px solid var\(--bdr-ui\)/.test(_src), 'doc-tab border is the functional --bdr-ui token');
   assert.ok(/\.doc-tab\{[^}]*font-weight:600/.test(_src), 'doc-tab text weighs 600 like every strip chip');
-  assert.ok(/\.doc-tab-add\{[^}]*font-size:11px/.test(_src), 'the + glyph is 11px like .cap-add');
+  assert.ok(/\.doc-tab-add\{[^}]*font-size:var\(--fs-xs\)/.test(_src), 'the + glyph is 11px like .cap-add');
   assert.ok(/\.ag-toggle\{[^}]*height:22px/.test(_src), 'the canon chip pins the explicit 22px');
   // #398: the Week pane uses the shared urgency recipe + the one done opacity
   assert.ok(!/\.agw-item\.(overdue|today|soon)\{[^}]*(32%|28%|9%,)/.test(_src), 'the Week pane must not re-mint the urgency tints');
   assert.ok(/\.agw-item\.done\{opacity:\.5;/.test(_src), 'one done opacity (.5) across the agenda panes');
   // #414: the sub-floor cluster is at/above the 11px floor or carries the caps exemption
   for (const sel of ['.sf-tip', '.sh-ws-snip', '.agd-count', '.agd-more']) {
-    assert.ok(new RegExp(sel.replace('.', '\\.') + '\\{[^}]*font-size:11px').test(_src), sel + ' must clear the 11px info-text floor');
+    assert.ok(new RegExp(sel.replace('.', '\\.') + '\\{[^}]*font-size:var\\(--fs-xs\\)').test(_src), sel + ' must clear the 11px info-text floor');
   }
-  assert.ok(/\.sh-row code\{[^}]*font-size:11px/.test(_src), '.sh-row code must clear the floor');
+  assert.ok(/\.sh-row code\{[^}]*font-size:var\(--fs-xs\)/.test(_src), '.sh-row code must clear the floor');
   assert.ok(/\.agg-tick\{[^}]*text-transform:uppercase;letter-spacing:\.07em/.test(_src), '.agg-tick earns 10px only via the caps-eyebrow exemption');
   assert.ok(!/\.sc-or\{[^}]*opacity/.test(_src), 'no opacity fade on muted ink (de-emphasis is by role)');
 });
