@@ -21,7 +21,7 @@ editor (no reading mode; bullets, indent rail, click-to-edit all survive).
   (`--fs-title`). Never body text.
 - **Geist** (embedded variable grotesque, `--font`) — everything else.
 - **`--mono`** (native stack: `ui-monospace,'SF Mono',…`) — code, formulas, pill internals,
-  kbd, the static-table header. **Never write a bare `monospace` or an ad-hoc mono stack**
+  kbd. **Never write a bare `monospace` or an ad-hoc mono stack**
   — the single token kills the Courier/SF Mono split and the browser's
   default-monospace-size quirk.
 
@@ -265,13 +265,20 @@ two shapes, two meanings. State, priority and progress chips share one metric (`
   chrome; a new inline family joins the list in its own PR.
 
 **Decision: tables.** The **static** rendered table (`.md-table-static`) is editorial —
-horizontal rules only, 2px head rule, mono caps header, no vertical lines, no header fill.
+horizontal rules only, 2px head rule, Geist caps header, no vertical lines, no header fill, and its
+first column starts on the prose edge.
 The **interactive base keeps its full editing grid** — cell borders aid editing; the skins
 are scoped and must stay separate. The base *echoes* the editorial signature without
 merging the skins: 2px header bottom rule, header weight 600 (never 700), the table hugs
 its content (`width:auto;min-width:min(380px,100%)`) instead of stretching across the
 measure, and rows get a 3%-fg hover. Don't uppercase the base header — the name pill is
-editable content and `text-transform` would lie about it. **The header's menu zone carries
+editable content and `text-transform` would lie about it. **Every column has one edge:** the header, the cells
+and the total align together (`effectiveAlign`), a column of numbers aligns right, and a number never
+breaks. Lines are shared, so none is doubled. A computed column says Σ once, in its header. **A view
+of a row is one card** (`--hbg`, 10px 12px, 16px 600 title) in board, gallery and corkboard, and month
+grids share the Agenda cell. The view switcher is part of the page, so its active view is a quiet
+fill, not the accent. A past date is red only on an open deadline (`cellDateLate`); elsewhere it reads
+"13d ago". **The header's menu zone carries
 a visible door** (#416, owner-adjudicated 2026-07-09): a hover-revealed `▾` (`.mt-col-open`,
 always visible on touch, `pointer-events:none` so the header's existing click zone stays
 the one handler) marks click-for-menu vs click-the-name-to-rename; the whitespace door

@@ -7144,6 +7144,29 @@ test('every shortcut in the File menu is written for this keyboard', { skip: ski
   await pg.close();
 });
 
+test('a base lines its headers up with their columns, keeps numbers whole, and is not red about finished rows', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const seen = await pg.evaluate(() => {
+    const n = mkNode(['| Task | Status | Due | Cost |', '| --- | --- | --- | --- |', '| Fix the roof over the kitchen before winter | TODO | 2020-01-01 | 1234567 |',
+      '| Paint | DONE | 2020-01-01 | 42.5 |', '#+TBLFM: @>$4=vsum(@2$4..@-1$4)'].join('\n').replace('\n#+TBLFM', '\n| | | | |\n#+TBLFM'));
+    n.type = 'base'; root.children = [n]; buildIndex(root); mtRecompute(n); markDirty(); render();
+    const cell = (r, col) => document.querySelector(`.md-table-host .mt-cell[data-r="${r}"][data-c="${col}"]`);
+    const text = (e) => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect(); };
+    const table = document.querySelector('.md-table').getBoundingClientRect();
+    return { head: text(cell(0, 3)).right, body: text(cell(1, 3)).right, total: text(cell(3, 3)).right,
+      nameHead: text(cell(0, 0)).left, name: text(cell(1, 0)).left, lines: cell(1, 3).getClientRects().length && text(cell(1, 3)).height,
+      line: parseFloat(getComputedStyle(cell(1, 3)).lineHeight) || 30, open: cell(1, 2).querySelector('.ag-chip').className, done: cell(2, 2).querySelector('.ag-chip').className,
+      doneText: cell(2, 2).textContent, width: table.width };
+  });
+  assert.ok(Math.abs(seen.head - seen.body) <= 1 && Math.abs(seen.total - seen.body) <= 1, `a number header, its cells and its total end on one line (${JSON.stringify(seen)})`);
+  assert.ok(Math.abs(seen.nameHead - seen.name) <= 1, `a text header starts where its cells do (${seen.nameHead} vs ${seen.name})`);
+  assert.ok(seen.lines <= seen.line, 'a number stays on one line');
+  assert.match(seen.open, /overdue/, 'control: an open row past its deadline is still flagged');
+  assert.doesNotMatch(seen.done, /overdue/, 'a finished row is not');
+  assert.match(seen.doneText, /d ago$/);
+  await pg.close();
+});
+
 // 67. #1510 — the concept guide filtered 94 nav entries to 18 to 0 with focus still in its search
 // box and said nothing at any step, kept the previous entry on screen in full beside a "No results"
 // nav, and answered ArrowDown/Enter on the empty state with nothing at all. Driven, because all

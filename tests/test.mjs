@@ -27226,7 +27226,7 @@ test('visual scales: strays only fall (guidance/visual-spec.md)', () => {
     + 'background:color-mix(in srgb,var(--acc) 7%,red);transition:color .1s,top var(--dur-fast)}.b{font-size:var(--fs-xs);gap:8px}', 'font-size:12px'),
   { fontSizes: 1, fontSizesInJs: 1, spacing: 2, opacities: 1, accentTints: 1, durations: 1 }, 'the scanner, on a known input');
   assert.deepEqual(offScale(CSS_TEXT, JS_TEXT),
-    { fontSizes: 104, fontSizesInJs: 24, spacing: 218, opacities: 30, accentTints: 0, durations: 52 },
+    { fontSizes: 98, fontSizesInJs: 24, spacing: 217, opacities: 29, accentTints: 0, durations: 52 },
     'a value left or joined a scale: use a step from guidance/visual-spec.md, and lower the count when one moves onto it');
 });
 
@@ -28394,7 +28394,7 @@ test('bases round 1 — B4 read sites + write sites stay split (source pins)', (
   assert.equal((sv.match(/mtColRoles\(node\)/g) || []).length, 2, 'both view gates (board + calendar) read via the accessor');
   // #1475 moved the rule itself into effectiveAlign; the invariant this pins is unchanged — the
   // right-align decision reads the HOISTED roles, never a per-cell mtColRoles(node) call.
-  assert.ok(/effectiveAlign\(model\.aligns\[c\], _colRoles\[c\]\)/.test(_src), 'the right-align check reads the hoisted roles');
+  assert.ok(/effectiveAlign\(a, _colRoles\[c\], colIsNumeric\(model\.rows, c, lastData\)\)/.test(_src), 'the right-align check reads the hoisted roles');
   // write sites stay authored-only: mtSetColRole writes node.colRole (never a qbase) and, per #922,
   // SEEDS the array from the current inference on first touch so promoting one column to explicit
   // mode doesn't drop the others' auto-detected roles.
@@ -28869,6 +28869,25 @@ test('parseQBaseSort + the qbase sort wiring (SV-2)', () => {
 // because it coerced the model's UNSET alignment to 'left', while the renderer spelled the
 // number-column rule a second time and rendered right. Clicking Left then worked, and there was no
 // way back to the state the column had a moment earlier.
+test('a base column that holds only numbers aligns right, and its header with it', () => {
+  const rows = [['Task', 'Qty', 'Code'], ['a', '2', 'x1'], ['b', '', '7'], ['c', '$1,200', '8']];
+  assert.equal(c.colIsNumeric(rows, 1, 3), true, 'blanks are skipped, money and grouping read as numbers');
+  assert.equal(c.colIsNumeric(rows, 2, 3), false, 'one word makes it a text column');
+  assert.equal(c.colIsNumeric([['Qty'], ['']], 0, 1), false, 'an empty column is not numeric');
+  assert.equal(c.effectiveAlign(null, null, true), 'right');
+  assert.equal(c.effectiveAlign('left', null, true), 'left', 'an explicit choice still wins');
+  assert.equal(c.effectiveAlign(null, 'date', true), 'left', 'a date column is not a number column');
+});
+
+test('a past date in a base is late only on a deadline that is still open', () => {
+  assert.equal(c.cellDateLate('Due', 'TODO'), true);
+  assert.equal(c.cellDateLate('Due', 'DONE'), false, 'the deadline was met');
+  assert.equal(c.cellDateLate('Due', null), true, 'a deadline column needs no status column');
+  assert.equal(c.cellDateLate('When', null), false, 'a log of past dates is history');
+  assert.equal(c.cellDateLate('When', 'TODO'), true, 'a date beside an open task is its deadline');
+  assert.equal(c.cellDateLate('Started', 'TODO'), false);
+});
+
 test('#1475 effectiveAlign is the one answer the menu and the grid share', () => {
   // an explicit alignment is the user's word, whatever the role says
   for (const role of nonEmpty([null, 'number', 'status', 'date'], 'column roles'))
@@ -28888,14 +28907,14 @@ test('#1475 effectiveAlign is the one answer the menu and the grid share', () =>
 
   // CALL SITES — one decision, two consumers, which is what makes the tick honest.
   const w = fnBody(_src, 'buildTableWidget');
-  assert.match(w, /aCls\(effectiveAlign\(model\.aligns\[c\], _colRoles\[c\]\)\)/,
+  assert.match(w, /aCls\(effectiveAlign\(a, _colRoles\[c\], /,
     'the cell renderer asks the shared core rather than re-spelling the rule');
   assert.ok(!/_colRoles\[c\] === 'number' && !model\.aligns\[c\]/.test(_src),
     'the second copy of the rule is gone');
   const scp = fnBody(_src, 'showColPanel');
   assert.match(scp, /const curAlign = model\.aligns\[colIdx\] \|\| null;/,
     'unset is its own state in the menu, not folded into left');
-  assert.match(scp, /addItem\(`Automatic \(\$\{effectiveAlign\(null, curRole\)\}\)`/,
+  assert.match(scp, /addItem\(`Automatic \(\$\{effectiveAlign\(null, curRole, colIsNumeric\(model\.rows, colIdx, lastDataRow\)\)\}\)`/,
     'the auto row says what it resolves to, from the same core the grid uses');
   assert.match(scp, /\{ active: curAlign == null, onApply: \(\) => mtSetAlign\(node, colIdx, null\) \}/,
     'and selecting it is the route back that did not exist');
@@ -30921,7 +30940,7 @@ test('menu/table/strip CSS conformance pins (fleet CSS batch)', () => {
     'ink on the solid accent tile must be --acc-fg even on the highlighted row');
   // #411: header echo — 600 (never 700) + a 2px rule with winning specificity
   assert.ok(/\.mt-name-pill\{[^}]*font-weight:600/.test(_src), 'column names render 600, never 700 (DL §4)');
-  assert.ok(_src.includes('.md-table th.mt-colhead{border-bottom-width:2px}'), 'the 2px header rule needs th.mt-colhead specificity to actually paint');
+  assert.ok(_src.includes('.md-table-host .md-table :is(th.mt-colhead,th.mt-headcell){border-bottom:2px solid var(--bdr-ui)'), 'the 2px header rule needs th.mt-colhead specificity to actually paint');
   // #396: one highlight recipe — no 13% or accent-ink variants, no gray highlight
   assert.ok(!/\.lp-item:hover,\.lp-item\.hi\{[^}]*13%/.test(_src), 'the link picker must use the 10% recipe');
   assert.ok(!/\.bm-item:hover,\.bm-item\.hi\{[^}]*color:var\(--acc\)/.test(_src), 'picker highlight must not flip ink to accent');
