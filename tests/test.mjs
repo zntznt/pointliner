@@ -24736,7 +24736,11 @@ test('the serialize-await-markClean sites gate markClean on writeOutcome (src pi
   assert.match(fl, /if \(outcome === 'clean'\) markClean\(\);/);
   assert.match(fl, /await safeWriteOpml\(dir, name, opml\);\s*if \(!current\(\)\) return 'swapped';/);
   assert.ok(dec < fl.indexOf('await anchorWorkspaceFile()'), 'an edit during a write still re-anchors it');
-  assert.match(fnBody(_src, 'writeH'), /await w\.close\(\);\s*if \(writeOutcome\(gen0, _editGen, doc0, root\.docId\) === 'clean'\) markClean\(\);/);
+  const standalone = fnBody(_src, 'writeH');
+  const close = standalone.indexOf('await w.close()');
+  const done = standalone.indexOf('await write;');
+  assert.ok(close >= 0 && done > close);
+  assert.match(standalone.slice(done), /if \(writeOutcome\(gen0, _editGen, doc0, root.docId\) === 'clean'\) markClean\(\);/);
 });
 
 // ── boot keeps a newer local copy of a folder document: it must not look saved ────────────────
@@ -24816,7 +24820,7 @@ test('#1785 #1786 the reopen wiring: lost anchor kept, live copy stashed, first-
 // swap, so recent edits to the doc you left never reached disk). Src pins — the FS path
 // isn't reachable from the vm sandbox.
 test('#1745 manual Save, Switch and New await the shared folder conflict check', () => {
-  assert.match(fnBody(_src, 'writeH'), /if \(workspaceDir && h === workspaceFile\) return await writeCurrentWorkspaceFile\(\{ explicit: true, creating \}\);/);
+  assert.match(fnBody(_src, 'writeH'), /if \(!saveAs && workspaceDir && h === workspaceFile\) return await writeCurrentWorkspaceFile\(\{ explicit: true, creating \}\);/);
   for (const name of ['switchWorkspaceDoc', 'newWorkspaceDoc']) {
     const fn = fnBody(_src, name);
     assert.match(fn, /if \(workspaceFile && dirty\) \{\s*try \{\s*if \(!await writeCurrentWorkspaceFile\(\{ explicit: true \}\)\) return/);
@@ -25685,6 +25689,22 @@ test('#1748 CSV round trip preserves literal surrounding quotes in imported prop
   c.promoteLoadedShorthand(imported);
   assert.deepEqual(host(imported.children.map(row => row.props)),
     cases.map(([, val]) => [{ key: 'value', val }]));
+});
+
+test('CSV round trip restores due and start as dates, not literal property tokens', () => {
+  const section = c.mkNode('Tasks');
+  section.children = [c.mkNode('A'), c.mkNode('B')];
+  c.setDateProp(section.children[0], 'due', '2026-12-20');
+  c.setDateProp(section.children[0], 'start', '2026-12-18');
+  c.setDateProp(section.children[1], 'start', '2026-12-21');
+  const csv = c.rowsToCsv(c.sectionToCsvRows(section));
+  const [back] = c.tableToPoints(csv, ',').points;
+  c.promoteLoadedShorthand(back);
+  const data = n => [n.text.trim(), Object.fromEntries(n.props.map(p => [p.key, p.val]))];
+  assert.deepEqual(host(back.children.map(data)), host(section.children.map(data)));
+  const [invalid] = c.tableToPoints('name,Due\nA,unknown', ',').points;
+  c.promoteLoadedShorthand(invalid);
+  assert.match(invalid.children[0].text, /unknown/);
 });
 
 test('#1845 CSV import undoes the formula guard, keeps non-ASCII headers, and keeps extra cells', () => {
@@ -33961,7 +33981,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1175059;
+  const MAX_COMMENT_BYTES = 1174736;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
