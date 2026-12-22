@@ -14907,7 +14907,7 @@ test('#1405 the always-visible toggle is derived on EVERY path that replaces roo
     'the boot tail derives it beside syncVerbosityClass, which is there for exactly this reason');
   // the two siblings that have always synced here are the argument; they must not regress
   const aad = fnBody(_src, 'applyAutosaveData');
-  assert.ok(/btn-done'\);[\s\S]{0,160}setAttribute\('aria-pressed'/.test(aad), 'btn-done still syncs');
+  assert.ok(aad.includes("syncShowBtn('btn-done', 'Done points', showDone)"), 'btn-done still syncs');
   assert.ok(aad.includes('syncNotesBtn()'), 'btn-notes still syncs');
   // one function, both doors: the toolbar button and the File-menu row derive from the same read
   const sync = fnBody(_src, 'syncRollLogLabel');
@@ -27226,7 +27226,7 @@ test('visual scales: strays only fall (guidance/visual-spec.md)', () => {
     + 'background:color-mix(in srgb,var(--acc) 7%,red);transition:color .1s,top var(--dur-fast)}.b{font-size:var(--fs-xs);gap:8px}', 'font-size:12px'),
   { fontSizes: 1, fontSizesInJs: 1, spacing: 2, opacities: 1, accentTints: 1, durations: 1 }, 'the scanner, on a known input');
   assert.deepEqual(offScale(CSS_TEXT, JS_TEXT),
-    { fontSizes: 124, fontSizesInJs: 41, spacing: 266, opacities: 30, accentTints: 0, durations: 52 },
+    { fontSizes: 119, fontSizesInJs: 41, spacing: 255, opacities: 30, accentTints: 0, durations: 52 },
     'a value left or joined a scale: use a step from guidance/visual-spec.md, and lower the count when one moves onto it');
 });
 
@@ -29598,9 +29598,9 @@ test('DIAL: STANDARD + LEAN strip the teaching text (hints, search legend, pill 
   // 2. the search legend rows strip in standard + lean; saved searches / cross-doc matches (data) stay.
   // #586: the gate is written fail-OPEN (name the tiers that hide, not "not guided"), so a classless
   // fresh boot shows the guided aid instead of hiding all rows on a body that has no v-* class yet.
-  assert.ok(_src.includes('body.v-standard #search-hint .sh-row, body.v-lean #search-hint .sh-row{display:none}'),
+  assert.ok(_src.includes('body.v-standard #search-hint :is(.sh-row,.sh-group), body.v-lean #search-hint :is(.sh-row,.sh-group){display:none}'),
     'the legend rows must strip in standard + lean, via the fail-open v-standard/v-lean gate (#586)');
-  assert.ok(!/#search-hint \.sh-row\{display:none\}/.test(_src.replace('body.v-standard #search-hint .sh-row, body.v-lean #search-hint .sh-row{display:none}', '')),
+  assert.ok(!/#search-hint \.sh-row\{display:none\}/.test(_src.replace('body.v-standard #search-hint :is(.sh-row,.sh-group), body.v-lean #search-hint :is(.sh-row,.sh-group){display:none}', '')),
     'the strip gate must be tier-scoped, never an unconditional hide');
   assert.ok(!/\.v-(standard|lean)\s+#sh-saved/.test(_src), 'must NOT hide saved searches — only the .sh-row legend');
   // #586: the default (guided) verbosity class is painted at boot, so the cheatsheet shows on a
@@ -31077,11 +31077,10 @@ test('column header carries the visible menu door; agenda groups carry kind labe
   assert.ok(/\.mt-col-open\{[^}]*pointer-events:none/.test(_src), 'the door is decorative: clicks fall through to the existing menu zone');
   assert.ok(_src.includes('.mt-colhead:hover .mt-col-open,.mt-colhead:focus-within .mt-col-open{opacity:1}'), 'hover/focus reveals it');
   assert.ok(/@media\(hover:none\)\{\.mt-col-open\{opacity:1\}\}/.test(_src), 'touch (no hover) shows it always');
-  // #419: the three control kinds are labelled; Sort stands apart from the filters
-  assert.ok(_src.includes("mkGrpLbl('Views')"), 'the view switcher carries its kind label');
-  assert.ok(_src.includes("mkGrpLbl('Filters')"), 'the filters carry theirs');
-  assert.ok(_src.includes("mkGrpLbl('Sort')"), 'Sort stands apart with its own label');
-  assert.ok(/\.ag-grp-lbl\{[^}]*text-transform:uppercase;letter-spacing:\.07em/.test(_src), 'labels use the caps-eyebrow exemption, not sub-floor plain text');
+  // #419, amended by visual-spec §5: a view, a filter and an order still read apart, by space instead of
+  // by caps labels that made one short row three; each group keeps its name for assistive tech.
+  for (const g of ['Agenda view', 'Agenda filters', 'Agenda ordering']) assert.ok(_src.includes(`'aria-label', '${g}'`), g);
+  assert.match(CSS_TEXT, /\.ag-controls\{[^}]*gap:4px 12px\}/, 'the kinds sit 12px apart');
 });
 
 // ── Mobile neophyte batch: first-run tap targets + duplicate-inbox guard ──
@@ -31581,11 +31580,11 @@ test('Done-button badge wiring: syncDoneBadge sets the count + recovery aria-lab
 test('#827: show-done defaults ON; the button ships pressed; a persisted preference still wins (src pins)', () => {
   assert.ok(/let showDone\s*=\s*true;/.test(_src), 'showDone must default to true (owner decision #827)');
   // the toolbar button's static state must match the default (no boot sync exists for a fresh profile)
-  assert.ok(/id="btn-done" class="tbtn-toggle active"[^>]*aria-pressed="true"/.test(_src), 'btn-done must ship active + aria-pressed="true" to match the default');
+  assert.ok(/id="btn-done" class="tbtn-toggle"[^>]*aria-pressed="true"/.test(_src), 'btn-done must ship aria-pressed="true" to match the default, untinted: the tint means it hides something');
   // restore honors a stored boolean either way — the persisted-preference-wins contract
   assert.ok(_src.includes("typeof data.showDone === 'boolean'"), 'applyAutosaveData must keep honoring a stored showDone');
   // an explicit toggle persists even in a session with no edits
-  assert.ok(/btn\.classList\.toggle\('active', showDone\);[\s\S]{0,400}?scheduleAutosave\(\);/.test(_src), 'the Done toggle must scheduleAutosave so the choice survives a no-edit session');
+  assert.ok(/syncShowBtn\('btn-done', 'Done points', showDone\);[\s\S]{0,400}?scheduleAutosave\(\);/.test(_src), 'the Done toggle must scheduleAutosave so the choice survives a no-edit session');
   // the struck-through treatment for visible done points
   assert.ok(/\.nt-todo\.checked>\.node-row>\.node-content\{[^}]*line-through/.test(_src), 'done points must render struck through when shown');
 });
@@ -39152,11 +39151,11 @@ test('UXP-256 the toolbar row cannot let the level control land on the search bo
   // The <=950px reflow this reuses must still be there — it is the proven half.
   assert.ok(/@media\(max-width:950px\)\{/.test(_src), 'the narrow reflow must remain');
 
-  // RATCHET. The 1279px bound carries ~65px of measured headroom at today's 11 buttons (the overlap
-  // ended at 1215px before the fix). A 12th button eats it, so adding one must force a re-measure
-  // rather than silently re-creating the defect at a slightly different width.
+  // RATCHET. Re-measured with Help in the row and 30px squares: 38px between the search field and the
+  // level control at 1280, the tightest width. One more button eats most of it, so adding one must
+  // force a re-measure rather than silently re-creating the defect at a slightly different width.
   const buttons = (_src.match(/class="tbtn[^"]*"/g) || []).length;
-  const MAX = 11;
+  const MAX = 12;
   assert.ok(buttons <= MAX,
     `the toolbar has ${buttons} buttons (> ${MAX}). Each one pushes #level-ctl further left; ` +
     're-measure the overlap across widths (search/level rectangle intersection) and move the ' +
@@ -43629,7 +43628,7 @@ test('#1560 the toolbar row can no longer overflow: the level control declutters
 
   // 3. The strip never collapses to nothing. A 5px window on a 417px strip has no visible front
   //    door (P2) even though every button is technically scrollable into it.
-  assert.ok(_src.includes('#tbtn-cluster{gap:7px;padding:5px 5px 0 0;margin:-5px -5px 0 0;min-width:44px}'),
+  assert.ok(_src.includes('#tbtn-cluster{gap:2px;padding:5px 5px 0 0;margin:-5px -5px 0 0;min-width:44px}'),
     '#tbtn-cluster needs a one-button floor');
 
   // 4. The alternate door is a real one: labelled buttons, not a bare segmented strip. This is what

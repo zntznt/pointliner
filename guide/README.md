@@ -103,7 +103,7 @@ The rest of this page is the friendly introduction to how pills behave.
 4. **The `/` menu** for point-level things, e.g. **`/check`** (add a pass/fail constraint) and
    **`/due`** (schedule dates).
 
-> **The `?` button (bottom-right) opens the Concept guide**, landing on its keyboard shortcuts;
+> **The `?` button (top right, last in the toolbar) opens the Concept guide**, landing on its keyboard shortcuts;
 > every feature is explained with examples in the topics beside them. The same window opens with
 > `Ctrl/Cmd+Shift+/` and from the File menu as **Help & guide**. This guide is the *learn-it*; the
 > Concept guide is the *look-it-up*.

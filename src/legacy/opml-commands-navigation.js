@@ -810,8 +810,7 @@ let _hintTimer = null;
 let _errorHoldUntil = 0;  // epoch ms until which the shared toast element belongs to an error
 let _pendingHint = null;  // the LAST hint deferred during an error dwell; replays after it
 // UXP-116: lift the toast above any open bottom-docked panel (footnotes/backlinks/variables)
-// so it never stacks over their content — the same collision syncHelpBtnBottom solves for the
-// help toggle, extended to count #var-panel too. Stays bottom-center (not top) so the toast's
+// so it never stacks over their content. Stays bottom-center (not top) so the toast's
 // location never becomes context-dependent (P1). Returns a CSS length for `bottom`.
 // How many pixels at the bottom of the viewport are already spoken for: the docked panels plus
 // whichever touch bar is up. 0 on desktop with nothing open, so a caller that subtracts it is
@@ -821,7 +820,9 @@ let _pendingHint = null;  // the LAST hint deferred during an error dwell; repla
 // are in the sum, or a toast sits UNDER the edit bar (#659).
 function bottomStackHeight() {
   const on = id => { const el = document.getElementById(id); return el?.classList.contains('on') ? el.offsetHeight : 0; };
-  return on('fn-panel') + on('bl-panel') + on('var-panel') + quickBarHeight() + on('edit-bar');   // 0 when none open (#566: the bar is part of the stack)
+  const docked = on('fn-panel') + on('bl-panel') + on('var-panel') + quickBarHeight() + on('edit-bar');   // 0 when none open (#566: the bar is part of the stack)
+  const sel = document.getElementById('node-sel-bar');   // floats above the dock, so it counts from its own top
+  return sel?.classList.contains('on') ? Math.max(docked, innerHeight - sel.getBoundingClientRect().top) : docked;
 }
 // The y a popup must not cross: the viewport bottom, less the 8px margin, less whatever the docked
 // panels and touch bars already own. Every popup positioner asks this ONE question (UXP-236), so no

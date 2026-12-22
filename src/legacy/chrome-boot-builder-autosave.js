@@ -101,7 +101,7 @@ function relTimeShort(savedAt, now) {
 // safe and the chip reassures with where and when it last saved.
 function saveStatusLabel(st) {
   if (st.hidden) return { kind: 'hidden', text: '' };
-  if (st.noStore) return { kind: 'memory', text: 'Not saved to a file · save one' };
+  if (st.noStore) return { kind: 'memory', text: 'Not saved to a file' };
   if (st.unsavedToDisk) return { kind: 'unsaved', text: 'Unsaved changes' };
   if (st.pending) return { kind: 'saving', text: 'Saving…' };
   if (st.folder) return { kind: 'saved', text: 'Saved to folder' };
@@ -505,16 +505,16 @@ document.getElementById('fm-tier-ind')?.addEventListener('keydown', e => {
 // and applied by toggling .tb-user-hidden (which wins over each button's own display logic); an
 // un-hidden button falls back to its own gate (e.g. Chronicle stays governed by the calendar gate).
 const TOOLBAR_FEATURES = [
-  { id: 'btn-builder',    name: 'All commands' },
-  { id: 'btn-capture',    name: 'Capture' },
-  { id: 'btn-journal',    name: 'Journal' },
-  { id: 'btn-chronicle',  name: 'Chronicle' },
-  { id: 'btn-rolllog-tb', name: 'Log random results' },
-  { id: 'btn-agenda',     name: 'Agenda' },
-  { id: 'btn-graph',      name: 'Link graph' },
-  { id: 'btn-timeline',   name: 'Timeline' },
-  { id: 'btn-done',       name: 'Done points' },
-  { id: 'btn-notes',      name: 'Notes' },
+  { id: 'btn-builder',    name: 'All commands', kind: 'write' },
+  { id: 'btn-capture',    name: 'Capture', kind: 'write' },
+  { id: 'btn-journal',    name: 'Journal', kind: 'write' },
+  { id: 'btn-chronicle',  name: 'Chronicle', kind: 'write' },
+  { id: 'btn-rolllog-tb', name: 'Log random results', kind: 'write' },
+  { id: 'btn-agenda',     name: 'Agenda', kind: 'look' },
+  { id: 'btn-graph',      name: 'Link graph', kind: 'look' },
+  { id: 'btn-timeline',   name: 'Timeline', kind: 'look' },
+  { id: 'btn-done',       name: 'Done points', kind: 'show' },
+  { id: 'btn-notes',      name: 'Notes', kind: 'show' },
 ];
 const TOOLBAR_PREF_KEY = 'pl-hidden-toolbar';
 const TOOLBAR_ORDER_KEY = 'pl-toolbar-order';
@@ -541,10 +541,13 @@ function saveToolbarOrder() {
 }
 function applyToolbarPrefs() {
   const cluster = document.getElementById('tbtn-cluster');
+  let kind = null;   // the last visible button's: a change of kind gets the wider gap, in any order the user picked
   TOOLBAR_FEATURES.forEach(f => {
     const btn = document.getElementById(f.id);
     if (btn) {
       btn.classList.toggle('tb-user-hidden', hiddenToolbar.has(f.id));
+      btn.classList.toggle('tb-group', !!kind && kind !== f.kind);
+      if (!hiddenToolbar.has(f.id)) kind = f.kind;
       if (cluster) cluster.appendChild(btn);  // reorder buttons to match TOOLBAR_FEATURES order
     }
   });
@@ -987,11 +990,7 @@ syncZoomCleanupRow();
 document.getElementById('btn-zoomcleanup')?.addEventListener('click', () => setZoomCleanup(!zoomCleanup));
 document.getElementById('btn-done').addEventListener('click', () => {
   showDone = !showDone;
-  const btn = document.getElementById('btn-done');
-  // Keep the name stable ("Done points"); aria-pressed + .active carry the shown/hidden state
-  // so AT reads "Done points, pressed", not a name that fights its state. (UXP-153)
-  btn.setAttribute('aria-pressed', String(showDone));
-  btn.classList.toggle('active', showDone);
+  syncShowBtn('btn-done', 'Done points', showDone);
   // Persist the explicit choice (rides the autosave payload, like the sibling Notes toggle). With
   // the show-done default flipped ON (#827), a user who hides done must keep that across reloads
   // even in a session with no edits; without this, only the next content edit would save it.
@@ -1015,12 +1014,14 @@ function syncDoneBadge() {
     ? `Done points: ${n} hidden. Activate to show them.`
     : 'Done points');
 }
-function syncNotesBtn() {
-  const btn = document.getElementById('btn-notes');
-  // Stable name ("Notes"); aria-pressed alone signals shown/hidden, matching the sibling toggles. (UXP-153)
-  btn.setAttribute('aria-pressed', String(showNotes));
-  btn.classList.toggle('active', showNotes);
+// aria-pressed says shown or hidden; the tint appears only while the button hides something.
+function syncShowBtn(id, noun, shown) {
+  const btn = document.getElementById(id);
+  btn.setAttribute('aria-pressed', String(shown));
+  btn.classList.toggle('active', !shown);
+  btn.title = shown ? `${noun} are shown. Click to hide them.` : `${noun} are hidden. Click to show them.`;
 }
+function syncNotesBtn() { syncShowBtn('btn-notes', 'Notes', showNotes); }
 document.getElementById('btn-notes').addEventListener('click', () => {
   showNotes = !showNotes;
   syncNotesBtn();
@@ -1104,9 +1105,10 @@ function showTbtnTooltip(btn) {
     if (isGuided() && TB_GUIDE_MAP[btn.id]) html += ' <span class="tt-hint">(right-click for guide)</span>';
     tbtnTooltip.innerHTML = html;
     const r = btn.getBoundingClientRect();
-    tbtnTooltip.style.left = Math.max(4, r.left) + 'px';
-    tbtnTooltip.style.top = (r.bottom + 4) + 'px';
     tbtnTooltip.classList.add('on');
+    tbtnTooltip.style.left = '0px';   // measure at full width, then keep it on screen
+    tbtnTooltip.style.left = Math.max(8, Math.min(r.left, innerWidth - tbtnTooltip.offsetWidth - 8)) + 'px';
+    tbtnTooltip.style.top = (r.bottom + 4) + 'px';
   };
   if (isGuided()) { show(); }
   else { _ttpTimer = setTimeout(show, 500); }
@@ -2394,9 +2396,6 @@ function shortcutsSectionText(sec) {
 // home entry. It is a toggle (press again to close); the guide handles click-away/Escape.
 const scToggle = document.getElementById('sc-toggle');
 scToggle.addEventListener('click', e => { e.stopPropagation(); toggleGuide('shortcuts'); });
-scToggle.addEventListener('keydown', e => {
-  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); toggleGuide('shortcuts'); }
-});
 // Mark every occurrence of `q` (already lowercased) in the guide entry's text, like document
 // search's highlightContent: walk text nodes and split each into text + <mark> + rest, so it
 // operates on textContent (never innerHTML) and can't inject. Marks all hits (a guide entry is
@@ -4740,7 +4739,6 @@ function showReconnectBanner() {
   storageWarnMsg.textContent = 'Reconnect “' + (pendingDir.name || 'your folder') + '” to keep auto-saving to it. It was not moved, the browser just needs permission again.';
   storageWarn.classList.add('soft');
   storageWarn.classList.add('on');
-  storageWarn.style.top = (document.getElementById('toolbar').offsetHeight + 8) + 'px';
 }
 
 // UXP-127: a single file was open in a previous session and its handle is stored, but the browser
@@ -4755,14 +4753,13 @@ function showReopenFileBanner(name) {
   storageWarnMsg.textContent = 'Reopen “' + displayName(name) + '” to save back to it. It was not moved, the browser just needs permission again.';
   storageWarn.classList.add('soft');
   storageWarn.classList.add('on');
-  storageWarn.style.top = (document.getElementById('toolbar').offsetHeight + 8) + 'px';
 }
 // UXP-126: the first-run Examples banner. Reuses the soft #storage-warn surface with a "Start a
 // blank outline" button; dismissing keeps the examples visible to read.
 function showExamplesBanner() {
   _warnAction = 'startblank';
   storageWarnBtn.textContent = 'Start a blank document';   // V-1: "document", not "outline" (UXP-185)
-  storageWarnMsg.textContent = `These are live examples to explore. ${IS_TOUCH ? 'Tap' : 'Click'} any pill, or start your own document.`;
+  storageWarnMsg.textContent = `Live examples: ${IS_TOUCH ? 'tap' : 'click'} any pill, or start your own document.`;
   // the invite variant, not the warn caution lane (issue #404): a greeting is not a warning,
   // and it announces politely (role=status), not assertively (role=alert)
   storageWarn.classList.remove('soft');
@@ -4770,7 +4767,6 @@ function showExamplesBanner() {
   storageWarn.setAttribute('role', 'status');
   storageWarnExamples.style.display = '';   // #565: the second door, examples-banner only
   storageWarn.classList.add('on');
-  storageWarn.style.top = (document.getElementById('toolbar').offsetHeight + 8) + 'px';
 }
 function hideExamplesBanner() {
   if (_warnAction === 'startblank') hideStorageWarn();
@@ -4800,7 +4796,6 @@ function showBlankInviteBanner() {
   storageWarn.setAttribute('role', 'status');
   storageWarnExamples.style.display = 'none';   // one door now: the primary button is the gallery
   storageWarn.classList.add('on');
-  storageWarn.style.top = (document.getElementById('toolbar').offsetHeight + 8) + 'px';
 }
 function hideBlankInviteBanner() {
   if (_warnAction === 'blankexamples') hideStorageWarn();
@@ -4844,7 +4839,6 @@ function showSnapshotBanner() {
   storageWarnMsg.textContent = "You're editing a shared snapshot. Reloading this page loses your changes. Export a copy to keep them.";
   storageWarn.classList.add('soft');
   storageWarn.classList.add('on');
-  storageWarn.style.top = (document.getElementById('toolbar').offsetHeight + 8) + 'px';
 }
 
 function showStorageWarn(kind, msg) {
@@ -4855,7 +4849,6 @@ function showStorageWarn(kind, msg) {
   storageWarnMsg.textContent = msg;
   storageWarn.classList.toggle('soft', kind === 'soft');
   storageWarn.classList.add('on');
-  storageWarn.style.top = (document.getElementById('toolbar').offsetHeight + 8) + 'px';
 }
 function hideStorageWarn() {
   storageWarnExamples.style.display = 'none';   // #565: never outlives the examples banner
@@ -4878,7 +4871,6 @@ function showWorkspaceWarn(msg) {
   storageWarnMsg.textContent = msg;
   storageWarn.classList.remove('soft');
   storageWarn.classList.add('on');
-  storageWarn.style.top = (document.getElementById('toolbar').offsetHeight + 8) + 'px';
 }
 
 function scheduleAutosave() {
@@ -5303,9 +5295,7 @@ function applyAutosaveData(data) {
   }
   if (typeof data.showDone === 'boolean') {
     showDone = data.showDone;
-    const btn = document.getElementById('btn-done');
-    btn.classList.toggle('active', showDone);
-    btn.setAttribute('aria-pressed', String(showDone));   // UXP-153: stable name; aria-pressed carries state
+    syncShowBtn('btn-done', 'Done points', showDone);
   }
   if (typeof data.showNotes === 'boolean') { showNotes = data.showNotes; syncNotesBtn(); }
   syncRollLogLabel();   // the third per-document toggle, synced here like its two siblings above (#1405)

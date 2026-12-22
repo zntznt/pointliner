@@ -70,7 +70,8 @@ html{scrollbar-width:thin;scrollbar-color:var(--cb) transparent}
 .logo:hover{opacity:.75}
 /* #827 item 1: the "File ▾" cue beside the wordmark — the visible name for the menu the
    welcome copy points at. The .mt-view-btn text-button recipe (.78em/600/muted, --r-sm). */
-.logo-file-cue{font-size:.78em;font-weight:600;color:var(--muted);border:1px solid var(--bdr);border-radius:var(--r-sm);padding:2px 7px;line-height:1;white-space:nowrap}
+.logo-file-cue{font-size:var(--fs-md);font-weight:500;color:var(--muted);border-radius:var(--r-sm);padding:0 6px;line-height:28px;white-space:nowrap}
+.logo:hover .logo-file-cue{background:color-mix(in srgb,var(--fg) 6%,transparent);color:var(--fg)}
 
 .spacer{flex:1}
 .dirty-dot{width:6px;height:6px;border-radius:50%;background:var(--acc);display:none;flex-shrink:0}
@@ -91,25 +92,25 @@ html{scrollbar-width:thin;scrollbar-color:var(--cb) transparent}
    strip the ONLY item that yields, so #search-wrap keeps space it had GROWN into and the strip pays
    for all of it (283px -> 189 at 950, 161 -> 60 at 820); and a small shrink factor on the chip
    still nibbled 1-3px off it at those same widths, which is enough to show an ellipsis. */
-.save-status{display:inline-flex;align-items:center;gap:5px;flex-shrink:0;min-width:0;white-space:nowrap;font-size:11.5px;color:var(--muted);padding:3px 8px;border:1px solid transparent;background:transparent}
+.save-status{display:inline-flex;align-items:center;gap:5px;flex-shrink:0;min-width:0;white-space:nowrap;font-size:var(--fs-sm);color:var(--muted);padding:0 6px;height:28px;border:0;background:transparent}
+@media(min-width:761px){.save-status:not([data-kind="memory"]){width:138px}}   /* fixed: its text changes with every autosave and pushed the search field about */
 .save-status .ss-text{overflow:hidden;text-overflow:ellipsis;min-width:0}
-.save-status:hover{background:var(--bdr)}
-.save-status .ss-ic{font-size:var(--fs-xs);line-height:1;flex-shrink:0}   /* the glyph never shrinks: it is the state */
+.save-status:hover{background:color-mix(in srgb,var(--fg) 6%,transparent)}
+.save-status .ss-ic{font-size:var(--fs-xs);line-height:1;flex-shrink:0;width:14px;text-align:center}   /* the glyph never shrinks: it is the state */
 .save-status[data-kind="saved"] .ss-ic{color:var(--ok)}
 .save-status[data-kind="saving"]{color:var(--muted)}
-.save-status[data-kind="unsaved"] .ss-ic,.save-status[data-kind="memory"] .ss-ic{color:var(--acc)}
-.save-status[data-kind="memory"]{color:var(--acc)}
+.save-status[data-kind="unsaved"] .ss-ic{color:var(--acc)}
+.save-status[data-kind="memory"],.save-status[data-kind="memory"] .ss-ic{color:var(--warn)}
 @media (max-width:560px){.save-status .ss-text{display:none}}   /* on a phone the check alone carries it; tap for the story */
 button{cursor:pointer;border:1px solid transparent;background:transparent;color:var(--fg);font-family:inherit;font-size:12.5px;padding:4px 10px;border-radius:var(--r-sm);transition:background .1s;white-space:nowrap;flex-shrink:0}
 button:hover{background:var(--bdr)}
 button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
-#btn-done,#btn-notes,#btn-capture,#btn-journal,#btn-agenda{height:28px;min-width:30px}
-/* Toolbar toggles (V5, separator retired 2026-07-02): every button on this side is a
-   toggle now (capture and journal became strips), so the old actions-vs-toggles
-   separator lost its rationale; the faint resting border alone marks "toggleable".
-   ON keeps the accent fill from button.active. Kept subtle so the toolbar stays calm. */
-.tbtn-toggle{border-color:var(--bdr)}
-.tbtn-toggle:hover{border-color:var(--muted)}
+/* One square, borderless at rest: nine boxed buttons read as nine loud things. The tint means open,
+   recording or hiding something, never a default (Done and Notes wear it only while they hide). */
+.tbtn-toggle{display:inline-flex;align-items:center;justify-content:center;width:30px;height:28px;padding:0;border:0;color:var(--muted)}
+.tbtn-toggle:hover{background:color-mix(in srgb,var(--fg) 6%,transparent);color:var(--fg)}
+.tb-group{margin-left:10px}   /* + the 2px gap = 12 between kinds */
+@media(max-width:1060px){#toolbar-row{gap:4px}.tb-group{margin-left:4px}#level-ctl{margin-right:4px}#level-ctl .lvl-btn{min-width:22px;padding-inline:4px}}   /* everything still fits at 1000 */
 /* The toolbar's icon toggles live in one horizontally-scrollable cluster so a narrow screen
    (or an 8th button when the Chronicle is bound) scrolls the row instead of clipping the last
    button off the right edge. min-width:0 lets it shrink below its content width in the flex row,
@@ -127,7 +128,7 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
    degradation (UXP-258), truncating the save message is the fallback. A large shrink factor makes
    the strip absorb effectively all of it until the floor below. The floor is one button, so the
    strip can never collapse to nothing and leave the row with no visible icons at all (P2). */
-#tbtn-cluster{gap:7px;padding:5px 5px 0 0;margin:-5px -5px 0 0;min-width:44px}
+#tbtn-cluster{gap:2px;padding:5px 5px 0 0;margin:-5px -5px 0 0;min-width:44px}
 #eb-tools{gap:3px}
 #qb-tools{gap:4px}
 /* ── .scroll-strip: the one way a fixed bar yields (UXP-258, UXP-259) ────────────────────────
@@ -162,10 +163,11 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 .note-ind:hover{color:var(--fg)}
 .note-ind:focus-visible{outline:2px solid var(--acc);outline-offset:1px;border-radius:var(--r-xs)}
 /* outline level control (segmented) */
-#level-ctl{display:flex;border:1px solid var(--bdr);background:var(--cbg);border-radius:var(--r-sm);overflow:hidden;flex-shrink:0;padding:2px;gap:1px;height:28px;align-items:stretch}
+#level-ctl{display:flex;flex-shrink:0;margin-right:10px;height:28px;align-items:stretch}
 /* shared segmented-control button skin — toolbar #level-ctl and the file-menu #fm-levels mirror */
-#level-ctl .lvl-btn,#fm-levels .lvl-btn{border:none;border-radius:var(--r-xs);padding:2px 8px;font-size:var(--fs-sm);min-width:26px;color:var(--muted);background:transparent;cursor:pointer}
-#level-ctl .lvl-btn:hover,#fm-levels .lvl-btn:hover{background:var(--hbg);color:var(--fg)}
+#sc-toggle{font-size:var(--fs-lg);font-weight:600}
+#level-ctl .lvl-btn,#fm-levels .lvl-btn{border:none;border-radius:var(--r-sm);padding:2px 8px;font-size:var(--fs-sm);min-width:26px;color:var(--muted);background:transparent;cursor:pointer}
+#level-ctl .lvl-btn:hover,#fm-levels .lvl-btn:hover{background:color-mix(in srgb,var(--fg) 6%,transparent);color:var(--fg)}
 #level-ctl #lvl-all{font-size:var(--fs-sm)}
 /* search — absolutely centered, pointer-events guard keeps it from blocking toolbar sides */
 #search-wrap{position:absolute;left:50%;transform:translateX(-50%);pointer-events:none}
@@ -264,7 +266,7 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 .acc-swatch:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .acc-swatch:hover{transform:scale(1.22)}
 .acc-swatch.on{outline:2px solid var(--fg);outline-offset:2px}
-#search-box{width:clamp(150px,40vw,220px);height:28px;padding:5px 44px 5px 30px;border:1px solid var(--bdr-ui);border-radius:var(--r-md);background:transparent;color:var(--fg);font:inherit;font-size:var(--fs-md);outline:none;transition:width .16s cubic-bezier(.2,.8,.3,1),border-color .15s,box-shadow .15s}
+#search-box{width:clamp(150px,40vw,220px);height:28px;padding:5px 44px 5px 30px;border:1px solid var(--bdr-ui);border-radius:var(--r-md);background:var(--bg);color:var(--fg);font:inherit;font-size:var(--fs-md);outline:none;transition:width .16s cubic-bezier(.2,.8,.3,1),border-color .15s,box-shadow .15s}
 #search-box:focus{border-color:var(--acc);background:var(--hbg);box-shadow:0 0 0 2px var(--ring)}
 /* Wide screens (above the reflow at 950px, where search is centered/absolute rather than a
    full-width flex item): on focus the field grows to the width of the help popup below it
@@ -272,7 +274,7 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
    grows symmetrically; z-index lifts it over the icons). Capped to the viewport. Kept in
    lockstep with the 950px reflow gate so the two layouts never overlap. */
 @media(min-width:951px){
-  #search-box:focus{width:min(592px,calc(100vw - 32px))}
+  #search-box:focus{width:min(672px,calc(100vw - 32px))}
   #search-wrap:focus-within{z-index:70}
 }
 #search-box:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
@@ -293,11 +295,11 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
    clicked) onto the inert .sh-row teaching rows, so those still never steal focus from the search box.
    The toolbar is a fixed 44px row, so a fixed top aligns the panel just under it like the old absolute one. */
 #search-hint{display:none;position:fixed;top:calc(44px + env(safe-area-inset-top) + 6px);left:50%;transform:translateX(-50%);
-  /* Match the width the focused search box extends to (min(592px, 100vw-32px)), so the panel is
+  /* Match the width the focused search box extends to (min(672px, 100vw-32px)), so the panel is
      as wide as the search bar rather than shrinking to its content (~300px, which read as a
      too-narrow column under a wide field). The rows wrap to fill it. Capped to the viewport so it
      never overflows; the ≤950px block below overrides this with a viewport-anchored sizing. */
-  width:min(592px,calc(100vw - 16px));max-width:calc(100vw - 16px);max-height:calc(100vh - 60px);overflow-y:auto;
+  width:min(672px,calc(100vw - 16px));max-width:calc(100vw - 16px);max-height:calc(100vh - 60px);overflow-y:auto;
   overscroll-behavior:contain;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-md);
   padding:8px 12px;box-shadow:var(--sh-2);z-index:60;font-size:var(--fs-xs);color:var(--muted)}
 /* The panel opens on focus, but only with content to show, never an empty rectangle (item 3):
@@ -320,8 +322,13 @@ body.v-lean #search-wrap:focus-within #search-hint:has(#sh-saved:not([hidden]),#
 /* #586: fail OPEN — name the tiers that hide the rows (Standard, Lean) rather than "not guided".
    A classless body (a fresh boot before syncVerbosityClass runs) then shows the guided-tier aid,
    the safe default, instead of silently hiding all 25 rows and floating an empty nub. */
-body.v-standard #search-hint .sh-row, body.v-lean #search-hint .sh-row{display:none}
-.sh-row{display:flex;align-items:center;gap:6px;padding:2px 0;white-space:normal;flex-wrap:wrap;pointer-events:none}/* #587: inert teaching rows never steal the click/focus from the search box (the panel itself is now interactive so it can scroll); the saved-chip + workspace islands re-enable pointer-events */
+body.v-standard #search-hint :is(.sh-row,.sh-group), body.v-lean #search-hint :is(.sh-row,.sh-group){display:none}
+.sh-row{display:grid;grid-template-columns:232px 1fr;gap:4px 12px;align-items:baseline;padding:2px 0;white-space:normal;pointer-events:none}
+.sh-keys{display:flex;flex-wrap:wrap;gap:4px}
+.sh-group{font-size:var(--fs-label);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:10px 0 4px}.sh-group:first-of-type{padding-top:0}
+#search-wrap:has(#search-box:not(:placeholder-shown)) :is(.sh-row,.sh-group){display:none}   /* once you type, the results matter more than the lesson */
+#search-wrap:has(#search-box:not(:placeholder-shown)):not(:has(#sh-saved:not([hidden]),#sh-workspace:not([hidden]),#sh-invalid:not([hidden]))) #search-hint{display:none !important}
+@media(max-width:600px){.sh-row{grid-template-columns:1fr}}/* #587: inert teaching rows never steal the click/focus from the search box (the panel itself is now interactive so it can scroll); the saved-chip + workspace islands re-enable pointer-events */
 .sh-row kbd{font-size:var(--fs-xs);color:var(--fg);font-family:var(--mono);background:var(--hbg);border:1px solid var(--bdr);border-bottom-width:2px;border-radius:4px;padding:1px 5px;line-height:1.5}/* UXP-118: padding/line-height now match the canonical keycap (.cmd-key,#search-key,.guide-sc kbd); layout props stay omitted since .sh-row is its own flex context, not the auto-margin cmd row */
 .sh-row code{font-family:var(--mono);font-size:var(--fs-xs)}/* #414: the info-text floor (UXP-78 raised the sibling kbd chips; the code examples lagged) */
 /* item 3: in Guided the example chips are clickable — click (or Enter/Space) to add the token to the
@@ -371,7 +378,7 @@ body:not(.v-standard):not(.v-lean) #search-hint .sh-row kbd:not([data-doc]){poin
 #search-save:hover,#search-save[aria-pressed="true"]{color:var(--acc)}
 #search-save:focus-visible{outline:2px solid var(--acc);outline-offset:1px;border-radius:var(--r-xs)}
 #search-wrap:has(#search-clear.on) #search-box{padding-right:60px}
-/* The base rule above centers the hint at the box's focus width (min(592px, viewport)). That is
+/* The base rule above centers the hint at the box's focus width (min(672px, viewport)). That is
    correct from 561px up: the focused box centers there too (its 561-950px focus rule and the
    >=951px desktop rule both center it), so box + hint share a center and the same width. Only the
    PHONE (<=560px) differs: the box collapses to a magnifier that expands to a full-width overlay on
@@ -414,7 +421,7 @@ body:not(.v-standard):not(.v-lean) #search-hint .sh-row kbd:not([data-doc]){poin
 #search-clear.on{display:block}
 /* breadcrumb */
 /* document tabs strip — mirrors the breadcrumb-row chrome (border-top + --hbg) */
-#doc-tabs{display:none;align-items:center;gap:4px;padding:4px 12px;border-top:1px solid var(--bdr);background:var(--hbg);overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--bdr) transparent}
+#doc-tabs{display:none;align-items:center;gap:4px;padding:4px var(--edge);border-top:1px solid var(--bdr);background:var(--hbg);overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--bdr) transparent}
 .doc-tab{display:inline-flex;align-items:center;gap:6px;height:22px;box-sizing:border-box;padding:0 6px 0 10px;border:1px solid var(--bdr-ui);border-radius:var(--r-sm);background:transparent;color:var(--muted);font-size:var(--fs-xs);font-weight:600;cursor:pointer;white-space:nowrap;flex:0 0 auto}/* #397: --bdr-ui (a functional boundary) + 600, the full strip chip grammar *//* 22px = the docked-strip control height (design-language §4: every control in a strip row shares one 22px height) */
 .doc-tab:hover{background:color-mix(in srgb,var(--acc) 10%,transparent);color:var(--fg)}
 .doc-tab.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
@@ -430,7 +437,7 @@ body:not(.v-standard):not(.v-lean) #search-hint .sh-row kbd:not([data-doc]){poin
 .doc-tab-add{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;box-sizing:border-box;border:1px solid var(--bdr-ui);border-radius:var(--r-sm);background:transparent;color:var(--muted);cursor:pointer;flex:0 0 auto;font-size:var(--fs-xs);font-weight:600;line-height:1}/* #397: the + glyph at 11px like .cap-add *//* 22px square to match the strip control height */
 .doc-tab-add:hover{background:color-mix(in srgb,var(--acc) 10%,transparent);color:var(--fg)}
 .doc-tab-add:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
-#breadcrumb-row{display:none;padding:5px 16px;border-top:1px solid var(--bdr);font-size:var(--fs-sm);flex-wrap:wrap;align-items:center;gap:4px;background:var(--hbg)}
+#breadcrumb-row{display:none;padding:2px var(--col-x) 4px;font-size:var(--fs-sm);flex-wrap:wrap;align-items:center;gap:4px;background:var(--hbg)}
 #breadcrumb-row.visible{display:flex}
 .crumb{color:var(--muted);cursor:pointer;border-radius:var(--r-xs);padding:1px 4px;white-space:nowrap;max-width:160px;overflow:hidden;text-overflow:ellipsis}
 .crumb:hover{color:var(--acc)}
@@ -439,6 +446,10 @@ body:not(.v-standard):not(.v-lean) #search-hint .sh-row kbd:not([data-doc]){poin
 
 /* outline */
 #outline{max-width:720px;margin:0 auto;padding:28px 24px 120px;transition:padding-bottom .22s cubic-bezier(.4,0,.2,1)}
+/* Chrome has two left edges (visual-spec §5): the window's, and the text column's for anything you
+   read or write in line with the page. The second must match #outline's own box. */
+body{--edge:14px;--col-x:max(var(--edge),calc(50% - 336px))}
+body.full-width,body.base-zoom{--col-x:max(var(--edge),24px)}
 body.full-width #outline{max-width:none}
 /* zoomed INTO a base: the base table is full-width regardless of the narrow/full toggle;
    child nodes below the base follow the fullWidth setting (constrained by #vlist). */
@@ -1046,7 +1057,7 @@ body.mt-resizing,body.mt-resizing *{user-select:none}
 #brace-preview.on{display:block}
 .bp-label{font-weight:500;color:var(--acc)}
 /* toolbar button tooltip — tier-gated: immediate (Guided), delayed (Standard), absent (Lean) */
-#tbtn-tooltip{position:fixed;display:none;z-index:710;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-md);box-shadow:var(--sh-1);padding:3px 8px;font-size:var(--fs-sm);color:var(--muted);white-space:nowrap;pointer-events:none;transition:opacity .08s}
+#tbtn-tooltip{max-width:260px;position:fixed;display:none;z-index:710;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-md);box-shadow:var(--sh-1);padding:3px 8px;font-size:var(--fs-sm);color:var(--muted);pointer-events:none;transition:opacity .08s}
 #tbtn-tooltip.on{display:block}
 #tbtn-tooltip .tt-hint{font-weight:500;color:var(--acc)}
 /* math expression pill */
@@ -1752,7 +1763,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .tp-count{flex:0 0 auto;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;padding:0 2px 0 6px}
 .rf-empty{font-size:var(--fs-md);color:var(--muted);padding:10px 2px}
 /* ── capture strip (toolbar dock, like the agenda — not a modal) ── */
-#capture-strip,#journal-strip,#chronicle-strip{display:none;flex-direction:column;gap:4px;padding:4px 12px 5px;border-top:1px solid var(--bdr);background:var(--hbg)}
+#capture-strip,#journal-strip,#chronicle-strip{display:none;flex-direction:column;gap:4px;padding:6px var(--col-x);border-top:1px solid var(--bdr);background:var(--hbg)}
 #capture-strip.on,#journal-strip.on,#chronicle-strip.on{display:flex}
 #btn-capture.active,#btn-journal.active,#btn-chronicle.active,#btn-rolllog-tb.active{color:var(--acc)}
 /* #652 the chronicle cursor chip: ◂ / ▸ nudge the in-world day, the middle segment jumps to a date */
@@ -1768,7 +1779,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 /* the destination is a two-part control (#421 remap): the NAME opens the manager (the safe,
    frequent action on the big zone) + a trailing ↗ jump segment that zooms to the inbox point.
    The .cap-dest-btn div keeps the bordered box; the children are bare buttons that share the height. */
-.cap-dest-btn{flex:0 0 auto;max-width:230px;height:22px;display:inline-flex;align-items:stretch;font:inherit;font-size:var(--fs-xs);font-weight:600;line-height:1.4;color:var(--muted);background:transparent;border:1px solid var(--bdr-ui);border-radius:var(--r-sm);min-width:94px;overflow:hidden} /* min-width matches the journal date chip so the stacked chip column aligns */
+.cap-dest-btn{flex:0 0 auto;max-width:230px;height:22px;display:inline-flex;align-items:stretch;font:inherit;font-size:var(--fs-xs);font-weight:600;line-height:1.4;color:var(--muted);background:transparent;border:1px solid var(--bdr-ui);border-radius:var(--r-sm);overflow:hidden}
 .cap-dest-btn:hover{border-color:var(--muted)}
 .cap-dest-btn.open{border-color:color-mix(in srgb,var(--acc) 35%,transparent);background:color-mix(in srgb,var(--acc) 16%,transparent)}
 .cap-dest-btn.open .cap-dest-name-btn{color:var(--acc)}/* #421: the name is the manager toggle now, so it carries the open accent */
@@ -1789,7 +1800,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 /* solid-accent primary states mirror .io-btn.primary: one hover value app-wide, and disabled resets the filter (source order after :hover) so a dead control never hover-reacts.
    Both rules re-pin background: the generic button:hover{background:var(--bdr)} wash (0,1,1) outranks the single-class .cap-go (0,1,0) and was painting --acc-fg text on a --bdr fill. */
 .cap-go:hover{background:var(--acc);filter:brightness(1.07)}
-.cap-go:disabled{background:var(--acc);opacity:.4;cursor:not-allowed;filter:none}
+.cap-go:disabled{background:transparent;border-color:var(--bdr);color:var(--muted);cursor:not-allowed;filter:none}
 .cap-go:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 /* row 2 — in-strip destination manager: chips (pick + remove) and Add */
 .cap-mgr{display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:6px 0 1px;/* chips centered in the band BELOW the hairline: 6px under it, 1px + the strip 5px bottom padding beneath */border-top:1px solid var(--bdr)} /* solid hairline: the .ag-pane secondary-bar language; dashed is the broken-pill voice */
@@ -1803,6 +1814,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 /* a chip is three segments: badge (select target) | name (zoom to point) | ✕ (remove). Only the name grows/truncates. */
 .cap-chip-badge{flex-shrink:0;display:inline-flex;align-items:center;font-size:var(--fs-xs);line-height:1.4;background:none;border:none;padding:0 4px 0 6px;cursor:pointer}  /* select this inbox as the capture target. font-size:11px (not font:inherit, which reset to the 17px body size) keeps it on the strip scale */
 .cap-chip-pick{display:inline-flex;align-items:center;font:inherit;font-size:var(--fs-xs);font-weight:600;line-height:1.4;color:var(--muted);background:none;border:none;border-left:1px solid var(--bdr-ui);padding:2px 4px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex-shrink:1}  /* the name: zoom to the inbox point; it is the one segment that truncates. flex-shrink:1 OVERRIDES the global button{flex-shrink:0} — without it the label refuses to shrink, the ellipsis never fires, and it pushes the ✕ out of the (overflow:hidden) chip. The real root cause, browser-verified. */
+.cap-chip>:first-child{border-left:0}.cap-chip>*{border-radius:0}   /* one outer radius, square dividers */
 .cap-chip-pick:hover,.cap-chip-badge:hover{color:var(--fg);background:color-mix(in srgb,var(--fg) 6%,transparent)}  /* the .close-btn neutral segment hover; also keeps the generic button:hover --bdr wash out of the .cur tint */
 /* #1827: the 22px strip chip (design-language §4) leaves its segments 20px tall, under the 24px floor on desktop.
    The overlay path (guardrail 5) lifts the HIT area 2px each way and leaves the box alone. Both clips get a margin so
@@ -1872,17 +1884,6 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .sc-keys{display:flex;gap:3px;flex-wrap:wrap;align-items:center}
 .sc-or{color:var(--muted);font-size:var(--fs-label);margin:0 1px}/* #414: no opacity fade on muted ink (DL §3); size stands under the UXP-118 connective-punctuation carve-out */
 .sc-desc{color:var(--muted);line-height:1.45;font-size:var(--fs-sm)}/* #664: the retired .sc-panel carried 12px; without it .sc-desc inherited the document's 17px inside the guide dialog. Match .guide-ex dd. */
-/* The ? help button — the single door to the guide. Kept above any open bottom panel
-   (footnotes AND backlinks, which stack) by syncHelpBtnBottom() in JS. */
-#sc-toggle{position:fixed;bottom:16px;right:16px;width:32px;height:32px;display:flex;align-items:center;justify-content:center;font-size:var(--fs-lg);font-weight:600;color:var(--muted);cursor:pointer;user-select:none;border:1px solid var(--bdr);background:var(--hbg);border-radius:50%;z-index:99;box-shadow:var(--sh-1);transition:color var(--dur-fast),border-color var(--dur-fast),background var(--dur-fast)}
-#sc-toggle:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-#sc-toggle:hover{color:var(--fg);border-color:var(--acc)}
-#sc-toggle.on{background:color-mix(in srgb,var(--acc) 16%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent);color:var(--acc)}
-/* Guided: the ? button gets the accent-whisper treatment so it registers as a
-   permanent doorway to the guide — same recipe as .fm-tier-ind. Static, no animation.
-   Standard keeps the muted circle; Lean hides it entirely. */
-body.v-guided #sc-toggle{color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent);border-color:color-mix(in srgb,var(--acc) 22%,transparent)}
-body.v-guided #sc-toggle:hover{background:color-mix(in srgb,var(--acc) 16%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
 /* #656/#661: the guide inherited #io-card's margin-top:16vh and capped its height at min(88vh,680px).
    On a short window (~808px) 16vh + 88vh overflowed and clipped the bottom; on a large screen the hard
    680px cap wasted space. The backdrop is align-items:flex-start, so an EQUAL top+bottom gap needs a 5vh
@@ -2042,14 +2043,13 @@ body.v-guided #sc-toggle:hover{background:color-mix(in srgb,var(--acc) 16%,trans
    A vertical stack: the TOP bar holds the controls (a single Week/Month/Timeline view
    switcher + Done/Running filters) beside the always-present List, and the one active
    view (if any) opens as a full-width bar below. */
-#agenda-strip{display:none;flex-direction:column;gap:0;padding:4px 12px 5px;border-top:1px solid var(--bdr);background:var(--hbg)}
+#agenda-strip{display:none;flex-direction:column;gap:0;padding:6px var(--col-x);border-top:1px solid var(--bdr);background:var(--hbg)}
 #agenda-strip.on{display:flex;flex-shrink:1;min-height:0;overflow-y:auto;scrollbar-width:thin}/* #389: the tall pane is the scrolling region when the stack would overflow the viewport */
-.ag-top{display:flex;align-items:stretch;min-width:0}
+.ag-top{display:flex;flex-direction:column;gap:6px;min-width:0}
 /* Controls column: a single view switcher (Week/Month/Timeline, one at a time) above the
    Done/Running filters. Both are rows of the same .ag-toggle chip. */
-.ag-controls{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;align-content:center;justify-content:center;padding-right:10px;border-right:1px solid var(--bdr)}
+.ag-controls{flex:0 0 auto;display:flex;flex-wrap:wrap;gap:4px 12px}   /* views, filters, order: space says which is which */
 .ag-switcher,.ag-filters{display:flex;gap:3px;align-items:center}
-.ag-grp-lbl{font-size:var(--fs-label);font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);min-width:44px;user-select:none}/* #419: kind labels (caps-eyebrow exemption) — a VIEW opens a pane, a FILTER changes the List */
 /* #1099: an unavailable scope chip reads as unavailable rather than off. Not `disabled`, because the
    chip stays activatable so it can EXPLAIN why (flashHint) instead of swallowing the press. */
 .ag-toggle.ag-off{border-style:dashed}
@@ -2057,9 +2057,8 @@ body.v-guided #sc-toggle:hover{background:color-mix(in srgb,var(--acc) 16%,trans
 .ag-scope-note{font-size:var(--fs-xs);color:var(--muted);align-self:center;margin-left:2px}
 /* a row from another document, marked so folder scope never looks like this document's list */
 .ag-doc-badge{font-size:var(--fs-label);font-weight:600;letter-spacing:.04em;color:var(--muted);border:1px solid var(--bdr);border-radius:var(--r-xs);padding:0 4px;margin-right:5px;white-space:nowrap}
-.ag-view{min-width:0}   /* switcher buttons size to their label, not the 64px filter min */
-.ag-list{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;justify-content:center;padding-left:10px}
-.ag-toggle{display:inline-flex;align-items:center;height:22px;box-sizing:border-box;font-size:var(--fs-xs);font-weight:600;color:var(--muted);background:transparent;border:1px solid var(--bdr-ui);border-radius:var(--r-sm);padding:0 8px;cursor:pointer;white-space:nowrap;line-height:1.4;min-width:64px;text-align:left}/* #397: the canon chip pins the explicit 22px it defines */
+.ag-list{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
+.ag-toggle{display:inline-flex;align-items:center;height:22px;box-sizing:border-box;font-size:var(--fs-xs);font-weight:600;color:var(--muted);background:transparent;border:1px solid var(--bdr-ui);border-radius:var(--r-sm);padding:0 8px;cursor:pointer;white-space:nowrap;line-height:1.4}/* #397: the canon chip pins the explicit 22px it defines */
 .ag-toggle:hover{color:var(--fg);border-color:var(--muted)}
 .ag-toggle.on{color:var(--acc);background:color-mix(in srgb,var(--acc) 16%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
 /* Overdue is a FOCUS filter, not an inclusion toggle — when active it wears the overdue-red
@@ -2260,16 +2259,17 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 #btn-agenda.active{color:var(--acc)}
 
 /* storage warning banner */
-#storage-warn{position:fixed;top:calc(var(--toolbar-h, 44px) + 8px);left:50%;transform:translateX(-50%);z-index:400;/* #658: track the live toolbar height, not a fixed 52px, so a grown toolbar never sits on the banner */background:color-mix(in srgb,var(--bad) 14%,var(--hbg));color:var(--bad);border:1px solid color-mix(in srgb,var(--bad) 40%,transparent);font-size:12.5px;line-height:1.45;padding:8px 10px 8px 14px;border-radius:var(--r-md);box-shadow:var(--sh-2);display:none;align-items:center;gap:10px;max-width:calc(100vw - 24px)}
+#storage-warn{position:fixed;top:calc(var(--toolbar-h, 44px) + 8px);left:50%;transform:translateX(-50%);z-index:400;/* #658: track the live toolbar height, not a fixed 52px, so a grown toolbar never sits on the banner */background:color-mix(in srgb,var(--bad) 14%,var(--hbg));color:var(--bad);border:1px solid color-mix(in srgb,var(--bad) 40%,transparent);font-size:var(--fs-sm);line-height:1.45;padding:4px 6px 4px 12px;border-radius:var(--r-md);box-shadow:var(--sh-1);display:none;align-items:center;gap:10px;width:max-content;max-width:min(672px,calc(100vw - 24px))}
 #storage-warn.on{display:flex}
 /* .invite: the FRIENDLY banner variant (the first-run examples greeting). Accent tint, not the warn
    caution lane (issue #404: one color per meaning; the amber surface is reserved for real cautions
    like reconnect/storage). Defined BEFORE .soft so that if both classes ever coexist (a caution
    banner replacing the invite without a hide in between), the later .soft rule wins the conflict. */
-#storage-warn.invite{background:color-mix(in srgb,var(--acc) 16%,var(--hbg));color:var(--acc);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
+#storage-warn.invite{background:color-mix(in srgb,var(--acc) 10%,var(--hbg));color:var(--fg);border-color:color-mix(in srgb,var(--acc) 22%,transparent)}
+#storage-warn.invite button{color:var(--acc)}
 #storage-warn.soft{background:color-mix(in srgb,var(--warn) 14%,var(--hbg));color:var(--warn);border-color:color-mix(in srgb,var(--warn) 40%,transparent)}
 #storage-warn-msg{flex:1;min-width:0}
-#storage-warn button{border:1px solid currentColor;background:transparent;color:inherit;font-size:11.5px;padding:3px 9px;border-radius:var(--r-xs);flex-shrink:0}
+#storage-warn button{height:28px;border:0;background:transparent;color:inherit;font-size:var(--fs-sm);font-weight:600;padding:0 8px;border-radius:var(--r-sm);flex-shrink:0}
 #storage-warn button:hover{background:color-mix(in srgb,currentColor 12%,transparent)}
 #storage-warn-close{opacity:.8;font-size:var(--fs-md);flex-shrink:0;user-select:none;color:inherit;font-family:inherit} /* banner ink stays inherited on the tinted warn surface */
 #storage-warn-close:hover{opacity:1}
@@ -2306,12 +2306,13 @@ body.pointer-nav .node-cursor>.node-row{outline-color:transparent}
 /* Cap to the viewport and wrap onto multiple centered rows, so the 13 controls never
    clip off the sides on a narrow screen (they were nowrap + fixed-width, overflowing
    both edges below ~840px). */
-#node-sel-bar{position:fixed;bottom:72px;left:50%;transform:translateX(-50%);z-index:600;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);padding:6px 10px;display:none;align-items:center;justify-content:center;gap:6px 4px;box-shadow:var(--sh-1);font-size:var(--fs-md);width:max-content;max-width:calc(100vw - 16px);flex-wrap:wrap}
+#node-sel-bar{position:fixed;bottom:72px;left:50%;transform:translateX(-50%);z-index:600;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);padding:6px;display:none;align-items:center;justify-content:center;gap:2px;box-shadow:var(--sh-1);font-size:var(--fs-md);width:max-content;max-width:calc(100vw - 16px);flex-wrap:wrap}
 #node-sel-bar.on{display:flex;animation:bar-up .16s ease}
 .nsb-count{color:var(--muted);font-size:var(--fs-sm);padding-right:4px}
-.nsb-sep{width:1px;height:18px;background:var(--bdr);flex-shrink:0;margin:0 1px}
-.nsb-btn{cursor:pointer;padding:3px 9px;border-radius:var(--r-sm);border:1px solid var(--bdr);background:transparent;color:var(--fg);font:inherit;font-size:var(--fs-sm);white-space:nowrap;transition:background .1s}
-.nsb-btn:hover{background:var(--bdr)}
+.nsb-sep{width:1px;height:16px;background:var(--bdr);flex-shrink:0;margin:0 4px}
+.nsb-btn{cursor:pointer;height:28px;padding:0 8px;border-radius:var(--r-sm);border:0;background:transparent;color:var(--fg);font:inherit;font-size:var(--fs-sm);white-space:nowrap;transition:background .1s}
+.nsb-btn:hover{background:color-mix(in srgb,var(--fg) 6%,transparent)}
+.nsb-btn.danger{color:var(--bad)}
 /* touch edit bar: a full-width strip of structural controls pinned to the bottom (JS
    lifts it above the on-screen keyboard via visualViewport). Shown only while editing a
    single point on touch. */
@@ -2340,7 +2341,7 @@ body.pointer-nav .node-cursor>.node-row{outline-color:transparent}
 #eb-done{font-size:var(--fs-lg);padding:0 14px;color:var(--acc);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
 .eb-sep{width:1px;height:22px;background:var(--bdr);flex-shrink:0;margin:0 2px}
 .eb-spacer{flex:1 1 auto}
-.nsb-btn.danger:hover{background:color-mix(in srgb,var(--bad) 10%,transparent);border-color:var(--bad);color:var(--bad)}
+.nsb-btn.danger:hover{background:color-mix(in srgb,var(--bad) 10%,transparent)}
 
 /* ============================ mobile & touch ============================ */
 html{-webkit-text-size-adjust:100%}
@@ -2353,7 +2354,6 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
 #edit-bar{padding-left:calc(8px + env(safe-area-inset-left));padding-right:calc(8px + env(safe-area-inset-right))}
 #quick-bar{padding-left:calc(10px + env(safe-area-inset-left));padding-right:calc(10px + env(safe-area-inset-right))}
 #fn-panel{padding-bottom:env(safe-area-inset-bottom)}
-#sc-toggle{bottom:calc(16px + env(safe-area-inset-bottom))}
 #node-sel-bar{bottom:calc(72px + env(safe-area-inset-bottom))}
 
 /* ── narrow screens: reflow toolbar so search can't overlap the level control ── */
@@ -2379,7 +2379,7 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
   /* Same 220px the wide layout uses, centred between the two groups with auto margins, so crossing
      1280px changes only where the field sits by a few pixels and never its size — an in-flow field
      that grew to 324px here would snap back to 220px at the breakpoint, which reads as a glitch. */
-  #search-wrap{position:relative;left:auto;transform:none;flex:0 1 220px;min-width:min(190px,calc(100vw - 130px));margin:0 auto}
+  #search-wrap{position:relative;left:auto;transform:none;flex:0 1 220px;flex-shrink:200;min-width:min(190px,calc(100vw - 130px));margin:0 auto}
   #search-box{width:100%}
 }
 
@@ -2402,10 +2402,10 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
 @media(min-width:561px) and (max-width:950px){
   /* On focus, lift the field out of flow and CENTER it (matching the >=951px desktop behavior)
      rather than pinning it to the left edge, which left a lopsided ~200px gap on the right at the
-     wide end of this range. The box + hint are both min(592px, viewport), so centering keeps them
+     wide end of this range. The box + hint are both min(672px, viewport), so centering keeps them
      aligned and on-screen. */
   #search-wrap:focus-within{position:absolute;left:50%;right:auto;transform:translateX(-50%);width:auto;z-index:70}
-  #search-wrap:focus-within #search-box{width:min(592px,calc(100vw - 16px))}
+  #search-wrap:focus-within #search-box{width:min(672px,calc(100vw - 16px))}
 }
 @media(max-width:560px){
   /* capture strip on narrow screens: give the input the full width by wrapping the dest chip
@@ -2516,11 +2516,8 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
      rows only ~250px, so dated chips overflow into a hidden horizontal scroll. Stack the
      controls ABOVE the rows so the chips get the full width; the divider becomes a bottom
      border, and the controls sit in a wrapping row instead of eating side space. */
-  .ag-top{flex-direction:column;align-items:stretch}
-  .ag-controls{flex-direction:row;flex-wrap:wrap;gap:4px 8px;justify-content:start;padding-right:0;padding-bottom:6px;margin-bottom:6px;border-right:0;border-bottom:1px solid var(--bdr)}
   /* on phones the 7-day week columns get too thin — let them scroll at a readable min width */
   .agw-col{min-width:118px}
-  .ag-list{padding-left:0}
 }
 
 /* UXP-257/258: the wrapped-row indent this used to correct is gone with the wrap itself — the row
@@ -2678,7 +2675,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
   /* Keep a ~44px TAP target (min-width, and the 44px row gives vertical slop) but cap the
      visible box at 38px so a toggle's fill/border sits INSIDE the toolbar with breathing
      room instead of bleeding into the toolbar's bottom border. */
-  #btn-done,#btn-notes,#btn-capture,#btn-journal,#btn-agenda{height:38px;min-height:0;min-width:44px}
+  #tbtn-cluster .tbtn-toggle{width:44px;height:38px;min-height:0}
   /* Also drop the faint resting border on OFF toggles (a mouse-hover affordance); the ON
      state still reads via its accent fill + icon color + aria-pressed. */
   .tbtn-toggle{border-color:transparent}
@@ -2762,7 +2759,10 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
   .nt-base>.node-row>.node-content[data-editing]{font-size:16px}
   /* roomier action targets in menus / dialogs / bars */
   .io-btn{padding:10px 16px;font-size:15px}
-  .nsb-btn{padding:8px 12px;font-size:var(--fs-lg)}
+  .nsb-btn{height:38px;padding:0 12px;font-size:var(--fs-lg)}
+  /* one swipeable row, with the count and the way out held in place */
+  #node-sel-bar{flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;scrollbar-width:none;width:calc(100vw - 16px);box-sizing:border-box}
+  .nsb-count,#nsb-clear{position:sticky;z-index:1;background:var(--hbg)}  #node-sel-bar{padding-inline:0}.nsb-count{left:0;padding:8px 8px 8px 12px;white-space:nowrap}#nsb-clear{right:0}
   .bpop-type{width:34px;height:34px;font-size:var(--fs-lg)}
   .cmd-item{padding:10px}
   #search-save{right:44px;padding:10px;font-size:16px}
@@ -2772,7 +2772,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
      overlays (guardrail 5's overlay path), so the strip never outgrows its siblings.
      The 16px input stops iOS focus-zoom. Pick/remove overlays extend away from each
      other so the destructive ✕ never wins ambiguous taps. */
-  .cap-input{min-height:38px;font-size:16px}
+  .cap-input{min-height:38px;padding-block:8px;line-height:20px;font-size:16px}
   .cap-chip-rm,.cap-chip-jump,.cap-chip-pick,.cap-chip-badge,.cap-add,.cap-dest-name-btn,.cap-dest-jump,.cap-go{position:relative}
   .cap-add::after,.cap-dest-name-btn::after,.cap-dest-jump::after,.cap-go::after{content:'';position:absolute;inset:-8px -2px}
   /* the chip's overflow:hidden (corner rounding) would clip the overlays; on touch the
@@ -2786,7 +2786,6 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
   .cap-chip-jump::after{content:'';position:absolute;inset:-8px 0}
   .cap-chip-rm::after{content:'';position:absolute;inset:-8px -4px -8px 0}
   .fn-key{padding:6px 11px}
-  #sc-toggle{width:36px;height:36px;font-size:15px}
   /* suppress the iOS long-press text/callout on tappable widgets */
   .bullet,.collapse-btn,.dice-roll,.mk-roll,.gr-roll,.math-roll,.var-pill,.est-pill,.fn-ref{-webkit-touch-callout:none}
 

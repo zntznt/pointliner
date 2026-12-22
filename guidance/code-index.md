@@ -2515,7 +2515,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `scheduleBlHide`
 - `syncBodyPadBottom` — Adjust outline padding-bottom so the open footer panels push the outline upward
 - `syncBlPanelBottom`
-- `syncHelpBtnBottom` — Keep the floating help button (#sc-toggle) and its panel above whatever bottom panels
 - `blGather` — Gather a point's inbound references: same-doc backlinks + unlinked mentions, plus the cross-doc
 - `blSectionModel` — #953: the inbound-refs answer is now drawn in TWO places — the bottom strip (caret-driven, the
 - `_zblVer` — #953: blGather is not cheap — it walks the whole tree in collectUnlinkedRefs and every folder
@@ -2690,6 +2689,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `syncZoomCleanupRow`
 - `setZoomCleanup`
 - `syncDoneBadge` — MOBILE-2: the persistent "N done hidden" cue lives ON the Done button — the cue and the
+- `syncShowBtn` — aria-pressed says shown or hidden; the tint appears only while the button hides something.
 - `syncNotesBtn`
 - `IS_MAC` — The verbosity dial: cycle guided → standard → lean → guided, + persist + flash. Reachable via the
 - `MOD`

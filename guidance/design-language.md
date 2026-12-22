@@ -274,7 +274,7 @@ the one handler) marks click-for-menu vs click-the-name-to-rename; the whitespac
 UXP-21 established keeps working alongside it.
 
 **Decision: chrome control grammar.**
-- **Active toggles wear the tint recipe** (16% accent mix + accent ink + 35% border),
+- **Active toggles wear the tint recipe** (16% accent mix + accent ink; chips add the 35% border),
   same as badges — **solid accent fill is reserved** for the focus outline, primary
   commit actions (a dialog's primary button, the capture strip's Capture), and the
   brand mark. A filter toggle must never be the loudest object
@@ -303,12 +303,18 @@ UXP-21 established keeps working alongside it.
   a non-destructive dismiss hovers neutral.
 - **Eyebrow labels are one recipe:** 10px / 600 / `.07em` caps in `--muted`, **never
   opacity-faded** (§3's role-not-failing-ink rule applies to labels too).
-- **Toolbar controls share one 28px height.**
-- **Agenda controls: one chip look, three labelled kinds.** The control cluster mixes
-  view switchers (open a pane), filters (change the List), and a sort cycler in one chip
-  grammar; each group leads with a caps-eyebrow kind label (`.ag-grp-lbl`: Views / Filters
-  / Sort, Sort on its own row) so a newcomer can predict a chip's blast radius before
-  clicking (#419).
+- **The toolbar is one quiet row.** Buttons are 30 by 28, borderless and `--muted` at rest, 2px apart,
+  with 12px between kinds: what you write into, what you look through, what the page shows. The tint
+  means open, recording or hiding something, **never a default**: Done and Notes wear it only while
+  they hide. Help is the last button; nothing floats over the page. Status text has a fixed width, so
+  autosave never pushes another control.
+- **Chrome has two left edges:** `--edge` for the window and `--col-x` for anything in line with the
+  page (strips, breadcrumb). `--col-x` must match `#outline`'s own box.
+- **Agenda controls: one chip look, three kinds.** View switchers, filters and ordering share one
+  chip grammar on one row, 12px apart; each group keeps its accessible name (#419 used caps labels,
+  which made one short row three). A section with nothing in it does not render.
+- **Bottom surfaces register in `bottomStackHeight()`**, the selection bar included, so a toast never
+  covers what it describes. Anchored tooltips stay 8px inside the window.
 - **Agenda dated-point chips: one tint recipe, two recorded densities.** Every surface
   that renders a dated point (List `.ag-chip`, Week `.agw-item`, Month `.agc-item`) uses
   the ONE urgency recipe — 10% token bg, 35% border (overdue/today) / 30% (soon) — and

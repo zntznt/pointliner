@@ -1326,22 +1326,6 @@ function syncBlPanelBottom() {
   const open = bl.classList.contains('on');
   const base = fnH + (open ? currentBottomPanelFloorPx() : 0);
   bl.style.bottom = (open ? base : 0) + 'px';
-  syncHelpBtnBottom();
-}
-
-// Keep the floating help button (#sc-toggle) and its panel above whatever bottom panels
-// are open, so they never cover a panel's content (e.g. the Link buttons in the unlinked-
-// references section of the backlinks panel). The footnote + backlinks panels stack
-// vertically (bl above fn — see syncBlPanelBottom), so the stack height is the sum of the
-// open panels' heights. CSS only handles the fn-panel case; this covers bl-panel and both.
-function syncHelpBtnBottom() {
-  const tog = document.getElementById('sc-toggle');
-  if (!tog) return;
-  const on = id => { const el = document.getElementById(id); return el?.classList.contains('on') ? el.offsetHeight : 0; };
-  const stack = on('fn-panel') + on('bl-panel');   // 0 when neither is open
-  const safe = 'env(safe-area-inset-bottom)';
-  // 16px = the toggle's resting bottom; +16px gap above the footnote/backlink panel stack.
-  tog.style.bottom = stack ? `calc(${stack + 16}px + ${safe})` : `calc(16px + ${safe})`;
 }
 
 // Gather a point's inbound references: same-doc backlinks + unlinked mentions, plus the cross-doc
@@ -1991,7 +1975,6 @@ function syncFnPanelBottom() {
   // The keyboard inset and touch quick bar are alternative floors; all bottom panels use this
   // same floor, while the backlinks panel adds the open footnote panel's height above it.
   panel.style.bottom = (open ? currentBottomPanelFloorPx() : 0) + 'px';
-  syncHelpBtnBottom();   // keep the help button clear of the panel when it shows/moves
 }
 
 function syncVarPanelBottom() {
@@ -2554,11 +2537,7 @@ function renderAgenda() {
     btn.setAttribute('aria-label', (active ? 'Hide ' : 'Show ') + label + ' view');
     return btn;
   };
-  // #419: three control KINDS share one chip look; leading eyebrow labels tell them apart
-  // (a VIEW opens a pane below, a FILTER changes the List, SORT cycles an order).
-  const mkGrpLbl = t => { const l = document.createElement('span'); l.className = 'ag-grp-lbl'; l.textContent = t; l.setAttribute('aria-hidden', 'true'); return l; };
   sw.append(
-    mkGrpLbl('Views'),
     mkView('week', 'Week', 'Show the week planner (seven day columns) on its own bar below'),
     mkView('month', 'Month', 'Show the month calendar on its own bar below'),
     mkView('timeline', 'Timeline', 'Show the Gantt timeline (start → due bars) on its own bar below'),
@@ -2580,10 +2559,10 @@ function renderAgenda() {
     agendaSort = sortByPri ? 'date' : 'priority'; renderAgenda(); scheduleAutosave();
   }, 'sort');   // #1385: the LABEL is what this chip changes, so it cannot also be its identity
   sortT.title = 'Order the List by date or by priority';
-  filters.append(mkGrpLbl('Filters'), doneT, runT, overdueT);
+  filters.append(doneT, runT, overdueT);
   const sortRow = document.createElement('div'); sortRow.className = 'ag-filters ag-sortrow';
   sortRow.setAttribute('role', 'group'); sortRow.setAttribute('aria-label', 'Agenda ordering');
-  sortRow.append(mkGrpLbl('Sort'), sortT);
+  sortRow.append(sortT);
   // #1099: the scope control, self-labelling like "Sort: date" beside it. A planner with a document
   // per project has no other place that answers "what is due this week" across all of them.
   // Where the workspace is unavailable (non-Chromium, or no folder open) the chip is DISABLED and
@@ -2631,14 +2610,14 @@ function renderAgenda() {
     // NEUTRAL chip, not the active-toggle tint: `on` means "this toggle is pressed" everywhere
     // else in the strip, and the clock has no pressed state — it opens a menu. The visible ▾ is
     // the menu door (the #416 precedent), aria-hidden so the accessible name stays the date.
-    const clock = mkAgToggle(calDayShort(calClk.current) + ', ' + cc.year, false, () => showAdvanceMenu(clock), 'clock');   // #1385: its label IS a date
+    const clock = mkAgToggle('Today: ' + calDayShort(calClk.current) + ', ' + cc.year, false, () => showAdvanceMenu(clock), 'clock');   // #1385: its label IS a date
     clock.removeAttribute('aria-pressed');            // it opens a menu; it is not a pressed-state toggle
     clock.setAttribute('aria-haspopup', 'menu');
     const caret = document.createElement('span'); caret.textContent = ' ▾'; caret.setAttribute('aria-hidden', 'true');
     clock.appendChild(caret);
     clock.setAttribute('aria-label', 'Today in ' + (calClk.name || 'this calendar') + ': ' + calDayLabel(calClk.current) + '. Advance the clock');
     clock.title = 'Today in ' + (calClk.name || 'this calendar') + '. Click to let time pass';
-    clockRow.append(mkGrpLbl('Today'), clock);
+    clockRow.append(clock);
     controls.append(clockRow);
   }
   controls.append(sw, filters, sortRow);
@@ -2686,10 +2665,9 @@ function renderAgendaList(host, visible, totalDated) {
     else dueRow.appendChild(agMini('Nothing due'));
     body.appendChild(dueRow);
 
-    if (agendaShowRunning) {
+    if (agendaShowRunning && runItems.length) {
       const runRow = mkAgRow('Running');
-      if (runItems.length) for (const it of runItems) runRow.appendChild(mkAgChip(it, 'run'));
-      else runRow.appendChild(agMini('Nothing running'));
+      for (const it of runItems) runRow.appendChild(mkAgChip(it, 'run'));
       body.appendChild(runRow);
     }
   }
