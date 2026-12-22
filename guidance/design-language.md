@@ -212,8 +212,9 @@ theme, and `accent-color:var(--acc)` keeps them on brand.
   reserved for the artifact-pill silhouette). New radii come from this set.
 - **Shadows:** `--sh-1` (popovers) / `--sh-2` (dialogs, file menu) — tight, bordered
   elevation. The 30–50px-blur floating card is retired; don't reintroduce it.
-- **Spacing/UI sizes:** prefer the existing steps; no informational text below 11px
-  effective (caps+tracking earns 10px for labels only).
+- **Scales:** type sizes, spacing, opacity, accent tints and motion come from the steps in
+  `guidance/visual-spec.md` §1. A test counts the declarations still off them, and that count only
+  falls. No informational text below 11px effective (caps+tracking earns 10px for labels only).
 - **Weights:** UI text weights come from the set 400/500/600/700; nothing renders text
   heavier than 700 (icon-font weight classes exempt). Display weights follow the §2 scale.
 

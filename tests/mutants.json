@@ -2215,8 +2215,8 @@
       "suite": "unit",
       "why": "the glyph IS the state; letting it shrink would drop the warning mark in exactly the case it exists to announce",
       "file": "index.html",
-      "find": ".save-status .ss-ic{font-size:11px;line-height:1;flex-shrink:0}",
-      "replace": ".save-status .ss-ic{font-size:11px;line-height:1}",
+      "find": ".save-status .ss-ic{font-size:var(--fs-xs);line-height:1;flex-shrink:0}",
+      "replace": ".save-status .ss-ic{font-size:var(--fs-xs);line-height:1}",
       "kills": "#1560 the toolbar row can no longer overflow: the level control declutters, the strip has a floor, the chip yields last"
     },
     {
