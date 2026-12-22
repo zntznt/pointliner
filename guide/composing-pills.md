@@ -10,9 +10,8 @@ the same one. This page tours the three patterns, from simplest to most powerful
 ## Side by side
 
 Place two pills in the same line with ordinary text between them. Each pill computes
-independently, and the result reads as a single sentence. The results shown below assume **Show
-value only** is checked on each math pill; by default a math pill also prints its formula, as
-`sum(cost) = 320` (see [show just the value](computing-numbers.md#show-just-the-value)).
+independently and shows only its result, so the line reads as a single sentence. Hover a pill to see
+the formula behind it, or click it to change it.
 
 ```
 Spent {= sum(cost)} of {= budget}

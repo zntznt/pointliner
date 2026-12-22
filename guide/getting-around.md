@@ -92,12 +92,10 @@ shows the full paragraph). The collapsed state is saved with the document.
 
 A paragraph is prose-first in one more way: pills inside it are drawn **lighter**, without the usual
 capsule, icon or dice breakdown, so a generated sentence reads as a sentence rather than a row of
-pills (they still work: hover shows a faint tint, click re-rolls). A `{= …}` math pill keeps its
-capsule until you check **Show value only** on it.
+pills (they still work: hover shows a faint tint, click re-rolls).
 
-When you export a paragraph to Markdown or plain text, each pill flattens to just its **result**
-(`9`, not `2d6 = 9`), so the exported prose reads clean. Pills in ordinary bullets keep their full
-capsule and export their recipe, as before; a math pill exports just its number either way.
+When you export to Markdown or plain text, each pill flattens to its **result** (`9`, not
+`2d6 = 9`), as it reads on screen. In a paragraph a variable also drops its name.
 
 ## Browsing without editing
 

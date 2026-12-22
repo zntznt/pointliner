@@ -190,9 +190,8 @@ ways out depending on what you want to keep:
 - **Markdown and plain text are readable snapshots.** They are meant for posting, sharing, or
   pasting into another app, so they are **one-way**: each pill is frozen to the value it is showing
   at export time. `{= sum(cost)}` becomes the total and a grammar pill becomes the text it
-  generated; a pill that carries a recipe (a roll, an estimate, a variable you declared) exports the
-  recipe with it, so `{2d6}` comes out as `2d6 = 9`. On a **paragraph** point those flatten to the
-  result alone (`9`), so exported prose reads clean. You get a clean, ordinary document that reads
+  generated; a roll or an estimate exports its result (`9`, not `2d6 = 9`), as it reads on screen, and
+  a variable you declared keeps its name except on a **paragraph** point. You get a clean, ordinary document that reads
   anywhere, but the live behavior does not come along (that is the point of a snapshot). The
   **Shareable page** is the same snapshot as a web page instead of source text: still one-way,
   still frozen, but it keeps your headings, to-dos and bars looking the way they look here.

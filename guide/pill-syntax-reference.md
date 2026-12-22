@@ -157,8 +157,7 @@ grammar is published, and the lossless round-trip is a plain-text format you own
 The other exports serve a different purpose and say so:
 
 - **Markdown** and **plain text** are one-way *snapshots* for sharing. Each pill is frozen to the
-  value it is showing (`{= sum(cost)}` becomes the total; a pill that carries a recipe exports the
-  recipe with it, so `{2d6}` comes out as `2d6 = 9`, or just `9` on a paragraph point). They
+  value it is showing (`{= sum(cost)}` becomes the total and `{2d6}` becomes `9`). They
   read anywhere, but the live behavior does not come along.
 - **Shareable page** is a one-way snapshot as a web page: a clean, static page anyone opens in any
   browser with no app, where every pill shows the value it had when you exported.

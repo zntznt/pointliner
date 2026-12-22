@@ -2109,7 +2109,7 @@ function renderEstPill(key, e) {
   const sm = samples && distSummary(samples);
   const fmt = e.fmt || null;   // #1115: same {decimals, prefix, suffix} record a math pill carries
   if (!sm) {
-    return `<span class="est-pill est-err" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="Invalid expression. Click to edit"`
+    return `<span class="est-pill est-err" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="Invalid expression. Click to edit" data-recipe="Invalid expression"`
       + ` aria-label="Estimate ${escQ(e.expr)} shows #ERR. Click to edit">`
       + `<span class="est-ico" aria-hidden="true"><i class="fa-solid fa-wave-square"></i></span>`
       + `<span class="est-expr">${escHtml(e.expr)}</span>`
@@ -2118,7 +2118,7 @@ function renderEstPill(key, e) {
       + `</span>`;
   }
   const headline = distHeadline(sm, fmt);
-  return `<span class="est-pill" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="Uncertain estimate. Click to re-sample"`
+  return `<span class="est-pill" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="Uncertain estimate. Click to re-sample" data-recipe="${escQ(`${e.expr} ≈ ${headline}`)}"`
     + ` aria-label="Estimate ${escQ(e.expr)}: mean ${escQ(headline)}. Click to re-sample">`
     + `<span class="est-ico" aria-hidden="true"><i class="fa-solid fa-wave-square"></i></span>`
     + `<span class="est-expr">${escHtml(e.expr)}</span>`
@@ -2316,7 +2316,7 @@ function renderMathPill(key, m, opts = {}) {
       ? `min and max take a word scope, not a depth number. min(${depthProp}, 2) is the smaller of `
         + `${depthProp} and 2. To reach every level below, write min(${depthProp}, subtree).`
       : phrase ? `This uses ${phrase}. Click to edit.` : 'This can\'t be computed. Click to edit.';
-    return `<span class="math-roll math-err" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}"`
+    return `<span class="math-roll math-err" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}" data-recipe="${escQ(tip)}"`
       + ` aria-label="Math ${escQ(m.expr)} shows ${escQ(label)}. ${escQ(tip)}">`
       + `<span class="math-ico"><i class="fa-solid fa-calculator"></i></span>`
       + `<span class="math-expr">${escHtml(m.expr)}</span>`
@@ -2374,7 +2374,7 @@ function renderMathPill(key, m, opts = {}) {
       : bareNumberRows(cookieNode && cookieNode.children)
       ? `The points below end in plain numbers, not ${emptyProp} properties. Click + Total on this point to store each number as ${emptyProp}.`
       : `No ${emptyProp} below this point. Give each point below a ${emptyProp}, like {prop ${emptyProp}: 1200}, or move the pill onto the parent, or check the property name.${widen}`;
-    return `<span class="math-roll math-empty" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}"`
+    return `<span class="math-roll math-empty" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}" data-recipe="${escQ(tip)}"`
       + ` aria-label="Math ${escQ(m.expr)}: nothing matched. ${escQ(tip)}">`
       + `<span class="math-ico"><i class="fa-solid fa-calculator"></i></span>`
       + `<span class="math-expr">${escHtml(m.expr)}</span>`
@@ -2392,7 +2392,7 @@ function renderMathPill(key, m, opts = {}) {
   if (!Number.isFinite(fresh)) {
     const label = '#ERR (divide by zero)';
     const tip = 'This has no number: it divides by zero. Click to edit.';
-    return `<span class="math-roll math-err" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}"`
+    return `<span class="math-roll math-err" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}" data-recipe="${escQ(tip)}"`
       + ` aria-label="Math ${escQ(m.expr)} shows ${escQ(label)}. ${escQ(tip)}">`
       + `<span class="math-ico"><i class="fa-solid fa-calculator"></i></span>`
       + `<span class="math-expr">${escHtml(m.expr)}</span>`
@@ -2419,7 +2419,7 @@ function renderMathPill(key, m, opts = {}) {
         ? `This counts only the points BELOW this one (none). Add ", document" inside the search to count all ${docStr} across the document (", folder" for the whole folder).`
         : 'No points below this one to search. Move the pill onto a parent, or add ", document" to search the whole document (", folder" for the whole folder).');
     const mark = hasDoc ? `0 here · ${docStr} in document` : '0 in scope';
-    return `<span class="math-roll math-empty" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}"`
+    return `<span class="math-roll math-empty" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}" data-recipe="${escQ(tip)}"`
       + ` aria-label="Math ${escQ(m.expr)}: ${hasDoc ? `0 below this point, ${escQ(docStr)} in the document` : 'nothing in scope'}. ${escQ(tip)}">`
       + `<span class="math-ico"><i class="fa-solid fa-calculator"></i></span>`
       + `<span class="math-expr">${escHtml(m.expr)}</span>`
@@ -2434,7 +2434,7 @@ function renderMathPill(key, m, opts = {}) {
   // the math-empty chrome) instead of a small number that reads as a correct total.
   if (wordsScopeLeaf(m.expr, cookieNode)) {
     const tip = 'No points below this one to count. Nest the text under this point, or count this point only with words(self).';
-    return `<span class="math-roll math-empty" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}"`
+    return `<span class="math-roll math-empty" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}" data-recipe="${escQ(tip)}"`
       + ` aria-label="Math ${escQ(m.expr)}: nothing below to count. ${escQ(tip)}">`
       + `<span class="math-ico"><i class="fa-solid fa-calculator"></i></span>`
       + `<span class="math-expr">${escHtml(m.expr)}</span>`
@@ -2463,7 +2463,7 @@ function renderMathPill(key, m, opts = {}) {
     const who = names.length ? ` (${names.join(', ')}${n > names.length ? ' and others' : ''})` : '';
     const tip = `${n} point${n === 1 ? '' : 's'} below this one ${n === 1 ? 'has a' : 'have a'} ${prop} that is not a number${who}`
       + `, so ${n === 1 ? 'it is' : 'they are'} left out of this total. Open Explain this number to see which, or make ${n === 1 ? 'that value a plain number' : 'those values plain numbers'}.`;
-    return `<span class="math-roll math-partial" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}"`
+    return `<span class="math-roll math-partial" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}" data-recipe="${escQ(tip)}"`
       + ` aria-label="Math ${escQ(m.expr)} = ${escQ(ariaVal)}, a partial total. ${escQ(tip)}">`
       + `<span class="math-ico"><i class="fa-solid fa-calculator"></i></span>`
       + `<span class="math-expr">${escHtml(m.expr)}</span>`
@@ -2489,7 +2489,7 @@ function renderMathPill(key, m, opts = {}) {
   const genCls = m.gen ? ' math-gen' : '';
   const gTip = m.gen ? ' Click to re-roll; edit with the pencil.' : editTip;
   if (m.bare) {
-    return `<span class="math-roll math-bare${boolCls}${genCls}" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${gTip.trim()}${escQ(folderTip)}${escQ(queryTip)}"`
+    return `<span class="math-roll math-bare${boolCls}${genCls}" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${gTip.trim()}${escQ(folderTip)}${escQ(queryTip)}" data-recipe="${escQ(`${m.expr} = ${dispVal}`)}"`
       + ` aria-label="Math ${escQ(m.expr)} = ${escQ(ariaVal)}.${escQ(folderTip)}${escQ(queryTip)}${gTip}">`
       + `<span class="math-result">${escHtml(dispVal)}</span>`
       + explain
@@ -2499,7 +2499,7 @@ function renderMathPill(key, m, opts = {}) {
   // Edit pencil for visual consistency with every other pill. Math is single-gesture
   // (body-click also edits), so the pencil routes to the same editMath via the .math-roll
   // click handler — a consistent affordance, not a new gesture. Hover-revealed like the rest.
-  return `<span class="math-roll${boolCls}${genCls}" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${gTip.trim()}${escQ(folderTip)}${escQ(queryTip)}"`
+  return `<span class="math-roll${boolCls}${genCls}" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${gTip.trim()}${escQ(folderTip)}${escQ(queryTip)}" data-recipe="${escQ(`${m.expr} = ${dispVal}`)}"`
     + ` aria-label="Math ${escQ(m.expr)} = ${escQ(ariaVal)}.${escQ(folderTip)}${escQ(queryTip)}${gTip}">`
     + `<span class="math-ico"><i class="fa-solid fa-calculator"></i></span>`
     + `<span class="math-expr">${escHtml(m.expr)}</span>`
@@ -2549,7 +2549,8 @@ function renderVarPill(key, v) {
       : pickNote ? pickNote
       : vs ? `Contest: ${who}${anon ? '' : ` (${marginWord} ${signed(vs.margin)}, which feeds math)`}. Click to re-roll${anon ? '' : ' · pencil to edit'}`
       : 'Click to re-roll · pencil to edit';
-    const faces = vs ? null : capturedRollFaces(v);   // #1779: the dice face() reads, shown beside the total
+    const faces = vs ? null : capturedRollFaces(v);   // #1779: the dice face() reads, in the tooltip and the name
+    const recipe = shadowed || pickNote ? title : vs ? title.split('. ')[0] : faces ? `${v.name}: ${faces.join(', ')} = ${rolled}` : '';
     // The value cell: a plain frozen pick shows its value; a contest shows both totals with the winner
     // emphasized and the gap spelled out ("won by 2" / "tie" / "mixed").
     const valHtml = vs
@@ -2558,7 +2559,6 @@ function renderVarPill(key, v) {
         + `<span class="vs-side${rightWin ? ' vs-win' : ''}">${escHtml(String(vs.rightTotal))}</span>`
         + `<span class="vs-sep"> · </span>`
         + `<span class="vs-margin${vs.mismatch ? ' vs-mixed' : ''}">${escHtml(marginLabel)}</span>`
-      : faces ? `<span class="dice-rolls">${faces.map(f => `<span class="dice-roll-v">${escHtml(String(f))}</span>`).join('')}</span> = ${escHtml(rolled)}`
       : escHtml(rolled);
     const aria = vs
       ? `Contest${anon ? '' : ' ' + v.name}: ${vs.leftTotal} versus ${vs.rightTotal}, ${who}${anon ? '' : `, ${marginWord} ${signed(vs.margin)}`}. Click to re-roll`
@@ -2567,7 +2567,7 @@ function renderVarPill(key, v) {
     // \"adjective\"…"), which ends the attribute early if it goes in raw (as on the grammar pill,
     // #1361). The aria is
     // escaped once at the sink too: the contest totals come straight from the file's _vars record.
-    return `<span class="${cls}" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(title)}"`
+    return `<span class="${cls}" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(title)}"${recipe ? ` data-recipe="${escQ(recipe)}"` : ''}`
       + ` aria-label="${escQ(aria)}">`
       + (anon ? '' : `<span class="var-ico"><i class="fa-solid fa-dollar-sign"></i></span>`
         + `<span class="var-name">${escHtml(v.name)}</span>`
@@ -2587,7 +2587,7 @@ function renderVarPill(key, v) {
     let cls = 'var-pill var-dist';
     if (shadowed) cls += ' var-shadowed';
     if (!head) {
-      return `<span class="var-pill var-dist var-cycle" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="Invalid uncertain value. Click to edit"`
+      return `<span class="var-pill var-dist var-cycle" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="Invalid uncertain value. Click to edit" data-recipe="Invalid uncertain value"`
         + ` aria-label="Uncertain variable ${escQ(v.name)} shows #ERR. Click to edit">`
         + `<span class="var-ico" aria-hidden="true"><i class="fa-solid fa-dollar-sign"></i></span>`
         + `<span class="var-name">${escHtml(v.name)}</span>`
@@ -2598,7 +2598,7 @@ function renderVarPill(key, v) {
     }
     const headline = distHeadline(head, fmt);
     const title = shadowed ? 'Shadowed by a later declaration of this name' : 'Uncertain value. Click to re-sample · pencil to edit';
-    return `<span class="${cls}" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${title}"`
+    return `<span class="${cls}" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${title}" data-recipe="${escQ(shadowed ? title : `${v.name} ≈ ${v.expr}`)}"`
       + ` aria-label="Uncertain variable ${escQ(v.name)}: mean ${escQ(headline)}${shadowed ? ' (shadowed by a later declaration)' : ''}. Click to re-sample">`
       + `<span class="var-ico" aria-hidden="true"><i class="fa-solid fa-dollar-sign"></i></span>`
       + `<span class="var-name">${escHtml(v.name)}</span>`
@@ -2647,16 +2647,17 @@ function renderVarPill(key, v) {
   const declVars = (renderPosVarMap && renderPosVarMap.get(key)) || renderVarMap;   // #767: positional
   // #1657: a declaration reads its point's own + ancestor props, as a {= } pill beside it does
   const fresh    = cyclic ? null : evalMath(v.expr, cookieNode ? resolveNodeScope(cookieNode, ancestorsOf(cookieNode), declVars) : declVars);
-  const display  = fresh !== null ? formatMathResult(fresh) : (cyclic ? '↻' : '?');
+  const display  = fresh !== null ? formatVarValue(fresh) : (cyclic ? '↻' : '?');
   let cls = 'var-pill';
   if (cyclic)   cls += ' var-cycle';
   if (shadowed) cls += ' var-shadowed';
   const title = cyclic   ? 'Circular reference. Click to edit'
     : shadowed ? 'Shadowed by a later declaration of this name'
     : 'Click to edit';
+  const recipe = cyclic ? 'Circular reference' : shadowed ? title : isNaN(v.expr) ? `${v.name} = ${v.expr}` : '';   // a plain number is its own recipe
   const declLabel = cyclic ? `Variable ${escQ(v.name)}: circular reference. Click to edit`
     : `Variable ${escQ(v.name)} = ${escQ(display)}${shadowed ? ' (shadowed by a later declaration)' : ''}. Click to edit`;
-  return `<span class="${cls}" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${title}" aria-label="${declLabel}">`
+  return `<span class="${cls}" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${title}"${recipe ? ` data-recipe="${escQ(recipe)}"` : ''} aria-label="${declLabel}">`
     + `<span class="var-ico"><i class="fa-solid fa-dollar-sign"></i></span>`
     + `<span class="var-name">${escHtml(v.name)}</span>`
     + `<span class="var-eq">=</span>`
@@ -3210,9 +3211,9 @@ function openMathDialog({ title, submitLabel, expr = '', existing = null, node =
       {
         key: 'bare',
         type: 'checkbox',
-        label: 'Show value only (hide the formula)',
+        label: 'Show as plain text (no pill)',
         value: bare,
-        hint: 'Renders just the result, so a number reads like part of the text. The formula shows again when you edit.',
+        hint: 'The number reads as part of the sentence. Click it to edit.',
       },
       {
         key: 'decimals',
@@ -3339,6 +3340,12 @@ function editMath(node, key) {
       el?.querySelector(`.math-roll[data-key="${CSS.escape(key)}"]`)?.classList.add('math-edited');
     },
   });
+  if (!isAuditableAgg(m.expr)) return;
+  const explain = document.createElement('button');   // the magnifier needs hover; this is its door on touch
+  explain.type = 'button'; explain.className = 'io-btn'; explain.textContent = 'Explain'; explain.style.marginRight = 'auto';
+  explain.title = 'See every point that went into this number';
+  explain.addEventListener('click', () => openPillAudit(node, key));
+  ioCard.querySelector('.io-foot')?.prepend(explain);
 }
 
 function pruneMath(node) {

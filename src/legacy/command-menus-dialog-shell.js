@@ -2016,7 +2016,7 @@ function openConfirmDialog({ title = 'Are you sure?', message, confirmLabel = 'O
 
 // Shared dialog for creating / editing a dice formula. Calls back with a fresh
 // roll object (existing key is reused when editing so the token stays valid).
-function openDiceDialog({ title, submitLabel, expr = '', existing = null, onResult }) {
+function openDiceDialog({ title, submitLabel, expr = '', existing = null, last = '', onResult }) {
   openInsertDialog({
     icon: { fa:'fa-solid fa-dice-d20', fb:'🎲' },
     title,
@@ -2024,7 +2024,7 @@ function openDiceDialog({ title, submitLabel, expr = '', existing = null, onResu
     submitLabel: submitLabel || 'Roll',
     fields: [
       { key:'expr', label:'Formula', placeholder:'e.g. 2d6+3  4d6kh3  2d6!  4dF', value: (expr || '').replace(/\s+/g,''), chips: DICE_CHIPS,
-        hint:'A dice expression like 2d6+3. Keep/reroll, exploding, Fate and success-pool syntax are in the concept guide.' },
+        hint: (last ? `Last roll: ${last}. ` : '') + 'A dice expression like 2d6+3. Keep/reroll, exploding, Fate and success-pool syntax are in the concept guide.' },
     ],
     validate: v => !!parseDice(v.expr, collectVars()),
     onSubmit: v => {

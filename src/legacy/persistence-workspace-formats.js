@@ -2033,11 +2033,8 @@ function maybePeerNotice() {
 // text" action stay in lockstep (P1). Returns '' when the sidecar record is missing.
 function frozenTokenText(type, key, node, varMap, rootNode = root, proseExport = false) {
   type = type.toLowerCase();
-  // #925f: on a prose EXPORT of a PARAGRAPH point, a pill flattens to just its RESULT (the prose it
-  // reads as), not the recipe — `9`, not `2d6 = 9` — so the exported paragraph is clean prose. Only
-  // the recipe-carrying types differ (dice/est/var/query); grammar/markov/math already emit the
-  // result alone. Scoped to the export path (proseExport) + the para type, so display labels
-  // (breadcrumbs, backlinks, pickers) keep the informative `expr = value` form.
+  // A frozen pill reads as the pill does: its result, never the recipe. In a paragraph export the
+  // query also drops its search text and a reference its name, as they do on screen.
   const prose = proseExport && node?.type === 'para';
   if (type === 'grammar') {
     const g = node.grammar?.find(x => x.key === key); if (!g) return '';
@@ -2048,7 +2045,7 @@ function frozenTokenText(type, key, node, varMap, rootNode = root, proseExport =
     const samples = sampleUncertain(e.expr, EST_N, e.seed, node, varMap);   // SR-7: resolve declared vars in export too
     // The export must show the SAME number as the pill, format included (#1115).
     const dist = samples ? formatDist(samples, e.fmt || null) : '#ERR';
-    return prose ? dist : `${e.expr} ≈ ${dist}`;
+    return dist;
   }
   if (type === 'seq') {
     const sq = node.seq?.find(x => x.key === key); if (!sq) return '';
@@ -2056,9 +2053,7 @@ function frozenTokenText(type, key, node, varMap, rootNode = root, proseExport =
   }
   if (type === 'dice') {
     const d = node.dice?.find(x => x.key === key); if (!d) return '';
-    const isFate = d.parts?.some(p => p.kind === 'dice' && p.sides === 'F');
-    const total = isFate && d.total > 0 ? '+' + d.total : String(d.total);
-    return prose ? total : `${d.expr} = ${total}`;
+    return diceTotalStr(d);
   }
   if (type === 'markov') {
     const mk = node.markov?.find(x => x.key === key); if (!mk) return '';

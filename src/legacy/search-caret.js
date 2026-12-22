@@ -1101,10 +1101,12 @@ function applyPillTitlePolicy(scope) {
   for (const r of roots) {
     if (!r || !r.querySelectorAll) continue;
     for (const el of r.querySelectorAll(PILL_TITLE_SEL)) {
-      if (isStandardOrLean()) { el.removeAttribute('title'); continue; }
+      const recipe = el.dataset.recipe || '';   // not teaching: with the formula off the pill, this is where it reads
+      if (isStandardOrLean()) { if (recipe) el.title = recipe; else el.removeAttribute('title'); continue; }
       // the `-edit` pencils are their own door already, so they never gain the pointer
       if (/-edit$/.test(el.className)) continue;
-      el.title = pillTitleWithMenu(el.title);
+      const t = pillTitleWithMenu(el.title);
+      el.title = recipe && !t.startsWith(recipe) ? `${recipe}\n${t}` : t;
     }
   }
 }
@@ -1204,7 +1206,7 @@ function attachContentEvents(content, node) {
         return;
       }
       // artifact pills inside rendered cells stay live (reroll in place / open editor)
-      const pill = e.target.closest?.('.dice-roll,.mk-roll,.gr-roll,.math-roll,.var-pill');
+      const pill = e.target.closest?.('.dice-roll,.mk-roll,.gr-roll,.math-roll,.var-pill,.est-pill');
       if (pill && e.target.closest('.mt-cell, .bv-card, .gv-card, .cv-chip')) {
         e.preventDefault(); e.stopPropagation();
         mtPointerFocus = false; // focus was prevented — don't leave the flag armed

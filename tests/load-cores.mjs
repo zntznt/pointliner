@@ -337,7 +337,7 @@ export function loadCores() {
     'familyNameAttempt',                        // #1538: a family name ({deck: …}) used as if it were a keyword
     'keywordCommitted','colonlessKeywordPick',  // #1591: did a body commit to a reserved keyword; or is it a plain pick
     'varKindLabel',                             // #1353 Phase 3: naming a variable's kind
-    'diceTotalStr','renderDicePill','renderMarkovPill','renderGrammarPill','renderSeqPill','renderSeqGenPill',
+    'diceTotalStr','diceRecipe','renderDicePill','renderMarkovPill','renderGrammarPill','renderSeqPill','renderSeqGenPill',
     'diceBreakdownHTML','mdInline',            // function decls that were simply not listed
     'arrAttr', 'braceDepthExceeds', 'matchBrace',   // untrusted-file hardening: sidecar record filter, the brace-walk cap
     'opmlExtras', 'opmlLoadMessage',   // #1834/#1842: what a load keeps, drops and says

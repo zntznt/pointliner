@@ -25,7 +25,7 @@
     {"id": "1883-band-ignores-bar", "suite": "unit", "why": "#1883: a band that ignores the edit bar lets the caret line sit under it", "file": "index.html", "find": "const bar = editBar.classList.contains('on') ? editBar.offsetHeight : 0;", "replace": "const bar = 0;", "kills": "#1883 caretViewBand"},
     {"id": "1884-eb-on-unwired-browser", "suite": "browser", "why": "#1884: driven, the toolbar must actually leave while the edit bar is up", "file": "index.html", "find": "  document.body.classList.toggle('eb-on', !!show);", "replace": "", "kills": "#1884 #1882 landscape phone"},
     {"id": "1883-band-from-zero-browser", "suite": "browser", "why": "#1883: driven, a band measured from 0 never follows a caret above a panned viewport", "file": "index.html", "find": "  const top = vv ? Number(vv.offsetTop) || 0 : 0;", "replace": "  const top = 0;", "kills": "#1883 keepCaretInView"},
-    {"id": "1826-pill-nowrap-browser", "suite": "browser", "why": "#1826: driven, a nowrap pill at 320px scrolls the page sideways", "file": "index.html", "find": "@media(max-width:480px){.dice-roll,.mk-roll,.gr-roll,.math-roll,.var-pill,.seq-pill,.est-pill,.act-pill{max-width:100%;flex-wrap:wrap;white-space:normal;overflow-wrap:anywhere}}", "replace": "", "kills": "#1826 at 320px"},
+    {"id": "1826-pill-nowrap-browser", "suite": "browser", "why": "#1826: driven, a nowrap pill at 320px scrolls the page sideways", "file": "index.html", "find": "  white-space:normal;overflow-wrap:break-word;overflow:visible;cursor:pointer;user-select:none;", "replace": "  white-space:nowrap;overflow:visible;cursor:pointer;user-select:none;", "kills": "#1826 at 320px"},
     {"id": "1888-adopt-cancels-timer-only", "suite": "unit", "why": "#1888: a doc swap that stops only the debounce timer leaves a write waiting in the idle queue, which then lands on the next document", "file": "index.html", "find": "  cancelPendingAutosave();   // #1888: the idle-time write too, not only the timer", "replace": "  clearTimeout(autosaveTimer);", "kills": "#1888 every pending-autosave cancel"},
     {"id": "1888-autosave-in-timer-task", "suite": "browser", "why": "#1888: the driven check asserts the write HAPPENED from the idle queue; a debounce that serializes inside its timer task again must fail it", "file": "index.html", "find": "autosaveTimer = setTimeout(() => { _autosaveIdleCancel = whenIdle(writeAutosavePayloadNow, 1000, window); }, 800);", "replace": "autosaveTimer = setTimeout(writeAutosavePayloadNow, 800);", "kills": "#1888 the debounced autosave writes from an idle callback"},
     {"id": "1788-action-scope-doc-wide", "suite": "unit", "why": "#1788: an action pill computed from the document-wide map while its point reads the positional one", "file": "index.html", "find": "  const scope = resolveNodeScope(node, ancestorsOf(node), varMapAt(node));   // #1788: the map its pills read", "replace": "  const scope = resolveNodeScope(node, ancestorsOf(node), collectVars());", "kills": "the stat an action writes is the one its point reads"},
@@ -4303,6 +4303,24 @@
       "find": "window.addEventListener('beforeprint', () => { if (document.activeElement?.dataset?.editing) document.activeElement.blur(); });",
       "replace": "window.addEventListener('beforeprint', () => {});",
       "kills": "#1661 beforeprint commits an open point"
+    },
+    {
+      "id": "pill-tools-reserve-space",
+      "suite": "browser",
+      "why": "an in-flow pencil leaves every pill lopsided and opens the editor from the blank slot",
+      "file": "index.html",
+      "find": "  position:absolute;right:0;bottom:0;width:20px;height:20px;box-sizing:border-box;",
+      "replace": "  width:20px;height:20px;box-sizing:border-box;",
+      "kills": "pills sit on the text baseline"
+    },
+    {
+      "id": "pill-recipe-stripped-outside-guided",
+      "suite": "browser",
+      "why": "the formula is off the pill, so stripping its tooltip in Standard and Lean leaves the editor as the only place to read it",
+      "file": "index.html",
+      "find": "if (recipe) el.title = recipe; else el.removeAttribute('title'); continue; }",
+      "replace": "el.removeAttribute('title'); continue; }",
+      "kills": "the recipe behind a pill is reachable"
     },
     {
       "id": "row-cursor-ignores-the-mouse",
