@@ -271,9 +271,9 @@ test('lazy render context: calculations, mirrors and task states follow changes 
   });
   assert.deepEqual(r.before, { early: '12', late: '25', mirror: '12', inline: ['20', '30', '30'],
     inlineMirror: ['20', '30', '30'], foreign: '100', qualified: '12', afterForeign: '31',
-    state: 'DOING', priority: '[#A]', rawInvalid: false, mirrorInvalid: false });
+    state: 'DOING', priority: 'A', rawInvalid: false, mirrorInvalid: false });
   assert.deepEqual(r.after, { ...r.before, early: '13', mirror: '13', qualified: '13',
-    state: 'BUILD', priority: '[#B]', rawInvalid: true, mirrorInvalid: true });
+    state: 'BUILD', priority: 'B', rawInvalid: true, mirrorInvalid: true });
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });
@@ -610,6 +610,72 @@ test('the recipe behind a pill is reachable in every verbosity tier and from the
   await pg.evaluate(() => { closeIo(); editMath(root.children[1], 'm'); });
   await pg.click('#io-card .io-foot >> text=Explain');
   assert.match(await pg.textContent('#io-card'), /Explain this number[\s\S]*Train[\s\S]*120/, 'Explain opens from the dialog, so touch reaches it');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+// visual-spec §4, measured. Opening an h1 shrank its row 19.5px and swapped its typeface, dots sat up to
+// 14px off the line they mark, and heading margins the virtualiser cannot see made scrolling lurch.
+async function everyPointType(pg) {
+  await pg.evaluate(() => {
+    const T = { h1: '# Field notes', h2: '## Second level', h3: '### Third level', h4: '#### Fourth level', h5: '##### Fifth level', h6: '###### Sixth level',
+      body: 'Plain words', quote: '> A quoted line', todo: '- [ ] Open item', done: '- [x] Finished item', num: '1. A numbered point', state: '#TODO [#A] Write it', code: '```\nlet a = 1;\n```' };
+    root.children = Object.values(T).map(t => mkNode(t)); root.children.forEach(rederiveFromText);
+    window.__types = Object.fromEntries(root.children.map((n, i) => [n.id, Object.keys(T)[i]]));
+    buildIndex(root, null); markDirty(); render(); document.activeElement?.blur();
+  });
+  await settle(pg);
+}
+async function markersHold(opts) {
+  if (!browser) assert.fail(launchErr || 'no browser was launched');
+  const ctx = await browser.newContext(opts);
+  const pg = await bootIn(ctx);
+  await everyPointType(pg);
+  const got = await pg.evaluate(() => {
+    const firstLine = c => { const t = document.createTreeWalker(c, NodeFilter.SHOW_TEXT, { acceptNode: n => n.data.trim() ? 1 : 2 }).nextNode();
+      const r = document.createRange(); r.setStart(t, 0); r.setEnd(t, 1); const b = r.getBoundingClientRect(); return (b.top + b.bottom) / 2; };
+    return Object.entries(window.__types).map(([id, type]) => {
+      const el = document.querySelector(`.node[data-id="${id}"]`), c = el.querySelector('.node-content'), d = el.querySelector('.bullet-dot').getBoundingClientRect();
+      const h = el.getBoundingClientRect().height, y = firstLine(c), face = getComputedStyle(c.querySelector('.md-h,.md-bq') || c).fontFamily;
+      enterEdit(c, nodeById(id));
+      const r = { type, dot: Math.abs((d.top + d.bottom) / 2 - y), grew: Math.abs(el.getBoundingClientRect().height - h), moved: Math.abs(firstLine(c) - y), face: getComputedStyle(c).fontFamily === face };
+      exitEdit(c, nodeById(id));
+      return r;
+    });
+  });
+  assert.equal(got.length, 13, 'every type measured');
+  for (const g of got) {
+    assert.ok(g.dot <= 1, `${g.type}: the dot is ${g.dot}px off its first line`);
+    if (g.type === 'code') continue;   // its fences are text only the editor shows
+    assert.ok(g.moved <= 0.5 && g.grew <= 0.5, `${g.type}: opening it moved the text ${g.moved}px and the row ${g.grew}px`);
+    assert.ok(g.face, `${g.type}: the editor keeps the typeface`);
+  }
+  const boxes = await pg.evaluate(() => [...document.querySelectorAll('.md-task-check')].map(b => { const l = b.closest('.md-task').getBoundingClientRect(), r = b.getBoundingClientRect(); return Math.round((r.top + r.bottom - l.top - l.bottom) / 2); }));
+  assert.equal(boxes[0], boxes[1], 'a ticked box sits where an empty one does');
+  assert.deepEqual(pg.__errs, []);
+  await ctx.close();
+}
+test('on a desktop a marker sits on its first line and opening a point moves nothing', { skip: skip() }, () =>
+  markersHold({ viewport: { width: 1280, height: 1400 } }));
+test('on a phone a marker sits on its first line and opening a point moves nothing', { skip: skip() }, () =>
+  markersHold({ viewport: { width: 390, height: 1400 }, hasTouch: true, isMobile: true }));
+
+test('scrolling past headings moves text exactly as far as the wheel', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const steps = await pg.evaluate(async () => {
+    root.children = Array.from({ length: 200 }, (_, i) => mkNode((i % 5 ? '' : '## ') + 'Point ' + i)); root.children.forEach(rederiveFromText);
+    buildIndex(root, null); markDirty(); render();
+    const paint = () => new Promise(r => __plRaf(() => __plRaf(r)));
+    window.scrollTo(0, 400); await paint();
+    const out = new Set();
+    for (let i = 0; i < 60; i++) {
+      const el = [...document.querySelectorAll('.node[data-id]')].find(e => e.getBoundingClientRect().top > 200), a = el.getBoundingClientRect().top;
+      window.scrollBy(0, 40); await paint();
+      out.add(Math.round((a - document.querySelector(`.node[data-id="${el.dataset.id}"]`).getBoundingClientRect().top) * 10) / 10);
+    }
+    return [...out];
+  });
+  assert.deepEqual(steps, [40]);
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });
@@ -11910,7 +11976,9 @@ test('printing mounts every point in light ink, and the screen comes back as it 
     await pg.emulateMedia({ media: 'screen' });
     await pg.evaluate(() => window.dispatchEvent(new Event('afterprint')));
     await settle(pg);
-    assert.deepEqual(await read(), screen, 'the window of rows and the dark theme are back');
+    const back = await read();
+    assert.ok(Math.abs(back.rows - screen.rows) <= 3, `a window of rows again, not all 200: ${back.rows}`);   // measured heights can fit one more or less
+    assert.deepEqual({ ...back, rows: 0 }, { ...screen, rows: 0 }, 'and the dark theme is back');
     assert.deepEqual(pageErrors, []);
   } finally { await pg.close(); }
 });

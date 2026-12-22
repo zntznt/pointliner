@@ -18,7 +18,7 @@ button,[contenteditable],input{touch-action:manipulation}
   /* The scales (guidance/visual-spec.md). Chrome text takes --fs-*, document text --em-*; em sizes never
      nest. State changes use fast, things that travel use move, results use pop. Not theme-varying. */
   --fs-label:10px;--fs-xs:11px;--fs-sm:12px;--fs-md:13px;--fs-lg:14px;
-  --em-xs:.72em;--em-md:.92em;
+  --em-xs:.72em;--em-sm:.84em;--em-md:.92em;
   --dur-fast:.12s;--dur-move:.18s;--dur-pop:.28s;
   --sh-1:0 1px 2px rgba(45,35,25,.08),0 6px 18px rgba(45,35,25,.10);
   --sh-2:0 2px 4px rgba(45,35,25,.10),0 12px 26px rgba(45,35,25,.14);
@@ -505,10 +505,10 @@ body.base-zoom:not(.full-width) #vlist{max-width:720px;margin:0 auto}#search-emp
    Lean, always clickable. Tooltip is Guided-only (set in JS, the isStandardOrLean strip rule); the
    aria-label is kept every tier (P3). Lean gains no at-rest chrome — the first law of the dial. */
 .addrow-affordance{display:inline-flex;align-items:center;align-self:center;gap:3px;margin-left:10px;
-  padding:0 8px;height:18px;font-size:var(--fs-xs);font-weight:500;line-height:1;color:var(--muted);
-  background:transparent;border:1px solid var(--bdr-ui);border-radius:999px;cursor:pointer;user-select:none;
-  flex:0 0 auto;opacity:.6;transition:opacity var(--dur-fast),background var(--dur-fast),color var(--dur-fast),border-color var(--dur-fast)}
-.addrow-affordance:hover{opacity:1;background:var(--row-hover);color:var(--fg);border-color:var(--acc)}
+  padding:0 6px;height:22px;font-size:var(--fs-sm);line-height:1;color:var(--muted);
+  background:transparent;border:0;border-radius:var(--r-sm);cursor:pointer;user-select:none;
+  flex:0 0 auto;transition:opacity var(--dur-fast),background var(--dur-fast),color var(--dur-fast),border-color var(--dur-fast)}
+.addrow-affordance:hover{opacity:1;background:color-mix(in srgb,var(--fg) 6%,transparent);color:var(--fg)}
 .addrow-affordance:focus-visible{opacity:1;outline:2px solid var(--acc);outline-offset:1px}
 body.v-lean .addrow-affordance{opacity:0}
 body.v-lean .addrow-affordance:focus-visible{opacity:1}
@@ -516,7 +516,7 @@ body.v-lean .addrow-affordance:focus-visible{opacity:1}
    So the "+ Add"/"+ Card" door is fully visible and a ~30px tap target at every tier (touch has no Lean
    at-rest floor to keep, same as the edit pencils) — the phone-first entry the everyday-admin user needs. */
 @media(hover:none){
-  .addrow-affordance,body.v-lean .addrow-affordance{opacity:1;min-height:30px;height:auto;padding:5px 13px;font-size:12.5px}
+  .addrow-affordance,body.v-lean .addrow-affordance{opacity:1;min-height:30px;height:auto;padding:4px 10px;font-size:var(--fs-md)}
 }
 /* #1240 phase 4: the doors of the point you are LOOKING AT (root, or the point you zoomed into).
    Its row is not in this view, so the doors sit at the end of the rows they act on. Children are
@@ -591,15 +591,19 @@ body.v-lean #toolbar:has(#search-box:focus){transform:translateY(0)}
    (markdown-first, like "#" for a heading). Hide the computed gutter ordinal so the
    two numbers don't show at once; it returns on the rendered/display view. */
 .node-row:has(>.node-content[data-editing])>.ol-num{visibility:hidden}
-.collapse-btn{width:16px;height:26px;flex-shrink:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;cursor:pointer;color:var(--cb);font-size:9px;user-select:none;visibility:hidden;position:relative;z-index:2}
+.node-row{--line:calc(var(--lh)*1.0625rem)}
+:is(.nt-h1,.nt-h2,.nt-h3,.nt-h4,.nt-h5,.nt-h6)>.node-row{--line:calc(var(--h-size)*var(--h-lh)*1.0625rem)}
+.nt-quote>.node-row{--line:calc(var(--lh)*1.04*1.0625rem)}
+/* a marker is as tall as the first line it points at, so its dot sits on that line's centre */
+.collapse-btn{width:16px;height:calc(var(--line) + 2px);flex-shrink:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;cursor:pointer;color:var(--cb);font-size:9px;user-select:none;visibility:hidden;position:relative;z-index:2}
 .has-children>.node-row>.collapse-btn{visibility:visible}
 .collapse-btn:hover{color:var(--acc)}
 .col-chevron{display:inline-block;transition:transform var(--dur-move) ease;line-height:1}
 .has-children:not(.collapsed)>.node-row>.collapse-btn .col-chevron{transform:rotate(90deg)}
-.collapse-count{font-size:var(--fs-label);font-variant-numeric:tabular-nums;font-weight:600;letter-spacing:.05em;line-height:1;margin-top:1px;color:var(--muted)}/* UXP-154: intentionally .05em — a tabular-num count badge, not caps text, so it's its own micro-context (not the eyebrow recipe) */
+.collapse-count{font-size:var(--fs-label);font-variant-numeric:tabular-nums;font-weight:600;line-height:1;color:var(--muted);position:absolute;top:calc(50% + 5px);left:0;right:0;text-align:center}/* UXP-154: intentionally .05em — a tabular-num count badge, not caps text, so it's its own micro-context (not the eyebrow recipe) */
 
 /* bullet area — dot + optional checkbox */
-.bullet{display:flex;align-items:center;gap:4px;height:26px;padding:0 2px;cursor:pointer;flex-shrink:0;position:relative;z-index:2}
+.bullet{display:flex;align-items:center;gap:4px;height:calc(var(--line) + 2px);padding:0 2px;cursor:pointer;flex-shrink:0;position:relative;z-index:2}
 .bullet-dot{width:6px;height:6px;border-radius:50%;background:var(--bullet);flex-shrink:0;transition:background var(--dur-fast),transform var(--dur-fast)}
 .bullet:hover .bullet-dot{background:var(--bullet-h);transform:scale(1.3)}
 /* base bullet: a small "rows" glyph stands in for the dot — an at-a-glance "this point is
@@ -622,7 +626,8 @@ body.v-lean #toolbar:has(#search-box:focus){transform:translateY(0)}
    was eagerly chopping normal words when a non-breakable inline pill starved the line,
    e.g. "{2d6} rooms" splitting "rooms" → "roo/ms" at narrow widths. */
 .node-content{flex:1;min-width:0;outline:none;overflow-wrap:break-word;line-height:var(--lh);padding:1px var(--nc-pad);border-radius:var(--r-xs);white-space:pre-wrap}
-.node-content:focus{box-shadow:0 0 0 2px var(--ring)}
+.node-content:focus{outline:2px solid transparent}   /* the caret and the row tint say it; forced colors paints this */
+.nt-quote>.node-row>.node-content[data-editing]{font-family:var(--display-font);font-style:italic;font-size:1.04em;font-variation-settings:'opsz' 12;padding-left:19px}
 .node-content:empty::before{content:attr(data-ph);color:var(--muted);pointer-events:none}
 /* ── per-point note: a second mirrored flex row (invisible gutter clones keep the
    note aligned with the content across every media query) ── */
@@ -671,12 +676,18 @@ body.v-lean #toolbar:has(#search-box:focus){transform:translateY(0)}
 .node-content del{text-decoration:line-through;color:var(--del)}
 .md-list{margin:2px 0;padding-left:1.5em}
 .md-list li{margin:1px 0}
+.md-tasklist li{margin:0}
 ul.md-list{list-style:disc}
 ol.md-list{list-style:decimal}
 ul.md-tasklist{list-style:none;padding-left:.2em}
 .md-task{display:flex;align-items:baseline;gap:.5em}
 .md-task-pad{display:none}/* the checkbox's touch hit extender (#439); the hover:none block reveals it */
-.md-task-check{cursor:pointer;width:16px;height:16px;transform:translateY(2px);flex-shrink:0;accent-color:var(--acc)}
+.md-task-check{cursor:pointer;width:16px;height:16px;margin:0;box-sizing:border-box;transform:translateY(2px);flex-shrink:0;appearance:none;
+  border:1.5px solid var(--bdr-ui);border-radius:var(--r-badge);background:transparent;transition:background var(--dur-fast),border-color var(--dur-fast)}
+.md-task-check:hover{border-color:var(--acc)}
+.md-task-check:checked{background:color-mix(in srgb,var(--acc) 16%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}   /* done is quiet: the on tint, not a solid tile */
+.md-task-check:checked::before{content:'';position:absolute;inset:25% 18% 40%;border:solid var(--acc);border-width:0 0 2px 2px;transform:rotate(-45deg)}   /* out of flow: in flow it moved the box's baseline */
+@media(forced-colors:active){.md-task-check{appearance:auto}}
 .md-dl{margin:2px 0 2px 0}
 .md-dl dt{font-weight:600}
 .md-dl dd{margin:0 0 2px 1.2em;color:var(--muted)}
@@ -1161,17 +1172,25 @@ body.mt-resizing,body.mt-resizing *{user-select:none}
 .fn-content:empty::before{content:'Add a note…';color:var(--muted);pointer-events:none}/* UXP-107: --muted (AA on --bg) reads as lighter than the filled --fg body; no opacity fade */
 
 /* node types */
-.nt-h1{margin-top:28px}.nt-h2{margin-top:18px}.nt-h3{margin-top:10px}
+/* Air above a section is padding, never margin: the row virtualiser measures the box, so a margin
+   made scrolling lurch as headings left the window and cut holes in the indent lines. */
+.nt-h1{padding-top:2rem}.nt-h2{padding-top:1.625rem}.nt-h3{padding-top:.75rem}.nt-h4{padding-top:.5rem}.nt-h5,.nt-h6{padding-top:.625rem}
+.nt-h1>.node-row{padding-bottom:4px}.nt-h2>.node-row{padding-bottom:4px}
+.nt-quote>.node-row,.nt-code>.node-row{padding-block:6px}
+.node-content>:first-child{margin-top:0 !important}.node-content>:last-child{margin-bottom:0 !important}
 .nt-h1>.node-row>.bullet .bullet-dot,.nt-h2>.node-row>.bullet .bullet-dot,.nt-h3>.node-row>.bullet .bullet-dot,.nt-h4>.node-row>.bullet .bullet-dot,.nt-h5>.node-row>.bullet .bullet-dot,.nt-h6>.node-row>.bullet .bullet-dot{opacity:.25}
 /* markdown headings — rendered as real <hN> elements by mdToHtml, on any line */
-.node-content :is(h1,h2,h3,h4,h5,h6).md-h{margin:.1em 0 .15em;line-height:1.18;font-weight:700}
-.node-content :is(h1,h2,h3,h4).md-h{font-family:var(--display-font)}
-.node-content h1.md-h{font-size:2em;font-weight:640;font-variation-settings:'opsz' 84;letter-spacing:-.025em;line-height:1.1}
-.node-content h2.md-h{font-size:1.5em;font-weight:660;font-variation-settings:'opsz' 40;letter-spacing:-.012em}
-.node-content h3.md-h{font-size:1.2em;font-weight:680;font-variation-settings:'opsz' 22}
-.node-content h4.md-h{font-size:1.05em;font-variation-settings:'opsz' 14}
-.node-content h5.md-h{font-size:.8em;font-weight:600;text-transform:uppercase;letter-spacing:.07em}
-.node-content h6.md-h{font-size:.8em;font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
+.nt-h1,h1.md-h{--h-size:2;--h-lh:1.1;--h-wght:640;--h-opsz:84;--h-track:-.025em}
+.nt-h2,h2.md-h{--h-size:1.5;--h-lh:1.18;--h-wght:660;--h-opsz:40;--h-track:-.012em}
+.nt-h3,h3.md-h{--h-size:1.2;--h-lh:1.18;--h-wght:680;--h-opsz:22;--h-track:0}
+.nt-h4,h4.md-h{--h-size:1.05;--h-lh:1.18;--h-wght:700;--h-opsz:14;--h-track:0}
+.nt-h5,h5.md-h,.nt-h6,h6.md-h{--h-size:.8;--h-lh:1.4;--h-wght:600;--h-track:.07em}
+.node-content :is(h1,h2,h3,h4,h5,h6).md-h{margin:0}
+/* The open editor wears the heading's own type, so entering edit moves nothing (visual-spec §4). */
+.node-content :is(h1,h2,h3,h4,h5,h6).md-h,:is(.nt-h1,.nt-h2,.nt-h3,.nt-h4,.nt-h5,.nt-h6)>.node-row>.node-content[data-editing]{font-size:calc(var(--h-size)*1em);line-height:var(--h-lh);font-weight:var(--h-wght);letter-spacing:var(--h-track)}
+.node-content :is(h1,h2,h3,h4).md-h,:is(.nt-h1,.nt-h2,.nt-h3,.nt-h4)>.node-row>.node-content[data-editing]{font-family:var(--display-font);font-variation-settings:'opsz' var(--h-opsz)}
+.node-content :is(h5,h6).md-h{text-transform:uppercase}
+.node-content h6.md-h{color:var(--muted)}
 /* #827 item 10: a pill inside a heading inherits the heading scale (.86em of an h1's 2em
    nearly doubles it), dominating the line. A pill is a computed value — body content, not
    display type — so inside any .md-h it steps back to the body pill size: .86 of the body's
@@ -1184,8 +1203,8 @@ body.mt-resizing,body.mt-resizing *{user-select:none}
    of the page it lives on (DL §2). h1→1.5em (~25.5px) / opsz 60 sits clearly under the 30px title
    (and, once fitZoomTitle shrinks a long title, still reads as a heading, not a rival masthead);
    h2 follows to keep h1>h2. h3–h6 already sit below and are untouched. */
-body.zoomed .node-content h1.md-h{font-size:1.5em;font-variation-settings:'opsz' 60}
-body.zoomed .node-content h2.md-h{font-size:1.25em;font-variation-settings:'opsz' 34}
+body.zoomed :is(.nt-h1,h1.md-h){--h-size:1.5;--h-opsz:60}
+body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
 /* markdown blockquote — element-driven so it works on any line */
 .node-content blockquote.md-bq{border-left:2px solid var(--acc);padding-left:14px;margin:6px 0 6px 2px;color:color-mix(in srgb,var(--fg) 88%,var(--bg));font-family:var(--display-font);font-style:italic;font-size:1.04em;font-variation-settings:'opsz' 12}
 /* Spoiler block (>! ): concealed with a blur until clicked/keyed to reveal. Reveal is transient (resets on re-render), no stored state. */
@@ -1202,7 +1221,8 @@ body.zoomed .node-content h2.md-h{font-size:1.25em;font-variation-settings:'opsz
 .node-content pre.md-code{font-family:var(--mono);font-size:.88em;background:var(--cbg);border:1px solid var(--bdr);padding:10px 14px;border-radius:var(--r-md);overflow-x:auto;margin:4px 0;white-space:pre;line-height:1.5}
 .node-content pre.md-code code{background:none;padding:0;font-size:1em;border-radius:0}
 /* while editing a code node the raw ``` text shows in monospace */
-.nt-code>.node-row>.node-content[data-editing]{font-family:var(--mono);font-size:.9em}
+.nt-code>.node-row>.node-content[data-editing]{font-family:var(--mono);font-size:.88em;line-height:1.5}
+.nt-code>.node-row:not(:has([data-editing])){--line:calc(.88*1.5*1.0625rem + 20px)}
 .nt-code>.node-row>.bullet .bullet-dot{opacity:.2}
 /* paragraph. The ¶ REPLACES the dot in place: display:none (not opacity:0) removes the
    invisible placeholder dot from the flex flow, so the ¶ sits at the same x as every other
@@ -1225,14 +1245,14 @@ body.zoomed .node-content h2.md-h{font-size:1.25em;font-variation-settings:'opsz
 /* ol number — sibling in row, not inside bullet; fade the dot so the number leads */
 .nt-ol>.node-row>.bullet .bullet-dot{opacity:0;transition:opacity var(--dur-fast)}
 .nt-ol>.node-row>.bullet:hover .bullet-dot{opacity:.55}
-.ol-num{color:var(--muted);font-size:.88em;font-variant-numeric:tabular-nums;padding-right:5px;flex-shrink:0;user-select:none;line-height:var(--lh)}
+.ol-num{color:var(--muted);font-variant-numeric:tabular-nums;min-width:2em;text-align:right;margin-left:-6px;padding:1px 6px 0 0;flex-shrink:0;user-select:none;line-height:var(--lh)}
 /* todo checked */
 .nt-todo.checked>.node-row>.node-content{text-decoration:line-through;color:var(--muted)}
 /* TODO state badges + priority chips (display-mode overlay; edit mode shows plain text) */
 /* Base rule carries the accent tint so custom-sequence states render themed;
    the four built-in classes override it, and any sequence's DONE-side state
    gets the muted look via .todo-state-isdone (declared last so it wins). */
-.todo-state{display:inline-block;font-size:var(--em-xs);font-weight:600;letter-spacing:.06em;padding:1px 6px;border-radius:var(--r-badge);vertical-align:middle;margin-right:4px;line-height:1.5;cursor:pointer;user-select:none;background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc)}
+.todo-state{display:inline-block;font-size:var(--em-xs);font-weight:600;letter-spacing:.04em;padding:0 6px;border-radius:var(--r-badge);vertical-align:.13em;margin-right:6px;line-height:1.5;cursor:pointer;user-select:none;background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc)}
 .todo-state-todo{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc)}
 .todo-state-next{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
 .todo-state-waiting{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
@@ -1292,12 +1312,13 @@ body.zoomed .node-content h2.md-h{font-size:1.25em;font-variation-settings:'opsz
 .query-empty{display:block;padding:5px 10px;font-size:.86em;color:var(--muted)}
 .query-pill.query-bad{border-style:dashed;color:var(--del);cursor:default}
 /* #541: the count variant is a compact INLINE pill (the number is the content), not the block list */
-.todo-prio{display:inline-block;font-size:var(--em-xs);font-weight:600;letter-spacing:.06em;padding:1px 6px;border-radius:var(--r-badge);vertical-align:middle;margin-right:4px;line-height:1.5;user-select:none;cursor:pointer;background:color-mix(in srgb,var(--muted) 16%,transparent);color:var(--muted)}/* UXP-151: a muted fallback for out-of-range letters; the a/b/c variants override. UXP-177: cursor:pointer — it's clickable (opens the state/priority picker) like .todo-state */
+.todo-prio{display:inline-block;font-size:var(--em-xs);font-weight:600;letter-spacing:.04em;padding:0 6px;border-radius:var(--r-badge);vertical-align:.13em;margin-right:4px;line-height:1.5;user-select:none;cursor:pointer;background:color-mix(in srgb,var(--muted) 16%,transparent);color:var(--muted)}/* UXP-151: a muted fallback for out-of-range letters; the a/b/c variants override. UXP-177: cursor:pointer — it's clickable (opens the state/priority picker) like .todo-state */
 .todo-prio-a{background:color-mix(in srgb,var(--bad) 16%,transparent);color:var(--bad)}
 .todo-prio-b{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
 .todo-prio-c{background:color-mix(in srgb,var(--info) 16%,transparent);color:var(--info)}
 /* progress cookie [/]/[%] — a muted monospace tally; goes success-hued when complete */
-.cookie{display:inline-block;font-family:var(--mono);font-size:.82em;font-weight:600;padding:0 5px;border-radius:var(--r-badge);vertical-align:baseline;line-height:1.5;user-select:none;background:color-mix(in srgb,var(--muted) 14%,transparent);color:var(--muted)}
+.cookie{display:inline-block;font-size:var(--em-xs);font-weight:600;letter-spacing:.04em;font-variant-numeric:tabular-nums;padding:0 6px;border-radius:var(--r-badge);vertical-align:.13em;line-height:1.5;user-select:none;background:color-mix(in srgb,var(--muted) 14%,transparent);color:var(--muted)}
+:is(.md-h,.zoom-title) :is(.cookie,.todo-state,.todo-prio){font-family:var(--font);font-size:calc(.72*1.0625rem);font-variation-settings:normal;vertical-align:.3em}
 .cookie-full{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
 /* progress clock [o N/M]: the cookie's compact bracket look, but CLICKABLE (advances a
    manual counter). The ring glyph is content, the mono count is truth. #646. */
@@ -1336,13 +1357,13 @@ body.zoomed .node-content h2.md-h{font-size:1.25em;font-variation-settings:'opsz
 @media(prefers-reduced-motion:reduce){.act-pill{transition:none}}
 /* per-node properties — a row of key:value chips below the content */
 .props-area{display:flex;flex-wrap:wrap;gap:4px;padding:1px 3px 3px;flex:1;min-width:0}
-.prop-chip{display:inline-flex;align-items:baseline;font-size:.82em;border-radius:var(--r-badge);padding:0 5px;line-height:1.5;background:color-mix(in srgb,var(--muted) 12%,transparent);cursor:pointer;user-select:none}
+.prop-chip{display:inline-flex;align-items:baseline;font-size:var(--em-sm);border-radius:var(--r-badge);padding:0 6px;line-height:1.5;background:color-mix(in srgb,var(--muted) 10%,transparent);cursor:pointer;user-select:none}
 .prop-chip:hover{background:color-mix(in srgb,var(--acc) 16%,transparent)}
 .prop-chip:focus-visible{outline:2px solid var(--acc);outline-offset:1px;border-radius:var(--r-badge)}
-.prop-key{color:var(--muted);font-weight:600}
+.prop-key{color:var(--muted);margin-right:6px}
 .prop-icon{color:var(--muted);margin-right:4px;font-size:.9em;align-self:center}/* #464: optional per-property icon */
-.prop-sep{color:var(--muted);margin:0 3px}
-.prop-val{color:var(--fg)}
+.prop-sep{display:none}
+.prop-val{color:var(--fg);font-weight:500}
 .prop-chip.prop-due-overdue .prop-val{color:var(--bad)}
 .prop-chip.prop-due-today .prop-val{color:var(--ok)}
 .prop-chip.prop-due-soon .prop-val{color:var(--acc)}
@@ -1381,7 +1402,8 @@ body.zoomed .node-content h2.md-h{font-size:1.25em;font-variation-settings:'opsz
    sat in the bullet slot, so the row read as its own list entry. Hide that marker and
    pull the chips snug under the point's text, so they read as an attached caption. */
 .node-props-row>.bullet .note-mark{visibility:hidden}
-.node-props-row{padding-top:0;margin-top:-2px}
+.node-props-row{padding-top:0;padding-bottom:4px}
+.nt-todo>.node-props-row>.props-area{padding-left:calc(.7em + 19px)}   /* under the words, past the checkbox */
 .node-props-row>.props-area{padding-top:0}
 /* pill family hues: one custom property per artifact family, mixed at whisper level so
    each widget kind is identifiable without turning the line into candy */
@@ -2270,14 +2292,13 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 
 /* drag and drop */
 .dragging{opacity:.3}
-.drop-child-hi>.node-row>.node-content{outline:2px solid var(--acc);outline-offset:2px;border-radius:var(--r-sm)}/* UXP-156 */
 #drop-line{position:fixed;height:2px;background:var(--acc);border-radius:2px;pointer-events:none;z-index:800;display:none}
 #drop-line::before{content:'';position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:50%;background:var(--acc)}
 .bullet[draggable=true]{cursor:grab}
 .bullet[draggable=true]:active{cursor:grabbing}
 
 /* multi-select */
-.node-selected>.node-row{background:var(--sel);box-shadow:inset 3px 0 0 var(--acc);border-radius:var(--r-sm)}/* UXP-156; #1820: the accent bar carries the 3:1 the 10% tint cannot */
+.node-selected>.node-row{background:var(--sel);box-shadow:inset 3px 0 0 var(--acc);border-radius:0}/* UXP-156; #1820: the accent bar carries the 3:1 the 10% tint cannot */
 @media(forced-colors:active){.node-selected>.node-row{background:Highlight;color:HighlightText}}/* #1820: forced colors drops the tint and the bar */
 body.pointer-nav .node-cursor>.node-row{outline-color:transparent}
 .node-cursor>.node-row{outline:2px solid var(--acc);outline-offset:-2px;border-radius:var(--r-sm)}/* UXP-156 */
@@ -2468,8 +2489,8 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
      DL §2 inversion reintroduced at this breakpoint. Step the zoomed headings down to sit under
      the 22px title (h1 1.15em ~19.5px / opsz 40, h2 1.1em ~18.7px), h1>h2 preserved. Do NOT raise
      the title (DL §2 forbids it; fitZoomTitle only shrinks). */
-  body.zoomed .node-content h1.md-h{font-size:1.15em;font-variation-settings:'opsz' 40}
-  body.zoomed .node-content h2.md-h{font-size:1.1em;font-variation-settings:'opsz' 22}
+  body.zoomed :is(.nt-h1,h1.md-h){--h-size:1.15;--h-opsz:40}
+  body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.1;--h-opsz:22}
   /* keep floating menus inside the viewport */
   #slash-menu{width:min(204px,calc(100vw - 16px))}
   #bpop{min-width:0;width:min(248px,calc(100vw - 16px))}
@@ -2670,8 +2691,8 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
   #level-ctl .lvl-btn,#fm-levels .lvl-btn{min-height:40px;padding:5px 11px;display:flex;align-items:center;justify-content:center}
   .logo{min-height:44px;display:flex;align-items:center}
   /* left-gutter controls */
-  .collapse-btn{width:24px;height:30px;font-size:var(--fs-xs)}
-  .bullet{height:30px;padding:0 7px;gap:6px}
+  .collapse-btn{width:24px;font-size:var(--fs-xs)}
+  .bullet{padding:0 7px;gap:6px}
   /* Gesture arbitration (the touch-jank fix): touch-action must be set BEFORE a gesture
      starts — the browser is otherwise free to claim any pan as a scroll and pointercancel
      the app's gesture mid-flight (the mid-drag style.touchAction set was a spec no-op).
@@ -2703,7 +2724,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
      tap-to-zoom) at ~22px visible width. An invisible overlay lifts the HIT AREA to the
      44px floor without moving the gutter (guardrail 5's overlay path, like .cap-add).
      Horizontal growth stays modest so it never steals collapse-chevron or text taps. */
-  .bullet::after{content:'';position:absolute;inset:-7px -5px}
+  .bullet::before{content:'';position:absolute;left:-5px;right:-5px;top:50%;height:44px;transform:translateY(-50%)}
   /* Touch has no hover, so the bullet's press-hold menu + drag-to-nest are invisible.
      A faint always-on ring makes the dot read as an interactive control (more than a
      decorative dot), hinting it's pressable. Single-tap still zooms; the ring is the
@@ -2712,11 +2733,14 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
   /* dimmed-dot block types (headings/quote/code/para/divider) keep their muted look:
      no ring where the dot itself is faded or hidden. */
   .nt-h1>.node-row .bullet-dot,.nt-h2>.node-row .bullet-dot,.nt-h3>.node-row .bullet-dot,.nt-h4>.node-row .bullet-dot,.nt-h5>.node-row .bullet-dot,.nt-h6>.node-row .bullet-dot,.nt-quote>.node-row .bullet-dot,.nt-code>.node-row .bullet-dot,.nt-para>.node-row .bullet-dot,.nt-divider>.node-row .bullet-dot{box-shadow:none}
-  .md-task-check{width:24px;height:24px}
+  .md-task-check{width:24px;height:24px;margin-block:-6px;transform:translateY(6px)}   /* bigger box, same line */
   /* Ticking is the single most common list action, and the 24px box was the WHOLE target
      (#439). A native checkbox renders no pseudo-elements, so the .md-task-pad sibling is
      the overlay: it lifts the HIT area to ~40px over the checkbox zone while the visible
      box stays 24px. It sits above the input (positioned sibling); both routes toggle. */
+  .nt-todo>.node-props-row>.props-area{padding-left:calc(.7em + 29px)}
+  .note-mark{width:8px}   /* the touch dot's width, or the second row starts left of the first */
+  .ghost-row{margin-left:12px;padding-left:16px}   /* and New point starts where text does */
   .md-task{position:relative}
   .md-task-pad{display:block;position:absolute;left:-8px;top:-6px;width:40px;height:40px}
   /* base header strip: the view switcher / Rows / collapse controls are desktop-compact
@@ -2790,7 +2814,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
      own -5px overlay reaches back over its right edge. The bullet is the app's most important
      touch target, so the chevron yields rather than contests it, and grows LEFT into empty
      gutter instead. Symmetric growth here would just re-fight the same pixel. */
-  .collapse-btn::after{content:'';position:absolute;inset:0 0 0 -6px}
+  .collapse-btn::after{content:'';position:absolute;right:0;top:50%;width:30px;height:30px;transform:translateY(-50%)}
   .io-chip::after,.ag-toggle::after,.tl-toggle::after{content:'';position:absolute;inset:-4px 0}
   /* prop chips sit inline in a point's text, so they grow vertically only and by less than half
      the row gap — verified against the rows above and below, which keep their own taps */

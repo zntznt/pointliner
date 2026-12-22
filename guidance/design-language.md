@@ -108,10 +108,15 @@ soft-text-grade (low) to high-contrast display (high). Larger element ⇒ higher
   descendant markdown `# heading` is `2em` ≈ 34px (opsz 84), so a `# child` would out-size and
   out-grade the masthead of the page it lives on (and `fitZoomTitle` can shrink a long title
   further). The rule is enforced by **stepping descendant headings down inside a zoomed page**
-  (`body.zoomed .node-content h1.md-h`→1.5em/opsz 60, h2→1.25em/opsz 34; UXP-108), not by raising
+  (`body.zoomed` sets `--h-size` 1.5 / opsz 60 for h1, 1.25 / opsz 34 for h2; UXP-108), not by raising
   the title. The title must never render *smaller* or *lower-grade* than its children's headings.
-- **Display ceiling: ~2em for h1.** This is a click-anywhere-to-edit editor; dramatic
-  display/edit reflow makes the caret feel broken. Do not push past it.
+- **Display ceiling: ~2em for h1.** Do not push past it.
+- **Entering edit moves nothing.** The open editor wears the point's own typeface, size and leading.
+  Each heading level states its type once, as `--h-*` on the point, and the rendered heading, the
+  editor and the marker all read it. Code is the exception: its fences are text only the editor shows.
+- **A marker is as tall as the first line it points at** (`--line`), so its dot sits on that line's
+  centre on every point type. **Air above a point is padding, never margin**: the row virtualiser
+  measures the box, and a margin made scrolling lurch and cut the indent lines.
 
 **Decision: body 17px / `--lh:1.55` / 720px measure.** ≈72–79 CPL. Lower the measure *or*
 raise the body — never both (the panel pinned this trade-off). Code blocks override to
@@ -220,7 +225,8 @@ theme, and `accent-color:var(--acc)` keeps them on brand.
 
 **Decision: pill grammar.** The stadium pill is the *artifact* signature (dice, markov,
 table, grammar, math, var, seq); status badges/chips stay small rectangles (`--r-xs`+1) —
-two shapes, two meanings, shared vertical metrics (`.72em/600/.06em`, `padding:1px 6px`).
+two shapes, two meanings. State, priority and progress chips share one metric (`.72em/1.5`, 600,
+`.04em`, `padding:0 6px`); a priority shows its letter, not its `[#A]` source.
 - Each pill family carries its own hue via `--pill`, mixed at **9% into the background and 24%
   into the border**, over whatever surface it sits on. Hues are **theme-paired** (a fixed hue sank
   to 2.4:1 in dark) and none may equal a semantic token: math used to *be* `--warn`. The values are
@@ -228,6 +234,8 @@ two shapes, two meanings, shared vertical metrics (`.72em/600/.06em`, `padding:1
   pill and the query-base strip. A new artifact family picks a distinct pair in the same PR.
 - **One box per pill** — no bordered/filled boxes nested inside (the dice breakdown is
   flat muted text). Typography differentiates internals.
+- **An open point is shown by its caret and row tint alone.** It draws no ring: a box around the
+  sentence being written is noise. Everything else that takes focus keeps the solid outline.
 - **The `--ring` glow means focus, not hover.** Pill hover = accent border + 10% tint;
   `:focus-visible` = solid accent outline (the glow may remain as decoration around it).
   Don't re-blur the focus indicator into a 20%-alpha ghost.

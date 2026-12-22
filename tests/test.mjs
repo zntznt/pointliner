@@ -27057,9 +27057,8 @@ test('#1820: the row cursor and the selection carry a solid accent cue, and sele
   const sel = rule('.node-selected>.node-row');
   const bar = sel.match(/box-shadow:inset (\d+)px 0 0 var\(--acc\)/);
   assert.ok(bar && Number(bar[1]) >= 2, `the selected row needs a solid accent bar, not the tint alone: "${sel}"`);
-  const fc = CSS_TEXT.match(/@media\(forced-colors:active\)\{([^@]*?)\}\s*\}/);
-  assert.ok(fc, 'no @media(forced-colors:active) block');
-  assert.match(fc[1], /\.node-selected>\.node-row\{[^}]*background:Highlight/, 'forced colors: a selected row must paint the system Highlight');
+  const fc = nonEmpty([...CSS_TEXT.matchAll(/@media\(forced-colors:active\)\{([^@]*?)\}\s*\}/g)], 'forced-colors blocks').map(m => m[1]).join('}');
+  assert.match(fc, /\.node-selected>\.node-row\{[^}]*background:Highlight/, 'forced colors: a selected row must paint the system Highlight');
 });
 
 test('UXP-191: the base font is rem, not px, so the browser font-size preference is honored (P3-3)', () => {
@@ -27227,7 +27226,7 @@ test('visual scales: strays only fall (guidance/visual-spec.md)', () => {
     + 'background:color-mix(in srgb,var(--acc) 7%,red);transition:color .1s,top var(--dur-fast)}.b{font-size:var(--fs-xs);gap:8px}', 'font-size:12px'),
   { fontSizes: 1, fontSizesInJs: 1, spacing: 2, opacities: 1, accentTints: 1, durations: 1 }, 'the scanner, on a known input');
   assert.deepEqual(offScale(CSS_TEXT, JS_TEXT),
-    { fontSizes: 135, fontSizesInJs: 41, spacing: 271, opacities: 30, accentTints: 0, durations: 52 },
+    { fontSizes: 124, fontSizesInJs: 41, spacing: 266, opacities: 30, accentTints: 0, durations: 52 },
     'a value left or joined a scale: use a step from guidance/visual-spec.md, and lower the count when one moves onto it');
 });
 
@@ -31369,9 +31368,9 @@ test('UXP-248 the 24px tap floor holds for the shared controls the enlargement p
     'prop chips sit inline in a point text, so they may only grow vertically');
   // The chevron measured 23 despite being 24 wide: the bullet's own -5px overlay reached back over
   // it. The bullet is the app's most important touch target, so the chevron grows LEFT and yields.
-  assert.ok(/\.collapse-btn::after\{content:'';position:absolute;inset:0 0 0 -6px\}/.test(hoverNone),
+  assert.ok(/\.collapse-btn::after\{content:'';position:absolute;right:0;top:50%;width:30px;/.test(hoverNone),
     'the chevron must grow away from the bullet, not contest the same pixel');
-  assert.ok(/\.bullet::after\{content:'';position:absolute;inset:-7px -5px\}/.test(hoverNone),
+  assert.ok(/\.bullet::before\{content:'';position:absolute;left:-5px;right:-5px;top:50%;height:44px;/.test(hoverNone),
     'the bullet overlay it yields to must still be the documented one');
   // The guide nav and document title live in scrollable panes (overflow:auto), which clip any
   // overlay — for those two only, the visual box itself has to grow, and by padding not height.
@@ -31473,11 +31472,11 @@ test('#1173 the tap floor is COMPUTED from the CSS, and the sub-44 controls are 
   // proof: it detects a new sub-floor control and a shrinking hit area, and the list may shrink but
   // never grow silently. Stating that limitation is the #1132 precedent.
   const R = [
-    { sel: '.bullet', box: { w: null, h: declared('.bullet', 'height') }, ov: overlayInset('.bullet'),
+    { sel: '.bullet', box: { w: null, h: null }, ov: overlayInset('.bullet'),
       want: { h: 44 }, why: 'reaches 44 vertically; horizontal growth stays modest ON PURPOSE so it never steals collapse-chevron or text taps' },
     { sel: '.est-edit', ...rolledPencil(),
       want: { w: 44, h: 44 }, why: 'the only control at 44 on BOTH axes: shown after a roll, a fixed 44x44 overlay above the re-roll body' },
-    { sel: '.collapse-btn', box: { w: declared('.collapse-btn', 'width'), h: declared('.collapse-btn', 'height') },
+    { sel: '.collapse-btn', box: { w: declared('.collapse-btn', 'width'), h: null },
       ov: overlayInset('.collapse-btn'), want: { w: 30, h: 30 },
       why: 'grows LEFT only and yields to the bullet, which reached back over it; contesting the same pixels is worse than 30' },
     { sel: '.md-task-check', box: { w: declared('.md-task-check', 'width'), h: declared('.md-task-check', 'height') },
