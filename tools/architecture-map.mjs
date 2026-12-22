@@ -6,14 +6,19 @@ import { inlineScripts } from './check-undefined-names.mjs';
 
 const { Linter } = createRequire(new URL('./ci/package.json', import.meta.url))('eslint');
 
-export function analyze(code) {
+export function parseSource(code, sourceType = 'script', visitors = {}) {
   let source;
-  const capture = { create(context) { source = context.sourceCode; return {}; } };
+  const capture = { create(context) { source = context.sourceCode; return visitors; } };
   const errors = new Linter().verify(code, [{
-    languageOptions: { ecmaVersion: 'latest', sourceType: 'script' },
+    languageOptions: { ecmaVersion: 'latest', sourceType },
     plugins: { audit: { rules: { capture } } }, rules: { 'audit/capture': 'error' },
-  }]);
+  }], { allowInlineConfig: false });
   if (errors.length || !source) throw Error(JSON.stringify(errors));
+  return source;
+}
+
+export function analyze(code) {
+  const source = parseSource(code);
   const banners = source.getAllComments().filter(c => c.type === 'Line' && /^\s*═+ DOMAIN:/.test(c.value));
   if (!banners.length) throw Error('Missing DOMAIN banners');
   const domains = banners.map(c => c.value.split('DOMAIN:')[1].replace(/═+$/, '').trim());

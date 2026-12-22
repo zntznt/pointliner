@@ -9,7 +9,7 @@ The optional hosted PWA and the guide remain separate.
 ```sh
 node tools/build.mjs                 # regenerate the committed application
 node tools/build.mjs --check         # compare only, never repair
-node --test tests/build.test.mjs tests/test.mjs
+node --test tests/build.test.mjs tests/core/*.test.mjs tests/test.mjs
 python3 tools/symbol-index.py --check
 ```
 
@@ -22,15 +22,16 @@ during a mutation test: the runner temporarily edits the artifact to test its gu
 
 | Path under src/ | Role |
 |---|---|
-| `manifest.json` | The only authority for assembly order. Each path is relative to src/. |
+| `manifest.json` | Ordered list of top-level parts. Each path is relative to src/. |
 | `shell/` | HTML fragments, CSP, style/script boundaries, embedded OPML island and editor chrome. |
 | `assets/` | Embedded Font Awesome subset and typeface CSS. Keep font attribution. |
 | `styles/app.css` | App styles. Runtime palette changes also live in the script. |
 | `legacy/` | Strict-mode preamble, then the 17 domain regions of one classic script. Search by symbol. |
+| `core/` | Standalone ES modules for numbers and durations, formatting, and dice parsing. |
 
-The assembler concatenates literal bytes, including boundary whitespace. No separators,
+The assembler expands core imports, then concatenates literal bytes, including boundary whitespace. No separators,
 transpilation or minification. Keep UTF-8 and LF, and keep scratch files outside `src/`.
-New parts need one manifest entry, one directory from the table, a lowercase kebab-case
+New top-level parts need one manifest entry, one directory from the table, a lowercase kebab-case
 basename (digits allowed), and a .js, .css, .html or .txt extension. Invalid, missing,
 unlisted, duplicate or linked files fail the build before the previous output is replaced.
 The output is staged on the same filesystem and renamed into place.
@@ -38,6 +39,34 @@ The output is staged on the same filesystem and renamed into place.
 **The fragments still share a scope.** Do not add runtime imports or load the pieces
 separately. Preserve execution order, especially cache registrations, UI listeners and
 boot. The assembly step changes packaging, not JavaScript semantics.
+
+### Standalone core modules
+
+A module in `src/core/` has one insertion point, not a manifest entry. Replace the
+original declarations in a legacy fragment with a line like this:
+
+```js
+import { parseDuration, readNumber, formatDuration } from '../core/numbers.mjs';
+```
+
+Keep the declarations in the module and end it with this matching line:
+
+```js
+export { parseDuration, readNumber, formatDuration };
+```
+
+Use exactly this spacing, quoting, name order and final LF. The build substitutes
+the declarations at the import site, preserving initialization order. No aliases,
+default exports or transitive imports. This is not a general-purpose bundler.
+
+Keep modules independent of the DOM, application state and each other. Declare only
+functions and literal constants at top level and export every binding: each becomes
+visible in the shared script. CI checks these constraints with ESLint's scope data
+and independently compares expansion at real import locations to the shipped script.
+
+Run `node --test tests/core/*.test.mjs` for direct imports without a browser or VM.
+Keep the existing VM suite and mutation targets on the assembled HTML as well:
+they test what ships, including the connections to legacy callers.
 
 ## Dependency baseline at `35ca2fe`
 
@@ -65,7 +94,7 @@ From the repository root, install the existing locked development tools if neede
 
 ```sh
 npm ci --prefix tools/ci --ignore-scripts --no-audit --no-fund
-node tools/architecture-map.test.mjs
+node --test tools/architecture-map.test.mjs tools/core-boundaries.test.mjs
 node tools/architecture-map.mjs
 node tools/architecture-map.mjs fileHandle
 node tools/architecture-map.mjs --json > /tmp/pointliner-map.json
@@ -112,27 +141,6 @@ uses the registration ordinal. Never register through a top-level await or a dyn
 
 Continue moving cohesive groups as their shared helpers become available. The
 original runners still contain most tests. Keep the existing entry paths stable.
-
-### Extract a first real module: numeric values
-
-Move `parseDuration`, `readNumber` and `formatDuration` together into
-`src/core/numbers.js`. Their only internal dependency is readNumber → parseDuration.
-All other direct references are standard built-ins. Thirteen declarations consume
-readNumber, including table sorting, property inference, search and CSV import/export.
-Keep calendar interpretation and aggregate formatting outside this boundary.
-
-- Export named functions and import them directly in Node tests. Cover grouped
-  currency, percent semantics, invalid grouping, signed durations, seconds and
-  rounding. Compare the old and new implementations on the same inputs.
-- Bundle the module for the browser at build time, exposing just these three names
-  to the classic script through a temporary adapter. Keep names readable. No
-  runtime imports or fetches. Delete the adapter once consumers have migrated.
-- Before switching consumers, migrate affected source pins, mutation targets and
-  the `need` list in tests/load-cores.mjs. Test actual mutations against the new
-  source or the generated artifact as appropriate, never a dead duplicate.
-- Next candidates: formatMathResult (built-ins only) and the parseDice parser
-  together with DICE_TERM_SRC. Do not move the whole generator or math domain:
-  the second largest cycle includes grammar, query, check and brace dispatch.
 
 ### Give shared state a single owner
 

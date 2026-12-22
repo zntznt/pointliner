@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 const parts = ['shell/head.html', 'styles/base.css', 'legacy/start.js'];
-const body = ['<style>\r\n', '/* café */</style>\n', '<script>go()</script>'];
+const body = ['<style>\r\n', '/* café */</style>\n', 'go()'];
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'pointliner build '));
@@ -72,6 +72,49 @@ test('refuse invalid arguments and incomplete or unsafe manifests without replac
     rmSync(join(src, path));
   }
   assert.equal(readFileSync(output, 'utf8'), 'previous');
+});
+
+test('core declarations retain their position and bytes; a changed module makes the build stale', t => {
+  const { src, output, run } = fixture(t);
+  mkdirSync(join(src, 'core'));
+  const module = join(src, 'core', 'values.mjs');
+  const declaration = "function value() { return '✓ $& $1'; }\n";
+  const end = 'export { value };\n';
+  writeFileSync(module, declaration + end);
+  writeFileSync(join(src, parts[2]), "before();\nimport { value } from '../core/values.mjs';\nafter();\n");
+  run(true);
+  run(true, '--check');
+  const expected = body.slice(0, 2).join('') + 'before();\n' + declaration + 'after();\n';
+  assert.equal(readFileSync(output, 'utf8'), expected);
+  writeFileSync(module, declaration.replace('✓', '✗') + end);
+  run(false, '--check');
+  assert.equal(readFileSync(output, 'utf8'), expected);
+  run(true);
+  assert.equal(readFileSync(output, 'utf8'), expected.replace('✓', '✗'));
+});
+
+test('incomplete or unsupported module wiring leaves the last good build intact', t => {
+  const { src, output, run } = fixture(t);
+  run(true);
+  const legacy = join(src, parts[2]);
+  const use = "import { value } from '../core/values.mjs';\n";
+  writeFileSync(legacy, use);
+  run(false); // missing
+  mkdirSync(join(src, 'core'));
+  const module = join(src, 'core', 'values.mjs');
+  writeFileSync(module, 'const value = 1;\nexport { value };\n');
+  for (const invalid of ['', use + use, use.replace('value ', 'other '),
+    use.replace('value ', 'value as other '), use.replace('core/', 'core/../core/')]) {
+    writeFileSync(legacy, invalid);
+    run(false);
+  }
+  writeFileSync(legacy, use);
+  for (const invalid of ['const value = 1;', 'const value = 1;\nexport { other };\n',
+    "import './other.mjs';\nconst value = 1;\nexport { value };\n"]) {
+    writeFileSync(module, invalid);
+    run(false);
+  }
+  assert.equal(readFileSync(output, 'utf8'), body.join(''));
 });
 
 test('links cannot redirect the source, a part, the manifest or the output', t => {

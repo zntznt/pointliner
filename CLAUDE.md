@@ -7,14 +7,14 @@ A single-file, offline, vanilla-JS outliner. Every point can generate (`{2d6}`) 
 ```bash
 node tools/build.mjs            # assemble src/ into index.html after editing (Node 22, no install)
 node tools/build.mjs --check    # read-only; fails on a missing or stale distribution
-node --test tests/build.test.mjs tests/suite-modules.test.mjs
+node --test tests/build.test.mjs tests/core/*.test.mjs tests/suite-modules.test.mjs
 node --test tests/test.mjs      # the gate: pure cores + source pins + drift guards, offline
 node --test tests/browser.mjs   # checks driving real Chromium; skips cleanly without playwright
 node tools/browser-shards.mjs   # the same checks as 3 parallel shards on one shared Chromium (local, ~6.5 min)
 node tools/check-undefined-names.mjs --self-test   # undefined names in the shipped code; needs eslint (see the tool's header)
 ```
 
-Commit source changes and the rebuilt `index.html` together. Resolve conflicts in `src/`, then rebuild. The assembled classic script still shares one scope; do not load the fragments separately. All runtime tests and the symbol index read the assembled file. Never rebuild during a mutation run.
+Commit source changes and the rebuilt `index.html` together. Resolve conflicts in `src/`, then rebuild. The assembled classic script still shares one scope; do not load the fragments separately. The VM suite, browser tests and symbol index read the assembled file. Only tests/core/ imports the standalone src/core/ modules directly. Follow guidance/source-architecture.md for the build-time import format. After npm ci --prefix tools/ci, run `node --test tools/architecture-map.test.mjs tools/core-boundaries.test.mjs` to check module isolation and script assembly. Never rebuild during a mutation run.
 
 No typecheck. The one lint is ESLint's `no-undef`, and only that: a name read but never declared throws only when its line runs, often inside a `try` that swallows it, and source pins cannot see it (they prove a name is present, not that it resolves). CI runs it in the `undefined-names` job.
 

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Script } from 'node:vm';
-import { analyze } from './architecture-map.mjs';
+import { analyze, parseSource } from './architecture-map.mjs';
 import { inlineScripts } from './check-undefined-names.mjs';
 
 test('lexical references exclude shadowing, properties and initialization; callbacks retain their owner', () => {
@@ -40,7 +40,22 @@ test('manifest JS parts are complete strict-script units and match the shipped s
   const js = JSON.parse(read('src/manifest.json')).filter(path => path.endsWith('.js'));
   assert.equal(js.length, graph.domains.length + 1);
   assert.equal(new Set(graph.domains).size, graph.domains.length);
-  const parts = js.map(path => read('src/' + path));
+  // Independent check of the assembler: splice only actual top-level import nodes.
+  // Text inside a template or comment must never become a module insertion point.
+  const parts = js.map(path => {
+    let part = read('src/' + path);
+    const { ast } = parseSource(part, 'module');
+    for (const node of ast.body.filter(n => n.type === 'ImportDeclaration').reverse()) {
+      assert.match(node.source.value, /^\.\.\/core\/[a-z0-9-]+\.mjs$/);
+      const leaf = read('src/' + node.source.value.slice(3));
+      const end = parseSource(leaf, 'module').ast.body.at(-1);
+      assert.equal(end.type, 'ExportNamedDeclaration');
+      const [start, stop] = node.range;
+      assert.equal(part[stop], '\n');
+      part = part.slice(0, start) + leaf.slice(0, end.range[0]) + part.slice(stop + 1);
+    }
+    return part;
+  });
   assert.equal(parts[0].trim(), "'use strict';");
   for (const [i, part] of parts.entries()) {
     new Script("'use strict';\n" + part, { filename: js[i] });
