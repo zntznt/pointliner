@@ -221,16 +221,14 @@ theme, and `accent-color:var(--acc)` keeps them on brand.
 **Decision: pill grammar.** The stadium pill is the *artifact* signature (dice, markov,
 table, grammar, math, var, seq); status badges/chips stay small rectangles (`--r-xs`+1) —
 two shapes, two meanings, shared vertical metrics (`.72em/600/.06em`, `padding:1px 6px`).
-- Each pill family carries a fixed hue via `--pill`, mixed at **7% into the background and
-  22% into the border** — identity at whisper level, never candy. Family hues: dice
-  `#9a3b2e`, markov/seq `#3d6280`, grammar `#4a7a4d` (roll tables render as grammar pills
-  since the rolltable collapse; the old table hue `#5b3a6e` is retired), math `#8a5300`,
-  var `#2a7f74`, est `#5a4a8a`, query `#4a6b8a` (the query pill QP-1 and the query-base strip;
-  a muted info-blue, distinct from the markov/seq slate `#3d6280`). A new artifact family picks a
-  distinct hue here in the same PR.
+- Each pill family carries its own hue via `--pill`, mixed at **9% into the background and 24%
+  into the border**, over whatever surface it sits on. Hues are **theme-paired** (a fixed hue sank
+  to 2.4:1 in dark) and none may equal a semantic token: math used to *be* `--warn`. The values are
+  in `guidance/visual-spec.md` §2; markov and seq share one, and the query hue covers the query
+  pill and the query-base strip. A new artifact family picks a distinct pair in the same PR.
 - **One box per pill** — no bordered/filled boxes nested inside (the dice breakdown is
   flat muted text). Typography differentiates internals.
-- **The `--ring` glow means focus, not hover.** Pill hover = accent border + 6% tint;
+- **The `--ring` glow means focus, not hover.** Pill hover = accent border + 10% tint;
   `:focus-visible` = solid accent outline (the glow may remain as decoration around it).
   Don't re-blur the focus indicator into a 20%-alpha ghost.
   A control that keeps a tint or box-shadow look sets `outline:2px solid transparent`, never
@@ -313,7 +311,7 @@ UXP-21 established keeps working alongside it.
 - **Agenda dated-point chips: one tint recipe, two recorded densities.** Every surface
   that renders a dated point (List `.ag-chip`, Week `.agw-item`, Month `.agc-item`) uses
   the ONE urgency recipe — 10% token bg, 35% border (overdue/today) / 30% (soon) — and
-  one done treatment (opacity .5 + strike). Two densities are deliberate: the roomy List
+  one done treatment (`--muted` ink + strike, never a fade). Two densities are deliberate: the roomy List
   row (12px title, `--r-sm`) and the packed grid cell (11-12px, `--r-xs`); a new pane
   picks one of these two, never a third (#398).
 - **Docked strip controls share the agenda's chip grammar.** Every toolbar-docked strip

@@ -4305,6 +4305,15 @@
       "kills": "#1661 beforeprint commits an open point"
     },
     {
+      "id": "row-cursor-ignores-the-mouse",
+      "suite": "browser",
+      "why": "without the pointer half the keyboard cursor boxes the title of every starter picked with a mouse",
+      "file": "index.html",
+      "find": "body.pointer-nav .node-cursor>.node-row{outline-color:transparent}",
+      "replace": "",
+      "kills": "the row cursor paints for the keyboard"
+    },
+    {
       "id": "print-window-stays-small",
       "suite": "browser",
       "why": "the outline mounts only the rows near the window: without this branch a long document prints its first page and then blank paper",
@@ -4570,8 +4579,8 @@
     {"id": "1817-muted-light-string-back", "suite": "unit", "why": "#1817: the applyTheme light string drifting back to the old muted must turn the pill-tint guard red, not only the CSS home", "file": "index.html", "find": ":root{color-scheme:light;--bg:#f7f4ed;--fg:#1f1d1a;--muted:#625d54;", "replace": ":root{color-scheme:light;--bg:#f7f4ed;--fg:#1f1d1a;--muted:#6b665c;", "kills": "#1817: --muted reads at 4.5:1"},
     {"id": "1820-selection-forced-colors-dropped", "suite": "unit", "why": "#1820: without the forced-colors block a selection is invisible in High Contrast", "file": "index.html", "find": "@media(forced-colors:active){.node-selected>.node-row{background:Highlight;color:HighlightText}}/* #1820: forced colors drops the tint and the bar */\n", "replace": "", "kills": "#1820: the row cursor and the selection carry"},
     {"id": "1820-selection-forced-colors-dropped-browser", "suite": "browser", "why": "#1820: the driven check must see a selected row paint like an unselected one under forced colors", "file": "index.html", "find": "@media(forced-colors:active){.node-selected>.node-row{background:Highlight;color:HighlightText}}/* #1820: forced colors drops the tint and the bar */\n", "replace": "", "kills": "#1820 the row cursor clears 3:1"},
-    {"id": "1819-ghost-row-outline-none", "suite": "unit", "why": "#1819: the add-row door suppressing its outline again must fail the focus census", "file": "index.html", "find": ".ghost-row:hover,.ghost-row:focus-visible{background:color-mix(in srgb,var(--acc) 8%,transparent);color:var(--fg);outline:2px solid transparent}", "replace": ".ghost-row:hover,.ghost-row:focus-visible{background:color-mix(in srgb,var(--acc) 8%,transparent);color:var(--fg);outline:none}", "kills": "#1819: no :focus-visible rule suppresses"},
-    {"id": "1819-tpl-pick-outline-none-browser", "suite": "browser", "why": "#1819: the starter gallery losing its forced-colors outline must fail the driven check", "file": "index.html", "find": ".tpl-pick:hover,.tpl-pick:focus-visible{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 8%,transparent);outline:2px solid transparent}", "replace": ".tpl-pick:hover,.tpl-pick:focus-visible{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 8%,transparent);outline:none}", "kills": "#1819 focus stays visible under forced colors"},
+    {"id": "1819-ghost-row-outline-none", "suite": "unit", "why": "#1819: the add-row door suppressing its outline again must fail the focus census", "file": "index.html", "find": ".ghost-row:hover,.ghost-row:focus-visible{background:color-mix(in srgb,var(--acc) 10%,transparent);color:var(--fg);outline:2px solid transparent}", "replace": ".ghost-row:hover,.ghost-row:focus-visible{background:color-mix(in srgb,var(--acc) 10%,transparent);color:var(--fg);outline:none}", "kills": "#1819: no :focus-visible rule suppresses"},
+    {"id": "1819-tpl-pick-outline-none-browser", "suite": "browser", "why": "#1819: the starter gallery losing its forced-colors outline must fail the driven check", "file": "index.html", "find": ".tpl-pick:hover,.tpl-pick:focus-visible{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent);outline:2px solid transparent}", "replace": ".tpl-pick:hover,.tpl-pick:focus-visible{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent);outline:none}", "kills": "#1819 focus stays visible under forced colors"},
     {"id": "1821-weekday-row-orphaned-browser", "suite": "browser", "why": "#1821: the weekday header back as a role=row outside the picker grid must fail the driven check", "file": "index.html", "find": "dow.className = 'cal-dow'; dow.setAttribute('aria-hidden', 'true');", "replace": "dow.className = 'cal-dow'; dow.setAttribute('role', 'row');", "kills": "#1821 #1827 #1828 #1829 picker rows"},
     {"id": "1828-no-main-landmark-browser", "suite": "browser", "why": "#1828: the outline losing its main landmark must fail the driven check", "file": "index.html", "find": "<div id=\"outline\" role=\"main\"></div>", "replace": "<div id=\"outline\"></div>", "kills": "#1821 #1827 #1828 #1829 picker rows"},
     {"id": "1827-strip-chip-overlay-dropped-browser", "suite": "browser", "why": "#1827: without the desktop hit overlay the journal date segments are 20px to the pointer", "file": "index.html", "find": ".cap-chip-badge::after,.cap-chip-pick::after,.cap-chip-rm::after,.cap-chip-jump::after{content:'';position:absolute;inset:-2px 0}\n", "replace": "", "kills": "#1821 #1827 #1828 #1829 picker rows"},

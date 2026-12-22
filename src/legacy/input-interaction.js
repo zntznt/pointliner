@@ -646,6 +646,8 @@ function moveRowCursor(id, opts) {
   return true;
 }
 
+document.addEventListener('pointerdown', () => document.body.classList.add('pointer-nav'), true);   // the row cursor is a keyboard cursor
+document.addEventListener('keydown', () => document.body.classList.remove('pointer-nav'), true);
 function updateSelVisuals() {
   if (!vlist) return;
   const showCursor = selectedIds.size === 0 && activeContentId == null;
