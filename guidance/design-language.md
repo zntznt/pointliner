@@ -343,6 +343,11 @@ indent step, painted per row via a repeating gradient clipped to `--depth-w` (se
 `.children` ancestor to hang it on). Anything else that wants per-depth paint must use the
 same `--depth-w` mechanism.
 
+**Decision: paper gets the whole document in light ink.** The outline mounts only the rows near
+the window, so `beforeprint` mounts every row and applies the light palette, and `afterprint`
+restores both. Bullets, indent lines and pill tints are backgrounds: `print-color-adjust:exact` on
+`#outline` keeps them, while the page itself stays unprinted. The row cursor and selection never print.
+
 **Micro-layer (all required, all cheap to lose in a refactor):** `::selection` accent
 tint · thin themed scrollbars · warm highlighter (`.md-hl`, not screen-yellow) · hashtags
 as small accent-tinted **label chips** (the §4 badge recipe: `color-mix(--acc 12%)` tint +

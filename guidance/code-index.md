@@ -53,6 +53,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `heightCache`
 - `vlist`
 - `winStart`
+- `printing`
 - `dirty`
 - `_editGen`
 - `_savePending`
@@ -2795,6 +2796,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `openBuilder`
 - `closeBuilder` — The one closeBuilder — shared by openBuilder (via ioCancel + its handlers) and the top-level
 - `builderReturnTypedText` — Put the palette's search text back into the point it was typed from (#1108).
+- `setPrinting`
 - `syncBottomDockedPanels` — Keep every bottom-docked panel above the software keyboard; each sync function no-ops its
 
 ## autosave

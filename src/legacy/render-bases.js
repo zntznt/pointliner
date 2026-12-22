@@ -372,6 +372,7 @@ function rowAtOffset(y) {
 
 function computeWindow() {
   if (flatRows.length === 0) return [0, -1];
+  if (printing) return [0, flatRows.length - 1];
   const rect = vlist.getBoundingClientRect();
   const listTopDoc = rect.top + window.scrollY;
   const viewTop = Math.max(0, window.scrollY - listTopDoc);

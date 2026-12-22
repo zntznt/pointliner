@@ -11785,6 +11785,43 @@ test('#1661 printing shows only the outline, with no doors and the open point co
   } finally { await pg.close(); }
 });
 
+// The outline mounts only the rows near the window, so paper got those rows and blank pages after
+// them: 39 of 300 points. A dark theme also printed its pale ink on white. Fires the browser's own
+// print events, as the check above does.
+test('printing mounts every point in light ink, and the screen comes back as it was', { skip: skip() }, async () => {
+  const pg = await fresh();
+  try {
+    await pg.evaluate(() => {
+      root.children = Array.from({ length: 200 }, (_, i) => mkNode('Printed point ' + (i + 1)));
+      buildIndex(root, null); forcedTheme = 'dark'; applyTheme(); markDirty(); render();
+    });
+    await settle(pg);
+    const read = () => pg.evaluate(() => ({
+      rows: document.querySelectorAll('#outline .node[data-id]').length,
+      last: document.getElementById('outline').textContent.includes('Printed point 200'),
+      ink: getComputedStyle(document.querySelector('#outline .node-content')).color,
+      forced: forcedTheme,
+    }));
+    const screen = await read();
+    assert.ok(screen.rows < 200 && !screen.last, 'precondition: the screen mounts a window of rows');
+    await pg.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+    await pg.emulateMedia({ media: 'print' });
+    await settle(pg);
+    assert.deepEqual(await read(), { rows: 200, last: true, ink: 'rgb(31, 29, 26)', forced: 'dark' },
+      'every point prints, in the light ink, without changing the chosen theme');
+    const paint = await pg.evaluate(() => ({
+      dot: (cs => cs.printColorAdjust ?? cs.webkitPrintColorAdjust)(getComputedStyle(document.querySelector('#outline .bullet-dot'))),   // older Chromium has only the prefixed name
+      cursor: [...document.querySelectorAll('#outline .node-row')].filter(r => getComputedStyle(r).outlineStyle !== 'none').length,
+    }));
+    assert.deepEqual(paint, { dot: 'exact', cursor: 0 }, 'bullets print, the row cursor does not');
+    await pg.emulateMedia({ media: 'screen' });
+    await pg.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    await settle(pg);
+    assert.deepEqual(await read(), screen, 'the window of rows and the dark theme are back');
+    assert.deepEqual(pageErrors, []);
+  } finally { await pg.close(); }
+});
+
 // #1542: five of the selection toolbar's nine actions (code, strikethrough, highlight, link,
 // footnote) had no keyboard path: its icons act on mousedown and nothing moved focus to them.
 // Alt+F10 from the caret now roves the toolbar while focus and the selection stay in the point.

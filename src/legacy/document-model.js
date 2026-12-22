@@ -81,6 +81,7 @@ let totalHeight = 0;
 const heightCache = new Map(); // node id → measured px height
 let vlist = null, vTop = null, vBot = null;
 let winStart = 0, winEnd = -1;
+let printing = false;   // paper has no scroll: the window is every row while true
 let dirty     = false;
 let _editGen  = 0;        // bumped by every markDirty(): a write that awaited across a bump does not hold that edit (writeOutcome)
 let _savePending = false;   // #1268: a debounced autosave is scheduled but not yet written ("Saving…")

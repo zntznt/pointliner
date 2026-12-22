@@ -4305,6 +4305,24 @@
       "kills": "#1661 beforeprint commits an open point"
     },
     {
+      "id": "print-window-stays-small",
+      "suite": "browser",
+      "why": "the outline mounts only the rows near the window: without this branch a long document prints its first page and then blank paper",
+      "file": "index.html",
+      "find": "  if (printing) return [0, flatRows.length - 1];",
+      "replace": "",
+      "kills": "printing mounts every point in light ink"
+    },
+    {
+      "id": "print-keeps-dark-ink",
+      "suite": "browser",
+      "why": "a dark theme prints pale ink on white paper unless the print hook passes the light palette",
+      "file": "index.html",
+      "find": "  applyTheme(on ? 'light' : forcedTheme);",
+      "replace": "  applyTheme(forcedTheme);",
+      "kills": "printing mounts every point in light ink"
+    },
+    {
       "id": "root-doors-write-again",
       "suite": "unit",
       "why": "#1658: the view bar stops gating the writing doors on doorWritesShow, so + Total writes into the invisible document root",
