@@ -127,7 +127,7 @@ To **use** Pointliner, open the committed [`index.html`](index.html). To **chang
 ```sh
 node tools/build.mjs
 node tools/build.mjs --check
-node --test tests/build.test.mjs tests/test.mjs
+node --test tests/build.test.mjs tests/core/*.test.mjs tests/test.mjs
 ```
 
 Commit the source and rebuilt HTML together. See the [source layout](guidance/source-architecture.md)

@@ -1,7 +1,8 @@
-// node tools/build.mjs [--check] — assemble the standalone app without transforming any bytes.
+// node tools/build.mjs [--check] — assemble the standalone app without executing its sources.
 import { lstatSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Script } from 'node:vm';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const src = join(root, 'src');
@@ -19,6 +20,24 @@ function inventory(dir, prefix = '', files = new Set()) {
   return files;
 }
 
+// A leaf module has one insertion point and a matching final export list. Keep the
+// declarations exactly where the classic script needs them, including const initialization.
+const coreImport = /^import \{ ([\w$]+(?:, [\w$]+)*) \} from '\.\.\/(core\/[a-z0-9]+(?:-[a-z0-9]+)*\.mjs)';\n/gm;
+function scriptPart(path, bytes, files) {
+  // latin1 maps bytes 1:1; only the ASCII module boundary lines are interpreted.
+  const expanded = bytes.toString('latin1').replace(coreImport, (_, names, file) => {
+    if (!files.delete(file)) throw new Error('Missing or duplicate core module: src/' + file);
+    const code = readFileSync(join(src, file), 'latin1');
+    const end = 'export { ' + names + ' };\n';
+    if (!code.endsWith('\n' + end)) throw new Error('Expected matching final export in src/' + file + ': ' + end.trim());
+    return code.slice(0, -end.length);
+  });
+  const result = Buffer.from(expanded, 'latin1');
+  // Unsupported imports and stray exports must fail before replacing a working build.
+  new Script("'use strict';\n" + result.toString('utf8'), { filename: path });
+  return result;
+}
+
 function assemble() {
   if (!lstatSync(src).isDirectory()) throw new Error('src must be a directory, not a link');
   const files = inventory(src);
@@ -29,8 +48,12 @@ function assemble() {
     if (typeof path !== 'string' || !part.test(path)) throw new Error('Invalid source path: ' + JSON.stringify(path));
     if (!files.delete(path)) throw new Error('Missing or duplicate part: src/' + path);
   }
+  const chunks = paths.map(path => {
+    const bytes = readFileSync(join(src, path));
+    return path.endsWith('.js') ? scriptPart(path, bytes, files) : bytes;
+  });
   if (files.size) throw new Error('Unlisted files in src/: ' + [...files].join(', '));
-  return Buffer.concat(paths.map(path => readFileSync(join(src, path))));
+  return Buffer.concat(chunks);
 }
 
 function build(args) {
