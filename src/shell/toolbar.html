@@ -25,32 +25,38 @@
           <div class="sh-saved-title">Saved</div>
           <div id="sh-saved-list"></div>
         </div>
-        <div class="sh-row"><kbd>#tag</kbd><kbd>#tag/sub</kbd><kbd>has:tag</kbd><span>points with a tag, <b>and everything filed under them</b> (nested OK; <code>#tag</code> also matches <code>#tag/sub</code>; a point's own state like <code>#todo</code> counts, but a parent's does not pass down); <code>has:tag</code> is the point's own tag only</span></div>
-        <div class="sh-row"><kbd>is:todo</kbd><kbd>is:done</kbd><kbd>is:note</kbd><span>open / finished / noted</span></div>
-        <div class="sh-row"><kbd>is:failing</kbd><kbd>is:passing</kbd><span>points whose <code>check</code> constraint fails / passes (the lint filter)</span></div>
-        <div class="sh-row"><kbd>is:scheduled</kbd><kbd>is:unscheduled</kbd><span>has a date / has no date</span></div>
-        <div class="sh-row"><kbd>is:overdue</kbd><span>past its deadline and not done (due, or start if no due)</span></div>
-        <div class="sh-row"><kbd>is:held</kbd><span>in its sequence's held band (blocked / waiting, e.g. #WAITING)</span></div>
-        <div class="sh-row"><kbd>is:leaf</kbd><kbd>is:parent</kbd><kbd>is:collapsed</kbd><kbd>is:expanded</kbd><span>structure and collapsed state</span></div>
-        <div class="sh-row"><kbd>is:pill</kbd><kbd>is:random</kbd><kbd>has:dice</kbd><span>carries a pill / a re-rollable one; <code>has:</code> also takes <code>math est grammar markov var seq query</code></span></div>
-        <div class="sh-row"><kbd>has:children</kbd><kbd>has:footnote</kbd><span>has sub-points / a footnote</span></div>
-        <div class="sh-row"><kbd>has:link</kbd><kbd>has:backlink</kbd><kbd>is:broken</kbd><span>contains a link / is linked to (this document) / has a broken link</span></div>
-        <div class="sh-row"><kbd>is:empty</kbd><kbd>is:orphan</kbd><kbd>is:duplicate-title</kbd><span>no text / nothing links to it / its title collides with another point</span></div>
-        <div class="sh-row"><kbd>is:recently-edited</kbd><span>changed in the last 48 hours (points remember when you last edited them)</span></div>
-        <div class="sh-row"><kbd>due:today</kbd><kbd>due:overdue</kbd><kbd>start:&lt;date</kbd><span>dated points; use <code>YYYY-MM-DD</code> or <code>today±N</code></span></div>
-        <div class="sh-row"><kbd>due:week</kbd><kbd>due:month</kbd><span>due within the next seven / 30 days, not overdue (add <code>| due:overdue</code> for both)</span></div>
-        <div class="sh-row"><kbd>-term</kbd><span>exclude matches</span></div>
-        <div class="sh-row"><kbd>"a b"</kbd><span>exact phrase; terms combine with AND</span></div>
-        <div class="sh-row"><kbd>a | b</kbd><span>either side matches (OR); spaces around the pipe, AND binds tighter</span></div>
-        <div class="sh-row"><kbd>has:key</kbd><kbd>key:value</kbd><span>property filters, like <code>has:owner</code> or <code>owner:zeo</code>; quote a spaced value: <code>area:"Home Reno"</code></span></div>
-        <div class="sh-row"><kbd>key:&gt;N</kbd><kbd>key:&lt;=N</kbd><span>numeric property compare, like <code>cost:&gt;100</code> or <code>score:&lt;=3.5</code></span></div>
-        <div class="sh-row"><kbd>state:value</kbd><kbd>var:name</kbd><span>sequence status (<code>state:waiting</code>); the point that declares a variable (<code>var:strength</code>, <code>var:orc.hp</code> finds the base that projects it)</span></div>
-        <div class="sh-row"><kbd>priority:A</kbd><kbd>priority:none</kbd><span>to-do priority (<code>priority:a</code>/<code>b</code>); <code>none</code> = unprioritized, <code>any</code> = has one</span></div>
-        <div class="sh-row"><kbd data-doc>{query: is:todo}</kbd><span>a live embedded list of matching points (@ Query, or type it inline)</span></div>
-        <div class="sh-row"><kbd data-doc>{count: is:todo}</kbd><span>just the live number of matching points (@ Count, or type it inline)</span></div>
-        <div class="sh-row"><kbd data-doc>{roll: is:todo}</kbd><span>pick ONE random matching point from anywhere in this document (rolls on your live points)</span></div>
-        <div class="sh-row"><kbd data-doc>{roll folder: #npc}</kbd><span>the same roll across every document in the connected folder</span></div>
-        <div class="sh-row"><kbd data-doc>/querybase</kbd><span>a live base of matching points: title, properties or a per-point formula as columns</span></div>
+        <div class="sh-group">Words and tags</div>
+        <div class="sh-row"><span class="sh-keys"><kbd>#tag</kbd><kbd>#tag/sub</kbd><kbd>has:tag</kbd></span><span>points with a tag, <b>and everything filed under them</b> (nested OK; <code>#tag</code> also matches <code>#tag/sub</code>; a point&#39;s own state like <code>#todo</code> counts, but a parent&#39;s does not pass down); <code>has:tag</code> is the point&#39;s own tag only</span></div>
+        <div class="sh-row"><span class="sh-keys"><kbd>-term</kbd></span><span>exclude matches</span></div>
+        <div class="sh-row"><span class="sh-keys"><kbd>"a b"</kbd></span><span>exact phrase; terms combine with AND</span></div>
+        <div class="sh-row"><span class="sh-keys"><kbd>a | b</kbd></span><span>either side matches (OR); spaces around the pipe, AND binds tighter</span></div>
+        <div class="sh-group">State</div>
+        <div class="sh-row"><span class="sh-keys"><kbd>is:todo</kbd><kbd>is:done</kbd><kbd>is:note</kbd></span><span>open / finished / noted</span></div>
+        <div class="sh-row"><span class="sh-keys"><kbd>is:failing</kbd><kbd>is:passing</kbd></span><span>points whose <code>check</code> constraint fails / passes (the lint filter)</span></div>
+        <div class="sh-row"><span class="sh-keys"><kbd>is:held</kbd></span><span>in its sequence&#39;s held band (blocked / waiting, e.g. #WAITING)</span></div>
+        <div class="sh-row"><span class="sh-keys"><kbd>state:value</kbd><kbd>var:name</kbd></span><span>sequence status (<code>state:waiting</code>); the point that declares a variable (<code>var:strength</code>, <code>var:orc.hp</code> finds the base that projects it)</span></div>
+        <div class="sh-row"><span class="sh-keys"><kbd>priority:A</kbd><kbd>priority:none</kbd></span><span>to-do priority (<code>priority:a</code>/<code>b</code>); <code>none</code> = unprioritized, <code>any</code> = has one</span></div>
+        <div class="sh-group">Dates</div>
+        <div class="sh-row"><span class="sh-keys"><kbd>is:scheduled</kbd><kbd>is:unscheduled</kbd></span><span>has a date / has no date</span></div>
+        <div class="sh-row"><span class="sh-keys"><kbd>is:overdue</kbd></span><span>past its deadline and not done (due, or start if no due)</span></div>
+        <div class="sh-row"><span class="sh-keys"><kbd>is:recently-edited</kbd></span><span>changed in the last 48 hours (points remember when you last edited them)</span></div>
+        <div class="sh-row"><span class="sh-keys"><kbd>due:today</kbd><kbd>due:overdue</kbd><kbd>start:&lt;date</kbd></span><span>dated points; use <code>YYYY-MM-DD</code> or <code>today±N</code></span></div>
+        <div class="sh-row"><span class="sh-keys"><kbd>due:week</kbd><kbd>due:month</kbd></span><span>due within the next seven / 30 days, not overdue (add <code>| due:overdue</code> for both)</span></div>
+        <div class="sh-group">Properties</div>
+        <div class="sh-row"><span class="sh-keys"><kbd>has:key</kbd><kbd>key:value</kbd></span><span>property filters, like <code>has:owner</code> or <code>owner:zeo</code>; quote a spaced value: <code>area:"Home Reno"</code></span></div>
+        <div class="sh-row"><span class="sh-keys"><kbd>key:&gt;N</kbd><kbd>key:&lt;=N</kbd></span><span>numeric property compare, like <code>cost:&gt;100</code> or <code>score:&lt;=3.5</code></span></div>
+        <div class="sh-group">Structure</div>
+        <div class="sh-row"><span class="sh-keys"><kbd>is:leaf</kbd><kbd>is:parent</kbd><kbd>is:collapsed</kbd><kbd>is:expanded</kbd></span><span>structure and collapsed state</span></div>
+        <div class="sh-row"><span class="sh-keys"><kbd>is:pill</kbd><kbd>is:random</kbd><kbd>has:dice</kbd></span><span>carries a pill / a re-rollable one; <code>has:</code> also takes <code>math est grammar markov var seq query</code></span></div>
+        <div class="sh-row"><span class="sh-keys"><kbd>has:children</kbd><kbd>has:footnote</kbd></span><span>has sub-points / a footnote</span></div>
+        <div class="sh-row"><span class="sh-keys"><kbd>has:link</kbd><kbd>has:backlink</kbd><kbd>is:broken</kbd></span><span>contains a link / is linked to (this document) / has a broken link</span></div>
+        <div class="sh-row"><span class="sh-keys"><kbd>is:empty</kbd><kbd>is:orphan</kbd><kbd>is:duplicate-title</kbd></span><span>no text / nothing links to it / its title collides with another point</span></div>
+        <div class="sh-group">In the document</div>
+        <div class="sh-row"><span class="sh-keys"><kbd data-doc>{query: is:todo}</kbd></span><span>a live embedded list of matching points (@ Query, or type it inline)</span></div>
+        <div class="sh-row"><span class="sh-keys"><kbd data-doc>{count: is:todo}</kbd></span><span>just the live number of matching points (@ Count, or type it inline)</span></div>
+        <div class="sh-row"><span class="sh-keys"><kbd data-doc>{roll: is:todo}</kbd></span><span>pick ONE random matching point from anywhere in this document (rolls on your live points)</span></div>
+        <div class="sh-row"><span class="sh-keys"><kbd data-doc>{roll folder: #npc}</kbd></span><span>the same roll across every document in the connected folder</span></div>
+        <div class="sh-row"><span class="sh-keys"><kbd data-doc>/querybase</kbd></span><span>a live base of matching points: title, properties or a per-point formula as columns</span></div>
       </div>
     </div>
     <span class="spacer"></span>
@@ -69,9 +75,10 @@
     <button id="btn-agenda" class="tbtn-toggle" title="Agenda: every dated point and deadline, in one list" aria-label="Agenda: every dated point and deadline, in one list" aria-pressed="false"><i class="fa-solid fa-calendar-days"></i></button>
     <button id="btn-graph" class="tbtn-toggle" title="Link graph" aria-label="Link graph" aria-pressed="false"><i class="fa-solid fa-circle-nodes"></i></button>
     <button id="btn-timeline" class="tbtn-toggle" title="Timeline" aria-label="Timeline" aria-pressed="false"><i class="fa-solid fa-hourglass-half"></i></button>
-    <button id="btn-done" class="tbtn-toggle active" title="Done points" aria-label="Done points" aria-pressed="true"><i class="fa-solid fa-check"></i><span id="btn-done-badge" class="tbtn-badge" aria-hidden="true"></span></button>
-    <button id="btn-notes" class="tbtn-toggle active" title="Notes" aria-label="Notes" aria-pressed="true"><i class="fa-regular fa-file-lines"></i></button>
+    <button id="btn-done" class="tbtn-toggle" title="Done points are shown. Click to hide them." aria-label="Done points" aria-pressed="true"><i class="fa-solid fa-check"></i><span id="btn-done-badge" class="tbtn-badge" aria-hidden="true"></span></button>
+    <button id="btn-notes" class="tbtn-toggle" title="Notes are shown. Click to hide them." aria-label="Notes" aria-pressed="true"><i class="fa-regular fa-file-lines"></i></button>
     </div>
+    <button id="sc-toggle" class="tbtn-toggle tb-group" type="button" title="Help and guide" aria-label="Open help and guide" aria-haspopup="dialog" aria-expanded="false">?</button>
   </div>
   <div id="doc-tabs" role="tablist" aria-label="Open documents" style="display:none"></div>
   <div id="breadcrumb-row"></div>

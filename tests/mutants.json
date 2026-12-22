@@ -2215,8 +2215,8 @@
       "suite": "unit",
       "why": "the glyph IS the state; letting it shrink would drop the warning mark in exactly the case it exists to announce",
       "file": "index.html",
-      "find": ".save-status .ss-ic{font-size:var(--fs-xs);line-height:1;flex-shrink:0}",
-      "replace": ".save-status .ss-ic{font-size:var(--fs-xs);line-height:1}",
+      "find": ".save-status .ss-ic{font-size:var(--fs-xs);line-height:1;flex-shrink:0;width:14px;text-align:center}",
+      "replace": ".save-status .ss-ic{font-size:var(--fs-xs);line-height:1;width:14px;text-align:center}",
       "kills": "#1560 the toolbar row can no longer overflow: the level control declutters, the strip has a floor, the chip yields last"
     },
     {
@@ -2983,8 +2983,8 @@
       "suite": "unit",
       "why": "#1613: the owner put this setting in the menu, NOT the strip; one more Toolbar features entry is how it would drift there",
       "file": "index.html",
-      "find": "  { id: 'btn-notes',      name: 'Notes' },\n];",
-      "replace": "  { id: 'btn-notes',      name: 'Notes' },\n  { id: 'btn-zoomcleanup', name: 'Remove unused points on zoom out' },\n];",
+      "find": "  { id: 'btn-notes',      name: 'Notes', kind: 'show' },\n];",
+      "replace": "  { id: 'btn-notes',      name: 'Notes', kind: 'show' },\n  { id: 'btn-zoomcleanup', name: 'Remove unused points on zoom out' },\n];",
       "kills": "#1613 the setting is a Settings row in the File menu"
     },
     {
@@ -4303,6 +4303,24 @@
       "find": "window.addEventListener('beforeprint', () => { if (document.activeElement?.dataset?.editing) document.activeElement.blur(); });",
       "replace": "window.addEventListener('beforeprint', () => {});",
       "kills": "#1661 beforeprint commits an open point"
+    },
+    {
+      "id": "toolbar-tints-its-defaults",
+      "suite": "browser",
+      "why": "Done and Notes lit at rest were the loudest things on screen; the tint must mean they hide something",
+      "file": "index.html",
+      "find": "  btn.classList.toggle('active', !shown);",
+      "replace": "  btn.classList.toggle('active', shown);",
+      "kills": "the toolbar is one quiet row"
+    },
+    {
+      "id": "toast-ignores-the-selection-bar",
+      "suite": "browser",
+      "why": "a toast painted over Delete and the way out of the selection",
+      "file": "index.html",
+      "find": "  return sel?.classList.contains('on') ? Math.max(docked, innerHeight - sel.getBoundingClientRect().top) : docked;",
+      "replace": "  return docked;",
+      "kills": "strips and breadcrumbs share the text column"
     },
     {
       "id": "heading-air-as-margin",

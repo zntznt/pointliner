@@ -680,6 +680,54 @@ test('scrolling past headings moves text exactly as far as the wheel', { skip: s
   await pg.close();
 });
 
+// visual-spec §5. Nine boxes of six sizes, two always lit; a search field each autosave pushed 41px;
+// strips that ignored the text column; tooltips past the window edge.
+test('the toolbar is one quiet row: equal buttons, tint only for what is on, and nothing pushes the search', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.setViewportSize({ width: 1000, height: 700 });
+  await pg.evaluate(() => { root.children = [mkNode('# Title'), mkNode('Words')]; root.children.forEach(rederiveFromText); buildIndex(root, null); markDirty(); render(); });
+  await settle(pg);
+  const bar = await pg.evaluate(() => {
+    const shown = [...document.querySelectorAll('#toolbar-row .tbtn-toggle')].filter(b => b.offsetWidth);
+    const strip = document.getElementById('tbtn-cluster');
+    return { sizes: [...new Set(shown.map(b => b.offsetWidth + 'x' + b.offsetHeight))], tinted: shown.filter(b => b.classList.contains('active')).map(b => b.id),
+      gaps: shown.filter(b => b.classList.contains('tb-group')).map(b => b.id), hidden: strip.scrollWidth - strip.clientWidth, floating: getComputedStyle(document.getElementById('sc-toggle')).position };
+  });
+  assert.deepEqual(bar, { sizes: ['30x28'], tinted: [], gaps: ['btn-agenda', 'btn-done', 'sc-toggle'], hidden: 0, floating: 'static' }, 'all of it fits at 1000px, and nothing is lit at rest');
+  await pg.click('#btn-done');
+  assert.equal(await pg.evaluate(() => { const b = document.getElementById('btn-done'); return b.classList.contains('active') + ' ' + b.getAttribute('aria-pressed') + ' ' + b.title; }),
+    'true false Done points are hidden. Click to show them.', 'the tint appears once it hides something');
+  const at = [];
+  for (const [k, t] of [['saving', 'Saving…'], ['saved', 'Saved just now'], ['saved', 'Saved 59 min ago'], ['saved', 'Saved 12 days ago'], ['unsaved', 'Unsaved changes']])
+    at.push(await pg.evaluate(([k, t]) => { const e = document.getElementById('save-status'); e.dataset.kind = k; e.querySelector('.ss-text').textContent = t;
+      const x = e.querySelector('.ss-text'); return [document.getElementById('search-wrap').getBoundingClientRect().left, x.scrollWidth <= x.clientWidth]; }, [k, t]));
+  assert.equal(new Set(at.map(a => a[0])).size, 1, 'the search field stays put through every save state');
+  assert.ok(at.every(a => a[1]), 'and every ordinary state fits its width');
+  for (const id of ['btn-rolllog-tb', 'btn-notes']) {
+    await pg.hover('#' + id);
+    const r = await pg.evaluate(() => { const b = document.getElementById('tbtn-tooltip').getBoundingClientRect(); return [b.width, b.left, innerWidth - b.right]; });
+    assert.ok(r[0] > 0 && r[1] >= 8 && r[2] >= 8, `${id}: its tooltip stays on screen (${r})`);
+  }
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('strips and breadcrumbs share the text column, and a toast clears the selection bar', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => { const p = mkNode('Parent'); p.children = [mkNode('One'), mkNode('Two')]; root.children = [p]; buildIndex(root, null); markDirty(); render(); toggleCapture(); openAgenda(); });
+  await settle(pg);
+  const left = s => pg.evaluate(s => { const e = document.querySelector(s); return Math.round(e.getBoundingClientRect().left + parseFloat(getComputedStyle(e).paddingLeft)); }, s);
+  const column = await left('#outline');
+  for (const s of ['#capture-strip', '#agenda-strip']) assert.equal(await left(s), column, s);
+  await pg.evaluate(() => zoomTo(root.children[0].id)); await settle(pg);
+  assert.equal(await left('#breadcrumb-row'), column, 'the breadcrumb starts where its title does');
+  await pg.evaluate(() => { selectedIds.add(root.children[0].children[0].id); updateSelVisuals(); updateNodeSelBar(); flashHint('A message'); }); await settle(pg);
+  const gap = await pg.evaluate(() => document.getElementById('node-sel-bar').getBoundingClientRect().top - document.getElementById('flash-hint').getBoundingClientRect().bottom);
+  assert.ok(gap >= 0, `the toast sits above the selection bar, not on it (${gap}px)`);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 // Picking a starter with the mouse painted the 2px row cursor round its title, the loudest thing on a
 // first screen. It is a keyboard cursor: a press hides it and the next key brings it back.
 test('the row cursor paints for the keyboard, not for the mouse', { skip: skip() }, async () => {
