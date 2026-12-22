@@ -11810,7 +11810,7 @@ test('printing mounts every point in light ink, and the screen comes back as it 
     assert.deepEqual(await read(), { rows: 200, last: true, ink: 'rgb(31, 29, 26)', forced: 'dark' },
       'every point prints, in the light ink, without changing the chosen theme');
     const paint = await pg.evaluate(() => ({
-      dot: getComputedStyle(document.querySelector('#outline .bullet-dot')).printColorAdjust,
+      dot: (cs => cs.printColorAdjust ?? cs.webkitPrintColorAdjust)(getComputedStyle(document.querySelector('#outline .bullet-dot'))),   // older Chromium has only the prefixed name
       cursor: [...document.querySelectorAll('#outline .node-row')].filter(r => getComputedStyle(r).outlineStyle !== 'none').length,
     }));
     assert.deepEqual(paint, { dot: 'exact', cursor: 0 }, 'bullets print, the row cursor does not');
