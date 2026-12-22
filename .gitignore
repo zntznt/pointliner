@@ -1,7 +1,7 @@
 # macOS Finder metadata
 .DS_Store
 
-# stray verification/build artifacts (this is a no-build, single-file repo —
+# stray verification/build artifacts (the assembler uses only Node built-ins —
 # any node_modules/package*.json come from throwaway test runs, never source)
 #
 # No trailing slash: playwright is not a committed dependency, so running

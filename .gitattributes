@@ -1,0 +1,3 @@
+# Keep manifest inputs and the committed standalone artifact byte-stable on checkout.
+/src/** text eol=lf
+/index.html text eol=lf linguist-generated=true

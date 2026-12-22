@@ -145,9 +145,9 @@ Free source, subsets it, and prints the new embed. No pre-staged files.
 4. **Build:** `python3 tools/build-fa-subset.py` , prints the full
    `<style id="fa-embed">…</style>` block followed by the `const FA_GLYPHS =
    new Set([...]);` line.
-5. **Splice into `index.html`:** replace the existing `<style id="fa-embed">…
-   </style>` block with the printed one, and replace the `FA_GLYPHS` line with
-   the printed one.
+5. **Update both sources:** put the printed style contents (without the style tags)
+   in `src/assets/font-awesome.css` and the printed `FA_GLYPHS` line in
+   `src/legacy/opml-commands-navigation.js`. Run `node tools/build.mjs`.
 6. **Verify in-app (do NOT skip):** serve `index.html` and confirm the new icon
    *paints a real glyph*, not the fallback , an `<i class="fa-solid fa-NAME">`
    should have a non-zero rendered width. A subset that doesn't paint is worse

@@ -30,7 +30,7 @@
 
 import { test as nodeTest, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
@@ -13080,4 +13080,27 @@ test('#1802 an old-format footnote autosave restored from OPFS lifts its footnot
     assert.equal(got.rendered, 2, 'both markers render as written footnotes, not empty ones');
     assert.deepEqual(pg.__errs, []);
   } finally { await ctx.close(); await origin.close(); }
+});
+
+test('standalone distribution: index.html alone computes and reloads offline', { skip: skip() }, async t => {
+  if (!browser) assert.fail(launchErr || 'no browser was launched');
+  const dir = mkdtempSync(join(tmpdir(), 'pl-standalone-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'index.html');
+  writeFileSync(file, readFileSync(new URL('../index.html', import.meta.url)));
+  const pg = await browser.newPage({ offline: true });
+  const errors = [];
+  pg.on('pageerror', e => errors.push(e.message));
+  await pg.goto(pathToFileURL(file).href);
+  await dismissWelcomeByKey(pg);
+  await waitFn(pg, () => document.activeElement.matches('.node-content'));
+  await pg.keyboard.type('Offline test {= 2 * 19}', { delay: 5 });
+  await pg.keyboard.press('Escape');
+  const result = pg.locator('#outline').getByText('38', { exact: true });
+  await result.waitFor({ timeout: 10000 });
+  await slotHas(pg, 'Offline test');
+  await pg.reload();
+  await result.waitFor({ timeout: 10000 });
+  assert.match(await pg.innerText('#outline'), /Offline test/);
+  assert.deepEqual(errors, []);
 });

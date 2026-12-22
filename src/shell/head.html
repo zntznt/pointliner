@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<!-- Content-Security-Policy — defense in depth behind the escape-at-the-sink discipline.
+     The app is one self-contained file with ~100 innerHTML sinks; if any single escape is
+     ever missed, this policy is the backstop that keeps the miss from becoming code execution.
+     Delivered via <meta http-equiv> because the app is build-free and header-served only on the
+     hosted copy — this is the one delivery that also protects the downloaded-from-disk file.
+     IMPORTANT delivery caveat: a meta-delivered CSP does NOT enforce the eval() restriction
+     (that carve-out is header-only in browsers), so omitting 'unsafe-eval' here buys nothing —
+     eval still runs. We omit it anyway (correct intent; free), but the real protection this
+     policy provides is the URL-fetch directives below, which ARE enforced from a meta tag
+     (verified: connect-src 'none' blocks fetch() from the page context under file://).
+     Decisions (see the security review):
+       script-src 'self' 'unsafe-inline'  — the 2 inline <script> blocks (the pl-embedded-doc XML
+         data island and the app itself) need 'unsafe-inline'
+         (no build step ⇒ no nonces without breaking the byte-for-byte from-disk copy). This does
+         NOT stop inline XSS (that's what 'unsafe-inline' permits); the value is in connect-src.
+       style-src 'self' 'unsafe-inline'   — inline <style>, runtime-injected theme/accent <style>
+         elements, and per-element .style/.cssText all require inline styles; can't tighten
+         without breaking theming.
+       img-src 'self' data: blob: https:  — inline SVG favicon + canvas-rasterized icons (data:/
+         blob:) + user markdown images. `https:` was added for the per-document web-image opt-in (#1325):
+         a remote ![](https://…) is a NETWORK REQUEST that leaks the reader's IP + activity to the image
+         host, so the app never EMITS a remote <img src> unless the document has explicitly opted in
+         (root.allowWebImages, default off, asked for with a consent prompt the first time a web image is
+         added). That gate is APP-LEVEL, so the residual this directive still allows is a raw <img> GET
+         beacon reaching an https host (e.g. from a hypothetical missed-escape XSS building its own <img>).
+         connect-src 'none' is unchanged, so fetch/XHR/WebSocket exfil stays fully blocked; only an
+         image GET is now reachable, and only to https (never a chosen exfil endpoint the app itself calls).
+         A local/relative/data:/blob: image never touches the network and always renders.
+       font-src 'self' data:              — the embedded Font Awesome woff2 subset is a data: font.
+       connect-src 'none'                 — the app makes ZERO network requests (no fetch/XHR/WS).
+         This is the load-bearing directive and it IS enforced from a meta tag: even if inline
+         XSS runs, it cannot fetch()/XHR/WebSocket to exfiltrate or phone home.
+       object-src / base-uri / form-action 'none' — free hardening (no plugins, no <base>, no forms).
+     'self' resolves to the opaque null origin under file://, which is fine here: every 'self'
+     directive is paired with the data:/blob: (or 'none') the from-disk copy actually needs, and
+     nothing is loaded by same-origin URL that a null origin would reject. Verified working from
+     file:// (CSP parsed, app boots, FA data: font loads, favicon data: URL renders, theme <style>
+     injects; connect-src 'none' confirmed blocking fetch). The manifest is skipped under file://
+     (CORS on a null origin, unrelated to CSP) exactly as the PWA-optional design intends. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; manifest-src 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Pointliner</title>
+<!-- PWA install (hosted copy only): the manifest + companion files make the app
+     installable/standalone when served over https. All OPTIONAL and self-disabling —
+     a downloaded index.html opened from file:// just ignores them and runs as a plain
+     self-contained page (the service worker registration below is guarded). -->
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fcfaf5">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#252220">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Pointliner">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<!-- favicon: the Pointliner mark (circle + point + line), inline SVG so it works offline;
+     tinted to the current accent at runtime by updateFavicon(), which also re-asserts the
+     link and rasterizes a PNG so a root-site /favicon.ico can't override the accent icon.
+     This static path must match updateFavicon()'s path and the in-app .logo-mark. -->
+<link rel="icon" id="favicon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20512%20512%22%3E%3Cpath%20fill%3D%22%234338ca%22%20fill-rule%3D%22evenodd%22%20d%3D%22M256%20512A256%20256%200%201%200%20256%200a256%20256%200%201%200%200%20512zM160%20216a40%2040%200%201%201%200%2080%2040%2040%200%200%201%200-80zm104%2016h104c13.3%200%2024%2010.7%2024%2024s-10.7%2024-24%2024H264c-13.3%200-24-10.7-24-24s10.7-24%2024-24z%22%2F%3E%3C%2Fsvg%3E">
+<!-- Font Awesome Free 6.5.2 (subset) — fontawesome.com
+     Icons: CC BY 4.0 | Fonts: SIL OFL 1.1 | Code: AGPLv3
+     Only the glyphs used by this app are embedded below. -->
+<style id="fa-embed">

@@ -82,7 +82,7 @@ What makes it different is not the list: it is that every bullet can generate or
 Strong tools exclude on purpose. These are commitments, not gaps on a roadmap:
 
 - **No accounts, no cloud backend, no team collaboration.**
-- **No build step, no runtime dependencies.** The app stays one file.
+- **No setup or runtime dependencies.** The app you download stays one file.
 - **No plugin code execution.** Extensibility is data (grammar rules, variables), never programs.
 - **No second syntax.** Everything generative or computed speaks the one `{…}` language.
 
@@ -112,7 +112,7 @@ with a [cookbook](guide/cookbook.md) of copy-paste recipes.
 The document is an in-memory tree of plain-text nodes. A pill is a Markdown-style token in that
 text plus a record in a sidecar array; plain text is always the source of truth. The view is
 virtualized (only a screenful of rows is ever in the DOM), so it stays comfortable past 10,000
-points. No framework, no build step; rendering is hand-written per-line Markdown plus pure
+points. No framework; rendering is hand-written per-line Markdown plus pure
 cores (parsers and evaluators) that are unit-tested in plain Node.
 
 Measured performance and a re-run harness live in [`guidance/performance.md`](guidance/performance.md).
@@ -121,8 +121,17 @@ Measured performance and a re-run harness live in [`guidance/performance.md`](gu
 
 ## Contributing
 
-[`CLAUDE.md`](CLAUDE.md) is the entry point for contributors. Run `node --test tests/test.mjs`
-before and after touching any parser or evaluator. The [`guidance/`](guidance/) directory carries
+To **use** Pointliner, open the committed [`index.html`](index.html). To **change** it, edit
+[`src/`](src/) and run these commands with Node 22. No package install is needed:
+
+```sh
+node tools/build.mjs
+node tools/build.mjs --check
+node --test tests/build.test.mjs tests/test.mjs
+```
+
+Commit the source and rebuilt HTML together. See the [source layout](guidance/source-architecture.md)
+and [contributor notes](CLAUDE.md). The [`guidance/`](guidance/) directory carries
 the design language, UX standard, and architecture notes that every change follows.
 
 ---

@@ -1,0 +1,106 @@
+<div id="file-menu" role="dialog" aria-modal="true" aria-label="File menu">
+  <!-- Header + two-pane body mirror the concept guide (#603): a title-and-search header row, then a
+       category nav on the left and the selected category's actions on the right. Rows keep their ids
+       so every handler wired elsewhere by id still fires; only their grouping/presentation changed. -->
+  <div class="guide-header">
+    <span class="guide-title">Menu</span>
+    <span class="fm-tier-ind" id="fm-tier-ind" title="Guidance level. Click to cycle." role="button" tabindex="0">Guided</span>
+    <input class="guide-search" id="fm-search" type="search" placeholder="Search the menu…" aria-label="Search the menu" autocomplete="off">
+  </div>
+  <div class="guide-body fm-body">
+    <nav class="guide-nav" id="fm-nav" aria-label="Menu categories">
+      <button class="guide-nav-btn active" type="button" data-cat="document">Document</button>
+      <button class="guide-nav-btn" type="button" data-cat="export">Export</button>
+      <button class="guide-nav-btn" type="button" data-cat="settings">Settings</button>
+      <button class="guide-nav-btn" type="button" data-cat="learn">Learn &amp; help</button>
+      <button class="guide-nav-btn" type="button" data-cat="tools">Tools</button>
+    </nav>
+    <div class="guide-pane fm-pane" id="fm-pane" tabindex="-1">
+
+      <div class="fm-cat" data-cat="document">
+        <div class="fm-head">
+          <div class="cmd-icon" style="font-size:12px" data-fa="fa-regular fa-file-lines" data-fb="◻">◻</div>
+          <div class="fm-head-info">
+            <span class="fm-title" id="file-name" tabindex="0" role="textbox" spellcheck="false" title="Click to rename" aria-label="Document name, click to rename">Untitled</span>
+            <span class="fm-status" id="fm-status">Not saved to a file</span>
+          </div>
+          <span class="dirty-dot" id="fm-dirty-dot" title="Unsaved changes" aria-label="Unsaved changes"></span>
+        </div>
+        <div class="cmd-item" id="btn-new"><div class="cmd-icon" data-fa="fa-solid fa-plus" data-fb="+">+</div><div class="cmd-info"><span class="cmd-label" id="new-label">New</span><span class="cmd-desc" id="new-desc">Start a fresh document</span></div></div>
+        <div class="cmd-item" id="btn-open"><div class="cmd-icon" data-fa="fa-solid fa-folder-open" data-fb="↑">↑</div><div class="cmd-info"><span class="cmd-label">Open…</span><span class="cmd-desc">Open a document</span></div><span class="cmd-key" id="key-open">⌘O</span></div>
+        <div class="cmd-item" id="btn-import"><div class="cmd-icon" data-fa="fa-solid fa-inbox" data-fb="📥">📥</div><div class="cmd-info"><span class="cmd-label">Import points…</span><span class="cmd-desc">Add points from another .opml file or pasted text. Nothing here is replaced</span></div></div>
+        <div class="cmd-item" id="btn-save"><div class="cmd-icon" id="save-icon" data-fa="fa-solid fa-floppy-disk" data-fb="↓">↓</div><div class="cmd-info"><span class="cmd-label" id="save-label">Save</span><span class="cmd-desc" id="save-desc">Save to this file</span></div><span class="cmd-key" id="key-save">⌘S</span></div>
+        <div class="cmd-item" id="btn-save-as"><div class="cmd-icon" data-fa="fa-solid fa-copy" data-fb="⧉">⧉</div><div class="cmd-info"><span class="cmd-label">Save as…</span><span class="cmd-desc" id="save-as-desc">Save a copy as a separate file</span></div></div>
+        <div class="cmd-item" id="btn-restore" style="display:none"><div class="cmd-icon" data-fa="fa-solid fa-clock-rotate-left" data-fb="↺">↺</div><div class="cmd-info"><span class="cmd-label">Restore earlier version</span><span class="cmd-desc">Kept automatically as you work; available once there is an earlier version to restore</span></div></div>
+        <div class="cmd-item" id="btn-workspace" style="display:none"><div class="cmd-icon" id="workspace-icon" data-fa="fa-solid fa-folder-plus" data-fb="▣">▣</div><div class="cmd-info"><span class="cmd-label" id="workspace-label">Connect a folder…</span><span class="cmd-desc" id="workspace-desc">Auto-save every document, switch between them, reopen later</span></div></div>
+        <div class="cmd-item" id="btn-workspace-switch" style="display:none"><div class="cmd-icon" data-fa="fa-solid fa-table-list" data-fb="▤">▤</div><div class="cmd-info"><span class="cmd-label">Switch document…</span><span class="cmd-desc">List, open and create documents in the folder</span></div></div>
+        <div class="cmd-item" id="btn-workspace-disconnect" style="display:none"><div class="cmd-icon" data-fa="fa-solid fa-folder-minus" data-fb="▣">▣</div><div class="cmd-info"><span class="cmd-label">Disconnect folder</span><span class="cmd-desc" id="workspace-dc-desc">Stop auto-saving. Your documents stay on disk</span></div></div>
+        <div class="cmd-item" id="workspace-invite" role="button" tabindex="-1" style="display:none" title="Copy this page's link to open in Chrome, Edge or a similar browser" aria-label="Folders need Chrome, Edge or a similar browser. Click to copy this page's link"><div class="cmd-icon" data-fa="fa-solid fa-folder-plus" data-fb="▣">▣</div><div class="cmd-info"><span class="cmd-label">Folders need Chrome, Edge or similar</span><span class="cmd-desc">Click to copy this page’s link</span></div></div>
+      </div>
+
+      <div class="fm-cat" data-cat="export">
+        <div class="fm-cat-head">Export a copy</div>
+        <div class="cmd-item" id="btn-export-md"><div class="cmd-icon" data-fa="fa-solid fa-file-export" data-fb="M">M</div><div class="cmd-info"><span class="cmd-label">Markdown</span><span class="cmd-desc">One-way snapshot. Keeps links, freezes pills to text</span></div></div>
+        <div class="cmd-item" id="btn-export-txt"><div class="cmd-icon" data-fa="fa-regular fa-file-lines" data-fb="T">T</div><div class="cmd-info"><span class="cmd-label">Plain text</span><span class="cmd-desc">One-way snapshot. Links become plain words</span></div></div>
+        <div class="cmd-item" id="btn-export-share"><div class="cmd-icon" data-fa="fa-solid fa-file-export" data-fb="↗">↗</div><div class="cmd-info"><span class="cmd-label">Shareable page</span><span class="cmd-desc">One-way. A read-only web page anyone opens in a browser, no app</span></div></div>
+        <div class="cmd-item" id="btn-export-html"><div class="cmd-icon" data-fa="fa-solid fa-code" data-fb="H">H</div><div class="cmd-info"><span class="cmd-label">Web page (HTML)</span><span class="cmd-desc">Keeps everything. Reopens as the live app</span></div></div>
+      </div>
+
+      <div class="fm-cat" data-cat="settings">
+        <div class="fm-cat-head">Settings</div>
+        <div class="cmd-item" id="btn-theme"><div class="cmd-icon" id="theme-icon" data-fa="fa-solid fa-circle-half-stroke" data-fb="◑">◑</div><div class="cmd-info"><span class="cmd-label" id="theme-label">Theme: System</span><span class="cmd-desc" id="theme-desc">Cycles system → light → dark</span></div></div>
+        <div id="accent-row"><span class="acc-row-lbl">Color</span><div id="accent-swatches"></div></div>
+        <div class="cmd-item" id="btn-width" aria-pressed="false"><div class="cmd-icon" id="width-icon" data-fa="fa-solid fa-left-right" data-fb="⇿">⇿</div><div class="cmd-info"><span class="cmd-label" id="width-label">Width: Narrow</span><span class="cmd-desc">Widen the editing column</span></div></div>
+        <div class="cmd-item" id="btn-zoomcleanup" role="button" aria-pressed="true"><div class="cmd-icon" data-fa="fa-solid fa-magnifying-glass-plus" data-fb="⊙">⊙</div><div class="cmd-info"><span class="cmd-label" id="zoomcleanup-label">Remove unused points on zoom out: On</span><span class="cmd-desc" id="zoomcleanup-desc">Zooming into a point with nothing under it adds a blank point to type in. Zooming out removes it again if you left it empty.</span></div></div>
+        <div class="fm-scard" id="fm-verbosity-card" role="radiogroup" aria-label="Guidance level">
+          <div class="fm-scard-head"><span>Guidance</span><span class="cmd-key" id="verbosity-key">⌘⇧.</span></div>
+          <div class="cmd-item fm-choice" data-tier="guided" role="radio"><span class="fm-choice-mark" aria-hidden="true"></span><span class="fm-choice-info"><span class="fm-choice-name">Guided</span><span class="fm-choice-desc">Point hints, pill tooltips and the search cheatsheet all shown.</span></span></div>
+          <div class="cmd-item fm-choice" data-tier="standard" role="radio"><span class="fm-choice-mark" aria-hidden="true"></span><span class="fm-choice-info"><span class="fm-choice-name">Standard</span><span class="fm-choice-desc">Teaching aids off; the menus and edit pencils stay.</span></span></div>
+          <div class="cmd-item fm-choice" data-tier="lean" role="radio"><span class="fm-choice-mark" aria-hidden="true"></span><span class="fm-choice-info"><span class="fm-choice-name">Lean</span><span class="fm-choice-desc">A quiet reading surface: the toolbar recedes and the / and @ menus show only what you type.</span></span></div>
+        </div>
+        <div class="fm-scard" id="fm-toolbar-card" aria-label="Toolbar features">
+          <div class="fm-scard-head"><span>Toolbar features</span></div>
+          <div id="fm-toolbar-opts"></div>
+        </div>
+        <div class="cmd-item" id="btn-appearance"><div class="cmd-icon" data-fa="fa-solid fa-image" data-fb="🎨">🎨</div><div class="cmd-info"><span class="cmd-label">Tag &amp; property styling</span><span class="cmd-desc">Color your tags and give properties an icon</span></div></div>
+        <div class="cmd-item" id="btn-datapacks"><div class="cmd-icon" data-fa="fa-solid fa-circle-nodes" data-fb="📦">📦</div><div class="cmd-info"><span class="cmd-label">Reusable packs</span><span class="cmd-desc">Your text generators and variables, bundled to reuse or share across documents</span></div></div>
+        <div class="cmd-item" id="btn-calendar"><div class="cmd-icon" data-fa="fa-solid fa-calendar-days" data-fb="📅">📅</div><div class="cmd-info"><span class="cmd-label">Custom calendar</span><span class="cmd-desc">Give this document your world's months, weeks, and eras</span></div></div>
+        <div class="cmd-item" id="btn-units"><div class="cmd-icon" data-fa="fa-solid fa-arrow-right-arrow-left" data-fb="⇄">⇄</div><div class="cmd-info"><span class="cmd-label">Custom units</span><span class="cmd-desc">Define your own units, then convert with {= convert(x, from, to)}</span></div></div>
+        <div class="cmd-item" id="btn-rolllog" role="button" aria-pressed="false"><div class="cmd-icon" data-fa="" data-fb="⚄">⚄</div><div class="cmd-info"><span class="cmd-label" id="rolllog-label">Log random results: Off</span><span class="cmd-desc">Record every roll, generator, oracle and pick to a dated log. Set a home with the bullet menu.</span></div></div>
+        <div class="cmd-item" id="btn-webimages" role="button" aria-pressed="false"><div class="cmd-icon" data-fa="fa-regular fa-image" data-fb="🖼">🖼</div><div class="cmd-info"><span class="cmd-label" id="webimages-label">Web images: Off</span><span class="cmd-desc" id="webimages-desc">Loading a picture from the web reveals your reading to its host. Off keeps this document private; local files always show.</span></div></div>
+        <div class="cmd-item" id="btn-rolllog-goto" role="button" style="display:none"><div class="cmd-icon" data-fa="fa-solid fa-arrow-up-right-from-square" data-fb="↗">↗</div><div class="cmd-info"><span class="cmd-label">Go to your random results</span><span class="cmd-desc">Jump to the point your rolls are recorded under</span></div></div>
+        <button class="cmd-item" type="button" id="btn-install" style="display:none;width:100%;text-align:left;background:none;border:0;font:inherit;color:inherit;cursor:pointer" aria-label="Install Pointliner as an app" hidden><div class="cmd-icon" data-fa="fa-solid fa-download" data-fb="⤓">⤓</div><div class="cmd-info"><span class="cmd-label">Install Pointliner</span><span class="cmd-desc">Keep it on your machine, works offline</span></div></button>
+      </div>
+
+      <div class="fm-cat" data-cat="learn">
+        <div class="fm-cat-head">Learn &amp; help</div>
+        <div class="cmd-item" id="btn-guide"><div class="cmd-icon" data-fa="fa-solid fa-circle-question" data-fb="?">?</div><div class="cmd-info"><span class="cmd-label">Help &amp; guide</span><span class="cmd-desc">Shortcuts and every feature, explained with examples</span></div><span class="cmd-key" id="guide-key"></span></div>
+        <div class="cmd-item" id="btn-starters"><div class="cmd-icon" data-fa="fa-solid fa-clone" data-fb="🎲">🎲</div><div class="cmd-info"><span class="cmd-label">Templates &amp; examples</span><span class="cmd-desc">Open the gallery: a tracker, a planner, a dashboard, an oracle, and more, each fully live</span></div></div>
+        <a class="cmd-item" href="https://github.com/zntznt/pointliner/blob/main/guide/README.md" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;display:none" id="btn-webguide" hidden><div class="cmd-icon" data-fa="fa-solid fa-book" data-fb="📖">📖</div><div class="cmd-info"><span class="cmd-label">Full guide online</span><span class="cmd-desc">Deep guides and cookbook on the web</span></div></a>
+        <a class="cmd-item" href="https://github.com/zntznt/pointliner" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;display:none" id="btn-github" hidden><div class="cmd-icon" data-fa="fa-brands fa-github" data-fb="⌥">⌥</div><div class="cmd-info"><span class="cmd-label">GitHub</span><span class="cmd-desc">View source</span></div></a>
+      </div>
+
+      <div class="fm-cat" data-cat="tools">
+        <div class="fm-cat-head">Tools</div>
+        <div class="cmd-item" id="btn-brokenlinks"><div class="cmd-icon" data-fa="fa-solid fa-triangle-exclamation" data-fb="⚠">⚠</div><div class="cmd-info"><span class="cmd-label">Broken links</span><span class="cmd-desc">Find links whose target point or document is gone</span></div></div>
+        <div class="cmd-item" id="btn-footnotes"><div class="cmd-icon" data-fa="fa-solid fa-superscript" data-fb="†">†</div><div class="cmd-info"><span class="cmd-label">Footnotes</span><span class="cmd-desc">List every footnote; copy one to cite again, or delete an unused one</span></div></div>
+        <div class="cmd-item" id="btn-seed"><div class="cmd-icon" data-fa="fa-solid fa-dice-d20" data-fb="🎲">🎲</div><div class="cmd-info"><span class="cmd-label">Random seed</span><span class="cmd-desc">Fix this document's rolls to a seed so a shared copy draws the same</span></div></div>
+        <div class="cmd-item" id="btn-tags"><div class="cmd-icon" data-fa="fa-solid fa-tag" data-fb="#">#</div><div class="cmd-info"><span class="cmd-label">Browse tags</span><span class="cmd-desc">See every hashtag as a tree; pick one to filter the document</span></div></div>
+        <!-- Outline levels: mirrors the toolbar level control for phones, where the toolbar
+             version is hidden (no room). Shown only on narrow screens via CSS (#fm-levels-row). -->
+        <div class="cmd-item" id="fm-levels-row">
+          <div class="cmd-icon" data-fa="fa-solid fa-list-ul" data-fb="≡">≡</div>
+          <div class="cmd-info"><span class="cmd-label">Show levels</span><span class="cmd-desc">Collapse deeper points</span></div>
+          <div id="fm-levels" role="group" aria-label="Show levels">
+            <button class="lvl-btn" data-lvl="1" aria-label="Show 1 level">1</button>
+            <button class="lvl-btn" data-lvl="2" aria-label="Show 2 levels">2</button>
+            <button class="lvl-btn" data-lvl="3" aria-label="Show 3 levels">3</button>
+            <button class="lvl-btn" data-lvl="0" aria-label="Show all levels">All</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="guide-no-results" id="fm-noresults" hidden>No matching action. Clear the search to browse by category.</div>
+    </div>
+  </div>
+</div>

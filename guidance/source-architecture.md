@@ -1,0 +1,141 @@
+# Modular source, standalone Pointliner
+
+## Authoring and delivery
+
+Edit **`src/`**, not the generated root `index.html`. A user can download just that HTML
+file and open it offline. Development needs Node 22, but no installed packages to build.
+The optional hosted PWA and the guide remain separate.
+
+```sh
+node tools/build.mjs                 # regenerate the committed application
+node tools/build.mjs --check         # compare only, never repair
+node --test tests/build.test.mjs tests/test.mjs
+python3 tools/symbol-index.py --check
+```
+
+Commit inputs and output in the same change. If a merge conflicts in `index.html`, resolve
+the source first, rebuild, then stage the regenerated artifact. Run the symbol generator
+without `--check` if a declaration change requires an updated index. Do not run a build
+during a mutation test: the runner temporarily edits the artifact to test its guards.
+
+### Where to edit
+
+| Path under src/ | Role |
+|---|---|
+| `manifest.json` | The only authority for assembly order. Each path is relative to src/. |
+| `shell/` | HTML fragments, CSP, style/script boundaries, embedded OPML island and editor chrome. |
+| `assets/` | Embedded Font Awesome subset and typeface CSS. Keep font attribution. |
+| `styles/app.css` | App styles. Runtime palette changes also live in the script. |
+| `legacy/` | Strict-mode preamble, then the 17 domain regions of one classic script. Search by symbol. |
+
+The assembler concatenates literal bytes, including boundary whitespace. No separators,
+transpilation or minification. Keep UTF-8 and LF, and keep scratch files outside `src/`.
+New parts need one manifest entry, one directory from the table, a lowercase kebab-case
+basename (digits allowed), and a .js, .css, .html or .txt extension. Invalid, missing,
+unlisted, duplicate or linked files fail the build before the previous output is replaced.
+The output is staged on the same filesystem and renamed into place.
+
+**The fragments still share a scope.** Do not add runtime imports or load the pieces
+separately. Preserve execution order, especially cache registrations, UI listeners and
+boot. The assembly step changes packaging, not JavaScript semantics.
+
+## Dependency baseline at `35ca2fe`
+
+The 17 existing DOMAIN banners are useful cut points, not independent modules.
+The first migration splits the HTML and CSS further for a total of 28 parts.
+Reassembly matched all 3,607,008 bytes of the original (SHA-256
+`afb22b9387851e67a81538bff9b2ea8079410106d27e77ca45b5ad2a3e1f0c32`).
+This proves packaging feasibility, not independent execution. Keep one strict classic
+script until its global bindings and startup sequence have explicit replacements.
+
+The scope-aware scan found:
+
+| Observation | Consequence |
+|---|---|
+| 2,446 script bindings: 1,775 functions, 379 const, 290 let, 2 var | The 2,394-entry navigation index is not a binding inventory. For example, the declaration of vlist also binds vTop and vBot. |
+| 6,706 of 12,515 application references cross a banner | Moving files alone leaves over half of references crossing the same boundaries. |
+| 94 of the 136 domain pairs reference each other in both directions | Do not generate one ES module per banner. |
+| 7 nontrivial strongly connected groups; the largest joins 315 bindings in 15 domains | render, markDirty, focusNode, adoptDoc, writeH and flushWorkspaceFile are mutually reachable. Extracting the whole save or render path first would drag in unrelated UI. |
+| 223 cross-domain writes to 85 bindings, excluding initializers | Assign owners before converting these variables to imported bindings. |
+| 242 non-declaration top-level statements, excluding directives | Preserve boot order. Also inspect initializers: cache registration and root creation are not captured by the statement count. |
+
+### Reproduce or investigate a change
+
+From the repository root, install the existing locked development tools if needed:
+
+```sh
+npm ci --prefix tools/ci --ignore-scripts --no-audit --no-fund
+node tools/architecture-map.test.mjs
+node tools/architecture-map.mjs
+node tools/architecture-map.mjs fileHandle
+node tools/architecture-map.mjs --json > /tmp/pointliner-map.json
+```
+
+The JSON contains zero-based domain IDs, symbol ownership, all reference edges, a
+matrix (row references column), cyclic groups, top-level statements and external
+names. The symbol command shows direct dependencies, consumers and assignments.
+`@top:N` groups references not attributed to a single declaration, including event
+callbacks registered at top level. A reference is not necessarily a call. Nested
+closures count against their enclosing declaration. ESLint scope resolution excludes
+shadowed locals. Property mutation, dynamic lookup, HTML handlers, browser globals
+accessed through window, and runtime event ordering are not resolved. Acyclic does
+not imply pure. This measures the **legacy script**; once bundling rewrites it,
+measure source modules instead of treating generated identifiers as stable APIs.
+
+## Next steps (not part of assembly)
+
+Before extracting modules, split the tests by behavior and establish stable test entry
+points. At the baseline 638 of 725 mutation cases target `index.html`. Verify mutation
+selection and shard coverage before and after each move.
+
+### Extract a first real module: numeric values
+
+Move `parseDuration`, `readNumber` and `formatDuration` together into
+`src/core/numbers.js`. Their only internal dependency is readNumber → parseDuration.
+All other direct references are standard built-ins. Thirteen declarations consume
+readNumber, including table sorting, property inference, search and CSV import/export.
+Keep calendar interpretation and aggregate formatting outside this boundary.
+
+- Export named functions and import them directly in Node tests. Cover grouped
+  currency, percent semantics, invalid grouping, signed durations, seconds and
+  rounding. Compare the old and new implementations on the same inputs.
+- Bundle the module for the browser at build time, exposing just these three names
+  to the classic script through a temporary adapter. Keep names readable. No
+  runtime imports or fetches. Delete the adapter once consumers have migrated.
+- Before switching consumers, migrate affected source pins, mutation targets and
+  the `need` list in tests/load-cores.mjs. Test actual mutations against the new
+  source or the generated artifact as appropriate, never a dead duplicate.
+- Next candidates: formatMathResult (built-ins only) and the parseDice parser
+  together with DICE_TERM_SRC. Do not move the whole generator or math domain:
+  the second largest cycle includes grammar, query, check and brace dispatch.
+
+### Give shared state a single owner
+
+| Boundary | First intervention | Behavior to preserve |
+|---|---|---|
+| Dialog lifecycle | Replace writes to ioReturnFocus and ioCancel from 16 outside owners each with a dialog session API. | Cancel, nested dialogs, focus return and keyboard dismissal. |
+| Selection | Route changes to selAnchorId, selFocusId and focusedId through explicit selection operations. | Range selection, zoom, undo and document replacement. |
+| File binding | Model standalone, detached and folder-backed targets explicitly. Nine distinct outside owners currently assign fileHandle. | Failure and retry, deletion, Save As, reconnect and edits during writes. |
+| Document updates | Separate markDirty's invalidation and edit generation from UI refresh and autosave scheduling. | Exactly one undo step, cache invalidation and no stale clean status. |
+
+Migrate one owner per change. Establish behavior tests first; replace outside
+assignments, then make the state private. Do not substitute a shared mutable
+application object or generic event bus. Compose storage, UI and document operations
+at startup. Pure code must not import the DOM or storage; feature modules may use
+only public entry points. Check import direction and cycles on migrated source,
+excluding the explicit legacy adapter, rather than grandfathering new cycles.
+
+## Compatibility gates throughout
+
+- Keep the compiled app under the existing Node, browser, mutation, undefined-name,
+  symbol-index and font checks. Preserve the separate service worker and hosted paths.
+- Exercise cold offline file opening, editing, save/reload, OPML round-trip and
+  shareable HTML export/reopen. The latter embeds a document in the application:
+  preserve the pl-embedded-doc island, script escaping and CSP.
+- Before changing script layout, audit tests/load-cores.mjs (VM globals),
+  tests/test.mjs (source pins), tools/symbol-index.py (declaration scanner) and
+  tools/render-benchmark.mjs (compares root HTML). Do not weaken these checks to
+  make a new layout pass. Compare render timings against the preceding commit.
+
+Stop at the first failed compatibility gate. Revert the affected extraction as
+a unit; never hand-patch the generated application.
