@@ -1757,15 +1757,10 @@ async function handleExternalChange(canReloadLossless) {
 function openReconcileDialog(name, cleanTwoTab) {
   return new Promise(resolve => {
     ioCard.innerHTML = '';
-    const head = document.createElement('div'); head.className = 'io-head';
-    const ic = document.createElement('div'); ic.className = 'cmd-icon';
-    ic.style.cssText = 'background:color-mix(in srgb,var(--warn) 14%,transparent);color:var(--warn)';
-    setIcon(ic, { fa:'fa-solid fa-arrow-right-arrow-left', fb:'⚠' });
-    const ttl = document.createElement('div'); ttl.className = 'io-title'; ttl.textContent = 'This document changed on disk';
-    head.append(ic, ttl); ioCard.appendChild(head);
+    ioCard.appendChild(dialogHead({ icon: { fa:'fa-solid fa-arrow-right-arrow-left', fb:'⚠' }, title: 'This document changed on disk', tone: 'warn' }));
 
     const msg = document.createElement('p');
-    msg.style.cssText = 'font-size:13px;color:var(--muted);margin:-2px 0 16px;line-height:1.55';
+    msg.className = 'io-lede';
     msg.textContent = cleanTwoTab
       ? '“' + displayName(name) + '” was updated elsewhere, and it is also open in another tab of this browser. Choose which version to keep. Nothing is overwritten until you pick; press Escape to decide later.'
       : '“' + displayName(name) + '” was updated elsewhere (another device or sync) while you had unsaved changes here. Choose which version to keep. Nothing is overwritten until you pick; press Escape to decide later.';
@@ -1816,15 +1811,10 @@ function openReconcileDialog(name, cleanTwoTab) {
 function openDupDocIdDialog(names) {
   return new Promise(resolve => {
     ioCard.innerHTML = '';
-    const head = document.createElement('div'); head.className = 'io-head';
-    const ic = document.createElement('div'); ic.className = 'cmd-icon';
-    ic.style.cssText = 'background:color-mix(in srgb,var(--warn) 14%,transparent);color:var(--warn)';
-    setIcon(ic, { fa:'fa-solid fa-fingerprint', fb:'⚠' });
-    const ttl = document.createElement('div'); ttl.className = 'io-title'; ttl.textContent = 'Two files share one identity';
-    head.append(ic, ttl); ioCard.appendChild(head);
+    ioCard.appendChild(dialogHead({ icon: { fa:'fa-solid fa-fingerprint', fb:'⚠' }, title: 'Two files share one identity', tone: 'warn' }));
 
     const msg = document.createElement('p');
-    msg.style.cssText = 'font-size:13px;color:var(--muted);margin:-2px 0 16px;line-height:1.55';
+    msg.className = 'io-lede';
     msg.textContent = 'These files carry the same document identity (one was probably copied on disk), so their links and restore points collide. Keep the identity on one file; the others get a fresh one. Nothing is deleted.';
     ioCard.appendChild(msg);
 

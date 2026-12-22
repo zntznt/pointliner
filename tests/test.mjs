@@ -27226,7 +27226,7 @@ test('visual scales: strays only fall (guidance/visual-spec.md)', () => {
     + 'background:color-mix(in srgb,var(--acc) 7%,red);transition:color .1s,top var(--dur-fast)}.b{font-size:var(--fs-xs);gap:8px}', 'font-size:12px'),
   { fontSizes: 1, fontSizesInJs: 1, spacing: 2, opacities: 1, accentTints: 1, durations: 1 }, 'the scanner, on a known input');
   assert.deepEqual(offScale(CSS_TEXT, JS_TEXT),
-    { fontSizes: 116, fontSizesInJs: 41, spacing: 245, opacities: 30, accentTints: 0, durations: 52 },
+    { fontSizes: 104, fontSizesInJs: 24, spacing: 218, opacities: 30, accentTints: 0, durations: 52 },
     'a value left or joined a scale: use a step from guidance/visual-spec.md, and lower the count when one moves onto it');
 });
 
@@ -32037,13 +32037,13 @@ test('dialog ? help icons deep-link to real GUIDE entries (#466)', () => {
     'openGuide must still resolve initialId by entry id alone (if it gains a covers fallback, widen guideIds)');
   const refs = new Set();
   for (const m of _src.matchAll(/guideId:\s*'([a-z-]+)'/g))          refs.add(m[1]);
-  for (const m of _src.matchAll(/dialogHelp\(head,\s*'([a-z-]+)'\)/g)) refs.add(m[1]);
   assert.ok(refs.size >= 10, `expected many dialog help refs, found ${refs.size}`);
   const dead = [...refs].filter(id => !guideIds.has(id));
   assert.deepEqual(dead, [], `dialog ? icons point at nonexistent GUIDE ids: ${dead.join(', ')}`);
   // the helper + wiring exist
   assert.ok(_src.includes('function dialogHelp('), 'dialogHelp helper must exist');
-  assert.ok(/dialogHelp\(head, opts\.guideId\)/.test(_src), 'openInsertDialog must thread opts.guideId to dialogHelp');
+  assert.ok(/dialogHelp\(head, guideId\);/.test(fnBody(_src, 'dialogHead')), 'the shared header must hand guideId to dialogHelp');
+  assert.ok(fnBody(_src, 'openDialogShell').includes('root.appendChild(dialogHead(opts));'), 'and the shell must hand its own through');
 });
 
 // #463 (adversarial-review revision): the agenda "+" ROUTES THROUGH CAPTURE rather than
@@ -39998,7 +39998,7 @@ test('#898 the anchor is captured before the click can destroy it', () => {
 test('#898 Nearby names its bound, and a point with nothing near it says so in words', () => {
   // Anchored on the surrounding declarations, not a byte count: a fixed-length slice silently
   // drops the tail of what it is checking the day a comment above it grows (it did, here).
-  const rg = between(_src, 'const nearbyDocs = nearby', "close.className = 'graph-close'");
+  const rg = between(_src, 'const nearbyDocs = nearby', "close.className = 'graph-close close-btn'");
   assert.ok(/within \$\{model\.hops\} hops/.test(rg),
     'the hop distance is fixed, so it has to be SAID or the view looks like the whole web');
   assert.ok(/model\.capped \? `\$\{model\.nodes\.length\} of \$\{model\.total\}`/.test(rg),
@@ -43169,7 +43169,8 @@ test('#1497 the dialog shell puts focus inside itself, and yields when the calle
     "a caller's own choice of field beats a generic first-focusable");
   assert.match(shell, /if \(!root\.isConnected \|\| !root\.offsetParent\) return;/,
     'and a dialog closed again before the frame must not be focused');
-  assert.match(shell, /const first = root\.querySelector\(FOCUSABLE_SEL\);/);
+  assert.match(shell, /root\.querySelectorAll\(FOCUSABLE_SEL\)\]\.find\(e => !e\.closest\('\.io-head'\)\)/,
+    'the first control of the BODY: the header holds help and close, never the thing you came for');
   assert.match(shell, /root\.setAttribute\('tabindex', '-1'\);/,
     'a read-only report has no focusable child, so the card itself takes focus rather than <body>');
 
@@ -43413,7 +43414,7 @@ test('#1523 the dialog footer wraps, and the welcome class cannot ride along to 
   //
   // Anchored on the newline and matched whole, so quoting the rule in a nearby comment cannot
   // satisfy this pin -- that is exactly how #1518's CSS guard went vacuous.
-  const RULE = '\n.io-foot{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:15px}';
+  const RULE = '\n.io-foot{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:16px}';
   assert.ok(_src.includes(RULE),
     '.io-foot must carry flex-wrap:wrap; without it a footer wider than the card overflows off-screen left');
 

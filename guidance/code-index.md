@@ -667,6 +667,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `bottomStackHeight` — UXP-116: lift the toast above any open bottom-docked panel (footnotes/backlinks/variables)
 - `usableBottom` — The y a popup must not cross: the viewport bottom, less the 8px margin, less whatever the docked
 - `flashBottom`
+- `_pendingTip`
+- `replayTip`
 - `flashHint`
 - `hintDwell` — #655: how long a hint stays up, by message length. Floor 1400ms (a short "Saved" confirmation),
 - `flashError` — Error toast: same #flash-hint element as flashHint, but red-tinted and longer-lived so a
@@ -1499,6 +1501,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `buildChipRow` — Build the shared .io-chip button row. Each chip either inserts a string snippet at the caret
 - `MARKOV_CHIPS`
 - `dialogHelp` — A `?` help button for a dialog header (#466): deep-links to the Concept guide entry
+- `dialogHead` — The one dialog header. Its close button runs ioCancel, the same exit Escape and the backdrop take.
 
 ## container-agnostic dialog root
 

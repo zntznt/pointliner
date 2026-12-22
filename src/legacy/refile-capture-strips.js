@@ -257,11 +257,7 @@ function renderTreeRows(listEl, rows, h) {
 //     rootNode?, excludeId?, leading?:[{id,title}], onPick(item), footLabel, onFoot }
 function buildTreePicker(opts) {
   ioCard.innerHTML = '';
-  const head = document.createElement('div'); head.className = 'io-head';
-  const ic = document.createElement('div'); ic.className = 'cmd-icon accent';
-  setIcon(ic, opts.icon);
-  const ttl = document.createElement('div'); ttl.className = 'io-title'; ttl.textContent = opts.title;
-  head.append(ic, ttl); ioCard.appendChild(head);
+  ioCard.appendChild(dialogHead({ icon: opts.icon, title: opts.title }));
 
   const search = document.createElement('input');
   search.className = 'rf-search'; search.type = 'text'; search.placeholder = opts.placeholder || 'Search points…';
