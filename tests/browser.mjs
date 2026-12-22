@@ -271,9 +271,9 @@ test('lazy render context: calculations, mirrors and task states follow changes 
   });
   assert.deepEqual(r.before, { early: '12', late: '25', mirror: '12', inline: ['20', '30', '30'],
     inlineMirror: ['20', '30', '30'], foreign: '100', qualified: '12', afterForeign: '31',
-    state: 'DOING', priority: '[#A]', rawInvalid: false, mirrorInvalid: false });
+    state: 'DOING', priority: 'A', rawInvalid: false, mirrorInvalid: false });
   assert.deepEqual(r.after, { ...r.before, early: '13', mirror: '13', qualified: '13',
-    state: 'BUILD', priority: '[#B]', rawInvalid: true, mirrorInvalid: true });
+    state: 'BUILD', priority: 'B', rawInvalid: true, mirrorInvalid: true });
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });
