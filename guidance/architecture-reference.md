@@ -6,6 +6,12 @@ persistence layer.
 
 ---
 
+## Source and distribution
+
+The single-file constraint applies to **delivery**, not authoring. Edit `src/` and run
+`node tools/build.mjs`. Commit the resulting standalone `index.html` alongside its inputs.
+See [source architecture](source-architecture.md) for the assembly contract and migration.
+
 ## PWA install assets (the sanctioned exception)
 
 **The single-file / no-binaries rules have one sanctioned class of exception: PWA
@@ -54,7 +60,7 @@ Read "Core architecture" and "The two-engine reality" below first. The single mo
 important constraint is that **`node.text` is the source of truth and is plain text** —
 every widget is an opaque `[[type:key]]` token in that text plus a record in a sidecar array.
 Suggestions that require rich inline state, a virtual DOM, a framework, or a
-build step do not fit this app. Suggestions that add a new token type, a new
+required runtime companion do not fit this app. Suggestions that add a new token type, a new
 pure function, or a new expression primitive fit very well.
 
 **UX caveat (P5):** "fits very well" is an *engine* judgment, not a *user* one.

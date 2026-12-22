@@ -34,7 +34,7 @@ jobs:
       # Node 22 resolves a bare directory as a module; pass the explicit path.
       - run: node --test tests/test.mjs
 
-  # #1557: two sub-second, offline checks that share NOTHING with the suite above. They used to be
+  # #1557: fast, offline checks that share NOTHING with the suite above. They used to be
   # steps 5 and 6 of node-tests, and that is a trap rather than a tidy grouping: when the suite
   # WEDGED on #1557 -- 2049 tests in five seconds, then silence -- timeout-minutes killed the job at
   # ten minutes and GitHub reported both of these `skipped`. The symbol index was in fact STALE on
@@ -68,6 +68,11 @@ jobs:
       # level down. (Not `always()`, which would also run it on a real cancellation.)
       - if: ${{ !cancelled() }}
         run: python3 tools/symbol-index.py --check
+      # Compare without repairing: tests and mutation jobs must exercise the committed artifact.
+      - if: ${{ !cancelled() }}
+        run: node tools/build.mjs --check
+      - if: ${{ !cancelled() }}
+        run: node --test tests/build.test.mjs
 
   # A guard that CANNOT FAIL is indistinguishable from a passing guard in every report CI produces,
   # and measured over one session roughly one new guard in six was exactly that -- always the same
@@ -114,8 +119,8 @@ jobs:
   # element nothing could focus. These checks drive the real index.html in a
   # real browser and assert on what moved -- where focus went, what the point holds.
   #
-  # Playwright is installed here rather than committed: this is a no-build,
-  # single-file repo and .gitignore keeps package.json/node_modules out of source
+  # Playwright is installed here rather than committed: the assembler has no
+  # dependencies and .gitignore keeps root package.json/node_modules out of source
   # deliberately. The cost is that this job needs the network; the node-tests job
   # above does not, and stays the offline gate.
   browser-smoke:
@@ -190,3 +195,4 @@ jobs:
           node-version: 22
       - run: npm ci --prefix tools/ci --no-audit --no-fund && ln -s tools/ci/node_modules node_modules
       - run: node tools/check-undefined-names.mjs --self-test
+      - run: node --test tools/architecture-map.test.mjs

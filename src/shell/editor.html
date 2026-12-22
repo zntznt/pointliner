@@ -1,0 +1,126 @@
+<!-- #1828: the outline is the main landmark and the toolbar the banner, so AT users get a jump target to each -->
+<div id="outline" role="main"></div>
+
+<!-- selection toolbar (dark) -->
+<div id="sel-tb" role="toolbar" aria-label="Format the selection"></div>
+<!-- bullet popup -->
+<div id="bpop" role="menu" aria-label="Point actions"></div>
+<!-- column operations panel -->
+<div id="mt-colpanel" role="menu" aria-label="Column options"></div>
+<!-- slash menu -->
+<div id="slash-menu"></div>
+<!-- Lean mode: the / @ menu renders nothing, but this one-line tip names the match Enter will insert
+     (a status readout, not a menu/submenu) so a Lean user is not typing fully blind. AT hears it via
+     the #a11y-live region. -->
+<div id="lean-slash-tip" role="status"></div>
+<div id="lp-menu" role="listbox" aria-label="Points to link"></div>
+<div id="brace-menu" role="listbox" aria-label="Pill completions"></div>
+<div id="tag-menu" role="listbox" aria-label="Tags"></div>
+<div id="emoji-menu" role="listbox" aria-label="Emoji"></div>
+<div id="brace-preview" aria-hidden="true"></div>
+<div id="tbtn-tooltip" aria-hidden="true" role="tooltip"></div>
+<!-- inline-insert dialog (links / images) -->
+<div id="io-back"><div id="io-card" role="dialog" aria-modal="true"></div></div>
+<!-- link graph overlay (#516): a full-viewport browsable web of the document's internal links -->
+<div id="graph-back"><div id="graph-panel" role="dialog" aria-modal="true" aria-label="Link graph"></div></div>
+<!-- timeline overlay (#516): a full-viewport chronological browse of every dated point -->
+<div id="timeline-back"><div id="timeline-panel" role="dialog" aria-modal="true" aria-label="Timeline"></div></div>
+<!-- drag indicator -->
+<div id="drop-line"></div>
+<!-- multi-select action bar -->
+<div id="node-sel-bar">
+  <span class="nsb-count" id="nsb-count">0 selected</span>
+  <span class="nsb-sep"></span>
+  <button class="nsb-btn" id="nsb-copy">Copy</button>
+  <button class="nsb-btn" id="nsb-export-md">Export .md</button>
+  <button class="nsb-btn" id="nsb-indent">Indent →</button>
+  <button class="nsb-btn" id="nsb-outdent">← Outdent</button>
+  <span class="nsb-sep"></span>
+  <button class="nsb-btn" id="nsb-state">State</button>
+  <button class="nsb-btn" id="nsb-dates">Dates</button>
+  <button class="nsb-btn" id="nsb-check">Check</button>
+  <button class="nsb-btn" id="nsb-props">Properties</button>
+  <button class="nsb-btn" id="nsb-tag">Tag</button>
+  <button class="nsb-btn" id="nsb-type">Turn into</button>
+  <button class="nsb-btn" id="nsb-refile">Refile</button>
+  <span class="nsb-sep"></span>
+  <button class="nsb-btn danger" id="nsb-delete">Delete</button>
+  <button class="nsb-btn" id="nsb-clear" title="Clear selection" aria-label="Clear selection">✕</button>
+</div>
+<!-- touch edit bar: while a single point is being edited on touch, a strip of structural
+     controls (outdent / indent / move up / move down) pinned above the on-screen keyboard,
+     so reordering and nesting never need the fiddly bullet drag. Touch-only; hidden otherwise. -->
+<!-- UXP-259: the 8 tools scroll; Done does NOT. `.eb-btn` bottoms out at min-width:38px (a floor
+     tuned in #437 for SEVEN buttons), so at 320px the tail ran off the screen and Done — the only
+     labelled exit from edit mode, with no Escape key on touch — was untappable. The tools go in a
+     .scroll-strip and Done stays outside it, which is the toolbar's own shape: a frame that holds
+     position with exactly one element that yields. -->
+<div id="edit-bar" role="toolbar" aria-label="Edit point" aria-hidden="true">
+  <div id="eb-tools" class="scroll-strip">
+    <button class="eb-btn" id="eb-insert" title="Insert a pill" aria-label="Insert a pill">@</button>
+    <button class="eb-btn" id="eb-todo" title="Toggle to-do" aria-label="Toggle to-do">☑</button>
+    <span class="eb-sep"></span>
+    <button class="eb-btn" id="eb-outdent" title="Outdent" aria-label="Outdent point">⇤</button>
+    <button class="eb-btn" id="eb-indent"  title="Indent"  aria-label="Indent point">⇥</button>
+    <span class="eb-sep"></span>
+    <button class="eb-btn" id="eb-up"   title="Move up"   aria-label="Move point up">↑</button>
+    <button class="eb-btn" id="eb-down" title="Move down" aria-label="Move point down">↓</button>
+    <span class="eb-sep"></span>
+    <button class="eb-btn" id="eb-undo" title="Undo" aria-label="Undo">↺</button><!-- ζ: the Ctrl/Cmd+Z twin for touch (dead on a phone otherwise); a literal ↺ since bar buttons bypass paintIcon -->
+  </div>
+  <span class="eb-spacer"></span>
+  <button class="eb-btn" id="eb-done" title="Done editing" aria-label="Done editing">Done</button>
+</div>
+<!-- touch quick bar (#566): the one-handed play loop. Bottom-anchored on touch while in
+     DISPLAY mode (the edit bar takes its place while editing, so there is one bottom bar
+     at a time): capture, new point, new point + the @ insert menu, help. The corner ?
+     button folds in here on touch, so the bottom edge holds one surface, not two. -->
+<!-- UXP-259: same shape as the edit bar above — tools scroll, the trailing button holds position.
+     Six buttons still clear 320px today, so this half is PREVENTIVE: the two bars are declared
+     twins ("same envelope, same .eb-btn controls"), and twins that narrow differently is exactly
+     the P1 break that let the edit bar drift to nine buttons unnoticed. -->
+<div id="quick-bar" role="toolbar" aria-label="Quick actions" aria-hidden="true">
+  <div id="qb-tools" class="scroll-strip">
+    <button class="eb-btn" id="qb-capture" title="Capture to inbox" aria-label="Capture to inbox" aria-pressed="false"><i class="fa-solid fa-inbox" aria-hidden="true"></i></button>
+    <button class="eb-btn" id="qb-new" title="New point" aria-label="New point at the end">+</button>
+    <button class="eb-btn" id="qb-insert" title="New point with the insert menu" aria-label="New point with the insert menu">@</button>
+    <button class="eb-btn" id="qb-roll" title="Roll templates" aria-label="Insert a roll template" aria-haspopup="true" aria-expanded="false"><i class="fa-solid fa-dice-d20" aria-hidden="true"></i></button><!-- #812: fa-dice is NOT in the FA subset (painted blank); fa-dice-d20 is -->
+    <button class="eb-btn" id="qb-undo" title="Undo" aria-label="Undo">↺</button><!-- ζ: the Ctrl/Cmd+Z twin for touch; makes the "one undo takes it back" toasts true on a phone -->
+  </div>
+  <span class="eb-spacer"></span>
+  <button class="eb-btn" id="qb-help" title="Help &amp; guide" aria-label="Help and concept guide">?</button>
+</div>
+<!-- #520: the roll-template palette. Tapping a chip drops a ready-to-edit {…} into a new point,
+     so a mid-scene roll never means hunting { and } on a soft keyboard. Existing grammar syntax
+     only (no new sigil); the template promotes to a pill on Done and rolls on tap like any other. -->
+<div id="roll-palette" role="menu" aria-label="Roll templates" hidden></div>
+<!-- footnote panel -->
+<!-- #1473: role + a name taken from the header that already holds the right words. The sibling
+     docked panels (variables, graph, timeline, agenda, capture, journal) all carry this; these two
+     did not, and read as bare `generic` nodes in the accessibility tree. -->
+<div id="fn-panel" role="region" aria-labelledby="fn-panel-hd">
+  <div class="fn-panel-hd" id="fn-panel-hd">Footnotes</div>
+  <div id="fn-list"></div>
+</div>
+<!-- backlinks panel -->
+<div id="bl-panel" role="region" aria-labelledby="bl-panel-hd">   <!-- #1473: see #fn-panel -->
+  <div class="fn-panel-hd" id="bl-panel-hd">Linked from</div>
+  <div id="bl-list"></div>
+</div>
+<!-- polite live region: announces value changes (e.g. pick re-rolls) to AT -->
+<div id="a11y-live" aria-live="polite" aria-atomic="true"></div>
+<!-- variables overview panel (Ctrl+Shift+V) -->
+<div id="var-panel" role="region" aria-label="Variables">
+  <div id="var-panel-hd">Variables <button id="var-panel-close" class="close-btn" data-fa="fa-solid fa-xmark" data-fb="✕" aria-label="Close variables panel" title="Close">✕</button></div>
+  <div id="var-panel-list" aria-live="polite"></div>
+</div>
+
+<div id="storage-warn" role="alert">
+  <span id="storage-warn-msg"></span>
+  <button id="storage-warn-examples" style="display:none">Templates &amp; examples</button>
+  <button id="storage-warn-save">Save to file</button>
+  <button id="storage-warn-close" class="close-btn" data-fa="fa-solid fa-xmark" data-fb="✕" title="Dismiss" aria-label="Dismiss">✕</button>
+</div>
+
+<span id="sc-toggle" role="button" tabindex="0" title="Help &amp; guide" aria-label="Open help and guide" aria-haspopup="dialog" aria-expanded="false">?</span>
+<script>
