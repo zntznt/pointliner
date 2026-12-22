@@ -543,7 +543,7 @@ test('the row cursor paints for the keyboard, not for the mouse', { skip: skip()
   const pg = await fresh();
   await pg.evaluate(() => { root.children = [mkNode('One'), mkNode('Two')]; buildIndex(root, null); markDirty(); render(); });
   const ink = () => pg.evaluate(() => getComputedStyle(document.querySelector('.node-cursor>.node-row')).outlineColor);
-  await pg.mouse.click(5, 500);
+  await pg.mouse.click(420, 22);   // bare toolbar: a press that opens nothing
   await pg.evaluate(() => moveRowCursor(root.children[0].id));   // where a mouse-picked starter leaves it
   assert.equal(await ink(), 'rgba(0, 0, 0, 0)', 'hidden after a mouse press');
   await pg.keyboard.press('ArrowDown'); await settle(pg);
