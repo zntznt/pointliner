@@ -2876,5 +2876,12 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
   body>*:not(#outline),.ghost-row,.addrow-affordance,.swipe-cue{display:none !important}
   .collapse-btn{visibility:hidden !important}
   .node-content:focus,.node-note[data-editing]{box-shadow:none !important}
-  .node-row:has(.node-content[data-editing]){background:none !important}
+  .node-row:has(.node-content[data-editing]),.node-cursor>.node-row,.node-selected>.node-row{background:none !important;outline:none !important;box-shadow:none !important}
+  /* bullets, indent lines and pill tints are backgrounds, which paper drops unless told not to */
+  #outline{print-color-adjust:exact;-webkit-print-color-adjust:exact;max-width:none !important;padding:0 !important}
+  body{padding-top:0 !important}
+  *{transition:none !important}
+  .nt-h1,.nt-h2,.nt-h3,.nt-h4{break-after:avoid}
+  .node-row:not(:has(table)),tr{break-inside:avoid}
 }
+@page{margin:18mm 16mm}

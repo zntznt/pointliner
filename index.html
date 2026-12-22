@@ -3034,8 +3034,15 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
   body>*:not(#outline),.ghost-row,.addrow-affordance,.swipe-cue{display:none !important}
   .collapse-btn{visibility:hidden !important}
   .node-content:focus,.node-note[data-editing]{box-shadow:none !important}
-  .node-row:has(.node-content[data-editing]){background:none !important}
+  .node-row:has(.node-content[data-editing]),.node-cursor>.node-row,.node-selected>.node-row{background:none !important;outline:none !important;box-shadow:none !important}
+  /* bullets, indent lines and pill tints are backgrounds, which paper drops unless told not to */
+  #outline{print-color-adjust:exact;-webkit-print-color-adjust:exact;max-width:none !important;padding:0 !important}
+  body{padding-top:0 !important}
+  *{transition:none !important}
+  .nt-h1,.nt-h2,.nt-h3,.nt-h4{break-after:avoid}
+  .node-row:not(:has(table)),tr{break-inside:avoid}
 }
+@page{margin:18mm 16mm}
 </style>
 </head>
 <body>
@@ -3443,6 +3450,7 @@ let totalHeight = 0;
 const heightCache = new Map(); // node id → measured px height
 let vlist = null, vTop = null, vBot = null;
 let winStart = 0, winEnd = -1;
+let printing = false;   // paper has no scroll: the window is every row while true
 let dirty     = false;
 let _editGen  = 0;        // bumped by every markDirty(): a write that awaited across a bump does not hold that edit (writeOutcome)
 let _savePending = false;   // #1268: a debounced autosave is scheduled but not yet written ("Saving…")
@@ -11807,6 +11815,7 @@ function rowAtOffset(y) {
 
 function computeWindow() {
   if (flatRows.length === 0) return [0, -1];
+  if (printing) return [0, flatRows.length - 1];
   const rect = vlist.getBoundingClientRect();
   const listTopDoc = rect.top + window.scrollY;
   const viewTop = Math.max(0, window.scrollY - listTopDoc);
@@ -45375,23 +45384,23 @@ try { // the test-harness vm stubs `document`; a throw here would abort the whol
   themeColorMetas.forEach(m => { m.dataset.sys = m.content; });
 } catch (e) { themeColorMetas = []; }
 
-function applyTheme() {
-  const dark = forcedTheme === 'dark' || (forcedTheme === null && window.matchMedia('(prefers-color-scheme:dark)').matches);
-  const forcedMeta = forcedTheme && themeColorMetas.find(m => (m.media || '').includes('dark') === (forcedTheme === 'dark'));
+function applyTheme(theme = forcedTheme) {
+  const dark = theme === 'dark' || (theme === null && window.matchMedia('(prefers-color-scheme:dark)').matches);
+  const forcedMeta = theme && themeColorMetas.find(m => (m.media || '').includes('dark') === (theme === 'dark'));
   themeColorMetas.forEach(m => { m.content = forcedMeta ? forcedMeta.dataset.sys : m.dataset.sys; });
-  themeStyle.textContent = forcedTheme ? (forcedTheme === 'dark'
+  themeStyle.textContent = theme ? (theme === 'dark'
     ? ':root{color-scheme:dark;--bg:#1b1815;--fg:#ece7de;--muted:#a39a8d;--bullet:#7a7268;--cb:#7a7268;--hbg:#252220;--bdr:#37322b;--bdr-ui:#7a7268;--cbg:#272320;--del:#a39a8d;--ok:#84b389;--warn:#d9a25a;--bad:#f0928b;--info:#82b4e8;--sw-blue:#82b4e8;--sw-purple:#c4b5fd;--sw-green:#84b389;--sw-teal:#5ec8bd;--sw-orange:#e0a45e;--sw-red:#f0928b;--sw-pink:#e79ac8;--sw-indigo:#a5b4fc;--sw-oxblood:#e0937a;--sh-1:0 2px 6px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.40);--sh-2:0 4px 10px rgba(0,0,0,.5),0 14px 28px rgba(0,0,0,.48);--sh-up:0 -6px 28px rgba(0,0,0,.5);--row-hover:rgba(255,255,255,.04);--edit-row:color-mix(in srgb,var(--acc) 8%,transparent);--sel:color-mix(in srgb,var(--acc) 12%,transparent);--cell-sel:color-mix(in srgb,var(--acc) 22%,transparent);--hl:color-mix(in srgb,#caa53d 42%,transparent);--scrim:rgba(0,0,0,.55);--bad-fg:#16130f}'
     : ':root{color-scheme:light;--bg:#f7f4ed;--fg:#1f1d1a;--muted:#625d54;--bullet:#8f887b;--cb:#8f887b;--hbg:#fcfaf5;--bdr:#e5dfd2;--bdr-ui:#8f887b;--cbg:#eee9dd;--del:#6b665c;--ok:#1e7029;--warn:#8a5300;--bad:#b3271f;--info:#0f5cb0;--sw-blue:#0f5cb0;--sw-purple:#6d28d9;--sw-green:#1e7029;--sw-teal:#0f766e;--sw-orange:#9a5518;--sw-red:#b3271f;--sw-pink:#a3327a;--sw-indigo:#4338ca;--sw-oxblood:#8f2f22;--sh-1:0 1px 2px rgba(45,35,25,.08),0 6px 18px rgba(45,35,25,.10);--sh-2:0 2px 4px rgba(45,35,25,.10),0 12px 26px rgba(45,35,25,.14);--sh-up:0 -4px 24px rgba(45,35,25,.10);--row-hover:rgba(0,0,0,.028);--edit-row:color-mix(in srgb,var(--acc) 5.5%,transparent);--sel:color-mix(in srgb,var(--acc) 10%,transparent);--cell-sel:color-mix(in srgb,var(--acc) 18%,transparent);--hl:color-mix(in srgb,#e2c044 40%,transparent);--scrim:rgba(30,24,18,.38);--bad-fg:#fff}'
   ) : '';
-  document.documentElement.style.colorScheme = forcedTheme || '';
+  document.documentElement.style.colorScheme = theme || '';
   applyAccentCSS(dark);
   buildAccentSwatches(dark);
   setIcon(document.getElementById('theme-icon'),
-    forcedTheme === 'light' ? { fa:'fa-regular fa-sun', fb:'○' }
-    : forcedTheme === 'dark' ? { fa:'fa-solid fa-moon', fb:'●' }
+    theme === 'light' ? { fa:'fa-regular fa-sun', fb:'○' }
+    : theme === 'dark' ? { fa:'fa-solid fa-moon', fb:'●' }
     : { fa:'fa-solid fa-circle-half-stroke', fb:'◑' });
   document.getElementById('theme-label').textContent =
-    'Theme: ' + (forcedTheme === 'light' ? 'Light' : forcedTheme === 'dark' ? 'Dark' : 'System');
+    'Theme: ' + (theme === 'light' ? 'Light' : theme === 'dark' ? 'Dark' : 'System');
 }
 applyTheme();
 // UXP-101: on System (forcedTheme === null), an OS theme flip re-runs applyTheme so the JS-computed
@@ -48893,6 +48902,13 @@ document.addEventListener('keydown', e => {
 window.addEventListener('beforeunload', e => { if (unsavedToDisk()) { e.preventDefault(); e.returnValue=''; } });
 // An open point shows its {…} source, so commit it before printing; paper gets the values. (#1661)
 window.addEventListener('beforeprint', () => { if (document.activeElement?.dataset?.editing) document.activeElement.blur(); });
+function setPrinting(on) {
+  printing = on;
+  applyTheme(on ? 'light' : forcedTheme);   // the argument, not the setting: autosave keeps the chosen theme
+  if (vlist) renderWindow(true);
+}
+window.addEventListener('beforeprint', () => setPrinting(true));
+window.addEventListener('afterprint', () => setPrinting(false));
 
 // keep body padding in sync with the fixed top chrome: the toolbar (breadcrumb changes its height)
 // PLUS the #storage-warn banner while it shows. Banners push the outline down, never overlap it
