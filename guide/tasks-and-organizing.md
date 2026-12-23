@@ -206,7 +206,7 @@ write the next one for you. You fill in the values; it writes the tags and the b
 line is a description and a number rather than a line of syntax to remember.
 
 There are two doors and they do the same thing. A **+ Add** control appears on a heading whose
-points share a shape, so you can point at it. Or put the cursor on the list, on the point above it
+points share a shape, so you can point at it (in Standard it waits until you are on that row). Or put the cursor on the list, on the point above it
 or on any point inside it, and run **`/addrow`**.
 
 The keyboard route is the one that still works when the list is long, when you are working without a

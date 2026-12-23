@@ -394,7 +394,8 @@ levels and marks the current one. Three levels cycle:
 - **Guided** (the default): everything is shown, empty-point hints, the search cheatsheet, pill tooltips,
   and the full `/` and `@` menus.
 - **Standard:** the beginner teaching text is off (no empty-point hints, no search cheatsheet, no pill
-  tooltips), but the menus still open and the edit pencils still appear on hover. This is the "I know the
+  tooltips) and a list's **+ Add** buttons wait until you are on its row, but the menus still open and the
+  edit pencils still appear on hover. This is the "I know the
   commands, stop explaining, keep the conveniences" level.
 - **Lean:** the keyboard canvas, and a quiet reading surface. The `/` and `@` menus stop popping up;
   instead a small one-line tip shows the command your typing has matched, so you press `Enter` to insert

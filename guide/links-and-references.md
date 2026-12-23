@@ -51,8 +51,8 @@ everything across your documents that links *to* it. Useful in a personal wiki o
 want to know what else depends on or references a concept.
 
 **Zoom into a point** and its Linked from list sits at the foot of the page, under its children,
-rather than in a bar over it. It is always there, and when nothing links to the
-point yet it says so instead of showing an empty space.
+rather than in a bar over it. It appears once something links to the point, or names it without a
+link, so a new point stays a clean page.
 
 On the plain outline the same list **rises from the bottom of the screen** as you work, following
 whichever point holds the cursor, and only when something links to it, so a document without links

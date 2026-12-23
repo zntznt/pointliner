@@ -2159,7 +2159,7 @@ const GUIDE = [
     ] },
   { id:'backlinks', cat:'links',
     title:'Backlinks',
-    body:"See the full web of what connects to an idea: not just what you linked from this point, but everything across your documents that links to it. Useful in a personal wiki or research documents when you want to know what else depends on or references this concept.\n\nZoom into a point and its Linked from list sits under its children, at the foot of the page. It is always there, and says so plainly when nothing links to the point yet. On the plain outline the same list rises from the bottom of the screen instead, following whichever point you are working in, and only when something links to it.\n\nEach row shows a line of context from the source under its title, so you can see what it says about this point without visiting. Both lists also surface mentions of the title that aren't linked yet, so you can connect them with one click. In a connected folder they list unlinked mentions in your other documents too, so you can spot where a topic is talked about but not yet linked; click one to open that document.\n\nFrom the keyboard, press F6 to step from the point into the list, then Enter on a row to open it. Tab means indent everywhere in the outline, so F6 is the key that crosses into a panel: it walks the open panels in turn (Footnotes, Linked from, Variables) and one more press takes you back to the point, with the caret where you left it. Escape from the list does the same. It works the same way on the zoomed page, where the list sits under the children.",
+    body:"See the full web of what connects to an idea: not just what you linked from this point, but everything across your documents that links to it. Useful in a personal wiki or research documents when you want to know what else depends on or references this concept.\n\nZoom into a point and its Linked from list sits under its children, at the foot of the page, once something links to the point or names it without a link. On the plain outline the same list rises from the bottom of the screen instead, following whichever point you are working in, and only when something links to it.\n\nEach row shows a line of context from the source under its title, so you can see what it says about this point without visiting. Both lists also surface mentions of the title that aren't linked yet, so you can connect them with one click. In a connected folder they list unlinked mentions in your other documents too, so you can spot where a topic is talked about but not yet linked; click one to open that document.\n\nFrom the keyboard, press F6 to step from the point into the list, then Enter on a row to open it. Tab means indent everywhere in the outline, so F6 is the key that crosses into a panel: it walks the open panels in turn (Footnotes, Linked from, Variables) and one more press takes you back to the point, with the caret where you left it. Escape from the list does the same. It works the same way on the zoomed page, where the list sits under the children.",
     related:['point-links','link-graph','cross-doc-links','aliases'],
     examples:[
       { syn:'Linked from', ctl:'Linked from',          desc:'points that link here (this document + the folder)' },
@@ -2238,7 +2238,7 @@ const GUIDE = [
     ] },
   { id:'verbosity', cat:'files',
     title:'Guidance levels',
-    body:"Pointliner has three guidance levels, so the app can be as helpful as you want at any point. Change the level any time from the Guidance card in the File menu under Settings, or press `Ctrl/Cmd+Shift+.` to cycle through them, `Ctrl/Cmd+Shift+,` to step back. Everything still works the same way at every level with no feature ever locked behind a mode.\n\nGuided shows every description, hint and tooltip (the default for learning). Standard keeps the menus and shortcuts but hides the teaching text. Lean strips everything to the essentials for a keyboard-first bare canvas: the toolbar slides away until you hover the top or focus the search box, the + New point row disappears and the 1·2·3·All level control hides. A small chip in the File menu header shows your current level and lets you click to cycle.",
+    body:"Pointliner has three guidance levels, so the app can be as helpful as you want at any point. Change the level any time from the Guidance card in the File menu under Settings, or press `Ctrl/Cmd+Shift+.` to cycle through them, `Ctrl/Cmd+Shift+,` to step back. Everything still works the same way at every level with no feature ever locked behind a mode.\n\nGuided shows every description, hint and tooltip (the default for learning). Standard keeps the menus and shortcuts but hides the teaching text. A list's + Add buttons wait until you are on its row. Lean strips everything to the essentials for a keyboard-first bare canvas: the toolbar slides away until you hover the top or focus the search box, the + New point row disappears and the 1·2·3·All level control hides. A small chip in the File menu header shows your current level and lets you click to cycle.",
     related:['appearance-controls'],
     examples:[
       { syn:'Ctrl/Cmd+Shift+.',   desc:'cycle through Guided, Standard and Lean' },
@@ -3215,16 +3215,14 @@ function affordanceDirtyIds(node, parent) {
 
 // The DOM half. Everything buildRow puts on a point OUTSIDE `.node-content` goes stale after a commit,
 // because the only incremental repaints are `content.innerHTML = renderContentHTML(node)` in exitEdit
-// and the same line in repaintComputedDependents. That is two whole SIBLING ROWS plus the doors:
+// and the same line in repaintComputedDependents:
 //
-//   .node-props-row   the property chips (#1373). The brace is consumed into node.props, so
-//                     without this the text the user typed vanishes and NOTHING takes its place
-//                     until a reload; a point that already had a chip would never gain the second.
-//   .node-props-row   a `{date due: …}` rides the same row, so a due date was invisible too.
+//   .props-area         the property chips, due dates included (#1373). The brace is consumed into
+//                       node.props, so without this the typed text vanishes and nothing replaces it.
 //   .addrow-affordance  the + Add / + Total / + Check / + Variance doors — #1281.
 //
 // Rebuilt from the node in the same order buildRow uses, so one point cannot render two ways. Clears
-// each piece first: a second commit would otherwise append a second props row and a second `+ Total`.
+// each piece first: a second commit would otherwise append the chips and the `+ Total` twice.
 // Silently does nothing for a row that is not mounted (virtualization) — it will be built the normal
 // way when it next mounts, which is the existing path and needs no help.
 function refreshRowChrome(nodeId) {
@@ -3233,9 +3231,8 @@ function refreshRowChrome(nodeId) {
   const div = document.querySelector(`.node[data-id="${CSS.escape(nodeId)}"]`);
   const row = div && div.querySelector(':scope > .node-row');
   if (!row) return;
-  for (const el of div.querySelectorAll(':scope > .node-props-row')) el.remove();
-  if (hasVisibleProps(node)) div.appendChild(buildPropsRow(node));   // #494: timestamp-only props render nothing
-  for (const el of row.querySelectorAll(':scope > .addrow-affordance')) el.remove();
+  for (const el of row.querySelectorAll(':scope > .props-area, :scope > .addrow-affordance')) el.remove();
+  if (hasVisibleProps(node)) row.appendChild(buildPropsArea(node));   // #494: timestamp-only props render nothing
   maybeAddRowAffordance(node, row); maybeAddFieldAffordance(node, row); maybeAddCardAffordance(node, row);
 }
 
