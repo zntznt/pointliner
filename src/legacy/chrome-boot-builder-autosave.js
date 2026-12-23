@@ -227,7 +227,7 @@ function openFileMenu() {
   logoBtn.setAttribute('aria-expanded', 'true');
   const pane = document.getElementById('fm-pane');
   if (pane) pane.scrollTop = 0;   // reset to the top instantly (not a smooth-scroll animation)
-  requestAnimationFrame(() => (search || fmItems()[0])?.focus());   // focus the search box, like the guide
+  requestAnimationFrame(() => focusOnOpen(search, fileMenu));
 }
 function closeFileMenu() {
   // Bound to every document click (click-away), so it MUST be a no-op when the menu is not open —
@@ -2707,7 +2707,7 @@ function openGuide(initialId) {
     }
     if (e.key === 'Escape') { e.stopPropagation(); close(); }
   });
-  requestAnimationFrame(() => { searchEl.focus(); });
+  requestAnimationFrame(() => focusOnOpen(searchEl, ioCard));
 }
 // ─── builder window ───────────────────────────────────────────────────────────
 // Guided-only: a unified command browser that absorbs the /, @ and { inline menus.
@@ -3624,7 +3624,7 @@ function showBuilderForm(cmd, pane, cfgOverride) {
     renderBuilderPane(cmd);
     // #1877: the form held focus and is gone now, so hand it to the builder search, as _dialogCancel does
     const searchEl = ioCard.querySelector('.builder-search');
-    if (searchEl && searchEl.isConnected) searchEl.focus();
+    if (searchEl && searchEl.isConnected) focusOnOpen(searchEl, ioCard);
   });
   return true;
 }
@@ -3699,9 +3699,7 @@ function showNestedDialog(cmd, pane) {
   try { setCaretByOffset(st.content, off); } catch (_) {}
   markDirty();
   _dialogRoot = pane;
-  // Focus returns with the pane. This function is not inside openBuilder, so the builder's
-  // `searchEl` is not in scope here: look the box up. (#1464)
-  _dialogCancel = () => { builderRestoreTrigger(); renderBuilderPane(cmd); const searchEl = ioCard.querySelector('.builder-search'); if (searchEl && searchEl.isConnected) searchEl.focus(); };
+  _dialogCancel = () => { builderRestoreTrigger(); renderBuilderPane(cmd); const searchEl = ioCard.querySelector('.builder-search'); if (searchEl && searchEl.isConnected) focusOnOpen(searchEl, ioCard); };
   _dialogGuideCmd = cmd;
   insertInlineArtifact(cmd.id, st.nodeId, st.content);
 }
@@ -3930,7 +3928,7 @@ function openBuilder(trigger) {
       try { setCaretByOffset(st.content, dOff); } catch (_) {}
       markDirty();
       _dialogRoot = pane;
-      _dialogCancel = () => { builderRestoreTrigger(); renderBuilderPane(cmd); if (searchEl && searchEl.isConnected) searchEl.focus(); };   // #1464: focus returns with the pane
+      _dialogCancel = () => { builderRestoreTrigger(); renderBuilderPane(cmd); if (searchEl && searchEl.isConnected) focusOnOpen(searchEl, ioCard); };   // #1464: focus returns with the pane
       _dialogGuideCmd = cmd;
       insertInlineArtifact(cmd.id, st.nodeId, st.content);
       return;
@@ -4181,7 +4179,7 @@ function openBuilder(trigger) {
   insertBtn.addEventListener('click', () => applyBuilder());
   // Backdrop-dismiss is handled globally (ioBack mousedown → ioCancel, set to closeBuilder above), so
   // no separate click listener here. (#1023)
-  searchEl.focus();
+  if (trigger) searchEl.focus(); else focusOnOpen(searchEl, ioCard);   // a typed / @ { is mid-word: keep typing
 }
 
 // The one closeBuilder — shared by openBuilder (via ioCancel + its handlers) and the top-level

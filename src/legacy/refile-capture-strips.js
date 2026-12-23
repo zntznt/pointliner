@@ -365,7 +365,7 @@ function buildTreePicker(opts) {
     }
   });
   rebuild();
-  requestAnimationFrame(() => search.focus());
+  requestAnimationFrame(() => focusOnOpen(search, ioCard));
 }
 
 // UXP-133: the top-most selected subtrees — drop any selected node that has a selected ANCESTOR,

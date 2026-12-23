@@ -12068,6 +12068,42 @@ test('#1586 the Known variables cards are one Tab stop, arrows move, and Enter o
   await pg.close();
 });
 
+test('a surface you finish by tapping opens without the keyboard on touch, and one you type in still has it', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.evaluate(() => {
+    root.children = [mkNode('One'), Object.assign(mkNode('Two'), { props: [{ key: 'start', val: '2027-01-04' }, { key: 'due', val: '2027-01-08' }] })];
+    buildIndex(root, null); markDirty(); render();
+  });
+  const at = () => pg.evaluate(() => { const a = document.activeElement;
+    return { typing: a.matches('input, textarea, [data-editing]'), ringed: a.matches('#io-card, #file-menu') && getComputedStyle(a).outlineStyle !== 'none', inside: !!a.closest('#io-card, #file-menu'), day: a.dataset.ep ? formatEpochDays(+a.dataset.ep) : null }; });
+  const doors = { 'File menu': () => openFileMenu(), 'the guide': () => openGuide(), 'All commands': () => launchBuilder(),
+    'Refile': () => openRefileDialog(root.children[0].id), 'Tags': () => openTagBrowser(), 'Schedule': () => openDueDateDialog(root.children[1].id) };
+  for (const [name, open] of Object.entries(doors)) {
+    await pg.evaluate(open); await settle(pg);
+    const f = await at();
+    assert.deepEqual([f.typing, f.inside, f.ringed], [false, true, false], `${name}: focus is inside it, not in a text field, and draws no ring round the panel`);
+    await pg.keyboard.press('Escape'); await settle(pg);
+    if (name === 'Schedule') { assert.equal((await at()).typing, true, 'Escape steps from the calendar to its field, as before'); await pg.keyboard.press('Escape'); await settle(pg); }
+    assert.equal(await pg.evaluate(() => ioBack.classList.contains('on')), false, `${name}: Escape still closes it`);
+  }
+  // Schedule, by tapping alone: the calendar is open on the due date, and a picked day lands in the field.
+  await pg.evaluate(() => openDueDateDialog(root.children[1].id)); await settle(pg);
+  assert.equal((await at()).day, '2027-01-08', 'the calendar is open on its date');
+  await pg.locator('.cal-open .cal-day', { hasText: /^15$/ }).tap(); await settle(pg);
+  assert.deepEqual(await at(), { typing: false, ringed: false, inside: true, day: '2027-01-15' }, 'picking a day does not raise it either');
+  await pg.locator('#io-card .io-btn.primary').tap(); await settle(pg);
+  assert.equal(await pg.evaluate(() => root.children[1].props.find(p => p.key === 'due').val), '2027-01-15');
+  // The negative case: here typing is the only way on.
+  for (const [name, open] of [['repeat', () => openDueDateDialog(root.children[1].id, null, REPEAT_KEY)], ['math', () => openMathDialog({ title: 'Math', submitLabel: 'Insert', onResult() {} })]]) {
+    await pg.evaluate(open); await settle(pg);
+    assert.equal((await at()).typing, true, `${name}: its field is ready to type in`);
+    await pg.evaluate(() => closeIo()); await settle(pg);
+  }
+  await pg.evaluate(() => openCaptureDialog()); await waitFn(pg, () => document.activeElement.id === 'cap-input');
+  assert.deepEqual(pageErrors, []);
+  await touchCtx.close();
+});
+
 // #1777: an edit door lands on the VALUE it was opened to change, and an Enter that cannot save says
 // why on the field it is about. Driven because focus is exactly what a source pin cannot see.
 test('#1777 Edit variable opens on the value; a bad-name Enter refuses out loud; chips open on their field', { skip: skip() }, async () => {

@@ -1599,6 +1599,14 @@ function openDialogShell(opts) {
   return { root, body: root, mountFooter, wireDraft, btns, close, fresh, stash: () => stash() };
 }
 
+// On touch a focused text field raises the keyboard over half the screen. A surface you can finish by
+// tapping (a list, a calendar) opens with focus on itself; one that needs typing focuses its field.
+function focusOnOpen(field, card) {
+  if (!IS_TOUCH) { field.focus(); return; }
+  card.setAttribute('tabindex', '-1');
+  card.focus({ preventScroll: true });
+}
+
 function openInsertDialog(opts) {
   const root = _dialogRoot || ioCard;
   const isNested = _dialogRoot != null;

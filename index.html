@@ -3046,6 +3046,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
 .var-pick-card:focus-visible,.dice-edit:focus-visible,.mk-edit:focus-visible,.gr-edit:focus-visible,
 .math-edit:focus-visible,.var-edit:focus-visible,.est-edit:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 /* menu rows: inset ring so the scrollable panel doesn't clip it (matches #bpop) */
+#io-card:focus,#file-menu:focus{outline:none}   /* the panel itself, not a control: focusOnOpen */
 #file-menu .cmd-item:focus-visible,.mt-col-item:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
 /* reduced motion (UXP-17): collapse every animation/transition to imperceptible.
    Additive and global — subsumes the two earlier per-widget rules. */
@@ -16682,7 +16683,7 @@ function attachDateCalendar(input, host, isDate, onPicked) {
   isDate = isDate || (() => true);
   const picker = buildDatePicker({
     initialEpoch: parseDueDate(input.value.trim()),
-    onPick: ep => { input.value = formatEpochDays(ep); input.dispatchEvent(new Event('input', { bubbles: true })); input.focus(); if (onPicked) onPicked(ep); },
+    onPick: ep => { input.value = formatEpochDays(ep); input.dispatchEvent(new Event('input', { bubbles: true })); if (IS_TOUCH) show(); else input.focus(); if (onPicked) onPicked(ep); },
     onEscape: () => input.focus(),
   });
   host.appendChild(picker.el);
@@ -16694,6 +16695,7 @@ function attachDateCalendar(input, host, isDate, onPicked) {
     } else host.classList.remove('cal-open');
   };
   const sync = () => picker.sync(parseDueDate(input.value.trim()));
+  const show = () => { sync(); host.classList.add('cal-open'); picker.focusGrid(); };   // the calendar without the text field, so without a keyboard
   input.addEventListener('focus', () => { sync(); open(); });
   input.addEventListener('input', () => { sync(); open(); });
   host.addEventListener('focusin', open);
@@ -16702,8 +16704,8 @@ function attachDateCalendar(input, host, isDate, onPicked) {
   // Checking synchronously would close the calendar mid-navigation; on the next
   // tick focus is back inside the host, so only a genuine focus-leave closes it.
   host.addEventListener('focusout', () => { setTimeout(() => { if (!host.contains(document.activeElement)) host.classList.remove('cal-open'); }, 0); });
-  input.addEventListener('keydown', e => { if (e.key === 'ArrowDown' && isDate()) { e.preventDefault(); host.classList.add('cal-open'); picker.focusGrid(); } });
-  return { refresh: open, sync };
+  input.addEventListener('keydown', e => { if (e.key === 'ArrowDown' && isDate()) { e.preventDefault(); show(); } });
+  return { refresh: open, sync, show };
 }
 
 // ── #1506: a dialog Save that REFUSES ───────────────────────────────────────────────────────────
@@ -16757,9 +16759,6 @@ function openDueDateDialog(nodeId, targets = null, focusKey = 'due') {
   const dueInit   = propVal('due') || (startInit ? '' : formatEpochDays(dueDateToday()));
   const repeatInit = propVal(REPEAT_KEY);
 
-  // UXP-247: head, footer, cancel and the shell globals come from the shared shell. A date row with
-  // an inline day picker is exactly the kind of body the shell is meant to allow, rather than
-  // forcing it through a fixed field vocabulary.
   const _shell = openDialogShell({
     icon: DUE_ICON, title: 'Schedule', guideId: 'dates',
     // keyed by the point, so a half-typed repeat phrase comes back to THAT task
@@ -16798,8 +16797,8 @@ function openDueDateDialog(nodeId, targets = null, focusKey = 'due') {
     updatePreview();
     f.append(lbl, inp, preview);
     // inline calendar — always a date field here, so isDate is implicitly true
-    attachDateCalendar(inp, f, null, onDayPick);
-    return { f, inp, valid: () => { const v = inp.value.trim(); return !v || parseDueDate(v) !== null; } };
+    const { show } = attachDateCalendar(inp, f, null, onDayPick);
+    return { f, inp, show, valid: () => { const v = inp.value.trim(); return !v || parseDueDate(v) !== null; } };
   }
 
   // Picking a calendar day COMMITS-AND-CLOSES when the OTHER field is empty (the common
@@ -16890,8 +16889,9 @@ function openDueDateDialog(nodeId, targets = null, focusKey = 'due') {
     if (e.key === 'Escape') { e.preventDefault(); _cancelDue(); }   // the shell's close: keeps the draft
   }));
   // #1777: a start or repeat chip opens on the field it was clicked to change; any other door on Due
-  const first = (focusKey === 'start' ? startF : focusKey === REPEAT_KEY ? repeatF : dueF).inp;
-  requestAnimationFrame(() => { first.select(); first.focus(); });
+  const first = focusKey === 'start' ? startF : focusKey === REPEAT_KEY ? repeatF : dueF;
+  if (IS_TOUCH && first.show) first.show();   // now, so the shell's own fallback does not take the text field
+  else requestAnimationFrame(() => { first.inp.select(); first.inp.focus(); });
 }
 
 // ─── outline constraint / lint dialog (F2) ───────────────────────────────────
@@ -18354,7 +18354,7 @@ function buildTreePicker(opts) {
     }
   });
   rebuild();
-  requestAnimationFrame(() => search.focus());
+  requestAnimationFrame(() => focusOnOpen(search, ioCard));
 }
 
 // UXP-133: the top-most selected subtrees — drop any selected node that has a selected ANCESTOR,
@@ -27033,6 +27033,14 @@ function openDialogShell(opts) {
     });
   }
   return { root, body: root, mountFooter, wireDraft, btns, close, fresh, stash: () => stash() };
+}
+
+// On touch a focused text field raises the keyboard over half the screen. A surface you can finish by
+// tapping (a list, a calendar) opens with focus on itself; one that needs typing focuses its field.
+function focusOnOpen(field, card) {
+  if (!IS_TOUCH) { field.focus(); return; }
+  card.setAttribute('tabindex', '-1');
+  card.focus({ preventScroll: true });
 }
 
 function openInsertDialog(opts) {
@@ -44861,7 +44869,7 @@ function openFileMenu() {
   logoBtn.setAttribute('aria-expanded', 'true');
   const pane = document.getElementById('fm-pane');
   if (pane) pane.scrollTop = 0;   // reset to the top instantly (not a smooth-scroll animation)
-  requestAnimationFrame(() => (search || fmItems()[0])?.focus());   // focus the search box, like the guide
+  requestAnimationFrame(() => focusOnOpen(search, fileMenu));
 }
 function closeFileMenu() {
   // Bound to every document click (click-away), so it MUST be a no-op when the menu is not open —
@@ -47341,7 +47349,7 @@ function openGuide(initialId) {
     }
     if (e.key === 'Escape') { e.stopPropagation(); close(); }
   });
-  requestAnimationFrame(() => { searchEl.focus(); });
+  requestAnimationFrame(() => focusOnOpen(searchEl, ioCard));
 }
 // ─── builder window ───────────────────────────────────────────────────────────
 // Guided-only: a unified command browser that absorbs the /, @ and { inline menus.
@@ -48258,7 +48266,7 @@ function showBuilderForm(cmd, pane, cfgOverride) {
     renderBuilderPane(cmd);
     // #1877: the form held focus and is gone now, so hand it to the builder search, as _dialogCancel does
     const searchEl = ioCard.querySelector('.builder-search');
-    if (searchEl && searchEl.isConnected) searchEl.focus();
+    if (searchEl && searchEl.isConnected) focusOnOpen(searchEl, ioCard);
   });
   return true;
 }
@@ -48333,9 +48341,7 @@ function showNestedDialog(cmd, pane) {
   try { setCaretByOffset(st.content, off); } catch (_) {}
   markDirty();
   _dialogRoot = pane;
-  // Focus returns with the pane. This function is not inside openBuilder, so the builder's
-  // `searchEl` is not in scope here: look the box up. (#1464)
-  _dialogCancel = () => { builderRestoreTrigger(); renderBuilderPane(cmd); const searchEl = ioCard.querySelector('.builder-search'); if (searchEl && searchEl.isConnected) searchEl.focus(); };
+  _dialogCancel = () => { builderRestoreTrigger(); renderBuilderPane(cmd); const searchEl = ioCard.querySelector('.builder-search'); if (searchEl && searchEl.isConnected) focusOnOpen(searchEl, ioCard); };
   _dialogGuideCmd = cmd;
   insertInlineArtifact(cmd.id, st.nodeId, st.content);
 }
@@ -48564,7 +48570,7 @@ function openBuilder(trigger) {
       try { setCaretByOffset(st.content, dOff); } catch (_) {}
       markDirty();
       _dialogRoot = pane;
-      _dialogCancel = () => { builderRestoreTrigger(); renderBuilderPane(cmd); if (searchEl && searchEl.isConnected) searchEl.focus(); };   // #1464: focus returns with the pane
+      _dialogCancel = () => { builderRestoreTrigger(); renderBuilderPane(cmd); if (searchEl && searchEl.isConnected) focusOnOpen(searchEl, ioCard); };   // #1464: focus returns with the pane
       _dialogGuideCmd = cmd;
       insertInlineArtifact(cmd.id, st.nodeId, st.content);
       return;
@@ -48815,7 +48821,7 @@ function openBuilder(trigger) {
   insertBtn.addEventListener('click', () => applyBuilder());
   // Backdrop-dismiss is handled globally (ioBack mousedown → ioCancel, set to closeBuilder above), so
   // no separate click listener here. (#1023)
-  searchEl.focus();
+  if (trigger) searchEl.focus(); else focusOnOpen(searchEl, ioCard);   // a typed / @ { is mid-word: keep typing
 }
 
 // The one closeBuilder — shared by openBuilder (via ioCancel + its handlers) and the top-level
