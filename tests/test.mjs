@@ -27290,6 +27290,14 @@ test('visual scales: strays only fall (guidance/visual-spec.md)', () => {
     'a value left or joined a scale: use a step from guidance/visual-spec.md, and lower the count when one moves onto it');
 });
 
+// CI drives Chromium only, so this is a source pin. Firefox (159, driven) draws a repeating gradient of a
+// color-mix() with nothing in it once it has to repeat, unless the gradient names its colour space: every
+// indent line past the first level was missing there.
+test('a repeating gradient that mixes colours names its colour space, or Firefox draws nothing', () => {
+  const repeating = nonEmpty([...CSS_TEXT.matchAll(/repeating-(?:linear|radial|conic)-gradient\(([^;}]*)/g)].map(m => m[1]), 'repeating gradients');
+  assert.deepEqual(repeating.filter(g => g.includes('color-mix(') && !/^[^,]*\bin srgb\b/.test(g)), []);
+});
+
 test('drift guard: no em dashes in user-facing copy (CLAUDE.md ban)', () => {
   // The only sanctioned occurrences are content glyphs written as the
   // standalone quoted string '—' (divider icon, empty-value placeholders, the

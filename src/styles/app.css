@@ -1480,7 +1480,7 @@ body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
 /* indent thread: a hairline at every indent step, clipped to the row's depth gutter
    (--depth-w is set per row alongside paddingLeft in renderRow) — structure gets a
    physical trace and deep nests become scannable */
-.node{background:repeating-linear-gradient(to right,transparent 0,transparent calc(var(--ind) - 4px),color-mix(in srgb,var(--bullet) 38%,transparent) calc(var(--ind) - 4px),color-mix(in srgb,var(--bullet) 38%,transparent) calc(var(--ind) - 3px),transparent calc(var(--ind) - 3px),transparent var(--ind)) no-repeat;background-size:var(--depth-w,0) 100%}
+.node{background:repeating-linear-gradient(to right in srgb,transparent 0,transparent calc(var(--ind) - 4px),color-mix(in srgb,var(--bullet) 38%,transparent) calc(var(--ind) - 4px),color-mix(in srgb,var(--bullet) 38%,transparent) calc(var(--ind) - 3px),transparent calc(var(--ind) - 3px),transparent var(--ind)) no-repeat;background-size:var(--depth-w,0) 100%}
 .collapsed>.children{display:none}
 /* paragraph first-line collapse (fold): show only the first visual line + ellipsis in DISPLAY
    mode; an open editor ([data-editing]) always shows the full text so editing is never clamped.
