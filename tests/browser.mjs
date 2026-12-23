@@ -12124,6 +12124,24 @@ test('All commands: on a phone the search box holds its own hint, under the titl
   await touchCtx.close();
 });
 
+test('an estimate draws its curve in the line, redraws it on a re-sample, and drops it on a phone', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => { const n = mkNode('Days: {8 to 14} left'); root.children = [n]; promoteInlineShorthand(n); buildIndex(root, null); markDirty(); render(); document.activeElement?.blur(); });
+  await settle(pg);
+  const look = () => pg.evaluate(() => { const p = document.querySelector('.est-pill'), s = p.querySelector('.est-curve'), b = s.getBoundingClientRect(), r = p.getBoundingClientRect();
+    return { w: Math.round(b.width), h: Math.round(b.height), inside: b.left >= r.left && b.right <= r.right && b.top >= r.top && b.bottom <= r.bottom, row: p.closest('.node-row').offsetHeight, shape: s.innerHTML, blocks: /[▁▂▃▄▅▆▇█]/.test(p.textContent) }; });
+  const a = await look();
+  assert.ok(a.w > 25 && a.h > 8 && a.inside && !a.blocks, 'the curve is drawn inside its pill: ' + JSON.stringify({ ...a, shape: '' }));
+  assert.equal(await pg.evaluate(() => { document.querySelector('.est-curve').remove(); return document.querySelector('.node-row').offsetHeight; }), a.row, 'and does not make the row taller');
+  await pg.evaluate(() => { markDirty(); render(); }); await settle(pg);
+  await pg.click('.est-pill .est-summary');
+  await waitFn(pg, was => { const s = document.querySelector('.est-curve'); return s && s.innerHTML !== was; }, a.shape);
+  await pg.setViewportSize({ width: 390, height: 700 }); await settle(pg);
+  assert.equal((await look()).w, 0, 'a phone shows the numbers alone');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 // #1777: an edit door lands on the VALUE it was opened to change, and an Enter that cannot save says
 // why on the field it is about. Driven because focus is exactly what a source pin cannot see.
 test('#1777 Edit variable opens on the value; a bad-name Enter refuses out loud; chips open on their field', { skip: skip() }, async () => {

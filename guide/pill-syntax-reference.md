@@ -55,7 +55,7 @@ Two things to know before the table:
 | `{name := expr}` | declares a variable (a formula, or a random pick frozen once) | doc |
 | `{name}` | reads a declared variable | **doc** |
 | `{row.field}`, `{base.row.field}` | reads a cell from a variable base (a table used as data) | **doc** |
-| `{5 to 10}` | an uncertain estimate (a 90% range, sampled as a distribution with a sparkline); also `normal(m,s)`, `uniform(lo,hi)` | self\* |
+| `{5 to 10}` | an uncertain estimate (a 90% range, sampled as a distribution with a curve); also `normal(m,s)`, `uniform(lo,hi)` | self\* |
 | `{query: is:todo}` | lists the points matching a live search | **doc** |
 | `{count: #tag}` | counts the points matching a live search | **doc** |
 | `{meter: hp/hpmax}` | a segmented bar of a numeric property (also icon pools: `{meter: hp/5 hearts}`) | doc |

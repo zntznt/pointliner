@@ -2138,7 +2138,7 @@ function openDistributionPanel(node, kind, key) {
         const maxPct = Math.max(...r.bars.map(b => b.pct), 1);
         for (const b of r.bars) area.appendChild(barRow(String(b.value), b.pct / maxPct * 100, `${b.pct.toFixed(1)}%`));
       } else {
-        const sp = document.createElement('div'); sp.style.cssText = 'font-family:var(--mono,monospace);font-size:var(--fs-xl);letter-spacing:-1px'; sp.textContent = sparkline(outcomes, 11); area.appendChild(sp);
+        const sp = document.createElement('div'); sp.className = 'dist-curve'; sp.innerHTML = distCurveSvg(outcomes); area.appendChild(sp);
       }
       const cf = document.createElement('div'); cf.style.cssText = 'margin-top:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:var(--fs-md)';
       const lbl = document.createElement('label'); lbl.textContent = 'Chance vs threshold'; lbl.setAttribute('for', 'dist-chance');

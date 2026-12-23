@@ -2011,6 +2011,48 @@ function sparkline(samples, buckets = 20) {
   return counts.map(c => SPARK_RAMP[Math.min(7, Math.round(c / max * 7))]).join('');
 }
 
+// sparkline's drawn twin, for the screen; text exports keep the blocks. A smoothed density of the
+// samples, everything in 0..1, with the three numbers distHeadline prints. Pure.
+const CURVE_BINS = 32;
+function distCurve(samples) {
+  const sm = distSummary(samples);
+  if (!sm) return null;
+  const xs = Array.prototype.filter.call(samples, Number.isFinite).sort((a, b) => a - b);
+  const sd = Math.sqrt(xs.reduce((s, x) => s + (x - sm.mean) ** 2, 0) / xs.length);
+  const spread = Math.min(sd, (quantileSorted(xs, 0.75) - quantileSorted(xs, 0.25)) / 1.34 || sd);
+  // Past the middle 99% only far enough for a tail to fade: one freak sample must not squash the rest.
+  const lo = Math.max(xs[0], quantileSorted(xs, 0.005) - 0.7 * spread), hi = Math.min(xs[xs.length - 1], quantileSorted(xs, 0.995) + 0.7 * spread), w = hi - lo;
+  if (!(w > 0)) return { ys: [], p5: 0.5, mean: 0.5, p95: 0.5 };   // one certain value: a line, no spread
+  const at = v => Math.min(1, Math.max(0, (v - lo) / w)), n = CURVE_BINS, counts = new Array(n).fill(0);
+  for (const x of xs) if (x >= lo && x <= hi) counts[Math.min(n - 1, Math.floor(at(x) * n))]++;
+  // Silverman's rule, widened: at this size a wobble from 1000 samples reads as a feature.
+  const h = Math.max(0.6, 1.5 * spread * xs.length ** -0.2 / w * n), r = Math.min(n - 1, Math.ceil(3 * h));
+  const ys = counts.map((_, i) => {
+    let s = 0;
+    for (let d = -r; d <= r; d++) {
+      const k = i + d;   // reflected at the ends, so an even spread stays level to its edge
+      s += counts[k < 0 ? -k - 1 : k >= n ? 2 * n - k - 1 : k] * Math.exp(-0.5 * (d / h) ** 2);
+    }
+    return s;
+  });
+  const max = Math.max(...ys);
+  return { ys: ys.map(y => y / max), p5: at(sm.p5), mean: at(sm.mean), p95: at(sm.p95) };
+}
+// The curve as SVG markup: the 90% range shaded, a line at the average. Attributes, not classes, so it
+// draws the same wherever the pill's markup is carried.
+function distCurveSvg(samples) {
+  const c = distCurve(samples);
+  if (!c) return '';
+  const n = c.ys.length, X = x => (1 + 46 * x).toFixed(1), Y = y => (15 - 13 * y).toFixed(1);
+  const yAt = x => { if (!n) return 1; const i = Math.min(n - 1, Math.max(0, x * n - 0.5)), a = Math.floor(i); return c.ys[a] + ((c.ys[a + 1] ?? c.ys[a]) - c.ys[a]) * (i - a); };
+  const run = (a, b) => `M${X(a)},15 L` + [a, ...c.ys.map((_, i) => (i + 0.5) / n).filter(x => x > a && x < b), b].map(x => `${X(x)},${Y(yAt(x))}`).join(' ') + ` ${X(b)},15`;
+  const pen = 'stroke="currentColor" vector-effect="non-scaling-stroke"';
+  return '<svg class="est-curve" width="3.2em" height="1.07em" viewBox="0 0 48 16" aria-hidden="true">'
+    + (n ? `<path d="${run(0, 1)}" fill="currentColor" fill-opacity=".16"/><path d="${run(c.p5, c.p95)}" fill="currentColor" fill-opacity=".36"/>`
+         + `<path d="${run(0, 1)}" fill="none" ${pen} stroke-width="1.1" stroke-linejoin="round"/>` : '')
+    + `<path d="M${X(c.mean)},15 V${Y(yAt(c.mean))}" ${pen} stroke-width="1.5"/></svg>`;
+}
+
 // Shared number formatter (concise, finite-safe) so the pill, preview and export
 // agree on how a mean/percentile reads.
 // An estimate's number, ready to put in front of a client (#1115): large values group thousands
@@ -2124,7 +2166,7 @@ function renderEstPill(key, e) {
     + `<span class="est-expr">${escHtml(e.expr)}</span>`
     + `<span class="est-eq">≈</span>`
     + `<span class="est-summary">${escHtml(headline)}</span>`
-    + `<span class="est-spark" aria-hidden="true">${escHtml(sparkline(samples, 11))}</span>`
+    + `<span class="est-spark" aria-hidden="true">${distCurveSvg(samples)}</span>`
     + `<span class="est-edit" role="button" tabindex="-1" aria-label="Edit estimate" title="Edit estimate"><i class="fa-solid fa-pen" aria-hidden="true"></i></span>`
     + `</span>`;
 }
@@ -2147,7 +2189,7 @@ function openEstimateDialog({ title, submitLabel, expr = '', existing = null, no
     submitLabel: submitLabel || 'Add',
     fields: [
       { key:'expr', label:'Uncertain value', placeholder:'e.g. 5 to 10  ·  normal(8, 2)  ·  sum(cost)', value: expr, chips: [...EST_CHIPS, ...propKeyChips()],   // #1281 residual: pick a property key; sum/avg are dialog-only (estParts rejects them), which is why they are shown HERE and not on the @ card
-        hint:'An uncertain value: a 90% range lo to hi, normal(mean, sd) or uniform(lo, hi). Reference declared variables and combine with + − × ÷. Shown as mean ± [p5, p95] with a sparkline; click to re-sample. The concept guide covers how estimates combine.',
+        hint:'An uncertain value: a 90% range lo to hi, normal(mean, sd) or uniform(lo, hi). Reference declared variables and combine with + − × ÷. Shown as the average (low – high) with its curve; click to re-sample. The concept guide covers how estimates combine.',
         // Takes the VALUE as its first parameter, like every other preview in the file: the shared
         // runner passes `f.preview(inp.value, all)` (#1178).
         preview: (v, all) => {
@@ -2158,18 +2200,12 @@ function openEstimateDialog({ title, submitLabel, expr = '', existing = null, no
             const samples = sampleUncertain(ex, EST_N, 0x9e3779b9, cookieNode, dlgVars);  // fixed preview seed → stable while typing
             const sm = samples && distSummary(samples);
             if (!sm) return `<span class="io-preview-bad">No finite samples</span>`;
-            // The format fields sit directly beneath this one, so the preview must honour them or it
-            // previews a number the pill will not show. The second argument is what makes that
-            // possible, and it is the same read openMathDialog's preview already does via fmtOf.
+            // The format fields sit just beneath, so honour them.
             const f = parseNumFmt(all?.decimals, all?.prefix, all?.suffix, all?.sigfigs, all?.time);
-            // distHeadline is renderEstPill's OWN display function, so the preview cannot diverge from
-            // the pill (#1115, one number one display).
-            // Deliberately NOT renderEstPill: openMathDialog previews a real renderMathPill, which
-            // drags in an "Edit formula and number format" pencil that does nothing inside a dialog.
-            // A preview shows the value, not a copy of the chrome.
-            // sparkline at 11, matching the pill and formatDist.
+            // renderEstPill's own display functions, so the two cannot diverge (#1115). Not the pill
+            // itself: its pencil would do nothing inside a dialog.
             return `<span class="est-preview">${escHtml(distHeadline(sm, f))} `
-              + `<span class="est-preview-spark">${escHtml(sparkline(samples, 11))}</span></span>`;
+              + `<span class="est-preview-spark">${distCurveSvg(samples)}</span></span>`;
           });
         } },
       // #1115: the same three fields the math pill and base columns already use, verbatim, so a
@@ -2604,7 +2640,7 @@ function renderVarPill(key, v) {
       + `<span class="var-name">${escHtml(v.name)}</span>`
       + `<span class="var-eq">≈</span>`
       + `<span class="var-val">${escHtml(headline)}</span>`
-      + `<span class="est-spark" aria-hidden="true">${escHtml(sparkline(samples, 11))}</span>`
+      + `<span class="est-spark" aria-hidden="true">${distCurveSvg(samples)}</span>`
       + `<span class="var-edit" role="button" tabindex="-1" aria-label="Edit uncertain variable" title="Edit uncertain variable"><i class="fa-solid fa-pen" aria-hidden="true"></i></span>`
       + `</span>`;
   }
@@ -2625,7 +2661,7 @@ function renderVarPill(key, v) {
         + `<span class="var-name">${escHtml(v.name)}</span>`
         + `<span class="var-eq">≈</span>`
         + `<span class="var-val">${escHtml(display)}</span>`
-        + `<span class="est-spark" aria-hidden="true">${escHtml(sm ? sparkline(samples, 11) : '')}</span>`
+        + `<span class="est-spark" aria-hidden="true">${distCurveSvg(samples || [])}</span>`
         + `<span class="var-edit" role="button" tabindex="-1" aria-label="Edit variable reference" title="Edit variable reference"><i class="fa-solid fa-pen" aria-hidden="true"></i></span>`
         + `</span>`;
     }

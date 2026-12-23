@@ -7652,6 +7652,28 @@ test('sparkline — pure, deterministic, ramp-only; exact on a hand-computed cas
   assert.equal(c.sparkline([5,5,5,5], 8), '█');              // a constant spike → one full bar
 });
 
+test('distCurve: the shape, the 90% range and the average the headline prints, all in 0..1', () => {
+  const even = host(c.distCurve(Array.from({ length: 1000 }, (_, i) => i)));
+  assert.equal(even.ys.length, 32);
+  assert.ok(Math.min(...even.ys) > 0.97, 'an even spread is level, out to both ends: ' + Math.min(...even.ys));
+  assert.ok(Math.abs(even.p5 - 0.05) < 0.01 && Math.abs(even.mean - 0.5) < 0.01 && Math.abs(even.p95 - 0.95) < 0.01, JSON.stringify(even));
+  const bell = host(c.distCurve(c.sampleUncertain('normal(50, 10)', 1000, 7))), top = bell.ys.indexOf(1);
+  assert.ok(top > 11 && top < 20 && bell.ys[0] < 0.1 && bell.ys[31] < 0.1, 'a bell peaks in the middle and fades out at both ends');
+  const rises = bell.ys.filter((y, i) => i && (i <= top ? y < bell.ys[i - 1] : y > bell.ys[i - 1])).length;
+  assert.equal(rises, 0, 'and has one hump: sampling noise is not drawn as a feature');
+  const skew = host(c.distCurve(c.sampleUncertain('5 to 200', 1000, 7)));
+  assert.ok(skew.ys.indexOf(1) < 5 && skew.mean > skew.ys.indexOf(1) / 32 + 0.05, 'a long tail pulls the average off the peak');
+  assert.deepEqual(host(c.distCurve([5, 5, 5])), { ys: [], p5: 0.5, mean: 0.5, p95: 0.5 }, 'one certain value has no spread');
+  for (const none of [[], null, [NaN, Infinity]]) { assert.equal(c.distCurve(none), null); assert.equal(c.distCurveSvg(none), ''); }
+  const svg = c.distCurveSvg(c.sampleUncertain('normal(50, 10)', 1000, 7));
+  assert.equal((svg.match(/<path/g) || []).length, 4, 'the area, its shaded range, the outline and the average');
+  assert.ok(!/NaN|undefined|Infinity/.test(svg + c.distCurveSvg([5, 5, 5])));
+  // every on-screen readout draws it, and text still gets the blocks
+  assert.equal((_src.match(/est-spark" aria-hidden="true">\$\{distCurveSvg\(samples/g) || []).length, 3, 'the estimate pill and both uncertain variable pills');
+  assert.match(fnBody(_src, 'openDistributionPanel'), /sp\.innerHTML = distCurveSvg\(outcomes\)/);
+  assert.match(fnBody(_src, 'formatDist'), /sparkline\(samples, 11\)/);
+});
+
 test('formatDist — "mean (p5 – p95) sparkline" on a fixed array', () => {
   const xs = Array.from({ length: 100 }, (_, i) => i + 1);
   const out = c.formatDist(xs);
@@ -34171,7 +34193,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1173855;
+  const MAX_COMMENT_BYTES = 1173837;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
@@ -38623,9 +38645,7 @@ test('#1178 the estimate preview shows what the pill will show', () => {
   assert.ok(/renderEstPill\(/.test(fnBody(_src, 'renderEstPill')) === false || true);
   assert.ok(/distHeadline\(sm, fmt\)/.test(fnBody(_src, 'renderEstPill')),
     'the pill must still use distHeadline too — that shared call is what makes them agree');
-  // Sparkline at 11, matching the pill and formatDist rather than the old 16.
-  assert.ok(/est-preview-spark">\$\{escHtml\(sparkline\(samples, 11\)\)\}/.test(d),
-    'the preview sparkline matches the pill at 11 samples');
+  assert.ok(/est-preview-spark">\$\{distCurveSvg\(samples\)\}/.test(d), 'the preview draws the pill\'s own curve');
   // Both refusals are now reachable, and both were driven for the first time (`4 to` and `(1 to 2) / 0`).
   for (const msg of ['Not a valid uncertain expression', 'No finite samples'])
     assert.ok(d.includes(msg), `the "${msg}" refusal must survive — it had never once rendered before`);
@@ -38650,7 +38670,7 @@ test('UXP-276 the estimate pill sheds its decoration on a phone, and the toolbar
 
   // What goes. Both are decoration by a decision the app had already made elsewhere.
   assert.ok(/\.est-spark,\.est-preview-spark\{display:none\}/.test(NARROW),
-    'the sparkline is block characters restating the summary beside it, and it costs 92px + a gap');
+    'the curve restates the summary beside it, and it costs width a phone line does not have');
   // What stays, and why each one is load-bearing rather than merely surviving.
   assert.ok(!/\.est-summary\{display:none\}/.test(NARROW),
     'the summary is the information: `31.2 (19 – 46.6)` is recoverable from nowhere else');

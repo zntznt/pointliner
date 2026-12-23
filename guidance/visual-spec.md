@@ -63,7 +63,8 @@ The `--ctl-*` pair arrives with the first PR that uses it.
 - Contests: winner `--fg`, loser `--muted`.
 - Pencil and Explain are overlays: no reserved space, no moved text, no invisible hit area at rest.
 - The recipe is in the tooltip and accessible name in Guided, Standard and Lean. Dice name their faces. The math dialog offers Explain, and the dice dialog shows the last roll, so touch reaches both.
-- Exports and Freeze to text write what the pill shows.
+- An estimate's curve is drawn, 3.2em wide, in the pill's ink: the 90% range in the brackets is shaded, a line marks the average. The Distribution window draws the same curve larger. At 560px and under the pill shows its numbers alone.
+- Exports and Freeze to text write what the pill shows, with block characters for the curve.
 
 ## 4. The document
 

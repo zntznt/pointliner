@@ -1126,19 +1126,21 @@ th.mt-col-computed .mt-name-pill:not(:focus):not(:empty)::before{content:'Σ\00a
 /* #1332: a comparison / boolean math pill shows a pass/fail glyph (matching the check-chip palette). */
 .math-bool-true .math-result{color:var(--ok)}
 .math-bool-false .math-result{color:var(--bad);font-weight:600}
-/* estimate pill (B2 — uncertain value: mean ± range + a unicode sparkline) */
+/* estimate pill (B2 — uncertain value: mean ± range + its curve) */
 .est-pill:active{transform:translateY(.5px)}
 .est-pill .est-ico{transition:transform var(--dur-pop) ease}
 .est-pill:hover .est-ico{transform:rotate(-18deg)}/* UXP-117: the est pill re-samples on click like dice reroll, so its icon tilts on hover like the rest of the family (DL §4/P1) */
 .est-pill .est-expr{color:var(--muted);font-family:var(--mono);font-weight:400;margin-right:.36em}
 .est-pill .est-eq{color:var(--muted)}
-.est-pill .est-spark{font-family:var(--mono);letter-spacing:-.03em;color:color-mix(in srgb,var(--pill) 62%,var(--fg))}/* UXP-155: em so the tightening scales when the pill sits in a heading (DL §2) */
+.est-pill .est-spark{color:color-mix(in srgb,var(--pill) 62%,var(--fg))}
+.est-curve{vertical-align:-.16em;overflow:visible}
+.dist-curve{color:var(--acc)}.dist-curve .est-curve{display:block;width:240px;height:80px}
 .est-pill.est-bad{color:var(--del);border-style:dashed;cursor:default}
 .est-pill.est-bad:hover{box-shadow:none;border-color:var(--bdr)}
 .est-pill.est-err{border-color:var(--bad);border-style:dashed}
 .est-pill.est-err .est-summary{color:var(--bad);font-weight:600}
 .est-pill.est-rolled .est-spark{display:inline-block;animation:dice-pop var(--dur-pop) cubic-bezier(.2,.8,.3,1)}
-.est-preview-spark{font-family:var(--mono);letter-spacing:-.03em;color:var(--acc)}/* UXP-155: em, matches .est-spark */
+.est-preview-spark{color:var(--acc)}
 /* variable pill */
 .var-pill:active{transform:translateY(.5px)}
 .var-eq{color:var(--muted);font-weight:400;margin-right:.36em}
@@ -1166,7 +1168,7 @@ th.mt-col-computed .mt-name-pill:not(:focus):not(:empty)::before{content:'Σ\00a
 /* var-dist (#952): a variable holding an uncertain value. Reads as an estimate — same headline,
    same sparkline treatment — because it IS one; the $ icon keeps it recognisable as a variable.
    No font override on its value: the pill sets the face, and a paragraph inherits its own. */
-.var-pill.var-dist .est-spark{font-family:var(--mono);letter-spacing:-.03em;color:color-mix(in srgb,var(--pill-est) 62%,var(--fg))}
+.var-pill.var-dist .est-spark{color:color-mix(in srgb,var(--pill-est) 62%,var(--fg))}
 .var-pill.var-dist.var-rolled .est-spark{display:inline-block;animation:dice-pop var(--dur-pop) cubic-bezier(.2,.8,.3,1)}
 .var-pill.var-rolled .var-val{display:inline-block;animation:roll-pop var(--dur-pop) cubic-bezier(.2,.8,.3,1)}
 /* visually-hidden polite live region for AT announcements (re-rolls) */

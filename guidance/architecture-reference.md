@@ -621,7 +621,7 @@ is the promotion gate, so an unknown word (`{note to self}`) still fails → sta
 record is **`{key, expr, seed}` — not the samples**: re-sampling from the seed (`rngFromSeed`,
 mulberry32) reproduces the exact distribution, so it round-trips through `_est`, a C1 snapshot
 reproduces it, and a click just re-seeds (`rerollEst`). Display is `mean ± [p5,p95]` + a
-**pure-string unicode sparkline** (`distSummary`/`sparkline`/`formatDist` — export-safe, the same
+**curve** on screen (`distCurve`/`distCurveSvg`) and a **pure-string unicode sparkline** in text (`distSummary`/`sparkline`/`formatDist` — export-safe, the same
 string in the pill and `flattenArtifacts`). Live like B1 — Phase-2 rollups recompute through the
 `cookieNode` render global, and a commit sweeps every mounted computed row
 (`repaintComputedDependents` / `isComputedNode`) so a dependent never keeps a superseded number

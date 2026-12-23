@@ -39,7 +39,7 @@ Redo the garden
 
 Then, on the top point, open **`@`** and choose **Estimate**, and type `sum(effort)` in the
 dialog. (This one roll-up is dialog-made; a `{sum(effort)}` you type inline stays plain text.) The
-pill shows the mean with a low-to-high range and a sparkline: days, honestly held.
+pill shows the mean with a low-to-high range and a curve: days, honestly held.
 
 Click it to re-sample. Then tighten the range on the part that scares you most and watch how much
 of the total's spread was really that one line; in the same dialog, `sum(effort) / 4` turns days

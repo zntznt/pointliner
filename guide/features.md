@@ -153,7 +153,7 @@ A live calculator that can see your document. Math pills recompute on their own.
 - **Word counts.** `{= words(subtree)}` counts the prose under a heading; per-point notes stay out
   of the count unless you write `{= words(subtree, notes)}`.
   ([word counts](computing-numbers.md#roll-a-number-up-your-document-aggregation))
-- **Uncertain estimates.** `{5 to 10}` models a range with a little distribution sparkline, and the
+- **Uncertain estimates.** `{5 to 10}` models a range with a small curve of how likely each value is, and the
   uncertainty propagates through math. Bounds can be declared variables (`{cost_low to cost_high}`),
   and a variable can hold the uncertain value itself: `{cost := 100 to 200}` makes every later
   `{cost}` and `{cost * 2}` the same draw, so a model moves as one piece.

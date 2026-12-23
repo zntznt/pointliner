@@ -396,7 +396,7 @@ export function loadCores() {
     'ownStateSig',        // #1795: exitEdit bumps the generation only when the point's own state changed
     'editStampVerdict',   // #1596: the stamp is judged over the whole edit, and the command browser's trigger is not part of it
     'stampNewPoints',     // #1614: the points a paste, a drop or a recipe writes are stamped as typing them would be
-    'rngFromSeed','parseUncertain','sampleUncertain','distSummary','sparkline','formatDist',
+    'rngFromSeed','parseUncertain','sampleUncertain','distSummary','sparkline','distCurve','distCurveSvg','formatDist',
     'estParts','makeEstRoll','estChildPropExpr','renderEstPill',
     'upsertTemplate','removeTemplate','findTemplate','deepCloneNodeNewIds',
     'pickerTitle','treeRows','tagTreeRows','selectionRoots','resolveRefileTarget',   // LEAN FLOOR: /refile:title resolution; tag browser
