@@ -174,6 +174,26 @@ jobs:
         env:
           POINTLINER_REQUIRE_BROWSER: '1'
 
+  # Where every control lands: 25 surfaces at 12 widths (tools/layout-sweep.mjs). browser-smoke proves
+  # the instrument on its control row; this runs the whole of it, because the graph header grew an
+  # undeclared second line and nothing said so until someone ran the sweep by hand. A row that wraps
+  # on purpose says `wraps: true` in SURFACES. A surface it cannot measure fails the job.
+  layout-sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - run: npm ci --prefix tools/ci --no-audit --no-fund && ln -s tools/ci/node_modules node_modules
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ms-playwright-${{ runner.os }}-1.49.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tools/layout-sweep.mjs
+
   # Undefined names in the shipped code: ESLint's `no-undef` and nothing else, over every inline
   # <script> in index.html plus service-worker.js. A source pin proves a name is PRESENT; it cannot
   # see that the name resolves to nothing, and this repo kept shipping exactly that, pinned one name
