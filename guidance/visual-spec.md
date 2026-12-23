@@ -23,13 +23,13 @@ Chrome text uses `--fs-*`, document text uses `--em-*`, and em sizes never nest:
 | `--ctl-sm` / `--ctl-md` | 22px / 28px | 23 / 26, 27 |
 | `--dur-fast` / `--dur-move` / `--dur-pop` | .12s / .18s / .28s | state change / travel / result |
 
-`--fs-xl`, `--em-sm` and the `--ctl-*` pair arrive with the first PR that uses them.
+The `--ctl-*` pair arrives with the first PR that uses it.
 
 - **Spacing** is a step list, not variables: `0 1 2 4 6 8 10 12 16 24 32`. 3 and 5 go to 4, 7 and 9 to 8, 11 and 13 to 12, 14 to 20 to 16.
 - **Opacity** steps: `0 .25 .4 .5 .6 .75 1`. Disabled is .4, dragging .5. Opacity never de-emphasizes text a user must read; use `--muted`.
 - **Accent tints:** 10% hover and selection, 16% on, 22% text and cell selection, 35% line. Nothing else.
 - **Easing:** `cubic-bezier(.2,.8,.3,1)`.
-- **Stays literal:** heading sizes and the 17px wordmark, `--zoom-title-size` (parsed by `fitZoomTitle`), 16px touch inputs (iOS zoom), hairlines.
+- **Stays literal:** heading sizes and the 17px wordmark, `--zoom-title-size` (parsed by `fitZoomTitle`), 16px touch inputs (iOS zoom), hairlines, and spacing that lines up with something else: the 5px menu inset, 20px dialog sides, icon and scroller gutters, and the marker column.
 
 `tests/test.mjs` ("visual scales: strays only fall") counts every declaration still off these scales. Move one on, lower the number. Never raise it.
 

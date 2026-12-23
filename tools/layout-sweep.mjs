@@ -186,7 +186,7 @@ export const SURFACES = [
   { sel: '.mt-baseheader', touch: true,  wraps: true, note: 'base header, touch', setup: `mkBase();` },
   { sel: '.mt-baseheader', touch: false, wraps: true, note: 'base header, MOUSE — found UXP-260', setup: `mkBase();` },
   { sel: '.mt-base-views', touch: true,  wraps: true, note: 'Table/Board/Cards/Calendar switcher', setup: `mkBase();` },
-  { sel: '.graph-head',  touch: false, note: 'link graph header', setup: `mkLinks(); openGraph();` },
+  { sel: '.graph-head',  touch: false, wraps: true, note: 'link graph header (two lines <=560)', setup: `mkLinks(); openGraph();` },
   { sel: '.tl-toggles',  touch: false, note: 'timeline filter toggles', setup: `mkDated(); openTimeline();` },
   { sel: '.tl-toggles',  touch: true,  note: 'timeline filter toggles, touch', setup: `mkDated(); openTimeline();` },
   { sel: '#file-menu .guide-body', touch: false, note: 'File menu two-pane body', setup: `openFileMenu();` },

@@ -1034,7 +1034,7 @@ function attachDragHandlers(bullet, row, node) {
     // Custom ghost image showing node text (or count when multi-dragging)
     const ghost = document.createElement('div');
     ghost.textContent = dragIds ? `${dragIds.size} points` : (textForDisplay(node) || '…');
-    ghost.style.cssText = 'position:fixed;top:-999px;padding:4px 12px;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-sm);font-size:14px;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-shadow:var(--sh-1)';
+    ghost.style.cssText = 'position:fixed;top:-999px;padding:4px 12px;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-sm);font-size:var(--fs-lg);max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-shadow:var(--sh-1)';
     document.body.appendChild(ghost);
     e.dataTransfer.setDragImage(ghost, 16, 16);
     setTimeout(() => ghost.remove(), 0);

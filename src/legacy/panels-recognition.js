@@ -2271,7 +2271,7 @@ function updateVarPanelContent() {
   list.innerHTML = '';
   if (!names.length) {
     const empty = document.createElement('div');
-    empty.style.cssText = 'font-size:12px;color:var(--muted);padding:4px 0;width:100%';
+    empty.style.cssText = 'font-size:var(--fs-sm);color:var(--muted);padding:4px 0;width:100%';
     empty.textContent = 'No variables declared.';
     list.appendChild(empty);
     return;

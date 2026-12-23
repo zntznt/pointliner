@@ -3013,8 +3013,8 @@ const RO_EXPORT_CSS =
   '.ro-doc{max-width:720px;margin:0 auto;padding:48px 24px 24px}.ro-doc>.ro-pt:first-child{padding-top:0}' +
   '.ro-list{padding-left:var(--ind)}ul.ro-list{list-style:disc}li.ro-pt::marker{color:var(--bullet);font-variant-numeric:tabular-nums}' +
   '.ro-pt{margin:4px 0}.ro-list+.ro-pt,.ro-pt+.ro-list{margin-top:12px}.ro-pt>.md-h{margin:0 0 4px}.nt-para>.ro-kids,.nt-todo>.ro-kids,.nt-quote>.ro-kids{margin-left:var(--ind)}' +
-  '.ro-code{font-family:var(--mono);font-size:var(--em-md);line-height:1.5;margin:8px 0;padding:10px 14px;background:var(--cbg);border:1px solid var(--bdr);border-radius:var(--r-md);overflow-x:auto;white-space:pre}' +
-  '.ro-code code{background:none;padding:0;font-size:1em}' +
+  '.ro-code{font-family:var(--mono);font-size:var(--em-sm);line-height:1.5;margin:8px 0;padding:10px 16px;background:var(--cbg);border:1px solid var(--bdr);border-radius:var(--r-md);overflow-x:auto;white-space:pre}' +
+  '.ro-code code{background:none;padding:0;font-size:inherit}' +
   '.ro-doc a[href]:hover{text-decoration:underline}.ro-doc :target{background:var(--hl)}' +
   '.md-table-static{margin:8px 0}.ro-doc .mt-total-row>*{border-top:1px solid var(--bdr-ui);border-bottom:0}' +
   '.ro-doc :is(.hashtag,.prop-chip,.todo-state,.todo-prio,.fn-ref,.md-task-check,.node-note){cursor:auto;user-select:auto}' +

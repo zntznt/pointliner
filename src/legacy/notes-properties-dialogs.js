@@ -449,7 +449,7 @@ function openPropsDialog(nodeId, targets = null, focusKey = null) {
 
   const addBtn = document.createElement('button');
   addBtn.className = 'io-btn'; addBtn.type = 'button';
-  addBtn.style.cssText = 'margin-bottom:12px;display:flex;align-items:center;gap:6px;font-size:12px;padding:5px 11px';
+  addBtn.style.cssText = 'margin-bottom:12px;display:flex;align-items:center;gap:6px;font-size:var(--fs-sm);padding:5px 11px';
   setIcon(addBtn, { fa: 'fa-solid fa-plus', fb: '+' });
   addBtn.append(document.createTextNode(' Add property'));
   addBtn.addEventListener('click', () => { props.push({ key: '', val: '' }); renderRows(true); });
@@ -457,12 +457,12 @@ function openPropsDialog(nodeId, targets = null, focusKey = null) {
 
   // #948: teach the batch-paste path (a stat block / line-item set in one go)
   const tip = document.createElement('div');
-  tip.className = 'props-tip'; tip.style.cssText = 'font-size:11px;color:var(--muted);margin:-6px 0 12px';
+  tip.className = 'props-tip'; tip.style.cssText = 'font-size:var(--fs-xs);color:var(--muted);margin:-6px 0 12px';
   tip.textContent = 'Tip: paste a list of "key: value" lines to add several at once.';
   ioCard.appendChild(tip);
 
   const errDiv = document.createElement('div');
-  errDiv.style.cssText = 'display:none;color:var(--bad);font-size:11px;padding-bottom:8px';
+  errDiv.style.cssText = 'display:none;color:var(--bad);font-size:var(--fs-xs);padding-bottom:8px';
   nameFieldPreview(errDiv, 'Properties');   // a named region, not loose text (#1506)
   ioCard.appendChild(errDiv);
 
@@ -986,7 +986,7 @@ function openDueDateDialog(nodeId, targets = null, focusKey = 'due') {
   function dateField(labelText, initVal, ariaLabel, onDayPick) {
     const f = document.createElement('div');
     const lbl = document.createElement('div');
-    lbl.style.cssText = 'font-size:10px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin-bottom:4px';
+    lbl.style.cssText = 'font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin-bottom:4px';
     lbl.textContent = labelText;
     const inp = document.createElement('input');
     inp.type = 'text'; inp.className = 'props-input val-in';
@@ -995,7 +995,7 @@ function openDueDateDialog(nodeId, targets = null, focusKey = 'due') {
     inp.placeholder = 'YYYY-MM-DD, today, today+7…';
     inp.setAttribute('aria-label', ariaLabel);
     const preview = document.createElement('div');
-    preview.style.cssText = 'font-size:11px;color:var(--muted);margin-top:5px;min-height:16px';
+    preview.style.cssText = 'font-size:var(--fs-xs);color:var(--muted);margin-top:5px;min-height:16px';
     function updatePreview() {
       const v = inp.value.trim();
       if (!v) { markFieldInvalid(inp, false); preview.style.color = 'var(--muted)'; preview.textContent = 'Leave blank to clear'; return; }
@@ -1027,7 +1027,7 @@ function openDueDateDialog(nodeId, targets = null, focusKey = 'due') {
   const repeatF = (() => {
     const f = document.createElement('div');
     const lbl = document.createElement('div');
-    lbl.style.cssText = 'font-size:10px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin-bottom:4px';
+    lbl.style.cssText = 'font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin-bottom:4px';
     lbl.textContent = 'Repeat';
     const inp = document.createElement('input');
     inp.type = 'text'; inp.className = 'props-input val-in';
@@ -1036,7 +1036,7 @@ function openDueDateDialog(nodeId, targets = null, focusKey = 'due') {
     inp.placeholder = 'every week, every Monday, monthly on the 1st…';
     inp.setAttribute('aria-label', 'Repeat schedule');
     const preview = document.createElement('div');
-    preview.style.cssText = 'font-size:11px;color:var(--muted);margin-top:5px;min-height:16px';
+    preview.style.cssText = 'font-size:var(--fs-xs);color:var(--muted);margin-top:5px;min-height:16px';
     function updatePreview() {
       const v = inp.value.trim();
       if (!v) { markFieldInvalid(inp, false); preview.style.color = 'var(--muted)'; preview.textContent = 'Leave blank for a one-off task'; return; }
