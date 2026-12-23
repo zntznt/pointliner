@@ -27258,7 +27258,7 @@ test('visual scales: strays only fall (guidance/visual-spec.md)', () => {
     + 'background:color-mix(in srgb,var(--acc) 7%,red);transition:color .1s,top var(--dur-fast)}.b{font-size:var(--fs-xs);gap:8px}', 'font-size:12px'),
   { fontSizes: 1, fontSizesInJs: 1, spacing: 2, opacities: 1, accentTints: 1, durations: 1 }, 'the scanner, on a known input');
   assert.deepEqual(offScale(CSS_TEXT, JS_TEXT),
-    { fontSizes: 98, fontSizesInJs: 24, spacing: 216, opacities: 29, accentTints: 0, durations: 52 },
+    { fontSizes: 98, fontSizesInJs: 24, spacing: 215, opacities: 29, accentTints: 0, durations: 52 },
     'a value left or joined a scale: use a step from guidance/visual-spec.md, and lower the count when one moves onto it');
 });
 

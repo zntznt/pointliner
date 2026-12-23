@@ -232,7 +232,7 @@ html{scrollbar-width:thin;scrollbar-color:var(--cb) transparent}
 /* toolbar */
 #toolbar{position:fixed;top:0;left:0;right:0;z-index:100;background:var(--hbg);border-bottom:1px solid var(--bdr);max-height:100vh;max-height:100dvh;display:flex;flex-direction:column}/* #389 failsafe: the docked stack may never exceed the viewport — the agenda pane shrinks + scrolls, everything else keeps its height */
 #toolbar > *{flex-shrink:0}/* only the agenda strip (below) may give up height */
-#toolbar-row{padding:0 14px;height:44px;display:flex;align-items:center;gap:7px;position:relative;user-select:none;caret-color:transparent}
+#toolbar-row{padding:0 14px;height:44px;display:flex;align-items:center;gap:8px;position:relative;user-select:none;caret-color:transparent}
 #toolbar-row #search-wrap{caret-color:auto}
 .logo{display:inline-flex;align-items:center;gap:7px;color:var(--fg);flex-shrink:0;cursor:pointer;user-select:none}
 .logo-text{font-family:var(--display-font);font-size:17px;font-weight:640;font-variation-settings:'opsz' 28;letter-spacing:-.01em}
@@ -611,6 +611,10 @@ body:not(.v-standard):not(.v-lean) #search-hint .sh-row kbd:not([data-doc]){poin
 .doc-tab-add:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 #breadcrumb-row{display:none;padding:2px var(--col-x) 4px;font-size:var(--fs-sm);flex-wrap:wrap;align-items:center;gap:4px;background:var(--hbg)}
 #breadcrumb-row.visible{display:flex}
+/* In the bar's own gap while the path fits there. Zero width, so it never moves the search field. */
+#breadcrumb-row.inline{flex:0 0 0;width:0;min-width:0;padding:0;margin-right:-8px;flex-wrap:nowrap;background:none}
+#breadcrumb-row.inline .crumb{flex-shrink:0;padding-block:6px}
+#breadcrumb-row:not(.inline) .crumb:first-child{margin-left:-4px}   /* its text, not its padding, meets the column */
 .crumb{color:var(--muted);cursor:pointer;border-radius:var(--r-xs);padding:1px 4px;white-space:nowrap;max-width:160px;overflow:hidden;text-overflow:ellipsis}
 .crumb:hover{color:var(--acc)}
 .crumb.current{color:var(--fg);font-weight:500;cursor:default}
@@ -11456,6 +11460,20 @@ function renderBreadcrumb() {
   const cur = path[path.length-1];
   bar.appendChild(mkSep());
   const ce = mkCrumb(crumbLabel(cur), null); ce.classList.add('current'); bar.appendChild(ce);
+  requestAnimationFrame(fitBreadcrumb);
+}
+// A short path sits between the save status and the search field; only one too long for that gap
+// earns a row of its own.
+function fitBreadcrumb() {
+  const bar = document.getElementById('breadcrumb-row'), search = document.getElementById('search-wrap');
+  if (!bar.classList.contains('visible') || search.matches(':focus-within')) return;   // the focused field is wider; refits when it narrows
+  const seat = document.getElementById('save-status'), tabs = document.getElementById('doc-tabs');
+  if (seat.nextElementSibling !== bar) seat.after(bar);
+  bar.classList.add('inline');
+  const room = search.getBoundingClientRect().left - bar.getBoundingClientRect().left - 16;
+  if (bar.scrollWidth <= room) return;
+  bar.classList.remove('inline');
+  tabs.after(bar);
 }
 // A base has no prose title (its text is the table markdown), so show a clean label
 // rather than a row of pipes in the breadcrumb.
@@ -46247,7 +46265,7 @@ const GUIDE = [
     ] },
   { id:'agenda', cat:'dates',
     title:'Agenda & calendar',
-    body:"See all your upcoming work without scrolling the document. Click the calendar button in the toolbar to open the agenda below the breadcrumb (click it again to close). A compact List is always shown, ordered by urgency (most overdue and soonest-due first, with done points sunk to the end) so nothing gets lost; a Sort chip switches it to priority order. Click any point to jump straight to it.\n\nA single view switcher opens one deeper view at a time below the List: Week (a seven-day planner spread, with overdue points gathered in a leading Earlier column), Month (a month calendar) or Timeline (a Gantt of overlapping tasks, where a Titles chip cycles the name-column width). Click the active one again to return to just the List.\n\nIn Week and Month, every day box is the same size; each shows how many points it holds (x to do, y done) and lists the active ones first. When a day holds more than fit, click its 'more' to expand that day in place and see them all. On a wide screen the Month view also shows the previous and next months peeking in at the sides at the same size as the centered one; click either to jump to it. The ‹‹ and ›› buttons jump a whole month (Week) or year (Month).\n\nA Scope chip reads either `Scope: document` or `Scope: folder`. Switch it to folder and the agenda gathers dated points from EVERY document in the open folder, not just this one, which is what you want when a project lives in its own file. Rows from another document carry its name, and activating one opens that document at that point.\n\nThe line beside the chip says how many documents answered and that they answer as saved: your own edits are instant, another window's are as of its last save. Folders need Chrome, Edge or a similar browser; without one the chip says so instead of quietly doing nothing.\n\nTwo filters shape every view: turn on Done to include completed points and turn on Overdue to focus on just the late points. A third, Running, belongs to the List alone, showing or hiding its row of started work. Below the dated rows, an Actions row gathers your undated next-actions (any to-do with no date, whether it is a checkbox line or carries a status word), so the things you have not scheduled yet still have a home; the same list is a search away with `is:todo is:unscheduled`.\n\nPointliner has no background reminders or notifications: it runs entirely offline with no server, so the agenda is where you come to check what is due. A one-off dated point stays where it is once done; a task with a Repeat schedule (set in the Schedule dialog) rolls its date forward and reopens when you complete it.",
+    body:"See all your upcoming work without scrolling the document. Click the calendar button in the toolbar to open the agenda below the toolbar (click it again to close). A compact List is always shown, ordered by urgency (most overdue and soonest-due first, with done points sunk to the end) so nothing gets lost; a Sort chip switches it to priority order. Click any point to jump straight to it.\n\nA single view switcher opens one deeper view at a time below the List: Week (a seven-day planner spread, with overdue points gathered in a leading Earlier column), Month (a month calendar) or Timeline (a Gantt of overlapping tasks, where a Titles chip cycles the name-column width). Click the active one again to return to just the List.\n\nIn Week and Month, every day box is the same size; each shows how many points it holds (x to do, y done) and lists the active ones first. When a day holds more than fit, click its 'more' to expand that day in place and see them all. On a wide screen the Month view also shows the previous and next months peeking in at the sides at the same size as the centered one; click either to jump to it. The ‹‹ and ›› buttons jump a whole month (Week) or year (Month).\n\nA Scope chip reads either `Scope: document` or `Scope: folder`. Switch it to folder and the agenda gathers dated points from EVERY document in the open folder, not just this one, which is what you want when a project lives in its own file. Rows from another document carry its name, and activating one opens that document at that point.\n\nThe line beside the chip says how many documents answered and that they answer as saved: your own edits are instant, another window's are as of its last save. Folders need Chrome, Edge or a similar browser; without one the chip says so instead of quietly doing nothing.\n\nTwo filters shape every view: turn on Done to include completed points and turn on Overdue to focus on just the late points. A third, Running, belongs to the List alone, showing or hiding its row of started work. Below the dated rows, an Actions row gathers your undated next-actions (any to-do with no date, whether it is a checkbox line or carries a status word), so the things you have not scheduled yet still have a home; the same list is a search away with `is:todo is:unscheduled`.\n\nPointliner has no background reminders or notifications: it runs entirely offline with no server, so the agenda is where you come to check what is due. A one-off dated point stays where it is once done; a task with a Repeat schedule (set in the Schedule dialog) rolls its date forward and reopens when you complete it.",
     related:['dates','timeline','custom-calendars'],
     examples:[
       { syn:'List (always on)', desc:'urgency-ordered: most overdue / soonest first' },
@@ -49011,6 +49029,8 @@ window.addEventListener('afterprint', () => setPrinting(false));
   const _ro = new ResizeObserver(syncBodyPad);
   _ro.observe(_tb);
   _ro.observe(_warn);
+  const _fit = new ResizeObserver(() => requestAnimationFrame(fitBreadcrumb));
+  for (const id of ['toolbar-row', 'save-status', 'search-wrap']) _fit.observe(document.getElementById(id));
 }
 
 // Publish the classic-scrollbar width (#992). `100vw` INCLUDES the scrollbar, so a full-bleed

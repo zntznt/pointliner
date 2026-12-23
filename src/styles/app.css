@@ -61,7 +61,7 @@ html{scrollbar-width:thin;scrollbar-color:var(--cb) transparent}
 /* toolbar */
 #toolbar{position:fixed;top:0;left:0;right:0;z-index:100;background:var(--hbg);border-bottom:1px solid var(--bdr);max-height:100vh;max-height:100dvh;display:flex;flex-direction:column}/* #389 failsafe: the docked stack may never exceed the viewport — the agenda pane shrinks + scrolls, everything else keeps its height */
 #toolbar > *{flex-shrink:0}/* only the agenda strip (below) may give up height */
-#toolbar-row{padding:0 14px;height:44px;display:flex;align-items:center;gap:7px;position:relative;user-select:none;caret-color:transparent}
+#toolbar-row{padding:0 14px;height:44px;display:flex;align-items:center;gap:8px;position:relative;user-select:none;caret-color:transparent}
 #toolbar-row #search-wrap{caret-color:auto}
 .logo{display:inline-flex;align-items:center;gap:7px;color:var(--fg);flex-shrink:0;cursor:pointer;user-select:none}
 .logo-text{font-family:var(--display-font);font-size:17px;font-weight:640;font-variation-settings:'opsz' 28;letter-spacing:-.01em}
@@ -440,6 +440,10 @@ body:not(.v-standard):not(.v-lean) #search-hint .sh-row kbd:not([data-doc]){poin
 .doc-tab-add:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 #breadcrumb-row{display:none;padding:2px var(--col-x) 4px;font-size:var(--fs-sm);flex-wrap:wrap;align-items:center;gap:4px;background:var(--hbg)}
 #breadcrumb-row.visible{display:flex}
+/* In the bar's own gap while the path fits there. Zero width, so it never moves the search field. */
+#breadcrumb-row.inline{flex:0 0 0;width:0;min-width:0;padding:0;margin-right:-8px;flex-wrap:nowrap;background:none}
+#breadcrumb-row.inline .crumb{flex-shrink:0;padding-block:6px}
+#breadcrumb-row:not(.inline) .crumb:first-child{margin-left:-4px}   /* its text, not its padding, meets the column */
 .crumb{color:var(--muted);cursor:pointer;border-radius:var(--r-xs);padding:1px 4px;white-space:nowrap;max-width:160px;overflow:hidden;text-overflow:ellipsis}
 .crumb:hover{color:var(--acc)}
 .crumb.current{color:var(--fg);font-weight:500;cursor:default}

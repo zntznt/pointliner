@@ -79,6 +79,7 @@ Chrome text uses `--fs-*`, document text uses `--em-*`, and em sizes never nest:
 - Tint means open, recording or hiding something, never a default setting.
 - Toolbar buttons are 30 by 28, borderless, `--muted`; 2px within a group, 12px between. Groups follow the order the buttons already had: write (commands, capture, journal, chronicle, log), look (agenda, graph, timeline), show (done, notes).
 - Two left edges only: `--edge:14px`, and `--col-x` for anything aligned to the text column (strips, breadcrumb, banners).
+- The breadcrumb sits in the toolbar's gap, between the save status and the search field, and takes no height. Only a path too long for that gap gets its own row, on `--col-x`.
 - Status text never moves another control. Chips hug their label. A segmented control has one outer radius and square dividers.
 - Search help hides once the field has text. Tooltips clamp to the viewport with 8px to spare. Every bottom surface registers in `bottomStackHeight()`.
 - Help is the last toolbar button; nothing floats over the page.
