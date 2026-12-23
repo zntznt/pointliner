@@ -105,7 +105,7 @@ Drop the `=` and the whole thing stays an estimate, which is what that hover adv
 estimate engine does the arithmetic itself and carries the uncertainty through.
 
 ```
-{(5 to 10) * 2}      one pill: the mean, the range and the sparkline
+{(5 to 10) * 2}      one pill: the mean, the range and the curve
 ```
 
 Or compose them side by side when you want both views at once:

@@ -1297,19 +1297,21 @@ th.mt-col-computed .mt-name-pill:not(:focus):not(:empty)::before{content:'Σ\00a
 /* #1332: a comparison / boolean math pill shows a pass/fail glyph (matching the check-chip palette). */
 .math-bool-true .math-result{color:var(--ok)}
 .math-bool-false .math-result{color:var(--bad);font-weight:600}
-/* estimate pill (B2 — uncertain value: mean ± range + a unicode sparkline) */
+/* estimate pill (B2 — uncertain value: mean ± range + its curve) */
 .est-pill:active{transform:translateY(.5px)}
 .est-pill .est-ico{transition:transform var(--dur-pop) ease}
 .est-pill:hover .est-ico{transform:rotate(-18deg)}/* UXP-117: the est pill re-samples on click like dice reroll, so its icon tilts on hover like the rest of the family (DL §4/P1) */
 .est-pill .est-expr{color:var(--muted);font-family:var(--mono);font-weight:400;margin-right:.36em}
 .est-pill .est-eq{color:var(--muted)}
-.est-pill .est-spark{font-family:var(--mono);letter-spacing:-.03em;color:color-mix(in srgb,var(--pill) 62%,var(--fg))}/* UXP-155: em so the tightening scales when the pill sits in a heading (DL §2) */
+.est-pill .est-spark{color:color-mix(in srgb,var(--pill) 62%,var(--fg))}
+.est-curve{vertical-align:-.16em;overflow:visible}
+.dist-curve{color:var(--acc)}.dist-curve .est-curve{display:block;width:240px;height:80px}
 .est-pill.est-bad{color:var(--del);border-style:dashed;cursor:default}
 .est-pill.est-bad:hover{box-shadow:none;border-color:var(--bdr)}
 .est-pill.est-err{border-color:var(--bad);border-style:dashed}
 .est-pill.est-err .est-summary{color:var(--bad);font-weight:600}
 .est-pill.est-rolled .est-spark{display:inline-block;animation:dice-pop var(--dur-pop) cubic-bezier(.2,.8,.3,1)}
-.est-preview-spark{font-family:var(--mono);letter-spacing:-.03em;color:var(--acc)}/* UXP-155: em, matches .est-spark */
+.est-preview-spark{color:var(--acc)}
 /* variable pill */
 .var-pill:active{transform:translateY(.5px)}
 .var-eq{color:var(--muted);font-weight:400;margin-right:.36em}
@@ -1337,7 +1339,7 @@ th.mt-col-computed .mt-name-pill:not(:focus):not(:empty)::before{content:'Σ\00a
 /* var-dist (#952): a variable holding an uncertain value. Reads as an estimate — same headline,
    same sparkline treatment — because it IS one; the $ icon keeps it recognisable as a variable.
    No font override on its value: the pill sets the face, and a paragraph inherits its own. */
-.var-pill.var-dist .est-spark{font-family:var(--mono);letter-spacing:-.03em;color:color-mix(in srgb,var(--pill-est) 62%,var(--fg))}
+.var-pill.var-dist .est-spark{color:color-mix(in srgb,var(--pill-est) 62%,var(--fg))}
 .var-pill.var-dist.var-rolled .est-spark{display:inline-block;animation:dice-pop var(--dur-pop) cubic-bezier(.2,.8,.3,1)}
 .var-pill.var-rolled .var-val{display:inline-block;animation:roll-pop var(--dur-pop) cubic-bezier(.2,.8,.3,1)}
 /* visually-hidden polite live region for AT announcements (re-rolls) */
@@ -11028,7 +11030,7 @@ const PATTERN_RECIPES = [
   { id:'pat-oracle',  label:'Yes / no oracle',      keys:['ask','fate','maybe','likely','question'],   desc:'Ask a yes/no question at tunable odds; click to ask again.',         line:'Does it happen? {oracle: even}',    sel:'even' },
   { id:'pat-either',  label:'Either / or',          keys:['pick','choice','random','weather','table'], desc:'Pick one option at random; click to re-pick.',                       line:'Weather {clear | rain | fog}',      sel:'clear' },
   { id:'pat-track',   label:'Tracked value',        keys:['hp','health','counter','stat','variable'],  desc:'A named number you can edit or re-roll and reuse with {name}.',      line:'HP {hp := 10}',                     sel:'10' },
-  { id:'pat-range',   label:'Estimate a range',     keys:['uncertain','guess','forecast','between','odds'], desc:'An uncertain value shown as a range with a sparkline.',          line:'Travel days {2 to 5}',              sel:'2 to 5' },
+  { id:'pat-range',   label:'Estimate a range',     keys:['uncertain','guess','forecast','between','odds'], desc:'An uncertain value shown as a range with its curve.',          line:'Travel days {2 to 5}',              sel:'2 to 5' },
   { id:'pat-sum',     label:'Running total',        keys:['sum','rollup','total','gold','budget','add'], desc:'A live total of a property on the points nested under it.',
     block:{ parent:'Party gold {= sum(gold)}', rows:[ { text:'Ari', props:[{ key:'gold', val:'10' }] }, { text:'Bex', props:[{ key:'gold', val:'6' }] } ] }, sel:'gold' },
   { id:'pat-rollon',  label:'Roll on your own list', keys:['random','table','npc','pick','encounter'],  desc:'Roll a random one of the points you tag; click to re-roll.',
@@ -11053,7 +11055,7 @@ const INSERT_CMDS = [
   // Compute — live numbers and values
   { id:'math',     icon:'=',  fa:'fa-solid fa-calculator',   keys:['calc','calculate','compute','sum','avg','average','words','formula','equation','format','currency','decimals','thousands','percent','money','budget'], label:'Math',         desc:'Live calculator; recomputes with variables. Also sum/avg/min/max/count over child properties, convert() between units (see @convert), and words() over the subtree.', ex:'sqrt(16) · 2*pi*r · sum(cost) · convert(10, km, mi)', section:'Compute' },
   { id:'var',      icon:'$',  fa:'fa-solid fa-dollar-sign', keys:['variable','value','let','define'], label:'Variable',     desc:'Declare a named value: a formula, or a random pick frozen until re-rolled. The operator is :=, so type {r := 5}. Reference it {name} anywhere. Pit two rolls (or a roll against a fixed target) with vs and the frozen margin feeds math: {hit := 2d6+str vs 2d6+def} or {check := 2d6 vs 15}, then {= hit > 0}.', ex:'{r := 5} · {beast := dragon | wyrm} · {hit := 2d6 vs 2d6} · {check := 2d6 vs 15}', section:'Compute' },
-  { id:'est',      icon:'≈',  fa:'fa-solid fa-wave-square',  keys:['estimate','uncertain','range','montecarlo','probability','forecast','guess','format','currency','decimals','thousands','percent','money','budget'], label:'Estimate / uncertain', desc:'An uncertain value: a 90% range, normal/uniform, or a sum over child points. Shows mean ± range plus a sparkline. Click to re-sample. Type the range forms directly; the sum and avg roll-ups are built here in the dialog.', ex:'{5 to 10} · {normal(8,2)} · {uniform(1,6)}', section:'Compute' },
+  { id:'est',      icon:'≈',  fa:'fa-solid fa-wave-square',  keys:['estimate','uncertain','range','montecarlo','probability','forecast','guess','format','currency','decimals','thousands','percent','money','budget'], label:'Estimate / uncertain', desc:'An uncertain value: a 90% range, normal/uniform, or a sum over child points. Shows mean ± range plus a curve. Click to re-sample. Type the range forms directly; the sum and avg roll-ups are built here in the dialog.', ex:'{5 to 10} · {normal(8,2)} · {uniform(1,6)}', section:'Compute' },
   // Trackers — state gauges (#951: lifted out of Insert so the clock/meter aren't below the fold)
   { id:'progress', icon:'◐',  fa:'fa-solid fa-bars-progress', keys:['tally','cookie','checklist','percent'], label:'Progress', desc:'Live tally of this point’s checkboxes and its direct sub-points. Type [%] instead for a percentage, or [/subtree] / [/2] to count deeper than the direct children.', ex:'[/]  ·  [%]  ·  [/subtree]', section:'Trackers' },
   { id:'clock',    icon:'◔',  fa:'fa-solid fa-clock', keys:['tension','segment','pie','timer'], label:'Clock', desc:'A tension clock in segments: click to advance, Shift+click to step back (press and hold on a touch screen). Or write [o /6] with the count empty to fill it from your checked sub-points. Edit the 6 for a bigger or smaller clock.', ex:'[o 0/6]  ·  [o /6]', section:'Trackers' },
@@ -24816,7 +24818,7 @@ function openDistributionPanel(node, kind, key) {
         const maxPct = Math.max(...r.bars.map(b => b.pct), 1);
         for (const b of r.bars) area.appendChild(barRow(String(b.value), b.pct / maxPct * 100, `${b.pct.toFixed(1)}%`));
       } else {
-        const sp = document.createElement('div'); sp.style.cssText = 'font-family:var(--mono,monospace);font-size:var(--fs-xl);letter-spacing:-1px'; sp.textContent = sparkline(outcomes, 11); area.appendChild(sp);
+        const sp = document.createElement('div'); sp.className = 'dist-curve'; sp.innerHTML = distCurveSvg(outcomes); area.appendChild(sp);
       }
       const cf = document.createElement('div'); cf.style.cssText = 'margin-top:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:var(--fs-md)';
       const lbl = document.createElement('label'); lbl.textContent = 'Chance vs threshold'; lbl.setAttribute('for', 'dist-chance');
@@ -33055,6 +33057,48 @@ function sparkline(samples, buckets = 20) {
   return counts.map(c => SPARK_RAMP[Math.min(7, Math.round(c / max * 7))]).join('');
 }
 
+// sparkline's drawn twin, for the screen; text exports keep the blocks. A smoothed density of the
+// samples, everything in 0..1, with the three numbers distHeadline prints. Pure.
+const CURVE_BINS = 32;
+function distCurve(samples) {
+  const sm = distSummary(samples);
+  if (!sm) return null;
+  const xs = Array.prototype.filter.call(samples, Number.isFinite).sort((a, b) => a - b);
+  const sd = Math.sqrt(xs.reduce((s, x) => s + (x - sm.mean) ** 2, 0) / xs.length);
+  const spread = Math.min(sd, (quantileSorted(xs, 0.75) - quantileSorted(xs, 0.25)) / 1.34 || sd);
+  // Past the middle 99% only far enough for a tail to fade: one freak sample must not squash the rest.
+  const lo = Math.max(xs[0], quantileSorted(xs, 0.005) - 0.7 * spread), hi = Math.min(xs[xs.length - 1], quantileSorted(xs, 0.995) + 0.7 * spread), w = hi - lo;
+  if (!(w > 0)) return { ys: [], p5: 0.5, mean: 0.5, p95: 0.5 };   // one certain value: a line, no spread
+  const at = v => Math.min(1, Math.max(0, (v - lo) / w)), n = CURVE_BINS, counts = new Array(n).fill(0);
+  for (const x of xs) if (x >= lo && x <= hi) counts[Math.min(n - 1, Math.floor(at(x) * n))]++;
+  // Silverman's rule, widened: at this size a wobble from 1000 samples reads as a feature.
+  const h = Math.max(0.6, 1.5 * spread * xs.length ** -0.2 / w * n), r = Math.min(n - 1, Math.ceil(3 * h));
+  const ys = counts.map((_, i) => {
+    let s = 0;
+    for (let d = -r; d <= r; d++) {
+      const k = i + d;   // reflected at the ends, so an even spread stays level to its edge
+      s += counts[k < 0 ? -k - 1 : k >= n ? 2 * n - k - 1 : k] * Math.exp(-0.5 * (d / h) ** 2);
+    }
+    return s;
+  });
+  const max = Math.max(...ys);
+  return { ys: ys.map(y => y / max), p5: at(sm.p5), mean: at(sm.mean), p95: at(sm.p95) };
+}
+// The curve as SVG markup: the 90% range shaded, a line at the average. Attributes, not classes, so it
+// draws the same wherever the pill's markup is carried.
+function distCurveSvg(samples) {
+  const c = distCurve(samples);
+  if (!c) return '';
+  const n = c.ys.length, X = x => (1 + 46 * x).toFixed(1), Y = y => (15 - 13 * y).toFixed(1);
+  const yAt = x => { if (!n) return 1; const i = Math.min(n - 1, Math.max(0, x * n - 0.5)), a = Math.floor(i); return c.ys[a] + ((c.ys[a + 1] ?? c.ys[a]) - c.ys[a]) * (i - a); };
+  const run = (a, b) => `M${X(a)},15 L` + [a, ...c.ys.map((_, i) => (i + 0.5) / n).filter(x => x > a && x < b), b].map(x => `${X(x)},${Y(yAt(x))}`).join(' ') + ` ${X(b)},15`;
+  const pen = 'stroke="currentColor" vector-effect="non-scaling-stroke"';
+  return '<svg class="est-curve" width="3.2em" height="1.07em" viewBox="0 0 48 16" aria-hidden="true">'
+    + (n ? `<path d="${run(0, 1)}" fill="currentColor" fill-opacity=".16"/><path d="${run(c.p5, c.p95)}" fill="currentColor" fill-opacity=".36"/>`
+         + `<path d="${run(0, 1)}" fill="none" ${pen} stroke-width="1.1" stroke-linejoin="round"/>` : '')
+    + `<path d="M${X(c.mean)},15 V${Y(yAt(c.mean))}" ${pen} stroke-width="1.5"/></svg>`;
+}
+
 // Shared number formatter (concise, finite-safe) so the pill, preview and export
 // agree on how a mean/percentile reads.
 // An estimate's number, ready to put in front of a client (#1115): large values group thousands
@@ -33168,7 +33212,7 @@ function renderEstPill(key, e) {
     + `<span class="est-expr">${escHtml(e.expr)}</span>`
     + `<span class="est-eq">≈</span>`
     + `<span class="est-summary">${escHtml(headline)}</span>`
-    + `<span class="est-spark" aria-hidden="true">${escHtml(sparkline(samples, 11))}</span>`
+    + `<span class="est-spark" aria-hidden="true">${distCurveSvg(samples)}</span>`
     + `<span class="est-edit" role="button" tabindex="-1" aria-label="Edit estimate" title="Edit estimate"><i class="fa-solid fa-pen" aria-hidden="true"></i></span>`
     + `</span>`;
 }
@@ -33191,7 +33235,7 @@ function openEstimateDialog({ title, submitLabel, expr = '', existing = null, no
     submitLabel: submitLabel || 'Add',
     fields: [
       { key:'expr', label:'Uncertain value', placeholder:'e.g. 5 to 10  ·  normal(8, 2)  ·  sum(cost)', value: expr, chips: [...EST_CHIPS, ...propKeyChips()],   // #1281 residual: pick a property key; sum/avg are dialog-only (estParts rejects them), which is why they are shown HERE and not on the @ card
-        hint:'An uncertain value: a 90% range lo to hi, normal(mean, sd) or uniform(lo, hi). Reference declared variables and combine with + − × ÷. Shown as mean ± [p5, p95] with a sparkline; click to re-sample. The concept guide covers how estimates combine.',
+        hint:'An uncertain value: a 90% range lo to hi, normal(mean, sd) or uniform(lo, hi). Reference declared variables and combine with + − × ÷. Shown as the average (low – high) with its curve; click to re-sample. The concept guide covers how estimates combine.',
         // Takes the VALUE as its first parameter, like every other preview in the file: the shared
         // runner passes `f.preview(inp.value, all)` (#1178).
         preview: (v, all) => {
@@ -33202,18 +33246,12 @@ function openEstimateDialog({ title, submitLabel, expr = '', existing = null, no
             const samples = sampleUncertain(ex, EST_N, 0x9e3779b9, cookieNode, dlgVars);  // fixed preview seed → stable while typing
             const sm = samples && distSummary(samples);
             if (!sm) return `<span class="io-preview-bad">No finite samples</span>`;
-            // The format fields sit directly beneath this one, so the preview must honour them or it
-            // previews a number the pill will not show. The second argument is what makes that
-            // possible, and it is the same read openMathDialog's preview already does via fmtOf.
+            // The format fields sit just beneath, so honour them.
             const f = parseNumFmt(all?.decimals, all?.prefix, all?.suffix, all?.sigfigs, all?.time);
-            // distHeadline is renderEstPill's OWN display function, so the preview cannot diverge from
-            // the pill (#1115, one number one display).
-            // Deliberately NOT renderEstPill: openMathDialog previews a real renderMathPill, which
-            // drags in an "Edit formula and number format" pencil that does nothing inside a dialog.
-            // A preview shows the value, not a copy of the chrome.
-            // sparkline at 11, matching the pill and formatDist.
+            // renderEstPill's own display functions, so the two cannot diverge (#1115). Not the pill
+            // itself: its pencil would do nothing inside a dialog.
             return `<span class="est-preview">${escHtml(distHeadline(sm, f))} `
-              + `<span class="est-preview-spark">${escHtml(sparkline(samples, 11))}</span></span>`;
+              + `<span class="est-preview-spark">${distCurveSvg(samples)}</span></span>`;
           });
         } },
       // #1115: the same three fields the math pill and base columns already use, verbatim, so a
@@ -33648,7 +33686,7 @@ function renderVarPill(key, v) {
       + `<span class="var-name">${escHtml(v.name)}</span>`
       + `<span class="var-eq">≈</span>`
       + `<span class="var-val">${escHtml(headline)}</span>`
-      + `<span class="est-spark" aria-hidden="true">${escHtml(sparkline(samples, 11))}</span>`
+      + `<span class="est-spark" aria-hidden="true">${distCurveSvg(samples)}</span>`
       + `<span class="var-edit" role="button" tabindex="-1" aria-label="Edit uncertain variable" title="Edit uncertain variable"><i class="fa-solid fa-pen" aria-hidden="true"></i></span>`
       + `</span>`;
   }
@@ -33669,7 +33707,7 @@ function renderVarPill(key, v) {
         + `<span class="var-name">${escHtml(v.name)}</span>`
         + `<span class="var-eq">≈</span>`
         + `<span class="var-val">${escHtml(display)}</span>`
-        + `<span class="est-spark" aria-hidden="true">${escHtml(sm ? sparkline(samples, 11) : '')}</span>`
+        + `<span class="est-spark" aria-hidden="true">${distCurveSvg(samples || [])}</span>`
         + `<span class="var-edit" role="button" tabindex="-1" aria-label="Edit variable reference" title="Edit variable reference"><i class="fa-solid fa-pen" aria-hidden="true"></i></span>`
         + `</span>`;
     }

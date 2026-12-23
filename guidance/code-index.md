@@ -1941,6 +1941,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `sampleGenerator` — Sample a generator N times → an outcome array (numbers for dice, strings otherwise). Uses the same
 - `distSummary` — {mean, p5, p50, p95} of a sample array (non-finite values dropped), or null.
 - `sparkline` — A pure-string unicode histogram of a sample array (the export-safe inline viz).
+- `CURVE_BINS` — sparkline's drawn twin, for the screen; text exports keep the blocks. A smoothed density of the
+- `distCurve`
+- `distCurveSvg` — The curve as SVG markup: the 90% range shaded, a line at the average. Attributes, not classes, so it
 - `estNumFmt` — Shared number formatter (concise, finite-safe) so the pill, preview and export
 - `distHeadline` — The `mean (p5 – p95)` headline, in ONE place, so a format threads through every caller at once.
 - `formatDist` — "mean (p5 – p95) ▁▂▄▆█…" — the frozen headline display. Pure + export-safe.
