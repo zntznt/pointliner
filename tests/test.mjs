@@ -40373,7 +40373,7 @@ test('#955 the corkboard has two doors, and the outline one takes you to the boa
   assert.ok(/vp\.cards = want \|\| undefined;/.test(t),
     'off means ABSENT, so an untouched document serialises clean');
   assert.ok(/pushUndo\(\);/.test(t), 'and the switch is undoable, like every other display mutation');
-  assert.ok(/document\.querySelector\('\.zoom-view-toggle \.on'\)\?\.focus\(\);/.test(t),
+  assert.ok(/document\.querySelector\('\.zoom-view-toggle \.on'\) \|\| document\.querySelector\('\.zoom-title'\)\)\?\.focus\(\);/.test(t),
     'focus survives the re-render that destroys the pressed chip');
 });
 

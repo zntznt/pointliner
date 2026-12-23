@@ -4663,10 +4663,11 @@ test('a list reads as text: properties end their line, row doors wait, and an op
   await pg.mouse.move(5, 690); await settle(pg);
   const rows = await pg.evaluate(() => root.children[0].children.map(n => {
     const row = document.querySelector(`.node[data-id="${n.id}"] > .node-row`), b = e => e.getBoundingClientRect(), t = b(row.querySelector('.node-content')), c = b(row.querySelector('.props-area'));
-    return { right: Math.round(c.right), beside: c.top < t.bottom - 4 && c.left >= t.right - 1, under: c.top >= t.bottom - 1, h: row.offsetHeight }; }));
+    return { right: Math.round(c.right), text: Math.round(t.left), chip: Math.round(b(row.querySelector('.prop-chip')).left), beside: c.top < t.bottom - 4 && c.left >= t.right - 1, under: c.top >= t.bottom - 1, h: row.offsetHeight }; }));
   assert.ok(rows[0].beside && rows[1].beside && rows[0].h < 36, 'a short point and its property share one line: ' + JSON.stringify(rows));
   assert.ok(rows[2].under, 'a long point keeps its full width and the property drops under it');
-  assert.equal(new Set(rows.map(r => r.right)).size, 1, 'and every property ends on the same edge');
+  assert.equal(rows[0].right, rows[1].right, 'properties beside their text end on one edge');
+  assert.ok(Math.abs(rows[2].chip - rows[2].text) <= 4, 'one that drops starts under its own text, not nearer the next point');
   const door = () => pg.evaluate(() => getComputedStyle(document.querySelector('.node-row > .addrow-affordance')).opacity);
   assert.equal(await door(), '1', 'Guided teaches, so the row doors show');
   await pg.evaluate(() => { setVerbosity('standard'); document.activeElement?.blur(); }); await settle(pg);
@@ -4686,6 +4687,16 @@ test('a list reads as text: properties end their line, row doors wait, and an op
   assert.equal((await page()).view, true, 'a point with several children offers Cards');
   assert.deepEqual(pageErrors, []);
   await pg.close();
+  // The marker column is wider on touch. Text too wide for the room beside it falls below its own bullet.
+  const phone = await touchPage();
+  const fell = await phone.evaluate(() => {
+    const long = 'A long line that needs more than the whole width of a phone to itself', k = (t, x) => Object.assign(mkNode(t), { props: [{ key: 'cost', val: '39' }] }, x);
+    root.children = [k(long), k('- [ ] ' + long, { type: 'todo' }), k('## ' + long, { type: 'h2' }), ...Array.from({ length: 101 }, (_, i) => k(i === 8 || i === 100 ? long : 'Step', { type: 'ol' }))];
+    buildIndex(root, null); markDirty(); render();
+    return [0, 1, 2, 11, 103].map(i => { const e = document.querySelector(`.node[data-id="${root.children[i].id}"] > .node-row`); if (!e) return 'not drawn';
+      const m = e.querySelector('.bullet').getBoundingClientRect(), c = e.querySelector('.node-content').getBoundingClientRect(); return c.top < m.bottom && c.left >= m.right - 1; });
+  });
+  assert.deepEqual(fell.slice(0, 4), [true, true, true, true], 'text stays beside its bullet: ' + fell);
 });
 
 // 44. #1493 — a code block must survive both exports. Driven because the failure was in what

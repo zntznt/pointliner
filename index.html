@@ -1610,12 +1610,15 @@ body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
    permanent truth-teller after a calendar switch, not a one-time dialog warning) */
 .prop-chip.prop-date-bad{background:color-mix(in srgb,var(--warn) 16%,transparent)}
 .prop-chip.prop-date-bad .prop-val{color:var(--warn)}
-/* A point's properties end its own line, so a list of amounts reads down one edge. They drop under the
-   text only when both cannot fit. --gut is the marker column: the text may not wrap below its bullet. */
-.node-row{--gut:26px}.nt-ol>.node-row{--gut:54px}
-.node-row:has(>.props-area){flex-wrap:wrap}
-.node-row:has(>.props-area)>.node-content{flex:1 1 auto;max-width:calc(100% - var(--gut))}
-.node-row>.props-area{flex:0 1 auto;align-self:center;justify-content:flex-end;margin-left:auto;padding:1px 0 1px 12px;max-width:calc(100% - var(--gut))}
+/* A point's properties end its own line, so a list of amounts reads down one edge; the growing text pushes
+   them there. When both cannot fit they drop under the text they belong to: the row is indented by its
+   marker column (--gut) and the markers hang back into it, so a dropped line starts where the text does.
+   --slack keeps full-width text beside its bullet when a marker is wider than that, as at 100. */
+.node-row{--gut:26px;--slack:2px}.nt-ol>.node-row{--gut:54px;--slack:16px}
+.node-row:has(>.props-area){flex-wrap:wrap;padding-left:var(--gut)}
+.node-row:has(>.props-area)>.collapse-btn{margin-left:calc(-1*var(--gut))}
+.node-row:has(>.props-area)>.node-content{flex:1 1 auto;max-width:calc(100% - var(--slack))}
+.node-row>.props-area{order:1;flex:0 1 auto;align-self:center;padding:1px 0 1px var(--nc-pad);max-width:100%}
 /* pill family hues: one custom property per artifact family, mixed at whisper level so
    each widget kind is identifiable without turning the line into candy */
 .dice-roll{--pill:var(--pill-dice)}.mk-roll{--pill:var(--pill-markov)}
@@ -2943,7 +2946,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
      (#439). A native checkbox renders no pseudo-elements, so the .md-task-pad sibling is
      the overlay: it lifts the HIT area to ~40px over the checkbox zone while the visible
      box stays 24px. It sits above the input (positioned sibling); both routes toggle. */
-  .node-row{--gut:44px}.nt-ol>.node-row{--gut:72px}
+  .node-row{--gut:46px}.nt-ol>.node-row{--gut:74px}
   .note-mark{width:8px}   /* the touch dot's width, or the second row starts left of the first */
   .ghost-row{margin-left:12px;padding-left:16px}   /* and New point starts where text does */
   .md-task{position:relative}
@@ -42276,7 +42279,7 @@ function buildCorkToggle(vp, searching) {
       pushUndo();
       vp.cards = want || undefined;   // absent when off, so an untouched document serialises clean
       markDirty(); render();
-      document.querySelector('.zoom-view-toggle .on')?.focus();
+      (document.querySelector('.zoom-view-toggle .on') || document.querySelector('.zoom-title'))?.focus();   // back to Outline with one child, the switch is gone
       announce(want ? 'Cards' : 'Outline');
     });
     wrap.appendChild(b);
@@ -46829,7 +46832,7 @@ const GUIDE = [
     ] },
   { id:'backlinks', cat:'links',
     title:'Backlinks',
-    body:"See the full web of what connects to an idea: not just what you linked from this point, but everything across your documents that links to it. Useful in a personal wiki or research documents when you want to know what else depends on or references this concept.\n\nZoom into a point and its Linked from list sits under its children, at the foot of the page. It is always there, and says so plainly when nothing links to the point yet. On the plain outline the same list rises from the bottom of the screen instead, following whichever point you are working in, and only when something links to it.\n\nEach row shows a line of context from the source under its title, so you can see what it says about this point without visiting. Both lists also surface mentions of the title that aren't linked yet, so you can connect them with one click. In a connected folder they list unlinked mentions in your other documents too, so you can spot where a topic is talked about but not yet linked; click one to open that document.\n\nFrom the keyboard, press F6 to step from the point into the list, then Enter on a row to open it. Tab means indent everywhere in the outline, so F6 is the key that crosses into a panel: it walks the open panels in turn (Footnotes, Linked from, Variables) and one more press takes you back to the point, with the caret where you left it. Escape from the list does the same. It works the same way on the zoomed page, where the list sits under the children.",
+    body:"See the full web of what connects to an idea: not just what you linked from this point, but everything across your documents that links to it. Useful in a personal wiki or research documents when you want to know what else depends on or references this concept.\n\nZoom into a point and its Linked from list sits under its children, at the foot of the page, once something links to the point or names it without a link. On the plain outline the same list rises from the bottom of the screen instead, following whichever point you are working in, and only when something links to it.\n\nEach row shows a line of context from the source under its title, so you can see what it says about this point without visiting. Both lists also surface mentions of the title that aren't linked yet, so you can connect them with one click. In a connected folder they list unlinked mentions in your other documents too, so you can spot where a topic is talked about but not yet linked; click one to open that document.\n\nFrom the keyboard, press F6 to step from the point into the list, then Enter on a row to open it. Tab means indent everywhere in the outline, so F6 is the key that crosses into a panel: it walks the open panels in turn (Footnotes, Linked from, Variables) and one more press takes you back to the point, with the caret where you left it. Escape from the list does the same. It works the same way on the zoomed page, where the list sits under the children.",
     related:['point-links','link-graph','cross-doc-links','aliases'],
     examples:[
       { syn:'Linked from', ctl:'Linked from',          desc:'points that link here (this document + the folder)' },

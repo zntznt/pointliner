@@ -1439,12 +1439,15 @@ body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
    permanent truth-teller after a calendar switch, not a one-time dialog warning) */
 .prop-chip.prop-date-bad{background:color-mix(in srgb,var(--warn) 16%,transparent)}
 .prop-chip.prop-date-bad .prop-val{color:var(--warn)}
-/* A point's properties end its own line, so a list of amounts reads down one edge. They drop under the
-   text only when both cannot fit. --gut is the marker column: the text may not wrap below its bullet. */
-.node-row{--gut:26px}.nt-ol>.node-row{--gut:54px}
-.node-row:has(>.props-area){flex-wrap:wrap}
-.node-row:has(>.props-area)>.node-content{flex:1 1 auto;max-width:calc(100% - var(--gut))}
-.node-row>.props-area{flex:0 1 auto;align-self:center;justify-content:flex-end;margin-left:auto;padding:1px 0 1px 12px;max-width:calc(100% - var(--gut))}
+/* A point's properties end its own line, so a list of amounts reads down one edge; the growing text pushes
+   them there. When both cannot fit they drop under the text they belong to: the row is indented by its
+   marker column (--gut) and the markers hang back into it, so a dropped line starts where the text does.
+   --slack keeps full-width text beside its bullet when a marker is wider than that, as at 100. */
+.node-row{--gut:26px;--slack:2px}.nt-ol>.node-row{--gut:54px;--slack:16px}
+.node-row:has(>.props-area){flex-wrap:wrap;padding-left:var(--gut)}
+.node-row:has(>.props-area)>.collapse-btn{margin-left:calc(-1*var(--gut))}
+.node-row:has(>.props-area)>.node-content{flex:1 1 auto;max-width:calc(100% - var(--slack))}
+.node-row>.props-area{order:1;flex:0 1 auto;align-self:center;padding:1px 0 1px var(--nc-pad);max-width:100%}
 /* pill family hues: one custom property per artifact family, mixed at whisper level so
    each widget kind is identifiable without turning the line into candy */
 .dice-roll{--pill:var(--pill-dice)}.mk-roll{--pill:var(--pill-markov)}
@@ -2772,7 +2775,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
      (#439). A native checkbox renders no pseudo-elements, so the .md-task-pad sibling is
      the overlay: it lifts the HIT area to ~40px over the checkbox zone while the visible
      box stays 24px. It sits above the input (positioned sibling); both routes toggle. */
-  .node-row{--gut:44px}.nt-ol>.node-row{--gut:72px}
+  .node-row{--gut:46px}.nt-ol>.node-row{--gut:74px}
   .note-mark{width:8px}   /* the touch dot's width, or the second row starts left of the first */
   .ghost-row{margin-left:12px;padding-left:16px}   /* and New point starts where text does */
   .md-task{position:relative}

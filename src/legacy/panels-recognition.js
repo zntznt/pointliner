@@ -1500,7 +1500,7 @@ function buildCorkToggle(vp, searching) {
       pushUndo();
       vp.cards = want || undefined;   // absent when off, so an untouched document serialises clean
       markDirty(); render();
-      document.querySelector('.zoom-view-toggle .on')?.focus();
+      (document.querySelector('.zoom-view-toggle .on') || document.querySelector('.zoom-title'))?.focus();   // back to Outline with one child, the switch is gone
       announce(want ? 'Cards' : 'Outline');
     });
     wrap.appendChild(b);
