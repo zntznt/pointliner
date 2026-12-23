@@ -462,7 +462,7 @@ function openPropsDialog(nodeId, targets = null, focusKey = null) {
   ioCard.appendChild(tip);
 
   const errDiv = document.createElement('div');
-  errDiv.style.cssText = 'display:none;color:var(--bad);font-size:11px;padding:0 16px 8px';
+  errDiv.style.cssText = 'display:none;color:var(--bad);font-size:11px;padding-bottom:8px';
   nameFieldPreview(errDiv, 'Properties');   // a named region, not loose text (#1506)
   ioCard.appendChild(errDiv);
 
@@ -590,23 +590,18 @@ function openCalendarAuditConfirm(next, audit, onConfirm) {
   // the house destructive-confirm recipes (openConfirmDialog): the warn/bad-tinted ⚠ icon,
   // the 13px msg body (a warning is CONTENT, never the 11px .io-hint helper voice), and a
   // DANGER proceed button — proceeding despite the warning is the "Keep my version" class.
-  const head = document.createElement('div'); head.className = 'io-head';
-  const ic = document.createElement('div'); ic.className = 'cmd-icon';
-  ic.style.cssText = 'background:color-mix(in srgb,var(--bad) 14%,transparent);color:var(--bad)';
-  setIcon(ic, { fa: 'fa-solid fa-triangle-exclamation', fb: '⚠' });
-  const ttl = document.createElement('div'); ttl.className = 'io-title'; ttl.textContent = 'Check your dates';
-  head.append(ic, ttl); ioCard.appendChild(head);
+  ioCard.appendChild(dialogHead({ icon: { fa: 'fa-solid fa-triangle-exclamation', fb: '⚠' }, title: 'Check your dates', tone: 'bad' }));
 
   const parts = [];
   if (audit.changed.length) parts.push(audit.changed.length + ' dated point' + (audit.changed.length === 1 ? '' : 's') + ' will read as a different day');
   if (audit.broken.length) parts.push(audit.broken.length + ' will be unreadable (kept as text, off the agenda until re-dated)');
   const p = document.createElement('p');
-  p.style.cssText = 'font-size:13px;color:var(--muted);margin:-2px 0 10px;line-height:1.55';
+  p.className = 'io-lede';
   p.textContent = (next ? 'Under "' + (next.name || 'Calendar') + '": ' : 'Back on the regular calendar: ') + parts.join('; ') + '. Your points and their text are untouched, and undo reverses this.';
   ioCard.appendChild(p);
   const worst = [...audit.broken, ...audit.changed];
   const list = document.createElement('p');
-  list.style.cssText = 'font-size:13px;color:var(--muted);margin:0 0 16px;line-height:1.55;white-space:pre-line';
+  list.className = 'io-lede'; list.style.whiteSpace = 'pre-line';
   const cap = 5;
   list.textContent = worst.slice(0, cap).map(w => '• ' + (w.title || '(untitled)').slice(0, 60) + ' (' + w.key + ': ' + w.val + ')').join('\n');
   if (worst.length > cap) list.textContent += '\n+' + (worst.length - cap) + ' more';
@@ -985,7 +980,7 @@ function openDueDateDialog(nodeId, targets = null, focusKey = 'due') {
     seeds: { start: String(startInit || ''), due: String(dueInit || ''), repeat: String(repeatInit || '') },
   });
 
-  const wrap = document.createElement('div'); wrap.style.cssText = 'padding:6px 16px 12px;display:flex;flex-direction:column;gap:12px';
+  const wrap = document.createElement('div'); wrap.style.cssText = 'display:flex;flex-direction:column;gap:12px';
 
   // One labelled date field with a live preview. Returns { inp, valid() }.
   function dateField(labelText, initVal, ariaLabel, onDayPick) {
@@ -1283,18 +1278,13 @@ function openTemplatePicker(nodeId) {
   const list = mergedTemplates();   // #583: pack templates + doc templates (doc wins on a name tie)
   ioCard.innerHTML = '';
 
-  const head = document.createElement('div'); head.className = 'io-head';
-  const ic = document.createElement('div'); ic.className = 'cmd-icon accent';
-  setIcon(ic, TEMPLATE_ICON);
-  const ttl = document.createElement('div'); ttl.className = 'io-title';
-  ttl.textContent = 'Stamp a template';
   // #1144: the GUIDE entry id is 'templates', not 'template'. openGuide matches on the entry id
   // alone (no covers fallback), so a near-miss silently opened the first entry, Shortcuts.
-  head.append(ic, ttl); dialogHelp(head, 'templates'); ioCard.appendChild(head);
+  ioCard.appendChild(dialogHead({ icon: TEMPLATE_ICON, title: 'Stamp a template', guideId: 'templates' }));
 
   if (!list.length) {
     const empty = document.createElement('p');
-    empty.style.cssText = 'font-size:13px;color:var(--muted);margin:-2px 0 14px;line-height:1.55';
+    empty.className = 'io-lede';
     empty.textContent = 'No templates yet. Save a point as a template from its bullet menu, then stamp copies here.';
     ioCard.appendChild(empty);
   } else {
@@ -1367,7 +1357,7 @@ const _packDrafts = {};
 // so no dismissal path can quietly skip the draft.
 let _packReadFields = null;
 // Which slot a pack's draft lives in. A SAVED pack keys by its own id. An uncommitted new pack
-// keys by a constant, because "+ New pack" mints a fresh id on every click: keying by that id would
+// keys by a constant, because "New pack" mints a fresh id on every click: keying by that id would
 // file the draft under an identifier that never comes back, so the store would faithfully keep
 // every draft and restore none of them.
 const PACK_NEW_DRAFT_KEY = '(new)';
@@ -1392,11 +1382,7 @@ function packUnderEdit() {
 
 function openDataPackManager() {
   ioCard.innerHTML = '';
-  const head = document.createElement('div'); head.className = 'io-head';
-  const ic = document.createElement('div'); ic.className = 'cmd-icon accent'; setIcon(ic, PACK_ICON);
-  const ttl = document.createElement('div'); ttl.className = 'io-title';
-  ttl.textContent = _packEditId ? 'Edit pack' : 'Reusable packs';
-  head.append(ic, ttl); dialogHelp(head, 'datapacks'); ioCard.appendChild(head);
+  ioCard.appendChild(dialogHead({ icon: PACK_ICON, title: _packEditId ? 'Edit pack' : 'Reusable packs', guideId: 'datapacks' }));
 
   if (_packEditId) buildPackEditView(); else buildPackListView();
 
@@ -1414,7 +1400,7 @@ function buildPackListView() {
   const list = root.plugins || [];
   if (!list.length) {
     const empty = document.createElement('p');
-    empty.style.cssText = 'font-size:13px;color:var(--muted);margin:-2px 0 14px;line-height:1.55';
+    empty.className = 'io-lede';
     empty.textContent = 'No packs yet. A pack bundles your text generators and variables to reuse across the document. Create one, or import a pack file.';
     ioCard.appendChild(empty);
   } else {
@@ -1468,7 +1454,7 @@ function buildPackListView() {
   }
 
   const foot = document.createElement('div'); foot.className = 'io-foot';
-  const newBtn = document.createElement('button'); newBtn.className = 'io-btn'; newBtn.textContent = '+ New pack';
+  const newBtn = document.createElement('button'); newBtn.className = 'io-btn primary'; newBtn.textContent = 'New pack';
   newBtn.addEventListener('click', () => {
     // BUG-1: the fresh pack is a DRAFT held in memory, not persisted — Save appends it, Back drops it.
     _packDraft = newPluginPack('New pack');
@@ -1479,9 +1465,9 @@ function buildPackListView() {
   const expBtn = document.createElement('button'); expBtn.className = 'io-btn'; expBtn.textContent = 'Export…';
   expBtn.disabled = !(root.plugins || []).length;
   expBtn.addEventListener('click', exportDataPacks);
-  const closeBtn = document.createElement('button'); closeBtn.className = 'io-btn primary'; closeBtn.textContent = 'Close';
+  const closeBtn = document.createElement('button'); closeBtn.className = 'io-btn'; closeBtn.textContent = 'Close';
   closeBtn.addEventListener('click', () => { _packEditId = null; closeIo(); });
-  foot.append(newBtn, impBtn, expBtn, closeBtn); ioCard.appendChild(foot);
+  foot.append(closeBtn, impBtn, expBtn, newBtn); ioCard.appendChild(foot);
   // UX-1: after an in-place re-render, keep focus on the row the user was acting on (_packFocusId),
   // not always the first toggle. Falls back to the first toggle, else New.
   requestAnimationFrame(() => {
@@ -1898,14 +1884,10 @@ async function openWorkspaceSwitcher() {
   catch (e) { flashError('Could not read the folder: ' + (e.message || e)); return; }
 
   ioCard.innerHTML = '';
-  const head = document.createElement('div'); head.className = 'io-head';
-  const ic = document.createElement('div'); ic.className = 'cmd-icon accent';
-  setIcon(ic, { fa: 'fa-solid fa-folder-open', fb: '▣' });
-  const ttl = document.createElement('div'); ttl.className = 'io-title'; ttl.textContent = 'Documents';
-  head.append(ic, ttl); ioCard.appendChild(head);
+  ioCard.appendChild(dialogHead({ icon: { fa: 'fa-solid fa-folder-open', fb: '▣' }, title: 'Documents' }));
 
   const sub = document.createElement('p');
-  sub.style.cssText = 'font-size:12px;color:var(--muted);margin:-2px 0 12px;line-height:1.5';
+  sub.className = 'io-lede';
   sub.textContent = 'Folder: ' + (workspaceDir.name || 'folder');
   ioCard.appendChild(sub);
 
@@ -1941,7 +1923,7 @@ async function openWorkspaceSwitcher() {
     ioCard.appendChild(tlist);
   } else {
     const empty = document.createElement('p');
-    empty.style.cssText = 'font-size:13px;color:var(--muted);margin:-2px 0 14px;line-height:1.55';
+    empty.className = 'io-lede';
     empty.textContent = 'No documents in this folder yet. Create one below.';
     ioCard.appendChild(empty);
   }
@@ -1952,7 +1934,7 @@ async function openWorkspaceSwitcher() {
   newBtn.addEventListener('click', async () => { closeIo(); await newWorkspaceDoc(); });
   const closeBtn = document.createElement('button'); closeBtn.className = 'io-btn'; closeBtn.textContent = 'Close';
   closeBtn.addEventListener('click', closeIo);
-  foot.append(newBtn, closeBtn); ioCard.appendChild(foot);
+  foot.append(closeBtn, newBtn); ioCard.appendChild(foot);
   ioCancel = closeIo;
 
   if (!ioBack.classList.contains('on')) ioReturnFocus = dialogReturnTarget(); // in-place re-render keeps the original return target (UXP-81)
@@ -1995,14 +1977,10 @@ function showBrokenLinksReport() {
   const rows = collectBrokenLinks(collectLinks(), titleOf, workspaceIndex, root.docId);
 
   ioCard.innerHTML = '';
-  const head = document.createElement('div'); head.className = 'io-head';
-  const ic = document.createElement('div'); ic.className = 'cmd-icon accent';
-  setIcon(ic, { fa: 'fa-solid fa-triangle-exclamation', fb: '⚠' });
-  const ttl = document.createElement('div'); ttl.className = 'io-title'; ttl.textContent = 'Broken links';
-  head.append(ic, ttl); dialogHelp(head, 'broken-links'); ioCard.appendChild(head);
+  ioCard.appendChild(dialogHead({ icon: { fa: 'fa-solid fa-triangle-exclamation', fb: '⚠' }, title: 'Broken links', guideId: 'broken-links' }));
 
   const sub = document.createElement('p');
-  sub.style.cssText = 'font-size:12px;color:var(--muted);margin:-2px 0 12px;line-height:1.5';
+  sub.className = 'io-lede';
   sub.textContent = rows.length
     ? `${rows.length} link${rows.length === 1 ? '' : 's'} point at a missing target. Click one to jump to the point that holds it.`
     : (workspaceIndex ? 'No broken links in this document or across the folder.' : 'No broken links in this document.');
@@ -2014,7 +1992,7 @@ function showBrokenLinksReport() {
   const unmarkedMsg = unmarkedFilesNote(workspaceIndex ? workspaceIndex.unmarked : 0);
   if (unmarkedMsg) {
     const um = document.createElement('p');
-    um.style.cssText = 'font-size:12px;color:var(--muted);margin:-4px 0 12px;line-height:1.5';
+    um.className = 'io-lede';
     um.textContent = unmarkedMsg;
     ioCard.appendChild(um);
   }
@@ -2091,7 +2069,7 @@ function showFootnotesReport() {
   });
 
   const sub = document.createElement('p');
-  sub.style.cssText = 'font-size:12px;color:var(--muted);margin:-2px 0 12px;line-height:1.5';
+  sub.className = 'io-lede';
   sub.textContent = rows.length
     ? `${rows.length} footnote${rows.length === 1 ? '' : 's'} in this document${orphans ? `, ${orphans} unreferenced` : ''}. Copy a link to cite one again; delete an unreferenced one.`
     : 'No footnotes yet. Select some text in a point and choose Footnote to add one.';
@@ -2161,7 +2139,7 @@ function openCitePicker(nodeId, offset) {
     guideId: 'footnotes',
   });
   const sub = document.createElement('p');
-  sub.style.cssText = 'font-size:12px;color:var(--muted);margin:-2px 0 12px;line-height:1.5';
+  sub.className = 'io-lede';
   sub.textContent = 'Pick a footnote to cite here. The same source can be cited more than once.';
   _shell.body.appendChild(sub);
 

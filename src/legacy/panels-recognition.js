@@ -3494,7 +3494,7 @@ function renderGraph(panel) {
     : `${model.nodes.length} points, ${realLinkCount} links` + (unlinkedInfo && unlinkedInfo.total
       ? `, ${unlinkedInfo.capped ? `${unlinkedInfo.edges.length} of ${unlinkedInfo.total}` : unlinkedInfo.total} unlinked references`
       : '');
-  const close = document.createElement('button'); close.type = 'button'; close.className = 'graph-close';
+  const close = document.createElement('button'); close.type = 'button'; close.className = 'graph-close close-btn';
   close.setAttribute('aria-label', 'Close link graph'); setIcon(close, { fa: 'fa-solid fa-xmark', fb: '×' });
   close.addEventListener('click', closeGraph);
   head.append(cnt, close);
@@ -3750,7 +3750,7 @@ function renderTimeline(panel) {
   const ttl = document.createElement('div'); ttl.className = 'graph-title'; ttl.textContent = 'Timeline';
   const cnt = document.createElement('div'); cnt.className = 'graph-count';
   cnt.textContent = total ? `${total} dated point${total === 1 ? '' : 's'}` : '';
-  const close = document.createElement('button'); close.type = 'button'; close.className = 'graph-close';
+  const close = document.createElement('button'); close.type = 'button'; close.className = 'graph-close close-btn';
   close.setAttribute('aria-label', 'Close timeline'); setIcon(close, { fa: 'fa-solid fa-xmark', fb: '×' });
   close.addEventListener('click', closeTimeline);
   head.append(ttl, cnt, close);

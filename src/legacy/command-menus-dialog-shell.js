@@ -1392,8 +1392,7 @@ const MARKOV_CHIPS = [
 function dialogHelp(head, guideId) {
   if (!guideId) return;
   const b = document.createElement('button');
-  b.type = 'button'; b.className = 'io-help';
-  b.style.marginLeft = 'auto';
+  b.type = 'button'; b.className = 'io-help close-btn';
   b.setAttribute('aria-label', 'Open the guide for this'); b.title = 'Open the guide for this';
   b.textContent = '?';   // matches the app's existing #sc-toggle help affordance; subset-safe
   const go = () => {
@@ -1407,6 +1406,22 @@ function dialogHelp(head, guideId) {
   b.addEventListener('click', go);
   b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
   head.appendChild(b);
+}
+
+// The one dialog header. Its close button runs ioCancel, the same exit Escape and the backdrop take.
+function dialogHead({ icon, title, guideId, tone = '', nested = false }) {
+  const head = document.createElement('div'); head.className = 'io-head';
+  if (icon) { const ic = document.createElement('span'); ic.className = 'io-glyph ' + tone; setIcon(ic, icon); head.appendChild(ic); }
+  const ttl = document.createElement('div'); ttl.className = 'io-title'; ttl.textContent = title || '';
+  head.appendChild(ttl);
+  dialogHelp(head, guideId);
+  if (!nested) {
+    const x = document.createElement('button'); x.type = 'button'; x.className = 'io-close close-btn';
+    setIcon(x, { fa: 'fa-solid fa-xmark', fb: '✕' }); x.title = 'Close (Esc)'; x.setAttribute('aria-label', 'Close');
+    x.addEventListener('click', () => (ioCancel || closeIo)());
+    head.appendChild(x);
+  }
+  return head;
 }
 
 // ── container-agnostic dialog root ──────────────────────────────────────────
@@ -1522,12 +1537,7 @@ function openDialogShell(opts) {
   const fresh = !ioBack.classList.contains('on');
   root.innerHTML = '';
 
-  const head = document.createElement('div'); head.className = 'io-head';
-  if (opts.icon) { const ic = document.createElement('div'); ic.className = 'cmd-icon accent'; setIcon(ic, opts.icon); head.appendChild(ic); }
-  const ttl = document.createElement('div'); ttl.className = 'io-title'; ttl.textContent = opts.title || '';
-  head.appendChild(ttl);
-  if (opts.guideId) dialogHelp(head, opts.guideId);
-  root.appendChild(head);
+  root.appendChild(dialogHead(opts));
 
   // No body wrapper: the caller appends straight to `root`, and mounts the footer once its content
   // is in. That keeps the rendered DOM byte-identical to the hand-rolled shells this replaces
@@ -1591,7 +1601,7 @@ function openDialogShell(opts) {
     requestAnimationFrame(() => {
       if (!root.isConnected || !root.offsetParent) return;   // closed again before the frame
       if (root.contains(document.activeElement)) return;     // the caller chose its own field
-      const first = root.querySelector(FOCUSABLE_SEL);
+      const first = [...root.querySelectorAll(FOCUSABLE_SEL)].find(e => !e.closest('.io-head'));
       if (first) { first.focus(); return; }
       root.setAttribute('tabindex', '-1');                   // read-only report: the card itself
       root.focus();
@@ -1841,6 +1851,7 @@ function closeIo() {
   ioCard.removeAttribute('aria-label');
   ioCard.removeAttribute('aria-labelledby');   // UXP-181: prevent leak across dialogs
   _welcomeOpen = false;   // #1192: whatever closed it, the Welcome chooser is no longer on the card
+  setTimeout(replayTip, 300);
   setTimeout(maybeShowTouchHint, 900);   // #1880: a touch tip deferred by this dialog lands now, over the outline
   const ret = ioReturnFocus; ioReturnFocus = null;
   if (!ret) return;
@@ -1967,15 +1978,10 @@ function openConfirmDialog({ title = 'Are you sure?', message, confirmLabel = 'O
   return new Promise(resolve => {
     ioCard.innerHTML = '';
 
-    const head = document.createElement('div'); head.className = 'io-head';
-    const ic = document.createElement('div'); ic.className = 'cmd-icon';
-    ic.style.cssText = 'background:color-mix(in srgb,var(--bad) 14%,transparent);color:var(--bad)';
-    setIcon(ic, { fa:'fa-solid fa-triangle-exclamation', fb:'⚠' });
-    const ttl = document.createElement('div'); ttl.className = 'io-title'; ttl.textContent = title;
-    head.append(ic, ttl); ioCard.appendChild(head);
+    ioCard.appendChild(dialogHead({ icon: { fa:'fa-solid fa-triangle-exclamation', fb:'⚠' }, title, tone: 'bad' }));
 
     const msg = document.createElement('p');
-    msg.style.cssText = 'font-size:13px;color:var(--muted);margin:-2px 0 16px;line-height:1.55';
+    msg.className = 'io-lede';
     msg.textContent = message;
     ioCard.appendChild(msg);
 

@@ -2116,7 +2116,7 @@ function openDistributionPanel(node, kind, key) {
   resample();
   const shell = openDialogShell({ icon: DIST_PANEL_ICON, title: 'Distribution', ariaLabel: 'Distribution of ' + info.label });
   const sub = document.createElement('p');
-  sub.style.cssText = 'font-size:12px;color:var(--muted);margin:-2px 0 12px;overflow-wrap:anywhere';
+  sub.className = 'io-lede';
   sub.textContent = `${info.label} · ${N.toLocaleString()} trials`;
   ioCard.appendChild(sub);
   const area = document.createElement('div'); area.setAttribute('aria-live', 'off'); ioCard.appendChild(area);
@@ -2147,8 +2147,8 @@ function openDistributionPanel(node, kind, key) {
       }
       const cf = document.createElement('div'); cf.style.cssText = 'margin-top:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px';
       const lbl = document.createElement('label'); lbl.textContent = 'Chance vs threshold'; lbl.setAttribute('for', 'dist-chance');
-      const inp = document.createElement('input'); inp.type = 'number'; inp.id = 'dist-chance'; inp.value = String(Math.round(r.p50));
-      inp.style.cssText = 'width:64px'; inp.spellcheck = false;
+      const inp = document.createElement('input'); inp.type = 'number'; inp.id = 'dist-chance'; inp.className = 'props-input'; inp.value = String(Math.round(r.p50));
+      inp.style.width = '80px'; inp.spellcheck = false;
       const outEl = document.createElement('span'); outEl.style.cssText = 'font-weight:600;color:var(--acc);font-variant-numeric:tabular-nums';
       const upd = () => { const t = Number(inp.value); const ge = distChanceAtLeast(outcomes, t), le = distChanceAtMost(outcomes, t);
         outEl.textContent = (ge == null) ? '' : `at least ${inp.value}: ${ge.toFixed(1)}%   ·   at most ${inp.value}: ${le.toFixed(1)}%`; };
@@ -2189,7 +2189,7 @@ function openPillAudit(node, key) {
 
   const scopeWord = a.depth === Infinity ? 'the whole subtree' : a.depth === 1 ? 'the rows directly below' : `${a.depth} levels down`;
   const sub = document.createElement('p');
-  sub.style.cssText = 'font-size:12px;color:var(--muted);margin:0 0 10px';
+  sub.className = 'io-lede';
   sub.textContent = a.fn === 'count'
     ? `Counting the points in ${scopeWord} that carry a numeric ${a.prop}.`
     : `${a.fn} over the ${a.prop} of ${scopeWord}.`;

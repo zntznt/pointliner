@@ -841,7 +841,11 @@ function flashBottom() {
   const safe = 'env(safe-area-inset-bottom)';
   return stack ? `calc(${stack + 20}px + ${safe})` : `calc(20px + ${safe})`;
 }
+var _pendingTip = '';   // var: a boot-time hint can run before this line
+function replayTip() { const t = _pendingTip; _pendingTip = ''; if (t) flashHint(t); }
 function flashHint(msg, _replay) {
+  const tip = String(msg).startsWith('Tip: ');
+  if (tip && ioBack.classList.contains('on')) { _pendingTip = msg; return; }   // advice waits for the dialog to close
   if (!toastGate('hint', Date.now(), _errorHoldUntil).paint) {
     // An error owns the element (#391): don't repaint it mid-dwell. The hint reaches
     // assistive tech now; the LAST deferred hint replays visually after the dwell.
@@ -857,7 +861,7 @@ function flashHint(msg, _replay) {
   }
   // Re-apply neutral styling every call so a prior flashError (which reddened the shared
   // element) doesn't leave later hints red.
-  el.style.cssText = `position:fixed;bottom:${flashBottom()};left:50%;transform:translateX(-50%);z-index:800;`
+  el.style.cssText = `position:fixed;bottom:${flashBottom()};left:50%;transform:translateX(-50%);z-index:${tip ? 799 : 800};`
     // #654: without width:max-content a centered fixed toast sized to ~50vw and wrapped a long hint
     // into a skinny column; size to content, clamped to the viewport so it never runs off-screen.
     + 'width:max-content;max-width:calc(100vw - 32px);'

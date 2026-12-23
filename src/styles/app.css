@@ -17,7 +17,7 @@ button,[contenteditable],input{touch-action:manipulation}
   --r-xs:3px;--r-sm:6px;--r-md:8px;--r-lg:12px;--r-badge:4px;
   /* The scales (guidance/visual-spec.md). Chrome text takes --fs-*, document text --em-*; em sizes never
      nest. State changes use fast, things that travel use move, results use pop. Not theme-varying. */
-  --fs-label:10px;--fs-xs:11px;--fs-sm:12px;--fs-md:13px;--fs-lg:14px;
+  --fs-label:10px;--fs-xs:11px;--fs-sm:12px;--fs-md:13px;--fs-lg:14px;--fs-xl:16px;--fs-title:20px;
   --em-xs:.72em;--em-sm:.84em;--em-md:.92em;
   --dur-fast:.12s;--dur-move:.18s;--dur-pop:.28s;
   --sh-1:0 1px 2px rgba(45,35,25,.08),0 6px 18px rgba(45,35,25,.10);
@@ -189,8 +189,8 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 .fm-cat{display:flex;flex-direction:column;scroll-margin-top:8px}   /* all sections stacked; scroll-margin lands the heading in view */
 .fm-cat[hidden]{display:none}                  /* search hides a category with no matches (class+attr > class) */
 /* section eyebrow: a category label + a divider from the section above (the guide-nav-group recipe) */
-.fm-cat-head{font-size:var(--fs-label);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:10px 10px 5px;border-top:1px solid var(--bdr)}
-.fm-cat:first-child .fm-cat-head{border-top:none;padding-top:6px}
+.fm-cat-head{font-size:var(--fs-label);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:16px 10px 4px}
+.fm-cat:first-child .fm-cat-head{padding-top:6px}
 .cmd-item.fm-search-hidden{display:none}      /* a row filtered out by the menu search (2 classes > .cmd-item) */
 #accent-row.fm-search-hidden{display:none}    /* the color swatches have no searchable text: hidden while searching */
 /* header */
@@ -199,7 +199,7 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 .fm-head{display:flex;align-items:center;gap:10px;padding:2px 2px 11px;border-bottom:1px solid var(--bdr);margin-bottom:8px}
 .fm-head .cmd-icon{background:var(--acc);color:var(--acc-fg)}
 .fm-head-info{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
-.fm-title{font-size:13.5px;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg);cursor:text;border-radius:var(--r-sm);padding:0 3px;margin:0 -3px}/* UXP-156: row-level surface → the radius ladder, off the bare 4px (DL §4) */
+.fm-title{font-size:var(--fs-lg);font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg);cursor:text;border-radius:var(--r-sm);padding:0 3px;margin:0 -3px}/* UXP-156: row-level surface → the radius ladder, off the bare 4px (DL §4) */
 .fm-title:hover{background:var(--hbg);outline:1px solid var(--bdr);outline-offset:0}
 .fm-title:focus-visible{background:var(--hbg);outline:2px solid var(--acc);outline-offset:-2px}/* #399: keyboard focus gets the standard ring, not the hover hairline (inset, matching the file-menu rows) */
 .fm-title.editing{overflow:visible;text-overflow:clip;background:var(--bg);outline:2px solid var(--acc);cursor:text}
@@ -220,7 +220,8 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 #file-menu .cmd-item.is-disabled:hover{background:transparent}
 #file-menu .cmd-item.is-disabled:hover .cmd-icon{color:inherit}
 #file-menu .cmd-sep{margin:5px 8px}
-.cmd-key,#search-key,.guide-sc kbd{margin-left:auto;align-self:center;font-size:var(--fs-xs);color:var(--fg);font-family:var(--mono);background:var(--hbg);border:1px solid var(--bdr);border-bottom-width:2px;border-radius:4px;padding:1px 5px;white-space:nowrap;flex-shrink:0;line-height:1.5}
+.cmd-key,#search-key{margin-left:auto}
+.cmd-key,#search-key,.guide-sc kbd{align-self:center;font-size:var(--fs-xs);color:var(--fg);font-family:var(--mono);background:var(--hbg);border:1px solid var(--bdr);border-bottom-width:2px;border-radius:4px;padding:1px 5px;white-space:nowrap;flex-shrink:0;line-height:1.5}
 /* settings CARDS (verbosity, toolbar-feature chooser): a bordered group of choice rows that
    set state IN PLACE — clicking one never closes the menu (unlike the navigating rows). */
 .fm-scard{border:1px solid var(--bdr);border-radius:var(--r-md);padding:4px;margin:6px 0}
@@ -886,7 +887,7 @@ body.mt-resizing,body.mt-resizing *{user-select:none}
    (quick 640, edit 650): parked in the bar's strip, elementFromPoint returned the BAR, so a
    visible menu row could not be tapped. They are the only two popups that were below the
    bars; every other menu here is already 700 and was never stealable (UXP-236). */
-#mt-colpanel{position:fixed;display:none;z-index:660;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);padding:4px;min-width:168px;max-height:72vh;overflow-y:auto;box-shadow:var(--sh-1);outline:none}
+#mt-colpanel{position:fixed;display:none;z-index:660;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);padding:5px;min-width:168px;max-height:72vh;overflow-y:auto;box-shadow:var(--sh-1);outline:none}
 #mt-colpanel.on{display:block}
 /* base header bar: a strip atop the base for whole-base controls. It now carries the BV-1 view
    switcher (Table/Board/Cards/Calendar) in .mt-base-views; other whole-base ops live on the base
@@ -912,9 +913,9 @@ body.mt-resizing,body.mt-resizing *{user-select:none}
 .mt-base-more i{font-size:.9em;color:var(--acc)}
 /* UXP-168: the duplicate .mt-base-views (gap:4px) that once lived here is gone — the single canonical
    rule is in the BV-1 switcher block above (gap:2px). */
-.mt-col-section{font-size:var(--fs-label);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:6px 10px 2px}
-.mt-col-section.mt-col-sep{border-top:1px solid var(--bdr);margin-top:4px;padding-top:6px}
-.mt-col-item{display:flex;align-items:center;justify-content:space-between;padding:6px 10px;border-radius:var(--r-sm);cursor:pointer;font-size:var(--fs-md);gap:12px;outline:none}
+.mt-col-section{font-size:var(--fs-label);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:8px 10px 4px}
+.mt-col-section.mt-col-sep{border-top:1px solid var(--bdr);margin-top:4px}
+.mt-col-item{display:flex;align-items:center;justify-content:space-between;min-height:32px;padding:4px 10px;border-radius:var(--r-md);cursor:pointer;font-size:var(--fs-md);font-weight:500;gap:12px;outline:none}
 .mt-col-item:hover,.mt-col-item:focus{background:color-mix(in srgb,var(--acc) 10%,transparent)}/* #396: the accent tint, not the disabled-look gray */
 .mt-col-item.on{font-weight:600}
 .mt-col-item.mt-col-danger{color:var(--bad)}/* #400: danger is --bad everywhere (DL §3 one-red); --del is de-emphasis, not danger */
@@ -936,7 +937,7 @@ body.mt-resizing,body.mt-resizing *{user-select:none}
 /* #1325: a not-yet-allowed remote image renders as this click-to-allow chip instead of an <img> (privacy). */
 .web-img-blocked{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border:1px dashed var(--bdr-ui);border-radius:var(--r-md);background:var(--bg);color:var(--muted);font-size:12.5px;cursor:pointer;max-width:100%;transition:border-color var(--dur-fast),color var(--dur-fast)}
 .web-img-blocked:hover,.web-img-blocked:focus-visible{border-color:var(--acc);color:var(--fg);outline:2px solid transparent}/* #1819: transparent, not none: forced colors paints it */
-.web-img-blocked:focus-visible{box-shadow:0 0 0 3px var(--ring)}
+.web-img-blocked:focus-visible{box-shadow:0 0 0 2px var(--ring)}
 .web-img-blocked i{font-size:.95em}
 /* #992 image width modes. The mode raises the CEILING; an inline width:N% (also from the title)
    sets the width WITHIN it.
@@ -1144,7 +1145,7 @@ body.mt-resizing,body.mt-resizing *{user-select:none}
 .var-pick-grid{display:flex;flex-wrap:wrap;gap:6px;max-height:110px;overflow-y:auto;padding:2px;scrollbar-width:thin;scrollbar-color:var(--bdr) transparent}
 .var-pick-card{display:flex;flex-direction:column;gap:1px;padding:6px 10px;border:1px solid var(--bdr);border-radius:var(--r-md);cursor:pointer;transition:border-color var(--dur-fast),background var(--dur-fast),box-shadow var(--dur-fast);user-select:none;min-width:64px}
 .var-pick-card:hover{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent)}
-.var-pick-card.selected{border-color:var(--acc);box-shadow:0 0 0 3px var(--ring);background:color-mix(in srgb,var(--acc) 10%,transparent)}
+.var-pick-card.selected{border-color:var(--acc);box-shadow:0 0 0 2px var(--ring);background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .var-pick-name{font-family:var(--mono);font-style:italic;color:var(--muted);font-size:.78em}
 .var-pick-val{font-weight:700;font-family:var(--mono);color:var(--acc);font-size:1em}
 /* footnotes */
@@ -1489,7 +1490,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .close-btn{border:none;background:none;cursor:pointer;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;line-height:1;border-radius:var(--r-sm);padding:0}
 .close-btn:hover{color:var(--fg);background:color-mix(in srgb,var(--fg) 6%,transparent)}
 .close-btn:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
-.cmd-item{display:flex;align-items:center;gap:9px;padding:6px 10px;border-radius:var(--r-md);cursor:pointer}
+.cmd-item{display:flex;align-items:center;gap:8px;min-height:32px;padding:4px 10px;border-radius:var(--r-md);cursor:pointer}
 .cmd-item:hover,.cmd-item.hi{background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .cmd-item:hover .cmd-icon,.cmd-item.hi .cmd-icon{color:var(--fg)}
 .cmd-item:hover .cmd-icon.accent,.cmd-item.hi .cmd-icon.accent{color:var(--acc-fg)}/* #395: ink on solid accent is ALWAYS --acc-fg (DL §3) — the hover rule above was overriding it to --fg (1.62:1 dark) */
@@ -1502,7 +1503,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .cmd-info{display:flex;flex-direction:column;gap:1px;min-width:0}
 .cmd-label{font-size:var(--fs-md);font-weight:500;line-height:1.2}
 .cmd-desc{font-size:var(--fs-sm);color:var(--muted)}
-.cmd-sep{height:1px;background:var(--bdr);margin:3px 6px}
+.cmd-sep{height:1px;background:var(--bdr);margin:4px 10px}
 
 /* selection toolbar */
 #sel-tb{position:fixed;display:none;z-index:600;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);padding:5px;gap:3px;align-items:center;box-shadow:var(--sh-1);transform:translateX(-50%)}
@@ -1522,23 +1523,23 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 #bpop.on{display:block}
 /* Section headings in the point menu: a plain uppercase label per category (same
    visual language as the File menu's .fm-group). Static, non-interactive. */
-.bpop-head{font-size:var(--fs-label);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:7px 10px 4px;user-select:none}
+.bpop-head{font-size:var(--fs-label);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:8px 10px 4px;user-select:none}
 /* the lean-hover "More actions" expander: a muted meta-row, set off by a hairline above */
 .bpop-more{color:var(--muted);border-top:1px solid var(--bdr);border-radius:0;margin-top:3px;padding-top:8px}
 .bpop-more .cmd-icon,.bpop-more .cmd-label{color:var(--muted)}
 .bpop-more:hover .cmd-label,.bpop-more.hi .cmd-label{color:var(--fg)}
 .bpop-types{display:flex;gap:3px;padding:4px 4px 7px;flex-wrap:wrap;border-bottom:1px solid var(--bdr);margin-bottom:3px}
-.bpop-type{width:26px;height:26px;border-radius:var(--r-sm);background:var(--bdr);display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:var(--fs-sm);font-weight:700;color:var(--fg);font-family:var(--mono);transition:background .1s,color .1s;flex-shrink:0}
+.bpop-type{width:28px;height:28px;border-radius:var(--r-md);background:none;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:var(--fs-sm);font-weight:700;color:var(--fg);font-family:var(--mono);transition:background .1s,color .1s;flex-shrink:0}
 .bpop-type:hover{background:color-mix(in srgb,var(--acc) 10%,transparent)}
-.bpop-type.cur{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--acc) 35%,transparent)}
+.bpop-type.cur{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc)}
 /* todo state/priority picker (reuses #bpop) */
 .tp-group{padding:4px 4px 6px}
 .tp-group+.tp-group{border-top:1px solid var(--bdr);margin-top:3px}
-.tp-label{font-size:var(--fs-label);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:0 0 4px 2px}
+.tp-label{font-size:var(--fs-label);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:0 0 4px 8px}
 .tp-chips{display:flex;gap:4px;flex-wrap:wrap}
-.tp-chip{padding:2px 9px;border-radius:var(--r-sm);background:var(--bdr);cursor:pointer;font-size:var(--fs-sm);font-weight:700;color:var(--fg);transition:background .1s,color .1s;user-select:none}
+.tp-chip{min-width:24px;padding:4px 8px;text-align:center;border-radius:var(--r-md);background:none;cursor:pointer;font-size:var(--fs-sm);font-weight:700;color:var(--fg);transition:background .1s,color .1s;user-select:none}
 .tp-chip:hover{background:color-mix(in srgb,var(--acc) 10%,transparent)}
-.tp-chip.cur{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--acc) 35%,transparent)}
+.tp-chip.cur{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc)}
 .tp-chip:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .tp-chip.tp-none{font-weight:400;color:var(--muted)}
 
@@ -1570,18 +1571,15 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .sf-desc{font-size:var(--fs-xs);color:var(--muted);line-height:1.4}
 .sf-ex{font-family:var(--mono);font-size:var(--fs-xs);color:var(--acc);background:var(--cbg);border-radius:var(--r-xs);padding:2px 6px;line-height:1.4;word-break:break-word}
 .sf-tip{font-size:var(--fs-xs);font-weight:600;letter-spacing:.02em;color:var(--muted);line-height:1.4;border-top:1px solid var(--bdr);padding-top:4px;margin-top:1px}
-.slash-section{font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;padding:6px 10px 2px;letter-spacing:.07em;border-bottom:1px solid var(--bdr);margin-bottom:2px}
+.slash-section{font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;padding:8px 10px 4px;letter-spacing:.07em}
 
 /* link graph overlay (#516): a near-full-viewport panel, same scrim token as the dialogs */
 #graph-back{position:fixed;inset:0;z-index:790;background:var(--scrim);display:none;align-items:center;justify-content:center}
 #graph-back.on{display:flex;animation:io-fade .14s ease}
 #graph-panel{position:relative;width:calc(100vw - 48px);height:calc(100dvh - 48px);max-width:1200px;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);box-shadow:var(--sh-2);display:flex;flex-direction:column;overflow:hidden;animation:menu-pop .16s cubic-bezier(.2,.8,.3,1)}
 .graph-head{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--bdr);flex-shrink:0}
-.graph-title{font-size:var(--fs-lg);font-weight:600}
 .graph-count{font-size:var(--fs-xs);font-weight:600;color:var(--muted);letter-spacing:.02em}
-.graph-close{margin-left:auto;flex-shrink:0;width:28px;height:28px;display:flex;align-items:center;justify-content:center;font-size:15px;color:var(--muted);background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-sm);cursor:pointer;transition:color var(--dur-fast),border-color var(--dur-fast)}
-.graph-close:hover{color:var(--fg);border-color:var(--acc)}
-.graph-close:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.graph-close{margin-left:auto;flex-shrink:0;width:28px;height:28px;font-size:var(--fs-lg)}
 .graph-canvas{flex:1;position:relative;overflow:hidden;min-height:0}
 .graph-canvas svg{display:block;width:100%;height:100%}
 /* #1150: an edge IS the information here, not decoration around it, so it takes --bdr-ui (the
@@ -1656,22 +1654,28 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 #io-back{position:fixed;inset:0;z-index:800;background:var(--scrim);display:none;align-items:flex-start;justify-content:center}
 #io-back.on{display:flex;animation:io-fade .14s ease}
 @keyframes io-fade{from{opacity:0}to{opacity:1}}
-#io-card{margin-top:16vh;width:400px;max-width:calc(100vw - 32px);max-height:82vh;overflow-y:auto;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);box-shadow:var(--sh-2);padding:16px 17px 14px;animation:menu-pop .16s cubic-bezier(.2,.8,.3,1);scrollbar-width:thin;scrollbar-color:var(--bdr) transparent}
+#io-card{--io-top:max(24px,10vh);margin-top:var(--io-top);width:440px;max-width:calc(100vw - 32px);max-height:calc(100dvh - 2*var(--io-top));overflow-y:auto;scroll-padding:96px 0 80px;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);box-shadow:var(--sh-2);padding:0 20px;animation:menu-pop .16s cubic-bezier(.2,.8,.3,1);scrollbar-width:thin;scrollbar-color:var(--bdr) transparent}
 /* #603: the file menu reuses the #io-back scrim while rendering in its own #file-menu element, so the
    shared dialog card sits empty behind it. An empty card must never render (no content, no chrome). */
 #io-card:empty{display:none}
-.io-head{display:flex;align-items:center;gap:10px;margin-bottom:14px}
-.io-head .cmd-icon{width:30px;height:30px;font-size:var(--fs-lg)}
-.io-title{font-size:14.5px;font-weight:600}
+.io-head{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+/* The head and foot stay put while the body scrolls, so the title and the commit are always in view. */
+#io-card>.io-head{position:sticky;top:0;z-index:2;margin:0 -20px;padding:16px 12px 12px 20px;background:var(--hbg)}
+.io-glyph{flex-shrink:0;width:20px;font-size:15px;text-align:center;color:var(--acc)}
+.io-glyph.warn{color:var(--warn)}
+.io-glyph.bad{color:var(--bad)}
+.io-title,.guide-title,.builder-title,.graph-title{font-family:var(--display-font);font-size:var(--fs-title);font-weight:680;font-variation-settings:'opsz' 22;letter-spacing:-.01em;word-spacing:.08em;line-height:1.2}
+.io-title{flex:1;min-width:0;overflow-wrap:anywhere}
+.builder-pane .io-title{font-size:var(--fs-xl)}
+.io-close{flex-shrink:0;width:28px;height:28px;font-size:var(--fs-lg)}
+.io-lede{font-size:var(--fs-md);color:var(--muted);margin:0 0 16px;line-height:1.55;overflow-wrap:anywhere}
 /* #466: the dialog header ? that deep-links to the Concept guide (matches #sc-toggle's idiom) */
-.io-help{width:24px;height:24px;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:var(--fs-md);font-weight:600;color:var(--muted);background:var(--hbg);border:1px solid var(--bdr);border-radius:50%;cursor:pointer;transition:color var(--dur-fast),border-color var(--dur-fast)}
-.io-help:hover{color:var(--fg);border-color:var(--acc)}
-.io-help:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.io-field{margin-bottom:11px}
-.io-field label{display:block;font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin-bottom:5px}/* UXP-154: the one eyebrow recipe (DL §4) */
-.io-field input,.io-field select{width:100%;font-family:var(--font);font-size:13.5px;color:var(--fg);background:var(--bg);border:1px solid var(--bdr-ui);border-radius:var(--r-md);padding:8px 11px;outline:none;transition:border-color var(--dur-fast),box-shadow var(--dur-fast)}
+.io-help{flex-shrink:0;width:28px;height:28px;font-size:var(--fs-md);font-weight:600}
+.io-field{margin-bottom:12px}
+.io-field label{display:block;font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin-bottom:6px}/* UXP-154: the one eyebrow recipe (DL §4) */
+.io-field input,.io-field select{width:100%;min-height:36px;font-family:var(--font);font-size:var(--fs-md);color:var(--fg);background:var(--bg);border:1px solid var(--bdr-ui);border-radius:var(--r-md);padding:8px 12px;outline:none;transition:border-color var(--dur-fast),box-shadow var(--dur-fast)}
 .io-field input::placeholder{color:var(--muted)}/* UXP-107: no opacity; filled text is --fg, so --muted already reads lighter than typed input */
-.io-field input:focus,.io-field select:focus{border-color:var(--acc);box-shadow:0 0 0 3px var(--ring)}
+.io-field input:focus,.io-field select:focus{border-color:var(--acc);box-shadow:0 0 0 2px var(--ring)}
 .io-disclose>summary{cursor:pointer;font-size:12.5px;font-weight:500;color:var(--fg);padding:4px 0;margin-bottom:6px}
 .io-disclose>summary:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:var(--r-sm)}
 /* #1523: WRAP. Without it the row is a nowrap flex line justified to flex-end, so a footer
@@ -1684,24 +1688,28 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
    #breadcrumb-row); .io-head above does NOT wrap, and does not need to -- it is an icon, a
    title and an optional ? in a box wide enough for all three. .io-foot-stack is a column, so
    the wrap is inert there. */
-.io-foot{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:15px}
+.io-foot{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:16px}
+#io-card>.io-foot{position:sticky;bottom:0;z-index:2;margin:16px -20px 0;padding:12px 20px 16px;background:var(--hbg);border-top:1px solid var(--bdr)}
+/* Nested in All commands, the pane is the scroller and its guide text follows the foot. */
+.builder-pane>.io-foot{position:sticky;bottom:calc(-1*var(--pane-b));z-index:2;margin:16px calc(-1*var(--pane-x));padding:12px var(--pane-x) 16px;background:var(--hbg);border-top:1px solid var(--bdr)}
+.io-btn[hidden]{display:none}
 .io-foot-stack{flex-direction:column;align-items:stretch}
 .io-foot-stack .io-btn{width:100%;text-align:center}
-.io-btn{font-family:var(--font);font-size:var(--fs-md);font-weight:500;padding:7px 15px;border-radius:var(--r-md);border:1px solid var(--bdr);background:var(--bg);color:var(--fg);cursor:pointer;transition:background var(--dur-fast),border-color var(--dur-fast),filter var(--dur-fast)}
+.io-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;font-family:var(--font);font-size:var(--fs-md);font-weight:500;min-height:33px;padding:6px 16px;border-radius:var(--r-md);border:1px solid var(--bdr);background:var(--bg);color:var(--fg);cursor:pointer;transition:background var(--dur-fast),border-color var(--dur-fast),filter var(--dur-fast)}
 .io-btn:hover{background:var(--bdr)}
 .io-btn.primary{background:var(--acc);border-color:var(--acc);color:var(--acc-fg)}
 .io-btn.primary:hover{filter:brightness(1.07)}
 .io-btn.primary:disabled{opacity:.4;cursor:not-allowed;filter:none}
 .io-btn.danger{background:color-mix(in srgb,var(--bad) 14%,var(--hbg));border-color:color-mix(in srgb,var(--bad) 40%,transparent);color:var(--bad);font-weight:600}
 .io-btn.danger:hover{background:color-mix(in srgb,var(--bad) 24%,var(--hbg));border-color:var(--bad)}
-.io-field textarea{width:100%;font-size:var(--fs-md);color:var(--fg);background:var(--bg);border:1px solid var(--bdr-ui);border-radius:var(--r-md);padding:8px 11px;outline:none;resize:vertical;line-height:1.5;transition:border-color var(--dur-fast),box-shadow var(--dur-fast)}
+.io-field textarea{width:100%;font-family:var(--font);font-size:var(--fs-md);color:var(--fg);background:var(--bg);border:1px solid var(--bdr-ui);border-radius:var(--r-md);padding:8px 12px;outline:none;resize:vertical;line-height:1.5;transition:border-color var(--dur-fast),box-shadow var(--dur-fast)}
 .io-field textarea.io-mono{font-family:var(--mono)}
-.io-field textarea:focus{border-color:var(--acc);box-shadow:0 0 0 3px var(--ring)}
+.io-field textarea:focus{border-color:var(--acc);box-shadow:0 0 0 2px var(--ring)}
 .io-field textarea::placeholder{color:var(--muted)}/* UXP-107: no opacity fade (see input::placeholder) */
-.io-hint{font-size:var(--fs-xs);color:var(--muted);margin-top:5px;line-height:1.4}
+.io-hint{font-size:var(--fs-xs);color:var(--muted);margin-top:6px;line-height:1.45}
 /* checkbox field (io-check): box then a normal-case inline label (not the uppercase eyebrow). */
 .io-field.io-check{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-.io-field.io-check input[type=checkbox]{width:16px;height:16px;flex-shrink:0;accent-color:var(--acc);cursor:pointer;margin:0}
+.io-field.io-check input[type=checkbox]{width:16px;height:16px;min-height:0;flex-shrink:0;accent-color:var(--acc);cursor:pointer;margin:0}
 .io-field.io-check label{display:inline;margin:0;font-size:12.5px;font-weight:500;color:var(--fg);text-transform:none;letter-spacing:normal;cursor:pointer}
 .io-field.io-check .io-hint{flex-basis:100%;margin-top:0}
 /* table-view slice 3: a checkbox GROUP (fieldset), the eyebrow as its legend, boxes that wrap on a phone. */
@@ -1709,13 +1717,13 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .io-field.io-checks legend{padding:0;font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin-bottom:5px}/* the UXP-154 eyebrow */
 .io-checks-opts{display:flex;flex-wrap:wrap;gap:6px 14px}
 .io-checks-opt{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%}
-.io-checks-opt input[type=checkbox]{width:16px;height:16px;flex-shrink:0;accent-color:var(--acc);cursor:pointer;margin:0}
+.io-checks-opt input[type=checkbox]{width:16px;height:16px;min-height:0;flex-shrink:0;accent-color:var(--acc);cursor:pointer;margin:0}
 .io-field .io-checks-opt label{display:inline;margin:0;font-size:12.5px;font-weight:500;color:var(--fg);text-transform:none;letter-spacing:normal;cursor:pointer;overflow-wrap:anywhere}
 .props-list{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
 .props-list-row{display:flex;align-items:center;gap:6px}
 .props-list-sep{color:var(--muted);font-size:var(--fs-md);flex-shrink:0}
-.props-input{font-family:var(--font);font-size:13.5px;color:var(--fg);background:var(--bg);border:1px solid var(--bdr-ui);border-radius:var(--r-md);padding:7px 9px;outline:none;transition:border-color var(--dur-fast),box-shadow var(--dur-fast);min-width:0}
-.props-input:focus{border-color:var(--acc);box-shadow:0 0 0 3px var(--ring)}
+.props-input{min-height:36px;font-family:var(--font);font-size:var(--fs-md);color:var(--fg);background:var(--bg);border:1px solid var(--bdr-ui);border-radius:var(--r-md);padding:8px 12px;outline:none;transition:border-color var(--dur-fast),box-shadow var(--dur-fast);min-width:0}
+.props-input:focus{border-color:var(--acc);box-shadow:0 0 0 2px var(--ring)}
 .props-input.key-in{width:110px;flex-shrink:0}
 .props-input.val-in{flex:1}
 .io-btn.xsm{padding:4px 8px;font-size:var(--fs-sm)}
@@ -1731,7 +1739,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .pack-tpl-rm{flex:0 0 auto;font-size:11.5px;color:var(--muted);background:transparent;border:1px solid var(--bdr);border-radius:var(--r-xs);padding:2px 8px;cursor:pointer}
 .pack-tpl-rm:hover,.pack-tpl-rm:focus-visible{color:var(--bad);border-color:var(--bad);outline:2px solid transparent}/* #1819: transparent, not none: forced colors paints it */
 .pack-tpl-empty{font-size:var(--fs-sm);color:var(--muted);line-height:1.5}
-.tpl-pick{flex:1;display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-family:var(--font);font-size:13.5px;color:var(--fg);background:var(--bg);border:1px solid var(--bdr);border-radius:var(--r-md);padding:8px 11px;cursor:pointer;text-align:left;transition:border-color var(--dur-fast),background var(--dur-fast)}
+.tpl-pick{flex:1;display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-family:var(--font);font-size:var(--fs-md);color:var(--fg);background:var(--bg);border:1px solid var(--bdr);border-radius:var(--r-md);padding:8px 12px;cursor:pointer;text-align:left;transition:border-color var(--dur-fast),background var(--dur-fast)}
 .tpl-pick:hover,.tpl-pick:focus-visible{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent);outline:2px solid transparent}/* #1819: transparent, not none: forced colors paints it */
 .tpl-name{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* #1192 follow-up: the welcome chooser is a wider, sectioned, grid card. Scoped to #io-card.welcome so
@@ -1747,20 +1755,20 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .tpl-count{flex-shrink:0;font-size:var(--fs-xs);color:var(--muted);font-family:var(--mono)}
 .tpl-pack-badge{font-size:var(--fs-label);font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent);border-radius:var(--r-xs);padding:1px 5px;vertical-align:middle}/* #583: marks a template that came from a data pack */
 /* refile quick-switcher dialog: search input + filtered, keyboard-navigable list */
-.rf-search{width:100%;font-family:var(--font);font-size:var(--fs-lg);color:var(--fg);background:var(--bg);border:1px solid var(--bdr);border-radius:var(--r-md);padding:9px 11px;outline:none;margin-bottom:10px;transition:border-color var(--dur-fast),box-shadow var(--dur-fast)}
-.rf-search:focus{border-color:var(--acc);box-shadow:0 0 0 3px var(--ring)}
-.rf-list{display:flex;flex-direction:column;gap:1px;max-height:340px;overflow-y:auto;margin-bottom:6px}
+.rf-search{width:100%;min-height:36px;font-family:var(--font);font-size:var(--fs-md);color:var(--fg);background:var(--bg);border:1px solid var(--bdr-ui);border-radius:var(--r-md);padding:8px 12px;outline:none;margin-bottom:8px;transition:border-color var(--dur-fast),box-shadow var(--dur-fast)}
+.rf-search:focus{border-color:var(--acc);box-shadow:0 0 0 2px var(--ring)}
+.rf-list{display:flex;flex-direction:column;gap:1px;max-height:340px;overflow-y:auto;margin-bottom:0}
 /* point-tree navigator rows (refile / inbox pickers, reusable) */
-.tp-row{display:flex;align-items:center;gap:3px;padding:5px 10px;border-radius:var(--r-md);cursor:pointer;border:1px solid transparent;min-width:0}
+.tp-row{display:flex;align-items:center;gap:4px;min-height:32px;padding:4px 10px;border-radius:var(--r-md);cursor:pointer;border:1px solid transparent;min-width:0}
 .tp-row.hi{background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .tp-twist{flex:0 0 auto;width:14px;height:14px;display:inline-flex;align-items:center;justify-content:center;font-size:9px;color:var(--muted);transition:transform var(--dur-fast);user-select:none}
 .tp-twist.open{transform:rotate(90deg)}
 .tp-twist:empty{visibility:hidden}
-.tp-title{font-size:13.5px;color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 auto;min-width:0}
+.tp-title{font-size:var(--fs-md);color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 auto;min-width:0}
 .tp-row.tp-top .tp-title{font-weight:600}
 .tp-title.tp-anc{color:var(--muted)}
 /* tag-browser trailing count badge: quiet, right-aligned, tabular */
-.tp-count{flex:0 0 auto;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;padding:0 2px 0 6px}
+.tp-count{flex:0 0 auto;font-size:var(--fs-sm);color:var(--muted);font-variant-numeric:tabular-nums;padding:0 2px 0 6px}
 .rf-empty{font-size:var(--fs-md);color:var(--muted);padding:10px 2px}
 /* ── capture strip (toolbar dock, like the agenda — not a modal) ── */
 #capture-strip,#journal-strip,#chronicle-strip{display:none;flex-direction:column;gap:4px;padding:6px var(--col-x);border-top:1px solid var(--bdr);background:var(--hbg)}
@@ -1791,7 +1799,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .cap-slot-n{display:inline-flex;align-items:center;justify-content:center;min-width:14px;height:14px;border-radius:var(--r-xs);background:color-mix(in srgb,var(--muted) 22%,transparent);color:var(--fg);font-family:var(--mono);font-size:var(--fs-label);font-weight:700;flex-shrink:0} /* 14px fits inside the 11px/1.4 chip content box, so badge chips and the Add chip share one height */
 /* the input grows with content; single-row default */
 .cap-input{flex:1 1 auto;min-width:0;resize:none;font-family:var(--font);font-size:var(--fs-sm);line-height:18px;color:var(--fg);background:var(--bg);border:1px solid var(--bdr-ui);border-radius:var(--r-sm);padding:1px 9px;outline:none;min-height:22px;max-height:120px;transition:border-color var(--dur-fast),box-shadow var(--dur-fast);overflow-y:auto} /* one 22px strip-row height, same as the chips; grows only with content */
-.cap-input:focus{border-color:var(--acc);box-shadow:0 0 0 3px var(--ring)}
+.cap-input:focus{border-color:var(--acc);box-shadow:0 0 0 2px var(--ring)}
 .cap-due-chip{flex:0 0 auto;height:22px;display:inline-flex;align-items:center;gap:3px;font:inherit;font-size:var(--fs-xs);font-weight:600;line-height:1.4;color:var(--acc);background:transparent;border:1px solid var(--acc);border-radius:var(--r-sm);padding:1px 6px 1px 8px;cursor:pointer;white-space:nowrap} /* pending agenda-"+" due date (#463) */
 .cap-due-chip:hover{background:var(--ring)}
 .cap-due-chip:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
@@ -1872,7 +1880,8 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .appr-icon{width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;padding:0;border-radius:var(--r-sm);border:1px solid var(--bdr);background:var(--bg);color:var(--muted);cursor:pointer;transition:border-color var(--dur-fast),color var(--dur-fast)}
 .appr-icon:hover{border-color:var(--acc);color:var(--acc)}.appr-icon:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .appr-list{margin-top:8px}
-.io-preview{margin-top:8px;min-height:22px;line-height:1.5}
+.io-preview{margin-top:8px;font-size:var(--fs-lg);line-height:1.5}
+:empty.io-preview{display:none}
 .io-preview-bad{font-size:var(--fs-sm);color:var(--del)}
 .io-preview-note{font-size:var(--fs-xs);color:var(--muted);margin-top:5px;line-height:1.4}
 
@@ -1880,8 +1889,8 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 /* Shortcut rows — used inside the guide's Shortcuts pages (.guide-sc): a two-column
    key/label grid with a wrapping keycap group. (These were the retired corner panel's
    row styles; kept because the guide reuses them for the shortcut-row styling.) */
-.sc-row{display:grid;grid-template-columns:minmax(96px,124px) 1fr;gap:10px;align-items:baseline;padding:2.5px 0}
-.sc-keys{display:flex;gap:3px;flex-wrap:wrap;align-items:center}
+.sc-row{display:grid;grid-template-columns:176px 1fr;gap:12px;align-items:baseline;padding:4px 0}
+.sc-keys{display:flex;gap:4px;flex-wrap:wrap;align-items:center}
 .sc-or{color:var(--muted);font-size:var(--fs-label);margin:0 1px}/* #414: no opacity fade on muted ink (DL §3); size stands under the UXP-118 connective-punctuation carve-out */
 .sc-desc{color:var(--muted);line-height:1.45;font-size:var(--fs-sm)}/* #664: the retired .sc-panel carried 12px; without it .sc-desc inherited the document's 17px inside the guide dialog. Match .guide-ex dd. */
 /* #656/#661: the guide inherited #io-card's margin-top:16vh and capped its height at min(88vh,680px).
@@ -1891,33 +1900,32 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
    no 680px cap. */
 #io-card.guide-open{width:min(760px,calc(100vw - 32px));margin-top:5vh;max-height:calc(100dvh - 10vh);padding:0;overflow:hidden}
 .guide-wrap{display:flex;flex-direction:column;height:calc(100dvh - 10vh)}
-.guide-header{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--bdr);flex-shrink:0}
-.guide-title{font-size:var(--fs-md);font-weight:600;flex-shrink:0}
+.guide-header{display:flex;align-items:center;gap:12px;padding:12px 12px 12px 16px;border-bottom:1px solid var(--bdr);flex-shrink:0}
+.guide-title{flex-shrink:0}
 /* Tier indicator — compact text chip showing current verbosity. Accent whisper
    tint so it registers as a colored object, not another piece of muted text.
    Click to cycle through Guided/Standard/Lean. */
 .fm-tier-ind{font-size:var(--fs-xs);font-weight:600;color:var(--acc);cursor:pointer;flex-shrink:0;user-select:none;padding:3px 8px;border-radius:999px;background:color-mix(in srgb,var(--acc) 10%,transparent);border:1px solid color-mix(in srgb,var(--acc) 22%,transparent);transition:background var(--dur-fast),border-color var(--dur-fast);line-height:1.4}
 .fm-tier-ind:hover{background:color-mix(in srgb,var(--acc) 16%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
 .fm-tier-ind:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:var(--r-xs)}
-.guide-search{flex:1;border:1px solid var(--bdr);border-radius:var(--r-sm);padding:5px 8px;font-size:12.5px;background:var(--bg);color:var(--fg);min-width:0}
+.guide-search{flex:1;height:32px;border:1px solid var(--bdr-ui);border-radius:var(--r-md);padding:0 12px;font-family:inherit;font-size:var(--fs-md);background:var(--bg);color:var(--fg);min-width:0}
 .guide-search::placeholder{color:var(--muted)}
 .guide-search:focus{outline:2px solid var(--acc);outline-offset:-1px}
-.guide-close{flex-shrink:0;width:26px;height:26px;font-size:var(--fs-lg)}
+.guide-close{order:1;/* before the search in the DOM, so Tab from it still reaches the topics */flex-shrink:0;width:28px;height:28px;font-size:var(--fs-lg)}
 .guide-body{display:flex;flex:1;overflow:hidden;min-height:0}
-.guide-nav{width:194px;flex-shrink:0;overflow-y:auto;border-right:1px solid var(--bdr);padding:6px 0}
-.guide-nav-group{font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:11px 12px 3px;user-select:none}/* UXP-154: eyebrow recipe */
-.guide-nav-group:first-child{padding-top:3px}
-.guide-nav-btn{display:block;width:100%;min-height:24px;text-align:left;white-space:normal;padding:4px 12px 4px 18px;font-size:11.5px;line-height:1.3;color:var(--fg);border:none;background:none;cursor:pointer;transition:background .09s}/* #1827: min-height lifts the 22.9px row to the 24px floor (the File menu rail reuses it) */
+.guide-nav{width:194px;flex-shrink:0;overflow-y:auto;border-right:1px solid var(--bdr);padding:6px}
+.guide-nav-group{font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:12px 10px 4px;user-select:none}/* UXP-154: eyebrow recipe */
+.guide-nav-group:first-child{padding-top:6px}
+.guide-nav-btn{display:block;width:100%;min-height:28px;text-align:left;white-space:normal;padding:4px 10px;font-size:var(--fs-sm);line-height:1.35;color:var(--fg);border:none;border-radius:var(--r-md);scroll-margin:8px;background:none;cursor:pointer;transition:background .09s}/* #1827: min-height lifts the 22.9px row to the 24px floor (the File menu rail reuses it) */
 .guide-nav-btn:hover{background:color-mix(in srgb,var(--acc) 10%,transparent)}
-.guide-nav-btn.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc);font-weight:600;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--acc) 35%,transparent)}
-
+.guide-nav-btn.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc);font-weight:600}
 .guide-nav-btn:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
-.guide-pane{flex:1;overflow-y:auto;padding:16px 18px;min-width:0;outline:none}
+.guide-pane{flex:1;overflow-y:auto;--pane-x:24px;--pane-b:24px;padding:16px var(--pane-x) var(--pane-b);min-width:0;outline:none}
 .guide-entry{margin-bottom:24px;padding-bottom:20px;border-bottom:1px solid var(--bdr)}
 .guide-entry:last-child{border-bottom:none;margin-bottom:0}
-.guide-cat-badge{font-size:var(--fs-label);font-weight:600;color:var(--acc);text-transform:uppercase;letter-spacing:.07em;margin-bottom:4px}
-.guide-entry-title{font-size:var(--fs-md);font-weight:600;margin-bottom:5px}
-.guide-entry-body{font-size:12.5px;line-height:1.57;margin:0 0 8px;color:var(--fg)}
+.guide-cat-badge{font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin-bottom:4px}
+.guide-entry-title{font-size:var(--fs-xl);font-weight:600;line-height:1.3;margin-bottom:8px}
+.guide-entry-body{font-size:var(--fs-md);line-height:1.57;margin:0 0 8px;color:var(--fg)}
 /* #599: inline `code` in a body (backtick pairs) — the examples-cell recipe a step quieter
    (no border), so a syntax token stands out from prose without competing with the pill chips
    two rows below in the examples table. */
@@ -1938,13 +1946,13 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
    /, @ and { menus. Same two-pane envelope as the concept guide. */
 #io-card.builder-open{width:min(720px,calc(100vw - 32px));margin-top:5vh;max-height:calc(100dvh - 10vh);padding:0;overflow:hidden}
 .builder-wrap{display:flex;flex-direction:column;height:calc(100dvh - 10vh)}
-.builder-header{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--bdr);flex-shrink:0}
-.builder-title{font-size:var(--fs-md);font-weight:600;flex-shrink:0}
+.builder-header{display:flex;align-items:center;gap:12px;padding:12px 12px 12px 16px;border-bottom:1px solid var(--bdr);flex-shrink:0}
+.builder-title{flex-shrink:0}
 .builder-body{display:flex;flex:1;overflow:hidden;min-height:0}
-.builder-nav{width:260px;flex-shrink:0;overflow-y:auto;border-right:1px solid var(--bdr);padding:6px 0}
-.builder-section-hdr{font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:11px 12px 3px;user-select:none;border-bottom:1px solid var(--bdr);margin-bottom:2px}
-.builder-section-hdr:first-child{padding-top:3px}
-.builder-item{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:5px 12px 5px 18px;font-size:11.5px;line-height:1.3;color:var(--fg);border:none;background:none;cursor:pointer;transition:background .09s}
+.builder-nav{width:260px;flex-shrink:0;overflow-y:auto;border-right:1px solid var(--bdr);padding:6px}
+.builder-section-hdr{font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:12px 10px 4px;user-select:none}
+.builder-section-hdr:first-child{padding-top:6px}
+.builder-item{display:flex;align-items:center;gap:8px;width:100%;text-align:left;min-height:32px;padding:6px 10px;font-size:var(--fs-md);font-weight:500;line-height:1.3;color:var(--fg);border:none;border-radius:var(--r-md);background:none;cursor:pointer;transition:background .09s}
 /* UXP-250: the row now teaches (label + description + typed form), so it stacks like the slash
    menu's own row instead of being a bare label. The typed form sits right-aligned in the app's
    mono face, the same way a keyboard hint reads elsewhere. */
@@ -1968,18 +1976,18 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .builder-item>.builder-typed{flex-basis:100%;margin-left:26px;max-width:calc(100% - 26px);overflow:hidden;text-overflow:ellipsis}
 /* clamped to two lines: unclamped, the long entries (Secret, Base, Paragraph) ran to five lines
    and the list lost its even rhythm. The full text is still one keystroke away in the doc pane. */
-.builder-item>.cmd-info>.cmd-desc{font-size:10.5px;color:var(--muted);line-height:1.35;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.builder-item>.builder-typed{font-family:var(--mono);font-size:var(--fs-label);color:var(--muted);opacity:.75;white-space:nowrap;flex-shrink:0;padding-top:1px}
-.builder-item.active>.builder-typed,.builder-item:hover>.builder-typed{opacity:1}
+.builder-item>.cmd-info>.cmd-desc{font-size:var(--fs-xs);font-weight:400;color:var(--muted);line-height:1.35;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.builder-item>.builder-typed{font-family:var(--mono);font-size:var(--fs-label);font-weight:400;color:var(--muted);white-space:nowrap;flex-shrink:0;padding-top:1px}
 .builder-item:hover{background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .builder-item .cmd-icon{width:18px;height:18px;display:flex;align-items:center;justify-content:center;font-size:var(--fs-sm);flex-shrink:0;color:var(--muted)}
 .builder-item .cmd-label{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.builder-item.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc);font-weight:600;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--acc) 35%,transparent)}
+.builder-item.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc)}
+.builder-item.active .cmd-label{font-weight:600}
 .builder-item.active .cmd-icon{color:var(--acc)}
 .builder-item:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
 .builder-no-results{font-size:var(--fs-sm);color:var(--muted);padding:16px;text-align:center}
 .builder-pane .guide-entry{margin-bottom:16px;padding-bottom:14px}
-.builder-pane .guide-entry-title{font-size:var(--fs-sm)}
+.builder-pane .guide-entry-title{font-size:var(--fs-lg)}
 /* live sample preview strip (generators): a tinted band above the guide entry; the result is a
    click/keyboard re-samplable chip, styled from theme tokens (no hardcoded colors). */
 .builder-preview{display:flex;align-items:center;gap:8px;margin-bottom:14px;padding:8px 10px;border:1px solid var(--bdr);border-radius:var(--r-md);background:color-mix(in srgb,var(--acc) 10%,transparent)}
@@ -1991,7 +1999,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
    .guide-entry-title, .guide-entry-body, .guide-no-results classes from the concept
    guide — the two share the same help-text rendering surface. Changes to guide styling
    should verify builder appearance. Two builder-scoped overrides above adjust spacing. */
-.builder-insert-btn{flex-shrink:0;padding:5px 12px;font-size:var(--fs-sm);font-weight:600;color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent);border:1px solid color-mix(in srgb,var(--acc) 22%,transparent);border-radius:var(--r-sm);cursor:pointer;transition:background var(--dur-fast),border-color var(--dur-fast)}
+.builder-insert-btn{flex-shrink:0;height:32px;padding:0 12px;font-size:var(--fs-sm);font-weight:600;color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent);border:1px solid color-mix(in srgb,var(--acc) 22%,transparent);border-radius:var(--r-md);cursor:pointer;transition:background var(--dur-fast),border-color var(--dur-fast)}
 .builder-insert-btn:hover{background:color-mix(in srgb,var(--acc) 16%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
 .builder-insert-btn:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .builder-insert-btn:disabled{opacity:.45;cursor:default}
@@ -1999,18 +2007,18 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 /* ghost suggestion in search bar: shows the top matching command suffix in muted ink */
 .builder-search-wrap{position:relative;flex:1;min-width:0}
 .builder-search-wrap .guide-search{width:100%;box-sizing:border-box}
-.builder-search-ghost{position:absolute;left:0;top:0;padding:5px 8px;font-size:12.5px;color:color-mix(in srgb,var(--muted) 50%,transparent);white-space:nowrap;overflow:hidden;pointer-events:none;font-family:var(--font);line-height:1.4}
+.builder-search-ghost{position:absolute;left:0;top:0;padding:0 13px;font-size:var(--fs-md);color:color-mix(in srgb,var(--muted) 50%,transparent);white-space:nowrap;overflow:hidden;pointer-events:none;font-family:var(--font);line-height:32px}
 /* builder embedded form */
 .builder-form{padding:16px 18px}
 .builder-form-title{font-size:var(--fs-md);font-weight:600;margin-bottom:2px}
 .builder-form-desc{font-size:var(--fs-xs);color:var(--muted);line-height:1.4;margin-bottom:12px}
-.builder-field{margin-bottom:10px}
+.builder-field{margin-bottom:12px}
 .builder-field-label{display:block;font-size:var(--fs-xs);font-weight:600;color:var(--muted);margin-bottom:3px;letter-spacing:.02em}
 .builder-field-req{color:var(--acc)}
-.builder-field-input{width:100%;padding:5px 8px;font-size:12.5px;border:1px solid var(--bdr);border-radius:var(--r-sm);background:var(--bg);color:var(--fg);box-sizing:border-box}
+.builder-field-input{width:100%;min-height:36px;padding:8px 12px;font-family:var(--font);font-size:var(--fs-md);border:1px solid var(--bdr-ui);border-radius:var(--r-md);background:var(--bg);color:var(--fg);box-sizing:border-box}
 .builder-field-input:focus{outline:2px solid var(--acc);outline-offset:-1px}
 .builder-field-input::placeholder{color:var(--muted)}
-.builder-form-actions{display:flex;gap:8px;margin-top:14px}
+.builder-form-actions{display:flex;gap:8px;margin-top:16px}
 .builder-form-submit{padding:5px 16px;font-size:var(--fs-sm);font-weight:600;color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent);border:1px solid color-mix(in srgb,var(--acc) 22%,transparent);border-radius:var(--r-sm);cursor:pointer}
 .builder-form-submit:hover{background:color-mix(in srgb,var(--acc) 16%,transparent)}
 .builder-form-submit:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
@@ -2019,14 +2027,14 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .guide-no-results{color:var(--muted);font-size:12.5px;padding:16px 12px;text-align:center}
 /* Shortcuts page: five sections on one scrollable page, each under an eyebrow heading (the
    .guide-nav-group recipe) with the .sc-row grid beneath. .active is the section the clicked
-   nav entry scrolled to — a quiet left rule, not a fill, so it marks place without shouting. */
-.guide-sc-sec{margin-bottom:16px}
+   nav entry scrolled to: its heading alone takes the accent. */
+.guide-sc-sec{margin-bottom:24px;scroll-margin-top:16px}
+.guide-entry-title+.guide-sc-sec{margin-top:16px}
 .guide-sc-sec:last-child{margin-bottom:0}
 .guide-sc-head{font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:0 0 4px;margin-bottom:4px;border-bottom:1px solid var(--bdr)}
 .guide-sc-sec.active .guide-sc-head{color:var(--acc)}
-.guide-sc-sec.active{border-left:2px solid color-mix(in srgb,var(--acc) 35%,transparent);padding-left:10px;margin-left:-12px}
 @media(max-width:540px){
-  .guide-nav{width:150px}.guide-pane{padding:12px 14px}
+  .guide-nav{width:150px}.guide-pane{--pane-x:12px;--pane-b:12px;padding-top:12px}
   /* #561: side-by-side term/definition clips at the right edge on phones (the card is
      overflow:hidden, so a wide nowrap term overflows the auto|1fr grid and the definition
      column is cut mid-word). Stack each pair: term above, definition wrapping below. */
@@ -2034,10 +2042,8 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
   .guide-ex dt code{white-space:normal;overflow-wrap:anywhere}
   .guide-ex dd{align-self:start;margin:0 0 7px}
   /* same stack for the Shortcuts pages' key/description rows (.sc-row is the same
-     two-column shape and squeezes its description into a word-per-line sliver here);
-     the keycaps drop their right-align (margin-left:auto is a column-layout look) */
+     two-column shape and squeezes its description into a word-per-line sliver here) */
   .sc-row{grid-template-columns:1fr;gap:1px;padding:4px 0}
-  .guide-sc kbd{margin-left:0}
 }
 /* ── agenda strip (sits inside the toolbar) ──
    A vertical stack: the TOP bar holds the controls (a single Week/Month/Timeline view
@@ -2572,7 +2578,7 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
 /* ── link picker ([[ trigger) ── */
 #lp-menu{position:fixed;display:none;z-index:700;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);box-shadow:var(--sh-1);width:260px;max-height:220px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--bdr) transparent;padding:5px}
 #lp-menu.on{display:block}
-.lp-item{padding:6px 10px;font-size:var(--fs-md);cursor:pointer;border-radius:var(--r-md);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lp-item{min-height:32px;padding:6px 10px;font-size:var(--fs-md);cursor:pointer;border-radius:var(--r-md);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lp-item:hover,.lp-item.hi{background:color-mix(in srgb,var(--acc) 10%,transparent)}/* #396: the one .cmd-item highlight recipe — 10% tint, ink unchanged */
 /* link-and-create: the "+ New point" row reads as a create affordance, not a match */
 .lp-item.lp-create{color:var(--muted);font-style:italic}
@@ -2586,8 +2592,8 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
 /* ── brace / callable-name picker ({ trigger) + tag picker (# trigger) ── */
 #brace-menu,#tag-menu,#emoji-menu{position:fixed;display:none;z-index:700;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);box-shadow:var(--sh-1);width:240px;max-height:280px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--bdr) transparent;padding:5px}
 #brace-menu.on,#tag-menu.on,#emoji-menu.on{display:block}
-.bm-group{font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:5px 8px 2px;border-bottom:1px solid var(--bdr);margin-bottom:2px}
-.bm-item{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px;padding:6px 10px;border-radius:var(--r-md);cursor:pointer;font-size:var(--fs-md)}/* #396: the shared .cmd-item row metrics; wrap lets the Guided description sit on its own line */
+.bm-group{font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:8px 10px 4px}
+.bm-item{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px;min-height:32px;padding:6px 10px;border-radius:var(--r-md);cursor:pointer;font-size:var(--fs-md)}/* #396: the shared .cmd-item row metrics; wrap lets the Guided description sit on its own line */
 .bm-item:hover,.bm-item.hi{background:color-mix(in srgb,var(--acc) 10%,transparent)}/* #396: one highlight recipe */
 .bm-name{flex:none;font-family:var(--mono)}
 .bm-val{font-size:var(--fs-xs);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
@@ -2754,7 +2760,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
   #sc-toggle{display:none}
   #fn-panel,#var-panel{bottom:var(--qbar-h,0px)}
   /* anti-zoom: iOS auto-zooms inputs/contenteditable whose font-size < 16px */
-  .io-field input,.io-field select,.io-field textarea,.props-input{font-size:16px}
+  .io-field input,.io-field select,.io-field textarea,.props-input,.rf-search,.guide-search,.builder-search-ghost,.builder-field-input{font-size:var(--fs-xl)}
   #search-box{font-size:16px}
   .nt-base>.node-row>.node-content[data-editing]{font-size:16px}
   /* roomier action targets in menus / dialogs / bars */

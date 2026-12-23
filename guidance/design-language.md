@@ -17,7 +17,8 @@ editor (no reading mode; bullets, indent rail, click-to-edit all survive).
 
 **Decision: three voices, fixed roles.**
 - **Fraunces** (embedded variable serif, `--display-font`) — display only: `h1–h4`,
-  `.zoom-title`, and blockquotes (`.md-bq`, italic). Never body text.
+  `.zoom-title`, blockquotes (`.md-bq`, italic), and the one title of a dialog or panel
+  (`--fs-title`). Never body text.
 - **Geist** (embedded variable grotesque, `--font`) — everything else.
 - **`--mono`** (native stack: `ui-monospace,'SF Mono',…`) — code, formulas, pill internals,
   kbd, the static-table header. **Never write a bare `monospace` or an ad-hoc mono stack**
@@ -296,6 +297,11 @@ UXP-21 established keeps working alongside it.
   is the canonical teaching pattern; new menus adopt it rather than inventing another.
   `.cmd-item` rows also share **one padding** in every menu; a menu adopts the shared row
   metrics rather than restyling them.
+- **A selected menu row** takes the 16% tint and accent ink and bolds its label only. It has no border:
+  a border inside a rounded, inset row reads as a second control.
+- **Every dialog is `dialogHead` plus a foot.** Bare accent glyph, title, `?`, close; the head and foot
+  stay put while the body scrolls, so the main button is never below the window. A new dialog or menu
+  gets a driver in `OVERLAY_DRIVERS` (`tests/browser.mjs`) or that test fails.
 - **Dismiss/close buttons share one recipe and one glyph** (`fa-xmark` through `setIcon`,
   `✕` fallback per the icon policy) everywhere: muted ink, `--fg` on hover, an `--r-sm` box.
   A panel may not mint its own close styling. A **destructive** remove

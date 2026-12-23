@@ -16,6 +16,7 @@ Chrome text uses `--fs-*`, document text uses `--em-*`, and em sizes never nest:
 | `--fs-md` | 13px | 12.5, 13 |
 | `--fs-lg` | 14px | 13.5, 14 |
 | `--fs-xl` | 16px | 14.5, 15, 16 |
+| `--fs-title` | 20px, overlay titles in Fraunces | 13, 14.5 |
 | `--em-xs` | .72em | .70 to .76 |
 | `--em-sm` | .84em | .78 to .88 |
 | `--em-md` | .92em | .90 to .95 |
@@ -84,11 +85,12 @@ Chrome text uses `--fs-*`, document text uses `--em-*`, and em sizes never nest:
 
 ## 6. Dialogs, menus and fields
 
-- **Dialog:** 440px (welcome 640, two-pane 760, phone `100vw - 16px`), top `max(24px,10vh)`, sides 20px. Sticky head: 18px over 12px, Fraunces 20px 680 `opsz` 22, bare 15px accent glyph, 28px borderless close. Sticky foot: hairline, 12px 20px 16px, 33px buttons, at most one solid. The commit button is always visible.
+- **Dialog:** 440px (welcome 640, two-pane 760, phone `100vw - 16px`), top `max(24px,10vh)`, sides 20px. Sticky head: 16px over 12px, Fraunces 20px 680 `opsz` 22, bare 15px accent glyph, 28px borderless close. Sticky foot: hairline, 12px 20px 16px, 33px buttons, at most one solid. The commit button is always visible.
 - **Menu row:** min 32px, padding 6px 10px, `--r-md`, 5px inset. Label 13px 500, description 12px `--muted`. Selected bolds the label only and has no border.
 - **Section label:** 10px 600 `.07em` caps, padding 8px 10px 4px, no rule beneath.
 - **Field:** 36px, Geist 13px, padding 8px 12px, `--r-md`, `--bdr-ui`; focus is an accent border plus a 2px ring. Recipe textareas are mono 13px.
-- Every overlay has a visible close or dismiss. Tips wait until the overlay closes; errors do not.
+- Every overlay has a visible close or dismiss, built by `dialogHead`; `OVERLAY_DRIVERS` in `tests/browser.mjs` opens every one of them and fails when a new one is not listed. Tips wait until the overlay closes; errors do not.
+- A label never repeats the heading beside it: the guide's Shortcuts page has a title and no category line.
 - One glyph per concept.
 
 ## 7. Tables, bases and views

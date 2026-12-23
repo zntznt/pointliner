@@ -179,6 +179,7 @@ function openFileMenu() {
   if (keyOpen) keyOpen.textContent = fmtKey('O');
   const guideKey = document.getElementById('guide-key');   // UXP-125: advertise the Concept guide chord
   if (guideKey) guideKey.textContent = fmtKey('⇧/');
+  document.getElementById('verbosity-key').textContent = fmtKey('⇧.');
   const searchKey = document.getElementById('search-key');
   if (searchKey) searchKey.textContent = fmtKey('F');
   renderFileName();
@@ -235,6 +236,7 @@ function closeFileMenu() {
   if (!fileMenu.classList.contains('on')) return;
   fileMenu.classList.remove('on');
   ioBack.classList.remove('on');          // #603: hide the shared scrim (only reached when the menu was open)
+  setTimeout(replayTip, 300);
   if (ioCancel === closeFileMenu) ioCancel = null;   // don't leak our cancel to the next dialog
   logoBtn.setAttribute('aria-expanded', 'false');
   if (fileMenu.contains(document.activeElement)) logoBtn.focus();
@@ -336,6 +338,7 @@ fileMenu.querySelector('#fm-nav')?.addEventListener('click', e => {
   if (btn) fmShowCategory(btn.dataset.cat);
 });
 // Search: filter action rows across every category as you type.
+document.getElementById('fm-close').addEventListener('click', closeFileMenu);
 document.getElementById('fm-search')?.addEventListener('input', e => fmApplySearch(e.target.value));
 // Scroll-spy: highlight the nav for the section currently at the top as the page scrolls.
 document.getElementById('fm-pane')?.addEventListener('scroll', fmScrollSpy, { passive: true });
@@ -2470,6 +2473,7 @@ function openGuide(initialId) {
     '<div class="guide-wrap">' +
       '<div class="guide-header" role="search">' +
         '<span class="guide-title">Concept guide</span>' +
+        '<button type="button" class="guide-close close-btn" title="Close (Esc)" aria-label="Close guide"></button>' +
         '<input class="guide-search" type="search" placeholder="Search guide…" aria-label="Search guide" data-first>' +
       '</div>' +
       '<div class="guide-body">' +
@@ -2479,9 +2483,11 @@ function openGuide(initialId) {
     '</div>';
   ioBack.classList.add('on');
   ioReturnFocus = document.getElementById('sc-toggle');
-  // No X button: the guide closes by clicking away, Escape, or pressing ? again (it is a toggle).
   function close() { if (restoreChromeReturn()) ioReturnFocus = null; document.getElementById('sc-toggle')?.setAttribute('aria-expanded', 'false'); closeIo(); }
   ioCancel = close;
+  const closeBtn = ioCard.querySelector('.guide-close');
+  setIcon(closeBtn, { fa: 'fa-solid fa-xmark', fb: '✕' });
+  closeBtn.addEventListener('click', close);
   const searchEl = ioCard.querySelector('.guide-search');
   const nav      = ioCard.querySelector('.guide-nav');
   const pane     = ioCard.querySelector('.guide-pane');
@@ -2547,23 +2553,24 @@ function openGuide(initialId) {
     // paragraph — used by the Shortcuts entry to render the grouped key rows. The builder
     // is trusted app HTML (it escHtml's its own dynamic parts); e.body stays escaped.
     const bodyHtml = e.bodyHtml ? e.bodyHtml() : guideBodyHtml(e.body || '');
-    // The five Shortcuts entries all render the one continuous page, so they share the page
-    // title "Shortcuts" (their own title, e.g. "Edit", is the section eyebrow and the nav
-    // label, not the page heading).
-    const title = e.cat === 'shortcuts' ? 'Shortcuts' : (e.title || '');
+    // The five Shortcuts entries render one continuous page, so they share one title and drop
+    // the category label, which would only repeat it.
+    const sc = e.cat === 'shortcuts';
+    const title = sc ? 'Keyboard shortcuts' : (e.title || '');
     pane.innerHTML = '<div class="guide-entry">' +
-      '<div class="guide-cat-badge">' + escHtml(catLabels[e.cat] || e.cat) + '</div>' +
+      (sc ? '' : '<div class="guide-cat-badge">' + escHtml(catLabels[e.cat] || e.cat) + '</div>') +
       '<div class="guide-entry-title">' + escHtml(title) + '</div>' +
       bodyHtml + exHtml + relHtml + '</div>';
     // When a search is active, mark the matched text in the shown entry (like document search),
     // so a hit shows WHERE it matched, not just which entry survived the filter.
     const q = filterQ.trim().toLowerCase();
     if (q) highlightGuideMatch(pane, q);
-    // A Shortcuts entry scrolls the one page to its own section; every other entry starts at
-    // the top. scrollIntoView within the pane (an overflow container) never moves the page.
-    const target = e.scrollTo && pane.querySelector('#sc-sec-' + e.scrollTo);
+    // A Shortcuts entry scrolls the one page to its own section; the first section and every
+    // other entry start at the top, title in view.
+    const target = e.scrollTo && e.scrollTo !== SC_SECTIONS[0] && pane.querySelector('#sc-sec-' + e.scrollTo);
     if (target) target.scrollIntoView({ block: 'start' });
     else pane.scrollTop = 0;
+    nav.querySelector('.guide-nav-btn.active')?.scrollIntoView({ block: 'nearest' });
   }
   // Selecting only flips the .active class (no nav rebuild) so keyboard focus
   // survives arrow navigation; renderNav is reserved for search changes.
@@ -3710,6 +3717,7 @@ function openBuilder(trigger) {
     '<div class="builder-wrap">' +
       '<div class="builder-header" role="search">' +
         '<span class="builder-title" id="builder-title">' + escHtml(title) + '</span>' +
+        '<button type="button" class="guide-close close-btn" title="Close (Esc)" aria-label="Close commands"></button>' +
         '<span class="builder-search-wrap">' +
           '<input class="guide-search builder-search" type="search" placeholder="Search commands. Enter to insert" aria-label="Search commands" data-first>' +
           '<span class="builder-search-ghost" aria-hidden="true"></span>' +
@@ -3728,6 +3736,9 @@ function openBuilder(trigger) {
   const nav = ioCard.querySelector('.builder-nav');
   const pane = ioCard.querySelector('.builder-pane');
   const insertBtn = ioCard.querySelector('.builder-insert-btn');
+  const closeBtn = ioCard.querySelector('.guide-close');
+  setIcon(closeBtn, { fa: 'fa-solid fa-xmark', fb: '✕' });
+  closeBtn.addEventListener('click', () => (ioCancel || closeIo)());
   // Show the seeded query, so the box reads what the user typed. Otherwise the filter and the
   // visible field disagree and the user cannot tell why the wrong command is highlighted. (#1396)
   if (filterQ) searchEl.value = filterQ;
@@ -6244,7 +6255,7 @@ function openImportDialog() {
     ariaLabel: 'Import points from a file or pasted text',
   });
   const intro = document.createElement('p');
-  intro.style.cssText = 'font-size:13px;color:var(--muted);margin:-2px 0 12px;line-height:1.55';
+  intro.className = 'io-lede';
   intro.textContent = 'Bring points into this document from a Pointliner .opml file, a Markdown (.md) file, a spreadsheet (paste from Excel or Sheets, or a .csv), or a BibTeX (.bib) bibliography. A spreadsheet comes in as a section of rows with each number column ready to total. A .bib comes in as a section of references, each citation kept as a footnote. Pick several Markdown files at once and each becomes a section, with the links between them wired up live. They are added below what you have now, live and editable, and you can undo in one step. Nothing here is replaced.';
   ioCard.appendChild(intro);
 
@@ -6318,7 +6329,7 @@ function openImportDialog() {
   const fileBtn = document.createElement('button'); fileBtn.type = 'button'; fileBtn.className = 'io-btn';
   fileBtn.dataset.first = '1';
   const fbIc = document.createElement('span'); fbIc.setAttribute('aria-hidden', 'true'); setIcon(fbIc, { fa: 'fa-solid fa-folder-open', fb: '↑' });
-  const fbLbl = document.createElement('span'); fbLbl.textContent = 'Choose a file (.opml, .md, .csv, or .bib; or several .md at once)';
+  const fbLbl = document.createElement('span'); fbLbl.textContent = 'Choose a file';
   fileBtn.append(fbIc, fbLbl);
   fileBtn.setAttribute('aria-label', 'Choose an .opml, Markdown, .csv, or BibTeX .bib file to import points from; pick several Markdown files to bring them in as linked sections');
   fileBtn.addEventListener('click', () => {
@@ -6406,15 +6417,10 @@ function openStarterGallery(opts = {}) {
   ioCard.classList.toggle('welcome', welcome);
 
   const title = welcome ? 'Welcome to Pointliner' : 'Templates & examples';
-  const head = document.createElement('div'); head.className = 'io-head';
-  const ic = document.createElement('div'); ic.className = 'cmd-icon accent';
-  setIcon(ic, STARTER_ICON);
-  const ttl = document.createElement('div'); ttl.className = 'io-title';
-  ttl.textContent = title;
-  head.append(ic, ttl); ioCard.appendChild(head);
+  ioCard.appendChild(dialogHead({ icon: STARTER_ICON, title }));
 
   const intro = document.createElement('p');
-  intro.style.cssText = 'font-size:13px;color:var(--muted);margin:-2px 0 12px;line-height:1.55';
+  intro.className = 'io-lede';
   // The identity line. Two facts and an instruction, no pitch (§3c): what the app is, what
   // to do next, and that the file is yours. The ownership line carries the whole safety story:
   // it saves itself, you own the file, and earlier versions are kept so you can roll back. (#1192, #1268)

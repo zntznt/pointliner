@@ -6957,6 +6957,193 @@ test('#1509 a zoomed search says what the zoom is hiding, and offers the way out
   await pg.close();
 });
 
+// The five Shortcuts topics share one page, so its category and its title were the same word, and
+// the first topic opened with that title scrolled out of view.
+test('the guide never says a heading twice, opens at its title, and has a close button', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => openGuide('shortcuts'));
+  await settle(pg);
+  const seen = await pg.evaluate(() => {
+    const card = document.getElementById('io-card'), norm = e => (e?.textContent || '').trim().toLowerCase();
+    return [...card.querySelectorAll('.guide-nav-btn')].map(b => {
+      b.click();
+      const pane = card.querySelector('.guide-pane'), row = card.querySelector('.guide-nav-btn.active').getBoundingClientRect();
+      const nav = card.querySelector('.guide-nav').getBoundingClientRect();
+      return { id: b.dataset.id, label: norm(pane.querySelector('.guide-cat-badge')), title: norm(pane.querySelector('.guide-entry-title')),
+        top: pane.scrollTop, rowShown: row.top >= nav.top && row.bottom <= nav.bottom };
+    });
+  });
+  assert.ok(seen.length > 50, `precondition: every topic was opened (${seen.length})`);
+  assert.deepEqual(seen.filter(s => !s.title || s.label === s.title).map(s => s.id), [], 'a topic repeats its category as its title');
+  assert.deepEqual(seen.filter(s => !s.rowShown).map(s => s.id), [], 'the rail must show the topic being read');
+  assert.equal(seen.find(s => s.id === 'shortcuts').top, 0, 'the first shortcuts topic opens at the page title');
+  assert.ok(seen.find(s => s.id === 'shortcuts-insert').top > 0, 'control: a later one still jumps to its section');
+
+  await pg.evaluate(() => openGuide('estimates'));
+  await settle(pg);
+  assert.ok(await pg.evaluate(() => document.querySelector('#io-card .guide-nav').scrollTop > 0), 'a deep link brings its row into view');
+  await pg.locator('#io-card .guide-close').click();
+  assert.equal(await pg.evaluate(() => document.getElementById('io-back').classList.contains('on')), false, 'the close button closes it');
+  await pg.close();
+});
+
+// ── Every overlay in the app, opened and measured ────────────────────────────
+// A look-and-feel sweep that names its surfaces by hand misses some: one audit opened a single guide
+// topic and never opened a dozen dialogs. The list below is held to the source, so a new dialog or
+// menu fails here until it has been opened. Each driver runs over the seeded document in seedOverlays.
+const OVERLAY_DRIVERS = {
+  openAddCardForm: 'openAddCardForm(deck.id)',
+  openAddRowForm: 'openAddRowForm(list.id)',
+  openAddToPackDialog: 'openAddToPackDialog(n.id)',
+  openAliasDialog: 'openAliasDialog(n.id)',
+  openAppearanceDialog: 'openAppearanceDialog()',
+  openBulkRefileDialog: 'selectedIds.add(n.id); openBulkRefileDialog()',
+  openBulkTagDialog: 'openBulkTagDialog([n])',
+  openCalendarAuditConfirm: "openCalendarAuditConfirm(null, { changed: [{ title: 'Order seeds', key: 'due', val: '2026-12-22' }], broken: [] }, () => {})",
+  openCalendarDialog: 'openCalendarDialog()',
+  openCaptureDialog: 'openCaptureDialog()',
+  openCheckDialog: 'openCheckDialog(n.id)',
+  openCitePicker: 'openCitePicker(n.id, 0)',
+  openColFmtDialog: 'openColFmtDialog(b, 5)',
+  openConfirmDialog: "openConfirmDialog({ title: 'Delete this point?', message: 'Undo brings it back.', confirmLabel: 'Delete' })",
+  openDataPackManager: 'openDataPackManager()',
+  openDateSeriesDialog: 'openDateSeriesDialog(n.id)',
+  openDeckDialog: "openDeckDialog({ title: 'Insert a deck', onResult() {} })",
+  openDiceDialog: "openDiceDialog({ title: 'Roll dice', expr: '2d6', onResult() {} })",
+  openDistributionPanel: "const r = makeDiceRoll('2d6'); n.dice = [r]; openDistributionPanel(n, 'dice', r.key)",
+  openDueDateDialog: 'openDueDateDialog(n.id)',
+  openDupDocIdDialog: "openDupDocIdDialog(['a.opml', 'b.opml'])",
+  openEstimateDialog: "openEstimateDialog({ title: 'Insert an estimate', expr: '5 to 10', onResult() {} })",
+  openFileMenu: 'openFileMenu()',
+  openFormulaDialog: "openFormulaDialog(b, '$6', 'Column', { r: 1, c: 5 })",
+  openGrammarDialog: "openGrammarDialog({ title: 'Insert a grammar', onResult() {} })",
+  openImportDialog: 'openImportDialog()',
+  openInsertDialog: "openInsertDialog({ title: 'Insert a link', fields: [{ key: 'u', label: 'Address' }], onSubmit() {} })",
+  openMarkovDialog: "openMarkovDialog({ title: 'Markov chain', onResult() {} })",
+  openMathDialog: "openMathDialog({ title: 'Insert a calculation', submitLabel: 'Insert', expr: '2+3', onResult() {} })",
+  openNoteEditor: 'openNoteEditor(n.id)',
+  openOracleDialog: 'openOracleDialog({ onResult() {} })',
+  openPillAudit: "const m = { key: 'aud', expr: 'sum(cost)' }; list.math = [m]; openPillAudit(list, 'aud')",
+  openPropsDialog: 'openPropsDialog(n.id)',
+  openQBaseDialog: "openQBaseDialog({ title: 'New query base', submitLabel: 'Create', onResult() {} })",
+  openQueryDialog: "openQueryDialog({ title: 'Insert a query', onResult() {} })",
+  openReconcileDialog: "openReconcileDialog('campaign.opml', false)",
+  openRefileDialog: 'openRefileDialog(n.id)',
+  openRollPalette: 'openRollPalette()',
+  openSaveTemplateDialog: 'openSaveTemplateDialog(n.id)',
+  openSeedDialog: 'openSeedDialog()',
+  openSeqDialog: "openSeqDialog({ title: 'Insert a sequence', onResult() {} })",
+  openSizePicker: 'openSizePicker(el, 0, () => {})',
+  openStarterGallery: 'openStarterGallery()',
+  openTagBrowser: 'openTagBrowser()',
+  openTemplatePicker: 'openTemplatePicker(n.id)',
+  openUnitsDialog: 'openUnitsDialog()',
+  openVarBaseDialog: 'openVarBaseDialog(b)',
+  openVarDialog: "openVarDialog({ title: 'Insert a variable', name: 'gold', expr: '10*2', onResult() {} })",
+  openVarPanel: 'openVarPanel()',
+  openWorkspaceSwitcher: "const was = workspaceDir; workspaceDir = { name: 'Campaign', async *entries() { yield ['a.opml', { kind: 'file', name: 'a.opml' }]; }, async *values() { yield { kind: 'file', name: 'a.opml' }; }, async *keys() { yield 'a.opml'; } }; openWorkspaceSwitcher().finally(() => { workspaceDir = was; })",
+  showAdvanceMenu: 'showAdvanceMenu(el)',
+  showBaseColumnsMenu: 'showBaseColumnsMenu(b, el)',
+  showBaseRowsMenu: 'showBaseRowsMenu(b, el)',
+  showBaseSettingsMenu: 'showBaseSettingsMenu(b, el)',
+  showBlPanel: 'showBlPanel(n.id)',
+  showBrokenLinksReport: 'showBrokenLinksReport()',
+  showBuilderForm: "document.getElementById('btn-builder').click(); showBuilderForm({ id: 'link', label: 'Link', desc: 'A web link' }, document.querySelector('#io-card .builder-pane'))",
+  showBulletPopup: 'showBulletPopup(n.id, el)',
+  showCardMenu: "showCardMenu(b, 1, 1, el)",
+  showCellEditorPop: "showCellEditorPop(b, document.querySelector('.md-table-host [data-r=\"1\"][data-c=\"2\"], .md-table-host [data-c=\"2\"][data-r]'))",
+  showColPanel: 'showColPanel(b, 0, el)',
+  showFnPanel: 'showFnPanel(cited.id)',
+  showFootnotesReport: 'showFootnotesReport()',
+  showGalleryCardMenu: 'showGalleryCardMenu(b, 1, el)',
+  showNestedDialog: "document.getElementById('btn-builder').click(); [...document.querySelectorAll('#io-card .builder-item')].find(i => i.querySelector('.cmd-label')?.textContent === 'Math').click()",
+  showQColPanel: 'showQColPanel(q, 0, el)',
+  showQRowPanel: 'showQRowPanel(q, n.id, el)',
+  showRowPanel: 'showRowPanel(b, 1, el)',
+  showSelTypeMenu: 'selectedIds.add(n.id); showSelTypeMenu(el)',
+  showTodoPicker: 'showTodoPicker(n.id, el)',
+};
+const OVERLAY_HOSTS = '#file-menu,#io-card,#mt-colpanel,#mt-cellpop,#bpop,#slash-menu,#roll-palette,#var-panel,#fn-panel,#bl-panel,#capture-strip,.node-note';
+const seedOverlays = pg => pg.evaluate(() => {
+  const mk = (text, type = 'ul', kids = [], x = {}) => Object.assign(mkNode(text), { type, children: kids }, x);
+  const cost = v => ({ props: [{ key: 'cost', val: String(v) }] });
+  const table = ['| Task | Status | Due | Qty | Unit | Cost |', '| --- | --- | --- | --- | --- | --- |',
+    '| Fix the roof | TODO | 2026-12-28 | 2 | 1200 | |', '| Paint the hall | NEXT | 2026-12-22 | 6 | 42.5 | |', '#+TBLFM: $6=$4*$5'].join('\n');
+  root.footnotes = [{ id: 'src', text: 'The almanac, page 12' }];
+  root.calendar = { id:'vale', name:'Calendar of the Vale', epochDay:0, months: Array.from({ length:12 }, (_, i) => ({ name:'M' + (i + 1), days:30 })), week: { length:7, days:['a','b','c','d','e','f','g'] }, eras: [{ name:'AE', yearZero:1200 }], current: 1181 };
+  root.children = [mk('TODO Order seeds #garden', 'todo'), mk('Costs', 'ul', [mk('Rope', 'ul', [], cost(10)), mk('Nails', 'ul', [], cost(4))]),
+    mk('A claim [^src]'), mk('Omens', 'ul', [], { grammar: [{ key: 'dk', def: 'shuffle: owl | hare', mode: 'shuffle', items: ['owl', 'hare'], result: 'owl' }] }),
+    mk(table, 'base'), mk('', 'base', [], { qbase: { expr: 'is:todo', cols: [{ name: 'Title', field: 'title' }] } })];
+  buildIndex(root); for (const k of root.children) if (k.type === 'base' && !k.qbase) mtRecompute(k);
+  markDirty(); render();
+});
+
+test('every dialog and menu opens, keeps its buttons in view, and uses the shared field and row', { skip: skip() }, async () => {
+  const source = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const named = [...source.matchAll(/^(?:async )?function ((?:open|show)[A-Z]\w*?(?:Dialog|Panel|Menu|Popup|Pop|Form|Picker|Editor|Manager|Palette|Gallery|Audit|Switcher|Report|Browser|Confirm))\(/gm)].map(m => m[1]);
+  assert.ok(named.length > 60, `precondition: the scan found the overlays (${named.length})`);
+  assert.deepEqual([...new Set(named)].sort(), Object.keys(OVERLAY_DRIVERS).sort(), 'an overlay was added or removed: give it a driver here, and look at it');
+
+  const pg = await fresh();
+  const bad = [];
+  for (const [name, js] of Object.entries(OVERLAY_DRIVERS)) {
+    await seedOverlays(pg);
+    const left = await pg.evaluate(h => [...document.querySelectorAll(h)].filter(e => e.getBoundingClientRect().width > 0 && getComputedStyle(e).visibility !== 'hidden').map(e => e.id || e.className), OVERLAY_HOSTS);
+    if (left.length) bad.push(`${name}: the screen was not clear first (${left})`);   // or the last overlay would pass for this one
+    await pg.evaluate(`{ const [n, list, cited, deck, b, q] = root.children, el = document.querySelector('.node-content'); ${js}; void 0; }`)
+      .catch(e => bad.push(`${name}: threw ${String(e).split('\n')[0]}`));
+    await settle(pg);
+    bad.push(...(await pg.evaluate(({ name, hosts }) => {
+      const out = [], shown = e => !!e && e.getBoundingClientRect().width > 0 && getComputedStyle(e).visibility !== 'hidden';
+      const say = m => out.push(name + ': ' + m);
+      const host = [...document.querySelectorAll(hosts)].find(shown);
+      if (!host) return [name + ': nothing opened'];
+      const modal = host.id === 'io-card' || host.id === 'file-menu', H = innerHeight, box = host.getBoundingClientRect();
+      if (modal && ![...host.querySelectorAll('.close-btn')].some(b => shown(b) && /^Close/.test(b.getAttribute('aria-label')))) say('no close button');
+      for (const b of host.querySelectorAll('.io-foot button')) {
+        const r = b.getBoundingClientRect();
+        if (r.bottom > Math.min(H, box.bottom) || r.top < box.top) say(`"${b.textContent}" is out of view`);
+      }
+      if (host.querySelectorAll('.io-foot .primary').length > 1) say('two main buttons');
+      if (modal) for (const f of host.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=color]),textarea,select')) {
+        const c = getComputedStyle(f);
+        if (shown(f) && (!/^(Geist|ui-monospace)/.test(c.fontFamily) || c.fontSize !== '13px' || f.offsetHeight < 32)) say(`field ${f.id || f.className} is ${c.fontSize} ${c.fontFamily.split(',')[0]}, ${f.offsetHeight}px tall`);
+      }
+      for (const r of host.querySelectorAll('.cmd-item,.mt-col-item')) if (shown(r) && r.offsetHeight < 32) say(`row "${r.textContent.trim().slice(0, 20)}" is ${r.offsetHeight}px tall`);
+      return out;
+    }, { name, hosts: OVERLAY_HOSTS })));
+    await pg.evaluate(() => { (ioCancel || closeIo)(); closeIo(); closeFileMenu(); hideBpop(); clearSelection(); hideColPanel(); hideCellPop(); hideSlashMenu();
+      closeRollPalette(); closeVarPanel(); hideFnPanel(); hideBlPanel(); closeCapture(); noteEditId = null; document.activeElement?.blur(); });
+    await waitFn(pg, h => [...document.querySelectorAll(h)].every(e => !e.getBoundingClientRect().width || getComputedStyle(e).visibility === 'hidden'), OVERLAY_HOSTS, 2000).catch(() => {});
+  }
+  assert.deepEqual(bad, []);
+  await pg.close();
+});
+
+test('a tip waits for the dialog to close, and an error does not', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const toast = () => pg.evaluate(() => { const e = document.getElementById('flash-hint'); return e && +e.style.opacity ? e.textContent : ''; });
+  await pg.evaluate(() => { openSeedDialog(); flashHint('Tip: try this'); });
+  await settle(pg);
+  assert.equal(await toast(), '', 'no advice over a dialog');
+  await pg.evaluate(() => flashError('Could not save'));
+  await settle(pg);
+  assert.equal(await toast(), 'Could not save', 'control: a failure is shown at once');
+  await pg.evaluate(() => { _errorHoldUntil = 0; clearTimeout(_hintTimer); document.getElementById('flash-hint').style.opacity = '0'; });
+  await pg.locator('#io-card .io-close').click();
+  await waitFn(pg, () => document.getElementById('flash-hint').textContent === 'Tip: try this', null, 5000);
+  await pg.close();
+});
+
+test('every shortcut in the File menu is written for this keyboard', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => openFileMenu());
+  const keys = await pg.evaluate(() => ({ mac: IS_MAC, keys: [...document.querySelectorAll('#file-menu .cmd-key')].map(e => e.textContent) }));
+  assert.ok(keys.keys.length >= 4, `precondition: the menu prints its shortcuts (${keys.keys})`);
+  assert.deepEqual(keys.keys.filter(k => k.includes('⌘') !== keys.mac), [], 'one row prints the other platform\'s keys');
+  await pg.close();
+});
+
 // 67. #1510 — the concept guide filtered 94 nav entries to 18 to 0 with focus still in its search
 // box and said nothing at any step, kept the previous entry on screen in full beside a "No results"
 // nav, and answered ArrowDown/Enter on the empty state with nothing at all. Driven, because all
