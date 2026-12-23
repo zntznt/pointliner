@@ -12075,13 +12075,13 @@ test('a surface you finish by tapping opens without the keyboard on touch, and o
     buildIndex(root, null); markDirty(); render();
   });
   const at = () => pg.evaluate(() => { const a = document.activeElement;
-    return { typing: a.matches('input, textarea, [data-editing]'), inside: !!a.closest('#io-card, #file-menu'), day: a.dataset.ep ? formatEpochDays(+a.dataset.ep) : null }; });
+    return { typing: a.matches('input, textarea, [data-editing]'), ringed: a.matches('#io-card, #file-menu') && getComputedStyle(a).outlineStyle !== 'none', inside: !!a.closest('#io-card, #file-menu'), day: a.dataset.ep ? formatEpochDays(+a.dataset.ep) : null }; });
   const doors = { 'File menu': () => openFileMenu(), 'the guide': () => openGuide(), 'All commands': () => launchBuilder(),
     'Refile': () => openRefileDialog(root.children[0].id), 'Tags': () => openTagBrowser(), 'Schedule': () => openDueDateDialog(root.children[1].id) };
   for (const [name, open] of Object.entries(doors)) {
     await pg.evaluate(open); await settle(pg);
     const f = await at();
-    assert.deepEqual([f.typing, f.inside], [false, true], `${name}: focus is inside it, and not in a text field`);
+    assert.deepEqual([f.typing, f.inside, f.ringed], [false, true, false], `${name}: focus is inside it, not in a text field, and draws no ring round the panel`);
     await pg.keyboard.press('Escape'); await settle(pg);
     if (name === 'Schedule') { assert.equal((await at()).typing, true, 'Escape steps from the calendar to its field, as before'); await pg.keyboard.press('Escape'); await settle(pg); }
     assert.equal(await pg.evaluate(() => ioBack.classList.contains('on')), false, `${name}: Escape still closes it`);
@@ -12090,7 +12090,7 @@ test('a surface you finish by tapping opens without the keyboard on touch, and o
   await pg.evaluate(() => openDueDateDialog(root.children[1].id)); await settle(pg);
   assert.equal((await at()).day, '2027-01-08', 'the calendar is open on its date');
   await pg.locator('.cal-open .cal-day', { hasText: /^15$/ }).tap(); await settle(pg);
-  assert.deepEqual(await at(), { typing: false, inside: true, day: '2027-01-15' }, 'picking a day does not raise it either');
+  assert.deepEqual(await at(), { typing: false, ringed: false, inside: true, day: '2027-01-15' }, 'picking a day does not raise it either');
   await pg.locator('#io-card .io-btn.primary').tap(); await settle(pg);
   assert.equal(await pg.evaluate(() => root.children[1].props.find(p => p.key === 'due').val), '2027-01-15');
   // The negative case: here typing is the only way on.
