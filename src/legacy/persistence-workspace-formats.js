@@ -2899,48 +2899,106 @@ function bibToPoints(text) {
   return heading.children.length ? { points: [heading], skipped: [...skipped] } : { points: [], skipped: [...skipped] };
 }
 
-// ─── #1282: read-only shareable web page — the OUT seam (mirror of Markdown import, the IN seam) ───
-// The self-contained HTML export packs the whole app and
-// "reopens as the live app"; a client can't just READ it. This renders a STATIC page: every pill
-// frozen to its shown value (via the SAME flattenArtifacts the Markdown export uses, so the two never
-// diverge), a check shown as its verdict, no script, no editing, opens in any browser.
-// Respects Exclude-from-export (the caller
-// prunes first). Pure string builders, Node-testable.
+// ─── #1282: read-only shareable web page ───
+// A STATIC page: every pill frozen to its shown value (the flattenArtifacts the Markdown export uses),
+// a check shown as its verdict, no script. Pure string builders, except readonlyThemeCss.
 function checkVerdictHtml(v) {
   if (v === 'pass')  return ' <span class="ro-chk ro-pass" title="check passes">✓</span>';
   if (v === 'fail')  return ' <span class="ro-chk ro-fail" title="check fails">✗</span>';
   if (v === 'error') return ' <span class="ro-chk ro-err" title="check cannot be evaluated">⚠</span>';
   return '';
 }
-function nodeToReadonlyHtml(node, varMap, hide) {
+// Nothing on the page can be pressed: the app's markup, minus its controls and what they would say.
+function readonlyStatic(html) {
+  return html.replace(/<button\b[\s\S]*?<\/button>|<span class="md-task-pad"[^>]*><\/span>/g, '')
+    .replace(/<[a-z][^>]*>/g, (tag) => {
+      if (tag.startsWith('<span class="brace-attempt')) return '<span>';
+      if (tag.includes(' role="button"')) tag = tag.replace(/ (?:role|title|aria-label|aria-expanded)="[^"]*"/g, '');
+      if (tag.startsWith('<input ')) tag = tag.replace('<input ', '<input disabled ');
+      if (tag.startsWith('<a href="#')) tag = tag.replace(' target="_blank" rel="noopener"', '');
+      return tag.replace(/ (?:contenteditable|tabindex|data-(?!color=|agg=)[a-z0-9-]+)="[^"]*"/g, '');
+    });
+}
+// A base as the app draws it: roles, number formats, alignment and footer. Dates stay as written,
+// because "3d overdue" stops being true the day after the page is saved.
+function baseReadonlyHtml(node, varMap, link) {
+  const model = mtModelRead(node), tblfm = extractTblfm(node.text), last = mtLastDataRow(node, model);
+  const kinds = mtColRoles(node) || [], roles = kinds.map(r => r === 'date' ? null : r);
+  const cls = model.aligns.map((a, c) => ({ center: ' mt-a-center', right: ' mt-a-right' })[effectiveAlign(a, roles[c], colIsNumeric(model.rows, c, last))] || (kinds[c] === 'date' ? ' ro-date' : ''));
+  const cell = (r, c) => mtCellHtml(node, link(flattenArtifacts(model.rows[r][c] || '', node, varMap)), c, roles);
+  let h = '<div class="md-table-static"><div class="mt-scroll"><table class="md-table"><tr>';
+  cls.forEach((k, c) => { h += `<th class="mt-cell mt-headcell${k}">${cell(0, c)}</th>`; });
+  h += '</tr>';
+  for (let r = 1; r < model.rows.length; r++) {
+    h += r > last ? '<tr class="mt-total-row">' : '<tr>';
+    cls.forEach((k, c) => {
+      const agg = r > last ? aggKindLabel(mtColAggKind(tblfm, c + 1)) : '';
+      h += `<td class="mt-cell${k}${agg ? ` mt-total-cell" data-agg="${escQ(agg)}` : ''}">${cell(r, c)}</td>`;
+    });
+    h += '</tr>';
+  }
+  return h + '</table></div></div>';
+}
+// Siblings, with each run of bullets or numbers as one real list. Numbers count past whatever interrupts them.
+function readonlyPoints(nodes, varMap, hide) {
+  let out = '', open = '', n = 0;
+  for (const c of nodes || []) {
+    if (c.noexport) continue;
+    const type = deriveTypeFromText(c.text) || c.type || 'ul';
+    const want = type === 'ul' || type === 'ol' ? type : '';
+    if (want !== open) {
+      if (open) out += `</${open}>`;
+      if (want) out += want === 'ol' && n ? `<ol class="ro-list" start="${n + 1}">` : `<${want} class="ro-list">`;
+      open = want;
+    }
+    if (want === 'ol') n++;
+    out += nodeToReadonlyHtml(c, varMap, hide, want ? 'li' : 'div');
+  }
+  return open ? out + `</${open}>` : out;
+}
+function nodeToReadonlyHtml(node, varMap, hide, el = 'div') {
   if (!node || node.noexport) return '';
   const type = deriveTypeFromText(node.text) || node.type || 'ul';
-  // Same two-step the Markdown export uses so the two never diverge: pills → their shown values, then
-  // internal [[wiki-links]] → CommonMark [label](#id) (external [text](url) links pass through as-is).
-  // mdToHtml then renders headings / quotes / tasks / emphasis / links to HTML.
-  // A reader-facing page wants the RESULT ONLY ("6", "98.6 (79–118)"), never the recipe ("2d6 = 6") —
-  // frozenTokenText emits result-only for a `para`, so present a para-typed VIEW of the node (its pill
-  // sidecars are shared by reference, so every pill still resolves) to force clean values for any type.
+  // The Markdown export's two steps (pills → values, wiki-links → [label](#id)), then mdToHtml.
+  // frozenTokenText gives the result without its recipe for a `para`, so every type is viewed as one.
   const proseView = node.type === 'para' ? node : { ...node, type: 'para' };
-  const roLink = (t, _d, id) => mdLinkOut(t, id, '');
-  const flat = linkText(flattenArtifacts(node.text, proseView, varMap, true), 0, roLink, undefined, hide);
-  // A code block is a BLOCK (#1493): the paragraph path would ship the literal ``` fence and any
-  // language token as body text, not monospaced, with the line breaks collapsed by HTML. Same reader as the app
-  // (codeBlockParts), so the page and the screen agree on where the code starts.
+  // Only a point that is on this page can be linked to; any other target is just its words.
+  const roLink = (t, d, id) => (!d || d === (root.docId || '')) && nodeById(id) && !hide?.has(id) ? mdLinkOut(t, id, '') : t;
+  const link = (t) => stripUnwrittenFnRefs(linkText(t, 0, roLink, undefined, hide), root.footnotes);
+  const flat = link(flattenArtifacts(type === 'ol' ? textForDisplay(node) : node.text, proseView, varMap, true));
+  // #1493: the app's own reader, so the page and the screen agree on where the code starts.
   let inner;
   if (type === 'code') {
     const cb = codeBlockSource(node);
     inner = '<pre class="ro-code"><code' + (cb.lang ? ' class="language-' + escQ(cb.lang) + '"' : '') + '>'
           + mdToHtml(cb.body, true) + '</code></pre>';
-  } else inner = mdToHtml(flat, false);
+  } else if (type === 'base') inner = baseReadonlyHtml(node, varMap, link);
+  else {
+    const { keyword, priority, body } = parseTodo(flat);
+    inner = keyword ? todoLineHtml(keyword, priority, body) : mdToHtml(flat, false);
+  }
   const chk = checkExprOf(node);
-  if (chk) inner += checkVerdictHtml(evalCheck(node, varMap));
-  // #1698: the note takes the body's link step too; mdToHtml alone drew a link as its live title.
-  if (node.note) inner += '<div class="ro-note">' + mdToHtml(linkText(node.note, 0, roLink, undefined, hide)) + '</div>';
-  let kids = '';
-  for (const c of node.children || []) kids += nodeToReadonlyHtml(c, varMap, hide);
+  if (chk) inner = inner.replace(/(<\/h[1-6]>)?$/, checkVerdictHtml(evalCheck(node, varMap)) + '$1');   // beside a heading's words, not under them
+  if (node.note) inner += '<div class="node-note">' + mdToHtml(link(node.note)) + '</div>';
+  const props = (node.props || []).filter(p => { const k = (p.key || '').trim().toLowerCase(); return k !== CHECK_KEY && !TIMESTAMP_KEYS.has(k); });
+  if (props.length) inner += '<div class="props-area">' + props.map(p => `<span class="prop-chip"><span class="prop-key">${escHtml(p.key)}</span><span class="prop-val">${mdInline(link(String(p.val ?? '')))}</span></span>`).join(' ') + '</div>';
+  let kids = readonlyPoints(node.children, varMap, hide);
   if (kids) kids = '<div class="ro-kids">' + kids + '</div>';
-  return '<div class="ro-pt">' + inner + kids + '</div>';
+  return `<${el} class="ro-pt nt-${type}" id="${escQ(node.id)}">` + readonlyStatic(inner) + kids + `</${el}>`;
+}
+// The markers become links to the notes under the page, and each note links back to its first marker.
+function readonlyFootnotes(body, rootNode) {
+  const order = footnoteOrder(rootNode), used = new Set();
+  const text = body.replace(/<sup class="fn-ref">\[(\d+)\]<\/sup>/g, (_, n) => {
+    const first = !used.has(n); used.add(n);
+    return `<sup class="fn-ref"${first ? ` id="ref-${n}"` : ''}><a href="#note-${n}" aria-label="Footnote ${n}">${n}</a></sup>`;
+  });
+  let notes = '';
+  for (const [id, n] of order) {
+    const fn = used.has(String(n)) && (rootNode.footnotes || []).find(f => f.id === id);
+    if (fn) notes += `<li id="note-${n}" value="${n}">${readonlyStatic(mdToHtml(linkText(fn.text, 0, undefined, undefined, noexportIds(root))))} <a href="#ref-${n}" aria-label="Back to the text">↩</a></li>`;
+  }
+  return notes ? text + '<ol class="ro-notes">' + notes + '</ol>' : text;
 }
 // A page title: the first heading point's cleaned text, else a neutral fallback (there is no doc-name
 // primitive; the first H is what a reader sees at the top anyway). Pure.
@@ -2948,39 +3006,62 @@ function readonlyDocTitle(rootNode) {
   for (const n of (rootNode?.children || [])) if (/^h[1-6]$/.test(deriveTypeFromText(n.text) || '')) return auditTitle(n.text);
   return 'Shared document';
 }
+// Only the page's own layout. Type, colour, tables and every inline mark come from the app's
+// stylesheet (readonlyThemeCss), so a restyle there reaches the page without a second copy here.
 const RO_EXPORT_CSS =
-  ':root{--ro-fg:#1a1a1a;--ro-bg:#fff;--ro-muted:#6b7280;--ro-line:#e5e7eb;--ro-ok:#15803d;--ro-bad:#b91c1c;--ro-warn:#b45309}' +
-  '@media(prefers-color-scheme:dark){:root{--ro-fg:#e5e7eb;--ro-bg:#16181d;--ro-muted:#9ca3af;--ro-line:#2b2f36;--ro-ok:#4ade80;--ro-bad:#f87171;--ro-warn:#fbbf24}}' +
-  '*{box-sizing:border-box}body{margin:0;background:var(--ro-bg);color:var(--ro-fg);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}' +
-  '.ro-doc{max-width:44rem;margin:0 auto;padding:2.5rem 1.25rem 1rem}' +
-  '.ro-pt{margin:.15rem 0}.ro-kids{margin-left:1.25rem;padding-left:.75rem;border-left:1px solid var(--ro-line)}' +
-  // #1493: a code block is a block on the page too, not a run of prose.
-  '.ro-code{margin:.4rem 0;padding:.6rem .8rem;background:color-mix(in srgb,var(--ro-fg) 5%,transparent);border:1px solid var(--ro-line);border-radius:4px;overflow-x:auto;white-space:pre}' +
-  '.ro-code code{background:none;padding:0;border-radius:0;font-size:.88em}' +
-  'h1,h2,h3,h4,h5,h6{line-height:1.25;margin:1.1em 0 .3em}h1{font-size:1.9rem}h2{font-size:1.5rem}h3{font-size:1.25rem}' +
-  'p{margin:.25rem 0}a{color:inherit;text-decoration:underline}code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.9em;background:color-mix(in srgb,var(--ro-fg) 8%,transparent);padding:.05em .3em;border-radius:4px}' +
-  'blockquote{margin:.4rem 0;padding:.1rem 0 .1rem .9rem;border-left:3px solid var(--ro-line);color:var(--ro-muted)}' +
-  'ul.md-list{margin:.2rem 0;padding-left:1.2rem}.md-task{list-style:none}' +
-  '.ro-note{color:var(--ro-muted);font-size:.92em;margin:.15rem 0 .35rem;padding-left:.75rem;border-left:2px solid var(--ro-line)}' +
-  '.ro-chk{font-weight:700}.ro-pass{color:var(--ro-ok)}.ro-fail{color:var(--ro-bad)}.ro-err{color:var(--ro-warn)}' +
-  '.ro-foot{max-width:44rem;margin:2rem auto 0;padding:1rem 1.25rem;border-top:1px solid var(--ro-line);color:var(--ro-muted);font-size:.85rem}' +
-  '.ro-empty{color:var(--ro-muted)}';
+  'body{margin:0;padding:0;min-height:0}' +
+  '.ro-doc{max-width:720px;margin:0 auto;padding:48px 24px 24px}.ro-doc>.ro-pt:first-child{padding-top:0}' +
+  '.ro-list{padding-left:var(--ind)}ul.ro-list{list-style:disc}li.ro-pt::marker{color:var(--bullet);font-variant-numeric:tabular-nums}' +
+  '.ro-pt{margin:4px 0}.ro-list+.ro-pt,.ro-pt+.ro-list{margin-top:12px}.ro-pt>.md-h{margin:0 0 4px}.nt-para>.ro-kids,.nt-todo>.ro-kids,.nt-quote>.ro-kids{margin-left:var(--ind)}' +
+  '.ro-code{font-family:var(--mono);font-size:var(--em-md);line-height:1.5;margin:8px 0;padding:10px 14px;background:var(--cbg);border:1px solid var(--bdr);border-radius:var(--r-md);overflow-x:auto;white-space:pre}' +
+  '.ro-code code{background:none;padding:0;font-size:1em}' +
+  '.ro-doc a[href]:hover{text-decoration:underline}.ro-doc :target{background:var(--hl)}' +
+  '.md-table-static{margin:8px 0}.ro-doc .mt-total-row>*{border-top:1px solid var(--bdr-ui);border-bottom:0}' +
+  '.ro-doc :is(.hashtag,.prop-chip,.todo-state,.todo-prio,.fn-ref,.md-task-check,.node-note){cursor:auto;user-select:auto}' +
+  '.ro-doc :is(.node-note,.props-area){padding-inline:0}.ro-date{white-space:nowrap}' +
+  '@media(max-width:560px){.ro-doc .mt-cell:first-child{min-width:132px}}' +
+  '.ro-chk{font-weight:700}.ro-pass{color:var(--ok)}.ro-fail{color:var(--bad)}.ro-err{color:var(--warn)}.ro-empty{color:var(--muted)}' +
+  '.ro-notes{margin-top:32px;padding:12px 0 0 var(--ind);border-top:1px solid var(--bdr);font-size:var(--em-md);color:var(--muted)}' +
+  '.ro-foot{max-width:720px;margin:0 auto;padding:12px 24px 32px;color:var(--muted);font-size:var(--fs-sm)}' +
+  '@page{margin:18mm 16mm}@media print{.ro-doc,.ro-foot{max-width:none;padding-inline:0}tr,blockquote,pre{break-inside:avoid}.md-h{break-after:avoid}}';
+// The app's own rules, fonts and palette, cut down to what `body` uses. The dark palette is for
+// screens only, so paper gets dark ink; the reader's setting picks the theme, not the author's.
+function readonlyThemeCss(body) {
+  const page = new DOMParser().parseFromString('<main class="ro-doc node-content">' + body + '</main>', 'text/html');
+  const pick = (rules) => {
+    let css = '';
+    for (const r of rules) {
+      if (r instanceof CSSFontFaceRule) css += r.cssText;
+      else if (r instanceof CSSMediaRule) {
+        const inner = /print/.test(r.conditionText) ? '' : pick(r.cssRules);
+        if (inner) css += '@media ' + (/scheme/.test(r.conditionText) ? 'screen and ' : '') + r.conditionText + '{' + inner + '}';
+      } else if (r instanceof CSSStyleRule) {
+        // a pseudo-element is never matched, so test what it hangs from
+        try { if (page.querySelector(r.selectorText.replace(/(^|[\s,>+~(])::[\w-]+/g, '$1*').replace(/::[\w-]+/g, ''))) css += r.cssText; } catch (_) { /* a selector only the live app can hold */ }
+      }
+    }
+    return css;
+  };
+  const accent = ACCENT_PRESETS.find(p => p.id === accentId) || ACCENT_PRESETS[0];
+  return pick(document.querySelector('style:not([id])').sheet.cssRules) +
+    `:root{--acc:${accent.light}}@media screen and (prefers-color-scheme:dark){:root{--acc:${accent.dark}}}`;
+}
 // #1890: the shared page opens OUTSIDE the app, where the app's CSP does not reach. Its own policy
 // runs no script even if an escape is ever missed, and loads web images only when the document opted in (#1325).
 function readonlyExportCsp(allowWebImages) {
-  return "default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:" + (allowWebImages ? ' https:' : '') + "; base-uri 'none'; form-action 'none'";
+  return "default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data: blob:" + (allowWebImages ? ' https:' : '') + "; base-uri 'none'; form-action 'none'";
 }
-function docToReadonlyHtml(rootNode) {
+function docToReadonlyHtml(rootNode, themeCss = () => '') {
   const varMap = collectVars(rootNode);
   const title = escHtml(readonlyDocTitle(rootNode));
   const hide = noexportIds(root);   // #1698: a link to an excluded point never prints its title (live root, as in toMarkdown)
-  const body = (rootNode?.children || []).map(n => nodeToReadonlyHtml(n, varMap, hide)).join('');
+  const body = readonlyFootnotes(readonlyPoints(rootNode?.children, varMap, hide), rootNode);
   return '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">' +
     '<meta http-equiv="Content-Security-Policy" content="' + readonlyExportCsp(!!rootNode?.allowWebImages) + '">' +
     '<meta name="referrer" content="no-referrer">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-    '<title>' + title + '</title><style>' + RO_EXPORT_CSS + '</style></head>' +
-    '<body><main class="ro-doc">' + (body || '<p class="ro-empty">This document has no points to share.</p>') + '</main>' +
+    '<title>' + title + '</title><style>' + themeCss(body) + RO_EXPORT_CSS + '</style></head>' +
+    '<body><main class="ro-doc node-content">' + (body || '<p class="ro-empty">This document has no points to share.</p>') + '</main>' +
     '<footer class="ro-foot">A read-only copy shared from Pointliner. Numbers, rolls and checks show the values they had when it was saved.</footer></body></html>';
 }
 
@@ -3076,7 +3157,7 @@ function exportMarkdown() { const n = downloadText(withFoldedActive(() => toMark
 function exportPlainText() { const n = downloadText(withFoldedActive(() => toPlainText(root)), '.txt', 'text/plain'); flashHint('Exported a copy: “' + n + '”' + exportedNote(root, true)); }
 // #1282: the read-only shareable page. Frozen like the .md/.txt exports (values, not the live app), so
 // exportedNote's frozen-copy wording applies; a client opens it in any browser with no Pointliner.
-function exportReadonlyHtml() { const n = downloadText(withFoldedActive(() => docToReadonlyHtml(root)), '.html', 'text/html'); flashHint('Saved a read-only page anyone can open in a browser: “' + n + '”' + exportedNote(root, true)); }
+function exportReadonlyHtml() { const n = downloadText(withFoldedActive(() => docToReadonlyHtml(root, readonlyThemeCss)), '.html', 'text/html'); flashHint('Saved a read-only page anyone can open in a browser: “' + n + '”' + exportedNote(root)); }
 // #1310: export a section's rows as a .csv an accountant or spreadsheet opens (the OUT mirror of paste).
 function exportSectionCsv(nodeId) {
   const node = nodeById(nodeId); if (!node) return;

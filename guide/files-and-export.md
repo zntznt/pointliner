@@ -83,8 +83,10 @@ README, or create a portable archive. From the **File** menu:
   source you typed, not the value they happen to show), because a code block is literal text and a
   reader is meant to copy it. Paste that Markdown back in and it arrives as a code block again.
 - **Shareable page** is a read-only web page: a clean, static page anyone opens in any browser
-  with no app, where every pill shows the value it had when you saved. Send this one when someone
-  just needs to read your work.
+  with no app, where every pill shows the value it had when you saved. It looks like your document
+  does here, with your accent color, and follows the reader's own light or dark setting. Links
+  between points work, properties show, and footnotes are listed at the end. Send this one when
+  someone just needs to read your work.
 - **Web page (HTML)** packs the entire app and your document into one file. It works offline,
   opens in any browser and keeps all the interactive features (dice, generators and calculations)
   live, so the person you hand it to can re-roll and recompute on their own machine.

@@ -704,7 +704,7 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
   border:1.5px solid var(--bdr-ui);border-radius:var(--r-badge);background:transparent;transition:background var(--dur-fast),border-color var(--dur-fast)}
 .md-task-check:hover{border-color:var(--acc)}
 .md-task-check:checked{background:color-mix(in srgb,var(--acc) 16%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}   /* done is quiet: the on tint, not a solid tile */
-.md-task-check:checked::before{content:'';position:absolute;inset:25% 18% 40%;border:solid var(--acc);border-width:0 0 2px 2px;transform:rotate(-45deg)}   /* out of flow: in flow it moved the box's baseline */
+.md-task-check:checked::before{content:'';position:absolute;inset:25% 18% 40%;border-style:solid;border-color:var(--acc);border-width:0 0 2px 2px;transform:rotate(-45deg)}   /* out of flow: in flow it moved the box's baseline */
 @media(forced-colors:active){.md-task-check{appearance:auto}}
 .md-dl{margin:2px 0 2px 0}
 .md-dl dt{font-weight:600}
