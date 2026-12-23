@@ -12104,6 +12104,26 @@ test('a surface you finish by tapping opens without the keyboard on touch, and o
   await touchCtx.close();
 });
 
+test('All commands: on a phone the search box holds its own hint, under the title and the close button', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  for (const w of [320, 360, 390, 560]) {
+    await pg.setViewportSize({ width: w, height: 664 });
+    await pg.evaluate(() => launchBuilder()); await settle(pg);
+    const m = await pg.evaluate(() => {
+      const box = s => ioCard.querySelector(s).getBoundingClientRect(), i = ioCard.querySelector('.builder-search'), cs = getComputedStyle(i);
+      const x = document.createElement('canvas').getContext('2d'); x.font = cs.font;
+      const [t, c, s, b, h] = ['.builder-title', '.guide-close', '.builder-search', '.builder-insert-btn', '.builder-header'].map(box);
+      return { spare: i.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - x.measureText(i.placeholder).width,
+        rows: t.right <= c.left && t.bottom <= s.top && s.right <= b.left && Math.abs(s.top - b.top) < 6, inside: Math.max(c.right, b.right) <= h.right && b.bottom <= h.bottom };
+    });
+    assert.ok(m.spare >= 0, `${w}: the hint fits its box (${Math.round(m.spare)}px to spare)`);
+    assert.deepEqual([m.rows, m.inside], [true, true], `${w}: title and close, then search and Insert, all inside the header`);
+    await pg.evaluate(() => closeBuilderWindow()); await settle(pg);
+  }
+  assert.deepEqual(pageErrors, []);
+  await touchCtx.close();
+});
+
 // #1777: an edit door lands on the VALUE it was opened to change, and an Enter that cannot save says
 // why on the field it is about. Driven because focus is exactly what a source pin cannot see.
 test('#1777 Edit variable opens on the value; a bad-name Enter refuses out loud; chips open on their field', { skip: skip() }, async () => {
