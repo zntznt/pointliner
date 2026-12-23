@@ -282,24 +282,19 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 .tbtn-toggle:hover{background:color-mix(in srgb,var(--fg) 6%,transparent);color:var(--fg)}
 .tb-group{margin-left:10px}   /* + the 2px gap = 12 between kinds */
 @media(max-width:1060px){#toolbar-row{gap:4px}.tb-group{margin-left:4px}#level-ctl{margin-right:4px}#level-ctl .lvl-btn{min-width:22px;padding-inline:4px}}   /* everything still fits at 1000 */
-/* The toolbar's icon toggles live in one horizontally-scrollable cluster so a narrow screen
-   (or an 8th button when the Chronicle is bound) scrolls the row instead of clipping the last
-   button off the right edge. min-width:0 lets it shrink below its content width in the flex row,
-   flex-shrink:1 makes it the thing that gives, and the scrollbar is hidden (it is a short
-   icon strip, not a scroll region a user needs a visible bar for). The 5px top/right padding +
-   negative margins keep the Done button's absolute count badge (top/right -4px) from being
-   clipped by overflow, without shifting the buttons. The bar only ever scrolls when the icons
-   don't fit (narrow phone, or the 8th Chronicle button); at any comfortable width it is inert. */
+/* The toolbar's icon toggles live in one cluster. What does not fit folds into its last button, "⋯"
+   (fitToolbar). The 5px top/right padding + negative margins keep the Done button's absolute count
+   badge (top/right -4px) from being clipped by overflow, without shifting the buttons. */
 /* Per-strip: only the gap and, for the toolbar, the focus-ring escape. Everything structural is
    in .scroll-strip below — including display:flex, which is NOT optional: without it the strip is
    a block box and the buttons stack vertically (measured: the quick bar rendered 213px tall). */
 /* #1560: the strip gives FIRST, and never gives everything. Both it and .save-status can shrink
    now, and flex shrinks every shrinkable item in proportion -- so the chip started truncating at
-   786px while the strip still had room, which is backwards: scrolling the icons is the designed
-   degradation (UXP-258), truncating the save message is the fallback. A large shrink factor makes
-   the strip absorb effectively all of it until the floor below. The floor is one button, so the
-   strip can never collapse to nothing and leave the row with no visible icons at all (P2). */
-#tbtn-cluster{gap:2px;padding:5px 5px 0 0;margin:-5px -5px 0 0;min-width:44px}
+   786px while the strip still had room, which is backwards: folding the icons is the designed
+   degradation, truncating the save message is the fallback. A large shrink factor makes
+   the strip absorb effectively all of it until the floor below. The floor is one button, so
+   "⋯", which holds every other, always shows (P2). */
+#tbtn-cluster{gap:2px;padding:5px 5px 0 0;margin:-5px -5px 0 0;min-width:49px}
 #eb-tools{gap:4px}
 #qb-tools{gap:4px}
 /* ── .scroll-strip: the one way a fixed bar yields (UXP-258, UXP-259) ────────────────────────
@@ -423,7 +418,7 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 .fm-toggle.cur .fm-choice-mark::after{content:'✓'}
 /* a toolbar feature the user has hidden from the top-right cluster (item 5). !important so it
    wins over each button's own conditional display logic (chronicle's calendar gate, etc.). */
-.tb-user-hidden{display:none!important}
+.tb-user-hidden,.tb-folded,#btn-more[hidden]{display:none!important}
 /* accent picker row */
 #accent-row{display:flex;align-items:center;gap:8px;padding:5px 9px 8px 45px}
 .acc-row-lbl{font-size:var(--fs-label);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);white-space:nowrap;flex-shrink:0}
@@ -1124,6 +1119,11 @@ body.mt-resizing,body.mt-resizing *{user-select:none}
 .mt-col-item.mt-col-disabled{opacity:.4;cursor:default;pointer-events:none}
 .mt-col-item-check{color:var(--acc);font-size:var(--fs-xs);visibility:hidden}
 .mt-col-item.on .mt-col-item-check{visibility:visible}
+.mt-col-item>i{width:18px;text-align:center;color:var(--muted)}
+.mt-col-item>i+.mt-col-item-label{flex:1}
+.mt-col-item-note{color:var(--muted);font-size:var(--fs-sm)}
+#btn-more{font-size:var(--fs-title);font-weight:700}
+.mt-col-rule{height:1px;background:var(--bdr);margin:4px 10px}
 /* read-only formula-driven cells (non-color distinction required) */
 .mt-computed{background:color-mix(in srgb,var(--fg) 3%,transparent)!important;cursor:default}
 th.mt-col-computed .mt-name-pill:not(:focus):not(:empty)::before{content:'Σ\00a0';font-size:var(--em-xs);font-weight:500;color:var(--muted)}/* said once, in the header */
@@ -2597,9 +2597,9 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
   /* In-flow flex search fills the space between the logo and the icons. Give it a min-width
      floor so the AT-REST field never collapses to near-nothing at the narrow end of this range
      (~561-680px, where it was ~50px of usable typing behind 74px of icon chrome). The floor is
-     capped to the viewport so it can't itself cause overflow, and since #tbtn-cluster now
-     scrolls (it is flex-shrink:1), the icon strip absorbs the squeeze instead of the search. */
-  #search-wrap{position:relative;left:auto;transform:none;flex:1 1 auto;min-width:min(190px,calc(100vw - 130px))}
+     capped to the viewport so it can't itself cause overflow. It starts at that floor and only
+     grows into what the icons leave: an empty field must not push tools into "⋯". */
+  #search-wrap{position:relative;left:auto;transform:none;flex:1 1 190px;min-width:min(190px,calc(100vw - 130px))}
   #search-box{width:100%}
 }
 /* Middle widths (561–950px): the reflow above makes search an in-flow flex item that
@@ -2627,13 +2627,8 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
   .logo{padding:4px 4px}
   .logo-mark{width:20px;height:20px}
   #toolbar-row{gap:6px;padding:0 8px}
-  /* UXP-258: the toolbar is ONE strip at every width. #827 item 14 let the row wrap here,
-     because the cluster's overflow was a scrollbar-less clip with no affordance — icons past
-     the edge simply vanished. The strip now scrolls (base #tbtn-cluster rule) and says so with
-     an edge fade driven by syncScrollCue, so the reason for wrapping is gone: a second
-     row changes the toolbar's HEIGHT as buttons accumulate, which moves every surface below it
-     and reads as breakage. Scrolling degrades in one axis instead (P1). No rules here — the
-     base strip already carries flex-shrink:1 / min-width:0 / overflow-x:auto. */
+  /* The toolbar is ONE strip at every width: a second row would change its HEIGHT as buttons
+     accumulate and move every surface below it (UXP-258). */
   /* Phone: put the search magnifier immediately after the logo (hide the first spacer,
      the one between the dirty-dot and the search wrap), and keep the second spacer so it
      pushes the 5 icon toggles to the right. */
@@ -3162,6 +3157,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
     <button id="btn-timeline" class="tbtn-toggle" title="Timeline" aria-label="Timeline" aria-pressed="false"><i class="fa-solid fa-timeline"></i></button>
     <button id="btn-done" class="tbtn-toggle" title="Done points are shown. Click to hide them." aria-label="Done points" aria-pressed="true"><i class="fa-solid fa-check"></i><span id="btn-done-badge" class="tbtn-badge" aria-hidden="true"></span></button>
     <button id="btn-notes" class="tbtn-toggle" title="Notes are shown. Click to hide them." aria-label="Notes" aria-pressed="true"><i class="fa-regular fa-file-lines"></i></button>
+    <button id="btn-more" class="tbtn-toggle" title="More tools" aria-label="More tools" aria-haspopup="menu" hidden>⋯</button>
     </div>
     <button id="sc-toggle" class="tbtn-toggle tb-group" type="button" title="Help and guide" aria-label="Open help and guide" aria-haspopup="dialog" aria-expanded="false">?</button>
   </div>
@@ -13397,7 +13393,7 @@ function mtMenuBuilder(panel) {
     s.textContent = label;
     panel.appendChild(s);
   };
-  const addItem = (label, { active = false, disabled = false, danger = false, title = '', onApply } = {}) => {
+  const addItem = (label, { active = false, disabled = false, danger = false, title = '', icon = '', note = '', onApply } = {}) => {
     const item = document.createElement('div');
     item.className = 'mt-col-item' + (active ? ' on' : '') + (disabled ? ' mt-col-disabled' : '') + (danger ? ' mt-col-danger' : '');
     item.setAttribute('role', 'menuitem');
@@ -13413,10 +13409,13 @@ function mtMenuBuilder(panel) {
     // passes a plain string, so escaping here is idempotent and the correct single escape point.
     item.innerHTML = '<span class="mt-col-item-label">' + escHtml(label) + '</span>' +
                      '<span class="mt-col-item-check" aria-hidden="true">✓</span>';
+    if (icon) item.insertAdjacentHTML('afterbegin', '<i class="' + escHtml(icon) + '" aria-hidden="true"></i>');
+    if (note) item.lastChild.outerHTML = '<span class="mt-col-item-note">' + escHtml(note) + '</span>';   // its state, in words, where a choice has its tick
     if (!disabled) item.addEventListener('mousedown', e => { e.preventDefault(); onApply(); hideColPanel(); });
     panel.appendChild(item);
   };
-  return { addSection, addItem };
+  const addRule = () => { const r = document.createElement('div'); r.className = 'mt-col-rule'; r.setAttribute('role', 'separator'); panel.appendChild(r); };
+  return { addSection, addItem, addRule };
 }
 function mtOpenMenu(panel, anchorEl) {
   mtPanelReturn = document.activeElement;
@@ -18655,7 +18654,7 @@ function stripReturnFocus(returnId, btnId) {
   // Blur first: focus parked on a toolbar button means the outline's arrows do not reach the row
   // cursor at all (outlineOwnsKeys, #1512) and Enter re-opens the strip you were leaving.
   if (plan.to === 'cursor') { document.activeElement?.blur?.(); moveRowCursor(plan.id); return; }
-  document.getElementById(btnId)?.focus();
+  toolbarDoor(btnId)?.focus();
 }
 
 let captureReturnId = null;
@@ -19331,7 +19330,7 @@ function syncChronicleButton() {
   const btn = document.getElementById('btn-chronicle'); if (!btn) return;
   const bound = !!chronicleHome();
   btn.style.display = bound ? '' : 'none';
-  syncScrollCues();  // an 11th visible icon can push the strip into overflow
+  fitToolbar();
   if (!bound && chronicleOpen) closeChronicleStrip();
 }
 function toggleChronicleStrip() { if (chronicleOpen) closeChronicleStrip(); else openChronicleStrip(); }
@@ -44043,7 +44042,7 @@ function closeAgenda() {
   const btn = document.getElementById('btn-agenda');
   // #1464: if focus is still inside the strip we are about to hide, hand it back to the button that
   // opened it -- otherwise it lands on <body> and the next Tab restarts from the top of the page.
-  if (strip.contains(document.activeElement)) btn.focus();
+  if (strip.contains(document.activeElement)) toolbarDoor('btn-agenda').focus();
   strip.classList.remove('on');
   btn.classList.remove('active');
   btn.setAttribute('aria-pressed', 'false');
@@ -44053,7 +44052,7 @@ function toggleAgenda() { if (agendaOpen) closeAgenda(); else openAgenda(); }
 
 document.getElementById('btn-agenda').addEventListener('click', toggleAgenda);
 document.getElementById('agenda-strip').addEventListener('keydown', e => {
-  if (e.key === 'Escape') { e.preventDefault(); closeAgenda(); document.getElementById('btn-agenda').focus(); }
+  if (e.key === 'Escape') { e.preventDefault(); closeAgenda(); toolbarDoor('btn-agenda').focus(); }
   // keep chip/toggle focus from leaking keys to global shortcuts (Tab still navigates)
   if (e.key !== 'Tab') e.stopPropagation();
 });
@@ -45189,16 +45188,69 @@ function applyToolbarPrefs() {
       if (cluster) cluster.appendChild(btn);  // reorder buttons to match TOOLBAR_FEATURES order
     }
   });
-  syncScrollCues();  // hiding/showing buttons changes whether the strip overflows
+  if (cluster) cluster.appendChild(document.getElementById('btn-more'));
+  fitToolbar();
 }
+// Which buttons fold into "⋯" first: the user's own last ones. On touch Capture goes before them,
+// because the quick bar already holds it. Pure.
+function toolbarFoldOrder(ids, touch) {
+  const back = [...ids].reverse();
+  return touch && back.includes('btn-capture') ? ['btn-capture', ...back.filter(id => id !== 'btn-capture')] : back;
+}
+// Buttons that do not fit fold into "⋯" and keep all their state; a menu row only clicks its button.
+function fitToolbar() {
+  const strip = document.getElementById('tbtn-cluster'), more = document.getElementById('btn-more');
+  if (document.getElementById('search-wrap').matches(':focus-within')) return;   // the open field frees room it takes back
+  const over = () => strip.scrollWidth - strip.clientWidth > 1;
+  const btns = TOOLBAR_FEATURES.map(f => document.getElementById(f.id));
+  btns.forEach(b => b.classList.remove('tb-folded'));
+  more.hidden = true;
+  if (over()) {
+    more.hidden = false;
+    for (const id of toolbarFoldOrder(btns.filter(b => b.offsetWidth).map(b => b.id), IS_TOUCH)) {
+      document.getElementById(id).classList.add('tb-folded');
+      if (!over()) break;
+    }
+  }
+  syncMoreTint();
+  syncScrollCue(strip);
+}
+// The tint still means open, recording or hiding something, for whatever is folded away.
+function syncMoreTint() {
+  const on = document.querySelector('#tbtn-cluster .tb-folded.active');
+  document.getElementById('btn-more').classList.toggle('active', !!on);
+}
+// Where focus returns for a toolbar button: a folded one cannot take it.
+function toolbarDoor(id) {
+  const b = document.getElementById(id);
+  return b?.classList.contains('tb-folded') ? document.getElementById('btn-more') : b;
+}
+function showFoldedTools() {
+  const panel = document.getElementById('mt-colpanel');
+  if (panel.classList.contains('on')) { hideColPanel(); return; }
+  armChromeReturn();   // now, while the interrupted edit is still fresh: a row is picked seconds later
+  mtGuardPanelDismiss();
+  panel.innerHTML = '';
+  const { addItem, addRule } = mtMenuBuilder(panel);
+  let kind = null;
+  for (const f of TOOLBAR_FEATURES) {
+    const btn = document.getElementById(f.id);
+    if (!btn.classList.contains('tb-folded')) continue;
+    if (kind && kind !== f.kind) addRule();
+    kind = f.kind;
+    const on = btn.classList.contains('active');
+    addItem(f.name, { icon: btn.querySelector('i').className, note: f.kind === 'show' ? (on ? 'hidden' : 'shown') : on ? 'on' : '',
+      // A frame late, so the menu's own focus restore runs before the panel this opens takes focus.
+      onApply: () => { if (f.id === 'btn-graph') graphAnchorId = _moreAnchor; requestAnimationFrame(() => btn.click()); } });
+  }
+  mtOpenMenu(panel, document.getElementById('btn-more'));
+}
+let _moreAnchor = null;   // the point the caret was in, read before the press ends the edit (as btn-graph does)
 /* UXP-258/259: a .scroll-strip never wraps to a second line — a bar that changes height as buttons
-   accumulate moves every surface around it. It scrolls instead, and since its scrollbar is hidden
-   the edge fade is the only thing that says "there is more this way". The fade must track the live
-   scroll position: painted permanently it would lie whenever the controls fit.
-
-   The decision is pure, so it is testable without a DOM. The 1px slack on both comparisons is not
-   cosmetic: sub-pixel layout leaves scrollLeft a fraction short of its own maximum, and an exact
-   test paints a right-hand fade on a strip that is already scrolled to the end. */
+   accumulate moves every surface around it. The toolbar folds; the others scroll, and since the
+   scrollbar is hidden the edge fade, tracking the live scroll position, is the only sign of more.
+   Pure. The 1px slack is not cosmetic: sub-pixel layout leaves scrollLeft a fraction short of its
+   own maximum, and an exact test fades a strip that is already scrolled to the end. */
 function scrollCueClasses(scrollLeft, scrollWidth, clientWidth) {
   const over = scrollWidth - clientWidth;
   if (!(over > 1)) return { left: false, right: false };   // fits: no fade, or it claims a lie
@@ -45210,12 +45262,8 @@ function syncScrollCue(el) {
   el.classList.toggle('more-l', cue.left);
   el.classList.toggle('more-r', cue.right);
 }
-function syncScrollCues() { document.querySelectorAll('.scroll-strip').forEach(syncScrollCue); }
 /* Wire one strip: re-sync on scroll and on resize, and reveal a focused control clear of the fade.
-   That last one is load-bearing, not belt-and-braces — `scroll-padding-inline` is declared on
-   .scroll-strip and Chromium's own focus scroll ignores it (driven: focusing the 8th toolbar icon
-   left it 8px past the clip with scrollLeft still 0). scrollLeft clamps itself at both ends, so
-   the first and last controls sit flush, which is right because no fade is drawn there. */
+   That last one is load-bearing: Chromium's own focus scroll ignores `scroll-padding-inline`. */
 function wireScrollStrip(el) {
   if (!el) return;
   el.addEventListener('scroll', () => syncScrollCue(el), { passive: true });
@@ -45719,9 +45767,13 @@ const TB_GUIDE_MAP = {
   'btn-timeline': 'timeline',
   'btn-done': 'appearance-controls',
   'btn-notes': 'notes',
+  'btn-more': 'appearance-controls',
 };
 // UXP-258/259: every .scroll-strip gets the same wiring — the toolbar icons and both bottom bars.
 document.querySelectorAll('.scroll-strip').forEach(wireScrollStrip);
+document.getElementById('btn-more').addEventListener('mousedown', () => { _moreAnchor = graphAnchorNow(); });
+document.getElementById('btn-more').addEventListener('click', showFoldedTools);
+new MutationObserver(syncMoreTint).observe(document.getElementById('tbtn-cluster'), { subtree: true, attributeFilter: ['class'] });
 document.getElementById('tbtn-cluster').addEventListener('contextmenu', e => {
   const btn = e.target.closest('button');
   if (!btn) return;
@@ -46862,7 +46914,7 @@ const GUIDE = [
     ] },
   { id:'appearance-controls', cat:'files',
     title:'Appearance & display',
-    body:"Tune how the document looks and what it shows. Switch to dark mode for night work, pick an accent color, widen the editing column for a big screen or tuck completed tasks out of the way. The theme, color and width controls live in the File menu under Settings; theme cycles system, light then dark each click. Done points is the checkmark button in the toolbar: finished to-dos and DONE points stay in the document, struck through, until you turn the button off to hide them; turn it back on and they reappear.\n\nHow much guidance the app shows is adjustable too. The File menu's Guidance card offers three levels: Guided shows point hints, pill tooltips and the search cheatsheet; Standard turns those teaching aids off but keeps the menus and edit pencils; Lean also trims the / and @ menus to just what you type, and the toolbar slides away until you hover the top. `Ctrl/Cmd+Shift+.` steps quieter and `Ctrl/Cmd+Shift+,` brings the guidance back.",
+    body:"Tune how the document looks and what it shows. Switch to dark mode for night work, pick an accent color, widen the editing column for a big screen or tuck completed tasks out of the way. The theme, color and width controls live in the File menu under Settings; theme cycles system, light then dark each click. Done points is the checkmark button in the toolbar: finished to-dos and DONE points stay in the document, struck through, until you turn the button off to hide them; turn it back on and they reappear.\n\nWhen the window is too narrow for every toolbar button, the last ones move behind the ⋯ button, listed by name. File, then Settings, is where you choose which buttons show and in what order.\n\nHow much guidance the app shows is adjustable too. The File menu's Guidance card offers three levels: Guided shows point hints, pill tooltips and the search cheatsheet; Standard turns those teaching aids off but keeps the menus and edit pencils; Lean also trims the / and @ menus to just what you type, and the toolbar slides away until you hover the top. `Ctrl/Cmd+Shift+.` steps quieter and `Ctrl/Cmd+Shift+,` brings the guidance back.",
     related:['appearance','verbosity'],
     examples:[
       { syn:'File → Theme',      desc:'cycle system, light then dark' },
@@ -49090,8 +49142,8 @@ window.addEventListener('afterprint', () => setPrinting(false));
   const _ro = new ResizeObserver(syncBodyPad);
   _ro.observe(_tb);
   _ro.observe(_warn);
-  const _fit = new ResizeObserver(() => requestAnimationFrame(fitBreadcrumb));
-  for (const id of ['toolbar-row', 'save-status', 'search-wrap']) _fit.observe(document.getElementById(id));
+  const _fit = new ResizeObserver(() => requestAnimationFrame(() => { fitBreadcrumb(); fitToolbar(); }));
+  for (const id of ['toolbar-row', 'save-status', 'search-wrap', 'tbtn-cluster']) _fit.observe(document.getElementById(id));
 }
 
 // Publish the classic-scrollbar width (#992). `100vw` INCLUDES the scrollbar, so a full-bleed

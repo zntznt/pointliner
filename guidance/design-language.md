@@ -328,7 +328,7 @@ each get a share of the canvas by size.
   with 12px between kinds: what you write into, what you look through, what the page shows. The tint
   means open, recording or hiding something, **never a default**: Done and Notes wear it only while
   they hide. Help is the last button; nothing floats over the page. Status text has a fixed width, so
-  autosave never pushes another control.
+  autosave never pushes another control. What does not fit folds into `⋯`, never out of sight.
 - **Chrome has two left edges:** `--edge` for the window and `--col-x` for anything in line with the
   page (strips, a phone's breadcrumb row). `--col-x` must match `#outline`'s own box.
 - **Agenda controls: one chip look, three kinds.** View switchers, filters and ordering share one

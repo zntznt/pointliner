@@ -3302,7 +3302,7 @@ function closeAgenda() {
   const btn = document.getElementById('btn-agenda');
   // #1464: if focus is still inside the strip we are about to hide, hand it back to the button that
   // opened it -- otherwise it lands on <body> and the next Tab restarts from the top of the page.
-  if (strip.contains(document.activeElement)) btn.focus();
+  if (strip.contains(document.activeElement)) toolbarDoor('btn-agenda').focus();
   strip.classList.remove('on');
   btn.classList.remove('active');
   btn.setAttribute('aria-pressed', 'false');
@@ -3312,7 +3312,7 @@ function toggleAgenda() { if (agendaOpen) closeAgenda(); else openAgenda(); }
 
 document.getElementById('btn-agenda').addEventListener('click', toggleAgenda);
 document.getElementById('agenda-strip').addEventListener('keydown', e => {
-  if (e.key === 'Escape') { e.preventDefault(); closeAgenda(); document.getElementById('btn-agenda').focus(); }
+  if (e.key === 'Escape') { e.preventDefault(); closeAgenda(); toolbarDoor('btn-agenda').focus(); }
   // keep chip/toggle focus from leaking keys to global shortcuts (Tab still navigates)
   if (e.key !== 'Tab') e.stopPropagation();
 });

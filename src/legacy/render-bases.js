@@ -1841,7 +1841,7 @@ function mtMenuBuilder(panel) {
     s.textContent = label;
     panel.appendChild(s);
   };
-  const addItem = (label, { active = false, disabled = false, danger = false, title = '', onApply } = {}) => {
+  const addItem = (label, { active = false, disabled = false, danger = false, title = '', icon = '', note = '', onApply } = {}) => {
     const item = document.createElement('div');
     item.className = 'mt-col-item' + (active ? ' on' : '') + (disabled ? ' mt-col-disabled' : '') + (danger ? ' mt-col-danger' : '');
     item.setAttribute('role', 'menuitem');
@@ -1857,10 +1857,13 @@ function mtMenuBuilder(panel) {
     // passes a plain string, so escaping here is idempotent and the correct single escape point.
     item.innerHTML = '<span class="mt-col-item-label">' + escHtml(label) + '</span>' +
                      '<span class="mt-col-item-check" aria-hidden="true">✓</span>';
+    if (icon) item.insertAdjacentHTML('afterbegin', '<i class="' + escHtml(icon) + '" aria-hidden="true"></i>');
+    if (note) item.lastChild.outerHTML = '<span class="mt-col-item-note">' + escHtml(note) + '</span>';   // its state, in words, where a choice has its tick
     if (!disabled) item.addEventListener('mousedown', e => { e.preventDefault(); onApply(); hideColPanel(); });
     panel.appendChild(item);
   };
-  return { addSection, addItem };
+  const addRule = () => { const r = document.createElement('div'); r.className = 'mt-col-rule'; r.setAttribute('role', 'separator'); panel.appendChild(r); };
+  return { addSection, addItem, addRule };
 }
 function mtOpenMenu(panel, anchorEl) {
   mtPanelReturn = document.activeElement;

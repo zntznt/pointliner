@@ -79,6 +79,7 @@ The `--ctl-*` pair arrives with the first PR that uses it.
 
 - Tint means open, recording or hiding something, never a default setting.
 - Toolbar buttons are 30 by 28, borderless, `--muted`; 2px within a group, 12px between. Groups follow the order the buttons already had: write (commands, capture, journal, chronicle, log), look (agenda, graph, timeline), show (done, notes).
+- Buttons that do not fit fold into `⋯`, the strip's last button: the user's last ones first, and on touch Capture before them, since the quick bar holds it. The menu names each one and says what is on or hidden; `⋯` is tinted while any of them is. The bar never grows a second row.
 - Two left edges only: `--edge:14px`, and `--col-x` for anything aligned to the text column (strips, breadcrumb, banners).
 - The breadcrumb sits in the toolbar's gap, between the save status and the search field, and takes no height. Inside a point the save status is its tick alone (a warning keeps its words). A path too long for the gap folds: oldest step first into `…`, then Home, then the current title is cut. Only a phone, which has no gap, gives it a row, always one line, on `--col-x`.
 - Status text never moves another control. Chips hug their label. A segmented control has one outer radius and square dividers.

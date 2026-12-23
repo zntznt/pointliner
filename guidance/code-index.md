@@ -2682,9 +2682,14 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `saveToolbarPrefs`
 - `saveToolbarOrder`
 - `applyToolbarPrefs`
+- `toolbarFoldOrder` — Which buttons fold into "⋯" first: the user's own last ones. On touch Capture goes before them,
+- `fitToolbar` — Buttons that do not fit fold into "⋯" and keep all their state; a menu row only clicks its button.
+- `syncMoreTint` — The tint still means open, recording or hiding something, for whatever is folded away.
+- `toolbarDoor` — Where focus returns for a toolbar button: a folded one cannot take it.
+- `showFoldedTools`
+- `_moreAnchor`
 - `scrollCueClasses`
 - `syncScrollCue`
-- `syncScrollCues`
 - `wireScrollStrip`
 - `buildToolbarChooser`
 

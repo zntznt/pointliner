@@ -246,6 +246,10 @@ separately" in a register is a claim someone will act on.
 > leaving the 8th icon 8px under the clip. **A layout driver now exists** (`ux-definition-of-done.md`
 > §7) and was run against the pre-fix build first: 9 of 12 widths failed there, 0 on `HEAD`.
 >
+> **Amended 2026-12-23**: still one strip, one row, but the icons no longer scroll. On a 390px phone the
+> fifth icon sat exactly under the edge fade, so the strip looked finished at four of nine. What does not
+> fit now folds into `⋯`, by name (owner's call, from mockups).
+>
 > **UXP-252 and UXP-254 closed 2026-07-26**, and a NEW defect was found and fixed in the same pass:
 > **UXP-256**, the toolbar row letting the level control land on the search box. It was reported as a
 > regression from recent work and is not: it accumulated one toolbar button at a time (9 -> 21px

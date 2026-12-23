@@ -554,16 +554,69 @@ function applyToolbarPrefs() {
       if (cluster) cluster.appendChild(btn);  // reorder buttons to match TOOLBAR_FEATURES order
     }
   });
-  syncScrollCues();  // hiding/showing buttons changes whether the strip overflows
+  if (cluster) cluster.appendChild(document.getElementById('btn-more'));
+  fitToolbar();
 }
+// Which buttons fold into "⋯" first: the user's own last ones. On touch Capture goes before them,
+// because the quick bar already holds it. Pure.
+function toolbarFoldOrder(ids, touch) {
+  const back = [...ids].reverse();
+  return touch && back.includes('btn-capture') ? ['btn-capture', ...back.filter(id => id !== 'btn-capture')] : back;
+}
+// Buttons that do not fit fold into "⋯" and keep all their state; a menu row only clicks its button.
+function fitToolbar() {
+  const strip = document.getElementById('tbtn-cluster'), more = document.getElementById('btn-more');
+  if (document.getElementById('search-wrap').matches(':focus-within')) return;   // the open field frees room it takes back
+  const over = () => strip.scrollWidth - strip.clientWidth > 1;
+  const btns = TOOLBAR_FEATURES.map(f => document.getElementById(f.id));
+  btns.forEach(b => b.classList.remove('tb-folded'));
+  more.hidden = true;
+  if (over()) {
+    more.hidden = false;
+    for (const id of toolbarFoldOrder(btns.filter(b => b.offsetWidth).map(b => b.id), IS_TOUCH)) {
+      document.getElementById(id).classList.add('tb-folded');
+      if (!over()) break;
+    }
+  }
+  syncMoreTint();
+  syncScrollCue(strip);
+}
+// The tint still means open, recording or hiding something, for whatever is folded away.
+function syncMoreTint() {
+  const on = document.querySelector('#tbtn-cluster .tb-folded.active');
+  document.getElementById('btn-more').classList.toggle('active', !!on);
+}
+// Where focus returns for a toolbar button: a folded one cannot take it.
+function toolbarDoor(id) {
+  const b = document.getElementById(id);
+  return b?.classList.contains('tb-folded') ? document.getElementById('btn-more') : b;
+}
+function showFoldedTools() {
+  const panel = document.getElementById('mt-colpanel');
+  if (panel.classList.contains('on')) { hideColPanel(); return; }
+  armChromeReturn();   // now, while the interrupted edit is still fresh: a row is picked seconds later
+  mtGuardPanelDismiss();
+  panel.innerHTML = '';
+  const { addItem, addRule } = mtMenuBuilder(panel);
+  let kind = null;
+  for (const f of TOOLBAR_FEATURES) {
+    const btn = document.getElementById(f.id);
+    if (!btn.classList.contains('tb-folded')) continue;
+    if (kind && kind !== f.kind) addRule();
+    kind = f.kind;
+    const on = btn.classList.contains('active');
+    addItem(f.name, { icon: btn.querySelector('i').className, note: f.kind === 'show' ? (on ? 'hidden' : 'shown') : on ? 'on' : '',
+      // A frame late, so the menu's own focus restore runs before the panel this opens takes focus.
+      onApply: () => { if (f.id === 'btn-graph') graphAnchorId = _moreAnchor; requestAnimationFrame(() => btn.click()); } });
+  }
+  mtOpenMenu(panel, document.getElementById('btn-more'));
+}
+let _moreAnchor = null;   // the point the caret was in, read before the press ends the edit (as btn-graph does)
 /* UXP-258/259: a .scroll-strip never wraps to a second line — a bar that changes height as buttons
-   accumulate moves every surface around it. It scrolls instead, and since its scrollbar is hidden
-   the edge fade is the only thing that says "there is more this way". The fade must track the live
-   scroll position: painted permanently it would lie whenever the controls fit.
-
-   The decision is pure, so it is testable without a DOM. The 1px slack on both comparisons is not
-   cosmetic: sub-pixel layout leaves scrollLeft a fraction short of its own maximum, and an exact
-   test paints a right-hand fade on a strip that is already scrolled to the end. */
+   accumulate moves every surface around it. The toolbar folds; the others scroll, and since the
+   scrollbar is hidden the edge fade, tracking the live scroll position, is the only sign of more.
+   Pure. The 1px slack is not cosmetic: sub-pixel layout leaves scrollLeft a fraction short of its
+   own maximum, and an exact test fades a strip that is already scrolled to the end. */
 function scrollCueClasses(scrollLeft, scrollWidth, clientWidth) {
   const over = scrollWidth - clientWidth;
   if (!(over > 1)) return { left: false, right: false };   // fits: no fade, or it claims a lie
@@ -575,12 +628,8 @@ function syncScrollCue(el) {
   el.classList.toggle('more-l', cue.left);
   el.classList.toggle('more-r', cue.right);
 }
-function syncScrollCues() { document.querySelectorAll('.scroll-strip').forEach(syncScrollCue); }
 /* Wire one strip: re-sync on scroll and on resize, and reveal a focused control clear of the fade.
-   That last one is load-bearing, not belt-and-braces — `scroll-padding-inline` is declared on
-   .scroll-strip and Chromium's own focus scroll ignores it (driven: focusing the 8th toolbar icon
-   left it 8px past the clip with scrollLeft still 0). scrollLeft clamps itself at both ends, so
-   the first and last controls sit flush, which is right because no fade is drawn there. */
+   That last one is load-bearing: Chromium's own focus scroll ignores `scroll-padding-inline`. */
 function wireScrollStrip(el) {
   if (!el) return;
   el.addEventListener('scroll', () => syncScrollCue(el), { passive: true });
@@ -1084,9 +1133,13 @@ const TB_GUIDE_MAP = {
   'btn-timeline': 'timeline',
   'btn-done': 'appearance-controls',
   'btn-notes': 'notes',
+  'btn-more': 'appearance-controls',
 };
 // UXP-258/259: every .scroll-strip gets the same wiring — the toolbar icons and both bottom bars.
 document.querySelectorAll('.scroll-strip').forEach(wireScrollStrip);
+document.getElementById('btn-more').addEventListener('mousedown', () => { _moreAnchor = graphAnchorNow(); });
+document.getElementById('btn-more').addEventListener('click', showFoldedTools);
+new MutationObserver(syncMoreTint).observe(document.getElementById('tbtn-cluster'), { subtree: true, attributeFilter: ['class'] });
 document.getElementById('tbtn-cluster').addEventListener('contextmenu', e => {
   const btn = e.target.closest('button');
   if (!btn) return;
@@ -2227,7 +2280,7 @@ const GUIDE = [
     ] },
   { id:'appearance-controls', cat:'files',
     title:'Appearance & display',
-    body:"Tune how the document looks and what it shows. Switch to dark mode for night work, pick an accent color, widen the editing column for a big screen or tuck completed tasks out of the way. The theme, color and width controls live in the File menu under Settings; theme cycles system, light then dark each click. Done points is the checkmark button in the toolbar: finished to-dos and DONE points stay in the document, struck through, until you turn the button off to hide them; turn it back on and they reappear.\n\nHow much guidance the app shows is adjustable too. The File menu's Guidance card offers three levels: Guided shows point hints, pill tooltips and the search cheatsheet; Standard turns those teaching aids off but keeps the menus and edit pencils; Lean also trims the / and @ menus to just what you type, and the toolbar slides away until you hover the top. `Ctrl/Cmd+Shift+.` steps quieter and `Ctrl/Cmd+Shift+,` brings the guidance back.",
+    body:"Tune how the document looks and what it shows. Switch to dark mode for night work, pick an accent color, widen the editing column for a big screen or tuck completed tasks out of the way. The theme, color and width controls live in the File menu under Settings; theme cycles system, light then dark each click. Done points is the checkmark button in the toolbar: finished to-dos and DONE points stay in the document, struck through, until you turn the button off to hide them; turn it back on and they reappear.\n\nWhen the window is too narrow for every toolbar button, the last ones move behind the ⋯ button, listed by name. File, then Settings, is where you choose which buttons show and in what order.\n\nHow much guidance the app shows is adjustable too. The File menu's Guidance card offers three levels: Guided shows point hints, pill tooltips and the search cheatsheet; Standard turns those teaching aids off but keeps the menus and edit pencils; Lean also trims the / and @ menus to just what you type, and the toolbar slides away until you hover the top. `Ctrl/Cmd+Shift+.` steps quieter and `Ctrl/Cmd+Shift+,` brings the guidance back.",
     related:['appearance','verbosity'],
     examples:[
       { syn:'File → Theme',      desc:'cycle system, light then dark' },
@@ -4455,8 +4508,8 @@ window.addEventListener('afterprint', () => setPrinting(false));
   const _ro = new ResizeObserver(syncBodyPad);
   _ro.observe(_tb);
   _ro.observe(_warn);
-  const _fit = new ResizeObserver(() => requestAnimationFrame(fitBreadcrumb));
-  for (const id of ['toolbar-row', 'save-status', 'search-wrap']) _fit.observe(document.getElementById(id));
+  const _fit = new ResizeObserver(() => requestAnimationFrame(() => { fitBreadcrumb(); fitToolbar(); }));
+  for (const id of ['toolbar-row', 'save-status', 'search-wrap', 'tbtn-cluster']) _fit.observe(document.getElementById(id));
 }
 
 // Publish the classic-scrollbar width (#992). `100vw` INCLUDES the scrollbar, so a full-bleed

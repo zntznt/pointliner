@@ -111,24 +111,19 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 .tbtn-toggle:hover{background:color-mix(in srgb,var(--fg) 6%,transparent);color:var(--fg)}
 .tb-group{margin-left:10px}   /* + the 2px gap = 12 between kinds */
 @media(max-width:1060px){#toolbar-row{gap:4px}.tb-group{margin-left:4px}#level-ctl{margin-right:4px}#level-ctl .lvl-btn{min-width:22px;padding-inline:4px}}   /* everything still fits at 1000 */
-/* The toolbar's icon toggles live in one horizontally-scrollable cluster so a narrow screen
-   (or an 8th button when the Chronicle is bound) scrolls the row instead of clipping the last
-   button off the right edge. min-width:0 lets it shrink below its content width in the flex row,
-   flex-shrink:1 makes it the thing that gives, and the scrollbar is hidden (it is a short
-   icon strip, not a scroll region a user needs a visible bar for). The 5px top/right padding +
-   negative margins keep the Done button's absolute count badge (top/right -4px) from being
-   clipped by overflow, without shifting the buttons. The bar only ever scrolls when the icons
-   don't fit (narrow phone, or the 8th Chronicle button); at any comfortable width it is inert. */
+/* The toolbar's icon toggles live in one cluster. What does not fit folds into its last button, "⋯"
+   (fitToolbar). The 5px top/right padding + negative margins keep the Done button's absolute count
+   badge (top/right -4px) from being clipped by overflow, without shifting the buttons. */
 /* Per-strip: only the gap and, for the toolbar, the focus-ring escape. Everything structural is
    in .scroll-strip below — including display:flex, which is NOT optional: without it the strip is
    a block box and the buttons stack vertically (measured: the quick bar rendered 213px tall). */
 /* #1560: the strip gives FIRST, and never gives everything. Both it and .save-status can shrink
    now, and flex shrinks every shrinkable item in proportion -- so the chip started truncating at
-   786px while the strip still had room, which is backwards: scrolling the icons is the designed
-   degradation (UXP-258), truncating the save message is the fallback. A large shrink factor makes
-   the strip absorb effectively all of it until the floor below. The floor is one button, so the
-   strip can never collapse to nothing and leave the row with no visible icons at all (P2). */
-#tbtn-cluster{gap:2px;padding:5px 5px 0 0;margin:-5px -5px 0 0;min-width:44px}
+   786px while the strip still had room, which is backwards: folding the icons is the designed
+   degradation, truncating the save message is the fallback. A large shrink factor makes
+   the strip absorb effectively all of it until the floor below. The floor is one button, so
+   "⋯", which holds every other, always shows (P2). */
+#tbtn-cluster{gap:2px;padding:5px 5px 0 0;margin:-5px -5px 0 0;min-width:49px}
 #eb-tools{gap:4px}
 #qb-tools{gap:4px}
 /* ── .scroll-strip: the one way a fixed bar yields (UXP-258, UXP-259) ────────────────────────
@@ -252,7 +247,7 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 .fm-toggle.cur .fm-choice-mark::after{content:'✓'}
 /* a toolbar feature the user has hidden from the top-right cluster (item 5). !important so it
    wins over each button's own conditional display logic (chronicle's calendar gate, etc.). */
-.tb-user-hidden{display:none!important}
+.tb-user-hidden,.tb-folded,#btn-more[hidden]{display:none!important}
 /* accent picker row */
 #accent-row{display:flex;align-items:center;gap:8px;padding:5px 9px 8px 45px}
 .acc-row-lbl{font-size:var(--fs-label);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);white-space:nowrap;flex-shrink:0}
@@ -953,6 +948,11 @@ body.mt-resizing,body.mt-resizing *{user-select:none}
 .mt-col-item.mt-col-disabled{opacity:.4;cursor:default;pointer-events:none}
 .mt-col-item-check{color:var(--acc);font-size:var(--fs-xs);visibility:hidden}
 .mt-col-item.on .mt-col-item-check{visibility:visible}
+.mt-col-item>i{width:18px;text-align:center;color:var(--muted)}
+.mt-col-item>i+.mt-col-item-label{flex:1}
+.mt-col-item-note{color:var(--muted);font-size:var(--fs-sm)}
+#btn-more{font-size:var(--fs-title);font-weight:700}
+.mt-col-rule{height:1px;background:var(--bdr);margin:4px 10px}
 /* read-only formula-driven cells (non-color distinction required) */
 .mt-computed{background:color-mix(in srgb,var(--fg) 3%,transparent)!important;cursor:default}
 th.mt-col-computed .mt-name-pill:not(:focus):not(:empty)::before{content:'Σ\00a0';font-size:var(--em-xs);font-weight:500;color:var(--muted)}/* said once, in the header */
@@ -2426,9 +2426,9 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
   /* In-flow flex search fills the space between the logo and the icons. Give it a min-width
      floor so the AT-REST field never collapses to near-nothing at the narrow end of this range
      (~561-680px, where it was ~50px of usable typing behind 74px of icon chrome). The floor is
-     capped to the viewport so it can't itself cause overflow, and since #tbtn-cluster now
-     scrolls (it is flex-shrink:1), the icon strip absorbs the squeeze instead of the search. */
-  #search-wrap{position:relative;left:auto;transform:none;flex:1 1 auto;min-width:min(190px,calc(100vw - 130px))}
+     capped to the viewport so it can't itself cause overflow. It starts at that floor and only
+     grows into what the icons leave: an empty field must not push tools into "⋯". */
+  #search-wrap{position:relative;left:auto;transform:none;flex:1 1 190px;min-width:min(190px,calc(100vw - 130px))}
   #search-box{width:100%}
 }
 /* Middle widths (561–950px): the reflow above makes search an in-flow flex item that
@@ -2456,13 +2456,8 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
   .logo{padding:4px 4px}
   .logo-mark{width:20px;height:20px}
   #toolbar-row{gap:6px;padding:0 8px}
-  /* UXP-258: the toolbar is ONE strip at every width. #827 item 14 let the row wrap here,
-     because the cluster's overflow was a scrollbar-less clip with no affordance — icons past
-     the edge simply vanished. The strip now scrolls (base #tbtn-cluster rule) and says so with
-     an edge fade driven by syncScrollCue, so the reason for wrapping is gone: a second
-     row changes the toolbar's HEIGHT as buttons accumulate, which moves every surface below it
-     and reads as breakage. Scrolling degrades in one axis instead (P1). No rules here — the
-     base strip already carries flex-shrink:1 / min-width:0 / overflow-x:auto. */
+  /* The toolbar is ONE strip at every width: a second row would change its HEIGHT as buttons
+     accumulate and move every surface below it (UXP-258). */
   /* Phone: put the search magnifier immediately after the logo (hide the first spacer,
      the one between the dirty-dot and the search wrap), and keep the second spacer so it
      pushes the 5 icon toggles to the right. */
