@@ -3767,7 +3767,7 @@ function openBuilder(trigger) {
         '<span class="builder-title" id="builder-title">' + escHtml(title) + '</span>' +
         '<button type="button" class="guide-close close-btn" title="Close (Esc)" aria-label="Close commands"></button>' +
         '<span class="builder-search-wrap">' +
-          '<input class="guide-search builder-search" type="search" placeholder="Search commands. Enter to insert" aria-label="Search commands" data-first>' +
+          '<input class="guide-search builder-search" type="search" placeholder="' + (IS_TOUCH ? 'Search commands…' : 'Search commands. Enter to insert') + '" aria-label="Search commands" data-first>' +
           '<span class="builder-search-ghost" aria-hidden="true"></span>' +
         '</span>' +
         '<button class="builder-insert-btn" type="button" aria-label="Insert selected command">Insert</button>' +

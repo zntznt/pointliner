@@ -89,6 +89,7 @@ The `--ctl-*` pair arrives with the first PR that uses it.
 ## 6. Dialogs, menus and fields
 
 - **Focus on touch:** a surface you can finish by tapping (File, the guide, All commands, a point picker, the Schedule calendar) opens with focus on itself, not in a text field, so no keyboard covers it. One that needs typing (a note, a formula, Capture) focuses its field. With a mouse the field always has focus.
+- **Command browser head on a phone:** two rows, title and close, then search and Insert. A search box always has room for its own hint.
 - **Dialog:** 440px (welcome 640, two-pane 760, phone `100vw - 16px`), top `max(24px,10vh)`, sides 20px. Sticky head: 16px over 12px, Fraunces 20px 680 `opsz` 22, bare 15px accent glyph, 28px borderless close. Sticky foot: hairline, 12px 20px 16px, 33px buttons, at most one solid. The commit button is always visible.
 - **Menu row:** min 32px, padding 6px 10px, `--r-md`, 5px inset. Label 13px 500, description 12px `--muted`. Selected bolds the label only and has no border.
 - **Section label:** 10px 600 `.07em` caps, padding 8px 10px 4px, no rule beneath.
