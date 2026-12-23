@@ -786,7 +786,7 @@ function mtSpliceCell(nodeId, r, c, start, end, str) {
   m.rows[r][c] = cur.slice(0, a) + str + cur.slice(b);
   mtCommit(node, m);
   const cell = mtHost(nodeId)?.querySelector(`.mt-cell[data-r="${r}"][data-c="${c}"]`);
-  if (cell && cell !== document.activeElement) cell.innerHTML = mtCellHtml(node, m.rows[r][c], c);
+  if (cell && cell !== document.activeElement) cell.innerHTML = mtCellHtml(node, m.rows[r][c], c, null, r);
   if (mtRecompute(node)) mtPatchCells(node);
   scheduleReconcile();
 }
@@ -898,7 +898,15 @@ function mtColRoles(node) {
   return (node.colRole && node.colRole.length) ? node.colRole : inferredColRoles(node);
 }
 
-function mtCellHtml(node, raw, c, _colRoles = null) {
+// A past date is only LATE where the column is a deadline and the row is still open. Elsewhere it is
+// history, and reads "13d ago" the way a finished point's own chip does. `header` names the column,
+// `status` is the row's status cell, or null when the base has no status column. Pure.
+function cellDateLate(header, status) {
+  if (status && keywordIsDone(status)) return false;
+  const h = String(header || '');
+  return /\b(due|deadline)\b/i.test(h) || (status !== null && !/\b(start|began|begin|creat|added|done|finish|clos)/i.test(h));
+}
+function mtCellHtml(node, raw, c, _colRoles = null, r = null) {
   const roles = _colRoles || mtColRoles(node);
   const role = roles && roles[c];
   const s = String(raw || '').trim();
@@ -914,6 +922,12 @@ function mtCellHtml(node, raw, c, _colRoles = null) {
       const d = parseDueDate(s);
       if (d !== null) {
         const f = formatDueDate(d);
+        if (f.state === 'overdue' && r !== null) {
+          const m = mtModelRead(node), sc = roles.indexOf('status');
+          const kw = sc < 0 ? null : String(m.rows[r]?.[sc] || '').trim();
+          const point = nodeById(m.qids?.[r]);   // a query base's row IS a point, so the point knows
+          if (!cellDateLate(m.rows[0]?.[c], kw) || (point && todoDoneFromText(point.text))) { f.state = 'none'; f.label = f.label.replace(/(\d+)d overdue/, '$1d ago'); }
+        }
         return `<span class="ag-chip ${escQ(f.state)}" title="${escQ(formatEpochDays(d))}">${escHtml(f.label)}</span>`;
       }
     } else if (role === 'number') {
@@ -1293,7 +1307,7 @@ function mtPatchCells(node, exceptCell, onlyTokenCells = false) {
     // {= sum(...)} total); a plain cell's paint depends on its own string alone. Patching
     // all N×C cells cost ~870ms at 5k rows — token cells only is O(pills).
     if (onlyTokenCells && !raw.includes('[[')) return;
-    cell.innerHTML = mtCellHtml(node, raw, +cell.dataset.c);
+    cell.innerHTML = mtCellHtml(node, raw, +cell.dataset.c, null, +cell.dataset.r);
   });
 }
 
@@ -1546,10 +1560,11 @@ function openFormulaDialog(node, lhs, kindLabel, disp) {
 // exposed as explicit, keyboard-reachable panel actions) ───────────────────
 // The alignment a base cell ACTUALLY gets (#1475). The model has THREE states, not two: an explicit
 // left/center/right, or unset -- and unset is not "left", because a column shown as Number renders
-// right. ONE home, so the menu can only ever name what the grid is doing.
-function effectiveAlign(align, role) {
+// right, and so does a column that simply holds numbers. ONE home, so the menu can only ever name what
+// the grid is doing, and the header, the cells and the total can only ever agree.
+function effectiveAlign(align, role, numeric = false) {
   return (align === 'left' || align === 'center' || align === 'right') ? align
-       : role === 'number' ? 'right' : 'left';
+       : role === 'number' || (!role && numeric) ? 'right' : 'left';
 }
 
 function mtSetAlign(node, colIdx, align) {
@@ -2001,7 +2016,7 @@ function showColPanel(node, colIdx, anchorEl, rowIdx = null) {
   // #1475: the unset state is selectable and says what it resolves to, so the tick can never sit on
   // a row the cells disagree with, and there is a route back after you pick an explicit alignment.
   // Same shape as the Width section below, which has always offered its own auto state first.
-  addItem(`Automatic (${effectiveAlign(null, curRole)})`,
+  addItem(`Automatic (${effectiveAlign(null, curRole, colIsNumeric(model.rows, colIdx, lastDataRow))})`,
     { active: curAlign == null, onApply: () => mtSetAlign(node, colIdx, null) });
   [['left','Left'],['center','Center'],['right','Right']]
     .forEach(([al, label]) => addItem(label, { active: al === curAlign, onApply: () => mtSetAlign(node, colIdx, al) }));
@@ -2554,16 +2569,16 @@ function mtWireQBaseEdit(host, node) {
     const srcText = cell.dataset.srcText; delete cell.dataset.srcText;
     if (field === 'title') { qbaseRenameCommit(host, node, cell, nid, raw, was, srcText); return; }
     // #1467: repaint from the TOKEN, or the pill would come back as literal `{2d6}` text
-    if (raw === was) { cell.innerHTML = mtCellHtml(node, _tok !== undefined ? _tok : was, c); return; }
+    if (raw === was) { cell.innerHTML = mtCellHtml(node, _tok !== undefined ? _tok : was, c, null, +cell.dataset.r); return; }
     const src = nid ? nodeById(nid) : null;
-    if (!src || !field || !qbaseFieldWritable(field, node.qbase.scope)) { cell.innerHTML = mtCellHtml(node, was, c); return; }
+    if (!src || !field || !qbaseFieldWritable(field, node.qbase.scope)) { cell.innerHTML = mtCellHtml(node, was, c, null, +cell.dataset.r); return; }
     // #1123: a reserved date routes through its validated writer, like every other date door, so
     // `friday` is never stored raw and `today+7` is never stored LITERALLY (re-anchoring every day).
     const route = propWriteRoute(field, raw);
     if (route === 'baddate') {
       // Refuse BEFORE pushUndo: nothing is committed, so no undo entry should exist for it.
       // Restore the cell the same way the untouched-value early return above does.
-      cell.innerHTML = mtCellHtml(node, was, c);
+      cell.innerHTML = mtCellHtml(node, was, c, null, +cell.dataset.r);
       flashHint('Not a valid date: ' + raw + '. ' + dateFormsHint());
       return;
     }
@@ -2576,7 +2591,7 @@ function mtWireQBaseEdit(host, node) {
     // `today+7` must show as the date it landed on rather than leaving the cell disagreeing with
     // the model until the next full render.
     const shown = (src.props || []).find(p => p.key.trim().toLowerCase() === field.trim().toLowerCase())?.val ?? raw;
-    cell.innerHTML = mtCellHtml(node, shown, c);   // immediate feedback in place
+    cell.innerHTML = mtCellHtml(node, shown, c, null, +cell.dataset.r);   // immediate feedback in place
     const title = (displayText(src) || '(untitled)').slice(0, 40);   // #1526: stripMd only glyphs a pill ("Payroll 🖩"); displayText says what the row shows
     const stillMatches = qbaseModel(node).qids.includes(nid);
     flashHint((raw ? `Updated ${field} on "${title}".` : `Cleared ${field} on "${title}".`)
@@ -3147,7 +3162,7 @@ function buildBoardWidget(node, model, readOnly) {
         if (c === gb && lane.kw !== null) continue;
         const v = model.rows[r]?.[c];
         if (!String(v || '').trim()) continue;
-        h += `<div class="bv-field"><span class="bv-k">${escHtml(String(model.rows[0]?.[c] || '').trim())}</span>${mtCellHtml(node, v, c)}</div>`;
+        h += `<div class="bv-field"><span class="bv-k">${escHtml(String(model.rows[0]?.[c] || '').trim())}</span>${mtCellHtml(node, v, c, null, r)}</div>`;
       }
       h += '</div>';
     }
@@ -3237,7 +3252,7 @@ function buildCardsWidget(node, model, readOnly) {
   const cell = (r, c, raw) =>
     `<div class="mt-cell" data-r="${r}" data-c="${c}"${ro} role="textbox"`
     + ` aria-label="${escQ((String(model.rows[0]?.[c] || '').trim() || 'Field ' + (c + 1)) + ', card ' + r)}"`
-    + `>${mtCellHtml(node, raw, c, roles)}</div>`;
+    + `>${mtCellHtml(node, raw, c, roles, r)}</div>`;
   let h = mtBaseChromeHtml(node, model, readOnly);
   h += '<div class="gv-grid">';
   for (let r = 1; r <= lastRow; r++) {
@@ -3452,6 +3467,9 @@ function buildTableWidget(node, readOnly) {
     // drag measures border-box, so set border-box too or presets/drag drift by ~25px.
     return (w > 0) ? ` style="box-sizing:border-box;width:${w}px;min-width:${w}px;max-width:${w}px"` : '';
   };
+  const _colRoles = mtColRoles(node) || [];   // B4: inferred on query bases, hand-set on authored
+  const lastData = mtLastDataRow(node, model);
+  const align = model.aligns.map((a, c) => aCls(effectiveAlign(a, _colRoles[c], colIsNumeric(model.rows, c, lastData))));
   // Pre-compute which cells are formula-driven so they render read-only + Σ-tagged.
   const tblfmStr = readOnly ? '' : extractTblfm(node.text);
   const computedCells = new Set();
@@ -3507,6 +3525,7 @@ function buildTableWidget(node, readOnly) {
   const _qList = !!node.qbase && qbaseListScoped(node.qbase);
   const _rowh = !readOnly || _qList;
   if (_rowh) h += '<th class="mt-rowh mt-rowh-head" aria-hidden="true"></th>';
+  const colComputed = c => { for (let r = 1; r <= lastData; r++) if (!computedCells.has(r+','+c)) return false; return lastData > 0; };
   for (let c=0;c<nc;c++) {
     const ch0 = computedCells.has('0,'+c);
     const nm = model.rows[0][c] || '';
@@ -3515,14 +3534,14 @@ function buildTableWidget(node, readOnly) {
       // <th> as aria-sort; the inner control keeps tabindex 0 because it is not a .mt-cell, so
       // the roving reset below never takes it out of the Tab order.
       const as = qbaseAriaSort(node.qbase.sort, c);
-      h += `<th class="mt-cell mt-headcell${aCls(model.aligns[c])}" data-r="0" data-c="${c}"${as ? ` aria-sort="${as}"` : ''}${colStyle(c)}>`
+      h += `<th class="mt-cell mt-headcell${align[c]}" data-r="0" data-c="${c}"${as ? ` aria-sort="${as}"` : ''}${colStyle(c)}>`
          + `<span class="mt-qsort" data-c="${c}" role="button" tabindex="0" title="Sort by this column: ascending, descending, then document order. Right-click or Shift+F10 for column options">${mtInline(node, nm)}`
          + `<span class="mt-qsort-ind" aria-hidden="true">${as === 'ascending' ? ' ↑' : as === 'descending' ? ' ↓' : ''}</span></span></th>`;
     } else if (readOnly || ch0) {
       const ce = ch0 ? ' contenteditable="false" tabindex="0" aria-readonly="true"' : '';
-      h += `<th class="mt-cell mt-headcell${aCls(model.aligns[c])}${ch0?' mt-computed':''}" data-r="0" data-c="${c}"${colStyle(c)}${ce}>${mtInline(node, nm)}</th>`;
+      h += `<th class="mt-cell mt-headcell${align[c]}${ch0?' mt-computed':''}" data-r="0" data-c="${c}"${colStyle(c)}${ce}>${mtInline(node, nm)}</th>`;
     } else {
-      h += `<th class="mt-colhead${aCls(model.aligns[c])}" data-c="${c}" draggable="true"${colStyle(c)} title="Drag to reorder · click for column options">`
+      h += `<th class="mt-colhead${align[c]}${colComputed(c) ? ' mt-col-computed' : ''}" data-c="${c}" draggable="true"${colStyle(c)} title="Drag to reorder · click for column options">`
          + `<span class="mt-cell mt-name-pill" data-r="0" data-c="${c}" contenteditable="true" role="textbox" aria-label="Column ${c+1} name" data-ph="Name">${mtInline(node, nm)}</span>`
          + `<span class="mt-col-open" aria-hidden="true" title="Column options">\u25be</span>`
          + `<span class="mt-col-resize" data-c="${c}" title="Drag to resize · double-click to auto-fit"></span>`
@@ -3531,7 +3550,6 @@ function buildTableWidget(node, readOnly) {
   }
   h += '</tr>';
   const _lastShown = _iv.shown;   // number of DATA rows to render inline (header excluded)
-  const _colRoles = mtColRoles(node) || [];   // B4: inferred on query bases, hand-set on authored
   // Phase C: a query base's plain-property columns write THROUGH to the source point, so
   // those cells (and only those) are editable inside the otherwise read-only grid.
   const _qFields = node.qbase ? qbaseColList(node.qbase.cols).map(x => x.field.trim()) : null;
@@ -3560,16 +3578,16 @@ function buildTableWidget(node, readOnly) {
         const totFmt = node.colFmt?.[c];
         const totVal = totFmt != null && Number.isFinite(Number(String(totRaw).trim())) && String(totRaw).trim() !== ''
           ? escHtml(formatNumDisplay(Number(totRaw), totFmt)) : mtInline(node, totRaw);
-        h += `<td class="mt-cell mt-computed mt-total-cell${aCls(model.aligns[c])}" data-r="${r}" data-c="${c}"${colStyle(c)} contenteditable="false" tabindex="0" aria-readonly="true" data-agg="${label}">${totVal}</td>`;
+        h += `<td class="mt-cell mt-computed mt-total-cell${align[c]}" data-r="${r}" data-c="${c}"${colStyle(c)} contenteditable="false" tabindex="0" aria-readonly="true" data-agg="${label}">${totVal}</td>`;
       } else if (isTotal) {
         // Footer row, non-aggregated column: data-only, never editable. Read-only like a
         // computed cell (so all the edit guards skip it) but blank and Σ-less.
-        h += `<td class="mt-cell mt-computed mt-total-blank${aCls(model.aligns[c])}" data-r="${r}" data-c="${c}"${colStyle(c)} contenteditable="false" tabindex="0" aria-readonly="true"></td>`;
+        h += `<td class="mt-cell mt-computed mt-total-blank${align[c]}" data-r="${r}" data-c="${c}"${colStyle(c)} contenteditable="false" tabindex="0" aria-readonly="true"></td>`;
       } else {
         const qEdit = _qFields && qbaseFieldWritable(_qFields[c], node.qbase.scope);
         const qTitle = qEdit && _qFields[c] === 'title';   // slice 4: the Name cell renames its point
         const qTip = qTitle ? 'Edits rename the point' : `Edits write to the matching point's ${escQ(_qFields?.[c])} property`;
-        h += `<td class="mt-cell${aCls(effectiveAlign(model.aligns[c], _colRoles[c]))}${cc?' mt-computed':''}${qEdit?' mt-qcell':''}" data-r="${r}" data-c="${c}"${colStyle(c)}${cc?' contenteditable="false" tabindex="0" aria-readonly="true"':(qEdit?` contenteditable="true" title="${qTip}"`:ro)}>${qTitle ? qbaseTitleHtml(nid) : mtCellHtml(node, model.rows[r][c]||'', c, _colRoles)}</td>`;
+        h += `<td class="mt-cell${align[c]}${cc?' mt-computed' + (colComputed(c) ? '' : ' mt-computed-one'):''}${qEdit?' mt-qcell':''}" data-r="${r}" data-c="${c}"${colStyle(c)}${cc?' contenteditable="false" tabindex="0" aria-readonly="true"':(qEdit?` contenteditable="true" title="${qTip}"`:ro)}>${qTitle ? qbaseTitleHtml(nid) : mtCellHtml(node, model.rows[r][c]||'', c, _colRoles, r)}</td>`;
       }
     }
     h += '</tr>';
@@ -3677,7 +3695,7 @@ function mtWireCells(host, node) {
       m.rows[+cell.dataset.r][+cell.dataset.c] = raw;
       mtCommit(node, m);
     }
-    cell.innerHTML = mtCellHtml(node, raw, +cell.dataset.c);
+    cell.innerHTML = mtCellHtml(node, raw, +cell.dataset.c, null, +cell.dataset.r);
     forceIncludeId = null;
     // P4: a spreadsheet-style `=…` formula typed into a cell is dead text here — bases
     // compute via the Column menu's Calculate/Formula (#+TBLFM:), not cell formulas.

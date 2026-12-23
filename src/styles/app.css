@@ -662,15 +662,17 @@ body.v-lean #toolbar:has(#search-box:focus){transform:translateY(0)}
 /* #955 the corkboard. The card is the outline's row, laid out as a card: the same bullet (drag
    handle, menu, zoom door) and the same .node-content editor, so nothing about it has to be
    learned twice. The grid recipe is the gallery's, unchanged. */
-.zoom-view-toggle{display:flex;align-items:center;gap:3px;margin:-6px 0 14px}
+.zoom-view-toggle{display:flex;align-items:center;gap:4px;margin:-6px 0 14px}
+.zoom-view-toggle .ag-toggle{border-color:transparent;font-size:var(--fs-sm);font-weight:500}
+.zoom-view-toggle .ag-toggle.on{background:var(--cbg);color:var(--fg);font-weight:600}/* the .mt-view-btn recipe: the same choice, one level up */
 .zoom-view-note{font-size:var(--fs-xs);color:var(--muted);margin-left:8px}
 .corkboard{margin-bottom:10px}
-.cork-card{display:flex;flex-direction:column;gap:4px;padding:10px 12px 12px;min-height:96px;position:relative}
+.cork-card{display:flex;flex-direction:column;gap:4px;padding:10px 12px;min-height:96px;position:relative}
 .cork-card:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .cork-card.dragging{opacity:.5}
 .cork-bullet{position:absolute;top:8px;right:8px;height:auto;padding:2px;opacity:0;transition:opacity var(--dur-fast)}
 .cork-card:hover .cork-bullet,.cork-card:focus-within .cork-bullet{opacity:1}
-.cork-body{outline:none;font-weight:600;overflow-wrap:anywhere;white-space:pre-wrap;padding-right:16px}
+.cork-body{outline:none;white-space:pre-wrap;padding-right:16px}
 .cork-body:focus{box-shadow:0 0 0 2px var(--ring);border-radius:var(--r-xs)}
 /* The synopsis. A note reads as the writer's own summary; a fallback snippet is the scene's first
    words, so it is dimmer — the card should not pretend it was written as a synopsis. */
@@ -715,7 +717,7 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
 .mt-promote{position:absolute;top:4px;right:2px;z-index:2;font-family:var(--font);font-size:.7em;line-height:1.4;padding:2px 9px;border:1px solid var(--bdr);border-radius:999px;background:var(--bg);color:var(--muted);cursor:pointer;opacity:0;transition:opacity var(--dur-fast),color var(--dur-fast),border-color var(--dur-fast)}
 .md-table-static:hover .mt-promote,.mt-promote:focus-visible{opacity:1}
 .mt-promote:hover,.mt-promote:focus-visible{color:var(--acc);border-color:var(--acc);outline:2px solid transparent}/* #1819: transparent, not none: forced colors paints it */
-@media(hover:none){.mt-promote{opacity:.7}}
+@media(hover:none){.mt-promote{opacity:1;position:static;display:block;margin:4px 0 0 auto}}/* no hover to reveal it, so it takes its own line instead of covering a header */
 .search-ctx .mt-promote,.node-link-mirror .mt-promote,.zoom-title .mt-promote{display:none}
 .md-table-host{padding:2px 0;max-width:none}
 .mt-scroll{overflow-x:auto;max-width:100%;padding-bottom:2px}
@@ -752,30 +754,32 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
 .mt-qbase-empty{font-size:.85em;color:var(--muted)}
 /* base view switcher (BV-1): text buttons in the reserved strip */
 .mt-base-views{display:flex;align-items:center;gap:2px;flex:1;flex-wrap:wrap}/* UXP-260: see .mt-baseheader — wrapping is not touch-only */
-.mt-view-btn{font-family:var(--font);font-size:.78em;font-weight:600;color:var(--muted);background:none;border:1px solid transparent;border-radius:var(--r-sm);padding:2px 8px;cursor:pointer}
+.mt-view-btn{font-family:var(--font);font-size:var(--fs-sm);font-weight:500;color:var(--muted);background:none;border:1px solid transparent;border-radius:var(--r-sm);padding:2px 8px;cursor:pointer}
 /* variable-base badge (§7b): the always-visible "rows declare variables" cue + dialog door */
 .mt-varbase-badge{font-family:var(--font);font-size:var(--em-xs);font-weight:600;color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent);border:1px solid color-mix(in srgb,var(--acc) 35%,transparent);border-radius:var(--r-sm);padding:1px 7px;cursor:pointer;display:inline-flex;align-items:center;gap:4px}
 .mt-varbase-badge:hover{background:color-mix(in srgb,var(--acc) 16%,transparent)}
 .mt-varbase-badge:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .mt-view-btn:hover{color:var(--fg);background:var(--cbg)}
-.mt-view-btn.on{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}/* UXP-166: the one active-toggle recipe (DL §4) */
+.mt-view-btn.on{background:var(--cbg);color:var(--fg);font-weight:600}/* the page's own content: which view it is in is not an alert, so no accent */
 .mt-view-btn-dim{opacity:.45}/* UXP-169: Board/Calendar with no eligible column — dimmed so it stops advertising a view it punts; still clickable (the click flashHints how to enable it) */
 /* board view (BV-1): lanes + cards, tokens only */
-.bv-lanes{display:flex;gap:8px;overflow-x:auto;padding:4px 0 6px;align-items:flex-start;scrollbar-width:thin}
-.bv-lane{flex:0 0 210px;min-width:0;background:var(--cbg);border:1px solid var(--bdr);border-radius:var(--r-md);padding:6px}
+.bv-lanes{display:flex;gap:12px;overflow-x:auto;padding:8px 0;align-items:flex-start;scrollbar-width:thin}
+.bv-lane{flex:1 0 192px;max-width:320px;min-width:0;border-radius:var(--r-md)}
 .bv-lane-done{opacity:.75}
 .bv-lane-held .bv-lane-head{color:var(--muted)}/* UXP-161: a held (blocked) lane reads muted, not dimmed like done — the work isn't finished, it's waiting */
-.bv-lane-head{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+.bv-lane-head{display:flex;align-items:center;gap:6px;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--bdr)}
 .bv-lane-count{font-size:.78em;color:var(--muted);font-variant-numeric:tabular-nums;margin-left:auto}
 .bv-lane-none{font-size:.82em;color:var(--muted);font-weight:600}
-.bv-card{background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-md);padding:6px 8px;margin-bottom:6px;cursor:pointer;transition:border-color var(--dur-fast)}/* UXP-167: --hbg (brighter sheet) so a card rises above its --cbg lane in dark mode, not recessed (DL §3) */
+.bv-card{background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-md);padding:10px 12px;margin-bottom:8px;cursor:pointer;transition:border-color var(--dur-fast)}/* UXP-167: --hbg (brighter sheet) so a card rises above its --cbg lane in dark mode, not recessed (DL §3) */
 .bv-card:last-child{margin-bottom:0}
 .bv-card:hover{border-color:var(--acc)}
 .bv-card.bv-dragging{opacity:.5}
-.bv-lane.bv-dragover{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--ring)}
-.bv-card-title{font-weight:600;margin-bottom:2px;overflow-wrap:anywhere}
-.bv-field{display:flex;gap:6px;font-size:.85em;align-items:baseline;margin-top:2px;min-width:0}
-.bv-k{color:var(--muted);font-size:.85em;flex-shrink:0}
+.bv-lane.bv-dragover{box-shadow:0 0 0 2px var(--acc)}
+.bv-card-title,.gv-card-title,.cork-body{font-size:var(--fs-xl);font-weight:600;line-height:1.35;overflow-wrap:anywhere}
+.bv-card-title,.gv-card-title{margin-bottom:6px}
+.bv-field{display:grid;grid-template-columns:64px minmax(0,1fr);gap:8px;font-size:var(--fs-lg);line-height:1.4;align-items:baseline;margin-top:4px}
+.bv-field>:is(.ag-chip,.todo-state){justify-self:start}
+.bv-k{color:var(--muted);font-size:var(--fs-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* calendar view (BV-3): one compact month */
 .cv-nav{display:flex;align-items:center;gap:6px;padding:2px 0 6px}
 .cv-btn{font-family:var(--font);font-size:.82em;font-weight:600;color:var(--muted);background:none;border:1px solid var(--bdr);border-radius:var(--r-sm);padding:1px 8px;cursor:pointer}
@@ -785,17 +789,18 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
 .cv-dow{display:grid;grid-template-columns:repeat(var(--cal-cols,7),1fr);gap:2px;font-size:.7em;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:0 0 2px;text-align:center}/* UXP-181: .07em, matching the .cal-dow/.agc-dow eyebrows (DL §4) */
 .cv-grid{display:grid;grid-template-columns:repeat(var(--cal-cols,7),1fr);gap:2px}/* #527: --cal-cols is set by JS ONLY when a custom calendar is active; absent = the identical 7 */
 .mt-cal-host.cal-wide{overflow-x:auto}.mt-cal-host.cal-wide .cv-dow,.mt-cal-host.cal-wide .cv-grid{min-width:calc(var(--cal-cols,7)*44px)}/* #527: a wide fiction week scrolls past the 44px fit floor (the Timeline precedent), never shrinks below it */
-.cv-cell{min-height:58px;background:var(--cbg);border:1px solid var(--bdr);border-radius:var(--r-sm);padding:2px 4px;min-width:0}
-.cv-out{background:color-mix(in srgb,var(--cbg) 55%,var(--bg))}/* UXP-173: an other-month cell de-emphasizes by a recessed background (role), NOT by fading its point-title chips under the contrast floor (DL §3) */
+.cv-cell{min-height:58px;background:color-mix(in srgb,var(--fg) 3.5%,transparent);border:1px solid transparent;border-radius:var(--r-sm);padding:4px;min-width:0}
+.cv-out{background:color-mix(in srgb,var(--fg) 1.5%,transparent)}/* UXP-173: an other-month cell de-emphasizes by a recessed background (role), NOT by fading its point-title chips under the contrast floor (DL §3) */
 .cv-out .cv-dom{opacity:.6}/* the day number reads dimmer for out-of-month, but the chip titles stay full-contrast */
-.cv-today-cell{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
-.cv-dom{font-size:var(--em-xs);color:var(--muted);font-variant-numeric:tabular-nums}
-.cv-chip{font-size:.76em;line-height:1.35;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-sm);padding:0 4px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}/* UXP-167: --hbg so a calendar chip rises above its --cv-cell in dark mode (DL §3) */
+.cv-today-cell{border-color:color-mix(in srgb,var(--acc) 35%,transparent);background:color-mix(in srgb,var(--acc) 10%,transparent)}
+.cv-today-cell .cv-dom{color:var(--acc)}
+.cv-dom{display:block;font-size:var(--fs-xs);font-weight:600;line-height:1.2;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+.cv-chip{font-size:var(--fs-sm);line-height:1.35;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-xs);padding:0 4px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}/* UXP-167: --hbg so a calendar chip rises above its --cv-cell in dark mode (DL §3) */
 .cv-more{font-size:var(--em-xs);color:var(--muted);margin-top:2px}
 .cv-undated{font-size:.8em;color:var(--muted);padding:4px 2px}
 /* cards view (BV-2): a responsive reading grid */
 .gv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;padding:4px 0 6px}
-.gv-card{background:var(--bg);border:1px solid var(--bdr);border-radius:var(--r-md);padding:8px 10px;min-width:0;position:relative}
+.gv-card{background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-md);padding:10px 12px;min-width:0;position:relative}
 /* #955: the gallery's cards edit, reorder, add and delete. The chrome is deliberately quiet — a
    card is mostly its content, and the menu only surfaces on hover or focus, the same restraint the
    outline's pencils use. */
@@ -813,9 +818,9 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
 /* A blank field still renders, because the (r,c) grid has to be dense for Tab and the arrows to
    reach every cell. It reads as an empty slot rather than a missing one. */
 
-.gv-card .mt-cell{min-width:0;overflow-wrap:anywhere}
+.gv-card .mt-cell{min-width:0;padding:0;font-size:inherit;overflow-wrap:anywhere}
 .gv-card .mt-cell:empty::after{content:'';display:inline-block;min-width:2em;min-height:1em}
-.gv-card-title{font-weight:600;margin-bottom:4px;overflow-wrap:anywhere}
+.gv-card-title{padding-right:16px}
 .gv-card .md-img{display:block;width:100%;max-height:150px;object-fit:cover;border-radius:var(--r-sm);margin:2px 0 4px}
 /* role chips never wrap inside a narrow cell (FR-1) */
 .mt-cell .todo-state,.mt-cell .ag-chip{white-space:nowrap}
@@ -824,22 +829,29 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
 .mt-cell .ag-chip,.bv-card .ag-chip,.gv-card .ag-chip,.cv-chip .ag-chip{border:none;padding:0 4px;gap:3px;background:color-mix(in srgb,currentColor 12%,transparent)}
 .md-table{border-collapse:separate;border-spacing:0;font-size:.95em;width:100%}
 .md-table td,.md-table th{border:1px solid var(--bdr)}
-.md-table th.mt-colhead{border-bottom-width:2px}/* #411: the DL §4 2px header rule needs 0,1,2 specificity to beat the td/th border above */
-.mt-cell{font-variant-numeric:tabular-nums;padding:5px 9px;min-width:64px;max-width:340px;outline:none;vertical-align:top;word-break:break-word;cursor:text}
+.md-table-host .md-table :is(td,th){border-width:0 1px 1px 0}/* one shared line, never two side by side */
+.md-table-host .md-table tr>:last-child{border-right-width:0}
+.md-table-host .md-table .mt-rowh{border-color:transparent}
+.md-table-host .md-table :is(th.mt-colhead,th.mt-headcell){border-bottom:2px solid var(--bdr-ui);background:transparent}/* #411: the 2px header rule */
+.mt-cell{font-variant-numeric:tabular-nums;padding:5px 9px;min-width:64px;max-width:340px;outline:none;vertical-align:top;overflow-wrap:break-word;cursor:text}
 .mt-cell:focus{box-shadow:inset 0 0 0 2px var(--ring)}
 .mt-cell:focus-visible{box-shadow:inset 0 0 0 2px var(--acc);outline:2px solid transparent;outline-offset:-2px}/* #1819 */
 .mt-cell.mt-selected{background:var(--cell-sel)}
-.mt-headcell{font-weight:600;background:var(--cbg);border-bottom-width:2px}
+.mt-headcell{font-weight:600}
+@media(max-width:560px){.md-table-host .mt-cell[data-c="0"]:not(.mt-name-pill){min-width:132px}}/* a name column reads as a name, not one word a line; the table scrolls */
 .mt-qsort{cursor:pointer;user-select:none;border-radius:var(--r-sm)}/* slice 2: a query base header sorts */
 
 .md-table-host tr:hover>.mt-cell:not(:focus):not(.mt-selected){background:color-mix(in srgb,var(--fg) 3%,transparent)}
-.mt-cell.mt-a-center{text-align:center}
-.mt-cell.mt-a-right{text-align:right}
+.md-table th{text-align:start}
+.md-table .mt-a-center{text-align:center}
+.md-table .mt-a-right{text-align:right;white-space:nowrap}/* the header sits over its numbers, and a number never breaks */
 /* static (read-only) table skin: horizontal rules only, mono caps header — the
    interactive base keeps the full grid since cell borders aid editing */
 .md-table-static .md-table td,.md-table-static .md-table th{border:0;border-bottom:1px solid var(--bdr)}
-.md-table-static .mt-headcell{background:transparent;border-bottom:2px solid var(--fg);font-family:var(--mono);font-size:.76em;font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
+.md-table-static .mt-headcell{background:transparent;border-bottom:2px solid var(--fg);font-size:var(--em-xs);font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
 .md-table-static .mt-cell{padding:6px 10px}
+.md-table-static .mt-cell:first-child{padding-left:0}/* the text starts on the prose edge */
+.md-table-static .mt-cell:last-child{padding-right:0}
 .mt-cell .md-img{max-height:120px}
 /* row handle + column header: no border/bg by default; handle revealed on hover */
 .mt-colhead,.mt-rowh{border:1px solid transparent;background:transparent}
@@ -857,10 +869,11 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
    editable name (and the row-0 grid cell); hover/cursor signal the click target.
    On narrow columns the pill truncates so the around-pill (menu) zone never
    collapses. */
-.mt-colhead{position:relative;font-weight:600;background:var(--cbg);border:1px solid var(--bdr);border-bottom-width:2px;padding:3px 8px;min-width:72px;max-width:340px;cursor:pointer;vertical-align:middle;box-sizing:border-box}
+.mt-colhead{position:relative;font-weight:600;padding:2px 24px 2px 2px;min-width:72px;max-width:340px;cursor:pointer;vertical-align:middle;box-sizing:border-box}
 .mt-colhead:hover{background:var(--hbg)}
 .mt-colhead:active{cursor:grabbing}
 .mt-col-open{position:absolute;top:50%;transform:translateY(-50%);right:8px;font-size:var(--fs-label);line-height:1;color:var(--muted);opacity:0;transition:opacity var(--dur-fast);pointer-events:none}/* #416: the visible menu door; pointer-events:none = clicks fall through to the header's menu zone */
+.mt-colhead.mt-a-right{padding-right:2px;padding-left:24px}.mt-a-right>.mt-col-open{right:auto;left:8px}/* over numbers the arrow moves to the free side, so the name meets its column */
 .mt-colhead:hover .mt-col-open,.mt-colhead:focus-within .mt-col-open{opacity:1}
 @media(hover:none){.mt-col-open{opacity:1}}/* no hover on touch: always visible */
 @media(prefers-reduced-motion:reduce){.mt-col-open{transition:none}}
@@ -899,14 +912,15 @@ body.mt-resizing,body.mt-resizing *{user-select:none}
    not the UXP-258/259 "a bar must not wrap" case: .mt-baseheader is in-document content, not fixed
    chrome, and it already wrapped on touch by design. flex-wrap is inert while things fit, so wide
    layouts are unchanged. */
-.mt-baseheader{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.mt-baseheader{display:flex;align-items:center;gap:4px;margin-bottom:6px;flex-wrap:wrap}
 /* base outline controls (collapse + row cap) + the zoom-in footer (BC) */
-.mt-base-left{display:flex;align-items:center;gap:4px}
+.mt-base-left{display:contents}
+.mt-base-rows{order:1}/* fold, views, then the row cap at the far edge */
 .mt-base-collapse{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;color:var(--muted);background:none;border:1px solid transparent;border-radius:var(--r-sm);cursor:pointer;font-size:.8em;flex-shrink:0}
 .mt-base-collapse:hover{color:var(--fg);background:var(--cbg)}
 .mt-base-chev{font-size:.7em;transition:transform var(--dur-move) ease}
 .mt-base-chev-open{transform:rotate(90deg)}
-.mt-base-rows{font-family:var(--font);font-size:.78em;font-weight:600;color:var(--muted);background:none;border:1px solid transparent;border-radius:var(--r-sm);padding:2px 8px;cursor:pointer;white-space:nowrap}
+.mt-base-rows{font-family:var(--font);font-size:var(--fs-sm);font-weight:500;color:var(--muted);background:none;border:1px solid transparent;border-radius:var(--r-sm);padding:2px 8px;cursor:pointer;white-space:nowrap}
 .mt-base-rows:hover{color:var(--fg);background:var(--cbg)}
 .mt-base-more{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:2px;padding:6px 8px;font-size:.82em;font-weight:600;color:var(--muted);background:var(--cbg);border:1px solid var(--bdr);border-radius:var(--r-md);cursor:pointer;user-select:none}
 .mt-base-more:hover{color:var(--fg);border-color:var(--acc)}
@@ -923,16 +937,16 @@ body.mt-resizing,body.mt-resizing *{user-select:none}
 .mt-col-item-check{color:var(--acc);font-size:var(--fs-xs);visibility:hidden}
 .mt-col-item.on .mt-col-item-check{visibility:visible}
 /* read-only formula-driven cells (non-color distinction required) */
-.mt-computed{font-style:italic;background:var(--cbg)!important;cursor:default}
-.mt-computed::before{content:'Σ\00a0';font-size:var(--em-xs);opacity:.5;font-style:normal}
+.mt-computed{background:color-mix(in srgb,var(--fg) 3%,transparent)!important;cursor:default}
+th.mt-col-computed .mt-name-pill:not(:focus):not(:empty)::before{content:'Σ\00a0';font-size:var(--em-xs);font-weight:500;color:var(--muted)}/* said once, in the header */
+.mt-computed-one::before{content:'Σ\00a0';font-size:var(--em-xs);color:var(--muted)}
 /* Calculate footer (total) row: a distinct, tighter summary strip with a subtle top
    separator; each aggregated cell labels its op by name (data-agg) instead of Σ, with
    the value bold. Theme-aware via the shared custom properties. */
-.mt-total-row > .mt-cell,.mt-total-row > .mt-rowh{background:var(--cbg);border-top:2px solid var(--bdr)}
-.mt-total-row > .mt-cell{padding-top:2px;padding-bottom:2px}
-.mt-total-cell{font-style:normal!important;font-weight:700;color:var(--fg)}
-.mt-total-blank::before{content:none!important}
-.mt-total-cell::before{content:attr(data-agg) '\00a0';font-size:var(--em-xs);font-weight:600;font-style:normal;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.md-table-host .md-table .mt-total-row>*{background:transparent!important;border-top:1px solid var(--bdr-ui);border-right-color:transparent;border-bottom-width:0}
+.mt-total-row>.mt-cell{padding-top:6px;padding-bottom:6px;white-space:nowrap}
+.mt-total-cell{font-weight:600;color:var(--fg)}
+.mt-total-cell::before{content:attr(data-agg) '\00a0';font-size:var(--em-xs);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em}
 .md-img{max-width:100%;max-height:360px;width:auto;height:auto;border-radius:var(--r-sm);margin:3px 0;display:block;vertical-align:bottom;object-fit:contain}
 /* #1325: a not-yet-allowed remote image renders as this click-to-allow chip instead of an <img> (privacy). */
 .web-img-blocked{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border:1px dashed var(--bdr-ui);border-radius:var(--r-md);background:var(--bg);color:var(--muted);font-size:12.5px;cursor:pointer;max-width:100%;transition:border-color var(--dur-fast),color var(--dur-fast)}
@@ -2664,9 +2678,11 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
      length on an EMPTY cell as a soft preference and crushes the handle to ~2px;
      min-width is the hard floor it honors (the host pans the overflow). */
   .mt-rowh{width:22px;min-width:22px}
-  .mt-rowh::before{opacity:.5}
+  .mt-rowh:not(.mt-rowh-head,.mt-rowh-foot)::before{content:'';display:block;width:3px;height:16px;margin:auto;background:radial-gradient(circle,var(--muted) 1px,transparent 1px) center/3px 5px repeat-y;opacity:.5}
   /* name-pill header: keep a comfortable tap height (tap around the pill = Column menu) */
   .mt-colhead{padding-top:5px;padding-bottom:5px;padding-right:34px}
+  .mt-colhead.mt-a-right{padding-left:34px}
+  .mt-a-right>.mt-col-open{left:0}
   /* #811: the ▾ Column-menu door needs a real finger target. The name pill fills the
      header, so a center tap lands in name edit and the mouse's click-around-the-pill
      zone is sub-finger-size. Give the ▾ its own tap column at the header's right edge
@@ -2748,7 +2764,8 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
   .md-task-pad{display:block;position:absolute;left:-8px;top:-6px;width:40px;height:40px}
   /* base header strip: the view switcher / Rows / collapse controls are desktop-compact
      (~20px); give them a real tap height on touch (the checkbox 24px floor, comfortably) */
-  .mt-view-btn,.mt-base-rows,.mt-qbase-cap{padding:8px 10px}
+  .mt-view-btn,.mt-base-rows,.mt-qbase-cap{padding:8px}
+  .mt-base-rows{display:none}/* the base's own menu sets it; here it pushed a view onto a second line */
   .mt-base-collapse{width:34px;height:34px}
   .mt-base-more{padding:11px 8px}
   .nt-ol>.node-row>.bullet .bullet-dot,.nt-divider>.node-row>.bullet .bullet-dot{opacity:.45}

@@ -431,7 +431,7 @@
       "suite": "unit",
       "why": "#1475: the auto state claiming left while a Number column renders right",
       "file": "index.html",
-      "find": "       : role === 'number' ? 'right' : 'left';",
+      "find": "       : role === 'number' || (!role && numeric) ? 'right' : 'left';",
       "replace": "       : 'left';",
       "kills": "#1475 effectiveAlign is the one answer"
     },
@@ -4654,6 +4654,8 @@
     {"id": "dialog-foot-scrolls-away", "suite": "browser", "why": "a tall dialog put its main button below the window", "file": "index.html", "find": "#io-card>.io-foot{position:sticky;", "replace": "#io-card>.io-foot{position:static;", "kills": "every dialog and menu opens"},
     {"id": "nested-dialog-foot-scrolls-away", "suite": "browser", "why": "a dialog inside All commands kept its buttons below the window after the others were fixed", "file": "index.html", "find": ".builder-pane>.io-foot{position:sticky;", "replace": ".builder-pane>.io-foot{position:static;", "kills": "every dialog and menu opens"},
     {"id": "tip-covers-a-dialog", "suite": "browser", "why": "a tip painted over the dialog being filled in", "file": "index.html", "find": "  if (tip && ioBack.classList.contains('on')) {", "replace": "  if (tip && false) {", "kills": "a tip waits for the dialog to close"},
-    {"id": "packs-wear-the-graph-glyph", "suite": "unit", "why": "packs, the link graph and Markov chains all wore one glyph", "file": "index.html", "find": "const PACK_ICON = { fa: 'fa-solid fa-box'", "replace": "const PACK_ICON = { fa: 'fa-solid fa-circle-nodes'", "kills": "glyph identities: a door, its dialog and its pill"}
+    {"id": "packs-wear-the-graph-glyph", "suite": "unit", "why": "packs, the link graph and Markov chains all wore one glyph", "file": "index.html", "find": "const PACK_ICON = { fa: 'fa-solid fa-box'", "replace": "const PACK_ICON = { fa: 'fa-solid fa-circle-nodes'", "kills": "glyph identities: a door, its dialog and its pill"},
+    {"id": "base-header-off-its-column", "suite": "browser", "why": "a number header sat short of its column, where the menu arrow was held", "file": "index.html", "find": ".mt-colhead.mt-a-right{padding-right:2px;padding-left:24px}", "replace": "", "kills": "a base lines its headers up with their columns"},
+    {"id": "finished-row-reads-overdue", "suite": "browser", "why": "a DONE row's met deadline was painted red", "file": "index.html", "find": "  if (status && keywordIsDone(status)) return false;\n", "replace": "", "kills": "a base lines its headers up with their columns"}
   ]
 }

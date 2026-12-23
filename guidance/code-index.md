@@ -750,6 +750,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `_mtInferRoleCacheVer` — Memoized wrapper over the live node (authored bases only). Keyed like mtModelRead — a
 - `inferredColRoles`
 - `mtColRoles` — The one accessor every colRole READ site consults: authored bases keep the hand-set
+- `cellDateLate` — A past date is only LATE where the column is a deadline and the row is still open. Elsewhere it is
 - `mtCellHtml`
 - `mtModelText`
 
