@@ -649,7 +649,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 ## zoom / breadcrumb
 
 - `commitActiveEdit` — Commit any in-progress edit (flush text + refold artifacts via exitEdit's blur
-- `ZOOM_CLEANUP_KEY` — #1613: the storage key of the reader's zoom-point setting (File menu, Settings, "Remove unused points
+- `ZOOM_CLEANUP_KEY` — #1613: the storage key of "Remove unused points on zoom out" (File menu, Settings): whether the point
 - `zoomCleanupFromStored` — Pure: the stored string to the setting. Only an explicit 'off' turns it off, so a missing key, a
 - `zoomCleanup`
 - `provisionalToDrop` — #1613: which point leaving viewport `vp` removes, or null. Pure; `cleanup` is the reader's setting.
@@ -684,7 +684,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `clipboardFailMessage` — #1585: what a refused clipboard write says, one sentence per door (#1500: one failure, one
 - `zoomOut`
 - `renderBreadcrumb`
-- `fitBreadcrumb` — The path sits between the save status and the search field, on one line. When it is too long the
+- `fitBreadcrumb` — One line, between the save status and the search field. A long path folds into "…", oldest step
 - `showFoldedCrumbs`
 - `crumbLabel` — A base has no prose title (its text is the table markdown), so show a clean label
 - `mkCrumb`
