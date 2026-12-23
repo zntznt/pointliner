@@ -256,11 +256,14 @@ mislead the next reader. Its geometry cores are pure, and `tests/test.mjs` pins 
 stringifies **those same function objects** into the page, so the tested cores are the ones that run.
 
 ```bash
-node tools/layout-sweep.mjs                     # every surface, every width
-node tools/layout-sweep.mjs --control           # just the control (what CI's gate mirrors)
+node tools/layout-sweep.mjs                     # every surface, every width (the layout-sweep CI job)
+node tools/layout-sweep.mjs --control           # just the control (what tests/browser.mjs mirrors)
 node tools/layout-sweep.mjs --surface io-foot   # substring match on selector or note
 node tools/layout-sweep.mjs --widths 390,320
 ```
+
+**CI runs all of it on every PR** (the `layout-sweep` job). A row that wraps on purpose declares
+`wraps: true` in `SURFACES`; a surface that cannot be measured fails, so a renamed id is caught too.
 
 What is recorded below is the reasoning: the corrections the instrument needed, and the numbers.
 

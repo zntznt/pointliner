@@ -43658,6 +43658,15 @@ test('#1559 rowFails honours a surface that DECLARES it reflows, and fails one t
   assert.equal(rowFails({ hidden: true }, {}), false, 'a surface hidden at this width is not a failure verdict');
 });
 
+test('the layout sweep runs whole in CI, and a surface it cannot measure fails it', async () => {
+  const { rowUnmeasured } = await import('../tools/layout-sweep.mjs');
+  assert.deepEqual([{ missing: true }, { hidden: true }, { setupErr: 'ReferenceError' }, { setupErr: '', lines: 1 }].map(rowUnmeasured), [true, true, true, false]);
+  const tool = readFileSync(new URL('../tools/layout-sweep.mjs', import.meta.url), 'utf8');
+  assert.ok(tool.includes('process.exit(failures || unmeasured ? 1 : 0);'), 'the exit code carries both verdicts');
+  // Whole: a --control, --surface or --widths here would leave the rest unmeasured behind a green job.
+  assert.match(between(_wfTests, '\n  layout-sweep:', '\n  undefined-names:'), /\n      - run: node tools\/layout-sweep\.mjs\n/, 'every surface, every width');
+});
+
 test('#1559 the sweep ships the fixtures and the freezes that its own findings depend on', async () => {
   const m = await import('../tools/layout-sweep.mjs');
   const src = readFileSync(new URL('../tools/layout-sweep.mjs', import.meta.url), 'utf8');

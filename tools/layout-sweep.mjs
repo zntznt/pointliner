@@ -29,8 +29,8 @@
 // bug. Three more instrument bugs have been found by that rule since, all in #1559.
 //
 // USAGE
-//     node tools/layout-sweep.mjs                     # every surface, every width
-//     node tools/layout-sweep.mjs --control           # just the control (what CI runs)
+//     node tools/layout-sweep.mjs                     # every surface, every width (the layout-sweep CI job)
+//     node tools/layout-sweep.mjs --control           # just the control (what tests/browser.mjs mirrors)
 //     node tools/layout-sweep.mjs --surface io-foot   # substring match on selector or note
 //     node tools/layout-sweep.mjs --widths 390,320
 //     node tools/layout-sweep.mjs --app <path/to/index.html>
@@ -112,6 +112,12 @@ export function rowFails(r, surface = {}) {
   if (r.missing || r.hidden) return false;
   return !!(r.overlaps.length || r.offscreen.length || r.unreachable.length || r.past > 1
     || (r.spill > 1 && !surface.overflows) || (r.lines > 1 && !surface.wraps));
+}
+
+// A row that measured nothing: the surface was not there, not showing, or its setup threw. rowFails has
+// no verdict on it, so a renamed id would pass the CI job by being skipped. The CLI fails on it.
+export function rowUnmeasured(r) {
+  return !!(r.missing || r.hidden || r.setupErr);
 }
 
 // Where to hit-test a control: the centre of the part actually VISIBLE, given a clip box the caller
@@ -445,7 +451,7 @@ if (isMain) {
   try { ({ chromium } = await import('playwright')); }
   catch { console.error('playwright is not installed (npm i -D playwright).'); process.exit(2); }
 
-  let last = null, failures = 0;
+  let last = null, failures = 0, unmeasured = 0;
   const rows = await sweep({ chromium, app, surfaces, widths, onRow(r) {
     if (r.surface !== last) {
       last = r.surface;
@@ -453,14 +459,16 @@ if (isMain) {
       console.log('   width kids   h lines  overlaps                 spill  scroll  past  offscreen        unreachable');
     }
     const w = String(r.width).padStart(5);
-    if (r.missing) return console.log(`   ${w}  (not in the DOM) ${r.setupErr}`);
-    if (r.hidden)  return console.log(`   ${w}  (hidden at this width)`);
+    if (rowUnmeasured(r)) {
+      unmeasured++;
+      return console.log(`   ${w}  (${r.missing ? 'not in the DOM' : r.hidden ? 'hidden at this width' : 'setup failed'}) ${r.setupErr}   <== NOT MEASURED`);
+    }
     if (r.fail) failures++;
     console.log(`   ${w} ${String(r.kids).padStart(4)} ${String(r.h).padStart(3)} ${String(r.lines).padStart(4)}   ` +
       `${(r.overlaps.join(',') || '-').padEnd(23)} ${String(r.spill).padStart(4)}${(r.spiller || '').slice(0,9).padStart(10)}  ` +
       `${String(r.scrollOver).padStart(5)}  ${String(r.past).padStart(4)}  ${(r.offscreen.join(',') || '-').padEnd(15)}  ` +
       `${r.unreachable.join(',') || '-'}${r.fail ? '   <== FAIL' : ''}`);
   } });
-  console.log(`\n${rows.length} rows, ${failures} failing.`);
-  process.exit(failures ? 1 : 0);
+  console.log(`\n${rows.length} rows, ${failures} failing, ${unmeasured} not measured.`);
+  process.exit(failures || unmeasured ? 1 : 0);
 }
