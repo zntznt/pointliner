@@ -4676,6 +4676,53 @@ test('#1493 a code block exports as a code block, keeps its lines, and round-tri
   await pg.close();
 });
 
+// The shared page takes its look from the app's live stylesheet, so prove that on a real export: open the
+// file it would download and compare what each element computes to with the same element in the app.
+test('the shareable page wears the app\'s own type, colours and tables, in both themes and on paper', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const html = await pg.evaluate(() => {
+    const k = (t, type, x) => Object.assign(mkNode(t), { type }, x);
+    root.children = [k('# Plan', 'h1'), k('## Costs', 'h2'), k('> A quote', 'quote'), k('- [x] Done', 'todo'), k('#TODO Paint #hall', 'todo'),
+      k('With `code` and ==light== [out](https://example.org)', 'ul', { props: [{ key: 'owner', val: 'Maren' }] }),
+      k('| Item | Cost |\n| --- | ---: |\n| Roof | 12 |', 'para')];
+    buildIndex(root, null); markDirty(); render();
+    applyTheme('dark');   // the author's choice must not travel: the reader's setting decides
+    const page = docToReadonlyHtml(root, readonlyThemeCss);
+    applyTheme('light');
+    return page;
+  });
+  await settle(pg);
+  assert.doesNotMatch(html, /: ;/, 'a rule that Chromium cannot serialize arrives with holes: write its longhands out');
+  assert.doesNotMatch(html, /body > :not|body>\*/, 'the app\'s own print rules would blank the page');
+  const read = () => {
+    const out = {};
+    for (const s of ['h1.md-h', 'h2.md-h', '.md-bq', '.md-task-check', '.todo-state', '.hashtag', 'code', '.md-hl', '.prop-chip', '.prop-key', '.md-table th', '.md-table td.mt-a-right', 'a[href^=https]']) {
+      const el = (document.querySelector('#outline') || document).querySelector(s); if (!el) { out[s] = null; continue; }
+      const g = getComputedStyle(el), b = getComputedStyle(el, '::before');
+      out[s] = [g.fontFamily, g.fontSize, g.fontWeight, g.fontStyle, g.fontVariationSettings, g.letterSpacing, g.lineHeight, g.textTransform, g.textAlign.replace('left', 'start'), el.matches('input') ? '' : g.color, g.backgroundColor, g.borderBottom, g.borderLeft, g.borderRadius, g.paddingLeft, b.content, b.borderBottomWidth].join(' | ');
+    }
+    return out;
+  };
+  const app = await pg.evaluate(read);
+  const page = await browser.newPage();
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setContent(html);
+  await page.evaluate(() => document.fonts.ready);
+  assert.ok(Object.values(app).every(Boolean), 'the sample holds every kind of mark');
+  assert.deepEqual(await page.evaluate(read), app, 'each mark computes to what the app shows');
+  const look = () => page.evaluate(() => ({ bg: getComputedStyle(document.body).backgroundColor, h1: Math.round(document.querySelector('h1').getBoundingClientRect().height), fonts: ['Geist', 'Fraunces'].every(f => document.fonts.check('16px ' + f)), wide: document.documentElement.scrollWidth - innerWidth }));
+  const light = await look();
+  assert.deepEqual({ ...light, h1: light.h1 > 20 }, { bg: 'rgb(247, 244, 237)', h1: true, fonts: true, wide: 0 }, 'paper background, the app\'s faces loaded under the page\'s own policy');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.ro-list')).marginBottom), '0px', 'the app\'s reset came along, so no browser default margins');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  assert.equal((await look()).bg, 'rgb(27, 24, 21)', 'dark follows the reader');
+  await page.emulateMedia({ media: 'print', colorScheme: 'dark' });
+  const paper = await look();
+  assert.equal(paper.bg, 'rgb(247, 244, 237)', 'paper is never the dark palette');
+  assert.ok(paper.h1 > 20, 'and the page still has its words');
+  await page.close(); await pg.close();
+});
+
 // 45. #1493 — and the three surfaces agree on a block holding a pill. They showed three different
 // strings for one literal block; the owner's call is the SOURCE everywhere.
 test('#1493 screen, Markdown and web page show a code block the same way', { skip: skip() }, async () => {

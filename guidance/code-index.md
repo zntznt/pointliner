@@ -405,6 +405,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `codeBlockParts`
 - `INLINE_CTL` — #1470: the two attributes every focusable control rendered INSIDE a point carries, as ONE string
 - `needsScopedRenderContext` — Whether this row may need positional variables or document grammar. Conservatively keep
+- `todoLineHtml` — An Org-keyword line: its state badge and priority chip, then the body as normal markdown.
 - `renderContentHTML` — Render a node's display HTML with its dice/markov/grammar data in scope so
 - `countVarRefs` — Count display-only `{name}` references to a variable across the document (the
 - `typedVarDeclSnapshot` — Snapshot a node's TYPED variable declarations as name→displayValue, for before/after
@@ -2404,12 +2405,17 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `parseBibEntryBody` — One entry's inside: `key, field = value, field = value`. Split out from parseBibtex so the field
 - `bibToPoints` — A .bib file → ONE heading subtree, each entry a point whose [^key] footnote holds its citation.
 
-## #1282: read-only shareable web page — the OUT seam (mirror of Markdown import, the IN seam)
+## #1282: read-only shareable web page
 
-- `checkVerdictHtml` — The self-contained HTML export packs the whole app and
+- `checkVerdictHtml` — A STATIC page: every pill frozen to its shown value (the flattenArtifacts the Markdown export uses),
+- `readonlyStatic` — Nothing on the page can be pressed: the app's markup, minus its controls and what they would say.
+- `baseReadonlyHtml` — A base as the app draws it: roles, number formats, alignment and footer. Dates stay as written,
+- `readonlyPoints` — Siblings, with each run of bullets or numbers as one real list. Numbers count past whatever interrupts them.
 - `nodeToReadonlyHtml`
+- `readonlyFootnotes` — The markers become links to the notes under the page, and each note links back to its first marker.
 - `readonlyDocTitle` — A page title: the first heading point's cleaned text, else a neutral fallback (there is no doc-name
-- `RO_EXPORT_CSS`
+- `RO_EXPORT_CSS` — Only the page's own layout. Type, colour, tables and every inline mark come from the app's
+- `readonlyThemeCss` — The app's own rules, fonts and palette, cut down to what `body` uses. The dark palette is for
 - `readonlyExportCsp` — #1890: the shared page opens OUTSIDE the app, where the app's CSP does not reach. Its own policy
 - `docToReadonlyHtml`
 - `toPlainText` — Plain-text export: tab-indented hierarchy, markdown emphasis stripped.

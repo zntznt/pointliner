@@ -105,4 +105,4 @@ Chrome text uses `--fs-*`, document text uses `--em-*`, and em sizes never nest:
 ## 8. Graph and exports
 
 - Hit areas are never painted. No graph label touches a node or another label: try eight positions by degree, then hide until hover or focus.
-- The shared web page and paper use the app's palette, faces, measure and table recipe.
+- The shared web page and paper use the app's palette, faces, measure and table recipe. The page has no recipe of its own: `readonlyThemeCss` copies the rules it uses from the app's stylesheet, so `RO_EXPORT_CSS` holds layout only.

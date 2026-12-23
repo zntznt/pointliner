@@ -425,7 +425,7 @@ export function loadCores() {
     'auditAgg', 'auditTitle', 'isAuditableAgg',   // #1284/#1321: explain-this-number audit + its cheap shape gate
     'dateSeries',   // #1297: the pure date-series generator (start, step, end → epochs, capped)
     'addTagToText',   // #1285: append a tag to a point's text, deduped + sanitized (bulk-tag-by-search)
-    'docToReadonlyHtml', 'readonlyExportCsp', 'nodeToReadonlyHtml', 'checkVerdictHtml', 'readonlyDocTitle',   // #1282: read-only shareable page
+    'docToReadonlyHtml', 'readonlyExportCsp', 'nodeToReadonlyHtml', 'readonlyPoints', 'readonlyStatic', 'readonlyFootnotes', 'baseReadonlyHtml', 'todoLineHtml', 'checkVerdictHtml', 'readonlyDocTitle',   // #1282: read-only shareable page
     'flatRowStep',
     'splitTopLevel', 'olNum',   // #452 boundary coverage
     'duplicateTitleIds',        // #468 is:duplicate-title
