@@ -684,12 +684,10 @@ function commitActiveEdit() {
   if (activeContentId == null) return;
   document.querySelector(`.node-content[data-id="${activeContentId}"][data-editing]`)?.blur();
 }
-// #1613: the storage key of the reader's zoom-point setting (File menu, Settings, "Remove unused points
-// on zoom out"): whether the point render() mints for an empty zoom is removed on the way out. On by
-// default, which is what an untouched zoom has always done; off keeps it every time. An app preference,
-// not document data, so it lives in this browser's localStorage beside the toolbar choices
-// (TOOLBAR_PREF_KEY) and never reaches the file. Read once here, before the first render can need it;
-// a blocked or malformed read leaves the default rather than stopping the boot.
+// #1613: the storage key of "Remove unused points on zoom out" (File menu, Settings): whether the point
+// render() mints for an empty zoom is removed on the way out. On by default. An app preference, so it
+// lives in localStorage beside TOOLBAR_PREF_KEY and never reaches the file. Read once here, before the
+// first render can need it; a blocked or malformed read leaves the default.
 const ZOOM_CLEANUP_KEY = 'pl-zoom-cleanup';
 // Pure: the stored string to the setting. Only an explicit 'off' turns it off, so a missing key, a
 // private window or a value some later version wrote all land on the default.
@@ -1008,29 +1006,58 @@ function zoomOut() {
 
 function renderBreadcrumb() {
   const bar = document.getElementById('breadcrumb-row');
-  if (!focusedId) { bar.classList.remove('visible'); bar.innerHTML = ''; return; }
+  if (!focusedId) { bar.classList.remove('visible', 'inline'); bar.innerHTML = ''; return; }
   const path = pathTo(focusedId) || [];
   bar.innerHTML = ''; bar.classList.add('visible');
-  const home = mkCrumb('Home', () => zoomTo(null));
-  bar.appendChild(home);
-  path.slice(1,-1).forEach(a => { bar.appendChild(mkSep()); bar.appendChild(mkCrumb(crumbLabel(a), () => zoomTo(a.id))); });
-  const cur = path[path.length-1];
-  bar.appendChild(mkSep());
-  const ce = mkCrumb(crumbLabel(cur), null); ce.classList.add('current'); bar.appendChild(ce);
+  const step = (label, fn) => {
+    const s = document.createElement('span'); s.className = 'crumb-step';
+    s.append(mkCrumb(label, fn), mkSep()); bar.appendChild(s); return s;
+  };
+  step('Home', () => zoomTo(null));
+  const more = step('…', () => showFoldedCrumbs(bar));
+  more.id = 'crumb-more'; more.hidden = true;
+  more.firstChild.setAttribute('role', 'button'); more.firstChild.setAttribute('aria-haspopup', 'menu');
+  path.slice(1,-1).forEach(a => step(crumbLabel(a), () => zoomTo(a.id)));
+  const ce = mkCrumb(crumbLabel(path[path.length-1]), null); ce.classList.add('current'); bar.appendChild(ce);
   requestAnimationFrame(fitBreadcrumb);
 }
-// A short path sits between the save status and the search field; only one too long for that gap
-// earns a row of its own.
+// One line, between the save status and the search field. A long path folds into "…", oldest step
+// first, then Home; last, the current title is cut. Only a window with no gap gives it a row.
 function fitBreadcrumb() {
   const bar = document.getElementById('breadcrumb-row'), search = document.getElementById('search-wrap');
   if (!bar.classList.contains('visible') || search.matches(':focus-within')) return;   // the focused field is wider; refits when it narrows
-  const seat = document.getElementById('save-status'), tabs = document.getElementById('doc-tabs');
+  const seat = document.getElementById('save-status'), more = document.getElementById('crumb-more');
+  const cur = bar.lastElementChild, steps = [...bar.querySelectorAll('.crumb-step:not(#crumb-more)')];
+  const over = () => {
+    const edge = !bar.classList.contains('inline') ? bar.getBoundingClientRect().right - parseFloat(getComputedStyle(bar).paddingRight)
+      : getComputedStyle(search).position === 'absolute' ? search.getBoundingClientRect().left - 16 : bar.getBoundingClientRect().right;
+    return Math.ceil(cur.getBoundingClientRect().right - edge - .5);
+  };
+  const fold = () => {
+    cur.style.maxWidth = ''; more.hidden = true;
+    steps.forEach(s => { s.hidden = false; });
+    for (const s of [...steps.slice(1), steps[0]]) { if (over() <= 0) break; s.hidden = true; more.hidden = false; }
+    const say = steps.filter(s => s.hidden).map(s => s.firstChild.textContent).join(' › ');
+    more.firstChild.title = say; more.firstChild.setAttribute('aria-label', 'Hidden steps: ' + say);
+    if (over() <= 0) return true;
+    const w = cur.offsetWidth - over();
+    cur.style.maxWidth = Math.max(w, 0) + 'px';
+    return w >= 56;
+  };
   if (seat.nextElementSibling !== bar) seat.after(bar);
   bar.classList.add('inline');
-  const room = search.getBoundingClientRect().left - bar.getBoundingClientRect().left - 16;
-  if (bar.scrollWidth <= room) return;
+  if (fold()) return;
   bar.classList.remove('inline');
-  tabs.after(bar);
+  document.getElementById('doc-tabs').after(bar);
+  fold();
+}
+function showFoldedCrumbs(bar) {
+  mtGuardPanelDismiss();   // opened by a click: its own tail must not dismiss it
+  const panel = document.getElementById('mt-colpanel');
+  panel.innerHTML = '';
+  const { addItem } = mtMenuBuilder(panel);
+  bar.querySelectorAll('.crumb-step[hidden]').forEach(s => addItem(s.firstChild.textContent, { onApply: () => s.firstChild.click() }));
+  mtOpenMenu(panel, bar.querySelector('#crumb-more .crumb'));
 }
 // A base has no prose title (its text is the table markdown), so show a clean label
 // rather than a row of pipes in the breadcrumb.

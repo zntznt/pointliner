@@ -719,7 +719,7 @@ test('strips and breadcrumbs share the text column, and a toast clears the selec
   const left = s => pg.evaluate(s => { const e = document.querySelector(s); return Math.round(e.getBoundingClientRect().left + parseFloat(getComputedStyle(e).paddingLeft)); }, s);
   const column = await left('#outline');
   for (const s of ['#capture-strip', '#agenda-strip']) assert.equal(await left(s), column, s);
-  await pg.setViewportSize({ width: 1000, height: 700 });   // too tight for the bar's gap, so the path has its own row
+  await pg.setViewportSize({ width: 500, height: 700 });   // no gap in the bar, so the path has its own row
   await pg.evaluate(() => zoomTo(root.children[0].id)); await settle(pg);
   assert.equal(await left('#breadcrumb-row .crumb'), await left('#outline'), 'the breadcrumb starts where its title does');
   await pg.evaluate(() => { selectedIds.add(root.children[0].children[0].id); updateSelVisuals(); updateNodeSelBar(); flashHint('A message'); }); await settle(pg);
@@ -730,31 +730,50 @@ test('strips and breadcrumbs share the text column, and a toast clears the selec
 });
 
 // Opening a point grew the bar by a whole row for "Home > ooo", most of it empty.
-test('a short breadcrumb sits in the bar, and only a long one earns a row', { skip: skip() }, async () => {
+test('the breadcrumb never grows the bar: a long path folds its middle into a menu', { skip: skip() }, async () => {
   const pg = await fresh();
-  await pg.setViewportSize({ width: 1330, height: 700 });
   const open = titles => pg.evaluate(ts => { root.children = []; let at = root; for (const t of ts) { const n = mkNode(t); at.children.push(n); at = n; }
     at.children = [mkNode('First')]; buildIndex(root, null); markDirty(); render(); zoomTo(at.id); }, titles);
-  const look = async () => { await settle(pg); return pg.evaluate(() => {
-    const c = [...document.querySelectorAll('#breadcrumb-row .crumb')].map(e => e.getBoundingClientRect()), s = document.getElementById('search-wrap').getBoundingClientRect();
-    return { bar: document.getElementById('toolbar').offsetHeight, search: s.left, crumbs: c.length, clear: c.at(-1)?.right <= s.left, past: c[0]?.left >= document.getElementById('save-status').getBoundingClientRect().right }; }); };
+  const look = async (w) => { if (w) await pg.setViewportSize({ width: w, height: 700 }); await settle(pg); return pg.evaluate(() => {
+    const c = [...document.querySelectorAll('#breadcrumb-row .crumb')].filter(e => e.offsetWidth), at = e => e.getBoundingClientRect();
+    return { bar: document.getElementById('toolbar').offsetHeight, search: at(document.getElementById('search-wrap')).left, steps: c.map(e => e.textContent),
+      clear: !c.length || (at(c.at(-1)).right <= at(document.getElementById('search-wrap')).left && at(c[0]).left >= at(document.getElementById('save-status')).right && c.at(-1).offsetWidth >= 30),
+      words: document.querySelector('#save-status .ss-text').offsetWidth > 0 }; }); };
   await pg.evaluate(() => { root.children = [mkNode('ooo')]; buildIndex(root, null); markDirty(); render(); });
-  const home = await look();
-  await open(['ooo']);
-  const seated = { bar: home.bar, search: home.search, crumbs: 2, clear: true, past: true };
-  assert.deepEqual(await look(), seated, 'the bar keeps its height, the search its place, and the path overlaps neither neighbour');
+  const home = await look(1330);
+  const user = ['ooo', 'fgfkgk', 'kkkkvkkkkgkgk', 'kkkkk'];
+  await open(user);
+  const seated = await look();
+  assert.deepEqual([seated.bar, seated.search, seated.steps, !!seated.clear], [home.bar, home.search, ['Home', ...user], true], 'four levels fit whole, and nothing else moves');
+  await pg.evaluate(() => { document.querySelector('#save-status .ss-text').textContent = 'Saved a rather long time ago'; });
+  assert.deepEqual((await look()).steps, seated.steps, 'autosave changing its words does not refold the path');
+  assert.ok(await pg.evaluate(() => { const s = document.getElementById('save-status'), k = s.dataset.kind; s.dataset.kind = 'memory'; const w = s.querySelector('.ss-text').offsetWidth; s.dataset.kind = k; return w > 0; }), 'a warning keeps its words');
   await pg.click('#search-box'); await settle(pg);
-  assert.equal((await look()).bar, home.bar, 'the wider focused field does not push the path out');
+  assert.deepEqual((await look()).steps, seated.steps, 'the wider focused field does not fold the path');
   await pg.evaluate(() => document.activeElement.blur());
-  await pg.setViewportSize({ width: 1000, height: 700 });
-  assert.ok((await look()).bar > home.bar, 'no gap at 1000px: it moves to its own row');
-  await pg.setViewportSize({ width: 1330, height: 700 });
-  assert.deepEqual(await look(), seated, 'and comes back when the window widens');
-  await open(['Campaign', 'Act one', 'The road north', 'A long point title here']);
-  const long = await look();
-  assert.ok(long.bar > home.bar && long.crumbs === 5, 'a long path keeps every step, on its own row');
-  await pg.click('#breadcrumb-row .crumb'); await settle(pg);
-  assert.equal((await look()).bar, home.bar, 'Home takes the row away again');
+
+  const deep = ['Campaign', 'Act one', 'The road north', 'Chapter two', 'The bridge', 'A very long point title that goes on'];
+  await open(deep);
+  for (const w of [1330, 1200, 1000, 900, 700]) {
+    const r = await look(w);
+    assert.equal(r.bar, home.bar, `one line at ${w}px`);
+    assert.ok(r.clear, `the path overlaps neither neighbour at ${w}px: ${r.steps}`);
+    assert.ok(r.steps.includes('…') && r.steps.at(-1) === deep.at(-1), `folded, and still says where you are at ${w}px: ${r.steps}`);
+  }
+  assert.deepEqual((await look(1330)).steps.slice(0, 2), ['Home', '…'], 'and it unfolds again when the window widens');
+  await pg.click('#crumb-more .crumb'); await settle(pg);
+  const menu = await pg.evaluate(() => { const m = document.getElementById('mt-colpanel').getBoundingClientRect(), a = document.querySelector('#crumb-more .crumb').getBoundingClientRect();
+    return { under: Math.abs(m.left - a.left) < 2 && m.top >= a.bottom, items: [...document.querySelectorAll('#mt-colpanel .mt-col-item-label')].map(e => e.textContent) }; });
+  assert.ok(menu.under, 'the menu opens under the dots');
+  assert.deepEqual(menu.items.slice(0, 2), ['Campaign', 'Act one'], 'and lists what is hidden, from the top');
+  await pg.keyboard.press('ArrowDown'); await pg.keyboard.press('Enter'); await settle(pg);
+  assert.equal(await pg.evaluate(() => displayTitle(nodeById(focusedId))), 'Act one', 'picking a step goes there');
+
+  await open(deep);
+  const phone = await look(390);
+  assert.ok(phone.bar > home.bar && phone.bar - home.bar < 40, `a phone has no gap, so the path has a row, but never two (${phone.bar})`);
+  await look(1330); await pg.click('#breadcrumb-row .crumb'); await settle(pg);
+  assert.ok((await look()).words, 'back home the save status has its words again');
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });

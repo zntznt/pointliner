@@ -150,7 +150,7 @@ export const SURFACES = [
   { sel: '#capture-strip .cap-row', touch: true, wraps: true, note: 'capture row (.cap-row wraps)', setup: `toggleCapture();` },
   { sel: '#journal-strip .cap-row', touch: true, wraps: true, note: 'journal row (.cap-row wraps)', setup: `openJournalStrip();` },
   { sel: '#agenda-strip .ag-top', touch: true, wraps: true, note: 'agenda (.ag-top stacks <=560)', setup: `openAgenda();` },
-  { sel: '#breadcrumb-row', touch: false, wraps: true, note: 'zoom trail (flex-wrap:wrap)', setup: `
+  { sel: '#breadcrumb-row', touch: false, note: 'zoom trail (folds, never wraps)', setup: `
       const deep = ['Campaign','Act one','The road north','A very long point title here'];
       root.children = []; let par = root;
       for (const t of deep) { const n = mkNode(t); n.type='ul'; n.children=[]; par.children.push(n);

@@ -4664,9 +4664,9 @@
       "suite": "browser",
       "why": "opening a point added a near-empty second row to the toolbar",
       "file": "index.html",
-      "find": "  if (bar.scrollWidth <= room) return;",
-      "replace": "  if (bar.scrollWidth > 1e6) return;",
-      "kills": "a short breadcrumb sits in the bar"
+      "find": "  if (fold()) return;",
+      "replace": "  if (fold() && false) return;",
+      "kills": "the breadcrumb never grows the bar"
     },
     {
       "id": "breadcrumb-refits-against-the-focused-search",
@@ -4675,12 +4675,15 @@
       "file": "index.html",
       "find": "|| search.matches(':focus-within')) return;",
       "replace": ") return;",
-      "kills": "a short breadcrumb sits in the bar"
+      "kills": "the breadcrumb never grows the bar"
     },
     {"id": "page-harvest-print", "suite": "browser", "why": "the app's print rules hide everything but the outline, so copying them prints a blank page", "file": "index.html", "find": "const inner = /print/.test(r.conditionText) ? '' : pick(r.cssRules);", "replace": "const inner = pick(r.cssRules);", "kills": "the shareable page wears the app"},
     {"id": "page-harvest-bare-pseudo", "suite": "browser", "why": "without a stand-in for a bare ::before the reset rule fails to parse and the page keeps the browser's margins", "file": "index.html", "find": "r.selectorText.replace(/(^|[\\s,>+~(])::[\\w-]+/g, '$1*')", "replace": "r.selectorText", "kills": "the shareable page wears the app"},
     {"id": "page-harvest-dark-on-paper", "suite": "browser", "why": "a dark-mode reader would print the dark palette", "file": "index.html", "find": "(/scheme/.test(r.conditionText) ? 'screen and ' : '')", "replace": "''", "kills": "the shareable page wears the app"},
     {"id": "page-dead-link", "suite": "unit", "why": "a link to a point that is not on the page goes nowhere when pressed", "file": "index.html", "find": "nodeById(id) && !hide?.has(id) ? mdLinkOut(t, id, '') : t;", "replace": "true ? mdLinkOut(t, id, '') : t;", "kills": "the shareable page is static"},
-    {"id": "page-live-controls", "suite": "unit", "why": "the app's buttons and checkboxes look pressable on a page with no script", "file": "index.html", "find": "'<div class=\"ro-kids\">' + kids + '</div>';\n  return `<${el} class=\"ro-pt nt-${type}\" id=\"${escQ(node.id)}\">` + readonlyStatic(inner)", "replace": "'<div class=\"ro-kids\">' + kids + '</div>';\n  return `<${el} class=\"ro-pt nt-${type}\" id=\"${escQ(node.id)}\">` + (inner)", "kills": "the shareable page is static"}
+    {"id": "page-live-controls", "suite": "unit", "why": "the app's buttons and checkboxes look pressable on a page with no script", "file": "index.html", "find": "'<div class=\"ro-kids\">' + kids + '</div>';\n  return `<${el} class=\"ro-pt nt-${type}\" id=\"${escQ(node.id)}\">` + readonlyStatic(inner)", "replace": "'<div class=\"ro-kids\">' + kids + '</div>';\n  return `<${el} class=\"ro-pt nt-${type}\" id=\"${escQ(node.id)}\">` + (inner)", "kills": "the shareable page is static"},
+    {"id": "breadcrumb-refolds-on-autosave", "suite": "browser", "why": "the save words change width with every autosave, and the path folded and unfolded with them", "file": "index.html", "find": "#save-status:not([data-kind=\"memory\"]):has(+#breadcrumb-row.inline) .ss-text{display:none}", "replace": "", "kills": "the breadcrumb never grows the bar"},
+    {"id": "breadcrumb-never-folds", "suite": "browser", "why": "a long path ran under the search field", "file": "index.html", "find": "if (over() <= 0) break; s.hidden = true; more.hidden = false;", "replace": "break;", "kills": "the breadcrumb never grows the bar"},
+    {"id": "breadcrumb-menu-in-the-corner", "suite": "browser", "why": "the menu was anchored to a wrapper with no box, so it opened at 0,0", "file": "index.html", "find": "mtOpenMenu(panel, bar.querySelector('#crumb-more .crumb'));", "replace": "mtOpenMenu(panel, bar.querySelector('#crumb-more'));", "kills": "the breadcrumb never grows the bar"}
   ]
 }
