@@ -27289,6 +27289,14 @@ test('visual scales: strays only fall (guidance/visual-spec.md)', () => {
     'a value left or joined a scale: use a step from guidance/visual-spec.md, and lower the count when one moves onto it');
 });
 
+// CI drives Chromium only, so this is a source pin. Firefox (159, driven) draws a repeating gradient of a
+// color-mix() with nothing in it once it has to repeat, unless the gradient names its colour space: every
+// indent line past the first level was missing there.
+test('a repeating gradient that mixes colours names its colour space, or Firefox draws nothing', () => {
+  const repeating = nonEmpty([...CSS_TEXT.matchAll(/repeating-(?:linear|radial|conic)-gradient\(([^;}]*)/g)].map(m => m[1]), 'repeating gradients');
+  assert.deepEqual(repeating.filter(g => g.includes('color-mix(') && !/^[^,]*\bin srgb\b/.test(g)), []);
+});
+
 test('drift guard: no em dashes in user-facing copy (CLAUDE.md ban)', () => {
   // The only sanctioned occurrences are content glyphs written as the
   // standalone quoted string '—' (divider icon, empty-value placeholders, the
@@ -30617,9 +30625,23 @@ test('shadowedDeclKeys: a sole declaration with no references is LIVE, not shado
 test('mtOpenMenu: a flipped panel is clamped on-screen with its own scrollbar (#415)', () => {
   // the old flip (top = anchor.top - height) had no top clamp: a tall Column menu from a
   // mid-screen anchor rendered its head at negative y, so Calculate/Formula were unreachable
-  assert.ok(_src.includes("panel.style.maxHeight = '';"), 'each open must reset the previous clamp before measuring');
-  assert.ok(_src.includes('const spaceAbove = rect.top - 10;'), 'the flip must measure the room above the anchor');
-  assert.ok(_src.includes("panel.style.maxHeight = h + 'px';"), 'the flipped panel must be height-clamped, not just repositioned');
+  assert.ok(fnBody(_src, 'settlePopup').includes("el.style.left = '0px'; el.style.maxHeight = '';"), 'each open must reset the previous clamp before measuring');
+  assert.ok(fnBody(_src, 'showBulletPopup').includes("bpop.style.maxHeight = '';"), 'and the shared #bpop must not inherit the state picker\'s');
+});
+test('popupPlace: under the anchor, else the roomier side cut to fit, always inside the usable area', () => {
+  const area = { left: 8, right: 382, top: 8, bottom: 603 }, at = (x, y, h = 20) => ({ left: x, top: y, bottom: y + h });
+  assert.deepEqual(host(c.popupPlace(at(100, 100), 200, 300, area, 4)), { left: 100, top: 124, cap: null }, 'room below: directly under');
+  assert.deepEqual(host(c.popupPlace(at(100, 500), 200, 300, area, 4)), { left: 100, top: 196, cap: null }, 'no room below: over it, bottom edge on the anchor');
+  assert.deepEqual(host(c.popupPlace(at(100, 340), 200, 385, area, 4)), { left: 100, top: 8, cap: 328 }, 'neither side fits: the roomier one, cut so its first row stays on screen');
+  assert.equal(host(c.popupPlace(at(300, 100), 200, 100, area, 4)).left, 182, 'pushed in from the right edge');
+  assert.equal(host(c.popupPlace(at(-90, 100), 200, 100, area, 4)).left, 8, 'and from the left, for a cell scrolled half away');
+  assert.equal(host(c.popupPlace(at(-50, -400, 30), 200, 100, area, 2)).top, 10, 'an anchor scrolled off the top still opens on screen');
+  // every anchor, every size: the box is inside, and never over the line it belongs to
+  for (let y = 8; y < 590; y += 23) for (const h of [40, 280, 385, 900]) {
+    const a = at(20, y), p = host(c.popupPlace(a, 240, h, area, 4)), used = p.cap == null ? h : p.cap;
+    assert.ok(p.top >= 8 && p.top + used <= 603, `on screen at y=${y} h=${h}: ${JSON.stringify(p)}`);
+    assert.ok(p.top >= a.bottom || p.top + used <= a.top, `clear of its anchor at y=${y} h=${h}`);
+  }
 });
 
 test('board card opener and the document closer agree on the click event (#417)', () => {
@@ -30765,7 +30787,7 @@ test('#658/#659/#660 toast + banner positioning (src pins)', () => {
   // same answer, so the assertion follows it there and the delegation is pinned too.
   const bs = fnBody(_src, 'bottomStackHeight');
   assert.ok(bs.includes("on('edit-bar')"), 'the bottom stack must include the edit-bar height');
-  assert.ok(bs.includes('quickBarHeight()'), 'and the quick bar');
+  assert.ok(bs.includes('panelFloorPx(keyboardInset(), quickBarHeight())'), 'and the quick bar, or the keyboard when that is taller');
   const fb = fnBody(_src, 'flashBottom');
   assert.ok(fb.includes('bottomStackHeight()'), 'flashBottom must use the shared sum, not its own copy');
   // #658: the toolbar height is published as --toolbar-h and the top banner tracks it (not a fixed 52px).
@@ -30835,19 +30857,14 @@ test('UXP-236 drift guard: no positioner may clamp to the raw viewport bottom ag
 });
 
 test('UXP-236: all ten popup positioners route through usableBottom()', () => {
-  // Named individually so a site cannot be quietly dropped from the sweep. Three different
-  // placement strategies live here (flip above the anchor, park at the bottom, and mtOpenMenu's
-  // flip-to-the-roomier-side); they share the usable-bottom question, not a positioner.
+  // Named individually so a site cannot be quietly dropped from the sweep. Seven drop from an anchor and
+  // share placePopup; three place themselves (sideways from a bullet, over the selection bar, in place).
   for (const fn of ['mtOpenMenu', 'showCellEditorPop', 'showTodoPicker', 'positionSlashMenu',
-                    'placeAtCaret', 'openSizePicker', 'positionLinkMenu', 'positionCaretMenu',
-                    'showBulletPopup', 'showSelTypeMenu']) {
+                    'placeAtCaret', 'positionLinkMenu', 'positionCaretMenu'])
+    assert.ok(fnBody(_src, fn).includes('placePopup('), `${fn} must place through placePopup()`);
+  assert.ok(fnBody(_src, 'placePopup').includes('settlePopup('));
+  for (const fn of ['settlePopup', 'openSizePicker', 'showBulletPopup', 'showSelTypeMenu', 'updateSelToolbar'])
     assert.ok(fnBody(_src, fn).includes('usableBottom()'), `${fn} must ask usableBottom()`);
-  }
-  // mtOpenMenu needs it TWICE: fixing only the threshold would look right and still choose "below"
-  // on the strength of room that belongs to the bar.
-  const mt = fnBody(_src, 'mtOpenMenu');
-  assert.ok(/const spaceBelow = usableBottom\(\)/.test(mt),
-    "mtOpenMenu's spaceBelow must exclude the bar strip, or it flips the wrong way");
   // and the helper is defined in terms of the shared stack, not its own copy of the sum
   assert.match(_src, /function usableBottom\(\)\s*\{\s*return window\.innerHeight - 8 - bottomStackHeight\(\);/);
 });

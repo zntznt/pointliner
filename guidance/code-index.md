@@ -667,6 +667,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `_pendingHint`
 - `bottomStackHeight` — UXP-116: lift the toast above any open bottom-docked panel (footnotes/backlinks/variables)
 - `usableBottom` — The y a popup must not cross: the viewport bottom, less the 8px margin, less whatever the docked
+- `keyboardInset` — How much of the layout viewport's bottom the on-screen keyboard covers. innerHeight does not shrink for it.
+- `popupPlace` — Pure: where a w by h popup goes for an anchor box, inside a usable area. Under the anchor when it
+- `placePopup` — Puts an already open popup under (or over) its anchor. The menus that open sideways or park at the
+- `settlePopup`
 - `flashBottom`
 - `_pendingTip`
 - `replayTip`

@@ -1185,13 +1185,7 @@ function updateEditBar() {
 // Lift the bar to sit just above the on-screen keyboard. visualViewport shrinks when the
 // keyboard is up; its offsetTop+height is the visible bottom. Fall back to bottom:0.
 function positionEditBar() {
-  const vv = window.visualViewport;
-  if (vv) {
-    const bottomGap = (window.innerHeight - (vv.height + vv.offsetTop));
-    editBar.style.bottom = Math.max(0, bottomGap) + 'px';
-  } else {
-    editBar.style.bottom = '0px';
-  }
+  editBar.style.bottom = keyboardInset() + 'px';
 }
 // A structural button: run the move, keep the point focused, refresh the bar's state.
 function editBarMove(fn) {
@@ -1624,6 +1618,7 @@ function showSelTypeMenu(anchorEl) {
   const rect = anchorEl.getBoundingClientRect();
   bpop.style.left = rect.left + 'px';
   bpop.style.top  = (rect.top - 8) + 'px';
+  bpop.style.maxHeight = '';
   bpop.classList.add('on');
   requestAnimationFrame(() => {
     const pr = bpop.getBoundingClientRect();
@@ -1672,7 +1667,7 @@ function updateSelToolbar() {
     // Flip below the selection when it would collide with the fixed top bar.
     const tbH = document.getElementById('toolbar').offsetHeight;
     const above = rect.top - 46;
-    selTb.style.top = (above < tbH + 4 ? rect.bottom + 8 : above) + 'px';
+    selTb.style.top = (above < tbH + 4 ? Math.min(rect.bottom + 8, usableBottom() - tbH) : above) + 'px';
   });
 }
 function hideSelTb() { endSelTbKbd(); selTb.classList.remove('on'); }
@@ -2621,17 +2616,21 @@ function showBulletPopup(nodeId, bulletEl, opts = {}) {
   const rect = bulletEl.getBoundingClientRect();
   bpop.style.left = (rect.right + 4) + 'px';
   bpop.style.top  = rect.top + 'px';
+  bpop.style.maxHeight = '';
   bpop.scrollTop = 0;   // reused element: start each open at the top
   bpop.classList.add('on');
   requestAnimationFrame(() => {
-    const pr = bpop.getBoundingClientRect();
-    if (pr.right  > window.innerWidth  - 8) bpop.style.left = (rect.left - pr.width - 4) + 'px';
-    // Clamp to the USABLE bottom, not the raw viewport bottom. On touch the quick bar (or, mid-edit,
-    // the edit bar) owns the last ~53px, which would cover the menu's final rows, and Delete is the
-    // last row and the only touch route to deleting a point. usableBottom() is where #659's
-    // sum is asked, so every popup and the toast ask one question and cannot drift.
-    const ub = usableBottom();
-    if (pr.bottom > ub) bpop.style.top = Math.max(8, ub - pr.height) + 'px';
+    bpop.style.left = '0px';   // its natural width, not one the edge squeezed
+    const w = bpop.offsetWidth, right = rect.right + 4, left = rect.left - w - 4;
+    // Beside the bullet. A phone may have room on neither side: then under or over it, never on it, or
+    // the finger that opened the menu presses a row of it on the way up.
+    if (right + w > window.innerWidth - 8 && left < 8) settlePopup(bpop, rect, 4);
+    else {
+      bpop.style.left = (right + w > window.innerWidth - 8 ? left : right) + 'px';
+      // On touch the quick bar (or, mid-edit, the edit bar) owns the last ~53px, and Delete is the last
+      // row and the only touch route to deleting a point.
+      bpop.style.top = Math.max(8, Math.min(rect.top, usableBottom() - bpop.offsetHeight)) + 'px';
+    }
     // Keyboard open: move focus into the menu (first item). Hover open never steals focus.
     if (opts.keyboard) bpop.querySelector('.bpop-type, .cmd-item')?.focus();
   });
@@ -2753,14 +2752,8 @@ function showTodoPicker(nodeId, anchorEl, targets = null) {
   bpop.appendChild(prGroup);
 
   const rect = anchorEl.getBoundingClientRect();
-  bpop.style.left = rect.left + 'px';
-  bpop.style.top  = (rect.bottom + 4) + 'px';
   bpop.classList.add('on');
-  requestAnimationFrame(() => {
-    const pr = bpop.getBoundingClientRect();
-    if (pr.right  > window.innerWidth  - 8) bpop.style.left = (window.innerWidth - pr.width - 8) + 'px';
-    if (pr.bottom > usableBottom()) bpop.style.top  = (rect.top - pr.height - 4) + 'px';
-  });
+  placePopup(bpop, rect);
   // UXP-56: make the picker a real keyboard menu — move focus to the current (or first) chip and
   // arm Esc-restore (the shared #bpop keydown handler also navigates .tp-chip).
   bpopReturnFocus = nodeId;

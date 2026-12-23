@@ -818,22 +818,39 @@ let _pendingHint = null;  // the LAST hint deferred during an error dwell; repla
 // are in the sum, or a toast sits UNDER the edit bar (#659).
 function bottomStackHeight() {
   const on = id => { const el = document.getElementById(id); return el?.classList.contains('on') ? el.offsetHeight : 0; };
-  const docked = on('fn-panel') + on('bl-panel') + on('var-panel') + quickBarHeight() + on('edit-bar');   // 0 when none open (#566: the bar is part of the stack)
+  const docked = on('fn-panel') + on('bl-panel') + on('var-panel') + panelFloorPx(keyboardInset(), quickBarHeight()) + on('edit-bar');   // 0 when none open (#566: the bar is part of the stack)
   const sel = document.getElementById('node-sel-bar');   // floats above the dock, so it counts from its own top
   return sel?.classList.contains('on') ? Math.max(docked, innerHeight - sel.getBoundingClientRect().top) : docked;
 }
 // The y a popup must not cross: the viewport bottom, less the 8px margin, less whatever the docked
-// panels and touch bars already own. Every popup positioner asks this ONE question (UXP-236), so no
-// site treats the bar's strip as free space.
-//
-// Deliberately NOT a shared positioner. The sites use three
-// genuinely different strategies — flip above the anchor, park at the bottom, and mtOpenMenu's
-// flip-to-the-roomier-side with a maxHeight clamp (#415) — and forcing one over all three is a
-// bigger change with a bigger regression surface. What they truly share is
-// where the usable area ends, so that is what gets shared.
-//
-// 0 stack on desktop.
+// panels, touch bars and on-screen keyboard already own. Every popup asks this ONE question (UXP-236).
 function usableBottom() { return window.innerHeight - 8 - bottomStackHeight(); }
+// How much of the layout viewport's bottom the on-screen keyboard covers. innerHeight does not shrink for it.
+function keyboardInset() {
+  const vv = window.visualViewport;
+  return vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0;
+}
+// Pure: where a w by h popup goes for an anchor box, inside a usable area. Under the anchor when it
+// fits; else on the roomier side, cut to that room so it scrolls (#415). Never over the anchor.
+function popupPlace(anchor, w, h, area, gap) {
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const top = clamp(anchor.top, area.top, area.bottom), bottom = clamp(anchor.bottom, area.top, area.bottom);
+  const above = top - gap - area.top, below = area.bottom - bottom - gap;
+  const up = h > below && above > below, room = Math.max(0, up ? above : below), fit = Math.min(h, room);
+  return { left: clamp(anchor.left, area.left, Math.max(area.left, area.right - w)), top: up ? top - gap - fit : bottom + gap, cap: h > room ? room : null };
+}
+// Puts an already open popup under (or over) its anchor. The menus that open sideways or park at the
+// bottom place themselves; everything that drops from a caret, a cell or a button comes through here.
+function placePopup(el, anchor, gap = 4) {
+  el.style.left = anchor.left + 'px'; el.style.top = (anchor.bottom + gap) + 'px';
+  requestAnimationFrame(() => settlePopup(el, anchor, gap));
+}
+function settlePopup(el, anchor, gap) {
+  el.style.left = '0px'; el.style.maxHeight = '';   // measure its natural size, not one the edge squeezed
+  const p = popupPlace(anchor, el.offsetWidth, el.offsetHeight,
+    { left: 8, right: window.innerWidth - 8, top: 8 + (window.visualViewport?.offsetTop || 0), bottom: usableBottom() }, gap);
+  el.style.left = p.left + 'px'; el.style.top = p.top + 'px'; el.style.maxHeight = p.cap == null ? '' : p.cap + 'px';
+}
 function flashBottom() {
   const stack = bottomStackHeight();
   const safe = 'env(safe-area-inset-bottom)';

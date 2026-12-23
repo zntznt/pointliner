@@ -4651,6 +4651,44 @@ test('#1244 an imported source is citable by its own key, and both doors offer i
   await pg.close();
 });
 
+// The point menu flipped to the left of its bullet with nothing to stop it at the window's edge: on a 390px
+// phone it was half off the screen from the sixth level, and on touch it is the only door to Delete.
+// It may not cover the bullet either: driven, lifting the finger then pressed whichever row was under it.
+test('a point\'s menu, and every menu that drops from the text, opens on the screen at phone sizes', { skip: skip() }, async () => {
+  for (const [w, h] of [[390, 664], [360, 640], [320, 568], [640, 600]]) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: true });
+    const pg = await ctx.newPage(); await pg.goto(APP); await settle(pg);
+    const boxes = await pg.evaluate(async () => {
+      closeIo(); root.children = []; let at = root;
+      for (let i = 1; i <= 12; i++) { const n = mkNode('Level ' + i); at.children.push(n); at = n; }
+      buildIndex(root, null); markDirty(); render(); document.activeElement?.blur();
+      const out = [], frame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      for (const b of document.querySelectorAll('.node-row > .bullet')) {
+        showBulletPopup(b.closest('.node').dataset.id, b); await frame();
+        const r = document.getElementById('bpop').getBoundingClientRect(), a = b.getBoundingClientRect();
+        out.push({ left: r.left, right: r.right, top: r.top, bottom: r.bottom, onBullet: r.left < a.right && r.right > a.left && r.top < a.bottom && r.bottom > a.top, tight: a.right + 4 + r.width > innerWidth - 8 && a.left - r.width - 4 < 8 });
+        hideBpop();
+      }
+      return out;
+    });
+    assert.ok(boxes.some(b => b.tight), `at ${w}px some bullet has room on neither side, or this proves nothing`);
+    for (const [i, b] of boxes.entries()) assert.ok(b.left >= 8 && b.right <= w - 8 && b.top >= 8 && b.bottom <= h && !b.onBullet, `level ${i + 1} at ${w}px: ${JSON.stringify(b)}`);
+    await ctx.close();
+  }
+  // A keyboard covers the bottom of the page without shrinking innerHeight, so stand one in.
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true });
+  const pg = await ctx.newPage(); await pg.goto(APP); await settle(pg);
+  const r = await pg.evaluate(async () => {
+    closeIo(); Object.defineProperty(visualViewport, 'height', { get: () => 364 });
+    const frame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))), out = {};
+    const el = document.getElementById('brace-menu'); el.innerHTML = '<div style="height:600px">rows</div>'; el.style.display = 'block';
+    for (const y of [40, 150, 280]) { placePopup(el, { left: 60, top: y, bottom: y + 22 }); await frame(); const b = el.getBoundingClientRect(); out[y] = [b.top, b.bottom]; }
+    return out;
+  });
+  for (const [y, [top, bottom]] of Object.entries(r)) assert.ok(top >= 8 && bottom <= 356 && bottom - top > 80 && (top >= +y + 22 || bottom <= +y), `anchor at ${y}: ${top}..${bottom} is above the keyboard and off its own line`);
+  await ctx.close();
+});
+
 test('a list reads as text: properties end their line, row doors wait, and an opened point is a clean page', { skip: skip() }, async () => {
   const pg = await fresh();
   await pg.setViewportSize({ width: 1100, height: 700 });

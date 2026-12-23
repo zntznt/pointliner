@@ -92,6 +92,7 @@ The `--ctl-*` pair arrives with the first PR that uses it.
 - **Section label:** 10px 600 `.07em` caps, padding 8px 10px 4px, no rule beneath.
 - **Field:** 36px, Geist 13px, padding 8px 12px, `--r-md`, `--bdr-ui`; focus is an accent border plus a 2px ring. Recipe textareas are mono 13px.
 - Every overlay has a visible close or dismiss, built by `dialogHead`; `OVERLAY_DRIVERS` in `tests/browser.mjs` opens every one of them and fails when a new one is not listed. Tips wait until the overlay closes; errors do not.
+- A popup is always wholly on screen, above the touch bars and the keyboard. One that drops from a caret, a cell or a button goes through `placePopup`: under its anchor, else on the roomier side cut to fit, never over the line it belongs to.
 - A label never repeats the heading beside it: the guide's Shortcuts page has a title and no category line.
 - One glyph per concept.
 
