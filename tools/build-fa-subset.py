@@ -84,6 +84,11 @@ ICONS = [
     # nothing caught it. The census is source-wide now (#716), so the next such surface can't
     # outrun it.
     "arrow-up-a-z", "hashtag", "wand-magic-sparkles",
+    # one glyph per concept: packs, Markov, clock, All commands, units, timeline, card layout,
+    # import, alias and broken links each borrowed a glyph that already meant something else; the
+    # touch bars drew undo, indent and outdent with whatever arrows the system font had
+    "box", "route", "clock", "square-plus", "scale-balanced", "timeline", "table-cells-large",
+    "file-import", "signature", "link-slash", "outdent", "indent", "rotate-left",
 ]
 
 # Some icons are used in BOTH solid and regular in the app. The font subset must

@@ -79,7 +79,10 @@ layer too;
 likewise 2026-07-09, #412/#413: **template is `fa-stamp`** — stamp-a-copy — leaving
 `fa-clone` deck-only; **progress is `fa-bars-progress`**, leaving `fa-circle-half-stroke`
 theme-only; and the **Check verb is `fa-clipboard-check`** — a pass/fail assertion —
-leaving the square-check family to the To-do/DONE task pair),
+leaving the square-check family to the To-do/DONE task pair; 2026-12-22: packs `fa-box`, Markov
+`fa-route`, clock `fa-clock`, All commands `fa-square-plus`, units `fa-scale-balanced`, timeline
+`fa-timeline`, children as cards `fa-table-cells-large`, import `fa-file-import`, aliases
+`fa-signature`, broken links `fa-link-slash`, count `fa-hashtag`),
 and visually near-identical glyphs (the `fa-circle-*` family, `fa-clone`/`fa-copy`, the
 check family) must not cluster in the *same* menu where a user picks between them. When
 these conflict, favor the concept's identity glyph and give the newcomer its own — a

@@ -1969,7 +1969,7 @@ function collectPillActions(node, scopeText = null) {
     rows.push(freeze('est', e.key));
   }
   for (const mk of node.markov || []) if (has('markov', mk.key)) {
-    rows.push({ icon:{ fa:'fa-solid fa-circle-nodes', fb:'⤳' }, label:'Re-walk chain' + tag(mk.name), fn:() => rerollMarkov(node, mk.key) });
+    rows.push({ icon:{ fa:'fa-solid fa-route', fb:'⤳' }, label:'Re-walk chain' + tag(mk.name), fn:() => rerollMarkov(node, mk.key) });
     rows.push({ icon:PEN, label:'Edit chain' + tag(mk.name), fn:() => editMarkov(node, mk.key) });
     rows.push(freeze('markov', mk.key));
   }
@@ -1996,8 +1996,8 @@ function collectPillActions(node, scopeText = null) {
   if (scopeText != null) return rows;   // clocks/spoilers target node-text ordinals, not one cell
   manualClocksOf(node.text).forEach((c, i) => {
     const suffix = tag(`${c.done}/${c.total}`);
-    rows.push({ icon:{ fa:'fa-solid fa-circle-half-stroke', fb:'◔' }, label:'Advance clock' + suffix, fn:() => advanceClockOrdinal(node, i, 1) });
-    rows.push({ icon:{ fa:'fa-solid fa-circle-half-stroke', fb:'◔' }, label:'Step clock back' + suffix, fn:() => advanceClockOrdinal(node, i, -1) });
+    rows.push({ icon:{ fa:'fa-solid fa-clock', fb:'◔' }, label:'Advance clock' + suffix, fn:() => advanceClockOrdinal(node, i, 1) });
+    rows.push({ icon:{ fa:'fa-solid fa-clock', fb:'◔' }, label:'Step clock back' + suffix, fn:() => advanceClockOrdinal(node, i, -1) });
   });
   if (SPOILER_RE.test(node.text)) rows.push({ icon:{ fa:'fa-solid fa-eye-slash', fb:'🙈' }, label:'Reveal or hide spoiler', fn:() => toggleSpoilersOf(node.id) });
   return rows;
@@ -2330,7 +2330,7 @@ function showBulletPopup(nodeId, bulletEl, opts = {}) {
       ? { sec:'Navigate', prim:true, lean:true, icon:{ fa:'fa-solid fa-magnifying-glass-plus', fb:'⊙' }, label: node.folded ? 'Show the full paragraph' : 'Collapse to first line', fn: () => { toggleFold(nodeId); hideBpop(); } }
       : { sec:'Navigate', prim:true, lean:true, icon:{ fa:'fa-solid fa-magnifying-glass-plus', fb:'⊙' }, label:'Zoom into',  fn: () => { zoomInto(nodeId); hideBpop(); } },
     { sec:'Navigate', prim:true, icon:{ fa:'fa-solid fa-link', fb:'🔗' }, label:'Copy link', fn: () => { copyNodeLink(nodeId); hideBpop(); } },
-    { sec:'Navigate', prim:true, icon:{ fa:'fa-solid fa-table-cells', fb:'▤' },
+    { sec:'Navigate', prim:true, icon:{ fa:'fa-solid fa-table-cells-large', fb:'▤' },
       label: node.cards ? 'Show children as an outline' : 'Show children as cards',
       // The board lives in the zoom view, so this zooms in as well: from the outline the useful
       // action is "put me on that board", not "set a flag I cannot see the effect of".
@@ -2345,7 +2345,7 @@ function showBulletPopup(nodeId, bulletEl, opts = {}) {
       fn: () => { hideBpop(); openDateSeriesDialog(nodeId); } },
     { sec:'Annotate', icon: CHECK_ICON, label: (node.props || []).some(p => p.key.trim().toLowerCase() === CHECK_KEY) ? 'Edit check' : 'Add check',
       fn: () => { hideBpop(); openCheckDialog(nodeId); } },
-    { sec:'Annotate', icon: { fa:'fa-solid fa-tag', fb:'🏷' }, label: aliasesOf(node).length ? 'Edit aliases' : 'Add alias',
+    { sec:'Annotate', icon: ALIAS_ICON, label: aliasesOf(node).length ? 'Edit aliases' : 'Add alias',
       fn: () => { hideBpop(); openAliasDialog(nodeId); } },
     { sec:'Annotate', prim:true, lean:true, icon: PROPS_ICON, label: node.props?.length ? 'Edit properties' : 'Add property',   // #1281: above the fold — the no-syntax "put a number on this bullet" door
       fn: () => { hideBpop(); openPropsDialog(nodeId); } },
@@ -2355,7 +2355,7 @@ function showBulletPopup(nodeId, bulletEl, opts = {}) {
     { sec:'Organize', prim:true, icon:{ fa:'fa-solid fa-arrow-down', fb:'↓' }, label:'Move down', fn: () => { moveNode(nodeId, 1, !IS_TOUCH); hideBpop(); } },
     { sec:'More', icon: TEMPLATE_ICON, label:'Save as template',
       fn: () => { hideBpop(); openSaveTemplateDialog(nodeId); } },
-    { sec:'More', icon:{ fa:'fa-solid fa-circle-nodes', fb:'📦' }, label:'Add to a pack…',
+    { sec:'More', icon: PACK_ICON, label:'Add to a pack…',
       fn: () => { hideBpop(); openAddToPackDialog(nodeId); } },
     { sec:'More', icon:{ fa:'fa-solid fa-file-export', fb:'M' }, label:'Export to Markdown',
       fn: () => { hideBpop(); const n = nodeById(nodeId); if (n) exportNodesToMarkdown([n]); } },

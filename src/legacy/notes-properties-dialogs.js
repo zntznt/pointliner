@@ -757,7 +757,7 @@ function openUnitsDialog() {
   };
   const hasUnits = root.units && typeof root.units === 'object' && Object.keys(root.units).length;
   openInsertDialog({
-    icon: { fa: 'fa-solid fa-arrow-right-arrow-left', fb: '⇄' },
+    icon: { fa: 'fa-solid fa-scale-balanced', fb: '⇄' },
     title: 'Custom units',
     guideId: 'custom-units',
     submitLabel: hasUnits ? 'Save changes' : 'Define units',
@@ -1174,7 +1174,7 @@ function openCheckDialog(nodeId, targets = null, prefill = '') {
 }
 
 // ─── aliases dialog ──────────────────────────────────────────────────────────
-const ALIAS_ICON = { fa: 'fa-solid fa-tag', fb: '🏷' };
+const ALIAS_ICON = { fa: 'fa-solid fa-signature', fb: '≡' };
 
 // Edit a point's alternate names (the reserved `aliases` property, comma-separated).
 // Reached by /alias, the bullet menu, or clicking the alias chip — mirrors the
@@ -1250,7 +1250,7 @@ function openAddToPackDialog(nodeId) {
     ? `Existing packs: ${packNames.join(', ')}. A new name starts a new pack.`
     : 'This starts your first pack. Export it from File then Reusable packs to share.';
   openInsertDialog({
-    icon: TEMPLATE_ICON,
+    icon: PACK_ICON,
     title: 'Add to a pack',
     submitLabel: 'Add',
     fields: [
@@ -1342,7 +1342,7 @@ function openTemplatePicker(nodeId) {
 // Every mutation writes root.plugins + markDirty() so the _varsVer-cached collectRules/collectVars
 // pick it up on the next render. Packs are pure DATA (parseRules + evalMath), so the code-execution
 // gate (plugins-direction.md) stays intact — this adds no new authoring syntax.
-const PACK_ICON = { fa: 'fa-solid fa-circle-nodes', fb: '📦' };  // in-subset glyph (a connected set of rules/vars); fb only if FA fails to load
+const PACK_ICON = { fa: 'fa-solid fa-box', fb: '📦' };
 let _packEditId = null; // when set, the manager shows the edit view for this pack id
 let _packDraft = null;  // BUG-1: a NEW pack lives here (in memory) until first Save — never persisted
                         // on root.plugins until the user commits, so "New pack → Back" leaves no junk.
@@ -1977,7 +1977,7 @@ function showBrokenLinksReport() {
   const rows = collectBrokenLinks(collectLinks(), titleOf, workspaceIndex, root.docId);
 
   ioCard.innerHTML = '';
-  ioCard.appendChild(dialogHead({ icon: { fa: 'fa-solid fa-triangle-exclamation', fb: '⚠' }, title: 'Broken links', guideId: 'broken-links' }));
+  ioCard.appendChild(dialogHead({ icon: { fa: 'fa-solid fa-link-slash', fb: '⚠' }, title: 'Broken links', guideId: 'broken-links' }));
 
   const sub = document.createElement('p');
   sub.className = 'io-lede';
