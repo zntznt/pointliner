@@ -26638,7 +26638,7 @@ test('the shareable page is static: real lists, live links, footnotes with their
   r.children.push(target, gone,
     mk(`Go to [[#${target.id}|here]], [[#${gone.id}|there]], [[#nosuch|nowhere]] or [out](https://example.org).`),
     mk('One', 'ol'), mk('Between', 'para'), mk('2. Two', 'ol'),
-    mk('Cited[^a], again[^a], unwritten[^zz] #tag'),
+    mk('Cited[^a], again[^a], unwritten[^NONE] #tag'),
     mk('With', '', { props: [{ key: 'owner', val: 'Maren' }, { key: 'created', val: '2026-01-01' }] }),
     mk('- [x] Done', 'todo'), mk('| A | B |\n| --- | ---: |\n| x | 1 |', 'para'),
     mk('| Item | Cost |\n| --- | --- |\n| Roof | 1200 |\n| Hall | 300 |', 'base', { colRole: [null, 'number'], colFmt: [null, { decimals: 2, prefix: '$' }] }));
@@ -26651,7 +26651,7 @@ test('the shareable page is static: real lists, live links, footnotes with their
     assert.match(body, /<ol class="ro-list"><li[^>]*>One<\/li><\/ol><div[^>]*>Between<\/div><ol class="ro-list" start="2"><li[^>]*>Two</, 'numbers survive, past an interruption');
     assert.equal((body.match(/id="ref-1"/g) || []).length, 1, 'one anchor however often a note is cited');
     assert.match(body, /<li id="note-1" value="1">The <em>ledger<\/em>\. <a href="#ref-1"/, 'the note itself is on the page');
-    assert.ok(!body.includes('zz'), 'an unwritten marker is dropped');
+    assert.ok(!body.includes('NONE'), 'an unwritten marker is dropped');   // capitals: the random ids on the page are lowercase
     assert.match(body, /<span class="prop-key">owner<\/span><span class="prop-val">Maren</, 'a property is on the page');
     assert.ok(!body.includes('2026-01-01'), 'but not the app-kept timestamps');
     assert.match(body, /<td class="mt-cell mt-a-right">\$1,200\.00</, 'a base keeps its number format and alignment');
