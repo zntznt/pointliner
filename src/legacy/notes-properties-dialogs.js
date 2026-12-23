@@ -335,27 +335,6 @@ function formatStampDisplay(val) {
   return d.toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
-// Full outline row: invisible gutter clones + the props-area.
-function buildPropsRow(node, opts = {}) {
-  const row = document.createElement('div');
-  row.className = 'node-row node-props-row';
-  const gutterCol = document.createElement('span'); gutterCol.className = 'collapse-btn';
-  const gutterBul = document.createElement('span'); gutterBul.className = 'bullet';
-  const mark = document.createElement('span');
-  mark.className = 'note-mark';
-  setIcon(mark, PROPS_ICON);
-  gutterBul.appendChild(mark);
-  gutterCol.setAttribute('aria-hidden', 'true'); gutterBul.setAttribute('aria-hidden', 'true');
-  row.append(gutterCol, gutterBul);
-  if (node.type === 'ol') {
-    const gutterNum = document.createElement('span'); gutterNum.className = 'ol-num';
-    gutterNum.textContent = '0.'; gutterNum.setAttribute('aria-hidden', 'true');
-    row.appendChild(gutterNum);
-  }
-  row.appendChild(buildPropsArea(node));
-  return row;
-}
-
 // Properties editor dialog — opens from bullet menu or chip click.
 function openPropsDialog(nodeId, targets = null, focusKey = null) {
   const node = targets ? targets[0] : nodeById(nodeId);
