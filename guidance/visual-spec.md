@@ -71,8 +71,9 @@ The `--ctl-*` pair arrives with the first PR that uses it.
 - A marker's box equals the first line's box, so its dot is within 1px of that line's centre on every point type.
 - Entering edit never moves the first line vertically or changes its typeface.
 - State, priority and cookie chips share one metric: Geist `.72em/1.5`, 600, `0 6px`, `.04em`. Priority shows `A`, not `[#A]`.
-- Property chips: key 400 `--muted`, value 500, no colon, 6px between.
-- "+ Add" is borderless `--muted` text at full opacity.
+- Property chips: key 400 `--muted`, value 500, no colon, 6px between. They end the point's own line at the column's right edge, and drop under the text only when both do not fit.
+- "+ Add" and its neighbours are borderless `--muted` text. Guided shows them at rest; in Standard a row's wait for the pointer, the caret or the row cursor, except on touch and under 601px; Lean keeps them to keyboard focus.
+- An opened point shows no section that has nothing in it: "Linked from" needs a link or a mention, Outline and Cards need two points.
 
 ## 5. Toolbar, strips and feedback
 

@@ -16793,7 +16793,6 @@ test('properties: wiring and front doors are present (src pins)', () => {
   assert.ok(_src.includes("kind: 'prop'"),  "prop: query kind missing");
   assert.ok(_src.includes('openPropsDialog'), 'openPropsDialog missing');
   assert.ok(_src.includes("'Add property'"), "bullet menu 'Add property' label missing");
-  assert.ok(_src.includes('buildPropsRow'),  'buildPropsRow missing');
   assert.ok(_src.includes('buildPropsArea'), 'buildPropsArea missing');
   assert.ok(_src.includes("has:key"),        '? panel has:key missing');
   assert.ok(_src.includes('_props'),         'OPML _props attribute missing');
@@ -27286,7 +27285,7 @@ test('visual scales: strays only fall (guidance/visual-spec.md)', () => {
     + 'background:color-mix(in srgb,var(--acc) 7%,red);transition:color .1s,top var(--dur-fast)}.b{font-size:var(--fs-xs);gap:8px}', 'font-size:12px'),
   { fontSizes: 1, fontSizesInJs: 1, spacing: 2, opacities: 1, accentTints: 1, durations: 1 }, 'the scanner, on a known input');
   assert.deepEqual(offScale(CSS_TEXT, JS_TEXT),
-    { fontSizes: 13, fontSizesInJs: 0, spacing: 62, opacities: 3, accentTints: 0, durations: 0 },
+    { fontSizes: 13, fontSizesInJs: 0, spacing: 60, opacities: 3, accentTints: 0, durations: 0 },
     'a value left or joined a scale: use a step from guidance/visual-spec.md, and lower the count when one moves onto it');
 });
 
@@ -34155,7 +34154,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1174539;
+  const MAX_COMMENT_BYTES = 1174256;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
@@ -39604,17 +39603,18 @@ test('#953 blSectionModel: the cross-doc unlinked section appears only when it h
     'Unlinked references in other documents · 2', 'this one is always counted');
 });
 
-test('#953 blSectionModel: only the in-flow surface says "nothing here", and only when nothing is', () => {
+test('#953 blSectionModel: only the in-flow surface reports itself empty, and only when nothing is there', () => {
   const empty = { sources: [], unlinked: [], cross: [], crossUnlinked: [] };
-  // A docked strip can be silent and just be short. A section sitting in the page cannot: a
-  // heading over blank space is a P4 silent nothing.
-  assert.equal(host(c.blSectionModel(empty, {})).empty, '', 'the strip adds no empty line');
+  // A docked strip can be silent and just be short. A section sitting in the page cannot, so an
+  // empty one is not shown at all.
+  assert.equal(host(c.blSectionModel(empty, {})).empty, false, 'the strip never does');
   const inflow = host(c.blSectionModel(empty, { inflow: true }));
-  assert.equal(inflow.empty, 'Nothing links to this point yet. Write [[ in another point to link it here.',
-    'in flow it says so, and says how to change it');
+  assert.equal(inflow.empty, true);
+  assert.match(fnBody(_src, 'renderBlRows'), /inner\.parentElement\.hidden = _zblFull !== subjectId;/, 'and the page drops the section');
+  assert.match(fnBody(_src, 'dockedPanelOpen'), /!el\.hidden/, 'so F6 does not stop at one that is not there');
   // Any content at all, from any section, suppresses the line.
   for (const d of [{ sources: [1] }, { unlinked: [1] }, { cross: [1] }, { crossUnlinked: [1] }])
-    assert.equal(host(c.blSectionModel(d, { inflow: true })).empty, '',
+    assert.equal(host(c.blSectionModel(d, { inflow: true })).empty, false,
       'a section with rows means the note is not empty of references');
 });
 
@@ -39625,7 +39625,7 @@ test('#953 blSectionModel: both surfaces read the same model, so they cannot dri
   assert.equal(strip.header, flow.header, 'same header');
   assert.deepEqual(strip.sections, flow.sections, 'same sections, same headings, same dividers');
   // `inflow` is allowed to differ in exactly one thing, and only when there is nothing to show.
-  assert.equal(flow.empty, '', 'and with content, not even that');
+  assert.equal(flow.empty, false, 'and with content, not even that');
 });
 
 test('#953 the mentions walk is off the render path, and the first paint claims nothing it has not counted', () => {
@@ -39638,11 +39638,11 @@ test('#953 the mentions walk is off the render path, and the first paint claims 
     'while pending, the mention sections are OMITTED, not shown as zero — "Unlinked references" ' +
     'with no count is a claim about a walk that has not run (P4)');
   assert.equal(pend.header, 'Linked from · 2', 'the links half is known immediately and is shown');
-  assert.equal(pend.empty, '', 'and "nothing links here" waits until the count is real');
+  assert.equal(pend.empty, false, 'and "nothing links here" waits until the count is real');
   // Even with nothing linked, a pending section stays quiet rather than declaring emptiness.
   const pendEmpty = host(c.blSectionModel({ sources: [], unlinked: [], cross: [], crossUnlinked: [] },
     { inflow: true, pending: true }));
-  assert.equal(pendEmpty.empty, '', 'a pending empty section does not announce emptiness either');
+  assert.equal(pendEmpty.empty, false, 'a pending empty section does not announce emptiness either');
   assert.deepEqual(pendEmpty.sections.map(x => x.kind), ['linked']);
   // Once filled, it is the ordinary model again.
   const done = host(c.blSectionModel(d, { inflow: true }));
@@ -41131,9 +41131,9 @@ test('#1281/#1373: the row chrome is refreshed on commit, not only on a full ren
   // `Olive oil {prop cost: 6.20}` consumed the brace into node.props and left the screen reading
   // "Olive oil" — the typed text gone and nothing in its place until a reload. A point that already
   // had a chip was no better: the row survived and never gained the second one.
-  assert.ok(/for \(const el of div\.querySelectorAll\(':scope > \.node-props-row'\)\) el\.remove\(\);/.test(b),
-    'clears the props row first, or a second commit stacks a second one');
-  assert.ok(/if \(hasVisibleProps\(node\)\) div\.appendChild\(buildPropsRow\(node\)\);/.test(b),
+  assert.ok(/for \(const el of row\.querySelectorAll\(':scope > \.props-area, :scope > \.addrow-affordance'\)\) el\.remove\(\);/.test(b),
+    'clears the chips first, or a second commit stacks a second set');
+  assert.ok(/if \(hasVisibleProps\(node\)\) row\.appendChild\(buildPropsArea\(node\)\);/.test(b),
     'and rebuilds it through the same gate and builder buildRow uses (#494)');
   // THE bug: the doors are appended while a ROW is built, and a text commit repaints `.node-content`
   // innerHTML only. Measured on e631e52: after three priced rows were typed and committed the DOM held

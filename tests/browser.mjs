@@ -4651,6 +4651,43 @@ test('#1244 an imported source is citable by its own key, and both doors offer i
   await pg.close();
 });
 
+test('a list reads as text: properties end their line, row doors wait, and an opened point is a clean page', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.setViewportSize({ width: 1100, height: 700 });
+  await pg.evaluate(() => {
+    const k = (t, props, kids = []) => Object.assign(mkNode(t), { props: Object.entries(props).map(([key, val]) => ({ key, val })), children: kids });
+    root.children = [k('Budget', {}, [k('Slate', { cost: '1450' }), k('Scaffold', { cost: '600' }),
+      k('A long line that needs the whole width of the column to itself and then goes on past the end of it', { cost: '39' })]), k('Alone', {})];
+    buildIndex(root, null); markDirty(); render(); document.activeElement?.blur();
+  });
+  await pg.mouse.move(5, 690); await settle(pg);
+  const rows = await pg.evaluate(() => root.children[0].children.map(n => {
+    const row = document.querySelector(`.node[data-id="${n.id}"] > .node-row`), b = e => e.getBoundingClientRect(), t = b(row.querySelector('.node-content')), c = b(row.querySelector('.props-area'));
+    return { right: Math.round(c.right), beside: c.top < t.bottom - 4 && c.left >= t.right - 1, under: c.top >= t.bottom - 1, h: row.offsetHeight }; }));
+  assert.ok(rows[0].beside && rows[1].beside && rows[0].h < 36, 'a short point and its property share one line: ' + JSON.stringify(rows));
+  assert.ok(rows[2].under, 'a long point keeps its full width and the property drops under it');
+  assert.equal(new Set(rows.map(r => r.right)).size, 1, 'and every property ends on the same edge');
+  const door = () => pg.evaluate(() => getComputedStyle(document.querySelector('.node-row > .addrow-affordance')).opacity);
+  assert.equal(await door(), '1', 'Guided teaches, so the row doors show');
+  await pg.evaluate(() => { setVerbosity('standard'); document.activeElement?.blur(); }); await settle(pg);
+  await pg.waitForFunction(() => getComputedStyle(document.querySelector('.node-row > .addrow-affordance')).opacity === '0');   // Standard: they wait
+  await pg.hover('.node-row:has(> .addrow-affordance)');
+  await pg.waitForFunction(() => getComputedStyle(document.querySelector('.node-row > .addrow-affordance')).opacity === '1');
+  await pg.mouse.move(5, 690);
+  await pg.evaluate(() => moveRowCursor(root.children[0].id)); await settle(pg);
+  await pg.waitForFunction(() => getComputedStyle(document.querySelector('.node-row > .addrow-affordance')).opacity === '1');   // the keyboard's way to see them
+
+  const page = () => pg.evaluate(() => ({ from: document.getElementById('zoom-bl')?.hidden === false, view: !!document.querySelector('.zoom-view-toggle') }));
+  await pg.evaluate(() => zoomTo(root.children[1].id)); await pg.waitForFunction(() => blGatherWarm(focusedId)); await settle(pg);
+  assert.deepEqual(await page(), { from: false, view: false }, 'nothing links here and there is nothing to lay out, so neither shows');
+  await pg.evaluate(() => { const n = mkNode('See [[#' + root.children[1].id + ']]'); root.children.push(n); buildIndex(root, null); markDirty(); render(); });
+  await pg.waitForFunction(() => document.getElementById('zoom-bl')?.hidden === false);
+  await pg.evaluate(() => zoomTo(root.children[0].id)); await settle(pg);
+  assert.equal((await page()).view, true, 'a point with several children offers Cards');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 // 44. #1493 — a code block must survive both exports. Driven because the failure was in what
 // SHIPPED, and because the round trip (export, re-import, still a code block with the same lines)
 // is the export's own stated spec and cannot be seen from source.
@@ -12805,7 +12842,7 @@ test('#1704 a list table view: arrows and Shift+Tab keep focus in the grid, and 
     const row = t => pg.evaluate(t => { const n = root.children[0].children.find(n => n.text.startsWith(t));
       const d = document.querySelector(`.node[data-id="${n.id}"]`);
       return [d.querySelector(':scope > .node-row > .node-content').innerText.trim(),
-        d.querySelector(':scope > .node-props-row')?.innerText.replace(/\s+/g, ' ').trim() || '']; }, t);
+        d.querySelector(':scope > .node-row > .props-area')?.innerText.replace(/\s+/g, ' ').trim() || '']; }, t);
     await cellOf(pg, 'Chard', 0).click();
     await pg.keyboard.press('End'); await pg.keyboard.type('s'); await pg.keyboard.press('Enter');
     await settle(pg);

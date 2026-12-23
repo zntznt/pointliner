@@ -186,7 +186,7 @@ function render() {
   // A SEARCH always shows the outline: pushSearchRows ignores `collapsed` by design ("search always
   // expands"), and a filtered board is a worse answer than a filtered list.
   const corkOn = focusedId != null && !!vp.cards && vp.type !== 'base' && !searchQuery;
-  if (focusedId != null && vp.type !== 'base') container.appendChild(buildCorkToggle(vp, !!searchQuery));
+  if (focusedId != null && vp.type !== 'base' && (vp.cards || vp.children.length > 1)) container.appendChild(buildCorkToggle(vp, !!searchQuery));
   if (corkOn) {
     container.appendChild(buildCorkboard(vp));
     flatRows = []; flatIndex = new Map();
@@ -2618,7 +2618,7 @@ function qbaseCaption(node) {
   return qbaseSourceText(node.qbase, list ? (list === root ? 'this document' : displayText(list)) : '');
 }
 // #1704: a cell commit repaints the point's outline row on the spot, its text AND the chrome outside
-// it (the due chip lives in .node-props-row), the way exitEdit does. The deferred full render below
+// it (the due chip sits outside .node-content), the way exitEdit does. The deferred full render below
 // skips while focus stays in the grid.
 // #1778: and its READERS, the way exitEdit does: a total over the column (the list heading's
 // `{= sum(hours)}`) and every table caption repeating one. Text only, so focus stays in the cell.
@@ -4253,7 +4253,7 @@ function renderRow(r) {
     appendNoteIndicator(content, node);
   }
   if (hasVisibleProps(node)) { // #494: not just props?.length — timestamp-only props render nothing
-    div.appendChild(buildPropsRow(node, opts));
+    row.appendChild(buildPropsArea(node));
   }
   if (!opts.searchCtx) { maybeAddRowAffordance(node, row); maybeAddFieldAffordance(node, row); maybeAddCardAffordance(node, row); }   // #1240/#1334: "+ Add" / "+ property" / "+ Card" doors
   return div;

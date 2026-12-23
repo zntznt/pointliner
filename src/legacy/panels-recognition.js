@@ -1174,7 +1174,7 @@ function panelSubjectId(id) {
 }
 // The strips slide in with `.on`; the in-flow section is simply present or absent.
 function dockedPanelOpen(el) {
-  return !!el && (el.classList.contains('on') || el.classList.contains('zoom-bl'));
+  return !!el && !el.hidden && (el.classList.contains('on') || el.classList.contains('zoom-bl'));
 }
 function openDockedPanels() {
   return DOCKED_PANEL_IDS.filter(id => dockedPanelOpen(document.getElementById(id)));
@@ -1377,11 +1377,9 @@ function blSectionModel(d, opts) {
   return {
     header: linked ? `Linked from · ${linked}` : 'Linked from',
     linked, sections,
-    // The one line the in-flow section adds. Empty means "nothing inbound AND nothing to link",
-    // i.e. every section above rendered zero rows.
+    // Nothing inbound AND nothing to link: every section above would render zero rows.
     pending,
-    empty: (inflow && !pending && linked + unlinked.length + crossUnlinked.length === 0)
-      ? 'Nothing links to this point yet. Write [[ in another point to link it here.' : '',
+    empty: !!inflow && !pending && linked + unlinked.length + crossUnlinked.length === 0,
   };
 }
 
@@ -1678,6 +1676,7 @@ function buildZoomBacklinks(nodeId) {
 // everything on arrival: still zoomed on the same point, and the element still in the document.
 // It patches the section in place rather than calling render(), so it can never loop.
 let _zblFill = null;
+let _zblFull = null;   // the zoomed point last found to have something linking to it
 function scheduleZoomBlFill(nodeId, sec, inner, hd) {
   if (_zblFill) (window.cancelIdleCallback || clearTimeout)(_zblFill);
   const run = () => {
@@ -1802,13 +1801,12 @@ function renderBlRows(inner, hd, subjectId, d, opts) {
   // matches, no empty content below), so the section is a permanent, discoverable affordance.
   // The separator above it only makes sense when there are linked references above to separate
   // from; when there are none, a lone divider reads as a broken UI.
-  // #953: in flow, "nothing here" has to SAY nothing is here — a heading over blank space does not.
-  if (model.empty) {
-    const em = document.createElement('div');
-    em.className = 'bl-empty';
-    em.textContent = model.empty;
-    inner.appendChild(em);
-    return;
+  // In flow, a point nothing links to has no section. While the walk is pending the section shows only
+  // if it last had rows, so neither an edit nor a first visit blinks it.
+  if (opts.inflow) {
+    if (!opts.pending) _zblFull = model.empty ? null : subjectId;
+    inner.parentElement.hidden = _zblFull !== subjectId;
+    if (model.empty) return;
   }
   const unlinkedSec = model.sections.find(x => x.kind === 'unlinked');
   if (!unlinkedSec) return;                      // pending: the mentions walk has not run yet

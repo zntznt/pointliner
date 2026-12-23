@@ -693,7 +693,7 @@ body.base-zoom:not(.full-width) #vlist{max-width:720px;margin:0 auto}#search-emp
 .dice-edit:hover,.mk-edit:hover,.gr-edit:hover,.math-edit:hover,.est-edit:hover,
 .var-edit:hover,.mt-promote:hover{transition-delay:0s}
 /* #1240 guided authoring: the "+ Add" affordance on a heading whose children share a shape. A CONVENIENCE
-   (the edit-pencil class), not a hint: visible at rest in Guided/Standard, hidden-until-keyboard-focus in
+   (the edit-pencil class), not a hint: at rest in Guided, with its row in Standard, on keyboard focus in
    Lean, always clickable. Tooltip is Guided-only (set in JS, the isStandardOrLean strip rule); the
    aria-label is kept every tier (P3). Lean gains no at-rest chrome — the first law of the dial. */
 .addrow-affordance{display:inline-flex;align-items:center;align-self:center;gap:4px;margin-left:10px;
@@ -704,6 +704,14 @@ body.base-zoom:not(.full-width) #vlist{max-width:720px;margin:0 auto}#search-emp
 .addrow-affordance:focus-visible{opacity:1;outline:2px solid var(--acc);outline-offset:1px}
 body.v-lean .addrow-affordance{opacity:0}
 body.v-lean .addrow-affordance:focus-visible{opacity:1}
+/* In Standard a row's doors wait for the row: pointed at, being edited, or under the row cursor. The ones that end
+   the page (.view-doors) always show, so there is a front door without hovering. Under 601px they can
+   wrap to a line of their own, which must not stand empty, so there they stay. */
+@media(hover:hover) and (min-width:601px){
+  body.v-standard .node-row>.addrow-affordance:not(:hover,:focus-visible){opacity:0}
+  body.v-standard :is(.node-row:hover,.node-row:focus-within,.node-cursor>.node-row)>.addrow-affordance:not(:hover,:focus-visible){opacity:1}
+  body.v-standard .node-row:hover>.addrow-affordance:not(:hover){transition-delay:.16s}
+}
 /* #1245 mobile rail: on touch there is no hover to reveal or brighten, and a thumb needs a real target.
    So the "+ Add"/"+ Card" door is fully visible and a ~30px tap target at every tier (touch has no Lean
    at-rest floor to keep, same as the edit pencils) — the phone-first entry the everyday-admin user needs. */
@@ -1428,7 +1436,7 @@ body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
 .node-content pre.md-code code{background:none;padding:0;font-size:1em;border-radius:0}
 /* while editing a code node the raw ``` text shows in monospace */
 .nt-code>.node-row>.node-content[data-editing]{font-family:var(--mono);font-size:var(--em-sm);line-height:1.5}
-.nt-code>.node-row:not(:has([data-editing])){--line:calc(.88*1.5*1.0625rem + 20px)}
+.nt-code>.node-row:not(:has([data-editing])){--line:calc(.84*1.5*1.0625rem + 20px)}
 .nt-code>.node-row>.bullet .bullet-dot{opacity:.25}
 /* paragraph. The ¶ REPLACES the dot in place: display:none (not opacity:0) removes the
    invisible placeholder dot from the flex flow, so the ¶ sits at the same x as every other
@@ -1602,15 +1610,12 @@ body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
    permanent truth-teller after a calendar switch, not a one-time dialog warning) */
 .prop-chip.prop-date-bad{background:color-mix(in srgb,var(--warn) 16%,transparent)}
 .prop-chip.prop-date-bad .prop-val{color:var(--warn)}
-.node-props-row>.collapse-btn,.node-props-row>.ol-num{visibility:hidden}
-.node-props-row>.bullet{cursor:default}
-/* Property chips are METADATA of the point above, not a peer/child row. The tag icon
-   sat in the bullet slot, so the row read as its own list entry. Hide that marker and
-   pull the chips snug under the point's text, so they read as an attached caption. */
-.node-props-row>.bullet .note-mark{visibility:hidden}
-.node-props-row{padding-top:0;padding-bottom:4px}
-.nt-todo>.node-props-row>.props-area{padding-left:calc(.7em + 19px)}   /* under the words, past the checkbox */
-.node-props-row>.props-area{padding-top:0}
+/* A point's properties end its own line, so a list of amounts reads down one edge. They drop under the
+   text only when both cannot fit. --gut is the marker column: the text may not wrap below its bullet. */
+.node-row{--gut:26px}.nt-ol>.node-row{--gut:54px}
+.node-row:has(>.props-area){flex-wrap:wrap}
+.node-row:has(>.props-area)>.node-content{flex:1 1 auto;max-width:calc(100% - var(--gut))}
+.node-row>.props-area{flex:0 1 auto;align-self:center;justify-content:flex-end;margin-left:auto;padding:1px 0 1px 12px;max-width:calc(100% - var(--gut))}
 /* pill family hues: one custom property per artifact family, mixed at whisper level so
    each widget kind is identifiable without turning the line into candy */
 .dice-roll{--pill:var(--pill-dice)}.mk-roll{--pill:var(--pill-markov)}
@@ -2770,7 +2775,6 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
 .zoom-bl{margin:24px 0 8px;padding-top:12px;border-top:1px solid var(--bdr)}
 .zoom-bl-hd{font-size:var(--fs-xs);color:var(--muted);font-weight:600;letter-spacing:.03em;margin-bottom:4px}
 .zoom-bl .bl-item,.zoom-bl .bl-snippet,.zoom-bl .bl-subhd,.zoom-bl .bl-unlinked-label{white-space:normal;overflow:visible;text-overflow:clip}
-.zoom-bl .bl-empty{font-size:var(--fs-md);color:var(--muted);padding:2px 0}
 /* ── link picker ([[ trigger) ── */
 #lp-menu{position:fixed;display:none;z-index:700;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);box-shadow:var(--sh-1);width:260px;max-height:220px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--bdr) transparent;padding:5px}
 #lp-menu.on{display:block}
@@ -2939,7 +2943,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
      (#439). A native checkbox renders no pseudo-elements, so the .md-task-pad sibling is
      the overlay: it lifts the HIT area to ~40px over the checkbox zone while the visible
      box stays 24px. It sits above the input (positioned sibling); both routes toggle. */
-  .nt-todo>.node-props-row>.props-area{padding-left:calc(.7em + 29px)}
+  .node-row{--gut:44px}.nt-ol>.node-row{--gut:72px}
   .note-mark{width:8px}   /* the touch dot's width, or the second row starts left of the first */
   .ghost-row{margin-left:12px;padding-left:16px}   /* and New point starts where text does */
   .md-task{position:relative}
@@ -11718,7 +11722,7 @@ function render() {
   // A SEARCH always shows the outline: pushSearchRows ignores `collapsed` by design ("search always
   // expands"), and a filtered board is a worse answer than a filtered list.
   const corkOn = focusedId != null && !!vp.cards && vp.type !== 'base' && !searchQuery;
-  if (focusedId != null && vp.type !== 'base') container.appendChild(buildCorkToggle(vp, !!searchQuery));
+  if (focusedId != null && vp.type !== 'base' && (vp.cards || vp.children.length > 1)) container.appendChild(buildCorkToggle(vp, !!searchQuery));
   if (corkOn) {
     container.appendChild(buildCorkboard(vp));
     flatRows = []; flatIndex = new Map();
@@ -14150,7 +14154,7 @@ function qbaseCaption(node) {
   return qbaseSourceText(node.qbase, list ? (list === root ? 'this document' : displayText(list)) : '');
 }
 // #1704: a cell commit repaints the point's outline row on the spot, its text AND the chrome outside
-// it (the due chip lives in .node-props-row), the way exitEdit does. The deferred full render below
+// it (the due chip sits outside .node-content), the way exitEdit does. The deferred full render below
 // skips while focus stays in the grid.
 // #1778: and its READERS, the way exitEdit does: a total over the column (the list heading's
 // `{= sum(hours)}`) and every table caption repeating one. Text only, so focus stays in the cell.
@@ -15785,7 +15789,7 @@ function renderRow(r) {
     appendNoteIndicator(content, node);
   }
   if (hasVisibleProps(node)) { // #494: not just props?.length — timestamp-only props render nothing
-    div.appendChild(buildPropsRow(node, opts));
+    row.appendChild(buildPropsArea(node));
   }
   if (!opts.searchCtx) { maybeAddRowAffordance(node, row); maybeAddFieldAffordance(node, row); maybeAddCardAffordance(node, row); }   // #1240/#1334: "+ Add" / "+ property" / "+ Card" doors
   return div;
@@ -16143,27 +16147,6 @@ function formatStampDisplay(val) {
   if (ms === null) return String(val);
   const d = new Date(ms);
   return d.toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-}
-
-// Full outline row: invisible gutter clones + the props-area.
-function buildPropsRow(node, opts = {}) {
-  const row = document.createElement('div');
-  row.className = 'node-row node-props-row';
-  const gutterCol = document.createElement('span'); gutterCol.className = 'collapse-btn';
-  const gutterBul = document.createElement('span'); gutterBul.className = 'bullet';
-  const mark = document.createElement('span');
-  mark.className = 'note-mark';
-  setIcon(mark, PROPS_ICON);
-  gutterBul.appendChild(mark);
-  gutterCol.setAttribute('aria-hidden', 'true'); gutterBul.setAttribute('aria-hidden', 'true');
-  row.append(gutterCol, gutterBul);
-  if (node.type === 'ol') {
-    const gutterNum = document.createElement('span'); gutterNum.className = 'ol-num';
-    gutterNum.textContent = '0.'; gutterNum.setAttribute('aria-hidden', 'true');
-    row.appendChild(gutterNum);
-  }
-  row.appendChild(buildPropsArea(node));
-  return row;
 }
 
 // Properties editor dialog — opens from bullet menu or chip click.
@@ -41967,7 +41950,7 @@ function panelSubjectId(id) {
 }
 // The strips slide in with `.on`; the in-flow section is simply present or absent.
 function dockedPanelOpen(el) {
-  return !!el && (el.classList.contains('on') || el.classList.contains('zoom-bl'));
+  return !!el && !el.hidden && (el.classList.contains('on') || el.classList.contains('zoom-bl'));
 }
 function openDockedPanels() {
   return DOCKED_PANEL_IDS.filter(id => dockedPanelOpen(document.getElementById(id)));
@@ -42170,11 +42153,9 @@ function blSectionModel(d, opts) {
   return {
     header: linked ? `Linked from · ${linked}` : 'Linked from',
     linked, sections,
-    // The one line the in-flow section adds. Empty means "nothing inbound AND nothing to link",
-    // i.e. every section above rendered zero rows.
+    // Nothing inbound AND nothing to link: every section above would render zero rows.
     pending,
-    empty: (inflow && !pending && linked + unlinked.length + crossUnlinked.length === 0)
-      ? 'Nothing links to this point yet. Write [[ in another point to link it here.' : '',
+    empty: !!inflow && !pending && linked + unlinked.length + crossUnlinked.length === 0,
   };
 }
 
@@ -42471,6 +42452,7 @@ function buildZoomBacklinks(nodeId) {
 // everything on arrival: still zoomed on the same point, and the element still in the document.
 // It patches the section in place rather than calling render(), so it can never loop.
 let _zblFill = null;
+let _zblFull = null;   // the zoomed point last found to have something linking to it
 function scheduleZoomBlFill(nodeId, sec, inner, hd) {
   if (_zblFill) (window.cancelIdleCallback || clearTimeout)(_zblFill);
   const run = () => {
@@ -42595,13 +42577,12 @@ function renderBlRows(inner, hd, subjectId, d, opts) {
   // matches, no empty content below), so the section is a permanent, discoverable affordance.
   // The separator above it only makes sense when there are linked references above to separate
   // from; when there are none, a lone divider reads as a broken UI.
-  // #953: in flow, "nothing here" has to SAY nothing is here — a heading over blank space does not.
-  if (model.empty) {
-    const em = document.createElement('div');
-    em.className = 'bl-empty';
-    em.textContent = model.empty;
-    inner.appendChild(em);
-    return;
+  // In flow, a point nothing links to has no section. While the walk is pending the section shows only
+  // if it last had rows, so neither an edit nor a first visit blinks it.
+  if (opts.inflow) {
+    if (!opts.pending) _zblFull = model.empty ? null : subjectId;
+    inner.parentElement.hidden = _zblFull !== subjectId;
+    if (model.empty) return;
   }
   const unlinkedSec = model.sections.find(x => x.kind === 'unlinked');
   if (!unlinkedSec) return;                      // pending: the mentions walk has not run yet
@@ -46927,7 +46908,7 @@ const GUIDE = [
     ] },
   { id:'verbosity', cat:'files',
     title:'Guidance levels',
-    body:"Pointliner has three guidance levels, so the app can be as helpful as you want at any point. Change the level any time from the Guidance card in the File menu under Settings, or press `Ctrl/Cmd+Shift+.` to cycle through them, `Ctrl/Cmd+Shift+,` to step back. Everything still works the same way at every level with no feature ever locked behind a mode.\n\nGuided shows every description, hint and tooltip (the default for learning). Standard keeps the menus and shortcuts but hides the teaching text. Lean strips everything to the essentials for a keyboard-first bare canvas: the toolbar slides away until you hover the top or focus the search box, the + New point row disappears and the 1·2·3·All level control hides. A small chip in the File menu header shows your current level and lets you click to cycle.",
+    body:"Pointliner has three guidance levels, so the app can be as helpful as you want at any point. Change the level any time from the Guidance card in the File menu under Settings, or press `Ctrl/Cmd+Shift+.` to cycle through them, `Ctrl/Cmd+Shift+,` to step back. Everything still works the same way at every level with no feature ever locked behind a mode.\n\nGuided shows every description, hint and tooltip (the default for learning). Standard keeps the menus and shortcuts but hides the teaching text. A list's + Add buttons wait until you are on its row. Lean strips everything to the essentials for a keyboard-first bare canvas: the toolbar slides away until you hover the top or focus the search box, the + New point row disappears and the 1·2·3·All level control hides. A small chip in the File menu header shows your current level and lets you click to cycle.",
     related:['appearance-controls'],
     examples:[
       { syn:'Ctrl/Cmd+Shift+.',   desc:'cycle through Guided, Standard and Lean' },
@@ -47904,16 +47885,14 @@ function affordanceDirtyIds(node, parent) {
 
 // The DOM half. Everything buildRow puts on a point OUTSIDE `.node-content` goes stale after a commit,
 // because the only incremental repaints are `content.innerHTML = renderContentHTML(node)` in exitEdit
-// and the same line in repaintComputedDependents. That is two whole SIBLING ROWS plus the doors:
+// and the same line in repaintComputedDependents:
 //
-//   .node-props-row   the property chips (#1373). The brace is consumed into node.props, so
-//                     without this the text the user typed vanishes and NOTHING takes its place
-//                     until a reload; a point that already had a chip would never gain the second.
-//   .node-props-row   a `{date due: …}` rides the same row, so a due date was invisible too.
+//   .props-area         the property chips, due dates included (#1373). The brace is consumed into
+//                       node.props, so without this the typed text vanishes and nothing replaces it.
 //   .addrow-affordance  the + Add / + Total / + Check / + Variance doors — #1281.
 //
 // Rebuilt from the node in the same order buildRow uses, so one point cannot render two ways. Clears
-// each piece first: a second commit would otherwise append a second props row and a second `+ Total`.
+// each piece first: a second commit would otherwise append the chips and the `+ Total` twice.
 // Silently does nothing for a row that is not mounted (virtualization) — it will be built the normal
 // way when it next mounts, which is the existing path and needs no help.
 function refreshRowChrome(nodeId) {
@@ -47922,9 +47901,8 @@ function refreshRowChrome(nodeId) {
   const div = document.querySelector(`.node[data-id="${CSS.escape(nodeId)}"]`);
   const row = div && div.querySelector(':scope > .node-row');
   if (!row) return;
-  for (const el of div.querySelectorAll(':scope > .node-props-row')) el.remove();
-  if (hasVisibleProps(node)) div.appendChild(buildPropsRow(node));   // #494: timestamp-only props render nothing
-  for (const el of row.querySelectorAll(':scope > .addrow-affordance')) el.remove();
+  for (const el of row.querySelectorAll(':scope > .props-area, :scope > .addrow-affordance')) el.remove();
+  if (hasVisibleProps(node)) row.appendChild(buildPropsArea(node));   // #494: timestamp-only props render nothing
   maybeAddRowAffordance(node, row); maybeAddFieldAffordance(node, row); maybeAddCardAffordance(node, row);
 }
 

@@ -958,7 +958,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `buildCheckChip` — The constraint chip: evaluates the point's `check` and renders a pass/fail/error
 - `buildTimestampLine` — #467: a muted "Created … · Edited …" line for the zoom detail view, or null if the point
 - `formatStampDisplay` — A stored ISO stamp → a readable "Jul 10, 2026, 2:32 PM"-ish label (locale-formatted).
-- `buildPropsRow` — Full outline row: invisible gutter clones + the props-area.
 - `openPropsDialog` — Properties editor dialog — opens from bullet menu or chip click.
 
 ## the Custom calendar dialog (#527 PR-C)
@@ -2543,6 +2542,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `cardMoveIndex` — Where a keyboard move lands. `Alt` is the movement modifier everywhere in this app, and a grid
 - `buildZoomBacklinks` — #953: the note's own inbound refs, in flow under its children. Same rows, same model, same
 - `_zblFill` — Stage 2. Cancels any in-flight fill (a second render supersedes the first), and re-checks
+- `_zblFull`
 - `scheduleZoomBlFill`
 - `blShowWith`
 - `showBlPanel`
