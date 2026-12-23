@@ -1761,8 +1761,8 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 /* link graph overlay (#516): a near-full-viewport panel, same scrim token as the dialogs */
 #graph-back{position:fixed;inset:0;z-index:790;background:var(--scrim);display:none;align-items:center;justify-content:center}
 #graph-back.on{display:flex;animation:io-fade .14s ease}
-#graph-panel{position:relative;width:calc(100vw - 48px);height:calc(100dvh - 48px);max-width:1200px;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);box-shadow:var(--sh-2);display:flex;flex-direction:column;overflow:hidden;animation:menu-pop .16s cubic-bezier(.2,.8,.3,1)}
-.graph-head{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--bdr);flex-shrink:0}
+#graph-panel{position:relative;width:calc(100vw - 48px);height:calc(100dvh - 48px);max-width:1200px;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);box-shadow:var(--sh-2);display:flex;flex-direction:column;overflow:clip;animation:menu-pop .16s cubic-bezier(.2,.8,.3,1)}
+.graph-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:12px 12px 12px 16px;border-bottom:1px solid var(--bdr);flex-shrink:0}
 .graph-count{font-size:var(--fs-xs);font-weight:600;color:var(--muted);letter-spacing:.02em}
 .graph-close{margin-left:auto;flex-shrink:0;width:28px;height:28px;font-size:var(--fs-lg)}
 .graph-canvas{flex:1;position:relative;overflow:hidden;min-height:0}
@@ -1795,15 +1795,17 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
    omitting it there is what once rendered the quick bar 213px tall, so it is NOT repeated here. */
 .graph-scope{gap:3px}
 .graph-head>.graph-title,.graph-head>.graph-count{flex-shrink:0}
+@media(max-width:560px){.graph-head::before{content:'';order:1;flex-basis:100%}.graph-head>:is(.graph-scope,.graph-unlinked-toggle,.graph-count){order:2}}/* title and close on one line, the rest under them */
 .graph-node.graph-node-current circle{stroke-width:2.6;fill:color-mix(in srgb,var(--acc) 35%,var(--bg))}
 .graph-node.graph-node-current text{font-weight:600}
-.graph-node text{fill:var(--fg);font-size:var(--fs-xs);font-family:var(--font);pointer-events:none;dominant-baseline:middle}
+.graph-node text{fill:var(--fg);font-size:var(--fs-xs);font-family:var(--font);pointer-events:none;dominant-baseline:central;paint-order:stroke;stroke:var(--hbg);stroke-width:3px;stroke-linejoin:round}/* the halo keeps a label readable over an edge */
+.graph-node:not(:hover,:focus)>.graph-label-crowded{visibility:hidden}
 /* UXP-243: the invisible tap target. `fill:transparent`, NOT `fill:none` — none is not hit-tested
    at all, so the element would receive nothing. Gated to touch: ux-definition-of-done.md §3 scopes
    the 24px floor to @media(hover:none), and an always-on 24px target would light the hover paint
    from 12px away from a 4px dot, which reads as imprecise on a pointer that does not need help. */
-.graph-hit{fill:transparent;stroke:none;pointer-events:none}
-@media(hover:none){.graph-hit{pointer-events:all}}
+.graph-node circle.graph-hit{fill:transparent;stroke:none;pointer-events:none}/* .graph-node circle paints dots, so this must outrank it */
+@media(hover:none){.graph-node circle.graph-hit{pointer-events:all}}
 .graph-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;gap:8px;color:var(--muted);text-align:center;padding:24px}
 .graph-empty-title{font-size:var(--fs-lg);font-weight:600;color:var(--fg)}
 .graph-empty-hint{font-size:12.5px;line-height:1.55;max-width:380px}
@@ -11282,7 +11284,7 @@ var _pendingTip = '';   // var: a boot-time hint can run before this line
 function replayTip() { const t = _pendingTip; _pendingTip = ''; if (t) flashHint(t); }
 function flashHint(msg, _replay) {
   const tip = String(msg).startsWith('Tip: ');
-  if (tip && ioBack.classList.contains('on')) { _pendingTip = msg; return; }   // advice waits for the dialog to close
+  if (tip && document.querySelector('#io-back.on,#graph-back.on,#timeline-back.on')) { _pendingTip = msg; return; }   // advice waits for the dialog to close
   if (!toastGate('hint', Date.now(), _errorHoldUntil).paint) {
     // An error owns the element (#391): don't repaint it mid-dwell. The hint reaches
     // assistive tech now; the LAST deferred hint replays visually after the dwell.
@@ -11298,7 +11300,7 @@ function flashHint(msg, _replay) {
   }
   // Re-apply neutral styling every call so a prior flashError (which reddened the shared
   // element) doesn't leave later hints red.
-  el.style.cssText = `position:fixed;bottom:${flashBottom()};left:50%;transform:translateX(-50%);z-index:${tip ? 799 : 800};`
+  el.style.cssText = `position:fixed;bottom:${flashBottom()};left:50%;transform:translateX(-50%);z-index:${tip ? 789 : 800};`
     // #654: without width:max-content a centered fixed toast sized to ~50vw and wrapped a long hint
     // into a skinny column; size to content, clamped to the viewport so it never runs off-screen.
     + 'width:max-content;max-width:calc(100vw - 32px);'
@@ -29508,6 +29510,28 @@ function docGraphModel(outgoing, nameOf, currentDocId) {
 // would break resume anyway), and the simulation runs a FIXED iteration count. Returns
 // a Map(id -> {x,y}) inside [0,width]×[0,height] with a small margin. Node ids drive
 // the seed, so adding a node shifts only local positions, not the whole board.
+// Groups that share no link would only push each other into opposite corners, so each gets its own
+// share of the canvas, by size, and is laid out inside it. Returns [{ nodes, edges }], largest first.
+function graphComponents(model) {
+  const up = new Map(model.nodes.map(n => [n.id, n.id]));
+  const top = id => { while (up.get(id) !== id) id = up.get(id); return id; };
+  for (const e of model.edges) if (up.has(e.a) && up.has(e.b)) up.set(top(e.a), top(e.b));
+  const by = new Map();
+  for (const n of model.nodes) { const t = top(n.id); if (!by.has(t)) by.set(t, { nodes: [], edges: [] }); by.get(t).nodes.push(n); }
+  for (const e of model.edges) if (up.has(e.a) && up.has(e.b)) by.get(top(e.a)).edges.push(e);
+  return [...by.values()].sort((a, b) => b.nodes.length - a.nodes.length);
+}
+// Cut a box into one cell per weight, always across its longer side. `weights` come largest first.
+function splitBox(weights, box) {
+  if (weights.length < 2) return [box];
+  const total = weights.reduce((s, w) => s + w, 0);
+  let n = 1, sum = weights[0];
+  while (n < weights.length - 1 && sum + weights[n] <= total / 2) sum += weights[n++];
+  const f = sum / total, wide = box.w >= box.h;
+  const a = wide ? { ...box, w: box.w * f } : { ...box, h: box.h * f };
+  const b = wide ? { ...box, x: box.x + a.w, w: box.w - a.w } : { ...box, y: box.y + a.h, h: box.h - a.h };
+  return [...splitBox(weights.slice(0, n), a), ...splitBox(weights.slice(n), b)];
+}
 function graphLayout(model, opts = {}) {
   const width = opts.width || 800, height = opts.height || 600;
   const margin = opts.margin ?? 24;
@@ -29515,6 +29539,15 @@ function graphLayout(model, opts = {}) {
   const nodes = model?.nodes || [], edges = model?.edges || [];
   const pos = new Map();
   if (!nodes.length) return pos;
+  const groups = graphComponents(model);
+  if (groups.length > 1) {
+    const inner = { x: margin, y: margin, w: Math.max(width - 2 * margin, 1), h: Math.max(height - 2 * margin, 1) };
+    splitBox(groups.map(g => g.nodes.length + 1), inner).forEach((c, i) => {
+      const pad = Math.min(GRAPH_MIN_SEP, c.w / 4, c.h / 4);
+      for (const [id, p] of graphLayout(groups[i], { ...opts, width: c.w, height: c.h, margin: pad })) pos.set(id, { x: c.x + p.x, y: c.y + p.y });
+    });
+    return relaxSeparation(pos, GRAPH_MIN_SEP, width, height, margin);
+  }
   // seed: a stable hash of the id → an angle+radius on a spiral, so initial placement
   // is deterministic and spread out (not all stacked at one point).
   const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
@@ -29642,6 +29675,43 @@ function relaxSeparation(pos, minDist, width, height, margin, rounds = 12) {
     if (!moved) break;
   }
   return pos;
+}
+
+// Where each graph label goes: eight slots around its dot, busiest dots first, the first slot that
+// clears every dot, every placed label and the canvas edge, preferring one no edge runs through.
+// null = no slot is free, so the label waits for hover or focus. `items` are { id, x, y, r, w } with w
+// the measured text width; `edges` are { x1, y1, x2, y2 }. Pure.
+function placeGraphLabels(items, edges, width, height, textH = 14, gap = 6) {
+  const hits = (a, b) => Math.min(a.r, b.r) > Math.max(a.l, b.l) && Math.min(a.b, b.b) > Math.max(a.t, b.t);
+  const crosses = (b, e) => {   // Liang-Barsky: does the segment enter the box
+    const dx = e.x2 - e.x1, dy = e.y2 - e.y1;
+    let t0 = 0, t1 = 1;
+    for (const [p, q] of [[-dx, e.x1 - b.l], [dx, b.r - e.x1], [-dy, e.y1 - b.t], [dy, b.b - e.y1]]) {
+      if (!p) { if (q < 0) return false; continue; }
+      if (p < 0) t0 = Math.max(t0, q / p); else t1 = Math.min(t1, q / p);
+      if (t0 > t1) return false;
+    }
+    return true;
+  };
+  const dots = items.map(o => ({ id: o.id, l: o.x - o.r - 2, r: o.x + o.r + 2, t: o.y - o.r - 2, b: o.y + o.r + 2 }));
+  const placed = [], out = new Map();
+  for (const o of [...items].sort((a, b) => b.r - a.r || (a.id < b.id ? -1 : 1))) {
+    const s = o.r + gap, v = s + textH / 2, d = o.r * .7 + gap;
+    const slots = [['start', s, 0], ['end', -s, 0], ['middle', 0, v], ['middle', 0, -v],
+      ['start', d, d + 3], ['start', d, -d - 3], ['end', -d, d + 3], ['end', -d, -d - 3]];
+    let best = null;
+    slots.forEach(([anchor, x, y], i) => {
+      const l = o.x + x - (anchor === 'end' ? o.w : anchor === 'middle' ? o.w / 2 : 0);
+      const box = { l: l - 2, r: l + o.w + 2, t: o.y + y - textH / 2, b: o.y + y + textH / 2 };
+      if (box.l < 8 || box.r > width - 8 || box.t < 8 || box.b > height - 8) return;
+      if (placed.some(q => hits(box, q)) || dots.some(q => q.id !== o.id && hits(box, q))) return;
+      const cost = edges.filter(e => crosses(box, e)).length * 10 + i;
+      if (!best || cost < best.cost) best = { cost, anchor, x, y, box };
+    });
+    if (best) placed.push(best.box);
+    out.set(o.id, best && { anchor: best.anchor, x: best.x, y: best.y });
+  }
+  return out;
 }
 
 // The radius a node's invisible hit circle can take without stealing its neighbour's tap: the floor,
@@ -43958,6 +44028,7 @@ function closeGraph() {
   graphOpen = false;
   graphAnchorId = null;
   document.getElementById('graph-back').classList.remove('on');
+  setTimeout(replayTip, 300);
   const btn = document.getElementById('btn-graph');
   btn.classList.remove('active'); btn.setAttribute('aria-pressed', 'false');
   const rf = graphReturnFocus; graphReturnFocus = null;
@@ -44140,6 +44211,7 @@ function renderGraph(panel) {
   // switch); the current document wears an accent ring so "you are here" is visible.
   const maxDeg = Math.max(...model.nodes.map(n => n.deg), 1);
   const near = nearestDistances(pos);   // UXP-243: how far each node's tap area may grow
+  const labels = [];
   let nodeIdx = 0;   // UXP-240: roving tab stop, seeded over model.nodes = <g> document order
   // #898: a Nearby node is a qualified id, so ONE call routes it — followLinkTarget already handles
   // same-doc zoom, cross-doc switch-then-zoom, and both missing cases with their own P4 messages.
@@ -44198,12 +44270,9 @@ function renderGraph(panel) {
     c.setAttribute('r', r);
     g.appendChild(c);
     const t = document.createElementNS(SVG_NS, 'text');
-    // flip the label to the LEFT for nodes in the right ~30% of the canvas, so a label
-    // never runs off the right edge (the margin reserves room for the circle, not the text)
-    if (p.x > W * 0.7) { t.setAttribute('x', -(r + 4)); t.setAttribute('text-anchor', 'end'); }
-    else t.setAttribute('x', r + 4);
     t.textContent = label;
     g.appendChild(t);
+    labels.push({ id: n.id, x: p.x, y: p.y, r, t });
     // mousedown+preventDefault keeps the caret invariant; the click twin fires navigation
     g.addEventListener('mousedown', ev => ev.preventDefault());
     if (!n.broken) {
@@ -44238,6 +44307,16 @@ function renderGraph(panel) {
     svg.appendChild(g);
   }
   canvas.appendChild(svg);
+  // Labels are placed once the text is in the page and can be measured.
+  const lines = model.edges.map(e => ({ a: pos.get(e.a), b: pos.get(e.b) })).filter(e => e.a && e.b)
+    .map(({ a, b }) => ({ x1: a.x, y1: a.y, x2: b.x, y2: b.y }));
+  const slots = placeGraphLabels(labels.map(l => ({ ...l, w: l.t.getComputedTextLength() })), lines, W, H);
+  for (const l of labels) {
+    const s = slots.get(l.id);
+    if (!s) l.t.setAttribute('class', 'graph-label-crowded');
+    const at = s || (l.x > W / 2 ? { anchor: 'end', x: -l.r - 6, y: 0 } : { anchor: 'start', x: l.r + 6, y: 0 });
+    l.t.setAttribute('text-anchor', at.anchor); l.t.setAttribute('x', at.x); l.t.setAttribute('y', at.y);
+  }
 }
 
 // #898: snapshot the point the caret is in BEFORE this mousedown moves focus and ends the edit.
@@ -44301,6 +44380,7 @@ function openTimeline() {
 function closeTimeline() {
   timelineOpen = false;
   document.getElementById('timeline-back').classList.remove('on');
+  setTimeout(replayTip, 300);
   const btn = document.getElementById('btn-timeline');
   btn.classList.remove('active'); btn.setAttribute('aria-pressed', 'false');
   const rf = timelineReturnFocus; timelineReturnFocus = null;

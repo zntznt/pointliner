@@ -2029,6 +2029,28 @@ function docGraphModel(outgoing, nameOf, currentDocId) {
 // would break resume anyway), and the simulation runs a FIXED iteration count. Returns
 // a Map(id -> {x,y}) inside [0,width]×[0,height] with a small margin. Node ids drive
 // the seed, so adding a node shifts only local positions, not the whole board.
+// Groups that share no link would only push each other into opposite corners, so each gets its own
+// share of the canvas, by size, and is laid out inside it. Returns [{ nodes, edges }], largest first.
+function graphComponents(model) {
+  const up = new Map(model.nodes.map(n => [n.id, n.id]));
+  const top = id => { while (up.get(id) !== id) id = up.get(id); return id; };
+  for (const e of model.edges) if (up.has(e.a) && up.has(e.b)) up.set(top(e.a), top(e.b));
+  const by = new Map();
+  for (const n of model.nodes) { const t = top(n.id); if (!by.has(t)) by.set(t, { nodes: [], edges: [] }); by.get(t).nodes.push(n); }
+  for (const e of model.edges) if (up.has(e.a) && up.has(e.b)) by.get(top(e.a)).edges.push(e);
+  return [...by.values()].sort((a, b) => b.nodes.length - a.nodes.length);
+}
+// Cut a box into one cell per weight, always across its longer side. `weights` come largest first.
+function splitBox(weights, box) {
+  if (weights.length < 2) return [box];
+  const total = weights.reduce((s, w) => s + w, 0);
+  let n = 1, sum = weights[0];
+  while (n < weights.length - 1 && sum + weights[n] <= total / 2) sum += weights[n++];
+  const f = sum / total, wide = box.w >= box.h;
+  const a = wide ? { ...box, w: box.w * f } : { ...box, h: box.h * f };
+  const b = wide ? { ...box, x: box.x + a.w, w: box.w - a.w } : { ...box, y: box.y + a.h, h: box.h - a.h };
+  return [...splitBox(weights.slice(0, n), a), ...splitBox(weights.slice(n), b)];
+}
 function graphLayout(model, opts = {}) {
   const width = opts.width || 800, height = opts.height || 600;
   const margin = opts.margin ?? 24;
@@ -2036,6 +2058,15 @@ function graphLayout(model, opts = {}) {
   const nodes = model?.nodes || [], edges = model?.edges || [];
   const pos = new Map();
   if (!nodes.length) return pos;
+  const groups = graphComponents(model);
+  if (groups.length > 1) {
+    const inner = { x: margin, y: margin, w: Math.max(width - 2 * margin, 1), h: Math.max(height - 2 * margin, 1) };
+    splitBox(groups.map(g => g.nodes.length + 1), inner).forEach((c, i) => {
+      const pad = Math.min(GRAPH_MIN_SEP, c.w / 4, c.h / 4);
+      for (const [id, p] of graphLayout(groups[i], { ...opts, width: c.w, height: c.h, margin: pad })) pos.set(id, { x: c.x + p.x, y: c.y + p.y });
+    });
+    return relaxSeparation(pos, GRAPH_MIN_SEP, width, height, margin);
+  }
   // seed: a stable hash of the id → an angle+radius on a spiral, so initial placement
   // is deterministic and spread out (not all stacked at one point).
   const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
@@ -2163,6 +2194,43 @@ function relaxSeparation(pos, minDist, width, height, margin, rounds = 12) {
     if (!moved) break;
   }
   return pos;
+}
+
+// Where each graph label goes: eight slots around its dot, busiest dots first, the first slot that
+// clears every dot, every placed label and the canvas edge, preferring one no edge runs through.
+// null = no slot is free, so the label waits for hover or focus. `items` are { id, x, y, r, w } with w
+// the measured text width; `edges` are { x1, y1, x2, y2 }. Pure.
+function placeGraphLabels(items, edges, width, height, textH = 14, gap = 6) {
+  const hits = (a, b) => Math.min(a.r, b.r) > Math.max(a.l, b.l) && Math.min(a.b, b.b) > Math.max(a.t, b.t);
+  const crosses = (b, e) => {   // Liang-Barsky: does the segment enter the box
+    const dx = e.x2 - e.x1, dy = e.y2 - e.y1;
+    let t0 = 0, t1 = 1;
+    for (const [p, q] of [[-dx, e.x1 - b.l], [dx, b.r - e.x1], [-dy, e.y1 - b.t], [dy, b.b - e.y1]]) {
+      if (!p) { if (q < 0) return false; continue; }
+      if (p < 0) t0 = Math.max(t0, q / p); else t1 = Math.min(t1, q / p);
+      if (t0 > t1) return false;
+    }
+    return true;
+  };
+  const dots = items.map(o => ({ id: o.id, l: o.x - o.r - 2, r: o.x + o.r + 2, t: o.y - o.r - 2, b: o.y + o.r + 2 }));
+  const placed = [], out = new Map();
+  for (const o of [...items].sort((a, b) => b.r - a.r || (a.id < b.id ? -1 : 1))) {
+    const s = o.r + gap, v = s + textH / 2, d = o.r * .7 + gap;
+    const slots = [['start', s, 0], ['end', -s, 0], ['middle', 0, v], ['middle', 0, -v],
+      ['start', d, d + 3], ['start', d, -d - 3], ['end', -d, d + 3], ['end', -d, -d - 3]];
+    let best = null;
+    slots.forEach(([anchor, x, y], i) => {
+      const l = o.x + x - (anchor === 'end' ? o.w : anchor === 'middle' ? o.w / 2 : 0);
+      const box = { l: l - 2, r: l + o.w + 2, t: o.y + y - textH / 2, b: o.y + y + textH / 2 };
+      if (box.l < 8 || box.r > width - 8 || box.t < 8 || box.b > height - 8) return;
+      if (placed.some(q => hits(box, q)) || dots.some(q => q.id !== o.id && hits(box, q))) return;
+      const cost = edges.filter(e => crosses(box, e)).length * 10 + i;
+      if (!best || cost < best.cost) best = { cost, anchor, x, y, box };
+    });
+    if (best) placed.push(best.box);
+    out.set(o.id, best && { anchor: best.anchor, x: best.x, y: best.y });
+  }
+  return out;
 }
 
 // The radius a node's invisible hit circle can take without stealing its neighbour's tap: the floor,

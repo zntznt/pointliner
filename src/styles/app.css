@@ -1590,8 +1590,8 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 /* link graph overlay (#516): a near-full-viewport panel, same scrim token as the dialogs */
 #graph-back{position:fixed;inset:0;z-index:790;background:var(--scrim);display:none;align-items:center;justify-content:center}
 #graph-back.on{display:flex;animation:io-fade .14s ease}
-#graph-panel{position:relative;width:calc(100vw - 48px);height:calc(100dvh - 48px);max-width:1200px;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);box-shadow:var(--sh-2);display:flex;flex-direction:column;overflow:hidden;animation:menu-pop .16s cubic-bezier(.2,.8,.3,1)}
-.graph-head{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--bdr);flex-shrink:0}
+#graph-panel{position:relative;width:calc(100vw - 48px);height:calc(100dvh - 48px);max-width:1200px;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);box-shadow:var(--sh-2);display:flex;flex-direction:column;overflow:clip;animation:menu-pop .16s cubic-bezier(.2,.8,.3,1)}
+.graph-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:12px 12px 12px 16px;border-bottom:1px solid var(--bdr);flex-shrink:0}
 .graph-count{font-size:var(--fs-xs);font-weight:600;color:var(--muted);letter-spacing:.02em}
 .graph-close{margin-left:auto;flex-shrink:0;width:28px;height:28px;font-size:var(--fs-lg)}
 .graph-canvas{flex:1;position:relative;overflow:hidden;min-height:0}
@@ -1624,15 +1624,17 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
    omitting it there is what once rendered the quick bar 213px tall, so it is NOT repeated here. */
 .graph-scope{gap:3px}
 .graph-head>.graph-title,.graph-head>.graph-count{flex-shrink:0}
+@media(max-width:560px){.graph-head::before{content:'';order:1;flex-basis:100%}.graph-head>:is(.graph-scope,.graph-unlinked-toggle,.graph-count){order:2}}/* title and close on one line, the rest under them */
 .graph-node.graph-node-current circle{stroke-width:2.6;fill:color-mix(in srgb,var(--acc) 35%,var(--bg))}
 .graph-node.graph-node-current text{font-weight:600}
-.graph-node text{fill:var(--fg);font-size:var(--fs-xs);font-family:var(--font);pointer-events:none;dominant-baseline:middle}
+.graph-node text{fill:var(--fg);font-size:var(--fs-xs);font-family:var(--font);pointer-events:none;dominant-baseline:central;paint-order:stroke;stroke:var(--hbg);stroke-width:3px;stroke-linejoin:round}/* the halo keeps a label readable over an edge */
+.graph-node:not(:hover,:focus)>.graph-label-crowded{visibility:hidden}
 /* UXP-243: the invisible tap target. `fill:transparent`, NOT `fill:none` — none is not hit-tested
    at all, so the element would receive nothing. Gated to touch: ux-definition-of-done.md §3 scopes
    the 24px floor to @media(hover:none), and an always-on 24px target would light the hover paint
    from 12px away from a 4px dot, which reads as imprecise on a pointer that does not need help. */
-.graph-hit{fill:transparent;stroke:none;pointer-events:none}
-@media(hover:none){.graph-hit{pointer-events:all}}
+.graph-node circle.graph-hit{fill:transparent;stroke:none;pointer-events:none}/* .graph-node circle paints dots, so this must outrank it */
+@media(hover:none){.graph-node circle.graph-hit{pointer-events:all}}
 .graph-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;gap:8px;color:var(--muted);text-align:center;padding:24px}
 .graph-empty-title{font-size:var(--fs-lg);font-weight:600;color:var(--fg)}
 .graph-empty-hint{font-size:12.5px;line-height:1.55;max-width:380px}

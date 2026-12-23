@@ -284,6 +284,11 @@ always visible on touch, `pointer-events:none` so the header's existing click zo
 the one handler) marks click-for-menu vs click-the-name-to-rename; the whitespace door
 UXP-21 established keeps working alongside it.
 
+**Decision: the link graph.** Only dots and edges are painted, never a tap area. A label takes the first
+of eight slots that touches no dot and no other label (`placeGraphLabels`), busiest dots first; one with no
+free slot waits for hover or focus, and its name stays in the accessible label. Groups that share no link
+each get a share of the canvas by size.
+
 **Decision: chrome control grammar.**
 - **Active toggles wear the tint recipe** (16% accent mix + accent ink; chips add the 35% border),
   same as badges — **solid accent fill is reserved** for the focus outline, primary
