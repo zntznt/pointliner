@@ -438,13 +438,18 @@ body:not(.v-standard):not(.v-lean) #search-hint .sh-row kbd:not([data-doc]){poin
 .doc-tab-add{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;box-sizing:border-box;border:1px solid var(--bdr-ui);border-radius:var(--r-sm);background:transparent;color:var(--muted);cursor:pointer;flex:0 0 auto;font-size:var(--fs-xs);font-weight:600;line-height:1}/* #397: the + glyph at 11px like .cap-add *//* 22px square to match the strip control height */
 .doc-tab-add:hover{background:color-mix(in srgb,var(--acc) 10%,transparent);color:var(--fg)}
 .doc-tab-add:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
-#breadcrumb-row{display:none;padding:2px var(--col-x) 4px;font-size:var(--fs-sm);flex-wrap:wrap;align-items:center;gap:4px;background:var(--hbg)}
+#breadcrumb-row{display:none;padding:2px var(--col-x) 4px;font-size:var(--fs-sm);align-items:center;gap:4px;background:var(--hbg)}
 #breadcrumb-row.visible{display:flex}
-/* In the bar's own gap while the path fits there. Zero width, so it never moves the search field. */
-#breadcrumb-row.inline{flex:0 0 0;width:0;min-width:0;padding:0;margin-right:-8px;flex-wrap:nowrap;background:none}
-#breadcrumb-row.inline .crumb{flex-shrink:0;padding-block:6px}
-#breadcrumb-row:not(.inline) .crumb:first-child{margin-left:-4px}   /* its text, not its padding, meets the column */
-.crumb{color:var(--muted);cursor:pointer;border-radius:var(--r-xs);padding:1px 4px;white-space:nowrap;max-width:160px;overflow:hidden;text-overflow:ellipsis}
+/* In the bar's own gap. It gives way before anything beside it does; fitBreadcrumb folds what no longer fits. */
+#breadcrumb-row.inline{flex:0 100000 auto;min-width:0;padding:0;background:none}
+@media(min-width:561px){#breadcrumb-row.inline{min-width:96px}}   /* what the save words gave up */
+#breadcrumb-row.inline .crumb{padding-block:6px}
+#save-status:not([data-kind="memory"]):has(+#breadcrumb-row.inline){width:auto}
+#save-status:not([data-kind="memory"]):has(+#breadcrumb-row.inline) .ss-text{display:none}   /* the tick says it; its changing words would refold the path on every autosave */
+.crumb-step{display:contents}.crumb-step[hidden]{display:none}
+#crumb-more .crumb{min-width:24px;text-align:center;font-weight:600}
+#breadcrumb-row:not(.inline) .crumb-step:first-child .crumb{margin-left:-4px}   /* its text, not its padding, meets the column */
+.crumb{flex-shrink:0;color:var(--muted);cursor:pointer;border-radius:var(--r-xs);padding:1px 4px;white-space:nowrap;max-width:160px;overflow:hidden;text-overflow:ellipsis}
 .crumb:hover{color:var(--acc)}
 .crumb.current{color:var(--fg);font-weight:500;cursor:default}
 .crumb-sep{color:var(--muted);user-select:none;font-size:var(--fs-xs)}

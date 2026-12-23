@@ -609,13 +609,18 @@ body:not(.v-standard):not(.v-lean) #search-hint .sh-row kbd:not([data-doc]){poin
 .doc-tab-add{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;box-sizing:border-box;border:1px solid var(--bdr-ui);border-radius:var(--r-sm);background:transparent;color:var(--muted);cursor:pointer;flex:0 0 auto;font-size:var(--fs-xs);font-weight:600;line-height:1}/* #397: the + glyph at 11px like .cap-add *//* 22px square to match the strip control height */
 .doc-tab-add:hover{background:color-mix(in srgb,var(--acc) 10%,transparent);color:var(--fg)}
 .doc-tab-add:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
-#breadcrumb-row{display:none;padding:2px var(--col-x) 4px;font-size:var(--fs-sm);flex-wrap:wrap;align-items:center;gap:4px;background:var(--hbg)}
+#breadcrumb-row{display:none;padding:2px var(--col-x) 4px;font-size:var(--fs-sm);align-items:center;gap:4px;background:var(--hbg)}
 #breadcrumb-row.visible{display:flex}
-/* In the bar's own gap while the path fits there. Zero width, so it never moves the search field. */
-#breadcrumb-row.inline{flex:0 0 0;width:0;min-width:0;padding:0;margin-right:-8px;flex-wrap:nowrap;background:none}
-#breadcrumb-row.inline .crumb{flex-shrink:0;padding-block:6px}
-#breadcrumb-row:not(.inline) .crumb:first-child{margin-left:-4px}   /* its text, not its padding, meets the column */
-.crumb{color:var(--muted);cursor:pointer;border-radius:var(--r-xs);padding:1px 4px;white-space:nowrap;max-width:160px;overflow:hidden;text-overflow:ellipsis}
+/* In the bar's own gap. It gives way before anything beside it does; fitBreadcrumb folds what no longer fits. */
+#breadcrumb-row.inline{flex:0 100000 auto;min-width:0;padding:0;background:none}
+@media(min-width:561px){#breadcrumb-row.inline{min-width:96px}}   /* what the save words gave up */
+#breadcrumb-row.inline .crumb{padding-block:6px}
+#save-status:not([data-kind="memory"]):has(+#breadcrumb-row.inline){width:auto}
+#save-status:not([data-kind="memory"]):has(+#breadcrumb-row.inline) .ss-text{display:none}   /* the tick says it; its changing words would refold the path on every autosave */
+.crumb-step{display:contents}.crumb-step[hidden]{display:none}
+#crumb-more .crumb{min-width:24px;text-align:center;font-weight:600}
+#breadcrumb-row:not(.inline) .crumb-step:first-child .crumb{margin-left:-4px}   /* its text, not its padding, meets the column */
+.crumb{flex-shrink:0;color:var(--muted);cursor:pointer;border-radius:var(--r-xs);padding:1px 4px;white-space:nowrap;max-width:160px;overflow:hidden;text-overflow:ellipsis}
 .crumb:hover{color:var(--acc)}
 .crumb.current{color:var(--fg);font-weight:500;cursor:default}
 .crumb-sep{color:var(--muted);user-select:none;font-size:var(--fs-xs)}
@@ -11132,12 +11137,10 @@ function commitActiveEdit() {
   if (activeContentId == null) return;
   document.querySelector(`.node-content[data-id="${activeContentId}"][data-editing]`)?.blur();
 }
-// #1613: the storage key of the reader's zoom-point setting (File menu, Settings, "Remove unused points
-// on zoom out"): whether the point render() mints for an empty zoom is removed on the way out. On by
-// default, which is what an untouched zoom has always done; off keeps it every time. An app preference,
-// not document data, so it lives in this browser's localStorage beside the toolbar choices
-// (TOOLBAR_PREF_KEY) and never reaches the file. Read once here, before the first render can need it;
-// a blocked or malformed read leaves the default rather than stopping the boot.
+// #1613: the storage key of "Remove unused points on zoom out" (File menu, Settings): whether the point
+// render() mints for an empty zoom is removed on the way out. On by default. An app preference, so it
+// lives in localStorage beside TOOLBAR_PREF_KEY and never reaches the file. Read once here, before the
+// first render can need it; a blocked or malformed read leaves the default.
 const ZOOM_CLEANUP_KEY = 'pl-zoom-cleanup';
 // Pure: the stored string to the setting. Only an explicit 'off' turns it off, so a missing key, a
 // private window or a value some later version wrote all land on the default.
@@ -11456,29 +11459,58 @@ function zoomOut() {
 
 function renderBreadcrumb() {
   const bar = document.getElementById('breadcrumb-row');
-  if (!focusedId) { bar.classList.remove('visible'); bar.innerHTML = ''; return; }
+  if (!focusedId) { bar.classList.remove('visible', 'inline'); bar.innerHTML = ''; return; }
   const path = pathTo(focusedId) || [];
   bar.innerHTML = ''; bar.classList.add('visible');
-  const home = mkCrumb('Home', () => zoomTo(null));
-  bar.appendChild(home);
-  path.slice(1,-1).forEach(a => { bar.appendChild(mkSep()); bar.appendChild(mkCrumb(crumbLabel(a), () => zoomTo(a.id))); });
-  const cur = path[path.length-1];
-  bar.appendChild(mkSep());
-  const ce = mkCrumb(crumbLabel(cur), null); ce.classList.add('current'); bar.appendChild(ce);
+  const step = (label, fn) => {
+    const s = document.createElement('span'); s.className = 'crumb-step';
+    s.append(mkCrumb(label, fn), mkSep()); bar.appendChild(s); return s;
+  };
+  step('Home', () => zoomTo(null));
+  const more = step('…', () => showFoldedCrumbs(bar));
+  more.id = 'crumb-more'; more.hidden = true;
+  more.firstChild.setAttribute('role', 'button'); more.firstChild.setAttribute('aria-haspopup', 'menu');
+  path.slice(1,-1).forEach(a => step(crumbLabel(a), () => zoomTo(a.id)));
+  const ce = mkCrumb(crumbLabel(path[path.length-1]), null); ce.classList.add('current'); bar.appendChild(ce);
   requestAnimationFrame(fitBreadcrumb);
 }
-// A short path sits between the save status and the search field; only one too long for that gap
-// earns a row of its own.
+// One line, between the save status and the search field. A long path folds into "…", oldest step
+// first, then Home; last, the current title is cut. Only a window with no gap gives it a row.
 function fitBreadcrumb() {
   const bar = document.getElementById('breadcrumb-row'), search = document.getElementById('search-wrap');
   if (!bar.classList.contains('visible') || search.matches(':focus-within')) return;   // the focused field is wider; refits when it narrows
-  const seat = document.getElementById('save-status'), tabs = document.getElementById('doc-tabs');
+  const seat = document.getElementById('save-status'), more = document.getElementById('crumb-more');
+  const cur = bar.lastElementChild, steps = [...bar.querySelectorAll('.crumb-step:not(#crumb-more)')];
+  const over = () => {
+    const edge = !bar.classList.contains('inline') ? bar.getBoundingClientRect().right - parseFloat(getComputedStyle(bar).paddingRight)
+      : getComputedStyle(search).position === 'absolute' ? search.getBoundingClientRect().left - 16 : bar.getBoundingClientRect().right;
+    return Math.ceil(cur.getBoundingClientRect().right - edge - .5);
+  };
+  const fold = () => {
+    cur.style.maxWidth = ''; more.hidden = true;
+    steps.forEach(s => { s.hidden = false; });
+    for (const s of [...steps.slice(1), steps[0]]) { if (over() <= 0) break; s.hidden = true; more.hidden = false; }
+    const say = steps.filter(s => s.hidden).map(s => s.firstChild.textContent).join(' › ');
+    more.firstChild.title = say; more.firstChild.setAttribute('aria-label', 'Hidden steps: ' + say);
+    if (over() <= 0) return true;
+    const w = cur.offsetWidth - over();
+    cur.style.maxWidth = Math.max(w, 0) + 'px';
+    return w >= 56;
+  };
   if (seat.nextElementSibling !== bar) seat.after(bar);
   bar.classList.add('inline');
-  const room = search.getBoundingClientRect().left - bar.getBoundingClientRect().left - 16;
-  if (bar.scrollWidth <= room) return;
+  if (fold()) return;
   bar.classList.remove('inline');
-  tabs.after(bar);
+  document.getElementById('doc-tabs').after(bar);
+  fold();
+}
+function showFoldedCrumbs(bar) {
+  mtGuardPanelDismiss();   // opened by a click: its own tail must not dismiss it
+  const panel = document.getElementById('mt-colpanel');
+  panel.innerHTML = '';
+  const { addItem } = mtMenuBuilder(panel);
+  bar.querySelectorAll('.crumb-step[hidden]').forEach(s => addItem(s.firstChild.textContent, { onApply: () => s.firstChild.click() }));
+  mtOpenMenu(panel, bar.querySelector('#crumb-more .crumb'));
 }
 // A base has no prose title (its text is the table markdown), so show a clean label
 // rather than a row of pipes in the breadcrumb.
@@ -46018,7 +46050,7 @@ const GUIDE = [
     ] },
   { id:'zoom', cat:'getting-around',
     title:'Zoom into a point',
-    body:"Work on one branch full-screen with the rest of the document out of sight, so a single project, a chapter or a busy task list fills the page with just it and its children. Press Ctrl/Cmd+Enter while editing a point to zoom into it, click a point's bullet or choose Zoom into from its menu. The point becomes a large editable title with its note and children below.\n\nZooming into a point with nothing under it gives you one blank point to type in. If you leave it empty, zooming out removes it again, so a quick look leaves nothing behind. A point you typed into and then cleared counts as empty; one with a note or a property stays. To keep that blank point every time, turn off Remove unused points on zoom out in File → Settings.\n\nA breadcrumb row at the top shows Home then each ancestor then the current point. Click any crumb to jump to that level, or the Home crumb to return to the full document. Press Esc to step up one level toward the parent.\n\nParagraphs work differently. Zooming into a lone paragraph is pointless, so a paragraph's bullet collapses it to its first line instead: click the bullet (or Ctrl/Cmd+Enter, or Collapse to first line in its menu) and a long paragraph collapses to a one-line peek with an ellipsis. Click the bullet again, or click the text to edit it, to see the whole thing; the collapsed state is saved with the document.",
+    body:"Work on one branch full-screen with the rest of the document out of sight, so a single project, a chapter or a busy task list fills the page with just it and its children. Press Ctrl/Cmd+Enter while editing a point to zoom into it, click a point's bullet or choose Zoom into from its menu. The point becomes a large editable title with its note and children below.\n\nZooming into a point with nothing under it gives you one blank point to type in. If you leave it empty, zooming out removes it again, so a quick look leaves nothing behind. A point you typed into and then cleared counts as empty; one with a note or a property stays. To keep that blank point every time, turn off Remove unused points on zoom out in File → Settings.\n\nA breadcrumb in the top bar shows Home then each ancestor then the current point. When the path is too long for the bar, its middle steps become …, a menu that lists them. Click any crumb to jump to that level, or the Home crumb to return to the full document. Press Esc to step up one level toward the parent.\n\nParagraphs work differently. Zooming into a lone paragraph is pointless, so a paragraph's bullet collapses it to its first line instead: click the bullet (or Ctrl/Cmd+Enter, or Collapse to first line in its menu) and a long paragraph collapses to a one-line peek with an ellipsis. Click the bullet again, or click the text to edit it, to see the whole thing; the collapsed state is saved with the document.",
     related:['move-nest','point-types','corkboard'],
     examples:[
       { syn:'Ctrl/Cmd+Enter',  desc:"zoom into the point you're editing" },

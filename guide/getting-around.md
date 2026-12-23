@@ -54,9 +54,10 @@ and then cleared counts as empty; one with a note or a property stays. To keep t
 time, turn off **Remove unused points on zoom out** in the File menu under **Settings**. The choice is
 remembered in this browser.
 
-A **breadcrumb** row appears at the top: `Home › ancestor › … › current point`. Climb back out
+A **breadcrumb** appears in the top bar: `Home › ancestor › current point`. Climb back out
 through it, click or press `Enter` on any ancestor crumb to jump to that level, or the **Home** crumb
-to return to the full document. Press `Esc` to step up just one level toward the parent rather than
+to return to the full document. When the path is too long for the bar, its middle steps become `…`;
+click that to see the hidden steps and go to one. Press `Esc` to step up just one level toward the parent rather than
 exiting all the way.
 
 ### Cards (the corkboard)

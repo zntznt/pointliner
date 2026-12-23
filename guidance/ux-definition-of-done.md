@@ -352,7 +352,7 @@ defects) and `af0ecbf` for the bars; `after` is `HEAD`.
 | `#doc-tabs` | scrolls with a visible scrollbar; the `+` sits at the far end with 5 docs open | unchanged, not a defect |
 | `#capture-strip .cap-row`, `#journal-strip .cap-row` | 2 lines ≤560 | unchanged — declared `.cap-row{flex-wrap:wrap}`, so marked `wraps: true` |
 | `#agenda-strip .ag-top` | 2 lines ≤560 | unchanged — declared `flex-direction:column`, marked `wraps: true` |
-| `#breadcrumb-row` | 2 lines ≤430 | unchanged — declared `flex-wrap:wrap`, marked `wraps: true` |
+| `#breadcrumb-row` | 2 lines ≤430 | 1 line at every width — a long path folds its middle into `…` |
 | `.io-foot` 2 btn (`openMathDialog`) | clean | clean — this was the ONLY `.io-foot` row, and it is why the surface looked swept |
 | `.io-foot` Reusable packs (4 btn), touch | **spill 32 → 72 → 102 → 142px** at 430/390/360/320; `offscreen` from 390 | 0 at all 7 widths; wraps to 2 lines ≤430, declared `flex-wrap:wrap` |
 | `.io-foot` Reusable packs (4 btn), mouse | spill 33 / 63 / 103 at 390/360/320 | 0 at all 7 widths |

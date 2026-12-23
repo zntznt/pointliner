@@ -684,7 +684,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `clipboardFailMessage` — #1585: what a refused clipboard write says, one sentence per door (#1500: one failure, one
 - `zoomOut`
 - `renderBreadcrumb`
-- `fitBreadcrumb` — A short path sits between the save status and the search field; only one too long for that gap
+- `fitBreadcrumb` — The path sits between the save status and the search field, on one line. When it is too long the
+- `showFoldedCrumbs`
 - `crumbLabel` — A base has no prose title (its text is the table markdown), so show a clean label
 - `mkCrumb`
 - `mkSep`

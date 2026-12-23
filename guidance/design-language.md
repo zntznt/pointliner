@@ -330,7 +330,7 @@ each get a share of the canvas by size.
   they hide. Help is the last button; nothing floats over the page. Status text has a fixed width, so
   autosave never pushes another control.
 - **Chrome has two left edges:** `--edge` for the window and `--col-x` for anything in line with the
-  page (strips, a breadcrumb on its own row). `--col-x` must match `#outline`'s own box.
+  page (strips, a phone's breadcrumb row). `--col-x` must match `#outline`'s own box.
 - **Agenda controls: one chip look, three kinds.** View switchers, filters and ordering share one
   chip grammar on one row, 12px apart; each group keeps its accessible name (#419 used caps labels,
   which made one short row three). A section with nothing in it does not render.
