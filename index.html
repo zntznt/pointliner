@@ -908,7 +908,7 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
    (quick 640, edit 650): parked in the bar's strip, elementFromPoint returned the BAR, so a
    visible menu row could not be tapped. They are the only two popups that were below the
    bars; every other menu here is already 700 and was never stealable (UXP-236). */
-#mt-cellpop{position:fixed;display:none;z-index:660;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);padding:6px;max-width:340px;box-shadow:var(--sh-1)}
+#mt-cellpop{position:fixed;display:none;z-index:660;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);padding:6px;max-width:340px;overflow-y:auto;box-shadow:var(--sh-1)}
 #mt-cellpop.on{display:block}
 #mt-cellpop .cal{display:block;margin-top:0;background:transparent;border:none;padding:0;width:296px}
 .mt-cellpop-states{display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-width:320px}
@@ -1248,7 +1248,7 @@ th.mt-col-computed .mt-name-pill:not(:focus):not(:empty)::before{content:'Σ\00a
 .brace-attempt-est{color:var(--bad);text-decoration-color:var(--bad)}
 .brace-attempt-est .brace-attempt-tag{font-size:var(--em-xs);font-weight:600;color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,transparent);border-radius:var(--r-xs);padding:0 4px;margin-left:4px;vertical-align:.05em;white-space:nowrap}
 /* shorthand live-preview tooltip (UXP-7) */
-#brace-preview{position:fixed;display:none;z-index:700;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-md);box-shadow:var(--sh-1);padding:4px 8px;font-size:var(--fs-sm);color:var(--muted);white-space:nowrap;pointer-events:none}
+#brace-preview{max-width:calc(100vw - 16px);overflow:hidden;text-overflow:ellipsis;position:fixed;display:none;z-index:700;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-md);box-shadow:var(--sh-1);padding:4px 8px;font-size:var(--fs-sm);color:var(--muted);white-space:nowrap;pointer-events:none}
 #brace-preview.on{display:block}
 .bp-label{font-weight:500;color:var(--acc)}
 /* toolbar button tooltip — tier-gated: immediate (Guided), delayed (Standard), absent (Lean) */
@@ -11271,22 +11271,39 @@ let _pendingHint = null;  // the LAST hint deferred during an error dwell; repla
 // are in the sum, or a toast sits UNDER the edit bar (#659).
 function bottomStackHeight() {
   const on = id => { const el = document.getElementById(id); return el?.classList.contains('on') ? el.offsetHeight : 0; };
-  const docked = on('fn-panel') + on('bl-panel') + on('var-panel') + quickBarHeight() + on('edit-bar');   // 0 when none open (#566: the bar is part of the stack)
+  const docked = on('fn-panel') + on('bl-panel') + on('var-panel') + panelFloorPx(keyboardInset(), quickBarHeight()) + on('edit-bar');   // 0 when none open (#566: the bar is part of the stack)
   const sel = document.getElementById('node-sel-bar');   // floats above the dock, so it counts from its own top
   return sel?.classList.contains('on') ? Math.max(docked, innerHeight - sel.getBoundingClientRect().top) : docked;
 }
 // The y a popup must not cross: the viewport bottom, less the 8px margin, less whatever the docked
-// panels and touch bars already own. Every popup positioner asks this ONE question (UXP-236), so no
-// site treats the bar's strip as free space.
-//
-// Deliberately NOT a shared positioner. The sites use three
-// genuinely different strategies — flip above the anchor, park at the bottom, and mtOpenMenu's
-// flip-to-the-roomier-side with a maxHeight clamp (#415) — and forcing one over all three is a
-// bigger change with a bigger regression surface. What they truly share is
-// where the usable area ends, so that is what gets shared.
-//
-// 0 stack on desktop.
+// panels, touch bars and on-screen keyboard already own. Every popup asks this ONE question (UXP-236).
 function usableBottom() { return window.innerHeight - 8 - bottomStackHeight(); }
+// How much of the layout viewport's bottom the on-screen keyboard covers. innerHeight does not shrink for it.
+function keyboardInset() {
+  const vv = window.visualViewport;
+  return vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0;
+}
+// Pure: where a w by h popup goes for an anchor box, inside a usable area. Under the anchor when it
+// fits; else on the roomier side, cut to that room so it scrolls (#415). Never over the anchor.
+function popupPlace(anchor, w, h, area, gap) {
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const top = clamp(anchor.top, area.top, area.bottom), bottom = clamp(anchor.bottom, area.top, area.bottom);
+  const above = top - gap - area.top, below = area.bottom - bottom - gap;
+  const up = h > below && above > below, room = Math.max(0, up ? above : below), fit = Math.min(h, room);
+  return { left: clamp(anchor.left, area.left, Math.max(area.left, area.right - w)), top: up ? top - gap - fit : bottom + gap, cap: h > room ? room : null };
+}
+// Puts an already open popup under (or over) its anchor. The menus that open sideways or park at the
+// bottom place themselves; everything that drops from a caret, a cell or a button comes through here.
+function placePopup(el, anchor, gap = 4) {
+  el.style.left = anchor.left + 'px'; el.style.top = (anchor.bottom + gap) + 'px';
+  requestAnimationFrame(() => settlePopup(el, anchor, gap));
+}
+function settlePopup(el, anchor, gap) {
+  el.style.left = '0px'; el.style.maxHeight = '';   // measure its natural size, not one the edge squeezed
+  const p = popupPlace(anchor, el.offsetWidth, el.offsetHeight,
+    { left: 8, right: window.innerWidth - 8, top: 8 + (window.visualViewport?.offsetTop || 0), bottom: usableBottom() }, gap);
+  el.style.left = p.left + 'px'; el.style.top = p.top + 'px'; el.style.maxHeight = p.cap == null ? '' : p.cap + 'px';
+}
 function flashBottom() {
   const stack = bottomStackHeight();
   const safe = 'env(safe-area-inset-bottom)';
@@ -13398,28 +13415,9 @@ function mtOpenMenu(panel, anchorEl) {
   mtPanelReturn = document.activeElement;
   // #1383: remember WHAT it was, not only WHICH node, so a rebuild between open and close is survivable.
   mtPanelReturnSel = baseRefocusSelector(baseFocusDescriptor(mtPanelReturn));
-  const rect = anchorEl.getBoundingClientRect();
-  panel.style.maxHeight = '';   // reset a previous open's clamp so the CSS 72vh default applies first
-  panel.style.left = rect.left + 'px';
-  panel.style.top  = (rect.bottom + 2) + 'px';
   panel.classList.add('on');
+  placePopup(panel, anchorEl.getBoundingClientRect(), 2);
   requestAnimationFrame(() => {
-    const pr = panel.getBoundingClientRect();
-    if (pr.right  > window.innerWidth  - 8) panel.style.left = (window.innerWidth  - pr.width  - 8) + 'px';
-    if (pr.bottom > usableBottom()) {
-      // The panel overflows below. Flip to whichever side has more room and CLAMP it on-screen,
-      // handing the overflow to the panel's own scrollbar. Without the top clamp a tall menu from a
-      // mid-screen anchor renders its head at negative y, out of reach (#415).
-      const spaceAbove = rect.top - 10;                              // 8px viewport margin + 2px gap
-      const spaceBelow = usableBottom() - rect.bottom - 2;   // UXP-236: the bar's strip is not room
-      if (spaceAbove > spaceBelow) {
-        const h = Math.min(pr.height, spaceAbove);
-        panel.style.maxHeight = h + 'px';
-        panel.style.top = (rect.top - h - 2) + 'px';                 // bottom edge stays at the anchor
-      } else {
-        panel.style.maxHeight = spaceBelow + 'px';                   // stay below, clamped to the room
-      }
-    }
     (panel.querySelector('.mt-col-item.on:not(.mt-col-disabled)') || panel.querySelector('.mt-col-item:not(.mt-col-disabled)'))?.focus();
   });
 }
@@ -14420,14 +14418,8 @@ function showCellEditorPop(node, cell) {
     wrap.appendChild(none);
     pop.appendChild(wrap);
   }
-  const r = cell.getBoundingClientRect();
-  pop.style.left = r.left + 'px'; pop.style.top = (r.bottom + 2) + 'px';
   pop.classList.add('on');
-  requestAnimationFrame(() => {
-    const pr = pop.getBoundingClientRect();
-    if (pr.right > window.innerWidth - 8) pop.style.left = (window.innerWidth - pr.width - 8) + 'px';
-    if (pr.bottom > usableBottom()) pop.style.top = (r.top - pr.height - 2) + 'px';
-  });
+  placePopup(pop, cell.getBoundingClientRect(), 2);
 }
 // The deferred hide shared by both cell focusout paths: only a genuine focus-leave
 // closes the popover (moving INTO it — the calendar grid — keeps it open; moving to
@@ -23883,13 +23875,7 @@ function updateEditBar() {
 // Lift the bar to sit just above the on-screen keyboard. visualViewport shrinks when the
 // keyboard is up; its offsetTop+height is the visible bottom. Fall back to bottom:0.
 function positionEditBar() {
-  const vv = window.visualViewport;
-  if (vv) {
-    const bottomGap = (window.innerHeight - (vv.height + vv.offsetTop));
-    editBar.style.bottom = Math.max(0, bottomGap) + 'px';
-  } else {
-    editBar.style.bottom = '0px';
-  }
+  editBar.style.bottom = keyboardInset() + 'px';
 }
 // A structural button: run the move, keep the point focused, refresh the bar's state.
 function editBarMove(fn) {
@@ -24322,6 +24308,7 @@ function showSelTypeMenu(anchorEl) {
   const rect = anchorEl.getBoundingClientRect();
   bpop.style.left = rect.left + 'px';
   bpop.style.top  = (rect.top - 8) + 'px';
+  bpop.style.maxHeight = '';
   bpop.classList.add('on');
   requestAnimationFrame(() => {
     const pr = bpop.getBoundingClientRect();
@@ -24370,7 +24357,7 @@ function updateSelToolbar() {
     // Flip below the selection when it would collide with the fixed top bar.
     const tbH = document.getElementById('toolbar').offsetHeight;
     const above = rect.top - 46;
-    selTb.style.top = (above < tbH + 4 ? rect.bottom + 8 : above) + 'px';
+    selTb.style.top = (above < tbH + 4 ? Math.min(rect.bottom + 8, usableBottom() - tbH) : above) + 'px';
   });
 }
 function hideSelTb() { endSelTbKbd(); selTb.classList.remove('on'); }
@@ -25319,17 +25306,21 @@ function showBulletPopup(nodeId, bulletEl, opts = {}) {
   const rect = bulletEl.getBoundingClientRect();
   bpop.style.left = (rect.right + 4) + 'px';
   bpop.style.top  = rect.top + 'px';
+  bpop.style.maxHeight = '';
   bpop.scrollTop = 0;   // reused element: start each open at the top
   bpop.classList.add('on');
   requestAnimationFrame(() => {
-    const pr = bpop.getBoundingClientRect();
-    if (pr.right  > window.innerWidth  - 8) bpop.style.left = (rect.left - pr.width - 4) + 'px';
-    // Clamp to the USABLE bottom, not the raw viewport bottom. On touch the quick bar (or, mid-edit,
-    // the edit bar) owns the last ~53px, which would cover the menu's final rows, and Delete is the
-    // last row and the only touch route to deleting a point. usableBottom() is where #659's
-    // sum is asked, so every popup and the toast ask one question and cannot drift.
-    const ub = usableBottom();
-    if (pr.bottom > ub) bpop.style.top = Math.max(8, ub - pr.height) + 'px';
+    bpop.style.left = '0px';   // its natural width, not one the edge squeezed
+    const w = bpop.offsetWidth, right = rect.right + 4, left = rect.left - w - 4;
+    // Beside the bullet. A phone may have room on neither side: then under or over it, never on it, or
+    // the finger that opened the menu presses a row of it on the way up.
+    if (right + w > window.innerWidth - 8 && left < 8) settlePopup(bpop, rect, 4);
+    else {
+      bpop.style.left = (right + w > window.innerWidth - 8 ? left : right) + 'px';
+      // On touch the quick bar (or, mid-edit, the edit bar) owns the last ~53px, and Delete is the last
+      // row and the only touch route to deleting a point.
+      bpop.style.top = Math.max(8, Math.min(rect.top, usableBottom() - bpop.offsetHeight)) + 'px';
+    }
     // Keyboard open: move focus into the menu (first item). Hover open never steals focus.
     if (opts.keyboard) bpop.querySelector('.bpop-type, .cmd-item')?.focus();
   });
@@ -25451,14 +25442,8 @@ function showTodoPicker(nodeId, anchorEl, targets = null) {
   bpop.appendChild(prGroup);
 
   const rect = anchorEl.getBoundingClientRect();
-  bpop.style.left = rect.left + 'px';
-  bpop.style.top  = (rect.bottom + 4) + 'px';
   bpop.classList.add('on');
-  requestAnimationFrame(() => {
-    const pr = bpop.getBoundingClientRect();
-    if (pr.right  > window.innerWidth  - 8) bpop.style.left = (window.innerWidth - pr.width - 8) + 'px';
-    if (pr.bottom > usableBottom()) bpop.style.top  = (rect.top - pr.height - 4) + 'px';
-  });
+  placePopup(bpop, rect);
   // UXP-56: make the picker a real keyboard menu — move focus to the current (or first) chip and
   // arm Esc-restore (the shared #bpop keydown handler also navigates .tp-chip).
   bpopReturnFocus = nodeId;
@@ -25636,13 +25621,7 @@ function positionSlashMenu(content, slashOffset) {
   range.setStart(targetNode, targetRawOff);
   range.setEnd(targetNode, Math.min(targetRawOff + 1, targetNode.length));
   const rect = range.getBoundingClientRect();
-  slashMenu.style.left = rect.left + 'px';
-  slashMenu.style.top  = (rect.bottom + 4) + 'px';
-  requestAnimationFrame(() => {
-    const mr = slashMenu.getBoundingClientRect();
-    if (mr.right  > window.innerWidth - 8) slashMenu.style.left = (window.innerWidth - mr.width - 8) + 'px';
-    if (mr.bottom > usableBottom()) slashMenu.style.top = (rect.top - mr.height - 4) + 'px';
-  });
+  placePopup(slashMenu, rect);
 }
 
 // LEAN MODE: the / @ menu renders nothing, but a fully-blind menu is a trap (
@@ -25689,13 +25668,7 @@ function placeAtCaret(el, content, slashOffset) {
   range.setStart(targetNode, targetRawOff);
   range.setEnd(targetNode, Math.min(targetRawOff + 1, targetNode.length));
   const rect = range.getBoundingClientRect();
-  el.style.left = rect.left + 'px';
-  el.style.top = (rect.bottom + 4) + 'px';
-  requestAnimationFrame(() => {
-    const mr = el.getBoundingClientRect();
-    if (mr.right > window.innerWidth - 8) el.style.left = (window.innerWidth - mr.width - 8) + 'px';
-    if (mr.bottom > usableBottom()) el.style.top = (rect.top - mr.height - 4) + 'px';
-  });
+  placePopup(el, rect);
 }
 
 function slashMove(dir) {
@@ -26023,6 +25996,7 @@ function openSizePicker(content, slashOffset, onConfirm) {
   renderSizePicker();
   slashMenu.style.left = left;
   slashMenu.style.top = top;
+  slashMenu.style.maxHeight = '';
   // The grid popup is narrower than the command list, so the menu's right-edge
   // overflow correction can only over-shift; nudge back on-screen if needed.
   requestAnimationFrame(() => {
@@ -35097,13 +35071,7 @@ function positionLinkMenu(content, offset) {
   range.setStart(targetNode, targetRawOff);
   range.setEnd(targetNode, Math.min(targetRawOff + 1, targetNode.length));
   const rect = range.getBoundingClientRect();
-  lpMenu.style.left = rect.left + 'px';
-  lpMenu.style.top  = (rect.bottom + 4) + 'px';
-  requestAnimationFrame(() => {
-    const mr = lpMenu.getBoundingClientRect();
-    if (mr.right  > window.innerWidth - 8) lpMenu.style.left = (window.innerWidth - mr.width - 8) + 'px';
-    if (mr.bottom > usableBottom()) lpMenu.style.top  = (rect.top - mr.height - 4) + 'px';
-  });
+  placePopup(lpMenu, rect);
 }
 
 // ─── { brace autocomplete (forms + callable names) ────────────────────────────
@@ -35430,13 +35398,7 @@ function positionCaretMenu(menu, content, offset) {
     range.setEnd(p.node, Math.min(p.off + 1, p.node.childNodes.length));
   }
   const rect = range.getBoundingClientRect();
-  menu.style.left = rect.left + 'px';
-  menu.style.top  = (rect.bottom + 4) + 'px';
-  requestAnimationFrame(() => {
-    const mr = menu.getBoundingClientRect();
-    if (mr.right  > window.innerWidth - 8) menu.style.left = (window.innerWidth - mr.width - 8) + 'px';
-    if (mr.bottom > usableBottom()) menu.style.top  = (rect.top - mr.height - 4) + 'px';
-  });
+  placePopup(menu, rect);
 }
 
 function braceMove(dir) {

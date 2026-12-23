@@ -737,7 +737,7 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
    (quick 640, edit 650): parked in the bar's strip, elementFromPoint returned the BAR, so a
    visible menu row could not be tapped. They are the only two popups that were below the
    bars; every other menu here is already 700 and was never stealable (UXP-236). */
-#mt-cellpop{position:fixed;display:none;z-index:660;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);padding:6px;max-width:340px;box-shadow:var(--sh-1)}
+#mt-cellpop{position:fixed;display:none;z-index:660;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);padding:6px;max-width:340px;overflow-y:auto;box-shadow:var(--sh-1)}
 #mt-cellpop.on{display:block}
 #mt-cellpop .cal{display:block;margin-top:0;background:transparent;border:none;padding:0;width:296px}
 .mt-cellpop-states{display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-width:320px}
@@ -1077,7 +1077,7 @@ th.mt-col-computed .mt-name-pill:not(:focus):not(:empty)::before{content:'Σ\00a
 .brace-attempt-est{color:var(--bad);text-decoration-color:var(--bad)}
 .brace-attempt-est .brace-attempt-tag{font-size:var(--em-xs);font-weight:600;color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,transparent);border-radius:var(--r-xs);padding:0 4px;margin-left:4px;vertical-align:.05em;white-space:nowrap}
 /* shorthand live-preview tooltip (UXP-7) */
-#brace-preview{position:fixed;display:none;z-index:700;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-md);box-shadow:var(--sh-1);padding:4px 8px;font-size:var(--fs-sm);color:var(--muted);white-space:nowrap;pointer-events:none}
+#brace-preview{max-width:calc(100vw - 16px);overflow:hidden;text-overflow:ellipsis;position:fixed;display:none;z-index:700;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-md);box-shadow:var(--sh-1);padding:4px 8px;font-size:var(--fs-sm);color:var(--muted);white-space:nowrap;pointer-events:none}
 #brace-preview.on{display:block}
 .bp-label{font-weight:500;color:var(--acc)}
 /* toolbar button tooltip — tier-gated: immediate (Guided), delayed (Standard), absent (Lean) */

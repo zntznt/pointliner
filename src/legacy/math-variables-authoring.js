@@ -4023,13 +4023,7 @@ function positionLinkMenu(content, offset) {
   range.setStart(targetNode, targetRawOff);
   range.setEnd(targetNode, Math.min(targetRawOff + 1, targetNode.length));
   const rect = range.getBoundingClientRect();
-  lpMenu.style.left = rect.left + 'px';
-  lpMenu.style.top  = (rect.bottom + 4) + 'px';
-  requestAnimationFrame(() => {
-    const mr = lpMenu.getBoundingClientRect();
-    if (mr.right  > window.innerWidth - 8) lpMenu.style.left = (window.innerWidth - mr.width - 8) + 'px';
-    if (mr.bottom > usableBottom()) lpMenu.style.top  = (rect.top - mr.height - 4) + 'px';
-  });
+  placePopup(lpMenu, rect);
 }
 
 // ─── { brace autocomplete (forms + callable names) ────────────────────────────
@@ -4356,13 +4350,7 @@ function positionCaretMenu(menu, content, offset) {
     range.setEnd(p.node, Math.min(p.off + 1, p.node.childNodes.length));
   }
   const rect = range.getBoundingClientRect();
-  menu.style.left = rect.left + 'px';
-  menu.style.top  = (rect.bottom + 4) + 'px';
-  requestAnimationFrame(() => {
-    const mr = menu.getBoundingClientRect();
-    if (mr.right  > window.innerWidth - 8) menu.style.left = (window.innerWidth - mr.width - 8) + 'px';
-    if (mr.bottom > usableBottom()) menu.style.top  = (rect.top - mr.height - 4) + 'px';
-  });
+  placePopup(menu, rect);
 }
 
 function braceMove(dir) {

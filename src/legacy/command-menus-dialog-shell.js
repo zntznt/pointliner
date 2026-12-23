@@ -170,13 +170,7 @@ function positionSlashMenu(content, slashOffset) {
   range.setStart(targetNode, targetRawOff);
   range.setEnd(targetNode, Math.min(targetRawOff + 1, targetNode.length));
   const rect = range.getBoundingClientRect();
-  slashMenu.style.left = rect.left + 'px';
-  slashMenu.style.top  = (rect.bottom + 4) + 'px';
-  requestAnimationFrame(() => {
-    const mr = slashMenu.getBoundingClientRect();
-    if (mr.right  > window.innerWidth - 8) slashMenu.style.left = (window.innerWidth - mr.width - 8) + 'px';
-    if (mr.bottom > usableBottom()) slashMenu.style.top = (rect.top - mr.height - 4) + 'px';
-  });
+  placePopup(slashMenu, rect);
 }
 
 // LEAN MODE: the / @ menu renders nothing, but a fully-blind menu is a trap (
@@ -223,13 +217,7 @@ function placeAtCaret(el, content, slashOffset) {
   range.setStart(targetNode, targetRawOff);
   range.setEnd(targetNode, Math.min(targetRawOff + 1, targetNode.length));
   const rect = range.getBoundingClientRect();
-  el.style.left = rect.left + 'px';
-  el.style.top = (rect.bottom + 4) + 'px';
-  requestAnimationFrame(() => {
-    const mr = el.getBoundingClientRect();
-    if (mr.right > window.innerWidth - 8) el.style.left = (window.innerWidth - mr.width - 8) + 'px';
-    if (mr.bottom > usableBottom()) el.style.top = (rect.top - mr.height - 4) + 'px';
-  });
+  placePopup(el, rect);
 }
 
 function slashMove(dir) {
@@ -557,6 +545,7 @@ function openSizePicker(content, slashOffset, onConfirm) {
   renderSizePicker();
   slashMenu.style.left = left;
   slashMenu.style.top = top;
+  slashMenu.style.maxHeight = '';
   // The grid popup is narrower than the command list, so the menu's right-edge
   // overflow correction can only over-shift; nudge back on-screen if needed.
   requestAnimationFrame(() => {

@@ -1866,28 +1866,9 @@ function mtOpenMenu(panel, anchorEl) {
   mtPanelReturn = document.activeElement;
   // #1383: remember WHAT it was, not only WHICH node, so a rebuild between open and close is survivable.
   mtPanelReturnSel = baseRefocusSelector(baseFocusDescriptor(mtPanelReturn));
-  const rect = anchorEl.getBoundingClientRect();
-  panel.style.maxHeight = '';   // reset a previous open's clamp so the CSS 72vh default applies first
-  panel.style.left = rect.left + 'px';
-  panel.style.top  = (rect.bottom + 2) + 'px';
   panel.classList.add('on');
+  placePopup(panel, anchorEl.getBoundingClientRect(), 2);
   requestAnimationFrame(() => {
-    const pr = panel.getBoundingClientRect();
-    if (pr.right  > window.innerWidth  - 8) panel.style.left = (window.innerWidth  - pr.width  - 8) + 'px';
-    if (pr.bottom > usableBottom()) {
-      // The panel overflows below. Flip to whichever side has more room and CLAMP it on-screen,
-      // handing the overflow to the panel's own scrollbar. Without the top clamp a tall menu from a
-      // mid-screen anchor renders its head at negative y, out of reach (#415).
-      const spaceAbove = rect.top - 10;                              // 8px viewport margin + 2px gap
-      const spaceBelow = usableBottom() - rect.bottom - 2;   // UXP-236: the bar's strip is not room
-      if (spaceAbove > spaceBelow) {
-        const h = Math.min(pr.height, spaceAbove);
-        panel.style.maxHeight = h + 'px';
-        panel.style.top = (rect.top - h - 2) + 'px';                 // bottom edge stays at the anchor
-      } else {
-        panel.style.maxHeight = spaceBelow + 'px';                   // stay below, clamped to the room
-      }
-    }
     (panel.querySelector('.mt-col-item.on:not(.mt-col-disabled)') || panel.querySelector('.mt-col-item:not(.mt-col-disabled)'))?.focus();
   });
 }
@@ -2888,14 +2869,8 @@ function showCellEditorPop(node, cell) {
     wrap.appendChild(none);
     pop.appendChild(wrap);
   }
-  const r = cell.getBoundingClientRect();
-  pop.style.left = r.left + 'px'; pop.style.top = (r.bottom + 2) + 'px';
   pop.classList.add('on');
-  requestAnimationFrame(() => {
-    const pr = pop.getBoundingClientRect();
-    if (pr.right > window.innerWidth - 8) pop.style.left = (window.innerWidth - pr.width - 8) + 'px';
-    if (pr.bottom > usableBottom()) pop.style.top = (r.top - pr.height - 2) + 'px';
-  });
+  placePopup(pop, cell.getBoundingClientRect(), 2);
 }
 // The deferred hide shared by both cell focusout paths: only a genuine focus-leave
 // closes the popover (moving INTO it — the calendar grid — keeps it open; moving to
