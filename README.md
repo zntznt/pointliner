@@ -6,7 +6,7 @@ click it, it answers again) is the whole idea.
 
 **[→ Try it now](https://zntznt.com/pointliner/)** · no account, no install, runs in your browser.
 
-![Pointliner at rest, showing the toolbar and outline with live pills](https://github.com/user-attachments/assets/740a21cc-36d0-41e0-a721-dd0cceb5fd3f)
+![Pointliner at rest, showing the toolbar and outline with live pills](guide/img/outline.png)
 
 ---
 
@@ -47,7 +47,7 @@ so your campaign, your backlog, or your idea list surprises you with its own con
 To edit a pill, click the text next to it. The pill unfolds back to the `{…}` you typed; fix it
 and click away.
 
-![Pills side by side: dice, math, grammar, estimate, all rendered live](https://github.com/user-attachments/assets/d3afd2b5-16db-41e8-ae14-6f5b9fb804f7)
+![Pills side by side: dice, math, grammar, estimate, all rendered live](guide/img/pills.png)
 
 ---
 
@@ -73,7 +73,7 @@ with whole-folder search, a daily journal, an agenda with timeline and calendar 
 tables and bases, and more. The [complete feature list](guide/features.md) covers everything.
 What makes it different is not the list: it is that every bullet can generate or compute.
 
-![Interactive base with rows, columns, and a sum(cost) formula](https://github.com/user-attachments/assets/f9c631a1-b78a-4251-96fb-7bc0c773ae8d)
+![Interactive base with rows, columns, and a sum(cost) formula](guide/img/base.png)
 
 ---
 

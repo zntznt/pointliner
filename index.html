@@ -54,7 +54,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Pointliner">
-<link rel="apple-touch-icon" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./icon-maskable-192.png">
 <!-- favicon: the Pointliner mark (circle + point + line), inline SVG so it works offline;
      tinted to the current accent at runtime by updateFavicon(), which also re-asserts the
      link and rasterizes a PNG so a root-site /favicon.ico can't override the accent icon.
@@ -232,9 +232,9 @@ html{scrollbar-width:thin;scrollbar-color:var(--cb) transparent}
 /* toolbar */
 #toolbar{position:fixed;top:0;left:0;right:0;z-index:100;background:var(--hbg);border-bottom:1px solid var(--bdr);max-height:100vh;max-height:100dvh;display:flex;flex-direction:column}/* #389 failsafe: the docked stack may never exceed the viewport — the agenda pane shrinks + scrolls, everything else keeps its height */
 #toolbar > *{flex-shrink:0}/* only the agenda strip (below) may give up height */
-#toolbar-row{padding:0 14px;height:44px;display:flex;align-items:center;gap:8px;position:relative;user-select:none;caret-color:transparent}
+#toolbar-row{padding:0 var(--edge);height:44px;display:flex;align-items:center;gap:8px;position:relative;user-select:none;caret-color:transparent}
 #toolbar-row #search-wrap{caret-color:auto}
-.logo{display:inline-flex;align-items:center;gap:7px;color:var(--fg);flex-shrink:0;cursor:pointer;user-select:none}
+.logo{display:inline-flex;align-items:center;gap:8px;color:var(--fg);flex-shrink:0;cursor:pointer;user-select:none}
 .logo-text{font-family:var(--display-font);font-size:17px;font-weight:640;font-variation-settings:'opsz' 28;letter-spacing:-.01em}
 .logo:focus-visible{outline:2px solid var(--acc);outline-offset:3px;border-radius:var(--r-xs)}
 .logo-mark{width:17px;height:17px;color:var(--acc);flex-shrink:0;display:block}
@@ -263,7 +263,7 @@ html{scrollbar-width:thin;scrollbar-color:var(--cb) transparent}
    strip the ONLY item that yields, so #search-wrap keeps space it had GROWN into and the strip pays
    for all of it (283px -> 189 at 950, 161 -> 60 at 820); and a small shrink factor on the chip
    still nibbled 1-3px off it at those same widths, which is enough to show an ellipsis. */
-.save-status{display:inline-flex;align-items:center;gap:5px;flex-shrink:0;min-width:0;white-space:nowrap;font-size:var(--fs-sm);color:var(--muted);padding:0 6px;height:28px;border:0;background:transparent}
+.save-status{display:inline-flex;align-items:center;gap:4px;flex-shrink:0;min-width:0;white-space:nowrap;font-size:var(--fs-sm);color:var(--muted);padding:0 6px;height:28px;border:0;background:transparent}
 @media(min-width:761px){.save-status:not([data-kind="memory"]){width:138px}}   /* fixed: its text changes with every autosave and pushed the search field about */
 .save-status .ss-text{overflow:hidden;text-overflow:ellipsis;min-width:0}
 .save-status:hover{background:color-mix(in srgb,var(--fg) 6%,transparent)}
@@ -273,7 +273,7 @@ html{scrollbar-width:thin;scrollbar-color:var(--cb) transparent}
 .save-status[data-kind="unsaved"] .ss-ic{color:var(--acc)}
 .save-status[data-kind="memory"],.save-status[data-kind="memory"] .ss-ic{color:var(--warn)}
 @media (max-width:560px){.save-status .ss-text{display:none}}   /* on a phone the check alone carries it; tap for the story */
-button{cursor:pointer;border:1px solid transparent;background:transparent;color:var(--fg);font-family:inherit;font-size:12.5px;padding:4px 10px;border-radius:var(--r-sm);transition:background .1s;white-space:nowrap;flex-shrink:0}
+button{cursor:pointer;border:1px solid transparent;background:transparent;color:var(--fg);font-family:inherit;font-size:var(--fs-md);padding:4px 10px;border-radius:var(--r-sm);transition:background var(--dur-fast);white-space:nowrap;flex-shrink:0}
 button:hover{background:var(--bdr)}
 button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
 /* One square, borderless at rest: nine boxed buttons read as nine loud things. The tint means open,
@@ -300,7 +300,7 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
    the strip absorb effectively all of it until the floor below. The floor is one button, so the
    strip can never collapse to nothing and leave the row with no visible icons at all (P2). */
 #tbtn-cluster{gap:2px;padding:5px 5px 0 0;margin:-5px -5px 0 0;min-width:44px}
-#eb-tools{gap:3px}
+#eb-tools{gap:4px}
 #qb-tools{gap:4px}
 /* ── .scroll-strip: the one way a fixed bar yields (UXP-258, UXP-259) ────────────────────────
    Three bars have the same shape — a frame that must not change height, holding more controls
@@ -327,7 +327,7 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
    (this same toggle) are one element. Hidden by default; .has-hidden reveals it. */
 #btn-done{position:relative}
 .tbtn-badge{display:none}
-#btn-done.has-hidden .tbtn-badge{display:inline-flex;align-items:center;justify-content:center;position:absolute;top:-4px;right:-4px;min-width:15px;height:15px;padding:0 3px;box-sizing:border-box;font-size:var(--fs-label);font-weight:600;font-variant-numeric:tabular-nums;line-height:1;color:var(--acc-fg);background:var(--acc);border-radius:999px;pointer-events:none}
+#btn-done.has-hidden .tbtn-badge{display:inline-flex;align-items:center;justify-content:center;position:absolute;top:-4px;right:-4px;min-width:15px;height:15px;padding:0 4px;box-sizing:border-box;font-size:var(--fs-label);font-weight:600;font-variant-numeric:tabular-nums;line-height:1;color:var(--acc-fg);background:var(--acc);border-radius:999px;pointer-events:none}
 /* hidden-note indicator: a whisper-level trailing mark after the point text
    (the .fn-ref metrics, but muted ink — accent would read as a link-jump) */
 .note-ind{color:var(--muted);font-size:var(--em-xs);vertical-align:super;cursor:pointer;line-height:0;margin-left:.35em;user-select:none}
@@ -353,7 +353,7 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
    that preserves that transform. menu-pop (above) is shared by #io-card/#graph-panel/#timeline-panel,
    which are flex/margin-centered and must animate with NO transform — do not fold the translate in. */
 @keyframes fm-pop{from{opacity:0;transform:translate(-50%,-50%) scale(.98)}to{opacity:1;transform:translate(-50%,-50%)}}
-#file-menu.on{display:flex;animation:fm-pop .16s cubic-bezier(.2,.8,.3,1)}
+#file-menu.on{display:flex;animation:fm-pop var(--dur-move) cubic-bezier(.2,.8,.3,1)}
 #file-menu .guide-nav{width:150px}            /* short category labels: a tighter rail than the guide's 194px */
 .fm-body{flex:1;min-height:0}                 /* the guide-body two-pane; scroll lives in the nav + pane */
 .fm-pane{scroll-behavior:smooth}              /* #603: nav clicks scroll to a section on the single page */
@@ -367,16 +367,16 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 /* header */
 /* #603: the doc-identity block now lives at the top of the Document category pane (not a menu-wide
    header), so it sits flush with the pane padding and uses a divider below it before the actions. */
-.fm-head{display:flex;align-items:center;gap:10px;padding:2px 2px 11px;border-bottom:1px solid var(--bdr);margin-bottom:8px}
+.fm-head{display:flex;align-items:center;gap:10px;padding:2px 2px 12px;border-bottom:1px solid var(--bdr);margin-bottom:8px}
 .fm-head .cmd-icon{background:var(--acc);color:var(--acc-fg)}
 .fm-head-info{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
-.fm-title{font-size:var(--fs-lg);font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg);cursor:text;border-radius:var(--r-sm);padding:0 3px;margin:0 -3px}/* UXP-156: row-level surface → the radius ladder, off the bare 4px (DL §4) */
+.fm-title{font-size:var(--fs-lg);font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg);cursor:text;border-radius:var(--r-sm);padding:0 4px;margin:0 -4px}/* UXP-156: row-level surface → the radius ladder, off the bare 4px (DL §4) */
 .fm-title:hover{background:var(--hbg);outline:1px solid var(--bdr);outline-offset:0}
 .fm-title:focus-visible{background:var(--hbg);outline:2px solid var(--acc);outline-offset:-2px}/* #399: keyboard focus gets the standard ring, not the hover hairline (inset, matching the file-menu rows) */
 .fm-title.editing{overflow:visible;text-overflow:clip;background:var(--bg);outline:2px solid var(--acc);cursor:text}
 .fm-status{font-size:var(--fs-xs);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* section labels */
-.fm-group{font-size:var(--fs-label);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:8px 10px 3px}
+.fm-group{font-size:var(--fs-label);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:8px 10px 4px}
 /* file-menu rows: accent-tinted hover, icon + label light up, shortcut chips */
 #file-menu .cmd-item{border-radius:var(--r-md);transition:background var(--dur-fast)}
 /* Save row in folder mode: reads as a "✓ Saved" status, not an action. Dimmed, the
@@ -390,14 +390,14 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 #file-menu .cmd-item.is-disabled :is(.cmd-icon,.cmd-label){opacity:.5}
 #file-menu .cmd-item.is-disabled:hover{background:transparent}
 #file-menu .cmd-item.is-disabled:hover .cmd-icon{color:inherit}
-#file-menu .cmd-sep{margin:5px 8px}
+#file-menu .cmd-sep{margin:4px 8px}
 .cmd-key,#search-key{margin-left:auto}
-.cmd-key,#search-key,.guide-sc kbd{align-self:center;font-size:var(--fs-xs);color:var(--fg);font-family:var(--mono);background:var(--hbg);border:1px solid var(--bdr);border-bottom-width:2px;border-radius:4px;padding:1px 5px;white-space:nowrap;flex-shrink:0;line-height:1.5}
+.cmd-key,#search-key,.guide-sc kbd{align-self:center;font-size:var(--fs-xs);color:var(--fg);font-family:var(--mono);background:var(--hbg);border:1px solid var(--bdr);border-bottom-width:2px;border-radius:4px;padding:1px 4px;white-space:nowrap;flex-shrink:0;line-height:1.5}
 /* settings CARDS (verbosity, toolbar-feature chooser): a bordered group of choice rows that
    set state IN PLACE — clicking one never closes the menu (unlike the navigating rows). */
 .fm-scard{border:1px solid var(--bdr);border-radius:var(--r-md);padding:4px;margin:6px 0}
 /* head reuses the section-eyebrow recipe (10px/600/.07em caps muted), matching COLOR / SETTINGS */
-.fm-scard-head{display:flex;align-items:center;gap:8px;padding:6px 6px 7px;font-size:var(--fs-label);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.fm-scard-head{display:flex;align-items:center;gap:8px;padding:6px 6px 8px;font-size:var(--fs-label);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
 .fm-scard-head .cmd-key{margin-left:auto}
 .fm-choice{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:var(--r-sm);cursor:pointer}
 .fm-choice-info{display:flex;flex-direction:column;min-width:0;flex:1}
@@ -411,10 +411,10 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 /* toolbar-feature reorder grip: a subtle 4-dot handle kept in the muted ink, dragged items pick up
    the accent tint (the one menu hover language) to signal the drag state. The grip is tappable
    standalone so a click never toggles visibility and a drag never fires the checkbox. */
-.tfr-grip{display:flex;flex-shrink:0;flex-direction:column;align-items:center;gap:1px;padding:3px 4px 3px 2px;cursor:grab;color:var(--bdr);border-radius:var(--r-sm);margin-left:-2px;touch-action:none}
+.tfr-grip{display:flex;flex-shrink:0;flex-direction:column;align-items:center;gap:1px;padding:4px 4px 4px 2px;cursor:grab;color:var(--bdr);border-radius:var(--r-sm);margin-left:-2px;touch-action:none}
 .tfr-grip:active{cursor:grabbing;color:var(--muted)}
 .tfr-grip span{display:block;width:3px;height:3px;border-radius:50%;background:currentColor}
-.fm-choice.tfr-dragging{opacity:.42;background:color-mix(in srgb,var(--acc) 10%,transparent)}
+.fm-choice.tfr-dragging{opacity:.4;background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .fm-choice:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
 .fm-choice-mark{flex-shrink:0;width:16px;height:16px;border:1.5px solid var(--bdr-ui);border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--acc-fg);font-size:var(--fs-label);transition:background var(--dur-fast),border-color var(--dur-fast)}
 .fm-choice.cur .fm-choice-mark{border-color:var(--acc);background:var(--acc)}
@@ -438,7 +438,7 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 .acc-swatch:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .acc-swatch:hover{transform:scale(1.22)}
 .acc-swatch.on{outline:2px solid var(--fg);outline-offset:2px}
-#search-box{width:clamp(150px,40vw,220px);height:28px;padding:5px 44px 5px 30px;border:1px solid var(--bdr-ui);border-radius:var(--r-md);background:var(--bg);color:var(--fg);font:inherit;font-size:var(--fs-md);outline:none;transition:width .16s cubic-bezier(.2,.8,.3,1),border-color .15s,box-shadow .15s}
+#search-box{width:clamp(150px,40vw,220px);height:28px;padding:5px 44px 5px 30px;border:1px solid var(--bdr-ui);border-radius:var(--r-md);background:var(--bg);color:var(--fg);font:inherit;font-size:var(--fs-md);outline:none;transition:width var(--dur-move) cubic-bezier(.2,.8,.3,1),border-color var(--dur-fast),box-shadow var(--dur-fast)}
 #search-box:focus{border-color:var(--acc);background:var(--hbg);box-shadow:0 0 0 2px var(--ring)}
 /* Wide screens (above the reflow at 950px, where search is centered/absolute rather than a
    full-width flex item): on focus the field grows to the width of the help popup below it
@@ -501,7 +501,7 @@ body.v-standard #search-hint :is(.sh-row,.sh-group), body.v-lean #search-hint :i
 #search-wrap:has(#search-box:not(:placeholder-shown)) :is(.sh-row,.sh-group){display:none}   /* once you type, the results matter more than the lesson */
 #search-wrap:has(#search-box:not(:placeholder-shown)):not(:has(#sh-saved:not([hidden]),#sh-workspace:not([hidden]),#sh-invalid:not([hidden]))) #search-hint{display:none !important}
 @media(max-width:600px){.sh-row{grid-template-columns:1fr}}/* #587: inert teaching rows never steal the click/focus from the search box (the panel itself is now interactive so it can scroll); the saved-chip + workspace islands re-enable pointer-events */
-.sh-row kbd{font-size:var(--fs-xs);color:var(--fg);font-family:var(--mono);background:var(--hbg);border:1px solid var(--bdr);border-bottom-width:2px;border-radius:4px;padding:1px 5px;line-height:1.5}/* UXP-118: padding/line-height now match the canonical keycap (.cmd-key,#search-key,.guide-sc kbd); layout props stay omitted since .sh-row is its own flex context, not the auto-margin cmd row */
+.sh-row kbd{font-size:var(--fs-xs);color:var(--fg);font-family:var(--mono);background:var(--hbg);border:1px solid var(--bdr);border-bottom-width:2px;border-radius:4px;padding:1px 4px;line-height:1.5}/* UXP-118: padding/line-height now match the canonical keycap (.cmd-key,#search-key,.guide-sc kbd); layout props stay omitted since .sh-row is its own flex context, not the auto-margin cmd row */
 .sh-row code{font-family:var(--mono);font-size:var(--fs-xs)}/* #414: the info-text floor (UXP-78 raised the sibling kbd chips; the code examples lagged) */
 /* item 3: in Guided the example chips are clickable — click (or Enter/Space) to add the token to the
    search box. #1513: a complete operator runs at once; a chip whose label carries a placeholder
@@ -526,8 +526,8 @@ body:not(.v-standard):not(.v-lean) #search-hint .sh-row kbd:not([data-doc]){poin
 #sh-saved{pointer-events:auto;border-bottom:1px solid var(--bdr);margin-bottom:6px;padding-bottom:6px}
 .sh-saved-title{font-size:var(--fs-label);font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin-bottom:4px}/* UXP-135: the one eyebrow recipe (DL §4): 10px/600/.07em, was missing font-weight */
 #sh-saved-list{display:flex;flex-wrap:wrap;gap:4px;max-width:340px}
-.sh-chip{display:inline-flex;align-items:center;gap:5px;font-family:var(--mono);font-size:var(--fs-xs);color:var(--fg);
-  background:var(--bg);border:1px solid var(--bdr);border-radius:var(--r-md);padding:2px 7px;cursor:pointer;
+.sh-chip{display:inline-flex;align-items:center;gap:4px;font-family:var(--mono);font-size:var(--fs-xs);color:var(--fg);
+  background:var(--bg);border:1px solid var(--bdr);border-radius:var(--r-md);padding:2px 8px;cursor:pointer;
   max-width:300px}
 .sh-chip:hover{border-color:var(--acc)}
 .sh-chip:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
@@ -538,7 +538,7 @@ body:not(.v-standard):not(.v-lean) #search-hint .sh-row kbd:not([data-doc]){poin
 /* workspace search results (WS-2): cross-doc hits — the interactive island atop the hint panel */
 #sh-workspace{pointer-events:auto;border-bottom:1px solid var(--bdr);margin-bottom:6px;padding-bottom:6px}
 #sh-workspace-list{display:flex;flex-direction:column;gap:1px;max-width:340px}
-.sh-ws-item{display:block;cursor:pointer;padding:3px 5px;border-radius:var(--r-sm);max-width:340px}
+.sh-ws-item{display:block;cursor:pointer;padding:4px 4px;border-radius:var(--r-sm);max-width:340px}
 .sh-ws-item:hover{background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .sh-ws-item:focus-visible{background:color-mix(in srgb,var(--acc) 10%,transparent);outline:2px solid var(--acc);outline-offset:-2px}
 .sh-ws-title{color:var(--fg);font-size:var(--fs-sm)}
@@ -621,7 +621,7 @@ body:not(.v-standard):not(.v-lean) #search-hint .sh-row kbd:not([data-doc]){poin
 .crumb-sep{color:var(--muted);user-select:none;font-size:var(--fs-xs)}
 
 /* outline */
-#outline{max-width:720px;margin:0 auto;padding:28px 24px 120px;transition:padding-bottom .22s cubic-bezier(.4,0,.2,1)}
+#outline{max-width:720px;margin:0 auto;padding:28px 24px 120px;transition:padding-bottom var(--dur-move) cubic-bezier(.4,0,.2,1)}
 /* Chrome has two left edges (visual-spec §5): the window's, and the text column's for anything you
    read or write in line with the page. The second must match #outline's own box. */
 body{--edge:14px;--col-x:max(var(--edge),calc(50% - 336px))}
@@ -630,10 +630,10 @@ body.full-width #outline{max-width:none}
 /* zoomed INTO a base: the base table is full-width regardless of the narrow/full toggle;
    child nodes below the base follow the fullWidth setting (constrained by #vlist). */
 body.base-zoom #outline{max-width:none}
-body.base-zoom:not(.full-width) #vlist{max-width:720px;margin:0 auto}#search-empty{max-width:720px;margin:40px auto;padding:0 16px;color:var(--muted);font-size:13.5px;text-align:center;line-height:1.6}
+body.base-zoom:not(.full-width) #vlist{max-width:720px;margin:0 auto}#search-empty{max-width:720px;margin:40px auto;padding:0 16px;color:var(--muted);font-size:var(--fs-md);text-align:center;line-height:1.6}
 /* #1509: the way out of a zoom that is hiding matches. Tokens only (design-language: no literal
    colours), so it follows the theme through both homes. */
-.se-zoomout{margin-top:10px;font-size:12.5px;font-weight:600;color:var(--acc);background:transparent;border:1px solid var(--bdr-ui);border-radius:var(--r-sm);padding:4px 10px;cursor:pointer}
+.se-zoomout{margin-top:10px;font-size:var(--fs-md);font-weight:600;color:var(--acc);background:transparent;border:1px solid var(--bdr-ui);border-radius:var(--r-sm);padding:4px 10px;cursor:pointer}
 .se-zoomout:hover{background:color-mix(in srgb,var(--acc) 10%,transparent);border-color:var(--acc)}
 .se-zoomout:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 /* virtual list: only a window of rows is in the DOM; spacers reserve the rest */
@@ -647,7 +647,7 @@ body.base-zoom:not(.full-width) #vlist{max-width:720px;margin:0 auto}#search-emp
 /* The title wraps and is capped at --zoom-title-max height. fitZoomTitle() shrinks the
    font (from --zoom-title-size down to the body-text floor) until the text fits; if it
    still overflows at the floor, the title scrolls vertically within the cap. */
-.zoom-title{--zoom-title-size:30px;--zoom-title-max:40vh;font-size:var(--zoom-title-size);font-weight:640;font-family:var(--display-font);font-variation-settings:'opsz' 60;letter-spacing:-.025em;margin-bottom:18px;padding-bottom:12px;border-bottom:1px solid var(--bdr);outline:none;white-space:normal;overflow-wrap:break-word;max-height:var(--zoom-title-max);overflow-y:auto;cursor:text}
+.zoom-title{--zoom-title-size:30px;--zoom-title-max:40vh;font-size:var(--zoom-title-size);font-weight:640;font-family:var(--display-font);font-variation-settings:'opsz' 60;letter-spacing:-.025em;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--bdr);outline:none;white-space:normal;overflow-wrap:break-word;max-height:var(--zoom-title-max);overflow-y:auto;cursor:text}
 .zoom-title:empty::before{content:'(untitled)';color:var(--muted);font-style:italic;font-weight:400;pointer-events:none}
 .zoom-title:focus{box-shadow:0 0 0 2px var(--ring);border-radius:var(--r-xs)}
 .zoom-title:focus-visible{outline:2px solid var(--acc);outline-offset:1px}/* #399: the solid ring — the one diluted ring in the app was unrecorded */
@@ -655,14 +655,14 @@ body.base-zoom:not(.full-width) #vlist{max-width:720px;margin:0 auto}#search-emp
 
 /* node base */
 .node{position:relative}
-.node-row{display:flex;align-items:flex-start;padding:1px 0;border-radius:var(--r-sm);transition:background .08s}/* UXP-156: row radius → the ladder */
+.node-row{display:flex;align-items:flex-start;padding:1px 0;border-radius:var(--r-sm);transition:background var(--dur-fast)}/* UXP-156: row radius → the ladder */
 .node-row:hover{background:var(--row-hover)}
 /* Touch swipe-to-indent: while swiping a row horizontally the content slides and a
    direction chip (→ indent / ← outdent) is revealed from the trailing edge. The chip
    goes solid accent once the swipe passes the commit threshold (.swipe-armed). */
 .node-content.swiping{transition:none;position:relative;z-index:1}
 .node-content.swipe-settle{transition:transform var(--dur-move) cubic-bezier(.2,.8,.3,1)}
-.swipe-cue{position:absolute;top:50%;transform:translateY(-50%);display:none;align-items:center;justify-content:center;width:26px;height:26px;border-radius:var(--r-sm);background:color-mix(in srgb,var(--acc) 16%,var(--hbg));color:var(--acc);font-size:var(--fs-lg);font-weight:700;pointer-events:none;z-index:0;opacity:.5;transition:opacity .1s,background .1s}
+.swipe-cue{position:absolute;top:50%;transform:translateY(-50%);display:none;align-items:center;justify-content:center;width:26px;height:26px;border-radius:var(--r-sm);background:color-mix(in srgb,var(--acc) 16%,var(--hbg));color:var(--acc);font-size:var(--fs-lg);font-weight:700;pointer-events:none;z-index:0;opacity:.5;transition:opacity var(--dur-fast),background var(--dur-fast)}
 .node-row.swipe-active .swipe-cue{display:flex}
 .node-row.swipe-blocked .swipe-cue{display:none}  /* #1589: no chip for a direction that cannot move */
 /* #954: a point excluded from prose export gets a faint ring on its bullet — a "this point is
@@ -691,7 +691,7 @@ body.base-zoom:not(.full-width) #vlist{max-width:720px;margin:0 auto}#search-emp
    (the edit-pencil class), not a hint: visible at rest in Guided/Standard, hidden-until-keyboard-focus in
    Lean, always clickable. Tooltip is Guided-only (set in JS, the isStandardOrLean strip rule); the
    aria-label is kept every tier (P3). Lean gains no at-rest chrome — the first law of the dial. */
-.addrow-affordance{display:inline-flex;align-items:center;align-self:center;gap:3px;margin-left:10px;
+.addrow-affordance{display:inline-flex;align-items:center;align-self:center;gap:4px;margin-left:10px;
   padding:0 6px;height:22px;font-size:var(--fs-sm);line-height:1;color:var(--muted);
   background:transparent;border:0;border-radius:var(--r-sm);cursor:pointer;user-select:none;
   flex:0 0 auto;transition:opacity var(--dur-fast),background var(--dur-fast),color var(--dur-fast),border-color var(--dur-fast)}
@@ -722,7 +722,7 @@ body.v-lean .addrow-affordance:focus-visible{opacity:1}
    visible there — the app's standard hover-with-touch-fallback rule. Placed AFTER the
    per-pill rules via higher specificity so it wins the cascade on touch. */
 @media(hover:none){
-  .query-pill .query-edit{opacity:.55}
+  .query-pill .query-edit{opacity:.5}
 }
 /* LEAN FLOOR phase 2b: lean mode hides the hover-reveal helpers at rest. The pencils stay in the DOM
    and keyboard-operable (focus still reveals them via :focus-visible below); lean just stops painting
@@ -754,7 +754,7 @@ body.v-lean #level-ctl{display:none}
 body.v-lean .ghost-row{display:none}
 body.v-lean #toolbar{
   transform:translateY(calc(-100% + 4px));
-  transition:transform .22s cubic-bezier(.4,0,.2,1);
+  transition:transform var(--dur-move) cubic-bezier(.4,0,.2,1);
 }
 body.v-lean #toolbar:hover,
 body.v-lean #toolbar:has(#search-box:focus){transform:translateY(0)}
@@ -782,7 +782,7 @@ body.v-lean #toolbar:has(#search-box:focus){transform:translateY(0)}
 :is(.nt-h1,.nt-h2,.nt-h3,.nt-h4,.nt-h5,.nt-h6)>.node-row{--line:calc(var(--h-size)*var(--h-lh)*1.0625rem)}
 .nt-quote>.node-row{--line:calc(var(--lh)*1.04*1.0625rem)}
 /* a marker is as tall as the first line it points at, so its dot sits on that line's centre */
-.collapse-btn{width:16px;height:calc(var(--line) + 2px);flex-shrink:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;cursor:pointer;color:var(--cb);font-size:9px;user-select:none;visibility:hidden;position:relative;z-index:2}
+.collapse-btn{width:16px;height:calc(var(--line) + 2px);flex-shrink:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;cursor:pointer;color:var(--cb);font-size:var(--fs-label);user-select:none;visibility:hidden;position:relative;z-index:2}
 .has-children>.node-row>.collapse-btn{visibility:visible}
 .collapse-btn:hover{color:var(--acc)}
 .col-chevron{display:inline-block;transition:transform var(--dur-move) ease;line-height:1}
@@ -826,7 +826,7 @@ body.v-lean #toolbar:has(#search-box:focus){transform:translateY(0)}
 .node-note-row>.bullet{cursor:default}
 .note-mark{width:6px;display:flex;justify-content:center;color:var(--muted);font-size:var(--fs-sm);line-height:0;flex-shrink:0}
 .node-note{flex:1;min-width:0;outline:none;overflow-wrap:break-word;white-space:pre-wrap;
-  font-size:.88em;line-height:1.5;color:var(--muted);padding:1px 3px 2px;border-radius:var(--r-xs);cursor:text}
+  font-size:var(--em-sm);line-height:1.5;color:var(--muted);padding:1px 3px 2px;border-radius:var(--r-xs);cursor:text}
 .node-note[data-editing]{color:var(--fg);box-shadow:0 0 0 2px var(--ring)}
 .node-note:empty::before{content:attr(data-ph);color:var(--muted);pointer-events:none}
 .node-note:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
@@ -837,7 +837,7 @@ body.v-lean #toolbar:has(#search-box:focus){transform:translateY(0)}
 /* #955 the corkboard. The card is the outline's row, laid out as a card: the same bullet (drag
    handle, menu, zoom door) and the same .node-content editor, so nothing about it has to be
    learned twice. The grid recipe is the gallery's, unchanged. */
-.zoom-view-toggle{display:flex;align-items:center;gap:4px;margin:-6px 0 14px}
+.zoom-view-toggle{display:flex;align-items:center;gap:4px;margin:-6px 0 16px}
 .zoom-view-toggle .ag-toggle{border-color:transparent;font-size:var(--fs-sm);font-weight:500}
 .zoom-view-toggle .ag-toggle.on{background:var(--cbg);color:var(--fg);font-weight:600}/* the .mt-view-btn recipe: the same choice, one level up */
 .zoom-view-note{font-size:var(--fs-xs);color:var(--muted);margin-left:8px}
@@ -855,13 +855,13 @@ body.v-lean #toolbar:has(#search-box:focus){transform:translateY(0)}
 .cork-syn:not(.cork-syn-note){opacity:.75}
 .cork-count{font-size:var(--fs-xs);color:var(--muted);margin-top:auto;padding-top:4px;letter-spacing:.02em}
 .cork-add{min-height:96px}
-.zoom-note-row{display:flex;align-items:flex-start;margin:-12px 0 18px;padding-top:4px}
+.zoom-note-row{display:flex;align-items:flex-start;margin:-12px 0 16px;padding-top:4px}
 .zoom-note-row>.note-mark{width:auto;margin:8px 7px 0 0}
 .zoom-note{flex:1;min-width:0}
 .node-content strong{font-weight:700}
 .node-content em{font-style:italic}
 .node-content u{text-decoration:underline}
-.node-content code{font-family:var(--mono);font-size:.88em;background:var(--cbg);padding:1px 5px;border-radius:var(--r-xs)}
+.node-content code{font-family:var(--mono);font-size:var(--em-sm);background:var(--cbg);padding:1px 4px;border-radius:var(--r-xs)}
 .node-content del{text-decoration:line-through;color:var(--del)}
 .md-list{margin:2px 0;padding-left:1.5em}
 .md-list li{margin:1px 0}
@@ -884,12 +884,12 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
 .node-content sub,.node-content sup{font-size:var(--em-xs);line-height:0}
 /* ── interactive base (its table view) ── */
 .nt-base>.node-row>.node-content:not([data-editing]){padding:2px 0;cursor:default}
-.nt-base>.node-row>.node-content[data-editing]{font-family:var(--mono);font-size:.88em;white-space:pre-wrap;cursor:text}
+.nt-base>.node-row>.node-content[data-editing]{font-family:var(--mono);font-size:var(--em-sm);white-space:pre-wrap;cursor:text}
 .md-table-static{min-width:0;padding:2px 0;width:100%;box-sizing:border-box;position:relative}
 /* §6 promote: hover-revealed "Convert to base" on a static table (always visible on touch).
    Hidden where the action can't apply: search results, link mirrors (the table belongs to
    another node), and the zoomed-title view. */
-.mt-promote{position:absolute;top:4px;right:2px;z-index:2;font-family:var(--font);font-size:.7em;line-height:1.4;padding:2px 9px;border:1px solid var(--bdr);border-radius:999px;background:var(--bg);color:var(--muted);cursor:pointer;opacity:0;transition:opacity var(--dur-fast),color var(--dur-fast),border-color var(--dur-fast)}
+.mt-promote{position:absolute;top:4px;right:2px;z-index:2;font-family:var(--font);font-size:var(--em-xs);line-height:1.4;padding:2px 8px;border:1px solid var(--bdr);border-radius:999px;background:var(--bg);color:var(--muted);cursor:pointer;opacity:0;transition:opacity var(--dur-fast),color var(--dur-fast),border-color var(--dur-fast)}
 .md-table-static:hover .mt-promote,.mt-promote:focus-visible{opacity:1}
 .mt-promote:hover,.mt-promote:focus-visible{color:var(--acc);border-color:var(--acc);outline:2px solid transparent}/* #1819: transparent, not none: forced colors paints it */
 @media(hover:none){.mt-promote{opacity:1;position:static;display:block;margin:4px 0 0 auto}}/* no hover to reveal it, so it takes its own line instead of covering a header */
@@ -908,43 +908,43 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
 #mt-cellpop .cal{display:block;margin-top:0;background:transparent;border:none;padding:0;width:296px}
 .mt-cellpop-states{display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-width:320px}
 .mt-cellpop-states .todo-state{cursor:pointer}
-.mt-cellpop-none{font-size:.78em;font-weight:600;color:var(--muted);border:1px solid var(--bdr);border-radius:var(--r-sm);padding:2px 8px;cursor:pointer}
+.mt-cellpop-none{font-size:var(--em-sm);font-weight:600;color:var(--muted);border:1px solid var(--bdr);border-radius:var(--r-sm);padding:2px 8px;cursor:pointer}
 .mt-cellpop-none:hover{color:var(--fg)}
 .mt-qcell{cursor:text}
 .mt-qcell:hover{background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .mt-qbase-strip{display:flex;align-items:stretch;gap:4px;margin-bottom:2px}
 .mt-qbase-strip .mt-qbase-head{flex:1;min-width:0;margin-bottom:0}/* min-width:0 lets the source text ellipsize instead of widening the page */
-.mt-qbase-cap{font-family:var(--font);font-size:.78em;font-weight:600;color:var(--muted);background:none;border:1px solid var(--bdr);border-radius:var(--r-md);padding:2px 10px;cursor:pointer;white-space:nowrap}
+.mt-qbase-cap{font-family:var(--font);font-size:var(--em-sm);font-weight:600;color:var(--muted);background:none;border:1px solid var(--bdr);border-radius:var(--r-md);padding:2px 10px;cursor:pointer;white-space:nowrap}
 .mt-qbase-cap:hover{color:var(--fg);border-color:color-mix(in srgb,var(--acc) 35%,var(--bdr))}
-.mt-qbase-head{--pill:var(--pill-query);display:flex;align-items:center;gap:6px;padding:4px 8px;margin-bottom:2px;border:1px solid color-mix(in srgb,var(--pill) 22%,var(--bdr));border-radius:var(--r-md);background:color-mix(in srgb,var(--pill) 5%,var(--bg));font-size:.85em;cursor:pointer;user-select:none}
+.mt-qbase-head{--pill:var(--pill-query);display:flex;align-items:center;gap:6px;padding:4px 8px;margin-bottom:2px;border:1px solid color-mix(in srgb,var(--pill) 22%,var(--bdr));border-radius:var(--r-md);background:color-mix(in srgb,var(--pill) 5%,var(--bg));font-size:var(--em-sm);cursor:pointer;user-select:none}
 .mt-qbase-head:hover{border-color:color-mix(in srgb,var(--pill) 40%,var(--bdr))}
 /* UXP-179: the base-view focusable controls share ONE canonical focus recipe (DL §4) — a solid
    accent outline, not a suppressed-outline --ring ghost (which failed the §3 3:1 non-text floor and
    vanished under forced-colors). Folded into one selector list so they can't drift apart again. */
 .mt-qbase-head:focus-visible,.mt-qsort:focus-visible,.mt-qbase-cap:focus-visible,.mt-view-btn:focus-visible,.bv-card:focus-visible,.cv-btn:focus-visible,.mt-base-collapse:focus-visible,.mt-base-rows:focus-visible,.mt-base-more:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
-.mt-qbase-ico{color:color-mix(in srgb,var(--pill) 80%,var(--fg));display:inline-flex;font-size:.9em}
+.mt-qbase-ico{color:color-mix(in srgb,var(--pill) 80%,var(--fg));display:inline-flex;font-size:var(--em-md)}
 .mt-qbase-expr{font-family:var(--mono);font-size:var(--em-md);color:var(--fg);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mt-qbase-count{font-size:.85em;font-weight:600;font-variant-numeric:tabular-nums;color:var(--muted)}
-.mt-qbase-sort{font-size:.8em;color:var(--muted);white-space:nowrap}
-.mt-qbase-empty{font-size:.85em;color:var(--muted)}
+.mt-qbase-count{font-size:var(--em-sm);font-weight:600;font-variant-numeric:tabular-nums;color:var(--muted)}
+.mt-qbase-sort{font-size:var(--em-sm);color:var(--muted);white-space:nowrap}
+.mt-qbase-empty{font-size:var(--em-sm);color:var(--muted)}
 /* base view switcher (BV-1): text buttons in the reserved strip */
 .mt-base-views{display:flex;align-items:center;gap:2px;flex:1;flex-wrap:wrap}/* UXP-260: see .mt-baseheader — wrapping is not touch-only */
 .mt-view-btn{font-family:var(--font);font-size:var(--fs-sm);font-weight:500;color:var(--muted);background:none;border:1px solid transparent;border-radius:var(--r-sm);padding:2px 8px;cursor:pointer}
 /* variable-base badge (§7b): the always-visible "rows declare variables" cue + dialog door */
-.mt-varbase-badge{font-family:var(--font);font-size:var(--em-xs);font-weight:600;color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent);border:1px solid color-mix(in srgb,var(--acc) 35%,transparent);border-radius:var(--r-sm);padding:1px 7px;cursor:pointer;display:inline-flex;align-items:center;gap:4px}
+.mt-varbase-badge{font-family:var(--font);font-size:var(--em-xs);font-weight:600;color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent);border:1px solid color-mix(in srgb,var(--acc) 35%,transparent);border-radius:var(--r-sm);padding:1px 8px;cursor:pointer;display:inline-flex;align-items:center;gap:4px}
 .mt-varbase-badge:hover{background:color-mix(in srgb,var(--acc) 16%,transparent)}
 .mt-varbase-badge:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .mt-view-btn:hover{color:var(--fg);background:var(--cbg)}
 .mt-view-btn.on{background:var(--cbg);color:var(--fg);font-weight:600}/* the page's own content: which view it is in is not an alert, so no accent */
-.mt-view-btn-dim{opacity:.45}/* UXP-169: Board/Calendar with no eligible column — dimmed so it stops advertising a view it punts; still clickable (the click flashHints how to enable it) */
+.mt-view-btn-dim{opacity:.4}/* UXP-169: Board/Calendar with no eligible column — dimmed so it stops advertising a view it punts; still clickable (the click flashHints how to enable it) */
 /* board view (BV-1): lanes + cards, tokens only */
 .bv-lanes{display:flex;gap:12px;overflow-x:auto;padding:8px 0;align-items:flex-start;scrollbar-width:thin}
 .bv-lane{flex:1 0 192px;max-width:320px;min-width:0;border-radius:var(--r-md)}
 .bv-lane-done{opacity:.75}
 .bv-lane-held .bv-lane-head{color:var(--muted)}/* UXP-161: a held (blocked) lane reads muted, not dimmed like done — the work isn't finished, it's waiting */
 .bv-lane-head{display:flex;align-items:center;gap:6px;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--bdr)}
-.bv-lane-count{font-size:.78em;color:var(--muted);font-variant-numeric:tabular-nums;margin-left:auto}
-.bv-lane-none{font-size:.82em;color:var(--muted);font-weight:600}
+.bv-lane-count{font-size:var(--em-sm);color:var(--muted);font-variant-numeric:tabular-nums;margin-left:auto}
+.bv-lane-none{font-size:var(--em-sm);color:var(--muted);font-weight:600}
 .bv-card{background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-md);padding:10px 12px;margin-bottom:8px;cursor:pointer;transition:border-color var(--dur-fast)}/* UXP-167: --hbg (brighter sheet) so a card rises above its --cbg lane in dark mode, not recessed (DL §3) */
 .bv-card:last-child{margin-bottom:0}
 .bv-card:hover{border-color:var(--acc)}
@@ -957,11 +957,11 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
 .bv-k{color:var(--muted);font-size:var(--fs-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* calendar view (BV-3): one compact month */
 .cv-nav{display:flex;align-items:center;gap:6px;padding:2px 0 6px}
-.cv-btn{font-family:var(--font);font-size:.82em;font-weight:600;color:var(--muted);background:none;border:1px solid var(--bdr);border-radius:var(--r-sm);padding:1px 8px;cursor:pointer}
+.cv-btn{font-family:var(--font);font-size:var(--em-sm);font-weight:600;color:var(--muted);background:none;border:1px solid var(--bdr);border-radius:var(--r-sm);padding:1px 8px;cursor:pointer}
 .cv-btn:hover{color:var(--fg);background:var(--cbg)}
-.cv-title{font-weight:600;font-size:.9em;min-width:130px;text-align:center}
+.cv-title{font-weight:600;font-size:var(--em-md);min-width:130px;text-align:center}
 .cv-today{margin-left:auto}
-.cv-dow{display:grid;grid-template-columns:repeat(var(--cal-cols,7),1fr);gap:2px;font-size:.7em;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:0 0 2px;text-align:center}/* UXP-181: .07em, matching the .cal-dow/.agc-dow eyebrows (DL §4) */
+.cv-dow{display:grid;grid-template-columns:repeat(var(--cal-cols,7),1fr);gap:2px;font-size:var(--em-xs);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:0 0 2px;text-align:center}/* UXP-181: .07em, matching the .cal-dow/.agc-dow eyebrows (DL §4) */
 .cv-grid{display:grid;grid-template-columns:repeat(var(--cal-cols,7),1fr);gap:2px}/* #527: --cal-cols is set by JS ONLY when a custom calendar is active; absent = the identical 7 */
 .mt-cal-host.cal-wide{overflow-x:auto}.mt-cal-host.cal-wide .cv-dow,.mt-cal-host.cal-wide .cv-grid{min-width:calc(var(--cal-cols,7)*44px)}/* #527: a wide fiction week scrolls past the 44px fit floor (the Timeline precedent), never shrinks below it */
 .cv-cell{min-height:58px;background:color-mix(in srgb,var(--fg) 3.5%,transparent);border:1px solid transparent;border-radius:var(--r-sm);padding:4px;min-width:0}
@@ -972,7 +972,7 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
 .cv-dom{display:block;font-size:var(--fs-xs);font-weight:600;line-height:1.2;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
 .cv-chip{font-size:var(--fs-sm);line-height:1.35;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-xs);padding:0 4px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}/* UXP-167: --hbg so a calendar chip rises above its --cv-cell in dark mode (DL §3) */
 .cv-more{font-size:var(--em-xs);color:var(--muted);margin-top:2px}
-.cv-undated{font-size:.8em;color:var(--muted);padding:4px 2px}
+.cv-undated{font-size:var(--em-sm);color:var(--muted);padding:4px 2px}
 /* cards view (BV-2): a responsive reading grid */
 .gv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;padding:4px 0 6px}
 .gv-card{background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-md);padding:10px 12px;min-width:0;position:relative}
@@ -987,7 +987,7 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
 .gv-card:hover .gv-card-menu,.gv-card:focus-within .gv-card-menu,.gv-card-menu:focus-visible{opacity:1}
 .gv-card-menu:hover{background:var(--hbg);color:var(--fg)}
 .gv-card-menu:focus-visible{outline:2px solid var(--acc);outline-offset:-1px}
-.gv-card-add{display:flex;align-items:center;justify-content:center;gap:6px;color:var(--muted);font:inherit;font-size:.9em;cursor:pointer;border-style:dashed;min-height:56px}
+.gv-card-add{display:flex;align-items:center;justify-content:center;gap:6px;color:var(--muted);font:inherit;font-size:var(--em-md);cursor:pointer;border-style:dashed;min-height:56px}
 .gv-card-add:hover{color:var(--acc);border-color:var(--acc)}
 .gv-card-add:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 /* A blank field still renders, because the (r,c) grid has to be dense for Tab and the arrows to
@@ -1001,14 +1001,14 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
 .mt-cell .todo-state,.mt-cell .ag-chip{white-space:nowrap}
 /* Base-context date chips: lighter than the agenda's (no border box, tighter), so a
    Date column reads at the same weight as a Status column instead of a bordered button. */
-.mt-cell .ag-chip,.bv-card .ag-chip,.gv-card .ag-chip,.cv-chip .ag-chip{border:none;padding:0 4px;gap:3px;background:color-mix(in srgb,currentColor 12%,transparent)}
-.md-table{border-collapse:separate;border-spacing:0;font-size:.95em;width:100%}
+.mt-cell .ag-chip,.bv-card .ag-chip,.gv-card .ag-chip,.cv-chip .ag-chip{border:none;padding:0 4px;gap:4px;background:color-mix(in srgb,currentColor 12%,transparent)}
+.md-table{border-collapse:separate;border-spacing:0;font-size:var(--em-md);width:100%}
 .md-table td,.md-table th{border:1px solid var(--bdr)}
 .md-table-host .md-table :is(td,th){border-width:0 1px 1px 0}/* one shared line, never two side by side */
 .md-table-host .md-table tr>:last-child{border-right-width:0}
 .md-table-host .md-table .mt-rowh{border-color:transparent}
 .md-table-host .md-table :is(th.mt-colhead,th.mt-headcell){border-bottom:2px solid var(--bdr-ui);background:transparent}/* #411: the 2px header rule */
-.mt-cell{font-variant-numeric:tabular-nums;padding:5px 9px;min-width:64px;max-width:340px;outline:none;vertical-align:top;overflow-wrap:break-word;cursor:text}
+.mt-cell{font-variant-numeric:tabular-nums;padding:6px 10px;min-width:64px;max-width:340px;outline:none;vertical-align:top;overflow-wrap:break-word;cursor:text}
 .mt-cell:focus{box-shadow:inset 0 0 0 2px var(--ring)}
 .mt-cell:focus-visible{box-shadow:inset 0 0 0 2px var(--acc);outline:2px solid transparent;outline-offset:-2px}/* #1819 */
 .mt-cell.mt-selected{background:var(--cell-sel)}
@@ -1091,15 +1091,15 @@ body.mt-resizing,body.mt-resizing *{user-select:none}
 /* base outline controls (collapse + row cap) + the zoom-in footer (BC) */
 .mt-base-left{display:contents}
 .mt-base-rows{order:1}/* fold, views, then the row cap at the far edge */
-.mt-base-collapse{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;color:var(--muted);background:none;border:1px solid transparent;border-radius:var(--r-sm);cursor:pointer;font-size:.8em;flex-shrink:0}
+.mt-base-collapse{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;color:var(--muted);background:none;border:1px solid transparent;border-radius:var(--r-sm);cursor:pointer;font-size:var(--em-sm);flex-shrink:0}
 .mt-base-collapse:hover{color:var(--fg);background:var(--cbg)}
-.mt-base-chev{font-size:.7em;transition:transform var(--dur-move) ease}
+.mt-base-chev{font-size:var(--em-xs);transition:transform var(--dur-move) ease}
 .mt-base-chev-open{transform:rotate(90deg)}
 .mt-base-rows{font-family:var(--font);font-size:var(--fs-sm);font-weight:500;color:var(--muted);background:none;border:1px solid transparent;border-radius:var(--r-sm);padding:2px 8px;cursor:pointer;white-space:nowrap}
 .mt-base-rows:hover{color:var(--fg);background:var(--cbg)}
-.mt-base-more{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:2px;padding:6px 8px;font-size:.82em;font-weight:600;color:var(--muted);background:var(--cbg);border:1px solid var(--bdr);border-radius:var(--r-md);cursor:pointer;user-select:none}
+.mt-base-more{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:2px;padding:6px 8px;font-size:var(--em-sm);font-weight:600;color:var(--muted);background:var(--cbg);border:1px solid var(--bdr);border-radius:var(--r-md);cursor:pointer;user-select:none}
 .mt-base-more:hover{color:var(--fg);border-color:var(--acc)}
-.mt-base-more i{font-size:.9em;color:var(--acc)}
+.mt-base-more i{font-size:var(--em-md);color:var(--acc)}
 /* UXP-168: the duplicate .mt-base-views (gap:4px) that once lived here is gone — the single canonical
    rule is in the BV-1 switcher block above (gap:2px). */
 .mt-col-section{font-size:var(--fs-label);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:8px 10px 4px}
@@ -1122,12 +1122,12 @@ th.mt-col-computed .mt-name-pill:not(:focus):not(:empty)::before{content:'Σ\00a
 .mt-total-row>.mt-cell{padding-top:6px;padding-bottom:6px;white-space:nowrap}
 .mt-total-cell{font-weight:600;color:var(--fg)}
 .mt-total-cell::before{content:attr(data-agg) '\00a0';font-size:var(--em-xs);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em}
-.md-img{max-width:100%;max-height:360px;width:auto;height:auto;border-radius:var(--r-sm);margin:3px 0;display:block;vertical-align:bottom;object-fit:contain}
+.md-img{max-width:100%;max-height:360px;width:auto;height:auto;border-radius:var(--r-sm);margin:4px 0;display:block;vertical-align:bottom;object-fit:contain}
 /* #1325: a not-yet-allowed remote image renders as this click-to-allow chip instead of an <img> (privacy). */
-.web-img-blocked{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border:1px dashed var(--bdr-ui);border-radius:var(--r-md);background:var(--bg);color:var(--muted);font-size:12.5px;cursor:pointer;max-width:100%;transition:border-color var(--dur-fast),color var(--dur-fast)}
+.web-img-blocked{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border:1px dashed var(--bdr-ui);border-radius:var(--r-md);background:var(--bg);color:var(--muted);font-size:var(--fs-sm);cursor:pointer;max-width:100%;transition:border-color var(--dur-fast),color var(--dur-fast)}
 .web-img-blocked:hover,.web-img-blocked:focus-visible{border-color:var(--acc);color:var(--fg);outline:2px solid transparent}/* #1819: transparent, not none: forced colors paints it */
 .web-img-blocked:focus-visible{box-shadow:0 0 0 2px var(--ring)}
-.web-img-blocked i{font-size:.95em}
+.web-img-blocked i{font-size:var(--em-md)}
 /* #992 image width modes. The mode raises the CEILING; an inline width:N% (also from the title)
    sets the width WITHIN it.
    The issue's negative-margin full-bleed recipe (half a viewport left, half a container right,
@@ -1160,7 +1160,7 @@ th.mt-col-computed .mt-name-pill:not(:focus):not(:empty)::before{content:'Σ\00a
    tint + accent ink + a small radius), NOT the stadium artifact pill (§4: two shapes, two
    meanings). Kept at inline text size so they flow inside a sentence; the box replaces the
    old dotted underline as the affordance. */
-.hashtag{--tc:var(--acc);color:var(--tc);background:color-mix(in srgb,var(--tc) 12%,transparent);border-radius:var(--r-xs);padding:0 5px;cursor:pointer;white-space:nowrap;transition:background var(--dur-fast)}
+.hashtag{--tc:var(--acc);color:var(--tc);background:color-mix(in srgb,var(--tc) 12%,transparent);border-radius:var(--r-xs);padding:0 4px;cursor:pointer;white-space:nowrap;transition:background var(--dur-fast)}
 .hashtag:hover{background:color-mix(in srgb,var(--tc) 20%,transparent)}
 .hashtag:focus-visible{outline:2px solid var(--tc);outline-offset:1px;border-radius:var(--r-xs)}
 /* #464 per-tag color: config stores the swatch NAME; data-color sets --tc AND re-applies color so
@@ -1174,19 +1174,19 @@ th.mt-col-computed .mt-name-pill:not(:focus):not(:empty)::before{content:'Σ\00a
 .hashtag[data-color=oxblood]{--tc:var(--sw-oxblood)}
 /* dice roll pill */
 .dice-roll:active{transform:translateY(.5px)}
-.dice-roll .dice-ico{transition:transform .25s ease}
+.dice-roll .dice-ico{transition:transform var(--dur-pop) ease}
 .dice-roll:hover .dice-ico{transform:rotate(18deg)}
-.dice-formula{color:var(--muted);display:inline-flex;align-items:center;gap:3px}
-.dice-op{color:var(--muted);opacity:.7;font-weight:600;padding:0 1px}
-.dice-grp{display:inline-flex;align-items:baseline;gap:3px}
-.dice-rolls{font-family:var(--mono);font-size:var(--em-md);color:var(--muted);font-variant-numeric:tabular-nums;display:inline-flex;align-items:center;gap:3px}
+.dice-formula{color:var(--muted);display:inline-flex;align-items:center;gap:4px}
+.dice-op{color:var(--muted);opacity:.75;font-weight:600;padding:0 1px}
+.dice-grp{display:inline-flex;align-items:baseline;gap:4px}
+.dice-rolls{font-family:var(--mono);font-size:var(--em-md);color:var(--muted);font-variant-numeric:tabular-nums;display:inline-flex;align-items:center;gap:4px}
 .dice-roll-v{display:inline-flex;align-items:center}
-.dice-dropped{opacity:.28;text-decoration:line-through}
+.dice-dropped{opacity:.25;text-decoration:line-through}
 .dice-hit{color:var(--acc);font-weight:700}
 .dice-max{color:var(--acc);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:2px}/* UXP-139: a natural max face, a whisper cue (accent ink + underline, NOT the .dice-hit 700 that means a pool success) */
-.dice-expl{color:var(--acc);opacity:.65;font-size:.78em;padding:0 1px}
+.dice-expl{color:var(--acc);opacity:.6;font-size:var(--em-sm);padding:0 1px}
 .dice-reroll-orig{opacity:.4;text-decoration:line-through;font-size:var(--em-md)}
-.fate-die{font-weight:700;font-size:.95em}
+.fate-die{font-weight:700;font-size:var(--em-md)}
 .fate-minus{color:var(--bad)}.fate-zero{color:var(--muted)}.fate-plus{color:var(--acc)}
 .dice-mod{font-family:var(--mono);color:var(--fg);opacity:.75}
 .dice-eq{color:var(--muted);opacity:.6;padding:0 1px}
@@ -1196,17 +1196,17 @@ th.mt-col-computed .mt-name-pill:not(:focus):not(:empty)::before{content:'Σ\00a
 .dice-roll.dice-rolled .dice-total{display:inline-block;animation:dice-pop var(--dur-pop) cubic-bezier(.2,.8,.3,1)}
 /* markov chain pill */
 .mk-roll:active{transform:translateY(.5px)}
-.mk-roll .mk-ico{transition:transform .3s ease}
+.mk-roll .mk-ico{transition:transform var(--dur-pop) ease}
 .mk-roll:hover .mk-ico{transform:rotate(90deg)}
 .mk-arrow{color:var(--muted);display:inline-block;margin:0 .25em}
 .mk-roll.mk-bad{color:var(--del);border-style:dashed;cursor:default}
 .mk-roll.mk-bad:hover{box-shadow:none;border-color:var(--bdr)}
-.mk-terminal{color:var(--muted);opacity:.5;font-style:italic;font-size:.9em}
+.mk-terminal{color:var(--muted);opacity:.5;font-style:italic;font-size:var(--em-md)}
 @keyframes mk-pop{0%{opacity:.35;transform:translateY(2px)}100%{opacity:1;transform:none}}
-.mk-roll.mk-rolled .mk-path{animation:mk-pop .25s ease}
+.mk-roll.mk-rolled .mk-path{animation:mk-pop var(--dur-pop) ease}
 /* grammar pill — generative recursive-substitution output */
 .gr-roll:active{transform:translateY(.5px)}
-.gr-roll .gr-ico{transition:transform .3s ease}
+.gr-roll .gr-ico{transition:transform var(--dur-pop) ease}
 .gr-roll:hover .gr-ico{transform:rotate(180deg)}
 .gr-result.gr-yes{background:color-mix(in srgb,var(--ok) 16%,transparent);border-radius:var(--r-xs);padding:0 4px}/* UXP-140: oracle Yes, a faint positive plate; ink stays --fg */
 .gr-result.gr-no{background:color-mix(in srgb,var(--muted) 16%,transparent);border-radius:var(--r-xs);padding:0 4px}/* UXP-140: oracle No, a muted plate (a No is not an error, so not --warn) */
@@ -1241,13 +1241,13 @@ th.mt-col-computed .mt-name-pill:not(:focus):not(:empty)::before{content:'Σ\00a
 .brace-attempt{color:var(--muted);text-decoration:underline dotted color-mix(in srgb,var(--warn) 60%,transparent);text-underline-offset:2px;cursor:help}
 /* #950: an estimate inside {= …} is loud, not a whisper — the render twin of a math #ERR */
 .brace-attempt-est{color:var(--bad);text-decoration-color:var(--bad)}
-.brace-attempt-est .brace-attempt-tag{font-size:.7em;font-weight:600;color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,transparent);border-radius:var(--r-xs);padding:0 4px;margin-left:4px;vertical-align:.05em;white-space:nowrap}
+.brace-attempt-est .brace-attempt-tag{font-size:var(--em-xs);font-weight:600;color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,transparent);border-radius:var(--r-xs);padding:0 4px;margin-left:4px;vertical-align:.05em;white-space:nowrap}
 /* shorthand live-preview tooltip (UXP-7) */
-#brace-preview{position:fixed;display:none;z-index:700;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-md);box-shadow:var(--sh-1);padding:3px 8px;font-size:var(--fs-sm);color:var(--muted);white-space:nowrap;pointer-events:none}
+#brace-preview{position:fixed;display:none;z-index:700;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-md);box-shadow:var(--sh-1);padding:4px 8px;font-size:var(--fs-sm);color:var(--muted);white-space:nowrap;pointer-events:none}
 #brace-preview.on{display:block}
 .bp-label{font-weight:500;color:var(--acc)}
 /* toolbar button tooltip — tier-gated: immediate (Guided), delayed (Standard), absent (Lean) */
-#tbtn-tooltip{max-width:260px;position:fixed;display:none;z-index:710;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-md);box-shadow:var(--sh-1);padding:3px 8px;font-size:var(--fs-sm);color:var(--muted);pointer-events:none;transition:opacity .08s}
+#tbtn-tooltip{max-width:260px;position:fixed;display:none;z-index:710;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-md);box-shadow:var(--sh-1);padding:4px 8px;font-size:var(--fs-sm);color:var(--muted);pointer-events:none;transition:opacity var(--dur-fast)}
 #tbtn-tooltip.on{display:block}
 #tbtn-tooltip .tt-hint{font-weight:500;color:var(--acc)}
 /* math expression pill */
@@ -1280,13 +1280,13 @@ th.mt-col-computed .mt-name-pill:not(:focus):not(:empty)::before{content:'Σ\00a
 .math-roll.math-empty .math-result{color:var(--muted)}
 .math-empty-mark{font-size:var(--em-xs);font-weight:400;margin-left:.5em;color:var(--muted);font-style:normal}
 @keyframes math-pop{0%{opacity:.35;transform:scale(.88)}60%{transform:scale(1.05)}100%{opacity:1;transform:scale(1)}}
-.math-roll.math-edited .math-result{display:inline-block;animation:math-pop .25s cubic-bezier(.2,.8,.3,1)}
+.math-roll.math-edited .math-result{display:inline-block;animation:math-pop var(--dur-pop) cubic-bezier(.2,.8,.3,1)}
 /* #1332: a comparison / boolean math pill shows a pass/fail glyph (matching the check-chip palette). */
 .math-bool-true .math-result{color:var(--ok)}
 .math-bool-false .math-result{color:var(--bad);font-weight:600}
 /* estimate pill (B2 — uncertain value: mean ± range + a unicode sparkline) */
 .est-pill:active{transform:translateY(.5px)}
-.est-pill .est-ico{transition:transform .25s ease}
+.est-pill .est-ico{transition:transform var(--dur-pop) ease}
 .est-pill:hover .est-ico{transform:rotate(-18deg)}/* UXP-117: the est pill re-samples on click like dice reroll, so its icon tilts on hover like the rest of the family (DL §4/P1) */
 .est-pill .est-expr{color:var(--muted);font-family:var(--mono);font-weight:400;margin-right:.36em}
 .est-pill .est-eq{color:var(--muted)}
@@ -1329,13 +1329,13 @@ th.mt-col-computed .mt-name-pill:not(:focus):not(:empty)::before{content:'Σ\00a
 .var-pill.var-rolled .var-val{display:inline-block;animation:roll-pop var(--dur-pop) cubic-bezier(.2,.8,.3,1)}
 /* visually-hidden polite live region for AT announcements (re-rolls) */
 #a11y-live{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
-.var-preview-result{font-weight:700;color:var(--acc);font-family:var(--mono);font-size:1.1em}
+.var-preview-result{font-weight:700;color:var(--acc);font-family:var(--mono);font-size:1em}
 /* variable picker grid inside the insert dialog */
 .var-pick-grid{display:flex;flex-wrap:wrap;gap:6px;max-height:110px;overflow-y:auto;padding:2px;scrollbar-width:thin;scrollbar-color:var(--bdr) transparent}
 .var-pick-card{display:flex;flex-direction:column;gap:1px;padding:6px 10px;border:1px solid var(--bdr);border-radius:var(--r-md);cursor:pointer;transition:border-color var(--dur-fast),background var(--dur-fast),box-shadow var(--dur-fast);user-select:none;min-width:64px}
 .var-pick-card:hover{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .var-pick-card.selected{border-color:var(--acc);box-shadow:0 0 0 2px var(--ring);background:color-mix(in srgb,var(--acc) 10%,transparent)}
-.var-pick-name{font-family:var(--mono);font-style:italic;color:var(--muted);font-size:.78em}
+.var-pick-name{font-family:var(--mono);font-style:italic;color:var(--muted);font-size:var(--em-sm)}
 .var-pick-val{font-weight:700;font-family:var(--mono);color:var(--acc);font-size:1em}
 /* footnotes */
 .fn-ref{color:var(--acc);font-size:var(--em-xs);vertical-align:super;cursor:pointer;opacity:.75;font-weight:600;line-height:0}
@@ -1354,22 +1354,22 @@ th.mt-col-computed .mt-name-pill:not(:focus):not(:empty)::before{content:'Σ\00a
    and still in the accessibility tree, so a dismissed panel kept every control it had in the tab
    order (P3). visibility:hidden takes them out; the 0s delay holds it visible for the length of the
    slide, so the animation is unchanged. All three docked panels carry the same pair. */
-#fn-panel{position:fixed;bottom:0;left:0;right:0;background:var(--hbg);border-top:1px solid var(--bdr);z-index:50;transform:translateY(100%);visibility:hidden;transition:transform .22s cubic-bezier(.4,0,.2,1),visibility 0s .22s;max-height:240px;display:flex;flex-direction:column}
-#fn-panel.on{transform:translateY(0);visibility:visible;transition:transform .22s cubic-bezier(.4,0,.2,1),visibility 0s 0s}
-.fn-panel-hd{font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:8px 20px 6px;border-bottom:1px solid var(--bdr);flex-shrink:0}
-#fn-list{overflow-y:auto;padding:8px 18px 12px;flex:1;scrollbar-width:thin;scrollbar-color:var(--bdr) transparent}
+#fn-panel{position:fixed;bottom:0;left:0;right:0;background:var(--hbg);border-top:1px solid var(--bdr);z-index:50;transform:translateY(100%);visibility:hidden;transition:transform var(--dur-move) cubic-bezier(.4,0,.2,1),visibility 0s var(--dur-move);max-height:240px;display:flex;flex-direction:column}
+#fn-panel.on{transform:translateY(0);visibility:visible;transition:transform var(--dur-move) cubic-bezier(.4,0,.2,1),visibility 0s 0s}
+.fn-panel-hd{font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:8px 16px 6px;border-bottom:1px solid var(--bdr);flex-shrink:0}
+#fn-list{overflow-y:auto;padding:8px 16px 12px;flex:1;scrollbar-width:thin;scrollbar-color:var(--bdr) transparent}
 #fn-list::-webkit-scrollbar{width:4px}
 #fn-list::-webkit-scrollbar-track{background:transparent}
 #fn-list::-webkit-scrollbar-thumb{background:var(--cb);border-radius:4px}
 #fn-list::-webkit-scrollbar-thumb:hover{background:var(--muted)}
-.fn-item{display:grid;grid-template-columns:auto 1fr;align-items:start;gap:12px;padding:5px 0}
-.fn-key{font-size:.73em;color:var(--acc);font-weight:600;background:var(--cbg);border:1px solid var(--bdr);border-radius:var(--r-sm);padding:3px 8px;user-select:none;cursor:pointer;white-space:nowrap;transition:background var(--dur-fast),border-color var(--dur-fast);align-self:start;margin-top:1px;line-height:1.6}
+.fn-item{display:grid;grid-template-columns:auto 1fr;align-items:start;gap:12px;padding:4px 0}
+.fn-key{font-size:var(--em-xs);color:var(--acc);font-weight:600;background:var(--cbg);border:1px solid var(--bdr);border-radius:var(--r-sm);padding:4px 8px;user-select:none;cursor:pointer;white-space:nowrap;transition:background var(--dur-fast),border-color var(--dur-fast);align-self:start;margin-top:1px;line-height:1.6}
 .fn-key:hover{background:var(--ring);border-color:var(--acc)}
 .fn-key.hi{background:var(--ring);border-color:var(--acc)}
 /* #1465 C2: it was role=button + tabindex=0 with no ring, which cost nothing while nothing could
    focus it by keyboard. F6 can, so it gets the standard one. */
 .fn-key:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
-.fn-content{outline:none;font:inherit;color:var(--fg);white-space:pre-wrap;word-break:break-word;min-height:1.3em;caret-color:auto;padding-top:3px;line-height:var(--lh)}
+.fn-content{outline:none;font:inherit;color:var(--fg);white-space:pre-wrap;word-break:break-word;min-height:1.3em;caret-color:auto;padding-top:4px;line-height:var(--lh)}
 .fn-content:empty::before{content:'Add a note…';color:var(--muted);pointer-events:none}/* UXP-107: --muted (AA on --bg) reads as lighter than the filled --fg body; no opacity fade */
 
 /* node types */
@@ -1417,20 +1417,20 @@ body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
 @media(prefers-reduced-motion:reduce){.node-content .md-spoiler:not(.revealed){transition:none}}
 .nt-quote>.node-row>.bullet .bullet-dot{opacity:.25}
 /* markdown thematic break */
-.node-content hr.md-hr{border:none;border-top:1px solid var(--bdr);margin:7px 0}
+.node-content hr.md-hr{border:none;border-top:1px solid var(--bdr);margin:8px 0}
 /* markdown fenced code block (inside a node) + whole-node code type */
-.node-content pre.md-code{font-family:var(--mono);font-size:.88em;background:var(--cbg);border:1px solid var(--bdr);padding:10px 14px;border-radius:var(--r-md);overflow-x:auto;margin:4px 0;white-space:pre;line-height:1.5}
+.node-content pre.md-code{font-family:var(--mono);font-size:var(--em-sm);background:var(--cbg);border:1px solid var(--bdr);padding:10px 16px;border-radius:var(--r-md);overflow-x:auto;margin:4px 0;white-space:pre;line-height:1.5}
 .node-content pre.md-code code{background:none;padding:0;font-size:1em;border-radius:0}
 /* while editing a code node the raw ``` text shows in monospace */
-.nt-code>.node-row>.node-content[data-editing]{font-family:var(--mono);font-size:.88em;line-height:1.5}
+.nt-code>.node-row>.node-content[data-editing]{font-family:var(--mono);font-size:var(--em-sm);line-height:1.5}
 .nt-code>.node-row:not(:has([data-editing])){--line:calc(.88*1.5*1.0625rem + 20px)}
-.nt-code>.node-row>.bullet .bullet-dot{opacity:.2}
+.nt-code>.node-row>.bullet .bullet-dot{opacity:.25}
 /* paragraph. The ¶ REPLACES the dot in place: display:none (not opacity:0) removes the
    invisible placeholder dot from the flex flow, so the ¶ sits at the same x as every other
    row's dot and the paragraph's text lines up with its siblings (the hidden dot + gap used
    to push both ~10px right). */
 .nt-para>.node-row>.bullet .bullet-dot{display:none}
-.nt-para>.node-row>.bullet::after{content:'¶';color:var(--muted);opacity:.35;font-size:.75em;position:relative;top:1px}
+.nt-para>.node-row>.bullet::after{content:'¶';color:var(--muted);opacity:.4;font-size:var(--em-xs);position:relative;top:1px}
 /* divider */
 .nt-divider>.node-row{padding:8px 0;cursor:default;user-select:none}
 .nt-divider>.node-row::after{content:'';display:block;height:1px;background:var(--bdr-ui);flex:1;align-self:center;margin-left:8px}
@@ -1438,14 +1438,14 @@ body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
 .nt-divider>.node-row>.node-content[data-editing]{display:block;flex:1} /* an open editor is never hidden (markdown-first divider) */
 .nt-divider>.node-row>.bullet{cursor:pointer}
 .nt-divider>.node-row>.bullet .bullet-dot{opacity:0;transition:opacity var(--dur-fast)}
-.nt-divider>.node-row>.bullet:hover .bullet-dot{opacity:.55}
+.nt-divider>.node-row>.bullet:hover .bullet-dot{opacity:.5}
 /* divider reveal on hover */
 .nt-divider.div-reveal>.node-row>.node-content{display:block;flex:1;color:var(--muted);font-style:italic;animation:div-reveal-in var(--dur-move) ease;pointer-events:auto}
 .nt-divider.div-reveal>.node-row::after{display:none}
 @keyframes div-reveal-in{from{opacity:0}to{opacity:1}}
 /* ol number — sibling in row, not inside bullet; fade the dot so the number leads */
 .nt-ol>.node-row>.bullet .bullet-dot{opacity:0;transition:opacity var(--dur-fast)}
-.nt-ol>.node-row>.bullet:hover .bullet-dot{opacity:.55}
+.nt-ol>.node-row>.bullet:hover .bullet-dot{opacity:.5}
 .ol-num{color:var(--muted);font-variant-numeric:tabular-nums;min-width:2em;text-align:right;margin-left:-6px;padding:1px 6px 0 0;flex-shrink:0;user-select:none;line-height:var(--lh)}
 /* todo checked */
 .nt-todo.checked>.node-row>.node-content{text-decoration:line-through;color:var(--muted)}
@@ -1492,25 +1492,25 @@ body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
 .nt-para .var-ref .var-name, .nt-para .var-ref .var-eq{display:none}
 /* query pill (block): a live embedded search. --pill hue #4a6b8a (info-family blue, distinct
    from the artifact hues per design-language §4). Uses only tokens + the --r-* radii. */
-.query-pill{--pill:var(--pill-query);display:block;margin:3px 0;border:1px solid color-mix(in srgb,var(--pill) 22%,var(--bdr));border-radius:var(--r-md);background:color-mix(in srgb,var(--pill) 5%,var(--bg));font-size:var(--em-md);cursor:pointer;user-select:none;overflow:hidden}
+.query-pill{--pill:var(--pill-query);display:block;margin:4px 0;border:1px solid color-mix(in srgb,var(--pill) 22%,var(--bdr));border-radius:var(--r-md);background:color-mix(in srgb,var(--pill) 5%,var(--bg));font-size:var(--em-md);cursor:pointer;user-select:none;overflow:hidden}
 .query-pill:hover{border-color:color-mix(in srgb,var(--pill) 40%,var(--bdr))}
 .query-head{display:flex;align-items:center;gap:6px;padding:4px 8px;border-bottom:1px solid color-mix(in srgb,var(--pill) 14%,var(--bdr))}
-.query-head .query-ico{color:color-mix(in srgb,var(--pill) 80%,var(--fg));font-size:.85em;display:inline-flex;flex-shrink:0}
-.query-head .query-expr{font-family:var(--mono);font-size:.86em;color:var(--fg);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.query-head .query-count{font-size:.78em;font-weight:600;font-variant-numeric:tabular-nums;color:var(--muted);flex-shrink:0}
+.query-head .query-ico{color:color-mix(in srgb,var(--pill) 80%,var(--fg));font-size:var(--em-sm);display:inline-flex;flex-shrink:0}
+.query-head .query-expr{font-family:var(--mono);font-size:var(--em-sm);color:var(--fg);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.query-head .query-count{font-size:var(--em-sm);font-weight:600;font-variant-numeric:tabular-nums;color:var(--muted);flex-shrink:0}
 .query-head .query-edit{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;color:var(--muted);font-size:var(--em-xs);opacity:0;transition:opacity var(--dur-fast),background var(--dur-fast),color var(--dur-fast);flex-shrink:0}
 .query-pill:hover .query-edit{opacity:.6}
 .query-edit:hover{background:color-mix(in srgb,var(--pill) 16%,transparent);color:var(--fg)}
-.query-rows{display:flex;flex-direction:column;padding:3px 0}
+.query-rows{display:flex;flex-direction:column;padding:4px 0}
 .query-row{display:block;padding:2px 10px;color:var(--fg);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.5}
 .query-row::before{content:'\2022';color:color-mix(in srgb,var(--pill) 70%,var(--muted));margin-right:6px}
 .query-row:hover{background:color-mix(in srgb,var(--pill) 9%,transparent);color:color-mix(in srgb,var(--pill) 90%,var(--fg))}
-.query-more{padding:2px 10px 2px 22px;font-size:.82em;color:var(--muted);font-style:normal}
+.query-more{padding:2px 10px 2px 22px;font-size:var(--em-sm);color:var(--muted);font-style:normal}
 /* 4c: folder-scoped query pills — a row's source-document hint, and the visible degraded
    state when a folder pill runs with no folder connected (dashed, tooltip says why). */
-.query-doc{color:var(--muted);font-size:.85em}
+.query-doc{color:var(--muted);font-size:var(--em-sm)}
 .query-pill.query-folder-off{border-style:dashed}
-.query-empty{display:block;padding:5px 10px;font-size:.86em;color:var(--muted)}
+.query-empty{display:block;padding:4px 10px;font-size:var(--em-sm);color:var(--muted)}
 .query-pill.query-bad{border-style:dashed;color:var(--del);cursor:default}
 /* #541: the count variant is a compact INLINE pill (the number is the content), not the block list */
 .todo-prio{display:inline-block;font-size:var(--em-xs);font-weight:600;letter-spacing:.04em;padding:0 6px;border-radius:var(--r-badge);vertical-align:.13em;margin-right:4px;line-height:1.5;user-select:none;cursor:pointer;background:color-mix(in srgb,var(--muted) 16%,transparent);color:var(--muted)}/* UXP-151: a muted fallback for out-of-range letters; the a/b/c variants override. UXP-177: cursor:pointer — it's clickable (opens the state/priority picker) like .todo-state */
@@ -1523,7 +1523,7 @@ body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
 .cookie-full{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
 /* progress clock [o N/M]: the cookie's compact bracket look, but CLICKABLE (advances a
    manual counter). The ring glyph is content, the mono count is truth. #646. */
-.clock{display:inline-flex;align-items:baseline;gap:3px;font-family:var(--mono);font-size:.82em;font-weight:600;padding:0 6px;border-radius:999px;vertical-align:baseline;line-height:1.5;cursor:pointer;user-select:none;background:color-mix(in srgb,var(--acc) 10%,transparent);color:var(--acc);transition:background var(--dur-fast),box-shadow var(--dur-fast)}
+.clock{display:inline-flex;align-items:baseline;gap:4px;font-family:var(--mono);font-size:var(--em-sm);font-weight:600;padding:0 6px;border-radius:999px;vertical-align:baseline;line-height:1.5;cursor:pointer;user-select:none;background:color-mix(in srgb,var(--acc) 10%,transparent);color:var(--acc);transition:background var(--dur-fast),box-shadow var(--dur-fast)}
 .clock:hover{background:color-mix(in srgb,var(--acc) 16%,transparent)}
 .clock:active{transform:translateY(.5px)}
 .clock:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
@@ -1539,19 +1539,19 @@ body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
 @media(prefers-reduced-motion:reduce){.clock{transition:none}}
 /* meter {meter: value/max}: a segmented bar of a numeric property. A computed display value,
    not a control (no pointer, no hover). The bar glyphs ride the accent; the count reads muted. #648 */
-.meter{font-family:var(--mono);font-size:.82em;letter-spacing:-.5px;color:var(--acc);user-select:none;white-space:nowrap}
+.meter{font-family:var(--mono);font-size:var(--em-sm);letter-spacing:-.5px;color:var(--acc);user-select:none;white-space:nowrap}
 .meter-full{color:var(--ok)}
 .meter-bad{color:var(--bad)}
 /* icon-pool meter: one FA glyph per unit, filled at accent, empty = the same glyph dimmed
    (FA Free has no outline for skull/shield/droplet, so opacity carries the empty read). #648 */
 .meter-pool{display:inline-flex;align-items:center;gap:2px;vertical-align:-1px}
-.meter-pool .fa-solid{font-size:.9em}
-.meter-icon-empty{opacity:.28}
+.meter-pool .fa-solid{font-size:var(--em-md)}
+.meter-icon-empty{opacity:.25}
 /* action pill {HP -= damage}: a CLICKABLE button that APPLIES a mutation to a stat (unlike the
    accent-tinted read pills, it writes). A bordered button look + a leading ▸ says "this runs",
    distinguishing it from the clock's counter and the meter's display bar. */
-.act-pill{display:inline-flex;align-items:baseline;gap:4px;font-family:var(--mono);font-size:.82em;font-weight:600;padding:0 7px;border:1px solid color-mix(in srgb,var(--acc) 35%,transparent);border-radius:999px;vertical-align:baseline;line-height:1.5;cursor:pointer;user-select:none;color:var(--acc);background:transparent;transition:background var(--dur-fast),box-shadow var(--dur-fast)}
-.act-pill::before{content:"\25B8";font-size:.9em;opacity:.7}   /* ▸ play triangle: no FA subset dependency */
+.act-pill{display:inline-flex;align-items:baseline;gap:4px;font-family:var(--mono);font-size:var(--em-sm);font-weight:600;padding:0 8px;border:1px solid color-mix(in srgb,var(--acc) 35%,transparent);border-radius:999px;vertical-align:baseline;line-height:1.5;cursor:pointer;user-select:none;color:var(--acc);background:transparent;transition:background var(--dur-fast),box-shadow var(--dur-fast)}
+.act-pill::before{content:"\25B8";font-size:var(--em-md);opacity:.75}   /* ▸ play triangle: no FA subset dependency */
 .act-pill:hover{background:color-mix(in srgb,var(--acc) 16%,transparent)}
 .act-pill:active{transform:translateY(.5px)}
 .act-pill:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
@@ -1562,7 +1562,7 @@ body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
 .prop-chip:hover{background:color-mix(in srgb,var(--acc) 16%,transparent)}
 .prop-chip:focus-visible{outline:2px solid var(--acc);outline-offset:1px;border-radius:var(--r-badge)}
 .prop-key{color:var(--muted);margin-right:6px}
-.prop-icon{color:var(--muted);margin-right:4px;font-size:.9em;align-self:center}/* #464: optional per-property icon */
+.prop-icon{color:var(--muted);margin-right:4px;font-size:var(--em-md);align-self:center}/* #464: optional per-property icon */
 .prop-sep{display:none}
 .prop-val{color:var(--fg);font-weight:500}
 .prop-chip.prop-due-overdue .prop-val{color:var(--bad)}
@@ -1580,7 +1580,7 @@ body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
 .prop-chip.prop-repeat-bad .prop-val{color:var(--bad);text-decoration:underline dotted;text-underline-offset:2px}
 /* constraint / check chip (F2) — pass is a muted ✓ (P4: not silent), fail is bad,
    error is a distinct "can't evaluate" warn treatment */
-.prop-chip.prop-check .prop-check-glyph{font-weight:600;margin-right:3px}
+.prop-chip.prop-check .prop-check-glyph{font-weight:600;margin-right:4px}
 .prop-chip.prop-check-pass{background:color-mix(in srgb,var(--ok) 10%,transparent)}
 .prop-chip.prop-check-pass .prop-check-glyph,.prop-chip.prop-check-pass .prop-val{color:var(--ok)}
 .prop-chip.prop-check-fail{background:color-mix(in srgb,var(--bad) 14%,transparent)}
@@ -1590,7 +1590,7 @@ body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
 /* #1195: reveal-offenders magnifier on a FAILING query-check, a distinct sub-button that runs the
    check's embedded query so the failure is a door to its offenders. Inherits the fail --bad tone; a
    keyboard focus ring makes it operable (P3). */
-.prop-check-reveal{display:inline-flex;align-items:center;margin-left:5px;padding:0 1px;color:var(--bad);opacity:.72;cursor:pointer;font-size:.9em}
+.prop-check-reveal{display:inline-flex;align-items:center;margin-left:4px;padding:0 1px;color:var(--bad);opacity:.75;cursor:pointer;font-size:var(--em-md)}
 .prop-check-reveal:hover{opacity:1}
 .prop-check-reveal:focus-visible{outline:2px solid var(--acc);outline-offset:1px;border-radius:var(--r-xs);opacity:1}
 /* #527: a due/start value the ACTIVE calendar can't read — the check-error warn recipe (a
@@ -1624,10 +1624,10 @@ body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
    something is wrong, because then it is the thing to fix; otherwise it is in the tooltip and editor. */
 .math-roll:not(.math-err,.math-empty,.math-partial) :is(.math-expr,.math-eq),
 .dice-formula,.dice-eq,.est-pill:not(.est-err) :is(.est-expr,.est-eq){display:none}
-.query-pill-count .query-ico,.dice-ico,.mk-ico,.gr-ico,.math-ico,.var-ico,.seq-ico,.est-ico{display:inline-block;font-size:.82em;margin-right:.36em;color:var(--pill)}
+.query-pill-count .query-ico,.dice-ico,.mk-ico,.gr-ico,.math-ico,.var-ico,.seq-ico,.est-ico{display:inline-block;font-size:var(--em-sm);margin-right:.36em;color:var(--pill)}
 .gr-ico,.var-ico,.gr-ico i,.var-ico i{display:inline}   /* inline, or the icon strands at a line end */
 :is(.var-name,.gr-name,.mk-name){font-weight:400;color:var(--muted);margin-right:.36em}
-.est-spark{margin-left:.36em;font-size:.8em;font-weight:400}
+.est-spark{margin-left:.36em;font-size:var(--em-sm);font-weight:400}
 /* Pencil and Explain are overlays on the top right corner: no reserved space, no moved text, and
    nothing to hit until they show. Parked inside the box at rest so they never widen the page. */
 .query-pill-count .query-edit,.dice-edit,.mk-edit,.gr-edit,.math-edit,.var-edit,.est-edit,.seq-edit{
@@ -1655,7 +1655,7 @@ body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
 /* a paragraph's point is the faint ¶ pilcrow (.bullet::after, opacity .35). When FOLDED it turns
    solid and present — full ink, semibold, on a soft accent-tint chip — so a collapsed paragraph
    reads at a glance as a distinct, "active" mark against the whisper-quiet ¶ of open paragraphs. */
-.nt-para.folded>.node-row>.bullet::after{color:var(--fg);opacity:.9;font-weight:700;background:color-mix(in srgb,var(--acc) 16%,transparent);border-radius:var(--r-xs);padding:0 2px;margin:0 -2px}
+.nt-para.folded>.node-row>.bullet::after{color:var(--fg);opacity:1;font-weight:700;background:color-mix(in srgb,var(--acc) 16%,transparent);border-radius:var(--r-xs);padding:0 2px;margin:0 -2px}
 .nt-para.folded>.node-row>.bullet:hover::after{background:color-mix(in srgb,var(--acc) 22%,transparent)}
 
 /* search highlight */
@@ -1672,7 +1672,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .ghost-row:focus-visible{box-shadow:inset 0 0 0 2px var(--acc)}
 .ghost-plus{width:16px;height:16px;flex-shrink:0;display:flex;align-items:center;justify-content:center;border-radius:var(--r-sm);border:1px solid var(--bdr);font-size:var(--fs-sm);line-height:1;font-family:var(--mono);transition:background var(--dur-fast),border-color var(--dur-fast),color var(--dur-fast)}
 .ghost-row:hover .ghost-plus,.ghost-row:focus-visible .ghost-plus{background:var(--acc);border-color:var(--acc);color:var(--acc-fg)}
-.ghost-label{font-size:.95em;letter-spacing:.01em}
+.ghost-label{font-size:var(--em-md);letter-spacing:.01em}
 
 /* unified command item */
 /* One dismiss recipe (DL §4): fa-xmark glyph, muted ink, --fg on hover, --r-sm box. */
@@ -1714,19 +1714,19 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
    visual language as the File menu's .fm-group). Static, non-interactive. */
 .bpop-head{font-size:var(--fs-label);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:8px 10px 4px;user-select:none}
 /* the lean-hover "More actions" expander: a muted meta-row, set off by a hairline above */
-.bpop-more{color:var(--muted);border-top:1px solid var(--bdr);border-radius:0;margin-top:3px;padding-top:8px}
+.bpop-more{color:var(--muted);border-top:1px solid var(--bdr);border-radius:0;margin-top:4px;padding-top:8px}
 .bpop-more .cmd-icon,.bpop-more .cmd-label{color:var(--muted)}
 .bpop-more:hover .cmd-label,.bpop-more.hi .cmd-label{color:var(--fg)}
-.bpop-types{display:flex;gap:3px;padding:4px 4px 7px;flex-wrap:wrap;border-bottom:1px solid var(--bdr);margin-bottom:3px}
-.bpop-type{width:28px;height:28px;border-radius:var(--r-md);background:none;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:var(--fs-sm);font-weight:700;color:var(--fg);font-family:var(--mono);transition:background .1s,color .1s;flex-shrink:0}
+.bpop-types{display:flex;gap:4px;padding:4px 4px 8px;flex-wrap:wrap;border-bottom:1px solid var(--bdr);margin-bottom:4px}
+.bpop-type{width:28px;height:28px;border-radius:var(--r-md);background:none;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:var(--fs-sm);font-weight:700;color:var(--fg);font-family:var(--mono);transition:background var(--dur-fast),color var(--dur-fast);flex-shrink:0}
 .bpop-type:hover{background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .bpop-type.cur{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc)}
 /* todo state/priority picker (reuses #bpop) */
 .tp-group{padding:4px 4px 6px}
-.tp-group+.tp-group{border-top:1px solid var(--bdr);margin-top:3px}
+.tp-group+.tp-group{border-top:1px solid var(--bdr);margin-top:4px}
 .tp-label{font-size:var(--fs-label);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:0 0 4px 8px}
 .tp-chips{display:flex;gap:4px;flex-wrap:wrap}
-.tp-chip{min-width:24px;padding:4px 8px;text-align:center;border-radius:var(--r-md);background:none;cursor:pointer;font-size:var(--fs-sm);font-weight:700;color:var(--fg);transition:background .1s,color .1s;user-select:none}
+.tp-chip{min-width:24px;padding:4px 8px;text-align:center;border-radius:var(--r-md);background:none;cursor:pointer;font-size:var(--fs-sm);font-weight:700;color:var(--fg);transition:background var(--dur-fast),color var(--dur-fast);user-select:none}
 .tp-chip:hover{background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .tp-chip.cur{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc)}
 .tp-chip:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
@@ -1744,19 +1744,19 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 /* Lean-mode slash tip: a single-line, non-interactive status readout of the current match (not a menu).
    Small, muted, positioned at the caret like the menu; shows nothing until a match exists. */
 #lean-slash-tip{position:fixed;display:none;z-index:700;background:var(--hbg);border:1px solid var(--bdr);
-  border-radius:var(--r-md);box-shadow:var(--sh-1);padding:3px 9px;font-size:var(--fs-sm);color:var(--muted);
+  border-radius:var(--r-md);box-shadow:var(--sh-1);padding:4px 8px;font-size:var(--fs-sm);color:var(--muted);
   max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 #lean-slash-tip.on{display:block}
 #lean-slash-tip b{color:var(--fg);font-weight:600}
 /* shared grid size picker (swapped into the slash-menu popup by /base and @table) */
 #slash-menu.sp-mode{width:auto}
-#size-picker{padding:10px 11px}
-.sp-grid{display:grid;gap:3px;width:max-content;margin:0 auto 7px}
+#size-picker{padding:10px 12px}
+.sp-grid{display:grid;gap:4px;width:max-content;margin:0 auto 8px}
 .sp-cell{width:15px;height:15px;border:1px solid var(--bdr);border-radius:var(--r-xs);background:var(--bg);cursor:pointer}
 .sp-cell.on{background:var(--acc);border-color:var(--acc)}
 .sp-label{font-size:var(--fs-sm);font-weight:600;text-align:center;color:var(--fg)}
-.sp-hint{font-size:var(--fs-xs);color:var(--muted);text-align:center;margin-top:3px;white-space:nowrap}
-.slash-footer{display:flex;flex-direction:column;gap:3px;padding:6px 10px 8px;border-top:1px solid var(--bdr);min-height:24px}
+.sp-hint{font-size:var(--fs-xs);color:var(--muted);text-align:center;margin-top:4px;white-space:nowrap}
+.slash-footer{display:flex;flex-direction:column;gap:4px;padding:6px 10px 8px;border-top:1px solid var(--bdr);min-height:24px}
 .sf-desc{font-size:var(--fs-xs);color:var(--muted);line-height:1.4}
 .sf-ex{font-family:var(--mono);font-size:var(--fs-xs);color:var(--acc);background:var(--cbg);border-radius:var(--r-xs);padding:2px 6px;line-height:1.4;word-break:break-word}
 .sf-tip{font-size:var(--fs-xs);font-weight:600;letter-spacing:.02em;color:var(--muted);line-height:1.4;border-top:1px solid var(--bdr);padding-top:4px;margin-top:1px}
@@ -1764,8 +1764,8 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 
 /* link graph overlay (#516): a near-full-viewport panel, same scrim token as the dialogs */
 #graph-back{position:fixed;inset:0;z-index:790;background:var(--scrim);display:none;align-items:center;justify-content:center}
-#graph-back.on{display:flex;animation:io-fade .14s ease}
-#graph-panel{position:relative;width:calc(100vw - 48px);height:calc(100dvh - 48px);max-width:1200px;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);box-shadow:var(--sh-2);display:flex;flex-direction:column;overflow:clip;animation:menu-pop .16s cubic-bezier(.2,.8,.3,1)}
+#graph-back.on{display:flex;animation:io-fade var(--dur-fast) ease}
+#graph-panel{position:relative;width:calc(100vw - 48px);height:calc(100dvh - 48px);max-width:1200px;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);box-shadow:var(--sh-2);display:flex;flex-direction:column;overflow:clip;animation:menu-pop var(--dur-move) cubic-bezier(.2,.8,.3,1)}
 .graph-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:12px 12px 12px 16px;border-bottom:1px solid var(--bdr);flex-shrink:0}
 .graph-count{font-size:var(--fs-xs);font-weight:600;color:var(--muted);letter-spacing:.02em}
 .graph-close{margin-left:auto;flex-shrink:0;width:28px;height:28px;font-size:var(--fs-lg)}
@@ -1783,9 +1783,9 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
    taste call, and renderGraph hardcodes the same 1.2 for weighted folder edges. */
 .graph-edge{stroke:var(--bdr-ui);stroke-width:1.2}
 .graph-edge.graph-edge-broken{stroke:color-mix(in srgb,var(--bad) 65%,transparent);stroke-dasharray:3 3}
-.graph-edge.graph-edge-unlinked{stroke:var(--info);stroke-dasharray:2 3;opacity:.65}
+.graph-edge.graph-edge-unlinked{stroke:var(--info);stroke-dasharray:2 3;opacity:.75}
 .graph-node{cursor:pointer}
-.graph-node circle{fill:color-mix(in srgb,var(--acc) 22%,var(--bg));stroke:var(--acc);stroke-width:1.4;transition:fill .1s}
+.graph-node circle{fill:color-mix(in srgb,var(--acc) 22%,var(--bg));stroke:var(--acc);stroke-width:1.4;transition:fill var(--dur-fast)}
 .graph-node:hover circle,.graph-node:focus circle{fill:color-mix(in srgb,var(--acc) 35%,var(--bg))}
 .graph-node:focus{outline:none}
 .graph-node:focus circle{stroke-width:2.4}
@@ -1797,7 +1797,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
    defect as well as the one the new chip would have added. Same recipe the toolbar uses: the chips
    scroll under a fade cue instead of overflowing. `display:flex` comes from .scroll-strip, and
    omitting it there is what once rendered the quick bar 213px tall, so it is NOT repeated here. */
-.graph-scope{gap:3px}
+.graph-scope{gap:4px}
 .graph-head>.graph-title,.graph-head>.graph-count{flex-shrink:0}
 @media(max-width:560px){.graph-head::before{content:'';order:1;flex-basis:100%}.graph-head>:is(.graph-scope,.graph-unlinked-toggle,.graph-count){order:2}}/* title and close on one line, the rest under them */
 .graph-node.graph-node-current circle{stroke-width:2.6;fill:color-mix(in srgb,var(--acc) 35%,var(--bg))}
@@ -1812,21 +1812,21 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 @media(hover:none){.graph-node circle.graph-hit{pointer-events:all}}
 .graph-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;gap:8px;color:var(--muted);text-align:center;padding:24px}
 .graph-empty-title{font-size:var(--fs-lg);font-weight:600;color:var(--fg)}
-.graph-empty-hint{font-size:12.5px;line-height:1.55;max-width:380px}
+.graph-empty-hint{font-size:var(--fs-md);line-height:1.55;max-width:380px}
 
 /* timeline overlay (#516): same overlay envelope as the graph, but a scrollable
    chronological list body (grouped by month) instead of an SVG canvas */
 #timeline-back{position:fixed;inset:0;z-index:790;background:var(--scrim);display:none;align-items:center;justify-content:center}
-#timeline-back.on{display:flex;animation:io-fade .14s ease}
-#timeline-panel{position:relative;width:calc(100vw - 48px);height:calc(100dvh - 48px);max-width:820px;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);box-shadow:var(--sh-2);display:flex;flex-direction:column;overflow:hidden;animation:menu-pop .16s cubic-bezier(.2,.8,.3,1)}
+#timeline-back.on{display:flex;animation:io-fade var(--dur-fast) ease}
+#timeline-panel{position:relative;width:calc(100vw - 48px);height:calc(100dvh - 48px);max-width:820px;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);box-shadow:var(--sh-2);display:flex;flex-direction:column;overflow:hidden;animation:menu-pop var(--dur-move) cubic-bezier(.2,.8,.3,1)}
 .tl-body{flex:1;overflow-y:auto;padding:4px 0 16px;scrollbar-width:thin;scrollbar-color:var(--bdr) transparent}
 /* a month group: a sticky header, then its dated points down a spine */
 .tl-group{padding:0}
-.tl-month{position:sticky;top:0;background:var(--hbg);z-index:1;font-size:var(--fs-xs);font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:10px 18px 6px;border-bottom:1px solid var(--bdr)}
-.tl-item{display:grid;grid-template-columns:96px 1fr auto;gap:12px;align-items:baseline;padding:6px 18px;border:none;background:none;width:100%;text-align:left;font:inherit;color:var(--fg);cursor:pointer;position:relative;transition:background .09s}
+.tl-month{position:sticky;top:0;background:var(--hbg);z-index:1;font-size:var(--fs-xs);font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:10px 16px 6px;border-bottom:1px solid var(--bdr)}
+.tl-item{display:grid;grid-template-columns:96px 1fr auto;gap:12px;align-items:baseline;padding:6px 16px;border:none;background:none;width:100%;text-align:left;font:inherit;color:var(--fg);cursor:pointer;position:relative;transition:background var(--dur-fast)}
 .tl-item:hover{background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .tl-item:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
-.tl-date{font-size:11.5px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.tl-date{font-size:var(--fs-sm);color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
 .tl-title{font-size:var(--fs-md);line-height:1.45;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tl-item.tl-done .tl-title{color:var(--muted);text-decoration:line-through}
 /* an urgency dot before the date, using the agenda's date-chip tint recipe */
@@ -1834,8 +1834,8 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .tl-item.tl-today .tl-date{color:var(--ok)}
 .tl-start .tl-date::before{content:'▸ '}
 /* #647: the source toggles bar + the per-row source tag (journal/lore are neutral history rows). */
-.tl-toggles{display:flex;gap:6px;padding:8px 18px;border-bottom:1px solid var(--bdr);flex-shrink:0}
-.tl-toggle{font-size:11.5px;padding:3px 10px;border-radius:var(--r-sm);border:1px solid var(--bdr);background:var(--bg);color:var(--muted);cursor:pointer;transition:background .1s,border-color .1s,color .1s}
+.tl-toggles{display:flex;gap:6px;padding:8px 16px;border-bottom:1px solid var(--bdr);flex-shrink:0}
+.tl-toggle{font-size:var(--fs-sm);padding:4px 10px;border-radius:var(--r-sm);border:1px solid var(--bdr);background:var(--bg);color:var(--muted);cursor:pointer;transition:background var(--dur-fast),border-color var(--dur-fast),color var(--dur-fast)}
 .tl-toggle:hover{border-color:var(--acc)}
 .tl-toggle.on{background:color-mix(in srgb,var(--acc) 16%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent);color:var(--acc)}
 .tl-toggle:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
@@ -1843,9 +1843,9 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 
 /* inline-insert dialog (links / images) */
 #io-back{position:fixed;inset:0;z-index:800;background:var(--scrim);display:none;align-items:flex-start;justify-content:center}
-#io-back.on{display:flex;animation:io-fade .14s ease}
+#io-back.on{display:flex;animation:io-fade var(--dur-fast) ease}
 @keyframes io-fade{from{opacity:0}to{opacity:1}}
-#io-card{--io-top:max(24px,10vh);margin-top:var(--io-top);width:440px;max-width:calc(100vw - 32px);max-height:calc(100dvh - 2*var(--io-top));overflow-y:auto;scroll-padding:96px 0 80px;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);box-shadow:var(--sh-2);padding:0 20px;animation:menu-pop .16s cubic-bezier(.2,.8,.3,1);scrollbar-width:thin;scrollbar-color:var(--bdr) transparent}
+#io-card{--io-top:max(24px,10vh);margin-top:var(--io-top);width:440px;max-width:calc(100vw - 32px);max-height:calc(100dvh - 2*var(--io-top));overflow-y:auto;scroll-padding:96px 0 80px;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);box-shadow:var(--sh-2);padding:0 20px;animation:menu-pop var(--dur-move) cubic-bezier(.2,.8,.3,1);scrollbar-width:thin;scrollbar-color:var(--bdr) transparent}
 /* #603: the file menu reuses the #io-back scrim while rendering in its own #file-menu element, so the
    shared dialog card sits empty behind it. An empty card must never render (no content, no chrome). */
 #io-card:empty{display:none}
@@ -1867,7 +1867,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .io-field input,.io-field select{width:100%;min-height:36px;font-family:var(--font);font-size:var(--fs-md);color:var(--fg);background:var(--bg);border:1px solid var(--bdr-ui);border-radius:var(--r-md);padding:8px 12px;outline:none;transition:border-color var(--dur-fast),box-shadow var(--dur-fast)}
 .io-field input::placeholder{color:var(--muted)}/* UXP-107: no opacity; filled text is --fg, so --muted already reads lighter than typed input */
 .io-field input:focus,.io-field select:focus{border-color:var(--acc);box-shadow:0 0 0 2px var(--ring)}
-.io-disclose>summary{cursor:pointer;font-size:12.5px;font-weight:500;color:var(--fg);padding:4px 0;margin-bottom:6px}
+.io-disclose>summary{cursor:pointer;font-size:var(--fs-md);font-weight:500;color:var(--fg);padding:4px 0;margin-bottom:6px}
 .io-disclose>summary:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:var(--r-sm)}
 /* #1523: WRAP. Without it the row is a nowrap flex line justified to flex-end, so a footer
    wider than the card overflows to the LEFT, off the card and off the screen. Nothing can
@@ -1901,15 +1901,15 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 /* checkbox field (io-check): box then a normal-case inline label (not the uppercase eyebrow). */
 .io-field.io-check{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .io-field.io-check input[type=checkbox]{width:16px;height:16px;min-height:0;flex-shrink:0;accent-color:var(--acc);cursor:pointer;margin:0}
-.io-field.io-check label{display:inline;margin:0;font-size:12.5px;font-weight:500;color:var(--fg);text-transform:none;letter-spacing:normal;cursor:pointer}
+.io-field.io-check label{display:inline;margin:0;font-size:var(--fs-md);font-weight:500;color:var(--fg);text-transform:none;letter-spacing:normal;cursor:pointer}
 .io-field.io-check .io-hint{flex-basis:100%;margin-top:0}
 /* table-view slice 3: a checkbox GROUP (fieldset), the eyebrow as its legend, boxes that wrap on a phone. */
 .io-field.io-checks{border:0;padding:0;min-width:0}
-.io-field.io-checks legend{padding:0;font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin-bottom:5px}/* the UXP-154 eyebrow */
-.io-checks-opts{display:flex;flex-wrap:wrap;gap:6px 14px}
+.io-field.io-checks legend{padding:0;font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin-bottom:4px}/* the UXP-154 eyebrow */
+.io-checks-opts{display:flex;flex-wrap:wrap;gap:6px 16px}
 .io-checks-opt{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%}
 .io-checks-opt input[type=checkbox]{width:16px;height:16px;min-height:0;flex-shrink:0;accent-color:var(--acc);cursor:pointer;margin:0}
-.io-field .io-checks-opt label{display:inline;margin:0;font-size:12.5px;font-weight:500;color:var(--fg);text-transform:none;letter-spacing:normal;cursor:pointer;overflow-wrap:anywhere}
+.io-field .io-checks-opt label{display:inline;margin:0;font-size:var(--fs-md);font-weight:500;color:var(--fg);text-transform:none;letter-spacing:normal;cursor:pointer;overflow-wrap:anywhere}
 .props-list{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
 .props-list-row{display:flex;align-items:center;gap:6px}
 .props-list-sep{color:var(--muted);font-size:var(--fs-md);flex-shrink:0}
@@ -1924,10 +1924,10 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .pack-toggle:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .tpl-name.pack-off{color:var(--muted);text-decoration:line-through}/* a disabled pack reads dimmed + struck */
 /* #518: the pack-editor Templates list (captured subtrees this pack ships) */
-.pack-tpl-list{display:flex;flex-direction:column;gap:5px;margin-top:2px}
-.pack-tpl-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--fg);background:var(--bg);border:1px solid var(--bdr);border-radius:var(--r-sm);padding:5px 9px}
+.pack-tpl-list{display:flex;flex-direction:column;gap:4px;margin-top:2px}
+.pack-tpl-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:var(--fs-md);color:var(--fg);background:var(--bg);border:1px solid var(--bdr);border-radius:var(--r-sm);padding:4px 8px}
 .pack-tpl-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pack-tpl-rm{flex:0 0 auto;font-size:11.5px;color:var(--muted);background:transparent;border:1px solid var(--bdr);border-radius:var(--r-xs);padding:2px 8px;cursor:pointer}
+.pack-tpl-rm{flex:0 0 auto;font-size:var(--fs-sm);color:var(--muted);background:transparent;border:1px solid var(--bdr);border-radius:var(--r-xs);padding:2px 8px;cursor:pointer}
 .pack-tpl-rm:hover,.pack-tpl-rm:focus-visible{color:var(--bad);border-color:var(--bad);outline:2px solid transparent}/* #1819: transparent, not none: forced colors paints it */
 .pack-tpl-empty{font-size:var(--fs-sm);color:var(--muted);line-height:1.5}
 .tpl-pick{flex:1;display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-family:var(--font);font-size:var(--fs-md);color:var(--fg);background:var(--bg);border:1px solid var(--bdr);border-radius:var(--r-md);padding:8px 12px;cursor:pointer;text-align:left;transition:border-color var(--dur-fast),background var(--dur-fast)}
@@ -1937,14 +1937,14 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
    the menu gallery and the pack editor's own .tpl-list stay one-column and unchanged. */
 #io-card.welcome{width:640px;max-width:calc(100vw - 32px)}
 #io-card.welcome .tpl-list{display:block;max-height:none;overflow:visible;margin-bottom:4px}/* no inner scroll: the card's own 82vh is the single scroll */
-#io-card.welcome .tpl-group-head{font-size:var(--fs-label);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:14px 0 7px}
+#io-card.welcome .tpl-group-head{font-size:var(--fs-label);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:16px 0 8px}
 #io-card.welcome .tpl-group-head:first-child{margin-top:2px}
 #io-card.welcome .tpl-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 /* Collapse to one column at the app's own narrow-sheet breakpoint (560px), where #io-card already
    goes full width; !important lets that shared full-width rule win over this class's 640px. */
 @media(max-width:560px){#io-card.welcome{width:calc(100vw - 16px) !important}#io-card.welcome .tpl-grid{grid-template-columns:1fr}}
 .tpl-count{flex-shrink:0;font-size:var(--fs-xs);color:var(--muted);font-family:var(--mono)}
-.tpl-pack-badge{font-size:var(--fs-label);font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent);border-radius:var(--r-xs);padding:1px 5px;vertical-align:middle}/* #583: marks a template that came from a data pack */
+.tpl-pack-badge{font-size:var(--fs-label);font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent);border-radius:var(--r-xs);padding:1px 4px;vertical-align:middle}/* #583: marks a template that came from a data pack */
 /* refile quick-switcher dialog: search input + filtered, keyboard-navigable list */
 .rf-search{width:100%;min-height:36px;font-family:var(--font);font-size:var(--fs-md);color:var(--fg);background:var(--bg);border:1px solid var(--bdr-ui);border-radius:var(--r-md);padding:8px 12px;outline:none;margin-bottom:8px;transition:border-color var(--dur-fast),box-shadow var(--dur-fast)}
 .rf-search:focus{border-color:var(--acc);box-shadow:0 0 0 2px var(--ring)}
@@ -1952,7 +1952,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 /* point-tree navigator rows (refile / inbox pickers, reusable) */
 .tp-row{display:flex;align-items:center;gap:4px;min-height:32px;padding:4px 10px;border-radius:var(--r-md);cursor:pointer;border:1px solid transparent;min-width:0}
 .tp-row.hi{background:color-mix(in srgb,var(--acc) 10%,transparent)}
-.tp-twist{flex:0 0 auto;width:14px;height:14px;display:inline-flex;align-items:center;justify-content:center;font-size:9px;color:var(--muted);transition:transform var(--dur-fast);user-select:none}
+.tp-twist{flex:0 0 auto;width:14px;height:14px;display:inline-flex;align-items:center;justify-content:center;font-size:var(--fs-label);color:var(--muted);transition:transform var(--dur-fast);user-select:none}
 .tp-twist.open{transform:rotate(90deg)}
 .tp-twist:empty{visibility:hidden}
 .tp-title{font-size:var(--fs-md);color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 auto;min-width:0}
@@ -1973,7 +1973,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .cap-cursor-date{font:inherit;font-size:var(--fs-xs);font-weight:600;line-height:1.4;color:var(--fg);background:none;border:none;padding:2px 6px;cursor:pointer;white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis}
 .cap-cursor-date:hover{color:var(--acc)}
 .cap-cursor-date:focus-visible{outline:2px solid var(--acc);outline-offset:1px;border-radius:var(--r-xs)}
-.cap-row{display:flex;align-items:center;gap:5px;min-width:0}
+.cap-row{display:flex;align-items:center;gap:4px;min-width:0}
 /* destination selector: [▾ N · name] — click to open the in-strip manager */
 /* the destination is a two-part control (#421 remap): the NAME opens the manager (the safe,
    frequent action on the big zone) + a trailing ↗ jump segment that zooms to the inbox point.
@@ -1982,19 +1982,19 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .cap-dest-btn:hover{border-color:var(--muted)}
 .cap-dest-btn.open{border-color:color-mix(in srgb,var(--acc) 35%,transparent);background:color-mix(in srgb,var(--acc) 16%,transparent)}
 .cap-dest-btn.open .cap-dest-name-btn{color:var(--acc)}/* #421: the name is the manager toggle now, so it carries the open accent */
-.cap-dest-name-btn{display:inline-flex;align-items:center;gap:5px;font:inherit;color:inherit;background:none;border:none;padding:2px 4px 2px 8px;cursor:pointer;white-space:nowrap;overflow:hidden;min-width:0;flex-shrink:1}/* flex-shrink:1 overrides the global button{flex-shrink:0} so a long inbox name truncates instead of pushing the ↗ out (same root cause as .cap-chip-pick) */
+.cap-dest-name-btn{display:inline-flex;align-items:center;gap:4px;font:inherit;color:inherit;background:none;border:none;padding:2px 4px 2px 8px;cursor:pointer;white-space:nowrap;overflow:hidden;min-width:0;flex-shrink:1}/* flex-shrink:1 overrides the global button{flex-shrink:0} so a long inbox name truncates instead of pushing the ↗ out (same root cause as .cap-chip-pick) */
 .cap-dest-name-btn:hover{color:var(--fg);background:color-mix(in srgb,var(--fg) 6%,transparent)}
-.cap-dest-jump{flex-shrink:0;display:inline-flex;align-items:center;font-size:var(--fs-xs);color:var(--muted);background:none;border:none;border-left:1px solid var(--bdr-ui);padding:0 7px;cursor:pointer}  /* #421: the ↗ jump segment (navigation moved OFF the big name zone); left-divider + shrink-proof like .cap-chip-rm */
+.cap-dest-jump{flex-shrink:0;display:inline-flex;align-items:center;font-size:var(--fs-xs);color:var(--muted);background:none;border:none;border-left:1px solid var(--bdr-ui);padding:0 8px;cursor:pointer}  /* #421: the ↗ jump segment (navigation moved OFF the big name zone); left-divider + shrink-proof like .cap-chip-rm */
 .cap-dest-jump:hover{color:var(--fg);background:color-mix(in srgb,var(--fg) 6%,transparent)}
 .cap-dest-name{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cap-slot-n{display:inline-flex;align-items:center;justify-content:center;min-width:14px;height:14px;border-radius:var(--r-xs);background:color-mix(in srgb,var(--muted) 22%,transparent);color:var(--fg);font-family:var(--mono);font-size:var(--fs-label);font-weight:700;flex-shrink:0} /* 14px fits inside the 11px/1.4 chip content box, so badge chips and the Add chip share one height */
 /* the input grows with content; single-row default */
-.cap-input{flex:1 1 auto;min-width:0;resize:none;font-family:var(--font);font-size:var(--fs-sm);line-height:18px;color:var(--fg);background:var(--bg);border:1px solid var(--bdr-ui);border-radius:var(--r-sm);padding:1px 9px;outline:none;min-height:22px;max-height:120px;transition:border-color var(--dur-fast),box-shadow var(--dur-fast);overflow-y:auto} /* one 22px strip-row height, same as the chips; grows only with content */
+.cap-input{flex:1 1 auto;min-width:0;resize:none;font-family:var(--font);font-size:var(--fs-sm);line-height:18px;color:var(--fg);background:var(--bg);border:1px solid var(--bdr-ui);border-radius:var(--r-sm);padding:1px 8px;outline:none;min-height:22px;max-height:120px;transition:border-color var(--dur-fast),box-shadow var(--dur-fast);overflow-y:auto} /* one 22px strip-row height, same as the chips; grows only with content */
 .cap-input:focus{border-color:var(--acc);box-shadow:0 0 0 2px var(--ring)}
-.cap-due-chip{flex:0 0 auto;height:22px;display:inline-flex;align-items:center;gap:3px;font:inherit;font-size:var(--fs-xs);font-weight:600;line-height:1.4;color:var(--acc);background:transparent;border:1px solid var(--acc);border-radius:var(--r-sm);padding:1px 6px 1px 8px;cursor:pointer;white-space:nowrap} /* pending agenda-"+" due date (#463) */
+.cap-due-chip{flex:0 0 auto;height:22px;display:inline-flex;align-items:center;gap:4px;font:inherit;font-size:var(--fs-xs);font-weight:600;line-height:1.4;color:var(--acc);background:transparent;border:1px solid var(--acc);border-radius:var(--r-sm);padding:1px 6px 1px 8px;cursor:pointer;white-space:nowrap} /* pending agenda-"+" due date (#463) */
 .cap-due-chip:hover{background:var(--ring)}
 .cap-due-chip:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
-.cap-due-x{font-weight:400;opacity:.7}
+.cap-due-x{font-weight:400;opacity:.75}
 .cap-go{flex:0 0 auto;height:22px;font:inherit;font-size:var(--fs-xs);font-weight:600;line-height:1.4;color:var(--acc-fg);background:var(--acc);border:1px solid var(--acc);border-radius:var(--r-sm);padding:2px 12px;min-width:72px;text-align:center;cursor:pointer} /* shared min-width: stacked strips (capture, journal) keep their commit column aligned */
 /* solid-accent primary states mirror .io-btn.primary: one hover value app-wide, and disabled resets the filter (source order after :hover) so a dead control never hover-reacts.
    Both rules re-pin background: the generic button:hover{background:var(--bdr)} wash (0,1,1) outranks the single-class .cap-go (0,1,0) and was painting --acc-fg text on a --bdr fill. */
@@ -2002,7 +2002,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .cap-go:disabled{background:transparent;border-color:var(--bdr);color:var(--muted);cursor:not-allowed;filter:none}
 .cap-go:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 /* row 2 — in-strip destination manager: chips (pick + remove) and Add */
-.cap-mgr{display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:6px 0 1px;/* chips centered in the band BELOW the hairline: 6px under it, 1px + the strip 5px bottom padding beneath */border-top:1px solid var(--bdr)} /* solid hairline: the .ag-pane secondary-bar language; dashed is the broken-pill voice */
+.cap-mgr{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:6px 0 1px;/* chips centered in the band BELOW the hairline: 6px under it, 1px + the strip 5px bottom padding beneath */border-top:1px solid var(--bdr)} /* solid hairline: the .ag-pane secondary-bar language; dashed is the broken-pill voice */
 .cap-chip{display:inline-flex;align-items:stretch;max-width:230px;min-width:0;height:22px;font-size:var(--fs-xs);border:1px solid var(--bdr-ui);border-radius:var(--r-sm);overflow:hidden;background:transparent}/* font-size:11px = the docked-strip chip scale (matches .ag-toggle); without it the chip + badge inherit the 17px body size (design-language §4) *//* min-width:0: a flex item defaults to min-width:auto (won't shrink below content), so without this a long label overflows max-width and pushes the ✕ out of view */
 /* the .ag-toggle hover recipe split across the compound chip: border on the box, ink on the segment; .cur below wins, so the active chip doesn't hover-react (same as .ag-toggle.on) */
 .cap-chip:hover{border-color:var(--muted)}
@@ -2036,7 +2036,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .cal-open>.cal,.cal-open .cal{display:block}
 .cal-head{display:flex;align-items:center;gap:4px;margin-bottom:6px}
 .cal-title{flex:1;text-align:center;font-size:var(--fs-md);font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums}
-.cal-nav{flex:0 0 auto;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;background:transparent;color:var(--muted);cursor:pointer;border-radius:var(--r-sm);font-size:15px;line-height:1;user-select:none}
+.cal-nav{flex:0 0 auto;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;background:transparent;color:var(--muted);cursor:pointer;border-radius:var(--r-sm);font-size:var(--fs-xl);line-height:1;user-select:none}
 .cal-nav:hover{color:var(--fg);background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .cal-nav:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .cal-dow{display:grid;grid-template-columns:repeat(var(--cal-cols,7),1fr);gap:2px;margin-bottom:2px}/* #527: --cal-cols set only under a custom calendar; absent = the identical 7 */
@@ -2044,7 +2044,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .cal-grid{display:grid;grid-template-columns:repeat(var(--cal-cols,7),1fr);gap:2px}
 .cal.cal-wide{overflow-x:auto}.cal.cal-wide .cal-dow,.cal.cal-wide .cal-grid{min-width:calc(var(--cal-cols,7)*24px)}/* #527: inside the width-capped io-card a wide fiction week shrinks to the 24px tap floor FIRST, then scrolls (10 cols ≈ 280px still fits without scrolling) */
 .cal-week{display:contents}
-.cal-day{min-width:0;height:30px;display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;border-radius:var(--r-sm);font-size:12.5px;color:var(--fg);cursor:pointer;font-variant-numeric:tabular-nums;user-select:none}
+.cal-day{min-width:0;height:30px;display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;border-radius:var(--r-sm);font-size:var(--fs-md);color:var(--fg);cursor:pointer;font-variant-numeric:tabular-nums;user-select:none}
 .cal-day.oom{color:var(--muted)}
 .cal-day:hover{background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .cal-day.today{box-shadow:inset 0 0 0 1px var(--bdr-ui)}
@@ -2053,12 +2053,12 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 @media(hover:none){.cal-day{height:38px;font-size:var(--fs-lg)}.cal-nav{width:32px;height:32px}}
 .zoom-props-row{display:flex;align-items:flex-start;margin-bottom:12px;padding-top:2px}
 .zoom-props-row>.note-mark{width:auto;margin:4px 7px 0 0;flex-shrink:0}
-.io-seg{display:flex;gap:5px;margin-bottom:2px}
-.io-seg-btn{font-size:12.5px;line-height:1;padding:6px 12px;border-radius:var(--r-sm);border:1px solid var(--bdr);background:var(--bg);color:var(--fg);cursor:pointer;transition:background var(--dur-fast),border-color var(--dur-fast),color var(--dur-fast)}
+.io-seg{display:flex;gap:4px;margin-bottom:2px}
+.io-seg-btn{font-size:var(--fs-md);line-height:1;padding:6px 12px;border-radius:var(--r-sm);border:1px solid var(--bdr);background:var(--bg);color:var(--fg);cursor:pointer;transition:background var(--dur-fast),border-color var(--dur-fast),color var(--dur-fast)}
 .io-seg-btn:hover{border-color:var(--acc)}
 .io-seg-btn.on{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
-.io-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
-.io-chip{font-family:var(--mono);font-size:11.5px;line-height:1;padding:4px 9px;border-radius:var(--r-sm);border:1px solid var(--bdr);background:var(--bg);color:var(--fg);cursor:pointer;transition:background var(--dur-fast),border-color var(--dur-fast),color var(--dur-fast)}
+.io-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+.io-chip{font-family:var(--mono);font-size:var(--fs-sm);line-height:1;padding:4px 8px;border-radius:var(--r-sm);border:1px solid var(--bdr);background:var(--bg);color:var(--fg);cursor:pointer;transition:background var(--dur-fast),border-color var(--dur-fast),color var(--dur-fast)}
 .io-chip:hover{background:color-mix(in srgb,var(--acc) 10%,var(--cbg));border-color:var(--acc)}/* UXP-136: the tint hover recipe (DL §4); solid accent fill is reserved for the primary commit button */
 /* #464 appearance dialog: color swatches + icon buttons */
 .appr-swatch{width:24px;height:24px;padding:0;border-radius:var(--r-sm);border:1px solid var(--bdr);cursor:pointer;background:var(--sw-blue)}
@@ -2074,7 +2074,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .io-preview{margin-top:8px;font-size:var(--fs-lg);line-height:1.5}
 :empty.io-preview{display:none}
 .io-preview-bad{font-size:var(--fs-sm);color:var(--del)}
-.io-preview-note{font-size:var(--fs-xs);color:var(--muted);margin-top:5px;line-height:1.4}
+.io-preview-note{font-size:var(--fs-xs);color:var(--muted);margin-top:4px;line-height:1.4}
 
 /* shortcuts / syntax reference */
 /* Shortcut rows — used inside the guide's Shortcuts pages (.guide-sc): a two-column
@@ -2096,7 +2096,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 /* Tier indicator — compact text chip showing current verbosity. Accent whisper
    tint so it registers as a colored object, not another piece of muted text.
    Click to cycle through Guided/Standard/Lean. */
-.fm-tier-ind{font-size:var(--fs-xs);font-weight:600;color:var(--acc);cursor:pointer;flex-shrink:0;user-select:none;padding:3px 8px;border-radius:999px;background:color-mix(in srgb,var(--acc) 10%,transparent);border:1px solid color-mix(in srgb,var(--acc) 22%,transparent);transition:background var(--dur-fast),border-color var(--dur-fast);line-height:1.4}
+.fm-tier-ind{font-size:var(--fs-xs);font-weight:600;color:var(--acc);cursor:pointer;flex-shrink:0;user-select:none;padding:4px 8px;border-radius:999px;background:color-mix(in srgb,var(--acc) 10%,transparent);border:1px solid color-mix(in srgb,var(--acc) 22%,transparent);transition:background var(--dur-fast),border-color var(--dur-fast);line-height:1.4}
 .fm-tier-ind:hover{background:color-mix(in srgb,var(--acc) 16%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
 .fm-tier-ind:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:var(--r-xs)}
 .guide-search{flex:1;height:32px;border:1px solid var(--bdr-ui);border-radius:var(--r-md);padding:0 12px;font-family:inherit;font-size:var(--fs-md);background:var(--bg);color:var(--fg);min-width:0}
@@ -2107,12 +2107,12 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .guide-nav{width:194px;flex-shrink:0;overflow-y:auto;border-right:1px solid var(--bdr);padding:6px}
 .guide-nav-group{font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:12px 10px 4px;user-select:none}/* UXP-154: eyebrow recipe */
 .guide-nav-group:first-child{padding-top:6px}
-.guide-nav-btn{display:block;width:100%;min-height:28px;text-align:left;white-space:normal;padding:4px 10px;font-size:var(--fs-sm);line-height:1.35;color:var(--fg);border:none;border-radius:var(--r-md);scroll-margin:8px;background:none;cursor:pointer;transition:background .09s}/* #1827: min-height lifts the 22.9px row to the 24px floor (the File menu rail reuses it) */
+.guide-nav-btn{display:block;width:100%;min-height:28px;text-align:left;white-space:normal;padding:4px 10px;font-size:var(--fs-sm);line-height:1.35;color:var(--fg);border:none;border-radius:var(--r-md);scroll-margin:8px;background:none;cursor:pointer;transition:background var(--dur-fast)}/* #1827: min-height lifts the 22.9px row to the 24px floor (the File menu rail reuses it) */
 .guide-nav-btn:hover{background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .guide-nav-btn.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc);font-weight:600}
 .guide-nav-btn:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
 .guide-pane{flex:1;overflow-y:auto;--pane-x:24px;--pane-b:24px;padding:16px var(--pane-x) var(--pane-b);min-width:0;outline:none}
-.guide-entry{margin-bottom:24px;padding-bottom:20px;border-bottom:1px solid var(--bdr)}
+.guide-entry{margin-bottom:24px;padding-bottom:24px;border-bottom:1px solid var(--bdr)}
 .guide-entry:last-child{border-bottom:none;margin-bottom:0}
 .guide-cat-badge{font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin-bottom:4px}
 .guide-entry-title{font-size:var(--fs-xl);font-weight:600;line-height:1.3;margin-bottom:8px}
@@ -2120,17 +2120,17 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 /* #599: inline `code` in a body (backtick pairs) — the examples-cell recipe a step quieter
    (no border), so a syntax token stands out from prose without competing with the pill chips
    two rows below in the examples table. */
-.guide-entry-body code{background:color-mix(in srgb,var(--acc) 10%,transparent);border-radius:var(--r-xs);padding:0 4px;font-family:var(--mono);font-size:11.5px}
+.guide-entry-body code{background:color-mix(in srgb,var(--acc) 10%,transparent);border-radius:var(--r-xs);padding:0 4px;font-family:var(--mono);font-size:var(--fs-sm)}
 /* #665: `auto` let the widest chip set the term column for EVERY row, squeezing all descriptions
    into a sliver. Cap the term column at 40% so one wide chip can't starve the description column;
    the chip wraps within that cap (short chips still fit one line naturally). */
-.guide-ex{display:grid;grid-template-columns:minmax(0,40%) 1fr;gap:3px 10px;margin:0;font-size:var(--fs-sm)}
-.guide-ex dt code{background:color-mix(in srgb,var(--acc) 10%,transparent);border:1px solid color-mix(in srgb,var(--acc) 16%,transparent);border-radius:var(--r-xs);padding:1px 5px;font-family:var(--mono);font-size:11.5px;white-space:normal;overflow-wrap:anywhere}
+.guide-ex{display:grid;grid-template-columns:minmax(0,40%) 1fr;gap:4px 10px;margin:0;font-size:var(--fs-sm)}
+.guide-ex dt code{background:color-mix(in srgb,var(--acc) 10%,transparent);border:1px solid color-mix(in srgb,var(--acc) 16%,transparent);border-radius:var(--r-xs);padding:1px 4px;font-family:var(--mono);font-size:var(--fs-sm);white-space:normal;overflow-wrap:anywhere}
 .guide-ex dd{color:var(--muted);align-self:center;margin:0}
 /* #597: "See also" chips under an entry, linking to related entries */
-.guide-related{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:16px;padding-top:13px;border-top:1px solid var(--bdr)}
+.guide-related{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:16px;padding-top:12px;border-top:1px solid var(--bdr)}
 .guide-related-lbl{font-size:var(--fs-label);font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
-.guide-related-chip{font-size:11.5px;padding:3px 9px;border-radius:var(--r-sm);border:1px solid var(--bdr);background:var(--bg);color:var(--fg);cursor:pointer;transition:background .1s,border-color .1s}
+.guide-related-chip{font-size:var(--fs-sm);padding:4px 8px;border-radius:var(--r-sm);border:1px solid var(--bdr);background:var(--bg);color:var(--fg);cursor:pointer;transition:background var(--dur-fast),border-color var(--dur-fast)}
 .guide-related-chip:hover{background:color-mix(in srgb,var(--acc) 10%,transparent);border-color:var(--acc)}
 .guide-related-chip:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 /* Builder window — Guided-only unified command browser that absorbed the inline
@@ -2143,7 +2143,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .builder-nav{width:260px;flex-shrink:0;overflow-y:auto;border-right:1px solid var(--bdr);padding:6px}
 .builder-section-hdr{font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:12px 10px 4px;user-select:none}
 .builder-section-hdr:first-child{padding-top:6px}
-.builder-item{display:flex;align-items:center;gap:8px;width:100%;text-align:left;min-height:32px;padding:6px 10px;font-size:var(--fs-md);font-weight:500;line-height:1.3;color:var(--fg);border:none;border-radius:var(--r-md);background:none;cursor:pointer;transition:background .09s}
+.builder-item{display:flex;align-items:center;gap:8px;width:100%;text-align:left;min-height:32px;padding:6px 10px;font-size:var(--fs-md);font-weight:500;line-height:1.3;color:var(--fg);border:none;border-radius:var(--r-md);background:none;cursor:pointer;transition:background var(--dur-fast)}
 /* UXP-250: the row now teaches (label + description + typed form), so it stacks like the slash
    menu's own row instead of being a bare label. The typed form sits right-aligned in the app's
    mono face, the same way a keyboard hint reads elsewhere. */
@@ -2177,11 +2177,11 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .builder-item.active .cmd-icon{color:var(--acc)}
 .builder-item:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
 .builder-no-results{font-size:var(--fs-sm);color:var(--muted);padding:16px;text-align:center}
-.builder-pane .guide-entry{margin-bottom:16px;padding-bottom:14px}
+.builder-pane .guide-entry{margin-bottom:16px;padding-bottom:16px}
 .builder-pane .guide-entry-title{font-size:var(--fs-lg)}
 /* live sample preview strip (generators): a tinted band above the guide entry; the result is a
    click/keyboard re-samplable chip, styled from theme tokens (no hardcoded colors). */
-.builder-preview{display:flex;align-items:center;gap:8px;margin-bottom:14px;padding:8px 10px;border:1px solid var(--bdr);border-radius:var(--r-md);background:color-mix(in srgb,var(--acc) 10%,transparent)}
+.builder-preview{display:flex;align-items:center;gap:8px;margin-bottom:16px;padding:8px 10px;border:1px solid var(--bdr);border-radius:var(--r-md);background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .builder-preview-lbl{font-size:var(--fs-label);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);flex-shrink:0}
 .builder-preview-result{font-family:var(--mono);font-size:var(--fs-sm);color:var(--fg);cursor:pointer;border-radius:var(--r-sm);padding:1px 4px;overflow:hidden;text-overflow:ellipsis}
 .builder-preview-result:hover{background:color-mix(in srgb,var(--acc) 10%,transparent)}
@@ -2193,29 +2193,29 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .builder-insert-btn{flex-shrink:0;height:32px;padding:0 12px;font-size:var(--fs-sm);font-weight:600;color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent);border:1px solid color-mix(in srgb,var(--acc) 22%,transparent);border-radius:var(--r-md);cursor:pointer;transition:background var(--dur-fast),border-color var(--dur-fast)}
 .builder-insert-btn:hover{background:color-mix(in srgb,var(--acc) 16%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
 .builder-insert-btn:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.builder-insert-btn:disabled{opacity:.45;cursor:default}
+.builder-insert-btn:disabled{opacity:.4;cursor:default}
 .builder-insert-btn:disabled:hover{background:color-mix(in srgb,var(--acc) 10%,transparent);border-color:color-mix(in srgb,var(--acc) 22%,transparent)}
 /* ghost suggestion in search bar: shows the top matching command suffix in muted ink */
 .builder-search-wrap{position:relative;flex:1;min-width:0}
 .builder-search-wrap .guide-search{width:100%;box-sizing:border-box}
 .builder-search-ghost{position:absolute;left:0;top:0;padding:0 13px;font-size:var(--fs-md);color:color-mix(in srgb,var(--muted) 50%,transparent);white-space:nowrap;overflow:hidden;pointer-events:none;font-family:var(--font);line-height:32px}
 /* builder embedded form */
-.builder-form{padding:16px 18px}
+.builder-form{padding:16px 16px}
 .builder-form-title{font-size:var(--fs-md);font-weight:600;margin-bottom:2px}
 .builder-form-desc{font-size:var(--fs-xs);color:var(--muted);line-height:1.4;margin-bottom:12px}
 .builder-field{margin-bottom:12px}
-.builder-field-label{display:block;font-size:var(--fs-xs);font-weight:600;color:var(--muted);margin-bottom:3px;letter-spacing:.02em}
+.builder-field-label{display:block;font-size:var(--fs-xs);font-weight:600;color:var(--muted);margin-bottom:4px;letter-spacing:.02em}
 .builder-field-req{color:var(--acc)}
 .builder-field-input{width:100%;min-height:36px;padding:8px 12px;font-family:var(--font);font-size:var(--fs-md);border:1px solid var(--bdr-ui);border-radius:var(--r-md);background:var(--bg);color:var(--fg);box-sizing:border-box}
 .builder-field-input:focus{outline:2px solid var(--acc);outline-offset:-1px}
 .builder-field-input::placeholder{color:var(--muted)}
 .builder-form-actions{display:flex;gap:8px;margin-top:16px}
-.builder-form-submit{padding:5px 16px;font-size:var(--fs-sm);font-weight:600;color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent);border:1px solid color-mix(in srgb,var(--acc) 22%,transparent);border-radius:var(--r-sm);cursor:pointer}
+.builder-form-submit{padding:4px 16px;font-size:var(--fs-sm);font-weight:600;color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent);border:1px solid color-mix(in srgb,var(--acc) 22%,transparent);border-radius:var(--r-sm);cursor:pointer}
 .builder-form-submit:hover{background:color-mix(in srgb,var(--acc) 16%,transparent)}
 .builder-form-submit:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.builder-form-cancel{padding:5px 14px;font-size:var(--fs-sm);color:var(--muted);background:var(--bg);border:1px solid var(--bdr);border-radius:var(--r-sm);cursor:pointer}
+.builder-form-cancel{padding:4px 16px;font-size:var(--fs-sm);color:var(--muted);background:var(--bg);border:1px solid var(--bdr);border-radius:var(--r-sm);cursor:pointer}
 .builder-form-cancel:hover{color:var(--fg);border-color:var(--acc)}
-.guide-no-results{color:var(--muted);font-size:12.5px;padding:16px 12px;text-align:center}
+.guide-no-results{color:var(--muted);font-size:var(--fs-sm);padding:16px 12px;text-align:center}
 /* Shortcuts page: five sections on one scrollable page, each under an eyebrow heading (the
    .guide-nav-group recipe) with the .sc-row grid beneath. .active is the section the clicked
    nav entry scrolled to: its heading alone takes the accent. */
@@ -2231,7 +2231,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
      column is cut mid-word). Stack each pair: term above, definition wrapping below. */
   .guide-ex{grid-template-columns:1fr;gap:2px}
   .guide-ex dt code{white-space:normal;overflow-wrap:anywhere}
-  .guide-ex dd{align-self:start;margin:0 0 7px}
+  .guide-ex dd{align-self:start;margin:0 0 8px}
   /* same stack for the Shortcuts pages' key/description rows (.sc-row is the same
      two-column shape and squeezes its description into a word-per-line sliver here) */
   .sc-row{grid-template-columns:1fr;gap:1px;padding:4px 0}
@@ -2246,14 +2246,14 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 /* Controls column: a single view switcher (Week/Month/Timeline, one at a time) above the
    Done/Running filters. Both are rows of the same .ag-toggle chip. */
 .ag-controls{flex:0 0 auto;display:flex;flex-wrap:wrap;gap:4px 12px}   /* views, filters, order: space says which is which */
-.ag-switcher,.ag-filters{display:flex;gap:3px;align-items:center}
+.ag-switcher,.ag-filters{display:flex;gap:4px;align-items:center}
 /* #1099: an unavailable scope chip reads as unavailable rather than off. Not `disabled`, because the
    chip stays activatable so it can EXPLAIN why (flashHint) instead of swallowing the press. */
 .ag-toggle.ag-off{border-style:dashed}
 /* the staleness line beside the scope chip: other documents answer as of their last save (§5.5) */
 .ag-scope-note{font-size:var(--fs-xs);color:var(--muted);align-self:center;margin-left:2px}
 /* a row from another document, marked so folder scope never looks like this document's list */
-.ag-doc-badge{font-size:var(--fs-label);font-weight:600;letter-spacing:.04em;color:var(--muted);border:1px solid var(--bdr);border-radius:var(--r-xs);padding:0 4px;margin-right:5px;white-space:nowrap}
+.ag-doc-badge{font-size:var(--fs-label);font-weight:600;letter-spacing:.04em;color:var(--muted);border:1px solid var(--bdr);border-radius:var(--r-xs);padding:0 4px;margin-right:4px;white-space:nowrap}
 .ag-list{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
 .ag-toggle{display:inline-flex;align-items:center;height:22px;box-sizing:border-box;font-size:var(--fs-xs);font-weight:600;color:var(--muted);background:transparent;border:1px solid var(--bdr-ui);border-radius:var(--r-sm);padding:0 8px;cursor:pointer;white-space:nowrap;line-height:1.4}/* #397: the canon chip pins the explicit 22px it defines */
 .ag-toggle:hover{color:var(--fg);border-color:var(--muted)}
@@ -2262,12 +2262,12 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
    so it reads as "narrowing to late items", distinct from the accent Done/Running use. */
 .ag-toggle.ag-focus.on{color:var(--bad);background:color-mix(in srgb,var(--bad) 14%,transparent);border-color:color-mix(in srgb,var(--bad) 38%,transparent)}
 .ag-toggle:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
-.ag-rows{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:3px;justify-content:center}
-.ag-row{display:flex;align-items:center;gap:5px;overflow-x:auto;scrollbar-width:none;min-height:22px}
+.ag-rows{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:4px;justify-content:center}
+.ag-row{display:flex;align-items:center;gap:4px;overflow-x:auto;scrollbar-width:none;min-height:22px}
 .ag-row::-webkit-scrollbar{display:none}
 .ag-rowlabel{font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;white-space:nowrap;flex-shrink:0;width:54px}
-.ag-chip{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:var(--r-sm);cursor:pointer;border:1px solid;flex-shrink:0;max-width:210px;white-space:nowrap}
-.ag-chip:hover{opacity:.82}
+.ag-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:var(--r-sm);cursor:pointer;border:1px solid;flex-shrink:0;max-width:210px;white-space:nowrap}
+.ag-chip:hover{opacity:.75}
 .ag-chip:focus-visible{outline:2px solid var(--acc);outline-offset:1px;opacity:1}
 .ag-chip.overdue{background:color-mix(in srgb,var(--bad) 10%,transparent);border-color:color-mix(in srgb,var(--bad) 35%,transparent)}
 .ag-chip.today{background:color-mix(in srgb,var(--ok) 10%,transparent);border-color:color-mix(in srgb,var(--ok) 35%,transparent)}
@@ -2283,7 +2283,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .ag-run{font-size:var(--fs-xs);font-weight:600;color:var(--muted);flex-shrink:0}
 .ag-chip-title{font-size:var(--fs-sm);color:var(--fg);overflow:hidden;text-overflow:ellipsis}
 .ag-mini{font-size:var(--fs-xs);color:var(--muted);white-space:normal;flex-shrink:1;min-width:0;font-style:normal}
-.ag-pane{min-width:0;display:flex;flex-direction:column;border-top:1px solid var(--bdr);margin-top:5px;padding-top:6px}
+.ag-pane{min-width:0;display:flex;flex-direction:column;border-top:1px solid var(--bdr);margin-top:4px;padding-top:6px}
 /* ── Timeline (Gantt) — fixed names column left, scrollable chart right ── */
 .agg-outer{display:flex;min-width:0;align-items:flex-start}
 .agg-names-col{flex:0 0 auto;width:clamp(90px,20%,180px);display:flex;flex-direction:column;padding-right:6px;overflow:hidden;max-height:min(46vh,300px);position:relative}
@@ -2293,7 +2293,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
    sits on it ALWAYS so resizability is discoverable at rest (P2), strengthening to
    accent on hover/drag. */
 .agg-names-resize{flex:0 0 auto;width:11px;align-self:stretch;min-height:40px;max-height:min(46vh,300px);position:relative;cursor:col-resize;touch-action:none;border-radius:var(--r-xs)}
-.agg-names-resize::before{content:'';position:absolute;inset:0;margin:auto;width:4px;height:46%;min-height:18px;background:radial-gradient(circle,var(--muted) 1.4px,transparent 1.4px) center/4px 6px repeat-y;opacity:.85}
+.agg-names-resize::before{content:'';position:absolute;inset:0;margin:auto;width:4px;height:46%;min-height:18px;background:radial-gradient(circle,var(--muted) 1.4px,transparent 1.4px) center/4px 6px repeat-y;opacity:.75}
 .agg-names-resize:hover::before,body.agg-resizing .agg-names-resize::before,.agg-names-resize:focus-visible::before{background-image:radial-gradient(circle,var(--acc) 1.4px,transparent 1.4px);opacity:1}
 .agg-names-resize:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 body.agg-resizing{cursor:col-resize;user-select:none}
@@ -2306,12 +2306,12 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 .agg-name-row:focus-visible{outline:2px solid var(--acc);outline-offset:-1px;border-radius:var(--r-xs)}/* UXP-187: --r-xs, matching the sibling inline-mark focus rings */
 .agg-name-row.done{text-decoration:line-through;color:var(--muted)}
 .agg-chart-col{flex:1 1 auto;min-width:0;position:relative}
-.agg-chart-col::after{content:'';position:absolute;right:0;top:0;bottom:0;width:24px;background:linear-gradient(to right,transparent,var(--hbg));pointer-events:none;z-index:4;opacity:0;transition:opacity .15s}
+.agg-chart-col::after{content:'';position:absolute;right:0;top:0;bottom:0;width:24px;background:linear-gradient(to right,transparent,var(--hbg));pointer-events:none;z-index:4;opacity:0;transition:opacity var(--dur-fast)}
 .agg-chart-col.can-scroll::after{opacity:1}
 .ag-gantt{max-height:min(46vh,300px);overflow-x:auto;overflow-y:auto;scrollbar-width:thin}
 .agg-inner{position:relative;min-height:100%;min-width:100%;box-sizing:border-box}
 .agg-axis{position:relative;height:15px;margin-bottom:2px}
-.agg-tick{position:absolute;top:0;height:100%;font-size:var(--fs-label);font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums;/* #414: the caps-eyebrow exemption, matching the UXP-154 hover/today labels */border-left:1px solid var(--bdr);padding-left:3px}
+.agg-tick{position:absolute;top:0;height:100%;font-size:var(--fs-label);font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums;/* #414: the caps-eyebrow exemption, matching the UXP-154 hover/today labels */border-left:1px solid var(--bdr);padding-left:4px}
 .agg-today{position:absolute;top:0;bottom:0;width:2px;background:var(--acc);z-index:2}
 .agg-today-lbl{position:absolute;top:1px;left:50%;transform:translateX(-50%);font-size:var(--fs-label);font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:var(--acc);white-space:nowrap;line-height:1;padding:0 2px;background:var(--hbg);border-radius:var(--r-xs)}/* UXP-154: eyebrow recipe; UXP-187: --r-xs radius */
 /* hover slice — muted twin of the today line, follows the cursor's day (display:none until placed) */
@@ -2335,19 +2335,19 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 .ag-week{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:6px}
 /* Week grid: 7 (+ optional Earlier) equal-width columns, all the SAME fixed height (sized
    to the window, not the task count). Columns clip; the +N-more expander reveals overflow. */
-.agw-grid{position:relative;display:flex;gap:5px;align-items:flex-start;overflow-x:auto;scrollbar-width:thin;padding-bottom:2px;height:min(46vh,320px)}
-.agw-col{flex:1 1 0;min-width:104px;height:100%;display:flex;flex-direction:column;gap:3px;border:1px solid var(--bdr);border-radius:var(--r-sm);padding:5px;background:color-mix(in srgb,var(--fg) 2%,transparent);overflow:hidden}
+.agw-grid{position:relative;display:flex;gap:4px;align-items:flex-start;overflow-x:auto;scrollbar-width:thin;padding-bottom:2px;height:min(46vh,320px)}
+.agw-col{flex:1 1 0;min-width:104px;height:100%;display:flex;flex-direction:column;gap:4px;border:1px solid var(--bdr);border-radius:var(--r-sm);padding:4px;background:color-mix(in srgb,var(--fg) 2%,transparent);overflow:hidden}
 .agw-col.today{border-color:color-mix(in srgb,var(--acc) 35%,transparent);background:color-mix(in srgb,var(--acc) 10%,transparent)}
 /* an expanded week column overlays downward within the view (sticks, no floating popover) */
 .agw-col.agd-expanded{height:auto;max-height:min(46vh,320px);overflow-y:auto;z-index:6;box-shadow:var(--sh-2);border-color:var(--acc);background:var(--hbg)}
-.agw-col.past{opacity:.72}
+.agw-col.past{opacity:.75}
 .agw-earlier{flex:0 0 auto;min-width:120px;max-width:180px;overflow-y:auto;background:color-mix(in srgb,var(--bad) 5%,transparent);border-color:color-mix(in srgb,var(--bad) 22%,transparent)}
-.agw-colhead{font-size:var(--fs-xs);font-weight:600;color:var(--muted);display:flex;align-items:baseline;gap:5px;padding:1px 2px 3px}
+.agw-colhead{font-size:var(--fs-xs);font-weight:600;color:var(--muted);display:flex;align-items:baseline;gap:4px;padding:1px 2px 4px}
 .agw-col.today .agw-colhead{color:var(--acc)}
 .agw-dow{text-transform:uppercase;letter-spacing:.04em}
 .agw-dom{font-size:var(--fs-md);font-weight:700;color:var(--fg);font-variant-numeric:tabular-nums}
 .agw-col.today .agw-dom{color:var(--acc)}
-.agw-item{font-size:var(--fs-sm);line-height:1.3;color:var(--fg);background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-xs);padding:3px 6px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:normal;word-break:break-word}
+.agw-item{font-size:var(--fs-sm);line-height:1.3;color:var(--fg);background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-xs);padding:4px 6px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:normal;word-break:break-word}
 .agw-item:hover{border-color:var(--muted)}
 .agw-item:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .agw-item.overdue{background:color-mix(in srgb,var(--bad) 10%,transparent);border-color:color-mix(in srgb,var(--bad) 35%,transparent)}/* #398: the one urgency recipe (10% bg, 35%/30% border) List+Month share */
@@ -2367,7 +2367,7 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 .agc-nav{flex:0 0 auto;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--bdr-ui);background:transparent;color:var(--fg);cursor:pointer;border-radius:var(--r-sm);font-size:var(--fs-md);line-height:1;user-select:none}/* 22px square + 13px glyph = the strip control size (was 28px/16px, taller than every other strip chip) */
 .agc-nav:hover{color:var(--acc);border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .agc-nav:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
-.agc-today{font-size:var(--fs-xs);font-weight:600;color:var(--muted);background:transparent;border:1px solid var(--bdr-ui);border-radius:var(--r-sm);padding:3px 10px;cursor:pointer;line-height:1.4;font-family:inherit}
+.agc-today{font-size:var(--fs-xs);font-weight:600;color:var(--muted);background:transparent;border:1px solid var(--bdr-ui);border-radius:var(--r-sm);padding:4px 10px;cursor:pointer;line-height:1.4;font-family:inherit}
 .agc-today:hover{color:var(--fg);border-color:var(--fg)}
 .agc-today:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 /* Three month blocks side by side (prev · current · next). The scroller centres the current
@@ -2389,7 +2389,7 @@ body.agg-resizing{cursor:col-resize;user-select:none}
    visibility:hidden (not display:none) keeps the row's height so the peeking day cells stay aligned
    with the centered month's cells. */
 .agc-month-prev .agc-dow,.agc-month-next .agc-dow{visibility:hidden}
-.agc-month-prev:hover,.agc-month-next:hover,.agc-month-prev:focus-visible,.agc-month-next:focus-visible{opacity:.8}
+.agc-month-prev:hover,.agc-month-next:hover,.agc-month-prev:focus-visible,.agc-month-next:focus-visible{opacity:.75}
 .agc-month-prev:focus-visible,.agc-month-next:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:var(--r-sm)}
 .agc-month-prev *,.agc-month-next *{cursor:pointer}
 .agc-dow{display:grid;grid-template-columns:repeat(var(--cal-cols,7),1fr);gap:2px}
@@ -2400,11 +2400,11 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 .agc-grid{position:relative;display:grid;grid-template-columns:repeat(var(--cal-cols,7),1fr);grid-template-rows:repeat(var(--cal-rows,6),1fr);gap:2px;height:min(52vh,360px)}/* #527: cols set per-view, rows per-month (fiction months vary); absent = the identical 7x6 */
 .ag-calendar.cal-wide .agc-months{overflow-x:auto}.ag-calendar.cal-wide .agc-month{flex:0 0 max(min(100%,520px),calc(var(--cal-cols,7)*44px))}/* #527: a wide fiction week scrolls past the 44px fit floor rather than shrinking cells below it */
 .agc-week{display:contents}
-.agc-cell{position:relative;min-height:0;min-width:0;border-radius:var(--r-sm);padding:3px 4px;display:flex;flex-direction:column;gap:2px;background:color-mix(in srgb,var(--fg) 3.5%,transparent);cursor:default;overflow:hidden}
+.agc-cell{position:relative;min-height:0;min-width:0;border-radius:var(--r-sm);padding:4px 4px;display:flex;flex-direction:column;gap:2px;background:color-mix(in srgb,var(--fg) 3.5%,transparent);cursor:default;overflow:hidden}
 .agc-cell:focus-visible{outline:2px solid var(--acc);outline-offset:-1px}
 /* #463: the "add a point due this day" affordance — top-left of the cell, hover-revealed on
    desktop (opacity), always shown on touch (no hover). A real button, focus-visible. */
-.agc-add{position:absolute;top:2px;left:2px;width:16px;height:16px;padding:0;display:flex;align-items:center;justify-content:center;font-size:var(--fs-lg);line-height:1;font-weight:600;color:var(--muted);background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-xs);cursor:pointer;opacity:0;transition:opacity .1s,color .1s,border-color .1s;z-index:3}
+.agc-add{position:absolute;top:2px;left:2px;width:16px;height:16px;padding:0;display:flex;align-items:center;justify-content:center;font-size:var(--fs-lg);line-height:1;font-weight:600;color:var(--muted);background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-xs);cursor:pointer;opacity:0;transition:opacity var(--dur-fast),color var(--dur-fast),border-color var(--dur-fast);z-index:3}
 .agc-cell:hover .agc-add,.agc-add:focus-visible{opacity:1}
 .agc-add:hover{color:var(--acc);border-color:var(--acc)}
 .agc-add:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
@@ -2422,7 +2422,7 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 .agc-dom{font-size:var(--fs-xs);font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums;line-height:1.2;align-self:flex-end;padding:0 1px;flex-shrink:0}/* 11px = the info-text floor (design-language §176), day numbers are informational */
 .agc-cell.today .agc-dom{color:var(--acc);font-weight:700;background:color-mix(in srgb,var(--acc) 16%,transparent);border-radius:var(--r-xs);padding:0 4px}
 .agc-item{font-size:var(--fs-xs);line-height:1.3;padding:0 4px;border-radius:var(--r-xs);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:1px solid;color:var(--fg);flex-shrink:0}
-.agc-item:hover{opacity:.82}
+.agc-item:hover{opacity:.75}
 .agc-item:focus-visible{outline:2px solid var(--acc);outline-offset:1px;opacity:1}
 .agc-item.overdue{background:color-mix(in srgb,var(--bad) 10%,transparent);border-color:color-mix(in srgb,var(--bad) 35%,transparent)}
 .agc-item.today{background:color-mix(in srgb,var(--ok) 10%,transparent);border-color:color-mix(in srgb,var(--ok) 35%,transparent)}
@@ -2434,7 +2434,7 @@ body.agg-resizing{cursor:col-resize;user-select:none}
    (.agd-expanded) grows and this scrolls with it */
 .agd-list{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:2px;overflow:hidden}
 .agd-expanded .agd-list{overflow:visible;flex:0 0 auto}
-.agd-count{font-size:var(--fs-xs);font-weight:600;color:var(--muted);line-height:1.2;flex-shrink:0;display:flex;align-items:baseline;gap:3px;white-space:nowrap}
+.agd-count{font-size:var(--fs-xs);font-weight:600;color:var(--muted);line-height:1.2;flex-shrink:0;display:flex;align-items:baseline;gap:4px;white-space:nowrap}
 .agd-todo{color:var(--acc)}
 .agd-done{color:var(--muted)}
 .agd-dot{opacity:.5}
@@ -2442,13 +2442,13 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 .agd-more:hover{background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .agd-more:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 @media(hover:none){
-  .agc-nav{width:36px;height:36px;font-size:18px}
-  .agc-today{padding:5px 12px}
+  .agc-nav{width:36px;height:36px;font-size:var(--fs-xl)}
+  .agc-today{padding:4px 12px}
   /* on phones there's no room for peeking side months — show only the current, full width */
   .agc-months{gap:0}
   .agc-month{flex:0 0 100%}
   .agc-month-prev,.agc-month-next{display:none}
-  .agc-item{font-size:11.5px;padding:1px 5px}
+  .agc-item{font-size:var(--fs-sm);padding:1px 4px}
   .agg-name-row{height:30px}
   .agg-row{height:30px}
   .agg-bar{height:18px}
@@ -2468,7 +2468,7 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 #storage-warn-msg{flex:1;min-width:0}
 #storage-warn button{height:28px;border:0;background:transparent;color:inherit;font-size:var(--fs-sm);font-weight:600;padding:0 8px;border-radius:var(--r-sm);flex-shrink:0}
 #storage-warn button:hover{background:color-mix(in srgb,currentColor 12%,transparent)}
-#storage-warn-close{opacity:.8;font-size:var(--fs-md);flex-shrink:0;user-select:none;color:inherit;font-family:inherit} /* banner ink stays inherited on the tinted warn surface */
+#storage-warn-close{opacity:.75;font-size:var(--fs-md);flex-shrink:0;user-select:none;color:inherit;font-family:inherit} /* banner ink stays inherited on the tinted warn surface */
 #storage-warn-close:hover{opacity:1}
 /* Touch: the banner is the first screen a fresh phone user meets, and its "Start a blank
    outline" / Save button (23px) and the ✕ (20px) were the ONLY controls the hover:none
@@ -2488,7 +2488,7 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 @media(max-height:420px){#storage-warn.invite{position:absolute}}
 
 /* drag and drop */
-.dragging{opacity:.3}
+.dragging{opacity:.25}
 #drop-line{position:fixed;height:2px;background:var(--acc);border-radius:2px;pointer-events:none;z-index:800;display:none}
 #drop-line::before{content:'';position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:50%;background:var(--acc)}
 .bullet[draggable=true]{cursor:grab}
@@ -2504,16 +2504,16 @@ body.pointer-nav .node-cursor>.node-row{outline-color:transparent}
    clip off the sides on a narrow screen (they were nowrap + fixed-width, overflowing
    both edges below ~840px). */
 #node-sel-bar{position:fixed;bottom:72px;left:50%;transform:translateX(-50%);z-index:600;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);padding:6px;display:none;align-items:center;justify-content:center;gap:2px;box-shadow:var(--sh-1);font-size:var(--fs-md);width:max-content;max-width:calc(100vw - 16px);flex-wrap:wrap}
-#node-sel-bar.on{display:flex;animation:bar-up .16s ease}
+#node-sel-bar.on{display:flex;animation:bar-up var(--dur-move) ease}
 .nsb-count{color:var(--muted);font-size:var(--fs-sm);padding-right:4px}
 .nsb-sep{width:1px;height:16px;background:var(--bdr);flex-shrink:0;margin:0 4px}
-.nsb-btn{cursor:pointer;height:28px;padding:0 8px;border-radius:var(--r-sm);border:0;background:transparent;color:var(--fg);font:inherit;font-size:var(--fs-sm);white-space:nowrap;transition:background .1s}
+.nsb-btn{cursor:pointer;height:28px;padding:0 8px;border-radius:var(--r-sm);border:0;background:transparent;color:var(--fg);font:inherit;font-size:var(--fs-sm);white-space:nowrap;transition:background var(--dur-fast)}
 .nsb-btn:hover{background:color-mix(in srgb,var(--fg) 6%,transparent)}
 .nsb-btn.danger{color:var(--bad)}
 /* touch edit bar: a full-width strip of structural controls pinned to the bottom (JS
    lifts it above the on-screen keyboard via visualViewport). Shown only while editing a
    single point on touch. */
-#edit-bar{position:fixed;left:0;right:0;bottom:0;z-index:650;display:none;align-items:center;gap:3px;padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:var(--hbg);border-top:1px solid var(--bdr);box-shadow:var(--sh-up)}
+#edit-bar{position:fixed;left:0;right:0;bottom:0;z-index:650;display:none;align-items:center;gap:4px;padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:var(--hbg);border-top:1px solid var(--bdr);box-shadow:var(--sh-up)}
 #edit-bar.on{display:flex}
 /* touch quick bar (#566): the edit bar's display-mode twin — same envelope, same .eb-btn
    controls, they swap with edit state (JS gates both on IS_TOUCH). The capture button is
@@ -2526,16 +2526,16 @@ body.pointer-nav .node-cursor>.node-row{outline-color:transparent}
    as the grammar they insert. */
 #roll-palette{position:fixed;left:8px;right:8px;bottom:calc(var(--qbar-h,52px) + 6px);z-index:660;display:flex;flex-wrap:wrap;gap:6px;padding:10px;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-md);box-shadow:var(--sh-2);max-height:40vh;overflow-y:auto}
 #roll-palette[hidden]{display:none}
-.rp-chip{flex:0 0 auto;min-height:40px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;padding:5px 11px;border:1px solid var(--bdr);border-radius:var(--r-sm);background:var(--bg);color:var(--fg);font:inherit;cursor:pointer;text-align:left}
+.rp-chip{flex:0 0 auto;min-height:40px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;padding:4px 12px;border:1px solid var(--bdr);border-radius:var(--r-sm);background:var(--bg);color:var(--fg);font:inherit;cursor:pointer;text-align:left}
 .rp-chip:active,.rp-chip:focus-visible{background:color-mix(in srgb,var(--acc) 10%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent);outline:2px solid transparent}/* #1819: transparent, not none: forced colors paints it */
-.rp-chip .rp-syn{font-family:var(--mono);font-size:12.5px;color:var(--acc)}
-.rp-chip .rp-lbl{font-size:10.5px;color:var(--muted)}
+.rp-chip .rp-syn{font-family:var(--mono);font-size:var(--fs-sm);color:var(--acc)}
+.rp-chip .rp-lbl{font-size:var(--fs-label);color:var(--muted)}
 /* #437: prefer a 44px tap target, but shrink gracefully toward 38px on the narrowest phones so the
    seventh button (to-do) fits at 360px instead of overflowing the bar. */
-.eb-btn{flex:0 1 44px;min-width:38px;height:40px;display:flex;align-items:center;justify-content:center;border:1px solid var(--bdr);border-radius:var(--r-md);background:transparent;color:var(--fg);font:inherit;font-size:17px;line-height:1;transition:background .1s}
+.eb-btn{flex:0 1 44px;min-width:38px;height:40px;display:flex;align-items:center;justify-content:center;border:1px solid var(--bdr);border-radius:var(--r-md);background:transparent;color:var(--fg);font:inherit;font-size:var(--fs-xl);line-height:1;transition:background var(--dur-fast)}
 .eb-btn:active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
-.eb-btn:disabled{opacity:.35;pointer-events:none}
-#eb-done{font-size:var(--fs-lg);padding:0 14px;color:var(--acc);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
+.eb-btn:disabled{opacity:.4;pointer-events:none}
+#eb-done{font-size:var(--fs-lg);padding:0 16px;color:var(--acc);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
 .eb-sep{width:1px;height:22px;background:var(--bdr);flex-shrink:0;margin:0 2px}
 .eb-spacer{flex:1 1 auto}
 .nsb-btn.danger:hover{background:color-mix(in srgb,var(--bad) 10%,transparent)}
@@ -2611,7 +2611,7 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
   .cap-input{flex:1 0 100%} /* height only grows on TOUCH (hover:none block); a narrow mouse window keeps the strip density */
   .cap-go{flex:1 1 auto}
   .logo .logo-text{display:none}
-  .logo{padding:4px 3px}
+  .logo{padding:4px 4px}
   .logo-mark{width:20px;height:20px}
   #toolbar-row{gap:6px;padding:0 8px}
   /* UXP-258: the toolbar is ONE strip at every width. #827 item 14 let the row wrap here,
@@ -2635,7 +2635,7 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
   #search-wrap{flex:0 0 auto;width:40px;min-width:40px;height:40px}
   #search-box{width:40px;padding:0;border-color:transparent;background:transparent;cursor:pointer;color:transparent;height:40px}
   #search-box::placeholder{color:transparent}
-  #search-wrap::before{left:50%;transform:translate(-50%,-50%);font-size:15px;color:var(--muted)}
+  #search-wrap::before{left:50%;transform:translate(-50%,-50%);font-size:var(--fs-xl);color:var(--muted)}
   #search-key{display:none}
   /* Collapsed (magnifier) state: hide the save-star and clear-✕ even when a query set
      their .on class — otherwise they float next to the tiny icon. They belong to the
@@ -2648,9 +2648,9 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
   #search-wrap:focus-within::before{left:12px;transform:translateY(-50%)}
   #search-wrap:focus-within #search-save.on{display:block}
   #search-wrap:focus-within #search-clear{display:flex}
-  #level-ctl .lvl-btn{padding:5px 9px}
+  #level-ctl .lvl-btn{padding:4px 8px}
   :root{--ind:16px}
-  #outline{padding:20px 14px 140px}
+  #outline{padding:20px var(--edge) 140px}
   /* UXP-276: the estimate pill is what makes a phone scroll sideways, not the toolbar
      (#tbtn-cluster is a scroll-strip and contains itself at 393 — UXP-258 settled that, and the
      probe that blamed it was counting a scroll container's own contents as page overflow).
@@ -2733,24 +2733,24 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
 .node-link-mirror-block{display:block;text-decoration:none;color:inherit;border-left:2px solid var(--bdr);padding:2px 4px 2px 10px;margin:2px 0;border-radius:0 var(--r-xs) var(--r-xs) 0}
 .node-link-mirror-block:hover{background:color-mix(in srgb,var(--acc) 10%,transparent);border-left-color:var(--acc)}
 .mirror-head{display:block}
-.mirror-row{display:block;padding-left:calc(var(--md,1)*14px);font-size:.93em;line-height:1.5}
-.mirror-bullet{color:var(--muted);margin-right:6px;font-size:.8em;vertical-align:.1em}
+.mirror-row{display:block;padding-left:calc(var(--md,1)*14px);font-size:var(--em-md);line-height:1.5}
+.mirror-bullet{color:var(--muted);margin-right:6px;font-size:var(--em-sm);vertical-align:.1em}
 .mirror-row-body{color:inherit}
-.mirror-more{display:block;color:var(--muted);font-size:.85em;padding:2px 0 0 14px}
+.mirror-more{display:block;color:var(--muted);font-size:var(--em-sm);padding:2px 0 0 14px}
 /* cross-doc link (CF-2): same as a same-doc link plus a muted trailing arrow so a jump to another note reads distinctly */
-.node-link-cross::after{content:"\2197";font-size:.78em;color:var(--muted);margin-left:1px;vertical-align:baseline}
+.node-link-cross::after{content:"\2197";font-size:var(--em-sm);color:var(--muted);margin-left:1px;vertical-align:baseline}
 /* ── backlinks panel ── */
-#bl-panel{position:fixed;bottom:0;left:0;right:0;background:var(--hbg);border-top:1px solid var(--bdr);z-index:51;transform:translateY(100%);visibility:hidden;transition:transform .22s cubic-bezier(.4,0,.2,1),visibility 0s .22s;max-height:180px;display:flex;flex-direction:column}   /* #1399: see the fn-panel note */
-#bl-panel.on{transform:translateY(0);visibility:visible;transition:transform .22s cubic-bezier(.4,0,.2,1),visibility 0s 0s}
-#bl-list{overflow-y:auto;padding:8px 18px 12px;flex:1;scrollbar-width:thin;scrollbar-color:var(--bdr) transparent}
-.bl-item{padding:3px 0;cursor:pointer;font-size:var(--fs-md);color:var(--acc);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#bl-panel{position:fixed;bottom:0;left:0;right:0;background:var(--hbg);border-top:1px solid var(--bdr);z-index:51;transform:translateY(100%);visibility:hidden;transition:transform var(--dur-move) cubic-bezier(.4,0,.2,1),visibility 0s var(--dur-move);max-height:180px;display:flex;flex-direction:column}   /* #1399: see the fn-panel note */
+#bl-panel.on{transform:translateY(0);visibility:visible;transition:transform var(--dur-move) cubic-bezier(.4,0,.2,1),visibility 0s 0s}
+#bl-list{overflow-y:auto;padding:8px 16px 12px;flex:1;scrollbar-width:thin;scrollbar-color:var(--bdr) transparent}
+.bl-item{padding:4px 0;cursor:pointer;font-size:var(--fs-md);color:var(--acc);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* 4d: the context line under a backlink row — what the source point says around the link */
 .bl-snippet{font-size:var(--fs-xs);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
 .bl-item:hover{text-decoration:underline}
 .bl-item:focus-visible{outline:2px solid var(--acc);outline-offset:-2px;text-decoration:underline}
 .bl-doc-hint{color:var(--muted);font-size:var(--fs-xs)}
 .bl-item.bl-cross:hover .bl-doc-hint{color:var(--acc)}
-.bl-subhd{margin-top:6px;padding-top:5px;border-top:1px solid var(--bdr);font-size:var(--fs-xs);color:var(--muted);font-weight:600;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bl-subhd{margin-top:6px;padding-top:4px;border-top:1px solid var(--bdr);font-size:var(--fs-xs);color:var(--muted);font-weight:600;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bl-item.bl-unlinked{display:flex;align-items:center;gap:8px;cursor:default;white-space:nowrap}
 .bl-item.bl-unlinked:hover{text-decoration:none}
 .bl-unlinked-label{color:var(--muted);flex:1;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
@@ -2762,7 +2762,7 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
    the note instead of in a strip docked to the bottom of the window. Every .bl-* rule above is
    reused unchanged — only the container differs. The rows drop `white-space:nowrap` here: the
    strip is 180px tall and must not grow, but in flow there is room to read a long title. */
-.zoom-bl{margin:26px 0 8px;padding-top:12px;border-top:1px solid var(--bdr)}
+.zoom-bl{margin:24px 0 8px;padding-top:12px;border-top:1px solid var(--bdr)}
 .zoom-bl-hd{font-size:var(--fs-xs);color:var(--muted);font-weight:600;letter-spacing:.03em;margin-bottom:4px}
 .zoom-bl .bl-item,.zoom-bl .bl-snippet,.zoom-bl .bl-subhd,.zoom-bl .bl-unlinked-label{white-space:normal;overflow:visible;text-overflow:clip}
 .zoom-bl .bl-empty{font-size:var(--fs-md);color:var(--muted);padding:2px 0}
@@ -2775,9 +2775,9 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
 .lp-item.lp-create{color:var(--muted);font-style:italic}
 .lp-item.lp-create:hover,.lp-item.lp-create.hi{color:var(--acc)}
 .lp-menu .lp-item.lp-create:first-child{margin-top:0}
-.lp-item.lp-create:not(:first-child){margin-top:3px;border-top:1px solid var(--bdr);padding-top:7px}
+.lp-item.lp-create:not(:first-child){margin-top:4px;border-top:1px solid var(--bdr);padding-top:8px}
 /* #945: the embed-door hint under the link picker rows */
-.lp-foot{margin-top:4px;padding:5px 10px 2px;border-top:1px solid var(--bdr);font-size:var(--fs-xs);color:var(--muted)}
+.lp-foot{margin-top:4px;padding:4px 10px 2px;border-top:1px solid var(--bdr);font-size:var(--fs-xs);color:var(--muted)}
 /* alias hint: why a non-title match surfaced */
 .lp-alias-hint,.lp-doc-hint{color:var(--muted);font-size:var(--fs-xs)}
 /* ── brace / callable-name picker ({ trigger) + tag picker (# trigger) ── */
@@ -2808,16 +2808,16 @@ body:not(.v-guided) .logo-file-cue{display:none}
    The verbosity strip's own tier descriptions are never gated — always visible. */
 body:not(.v-guided) #file-menu .cmd-desc{display:none}
 /* ── variables overview panel ── */
-#var-panel{position:fixed;bottom:0;left:0;right:0;background:var(--hbg);border-top:1px solid var(--bdr);z-index:52;transform:translateY(100%);visibility:hidden;transition:transform .22s cubic-bezier(.4,0,.2,1),visibility 0s .22s;max-height:260px;display:flex;flex-direction:column}   /* #1399: see the fn-panel note */
-#var-panel.on{transform:translateY(0);visibility:visible;transition:transform .22s cubic-bezier(.4,0,.2,1),visibility 0s 0s}
+#var-panel{position:fixed;bottom:0;left:0;right:0;background:var(--hbg);border-top:1px solid var(--bdr);z-index:52;transform:translateY(100%);visibility:hidden;transition:transform var(--dur-move) cubic-bezier(.4,0,.2,1),visibility 0s var(--dur-move);max-height:260px;display:flex;flex-direction:column}   /* #1399: see the fn-panel note */
+#var-panel.on{transform:translateY(0);visibility:visible;transition:transform var(--dur-move) cubic-bezier(.4,0,.2,1),visibility 0s 0s}
 #var-panel-hd{font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:8px 16px 6px;border-bottom:1px solid var(--bdr);flex-shrink:0;display:flex;align-items:center;gap:8px}
-#var-panel-list{overflow-y:auto;padding:8px 16px 12px;flex:1;display:flex;flex-wrap:wrap;gap:6px 20px;scrollbar-width:thin;scrollbar-color:var(--bdr) transparent;align-content:flex-start}
-.vp-row{display:flex;align-items:baseline;gap:5px;font-size:var(--fs-md)}
-.vp-kind{font-size:.82em;color:var(--muted);margin-left:6px;font-style:italic}
+#var-panel-list{overflow-y:auto;padding:8px 16px 12px;flex:1;display:flex;flex-wrap:wrap;gap:6px 16px;scrollbar-width:thin;scrollbar-color:var(--bdr) transparent;align-content:flex-start}
+.vp-row{display:flex;align-items:baseline;gap:4px;font-size:var(--fs-md)}
+.vp-kind{font-size:var(--em-sm);color:var(--muted);margin-left:6px;font-style:italic}
 .vp-name{font-weight:500;font-family:var(--mono)}
 .vp-prefix{color:var(--muted);font-weight:400}/* a dotted projection's row/base prefix reads muted */
 /* variable-base panel group header: one collapsible row per projecting base */
-.vp-group{display:flex;align-items:center;gap:5px;width:100%;font-family:var(--font);font-size:var(--fs-sm);font-weight:600;color:var(--fg);background:none;border:none;border-top:1px solid var(--bdr);padding:5px 0 3px;margin-top:3px;cursor:pointer;text-align:left}
+.vp-group{display:flex;align-items:center;gap:4px;width:100%;font-family:var(--font);font-size:var(--fs-sm);font-weight:600;color:var(--fg);background:none;border:none;border-top:1px solid var(--bdr);padding:4px 0 4px;margin-top:4px;cursor:pointer;text-align:left}
 .vp-group:hover{color:var(--acc)}
 .vp-group:focus-visible{outline:2px solid var(--acc);outline-offset:1px;border-radius:var(--r-badge)}
 .vp-group-chev{color:var(--muted);font-size:var(--fs-label)}
@@ -2857,7 +2857,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
   .mt-rowh{width:22px;min-width:22px}
   .mt-rowh:not(.mt-rowh-head,.mt-rowh-foot)::before{content:'';display:block;width:3px;height:16px;margin:auto;background:radial-gradient(circle,var(--muted) 1px,transparent 1px) center/3px 5px repeat-y;opacity:.5}
   /* name-pill header: keep a comfortable tap height (tap around the pill = Column menu) */
-  .mt-colhead{padding-top:5px;padding-bottom:5px;padding-right:34px}
+  .mt-colhead{padding-top:4px;padding-bottom:4px;padding-right:34px}
   .mt-colhead.mt-a-right{padding-left:34px}
   .mt-a-right>.mt-col-open{left:0}
   /* #811: the ▾ Column-menu door needs a real finger target. The name pill fills the
@@ -2880,11 +2880,11 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
   .tbtn-toggle{border-color:transparent}
   /* document tabs: meet the ~44px tap floor — taller tabs, larger close target, +button */
   .doc-tab{height:40px}
-  .doc-tab-close{width:32px;height:32px;font-size:16px}
+  .doc-tab-close{width:32px;height:32px;font-size:var(--fs-xl)}
   .doc-tab-add{width:40px;height:40px}
   #level-ctl{height:auto}
   /* touch sizing for the segmented control on both the toolbar (tablet) and the menu (phone) */
-  #level-ctl .lvl-btn,#fm-levels .lvl-btn{min-height:40px;padding:5px 11px;display:flex;align-items:center;justify-content:center}
+  #level-ctl .lvl-btn,#fm-levels .lvl-btn{min-height:40px;padding:4px 12px;display:flex;align-items:center;justify-content:center}
   .logo{min-height:44px;display:flex;align-items:center}
   /* left-gutter controls */
   .collapse-btn{width:24px;font-size:var(--fs-xs)}
@@ -2910,7 +2910,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
   /* calendar view chrome: the agenda's .cal-nav touch rule doesn't reach the base view's
      own controls; the chips are the tap-to-zoom door and get a real tap height */
   .cv-btn{min-width:32px;min-height:32px}
-  .cv-chip{padding:3px 4px}
+  .cv-chip{padding:4px 4px}
   /* the shared column/rows menu rows match the .cmd-item touch idiom */
   .mt-col-item{padding:10px}
   /* breadcrumbs are the zoom-out door on touch */
@@ -2944,8 +2944,8 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
   .mt-view-btn,.mt-base-rows,.mt-qbase-cap{padding:8px}
   .mt-base-rows{display:none}/* the base's own menu sets it; here it pushed a view onto a second line */
   .mt-base-collapse{width:34px;height:34px}
-  .mt-base-more{padding:11px 8px}
-  .nt-ol>.node-row>.bullet .bullet-dot,.nt-divider>.node-row>.bullet .bullet-dot{opacity:.45}
+  .mt-base-more{padding:12px 8px}
+  .nt-ol>.node-row>.bullet .bullet-dot,.nt-divider>.node-row>.bullet .bullet-dot{opacity:.4}
   .md-task{gap:.6em}
   /* #566: the corner ? folds into the quick bar on touch — one bottom surface, and the
      bar occupies exactly where the FAB floated. The bottom-docked panels sit ON the bar
@@ -2958,7 +2958,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
   #search-box{font-size:16px}
   .nt-base>.node-row>.node-content[data-editing]{font-size:16px}
   /* roomier action targets in menus / dialogs / bars */
-  .io-btn{padding:10px 16px;font-size:15px}
+  .io-btn{padding:10px 16px;font-size:var(--fs-xl)}
   .nsb-btn{height:38px;padding:0 12px;font-size:var(--fs-lg)}
   /* one swipeable row, with the count and the way out held in place */
   #node-sel-bar{flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;scrollbar-width:none;width:calc(100vw - 16px);box-sizing:border-box}
@@ -2985,7 +2985,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
   .cap-chip-rm{border-radius:0 calc(var(--r-sm) - 1px) calc(var(--r-sm) - 1px) 0}
   .cap-chip-jump::after{content:'';position:absolute;inset:-8px 0}
   .cap-chip-rm::after{content:'';position:absolute;inset:-8px -4px -8px 0}
-  .fn-key{padding:6px 11px}
+  .fn-key{padding:6px 12px}
   /* suppress the iOS long-press text/callout on tappable widgets */
   .bullet,.collapse-btn,.dice-roll,.mk-roll,.gr-roll,.math-roll,.var-pill,.est-pill,.fn-ref{-webkit-touch-callout:none}
 
@@ -3022,7 +3022,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
      any overlay that leaves the box — so for these two the overlay path is simply unavailable and
      the visual box itself has to grow. Padding, not height, so the text stays put. */
   .guide-nav-btn{padding-top:8px;padding-bottom:8px}
-  .fm-title{padding-top:5px;padding-bottom:5px;margin-top:-5px;margin-bottom:-5px}
+  .fm-title{padding-top:4px;padding-bottom:4px;margin-top:-4px;margin-bottom:-4px}
   /* Same trap as `.cap-chip` above, missed one container over — and here it bites TWICE. The
      parent `.cap-dest-btn` is overflow:hidden for its corner rounding, and the button itself is
      overflow:hidden to ellipsis a long inbox name. Both clip the -8px overlay the button already
@@ -3182,7 +3182,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
 
       <div class="fm-cat" data-cat="document">
         <div class="fm-head">
-          <div class="cmd-icon" style="font-size:12px" data-fa="fa-regular fa-file-lines" data-fb="◻">◻</div>
+          <div class="cmd-icon" style="font-size:var(--fs-sm)" data-fa="fa-regular fa-file-lines" data-fb="◻">◻</div>
           <div class="fm-head-info">
             <span class="fm-title" id="file-name" tabindex="0" role="textbox" spellcheck="false" title="Click to rename" aria-label="Document name, click to rename">Untitled</span>
             <span class="fm-status" id="fm-status">Not saved to a file</span>
@@ -11313,7 +11313,7 @@ function flashHint(msg, _replay) {
     // #654: without width:max-content a centered fixed toast sized to ~50vw and wrapped a long hint
     // into a skinny column; size to content, clamped to the viewport so it never runs off-screen.
     + 'width:max-content;max-width:calc(100vw - 32px);'
-    + 'background:var(--fg);color:var(--bg);font-size:12.5px;padding:7px 14px;border-radius:var(--r-md);'
+    + 'background:var(--fg);color:var(--bg);font-size:var(--fs-md);padding:7px 14px;border-radius:var(--r-md);'
     + 'box-shadow:var(--sh-1);opacity:0;transition:opacity .15s;pointer-events:none';
   el.textContent = msg;
   if (!_replay) announce(msg); // every toast also reaches assistive tech via the #a11y-live region (a replayed hint was already announced when it was deferred)
@@ -11336,7 +11336,7 @@ function flashError(msg) {
   let el = document.getElementById('flash-hint');
   if (!el) { flashHint(''); el = document.getElementById('flash-hint'); }
   el.style.cssText = `position:fixed;bottom:${flashBottom()};left:50%;transform:translateX(-50%);z-index:800;`
-    + 'background:var(--bad);color:var(--bad-fg);font-size:12.5px;padding:7px 14px;border-radius:var(--r-md);'
+    + 'background:var(--bad);color:var(--bad-fg);font-size:var(--fs-md);padding:7px 14px;border-radius:var(--r-md);'
     + 'box-shadow:var(--sh-1);opacity:0;transition:opacity .15s;pointer-events:none;width:max-content;max-width:calc(100vw - 32px)';   // #654: size to content, not ~50vw
   el.textContent = msg;
   announce(msg);
@@ -16227,7 +16227,7 @@ function openPropsDialog(nodeId, targets = null, focusKey = null) {
 
   const addBtn = document.createElement('button');
   addBtn.className = 'io-btn'; addBtn.type = 'button';
-  addBtn.style.cssText = 'margin-bottom:12px;display:flex;align-items:center;gap:6px;font-size:12px;padding:5px 11px';
+  addBtn.style.cssText = 'margin-bottom:12px;display:flex;align-items:center;gap:6px;font-size:var(--fs-sm);padding:5px 11px';
   setIcon(addBtn, { fa: 'fa-solid fa-plus', fb: '+' });
   addBtn.append(document.createTextNode(' Add property'));
   addBtn.addEventListener('click', () => { props.push({ key: '', val: '' }); renderRows(true); });
@@ -16235,12 +16235,12 @@ function openPropsDialog(nodeId, targets = null, focusKey = null) {
 
   // #948: teach the batch-paste path (a stat block / line-item set in one go)
   const tip = document.createElement('div');
-  tip.className = 'props-tip'; tip.style.cssText = 'font-size:11px;color:var(--muted);margin:-6px 0 12px';
+  tip.className = 'props-tip'; tip.style.cssText = 'font-size:var(--fs-xs);color:var(--muted);margin:-6px 0 12px';
   tip.textContent = 'Tip: paste a list of "key: value" lines to add several at once.';
   ioCard.appendChild(tip);
 
   const errDiv = document.createElement('div');
-  errDiv.style.cssText = 'display:none;color:var(--bad);font-size:11px;padding-bottom:8px';
+  errDiv.style.cssText = 'display:none;color:var(--bad);font-size:var(--fs-xs);padding-bottom:8px';
   nameFieldPreview(errDiv, 'Properties');   // a named region, not loose text (#1506)
   ioCard.appendChild(errDiv);
 
@@ -16764,7 +16764,7 @@ function openDueDateDialog(nodeId, targets = null, focusKey = 'due') {
   function dateField(labelText, initVal, ariaLabel, onDayPick) {
     const f = document.createElement('div');
     const lbl = document.createElement('div');
-    lbl.style.cssText = 'font-size:10px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin-bottom:4px';
+    lbl.style.cssText = 'font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin-bottom:4px';
     lbl.textContent = labelText;
     const inp = document.createElement('input');
     inp.type = 'text'; inp.className = 'props-input val-in';
@@ -16773,7 +16773,7 @@ function openDueDateDialog(nodeId, targets = null, focusKey = 'due') {
     inp.placeholder = 'YYYY-MM-DD, today, today+7…';
     inp.setAttribute('aria-label', ariaLabel);
     const preview = document.createElement('div');
-    preview.style.cssText = 'font-size:11px;color:var(--muted);margin-top:5px;min-height:16px';
+    preview.style.cssText = 'font-size:var(--fs-xs);color:var(--muted);margin-top:5px;min-height:16px';
     function updatePreview() {
       const v = inp.value.trim();
       if (!v) { markFieldInvalid(inp, false); preview.style.color = 'var(--muted)'; preview.textContent = 'Leave blank to clear'; return; }
@@ -16805,7 +16805,7 @@ function openDueDateDialog(nodeId, targets = null, focusKey = 'due') {
   const repeatF = (() => {
     const f = document.createElement('div');
     const lbl = document.createElement('div');
-    lbl.style.cssText = 'font-size:10px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin-bottom:4px';
+    lbl.style.cssText = 'font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin-bottom:4px';
     lbl.textContent = 'Repeat';
     const inp = document.createElement('input');
     inp.type = 'text'; inp.className = 'props-input val-in';
@@ -16814,7 +16814,7 @@ function openDueDateDialog(nodeId, targets = null, focusKey = 'due') {
     inp.placeholder = 'every week, every Monday, monthly on the 1st…';
     inp.setAttribute('aria-label', 'Repeat schedule');
     const preview = document.createElement('div');
-    preview.style.cssText = 'font-size:11px;color:var(--muted);margin-top:5px;min-height:16px';
+    preview.style.cssText = 'font-size:var(--fs-xs);color:var(--muted);margin-top:5px;min-height:16px';
     function updatePreview() {
       const v = inp.value.trim();
       if (!v) { markFieldInvalid(inp, false); preview.style.color = 'var(--muted)'; preview.textContent = 'Leave blank for a one-off task'; return; }
@@ -24787,7 +24787,7 @@ function openDistributionPanel(node, kind, key) {
   ioCard.appendChild(sub);
   const area = document.createElement('div'); area.setAttribute('aria-live', 'off'); ioCard.appendChild(area);
   const barRow = (label, fillPct, extra) => {
-    const row = document.createElement('div'); row.style.cssText = 'display:flex;align-items:center;gap:8px;margin:3px 0;font-size:13px';
+    const row = document.createElement('div'); row.style.cssText = 'display:flex;align-items:center;gap:8px;margin:3px 0;font-size:var(--fs-md)';
     const lb = document.createElement('span'); lb.textContent = label;
     lb.style.cssText = 'flex:0 0 auto;min-width:52px;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums';
     const track = document.createElement('div'); track.style.cssText = 'flex:1 1 auto;height:14px;background:color-mix(in srgb,var(--fg) 8%,transparent);border-radius:var(--r-xs);overflow:hidden';
@@ -24809,9 +24809,9 @@ function openDistributionPanel(node, kind, key) {
         const maxPct = Math.max(...r.bars.map(b => b.pct), 1);
         for (const b of r.bars) area.appendChild(barRow(String(b.value), b.pct / maxPct * 100, `${b.pct.toFixed(1)}%`));
       } else {
-        const sp = document.createElement('div'); sp.style.cssText = 'font-family:var(--mono,monospace);font-size:16px;letter-spacing:-1px'; sp.textContent = sparkline(outcomes, 11); area.appendChild(sp);
+        const sp = document.createElement('div'); sp.style.cssText = 'font-family:var(--mono,monospace);font-size:var(--fs-xl);letter-spacing:-1px'; sp.textContent = sparkline(outcomes, 11); area.appendChild(sp);
       }
-      const cf = document.createElement('div'); cf.style.cssText = 'margin-top:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px';
+      const cf = document.createElement('div'); cf.style.cssText = 'margin-top:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:var(--fs-md)';
       const lbl = document.createElement('label'); lbl.textContent = 'Chance vs threshold'; lbl.setAttribute('for', 'dist-chance');
       const inp = document.createElement('input'); inp.type = 'number'; inp.id = 'dist-chance'; inp.className = 'props-input'; inp.value = String(Math.round(r.p50));
       inp.style.width = '80px'; inp.spellcheck = false;
@@ -24823,7 +24823,7 @@ function openDistributionPanel(node, kind, key) {
     } else {
       const maxPct = Math.max(...r.rows.map(x => x.pct), 1);
       for (const row of r.rows) area.appendChild(barRow(row.outcome || '(empty)', row.pct / maxPct * 100, `${row.pct.toFixed(1)}% (${row.count})`));
-      if (r.moreKinds > 0) { const mo = document.createElement('p'); mo.style.cssText = 'color:var(--muted);font-size:12px;margin-top:8px'; mo.textContent = `and ${r.moreKinds} more outcome${r.moreKinds === 1 ? '' : 's'} below the top ${DIST_BAR_MAX}`; area.appendChild(mo); }
+      if (r.moreKinds > 0) { const mo = document.createElement('p'); mo.style.cssText = 'color:var(--muted);font-size:var(--fs-sm);margin-top:8px'; mo.textContent = `and ${r.moreKinds} more outcome${r.moreKinds === 1 ? '' : 's'} below the top ${DIST_BAR_MAX}`; area.appendChild(mo); }
     }
   };
   paint();
@@ -24865,7 +24865,7 @@ function openPillAudit(node, key) {
   list.style.cssText = 'display:flex;flex-direction:column;max-height:44vh;overflow:auto';
   const line = (title, val, cls) => {
     const r = document.createElement('div');
-    r.style.cssText = 'display:flex;gap:10px;justify-content:space-between;font-size:13px;padding:3px 0;border-bottom:1px solid color-mix(in srgb,var(--fg) 6%,transparent)';
+    r.style.cssText = 'display:flex;gap:10px;justify-content:space-between;font-size:var(--fs-md);padding:3px 0;border-bottom:1px solid color-mix(in srgb,var(--fg) 6%,transparent)';
     const t = document.createElement('span'); t.textContent = title;
     t.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap' + (cls === 'muted' ? ';color:var(--muted)' : '');
     const v = document.createElement('span'); v.textContent = val;
@@ -24873,7 +24873,7 @@ function openPillAudit(node, key) {
     r.append(t, v); return r;
   };
   for (const c of a.contributors) list.appendChild(line(c.title, a.fn === 'count' ? '✓' : fmtN(c.value)));
-  if (!a.contributors.length) { const p = document.createElement('p'); p.style.cssText = 'color:var(--muted);font-size:13px'; p.textContent = `No point below carries a numeric ${a.prop} yet.`; list.appendChild(p); }
+  if (!a.contributors.length) { const p = document.createElement('p'); p.style.cssText = 'color:var(--muted);font-size:var(--fs-md)'; p.textContent = `No point below carries a numeric ${a.prop} yet.`; list.appendChild(p); }
   ioCard.appendChild(list);
 
   if (a.fn !== 'count' && a.contributors.length) {
@@ -24886,7 +24886,7 @@ function openPillAudit(node, key) {
 
   if (a.missing.length) {
     const warn = document.createElement('div');
-    warn.style.cssText = 'margin-top:14px;padding:9px 12px;border-radius:var(--r-sm);background:color-mix(in srgb,var(--bad) 12%,transparent);font-size:13px';
+    warn.style.cssText = 'margin-top:14px;padding:9px 12px;border-radius:var(--r-sm);background:color-mix(in srgb,var(--bad) 12%,transparent);font-size:var(--fs-md)';
     const h = document.createElement('div'); h.style.cssText = 'font-weight:600;margin-bottom:3px;color:var(--bad)';
     h.textContent = `${a.missing.length} point${a.missing.length === 1 ? '' : 's'} here ${a.missing.length === 1 ? 'is' : 'are'} not counted`;
     warn.appendChild(h);
@@ -36957,7 +36957,7 @@ function attachDragHandlers(bullet, row, node) {
     // Custom ghost image showing node text (or count when multi-dragging)
     const ghost = document.createElement('div');
     ghost.textContent = dragIds ? `${dragIds.size} points` : (textForDisplay(node) || '…');
-    ghost.style.cssText = 'position:fixed;top:-999px;padding:4px 12px;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-sm);font-size:14px;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-shadow:var(--sh-1)';
+    ghost.style.cssText = 'position:fixed;top:-999px;padding:4px 12px;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-sm);font-size:var(--fs-lg);max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-shadow:var(--sh-1)';
     document.body.appendChild(ghost);
     e.dataTransfer.setDragImage(ghost, 16, 16);
     setTimeout(() => ghost.remove(), 0);
@@ -40530,8 +40530,8 @@ const RO_EXPORT_CSS =
   '.ro-doc{max-width:720px;margin:0 auto;padding:48px 24px 24px}.ro-doc>.ro-pt:first-child{padding-top:0}' +
   '.ro-list{padding-left:var(--ind)}ul.ro-list{list-style:disc}li.ro-pt::marker{color:var(--bullet);font-variant-numeric:tabular-nums}' +
   '.ro-pt{margin:4px 0}.ro-list+.ro-pt,.ro-pt+.ro-list{margin-top:12px}.ro-pt>.md-h{margin:0 0 4px}.nt-para>.ro-kids,.nt-todo>.ro-kids,.nt-quote>.ro-kids{margin-left:var(--ind)}' +
-  '.ro-code{font-family:var(--mono);font-size:var(--em-md);line-height:1.5;margin:8px 0;padding:10px 14px;background:var(--cbg);border:1px solid var(--bdr);border-radius:var(--r-md);overflow-x:auto;white-space:pre}' +
-  '.ro-code code{background:none;padding:0;font-size:1em}' +
+  '.ro-code{font-family:var(--mono);font-size:var(--em-sm);line-height:1.5;margin:8px 0;padding:10px 16px;background:var(--cbg);border:1px solid var(--bdr);border-radius:var(--r-md);overflow-x:auto;white-space:pre}' +
+  '.ro-code code{background:none;padding:0;font-size:inherit}' +
   '.ro-doc a[href]:hover{text-decoration:underline}.ro-doc :target{background:var(--hl)}' +
   '.md-table-static{margin:8px 0}.ro-doc .mt-total-row>*{border-top:1px solid var(--bdr-ui);border-bottom:0}' +
   '.ro-doc :is(.hashtag,.prop-chip,.todo-state,.todo-prio,.fn-ref,.md-task-check,.node-note){cursor:auto;user-select:auto}' +
@@ -43032,7 +43032,7 @@ function updateVarPanelContent() {
   list.innerHTML = '';
   if (!names.length) {
     const empty = document.createElement('div');
-    empty.style.cssText = 'font-size:12px;color:var(--muted);padding:4px 0;width:100%';
+    empty.style.cssText = 'font-size:var(--fs-sm);color:var(--muted);padding:4px 0;width:100%';
     empty.textContent = 'No variables declared.';
     list.appendChild(empty);
     return;
@@ -51105,7 +51105,7 @@ function openStarterGallery(opts = {}) {
     pick.setAttribute('aria-label', aria);
     const nm = document.createElement('span'); nm.className = 'tpl-name'; nm.textContent = name;
     const ds = document.createElement('span');
-    ds.style.cssText = 'font-size:12px;color:var(--muted);line-height:1.4;font-weight:400;white-space:normal;overflow-wrap:anywhere';
+    ds.style.cssText = 'font-size:var(--fs-sm);color:var(--muted);line-height:1.4;font-weight:400;white-space:normal;overflow-wrap:anywhere';
     ds.textContent = desc;
     pick.append(nm, ds);
     pick.addEventListener('click', onPick);
@@ -51167,7 +51167,7 @@ function openStarterGallery(opts = {}) {
   const more = document.createElement('a');
   more.href = 'https://github.com/zntznt/pointliner/tree/main/guide/solo-rpg';
   more.target = '_blank'; more.rel = 'noopener';
-  more.style.cssText = 'display:block;font-size:12px;color:var(--muted);margin:12px 0 2px;line-height:1.5;text-decoration:none';
+  more.style.cssText = 'display:block;font-size:var(--fs-sm);color:var(--muted);margin:12px 0 2px;line-height:1.5;text-decoration:none';
   // The link goes to guide/solo-rpg/ (solo-RPG worked examples only), so the copy must not
   // promise non-RPG content that isn't there, and must frame it as ONE specialized corner for
   // enthusiasts, not the app's identity: name solo-RPG plainly, no jargon roll-call. (#1214)

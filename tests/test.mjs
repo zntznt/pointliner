@@ -27286,7 +27286,7 @@ test('visual scales: strays only fall (guidance/visual-spec.md)', () => {
     + 'background:color-mix(in srgb,var(--acc) 7%,red);transition:color .1s,top var(--dur-fast)}.b{font-size:var(--fs-xs);gap:8px}', 'font-size:12px'),
   { fontSizes: 1, fontSizesInJs: 1, spacing: 2, opacities: 1, accentTints: 1, durations: 1 }, 'the scanner, on a known input');
   assert.deepEqual(offScale(CSS_TEXT, JS_TEXT),
-    { fontSizes: 98, fontSizesInJs: 22, spacing: 215, opacities: 29, accentTints: 0, durations: 52 },
+    { fontSizes: 13, fontSizesInJs: 0, spacing: 62, opacities: 3, accentTints: 0, durations: 0 },
     'a value left or joined a scale: use a step from guidance/visual-spec.md, and lower the count when one moves onto it');
 });
 
@@ -31467,7 +31467,7 @@ test('UXP-248 the 24px tap floor holds for the shared controls the enlargement p
   // overlay — for those two only, the visual box itself has to grow, and by padding not height.
   assert.ok(/\.guide-nav-btn\{padding-top:8px;padding-bottom:8px\}/.test(hoverNone),
     'a control inside a scrollable pane cannot use the overlay path');
-  assert.ok(/\.fm-title\{padding-top:5px;padding-bottom:5px;margin-top:-5px;margin-bottom:-5px\}/.test(hoverNone),
+  assert.ok(/\.fm-title\{padding-top:4px;padding-bottom:4px;margin-top:-4px;margin-bottom:-4px\}/.test(hoverNone),
     'the title grows by padding, with matching negative margin so the head row does not move');
   // The capture destination button already DECLARED the -8px overlay and was clipped twice: by its
   // parent (corner rounding) and by itself (name ellipsis). The recipe was applied then defeated.
@@ -38618,7 +38618,7 @@ test('UXP-276 the estimate pill sheds its decoration on a phone, and the toolbar
   // The block must be the real one, not a few bytes: three ONE-LINE @media(max-width:560px) rules
   // appear earlier in the file, so an anchor without the newline finds the wrong thing (the trap
   // UXP-261 recorded). Prove we have the phone declutter block by a neighbour that only it has.
-  assert.ok(/#outline\{padding:20px 14px 140px\}/.test(NARROW),
+  assert.ok(/#outline\{padding:20px var\(--edge\) 140px\}/.test(NARROW),
     'the extracted block must be the phone declutter block, not an earlier one-liner');
   assert.ok(NARROW.length > 2000, `the block collapsed to ${NARROW.length} bytes — re-anchor it`);
 
@@ -39686,7 +39686,7 @@ test('#953 the in-flow section is wired into the zoom view, below the children',
   assert.ok(/container\.appendChild\(buildZoomBacklinks\(vp\.id\)\);/.test(cork),
     'the corkboard branch carries the backlinks section too');
   // It is in FLOW: no fixed positioning, and it reuses the strip's row CSS rather than forking it.
-  assert.ok(_src.includes('.zoom-bl{margin:26px 0 8px;padding-top:12px;border-top:1px solid var(--bdr)}'),
+  assert.ok(_src.includes('.zoom-bl{margin:24px 0 8px;padding-top:12px;border-top:1px solid var(--bdr)}'),
     'the section is an ordinary in-flow block');
   assert.ok(!/\.zoom-bl\{[^}]*position:fixed/.test(_src), 'and is not docked to the viewport');
   assert.ok(_src.includes('.zoom-bl .bl-item,.zoom-bl .bl-snippet,.zoom-bl .bl-subhd,.zoom-bl .bl-unlinked-label{white-space:normal'),
@@ -39740,7 +39740,7 @@ test('#1399 a dismissed docked panel takes its controls out of the tree — all 
   for (const m of rules) {
     const id = m[1];
     assert.ok(/visibility:hidden/.test(m[0]), `#${id} must be visibility:hidden while it is off-screen`);
-    assert.ok(/visibility 0s \.22s/.test(m[0]),
+    assert.ok(/transform var\(--dur-move\)[^}]*visibility 0s var\(--dur-move\)/.test(m[0]),
       `#${id} holds visibility for the length of the slide, so the animation is unchanged`);
     const on = between(NC, `#${id}.on{`, '}');
     assert.ok(/visibility:visible/.test(on), `#${id}.on restores it, or the panel could never be used at all`);
@@ -40112,7 +40112,7 @@ test('#898 the scope group scrolls instead of spilling the panel head', () => {
   // fixes both. It is the same one the toolbar uses, and `display:flex` deliberately is NOT
   // repeated in .graph-scope — .scroll-strip owns it, and duplicating it there is what once
   // rendered the quick bar 213px tall with its buttons stacked.
-  assert.ok(_src.includes(".graph-scope{gap:3px}"), 'the strip owns the layout; the group only sets its gap');
+  assert.ok(_src.includes(".graph-scope{gap:4px}"), 'the strip owns the layout; the group only sets its gap');
   assert.ok(!/\.graph-scope\{[^}]*display:flex/.test(_src), 'display:flex is not duplicated onto the group');
   assert.ok(_src.includes(".graph-head>.graph-title,.graph-head>.graph-count{flex-shrink:0}"),
     'the fixed head items keep their size so the strip is what gives');
@@ -43697,7 +43697,7 @@ test('#1560 the toolbar row can no longer overflow: the level control declutters
 
   // 1. The chip can give. Newline-anchored and matched whole so a nearby comment quoting the rule
   //    cannot satisfy the pin (#1518's guard went vacuous exactly that way).
-  const CHIP = '\n.save-status{display:inline-flex;align-items:center;gap:5px;flex-shrink:0;min-width:0;white-space:nowrap;';
+  const CHIP = '\n.save-status{display:inline-flex;align-items:center;gap:4px;flex-shrink:0;min-width:0;white-space:nowrap;';
   assert.ok(_src.includes(CHIP),
     '.save-status must carry min-width:0 (and stay flex-shrink:0 at wide widths, where nothing was broken)');
   assert.ok(_src.includes('.save-status .ss-text{overflow:hidden;text-overflow:ellipsis;min-width:0}'),

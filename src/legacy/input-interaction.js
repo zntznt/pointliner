@@ -2121,7 +2121,7 @@ function openDistributionPanel(node, kind, key) {
   ioCard.appendChild(sub);
   const area = document.createElement('div'); area.setAttribute('aria-live', 'off'); ioCard.appendChild(area);
   const barRow = (label, fillPct, extra) => {
-    const row = document.createElement('div'); row.style.cssText = 'display:flex;align-items:center;gap:8px;margin:3px 0;font-size:13px';
+    const row = document.createElement('div'); row.style.cssText = 'display:flex;align-items:center;gap:8px;margin:3px 0;font-size:var(--fs-md)';
     const lb = document.createElement('span'); lb.textContent = label;
     lb.style.cssText = 'flex:0 0 auto;min-width:52px;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums';
     const track = document.createElement('div'); track.style.cssText = 'flex:1 1 auto;height:14px;background:color-mix(in srgb,var(--fg) 8%,transparent);border-radius:var(--r-xs);overflow:hidden';
@@ -2143,9 +2143,9 @@ function openDistributionPanel(node, kind, key) {
         const maxPct = Math.max(...r.bars.map(b => b.pct), 1);
         for (const b of r.bars) area.appendChild(barRow(String(b.value), b.pct / maxPct * 100, `${b.pct.toFixed(1)}%`));
       } else {
-        const sp = document.createElement('div'); sp.style.cssText = 'font-family:var(--mono,monospace);font-size:16px;letter-spacing:-1px'; sp.textContent = sparkline(outcomes, 11); area.appendChild(sp);
+        const sp = document.createElement('div'); sp.style.cssText = 'font-family:var(--mono,monospace);font-size:var(--fs-xl);letter-spacing:-1px'; sp.textContent = sparkline(outcomes, 11); area.appendChild(sp);
       }
-      const cf = document.createElement('div'); cf.style.cssText = 'margin-top:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px';
+      const cf = document.createElement('div'); cf.style.cssText = 'margin-top:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:var(--fs-md)';
       const lbl = document.createElement('label'); lbl.textContent = 'Chance vs threshold'; lbl.setAttribute('for', 'dist-chance');
       const inp = document.createElement('input'); inp.type = 'number'; inp.id = 'dist-chance'; inp.className = 'props-input'; inp.value = String(Math.round(r.p50));
       inp.style.width = '80px'; inp.spellcheck = false;
@@ -2157,7 +2157,7 @@ function openDistributionPanel(node, kind, key) {
     } else {
       const maxPct = Math.max(...r.rows.map(x => x.pct), 1);
       for (const row of r.rows) area.appendChild(barRow(row.outcome || '(empty)', row.pct / maxPct * 100, `${row.pct.toFixed(1)}% (${row.count})`));
-      if (r.moreKinds > 0) { const mo = document.createElement('p'); mo.style.cssText = 'color:var(--muted);font-size:12px;margin-top:8px'; mo.textContent = `and ${r.moreKinds} more outcome${r.moreKinds === 1 ? '' : 's'} below the top ${DIST_BAR_MAX}`; area.appendChild(mo); }
+      if (r.moreKinds > 0) { const mo = document.createElement('p'); mo.style.cssText = 'color:var(--muted);font-size:var(--fs-sm);margin-top:8px'; mo.textContent = `and ${r.moreKinds} more outcome${r.moreKinds === 1 ? '' : 's'} below the top ${DIST_BAR_MAX}`; area.appendChild(mo); }
     }
   };
   paint();
@@ -2199,7 +2199,7 @@ function openPillAudit(node, key) {
   list.style.cssText = 'display:flex;flex-direction:column;max-height:44vh;overflow:auto';
   const line = (title, val, cls) => {
     const r = document.createElement('div');
-    r.style.cssText = 'display:flex;gap:10px;justify-content:space-between;font-size:13px;padding:3px 0;border-bottom:1px solid color-mix(in srgb,var(--fg) 6%,transparent)';
+    r.style.cssText = 'display:flex;gap:10px;justify-content:space-between;font-size:var(--fs-md);padding:3px 0;border-bottom:1px solid color-mix(in srgb,var(--fg) 6%,transparent)';
     const t = document.createElement('span'); t.textContent = title;
     t.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap' + (cls === 'muted' ? ';color:var(--muted)' : '');
     const v = document.createElement('span'); v.textContent = val;
@@ -2207,7 +2207,7 @@ function openPillAudit(node, key) {
     r.append(t, v); return r;
   };
   for (const c of a.contributors) list.appendChild(line(c.title, a.fn === 'count' ? '✓' : fmtN(c.value)));
-  if (!a.contributors.length) { const p = document.createElement('p'); p.style.cssText = 'color:var(--muted);font-size:13px'; p.textContent = `No point below carries a numeric ${a.prop} yet.`; list.appendChild(p); }
+  if (!a.contributors.length) { const p = document.createElement('p'); p.style.cssText = 'color:var(--muted);font-size:var(--fs-md)'; p.textContent = `No point below carries a numeric ${a.prop} yet.`; list.appendChild(p); }
   ioCard.appendChild(list);
 
   if (a.fn !== 'count' && a.contributors.length) {
@@ -2220,7 +2220,7 @@ function openPillAudit(node, key) {
 
   if (a.missing.length) {
     const warn = document.createElement('div');
-    warn.style.cssText = 'margin-top:14px;padding:9px 12px;border-radius:var(--r-sm);background:color-mix(in srgb,var(--bad) 12%,transparent);font-size:13px';
+    warn.style.cssText = 'margin-top:14px;padding:9px 12px;border-radius:var(--r-sm);background:color-mix(in srgb,var(--bad) 12%,transparent);font-size:var(--fs-md)';
     const h = document.createElement('div'); h.style.cssText = 'font-weight:600;margin-bottom:3px;color:var(--bad)';
     h.textContent = `${a.missing.length} point${a.missing.length === 1 ? '' : 's'} here ${a.missing.length === 1 ? 'is' : 'are'} not counted`;
     warn.appendChild(h);

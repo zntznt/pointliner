@@ -6448,7 +6448,7 @@ function openStarterGallery(opts = {}) {
     pick.setAttribute('aria-label', aria);
     const nm = document.createElement('span'); nm.className = 'tpl-name'; nm.textContent = name;
     const ds = document.createElement('span');
-    ds.style.cssText = 'font-size:12px;color:var(--muted);line-height:1.4;font-weight:400;white-space:normal;overflow-wrap:anywhere';
+    ds.style.cssText = 'font-size:var(--fs-sm);color:var(--muted);line-height:1.4;font-weight:400;white-space:normal;overflow-wrap:anywhere';
     ds.textContent = desc;
     pick.append(nm, ds);
     pick.addEventListener('click', onPick);
@@ -6510,7 +6510,7 @@ function openStarterGallery(opts = {}) {
   const more = document.createElement('a');
   more.href = 'https://github.com/zntznt/pointliner/tree/main/guide/solo-rpg';
   more.target = '_blank'; more.rel = 'noopener';
-  more.style.cssText = 'display:block;font-size:12px;color:var(--muted);margin:12px 0 2px;line-height:1.5;text-decoration:none';
+  more.style.cssText = 'display:block;font-size:var(--fs-sm);color:var(--muted);margin:12px 0 2px;line-height:1.5;text-decoration:none';
   // The link goes to guide/solo-rpg/ (solo-RPG worked examples only), so the copy must not
   // promise non-RPG content that isn't there, and must frame it as ONE specialized corner for
   // enthusiasts, not the app's identity: name solo-RPG plainly, no jargon roll-call. (#1214)

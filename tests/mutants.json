@@ -2197,8 +2197,8 @@
       "suite": "unit",
       "why": "min-width:0 is what lets a flex item shrink below its content; without it the chip stays rigid and the row overflows again",
       "file": "index.html",
-      "find": "gap:5px;flex-shrink:0;min-width:0;white-space:nowrap",
-      "replace": "gap:5px;flex-shrink:0;white-space:nowrap",
+      "find": "gap:4px;flex-shrink:0;min-width:0;white-space:nowrap",
+      "replace": "gap:4px;flex-shrink:0;white-space:nowrap",
       "kills": "#1560 the toolbar row can no longer overflow: the level control declutters, the strip has a floor, the chip yields last"
     },
     {
@@ -4264,8 +4264,8 @@
       "suite": "unit",
       "why": "#1590: .web-img-blocked reads a --bg-2 that no palette home declares again, so it silently means its fallback forever",
       "file": "index.html",
-      "find": "border-radius:var(--r-md);background:var(--bg);color:var(--muted);font-size:12.5px;cursor:pointer;max-width:100%;",
-      "replace": "border-radius:var(--r-md);background:var(--bg-2,var(--bg));color:var(--muted);font-size:12.5px;cursor:pointer;max-width:100%;",
+      "find": "border-radius:var(--r-md);background:var(--bg);color:var(--muted);font-size:var(--fs-sm);cursor:pointer;max-width:100%;",
+      "replace": "border-radius:var(--r-md);background:var(--bg-2,var(--bg));color:var(--muted);font-size:var(--fs-sm);cursor:pointer;max-width:100%;",
       "kills": "#1590 palette hygiene"
     },
     {

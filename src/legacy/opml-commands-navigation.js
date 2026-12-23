@@ -865,7 +865,7 @@ function flashHint(msg, _replay) {
     // #654: without width:max-content a centered fixed toast sized to ~50vw and wrapped a long hint
     // into a skinny column; size to content, clamped to the viewport so it never runs off-screen.
     + 'width:max-content;max-width:calc(100vw - 32px);'
-    + 'background:var(--fg);color:var(--bg);font-size:12.5px;padding:7px 14px;border-radius:var(--r-md);'
+    + 'background:var(--fg);color:var(--bg);font-size:var(--fs-md);padding:7px 14px;border-radius:var(--r-md);'
     + 'box-shadow:var(--sh-1);opacity:0;transition:opacity .15s;pointer-events:none';
   el.textContent = msg;
   if (!_replay) announce(msg); // every toast also reaches assistive tech via the #a11y-live region (a replayed hint was already announced when it was deferred)
@@ -888,7 +888,7 @@ function flashError(msg) {
   let el = document.getElementById('flash-hint');
   if (!el) { flashHint(''); el = document.getElementById('flash-hint'); }
   el.style.cssText = `position:fixed;bottom:${flashBottom()};left:50%;transform:translateX(-50%);z-index:800;`
-    + 'background:var(--bad);color:var(--bad-fg);font-size:12.5px;padding:7px 14px;border-radius:var(--r-md);'
+    + 'background:var(--bad);color:var(--bad-fg);font-size:var(--fs-md);padding:7px 14px;border-radius:var(--r-md);'
     + 'box-shadow:var(--sh-1);opacity:0;transition:opacity .15s;pointer-events:none;width:max-content;max-width:calc(100vw - 32px)';   // #654: size to content, not ~50vw
   el.textContent = msg;
   announce(msg);
