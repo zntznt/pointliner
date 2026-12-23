@@ -33183,7 +33183,7 @@ test('every toolbar-cluster icon is toggleable (present in TOOLBAR_FEATURES)', (
   const featureIds = nonEmpty(
     [...GUIDE_SRC.slice(fStart, fEnd).matchAll(/id:\s*'([^']+)'/g)].map(m => m[1]), 'TOOLBAR_FEATURES ids');
 
-  const notToggleable = btnIds.filter(id => !featureIds.includes(id));
+  const notToggleable = btnIds.filter(id => id !== 'btn-more' && !featureIds.includes(id));   // "⋯" only holds the others
   assert.deepEqual(notToggleable, [],
     `these toolbar icons cannot be toggled off (missing from TOOLBAR_FEATURES): ${notToggleable.join(', ')}`);
   // The inverse: no stale feature descriptor that names a button no longer in the cluster.
@@ -34171,7 +34171,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1174256;
+  const MAX_COMMENT_BYTES = 1174049;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
@@ -38433,7 +38433,7 @@ test('UXP-252 the touch roll picker is a MENU, not a palette (V-1)', () => {
   assert.ok(_src.includes("id:'roll-palette'"), 'the internal GUIDE id is deliberately unchanged');
 });
 
-test('UXP-258 the toolbar is one strip at every width: it scrolls, it never wraps', () => {
+test('UXP-258 the toolbar is one strip at every width: it never wraps', () => {
   // The row used to wrap below 560px (#827 item 14), which made the toolbar's HEIGHT a function of
   // the button count — a second line pushes every surface below it down. Wrapping also produced the
   // 145px indent UXP-257 had to correct at 510px. Single strip instead: the icons scroll.
@@ -38466,8 +38466,8 @@ test('UXP-258 the toolbar is one strip at every width: it scrolls, it never wrap
   // Wired to every input that can change the overflow state: scroll, resize, button visibility.
   assert.ok(/el\.addEventListener\('scroll', \(\) => syncScrollCue\(el\)/.test(_src), 'scroll must re-sync the cue');
   assert.ok(/new ResizeObserver\(\(\) => syncScrollCue\(el\)\)/.test(_src), 'a width change must re-sync the cue');
-  assert.ok(/syncScrollCues\(\);\s*\/\/ hiding\/showing buttons/.test(_src),
-    'applyToolbarPrefs must re-sync — hiding a button changes whether the strip overflows');
+  for (const fn of ['applyToolbarPrefs', 'syncChronicleButton'])
+    assert.match(fnBody(_src, fn), /fitToolbar\(\);/, `${fn} changes which buttons show, so it must refit`);
   // A keyboard-focused button must be revealed CLEAR of the fade (P3). scroll-padding-inline is
   // declared, but driving it showed Chromium's own focus scroll ignoring it — focusing the 8th
   // icon left it 8px past the strip edge with scrollLeft still 0. So the focusin handler is the
@@ -38476,6 +38476,16 @@ test('UXP-258 the toolbar is one strip at every width: it scrolls, it never wrap
     'the declarative half must stay for browsers that honour it');
   assert.ok(/addEventListener\('focusin', e => \{[\s\S]{0,400}scrollLeft \+=/.test(_src),
     'the focusin reveal is what actually clears the fade — CSS alone did not');
+});
+
+test('toolbarFoldOrder: the last buttons fold first, and Capture before them on touch', () => {
+  const ids = ['btn-builder', 'btn-capture', 'btn-journal', 'btn-notes'];
+  assert.deepEqual(host(c.toolbarFoldOrder(ids, false)), ['btn-notes', 'btn-journal', 'btn-capture', 'btn-builder']);
+  assert.deepEqual(host(c.toolbarFoldOrder(ids, true)), ['btn-capture', 'btn-notes', 'btn-journal', 'btn-builder']);
+  assert.deepEqual(host(c.toolbarFoldOrder(['btn-builder'], true)), ['btn-builder'], 'a Capture the user turned off stays off');
+  // a folded button cannot take focus, so every panel that returns focus to its button asks for the door
+  assert.match(fnBody(_src, 'stripReturnFocus'), /toolbarDoor\(btnId\)\?\.focus\(\);/);
+  assert.match(fnBody(_src, 'closeAgenda'), /toolbarDoor\('btn-agenda'\)\.focus\(\)/);
 });
 
 // ── #1178 / UXP-277: the openInsertDialog preview contract ───────────────────────────────────────
@@ -39262,7 +39272,7 @@ test('UXP-256 the toolbar row cannot let the level control land on the search bo
   // RATCHET. Re-measured with Help in the row and 30px squares: 38px between the search field and the
   // level control at 1280, the tightest width. One more button eats most of it, so adding one must
   // force a re-measure rather than silently re-creating the defect at a slightly different width.
-  const buttons = (_src.match(/class="tbtn[^"]*"/g) || []).length;
+  const buttons = (_src.match(/class="tbtn[^"]*"(?![^>]* hidden>)/g) || []).length;   // "⋯" shows only when others fold
   const MAX = 12;
   assert.ok(buttons <= MAX,
     `the toolbar has ${buttons} buttons (> ${MAX}). Each one pushes #level-ctl further left; ` +
@@ -43747,7 +43757,7 @@ test('#1560 the toolbar row can no longer overflow: the level control declutters
 
   // 3. The strip never collapses to nothing. A 5px window on a 417px strip has no visible front
   //    door (P2) even though every button is technically scrollable into it.
-  assert.ok(_src.includes('#tbtn-cluster{gap:2px;padding:5px 5px 0 0;margin:-5px -5px 0 0;min-width:44px}'),
+  assert.ok(_src.includes('#tbtn-cluster{gap:2px;padding:5px 5px 0 0;margin:-5px -5px 0 0;min-width:49px}'),
     '#tbtn-cluster needs a one-button floor');
 
   // 4. The alternate door is a real one: labelled buttons, not a bare segmented strip. This is what
@@ -43891,6 +43901,7 @@ test('#1586 every mousedown that acts has a keyboard twin, or a named and checke
     ...Object.fromEntries(['ic', 'linkIc', 'fnIc'].map(r => [`buildSelTb:${r}`, { why: '#sel-tb: Alt+F10 roves it from the caret, Enter/Space dispatch the icon mousedown',
       proof: /else if \(step\.run != null\) \{ endSelTbKbd\(\); items\[step\.run\]\.dispatchEvent\(new MouseEvent\('mousedown', \{ bubbles: true, cancelable: true \}\)\); \}/ }])),
     "(top):document.getElementById('btn-graph')": { why: 'a pre-click snapshot of the caret, not the action; the button’s own click is what Enter/Space fire', proof: /document\.getElementById\('btn-graph'\)\.addEventListener\('click', toggleGraph\);/ },
+    "(top):document.getElementById('btn-more')": { why: 'the same snapshot, taken for the graph row behind it', proof: /document\.getElementById\('btn-more'\)\.addEventListener\('click', showFoldedTools\);/ },
   };
 
   const dead = [], used = new Set(), twins = new Set();

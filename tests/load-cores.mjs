@@ -181,7 +181,7 @@ export function loadCores() {
     'pointerMoved',         // #1912: a menu hover counts only when the pointer really moved
     'canShiftPoint',        // #1589: can a point indent/outdent (swipe cue + Tab share it)
     'touchHintDue',         // #1880: the one-time touch tip waits for no dialog over the outline
-    'scrollCueClasses',     // UXP-259: which edge fades a .scroll-strip shows
+    'scrollCueClasses', 'toolbarFoldOrder',     // UXP-259: which edge fades a .scroll-strip shows
     'tagHit', 'stripStateTags', 'ancestorTagText', 'tagScanText', 'extendAncTagText',   // tag inheritance
     'searchBlob',           // doc-cache: the text-term haystack
     'countDescendants',     // #1581 doc-cache: the collapse badge's subtree count (per node, per generation)

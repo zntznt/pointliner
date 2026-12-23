@@ -665,7 +665,7 @@ function stripReturnFocus(returnId, btnId) {
   // Blur first: focus parked on a toolbar button means the outline's arrows do not reach the row
   // cursor at all (outlineOwnsKeys, #1512) and Enter re-opens the strip you were leaving.
   if (plan.to === 'cursor') { document.activeElement?.blur?.(); moveRowCursor(plan.id); return; }
-  document.getElementById(btnId)?.focus();
+  toolbarDoor(btnId)?.focus();
 }
 
 let captureReturnId = null;
@@ -1341,7 +1341,7 @@ function syncChronicleButton() {
   const btn = document.getElementById('btn-chronicle'); if (!btn) return;
   const bound = !!chronicleHome();
   btn.style.display = bound ? '' : 'none';
-  syncScrollCues();  // an 11th visible icon can push the strip into overflow
+  fitToolbar();
   if (!bound && chronicleOpen) closeChronicleStrip();
 }
 function toggleChronicleStrip() { if (chronicleOpen) closeChronicleStrip(); else openChronicleStrip(); }

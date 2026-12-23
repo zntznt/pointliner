@@ -712,6 +712,51 @@ test('the toolbar is one quiet row: equal buttons, tint only for what is on, and
   await pg.close();
 });
 
+test('a toolbar button that does not fit is in the ⋯ menu by name, works from there, and gets focus back', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const state = () => pg.evaluate(() => { const s = document.getElementById('tbtn-cluster'), vis = e => e.offsetWidth > 0;
+    return { over: s.scrollWidth - s.clientWidth, more: vis(document.getElementById('btn-more')), folded: TOOLBAR_FEATURES.filter(f => document.getElementById(f.id).classList.contains('tb-folded')).map(f => f.name),
+      lost: TOOLBAR_FEATURES.filter(f => f.id !== 'btn-chronicle' && !vis(document.getElementById(f.id)) && !document.getElementById(f.id).classList.contains('tb-folded')).map(f => f.name) }; });
+  for (const w of [1280, 1000, 820, 700, 561, 560, 390, 320]) {
+    await pg.setViewportSize({ width: w, height: 700 }); await settle(pg);
+    const s = await state();
+    assert.ok(s.over <= 1, `${w}: nothing is scrolled out of sight (${s.over}px)`);
+    assert.deepEqual(s.lost, [], `${w}: every button is on the bar or in the menu`);
+    assert.equal(s.more, s.folded.length > 0, `${w}: ⋯ shows exactly when something is behind it`);
+    if (w >= 1000) assert.deepEqual(s.folded, [], `${w}: all of it fits`);
+  }
+  // Mid-edit, by mouse: the menu names what folded, the strip opens, and Escape gives the caret back.
+  await pg.setViewportSize({ width: 390, height: 700 });
+  await pg.evaluate(() => { root.children = [mkNode('Alpha beta')]; buildIndex(root, null); markDirty(); render(); }); await settle(pg);
+  const { folded } = await state();
+  assert.ok(folded.includes('Agenda') && folded.includes('Notes'), 'precondition: ' + folded);
+  const rows = () => pg.evaluate(() => [...document.querySelectorAll('#mt-colpanel.on .mt-col-item')].map(e => e.innerText.replace(/\s+/g, ' ').trim()));
+  await pg.click('#btn-more'); await settle(pg);
+  assert.deepEqual((await rows()).map(r => r.replace(/ (shown|hidden|on)$/, '')), folded, 'the menu lists them by name, in order');
+  await pg.click('#btn-more'); await settle(pg);
+  assert.deepEqual(await rows(), [], 'a second press closes it');
+  // By keyboard: a panel that opens from the menu hands focus back to ⋯, its own button being folded.
+  await pg.focus('#btn-more'); await pg.keyboard.press('Enter'); await waitFn(pg, () => document.activeElement?.classList.contains('mt-col-item'));
+  for (let i = folded.indexOf('Agenda'); i > 0; i--) await pg.keyboard.press('ArrowDown');
+  await pg.keyboard.press('Enter');
+  await waitFn(pg, () => agendaOpen && document.getElementById('agenda-strip').contains(document.activeElement));
+  assert.equal(await pg.evaluate(() => document.getElementById('btn-more').classList.contains('active')), true, 'the tint says something behind it is open');
+  await pg.keyboard.press('Escape'); await settle(pg);
+  assert.equal(await pg.evaluate(() => document.activeElement.id), 'btn-more');
+  assert.equal(await pg.evaluate(() => document.getElementById('btn-more').classList.contains('active')), false, 'and goes with it');
+  // Journal, folded here by turning the others' order round, still returns to the edit it interrupted.
+  await pg.evaluate(() => { const i = TOOLBAR_FEATURES.findIndex(f => f.id === 'btn-journal'); TOOLBAR_FEATURES.push(...TOOLBAR_FEATURES.splice(i, 1)); applyToolbarPrefs(); }); await settle(pg);
+  await pg.click('.node-content'); await pg.keyboard.press('Home'); for (let i = 0; i < 5; i++) await pg.keyboard.press('ArrowRight');
+  await pg.click('#btn-more'); await settle(pg);
+  await pg.evaluate(() => { lastEdit.t -= 1000; });   // reading a menu outlasts the 400 ms a blurred edit stays fresh
+  await pg.locator('#mt-colpanel .mt-col-item', { hasText: 'Journal' }).click();
+  await waitFn(pg, () => document.getElementById('journal-strip').contains(document.activeElement));
+  await pg.keyboard.press('Escape'); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => { const e = document.querySelector('.node-content[data-editing]'); return e && [document.activeElement === e, getCaretOffset(e)]; }), [true, 5], 'the caret is back where it was');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 test('strips and breadcrumbs share the text column, and a toast clears the selection bar', { skip: skip() }, async () => {
   const pg = await fresh();
   await pg.evaluate(() => { const p = mkNode('Parent'); p.children = [mkNode('One'), mkNode('Two')]; root.children = [p]; buildIndex(root, null); markDirty(); render(); toggleCapture(); openAgenda(); });
@@ -9345,8 +9390,7 @@ test('#1560 every toolbar control is reachable at every width, and the level doo
     await settle(pg);
 
     const g = await pg.evaluate(async () => {
-      // These buttons are MEANT to be reached by swiping, so each one is revealed in turn and then
-      // judged. Scrolling the strip ONCE to its far end is not the same test: it hides the near-end
+      // Each button is revealed in turn and then judged. Scrolling the strip ONCE to its far end is not the same test: it hides the near-end
       // buttons, and reported 6 dead controls at 820px, a width that is demonstrably fine.
       const strip = document.getElementById('tbtn-cluster');
       strip.style.scrollBehavior = 'auto';
@@ -9365,13 +9409,13 @@ test('#1560 every toolbar control is reachable at every width, and the level doo
         if (!t || !(t === el || el.contains(t))) dead.push(el.id || String(el.className).split(' ')[0]);
       }
       const lvl = document.getElementById('level-ctl');
-      return { dead, count: btns.length, strip: strip.clientWidth,
+      return { dead, count: btns.length, folded: strip.querySelectorAll('.tb-folded').length, strip: strip.clientWidth,
                stripRight: Math.round(strip.getBoundingClientRect().right), innerWidth,
                levelInToolbar: getComputedStyle(lvl).display !== 'none',
                fmRow: getComputedStyle(document.getElementById('fm-levels-row')).display !== 'none' };
     });
 
-    assert.ok(g.count >= 5, `${width}: expected the toolbar's buttons, found ${g.count} — a walk over nothing reports clean`);
+    assert.ok(g.count + g.folded >= 10, `${width}: expected the toolbar's buttons, found ${g.count} and ${g.folded} folded — a walk over nothing reports clean`);
     assert.deepEqual(g.dead, [], `${width}: ${g.dead.length} toolbar control(s) with no hit-testable pixel`);
     // The strip must be ON screen and wide enough to show a control, not merely scrollable in
     // principle. Its 5px remnant at x 650 in a 620px window satisfied "scrollable" and was useless.
