@@ -874,7 +874,7 @@ function attachDateCalendar(input, host, isDate, onPicked) {
   isDate = isDate || (() => true);
   const picker = buildDatePicker({
     initialEpoch: parseDueDate(input.value.trim()),
-    onPick: ep => { input.value = formatEpochDays(ep); input.dispatchEvent(new Event('input', { bubbles: true })); input.focus(); if (onPicked) onPicked(ep); },
+    onPick: ep => { input.value = formatEpochDays(ep); input.dispatchEvent(new Event('input', { bubbles: true })); if (IS_TOUCH) show(); else input.focus(); if (onPicked) onPicked(ep); },
     onEscape: () => input.focus(),
   });
   host.appendChild(picker.el);
@@ -886,6 +886,7 @@ function attachDateCalendar(input, host, isDate, onPicked) {
     } else host.classList.remove('cal-open');
   };
   const sync = () => picker.sync(parseDueDate(input.value.trim()));
+  const show = () => { sync(); host.classList.add('cal-open'); picker.focusGrid(); };   // the calendar without the text field, so without a keyboard
   input.addEventListener('focus', () => { sync(); open(); });
   input.addEventListener('input', () => { sync(); open(); });
   host.addEventListener('focusin', open);
@@ -894,8 +895,8 @@ function attachDateCalendar(input, host, isDate, onPicked) {
   // Checking synchronously would close the calendar mid-navigation; on the next
   // tick focus is back inside the host, so only a genuine focus-leave closes it.
   host.addEventListener('focusout', () => { setTimeout(() => { if (!host.contains(document.activeElement)) host.classList.remove('cal-open'); }, 0); });
-  input.addEventListener('keydown', e => { if (e.key === 'ArrowDown' && isDate()) { e.preventDefault(); host.classList.add('cal-open'); picker.focusGrid(); } });
-  return { refresh: open, sync };
+  input.addEventListener('keydown', e => { if (e.key === 'ArrowDown' && isDate()) { e.preventDefault(); show(); } });
+  return { refresh: open, sync, show };
 }
 
 // ── #1506: a dialog Save that REFUSES ───────────────────────────────────────────────────────────
@@ -949,9 +950,6 @@ function openDueDateDialog(nodeId, targets = null, focusKey = 'due') {
   const dueInit   = propVal('due') || (startInit ? '' : formatEpochDays(dueDateToday()));
   const repeatInit = propVal(REPEAT_KEY);
 
-  // UXP-247: head, footer, cancel and the shell globals come from the shared shell. A date row with
-  // an inline day picker is exactly the kind of body the shell is meant to allow, rather than
-  // forcing it through a fixed field vocabulary.
   const _shell = openDialogShell({
     icon: DUE_ICON, title: 'Schedule', guideId: 'dates',
     // keyed by the point, so a half-typed repeat phrase comes back to THAT task
@@ -990,8 +988,8 @@ function openDueDateDialog(nodeId, targets = null, focusKey = 'due') {
     updatePreview();
     f.append(lbl, inp, preview);
     // inline calendar — always a date field here, so isDate is implicitly true
-    attachDateCalendar(inp, f, null, onDayPick);
-    return { f, inp, valid: () => { const v = inp.value.trim(); return !v || parseDueDate(v) !== null; } };
+    const { show } = attachDateCalendar(inp, f, null, onDayPick);
+    return { f, inp, show, valid: () => { const v = inp.value.trim(); return !v || parseDueDate(v) !== null; } };
   }
 
   // Picking a calendar day COMMITS-AND-CLOSES when the OTHER field is empty (the common
@@ -1082,8 +1080,9 @@ function openDueDateDialog(nodeId, targets = null, focusKey = 'due') {
     if (e.key === 'Escape') { e.preventDefault(); _cancelDue(); }   // the shell's close: keeps the draft
   }));
   // #1777: a start or repeat chip opens on the field it was clicked to change; any other door on Due
-  const first = (focusKey === 'start' ? startF : focusKey === REPEAT_KEY ? repeatF : dueF).inp;
-  requestAnimationFrame(() => { first.select(); first.focus(); });
+  const first = focusKey === 'start' ? startF : focusKey === REPEAT_KEY ? repeatF : dueF;
+  if (IS_TOUCH && first.show) first.show();   // now, so the shell's own fallback does not take the text field
+  else requestAnimationFrame(() => { first.inp.select(); first.inp.focus(); });
 }
 
 // ─── outline constraint / lint dialog (F2) ───────────────────────────────────

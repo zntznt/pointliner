@@ -1528,6 +1528,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 - `dialogReturnTarget` — The ONE place a dialog's shell lives, so a shell fix (drafts, cancel, focus) reaches every
 - `openDialogShell`
+- `focusOnOpen` — On touch a focused text field raises the keyboard over half the screen. A surface you can finish by
 - `openInsertDialog`
 - `closeIo`
 - `focusReturnTarget` — #1723: a point's focus handler enters edit and rebuilds its HTML, so a plain focus() would leave the caret

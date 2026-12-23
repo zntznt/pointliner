@@ -34171,7 +34171,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1174049;
+  const MAX_COMMENT_BYTES = 1173855;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
@@ -34870,7 +34870,7 @@ test('#1464 B6: a menu row that acts leaves focus somewhere usable', () => {
 // Driven for every BUILDER_FORMS member in tests/browser.mjs; this pins the handler they all share.
 test('#1877 an embedded builder form hands focus to the builder search when it cancels', () => {
   const cancel = between(fnBody(_src, 'showBuilderForm'), ".builder-form-cancel').addEventListener('click'", 'return true;');
-  assert.match(cancel, /renderBuilderPane\(cmd\);\s*\/\/[^\n]*\n\s*const searchEl = ioCard\.querySelector\('\.builder-search'\);\s*if \(searchEl && searchEl\.isConnected\) searchEl\.focus\(\);/,
+  assert.match(cancel, /renderBuilderPane\(cmd\);\s*\/\/[^\n]*\n\s*const searchEl = ioCard\.querySelector\('\.builder-search'\);\s*if \(searchEl && searchEl\.isConnected\) focusOnOpen\(searchEl, ioCard\);/,
     'after the pane re-renders, focus goes to the builder search, as the _dialogCancel branch does');
 });
 
@@ -44812,7 +44812,7 @@ test('#1777 Edit variable lands on the value, and an Enter that cannot save says
   assert.match(fnBody(_src, 'openPropChip'), /else openPropsDialog\(chip\.dataset\.propsId, null, chip\.dataset\.propKey\);/, 'a value chip names its key');
   assert.match(fnBody(_src, 'openPropChip'), /openDueDateDialog\(chip\.dataset\.propsId, null, chip\.dataset\.propKey\)/, 'a date chip names its key');
   assert.match(fnBody(_src, 'openPropsDialog'), /const at = focusKey \? props\.findIndex\(p => p\.key\.trim\(\)\.toLowerCase\(\) === focusKey\) : -1;/, 'Properties finds the chip\'s row');
-  assert.match(fnBody(_src, 'openDueDateDialog'), /const first = \(focusKey === 'start' \? startF : focusKey === REPEAT_KEY \? repeatF : dueF\)\.inp;/, 'Schedule lands on the chip\'s date');
+  assert.match(fnBody(_src, 'openDueDateDialog'), /const first = focusKey === 'start' \? startF : focusKey === REPEAT_KEY \? repeatF : dueF;/, 'Schedule lands on the chip\'s date');
   assert.match(fnBody(_src, 'openInsertDialog'), /if \(!valid\(\)\) \{[^}]*return refuseDialogSave\(miss && inputs\[miss\.key\], miss \? `Not saved\. \$\{miss\.label\} is required\.` : 'Not saved\. Check the fields above\.'\);/,
     'the insert dialog sibling refuses out loud too');
 });
