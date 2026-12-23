@@ -4670,18 +4670,18 @@ test('a list reads as text: properties end their line, row doors wait, and an op
   const door = () => pg.evaluate(() => getComputedStyle(document.querySelector('.node-row > .addrow-affordance')).opacity);
   assert.equal(await door(), '1', 'Guided teaches, so the row doors show');
   await pg.evaluate(() => { setVerbosity('standard'); document.activeElement?.blur(); }); await settle(pg);
-  await pg.waitForFunction(() => getComputedStyle(document.querySelector('.node-row > .addrow-affordance')).opacity === '0');   // Standard: they wait
+  await waitFn(pg, () => getComputedStyle(document.querySelector('.node-row > .addrow-affordance')).opacity === '0');   // Standard: they wait
   await pg.hover('.node-row:has(> .addrow-affordance)');
-  await pg.waitForFunction(() => getComputedStyle(document.querySelector('.node-row > .addrow-affordance')).opacity === '1');
+  await waitFn(pg, () => getComputedStyle(document.querySelector('.node-row > .addrow-affordance')).opacity === '1');
   await pg.mouse.move(5, 690);
   await pg.evaluate(() => moveRowCursor(root.children[0].id)); await settle(pg);
-  await pg.waitForFunction(() => getComputedStyle(document.querySelector('.node-row > .addrow-affordance')).opacity === '1');   // the keyboard's way to see them
+  await waitFn(pg, () => getComputedStyle(document.querySelector('.node-row > .addrow-affordance')).opacity === '1');   // the keyboard's way to see them
 
   const page = () => pg.evaluate(() => ({ from: document.getElementById('zoom-bl')?.hidden === false, view: !!document.querySelector('.zoom-view-toggle') }));
-  await pg.evaluate(() => zoomTo(root.children[1].id)); await pg.waitForFunction(() => blGatherWarm(focusedId)); await settle(pg);
+  await pg.evaluate(() => zoomTo(root.children[1].id)); await waitFn(pg, () => blGatherWarm(focusedId)); await settle(pg);
   assert.deepEqual(await page(), { from: false, view: false }, 'nothing links here and there is nothing to lay out, so neither shows');
   await pg.evaluate(() => { const n = mkNode('See [[#' + root.children[1].id + ']]'); root.children.push(n); buildIndex(root, null); markDirty(); render(); });
-  await pg.waitForFunction(() => document.getElementById('zoom-bl')?.hidden === false);
+  await waitFn(pg, () => document.getElementById('zoom-bl')?.hidden === false);
   await pg.evaluate(() => zoomTo(root.children[0].id)); await settle(pg);
   assert.equal((await page()).view, true, 'a point with several children offers Cards');
   assert.deepEqual(pageErrors, []);
