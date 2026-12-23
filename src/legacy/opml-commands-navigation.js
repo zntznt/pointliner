@@ -1017,6 +1017,20 @@ function renderBreadcrumb() {
   const cur = path[path.length-1];
   bar.appendChild(mkSep());
   const ce = mkCrumb(crumbLabel(cur), null); ce.classList.add('current'); bar.appendChild(ce);
+  requestAnimationFrame(fitBreadcrumb);
+}
+// A short path sits between the save status and the search field; only one too long for that gap
+// earns a row of its own.
+function fitBreadcrumb() {
+  const bar = document.getElementById('breadcrumb-row'), search = document.getElementById('search-wrap');
+  if (!bar.classList.contains('visible') || search.matches(':focus-within')) return;   // the focused field is wider; refits when it narrows
+  const seat = document.getElementById('save-status'), tabs = document.getElementById('doc-tabs');
+  if (seat.nextElementSibling !== bar) seat.after(bar);
+  bar.classList.add('inline');
+  const room = search.getBoundingClientRect().left - bar.getBoundingClientRect().left - 16;
+  if (bar.scrollWidth <= room) return;
+  bar.classList.remove('inline');
+  tabs.after(bar);
 }
 // A base has no prose title (its text is the table markdown), so show a clean label
 // rather than a row of pipes in the breadcrumb.

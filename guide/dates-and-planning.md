@@ -50,7 +50,7 @@ They are ordinary points, so you can edit, reschedule or delete any of them.
 ## Agenda and calendar
 
 See all your upcoming work without scrolling the document. Click the **calendar button** in the
-toolbar to open the agenda below the breadcrumb (click it again to close).
+toolbar to open the agenda below the toolbar (click it again to close).
 
 A compact **List** is always shown, ordered by urgency (most overdue and soonest-due first, with
 done points sunk to the end) so nothing gets lost. Beside it, a single **view switcher** opens one

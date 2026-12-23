@@ -4658,6 +4658,24 @@
     {"id": "base-header-off-its-column", "suite": "browser", "why": "a number header sat short of its column, where the menu arrow was held", "file": "index.html", "find": ".mt-colhead.mt-a-right{padding-right:2px;padding-left:24px}", "replace": "", "kills": "a base lines its headers up with their columns"},
     {"id": "finished-row-reads-overdue", "suite": "browser", "why": "a DONE row's met deadline was painted red", "file": "index.html", "find": "  if (status && keywordIsDone(status)) return false;\n", "replace": "", "kills": "a base lines its headers up with their columns"},
     {"id": "graph-tap-circle-painted", "suite": "browser", "why": "the dot rule outranked the tap circle's transparent fill, so every node wore a visible target", "file": "index.html", "find": ".graph-node circle.graph-hit{fill:transparent;stroke:none;pointer-events:none}", "replace": ".graph-hit{fill:transparent;stroke:none;pointer-events:none}", "kills": "the graph paints dots and not their tap circles"},
-    {"id": "graph-labels-ignore-each-other", "suite": "unit", "why": "labels were always drawn to one side, over whatever was there", "file": "index.html", "find": "      if (placed.some(q => hits(box, q)) || dots.some(q => q.id !== o.id && hits(box, q))) return;\n", "replace": "", "kills": "graph labels take a free slot"}
+    {"id": "graph-labels-ignore-each-other", "suite": "unit", "why": "labels were always drawn to one side, over whatever was there", "file": "index.html", "find": "      if (placed.some(q => hits(box, q)) || dots.some(q => q.id !== o.id && hits(box, q))) return;\n", "replace": "", "kills": "graph labels take a free slot"},
+    {
+      "id": "breadcrumb-always-takes-a-row",
+      "suite": "browser",
+      "why": "opening a point added a near-empty second row to the toolbar",
+      "file": "index.html",
+      "find": "  if (bar.scrollWidth <= room) return;",
+      "replace": "  if (bar.scrollWidth > 1e6) return;",
+      "kills": "a short breadcrumb sits in the bar"
+    },
+    {
+      "id": "breadcrumb-refits-against-the-focused-search",
+      "suite": "browser",
+      "why": "the focused search field is three times wider, so measuring then grew the bar while typing",
+      "file": "index.html",
+      "find": "|| search.matches(':focus-within')) return;",
+      "replace": ") return;",
+      "kills": "a short breadcrumb sits in the bar"
+    }
   ]
 }
