@@ -287,8 +287,7 @@ fileMenu.addEventListener('keydown', e => {
     e.preventDefault();
     const tierInd = document.getElementById('fm-tier-ind');
     const order = [search, tierInd, ...navBtns, ...rows].filter(Boolean);
-    const i = order.indexOf(active);
-    const d = e.shiftKey ? -1 : 1;
+    const d = e.shiftKey ? -1 : 1, at = order.indexOf(active), i = at < 0 && d < 0 ? 0 : at;   // from the panel itself: the first, or the last
     order[(i + d + order.length) % order.length]?.focus();
     return;
   }
@@ -4042,11 +4041,7 @@ function openBuilder(trigger) {
       pane.focus();
     } else if (e.key === 'Escape') {
       e.stopPropagation();
-      // _dialogCancel returns to the BUILDER, so focus must go with it, or it falls onto the point
-      // BEHIND the overlay and typing lands invisibly under a full-screen modal. (#1464)
-      if (_dialogCancel) { _dialogCancel(); if (searchEl && searchEl.isConnected) searchEl.focus(); }
-      else if (pane.querySelector('.builder-form-cancel')) { pane.querySelector('.builder-form-cancel').click(); }
-      else closeBuilder(true);
+      builderStepBack();
     }
   });
   // Pane: Shift+Tab back to nav, Escape closes
@@ -4069,11 +4064,7 @@ function openBuilder(trigger) {
       else applyBuilder();
     } else if (e.key === 'Escape') {
       e.stopPropagation();
-      // _dialogCancel returns to the BUILDER, so focus must go with it, or it falls onto the point
-      // BEHIND the overlay and typing lands invisibly under a full-screen modal. (#1464)
-      if (_dialogCancel) { _dialogCancel(); if (searchEl && searchEl.isConnected) searchEl.focus(); }
-      else if (pane.querySelector('.builder-form-cancel')) { pane.querySelector('.builder-form-cancel').click(); }
-      else closeBuilder(true);
+      builderStepBack();
     }
   });
   // Load dialog form or GUIDE entry when pane receives focus (Tab/Right from search or nav)
@@ -4179,6 +4170,16 @@ function openBuilder(trigger) {
   // Backdrop-dismiss is handled globally (ioBack mousedown → ioCancel, set to closeBuilder above), so
   // no separate click listener here. (#1023)
   if (trigger) searchEl.focus(); else focusOnOpen(searchEl, ioCard);   // a typed / @ { is mid-word: keep typing
+}
+
+// Escape in All commands: out of the form that is open, else out of the window.
+function builderStepBack() {
+  const formCancel = ioCard.querySelector('.builder-form-cancel');
+  // _dialogCancel returns to the BUILDER, so focus must go with it, or it falls onto the point
+  // BEHIND the overlay and typing lands invisibly under a full-screen modal. (#1464)
+  if (_dialogCancel) { _dialogCancel(); ioCard.querySelector('.builder-search')?.focus(); }
+  else if (formCancel) formCancel.click();
+  else closeBuilder(true);
 }
 
 // The one closeBuilder — shared by openBuilder (via ioCancel + its handlers) and the top-level

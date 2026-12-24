@@ -7623,6 +7623,43 @@ test('a click on a blank part of any window keeps the keyboard in it', { skip: s
   await pg.close();
 });
 
+// What the card must not take over: a form inside All commands is one step of Escape, a list that scrolls is
+// still what the page keys scroll, and the File menu's own Tab order starts at its ends.
+test('after a click on a blank part, Escape steps back once, the page keys scroll that list, and Shift+Tab starts at the end', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const blank = async sel => { const b = await pg.locator(sel).first().boundingBox(); await pg.mouse.click(b.x + 4, b.y + 4); await settle(pg); };
+  const start = () => pg.evaluate(() => { closeIo(); closeFileMenu(); document.activeElement?.blur(); setVerbosity('guided'); root.children = Array.from({ length: 80 }, (_, i) => mkNode('Point ' + i)); buildIndex(root, null); markDirty(); render(); window.scrollTo(0, 0); });
+  for (const [search, field] of [['Math', '#io-fld-expr'], ['Meter', '.builder-field-input']]) {   // a dialog in the pane, and a form of its own
+    await start(); await pg.evaluate(() => launchBuilder()); await settle(pg);
+    await pg.locator('.builder-search').fill(search); await settle(pg); await pg.keyboard.press('Enter'); await settle(pg);
+    await pg.locator('.builder-pane ' + field).first().fill('6'); await settle(pg);
+    await blank('.builder-header');
+    await pg.keyboard.press('Escape'); await settle(pg);
+    assert.deepEqual(await pg.evaluate(f => [ioCard.classList.contains('builder-open'), !!ioCard.querySelector('.builder-pane ' + f)], field), [true, false], `${search}: Escape closes the form and not the window`);
+    await pg.keyboard.press('Escape'); await settle(pg);
+    assert.equal(await pg.evaluate(() => ioBack.classList.contains('on')), false, `${search}: and the next one closes the window`);
+  }
+  for (const [name, open, sel] of [['the guide', () => openGuide(), '.guide-nav-group'], ['All commands', () => launchBuilder(), '.builder-nav > :not(.builder-item)'], ['the gallery', () => openStarterGallery(), '.tpl-list']]) {
+    await start(); await pg.evaluate(open); await settle(pg);
+    const top = () => pg.evaluate(s => { let e = ioCard.querySelector(s); while (e && !(e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement; return [e ? e.scrollTop : null, scrollY]; }, sel);
+    assert.deepEqual(await top(), [0, 0], `precondition: ${name} has a list that scrolls`);
+    // the first spot in the list that is not on a control
+    const at = await pg.evaluate(s => { const r = ioCard.querySelector(s).getBoundingClientRect(); for (let y = r.top + 2; y < innerHeight - 40; y += 2) { const e = document.elementFromPoint(r.left + 6, y); if (ioCard.contains(e) && !e.closest('button, [role=option], input')) return { x: r.left + 6, y }; } }, sel);
+    await pg.mouse.click(at.x, at.y); await settle(pg);
+    await pg.keyboard.press('PageDown');
+    let list, page; for (let i = 0; i < 60 && !(list > 100 || page); i++) { await settle(pg); [list, page] = await top(); }   // it scrolls smoothly
+    assert.ok(list > 100 && page === 0, `${name}: Page Down scrolls its list (${list}), not the page behind (${page})`);
+    assert.ok(await pg.evaluate(() => document.activeElement.matches('.builder-item') || getComputedStyle(document.activeElement).outlineStyle === 'none'), `${name}: no ring round the list (a selected command keeps its own)`);
+    await pg.keyboard.press('Escape'); await settle(pg);
+    assert.equal(await pg.evaluate(() => ioBack.classList.contains('on')), false, `${name}: Escape still closes it`);
+  }
+  await start(); await pg.evaluate(() => openFileMenu()); await settle(pg);
+  await blank('#file-menu');
+  await pg.keyboard.press('Shift+Tab');
+  assert.ok(await pg.evaluate(() => document.activeElement === fmItems().at(-1)), 'File menu: Shift+Tab goes to its last row');
+  await pg.close();
+});
+
 test('a See also topic in All commands opens in place and keeps the keyboard', { skip: skip() }, async () => {
   const pg = await fresh();
   for (const how of ['click', 'Enter']) {

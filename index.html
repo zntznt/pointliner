@@ -3056,7 +3056,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
 .var-pick-card:focus-visible,.dice-edit:focus-visible,.mk-edit:focus-visible,.gr-edit:focus-visible,
 .math-edit:focus-visible,.var-edit:focus-visible,.est-edit:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 /* menu rows: inset ring so the scrollable panel doesn't clip it (matches #bpop) */
-#io-card:focus,#file-menu:focus,#graph-panel:focus,#timeline-panel:focus{outline:none}   /* the panel itself, not a control: a click on a blank part of it, or focusOnOpen */
+#io-card:focus,#file-menu:focus,#graph-panel:focus,#timeline-panel:focus,.scroll-hold:focus{outline:none}   /* the panel itself, not a control: a click on a blank part of it, or focusOnOpen */
 #file-menu .cmd-item:focus-visible,.mt-col-item:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
 /* reduced motion (UXP-17): collapse every animation/transition to imperceptible.
    Additive and global — subsumes the two earlier per-widget rules. */
@@ -27398,7 +27398,13 @@ function closeBuilderWindow() {
   if (restoreChromeReturn()) ioReturnFocus = null;
   closeIo();
 }
-ioBack.addEventListener('mousedown', e => { if (e.target === ioBack) (ioCancel || closeIo)(); });
+ioBack.addEventListener('mousedown', e => {
+  if (e.target === ioBack) { (ioCancel || closeIo)(); return; }
+  // The card takes a click on a blank part (tabindex=-1), and with it the page keys. A list that scrolls
+  // inside it must stay the nearest thing to focus, so the keys go on scrolling what was clicked.
+  for (let el = e.target; el && el !== ioCard; el = el.parentElement)
+    if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) { if (!el.hasAttribute('tabindex')) { el.tabIndex = -1; el.classList.add('scroll-hold'); } break; }
+});
 // Focus trap: Tab cycles within the dialog, never escaping to background content.
 // Escape: universal cancel for ANY open io-card dialog (P1-3 outward-resolve order).
 // Routed through ioCancel so every current and future dialog gets Esc-to-close for free,
@@ -27406,7 +27412,7 @@ ioBack.addEventListener('mousedown', e => { if (e.target === ioBack) (ioCancel |
 // closeIo nulls ioCancel, so a dialog that ALSO registers its own Escape stays idempotent.
 ioBack.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
-    if (ioBack.classList.contains('on') && ioCancel) { e.preventDefault(); ioCancel(); }
+    if (ioBack.classList.contains('on') && ioCancel) { e.preventDefault(); (e.target === ioCard && ioCard.classList.contains('builder-open') ? builderStepBack : ioCancel)(); }
     return;
   }
   if (e.key !== 'Tab') return;
@@ -45057,8 +45063,7 @@ fileMenu.addEventListener('keydown', e => {
     e.preventDefault();
     const tierInd = document.getElementById('fm-tier-ind');
     const order = [search, tierInd, ...navBtns, ...rows].filter(Boolean);
-    const i = order.indexOf(active);
-    const d = e.shiftKey ? -1 : 1;
+    const d = e.shiftKey ? -1 : 1, at = order.indexOf(active), i = at < 0 && d < 0 ? 0 : at;   // from the panel itself: the first, or the last
     order[(i + d + order.length) % order.length]?.focus();
     return;
   }
@@ -48812,11 +48817,7 @@ function openBuilder(trigger) {
       pane.focus();
     } else if (e.key === 'Escape') {
       e.stopPropagation();
-      // _dialogCancel returns to the BUILDER, so focus must go with it, or it falls onto the point
-      // BEHIND the overlay and typing lands invisibly under a full-screen modal. (#1464)
-      if (_dialogCancel) { _dialogCancel(); if (searchEl && searchEl.isConnected) searchEl.focus(); }
-      else if (pane.querySelector('.builder-form-cancel')) { pane.querySelector('.builder-form-cancel').click(); }
-      else closeBuilder(true);
+      builderStepBack();
     }
   });
   // Pane: Shift+Tab back to nav, Escape closes
@@ -48839,11 +48840,7 @@ function openBuilder(trigger) {
       else applyBuilder();
     } else if (e.key === 'Escape') {
       e.stopPropagation();
-      // _dialogCancel returns to the BUILDER, so focus must go with it, or it falls onto the point
-      // BEHIND the overlay and typing lands invisibly under a full-screen modal. (#1464)
-      if (_dialogCancel) { _dialogCancel(); if (searchEl && searchEl.isConnected) searchEl.focus(); }
-      else if (pane.querySelector('.builder-form-cancel')) { pane.querySelector('.builder-form-cancel').click(); }
-      else closeBuilder(true);
+      builderStepBack();
     }
   });
   // Load dialog form or GUIDE entry when pane receives focus (Tab/Right from search or nav)
@@ -48949,6 +48946,16 @@ function openBuilder(trigger) {
   // Backdrop-dismiss is handled globally (ioBack mousedown → ioCancel, set to closeBuilder above), so
   // no separate click listener here. (#1023)
   if (trigger) searchEl.focus(); else focusOnOpen(searchEl, ioCard);   // a typed / @ { is mid-word: keep typing
+}
+
+// Escape in All commands: out of the form that is open, else out of the window.
+function builderStepBack() {
+  const formCancel = ioCard.querySelector('.builder-form-cancel');
+  // _dialogCancel returns to the BUILDER, so focus must go with it, or it falls onto the point
+  // BEHIND the overlay and typing lands invisibly under a full-screen modal. (#1464)
+  if (_dialogCancel) { _dialogCancel(); ioCard.querySelector('.builder-search')?.focus(); }
+  else if (formCancel) formCancel.click();
+  else closeBuilder(true);
 }
 
 // The one closeBuilder — shared by openBuilder (via ioCancel + its handlers) and the top-level

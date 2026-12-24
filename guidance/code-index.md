@@ -2836,6 +2836,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `syncBuilderBtn` — Keep the toolbar Command-browser button's pressed state in sync with the modal.
 - `launchBuilder` — The builder's visible front door (UXP-178): open it WITHOUT a typed /@{ trigger, from the
 - `openBuilder`
+- `builderStepBack` — Escape in All commands: out of the form that is open, else out of the window.
 - `closeBuilder` — The one closeBuilder — shared by openBuilder (via ioCancel + its handlers) and the top-level
 - `builderReturnTypedText` — Put the palette's search text back into the point it was typed from (#1108), and the caret after it.
 - `setPrinting`

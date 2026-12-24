@@ -1902,7 +1902,13 @@ function closeBuilderWindow() {
   if (restoreChromeReturn()) ioReturnFocus = null;
   closeIo();
 }
-ioBack.addEventListener('mousedown', e => { if (e.target === ioBack) (ioCancel || closeIo)(); });
+ioBack.addEventListener('mousedown', e => {
+  if (e.target === ioBack) { (ioCancel || closeIo)(); return; }
+  // The card takes a click on a blank part (tabindex=-1), and with it the page keys. A list that scrolls
+  // inside it must stay the nearest thing to focus, so the keys go on scrolling what was clicked.
+  for (let el = e.target; el && el !== ioCard; el = el.parentElement)
+    if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) { if (!el.hasAttribute('tabindex')) { el.tabIndex = -1; el.classList.add('scroll-hold'); } break; }
+});
 // Focus trap: Tab cycles within the dialog, never escaping to background content.
 // Escape: universal cancel for ANY open io-card dialog (P1-3 outward-resolve order).
 // Routed through ioCancel so every current and future dialog gets Esc-to-close for free,
@@ -1910,7 +1916,7 @@ ioBack.addEventListener('mousedown', e => { if (e.target === ioBack) (ioCancel |
 // closeIo nulls ioCancel, so a dialog that ALSO registers its own Escape stays idempotent.
 ioBack.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
-    if (ioBack.classList.contains('on') && ioCancel) { e.preventDefault(); ioCancel(); }
+    if (ioBack.classList.contains('on') && ioCancel) { e.preventDefault(); (e.target === ioCard && ioCard.classList.contains('builder-open') ? builderStepBack : ioCancel)(); }
     return;
   }
   if (e.key !== 'Tab') return;
