@@ -4246,6 +4246,14 @@ document.addEventListener('keydown', e => {
   if (ctrl && (e.key==='k' || e.key==='K') && !e.shiftKey && !e.altKey) { e.preventDefault(); launchBuilder(); return; }   // command browser (UXP-178 front door)
   if (ctrl && e.shiftKey && (e.key==='.' || e.key==='>')) { e.preventDefault(); toggleVerbosity(1); return; }    // DIAL: forward, guided → standard → lean
   if (ctrl && e.shiftKey && (e.key===',' || e.key==='<')) { e.preventDefault(); toggleVerbosity(-1); return; }   // DIAL: reverse, toward MORE guidance (no one-way ratchet)
+  // Everything above is the app's in any state. Everything below acts on the outline, its strips or its tabs,
+  // so with a window up none of it runs: the key belongs to the window, or to the browser (a field's own undo).
+  if (keyIsForWindow(e)) {
+    const own = ctrl && e.key==='f' && (fileMenu.classList.contains('on') ? fileMenu : ioCard).querySelector('.guide-search');
+    if (own) { e.preventDefault(); own.focus(); own.select(); }
+    else if (ctrl && !e.shiftKey && (e.key==='d' || e.key==='D')) { e.preventDefault(); }   // not the browser's bookmark box
+    return;
+  }
   if (ctrl && e.shiftKey && e.key==='V') { e.preventDefault(); toggleVarPanel(); return; }
   if (ctrl && e.shiftKey && (e.key==='I' || e.key==='i')) { e.preventDefault(); toggleCapture(); return; }   // I = Inbox: toggle the capture strip (default slot)
   // ⌘/Ctrl+Shift+1..0 → capture to inbox N (0 = inbox 10). Opens the dialog targeting that
@@ -4281,7 +4289,7 @@ document.addEventListener('keydown', e => {
   if (e.altKey && !ctrl && !e.shiftKey && /^Digit[1-9]$/.test(e.code) && workspaceDir && openTabs.length) {
     e.preventDefault(); gotoDocTab(+e.code.slice(5)); return;
   }
-  if (ctrl && e.key==='f') { e.preventDefault(); if (ioCard.classList.contains('builder-open')) { const bs = ioCard.querySelector('.builder-search'); if (bs) bs.focus(); } else { const sb = document.getElementById('search-box'); sb.focus(); sb.select(); } }
+  if (ctrl && e.key==='f') { e.preventDefault(); const sb = document.getElementById('search-box'); sb.focus(); sb.select(); }
 
   // Point-level accelerators that also work from the ROW-CURSOR state (arrow-navigating
   // without editing), not just while a point's text is focused. The target point is the
@@ -4290,7 +4298,7 @@ document.addEventListener('keydown', e => {
   // Skip entirely when a plain text input (search box, dialog field) has focus, so a stale
   // row cursor can't be acted on from an unrelated field.
   const inTextInput = (() => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'); })();
-  const kbdTargetId = () => activeContentId ?? selFocusId ?? selAnchorId;
+  const kbdTargetId = () => bpop.classList.contains('on') ? null : activeContentId ?? selFocusId ?? selAnchorId;   // its menu may be another point's
   if (!inTextInput) {
     // ⌘/Ctrl+. collapse · ⌘/Ctrl+, expand — from the cursor state (the edit-context handler
     // covers the while-editing case).
@@ -4367,22 +4375,17 @@ document.addEventListener('keydown', e => {
     if (id) pasteFromNodeClipboard(id);
   }
   // DOES THE OUTLINE OWN THE KEYBOARD RIGHT NOW? Any focused non-input outside the outline must not
-  // reach the arrow and Delete/Backspace branches: inside a modal, Shift+ArrowDown would build a
-  // selection behind the scrim and Backspace would delete those points (data loss). (#1512)
-  //
-  // TYPE IS THE WRONG PREDICATE: inside a single dialog, an INPUT and the BUTTON beside it are
-  // equally not ours. What matters is not what the focused element IS but WHOSE surface it belongs to.
+  // reach the arrow and Delete/Backspace branches (#1512). What matters is not what the focused
+  // element IS but WHOSE surface it belongs to.
   //
   // Containment, not identity. `<body>` is the row-cursor state, so it must stay true -- but a bare
   // `activeElement === document.body` gate (the Enter branch's rule) would BREAK bulk delete:
   // Shift+ArrowDown moves focus onto the selection action bar, so at the moment Backspace
   // is pressed in the legitimate flow the active element is BUTTON.nsb-btn, not <body>.
   const outlineOwnsKeys = () => {
-    // A MODAL LAYER owns its own keys while it is up, wherever focus happens to sit. Focus should
-    // land inside it and usually does -- but the bullet popup can be open with focus still on
-    // <body>, which the containment test below cannot tell apart from the row-cursor state. For a
-    // branch that deletes points, "usually" is not a guard. Layer ROOTS, not one entry per dialog:
-    // #io-back is the shared scrim every dialog raises (the File menu sets it too).
+    // A MODAL LAYER owns its own keys while it is up, wherever focus happens to sit: the bullet popup
+    // can be open with focus still on <body>, which the containment test below cannot tell apart from
+    // the row-cursor state. Layer ROOTS, not one entry per dialog: #io-back is the shared scrim.
     if (document.getElementById('bpop')?.classList.contains('on')) return false;
     if (document.getElementById('io-back')?.classList.contains('on')) return false;
     if (typeof graphOpen !== 'undefined' && graphOpen) return false;

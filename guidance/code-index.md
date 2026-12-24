@@ -2522,6 +2522,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `DOCKED_PANELS` — The same three panels as the comment above: the ones that appear WITHOUT taking focus, so nothing
 - `DOCKED_PANEL_IDS`
 - `panelRingStep` — Pure. `openIds` are the docked panels currently open, in page order; `hereId` is the panel that
+- `WINDOW_LAYERS` — The windows: each covers the outline and takes the keyboard. A key is theirs while one is up, and when it was
+- `keyIsForWindow`
 - `panelSubjectId` — Which point a panel is ABOUT — where "back to the outline" lands when there is no armed caret
 - `dockedPanelOpen` — The strips slide in with `.on`; the in-flow section is simply present or absent.
 - `openDockedPanels`

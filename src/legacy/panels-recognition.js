@@ -1164,6 +1164,14 @@ function panelRingStep(openIds, hereId, back) {
   return ring[(from + (back ? -1 : 1) + ring.length) % ring.length];
 }
 
+// The windows: each covers the outline and takes the keyboard. A key is theirs while one is up, and when it was
+// pressed in one that has just closed (the path outlives the content).
+const WINDOW_LAYERS = ['io-back', 'graph-back', 'timeline-back', 'file-menu'];
+function keyIsForWindow(e) {
+  return WINDOW_LAYERS.some(id => document.getElementById(id)?.classList.contains('on'))
+    || e.composedPath().some(el => WINDOW_LAYERS.includes(el.id));
+}
+
 // Which point a panel is ABOUT — where "back to the outline" lands when there is no armed caret
 // (the panel was entered by mouse). The variables panel is about the document, not a point.
 function panelSubjectId(id) {

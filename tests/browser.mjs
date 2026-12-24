@@ -7684,6 +7684,120 @@ test('#1512 an open dialog owns its keys, and the outline still owns its own', {
   await pg.close();
 });
 
+// One document-level handler answers every chord, and only the arrows and plain Delete asked whose key it was.
+// With any window up, Ctrl+Shift+Backspace deleted the point behind it, unseen; nine more chords wrote there too.
+const WINDOWS = { 'a dialog': "openDiceDialog({ title: 'Dice', onResult() {} })", 'the guide': 'openGuide()', 'All commands': 'launchBuilder()',
+  'the File menu': 'openFileMenu()', 'the graph': 'openGraph()', 'the timeline': 'openTimeline()' };
+const POINT_CHORDS = ['Control+d', 'Control+Shift+Backspace', 'Control+z', 'Control+y', 'Control+Shift+z', 'Control+Shift+x', 'Control+Shift+s', 'Control+Shift+p',
+  'Control+.', 'Control+2', 'Control+x', 'Control+v', 'Tab', 'Shift+Tab', 'Delete', 'Backspace', 'Shift+ArrowDown', 'Control+Shift+v',
+  'Control+Shift+i', 'Control+Shift+j', 'Control+Shift+Digit1', 'Control+Alt+Digit1'];
+const behindWindow = async (pg, open, { selected = false, focus = 'button:not([disabled])' } = {}) => {
+  await pg.evaluate(({ open, selected }) => {
+    for (let i = 0; i < 3; i++) closeIo(); closeFileMenu(); closeGraph(); closeTimeline(); closeCapture(); closeVarPanel(); clearSelection(); hideBpop(); document.activeElement?.blur();
+    const two = mkNode('Two'); two.children = [mkNode('Kid')]; root.children = [mkNode('One'), two, mkNode('Three'), mkNode('Four')];
+    buildIndex(root, null); undoStack.length = 0; redoStack.length = 0; markDirty(); render();
+    pushUndo(); two.text = 'Two!'; markDirty(); render(); moveRowCursor(two.id);
+    if (open) eval(open);
+    if (selected) { selectedIds.add(two.id); selectedIds.add(root.children[2].id); selAnchorId = selFocusId = two.id; copySelection(); selectedIds.add(two.id); selectedIds.add(root.children[2].id); }
+  }, { open, selected });
+  await settle(pg);
+  if (focus) await pg.evaluate(f => { const c = [fileMenu, ioCard, document.getElementById('graph-panel'), document.getElementById('timeline-panel')].find(e => e.getBoundingClientRect().width > 0); (c.querySelector(f) || c).focus(); }, focus);
+};
+const outlineNow = pg => pg.evaluate(() => { const f = n => n.children.map(c => c.text + (c.collapsed ? '-' : '') + (c.children.length ? '[' + f(c) + ']' : '')).join();
+  return [f(root), selectedIds.size, JSON.stringify(root.inboxes ?? null), undoStack.length, redoStack.length, ['capture-strip', 'journal-strip', 'var-panel'].filter(i => document.getElementById(i)?.classList.contains('on')).join()].join(' | '); });
+test('with a window up, no shortcut changes the outline behind it', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const bad = [];
+  for (const [name, open] of Object.entries(WINDOWS)) for (const selected of [false, true]) {
+    await behindWindow(pg, open, { selected });
+    let was = await outlineNow(pg);
+    for (const key of POINT_CHORDS) {
+      await pg.keyboard.press(key);
+      const now = await outlineNow(pg);
+      if (now !== was) { bad.push(`${name}${selected ? ', points selected' : ''}: ${key} -> ${now}`); await behindWindow(pg, open, { selected }); was = await outlineNow(pg); }
+    }
+    assert.ok(await pg.evaluate(() => WINDOW_LAYERS.some(id => document.getElementById(id).classList.contains('on'))), `${name}: still open after all of them`);
+  }
+  assert.deepEqual(bad, []);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+test('with a point menu up, no shortcut acts on a different point', { skip: skip() }, async () => {
+  const pg = await fresh();
+  for (const key of ['Control+Shift+Backspace', 'Control+d', 'Control+Shift+x', 'Control+Shift+s', 'Control+.']) {
+    await behindWindow(pg, null, { focus: null });   // the cursor is on Two
+    await pg.locator('.bullet').first().click({ button: 'right' });   // the menu is One's
+    await waitFn(pg, () => bpop.classList.contains('on'));
+    const was = await outlineNow(pg);
+    await pg.keyboard.press(key); await settle(pg);
+    assert.equal(await outlineNow(pg), was, key);
+  }
+  await pg.close();
+});
+test('the same shortcuts still work the moment no window is up', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const does = async (key, want, o) => { await behindWindow(pg, null, { focus: null, ...o }); await pg.keyboard.press(key); await settle(pg); assert.match(await outlineNow(pg), want, key); };
+  const after = async (open, close) => { await behindWindow(pg, open, { focus: null }); await pg.evaluate(close); await settle(pg); };
+  await does('Control+d', /^One,Two!\[Kid\],Two!\[Kid\],Three,Four/);
+  await does('Control+Shift+Backspace', /^One,Three,Four/);
+  await does('Control+z', /^One,Two\[Kid\],Three,Four/);
+  await does('Control+Shift+x', /^One,- \[ \] Two!/);
+  await does('Control+.', /^One,Two!-\[Kid\]/);
+  await does('Control+x', /^One,Four/, { selected: true });
+  await does('Tab', /^One\[Two!\[Kid\],Three\],Four/, { selected: true });
+  await does('Control+Alt+Digit1', /\["/);
+  for (const [name, open] of Object.entries(WINDOWS)) {   // and once a window has closed by Escape
+    await behindWindow(pg, open); await pg.keyboard.press('Escape'); await settle(pg);
+    await pg.evaluate(() => { commitActiveEdit(); document.activeElement?.blur(); moveRowCursor(root.children[1].id); });
+    await pg.keyboard.press('Control+Shift+Backspace'); await settle(pg);
+    assert.match(await outlineNow(pg), /^One,Three,Four/, `after ${name} closed`);
+  }
+  await pg.close();
+});
+test('typing in a window keeps its own keys, one Escape closes one window, and windows keep the chords that are theirs', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const field = '#io-fld-expr';
+  await behindWindow(pg, WINDOWS['a dialog'], { focus: field });
+  await pg.keyboard.type('2d6+3'); await pg.keyboard.press('Control+z'); await settle(pg);
+  assert.notEqual(await pg.inputValue(field), '2d6+3', 'Ctrl+Z in a field undoes the typing');
+  assert.match(await outlineNow(pg), /^One,Two!/, 'and not the outline');
+  await pg.fill(field, 'abcd'); await pg.press(field, 'Control+a'); await pg.press(field, 'Control+x'); await pg.press(field, 'Control+v'); await pg.press(field, 'Control+v');
+  assert.equal(await pg.inputValue(field), 'abcdabcd', 'cut and paste are the field\'s');
+  await pg.press(field, 'Control+Backspace'); assert.equal(await pg.inputValue(field), '', 'and so is Ctrl+Backspace');
+  // The guide opened from the dialog's ? button, then closed: each Escape one step, and nothing after the last.
+  await pg.locator('#io-card .io-help').click(); await settle(pg);
+  assert.ok(await pg.evaluate(() => ioCard.classList.contains('guide-open')), 'precondition: the guide replaced the dialog');
+  const was = await outlineNow(pg); await pg.keyboard.press('Control+Shift+Backspace'); await pg.keyboard.press('Control+d');
+  assert.equal(await outlineNow(pg), was);
+  await pg.evaluate(() => ioCard.querySelector('.guide-close').focus());
+  await pg.keyboard.press('Control+f');
+  assert.ok(await pg.evaluate(() => document.activeElement.matches('#io-card .guide-search')), 'Ctrl+F looks in the guide, not behind it');
+  await pg.keyboard.press('Escape'); await settle(pg);
+  assert.equal(await pg.evaluate(() => ioBack.classList.contains('on')), false);
+  // A form inside All commands: two layers, two Escapes.
+  await behindWindow(pg, WINDOWS['All commands'], { focus: '.builder-search' });
+  await pg.keyboard.type('Math'); await settle(pg); await pg.keyboard.press('Enter'); await settle(pg);
+  await pg.keyboard.type('6*7'); await pg.keyboard.press('Control+Shift+Backspace'); await pg.keyboard.press('Control+z');
+  assert.match(await outlineNow(pg), /^One,Two!\[Kid\],Three,Four/);
+  await pg.keyboard.press('Escape'); await settle(pg);
+  assert.ok(await pg.evaluate(() => ioCard.classList.contains('builder-open') && !_dialogRoot), 'the form closed, the window did not');
+  await pg.keyboard.press('Escape'); await settle(pg);
+  assert.match(await pg.evaluate(() => document.activeElement.className), /node-content/, 'and focus is back in the point');
+  // Zoomed in with points selected: the Escape that closes a dialog is spent on it.
+  await behindWindow(pg, null, { focus: null });
+  await pg.evaluate(() => { zoomTo(root.children[1].id); document.activeElement?.blur(); selectedIds.add(root.children[1].children[0].id); openDiceDialog({ title: 'Dice', onResult() {} }); }); await settle(pg);
+  await pg.evaluate(() => ioCard.querySelector('.io-foot button').focus());   // a field stops the key itself
+  await pg.keyboard.press('Escape'); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => [ioBack.classList.contains('on'), selectedIds.size, !!focusedId]), [false, 1, true], 'the selection and the zoom are still there');
+  // Help, save and All commands belong to the app, not to a point.
+  await behindWindow(pg, WINDOWS['a dialog']); await pg.keyboard.press('Control+/'); await settle(pg);
+  assert.ok(await pg.evaluate(() => ioCard.classList.contains('guide-open')), 'help still opens');
+  await pg.keyboard.press('Control+k'); await settle(pg);
+  assert.ok(await pg.evaluate(() => ioCard.classList.contains('builder-open')), 'so does All commands');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 // 70. #1513 — twelve legend chips are TEMPLATES: their labels carry a placeholder (`key:value`,
 // `#tag`, `-term`, `start:<date`, `a | b`, …). Every one pasted literally with a COLLAPSED caret
 // and ran, so the app wrote a teaching string and then delivered a verdict on it — eight said "0
