@@ -1960,6 +1960,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `rerollEst` — Re-sample an estimate in place (click handler): a fresh seed, new draws.
 - `editEst` — Open the editor for an existing estimate; on submit, replace its expression.
 - `pruneEst` — Drop estimate records whose [[est:KEY]] token no longer appears in the text.
+- `emptyRollupTip` — Why a roll-up found no KEY below its point, and what to do. Pure.
+- `totalBesideTip` — A total goes at the end of its list on paper, but a roll-up reads the points BELOW it, so one written
 - `renderMathPill` — Render a math pill. `opts.preview` renders it for a DIALOG PREVIEW rather than for the document
 - `varKey`
 - `renderVarPill`

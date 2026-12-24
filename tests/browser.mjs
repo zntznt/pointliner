@@ -1464,6 +1464,55 @@ test('#1797 a list of label-number lines earns a + Total that names the column a
   assert.deepEqual(pageErrors, []);
 });
 
+// On paper a total goes at the end of its list; here a roll-up reads what is below it. Three of six people in one
+// study wrote it there and were told "nothing matched". This follows what the app says instead, click by click.
+const totalWrittenBesideItsRows = async (pg, press) => {
+  await pg.evaluate(() => { setVerbosity('guided'); const n = mkNode('Budget'); root.children = [n]; buildIndex(root, null); markDirty(); render(); focusNode(n.id); });
+  await settle(pg);
+  await pg.keyboard.press('Enter'); await settle(pg); await pg.keyboard.press('Tab'); await settle(pg);
+  for (const line of ['Train cost: 80', 'Guesthouse cost: 140', 'Total {= sum(cost)}']) { await pg.keyboard.type(line, { delay: 5 }); if (line[0] !== 'T' || line[1] === 'r') await pg.keyboard.press('Enter'); await settle(pg); }
+  await pg.keyboard.press('Escape'); await settle(pg);
+  const last = () => pg.locator('.node-content', { hasText: 'Total' }).last().locator('.math-roll');
+  const says = async () => {   // what a click on the pill shows, which is also what hovering shows
+    assert.match(await last().innerText(), /no cost below/);
+    const title = await last().getAttribute('title');
+    await press(last().locator('.math-result')); await settle(pg);
+    const lede = (await pg.locator('#io-card .io-lede').innerText()).replaceAll('\u00a0', ' ');
+    assert.ok(title.startsWith(lede), `the dialog gives the reason the pill does: ${lede}`);
+    await pg.locator('#io-card .io-btn', { hasText: 'Cancel' }).click(); await settle(pg);
+    return lede.replace('This reads the points below it, but the cost numbers are beside it. ', '');
+  };
+  assert.equal(await says(), 'Click + property on each one, then + Total on Budget.');
+  for (let i = 0; i < 2; i++) { await press(pg.locator('.addrow-affordance', { hasText: '+ property' }).first()); await settle(pg); }
+  assert.equal(await says(), 'Click + Total on Budget.');
+  await press(pg.locator('.addrow-affordance', { hasText: '+ Total' }).first()); await settle(pg);
+  assert.match(await pg.locator('.math-roll .math-result').first().innerText(), /220/, 'and there the total is');
+  assert.equal(await says(), 'Budget already totals them, so this one can go.');
+};
+test('a total written beside its rows says why it is empty and leads to one that works', { skip: skip() }, async () => {
+  const pg = await fresh(); await totalWrittenBesideItsRows(pg, l => l.click());
+  assert.deepEqual(pageErrors, []); await pg.close();
+});
+test('the same on a phone, where nothing hovers', { skip: skip() }, async () => {
+  const pg = await touchPage(); await totalWrittenBesideItsRows(pg, l => l.tap());
+  assert.deepEqual(pageErrors, []); await touchCtx.close();
+});
+test('the first-pill tip does not congratulate an empty total, and still greets the next pill', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const tips = await pg.evaluate(async () => {
+    setVerbosity('guided'); const said = []; const real = flashHint; flashHint = m => { said.push(m); real(m); };
+    try { localStorage.removeItem('ol_nudges'); } catch (_) {}
+    const p = mkNode('Budget'), rows = ['Train cost: 80', 'Guesthouse cost: 140', 'Total ', 'Two '].map(t => mkNode(t));
+    p.children = rows; root.children = [p]; buildIndex(root, null); markDirty(); render();
+    const type = async (n, t) => { focusNode(n.id); document.execCommand('insertText', false, t); document.activeElement.blur(); await new Promise(r => setTimeout(r, 50)); };
+    _nudgeBusyUntil = 0; await type(rows[2], '{= sum(cost)}'); await new Promise(r => setTimeout(r, 1500));
+    _nudgeBusyUntil = 0; await type(rows[3], '{= 1 + 1}'); await new Promise(r => setTimeout(r, 1500));
+    return said;
+  });
+  assert.deepEqual(tips.map(t => t.slice(0, 40)), ['Tip: this reads the points below it, but', 'Nice, that is a live pill. It recalculat']);
+  await pg.close();
+});
+
 // #1937: in Guided, a total from the doors is edited through "What to add up", the formula behind a disclosure.
 test('#1937 Guided edits a total through a picker without showing the formula; Standard is unchanged', { skip: skip() }, async () => {
   const pg = await fresh();

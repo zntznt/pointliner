@@ -5085,6 +5085,10 @@ function maybeNudgeRoll() {
 // exitEdit, so this greets genuine authoring, not the first-run tour or an inserted starter.
 function maybeNudgeFirstPill(node) {
   if (_promotedLit.size === 0) return;   // no real pill token created this exit
+  for (const m of node.math || []) if (_promotedLit.has(m.key)) {   // a total with nothing under it is no first success
+    const empty = firstEmptyRollup(m.expr, node, { extrema: true }), tip = empty && totalBesideTip(m.expr, node, empty, parentOf(node.id));
+    if (tip) { fireNudge('totalbeside', 'Tip: ' + tip[0].toLowerCase() + tip.slice(1)); return; }
+  }
   fireNudge('firstpill', firstPillNudgeText(node, _promotedLit));
 }
 // #1871: the tip teaches the click the new pill really has. A random pill (pointRerollPlan's census,

@@ -2210,9 +2210,10 @@ test('#1797 bareNumberRows / totalBareRows: a list of label-number lines becomes
   const aff = fnBody(_src, 'maybeAddRowAffordance');
   assert.match(aff, /const bare = bareNumberRows\(node\.children\);\n\s*if \(!isHeading && !bare && /);
   assert.match(aff, /pushUndo\(\);[^\n]*\n\s*if \(!totalBareRows\(node, key\)\) return;\n\s*promoteLoadedShorthand\(node\);/);
-  const pill = fnBody(_src, 'renderMathPill');
-  assert.match(pill, /: bareNumberRows\(cookieNode && cookieNode\.children\)\n\s*\? `The points below end in plain numbers[^`]*Click \+ Total/);
-  assert.match(pill, /Give each point below a \$\{emptyProp\}, like \{prop \$\{emptyProp\}: 1200\}/);
+  assert.match(c.emptyRollupTip('sum(cost)', { children: [row('Rent 1200'), row('Food 300')] }, 'cost'), /end in plain numbers, not cost properties\. Click \+ Total/);
+  assert.match(c.emptyRollupTip('sum(cost)', { children: [row('Rent'), row('Food')] }, 'cost'), /Give each point below a cost, like \{prop cost: 1200\}.*Add ", subtree"/);
+  assert.doesNotMatch(c.emptyRollupTip('sum(cost, subtree)', { children: [row('Rent')] }, 'cost'), /, subtree"/, 'a scope already named gets no hint to widen');
+  assert.match(fnBody(_src, 'renderMathPill'), /const tip = beside \|\| emptyRollupTip\(m\.expr, cookieNode, emptyProp\);/);
 });
 
 test('#1240 phase 4 wiring: the view bar is rendered, refreshed, and reuses the row builders', () => {
@@ -19774,14 +19775,33 @@ test('#1709 childrenComputePillsNotProp: a subtotal pill over a deeper property 
   assert.equal(c.childrenComputePillsNotProp(bare, 'k'), true, 'no k anywhere below: still the pills-vs-property case');
 });
 
+test('totalBesideTip: a total written beside its rows says so, and names the way that is open', () => {
+  const pt = (id, text, props = [], math = []) => ({ id, text, props, math, children: [] });
+  const typed = (id, v) => pt(id, 'Item cost: ' + v), stored = (id, v) => pt(id, 'Item', [{ key: 'Cost', val: String(v) }]);
+  const total = pt('t', 'Total [[math:m]]', [], [{ key: 'm', expr: 'sum(cost)' }]);
+  const tip = (rows, o = {}) => c.totalBesideTip(o.expr || 'sum(cost)', total, 'cost', { id: 'p', text: o.name ?? 'Budget', math: o.math || [], children: [...rows, total] });
+  const why = 'This reads the points below it, but the cost numbers are beside it. ';
+  assert.equal(tip([typed('a', 80), typed('b', 140)]), why + 'Click + property on each one, then + Total on Budget.');
+  assert.equal(tip([typed('a', 80), stored('b', 140)]), why + 'Click + property on each one, then + Total on Budget.', 'one still to convert');
+  assert.equal(tip([stored('a', 80), stored('b', 140)]), why + 'Click + Total on Budget.');
+  assert.equal(tip([stored('a', 80), stored('b', 140)], { math: [{ expr: 'SUM( Cost )' }] }), why + 'Budget already totals them, so this one can go.');
+  assert.equal(tip([stored('a', 80)]), why + 'Put the total on Budget instead.', 'one number earns no + Total door, so none is named');
+  assert.equal(tip([stored('a', 80), stored('b', 140)], { expr: 'avg(cost)' }), why + 'Put this formula on Budget instead.', 'nor does an average');
+  assert.match(tip([stored('a', 80), stored('b', 140)], { name: 'A very long heading that would fill the whole tip by itself' }), /Total on the point they are under\.$/);
+  assert.match(tip([stored('a', 80), stored('b', 140)], { name: 'Budget [[dice:x1]]' }), /Total on Budget\.$/, 'a pill in the name stays out of the sentence');
+  for (const rows of [[], [pt('a', 'Rent'), pt('b', 'Food 300')], [pt('a', 'Item price: 80')]]) assert.equal(tip(rows), null, 'nothing beside it holds a cost');
+  assert.equal(c.totalBesideTip('sum(cost)', total, 'cost', undefined), null);
+  assert.equal(c.totalBesideTip('sum(cost)', null, 'cost', { children: [stored('a', 1)] }), null);
+});
+
 test('#1200 wiring: renderMathPill names the pills-vs-property cause on an empty rollup', () => {
-  const fn = fnBody(_src, 'renderMathPill');
-  assert.ok(/childrenComputePillsNotProp\(cookieNode, emptyProp\)/.test(fn),
+  const fn = fnBody(_src, 'emptyRollupTip');
+  assert.ok(/childrenComputePillsNotProp\(node, key\)/.test(fn),
     'the empty-rollup branch must branch on the pills-vs-property predicate');
   assert.ok(/compute their values with pills[\s\S]{0,120}not pill results/.test(fn),
     'the differentiated tip names that a rollup reads properties, not pill results');
   // #1879: the advice names a syntax that makes a property, not prose ("cost: a number") that does not
-  assert.ok(/not pill results\. Give each one a \$\{emptyProp\}, like \{prop \$\{emptyProp\}: 1200\}/.test(fn),
+  assert.ok(/not pill results\. Give each one a \$\{key\}, like \{prop \$\{key\}: 1200\}/.test(fn),
     'the pills tip shows the {prop name: value} door');
   // the generic tip is still there for the plain name-typo case
   assert.ok(/check the property name/.test(fn), 'the generic name-typo tip remains for the non-pills case');
@@ -19795,7 +19815,7 @@ test('#557 renderMathPill wires the empty-rollup "nothing matched" state (src pi
   assert.ok(/firstEmptyRollup\(raw, node\)\)\s*return 'error'/.test(_src),
     'the CHECK site must stay on the default (no extrema): min/max over an empty scope are vacuously true');
   assert.ok(_src.includes('math-empty'), 'the muted nothing-matched pill class is missing');
-  assert.ok(_src.includes('No ${emptyProp} below this point'), 'the empty-rollup hint (naming the prop) is missing');
+  assert.ok(_src.includes('No ${key} below this point'), 'the empty-rollup hint (naming the prop) is missing');
   // a BARE rollup (no scope word) suggests widening by depth (, subtree), not the query-only , document;
   // gated so a sum(cost, subtree) that is genuinely empty gets no redundant hint.
   assert.ok(_src.includes('Add ", subtree" to include every level below'), 'the empty bare-rollup must suggest widening to the subtree');
