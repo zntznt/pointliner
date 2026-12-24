@@ -668,13 +668,16 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `_hintTimer`
 - `_errorHoldUntil`
 - `_pendingHint`
-- `bottomStackHeight` — UXP-116: lift the toast above any open bottom-docked panel (footnotes/backlinks/variables)
+- `bottomStackHeight` — UXP-116: the toast sits above any open bottom-docked panel, bottom-center rather than at the top,
 - `usableBottom` — The y a popup must not cross: the viewport bottom, less the 8px margin, less whatever the docked
 - `keyboardInset` — How much of the layout viewport's bottom the on-screen keyboard covers. innerHeight does not shrink for it.
 - `popupPlace` — Pure: where a w by h popup goes for an anchor box, inside a usable area. Under the anchor when it
 - `placePopup` — Puts an already open popup under (or over) its anchor. The menus that open sideways or park at the
 - `settlePopup`
 - `flashBottom`
+- `toastLift` — Pure: how far a message must rise to clear the line being typed on, stopping at the ceiling. 0 when clear.
+- `placeToast` — Seats the message above the bottom bars and off the caret's line. Runs again while it shows, because
+- `reseatToast`
 - `_pendingTip`
 - `replayTip`
 - `flashHint`

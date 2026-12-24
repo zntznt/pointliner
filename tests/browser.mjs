@@ -8390,6 +8390,37 @@ test('#1883 keepCaretInView follows a caret above a panned visual viewport', { s
   await ctx.close();
 });
 
+// The keyboard is stood in for by a shorter visual viewport, as above.
+test('on a phone a message keeps off the line being typed on, and rises with the keyboard', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.setViewportSize({ width: 360, height: 600 });
+  const r = await pg.evaluate(async () => {
+    const frames = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const real = window.visualViewport; let kb = 0;
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: { offsetTop: 0, get height() { return innerHeight - kb; }, addEventListener() {}, removeEventListener() {} } });
+    const keyboard = async h => { kb = h; real.dispatchEvent(new Event('resize')); await frames(); };
+    const tip = 'Tip: to round this number, click the pill and set Decimal places (you can also add a $, %, or unit there).';
+    const box = () => document.getElementById('flash-hint').getBoundingClientRect();
+    root.children = Array.from({ length: 30 }, (_, i) => mkNode('Point ' + i)); buildIndex(root, null); markDirty(); render();
+    document.activeElement.blur(); window.scrollTo(0, 0);
+    flashHint(tip); await frames();
+    await keyboard(270);
+    const raised = innerHeight - 270 - box().bottom, seat = box();
+    const row = [...document.querySelectorAll('#outline .node-content')].filter(e => e.getBoundingClientRect().bottom < seat.top).at(-1);
+    focusNode(row.dataset.id); await frames();
+    const gap = () => { const c = caretRectIn(document.activeElement); return c.top - box().bottom; };
+    const moved = gap();   // the tip was already up when the caret arrived on its line
+    flashHint(tip); await frames();
+    return { raised, moved, fresh: gap(), ceiling: box().top - document.getElementById('toolbar').getBoundingClientRect().bottom, editing: document.activeElement.className };
+  });
+  assert.match(r.editing, /node-content/);
+  assert.ok(r.raised >= 0, `the message is above the keyboard (${r.raised}px)`);
+  assert.ok(r.moved >= 7, `a message already showing moves off the line (${r.moved}px)`);
+  assert.ok(r.fresh >= 7, `a new one appears clear of it (${r.fresh}px)`);
+  assert.ok(r.ceiling >= 0, `and it stays below the toolbar (${r.ceiling}px)`);
+  await touchCtx.close();
+});
+
 // 74. #1517 — the capture strip's destination chip said "top level (no inbox set)" while the commit
 // dropped the point into ANOTHER slot's inbox and its toast said so: the strip and the toast
 // contradicted each other on screen at the same moment, and the chip stayed wrong for every later
