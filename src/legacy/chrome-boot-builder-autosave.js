@@ -4220,7 +4220,7 @@ document.addEventListener('keydown', e => {
   // one step past the last of them, the way back out — see ux-discipline §3. Not claimed when no
   // docked panel is open (the browser's own F6 still works) and never while a modal holds focus,
   // which would otherwise be a way to escape a dialog sideways.
-  if (e.key==='F6' && !ctrl && !e.altKey && !document.activeElement?.closest?.('[aria-modal="true"],[role="dialog"]')) {
+  if (e.key==='F6' && !ctrl && !e.altKey && !keyIsForWindow(e) && !document.activeElement?.closest?.('[aria-modal="true"],[role="dialog"]')) {
     if (stepDockedPanels(e.shiftKey)) { e.preventDefault(); return; }
   }
   // Esc from inside a docked panel is the other way home, restoring the caret exactly where it
@@ -4229,11 +4229,9 @@ document.addEventListener('keydown', e => {
   if (e.key==='Escape' && focusedDockedPanel()) {
     if (leaveDockedPanel(focusedDockedPanel())) { e.preventDefault(); return; }
   }
-  // Help chords all open the ONE help surface, the Concept guide, on its Shortcuts home entry
-  // (one surface, one set of doors). ⌘/Ctrl+/ and
-  // ⌘/Ctrl+Shift+/ work mid-edit; a bare ? (the universal help key) also toggles it, but only
-  // when NOT typing into a point/field, so it never eats a literal "?". All three toggle: press
-  // again (or Escape / click away) to close. Shift+/ is ? on most layouts, so accept either char.
+  // Help chords all open the ONE help surface, the Concept guide, on its Shortcuts home entry; again closes it.
+  // ⌘/Ctrl+/ and ⌘/Ctrl+Shift+/ work mid-edit; a bare ? only when NOT typing into a point/field, so
+  // it never eats a literal "?". Shift+/ is ? on most layouts, so accept either char.
   if (ctrl && e.shiftKey && (e.key==='/' || e.key==='?')) { e.preventDefault(); toggleGuide('shortcuts'); return; }
   if (ctrl && e.key==='/') { e.preventDefault(); toggleGuide('shortcuts'); return; }
   if (e.key==='?' && !ctrl && !e.altKey) {
@@ -4282,10 +4280,9 @@ document.addEventListener('keydown', e => {
   // exactly as the help chord above does for Shift+/ -> ?. (#1572)
   if (ctrl && e.shiftKey && (e.key===']' || e.key==='}')) { e.preventDefault(); cycleDocTab(1); return; }
   if (ctrl && e.shiftKey && (e.key==='[' || e.key==='{')) { e.preventDefault(); cycleDocTab(-1); return; }
-  // Alt/Option+1..9 jumps to the Nth open document tab. Use e.code (layout-independent):
-  // on macOS Option+digit yields a special glyph in e.key (Option+1 → "¡"), so key-based
-  // matching would miss. Gated to when a workspace folder is connected and has tabs; the
-  // browser doesn't reserve Alt+digit, so it's a reliable accelerator (unlike Ctrl+digit).
+  // Alt/Option+1..9 jumps to the Nth open document tab. Use e.code (layout-independent): on macOS
+  // Option+digit yields a special glyph in e.key (Option+1 → "¡"). Gated to when a workspace folder is
+  // connected and has tabs.
   if (e.altKey && !ctrl && !e.shiftKey && /^Digit[1-9]$/.test(e.code) && workspaceDir && openTabs.length) {
     e.preventDefault(); gotoDocTab(+e.code.slice(5)); return;
   }
@@ -4298,7 +4295,7 @@ document.addEventListener('keydown', e => {
   // Skip entirely when a plain text input (search box, dialog field) has focus, so a stale
   // row cursor can't be acted on from an unrelated field.
   const inTextInput = (() => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'); })();
-  const kbdTargetId = () => bpop.classList.contains('on') ? null : activeContentId ?? selFocusId ?? selAnchorId;   // its menu may be another point's
+  const kbdTargetId = () => (bpop.contains(document.activeElement) && bpop.dataset.id) || (activeContentId ?? selFocusId ?? selAnchorId);
   if (!inTextInput) {
     // ⌘/Ctrl+. collapse · ⌘/Ctrl+, expand — from the cursor state (the edit-context handler
     // covers the while-editing case).

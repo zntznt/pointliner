@@ -1593,7 +1593,7 @@ function showSelTypeMenu(anchorEl) {
   const targets = selectedNodes().filter(n => n.type !== 'base');
   if (!targets.length) return;
   clearTimeout(bpopTimer); clearTimeout(bpopShowTimer);
-  bpop.innerHTML = '';
+  bpop.innerHTML = ''; bpop.dataset.id = '';
   bpopReturnFocus = null;
   const typeRow = document.createElement('div');
   typeRow.className = 'bpop-types';
@@ -2268,7 +2268,7 @@ function showBulletPopup(nodeId, bulletEl, opts = {}) {
     // detached element.
     bulletEl = document.querySelector(`.node-content[data-id="${nodeId}"]`)?.closest('.node-row')?.querySelector('.bullet') || bulletEl;
   }
-  bpop.innerHTML = '';
+  bpop.innerHTML = ''; bpop.dataset.id = nodeId;   // whose menu it is, for a shortcut pressed inside it
   // Which point to send focus back to when the menu is closed by keyboard (Escape).
   // Only set when opened from the keyboard — mouse hover must not steal focus.
   bpopReturnFocus = opts.keyboard ? nodeId : null;
@@ -2669,7 +2669,7 @@ function showTodoPicker(nodeId, anchorEl, targets = null) {
   if (!node || node.type === 'base') return; // any text point can take a state keyword
   const applyList = (targets || [node]).filter(n => n.type !== 'base');
   const { keyword, priority } = parseTodo(node.text);
-  bpop.innerHTML = '';
+  bpop.innerHTML = ''; bpop.dataset.id = nodeId ?? '';
 
   // The chips mutate the anchor's text; for a bulk selection mirror the same write
   // onto every selected point so they all take the chosen state/priority.

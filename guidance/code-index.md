@@ -2638,6 +2638,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `graphAnchorId` — #898: the point the Nearby scope is rooted at, and the adjacency map it walks. The anchor is
 - `_graphNearbyAdj`
 - `graphAnchorNow` — Resolve the point a Nearby graph should centre on. captureCurrentPointId is the established
+- `panelReturnCaret`
+- `panelGiveFocusBack`
 - `openGraph`
 - `closeGraph`
 - `toggleGraph`

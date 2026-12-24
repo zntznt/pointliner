@@ -7722,15 +7722,54 @@ test('with a window up, no shortcut changes the outline behind it', { skip: skip
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });
-test('with a point menu up, no shortcut acts on a different point', { skip: skip() }, async () => {
+test('a point menu under a resting mouse changes no shortcut, and one you are in answers for its own point', { skip: skip() }, async () => {
   const pg = await fresh();
-  for (const key of ['Control+Shift+Backspace', 'Control+d', 'Control+Shift+x', 'Control+Shift+s', 'Control+.']) {
-    await behindWindow(pg, null, { focus: null });   // the cursor is on Two
-    await pg.locator('.bullet').first().click({ button: 'right' });   // the menu is One's
-    await waitFn(pg, () => bpop.classList.contains('on'));
-    const was = await outlineNow(pg);
-    await pg.keyboard.press(key); await settle(pg);
-    assert.equal(await outlineNow(pg), was, key);
+  const rest = async t => { await pg.mouse.move(2, 2); await pg.locator('.node-row', { hasText: t }).first().locator('.bullet').hover(); await waitFn(pg, () => bpop.classList.contains('on')); };
+  for (const over of ['One', 'Two']) for (const [key, want] of [['Control+Shift+Backspace', /^One,Three,Four/], ['Control+d', /^One,Two!\[Kid\],Two!\[Kid\]/], ['Control+Shift+x', /^One,- \[ \] Two!/]]) {
+    await behindWindow(pg, null, { focus: null });   // the cursor is on Two; the menu opens by itself where the mouse rests
+    await rest(over); await pg.keyboard.press(key); await settle(pg);
+    assert.match(await outlineNow(pg), want, `mouse over ${over}: ${key}`);
+  }
+  await behindWindow(pg, null, { focus: null }); await pg.mouse.move(2, 2);
+  await pg.evaluate(() => { focusNodeAtOffset(root.children[1].id, 1); }); await rest('One');   // and while Two is being typed in
+  await pg.keyboard.press('Control+Shift+Backspace'); await settle(pg);
+  assert.match(await outlineNow(pg), /^One,Three,Four/);
+  await behindWindow(pg, null, { focus: null }); await pg.mouse.move(2, 2);
+  await pg.evaluate(() => document.querySelector('.bullet').focus()); await pg.keyboard.press('Enter');   // One's menu, entered on purpose
+  await waitFn(pg, () => bpop.contains(document.activeElement));
+  await pg.keyboard.press('Control+d'); await settle(pg);
+  assert.match(await outlineNow(pg), /^One,One,Two!/, 'the point whose menu it is, not the one the cursor was on');
+  await pg.close();
+});
+// Focus can still end up behind a window (a caret set there, a click on its plain text). The next key brings it back.
+test('a key pressed behind a window goes to the window, and never into the point there', { skip: skip() }, async () => {
+  const pg = await fresh();
+  for (const [name, open] of Object.entries(WINDOWS)) {
+    for (const key of ['Q', 'Tab', 'Enter', 'Backspace', 'Control+Shift+Backspace', 'Control+b', 'ArrowDown', 'F6', 'Escape']) {
+      await behindWindow(pg, open);
+      const was = await outlineNow(pg);
+      await pg.evaluate(() => { const el = document.querySelectorAll('.node-content')[1]; el.focus(); setCaretByOffset(el, 2); });
+      assert.ok(await pg.evaluate(() => !!document.activeElement.closest('#outline')), 'precondition: focus is behind it');
+      await pg.keyboard.press(key); await settle(pg);
+      const now = await pg.evaluate(() => { const open = WINDOW_LAYERS.some(id => document.getElementById(id).classList.contains('on')); const inside = !!document.activeElement.closest('[aria-modal="true"]'); commitActiveEdit(); return [open, inside]; });
+      assert.equal(await outlineNow(pg), was, `${name}: ${key}`);
+      assert.deepEqual(now, key === 'Escape' ? [false, false] : [true, true], `${name}: ${key} ${key === 'Escape' ? 'closes it' : 'puts focus in it'}`);
+    }
+    await behindWindow(pg, open); await pg.evaluate(() => document.activeElement.blur());   // focus on nothing at all
+    await pg.keyboard.press('Tab'); assert.ok(await pg.evaluate(() => !!document.activeElement.closest('[aria-modal="true"]')), `${name}: Tab from nowhere goes in`);
+    await pg.evaluate(() => document.activeElement.blur()); await pg.keyboard.press('Escape'); await settle(pg);
+    assert.equal(await pg.evaluate(() => WINDOW_LAYERS.some(id => document.getElementById(id).classList.contains('on'))), false, `${name}: Escape from nowhere closes it`);
+  }
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+test('closing the graph or the timeline puts the caret back where it was', { skip: skip() }, async () => {
+  const pg = await fresh();
+  for (const name of ['the graph', 'the timeline']) {
+    await behindWindow(pg, null, { focus: null });
+    await pg.evaluate(o => { focusNodeAtOffset(root.children[1].id, 2); eval(o); }, WINDOWS[name]); await settle(pg);
+    await pg.keyboard.press('Escape'); await settle(pg); await pg.keyboard.type('Q'); await settle(pg);
+    assert.equal(await pg.evaluate(() => { commitActiveEdit(); return root.children[1].text; }), 'TwQo!', name);
   }
   await pg.close();
 });

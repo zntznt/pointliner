@@ -24306,7 +24306,7 @@ function showSelTypeMenu(anchorEl) {
   const targets = selectedNodes().filter(n => n.type !== 'base');
   if (!targets.length) return;
   clearTimeout(bpopTimer); clearTimeout(bpopShowTimer);
-  bpop.innerHTML = '';
+  bpop.innerHTML = ''; bpop.dataset.id = '';
   bpopReturnFocus = null;
   const typeRow = document.createElement('div');
   typeRow.className = 'bpop-types';
@@ -24981,7 +24981,7 @@ function showBulletPopup(nodeId, bulletEl, opts = {}) {
     // detached element.
     bulletEl = document.querySelector(`.node-content[data-id="${nodeId}"]`)?.closest('.node-row')?.querySelector('.bullet') || bulletEl;
   }
-  bpop.innerHTML = '';
+  bpop.innerHTML = ''; bpop.dataset.id = nodeId;   // whose menu it is, for a shortcut pressed inside it
   // Which point to send focus back to when the menu is closed by keyboard (Escape).
   // Only set when opened from the keyboard — mouse hover must not steal focus.
   bpopReturnFocus = opts.keyboard ? nodeId : null;
@@ -25382,7 +25382,7 @@ function showTodoPicker(nodeId, anchorEl, targets = null) {
   if (!node || node.type === 'base') return; // any text point can take a state keyword
   const applyList = (targets || [node]).filter(n => n.type !== 'base');
   const { keyword, priority } = parseTodo(node.text);
-  bpop.innerHTML = '';
+  bpop.innerHTML = ''; bpop.dataset.id = nodeId ?? '';
 
   // The chips mutate the anchor's text; for a bulk selection mirror the same write
   // onto every selected point so they all take the chosen state/priority.
@@ -41993,6 +41993,18 @@ function keyIsForWindow(e) {
   return WINDOW_LAYERS.some(id => document.getElementById(id)?.classList.contains('on'))
     || e.composedPath().some(el => WINDOW_LAYERS.includes(el.id));
 }
+// Focus should be in the window, and is not always: a caret set in a point behind it takes focus along, and a
+// click on plain text leaves it nowhere. The next key goes to the window then. Capture: ahead of the point's own.
+document.addEventListener('keydown', e => {
+  const layer = WINDOW_LAYERS.map(id => document.getElementById(id)).find(el => el.classList.contains('on') && el.id !== 'io-back')
+    || (ioBack.classList.contains('on') ? ioCard : null);
+  const behind = !!e.target.closest?.('#outline'), nowhere = e.target === document.body;
+  if (!layer || e.isComposing || !(behind || (nowhere && (e.key === 'Tab' || e.key === 'Escape')))) return;
+  e.preventDefault(); e.stopPropagation();
+  const stops = [...layer.querySelectorAll(FOCUSABLE_SEL)].filter(el => el.getClientRects().length);
+  (stops.find(el => el.matches('.guide-search')) || stops.find(el => !el.closest('.io-head')) || stops[0])?.focus();
+  if (e.key === 'Escape') (document.activeElement.closest('[aria-modal]') ? document.activeElement : layer).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+}, true);
 
 // Which point a panel is ABOUT — where "back to the outline" lands when there is no armed caret
 // (the panel was entered by mouse). The variables panel is about the document, not a point.
@@ -44177,10 +44189,16 @@ function graphAnchorNow() {
   const id = captureCurrentPointId() || focusedId || null;
   return id && nodeById(id) ? id : null;
 }
+let panelReturnCaret = null;   // where the caret stood in the point the graph or the timeline was opened from
+function panelGiveFocusBack(el, btn) {
+  if (!el || !el.isConnected) { btn.focus(); return; }
+  focusReturnTarget(el);
+  if (panelReturnCaret != null && el.dataset.editing) try { setCaretByOffset(el, panelReturnCaret); } catch (_) {}
+}
 function openGraph() {
   const back = document.getElementById('graph-back');
   const panel = document.getElementById('graph-panel');
-  graphReturnFocus = document.activeElement;
+  graphReturnFocus = document.activeElement; panelReturnCaret = caretOffsetIfEditing(activeContentId);
   graphOpen = true;
   _graphUnlinkedCache = null;
   _graphNearbyAdj = null;
@@ -44203,7 +44221,7 @@ function closeGraph() {
   const btn = document.getElementById('btn-graph');
   btn.classList.remove('active'); btn.setAttribute('aria-pressed', 'false');
   const rf = graphReturnFocus; graphReturnFocus = null;
-  if (rf && rf.isConnected) rf.focus(); else btn.focus();
+  panelGiveFocusBack(rf, btn);
 }
 function toggleGraph() { if (graphOpen) closeGraph(); else openGraph(); }
 
@@ -44540,7 +44558,7 @@ document.getElementById('graph-back').addEventListener('mousedown', e => {
 let timelineOpen = false, timelineReturnFocus = null;
 function openTimeline() {
   const panel = document.getElementById('timeline-panel');
-  timelineReturnFocus = document.activeElement;
+  timelineReturnFocus = document.activeElement; panelReturnCaret = caretOffsetIfEditing(activeContentId);
   timelineOpen = true;
   document.getElementById('timeline-back').classList.add('on');
   const btn = document.getElementById('btn-timeline');
@@ -44555,7 +44573,7 @@ function closeTimeline() {
   const btn = document.getElementById('btn-timeline');
   btn.classList.remove('active'); btn.setAttribute('aria-pressed', 'false');
   const rf = timelineReturnFocus; timelineReturnFocus = null;
-  if (rf && rf.isConnected) rf.focus(); else btn.focus();
+  panelGiveFocusBack(rf, btn);
 }
 function toggleTimeline() { if (timelineOpen) closeTimeline(); else openTimeline(); }
 
@@ -48944,7 +48962,7 @@ document.addEventListener('keydown', e => {
   // one step past the last of them, the way back out — see ux-discipline §3. Not claimed when no
   // docked panel is open (the browser's own F6 still works) and never while a modal holds focus,
   // which would otherwise be a way to escape a dialog sideways.
-  if (e.key==='F6' && !ctrl && !e.altKey && !document.activeElement?.closest?.('[aria-modal="true"],[role="dialog"]')) {
+  if (e.key==='F6' && !ctrl && !e.altKey && !keyIsForWindow(e) && !document.activeElement?.closest?.('[aria-modal="true"],[role="dialog"]')) {
     if (stepDockedPanels(e.shiftKey)) { e.preventDefault(); return; }
   }
   // Esc from inside a docked panel is the other way home, restoring the caret exactly where it
@@ -48953,11 +48971,9 @@ document.addEventListener('keydown', e => {
   if (e.key==='Escape' && focusedDockedPanel()) {
     if (leaveDockedPanel(focusedDockedPanel())) { e.preventDefault(); return; }
   }
-  // Help chords all open the ONE help surface, the Concept guide, on its Shortcuts home entry
-  // (one surface, one set of doors). ⌘/Ctrl+/ and
-  // ⌘/Ctrl+Shift+/ work mid-edit; a bare ? (the universal help key) also toggles it, but only
-  // when NOT typing into a point/field, so it never eats a literal "?". All three toggle: press
-  // again (or Escape / click away) to close. Shift+/ is ? on most layouts, so accept either char.
+  // Help chords all open the ONE help surface, the Concept guide, on its Shortcuts home entry; again closes it.
+  // ⌘/Ctrl+/ and ⌘/Ctrl+Shift+/ work mid-edit; a bare ? only when NOT typing into a point/field, so
+  // it never eats a literal "?". Shift+/ is ? on most layouts, so accept either char.
   if (ctrl && e.shiftKey && (e.key==='/' || e.key==='?')) { e.preventDefault(); toggleGuide('shortcuts'); return; }
   if (ctrl && e.key==='/') { e.preventDefault(); toggleGuide('shortcuts'); return; }
   if (e.key==='?' && !ctrl && !e.altKey) {
@@ -49006,10 +49022,9 @@ document.addEventListener('keydown', e => {
   // exactly as the help chord above does for Shift+/ -> ?. (#1572)
   if (ctrl && e.shiftKey && (e.key===']' || e.key==='}')) { e.preventDefault(); cycleDocTab(1); return; }
   if (ctrl && e.shiftKey && (e.key==='[' || e.key==='{')) { e.preventDefault(); cycleDocTab(-1); return; }
-  // Alt/Option+1..9 jumps to the Nth open document tab. Use e.code (layout-independent):
-  // on macOS Option+digit yields a special glyph in e.key (Option+1 → "¡"), so key-based
-  // matching would miss. Gated to when a workspace folder is connected and has tabs; the
-  // browser doesn't reserve Alt+digit, so it's a reliable accelerator (unlike Ctrl+digit).
+  // Alt/Option+1..9 jumps to the Nth open document tab. Use e.code (layout-independent): on macOS
+  // Option+digit yields a special glyph in e.key (Option+1 → "¡"). Gated to when a workspace folder is
+  // connected and has tabs.
   if (e.altKey && !ctrl && !e.shiftKey && /^Digit[1-9]$/.test(e.code) && workspaceDir && openTabs.length) {
     e.preventDefault(); gotoDocTab(+e.code.slice(5)); return;
   }
@@ -49022,7 +49037,7 @@ document.addEventListener('keydown', e => {
   // Skip entirely when a plain text input (search box, dialog field) has focus, so a stale
   // row cursor can't be acted on from an unrelated field.
   const inTextInput = (() => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'); })();
-  const kbdTargetId = () => bpop.classList.contains('on') ? null : activeContentId ?? selFocusId ?? selAnchorId;   // its menu may be another point's
+  const kbdTargetId = () => (bpop.contains(document.activeElement) && bpop.dataset.id) || (activeContentId ?? selFocusId ?? selAnchorId);
   if (!inTextInput) {
     // ⌘/Ctrl+. collapse · ⌘/Ctrl+, expand — from the cursor state (the edit-context handler
     // covers the while-editing case).
