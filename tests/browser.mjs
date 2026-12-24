@@ -3098,6 +3098,28 @@ test('an inserted pill lands where it was asked for on a phone', { skip: skip() 
   const pg = await touchPage(); await insertsAtTheTrigger(pg, ['guided'], ['@dice', '@progress', '@footnote', '@cite']); await touchCtx.close();
 });
 
+// Insert with a form that is not filled in yet has nothing to insert. It cut the trigger a second time instead,
+// which by then was two letters of the sentence, and drew the form again without what had been typed in it.
+test('pressing Insert before a form is ready changes nothing', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    setVerbosity('guided'); const n = mkNode('Buy tail'); window.nid = n.id;
+    root.children = [n]; buildIndex(root); markDirty(); render(); focusNodeAtOffset(n.id, 4);
+  });
+  await settle(pg);
+  await pg.keyboard.type('@deck', { delay: 5 }); await settle(pg);
+  await pg.keyboard.press('Enter'); await settle(pg);
+  const field = pg.locator('.builder-pane textarea').first();
+  await field.fill('no mode yet'); await settle(pg);
+  for (let i = 0; i < 2; i++) { await pg.locator('.builder-insert-btn').first().click(); await settle(pg); }
+  assert.deepEqual(await pg.evaluate(() => [nodeById(nid).text, ioCard.querySelector('.builder-pane textarea').value, !!document.activeElement.closest('.builder-pane')]),
+    ['Buy tail', 'no mode yet', true], 'the sentence and the draft are intact, and focus is in the form');
+  await field.fill('shuffle: a | b'); await settle(pg);
+  await pg.locator('.builder-insert-btn').first().click(); await settle(pg);
+  assert.match(await pg.evaluate(() => { commitActiveEdit(); return nodeById(nid).text; }), /^Buy \[\[grammar:\w+\]\]tail$/, 'and once it is ready it goes in');
+  await pg.close();
+});
+
 // #1877: the same walk for every EMBEDDED form (BUILDER_FORMS). Their Cancel re-rendered the pane
 // and focused nothing, so Escape dropped focus on <body> and a second Escape could not close the
 // builder. One handler serves the whole family, so every member is driven.
