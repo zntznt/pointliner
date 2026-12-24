@@ -1061,6 +1061,49 @@ function pastLineMarker(raw, at) {
   return mark && raw.startsWith(mark[0], from) ? Math.max(at, from + mark[0].length) : at;
 }
 
+// Open a point's raw text on the letter pressed. The words are read BEFORE the swap, the place in them too: a live
+// range forgets it. Failing that, the press RELATIVE to the element, which a reflow on opening may have moved (#820).
+let pressed = null;   // the press that opened it, for the second one of a double-click
+function openAtPress(el, e, open) {
+  const box = el.getBoundingClientRect(), hit = caretFromPoint(e.clientX, e.clientY), words = hit?.startContainer;
+  let p = null;
+  if (words?.nodeType === 3 && el.contains(words) && !words.parentElement.closest('[contenteditable="false"]')) {
+    const place = hit.startOffset, run = words.data, b = document.createRange();
+    const letter = i => { if (i < 0 || i >= run.length) return null; b.setStart(words, i); b.setEnd(words, i + 1); return b.getBoundingClientRect(); };
+    const on = [place, place - 1].find(i => { const at = letter(i); return at && e.clientX >= at.left && e.clientX <= at.right; }) ?? -1;
+    const beyond = place === run.length && e.clientX > (letter(place - 1)?.right ?? 0) + 8;
+    b.setStart(el, 0); b.setEnd(words, 0);
+    p = { el, shown: el.textContent, from: b.toString().length, run, place, on, beyond };
+  }
+  open(); el.focus();
+  const raw = editableText(el), now = el.getBoundingClientRect(), s = window.getSelection();
+  pressed = p && { ...p, raw };
+  const at = p && clickedOffset(raw, p.shown, p.from, p.run, p.place);
+  if (at != null && (!p.beyond || /^(?:\n|$)/.test(raw.slice(at)))) { setCaretByOffset(el, at); return; }
+  const r = caretFromPoint(now.left + e.clientX - box.left, now.top + e.clientY - box.top);
+  if (!r || !el.contains(r.startContainer)) { setCaretByOffset(el, raw.length); return; }   // a neighbour's, or nowhere
+  s.removeAllRanges(); s.addRange(r);
+  const o = getCaretOffset(el), past = pastLineMarker(raw, o);
+  if (past > o) setCaretByOffset(el, past);
+}
+// The second press of a double-click falls on whatever the raw text slid under the pointer: select the word that was
+// pressed. False leaves it to the browser, as when it would take that word itself (a drag then goes on by words).
+function selectPressedWord(el, e) {
+  const p = pressed; pressed = null;
+  if (e.detail !== 2 || e.button || e.shiftKey || p?.el !== el || p.on < 0 || p.raw !== editableText(el) || !Intl.Segmenter) return false;
+  const word = (text, i) => new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text).containing(i);
+  const w = word(p.run, p.on), from = clickedOffset(p.raw, p.shown, p.from, p.run, w.index);
+  if (from == null) return false;
+  const r = caretFromPoint(e.clientX, e.clientY), s = window.getSelection();
+  if (r && el.contains(r.startContainer)) {
+    s.removeAllRanges(); s.addRange(r);
+    const theirs = word(p.raw, getCaretOffset(el));
+    if (theirs?.index === from && theirs.segment === w.segment) return false;
+  }
+  selectLogicalRange(el, from, from + w.segment.length);
+  return true;
+}
+
 // Re-roll a pill while its point is in EDIT mode (#450): capture the caret, run the reroll,
 // refresh the var maps the pills read, repaint the edit HTML, and restore the caret. The five
 // edit-mode reroll sites (the four REROLL_PILLS branches + the var pill) share it.
@@ -1455,34 +1498,14 @@ function attachContentEvents(content, node) {
       rangeSelectTo(node.id);
       return;
     }
-    if (content.dataset.editing) return;
+    if (content.dataset.editing) { if (selectPressedWord(content, e)) e.preventDefault(); return; }
     // A click on ANY interactive pill / link / token is that element's to handle and must NEVER fall through
     // to entering edit. The
     // per-element branches above already return; this is the belt-and-braces backstop at the edit sink, so a
     // pill type whose branch does not catch an edge target still can't drop you into raw-text edit.
     if (e.target.closest?.('.dice-roll,.mk-roll,.gr-roll,.math-roll,.var-pill,.est-pill,.seq-pill,.query-pill,.act-pill,.node-link,.hashtag,.fn-ref,.web-img-blocked,.md-task-check,.todo-state,.note-ind,.md-spoiler,a')) return;
     e.preventDefault();
-    // The words clicked say where the caret goes (clickedOffset). Read them BEFORE enterEdit swaps innerHTML, the
-    // place in them too: a live range forgets it. The fallback is the click position RELATIVE to this element,
-    // because entering edit can reflow a cold heading above and shift this point down a line (#820).
-    const rBefore = content.getBoundingClientRect();
-    const dx = e.clientX - rBefore.left, dy = e.clientY - rBefore.top;
-    const hit = caretFromPoint(e.clientX, e.clientY), words = hit?.startContainer, place = hit?.startOffset;
-    let shown = null, from = 0, beyond = false;
-    if (words?.nodeType === 3 && content.contains(words) && !words.parentElement.closest('[contenteditable="false"]')) { const b = document.createRange(); b.setStart(content, 0); b.setEnd(words, 0); from = b.toString().length; shown = content.textContent;
-      if (place && place === words.data.length) { b.setStart(words, place - 1); b.setEnd(words, place); beyond = e.clientX > b.getBoundingClientRect().right + 8; } }
-    enterEdit(content, node);
-    content.focus();
-    const rAfter = content.getBoundingClientRect();
-    // Validate the returned range is inside THIS content element; if it's not
-    // (coordinates land in a neighbour's DOM, or there's no caret point), fall back to
-    // the END of the content rather than leaving the caret where focus() put it.
-    const s = window.getSelection();
-    const r = caretFromPoint(rAfter.left + dx, rAfter.top + dy);
-    const raw = editableText(content), at = shown == null ? null : clickedOffset(raw, shown, from, words.data, place);
-    if (at != null && (!beyond || /^(?:\n|$)/.test(raw.slice(at)))) setCaretByOffset(content, at);
-    else if (r && content.contains(r.startContainer)) { s.removeAllRanges(); s.addRange(r); const o = getCaretOffset(content), past = pastLineMarker(editableText(content), o); if (past > o) setCaretByOffset(content, past); }
-    else { const rng = document.createRange(); rng.selectNodeContents(content); rng.collapse(false); s.removeAllRanges(); s.addRange(rng); }
+    openAtPress(content, e, () => enterEdit(content, node));
   });
 
   // Keyboard checkbox commit: the task checkbox is a real <input> with no tabindex, so a

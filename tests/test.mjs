@@ -10688,7 +10688,7 @@ test('edit-on-click is scoped to the content box — the row-level gutter/margin
   assert.ok(!_src.includes('.md-task-check,.node-link,.dice-roll,.mk-roll,.gr-roll,.math-roll,.est-pill,'),
     'the row-level INTERACTIVE allow-list (the click-anywhere-in-row edit fallback) is gone');
   // but the content box still enters edit AND places the caret where you clicked
-  assert.ok(_src.includes('const r = caretFromPoint(rAfter.left + dx, rAfter.top + dy)'),
+  assert.ok(_src.includes('openAtPress(content, e, () => enterEdit(content, node));') && _src.includes('caretFromPoint(now.left + e.clientX - box.left, now.top + e.clientY - box.top)'),
     'clicking the content box still enters edit and places the caret at the click point');
 });
 
@@ -10712,7 +10712,7 @@ test('a click on an interactive pill/link never falls through to entering edit (
     'the edit-entering mousedown bails when the click is inside an interactive pill/link/token');
   // it sits right before the enterEdit call, after the editing-guard
   const idxGuard = _src.indexOf("if (e.target.closest?.('" + guard + "')) return;");
-  const idxEnter = _src.indexOf('enterEdit(content, node);\n    content.focus();\n    const rAfter');
+  const idxEnter = _src.indexOf('openAtPress(content, e, () => enterEdit(content, node));');
   assert.ok(idxGuard > -1 && idxEnter > idxGuard, 'the backstop precedes the enterEdit sink');
 });
 

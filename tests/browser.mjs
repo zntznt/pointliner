@@ -1234,6 +1234,58 @@ test('a click or a tap puts the caret on the letter pressed, in every kind of li
     await pg.close();
   }
 });
+// The first press swaps in the raw text, so the second falls on whatever slid under the pointer.
+test('a double-click selects the word pressed, exactly, whatever the line hides before it', { skip: skip() }, async () => {
+  const pg = await fresh();
+  // [the raw text, the shown words before the one pressed, the word, where it starts in the raw text]
+  const CASES = [
+    ['Pay the big fare', 'Pay the ', 'big', 8], ['Pay the big fare', 'Pay the big ', 'fare', 12],
+    ['Ask [Ana](https://example.com/a/long/address) about the keys', 'Ask Ana about the ', 'keys', 56], ['Ask [Ana](https://example.com/a/long/address) about the keys', 'Ask Ana ', 'about', 46],
+    ['- [ ] Ask [Ana](https://example.com/a) for keys', 'Ask Ana for ', 'keys', 43],
+    ['Pay the **big fare** now', 'Pay the ', 'big', 10], ['Pay the **big fare** now', 'Pay the big fare ', 'now', 21], ['Say _soft_ words', 'Say ', 'soft', 5],
+    ['# A **bold** title', 'A bold ', 'title', 13], ['> [x](https://example.com/abc) then end.', 'x then ', 'end', 36], ['1. one **two** three', 'one ', 'two', 9],
+    ['Is it (really) done, **now**?', 'Is it (', 'really', 7], ['Is it (really) done, **now**?', 'Is it (really) ', 'done', 15], ['Is it **so**, yes', 'Is it so', ',', 12],
+    ['Bring {2d6} spare towels', null, 'towels', 18],
+    ['See [[LINK]] and the keys', null, 'keys', null],
+  ];
+  const bad = [];
+  for (const [text, before, word, from] of CASES) for (const edge of ['first', 'last']) {
+    await pg.mouse.move(2, 2);
+    await pg.evaluate(t => {
+      document.activeElement?.blur(); getSelection().removeAllRanges();
+      const below = mkNode('Below'), n = mkNode(t.replace('[[LINK]]', '[[#' + below.id + ']]')); n.type = deriveTypeFromText(n.text) || n.type; promoteInlineShorthand(n);
+      root.children = [n, below]; buildIndex(root, null); markDirty(); render();
+    }, text);
+    await settle(pg); await pg.evaluate(() => document.fonts.ready);   // the quote's italic arrives late and moves its words
+    const at = await pg.evaluate(([before, word, edge]) => {
+      const c = document.querySelector('.node-content'), w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT); let x, seen = 0;
+      const goal = (before == null ? c.textContent.lastIndexOf(word) : before.length) + (edge === 'last' ? word.length - 1 : 0);
+      while ((x = w.nextNode())) { if (goal < seen + x.data.length) { const g = document.createRange(); g.setStart(x, goal - seen); g.setEnd(x, goal - seen + 1); const b = g.getBoundingClientRect(); return [edge === 'last' ? b.right - 1 : b.left + 1, b.top + b.height / 2]; } seen += x.data.length; }
+    }, [before, word, edge]);
+    await pg.mouse.dblclick(...at); await settle(pg);
+    const got = await pg.evaluate(() => { const e = document.querySelector('[data-editing]'), s = getSelection(), o = (n, k) => { const r = document.createRange(); r.setStart(e, 0); r.setEnd(n, k); return r.toString().length; };
+      return [s.toString(), o(s.anchorNode, s.anchorOffset), o(s.focusNode, s.focusOffset), editableText(e)]; });
+    const start = from ?? got[3].lastIndexOf(word);
+    if (got[0] !== word || got[1] !== start || got[2] !== start + word.length) bad.push(`${text}: ${edge} of ${word} -> ${JSON.stringify(got.slice(0, 3))}`);
+  }
+  assert.deepEqual(bad, []);
+  // A third click still takes the line, a key typed over the word replaces it, and a word that was right already can be dragged from.
+  const show = t => pg.evaluate(async t => { document.activeElement?.blur(); getSelection().removeAllRanges(); root.children = [mkNode(t)]; buildIndex(root, null); markDirty(); render(); await new Promise(f => requestAnimationFrame(f));
+    const x = document.createTreeWalker(document.querySelector('.node-content'), NodeFilter.SHOW_TEXT), at = w => { x.currentNode = x.root; let n; while ((n = x.nextNode())) { const i = n.data.indexOf(w); if (i >= 0) { const g = document.createRange(); g.setStart(n, i + 1); g.setEnd(n, i + 2); const b = g.getBoundingClientRect(); return [b.left + 1, b.top + b.height / 2]; } } };
+    return [at('keys'), at('go')]; }, t);
+  const TEXT = 'Ask [Ana](https://example.com/a) about keys and go';
+  await pg.mouse.move(2, 2); let [keys] = await show(TEXT);
+  await pg.mouse.click(...keys, { clickCount: 3 }); await settle(pg);
+  assert.equal((await pg.evaluate(() => getSelection().toString())).trim(), TEXT);
+  await pg.mouse.move(2, 2); [keys] = await show(TEXT);
+  await pg.mouse.dblclick(...keys); await pg.keyboard.type('maps'); await settle(pg);
+  assert.equal(await pg.evaluate(() => { commitActiveEdit(); return root.children[0].text; }), TEXT.replace('keys', 'maps'));
+  await pg.mouse.move(2, 2); const [a, b] = await show('Ask about keys and go');
+  await pg.mouse.move(...a); await pg.mouse.down(); await pg.mouse.up(); await pg.mouse.down({ clickCount: 2 }); await pg.mouse.move(...b, { steps: 4 }); await pg.mouse.up({ clickCount: 2 }); await settle(pg);
+  assert.equal(await pg.evaluate(() => getSelection().toString()), 'keys and go');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
 
 // #1912: every caret menu re-renders under a pointer that is not moving, and Chromium replays a
 // mousemove at that same point after the layout change. The row now under it got mouseenter and

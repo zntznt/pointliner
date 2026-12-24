@@ -1235,6 +1235,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `LINE_MARKER`
 - `clickedOffset` — Where a click on shown words falls in the raw text: `run` is the text clicked, starting at `from` in all that is
 - `pastLineMarker` — Out of a line's own marker: a letter typed inside it breaks the to-do.
+- `pressed` — Open a point's raw text on the letter pressed. The words are read BEFORE the swap, the place in them too: a live
+- `openAtPress`
+- `selectPressedWord` — The second press of a double-click falls on whatever the raw text slid under the pointer: select the word that was
 - `rerollInEdit` — Re-roll a pill while its point is in EDIT mode (#450): capture the caret, run the reroll,
 - `PILL_CLASS_TYPE` — #1116: which artifact type a rendered pill element is, so a DOM element can name the token it
 - `pillTokenFor`
