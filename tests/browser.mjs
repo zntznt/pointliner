@@ -12399,11 +12399,16 @@ test('the line being edited clears the keyboard and the edit bar when the keyboa
     await resize(270); const c = caretRectIn(document.activeElement), bar = editBar.getBoundingClientRect();
     Object.assign(out, { clear: bar.top - c.bottom, top: c.top });
     window.scrollTo(0, 0); await resize(270); out.browsing = scrollY;   // the same keyboard, scrolled away from the line on purpose
+    window.scrollTo(0, 0); await frames();
+    focusNode([...document.querySelectorAll('#outline .node-content')].filter(e => e.getBoundingClientRect().top < bar.top - 20).at(-1).dataset.id); await frames();
+    for (let i = 0; i < 3; i++) insertSiblingAfter(document.activeElement.dataset.id);   // Enter, on the last line above the bar
+    await frames(); out.next = editBar.getBoundingClientRect().top - caretRectIn(document.activeElement).bottom;
     await resize(0); window.scrollTo(0, 0); await resize(270, 2); out.zoomed = scrollY;   // a pinch shrinks the view as well
     return out;
   });
   assert.ok(r.before > 370 && r.still === 0, `precondition: the line is where the keyboard will be (${r.before})`);
   assert.ok(r.clear >= 0 && r.top > 0, `it is above the edit bar (${r.clear}px)`);
+  assert.ok(r.next >= 0, `a new line made with the keyboard up is above it too (${r.next}px)`);
   assert.deepEqual([r.browsing, r.zoomed], [0, 0], 'and nothing pulls the page back afterwards');
   assert.deepEqual(pageErrors, []);
   await touchCtx.close();

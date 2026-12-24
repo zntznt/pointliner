@@ -764,6 +764,7 @@ function _focusNodeGo(id, offset) {
         const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
       }
     }
+    if (keyboardInset()) keepCaretInView(el);   // focus() scrolls for the page, not for the keyboard and its bar
   };
   if (document.querySelector(`.node-content[data-id="${id}"]`)) go();
   else requestAnimationFrame(go);
