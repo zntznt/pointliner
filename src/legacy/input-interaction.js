@@ -548,7 +548,7 @@ function onKeyDown(e, id, content) {
       // both sides are unfolded); the NEXT Esc blurs.
       const off = getCaretOffset(content);
       zoomOut();
-      focusNodeAtOffset(id, off);
+      resumeAtOffset(id, off);
     } else {
       content.blur();
       // #1490: blur is the rung, but alone it leaves nothing behind (no painted cursor, nothing

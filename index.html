@@ -11458,9 +11458,10 @@ function fallbackCopy(text) {
   // `isConnected` is false by the time the textarea is gone, and `addRange` then throws "the given
   // range isn't in document"). An offset survives the refold, which is why #814 uses one too.
   const isPoint = !!prev && prev.classList?.contains('node-content');
-  const caret = isPoint ? getCaretOffset(prev) : null;
+  let caret = isPoint ? getCaretOffset(prev) : null;
   const giveItBack = () => {
     if (!prev || prev === document.body || typeof prev.focus !== 'function' || !prev.isConnected) return;
+    if (isPoint) caret = reopenedOffset(nodeById(prev.dataset.id), caret);   // the borrowed focus committed the point
     prev.focus();
     // and the caret WHERE it was: refocusing a contenteditable alone collapses to its start,
     // which moves the insertion point a copy was never supposed to touch.
@@ -22417,6 +22418,7 @@ function enterEdit(content, node) {
   content.dataset.editing = '1';
   content.dataset.prevText = node.text; // baseline for a lightweight text-undo entry
   unfoldArtifacts(node); // inline-able [[type:key]] tokens → editable {…} grammar text
+  _typedLinks = null;
   content.innerHTML = editModeHTML(node);
   activeContentId = node.id;
   scheduleReconcile(); // raw markdown text may differ in height from rendered HTML
@@ -22552,7 +22554,11 @@ function exitEdit(content, node) {
   // `[[#id]]`. Resolve the unambiguous case to that exact token on commit; on zero/many matches
   // leave it literal and point once at the picker. Text is only rewritten for a single exact match.
   { const lr = resolveTypedLinks(node.text, root, node.id);
-    if (lr.text !== node.text) node.text = lr.text;
+    node.text = lr.text;
+    _typedLinks = { id: node.id, widths: lr.widths };
+    // Both were read off the text as typed, and are used on the reopened point.
+    lastEdit.offset = reopenedOffset(node, lastEdit.offset);
+    if (chromeReturn?.id === node.id) chromeReturn.offset = reopenedOffset(node, chromeReturn.offset);
     if (lr.unresolved.length) maybeNudgeTypedLink(lr.unresolved[0]); }
   warnVarDeclRipple(node, declsBefore, prevText); // announce value changes / confirm orphaning renames
   // A paragraph never re-derives: `# `/`> `/`- [ ]` on ANY line (the first included) is
@@ -23263,7 +23269,7 @@ function onKeyDown(e, id, content) {
       // both sides are unfolded); the NEXT Esc blurs.
       const off = getCaretOffset(content);
       zoomOut();
-      focusNodeAtOffset(id, off);
+      resumeAtOffset(id, off);
     } else {
       content.blur();
       // #1490: blur is the rung, but alone it leaves nothing behind (no painted cursor, nothing
@@ -29131,7 +29137,7 @@ function duplicateTitleIds(rootNode) {
 // Pure: no DOM, no cache. Early-returns before the tree walk when there is no `[[` to resolve.
 function resolveTypedLinks(text, rootNode, selfId) {
   const src = String(text || '');
-  if (!src.includes('[[')) return { text: src, unresolved: [] };
+  if (!src.includes('[[')) return { text: src, unresolved: [], widths: new Map() };
   const byName = new Map();   // lowercased name -> Set(ids)
   function walk(n) {
     if (n.id !== selfId) {
@@ -29144,8 +29150,9 @@ function resolveTypedLinks(text, rootNode, selfId) {
   }
   // walk CHILDREN, not the container root (which has no title) — mirrors duplicateTitleIds.
   if (rootNode?.children) for (const c of rootNode.children) walk(c);
-  const unresolved = [];
-  const out = src.replace(/\[\[([^#\]\n][^\]\n]*)\]\]/g, (whole, inner) => {
+  const unresolved = [], widths = new Map();   // widths: where each new token starts → how wide the typed span was
+  let grown = 0;
+  const out = src.replace(/\[\[([^#\]\n][^\]\n]*)\]\]/g, (whole, inner, i) => {
     const title = inner.trim();
     // Never treat a NON-title token as a hand-typed link. Two forms slip through the "first char
     // is not #" guard and must be left alone: a promoted pill's artifact token `[[type:key]]`
@@ -29156,11 +29163,16 @@ function resolveTypedLinks(text, rootNode, selfId) {
     // A real title with a colon ("Act 1: Rising") has a space and never matches the token shape.
     if (title.includes('#') || /^[a-z][a-z0-9]*:[a-z0-9]+$/i.test(title)) return whole;
     const ids = byName.get(title.toLowerCase());
-    if (ids && ids.size === 1) return `[[#${[...ids][0]}]]`;
+    if (ids && ids.size === 1) {
+      const token = `[[#${[...ids][0]}]]`;
+      widths.set(i + grown, whole.length);
+      grown += token.length - whole.length;
+      return token;
+    }
     unresolved.push(title);
     return whole;
   });
-  return { text: out, unresolved };
+  return { text: out, unresolved, widths };
 }
 
 // Filter a collectTags() list by prefix (case-insensitive, anchored at start).
@@ -31175,14 +31187,14 @@ function promoteBraceBodyIn(node, body, say) {
 // Scan all top-level {…} in node.text and promote each valid one. Outer braces
 // win (a nested {b|c} inside {a|{b|c}} rides along in the grammar def). Used as
 // the catch-all on exitEdit and after paste. Returns true if anything changed.
-// #766: key → the LITERAL `{…}` width of a token just promoted from typed shorthand in the most
-// recent promote pass. foldedOffsetFor consults it so a caret offset captured against the user's
-// literal (e.g. `{=1+1}`, 6 chars) is not mistranslated by artifactToShorthand's CANONICAL form
-// (`{= 1+1}`, 7). Reset every promote; every foldedOffsetFor caller does blur()→promote immediately
-// before it, so the map is always fresh for that node (keys are globally unique, so a leftover entry
-// never false-matches another node's token). unfoldedPrefixLen does NOT consult it — it measures the
-// canonical re-unfolded buffer. In-memory only; never serialized.
+// #766: key → the LITERAL `{…}` width of a token just promoted from typed shorthand, for foldedOffsetFor:
+// a caret read against `{=1+1}` (6 chars) is not one read against the CANONICAL `{= 1+1}` (7). Reset
+// every promote, which every caller has just run; keys are globally unique, so a leftover never matches
+// another node's token. unfoldedPrefixLen does NOT consult it: it measures the re-unfolded buffer.
 let _promotedLit = new Map();
+// The same for typed links: { id, widths: index of the new token → width of the `[[Name]]` it replaced },
+// for the point that committed last. Dropped on reopening: from there the token IS what the caret counts.
+let _typedLinks = null;
 function promoteInlineShorthand(node, say) {
   const voice = typeof say === 'function' ? say : flashHint;
   _promotedLit = new Map();
@@ -31524,23 +31536,33 @@ function unfoldedPrefixLen(node, prefix) {
 // a caret can sit inside editable {…} text but a splice must never land inside a
 // token. Offsets are monotonic, so [start,end) ranges stay ordered. Reads _promotedLit
 // (#766) for a token just promoted from typed shorthand, whose captured offset was against
-// the user's LITERAL {…} width, not artifactToShorthand's canonical rebuild.
-function foldedOffsetFor(node, offset) {
-  const RE = /\[\[(dice|math|var|grammar|est|markov|seq|query):([a-z0-9]+)\]\]/gi;
-  const text = node.text;
+// the user's LITERAL {…} width, not artifactToShorthand's canonical rebuild. A `[[Name]]` the
+// commit just made a `[[#id]]` is the same case (_typedLinks).
+function foldedOffsetFor(node, offset) { return foldedPlace(node, offset).at; }
+// `left`: how far short of the end of a {…} the offset stood, 0 anywhere else. Pure but for the two width maps.
+function foldedPlace(node, offset) {
+  const RE = /\[\[(?:(dice|math|var|grammar|est|markov|seq|query):([a-z0-9]+)|#[^\]\n]+)\]\]/gi;
+  const text = node.text, links = _typedLinks && _typedLinks.id === node.id ? _typedLinks.widths : null;
   let u = 0, last = 0, m;
   while ((m = RE.exec(text)) !== null) {
+    if (!m[1] && !links?.has(m.index)) continue;   // a link that was already a token is as wide as it was
     const gap = m.index - last;
-    if (offset <= u + gap) return last + (offset - u);
+    if (offset <= u + gap) break;
     u += gap;
-    const arr = node[m[1] === 'var' ? 'vars' : m[1]];
-    const sh = artifactToShorthand(m[1], arr?.find(r => r.key === m[2]));
-    const lit = _promotedLit.get(m[2]);   // #766: the literal width if just promoted from typed shorthand
+    const sh = m[1] && artifactToShorthand(m[1], node[m[1] === 'var' ? 'vars' : m[1]]?.find(r => r.key === m[2]));
+    const lit = m[1] ? _promotedLit.get(m[2]) : links.get(m.index);   // #766: the literal width if just promoted from typed shorthand
     u += lit != null ? lit : (sh == null ? m[0].length : sh.length);
     last = m.index + m[0].length;
-    if (offset < u) return last; // inside the unfolded span → after the token
+    if (offset < u) return { at: last, left: m[1] ? u - offset : 0 }; // inside the unfolded span → after the token
   }
-  return Math.min(last + (offset - u), text.length);
+  return { at: Math.min(last + (offset - u), text.length), left: 0 };
+}
+// Where a caret read BEFORE the point committed stands once it is reopened: the commit may have
+// made a typed link longer or respelled a typed {…}. null stays null (no caret was read).
+function reopenedOffset(node, offset) {
+  if (offset == null || !node || node.type === 'base') return offset;   // a base is edited as its raw text
+  const { at, left } = foldedPlace(node, offset);
+  return unfoldedPrefixLen(node, node.text.slice(0, at)) - left;
 }
 
 // While a node is in edit mode its text transiently holds {…} grammar source in
@@ -36573,7 +36595,7 @@ function indentNode(id, refocus = true) {
   parentMap.set(node.id, np);
   if (np.collapsed) np.collapsed = false;
   markDirty(); render();
-  if (off !== null) focusNodeAtOffset(id, off); else if (refocus) focusNode(id);
+  if (off !== null) resumeAtOffset(id, off); else if (refocus) focusNode(id);
 }
 
 function outdentNode(id, refocus = true) {
@@ -36602,7 +36624,7 @@ function outdentNode(id, refocus = true) {
   gp.children.splice(pi+1, 0, node);
   parentMap.set(node.id, gp);
   markDirty(); render();
-  if (off !== null) focusNodeAtOffset(id, off); else if (refocus) focusNode(id);
+  if (off !== null) resumeAtOffset(id, off); else if (refocus) focusNode(id);
 }
 
 function deleteNode(id, refocus = true) {   // refocus as moveNode: a list table puts focus back itself
@@ -36675,7 +36697,7 @@ function moveNode(id, dir, refocus = true) {   // #1881: refocus as indentNode
   [parent.children[idx], parent.children[ni]] = [parent.children[ni], parent.children[idx]];
   markDirty();
   render();
-  if (off !== null) focusNodeAtOffset(id, off); else if (refocus) focusNode(id);
+  if (off !== null) resumeAtOffset(id, off); else if (refocus) focusNode(id);
 }
 
 function setCollapsed(id, val) {
@@ -36763,6 +36785,8 @@ function _focusNodeGo(id, offset) {
 // caret-split (UXP-60) to park the caret at the start of the new half's body.
 // Same sync-when-possible policy as focusNode, one shared body (_focusNodeGo, #803).
 function focusNodeAtOffset(id, offset) { _focusNodeGo(id, offset); }
+// For an offset read off the live edit BEFORE a re-render that committed it (a move, a zoom, a repaint).
+function resumeAtOffset(id, offset) { _focusNodeGo(id, reopenedOffset(nodeById(id), offset)); }
 
 // ─── arrow-key cross-node navigation ─────────────────────────────────────────
 
@@ -42665,11 +42689,9 @@ function renderBlRows(inner, hd, subjectId, d, opts) {
     const doLink = () => {
       const mentionNode = nodeById(id); if (!mentionNode) return;
       const hadFocus = document.activeElement === btn;   // #1399: keyboard path only, see below
-      // #1406: and on the MOUSE path, where the caret was in a point. Both blPanelEl and this
-      // button preventDefault their mousedown precisely so the caret survives the click -- and then
-      // the render() below discards it anyway, so that protection bought nothing. Remember where it
-      // was; putting it back is what makes a run of mentions linkable one after another, because the
-      // strip only stays up while a .node-content holds focus (scheduleBlHide).
+      // #1406: and on the MOUSE path, where the caret was in a point and the render() below discards
+      // it. Putting it back is what makes a run of mentions linkable one after another: the strip only
+      // stays up while a .node-content holds focus (scheduleBlHide).
       const caretEl = document.activeElement?.closest?.('.node-content[data-id]');
       const caretId = caretEl ? caretEl.dataset.id : null;
       const caretOff = caretId ? caretOffsetIfEditing(caretId) : null;
@@ -42713,11 +42735,8 @@ function renderBlRows(inner, hd, subjectId, d, opts) {
         };
         requestAnimationFrame(land);
       } else if (caretId && nodeById(caretId)) {
-        // #1406: the caret goes back where it was, at the offset it was at. focusNodeAtOffset
-        // re-enters edit and falls back to the end of the line if the offset no longer fits, which
-        // is the only case that can arise here (the linked mention grew, if that WAS the caret's
-        // point). One existing helper, no new focus machinery.
-        focusNodeAtOffset(caretId, caretOff);
+        // #1406: the caret goes back where it was, or to the end of the line if the offset no longer fits.
+        resumeAtOffset(caretId, caretOff);
       }
     };
     btn.addEventListener('mousedown', e => { e.preventDefault(); doLink(); });
@@ -45175,13 +45194,9 @@ function syncVerbosityStrip() {
   const ind = document.getElementById('fm-tier-ind');
   if (ind) ind.textContent = verbosity.charAt(0).toUpperCase() + verbosity.slice(1);
 }
-// The verbosity dial is a DISPLAY setting -- it changes which teaching aids show -- so it must not
-// end your edit. A bare `render()` tears down the active contenteditable (focus to <body>, the next
-// characters typed vanish), so every dial door re-renders keeping the caret. (#1521)
-//
-// This is the Esc-from-zoom idiom (#406), which already carries an edit across a re-render:
-// remember id + offset, re-render, hand it back. Deliberately NOT the row-cursor rung -- Escape
-// paints a cursor because Escape is a request to LEAVE the point, and the dial is not.
+// The verbosity dial is a DISPLAY setting, so it must not end your edit. A bare `render()` tears down
+// the active contenteditable, so every dial door re-renders keeping the caret. (#1521) Deliberately
+// NOT the row-cursor rung: Escape is a request to LEAVE the point, and the dial is not.
 //
 // Pure: whether the caret should be handed back, and where to. `exists` is whether the point
 // survived the render; a null offset still re-enters the point rather than dropping to <body>.
@@ -45199,7 +45214,7 @@ function renderKeepingCaret() {
   const off = el ? getCaretOffset(el) : null;
   render();
   const plan = caretKeepPlan(id, off, !!nodeById(id));
-  if (plan) focusNodeAtOffset(plan.id, plan.offset);
+  if (plan) resumeAtOffset(plan.id, plan.offset);
 }
 
 function setVerbosity(tier) {

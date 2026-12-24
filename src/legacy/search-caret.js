@@ -2868,6 +2868,7 @@ function enterEdit(content, node) {
   content.dataset.editing = '1';
   content.dataset.prevText = node.text; // baseline for a lightweight text-undo entry
   unfoldArtifacts(node); // inline-able [[type:key]] tokens → editable {…} grammar text
+  _typedLinks = null;
   content.innerHTML = editModeHTML(node);
   activeContentId = node.id;
   scheduleReconcile(); // raw markdown text may differ in height from rendered HTML
@@ -3003,7 +3004,11 @@ function exitEdit(content, node) {
   // `[[#id]]`. Resolve the unambiguous case to that exact token on commit; on zero/many matches
   // leave it literal and point once at the picker. Text is only rewritten for a single exact match.
   { const lr = resolveTypedLinks(node.text, root, node.id);
-    if (lr.text !== node.text) node.text = lr.text;
+    node.text = lr.text;
+    _typedLinks = { id: node.id, widths: lr.widths };
+    // Both were read off the text as typed, and are used on the reopened point.
+    lastEdit.offset = reopenedOffset(node, lastEdit.offset);
+    if (chromeReturn?.id === node.id) chromeReturn.offset = reopenedOffset(node, chromeReturn.offset);
     if (lr.unresolved.length) maybeNudgeTypedLink(lr.unresolved[0]); }
   warnVarDeclRipple(node, declsBefore, prevText); // announce value changes / confirm orphaning renames
   // A paragraph never re-derives: `# `/`> `/`- [ ]` on ANY line (the first included) is

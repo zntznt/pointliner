@@ -11444,6 +11444,35 @@ test('#1175 every fmt door offers the field, and the two are exclusive (#1133 ca
       assert.equal(c.foldedOffsetFor(n, c.unfoldedPrefixLen(n, n.text.slice(0, p))), p);
     }
   });
+
+  // The commit rewrites a typed `[[Name]]` to `[[#id]]`, so every position read before it moves.
+  const committed = (typed, dice) => {
+    const root = { id: 'r', children: [{ id: 'other-id', text: 'Other', children: [] }] };
+    const r = c.resolveTypedLinks(typed, root, 'n');
+    vm.runInContext(`_typedLinks = { id: 'n', widths: new Map(${JSON.stringify([...r.widths])}) };`, c._context);
+    return { id: 'n', text: r.text, dice };
+  };
+  const forget = () => { vm.runInContext('_typedLinks = null; _promotedLit = new Map();', c._context); };
+  test('foldedOffsetFor — a link typed by name moves the positions after it', () => {
+    const typed = 'a [[Other]] b [[#other-id]] c [[ other ]] d', n = committed(typed);
+    assert.equal(n.text, 'a [[#other-id]] b [[#other-id]] c [[#other-id]] d');
+    for (const mark of ['a', ' b', ' c', ' d'])   // the same letter, before and after; the link in the middle was a token all along
+      assert.equal(c.foldedOffsetFor(n, typed.indexOf(mark)), n.text.indexOf(mark), JSON.stringify(mark));
+    assert.equal(c.foldedOffsetFor(n, 5), n.text.indexOf(' b'), 'from inside the name: after the link, never in it');
+    assert.equal(c.foldedOffsetFor({ ...n, id: 'someone-else' }, 14), 14, 'another point is not moved');
+    assert.equal(c.reopenedOffset({ ...n, type: 'base' }, 14), 14, 'a base is edited as raw text');
+    assert.equal(c.reopenedOffset(n, null), null, 'no caret stays no caret');
+    forget();
+    assert.equal(c.foldedOffsetFor(n, 20), 20, 'and a link that was already there never moves anything');
+  });
+  test('reopenedOffset — a caret read before the commit, on the reopened line', () => {
+    const typed = '[[Other]] [[dice:k1]] x', n = committed(typed, [{ key: 'k1', expr: '2d6' }]);
+    vm.runInContext('_promotedLit = new Map([["k1", 7]]);', c._context);   // typed as `{ 2d6 }`, reopens as `{2d6}`
+    const before = '[[Other]] { 2d6 } x', after = '[[#other-id]] {2d6} x';
+    for (const mark of [' {', ' x', 'x']) assert.equal(c.reopenedOffset(n, before.indexOf(mark)), after.indexOf(mark), JSON.stringify(mark));
+    assert.equal(c.reopenedOffset(n, before.indexOf('6 }') + 1), after.indexOf('6}'), 'inside the braces it stays inside');
+    forget();
+  });
 }
 
 // ── classifyBraceBody (UXP-6: the typo signal) ───────────────────────────────
@@ -16194,7 +16223,7 @@ test('#1521 the verbosity dial carries the caret across its re-render', () => {
     'the offset must be read BEFORE the render — afterwards the element is gone');
   assert.ok(rk.includes('caretKeepPlan(id, off, !!nodeById(id))'),
     'and the decision goes through the pure plan, including "did the point survive"');
-  assert.ok(rk.includes('if (plan) focusNodeAtOffset(plan.id, plan.offset)'),
+  assert.ok(rk.includes('if (plan) resumeAtOffset(plan.id, plan.offset)'),
     'the restore is the Esc-from-zoom idiom, not a row cursor');
   // and NOT the row-cursor rung: that would make a display setting mean "stop editing"
   assert.ok(!rk.includes('moveRowCursor'),
@@ -18110,7 +18139,7 @@ test('#519 depth nudges: Guided-only, once-ever, toast channel, wired at trigger
   // wired in exitEdit right after the field nudge: rewrite only on an actual change, nudge on unresolved
   assert.match(_src, /maybeNudgeField\(node\);[\s\S]{0,600}?resolveTypedLinks\(node\.text, root, node\.id\)/,
     'the typed-link resolve runs in exitEdit right after the field nudge');
-  assert.ok(/if \(lr\.text !== node\.text\) node\.text = lr\.text;/.test(_src), 'text is rewritten only when the resolve actually changed it');
+  assert.ok(/node\.text = lr\.text;\n    _typedLinks = \{ id: node\.id, widths: lr\.widths \};/.test(_src), 'the rewrite is recorded, so positions read before it can be moved');
   assert.ok(/if \(lr\.unresolved\.length\) maybeNudgeTypedLink\(lr\.unresolved\[0\]\)/.test(_src), 'an unresolved typed link fires the nudge');
 });
 
@@ -30785,7 +30814,7 @@ test('#1881 a display-mode swipe or long-press move reshapes without entering ed
   for (const [fn, sig] of [['indentNode', '(id, refocus = true)'], ['outdentNode', '(id, refocus = true)'], ['moveNode', '(id, dir, refocus = true)']]) {
     const b = fnBody(_src, fn);
     assert.ok(_src.includes(`function ${fn}${sig}`), `${fn} keeps refocusing by default (Tab, Alt+arrows, edit bar)`);
-    assert.ok(b.includes('if (off !== null) focusNodeAtOffset(id, off); else if (refocus) focusNode(id);'),
+    assert.ok(b.includes('if (off !== null) resumeAtOffset(id, off); else if (refocus) focusNode(id);'),
       `${fn}: a point being edited keeps its caret; one that was not is focused only on request`);
   }
   // The sibling door: the long-press bullet menu's Move up/down is display-mode reshaping on touch too.
@@ -30952,7 +30981,7 @@ test('Enter split wiring: the caret-split arm consults inFence and falls through
 
 // ── Esc ladder (#406): one press resolves exactly one rung ──
 test('Esc while editing in a zoom carries the edit across zoomOut (#406)', () => {
-  assert.ok(/const off = getCaretOffset\(content\);\s*zoomOut\(\);\s*focusNodeAtOffset\(id, off\);/.test(_src),
+  assert.ok(/const off = getCaretOffset\(content\);\s*zoomOut\(\);\s*resumeAtOffset\(id, off\);/.test(_src),
     'the zoom rung must preserve the interrupted edit (id + caret) across the re-render; the NEXT Esc blurs');
 });
 
@@ -32128,8 +32157,9 @@ test('resolveTypedLinks: unambiguous [[Name]] → [[#id]]; zero/many/self → li
   assert.deepEqual(host(r.unresolved), ['Mitochondria']);
 
   // an existing [[#id]] token is never touched, even beside a bare one
-  assert.equal(c.resolveTypedLinks('[[#mito]] and [[Mitochondria]]', root, 'self').text,
-    '[[#mito]] and [[#mito]]', 'the # token is untouched; only the bare name resolves');
+  r = c.resolveTypedLinks('[[#mito]] and [[Mitochondria]]', root, 'self');
+  assert.equal(r.text, '[[#mito]] and [[#mito]]', 'the # token is untouched; only the bare name resolves');
+  assert.deepEqual(host([...r.widths]), [[14, 16]], 'and says where the new token starts and how wide the typed name was');
 
   // no `[[` at all → cheap identity return
   r = c.resolveTypedLinks('plain prose, no link', root, 'self');
@@ -35768,8 +35798,10 @@ test('#814 wiring: Tab/Shift+Tab/Alt-move preserve the caret offset', () => {
     const body = _fix4.slice(_fix4.indexOf('function ' + fn));
     const seg = body.slice(0, body.indexOf('\n}'));
     assert.ok(seg.includes('caretOffsetIfEditing(id)'), fn + ' must capture the caret');
-    assert.ok(seg.includes('focusNodeAtOffset(id, off)'), fn + ' must restore the caret');
+    assert.ok(seg.includes('resumeAtOffset(id, off)'), fn + ' must restore the caret');
   }
+  // A caret read off the live edit goes back through resumeAtOffset: the re-render between commits the point.
+  assert.doesNotMatch(_src, /focusNodeAtOffset\([\w.]+, (off|caretOff|plan\.offset)\)/);
 });
 test('#815 wiring: downward arrow entry lands on the first line', () => {
   const body = _fix4.slice(_fix4.indexOf('function navigateToNext'));
@@ -36394,8 +36426,8 @@ test('#1396 a builder apply splices node.text at the FOLDED offset, never the DO
     'and translates the offset with the file\'s existing translator');
   // ONE rule for both states: foldedOffsetFor is the identity while the node is still unfolded
   // (no [[type:key]] tokens to walk), so no caller has to branch on whether the row still edits.
-  const fo = fnBody(_src, 'foldedOffsetFor');
-  assert.ok(/const RE = \/\\\[\\\[\(dice\|math\|var\|grammar\|est\|markov\|seq\|query\)/.test(fo),
+  const fo = fnBody(_src, 'foldedPlace');
+  assert.ok(/const RE = \/\\\[\\\[\(\?:\(dice\|math\|var\|grammar\|est\|markov\|seq\|query\)/.test(fo),
     'it walks folded tokens, of which an unfolded node has none');
   // EVERY builder apply path, and the inline one they delegate to. A door left on editableText
   // would keep destroying pills on that door alone, which is exactly how this shipped.
@@ -39848,15 +39880,15 @@ test('#1406 the mouse path puts the caret back, so a run of mentions can be link
     'the caret position is read BEFORE the mutation');
   assert.ok(/const caretOff = caretId \? caretOffsetIfEditing\(caretId\) : null;/.test(rr),
     'including the offset, not just the point');
-  assert.ok(/\} else if \(caretId && nodeById\(caretId\)\) \{[\s\S]{0,400}focusNodeAtOffset\(caretId, caretOff\);/.test(rr),
+  assert.ok(/\} else if \(caretId && nodeById\(caretId\)\) \{[\s\S]{0,400}resumeAtOffset\(caretId, caretOff\);/.test(rr),
     'and it is restored through the existing helper, as the ELSE of the keyboard landing (#1399)');
   // ONE restore, in the else arm. An unconditional one would land the caret in the point and the
   // #1399 keyboard retry would then stand down on its own contenteditable check, silently undoing
   // the keyboard landing. Caught by mutation; the two assertions above did not see it.
   const dl = between(rr, 'const doLink = () => {', "btn.addEventListener('mousedown'");
-  assert.equal((dl.match(/focusNodeAtOffset\(caretId/g) || []).length, 1,
+  assert.equal((dl.match(/resumeAtOffset\(caretId/g) || []).length, 1,
     'exactly one caret restore in doLink, never a second unconditional one');
-  assert.ok(dl.indexOf('focusNodeAtOffset(caretId') > dl.indexOf('if (hadFocus) {'),
+  assert.ok(dl.indexOf('resumeAtOffset(caretId') > dl.indexOf('if (hadFocus) {'),
     'and it sits after the keyboard branch, never ahead of it');
   // the invariant the fix depends on: this must stay a preventDefault-ed mousedown, never a click
   assert.ok(/btn\.addEventListener\('mousedown', e => \{ e\.preventDefault\(\); doLink\(\); \}\);/.test(rr),

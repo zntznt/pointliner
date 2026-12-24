@@ -989,9 +989,10 @@ function fallbackCopy(text) {
   // `isConnected` is false by the time the textarea is gone, and `addRange` then throws "the given
   // range isn't in document"). An offset survives the refold, which is why #814 uses one too.
   const isPoint = !!prev && prev.classList?.contains('node-content');
-  const caret = isPoint ? getCaretOffset(prev) : null;
+  let caret = isPoint ? getCaretOffset(prev) : null;
   const giveItBack = () => {
     if (!prev || prev === document.body || typeof prev.focus !== 'function' || !prev.isConnected) return;
+    if (isPoint) caret = reopenedOffset(nodeById(prev.dataset.id), caret);   // the borrowed focus committed the point
     prev.focus();
     // and the caret WHERE it was: refocusing a contenteditable alone collapses to its start,
     // which moves the insertion point a copy was never supposed to touch.

@@ -110,14 +110,14 @@ function promoteBraceBodyIn(node, body, say) {
 // Scan all top-level {…} in node.text and promote each valid one. Outer braces
 // win (a nested {b|c} inside {a|{b|c}} rides along in the grammar def). Used as
 // the catch-all on exitEdit and after paste. Returns true if anything changed.
-// #766: key → the LITERAL `{…}` width of a token just promoted from typed shorthand in the most
-// recent promote pass. foldedOffsetFor consults it so a caret offset captured against the user's
-// literal (e.g. `{=1+1}`, 6 chars) is not mistranslated by artifactToShorthand's CANONICAL form
-// (`{= 1+1}`, 7). Reset every promote; every foldedOffsetFor caller does blur()→promote immediately
-// before it, so the map is always fresh for that node (keys are globally unique, so a leftover entry
-// never false-matches another node's token). unfoldedPrefixLen does NOT consult it — it measures the
-// canonical re-unfolded buffer. In-memory only; never serialized.
+// #766: key → the LITERAL `{…}` width of a token just promoted from typed shorthand, for foldedOffsetFor:
+// a caret read against `{=1+1}` (6 chars) is not one read against the CANONICAL `{= 1+1}` (7). Reset
+// every promote, which every caller has just run; keys are globally unique, so a leftover never matches
+// another node's token. unfoldedPrefixLen does NOT consult it: it measures the re-unfolded buffer.
 let _promotedLit = new Map();
+// The same for typed links: { id, widths: index of the new token → width of the `[[Name]]` it replaced },
+// for the point that committed last. Dropped on reopening: from there the token IS what the caret counts.
+let _typedLinks = null;
 function promoteInlineShorthand(node, say) {
   const voice = typeof say === 'function' ? say : flashHint;
   _promotedLit = new Map();
@@ -459,23 +459,33 @@ function unfoldedPrefixLen(node, prefix) {
 // a caret can sit inside editable {…} text but a splice must never land inside a
 // token. Offsets are monotonic, so [start,end) ranges stay ordered. Reads _promotedLit
 // (#766) for a token just promoted from typed shorthand, whose captured offset was against
-// the user's LITERAL {…} width, not artifactToShorthand's canonical rebuild.
-function foldedOffsetFor(node, offset) {
-  const RE = /\[\[(dice|math|var|grammar|est|markov|seq|query):([a-z0-9]+)\]\]/gi;
-  const text = node.text;
+// the user's LITERAL {…} width, not artifactToShorthand's canonical rebuild. A `[[Name]]` the
+// commit just made a `[[#id]]` is the same case (_typedLinks).
+function foldedOffsetFor(node, offset) { return foldedPlace(node, offset).at; }
+// `left`: how far short of the end of a {…} the offset stood, 0 anywhere else. Pure but for the two width maps.
+function foldedPlace(node, offset) {
+  const RE = /\[\[(?:(dice|math|var|grammar|est|markov|seq|query):([a-z0-9]+)|#[^\]\n]+)\]\]/gi;
+  const text = node.text, links = _typedLinks && _typedLinks.id === node.id ? _typedLinks.widths : null;
   let u = 0, last = 0, m;
   while ((m = RE.exec(text)) !== null) {
+    if (!m[1] && !links?.has(m.index)) continue;   // a link that was already a token is as wide as it was
     const gap = m.index - last;
-    if (offset <= u + gap) return last + (offset - u);
+    if (offset <= u + gap) break;
     u += gap;
-    const arr = node[m[1] === 'var' ? 'vars' : m[1]];
-    const sh = artifactToShorthand(m[1], arr?.find(r => r.key === m[2]));
-    const lit = _promotedLit.get(m[2]);   // #766: the literal width if just promoted from typed shorthand
+    const sh = m[1] && artifactToShorthand(m[1], node[m[1] === 'var' ? 'vars' : m[1]]?.find(r => r.key === m[2]));
+    const lit = m[1] ? _promotedLit.get(m[2]) : links.get(m.index);   // #766: the literal width if just promoted from typed shorthand
     u += lit != null ? lit : (sh == null ? m[0].length : sh.length);
     last = m.index + m[0].length;
-    if (offset < u) return last; // inside the unfolded span → after the token
+    if (offset < u) return { at: last, left: m[1] ? u - offset : 0 }; // inside the unfolded span → after the token
   }
-  return Math.min(last + (offset - u), text.length);
+  return { at: Math.min(last + (offset - u), text.length), left: 0 };
+}
+// Where a caret read BEFORE the point committed stands once it is reopened: the commit may have
+// made a typed link longer or respelled a typed {…}. null stays null (no caret was read).
+function reopenedOffset(node, offset) {
+  if (offset == null || !node || node.type === 'base') return offset;   // a base is edited as its raw text
+  const { at, left } = foldedPlace(node, offset);
+  return unfoldedPrefixLen(node, node.text.slice(0, at)) - left;
 }
 
 // While a node is in edit mode its text transiently holds {…} grammar source in

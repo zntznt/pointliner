@@ -3001,6 +3001,47 @@ test('cancelling the command window on a phone leaves the line and the caret as 
   const pg = await touchPage(); await cancelKeepsPlace(pg, true); await touchCtx.close();
 });
 
+// Leaving a point turns a typed `[[Other]]` into `[[#id]]`, which is longer. Whatever comes back to that line
+// (or splices into it) with a position read before must not land inside the link. `|` is the caret, # the link.
+const typedLinkKeepsPlace = async pg => {
+  const key = (...ks) => async () => { for (const k of ks) { await pg.keyboard.press(k); await settle(pg); } };
+  const run = async (tier, what, typed, act, next, want, at = 'See [[Other]] | tail') => {
+    await pg.evaluate(([tier, at]) => {
+      setVerbosity(tier); document.activeElement?.blur();
+      const o = mkNode('Other'), n = mkNode(at.replace('|', '').replace('#', `[[#${o.id}]]`)); window.link = `[[#${o.id}]]`; window.nid = n.id;
+      root.children = [o, n]; buildIndex(root); markDirty(); render();
+      focusNodeAtOffset(n.id, at.replace('#', link).indexOf('|'));
+    }, [tier, at]);
+    await settle(pg);
+    if (typed) { await pg.keyboard.type(typed, { delay: 5 }); await settle(pg); }
+    await act(); await settle(pg);
+    if (next) { await pg.keyboard.type(next); await settle(pg); }
+    const got = await pg.evaluate(() => {
+      commitActiveEdit(); const n = nodeById(nid), sib = parentOf(nid).children;
+      return [n, sib[sib.indexOf(n) + 1]].filter(k => k && k.text !== 'Other').map(k => k.text.replaceAll(link, '#').replace(/\[\[(dice|math):\w+\]\]/, 'PILL')).join(' / ');
+    });
+    assert.equal(got, want, `${tier}: ${at} + ${typed} ${what}`);
+  };
+  await run('guided', 'Enter splits the point', '', key('Enter'), '', 'See #  /  tail');
+  await run('guided', 'Tab', '', key('Tab'), 'X', 'See # X tail');
+  await run('guided', 'move up', '', key('Alt+ArrowUp'), 'X', 'See # X tail');
+  await run('guided', 'search and back', '', key('ControlOrMeta+f', 'Escape'), 'X', 'See # X tail');
+  await run('guided', 'a link to the same point is already there', '', key('ControlOrMeta+f', 'Escape'), 'X', '# and # X tail', '# and [[Other]] | tail');
+  await run('guided', 'All commands and back', '', key('ControlOrMeta+k', 'Escape'), 'X', 'See # X tail');
+  await run('guided', 'change how much help shows', '', () => pg.evaluate(() => setVerbosity('standard')), 'X', 'See # X tail');
+  await run('guided', 'copying through the fallback', '', () => pg.evaluate(() => { fallbackCopy('z'); }), 'X', 'See # X tail');
+  await run('guided', 'cancel a command', '@dice', key('Escape'), 'X', 'See # @diceX tail');
+  await run('guided', 'apply a command', '/quote', key('Enter'), '', '> See #  tail');
+  await run('standard', 'insert a link', '@link', key('Enter', 'u', 'Enter'), '', 'See # [u](u) tail');
+  await run('guided', 'a pill typed just now', '', key('Tab'), 'X', 'Go PILL X tail', 'Go {=1+1} | tail');
+};
+test('a link typed by name is never cut by what comes back to the line', { skip: skip() }, async () => {
+  const pg = await fresh(); await typedLinkKeepsPlace(pg); await pg.close();
+});
+test('a link typed by name is never cut on a phone', { skip: skip() }, async () => {
+  const pg = await touchPage(); await typedLinkKeepsPlace(pg); await touchCtx.close();
+});
+
 // #1877: the same walk for every EMBEDDED form (BUILDER_FORMS). Their Cancel re-rendered the pane
 // and focused nothing, so Escape dropped focus on <body> and a second Escape could not close the
 // builder. One handler serves the whole family, so every member is driven.

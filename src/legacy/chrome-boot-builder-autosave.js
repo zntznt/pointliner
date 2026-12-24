@@ -454,13 +454,9 @@ function syncVerbosityStrip() {
   const ind = document.getElementById('fm-tier-ind');
   if (ind) ind.textContent = verbosity.charAt(0).toUpperCase() + verbosity.slice(1);
 }
-// The verbosity dial is a DISPLAY setting -- it changes which teaching aids show -- so it must not
-// end your edit. A bare `render()` tears down the active contenteditable (focus to <body>, the next
-// characters typed vanish), so every dial door re-renders keeping the caret. (#1521)
-//
-// This is the Esc-from-zoom idiom (#406), which already carries an edit across a re-render:
-// remember id + offset, re-render, hand it back. Deliberately NOT the row-cursor rung -- Escape
-// paints a cursor because Escape is a request to LEAVE the point, and the dial is not.
+// The verbosity dial is a DISPLAY setting, so it must not end your edit. A bare `render()` tears down
+// the active contenteditable, so every dial door re-renders keeping the caret. (#1521) Deliberately
+// NOT the row-cursor rung: Escape is a request to LEAVE the point, and the dial is not.
 //
 // Pure: whether the caret should be handed back, and where to. `exists` is whether the point
 // survived the render; a null offset still re-enters the point rather than dropping to <body>.
@@ -478,7 +474,7 @@ function renderKeepingCaret() {
   const off = el ? getCaretOffset(el) : null;
   render();
   const plan = caretKeepPlan(id, off, !!nodeById(id));
-  if (plan) focusNodeAtOffset(plan.id, plan.offset);
+  if (plan) resumeAtOffset(plan.id, plan.offset);
 }
 
 function setVerbosity(tier) {

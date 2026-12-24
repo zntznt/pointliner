@@ -1813,6 +1813,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `promoteBraceBody` — Promotion is one of the two places a {roll:} resolves (the other is rerollGrammar), and it is
 - `promoteBraceBodyIn`
 - `_promotedLit` — Scan all top-level {…} in node.text and promote each valid one. Outer braces
+- `_typedLinks` — The same for typed links: { id, widths: index of the new token → width of the `[[Name]]` it replaced },
 - `promoteInlineShorthand`
 - `nameSetSignature` — #1357: the set of NAMES in a { name: value } map, as a comparable string. Only the names
 - `pendingBraceMessage` — How many points were waiting on the value this edit just supplied (#1357). P4: the promotion
@@ -1824,6 +1825,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `artifactToShorthand` — Inline-able artifact ⇄ grammar source. Returns the {…} text an artifact
 - `unfoldedPrefixLen` — Length `prefix` would have after unfoldArtifacts rewrites its inline-able tokens
 - `foldedOffsetFor` — The inverse: translate an offset captured against the UNFOLDED edit buffer into
+- `foldedPlace` — `left`: how far short of the end of a {…} the offset stood, 0 anywhere else. Pure but for the two width maps.
+- `reopenedOffset` — Where a caret read BEFORE the point committed stands once it is reopened: the commit may have
 - `_unfoldData` — While a node is in edit mode its text transiently holds {…} grammar source in
 - `artifactTokenRe` — Entering edit mode: rewrite each inline-able token in node.text to its {…} source
 - `unfoldTokensIn` — The STRING half of unfolding -- tokens back to the shorthand the user typed -- with no
@@ -2145,6 +2148,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `focusNode` — Focus a point's row; focus lands SYNCHRONOUSLY when the row already exists in the DOM
 - `_focusNodeGo`
 - `focusNodeAtOffset` — Like focusNode but lands the caret at a logical character `offset` (unfolded
+- `resumeAtOffset` — For an offset read off the live edit BEFORE a re-render that committed it (a move, a zoom, a repaint).
 
 ## arrow-key cross-node navigation
 
@@ -2677,7 +2681,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `syncWebImagesToggle` — The per-document web-image control (#1328), the revocation half of the #1325 opt-in. The label names the
 - `syncVerbosityCard` — Guidance level is a 3-choice CARD (modes batch, item 4): picking a tier sets it IN PLACE and
 - `syncVerbosityStrip`
-- `caretKeepPlan` — The verbosity dial is a DISPLAY setting -- it changes which teaching aids show -- so it must not
+- `caretKeepPlan` — The verbosity dial is a DISPLAY setting, so it must not end your edit. A bare `render()` tears down
 - `renderKeepingCaret`
 - `setVerbosity`
 
