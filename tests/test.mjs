@@ -11446,13 +11446,13 @@ test('#1175 every fmt door offers the field, and the two are exclusive (#1133 ca
   });
 
   // The commit rewrites a typed `[[Name]]` to `[[#id]]`, so every position read before it moves.
-  const committed = (typed, dice) => {
+  const committed = (typed, dice, gone = []) => {
     const root = { id: 'r', children: [{ id: 'other-id', text: 'Other', children: [] }] };
     const r = c.resolveTypedLinks(typed, root, 'n');
-    vm.runInContext(`_typedLinks = { id: 'n', widths: new Map(${JSON.stringify([...r.widths])}) };`, c._context);
+    vm.runInContext(`_typedWidths = { id: 'n', links: new Map(${JSON.stringify([...r.widths])}), gone: ${JSON.stringify(gone)} };`, c._context);
     return { id: 'n', text: r.text, dice };
   };
-  const forget = () => { vm.runInContext('_typedLinks = null; _promotedLit = new Map();', c._context); };
+  const forget = () => { vm.runInContext('_typedWidths = null; _promotedLit = new Map();', c._context); };
   test('foldedOffsetFor — a link typed by name moves the positions after it', () => {
     const typed = 'a [[Other]] b [[#other-id]] c [[ other ]] d', n = committed(typed);
     assert.equal(n.text, 'a [[#other-id]] b [[#other-id]] c [[#other-id]] d');
@@ -11465,6 +11465,20 @@ test('#1175 every fmt door offers the field, and the two are exclusive (#1133 ca
     forget();
     assert.equal(c.foldedOffsetFor(n, n.text.indexOf(' c')), n.text.indexOf(' c'), 'and a link that was already there never moves anything');
   });
+  test('foldedOffsetFor — a brace the commit took out of the text moves the positions after it', () => {
+    const p = c.mkNode('a {prop cost: 5}{prop size: 6} b {2d6} c');
+    c.promoteInlineShorthand(p);
+    assert.match(p.text, /^a  b \[\[dice:\w+\]\] c$/);
+    assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(_promotedGone)', c._context)), [{ at: 2, width: 14 }, { at: 2, width: 14 }]);
+    // `{prop cost: 5}[[Other]]{prop size: 6} b`: a chip on each side of a link
+    const typed = '{prop cost: 5}[[Other]]{prop size: 6} b', n = committed('[[Other]] b', undefined, [{ at: 0, width: 14 }, { at: 13, width: 14 }]);
+    assert.equal(n.text, '[[#other-id]] b');
+    assert.equal(c.foldedOffsetFor(n, typed.indexOf(' b')), 13);
+    assert.equal(c.foldedOffsetFor(n, typed.indexOf('b')), 14);
+    assert.equal(c.foldedOffsetFor(n, 5), 0, 'from inside the first chip: where it stood');
+    assert.equal(c.foldedOffsetFor(n, 30), 13, 'from inside the second: after the link, not in it');
+    forget();
+  });
   test('reopenedOffset — a caret read before the commit, on the reopened line', () => {
     const typed = '[[Other]] [[dice:k1]] x', n = committed(typed, [{ key: 'k1', expr: '2d6' }]);
     vm.runInContext('_promotedLit = new Map([["k1", 7]]);', c._context);   // typed as `{ 2d6 }`, reopens as `{2d6}`
@@ -11472,6 +11486,7 @@ test('#1175 every fmt door offers the field, and the two are exclusive (#1133 ca
     for (const mark of [' {', ' x', 'x']) assert.equal(c.reopenedOffset(n, before.indexOf(mark)), after.indexOf(mark), JSON.stringify(mark));
     assert.equal(c.reopenedOffset(n, before.indexOf('6 }') + 1), after.indexOf('6}'), 'inside the braces it stays inside');
     forget();
+    assert.equal(c.reopenedOffset({ id: 'n', text: 'a [[#x|the label]] b' }, 10), 10, 'and inside the label of a link that was there all along');
   });
 }
 
@@ -18139,7 +18154,7 @@ test('#519 depth nudges: Guided-only, once-ever, toast channel, wired at trigger
   // wired in exitEdit right after the field nudge: rewrite only on an actual change, nudge on unresolved
   assert.match(_src, /maybeNudgeField\(node\);[\s\S]{0,600}?resolveTypedLinks\(node\.text, root, node\.id\)/,
     'the typed-link resolve runs in exitEdit right after the field nudge');
-  assert.ok(/node\.text = lr\.text;\n    _typedLinks = \{ id: node\.id, widths: lr\.widths \};/.test(_src), 'the rewrite is recorded, so positions read before it can be moved');
+  assert.ok(/node\.text = lr\.text;\n    _typedWidths = \{ id: node\.id, links: lr\.widths, gone \};/.test(_src), 'the rewrite is recorded, so positions read before it can be moved');
   assert.ok(/if \(lr\.unresolved\.length\) maybeNudgeTypedLink\(lr\.unresolved\[0\]\)/.test(_src), 'an unresolved typed link fires the nudge');
 });
 

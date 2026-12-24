@@ -268,6 +268,7 @@ function slashApply() {
   }
   // restore the caret where the trigger char was, as the open point counts it
   const stood = node ? unfoldedPrefixLen(node, node.text.slice(0, spliceAt)) : slashOffset;
+  content.focus();   // before the caret: only Chromium focuses a point by selecting in it
   try { setCaretByOffset(content, stood); } catch(_) {}
   // /base and @table both open the SHARED grid size picker (swapped into this same
   // popup) before creating anything; the confirm callback does the actual work.
@@ -1015,7 +1016,7 @@ function insertInlineArtifact(id, nodeId, content, at) {
     applyInlineInsertion(nodeId, place.offset, '{= convert(10, km, mi)}');
   } else if (id === 'footnote') {
     const fid = newFootnote('');   // Phase A: mint a doc-store footnote; the marker carries its id
-    if (at) setCaretByOffset(content, place.offset);
+    if (at) { content.focus(); setCaretByOffset(content, place.offset); }
     document.execCommand('insertText', false, `[^${fid}]`);
     node.text = editableText(content); markDirty();
     showFnPanel(node.id);
@@ -1194,9 +1195,8 @@ function applyInlineInsertion(nodeId, offset, str, short) { applyInlineReplace(n
 function applyInlineReplace(nodeId, start, end, str, short = 0) {
   const node = nodeById(nodeId);
   if (!node) return;
-  // If the node is somehow still in edit mode, leave it first: the render() below
-  // would fire its blur mid-rebuild and exitEdit would clobber node.text back to
-  // the pre-splice buffer (the same hazard the @table path guards — createBaseAt).
+  // If the node is still in edit mode, leave it first: the render() below would fire its blur
+  // mid-rebuild and exitEdit would clobber node.text back to the pre-splice buffer.
   const ed = document.querySelector(`.node-content[data-id="${nodeId}"][data-editing]`);
   // Suppress pruning during this flush: the buffer doesn't yet hold the token we're
   // about to splice, so exitEdit's prune would drop a sidecar record the caller just

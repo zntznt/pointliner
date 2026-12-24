@@ -22422,7 +22422,7 @@ function enterEdit(content, node) {
     p.offset = reopenedOffset(node, p.offset); p.back = reopenedOffset(node, p.back);
   }
   unfoldArtifacts(node); // inline-able [[type:key]] tokens → editable {…} grammar text
-  _typedLinks = null;
+  _typedWidths = null;
   content.innerHTML = editModeHTML(node);
   activeContentId = node.id;
   scheduleReconcile(); // raw markdown text may differ in height from rendered HTML
@@ -22558,8 +22558,10 @@ function exitEdit(content, node) {
   // `[[#id]]`. Resolve the unambiguous case to that exact token on commit; on zero/many matches
   // leave it literal and point once at the picker. Text is only rewritten for a single exact match.
   { const lr = resolveTypedLinks(node.text, root, node.id);
+    const moved = at => resolveTypedLinks(node.text.slice(0, at), root, node.id).text.length;
+    const gone = _promotedGone.map(g => ({ at: moved(g.at), width: g.width }));
     node.text = lr.text;
-    _typedLinks = { id: node.id, widths: lr.widths };
+    _typedWidths = { id: node.id, links: lr.widths, gone };
     // Both were read off the text as typed, and are used on the reopened point.
     lastEdit.offset = reopenedOffset(node, lastEdit.offset);
     if (chromeReturn?.id === node.id) chromeReturn.offset = reopenedOffset(node, chromeReturn.offset);
@@ -25754,6 +25756,7 @@ function slashApply() {
   }
   // restore the caret where the trigger char was, as the open point counts it
   const stood = node ? unfoldedPrefixLen(node, node.text.slice(0, spliceAt)) : slashOffset;
+  content.focus();   // before the caret: only Chromium focuses a point by selecting in it
   try { setCaretByOffset(content, stood); } catch(_) {}
   // /base and @table both open the SHARED grid size picker (swapped into this same
   // popup) before creating anything; the confirm callback does the actual work.
@@ -26501,7 +26504,7 @@ function insertInlineArtifact(id, nodeId, content, at) {
     applyInlineInsertion(nodeId, place.offset, '{= convert(10, km, mi)}');
   } else if (id === 'footnote') {
     const fid = newFootnote('');   // Phase A: mint a doc-store footnote; the marker carries its id
-    if (at) setCaretByOffset(content, place.offset);
+    if (at) { content.focus(); setCaretByOffset(content, place.offset); }
     document.execCommand('insertText', false, `[^${fid}]`);
     node.text = editableText(content); markDirty();
     showFnPanel(node.id);
@@ -26680,9 +26683,8 @@ function applyInlineInsertion(nodeId, offset, str, short) { applyInlineReplace(n
 function applyInlineReplace(nodeId, start, end, str, short = 0) {
   const node = nodeById(nodeId);
   if (!node) return;
-  // If the node is somehow still in edit mode, leave it first: the render() below
-  // would fire its blur mid-rebuild and exitEdit would clobber node.text back to
-  // the pre-splice buffer (the same hazard the @table path guards — createBaseAt).
+  // If the node is still in edit mode, leave it first: the render() below would fire its blur
+  // mid-rebuild and exitEdit would clobber node.text back to the pre-splice buffer.
   const ed = document.querySelector(`.node-content[data-id="${nodeId}"][data-editing]`);
   // Suppress pruning during this flush: the buffer doesn't yet hold the token we're
   // about to splice, so exitEdit's prune would drop a sidecar record the caller just
@@ -31189,12 +31191,14 @@ function promoteBraceBodyIn(node, body, say) {
 // every promote, which every caller has just run; keys are globally unique, so a leftover never matches
 // another node's token. unfoldedPrefixLen does NOT consult it: it measures the re-unfolded buffer.
 let _promotedLit = new Map();
-// The same for typed links: { id, widths: index of the new token → width of the `[[Name]]` it replaced },
-// for the point that committed last. Dropped on reopening: from there the token IS what the caret counts.
-let _typedLinks = null;
+// Braces that pass took out of the text ({prop …} becomes a chip): [{ at: where it stood, width }].
+let _promotedGone = [];
+// The rest of what the last commit resized, for that point: { id, links: index of a new `[[#id]]` → width of the
+// `[[Name]]` typed, gone: _promotedGone }. Dropped on reopening: from there the text IS what the caret counts.
+let _typedWidths = null;
 function promoteInlineShorthand(node, say) {
   const voice = typeof say === 'function' ? say : flashHint;
-  _promotedLit = new Map();
+  _promotedLit = new Map(); _promotedGone = [];
   const text = node.text;
   if (text.indexOf('{') < 0 || braceDepthExceeds(text)) return false;
   const codeSpans = codeSpanRanges(text);   // a `{2d6}` inside inline code stays literal (the escape hatch)
@@ -31207,6 +31211,7 @@ function promoteInlineShorthand(node, say) {
         const token = promoteBraceBody(node, text.slice(i + 1, j), voice);
         const km = token && token.match(/^\[\[[a-z]+:([a-z0-9]+)\]\]$/i);
         if (km) _promotedLit.set(km[1], litLen);
+        else if (token === '') _promotedGone.push({ at: out.length, width: litLen });
         // token: a [[…]] pill token, OR '' for a sidecar write that leaves no inline trace ({prop …}
         // → a chip, not a pill), OR null = not promotable (keep the brace as literal text). So the
         // guard is "promoted at all" (!= null), not "truthy" — '' must count as consumed.
@@ -31534,22 +31539,25 @@ function unfoldedPrefixLen(node, prefix) {
 // token. Offsets are monotonic, so [start,end) ranges stay ordered. Reads _promotedLit
 // (#766) for a token just promoted from typed shorthand, whose captured offset was against
 // the user's LITERAL {…} width, not artifactToShorthand's canonical rebuild. A `[[Name]]` the
-// commit just made a `[[#id]]` is the same case (_typedLinks).
+// commit just made a `[[#id]]`, or a brace it took out, is the same case (_typedWidths).
 function foldedOffsetFor(node, offset) { return foldedPlace(node, offset).at; }
-// `left`: how far short of the end of a {…} the offset stood, 0 anywhere else. Pure but for the two width maps.
+// `left`: how far short of the end of a token the offset stood, 0 anywhere else and where the typed text is gone.
 function foldedPlace(node, offset) {
   const RE = /\[\[(?:(dice|math|var|grammar|est|markov|seq|query):([a-z0-9]+)|#[^\]\n]+)\]\]/gi;
-  const text = node.text, links = _typedLinks && _typedLinks.id === node.id ? _typedLinks.widths : null;
-  let u = 0, last = 0, m;
-  while ((m = RE.exec(text)) !== null) {
-    const gap = m.index - last;
-    if (offset <= u + gap) break;
-    u += gap;
+  const text = node.text, was = _typedWidths && _typedWidths.id === node.id ? _typedWidths : null;
+  const spans = [...text.matchAll(RE)].map(m => {
     const sh = m[1] && artifactToShorthand(m[1], node[m[1] === 'var' ? 'vars' : m[1]]?.find(r => r.key === m[2]));
-    const lit = m[1] ? _promotedLit.get(m[2]) : links?.get(m.index);   // #766: the literal width if just promoted from typed shorthand
-    u += lit != null ? lit : (sh == null ? m[0].length : sh.length);
-    last = m.index + m[0].length;
-    if (offset < u) return { at: last, left: m[1] ? u - offset : 0 }; // inside the unfolded span → after the token
+    const lit = m[1] ? _promotedLit.get(m[2]) : was?.links.get(m.index);   // #766: the literal width if just promoted from typed shorthand
+    return { at: m.index, end: m.index + m[0].length, width: lit ?? sh?.length ?? m[0].length, kept: !!m[1] || lit == null };
+  });
+  for (const g of was?.gone || []) spans.push({ at: g.at, end: g.at, width: g.width });
+  spans.sort((a, b) => a.at - b.at || a.end - b.end);
+  let u = 0, last = 0;
+  for (const s of spans) {
+    if (offset <= u + s.at - last) break;
+    u += s.at - last + s.width;
+    last = s.end;
+    if (offset < u) return { at: last, left: s.kept ? u - offset : 0 }; // inside the unfolded span → after the token
   }
   return { at: Math.min(last + (offset - u), text.length), left: 0 };
 }
@@ -48412,9 +48420,8 @@ function builderRestoreTrigger() {
 // unfolded edit-mode space, so splicing the DOM text would write the glyphs back as the point's text
 // and prune the pill's record.
 //
-// node.text is the truth on both sides of that boundary, and foldedOffsetFor is the translator this
-// file already has. It is the IDENTITY while the node is still unfolded (no [[type:key]] tokens to
-// walk), so this is ONE rule for both states rather than a branch on whether the row still edits.
+// node.text is the truth on both sides of that boundary, and foldedOffsetFor the translator. It is the
+// IDENTITY while the node is still unfolded, so this is ONE rule for both states.
 function builderSpliceText(node) { return node.text; }
 function builderSpliceOffset(node, offset) { return foldedOffsetFor(node, offset); }
 
@@ -48620,6 +48627,8 @@ function openBuilder(trigger) {
     if (!vis.length) return;
     const cmd = vis[activeIdx];
     if (!cmd) return;
+    // Another command's form is up and has cut the trigger: put it back, or this one cuts the text after it.
+    if (_restoreState && _dialogGuideCmd !== cmd) builderRestoreTrigger();
     // Commands with embedded forms: show the form in the right pane instead
     // of applying immediately. The form's submit handler does the insert + close.
     const formCfg = BUILDER_FORMS[cmd.id] || BUILDER_FORMS['@' + cmd.id];
@@ -48655,9 +48664,7 @@ function openBuilder(trigger) {
     if (builderPaneKind(cmd) === 'dialog') {
       // If form is already showing from browse, just submit it
       if (_dialogFormEl && !_dialogFormEl.disabled) { _dialogFormEl.click(); return; }
-      // Up but not ready: the trigger is already cut, and cutting again would take the text after it.
-      if (_restoreState && _dialogGuideCmd?.id === cmd.id) { pane.querySelector('input, textarea, .tpl-pick')?.focus(); return; }
-      if (_restoreState) builderRestoreTrigger();
+      if (_restoreState) { pane.querySelector('input, textarea, .tpl-pick')?.focus(); return; }   // up, but not ready
       // Otherwise strip trigger text and open the form
       const currentText = builderSpliceText(node);                   // #1396
       const dOff = builderSpliceOffset(node, st.offset);

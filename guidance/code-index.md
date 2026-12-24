@@ -1814,7 +1814,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `promoteBraceBody` — Promotion is one of the two places a {roll:} resolves (the other is rerollGrammar), and it is
 - `promoteBraceBodyIn`
 - `_promotedLit` — Scan all top-level {…} in node.text and promote each valid one. Outer braces
-- `_typedLinks` — The same for typed links: { id, widths: index of the new token → width of the `[[Name]]` it replaced },
+- `_promotedGone` — Braces that pass took out of the text ({prop …} becomes a chip): [{ at: where it stood, width }].
+- `_typedWidths` — The rest of what the last commit resized, for that point: { id, links: index of a new `[[#id]]` → width of the
 - `promoteInlineShorthand`
 - `nameSetSignature` — #1357: the set of NAMES in a { name: value } map, as a comparable string. Only the names
 - `pendingBraceMessage` — How many points were waiting on the value this edit just supplied (#1357). P4: the promotion
@@ -1826,7 +1827,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `artifactToShorthand` — Inline-able artifact ⇄ grammar source. Returns the {…} text an artifact
 - `unfoldedPrefixLen` — Length `prefix` would have after unfoldArtifacts rewrites its inline-able tokens
 - `foldedOffsetFor` — The inverse: translate an offset captured against the UNFOLDED edit buffer into
-- `foldedPlace` — `left`: how far short of the end of a {…} the offset stood, 0 anywhere else. Pure but for the two width maps.
+- `foldedPlace` — `left`: how far short of the end of a token the offset stood, 0 anywhere else and where the typed text is gone.
 - `reopenedOffset` — Where a caret read BEFORE the point committed stands once it is reopened: the commit may have
 - `_unfoldData` — While a node is in edit mode its text transiently holds {…} grammar source in
 - `artifactTokenRe` — Entering edit mode: rewrite each inline-able token in node.text to its {…} source

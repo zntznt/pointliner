@@ -3029,6 +3029,8 @@ const typedLinkKeepsPlace = async pg => {
   await run('guided', 'move up', '', key('Alt+ArrowUp'), 'X', 'See # X tail');
   await run('guided', 'search and back', '', key('ControlOrMeta+f', 'Escape'), 'X', 'See # X tail');
   await run('guided', 'a link to the same point is already there', '', key('ControlOrMeta+f', 'Escape'), 'X', '# and # X tail', '# and [[Other]] | tail');
+  await run('guided', 'the guide and back', '', async () => { await pg.evaluate(() => openGuide()); await settle(pg); await key('Escape')(); }, 'X', 'See # X tail');
+  await run('standard', 'a command straight after coming back', '', async () => { await key('ControlOrMeta+f', 'Escape')(); await pg.keyboard.type('/quote', { delay: 5 }); await settle(pg); await key('Enter')(); }, '', '> See #  tail');
   await run('guided', 'All commands and back', '', key('ControlOrMeta+k', 'Escape'), 'X', 'See # X tail');
   await run('guided', 'change how much help shows', '', () => pg.evaluate(() => setVerbosity('standard')), 'X', 'See # X tail');
   await run('guided', 'copying through the fallback', '', () => pg.evaluate(() => { fallbackCopy('z'); }), 'X', 'See # X tail');
@@ -3040,6 +3042,10 @@ const typedLinkKeepsPlace = async pg => {
   }
   await run('lean', 'fill in a due date', '/due', key('Enter'), 'X', 'See # {date due: X} tail');
   await run('standard', 'insert a link', '@link', key('Enter', 'u', 'Enter'), '', 'See # [u](u) tail');
+  // A property typed in the line leaves it altogether, and becomes a chip.
+  for (const [what, typed, keys, next, want] of [['Enter splits the point', '', ['Enter'], '', 'Buy  milk  /  tail'], ['Tab', '', ['Tab'], 'X', 'Buy  milk X tail'],
+    ['cancel a command', '@dice', ['Escape'], 'X', 'Buy  milk @diceX tail'], ['apply a command', '/quote', ['Enter'], '', '> Buy  milk  tail']])
+    await run('guided', what, typed, key(...keys), next, want, 'Buy {prop cost: 5} milk | tail');
   await run('guided', 'a pill typed just now', '', key('Tab'), 'X', 'Go PILL X tail', 'Go {=1+1} | tail');
 };
 test('a link typed by name is never cut by what comes back to the line', { skip: skip() }, async () => {
@@ -3096,6 +3102,28 @@ test('an inserted pill lands where it was asked for, from every @ command', { sk
 });
 test('an inserted pill lands where it was asked for on a phone', { skip: skip() }, async () => {
   const pg = await touchPage(); await insertsAtTheTrigger(pg, ['guided'], ['@dice', '@progress', '@footnote', '@cite']); await touchCtx.close();
+});
+
+// With one command's form open, choosing another starts from the line as typed, not from the cut already made.
+test('changing your mind with a form open inserts only the second command', { skip: skip() }, async () => {
+  const pg = await fresh();
+  for (const [search, field, value, want] of [['progress', null, null, 'Buy [/]more milk'], ['link', 'input', 'u', 'Buy [u](u)more milk'],
+    ['math', 'input', '1+1', /^Buy \[\[math:\w+\]\]more milk$/]]) {
+    await pg.evaluate(() => {
+      setVerbosity('guided'); document.activeElement?.blur(); const n = mkNode('Buy more milk'); window.nid = n.id;
+      root.children = [n]; buildIndex(root); markDirty(); render(); focusNodeAtOffset(n.id, 4);
+    });
+    await settle(pg);
+    await pg.keyboard.type('@deck', { delay: 5 }); await settle(pg);
+    await pg.keyboard.press('Enter'); await settle(pg);
+    await pg.locator('.builder-pane textarea').first().fill('shuffle: a | b');   // ready, so Enter could still insert the wrong one
+    await pg.locator('.builder-search').fill(search); await settle(pg);
+    await pg.locator('.builder-search').press('Enter'); await settle(pg);
+    if (field) { await pg.locator('.builder-pane ' + field).first().fill(value); await pg.keyboard.press('Enter'); await settle(pg); }
+    const got = await pg.evaluate(() => { commitActiveEdit(); return nodeById(nid).text; });
+    assert.ok(want instanceof RegExp ? want.test(got) : want === got, `deck, then ${search}: ${got}`);
+  }
+  await pg.close();
 });
 
 // Insert with a form that is not filled in yet has nothing to insert. It cut the trigger a second time instead,

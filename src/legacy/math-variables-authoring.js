@@ -115,12 +115,14 @@ function promoteBraceBodyIn(node, body, say) {
 // every promote, which every caller has just run; keys are globally unique, so a leftover never matches
 // another node's token. unfoldedPrefixLen does NOT consult it: it measures the re-unfolded buffer.
 let _promotedLit = new Map();
-// The same for typed links: { id, widths: index of the new token → width of the `[[Name]]` it replaced },
-// for the point that committed last. Dropped on reopening: from there the token IS what the caret counts.
-let _typedLinks = null;
+// Braces that pass took out of the text ({prop …} becomes a chip): [{ at: where it stood, width }].
+let _promotedGone = [];
+// The rest of what the last commit resized, for that point: { id, links: index of a new `[[#id]]` → width of the
+// `[[Name]]` typed, gone: _promotedGone }. Dropped on reopening: from there the text IS what the caret counts.
+let _typedWidths = null;
 function promoteInlineShorthand(node, say) {
   const voice = typeof say === 'function' ? say : flashHint;
-  _promotedLit = new Map();
+  _promotedLit = new Map(); _promotedGone = [];
   const text = node.text;
   if (text.indexOf('{') < 0 || braceDepthExceeds(text)) return false;
   const codeSpans = codeSpanRanges(text);   // a `{2d6}` inside inline code stays literal (the escape hatch)
@@ -133,6 +135,7 @@ function promoteInlineShorthand(node, say) {
         const token = promoteBraceBody(node, text.slice(i + 1, j), voice);
         const km = token && token.match(/^\[\[[a-z]+:([a-z0-9]+)\]\]$/i);
         if (km) _promotedLit.set(km[1], litLen);
+        else if (token === '') _promotedGone.push({ at: out.length, width: litLen });
         // token: a [[…]] pill token, OR '' for a sidecar write that leaves no inline trace ({prop …}
         // → a chip, not a pill), OR null = not promotable (keep the brace as literal text). So the
         // guard is "promoted at all" (!= null), not "truthy" — '' must count as consumed.
@@ -460,22 +463,25 @@ function unfoldedPrefixLen(node, prefix) {
 // token. Offsets are monotonic, so [start,end) ranges stay ordered. Reads _promotedLit
 // (#766) for a token just promoted from typed shorthand, whose captured offset was against
 // the user's LITERAL {…} width, not artifactToShorthand's canonical rebuild. A `[[Name]]` the
-// commit just made a `[[#id]]` is the same case (_typedLinks).
+// commit just made a `[[#id]]`, or a brace it took out, is the same case (_typedWidths).
 function foldedOffsetFor(node, offset) { return foldedPlace(node, offset).at; }
-// `left`: how far short of the end of a {…} the offset stood, 0 anywhere else. Pure but for the two width maps.
+// `left`: how far short of the end of a token the offset stood, 0 anywhere else and where the typed text is gone.
 function foldedPlace(node, offset) {
   const RE = /\[\[(?:(dice|math|var|grammar|est|markov|seq|query):([a-z0-9]+)|#[^\]\n]+)\]\]/gi;
-  const text = node.text, links = _typedLinks && _typedLinks.id === node.id ? _typedLinks.widths : null;
-  let u = 0, last = 0, m;
-  while ((m = RE.exec(text)) !== null) {
-    const gap = m.index - last;
-    if (offset <= u + gap) break;
-    u += gap;
+  const text = node.text, was = _typedWidths && _typedWidths.id === node.id ? _typedWidths : null;
+  const spans = [...text.matchAll(RE)].map(m => {
     const sh = m[1] && artifactToShorthand(m[1], node[m[1] === 'var' ? 'vars' : m[1]]?.find(r => r.key === m[2]));
-    const lit = m[1] ? _promotedLit.get(m[2]) : links?.get(m.index);   // #766: the literal width if just promoted from typed shorthand
-    u += lit != null ? lit : (sh == null ? m[0].length : sh.length);
-    last = m.index + m[0].length;
-    if (offset < u) return { at: last, left: m[1] ? u - offset : 0 }; // inside the unfolded span → after the token
+    const lit = m[1] ? _promotedLit.get(m[2]) : was?.links.get(m.index);   // #766: the literal width if just promoted from typed shorthand
+    return { at: m.index, end: m.index + m[0].length, width: lit ?? sh?.length ?? m[0].length, kept: !!m[1] || lit == null };
+  });
+  for (const g of was?.gone || []) spans.push({ at: g.at, end: g.at, width: g.width });
+  spans.sort((a, b) => a.at - b.at || a.end - b.end);
+  let u = 0, last = 0;
+  for (const s of spans) {
+    if (offset <= u + s.at - last) break;
+    u += s.at - last + s.width;
+    last = s.end;
+    if (offset < u) return { at: last, left: s.kept ? u - offset : 0 }; // inside the unfolded span → after the token
   }
   return { at: Math.min(last + (offset - u), text.length), left: 0 };
 }

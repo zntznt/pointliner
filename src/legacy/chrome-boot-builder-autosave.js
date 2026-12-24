@@ -3676,9 +3676,8 @@ function builderRestoreTrigger() {
 // unfolded edit-mode space, so splicing the DOM text would write the glyphs back as the point's text
 // and prune the pill's record.
 //
-// node.text is the truth on both sides of that boundary, and foldedOffsetFor is the translator this
-// file already has. It is the IDENTITY while the node is still unfolded (no [[type:key]] tokens to
-// walk), so this is ONE rule for both states rather than a branch on whether the row still edits.
+// node.text is the truth on both sides of that boundary, and foldedOffsetFor the translator. It is the
+// IDENTITY while the node is still unfolded, so this is ONE rule for both states.
 function builderSpliceText(node) { return node.text; }
 function builderSpliceOffset(node, offset) { return foldedOffsetFor(node, offset); }
 
@@ -3884,6 +3883,8 @@ function openBuilder(trigger) {
     if (!vis.length) return;
     const cmd = vis[activeIdx];
     if (!cmd) return;
+    // Another command's form is up and has cut the trigger: put it back, or this one cuts the text after it.
+    if (_restoreState && _dialogGuideCmd !== cmd) builderRestoreTrigger();
     // Commands with embedded forms: show the form in the right pane instead
     // of applying immediately. The form's submit handler does the insert + close.
     const formCfg = BUILDER_FORMS[cmd.id] || BUILDER_FORMS['@' + cmd.id];
@@ -3919,9 +3920,7 @@ function openBuilder(trigger) {
     if (builderPaneKind(cmd) === 'dialog') {
       // If form is already showing from browse, just submit it
       if (_dialogFormEl && !_dialogFormEl.disabled) { _dialogFormEl.click(); return; }
-      // Up but not ready: the trigger is already cut, and cutting again would take the text after it.
-      if (_restoreState && _dialogGuideCmd?.id === cmd.id) { pane.querySelector('input, textarea, .tpl-pick')?.focus(); return; }
-      if (_restoreState) builderRestoreTrigger();
+      if (_restoreState) { pane.querySelector('input, textarea, .tpl-pick')?.focus(); return; }   // up, but not ready
       // Otherwise strip trigger text and open the form
       const currentText = builderSpliceText(node);                   // #1396
       const dOff = builderSpliceOffset(node, st.offset);
