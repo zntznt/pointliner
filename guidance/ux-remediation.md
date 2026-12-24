@@ -6864,10 +6864,13 @@ help: the total stayed 0.
 
 ### The fix
 
-`totalBesideTip` knows the case and names the way that is open: `+ property` on each cost, then the `+ Total`
-that Budget earns. The pill reads `no cost below`, Edit expression opens on the reason (for every empty
-roll-up, not only this one), and the first-pill greeting waits for a pill that works. No new syntax, and no
-sum over siblings. The browser check follows the sentence click by click, at both sizes, and ends on 220.
+`totalBesideTip` knows the case and says only what works from there. It names `+ property` and `+ Total` when
+those buttons are there, or will be once the numbers are properties (`totalDoorLabel`, the door's own rule on
+the converted list), and otherwise the step to do by hand. It stays quiet for a subtotal that has points of
+its own, and never says a point can go. The pill reads `no cost below`, Edit expression opens on the reason
+(for every empty roll-up), and the first-pill greeting waits for a pill that works. No new syntax, and no sum
+over siblings. A review found the first wording untrue in several lists, so a browser check now reads
+whatever is said, does exactly that, and compares the number, over 168 lists, parents and help levels.
 
 ### Open
 

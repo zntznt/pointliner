@@ -3009,16 +3009,13 @@ function inferRowShape(siblings, states) {
   // blank row would take the whole shape to null and every door with it. A row with no text and no
   // properties carries no information either way, so dropping it cannot change a shape that was real. (#1281)
   //
-  // Neither is a COMMENTARY row, and that is the same argument one step further. Every starter
-  // we ship writes a section the same way — the total or the note on top, the list beneath:
+  // Neither is a COMMENTARY row. Every starter we ship writes a section with the total or the note on
+  // top and the list beneath:
   //     ## Habits
   //       One small win, picked for me: {grammar …}   ← no tags, no data props, no checkbox
   //       Stretch for five minutes #habit
   //       Read ten pages #habit
-  // That one prose line would take the shape to null and the section's + Add door with it. (#1428)
-  //
-  // The rule is a KIND test, not a tolerance — no "most rows" fraction, which would be the unmeasured
-  // constant #1132 bans. A row carrying no tags, no data props and no checkbox says nothing about the
+  // The rule is a KIND test, not a tolerance (#1428). A row carrying no tags, no data props and no checkbox says nothing about the
   // shape in either direction, so dropping it cannot invent a shape that was not already there.
   const rows = (siblings || []).filter(n => n && typeof n.text === 'string'
     && (rowContentTags(n.text, states).length || dataPropKeys(n).length || rowIsTodo(n.text, states)));
@@ -3357,6 +3354,17 @@ function refreshViewDoors() {
   if (bar && anchor) container.insertBefore(bar, anchor);
 }
 
+// ponytail: prefix collision (cost vs costume) at worst hides a duplicate door; harmless.
+function columnSummed(node, k) {
+  return (node.math || []).some(m => String(m.expr || '').replace(/\s/g, '').toLowerCase().includes('sum(' + k.toLowerCase()));
+}
+// The + Total door the function below would draw for KEY if `rows` were the point's list, or null. Pure.
+function totalDoorLabel(node, key, rows) {
+  if (columnSummed(node, key) || richestStructuredSibling(rows)) return null;
+  const cols = (inferRowShape(rows, knownStates(root))?.props || []).filter(p => p.type === 'number').map(p => p.key);
+  const col = cols.find(c => c.toLowerCase() === key.toLowerCase());
+  return !col ? null : cols.length === 1 ? '+ Total' : '+ Total ' + col;
+}
 function maybeAddRowAffordance(node, row, opts = {}) {
   // A section heading — derived from the TEXT, not node.type: a `## Groceries` point renders as an H2 via
   // the content markdown while its node.type stays 'ul', so deriveTypeFromText is the reliable check.
@@ -3434,10 +3442,8 @@ function maybeAddRowAffordance(node, row, opts = {}) {
   // scope recall, no braces typed). One number column -> "+ Total"; several -> one door each. Skip a
   // column already summed (checked against the promoted math records, since the text holds a token by then).
   // (numKeys computed above, since #1330 gates the plain-bullet case on it.)
-  const summed = k => (node.math || []).some(m => String(m.expr || '').replace(/\s/g, '').toLowerCase().includes('sum(' + k.toLowerCase()));
-  // ponytail: prefix collision (cost vs costume) at worst hides a duplicate door; harmless.
   for (const key of numKeys) {
-    if (summed(key)) continue;
+    if (columnSummed(node, key)) continue;
     mkAff(numKeys.length === 1 ? '+ Total' : '+ Total ' + key, 'Total the ' + key + ' column', writes(() => {
       node.text = node.text.replace(/\s+$/, '') + ' {= sum(' + key + ')}';
       promoteLoadedShorthand(node);      // {= sum(KEY)} -> a live math pill, the load path's promoter

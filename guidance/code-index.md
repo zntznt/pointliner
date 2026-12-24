@@ -2809,6 +2809,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `viewDoorHost` — DOM-free. Every "+ Add" / "+ Total" / "+ Check" / "+ Variance" door hangs off its parent's
 - `renderViewDoors` — The DOM half: give the view parent's doors a home at the END of the list they belong to. It
 - `refreshViewDoors` — Keep the view bar honest after an edit that changes the shape (a new property makes a column
+- `columnSummed` — ponytail: prefix collision (cost vs costume) at worst hides a duplicate door; harmless.
+- `totalDoorLabel` — The + Total door the function below would draw for KEY if `rows` were the point's list, or null. Pure.
 - `maybeAddRowAffordance`
 - `addDeckCard` — #1240 phase 3 DOM half: append a card to a deck record + re-render (round-trips to the shuffle shorthand).
 - `openAddCardForm`

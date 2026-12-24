@@ -387,7 +387,7 @@ export function loadCores() {
 
     'toggleSavedSearch','isSavedSearch',
     'tallyMarkers','progressCount','formatProgressCookie','countHiddenDone',
-    'childPropNumber','totalBesideTip','emptyRollupTip','propExprValue','propScalar','parseDuration','formatDuration','rollupFmt','rowPropVars','aggregateChildren','reduceAgg','queryReduce','queryReduceMemo','queryReduceFolder','queryRowsFolder','wsAllDocRoots','expandAggExpr','mathPrepassErrs','firstEmptyRollup','childrenComputePillsNotProp','queryReducerLeaf','wordsScopeLeaf','countWords','subtreeWords',
+    'childPropNumber','totalBesideTip','totalDoorLabel','emptyRollupTip','propExprValue','propScalar','parseDuration','formatDuration','rollupFmt','rowPropVars','aggregateChildren','reduceAgg','queryReduce','queryReduceMemo','queryReduceFolder','queryRowsFolder','wsAllDocRoots','expandAggExpr','mathPrepassErrs','firstEmptyRollup','childrenComputePillsNotProp','queryReducerLeaf','wordsScopeLeaf','countWords','subtreeWords',
     'parseUnitDecls','unitTable','normalizeUnits','convertUnits','splitArgsTopLevel','replaceConvert','unitsToText', // #875 units
     'convertFailKind','convertUnitErrToken','unknownUnitPhrase',   // #1500: WHICH of convert()'s four failures happened
     'resolveScopeDepth','collectScoped',

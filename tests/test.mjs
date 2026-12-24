@@ -2611,7 +2611,7 @@ test('#1281 "+ Total" door totals a number column with a child-scoped {= sum(KEY
   assert.match(aff, /filter\(p => p\.type === 'number'\)\.map\(p => p\.key\)/, 'it offers only the number columns');
   assert.match(aff, /node\.text\.replace\(\/\\s\+\$\/, ''\) \+ ' \{= sum\(' \+ key \+ '\)\}'/, 'a + Total appends a child-scoped sum for that column');
   assert.match(aff, /promoteLoadedShorthand\(node\)/, 'it promotes to a live math pill');
-  assert.match(aff, /if \(summed\(key\)\) continue/, 'a column already totalled gets no duplicate door');
+  assert.match(aff, /if \(columnSummed\(node, key\)\) continue/, 'a column already totalled gets no duplicate door');
   // the two supporting doors: property entry surfaced (prim,lean) + a native key datalist
   assert.match(_src, /prim:true, lean:true, icon: PROPS_ICON/, 'Add property is above the fold');
   assert.match(_src, /datalist'\); dl\.id = 'propkey-suggest'[\s\S]{0,140}collectPropKeys\(root\)/, 'the props key input suggests keys already in the doc');
@@ -19775,23 +19775,39 @@ test('#1709 childrenComputePillsNotProp: a subtotal pill over a deeper property 
   assert.equal(c.childrenComputePillsNotProp(bare, 'k'), true, 'no k anywhere below: still the pills-vs-property case');
 });
 
-test('totalBesideTip: a total written beside its rows says so, and names the way that is open', () => {
-  const pt = (id, text, props = [], math = []) => ({ id, text, props, math, children: [] });
-  const typed = (id, v) => pt(id, 'Item cost: ' + v), stored = (id, v) => pt(id, 'Item', [{ key: 'Cost', val: String(v) }]);
+test('totalBesideTip: a total written beside its rows says so, and names only a way that is open', () => {
+  const pt = (id, text, props = [], math = [], children = []) => ({ id, text, props, math, children });
+  const typed = (id, v) => pt(id, 'Item cost: ' + v), stored = (id, v, k = 'cost') => pt(id, 'Item', [{ key: k, val: String(v) }]);
   const total = pt('t', 'Total [[math:m]]', [], [{ key: 'm', expr: 'sum(cost)' }]);
-  const tip = (rows, o = {}) => c.totalBesideTip(o.expr || 'sum(cost)', total, 'cost', { id: 'p', text: o.name ?? 'Budget', math: o.math || [], children: [...rows, total] });
-  const why = 'This reads the points below it, but the cost numbers are beside it. ';
-  assert.equal(tip([typed('a', 80), typed('b', 140)]), why + 'Click + property on each one, then + Total on Budget.');
-  assert.equal(tip([typed('a', 80), stored('b', 140)]), why + 'Click + property on each one, then + Total on Budget.', 'one still to convert');
-  assert.equal(tip([stored('a', 80), stored('b', 140)]), why + 'Click + Total on Budget.');
-  assert.equal(tip([stored('a', 80), stored('b', 140)], { math: [{ expr: 'SUM( Cost )' }] }), why + 'Budget already totals them, so this one can go.');
-  assert.equal(tip([stored('a', 80)]), why + 'Put the total on Budget instead.', 'one number earns no + Total door, so none is named');
-  assert.equal(tip([stored('a', 80), stored('b', 140)], { expr: 'avg(cost)' }), why + 'Put this formula on Budget instead.', 'nor does an average');
-  assert.match(tip([stored('a', 80), stored('b', 140)], { name: 'A very long heading that would fill the whole tip by itself' }), /Total on the point they are under\.$/);
-  assert.match(tip([stored('a', 80), stored('b', 140)], { name: 'Budget [[dice:x1]]' }), /Total on Budget\.$/, 'a pill in the name stays out of the sentence');
-  for (const rows of [[], [pt('a', 'Rent'), pt('b', 'Food 300')], [pt('a', 'Item price: 80')]]) assert.equal(tip(rows), null, 'nothing beside it holds a cost');
+  const tip = (rows, o = {}) => c.totalBesideTip(o.expr || 'sum(cost)', o.total || total, 'cost', { id: 'p', text: o.name ?? 'Budget', props: [], math: o.math || [], children: [...rows, o.total || total] });
+  const how = (...a) => { const t = tip(...a); const why = 'This pill reads the points below it, and the cost numbers are beside it. '; assert.ok(t.startsWith(why), t); return t.slice(why.length); };
+  assert.equal(how([typed('a', 80), typed('b', 140)]), 'Click each + property, then click + Total on Budget.');
+  assert.equal(how([typed('a', 80), stored('b', 140)]), 'Click each + property, then click + Total on Budget.');
+  assert.equal(how([stored('a', 80), stored('b', 140)]), 'Click + Total on Budget.');
+  assert.equal(how([stored('a', 80), pt('b', 'Item', [{ key: 'cost', val: '9' }, { key: 'hours', val: '1' }]), pt('d', 'Item', [{ key: 'cost', val: '9' }, { key: 'hours', val: '2' }])]), 'Click + Total cost on Budget.', 'two number columns, so the button is named for its own');
+  // where no + Total would be drawn, none is named
+  const BY_HAND = 'Put this formula on Budget.';
+  assert.equal(how([stored('a', 80)]), BY_HAND, 'one row');
+  assert.equal(how([stored('a', 80), stored('b', 5), stored('d', 'tbd')]), BY_HAND, 'a column with a word in it');
+  assert.equal(how([stored('a', 80), stored('b', 5, 'Cost')]), BY_HAND, 'the key spelled two ways');
+  assert.equal(how([stored('a', 80), pt('b', 'Item', [{ key: 'cost', val: '5' }], [], [pt('n', 'a note')])]), BY_HAND, 'a row with points of its own');
+  assert.equal(how([stored('a', 80), stored('b', 5)], { math: [{ expr: 'sum(cost) * 1.1' }] }), BY_HAND, 'the parent sums it already, inside another formula');
+  assert.equal(how([stored('a', 80), stored('b', 5)], { expr: 'avg(cost)' }), BY_HAND);
+  assert.equal(how([typed('a', 80), typed('b', 5)], { expr: 'sum(cost) * 1.1' }), 'Click each + property, then put this formula on Budget.');
+  assert.equal(how([typed('a', 80), typed('b', '$140')]), 'Make each one a property, like {prop cost: 80}, then put this formula on Budget.', 'no button turns $140 into a number, so none is offered for a part of the list');
+  // a parent that totals them: only when it will, and never "delete this one"
+  assert.equal(how([stored('a', 80), stored('b', 5)], { math: [{ expr: 'SUM( Cost )' }] }), 'Budget already totals them.');
+  assert.equal(how([typed('a', 80), typed('b', 5)], { math: [{ expr: 'sum(cost)' }] }), 'Click each + property, then Budget totals them.');
+  // names
+  const two = [stored('a', 80), stored('b', 5)];
+  assert.match(how(two, { name: 'A very long heading that would fill the whole tip by itself' }), /^Click \+ Total on the point above them\.$/);
+  assert.match(how(two, { name: '**Budget** [plan](http://a.b) [[dice:x1]]:' }), /^Click \+ Total on Budget plan\.$/);
+  // not this case at all
+  assert.equal(tip(two, { total: pt('t', 'Food', [], [], [pt('l', 'Lunch 12')]) }), null, 'a subtotal with points of its own is about those');
+  assert.equal(tip(two, { expr: 'sum(cost, self)' }), null);
+  for (const rows of [[], [pt('a', 'Rent'), pt('b', 'Food 300')], [pt('a', 'Item price: 80')], [pt('a', 'cost: see below')]]) assert.equal(tip(rows), null, 'nothing beside it holds a cost');
   assert.equal(c.totalBesideTip('sum(cost)', total, 'cost', undefined), null);
-  assert.equal(c.totalBesideTip('sum(cost)', null, 'cost', { children: [stored('a', 1)] }), null);
+  assert.equal(c.totalBesideTip('sum(cost)', null, 'cost', { children: two }), null);
 });
 
 test('#1200 wiring: renderMathPill names the pills-vs-property cause on an empty rollup', () => {

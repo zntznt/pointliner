@@ -2315,26 +2315,33 @@ function emptyRollupTip(expr, node, key) {
     : `No ${key} below this point. Give each point below a ${key}, like {prop ${key}: 1200}, or move the pill onto the parent, or check the property name.${widen}`;
 }
 // A total goes at the end of its list on paper, but a roll-up reads the points BELOW it, so one written
-// beside its rows is always empty. When those rows do hold KEY, say so and name the doors that get there.
-// Pure; null when nothing beside the point holds it.
+// beside its rows is always empty. When those rows hold KEY, say so, then only what works from here:
+// a button is named when it will be there. Pure but for the help level; null when this is not the case.
 function totalBesideTip(expr, node, key, parent) {
-  const k = String(key || '').toLowerCase();
-  let typed = 0, stored = 0;
-  for (const s of (parent && parent.children) || []) {
-    if (!node || s.id === node.id) continue;
-    if (childPropNumber(s, key) !== null) stored++;
-    else if (fieldNudgeKey(s.text)?.key.toLowerCase() === k) typed++;
-  }
-  if (!typed && !stored) return null;
-  const why = `This reads the points below it, but the ${key} numbers are beside it. `;
-  if (parent === root) return why + 'Indent them under a point, then total them there.';
-  const name = textForDisplay(parent).replace(/\[\[[^\]]*\]\]/g, '').replace(/\s+/g, ' ').trim();
-  const on = name && name.length <= 32 ? name : 'the point they are under';
+  if (!node || !parent || (node.children || []).length || /,\s*self\s*\)/i.test(expr)) return null;
+  const k = String(key).toLowerCase(), loose = new RegExp('(?:^|\\s)' + k + '\\s*:\\s*\\S*\\d', 'i');
+  let typed = 0, odd = 0, stored = 0;
+  const after = parent.children.map(s => {   // the list once each typed number is a property
+    if (s.id === node.id) return s;
+    if (childPropNumber(s, key) !== null) { stored++; return s; }
+    const f = fieldNudgeKey(s.text);
+    if (f?.key.toLowerCase() === k) { typed++; return { ...s, props: [...(s.props || []), { key: f.key, val: f.val }] }; }
+    if (loose.test(s.text)) odd++;   // `cost: $80`: it can be a property, but no button offers it
+    return s;
+  });
+  if (!typed && !odd && !stored) return null;
+  const steps = [], bare = textForDisplay(parent).replace(/\[\[[^\]]*\]\]/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+  const name = stripInlineMd(bare).replace(/\s+/g, ' ').replace(/[\s:.,]+$/, '').trim();
+  const on = name && name.length <= 32 ? name : 'the point above them';
+  if (odd || (typed && !isGuided())) steps.push(`make each one a property, like {prop ${key}: 80}`);
+  else if (typed) steps.push('click each + property');
   const sums = e => plainRollup(foldAggCase(e))?.key.toLowerCase() === k;
-  if (!sums(expr)) return why + `Put this formula on ${on} instead.`;
-  if ((parent.math || []).some(m => sums(m.expr))) return why + `${on[0].toUpperCase() + on.slice(1)} already totals them, so this one can go.`;
-  if (!isGuided() || typed + stored < 2) return why + `Put the total on ${on} instead.`;
-  return why + (typed ? `Click + property on each one, then + Total on ${on}.` : `Click + Total on ${on}.`);
+  const door = isGuided() && !odd && sums(expr) && totalDoorLabel(parent, key, after);
+  if (parent === root) steps.push('indent them under a point and total them there');
+  else if (sums(expr) && (parent.math || []).some(m => sums(m.expr))) steps.push(steps.length ? `${on} totals them` : `${on} already totals them`);
+  else steps.push(door ? `click ${door} on ${on}` : `put this formula on ${on}`);
+  const how = steps.join(', then ');
+  return `This pill reads the points below it, and the ${key} numbers are beside it. ${how[0].toUpperCase() + how.slice(1)}.`;
 }
 
 // Render a math pill. `opts.preview` renders it for a DIALOG PREVIEW rather than for the document
