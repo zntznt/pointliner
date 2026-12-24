@@ -1293,6 +1293,12 @@ if (window.visualViewport) {
   const track = () => { if (editBar.classList.contains('on')) positionEditBar(); };
   window.visualViewport.addEventListener('resize', track);
   window.visualViewport.addEventListener('scroll', track);
+  // The keyboard arriving: the browser scrolls the line above it, but knows nothing of the bar on top.
+  let inset = 0;
+  window.visualViewport.addEventListener('resize', () => {
+    const was = inset; inset = window.visualViewport.scale > 1 ? was : keyboardInset();   // a pinch is not a keyboard
+    if (inset > was) keepCaretInView(document.activeElement);
+  });
 }
 
 // ── touch quick bar (#566): the one-handed play loop ──────────────────────────

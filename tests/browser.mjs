@@ -12384,6 +12384,31 @@ test('a surface you finish by tapping opens without the keyboard on touch, and o
   await touchCtx.close();
 });
 
+test('the line being edited clears the keyboard and the edit bar when the keyboard arrives', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.setViewportSize({ width: 360, height: 640 });
+  const r = await pg.evaluate(async () => {
+    const frames = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const real = window.visualViewport; let kb = 0, scale = 1;
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: { offsetTop: 0, get scale() { return scale; }, get height() { return innerHeight - kb; }, addEventListener() {}, removeEventListener() {} } });
+    const resize = async (h, s = 1) => { kb = h; scale = s; real.dispatchEvent(new Event('resize')); await frames(); };
+    root.children = Array.from({ length: 40 }, (_, i) => mkNode('Point ' + i)); buildIndex(root, null); markDirty(); render(); window.scrollTo(0, 0); await frames();
+    const row = [...document.querySelectorAll('#outline .node-content')].find(e => e.getBoundingClientRect().top > 420);
+    focusNode(row.dataset.id); await new Promise(r => setTimeout(r, 120)); await resize(0);
+    const out = { before: caretRectIn(document.activeElement).bottom, still: scrollY };
+    await resize(270); const c = caretRectIn(document.activeElement), bar = editBar.getBoundingClientRect();
+    Object.assign(out, { clear: bar.top - c.bottom, top: c.top });
+    window.scrollTo(0, 0); await resize(270); out.browsing = scrollY;   // the same keyboard, scrolled away from the line on purpose
+    await resize(0); window.scrollTo(0, 0); await resize(270, 2); out.zoomed = scrollY;   // a pinch shrinks the view as well
+    return out;
+  });
+  assert.ok(r.before > 370 && r.still === 0, `precondition: the line is where the keyboard will be (${r.before})`);
+  assert.ok(r.clear >= 0 && r.top > 0, `it is above the edit bar (${r.clear}px)`);
+  assert.deepEqual([r.browsing, r.zoomed], [0, 0], 'and nothing pulls the page back afterwards');
+  assert.deepEqual(pageErrors, []);
+  await touchCtx.close();
+});
+
 test('All commands: on a phone the search box holds its own hint, under the title and the close button', { skip: skip() }, async () => {
   const pg = await touchPage();
   for (const w of [320, 360, 390, 560]) {
