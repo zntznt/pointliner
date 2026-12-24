@@ -3008,13 +3008,8 @@ function exitEdit(content, node) {
   // `[[#id]]`. Resolve the unambiguous case to that exact token on commit; on zero/many matches
   // leave it literal and point once at the picker. Text is only rewritten for a single exact match.
   { const lr = resolveTypedLinks(node.text, root, node.id);
-    const moved = at => resolveTypedLinks(node.text.slice(0, at), root, node.id).text.length;
-    const gone = _promotedGone.map(g => ({ at: moved(g.at), width: g.width }));
     node.text = lr.text;
-    _typedWidths = { id: node.id, links: lr.widths, gone };
-    // Both were read off the text as typed, and are used on the reopened point.
-    lastEdit.offset = reopenedOffset(node, lastEdit.offset);
-    if (chromeReturn?.id === node.id) chromeReturn.offset = reopenedOffset(node, chromeReturn.offset);
+    _typedWidths = { id: node.id, spans: rebaseSpans(_promotedEdits, lr.edits) };
     if (lr.unresolved.length) maybeNudgeTypedLink(lr.unresolved[0]); }
   warnVarDeclRipple(node, declsBefore, prevText); // announce value changes / confirm orphaning renames
   // A paragraph never re-derives: `# `/`> `/`- [ ]` on ANY line (the first included) is
@@ -3054,6 +3049,9 @@ function exitEdit(content, node) {
     : nameSetSignature(nodePropVars(node)) !== propsBefore ? retryPendingBraces(node)
     : [];
   if (promotedPending.length) markDirty();   // the sweep wrote text + sidecars
+  // The text is final from here. Both were read off it as typed, and are used on the reopened point.
+  lastEdit.offset = reopenedOffset(node, lastEdit.offset);
+  if (chromeReturn?.id === node.id) chromeReturn.offset = reopenedOffset(node, chromeReturn.offset);
   if (_pendingFullRender || _pendingVarBaseRender) {
     // A structural change during this edit (link-and-create added a point) needs
     // the WHOLE tree repainted, not just this node — safe now that edit is ending

@@ -327,23 +327,9 @@ function slashApply() {
   if (trigger === '@' && cmd.id === 'table') {
     openSizePicker(content, slashOffset, (rows, cols) => {
       const n = nodeById(nodeId); if (!n) return;
-      // Read the caret, then LEAVE edit mode before mutating: applyInlineReplace
-      // re-renders, and a still-editing node's blur-during-render would otherwise
-      // exitEdit-clobber node.text back to the pre-insert buffer (mirrors createBaseAt).
       const ed = document.querySelector(`.node-content[data-id="${nodeId}"][data-editing]`);
       const off = Math.min(ed ? getCaretOffset(ed) : n.text.length, n.text.length);
-      if (ed) ed.blur();
-      const cur = nodeById(nodeId); if (!cur) return;
-      // keep the table block on its own line(s) so PR 1's static path detects it.
-      // `off` is unfolded (captured pre-blur) but cur.text is folded now — translate
-      // for the padding peek; applyInlineInsertion does the same translation for the
-      // splice itself, so keep passing the raw unfolded `off` (UXP-30).
-      const offF = foldedOffsetFor(cur, off);
-      const before = cur.text.slice(0, offF), after = cur.text.slice(offF);
-      let ins = starterTableText(rows, cols);
-      if (before && !/\n$/.test(before)) ins = '\n' + ins;
-      if (after && !/^\n/.test(after)) ins = ins + '\n';
-      applyInlineInsertion(nodeId, off, ins);
+      applyBlockInsertion(nodeId, off, starterTableText(rows, cols));
     });
     return;
   }
@@ -1188,6 +1174,14 @@ function rangeOffset(el, container, off) {
 // Insert raw markdown at a caret offset.
 function applyInlineInsertion(nodeId, offset, str, short) { applyInlineReplace(nodeId, offset, offset, str, short); }
 
+// The same for a block (a table), which only renders on lines of its own.
+function applyBlockInsertion(nodeId, offset, str) {
+  document.querySelector(`.node-content[data-id="${nodeId}"][data-editing]`)?.blur();   // committed, so the neighbors read below are final
+  const node = nodeById(nodeId); if (!node) return;
+  const at = foldedOffsetFor(node, offset), before = node.text.slice(0, at), after = node.text.slice(at);
+  applyInlineInsertion(nodeId, offset, (before && !/\n$/.test(before) ? '\n' : '') + str + (after && !/^\n/.test(after) ? '\n' : ''));
+}
+
 // Replace the text span [start,end) of a node with `str`, then drop back into
 // edit mode with the caret parked right after it (`short` of its end) so typing can continue.
 // `start`/`end` are UNFOLDED (edit-buffer) coordinates: every caller captures them
@@ -1206,6 +1200,7 @@ function applyInlineReplace(nodeId, start, end, str, short = 0) {
   // By now the blur has refolded + promoted node.text back to token form, which is
   // LONGER than what the user saw — splicing at the raw captured offset could
   // land inside a token, corrupting it (UXP-30). Translate against the post-blur text.
+  chromeReturn = null;   // the caret goes after what is inserted, not back to where the window opened
   start = foldedOffsetFor(node, start);
   end = foldedOffsetFor(node, end);
   const len = node.text.length;

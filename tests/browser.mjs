@@ -3008,9 +3008,10 @@ const typedLinkKeepsPlace = async pg => {
   const run = async (tier, what, typed, act, next, want, at = 'See [[Other]] | tail') => {
     await pg.evaluate(([tier, at]) => {
       setVerbosity(tier); document.activeElement?.blur();
-      const o = mkNode('Other'), n = mkNode(at.replace('|', '').replace('#', `[[#${o.id}]]`)); window.link = `[[#${o.id}]]`; window.nid = n.id;
+      const o = mkNode('Other'), bar = at.includes('^') ? '^' : '|'; window.link = `[[#${o.id}]]`; window.lid = '#' + o.id;
+      const line = at.includes('@') ? at.replace('@', lid) : at.replace('#', link), n = mkNode(line.replace(bar, '')); window.nid = n.id;
       root.children = [o, n]; buildIndex(root); markDirty(); render();
-      focusNodeAtOffset(n.id, at.replace('#', link).indexOf('|'));
+      focusNodeAtOffset(n.id, line.indexOf(bar));
     }, [tier, at]);
     await settle(pg);
     if (typed) { await pg.keyboard.type(typed, { delay: 5 }); await settle(pg); }
@@ -3019,7 +3020,7 @@ const typedLinkKeepsPlace = async pg => {
     const live = await pg.evaluate(() => { const ed = document.querySelector('.node-content[data-editing]'); return ed && editableText(ed); });
     const got = await pg.evaluate(() => {
       commitActiveEdit(); const n = nodeById(nid), sib = parentOf(nid).children;
-      return [n, sib[sib.indexOf(n) + 1]].filter(k => k && k.text !== 'Other').map(k => k.text.replaceAll(link, '#').replace(/\[\[(dice|math):\w+\]\]/, 'PILL')).join(' / ');
+      return [n, sib[sib.indexOf(n) + 1]].filter(k => k && k.text !== 'Other').map(k => k.text.replaceAll(link, '#').replaceAll(lid, '@').replace(/\[\[(dice|math|var):\w+\]\]/g, 'PILL')).join(' / ');
     });
     assert.equal(got, want, `${tier}: ${at} + ${typed} ${what}`);
     return live;
@@ -3046,6 +3047,12 @@ const typedLinkKeepsPlace = async pg => {
   for (const [what, typed, keys, next, want] of [['Enter splits the point', '', ['Enter'], '', 'Buy  milk  /  tail'], ['Tab', '', ['Tab'], 'X', 'Buy  milk X tail'],
     ['cancel a command', '@dice', ['Escape'], 'X', 'Buy  milk @diceX tail'], ['apply a command', '/quote', ['Enter'], '', '> Buy  milk  tail']])
     await run('guided', what, typed, key(...keys), next, want, 'Buy {prop cost: 5} milk | tail');
+  // A formula waiting for that property comes alive in the same commit, after the property has gone: a third rewrite.
+  await run('standard', 'Enter right after a formula that was waiting', '', key('Enter'), '', 'Roof PILL /  days  end', 'Roof {= cost*2}| days {prop cost: 5} end');
+  await run('guided', 'Tab after a formula that was waiting', '', key('Tab'), 'X', 'Roof PILL days X  end', 'Roof {= cost*2} days | {prop cost: 5} end');
+  await run('guided', 'apply past a link and a formula that was waiting', '/quote', key('Enter'), '', '> PILL #  then PILL end', '{price} [[Other]] | then {price := 3} end');
+  // Inside the label of a saved link the cut happens in the label, and never past it.
+  for (const tier of ['guided', 'standard']) await run(tier, 'apply a command from inside a link label', '/quote', key('Enter'), '', '> a [[@|the  label]] bread and butter', 'a [[@|the ^ label]] bread and butter');
   await run('guided', 'a pill typed just now', '', key('Tab'), 'X', 'Go PILL X tail', 'Go {=1+1} | tail');
 };
 test('a link typed by name is never cut by what comes back to the line', { skip: skip() }, async () => {
@@ -3093,8 +3100,9 @@ const insertsAtTheTrigger = async (pg, tiers, only) => {
       await waitFn(pg, () => !ioBack.classList.contains('on'), null, 3000).catch(() => assert.fail(`${tier}: ${id} did not submit`));
       await settle(pg);
     }
+    if (id !== '@footnote') { await pg.keyboard.type('X'); await settle(pg); }   // a footnote hands focus to its note
     const got = await pg.evaluate(() => { commitActiveEdit(); return nodeById(nid).text.replaceAll(link, '#'); });
-    assert.match(got, /^Buy # \[\[math:\w+\]\] (\S.*), then rest$/, `${tier}: ${id} lands where it was typed`);
+    assert.match(got, id === '@footnote' ? /^Buy # \[\[math:\w+\]\] \S+, then rest$/ : /^Buy # \[\[math:\w+\]\] \S.*[^\w ]X, then rest$/, `${tier}: ${id} lands where it was typed, and the next letter after it`);
   }
 };
 test('an inserted pill lands where it was asked for, from every @ command', { skip: skip() }, async () => {
@@ -3122,6 +3130,27 @@ test('changing your mind with a form open inserts only the second command', { sk
     if (field) { await pg.locator('.builder-pane ' + field).first().fill(value); await pg.keyboard.press('Enter'); await settle(pg); }
     const got = await pg.evaluate(() => { commitActiveEdit(); return nodeById(nid).text; });
     assert.ok(want instanceof RegExp ? want.test(got) : want === got, `deck, then ${search}: ${got}`);
+  }
+  await pg.close();
+});
+
+// A table only renders on lines of its own. The window's form put it mid-line, as a row of bars, and the next
+// letter at the end of the point; `@table` in the small menu picked Roll table.
+test('@table makes a table on its own lines from both doors, and typing goes on after it', { skip: skip() }, async () => {
+  const pg = await fresh();
+  for (const tier of ['guided', 'standard']) for (const [at, want] of [['Aa | bb', 'Aa \nT\nX bb'], ['|', 'TX'], ['Buy {prop cost: 5} [[Other]] | bb', 'Buy  # \nT\nX bb']]) {
+    await pg.evaluate(([tier, at]) => {
+      setVerbosity(tier); document.activeElement?.blur(); _builderFormDrafts = {}; const o = mkNode('Other'), n = mkNode(at.replace('|', '')); window.nid = n.id; window.link = `[[#${o.id}]]`;
+      root.children = [o, n]; buildIndex(root); markDirty(); render(); focusNodeAtOffset(n.id, at.indexOf('|'));
+    }, [tier, at]);
+    await settle(pg);
+    await pg.keyboard.type('@table', { delay: 5 }); await settle(pg);
+    await pg.keyboard.press('Enter'); await settle(pg);
+    if (tier === 'guided') { await pg.keyboard.type('2'); await pg.keyboard.press('Tab'); await pg.keyboard.type('2'); } else assert.ok(await pg.evaluate(() => isSizePickerOpen()), 'the size grid opened');
+    await pg.keyboard.press('Enter'); await settle(pg);
+    await pg.keyboard.type('X'); await settle(pg);
+    const got = await pg.evaluate(tier => { commitActiveEdit(); const t = tier === 'guided' ? starterTableText(2, 2) : starterTableText(3, 3); return [nodeById(nid).text.replace(link, '#').replace(t, 'T'), !!document.querySelector(`.node-content[data-id="${nid}"] table`)]; }, tier);
+    assert.deepEqual(got, [want, true], `${tier}: ${at}`);
   }
   await pg.close();
 });

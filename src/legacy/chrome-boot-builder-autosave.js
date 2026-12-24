@@ -3538,7 +3538,7 @@ const BUILDER_FORMS = {
   '@table': { fields: [
     { name:'rows', label:'Rows', type:'number', min:1, max:8 },
     { name:'cols', label:'Columns', type:'number', min:1, max:8 },
-  ], insert: vals => starterTableText(+(vals.rows||3), +(vals.cols||3)) },
+  ], block: true, insert: vals => starterTableText(+(vals.rows||3), +(vals.cols||3)) },
   // @convert: amount + from/to units → a live {= convert()} math pill (built-in units, or /units-defined).
   // An unknown unit resolves to null → the existing #ERR pill (P4), so no client-side validation here.
   'convert': { fields: [
@@ -3639,18 +3639,13 @@ function builderFormApply(cmd, pane) {
   const node = nodeById(st.nodeId);
   if (!node || !st.content) { closeBuilder(); return; }
   const result = cfg.insert(vals);
-  // Strip trigger text and insert the result (shared strip math — stripTriggerRun).
-  // From node.text at the folded offset, never from the DOM (see builderSpliceText). (#1396)
-  const currentText = builderSpliceText(node);
-  const strip = stripTriggerRun(currentText, builderSpliceOffset(node, st.offset), st.query.length, result);
-  node.text = strip.text;
+  // Cut the trigger from node.text, never from the DOM (builderSpliceText), then insert as every @ command does.
+  node.text = stripTriggerRun(builderSpliceText(node), builderSpliceOffset(node, st.offset), st.query.length).text;
   st.content.innerHTML = editModeHTML(node);
-  try { setCaretByOffset(st.content, strip.caret); } catch (_) {}
   markDirty();
-  scheduleReconcile();
+  heldPlace = st;
   closeBuilder();
-  commitActiveEdit();
-  render();
+  (cfg.block ? applyBlockInsertion : applyInlineInsertion)(st.nodeId, st.offset, result);
 }
 // ─── builder nested dialog helpers ───────────────────────────────────────────
 
@@ -3659,7 +3654,6 @@ function builderRestoreTrigger() {
   const rs = _restoreState;
   rs.node.text = rs.text;
   rs.content.innerHTML = editModeHTML(rs.node);
-  try { setCaretByOffset(rs.content, rs.offset + rs.queryLen + 1); } catch (_) {}
   markDirty();
   _dialogRoot = null;
   _dialogCancel = null;
@@ -3679,7 +3673,8 @@ function builderRestoreTrigger() {
 // node.text is the truth on both sides of that boundary, and foldedOffsetFor the translator. It is the
 // IDENTITY while the node is still unfolded, so this is ONE rule for both states.
 function builderSpliceText(node) { return node.text; }
-function builderSpliceOffset(node, offset) { return foldedOffsetFor(node, offset); }
+// Except inside a link's label, where the trigger to cut really stands: an insert goes after the link, a cut must not.
+function builderSpliceOffset(node, offset) { const p = foldedPlace(node, offset); return p.label ? p.at - p.left : p.at; }
 
 function showNestedDialog(cmd, pane) {
   if (!builderState) return;
@@ -3690,8 +3685,7 @@ function showNestedDialog(cmd, pane) {
   const off = builderSpliceOffset(node, st.offset);
   _restoreState = { text: currentText, node, content: st.content, offset: off, queryLen: st.query.length };
   node.text = stripTriggerRun(currentText, off, st.query.length).text;
-  st.content.innerHTML = editModeHTML(node);
-  try { setCaretByOffset(st.content, off); } catch (_) {}
+  st.content.innerHTML = editModeHTML(node);   // no caret here: setting one would take focus from the window
   markDirty();
   _dialogRoot = pane;
   _dialogCancel = () => { builderRestoreTrigger(); renderBuilderPane(cmd); const searchEl = ioCard.querySelector('.builder-search'); if (searchEl && searchEl.isConnected) focusOnOpen(searchEl, ioCard); };
@@ -3927,7 +3921,6 @@ function openBuilder(trigger) {
       _restoreState = { text: currentText, node, content: st.content, offset: dOff, queryLen: st.query.length };
       node.text = stripTriggerRun(currentText, dOff, st.query.length).text;
       st.content.innerHTML = editModeHTML(node);
-      try { setCaretByOffset(st.content, dOff); } catch (_) {}
       markDirty();
       _dialogRoot = pane;
       _dialogCancel = () => { builderRestoreTrigger(); renderBuilderPane(cmd); if (searchEl && searchEl.isConnected) focusOnOpen(searchEl, ioCard); };   // #1464: focus returns with the pane

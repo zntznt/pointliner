@@ -1585,7 +1585,7 @@ function duplicateTitleIds(rootNode) {
 // Pure: no DOM, no cache. Early-returns before the tree walk when there is no `[[` to resolve.
 function resolveTypedLinks(text, rootNode, selfId) {
   const src = String(text || '');
-  if (!src.includes('[[')) return { text: src, unresolved: [], widths: new Map() };
+  if (!src.includes('[[')) return { text: src, unresolved: [], edits: [] };
   const byName = new Map();   // lowercased name -> Set(ids)
   function walk(n) {
     if (n.id !== selfId) {
@@ -1598,7 +1598,7 @@ function resolveTypedLinks(text, rootNode, selfId) {
   }
   // walk CHILDREN, not the container root (which has no title) — mirrors duplicateTitleIds.
   if (rootNode?.children) for (const c of rootNode.children) walk(c);
-  const unresolved = [], widths = new Map();   // widths: where each new token starts → how wide the typed span was
+  const unresolved = [], edits = [];   // edits: each new token, as rebaseSpans takes them
   let grown = 0;
   const out = src.replace(/\[\[([^#\]\n][^\]\n]*)\]\]/g, (whole, inner, i) => {
     const title = inner.trim();
@@ -1613,14 +1613,14 @@ function resolveTypedLinks(text, rootNode, selfId) {
     const ids = byName.get(title.toLowerCase());
     if (ids && ids.size === 1) {
       const token = `[[#${[...ids][0]}]]`;
-      widths.set(i + grown, whole.length);
+      edits.push({ at: i + grown, len: token.length, width: whole.length });
       grown += token.length - whole.length;
       return token;
     }
     unresolved.push(title);
     return whole;
   });
-  return { text: out, unresolved, widths };
+  return { text: out, unresolved, edits };
 }
 
 // Filter a collectTags() list by prefix (case-insensitive, anchored at start).

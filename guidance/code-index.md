@@ -1494,6 +1494,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `insertCellArtifact` — Cell flavor of insertInlineArtifact: records go on the node's sidecars as
 - `rangeOffset` — Logical character offset of a (container, off) DOM point within el's text.
 - `applyInlineInsertion` — Insert raw markdown at a caret offset.
+- `applyBlockInsertion` — The same for a block (a table), which only renders on lines of its own.
 - `applyInlineReplace` — Replace the text span [start,end) of a node with `str`, then drop back into
 
 ## inline-insert dialog
@@ -1814,8 +1815,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `promoteBraceBody` — Promotion is one of the two places a {roll:} resolves (the other is rerollGrammar), and it is
 - `promoteBraceBodyIn`
 - `_promotedLit` — Scan all top-level {…} in node.text and promote each valid one. Outer braces
-- `_promotedGone` — Braces that pass took out of the text ({prop …} becomes a chip): [{ at: where it stood, width }].
-- `_typedWidths` — The rest of what the last commit resized, for that point: { id, links: index of a new `[[#id]]` → width of the
+- `_promotedEdits` — What that pass resized, in order: { at, len, width } = where the result stands, its length ({prop …} becomes
+- `_typedWidths` — The same for everything the last commit did to a point: { id, spans }. Dropped on reopening: from there
+- `rebaseSpans` — Pure: spans recorded against a text, carried through a later rewrite of it (same shape, in its own output).
 - `promoteInlineShorthand`
 - `nameSetSignature` — #1357: the set of NAMES in a { name: value } map, as a comparable string. Only the names
 - `pendingBraceMessage` — How many points were waiting on the value this edit just supplied (#1357). P4: the promotion
@@ -2829,7 +2831,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 - `builderRestoreTrigger`
 - `builderSpliceText` — The text a builder apply must splice, and the offset in ITS coordinate space. (#1396)
-- `builderSpliceOffset`
+- `builderSpliceOffset` — Except inside a link's label, where the trigger to cut really stands: an insert goes after the link, a cut must not.
 - `showNestedDialog`
 - `syncBuilderBtn` — Keep the toolbar Command-browser button's pressed state in sync with the modal.
 - `launchBuilder` — The builder's visible front door (UXP-178): open it WITHOUT a typed /@{ trigger, from the

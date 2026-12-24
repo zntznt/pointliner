@@ -11449,7 +11449,7 @@ test('#1175 every fmt door offers the field, and the two are exclusive (#1133 ca
   const committed = (typed, dice, gone = []) => {
     const root = { id: 'r', children: [{ id: 'other-id', text: 'Other', children: [] }] };
     const r = c.resolveTypedLinks(typed, root, 'n');
-    vm.runInContext(`_typedWidths = { id: 'n', links: new Map(${JSON.stringify([...r.widths])}), gone: ${JSON.stringify(gone)} };`, c._context);
+    vm.runInContext(`_typedWidths = { id: 'n', spans: rebaseSpans(${JSON.stringify(gone)}, ${JSON.stringify(r.edits)}) };`, c._context);
     return { id: 'n', text: r.text, dice };
   };
   const forget = () => { vm.runInContext('_typedWidths = null; _promotedLit = new Map();', c._context); };
@@ -11469,9 +11469,9 @@ test('#1175 every fmt door offers the field, and the two are exclusive (#1133 ca
     const p = c.mkNode('a {prop cost: 5}{prop size: 6} b {2d6} c');
     c.promoteInlineShorthand(p);
     assert.match(p.text, /^a  b \[\[dice:\w+\]\] c$/);
-    assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(_promotedGone)', c._context)), [{ at: 2, width: 14 }, { at: 2, width: 14 }]);
+    assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(_promotedEdits.slice(0, 2))', c._context)), [{ at: 2, len: 0, width: 14 }, { at: 2, len: 0, width: 14 }]);
     // `{prop cost: 5}[[Other]]{prop size: 6} b`: a chip on each side of a link
-    const typed = '{prop cost: 5}[[Other]]{prop size: 6} b', n = committed('[[Other]] b', undefined, [{ at: 0, width: 14 }, { at: 13, width: 14 }]);
+    const typed = '{prop cost: 5}[[Other]]{prop size: 6} b', n = committed('[[Other]] b', undefined, [{ at: 0, len: 0, width: 14 }, { at: 9, len: 0, width: 14 }]);
     assert.equal(n.text, '[[#other-id]] b');
     assert.equal(c.foldedOffsetFor(n, typed.indexOf(' b')), 13);
     assert.equal(c.foldedOffsetFor(n, typed.indexOf('b')), 14);
@@ -11486,7 +11486,23 @@ test('#1175 every fmt door offers the field, and the two are exclusive (#1133 ca
     for (const mark of [' {', ' x', 'x']) assert.equal(c.reopenedOffset(n, before.indexOf(mark)), after.indexOf(mark), JSON.stringify(mark));
     assert.equal(c.reopenedOffset(n, before.indexOf('6 }') + 1), after.indexOf('6}'), 'inside the braces it stays inside');
     forget();
-    assert.equal(c.reopenedOffset({ id: 'n', text: 'a [[#x|the label]] b' }, 10), 10, 'and inside the label of a link that was there all along');
+    const saved = { id: 'n', text: 'a [[#x|the label]] b' };
+    assert.equal(c.foldedOffsetFor(saved, 10), 10, 'an open point: the label of a saved link is text like any other');
+    committed('nothing');
+    assert.equal(c.foldedOffsetFor(saved, 10), 18, 'a committed one: an insert goes after the link');
+    assert.equal(c.builderSpliceOffset(saved, 10), 10, 'but the trigger is cut where it stands');
+    assert.equal(c.reopenedOffset(saved, 10), 10, 'and the caret stays in the label');
+    forget();
+  });
+  test('rebaseSpans — a second rewrite carries the first one along', () => {
+    const go = (...a) => JSON.parse(JSON.stringify(c.rebaseSpans(...a)));
+    // `{= cost*2} d {prop cost: 5}`: the chip goes first, then the formula, 10 wide, becomes a 13 long token in front of it.
+    assert.deepEqual(go([{ at: 13, len: 0, width: 14 }], [{ at: 0, len: 13, width: 10 }]), [{ at: 0, len: 13, width: 10 }, { at: 16, len: 0, width: 14 }]);
+    assert.deepEqual(go([{ at: 0, len: 0, width: 5 }], [{ at: 0, len: 13, width: 10 }]), [{ at: 0, len: 0, width: 5 }, { at: 0, len: 13, width: 10 }], 'one that stood right in front stays in front');
+    assert.deepEqual(go([{ at: 10, len: 0, width: 5 }], [{ at: 0, len: 13, width: 10 }]), [{ at: 0, len: 13, width: 10 }, { at: 13, len: 0, width: 5 }], 'and one right behind stays behind');
+    // `{a|[[Other]]}`: the link inside grew from 9 to 13 before its brace was read, so 17 of text was 13 of typing.
+    assert.deepEqual(go([{ at: 3, len: 13, width: 9 }], [{ at: 0, len: 20, width: 17 }]), [{ at: 0, len: 20, width: 13 }]);
+    assert.deepEqual(go([], []), []);
   });
 }
 
@@ -18154,7 +18170,7 @@ test('#519 depth nudges: Guided-only, once-ever, toast channel, wired at trigger
   // wired in exitEdit right after the field nudge: rewrite only on an actual change, nudge on unresolved
   assert.match(_src, /maybeNudgeField\(node\);[\s\S]{0,600}?resolveTypedLinks\(node\.text, root, node\.id\)/,
     'the typed-link resolve runs in exitEdit right after the field nudge');
-  assert.ok(/node\.text = lr\.text;\n    _typedWidths = \{ id: node\.id, links: lr\.widths, gone \};/.test(_src), 'the rewrite is recorded, so positions read before it can be moved');
+  assert.ok(/node\.text = lr\.text;\n    _typedWidths = \{ id: node\.id, spans: rebaseSpans\(_promotedEdits, lr\.edits\) \};/.test(_src), 'the rewrite is recorded, so positions read before it can be moved');
   assert.ok(/if \(lr\.unresolved\.length\) maybeNudgeTypedLink\(lr\.unresolved\[0\]\)/.test(_src), 'an unresolved typed link fires the nudge');
 });
 
@@ -32174,7 +32190,7 @@ test('resolveTypedLinks: unambiguous [[Name]] → [[#id]]; zero/many/self → li
   // an existing [[#id]] token is never touched, even beside a bare one
   r = c.resolveTypedLinks('[[#mito]] and [[Mitochondria]]', root, 'self');
   assert.equal(r.text, '[[#mito]] and [[#mito]]', 'the # token is untouched; only the bare name resolves');
-  assert.deepEqual(host([...r.widths]), [[14, 16]], 'and says where the new token starts and how wide the typed name was');
+  assert.deepEqual(host(r.edits), [{ at: 14, len: 9, width: 16 }], 'and says where the new token starts and how wide the typed name was');
 
   // no `[[` at all → cheap identity return
   r = c.resolveTypedLinks('plain prose, no link', root, 'self');
@@ -36437,7 +36453,7 @@ test('#1396 a builder apply splices node.text at the FOLDED offset, never the DO
   // kept the pill. So the offset guard (#1108) is not the cause; the text space is.
   assert.ok(/function builderSpliceText\(node\) \{ return node\.text; \}/.test(_src),
     'the splice reads the model, not the DOM');
-  assert.ok(/function builderSpliceOffset\(node, offset\) \{ return foldedOffsetFor\(node, offset\); \}/.test(_src),
+  assert.ok(/function builderSpliceOffset\(node, offset\) \{ const p = foldedPlace\(node, offset\);/.test(_src),
     'and translates the offset with the file\'s existing translator');
   // ONE rule for both states: foldedOffsetFor is the identity while the node is still unfolded
   // (no [[type:key]] tokens to walk), so no caller has to branch on whether the row still edits.
