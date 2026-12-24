@@ -21015,8 +21015,9 @@ function attachContentEvents(content, node) {
     const rBefore = content.getBoundingClientRect();
     const dx = e.clientX - rBefore.left, dy = e.clientY - rBefore.top;
     const hit = caretFromPoint(e.clientX, e.clientY), words = hit?.startContainer, place = hit?.startOffset;
-    let shown = null, from = 0;
-    if (words?.nodeType === 3 && content.contains(words) && !words.parentElement.closest('[contenteditable="false"]')) { const b = document.createRange(); b.setStart(content, 0); b.setEnd(words, 0); from = b.toString().length; shown = content.textContent; }
+    let shown = null, from = 0, beyond = false;
+    if (words?.nodeType === 3 && content.contains(words) && !words.parentElement.closest('[contenteditable="false"]')) { const b = document.createRange(); b.setStart(content, 0); b.setEnd(words, 0); from = b.toString().length; shown = content.textContent;
+      if (place && place === words.data.length) { b.setStart(words, place - 1); b.setEnd(words, place); beyond = e.clientX > b.getBoundingClientRect().right + 8; } }
     enterEdit(content, node);
     content.focus();
     const rAfter = content.getBoundingClientRect();
@@ -21025,8 +21026,8 @@ function attachContentEvents(content, node) {
     // the END of the content rather than leaving the caret where focus() put it.
     const s = window.getSelection();
     const r = caretFromPoint(rAfter.left + dx, rAfter.top + dy);
-    const at = shown == null ? null : clickedOffset(editableText(content), shown, from, words.data, place);
-    if (at != null) setCaretByOffset(content, at);
+    const raw = editableText(content), at = shown == null ? null : clickedOffset(raw, shown, from, words.data, place);
+    if (at != null && (!beyond || /^(?:\n|$)/.test(raw.slice(at)))) setCaretByOffset(content, at);
     else if (r && content.contains(r.startContainer)) { s.removeAllRanges(); s.addRange(r); const o = getCaretOffset(content), past = pastLineMarker(editableText(content), o); if (past > o) setCaretByOffset(content, past); }
     else { const rng = document.createRange(); rng.selectNodeContents(content); rng.collapse(false); s.removeAllRanges(); s.addRange(rng); }
   });
