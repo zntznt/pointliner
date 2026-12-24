@@ -35828,7 +35828,7 @@ test('#826: Esc closes the guide from the nav and the reading pane', () => {
 });
 test('#823: the first bullet-click zoom flashes a one-time explanation', () => {
   assert.ok(_fix6.includes('let _zoomToastShown = false;'), 'session flag missing');
-  assert.match(_fix6, /zoomInto\(node\.id\);[\s\S]{0,400}_zoomToastShown = true; flashHint\('Zoomed into one point\. Esc or the breadcrumb takes you back'\)/, 'zoom toast missing');
+  assert.match(_fix6, /zoomInto\(node\.id\);[\s\S]{0,400}_zoomToastShown = true; flashHint\(IS_TOUCH \? '[^']+Tap Home at the top[^']+' : 'Zoomed into one point\. Esc or the breadcrumb takes you back'\)/, 'zoom toast missing');
 });
 
 // ─── #827 slice: 2-arg log + Ctrl+Shift+Z redo (UXP-218) ──────────────────────

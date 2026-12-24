@@ -1001,7 +1001,7 @@ function attachBulletMenuGestures(bullet, node) {
     if (node.type === 'divider') return;
     if (node.type === 'para') { hideBpop(); toggleFold(node.id); return; }
     hideBpop(); zoomInto(node.id);
-    if (!_zoomToastShown) { _zoomToastShown = true; flashHint('Zoomed into one point. Esc or the breadcrumb takes you back'); }
+    if (!_zoomToastShown) { _zoomToastShown = true; flashHint(IS_TOUCH ? 'Zoomed into one point. Tap Home at the top to go back' : 'Zoomed into one point. Esc or the breadcrumb takes you back'); }
   });
   bullet.addEventListener('keydown', e => {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showBulletPopup(node.id, bullet, { keyboard: true }); }

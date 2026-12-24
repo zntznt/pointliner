@@ -10324,6 +10324,47 @@ test('#1573 zooming into a childless point does not leave a point behind', { ski
   await pg.close();
 });
 
+test('opening a point by tap is for reading: no edit, no keyboard, and the ways on and back still work', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.evaluate(() => {
+    const i = mkNode('Ideas'), b = mkNode('Budget'); i.children = [mkNode('Tram early'), mkNode(`See [[#${b.id}]]`)]; b.children = [mkNode('Train')];
+    root.children = [i, b, mkNode('Empty')]; buildIndex(root, null); markDirty(); render();
+  });
+  await settle(pg);
+  const now = () => pg.evaluate(() => ({ open: focusedId && nodeById(focusedId).text, edit: activeContentId != null || document.activeElement.isContentEditable, bar: editBar.classList.contains('on') }));
+  const reading = t => ({ open: t, edit: false, bar: false });
+  const bullet = t => pg.locator('.node-row', { hasText: t }).first().locator('.bullet');
+  for (const t of ['Ideas', 'Empty']) {
+    await bullet(t).tap(); await waitFn(pg, () => focusedId != null);
+    if (t === 'Ideas') assert.match(await pg.evaluate(() => document.getElementById('flash-hint').textContent), /Tap Home at the top to go back/, 'the tip, shown once, names what a phone has');
+    await settle(pg);
+    assert.deepEqual(await now(), reading(t), `${t}: open, and not being edited`);
+    await pg.locator('.crumb', { hasText: 'Home' }).tap(); await waitFn(pg, () => focusedId == null);
+  }
+  assert.equal(await pg.evaluate(() => root.children[2].children.length), 0, 'looking into an empty point leaves nothing in it');
+  await bullet('Ideas').tap(); await waitFn(pg, () => focusedId != null); await settle(pg);
+  await pg.locator('.node-content .node-link, .node-content a, .node-content [data-target]').first().tap(); await settle(pg);
+  assert.deepEqual(await now(), reading('Budget'), 'a link opens its point the same way');
+  await pg.keyboard.press('Escape'); await settle(pg);
+  assert.notEqual((await now()).open, 'Budget', 'Escape still goes back, for a phone with a keyboard');
+  await pg.evaluate(() => { zoomOut(); zoomOut(); }); await settle(pg);
+  await bullet('Ideas').tap(); await waitFn(pg, () => focusedId != null); await settle(pg);
+  await pg.locator('.node-content', { hasText: 'Tram early' }).tap(); await settle(pg);
+  assert.equal((await now()).edit, true, 'tapping the text is what edits it');
+  // A journal day is opened to write in it, so there the caret is ready.
+  await pg.evaluate(() => { zoomOut(); document.activeElement?.blur(); }); await settle(pg);
+  await bullet('Budget').tap(); await waitFn(pg, () => focusedId != null);   // the last thing used was a finger
+  await pg.evaluate(() => openJournalEntry('2027-01-05')); await waitFn(pg, () => focusedId != null && nodeById(focusedId).text !== 'Budget');
+  await settle(pg); await pg.keyboard.type('Rain'); await settle(pg);
+  assert.ok(await pg.evaluate(() => { commitActiveEdit(); const d = nodeById(focusedId); return [d, ...d.children].some(n => n.text.includes('Rain')); }), 'what is typed next is kept in that day');
+  // Opened from a hardware keyboard, the caret lands in the list as it does on a desktop.
+  await pg.evaluate(() => { focusedId = null; render(); focusNode(root.children[0].id); }); await settle(pg);
+  await pg.keyboard.press('Control+Enter'); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => [nodeById(focusedId).text, nodeById(activeContentId)?.text]), ['Ideas', 'Tram early']);
+  assert.deepEqual(pageErrors, []);
+  await touchCtx.close();
+});
+
 // #1580: the cleanup above judged "empty" from a field list kept inside dropProvisionalChild (text,
 // children, props, the pill sidecars). The command browser builds a query base on the minted point
 // IN PLACE and stamps nothing, so this exact sequence deleted the base on zoom out, autosaved the

@@ -750,16 +750,16 @@ function glideTitle(from) {
   te.classList.add('zoom-glide');
   te.addEventListener('animationend', e => { if (e.target === te) te.classList.remove('zoom-glide'); });
 }
-function zoomInto(id) {
+function zoomInto(id, toWrite = false) {   // toWrite: a journal day, opened to add to it
   const from = firstCharRect(document.querySelector(`#outline .node-content[data-id="${CSS.escape(id)}"]`));
   focusedId = id; render();   // render() commits any active edit
-  // Land focus IN the zoomed view, or "Esc = zoom out" is dead: its handlers live on the point
-  // contents and the title (#816, UXP-210). The first child is where a keyboard user zooms to work.
+  // Land focus IN the zoomed view (#816, UXP-210): the first child is where a keyboard user zooms to work.
+  // Not by tap: that raises the keyboard over a page opened to be read. Esc works anyway.
   const vp = nodeById(id);
-  if (vp?.children?.length) focusNode(vp.children[0].id);
+  if (!toWrite && IS_TOUCH && document.body.classList.contains('pointer-nav')) document.activeElement?.blur();
+  else if (vp?.children?.length) focusNode(vp.children[0].id);
   else document.querySelector('.zoom-title')?.focus();
-  // #953: that focus is the app's choice, not the reader's, and it raises the strip for the child.
-  // The strip under a zoom is for a child you deliberately move to, so start with it down.
+  // #953: that focus is the app's choice, so the strip it raises for the child starts down.
   hideBlPanel();
   glideTitle(from);
 }
