@@ -6598,7 +6598,7 @@ call in place. A call site is not a use; each row now asserts computed, consumed
 
 ## UXP-333 -- the concept guide has no headings, in a 97-topic reference (#1552)
 
-**Status: open.** P3. Found while driving the guide panel for #1552; not closed by that change.
+**Status: shipped.** P3. Found while driving the guide panel for #1552; not closed by that change.
 
 ### The defect, driven
 
@@ -6618,6 +6618,11 @@ Both candidate fixes touch CSS as well as markup, and one is a cross-surface dec
 (UXP-154) used on other surfaces, so changing its element is not local to the guide. The options are
 (a) `role="heading" aria-level` on `.guide-entry-title` and `.guide-nav-group`, or (b) real `<h2>` /
 `<h3>` with the type ramp restated. (b) is the better AX outcome and the larger diff.
+
+**Shipped (2026-12-24):** option (a), so nothing looks different. The panel title is level 2, the
+topic groups and the open topic level 3, the shortcut sections level 4. All commands draws the same
+topic pages, so its title and its reading pane carry them too. Its command list stays without: it is a
+`listbox`, which may not hold headings. A browser check reads the headings by role.
 
 ---
 

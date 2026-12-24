@@ -47146,7 +47146,7 @@ function shortcutsAllBody(active) {
     if (!rows.length) continue;
     html += '<div class="guide-sc-sec' + (sec === active ? ' active' : '') +
       '" id="sc-sec-' + sec + '">' +
-      '<div class="guide-sc-head">' + escHtml(sec) + '</div>' +
+      '<div class="guide-sc-head" role="heading" aria-level="4">' + escHtml(sec) + '</div>' +
       '<div class="guide-sc">';
     for (const e of rows) {
       const keys = e.keys.map(k => `<kbd>${escHtml(k)}</kbd>`).join('<span class="sc-or">/</span>');
@@ -47241,7 +47241,7 @@ function openGuide(initialId) {
   ioCard.innerHTML =
     '<div class="guide-wrap">' +
       '<div class="guide-header" role="search">' +
-        '<span class="guide-title">Concept guide</span>' +
+        '<span class="guide-title" role="heading" aria-level="2">Concept guide</span>' +
         '<button type="button" class="guide-close close-btn" title="Close (Esc)" aria-label="Close guide"></button>' +
         '<input class="guide-search" type="search" placeholder="Search guide…" aria-label="Search guide" data-first>' +
       '</div>' +
@@ -47280,7 +47280,7 @@ function openGuide(initialId) {
     for (const c of CATS) {
       const items = entries.filter(e => e.cat === c.id && visIds.has(e.id));
       if (!items.length) continue;
-      html += '<div class="guide-nav-group">' + escHtml(c.label) + '</div>';
+      html += '<div class="guide-nav-group" role="heading" aria-level="3">' + escHtml(c.label) + '</div>';
       for (const e of items) {
         html += '<button type="button" class="guide-nav-btn' + (e.id === activeId ? ' active' : '') +
           '" data-id="' + e.id + '"' + (e.id === activeId ? ' aria-current="true"' : '') + '>' + escHtml(e.title || e.id) + '</button>';
@@ -47328,7 +47328,7 @@ function openGuide(initialId) {
     const title = sc ? 'Keyboard shortcuts' : (e.title || '');
     pane.innerHTML = '<div class="guide-entry">' +
       (sc ? '' : '<div class="guide-cat-badge">' + escHtml(catLabels[e.cat] || e.cat) + '</div>') +
-      '<div class="guide-entry-title">' + escHtml(title) + '</div>' +
+      '<div class="guide-entry-title" role="heading" aria-level="3">' + escHtml(title) + '</div>' +
       bodyHtml + exHtml + relHtml + '</div>';
     // When a search is active, mark the matched text in the shown entry (like document search),
     // so a hit shows WHERE it matched, not just which entry survived the filter.
@@ -47629,7 +47629,7 @@ function renderBuilderPaneInto(cmd, container) {
   };
   const ge = builderGuideEntry(cmd);
   if (!ge) {
-    container.innerHTML = previewHtml + `<div class="guide-entry"><div class="guide-entry-title">${escHtml(cmd.label)}</div><div class="guide-entry-body">${escHtml(cmd.desc || '')}</div>${cmd.ex ? `<div class="guide-entry-body"><code>${escHtml(cmd.ex)}</code></div>` : ''}</div>`;
+    container.innerHTML = previewHtml + `<div class="guide-entry"><div class="guide-entry-title" role="heading" aria-level="3">${escHtml(cmd.label)}</div><div class="guide-entry-body">${escHtml(cmd.desc || '')}</div>${cmd.ex ? `<div class="guide-entry-body"><code>${escHtml(cmd.ex)}</code></div>` : ''}</div>`;
     wirePreview();
     return;
   }
@@ -47649,7 +47649,7 @@ function renderBuilderPaneInto(cmd, container) {
   container.innerHTML = previewHtml +
     '<div class="guide-entry">' +
       '<div class="guide-cat-badge">' + escHtml(catLabels[ge.cat] || ge.cat || '') + '</div>' +
-      '<div class="guide-entry-title">' + escHtml(ge.title || cmd.label) + '</div>' +
+      '<div class="guide-entry-title" role="heading" aria-level="3">' + escHtml(ge.title || cmd.label) + '</div>' +
       '<div class="guide-entry-body">' + bodyHtml + '</div>' +
       exHtml + relHtml +
     '</div>';
@@ -48480,7 +48480,7 @@ function openBuilder(trigger) {
   ioCard.innerHTML =
     '<div class="builder-wrap">' +
       '<div class="builder-header" role="search">' +
-        '<span class="builder-title" id="builder-title">' + escHtml(title) + '</span>' +
+        '<span class="builder-title" id="builder-title" role="heading" aria-level="2">' + escHtml(title) + '</span>' +
         '<button type="button" class="guide-close close-btn" title="Close (Esc)" aria-label="Close commands"></button>' +
         '<span class="builder-search-wrap">' +
           '<input class="guide-search builder-search" type="search" placeholder="' + (IS_TOUCH ? 'Search commands…' : 'Search commands. Enter to insert') + '" aria-label="Search commands" data-first>' +

@@ -9759,6 +9759,23 @@ test('a pill frozen before its rule existed says so, and one click heals it', { 
   await pg.close();
 });
 
+test('UXP-333 the guide and All commands can be read by heading', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const names = async level => (await pg.locator('#io-card').getByRole('heading', { level }).allTextContents()).map(s => s.trim());
+  await pg.evaluate(() => openGuide(GUIDE.find(e => e.cat === 'writing').id)); await settle(pg);
+  const topic = await pg.evaluate(() => GUIDE.find(e => e.cat === 'writing').title);
+  assert.deepEqual(await names(2), ['Concept guide']);
+  const groups = await names(3);
+  assert.equal(groups.length, 11, 'ten topic groups and the open topic');
+  assert.ok(groups.includes('Writing & formatting'));
+  assert.equal(groups.at(-1), topic);
+  await pg.evaluate(() => openGuide(GUIDE.find(e => e.cat === 'shortcuts').id)); await settle(pg);
+  assert.deepEqual(await names(4), await pg.evaluate(() => [...SC_SECTIONS]), 'every shortcut section');
+  await pg.evaluate(() => { closeIo(); launchBuilder(); }); await settle(pg);
+  assert.equal((await names(2)).length, 1);
+  assert.equal((await names(3)).length, 1, 'the command shown in the reading pane');
+});
+
 // #1552 — the guide nav's ends, DRIVEN. A source pin cannot see this: Home/End/ArrowLeft were all
 // bound-looking absences rather than broken code, and the measurement that found them was a browser
 // one — with 97 topics in the nav, Home, End, PageUp and PageDown each moved focus NOWHERE, so the
