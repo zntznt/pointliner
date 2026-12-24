@@ -224,6 +224,10 @@ theme, and `accent-color:var(--acc)` keeps them on brand.
 - **Scales:** type sizes, spacing, opacity, accent tints and motion come from the steps in
   `guidance/visual-spec.md` §1. A test counts the declarations still off them, and that count only
   falls. No informational text below 11px effective (caps+tracking earns 10px for labels only).
+- **Motion shows where a thing came from.** Opening a point grows its line into the title in one
+  `--dur-move`, and the points under it fade in once the title is clear of them. No line on screen
+  (a link, a search hit) means no motion. A motion that starts away from its resting place is
+  skipped under reduced motion, not shortened: a shortened one still paints its first frame.
 - **Weights:** UI text weights come from the set 400/500/600/700; nothing renders text
   heavier than 700 (icon-font weight classes exempt). Display weights follow the §2 scale.
 

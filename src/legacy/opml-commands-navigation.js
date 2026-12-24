@@ -720,20 +720,48 @@ function dropProvisionalChild(vpId) {
   markDirty();
 }
 
+// Where the first visible character of a point's text sits on screen, or null.
+function firstCharRect(el) {
+  if (!el) return null;
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), r = document.createRange();
+  while (walk.nextNode()) {
+    const at = walk.currentNode.data.search(/\S/);
+    if (at < 0) continue;
+    r.setStart(walk.currentNode, at); r.setEnd(walk.currentNode, at + 1);
+    const b = r.getBoundingClientRect();
+    if (b.height) return b.bottom > 0 && b.top < innerHeight ? b : null;
+  }
+  return null;
+}
+// The offset and scale that lay a title (its box, its first character) over the line it came from.
+function glideFrom(from, to, box) {
+  if (!from || !to || !box || !(from.height > 0) || !(to.height > 0)) return null;
+  const s = Math.min(1, from.height / to.height);
+  return { s, x: from.left - box.left - s * (to.left - box.left), y: from.top - box.top - s * (to.top - box.top) };
+}
+// The opened point's line becomes the title. No line on screen (a link, a search hit), no motion.
+function glideTitle(from) {
+  const te = document.querySelector('.zoom-title:not(.zoom-title-base)');
+  if (!from || !te || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  fitZoomTitle(te);   // its final size, before measuring
+  const g = glideFrom(from, firstCharRect(te), te.getBoundingClientRect());
+  if (!g) return;
+  te.style.setProperty('--glide', `translate(${g.x}px,${g.y}px) scale(${g.s})`);
+  te.classList.add('zoom-glide');
+  te.addEventListener('animationend', e => { if (e.target === te) te.classList.remove('zoom-glide'); });
+}
 function zoomInto(id) {
+  const from = firstCharRect(document.querySelector(`#outline .node-content[data-id="${CSS.escape(id)}"]`));
   focusedId = id; render();   // render() commits any active edit
-  // Land keyboard focus IN the zoomed view, or "Esc = zoom out" is dead: the Esc handlers live on
-  // the point contents / title (#816, UXP-210). The first child point is the landing: its Esc
-  // handler already implements zoom-out, so one press honors the contract, and it's where
-  // a keyboard user zooms to work. A childless point falls back to the editable title.
+  // Land focus IN the zoomed view, or "Esc = zoom out" is dead: its handlers live on the point
+  // contents and the title (#816, UXP-210). The first child is where a keyboard user zooms to work.
   const vp = nodeById(id);
   if (vp?.children?.length) focusNode(vp.children[0].id);
   else document.querySelector('.zoom-title')?.focus();
-  // #953: that landing focus is the app's choice, not the reader's, and its focus handler raises
-  // the strip: zoom into a note whose FIRST CHILD happens to be linked from
-  // somewhere and a docked panel about that child slides over the note you just opened. The strip
-  // under a zoom is for a child you deliberately move to, so start every zoom with it down.
+  // #953: that focus is the app's choice, not the reader's, and it raises the strip for the child.
+  // The strip under a zoom is for a child you deliberately move to, so start with it down.
   hideBlPanel();
+  glideTitle(from);
 }
 function zoomTo(id)   { focusedId = id; render(); }
 
