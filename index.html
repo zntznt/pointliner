@@ -24983,6 +24983,7 @@ function showBulletPopup(nodeId, bulletEl, opts = {}) {
   }
   bpop.innerHTML = ''; bpop.dataset.id = nodeId;
   if (opts.keyboard || opts.pillScope) bpop.dataset.asked = nodeId;
+  else if (bpop.dataset.asked !== nodeId) bpop.dataset.asked = '';   // it was asked for on another point
   // Which point to send focus back to when the menu is closed by keyboard (Escape).
   // Only set when opened from the keyboard — mouse hover must not steal focus.
   bpopReturnFocus = opts.keyboard ? nodeId : null;
@@ -36980,10 +36981,8 @@ function clearAllDrag() {
 }
 
 // The bullet's "usual operations" (#1343): click zooms into the point (a paragraph folds instead), Enter/Space
-// opens the point menu, and a 200ms hover dwell opens it too (blocked only while THIS point is the one being
-// edited, so the menu never covers the text you are typing, #455). Shared with the outline row so the
-// CORKBOARD cards get the identical behavior. The
-// caller still wires drag (attachDragHandlers) and, on touch, attachBulletTouchGestures.
+// or a right-click opens the point menu, and a 200ms hover dwell does too (not while THIS point is being
+// edited, so the menu never covers the text you are typing). Corkboard cards share it. The caller still wires drag (attachDragHandlers) and, on touch, attachBulletTouchGestures.
 function attachBulletMenuGestures(bullet, node) {
   bullet.addEventListener('click', () => {
     clearTimeout(bpopShowTimer);   // #1873: a click inside the hover dwell must not open the menu after it zooms
@@ -37006,7 +37005,8 @@ function attachBulletMenuGestures(bullet, node) {
     }, 200);
   });
   bullet.addEventListener('mouseleave', () => { clearTimeout(bpopShowTimer); scheduleBpopHide(); });
-  bullet.addEventListener('contextmenu', () => { bpop.dataset.asked = node.id; });
+  // Asked for, so not left to the dwell: a shortcut pressed first went to another point.
+  bullet.addEventListener('contextmenu', e => { e.preventDefault(); showBulletPopup(node.id, bullet); bpop.dataset.asked = node.id; });
 }
 function attachDragHandlers(bullet, row, node) {
   // HTML5 drag-and-drop never fires on touch; skip it there (long-press menu covers
@@ -48965,6 +48965,7 @@ function builderReturnTypedText() {
 document.addEventListener('keydown', e => {
   const ctrl = e.ctrlKey || e.metaKey;
   if (e.key==='Escape' && fileMenu.classList.contains('on')) { e.preventDefault(); restoreChromeReturn(); closeFileMenu(); return; }
+  if (e.key==='Escape' && menuPointId()) { e.preventDefault(); hideBpop(); return; }   // a right-clicked menu: focus is still on the bullet
   // #1465 C2: F6 is the door into the docked panels (footnotes / linked from / variables) and,
   // one step past the last of them, the way back out — see ux-discipline §3. Not claimed when no
   // docked panel is open (the browser's own F6 still works) and never while a modal holds focus,

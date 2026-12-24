@@ -7751,6 +7751,34 @@ test('a point menu under a resting mouse changes no shortcut, and one you are in
   assert.equal(await pg.evaluate(() => root.inboxes?.[0] === root.children[0].id), true, 'and the inbox set from it is that point');
   await pg.close();
 });
+test('a right-click opens the point menu at once, so no shortcut can beat it, and Escape closes only that', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const rc = n => pg.locator('.bullet').nth(n).click({ button: 'right' });
+  const menu = () => pg.evaluate(() => bpop.classList.contains('on') && nodeById(bpop.dataset.id).text);
+  for (const [key, want] of [['Control+d', /^One,One,Two!\[Kid\],Three/], ['Control+Shift+Backspace', /^Two!\[Kid\],Three,Four/], ['Control+Shift+x', /^- \[ \] One,Two!/], ['Control+Alt+Digit1', null]]) {
+    await behindWindow(pg, null, { focus: null }); await pg.mouse.move(2, 2);   // the cursor is on Two
+    // The click and the key inside one task: no timer, so no hover dwell, can run between them.
+    await pg.locator('.bullet').first().hover();
+    const prevented = await pg.evaluate(() => { clearTimeout(bpopShowTimer); hideBpop(); return !document.querySelector('.bullet').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })); });
+    assert.equal(await menu(), 'One', 'the menu is up already'); assert.ok(prevented, 'and the browser\'s own does not cover it');
+    await pg.keyboard.press(key); await settle(pg);
+    if (want) assert.match(await outlineNow(pg), want, key);
+    else assert.equal(await pg.evaluate(() => root.inboxes?.[0] === root.children[0].id), true, key);
+  }
+  await behindWindow(pg, null, { focus: null }); await pg.mouse.move(2, 2);
+  await pg.evaluate(() => { zoomTo(root.children[1].id); }); await settle(pg);
+  await rc(0); assert.ok(await menu(), 'precondition: a menu, zoomed in');
+  await pg.keyboard.press('Escape'); await settle(pg);
+  assert.deepEqual([await menu(), await pg.evaluate(() => focusedId === root.children[1].id)], [false, true], 'Escape closes the menu and stays in the point');
+  // Asked for on One, then the mouse only passes over Two and back: resting there asks for nothing.
+  await behindWindow(pg, null, { focus: null }); await pg.mouse.move(2, 2);
+  await rc(0);
+  for (const [n, t] of [[1, 'Two!'], [0, 'One']]) { await pg.locator('.bullet').nth(n).hover(); await waitFn(pg, x => bpop.classList.contains('on') && nodeById(bpop.dataset.id).text === x, t); }
+  await pg.keyboard.press('Control+d'); await settle(pg);
+  assert.match(await outlineNow(pg), /^One,Two!\[Kid\],Two!\[Kid\]/, 'the cursor\'s point again');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
 // Focus can still end up behind a window (a caret set there, a click on its plain text). The next key brings it back.
 test('a key pressed behind a window goes to the window, and never into the point there', { skip: skip() }, async () => {
   const pg = await fresh();

@@ -4216,6 +4216,7 @@ function builderReturnTypedText() {
 document.addEventListener('keydown', e => {
   const ctrl = e.ctrlKey || e.metaKey;
   if (e.key==='Escape' && fileMenu.classList.contains('on')) { e.preventDefault(); restoreChromeReturn(); closeFileMenu(); return; }
+  if (e.key==='Escape' && menuPointId()) { e.preventDefault(); hideBpop(); return; }   // a right-clicked menu: focus is still on the bullet
   // #1465 C2: F6 is the door into the docked panels (footnotes / linked from / variables) and,
   // one step past the last of them, the way back out — see ux-discipline §3. Not claimed when no
   // docked panel is open (the browser's own F6 still works) and never while a modal holds focus,

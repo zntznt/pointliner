@@ -2270,6 +2270,7 @@ function showBulletPopup(nodeId, bulletEl, opts = {}) {
   }
   bpop.innerHTML = ''; bpop.dataset.id = nodeId;
   if (opts.keyboard || opts.pillScope) bpop.dataset.asked = nodeId;
+  else if (bpop.dataset.asked !== nodeId) bpop.dataset.asked = '';   // it was asked for on another point
   // Which point to send focus back to when the menu is closed by keyboard (Escape).
   // Only set when opened from the keyboard — mouse hover must not steal focus.
   bpopReturnFocus = opts.keyboard ? nodeId : null;
