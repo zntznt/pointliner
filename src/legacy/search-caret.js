@@ -1044,16 +1044,25 @@ function restoreChromeReturn() {
 function caretRestoreOffset(offset, max) { return Math.min(offset ?? max, max); }
 const LINE_MARKER = /^[ \t]*(?:[-*+] (?:\[.\] )?|\d+[.)] |#{1,6} |> )/gm;   // `- [ ] `, `1. `, `# `, `> `: reading view does not spell them
 // Where a click on shown words falls in the raw text: `run` is the text clicked, starting at `from` in all that is
-// `shown`, `at` the place in it. What is not shown is blanked first, and unless both then spell `run` equally often, null.
+// `shown`, `at` the place in it. What is not shown is blanked first. Of several places that spell `run`, the one with
+// the same words around it; null when none does, or two do equally well.
 function clickedOffset(raw, shown, from, run, at) {
   if (!run.trim()) return null;
   const blank = c => m => c.repeat(m.length);
-  const said = raw.replace(LINE_MARKER, blank('\x01')).replace(/\{[^{}]*\}|\[\[(?:#|[a-z]+:)[^\]|\n]*/g, blank('\x01')).replace(/\]\((?:[^()\n]|\([^()\n]*\))*\)/g, blank('\0'));
-  if (said.split(run).length !== shown.split(run).length) return null;
-  let i = -1;
-  for (let nth = shown.slice(0, from).split(run).length; nth > 0; nth--) i = said.indexOf(run, i + 1);
+  const said = raw.replace(LINE_MARKER, blank('\x01')).replace(/\{[^{}]*\}|\[\[(?:#|[a-z]+:)[^\]\n]*|\[\^[^\]\n]+/g, blank('\x01'))
+    .replace(/\]\([^)\s]+(?:\s+"[^"]*")?\)/g, blank('\0'));   // a link as mdInline reads one
+  const words = t => t.replace(/[\s*_~=`\\[\]\0\x01]/g, ''), near = 400;
+  const same = (a, b) => { let n = 0; while (n < a.length && a[n] === b[n]) n++; return n; };
+  const back = t => [...words(t.slice(-near))].reverse(), on = t => words(t.slice(0, near));
+  const before = back(shown.slice(0, from)), after = on(shown.slice(from + run.length));
+  let best = -1, most = -1, tied = false;
+  for (let i = said.indexOf(run); i >= 0; i = said.indexOf(run, i + 1)) {
+    const n = same(before, back(said.slice(0, i))) + same(after, on(said.slice(i + run.length)));
+    if (n > most) { best = i; most = n; tied = false; } else if (n === most) tied = true;
+  }
+  if (best < 0 || tied) return null;
   // Past the last word of a line is past its closing marks too.
-  return i + at + (at === run.length ? /^[*_~=`\0]*(?=\n|$)/.exec(said.slice(i + at))?.[0].length ?? 0 : 0);
+  return best + at + (at === run.length ? /^[*_~=`\0]*(?=\n|$)/.exec(said.slice(best + at))?.[0].length ?? 0 : 0);
 }
 // Out of a line's own marker: a letter typed inside it breaks the to-do.
 function pastLineMarker(raw, at) {
@@ -1072,8 +1081,13 @@ function openAtPress(el, e, open) {
     const letter = i => { if (i < 0 || i >= run.length) return null; b.setStart(words, i); b.setEnd(words, i + 1); return b.getBoundingClientRect(); };
     const on = [place, place - 1].find(i => { const at = letter(i); return at && e.clientX >= at.left && e.clientX <= at.right; }) ?? -1;
     const beyond = place === run.length && e.clientX > (letter(place - 1)?.right ?? 0) + 8;
-    b.setStart(el, 0); b.setEnd(words, 0);
-    p = { el, shown: el.textContent, from: b.toString().length, run, place, on, beyond };
+    // All that is shown but a pill's result, which the raw text does not spell. It does spell a hashtag.
+    let shown = '', from = 0;
+    for (let w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), n; (n = w.nextNode());) {
+      if (n === words) from = shown.length;
+      if (!n.parentElement.closest('[contenteditable="false"]:not(.hashtag)')) shown += n.data;
+    }
+    p = { el, shown, from, run, place, on, beyond };
   }
   open(); el.focus();
   const raw = editableText(el), now = el.getBoundingClientRect(), s = window.getSelection();
@@ -1087,20 +1101,26 @@ function openAtPress(el, e, open) {
   if (past > o) setCaretByOffset(el, past);
 }
 // The second press of a double-click falls on whatever the raw text slid under the pointer: select the word that was
-// pressed. False leaves it to the browser, as when it would take that word itself (a drag then goes on by words).
+// pressed, and while the button is held go on by whole words. False leaves the press to the browser.
 function selectPressedWord(el, e) {
   const p = pressed; pressed = null;
   if (e.detail !== 2 || e.button || e.shiftKey || p?.el !== el || p.on < 0 || p.raw !== editableText(el) || !Intl.Segmenter) return false;
-  const word = (text, i) => new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text).containing(i);
+  const cut = new Intl.Segmenter(undefined, { granularity: 'word' }), word = (text, i) => cut.segment(text).containing(i);
   const w = word(p.run, p.on), from = clickedOffset(p.raw, p.shown, p.from, p.run, w.index);
   if (from == null) return false;
-  const r = caretFromPoint(e.clientX, e.clientY), s = window.getSelection();
-  if (r && el.contains(r.startContainer)) {
+  const to = from + w.segment.length, s = window.getSelection();
+  selectLogicalRange(el, from, to);
+  const drag = m => {
+    if (!(m.buttons & 1) || !el.isConnected || editableText(el) !== p.raw) { document.removeEventListener('mousemove', drag); return; }
+    if (Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 4) return;   // a hand is never quite still
+    const r = caretFromPoint(m.clientX, m.clientY);
+    if (!r || !el.contains(r.startContainer)) return;
     s.removeAllRanges(); s.addRange(r);
-    const theirs = word(p.raw, getCaretOffset(el));
-    if (theirs?.index === from && theirs.segment === w.segment) return false;
-  }
-  selectLogicalRange(el, from, from + w.segment.length);
+    const o = getCaretOffset(el), over = word(p.raw, o), left = o < from;
+    const a = domPointForLogical(el, left ? to : from), b = domPointForLogical(el, left ? over.index : Math.max(to, over ? over.index + (o > over.index ? over.segment.length : 0) : o));
+    s.setBaseAndExtent(a.node, a.off, b.node, b.off);
+  };
+  document.addEventListener('mousemove', drag);
   return true;
 }
 

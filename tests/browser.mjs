@@ -1261,7 +1261,7 @@ test('a double-click selects the word pressed, exactly, whatever the line hides 
     ['Pay the **big fare** now', 'Pay the ', 'big', 10], ['Pay the **big fare** now', 'Pay the big fare ', 'now', 21], ['Say _soft_ words', 'Say ', 'soft', 5],
     ['# A **bold** title', 'A bold ', 'title', 13], ['> [x](https://example.com/abc) then end.', 'x then ', 'end', 36], ['1. one **two** three', 'one ', 'two', 9],
     ['Is it (really) done, **now**?', 'Is it (', 'really', 7], ['Is it (really) done, **now**?', 'Is it (really) ', 'done', 15], ['Is it **so**, yes', 'Is it so', ',', 12],
-    ['Bring {2d6} spare towels', null, 'towels', 18],
+    ['Bring {2d6} spare towels', null, 'towels', 18], ['ha ha ha **ha ha**', 'ha ha ha ', 'ha', 11], ['**x** 2.50 now', 'x ', '2.50', 6], ['**x** don\u2019t', 'x ', 'don\u2019t', 6],
     ['See [[LINK]] and the keys', null, 'keys', null],
   ];
   const bad = [];
@@ -1285,7 +1285,7 @@ test('a double-click selects the word pressed, exactly, whatever the line hides 
     if (got[0] !== word || got[1] !== start || got[2] !== start + word.length) bad.push(`${text}: ${edge} of ${word} -> ${JSON.stringify(got.slice(0, 3))}`);
   }
   assert.deepEqual(bad, []);
-  // A third click still takes the line, a key typed over the word replaces it, and a word that was right already can be dragged from.
+  // A third click still takes the line, and a key typed over the word replaces it.
   const show = t => pg.evaluate(async t => { document.activeElement?.blur(); getSelection().removeAllRanges(); root.children = [mkNode(t)]; buildIndex(root, null); markDirty(); render(); await new Promise(f => requestAnimationFrame(f));
     const x = document.createTreeWalker(document.querySelector('.node-content'), NodeFilter.SHOW_TEXT), at = w => { x.currentNode = x.root; let n; while ((n = x.nextNode())) { const i = n.data.indexOf(w); if (i >= 0) { const g = document.createRange(); g.setStart(n, i + 1); g.setEnd(n, i + 2); const b = g.getBoundingClientRect(); return [b.left + 1, b.top + b.height / 2]; } } };
     return [at('keys'), at('go')]; }, t);
@@ -1296,9 +1296,16 @@ test('a double-click selects the word pressed, exactly, whatever the line hides 
   await pg.mouse.move(2, 2); [keys] = await show(TEXT);
   await pg.mouse.dblclick(...keys); await pg.keyboard.type('maps'); await settle(pg);
   assert.equal(await pg.evaluate(() => { commitActiveEdit(); return root.children[0].text; }), TEXT.replace('keys', 'maps'));
-  await pg.mouse.move(2, 2); const [a, b] = await show('Ask about keys and go');
-  await pg.mouse.move(...a); await pg.mouse.down(); await pg.mouse.up(); await pg.mouse.down({ clickCount: 2 }); await pg.mouse.move(...b, { steps: 4 }); await pg.mouse.up({ clickCount: 2 }); await settle(pg);
-  assert.equal(await pg.evaluate(() => getSelection().toString()), 'keys and go');
+  // Held and dragged it goes on by whole words, both ways, from a word's very edge, and past a link.
+  const place = (w, k) => pg.evaluate(([w, k]) => { const x = document.createTreeWalker(document.querySelector('.node-content'), NodeFilter.SHOW_TEXT); let n;
+    while ((n = x.nextNode())) { const i = n.data.indexOf(w); if (i >= 0) { const g = document.createRange(); g.setStart(n, i + k); g.setEnd(n, i + k + 1); const b = g.getBoundingClientRect(); return [b.left + b.width * 0.8, b.top + b.height / 2]; } } }, [w, k]);
+  for (const [text, press, k, to, want] of [['Pay the big fare to the driver now', 'big', 2, 'driver', 'big fare to the driver'], ['Pay the big fare to the driver now', 'fare', 0, 'the', 'the big fare'], ['Pay a fare now', 'a fare', 0, 'fare', 'a fare'],
+    ['Ask [Ana](https://e.com/a) for keys and go', 'keys', 3, 'go', 'keys and go'], ['Ask [Ana](https://e.com/a) for keys and go', 'go', 1, 'keys', 'keys and go']]) {
+    await pg.mouse.move(2, 2); await show(text); await settle(pg);
+    await pg.mouse.move(...await place(press, k)); await pg.mouse.down(); await pg.mouse.up(); await pg.mouse.down({ clickCount: 2 });
+    await pg.mouse.move(...await place(to, 1), { steps: 4 }); await pg.mouse.up({ clickCount: 2 }); await pg.mouse.move(2, 200); await settle(pg);
+    assert.equal(await pg.evaluate(() => getSelection().toString()), want, `${text}: ${press} to ${to}, and letting go ends it`);
+  }
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });

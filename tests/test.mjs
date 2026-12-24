@@ -15909,10 +15909,16 @@ test('a click on shown words means a place in the raw text, never in a hidden ad
   assert.equal(at('- **a**-', 'a', '-', 1), '- **a**-|');
   assert.equal(at('- [x] **x** marks', '', 'x', 0, ' marks'), '- [x] **|x** marks');
   assert.equal(at('See [Ana](https://e.com "Dr. A").', 'See Ana', '.', 1), 'See [Ana](https://e.com "Dr. A").|');
-  assert.equal(at('Pay {1.50|2.75}.', 'Pay 2.75', '.', 1), null, 'shown twice, spelled once: not for this to guess');
-  assert.equal(at('**a** [[dice:x1a]] a', 'a 9', ' a', 2), '**a** [[dice:x1a]] a|', 'nor a pill\'s own key');
+  // `shown` leaves out what a pill shows, so its recipe is no rival either.
+  assert.equal(at('Pay {1.50|2.75}.', 'Pay ', '.', 1), 'Pay {1.50|2.75}.|');
+  // Of several copies, the one with the same words around it: overlapping, inside a link, and none when two fit alike.
+  assert.equal(at('ha ha ha **ha ha**', 'ha ha ha ', 'ha ha', 0), 'ha ha ha **|ha ha**');
+  assert.equal(at('1000 **00**', '1000 ', '00', 0), '1000 **|00**');
+  assert.equal(at('big **big** [big](https://big.com/big) big', 'big big big', ' big', 1), 'big **big** [big](https://big.com/big) |big');
+  assert.equal(clickedOffset('**a** {b} **a**', 'a', 0, 'a', 0), null);
+  assert.equal(at('**a** [[dice:x1a]] a', 'a ', ' a', 2), '**a** [[dice:x1a]] a|', 'nor a pill\'s own key');
   assert.equal(at('**Read** [[Budget]] again', 'Read', ' [[Budget]] again', 4), '**Read** [[B|udget]] again', 'brackets that are only text are read as text');
-  assert.equal(at('Cost {2d6}', '', 'Cost ', 5, '9'), 'Cost |{2d6}', 'before a pill is not after it');
+  assert.equal(at('Cost {2d6}', '', 'Cost ', 5), 'Cost |{2d6}', 'before a pill is not after it');
   assert.equal(clickedOffset('{2d6}', '9', 0, '9', 1), null, 'a result the text does not spell');
   assert.equal(clickedOffset('abc', 'abc', 0, '', 0), null);
   for (const [raw, from, want] of [['- [ ] ', 2, 6], ['- [ ] ', 5, 6], ['- [x] ab', 7, 7], ['## a', 0, 3], ['> a', 1, 2], ['12. a', 1, 4], ['plain', 0, 0], ['a - b', 1, 1], ['- [ ] a\n- [ ] ', 9, 14]])
