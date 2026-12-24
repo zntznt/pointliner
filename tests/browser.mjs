@@ -1222,10 +1222,10 @@ test('a click or a tap puts the caret on the letter pressed, in every kind of li
     }
     assert.deepEqual(bad, [], phone ? 'phone' : 'desktop');
     // The blank after a line is its end, closing marks and all; an empty to-do is typed after its box.
-    for (const [t, want] of [['- [ ] Pay **big**', '- [ ] Pay **big**|'], ['- [ ] one **two**\n- [ ] three', '- [ ] one **two**|\n- [ ] three'], ['- [ ] Roll {2d6}', '- [ ] Roll {2d6}|'], ['- [ ] ', '- [ ] |']])
+    for (const [t, want] of [['- [ ] Pay **big**', '- [ ] Pay **big**|'], ['- [ ] one **two**\n- [ ] three', '- [ ] one **two**|\n- [ ] three'], ['- [ ] Roll {2d6}', '- [ ] Roll {2d6}|'], ['1. See **this**.', '1. See **this**.|'], ['1. Buy {2d6}.', '1. Buy {2d6}.|'], ['Pay {1.50|2.75}.', 'Pay {1.50|2.75}.|'], ['See [Ana](https://e.com "Dr. A").', 'See [Ana](https://e.com "Dr. A").|'], ['- [ ] ', '- [ ] |']])
       for (const from of t === '- [ ] ' ? ['left', 'right'] : ['right']) {
         await show(t); const b = await pg.locator('.node-content').first().boundingBox();
-        await press(from === 'left' ? b.x + 44 : b.x + b.width - 6, b.y + 12);
+        await press(from === 'left' ? b.x + (phone ? 44 : 30) : b.x + b.width - 6, b.y + 12);   // left: just beside the box, where the raw marker will be
         assert.equal(await caret(), want, `${phone ? 'phone' : 'desktop'} ${from} of ${t}`);
       }
     await show('One'); await press(180, 600);

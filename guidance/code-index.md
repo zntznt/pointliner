@@ -1232,8 +1232,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `armChromeReturn`
 - `restoreChromeReturn`
 - `caretRestoreOffset` — Where a returning caret lands: the saved offset clamped to the text, or its end when none was saved.
-- `clickedOffset` — Where a click on shown words falls in the raw text: `run` is the text clicked, `at` the place in it, `before` what
-- `pastLineMarker` — Out of a line's own marker (`- [ ] `, `# `, `> `), which reading view does not show: a letter typed inside it breaks the to-do.
+- `LINE_MARKER`
+- `clickedOffset` — Where a click on shown words falls in the raw text: `run` is the text clicked, starting at `from` in all that is
+- `pastLineMarker` — Out of a line's own marker: a letter typed inside it breaks the to-do.
 - `rerollInEdit` — Re-roll a pill while its point is in EDIT mode (#450): capture the caret, run the reroll,
 - `PILL_CLASS_TYPE` — #1116: which artifact type a rendered pill element is, so a DOM element can name the token it
 - `pillTokenFor`

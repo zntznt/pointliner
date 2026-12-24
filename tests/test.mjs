@@ -15897,15 +15897,22 @@ test('#1515 a toolbar strip hands the caret back to the interrupted edit, not to
 });
 test('a click on shown words means a place in the raw text, never in a hidden address or marker', () => {
   const { clickedOffset, pastLineMarker } = c;
-  const at = (raw, before, run, n) => { const o = clickedOffset(raw, before, run, n); return o == null ? null : raw.slice(0, o) + '|' + raw.slice(o); };
+  const at = (raw, before, run, n, after = '') => { const o = clickedOffset(raw, before + run + after, before.length, run, n); return o == null ? null : raw.slice(0, o) + '|' + raw.slice(o); };
   assert.equal(at('- [ ] Pay the big fare', '', 'Pay the big fare', 9), '- [ ] Pay the b|ig fare');
-  assert.equal(at('a big **big** big', 'a big ', 'big', 1), 'a big **b|ig** big', 'the second of three');
+  assert.equal(at('a big **big** big', 'a big ', 'big', 1, ' big'), 'a big **b|ig** big', 'the second of three');
   assert.equal(at('[Ana](https://e.com/big) big', 'Ana', ' big', 2), '[Ana](https://e.com/big) b|ig', 'not the one in the address');
   assert.equal(at('Pay **big**', 'Pay ', 'big', 3), 'Pay **big**|', 'the end of a line is past its closing marks');
-  assert.equal(at('**big** fare', '', 'big', 3), '**big|** fare', 'the end of a word is not');
+  assert.equal(at('**big** fare', '', 'big', 3, ' fare'), '**big|** fare', 'the end of a word is not');
   assert.equal(at('see [Ana](https://e.com)', 'see ', 'Ana', 3), 'see [Ana](https://e.com)|');
-  assert.equal(clickedOffset('{2d6}', '', '9', 1), null, 'a result the text does not spell');
-  assert.equal(clickedOffset('abc', '', '', 0), null);
+  // Text that is not shown never answers for text that is: numbers, boxes, recipes, link titles.
+  assert.equal(at('1. See **this**.', 'See this', '.', 1), '1. See **this**.|');
+  assert.equal(at('- **a**-', 'a', '-', 1), '- **a**-|');
+  assert.equal(at('- [x] **x** marks', '', 'x', 0, ' marks'), '- [x] **|x** marks');
+  assert.equal(at('See [Ana](https://e.com "Dr. A").', 'See Ana', '.', 1), 'See [Ana](https://e.com "Dr. A").|');
+  assert.equal(at('Pay {1.50|2.75}.', 'Pay 2.75', '.', 1), null, 'shown twice, spelled once: not for this to guess');
+  assert.equal(at('Cost {2d6}', '', 'Cost ', 5, '9'), 'Cost |{2d6}', 'before a pill is not after it');
+  assert.equal(clickedOffset('{2d6}', '9', 0, '9', 1), null, 'a result the text does not spell');
+  assert.equal(clickedOffset('abc', 'abc', 0, '', 0), null);
   for (const [raw, from, want] of [['- [ ] ', 2, 6], ['- [ ] ', 5, 6], ['- [x] ab', 7, 7], ['## a', 0, 3], ['> a', 1, 2], ['12. a', 1, 4], ['plain', 0, 0], ['a - b', 1, 1], ['- [ ] a\n- [ ] ', 9, 14]])
     assert.equal(pastLineMarker(raw, from), want, JSON.stringify([raw, from]));
 });
