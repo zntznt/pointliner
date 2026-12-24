@@ -1296,16 +1296,21 @@ test('a double-click selects the word pressed, exactly, whatever the line hides 
   await pg.mouse.move(2, 2); [keys] = await show(TEXT);
   await pg.mouse.dblclick(...keys); await pg.keyboard.type('maps'); await settle(pg);
   assert.equal(await pg.evaluate(() => { commitActiveEdit(); return root.children[0].text; }), TEXT.replace('keys', 'maps'));
-  // Held and dragged it goes on by whole words, both ways, from a word's very edge, and past a link.
-  const place = (w, k) => pg.evaluate(([w, k]) => { const x = document.createTreeWalker(document.querySelector('.node-content'), NodeFilter.SHOW_TEXT); let n;
-    while ((n = x.nextNode())) { const i = n.data.indexOf(w); if (i >= 0) { const g = document.createRange(); g.setStart(n, i + k); g.setEnd(n, i + k + 1); const b = g.getBoundingClientRect(); return [b.left + b.width * 0.8, b.top + b.height / 2]; } } }, [w, k]);
-  for (const [text, press, k, to, want] of [['Pay the big fare to the driver now', 'big', 2, 'driver', 'big fare to the driver'], ['Pay the big fare to the driver now', 'fare', 0, 'the', 'the big fare'], ['Pay a fare now', 'a fare', 0, 'fare', 'a fare'],
-    ['Ask [Ana](https://e.com/a) for keys and go', 'keys', 3, 'go', 'keys and go'], ['Ask [Ana](https://e.com/a) for keys and go', 'go', 1, 'keys', 'keys and go']]) {
-    await pg.mouse.move(2, 2); await show(text); await settle(pg);
-    await pg.mouse.move(...await place(press, k)); await pg.mouse.down(); await pg.mouse.up(); await pg.mouse.down({ clickCount: 2 });
-    await pg.mouse.move(...await place(to, 1), { steps: 4 }); await pg.mouse.up({ clickCount: 2 }); await pg.mouse.move(2, 200); await settle(pg);
-    assert.equal(await pg.evaluate(() => getSelection().toString()), want, `${text}: ${press} to ${to}, and letting go ends it`);
+  // Held, the drag is the browser's own: by whole words, both ways, into the next row, and over when Escape leaves the point.
+  const place = (w, row = 0) => pg.evaluate(([w, row]) => { const x = document.createTreeWalker(document.querySelectorAll('.node-content')[row], NodeFilter.SHOW_TEXT); let n;
+    while ((n = x.nextNode())) { const i = n.data.lastIndexOf(w); if (i >= 0) { const g = document.createRange(); g.setStart(n, i + 1); g.setEnd(n, i + 2); const b = g.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; } } }, [w, row]);
+  const held = async (text, w) => { await pg.mouse.move(2, 2); await show(text); await pg.evaluate(() => { root.children.push(mkNode('Second row')); buildIndex(root, null); render(); }); await settle(pg);
+    await pg.mouse.move(...await place(w)); await pg.mouse.down(); await pg.mouse.up(); await pg.mouse.down({ clickCount: 2 }); await settle(pg); };
+  const selected = () => pg.evaluate(() => getSelection().toString());
+  for (const [w, to, row, want] of [['big', 'driver', 0, 'big fare to the driver'], ['big', 'row', 1, 'big fare to the driver now']]) {
+    await held('Pay the big fare to the driver now', w); await pg.mouse.move(...await place(to, row), { steps: 4 }); await settle(pg);
+    assert.equal(await selected(), want, `${w} to ${to}`); await pg.mouse.up({ clickCount: 2 });
   }
+  await held('Pay the big fare', 'fare'); await pg.mouse.move(...await place('big'), { steps: 4 }); await settle(pg);
+  assert.equal(await selected(), 'big fare', 'and backwards'); await pg.mouse.up({ clickCount: 2 });
+  await held(TEXT, 'keys'); assert.equal(await selected(), 'keys', 'the right word while still held');
+  await pg.keyboard.press('Escape'); await pg.mouse.move(400, 300, { steps: 4 }); await settle(pg);
+  assert.equal(await pg.evaluate(() => !!document.querySelector('[data-editing]')), false, 'a point left while held stays closed'); await pg.mouse.up({ clickCount: 2 });
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });

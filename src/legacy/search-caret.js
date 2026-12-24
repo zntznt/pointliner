@@ -1051,7 +1051,7 @@ function clickedOffset(raw, shown, from, run, at) {
   const blank = c => m => c.repeat(m.length);
   const said = raw.replace(LINE_MARKER, blank('\x01')).replace(/\{[^{}]*\}|\[\[(?:#|[a-z]+:)[^\]\n]*|\[\^[^\]\n]+/g, blank('\x01'))
     .replace(/\]\([^)\s]+(?:\s+"[^"]*")?\)/g, blank('\0'));   // a link as mdInline reads one
-  const words = t => t.replace(/[\s*_~=`\\[\]\0\x01]/g, ''), near = 400;
+  const words = t => t.replace(/[\s*_~=^`\\[\]\0\x01]/g, ''), near = 400;
   const same = (a, b) => { let n = 0; while (n < a.length && a[n] === b[n]) n++; return n; };
   const back = t => [...words(t.slice(-near))].reverse(), on = t => words(t.slice(0, near));
   const before = back(shown.slice(0, from)), after = on(shown.slice(from + run.length));
@@ -1062,7 +1062,7 @@ function clickedOffset(raw, shown, from, run, at) {
   }
   if (best < 0 || tied) return null;
   // Past the last word of a line is past its closing marks too.
-  return best + at + (at === run.length ? /^[*_~=`\0]*(?=\n|$)/.exec(said.slice(best + at))?.[0].length ?? 0 : 0);
+  return best + at + (at === run.length ? /^[*_~=^`\0]*(?=\n|$)/.exec(said.slice(best + at))?.[0].length ?? 0 : 0);
 }
 // Out of a line's own marker: a letter typed inside it breaks the to-do.
 function pastLineMarker(raw, at) {
@@ -1100,28 +1100,22 @@ function openAtPress(el, e, open) {
   const o = getCaretOffset(el), past = pastLineMarker(raw, o);
   if (past > o) setCaretByOffset(el, past);
 }
-// The second press of a double-click falls on whatever the raw text slid under the pointer: select the word that was
-// pressed, and while the button is held go on by whole words. False leaves the press to the browser.
+// The second press of a double-click falls on whatever the raw text slid under the pointer. The browser selects that,
+// and drags and scrolls from it; when it is not the word that was pressed, that word takes its place a moment later.
+let rightWord = null;
+function takeRightWord() { const take = rightWord; rightWord = null; take?.(); }
+document.addEventListener('keydown', takeRightWord, true);   // a key typed at once must not replace the wrong word
 function selectPressedWord(el, e) {
-  const p = pressed; pressed = null;
-  if (e.detail !== 2 || e.button || e.shiftKey || p?.el !== el || p.on < 0 || p.raw !== editableText(el) || !Intl.Segmenter) return false;
-  const cut = new Intl.Segmenter(undefined, { granularity: 'word' }), word = (text, i) => cut.segment(text).containing(i);
-  const w = word(p.run, p.on), from = clickedOffset(p.raw, p.shown, p.from, p.run, w.index);
-  if (from == null) return false;
-  const to = from + w.segment.length, s = window.getSelection();
-  selectLogicalRange(el, from, to);
-  const drag = m => {
-    if (!(m.buttons & 1) || !el.isConnected || editableText(el) !== p.raw) { document.removeEventListener('mousemove', drag); return; }
-    if (Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 4) return;   // a hand is never quite still
-    const r = caretFromPoint(m.clientX, m.clientY);
-    if (!r || !el.contains(r.startContainer)) return;
-    s.removeAllRanges(); s.addRange(r);
-    const o = getCaretOffset(el), over = word(p.raw, o), left = o < from;
-    const a = domPointForLogical(el, left ? to : from), b = domPointForLogical(el, left ? over.index : Math.max(to, over ? over.index + (o > over.index ? over.segment.length : 0) : o));
-    s.setBaseAndExtent(a.node, a.off, b.node, b.off);
+  const p = pressed; pressed = rightWord = null;   // a third press means the line
+  if (e.detail !== 2 || e.button || e.shiftKey || p?.el !== el || p.on < 0 || p.raw !== editableText(el) || !Intl.Segmenter) return;
+  const w = new Intl.Segmenter(undefined, { granularity: 'word' }).segment(p.run).containing(p.on);
+  const from = clickedOffset(p.raw, p.shown, p.from, p.run, w.index);
+  if (from == null) return;
+  rightWord = () => {
+    if (!el.dataset.editing || editableText(el) !== p.raw || (window.getSelection().toString() === w.segment && getCaretOffset(el) === from)) return;
+    selectLogicalRange(el, from, from + w.segment.length);
   };
-  document.addEventListener('mousemove', drag);
-  return true;
+  setTimeout(takeRightWord);
 }
 
 // Re-roll a pill while its point is in EDIT mode (#450): capture the caret, run the reroll,
@@ -1518,7 +1512,7 @@ function attachContentEvents(content, node) {
       rangeSelectTo(node.id);
       return;
     }
-    if (content.dataset.editing) { if (selectPressedWord(content, e)) e.preventDefault(); return; }
+    if (content.dataset.editing) { selectPressedWord(content, e); return; }
     // A click on ANY interactive pill / link / token is that element's to handle and must NEVER fall through
     // to entering edit. The
     // per-element branches above already return; this is the belt-and-braces backstop at the edit sink, so a

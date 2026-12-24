@@ -82,7 +82,7 @@ function render() {
     };
 
     te.addEventListener('mousedown', e => {
-      if (te.dataset.editing) { if (selectPressedWord(te, e)) e.preventDefault(); return; }
+      if (te.dataset.editing) { selectPressedWord(te, e); return; }
       // display mode: a node-link in the title navigates rather than entering edit
       // mode (mirrors the outline handler). Without this the title's
       // catch-all enterZoomEdit swallows the click. Same-doc zooms; cross-doc
