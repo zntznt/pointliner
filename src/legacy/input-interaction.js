@@ -1683,9 +1683,7 @@ document.addEventListener('mousedown', e => {
 // never fights the working paths: primary button only; nothing already handling the click (a point,
 // any pill/chip, the bullet, the toolbar/menus/dialogs, a scrim); not while an overlay is open, not
 // in search results (rows there are read-only), not inside a zoomed base. preventDefault keeps focus
-// off <body>; it runs at bubble phase so a point/pill mousedown (which stops here first, or is caught
-// by its own listener) is untouched. Added ALONGSIDE the caret-invariant mousedown+preventDefault
-// pattern — <body> is never made contenteditable.
+// off <body>, which is never made contenteditable. Bubble phase: a point's own mousedown has run by now.
 document.addEventListener('mousedown', e => {
   if (e.button !== 0) return;                                            // primary click only
   if (searchQuery) return;                                              // search rows are read-only; a click there is navigation, not edit
@@ -1704,7 +1702,8 @@ document.addEventListener('mousedown', e => {
   // the table markdown editor too, and covers the next panel that ships a bare editable div.
   // The `:not(false)` arm matters -- pills and links carry contenteditable="false" precisely so the
   // caret skips them, and they must keep falling through to the branches that handle them.
-  if (e.target.closest('.node-content, .prop-chip, .bullet, #bpop, #toolbar, .io-card, #io-card, [role="button"], [role="menu"], [role="menuitem"], [role="listbox"], [role="option"], [role="dialog"], [contenteditable]:not([contenteditable="false"]), button, input, textarea, select, a, .zoom-title')) return;
+  // The path, not the target: opening a point replaces the words that were clicked, and a detached one is in nothing.
+  if (e.composedPath().some(el => el.matches?.('.node-content, .prop-chip, .bullet, #bpop, #toolbar, .io-card, #io-card, [role="button"], [role="menu"], [role="menuitem"], [role="listbox"], [role="option"], [role="dialog"], [contenteditable]:not([contenteditable="false"]), button, input, textarea, select, a, .zoom-title'))) return;
   const rows = [...document.querySelectorAll('.node-content')].map(el => {
     const r = el.getBoundingClientRect();
     return { id: el.dataset.id, top: r.top, bottom: r.bottom };

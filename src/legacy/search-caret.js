@@ -1042,6 +1042,22 @@ function restoreChromeReturn() {
 }
 // Where a returning caret lands: the saved offset clamped to the text, or its end when none was saved.
 function caretRestoreOffset(offset, max) { return Math.min(offset ?? max, max); }
+// Where a click on shown words falls in the raw text: `run` is the text clicked, `at` the place in it, `before` what
+// is shown ahead of it. Link addresses are blanked, since they are not shown. Null when the raw text spells it otherwise.
+function clickedOffset(raw, before, run, at) {
+  if (!run) return null;
+  const said = raw.replace(/\]\([^)\s]*\)/g, m => '\0'.repeat(m.length));
+  let i = -1;
+  for (let nth = before.split(run).length; nth > 0; nth--) { i = said.indexOf(run, i + 1); if (i < 0) return null; }
+  // Past the last word of a line is past its closing marks too.
+  return i + at + (at === run.length ? /^[*_~=`\0]*(?=\n|$)/.exec(said.slice(i + at))?.[0].length ?? 0 : 0);
+}
+// Out of a line's own marker (`- [ ] `, `# `, `> `), which reading view does not show: a letter typed inside it breaks the to-do.
+function pastLineMarker(raw, at) {
+  const from = raw.lastIndexOf('\n', at - 1) + 1;
+  const mark = /^\s*(?:[-*+] (?:\[.\] )?|\d+[.)] |#{1,6} |> )/.exec(raw.slice(from));
+  return mark ? Math.max(at, from + mark[0].length) : at;
+}
 
 // Re-roll a pill while its point is in EDIT mode (#450): capture the caret, run the reroll,
 // refresh the var maps the pills read, repaint the edit HTML, and restore the caret. The five
@@ -1444,18 +1460,14 @@ function attachContentEvents(content, node) {
     // pill type whose branch does not catch an edge target still can't drop you into raw-text edit.
     if (e.target.closest?.('.dice-roll,.mk-roll,.gr-roll,.math-roll,.var-pill,.est-pill,.seq-pill,.query-pill,.act-pill,.node-link,.hashtag,.fn-ref,.web-img-blocked,.md-task-check,.todo-state,.note-ind,.md-spoiler,a')) return;
     e.preventDefault();
-    // #820: capture the click position RELATIVE to this content element BEFORE
-    // enterEdit swaps innerHTML. On a cold load a heading above can still be
-    // under-measured (it renders near base size until the first reflow grows it to
-    // full size); entering edit forces that reflow, which shifts THIS point down by
-    // ~one line. Resolving the raw screen coordinates against the shifted layout lands
-    // the caret a line too high (the first-click misplacement). Re-anchoring the click
-    // to the element's POST-swap rect absorbs the shift: the element's own internal
-    // layout (width, font, wrapping) is unchanged by the swap, so the same relative
-    // point maps to the intended caret. Warm clicks have no shift, so dx/dy match the
-    // raw coordinates and this is a no-op.
+    // The words clicked say where the caret goes (clickedOffset). Read them BEFORE enterEdit swaps innerHTML, the
+    // place in them too: a live range forgets it. The fallback is the click position RELATIVE to this element,
+    // because entering edit can reflow a cold heading above and shift this point down a line (#820).
     const rBefore = content.getBoundingClientRect();
     const dx = e.clientX - rBefore.left, dy = e.clientY - rBefore.top;
+    const hit = caretFromPoint(e.clientX, e.clientY), words = hit?.startContainer, place = hit?.startOffset;
+    let before = null;
+    if (words?.nodeType === 3 && content.contains(words) && !words.parentElement.closest('[contenteditable="false"]')) { const b = document.createRange(); b.setStart(content, 0); b.setEnd(words, 0); before = b.toString(); }
     enterEdit(content, node);
     content.focus();
     const rAfter = content.getBoundingClientRect();
@@ -1464,7 +1476,9 @@ function attachContentEvents(content, node) {
     // the END of the content rather than leaving the caret where focus() put it.
     const s = window.getSelection();
     const r = caretFromPoint(rAfter.left + dx, rAfter.top + dy);
-    if (r && content.contains(r.startContainer)) { s.removeAllRanges(); s.addRange(r); }
+    const at = before == null ? null : clickedOffset(editableText(content), before, words.data, place);
+    if (at != null) setCaretByOffset(content, at);
+    else if (r && content.contains(r.startContainer)) { s.removeAllRanges(); s.addRange(r); const o = getCaretOffset(content), past = pastLineMarker(editableText(content), o); if (past > o) setCaretByOffset(content, past); }
     else { const rng = document.createRange(); rng.selectNodeContents(content); rng.collapse(false); s.removeAllRanges(); s.addRange(rng); }
   });
 

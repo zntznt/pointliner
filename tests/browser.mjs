@@ -1201,6 +1201,39 @@ test('#514 the # and : pickers apply by mouse and keyboard, land the caret after
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });
+test('a click or a tap puts the caret on the letter pressed, in every kind of line', { skip: skip() }, async () => {
+  const KINDS = ['', '- [ ] ', '- [x] ', 'TODO ', '# ', '> ', '1. ', '- '];
+  const LINES = ['Pay the **big fare** to the driver', 'Ask [Ana](https://example.com/a/big/driver) for the big keys from the driver', 'Bring {2d6} towels and the big keys to the driver'];
+  for (const phone of [false, true]) {
+    const pg = phone ? await touchPage() : await fresh();
+    const show = t => pg.evaluate(async t => { document.activeElement?.blur(); const n = mkNode(t); n.type = deriveTypeFromText(t) || n.type; n.checked = todoDoneFromText(t); promoteInlineShorthand(n);
+      root.children = [n, mkNode('Below')]; buildIndex(root, null); markDirty(); render(); await new Promise(f => requestAnimationFrame(f)); }, t);
+    const press = (x, y) => phone ? pg.touchscreen.tap(x, y) : pg.mouse.click(x, y);
+    const caret = async () => { await waitFn(pg, () => !!document.querySelector('[data-editing]')); await settle(pg);
+      return pg.evaluate(() => { const e = document.querySelector('[data-editing]'), o = getCaretOffset(e), t = editableText(e); return t.slice(0, o) + '|' + t.slice(o); }); };
+    const bad = [];
+    for (const kind of KINDS) for (const line of LINES) for (const word of ['big', 'driver']) {
+      await show(kind + line);
+      const at = await pg.evaluate(w => { const walk = document.createTreeWalker(document.querySelector('.node-content'), NodeFilter.SHOW_TEXT); let n;
+        while ((n = walk.nextNode())) { const i = n.data.indexOf(w); if (i < 0) continue; const g = document.createRange(); g.setStart(n, i + 1); g.setEnd(n, i + 2); const b = g.getBoundingClientRect(); return [b.left + 1, b.top + b.height / 2]; } }, word);
+      await press(...at);
+      const got = await caret(), i = line.lastIndexOf(word) + 1;
+      if (got !== kind + line.slice(0, i) + '|' + line.slice(i)) bad.push(got);
+    }
+    assert.deepEqual(bad, [], phone ? 'phone' : 'desktop');
+    // The blank after a line is its end, closing marks and all; an empty to-do is typed after its box.
+    for (const [t, want] of [['- [ ] Pay **big**', '- [ ] Pay **big**|'], ['- [ ] one **two**\n- [ ] three', '- [ ] one **two**|\n- [ ] three'], ['- [ ] Roll {2d6}', '- [ ] Roll {2d6}|'], ['- [ ] ', '- [ ] |']])
+      for (const from of t === '- [ ] ' ? ['left', 'right'] : ['right']) {
+        await show(t); const b = await pg.locator('.node-content').first().boundingBox();
+        await press(from === 'left' ? b.x + 44 : b.x + b.width - 6, b.y + 12);
+        assert.equal(await caret(), want, `${phone ? 'phone' : 'desktop'} ${from} of ${t}`);
+      }
+    await show('One'); await press(180, 600);
+    assert.equal(await caret(), 'Below|', 'and empty space still opens the last point');
+    assert.deepEqual(pageErrors, []);
+    await pg.close();
+  }
+});
 
 // #1912: every caret menu re-renders under a pointer that is not moving, and Chromium replays a
 // mousemove at that same point after the layout change. The row now under it got mouseenter and

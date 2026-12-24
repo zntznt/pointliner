@@ -3095,6 +3095,9 @@
       "replace": "  const blank = n => !((n.text || '').trim()) && !((n.note || '').trim()) && !((n.props || []).length) && (n.children || []).every(blank);",
       "kills": "#1580 every door that discards or fills"
     },
+    {"id": "click-in-a-to-do-jumps-to-the-end", "suite": "browser", "why": "opening the line replaced the word clicked, so the empty-canvas rule took the click and put the caret at the end", "file": "index.html", "find": "e.composedPath().some(el => el.matches?.('.node-content, .prop-chip", "replace": "[e.target].some(el => el.closest('.node-content, .prop-chip", "kills": "a click or a tap puts the caret on the letter pressed, in every kind of line"},
+    {"id": "click-placed-by-screen-position", "suite": "browser", "why": "past a link the caret landed inside its address, 40 letters from the click", "file": "index.html", "find": "    if (at != null) setCaretByOffset(content, at);", "replace": "    if (false) setCaretByOffset(content, at);", "kills": "a click or a tap puts the caret on the letter pressed, in every kind of line"},
+    {"id": "tap-lands-inside-the-to-do-box", "suite": "browser", "why": "a tap on an empty to-do put the caret inside its marker, and typing broke it", "file": "index.html", "find": "if (past > o) setCaretByOffset(content, past);", "replace": "", "kills": "a click or a tap puts the caret on the letter pressed, in every kind of line"},
     {
       "id": "point-census-misses-a-new-field",
       "suite": "unit",
