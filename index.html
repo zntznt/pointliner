@@ -8228,7 +8228,9 @@ function editableText(el) {
 function restoreTypedRun(text, offset, queryLen, typed) {
   const from = Math.min(offset + 1, text.length);            // just past the trigger char
   const to = Math.min(from + queryLen, text.length);         // ...to the end of the matched query
-  const t = String(typed || '');
+  const seed = text.slice(from, to);
+  let t = String(typed || '');
+  if (t.toLowerCase().startsWith(seed.toLowerCase())) t = seed + t.slice(seed.length);   // the box is seeded in lowercase
   return { text: text.slice(0, from) + t + text.slice(to), caret: from + t.length };
 }
 

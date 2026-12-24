@@ -35018,6 +35018,10 @@ test('#1466 the restored run replaces the seeded query instead of following it',
   assert.equal(r('a /', 2, 0, '').text, 'a /', 'nothing typed changes nothing');
   assert.equal(r('a /', 2, 0, null).text, 'a /');
 
+  // the box holds the seed in lowercase; the letters the reader typed keep their case
+  assert.equal(r('Ask @A', 4, 1, 'anna').text, 'Ask @Anna');
+  assert.equal(r('Ask @A', 4, 1, 'bob').text, 'Ask @bob', 'an edited search is taken as it reads');
+
   // CALL SITE — one consumer, the dismissal path, and it still passes the state's own query length
   assert.match(fnBody(_src, 'builderReturnTypedText'),
     /const from = builderSpliceOffset\(node, st\.offset\)[\s\S]*restoreTypedRun\(builderSpliceText\(node\), from, st\.query\.length, typed\)/);

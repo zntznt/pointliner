@@ -2981,6 +2981,7 @@ const cancelKeepsPlace = async (pg, phone) => {
   await run('Buy| milk', '^budget', 'the close button', false, 'Buy milkbudgetX');   // handed back at the end, where this door inserts
   if (phone) return;
   await run('- [ ] Buy |', '@date', 'Escape');
+  await run('Ask |', '@Anna', 'Escape');                  // a name keeps its capital
   await run('|', '{=1+1} and @date', 'Escape', false, '{= 1+1} and @dateX');   // a pill typed just now reopens one space wider
   // Typing the word on must not bring back the window that was just dismissed, and retyping it must.
   await run('Buy | milk', '/quo', 'Escape', false, 'Buy /quote: milk', 'te:');
