@@ -8364,6 +8364,38 @@ test('#1884 #1882 landscape phone: the toolbar steps aside mid-edit, and undo na
   await ctx.close();
 });
 
+// Driven with real taps: a dispatched pointerup carries no click, and the click is the defect.
+test('Done on the phone edit bar only finishes the edit, whatever its tap uncovers', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.evaluate(() => {
+    root.children = Array.from({ length: 25 }, (_, i) => Object.assign(mkNode('Point ' + i), { props: [{ key: 'cost', val: '12' }] }));
+    buildIndex(root); markDirty(); render();
+  });
+  const line = pg.locator('#outline .node-content').first(), done = pg.locator('#eb-done');
+  const after = () => pg.evaluate(() => ({ editing: activeContentId, dialog: ioBack.classList.contains('on'), bar: quickBar.classList.contains('on') }));
+  const finished = { editing: null, dialog: false, bar: true };
+
+  await line.tap(); await done.tap(); await settle(pg);
+  assert.deepEqual(await after(), finished, 'the ? that takes its place is not pressed');
+
+  // Lifted by the on-screen keyboard, the bar uncovers the page instead: here, a property.
+  await line.tap(); await settle(pg);
+  const under = await pg.evaluate(() => {
+    editBar.style.bottom = '280px';
+    const d = document.getElementById('eb-done').getBoundingClientRect(), x = d.left + d.width / 2, y = d.top + d.height / 2;
+    const chip = [...document.querySelectorAll('#outline .prop-chip')].map(e => e.getBoundingClientRect()).find(b => b.top > y && b.left < x && b.right > x);
+    window.scrollBy(0, chip.top + chip.height / 2 - y);
+    editBar.style.visibility = 'hidden';
+    const hit = document.elementFromPoint(x, y).closest('.prop-chip') != null;
+    editBar.style.visibility = '';
+    return hit;
+  });
+  assert.ok(under, 'precondition: a property sits right under Done');
+  await done.tap(); await settle(pg);
+  assert.deepEqual(await after(), finished, 'the property under the bar does not open');
+  await touchCtx.close();
+});
+
 // #1883 — iOS pans the visual viewport over an unshrunk layout viewport for the keyboard. Chromium
 // cannot pan one, so the panned viewport is stood in for: with offsetTop 200, a caret at the top
 // of the layout viewport is above the screen and keepCaretInView must scroll up to it.
