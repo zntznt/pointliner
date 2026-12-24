@@ -19795,6 +19795,14 @@ test('totalBesideTip: a total written beside its rows says so, and names only a 
   assert.equal(how([stored('a', 80), stored('b', 5)], { expr: 'avg(cost)' }), BY_HAND);
   assert.equal(how([typed('a', 80), typed('b', 5)], { expr: 'sum(cost) * 1.1' }), 'Click each + property, then put this formula on Budget.');
   assert.equal(how([typed('a', 80), typed('b', '$140')]), 'Make each one a property, like {prop cost: 80}, then put this formula on Budget.', 'no button turns $140 into a number, so none is offered for a part of the list');
+  assert.equal(how([stored('a', 80), pt('b', 'Item', [{ key: 'cost', val: '5' }]), pt('v', 'Average cost: [[math:x7k2]]')]), 'Click + Total on Budget.', 'a digit in the code of a pill is not a number someone typed');
+  assert.equal(how([pt('a', 'Item qty: 2 cost: 80'), pt('b', 'Item qty: 3 cost: 5')]), 'Click each + property, then click + Total cost on Budget.', 'every + property clicked, qty is a column too');
+  assert.equal(how([stored('a', 80), stored('b', 5)], { expr: 'sum(cost) * rate' }), 'Put this formula on Budget, with the values it uses.');
+  assert.equal(how([stored('a', 80), stored('b', 5)], { expr: 'round(sum(cost, children) / 2, 1)' }), 'Put this formula on Budget.');
+  for (const [set, back] of [["searchQuery = 'x'", "searchQuery = ''"], ["focusedId = 't'", 'focusedId = null']]) {   // views that draw no such button
+    vm.runInContext(set, c._context); const said = how([typed('a', 80), typed('b', 5)]); vm.runInContext(back, c._context);
+    assert.equal(said, 'Make each one a property, like {prop cost: 80}, then put this formula on Budget.', set);
+  }
   // a parent that totals them: only when it will, and never "delete this one"
   assert.equal(how([stored('a', 80), stored('b', 5)], { math: [{ expr: 'SUM( Cost )' }] }), 'Budget already totals them.');
   assert.equal(how([typed('a', 80), typed('b', 5)], { math: [{ expr: 'sum(cost)' }] }), 'Click each + property, then Budget totals them.');

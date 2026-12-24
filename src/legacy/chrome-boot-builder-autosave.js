@@ -5138,10 +5138,7 @@ function sayLongDecimalShown() {
   _longDecimalShown = null;
   if (d) maybeNudgeDecimals(d);
 }
-// Typing a bare `key: number` (hp: 15, cost: 120) is a beginner reaching for a
-// trackable field, but a colon in prose is not a property. Beside the teach-once toast above, a
-// PERSISTENT one-click door: on a point whose
-// text ends in `key: number`, a "+ property" chip promotes it to a real {prop} in place — no syntax, no menu
+// Beside the teach-once toast above, a PERSISTENT one-click door: on a point whose text ends in `key: number`, a "+ property" chip promotes it to a real {prop} in place — no syntax, no menu
 // hunt. Guided-only (a fluent user who knows {prop k: v} does not need it); a no-op when the shape does not fit.
 function maybeAddFieldAffordance(node, row) {
   if (!isGuided()) return;

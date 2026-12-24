@@ -2920,7 +2920,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `isLongDecimal` — A division renders at 8 significant figures by default (91.666667), which is unusable on a
 - `maybeNudgeDecimals`
 - `sayLongDecimalShown` — The paint's half of the decimals tip (#1584). A paint that just put pills on screen calls this; the
-- `maybeAddFieldAffordance` — Typing a bare `key: number` (hp: 15, cost: 120) is a beginner reaching for a
+- `maybeAddFieldAffordance` — Beside the teach-once toast above, a PERSISTENT one-click door: on a point whose text ends in `key: number`, a "+ property" chip promotes it to a real {prop} in
 - `maybeNudgeTypedLink` — A hand-typed `[[Name]]` that resolveTypedLinks could NOT turn into a link (no point by that
 - `_autosaveDeferred`
 - `storageAdvice` — The localStorage crash-buffer write. With OPFS as the durable store, hitting the

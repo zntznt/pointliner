@@ -33401,25 +33401,32 @@ function totalBesideTip(expr, node, key, parent) {
   if (!node || !parent || (node.children || []).length || /,\s*self\s*\)/i.test(expr)) return null;
   const k = String(key).toLowerCase(), loose = new RegExp('(?:^|\\s)' + k + '\\s*:\\s*\\S*\\d', 'i');
   let typed = 0, odd = 0, stored = 0;
-  const after = parent.children.map(s => {   // the list once each typed number is a property
+  const after = parent.children.map(s => {   // the list once every + property has been clicked
     if (s.id === node.id) return s;
-    if (childPropNumber(s, key) !== null) { stored++; return s; }
-    const f = fieldNudgeKey(s.text);
-    if (f?.key.toLowerCase() === k) { typed++; return { ...s, props: [...(s.props || []), { key: f.key, val: f.val }] }; }
-    if (loose.test(s.text)) odd++;   // `cost: $80`: it can be a property, but no button offers it
-    return s;
+    const props = [...(s.props || [])], had = childPropNumber(s, key) !== null;
+    let text = String(s.text || ''), f, mine = false;
+    while ((f = fieldNudgeKey(text))) { props.push({ key: f.key, val: f.val }); mine ||= f.key.toLowerCase() === k; text = text.replace(/\s*[a-z][\w-]*\s*:\s*-?\d+(?:\.\d+)?\s*$/i, ''); }
+    if (had) stored++;
+    else if (mine) typed++;
+    else if (loose.test(text.replace(/\[\[[^\]]*\]\]/g, ''))) odd++;   // `cost: $80`: it can be a property, but no button offers it
+    return { ...s, props };
   });
   if (!typed && !odd && !stored) return null;
   const steps = [], bare = textForDisplay(parent).replace(/\[\[[^\]]*\]\]/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
   const name = stripInlineMd(bare).replace(/\s+/g, ' ').replace(/[\s:.,]+$/, '').trim();
   const on = name && name.length <= 32 ? name : 'the point above them';
-  if (odd || (typed && !isGuided())) steps.push(`make each one a property, like {prop ${key}: 80}`);
+  // Rows show their buttons in an outline: not in a search, on a corkboard, or above the open point.
+  const doors = isGuided() && !searchQuery && !(parent.cards && parent.id === focusedId)
+    && (focusedId == null || [parent, ...ancestorsOf(parent)].some(a => a.id === focusedId));
+  if (odd || (typed && !doors)) steps.push(`make each one a property, like {prop ${key}: 80}`);
   else if (typed) steps.push('click each + property');
   const sums = e => plainRollup(foldAggCase(e))?.key.toLowerCase() === k;
-  const door = isGuided() && !odd && sums(expr) && totalDoorLabel(parent, key, after);
+  const door = doors && !odd && sums(expr) && totalDoorLabel(parent, key, typed ? after : parent.children);
+  const names = expr.replace(/"[^"]*"|[A-Za-z_]\w*\s*\(/g, ' ').match(/(?<![\w.])[A-Za-z_]\w*/g) || [];
+  const own = names.some(n => !['self', 'children', 'subtree', 'document', 'folder', 'pi', 'e', 'tau', k].includes(n.toLowerCase()));
   if (parent === root) steps.push('indent them under a point and total them there');
   else if (sums(expr) && (parent.math || []).some(m => sums(m.expr))) steps.push(steps.length ? `${on} totals them` : `${on} already totals them`);
-  else steps.push(door ? `click ${door} on ${on}` : `put this formula on ${on}`);
+  else steps.push(door ? `click ${door} on ${on}` : `put this formula on ${on}` + (own ? ', with the values it uses' : ''));
   const how = steps.join(', then ');
   return `This pill reads the points below it, and the ${key} numbers are beside it. ${how[0].toUpperCase() + how.slice(1)}.`;
 }
@@ -49889,10 +49896,7 @@ function sayLongDecimalShown() {
   _longDecimalShown = null;
   if (d) maybeNudgeDecimals(d);
 }
-// Typing a bare `key: number` (hp: 15, cost: 120) is a beginner reaching for a
-// trackable field, but a colon in prose is not a property. Beside the teach-once toast above, a
-// PERSISTENT one-click door: on a point whose
-// text ends in `key: number`, a "+ property" chip promotes it to a real {prop} in place — no syntax, no menu
+// Beside the teach-once toast above, a PERSISTENT one-click door: on a point whose text ends in `key: number`, a "+ property" chip promotes it to a real {prop} in place — no syntax, no menu
 // hunt. Guided-only (a fluent user who knows {prop k: v} does not need it); a no-op when the shape does not fit.
 function maybeAddFieldAffordance(node, row) {
   if (!isGuided()) return;

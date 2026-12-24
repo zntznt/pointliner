@@ -1505,14 +1505,14 @@ test('whatever an empty total says to do, doing it gives the total', { skip: ski
     mixed: [['Item cost: 80', ...p(140), T], 220], currency: [['Item cost: 80', 'Item cost: 5', 'Item cost: $140', T], 225], 'two spellings': [['Item {prop Cost: 80}', 'Item {prop cost: 140}', T], 220],
     'a word': [[...p(80, 140, 'tbd'), T], 220], average: [[...p(80, 140), 'Mean {= avg(cost)}'], 110], 'average, typed': [['Item cost: 80', 'Item cost: 140', 'Mean {= avg(cost)}'], 110],
     formula: [['Item cost: 80', 'Item cost: 140', 'With tax {= sum(cost) * 2}'], 440], 'two columns': [['A {prop cost: 80} {prop hours: 1}', 'B {prop cost: 140} {prop hours: 2}', T], 220],
-    'a note under a row': [['Item {prop cost: 80}>a note', 'Item {prop cost: 140}', T], 220], 'the total first': [[T, ...p(80, 140)], 220] };
+    'a note under a row': [['Item {prop cost: 80}>a note', 'Item {prop cost: 140}', T], 220], 'the total first': [[T, ...p(80, 140)], 220], 'an average beside it': [[...p(80, 140), 'Average cost: {= avg(cost)}', T], 220], 'two keys typed': [['A qty: 2 cost: 80', 'B qty: 3 cost: 140', T], 220] };
   const bad = [];
   for (const tier of ['guided', 'standard', 'lean']) for (const parent of ['Budget', '## Budget', 'Budget {= sum(cost)}', 'Budget {= sum(cost) * 3}']) for (const [name, [rows, want]] of Object.entries(lists)) {
     const r = await pg.evaluate(async ({ tier, parent, rows }) => {
       const wait = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
       closeIo(); setVerbosity(tier); const b = mkNode(parent); b.children = rows.map(t => { const [a, kid] = t.split('>'), n = mkNode(a); if (kid) n.children = [mkNode(kid)]; return n; });
       root.children = [b]; promoteLoadedShorthand(root); buildIndex(root, null); markDirty(); render(); document.activeElement?.blur(); await wait();
-      const node = b.children.find(n => n.math?.length), rec = node.math[0], own = b.math?.length || 0;
+      const node = b.children.findLast(n => n.math?.length), rec = node.math[0], own = b.math?.length || 0;
       const door = label => [...document.querySelectorAll('.addrow-affordance')].filter(e => e.textContent === label && e.getBoundingClientRect().width);
       editMath(node, rec.key); await wait(); const said = ioCard.querySelector('.io-lede')?.textContent.replaceAll('\u00a0', ' ') || ''; closeIo();
       const steps = said.replace(/^.*?beside it\. /, '').replace(/\.$/, '').split(/, then /).map(s => s[0]?.toLowerCase() + s.slice(1));
