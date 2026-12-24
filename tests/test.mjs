@@ -5785,8 +5785,8 @@ test('agent-review: no menu alias hijacks a later command’s own id (collision 
 
 test('agent-review: the @ Meter default inserts a working literal {meter: 8/12}, not the dead {meter: hp/hpmax}', () => {
   const fn = fnBody(_src, 'insertInlineArtifact');
-  assert.ok(fn.includes("applyInlineInsertion(nodeId, offset, '{meter: 8/12}')"), 'meter inserts the literal working form');
-  assert.ok(!fn.includes("applyInlineInsertion(nodeId, offset, '{meter: hp/hpmax}')"), 'the property-bound default is gone');
+  assert.ok(fn.includes("applyInlineInsertion(nodeId, place.offset, '{meter: 8/12}')"), 'meter inserts the literal working form');
+  assert.ok(!fn.includes("'{meter: hp/hpmax}'"), 'the property-bound default is gone');
   assert.ok(c.resolveMeter({ props: [] }, c.parseMeter('meter: 8/12')), 'literal meter resolves with no props');
   assert.equal(c.resolveMeter({ props: [] }, c.parseMeter('meter: hp/hpmax')), null, 'prop meter needs properties');
 });
@@ -11459,11 +11459,11 @@ test('#1175 every fmt door offers the field, and the two are exclusive (#1133 ca
     for (const mark of ['a', ' b', ' c', ' d'])   // the same letter, before and after; the link in the middle was a token all along
       assert.equal(c.foldedOffsetFor(n, typed.indexOf(mark)), n.text.indexOf(mark), JSON.stringify(mark));
     assert.equal(c.foldedOffsetFor(n, 5), n.text.indexOf(' b'), 'from inside the name: after the link, never in it');
-    assert.equal(c.foldedOffsetFor({ ...n, id: 'someone-else' }, 14), 14, 'another point is not moved');
+    assert.equal(c.foldedOffsetFor({ ...n, id: 'someone-else' }, 16), 16, 'another point is not moved');
     assert.equal(c.reopenedOffset({ ...n, type: 'base' }, 14), 14, 'a base is edited as raw text');
     assert.equal(c.reopenedOffset(n, null), null, 'no caret stays no caret');
     forget();
-    assert.equal(c.foldedOffsetFor(n, 20), 20, 'and a link that was already there never moves anything');
+    assert.equal(c.foldedOffsetFor(n, n.text.indexOf(' c')), n.text.indexOf(' c'), 'and a link that was already there never moves anything');
   });
   test('reopenedOffset — a caret read before the commit, on the reopened line', () => {
     const typed = '[[Other]] [[dice:k1]] x', n = committed(typed, [{ key: 'k1', expr: '2d6' }]);
@@ -17753,9 +17753,9 @@ test('Phase B: the Footnotes manager is wired (File-menu door, shared shell, cop
 test('Phase C: the cite-existing picker is a front door (@ menu item, shared shell, inserts [^id])', () => {
   assert.ok(/id:'cite',[\s\S]{0,140}label:'Cite footnote'/.test(_src), 'INSERT_CMDS carries a Cite footnote command');
   assert.ok(/CELL_INSERT_EXCLUDE = new Set\(\['table', 'footnote', 'cite'\]\)/.test(_src), "cite is node-level, excluded in base cells like footnote");
-  assert.ok(/id === 'cite'[\s\S]{0,80}openCitePicker\(nodeId, offset\)/.test(_src), 'the @ command opens the cite picker at the caret');
-  assert.ok(/function openCitePicker\(nodeId, offset\)[\s\S]{0,500}openDialogShell\(\{/.test(_src), 'the picker is built on the shared dialog shell');
-  assert.ok(/applyInlineInsertion\(nodeId, offset, `\[\^\$\{r\.id\}\]`\)/.test(_src), 'picking a footnote drops its [^id] marker at the caret (reuse)');
+  assert.ok(/id === 'cite'[\s\S]{0,80}openCitePicker\(nodeId, place\)/.test(_src), 'the @ command opens the cite picker at the caret');
+  assert.ok(/function openCitePicker\(nodeId, place\)[\s\S]{0,500}openDialogShell\(\{/.test(_src), 'the picker is built on the shared dialog shell');
+  assert.ok(/applyInlineInsertion\(nodeId, place\.offset, `\[\^\$\{r\.id\}\]`\)/.test(_src), 'picking a footnote drops its [^id] marker at the caret (reuse)');
   assert.ok(/footnoteReport\(root\)\.filter\(r => r\.text\.trim\(\)\)/.test(_src), 'only written footnotes are offered to cite');
   assert.ok(/covers:\['footnote','cite','link','image'\]/.test(_src), "the footnotes guide entry covers the 'cite' @ command (drift guard)");
 });
@@ -18311,7 +18311,7 @@ test('progress cookies: render + front-door wiring (src pins)', () => {
   assert.ok(_src.includes('progressCount(cookieNode, allSequences(), depth)'), 'mdInline cookie pass missing');
   assert.ok(_src.includes('let cookieNode = null'), 'cookieNode global missing');
   assert.ok(_src.includes("id:'progress'"), 'progress @ entry missing');
-  assert.ok(_src.includes("applyInlineInsertion(nodeId, offset, '[/]')"), 'progress insert missing');
+  assert.ok(_src.includes("applyInlineInsertion(nodeId, place.offset, '[/]')"), 'progress insert missing');
   // P5-4: the syntax also lives in the GUIDE (? concept guide), not only the @ menu
   assert.ok(_src.includes("id:'progress'") && _src.includes("syn:'[/]'"), 'GUIDE progress entry or [/] example missing');
   // P4: a child partial-toggle refreshes a cookie-bearing ancestor (UXP-159: scope-aware walk)
@@ -24290,7 +24290,7 @@ test('#1213: an empty-bodied keyword pill is consumed, not left as raw leaking b
 });
 
 test('LEAN-FLOOR: the /due bare-stub and /note DOM wiring is present (slashApply is DOM-bound)', () => {
-  assert.ok(_src.includes("applyInlineInsertion(nodeId, slashOffset, '{date due: }')"), 'bare /due must write the {date due: } stub, not open the dialog');
+  assert.ok(_src.includes("applyInlineInsertion(nodeId, stood, '{date due: }', 1)"), 'bare /due must write the {date due: } stub, not open the dialog');
   assert.ok(_src.includes("cmd.id === 'note'") && _src.includes('openNoteEditor(nodeId)'), 'the /note verb must open the inline note editor');
 });
 
@@ -26525,7 +26525,7 @@ test('UXP-336 both builder doors route through builderPaneKind, and @action inse
   assert.ok(load.includes('builderPaneKind(cmd)'), 'a click (or focus entering the pane) routes through the one predicate');
   assert.ok(fnBody(_src, 'applyBuilder').includes("if (builderPaneKind(cmd) === 'dialog') {"), 'and so does applying');
   const actionBranch = between(fnBody(_src, 'insertInlineArtifact'), "} else if (id === 'action') {", '} else if (');
-  const atInsert = (/applyInlineInsertion\(nodeId, offset, '([^']+)'\)/.exec(actionBranch) || [])[1];
+  const atInsert = (/applyInlineInsertion\(nodeId, place\.offset, '([^']+)'\)/.exec(actionBranch) || [])[1];
   const braceInsert = (/label:'action',.*?insert:'([^']+)'/.exec(_src) || [])[1];
   assert.ok(atInsert && braceInsert, 'both action inserts are found');
   assert.equal(atInsert, braceInsert, 'the @ door and the { door insert the same working action');
@@ -31963,7 +31963,7 @@ test('bare /due: dialog in guided/standard, stub in lean (#442)', () => {
   const branch = between(_src, "cmd.id === 'due'", "cmd.id === 'check'");
   assert.ok(/if \(!isLean\(\)\) \{/.test(branch), 'the bare-/due branch must split on !isLean()');
   assert.ok(/openDueDateDialog\(nodeId\)/.test(branch), 'guided/standard opens the Schedule dialog');
-  assert.ok(/applyInlineInsertion\(nodeId, slashOffset, '\{date due: \}'\)/.test(branch),
+  assert.ok(/applyInlineInsertion\(nodeId, stood, '\{date due: \}', 1\)/.test(branch),
     'lean still writes the fill-in stub');
   // the false "still opens the Schedule dialog" comment on the /due:value path is gone
   assert.ok(!/A bare "\/due" \(no value\) still opens the Schedule dialog\./.test(_src),
@@ -36593,7 +36593,7 @@ test('unit-conversion door (P1) — @convert form + /units verb wiring', () => {
   assert.ok(/id:'convert',[^}]*label:'Convert units'/.test(_src), 'INSERT_CMDS has a convert command');
   assert.ok(/'convert': \{ fields: \[[\s\S]{0,400}insert: vals => '\{= convert\('/.test(_src),
     "BUILDER_FORMS['convert'] inserts a {= convert(...)} pill");
-  assert.ok(_src.includes("applyInlineInsertion(nodeId, offset, '{= convert(10, km, mi)}')"),
+  assert.ok(_src.includes("applyInlineInsertion(nodeId, place.offset, '{= convert(10, km, mi)}')"),
     'inline @convert drops a working example');
   // /units: an action verb (no turn) that opens the custom-units dialog — beyond the file-menu button.
   assert.ok(/id:'units',[^}]*label:'Custom units'/.test(_src), 'BLOCK_CMDS has a units command');

@@ -3697,7 +3697,7 @@ function showNestedDialog(cmd, pane) {
   _dialogRoot = pane;
   _dialogCancel = () => { builderRestoreTrigger(); renderBuilderPane(cmd); const searchEl = ioCard.querySelector('.builder-search'); if (searchEl && searchEl.isConnected) focusOnOpen(searchEl, ioCard); };
   _dialogGuideCmd = cmd;
-  insertInlineArtifact(cmd.id, st.nodeId, st.content);
+  insertInlineArtifact(cmd.id, st.nodeId, st.content, st);
 }
 
 // Keep the toolbar Command-browser button's pressed state in sync with the modal.
@@ -3930,7 +3930,7 @@ function openBuilder(trigger) {
       _dialogRoot = pane;
       _dialogCancel = () => { builderRestoreTrigger(); renderBuilderPane(cmd); if (searchEl && searchEl.isConnected) focusOnOpen(searchEl, ioCard); };   // #1464: focus returns with the pane
       _dialogGuideCmd = cmd;
-      insertInlineArtifact(cmd.id, st.nodeId, st.content);
+      insertInlineArtifact(cmd.id, st.nodeId, st.content, st);
       return;
     }
     // /-commands are fully handled by slashApply, including every `:value` arm, so delegate
@@ -3967,7 +3967,7 @@ function openBuilder(trigger) {
       if (cmd.trigger === '/') {
         applyBlockCmd(cmd.id, st.nodeId, node, st.content);
       } else {
-        insertInlineArtifact(cmd.id, st.nodeId, st.content);
+        insertInlineArtifact(cmd.id, st.nodeId, st.content, st);
       }
     } else if (cmd.trigger === '{' && cmd._brace) {
       // Insert the brace scaffold — fall through to blink in content

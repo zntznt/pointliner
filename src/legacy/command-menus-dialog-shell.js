@@ -266,8 +266,9 @@ function slashApply() {
     node.text = newText;
     content.innerHTML = editModeHTML(node);
   }
-  // restore the caret where the trigger char was
-  try { setCaretByOffset(content, spliceAt); } catch(_) {}
+  // restore the caret where the trigger char was, as the open point counts it
+  const stood = node ? unfoldedPrefixLen(node, node.text.slice(0, spliceAt)) : slashOffset;
+  try { setCaretByOffset(content, stood); } catch(_) {}
   // /base and @table both open the SHARED grid size picker (swapped into this same
   // popup) before creating anything; the confirm callback does the actual work.
   if (trigger !== '@' && cmd.id === 'base') {
@@ -380,11 +381,7 @@ function slashApply() {
       openDueDateDialog(nodeId);
       return;
     }
-    applyInlineInsertion(nodeId, slashOffset, '{date due: }');
-    requestAnimationFrame(() => {
-      const el = document.querySelector(`.node-content[data-id="${nodeId}"]`);
-      if (el) try { setCaretByOffset(el, slashOffset + '{date due: '.length); } catch (_) {}   // caret on the value blank
-    });
+    applyInlineInsertion(nodeId, stood, '{date due: }', 1);   // caret on the value blank
     return;
   }
   if (trigger !== '@' && cmd.id === 'addrow') {
@@ -454,15 +451,9 @@ function slashApply() {
       if (route === 'prop') maybeNudgeSum(cur, ps.key);   // #519: once, if this numeric prop can now roll up
       return;
     }
-    // bare /prop → the promoting inline stub. Insert `{prop : }` at the trigger and park the caret on
-    // the key blank (right after "{prop ", 6 chars in). applyInlineInsertion re-enters edit mode and
-    // parks the caret after the string, so re-place it on the blank in the next frame.
+    // bare /prop → the promoting inline stub, at the trigger, with the caret on the key blank.
     const stub = '{prop : }';
-    applyInlineInsertion(nodeId, slashOffset, stub);
-    requestAnimationFrame(() => {
-      const el = document.querySelector(`.node-content[data-id="${nodeId}"]`);
-      if (el) try { setCaretByOffset(el, slashOffset + 6); } catch (_) {}   // "{prop " = 6 chars → the key blank
-    });
+    applyInlineInsertion(nodeId, stood, stub, ': }'.length);
     return;
   }
   if (trigger !== '@' && cmd.id === 'journal') {
@@ -503,7 +494,7 @@ function slashApply() {
   if (cmd.id === 'secret') {
     const cur = nodeById(nodeId); if (!cur) return;
     const t = cur.text;
-    const ls = t.lastIndexOf('\n', Math.max(0, slashOffset - 1)) + 1;  // start of the caret's line
+    const ls = t.lastIndexOf('\n', Math.max(0, spliceAt - 1)) + 1;  // start of the caret's line
     cur.text = t.slice(0, ls) + '>! ' + t.slice(ls);
     const activeEl = document.querySelector(`.node-content[data-id="${nodeId}"][data-editing]`);
     if (activeEl) {
@@ -807,13 +798,16 @@ function builderPaneKind(cmd) {
   if (cmd.trigger === '@' && cmd.type === 'insert' && !DIRECT_INSERTS.has(cmd.id)) return 'dialog';
   return 'guide';
 }
-function insertInlineArtifact(id, nodeId, content) {
+// The place the open dialog will insert at: { nodeId, offset }, moved along when its point is reopened (enterEdit).
+let heldPlace = null;
+// `at` is where the trigger stood when the caller knows: the command window has taken the caret with it.
+function insertInlineArtifact(id, nodeId, content, at) {
   const node = nodeById(nodeId);
   if (!node) return;
   // where the @ trigger sat — splice point for whatever we build
-  const offset = getCaretOffset(content);
+  const place = heldPlace = at || { nodeId, offset: getCaretOffset(content) };
   // grab any text the user had selected before opening the @ menu, to prefill
-  const selected = (window.getSelection()?.toString() || '').trim();
+  const selected = at ? '' : (window.getSelection()?.toString() || '').trim();
 
   if (id === 'link') {
     openInsertDialog({
@@ -824,7 +818,7 @@ function insertInlineArtifact(id, nodeId, content) {
         { key:'url',  label:'URL',  placeholder:'https://example.com', required:true },
         { key:'text', label:'Text to show', placeholder:'Link text (optional)', value:selected },
       ],
-      onSubmit: v => applyInlineInsertion(nodeId, offset, `[${v.text || v.url}](${v.url})`),
+      onSubmit: v => applyInlineInsertion(nodeId, place.offset, `[${v.text || v.url}](${v.url})`),
     });
   } else if (id === 'image') {
     openInsertDialog({
@@ -832,7 +826,7 @@ function insertInlineArtifact(id, nodeId, content) {
       title: 'Insert image',
       submitLabel: 'Insert image',
       fields: imageDialogFields(selected),
-      onSubmit: v => { applyInlineInsertion(nodeId, offset, `![${v.alt || 'image'}](${v.url})`); maybeOfferWebImageConsent(v.url); },
+      onSubmit: v => { applyInlineInsertion(nodeId, place.offset, `![${v.alt || 'image'}](${v.url})`); maybeOfferWebImageConsent(v.url); },
     });
   } else if (id === 'dice') {
     openDiceDialog({
@@ -842,7 +836,7 @@ function insertInlineArtifact(id, nodeId, content) {
       onResult: roll => {
         const n = nodeById(nodeId); if (!n) return;
         (n.dice ||= []).push(roll);
-        applyInlineInsertion(nodeId, offset, `[[dice:${roll.key}]]`);
+        applyInlineInsertion(nodeId, place.offset, `[[dice:${roll.key}]]`);
         announceDebut('dice', roll);   // UXP-110
       },
     });
@@ -855,7 +849,7 @@ function insertInlineArtifact(id, nodeId, content) {
       onResult: rec => {
         const n = nodeById(nodeId); if (!n) return;
         (n.est ||= []).push(rec);
-        applyInlineInsertion(nodeId, offset, `[[est:${rec.key}]]`);
+        applyInlineInsertion(nodeId, place.offset, `[[est:${rec.key}]]`);
         announceDebut('est', rec, n);   // UXP-110/149: pass the node so the debut announces the sampled summary
       },
     });
@@ -866,7 +860,7 @@ function insertInlineArtifact(id, nodeId, content) {
       onResult: roll => {
         const n = nodeById(nodeId); if (!n) return;
         (n.markov ||= []).push(roll);
-        applyInlineInsertion(nodeId, offset, `[[markov:${roll.key}]]`);
+        applyInlineInsertion(nodeId, place.offset, `[[markov:${roll.key}]]`);
         announceDebut('markov', roll);   // UXP-110
       },
     });
@@ -879,7 +873,7 @@ function insertInlineArtifact(id, nodeId, content) {
       onResult: roll => {
         const n = nodeById(nodeId); if (!n) return;
         (n.grammar ||= []).push(roll);
-        applyInlineInsertion(nodeId, offset, `[[grammar:${roll.key}]]`);
+        applyInlineInsertion(nodeId, place.offset, `[[grammar:${roll.key}]]`);
         announceDebut('grammar', roll);   // UXP-110
       },
     });
@@ -902,7 +896,7 @@ function insertInlineArtifact(id, nodeId, content) {
         if (!roll) return;
         roll.anon = true;
         (n.grammar ||= []).push(roll);
-        applyInlineInsertion(nodeId, offset, `[[grammar:${roll.key}]]`);
+        applyInlineInsertion(nodeId, place.offset, `[[grammar:${roll.key}]]`);
         announceDebut('grammar', roll);   // UXP-110
       },
     });
@@ -913,7 +907,7 @@ function insertInlineArtifact(id, nodeId, content) {
       onResult: roll => {
         const n = nodeById(nodeId); if (!n) return;
         (n.grammar ||= []).push(roll);
-        applyInlineInsertion(nodeId, offset, `[[grammar:${roll.key}]]`);
+        applyInlineInsertion(nodeId, place.offset, `[[grammar:${roll.key}]]`);
         announceDebut('grammar', roll);   // UXP-110
       },
     });
@@ -925,7 +919,7 @@ function insertInlineArtifact(id, nodeId, content) {
       onResult: rec => {
         const n = nodeById(nodeId); if (!n) return;
         (n.grammar ||= []).push(rec);
-        applyInlineInsertion(nodeId, offset, `[[grammar:${rec.key}]]`);
+        applyInlineInsertion(nodeId, place.offset, `[[grammar:${rec.key}]]`);
         announceDebut('grammar', rec);   // UXP-110
       },
     });
@@ -934,7 +928,7 @@ function insertInlineArtifact(id, nodeId, content) {
       onResult: roll => {
         const n = nodeById(nodeId); if (!n) return;
         (n.grammar ||= []).push(roll);
-        applyInlineInsertion(nodeId, offset, `[[grammar:${roll.key}]]`);
+        applyInlineInsertion(nodeId, place.offset, `[[grammar:${roll.key}]]`);
         announceDebut('grammar', roll);   // UXP-110
       },
     });
@@ -946,7 +940,7 @@ function insertInlineArtifact(id, nodeId, content) {
       onResult: roll => {
         const n = nodeById(nodeId); if (!n) return;
         (n.math ||= []).push(roll);
-        applyInlineInsertion(nodeId, offset, `[[math:${roll.key}]]`);
+        applyInlineInsertion(nodeId, place.offset, `[[math:${roll.key}]]`);
         announceDebut('math', roll);   // UXP-110
       },
     });
@@ -957,7 +951,7 @@ function insertInlineArtifact(id, nodeId, content) {
       onResult: v => {
         const n = nodeById(nodeId); if (!n) return;
         (n.vars ||= []).push(v);
-        applyInlineInsertion(nodeId, offset, `[[var:${v.key}]]`);
+        applyInlineInsertion(nodeId, place.offset, `[[var:${v.key}]]`);
       },
     });
   } else if (id === 'sequence') {
@@ -968,7 +962,7 @@ function insertInlineArtifact(id, nodeId, content) {
         const n = nodeById(nodeId); if (!n) return;
         const rec = { key: seqKey(), ...r };
         (n.seq ||= []).push(rec);
-        applyInlineInsertion(nodeId, offset, `[[seq:${rec.key}]]`);
+        applyInlineInsertion(nodeId, place.offset, `[[seq:${rec.key}]]`);
       },
     });
   } else if (id === 'query') {
@@ -980,7 +974,7 @@ function insertInlineArtifact(id, nodeId, content) {
         const rec = { key: queryKey(), expr };
         if (scope) rec.scope = scope;   // 4c: 'folder' — absent = document, records stay lean
         (n.query ||= []).push(rec);
-        applyInlineInsertion(nodeId, offset, `[[query:${rec.key}]]`);
+        applyInlineInsertion(nodeId, place.offset, `[[query:${rec.key}]]`);
       },
     });
   } else if (id === 'count') {
@@ -993,34 +987,35 @@ function insertInlineArtifact(id, nodeId, content) {
         const rec = { key: queryKey(), expr, show: 'count' };
         if (scope) rec.scope = scope;   // 4c
         (n.query ||= []).push(rec);
-        applyInlineInsertion(nodeId, offset, `[[query:${rec.key}]]`);
+        applyInlineInsertion(nodeId, place.offset, `[[query:${rec.key}]]`);
       },
     });
   } else if (id === 'progress') {
     // a cookie is plain computed text (no sidecar) — insert the [/] recipe; it
     // renders as a live [done/total] tally. Type [%] by hand for the percent form.
-    applyInlineInsertion(nodeId, offset, '[/]');
+    applyInlineInsertion(nodeId, place.offset, '[/]');
   } else if (id === 'clock') {
     // a clock is plain text in the same [...] family (no sidecar) — insert [o 0/6],
     // the Blades default; edit the 6 for any size, click a segment to advance. #646.
-    applyInlineInsertion(nodeId, offset, '[o 0/6]');
+    applyInlineInsertion(nodeId, place.offset, '[o 0/6]');
   } else if (id === 'action') {
     // UXP-336: an action pill is plain {…} text (no sidecar). Insert the working example that the brace
     // menu's own `action` form inserts, the same dual pattern as meter below.
-    applyInlineInsertion(nodeId, offset, '{hp -= 1d6}');
+    applyInlineInsertion(nodeId, place.offset, '{hp -= 1d6}');
   } else if (id === 'meter') {
     // a meter is plain text (no sidecar), computed live. Insert the LITERAL
     // {meter: 8/12} — a working bar you edit in place — not the property-bound {meter: hp/hpmax},
     // which renders a dead {meter?} until you separately add hp/hpmax properties. The prop form stays documented
     // in the menu desc for the character-sheet use. #648.
-    applyInlineInsertion(nodeId, offset, '{meter: 8/12}');
+    applyInlineInsertion(nodeId, place.offset, '{meter: 8/12}');
   } else if (id === 'convert') {
     // a unit conversion is plain {= convert()} math (no sidecar), computed live. The builder shows a
     // form (amount/from/to, BUILDER_FORMS['convert']); the inline @ menu drops a working example you
     // edit in place — the same dual pattern as meter above. Built-in units work out of the box.
-    applyInlineInsertion(nodeId, offset, '{= convert(10, km, mi)}');
+    applyInlineInsertion(nodeId, place.offset, '{= convert(10, km, mi)}');
   } else if (id === 'footnote') {
     const fid = newFootnote('');   // Phase A: mint a doc-store footnote; the marker carries its id
+    if (at) setCaretByOffset(content, place.offset);
     document.execCommand('insertText', false, `[^${fid}]`);
     node.text = editableText(content); markDirty();
     showFnPanel(node.id);
@@ -1030,7 +1025,7 @@ function insertInlineArtifact(id, nodeId, content) {
     }, 50);
     return;
   } else if (id === 'cite') {
-    openCitePicker(nodeId, offset);   // Phase C: reference a footnote you already wrote
+    openCitePicker(nodeId, place);   // Phase C: reference a footnote you already wrote
     return;
   }
 }
@@ -1190,13 +1185,13 @@ function rangeOffset(el, container, off) {
 }
 
 // Insert raw markdown at a caret offset.
-function applyInlineInsertion(nodeId, offset, str) { applyInlineReplace(nodeId, offset, offset, str); }
+function applyInlineInsertion(nodeId, offset, str, short) { applyInlineReplace(nodeId, offset, offset, str, short); }
 
 // Replace the text span [start,end) of a node with `str`, then drop back into
-// edit mode with the caret parked right after it so typing can continue.
+// edit mode with the caret parked right after it (`short` of its end) so typing can continue.
 // `start`/`end` are UNFOLDED (edit-buffer) coordinates: every caller captures them
 // while the node is in edit mode (the @ menu and selection toolbar exist only there).
-function applyInlineReplace(nodeId, start, end, str) {
+function applyInlineReplace(nodeId, start, end, str, short = 0) {
   const node = nodeById(nodeId);
   if (!node) return;
   // If the node is somehow still in edit mode, leave it first: the render() below
@@ -1209,10 +1204,8 @@ function applyInlineReplace(nodeId, start, end, str) {
   // exitEdit prunes normally, with the token present.
   if (ed) { _suppressPruneOnFlush = true; ed.blur(); _suppressPruneOnFlush = false; }
   // By now the blur has refolded + promoted node.text back to token form, which is
-  // LONGER than the {…} the user saw — splicing at the raw captured offset could
-  // land inside a token, corrupting it (UXP-30). Translate into folded coordinates
-  // against the post-blur text + sidecars (this also absorbs promotions, which the
-  // capture-time refold pairs alone could not).
+  // LONGER than what the user saw — splicing at the raw captured offset could
+  // land inside a token, corrupting it (UXP-30). Translate against the post-blur text.
   start = foldedOffsetFor(node, start);
   end = foldedOffsetFor(node, end);
   const len = node.text.length;
@@ -1229,7 +1222,7 @@ function applyInlineReplace(nodeId, start, end, str) {
   render();
   // enterEdit (below) unfolds inline-able tokens to shorter {…} text, shifting
   // offsets, so translate the post-insert caret into unfolded coordinates.
-  const caret = unfoldedPrefixLen(node, node.text.slice(0, a + str.length));
+  const caret = unfoldedPrefixLen(node, node.text.slice(0, a + str.length)) - short;
   requestAnimationFrame(() => {
     ensureRowVisible(nodeId);
     const el = document.querySelector(`.node-content[data-id="${nodeId}"]`);

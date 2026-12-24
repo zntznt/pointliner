@@ -3016,11 +3016,13 @@ const typedLinkKeepsPlace = async pg => {
     if (typed) { await pg.keyboard.type(typed, { delay: 5 }); await settle(pg); }
     await act(); await settle(pg);
     if (next) { await pg.keyboard.type(next); await settle(pg); }
+    const live = await pg.evaluate(() => { const ed = document.querySelector('.node-content[data-editing]'); return ed && editableText(ed); });
     const got = await pg.evaluate(() => {
       commitActiveEdit(); const n = nodeById(nid), sib = parentOf(nid).children;
       return [n, sib[sib.indexOf(n) + 1]].filter(k => k && k.text !== 'Other').map(k => k.text.replaceAll(link, '#').replace(/\[\[(dice|math):\w+\]\]/, 'PILL')).join(' / ');
     });
     assert.equal(got, want, `${tier}: ${at} + ${typed} ${what}`);
+    return live;
   };
   await run('guided', 'Enter splits the point', '', key('Enter'), '', 'See #  /  tail');
   await run('guided', 'Tab', '', key('Tab'), 'X', 'See # X tail');
@@ -3032,6 +3034,11 @@ const typedLinkKeepsPlace = async pg => {
   await run('guided', 'copying through the fallback', '', () => pg.evaluate(() => { fallbackCopy('z'); }), 'X', 'See # X tail');
   await run('guided', 'cancel a command', '@dice', key('Escape'), 'X', 'See # @diceX tail');
   await run('guided', 'apply a command', '/quote', key('Enter'), '', '> See #  tail');
+  for (const tier of ['guided', 'standard']) {
+    assert.equal(await run(tier, 'fill in a property', '/prop', key('Enter'), 'X', 'Go PILL  tail', 'Go {=1+1} | tail'), 'Go {= 1+1} {prop X: } tail', tier + ': the name goes in its blank');
+    await run(tier, 'hide a line', '/secret', key('Enter'), '', '# and #\n>! two', '[[Other]] and [[Other]]\n|two');
+  }
+  await run('lean', 'fill in a due date', '/due', key('Enter'), 'X', 'See # {date due: X} tail');
   await run('standard', 'insert a link', '@link', key('Enter', 'u', 'Enter'), '', 'See # [u](u) tail');
   await run('guided', 'a pill typed just now', '', key('Tab'), 'X', 'Go PILL X tail', 'Go {=1+1} | tail');
 };
@@ -3040,6 +3047,55 @@ test('a link typed by name is never cut by what comes back to the line', { skip:
 });
 test('a link typed by name is never cut on a phone', { skip: skip() }, async () => {
   const pg = await touchPage(); await typedLinkKeepsPlace(pg); await touchCtx.close();
+});
+
+// The command window takes the caret with it, so what it inserts goes where the trigger stood, not where a
+// caret set in the point behind it ended up. A link and a pill typed just now stand in front: both change width.
+const insertsAtTheTrigger = async (pg, tiers, only) => {
+  const fill = { '@dice': '3d8', '@est': '1 to 5', '@math': '1+1', '@link': 'u', '@image': 'u', '@query': 'Other', '@count': 'Other',
+    '@rollpick': 'Other', '@var': 'zz', '@deck': 'shuffle: a | b', '@oracle': null, '@meter': '3/10', '@cite': null,
+    '@footnote': null, '@progress': null, '@clock': null, '@action': null };
+  const all = await pg.evaluate(() => INSERT_CMDS.map(c => '@' + c.id));
+  for (const id of Object.keys(fill)) assert.ok(all.includes(id), id + ' is still an insert command');
+  for (const tier of tiers) for (const [id, v] of Object.entries(fill)) {
+    if (only && !only.includes(id)) continue;
+    await pg.evaluate(tier => {
+      setVerbosity(tier); document.activeElement?.blur();
+      const o = mkNode('Other'), n = mkNode('Buy [[Other]] {=1+1} , then rest'); window.nid = n.id; window.link = `[[#${o.id}]]`;
+      root.children = [o, n, mkNode(`Cited [^${newFootnote('source')}]`)]; buildIndex(root); markDirty(); render();
+      focusNodeAtOffset(n.id, 21);
+    }, tier);
+    await settle(pg);
+    await pg.keyboard.type(id, { delay: 5 }); await settle(pg);
+    // This command, whatever else the word matches: by its row in the window, by its index in the inline menu.
+    await pg.evaluate(id => {
+      if (!ioCard.classList.contains('builder-open')) { slashState.activeIdx = slashState.matches.findIndex(m => m.id === id); return; }
+      const { label, desc } = INSERT_CMDS.find(c => c.id === id), at = (r, k) => r.querySelector('.cmd-' + k)?.textContent;
+      [...ioCard.querySelectorAll('.builder-item')].find(r => at(r, 'label') === label && at(r, 'desc') === desc).click();
+      ioCard.querySelector('.builder-search')?.focus();
+    }, id.slice(1));
+    await settle(pg);
+    if (await pg.evaluate(() => !_dialogFormEl && !ioCard.querySelector('.builder-pane .tpl-pick'))) { await pg.keyboard.press('Enter'); await settle(pg); }
+    if (await pg.evaluate(() => ioBack.classList.contains('on'))) {
+      await pg.evaluate(v => {
+        const pane = ioCard.querySelector('.builder-pane') || ioCard, cite = pane.querySelector('.tpl-pick');
+        if (cite) return cite.click();
+        const field = pane.querySelector('textarea, input:not([type=checkbox]):not([type=radio])');
+        if (v) { field.value = v; field.dispatchEvent(new Event('input', { bubbles: true })); }
+        (_dialogFormEl || pane.querySelector('.builder-form-submit, .io-foot .io-btn:last-child')).click();
+      }, v);
+      await waitFn(pg, () => !ioBack.classList.contains('on'), null, 3000).catch(() => assert.fail(`${tier}: ${id} did not submit`));
+      await settle(pg);
+    }
+    const got = await pg.evaluate(() => { commitActiveEdit(); return nodeById(nid).text.replaceAll(link, '#'); });
+    assert.match(got, /^Buy # \[\[math:\w+\]\] (\S.*), then rest$/, `${tier}: ${id} lands where it was typed`);
+  }
+};
+test('an inserted pill lands where it was asked for, from every @ command', { skip: skip() }, async () => {
+  const pg = await fresh(); await insertsAtTheTrigger(pg, ['guided', 'standard']); await pg.close();
+});
+test('an inserted pill lands where it was asked for on a phone', { skip: skip() }, async () => {
+  const pg = await touchPage(); await insertsAtTheTrigger(pg, ['guided'], ['@dice', '@progress', '@footnote', '@cite']); await touchCtx.close();
 });
 
 // #1877: the same walk for every EMBEDDED form (BUILDER_FORMS). Their Cancel re-rendered the pane
@@ -4784,7 +4840,7 @@ test('#1244 an imported source is citable by its own key, and both doors offer i
   await pg.evaluate(() => {
     const c = [...document.querySelectorAll('.node-content')].find(e => e.dataset.id === window.__claimId);
     enterEdit(c, nodeById(c.dataset.id)); c.focus(); activeContentId = c.dataset.id;
-    openCitePicker(window.__claimId, editableText(c).length);
+    openCitePicker(window.__claimId, { offset: editableText(c).length });
   });
   await settle(pg);
   const picks = await pg.evaluate(() => [...document.querySelectorAll('.tpl-row .tpl-pick')]
@@ -7340,7 +7396,7 @@ const OVERLAY_DRIVERS = {
   openCalendarDialog: 'openCalendarDialog()',
   openCaptureDialog: 'openCaptureDialog()',
   openCheckDialog: 'openCheckDialog(n.id)',
-  openCitePicker: 'openCitePicker(n.id, 0)',
+  openCitePicker: 'openCitePicker(n.id, { offset: 0 })',
   openColFmtDialog: 'openColFmtDialog(b, 5)',
   openConfirmDialog: "openConfirmDialog({ title: 'Delete this point?', message: 'Undo brings it back.', confirmLabel: 'Delete' })",
   openDataPackManager: 'openDataPackManager()',

@@ -2107,7 +2107,7 @@ function showFootnotesReport() {
 // every WRITTEN footnote (an empty one is not worth citing) and, on pick, drops a [^id] marker at the
 // caret so the SAME store footnote is cited again. Built on the shared shell (like the manager). The
 // caret splice point is captured before the dialog opens (offset), exactly as the link/image dialogs do.
-function openCitePicker(nodeId, offset) {
+function openCitePicker(nodeId, place) {
   const rows = footnoteReport(root).filter(r => r.text.trim());
   if (!rows.length) { flashHint('No footnotes to cite yet. Choose Footnote to write one first.'); return; }
   const _shell = openDialogShell({
@@ -2131,7 +2131,7 @@ function openCitePicker(nodeId, offset) {
     tag.textContent = r.refCount === 0 ? 'unreferenced' : `${r.refCount} use${r.refCount === 1 ? '' : 's'}`;
     pick.append(nm, tag);
     pick.setAttribute('aria-label', `Cite footnote ${r.number != null ? r.number : '(unreferenced)'}: ${r.text}`);
-    pick.addEventListener('click', () => { closeIo(); applyInlineInsertion(nodeId, offset, `[^${r.id}]`); });
+    pick.addEventListener('click', () => { closeIo(); applyInlineInsertion(nodeId, place.offset, `[^${r.id}]`); });
     row.append(pick);
     list.appendChild(row);
   });

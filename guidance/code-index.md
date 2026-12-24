@@ -1483,7 +1483,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `announceDebut` — Insert an inline artifact at the current caret (used by the "@" menu).
 - `DIRECT_INSERTS` — UXP-336: the @ inserts that open NO dialog. For these, insertInlineArtifact is the insert itself,
 - `builderPaneKind` — UXP-336: what the builder's right pane shows for a command, and so what applying it does. One
-- `insertInlineArtifact`
+- `heldPlace` — The place the open dialog will insert at: { nodeId, offset }, moved along when its point is reopened (enterEdit).
+- `insertInlineArtifact` — `at` is where the trigger stood when the caller knows: the command window has taken the caret with it.
 
 ## "@" insert menu inside base cells
 

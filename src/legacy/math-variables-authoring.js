@@ -468,12 +468,11 @@ function foldedPlace(node, offset) {
   const text = node.text, links = _typedLinks && _typedLinks.id === node.id ? _typedLinks.widths : null;
   let u = 0, last = 0, m;
   while ((m = RE.exec(text)) !== null) {
-    if (!m[1] && !links?.has(m.index)) continue;   // a link that was already a token is as wide as it was
     const gap = m.index - last;
     if (offset <= u + gap) break;
     u += gap;
     const sh = m[1] && artifactToShorthand(m[1], node[m[1] === 'var' ? 'vars' : m[1]]?.find(r => r.key === m[2]));
-    const lit = m[1] ? _promotedLit.get(m[2]) : links.get(m.index);   // #766: the literal width if just promoted from typed shorthand
+    const lit = m[1] ? _promotedLit.get(m[2]) : links?.get(m.index);   // #766: the literal width if just promoted from typed shorthand
     u += lit != null ? lit : (sh == null ? m[0].length : sh.length);
     last = m.index + m[0].length;
     if (offset < u) return { at: last, left: m[1] ? u - offset : 0 }; // inside the unfolded span → after the token

@@ -2867,6 +2867,10 @@ function enterEdit(content, node) {
   selFocusId = node.id;
   content.dataset.editing = '1';
   content.dataset.prevText = node.text; // baseline for a lightweight text-undo entry
+  // Reopened, the point counts by its new text: move what is held against the old, once, here.
+  for (const p of new Set([builderState, heldPlace])) if (p?.nodeId === node.id) {
+    p.offset = reopenedOffset(node, p.offset); p.back = reopenedOffset(node, p.back);
+  }
   unfoldArtifacts(node); // inline-able [[type:key]] tokens → editable {…} grammar text
   _typedLinks = null;
   content.innerHTML = editModeHTML(node);
