@@ -34204,7 +34204,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1173837;
+  const MAX_COMMENT_BYTES = 1173766;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +

@@ -13811,6 +13811,38 @@ test('#1802 an old-format footnote autosave restored from OPFS lifts its footnot
   } finally { await ctx.close(); await origin.close(); }
 });
 
+test('opening a point: its line becomes the title, and stays still when it should', { skip: skip() }, async () => {
+  const pg = await fresh();
+  // Opens the point `pick` names, holds the motion at its first frame, and reports where the title starts.
+  const open = pick => pg.evaluate(async pick => {
+    root.children = Array.from({ length: 60 }, (_, i) => mkNode('Point ' + i));
+    root.children[2].children = [mkNode('Inside')];
+    buildIndex(root); markDirty(); zoomTo(null); window.scrollTo(0, 0);
+    await new Promise(requestAnimationFrame);
+    const rows = [...document.querySelectorAll('#outline .node-content')];
+    const row = pick === 'below' ? rows.find(r => r.getBoundingClientRect().top > innerHeight + 5) : rows[2];
+    if (!row) return null;
+    const mark = el => { const t = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode(), r = document.createRange(); r.setStart(t, 0); r.setEnd(t, 1); const b = r.getBoundingClientRect(); return [b.left, b.top, b.height]; };
+    const line = mark(row);
+    zoomInto(row.dataset.id);
+    const te = document.querySelector('.zoom-title'), runs = te.getAnimations();
+    runs.forEach(a => { a.pause(); a.currentTime = 0; });
+    const off = mark(te).map((v, i) => Math.abs(v - line[i]));
+    const focus = document.activeElement.textContent;
+    runs.forEach(a => a.finish());
+    return { moves: runs.length, off: Math.max(...off), focus, rest: getComputedStyle(te).transform };
+  }, pick);
+  const seen = await open('shown');
+  assert.equal(seen.moves, 1);
+  assert.ok(seen.off < 1, `the title starts on its line, ${seen.off}px off`);
+  assert.equal(seen.focus, 'Inside', 'focus is already in the opened point');
+  assert.equal(seen.rest, 'none', 'and the title ends in its own place');
+  assert.equal((await open('below'))?.moves, 0, 'a line below the window has nowhere to come from');
+  await pg.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal((await open('shown')).moves, 0, 'reduced motion: none at all');
+  await pg.emulateMedia({ reducedMotion: null });
+});
+
 test('standalone distribution: index.html alone computes and reloads offline', { skip: skip() }, async t => {
   if (!browser) assert.fail(launchErr || 'no browser was launched');
   const dir = mkdtempSync(join(tmpdir(), 'pl-standalone-'));
