@@ -7739,6 +7739,16 @@ test('a point menu under a resting mouse changes no shortcut, and one you are in
   await waitFn(pg, () => bpop.contains(document.activeElement));
   await pg.keyboard.press('Control+d'); await settle(pg);
   assert.match(await outlineNow(pg), /^One,One,Two!/, 'the point whose menu it is, not the one the cursor was on');
+  for (const [key, want] of [['Control+Shift+Backspace', /^Two!\[Kid\],Three,Four/], ['Control+d', /^One,One,Two!/]]) {   // a menu asked for by right-click counts too
+    await behindWindow(pg, null, { focus: null }); await pg.mouse.move(2, 2);
+    await pg.locator('.bullet').first().click({ button: 'right' }); await waitFn(pg, () => bpop.classList.contains('on'));
+    await pg.keyboard.press(key); await settle(pg);
+    assert.match(await outlineNow(pg), want, 'right-clicked: ' + key);
+  }
+  await behindWindow(pg, null, { focus: null }); await pg.mouse.move(2, 2);
+  await pg.evaluate(() => document.querySelector('.bullet').focus()); await pg.keyboard.press('Enter'); await waitFn(pg, () => bpop.contains(document.activeElement));
+  await pg.keyboard.press('Control+Alt+Digit1'); await settle(pg);
+  assert.equal(await pg.evaluate(() => root.inboxes?.[0] === root.children[0].id), true, 'and the inbox set from it is that point');
   await pg.close();
 });
 // Focus can still end up behind a window (a caret set there, a click on its plain text). The next key brings it back.
@@ -7759,6 +7769,30 @@ test('a key pressed behind a window goes to the window, and never into the point
     await pg.keyboard.press('Tab'); assert.ok(await pg.evaluate(() => !!document.activeElement.closest('[aria-modal="true"]')), `${name}: Tab from nowhere goes in`);
     await pg.evaluate(() => document.activeElement.blur()); await pg.keyboard.press('Escape'); await settle(pg);
     assert.equal(await pg.evaluate(() => WINDOW_LAYERS.some(id => document.getElementById(id).classList.contains('on'))), false, `${name}: Escape from nowhere closes it`);
+  }
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+test('with windows stacked, or a form in one, a key from nowhere goes to the top one and Escape takes one step', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const up = () => pg.evaluate(() => ['io-back', 'graph-back', 'timeline-back'].filter(id => document.getElementById(id).classList.contains('on')).join());
+  const nowhere = () => pg.evaluate(() => document.activeElement.blur());
+  for (const [below, id] of [['openGraph()', 'graph-back'], ['openTimeline()', 'timeline-back']]) for (const above of ['openGuide()', 'launchBuilder()']) {
+    await behindWindow(pg, below); await pg.evaluate(o => { eval(o); }, above); await settle(pg);
+    assert.equal(await up(), 'io-back,' + id, 'precondition: two windows');
+    await nowhere(); await pg.keyboard.press('Tab');
+    assert.ok(await pg.evaluate(() => ioCard.contains(document.activeElement)), `${above} over ${below}: Tab goes into the one on top`);
+    await nowhere(); await pg.keyboard.press('Escape'); await settle(pg);
+    assert.equal(await up(), id, `${above} over ${below}: Escape closes the one on top`);
+  }
+  for (const [search, field] of [['Dice', '#io-fld-expr'], ['Meter', '.builder-field-input']]) {
+    await behindWindow(pg, WINDOWS['All commands'], { focus: '.builder-search' });
+    await pg.keyboard.type(search); await settle(pg); await pg.keyboard.press('Enter'); await settle(pg);
+    await pg.locator('.builder-pane ' + field).first().fill('4'); await nowhere();
+    await pg.keyboard.press('Escape'); await settle(pg);
+    assert.deepEqual([await up(), await pg.locator('.builder-pane ' + field).count()], ['io-back', 0], `${search}: the form closed and the window did not`);
+    await nowhere(); await pg.keyboard.press('Escape'); await settle(pg);
+    assert.equal(await up(), '', `${search}: the next one closes it`);
   }
   assert.deepEqual(pageErrors, []);
   await pg.close();

@@ -1016,6 +1016,7 @@ function attachBulletMenuGestures(bullet, node) {
     }, 200);
   });
   bullet.addEventListener('mouseleave', () => { clearTimeout(bpopShowTimer); scheduleBpopHide(); });
+  bullet.addEventListener('contextmenu', () => { bpop.dataset.asked = node.id; });
 }
 function attachDragHandlers(bullet, row, node) {
   // HTML5 drag-and-drop never fires on touch; skip it there (long-press menu covers

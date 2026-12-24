@@ -4256,9 +4256,8 @@ document.addEventListener('keydown', e => {
   if (ctrl && e.shiftKey && (e.key==='I' || e.key==='i')) { e.preventDefault(); toggleCapture(); return; }   // I = Inbox: toggle the capture strip (default slot)
   // ⌘/Ctrl+Shift+1..0 → capture to inbox N (0 = inbox 10). Opens the dialog targeting that
   // slot; if the slot is empty and a point is current (editing or row-cursor), that point
-  // becomes inbox N. e.code (Digit) is layout-safe. Not gated on a workspace — inboxes are
-  // in-doc points. If the capture dialog is already open its own textarea handler intercepts
-  // this first (moving the selector without reopening), so this branch is the closed-dialog path.
+  // becomes inbox N. e.code (Digit) is layout-safe. An open capture dialog's own textarea handler
+  // intercepts this first (moving the selector without reopening).
   if (ctrl && e.shiftKey && !e.altKey && /^Digit[0-9]$/.test(e.code)) {
     e.preventDefault();
     const d = +e.code.slice(5);
@@ -4270,7 +4269,7 @@ document.addEventListener('keydown', e => {
   if (ctrl && e.altKey && !e.shiftKey && /^Digit[0-9]$/.test(e.code)) {
     e.preventDefault();
     const d = +e.code.slice(5); const slot = d === 0 ? 10 : d;
-    const id = captureCurrentPointId();
+    const id = menuPointId() ?? captureCurrentPointId();
     if (id) { setInboxSlot(slot, id); flashHint(`Inbox ${slot === 10 ? '0' : slot} set to ` + crumbLabel(nodeById(id))); }
     else flashHint('Select a point first, then set it as an inbox');
     return;
@@ -4295,7 +4294,7 @@ document.addEventListener('keydown', e => {
   // Skip entirely when a plain text input (search box, dialog field) has focus, so a stale
   // row cursor can't be acted on from an unrelated field.
   const inTextInput = (() => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'); })();
-  const kbdTargetId = () => (bpop.contains(document.activeElement) && bpop.dataset.id) || (activeContentId ?? selFocusId ?? selAnchorId);
+  const kbdTargetId = () => menuPointId() ?? activeContentId ?? selFocusId ?? selAnchorId;
   if (!inTextInput) {
     // ⌘/Ctrl+. collapse · ⌘/Ctrl+, expand — from the cursor state (the edit-context handler
     // covers the while-editing case).

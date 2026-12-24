@@ -1166,7 +1166,7 @@ function panelRingStep(openIds, hereId, back) {
 
 // The windows: each covers the outline and takes the keyboard. A key is theirs while one is up, and when it was
 // pressed in one that has just closed (the path outlives the content).
-const WINDOW_LAYERS = ['io-back', 'graph-back', 'timeline-back', 'file-menu'];
+const WINDOW_LAYERS = ['file-menu', 'io-back', 'graph-back', 'timeline-back'];   // the topmost first: a dialog opens over the graph
 function keyIsForWindow(e) {
   return WINDOW_LAYERS.some(id => document.getElementById(id)?.classList.contains('on'))
     || e.composedPath().some(el => WINDOW_LAYERS.includes(el.id));
@@ -1174,14 +1174,14 @@ function keyIsForWindow(e) {
 // Focus should be in the window, and is not always: a caret set in a point behind it takes focus along, and a
 // click on plain text leaves it nowhere. The next key goes to the window then. Capture: ahead of the point's own.
 document.addEventListener('keydown', e => {
-  const layer = WINDOW_LAYERS.map(id => document.getElementById(id)).find(el => el.classList.contains('on') && el.id !== 'io-back')
-    || (ioBack.classList.contains('on') ? ioCard : null);
+  const top = WINDOW_LAYERS.map(id => document.getElementById(id)).find(el => el.classList.contains('on'));
   const behind = !!e.target.closest?.('#outline'), nowhere = e.target === document.body;
-  if (!layer || e.isComposing || !(behind || (nowhere && (e.key === 'Tab' || e.key === 'Escape')))) return;
+  if (!top || e.isComposing || !(behind || (nowhere && (e.key === 'Tab' || e.key === 'Escape')))) return;
   e.preventDefault(); e.stopPropagation();
-  const stops = [...layer.querySelectorAll(FOCUSABLE_SEL)].filter(el => el.getClientRects().length);
-  (stops.find(el => el.matches('.guide-search')) || stops.find(el => !el.closest('.io-head')) || stops[0])?.focus();
-  if (e.key === 'Escape') (document.activeElement.closest('[aria-modal]') ? document.activeElement : layer).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  const pane = top.querySelector('.builder-pane');   // All commands: its pane knows an open form from the window
+  if (e.key === 'Escape') { (pane || top.querySelector('[aria-modal]') || top).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); return; }
+  const stops = [...top.querySelectorAll(FOCUSABLE_SEL)].filter(el => el.getClientRects().length);
+  (stops.find(el => pane?.contains(el) && el.matches('input, textarea')) || stops.find(el => el.matches('.guide-search')) || stops.find(el => !el.closest('.io-head')) || stops[0])?.focus();
 }, true);
 
 // Which point a panel is ABOUT — where "back to the outline" lands when there is no armed caret

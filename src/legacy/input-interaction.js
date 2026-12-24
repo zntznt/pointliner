@@ -2268,7 +2268,8 @@ function showBulletPopup(nodeId, bulletEl, opts = {}) {
     // detached element.
     bulletEl = document.querySelector(`.node-content[data-id="${nodeId}"]`)?.closest('.node-row')?.querySelector('.bullet') || bulletEl;
   }
-  bpop.innerHTML = ''; bpop.dataset.id = nodeId;   // whose menu it is, for a shortcut pressed inside it
+  bpop.innerHTML = ''; bpop.dataset.id = nodeId;
+  if (opts.keyboard || opts.pillScope) bpop.dataset.asked = nodeId;
   // Which point to send focus back to when the menu is closed by keyboard (Escape).
   // Only set when opened from the keyboard — mouse hover must not steal focus.
   bpopReturnFocus = opts.keyboard ? nodeId : null;
@@ -2636,7 +2637,12 @@ function showBulletPopup(nodeId, bulletEl, opts = {}) {
   });
 }
 function scheduleBpopHide() { bpopTimer = setTimeout(hideBpop, 300); }
-function hideBpop() { bpop.classList.remove('on'); }
+function hideBpop() { bpop.classList.remove('on'); bpop.dataset.asked = ''; }
+// The point whose menu someone is IN or asked for, for a shortcut pressed there. Not one that a resting mouse opened.
+function menuPointId() {
+  const id = bpop.classList.contains('on') && bpop.dataset.id;
+  return id && (bpop.contains(document.activeElement) || bpop.dataset.asked === id) ? id : null;
+}
 // #1211: set by a mousedown inside #bpop (whose items act + hideBpop on the down-press). The trailing
 // click then has no menu under it and would fall through to the toolbar/canvas; swallow exactly that
 // one click in the capture phase, before any target handler (roll-log toggle, a point) can run. A

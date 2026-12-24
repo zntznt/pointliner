@@ -1438,6 +1438,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `showBulletPopup`
 - `scheduleBpopHide`
 - `hideBpop`
+- `menuPointId` — The point whose menu someone is IN or asked for, for a shortcut pressed there. Not one that a resting mouse opened.
 - `_bpopSwallowClick` — #1211: set by a mousedown inside #bpop (whose items act + hideBpop on the down-press). The trailing
 - `_bpopSwallowTimer`
 - `showTodoPicker` — Compact state + priority picker for a todo node. Reuses the #bpop element (so
