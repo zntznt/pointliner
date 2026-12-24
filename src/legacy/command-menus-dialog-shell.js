@@ -1349,7 +1349,7 @@ function buildChipRow(chips, inp, afterInsert) {
       if (typeof chip.insert === 'function') chip.insert(inp); else insertAtCaret(inp, chip.insert);
       inp.dispatchEvent(new Event('input', { bubbles: false }));
       if (afterInsert) afterInsert();
-      inp.focus();
+      if (!(IS_TOUCH && inp.dataset.tapFirst)) inp.focus();
     };
     b.addEventListener('mousedown', e => { e.preventDefault(); act(); });
     b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } });
@@ -1587,7 +1587,7 @@ function openDialogShell(opts) {
       if (!root.isConnected || !root.offsetParent) return;   // closed again before the frame
       if (root.contains(document.activeElement)) return;     // the caller chose its own field
       const first = [...root.querySelectorAll(FOCUSABLE_SEL)].find(e => !e.closest('.io-head'));
-      if (first) { first.focus(); return; }
+      if (first) { if (first.matches('input,textarea')) focusOnOpen(first, root); else first.focus(); return; }
       root.setAttribute('tabindex', '-1');                   // read-only report: the card itself
       root.focus();
     });
@@ -1730,6 +1730,7 @@ function openInsertDialog(opts) {
     // the first chip click overwrite the whole prefilled expression, since a chip inserts over the current
     // selection. Marked here, honored by the focus rAF below.
     if (i === 0 && f.chips && f.chips.length) inp.dataset.caretEnd = '1';
+    if (f.tapFirst) inp.dataset.tapFirst = '1';   // its chips alone can finish it (focusOnOpen)
     inputs[f.key] = inp;
     // #1175: two fields that are ALTERNATIVES, not a pair (Decimal places vs Significant figures).
     // Typing in one blanks the other, so the saved record only ever carries one and there is no
@@ -1830,6 +1831,7 @@ function openInsertDialog(opts) {
   requestAnimationFrame(() => {
     const f = root.querySelector('[data-first]');
     if (!f) return;
+    if (IS_TOUCH && f.dataset.tapFirst) { focusOnOpen(f, ioCard); return; }
     f.focus();
     // #1322: a chip field opens caret-at-end (incremental build); everything else select-alls (replace).
     if (f.dataset.caretEnd) { const p = f.value.length; f.setSelectionRange(p, p); } else f.select?.();   // a select has no select()
@@ -2022,7 +2024,7 @@ function openDiceDialog({ title, submitLabel, expr = '', existing = null, last =
     guideId: 'dice',   // #466
     submitLabel: submitLabel || 'Roll',
     fields: [
-      { key:'expr', label:'Formula', placeholder:'e.g. 2d6+3  4d6kh3  2d6!  4dF', value: (expr || '').replace(/\s+/g,''), chips: DICE_CHIPS,
+      { key:'expr', label:'Formula', placeholder:'e.g. 2d6+3  4d6kh3  2d6!  4dF', value: (expr || '').replace(/\s+/g,''), chips: DICE_CHIPS, tapFirst: true,
         hint: (last ? `Last roll: ${last}. ` : '') + 'A dice expression like 2d6+3. Keep/reroll, exploding, Fate and success-pool syntax are in the concept guide.' },
     ],
     validate: v => !!parseDice(v.expr, collectVars()),

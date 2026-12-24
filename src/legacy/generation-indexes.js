@@ -3398,7 +3398,7 @@ function openOracleDialog({ title = 'Yes/No oracle', submitLabel = 'Insert', bod
     guideId: 'oracle',   // #466
     title, submitLabel,
     fields: [
-      { key: 'body', label: 'Odds (Yes weight | No weight)', value: body, chips,
+      { key: 'body', label: 'Odds (Yes weight | No weight)', value: body, chips, tapFirst: true,
         placeholder: 'Yes 3 | No 1',
         hint: 'Pick a likelihood, or set the odds yourself. A "+ swing" chip adds the Yes-and / No-but twists (a six-way answer). The weight after each option tunes its chance, and can be a {= expression} over variables. Click the pill to ask again.',
         preview: v => {

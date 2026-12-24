@@ -12341,7 +12341,9 @@ test('a surface you finish by tapping opens without the keyboard on touch, and o
   const at = () => pg.evaluate(() => { const a = document.activeElement;
     return { typing: a.matches('input, textarea, [data-editing]'), ringed: a.matches('#io-card, #file-menu') && getComputedStyle(a).outlineStyle !== 'none', inside: !!a.closest('#io-card, #file-menu'), day: a.dataset.ep ? formatEpochDays(+a.dataset.ep) : null }; });
   const doors = { 'File menu': () => openFileMenu(), 'the guide': () => openGuide(), 'All commands': () => launchBuilder(),
-    'Refile': () => openRefileDialog(root.children[0].id), 'Tags': () => openTagBrowser(), 'Schedule': () => openDueDateDialog(root.children[1].id) };
+    'Refile': () => openRefileDialog(root.children[0].id), 'Tags': () => openTagBrowser(), 'Schedule': () => openDueDateDialog(root.children[1].id),
+    'Dice': () => openDiceDialog({ title: 'Dice', onResult() {} }), 'Oracle': () => openOracleDialog({ onResult() {} }),
+    'Distribution': () => { const n = root.children[0], r = makeDiceRoll('2d6'); n.dice = [r]; openDistributionPanel(n, 'dice', r.key); } };
   for (const [name, open] of Object.entries(doors)) {
     await pg.evaluate(open); await settle(pg);
     const f = await at();
@@ -12357,6 +12359,20 @@ test('a surface you finish by tapping opens without the keyboard on touch, and o
   assert.deepEqual(await at(), { typing: false, ringed: false, inside: true, day: '2027-01-15' }, 'picking a day does not raise it either');
   await pg.locator('#io-card .io-btn.primary').tap(); await settle(pg);
   assert.equal(await pg.evaluate(() => root.children[1].props.find(p => p.key === 'due').val), '2027-01-15');
+  // Dice and Oracle are finished on their chips, from the bullet-free All commands door too; tapping the field asks for the keyboard.
+  await pg.evaluate(() => { window.got = []; openDiceDialog({ title: 'Dice', onResult: r => got.push(r.expr) }); }); await settle(pg);
+  for (const chip of ['d6', 'd6', '+1']) await pg.locator('#io-card .io-chip', { hasText: chip === '+1' ? '+1' : /^d6$/ }).tap();
+  assert.equal((await at()).typing, false, 'nor do the chips');
+  await pg.locator('#io-card .io-btn.primary').tap(); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => got), ['2d6+1'], 'and they build the roll');
+  await pg.evaluate(() => { setVerbosity('guided'); focusNodeAtOffset(root.children[0].id, 3); document.activeElement.blur(); launchBuilder(); }); await settle(pg);
+  await pg.evaluate(() => [...ioCard.querySelectorAll('.builder-item')].find(r => r.querySelector('.cmd-label').textContent === 'Oracle (yes/no)').click()); await settle(pg);
+  assert.equal((await at()).typing, false, 'a form shown inside All commands');
+  await pg.locator('.builder-pane .io-chip', { hasText: /^Likely$/ }).tap();
+  assert.deepEqual([(await at()).typing, await pg.locator('.builder-pane input').first().inputValue()], [false, 'Yes 3 | No 1']);
+  await pg.locator('.builder-pane input').first().tap();
+  assert.equal((await at()).typing, true, 'tapping the field still types in it');
+  await pg.evaluate(() => { closeIo(); document.activeElement?.blur(); }); await settle(pg);
   // The negative case: here typing is the only way on.
   for (const [name, open] of [['repeat', () => openDueDateDialog(root.children[1].id, null, REPEAT_KEY)], ['math', () => openMathDialog({ title: 'Math', submitLabel: 'Insert', onResult() {} })]]) {
     await pg.evaluate(open); await settle(pg);
