@@ -7652,6 +7652,17 @@ test('sparkline — pure, deterministic, ramp-only; exact on a hand-computed cas
   assert.equal(c.sparkline([5,5,5,5], 8), '█');              // a constant spike → one full bar
 });
 
+test('glideFrom: an opened title starts on the line it came from', () => {
+  const from = { left: 120, top: 300, height: 22 }, to = { left: 44, top: 70, height: 44 }, box = { left: 40, top: 60 };
+  const g = c.glideFrom(from, to, box);
+  assert.equal(g.s, 0.5);
+  assert.deepEqual([box.left + g.x + g.s * (to.left - box.left), box.top + g.y + g.s * (to.top - box.top)], [from.left, from.top]);
+  assert.equal(c.glideFrom({ ...from, height: 60 }, to, box).s, 1, 'a taller line never makes the title start oversized');
+  for (const bad of [[null, to, box], [from, null, box], [from, to, null], [{ ...from, height: 0 }, to, box]]) assert.equal(c.glideFrom(...bad), null);
+  assert.match(fnBody(_src, 'zoomInto'), /const from = firstCharRect\([\s\S]*render\(\);[\s\S]*hideBlPanel\(\);\s*glideTitle\(from\);/, 'measured before the redraw, played after focus has landed');
+  assert.match(fnBody(_src, 'glideTitle'), /prefers-reduced-motion: reduce\)'\)\.matches\) return;/, 'reduced motion skips it: a shortened animation still paints its first frame');
+});
+
 test('distCurve: the shape, the 90% range and the average the headline prints, all in 0..1', () => {
   const even = host(c.distCurve(Array.from({ length: 1000 }, (_, i) => i)));
   assert.equal(even.ys.length, 32);

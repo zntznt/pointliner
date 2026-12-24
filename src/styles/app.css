@@ -477,6 +477,11 @@ body.base-zoom:not(.full-width) #vlist{max-width:720px;margin:0 auto}#search-emp
    font (from --zoom-title-size down to the body-text floor) until the text fits; if it
    still overflows at the floor, the title scrolls vertically within the cap. */
 .zoom-title{--zoom-title-size:30px;--zoom-title-max:40vh;font-size:var(--zoom-title-size);font-weight:640;font-family:var(--display-font);font-variation-settings:'opsz' 60;letter-spacing:-.025em;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--bdr);outline:none;white-space:normal;overflow-wrap:break-word;max-height:var(--zoom-title-max);overflow-y:auto;cursor:text}
+/* Opening a point: its line grows into the title, then the rest of the page fades in clear of it. */
+.zoom-glide{transform-origin:0 0;animation:zoom-glide var(--dur-move) cubic-bezier(.2,.8,.3,1)}
+.zoom-glide~*{animation:zoom-rest var(--dur-move) ease-out}
+@keyframes zoom-glide{from{transform:var(--glide)}}
+@keyframes zoom-rest{from,40%{opacity:0}}
 .zoom-title:empty::before{content:'(untitled)';color:var(--muted);font-style:italic;font-weight:400;pointer-events:none}
 .zoom-title:focus{box-shadow:0 0 0 2px var(--ring);border-radius:var(--r-xs)}
 .zoom-title:focus-visible{outline:2px solid var(--acc);outline-offset:1px}/* #399: the solid ring — the one diluted ring in the app was unrecorded */

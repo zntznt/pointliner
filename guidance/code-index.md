@@ -654,6 +654,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `zoomCleanup`
 - `provisionalToDrop` — #1613: which point leaving viewport `vp` removes, or null. Pure; `cleanup` is the reader's setting.
 - `dropProvisionalChild` — #1573: drop the point render() minted for an empty viewport, once that viewport is left, when
+- `firstCharRect` — Where the first visible character of a point's text sits on screen, or null.
+- `glideFrom` — The offset and scale that lay a title (its box, its first character) over the line it came from.
+- `glideTitle` — The opened point's line becomes the title. No line on screen (a link, a search hit), no motion.
 - `zoomInto`
 - `zoomTo`
 - `ZOOM_TITLE_MIN` — Fit the zoomed point's title inside its max height (--zoom-title-max). Shrink the font
