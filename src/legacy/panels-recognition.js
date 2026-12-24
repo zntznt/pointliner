@@ -3672,7 +3672,7 @@ document.getElementById('graph-back').addEventListener('keydown', e => {
   const focusable = [...panel.querySelectorAll('[tabindex="0"],button:not(:disabled):not([tabindex="-1"])')];
   if (!focusable.length) return;
   const first = focusable[0], last = focusable[focusable.length - 1];
-  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  if (e.shiftKey && (document.activeElement === first || document.activeElement === panel)) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 });
 // UXP-240: arrow navigation WITHIN the node group (one tab stop for the whole web). Document order,
@@ -3854,7 +3854,7 @@ document.getElementById('timeline-back').addEventListener('keydown', e => {
   const focusable = [...panel.querySelectorAll('[tabindex="0"],button:not(:disabled):not([tabindex="-1"])')];
   if (!focusable.length) return;
   const first = focusable[0], last = focusable[focusable.length - 1];
-  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  if (e.shiftKey && (document.activeElement === first || document.activeElement === panel)) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 });
 // UXP-240: arrow navigation WITHIN the row group. Up/Down walk rows because the timeline is a

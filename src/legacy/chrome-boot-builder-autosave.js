@@ -2942,7 +2942,10 @@ function renderBuilderPaneInto(cmd, container) {
       // branch). Not `{ ...cmd, id: e.id }`: that keeps the original cmd's _brace (whose guide wins the
       // lookup, so a brace command's chip shows the wrong entry) and, for a related entry whose id is
       // not a command id, resolves to null (a bare title). (#1025)
-      if (e) renderBuilderPaneInto({ _brace: { guide: e.id }, label: e.title, desc: '' }, container);
+      if (!e) return;
+      renderBuilderPaneInto({ _brace: { guide: e.id }, label: e.title, desc: '' }, container);
+      const title = container.querySelector('.guide-entry-title');   // the chip is gone; focusing the pane would load the command again
+      title.tabIndex = -1; title.focus();
     });
   });
 }
@@ -4059,7 +4062,7 @@ function openBuilder(trigger) {
       // A focused BUTTON already does the right thing with Enter (the browser fires its click).
       // Hijacking Enter here would make Tab-to-Cancel-then-Enter submit the form. Let any button
       // keep its native activation. (#1464)
-      if (e.target.closest && e.target.closest('button')) return;
+      if (e.target.closest && e.target.closest('button, .guide-entry-title')) return;   // a topic title: nothing to insert
       e.preventDefault();
       if (_dialogFormEl && !_dialogFormEl.disabled) { _dialogFormEl.click(); }
       else if (pane.querySelector('.builder-form-submit')) { builderFormApply(visibleCmds()[activeIdx], pane); }
@@ -4097,7 +4100,8 @@ function openBuilder(trigger) {
     else if (kind === 'dialog') showNestedDialog(cmd, pane);
     else renderBuilderPane(cmd);
   }
-  pane.addEventListener('focus', () => {
+  pane.addEventListener('focus', e => {
+    if (pane.contains(e.relatedTarget)) return;   // a click between its own controls, not an arrival
     const vis = visibleCmds();
     if (vis.length) loadPaneForCmd(vis[activeIdx]);
   });

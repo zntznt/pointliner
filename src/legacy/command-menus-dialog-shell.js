@@ -1918,7 +1918,7 @@ ioBack.addEventListener('keydown', e => {
   if (!focusable.length) return;
   const first = focusable[0], last = focusable[focusable.length - 1];
   if (e.shiftKey) {
-    if (document.activeElement === first) { e.preventDefault(); last.focus(); }
+    if (document.activeElement === first || document.activeElement === ioCard) { e.preventDefault(); last.focus(); }
   } else {
     if (document.activeElement === last) { e.preventDefault(); first.focus(); }
   }

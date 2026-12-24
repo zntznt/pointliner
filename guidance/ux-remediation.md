@@ -6628,7 +6628,7 @@ topic pages, so its title and its reading pane carry them too. Its command list 
 
 ## UXP-334 -- the builder's See-also chips drop focus to `<body>` (#1552)
 
-**Status: open.** P3. Found while driving #1552; a fix was attempted, measured, and rejected.
+**Status: shipped.** P3 / P1. Found while driving #1552; a fix was attempted, measured, and rejected.
 
 ### The defect, driven
 
@@ -6645,6 +6645,13 @@ that patch a mouse click on the second chip left the title on "Ready-made patter
 advancing. Something in the builder re-renders on focus and fights the naive fix. Whoever takes this
 must drive **both** paths, not just the keyboard one. Site: the
 `container.querySelectorAll('.guide-related-chip')` loop below `renderBuilderPaneInto`.
+
+**Shipped (2026-12-24):** the naive fix failed because the pane's own `focus` handler loads the selected
+command, so focusing the pane threw the new topic away. Focus goes to the new topic's title instead, and
+the pane reloads only when focus arrives from outside it, so a click in the text no longer goes back
+either. Driving it showed the same dead end everywhere: in all 48 dialogs, the graph and the timeline, a
+click on a blank part sent focus to `<body>`, where Escape is not heard and Enter opened the point behind.
+The cards take focus themselves now, the File menu too (`tabindex="-1"`), and Shift+Tab from a card wraps inside it.
 
 ---
 

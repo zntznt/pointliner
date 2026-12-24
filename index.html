@@ -3056,7 +3056,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
 .var-pick-card:focus-visible,.dice-edit:focus-visible,.mk-edit:focus-visible,.gr-edit:focus-visible,
 .math-edit:focus-visible,.var-edit:focus-visible,.est-edit:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 /* menu rows: inset ring so the scrollable panel doesn't clip it (matches #bpop) */
-#io-card:focus,#file-menu:focus{outline:none}   /* the panel itself, not a control: focusOnOpen */
+#io-card:focus,#file-menu:focus,#graph-panel:focus,#timeline-panel:focus{outline:none}   /* the panel itself, not a control: a click on a blank part of it, or focusOnOpen */
 #file-menu .cmd-item:focus-visible,.mt-col-item:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
 /* reduced motion (UXP-17): collapse every animation/transition to imperceptible.
    Additive and global — subsumes the two earlier per-widget rules. */
@@ -3179,7 +3179,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
   <div id="chronicle-strip" role="region" aria-label="Chronicle"></div>
   <div id="agenda-strip" role="region" aria-label="Agenda"></div>
 </div>
-<div id="file-menu" role="dialog" aria-modal="true" aria-label="File menu">
+<div id="file-menu" role="dialog" aria-modal="true" aria-label="File menu" tabindex="-1">
   <!-- Header + two-pane body mirror the concept guide (#603): a title-and-search header row, then a
        category nav on the left and the selected category's actions on the right. Rows keep their ids
        so every handler wired elsewhere by id still fires; only their grouping/presentation changed. -->
@@ -3308,11 +3308,11 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
 <div id="brace-preview" aria-hidden="true"></div>
 <div id="tbtn-tooltip" aria-hidden="true" role="tooltip"></div>
 <!-- inline-insert dialog (links / images) -->
-<div id="io-back"><div id="io-card" role="dialog" aria-modal="true"></div></div>
+<div id="io-back"><div id="io-card" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 <!-- link graph overlay (#516): a full-viewport browsable web of the document's internal links -->
-<div id="graph-back"><div id="graph-panel" role="dialog" aria-modal="true" aria-label="Link graph"></div></div>
+<div id="graph-back"><div id="graph-panel" role="dialog" aria-modal="true" aria-label="Link graph" tabindex="-1"></div></div>
 <!-- timeline overlay (#516): a full-viewport chronological browse of every dated point -->
-<div id="timeline-back"><div id="timeline-panel" role="dialog" aria-modal="true" aria-label="Timeline"></div></div>
+<div id="timeline-back"><div id="timeline-panel" role="dialog" aria-modal="true" aria-label="Timeline" tabindex="-1"></div></div>
 <!-- drag indicator -->
 <div id="drop-line"></div>
 <!-- multi-select action bar -->
@@ -27414,7 +27414,7 @@ ioBack.addEventListener('keydown', e => {
   if (!focusable.length) return;
   const first = focusable[0], last = focusable[focusable.length - 1];
   if (e.shiftKey) {
-    if (document.activeElement === first) { e.preventDefault(); last.focus(); }
+    if (document.activeElement === first || document.activeElement === ioCard) { e.preventDefault(); last.focus(); }
   } else {
     if (document.activeElement === last) { e.preventDefault(); first.focus(); }
   }
@@ -44553,7 +44553,7 @@ document.getElementById('graph-back').addEventListener('keydown', e => {
   const focusable = [...panel.querySelectorAll('[tabindex="0"],button:not(:disabled):not([tabindex="-1"])')];
   if (!focusable.length) return;
   const first = focusable[0], last = focusable[focusable.length - 1];
-  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  if (e.shiftKey && (document.activeElement === first || document.activeElement === panel)) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 });
 // UXP-240: arrow navigation WITHIN the node group (one tab stop for the whole web). Document order,
@@ -44735,7 +44735,7 @@ document.getElementById('timeline-back').addEventListener('keydown', e => {
   const focusable = [...panel.querySelectorAll('[tabindex="0"],button:not(:disabled):not([tabindex="-1"])')];
   if (!focusable.length) return;
   const first = focusable[0], last = focusable[focusable.length - 1];
-  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  if (e.shiftKey && (document.activeElement === first || document.activeElement === panel)) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 });
 // UXP-240: arrow navigation WITHIN the row group. Up/Down walk rows because the timeline is a
@@ -47712,7 +47712,10 @@ function renderBuilderPaneInto(cmd, container) {
       // branch). Not `{ ...cmd, id: e.id }`: that keeps the original cmd's _brace (whose guide wins the
       // lookup, so a brace command's chip shows the wrong entry) and, for a related entry whose id is
       // not a command id, resolves to null (a bare title). (#1025)
-      if (e) renderBuilderPaneInto({ _brace: { guide: e.id }, label: e.title, desc: '' }, container);
+      if (!e) return;
+      renderBuilderPaneInto({ _brace: { guide: e.id }, label: e.title, desc: '' }, container);
+      const title = container.querySelector('.guide-entry-title');   // the chip is gone; focusing the pane would load the command again
+      title.tabIndex = -1; title.focus();
     });
   });
 }
@@ -48829,7 +48832,7 @@ function openBuilder(trigger) {
       // A focused BUTTON already does the right thing with Enter (the browser fires its click).
       // Hijacking Enter here would make Tab-to-Cancel-then-Enter submit the form. Let any button
       // keep its native activation. (#1464)
-      if (e.target.closest && e.target.closest('button')) return;
+      if (e.target.closest && e.target.closest('button, .guide-entry-title')) return;   // a topic title: nothing to insert
       e.preventDefault();
       if (_dialogFormEl && !_dialogFormEl.disabled) { _dialogFormEl.click(); }
       else if (pane.querySelector('.builder-form-submit')) { builderFormApply(visibleCmds()[activeIdx], pane); }
@@ -48867,7 +48870,8 @@ function openBuilder(trigger) {
     else if (kind === 'dialog') showNestedDialog(cmd, pane);
     else renderBuilderPane(cmd);
   }
-  pane.addEventListener('focus', () => {
+  pane.addEventListener('focus', e => {
+    if (pane.contains(e.relatedTarget)) return;   // a click between its own controls, not an arrival
     const vis = visibleCmds();
     if (vis.length) loadPaneForCmd(vis[activeIdx]);
   });

@@ -7592,6 +7592,63 @@ test('every dialog and menu opens, keeps its buttons in view, and uses the share
   await pg.close();
 });
 
+// A click on something that takes no focus gives it to the nearest thing around it that does. With nothing in
+// the window to catch it that was the page, where Escape is not heard and Enter opened the point behind.
+test('a click on a blank part of any window keeps the keyboard in it', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const bad = []; let seen = 0;
+  const windows = { ...OVERLAY_DRIVERS, 'the graph': 'openGraph()', 'the timeline': 'openTimeline()', 'All commands': 'launchBuilder()', 'the guide': 'openGuide()' };
+  for (const [name, js] of Object.entries(windows)) {
+    await seedOverlays(pg);
+    await pg.evaluate(`{ const [n, list, cited, deck, b, q] = root.children, el = document.querySelector('.node-content'); ${js}; void 0; }`);
+    await settle(pg);
+    const box = await pg.evaluate(() => {
+      const card = fileMenu.classList.contains('on') ? fileMenu : ['io', 'graph', 'timeline'].filter(k => document.getElementById(k + '-back').classList.contains('on')).map(k => document.getElementById(k === 'io' ? 'io-card' : k + '-panel'))[0];
+      if (!card) return null;   // a menu, not a window
+      const r = card.getBoundingClientRect(); return { x: r.left + 4, y: r.top + 4 };   // inside its edge, where nothing is
+    });
+    if (!box) { await pg.evaluate(() => { hideBpop(); clearSelection(); hideColPanel(); hideCellPop(); hideSlashMenu(); closeRollPalette(); closeVarPanel(); hideFnPanel(); hideBlPanel(); closeCapture(); closeFileMenu(); noteEditId = null; document.activeElement?.blur(); }); continue; }
+    seen++;
+    await pg.mouse.click(box.x, box.y);
+    if (await pg.evaluate(() => !document.activeElement.closest('[aria-modal="true"], #file-menu'))) bad.push(name + ': focus left it');
+    await pg.keyboard.press('Shift+Tab');
+    if (await pg.evaluate(() => !document.activeElement.closest('[aria-modal="true"], #file-menu'))) bad.push(name + ': Shift+Tab left it');
+    for (let i = 0; i < 2; i++) await pg.keyboard.press('Escape');   // a calendar or a form steps back once first
+    await settle(pg);
+    if (await pg.evaluate(() => !!document.querySelector('#io-back.on, #graph-back.on, #timeline-back.on, #file-menu.on'))) bad.push(name + ': Escape did not close it');
+    await pg.evaluate(() => { closeIo(); closeGraph(); closeTimeline(); document.activeElement?.blur(); });
+  }
+  assert.ok(seen > 45, `precondition: the windows were opened (${seen})`);
+  assert.deepEqual(bad, []);
+  await pg.close();
+});
+
+test('a See also topic in All commands opens in place and keeps the keyboard', { skip: skip() }, async () => {
+  const pg = await fresh();
+  for (const how of ['click', 'Enter']) {
+    await pg.evaluate(() => { closeIo(); document.activeElement?.blur(); const n = mkNode('Buy milk'); window.nid = n.id; root.children = [n]; buildIndex(root); markDirty(); render(); launchBuilder(); });
+    await settle(pg);
+    await pg.locator('.builder-item', { hasText: 'Progress' }).first().click(); await settle(pg);
+    const title = () => pg.evaluate(() => [document.querySelector('.builder-pane .guide-entry-title').textContent, document.activeElement.className, document.activeElement.textContent]);
+    const go = async () => {
+      const chip = pg.locator('.builder-pane .guide-related-chip').first(), to = await chip.textContent();
+      if (how === 'click') await chip.click(); else { await chip.focus(); await pg.keyboard.press('Enter'); }
+      await settle(pg); return to;
+    };
+    for (let i = 0; i < 2; i++) { const to = await go(); assert.deepEqual(await title(), [to, 'guide-entry-title', to], `${how}: topic ${i + 1} is open and its title has focus`); }
+    const here = (await title())[0];
+    await pg.locator('.builder-pane .guide-entry-body').first().click({ position: { x: 4, y: 4 } }); await settle(pg);
+    assert.equal((await title())[0], here, `${how}: a click in its text does not go back to the command`);
+    await pg.locator('.builder-pane .guide-related-chip').first().focus(); await pg.keyboard.press('Enter'); await settle(pg);
+    await pg.keyboard.press('Enter'); await settle(pg);
+    assert.equal(await pg.evaluate(() => nodeById(nid).text), 'Buy milk', `${how}: Enter on a topic title inserts nothing`);
+    await pg.keyboard.press('Escape'); await settle(pg);
+    assert.equal(await pg.evaluate(() => ioBack.classList.contains('on')), false, `${how}: Escape closes the window`);
+  }
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 test('a tip waits for the dialog to close, and an error does not', { skip: skip() }, async () => {
   const pg = await fresh();
   const toast = () => pg.evaluate(() => { const e = document.getElementById('flash-hint'); return e && +e.style.opacity ? e.textContent : ''; });
