@@ -655,6 +655,33 @@ async function markersHold(opts) {
   assert.deepEqual(pg.__errs, []);
   await ctx.close();
 }
+// A flex or grid box makes every loose run of text beside a bold word, a pill or a search hit a column of its own.
+test('every kind of line reads as one sentence, whatever is in it, and a search moves none of them', { skip: skip() }, async () => {
+  for (const phone of [false, true]) {
+    const pg = phone ? await touchPage() : await fresh();
+    if (phone) await pg.setViewportSize({ width: 375, height: 700 });
+    const r = await pg.evaluate(async () => {
+      const said = 'Pay **the train** fare, `bring` cash {2d6} to [Ana](https://a.example) #trip about the train on https://example.com/' + 'long'.repeat(40);
+      const kinds = ['', '- [ ] ', '- [x] ', 'TODO [#A] ', '> ', '1. ', '- ', '# ', '### ', '>! '].map(k => k + said).concat('- [ ] ' + said + '\n- [ ] and **one** more train');
+      const list = mkNode('Trip'); list.children = kinds.map(t => { const n = mkNode(t); n.type = deriveTypeFromText(t) || n.type; n.checked = todoDoneFromText(t); promoteInlineShorthand(n); return n; });
+      root.children = [list]; buildIndex(root, null); markDirty(); render(); document.activeElement?.blur();
+      const frames = () => new Promise(f => requestAnimationFrame(() => requestAnimationFrame(f)));
+      const row = n => document.querySelector(`.node-content[data-id="${n.id}"]`);
+      const look = () => list.children.map(n => { const c = row(n), w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT), loose = []; let t;
+        while ((t = w.nextNode())) { const p = t.parentElement; if (t.data.trim() && p.childNodes.length > 1 && /flex|grid/.test(getComputedStyle(p).display) && !p.closest('[data-key], .dice-roll')) loose.push(t.data.trim().slice(0, 20)); }
+        const g = document.createRange(); g.selectNodeContents(c);
+        return { line: n.text.slice(0, 12), loose: loose.join(' / '), spill: Math.max(0, Math.round(g.getBoundingClientRect().right - c.getBoundingClientRect().right)), h: Math.round(c.getBoundingClientRect().height) }; });
+      await frames(); const plain = look();
+      const s = document.getElementById('search-box'); s.value = 'train'; s.dispatchEvent(new Event('input', { bubbles: true }));
+      for (let i = 0; i < 60 && list.children.some(n => !row(n)?.querySelector('mark')); i++) await frames();
+      return { plain, hit: look(), marks: list.children.filter(n => row(n)?.querySelector('mark')).length };
+    });
+    assert.equal(r.marks, 11, 'precondition: the search marked every line');
+    for (const [i, p] of r.plain.entries()) for (const x of [p, r.hit[i]]) assert.deepEqual([x.loose, x.spill <= 1, x.h], ['', true, p.h], `${phone ? 'phone' : 'desktop'} ${JSON.stringify(x)}`);
+    assert.deepEqual(pageErrors, []);
+    await pg.close();
+  }
+});
 test('on a desktop a marker sits on its first line and opening a point moves nothing', { skip: skip() }, () =>
   markersHold({ viewport: { width: 1280, height: 1400 } }));
 test('on a phone a marker sits on its first line and opening a point moves nothing', { skip: skip() }, () =>

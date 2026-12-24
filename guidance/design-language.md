@@ -252,6 +252,9 @@ two shapes, two meanings. State, priority and progress chips share one metric (`
   (#1819, census-tested). The row cursor is the focus indicator in row mode, so it is the same solid
   2px accent outline; a selected row adds a 3px accent bar to its tint, and paints `Highlight`
   under forced colors (#1820).
+- **A line reads as one sentence.** Where a row lays out a marker beside its words (a to-do's box), the
+  words are one element: loose text in a flex row turns every bold word, pill and search hit into a
+  column of its own.
 - **A pill shows its result.** The capsule already says something is computed, so the recipe
   (`.math-expr`, `.dice-formula`, `.est-expr`) leaves a healthy pill and reads in its tooltip, its
   accessible name and its editor, in every verbosity tier. It stays on the pill only when the pill is
