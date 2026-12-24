@@ -3888,7 +3888,7 @@ function openBuilder(trigger) {
     // of applying immediately. The form's submit handler does the insert + close.
     const formCfg = BUILDER_FORMS[cmd.id] || BUILDER_FORMS['@' + cmd.id];
     if (formCfg) {
-      showBuilderForm(cmd, pane, formCfg);
+      if (formIsUp()) enterPane(); else showBuilderForm(cmd, pane, formCfg);
       return;
     }
     // (#1267) A Patterns recipe drops a whole working line/block below (or into an empty current point),
@@ -4105,7 +4105,7 @@ function openBuilder(trigger) {
     if (!ioCard.contains(document.activeElement)) pane.focus();   // closing a form put the caret behind
   }
   function formIsUp() {
-    const up = _restoreState ? _dialogGuideCmd : pane.querySelector('.builder-form') && _builderFormCmd;
+    const up = pane.querySelector('.builder-form') ? _builderFormCmd : _restoreState && _dialogGuideCmd;
     return !!up && up === visibleCmds()[activeIdx];
   }
   function enterPane() {

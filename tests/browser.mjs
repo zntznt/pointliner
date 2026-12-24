@@ -9784,6 +9784,20 @@ test('All commands: Tab from the search box goes back into the open form, with w
     await pg.locator('.builder-search').fill('heading'); await pg.keyboard.press('Tab'); await pg.keyboard.type('Z'); const other = await now();
     if (!other.inside || other.text !== 'One,Two') bad.push(`${name}: to another ${JSON.stringify(other)}`);
   }
+  // The same row again, then Enter or a double-click: still the form you were filling in.
+  for (const again of ['Enter', 'double-click']) {
+    await open();
+    const row = pg.locator('.builder-item', { hasText: 'Meter' }).first();
+    await row.click(); await settle(pg); await pg.locator('.builder-pane [data-bf="value"]').fill('77');
+    if (again === 'Enter') { await row.click(); await pg.keyboard.press('Enter'); } else await row.dblclick();
+    await settle(pg);
+    assert.deepEqual(await pg.evaluate(() => [ioCard.querySelector('[data-bf="value"]')?.value, ioCard.contains(document.activeElement)]), ['77', true], again);
+  }
+  // One form, then another command's: the way back goes to the command that is highlighted.
+  await open(); const search = pg.locator('.builder-search');
+  for (const [q, v] of [['math', '6*7'], ['meter', '77']]) { await search.fill(q); await pg.keyboard.press('Enter'); await settle(pg); await pg.keyboard.type(v); }
+  await search.fill('math'); await pg.keyboard.press('Tab'); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => [document.activeElement.id, ioCard.querySelectorAll('.builder-form').length]), ['io-fld-expr', 0], 'the math form, not the meter\'s');
   assert.ok(forms >= 15, 'precondition: commands with forms, found ' + forms);
   assert.deepEqual(bad, []);
   await open(); await pg.keyboard.type('dice'); await pg.keyboard.press('Enter'); await settle(pg); await pg.keyboard.type('4d8');
