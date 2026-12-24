@@ -1234,6 +1234,22 @@ test('a click or a tap puts the caret on the letter pressed, in every kind of li
     await pg.close();
   }
 });
+// The same two rules in the masthead of an opened point, which has an editor of its own.
+test('a click or a double-click in the big title of an opened point lands on the word pressed', { skip: skip() }, async () => {
+  const pg = await fresh();
+  for (const [text, word] of [['Plain title words', 'title'], ['A **bold** title here', 'title'], ['Ask [Ana](https://example.com/abc) about keys', 'about'], ['- [ ] Pay the fare', 'fare'], ['# Heading title', 'title']]) for (const clicks of [1, 2]) {
+    await pg.mouse.move(2, 2);
+    await pg.evaluate(t => { document.activeElement?.blur(); if (focusedId) zoomTo(null); const n = mkNode(t); n.type = deriveTypeFromText(t) || n.type; n.children = [mkNode('Kid')]; root.children = [n]; buildIndex(root, null); markDirty(); render(); zoomTo(n.id); document.activeElement?.blur(); }, text);
+    await settle(pg);
+    const at = await pg.evaluate(w => { const x = document.createTreeWalker(document.querySelector('.zoom-title'), NodeFilter.SHOW_TEXT); let n;
+      while ((n = x.nextNode())) { const i = n.data.indexOf(w); if (i >= 0) { const g = document.createRange(); g.setStart(n, i + 1); g.setEnd(n, i + 2); const b = g.getBoundingClientRect(); return [b.left + 1, b.top + b.height / 2]; } } }, word);
+    await pg.mouse.click(...at, { clickCount: clicks }); await settle(pg);
+    const got = await pg.evaluate(() => { const e = document.querySelector('.zoom-title[data-editing]'), s = getSelection(), g = document.createRange(); g.setStart(e, 0); g.setEnd(s.anchorNode, s.anchorOffset); return [g.toString().length, s.toString()]; });
+    assert.deepEqual(got, clicks === 1 ? [text.lastIndexOf(word) + 1, ''] : [text.lastIndexOf(word), word], `${clicks} on ${word} in ${text}`);
+  }
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
 // The first press swaps in the raw text, so the second falls on whatever slid under the pointer.
 test('a double-click selects the word pressed, exactly, whatever the line hides before it', { skip: skip() }, async () => {
   const pg = await fresh();

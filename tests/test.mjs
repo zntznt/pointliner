@@ -15910,6 +15910,8 @@ test('a click on shown words means a place in the raw text, never in a hidden ad
   assert.equal(at('- [x] **x** marks', '', 'x', 0, ' marks'), '- [x] **|x** marks');
   assert.equal(at('See [Ana](https://e.com "Dr. A").', 'See Ana', '.', 1), 'See [Ana](https://e.com "Dr. A").|');
   assert.equal(at('Pay {1.50|2.75}.', 'Pay 2.75', '.', 1), null, 'shown twice, spelled once: not for this to guess');
+  assert.equal(at('**a** [[dice:x1a]] a', 'a 9', ' a', 2), '**a** [[dice:x1a]] a|', 'nor a pill\'s own key');
+  assert.equal(at('**Read** [[Budget]] again', 'Read', ' [[Budget]] again', 4), '**Read** [[B|udget]] again', 'brackets that are only text are read as text');
   assert.equal(at('Cost {2d6}', '', 'Cost ', 5, '9'), 'Cost |{2d6}', 'before a pill is not after it');
   assert.equal(clickedOffset('{2d6}', '9', 0, '9', 1), null, 'a result the text does not spell');
   assert.equal(clickedOffset('abc', 'abc', 0, '', 0), null);

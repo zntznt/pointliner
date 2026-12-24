@@ -1048,7 +1048,7 @@ const LINE_MARKER = /^[ \t]*(?:[-*+] (?:\[.\] )?|\d+[.)] |#{1,6} |> )/gm;   // `
 function clickedOffset(raw, shown, from, run, at) {
   if (!run.trim()) return null;
   const blank = c => m => c.repeat(m.length);
-  const said = raw.replace(LINE_MARKER, blank('\x01')).replace(/\{[^{}]*\}/g, blank('\x01')).replace(/\]\((?:[^()\n]|\([^()\n]*\))*\)/g, blank('\0'));
+  const said = raw.replace(LINE_MARKER, blank('\x01')).replace(/\{[^{}]*\}|\[\[(?:#|[a-z]+:)[^\]|\n]*/g, blank('\x01')).replace(/\]\((?:[^()\n]|\([^()\n]*\))*\)/g, blank('\0'));
   if (said.split(run).length !== shown.split(run).length) return null;
   let i = -1;
   for (let nth = shown.slice(0, from).split(run).length; nth > 0; nth--) i = said.indexOf(run, i + 1);
