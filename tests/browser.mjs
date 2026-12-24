@@ -7663,6 +7663,16 @@ test('after a click on a blank part, Escape steps back once, the page keys scrol
   assert.ok(l > 100 && y === 0, `the timeline: Page Down scrolls it (${l}), not the page behind (${y})`);
   await pg.keyboard.press('Escape'); await settle(pg);
   await start(); await pg.evaluate(() => openGrammarDialog({ title: 'Grammar', onResult() {} })); await settle(pg);
+  // Tab from a clicked list goes to its neighbors, both ways, by the app's own step (one browser left the window here).
+  await pg.evaluate(() => openRefileDialog(root.children[0].id)); await settle(pg);
+  const list = await pg.evaluate(() => { const e = [...ioCard.querySelectorAll('*')].find(e => e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY)), r = e.getBoundingClientRect(); for (let y = r.top + 1; y < r.bottom; y++) for (let x = r.left + 1; x < r.left + 5; x++) if (document.elementFromPoint(x, y) === e) return { x, y }; });
+  for (const key of ['Tab', 'Shift+Tab']) {
+    await pg.mouse.click(list.x, list.y);
+    assert.ok(await pg.evaluate(() => document.activeElement.classList.contains('scroll-hold')), 'precondition: the list has the click');
+    const own = await pg.evaluate(k => { const e = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: k !== 'Tab', bubbles: true, cancelable: true }); document.activeElement.dispatchEvent(e); return [e.defaultPrevented, !!document.activeElement.closest('#io-card'), document.activeElement.classList.contains('scroll-hold')]; }, key);
+    assert.deepEqual(own, [true, true, false], `${key} from a clicked list`);
+  }
+  await pg.evaluate(() => closeIo()); await pg.evaluate(() => openGrammarDialog({ title: 'Grammar', onResult() {} })); await settle(pg);
   const area = pg.locator('#io-card textarea').first();
   await area.fill(Array(60).fill('line').join('\n')); await area.click();
   assert.ok(await area.evaluate(e => e === document.activeElement && getComputedStyle(e).outlineStyle + getComputedStyle(e).boxShadow !== 'nonenone' && !e.classList.contains('scroll-hold')), 'a long text box is a field, not a list: it keeps its own focus look');

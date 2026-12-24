@@ -1909,9 +1909,16 @@ function keepPageKeys(e, card) {
     if (el.matches('input, textarea, select, [contenteditable="true"]')) return;   // a field focuses itself
     if (!(el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY))) continue;
     if (el.hasAttribute('tabindex')) return;
-    const drop = () => { el.removeAttribute('tabindex'); el.classList.remove('scroll-hold'); };
+    const tab = k => {   // to the stop beside it, by hand: Firefox steps from here straight out of the window
+      if (k.key !== 'Tab' || k.target !== el || k.defaultPrevented) return;
+      const stops = [...card.querySelectorAll(FOCUSABLE_SEL)].filter(s => s.getClientRects().length);
+      const after = s => el.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING;
+      const to = k.shiftKey ? stops.filter(s => !after(s)).at(-1) || stops.at(-1) : stops.find(after) || stops[0];
+      if (to) { k.preventDefault(); k.stopPropagation(); to.focus(); }
+    };
+    const drop = () => { el.removeAttribute('tabindex'); el.classList.remove('scroll-hold'); el.removeEventListener('keydown', tab); };
     el.tabIndex = -1; el.classList.add('scroll-hold');
-    el.addEventListener('blur', drop, { once: true });
+    el.addEventListener('blur', drop, { once: true }); el.addEventListener('keydown', tab);
     setTimeout(() => { if (document.activeElement !== el) drop(); });   // a control in it was clicked instead
     return;
   }
