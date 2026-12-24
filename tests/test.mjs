@@ -35020,13 +35020,13 @@ test('#1466 the restored run replaces the seeded query instead of following it',
 
   // CALL SITE — one consumer, the dismissal path, and it still passes the state's own query length
   assert.match(fnBody(_src, 'builderReturnTypedText'),
-    /restoreTypedRun\(builderSpliceText\(node\), builderSpliceOffset\(node, st\.offset\), st\.query\.length, typed\)/);
+    /const from = builderSpliceOffset\(node, st\.offset\)[\s\S]*restoreTypedRun\(builderSpliceText\(node\), from, st\.query\.length, typed\)/);
   // the invariant the replace rests on: the box is seeded from that same query (#1396)
   assert.match(_src, /let filterQ = \(builderState && builderState\.query\) \|\| '';/);
   assert.match(_src, /if \(filterQ\) searchEl\.value = filterQ;/);
-  // and an empty box still returns early, which is why replacing can never delete a seed the user
+  // and an empty box still splices nothing, which is why replacing can never delete a seed the user
   // did not touch — the one boundary left deliberately where it was
-  assert.match(fnBody(_src, 'builderReturnTypedText'), /const typed = document\.querySelector\('\.builder-search'\)\?\.value \|\| '';\s*\n\s*if \(!typed\) return;/);
+  assert.match(fnBody(_src, 'builderReturnTypedText'), /const typed = document\.querySelector\('\.builder-search'\)\?\.value \|\| '';[\s\S]*if \(typed\) \{\s*node\.text = restoreTypedRun\(/);
 });
 
 test('#1108 the trigger stops firing on a bare slash mid-prose', () => {
@@ -35113,7 +35113,7 @@ test('#1108 dismissal is a CANCEL that returns the text; apply is not', () => {
   // preservation - which is why four sentences could vanish with a green suite.
   assert.match(_src, /function closeBuilder\(cancelled = false\)/,
     'closeBuilder distinguishes cancel from apply');
-  assert.match(_src, /else if \(cancelled\) builderReturnTypedText\(\);/,
+  assert.match(fnBody(_src, 'closeBuilder'), /\n  if \(cancelled\) builderReturnTypedText\(\);\n  closeBuilderWindow\(\);/,
     'only a cancel restores - an apply already spliced its result, so restoring would double it');
   const rt = fnBody(_src, 'builderReturnTypedText');
   assert.ok(rt.length > 60, 'builderReturnTypedText exists (fnBody returns \'\' on a miss)');

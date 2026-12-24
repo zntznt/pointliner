@@ -27,6 +27,7 @@ function insertSigilNeedsSpace(text, off) {
 // `opts.force` = a BUTTON asked for this menu, so the bare-trigger carve-out below does not apply.
 // #1108 suppresses a lone mid-text `@` because typed punctuation is not a command, but a control
 // named "Insert a pill" is not punctuation (#1516).
+let _dismissedRun = null;   // { id, offset } of a trigger whose command window was cancelled mid-word
 function checkSlash(content, nodeId, opts) {
   const pos = getCaretOffset(content);
   const before = editableText(content).slice(0, pos);
@@ -39,12 +40,14 @@ function checkSlash(content, nodeId, opts) {
   // brace ({= sum(cost)}/base) must open the menu, not stay glued to the pill as literal text. The
   // no-match branch below hides the menu, so a stray `}/2` in prose just flashes and closes (safe) (#919).
   const m = before.match(/(^|[\s}])([/@])(\w*(?::.*)?)$/);
-  if (!m) { hideSlashMenu(); return; }
+  if (!m) { _dismissedRun = null; hideSlashMenu(); return; }
   const trigger = m[2];
   const rawQuery = m[3];                                // what the regex captured (orig case)
   // The trigger char sits right before the captured query; pin the offset to that
   // position so it stays correct even when we trim a non-arg ":value" off the query.
   const slashOffset = pos - rawQuery.length - 1;
+  // Cancelled mid-word, it stays shut while that word is typed on; past it, or retyped, it opens again.
+  if (_dismissedRun?.id === nodeId && _dismissedRun.offset === slashOffset && !opts?.force) { hideSlashMenu(); return; }
   // Prose-mode carve-out: inside a PARAGRAPH the `/` block menu triggers only at the very
   // start of the text. Mid-prose, a typed "3 / 4" or a "/" on a fresh inner line would pop
   // the menu — and Enter (which means LINE BREAK in a paragraph, the sanctioned P1 exception)

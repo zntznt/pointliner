@@ -2933,6 +2933,73 @@ test('#1464 Escape from a command form returns to the builder, not behind it', {
   assert.match(out.active, /node-content/, 'and the caret is back in the point');
 });
 
+// Typed on after every way out, because the next letter is what shows where the caret really is.
+// `|` marks the caret; what was typed must read as if the command window had never opened.
+const cancelKeepsPlace = async (pg, phone) => {
+  const card = pg.locator('#io-card'), press = l => phone ? l.tap() : l.click();
+  const isOpen = () => pg.evaluate(() => ioBack.classList.contains('on'));
+  const outs = {
+    Escape: async () => { for (let i = 0; i < 3 && await isOpen(); i++) { await pg.keyboard.press('Escape'); await settle(pg); } },
+    'the close button': () => press(card.locator('.guide-close')),
+    'the backdrop': () => pg.mouse.click(pg.viewportSize().width / 2, 2),
+    'the shortcut again': () => pg.keyboard.press('ControlOrMeta+k'),
+  };
+  const run = async (at, typed, out, form, want, next = 'X') => {
+    await pg.evaluate(at => {
+      document.activeElement?.blur();
+      const n = mkNode(at.replace('|', '')); root.children = [n, mkNode('Other')];
+      promoteInlineShorthand(n); buildIndex(root); markDirty(); render(); focusNodeAtOffset(n.id, at.indexOf('|'));
+    }, at);
+    await settle(pg);
+    if (typed.startsWith('^')) {   // All commands: from the toolbar on a phone, by shortcut elsewhere
+      await (phone ? pg.locator('#btn-builder').tap() : pg.keyboard.press('ControlOrMeta+k')); await settle(pg);
+      if (typed.length > 1) await pg.locator('.builder-search').fill(typed.slice(1));
+    } else { await pg.keyboard.type(typed, { delay: 5 }); await settle(pg); }
+    if (form) { await pg.keyboard.press('Enter'); await settle(pg); }
+    const what = `${phone ? 'phone' : 'desktop'}: ${at} + ${typed}${form ? ' Enter' : ''}, ${out}`;
+    assert.ok(await isOpen(), what + ': the window opened');
+    if (form) assert.ok(await card.locator('.builder-pane input').count(), what + ': the form opened');
+    await outs[out]();
+    await waitFn(pg, () => !ioBack.classList.contains('on'), null, 3000).catch(() => assert.fail(what + ': the window stayed open'));
+    await settle(pg);
+    await pg.keyboard.type(next); await settle(pg);
+    const got = await pg.evaluate(() => {
+      const ed = document.querySelector('.node-content[data-editing]'), live = ed && editableText(ed);
+      commitActiveEdit(); enterEdit(document.querySelector('.node-content'), root.children[0]);   // and again as saved, reopened
+      return [live, editableText(document.querySelector('.node-content'))];
+    });
+    const line = want || at.replace('|', typed + next);
+    assert.deepEqual(got, [line, line], what);
+  };
+  // A phone shows 8px of backdrop, and Chromium moves a tap that near an edge onto the card.
+  const ways = phone ? ['Escape', 'the close button'] : Object.keys(outs);
+  for (const out of ways) await run('Buy | later', '@date', out);
+  // The pill left of the caret is folded while the window is open. Text must follow: a wrong offset is clamped at the end.
+  await run('Roll {2d6} | later', '@date', 'Escape');
+  // From inside a form. Its fields keep their keystrokes, so the shortcut is no way out of one.
+  for (const out of ways.slice(0, 3)) await run('{2d6} and |', '@dice', out, true);
+  await run('Buy| milk', '^budget', 'the close button', false, 'Buy milkbudgetX');   // handed back at the end, where this door inserts
+  if (phone) return;
+  await run('- [ ] Buy |', '@date', 'Escape');
+  await run('|', '{=1+1} and @date', 'Escape', false, '{= 1+1} and @dateX');   // a pill typed just now reopens one space wider
+  // Typing the word on must not bring back the window that was just dismissed, and retyping it must.
+  await run('Buy | milk', '/quo', 'Escape', false, 'Buy /quote: milk', 'te:');
+  await pg.evaluate(() => focusNodeAtOffset(root.children[0].id, 'Buy /quote:'.length)); await settle(pg);
+  for (let i = 0; i < 7; i++) await pg.keyboard.press('Backspace');
+  await pg.keyboard.type('/quo', { delay: 5 }); await settle(pg);
+  assert.ok(await isOpen(), 'the same command typed afresh opens the window again');
+  await outs.Escape(); await settle(pg);
+  await run('Buy| milk', '^', 'Escape', false, 'BuyX milk');
+  await run('Buy| milk', '^budget', 'the shortcut again', false, 'BuyX milk');
+  await run('Buy |', '@link', 'Escape', true);
+};
+test('cancelling the command window leaves the line and the caret as typed', { skip: skip() }, async () => {
+  const pg = await fresh(); await cancelKeepsPlace(pg, false); await pg.close();
+});
+test('cancelling the command window on a phone leaves the line and the caret as typed', { skip: skip() }, async () => {
+  const pg = await touchPage(); await cancelKeepsPlace(pg, true); await touchCtx.close();
+});
+
 // #1877: the same walk for every EMBEDDED form (BUILDER_FORMS). Their Cancel re-rendered the pane
 // and focused nothing, so Escape dropped focus on <body> and a second Escape could not close the
 // builder. One handler serves the whole family, so every member is driven.

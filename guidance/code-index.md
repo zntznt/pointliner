@@ -1450,7 +1450,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `slashState`
 - `isSlashMenuOpen` — "open" = slashState exists, NOT the visible .on class — so in lean mode (where the panel never
 - `insertSigilNeedsSpace` — "/" opens the point-level menu, "@" opens the inline-insert menu.
-- `checkSlash` — `opts.force` = a BUTTON asked for this menu, so the bare-trigger carve-out below does not apply.
+- `_dismissedRun` — `opts.force` = a BUTTON asked for this menu, so the bare-trigger carve-out below does not apply.
+- `checkSlash`
 - `slashFooterHTML` — Footer content for the / and @ menus: a one-line description plus, when the
 - `renderSlashMenu`
 - `positionSlashMenu`
@@ -2828,7 +2829,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `launchBuilder` — The builder's visible front door (UXP-178): open it WITHOUT a typed /@{ trigger, from the
 - `openBuilder`
 - `closeBuilder` — The one closeBuilder — shared by openBuilder (via ioCancel + its handlers) and the top-level
-- `builderReturnTypedText` — Put the palette's search text back into the point it was typed from (#1108).
+- `builderReturnTypedText` — Put the palette's search text back into the point it was typed from (#1108), and the caret after it.
 - `setPrinting`
 - `syncBottomDockedPanels` — Keep every bottom-docked panel above the software keyboard; each sync function no-ops its
 

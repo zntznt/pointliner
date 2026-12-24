@@ -3716,11 +3716,13 @@ function syncBuilderBtn() {
 // The builder's visible front door (UXP-178): open it WITHOUT a typed /@{ trigger, from the
 // toolbar button, the /builder verb, or Ctrl/Cmd+K — in any verbosity tier (explicit intent is
 // honored regardless of the Guided-only typed-trigger gate). It resolves the point the user means,
-// enters edit with the caret at END of text, and sets builderState.offset there with query:''. That
-// caret-at-end position makes the existing apply/stripTriggerRun path a no-op strip (slice past the
-// end removes nothing), so no trigger char is fabricated or eaten — see openBuilder/applyBuilder.
+// enters edit with the caret at END of text, and sets builderState.offset there with query:'', so the
+// shared strip removes nothing (it slices past the end) — see openBuilder/applyBuilder.
 function launchBuilder() {
-  if (ioCard.classList.contains('builder-open')) { closeBuilderWindow(); return; }   // toggle off
+  if (ioCard.classList.contains('builder-open')) {   // toggle off: a cancel, but its own search is dropped, not handed back
+    if (!builderState?.trigger) document.querySelector('.builder-search').value = '';
+    closeBuilder(true); return;
+  }
   let id = captureCurrentPointId();                              // active edit → row cursor → anchor
   if (!id) id = root.children[0] && root.children[0].id;         // fallback: the first point
   const node = id && nodeById(id);
@@ -3728,11 +3730,13 @@ function launchBuilder() {
   if (node.type === 'base') { flashHint('Open All commands from a text point'); return; }
   const el = document.querySelector(`.node-content[data-id="${id}"]`);
   if (!el) return;
+  armChromeReturn();
+  const back = chromeReturn?.id === id ? chromeReturn.offset : null;   // where a cancel puts the caret
   if (!el.dataset.editing) enterEdit(el, node);
   el.focus();
   const end = editableText(el).length;
   try { setCaretByOffset(el, end); } catch (_) {}
-  builderState = { nodeId: id, content: el, trigger: null, offset: end, query: '', rawArg: '' };
+  builderState = { nodeId: id, content: el, trigger: null, offset: end, query: '', rawArg: '', back };
   openBuilder(null);
 }
 
@@ -4188,29 +4192,30 @@ function closeBuilder(cancelled = false) {
   // builderRestoreTrigger sets its own caret (after the restored trigger run), so disarm the
   // chrome-return or the rAF below would overwrite it a frame later with the pre-open offset.
   if (_restoreState) { builderRestoreTrigger(); chromeReturn = null; }
-  // A DISMISS (Escape, backdrop) must hand back what was typed. Only on cancel -- an apply
-  // has already spliced its own result in through stripTriggerRun, so restoring here would double
-  // it. The search box is the only place these characters ever existed. (#1108)
-  else if (cancelled) builderReturnTypedText();
+  // A DISMISS hands back what was typed, from inside a form too. Only on cancel: an apply has already
+  // spliced its own result in. The search box is the only place these characters ever existed. (#1108)
+  if (cancelled) builderReturnTypedText();
   closeBuilderWindow();
 }
 
-// Put the palette's search text back into the point it was typed from (#1108).
+// Put the palette's search text back into the point it was typed from (#1108), and the caret after it.
 function builderReturnTypedText() {
-  const st = builderState;
-  if (!st) return;
-  const typed = document.querySelector('.builder-search')?.value || '';
-  if (!typed) return;
-  const node = nodeById(st.nodeId);
+  const st = builderState, node = st && nodeById(st.nodeId);
   if (!node || !st.content) return;
-  // This splices too, so it needs the same text and coordinate space as the apply path; reading
-  // the refolded row's DOM here would destroy a pill on the way OUT of the palette. (#1396)
-  const r = restoreTypedRun(builderSpliceText(node), builderSpliceOffset(node, st.offset), st.query.length, typed);
-  node.text = r.text;
-  st.content.innerHTML = editModeHTML(node);
-  try { setCaretByOffset(st.content, r.caret); } catch (_) {}
-  chromeReturn = null;   // the caret is already where the typing left off
-  markDirty();
+  const typed = document.querySelector('.builder-search')?.value || '';
+  // The apply path's text and coordinates: the refolded row's DOM would destroy a pill. (#1396)
+  const from = builderSpliceOffset(node, st.offset), run = (st.trigger ? 1 : 0) + (typed || st.query).length;
+  if (typed) {
+    node.text = restoreTypedRun(builderSpliceText(node), from, st.query.length, typed).text;
+    st.content.innerHTML = editModeHTML(node);
+    markDirty();
+  }
+  // Last, and as the reopened editor will count it: entering edit redraws the point and drops a caret
+  // set here, and it may spell a pill longer than it was typed.
+  const at = run ? from + run : st.back == null ? null : builderSpliceOffset(node, st.back);
+  const offset = at == null ? null : unfoldedPrefixLen(node, node.text.slice(0, at));
+  if (typed && st.trigger) _dismissedRun = { id: node.id, offset: offset - run };
+  chromeReturn = { id: node.id, offset };
 }
 
 document.addEventListener('keydown', e => {
