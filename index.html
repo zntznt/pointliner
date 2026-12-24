@@ -37005,8 +37005,12 @@ function attachBulletMenuGestures(bullet, node) {
     }, 200);
   });
   bullet.addEventListener('mouseleave', () => { clearTimeout(bpopShowTimer); scheduleBpopHide(); });
-  // Asked for, so not left to the dwell: a shortcut pressed first went to another point.
+  // Not left to the dwell: a shortcut pressed first went to another point.
   bullet.addEventListener('contextmenu', e => { e.preventDefault(); showBulletPopup(node.id, bullet); bpop.dataset.asked = node.id; });
+  bullet.addEventListener('keydown', e => {   // the menu key sends a contextmenu too, but wants focus in the menu
+    if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
+    e.preventDefault(); e.stopPropagation(); showBulletPopup(node.id, bullet, { keyboard: true });
+  });
 }
 function attachDragHandlers(bullet, row, node) {
   // HTML5 drag-and-drop never fires on touch; skip it there (long-press menu covers
@@ -49217,6 +49221,9 @@ document.addEventListener('keydown', e => {
       if (node.type !== 'base') { try { setCaretByOffset(el, editableText(el).length); } catch (_) {} }
     }
   }
+});
+document.addEventListener('keydown', e => {
+  if (bpop.dataset.asked && bpopReturnFocus == null && !/^(Control|Shift|Alt|Meta)$/.test(e.key)) hideBpop();   // a right-clicked menu answers one key, or it would keep the next ones too
 });
 // Only block reload when data would genuinely be lost:
 // Prompt only on a genuine loss-on-reload risk — the same unsavedToDisk() predicate the dirty

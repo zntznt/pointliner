@@ -7770,6 +7770,19 @@ test('a right-click opens the point menu at once, so no shortcut can beat it, an
   await rc(0); assert.ok(await menu(), 'precondition: a menu, zoomed in');
   await pg.keyboard.press('Escape'); await settle(pg);
   assert.deepEqual([await menu(), await pg.evaluate(() => focusedId === root.children[1].id)], [false, true], 'Escape closes the menu and stays in the point');
+  // One key, then it goes: the next one is for the point you are in.
+  await behindWindow(pg, null, { focus: null }); await pg.mouse.move(2, 2);
+  await rc(0); await pg.keyboard.press('Control+d'); await settle(pg);
+  assert.equal(await pg.evaluate(() => menuPointId()), null, 'the menu went with the key it answered (a resting mouse may open its own)');
+  await pg.evaluate(() => focusNodeAtOffset(root.children[3].id, 1)); await pg.keyboard.press('Control+Shift+Backspace'); await settle(pg);
+  assert.match(await outlineNow(pg), /^One,One,Two!\[Kid\],Four/, 'and the next shortcut is Three\'s');
+  await behindWindow(pg, null, { focus: null, selected: true }); await pg.mouse.move(2, 2);
+  await rc(0); await pg.keyboard.press('Escape'); await settle(pg);
+  assert.deepEqual([await menu(), await pg.evaluate(() => selectedIds.size)], [false, 2], 'Escape is spent on the menu, not on the selection');
+  await behindWindow(pg, null, { focus: null }); await pg.mouse.move(2, 2);   // the menu key on a bullet: its own menu, with focus in it
+  await pg.evaluate(() => document.querySelector('.bullet').focus()); await pg.keyboard.press('Shift+F10');
+  await waitFn(pg, () => bpop.contains(document.activeElement)); assert.equal(await menu(), 'One');
+  await pg.keyboard.press('ArrowDown'); assert.ok(await pg.evaluate(() => bpop.contains(document.activeElement)), 'the arrows move in it');
   // Asked for on One, then the mouse only passes over Two and back: resting there asks for nothing.
   await behindWindow(pg, null, { focus: null }); await pg.mouse.move(2, 2);
   await rc(0);

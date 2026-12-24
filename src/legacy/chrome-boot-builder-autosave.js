@@ -4469,6 +4469,9 @@ document.addEventListener('keydown', e => {
     }
   }
 });
+document.addEventListener('keydown', e => {
+  if (bpop.dataset.asked && bpopReturnFocus == null && !/^(Control|Shift|Alt|Meta)$/.test(e.key)) hideBpop();   // a right-clicked menu answers one key, or it would keep the next ones too
+});
 // Only block reload when data would genuinely be lost:
 // Prompt only on a genuine loss-on-reload risk — the same unsavedToDisk() predicate the dirty
 // dot and the New/Open confirms use (P1), so the three never disagree:

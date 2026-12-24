@@ -1014,8 +1014,12 @@ function attachBulletMenuGestures(bullet, node) {
     }, 200);
   });
   bullet.addEventListener('mouseleave', () => { clearTimeout(bpopShowTimer); scheduleBpopHide(); });
-  // Asked for, so not left to the dwell: a shortcut pressed first went to another point.
+  // Not left to the dwell: a shortcut pressed first went to another point.
   bullet.addEventListener('contextmenu', e => { e.preventDefault(); showBulletPopup(node.id, bullet); bpop.dataset.asked = node.id; });
+  bullet.addEventListener('keydown', e => {   // the menu key sends a contextmenu too, but wants focus in the menu
+    if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
+    e.preventDefault(); e.stopPropagation(); showBulletPopup(node.id, bullet, { keyboard: true });
+  });
 }
 function attachDragHandlers(bullet, row, node) {
   // HTML5 drag-and-drop never fires on touch; skip it there (long-press menu covers
