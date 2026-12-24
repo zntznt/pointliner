@@ -1902,12 +1902,23 @@ function closeBuilderWindow() {
   if (restoreChromeReturn()) ioReturnFocus = null;
   closeIo();
 }
+// A window's card takes a click on a blank part of it (tabindex=-1), and the page keys with it. A list that
+// scrolls inside takes them instead while it has the click; left on, the mark would cost it its Tab stop.
+function keepPageKeys(e, card) {
+  for (let el = e.target; el && el !== card; el = el.parentElement) {
+    if (el.matches('input, textarea, select, [contenteditable="true"]')) return;   // a field focuses itself
+    if (!(el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY))) continue;
+    if (el.hasAttribute('tabindex')) return;
+    const drop = () => { el.removeAttribute('tabindex'); el.classList.remove('scroll-hold'); };
+    el.tabIndex = -1; el.classList.add('scroll-hold');
+    el.addEventListener('blur', drop, { once: true });
+    setTimeout(() => { if (document.activeElement !== el) drop(); });   // a control in it was clicked instead
+    return;
+  }
+}
 ioBack.addEventListener('mousedown', e => {
   if (e.target === ioBack) { (ioCancel || closeIo)(); return; }
-  // The card takes a click on a blank part (tabindex=-1), and with it the page keys. A list that scrolls
-  // inside it must stay the nearest thing to focus, so the keys go on scrolling what was clicked.
-  for (let el = e.target; el && el !== ioCard; el = el.parentElement)
-    if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) { if (!el.hasAttribute('tabindex')) { el.tabIndex = -1; el.classList.add('scroll-hold'); } break; }
+  keepPageKeys(e, ioCard);
 });
 // Focus trap: Tab cycles within the dialog, never escaping to background content.
 // Escape: universal cancel for ANY open io-card dialog (P1-3 outward-resolve order).

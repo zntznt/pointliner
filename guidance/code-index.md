@@ -1541,6 +1541,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `liveReturnTarget` — #1705: the element a dialog captured on open is stale by the time a COMMIT closes it, because the
 - `returnTwin` — The DOM half: a point by its data-id, a base control by the stable key refreshTable already uses.
 - `closeBuilderWindow` — Close the builder window after a nested dialog submits. Clears builder state,
+- `keepPageKeys` — A window's card takes a click on a blank part of it (tabindex=-1), and the page keys with it. A list that
 
 ## #844: guard rails for the shared #io-card
 

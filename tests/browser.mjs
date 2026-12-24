@@ -7653,6 +7653,24 @@ test('after a click on a blank part, Escape steps back once, the page keys scrol
     await pg.keyboard.press('Escape'); await settle(pg);
     assert.equal(await pg.evaluate(() => ioBack.classList.contains('on')), false, `${name}: Escape still closes it`);
   }
+  // The timeline scrolls inside its own window, and a field stays a stop for Tab however often it is clicked.
+  await start(); await pg.evaluate(() => { for (const [i, n] of root.children.entries()) n.props = [{ key: 'due', val: `2027-0${1 + i % 9}-1${i % 9}` }]; markDirty(); render(); openTimeline(); }); await settle(pg);
+  const line = () => pg.evaluate(() => { const e = [...document.querySelectorAll('#timeline-panel *')].find(e => e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY)); return [e?.scrollTop, scrollY]; });
+  assert.deepEqual(await line(), [0, 0], 'precondition: the timeline scrolls');
+  const free = await pg.evaluate(() => { const p = document.querySelector('.tl-body').getBoundingClientRect(); for (let y = p.top + 2; y < p.bottom - 20; y += 2) { const e = document.elementFromPoint(p.left + 24, y); if (e?.closest('.tl-body') && !e.closest('button, [tabindex="0"]')) return { x: p.left + 24, y }; } });
+  await pg.mouse.click(free.x, free.y); await pg.keyboard.press('PageDown');
+  let l, y; for (let i = 0; i < 60 && !(l > 100 || y); i++) { await settle(pg); [l, y] = await line(); }
+  assert.ok(l > 100 && y === 0, `the timeline: Page Down scrolls it (${l}), not the page behind (${y})`);
+  await pg.keyboard.press('Escape'); await settle(pg);
+  await start(); await pg.evaluate(() => openGrammarDialog({ title: 'Grammar', onResult() {} })); await settle(pg);
+  const area = pg.locator('#io-card textarea').first();
+  await area.fill(Array(60).fill('line').join('\n')); await area.click();
+  assert.ok(await area.evaluate(e => e === document.activeElement && getComputedStyle(e).outlineStyle + getComputedStyle(e).boxShadow !== 'nonenone' && !e.classList.contains('scroll-hold')), 'a long text box is a field, not a list: it keeps its own focus look');
+  await pg.keyboard.press('Tab'); await pg.keyboard.press('Shift+Tab');
+  assert.ok(await area.evaluate(e => e === document.activeElement && !e.hasAttribute('tabindex')), 'a long text box: Shift+Tab comes back to it after a click');
+  await start(); await pg.evaluate(() => openGuide()); await settle(pg);
+  await pg.locator('#io-card .guide-nav-btn').nth(1).click(); await settle(pg);
+  assert.equal(await pg.evaluate(() => ioCard.querySelectorAll('.scroll-hold').length), 0, 'a click on a control in a list leaves no mark on the list');
   await start(); await pg.evaluate(() => openFileMenu()); await settle(pg);
   await blank('#file-menu');
   await pg.keyboard.press('Shift+Tab');

@@ -3693,7 +3693,7 @@ document.getElementById('graph-back').addEventListener('keydown', e => {
 });
 // click the scrim (outside the panel) closes, matching the dialog dismissal idiom
 document.getElementById('graph-back').addEventListener('mousedown', e => {
-  if (e.target.id === 'graph-back') closeGraph();
+  if (e.target.id === 'graph-back') closeGraph(); else keepPageKeys(e, document.getElementById('graph-panel'));
 });
 
 // ─── timeline (#516: recognition-by-time) ─────────────────────────────────────
@@ -3885,5 +3885,5 @@ document.getElementById('timeline-back').addEventListener('keydown', e => {
   if (to != null) roveTo(from, rows[to]);
 });
 document.getElementById('timeline-back').addEventListener('mousedown', e => {
-  if (e.target.id === 'timeline-back') closeTimeline();
+  if (e.target.id === 'timeline-back') closeTimeline(); else keepPageKeys(e, document.getElementById('timeline-panel'));
 });
