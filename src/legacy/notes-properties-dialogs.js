@@ -2109,7 +2109,11 @@ function showFootnotesReport() {
 // caret splice point is captured before the dialog opens (offset), exactly as the link/image dialogs do.
 function openCitePicker(nodeId, place) {
   const rows = footnoteReport(root).filter(r => r.text.trim());
-  if (!rows.length) { flashHint('No footnotes to cite yet. Choose Footnote to write one first.'); return; }
+  if (!rows.length) {
+    _dialogCancel?.();   // from All commands: back to the window, not to the point behind it
+    flashHint('No footnotes to cite yet. Choose Footnote to write one first.');
+    return;
+  }
   const _shell = openDialogShell({
     icon: { fa: 'fa-solid fa-superscript', fb: '†' },
     title: 'Cite a footnote',

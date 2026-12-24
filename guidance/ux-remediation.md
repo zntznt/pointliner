@@ -6746,7 +6746,7 @@ pill. `@action` gets a branch that inserts `{hp -= 1d6}`, the working action the
 
 ## UXP-337 -- applying Cite with no footnotes leaves the builder open over the hint
 
-**Status: open.** P4 / P3. Found while measuring UXP-336's family; not in its scope.
+**Status: shipped.** P4 / P3. Found while measuring UXP-336's family; not in its scope.
 
 `cite` is a dialog row (`openCitePicker`). With at least one footnote, a click or Enter replaces the
 builder with the Cite picker, which works. With **none**, `openCitePicker` flashes "No footnotes to
@@ -6759,6 +6759,11 @@ UXP-336.
 With nothing to cite, the row should say so where the user is looking (the builder pane, or the Cite
 row itself) and keep focus in the builder, or close the builder before the hint. Drive both states
 (no footnotes, one footnote) and both doors (click, Enter).
+
+**Shipped (2026-12-24):** driven again before the fix, it was worse than recorded: the next letter typed went
+into the point behind the window, at its start, and Escape no longer closed the window. With nothing to cite,
+the row now hands focus back to the window through the same `_dialogCancel` a form's own Cancel uses, and the
+hint shows over it. Driven by Enter, by a click and from All commands; with one footnote nothing changed.
 
 ---
 

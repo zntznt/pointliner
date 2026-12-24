@@ -12409,6 +12409,28 @@ test('the line being edited clears the keyboard and the edit bar when the keyboa
   await touchCtx.close();
 });
 
+test('choosing Cite with nothing to cite says so and stays usable', { skip: skip() }, async () => {
+  const pg = await fresh();
+  for (const door of ['Enter', 'click', 'All commands']) {
+    await pg.evaluate(() => { setVerbosity('guided'); document.activeElement?.blur(); root.footnotes = []; const n = mkNode('Buy more milk'); window.nid = n.id;
+      root.children = [n]; buildIndex(root); markDirty(); render(); focusNodeAtOffset(n.id, 4); });
+    await settle(pg);
+    if (door === 'All commands') { await pg.keyboard.press('ControlOrMeta+k'); await settle(pg); await pg.locator('.builder-search').fill('cite'); }
+    else await pg.keyboard.type('@cite', { delay: 5 });
+    await settle(pg);
+    if (door === 'click') await pg.locator('.builder-item', { hasText: 'Cite footnote' }).first().click(); else await pg.keyboard.press('Enter');
+    await settle(pg);
+    const s = await pg.evaluate(() => ({ hint: document.getElementById('flash-hint')?.textContent, inside: !!document.activeElement.closest('#io-card'), pane: !!ioCard.querySelector('.builder-pane .guide-entry-title') }));
+    assert.match(s.hint || '', /^No footnotes to cite yet/, door);
+    assert.deepEqual([s.inside, s.pane], [true, true], `${door}: focus stays in the window, which still shows what Cite does`);
+    await pg.keyboard.press('Escape'); await settle(pg);
+    await pg.keyboard.type('X'); await settle(pg);
+    const got = await pg.evaluate(() => { const open = ioBack.classList.contains('on'); commitActiveEdit(); return [open, nodeById(nid).text]; });
+    assert.deepEqual(got, [false, door === 'All commands' ? 'Buy more milkciteX' : 'Buy @citeXmore milk'], `${door}: one Escape closes it and typing goes on where it stopped`);
+  }
+  await pg.close();
+});
+
 test('All commands: on a phone the search box holds its own hint, under the title and the close button', { skip: skip() }, async () => {
   const pg = await touchPage();
   for (const w of [320, 360, 390, 560]) {
