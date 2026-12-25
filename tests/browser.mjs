@@ -10163,6 +10163,65 @@ test('a pill frozen before its rule existed says so, and one click heals it', { 
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });
+// Every command that opens a form, not a sample: each builds its own fields.
+test('All commands: Tab from the search box goes back into the open form, with what was typed there, never behind the window', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const FIELD = '.builder-pane input:not(:disabled), .builder-pane textarea';
+  const open = () => pg.evaluate(() => {
+    closeIo(); const kid = mkNode('Two'); root.children = [mkNode('One'), kid]; buildIndex(root, null); markDirty(); render();
+    focusNodeAtOffset(kid.id, 2); launchBuilder();
+  });
+  const now = () => pg.evaluate(f => ({ inside: ioCard.contains(document.activeElement), value: ioCard.querySelector(f)?.value, text: root.children.map(n => n.text).join() }), FIELD);
+  await open();
+  const count = await pg.locator('.builder-item').count(), bad = []; let forms = 0;
+  for (let i = 0; i < count; i++) {
+    await open();
+    const name = await pg.evaluate(([i, f]) => { const it = ioCard.querySelectorAll('.builder-item')[i]; it.click(); const el = ioCard.querySelector(f); if (!el) return null;
+      if (el.type !== 'date') el.value = '5'; el.dispatchEvent(new Event('input', { bubbles: true })); return it.querySelector('.builder-typed').textContent; }, [i, FIELD]);
+    if (name == null) continue;
+    forms++;
+    await settle(pg); await pg.evaluate(() => { ioCard.querySelector('.builder-search').focus(); });   // a form takes focus a frame after it opens
+    const was = await now(); await pg.keyboard.press(forms % 2 ? 'Tab' : 'ArrowRight'); const is = await now();
+    if (!is.inside || is.value !== was.value || is.text !== was.text || !await pg.evaluate(f => document.activeElement.matches(f), FIELD)) bad.push(`${name}: back ${JSON.stringify(is)}`);
+    const again = await pg.evaluate(([i, f]) => { ioCard.querySelectorAll('.builder-item')[i].click(); return ioCard.querySelector(f)?.value; }, [i, FIELD]);
+    if (again !== was.value) bad.push(`${name}: its row clicked again ${again}`);
+    // Another command picked in the search instead: its page, still in the window, and the point as it was.
+    await pg.locator('.builder-search').fill('heading'); await pg.keyboard.press('Tab'); await pg.keyboard.type('Z'); const other = await now();
+    if (!other.inside || other.text !== 'One,Two') bad.push(`${name}: to another ${JSON.stringify(other)}`);
+  }
+  // The same row again, then Enter or a double-click: still the form you were filling in.
+  for (const again of ['Enter', 'double-click']) {
+    await open();
+    const row = pg.locator('.builder-item', { hasText: 'Meter' }).first();
+    await row.click(); await settle(pg); await pg.locator('.builder-pane [data-bf="value"]').fill('77');
+    if (again === 'Enter') { await row.click(); await pg.keyboard.press('Enter'); } else await row.dblclick();
+    await settle(pg);
+    assert.deepEqual(await pg.evaluate(() => [ioCard.querySelector('[data-bf="value"]')?.value, ioCard.contains(document.activeElement)]), ['77', true], again);
+  }
+  // One form, then another command's: the way back goes to the command that is highlighted.
+  await open(); const search = pg.locator('.builder-search');
+  for (const [q, v] of [['math', '6*7'], ['meter', '77']]) { await search.fill(q); await pg.keyboard.press('Enter'); await settle(pg); await pg.keyboard.type(v); }
+  await search.fill('math'); await pg.keyboard.press('Tab'); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => [document.activeElement.id, ioCard.querySelectorAll('.builder-form').length]), ['io-fld-expr', 0], 'the math form, not the meter\'s');
+  assert.ok(forms >= 15, 'precondition: commands with forms, found ' + forms);
+  assert.deepEqual(bad, []);
+  await open(); await pg.keyboard.type('dice'); await pg.keyboard.press('Enter'); await settle(pg); await pg.keyboard.type('4d8');
+  await pg.locator('.builder-search').click(); await pg.keyboard.press('Tab'); await pg.keyboard.press('Enter'); await settle(pg);
+  assert.match(await pg.evaluate(() => { commitActiveEdit(); return root.children[1].dice?.[0]?.expr ?? root.children[1].text; }), /4d8/, 'and Enter there inserts it');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+test('All commands on a phone: a tap on the search and back leaves the open form as it was', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.evaluate(() => { root.children = [mkNode('One'), mkNode('Two')]; buildIndex(root, null); markDirty(); render(); focusNodeAtOffset(root.children[1].id, 3); launchBuilder(); });
+  await pg.evaluate(() => { [...ioCard.querySelectorAll('.builder-item')].find(el => el.querySelector('.builder-typed').textContent.startsWith('2d6+3')).click(); });
+  await pg.locator('#io-fld-expr').tap(); await pg.keyboard.type('4d8');
+  await pg.locator('.builder-search').tap();
+  await pg.evaluate(() => { ioCard.querySelector('.builder-pane').focus(); });   // what a tap on the form's plain text does
+  assert.deepEqual(await pg.evaluate(() => [ioCard.querySelector('#io-fld-expr')?.value, ioCard.contains(document.activeElement), root.children[1].text]), ['4d8', true, 'Two']);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
 
 test('UXP-333 the guide and All commands can be read by heading', { skip: skip() }, async () => {
   const pg = await fresh();

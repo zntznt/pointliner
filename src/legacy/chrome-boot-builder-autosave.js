@@ -3888,7 +3888,7 @@ function openBuilder(trigger) {
     // of applying immediately. The form's submit handler does the insert + close.
     const formCfg = BUILDER_FORMS[cmd.id] || BUILDER_FORMS['@' + cmd.id];
     if (formCfg) {
-      showBuilderForm(cmd, pane, formCfg);
+      if (formIsUp()) enterPane(); else showBuilderForm(cmd, pane, formCfg);
       return;
     }
     // (#1267) A Patterns recipe drops a whole working line/block below (or into an empty current point),
@@ -4034,14 +4034,14 @@ function openBuilder(trigger) {
       if (vis.length) { activeIdx = Math.min(vis.length - 1, activeIdx + 8); syncActive(); nav.querySelector('.builder-item.active')?.focus(); }
     } else if (e.key === 'ArrowRight') {
       e.preventDefault();
-      pane.focus();
+      enterPane();
     } else if (e.key === 'Enter') {
       if (e.target.closest && e.target.closest('button')) return;   // #1464: see the pane handler
       e.preventDefault();
       applyBuilder();
     } else if (e.key === 'Tab' && !e.shiftKey) {
       e.preventDefault();
-      pane.focus();
+      enterPane();
     } else if (e.key === 'Escape') {
       e.stopPropagation();
       // _dialogCancel returns to the BUILDER, so focus must go with it, or it falls onto the point
@@ -4080,6 +4080,7 @@ function openBuilder(trigger) {
   });
   // Load dialog form or GUIDE entry when pane receives focus (Tab/Right from search or nav)
   function loadPaneForCmd(cmd) {
+    if (formIsUp()) return;   // loading it again would drop what was typed in it
     // UXP-180: save active form drafts before switching to a new command
     if (_builderFormCmd && pane.querySelector('.builder-form')) {
       const cfg = BUILDER_FORMS[_builderFormCmd.id] || BUILDER_FORMS['@' + _builderFormCmd.id];
@@ -4101,6 +4102,14 @@ function openBuilder(trigger) {
     if (kind === 'form') showBuilderForm(cmd, pane);
     else if (kind === 'dialog') showNestedDialog(cmd, pane);
     else renderBuilderPane(cmd);
+    if (!ioCard.contains(document.activeElement)) pane.focus();   // closing a form put the caret behind
+  }
+  function formIsUp() {
+    const up = pane.querySelector('.builder-form') ? _builderFormCmd : _restoreState && _dialogGuideCmd;
+    return !!up && up === visibleCmds()[activeIdx];
+  }
+  function enterPane() {
+    (formIsUp() && pane.querySelector('input:not(:disabled), select, textarea') || pane).focus();
   }
   pane.addEventListener('focus', () => {
     const vis = visibleCmds();
@@ -4151,17 +4160,15 @@ function openBuilder(trigger) {
       if (first) { activeIdx = 0; syncActive(); first.focus(); }
     } else if (e.key === 'ArrowRight') {
       e.preventDefault();
-      // Let the pane focus event handle content loading — avoids double-load.
-      pane.focus();
+      enterPane();
     } else if (e.key === 'Tab' && !e.shiftKey) {
       e.preventDefault();
-      // Commit ghost-text autocomplete if a suggestion is visible
       const ghost = ioCard.querySelector('.builder-search-ghost');
-      if (ghost && ghost.textContent) {
+      if (ghost && ghost.textContent && !formIsUp()) {
         searchEl.value = ghost.textContent;
         searchEl.dispatchEvent(new Event('input', { bubbles: true }));
       }
-      pane.focus();
+      enterPane();
     } else if (e.key === 'Tab' && e.shiftKey) {
       e.preventDefault();
       const active = nav.querySelector('.builder-item.active');
