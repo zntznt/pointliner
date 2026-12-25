@@ -37191,8 +37191,9 @@ function attachBulletMenuGestures(bullet, node) {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showBulletPopup(node.id, bullet, { keyboard: true }); }
   });
   if (IS_TOUCH) return;   // touch opens the menu via attachBulletTouchGestures (long-press), wired by the caller
-  bullet.addEventListener('mouseenter', () => {
+  bullet.addEventListener('mouseenter', e => {
     clearTimeout(bpopShowTimer);
+    if (!realHover(e)) return;   // a re-render slid this bullet under a resting mouse
     bpopShowTimer = setTimeout(() => {
       const editingEl = document.querySelector('.node-content[data-editing]');
       // #1873: a re-render may have replaced this bullet; a detached one would pin the menu at 0,0
@@ -49427,7 +49428,9 @@ document.addEventListener('keydown', e => {
   }
 });
 document.addEventListener('keydown', e => {
-  if (bpop.dataset.asked && bpopReturnFocus == null && !/^(Control|Shift|Alt|Meta)$/.test(e.key)) hideBpop();   // a right-clicked menu answers one key, or it would keep the next ones too
+  if (/^(Control|Shift|Alt|Meta)$/.test(e.key)) return;
+  clearTimeout(bpopShowTimer);
+  if (bpopReturnFocus == null && !bpop.contains(document.activeElement)) hideBpop();   // the mouse opened it and the keyboard has taken over; right-clicked, it answered that one key
 });
 // Only block reload when data would genuinely be lost:
 // Prompt only on a genuine loss-on-reload risk — the same unsavedToDisk() predicate the dirty

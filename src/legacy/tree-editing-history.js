@@ -1008,8 +1008,9 @@ function attachBulletMenuGestures(bullet, node) {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showBulletPopup(node.id, bullet, { keyboard: true }); }
   });
   if (IS_TOUCH) return;   // touch opens the menu via attachBulletTouchGestures (long-press), wired by the caller
-  bullet.addEventListener('mouseenter', () => {
+  bullet.addEventListener('mouseenter', e => {
     clearTimeout(bpopShowTimer);
+    if (!realHover(e)) return;   // a re-render slid this bullet under a resting mouse
     bpopShowTimer = setTimeout(() => {
       const editingEl = document.querySelector('.node-content[data-editing]');
       // #1873: a re-render may have replaced this bullet; a detached one would pin the menu at 0,0

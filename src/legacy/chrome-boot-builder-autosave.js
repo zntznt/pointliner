@@ -4484,7 +4484,9 @@ document.addEventListener('keydown', e => {
   }
 });
 document.addEventListener('keydown', e => {
-  if (bpop.dataset.asked && bpopReturnFocus == null && !/^(Control|Shift|Alt|Meta)$/.test(e.key)) hideBpop();   // a right-clicked menu answers one key, or it would keep the next ones too
+  if (/^(Control|Shift|Alt|Meta)$/.test(e.key)) return;
+  clearTimeout(bpopShowTimer);
+  if (bpopReturnFocus == null && !bpop.contains(document.activeElement)) hideBpop();   // the mouse opened it and the keyboard has taken over; right-clicked, it answered that one key
 });
 // Only block reload when data would genuinely be lost:
 // Prompt only on a genuine loss-on-reload risk — the same unsavedToDisk() predicate the dirty
