@@ -548,7 +548,7 @@ function onKeyDown(e, id, content) {
       // both sides are unfolded); the NEXT Esc blurs.
       const off = getCaretOffset(content);
       zoomOut();
-      focusNodeAtOffset(id, off);
+      resumeAtOffset(id, off);
     } else {
       content.blur();
       // #1490: blur is the rung, but alone it leaves nothing behind (no painted cursor, nothing
@@ -1198,9 +1198,9 @@ function editBarMove(fn) {
 }
 // mousedown/pointerdown + preventDefault: act WITHOUT blurring the contenteditable (the caret
 // invariant — a click would blur first, exit edit, and hide the bar before the move ran).
-// The ACTION runs on pointerup gated on movement slop, not on finger-down: a scroll that
-// starts on a bar button must never fire it, and lifting off the button cancels (the
-// standard mobile button contract).
+// The ACTION runs on pointerup gated on movement slop: a scroll that starts on a bar button never
+// fires it, and lifting off cancels. The tap's click comes later and lands on whatever the action
+// uncovered (Done swaps the bars), so touchend drops it.
 function ebBtn(elId, fn) {
   const el = document.getElementById(elId);
   let px = 0, py = 0, armed = false;
@@ -1213,12 +1213,12 @@ function ebBtn(elId, fn) {
     fn();
   });
   el.addEventListener('pointercancel', () => { armed = false; });
+  el.addEventListener('touchend', e => { if (e.cancelable) e.preventDefault(); });
 }
 // UXP-105: the touch insert door. Inline pills (dice/grammar/var/math/link) are otherwise reachable on
 // touch only by typing '@' on the soft keyboard. This button types a real '@' at the caret via
 // execCommand('insertText'), which fires the normal input handler → checkSlash → the '@' insert
-// menu, positioned at the caret. No fake sigil, no synthetic event, no duplicated menu logic:
-// it IS the typed path, so slashApply's trigger-strip removes the '@' on pick, exactly as usual.
+// menu, positioned at the caret. It IS the typed path, so slashApply strips the '@' on pick.
 //
 // #1516: two separate barriers sit between a mid-text '@' and the menu, and the button clears both:
 //   1. the trigger regex needs start-of-text, whitespace or '}' before the sigil, so at `Buy milk|`
@@ -1294,6 +1294,12 @@ if (window.visualViewport) {
   const track = () => { if (editBar.classList.contains('on')) positionEditBar(); };
   window.visualViewport.addEventListener('resize', track);
   window.visualViewport.addEventListener('scroll', track);
+  // The keyboard arriving: the browser scrolls the line above it, but knows nothing of the bar on top.
+  let inset = 0;
+  window.visualViewport.addEventListener('resize', () => {
+    const was = inset; inset = window.visualViewport.scale > 1 ? was : keyboardInset();   // a pinch is not a keyboard
+    if (inset > was) keepCaretInView(document.activeElement);
+  });
 }
 
 // ── touch quick bar (#566): the one-handed play loop ──────────────────────────

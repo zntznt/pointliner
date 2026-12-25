@@ -3057,7 +3057,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
 .var-pick-card:focus-visible,.dice-edit:focus-visible,.mk-edit:focus-visible,.gr-edit:focus-visible,
 .math-edit:focus-visible,.var-edit:focus-visible,.est-edit:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 /* menu rows: inset ring so the scrollable panel doesn't clip it (matches #bpop) */
-#io-card:focus,#file-menu:focus{outline:none}   /* the panel itself, not a control: focusOnOpen */
+#io-card:focus,#file-menu:focus,#graph-panel:focus,#timeline-panel:focus,.scroll-hold:focus{outline:none}   /* the panel itself, not a control: a click on a blank part of it, or focusOnOpen */
 #file-menu .cmd-item:focus-visible,.mt-col-item:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
 /* reduced motion (UXP-17): collapse every animation/transition to imperceptible.
    Additive and global — subsumes the two earlier per-widget rules. */
@@ -3180,7 +3180,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
   <div id="chronicle-strip" role="region" aria-label="Chronicle"></div>
   <div id="agenda-strip" role="region" aria-label="Agenda"></div>
 </div>
-<div id="file-menu" role="dialog" aria-modal="true" aria-label="File menu">
+<div id="file-menu" role="dialog" aria-modal="true" aria-label="File menu" tabindex="-1">
   <!-- Header + two-pane body mirror the concept guide (#603): a title-and-search header row, then a
        category nav on the left and the selected category's actions on the right. Rows keep their ids
        so every handler wired elsewhere by id still fires; only their grouping/presentation changed. -->
@@ -3309,11 +3309,11 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
 <div id="brace-preview" aria-hidden="true"></div>
 <div id="tbtn-tooltip" aria-hidden="true" role="tooltip"></div>
 <!-- inline-insert dialog (links / images) -->
-<div id="io-back"><div id="io-card" role="dialog" aria-modal="true"></div></div>
+<div id="io-back"><div id="io-card" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 <!-- link graph overlay (#516): a full-viewport browsable web of the document's internal links -->
-<div id="graph-back"><div id="graph-panel" role="dialog" aria-modal="true" aria-label="Link graph"></div></div>
+<div id="graph-back"><div id="graph-panel" role="dialog" aria-modal="true" aria-label="Link graph" tabindex="-1"></div></div>
 <!-- timeline overlay (#516): a full-viewport chronological browse of every dated point -->
-<div id="timeline-back"><div id="timeline-panel" role="dialog" aria-modal="true" aria-label="Timeline"></div></div>
+<div id="timeline-back"><div id="timeline-panel" role="dialog" aria-modal="true" aria-label="Timeline" tabindex="-1"></div></div>
 <!-- drag indicator -->
 <div id="drop-line"></div>
 <!-- multi-select action bar -->
@@ -8229,7 +8229,9 @@ function editableText(el) {
 function restoreTypedRun(text, offset, queryLen, typed) {
   const from = Math.min(offset + 1, text.length);            // just past the trigger char
   const to = Math.min(from + queryLen, text.length);         // ...to the end of the matched query
-  const t = String(typed || '');
+  const seed = text.slice(from, to);
+  let t = String(typed || '');
+  if (t.toLowerCase().startsWith(seed.toLowerCase())) t = seed + t.slice(seed.length);   // the box is seeded in lowercase
   return { text: text.slice(0, from) + t + text.slice(to), caret: from + t.length };
 }
 
@@ -10995,15 +10997,15 @@ function stateCmds() {
 // sub-logic inside a DOM function, and because a test that re-implements it proves nothing about
 // the app.
 //
-// Two rules, in order: a typed ":value" keeps its exact verb (so Enter applies it), and otherwise
-// an exact state word wins. That second rule exists because blockCmdsPool() splices BLOCK_CMDS
+// In order: a typed ":value" keeps its exact verb (so Enter applies it), an exact state word wins, then a
+// command's own name (`@table` is Table, not Roll table). The second rule exists because blockCmdsPool() splices BLOCK_CMDS
 // before stateCmds() and the checkbox command's id is literally `todo`, so `/TODO` would select a
 // markdown checkbox while `/NEXT`, `/WAITING` and `/DONE` all select their state.
 function slashActiveIdx(matches, matchWord, hasArg) {
   if (!matches || !matches.length) return 0;
   if (hasArg) { const i = matches.findIndex(c => c.id === matchWord); return i >= 0 ? i : 0; }
   const st = matches.findIndex(c => c.id === 'state:' + String(matchWord || '').toUpperCase());
-  return st >= 0 ? st : 0;
+  return st >= 0 ? st : Math.max(0, matches.findIndex(c => c.id === matchWord));
 }
 
 function blockCmdsPool() { return [...BLOCK_CMDS, ...stateCmds()]; }
@@ -11472,9 +11474,10 @@ function fallbackCopy(text) {
   // `isConnected` is false by the time the textarea is gone, and `addRange` then throws "the given
   // range isn't in document"). An offset survives the refold, which is why #814 uses one too.
   const isPoint = !!prev && prev.classList?.contains('node-content');
-  const caret = isPoint ? getCaretOffset(prev) : null;
+  let caret = isPoint ? getCaretOffset(prev) : null;
   const giveItBack = () => {
     if (!prev || prev === document.body || typeof prev.focus !== 'function' || !prev.isConnected) return;
+    if (isPoint) caret = reopenedOffset(nodeById(prev.dataset.id), caret);   // the borrowed focus committed the point
     prev.focus();
     // and the caret WHERE it was: refocusing a contenteditable alone collapses to its start,
     // which moves the insertion point a copy was never supposed to touch.
@@ -17967,9 +17970,13 @@ function showFootnotesReport() {
 // every WRITTEN footnote (an empty one is not worth citing) and, on pick, drops a [^id] marker at the
 // caret so the SAME store footnote is cited again. Built on the shared shell (like the manager). The
 // caret splice point is captured before the dialog opens (offset), exactly as the link/image dialogs do.
-function openCitePicker(nodeId, offset) {
+function openCitePicker(nodeId, place) {
   const rows = footnoteReport(root).filter(r => r.text.trim());
-  if (!rows.length) { flashHint('No footnotes to cite yet. Choose Footnote to write one first.'); return; }
+  if (!rows.length) {
+    _dialogCancel?.();   // from All commands: back to the window, not to the point behind it
+    flashHint('No footnotes to cite yet. Choose Footnote to write one first.');
+    return;
+  }
   const _shell = openDialogShell({
     icon: { fa: 'fa-solid fa-superscript', fb: '†' },
     title: 'Cite a footnote',
@@ -17991,7 +17998,7 @@ function openCitePicker(nodeId, offset) {
     tag.textContent = r.refCount === 0 ? 'unreferenced' : `${r.refCount} use${r.refCount === 1 ? '' : 's'}`;
     pick.append(nm, tag);
     pick.setAttribute('aria-label', `Cite footnote ${r.number != null ? r.number : '(unreferenced)'}: ${r.text}`);
-    pick.addEventListener('click', () => { closeIo(); applyInlineInsertion(nodeId, offset, `[^${r.id}]`); });
+    pick.addEventListener('click', () => { closeIo(); applyInlineInsertion(nodeId, place.offset, `[^${r.id}]`); });
     row.append(pick);
     list.appendChild(row);
   });
@@ -22484,7 +22491,12 @@ function enterEdit(content, node) {
   selFocusId = node.id;
   content.dataset.editing = '1';
   content.dataset.prevText = node.text; // baseline for a lightweight text-undo entry
+  // Reopened, the point counts by its new text: move what is held against the old, once, here.
+  for (const p of new Set([builderState, heldPlace])) if (p?.nodeId === node.id) {
+    p.offset = reopenedOffset(node, p.offset); p.back = reopenedOffset(node, p.back);
+  }
   unfoldArtifacts(node); // inline-able [[type:key]] tokens → editable {…} grammar text
+  _typedWidths = null;
   content.innerHTML = editModeHTML(node);
   activeContentId = node.id;
   scheduleReconcile(); // raw markdown text may differ in height from rendered HTML
@@ -22620,7 +22632,8 @@ function exitEdit(content, node) {
   // `[[#id]]`. Resolve the unambiguous case to that exact token on commit; on zero/many matches
   // leave it literal and point once at the picker. Text is only rewritten for a single exact match.
   { const lr = resolveTypedLinks(node.text, root, node.id);
-    if (lr.text !== node.text) node.text = lr.text;
+    node.text = lr.text;
+    _typedWidths = { id: node.id, spans: rebaseSpans(_promotedEdits, lr.edits) };
     if (lr.unresolved.length) maybeNudgeTypedLink(lr.unresolved[0]); }
   warnVarDeclRipple(node, declsBefore, prevText); // announce value changes / confirm orphaning renames
   // A paragraph never re-derives: `# `/`> `/`- [ ]` on ANY line (the first included) is
@@ -22660,6 +22673,9 @@ function exitEdit(content, node) {
     : nameSetSignature(nodePropVars(node)) !== propsBefore ? retryPendingBraces(node)
     : [];
   if (promotedPending.length) markDirty();   // the sweep wrote text + sidecars
+  // The text is final from here. Both were read off it as typed, and are used on the reopened point.
+  lastEdit.offset = reopenedOffset(node, lastEdit.offset);
+  if (chromeReturn?.id === node.id) chromeReturn.offset = reopenedOffset(node, chromeReturn.offset);
   if (_pendingFullRender || _pendingVarBaseRender) {
     // A structural change during this edit (link-and-create added a point) needs
     // the WHOLE tree repainted, not just this node — safe now that edit is ending
@@ -23331,7 +23347,7 @@ function onKeyDown(e, id, content) {
       // both sides are unfolded); the NEXT Esc blurs.
       const off = getCaretOffset(content);
       zoomOut();
-      focusNodeAtOffset(id, off);
+      resumeAtOffset(id, off);
     } else {
       content.blur();
       // #1490: blur is the rung, but alone it leaves nothing behind (no painted cursor, nothing
@@ -23981,9 +23997,9 @@ function editBarMove(fn) {
 }
 // mousedown/pointerdown + preventDefault: act WITHOUT blurring the contenteditable (the caret
 // invariant — a click would blur first, exit edit, and hide the bar before the move ran).
-// The ACTION runs on pointerup gated on movement slop, not on finger-down: a scroll that
-// starts on a bar button must never fire it, and lifting off the button cancels (the
-// standard mobile button contract).
+// The ACTION runs on pointerup gated on movement slop: a scroll that starts on a bar button never
+// fires it, and lifting off cancels. The tap's click comes later and lands on whatever the action
+// uncovered (Done swaps the bars), so touchend drops it.
 function ebBtn(elId, fn) {
   const el = document.getElementById(elId);
   let px = 0, py = 0, armed = false;
@@ -23996,12 +24012,12 @@ function ebBtn(elId, fn) {
     fn();
   });
   el.addEventListener('pointercancel', () => { armed = false; });
+  el.addEventListener('touchend', e => { if (e.cancelable) e.preventDefault(); });
 }
 // UXP-105: the touch insert door. Inline pills (dice/grammar/var/math/link) are otherwise reachable on
 // touch only by typing '@' on the soft keyboard. This button types a real '@' at the caret via
 // execCommand('insertText'), which fires the normal input handler → checkSlash → the '@' insert
-// menu, positioned at the caret. No fake sigil, no synthetic event, no duplicated menu logic:
-// it IS the typed path, so slashApply's trigger-strip removes the '@' on pick, exactly as usual.
+// menu, positioned at the caret. It IS the typed path, so slashApply strips the '@' on pick.
 //
 // #1516: two separate barriers sit between a mid-text '@' and the menu, and the button clears both:
 //   1. the trigger regex needs start-of-text, whitespace or '}' before the sigil, so at `Buy milk|`
@@ -24077,6 +24093,12 @@ if (window.visualViewport) {
   const track = () => { if (editBar.classList.contains('on')) positionEditBar(); };
   window.visualViewport.addEventListener('resize', track);
   window.visualViewport.addEventListener('scroll', track);
+  // The keyboard arriving: the browser scrolls the line above it, but knows nothing of the bar on top.
+  let inset = 0;
+  window.visualViewport.addEventListener('resize', () => {
+    const was = inset; inset = window.visualViewport.scale > 1 ? was : keyboardInset();   // a pinch is not a keyboard
+    if (inset > was) keepCaretInView(document.activeElement);
+  });
 }
 
 // ── touch quick bar (#566): the one-handed play loop ──────────────────────────
@@ -25578,6 +25600,7 @@ function insertSigilNeedsSpace(text, off) {
 // `opts.force` = a BUTTON asked for this menu, so the bare-trigger carve-out below does not apply.
 // #1108 suppresses a lone mid-text `@` because typed punctuation is not a command, but a control
 // named "Insert a pill" is not punctuation (#1516).
+let _dismissedRun = null;   // { id, offset } of a trigger whose command window was cancelled mid-word
 function checkSlash(content, nodeId, opts) {
   const pos = getCaretOffset(content);
   const before = editableText(content).slice(0, pos);
@@ -25590,12 +25613,14 @@ function checkSlash(content, nodeId, opts) {
   // brace ({= sum(cost)}/base) must open the menu, not stay glued to the pill as literal text. The
   // no-match branch below hides the menu, so a stray `}/2` in prose just flashes and closes (safe) (#919).
   const m = before.match(/(^|[\s}])([/@])(\w*(?::.*)?)$/);
-  if (!m) { hideSlashMenu(); return; }
+  if (!m) { _dismissedRun = null; hideSlashMenu(); return; }
   const trigger = m[2];
   const rawQuery = m[3];                                // what the regex captured (orig case)
   // The trigger char sits right before the captured query; pin the offset to that
   // position so it stays correct even when we trim a non-arg ":value" off the query.
   const slashOffset = pos - rawQuery.length - 1;
+  // Cancelled mid-word, it stays shut while that word is typed on; past it, or retyped, it opens again.
+  if (_dismissedRun?.id === nodeId && _dismissedRun.offset === slashOffset && !opts?.force) { hideSlashMenu(); return; }
   // Prose-mode carve-out: inside a PARAGRAPH the `/` block menu triggers only at the very
   // start of the text. Mid-prose, a typed "3 / 4" or a "/" on a fresh inner line would pop
   // the menu — and Enter (which means LINE BREAK in a paragraph, the sanctioned P1 exception)
@@ -25814,8 +25839,10 @@ function slashApply() {
     node.text = newText;
     content.innerHTML = editModeHTML(node);
   }
-  // restore the caret where the trigger char was
-  try { setCaretByOffset(content, spliceAt); } catch(_) {}
+  // restore the caret where the trigger char was, as the open point counts it
+  const stood = node ? unfoldedPrefixLen(node, node.text.slice(0, spliceAt)) : slashOffset;
+  content.focus();   // before the caret: only Chromium focuses a point by selecting in it
+  try { setCaretByOffset(content, stood); } catch(_) {}
   // /base and @table both open the SHARED grid size picker (swapped into this same
   // popup) before creating anything; the confirm callback does the actual work.
   if (trigger !== '@' && cmd.id === 'base') {
@@ -25873,23 +25900,9 @@ function slashApply() {
   if (trigger === '@' && cmd.id === 'table') {
     openSizePicker(content, slashOffset, (rows, cols) => {
       const n = nodeById(nodeId); if (!n) return;
-      // Read the caret, then LEAVE edit mode before mutating: applyInlineReplace
-      // re-renders, and a still-editing node's blur-during-render would otherwise
-      // exitEdit-clobber node.text back to the pre-insert buffer (mirrors createBaseAt).
       const ed = document.querySelector(`.node-content[data-id="${nodeId}"][data-editing]`);
       const off = Math.min(ed ? getCaretOffset(ed) : n.text.length, n.text.length);
-      if (ed) ed.blur();
-      const cur = nodeById(nodeId); if (!cur) return;
-      // keep the table block on its own line(s) so PR 1's static path detects it.
-      // `off` is unfolded (captured pre-blur) but cur.text is folded now — translate
-      // for the padding peek; applyInlineInsertion does the same translation for the
-      // splice itself, so keep passing the raw unfolded `off` (UXP-30).
-      const offF = foldedOffsetFor(cur, off);
-      const before = cur.text.slice(0, offF), after = cur.text.slice(offF);
-      let ins = starterTableText(rows, cols);
-      if (before && !/\n$/.test(before)) ins = '\n' + ins;
-      if (after && !/^\n/.test(after)) ins = ins + '\n';
-      applyInlineInsertion(nodeId, off, ins);
+      applyBlockInsertion(nodeId, off, starterTableText(rows, cols));
     });
     return;
   }
@@ -25928,11 +25941,7 @@ function slashApply() {
       openDueDateDialog(nodeId);
       return;
     }
-    applyInlineInsertion(nodeId, slashOffset, '{date due: }');
-    requestAnimationFrame(() => {
-      const el = document.querySelector(`.node-content[data-id="${nodeId}"]`);
-      if (el) try { setCaretByOffset(el, slashOffset + '{date due: '.length); } catch (_) {}   // caret on the value blank
-    });
+    applyInlineInsertion(nodeId, stood, '{date due: }', 1);   // caret on the value blank
     return;
   }
   if (trigger !== '@' && cmd.id === 'addrow') {
@@ -26002,15 +26011,9 @@ function slashApply() {
       if (route === 'prop') maybeNudgeSum(cur, ps.key);   // #519: once, if this numeric prop can now roll up
       return;
     }
-    // bare /prop → the promoting inline stub. Insert `{prop : }` at the trigger and park the caret on
-    // the key blank (right after "{prop ", 6 chars in). applyInlineInsertion re-enters edit mode and
-    // parks the caret after the string, so re-place it on the blank in the next frame.
+    // bare /prop → the promoting inline stub, at the trigger, with the caret on the key blank.
     const stub = '{prop : }';
-    applyInlineInsertion(nodeId, slashOffset, stub);
-    requestAnimationFrame(() => {
-      const el = document.querySelector(`.node-content[data-id="${nodeId}"]`);
-      if (el) try { setCaretByOffset(el, slashOffset + 6); } catch (_) {}   // "{prop " = 6 chars → the key blank
-    });
+    applyInlineInsertion(nodeId, stood, stub, ': }'.length);
     return;
   }
   if (trigger !== '@' && cmd.id === 'journal') {
@@ -26051,7 +26054,7 @@ function slashApply() {
   if (cmd.id === 'secret') {
     const cur = nodeById(nodeId); if (!cur) return;
     const t = cur.text;
-    const ls = t.lastIndexOf('\n', Math.max(0, slashOffset - 1)) + 1;  // start of the caret's line
+    const ls = t.lastIndexOf('\n', Math.max(0, spliceAt - 1)) + 1;  // start of the caret's line
     cur.text = t.slice(0, ls) + '>! ' + t.slice(ls);
     const activeEl = document.querySelector(`.node-content[data-id="${nodeId}"][data-editing]`);
     if (activeEl) {
@@ -26355,13 +26358,16 @@ function builderPaneKind(cmd) {
   if (cmd.trigger === '@' && cmd.type === 'insert' && !DIRECT_INSERTS.has(cmd.id)) return 'dialog';
   return 'guide';
 }
-function insertInlineArtifact(id, nodeId, content) {
+// The place the open dialog will insert at: { nodeId, offset }, moved along when its point is reopened (enterEdit).
+let heldPlace = null;
+// `at` is where the trigger stood when the caller knows: the command window has taken the caret with it.
+function insertInlineArtifact(id, nodeId, content, at) {
   const node = nodeById(nodeId);
   if (!node) return;
   // where the @ trigger sat — splice point for whatever we build
-  const offset = getCaretOffset(content);
+  const place = heldPlace = at || { nodeId, offset: getCaretOffset(content) };
   // grab any text the user had selected before opening the @ menu, to prefill
-  const selected = (window.getSelection()?.toString() || '').trim();
+  const selected = at ? '' : (window.getSelection()?.toString() || '').trim();
 
   if (id === 'link') {
     openInsertDialog({
@@ -26372,7 +26378,7 @@ function insertInlineArtifact(id, nodeId, content) {
         { key:'url',  label:'URL',  placeholder:'https://example.com', required:true },
         { key:'text', label:'Text to show', placeholder:'Link text (optional)', value:selected },
       ],
-      onSubmit: v => applyInlineInsertion(nodeId, offset, `[${v.text || v.url}](${v.url})`),
+      onSubmit: v => applyInlineInsertion(nodeId, place.offset, `[${v.text || v.url}](${v.url})`),
     });
   } else if (id === 'image') {
     openInsertDialog({
@@ -26380,7 +26386,7 @@ function insertInlineArtifact(id, nodeId, content) {
       title: 'Insert image',
       submitLabel: 'Insert image',
       fields: imageDialogFields(selected),
-      onSubmit: v => { applyInlineInsertion(nodeId, offset, `![${v.alt || 'image'}](${v.url})`); maybeOfferWebImageConsent(v.url); },
+      onSubmit: v => { applyInlineInsertion(nodeId, place.offset, `![${v.alt || 'image'}](${v.url})`); maybeOfferWebImageConsent(v.url); },
     });
   } else if (id === 'dice') {
     openDiceDialog({
@@ -26390,7 +26396,7 @@ function insertInlineArtifact(id, nodeId, content) {
       onResult: roll => {
         const n = nodeById(nodeId); if (!n) return;
         (n.dice ||= []).push(roll);
-        applyInlineInsertion(nodeId, offset, `[[dice:${roll.key}]]`);
+        applyInlineInsertion(nodeId, place.offset, `[[dice:${roll.key}]]`);
         announceDebut('dice', roll);   // UXP-110
       },
     });
@@ -26403,7 +26409,7 @@ function insertInlineArtifact(id, nodeId, content) {
       onResult: rec => {
         const n = nodeById(nodeId); if (!n) return;
         (n.est ||= []).push(rec);
-        applyInlineInsertion(nodeId, offset, `[[est:${rec.key}]]`);
+        applyInlineInsertion(nodeId, place.offset, `[[est:${rec.key}]]`);
         announceDebut('est', rec, n);   // UXP-110/149: pass the node so the debut announces the sampled summary
       },
     });
@@ -26414,7 +26420,7 @@ function insertInlineArtifact(id, nodeId, content) {
       onResult: roll => {
         const n = nodeById(nodeId); if (!n) return;
         (n.markov ||= []).push(roll);
-        applyInlineInsertion(nodeId, offset, `[[markov:${roll.key}]]`);
+        applyInlineInsertion(nodeId, place.offset, `[[markov:${roll.key}]]`);
         announceDebut('markov', roll);   // UXP-110
       },
     });
@@ -26427,7 +26433,7 @@ function insertInlineArtifact(id, nodeId, content) {
       onResult: roll => {
         const n = nodeById(nodeId); if (!n) return;
         (n.grammar ||= []).push(roll);
-        applyInlineInsertion(nodeId, offset, `[[grammar:${roll.key}]]`);
+        applyInlineInsertion(nodeId, place.offset, `[[grammar:${roll.key}]]`);
         announceDebut('grammar', roll);   // UXP-110
       },
     });
@@ -26450,7 +26456,7 @@ function insertInlineArtifact(id, nodeId, content) {
         if (!roll) return;
         roll.anon = true;
         (n.grammar ||= []).push(roll);
-        applyInlineInsertion(nodeId, offset, `[[grammar:${roll.key}]]`);
+        applyInlineInsertion(nodeId, place.offset, `[[grammar:${roll.key}]]`);
         announceDebut('grammar', roll);   // UXP-110
       },
     });
@@ -26461,7 +26467,7 @@ function insertInlineArtifact(id, nodeId, content) {
       onResult: roll => {
         const n = nodeById(nodeId); if (!n) return;
         (n.grammar ||= []).push(roll);
-        applyInlineInsertion(nodeId, offset, `[[grammar:${roll.key}]]`);
+        applyInlineInsertion(nodeId, place.offset, `[[grammar:${roll.key}]]`);
         announceDebut('grammar', roll);   // UXP-110
       },
     });
@@ -26473,7 +26479,7 @@ function insertInlineArtifact(id, nodeId, content) {
       onResult: rec => {
         const n = nodeById(nodeId); if (!n) return;
         (n.grammar ||= []).push(rec);
-        applyInlineInsertion(nodeId, offset, `[[grammar:${rec.key}]]`);
+        applyInlineInsertion(nodeId, place.offset, `[[grammar:${rec.key}]]`);
         announceDebut('grammar', rec);   // UXP-110
       },
     });
@@ -26482,7 +26488,7 @@ function insertInlineArtifact(id, nodeId, content) {
       onResult: roll => {
         const n = nodeById(nodeId); if (!n) return;
         (n.grammar ||= []).push(roll);
-        applyInlineInsertion(nodeId, offset, `[[grammar:${roll.key}]]`);
+        applyInlineInsertion(nodeId, place.offset, `[[grammar:${roll.key}]]`);
         announceDebut('grammar', roll);   // UXP-110
       },
     });
@@ -26494,7 +26500,7 @@ function insertInlineArtifact(id, nodeId, content) {
       onResult: roll => {
         const n = nodeById(nodeId); if (!n) return;
         (n.math ||= []).push(roll);
-        applyInlineInsertion(nodeId, offset, `[[math:${roll.key}]]`);
+        applyInlineInsertion(nodeId, place.offset, `[[math:${roll.key}]]`);
         announceDebut('math', roll);   // UXP-110
       },
     });
@@ -26505,7 +26511,7 @@ function insertInlineArtifact(id, nodeId, content) {
       onResult: v => {
         const n = nodeById(nodeId); if (!n) return;
         (n.vars ||= []).push(v);
-        applyInlineInsertion(nodeId, offset, `[[var:${v.key}]]`);
+        applyInlineInsertion(nodeId, place.offset, `[[var:${v.key}]]`);
       },
     });
   } else if (id === 'sequence') {
@@ -26516,7 +26522,7 @@ function insertInlineArtifact(id, nodeId, content) {
         const n = nodeById(nodeId); if (!n) return;
         const rec = { key: seqKey(), ...r };
         (n.seq ||= []).push(rec);
-        applyInlineInsertion(nodeId, offset, `[[seq:${rec.key}]]`);
+        applyInlineInsertion(nodeId, place.offset, `[[seq:${rec.key}]]`);
       },
     });
   } else if (id === 'query') {
@@ -26528,7 +26534,7 @@ function insertInlineArtifact(id, nodeId, content) {
         const rec = { key: queryKey(), expr };
         if (scope) rec.scope = scope;   // 4c: 'folder' — absent = document, records stay lean
         (n.query ||= []).push(rec);
-        applyInlineInsertion(nodeId, offset, `[[query:${rec.key}]]`);
+        applyInlineInsertion(nodeId, place.offset, `[[query:${rec.key}]]`);
       },
     });
   } else if (id === 'count') {
@@ -26541,34 +26547,35 @@ function insertInlineArtifact(id, nodeId, content) {
         const rec = { key: queryKey(), expr, show: 'count' };
         if (scope) rec.scope = scope;   // 4c
         (n.query ||= []).push(rec);
-        applyInlineInsertion(nodeId, offset, `[[query:${rec.key}]]`);
+        applyInlineInsertion(nodeId, place.offset, `[[query:${rec.key}]]`);
       },
     });
   } else if (id === 'progress') {
     // a cookie is plain computed text (no sidecar) — insert the [/] recipe; it
     // renders as a live [done/total] tally. Type [%] by hand for the percent form.
-    applyInlineInsertion(nodeId, offset, '[/]');
+    applyInlineInsertion(nodeId, place.offset, '[/]');
   } else if (id === 'clock') {
     // a clock is plain text in the same [...] family (no sidecar) — insert [o 0/6],
     // the Blades default; edit the 6 for any size, click a segment to advance. #646.
-    applyInlineInsertion(nodeId, offset, '[o 0/6]');
+    applyInlineInsertion(nodeId, place.offset, '[o 0/6]');
   } else if (id === 'action') {
     // UXP-336: an action pill is plain {…} text (no sidecar). Insert the working example that the brace
     // menu's own `action` form inserts, the same dual pattern as meter below.
-    applyInlineInsertion(nodeId, offset, '{hp -= 1d6}');
+    applyInlineInsertion(nodeId, place.offset, '{hp -= 1d6}');
   } else if (id === 'meter') {
     // a meter is plain text (no sidecar), computed live. Insert the LITERAL
     // {meter: 8/12} — a working bar you edit in place — not the property-bound {meter: hp/hpmax},
     // which renders a dead {meter?} until you separately add hp/hpmax properties. The prop form stays documented
     // in the menu desc for the character-sheet use. #648.
-    applyInlineInsertion(nodeId, offset, '{meter: 8/12}');
+    applyInlineInsertion(nodeId, place.offset, '{meter: 8/12}');
   } else if (id === 'convert') {
     // a unit conversion is plain {= convert()} math (no sidecar), computed live. The builder shows a
     // form (amount/from/to, BUILDER_FORMS['convert']); the inline @ menu drops a working example you
     // edit in place — the same dual pattern as meter above. Built-in units work out of the box.
-    applyInlineInsertion(nodeId, offset, '{= convert(10, km, mi)}');
+    applyInlineInsertion(nodeId, place.offset, '{= convert(10, km, mi)}');
   } else if (id === 'footnote') {
     const fid = newFootnote('');   // Phase A: mint a doc-store footnote; the marker carries its id
+    if (at) { content.focus(); setCaretByOffset(content, place.offset); }
     document.execCommand('insertText', false, `[^${fid}]`);
     node.text = editableText(content); markDirty();
     showFnPanel(node.id);
@@ -26578,7 +26585,7 @@ function insertInlineArtifact(id, nodeId, content) {
     }, 50);
     return;
   } else if (id === 'cite') {
-    openCitePicker(nodeId, offset);   // Phase C: reference a footnote you already wrote
+    openCitePicker(nodeId, place);   // Phase C: reference a footnote you already wrote
     return;
   }
 }
@@ -26738,18 +26745,25 @@ function rangeOffset(el, container, off) {
 }
 
 // Insert raw markdown at a caret offset.
-function applyInlineInsertion(nodeId, offset, str) { applyInlineReplace(nodeId, offset, offset, str); }
+function applyInlineInsertion(nodeId, offset, str, short) { applyInlineReplace(nodeId, offset, offset, str, short); }
+
+// The same for a block (a table), which only renders on lines of its own.
+function applyBlockInsertion(nodeId, offset, str) {
+  document.querySelector(`.node-content[data-id="${nodeId}"][data-editing]`)?.blur();   // committed, so the neighbors read below are final
+  const node = nodeById(nodeId); if (!node) return;
+  const at = foldedOffsetFor(node, offset), before = node.text.slice(0, at), after = node.text.slice(at);
+  applyInlineInsertion(nodeId, offset, (before && !/\n$/.test(before) ? '\n' : '') + str + (after && !/^\n/.test(after) ? '\n' : ''));
+}
 
 // Replace the text span [start,end) of a node with `str`, then drop back into
-// edit mode with the caret parked right after it so typing can continue.
+// edit mode with the caret parked right after it (`short` of its end) so typing can continue.
 // `start`/`end` are UNFOLDED (edit-buffer) coordinates: every caller captures them
 // while the node is in edit mode (the @ menu and selection toolbar exist only there).
-function applyInlineReplace(nodeId, start, end, str) {
+function applyInlineReplace(nodeId, start, end, str, short = 0) {
   const node = nodeById(nodeId);
   if (!node) return;
-  // If the node is somehow still in edit mode, leave it first: the render() below
-  // would fire its blur mid-rebuild and exitEdit would clobber node.text back to
-  // the pre-splice buffer (the same hazard the @table path guards — createBaseAt).
+  // If the node is still in edit mode, leave it first: the render() below would fire its blur
+  // mid-rebuild and exitEdit would clobber node.text back to the pre-splice buffer.
   const ed = document.querySelector(`.node-content[data-id="${nodeId}"][data-editing]`);
   // Suppress pruning during this flush: the buffer doesn't yet hold the token we're
   // about to splice, so exitEdit's prune would drop a sidecar record the caller just
@@ -26757,10 +26771,9 @@ function applyInlineReplace(nodeId, start, end, str) {
   // exitEdit prunes normally, with the token present.
   if (ed) { _suppressPruneOnFlush = true; ed.blur(); _suppressPruneOnFlush = false; }
   // By now the blur has refolded + promoted node.text back to token form, which is
-  // LONGER than the {…} the user saw — splicing at the raw captured offset could
-  // land inside a token, corrupting it (UXP-30). Translate into folded coordinates
-  // against the post-blur text + sidecars (this also absorbs promotions, which the
-  // capture-time refold pairs alone could not).
+  // LONGER than what the user saw — splicing at the raw captured offset could
+  // land inside a token, corrupting it (UXP-30). Translate against the post-blur text.
+  chromeReturn = null;   // the caret goes after what is inserted, not back to where the window opened
   start = foldedOffsetFor(node, start);
   end = foldedOffsetFor(node, end);
   const len = node.text.length;
@@ -26777,7 +26790,7 @@ function applyInlineReplace(nodeId, start, end, str) {
   render();
   // enterEdit (below) unfolds inline-able tokens to shorter {…} text, shifting
   // offsets, so translate the post-insert caret into unfolded coordinates.
-  const caret = unfoldedPrefixLen(node, node.text.slice(0, a + str.length));
+  const caret = unfoldedPrefixLen(node, node.text.slice(0, a + str.length)) - short;
   requestAnimationFrame(() => {
     ensureRowVisible(nodeId);
     const el = document.querySelector(`.node-content[data-id="${nodeId}"]`);
@@ -26904,7 +26917,7 @@ function buildChipRow(chips, inp, afterInsert) {
       if (typeof chip.insert === 'function') chip.insert(inp); else insertAtCaret(inp, chip.insert);
       inp.dispatchEvent(new Event('input', { bubbles: false }));
       if (afterInsert) afterInsert();
-      inp.focus();
+      if (!(IS_TOUCH && inp.dataset.tapFirst)) inp.focus();
     };
     b.addEventListener('mousedown', e => { e.preventDefault(); act(); });
     b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } });
@@ -27142,7 +27155,7 @@ function openDialogShell(opts) {
       if (!root.isConnected || !root.offsetParent) return;   // closed again before the frame
       if (root.contains(document.activeElement)) return;     // the caller chose its own field
       const first = [...root.querySelectorAll(FOCUSABLE_SEL)].find(e => !e.closest('.io-head'));
-      if (first) { first.focus(); return; }
+      if (first) { if (first.matches('input,textarea')) focusOnOpen(first, root); else first.focus(); return; }
       root.setAttribute('tabindex', '-1');                   // read-only report: the card itself
       root.focus();
     });
@@ -27285,6 +27298,7 @@ function openInsertDialog(opts) {
     // the first chip click overwrite the whole prefilled expression, since a chip inserts over the current
     // selection. Marked here, honored by the focus rAF below.
     if (i === 0 && f.chips && f.chips.length) inp.dataset.caretEnd = '1';
+    if (f.tapFirst) inp.dataset.tapFirst = '1';   // its chips alone can finish it (focusOnOpen)
     inputs[f.key] = inp;
     // #1175: two fields that are ALTERNATIVES, not a pair (Decimal places vs Significant figures).
     // Typing in one blanks the other, so the saved record only ever carries one and there is no
@@ -27385,6 +27399,7 @@ function openInsertDialog(opts) {
   requestAnimationFrame(() => {
     const f = root.querySelector('[data-first]');
     if (!f) return;
+    if (IS_TOUCH && f.dataset.tapFirst) { focusOnOpen(f, ioCard); return; }
     f.focus();
     // #1322: a chip field opens caret-at-end (incremental build); everything else select-alls (replace).
     if (f.dataset.caretEnd) { const p = f.value.length; f.setSelectionRange(p, p); } else f.select?.();   // a select has no select()
@@ -27460,7 +27475,31 @@ function closeBuilderWindow() {
   if (restoreChromeReturn()) ioReturnFocus = null;
   closeIo();
 }
-ioBack.addEventListener('mousedown', e => { if (e.target === ioBack) (ioCancel || closeIo)(); });
+// A window's card takes a click on a blank part of it (tabindex=-1), and the page keys with it. A list that
+// scrolls inside takes them instead while it has the click; left on, the mark would cost it its Tab stop.
+function keepPageKeys(e, card) {
+  for (let el = e.target; el && el !== card; el = el.parentElement) {
+    if (el.matches('input, textarea, select, [contenteditable="true"]')) return;   // a field focuses itself
+    if (!(el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY))) continue;
+    if (el.hasAttribute('tabindex')) return;
+    const tab = k => {   // to the stop beside it, by hand: Firefox steps from here straight out of the window
+      if (k.key !== 'Tab' || k.target !== el || k.defaultPrevented) return;
+      const stops = [...card.querySelectorAll(FOCUSABLE_SEL)].filter(s => s.getClientRects().length);
+      const after = s => el.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING;
+      const to = k.shiftKey ? stops.filter(s => !after(s)).at(-1) || stops.at(-1) : stops.find(after) || stops[0];
+      if (to) { k.preventDefault(); k.stopPropagation(); to.focus(); }
+    };
+    const drop = () => { el.removeAttribute('tabindex'); el.classList.remove('scroll-hold'); el.removeEventListener('keydown', tab); };
+    el.tabIndex = -1; el.classList.add('scroll-hold');
+    el.addEventListener('blur', drop, { once: true }); el.addEventListener('keydown', tab);
+    setTimeout(() => { if (document.activeElement !== el) drop(); });   // a control in it was clicked instead
+    return;
+  }
+}
+ioBack.addEventListener('mousedown', e => {
+  if (e.target === ioBack) { (ioCancel || closeIo)(); return; }
+  keepPageKeys(e, ioCard);
+});
 // Focus trap: Tab cycles within the dialog, never escaping to background content.
 // Escape: universal cancel for ANY open io-card dialog (P1-3 outward-resolve order).
 // Routed through ioCancel so every current and future dialog gets Esc-to-close for free,
@@ -27468,7 +27507,7 @@ ioBack.addEventListener('mousedown', e => { if (e.target === ioBack) (ioCancel |
 // closeIo nulls ioCancel, so a dialog that ALSO registers its own Escape stays idempotent.
 ioBack.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
-    if (ioBack.classList.contains('on') && ioCancel) { e.preventDefault(); ioCancel(); }
+    if (ioBack.classList.contains('on') && ioCancel) { e.preventDefault(); (e.target === ioCard && ioCard.classList.contains('builder-open') ? builderStepBack : ioCancel)(); }
     return;
   }
   if (e.key !== 'Tab') return;
@@ -27476,7 +27515,7 @@ ioBack.addEventListener('keydown', e => {
   if (!focusable.length) return;
   const first = focusable[0], last = focusable[focusable.length - 1];
   if (e.shiftKey) {
-    if (document.activeElement === first) { e.preventDefault(); last.focus(); }
+    if (document.activeElement === first || document.activeElement === ioCard) { e.preventDefault(); last.focus(); }
   } else {
     if (document.activeElement === last) { e.preventDefault(); first.focus(); }
   }
@@ -27577,7 +27616,7 @@ function openDiceDialog({ title, submitLabel, expr = '', existing = null, last =
     guideId: 'dice',   // #466
     submitLabel: submitLabel || 'Roll',
     fields: [
-      { key:'expr', label:'Formula', placeholder:'e.g. 2d6+3  4d6kh3  2d6!  4dF', value: (expr || '').replace(/\s+/g,''), chips: DICE_CHIPS,
+      { key:'expr', label:'Formula', placeholder:'e.g. 2d6+3  4d6kh3  2d6!  4dF', value: (expr || '').replace(/\s+/g,''), chips: DICE_CHIPS, tapFirst: true,
         hint: (last ? `Last roll: ${last}. ` : '') + 'A dice expression like 2d6+3. Keep/reroll, exploding, Fate and success-pool syntax are in the concept guide.' },
     ],
     validate: v => !!parseDice(v.expr, collectVars()),
@@ -29203,7 +29242,7 @@ function duplicateTitleIds(rootNode) {
 // Pure: no DOM, no cache. Early-returns before the tree walk when there is no `[[` to resolve.
 function resolveTypedLinks(text, rootNode, selfId) {
   const src = String(text || '');
-  if (!src.includes('[[')) return { text: src, unresolved: [] };
+  if (!src.includes('[[')) return { text: src, unresolved: [], edits: [] };
   const byName = new Map();   // lowercased name -> Set(ids)
   function walk(n) {
     if (n.id !== selfId) {
@@ -29216,8 +29255,9 @@ function resolveTypedLinks(text, rootNode, selfId) {
   }
   // walk CHILDREN, not the container root (which has no title) — mirrors duplicateTitleIds.
   if (rootNode?.children) for (const c of rootNode.children) walk(c);
-  const unresolved = [];
-  const out = src.replace(/\[\[([^#\]\n][^\]\n]*)\]\]/g, (whole, inner) => {
+  const unresolved = [], edits = [];   // edits: each new token, as rebaseSpans takes them
+  let grown = 0;
+  const out = src.replace(/\[\[([^#\]\n][^\]\n]*)\]\]/g, (whole, inner, i) => {
     const title = inner.trim();
     // Never treat a NON-title token as a hand-typed link. Two forms slip through the "first char
     // is not #" guard and must be left alone: a promoted pill's artifact token `[[type:key]]`
@@ -29228,11 +29268,16 @@ function resolveTypedLinks(text, rootNode, selfId) {
     // A real title with a colon ("Act 1: Rising") has a space and never matches the token shape.
     if (title.includes('#') || /^[a-z][a-z0-9]*:[a-z0-9]+$/i.test(title)) return whole;
     const ids = byName.get(title.toLowerCase());
-    if (ids && ids.size === 1) return `[[#${[...ids][0]}]]`;
+    if (ids && ids.size === 1) {
+      const token = `[[#${[...ids][0]}]]`;
+      edits.push({ at: i + grown, len: token.length, width: whole.length });
+      grown += token.length - whole.length;
+      return token;
+    }
     unresolved.push(title);
     return whole;
   });
-  return { text: out, unresolved };
+  return { text: out, unresolved, edits };
 }
 
 // Filter a collectTags() list by prefix (case-insensitive, anchored at start).
@@ -31010,7 +31055,7 @@ function openOracleDialog({ title = 'Yes/No oracle', submitLabel = 'Insert', bod
     guideId: 'oracle',   // #466
     title, submitLabel,
     fields: [
-      { key: 'body', label: 'Odds (Yes weight | No weight)', value: body, chips,
+      { key: 'body', label: 'Odds (Yes weight | No weight)', value: body, chips, tapFirst: true,
         placeholder: 'Yes 3 | No 1',
         hint: 'Pick a likelihood, or set the odds yourself. A "+ swing" chip adds the Yes-and / No-but twists (a six-way answer). The weight after each option tunes its chance, and can be a {= expression} over variables. Click the pill to ask again.',
         preview: v => {
@@ -31247,17 +31292,33 @@ function promoteBraceBodyIn(node, body, say) {
 // Scan all top-level {…} in node.text and promote each valid one. Outer braces
 // win (a nested {b|c} inside {a|{b|c}} rides along in the grammar def). Used as
 // the catch-all on exitEdit and after paste. Returns true if anything changed.
-// #766: key → the LITERAL `{…}` width of a token just promoted from typed shorthand in the most
-// recent promote pass. foldedOffsetFor consults it so a caret offset captured against the user's
-// literal (e.g. `{=1+1}`, 6 chars) is not mistranslated by artifactToShorthand's CANONICAL form
-// (`{= 1+1}`, 7). Reset every promote; every foldedOffsetFor caller does blur()→promote immediately
-// before it, so the map is always fresh for that node (keys are globally unique, so a leftover entry
-// never false-matches another node's token). unfoldedPrefixLen does NOT consult it — it measures the
-// canonical re-unfolded buffer. In-memory only; never serialized.
+// #766: key → the LITERAL `{…}` width of a token just promoted from typed shorthand, for foldedOffsetFor:
+// a caret read against `{=1+1}` (6 chars) is not one read against the CANONICAL `{= 1+1}` (7). Reset
+// every promote, which every caller has just run; keys are globally unique, so a leftover never matches
+// another node's token. unfoldedPrefixLen does NOT consult it: it measures the re-unfolded buffer.
 let _promotedLit = new Map();
+// What that pass resized, in order: { at, len, width } = where the result stands, its length ({prop …} becomes
+// a chip and leaves 0), and the width of what was typed there.
+let _promotedEdits = [];
+// The same for everything the last commit did to a point: { id, spans }. Dropped on reopening: from there
+// the text IS what the caret counts.
+let _typedWidths = null;
+// Pure: spans recorded against a text, carried through a later rewrite of it (same shape, in its own output).
+// A span inside a rewritten stretch is part of it from then on, and its typed width goes with it.
+function rebaseSpans(spans, edits) {
+  let grown = 0;
+  const done = edits.map(e => { const from = e.at - grown; grown += e.len - e.width; return { ...e, from, to: from + e.width, grew: e.len - e.width }; });
+  const out = [];
+  for (const s of spans) {
+    const into = done.find(e => s.at + s.len > e.from && s.at < e.to);
+    if (into) into.width += s.width - s.len;
+    else out.push({ ...s, at: done.reduce((at, e) => e.to <= s.at ? at + e.grew : at, s.at) });
+  }
+  return [...out, ...done.map(({ at, len, width }) => ({ at, len, width }))].sort((a, b) => a.at - b.at || a.len - b.len);
+}
 function promoteInlineShorthand(node, say) {
   const voice = typeof say === 'function' ? say : flashHint;
-  _promotedLit = new Map();
+  _promotedLit = new Map(); _promotedEdits = [];
   const text = node.text;
   if (text.indexOf('{') < 0 || braceDepthExceeds(text)) return false;
   const codeSpans = codeSpanRanges(text);   // a `{2d6}` inside inline code stays literal (the escape hatch)
@@ -31270,6 +31331,7 @@ function promoteInlineShorthand(node, say) {
         const token = promoteBraceBody(node, text.slice(i + 1, j), voice);
         const km = token && token.match(/^\[\[[a-z]+:([a-z0-9]+)\]\]$/i);
         if (km) _promotedLit.set(km[1], litLen);
+        if (token != null) _promotedEdits.push({ at: out.length, len: token.length, width: litLen });
         // token: a [[…]] pill token, OR '' for a sidecar write that leaves no inline trace ({prop …}
         // → a chip, not a pill), OR null = not promotable (keep the brace as literal text). So the
         // guard is "promoted at all" (!= null), not "truthy" — '' must count as consumed.
@@ -31380,7 +31442,10 @@ function retryPendingBraces(from) {
       // No brace pre-test here: promoteInlineShorthand's own first line short-circuits a
       // brace-free point, so duplicating it would only add a second place to keep in step.
       const before = n.text;
-      if (promoteInlineShorthand(n) && n.text !== before) done.push({ id: n.id, before });
+      if (promoteInlineShorthand(n) && n.text !== before) {
+        done.push({ id: n.id, before });
+        if (_typedWidths && _typedWidths.id === n.id) _typedWidths.spans = rebaseSpans(_typedWidths.spans, _promotedEdits);   // the committed point itself was waiting
+      }
     }
     for (const c of (n.children || [])) visit(c);
   };
@@ -31596,23 +31661,38 @@ function unfoldedPrefixLen(node, prefix) {
 // a caret can sit inside editable {…} text but a splice must never land inside a
 // token. Offsets are monotonic, so [start,end) ranges stay ordered. Reads _promotedLit
 // (#766) for a token just promoted from typed shorthand, whose captured offset was against
-// the user's LITERAL {…} width, not artifactToShorthand's canonical rebuild.
-function foldedOffsetFor(node, offset) {
-  const RE = /\[\[(dice|math|var|grammar|est|markov|seq|query):([a-z0-9]+)\]\]/gi;
-  const text = node.text;
-  let u = 0, last = 0, m;
-  while ((m = RE.exec(text)) !== null) {
-    const gap = m.index - last;
-    if (offset <= u + gap) return last + (offset - u);
-    u += gap;
-    const arr = node[m[1] === 'var' ? 'vars' : m[1]];
-    const sh = artifactToShorthand(m[1], arr?.find(r => r.key === m[2]));
-    const lit = _promotedLit.get(m[2]);   // #766: the literal width if just promoted from typed shorthand
-    u += lit != null ? lit : (sh == null ? m[0].length : sh.length);
-    last = m.index + m[0].length;
-    if (offset < u) return last; // inside the unfolded span → after the token
+// the user's LITERAL {…} width, not artifactToShorthand's canonical rebuild. A `[[Name]]` the
+// commit just made a `[[#id]]`, or a brace it took out, is the same case (_typedWidths).
+function foldedOffsetFor(node, offset) { return foldedPlace(node, offset).at; }
+// `left`: how far short of the end of a token the offset stood, 0 anywhere else and where the typed text is gone.
+// `label`: that token is a link that was there all along, so the place inside it still exists.
+function foldedPlace(node, offset) {
+  const RE = /\[\[(?:(dice|math|var|grammar|est|markov|seq|query):([a-z0-9]+)|#[^\]\n]+)\]\]/gi;
+  const text = node.text, was = _typedWidths && _typedWidths.id === node.id ? _typedWidths.spans : null;
+  const spans = (was || []).map(s => ({ at: s.at, end: s.at + s.len, width: s.width, kept: s.len && text[s.at + 2] !== '#' }));
+  for (const m of text.matchAll(RE)) {
+    if (!m[1] && !was) continue;   // the point is open: a link is as wide as it reads, and its label can be edited
+    if (was?.some(s => s.len && s.at === m.index)) continue;
+    const sh = m[1] && artifactToShorthand(m[1], node[m[1] === 'var' ? 'vars' : m[1]]?.find(r => r.key === m[2]));
+    const lit = m[1] && _promotedLit.get(m[2]);   // #766: the literal width if just promoted from typed shorthand
+    spans.push({ at: m.index, end: m.index + m[0].length, width: lit ?? sh?.length ?? m[0].length, kept: true, label: !m[1] });
   }
-  return Math.min(last + (offset - u), text.length);
+  spans.sort((a, b) => a.at - b.at || a.end - b.end);
+  let u = 0, last = 0;
+  for (const s of spans) {
+    if (offset <= u + s.at - last) break;
+    u += s.at - last + s.width;
+    last = s.end;
+    if (offset < u) return { at: last, left: s.kept ? u - offset : 0, label: s.label }; // inside the unfolded span → after the token
+  }
+  return { at: Math.min(last + (offset - u), text.length), left: 0 };
+}
+// Where a caret read BEFORE the point committed stands once it is reopened: the commit may have
+// made a typed link longer or respelled a typed {…}. null stays null (no caret was read).
+function reopenedOffset(node, offset) {
+  if (offset == null || !node || node.type === 'base') return offset;   // a base is edited as its raw text
+  const { at, left } = foldedPlace(node, offset);
+  return unfoldedPrefixLen(node, node.text.slice(0, at)) - left;
 }
 
 // While a node is in edit mode its text transiently holds {…} grammar source in
@@ -36645,7 +36725,7 @@ function indentNode(id, refocus = true) {
   parentMap.set(node.id, np);
   if (np.collapsed) np.collapsed = false;
   markDirty(); render();
-  if (off !== null) focusNodeAtOffset(id, off); else if (refocus) focusNode(id);
+  if (off !== null) resumeAtOffset(id, off); else if (refocus) focusNode(id);
 }
 
 function outdentNode(id, refocus = true) {
@@ -36674,7 +36754,7 @@ function outdentNode(id, refocus = true) {
   gp.children.splice(pi+1, 0, node);
   parentMap.set(node.id, gp);
   markDirty(); render();
-  if (off !== null) focusNodeAtOffset(id, off); else if (refocus) focusNode(id);
+  if (off !== null) resumeAtOffset(id, off); else if (refocus) focusNode(id);
 }
 
 function deleteNode(id, refocus = true) {   // refocus as moveNode: a list table puts focus back itself
@@ -36747,7 +36827,7 @@ function moveNode(id, dir, refocus = true) {   // #1881: refocus as indentNode
   [parent.children[idx], parent.children[ni]] = [parent.children[ni], parent.children[idx]];
   markDirty();
   render();
-  if (off !== null) focusNodeAtOffset(id, off); else if (refocus) focusNode(id);
+  if (off !== null) resumeAtOffset(id, off); else if (refocus) focusNode(id);
 }
 
 function setCollapsed(id, val) {
@@ -36825,6 +36905,7 @@ function _focusNodeGo(id, offset) {
         const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
       }
     }
+    if (keyboardInset()) keepCaretInView(el);   // focus() scrolls for the page, not for the keyboard and its bar
   };
   if (document.querySelector(`.node-content[data-id="${id}"]`)) go();
   else requestAnimationFrame(go);
@@ -36835,6 +36916,8 @@ function _focusNodeGo(id, offset) {
 // caret-split (UXP-60) to park the caret at the start of the new half's body.
 // Same sync-when-possible policy as focusNode, one shared body (_focusNodeGo, #803).
 function focusNodeAtOffset(id, offset) { _focusNodeGo(id, offset); }
+// For an offset read off the live edit BEFORE a re-render that committed it (a move, a zoom, a repaint).
+function resumeAtOffset(id, offset) { _focusNodeGo(id, reopenedOffset(nodeById(id), offset)); }
 
 // ─── arrow-key cross-node navigation ─────────────────────────────────────────
 
@@ -42761,11 +42844,9 @@ function renderBlRows(inner, hd, subjectId, d, opts) {
     const doLink = () => {
       const mentionNode = nodeById(id); if (!mentionNode) return;
       const hadFocus = document.activeElement === btn;   // #1399: keyboard path only, see below
-      // #1406: and on the MOUSE path, where the caret was in a point. Both blPanelEl and this
-      // button preventDefault their mousedown precisely so the caret survives the click -- and then
-      // the render() below discards it anyway, so that protection bought nothing. Remember where it
-      // was; putting it back is what makes a run of mentions linkable one after another, because the
-      // strip only stays up while a .node-content holds focus (scheduleBlHide).
+      // #1406: and on the MOUSE path, where the caret was in a point and the render() below discards
+      // it. Putting it back is what makes a run of mentions linkable one after another: the strip only
+      // stays up while a .node-content holds focus (scheduleBlHide).
       const caretEl = document.activeElement?.closest?.('.node-content[data-id]');
       const caretId = caretEl ? caretEl.dataset.id : null;
       const caretOff = caretId ? caretOffsetIfEditing(caretId) : null;
@@ -42809,11 +42890,8 @@ function renderBlRows(inner, hd, subjectId, d, opts) {
         };
         requestAnimationFrame(land);
       } else if (caretId && nodeById(caretId)) {
-        // #1406: the caret goes back where it was, at the offset it was at. focusNodeAtOffset
-        // re-enters edit and falls back to the end of the line if the offset no longer fits, which
-        // is the only case that can arise here (the linked mention grew, if that WAS the caret's
-        // point). One existing helper, no new focus machinery.
-        focusNodeAtOffset(caretId, caretOff);
+        // #1406: the caret goes back where it was, or to the end of the line if the offset no longer fits.
+        resumeAtOffset(caretId, caretOff);
       }
     };
     btn.addEventListener('mousedown', e => { e.preventDefault(); doLink(); });
@@ -44606,7 +44684,7 @@ document.getElementById('graph-back').addEventListener('keydown', e => {
   const focusable = [...panel.querySelectorAll('[tabindex="0"],button:not(:disabled):not([tabindex="-1"])')];
   if (!focusable.length) return;
   const first = focusable[0], last = focusable[focusable.length - 1];
-  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  if (e.shiftKey && (document.activeElement === first || document.activeElement === panel)) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 });
 // UXP-240: arrow navigation WITHIN the node group (one tab stop for the whole web). Document order,
@@ -44627,7 +44705,7 @@ document.getElementById('graph-back').addEventListener('keydown', e => {
 });
 // click the scrim (outside the panel) closes, matching the dialog dismissal idiom
 document.getElementById('graph-back').addEventListener('mousedown', e => {
-  if (e.target.id === 'graph-back') closeGraph();
+  if (e.target.id === 'graph-back') closeGraph(); else keepPageKeys(e, document.getElementById('graph-panel'));
 });
 
 // ─── timeline (#516: recognition-by-time) ─────────────────────────────────────
@@ -44788,7 +44866,7 @@ document.getElementById('timeline-back').addEventListener('keydown', e => {
   const focusable = [...panel.querySelectorAll('[tabindex="0"],button:not(:disabled):not([tabindex="-1"])')];
   if (!focusable.length) return;
   const first = focusable[0], last = focusable[focusable.length - 1];
-  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  if (e.shiftKey && (document.activeElement === first || document.activeElement === panel)) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 });
 // UXP-240: arrow navigation WITHIN the row group. Up/Down walk rows because the timeline is a
@@ -44819,7 +44897,7 @@ document.getElementById('timeline-back').addEventListener('keydown', e => {
   if (to != null) roveTo(from, rows[to]);
 });
 document.getElementById('timeline-back').addEventListener('mousedown', e => {
-  if (e.target.id === 'timeline-back') closeTimeline();
+  if (e.target.id === 'timeline-back') closeTimeline(); else keepPageKeys(e, document.getElementById('timeline-panel'));
 });
 
 
@@ -45110,8 +45188,7 @@ fileMenu.addEventListener('keydown', e => {
     e.preventDefault();
     const tierInd = document.getElementById('fm-tier-ind');
     const order = [search, tierInd, ...navBtns, ...rows].filter(Boolean);
-    const i = order.indexOf(active);
-    const d = e.shiftKey ? -1 : 1;
+    const d = e.shiftKey ? -1 : 1, at = order.indexOf(active), i = at < 0 && d < 0 ? 0 : at;   // from the panel itself: the first, or the last
     order[(i + d + order.length) % order.length]?.focus();
     return;
   }
@@ -45277,13 +45354,9 @@ function syncVerbosityStrip() {
   const ind = document.getElementById('fm-tier-ind');
   if (ind) ind.textContent = verbosity.charAt(0).toUpperCase() + verbosity.slice(1);
 }
-// The verbosity dial is a DISPLAY setting -- it changes which teaching aids show -- so it must not
-// end your edit. A bare `render()` tears down the active contenteditable (focus to <body>, the next
-// characters typed vanish), so every dial door re-renders keeping the caret. (#1521)
-//
-// This is the Esc-from-zoom idiom (#406), which already carries an edit across a re-render:
-// remember id + offset, re-render, hand it back. Deliberately NOT the row-cursor rung -- Escape
-// paints a cursor because Escape is a request to LEAVE the point, and the dial is not.
+// The verbosity dial is a DISPLAY setting, so it must not end your edit. A bare `render()` tears down
+// the active contenteditable, so every dial door re-renders keeping the caret. (#1521) Deliberately
+// NOT the row-cursor rung: Escape is a request to LEAVE the point, and the dial is not.
 //
 // Pure: whether the caret should be handed back, and where to. `exists` is whether the point
 // survived the render; a null offset still re-enters the point rather than dropping to <body>.
@@ -45301,7 +45374,7 @@ function renderKeepingCaret() {
   const off = el ? getCaretOffset(el) : null;
   render();
   const plan = caretKeepPlan(id, off, !!nodeById(id));
-  if (plan) focusNodeAtOffset(plan.id, plan.offset);
+  if (plan) resumeAtOffset(plan.id, plan.offset);
 }
 
 function setVerbosity(tier) {
@@ -47769,7 +47842,10 @@ function renderBuilderPaneInto(cmd, container) {
       // branch). Not `{ ...cmd, id: e.id }`: that keeps the original cmd's _brace (whose guide wins the
       // lookup, so a brace command's chip shows the wrong entry) and, for a related entry whose id is
       // not a command id, resolves to null (a bare title). (#1025)
-      if (e) renderBuilderPaneInto({ _brace: { guide: e.id }, label: e.title, desc: '' }, container);
+      if (!e) return;
+      renderBuilderPaneInto({ _brace: { guide: e.id }, label: e.title, desc: '' }, container);
+      const title = container.querySelector('.guide-entry-title');   // the chip is gone; focusing the pane would load the command again
+      title.tabIndex = -1; title.focus();
     });
   });
 }
@@ -48365,7 +48441,7 @@ const BUILDER_FORMS = {
   '@table': { fields: [
     { name:'rows', label:'Rows', type:'number', min:1, max:8 },
     { name:'cols', label:'Columns', type:'number', min:1, max:8 },
-  ], insert: vals => starterTableText(+(vals.rows||3), +(vals.cols||3)) },
+  ], block: true, insert: vals => starterTableText(+(vals.rows||3), +(vals.cols||3)) },
   // @convert: amount + from/to units → a live {= convert()} math pill (built-in units, or /units-defined).
   // An unknown unit resolves to null → the existing #ERR pill (P4), so no client-side validation here.
   'convert': { fields: [
@@ -48466,18 +48542,13 @@ function builderFormApply(cmd, pane) {
   const node = nodeById(st.nodeId);
   if (!node || !st.content) { closeBuilder(); return; }
   const result = cfg.insert(vals);
-  // Strip trigger text and insert the result (shared strip math — stripTriggerRun).
-  // From node.text at the folded offset, never from the DOM (see builderSpliceText). (#1396)
-  const currentText = builderSpliceText(node);
-  const strip = stripTriggerRun(currentText, builderSpliceOffset(node, st.offset), st.query.length, result);
-  node.text = strip.text;
+  // Cut the trigger from node.text, never from the DOM (builderSpliceText), then insert as every @ command does.
+  node.text = stripTriggerRun(builderSpliceText(node), builderSpliceOffset(node, st.offset), st.query.length).text;
   st.content.innerHTML = editModeHTML(node);
-  try { setCaretByOffset(st.content, strip.caret); } catch (_) {}
   markDirty();
-  scheduleReconcile();
+  heldPlace = st;
   closeBuilder();
-  commitActiveEdit();
-  render();
+  (cfg.block ? applyBlockInsertion : applyInlineInsertion)(st.nodeId, st.offset, result);
 }
 // ─── builder nested dialog helpers ───────────────────────────────────────────
 
@@ -48486,7 +48557,6 @@ function builderRestoreTrigger() {
   const rs = _restoreState;
   rs.node.text = rs.text;
   rs.content.innerHTML = editModeHTML(rs.node);
-  try { setCaretByOffset(rs.content, rs.offset + rs.queryLen + 1); } catch (_) {}
   markDirty();
   _dialogRoot = null;
   _dialogCancel = null;
@@ -48503,11 +48573,11 @@ function builderRestoreTrigger() {
 // unfolded edit-mode space, so splicing the DOM text would write the glyphs back as the point's text
 // and prune the pill's record.
 //
-// node.text is the truth on both sides of that boundary, and foldedOffsetFor is the translator this
-// file already has. It is the IDENTITY while the node is still unfolded (no [[type:key]] tokens to
-// walk), so this is ONE rule for both states rather than a branch on whether the row still edits.
+// node.text is the truth on both sides of that boundary, and foldedOffsetFor the translator. It is the
+// IDENTITY while the node is still unfolded, so this is ONE rule for both states.
 function builderSpliceText(node) { return node.text; }
-function builderSpliceOffset(node, offset) { return foldedOffsetFor(node, offset); }
+// Except inside a link's label, where the trigger to cut really stands: an insert goes after the link, a cut must not.
+function builderSpliceOffset(node, offset) { const p = foldedPlace(node, offset); return p.label ? p.at - p.left : p.at; }
 
 function showNestedDialog(cmd, pane) {
   if (!builderState) return;
@@ -48518,13 +48588,12 @@ function showNestedDialog(cmd, pane) {
   const off = builderSpliceOffset(node, st.offset);
   _restoreState = { text: currentText, node, content: st.content, offset: off, queryLen: st.query.length };
   node.text = stripTriggerRun(currentText, off, st.query.length).text;
-  st.content.innerHTML = editModeHTML(node);
-  try { setCaretByOffset(st.content, off); } catch (_) {}
+  st.content.innerHTML = editModeHTML(node);   // no caret here: setting one would take focus from the window
   markDirty();
   _dialogRoot = pane;
   _dialogCancel = () => { builderRestoreTrigger(); renderBuilderPane(cmd); const searchEl = ioCard.querySelector('.builder-search'); if (searchEl && searchEl.isConnected) focusOnOpen(searchEl, ioCard); };
   _dialogGuideCmd = cmd;
-  insertInlineArtifact(cmd.id, st.nodeId, st.content);
+  insertInlineArtifact(cmd.id, st.nodeId, st.content, st);
 }
 
 // Keep the toolbar Command-browser button's pressed state in sync with the modal.
@@ -48539,11 +48608,13 @@ function syncBuilderBtn() {
 // The builder's visible front door (UXP-178): open it WITHOUT a typed /@{ trigger, from the
 // toolbar button, the /builder verb, or Ctrl/Cmd+K — in any verbosity tier (explicit intent is
 // honored regardless of the Guided-only typed-trigger gate). It resolves the point the user means,
-// enters edit with the caret at END of text, and sets builderState.offset there with query:''. That
-// caret-at-end position makes the existing apply/stripTriggerRun path a no-op strip (slice past the
-// end removes nothing), so no trigger char is fabricated or eaten — see openBuilder/applyBuilder.
+// enters edit with the caret at END of text, and sets builderState.offset there with query:'', so the
+// shared strip removes nothing (it slices past the end) — see openBuilder/applyBuilder.
 function launchBuilder() {
-  if (ioCard.classList.contains('builder-open')) { closeBuilderWindow(); return; }   // toggle off
+  if (ioCard.classList.contains('builder-open')) {   // toggle off: a cancel, but its own search is dropped, not handed back
+    if (!builderState?.trigger) document.querySelector('.builder-search').value = '';
+    closeBuilder(true); return;
+  }
   let id = captureCurrentPointId();                              // active edit → row cursor → anchor
   if (!id) id = root.children[0] && root.children[0].id;         // fallback: the first point
   const node = id && nodeById(id);
@@ -48551,11 +48622,13 @@ function launchBuilder() {
   if (node.type === 'base') { flashHint('Open All commands from a text point'); return; }
   const el = document.querySelector(`.node-content[data-id="${id}"]`);
   if (!el) return;
+  armChromeReturn();
+  const back = chromeReturn?.id === id ? chromeReturn.offset : null;   // where a cancel puts the caret
   if (!el.dataset.editing) enterEdit(el, node);
   el.focus();
   const end = editableText(el).length;
   try { setCaretByOffset(el, end); } catch (_) {}
-  builderState = { nodeId: id, content: el, trigger: null, offset: end, query: '', rawArg: '' };
+  builderState = { nodeId: id, content: el, trigger: null, offset: end, query: '', rawArg: '', back };
   openBuilder(null);
 }
 
@@ -48707,6 +48780,8 @@ function openBuilder(trigger) {
     if (!vis.length) return;
     const cmd = vis[activeIdx];
     if (!cmd) return;
+    // Another command's form is up and has cut the trigger: put it back, or this one cuts the text after it.
+    if (_restoreState && _dialogGuideCmd !== cmd) builderRestoreTrigger();
     // Commands with embedded forms: show the form in the right pane instead
     // of applying immediately. The form's submit handler does the insert + close.
     const formCfg = BUILDER_FORMS[cmd.id] || BUILDER_FORMS['@' + cmd.id];
@@ -48742,18 +48817,18 @@ function openBuilder(trigger) {
     if (builderPaneKind(cmd) === 'dialog') {
       // If form is already showing from browse, just submit it
       if (_dialogFormEl && !_dialogFormEl.disabled) { _dialogFormEl.click(); return; }
+      if (_restoreState) { pane.querySelector('input, textarea, .tpl-pick')?.focus(); return; }   // up, but not ready
       // Otherwise strip trigger text and open the form
       const currentText = builderSpliceText(node);                   // #1396
       const dOff = builderSpliceOffset(node, st.offset);
       _restoreState = { text: currentText, node, content: st.content, offset: dOff, queryLen: st.query.length };
       node.text = stripTriggerRun(currentText, dOff, st.query.length).text;
       st.content.innerHTML = editModeHTML(node);
-      try { setCaretByOffset(st.content, dOff); } catch (_) {}
       markDirty();
       _dialogRoot = pane;
       _dialogCancel = () => { builderRestoreTrigger(); renderBuilderPane(cmd); if (searchEl && searchEl.isConnected) focusOnOpen(searchEl, ioCard); };   // #1464: focus returns with the pane
       _dialogGuideCmd = cmd;
-      insertInlineArtifact(cmd.id, st.nodeId, st.content);
+      insertInlineArtifact(cmd.id, st.nodeId, st.content, st);
       return;
     }
     // /-commands are fully handled by slashApply, including every `:value` arm, so delegate
@@ -48790,7 +48865,7 @@ function openBuilder(trigger) {
       if (cmd.trigger === '/') {
         applyBlockCmd(cmd.id, st.nodeId, node, st.content);
       } else {
-        insertInlineArtifact(cmd.id, st.nodeId, st.content);
+        insertInlineArtifact(cmd.id, st.nodeId, st.content, st);
       }
     } else if (cmd.trigger === '{' && cmd._brace) {
       // Insert the brace scaffold — fall through to blink in content
@@ -48867,11 +48942,7 @@ function openBuilder(trigger) {
       enterPane();
     } else if (e.key === 'Escape') {
       e.stopPropagation();
-      // _dialogCancel returns to the BUILDER, so focus must go with it, or it falls onto the point
-      // BEHIND the overlay and typing lands invisibly under a full-screen modal. (#1464)
-      if (_dialogCancel) { _dialogCancel(); if (searchEl && searchEl.isConnected) searchEl.focus(); }
-      else if (pane.querySelector('.builder-form-cancel')) { pane.querySelector('.builder-form-cancel').click(); }
-      else closeBuilder(true);
+      builderStepBack();
     }
   });
   // Pane: Shift+Tab back to nav, Escape closes
@@ -48887,18 +48958,14 @@ function openBuilder(trigger) {
       // A focused BUTTON already does the right thing with Enter (the browser fires its click).
       // Hijacking Enter here would make Tab-to-Cancel-then-Enter submit the form. Let any button
       // keep its native activation. (#1464)
-      if (e.target.closest && e.target.closest('button')) return;
+      if (e.target.closest && e.target.closest('button, .guide-entry-title')) return;   // a topic title: nothing to insert
       e.preventDefault();
       if (_dialogFormEl && !_dialogFormEl.disabled) { _dialogFormEl.click(); }
       else if (pane.querySelector('.builder-form-submit')) { builderFormApply(visibleCmds()[activeIdx], pane); }
       else applyBuilder();
     } else if (e.key === 'Escape') {
       e.stopPropagation();
-      // _dialogCancel returns to the BUILDER, so focus must go with it, or it falls onto the point
-      // BEHIND the overlay and typing lands invisibly under a full-screen modal. (#1464)
-      if (_dialogCancel) { _dialogCancel(); if (searchEl && searchEl.isConnected) searchEl.focus(); }
-      else if (pane.querySelector('.builder-form-cancel')) { pane.querySelector('.builder-form-cancel').click(); }
-      else closeBuilder(true);
+      builderStepBack();
     }
   });
   // Load dialog form or GUIDE entry when pane receives focus (Tab/Right from search or nav)
@@ -48934,7 +49001,8 @@ function openBuilder(trigger) {
   function enterPane() {
     (formIsUp() && pane.querySelector('input:not(:disabled), select, textarea') || pane).focus();
   }
-  pane.addEventListener('focus', () => {
+  pane.addEventListener('focus', e => {
+    if (pane.contains(e.relatedTarget)) return;   // a click between its own controls, not an arrival
     const vis = visibleCmds();
     if (vis.length) loadPaneForCmd(vis[activeIdx]);
   });
@@ -49012,35 +49080,46 @@ function openBuilder(trigger) {
   if (trigger) searchEl.focus(); else focusOnOpen(searchEl, ioCard);   // a typed / @ { is mid-word: keep typing
 }
 
+// Escape in All commands: out of the form that is open, else out of the window.
+function builderStepBack() {
+  const formCancel = ioCard.querySelector('.builder-form-cancel');
+  // _dialogCancel returns to the BUILDER, so focus must go with it, or it falls onto the point
+  // BEHIND the overlay and typing lands invisibly under a full-screen modal. (#1464)
+  if (_dialogCancel) { _dialogCancel(); ioCard.querySelector('.builder-search')?.focus(); }
+  else if (formCancel) formCancel.click();
+  else closeBuilder(true);
+}
+
 // The one closeBuilder — shared by openBuilder (via ioCancel + its handlers) and the top-level
 // builderFormApply. Restores a stripped trigger if a nested dialog was mid-flight, then tears down. #1024
 function closeBuilder(cancelled = false) {
   // builderRestoreTrigger sets its own caret (after the restored trigger run), so disarm the
   // chrome-return or the rAF below would overwrite it a frame later with the pre-open offset.
   if (_restoreState) { builderRestoreTrigger(); chromeReturn = null; }
-  // A DISMISS (Escape, backdrop) must hand back what was typed. Only on cancel -- an apply
-  // has already spliced its own result in through stripTriggerRun, so restoring here would double
-  // it. The search box is the only place these characters ever existed. (#1108)
-  else if (cancelled) builderReturnTypedText();
+  // A DISMISS hands back what was typed, from inside a form too. Only on cancel: an apply has already
+  // spliced its own result in. The search box is the only place these characters ever existed. (#1108)
+  if (cancelled) builderReturnTypedText();
   closeBuilderWindow();
 }
 
-// Put the palette's search text back into the point it was typed from (#1108).
+// Put the palette's search text back into the point it was typed from (#1108), and the caret after it.
 function builderReturnTypedText() {
-  const st = builderState;
-  if (!st) return;
-  const typed = document.querySelector('.builder-search')?.value || '';
-  if (!typed) return;
-  const node = nodeById(st.nodeId);
+  const st = builderState, node = st && nodeById(st.nodeId);
   if (!node || !st.content) return;
-  // This splices too, so it needs the same text and coordinate space as the apply path; reading
-  // the refolded row's DOM here would destroy a pill on the way OUT of the palette. (#1396)
-  const r = restoreTypedRun(builderSpliceText(node), builderSpliceOffset(node, st.offset), st.query.length, typed);
-  node.text = r.text;
-  st.content.innerHTML = editModeHTML(node);
-  try { setCaretByOffset(st.content, r.caret); } catch (_) {}
-  chromeReturn = null;   // the caret is already where the typing left off
-  markDirty();
+  const typed = document.querySelector('.builder-search')?.value || '';
+  // The apply path's text and coordinates: the refolded row's DOM would destroy a pill. (#1396)
+  const from = builderSpliceOffset(node, st.offset), run = (st.trigger ? 1 : 0) + (typed || st.query).length;
+  if (typed) {
+    node.text = restoreTypedRun(builderSpliceText(node), from, st.query.length, typed).text;
+    st.content.innerHTML = editModeHTML(node);
+    markDirty();
+  }
+  // Last, and as the reopened editor will count it: entering edit redraws the point and drops a caret
+  // set here, and it may spell a pill longer than it was typed.
+  const at = run ? from + run : st.back == null ? null : builderSpliceOffset(node, st.back);
+  const offset = at == null ? null : unfoldedPrefixLen(node, node.text.slice(0, at));
+  if (typed && st.trigger) _dismissedRun = { id: node.id, offset: offset - run };
+  chromeReturn = { id: node.id, offset };
 }
 
 document.addEventListener('keydown', e => {

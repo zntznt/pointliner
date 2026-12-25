@@ -3079,6 +3079,250 @@ test('#1464 Escape from a command form returns to the builder, not behind it', {
   assert.match(out.active, /node-content/, 'and the caret is back in the point');
 });
 
+// Typed on after every way out, because the next letter is what shows where the caret really is.
+// `|` marks the caret; what was typed must read as if the command window had never opened.
+const cancelKeepsPlace = async (pg, phone) => {
+  const card = pg.locator('#io-card'), press = l => phone ? l.tap() : l.click();
+  const isOpen = () => pg.evaluate(() => ioBack.classList.contains('on'));
+  const outs = {
+    Escape: async () => { for (let i = 0; i < 3 && await isOpen(); i++) { await pg.keyboard.press('Escape'); await settle(pg); } },
+    'the close button': () => press(card.locator('.guide-close')),
+    'the backdrop': () => pg.mouse.click(pg.viewportSize().width / 2, 2),
+    'the shortcut again': () => pg.keyboard.press('ControlOrMeta+k'),
+  };
+  const run = async (at, typed, out, form, want, next = 'X') => {
+    await pg.evaluate(at => {
+      document.activeElement?.blur();
+      const n = mkNode(at.replace('|', '')); root.children = [n, mkNode('Other')];
+      promoteInlineShorthand(n); buildIndex(root); markDirty(); render(); focusNodeAtOffset(n.id, at.indexOf('|'));
+    }, at);
+    await settle(pg);
+    if (typed.startsWith('^')) {   // All commands: from the toolbar on a phone, by shortcut elsewhere
+      await (phone ? pg.locator('#btn-builder').tap() : pg.keyboard.press('ControlOrMeta+k')); await settle(pg);
+      if (typed.length > 1) await pg.locator('.builder-search').fill(typed.slice(1));
+    } else { await pg.keyboard.type(typed, { delay: 5 }); await settle(pg); }
+    if (form) { await pg.keyboard.press('Enter'); await settle(pg); }
+    const what = `${phone ? 'phone' : 'desktop'}: ${at} + ${typed}${form ? ' Enter' : ''}, ${out}`;
+    assert.ok(await isOpen(), what + ': the window opened');
+    if (form) assert.ok(await card.locator('.builder-pane input').count(), what + ': the form opened');
+    await outs[out]();
+    await waitFn(pg, () => !ioBack.classList.contains('on'), null, 3000).catch(() => assert.fail(what + ': the window stayed open'));
+    await settle(pg);
+    await pg.keyboard.type(next); await settle(pg);
+    const got = await pg.evaluate(() => {
+      const ed = document.querySelector('.node-content[data-editing]'), live = ed && editableText(ed);
+      commitActiveEdit(); enterEdit(document.querySelector('.node-content'), root.children[0]);   // and again as saved, reopened
+      return [live, editableText(document.querySelector('.node-content'))];
+    });
+    const line = want || at.replace('|', typed + next);
+    assert.deepEqual(got, [line, line], what);
+  };
+  // A phone shows 8px of backdrop, and Chromium moves a tap that near an edge onto the card.
+  const ways = phone ? ['Escape', 'the close button'] : Object.keys(outs);
+  for (const out of ways) await run('Buy | later', '@date', out);
+  // The pill left of the caret is folded while the window is open. Text must follow: a wrong offset is clamped at the end.
+  await run('Roll {2d6} | later', '@date', 'Escape');
+  // From inside a form. Its fields keep their keystrokes, so the shortcut is no way out of one.
+  for (const out of ways.slice(0, 3)) await run('{2d6} and |', '@dice', out, true);
+  await run('Buy| milk', '^budget', 'the close button', false, 'Buy milkbudgetX');   // handed back at the end, where this door inserts
+  if (phone) return;
+  await run('- [ ] Buy |', '@date', 'Escape');
+  await run('Ask |', '@Anna', 'Escape');                  // a name keeps its capital
+  await run('|', '{=1+1} and @date', 'Escape', false, '{= 1+1} and @dateX');   // a pill typed just now reopens one space wider
+  // Typing the word on must not bring back the window that was just dismissed, and retyping it must.
+  await run('Buy | milk', '/quo', 'Escape', false, 'Buy /quote: milk', 'te:');
+  await pg.evaluate(() => focusNodeAtOffset(root.children[0].id, 'Buy /quote:'.length)); await settle(pg);
+  for (let i = 0; i < 7; i++) await pg.keyboard.press('Backspace');
+  await pg.keyboard.type('/quo', { delay: 5 }); await settle(pg);
+  assert.ok(await isOpen(), 'the same command typed afresh opens the window again');
+  await outs.Escape(); await settle(pg);
+  await run('Buy| milk', '^', 'Escape', false, 'BuyX milk');
+  await run('Buy| milk', '^budget', 'the shortcut again', false, 'BuyX milk');
+  await run('Buy |', '@link', 'Escape', true);
+};
+test('cancelling the command window leaves the line and the caret as typed', { skip: skip() }, async () => {
+  const pg = await fresh(); await cancelKeepsPlace(pg, false); await pg.close();
+});
+test('cancelling the command window on a phone leaves the line and the caret as typed', { skip: skip() }, async () => {
+  const pg = await touchPage(); await cancelKeepsPlace(pg, true); await touchCtx.close();
+});
+
+// Leaving a point turns a typed `[[Other]]` into `[[#id]]`, which is longer. Whatever comes back to that line
+// (or splices into it) with a position read before must not land inside the link. `|` is the caret, # the link.
+const typedLinkKeepsPlace = async pg => {
+  const key = (...ks) => async () => { for (const k of ks) { await pg.keyboard.press(k); await settle(pg); } };
+  const run = async (tier, what, typed, act, next, want, at = 'See [[Other]] | tail') => {
+    await pg.evaluate(([tier, at]) => {
+      setVerbosity(tier); document.activeElement?.blur();
+      const o = mkNode('Other'), bar = at.includes('^') ? '^' : '|'; window.link = `[[#${o.id}]]`; window.lid = '#' + o.id;
+      const line = at.includes('@') ? at.replace('@', lid) : at.replace('#', link), n = mkNode(line.replace(bar, '')); window.nid = n.id;
+      root.children = [o, n]; buildIndex(root); markDirty(); render();
+      focusNodeAtOffset(n.id, line.indexOf(bar));
+    }, [tier, at]);
+    await settle(pg);
+    if (typed) { await pg.keyboard.type(typed, { delay: 5 }); await settle(pg); }
+    await act(); await settle(pg);
+    if (next) { await pg.keyboard.type(next); await settle(pg); }
+    const live = await pg.evaluate(() => { const ed = document.querySelector('.node-content[data-editing]'); return ed && editableText(ed); });
+    const got = await pg.evaluate(() => {
+      commitActiveEdit(); const n = nodeById(nid), sib = parentOf(nid).children;
+      return [n, sib[sib.indexOf(n) + 1]].filter(k => k && k.text !== 'Other').map(k => k.text.replaceAll(link, '#').replaceAll(lid, '@').replace(/\[\[(dice|math|var):\w+\]\]/g, 'PILL')).join(' / ');
+    });
+    assert.equal(got, want, `${tier}: ${at} + ${typed} ${what}`);
+    return live;
+  };
+  await run('guided', 'Enter splits the point', '', key('Enter'), '', 'See #  /  tail');
+  await run('guided', 'Tab', '', key('Tab'), 'X', 'See # X tail');
+  await run('guided', 'move up', '', key('Alt+ArrowUp'), 'X', 'See # X tail');
+  await run('guided', 'search and back', '', key('ControlOrMeta+f', 'Escape'), 'X', 'See # X tail');
+  await run('guided', 'a link to the same point is already there', '', key('ControlOrMeta+f', 'Escape'), 'X', '# and # X tail', '# and [[Other]] | tail');
+  await run('guided', 'the guide and back', '', async () => { await pg.evaluate(() => openGuide()); await settle(pg); await key('Escape')(); }, 'X', 'See # X tail');
+  await run('standard', 'a command straight after coming back', '', async () => { await key('ControlOrMeta+f', 'Escape')(); await pg.keyboard.type('/quote', { delay: 5 }); await settle(pg); await key('Enter')(); }, '', '> See #  tail');
+  await run('guided', 'All commands and back', '', key('ControlOrMeta+k', 'Escape'), 'X', 'See # X tail');
+  await run('guided', 'change how much help shows', '', () => pg.evaluate(() => setVerbosity('standard')), 'X', 'See # X tail');
+  await run('guided', 'copying through the fallback', '', () => pg.evaluate(() => { fallbackCopy('z'); }), 'X', 'See # X tail');
+  await run('guided', 'cancel a command', '@dice', key('Escape'), 'X', 'See # @diceX tail');
+  await run('guided', 'apply a command', '/quote', key('Enter'), '', '> See #  tail');
+  for (const tier of ['guided', 'standard']) {
+    assert.equal(await run(tier, 'fill in a property', '/prop', key('Enter'), 'X', 'Go PILL  tail', 'Go {=1+1} | tail'), 'Go {= 1+1} {prop X: } tail', tier + ': the name goes in its blank');
+    await run(tier, 'hide a line', '/secret', key('Enter'), '', '# and #\n>! two', '[[Other]] and [[Other]]\n|two');
+  }
+  await run('lean', 'fill in a due date', '/due', key('Enter'), 'X', 'See # {date due: X} tail');
+  await run('standard', 'insert a link', '@link', key('Enter', 'u', 'Enter'), '', 'See # [u](u) tail');
+  // A property typed in the line leaves it altogether, and becomes a chip.
+  for (const [what, typed, keys, next, want] of [['Enter splits the point', '', ['Enter'], '', 'Buy  milk  /  tail'], ['Tab', '', ['Tab'], 'X', 'Buy  milk X tail'],
+    ['cancel a command', '@dice', ['Escape'], 'X', 'Buy  milk @diceX tail'], ['apply a command', '/quote', ['Enter'], '', '> Buy  milk  tail']])
+    await run('guided', what, typed, key(...keys), next, want, 'Buy {prop cost: 5} milk | tail');
+  // A formula waiting for that property comes alive in the same commit, after the property has gone: a third rewrite.
+  await run('standard', 'Enter right after a formula that was waiting', '', key('Enter'), '', 'Roof PILL /  days  end', 'Roof {= cost*2}| days {prop cost: 5} end');
+  await run('guided', 'Tab after a formula that was waiting', '', key('Tab'), 'X', 'Roof PILL days X  end', 'Roof {= cost*2} days | {prop cost: 5} end');
+  await run('guided', 'apply past a link and a formula that was waiting', '/quote', key('Enter'), '', '> PILL #  then PILL end', '{price} [[Other]] | then {price := 3} end');
+  // Inside the label of a saved link the cut happens in the label, and never past it.
+  for (const tier of ['guided', 'standard']) await run(tier, 'apply a command from inside a link label', '/quote', key('Enter'), '', '> a [[@|the  label]] bread and butter', 'a [[@|the ^ label]] bread and butter');
+  await run('guided', 'a pill typed just now', '', key('Tab'), 'X', 'Go PILL X tail', 'Go {=1+1} | tail');
+};
+test('a link typed by name is never cut by what comes back to the line', { skip: skip() }, async () => {
+  const pg = await fresh(); await typedLinkKeepsPlace(pg); await pg.close();
+});
+test('a link typed by name is never cut on a phone', { skip: skip() }, async () => {
+  const pg = await touchPage(); await typedLinkKeepsPlace(pg); await touchCtx.close();
+});
+
+// The command window takes the caret with it, so what it inserts goes where the trigger stood, not where a
+// caret set in the point behind it ended up. A link and a pill typed just now stand in front: both change width.
+const insertsAtTheTrigger = async (pg, tiers, only) => {
+  const fill = { '@dice': '3d8', '@est': '1 to 5', '@math': '1+1', '@link': 'u', '@image': 'u', '@query': 'Other', '@count': 'Other',
+    '@rollpick': 'Other', '@var': 'zz', '@deck': 'shuffle: a | b', '@oracle': null, '@meter': '3/10', '@cite': null,
+    '@footnote': null, '@progress': null, '@clock': null, '@action': null };
+  const all = await pg.evaluate(() => INSERT_CMDS.map(c => '@' + c.id));
+  for (const id of Object.keys(fill)) assert.ok(all.includes(id), id + ' is still an insert command');
+  for (const tier of tiers) for (const [id, v] of Object.entries(fill)) {
+    if (only && !only.includes(id)) continue;
+    await pg.evaluate(tier => {
+      setVerbosity(tier); document.activeElement?.blur();
+      const o = mkNode('Other'), n = mkNode('Buy [[Other]] {=1+1} , then rest'); window.nid = n.id; window.link = `[[#${o.id}]]`;
+      root.children = [o, n, mkNode(`Cited [^${newFootnote('source')}]`)]; buildIndex(root); markDirty(); render();
+      focusNodeAtOffset(n.id, 21);
+    }, tier);
+    await settle(pg);
+    await pg.keyboard.type(id, { delay: 5 }); await settle(pg);
+    // This command, whatever else the word matches: by its row in the window, by its index in the inline menu.
+    await pg.evaluate(id => {
+      if (!ioCard.classList.contains('builder-open')) { slashState.activeIdx = slashState.matches.findIndex(m => m.id === id); return; }
+      const { label, desc } = INSERT_CMDS.find(c => c.id === id), at = (r, k) => r.querySelector('.cmd-' + k)?.textContent;
+      [...ioCard.querySelectorAll('.builder-item')].find(r => at(r, 'label') === label && at(r, 'desc') === desc).click();
+      ioCard.querySelector('.builder-search')?.focus();
+    }, id.slice(1));
+    await settle(pg);
+    if (await pg.evaluate(() => !_dialogFormEl && !ioCard.querySelector('.builder-pane .tpl-pick'))) { await pg.keyboard.press('Enter'); await settle(pg); }
+    if (await pg.evaluate(() => ioBack.classList.contains('on'))) {
+      await pg.evaluate(v => {
+        const pane = ioCard.querySelector('.builder-pane') || ioCard, cite = pane.querySelector('.tpl-pick');
+        if (cite) return cite.click();
+        const field = pane.querySelector('textarea, input:not([type=checkbox]):not([type=radio])');
+        if (v) { field.value = v; field.dispatchEvent(new Event('input', { bubbles: true })); }
+        (_dialogFormEl || pane.querySelector('.builder-form-submit, .io-foot .io-btn:last-child')).click();
+      }, v);
+      await waitFn(pg, () => !ioBack.classList.contains('on'), null, 3000).catch(() => assert.fail(`${tier}: ${id} did not submit`));
+      await settle(pg);
+    }
+    if (id !== '@footnote') { await pg.keyboard.type('X'); await settle(pg); }   // a footnote hands focus to its note
+    const got = await pg.evaluate(() => { commitActiveEdit(); return nodeById(nid).text.replaceAll(link, '#'); });
+    assert.match(got, id === '@footnote' ? /^Buy # \[\[math:\w+\]\] \S+, then rest$/ : /^Buy # \[\[math:\w+\]\] \S.*[^\w ]X, then rest$/, `${tier}: ${id} lands where it was typed, and the next letter after it`);
+  }
+};
+test('an inserted pill lands where it was asked for, from every @ command', { skip: skip() }, async () => {
+  const pg = await fresh(); await insertsAtTheTrigger(pg, ['guided', 'standard']); await pg.close();
+});
+test('an inserted pill lands where it was asked for on a phone', { skip: skip() }, async () => {
+  const pg = await touchPage(); await insertsAtTheTrigger(pg, ['guided'], ['@dice', '@progress', '@footnote', '@cite']); await touchCtx.close();
+});
+
+// With one command's form open, choosing another starts from the line as typed, not from the cut already made.
+test('changing your mind with a form open inserts only the second command', { skip: skip() }, async () => {
+  const pg = await fresh();
+  for (const [search, field, value, want] of [['progress', null, null, 'Buy [/]more milk'], ['link', 'input', 'u', 'Buy [u](u)more milk'],
+    ['math', 'input', '1+1', /^Buy \[\[math:\w+\]\]more milk$/]]) {
+    await pg.evaluate(() => {
+      setVerbosity('guided'); document.activeElement?.blur(); const n = mkNode('Buy more milk'); window.nid = n.id;
+      root.children = [n]; buildIndex(root); markDirty(); render(); focusNodeAtOffset(n.id, 4);
+    });
+    await settle(pg);
+    await pg.keyboard.type('@deck', { delay: 5 }); await settle(pg);
+    await pg.keyboard.press('Enter'); await settle(pg);
+    await pg.locator('.builder-pane textarea').first().fill('shuffle: a | b');   // ready, so Enter could still insert the wrong one
+    await pg.locator('.builder-search').fill(search); await settle(pg);
+    await pg.locator('.builder-search').press('Enter'); await settle(pg);
+    if (field) { await pg.locator('.builder-pane ' + field).first().fill(value); await pg.keyboard.press('Enter'); await settle(pg); }
+    const got = await pg.evaluate(() => { commitActiveEdit(); return nodeById(nid).text; });
+    assert.ok(want instanceof RegExp ? want.test(got) : want === got, `deck, then ${search}: ${got}`);
+  }
+  await pg.close();
+});
+
+// A table only renders on lines of its own. The window's form put it mid-line, as a row of bars, and the next
+// letter at the end of the point; `@table` in the small menu picked Roll table.
+test('@table makes a table on its own lines from both doors, and typing goes on after it', { skip: skip() }, async () => {
+  const pg = await fresh();
+  for (const tier of ['guided', 'standard']) for (const [at, want] of [['Aa | bb', 'Aa \nT\nX bb'], ['|', 'TX'], ['Buy {prop cost: 5} [[Other]] | bb', 'Buy  # \nT\nX bb']]) {
+    await pg.evaluate(([tier, at]) => {
+      setVerbosity(tier); document.activeElement?.blur(); _builderFormDrafts = {}; const o = mkNode('Other'), n = mkNode(at.replace('|', '')); window.nid = n.id; window.link = `[[#${o.id}]]`;
+      root.children = [o, n]; buildIndex(root); markDirty(); render(); focusNodeAtOffset(n.id, at.indexOf('|'));
+    }, [tier, at]);
+    await settle(pg);
+    await pg.keyboard.type('@table', { delay: 5 }); await settle(pg);
+    await pg.keyboard.press('Enter'); await settle(pg);
+    if (tier === 'guided') { await pg.keyboard.type('2'); await pg.keyboard.press('Tab'); await pg.keyboard.type('2'); } else assert.ok(await pg.evaluate(() => isSizePickerOpen()), 'the size grid opened');
+    await pg.keyboard.press('Enter'); await settle(pg);
+    await pg.keyboard.type('X'); await settle(pg);
+    const got = await pg.evaluate(tier => { commitActiveEdit(); const t = tier === 'guided' ? starterTableText(2, 2) : starterTableText(3, 3); return [nodeById(nid).text.replace(link, '#').replace(t, 'T'), !!document.querySelector(`.node-content[data-id="${nid}"] table`)]; }, tier);
+    assert.deepEqual(got, [want, true], `${tier}: ${at}`);
+  }
+  await pg.close();
+});
+
+// Insert with a form that is not filled in yet has nothing to insert. It cut the trigger a second time instead,
+// which by then was two letters of the sentence, and drew the form again without what had been typed in it.
+test('pressing Insert before a form is ready changes nothing', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    setVerbosity('guided'); const n = mkNode('Buy tail'); window.nid = n.id;
+    root.children = [n]; buildIndex(root); markDirty(); render(); focusNodeAtOffset(n.id, 4);
+  });
+  await settle(pg);
+  await pg.keyboard.type('@deck', { delay: 5 }); await settle(pg);
+  await pg.keyboard.press('Enter'); await settle(pg);
+  const field = pg.locator('.builder-pane textarea').first();
+  await field.fill('no mode yet'); await settle(pg);
+  for (let i = 0; i < 2; i++) { await pg.locator('.builder-insert-btn').first().click(); await settle(pg); }
+  assert.deepEqual(await pg.evaluate(() => [nodeById(nid).text, ioCard.querySelector('.builder-pane textarea').value, !!document.activeElement.closest('.builder-pane')]),
+    ['Buy tail', 'no mode yet', true], 'the sentence and the draft are intact, and focus is in the form');
+  await field.fill('shuffle: a | b'); await settle(pg);
+  await pg.locator('.builder-insert-btn').first().click(); await settle(pg);
+  assert.match(await pg.evaluate(() => { commitActiveEdit(); return nodeById(nid).text; }), /^Buy \[\[grammar:\w+\]\]tail$/, 'and once it is ready it goes in');
+  await pg.close();
+});
+
 // #1877: the same walk for every EMBEDDED form (BUILDER_FORMS). Their Cancel re-rendered the pane
 // and focused nothing, so Escape dropped focus on <body> and a second Escape could not close the
 // builder. One handler serves the whole family, so every member is driven.
@@ -4821,7 +5065,7 @@ test('#1244 an imported source is citable by its own key, and both doors offer i
   await pg.evaluate(() => {
     const c = [...document.querySelectorAll('.node-content')].find(e => e.dataset.id === window.__claimId);
     enterEdit(c, nodeById(c.dataset.id)); c.focus(); activeContentId = c.dataset.id;
-    openCitePicker(window.__claimId, editableText(c).length);
+    openCitePicker(window.__claimId, { offset: editableText(c).length });
   });
   await settle(pg);
   const picks = await pg.evaluate(() => [...document.querySelectorAll('.tpl-row .tpl-pick')]
@@ -7377,7 +7621,7 @@ const OVERLAY_DRIVERS = {
   openCalendarDialog: 'openCalendarDialog()',
   openCaptureDialog: 'openCaptureDialog()',
   openCheckDialog: 'openCheckDialog(n.id)',
-  openCitePicker: 'openCitePicker(n.id, 0)',
+  openCitePicker: 'openCitePicker(n.id, { offset: 0 })',
   openColFmtDialog: 'openColFmtDialog(b, 5)',
   openConfirmDialog: "openConfirmDialog({ title: 'Delete this point?', message: 'Undo brings it back.', confirmLabel: 'Delete' })",
   openDataPackManager: 'openDataPackManager()',
@@ -7491,6 +7735,128 @@ test('every dialog and menu opens, keeps its buttons in view, and uses the share
     await waitFn(pg, h => [...document.querySelectorAll(h)].every(e => !e.getBoundingClientRect().width || getComputedStyle(e).visibility === 'hidden'), OVERLAY_HOSTS, 2000).catch(() => {});
   }
   assert.deepEqual(bad, []);
+  await pg.close();
+});
+
+// A click on something that takes no focus gives it to the nearest thing around it that does. With nothing in
+// the window to catch it that was the page, where Escape is not heard and Enter opened the point behind.
+test('a click on a blank part of any window keeps the keyboard in it', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const bad = []; let seen = 0;
+  const windows = { ...OVERLAY_DRIVERS, 'the graph': 'openGraph()', 'the timeline': 'openTimeline()', 'All commands': 'launchBuilder()', 'the guide': 'openGuide()' };
+  for (const [name, js] of Object.entries(windows)) {
+    await seedOverlays(pg);
+    await pg.evaluate(`{ const [n, list, cited, deck, b, q] = root.children, el = document.querySelector('.node-content'); ${js}; void 0; }`);
+    await settle(pg);
+    const box = await pg.evaluate(() => {
+      const card = fileMenu.classList.contains('on') ? fileMenu : ['io', 'graph', 'timeline'].filter(k => document.getElementById(k + '-back').classList.contains('on')).map(k => document.getElementById(k === 'io' ? 'io-card' : k + '-panel'))[0];
+      if (!card) return null;   // a menu, not a window
+      const r = card.getBoundingClientRect(); return { x: r.left + 4, y: r.top + 4 };   // inside its edge, where nothing is
+    });
+    if (!box) { await pg.evaluate(() => { hideBpop(); clearSelection(); hideColPanel(); hideCellPop(); hideSlashMenu(); closeRollPalette(); closeVarPanel(); hideFnPanel(); hideBlPanel(); closeCapture(); closeFileMenu(); noteEditId = null; document.activeElement?.blur(); }); continue; }
+    seen++;
+    await pg.mouse.click(box.x, box.y);
+    if (await pg.evaluate(() => !document.activeElement.closest('[aria-modal="true"], #file-menu'))) bad.push(name + ': focus left it');
+    await pg.keyboard.press('Shift+Tab');
+    if (await pg.evaluate(() => !document.activeElement.closest('[aria-modal="true"], #file-menu'))) bad.push(name + ': Shift+Tab left it');
+    for (let i = 0; i < 2; i++) await pg.keyboard.press('Escape');   // a calendar or a form steps back once first
+    await settle(pg);
+    if (await pg.evaluate(() => !!document.querySelector('#io-back.on, #graph-back.on, #timeline-back.on, #file-menu.on'))) bad.push(name + ': Escape did not close it');
+    await pg.evaluate(() => { closeIo(); closeGraph(); closeTimeline(); document.activeElement?.blur(); });
+  }
+  assert.ok(seen > 45, `precondition: the windows were opened (${seen})`);
+  assert.deepEqual(bad, []);
+  await pg.close();
+});
+
+// What the card must not take over: a form inside All commands is one step of Escape, a list that scrolls is
+// still what the page keys scroll, and the File menu's own Tab order starts at its ends.
+test('after a click on a blank part, Escape steps back once, the page keys scroll that list, and Shift+Tab starts at the end', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const blank = async sel => { const b = await pg.locator(sel).first().boundingBox(); await pg.mouse.click(b.x + 4, b.y + 4); await settle(pg); };
+  const start = () => pg.evaluate(() => { closeIo(); closeFileMenu(); document.activeElement?.blur(); setVerbosity('guided'); root.children = Array.from({ length: 80 }, (_, i) => mkNode('Point ' + i)); buildIndex(root, null); markDirty(); render(); window.scrollTo(0, 0); });
+  for (const [search, field] of [['Math', '#io-fld-expr'], ['Meter', '.builder-field-input']]) {   // a dialog in the pane, and a form of its own
+    await start(); await pg.evaluate(() => launchBuilder()); await settle(pg);
+    await pg.locator('.builder-search').fill(search); await settle(pg); await pg.keyboard.press('Enter'); await settle(pg);
+    await pg.locator('.builder-pane ' + field).first().fill('6'); await settle(pg);
+    await blank('.builder-header');
+    await pg.keyboard.press('Escape'); await settle(pg);
+    assert.deepEqual(await pg.evaluate(f => [ioCard.classList.contains('builder-open'), !!ioCard.querySelector('.builder-pane ' + f)], field), [true, false], `${search}: Escape closes the form and not the window`);
+    await pg.keyboard.press('Escape'); await settle(pg);
+    assert.equal(await pg.evaluate(() => ioBack.classList.contains('on')), false, `${search}: and the next one closes the window`);
+  }
+  for (const [name, open, sel] of [['the guide', () => openGuide(), '.guide-nav-group'], ['All commands', () => launchBuilder(), '.builder-nav > :not(.builder-item)'], ['the gallery', () => openStarterGallery(), '.tpl-list']]) {
+    await start(); await pg.evaluate(open); await settle(pg);
+    const top = () => pg.evaluate(s => { let e = ioCard.querySelector(s); while (e && !(e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement; return [e ? e.scrollTop : null, scrollY]; }, sel);
+    assert.deepEqual(await top(), [0, 0], `precondition: ${name} has a list that scrolls`);
+    // the first spot in the list that is not on a control
+    const at = await pg.evaluate(s => { const r = ioCard.querySelector(s).getBoundingClientRect(); for (let y = r.top + 2; y < innerHeight - 40; y += 2) { const e = document.elementFromPoint(r.left + 6, y); if (ioCard.contains(e) && !e.closest('button, [role=option], input')) return { x: r.left + 6, y }; } }, sel);
+    await pg.mouse.click(at.x, at.y); await settle(pg);
+    await pg.keyboard.press('PageDown');
+    let list, page; for (let i = 0; i < 60 && !(list > 100 || page); i++) { await settle(pg); [list, page] = await top(); }   // it scrolls smoothly
+    assert.ok(list > 100 && page === 0, `${name}: Page Down scrolls its list (${list}), not the page behind (${page})`);
+    assert.ok(await pg.evaluate(() => document.activeElement.matches('.builder-item') || getComputedStyle(document.activeElement).outlineStyle === 'none'), `${name}: no ring round the list (a selected command keeps its own)`);
+    await pg.keyboard.press('Escape'); await settle(pg);
+    assert.equal(await pg.evaluate(() => ioBack.classList.contains('on')), false, `${name}: Escape still closes it`);
+  }
+  // The timeline scrolls inside its own window, and a field stays a stop for Tab however often it is clicked.
+  await start(); await pg.evaluate(() => { for (const [i, n] of root.children.entries()) n.props = [{ key: 'due', val: `2027-0${1 + i % 9}-1${i % 9}` }]; markDirty(); render(); openTimeline(); }); await settle(pg);
+  const line = () => pg.evaluate(() => { const e = [...document.querySelectorAll('#timeline-panel *')].find(e => e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY)); return [e?.scrollTop, scrollY]; });
+  assert.deepEqual(await line(), [0, 0], 'precondition: the timeline scrolls');
+  const free = await pg.evaluate(() => { const p = document.querySelector('.tl-body').getBoundingClientRect(); for (let y = p.top + 2; y < p.bottom - 20; y += 2) { const e = document.elementFromPoint(p.left + 24, y); if (e?.closest('.tl-body') && !e.closest('button, [tabindex="0"]')) return { x: p.left + 24, y }; } });
+  await pg.mouse.click(free.x, free.y); await pg.keyboard.press('PageDown');
+  let l, y; for (let i = 0; i < 60 && !(l > 100 || y); i++) { await settle(pg); [l, y] = await line(); }
+  assert.ok(l > 100 && y === 0, `the timeline: Page Down scrolls it (${l}), not the page behind (${y})`);
+  await pg.keyboard.press('Escape'); await settle(pg);
+  await start(); await pg.evaluate(() => openGrammarDialog({ title: 'Grammar', onResult() {} })); await settle(pg);
+  // Tab from a clicked list goes to its neighbors, both ways, by the app's own step (one browser left the window here).
+  await pg.evaluate(() => openRefileDialog(root.children[0].id)); await settle(pg);
+  const list = await pg.evaluate(() => { const e = [...ioCard.querySelectorAll('*')].find(e => e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY)), r = e.getBoundingClientRect(); for (let y = r.top + 1; y < r.bottom; y++) for (let x = r.left + 1; x < r.left + 5; x++) if (document.elementFromPoint(x, y) === e) return { x, y }; });
+  for (const key of ['Tab', 'Shift+Tab']) {
+    await pg.mouse.click(list.x, list.y);
+    assert.ok(await pg.evaluate(() => document.activeElement.classList.contains('scroll-hold')), 'precondition: the list has the click');
+    const own = await pg.evaluate(k => { const e = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: k !== 'Tab', bubbles: true, cancelable: true }); document.activeElement.dispatchEvent(e); return [e.defaultPrevented, !!document.activeElement.closest('#io-card'), document.activeElement.classList.contains('scroll-hold')]; }, key);
+    assert.deepEqual(own, [true, true, false], `${key} from a clicked list`);
+  }
+  await pg.evaluate(() => closeIo()); await pg.evaluate(() => openGrammarDialog({ title: 'Grammar', onResult() {} })); await settle(pg);
+  const area = pg.locator('#io-card textarea').first();
+  await area.fill(Array(60).fill('line').join('\n')); await area.click();
+  assert.ok(await area.evaluate(e => e === document.activeElement && getComputedStyle(e).outlineStyle + getComputedStyle(e).boxShadow !== 'nonenone' && !e.classList.contains('scroll-hold')), 'a long text box is a field, not a list: it keeps its own focus look');
+  await pg.keyboard.press('Tab'); await pg.keyboard.press('Shift+Tab');
+  assert.ok(await area.evaluate(e => e === document.activeElement && !e.hasAttribute('tabindex')), 'a long text box: Shift+Tab comes back to it after a click');
+  await start(); await pg.evaluate(() => openGuide()); await settle(pg);
+  await pg.locator('#io-card .guide-nav-btn').nth(1).click(); await settle(pg);
+  assert.equal(await pg.evaluate(() => ioCard.querySelectorAll('.scroll-hold').length), 0, 'a click on a control in a list leaves no mark on the list');
+  await start(); await pg.evaluate(() => openFileMenu()); await settle(pg);
+  await blank('#file-menu');
+  await pg.keyboard.press('Shift+Tab');
+  assert.ok(await pg.evaluate(() => document.activeElement === fmItems().at(-1)), 'File menu: Shift+Tab goes to its last row');
+  await pg.close();
+});
+
+test('a See also topic in All commands opens in place and keeps the keyboard', { skip: skip() }, async () => {
+  const pg = await fresh();
+  for (const how of ['click', 'Enter']) {
+    await pg.evaluate(() => { closeIo(); document.activeElement?.blur(); const n = mkNode('Buy milk'); window.nid = n.id; root.children = [n]; buildIndex(root); markDirty(); render(); launchBuilder(); });
+    await settle(pg);
+    await pg.locator('.builder-item', { hasText: 'Progress' }).first().click(); await settle(pg);
+    const title = () => pg.evaluate(() => [document.querySelector('.builder-pane .guide-entry-title').textContent, document.activeElement.className, document.activeElement.textContent]);
+    const go = async () => {
+      const chip = pg.locator('.builder-pane .guide-related-chip').first(), to = await chip.textContent();
+      if (how === 'click') await chip.click(); else { await chip.focus(); await pg.keyboard.press('Enter'); }
+      await settle(pg); return to;
+    };
+    for (let i = 0; i < 2; i++) { const to = await go(); assert.deepEqual(await title(), [to, 'guide-entry-title', to], `${how}: topic ${i + 1} is open and its title has focus`); }
+    const here = (await title())[0];
+    await pg.locator('.builder-pane .guide-entry-body').first().click({ position: { x: 4, y: 4 } }); await settle(pg);
+    assert.equal((await title())[0], here, `${how}: a click in its text does not go back to the command`);
+    await pg.locator('.builder-pane .guide-related-chip').first().focus(); await pg.keyboard.press('Enter'); await settle(pg);
+    await pg.keyboard.press('Enter'); await settle(pg);
+    assert.equal(await pg.evaluate(() => nodeById(nid).text), 'Buy milk', `${how}: Enter on a topic title inserts nothing`);
+    await pg.keyboard.press('Escape'); await settle(pg);
+    assert.equal(await pg.evaluate(() => ioBack.classList.contains('on')), false, `${how}: Escape closes the window`);
+  }
+  assert.deepEqual(pageErrors, []);
   await pg.close();
 });
 
@@ -8736,6 +9102,38 @@ test('#1884 #1882 landscape phone: the toolbar steps aside mid-edit, and undo na
   assert.deepEqual(caps, [], 'no keyboard keycap is shown on a phone');
   assert.deepEqual(pg.__errs, [], 'no page errors');
   await ctx.close();
+});
+
+// Driven with real taps: a dispatched pointerup carries no click, and the click is the defect.
+test('Done on the phone edit bar only finishes the edit, whatever its tap uncovers', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.evaluate(() => {
+    root.children = Array.from({ length: 25 }, (_, i) => Object.assign(mkNode('Point ' + i), { props: [{ key: 'cost', val: '12' }] }));
+    buildIndex(root); markDirty(); render();
+  });
+  const line = pg.locator('#outline .node-content').first(), done = pg.locator('#eb-done');
+  const after = () => pg.evaluate(() => ({ editing: activeContentId, dialog: ioBack.classList.contains('on'), bar: quickBar.classList.contains('on') }));
+  const finished = { editing: null, dialog: false, bar: true };
+
+  await line.tap(); await done.tap(); await settle(pg);
+  assert.deepEqual(await after(), finished, 'the ? that takes its place is not pressed');
+
+  // Lifted by the on-screen keyboard, the bar uncovers the page instead: here, a property.
+  await line.tap(); await settle(pg);
+  const under = await pg.evaluate(() => {
+    editBar.style.bottom = '280px';
+    const d = document.getElementById('eb-done').getBoundingClientRect(), x = d.left + d.width / 2, y = d.top + d.height / 2;
+    const chip = [...document.querySelectorAll('#outline .prop-chip')].map(e => e.getBoundingClientRect()).find(b => b.top > y && b.left < x && b.right > x);
+    window.scrollBy(0, chip.top + chip.height / 2 - y);
+    editBar.style.visibility = 'hidden';
+    const hit = document.elementFromPoint(x, y).closest('.prop-chip') != null;
+    editBar.style.visibility = '';
+    return hit;
+  });
+  assert.ok(under, 'precondition: a property sits right under Done');
+  await done.tap(); await settle(pg);
+  assert.deepEqual(await after(), finished, 'the property under the bar does not open');
+  await touchCtx.close();
 });
 
 // #1883 — iOS pans the visual viewport over an unshrunk layout viewport for the keyboard. Chromium
@@ -12558,7 +12956,9 @@ test('a surface you finish by tapping opens without the keyboard on touch, and o
   const at = () => pg.evaluate(() => { const a = document.activeElement;
     return { typing: a.matches('input, textarea, [data-editing]'), ringed: a.matches('#io-card, #file-menu') && getComputedStyle(a).outlineStyle !== 'none', inside: !!a.closest('#io-card, #file-menu'), day: a.dataset.ep ? formatEpochDays(+a.dataset.ep) : null }; });
   const doors = { 'File menu': () => openFileMenu(), 'the guide': () => openGuide(), 'All commands': () => launchBuilder(),
-    'Refile': () => openRefileDialog(root.children[0].id), 'Tags': () => openTagBrowser(), 'Schedule': () => openDueDateDialog(root.children[1].id) };
+    'Refile': () => openRefileDialog(root.children[0].id), 'Tags': () => openTagBrowser(), 'Schedule': () => openDueDateDialog(root.children[1].id),
+    'Dice': () => openDiceDialog({ title: 'Dice', onResult() {} }), 'Oracle': () => openOracleDialog({ onResult() {} }),
+    'Distribution': () => { const n = root.children[0], r = makeDiceRoll('2d6'); n.dice = [r]; openDistributionPanel(n, 'dice', r.key); } };
   for (const [name, open] of Object.entries(doors)) {
     await pg.evaluate(open); await settle(pg);
     const f = await at();
@@ -12574,6 +12974,20 @@ test('a surface you finish by tapping opens without the keyboard on touch, and o
   assert.deepEqual(await at(), { typing: false, ringed: false, inside: true, day: '2027-01-15' }, 'picking a day does not raise it either');
   await pg.locator('#io-card .io-btn.primary').tap(); await settle(pg);
   assert.equal(await pg.evaluate(() => root.children[1].props.find(p => p.key === 'due').val), '2027-01-15');
+  // Dice and Oracle are finished on their chips, from the bullet-free All commands door too; tapping the field asks for the keyboard.
+  await pg.evaluate(() => { window.got = []; openDiceDialog({ title: 'Dice', onResult: r => got.push(r.expr) }); }); await settle(pg);
+  for (const chip of ['d6', 'd6', '+1']) await pg.locator('#io-card .io-chip', { hasText: chip === '+1' ? '+1' : /^d6$/ }).tap();
+  assert.equal((await at()).typing, false, 'nor do the chips');
+  await pg.locator('#io-card .io-btn.primary').tap(); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => got), ['2d6+1'], 'and they build the roll');
+  await pg.evaluate(() => { setVerbosity('guided'); focusNodeAtOffset(root.children[0].id, 3); document.activeElement.blur(); launchBuilder(); }); await settle(pg);
+  await pg.evaluate(() => [...ioCard.querySelectorAll('.builder-item')].find(r => r.querySelector('.cmd-label').textContent === 'Oracle (yes/no)').click()); await settle(pg);
+  assert.equal((await at()).typing, false, 'a form shown inside All commands');
+  await pg.locator('.builder-pane .io-chip', { hasText: /^Likely$/ }).tap();
+  assert.deepEqual([(await at()).typing, await pg.locator('.builder-pane input').first().inputValue()], [false, 'Yes 3 | No 1']);
+  await pg.locator('.builder-pane input').first().tap();
+  assert.equal((await at()).typing, true, 'tapping the field still types in it');
+  await pg.evaluate(() => { closeIo(); document.activeElement?.blur(); }); await settle(pg);
   // The negative case: here typing is the only way on.
   for (const [name, open] of [['repeat', () => openDueDateDialog(root.children[1].id, null, REPEAT_KEY)], ['math', () => openMathDialog({ title: 'Math', submitLabel: 'Insert', onResult() {} })]]) {
     await pg.evaluate(open); await settle(pg);
@@ -12583,6 +12997,58 @@ test('a surface you finish by tapping opens without the keyboard on touch, and o
   await pg.evaluate(() => openCaptureDialog()); await waitFn(pg, () => document.activeElement.id === 'cap-input');
   assert.deepEqual(pageErrors, []);
   await touchCtx.close();
+});
+
+test('the line being edited clears the keyboard and the edit bar when the keyboard arrives', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.setViewportSize({ width: 360, height: 640 });
+  const r = await pg.evaluate(async () => {
+    const frames = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const real = window.visualViewport; let kb = 0, scale = 1;
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: { offsetTop: 0, get scale() { return scale; }, get height() { return innerHeight - kb; }, addEventListener() {}, removeEventListener() {} } });
+    const resize = async (h, s = 1) => { kb = h; scale = s; real.dispatchEvent(new Event('resize')); await frames(); };
+    root.children = Array.from({ length: 40 }, (_, i) => mkNode('Point ' + i)); buildIndex(root, null); markDirty(); render(); window.scrollTo(0, 0); await frames();
+    const row = [...document.querySelectorAll('#outline .node-content')].find(e => e.getBoundingClientRect().top > 420);
+    focusNode(row.dataset.id); await new Promise(r => setTimeout(r, 120)); await resize(0);
+    const out = { before: caretRectIn(document.activeElement).bottom, still: scrollY };
+    await resize(270); const c = caretRectIn(document.activeElement), bar = editBar.getBoundingClientRect();
+    Object.assign(out, { clear: bar.top - c.bottom, top: c.top });
+    window.scrollTo(0, 0); await resize(270); out.browsing = scrollY;   // the same keyboard, scrolled away from the line on purpose
+    window.scrollTo(0, 0); await frames();
+    focusNode([...document.querySelectorAll('#outline .node-content')].filter(e => e.getBoundingClientRect().top < bar.top - 20).at(-1).dataset.id); await frames();
+    for (let i = 0; i < 3; i++) insertSiblingAfter(document.activeElement.dataset.id);   // Enter, on the last line above the bar
+    await frames(); out.next = editBar.getBoundingClientRect().top - caretRectIn(document.activeElement).bottom;
+    await resize(0); window.scrollTo(0, 0); await resize(270, 2); out.zoomed = scrollY;   // a pinch shrinks the view as well
+    return out;
+  });
+  assert.ok(r.before > 370 && r.still === 0, `precondition: the line is where the keyboard will be (${r.before})`);
+  assert.ok(r.clear >= 0 && r.top > 0, `it is above the edit bar (${r.clear}px)`);
+  assert.ok(r.next >= 0, `a new line made with the keyboard up is above it too (${r.next}px)`);
+  assert.deepEqual([r.browsing, r.zoomed], [0, 0], 'and nothing pulls the page back afterwards');
+  assert.deepEqual(pageErrors, []);
+  await touchCtx.close();
+});
+
+test('choosing Cite with nothing to cite says so and stays usable', { skip: skip() }, async () => {
+  const pg = await fresh();
+  for (const door of ['Enter', 'click', 'All commands']) {
+    await pg.evaluate(() => { setVerbosity('guided'); document.activeElement?.blur(); root.footnotes = []; const n = mkNode('Buy more milk'); window.nid = n.id;
+      root.children = [n]; buildIndex(root); markDirty(); render(); focusNodeAtOffset(n.id, 4); });
+    await settle(pg);
+    if (door === 'All commands') { await pg.keyboard.press('ControlOrMeta+k'); await settle(pg); await pg.locator('.builder-search').fill('cite'); }
+    else await pg.keyboard.type('@cite', { delay: 5 });
+    await settle(pg);
+    if (door === 'click') await pg.locator('.builder-item', { hasText: 'Cite footnote' }).first().click(); else await pg.keyboard.press('Enter');
+    await settle(pg);
+    const s = await pg.evaluate(() => ({ hint: document.getElementById('flash-hint')?.textContent, inside: !!document.activeElement.closest('#io-card'), pane: !!ioCard.querySelector('.builder-pane .guide-entry-title') }));
+    assert.match(s.hint || '', /^No footnotes to cite yet/, door);
+    assert.deepEqual([s.inside, s.pane], [true, true], `${door}: focus stays in the window, which still shows what Cite does`);
+    await pg.keyboard.press('Escape'); await settle(pg);
+    await pg.keyboard.type('X'); await settle(pg);
+    const got = await pg.evaluate(() => { const open = ioBack.classList.contains('on'); commitActiveEdit(); return [open, nodeById(nid).text]; });
+    assert.deepEqual(got, [false, door === 'All commands' ? 'Buy more milkciteX' : 'Buy @citeXmore milk'], `${door}: one Escape closes it and typing goes on where it stopped`);
+  }
+  await pg.close();
 });
 
 test('All commands: on a phone the search box holds its own hint, under the title and the close button', { skip: skip() }, async () => {

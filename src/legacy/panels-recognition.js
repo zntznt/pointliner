@@ -1858,11 +1858,9 @@ function renderBlRows(inner, hd, subjectId, d, opts) {
     const doLink = () => {
       const mentionNode = nodeById(id); if (!mentionNode) return;
       const hadFocus = document.activeElement === btn;   // #1399: keyboard path only, see below
-      // #1406: and on the MOUSE path, where the caret was in a point. Both blPanelEl and this
-      // button preventDefault their mousedown precisely so the caret survives the click -- and then
-      // the render() below discards it anyway, so that protection bought nothing. Remember where it
-      // was; putting it back is what makes a run of mentions linkable one after another, because the
-      // strip only stays up while a .node-content holds focus (scheduleBlHide).
+      // #1406: and on the MOUSE path, where the caret was in a point and the render() below discards
+      // it. Putting it back is what makes a run of mentions linkable one after another: the strip only
+      // stays up while a .node-content holds focus (scheduleBlHide).
       const caretEl = document.activeElement?.closest?.('.node-content[data-id]');
       const caretId = caretEl ? caretEl.dataset.id : null;
       const caretOff = caretId ? caretOffsetIfEditing(caretId) : null;
@@ -1906,11 +1904,8 @@ function renderBlRows(inner, hd, subjectId, d, opts) {
         };
         requestAnimationFrame(land);
       } else if (caretId && nodeById(caretId)) {
-        // #1406: the caret goes back where it was, at the offset it was at. focusNodeAtOffset
-        // re-enters edit and falls back to the end of the line if the offset no longer fits, which
-        // is the only case that can arise here (the linked mention grew, if that WAS the caret's
-        // point). One existing helper, no new focus machinery.
-        focusNodeAtOffset(caretId, caretOff);
+        // #1406: the caret goes back where it was, or to the end of the line if the offset no longer fits.
+        resumeAtOffset(caretId, caretOff);
       }
     };
     btn.addEventListener('mousedown', e => { e.preventDefault(); doLink(); });
@@ -3703,7 +3698,7 @@ document.getElementById('graph-back').addEventListener('keydown', e => {
   const focusable = [...panel.querySelectorAll('[tabindex="0"],button:not(:disabled):not([tabindex="-1"])')];
   if (!focusable.length) return;
   const first = focusable[0], last = focusable[focusable.length - 1];
-  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  if (e.shiftKey && (document.activeElement === first || document.activeElement === panel)) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 });
 // UXP-240: arrow navigation WITHIN the node group (one tab stop for the whole web). Document order,
@@ -3724,7 +3719,7 @@ document.getElementById('graph-back').addEventListener('keydown', e => {
 });
 // click the scrim (outside the panel) closes, matching the dialog dismissal idiom
 document.getElementById('graph-back').addEventListener('mousedown', e => {
-  if (e.target.id === 'graph-back') closeGraph();
+  if (e.target.id === 'graph-back') closeGraph(); else keepPageKeys(e, document.getElementById('graph-panel'));
 });
 
 // ─── timeline (#516: recognition-by-time) ─────────────────────────────────────
@@ -3885,7 +3880,7 @@ document.getElementById('timeline-back').addEventListener('keydown', e => {
   const focusable = [...panel.querySelectorAll('[tabindex="0"],button:not(:disabled):not([tabindex="-1"])')];
   if (!focusable.length) return;
   const first = focusable[0], last = focusable[focusable.length - 1];
-  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  if (e.shiftKey && (document.activeElement === first || document.activeElement === panel)) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 });
 // UXP-240: arrow navigation WITHIN the row group. Up/Down walk rows because the timeline is a
@@ -3916,5 +3911,5 @@ document.getElementById('timeline-back').addEventListener('keydown', e => {
   if (to != null) roveTo(from, rows[to]);
 });
 document.getElementById('timeline-back').addEventListener('mousedown', e => {
-  if (e.target.id === 'timeline-back') closeTimeline();
+  if (e.target.id === 'timeline-back') closeTimeline(); else keepPageKeys(e, document.getElementById('timeline-panel'));
 });

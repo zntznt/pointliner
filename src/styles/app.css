@@ -2886,7 +2886,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
 .var-pick-card:focus-visible,.dice-edit:focus-visible,.mk-edit:focus-visible,.gr-edit:focus-visible,
 .math-edit:focus-visible,.var-edit:focus-visible,.est-edit:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 /* menu rows: inset ring so the scrollable panel doesn't clip it (matches #bpop) */
-#io-card:focus,#file-menu:focus{outline:none}   /* the panel itself, not a control: focusOnOpen */
+#io-card:focus,#file-menu:focus,#graph-panel:focus,#timeline-panel:focus,.scroll-hold:focus{outline:none}   /* the panel itself, not a control: a click on a blank part of it, or focusOnOpen */
 #file-menu .cmd-item:focus-visible,.mt-col-item:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
 /* reduced motion (UXP-17): collapse every animation/transition to imperceptible.
    Additive and global — subsumes the two earlier per-widget rules. */
