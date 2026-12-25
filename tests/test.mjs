@@ -9322,6 +9322,8 @@ test('todo: setTodoState direct jump to any state (picker), clamps garbage', () 
   assert.equal(setTodoState('plain task', 'DONE'), '#DONE plain task');
   assert.equal(setTodoState('#TODO [#B] task', ''), 'task');
   assert.equal(setTodoState('#TODO x', 'BOGUS'), 'x');
+  assert.equal(setTodoState('#TODO ', 'NEXT'), '#NEXT ', 'no words yet: the space waits for them');
+  assert.equal(setTodoState('#TODO', ''), '');
 });
 
 test('todo: setTodoPriority direct jump, no-op without keyword, clamps garbage', () => {
@@ -9329,6 +9331,7 @@ test('todo: setTodoPriority direct jump, no-op without keyword, clamps garbage',
   assert.equal(setTodoPriority('#TODO [#A] task', null), '#TODO task');
   assert.equal(setTodoPriority('plain task', 'A'), 'plain task');
   assert.equal(setTodoPriority('#TODO task', 'Z'), '#TODO task');
+  assert.equal(setTodoPriority('#TODO ', 'A'), '#TODO [#A] ');
 });
 
 test('todo: todoSortKey + compareTodo (not-done before done, A<B<C<none)', () => {

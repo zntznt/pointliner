@@ -132,6 +132,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `LEAD_WORD_RE` — Leading #STATUS word candidate (`#TODO`, `#NEXT`, etc.); only a member of
 - `parseTodo` — Split a node's text into { keyword, priority, body }. No keyword → keyword '',
 - `formatTodo` — Re-serialize a parsed todo to `#keyword [#P] body`, trimming cleanly when the
+- `chosenTodo` — The same for a state or priority just chosen: with no words yet the space stays, or the next letter runs into it.
 - `collapseDoubledKeyword` — #947: collapse a leading RUN of ≥2 state keywords to the canonical single-keyword form
 - `collapseTaskKeywordCollision` — The app's OTHER to-do dialect collision: a TASK-MARKER continuation prefix
 - `cycleIn` — Step through an ordered cycle list with wraparound; unknown current → start.

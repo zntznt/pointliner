@@ -1858,7 +1858,7 @@ function focusReturnTarget(el) {
   const had = document.activeElement === el;
   el.focus();
   if (had || !el.classList.contains('node-content') || !el.dataset.editing || nodeById(el.dataset.id)?.type === 'base') return;
-  try { setCaretByOffset(el, caretRestoreOffset(null, editableText(el).length)); } catch (_) {}
+  try { setCaretByOffset(el, caretRestoreOffset(null, editableText(el).length)); keepCaretInView(el); } catch (_) {}
 }
 // #1705: the element a dialog captured on open is stale by the time a COMMIT closes it, because the
 // commit re-rendered (render() for a point, refreshTable() for a base widget) and replaced it with a

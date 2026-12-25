@@ -403,6 +403,8 @@ function formatTodo({ keyword, priority, body }) {
   body = body || '';
   return head ? (body ? head + ' ' + body : head) : body;
 }
+// The same for a state or priority just chosen: with no words yet the space stays, or the next letter runs into it.
+function chosenTodo(t) { return formatTodo(t) + (t.keyword && !t.body ? ' ' : ''); }
 // #947: collapse a leading RUN of ≥2 state keywords to the canonical single-keyword form
 // (`#TODO #NEXT [#B] body` → `#NEXT [#B] body`). Pure; returns the text UNCHANGED when there is
 // no doubled keyword, so a normal todo's whitespace is never touched. Applied on edit commit so a
@@ -461,12 +463,12 @@ function cycleTodoState(text, dir = 1, seqs = allSequences()) {
   const t = parseTodo(text, states);
   const sq = sequenceForKeyword(t.keyword, seqs) || DEFAULT_SEQUENCE;
   const keyword = cycleIn(['', ...sq.states], t.keyword || '', dir);
-  return formatTodo({ keyword, priority: keyword ? t.priority : null, body: t.body });
+  return chosenTodo({ keyword, priority: keyword ? t.priority : null, body: t.body });
 }
 function cycleTodoPriority(text, dir = 1) {
   const t = parseTodo(text);
   if (!t.keyword) return text == null ? '' : String(text);
-  return formatTodo({ keyword: t.keyword, priority: cyclePriority(t.priority, dir), body: t.body });
+  return chosenTodo({ keyword: t.keyword, priority: cyclePriority(t.priority, dir), body: t.body });
 }
 
 // Sort key for ordering sibling todos: not-done before done, then priority
@@ -511,13 +513,13 @@ function sortChildrenByProp(node, key) {
 function setTodoState(text, keyword, states = knownStates()) {
   const t = parseTodo(text, states);
   const kw = states.has(keyword) ? keyword : '';
-  return formatTodo({ keyword: kw, priority: kw ? t.priority : null, body: t.body });
+  return chosenTodo({ keyword: kw, priority: kw ? t.priority : null, body: t.body });
 }
 function setTodoPriority(text, priority) {
   const t = parseTodo(text);
   if (!t.keyword) return text == null ? '' : String(text);   // no priority without a state
   const p = TODO_PRIOS.includes(priority) ? priority : null;
-  return formatTodo({ keyword: t.keyword, priority: p, body: t.body });
+  return chosenTodo({ keyword: t.keyword, priority: p, body: t.body });
 }
 
 // ── markdown-first to-do derivation (text is the source of truth) ────────────

@@ -1173,6 +1173,13 @@ test('every way into the state picker by keyboard keeps the keys in it, and hand
       assert.deepEqual(await rows(), ['Above', want + '!', 'Below'], `${door}, ${text}, ${keys.join(' ')}: no point split, and typing goes on after the text`);
     }
   }
+  // A to-do with no words yet: what is typed next is its text, not the end of its state.
+  await start('#TODO '); await settle(pg); await DOORS['the badge'](); await settle(pg); await pg.keyboard.press('ArrowDown'); await pg.keyboard.press('Enter'); await settle(pg); await pg.keyboard.type('Buy milk');
+  assert.deepEqual(await rows(), ['Above', '#NEXT Buy milk', 'Below']);
+  // A point taller than the window: its end is brought into view.
+  await start('#TODO ' + 'a long line of words '.repeat(700)); await settle(pg); await pg.evaluate(() => { scrollTo(0, 0); focusNodeAtOffset(root.children[1].id, 6); }); await pg.keyboard.press('Shift+F10'); await waitFn(pg, () => bpop.contains(document.activeElement));
+  await pg.keyboard.press('Escape'); await settle(pg);
+  assert.ok(await pg.evaluate(() => { const r = caretRectIn(document.activeElement); return r && r.top >= 0 && r.bottom <= innerHeight; }), 'the caret is on screen');
   // The menu itself, closed without choosing.
   await start('#TODO Call Ana'); await settle(pg); await pg.evaluate(() => focusNodeAtOffset(root.children[1].id, 9)); await pg.keyboard.press('Shift+F10'); await waitFn(pg, () => bpop.contains(document.activeElement));
   await pg.keyboard.press('Escape'); await settle(pg); await pg.keyboard.type('!');
