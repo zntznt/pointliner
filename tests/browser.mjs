@@ -278,6 +278,60 @@ test('lazy render context: calculations, mirrors and task states follow changes 
   await pg.close();
 });
 
+test('undoing or redoing any change lands on the point that changed, in its text only if it was open for the change', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const start = () => pg.evaluate(() => { closeIo(); clearSelection(); document.activeElement?.blur(); if (focusedId) zoomTo(null); selFocusId = selAnchorId = null; const kid = mkNode('Kid'), two = mkNode('Two');
+    two.children = [kid]; root.children = [mkNode('One'), two, mkNode('Three'), mkNode('Four')]; buildIndex(root, null); undoStack.length = redoStack.length = 0; markDirty(); render(); });
+  const at = () => pg.evaluate(() => { const c = document.querySelector('.node-cursor'), t = id => id && nodeById(id).text; return [t(activeContentId), c && t(c.dataset.id), root.children.map(n => n.text).join()]; });
+  for (const key of ['Control+d', 'Control+Shift+Backspace', 'Alt+ArrowUp', 'Tab', 'Enter']) for (const typing of key === 'Tab' || key === 'Enter' || key === 'Alt+ArrowUp' ? [true] : [true, false]) {
+    await start(); await settle(pg);
+    await pg.evaluate(typing => { const n = root.children[2]; if (typing) focusNodeAtOffset(n.id, 5); else moveRowCursor(n.id); }, typing);
+    await pg.keyboard.press(key); await settle(pg);
+    const changed = await pg.evaluate(() => snapshot().pieces.length + '|' + root.children.map(n => n.text + n.children.length).join());
+    await pg.keyboard.press('Control+z'); await settle(pg);
+    const text = typing && key !== 'Control+Shift+Backspace';   // Delete closes the point first, so it comes back as a row
+    assert.deepEqual(await at(), [text ? 'Three' : null, text ? null : 'Three', 'One,Two,Three,Four'], `${key}, ${typing ? 'typing' : 'on the row'}: undo`);
+    await pg.keyboard.press('Control+y'); await settle(pg);
+    assert.equal(await pg.evaluate(() => snapshot().pieces.length + '|' + root.children.map(n => n.text + n.children.length).join()), changed, `${key}: redo`);
+    const [into, row] = await at(); assert.ok(into != null || row != null, `${key}: redo leaves a place too`);
+  }
+  // A step in which no point changed leaves the row you are on.
+  await start(); await pg.evaluate(() => { moveRowCursor(root.children[1].id); pushUndo(); }); await pg.keyboard.press('Control+z'); await settle(pg);
+  assert.deepEqual((await at()).slice(0, 2), [null, 'Two'], 'nothing changed: the row stays');
+  // The mouse does the work far from the row cursor: undo shows what changed, stays there, and opens nothing to type into.
+  await pg.evaluate(() => { closeIo(); clearSelection(); document.activeElement?.blur(); root.children = Array.from({ length: 120 }, (_, i) => mkNode('Row ' + i)); buildIndex(root, null); undoStack.length = redoStack.length = 0; markDirty(); render(); }); await settle(pg);
+  await pg.locator('.node-content').first().click(); await pg.keyboard.press('Escape'); await pg.evaluate(() => scrollTo(0, 2200)); await settle(pg);
+  const far = await pg.evaluate(() => { const row = [...document.querySelectorAll('.node[data-id]')].find(e => e.getBoundingClientRect().top > 300); showBulletPopup(row.dataset.id, row.querySelector('.bullet')); return nodeById(row.dataset.id).text; });
+  await pg.locator('#bpop .cmd-item', { hasText: 'Delete' }).first().click(); await settle(pg); const y = await pg.evaluate(() => scrollY);
+  await pg.keyboard.press('Control+z'); await settle(pg); await pg.keyboard.type('OOPS'); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => [activeContentId, nodeById(document.querySelector('.node-cursor').dataset.id).text, root.children.some(n => /OOPS/.test(n.text)), root.children.length]), [null, far, false, 120]);
+  assert.ok(Math.abs(await pg.evaluate(() => scrollY) - y) < 60, 'the page stays where it was');
+  // What keeps its own place keeps it: a selection, and a strip's field.
+  await start(); await pg.evaluate(() => { selAnchorId = root.children[2].id; selFocusId = root.children[3].id; selectedIds.add(selAnchorId); selectedIds.add(selFocusId); updateSelVisuals(); });
+  await pg.keyboard.press('Tab'); await pg.keyboard.press('Control+z'); await settle(pg); assert.equal(await pg.evaluate(() => selectedIds.size), 2);
+  await start(); await pg.evaluate(() => { moveRowCursor(root.children[1].id); pushUndo(); root.children[0].text = 'x'; markDirty(); render(); openCaptureDialog(); }); await waitFn(pg, () => document.activeElement.id === 'cap-input');
+  await pg.keyboard.press('Control+z'); await settle(pg); assert.deepEqual(await pg.evaluate(() => [document.activeElement.id, root.children[0].text]), ['cap-input', 'One']);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+// Closing the open point on the way back turned a copied {a|b} into a pill, which counted as a new edit and ended the redo branch.
+test('undo all the way back and redo brings back every step, with a pill still in its braces', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => { commitActiveEdit(); const n = mkNode('Say {a|b} now'); promoteInlineShorthand(n); root.children = [mkNode('One'), n, mkNode('Last')]; buildIndex(root, null); undoStack.length = redoStack.length = 0; markDirty(); render(); });
+  await settle(pg);
+  // As it would be saved: a point open for typing spells its pill out.
+  const text = () => pg.evaluate(() => { const said = n => foldedTextForSave(n).replace(/\[\[grammar:\w+\]\]|\{a\|b\}/g, '<pill>') + '[' + n.children.map(said) + ']'; return root.children.map(said).join(); });
+  await pg.evaluate(() => { focusNodeAtOffset(root.children[1].id, 3); });
+  for (const key of ['Control+d', 'Alt+ArrowDown', 'Alt+ArrowUp', 'Tab', 'Control+d']) { await pg.keyboard.press(key); await settle(pg); }
+  await pg.keyboard.press('Escape'); await settle(pg);
+  const end = await text(), steps = await pg.evaluate(() => undoStack.length); assert.ok(steps >= 4, 'precondition: ' + steps + ' steps');
+  for (let i = 0; i < steps; i++) await pg.keyboard.press('Control+z');
+  assert.deepEqual([await pg.evaluate(() => [undoStack.length, redoStack.length]), await text()], [[0, steps], 'One[],Say <pill> now[],Last[]']);
+  for (let i = 0; i < steps; i++) await pg.keyboard.press('Control+y');
+  assert.deepEqual([await pg.evaluate(() => [undoStack.length, redoStack.length]), await text()], [[steps, 0], end]);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
 test('lazy render context: Enter keeps focus and typing survives structural undo and redo', { skip: skip() }, async () => {
   const pg = await fresh();
   await pg.evaluate(() => {

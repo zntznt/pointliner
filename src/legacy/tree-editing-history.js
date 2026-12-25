@@ -1355,10 +1355,8 @@ function scheduleAgendaRender() {
 
 // ─── undo / redo ─────────────────────────────────────────────────────────────
 
-// Snapshots are stored as JSON strings, not live object graphs: a parsed
-// tree costs several times its serialized size in heap, so strings let the
-// history hold far more states for the same memory. The stack is bounded by
-// both an entry count and a total-bytes budget (whichever bites first).
+// Snapshots are JSON strings, not live object graphs, which cost several times as much heap. The stack is
+// bounded by both an entry count and a total-bytes budget.
 const UNDO_MAX_ENTRIES = 100;
 const UNDO_MAX_BYTES    = 24 * 1024 * 1024; // ~24MB of undo history
 
@@ -1403,7 +1401,7 @@ let _undoPieces = null;
 function snapshot() {
   const p = withFoldedActive(() => packTree(root, _undoPieces));
   _undoPieces = p.byId;
-  return { kind: 'snapshot', pieces: p.pieces, focusedId, size: p.size };
+  return { kind: 'snapshot', pieces: p.pieces, focusedId, at: activeContentId ?? selFocusId ?? null, open: activeContentId != null, size: p.size };   // `at`: the point you were on, `open` for typing or not
 }
 function trimStack(stack) {
   while (stack.length > UNDO_MAX_ENTRIES) stack.shift();
@@ -1498,6 +1496,34 @@ function pushUndo() {
 }
 
 // apply one history entry; `dir` is 'prev' for undo, 'next' for redo
+// The point an undo step is about, from the pieces it leaves (`now`) and restores (`then`), in reading order: the one
+// that comes back, changes back or moves back, or the one before those that go. `at`, where you were for the change,
+// is taken only when it is part of it: the row cursor can be anywhere when the mouse does the work. Pure.
+function undoLanding(now, then, at, parentOf) {
+  const bare = p => p.replace(/"children":(?:\d+|\[\])/, ''), same = (a, b) => a === b || (a != null && b != null && bare(a) === bare(b));
+  const id = p => p == null ? null : JSON.parse(p).id, isAt = p => at != null && p.includes('"id":' + JSON.stringify(at));
+  let i = 1; while (i < now.length && i < then.length && same(now[i], then[i])) i++;   // 0 is the document itself
+  let n = now.length, t = then.length; while (n > i && t > i && same(now[n - 1], then[t - 1])) { n--; t--; }
+  if (i < t) return then.slice(i, t).some(isAt) ? at : id(n > i && t - i > 1 && same(now[i + 1], then[i]) ? now[i] : then[i]);
+  const before = i > 1 ? id(then[i - 1]) : null, after = id(then[i]);
+  if (i < n) {
+    if (at != null && at === after) return at;
+    for (let a = before; a != null; a = parentOf(a)) if (a === at) return at;   // a copy goes after the whole of what it copies
+    return before ?? after;
+  }
+  const nested = then.filter((p, j) => p !== now[j]).map(id);   // the order is the same: only parents changed
+  return at != null && nested.includes(parentOf(at)) ? at : nested.find(x => x !== id(then[0])) ?? null;
+}
+// Leave the open point without closing it: render() fires its blur, and exitEdit would write over what undo restores, or
+// promote a `{…}` as a NEW edit, which ends the redo branch. Its model text may still be the unfolded buffer, so refold
+// here or raw shorthand leaks into node.text and loses the frozen roll and key (UXP-31).
+function abandonActiveEdit() {
+  if (activeContentId == null) return;
+  const el = document.querySelector(`.node-content[data-id="${activeContentId}"][data-editing]`), node = nodeById(activeContentId);
+  if (el) { delete el.dataset.editing; delete el.dataset.prevText; }
+  if (node) refoldArtifacts(node);
+  activeContentId = null;
+}
 function applyEntry(entry, intoStack, dir) {
   // Both branches re-render, detaching every content element — an inline picker left open
   // would survive pointing at the DETACHED pre-undo element while focusNode re-arms keydown
@@ -1508,20 +1534,7 @@ function applyEntry(entry, intoStack, dir) {
   if (entry.kind === 'text') {
     const node = nodeById(entry.nodeId);
     intoStack.push(entry); // same entry reverses symmetrically
-    // Strip editing state before render: container.innerHTML='' fires blur which
-    // would call exitEdit and overwrite the text we're about to restore.
-    if (activeContentId != null) {
-      const el = document.querySelector(`.node-content[data-id="${activeContentId}"][data-editing]`);
-      if (el) { delete el.dataset.editing; delete el.dataset.prevText; }
-      // The abandoned session's model text may still be the unfolded {…} buffer
-      // (flushActiveTextEdit syncs it from the DOM); exitEdit will never run for it
-      // now, so refold here or raw shorthand leaks into node.text — losing the
-      // frozen roll/key on the next edit/exit re-promotion (UXP-31). A no-op when
-      // the entry targets this same node: its text is overwritten just below.
-      const abandoned = nodeById(activeContentId);
-      if (abandoned) refoldArtifacts(abandoned);
-      activeContentId = null;
-    }
+    abandonActiveEdit();
     if (node) {
       node.text = entry[dir];
       // #1369: a consumed `{prop k: v}` leaves no token in the text, so the text alone cannot carry
@@ -1550,10 +1563,22 @@ function applyEntry(entry, intoStack, dir) {
     markDirty(); render();
     if (node) { ensureRowVisible(entry.nodeId); focusNode(entry.nodeId); }
   } else {
-    intoStack.push(snapshot());
+    const editing = activeContentId != null, now = snapshot();
+    const here = editing ? activeContentId : document.querySelector('.node-cursor')?.dataset.id;   // a place you can see
+    intoStack.push(now);
+    abandonActiveEdit();
     restoreSnapshot(entry);
     markDirty(); render();
-    if (focusedId) focusNode(focusedId);
+    // Back to what changed. Into its text only if it was open for the change and one is now, or a letter typed next lands
+    // in a point nobody opened. A selection, a table cell or a strip's field keeps its own place.
+    const parentOf = id => parentMap.get(id)?.id;
+    let to = undoLanding(now.pieces, entry.pieces, entry.at, parentOf) ?? (nodeById(here) ? here : null);
+    const type = editing && entry.open && to != null && to === entry.at && flatIndex.get(to) != null;
+    while (to != null && flatIndex.get(to) == null) to = parentOf(to);   // folded away or hidden: the row it is under
+    if (to == null) { if (focusedId) focusNode(focusedId); }
+    else if (!selectedIds.size && !mtSel && isRowCursorHome(document.activeElement, document.body)) {
+      if (type) { ensureRowVisible(to); focusNode(to); } else moveRowCursor(to);
+    }
   }
   trimStack(intoStack);
 }
