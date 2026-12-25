@@ -1949,6 +1949,7 @@
       "replace": ".builder-item>.cmd-info{display:flex;flex-direction:column;min-width:110px;flex:1;gap:1px}",
       "kills": "#1520 the builder row gives the name the width and stacks the syntax"
     },
+    {"id": "todo-words-become-columns", "suite": "browser", "why": "a to-do laid each bold word, pill and search hit out as a column, and ran off a phone", "file": "index.html", "find": "><span class=\"md-task-text\">${mdInline(tm[2] || '')}</span></li>`", "replace": ">${mdInline(tm[2] || '')}</li>`", "kills": "every kind of line reads as one sentence, whatever is in it, and a search moves none of them"},
     {
       "id": "uxp171-narrow-nav-reverted",
       "suite": "unit",
