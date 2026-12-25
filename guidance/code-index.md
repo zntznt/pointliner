@@ -1981,6 +1981,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `rerollEst` — Re-sample an estimate in place (click handler): a fresh seed, new draws.
 - `editEst` — Open the editor for an existing estimate; on submit, replace its expression.
 - `pruneEst` — Drop estimate records whose [[est:KEY]] token no longer appears in the text.
+- `emptyRollupTip` — Why a roll-up found no KEY below its point, and what to do. Pure.
+- `totalBesideTip` — A total goes at the end of its list on paper, but a roll-up reads the points BELOW it, so one written
 - `renderMathPill` — Render a math pill. `opts.preview` renders it for a DIALOG PREVIEW rather than for the document
 - `varKey`
 - `renderVarPill`
@@ -2833,6 +2835,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `viewDoorHost` — DOM-free. Every "+ Add" / "+ Total" / "+ Check" / "+ Variance" door hangs off its parent's
 - `renderViewDoors` — The DOM half: give the view parent's doors a home at the END of the list they belong to. It
 - `refreshViewDoors` — Keep the view bar honest after an edit that changes the shape (a new property makes a column
+- `columnSummed` — ponytail: prefix collision (cost vs costume) at worst hides a duplicate door; harmless.
+- `totalDoorLabel` — The + Total door the function below would draw for KEY if `rows` were the point's list, or null. Pure.
 - `maybeAddRowAffordance`
 - `addDeckCard` — #1240 phase 3 DOM half: append a card to a deck record + re-render (round-trips to the shuffle shorthand).
 - `openAddCardForm`
@@ -2943,7 +2947,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `isLongDecimal` — A division renders at 8 significant figures by default (91.666667), which is unusable on a
 - `maybeNudgeDecimals`
 - `sayLongDecimalShown` — The paint's half of the decimals tip (#1584). A paint that just put pills on screen calls this; the
-- `maybeAddFieldAffordance` — Typing a bare `key: number` (hp: 15, cost: 120) is a beginner reaching for a
+- `maybeAddFieldAffordance` — Beside the teach-once toast above, a PERSISTENT one-click door: on a point whose text ends in `key: number`, a "+ property" chip promotes it to a real {prop} in
 - `maybeNudgeTypedLink` — A hand-typed `[[Name]]` that resolveTypedLinks could NOT turn into a link (no point by that
 - `_autosaveDeferred`
 - `storageAdvice` — The localStorage crash-buffer write. With OPFS as the durable store, hitting the

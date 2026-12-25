@@ -6859,3 +6859,32 @@ Also not covered by #1705, measured or read, not driven: the File menu rows that
 button; New in folder mode (`newWorkspaceDoc`) was not driven; and the panel's one sighting of the
 File menu staying open after New, with typing going into its search box, did not reproduce on a
 fresh page.
+
+---
+
+## UXP-341 -- a total written at the end of its list is empty, and nothing visible says why
+
+**Status: shipped (words); a one-click fix is an open decision.** P2 / P4. Third fleet, finding 3: three of six
+people wrote the total beside the costed points, "which is where a person naturally writes a total".
+
+### The defect, driven
+
+`Train cost: 80`, `Guesthouse cost: 140`, `Total {= sum(cost)}` under Budget reads `0 nothing matched`, then
+"Nice, that is a live pill". The reason was only in the pill's hover title, so a phone never showed it, and
+clicking the pill opened its editor, which did not say either. The `+ property` buttons beside the costs did not
+help: the total stayed 0.
+
+### The fix
+
+`totalBesideTip` knows the case and says only what works from there. It names `+ property` and `+ Total` when
+those buttons are there, or will be once the numbers are properties (`totalDoorLabel`, the door's own rule on
+the converted list), and otherwise the step to do by hand. It stays quiet for a subtotal that has points of
+its own, and never says a point can go. The pill reads `no cost below`, Edit expression opens on the reason
+(for every empty roll-up), and the first-pill greeting waits for a pill that works. No new syntax, and no sum
+over siblings. A review found the first wording untrue in several lists, so a browser check now reads
+whatever is said, does exactly that, and compares the number, over 168 lists, parents and help levels.
+
+### Open
+
+A button that does it in one step. Two reviews disagreed on the shape: move the total up to the parent, which
+deletes a point, or nest the rows under it, which misses rows added later. Either rewrites the person's list.

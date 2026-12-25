@@ -1613,6 +1613,97 @@ test('#1797 a list of label-number lines earns a + Total that names the column a
   assert.deepEqual(pageErrors, []);
 });
 
+// On paper a total goes at the end of its list; here a roll-up reads what is below it. Three of six people in one
+// study wrote it there and were told "nothing matched". This follows what the app says instead, click by click.
+const totalWrittenBesideItsRows = async (pg, press) => {
+  await pg.evaluate(() => { setVerbosity('guided'); const n = mkNode('Budget'); root.children = [n]; buildIndex(root, null); markDirty(); render(); focusNode(n.id); });
+  await settle(pg);
+  await pg.keyboard.press('Enter'); await settle(pg); await pg.keyboard.press('Tab'); await settle(pg);
+  for (const line of ['Train cost: 80', 'Guesthouse cost: 140', 'Total {= sum(cost)}']) { await pg.keyboard.type(line, { delay: 5 }); if (line[0] !== 'T' || line[1] === 'r') await pg.keyboard.press('Enter'); await settle(pg); }
+  await pg.keyboard.press('Escape'); await settle(pg);
+  const last = () => pg.locator('.node-content', { hasText: 'Total' }).last().locator('.math-roll');
+  const says = async () => {   // what a click on the pill shows, which is also what hovering shows
+    assert.match(await last().innerText(), /no cost below/);
+    const title = await last().getAttribute('title');
+    await press(last().locator('.math-result')); await settle(pg);
+    const lede = (await pg.locator('#io-card .io-lede').innerText()).replaceAll('\u00a0', ' ');
+    assert.ok(title.startsWith(lede), `the dialog gives the reason the pill does: ${lede}`);
+    await pg.locator('#io-card .io-btn', { hasText: 'Cancel' }).click(); await settle(pg);
+    return lede.replace('This pill reads the points below it, and the cost numbers are beside it. ', '');
+  };
+  assert.equal(await says(), 'Click each + property, then click + Total on Budget.');
+  for (let i = 0; i < 2; i++) { await press(pg.locator('.addrow-affordance', { hasText: '+ property' }).first()); await settle(pg); }
+  assert.equal(await says(), 'Click + Total on Budget.');
+  await press(pg.locator('.addrow-affordance', { hasText: '+ Total' }).first()); await settle(pg);
+  assert.match(await pg.locator('.math-roll .math-result').first().innerText(), /220/, 'and there the total is');
+  assert.equal(await says(), 'Budget already totals them.');
+};
+test('a total written beside its rows says why it is empty and leads to one that works', { skip: skip() }, async () => {
+  const pg = await fresh(); await totalWrittenBesideItsRows(pg, l => l.click());
+  assert.deepEqual(pageErrors, []); await pg.close();
+});
+test('the same on a phone, where nothing hovers', { skip: skip() }, async () => {
+  const pg = await touchPage(); await totalWrittenBesideItsRows(pg, l => l.tap());
+  assert.deepEqual(pageErrors, []); await touchCtx.close();
+});
+// The sentence is a promise. This reads whatever is shown, does that and nothing else, and checks the number.
+test('whatever an empty total says to do, doing it gives the total', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const T = 'Total {= sum(cost)}', p = (...n) => n.map((v, i) => `Item${i} {prop cost: ${v}}`);
+  const lists = { typed: [['Item cost: 80', 'Item cost: 140', T], 220], 'one typed': [['Item cost: 80', T], 80], stored: [[...p(80, 140), T], 220], 'one stored': [[...p(80), T], 80],
+    mixed: [['Item cost: 80', ...p(140), T], 220], currency: [['Item cost: 80', 'Item cost: 5', 'Item cost: $140', T], 225], 'two spellings': [['Item {prop Cost: 80}', 'Item {prop cost: 140}', T], 220],
+    'a word': [[...p(80, 140, 'tbd'), T], 220], average: [[...p(80, 140), 'Mean {= avg(cost)}'], 110], 'average, typed': [['Item cost: 80', 'Item cost: 140', 'Mean {= avg(cost)}'], 110],
+    formula: [['Item cost: 80', 'Item cost: 140', 'With tax {= sum(cost) * 2}'], 440], 'two columns': [['A {prop cost: 80} {prop hours: 1}', 'B {prop cost: 140} {prop hours: 2}', T], 220],
+    'a note under a row': [['Item {prop cost: 80}>a note', 'Item {prop cost: 140}', T], 220], 'the total first': [[T, ...p(80, 140)], 220], 'an average beside it': [[...p(80, 140), 'Average cost: {= avg(cost)}', T], 220], 'two keys typed': [['A qty: 2 cost: 80', 'B qty: 3 cost: 140', T], 220] };
+  const bad = [];
+  for (const tier of ['guided', 'standard', 'lean']) for (const parent of ['Budget', '## Budget', 'Budget {= sum(cost)}', 'Budget {= sum(cost) * 3}']) for (const [name, [rows, want]] of Object.entries(lists)) {
+    const r = await pg.evaluate(async ({ tier, parent, rows }) => {
+      const wait = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      closeIo(); setVerbosity(tier); const b = mkNode(parent); b.children = rows.map(t => { const [a, kid] = t.split('>'), n = mkNode(a); if (kid) n.children = [mkNode(kid)]; return n; });
+      root.children = [b]; promoteLoadedShorthand(root); buildIndex(root, null); markDirty(); render(); document.activeElement?.blur(); await wait();
+      const node = b.children.findLast(n => n.math?.length), rec = node.math[0], own = b.math?.length || 0;
+      const door = label => [...document.querySelectorAll('.addrow-affordance')].filter(e => e.textContent === label && e.getBoundingClientRect().width);
+      editMath(node, rec.key); await wait(); const said = ioCard.querySelector('.io-lede')?.textContent.replaceAll('\u00a0', ' ') || ''; closeIo();
+      const steps = said.replace(/^.*?beside it\. /, '').replace(/\.$/, '').split(/, then /).map(s => s[0]?.toLowerCase() + s.slice(1));
+      for (const s of steps) {
+        const click = /^click (\+ Total.*?) on (.+)$/.exec(s);
+        if (s === 'click each + property') { let d = door('+ property'); if (!d.length) return { said, fail: 'no + property' }; while ((d = door('+ property')).length) { d[0].click(); await wait(); } }
+        else if (s.startsWith('make each one a property, like {prop cost: 80}')) { for (const c of b.children) c.text = c.text.replace(/cost: (\S+)$/, '{prop cost: $1}'); promoteLoadedShorthand(b); buildIndex(root, null); markDirty(); render(); }
+        else if (click) { const d = door(click[1]); if (d.length !== 1 || click[2] !== 'Budget') return { said, fail: 'no ' + click[1] }; d[0].click(); }
+        else if (s === 'put this formula on Budget') { b.text += ` {= ${rec.expr}}`; promoteLoadedShorthand(b); buildIndex(root, null); markDirty(); render(); }
+        else if (!/^Budget (already )?totals them$/i.test(s)) return { said, fail: 'cannot follow: ' + s };
+        await wait();
+      }
+      const pills = b.math || [], at = /totals them/.test(said) ? pills.find(m => /^sum\(cost\)$/.test(m.expr)) : pills.at(-1);
+      const el = at && [...document.querySelectorAll('.math-roll')].find(e => e.dataset.key === at.key);
+      return { said, got: el?.querySelector('.math-result')?.textContent, grew: pills.length - own };
+    }, { tier, parent, rows });
+    if (r.fail || Number(r.got) !== want) bad.push(`${tier}, ${parent}, ${name}: ${JSON.stringify(r)}`);
+  }
+  assert.deepEqual(bad, []);
+  // A subtotal is about the points under it, whatever its neighbors hold.
+  const sub = await pg.evaluate(() => { setVerbosity('guided'); const t = mkNode('Trip'), f = mkNode('Food {= sum(cost)}'); f.children = [mkNode('Lunch 12'), mkNode('Dinner 30')]; t.children = [mkNode('Hotel {prop cost: 140}'), f];
+    root.children = [t]; promoteLoadedShorthand(root); buildIndex(root, null); markDirty(); render(); return [document.querySelector('.math-empty').title, document.querySelector('.math-empty-mark').textContent]; });
+  assert.match(sub[0], /^The points below end in plain numbers.*Click \+ Total on this point/); assert.equal(sub[1], 'nothing matched');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+test('the first-pill tip does not congratulate an empty total, and still greets the next pill', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const tips = await pg.evaluate(async () => {
+    setVerbosity('guided'); const said = []; const real = flashHint; flashHint = m => { said.push(m); real(m); };
+    try { localStorage.removeItem('ol_nudges'); } catch (_) {}
+    const p = mkNode('Budget'), rows = ['Train cost: 80', 'Guesthouse cost: 140', 'Total ', 'Two '].map(t => mkNode(t));
+    p.children = rows; root.children = [p]; buildIndex(root, null); markDirty(); render();
+    const type = async (n, t) => { focusNode(n.id); document.execCommand('insertText', false, t); document.activeElement.blur(); await new Promise(r => setTimeout(r, 50)); };
+    _nudgeBusyUntil = 0; await type(rows[2], '{= sum(cost)}'); await new Promise(r => setTimeout(r, 1500));
+    _nudgeBusyUntil = 0; await type(rows[3], '{= 1 + 1}'); await new Promise(r => setTimeout(r, 1500));
+    return said;
+  });
+  assert.deepEqual(tips.map(t => t.slice(0, 40)), ['Tip: this pill reads the points below it,'.slice(0, 40), 'Nice, that is a live pill. It recalculat']);
+  await pg.close();
+});
+
 // #1937: in Guided, a total from the doors is edited through "What to add up", the formula behind a disclosure.
 test('#1937 Guided edits a total through a picker without showing the formula; Standard is unchanged', { skip: skip() }, async () => {
   const pg = await fresh();
@@ -11187,6 +11278,49 @@ test('#1573 zooming into a childless point does not leave a point behind', { ski
 
   assert.deepEqual(pageErrors, []);
   await pg.close();
+});
+
+test('opening a point by tap is for reading: no edit, no keyboard, and the ways on and back still work', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.evaluate(() => {
+    const i = mkNode('Ideas'), b = mkNode('Budget'); i.children = [mkNode('Tram early'), mkNode(`See [[#${b.id}]]`)]; b.children = [mkNode('Train')];
+    root.children = [i, b, mkNode('Empty')]; buildIndex(root, null); markDirty(); render();
+  });
+  await settle(pg);
+  const now = () => pg.evaluate(() => ({ open: focusedId && nodeById(focusedId).text, edit: activeContentId != null || document.activeElement.isContentEditable, bar: editBar.classList.contains('on') }));
+  const reading = t => ({ open: t, edit: false, bar: false });
+  const bullet = t => pg.locator('.node-row', { hasText: t }).first().locator('.bullet');
+  for (const t of ['Ideas', 'Empty']) {
+    // Every tip said, not the one showing now: the swipe tip of a new page may come up over it.
+    if (t === 'Ideas') await pg.evaluate(() => { window.__tips = []; const say = flashHint; flashHint = (...a) => { __tips.push(a[0]); return say(...a); }; });
+    await bullet(t).tap(); await waitFn(pg, () => focusedId != null);
+    if (t === 'Ideas') assert.match(await pg.evaluate(() => __tips.join('\n')), /Tap Home at the top to go back/, 'the tip, shown once, names what a phone has');
+    await settle(pg);
+    assert.deepEqual(await now(), reading(t), `${t}: open, and not being edited`);
+    await pg.locator('.crumb', { hasText: 'Home' }).tap(); await waitFn(pg, () => focusedId == null);
+  }
+  assert.equal(await pg.evaluate(() => root.children[2].children.length), 0, 'looking into an empty point leaves nothing in it');
+  await bullet('Ideas').tap(); await waitFn(pg, () => focusedId != null); await settle(pg);
+  await pg.locator('.node-content .node-link, .node-content a, .node-content [data-target]').first().tap(); await settle(pg);
+  assert.deepEqual(await now(), reading('Budget'), 'a link opens its point the same way');
+  await pg.keyboard.press('Escape'); await settle(pg);
+  assert.notEqual((await now()).open, 'Budget', 'Escape still goes back, for a phone with a keyboard');
+  await pg.evaluate(() => { zoomOut(); zoomOut(); }); await settle(pg);
+  await bullet('Ideas').tap(); await waitFn(pg, () => focusedId != null); await settle(pg);
+  await pg.locator('.node-content', { hasText: 'Tram early' }).tap(); await settle(pg);
+  assert.equal((await now()).edit, true, 'tapping the text is what edits it');
+  // A journal day is opened to write in it, so there the caret is ready.
+  await pg.evaluate(() => { zoomOut(); document.activeElement?.blur(); }); await settle(pg);
+  await bullet('Budget').tap(); await waitFn(pg, () => focusedId != null);   // the last thing used was a finger
+  await pg.evaluate(() => openJournalEntry('2027-01-05')); await waitFn(pg, () => focusedId != null && nodeById(focusedId).text !== 'Budget');
+  await settle(pg); await pg.keyboard.type('Rain'); await settle(pg);
+  assert.ok(await pg.evaluate(() => { commitActiveEdit(); const d = nodeById(focusedId); return [d, ...d.children].some(n => n.text.includes('Rain')); }), 'what is typed next is kept in that day');
+  // Opened from a hardware keyboard, the caret lands in the list as it does on a desktop.
+  await pg.evaluate(() => { focusedId = null; render(); focusNode(root.children[0].id); }); await settle(pg);
+  await pg.keyboard.press('Control+Enter'); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => [nodeById(focusedId).text, nodeById(activeContentId)?.text]), ['Ideas', 'Tram early']);
+  assert.deepEqual(pageErrors, []);
+  await touchCtx.close();
 });
 
 // #1580: the cleanup above judged "empty" from a field list kept inside dropProvisionalChild (text,

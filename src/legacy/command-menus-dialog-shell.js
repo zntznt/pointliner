@@ -1625,6 +1625,7 @@ function openInsertDialog(opts) {
     },
   });
 
+  if (opts.lede) { const p = document.createElement('p'); p.className = 'io-lede'; p.textContent = opts.lede.replace(/\+ /g, '+\u00a0'); root.appendChild(p); }
   const inputs = {};
   const _previewFns = [];
   opts.fields.forEach((f, i) => {

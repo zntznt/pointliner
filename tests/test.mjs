@@ -2210,9 +2210,10 @@ test('#1797 bareNumberRows / totalBareRows: a list of label-number lines becomes
   const aff = fnBody(_src, 'maybeAddRowAffordance');
   assert.match(aff, /const bare = bareNumberRows\(node\.children\);\n\s*if \(!isHeading && !bare && /);
   assert.match(aff, /pushUndo\(\);[^\n]*\n\s*if \(!totalBareRows\(node, key\)\) return;\n\s*promoteLoadedShorthand\(node\);/);
-  const pill = fnBody(_src, 'renderMathPill');
-  assert.match(pill, /: bareNumberRows\(cookieNode && cookieNode\.children\)\n\s*\? `The points below end in plain numbers[^`]*Click \+ Total/);
-  assert.match(pill, /Give each point below a \$\{emptyProp\}, like \{prop \$\{emptyProp\}: 1200\}/);
+  assert.match(c.emptyRollupTip('sum(cost)', { children: [row('Rent 1200'), row('Food 300')] }, 'cost'), /end in plain numbers, not cost properties\. Click \+ Total/);
+  assert.match(c.emptyRollupTip('sum(cost)', { children: [row('Rent'), row('Food')] }, 'cost'), /Give each point below a cost, like \{prop cost: 1200\}.*Add ", subtree"/);
+  assert.doesNotMatch(c.emptyRollupTip('sum(cost, subtree)', { children: [row('Rent')] }, 'cost'), /, subtree"/, 'a scope already named gets no hint to widen');
+  assert.match(fnBody(_src, 'renderMathPill'), /const tip = beside \|\| emptyRollupTip\(m\.expr, cookieNode, emptyProp\);/);
 });
 
 test('#1240 phase 4 wiring: the view bar is rendered, refreshed, and reuses the row builders', () => {
@@ -2610,7 +2611,7 @@ test('#1281 "+ Total" door totals a number column with a child-scoped {= sum(KEY
   assert.match(aff, /filter\(p => p\.type === 'number'\)\.map\(p => p\.key\)/, 'it offers only the number columns');
   assert.match(aff, /node\.text\.replace\(\/\\s\+\$\/, ''\) \+ ' \{= sum\(' \+ key \+ '\)\}'/, 'a + Total appends a child-scoped sum for that column');
   assert.match(aff, /promoteLoadedShorthand\(node\)/, 'it promotes to a live math pill');
-  assert.match(aff, /if \(summed\(key\)\) continue/, 'a column already totalled gets no duplicate door');
+  assert.match(aff, /if \(columnSummed\(node, key\)\) continue/, 'a column already totalled gets no duplicate door');
   // the two supporting doors: property entry surfaced (prim,lean) + a native key datalist
   assert.match(_src, /prim:true, lean:true, icon: PROPS_ICON/, 'Add property is above the fold');
   assert.match(_src, /datalist'\); dl\.id = 'propkey-suggest'[\s\S]{0,140}collectPropKeys\(root\)/, 'the props key input suggests keys already in the doc');
@@ -19874,14 +19875,57 @@ test('#1709 childrenComputePillsNotProp: a subtotal pill over a deeper property 
   assert.equal(c.childrenComputePillsNotProp(bare, 'k'), true, 'no k anywhere below: still the pills-vs-property case');
 });
 
+test('totalBesideTip: a total written beside its rows says so, and names only a way that is open', () => {
+  const pt = (id, text, props = [], math = [], children = []) => ({ id, text, props, math, children });
+  const typed = (id, v) => pt(id, 'Item cost: ' + v), stored = (id, v, k = 'cost') => pt(id, 'Item', [{ key: k, val: String(v) }]);
+  const total = pt('t', 'Total [[math:m]]', [], [{ key: 'm', expr: 'sum(cost)' }]);
+  const tip = (rows, o = {}) => c.totalBesideTip(o.expr || 'sum(cost)', o.total || total, 'cost', { id: 'p', text: o.name ?? 'Budget', props: [], math: o.math || [], children: [...rows, o.total || total] });
+  const how = (...a) => { const t = tip(...a); const why = 'This pill reads the points below it, and the cost numbers are beside it. '; assert.ok(t.startsWith(why), t); return t.slice(why.length); };
+  assert.equal(how([typed('a', 80), typed('b', 140)]), 'Click each + property, then click + Total on Budget.');
+  assert.equal(how([typed('a', 80), stored('b', 140)]), 'Click each + property, then click + Total on Budget.');
+  assert.equal(how([stored('a', 80), stored('b', 140)]), 'Click + Total on Budget.');
+  assert.equal(how([stored('a', 80), pt('b', 'Item', [{ key: 'cost', val: '9' }, { key: 'hours', val: '1' }]), pt('d', 'Item', [{ key: 'cost', val: '9' }, { key: 'hours', val: '2' }])]), 'Click + Total cost on Budget.', 'two number columns, so the button is named for its own');
+  // where no + Total would be drawn, none is named
+  const BY_HAND = 'Put this formula on Budget.';
+  assert.equal(how([stored('a', 80)]), BY_HAND, 'one row');
+  assert.equal(how([stored('a', 80), stored('b', 5), stored('d', 'tbd')]), BY_HAND, 'a column with a word in it');
+  assert.equal(how([stored('a', 80), stored('b', 5, 'Cost')]), BY_HAND, 'the key spelled two ways');
+  assert.equal(how([stored('a', 80), pt('b', 'Item', [{ key: 'cost', val: '5' }], [], [pt('n', 'a note')])]), BY_HAND, 'a row with points of its own');
+  assert.equal(how([stored('a', 80), stored('b', 5)], { math: [{ expr: 'sum(cost) * 1.1' }] }), BY_HAND, 'the parent sums it already, inside another formula');
+  assert.equal(how([stored('a', 80), stored('b', 5)], { expr: 'avg(cost)' }), BY_HAND);
+  assert.equal(how([typed('a', 80), typed('b', 5)], { expr: 'sum(cost) * 1.1' }), 'Click each + property, then put this formula on Budget.');
+  assert.equal(how([typed('a', 80), typed('b', '$140')]), 'Make each one a property, like {prop cost: 80}, then put this formula on Budget.', 'no button turns $140 into a number, so none is offered for a part of the list');
+  assert.equal(how([stored('a', 80), pt('b', 'Item', [{ key: 'cost', val: '5' }]), pt('v', 'Average cost: [[math:x7k2]]')]), 'Click + Total on Budget.', 'a digit in the code of a pill is not a number someone typed');
+  assert.equal(how([pt('a', 'Item qty: 2 cost: 80'), pt('b', 'Item qty: 3 cost: 5')]), 'Click each + property, then click + Total cost on Budget.', 'every + property clicked, qty is a column too');
+  assert.equal(how([stored('a', 80), stored('b', 5)], { expr: 'sum(cost) * rate' }), 'Put this formula on Budget, with the values it uses.');
+  assert.equal(how([stored('a', 80), stored('b', 5)], { expr: 'round(sum(cost, children) / 2, 1)' }), 'Put this formula on Budget.');
+  for (const [set, back] of [["searchQuery = 'x'", "searchQuery = ''"], ["focusedId = 't'", 'focusedId = null']]) {   // views that draw no such button
+    vm.runInContext(set, c._context); const said = how([typed('a', 80), typed('b', 5)]); vm.runInContext(back, c._context);
+    assert.equal(said, 'Make each one a property, like {prop cost: 80}, then put this formula on Budget.', set);
+  }
+  // a parent that totals them: only when it will, and never "delete this one"
+  assert.equal(how([stored('a', 80), stored('b', 5)], { math: [{ expr: 'SUM( Cost )' }] }), 'Budget already totals them.');
+  assert.equal(how([typed('a', 80), typed('b', 5)], { math: [{ expr: 'sum(cost)' }] }), 'Click each + property, then Budget totals them.');
+  // names
+  const two = [stored('a', 80), stored('b', 5)];
+  assert.match(how(two, { name: 'A very long heading that would fill the whole tip by itself' }), /^Click \+ Total on the point above them\.$/);
+  assert.match(how(two, { name: '**Budget** [plan](http://a.b) [[dice:x1]]:' }), /^Click \+ Total on Budget plan\.$/);
+  // not this case at all
+  assert.equal(tip(two, { total: pt('t', 'Food', [], [], [pt('l', 'Lunch 12')]) }), null, 'a subtotal with points of its own is about those');
+  assert.equal(tip(two, { expr: 'sum(cost, self)' }), null);
+  for (const rows of [[], [pt('a', 'Rent'), pt('b', 'Food 300')], [pt('a', 'Item price: 80')], [pt('a', 'cost: see below')]]) assert.equal(tip(rows), null, 'nothing beside it holds a cost');
+  assert.equal(c.totalBesideTip('sum(cost)', total, 'cost', undefined), null);
+  assert.equal(c.totalBesideTip('sum(cost)', null, 'cost', { children: two }), null);
+});
+
 test('#1200 wiring: renderMathPill names the pills-vs-property cause on an empty rollup', () => {
-  const fn = fnBody(_src, 'renderMathPill');
-  assert.ok(/childrenComputePillsNotProp\(cookieNode, emptyProp\)/.test(fn),
+  const fn = fnBody(_src, 'emptyRollupTip');
+  assert.ok(/childrenComputePillsNotProp\(node, key\)/.test(fn),
     'the empty-rollup branch must branch on the pills-vs-property predicate');
   assert.ok(/compute their values with pills[\s\S]{0,120}not pill results/.test(fn),
     'the differentiated tip names that a rollup reads properties, not pill results');
   // #1879: the advice names a syntax that makes a property, not prose ("cost: a number") that does not
-  assert.ok(/not pill results\. Give each one a \$\{emptyProp\}, like \{prop \$\{emptyProp\}: 1200\}/.test(fn),
+  assert.ok(/not pill results\. Give each one a \$\{key\}, like \{prop \$\{key\}: 1200\}/.test(fn),
     'the pills tip shows the {prop name: value} door');
   // the generic tip is still there for the plain name-typo case
   assert.ok(/check the property name/.test(fn), 'the generic name-typo tip remains for the non-pills case');
@@ -19895,7 +19939,7 @@ test('#557 renderMathPill wires the empty-rollup "nothing matched" state (src pi
   assert.ok(/firstEmptyRollup\(raw, node\)\)\s*return 'error'/.test(_src),
     'the CHECK site must stay on the default (no extrema): min/max over an empty scope are vacuously true');
   assert.ok(_src.includes('math-empty'), 'the muted nothing-matched pill class is missing');
-  assert.ok(_src.includes('No ${emptyProp} below this point'), 'the empty-rollup hint (naming the prop) is missing');
+  assert.ok(_src.includes('No ${key} below this point'), 'the empty-rollup hint (naming the prop) is missing');
   // a BARE rollup (no scope word) suggests widening by depth (, subtree), not the query-only , document;
   // gated so a sum(cost, subtree) that is genuinely empty gets no redundant hint.
   assert.ok(_src.includes('Add ", subtree" to include every level below'), 'the empty bare-rollup must suggest widening to the subtree');
@@ -35935,7 +35979,7 @@ test('#826: Esc closes the guide from the nav and the reading pane', () => {
 });
 test('#823: the first bullet-click zoom flashes a one-time explanation', () => {
   assert.ok(_fix6.includes('let _zoomToastShown = false;'), 'session flag missing');
-  assert.match(_fix6, /zoomInto\(node\.id\);[\s\S]{0,400}_zoomToastShown = true; flashHint\('Zoomed into one point\. Esc or the breadcrumb takes you back'\)/, 'zoom toast missing');
+  assert.match(_fix6, /zoomInto\(node\.id\);[\s\S]{0,400}_zoomToastShown = true; flashHint\(IS_TOUCH \? '[^']+Tap Home at the top[^']+' : 'Zoomed into one point\. Esc or the breadcrumb takes you back'\)/, 'zoom toast missing');
 });
 
 // ─── #827 slice: 2-arg log + Ctrl+Shift+Z redo (UXP-218) ──────────────────────
