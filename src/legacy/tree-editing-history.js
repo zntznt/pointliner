@@ -183,15 +183,16 @@ function pruneArtifacts(node) {
   for (const k of Object.keys(before)) {
     // each prune* rebuilds its array with filter(), so `before[k]` still holds the originals
     const kept = new Set((node[k] || []).map(r => r.key));
-    for (const r of before[k]) if (!kept.has(r.key)) removedPills.set(r.key, { k, r });
+    for (const r of before[k]) if (!kept.has(r.key)) removedPills.set(node.id + ' ' + r.key, { k, r });
   }
 }
 // Every pill removed since the undo history began, as it last was. A step names pills only by key, and not every change
-// to one is a step (a pencil edit, say), so its own copy can be missing or old.
+// to one is a step (a pencil edit, say), so its own copy can be missing or old. Kept by point too: a copied point keeps its
+// pills' keys.
 const removedPills = new Map();
-function lastRecordsFor(text) {
+function lastRecordsFor(node) {
   const out = {};
-  for (const [, key] of text.matchAll(/\[\[[a-z]+:([a-z0-9]+)\]\]/gi)) { const p = removedPills.get(key); if (p) (out[p.k] ||= []).push(p.r); }
+  for (const [, key] of node.text.matchAll(/\[\[[a-z]+:([a-z0-9]+)\]\]/gi)) { const p = removedPills.get(node.id + ' ' + key); if (p) (out[p.k] ||= []).push(p.r); }
   return out;
 }
 // Put records back, skipping any key the point already carries. The caller prunes straight after, so
@@ -1430,7 +1431,7 @@ function restoreSnapshot(snap) {
 //
 // Prune only ever DELETES, so by the time undo restores a TOKEN, the record it names is already gone
 // and the pill shows "(missing data)" (#1507).
-// So the entry carries the records this edit ORPHANED, and applyEntry offers them back before letting
+// So removedPills keeps the records an edit ORPHANED, and applyEntry offers them back before letting
 // the text decide which survive. Props remain the only sidecar restored WHOLESALE, because they have
 // no token to reconcile against; the token-keyed ones are reconciled by the token.
 function recordTextEdit(nodeId, prev, next, propsPrev, propsNext) {
@@ -1464,7 +1465,6 @@ function flushActiveTextEdit() {
   // content here, and carry the prop snapshots in the same undo entry so undo removes the stamp.
   if (editStampVerdict({ text: next, prevText: prev }).stamp) stampEdit(node);
   recordTextEdit(activeContentId, prev, next, propsJsonBefore, JSON.stringify(node.props || []));
-  if (next !== prev) delete el.dataset.openText;   // typed in: closing it is an edit even if the text is back as it was
   el.dataset.prevText = next; // folded baseline so exitEdit won't double-record
 }
 
@@ -1525,7 +1525,7 @@ function applyEntry(entry, intoStack, dir) {
       if (entry.props) { try { node.props = JSON.parse(entry.props[dir]); } catch (_) {} }
       // #1507: offer the removed pills back, then let prune keep only the ones the restored TEXT names. That is one path for
       // both directions: undoing brings the token back so the pill does, redoing takes it away so it is removed again.
-      restoreArtifacts(node, lastRecordsFor(node.text));
+      restoreArtifacts(node, lastRecordsFor(node));
       pruneArtifacts(node);
       rederiveFromText(node);   // type AND checked (type alone lets an undone to-do vanish with Show-Done off)
     }

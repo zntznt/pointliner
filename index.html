@@ -22499,7 +22499,6 @@ function enterEdit(content, node) {
     p.offset = reopenedOffset(node, p.offset); p.back = reopenedOffset(node, p.back);
   }
   unfoldArtifacts(node); // inline-able [[type:key]] tokens → editable {…} grammar text
-  content.dataset.openText = node.text;
   _typedWidths = null;
   content.innerHTML = editModeHTML(node);
   activeContentId = node.id;
@@ -22555,7 +22554,6 @@ function exitEdit(content, node) {
   }
   const prevText = content.dataset.prevText ?? '';
   const sigBefore = ownStateSig(node);   // #1795: before the commit touches anything
-  const untouched = editableText(content) === content.dataset.openText;   // nothing typed since it was opened
   node.text = editableText(content);
   node.text = collapseTaskKeywordCollision(node.text);   // a retyped keyword replaces a task-marker continuation too (run first, see comment)
   node.text = collapseDoubledKeyword(node.text);   // #947: a retyped state keyword replaces the continuation's prefix, never stacks
@@ -22652,9 +22650,11 @@ function exitEdit(content, node) {
   // Derive checked from the text (keyword DONE / all task markers checked) so
   // strikethrough + hide-done stay in sync — text is the source of truth
   const wasDone = todoDoneFromText(prevText);
-  // UXP-143: the "Done, now hidden" cue for ALL commit paths, at the ONE chokepoint every edit passes through.
-  // If this edit just turned the point done AND show-done is off, it will vanish on the next render, so say so
-  // once (P4). node.type is a derived hint, so gate on todo-ness by text.
+  // UXP-143: unify the "Done, now hidden" cue across ALL commit paths (typing #DONE, the
+  // keyboard state-cycle chord, etc.) at the ONE chokepoint every edit passes through, rather
+  // than bolting it onto the transient cycle keystroke (which would over-notify while still
+  // editing). If this edit just turned the point done AND show-done is off, it will vanish on the
+  // next render, so say so once (P4). node.type is a derived hint, so gate on todo-ness by text.
   // recurring task completed by typing #DONE / the state-cycle chord: roll forward + re-open (#462).
   // Do this BEFORE the hidden-cue (a rescheduled task isn't hidden) and re-derive checked.
   commitTodoDone(node, wasDone, flashHint);   // #1502: one writer, shared with every non-edit door
@@ -22734,19 +22734,17 @@ function exitEdit(content, node) {
   const sv = editStampVerdict({ text: node.text, prevText, carried, builderOwn: builderOwnText(node) });
   if (sv.carry != null) _editStampCarry = { id: node.id, text: sv.carry };
   else if (carried != null) _editStampCarry = null;
-  // A copy, or a point undo gave back, can still spell a pill `{…}`. Closing it makes the pill and is no edit: no stamp,
-  // no undo step, and redo stays. Not when it attached a property, which undo must take off, or what was typed before the
-  // command browser opened is still to be judged (carried).
-  const asOpened = untouched && carried == null && !promotedPending.length && JSON.stringify(node.props || []) === propsJsonBefore;
-  if (sv.stamp && !asOpened) stampEdit(node);
-  if (!asOpened) recordTextEdit(node.id, prevText, node.text, propsJsonBefore, JSON.stringify(node.props || [])); // O(1) undo entry, only if changed
-  // #1357: the retry's rewrites are recorded AFTER the user's own edit, so the first undo takes the promotions
-  // back off and the second the value; the other order shows live pills whose value has just gone.
-  // The committed point is skipped: the entry above already spans it, and a second would need two undos.
+  if (sv.stamp) stampEdit(node);
+  recordTextEdit(node.id, prevText, node.text, propsJsonBefore, JSON.stringify(node.props || [])); // O(1) undo entry, only if changed
+  // #1357: the retry's rewrites are recorded AFTER the user's own edit, so the first undo takes
+  // the promotions back off and the second takes the value away. The other order would leave one
+  // undo showing live pills whose value had just been removed, which reads as breakage.
+  // The committed point is skipped here: the recordTextEdit above already spans prevText → its
+  // post-sweep text, so recording it twice would need two undos to take back one edit.
   for (const p of promotedPending) { if (p.id === node.id) continue; const n = nodeById(p.id); if (n) recordTextEdit(n.id, p.before, n.text); }
   { const msg = pendingBraceMessage(promotedPending.length); if (msg) flashHint(msg); }
   { const m = offSearchMessage(matchedSearchBefore, searchTerms.length ? nodeMatchesSearch(node) : true, searchQuery); if (m) flashHint(m); }
-  delete content.dataset.prevText; delete content.dataset.openText;
+  delete content.dataset.prevText;
   hideSlashMenu(); hideBraceMenu(); tagPicker.hide(); emojiPicker.hide(); hideBracePreview(); updateSelToolbar(); scheduleReconcile();
 }
 
@@ -36368,15 +36366,16 @@ function pruneArtifacts(node) {
   for (const k of Object.keys(before)) {
     // each prune* rebuilds its array with filter(), so `before[k]` still holds the originals
     const kept = new Set((node[k] || []).map(r => r.key));
-    for (const r of before[k]) if (!kept.has(r.key)) removedPills.set(r.key, { k, r });
+    for (const r of before[k]) if (!kept.has(r.key)) removedPills.set(node.id + ' ' + r.key, { k, r });
   }
 }
 // Every pill removed since the undo history began, as it last was. A step names pills only by key, and not every change
-// to one is a step (a pencil edit, say), so its own copy can be missing or old.
+// to one is a step (a pencil edit, say), so its own copy can be missing or old. Kept by point too: a copied point keeps its
+// pills' keys.
 const removedPills = new Map();
-function lastRecordsFor(text) {
+function lastRecordsFor(node) {
   const out = {};
-  for (const [, key] of text.matchAll(/\[\[[a-z]+:([a-z0-9]+)\]\]/gi)) { const p = removedPills.get(key); if (p) (out[p.k] ||= []).push(p.r); }
+  for (const [, key] of node.text.matchAll(/\[\[[a-z]+:([a-z0-9]+)\]\]/gi)) { const p = removedPills.get(node.id + ' ' + key); if (p) (out[p.k] ||= []).push(p.r); }
   return out;
 }
 // Put records back, skipping any key the point already carries. The caller prunes straight after, so
@@ -37615,7 +37614,7 @@ function restoreSnapshot(snap) {
 //
 // Prune only ever DELETES, so by the time undo restores a TOKEN, the record it names is already gone
 // and the pill shows "(missing data)" (#1507).
-// So the entry carries the records this edit ORPHANED, and applyEntry offers them back before letting
+// So removedPills keeps the records an edit ORPHANED, and applyEntry offers them back before letting
 // the text decide which survive. Props remain the only sidecar restored WHOLESALE, because they have
 // no token to reconcile against; the token-keyed ones are reconciled by the token.
 function recordTextEdit(nodeId, prev, next, propsPrev, propsNext) {
@@ -37649,7 +37648,6 @@ function flushActiveTextEdit() {
   // content here, and carry the prop snapshots in the same undo entry so undo removes the stamp.
   if (editStampVerdict({ text: next, prevText: prev }).stamp) stampEdit(node);
   recordTextEdit(activeContentId, prev, next, propsJsonBefore, JSON.stringify(node.props || []));
-  if (next !== prev) delete el.dataset.openText;   // typed in: closing it is an edit even if the text is back as it was
   el.dataset.prevText = next; // folded baseline so exitEdit won't double-record
 }
 
@@ -37710,7 +37708,7 @@ function applyEntry(entry, intoStack, dir) {
       if (entry.props) { try { node.props = JSON.parse(entry.props[dir]); } catch (_) {} }
       // #1507: offer the removed pills back, then let prune keep only the ones the restored TEXT names. That is one path for
       // both directions: undoing brings the token back so the pill does, redoing takes it away so it is removed again.
-      restoreArtifacts(node, lastRecordsFor(node.text));
+      restoreArtifacts(node, lastRecordsFor(node));
       pruneArtifacts(node);
       rederiveFromText(node);   // type AND checked (type alone lets an undone to-do vanish with Show-Done off)
     }

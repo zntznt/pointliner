@@ -13596,7 +13596,7 @@ test('#1596 exitEdit judges the stamp over the excursion, and inserted pills sta
   const ex = fnBody(_src, 'exitEdit');
   assert.match(ex, /const sv = editStampVerdict\(\{ text: node\.text, prevText, carried, builderOwn: builderOwnText\(node\) \}\);/,
     'the commit asks the verdict, passing what the open browser holds of this point');
-  assert.match(ex, /if \(sv\.carry != null\) _editStampCarry = \{ id: node\.id, text: sv\.carry \};\n  else if \(carried != null\) _editStampCarry = null;\n(?:  \/\/.*\n)*  const asOpened = .*\n  if \(sv\.stamp && !asOpened\) stampEdit\(node\);/,
+  assert.match(ex, /if \(sv\.carry != null\) _editStampCarry = \{ id: node\.id, text: sv\.carry \};\n  else if \(carried != null\) _editStampCarry = null;\n  if \(sv\.stamp\) stampEdit\(node\);/,
     'the carried text is handed on by the blur, consumed by the next commit of the same point, and the stamp follows the verdict');
   assert.match(ex, /const carried = _editStampCarry && _editStampCarry\.id === node\.id \? _editStampCarry\.text : null;/,
     'only this point\'s carried text is read');
@@ -41485,7 +41485,7 @@ test('#1369: undo takes back a property the text cannot carry', () => {
   // reconcile against. The token-keyed ones are OFFERED back and then reconciled BY the text.
   assert.ok(!/node\.(math|vars|est|dice|grammar|query) = JSON\.parse/.test(ap),
     'the token-keyed sidecars are never assigned wholesale; the text stays the authority on which survive');
-  assert.match(ap, /restoreArtifacts\(node, lastRecordsFor\(node\.text\)\)/,
+  assert.match(ap, /restoreArtifacts\(node, lastRecordsFor\(node\)\)/,
     'they are offered back as they last were');
   const restoreAt = ap.indexOf('restoreArtifacts('), pruneAt = ap.indexOf('pruneArtifacts(node)');
   assert.ok(restoreAt > 0 && pruneAt > restoreAt,
@@ -41498,8 +41498,8 @@ test('#1369: undo takes back a property the text cannot carry', () => {
 // that in-row editing could not repair and that survived save. Prune is the one place that knows
 // which records are about to stop existing, and it threw that away.
 test('#1507 pruneArtifacts keeps what it removes, whole, and keeps nothing when it removes nothing', () => {
-  const kept = keys => c.lastRecordsFor(keys.map(k => `[[x:${k}]]`).join(' '));
-  const mk = (text, extra) => ({ text, ...extra });
+  const kept = keys => c.lastRecordsFor({ id: 'p1507', text: keys.map(k => `[[x:${k}]]`).join(' ') });
+  const mk = (text, extra) => ({ id: 'p1507', text, ...extra });
   const n = mk('Quote [[math:k1]] and [[dice:d1]]', {
     math: [{ key: 'k1', expr: '2+2' }, { key: 'k2', expr: '9' }],
     dice: [{ key: 'd1' }],
@@ -41801,7 +41801,7 @@ test('#1571 a pasted point gets the same {…} promotion the other insert doors 
 test('#1507 a removed pill is offered back, and the text decides which come back', () => {
   // The PRUNE after the restore is what makes undo and redo one path: without it redo would leave the restored
   // records behind as orphans.
-  assert.match(between(fnBody(_src, 'applyEntry'), 'restoreArtifacts(node, lastRecordsFor(node.text));', 'rederiveFromText'), /pruneArtifacts\(node\);/,
+  assert.match(between(fnBody(_src, 'applyEntry'), 'restoreArtifacts(node, lastRecordsFor(node));', 'rederiveFromText'), /pruneArtifacts\(node\);/,
     'the restored records are reconciled against the restored text, every time');
   assert.match(fnBody(_src, 'exitEdit'), /if \(!_suppressPruneOnFlush\) pruneArtifacts\(node\);/);
 
@@ -44284,11 +44284,12 @@ test('#1639 indexTree rebuilds the index from scratch, dropping ids no longer in
 
 test('a removed pill is kept as it last was, and offered back only where its token is', () => {
   const plain = x => JSON.parse(JSON.stringify(x));
-  const node = { text: 'Rope [[dice:aa1]]', dice: [{ key: 'aa1', total: 7 }, { key: 'zz9', total: 1 }] };
+  const node = { id: 'r', text: 'Rope [[dice:aa1]]', dice: [{ key: 'aa1', total: 7 }, { key: 'zz9', total: 1 }] };
   c.pruneArtifacts(node); assert.deepEqual(plain(node.dice), [{ key: 'aa1', total: 7 }]);
   node.dice[0].total = 9; node.text = 'Rope'; c.pruneArtifacts(node);
-  assert.deepEqual(plain(c.lastRecordsFor('Rope [[dice:aa1]] y')), { dice: [{ key: 'aa1', total: 9 }] }, 'the newest, and by whole key');
-  assert.deepEqual(plain(c.lastRecordsFor('Rope {2d6} [[dice:aa]] [[#aa1]]')), {});
+  assert.deepEqual(plain(c.lastRecordsFor({ id: 'r', text: 'Rope [[dice:aa1]] y' })), { dice: [{ key: 'aa1', total: 9 }] }, 'the newest, and by whole key');
+  assert.deepEqual(plain(c.lastRecordsFor({ id: 'r', text: 'Rope {2d6} [[dice:aa]] [[#aa1]]' })), {});
+  assert.deepEqual(plain(c.lastRecordsFor({ id: 'copy', text: 'Rope [[dice:aa1]]' })), {}, 'and never in a copy of the point, which shares the key');
 });
 test('undo lands on the point that changed, and on the remembered one only when it is part of the change', () => {
   const { packTree, undoLanding } = c;
