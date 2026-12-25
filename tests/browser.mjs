@@ -329,6 +329,14 @@ test('undo all the way back and redo brings back every step, with a pill still i
   assert.deepEqual([await pg.evaluate(() => [undoStack.length, redoStack.length]), await text()], [[0, steps], 'One[],Say <pill> now[],Last[]']);
   for (let i = 0; i < steps; i++) await pg.keyboard.press('Control+y');
   assert.deepEqual([await pg.evaluate(() => [undoStack.length, redoStack.length]), await text()], [[steps, 0], end]);
+  // A property typed and followed at once by a structural key: undo gives the point back with `{prop …}` in it, and closing that is an edit.
+  for (const key of ['Control+d', 'Enter', 'Alt+ArrowUp']) {
+    await pg.evaluate(() => { document.activeElement?.blur(); root.children = ['One', 'Rope', 'Last'].map(t => mkNode(t)); buildIndex(root, null); undoStack.length = redoStack.length = 0; markDirty(); render(); focusNodeAtOffset(root.children[1].id, 4); });
+    await pg.keyboard.type(' {prop cost: 5}'); await pg.keyboard.press(key); await settle(pg); await pg.keyboard.press('Escape'); await settle(pg);
+    const all = await pg.evaluate(() => undoStack.length); assert.ok(all >= 2, `${key}: precondition, ${all} steps`);
+    for (let i = 0; i < all; i++) await pg.keyboard.press('Control+z');
+    assert.deepEqual(await pg.evaluate(() => [undoStack.length, redoStack.length, root.children.map(n => n.text).join()]), [0, all, 'One,Rope,Last'], `${key}: every step can be redone`);
+  }
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });
