@@ -4488,7 +4488,7 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('keydown', e => {   // capture: the strips keep their keys to themselves
   if (/^(Control|Shift|Alt|AltGraph|Meta|CapsLock|NumLock|Fn)$/.test(e.key)) return;
-  clearTimeout(bpopShowTimer);
+  clearTimeout(bpopShowTimer); bpopDue = 0;
   if (!bpop.dataset.asked && bpopReturnFocus == null && !bpop.contains(document.activeElement)) hideBpop();   // a resting mouse opened it, and the keyboard has taken over
 }, true);
 // Only block reload when data would genuinely be lost:

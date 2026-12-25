@@ -995,6 +995,7 @@ function clearAllDrag() {
 // The bullet's "usual operations" (#1343): click zooms into the point (a paragraph folds instead), Enter/Space
 // or a right-click opens the point menu, and a 200ms hover dwell does too (not while THIS point is being
 // edited, so the menu never covers the text you are typing). Corkboard cards share it. The caller still wires drag (attachDragHandlers) and, on touch, attachBulletTouchGestures.
+let bpopDue = 0;   // when the menu a hover asked for is due
 function attachBulletMenuGestures(bullet, node) {
   bullet.addEventListener('click', () => {
     clearTimeout(bpopShowTimer);   // #1873: a click inside the hover dwell must not open the menu after it zooms
@@ -1009,19 +1010,18 @@ function attachBulletMenuGestures(bullet, node) {
   });
   if (IS_TOUCH) return;   // touch opens the menu via attachBulletTouchGestures (long-press), wired by the caller
   // On movement, not on entry: rows redrawn or scrolled under a still mouse ask for nothing, and after a key closed it a nudge brings it back.
-  let due = 0;
   bullet.addEventListener('mousemove', e => {
     if (!pointerReal || e.buttons) return;
-    if (bpop.classList.contains('on') && bpop.dataset.id === node.id) { clearTimeout(bpopTimer); return; }
-    if (performance.now() < due) return;
-    due = performance.now() + 200; clearTimeout(bpopShowTimer);
+    if (bpop.classList.contains('on') && bpop.dataset.id === node.id && !bpop.dataset.pill) { clearTimeout(bpopTimer); return; }
+    if (performance.now() < bpopDue) return;
+    bpopDue = performance.now() + 200; clearTimeout(bpopShowTimer);
     bpopShowTimer = setTimeout(() => {
       const editingEl = document.querySelector('.node-content[data-editing]');
       // #1873: a re-render may have replaced this bullet; a detached one would pin the menu at 0,0
       if (!dragId && bullet.isConnected && editingEl?.dataset.id !== node.id) showBulletPopup(node.id, bullet);
     }, 200);
   });
-  bullet.addEventListener('mouseleave', () => { due = 0; clearTimeout(bpopShowTimer); scheduleBpopHide(); });
+  bullet.addEventListener('mouseleave', () => { bpopDue = 0; clearTimeout(bpopShowTimer); scheduleBpopHide(); });
   // Not left to the dwell: a shortcut pressed first went to another point.
   bullet.addEventListener('contextmenu', e => { e.preventDefault(); showBulletPopup(node.id, bullet); bpop.dataset.asked = node.id; });
   bullet.addEventListener('keydown', e => {   // the menu key sends a contextmenu too, but wants focus in the menu
