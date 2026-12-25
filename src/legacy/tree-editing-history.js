@@ -1008,16 +1008,20 @@ function attachBulletMenuGestures(bullet, node) {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showBulletPopup(node.id, bullet, { keyboard: true }); }
   });
   if (IS_TOUCH) return;   // touch opens the menu via attachBulletTouchGestures (long-press), wired by the caller
-  bullet.addEventListener('mouseenter', e => {
-    clearTimeout(bpopShowTimer);
-    if (!realHover(e)) return;   // a re-render slid this bullet under a resting mouse
+  // On movement, not on entry: rows redrawn or scrolled under a still mouse ask for nothing, and after a key closed it a nudge brings it back.
+  let due = 0;
+  bullet.addEventListener('mousemove', e => {
+    if (!(e.movementX || e.movementY) || e.buttons) return;
+    if (bpop.classList.contains('on') && bpop.dataset.id === node.id) { clearTimeout(bpopTimer); return; }
+    if (performance.now() < due) return;
+    due = performance.now() + 200; clearTimeout(bpopShowTimer);
     bpopShowTimer = setTimeout(() => {
       const editingEl = document.querySelector('.node-content[data-editing]');
       // #1873: a re-render may have replaced this bullet; a detached one would pin the menu at 0,0
       if (!dragId && bullet.isConnected && editingEl?.dataset.id !== node.id) showBulletPopup(node.id, bullet);
     }, 200);
   });
-  bullet.addEventListener('mouseleave', () => { clearTimeout(bpopShowTimer); scheduleBpopHide(); });
+  bullet.addEventListener('mouseleave', () => { due = 0; clearTimeout(bpopShowTimer); scheduleBpopHide(); });
   // Not left to the dwell: a shortcut pressed first went to another point.
   bullet.addEventListener('contextmenu', e => { e.preventDefault(); showBulletPopup(node.id, bullet); bpop.dataset.asked = node.id; });
   bullet.addEventListener('keydown', e => {   // the menu key sends a contextmenu too, but wants focus in the menu
