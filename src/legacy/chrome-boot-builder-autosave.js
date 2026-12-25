@@ -137,7 +137,7 @@ function updateSaveStatus() {
   if (kind === 'hidden') { el.style.display = 'none'; return; }
   el.style.display = '';
   el.dataset.kind = kind;
-  const put = (at, t) => { const said = el.querySelector(at); if (said.firstChild) said.firstChild.data = t; else said.textContent = t; };   // in place: removing a node anywhere ends the undo step of the field being typed in (Chromium)
+  const put = (at, t) => { const said = el.querySelector(at); if (said.firstChild?.nodeType === 3) said.firstChild.data = t; else said.textContent = t; };   // in place: removing a node anywhere ends the undo step of the field being typed in (Chromium)
   put('.ss-ic', SS_GLYPH[kind] || ''); put('.ss-text', text);
   const tip = SS_TITLE[kind] || text;
   el.title = tip;

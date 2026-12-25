@@ -8813,8 +8813,8 @@ test('autosave landing in the middle of a draft leaves it one undo step, in ever
     await waitFn(pg, i => document.activeElement.id === i, id);
     const box = () => pg.evaluate(i => { const e = document.getElementById(i); return [e.value, root.children.length, undoStack.length]; }, id);
     const [, points, steps] = await box();
-    await pg.evaluate(() => markDirty());
-    const said = () => pg.evaluate(() => document.querySelector('#save-status .ss-text').textContent), was = await said();
+    const said = () => pg.evaluate(() => document.querySelector('#save-status .ss-text').textContent);
+    const was = await pg.evaluate(() => { markDirty(); return document.querySelector('#save-status .ss-text').textContent; });   // together: the real timer may land first on a slow machine
     await pg.keyboard.type('half ');
     await pg.evaluate(() => flushPendingAutosave());   // the write the 800 ms timer makes, at its worst moment
     assert.notEqual(await said(), was, `${id}: precondition, the label was repainted meanwhile`);
@@ -8824,6 +8824,10 @@ test('autosave landing in the middle of a draft leaves it one undo step, in ever
     await pg.keyboard.press('Control+Shift+z');
     assert.deepEqual(await box(), ['half a thought', points, steps], `${id}: and redo brings all of it back`);
   }
+  // A page translator wraps the words in an element of its own; the label must still tell the truth.
+  const label = await pg.evaluate(() => { const at = document.querySelector('#save-status .ss-text'), f = document.createElement('font'); f.textContent = 'Guardado'; at.replaceChildren(f);
+    markDirty(); const saving = at.textContent; flushPendingAutosave(); return [saving, at.textContent]; });
+  assert.ok(!label.includes('Guardado') && label[0] !== label[1], 'the label follows the state: ' + label.join(' / '));
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });
