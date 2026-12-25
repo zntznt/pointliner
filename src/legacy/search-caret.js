@@ -3089,10 +3089,7 @@ function exitEdit(content, node) {
   // Do this BEFORE the hidden-cue (a rescheduled task isn't hidden) and re-derive checked.
   commitTodoDone(node, wasDone, flashHint);   // #1502: one writer, shared with every non-edit door
   if (node.checked) flashHiddenIfDone(node, wasDone);
-  // #1507: keep what the prune DROPPED, so the undo entry recorded below can put it back. Restoring
-  // the text restores the [[type:key]] token, and prune can only ever delete -- nothing else in the
-  // app can bring the record back, so undo would otherwise leave a "(missing data)" pill.
-  const droppedHere = _suppressPruneOnFlush ? null : pruneArtifacts(node); // (skipped on a mid-insert flush — see _suppressPruneOnFlush)
+  if (!_suppressPruneOnFlush) pruneArtifacts(node); // (skipped on a mid-insert flush — see _suppressPruneOnFlush)
   if (fnNodeId === node.id) updateFnPanel(node); // keep open panel in sync after a prune
   delete content.dataset.editing;
   if (ownStateSig(node) !== sigBefore) markDirty();   // #1795: leaving an unchanged point is not an edit
@@ -3172,7 +3169,7 @@ function exitEdit(content, node) {
   // command browser opened is still to be judged (carried).
   const asOpened = untouched && carried == null && !promotedPending.length && JSON.stringify(node.props || []) === propsJsonBefore;
   if (sv.stamp && !asOpened) stampEdit(node);
-  if (!asOpened) recordTextEdit(node.id, prevText, node.text, propsJsonBefore, JSON.stringify(node.props || []), droppedHere); // O(1) undo entry, only if changed
+  if (!asOpened) recordTextEdit(node.id, prevText, node.text, propsJsonBefore, JSON.stringify(node.props || [])); // O(1) undo entry, only if changed
   // #1357: the retry's rewrites are recorded AFTER the user's own edit, so the first undo takes the promotions
   // back off and the second the value; the other order shows live pills whose value has just gone.
   // The committed point is skipped: the entry above already spans it, and a second would need two undos.

@@ -2128,11 +2128,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `rerollDice`
 - `editDice` — Open the editor for an existing dice token; on submit, replace its formula
 - `PRUNABLE_SIDECARS` — Drop every sidecar record whose inline token no longer appears in node.text — the
-- `pruneArtifacts` — Returns what it DROPPED, `{sidecar: [record,…]}` or null. This is the one place in the app that
+- `pruneArtifacts` — This is the one place that knows which pills are about to stop existing, and undo needs them, or it restores the
 - `removedPills` — Every pill removed since the undo history began, as it last was. A step names pills only by key, and not every change
 - `lastRecordsFor`
 - `restoreArtifacts` — Put records back, skipping any key the point already carries. The caller prunes straight after, so
-- `mergeDropped` — Union two `dropped` maps by record key, per sidecar kind (#1571). The prune that runs INSIDE
 - `pruneDice` — Drop dice records whose [[dice:KEY]] token no longer appears in the text.
 - `rerollMarkov` — Re-walk a markov chain in place (click handler), keeping its definition.
 - `editMarkov` — Open the editor for an existing chain; on submit, replace its def + re-walk.

@@ -394,11 +394,11 @@ test('undoing a split keeps every pill, and a pill edited since is never put bac
   // A pencil edit is no step of its own. Undone past and redone, the pill is as it was edited, not as it was typed.
   await start('Plain'); await settle(pg); await pg.keyboard.type(' {2d6}'); await keys('Control+z', 'Control+y', 'Escape');
   await pg.evaluate(() => focusNodeAtOffset(root.children[0].id, 99)); await pg.keyboard.type(' y'); await keys('Escape');
-  await pg.evaluate(() => { const n = root.children[0]; Object.assign(n.dice[0], { expr: '3d8+100', total: 112, parts: [] }); markDirty(); repaintAfterRoll(n); });   // what the dice editor does on Save
   const steps = await pg.evaluate(() => undoStack.length); assert.ok(steps >= 2, 'precondition: ' + steps + ' steps');
-  for (let round = 0; round < 2; round++) {
+  for (const expr of ['3d8+100', '4d6+200']) {   // edited, undone past and redone, then the same again
+    await pg.evaluate(expr => { const n = root.children[0]; Object.assign(n.dice[0], { expr, total: 112, parts: [] }); markDirty(); repaintAfterRoll(n); }, expr);   // what the dice editor does on Save
     await keys(...Array(steps).fill('Control+z')); assert.deepEqual(await pills(), [[], []]);
-    await keys(...Array(steps).fill('Control+y'), 'Escape'); assert.deepEqual(await pills(), [['3d8+100'], ['3d8+100']], 'round ' + (round + 1));
+    await keys(...Array(steps).fill('Control+y'), 'Escape'); assert.deepEqual(await pills(), [[expr], [expr]]);
   }
   assert.deepEqual(pageErrors, []);
   await pg.close();

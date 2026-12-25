@@ -173,23 +173,18 @@ function editDice(node, key) {
 // orphan persists and is deleted only through the manager. A test pins that relationship, because
 // two hand-maintained lists of the same family is how a sidecar gets left out of one of them.
 const PRUNABLE_SIDECARS = ['dice', 'markov', 'math', 'est', 'vars', 'grammar', 'seq', 'query'];
-// Returns what it DROPPED, `{sidecar: [record,…]}` or null. This is the one place in the app that
-// knows which records are about to stop existing; undo needs them, or it restores the token with
-// nothing behind it, a "(missing data)" pill that in-row editing cannot repair (#1507).
+// This is the one place that knows which pills are about to stop existing, and undo needs them, or it restores the
+// token with nothing behind it (#1507): removedPills keeps them.
 function pruneArtifacts(node) {
   const before = {};
   for (const k of PRUNABLE_SIDECARS) if (node[k]?.length) before[k] = node[k];
   pruneDice(node); pruneMarkov(node); pruneMath(node); pruneEst(node);
   pruneVars(node); pruneGrammar(node); pruneSeqs(node); pruneQueries(node);   // Phase A: footnotes are NOT pruned (doc store; orphans persist, deleted only via the manager)
-  let dropped = null;
   for (const k of Object.keys(before)) {
     // each prune* rebuilds its array with filter(), so `before[k]` still holds the originals
     const kept = new Set((node[k] || []).map(r => r.key));
-    const gone = before[k].filter(r => !kept.has(r.key));
-    if (gone.length) (dropped ||= {})[k] = gone;
-    for (const r of gone) removedPills.set(r.key, { k, r });
+    for (const r of before[k]) if (!kept.has(r.key)) removedPills.set(r.key, { k, r });
   }
-  return dropped;
 }
 // Every pill removed since the undo history began, as it last was. A step names pills only by key, and not every change
 // to one is a step (a pencil edit, say), so its own copy can be missing or old.
@@ -206,25 +201,6 @@ function restoreArtifacts(node, dropped) {
     const have = new Set((node[k] || []).map(r => r.key));
     node[k] = [...(node[k] || []), ...dropped[k].filter(r => !have.has(r.key))];
   }
-}
-// Union two `dropped` maps by record key, per sidecar kind (#1571). The prune that runs INSIDE
-// applyEntry orphans records of its own, and what it reports has to JOIN whatever the original edit
-// already carried rather than replace it -- one point can lose one pill to the edit and a different
-// one to the undo. Left wins on a duplicate key, since it is the older and more complete record.
-// Pure, DOM-free, and returns a fresh object rather than mutating either side.
-function mergeDropped(a, b) {
-  if (!a) return b || null;
-  if (!b) return a;
-  const out = {};
-  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
-    const seen = new Set(), list = [];
-    for (const r of [...(a[k] || []), ...(b[k] || [])]) {
-      if (!r || seen.has(r.key)) continue;
-      seen.add(r.key); list.push(r);
-    }
-    out[k] = list;
-  }
-  return out;
 }
 // Drop dice records whose [[dice:KEY]] token no longer appears in the text.
 function pruneDice(node) {
@@ -1457,14 +1433,11 @@ function restoreSnapshot(snap) {
 // So the entry carries the records this edit ORPHANED, and applyEntry offers them back before letting
 // the text decide which survive. Props remain the only sidecar restored WHOLESALE, because they have
 // no token to reconcile against; the token-keyed ones are reconciled by the token.
-function recordTextEdit(nodeId, prev, next, propsPrev, propsNext, dropped) {
+function recordTextEdit(nodeId, prev, next, propsPrev, propsNext) {
   const propsMoved = propsPrev !== undefined && propsPrev !== propsNext;
   if (prev === next && !propsMoved) return; // no-op edit (focus + blur, or unchanged)
   const e = { kind: 'text', nodeId, prev, next, focusedId, size: prev.length + next.length + 64 };
   if (propsMoved) { e.props = { prev: propsPrev, next: propsNext }; e.size += propsPrev.length + propsNext.length; }
-  // #1507: serialized, like props above, so nothing that happens later can reach into the entry.
-  // Only records this edit ORPHANED are carried; anything the text still names needs no help.
-  if (dropped) { e.dropped = JSON.stringify(dropped); e.size += e.dropped.length; }
   undoStack.push(e);
   trimStack(undoStack);
   redoStack.length = 0;
@@ -1550,22 +1523,10 @@ function applyEntry(entry, intoStack, dir) {
       // #1369: a consumed `{prop k: v}` leaves no token in the text, so the text alone cannot carry
       // it back. Restored BEFORE rederiveFromText, which reads the point's state to re-derive.
       if (entry.props) { try { node.props = JSON.parse(entry.props[dir]); } catch (_) {} }
-      // #1507: offer the orphaned records back, then let prune keep only the ones the restored TEXT
-      // actually names. That is deliberately ONE path for both directions: undoing brings the token
-      // back so the record survives, redoing takes the token away so it is dropped again. A `dir`
-      // branch here would be two behaviours to keep in step, and the token is already the authority.
-      restoreArtifacts(node, lastRecordsFor(node.text));   // first: the newest wins over the step's own copy
-      if (entry.dropped) { try { restoreArtifacts(node, JSON.parse(entry.dropped)); } catch (_) {} }
-      // THIS prune orphans records too, and the very next Ctrl+Shift+Z needs them (#1571). Merged onto the entry, the
-      // same object just pushed onto the opposite stack, they are offered back and pruned against the text IT restores.
-      const orphaned = pruneArtifacts(node);
-      if (orphaned) {
-        let carried = null;
-        try { carried = entry.dropped ? JSON.parse(entry.dropped) : null; } catch (_) {}
-        const merged = JSON.stringify(mergeDropped(carried, orphaned));
-        entry.size += merged.length - (entry.dropped ? entry.dropped.length : 0);   // keep trimStack honest
-        entry.dropped = merged;
-      }
+      // #1507: offer the removed pills back, then let prune keep only the ones the restored TEXT names. That is one path for
+      // both directions: undoing brings the token back so the pill does, redoing takes it away so it is removed again.
+      restoreArtifacts(node, lastRecordsFor(node.text));
+      pruneArtifacts(node);
       rederiveFromText(node);   // type AND checked (type alone lets an undone to-do vanish with Show-Done off)
     }
     markDirty(); render();
