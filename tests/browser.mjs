@@ -1321,8 +1321,11 @@ test('a double-click selects the word pressed, exactly, whatever the line hides 
   await pg.mouse.click(...keys, { clickCount: 3 }); await settle(pg);
   assert.equal((await pg.evaluate(() => getSelection().toString())).trim(), TEXT);
   await pg.mouse.move(2, 2); [keys] = await show(TEXT);
+  // The key first, always: on a fast machine the zero timer would win the race and hide what the key does.
+  await pg.evaluate(() => { const later = window.__later = window.setTimeout; window.setTimeout = (f, ...a) => f === takeRightWord ? 0 : later(f, ...a); });
   await pg.mouse.dblclick(...keys); await pg.keyboard.type('maps'); await settle(pg);
   assert.equal(await pg.evaluate(() => { commitActiveEdit(); return root.children[0].text; }), TEXT.replace('keys', 'maps'));
+  await pg.evaluate(() => { window.setTimeout = window.__later; });
   // Held, the drag is the browser's own: by whole words, both ways, into the next row, and over when Escape leaves the point.
   const place = (w, row = 0) => pg.evaluate(([w, row]) => { const x = document.createTreeWalker(document.querySelectorAll('.node-content')[row], NodeFilter.SHOW_TEXT); let n;
     while ((n = x.nextNode())) { const i = n.data.lastIndexOf(w); if (i >= 0) { const g = document.createRange(); g.setStart(n, i + 1); g.setEnd(n, i + 2); const b = g.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; } } }, [w, row]);
@@ -9738,6 +9741,33 @@ test('#1553 backlinks and variables panels stay above the visual viewport keyboa
   await pg.close();
   await ctx.close();
 });
+// Chromium ends a field's undo step when any node on the page is removed, so what autosave repaints is part of it.
+test('autosave landing in the middle of a draft leaves it one undo step, in every strip', { skip: skip() }, async () => {
+  const pg = await fresh();
+  for (const [open, id] of [['openCaptureDialog', 'cap-input'], ['openJournalStrip', 'jr-input'], ['openChronicleStrip', 'chr-input']]) {
+    await pg.evaluate(o => { closeCapture(); closeJournalStrip(); closeChronicleStrip(); captureDraft = journalDraft = chronicleDraft = '';
+      root.children = [mkNode('One'), mkNode('Two')]; root.gamelog = { targetId: root.children[1].id }; buildIndex(root, null); render(); flushPendingAutosave(); window[o](); }, open);
+    await waitFn(pg, i => document.activeElement.id === i, id);
+    const box = () => pg.evaluate(i => { const e = document.getElementById(i); return [e.value, root.children.length, undoStack.length]; }, id);
+    const [, points, steps] = await box();
+    const said = () => pg.evaluate(() => document.querySelector('#save-status .ss-text').textContent);
+    const was = await pg.evaluate(() => { markDirty(); return document.querySelector('#save-status .ss-text').textContent; });   // together: the real timer may land first on a slow machine
+    await pg.keyboard.type('half ');
+    await pg.evaluate(() => flushPendingAutosave());   // the write the 800 ms timer makes, at its worst moment
+    assert.notEqual(await said(), was, `${id}: precondition, the label was repainted meanwhile`);
+    await pg.keyboard.type('a thought');
+    await pg.keyboard.press('Control+z');
+    assert.deepEqual(await box(), ['', points, steps], `${id}: one Ctrl+Z takes back the draft, and no point`);
+    await pg.keyboard.press('Control+Shift+z');
+    assert.deepEqual(await box(), ['half a thought', points, steps], `${id}: and redo brings all of it back`);
+  }
+  // A page translator wraps the words in an element of its own; the label must still tell the truth.
+  const label = await pg.evaluate(() => { const at = document.querySelector('#save-status .ss-text'), f = document.createElement('font'); f.textContent = 'Guardado'; at.replaceChildren(f);
+    markDirty(); const saving = at.textContent; flushPendingAutosave(); return [saving, at.textContent]; });
+  assert.ok(!label.includes('Guardado') && label[0] !== label[1], 'the label follows the state: ' + label.join(' / '));
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
 
 // 76. #1519 — all THREE transient strips carried the same blanket `else if (e.key !== 'Tab')
 // e.stopPropagation()`, which swallowed every global chord. Measured on each: after a commit,
@@ -10715,8 +10745,8 @@ test('All commands: Tab from the search box goes back into the open form, with w
     const again = await pg.evaluate(([i, f]) => { ioCard.querySelectorAll('.builder-item')[i].click(); return ioCard.querySelector(f)?.value; }, [i, FIELD]);
     if (again !== was.value) bad.push(`${name}: its row clicked again ${again}`);
     // Another command picked in the search instead: its page, still in the window, and the point as it was.
-    await pg.locator('.builder-search').fill('heading'); await pg.keyboard.press('Tab'); await pg.keyboard.type('Z'); const other = await now();
-    if (!other.inside || other.text !== 'One,Two') bad.push(`${name}: to another ${JSON.stringify(other)}`);
+    await pg.locator('.builder-search').fill('heading'); await pg.keyboard.press('Tab'); const went = await now(); await pg.keyboard.type('Z'); const other = await now();   // before the letter: a key pressed behind the window is sent back to it
+    if (!went.inside || !other.inside || other.text !== 'One,Two') bad.push(`${name}: to another ${JSON.stringify(other)}`);
   }
   // The same row again, then Enter or a double-click: still the form you were filling in.
   for (const again of ['Enter', 'double-click']) {
