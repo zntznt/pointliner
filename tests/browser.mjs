@@ -11288,8 +11288,10 @@ test('opening a point by tap is for reading: no edit, no keyboard, and the ways 
   const reading = t => ({ open: t, edit: false, bar: false });
   const bullet = t => pg.locator('.node-row', { hasText: t }).first().locator('.bullet');
   for (const t of ['Ideas', 'Empty']) {
+    // Every tip said, not the one showing now: the swipe tip of a new page may come up over it.
+    if (t === 'Ideas') await pg.evaluate(() => { window.__tips = []; const say = flashHint; flashHint = (...a) => { __tips.push(a[0]); return say(...a); }; });
     await bullet(t).tap(); await waitFn(pg, () => focusedId != null);
-    if (t === 'Ideas') assert.match(await pg.evaluate(() => document.getElementById('flash-hint').textContent), /Tap Home at the top to go back/, 'the tip, shown once, names what a phone has');
+    if (t === 'Ideas') assert.match(await pg.evaluate(() => __tips.join('\n')), /Tap Home at the top to go back/, 'the tip, shown once, names what a phone has');
     await settle(pg);
     assert.deepEqual(await now(), reading(t), `${t}: open, and not being edited`);
     await pg.locator('.crumb', { hasText: 'Home' }).tap(); await waitFn(pg, () => focusedId == null);
