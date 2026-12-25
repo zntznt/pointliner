@@ -137,8 +137,8 @@ function updateSaveStatus() {
   if (kind === 'hidden') { el.style.display = 'none'; return; }
   el.style.display = '';
   el.dataset.kind = kind;
-  el.querySelector('.ss-ic').textContent = SS_GLYPH[kind] || '';
-  el.querySelector('.ss-text').textContent = text;
+  const put = (at, t) => { const said = el.querySelector(at); if (said.firstChild) said.firstChild.data = t; else said.textContent = t; };   // in place: removing a node anywhere ends the undo step of the field being typed in (Chromium)
+  put('.ss-ic', SS_GLYPH[kind] || ''); put('.ss-text', text);
   const tip = SS_TITLE[kind] || text;
   el.title = tip;
   el.setAttribute('aria-label', text + '. ' + tip);

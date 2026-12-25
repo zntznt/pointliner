@@ -2417,6 +2417,7 @@
       "replace": "&quot;val&quot;:&quot;sum(encumbrance) &lt;= 10&quot;",
       "kills": "EVERY solo-RPG rollup has the properties it totals BELOW it"
     },
+    {"id": "autosave-splits-the-draft-undo", "suite": "browser", "why": "one Ctrl+Z took back only the words typed since autosave repainted its label", "file": "index.html", "find": "if (said.firstChild) said.firstChild.data = t; else said.textContent = t;", "replace": "said.textContent = t;", "kills": "autosave landing in the middle of a draft leaves it one undo step, in every strip"},
     {
       "id": "solo-rpg-progress-token-inert",
       "suite": "unit",
