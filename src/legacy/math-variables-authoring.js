@@ -2334,6 +2334,58 @@ function pruneEst(node) {
   node.est = node.est.filter(e => node.text.includes(`[[est:${e.key}]]`));
 }
 
+// Why a roll-up found no KEY below its point, and what to do. Pure.
+function emptyRollupTip(expr, node, key) {
+  // The DEFAULT (direct-children) scope: the props may simply sit deeper. A bare rollup widens by depth
+  // (sum(cost, subtree)), NOT the query-only , document/, folder; one that names a scope gets no such tip.
+  const bareScoped = new RegExp('\\b(?:sum|avg)\\s*\\(\\s*' + key + '\\s*\\)', 'i').test(expr);
+  const widen = bareScoped ? ` Add ", subtree" to include every level below (like sum(${key}, subtree)).` : '';
+  // #1200: the points below COMPUTE their values but store no property, and a rollup adds up stored
+  // properties. Name that, so a numbers person is not left retyping their own totals.
+  return childrenComputePillsNotProp(node, key)
+    ? `The points below compute their values with pills, but a rollup adds up stored ${key} properties, not pill results. Give each one a ${key}, like {prop ${key}: 1200}, or declare a variable`
+    // #1797: plain numbers at the end of the lines are not a property yet; the door converts them.
+    : bareNumberRows(node && node.children)
+    ? `The points below end in plain numbers, not ${key} properties. Click + Total on this point to store each number as ${key}.`
+    : `No ${key} below this point. Give each point below a ${key}, like {prop ${key}: 1200}, or move the pill onto the parent, or check the property name.${widen}`;
+}
+// A total goes at the end of its list on paper, but a roll-up reads the points BELOW it, so one written
+// beside its rows is always empty. When those rows hold KEY, say so, then only what works from here:
+// a button is named when it will be there. Pure but for the help level; null when this is not the case.
+function totalBesideTip(expr, node, key, parent) {
+  if (!node || !parent || (node.children || []).length || /,\s*self\s*\)/i.test(expr)) return null;
+  const k = String(key).toLowerCase(), loose = new RegExp('(?:^|\\s)' + k + '\\s*:\\s*\\S*\\d', 'i');
+  let typed = 0, odd = 0, stored = 0;
+  const after = parent.children.map(s => {   // the list once every + property has been clicked
+    if (s.id === node.id) return s;
+    const props = [...(s.props || [])], had = childPropNumber(s, key) !== null;
+    let text = String(s.text || ''), f, mine = false;
+    while ((f = fieldNudgeKey(text))) { props.push({ key: f.key, val: f.val }); mine ||= f.key.toLowerCase() === k; text = text.replace(/\s*[a-z][\w-]*\s*:\s*-?\d+(?:\.\d+)?\s*$/i, ''); }
+    if (had) stored++;
+    else if (mine) typed++;
+    else if (loose.test(text.replace(/\[\[[^\]]*\]\]/g, ''))) odd++;   // `cost: $80`: it can be a property, but no button offers it
+    return { ...s, props };
+  });
+  if (!typed && !odd && !stored) return null;
+  const steps = [], bare = textForDisplay(parent).replace(/\[\[[^\]]*\]\]/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+  const name = stripInlineMd(bare).replace(/\s+/g, ' ').replace(/[\s:.,]+$/, '').trim();
+  const on = name && name.length <= 32 ? name : 'the point above them';
+  // Rows show their buttons in an outline: not in a search, on a corkboard, or above the open point.
+  const doors = isGuided() && !searchQuery && !(parent.cards && parent.id === focusedId)
+    && (focusedId == null || [parent, ...ancestorsOf(parent)].some(a => a.id === focusedId));
+  if (odd || (typed && !doors)) steps.push(`make each one a property, like {prop ${key}: 80}`);
+  else if (typed) steps.push('click each + property');
+  const sums = e => plainRollup(foldAggCase(e))?.key.toLowerCase() === k;
+  const door = doors && !odd && sums(expr) && totalDoorLabel(parent, key, typed ? after : parent.children);
+  const names = expr.replace(/"[^"]*"|[A-Za-z_]\w*\s*\(/g, ' ').match(/(?<![\w.])[A-Za-z_]\w*/g) || [];
+  const own = names.some(n => !['self', 'children', 'subtree', 'document', 'folder', 'pi', 'e', 'tau', k].includes(n.toLowerCase()));
+  if (parent === root) steps.push('indent them under a point and total them there');
+  else if (sums(expr) && (parent.math || []).some(m => sums(m.expr))) steps.push(steps.length ? `${on} totals them` : `${on} already totals them`);
+  else steps.push(door ? `click ${door} on ${on}` : `put this formula on ${on}` + (own ? ', with the values it uses' : ''));
+  const how = steps.join(', then ');
+  return `This pill reads the points below it, and the ${key} numbers are beside it. ${how[0].toUpperCase() + how.slice(1)}.`;
+}
+
 // Render a math pill. `opts.preview` renders it for a DIALOG PREVIEW rather than for the document
 // (#1181): a preview is `innerHTML` set from a string and nothing is ever wired to it, so the pencil
 // and the click invitation are dropped rather than announce an action they cannot perform.
@@ -2423,35 +2475,21 @@ function renderMathPill(key, m, opts = {}) {
   const queryTip = [...m.expr.matchAll(/"([^"]*)"/g)]
     .flatMap(q => searchTermProblems(parseSearchQuery(q[1]), { states: [...knownStates()] }))
     .map(p => ' ' + p.message).join('');
-  // #557: a sum/avg that matched no property renders 0, indistinguishable from a real computed 0
-  // (a pill placed as a sibling instead of a parent, or a typo'd prop). Surface it as a muted
-  // "nothing matched" state with the prop name, instead of a confident wrong number. Display-only:
+  // #557: a sum/avg that matched no property renders 0, indistinguishable from a real computed 0.
+  // Surface it as a muted "nothing matched" state with the prop name. Display-only:
   // the computed value is unchanged; count() (honest 0) and min/max (±∞) are excluded by the core.
   const emptyProp = firstEmptyRollup(m.expr, cookieNode, { extrema: true })   // #1171: display cue covers min/max too
     || emptyExtremalProp(m.expr, fresh);   // #1449: …and the QUOTED-search form of min/max, which its regex cannot see
   if (emptyProp) {
-    // If the rollup uses the DEFAULT (direct-children) scope, the props may simply sit deeper; a bare
-    // rollup widens by depth (sum(cost, subtree)), NOT the query-only , document/, folder. Only suggest
-    // it for the no-scope-word form, so a sum(cost, subtree) that is genuinely empty gets no redundant tip.
-    const bareScoped = new RegExp('\\b(?:sum|avg)\\s*\\(\\s*' + emptyProp + '\\s*\\)', 'i').test(m.expr);
-    const widen = bareScoped ? ` Add ", subtree" to include every level below (like sum(${emptyProp}, subtree)).` : '';
-    // #1200: distinguish the two empty causes. If the children COMPUTE their values with pills but
-    // never stored a matching property, the honest cause is that a rollup adds up stored properties,
-    // not pill results (a dead end right after the engine did the per-row work). Name that, instead of
-    // the generic "check the property name," so a numbers person is not left retyping their own totals.
-    const tip = childrenComputePillsNotProp(cookieNode, emptyProp)
-      ? `The points below compute their values with pills, but a rollup adds up stored ${emptyProp} properties, not pill results. Give each one a ${emptyProp}, like {prop ${emptyProp}: 1200}, or declare a variable`
-      // #1797: plain numbers at the end of the lines are not a property yet; the door converts them.
-      : bareNumberRows(cookieNode && cookieNode.children)
-      ? `The points below end in plain numbers, not ${emptyProp} properties. Click + Total on this point to store each number as ${emptyProp}.`
-      : `No ${emptyProp} below this point. Give each point below a ${emptyProp}, like {prop ${emptyProp}: 1200}, or move the pill onto the parent, or check the property name.${widen}`;
+    const beside = totalBesideTip(m.expr, cookieNode, emptyProp, cookieNode && parentOf(cookieNode.id));
+    const tip = beside || emptyRollupTip(m.expr, cookieNode, emptyProp);
     return `<span class="math-roll math-empty" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}" data-recipe="${escQ(tip)}"`
       + ` aria-label="Math ${escQ(m.expr)}: nothing matched. ${escQ(tip)}">`
       + `<span class="math-ico"><i class="fa-solid fa-calculator"></i></span>`
       + `<span class="math-expr">${escHtml(m.expr)}</span>`
       + `<span class="math-eq">=</span>`
       + `<span class="math-result">${escHtml(display)}</span>`
-      + `<span class="math-empty-mark" aria-hidden="true">nothing matched</span>`
+      + `<span class="math-empty-mark" aria-hidden="true">${beside ? `no ${escHtml(emptyProp)} below` : 'nothing matched'}</span>`
       + explain
       + pencil
       + `</span>`;
@@ -3231,7 +3269,7 @@ function rollupKeyChoices(children, current) {
   return keys;
 }
 
-function openMathDialog({ title, submitLabel, expr = '', existing = null, node = null, bare = false, fmt = null, onResult }) {
+function openMathDialog({ title, submitLabel, expr = '', existing = null, node = null, bare = false, fmt = null, lede = '', onResult }) {
   const saveScope = () => node ? resolveNodeScope(node, ancestorsOf(node), collectVars()) : collectVars();   // #1657
   // #946: assemble a fmt from the dialog's three format fields (or null) — thousands separators are
   // the default, so an ordinary pill needs none of these.
@@ -3244,7 +3282,7 @@ function openMathDialog({ title, submitLabel, expr = '', existing = null, node =
   const plain = isGuided() && node && plainRollup(expr);
   openInsertDialog({
     icon: { fa:'fa-solid fa-calculator', fb:'🖩' },
-    title,
+    title, lede,
     guideId: 'math',   // #466
     submitLabel: submitLabel || 'Insert',
     fields: [
@@ -3397,8 +3435,11 @@ function rerollMath(node, key, _opts = {}) {
 function editMath(node, key) {
   const m = node?.math?.find(x => x.key === key);
   if (!m) return;
+  const empty = firstEmptyRollup(m.expr, node, { extrema: true });
   openMathDialog({
     title: 'Edit expression',
+    // The pill's own reason, for whoever clicked it to find out: hover is not there on touch.
+    lede: empty ? totalBesideTip(m.expr, node, empty, parentOf(node.id)) || emptyRollupTip(m.expr, node, empty) : '',
     submitLabel: 'Save',
     expr: m.expr, existing: key, node, bare: !!m.bare, fmt: m.fmt || null,
     onResult: roll => {
