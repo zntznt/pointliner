@@ -1386,7 +1386,7 @@
       "suite": "unit",
       "why": "exitEdit is the only place that both prunes and records; not handing the drop across is the original hole",
       "file": "index.html",
-      "find": "  if (named) { e.dropped = JSON.stringify(named); e.size += e.dropped.length; }",
+      "find": "  if (dropped) { e.dropped = JSON.stringify(dropped); e.size += e.dropped.length; }",
       "replace": "  ;",
       "kills": "the undo entry carries the orphans"
     },
@@ -1661,7 +1661,9 @@
       "kills": "#1514 the document tab strip is one roving group"
     },
     {"id": "leaving-a-copy-ends-redo", "suite": "browser", "why": "closing an untouched point that spelled a pill out counted as an edit and cleared the redo steps", "file": "index.html", "find": "  if (!asOpened) recordTextEdit(", "replace": "  recordTextEdit(", "kills": "leaving a point you did not change is no undo step, stamps nothing, and keeps redo"},
-    {"id": "redo-brings-back-an-empty-pill", "suite": "browser", "why": "redo restored a pill whose roll another step had dropped, and the loss was saved to the file", "file": "index.html", "find": "mergeDropped(dropped, namedArtifacts(node, prev + next));", "replace": "dropped;", "kills": "leaving a point you did not change is no undo step, stamps nothing, and keeps redo"},
+    {"id": "undoing-a-split-loses-a-pill", "suite": "browser", "why": "undo after splitting a point left its first pill with no data, and it was saved so", "file": "index.html", "find": "    for (const r of gone) removedPills.set(r.key, { k, r });", "replace": "", "kills": "undoing a split keeps every pill, and a pill edited since is never put back as it was"},
+    {"id": "undo-puts-an-old-pill-over-a-new-one", "suite": "browser", "why": "a step must not bring back its own older copy over a pill edited since", "file": "index.html", "find": "removedPills.set(r.key, { k, r });", "replace": "if (!removedPills.has(r.key)) removedPills.set(r.key, { k, r: { ...r } });", "kills": "undoing a split keeps every pill, and a pill edited since is never put back as it was"},
+    {"id": "redo-brings-back-an-empty-pill", "suite": "browser", "why": "redo restored a pill whose roll another step had dropped, and the loss was saved to the file", "file": "index.html", "find": "      restoreArtifacts(node, lastRecordsFor(node.text));", "replace": "", "kills": "leaving a point you did not change is no undo step, stamps nothing, and keeps redo"},
     {"id": "leaving-a-copy-stamps-it", "suite": "browser", "why": "a copy nobody typed in said it was edited", "file": "index.html", "find": "  if (sv.stamp && !asOpened) stampEdit(node);", "replace": "  if (sv.stamp) stampEdit(node);", "kills": "leaving a point you did not change is no undo step, stamps nothing, and keeps redo"},
     {"id": "attached-property-never-undone", "suite": "browser", "why": "a property attached as a point closes must be an undo step", "file": "index.html", "find": " && JSON.stringify(node.props || []) === propsJsonBefore;", "replace": ";", "kills": "leaving a point you did not change is no undo step, stamps nothing, and keeps redo"},
     {
@@ -2961,7 +2963,7 @@
       "suite": "unit",
       "why": "replacing rather than merging loses the records the ORIGINAL edit orphaned, which is a different set from the ones the undo orphans; a point can lose one pill to the edit and another to the undo",
       "file": "index.html",
-      "find": "const merged = JSON.stringify(mergeDropped(orphaned, carried));",
+      "find": "const merged = JSON.stringify(mergeDropped(carried, orphaned));",
       "replace": "const merged = JSON.stringify(orphaned);",
       "kills": "undo/redo keeps what ITS OWN prune orphaned"
     },
@@ -4596,7 +4598,7 @@
     {"id": "doc-swap-open-input-no-restore-point", "suite": "unit", "why": "the <input type=file> Open branch swapping through bare adoptDoc, which left a browser-only document unreachable", "file": "index.html", "find": "try { await adoptDocWithRestorePoint(fromOpml(await file.text()), { fileName: file.name }); }", "replace": "try { adoptDoc(fromOpml(await file.text()), { fileName: file.name }); }", "kills": "File > Open leaves the outgoing document a restore point on both branches"},
     {"id": "doc-swap-open-picker-no-restore-point", "suite": "unit", "why": "the File System Access Open branch swapping through bare adoptDoc", "file": "index.html", "find": "await adoptDocWithRestorePoint(fromOpml(text), { fileName: file.name, fileHandle: newHandle });", "replace": "adoptDoc(fromOpml(text), { fileName: file.name, fileHandle: newHandle });", "kills": "File > Open leaves the outgoing document a restore point on both branches"},
     {"id": "doc-swap-snapshot-captured-from-slot", "suite": "unit", "why": "a snapshot New/Open stashing AUTOSAVE_KEY, which holds the user's own document, in place of the snapshot", "file": "index.html", "find": "  if (loadedFromEmbed) outgoing = capturePayloadOf(root);\n  else { try { outgoing = localStorage.getItem(AUTOSAVE_KEY); } catch (_) {} }", "replace": "  try { outgoing = localStorage.getItem(AUTOSAVE_KEY); } catch (_) {}", "kills": "File \u2192 New leaves the outgoing document a restore point"},
-    {"id": "doc-swap-restore-keeps-undo", "suite": "unit", "why": "Restore earlier version leaving the replaced tree's undo history live", "file": "index.html", "find": "    undoStack.length = 0; redoStack.length = 0;\n    selectedIds.clear(); selAnchorId = null; selFocusId = null;\n    markDirty();", "replace": "    selectedIds.clear(); selAnchorId = null; selFocusId = null;\n    markDirty();", "kills": "Restore earlier version drops the history and selection of the replaced tree"},
+    {"id": "doc-swap-restore-keeps-undo", "suite": "unit", "why": "Restore earlier version leaving the replaced tree's undo history live", "file": "index.html", "find": "    undoStack.length = 0; redoStack.length = 0; removedPills.clear();\n    selectedIds.clear(); selAnchorId = null; selFocusId = null;\n    markDirty();", "replace": "    selectedIds.clear(); selAnchorId = null; selFocusId = null;\n    markDirty();", "kills": "Restore earlier version drops the history and selection of the replaced tree"},
     {"id": "doc-swap-snapshot-writes-slot", "suite": "unit", "why": "a shared snapshot writing AUTOSAVE_KEY and the OPFS copy that the user's own launch boots from", "file": "index.html", "find": "  if (!loadedFromEmbed) {\n    if (hasOPFS) writeOpfsAutosave(payload);", "replace": "  if (true) {\n    if (hasOPFS) writeOpfsAutosave(payload);", "kills": "a shared snapshot does not write the browser autosave slot"},
     {"id": "flush-markclean-across-edit", "suite": "unit", "why": "a folder write that resolves after a keystroke marked the doc clean, so the debounce skipped the file", "file": "index.html", "find": "    if (outcome === 'clean') markClean();", "replace": "    markClean();", "kills": "the serialize-await-markClean sites gate markClean on writeOutcome"},
     {"id": "markdirty-no-edit-gen", "suite": "unit", "why": "without the generation bump no write can tell an edit landed during its await", "file": "index.html", "find": "  dirty = true; _editGen++;", "replace": "  dirty = true;", "kills": "the serialize-await-markClean sites gate markClean on writeOutcome"},

@@ -36375,8 +36375,17 @@ function pruneArtifacts(node) {
     const kept = new Set((node[k] || []).map(r => r.key));
     const gone = before[k].filter(r => !kept.has(r.key));
     if (gone.length) (dropped ||= {})[k] = gone;
+    for (const r of gone) removedPills.set(r.key, { k, r });
   }
   return dropped;
+}
+// Every pill removed since the undo history began, as it last was. A step names pills only by key, and not every change
+// to one is a step (a pencil edit, say), so its own copy can be missing or old.
+const removedPills = new Map();
+function lastRecordsFor(text) {
+  const out = {};
+  for (const [, key] of text.matchAll(/\[\[[a-z]+:([a-z0-9]+)\]\]/gi)) { const p = removedPills.get(key); if (p) (out[p.k] ||= []).push(p.r); }
+  return out;
 }
 // Put records back, skipping any key the point already carries. The caller prunes straight after, so
 // only the ones the restored TEXT actually names survive -- which makes undo and redo the same code.
@@ -36386,19 +36395,10 @@ function restoreArtifacts(node, dropped) {
     node[k] = [...(node[k] || []), ...dropped[k].filter(r => !have.has(r.key))];
   }
 }
-// The point's records whose token `text` names, in the shape pruneArtifacts returns, or null. Pure.
-function namedArtifacts(node, text) {
-  let named = null;
-  for (const k of PRUNABLE_SIDECARS) {
-    const list = (node?.[k] || []).filter(r => text.includes(':' + r.key + ']]'));
-    if (list.length) (named ||= {})[k] = list;
-  }
-  return named;
-}
 // Union two `dropped` maps by record key, per sidecar kind (#1571). The prune that runs INSIDE
 // applyEntry orphans records of its own, and what it reports has to JOIN whatever the original edit
 // already carried rather than replace it -- one point can lose one pill to the edit and a different
-// one to the undo. Left wins on a duplicate key.
+// one to the undo. Left wins on a duplicate key, since it is the older and more complete record.
 // Pure, DOM-free, and returns a fresh object rather than mutating either side.
 function mergeDropped(a, b) {
   if (!a) return b || null;
@@ -37651,10 +37651,8 @@ function recordTextEdit(nodeId, prev, next, propsPrev, propsNext, dropped) {
   const e = { kind: 'text', nodeId, prev, next, focusedId, size: prev.length + next.length + 64 };
   if (propsMoved) { e.props = { prev: propsPrev, next: propsNext }; e.size += propsPrev.length + propsNext.length; }
   // #1507: serialized, like props above, so nothing that happens later can reach into the entry.
-  // Every record either text NAMES is carried, not only the orphaned: a point closed unchanged makes its pill with no
-  // entry, so another step can drop a record this one needs. Not a table's: it never closes so, and can hold hundreds.
-  const node = nodeById(nodeId), named = node?.type === 'base' ? dropped : mergeDropped(dropped, namedArtifacts(node, prev + next));
-  if (named) { e.dropped = JSON.stringify(named); e.size += e.dropped.length; }
+  // Only records this edit ORPHANED are carried; anything the text still names needs no help.
+  if (dropped) { e.dropped = JSON.stringify(dropped); e.size += e.dropped.length; }
   undoStack.push(e);
   trimStack(undoStack);
   redoStack.length = 0;
@@ -37744,6 +37742,7 @@ function applyEntry(entry, intoStack, dir) {
       // actually names. That is deliberately ONE path for both directions: undoing brings the token
       // back so the record survives, redoing takes the token away so it is dropped again. A `dir`
       // branch here would be two behaviours to keep in step, and the token is already the authority.
+      restoreArtifacts(node, lastRecordsFor(node.text));   // first: the newest wins over the step's own copy
       if (entry.dropped) { try { restoreArtifacts(node, JSON.parse(entry.dropped)); } catch (_) {} }
       // THIS prune orphans records too, and the very next Ctrl+Shift+Z needs them (#1571). Merged onto the entry, the
       // same object just pushed onto the opposite stack, they are offered back and pruned against the text IT restores.
@@ -37751,7 +37750,7 @@ function applyEntry(entry, intoStack, dir) {
       if (orphaned) {
         let carried = null;
         try { carried = entry.dropped ? JSON.parse(entry.dropped) : null; } catch (_) {}
-        const merged = JSON.stringify(mergeDropped(orphaned, carried));   // what the point had just now over the copy from back then
+        const merged = JSON.stringify(mergeDropped(carried, orphaned));
         entry.size += merged.length - (entry.dropped ? entry.dropped.length : 0);   // keep trimStack honest
         entry.dropped = merged;
       }
@@ -37965,7 +37964,7 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   clearTimeout(searchDebounce);
   clearTimeout(_agendaTimer); _agendaTimer = null;   // a pending agenda rebuild belongs to the outgoing doc
   searchQuery = ''; searchQueryLC = ''; searchTerms = [];
-  undoStack.length = 0; redoStack.length = 0;
+  undoStack.length = 0; redoStack.length = 0; removedPills.clear();
   // #1581: the check chips' last verdicts belong to the OUTGOING document. Ids repeat across copies
   // of a file, so without this the first paint of a reopened copy would announce "Check failing" against
   // a verdict the user never saw change. (Not a DOC_CACHES reset: see _checkVerdicts.)
@@ -50436,7 +50435,7 @@ async function restoreEarlierVersion() {
     if (!applyAutosaveData(data)) { flashError('Could not read the earlier version'); return false; }
     // The restore swaps `root` as adoptDoc does, so the history and selection recorded against the
     // replaced tree go too: a stale text entry would write its old text into the restored point (#1522).
-    undoStack.length = 0; redoStack.length = 0;
+    undoStack.length = 0; redoStack.length = 0; removedPills.clear();
     selectedIds.clear(); selAnchorId = null; selFocusId = null;
     markDirty();                 // the restored state differs from disk; let it re-autosave (and re-snapshot)
     render();

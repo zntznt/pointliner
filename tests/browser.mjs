@@ -381,6 +381,28 @@ test('leaving a point you did not change is no undo step, stamps nothing, and ke
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });
+test('undoing a split keeps every pill, and a pill edited since is never put back as it was', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const start = t => pg.evaluate(t => { commitActiveEdit(); document.activeElement?.blur(); const n = mkNode(t); promoteInlineShorthand(n); root.children = [n, mkNode('Last')]; buildIndex(root, null); undoStack.length = redoStack.length = 0; removedPills.clear(); markDirty(); render(); focusNodeAtOffset(n.id, 99); }, t);
+  const keys = async (...ks) => { for (const k of ks) { await pg.keyboard.press(k); await settle(pg); } };
+  // Every pill in the text, by what it holds, here and after a save and a reload.
+  const pills = () => pg.evaluate(() => { const all = r => { const o = []; (function w(n) { for (const c of n.children) { for (const [, k, key] of foldedTextForSave(c).matchAll(/\[\[(dice|grammar|math):(\w+)\]\]/g)) { const p = c[k].find(x => x.key === key); o.push(p ? p.expr || p.def : 'LOST'); } w(c); } })(r); return o; };
+    const back = fromOpml(toOpml(root)); return [all(root), all(back.root || back)]; });
+  await start('See {x|y} now'); await settle(pg); const first = (await pills())[0][0];
+  await pg.keyboard.type(' {a|b}'); await keys('Home', 'ArrowRight', 'ArrowRight', 'Enter', 'Control+z');
+  for (let i = 0; i < 3; i++) { const [here, saved] = await pills(); assert.ok(here.includes(first) && !here.includes('LOST') && !saved.includes('LOST'), `undo ${i + 1}: ${JSON.stringify([here, saved])}`); await keys('Escape', 'Control+z'); }
+  // A pencil edit is no step of its own. Undone past and redone, the pill is as it was edited, not as it was typed.
+  await start('Plain'); await settle(pg); await pg.keyboard.type(' {2d6}'); await keys('Control+z', 'Control+y', 'Escape');
+  await pg.evaluate(() => focusNodeAtOffset(root.children[0].id, 99)); await pg.keyboard.type(' y'); await keys('Escape');
+  await pg.evaluate(() => { const n = root.children[0]; Object.assign(n.dice[0], { expr: '3d8+100', total: 112, parts: [] }); markDirty(); repaintAfterRoll(n); });   // what the dice editor does on Save
+  const steps = await pg.evaluate(() => undoStack.length); assert.ok(steps >= 2, 'precondition: ' + steps + ' steps');
+  for (let round = 0; round < 2; round++) {
+    await keys(...Array(steps).fill('Control+z')); assert.deepEqual(await pills(), [[], []]);
+    await keys(...Array(steps).fill('Control+y'), 'Escape'); assert.deepEqual(await pills(), [['3d8+100'], ['3d8+100']], 'round ' + (round + 1));
+  }
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
 test('lazy render context: Enter keeps focus and typing survives structural undo and redo', { skip: skip() }, async () => {
   const pg = await fresh();
   await pg.evaluate(() => {

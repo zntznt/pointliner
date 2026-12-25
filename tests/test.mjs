@@ -41567,7 +41567,7 @@ test('#1571 undo/redo keeps what ITS OWN prune orphaned, on the entry', () => {
     'applyEntry KEEPS what its prune dropped rather than discarding the return value');
   assert.match(win, /entry\.dropped = merged;/,
     'and writes it back onto the entry, which is the same object just pushed onto the opposite stack');
-  assert.match(win, /mergeDropped\(orphaned, carried\)/,
+  assert.match(win, /mergeDropped\(carried, orphaned\)/,
     'joining what the original edit carried rather than clobbering it');
   // Still ONE path for both directions (#1507's rule), now including the capture.
   assert.doesNotMatch(win, /dir === /,
@@ -41837,7 +41837,7 @@ test('#1571 a pasted point gets the same {…} promotion the other insert doors 
 
 test('#1507 the undo entry carries the orphans, and the text decides which come back', () => {
   const rec = fnBody(_src, 'recordTextEdit');
-  assert.match(rec, /mergeDropped\(dropped, namedArtifacts\(node, prev \+ next\)\);\n  if \(named\) \{ e\.dropped = JSON\.stringify\(named\); e\.size \+= e\.dropped\.length; \}/,
+  assert.match(rec, /if \(dropped\) \{ e\.dropped = JSON\.stringify\(dropped\); e\.size \+= e\.dropped\.length; \}/,
     'serialized like props, so nothing later can reach into the entry, and the stack budget counts it');
 
   // ONE path for undo and redo. A `dir` branch would be two behaviours to keep in step, and the
@@ -44343,11 +44343,13 @@ test('#1639 indexTree rebuilds the index from scratch, dropping ids no longer in
   assert.deepEqual([...pmap.entries()], [['r1639', null], ['k1639', tree]]);
 });
 
-test('an undo step carries the records its texts name, and no others', () => {
-  const node = { dice: [{ key: 'aa1', total: 7 }, { key: 'bb2' }], grammar: [{ key: 'aa1x' }], math: [] };
-  assert.deepEqual(JSON.parse(JSON.stringify(c.namedArtifacts(node, 'Rope [[dice:aa1]] y'))), { dice: [{ key: 'aa1', total: 7 }] }, 'by whole key: aa1 is not aa1x');
-  assert.equal(c.namedArtifacts(node, 'Rope {2d6}'), null);
-  assert.equal(c.namedArtifacts(null, '[[dice:aa1]]'), null);
+test('a removed pill is kept as it last was, and offered back only where its token is', () => {
+  const plain = x => JSON.parse(JSON.stringify(x));
+  const node = { text: 'Rope [[dice:aa1]]', dice: [{ key: 'aa1', total: 7 }, { key: 'zz9', total: 1 }] };
+  c.pruneArtifacts(node); assert.deepEqual(plain(node.dice), [{ key: 'aa1', total: 7 }]);
+  node.dice[0].total = 9; node.text = 'Rope'; c.pruneArtifacts(node);
+  assert.deepEqual(plain(c.lastRecordsFor('Rope [[dice:aa1]] y')), { dice: [{ key: 'aa1', total: 9 }] }, 'the newest, and by whole key');
+  assert.deepEqual(plain(c.lastRecordsFor('Rope {2d6} [[dice:aa]] [[#aa1]]')), {});
 });
 test('undo lands on the point that changed, and on the remembered one only when it is part of the change', () => {
   const { packTree, undoLanding } = c;

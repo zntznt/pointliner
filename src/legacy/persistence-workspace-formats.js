@@ -137,7 +137,7 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   clearTimeout(searchDebounce);
   clearTimeout(_agendaTimer); _agendaTimer = null;   // a pending agenda rebuild belongs to the outgoing doc
   searchQuery = ''; searchQueryLC = ''; searchTerms = [];
-  undoStack.length = 0; redoStack.length = 0;
+  undoStack.length = 0; redoStack.length = 0; removedPills.clear();
   // #1581: the check chips' last verdicts belong to the OUTGOING document. Ids repeat across copies
   // of a file, so without this the first paint of a reopened copy would announce "Check failing" against
   // a verdict the user never saw change. (Not a DOC_CACHES reset: see _checkVerdicts.)
