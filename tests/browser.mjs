@@ -10678,8 +10678,8 @@ test('All commands: Tab from the search box goes back into the open form, with w
     const again = await pg.evaluate(([i, f]) => { ioCard.querySelectorAll('.builder-item')[i].click(); return ioCard.querySelector(f)?.value; }, [i, FIELD]);
     if (again !== was.value) bad.push(`${name}: its row clicked again ${again}`);
     // Another command picked in the search instead: its page, still in the window, and the point as it was.
-    await pg.locator('.builder-search').fill('heading'); await pg.keyboard.press('Tab'); await pg.keyboard.type('Z'); const other = await now();
-    if (!other.inside || other.text !== 'One,Two') bad.push(`${name}: to another ${JSON.stringify(other)}`);
+    await pg.locator('.builder-search').fill('heading'); await pg.keyboard.press('Tab'); const went = await now(); await pg.keyboard.type('Z'); const other = await now();   // before the letter: a key pressed behind the window is sent back to it
+    if (!went.inside || !other.inside || other.text !== 'One,Two') bad.push(`${name}: to another ${JSON.stringify(other)}`);
   }
   // The same row again, then Enter or a double-click: still the form you were filling in.
   for (const again of ['Enter', 'double-click']) {
