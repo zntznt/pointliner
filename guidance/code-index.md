@@ -2221,7 +2221,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## undo / redo
 
-- `UNDO_MAX_ENTRIES` — Snapshots are stored as JSON strings, not live object graphs: a parsed
+- `UNDO_MAX_ENTRIES` — Snapshots are JSON strings, not live object graphs, which cost several times as much heap. The stack is
 - `UNDO_MAX_BYTES`
 - `packTree` — #1796: one whole-tree string per structural op let a single snapshot of a 50k-point doc fill the
 - `unpackTree`
@@ -2234,7 +2234,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `flushActiveTextEdit` — Commit an in-progress text edit before a structural op snapshots the tree,
 - `_undoHeld`
 - `pushUndo` — structural ops: flush any in-progress text edit, then snapshot the whole tree
-- `abandonActiveEdit` — apply one history entry; `dir` is 'prev' for undo, 'next' for redo
+- `undoLanding` — apply one history entry; `dir` is 'prev' for undo, 'next' for redo
+- `abandonActiveEdit` — Leave the open point without closing it: render() fires its blur, and exitEdit would write over what undo restores, or
 - `applyEntry`
 - `undo`
 - `redo`

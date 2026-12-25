@@ -278,7 +278,7 @@ test('lazy render context: calculations, mirrors and task states follow changes 
   await pg.close();
 });
 
-test('undoing or redoing any change leaves you on the point you made it on, in its text if you were typing', { skip: skip() }, async () => {
+test('undoing or redoing any change lands on the point that changed, in its text only if it was open for the change', { skip: skip() }, async () => {
   const pg = await fresh();
   const start = () => pg.evaluate(() => { closeIo(); clearSelection(); document.activeElement?.blur(); if (focusedId) zoomTo(null); selFocusId = selAnchorId = null; const kid = mkNode('Kid'), two = mkNode('Two');
     two.children = [kid]; root.children = [mkNode('One'), two, mkNode('Three'), mkNode('Four')]; buildIndex(root, null); undoStack.length = redoStack.length = 0; markDirty(); render(); });
@@ -288,13 +288,21 @@ test('undoing or redoing any change leaves you on the point you made it on, in i
     await pg.evaluate(typing => { const n = root.children[2]; if (typing) focusNodeAtOffset(n.id, 5); else moveRowCursor(n.id); }, typing);
     await pg.keyboard.press(key); await settle(pg);
     const changed = await pg.evaluate(() => snapshot().pieces.length + '|' + root.children.map(n => n.text + n.children.length).join());
-    const open = await pg.evaluate(() => activeContentId != null);   // Duplicate opens the copy, from the row too
     await pg.keyboard.press('Control+z'); await settle(pg);
-    assert.deepEqual(await at(), [open ? 'Three' : null, open ? null : 'Three', 'One,Two,Three,Four'], `${key}, ${typing ? 'typing' : 'on the row'}: undo`);
+    const text = typing && key !== 'Control+Shift+Backspace';   // Delete closes the point first, so it comes back as a row
+    assert.deepEqual(await at(), [text ? 'Three' : null, text ? null : 'Three', 'One,Two,Three,Four'], `${key}, ${typing ? 'typing' : 'on the row'}: undo`);
     await pg.keyboard.press('Control+y'); await settle(pg);
     assert.equal(await pg.evaluate(() => snapshot().pieces.length + '|' + root.children.map(n => n.text + n.children.length).join()), changed, `${key}: redo`);
-    const [text, row] = await at(); assert.ok(open ? text != null : row != null, `${key}: redo leaves a place too`);
+    const [into, row] = await at(); assert.ok(into != null || row != null, `${key}: redo leaves a place too`);
   }
+  // The mouse does the work far from the row cursor: undo shows what changed, stays there, and opens nothing to type into.
+  await pg.evaluate(() => { closeIo(); clearSelection(); document.activeElement?.blur(); root.children = Array.from({ length: 120 }, (_, i) => mkNode('Row ' + i)); buildIndex(root, null); undoStack.length = redoStack.length = 0; markDirty(); render(); }); await settle(pg);
+  await pg.locator('.node-content').first().click(); await pg.keyboard.press('Escape'); await pg.evaluate(() => scrollTo(0, 2200)); await settle(pg);
+  const far = await pg.evaluate(() => { const row = [...document.querySelectorAll('.node[data-id]')].find(e => e.getBoundingClientRect().top > 300); showBulletPopup(row.dataset.id, row.querySelector('.bullet')); return nodeById(row.dataset.id).text; });
+  await pg.locator('#bpop .cmd-item', { hasText: 'Delete' }).first().click(); await settle(pg); const y = await pg.evaluate(() => scrollY);
+  await pg.keyboard.press('Control+z'); await settle(pg); await pg.keyboard.type('OOPS'); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => [activeContentId, nodeById(document.querySelector('.node-cursor').dataset.id).text, root.children.some(n => /OOPS/.test(n.text)), root.children.length]), [null, far, false, 120]);
+  assert.ok(Math.abs(await pg.evaluate(() => scrollY) - y) < 60, 'the page stays where it was');
   // What keeps its own place keeps it: a selection, and a strip's field.
   await start(); await pg.evaluate(() => { selAnchorId = root.children[2].id; selFocusId = root.children[3].id; selectedIds.add(selAnchorId); selectedIds.add(selFocusId); updateSelVisuals(); });
   await pg.keyboard.press('Tab'); await pg.keyboard.press('Control+z'); await settle(pg); assert.equal(await pg.evaluate(() => selectedIds.size), 2);

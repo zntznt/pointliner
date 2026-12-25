@@ -44343,6 +44343,22 @@ test('#1639 indexTree rebuilds the index from scratch, dropping ids no longer in
   assert.deepEqual([...pmap.entries()], [['r1639', null], ['k1639', tree]]);
 });
 
+test('undo lands on the point that changed, and on the remembered one only when it is part of the change', () => {
+  const { packTree, undoLanding } = c;
+  // 'A(B C) D' reads as A with children B and C, then D; 'A=x' gives A the text x.
+  const tree = s => { const top = { id: 'root', children: [] }, stack = [top]; (s.match(/[A-Z](?:=\w+)?|[()]/g) || []).forEach(w => {
+    if (w === '(') stack.push(stack.at(-1).children.at(-1)); else if (w === ')') stack.pop(); else stack.at(-1).children.push({ id: w[0], text: w.slice(2), children: [] }); }); return top; };
+  const land = (now, then, at = null) => { const up = new Map(); (function walk(n) { n.children.forEach(k => { up.set(k.id, n.id); walk(k); }); })(tree(then));
+    return undoLanding(packTree(tree(now)).pieces, packTree(tree(then)).pieces, at, id => up.get(id)); };
+  for (const [what, now, then, at, want] of [
+    ['a deleted point comes back', 'A B D', 'A B C D', 'C', 'C'], ['deleted by mouse, the cursor far away', 'A B D', 'A B C D', 'A', 'C'], ['a deleted parent comes back', 'A D', 'A B(C) D', null, 'B'],
+    ['the last one comes back', 'A', 'A B', null, 'B'], ['several come back', 'A', 'A B C D', 'C', 'C'], ['several, the cursor elsewhere', 'A E', 'A B C E', 'E', 'B'],
+    ['a new point goes', 'A B X C', 'A B C', 'B', 'B'], ['a copy of a parent goes', 'A(B) X(Y) C', 'A(B) C', 'A', 'A'], ['a point made above goes', 'A X B', 'A B', 'B', 'B'], ['a paste goes, the cursor far away', 'A B X Y C D', 'A B C D', 'D', 'B'], ['the first point goes', 'X A', 'A', null, 'A'], ['the only one goes', 'X', '', null, null],
+    ['a text changes back', 'A B=new C', 'A B=old C', 'A', 'B'], ['a split joins', 'A=ha B=lf C', 'A=half C', 'A', 'A'],
+    ['moved up goes back', 'A C B D', 'A B C D', 'C', 'C'], ['dragged to the top goes back', 'D A B C', 'A B C D', 'B', 'B'], ['dragged, no cursor', 'D A B C', 'A B C D', null, 'D'], ['dragged to the end goes back', 'B C D A', 'A B C D', null, 'A'],
+    ['an indent goes back', 'A(B) C', 'A B C', 'B', 'B'], ['an outdent goes back', 'A B C', 'A(B) C', 'B', 'B'], ['nested elsewhere, the cursor far away', 'A B(C) D', 'A B C D', null, 'B'], ['nothing about any point', 'A B', 'A B', 'B', null],
+  ]) assert.equal(land(now, then, at), want, what);
+});
 test('#1639 restoreSnapshot leaves no removed point in nodeById', () => {
   const r = vm.runInContext(`(() => {
     root = { id: 'r1639s', text: '', children: [{ id: 'a1639', text: 'kept', children: [] }] };
