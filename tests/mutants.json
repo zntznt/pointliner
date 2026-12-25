@@ -432,7 +432,7 @@
       "suite": "unit",
       "why": "#1464 B6: a plain !== body test reads the just-dismissed row as 'focus was placed'",
       "file": "index.html",
-      "find": "    if (ae && ae !== document.body && !bpop.contains(ae)) return;   // the action placed focus deliberately",
+      "find": "    if (ae && ae !== document.body && (!bpop.contains(ae) || bpop.classList.contains('on'))) return;   // the action placed focus deliberately, in a picker it opened here too",
       "replace": "    if (ae && ae !== document.body) return;",
       "kills": "#1464 B6: a menu row that acts leaves focus somewhere usable"
     },
@@ -3616,6 +3616,8 @@
       "replace": "  if (saveRow) saveRow.style.display = hasFSA ? '' : 'none';",
       "kills": "every save gate READS the learned capability"
     },
+    {"id": "state-picker-loses-the-keyboard", "suite": "browser", "why": "the menu that opened the picker took focus back into the text, and Enter split the to-do", "file": "index.html", "find": "(!bpop.contains(ae) || bpop.classList.contains('on'))", "replace": "!bpop.contains(ae)", "kills": "every way into the state picker by keyboard keeps the keys in it, and hands the point back ready to go on"},
+    {"id": "typing-after-the-menu-breaks-the-state", "suite": "browser", "why": "a menu handed the point back with the caret before #TODO, and the next letter took the state away", "file": "index.html", "find": "  if (live) { focusReturnTarget(live); return; }", "replace": "  if (live) { live.focus(); return; }", "kills": "every way into the state picker by keyboard keeps the keys in it, and hands the point back ready to go on"},
     {
       "id": "fsa-nudge-presence",
       "suite": "unit",

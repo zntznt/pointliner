@@ -35038,7 +35038,7 @@ test('#1464 B6: a menu row that acts leaves focus somewhere usable', () => {
   // the two conditions that keep it from firing where it should not
   assert.match(helper, /if \(nodeId == null\) return;/,
     'keyboard-opened menus only: .node-content focus enters edit mode, which a mouse user did not ask for');
-  assert.match(helper, /if \(ae && ae !== document\.body && !bpop\.contains\(ae\)\) return;/,
+  assert.match(helper, /if \(ae && ae !== document\.body && \(!bpop\.contains\(ae\) \|\| bpop\.classList\.contains\('on'\)\)\) return;/,
     'a row that placed focus deliberately keeps it, and the dismissed menu counts as nowhere');
   assert.match(helper, /bpopRestoreFocus\(fallbackIdx\)/, 'reusing the #1411 restore, fallback included');
 });
