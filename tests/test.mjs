@@ -13597,7 +13597,7 @@ test('#1596 exitEdit judges the stamp over the excursion, and inserted pills sta
   const ex = fnBody(_src, 'exitEdit');
   assert.match(ex, /const sv = editStampVerdict\(\{ text: node\.text, prevText, carried, builderOwn: builderOwnText\(node\) \}\);/,
     'the commit asks the verdict, passing what the open browser holds of this point');
-  assert.match(ex, /if \(sv\.carry != null\) _editStampCarry = \{ id: node\.id, text: sv\.carry \};\n  else if \(carried != null\) _editStampCarry = null;\n  if \(sv\.stamp\) stampEdit\(node\);/,
+  assert.match(ex, /if \(sv\.carry != null\) _editStampCarry = \{ id: node\.id, text: sv\.carry \};\n  else if \(carried != null\) _editStampCarry = null;\n(?:  \/\/.*\n)*  const asOpened = .*\n  if \(sv\.stamp && !asOpened\) stampEdit\(node\);/,
     'the carried text is handed on by the blur, consumed by the next commit of the same point, and the stamp follows the verdict');
   assert.match(ex, /const carried = _editStampCarry && _editStampCarry\.id === node\.id \? _editStampCarry\.text : null;/,
     'only this point\'s carried text is read');

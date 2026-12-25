@@ -2929,6 +2929,7 @@ function enterEdit(content, node) {
     p.offset = reopenedOffset(node, p.offset); p.back = reopenedOffset(node, p.back);
   }
   unfoldArtifacts(node); // inline-able [[type:key]] tokens → editable {…} grammar text
+  content.dataset.openText = node.text;
   _typedWidths = null;
   content.innerHTML = editModeHTML(node);
   activeContentId = node.id;
@@ -2984,6 +2985,7 @@ function exitEdit(content, node) {
   }
   const prevText = content.dataset.prevText ?? '';
   const sigBefore = ownStateSig(node);   // #1795: before the commit touches anything
+  const untouched = editableText(content) === content.dataset.openText;   // nothing typed since it was opened
   node.text = editableText(content);
   node.text = collapseTaskKeywordCollision(node.text);   // a retyped keyword replaces a task-marker continuation too (run first, see comment)
   node.text = collapseDoubledKeyword(node.text);   // #947: a retyped state keyword replaces the continuation's prefix, never stacks
@@ -3080,11 +3082,9 @@ function exitEdit(content, node) {
   // Derive checked from the text (keyword DONE / all task markers checked) so
   // strikethrough + hide-done stay in sync — text is the source of truth
   const wasDone = todoDoneFromText(prevText);
-  // UXP-143: unify the "Done, now hidden" cue across ALL commit paths (typing #DONE, the
-  // keyboard state-cycle chord, etc.) at the ONE chokepoint every edit passes through, rather
-  // than bolting it onto the transient cycle keystroke (which would over-notify while still
-  // editing). If this edit just turned the point done AND show-done is off, it will vanish on the
-  // next render, so say so once (P4). node.type is a derived hint, so gate on todo-ness by text.
+  // UXP-143: the "Done, now hidden" cue for ALL commit paths, at the ONE chokepoint every edit passes through.
+  // If this edit just turned the point done AND show-done is off, it will vanish on the next render, so say so
+  // once (P4). node.type is a derived hint, so gate on todo-ness by text.
   // recurring task completed by typing #DONE / the state-cycle chord: roll forward + re-open (#462).
   // Do this BEFORE the hidden-cue (a rescheduled task isn't hidden) and re-derive checked.
   commitTodoDone(node, wasDone, flashHint);   // #1502: one writer, shared with every non-edit door
@@ -3167,17 +3167,19 @@ function exitEdit(content, node) {
   const sv = editStampVerdict({ text: node.text, prevText, carried, builderOwn: builderOwnText(node) });
   if (sv.carry != null) _editStampCarry = { id: node.id, text: sv.carry };
   else if (carried != null) _editStampCarry = null;
-  if (sv.stamp) stampEdit(node);
-  recordTextEdit(node.id, prevText, node.text, propsJsonBefore, JSON.stringify(node.props || []), droppedHere); // O(1) undo entry, only if changed
-  // #1357: the retry's rewrites are recorded AFTER the user's own edit, so the first undo takes
-  // the promotions back off and the second takes the value away. The other order would leave one
-  // undo showing live pills whose value had just been removed, which reads as breakage.
-  // The committed point is skipped here: the recordTextEdit above already spans prevText → its
-  // post-sweep text, so recording it twice would need two undos to take back one edit.
+  // A copy, or a point undo gave back, can still spell a pill `{…}`. Closing it makes the pill and is no edit: no stamp,
+  // no undo step, and redo stays. Not when it attached a property, which undo must take off, or what was typed before the
+  // command browser opened is still to be judged (carried).
+  const asOpened = untouched && carried == null && !promotedPending.length && JSON.stringify(node.props || []) === propsJsonBefore;
+  if (sv.stamp && !asOpened) stampEdit(node);
+  if (!asOpened) recordTextEdit(node.id, prevText, node.text, propsJsonBefore, JSON.stringify(node.props || []), droppedHere); // O(1) undo entry, only if changed
+  // #1357: the retry's rewrites are recorded AFTER the user's own edit, so the first undo takes the promotions
+  // back off and the second the value; the other order shows live pills whose value has just gone.
+  // The committed point is skipped: the entry above already spans it, and a second would need two undos.
   for (const p of promotedPending) { if (p.id === node.id) continue; const n = nodeById(p.id); if (n) recordTextEdit(n.id, p.before, n.text); }
   { const msg = pendingBraceMessage(promotedPending.length); if (msg) flashHint(msg); }
   { const m = offSearchMessage(matchedSearchBefore, searchTerms.length ? nodeMatchesSearch(node) : true, searchQuery); if (m) flashHint(m); }
-  delete content.dataset.prevText;
+  delete content.dataset.prevText; delete content.dataset.openText;
   hideSlashMenu(); hideBraceMenu(); tagPicker.hide(); emojiPicker.hide(); hideBracePreview(); updateSelToolbar(); scheduleReconcile();
 }
 

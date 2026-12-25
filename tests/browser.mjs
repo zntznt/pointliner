@@ -332,6 +332,34 @@ test('undo all the way back and redo brings back every step, with a pill still i
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });
+// A copy, or a point undo gives back, can spell its pill {a|b}. Leaving it makes the pill; that is not an edit.
+test('leaving a point you did not change is no undo step, stamps nothing, and keeps redo', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const start = () => pg.evaluate(() => { commitActiveEdit(); document.activeElement?.blur(); const n = mkNode('Say {a|b} now'); promoteInlineShorthand(n); root.children = [mkNode('One'), n, mkNode('Last')]; buildIndex(root, null); undoStack.length = redoStack.length = 0; markDirty(); render(); });
+  const now = () => pg.evaluate(() => [undoStack.length, redoStack.length, root.children.map(n => n.text.replace(/\[\[grammar:\w+\]\]/g, '<pill>')).join(' / ')]);
+  const LEAVE = { Escape: () => pg.keyboard.press('Escape'), 'a click elsewhere': () => pg.locator('.node-content', { hasText: 'Last' }).first().click() };
+  for (const [how, leave] of Object.entries(LEAVE)) {
+    await start(); await settle(pg); await pg.evaluate(() => focusNodeAtOffset(root.children[1].id, 3)); await pg.keyboard.press('Control+d'); await settle(pg);
+    assert.match((await now())[2], /\{a\|b\}/, 'precondition: the copy is open and spells its pill out');
+    await leave(); await settle(pg);
+    assert.deepEqual(await now(), [1, 0, 'One / Say <pill> now / Say <pill> now / Last'], `${how}: one step, the copy, and not a second for leaving it`);
+    assert.equal(await pg.evaluate(() => root.children[2].props.length), 0, `${how}: and it does not say it was edited`);
+    await pg.keyboard.press('Escape'); await settle(pg);   // Escape paints its row a frame later
+    await pg.evaluate(() => { document.activeElement?.blur(); moveRowCursor(root.children[0].id); }); await pg.keyboard.press('Control+Shift+Backspace'); await settle(pg);
+    await pg.keyboard.press('Escape'); await pg.keyboard.press('Control+z'); await leave(); await settle(pg); await pg.keyboard.press('Control+z'); await settle(pg); await leave(); await settle(pg);
+    assert.deepEqual((await now()).slice(0, 2), [0, 2], `${how}: both redo steps are still there`);
+    await pg.keyboard.press('Escape'); await pg.keyboard.press('Control+y'); await leave(); await pg.keyboard.press('Escape'); await pg.keyboard.press('Control+y'); await settle(pg); await pg.keyboard.press('Escape');
+    assert.deepEqual(await now(), [2, 0, 'Say <pill> now / Say <pill> now / Last'], `${how}: and redo brings both back`);
+  }
+  // Still edits: a letter typed and taken back out leaves its steps, and so does a property the point attaches as it closes.
+  await start(); await settle(pg); await pg.evaluate(() => focusNodeAtOffset(root.children[0].id, 3)); await pg.keyboard.type(' {x|y}'); await pg.keyboard.press('Escape'); await settle(pg);
+  assert.equal((await now())[0], 1, 'a pill typed is one step'); assert.ok(await pg.evaluate(() => root.children[0].props.length > 0), 'and is stamped');
+  await start(); await pg.evaluate(() => { root.children[0].text = 'Rope {prop cost: 5}'; render(); focusNodeAtOffset(root.children[0].id, 2); }); await pg.keyboard.press('Escape'); await settle(pg);
+  assert.equal((await now())[0], 1); await pg.keyboard.press('Control+z'); await settle(pg);
+  assert.equal(await pg.evaluate(() => root.children[0].props.some(p => p.key === 'cost')), false, 'undo takes the property off again');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
 test('lazy render context: Enter keeps focus and typing survives structural undo and redo', { skip: skip() }, async () => {
   const pg = await fresh();
   await pg.evaluate(() => {

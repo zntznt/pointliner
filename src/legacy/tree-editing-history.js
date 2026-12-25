@@ -1482,6 +1482,7 @@ function flushActiveTextEdit() {
   // content here, and carry the prop snapshots in the same undo entry so undo removes the stamp.
   if (editStampVerdict({ text: next, prevText: prev }).stamp) stampEdit(node);
   recordTextEdit(activeContentId, prev, next, propsJsonBefore, JSON.stringify(node.props || []));
+  if (next !== prev) delete el.dataset.openText;   // typed in: closing it is an edit even if the text is back as it was
   el.dataset.prevText = next; // folded baseline so exitEdit won't double-record
 }
 

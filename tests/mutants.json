@@ -1660,6 +1660,9 @@
       "replace": "  if (false) focusDocTab(tabFocusAfterClose(before, name));",
       "kills": "#1514 the document tab strip is one roving group"
     },
+    {"id": "leaving-a-copy-ends-redo", "suite": "browser", "why": "closing an untouched point that spelled a pill out counted as an edit and cleared the redo steps", "file": "index.html", "find": "  if (!asOpened) recordTextEdit(", "replace": "  recordTextEdit(", "kills": "leaving a point you did not change is no undo step, stamps nothing, and keeps redo"},
+    {"id": "leaving-a-copy-stamps-it", "suite": "browser", "why": "a copy nobody typed in said it was edited", "file": "index.html", "find": "  if (sv.stamp && !asOpened) stampEdit(node);", "replace": "  if (sv.stamp) stampEdit(node);", "kills": "leaving a point you did not change is no undo step, stamps nothing, and keeps redo"},
+    {"id": "attached-property-never-undone", "suite": "browser", "why": "a property attached as a point closes must be an undo step", "file": "index.html", "find": " && JSON.stringify(node.props || []) === propsJsonBefore;", "replace": ";", "kills": "leaving a point you did not change is no undo step, stamps nothing, and keeps redo"},
     {
       "id": "tab-close-pointer-steals-the-caret",
       "suite": "unit",
