@@ -198,10 +198,19 @@ function restoreArtifacts(node, dropped) {
     node[k] = [...(node[k] || []), ...dropped[k].filter(r => !have.has(r.key))];
   }
 }
+// The point's records whose token `text` names, in the shape pruneArtifacts returns, or null. Pure.
+function namedArtifacts(node, text) {
+  let named = null;
+  for (const k of PRUNABLE_SIDECARS) {
+    const list = (node?.[k] || []).filter(r => text.includes(':' + r.key + ']]'));
+    if (list.length) (named ||= {})[k] = list;
+  }
+  return named;
+}
 // Union two `dropped` maps by record key, per sidecar kind (#1571). The prune that runs INSIDE
 // applyEntry orphans records of its own, and what it reports has to JOIN whatever the original edit
 // already carried rather than replace it -- one point can lose one pill to the edit and a different
-// one to the undo. Left wins on a duplicate key, since it is the older and more complete record.
+// one to the undo. Left wins on a duplicate key.
 // Pure, DOM-free, and returns a fresh object rather than mutating either side.
 function mergeDropped(a, b) {
   if (!a) return b || null;
@@ -1454,8 +1463,10 @@ function recordTextEdit(nodeId, prev, next, propsPrev, propsNext, dropped) {
   const e = { kind: 'text', nodeId, prev, next, focusedId, size: prev.length + next.length + 64 };
   if (propsMoved) { e.props = { prev: propsPrev, next: propsNext }; e.size += propsPrev.length + propsNext.length; }
   // #1507: serialized, like props above, so nothing that happens later can reach into the entry.
-  // Only records this edit ORPHANED are carried; anything the text still names needs no help.
-  if (dropped) { e.dropped = JSON.stringify(dropped); e.size += e.dropped.length; }
+  // Every record either text NAMES is carried, not only the orphaned: a point closed unchanged makes its pill with no
+  // entry, so another step can drop a record this one needs. Not a table's: it never closes so, and can hold hundreds.
+  const node = nodeById(nodeId), named = node?.type === 'base' ? dropped : mergeDropped(dropped, namedArtifacts(node, prev + next));
+  if (named) { e.dropped = JSON.stringify(named); e.size += e.dropped.length; }
   undoStack.push(e);
   trimStack(undoStack);
   redoStack.length = 0;
@@ -1546,16 +1557,13 @@ function applyEntry(entry, intoStack, dir) {
       // back so the record survives, redoing takes the token away so it is dropped again. A `dir`
       // branch here would be two behaviours to keep in step, and the token is already the authority.
       if (entry.dropped) { try { restoreArtifacts(node, JSON.parse(entry.dropped)); } catch (_) {} }
-      // THIS prune orphans records too, and the very next Ctrl+Shift+Z needs them (#1571).
-      // Merging onto the entry (the same object that was just
-      // pushed onto the opposite stack) means the reverse direction offers the records back and
-      // prunes them against the text IT restores -- still one path for both directions, no `dir`
-      // branch, with the token left as the authority.
+      // THIS prune orphans records too, and the very next Ctrl+Shift+Z needs them (#1571). Merged onto the entry, the
+      // same object just pushed onto the opposite stack, they are offered back and pruned against the text IT restores.
       const orphaned = pruneArtifacts(node);
       if (orphaned) {
         let carried = null;
         try { carried = entry.dropped ? JSON.parse(entry.dropped) : null; } catch (_) {}
-        const merged = JSON.stringify(mergeDropped(carried, orphaned));
+        const merged = JSON.stringify(mergeDropped(orphaned, carried));   // what the point had just now over the copy from back then
         entry.size += merged.length - (entry.dropped ? entry.dropped.length : 0);   // keep trimStack honest
         entry.dropped = merged;
       }

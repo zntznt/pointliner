@@ -1386,7 +1386,7 @@
       "suite": "unit",
       "why": "exitEdit is the only place that both prunes and records; not handing the drop across is the original hole",
       "file": "index.html",
-      "find": "  if (dropped) { e.dropped = JSON.stringify(dropped); e.size += e.dropped.length; }",
+      "find": "  if (named) { e.dropped = JSON.stringify(named); e.size += e.dropped.length; }",
       "replace": "  ;",
       "kills": "the undo entry carries the orphans"
     },
@@ -1661,6 +1661,7 @@
       "kills": "#1514 the document tab strip is one roving group"
     },
     {"id": "leaving-a-copy-ends-redo", "suite": "browser", "why": "closing an untouched point that spelled a pill out counted as an edit and cleared the redo steps", "file": "index.html", "find": "  if (!asOpened) recordTextEdit(", "replace": "  recordTextEdit(", "kills": "leaving a point you did not change is no undo step, stamps nothing, and keeps redo"},
+    {"id": "redo-brings-back-an-empty-pill", "suite": "browser", "why": "redo restored a pill whose roll another step had dropped, and the loss was saved to the file", "file": "index.html", "find": "mergeDropped(dropped, namedArtifacts(node, prev + next));", "replace": "dropped;", "kills": "leaving a point you did not change is no undo step, stamps nothing, and keeps redo"},
     {"id": "leaving-a-copy-stamps-it", "suite": "browser", "why": "a copy nobody typed in said it was edited", "file": "index.html", "find": "  if (sv.stamp && !asOpened) stampEdit(node);", "replace": "  if (sv.stamp) stampEdit(node);", "kills": "leaving a point you did not change is no undo step, stamps nothing, and keeps redo"},
     {"id": "attached-property-never-undone", "suite": "browser", "why": "a property attached as a point closes must be an undo step", "file": "index.html", "find": " && JSON.stringify(node.props || []) === propsJsonBefore;", "replace": ";", "kills": "leaving a point you did not change is no undo step, stamps nothing, and keeps redo"},
     {
@@ -2960,7 +2961,7 @@
       "suite": "unit",
       "why": "replacing rather than merging loses the records the ORIGINAL edit orphaned, which is a different set from the ones the undo orphans; a point can lose one pill to the edit and another to the undo",
       "file": "index.html",
-      "find": "const merged = JSON.stringify(mergeDropped(carried, orphaned));",
+      "find": "const merged = JSON.stringify(mergeDropped(orphaned, carried));",
       "replace": "const merged = JSON.stringify(orphaned);",
       "kills": "undo/redo keeps what ITS OWN prune orphaned"
     },

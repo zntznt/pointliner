@@ -359,6 +359,19 @@ test('leaving a point you did not change is no undo step, stamps nothing, and ke
     await pg.keyboard.press('Escape'); await pg.keyboard.press('Control+y'); await leave(); await pg.keyboard.press('Escape'); await pg.keyboard.press('Control+y'); await settle(pg); await pg.keyboard.press('Escape');
     assert.deepEqual(await now(), [2, 0, 'Say <pill> now / Say <pill> now / Last'], `${how}: and redo brings both back`);
   }
+  // A pill made by leaving has no step of its own, so the steps after it must bring its roll back themselves, into the saved file too.
+  for (const [brace, kind] of [['{2d6}', 'dice'], ['{a|b}', 'grammar'], ['{= 2+3}', 'math']]) {
+    await start(); await settle(pg); const open = () => pg.evaluate(() => focusNodeAtOffset(root.children[0].id, 99));
+    const pill = () => pg.evaluate(k => { const n = root.children[0], m = foldedTextForSave(n).match(/\[\[\w+:(\w+)\]\] y/); return [!!m, JSON.stringify(n[k].find(r => m && r.key === m[1]))]; }, kind);
+    await open(); await pg.keyboard.type(' ' + brace); for (const k of ['Control+z', 'Control+y', 'Escape']) { await pg.keyboard.press(k); await settle(pg); }
+    await open(); await pg.keyboard.type(' y'); await pg.keyboard.press('Escape'); await settle(pg);
+    const was = await pill(); assert.ok(was[0] && was[1], `${brace}: precondition, a pill with its record`);
+    for (const between of ['', 'Escape']) {
+      for (const k of ['Control+z', 'Control+z', 'Control+y', between, 'Control+y', 'Escape']) if (k) { await pg.keyboard.press(k); await settle(pg); }
+      assert.deepEqual(await pill(), was, `${brace}${between && ', left between the redos'}: the same pill, with the same result`);
+      assert.equal(await pg.evaluate(() => /missing data/i.test(vlist.textContent)), false);
+    }
+  }
   // Still edits: a letter typed and taken back out leaves its steps, and so does a property the point attaches as it closes.
   await start(); await settle(pg); await pg.evaluate(() => focusNodeAtOffset(root.children[0].id, 3)); await pg.keyboard.type(' {x|y}'); await pg.keyboard.press('Escape'); await settle(pg);
   assert.equal((await now())[0], 1, 'a pill typed is one step'); assert.ok(await pg.evaluate(() => root.children[0].props.length > 0), 'and is stamped');

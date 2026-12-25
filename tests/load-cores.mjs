@@ -392,7 +392,7 @@ export function loadCores() {
     'parseUnitDecls','unitTable','normalizeUnits','convertUnits','splitArgsTopLevel','replaceConvert','unitsToText', // #875 units
     'convertFailKind','convertUnitErrToken','unknownUnitPhrase',   // #1500: WHICH of convert()'s four failures happened
     'resolveScopeDepth','collectScoped',
-    'evalCheck','nodePropVars','resolveNodeScope','checkExprOf','hasVisibleProps','buildIndex','indexTree','undoLanding','packTree','unpackTree','ancestorsOf',
+    'evalCheck','nodePropVars','resolveNodeScope','checkExprOf','hasVisibleProps','buildIndex','indexTree','undoLanding','namedArtifacts','packTree','unpackTree','ancestorsOf',
     'nowStamp','parseStamp','timestampOf','stampEdit','formatStampDisplay',
     'ownStateSig',        // #1795: exitEdit bumps the generation only when the point's own state changed
     'editStampVerdict',   // #1596: the stamp is judged over the whole edit, and the command browser's trigger is not part of it

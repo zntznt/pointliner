@@ -2130,6 +2130,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `PRUNABLE_SIDECARS` — Drop every sidecar record whose inline token no longer appears in node.text — the
 - `pruneArtifacts` — Returns what it DROPPED, `{sidecar: [record,…]}` or null. This is the one place in the app that
 - `restoreArtifacts` — Put records back, skipping any key the point already carries. The caller prunes straight after, so
+- `namedArtifacts` — The point's records whose token `text` names, in the shape pruneArtifacts returns, or null. Pure.
 - `mergeDropped` — Union two `dropped` maps by record key, per sidecar kind (#1571). The prune that runs INSIDE
 - `pruneDice` — Drop dice records whose [[dice:KEY]] token no longer appears in the text.
 - `rerollMarkov` — Re-walk a markov chain in place (click handler), keeping its definition.
