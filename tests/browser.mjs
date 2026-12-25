@@ -295,6 +295,9 @@ test('undoing or redoing any change lands on the point that changed, in its text
     assert.equal(await pg.evaluate(() => snapshot().pieces.length + '|' + root.children.map(n => n.text + n.children.length).join()), changed, `${key}: redo`);
     const [into, row] = await at(); assert.ok(into != null || row != null, `${key}: redo leaves a place too`);
   }
+  // A step in which no point changed leaves the row you are on.
+  await start(); await pg.evaluate(() => { moveRowCursor(root.children[1].id); pushUndo(); }); await pg.keyboard.press('Control+z'); await settle(pg);
+  assert.deepEqual((await at()).slice(0, 2), [null, 'Two'], 'nothing changed: the row stays');
   // The mouse does the work far from the row cursor: undo shows what changed, stays there, and opens nothing to type into.
   await pg.evaluate(() => { closeIo(); clearSelection(); document.activeElement?.blur(); root.children = Array.from({ length: 120 }, (_, i) => mkNode('Row ' + i)); buildIndex(root, null); undoStack.length = redoStack.length = 0; markDirty(); render(); }); await settle(pg);
   await pg.locator('.node-content').first().click(); await pg.keyboard.press('Escape'); await pg.evaluate(() => scrollTo(0, 2200)); await settle(pg);

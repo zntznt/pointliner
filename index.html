@@ -37750,6 +37750,7 @@ function applyEntry(entry, intoStack, dir) {
     if (node) { ensureRowVisible(entry.nodeId); focusNode(entry.nodeId); }
   } else {
     const editing = activeContentId != null, now = snapshot();
+    const here = editing ? activeContentId : document.querySelector('.node-cursor')?.dataset.id;   // a place you can see
     intoStack.push(now);
     abandonActiveEdit();
     restoreSnapshot(entry);
@@ -37757,7 +37758,7 @@ function applyEntry(entry, intoStack, dir) {
     // Back to what changed. Into its text only if it was open for the change and one is now, or a letter typed next lands
     // in a point nobody opened. A selection, a table cell or a strip's field keeps its own place.
     const parentOf = id => parentMap.get(id)?.id;
-    let to = undoLanding(now.pieces, entry.pieces, entry.at, parentOf);
+    let to = undoLanding(now.pieces, entry.pieces, entry.at, parentOf) ?? (nodeById(here) ? here : null);
     const type = editing && entry.open && to != null && to === entry.at && flatIndex.get(to) != null;
     while (to != null && flatIndex.get(to) == null) to = parentOf(to);   // folded away or hidden: the row it is under
     if (to == null) { if (focusedId) focusNode(focusedId); }
