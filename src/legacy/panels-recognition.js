@@ -1164,6 +1164,26 @@ function panelRingStep(openIds, hereId, back) {
   return ring[(from + (back ? -1 : 1) + ring.length) % ring.length];
 }
 
+// The windows: each covers the outline and takes the keyboard. A key is theirs while one is up, and when it was
+// pressed in one that has just closed (the path outlives the content).
+const WINDOW_LAYERS = ['file-menu', 'io-back', 'graph-back', 'timeline-back'];   // the topmost first: a dialog opens over the graph
+function keyIsForWindow(e) {
+  return WINDOW_LAYERS.some(id => document.getElementById(id)?.classList.contains('on'))
+    || e.composedPath().some(el => WINDOW_LAYERS.includes(el.id));
+}
+// Focus should be in the window, and is not always: a caret set in a point behind it takes focus along, and a
+// click on plain text leaves it nowhere. The next key goes to the window then. Capture: ahead of the point's own.
+document.addEventListener('keydown', e => {
+  const top = WINDOW_LAYERS.map(id => document.getElementById(id)).find(el => el.classList.contains('on'));
+  const behind = !!e.target.closest?.('#outline'), nowhere = e.target === document.body;
+  if (!top || e.isComposing || !(behind || (nowhere && (e.key === 'Tab' || e.key === 'Escape')))) return;
+  e.preventDefault(); e.stopPropagation();
+  const pane = top.querySelector('.builder-pane');   // All commands: its pane knows an open form from the window
+  if (e.key === 'Escape') { (pane || top.querySelector('[aria-modal]') || top).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); return; }
+  const stops = [...top.querySelectorAll(FOCUSABLE_SEL)].filter(el => el.getClientRects().length);
+  (stops.find(el => pane?.contains(el) && el.matches('input, textarea')) || stops.find(el => el.matches('.guide-search')) || stops.find(el => !el.closest('.io-head')) || stops[0])?.focus();
+}, true);
+
 // Which point a panel is ABOUT — where "back to the outline" lands when there is no armed caret
 // (the panel was entered by mouse). The variables panel is about the document, not a point.
 function panelSubjectId(id) {
@@ -3347,10 +3367,16 @@ function graphAnchorNow() {
   const id = captureCurrentPointId() || focusedId || null;
   return id && nodeById(id) ? id : null;
 }
+let panelReturnCaret = null;   // where the caret stood in the point the graph or the timeline was opened from
+function panelGiveFocusBack(el, btn) {
+  if (!el || !el.isConnected) { btn.focus(); return; }
+  focusReturnTarget(el);
+  if (panelReturnCaret != null && el.dataset.editing) try { setCaretByOffset(el, panelReturnCaret); } catch (_) {}
+}
 function openGraph() {
   const back = document.getElementById('graph-back');
   const panel = document.getElementById('graph-panel');
-  graphReturnFocus = document.activeElement;
+  graphReturnFocus = document.activeElement; panelReturnCaret = caretOffsetIfEditing(activeContentId);
   graphOpen = true;
   _graphUnlinkedCache = null;
   _graphNearbyAdj = null;
@@ -3373,7 +3399,7 @@ function closeGraph() {
   const btn = document.getElementById('btn-graph');
   btn.classList.remove('active'); btn.setAttribute('aria-pressed', 'false');
   const rf = graphReturnFocus; graphReturnFocus = null;
-  if (rf && rf.isConnected) rf.focus(); else btn.focus();
+  panelGiveFocusBack(rf, btn);
 }
 function toggleGraph() { if (graphOpen) closeGraph(); else openGraph(); }
 
@@ -3710,7 +3736,7 @@ document.getElementById('graph-back').addEventListener('mousedown', e => {
 let timelineOpen = false, timelineReturnFocus = null;
 function openTimeline() {
   const panel = document.getElementById('timeline-panel');
-  timelineReturnFocus = document.activeElement;
+  timelineReturnFocus = document.activeElement; panelReturnCaret = caretOffsetIfEditing(activeContentId);
   timelineOpen = true;
   document.getElementById('timeline-back').classList.add('on');
   const btn = document.getElementById('btn-timeline');
@@ -3725,7 +3751,7 @@ function closeTimeline() {
   const btn = document.getElementById('btn-timeline');
   btn.classList.remove('active'); btn.setAttribute('aria-pressed', 'false');
   const rf = timelineReturnFocus; timelineReturnFocus = null;
-  if (rf && rf.isConnected) rf.focus(); else btn.focus();
+  panelGiveFocusBack(rf, btn);
 }
 function toggleTimeline() { if (timelineOpen) closeTimeline(); else openTimeline(); }
 

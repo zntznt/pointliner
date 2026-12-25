@@ -17451,7 +17451,7 @@ test('#516 link graph: UI wiring + front doors + a11y (src pins)', () => {
   assert.ok(rg.includes('graph-empty') && rg.includes('No links yet'), 'empty state missing');
   // Escape closes + returns focus to the toggle (P1-3 outward resolve)
   const cg = fnBody(_src, 'closeGraph');
-  assert.ok(cg.includes("btn.setAttribute('aria-pressed', 'false')") && cg.includes('.focus()'), 'close must release pressed state + restore focus');
+  assert.ok(cg.includes("btn.setAttribute('aria-pressed', 'false')") && cg.includes('panelGiveFocusBack(rf, btn)'), 'close must release pressed state + restore focus');
 });
 
 test('link graph: unlinked (textual-match) edges — wiring + v1 scope guard (src pins)', () => {
@@ -17501,7 +17501,7 @@ test('#516 timeline: UI wiring + front doors + a11y (src pins)', () => {
   assert.ok(rt.includes('graph-empty') && rt.includes('No dated points'), 'empty state missing');
   // Escape closes + restores focus
   const ct = fnBody(_src, 'closeTimeline');
-  assert.ok(ct.includes("btn.setAttribute('aria-pressed', 'false')") && ct.includes('.focus()'), 'close must release pressed state + restore focus');
+  assert.ok(ct.includes("btn.setAttribute('aria-pressed', 'false')") && ct.includes('panelGiveFocusBack(rf, btn)'), 'close must release pressed state + restore focus');
 });
 
 // UXP-241 pure core: a toggle re-renders the panel, then asks what to say. The count line is the

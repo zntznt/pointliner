@@ -3995,7 +3995,7 @@ function mtInitGlobal() {
   });
   // delete / copy / escape on the active cell selection
   document.addEventListener('keydown', e => {
-    if (!mtSel) return;
+    if (!mtSel || keyIsForWindow(e)) return;
     if (document.activeElement?.classList?.contains('mt-cell')) return; // editing a cell
     if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault();

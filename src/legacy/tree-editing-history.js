@@ -990,10 +990,8 @@ function clearAllDrag() {
 }
 
 // The bullet's "usual operations" (#1343): click zooms into the point (a paragraph folds instead), Enter/Space
-// opens the point menu, and a 200ms hover dwell opens it too (blocked only while THIS point is the one being
-// edited, so the menu never covers the text you are typing, #455). Shared with the outline row so the
-// CORKBOARD cards get the identical behavior. The
-// caller still wires drag (attachDragHandlers) and, on touch, attachBulletTouchGestures.
+// or a right-click opens the point menu, and a 200ms hover dwell does too (not while THIS point is being
+// edited, so the menu never covers the text you are typing). Corkboard cards share it. The caller still wires drag (attachDragHandlers) and, on touch, attachBulletTouchGestures.
 function attachBulletMenuGestures(bullet, node) {
   bullet.addEventListener('click', () => {
     clearTimeout(bpopShowTimer);   // #1873: a click inside the hover dwell must not open the menu after it zooms
@@ -1016,6 +1014,12 @@ function attachBulletMenuGestures(bullet, node) {
     }, 200);
   });
   bullet.addEventListener('mouseleave', () => { clearTimeout(bpopShowTimer); scheduleBpopHide(); });
+  // Not left to the dwell: a shortcut pressed first went to another point.
+  bullet.addEventListener('contextmenu', e => { e.preventDefault(); showBulletPopup(node.id, bullet); bpop.dataset.asked = node.id; });
+  bullet.addEventListener('keydown', e => {   // the menu key sends a contextmenu too, but wants focus in the menu
+    if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
+    e.preventDefault(); e.stopPropagation(); showBulletPopup(node.id, bullet, { keyboard: true });
+  });
 }
 function attachDragHandlers(bullet, row, node) {
   // HTML5 drag-and-drop never fires on touch; skip it there (long-press menu covers

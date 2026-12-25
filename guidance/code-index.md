@@ -1449,6 +1449,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `showBulletPopup`
 - `scheduleBpopHide`
 - `hideBpop`
+- `menuPointId` — The point whose menu someone is IN or asked for, for a shortcut pressed there. Not one that a resting mouse opened.
 - `_bpopSwallowClick` — #1211: set by a mousedown inside #bpop (whose items act + hideBpop on the down-press). The trailing
 - `_bpopSwallowTimer`
 - `showTodoPicker` — Compact state + priority picker for a todo node. Reuses the #bpop element (so
@@ -2533,6 +2534,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `DOCKED_PANELS` — The same three panels as the comment above: the ones that appear WITHOUT taking focus, so nothing
 - `DOCKED_PANEL_IDS`
 - `panelRingStep` — Pure. `openIds` are the docked panels currently open, in page order; `hereId` is the panel that
+- `WINDOW_LAYERS` — The windows: each covers the outline and takes the keyboard. A key is theirs while one is up, and when it was
+- `keyIsForWindow`
 - `panelSubjectId` — Which point a panel is ABOUT — where "back to the outline" lands when there is no armed caret
 - `dockedPanelOpen` — The strips slide in with `.on`; the in-flow section is simply present or absent.
 - `openDockedPanels`
@@ -2647,6 +2650,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `graphAnchorId` — #898: the point the Nearby scope is rooted at, and the adjacency map it walks. The anchor is
 - `_graphNearbyAdj`
 - `graphAnchorNow` — Resolve the point a Nearby graph should centre on. captureCurrentPointId is the established
+- `panelReturnCaret`
+- `panelGiveFocusBack`
 - `openGraph`
 - `closeGraph`
 - `toggleGraph`
