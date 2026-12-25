@@ -1321,8 +1321,11 @@ test('a double-click selects the word pressed, exactly, whatever the line hides 
   await pg.mouse.click(...keys, { clickCount: 3 }); await settle(pg);
   assert.equal((await pg.evaluate(() => getSelection().toString())).trim(), TEXT);
   await pg.mouse.move(2, 2); [keys] = await show(TEXT);
+  // The key first, always: on a fast machine the zero timer would win the race and hide what the key does.
+  await pg.evaluate(() => { const later = window.__later = window.setTimeout; window.setTimeout = (f, ...a) => f === takeRightWord ? 0 : later(f, ...a); });
   await pg.mouse.dblclick(...keys); await pg.keyboard.type('maps'); await settle(pg);
   assert.equal(await pg.evaluate(() => { commitActiveEdit(); return root.children[0].text; }), TEXT.replace('keys', 'maps'));
+  await pg.evaluate(() => { window.setTimeout = window.__later; });
   // Held, the drag is the browser's own: by whole words, both ways, into the next row, and over when Escape leaves the point.
   const place = (w, row = 0) => pg.evaluate(([w, row]) => { const x = document.createTreeWalker(document.querySelectorAll('.node-content')[row], NodeFilter.SHOW_TEXT); let n;
     while ((n = x.nextNode())) { const i = n.data.lastIndexOf(w); if (i >= 0) { const g = document.createRange(); g.setStart(n, i + 1); g.setEnd(n, i + 2); const b = g.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; } } }, [w, row]);
