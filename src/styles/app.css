@@ -712,6 +712,7 @@ ul.md-list{list-style:disc}
 ol.md-list{list-style:decimal}
 ul.md-tasklist{list-style:none;padding-left:.2em}
 .md-task{display:flex;align-items:baseline;gap:.5em}
+.md-task-text{min-width:0}/* one flex item: loose, each bold word, pill or search hit became a column of its own */
 .md-task-pad{display:none}/* the checkbox's touch hit extender (#439); the hover:none block reveals it */
 .md-task-check{cursor:pointer;width:16px;height:16px;margin:0;box-sizing:border-box;transform:translateY(2px);flex-shrink:0;appearance:none;
   border:1.5px solid var(--bdr-ui);border-radius:var(--r-badge);background:transparent;transition:background var(--dur-fast),border-color var(--dur-fast)}

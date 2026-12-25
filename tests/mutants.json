@@ -1949,6 +1949,7 @@
       "replace": ".builder-item>.cmd-info{display:flex;flex-direction:column;min-width:110px;flex:1;gap:1px}",
       "kills": "#1520 the builder row gives the name the width and stacks the syntax"
     },
+    {"id": "todo-words-become-columns", "suite": "browser", "why": "a to-do laid each bold word, pill and search hit out as a column, and ran off a phone", "file": "index.html", "find": "><span class=\"md-task-text\">${mdInline(tm[2] || '')}</span></li>`", "replace": ">${mdInline(tm[2] || '')}</li>`", "kills": "every kind of line reads as one sentence, whatever is in it, and a search moves none of them"},
     {
       "id": "uxp171-narrow-nav-reverted",
       "suite": "unit",
@@ -3095,6 +3096,14 @@
       "replace": "  const blank = n => !((n.text || '').trim()) && !((n.note || '').trim()) && !((n.props || []).length) && (n.children || []).every(blank);",
       "kills": "#1580 every door that discards or fills"
     },
+    {"id": "click-in-a-to-do-jumps-to-the-end", "suite": "browser", "why": "opening the line replaced the word clicked, so the empty-canvas rule took the click and put the caret at the end", "file": "index.html", "find": "e.composedPath().some(el => el.matches?.('.node-content, .prop-chip", "replace": "[e.target].some(el => el.closest('.node-content, .prop-chip", "kills": "a click or a tap puts the caret on the letter pressed, in every kind of line"},
+    {"id": "click-placed-by-screen-position", "suite": "browser", "why": "past a link the caret landed inside its address, 40 letters from the click", "file": "index.html", "find": "  if (at != null && (!p.beyond || ", "replace": "  if (false && (!p.beyond || ", "kills": "a click or a tap puts the caret on the letter pressed, in every kind of line"},
+    {"id": "title-click-placed-by-screen-position", "suite": "browser", "why": "past bold or a link, a click in the big title landed letters away", "file": "index.html", "find": "      openAtPress(te, e, enterZoomEdit);", "replace": "      enterZoomEdit(); te.focus(); { const r = caretFromPoint(e.clientX, e.clientY); getSelection().removeAllRanges(); getSelection().addRange(r); }", "kills": "a click or a double-click in the big title of an opened point lands on the word pressed"},
+    {"id": "title-double-click-left-to-the-browser", "suite": "browser", "why": "a double-click in the big title took the word that slid under it", "file": "index.html", "find": "{ selectPressedWord(te, e); return; }", "replace": "return;", "kills": "a click or a double-click in the big title of an opened point lands on the word pressed"},
+    {"id": "double-click-takes-what-slid-under-it", "suite": "browser", "why": "a double-click on a word after a link selected a piece of the address", "file": "index.html", "find": "{ selectPressedWord(content, e); return; }", "replace": "return;", "kills": "a double-click selects the word pressed, exactly, whatever the line hides before it"},
+    {"id": "typing-right-after-a-double-click-hits-the-address", "suite": "browser", "why": "a key typed the instant after a double-click replaced a piece of the hidden address", "file": "index.html", "find": "document.addEventListener('keydown', takeRightWord, true);", "replace": "", "kills": "a double-click selects the word pressed, exactly, whatever the line hides before it"},
+    {"id": "double-click-never-drags-by-words", "suite": "browser", "why": "a double-click held and dragged stopped growing the selection word by word", "file": "index.html", "find": "    if (start === from ? end >= to : start < from && end === to) return;", "replace": "", "kills": "a double-click selects the word pressed, exactly, whatever the line hides before it"},
+    {"id": "tap-lands-inside-the-to-do-box", "suite": "browser", "why": "a tap on an empty to-do put the caret inside its marker, and typing broke it", "file": "index.html", "find": "  if (past > o) setCaretByOffset(el, past);", "replace": "", "kills": "a click or a tap puts the caret on the letter pressed, in every kind of line"},
     {
       "id": "point-census-misses-a-new-field",
       "suite": "unit",

@@ -260,6 +260,7 @@ export function loadCores() {
     'caretScrollDelta',   // outline scroll: how far to move so the caret is visible, 0 when it already is
     'caretViewBand',   // #1883: the visible band, panned on iOS and short of the edit bar
     'undoHint',   // #1882: the undo route a toast names, the ↺ button on touch
+    'pastLineMarker','clickedOffset',   // which place in the raw text a click on the shown words means
     'nearestPointToClick',   // #1210: which point an empty-canvas click routes the caret to
     'varDistsOf', 'varDistRec', 'attachVarDists', 'usesDistVar',   // #952: the sibling lane that carries it alongside `resolved`
     'diceFaces', 'faceAt', 'varLaneRec', 'varRollFaces', 'capturedRollFaces',   // G5: a captured roll's faces, read by face(c, n)
