@@ -12443,7 +12443,8 @@ test('#1464 leaving a dialog opened by clicking a builder row returns focus to t
   await blankWithCaret(pg);
   await pg.keyboard.type('@', { delay: 25 }); await settle(pg);
   const bad = [], cancelled = [];
-  for (const m of family.filter(m => m.id !== 'var')) {
+  // Not Cite: with nothing to cite it opens no dialog and stays in the window, which has its own check (UXP-337).
+  for (const m of family.filter(m => m.id !== 'var' && m.id !== 'cite')) {
     for (const how of ['Escape', 'Cancel']) {
       if (!await clickRow(m)) { bad.push(`${m.id}: clicking its row did not open its dialog in the pane`); break; }
       const e0 = pageErrors.length;
@@ -12572,6 +12573,7 @@ test('UXP-336 a direct-insert builder row previews on click, and applying insert
     'every direct-insert row states what it inserts (add it to INSERTS)');
   assert.ok(family.length >= 4, `found ${family.length} direct-insert rows`);
   const openOn = async (m) => {
+    if (await pg.evaluate(() => ioCard.classList.contains('builder-open'))) { await pg.evaluate(() => closeBuilder()); await settle(pg); }   // no key reaches a point behind an open window
     await blankWithCaret(pg);
     await pg.keyboard.type('@', { delay: 25 }); await settle(pg);
     await pg.fill('.builder-search', m.label); await settle(pg);
