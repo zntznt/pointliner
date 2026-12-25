@@ -584,7 +584,7 @@ function indentNode(id, refocus = true) {
   parentMap.set(node.id, np);
   if (np.collapsed) np.collapsed = false;
   markDirty(); render();
-  if (off !== null) focusNodeAtOffset(id, off); else if (refocus) focusNode(id);
+  if (off !== null) resumeAtOffset(id, off); else if (refocus) focusNode(id);
 }
 
 function outdentNode(id, refocus = true) {
@@ -613,7 +613,7 @@ function outdentNode(id, refocus = true) {
   gp.children.splice(pi+1, 0, node);
   parentMap.set(node.id, gp);
   markDirty(); render();
-  if (off !== null) focusNodeAtOffset(id, off); else if (refocus) focusNode(id);
+  if (off !== null) resumeAtOffset(id, off); else if (refocus) focusNode(id);
 }
 
 function deleteNode(id, refocus = true) {   // refocus as moveNode: a list table puts focus back itself
@@ -686,7 +686,7 @@ function moveNode(id, dir, refocus = true) {   // #1881: refocus as indentNode
   [parent.children[idx], parent.children[ni]] = [parent.children[ni], parent.children[idx]];
   markDirty();
   render();
-  if (off !== null) focusNodeAtOffset(id, off); else if (refocus) focusNode(id);
+  if (off !== null) resumeAtOffset(id, off); else if (refocus) focusNode(id);
 }
 
 function setCollapsed(id, val) {
@@ -764,6 +764,7 @@ function _focusNodeGo(id, offset) {
         const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
       }
     }
+    if (keyboardInset()) keepCaretInView(el);   // focus() scrolls for the page, not for the keyboard and its bar
   };
   if (document.querySelector(`.node-content[data-id="${id}"]`)) go();
   else requestAnimationFrame(go);
@@ -774,6 +775,8 @@ function _focusNodeGo(id, offset) {
 // caret-split (UXP-60) to park the caret at the start of the new half's body.
 // Same sync-when-possible policy as focusNode, one shared body (_focusNodeGo, #803).
 function focusNodeAtOffset(id, offset) { _focusNodeGo(id, offset); }
+// For an offset read off the live edit BEFORE a re-render that committed it (a move, a zoom, a repaint).
+function resumeAtOffset(id, offset) { _focusNodeGo(id, reopenedOffset(nodeById(id), offset)); }
 
 // ─── arrow-key cross-node navigation ─────────────────────────────────────────
 

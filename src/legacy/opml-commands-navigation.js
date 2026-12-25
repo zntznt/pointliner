@@ -527,15 +527,15 @@ function stateCmds() {
 // sub-logic inside a DOM function, and because a test that re-implements it proves nothing about
 // the app.
 //
-// Two rules, in order: a typed ":value" keeps its exact verb (so Enter applies it), and otherwise
-// an exact state word wins. That second rule exists because blockCmdsPool() splices BLOCK_CMDS
+// In order: a typed ":value" keeps its exact verb (so Enter applies it), an exact state word wins, then a
+// command's own name (`@table` is Table, not Roll table). The second rule exists because blockCmdsPool() splices BLOCK_CMDS
 // before stateCmds() and the checkbox command's id is literally `todo`, so `/TODO` would select a
 // markdown checkbox while `/NEXT`, `/WAITING` and `/DONE` all select their state.
 function slashActiveIdx(matches, matchWord, hasArg) {
   if (!matches || !matches.length) return 0;
   if (hasArg) { const i = matches.findIndex(c => c.id === matchWord); return i >= 0 ? i : 0; }
   const st = matches.findIndex(c => c.id === 'state:' + String(matchWord || '').toUpperCase());
-  return st >= 0 ? st : 0;
+  return st >= 0 ? st : Math.max(0, matches.findIndex(c => c.id === matchWord));
 }
 
 function blockCmdsPool() { return [...BLOCK_CMDS, ...stateCmds()]; }
@@ -1004,9 +1004,10 @@ function fallbackCopy(text) {
   // `isConnected` is false by the time the textarea is gone, and `addRange` then throws "the given
   // range isn't in document"). An offset survives the refold, which is why #814 uses one too.
   const isPoint = !!prev && prev.classList?.contains('node-content');
-  const caret = isPoint ? getCaretOffset(prev) : null;
+  let caret = isPoint ? getCaretOffset(prev) : null;
   const giveItBack = () => {
     if (!prev || prev === document.body || typeof prev.focus !== 'function' || !prev.isConnected) return;
+    if (isPoint) caret = reopenedOffset(nodeById(prev.dataset.id), caret);   // the borrowed focus committed the point
     prev.focus();
     // and the caret WHERE it was: refocusing a contenteditable alone collapses to its start,
     // which moves the insertion point a copy was never supposed to touch.

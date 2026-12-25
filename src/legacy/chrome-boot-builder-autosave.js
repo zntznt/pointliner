@@ -287,8 +287,7 @@ fileMenu.addEventListener('keydown', e => {
     e.preventDefault();
     const tierInd = document.getElementById('fm-tier-ind');
     const order = [search, tierInd, ...navBtns, ...rows].filter(Boolean);
-    const i = order.indexOf(active);
-    const d = e.shiftKey ? -1 : 1;
+    const d = e.shiftKey ? -1 : 1, at = order.indexOf(active), i = at < 0 && d < 0 ? 0 : at;   // from the panel itself: the first, or the last
     order[(i + d + order.length) % order.length]?.focus();
     return;
   }
@@ -454,13 +453,9 @@ function syncVerbosityStrip() {
   const ind = document.getElementById('fm-tier-ind');
   if (ind) ind.textContent = verbosity.charAt(0).toUpperCase() + verbosity.slice(1);
 }
-// The verbosity dial is a DISPLAY setting -- it changes which teaching aids show -- so it must not
-// end your edit. A bare `render()` tears down the active contenteditable (focus to <body>, the next
-// characters typed vanish), so every dial door re-renders keeping the caret. (#1521)
-//
-// This is the Esc-from-zoom idiom (#406), which already carries an edit across a re-render:
-// remember id + offset, re-render, hand it back. Deliberately NOT the row-cursor rung -- Escape
-// paints a cursor because Escape is a request to LEAVE the point, and the dial is not.
+// The verbosity dial is a DISPLAY setting, so it must not end your edit. A bare `render()` tears down
+// the active contenteditable, so every dial door re-renders keeping the caret. (#1521) Deliberately
+// NOT the row-cursor rung: Escape is a request to LEAVE the point, and the dial is not.
 //
 // Pure: whether the caret should be handed back, and where to. `exists` is whether the point
 // survived the render; a null offset still re-enters the point rather than dropping to <body>.
@@ -478,7 +473,7 @@ function renderKeepingCaret() {
   const off = el ? getCaretOffset(el) : null;
   render();
   const plan = caretKeepPlan(id, off, !!nodeById(id));
-  if (plan) focusNodeAtOffset(plan.id, plan.offset);
+  if (plan) resumeAtOffset(plan.id, plan.offset);
 }
 
 function setVerbosity(tier) {
@@ -2946,7 +2941,10 @@ function renderBuilderPaneInto(cmd, container) {
       // branch). Not `{ ...cmd, id: e.id }`: that keeps the original cmd's _brace (whose guide wins the
       // lookup, so a brace command's chip shows the wrong entry) and, for a related entry whose id is
       // not a command id, resolves to null (a bare title). (#1025)
-      if (e) renderBuilderPaneInto({ _brace: { guide: e.id }, label: e.title, desc: '' }, container);
+      if (!e) return;
+      renderBuilderPaneInto({ _brace: { guide: e.id }, label: e.title, desc: '' }, container);
+      const title = container.querySelector('.guide-entry-title');   // the chip is gone; focusing the pane would load the command again
+      title.tabIndex = -1; title.focus();
     });
   });
 }
@@ -3542,7 +3540,7 @@ const BUILDER_FORMS = {
   '@table': { fields: [
     { name:'rows', label:'Rows', type:'number', min:1, max:8 },
     { name:'cols', label:'Columns', type:'number', min:1, max:8 },
-  ], insert: vals => starterTableText(+(vals.rows||3), +(vals.cols||3)) },
+  ], block: true, insert: vals => starterTableText(+(vals.rows||3), +(vals.cols||3)) },
   // @convert: amount + from/to units → a live {= convert()} math pill (built-in units, or /units-defined).
   // An unknown unit resolves to null → the existing #ERR pill (P4), so no client-side validation here.
   'convert': { fields: [
@@ -3643,18 +3641,13 @@ function builderFormApply(cmd, pane) {
   const node = nodeById(st.nodeId);
   if (!node || !st.content) { closeBuilder(); return; }
   const result = cfg.insert(vals);
-  // Strip trigger text and insert the result (shared strip math — stripTriggerRun).
-  // From node.text at the folded offset, never from the DOM (see builderSpliceText). (#1396)
-  const currentText = builderSpliceText(node);
-  const strip = stripTriggerRun(currentText, builderSpliceOffset(node, st.offset), st.query.length, result);
-  node.text = strip.text;
+  // Cut the trigger from node.text, never from the DOM (builderSpliceText), then insert as every @ command does.
+  node.text = stripTriggerRun(builderSpliceText(node), builderSpliceOffset(node, st.offset), st.query.length).text;
   st.content.innerHTML = editModeHTML(node);
-  try { setCaretByOffset(st.content, strip.caret); } catch (_) {}
   markDirty();
-  scheduleReconcile();
+  heldPlace = st;
   closeBuilder();
-  commitActiveEdit();
-  render();
+  (cfg.block ? applyBlockInsertion : applyInlineInsertion)(st.nodeId, st.offset, result);
 }
 // ─── builder nested dialog helpers ───────────────────────────────────────────
 
@@ -3663,7 +3656,6 @@ function builderRestoreTrigger() {
   const rs = _restoreState;
   rs.node.text = rs.text;
   rs.content.innerHTML = editModeHTML(rs.node);
-  try { setCaretByOffset(rs.content, rs.offset + rs.queryLen + 1); } catch (_) {}
   markDirty();
   _dialogRoot = null;
   _dialogCancel = null;
@@ -3680,11 +3672,11 @@ function builderRestoreTrigger() {
 // unfolded edit-mode space, so splicing the DOM text would write the glyphs back as the point's text
 // and prune the pill's record.
 //
-// node.text is the truth on both sides of that boundary, and foldedOffsetFor is the translator this
-// file already has. It is the IDENTITY while the node is still unfolded (no [[type:key]] tokens to
-// walk), so this is ONE rule for both states rather than a branch on whether the row still edits.
+// node.text is the truth on both sides of that boundary, and foldedOffsetFor the translator. It is the
+// IDENTITY while the node is still unfolded, so this is ONE rule for both states.
 function builderSpliceText(node) { return node.text; }
-function builderSpliceOffset(node, offset) { return foldedOffsetFor(node, offset); }
+// Except inside a link's label, where the trigger to cut really stands: an insert goes after the link, a cut must not.
+function builderSpliceOffset(node, offset) { const p = foldedPlace(node, offset); return p.label ? p.at - p.left : p.at; }
 
 function showNestedDialog(cmd, pane) {
   if (!builderState) return;
@@ -3695,13 +3687,12 @@ function showNestedDialog(cmd, pane) {
   const off = builderSpliceOffset(node, st.offset);
   _restoreState = { text: currentText, node, content: st.content, offset: off, queryLen: st.query.length };
   node.text = stripTriggerRun(currentText, off, st.query.length).text;
-  st.content.innerHTML = editModeHTML(node);
-  try { setCaretByOffset(st.content, off); } catch (_) {}
+  st.content.innerHTML = editModeHTML(node);   // no caret here: setting one would take focus from the window
   markDirty();
   _dialogRoot = pane;
   _dialogCancel = () => { builderRestoreTrigger(); renderBuilderPane(cmd); const searchEl = ioCard.querySelector('.builder-search'); if (searchEl && searchEl.isConnected) focusOnOpen(searchEl, ioCard); };
   _dialogGuideCmd = cmd;
-  insertInlineArtifact(cmd.id, st.nodeId, st.content);
+  insertInlineArtifact(cmd.id, st.nodeId, st.content, st);
 }
 
 // Keep the toolbar Command-browser button's pressed state in sync with the modal.
@@ -3716,11 +3707,13 @@ function syncBuilderBtn() {
 // The builder's visible front door (UXP-178): open it WITHOUT a typed /@{ trigger, from the
 // toolbar button, the /builder verb, or Ctrl/Cmd+K — in any verbosity tier (explicit intent is
 // honored regardless of the Guided-only typed-trigger gate). It resolves the point the user means,
-// enters edit with the caret at END of text, and sets builderState.offset there with query:''. That
-// caret-at-end position makes the existing apply/stripTriggerRun path a no-op strip (slice past the
-// end removes nothing), so no trigger char is fabricated or eaten — see openBuilder/applyBuilder.
+// enters edit with the caret at END of text, and sets builderState.offset there with query:'', so the
+// shared strip removes nothing (it slices past the end) — see openBuilder/applyBuilder.
 function launchBuilder() {
-  if (ioCard.classList.contains('builder-open')) { closeBuilderWindow(); return; }   // toggle off
+  if (ioCard.classList.contains('builder-open')) {   // toggle off: a cancel, but its own search is dropped, not handed back
+    if (!builderState?.trigger) document.querySelector('.builder-search').value = '';
+    closeBuilder(true); return;
+  }
   let id = captureCurrentPointId();                              // active edit → row cursor → anchor
   if (!id) id = root.children[0] && root.children[0].id;         // fallback: the first point
   const node = id && nodeById(id);
@@ -3728,11 +3721,13 @@ function launchBuilder() {
   if (node.type === 'base') { flashHint('Open All commands from a text point'); return; }
   const el = document.querySelector(`.node-content[data-id="${id}"]`);
   if (!el) return;
+  armChromeReturn();
+  const back = chromeReturn?.id === id ? chromeReturn.offset : null;   // where a cancel puts the caret
   if (!el.dataset.editing) enterEdit(el, node);
   el.focus();
   const end = editableText(el).length;
   try { setCaretByOffset(el, end); } catch (_) {}
-  builderState = { nodeId: id, content: el, trigger: null, offset: end, query: '', rawArg: '' };
+  builderState = { nodeId: id, content: el, trigger: null, offset: end, query: '', rawArg: '', back };
   openBuilder(null);
 }
 
@@ -3884,6 +3879,8 @@ function openBuilder(trigger) {
     if (!vis.length) return;
     const cmd = vis[activeIdx];
     if (!cmd) return;
+    // Another command's form is up and has cut the trigger: put it back, or this one cuts the text after it.
+    if (_restoreState && _dialogGuideCmd !== cmd) builderRestoreTrigger();
     // Commands with embedded forms: show the form in the right pane instead
     // of applying immediately. The form's submit handler does the insert + close.
     const formCfg = BUILDER_FORMS[cmd.id] || BUILDER_FORMS['@' + cmd.id];
@@ -3919,18 +3916,18 @@ function openBuilder(trigger) {
     if (builderPaneKind(cmd) === 'dialog') {
       // If form is already showing from browse, just submit it
       if (_dialogFormEl && !_dialogFormEl.disabled) { _dialogFormEl.click(); return; }
+      if (_restoreState) { pane.querySelector('input, textarea, .tpl-pick')?.focus(); return; }   // up, but not ready
       // Otherwise strip trigger text and open the form
       const currentText = builderSpliceText(node);                   // #1396
       const dOff = builderSpliceOffset(node, st.offset);
       _restoreState = { text: currentText, node, content: st.content, offset: dOff, queryLen: st.query.length };
       node.text = stripTriggerRun(currentText, dOff, st.query.length).text;
       st.content.innerHTML = editModeHTML(node);
-      try { setCaretByOffset(st.content, dOff); } catch (_) {}
       markDirty();
       _dialogRoot = pane;
       _dialogCancel = () => { builderRestoreTrigger(); renderBuilderPane(cmd); if (searchEl && searchEl.isConnected) focusOnOpen(searchEl, ioCard); };   // #1464: focus returns with the pane
       _dialogGuideCmd = cmd;
-      insertInlineArtifact(cmd.id, st.nodeId, st.content);
+      insertInlineArtifact(cmd.id, st.nodeId, st.content, st);
       return;
     }
     // /-commands are fully handled by slashApply, including every `:value` arm, so delegate
@@ -3967,7 +3964,7 @@ function openBuilder(trigger) {
       if (cmd.trigger === '/') {
         applyBlockCmd(cmd.id, st.nodeId, node, st.content);
       } else {
-        insertInlineArtifact(cmd.id, st.nodeId, st.content);
+        insertInlineArtifact(cmd.id, st.nodeId, st.content, st);
       }
     } else if (cmd.trigger === '{' && cmd._brace) {
       // Insert the brace scaffold — fall through to blink in content
@@ -4044,11 +4041,7 @@ function openBuilder(trigger) {
       enterPane();
     } else if (e.key === 'Escape') {
       e.stopPropagation();
-      // _dialogCancel returns to the BUILDER, so focus must go with it, or it falls onto the point
-      // BEHIND the overlay and typing lands invisibly under a full-screen modal. (#1464)
-      if (_dialogCancel) { _dialogCancel(); if (searchEl && searchEl.isConnected) searchEl.focus(); }
-      else if (pane.querySelector('.builder-form-cancel')) { pane.querySelector('.builder-form-cancel').click(); }
-      else closeBuilder(true);
+      builderStepBack();
     }
   });
   // Pane: Shift+Tab back to nav, Escape closes
@@ -4064,18 +4057,14 @@ function openBuilder(trigger) {
       // A focused BUTTON already does the right thing with Enter (the browser fires its click).
       // Hijacking Enter here would make Tab-to-Cancel-then-Enter submit the form. Let any button
       // keep its native activation. (#1464)
-      if (e.target.closest && e.target.closest('button')) return;
+      if (e.target.closest && e.target.closest('button, .guide-entry-title')) return;   // a topic title: nothing to insert
       e.preventDefault();
       if (_dialogFormEl && !_dialogFormEl.disabled) { _dialogFormEl.click(); }
       else if (pane.querySelector('.builder-form-submit')) { builderFormApply(visibleCmds()[activeIdx], pane); }
       else applyBuilder();
     } else if (e.key === 'Escape') {
       e.stopPropagation();
-      // _dialogCancel returns to the BUILDER, so focus must go with it, or it falls onto the point
-      // BEHIND the overlay and typing lands invisibly under a full-screen modal. (#1464)
-      if (_dialogCancel) { _dialogCancel(); if (searchEl && searchEl.isConnected) searchEl.focus(); }
-      else if (pane.querySelector('.builder-form-cancel')) { pane.querySelector('.builder-form-cancel').click(); }
-      else closeBuilder(true);
+      builderStepBack();
     }
   });
   // Load dialog form or GUIDE entry when pane receives focus (Tab/Right from search or nav)
@@ -4111,7 +4100,8 @@ function openBuilder(trigger) {
   function enterPane() {
     (formIsUp() && pane.querySelector('input:not(:disabled), select, textarea') || pane).focus();
   }
-  pane.addEventListener('focus', () => {
+  pane.addEventListener('focus', e => {
+    if (pane.contains(e.relatedTarget)) return;   // a click between its own controls, not an arrival
     const vis = visibleCmds();
     if (vis.length) loadPaneForCmd(vis[activeIdx]);
   });
@@ -4189,35 +4179,46 @@ function openBuilder(trigger) {
   if (trigger) searchEl.focus(); else focusOnOpen(searchEl, ioCard);   // a typed / @ { is mid-word: keep typing
 }
 
+// Escape in All commands: out of the form that is open, else out of the window.
+function builderStepBack() {
+  const formCancel = ioCard.querySelector('.builder-form-cancel');
+  // _dialogCancel returns to the BUILDER, so focus must go with it, or it falls onto the point
+  // BEHIND the overlay and typing lands invisibly under a full-screen modal. (#1464)
+  if (_dialogCancel) { _dialogCancel(); ioCard.querySelector('.builder-search')?.focus(); }
+  else if (formCancel) formCancel.click();
+  else closeBuilder(true);
+}
+
 // The one closeBuilder — shared by openBuilder (via ioCancel + its handlers) and the top-level
 // builderFormApply. Restores a stripped trigger if a nested dialog was mid-flight, then tears down. #1024
 function closeBuilder(cancelled = false) {
   // builderRestoreTrigger sets its own caret (after the restored trigger run), so disarm the
   // chrome-return or the rAF below would overwrite it a frame later with the pre-open offset.
   if (_restoreState) { builderRestoreTrigger(); chromeReturn = null; }
-  // A DISMISS (Escape, backdrop) must hand back what was typed. Only on cancel -- an apply
-  // has already spliced its own result in through stripTriggerRun, so restoring here would double
-  // it. The search box is the only place these characters ever existed. (#1108)
-  else if (cancelled) builderReturnTypedText();
+  // A DISMISS hands back what was typed, from inside a form too. Only on cancel: an apply has already
+  // spliced its own result in. The search box is the only place these characters ever existed. (#1108)
+  if (cancelled) builderReturnTypedText();
   closeBuilderWindow();
 }
 
-// Put the palette's search text back into the point it was typed from (#1108).
+// Put the palette's search text back into the point it was typed from (#1108), and the caret after it.
 function builderReturnTypedText() {
-  const st = builderState;
-  if (!st) return;
-  const typed = document.querySelector('.builder-search')?.value || '';
-  if (!typed) return;
-  const node = nodeById(st.nodeId);
+  const st = builderState, node = st && nodeById(st.nodeId);
   if (!node || !st.content) return;
-  // This splices too, so it needs the same text and coordinate space as the apply path; reading
-  // the refolded row's DOM here would destroy a pill on the way OUT of the palette. (#1396)
-  const r = restoreTypedRun(builderSpliceText(node), builderSpliceOffset(node, st.offset), st.query.length, typed);
-  node.text = r.text;
-  st.content.innerHTML = editModeHTML(node);
-  try { setCaretByOffset(st.content, r.caret); } catch (_) {}
-  chromeReturn = null;   // the caret is already where the typing left off
-  markDirty();
+  const typed = document.querySelector('.builder-search')?.value || '';
+  // The apply path's text and coordinates: the refolded row's DOM would destroy a pill. (#1396)
+  const from = builderSpliceOffset(node, st.offset), run = (st.trigger ? 1 : 0) + (typed || st.query).length;
+  if (typed) {
+    node.text = restoreTypedRun(builderSpliceText(node), from, st.query.length, typed).text;
+    st.content.innerHTML = editModeHTML(node);
+    markDirty();
+  }
+  // Last, and as the reopened editor will count it: entering edit redraws the point and drops a caret
+  // set here, and it may spell a pill longer than it was typed.
+  const at = run ? from + run : st.back == null ? null : builderSpliceOffset(node, st.back);
+  const offset = at == null ? null : unfoldedPrefixLen(node, node.text.slice(0, at));
+  if (typed && st.trigger) _dismissedRun = { id: node.id, offset: offset - run };
+  chromeReturn = { id: node.id, offset };
 }
 
 document.addEventListener('keydown', e => {

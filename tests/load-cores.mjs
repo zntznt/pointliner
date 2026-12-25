@@ -357,7 +357,7 @@ export function loadCores() {
     'clockFillFor','completingChildIndex','clockCompletionCue','progressCount','tallyMarkers',
     'parseMeter','resolveMeter','meterBar','formatMeter','meterPool','childPropNumber',
     'parseActionPill','actionRhsValue','actionNewValue','formatStatValue','resolveStatTarget','formatStatLike',
-    'artifactToShorthand','unfoldedPrefixLen','foldedOffsetFor',
+    'artifactToShorthand','unfoldedPrefixLen','foldedOffsetFor','reopenedOffset','rebaseSpans','builderSpliceOffset',
     'unfoldArtifacts','refoldArtifacts','applyRefold','foldedTextForSave',
     'anchorEditInlines','zwspOnlyToward','highlightGrammarText','grSrcSpanClean',
     'parseSequence','seqDeclParts','ruleDeclParts','makeGrammarRoll','sequenceLint','collectSequences','sequenceForKeyword','keywordIsDone','keywordIsHeld','seqDefString',

@@ -110,17 +110,33 @@ function promoteBraceBodyIn(node, body, say) {
 // Scan all top-level {…} in node.text and promote each valid one. Outer braces
 // win (a nested {b|c} inside {a|{b|c}} rides along in the grammar def). Used as
 // the catch-all on exitEdit and after paste. Returns true if anything changed.
-// #766: key → the LITERAL `{…}` width of a token just promoted from typed shorthand in the most
-// recent promote pass. foldedOffsetFor consults it so a caret offset captured against the user's
-// literal (e.g. `{=1+1}`, 6 chars) is not mistranslated by artifactToShorthand's CANONICAL form
-// (`{= 1+1}`, 7). Reset every promote; every foldedOffsetFor caller does blur()→promote immediately
-// before it, so the map is always fresh for that node (keys are globally unique, so a leftover entry
-// never false-matches another node's token). unfoldedPrefixLen does NOT consult it — it measures the
-// canonical re-unfolded buffer. In-memory only; never serialized.
+// #766: key → the LITERAL `{…}` width of a token just promoted from typed shorthand, for foldedOffsetFor:
+// a caret read against `{=1+1}` (6 chars) is not one read against the CANONICAL `{= 1+1}` (7). Reset
+// every promote, which every caller has just run; keys are globally unique, so a leftover never matches
+// another node's token. unfoldedPrefixLen does NOT consult it: it measures the re-unfolded buffer.
 let _promotedLit = new Map();
+// What that pass resized, in order: { at, len, width } = where the result stands, its length ({prop …} becomes
+// a chip and leaves 0), and the width of what was typed there.
+let _promotedEdits = [];
+// The same for everything the last commit did to a point: { id, spans }. Dropped on reopening: from there
+// the text IS what the caret counts.
+let _typedWidths = null;
+// Pure: spans recorded against a text, carried through a later rewrite of it (same shape, in its own output).
+// A span inside a rewritten stretch is part of it from then on, and its typed width goes with it.
+function rebaseSpans(spans, edits) {
+  let grown = 0;
+  const done = edits.map(e => { const from = e.at - grown; grown += e.len - e.width; return { ...e, from, to: from + e.width, grew: e.len - e.width }; });
+  const out = [];
+  for (const s of spans) {
+    const into = done.find(e => s.at + s.len > e.from && s.at < e.to);
+    if (into) into.width += s.width - s.len;
+    else out.push({ ...s, at: done.reduce((at, e) => e.to <= s.at ? at + e.grew : at, s.at) });
+  }
+  return [...out, ...done.map(({ at, len, width }) => ({ at, len, width }))].sort((a, b) => a.at - b.at || a.len - b.len);
+}
 function promoteInlineShorthand(node, say) {
   const voice = typeof say === 'function' ? say : flashHint;
-  _promotedLit = new Map();
+  _promotedLit = new Map(); _promotedEdits = [];
   const text = node.text;
   if (text.indexOf('{') < 0 || braceDepthExceeds(text)) return false;
   const codeSpans = codeSpanRanges(text);   // a `{2d6}` inside inline code stays literal (the escape hatch)
@@ -133,6 +149,7 @@ function promoteInlineShorthand(node, say) {
         const token = promoteBraceBody(node, text.slice(i + 1, j), voice);
         const km = token && token.match(/^\[\[[a-z]+:([a-z0-9]+)\]\]$/i);
         if (km) _promotedLit.set(km[1], litLen);
+        if (token != null) _promotedEdits.push({ at: out.length, len: token.length, width: litLen });
         // token: a [[…]] pill token, OR '' for a sidecar write that leaves no inline trace ({prop …}
         // → a chip, not a pill), OR null = not promotable (keep the brace as literal text). So the
         // guard is "promoted at all" (!= null), not "truthy" — '' must count as consumed.
@@ -243,7 +260,10 @@ function retryPendingBraces(from) {
       // No brace pre-test here: promoteInlineShorthand's own first line short-circuits a
       // brace-free point, so duplicating it would only add a second place to keep in step.
       const before = n.text;
-      if (promoteInlineShorthand(n) && n.text !== before) done.push({ id: n.id, before });
+      if (promoteInlineShorthand(n) && n.text !== before) {
+        done.push({ id: n.id, before });
+        if (_typedWidths && _typedWidths.id === n.id) _typedWidths.spans = rebaseSpans(_typedWidths.spans, _promotedEdits);   // the committed point itself was waiting
+      }
     }
     for (const c of (n.children || [])) visit(c);
   };
@@ -459,23 +479,38 @@ function unfoldedPrefixLen(node, prefix) {
 // a caret can sit inside editable {…} text but a splice must never land inside a
 // token. Offsets are monotonic, so [start,end) ranges stay ordered. Reads _promotedLit
 // (#766) for a token just promoted from typed shorthand, whose captured offset was against
-// the user's LITERAL {…} width, not artifactToShorthand's canonical rebuild.
-function foldedOffsetFor(node, offset) {
-  const RE = /\[\[(dice|math|var|grammar|est|markov|seq|query):([a-z0-9]+)\]\]/gi;
-  const text = node.text;
-  let u = 0, last = 0, m;
-  while ((m = RE.exec(text)) !== null) {
-    const gap = m.index - last;
-    if (offset <= u + gap) return last + (offset - u);
-    u += gap;
-    const arr = node[m[1] === 'var' ? 'vars' : m[1]];
-    const sh = artifactToShorthand(m[1], arr?.find(r => r.key === m[2]));
-    const lit = _promotedLit.get(m[2]);   // #766: the literal width if just promoted from typed shorthand
-    u += lit != null ? lit : (sh == null ? m[0].length : sh.length);
-    last = m.index + m[0].length;
-    if (offset < u) return last; // inside the unfolded span → after the token
+// the user's LITERAL {…} width, not artifactToShorthand's canonical rebuild. A `[[Name]]` the
+// commit just made a `[[#id]]`, or a brace it took out, is the same case (_typedWidths).
+function foldedOffsetFor(node, offset) { return foldedPlace(node, offset).at; }
+// `left`: how far short of the end of a token the offset stood, 0 anywhere else and where the typed text is gone.
+// `label`: that token is a link that was there all along, so the place inside it still exists.
+function foldedPlace(node, offset) {
+  const RE = /\[\[(?:(dice|math|var|grammar|est|markov|seq|query):([a-z0-9]+)|#[^\]\n]+)\]\]/gi;
+  const text = node.text, was = _typedWidths && _typedWidths.id === node.id ? _typedWidths.spans : null;
+  const spans = (was || []).map(s => ({ at: s.at, end: s.at + s.len, width: s.width, kept: s.len && text[s.at + 2] !== '#' }));
+  for (const m of text.matchAll(RE)) {
+    if (!m[1] && !was) continue;   // the point is open: a link is as wide as it reads, and its label can be edited
+    if (was?.some(s => s.len && s.at === m.index)) continue;
+    const sh = m[1] && artifactToShorthand(m[1], node[m[1] === 'var' ? 'vars' : m[1]]?.find(r => r.key === m[2]));
+    const lit = m[1] && _promotedLit.get(m[2]);   // #766: the literal width if just promoted from typed shorthand
+    spans.push({ at: m.index, end: m.index + m[0].length, width: lit ?? sh?.length ?? m[0].length, kept: true, label: !m[1] });
   }
-  return Math.min(last + (offset - u), text.length);
+  spans.sort((a, b) => a.at - b.at || a.end - b.end);
+  let u = 0, last = 0;
+  for (const s of spans) {
+    if (offset <= u + s.at - last) break;
+    u += s.at - last + s.width;
+    last = s.end;
+    if (offset < u) return { at: last, left: s.kept ? u - offset : 0, label: s.label }; // inside the unfolded span → after the token
+  }
+  return { at: Math.min(last + (offset - u), text.length), left: 0 };
+}
+// Where a caret read BEFORE the point committed stands once it is reopened: the commit may have
+// made a typed link longer or respelled a typed {…}. null stays null (no caret was read).
+function reopenedOffset(node, offset) {
+  if (offset == null || !node || node.type === 'base') return offset;   // a base is edited as its raw text
+  const { at, left } = foldedPlace(node, offset);
+  return unfoldedPrefixLen(node, node.text.slice(0, at)) - left;
 }
 
 // While a node is in edit mode its text transiently holds {…} grammar source in

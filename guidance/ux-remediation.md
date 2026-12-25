@@ -6628,7 +6628,7 @@ topic pages, so its title and its reading pane carry them too. Its command list 
 
 ## UXP-334 -- the builder's See-also chips drop focus to `<body>` (#1552)
 
-**Status: open.** P3. Found while driving #1552; a fix was attempted, measured, and rejected.
+**Status: shipped.** P3 / P1. Found while driving #1552; a fix was attempted, measured, and rejected.
 
 ### The defect, driven
 
@@ -6645,6 +6645,13 @@ that patch a mouse click on the second chip left the title on "Ready-made patter
 advancing. Something in the builder re-renders on focus and fights the naive fix. Whoever takes this
 must drive **both** paths, not just the keyboard one. Site: the
 `container.querySelectorAll('.guide-related-chip')` loop below `renderBuilderPaneInto`.
+
+**Shipped (2026-12-24):** the naive fix failed because the pane's own `focus` handler loads the selected
+command, so focusing the pane threw the new topic away. Focus goes to the new topic's title instead, and
+the pane reloads only when focus arrives from outside it, so a click in the text no longer goes back
+either. Driving it showed the same dead end everywhere: in all 48 dialogs, the graph and the timeline, a
+click on a blank part sent focus to `<body>`, where Escape is not heard and Enter opened the point behind.
+The cards take focus themselves now, the File menu too (`tabindex="-1"`), and Shift+Tab from a card wraps inside it.
 
 ---
 
@@ -6746,7 +6753,7 @@ pill. `@action` gets a branch that inserts `{hp -= 1d6}`, the working action the
 
 ## UXP-337 -- applying Cite with no footnotes leaves the builder open over the hint
 
-**Status: open.** P4 / P3. Found while measuring UXP-336's family; not in its scope.
+**Status: shipped.** P4 / P3. Found while measuring UXP-336's family; not in its scope.
 
 `cite` is a dialog row (`openCitePicker`). With at least one footnote, a click or Enter replaces the
 builder with the Cite picker, which works. With **none**, `openCitePicker` flashes "No footnotes to
@@ -6759,6 +6766,11 @@ UXP-336.
 With nothing to cite, the row should say so where the user is looking (the builder pane, or the Cite
 row itself) and keep focus in the builder, or close the builder before the hint. Drive both states
 (no footnotes, one footnote) and both doors (click, Enter).
+
+**Shipped (2026-12-24):** driven again before the fix, it was worse than recorded: the next letter typed went
+into the point behind the window, at its start, and Escape no longer closed the window. With nothing to cite,
+the row now hands focus back to the window through the same `_dialogCancel` a form's own Cancel uses, and the
+hint shows over it. Driven by Enter, by a click and from All commands; with one footnote nothing changed.
 
 ---
 

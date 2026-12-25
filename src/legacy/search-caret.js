@@ -2924,7 +2924,12 @@ function enterEdit(content, node) {
   selFocusId = node.id;
   content.dataset.editing = '1';
   content.dataset.prevText = node.text; // baseline for a lightweight text-undo entry
+  // Reopened, the point counts by its new text: move what is held against the old, once, here.
+  for (const p of new Set([builderState, heldPlace])) if (p?.nodeId === node.id) {
+    p.offset = reopenedOffset(node, p.offset); p.back = reopenedOffset(node, p.back);
+  }
   unfoldArtifacts(node); // inline-able [[type:key]] tokens → editable {…} grammar text
+  _typedWidths = null;
   content.innerHTML = editModeHTML(node);
   activeContentId = node.id;
   scheduleReconcile(); // raw markdown text may differ in height from rendered HTML
@@ -3060,7 +3065,8 @@ function exitEdit(content, node) {
   // `[[#id]]`. Resolve the unambiguous case to that exact token on commit; on zero/many matches
   // leave it literal and point once at the picker. Text is only rewritten for a single exact match.
   { const lr = resolveTypedLinks(node.text, root, node.id);
-    if (lr.text !== node.text) node.text = lr.text;
+    node.text = lr.text;
+    _typedWidths = { id: node.id, spans: rebaseSpans(_promotedEdits, lr.edits) };
     if (lr.unresolved.length) maybeNudgeTypedLink(lr.unresolved[0]); }
   warnVarDeclRipple(node, declsBefore, prevText); // announce value changes / confirm orphaning renames
   // A paragraph never re-derives: `# `/`> `/`- [ ]` on ANY line (the first included) is
@@ -3100,6 +3106,9 @@ function exitEdit(content, node) {
     : nameSetSignature(nodePropVars(node)) !== propsBefore ? retryPendingBraces(node)
     : [];
   if (promotedPending.length) markDirty();   // the sweep wrote text + sidecars
+  // The text is final from here. Both were read off it as typed, and are used on the reopened point.
+  lastEdit.offset = reopenedOffset(node, lastEdit.offset);
+  if (chromeReturn?.id === node.id) chromeReturn.offset = reopenedOffset(node, chromeReturn.offset);
   if (_pendingFullRender || _pendingVarBaseRender) {
     // A structural change during this edit (link-and-create added a point) needs
     // the WHOLE tree repainted, not just this node — safe now that edit is ending

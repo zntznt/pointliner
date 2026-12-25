@@ -1585,7 +1585,7 @@ function duplicateTitleIds(rootNode) {
 // Pure: no DOM, no cache. Early-returns before the tree walk when there is no `[[` to resolve.
 function resolveTypedLinks(text, rootNode, selfId) {
   const src = String(text || '');
-  if (!src.includes('[[')) return { text: src, unresolved: [] };
+  if (!src.includes('[[')) return { text: src, unresolved: [], edits: [] };
   const byName = new Map();   // lowercased name -> Set(ids)
   function walk(n) {
     if (n.id !== selfId) {
@@ -1598,8 +1598,9 @@ function resolveTypedLinks(text, rootNode, selfId) {
   }
   // walk CHILDREN, not the container root (which has no title) — mirrors duplicateTitleIds.
   if (rootNode?.children) for (const c of rootNode.children) walk(c);
-  const unresolved = [];
-  const out = src.replace(/\[\[([^#\]\n][^\]\n]*)\]\]/g, (whole, inner) => {
+  const unresolved = [], edits = [];   // edits: each new token, as rebaseSpans takes them
+  let grown = 0;
+  const out = src.replace(/\[\[([^#\]\n][^\]\n]*)\]\]/g, (whole, inner, i) => {
     const title = inner.trim();
     // Never treat a NON-title token as a hand-typed link. Two forms slip through the "first char
     // is not #" guard and must be left alone: a promoted pill's artifact token `[[type:key]]`
@@ -1610,11 +1611,16 @@ function resolveTypedLinks(text, rootNode, selfId) {
     // A real title with a colon ("Act 1: Rising") has a space and never matches the token shape.
     if (title.includes('#') || /^[a-z][a-z0-9]*:[a-z0-9]+$/i.test(title)) return whole;
     const ids = byName.get(title.toLowerCase());
-    if (ids && ids.size === 1) return `[[#${[...ids][0]}]]`;
+    if (ids && ids.size === 1) {
+      const token = `[[#${[...ids][0]}]]`;
+      edits.push({ at: i + grown, len: token.length, width: whole.length });
+      grown += token.length - whole.length;
+      return token;
+    }
     unresolved.push(title);
     return whole;
   });
-  return { text: out, unresolved };
+  return { text: out, unresolved, edits };
 }
 
 // Filter a collectTags() list by prefix (case-insensitive, anchored at start).
@@ -3392,7 +3398,7 @@ function openOracleDialog({ title = 'Yes/No oracle', submitLabel = 'Insert', bod
     guideId: 'oracle',   // #466
     title, submitLabel,
     fields: [
-      { key: 'body', label: 'Odds (Yes weight | No weight)', value: body, chips,
+      { key: 'body', label: 'Odds (Yes weight | No weight)', value: body, chips, tapFirst: true,
         placeholder: 'Yes 3 | No 1',
         hint: 'Pick a likelihood, or set the odds yourself. A "+ swing" chip adds the Yes-and / No-but twists (a six-way answer). The weight after each option tunes its chance, and can be a {= expression} over variables. Click the pill to ask again.',
         preview: v => {

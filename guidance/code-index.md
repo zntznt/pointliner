@@ -1462,7 +1462,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `slashState`
 - `isSlashMenuOpen` — "open" = slashState exists, NOT the visible .on class — so in lean mode (where the panel never
 - `insertSigilNeedsSpace` — "/" opens the point-level menu, "@" opens the inline-insert menu.
-- `checkSlash` — `opts.force` = a BUTTON asked for this menu, so the bare-trigger carve-out below does not apply.
+- `_dismissedRun` — `opts.force` = a BUTTON asked for this menu, so the bare-trigger carve-out below does not apply.
+- `checkSlash`
 - `slashFooterHTML` — Footer content for the / and @ menus: a one-line description plus, when the
 - `renderSlashMenu`
 - `positionSlashMenu`
@@ -1494,7 +1495,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `announceDebut` — Insert an inline artifact at the current caret (used by the "@" menu).
 - `DIRECT_INSERTS` — UXP-336: the @ inserts that open NO dialog. For these, insertInlineArtifact is the insert itself,
 - `builderPaneKind` — UXP-336: what the builder's right pane shows for a command, and so what applying it does. One
-- `insertInlineArtifact`
+- `heldPlace` — The place the open dialog will insert at: { nodeId, offset }, moved along when its point is reopened (enterEdit).
+- `insertInlineArtifact` — `at` is where the trigger stood when the caller knows: the command window has taken the caret with it.
 
 ## "@" insert menu inside base cells
 
@@ -1504,6 +1506,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `insertCellArtifact` — Cell flavor of insertInlineArtifact: records go on the node's sidecars as
 - `rangeOffset` — Logical character offset of a (container, off) DOM point within el's text.
 - `applyInlineInsertion` — Insert raw markdown at a caret offset.
+- `applyBlockInsertion` — The same for a block (a table), which only renders on lines of its own.
 - `applyInlineReplace` — Replace the text span [start,end) of a node with `str`, then drop back into
 
 ## inline-insert dialog
@@ -1550,6 +1553,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `liveReturnTarget` — #1705: the element a dialog captured on open is stale by the time a COMMIT closes it, because the
 - `returnTwin` — The DOM half: a point by its data-id, a base control by the stable key refreshTable already uses.
 - `closeBuilderWindow` — Close the builder window after a nested dialog submits. Clears builder state,
+- `keepPageKeys` — A window's card takes a click on a blank part of it (tabindex=-1), and the page keys with it. A list that
 
 ## #844: guard rails for the shared #io-card
 
@@ -1824,6 +1828,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `promoteBraceBody` — Promotion is one of the two places a {roll:} resolves (the other is rerollGrammar), and it is
 - `promoteBraceBodyIn`
 - `_promotedLit` — Scan all top-level {…} in node.text and promote each valid one. Outer braces
+- `_promotedEdits` — What that pass resized, in order: { at, len, width } = where the result stands, its length ({prop …} becomes
+- `_typedWidths` — The same for everything the last commit did to a point: { id, spans }. Dropped on reopening: from there
+- `rebaseSpans` — Pure: spans recorded against a text, carried through a later rewrite of it (same shape, in its own output).
 - `promoteInlineShorthand`
 - `nameSetSignature` — #1357: the set of NAMES in a { name: value } map, as a comparable string. Only the names
 - `pendingBraceMessage` — How many points were waiting on the value this edit just supplied (#1357). P4: the promotion
@@ -1835,6 +1842,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `artifactToShorthand` — Inline-able artifact ⇄ grammar source. Returns the {…} text an artifact
 - `unfoldedPrefixLen` — Length `prefix` would have after unfoldArtifacts rewrites its inline-able tokens
 - `foldedOffsetFor` — The inverse: translate an offset captured against the UNFOLDED edit buffer into
+- `foldedPlace` — `left`: how far short of the end of a token the offset stood, 0 anywhere else and where the typed text is gone.
+- `reopenedOffset` — Where a caret read BEFORE the point committed stands once it is reopened: the commit may have
 - `_unfoldData` — While a node is in edit mode its text transiently holds {…} grammar source in
 - `artifactTokenRe` — Entering edit mode: rewrite each inline-able token in node.text to its {…} source
 - `unfoldTokensIn` — The STRING half of unfolding -- tokens back to the shorthand the user typed -- with no
@@ -2156,6 +2165,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `focusNode` — Focus a point's row; focus lands SYNCHRONOUSLY when the row already exists in the DOM
 - `_focusNodeGo`
 - `focusNodeAtOffset` — Like focusNode but lands the caret at a logical character `offset` (unfolded
+- `resumeAtOffset` — For an offset read off the live edit BEFORE a re-render that committed it (a move, a zoom, a repaint).
 
 ## arrow-key cross-node navigation
 
@@ -2692,7 +2702,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `syncWebImagesToggle` — The per-document web-image control (#1328), the revocation half of the #1325 opt-in. The label names the
 - `syncVerbosityCard` — Guidance level is a 3-choice CARD (modes batch, item 4): picking a tier sets it IN PLACE and
 - `syncVerbosityStrip`
-- `caretKeepPlan` — The verbosity dial is a DISPLAY setting -- it changes which teaching aids show -- so it must not
+- `caretKeepPlan` — The verbosity dial is a DISPLAY setting, so it must not end your edit. A bare `render()` tears down
 - `renderKeepingCaret`
 - `setVerbosity`
 
@@ -2838,13 +2848,14 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 - `builderRestoreTrigger`
 - `builderSpliceText` — The text a builder apply must splice, and the offset in ITS coordinate space. (#1396)
-- `builderSpliceOffset`
+- `builderSpliceOffset` — Except inside a link's label, where the trigger to cut really stands: an insert goes after the link, a cut must not.
 - `showNestedDialog`
 - `syncBuilderBtn` — Keep the toolbar Command-browser button's pressed state in sync with the modal.
 - `launchBuilder` — The builder's visible front door (UXP-178): open it WITHOUT a typed /@{ trigger, from the
 - `openBuilder`
+- `builderStepBack` — Escape in All commands: out of the form that is open, else out of the window.
 - `closeBuilder` — The one closeBuilder — shared by openBuilder (via ioCancel + its handlers) and the top-level
-- `builderReturnTypedText` — Put the palette's search text back into the point it was typed from (#1108).
+- `builderReturnTypedText` — Put the palette's search text back into the point it was typed from (#1108), and the caret after it.
 - `setPrinting`
 - `syncBottomDockedPanels` — Keep every bottom-docked panel above the software keyboard; each sync function no-ops its
 
