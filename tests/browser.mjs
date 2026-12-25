@@ -1150,6 +1150,46 @@ test('keyboard door: Shift+F10 opens the bullet menu and focus lands INSIDE it',
   assert.ok(r.focusInMenu, 'focus is inside the menu, not merely near it: ' + r.landed);
   await pg.close();
 });
+// The menu and the picker share one box, so the menu's own clean-up took the picker's focus for its own leftovers.
+test('every way into the state picker by keyboard keeps the keys in it, and hands the point back ready to go on', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const start = t => pg.evaluate(t => { hideBpop(); document.activeElement?.blur(); const n = mkNode(t); n.type = deriveTypeFromText(t) || n.type; root.children = [mkNode('Above'), n, mkNode('Below')]; buildIndex(root, null); markDirty(); render(); }, t);
+  const row = async () => { await waitFn(pg, () => bpop.contains(document.activeElement));
+    await pg.evaluate(() => { [...bpop.querySelectorAll('.cmd-item')].find(e => /^Set state/.test(e.textContent.trim())).focus(); }); await pg.keyboard.press('Enter'); };
+  const DOORS = {
+    'Enter on the bullet': async () => { await pg.evaluate(() => document.querySelectorAll('.bullet')[1].focus()); await pg.keyboard.press('Enter'); await row(); },
+    'the menu key in the text': async () => { await pg.evaluate(() => focusNodeAtOffset(root.children[1].id, 9)); await pg.keyboard.press('Shift+F10'); await row(); },
+    'the menu key on the row cursor': async () => { await pg.evaluate(() => moveRowCursor(root.children[1].id)); await pg.keyboard.press('Shift+F10'); await row(); },
+    'the badge': async () => { await pg.evaluate(() => document.querySelector('.todo-state')?.focus()); await pg.keyboard.press('Enter'); },
+  };
+  const rows = () => pg.evaluate(() => { commitActiveEdit(); return root.children.map(n => n.text); });
+  for (const [door, go] of Object.entries(DOORS)) for (const [text, next] of [['#TODO Call Ana', '#NEXT Call Ana'], ['- [ ] Buy tickets', '#TODO - [ ] Buy tickets']]) {
+    if (door === 'the badge' && text[0] !== '#') continue;
+    for (const [keys, want] of [[['ArrowDown', 'Enter'], next], [['Escape'], text], [['Enter'], text]]) {
+      await start(text); await settle(pg); await go(); await settle(pg);
+      assert.ok(await pg.evaluate(() => !!document.activeElement.closest('#bpop .tp-chip')), `${door}, ${text}: the picker has the keyboard`);
+      for (const k of keys) await pg.keyboard.press(k);
+      await settle(pg); await pg.keyboard.type('!');
+      assert.deepEqual(await rows(), ['Above', want + '!', 'Below'], `${door}, ${text}, ${keys.join(' ')}: no point split, and typing goes on after the text`);
+    }
+  }
+  // A to-do with no words yet: what is typed next is its text, not the end of its state.
+  await start('#TODO '); await settle(pg); await DOORS['the badge'](); await settle(pg); await pg.keyboard.press('ArrowDown'); await pg.keyboard.press('Enter'); await settle(pg); await pg.keyboard.type('Buy milk');
+  assert.deepEqual(await rows(), ['Above', '#NEXT Buy milk', 'Below']);
+  // A point taller than the window: its end is brought into view.
+  await start('#TODO ' + 'a long line of words '.repeat(700)); await settle(pg); await pg.evaluate(() => { scrollTo(0, 0); focusNodeAtOffset(root.children[1].id, 6); }); await pg.keyboard.press('Shift+F10'); await waitFn(pg, () => bpop.contains(document.activeElement));
+  await pg.keyboard.press('Escape'); await settle(pg);
+  assert.ok(await pg.evaluate(() => { const r = caretRectIn(document.activeElement); return r && r.top >= 0 && r.bottom <= innerHeight; }), 'the caret is on screen');
+  // Not for a window that knows where the caret was: the graph gives it back at the top, and the page stays there.
+  await pg.evaluate(() => { focusNodeAtOffset(root.children[1].id, 6); scrollTo(0, 0); openGraph(); }); await settle(pg); await pg.keyboard.press('Escape'); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => [getCaretOffset(document.activeElement), scrollY]), [6, 0]);
+  // The menu itself, closed without choosing.
+  await start('#TODO Call Ana'); await settle(pg); await pg.evaluate(() => focusNodeAtOffset(root.children[1].id, 9)); await pg.keyboard.press('Shift+F10'); await waitFn(pg, () => bpop.contains(document.activeElement));
+  await pg.keyboard.press('Escape'); await settle(pg); await pg.keyboard.type('!');
+  assert.deepEqual(await rows(), ['Above', '#TODO Call Ana!', 'Below']);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
 
 // #1873: a click inside the 200 ms hover dwell zoomed in, re-rendered the row away, and then the
 // dwell timer opened the point menu against the DETACHED bullet, pinned at the window's top-left.

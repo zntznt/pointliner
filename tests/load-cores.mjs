@@ -306,7 +306,7 @@ export function loadCores() {
     'tblfmGetAssign', 'tblfmSetAssign',
     'mtModelText', 'mtModel', 'mtModelRead', 'isVarBase', 'baseFrozenMarkdown', 'baseRecipeMarkdown', 'baseToStaticText', 'baseExportText',
     'mtColumnLabel',   // #811: the columns-menu door's per-column label
-    'parseTodo','formatTodo','collapseDoubledKeyword','collapseTaskKeywordCollision','cyclePriority',
+    'parseTodo','formatTodo','chosenTodo','collapseDoubledKeyword','collapseTaskKeywordCollision','cyclePriority',
     'cycleTodoState','cycleTodoPriority','todoSortKey','compareTodo','sortChildrenByProp','applyTodoCycleToNodes',   // LEAN FLOOR: bulk state/priority
     'setTodoState','setTodoPriority',
     'commitTodoDone','rollForwardRepeat','reopenTaskText',   // #1502: the one writer for a done-flip, and the roll it drives

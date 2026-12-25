@@ -1844,7 +1844,7 @@ function bpopRestoreAfterAction(nodeId, fallbackIdx) {
     // frame after hideBpop (which only drops a class), so a plain !== body test reads as "the action
     // placed focus" and bails, and focus falls to <body> a moment later anyway. Measured.
     const ae = document.activeElement;
-    if (ae && ae !== document.body && !bpop.contains(ae)) return;   // the action placed focus deliberately
+    if (ae && ae !== document.body && (!bpop.contains(ae) || bpop.classList.contains('on'))) return;   // the action placed focus deliberately, in a picker it opened here too
     bpopReturnFocus = nodeId;
     bpopRestoreFocus(fallbackIdx);
   });
@@ -1854,14 +1854,14 @@ function bpopRestoreFocus(fallbackIdx = null) {
   const id = bpopReturnFocus; bpopReturnFocus = null;
   if (!id) return;
   const live = document.querySelector(`.node-content[data-id="${CSS.escape(String(id))}"]`);
-  if (live) { live.focus(); return; }
+  if (live) { focusReturnTarget(live); keepCaretInView(live); return; }   // at the end of the text: at its start, a letter typed next broke the `#TODO`
   // #1411: the row can be GONE, and by the user's own doing -- choosing DONE with "Show done" off
   // hides it. Landing on <body> there would be the #1400 dead end, so take the point that now
   // occupies its place, the same "surviving neighbour" rule the delete ops use. The flash still
   // explains where the row went; this just stops the next Tab restarting from the top of the page.
   if (fallbackIdx == null) return;
   const rows = [...document.querySelectorAll('.node-content[data-id]')];
-  if (rows.length) rows[Math.min(fallbackIdx, rows.length - 1)]?.focus();
+  if (rows.length) focusReturnTarget(rows[Math.min(fallbackIdx, rows.length - 1)]);
 }
 
 // ── column panel one-time init ────────────────────────────────────────────

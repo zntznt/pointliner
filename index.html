@@ -4183,6 +4183,8 @@ function formatTodo({ keyword, priority, body }) {
   body = body || '';
   return head ? (body ? head + ' ' + body : head) : body;
 }
+// The same for a state or priority just chosen: with no words yet the space stays, or the next letter runs into it.
+function chosenTodo(t) { return formatTodo(t) + (t.keyword && !t.body ? ' ' : ''); }
 // #947: collapse a leading RUN of ≥2 state keywords to the canonical single-keyword form
 // (`#TODO #NEXT [#B] body` → `#NEXT [#B] body`). Pure; returns the text UNCHANGED when there is
 // no doubled keyword, so a normal todo's whitespace is never touched. Applied on edit commit so a
@@ -4241,12 +4243,12 @@ function cycleTodoState(text, dir = 1, seqs = allSequences()) {
   const t = parseTodo(text, states);
   const sq = sequenceForKeyword(t.keyword, seqs) || DEFAULT_SEQUENCE;
   const keyword = cycleIn(['', ...sq.states], t.keyword || '', dir);
-  return formatTodo({ keyword, priority: keyword ? t.priority : null, body: t.body });
+  return chosenTodo({ keyword, priority: keyword ? t.priority : null, body: t.body });
 }
 function cycleTodoPriority(text, dir = 1) {
   const t = parseTodo(text);
   if (!t.keyword) return text == null ? '' : String(text);
-  return formatTodo({ keyword: t.keyword, priority: cyclePriority(t.priority, dir), body: t.body });
+  return chosenTodo({ keyword: t.keyword, priority: cyclePriority(t.priority, dir), body: t.body });
 }
 
 // Sort key for ordering sibling todos: not-done before done, then priority
@@ -4291,13 +4293,13 @@ function sortChildrenByProp(node, key) {
 function setTodoState(text, keyword, states = knownStates()) {
   const t = parseTodo(text, states);
   const kw = states.has(keyword) ? keyword : '';
-  return formatTodo({ keyword: kw, priority: kw ? t.priority : null, body: t.body });
+  return chosenTodo({ keyword: kw, priority: kw ? t.priority : null, body: t.body });
 }
 function setTodoPriority(text, priority) {
   const t = parseTodo(text);
   if (!t.keyword) return text == null ? '' : String(text);   // no priority without a state
   const p = TODO_PRIOS.includes(priority) ? priority : null;
-  return formatTodo({ keyword: t.keyword, priority: p, body: t.body });
+  return chosenTodo({ keyword: t.keyword, priority: p, body: t.body });
 }
 
 // ── markdown-first to-do derivation (text is the source of truth) ────────────
@@ -24644,7 +24646,7 @@ function bpopRestoreAfterAction(nodeId, fallbackIdx) {
     // frame after hideBpop (which only drops a class), so a plain !== body test reads as "the action
     // placed focus" and bails, and focus falls to <body> a moment later anyway. Measured.
     const ae = document.activeElement;
-    if (ae && ae !== document.body && !bpop.contains(ae)) return;   // the action placed focus deliberately
+    if (ae && ae !== document.body && (!bpop.contains(ae) || bpop.classList.contains('on'))) return;   // the action placed focus deliberately, in a picker it opened here too
     bpopReturnFocus = nodeId;
     bpopRestoreFocus(fallbackIdx);
   });
@@ -24654,14 +24656,14 @@ function bpopRestoreFocus(fallbackIdx = null) {
   const id = bpopReturnFocus; bpopReturnFocus = null;
   if (!id) return;
   const live = document.querySelector(`.node-content[data-id="${CSS.escape(String(id))}"]`);
-  if (live) { live.focus(); return; }
+  if (live) { focusReturnTarget(live); keepCaretInView(live); return; }   // at the end of the text: at its start, a letter typed next broke the `#TODO`
   // #1411: the row can be GONE, and by the user's own doing -- choosing DONE with "Show done" off
   // hides it. Landing on <body> there would be the #1400 dead end, so take the point that now
   // occupies its place, the same "surviving neighbour" rule the delete ops use. The flash still
   // explains where the row went; this just stops the next Tab restarting from the top of the page.
   if (fallbackIdx == null) return;
   const rows = [...document.querySelectorAll('.node-content[data-id]')];
-  if (rows.length) rows[Math.min(fallbackIdx, rows.length - 1)]?.focus();
+  if (rows.length) focusReturnTarget(rows[Math.min(fallbackIdx, rows.length - 1)]);
 }
 
 // ── column panel one-time init ────────────────────────────────────────────

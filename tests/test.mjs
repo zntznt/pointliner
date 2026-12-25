@@ -9322,6 +9322,8 @@ test('todo: setTodoState direct jump to any state (picker), clamps garbage', () 
   assert.equal(setTodoState('plain task', 'DONE'), '#DONE plain task');
   assert.equal(setTodoState('#TODO [#B] task', ''), 'task');
   assert.equal(setTodoState('#TODO x', 'BOGUS'), 'x');
+  assert.equal(setTodoState('#TODO ', 'NEXT'), '#NEXT ', 'no words yet: the space waits for them');
+  assert.equal(setTodoState('#TODO', ''), '');
 });
 
 test('todo: setTodoPriority direct jump, no-op without keyword, clamps garbage', () => {
@@ -9329,6 +9331,7 @@ test('todo: setTodoPriority direct jump, no-op without keyword, clamps garbage',
   assert.equal(setTodoPriority('#TODO [#A] task', null), '#TODO task');
   assert.equal(setTodoPriority('plain task', 'A'), 'plain task');
   assert.equal(setTodoPriority('#TODO task', 'Z'), '#TODO task');
+  assert.equal(setTodoPriority('#TODO ', 'A'), '#TODO [#A] ');
 });
 
 test('todo: todoSortKey + compareTodo (not-done before done, A<B<C<none)', () => {
@@ -35038,7 +35041,7 @@ test('#1464 B6: a menu row that acts leaves focus somewhere usable', () => {
   // the two conditions that keep it from firing where it should not
   assert.match(helper, /if \(nodeId == null\) return;/,
     'keyboard-opened menus only: .node-content focus enters edit mode, which a mouse user did not ask for');
-  assert.match(helper, /if \(ae && ae !== document\.body && !bpop\.contains\(ae\)\) return;/,
+  assert.match(helper, /if \(ae && ae !== document\.body && \(!bpop\.contains\(ae\) \|\| bpop\.classList\.contains\('on'\)\)\) return;/,
     'a row that placed focus deliberately keeps it, and the dismissed menu counts as nowhere');
   assert.match(helper, /bpopRestoreFocus\(fallbackIdx\)/, 'reusing the #1411 restore, fallback included');
 });
