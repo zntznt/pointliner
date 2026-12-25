@@ -527,15 +527,15 @@ function stateCmds() {
 // sub-logic inside a DOM function, and because a test that re-implements it proves nothing about
 // the app.
 //
-// Two rules, in order: a typed ":value" keeps its exact verb (so Enter applies it), and otherwise
-// an exact state word wins. That second rule exists because blockCmdsPool() splices BLOCK_CMDS
+// In order: a typed ":value" keeps its exact verb (so Enter applies it), an exact state word wins, then a
+// command's own name (`@table` is Table, not Roll table). The second rule exists because blockCmdsPool() splices BLOCK_CMDS
 // before stateCmds() and the checkbox command's id is literally `todo`, so `/TODO` would select a
 // markdown checkbox while `/NEXT`, `/WAITING` and `/DONE` all select their state.
 function slashActiveIdx(matches, matchWord, hasArg) {
   if (!matches || !matches.length) return 0;
   if (hasArg) { const i = matches.findIndex(c => c.id === matchWord); return i >= 0 ? i : 0; }
   const st = matches.findIndex(c => c.id === 'state:' + String(matchWord || '').toUpperCase());
-  return st >= 0 ? st : 0;
+  return st >= 0 ? st : Math.max(0, matches.findIndex(c => c.id === matchWord));
 }
 
 function blockCmdsPool() { return [...BLOCK_CMDS, ...stateCmds()]; }
@@ -750,16 +750,16 @@ function glideTitle(from) {
   te.classList.add('zoom-glide');
   te.addEventListener('animationend', e => { if (e.target === te) te.classList.remove('zoom-glide'); });
 }
-function zoomInto(id) {
+function zoomInto(id, toWrite = false) {   // toWrite: a journal day, opened to add to it
   const from = firstCharRect(document.querySelector(`#outline .node-content[data-id="${CSS.escape(id)}"]`));
   focusedId = id; render();   // render() commits any active edit
-  // Land focus IN the zoomed view, or "Esc = zoom out" is dead: its handlers live on the point
-  // contents and the title (#816, UXP-210). The first child is where a keyboard user zooms to work.
+  // Land focus IN the zoomed view (#816, UXP-210): the first child is where a keyboard user zooms to work.
+  // Not by tap: that raises the keyboard over a page opened to be read. Esc works anyway.
   const vp = nodeById(id);
-  if (vp?.children?.length) focusNode(vp.children[0].id);
+  if (!toWrite && IS_TOUCH && document.body.classList.contains('pointer-nav')) document.activeElement?.blur();
+  else if (vp?.children?.length) focusNode(vp.children[0].id);
   else document.querySelector('.zoom-title')?.focus();
-  // #953: that focus is the app's choice, not the reader's, and it raises the strip for the child.
-  // The strip under a zoom is for a child you deliberately move to, so start with it down.
+  // #953: that focus is the app's choice, so the strip it raises for the child starts down.
   hideBlPanel();
   glideTitle(from);
 }
@@ -822,12 +822,9 @@ function copyNodeLink(id) {
 // Minimal transient confirmation toast (no persistent chrome). Self-styled so it
 // needs no CSS rule; respects the theme via custom properties.
 //
-// Pure: the one-element toast channel's priority rule (issue #391). Hints and errors share
-// one element with one timer, so without priority whichever fires last wins: a "couldn't
-// write" error would be silently replaced mid-dwell by the next "Captured N" hint (P4-1, "a
-// failure is never silent"). Rule: an error OWNS the element until its dwell ends (now+4000);
-// a hint that lands mid-dwell must not repaint it; a new error always may. Clock passed in
-// so the rule is pin-testable.
+// Pure: the one-element toast channel's priority rule (#391). An error OWNS the element until its
+// dwell ends (now+4000), so a hint landing mid-dwell cannot silently replace it (P4-1); a new error
+// always may. Clock passed in so the rule is pin-testable.
 function toastGate(kind, now, holdUntil) {
   if (kind === 'error') return { paint: true, holdUntil: now + 4000 };
   return { paint: now >= holdUntil, holdUntil };
@@ -835,9 +832,8 @@ function toastGate(kind, now, holdUntil) {
 let _hintTimer = null;
 let _errorHoldUntil = 0;  // epoch ms until which the shared toast element belongs to an error
 let _pendingHint = null;  // the LAST hint deferred during an error dwell; replays after it
-// UXP-116: lift the toast above any open bottom-docked panel (footnotes/backlinks/variables)
-// so it never stacks over their content. Stays bottom-center (not top) so the toast's
-// location never becomes context-dependent (P1). Returns a CSS length for `bottom`.
+// UXP-116: the toast sits above any open bottom-docked panel, bottom-center rather than at the top,
+// so it is always looked for in one place (P1). flashBottom returns the CSS length for `bottom`.
 // How many pixels at the bottom of the viewport are already spoken for: the docked panels plus
 // whichever touch bar is up. 0 on desktop with nothing open, so a caller that subtracts it is
 // unchanged there. Extracted from flashBottom so the bullet popup can ask the SAME question — the
@@ -884,6 +880,23 @@ function flashBottom() {
   const safe = 'env(safe-area-inset-bottom)';
   return stack ? `calc(${stack + 20}px + ${safe})` : `calc(20px + ${safe})`;
 }
+// Pure: how far a message must rise to clear the line being typed on, stopping at the ceiling. 0 when clear.
+function toastLift(toast, line, ceiling) {
+  if (!line || toast.top >= line.bottom || toast.bottom <= line.top) return 0;
+  return Math.max(0, Math.min(toast.bottom + 8 - line.top, toast.top - ceiling));
+}
+// Seats the message above the bottom bars and off the caret's line. Runs again while it shows, because
+// the caret, the keyboard and the edit bar all move under it.
+function placeToast() {
+  const el = document.getElementById('flash-hint'), at = document.activeElement;
+  if (!el) return;
+  el.style.bottom = flashBottom(); el.style.marginBottom = '0px';
+  const ceiling = Math.max(window.visualViewport?.offsetTop || 0, document.getElementById('toolbar').getBoundingClientRect().bottom);
+  el.style.marginBottom = toastLift(el.getBoundingClientRect(), at?.isContentEditable ? caretRectIn(at) : null, ceiling) + 'px';
+}
+function reseatToast() { if (document.getElementById('flash-hint')?.style.opacity === '1') placeToast(); }
+document.addEventListener('selectionchange', reseatToast);
+for (const type of ['resize', 'scroll']) window.visualViewport?.addEventListener(type, reseatToast);
 var _pendingTip = '';   // var: a boot-time hint can run before this line
 function replayTip() { const t = _pendingTip; _pendingTip = ''; if (t) flashHint(t); }
 function flashHint(msg, _replay) {
@@ -911,6 +924,7 @@ function flashHint(msg, _replay) {
     + 'background:var(--fg);color:var(--bg);font-size:var(--fs-md);padding:7px 14px;border-radius:var(--r-md);'
     + 'box-shadow:var(--sh-1);opacity:0;transition:opacity .15s;pointer-events:none';
   el.textContent = msg;
+  placeToast();
   if (!_replay) announce(msg); // every toast also reaches assistive tech via the #a11y-live region (a replayed hint was already announced when it was deferred)
   requestAnimationFrame(() => { el.style.opacity = '1'; });
   clearTimeout(_hintTimer);
@@ -934,6 +948,7 @@ function flashError(msg) {
     + 'background:var(--bad);color:var(--bad-fg);font-size:var(--fs-md);padding:7px 14px;border-radius:var(--r-md);'
     + 'box-shadow:var(--sh-1);opacity:0;transition:opacity .15s;pointer-events:none;width:max-content;max-width:calc(100vw - 32px)';   // #654: size to content, not ~50vw
   el.textContent = msg;
+  placeToast();
   announce(msg);
   requestAnimationFrame(() => { el.style.opacity = '1'; });
   _errorHoldUntil = toastGate('error', Date.now(), 0).holdUntil; // the dwell length lives in toastGate only
@@ -989,9 +1004,10 @@ function fallbackCopy(text) {
   // `isConnected` is false by the time the textarea is gone, and `addRange` then throws "the given
   // range isn't in document"). An offset survives the refold, which is why #814 uses one too.
   const isPoint = !!prev && prev.classList?.contains('node-content');
-  const caret = isPoint ? getCaretOffset(prev) : null;
+  let caret = isPoint ? getCaretOffset(prev) : null;
   const giveItBack = () => {
     if (!prev || prev === document.body || typeof prev.focus !== 'function' || !prev.isConnected) return;
+    if (isPoint) caret = reopenedOffset(nodeById(prev.dataset.id), caret);   // the borrowed focus committed the point
     prev.focus();
     // and the caret WHERE it was: refocusing a contenteditable alone collapses to its start,
     // which moves the insertion point a copy was never supposed to touch.

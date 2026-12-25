@@ -1164,6 +1164,26 @@ function panelRingStep(openIds, hereId, back) {
   return ring[(from + (back ? -1 : 1) + ring.length) % ring.length];
 }
 
+// The windows: each covers the outline and takes the keyboard. A key is theirs while one is up, and when it was
+// pressed in one that has just closed (the path outlives the content).
+const WINDOW_LAYERS = ['file-menu', 'io-back', 'graph-back', 'timeline-back'];   // the topmost first: a dialog opens over the graph
+function keyIsForWindow(e) {
+  return WINDOW_LAYERS.some(id => document.getElementById(id)?.classList.contains('on'))
+    || e.composedPath().some(el => WINDOW_LAYERS.includes(el.id));
+}
+// Focus should be in the window, and is not always: a caret set in a point behind it takes focus along, and a
+// click on plain text leaves it nowhere. The next key goes to the window then. Capture: ahead of the point's own.
+document.addEventListener('keydown', e => {
+  const top = WINDOW_LAYERS.map(id => document.getElementById(id)).find(el => el.classList.contains('on'));
+  const behind = !!e.target.closest?.('#outline'), nowhere = e.target === document.body;
+  if (!top || e.isComposing || !(behind || (nowhere && (e.key === 'Tab' || e.key === 'Escape')))) return;
+  e.preventDefault(); e.stopPropagation();
+  const pane = top.querySelector('.builder-pane');   // All commands: its pane knows an open form from the window
+  if (e.key === 'Escape') { (pane || top.querySelector('[aria-modal]') || top).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); return; }
+  const stops = [...top.querySelectorAll(FOCUSABLE_SEL)].filter(el => el.getClientRects().length);
+  (stops.find(el => pane?.contains(el) && el.matches('input, textarea')) || stops.find(el => el.matches('.guide-search')) || stops.find(el => !el.closest('.io-head')) || stops[0])?.focus();
+}, true);
+
 // Which point a panel is ABOUT — where "back to the outline" lands when there is no armed caret
 // (the panel was entered by mouse). The variables panel is about the document, not a point.
 function panelSubjectId(id) {
@@ -1838,11 +1858,9 @@ function renderBlRows(inner, hd, subjectId, d, opts) {
     const doLink = () => {
       const mentionNode = nodeById(id); if (!mentionNode) return;
       const hadFocus = document.activeElement === btn;   // #1399: keyboard path only, see below
-      // #1406: and on the MOUSE path, where the caret was in a point. Both blPanelEl and this
-      // button preventDefault their mousedown precisely so the caret survives the click -- and then
-      // the render() below discards it anyway, so that protection bought nothing. Remember where it
-      // was; putting it back is what makes a run of mentions linkable one after another, because the
-      // strip only stays up while a .node-content holds focus (scheduleBlHide).
+      // #1406: and on the MOUSE path, where the caret was in a point and the render() below discards
+      // it. Putting it back is what makes a run of mentions linkable one after another: the strip only
+      // stays up while a .node-content holds focus (scheduleBlHide).
       const caretEl = document.activeElement?.closest?.('.node-content[data-id]');
       const caretId = caretEl ? caretEl.dataset.id : null;
       const caretOff = caretId ? caretOffsetIfEditing(caretId) : null;
@@ -1886,11 +1904,8 @@ function renderBlRows(inner, hd, subjectId, d, opts) {
         };
         requestAnimationFrame(land);
       } else if (caretId && nodeById(caretId)) {
-        // #1406: the caret goes back where it was, at the offset it was at. focusNodeAtOffset
-        // re-enters edit and falls back to the end of the line if the offset no longer fits, which
-        // is the only case that can arise here (the linked mention grew, if that WAS the caret's
-        // point). One existing helper, no new focus machinery.
-        focusNodeAtOffset(caretId, caretOff);
+        // #1406: the caret goes back where it was, or to the end of the line if the offset no longer fits.
+        resumeAtOffset(caretId, caretOff);
       }
     };
     btn.addEventListener('mousedown', e => { e.preventDefault(); doLink(); });
@@ -3347,10 +3362,16 @@ function graphAnchorNow() {
   const id = captureCurrentPointId() || focusedId || null;
   return id && nodeById(id) ? id : null;
 }
+let panelReturnCaret = null;   // where the caret stood in the point the graph or the timeline was opened from
+function panelGiveFocusBack(el, btn) {
+  if (!el || !el.isConnected) { btn.focus(); return; }
+  focusReturnTarget(el);
+  if (panelReturnCaret != null && el.dataset.editing) try { setCaretByOffset(el, panelReturnCaret); } catch (_) {}
+}
 function openGraph() {
   const back = document.getElementById('graph-back');
   const panel = document.getElementById('graph-panel');
-  graphReturnFocus = document.activeElement;
+  graphReturnFocus = document.activeElement; panelReturnCaret = caretOffsetIfEditing(activeContentId);
   graphOpen = true;
   _graphUnlinkedCache = null;
   _graphNearbyAdj = null;
@@ -3373,7 +3394,7 @@ function closeGraph() {
   const btn = document.getElementById('btn-graph');
   btn.classList.remove('active'); btn.setAttribute('aria-pressed', 'false');
   const rf = graphReturnFocus; graphReturnFocus = null;
-  if (rf && rf.isConnected) rf.focus(); else btn.focus();
+  panelGiveFocusBack(rf, btn);
 }
 function toggleGraph() { if (graphOpen) closeGraph(); else openGraph(); }
 
@@ -3677,7 +3698,7 @@ document.getElementById('graph-back').addEventListener('keydown', e => {
   const focusable = [...panel.querySelectorAll('[tabindex="0"],button:not(:disabled):not([tabindex="-1"])')];
   if (!focusable.length) return;
   const first = focusable[0], last = focusable[focusable.length - 1];
-  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  if (e.shiftKey && (document.activeElement === first || document.activeElement === panel)) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 });
 // UXP-240: arrow navigation WITHIN the node group (one tab stop for the whole web). Document order,
@@ -3698,7 +3719,7 @@ document.getElementById('graph-back').addEventListener('keydown', e => {
 });
 // click the scrim (outside the panel) closes, matching the dialog dismissal idiom
 document.getElementById('graph-back').addEventListener('mousedown', e => {
-  if (e.target.id === 'graph-back') closeGraph();
+  if (e.target.id === 'graph-back') closeGraph(); else keepPageKeys(e, document.getElementById('graph-panel'));
 });
 
 // ─── timeline (#516: recognition-by-time) ─────────────────────────────────────
@@ -3710,7 +3731,7 @@ document.getElementById('graph-back').addEventListener('mousedown', e => {
 let timelineOpen = false, timelineReturnFocus = null;
 function openTimeline() {
   const panel = document.getElementById('timeline-panel');
-  timelineReturnFocus = document.activeElement;
+  timelineReturnFocus = document.activeElement; panelReturnCaret = caretOffsetIfEditing(activeContentId);
   timelineOpen = true;
   document.getElementById('timeline-back').classList.add('on');
   const btn = document.getElementById('btn-timeline');
@@ -3725,7 +3746,7 @@ function closeTimeline() {
   const btn = document.getElementById('btn-timeline');
   btn.classList.remove('active'); btn.setAttribute('aria-pressed', 'false');
   const rf = timelineReturnFocus; timelineReturnFocus = null;
-  if (rf && rf.isConnected) rf.focus(); else btn.focus();
+  panelGiveFocusBack(rf, btn);
 }
 function toggleTimeline() { if (timelineOpen) closeTimeline(); else openTimeline(); }
 
@@ -3859,7 +3880,7 @@ document.getElementById('timeline-back').addEventListener('keydown', e => {
   const focusable = [...panel.querySelectorAll('[tabindex="0"],button:not(:disabled):not([tabindex="-1"])')];
   if (!focusable.length) return;
   const first = focusable[0], last = focusable[focusable.length - 1];
-  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  if (e.shiftKey && (document.activeElement === first || document.activeElement === panel)) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 });
 // UXP-240: arrow navigation WITHIN the row group. Up/Down walk rows because the timeline is a
@@ -3890,5 +3911,5 @@ document.getElementById('timeline-back').addEventListener('keydown', e => {
   if (to != null) roveTo(from, rows[to]);
 });
 document.getElementById('timeline-back').addEventListener('mousedown', e => {
-  if (e.target.id === 'timeline-back') closeTimeline();
+  if (e.target.id === 'timeline-back') closeTimeline(); else keepPageKeys(e, document.getElementById('timeline-panel'));
 });

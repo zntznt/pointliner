@@ -1110,7 +1110,7 @@ function openJournalLevel(depth) {
     entry = r.entry; parent = r.entry;
   }
   markDirty(); render();
-  zoomInto(entry.id); focusNode(entry.id);
+  zoomInto(entry.id, true); focusNode(entry.id);
 }
 function doJournalAdd() {
   const text = (journalDraft || '').replace(/\s+$/, '');
@@ -1425,7 +1425,7 @@ function openChronicleDate() {
   pushUndo();
   const { entry } = findOrCreateDatedEntry(home, iso, (t, p) => { const n = mkNode(t); n.type = 'ul'; nodeMap.set(n.id, n); parentMap.set(n.id, p); return n; });
   markDirty(); render();
-  zoomInto(entry.id); focusNode(entry.id);
+  zoomInto(entry.id, true); focusNode(entry.id);
 }
 function doChronicleAdd() {
   const text = (chronicleDraft || '').replace(/\s+$/, '');
@@ -1469,7 +1469,7 @@ async function openJournalEntry(dateIso = todayISO()) {
       if (!ok) return;
       // After switching, zoom to the first child (the dated entry).
       const first = root.children[0];
-      if (first) { zoomInto(first.id); focusNode(first.id); }
+      if (first) { zoomInto(first.id, true); focusNode(first.id); }
       flashHint('Opened journal for ' + iso);
       return;
     }
@@ -1493,7 +1493,7 @@ async function openJournalEntry(dateIso = todayISO()) {
     markDirty();
     render();
   }
-  zoomInto(entry.id);
+  zoomInto(entry.id, true);
   focusNode(entry.id);
   flashHint(created ? 'Created a journal entry for ' + iso : 'Opened journal for ' + iso);
 }

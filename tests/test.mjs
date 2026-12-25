@@ -2210,9 +2210,10 @@ test('#1797 bareNumberRows / totalBareRows: a list of label-number lines becomes
   const aff = fnBody(_src, 'maybeAddRowAffordance');
   assert.match(aff, /const bare = bareNumberRows\(node\.children\);\n\s*if \(!isHeading && !bare && /);
   assert.match(aff, /pushUndo\(\);[^\n]*\n\s*if \(!totalBareRows\(node, key\)\) return;\n\s*promoteLoadedShorthand\(node\);/);
-  const pill = fnBody(_src, 'renderMathPill');
-  assert.match(pill, /: bareNumberRows\(cookieNode && cookieNode\.children\)\n\s*\? `The points below end in plain numbers[^`]*Click \+ Total/);
-  assert.match(pill, /Give each point below a \$\{emptyProp\}, like \{prop \$\{emptyProp\}: 1200\}/);
+  assert.match(c.emptyRollupTip('sum(cost)', { children: [row('Rent 1200'), row('Food 300')] }, 'cost'), /end in plain numbers, not cost properties\. Click \+ Total/);
+  assert.match(c.emptyRollupTip('sum(cost)', { children: [row('Rent'), row('Food')] }, 'cost'), /Give each point below a cost, like \{prop cost: 1200\}.*Add ", subtree"/);
+  assert.doesNotMatch(c.emptyRollupTip('sum(cost, subtree)', { children: [row('Rent')] }, 'cost'), /, subtree"/, 'a scope already named gets no hint to widen');
+  assert.match(fnBody(_src, 'renderMathPill'), /const tip = beside \|\| emptyRollupTip\(m\.expr, cookieNode, emptyProp\);/);
 });
 
 test('#1240 phase 4 wiring: the view bar is rendered, refreshed, and reuses the row builders', () => {
@@ -2610,7 +2611,7 @@ test('#1281 "+ Total" door totals a number column with a child-scoped {= sum(KEY
   assert.match(aff, /filter\(p => p\.type === 'number'\)\.map\(p => p\.key\)/, 'it offers only the number columns');
   assert.match(aff, /node\.text\.replace\(\/\\s\+\$\/, ''\) \+ ' \{= sum\(' \+ key \+ '\)\}'/, 'a + Total appends a child-scoped sum for that column');
   assert.match(aff, /promoteLoadedShorthand\(node\)/, 'it promotes to a live math pill');
-  assert.match(aff, /if \(summed\(key\)\) continue/, 'a column already totalled gets no duplicate door');
+  assert.match(aff, /if \(columnSummed\(node, key\)\) continue/, 'a column already totalled gets no duplicate door');
   // the two supporting doors: property entry surfaced (prim,lean) + a native key datalist
   assert.match(_src, /prim:true, lean:true, icon: PROPS_ICON/, 'Add property is above the fold');
   assert.match(_src, /datalist'\); dl\.id = 'propkey-suggest'[\s\S]{0,140}collectPropKeys\(root\)/, 'the props key input suggests keys already in the doc');
@@ -5785,8 +5786,8 @@ test('agent-review: no menu alias hijacks a later command’s own id (collision 
 
 test('agent-review: the @ Meter default inserts a working literal {meter: 8/12}, not the dead {meter: hp/hpmax}', () => {
   const fn = fnBody(_src, 'insertInlineArtifact');
-  assert.ok(fn.includes("applyInlineInsertion(nodeId, offset, '{meter: 8/12}')"), 'meter inserts the literal working form');
-  assert.ok(!fn.includes("applyInlineInsertion(nodeId, offset, '{meter: hp/hpmax}')"), 'the property-bound default is gone');
+  assert.ok(fn.includes("applyInlineInsertion(nodeId, place.offset, '{meter: 8/12}')"), 'meter inserts the literal working form');
+  assert.ok(!fn.includes("'{meter: hp/hpmax}'"), 'the property-bound default is gone');
   assert.ok(c.resolveMeter({ props: [] }, c.parseMeter('meter: 8/12')), 'literal meter resolves with no props');
   assert.equal(c.resolveMeter({ props: [] }, c.parseMeter('meter: hp/hpmax')), null, 'prop meter needs properties');
 });
@@ -7650,6 +7651,17 @@ test('sparkline — pure, deterministic, ramp-only; exact on a hand-computed cas
   for (const ch of sp) assert.ok('▁▂▃▄▅▆▇█'.includes(ch));
   assert.equal(c.sparkline([], 10), '');
   assert.equal(c.sparkline([5,5,5,5], 8), '█');              // a constant spike → one full bar
+});
+
+test('toastLift: a message rises just clear of the line being typed on', () => {
+  const line = { top: 240, bottom: 262 };
+  assert.equal(c.toastLift({ top: 238, bottom: 292 }, line, 44), 60, 'its bottom edge ends 8px above the line');
+  assert.equal(c.toastLift({ top: 262, bottom: 296 }, line, 44), 0, 'already below the line');
+  assert.equal(c.toastLift({ top: 100, bottom: 240 }, line, 44), 0, 'already above it');
+  assert.equal(c.toastLift({ top: 238, bottom: 292 }, null, 44), 0, 'nobody is typing');
+  assert.equal(c.toastLift({ top: 60, bottom: 292 }, line, 44), 16, 'never up under the toolbar');
+  assert.equal(c.toastLift({ top: 30, bottom: 292 }, line, 44), 0, 'nor pushed down when there is no room at all');
+  for (const fn of ['flashHint', 'flashError']) assert.match(fnBody(_src, fn), /el\.textContent = msg;\n\s*placeToast\(\);/, fn + ' places the message once its words are in');
 });
 
 test('glideFrom: an opened title starts on the line it came from', () => {
@@ -10688,7 +10700,7 @@ test('edit-on-click is scoped to the content box — the row-level gutter/margin
   assert.ok(!_src.includes('.md-task-check,.node-link,.dice-roll,.mk-roll,.gr-roll,.math-roll,.est-pill,'),
     'the row-level INTERACTIVE allow-list (the click-anywhere-in-row edit fallback) is gone');
   // but the content box still enters edit AND places the caret where you clicked
-  assert.ok(_src.includes('const r = caretFromPoint(rAfter.left + dx, rAfter.top + dy)'),
+  assert.ok(_src.includes('openAtPress(content, e, () => enterEdit(content, node));') && _src.includes('caretFromPoint(now.left + e.clientX - box.left, now.top + e.clientY - box.top)'),
     'clicking the content box still enters edit and places the caret at the click point');
 });
 
@@ -10712,7 +10724,7 @@ test('a click on an interactive pill/link never falls through to entering edit (
     'the edit-entering mousedown bails when the click is inside an interactive pill/link/token');
   // it sits right before the enterEdit call, after the editing-guard
   const idxGuard = _src.indexOf("if (e.target.closest?.('" + guard + "')) return;");
-  const idxEnter = _src.indexOf('enterEdit(content, node);\n    content.focus();\n    const rAfter');
+  const idxEnter = _src.indexOf('openAtPress(content, e, () => enterEdit(content, node));');
   assert.ok(idxGuard > -1 && idxEnter > idxGuard, 'the backstop precedes the enterEdit sink');
 });
 
@@ -11443,6 +11455,66 @@ test('#1175 every fmt door offers the field, and the two are exclusive (#1133 ca
     for (const p of [0, 1, 2, 13, 14, 15]) { // every plain-text/boundary offset
       assert.equal(c.foldedOffsetFor(n, c.unfoldedPrefixLen(n, n.text.slice(0, p))), p);
     }
+  });
+
+  // The commit rewrites a typed `[[Name]]` to `[[#id]]`, so every position read before it moves.
+  const committed = (typed, dice, gone = []) => {
+    const root = { id: 'r', children: [{ id: 'other-id', text: 'Other', children: [] }] };
+    const r = c.resolveTypedLinks(typed, root, 'n');
+    vm.runInContext(`_typedWidths = { id: 'n', spans: rebaseSpans(${JSON.stringify(gone)}, ${JSON.stringify(r.edits)}) };`, c._context);
+    return { id: 'n', text: r.text, dice };
+  };
+  const forget = () => { vm.runInContext('_typedWidths = null; _promotedLit = new Map();', c._context); };
+  test('foldedOffsetFor — a link typed by name moves the positions after it', () => {
+    const typed = 'a [[Other]] b [[#other-id]] c [[ other ]] d', n = committed(typed);
+    assert.equal(n.text, 'a [[#other-id]] b [[#other-id]] c [[#other-id]] d');
+    for (const mark of ['a', ' b', ' c', ' d'])   // the same letter, before and after; the link in the middle was a token all along
+      assert.equal(c.foldedOffsetFor(n, typed.indexOf(mark)), n.text.indexOf(mark), JSON.stringify(mark));
+    assert.equal(c.foldedOffsetFor(n, 5), n.text.indexOf(' b'), 'from inside the name: after the link, never in it');
+    assert.equal(c.foldedOffsetFor({ ...n, id: 'someone-else' }, 16), 16, 'another point is not moved');
+    assert.equal(c.reopenedOffset({ ...n, type: 'base' }, 14), 14, 'a base is edited as raw text');
+    assert.equal(c.reopenedOffset(n, null), null, 'no caret stays no caret');
+    forget();
+    assert.equal(c.foldedOffsetFor(n, n.text.indexOf(' c')), n.text.indexOf(' c'), 'and a link that was already there never moves anything');
+  });
+  test('foldedOffsetFor — a brace the commit took out of the text moves the positions after it', () => {
+    const p = c.mkNode('a {prop cost: 5}{prop size: 6} b {2d6} c');
+    c.promoteInlineShorthand(p);
+    assert.match(p.text, /^a  b \[\[dice:\w+\]\] c$/);
+    assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(_promotedEdits.slice(0, 2))', c._context)), [{ at: 2, len: 0, width: 14 }, { at: 2, len: 0, width: 14 }]);
+    // `{prop cost: 5}[[Other]]{prop size: 6} b`: a chip on each side of a link
+    const typed = '{prop cost: 5}[[Other]]{prop size: 6} b', n = committed('[[Other]] b', undefined, [{ at: 0, len: 0, width: 14 }, { at: 9, len: 0, width: 14 }]);
+    assert.equal(n.text, '[[#other-id]] b');
+    assert.equal(c.foldedOffsetFor(n, typed.indexOf(' b')), 13);
+    assert.equal(c.foldedOffsetFor(n, typed.indexOf('b')), 14);
+    assert.equal(c.foldedOffsetFor(n, 5), 0, 'from inside the first chip: where it stood');
+    assert.equal(c.foldedOffsetFor(n, 30), 13, 'from inside the second: after the link, not in it');
+    forget();
+  });
+  test('reopenedOffset — a caret read before the commit, on the reopened line', () => {
+    const typed = '[[Other]] [[dice:k1]] x', n = committed(typed, [{ key: 'k1', expr: '2d6' }]);
+    vm.runInContext('_promotedLit = new Map([["k1", 7]]);', c._context);   // typed as `{ 2d6 }`, reopens as `{2d6}`
+    const before = '[[Other]] { 2d6 } x', after = '[[#other-id]] {2d6} x';
+    for (const mark of [' {', ' x', 'x']) assert.equal(c.reopenedOffset(n, before.indexOf(mark)), after.indexOf(mark), JSON.stringify(mark));
+    assert.equal(c.reopenedOffset(n, before.indexOf('6 }') + 1), after.indexOf('6}'), 'inside the braces it stays inside');
+    forget();
+    const saved = { id: 'n', text: 'a [[#x|the label]] b' };
+    assert.equal(c.foldedOffsetFor(saved, 10), 10, 'an open point: the label of a saved link is text like any other');
+    committed('nothing');
+    assert.equal(c.foldedOffsetFor(saved, 10), 18, 'a committed one: an insert goes after the link');
+    assert.equal(c.builderSpliceOffset(saved, 10), 10, 'but the trigger is cut where it stands');
+    assert.equal(c.reopenedOffset(saved, 10), 10, 'and the caret stays in the label');
+    forget();
+  });
+  test('rebaseSpans — a second rewrite carries the first one along', () => {
+    const go = (...a) => JSON.parse(JSON.stringify(c.rebaseSpans(...a)));
+    // `{= cost*2} d {prop cost: 5}`: the chip goes first, then the formula, 10 wide, becomes a 13 long token in front of it.
+    assert.deepEqual(go([{ at: 13, len: 0, width: 14 }], [{ at: 0, len: 13, width: 10 }]), [{ at: 0, len: 13, width: 10 }, { at: 16, len: 0, width: 14 }]);
+    assert.deepEqual(go([{ at: 0, len: 0, width: 5 }], [{ at: 0, len: 13, width: 10 }]), [{ at: 0, len: 0, width: 5 }, { at: 0, len: 13, width: 10 }], 'one that stood right in front stays in front');
+    assert.deepEqual(go([{ at: 10, len: 0, width: 5 }], [{ at: 0, len: 13, width: 10 }]), [{ at: 0, len: 13, width: 10 }, { at: 13, len: 0, width: 5 }], 'and one right behind stays behind');
+    // `{a|[[Other]]}`: the link inside grew from 9 to 13 before its brace was read, so 17 of text was 13 of typing.
+    assert.deepEqual(go([{ at: 3, len: 13, width: 9 }], [{ at: 0, len: 20, width: 17 }]), [{ at: 0, len: 20, width: 13 }]);
+    assert.deepEqual(go([], []), []);
   });
 }
 
@@ -15895,6 +15967,35 @@ test('#1515 a toolbar strip hands the caret back to the interrupted edit, not to
   assert.ok(/document\.activeElement\?\.blur\?\.\(\); moveRowCursor\(plan\.id\)/.test(sr),
     'the blur is load-bearing: focus left on a toolbar button means the outline arrows never reach the row cursor (#1512)');
 });
+test('a click on shown words means a place in the raw text, never in a hidden address or marker', () => {
+  const { clickedOffset, pastLineMarker } = c;
+  const at = (raw, before, run, n, after = '') => { const o = clickedOffset(raw, before + run + after, before.length, run, n); return o == null ? null : raw.slice(0, o) + '|' + raw.slice(o); };
+  assert.equal(at('- [ ] Pay the big fare', '', 'Pay the big fare', 9), '- [ ] Pay the b|ig fare');
+  assert.equal(at('a big **big** big', 'a big ', 'big', 1, ' big'), 'a big **b|ig** big', 'the second of three');
+  assert.equal(at('[Ana](https://e.com/big) big', 'Ana', ' big', 2), '[Ana](https://e.com/big) b|ig', 'not the one in the address');
+  assert.equal(at('Pay **big**', 'Pay ', 'big', 3), 'Pay **big**|', 'the end of a line is past its closing marks');
+  assert.equal(at('**big** fare', '', 'big', 3, ' fare'), '**big|** fare', 'the end of a word is not');
+  assert.equal(at('see [Ana](https://e.com)', 'see ', 'Ana', 3), 'see [Ana](https://e.com)|');
+  // Text that is not shown never answers for text that is: numbers, boxes, recipes, link titles.
+  assert.equal(at('1. See **this**.', 'See this', '.', 1), '1. See **this**.|');
+  assert.equal(at('- **a**-', 'a', '-', 1), '- **a**-|');
+  assert.equal(at('- [x] **x** marks', '', 'x', 0, ' marks'), '- [x] **|x** marks');
+  assert.equal(at('See [Ana](https://e.com "Dr. A").', 'See Ana', '.', 1), 'See [Ana](https://e.com "Dr. A").|');
+  // `shown` leaves out what a pill shows, so its recipe is no rival either.
+  assert.equal(at('Pay {1.50|2.75}.', 'Pay ', '.', 1), 'Pay {1.50|2.75}.|');
+  // Of several copies, the one with the same words around it: overlapping, inside a link, and none when two fit alike.
+  assert.equal(at('ha ha ha **ha ha**', 'ha ha ha ', 'ha ha', 0), 'ha ha ha **|ha ha**');
+  assert.equal(at('1000 **00**', '1000 ', '00', 0), '1000 **|00**');
+  assert.equal(at('big **big** [big](https://big.com/big) big', 'big big big', ' big', 1), 'big **big** [big](https://big.com/big) |big');
+  assert.equal(clickedOffset('**a** {b} **a**', 'a', 0, 'a', 0), null);
+  assert.equal(at('**a** [[dice:x1a]] a', 'a ', ' a', 2), '**a** [[dice:x1a]] a|', 'nor a pill\'s own key');
+  assert.equal(at('**Read** [[Budget]] again', 'Read', ' [[Budget]] again', 4), '**Read** [[B|udget]] again', 'brackets that are only text are read as text');
+  assert.equal(at('Cost {2d6}', '', 'Cost ', 5), 'Cost |{2d6}', 'before a pill is not after it');
+  assert.equal(clickedOffset('{2d6}', '9', 0, '9', 1), null, 'a result the text does not spell');
+  assert.equal(clickedOffset('abc', 'abc', 0, '', 0), null);
+  for (const [raw, from, want] of [['- [ ] ', 2, 6], ['- [ ] ', 5, 6], ['- [x] ab', 7, 7], ['## a', 0, 3], ['> a', 1, 2], ['12. a', 1, 4], ['plain', 0, 0], ['a - b', 1, 1], ['- [ ] a\n- [ ] ', 9, 14]])
+    assert.equal(pastLineMarker(raw, from), want, JSON.stringify([raw, from]));
+});
 
 // #1517: the capture strip's destination chip said "top level (no inbox set)" while `doCapture`
 // dropped the point into a DIFFERENT slot's inbox, and its toast said so -- the strip and the toast
@@ -16194,7 +16295,7 @@ test('#1521 the verbosity dial carries the caret across its re-render', () => {
     'the offset must be read BEFORE the render — afterwards the element is gone');
   assert.ok(rk.includes('caretKeepPlan(id, off, !!nodeById(id))'),
     'and the decision goes through the pure plan, including "did the point survive"');
-  assert.ok(rk.includes('if (plan) focusNodeAtOffset(plan.id, plan.offset)'),
+  assert.ok(rk.includes('if (plan) resumeAtOffset(plan.id, plan.offset)'),
     'the restore is the Esc-from-zoom idiom, not a row cursor');
   // and NOT the row-cursor rung: that would make a display setting mean "stop editing"
   assert.ok(!rk.includes('moveRowCursor'),
@@ -17411,7 +17512,7 @@ test('#516 link graph: UI wiring + front doors + a11y (src pins)', () => {
   assert.ok(rg.includes('graph-empty') && rg.includes('No links yet'), 'empty state missing');
   // Escape closes + returns focus to the toggle (P1-3 outward resolve)
   const cg = fnBody(_src, 'closeGraph');
-  assert.ok(cg.includes("btn.setAttribute('aria-pressed', 'false')") && cg.includes('.focus()'), 'close must release pressed state + restore focus');
+  assert.ok(cg.includes("btn.setAttribute('aria-pressed', 'false')") && cg.includes('panelGiveFocusBack(rf, btn)'), 'close must release pressed state + restore focus');
 });
 
 test('link graph: unlinked (textual-match) edges — wiring + v1 scope guard (src pins)', () => {
@@ -17461,7 +17562,7 @@ test('#516 timeline: UI wiring + front doors + a11y (src pins)', () => {
   assert.ok(rt.includes('graph-empty') && rt.includes('No dated points'), 'empty state missing');
   // Escape closes + restores focus
   const ct = fnBody(_src, 'closeTimeline');
-  assert.ok(ct.includes("btn.setAttribute('aria-pressed', 'false')") && ct.includes('.focus()'), 'close must release pressed state + restore focus');
+  assert.ok(ct.includes("btn.setAttribute('aria-pressed', 'false')") && ct.includes('panelGiveFocusBack(rf, btn)'), 'close must release pressed state + restore focus');
 });
 
 // UXP-241 pure core: a toggle re-renders the panel, then asks what to say. The count line is the
@@ -17724,9 +17825,9 @@ test('Phase B: the Footnotes manager is wired (File-menu door, shared shell, cop
 test('Phase C: the cite-existing picker is a front door (@ menu item, shared shell, inserts [^id])', () => {
   assert.ok(/id:'cite',[\s\S]{0,140}label:'Cite footnote'/.test(_src), 'INSERT_CMDS carries a Cite footnote command');
   assert.ok(/CELL_INSERT_EXCLUDE = new Set\(\['table', 'footnote', 'cite'\]\)/.test(_src), "cite is node-level, excluded in base cells like footnote");
-  assert.ok(/id === 'cite'[\s\S]{0,80}openCitePicker\(nodeId, offset\)/.test(_src), 'the @ command opens the cite picker at the caret');
-  assert.ok(/function openCitePicker\(nodeId, offset\)[\s\S]{0,500}openDialogShell\(\{/.test(_src), 'the picker is built on the shared dialog shell');
-  assert.ok(/applyInlineInsertion\(nodeId, offset, `\[\^\$\{r\.id\}\]`\)/.test(_src), 'picking a footnote drops its [^id] marker at the caret (reuse)');
+  assert.ok(/id === 'cite'[\s\S]{0,80}openCitePicker\(nodeId, place\)/.test(_src), 'the @ command opens the cite picker at the caret');
+  assert.ok(/function openCitePicker\(nodeId, place\)[\s\S]{0,500}openDialogShell\(\{/.test(_src), 'the picker is built on the shared dialog shell');
+  assert.ok(/applyInlineInsertion\(nodeId, place\.offset, `\[\^\$\{r\.id\}\]`\)/.test(_src), 'picking a footnote drops its [^id] marker at the caret (reuse)');
   assert.ok(/footnoteReport\(root\)\.filter\(r => r\.text\.trim\(\)\)/.test(_src), 'only written footnotes are offered to cite');
   assert.ok(/covers:\['footnote','cite','link','image'\]/.test(_src), "the footnotes guide entry covers the 'cite' @ command (drift guard)");
 });
@@ -18110,7 +18211,7 @@ test('#519 depth nudges: Guided-only, once-ever, toast channel, wired at trigger
   // wired in exitEdit right after the field nudge: rewrite only on an actual change, nudge on unresolved
   assert.match(_src, /maybeNudgeField\(node\);[\s\S]{0,600}?resolveTypedLinks\(node\.text, root, node\.id\)/,
     'the typed-link resolve runs in exitEdit right after the field nudge');
-  assert.ok(/if \(lr\.text !== node\.text\) node\.text = lr\.text;/.test(_src), 'text is rewritten only when the resolve actually changed it');
+  assert.ok(/node\.text = lr\.text;\n    _typedWidths = \{ id: node\.id, spans: rebaseSpans\(_promotedEdits, lr\.edits\) \};/.test(_src), 'the rewrite is recorded, so positions read before it can be moved');
   assert.ok(/if \(lr\.unresolved\.length\) maybeNudgeTypedLink\(lr\.unresolved\[0\]\)/.test(_src), 'an unresolved typed link fires the nudge');
 });
 
@@ -18282,7 +18383,7 @@ test('progress cookies: render + front-door wiring (src pins)', () => {
   assert.ok(_src.includes('progressCount(cookieNode, allSequences(), depth)'), 'mdInline cookie pass missing');
   assert.ok(_src.includes('let cookieNode = null'), 'cookieNode global missing');
   assert.ok(_src.includes("id:'progress'"), 'progress @ entry missing');
-  assert.ok(_src.includes("applyInlineInsertion(nodeId, offset, '[/]')"), 'progress insert missing');
+  assert.ok(_src.includes("applyInlineInsertion(nodeId, place.offset, '[/]')"), 'progress insert missing');
   // P5-4: the syntax also lives in the GUIDE (? concept guide), not only the @ menu
   assert.ok(_src.includes("id:'progress'") && _src.includes("syn:'[/]'"), 'GUIDE progress entry or [/] example missing');
   // P4: a child partial-toggle refreshes a cookie-bearing ancestor (UXP-159: scope-aware walk)
@@ -19774,14 +19875,57 @@ test('#1709 childrenComputePillsNotProp: a subtotal pill over a deeper property 
   assert.equal(c.childrenComputePillsNotProp(bare, 'k'), true, 'no k anywhere below: still the pills-vs-property case');
 });
 
+test('totalBesideTip: a total written beside its rows says so, and names only a way that is open', () => {
+  const pt = (id, text, props = [], math = [], children = []) => ({ id, text, props, math, children });
+  const typed = (id, v) => pt(id, 'Item cost: ' + v), stored = (id, v, k = 'cost') => pt(id, 'Item', [{ key: k, val: String(v) }]);
+  const total = pt('t', 'Total [[math:m]]', [], [{ key: 'm', expr: 'sum(cost)' }]);
+  const tip = (rows, o = {}) => c.totalBesideTip(o.expr || 'sum(cost)', o.total || total, 'cost', { id: 'p', text: o.name ?? 'Budget', props: [], math: o.math || [], children: [...rows, o.total || total] });
+  const how = (...a) => { const t = tip(...a); const why = 'This pill reads the points below it, and the cost numbers are beside it. '; assert.ok(t.startsWith(why), t); return t.slice(why.length); };
+  assert.equal(how([typed('a', 80), typed('b', 140)]), 'Click each + property, then click + Total on Budget.');
+  assert.equal(how([typed('a', 80), stored('b', 140)]), 'Click each + property, then click + Total on Budget.');
+  assert.equal(how([stored('a', 80), stored('b', 140)]), 'Click + Total on Budget.');
+  assert.equal(how([stored('a', 80), pt('b', 'Item', [{ key: 'cost', val: '9' }, { key: 'hours', val: '1' }]), pt('d', 'Item', [{ key: 'cost', val: '9' }, { key: 'hours', val: '2' }])]), 'Click + Total cost on Budget.', 'two number columns, so the button is named for its own');
+  // where no + Total would be drawn, none is named
+  const BY_HAND = 'Put this formula on Budget.';
+  assert.equal(how([stored('a', 80)]), BY_HAND, 'one row');
+  assert.equal(how([stored('a', 80), stored('b', 5), stored('d', 'tbd')]), BY_HAND, 'a column with a word in it');
+  assert.equal(how([stored('a', 80), stored('b', 5, 'Cost')]), BY_HAND, 'the key spelled two ways');
+  assert.equal(how([stored('a', 80), pt('b', 'Item', [{ key: 'cost', val: '5' }], [], [pt('n', 'a note')])]), BY_HAND, 'a row with points of its own');
+  assert.equal(how([stored('a', 80), stored('b', 5)], { math: [{ expr: 'sum(cost) * 1.1' }] }), BY_HAND, 'the parent sums it already, inside another formula');
+  assert.equal(how([stored('a', 80), stored('b', 5)], { expr: 'avg(cost)' }), BY_HAND);
+  assert.equal(how([typed('a', 80), typed('b', 5)], { expr: 'sum(cost) * 1.1' }), 'Click each + property, then put this formula on Budget.');
+  assert.equal(how([typed('a', 80), typed('b', '$140')]), 'Make each one a property, like {prop cost: 80}, then put this formula on Budget.', 'no button turns $140 into a number, so none is offered for a part of the list');
+  assert.equal(how([stored('a', 80), pt('b', 'Item', [{ key: 'cost', val: '5' }]), pt('v', 'Average cost: [[math:x7k2]]')]), 'Click + Total on Budget.', 'a digit in the code of a pill is not a number someone typed');
+  assert.equal(how([pt('a', 'Item qty: 2 cost: 80'), pt('b', 'Item qty: 3 cost: 5')]), 'Click each + property, then click + Total cost on Budget.', 'every + property clicked, qty is a column too');
+  assert.equal(how([stored('a', 80), stored('b', 5)], { expr: 'sum(cost) * rate' }), 'Put this formula on Budget, with the values it uses.');
+  assert.equal(how([stored('a', 80), stored('b', 5)], { expr: 'round(sum(cost, children) / 2, 1)' }), 'Put this formula on Budget.');
+  for (const [set, back] of [["searchQuery = 'x'", "searchQuery = ''"], ["focusedId = 't'", 'focusedId = null']]) {   // views that draw no such button
+    vm.runInContext(set, c._context); const said = how([typed('a', 80), typed('b', 5)]); vm.runInContext(back, c._context);
+    assert.equal(said, 'Make each one a property, like {prop cost: 80}, then put this formula on Budget.', set);
+  }
+  // a parent that totals them: only when it will, and never "delete this one"
+  assert.equal(how([stored('a', 80), stored('b', 5)], { math: [{ expr: 'SUM( Cost )' }] }), 'Budget already totals them.');
+  assert.equal(how([typed('a', 80), typed('b', 5)], { math: [{ expr: 'sum(cost)' }] }), 'Click each + property, then Budget totals them.');
+  // names
+  const two = [stored('a', 80), stored('b', 5)];
+  assert.match(how(two, { name: 'A very long heading that would fill the whole tip by itself' }), /^Click \+ Total on the point above them\.$/);
+  assert.match(how(two, { name: '**Budget** [plan](http://a.b) [[dice:x1]]:' }), /^Click \+ Total on Budget plan\.$/);
+  // not this case at all
+  assert.equal(tip(two, { total: pt('t', 'Food', [], [], [pt('l', 'Lunch 12')]) }), null, 'a subtotal with points of its own is about those');
+  assert.equal(tip(two, { expr: 'sum(cost, self)' }), null);
+  for (const rows of [[], [pt('a', 'Rent'), pt('b', 'Food 300')], [pt('a', 'Item price: 80')], [pt('a', 'cost: see below')]]) assert.equal(tip(rows), null, 'nothing beside it holds a cost');
+  assert.equal(c.totalBesideTip('sum(cost)', total, 'cost', undefined), null);
+  assert.equal(c.totalBesideTip('sum(cost)', null, 'cost', { children: two }), null);
+});
+
 test('#1200 wiring: renderMathPill names the pills-vs-property cause on an empty rollup', () => {
-  const fn = fnBody(_src, 'renderMathPill');
-  assert.ok(/childrenComputePillsNotProp\(cookieNode, emptyProp\)/.test(fn),
+  const fn = fnBody(_src, 'emptyRollupTip');
+  assert.ok(/childrenComputePillsNotProp\(node, key\)/.test(fn),
     'the empty-rollup branch must branch on the pills-vs-property predicate');
   assert.ok(/compute their values with pills[\s\S]{0,120}not pill results/.test(fn),
     'the differentiated tip names that a rollup reads properties, not pill results');
   // #1879: the advice names a syntax that makes a property, not prose ("cost: a number") that does not
-  assert.ok(/not pill results\. Give each one a \$\{emptyProp\}, like \{prop \$\{emptyProp\}: 1200\}/.test(fn),
+  assert.ok(/not pill results\. Give each one a \$\{key\}, like \{prop \$\{key\}: 1200\}/.test(fn),
     'the pills tip shows the {prop name: value} door');
   // the generic tip is still there for the plain name-typo case
   assert.ok(/check the property name/.test(fn), 'the generic name-typo tip remains for the non-pills case');
@@ -19795,7 +19939,7 @@ test('#557 renderMathPill wires the empty-rollup "nothing matched" state (src pi
   assert.ok(/firstEmptyRollup\(raw, node\)\)\s*return 'error'/.test(_src),
     'the CHECK site must stay on the default (no extrema): min/max over an empty scope are vacuously true');
   assert.ok(_src.includes('math-empty'), 'the muted nothing-matched pill class is missing');
-  assert.ok(_src.includes('No ${emptyProp} below this point'), 'the empty-rollup hint (naming the prop) is missing');
+  assert.ok(_src.includes('No ${key} below this point'), 'the empty-rollup hint (naming the prop) is missing');
   // a BARE rollup (no scope word) suggests widening by depth (, subtree), not the query-only , document;
   // gated so a sum(cost, subtree) that is genuinely empty gets no redundant hint.
   assert.ok(_src.includes('Add ", subtree" to include every level below'), 'the empty bare-rollup must suggest widening to the subtree');
@@ -24261,7 +24405,7 @@ test('#1213: an empty-bodied keyword pill is consumed, not left as raw leaking b
 });
 
 test('LEAN-FLOOR: the /due bare-stub and /note DOM wiring is present (slashApply is DOM-bound)', () => {
-  assert.ok(_src.includes("applyInlineInsertion(nodeId, slashOffset, '{date due: }')"), 'bare /due must write the {date due: } stub, not open the dialog');
+  assert.ok(_src.includes("applyInlineInsertion(nodeId, stood, '{date due: }', 1)"), 'bare /due must write the {date due: } stub, not open the dialog');
   assert.ok(_src.includes("cmd.id === 'note'") && _src.includes('openNoteEditor(nodeId)'), 'the /note verb must open the inline note editor');
 });
 
@@ -26496,7 +26640,7 @@ test('UXP-336 both builder doors route through builderPaneKind, and @action inse
   assert.ok(load.includes('builderPaneKind(cmd)'), 'a click (or focus entering the pane) routes through the one predicate');
   assert.ok(fnBody(_src, 'applyBuilder').includes("if (builderPaneKind(cmd) === 'dialog') {"), 'and so does applying');
   const actionBranch = between(fnBody(_src, 'insertInlineArtifact'), "} else if (id === 'action') {", '} else if (');
-  const atInsert = (/applyInlineInsertion\(nodeId, offset, '([^']+)'\)/.exec(actionBranch) || [])[1];
+  const atInsert = (/applyInlineInsertion\(nodeId, place\.offset, '([^']+)'\)/.exec(actionBranch) || [])[1];
   const braceInsert = (/label:'action',.*?insert:'([^']+)'/.exec(_src) || [])[1];
   assert.ok(atInsert && braceInsert, 'both action inserts are found');
   assert.equal(atInsert, braceInsert, 'the @ door and the { door insert the same working action');
@@ -30785,7 +30929,7 @@ test('#1881 a display-mode swipe or long-press move reshapes without entering ed
   for (const [fn, sig] of [['indentNode', '(id, refocus = true)'], ['outdentNode', '(id, refocus = true)'], ['moveNode', '(id, dir, refocus = true)']]) {
     const b = fnBody(_src, fn);
     assert.ok(_src.includes(`function ${fn}${sig}`), `${fn} keeps refocusing by default (Tab, Alt+arrows, edit bar)`);
-    assert.ok(b.includes('if (off !== null) focusNodeAtOffset(id, off); else if (refocus) focusNode(id);'),
+    assert.ok(b.includes('if (off !== null) resumeAtOffset(id, off); else if (refocus) focusNode(id);'),
       `${fn}: a point being edited keeps its caret; one that was not is focused only on request`);
   }
   // The sibling door: the long-press bullet menu's Move up/down is display-mode reshaping on touch too.
@@ -30952,7 +31096,7 @@ test('Enter split wiring: the caret-split arm consults inFence and falls through
 
 // ── Esc ladder (#406): one press resolves exactly one rung ──
 test('Esc while editing in a zoom carries the edit across zoomOut (#406)', () => {
-  assert.ok(/const off = getCaretOffset\(content\);\s*zoomOut\(\);\s*focusNodeAtOffset\(id, off\);/.test(_src),
+  assert.ok(/const off = getCaretOffset\(content\);\s*zoomOut\(\);\s*resumeAtOffset\(id, off\);/.test(_src),
     'the zoom rung must preserve the interrupted edit (id + caret) across the re-render; the NEXT Esc blurs');
 });
 
@@ -31934,7 +32078,7 @@ test('bare /due: dialog in guided/standard, stub in lean (#442)', () => {
   const branch = between(_src, "cmd.id === 'due'", "cmd.id === 'check'");
   assert.ok(/if \(!isLean\(\)\) \{/.test(branch), 'the bare-/due branch must split on !isLean()');
   assert.ok(/openDueDateDialog\(nodeId\)/.test(branch), 'guided/standard opens the Schedule dialog');
-  assert.ok(/applyInlineInsertion\(nodeId, slashOffset, '\{date due: \}'\)/.test(branch),
+  assert.ok(/applyInlineInsertion\(nodeId, stood, '\{date due: \}', 1\)/.test(branch),
     'lean still writes the fill-in stub');
   // the false "still opens the Schedule dialog" comment on the /due:value path is gone
   assert.ok(!/A bare "\/due" \(no value\) still opens the Schedule dialog\./.test(_src),
@@ -32128,8 +32272,9 @@ test('resolveTypedLinks: unambiguous [[Name]] → [[#id]]; zero/many/self → li
   assert.deepEqual(host(r.unresolved), ['Mitochondria']);
 
   // an existing [[#id]] token is never touched, even beside a bare one
-  assert.equal(c.resolveTypedLinks('[[#mito]] and [[Mitochondria]]', root, 'self').text,
-    '[[#mito]] and [[#mito]]', 'the # token is untouched; only the bare name resolves');
+  r = c.resolveTypedLinks('[[#mito]] and [[Mitochondria]]', root, 'self');
+  assert.equal(r.text, '[[#mito]] and [[#mito]]', 'the # token is untouched; only the bare name resolves');
+  assert.deepEqual(host(r.edits), [{ at: 14, len: 9, width: 16 }], 'and says where the new token starts and how wide the typed name was');
 
   // no `[[` at all → cheap identity return
   r = c.resolveTypedLinks('plain prose, no link', root, 'self');
@@ -34204,7 +34349,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1173766;
+  const MAX_COMMENT_BYTES = 1173743;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
@@ -35018,15 +35163,19 @@ test('#1466 the restored run replaces the seeded query instead of following it',
   assert.equal(r('a /', 2, 0, '').text, 'a /', 'nothing typed changes nothing');
   assert.equal(r('a /', 2, 0, null).text, 'a /');
 
+  // the box holds the seed in lowercase; the letters the reader typed keep their case
+  assert.equal(r('Ask @A', 4, 1, 'anna').text, 'Ask @Anna');
+  assert.equal(r('Ask @A', 4, 1, 'bob').text, 'Ask @bob', 'an edited search is taken as it reads');
+
   // CALL SITE — one consumer, the dismissal path, and it still passes the state's own query length
   assert.match(fnBody(_src, 'builderReturnTypedText'),
-    /restoreTypedRun\(builderSpliceText\(node\), builderSpliceOffset\(node, st\.offset\), st\.query\.length, typed\)/);
+    /const from = builderSpliceOffset\(node, st\.offset\)[\s\S]*restoreTypedRun\(builderSpliceText\(node\), from, st\.query\.length, typed\)/);
   // the invariant the replace rests on: the box is seeded from that same query (#1396)
   assert.match(_src, /let filterQ = \(builderState && builderState\.query\) \|\| '';/);
   assert.match(_src, /if \(filterQ\) searchEl\.value = filterQ;/);
-  // and an empty box still returns early, which is why replacing can never delete a seed the user
+  // and an empty box still splices nothing, which is why replacing can never delete a seed the user
   // did not touch — the one boundary left deliberately where it was
-  assert.match(fnBody(_src, 'builderReturnTypedText'), /const typed = document\.querySelector\('\.builder-search'\)\?\.value \|\| '';\s*\n\s*if \(!typed\) return;/);
+  assert.match(fnBody(_src, 'builderReturnTypedText'), /const typed = document\.querySelector\('\.builder-search'\)\?\.value \|\| '';[\s\S]*if \(typed\) \{\s*node\.text = restoreTypedRun\(/);
 });
 
 test('#1108 the trigger stops firing on a bare slash mid-prose', () => {
@@ -35113,7 +35262,7 @@ test('#1108 dismissal is a CANCEL that returns the text; apply is not', () => {
   // preservation - which is why four sentences could vanish with a green suite.
   assert.match(_src, /function closeBuilder\(cancelled = false\)/,
     'closeBuilder distinguishes cancel from apply');
-  assert.match(_src, /else if \(cancelled\) builderReturnTypedText\(\);/,
+  assert.match(fnBody(_src, 'closeBuilder'), /\n  if \(cancelled\) builderReturnTypedText\(\);\n  closeBuilderWindow\(\);/,
     'only a cancel restores - an apply already spliced its result, so restoring would double it');
   const rt = fnBody(_src, 'builderReturnTypedText');
   assert.ok(rt.length > 60, 'builderReturnTypedText exists (fnBody returns \'\' on a miss)');
@@ -35764,8 +35913,10 @@ test('#814 wiring: Tab/Shift+Tab/Alt-move preserve the caret offset', () => {
     const body = _fix4.slice(_fix4.indexOf('function ' + fn));
     const seg = body.slice(0, body.indexOf('\n}'));
     assert.ok(seg.includes('caretOffsetIfEditing(id)'), fn + ' must capture the caret');
-    assert.ok(seg.includes('focusNodeAtOffset(id, off)'), fn + ' must restore the caret');
+    assert.ok(seg.includes('resumeAtOffset(id, off)'), fn + ' must restore the caret');
   }
+  // A caret read off the live edit goes back through resumeAtOffset: the re-render between commits the point.
+  assert.doesNotMatch(_src, /focusNodeAtOffset\([\w.]+, (off|caretOff|plan\.offset)\)/);
 });
 test('#815 wiring: downward arrow entry lands on the first line', () => {
   const body = _fix4.slice(_fix4.indexOf('function navigateToNext'));
@@ -35828,7 +35979,7 @@ test('#826: Esc closes the guide from the nav and the reading pane', () => {
 });
 test('#823: the first bullet-click zoom flashes a one-time explanation', () => {
   assert.ok(_fix6.includes('let _zoomToastShown = false;'), 'session flag missing');
-  assert.match(_fix6, /zoomInto\(node\.id\);[\s\S]{0,400}_zoomToastShown = true; flashHint\('Zoomed into one point\. Esc or the breadcrumb takes you back'\)/, 'zoom toast missing');
+  assert.match(_fix6, /zoomInto\(node\.id\);[\s\S]{0,400}_zoomToastShown = true; flashHint\(IS_TOUCH \? '[^']+Tap Home at the top[^']+' : 'Zoomed into one point\. Esc or the breadcrumb takes you back'\)/, 'zoom toast missing');
 });
 
 // ─── #827 slice: 2-arg log + Ctrl+Shift+Z redo (UXP-218) ──────────────────────
@@ -36386,12 +36537,12 @@ test('#1396 a builder apply splices node.text at the FOLDED offset, never the DO
   // kept the pill. So the offset guard (#1108) is not the cause; the text space is.
   assert.ok(/function builderSpliceText\(node\) \{ return node\.text; \}/.test(_src),
     'the splice reads the model, not the DOM');
-  assert.ok(/function builderSpliceOffset\(node, offset\) \{ return foldedOffsetFor\(node, offset\); \}/.test(_src),
+  assert.ok(/function builderSpliceOffset\(node, offset\) \{ const p = foldedPlace\(node, offset\);/.test(_src),
     'and translates the offset with the file\'s existing translator');
   // ONE rule for both states: foldedOffsetFor is the identity while the node is still unfolded
   // (no [[type:key]] tokens to walk), so no caller has to branch on whether the row still edits.
-  const fo = fnBody(_src, 'foldedOffsetFor');
-  assert.ok(/const RE = \/\\\[\\\[\(dice\|math\|var\|grammar\|est\|markov\|seq\|query\)/.test(fo),
+  const fo = fnBody(_src, 'foldedPlace');
+  assert.ok(/const RE = \/\\\[\\\[\(\?:\(dice\|math\|var\|grammar\|est\|markov\|seq\|query\)/.test(fo),
     'it walks folded tokens, of which an unfolded node has none');
   // EVERY builder apply path, and the inline one they delegate to. A door left on editableText
   // would keep destroying pills on that door alone, which is exactly how this shipped.
@@ -36557,7 +36708,7 @@ test('unit-conversion door (P1) — @convert form + /units verb wiring', () => {
   assert.ok(/id:'convert',[^}]*label:'Convert units'/.test(_src), 'INSERT_CMDS has a convert command');
   assert.ok(/'convert': \{ fields: \[[\s\S]{0,400}insert: vals => '\{= convert\('/.test(_src),
     "BUILDER_FORMS['convert'] inserts a {= convert(...)} pill");
-  assert.ok(_src.includes("applyInlineInsertion(nodeId, offset, '{= convert(10, km, mi)}')"),
+  assert.ok(_src.includes("applyInlineInsertion(nodeId, place.offset, '{= convert(10, km, mi)}')"),
     'inline @convert drops a working example');
   // /units: an action verb (no turn) that opens the custom-units dialog — beyond the file-menu button.
   assert.ok(/id:'units',[^}]*label:'Custom units'/.test(_src), 'BLOCK_CMDS has a units command');
@@ -39844,15 +39995,15 @@ test('#1406 the mouse path puts the caret back, so a run of mentions can be link
     'the caret position is read BEFORE the mutation');
   assert.ok(/const caretOff = caretId \? caretOffsetIfEditing\(caretId\) : null;/.test(rr),
     'including the offset, not just the point');
-  assert.ok(/\} else if \(caretId && nodeById\(caretId\)\) \{[\s\S]{0,400}focusNodeAtOffset\(caretId, caretOff\);/.test(rr),
+  assert.ok(/\} else if \(caretId && nodeById\(caretId\)\) \{[\s\S]{0,400}resumeAtOffset\(caretId, caretOff\);/.test(rr),
     'and it is restored through the existing helper, as the ELSE of the keyboard landing (#1399)');
   // ONE restore, in the else arm. An unconditional one would land the caret in the point and the
   // #1399 keyboard retry would then stand down on its own contenteditable check, silently undoing
   // the keyboard landing. Caught by mutation; the two assertions above did not see it.
   const dl = between(rr, 'const doLink = () => {', "btn.addEventListener('mousedown'");
-  assert.equal((dl.match(/focusNodeAtOffset\(caretId/g) || []).length, 1,
+  assert.equal((dl.match(/resumeAtOffset\(caretId/g) || []).length, 1,
     'exactly one caret restore in doLink, never a second unconditional one');
-  assert.ok(dl.indexOf('focusNodeAtOffset(caretId') > dl.indexOf('if (hadFocus) {'),
+  assert.ok(dl.indexOf('resumeAtOffset(caretId') > dl.indexOf('if (hadFocus) {'),
     'and it sits after the keyboard branch, never ahead of it');
   // the invariant the fix depends on: this must stay a preventDefault-ed mousedown, never a click
   assert.ok(/btn\.addEventListener\('mousedown', e => \{ e\.preventDefault\(\); doLink\(\); \}\);/.test(rr),

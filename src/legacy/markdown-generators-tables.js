@@ -44,7 +44,9 @@ function editableText(el) {
 function restoreTypedRun(text, offset, queryLen, typed) {
   const from = Math.min(offset + 1, text.length);            // just past the trigger char
   const to = Math.min(from + queryLen, text.length);         // ...to the end of the matched query
-  const t = String(typed || '');
+  const seed = text.slice(from, to);
+  let t = String(typed || '');
+  if (t.toLowerCase().startsWith(seed.toLowerCase())) t = seed + t.slice(seed.length);   // the box is seeded in lowercase
   return { text: text.slice(0, from) + t + text.slice(to), caret: from + t.length };
 }
 
@@ -1387,7 +1389,7 @@ function renderListItem(inner, taskNo) {
     // unnamed checkboxes (#1572). stripInlineMd, so the name is the words rather than their markdown; the fallback matters
     // because an empty `- [ ] ` line is a real thing a person types before writing the task.
     const taskName = stripInlineMd(tm[2] || '').replace(/\s+/g, ' ').trim();
-    return `<li class="md-task"><span class="md-task-pad" data-task="${taskNo.n}" aria-hidden="true"></span><input type="checkbox" class="md-task-check" contenteditable="false" aria-label="${escQ(taskName || 'To-do')}" data-task="${taskNo.n++}"${checked?' checked':''}>${mdInline(tm[2] || '')}</li>`;
+    return `<li class="md-task"><span class="md-task-pad" data-task="${taskNo.n}" aria-hidden="true"></span><input type="checkbox" class="md-task-check" contenteditable="false" aria-label="${escQ(taskName || 'To-do')}" data-task="${taskNo.n++}"${checked?' checked':''}><span class="md-task-text">${mdInline(tm[2] || '')}</span></li>`;
   }
   return `<li>${mdInline(inner)}</li>`;
 }

@@ -548,7 +548,7 @@ function onKeyDown(e, id, content) {
       // both sides are unfolded); the NEXT Esc blurs.
       const off = getCaretOffset(content);
       zoomOut();
-      focusNodeAtOffset(id, off);
+      resumeAtOffset(id, off);
     } else {
       content.blur();
       // #1490: blur is the rung, but alone it leaves nothing behind (no painted cursor, nothing
@@ -1186,6 +1186,7 @@ function updateEditBar() {
 // keyboard is up; its offsetTop+height is the visible bottom. Fall back to bottom:0.
 function positionEditBar() {
   editBar.style.bottom = keyboardInset() + 'px';
+  reseatToast();
 }
 // A structural button: run the move, keep the point focused, refresh the bar's state.
 function editBarMove(fn) {
@@ -1197,9 +1198,9 @@ function editBarMove(fn) {
 }
 // mousedown/pointerdown + preventDefault: act WITHOUT blurring the contenteditable (the caret
 // invariant — a click would blur first, exit edit, and hide the bar before the move ran).
-// The ACTION runs on pointerup gated on movement slop, not on finger-down: a scroll that
-// starts on a bar button must never fire it, and lifting off the button cancels (the
-// standard mobile button contract).
+// The ACTION runs on pointerup gated on movement slop: a scroll that starts on a bar button never
+// fires it, and lifting off cancels. The tap's click comes later and lands on whatever the action
+// uncovered (Done swaps the bars), so touchend drops it.
 function ebBtn(elId, fn) {
   const el = document.getElementById(elId);
   let px = 0, py = 0, armed = false;
@@ -1212,12 +1213,12 @@ function ebBtn(elId, fn) {
     fn();
   });
   el.addEventListener('pointercancel', () => { armed = false; });
+  el.addEventListener('touchend', e => { if (e.cancelable) e.preventDefault(); });
 }
 // UXP-105: the touch insert door. Inline pills (dice/grammar/var/math/link) are otherwise reachable on
 // touch only by typing '@' on the soft keyboard. This button types a real '@' at the caret via
 // execCommand('insertText'), which fires the normal input handler → checkSlash → the '@' insert
-// menu, positioned at the caret. No fake sigil, no synthetic event, no duplicated menu logic:
-// it IS the typed path, so slashApply's trigger-strip removes the '@' on pick, exactly as usual.
+// menu, positioned at the caret. It IS the typed path, so slashApply strips the '@' on pick.
 //
 // #1516: two separate barriers sit between a mid-text '@' and the menu, and the button clears both:
 //   1. the trigger regex needs start-of-text, whitespace or '}' before the sigil, so at `Buy milk|`
@@ -1293,6 +1294,12 @@ if (window.visualViewport) {
   const track = () => { if (editBar.classList.contains('on')) positionEditBar(); };
   window.visualViewport.addEventListener('resize', track);
   window.visualViewport.addEventListener('scroll', track);
+  // The keyboard arriving: the browser scrolls the line above it, but knows nothing of the bar on top.
+  let inset = 0;
+  window.visualViewport.addEventListener('resize', () => {
+    const was = inset; inset = window.visualViewport.scale > 1 ? was : keyboardInset();   // a pinch is not a keyboard
+    if (inset > was) keepCaretInView(document.activeElement);
+  });
 }
 
 // ── touch quick bar (#566): the one-handed play loop ──────────────────────────
@@ -1593,7 +1600,7 @@ function showSelTypeMenu(anchorEl) {
   const targets = selectedNodes().filter(n => n.type !== 'base');
   if (!targets.length) return;
   clearTimeout(bpopTimer); clearTimeout(bpopShowTimer);
-  bpop.innerHTML = '';
+  bpop.innerHTML = ''; bpop.dataset.id = '';
   bpopReturnFocus = null;
   const typeRow = document.createElement('div');
   typeRow.className = 'bpop-types';
@@ -1683,9 +1690,7 @@ document.addEventListener('mousedown', e => {
 // never fights the working paths: primary button only; nothing already handling the click (a point,
 // any pill/chip, the bullet, the toolbar/menus/dialogs, a scrim); not while an overlay is open, not
 // in search results (rows there are read-only), not inside a zoomed base. preventDefault keeps focus
-// off <body>; it runs at bubble phase so a point/pill mousedown (which stops here first, or is caught
-// by its own listener) is untouched. Added ALONGSIDE the caret-invariant mousedown+preventDefault
-// pattern — <body> is never made contenteditable.
+// off <body>, which is never made contenteditable. Bubble phase: a point's own mousedown has run by now.
 document.addEventListener('mousedown', e => {
   if (e.button !== 0) return;                                            // primary click only
   if (searchQuery) return;                                              // search rows are read-only; a click there is navigation, not edit
@@ -1704,7 +1709,8 @@ document.addEventListener('mousedown', e => {
   // the table markdown editor too, and covers the next panel that ships a bare editable div.
   // The `:not(false)` arm matters -- pills and links carry contenteditable="false" precisely so the
   // caret skips them, and they must keep falling through to the branches that handle them.
-  if (e.target.closest('.node-content, .prop-chip, .bullet, #bpop, #toolbar, .io-card, #io-card, [role="button"], [role="menu"], [role="menuitem"], [role="listbox"], [role="option"], [role="dialog"], [contenteditable]:not([contenteditable="false"]), button, input, textarea, select, a, .zoom-title')) return;
+  // The path, not the target: opening a point replaces the words that were clicked, and a detached one is in nothing.
+  if (e.composedPath().some(el => el.matches?.('.node-content, .prop-chip, .bullet, #bpop, #toolbar, .io-card, #io-card, [role="button"], [role="menu"], [role="menuitem"], [role="listbox"], [role="option"], [role="dialog"], [contenteditable]:not([contenteditable="false"]), button, input, textarea, select, a, .zoom-title'))) return;
   const rows = [...document.querySelectorAll('.node-content')].map(el => {
     const r = el.getBoundingClientRect();
     return { id: el.dataset.id, top: r.top, bottom: r.bottom };
@@ -2268,7 +2274,9 @@ function showBulletPopup(nodeId, bulletEl, opts = {}) {
     // detached element.
     bulletEl = document.querySelector(`.node-content[data-id="${nodeId}"]`)?.closest('.node-row')?.querySelector('.bullet') || bulletEl;
   }
-  bpop.innerHTML = '';
+  bpop.innerHTML = ''; bpop.dataset.id = nodeId;
+  if (opts.keyboard || opts.pillScope) bpop.dataset.asked = nodeId;
+  else if (bpop.dataset.asked !== nodeId) bpop.dataset.asked = '';   // it was asked for on another point
   // Which point to send focus back to when the menu is closed by keyboard (Escape).
   // Only set when opened from the keyboard — mouse hover must not steal focus.
   bpopReturnFocus = opts.keyboard ? nodeId : null;
@@ -2636,7 +2644,12 @@ function showBulletPopup(nodeId, bulletEl, opts = {}) {
   });
 }
 function scheduleBpopHide() { bpopTimer = setTimeout(hideBpop, 300); }
-function hideBpop() { bpop.classList.remove('on'); }
+function hideBpop() { bpop.classList.remove('on'); bpop.dataset.asked = ''; }
+// The point whose menu someone is IN or asked for, for a shortcut pressed there. Not one that a resting mouse opened.
+function menuPointId() {
+  const id = bpop.classList.contains('on') && bpop.dataset.id;
+  return id && (bpop.contains(document.activeElement) || bpop.dataset.asked === id) ? id : null;
+}
 // #1211: set by a mousedown inside #bpop (whose items act + hideBpop on the down-press). The trailing
 // click then has no menu under it and would fall through to the toolbar/canvas; swallow exactly that
 // one click in the capture phase, before any target handler (roll-log toggle, a point) can run. A
@@ -2669,7 +2682,7 @@ function showTodoPicker(nodeId, anchorEl, targets = null) {
   if (!node || node.type === 'base') return; // any text point can take a state keyword
   const applyList = (targets || [node]).filter(n => n.type !== 'base');
   const { keyword, priority } = parseTodo(node.text);
-  bpop.innerHTML = '';
+  bpop.innerHTML = ''; bpop.dataset.id = nodeId ?? '';
 
   // The chips mutate the anchor's text; for a bulk selection mirror the same write
   // onto every selected point so they all take the chosen state/priority.

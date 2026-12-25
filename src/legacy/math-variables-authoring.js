@@ -110,17 +110,33 @@ function promoteBraceBodyIn(node, body, say) {
 // Scan all top-level {…} in node.text and promote each valid one. Outer braces
 // win (a nested {b|c} inside {a|{b|c}} rides along in the grammar def). Used as
 // the catch-all on exitEdit and after paste. Returns true if anything changed.
-// #766: key → the LITERAL `{…}` width of a token just promoted from typed shorthand in the most
-// recent promote pass. foldedOffsetFor consults it so a caret offset captured against the user's
-// literal (e.g. `{=1+1}`, 6 chars) is not mistranslated by artifactToShorthand's CANONICAL form
-// (`{= 1+1}`, 7). Reset every promote; every foldedOffsetFor caller does blur()→promote immediately
-// before it, so the map is always fresh for that node (keys are globally unique, so a leftover entry
-// never false-matches another node's token). unfoldedPrefixLen does NOT consult it — it measures the
-// canonical re-unfolded buffer. In-memory only; never serialized.
+// #766: key → the LITERAL `{…}` width of a token just promoted from typed shorthand, for foldedOffsetFor:
+// a caret read against `{=1+1}` (6 chars) is not one read against the CANONICAL `{= 1+1}` (7). Reset
+// every promote, which every caller has just run; keys are globally unique, so a leftover never matches
+// another node's token. unfoldedPrefixLen does NOT consult it: it measures the re-unfolded buffer.
 let _promotedLit = new Map();
+// What that pass resized, in order: { at, len, width } = where the result stands, its length ({prop …} becomes
+// a chip and leaves 0), and the width of what was typed there.
+let _promotedEdits = [];
+// The same for everything the last commit did to a point: { id, spans }. Dropped on reopening: from there
+// the text IS what the caret counts.
+let _typedWidths = null;
+// Pure: spans recorded against a text, carried through a later rewrite of it (same shape, in its own output).
+// A span inside a rewritten stretch is part of it from then on, and its typed width goes with it.
+function rebaseSpans(spans, edits) {
+  let grown = 0;
+  const done = edits.map(e => { const from = e.at - grown; grown += e.len - e.width; return { ...e, from, to: from + e.width, grew: e.len - e.width }; });
+  const out = [];
+  for (const s of spans) {
+    const into = done.find(e => s.at + s.len > e.from && s.at < e.to);
+    if (into) into.width += s.width - s.len;
+    else out.push({ ...s, at: done.reduce((at, e) => e.to <= s.at ? at + e.grew : at, s.at) });
+  }
+  return [...out, ...done.map(({ at, len, width }) => ({ at, len, width }))].sort((a, b) => a.at - b.at || a.len - b.len);
+}
 function promoteInlineShorthand(node, say) {
   const voice = typeof say === 'function' ? say : flashHint;
-  _promotedLit = new Map();
+  _promotedLit = new Map(); _promotedEdits = [];
   const text = node.text;
   if (text.indexOf('{') < 0 || braceDepthExceeds(text)) return false;
   const codeSpans = codeSpanRanges(text);   // a `{2d6}` inside inline code stays literal (the escape hatch)
@@ -133,6 +149,7 @@ function promoteInlineShorthand(node, say) {
         const token = promoteBraceBody(node, text.slice(i + 1, j), voice);
         const km = token && token.match(/^\[\[[a-z]+:([a-z0-9]+)\]\]$/i);
         if (km) _promotedLit.set(km[1], litLen);
+        if (token != null) _promotedEdits.push({ at: out.length, len: token.length, width: litLen });
         // token: a [[…]] pill token, OR '' for a sidecar write that leaves no inline trace ({prop …}
         // → a chip, not a pill), OR null = not promotable (keep the brace as literal text). So the
         // guard is "promoted at all" (!= null), not "truthy" — '' must count as consumed.
@@ -243,7 +260,10 @@ function retryPendingBraces(from) {
       // No brace pre-test here: promoteInlineShorthand's own first line short-circuits a
       // brace-free point, so duplicating it would only add a second place to keep in step.
       const before = n.text;
-      if (promoteInlineShorthand(n) && n.text !== before) done.push({ id: n.id, before });
+      if (promoteInlineShorthand(n) && n.text !== before) {
+        done.push({ id: n.id, before });
+        if (_typedWidths && _typedWidths.id === n.id) _typedWidths.spans = rebaseSpans(_typedWidths.spans, _promotedEdits);   // the committed point itself was waiting
+      }
     }
     for (const c of (n.children || [])) visit(c);
   };
@@ -459,23 +479,38 @@ function unfoldedPrefixLen(node, prefix) {
 // a caret can sit inside editable {…} text but a splice must never land inside a
 // token. Offsets are monotonic, so [start,end) ranges stay ordered. Reads _promotedLit
 // (#766) for a token just promoted from typed shorthand, whose captured offset was against
-// the user's LITERAL {…} width, not artifactToShorthand's canonical rebuild.
-function foldedOffsetFor(node, offset) {
-  const RE = /\[\[(dice|math|var|grammar|est|markov|seq|query):([a-z0-9]+)\]\]/gi;
-  const text = node.text;
-  let u = 0, last = 0, m;
-  while ((m = RE.exec(text)) !== null) {
-    const gap = m.index - last;
-    if (offset <= u + gap) return last + (offset - u);
-    u += gap;
-    const arr = node[m[1] === 'var' ? 'vars' : m[1]];
-    const sh = artifactToShorthand(m[1], arr?.find(r => r.key === m[2]));
-    const lit = _promotedLit.get(m[2]);   // #766: the literal width if just promoted from typed shorthand
-    u += lit != null ? lit : (sh == null ? m[0].length : sh.length);
-    last = m.index + m[0].length;
-    if (offset < u) return last; // inside the unfolded span → after the token
+// the user's LITERAL {…} width, not artifactToShorthand's canonical rebuild. A `[[Name]]` the
+// commit just made a `[[#id]]`, or a brace it took out, is the same case (_typedWidths).
+function foldedOffsetFor(node, offset) { return foldedPlace(node, offset).at; }
+// `left`: how far short of the end of a token the offset stood, 0 anywhere else and where the typed text is gone.
+// `label`: that token is a link that was there all along, so the place inside it still exists.
+function foldedPlace(node, offset) {
+  const RE = /\[\[(?:(dice|math|var|grammar|est|markov|seq|query):([a-z0-9]+)|#[^\]\n]+)\]\]/gi;
+  const text = node.text, was = _typedWidths && _typedWidths.id === node.id ? _typedWidths.spans : null;
+  const spans = (was || []).map(s => ({ at: s.at, end: s.at + s.len, width: s.width, kept: s.len && text[s.at + 2] !== '#' }));
+  for (const m of text.matchAll(RE)) {
+    if (!m[1] && !was) continue;   // the point is open: a link is as wide as it reads, and its label can be edited
+    if (was?.some(s => s.len && s.at === m.index)) continue;
+    const sh = m[1] && artifactToShorthand(m[1], node[m[1] === 'var' ? 'vars' : m[1]]?.find(r => r.key === m[2]));
+    const lit = m[1] && _promotedLit.get(m[2]);   // #766: the literal width if just promoted from typed shorthand
+    spans.push({ at: m.index, end: m.index + m[0].length, width: lit ?? sh?.length ?? m[0].length, kept: true, label: !m[1] });
   }
-  return Math.min(last + (offset - u), text.length);
+  spans.sort((a, b) => a.at - b.at || a.end - b.end);
+  let u = 0, last = 0;
+  for (const s of spans) {
+    if (offset <= u + s.at - last) break;
+    u += s.at - last + s.width;
+    last = s.end;
+    if (offset < u) return { at: last, left: s.kept ? u - offset : 0, label: s.label }; // inside the unfolded span → after the token
+  }
+  return { at: Math.min(last + (offset - u), text.length), left: 0 };
+}
+// Where a caret read BEFORE the point committed stands once it is reopened: the commit may have
+// made a typed link longer or respelled a typed {…}. null stays null (no caret was read).
+function reopenedOffset(node, offset) {
+  if (offset == null || !node || node.type === 'base') return offset;   // a base is edited as its raw text
+  const { at, left } = foldedPlace(node, offset);
+  return unfoldedPrefixLen(node, node.text.slice(0, at)) - left;
 }
 
 // While a node is in edit mode its text transiently holds {…} grammar source in
@@ -2299,6 +2334,58 @@ function pruneEst(node) {
   node.est = node.est.filter(e => node.text.includes(`[[est:${e.key}]]`));
 }
 
+// Why a roll-up found no KEY below its point, and what to do. Pure.
+function emptyRollupTip(expr, node, key) {
+  // The DEFAULT (direct-children) scope: the props may simply sit deeper. A bare rollup widens by depth
+  // (sum(cost, subtree)), NOT the query-only , document/, folder; one that names a scope gets no such tip.
+  const bareScoped = new RegExp('\\b(?:sum|avg)\\s*\\(\\s*' + key + '\\s*\\)', 'i').test(expr);
+  const widen = bareScoped ? ` Add ", subtree" to include every level below (like sum(${key}, subtree)).` : '';
+  // #1200: the points below COMPUTE their values but store no property, and a rollup adds up stored
+  // properties. Name that, so a numbers person is not left retyping their own totals.
+  return childrenComputePillsNotProp(node, key)
+    ? `The points below compute their values with pills, but a rollup adds up stored ${key} properties, not pill results. Give each one a ${key}, like {prop ${key}: 1200}, or declare a variable`
+    // #1797: plain numbers at the end of the lines are not a property yet; the door converts them.
+    : bareNumberRows(node && node.children)
+    ? `The points below end in plain numbers, not ${key} properties. Click + Total on this point to store each number as ${key}.`
+    : `No ${key} below this point. Give each point below a ${key}, like {prop ${key}: 1200}, or move the pill onto the parent, or check the property name.${widen}`;
+}
+// A total goes at the end of its list on paper, but a roll-up reads the points BELOW it, so one written
+// beside its rows is always empty. When those rows hold KEY, say so, then only what works from here:
+// a button is named when it will be there. Pure but for the help level; null when this is not the case.
+function totalBesideTip(expr, node, key, parent) {
+  if (!node || !parent || (node.children || []).length || /,\s*self\s*\)/i.test(expr)) return null;
+  const k = String(key).toLowerCase(), loose = new RegExp('(?:^|\\s)' + k + '\\s*:\\s*\\S*\\d', 'i');
+  let typed = 0, odd = 0, stored = 0;
+  const after = parent.children.map(s => {   // the list once every + property has been clicked
+    if (s.id === node.id) return s;
+    const props = [...(s.props || [])], had = childPropNumber(s, key) !== null;
+    let text = String(s.text || ''), f, mine = false;
+    while ((f = fieldNudgeKey(text))) { props.push({ key: f.key, val: f.val }); mine ||= f.key.toLowerCase() === k; text = text.replace(/\s*[a-z][\w-]*\s*:\s*-?\d+(?:\.\d+)?\s*$/i, ''); }
+    if (had) stored++;
+    else if (mine) typed++;
+    else if (loose.test(text.replace(/\[\[[^\]]*\]\]/g, ''))) odd++;   // `cost: $80`: it can be a property, but no button offers it
+    return { ...s, props };
+  });
+  if (!typed && !odd && !stored) return null;
+  const steps = [], bare = textForDisplay(parent).replace(/\[\[[^\]]*\]\]/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+  const name = stripInlineMd(bare).replace(/\s+/g, ' ').replace(/[\s:.,]+$/, '').trim();
+  const on = name && name.length <= 32 ? name : 'the point above them';
+  // Rows show their buttons in an outline: not in a search, on a corkboard, or above the open point.
+  const doors = isGuided() && !searchQuery && !(parent.cards && parent.id === focusedId)
+    && (focusedId == null || [parent, ...ancestorsOf(parent)].some(a => a.id === focusedId));
+  if (odd || (typed && !doors)) steps.push(`make each one a property, like {prop ${key}: 80}`);
+  else if (typed) steps.push('click each + property');
+  const sums = e => plainRollup(foldAggCase(e))?.key.toLowerCase() === k;
+  const door = doors && !odd && sums(expr) && totalDoorLabel(parent, key, typed ? after : parent.children);
+  const names = expr.replace(/"[^"]*"|[A-Za-z_]\w*\s*\(/g, ' ').match(/(?<![\w.])[A-Za-z_]\w*/g) || [];
+  const own = names.some(n => !['self', 'children', 'subtree', 'document', 'folder', 'pi', 'e', 'tau', k].includes(n.toLowerCase()));
+  if (parent === root) steps.push('indent them under a point and total them there');
+  else if (sums(expr) && (parent.math || []).some(m => sums(m.expr))) steps.push(steps.length ? `${on} totals them` : `${on} already totals them`);
+  else steps.push(door ? `click ${door} on ${on}` : `put this formula on ${on}` + (own ? ', with the values it uses' : ''));
+  const how = steps.join(', then ');
+  return `This pill reads the points below it, and the ${key} numbers are beside it. ${how[0].toUpperCase() + how.slice(1)}.`;
+}
+
 // Render a math pill. `opts.preview` renders it for a DIALOG PREVIEW rather than for the document
 // (#1181): a preview is `innerHTML` set from a string and nothing is ever wired to it, so the pencil
 // and the click invitation are dropped rather than announce an action they cannot perform.
@@ -2388,35 +2475,21 @@ function renderMathPill(key, m, opts = {}) {
   const queryTip = [...m.expr.matchAll(/"([^"]*)"/g)]
     .flatMap(q => searchTermProblems(parseSearchQuery(q[1]), { states: [...knownStates()] }))
     .map(p => ' ' + p.message).join('');
-  // #557: a sum/avg that matched no property renders 0, indistinguishable from a real computed 0
-  // (a pill placed as a sibling instead of a parent, or a typo'd prop). Surface it as a muted
-  // "nothing matched" state with the prop name, instead of a confident wrong number. Display-only:
+  // #557: a sum/avg that matched no property renders 0, indistinguishable from a real computed 0.
+  // Surface it as a muted "nothing matched" state with the prop name. Display-only:
   // the computed value is unchanged; count() (honest 0) and min/max (±∞) are excluded by the core.
   const emptyProp = firstEmptyRollup(m.expr, cookieNode, { extrema: true })   // #1171: display cue covers min/max too
     || emptyExtremalProp(m.expr, fresh);   // #1449: …and the QUOTED-search form of min/max, which its regex cannot see
   if (emptyProp) {
-    // If the rollup uses the DEFAULT (direct-children) scope, the props may simply sit deeper; a bare
-    // rollup widens by depth (sum(cost, subtree)), NOT the query-only , document/, folder. Only suggest
-    // it for the no-scope-word form, so a sum(cost, subtree) that is genuinely empty gets no redundant tip.
-    const bareScoped = new RegExp('\\b(?:sum|avg)\\s*\\(\\s*' + emptyProp + '\\s*\\)', 'i').test(m.expr);
-    const widen = bareScoped ? ` Add ", subtree" to include every level below (like sum(${emptyProp}, subtree)).` : '';
-    // #1200: distinguish the two empty causes. If the children COMPUTE their values with pills but
-    // never stored a matching property, the honest cause is that a rollup adds up stored properties,
-    // not pill results (a dead end right after the engine did the per-row work). Name that, instead of
-    // the generic "check the property name," so a numbers person is not left retyping their own totals.
-    const tip = childrenComputePillsNotProp(cookieNode, emptyProp)
-      ? `The points below compute their values with pills, but a rollup adds up stored ${emptyProp} properties, not pill results. Give each one a ${emptyProp}, like {prop ${emptyProp}: 1200}, or declare a variable`
-      // #1797: plain numbers at the end of the lines are not a property yet; the door converts them.
-      : bareNumberRows(cookieNode && cookieNode.children)
-      ? `The points below end in plain numbers, not ${emptyProp} properties. Click + Total on this point to store each number as ${emptyProp}.`
-      : `No ${emptyProp} below this point. Give each point below a ${emptyProp}, like {prop ${emptyProp}: 1200}, or move the pill onto the parent, or check the property name.${widen}`;
+    const beside = totalBesideTip(m.expr, cookieNode, emptyProp, cookieNode && parentOf(cookieNode.id));
+    const tip = beside || emptyRollupTip(m.expr, cookieNode, emptyProp);
     return `<span class="math-roll math-empty" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}" data-recipe="${escQ(tip)}"`
       + ` aria-label="Math ${escQ(m.expr)}: nothing matched. ${escQ(tip)}">`
       + `<span class="math-ico"><i class="fa-solid fa-calculator"></i></span>`
       + `<span class="math-expr">${escHtml(m.expr)}</span>`
       + `<span class="math-eq">=</span>`
       + `<span class="math-result">${escHtml(display)}</span>`
-      + `<span class="math-empty-mark" aria-hidden="true">nothing matched</span>`
+      + `<span class="math-empty-mark" aria-hidden="true">${beside ? `no ${escHtml(emptyProp)} below` : 'nothing matched'}</span>`
       + explain
       + pencil
       + `</span>`;
@@ -3196,7 +3269,7 @@ function rollupKeyChoices(children, current) {
   return keys;
 }
 
-function openMathDialog({ title, submitLabel, expr = '', existing = null, node = null, bare = false, fmt = null, onResult }) {
+function openMathDialog({ title, submitLabel, expr = '', existing = null, node = null, bare = false, fmt = null, lede = '', onResult }) {
   const saveScope = () => node ? resolveNodeScope(node, ancestorsOf(node), collectVars()) : collectVars();   // #1657
   // #946: assemble a fmt from the dialog's three format fields (or null) — thousands separators are
   // the default, so an ordinary pill needs none of these.
@@ -3209,7 +3282,7 @@ function openMathDialog({ title, submitLabel, expr = '', existing = null, node =
   const plain = isGuided() && node && plainRollup(expr);
   openInsertDialog({
     icon: { fa:'fa-solid fa-calculator', fb:'🖩' },
-    title,
+    title, lede,
     guideId: 'math',   // #466
     submitLabel: submitLabel || 'Insert',
     fields: [
@@ -3362,8 +3435,11 @@ function rerollMath(node, key, _opts = {}) {
 function editMath(node, key) {
   const m = node?.math?.find(x => x.key === key);
   if (!m) return;
+  const empty = firstEmptyRollup(m.expr, node, { extrema: true });
   openMathDialog({
     title: 'Edit expression',
+    // The pill's own reason, for whoever clicked it to find out: hover is not there on touch.
+    lede: empty ? totalBesideTip(m.expr, node, empty, parentOf(node.id)) || emptyRollupTip(m.expr, node, empty) : '',
     submitLabel: 'Save',
     expr: m.expr, existing: key, node, bare: !!m.bare, fmt: m.fmt || null,
     onResult: roll => {

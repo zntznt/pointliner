@@ -252,6 +252,9 @@ two shapes, two meanings. State, priority and progress chips share one metric (`
   (#1819, census-tested). The row cursor is the focus indicator in row mode, so it is the same solid
   2px accent outline; a selected row adds a 3px accent bar to its tint, and paints `Highlight`
   under forced colors (#1820).
+- **A line reads as one sentence.** Where a row lays out a marker beside its words (a to-do's box), the
+  words are one element: loose text in a flex row turns every bold word, pill and search hit into a
+  column of its own.
 - **A pill shows its result.** The capsule already says something is computed, so the recipe
   (`.math-expr`, `.dice-formula`, `.est-expr`) leaves a healthy pill and reads in its tooltip, its
   accessible name and its editor, in every verbosity tier. It stays on the pill only when the pill is
@@ -339,7 +342,8 @@ each get a share of the canvas by size.
   chip grammar on one row, 12px apart; each group keeps its accessible name (#419 used caps labels,
   which made one short row three). A section with nothing in it does not render.
 - **Bottom surfaces register in `bottomStackHeight()`**, the selection bar included, so a toast never
-  covers what it describes. Anchored tooltips stay 8px inside the window.
+  covers what it describes. A toast also rises clear of the line being typed on, and re-seats while it
+  shows if the caret, the edit bar or the on-screen keyboard moves. Anchored tooltips stay 8px inside the window.
 - **Agenda dated-point chips: one tint recipe, two recorded densities.** Every surface
   that renders a dated point (List `.ag-chip`, Week `.agw-item`, Month `.agc-item`) uses
   the ONE urgency recipe — 10% token bg, 35% border (overdue/today) / 30% (soon) — and

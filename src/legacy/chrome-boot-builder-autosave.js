@@ -287,8 +287,7 @@ fileMenu.addEventListener('keydown', e => {
     e.preventDefault();
     const tierInd = document.getElementById('fm-tier-ind');
     const order = [search, tierInd, ...navBtns, ...rows].filter(Boolean);
-    const i = order.indexOf(active);
-    const d = e.shiftKey ? -1 : 1;
+    const d = e.shiftKey ? -1 : 1, at = order.indexOf(active), i = at < 0 && d < 0 ? 0 : at;   // from the panel itself: the first, or the last
     order[(i + d + order.length) % order.length]?.focus();
     return;
   }
@@ -454,13 +453,9 @@ function syncVerbosityStrip() {
   const ind = document.getElementById('fm-tier-ind');
   if (ind) ind.textContent = verbosity.charAt(0).toUpperCase() + verbosity.slice(1);
 }
-// The verbosity dial is a DISPLAY setting -- it changes which teaching aids show -- so it must not
-// end your edit. A bare `render()` tears down the active contenteditable (focus to <body>, the next
-// characters typed vanish), so every dial door re-renders keeping the caret. (#1521)
-//
-// This is the Esc-from-zoom idiom (#406), which already carries an edit across a re-render:
-// remember id + offset, re-render, hand it back. Deliberately NOT the row-cursor rung -- Escape
-// paints a cursor because Escape is a request to LEAVE the point, and the dial is not.
+// The verbosity dial is a DISPLAY setting, so it must not end your edit. A bare `render()` tears down
+// the active contenteditable, so every dial door re-renders keeping the caret. (#1521) Deliberately
+// NOT the row-cursor rung: Escape is a request to LEAVE the point, and the dial is not.
 //
 // Pure: whether the caret should be handed back, and where to. `exists` is whether the point
 // survived the render; a null offset still re-enters the point rather than dropping to <body>.
@@ -478,7 +473,7 @@ function renderKeepingCaret() {
   const off = el ? getCaretOffset(el) : null;
   render();
   const plan = caretKeepPlan(id, off, !!nodeById(id));
-  if (plan) focusNodeAtOffset(plan.id, plan.offset);
+  if (plan) resumeAtOffset(plan.id, plan.offset);
 }
 
 function setVerbosity(tier) {
@@ -2946,7 +2941,10 @@ function renderBuilderPaneInto(cmd, container) {
       // branch). Not `{ ...cmd, id: e.id }`: that keeps the original cmd's _brace (whose guide wins the
       // lookup, so a brace command's chip shows the wrong entry) and, for a related entry whose id is
       // not a command id, resolves to null (a bare title). (#1025)
-      if (e) renderBuilderPaneInto({ _brace: { guide: e.id }, label: e.title, desc: '' }, container);
+      if (!e) return;
+      renderBuilderPaneInto({ _brace: { guide: e.id }, label: e.title, desc: '' }, container);
+      const title = container.querySelector('.guide-entry-title');   // the chip is gone; focusing the pane would load the command again
+      title.tabIndex = -1; title.focus();
     });
   });
 }
@@ -3009,16 +3007,13 @@ function inferRowShape(siblings, states) {
   // blank row would take the whole shape to null and every door with it. A row with no text and no
   // properties carries no information either way, so dropping it cannot change a shape that was real. (#1281)
   //
-  // Neither is a COMMENTARY row, and that is the same argument one step further. Every starter
-  // we ship writes a section the same way — the total or the note on top, the list beneath:
+  // Neither is a COMMENTARY row. Every starter we ship writes a section with the total or the note on
+  // top and the list beneath:
   //     ## Habits
   //       One small win, picked for me: {grammar …}   ← no tags, no data props, no checkbox
   //       Stretch for five minutes #habit
   //       Read ten pages #habit
-  // That one prose line would take the shape to null and the section's + Add door with it. (#1428)
-  //
-  // The rule is a KIND test, not a tolerance — no "most rows" fraction, which would be the unmeasured
-  // constant #1132 bans. A row carrying no tags, no data props and no checkbox says nothing about the
+  // The rule is a KIND test, not a tolerance (#1428). A row carrying no tags, no data props and no checkbox says nothing about the
   // shape in either direction, so dropping it cannot invent a shape that was not already there.
   const rows = (siblings || []).filter(n => n && typeof n.text === 'string'
     && (rowContentTags(n.text, states).length || dataPropKeys(n).length || rowIsTodo(n.text, states)));
@@ -3357,6 +3352,17 @@ function refreshViewDoors() {
   if (bar && anchor) container.insertBefore(bar, anchor);
 }
 
+// ponytail: prefix collision (cost vs costume) at worst hides a duplicate door; harmless.
+function columnSummed(node, k) {
+  return (node.math || []).some(m => String(m.expr || '').replace(/\s/g, '').toLowerCase().includes('sum(' + k.toLowerCase()));
+}
+// The + Total door the function below would draw for KEY if `rows` were the point's list, or null. Pure.
+function totalDoorLabel(node, key, rows) {
+  if (columnSummed(node, key) || richestStructuredSibling(rows)) return null;
+  const cols = (inferRowShape(rows, knownStates(root))?.props || []).filter(p => p.type === 'number').map(p => p.key);
+  const col = cols.find(c => c.toLowerCase() === key.toLowerCase());
+  return !col ? null : cols.length === 1 ? '+ Total' : '+ Total ' + col;
+}
 function maybeAddRowAffordance(node, row, opts = {}) {
   // A section heading — derived from the TEXT, not node.type: a `## Groceries` point renders as an H2 via
   // the content markdown while its node.type stays 'ul', so deriveTypeFromText is the reliable check.
@@ -3434,10 +3440,8 @@ function maybeAddRowAffordance(node, row, opts = {}) {
   // scope recall, no braces typed). One number column -> "+ Total"; several -> one door each. Skip a
   // column already summed (checked against the promoted math records, since the text holds a token by then).
   // (numKeys computed above, since #1330 gates the plain-bullet case on it.)
-  const summed = k => (node.math || []).some(m => String(m.expr || '').replace(/\s/g, '').toLowerCase().includes('sum(' + k.toLowerCase()));
-  // ponytail: prefix collision (cost vs costume) at worst hides a duplicate door; harmless.
   for (const key of numKeys) {
-    if (summed(key)) continue;
+    if (columnSummed(node, key)) continue;
     mkAff(numKeys.length === 1 ? '+ Total' : '+ Total ' + key, 'Total the ' + key + ' column', writes(() => {
       node.text = node.text.replace(/\s+$/, '') + ' {= sum(' + key + ')}';
       promoteLoadedShorthand(node);      // {= sum(KEY)} -> a live math pill, the load path's promoter
@@ -3542,7 +3546,7 @@ const BUILDER_FORMS = {
   '@table': { fields: [
     { name:'rows', label:'Rows', type:'number', min:1, max:8 },
     { name:'cols', label:'Columns', type:'number', min:1, max:8 },
-  ], insert: vals => starterTableText(+(vals.rows||3), +(vals.cols||3)) },
+  ], block: true, insert: vals => starterTableText(+(vals.rows||3), +(vals.cols||3)) },
   // @convert: amount + from/to units → a live {= convert()} math pill (built-in units, or /units-defined).
   // An unknown unit resolves to null → the existing #ERR pill (P4), so no client-side validation here.
   'convert': { fields: [
@@ -3643,18 +3647,13 @@ function builderFormApply(cmd, pane) {
   const node = nodeById(st.nodeId);
   if (!node || !st.content) { closeBuilder(); return; }
   const result = cfg.insert(vals);
-  // Strip trigger text and insert the result (shared strip math — stripTriggerRun).
-  // From node.text at the folded offset, never from the DOM (see builderSpliceText). (#1396)
-  const currentText = builderSpliceText(node);
-  const strip = stripTriggerRun(currentText, builderSpliceOffset(node, st.offset), st.query.length, result);
-  node.text = strip.text;
+  // Cut the trigger from node.text, never from the DOM (builderSpliceText), then insert as every @ command does.
+  node.text = stripTriggerRun(builderSpliceText(node), builderSpliceOffset(node, st.offset), st.query.length).text;
   st.content.innerHTML = editModeHTML(node);
-  try { setCaretByOffset(st.content, strip.caret); } catch (_) {}
   markDirty();
-  scheduleReconcile();
+  heldPlace = st;
   closeBuilder();
-  commitActiveEdit();
-  render();
+  (cfg.block ? applyBlockInsertion : applyInlineInsertion)(st.nodeId, st.offset, result);
 }
 // ─── builder nested dialog helpers ───────────────────────────────────────────
 
@@ -3663,7 +3662,6 @@ function builderRestoreTrigger() {
   const rs = _restoreState;
   rs.node.text = rs.text;
   rs.content.innerHTML = editModeHTML(rs.node);
-  try { setCaretByOffset(rs.content, rs.offset + rs.queryLen + 1); } catch (_) {}
   markDirty();
   _dialogRoot = null;
   _dialogCancel = null;
@@ -3680,11 +3678,11 @@ function builderRestoreTrigger() {
 // unfolded edit-mode space, so splicing the DOM text would write the glyphs back as the point's text
 // and prune the pill's record.
 //
-// node.text is the truth on both sides of that boundary, and foldedOffsetFor is the translator this
-// file already has. It is the IDENTITY while the node is still unfolded (no [[type:key]] tokens to
-// walk), so this is ONE rule for both states rather than a branch on whether the row still edits.
+// node.text is the truth on both sides of that boundary, and foldedOffsetFor the translator. It is the
+// IDENTITY while the node is still unfolded, so this is ONE rule for both states.
 function builderSpliceText(node) { return node.text; }
-function builderSpliceOffset(node, offset) { return foldedOffsetFor(node, offset); }
+// Except inside a link's label, where the trigger to cut really stands: an insert goes after the link, a cut must not.
+function builderSpliceOffset(node, offset) { const p = foldedPlace(node, offset); return p.label ? p.at - p.left : p.at; }
 
 function showNestedDialog(cmd, pane) {
   if (!builderState) return;
@@ -3695,13 +3693,12 @@ function showNestedDialog(cmd, pane) {
   const off = builderSpliceOffset(node, st.offset);
   _restoreState = { text: currentText, node, content: st.content, offset: off, queryLen: st.query.length };
   node.text = stripTriggerRun(currentText, off, st.query.length).text;
-  st.content.innerHTML = editModeHTML(node);
-  try { setCaretByOffset(st.content, off); } catch (_) {}
+  st.content.innerHTML = editModeHTML(node);   // no caret here: setting one would take focus from the window
   markDirty();
   _dialogRoot = pane;
   _dialogCancel = () => { builderRestoreTrigger(); renderBuilderPane(cmd); const searchEl = ioCard.querySelector('.builder-search'); if (searchEl && searchEl.isConnected) focusOnOpen(searchEl, ioCard); };
   _dialogGuideCmd = cmd;
-  insertInlineArtifact(cmd.id, st.nodeId, st.content);
+  insertInlineArtifact(cmd.id, st.nodeId, st.content, st);
 }
 
 // Keep the toolbar Command-browser button's pressed state in sync with the modal.
@@ -3716,11 +3713,13 @@ function syncBuilderBtn() {
 // The builder's visible front door (UXP-178): open it WITHOUT a typed /@{ trigger, from the
 // toolbar button, the /builder verb, or Ctrl/Cmd+K — in any verbosity tier (explicit intent is
 // honored regardless of the Guided-only typed-trigger gate). It resolves the point the user means,
-// enters edit with the caret at END of text, and sets builderState.offset there with query:''. That
-// caret-at-end position makes the existing apply/stripTriggerRun path a no-op strip (slice past the
-// end removes nothing), so no trigger char is fabricated or eaten — see openBuilder/applyBuilder.
+// enters edit with the caret at END of text, and sets builderState.offset there with query:'', so the
+// shared strip removes nothing (it slices past the end) — see openBuilder/applyBuilder.
 function launchBuilder() {
-  if (ioCard.classList.contains('builder-open')) { closeBuilderWindow(); return; }   // toggle off
+  if (ioCard.classList.contains('builder-open')) {   // toggle off: a cancel, but its own search is dropped, not handed back
+    if (!builderState?.trigger) document.querySelector('.builder-search').value = '';
+    closeBuilder(true); return;
+  }
   let id = captureCurrentPointId();                              // active edit → row cursor → anchor
   if (!id) id = root.children[0] && root.children[0].id;         // fallback: the first point
   const node = id && nodeById(id);
@@ -3728,11 +3727,13 @@ function launchBuilder() {
   if (node.type === 'base') { flashHint('Open All commands from a text point'); return; }
   const el = document.querySelector(`.node-content[data-id="${id}"]`);
   if (!el) return;
+  armChromeReturn();
+  const back = chromeReturn?.id === id ? chromeReturn.offset : null;   // where a cancel puts the caret
   if (!el.dataset.editing) enterEdit(el, node);
   el.focus();
   const end = editableText(el).length;
   try { setCaretByOffset(el, end); } catch (_) {}
-  builderState = { nodeId: id, content: el, trigger: null, offset: end, query: '', rawArg: '' };
+  builderState = { nodeId: id, content: el, trigger: null, offset: end, query: '', rawArg: '', back };
   openBuilder(null);
 }
 
@@ -3884,11 +3885,13 @@ function openBuilder(trigger) {
     if (!vis.length) return;
     const cmd = vis[activeIdx];
     if (!cmd) return;
+    // Another command's form is up and has cut the trigger: put it back, or this one cuts the text after it.
+    if (_restoreState && _dialogGuideCmd !== cmd) builderRestoreTrigger();
     // Commands with embedded forms: show the form in the right pane instead
     // of applying immediately. The form's submit handler does the insert + close.
     const formCfg = BUILDER_FORMS[cmd.id] || BUILDER_FORMS['@' + cmd.id];
     if (formCfg) {
-      showBuilderForm(cmd, pane, formCfg);
+      if (formIsUp()) enterPane(); else showBuilderForm(cmd, pane, formCfg);
       return;
     }
     // (#1267) A Patterns recipe drops a whole working line/block below (or into an empty current point),
@@ -3919,18 +3922,18 @@ function openBuilder(trigger) {
     if (builderPaneKind(cmd) === 'dialog') {
       // If form is already showing from browse, just submit it
       if (_dialogFormEl && !_dialogFormEl.disabled) { _dialogFormEl.click(); return; }
+      if (_restoreState) { pane.querySelector('input, textarea, .tpl-pick')?.focus(); return; }   // up, but not ready
       // Otherwise strip trigger text and open the form
       const currentText = builderSpliceText(node);                   // #1396
       const dOff = builderSpliceOffset(node, st.offset);
       _restoreState = { text: currentText, node, content: st.content, offset: dOff, queryLen: st.query.length };
       node.text = stripTriggerRun(currentText, dOff, st.query.length).text;
       st.content.innerHTML = editModeHTML(node);
-      try { setCaretByOffset(st.content, dOff); } catch (_) {}
       markDirty();
       _dialogRoot = pane;
       _dialogCancel = () => { builderRestoreTrigger(); renderBuilderPane(cmd); if (searchEl && searchEl.isConnected) focusOnOpen(searchEl, ioCard); };   // #1464: focus returns with the pane
       _dialogGuideCmd = cmd;
-      insertInlineArtifact(cmd.id, st.nodeId, st.content);
+      insertInlineArtifact(cmd.id, st.nodeId, st.content, st);
       return;
     }
     // /-commands are fully handled by slashApply, including every `:value` arm, so delegate
@@ -3967,7 +3970,7 @@ function openBuilder(trigger) {
       if (cmd.trigger === '/') {
         applyBlockCmd(cmd.id, st.nodeId, node, st.content);
       } else {
-        insertInlineArtifact(cmd.id, st.nodeId, st.content);
+        insertInlineArtifact(cmd.id, st.nodeId, st.content, st);
       }
     } else if (cmd.trigger === '{' && cmd._brace) {
       // Insert the brace scaffold — fall through to blink in content
@@ -4034,21 +4037,17 @@ function openBuilder(trigger) {
       if (vis.length) { activeIdx = Math.min(vis.length - 1, activeIdx + 8); syncActive(); nav.querySelector('.builder-item.active')?.focus(); }
     } else if (e.key === 'ArrowRight') {
       e.preventDefault();
-      pane.focus();
+      enterPane();
     } else if (e.key === 'Enter') {
       if (e.target.closest && e.target.closest('button')) return;   // #1464: see the pane handler
       e.preventDefault();
       applyBuilder();
     } else if (e.key === 'Tab' && !e.shiftKey) {
       e.preventDefault();
-      pane.focus();
+      enterPane();
     } else if (e.key === 'Escape') {
       e.stopPropagation();
-      // _dialogCancel returns to the BUILDER, so focus must go with it, or it falls onto the point
-      // BEHIND the overlay and typing lands invisibly under a full-screen modal. (#1464)
-      if (_dialogCancel) { _dialogCancel(); if (searchEl && searchEl.isConnected) searchEl.focus(); }
-      else if (pane.querySelector('.builder-form-cancel')) { pane.querySelector('.builder-form-cancel').click(); }
-      else closeBuilder(true);
+      builderStepBack();
     }
   });
   // Pane: Shift+Tab back to nav, Escape closes
@@ -4064,22 +4063,19 @@ function openBuilder(trigger) {
       // A focused BUTTON already does the right thing with Enter (the browser fires its click).
       // Hijacking Enter here would make Tab-to-Cancel-then-Enter submit the form. Let any button
       // keep its native activation. (#1464)
-      if (e.target.closest && e.target.closest('button')) return;
+      if (e.target.closest && e.target.closest('button, .guide-entry-title')) return;   // a topic title: nothing to insert
       e.preventDefault();
       if (_dialogFormEl && !_dialogFormEl.disabled) { _dialogFormEl.click(); }
       else if (pane.querySelector('.builder-form-submit')) { builderFormApply(visibleCmds()[activeIdx], pane); }
       else applyBuilder();
     } else if (e.key === 'Escape') {
       e.stopPropagation();
-      // _dialogCancel returns to the BUILDER, so focus must go with it, or it falls onto the point
-      // BEHIND the overlay and typing lands invisibly under a full-screen modal. (#1464)
-      if (_dialogCancel) { _dialogCancel(); if (searchEl && searchEl.isConnected) searchEl.focus(); }
-      else if (pane.querySelector('.builder-form-cancel')) { pane.querySelector('.builder-form-cancel').click(); }
-      else closeBuilder(true);
+      builderStepBack();
     }
   });
   // Load dialog form or GUIDE entry when pane receives focus (Tab/Right from search or nav)
   function loadPaneForCmd(cmd) {
+    if (formIsUp()) return;   // loading it again would drop what was typed in it
     // UXP-180: save active form drafts before switching to a new command
     if (_builderFormCmd && pane.querySelector('.builder-form')) {
       const cfg = BUILDER_FORMS[_builderFormCmd.id] || BUILDER_FORMS['@' + _builderFormCmd.id];
@@ -4101,8 +4097,17 @@ function openBuilder(trigger) {
     if (kind === 'form') showBuilderForm(cmd, pane);
     else if (kind === 'dialog') showNestedDialog(cmd, pane);
     else renderBuilderPane(cmd);
+    if (!ioCard.contains(document.activeElement)) pane.focus();   // closing a form put the caret behind
   }
-  pane.addEventListener('focus', () => {
+  function formIsUp() {
+    const up = pane.querySelector('.builder-form') ? _builderFormCmd : _restoreState && _dialogGuideCmd;
+    return !!up && up === visibleCmds()[activeIdx];
+  }
+  function enterPane() {
+    (formIsUp() && pane.querySelector('input:not(:disabled), select, textarea') || pane).focus();
+  }
+  pane.addEventListener('focus', e => {
+    if (pane.contains(e.relatedTarget)) return;   // a click between its own controls, not an arrival
     const vis = visibleCmds();
     if (vis.length) loadPaneForCmd(vis[activeIdx]);
   });
@@ -4151,17 +4156,15 @@ function openBuilder(trigger) {
       if (first) { activeIdx = 0; syncActive(); first.focus(); }
     } else if (e.key === 'ArrowRight') {
       e.preventDefault();
-      // Let the pane focus event handle content loading — avoids double-load.
-      pane.focus();
+      enterPane();
     } else if (e.key === 'Tab' && !e.shiftKey) {
       e.preventDefault();
-      // Commit ghost-text autocomplete if a suggestion is visible
       const ghost = ioCard.querySelector('.builder-search-ghost');
-      if (ghost && ghost.textContent) {
+      if (ghost && ghost.textContent && !formIsUp()) {
         searchEl.value = ghost.textContent;
         searchEl.dispatchEvent(new Event('input', { bubbles: true }));
       }
-      pane.focus();
+      enterPane();
     } else if (e.key === 'Tab' && e.shiftKey) {
       e.preventDefault();
       const active = nav.querySelector('.builder-item.active');
@@ -4182,45 +4185,57 @@ function openBuilder(trigger) {
   if (trigger) searchEl.focus(); else focusOnOpen(searchEl, ioCard);   // a typed / @ { is mid-word: keep typing
 }
 
+// Escape in All commands: out of the form that is open, else out of the window.
+function builderStepBack() {
+  const formCancel = ioCard.querySelector('.builder-form-cancel');
+  // _dialogCancel returns to the BUILDER, so focus must go with it, or it falls onto the point
+  // BEHIND the overlay and typing lands invisibly under a full-screen modal. (#1464)
+  if (_dialogCancel) { _dialogCancel(); ioCard.querySelector('.builder-search')?.focus(); }
+  else if (formCancel) formCancel.click();
+  else closeBuilder(true);
+}
+
 // The one closeBuilder — shared by openBuilder (via ioCancel + its handlers) and the top-level
 // builderFormApply. Restores a stripped trigger if a nested dialog was mid-flight, then tears down. #1024
 function closeBuilder(cancelled = false) {
   // builderRestoreTrigger sets its own caret (after the restored trigger run), so disarm the
   // chrome-return or the rAF below would overwrite it a frame later with the pre-open offset.
   if (_restoreState) { builderRestoreTrigger(); chromeReturn = null; }
-  // A DISMISS (Escape, backdrop) must hand back what was typed. Only on cancel -- an apply
-  // has already spliced its own result in through stripTriggerRun, so restoring here would double
-  // it. The search box is the only place these characters ever existed. (#1108)
-  else if (cancelled) builderReturnTypedText();
+  // A DISMISS hands back what was typed, from inside a form too. Only on cancel: an apply has already
+  // spliced its own result in. The search box is the only place these characters ever existed. (#1108)
+  if (cancelled) builderReturnTypedText();
   closeBuilderWindow();
 }
 
-// Put the palette's search text back into the point it was typed from (#1108).
+// Put the palette's search text back into the point it was typed from (#1108), and the caret after it.
 function builderReturnTypedText() {
-  const st = builderState;
-  if (!st) return;
-  const typed = document.querySelector('.builder-search')?.value || '';
-  if (!typed) return;
-  const node = nodeById(st.nodeId);
+  const st = builderState, node = st && nodeById(st.nodeId);
   if (!node || !st.content) return;
-  // This splices too, so it needs the same text and coordinate space as the apply path; reading
-  // the refolded row's DOM here would destroy a pill on the way OUT of the palette. (#1396)
-  const r = restoreTypedRun(builderSpliceText(node), builderSpliceOffset(node, st.offset), st.query.length, typed);
-  node.text = r.text;
-  st.content.innerHTML = editModeHTML(node);
-  try { setCaretByOffset(st.content, r.caret); } catch (_) {}
-  chromeReturn = null;   // the caret is already where the typing left off
-  markDirty();
+  const typed = document.querySelector('.builder-search')?.value || '';
+  // The apply path's text and coordinates: the refolded row's DOM would destroy a pill. (#1396)
+  const from = builderSpliceOffset(node, st.offset), run = (st.trigger ? 1 : 0) + (typed || st.query).length;
+  if (typed) {
+    node.text = restoreTypedRun(builderSpliceText(node), from, st.query.length, typed).text;
+    st.content.innerHTML = editModeHTML(node);
+    markDirty();
+  }
+  // Last, and as the reopened editor will count it: entering edit redraws the point and drops a caret
+  // set here, and it may spell a pill longer than it was typed.
+  const at = run ? from + run : st.back == null ? null : builderSpliceOffset(node, st.back);
+  const offset = at == null ? null : unfoldedPrefixLen(node, node.text.slice(0, at));
+  if (typed && st.trigger) _dismissedRun = { id: node.id, offset: offset - run };
+  chromeReturn = { id: node.id, offset };
 }
 
 document.addEventListener('keydown', e => {
   const ctrl = e.ctrlKey || e.metaKey;
   if (e.key==='Escape' && fileMenu.classList.contains('on')) { e.preventDefault(); restoreChromeReturn(); closeFileMenu(); return; }
+  if (e.key==='Escape' && menuPointId()) { e.preventDefault(); hideBpop(); return; }   // a right-clicked menu: focus is still on the bullet
   // #1465 C2: F6 is the door into the docked panels (footnotes / linked from / variables) and,
   // one step past the last of them, the way back out — see ux-discipline §3. Not claimed when no
   // docked panel is open (the browser's own F6 still works) and never while a modal holds focus,
   // which would otherwise be a way to escape a dialog sideways.
-  if (e.key==='F6' && !ctrl && !e.altKey && !document.activeElement?.closest?.('[aria-modal="true"],[role="dialog"]')) {
+  if (e.key==='F6' && !ctrl && !e.altKey && !keyIsForWindow(e) && !document.activeElement?.closest?.('[aria-modal="true"],[role="dialog"]')) {
     if (stepDockedPanels(e.shiftKey)) { e.preventDefault(); return; }
   }
   // Esc from inside a docked panel is the other way home, restoring the caret exactly where it
@@ -4229,11 +4244,9 @@ document.addEventListener('keydown', e => {
   if (e.key==='Escape' && focusedDockedPanel()) {
     if (leaveDockedPanel(focusedDockedPanel())) { e.preventDefault(); return; }
   }
-  // Help chords all open the ONE help surface, the Concept guide, on its Shortcuts home entry
-  // (one surface, one set of doors). ⌘/Ctrl+/ and
-  // ⌘/Ctrl+Shift+/ work mid-edit; a bare ? (the universal help key) also toggles it, but only
-  // when NOT typing into a point/field, so it never eats a literal "?". All three toggle: press
-  // again (or Escape / click away) to close. Shift+/ is ? on most layouts, so accept either char.
+  // Help chords all open the ONE help surface, the Concept guide, on its Shortcuts home entry; again closes it.
+  // ⌘/Ctrl+/ and ⌘/Ctrl+Shift+/ work mid-edit; a bare ? only when NOT typing into a point/field, so
+  // it never eats a literal "?". Shift+/ is ? on most layouts, so accept either char.
   if (ctrl && e.shiftKey && (e.key==='/' || e.key==='?')) { e.preventDefault(); toggleGuide('shortcuts'); return; }
   if (ctrl && e.key==='/') { e.preventDefault(); toggleGuide('shortcuts'); return; }
   if (e.key==='?' && !ctrl && !e.altKey) {
@@ -4246,13 +4259,20 @@ document.addEventListener('keydown', e => {
   if (ctrl && (e.key==='k' || e.key==='K') && !e.shiftKey && !e.altKey) { e.preventDefault(); launchBuilder(); return; }   // command browser (UXP-178 front door)
   if (ctrl && e.shiftKey && (e.key==='.' || e.key==='>')) { e.preventDefault(); toggleVerbosity(1); return; }    // DIAL: forward, guided → standard → lean
   if (ctrl && e.shiftKey && (e.key===',' || e.key==='<')) { e.preventDefault(); toggleVerbosity(-1); return; }   // DIAL: reverse, toward MORE guidance (no one-way ratchet)
+  // Everything above is the app's in any state. Everything below acts on the outline, its strips or its tabs,
+  // so with a window up none of it runs: the key belongs to the window, or to the browser (a field's own undo).
+  if (keyIsForWindow(e)) {
+    const own = ctrl && e.key==='f' && (fileMenu.classList.contains('on') ? fileMenu : ioCard).querySelector('.guide-search');
+    if (own) { e.preventDefault(); own.focus(); own.select(); }
+    else if (ctrl && !e.shiftKey && (e.key==='d' || e.key==='D')) { e.preventDefault(); }   // not the browser's bookmark box
+    return;
+  }
   if (ctrl && e.shiftKey && e.key==='V') { e.preventDefault(); toggleVarPanel(); return; }
   if (ctrl && e.shiftKey && (e.key==='I' || e.key==='i')) { e.preventDefault(); toggleCapture(); return; }   // I = Inbox: toggle the capture strip (default slot)
   // ⌘/Ctrl+Shift+1..0 → capture to inbox N (0 = inbox 10). Opens the dialog targeting that
   // slot; if the slot is empty and a point is current (editing or row-cursor), that point
-  // becomes inbox N. e.code (Digit) is layout-safe. Not gated on a workspace — inboxes are
-  // in-doc points. If the capture dialog is already open its own textarea handler intercepts
-  // this first (moving the selector without reopening), so this branch is the closed-dialog path.
+  // becomes inbox N. e.code (Digit) is layout-safe. An open capture dialog's own textarea handler
+  // intercepts this first (moving the selector without reopening).
   if (ctrl && e.shiftKey && !e.altKey && /^Digit[0-9]$/.test(e.code)) {
     e.preventDefault();
     const d = +e.code.slice(5);
@@ -4264,7 +4284,7 @@ document.addEventListener('keydown', e => {
   if (ctrl && e.altKey && !e.shiftKey && /^Digit[0-9]$/.test(e.code)) {
     e.preventDefault();
     const d = +e.code.slice(5); const slot = d === 0 ? 10 : d;
-    const id = captureCurrentPointId();
+    const id = menuPointId() ?? captureCurrentPointId();
     if (id) { setInboxSlot(slot, id); flashHint(`Inbox ${slot === 10 ? '0' : slot} set to ` + crumbLabel(nodeById(id))); }
     else flashHint('Select a point first, then set it as an inbox');
     return;
@@ -4274,14 +4294,13 @@ document.addEventListener('keydown', e => {
   // exactly as the help chord above does for Shift+/ -> ?. (#1572)
   if (ctrl && e.shiftKey && (e.key===']' || e.key==='}')) { e.preventDefault(); cycleDocTab(1); return; }
   if (ctrl && e.shiftKey && (e.key==='[' || e.key==='{')) { e.preventDefault(); cycleDocTab(-1); return; }
-  // Alt/Option+1..9 jumps to the Nth open document tab. Use e.code (layout-independent):
-  // on macOS Option+digit yields a special glyph in e.key (Option+1 → "¡"), so key-based
-  // matching would miss. Gated to when a workspace folder is connected and has tabs; the
-  // browser doesn't reserve Alt+digit, so it's a reliable accelerator (unlike Ctrl+digit).
+  // Alt/Option+1..9 jumps to the Nth open document tab. Use e.code (layout-independent): on macOS
+  // Option+digit yields a special glyph in e.key (Option+1 → "¡"). Gated to when a workspace folder is
+  // connected and has tabs.
   if (e.altKey && !ctrl && !e.shiftKey && /^Digit[1-9]$/.test(e.code) && workspaceDir && openTabs.length) {
     e.preventDefault(); gotoDocTab(+e.code.slice(5)); return;
   }
-  if (ctrl && e.key==='f') { e.preventDefault(); if (ioCard.classList.contains('builder-open')) { const bs = ioCard.querySelector('.builder-search'); if (bs) bs.focus(); } else { const sb = document.getElementById('search-box'); sb.focus(); sb.select(); } }
+  if (ctrl && e.key==='f') { e.preventDefault(); const sb = document.getElementById('search-box'); sb.focus(); sb.select(); }
 
   // Point-level accelerators that also work from the ROW-CURSOR state (arrow-navigating
   // without editing), not just while a point's text is focused. The target point is the
@@ -4290,7 +4309,7 @@ document.addEventListener('keydown', e => {
   // Skip entirely when a plain text input (search box, dialog field) has focus, so a stale
   // row cursor can't be acted on from an unrelated field.
   const inTextInput = (() => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'); })();
-  const kbdTargetId = () => activeContentId ?? selFocusId ?? selAnchorId;
+  const kbdTargetId = () => menuPointId() ?? activeContentId ?? selFocusId ?? selAnchorId;
   if (!inTextInput) {
     // ⌘/Ctrl+. collapse · ⌘/Ctrl+, expand — from the cursor state (the edit-context handler
     // covers the while-editing case).
@@ -4367,22 +4386,17 @@ document.addEventListener('keydown', e => {
     if (id) pasteFromNodeClipboard(id);
   }
   // DOES THE OUTLINE OWN THE KEYBOARD RIGHT NOW? Any focused non-input outside the outline must not
-  // reach the arrow and Delete/Backspace branches: inside a modal, Shift+ArrowDown would build a
-  // selection behind the scrim and Backspace would delete those points (data loss). (#1512)
-  //
-  // TYPE IS THE WRONG PREDICATE: inside a single dialog, an INPUT and the BUTTON beside it are
-  // equally not ours. What matters is not what the focused element IS but WHOSE surface it belongs to.
+  // reach the arrow and Delete/Backspace branches (#1512). What matters is not what the focused
+  // element IS but WHOSE surface it belongs to.
   //
   // Containment, not identity. `<body>` is the row-cursor state, so it must stay true -- but a bare
   // `activeElement === document.body` gate (the Enter branch's rule) would BREAK bulk delete:
   // Shift+ArrowDown moves focus onto the selection action bar, so at the moment Backspace
   // is pressed in the legitimate flow the active element is BUTTON.nsb-btn, not <body>.
   const outlineOwnsKeys = () => {
-    // A MODAL LAYER owns its own keys while it is up, wherever focus happens to sit. Focus should
-    // land inside it and usually does -- but the bullet popup can be open with focus still on
-    // <body>, which the containment test below cannot tell apart from the row-cursor state. For a
-    // branch that deletes points, "usually" is not a guard. Layer ROOTS, not one entry per dialog:
-    // #io-back is the shared scrim every dialog raises (the File menu sets it too).
+    // A MODAL LAYER owns its own keys while it is up, wherever focus happens to sit: the bullet popup
+    // can be open with focus still on <body>, which the containment test below cannot tell apart from
+    // the row-cursor state. Layer ROOTS, not one entry per dialog: #io-back is the shared scrim.
     if (document.getElementById('bpop')?.classList.contains('on')) return false;
     if (document.getElementById('io-back')?.classList.contains('on')) return false;
     if (typeof graphOpen !== 'undefined' && graphOpen) return false;
@@ -4468,6 +4482,9 @@ document.addEventListener('keydown', e => {
       if (node.type !== 'base') { try { setCaretByOffset(el, editableText(el).length); } catch (_) {} }
     }
   }
+});
+document.addEventListener('keydown', e => {
+  if (bpop.dataset.asked && bpopReturnFocus == null && !/^(Control|Shift|Alt|Meta)$/.test(e.key)) hideBpop();   // a right-clicked menu answers one key, or it would keep the next ones too
 });
 // Only block reload when data would genuinely be lost:
 // Prompt only on a genuine loss-on-reload risk — the same unsavedToDisk() predicate the dirty
@@ -5085,6 +5102,10 @@ function maybeNudgeRoll() {
 // exitEdit, so this greets genuine authoring, not the first-run tour or an inserted starter.
 function maybeNudgeFirstPill(node) {
   if (_promotedLit.size === 0) return;   // no real pill token created this exit
+  for (const m of node.math || []) if (_promotedLit.has(m.key)) {   // a total with nothing under it is no first success
+    const empty = firstEmptyRollup(m.expr, node, { extrema: true }), tip = empty && totalBesideTip(m.expr, node, empty, parentOf(node.id));
+    if (tip) { fireNudge('totalbeside', 'Tip: ' + tip[0].toLowerCase() + tip.slice(1)); return; }
+  }
   fireNudge('firstpill', firstPillNudgeText(node, _promotedLit));
 }
 // #1871: the tip teaches the click the new pill really has. A random pill (pointRerollPlan's census,
@@ -5128,10 +5149,7 @@ function sayLongDecimalShown() {
   _longDecimalShown = null;
   if (d) maybeNudgeDecimals(d);
 }
-// Typing a bare `key: number` (hp: 15, cost: 120) is a beginner reaching for a
-// trackable field, but a colon in prose is not a property. Beside the teach-once toast above, a
-// PERSISTENT one-click door: on a point whose
-// text ends in `key: number`, a "+ property" chip promotes it to a real {prop} in place — no syntax, no menu
+// Beside the teach-once toast above, a PERSISTENT one-click door: on a point whose text ends in `key: number`, a "+ property" chip promotes it to a real {prop} in place — no syntax, no menu
 // hunt. Guided-only (a fluent user who knows {prop k: v} does not need it); a no-op when the shape does not fit.
 function maybeAddFieldAffordance(node, row) {
   if (!isGuided()) return;
