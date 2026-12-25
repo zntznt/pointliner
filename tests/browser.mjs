@@ -8415,6 +8415,9 @@ test('a menu the resting mouse opened goes when the keyboard takes over, and com
     await pg.keyboard.press('F9'); assert.equal(await open(), false, name);
     await later(); await pg.mouse.move(at.x + at.width / 2 + 1, at.y + at.height / 2); await waitFn(pg, () => bpop.classList.contains('on'));   // and a nudge on the same bullet is enough
   }
+  await start(); await dwell(); await pg.keyboard.press('F9');
+  await pg.evaluate(() => { const b = document.querySelectorAll('.bullet')[1], { x, y } = lastPointer; b.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: x, clientY: y })); }); await later();
+  assert.equal(await open(), false, 'a move the browser replays where the mouse already is asks for nothing');
   await start(); await pg.locator('.bullet').nth(1).hover(); await pg.keyboard.press('Shift'); await waitFn(pg, () => bpop.classList.contains('on'));
   await pg.keyboard.press('Shift'); assert.equal(await open(), true, 'a modifier alone is not the keyboard taking over');
   await start(); await pg.evaluate(() => { focusNodeAtOffset(root.children[4].id, 3); }); await pg.locator('.bullet').nth(1).hover(); await pg.keyboard.type('x'); await later();

@@ -1011,7 +1011,7 @@ function attachBulletMenuGestures(bullet, node) {
   // On movement, not on entry: rows redrawn or scrolled under a still mouse ask for nothing, and after a key closed it a nudge brings it back.
   let due = 0;
   bullet.addEventListener('mousemove', e => {
-    if (!(e.movementX || e.movementY) || e.buttons) return;
+    if (!pointerReal || e.buttons) return;
     if (bpop.classList.contains('on') && bpop.dataset.id === node.id) { clearTimeout(bpopTimer); return; }
     if (performance.now() < due) return;
     due = performance.now() + 200; clearTimeout(bpopShowTimer);
