@@ -3888,7 +3888,7 @@ function openBuilder(trigger) {
     // of applying immediately. The form's submit handler does the insert + close.
     const formCfg = BUILDER_FORMS[cmd.id] || BUILDER_FORMS['@' + cmd.id];
     if (formCfg) {
-      showBuilderForm(cmd, pane, formCfg);
+      if (formIsUp()) enterPane(); else showBuilderForm(cmd, pane, formCfg);
       return;
     }
     // (#1267) A Patterns recipe drops a whole working line/block below (or into an empty current point),
@@ -4034,14 +4034,14 @@ function openBuilder(trigger) {
       if (vis.length) { activeIdx = Math.min(vis.length - 1, activeIdx + 8); syncActive(); nav.querySelector('.builder-item.active')?.focus(); }
     } else if (e.key === 'ArrowRight') {
       e.preventDefault();
-      pane.focus();
+      enterPane();
     } else if (e.key === 'Enter') {
       if (e.target.closest && e.target.closest('button')) return;   // #1464: see the pane handler
       e.preventDefault();
       applyBuilder();
     } else if (e.key === 'Tab' && !e.shiftKey) {
       e.preventDefault();
-      pane.focus();
+      enterPane();
     } else if (e.key === 'Escape') {
       e.stopPropagation();
       // _dialogCancel returns to the BUILDER, so focus must go with it, or it falls onto the point
@@ -4080,6 +4080,7 @@ function openBuilder(trigger) {
   });
   // Load dialog form or GUIDE entry when pane receives focus (Tab/Right from search or nav)
   function loadPaneForCmd(cmd) {
+    if (formIsUp()) return;   // loading it again would drop what was typed in it
     // UXP-180: save active form drafts before switching to a new command
     if (_builderFormCmd && pane.querySelector('.builder-form')) {
       const cfg = BUILDER_FORMS[_builderFormCmd.id] || BUILDER_FORMS['@' + _builderFormCmd.id];
@@ -4101,6 +4102,14 @@ function openBuilder(trigger) {
     if (kind === 'form') showBuilderForm(cmd, pane);
     else if (kind === 'dialog') showNestedDialog(cmd, pane);
     else renderBuilderPane(cmd);
+    if (!ioCard.contains(document.activeElement)) pane.focus();   // closing a form put the caret behind
+  }
+  function formIsUp() {
+    const up = pane.querySelector('.builder-form') ? _builderFormCmd : _restoreState && _dialogGuideCmd;
+    return !!up && up === visibleCmds()[activeIdx];
+  }
+  function enterPane() {
+    (formIsUp() && pane.querySelector('input:not(:disabled), select, textarea') || pane).focus();
   }
   pane.addEventListener('focus', () => {
     const vis = visibleCmds();
@@ -4151,17 +4160,15 @@ function openBuilder(trigger) {
       if (first) { activeIdx = 0; syncActive(); first.focus(); }
     } else if (e.key === 'ArrowRight') {
       e.preventDefault();
-      // Let the pane focus event handle content loading — avoids double-load.
-      pane.focus();
+      enterPane();
     } else if (e.key === 'Tab' && !e.shiftKey) {
       e.preventDefault();
-      // Commit ghost-text autocomplete if a suggestion is visible
       const ghost = ioCard.querySelector('.builder-search-ghost');
-      if (ghost && ghost.textContent) {
+      if (ghost && ghost.textContent && !formIsUp()) {
         searchEl.value = ghost.textContent;
         searchEl.dispatchEvent(new Event('input', { bubbles: true }));
       }
-      pane.focus();
+      enterPane();
     } else if (e.key === 'Tab' && e.shiftKey) {
       e.preventDefault();
       const active = nav.querySelector('.builder-item.active');
@@ -4216,11 +4223,12 @@ function builderReturnTypedText() {
 document.addEventListener('keydown', e => {
   const ctrl = e.ctrlKey || e.metaKey;
   if (e.key==='Escape' && fileMenu.classList.contains('on')) { e.preventDefault(); restoreChromeReturn(); closeFileMenu(); return; }
+  if (e.key==='Escape' && menuPointId()) { e.preventDefault(); hideBpop(); return; }   // a right-clicked menu: focus is still on the bullet
   // #1465 C2: F6 is the door into the docked panels (footnotes / linked from / variables) and,
   // one step past the last of them, the way back out — see ux-discipline §3. Not claimed when no
   // docked panel is open (the browser's own F6 still works) and never while a modal holds focus,
   // which would otherwise be a way to escape a dialog sideways.
-  if (e.key==='F6' && !ctrl && !e.altKey && !document.activeElement?.closest?.('[aria-modal="true"],[role="dialog"]')) {
+  if (e.key==='F6' && !ctrl && !e.altKey && !keyIsForWindow(e) && !document.activeElement?.closest?.('[aria-modal="true"],[role="dialog"]')) {
     if (stepDockedPanels(e.shiftKey)) { e.preventDefault(); return; }
   }
   // Esc from inside a docked panel is the other way home, restoring the caret exactly where it
@@ -4229,11 +4237,9 @@ document.addEventListener('keydown', e => {
   if (e.key==='Escape' && focusedDockedPanel()) {
     if (leaveDockedPanel(focusedDockedPanel())) { e.preventDefault(); return; }
   }
-  // Help chords all open the ONE help surface, the Concept guide, on its Shortcuts home entry
-  // (one surface, one set of doors). ⌘/Ctrl+/ and
-  // ⌘/Ctrl+Shift+/ work mid-edit; a bare ? (the universal help key) also toggles it, but only
-  // when NOT typing into a point/field, so it never eats a literal "?". All three toggle: press
-  // again (or Escape / click away) to close. Shift+/ is ? on most layouts, so accept either char.
+  // Help chords all open the ONE help surface, the Concept guide, on its Shortcuts home entry; again closes it.
+  // ⌘/Ctrl+/ and ⌘/Ctrl+Shift+/ work mid-edit; a bare ? only when NOT typing into a point/field, so
+  // it never eats a literal "?". Shift+/ is ? on most layouts, so accept either char.
   if (ctrl && e.shiftKey && (e.key==='/' || e.key==='?')) { e.preventDefault(); toggleGuide('shortcuts'); return; }
   if (ctrl && e.key==='/') { e.preventDefault(); toggleGuide('shortcuts'); return; }
   if (e.key==='?' && !ctrl && !e.altKey) {
@@ -4246,13 +4252,20 @@ document.addEventListener('keydown', e => {
   if (ctrl && (e.key==='k' || e.key==='K') && !e.shiftKey && !e.altKey) { e.preventDefault(); launchBuilder(); return; }   // command browser (UXP-178 front door)
   if (ctrl && e.shiftKey && (e.key==='.' || e.key==='>')) { e.preventDefault(); toggleVerbosity(1); return; }    // DIAL: forward, guided → standard → lean
   if (ctrl && e.shiftKey && (e.key===',' || e.key==='<')) { e.preventDefault(); toggleVerbosity(-1); return; }   // DIAL: reverse, toward MORE guidance (no one-way ratchet)
+  // Everything above is the app's in any state. Everything below acts on the outline, its strips or its tabs,
+  // so with a window up none of it runs: the key belongs to the window, or to the browser (a field's own undo).
+  if (keyIsForWindow(e)) {
+    const own = ctrl && e.key==='f' && (fileMenu.classList.contains('on') ? fileMenu : ioCard).querySelector('.guide-search');
+    if (own) { e.preventDefault(); own.focus(); own.select(); }
+    else if (ctrl && !e.shiftKey && (e.key==='d' || e.key==='D')) { e.preventDefault(); }   // not the browser's bookmark box
+    return;
+  }
   if (ctrl && e.shiftKey && e.key==='V') { e.preventDefault(); toggleVarPanel(); return; }
   if (ctrl && e.shiftKey && (e.key==='I' || e.key==='i')) { e.preventDefault(); toggleCapture(); return; }   // I = Inbox: toggle the capture strip (default slot)
   // ⌘/Ctrl+Shift+1..0 → capture to inbox N (0 = inbox 10). Opens the dialog targeting that
   // slot; if the slot is empty and a point is current (editing or row-cursor), that point
-  // becomes inbox N. e.code (Digit) is layout-safe. Not gated on a workspace — inboxes are
-  // in-doc points. If the capture dialog is already open its own textarea handler intercepts
-  // this first (moving the selector without reopening), so this branch is the closed-dialog path.
+  // becomes inbox N. e.code (Digit) is layout-safe. An open capture dialog's own textarea handler
+  // intercepts this first (moving the selector without reopening).
   if (ctrl && e.shiftKey && !e.altKey && /^Digit[0-9]$/.test(e.code)) {
     e.preventDefault();
     const d = +e.code.slice(5);
@@ -4264,7 +4277,7 @@ document.addEventListener('keydown', e => {
   if (ctrl && e.altKey && !e.shiftKey && /^Digit[0-9]$/.test(e.code)) {
     e.preventDefault();
     const d = +e.code.slice(5); const slot = d === 0 ? 10 : d;
-    const id = captureCurrentPointId();
+    const id = menuPointId() ?? captureCurrentPointId();
     if (id) { setInboxSlot(slot, id); flashHint(`Inbox ${slot === 10 ? '0' : slot} set to ` + crumbLabel(nodeById(id))); }
     else flashHint('Select a point first, then set it as an inbox');
     return;
@@ -4274,14 +4287,13 @@ document.addEventListener('keydown', e => {
   // exactly as the help chord above does for Shift+/ -> ?. (#1572)
   if (ctrl && e.shiftKey && (e.key===']' || e.key==='}')) { e.preventDefault(); cycleDocTab(1); return; }
   if (ctrl && e.shiftKey && (e.key==='[' || e.key==='{')) { e.preventDefault(); cycleDocTab(-1); return; }
-  // Alt/Option+1..9 jumps to the Nth open document tab. Use e.code (layout-independent):
-  // on macOS Option+digit yields a special glyph in e.key (Option+1 → "¡"), so key-based
-  // matching would miss. Gated to when a workspace folder is connected and has tabs; the
-  // browser doesn't reserve Alt+digit, so it's a reliable accelerator (unlike Ctrl+digit).
+  // Alt/Option+1..9 jumps to the Nth open document tab. Use e.code (layout-independent): on macOS
+  // Option+digit yields a special glyph in e.key (Option+1 → "¡"). Gated to when a workspace folder is
+  // connected and has tabs.
   if (e.altKey && !ctrl && !e.shiftKey && /^Digit[1-9]$/.test(e.code) && workspaceDir && openTabs.length) {
     e.preventDefault(); gotoDocTab(+e.code.slice(5)); return;
   }
-  if (ctrl && e.key==='f') { e.preventDefault(); if (ioCard.classList.contains('builder-open')) { const bs = ioCard.querySelector('.builder-search'); if (bs) bs.focus(); } else { const sb = document.getElementById('search-box'); sb.focus(); sb.select(); } }
+  if (ctrl && e.key==='f') { e.preventDefault(); const sb = document.getElementById('search-box'); sb.focus(); sb.select(); }
 
   // Point-level accelerators that also work from the ROW-CURSOR state (arrow-navigating
   // without editing), not just while a point's text is focused. The target point is the
@@ -4290,7 +4302,7 @@ document.addEventListener('keydown', e => {
   // Skip entirely when a plain text input (search box, dialog field) has focus, so a stale
   // row cursor can't be acted on from an unrelated field.
   const inTextInput = (() => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'); })();
-  const kbdTargetId = () => activeContentId ?? selFocusId ?? selAnchorId;
+  const kbdTargetId = () => menuPointId() ?? activeContentId ?? selFocusId ?? selAnchorId;
   if (!inTextInput) {
     // ⌘/Ctrl+. collapse · ⌘/Ctrl+, expand — from the cursor state (the edit-context handler
     // covers the while-editing case).
@@ -4367,22 +4379,17 @@ document.addEventListener('keydown', e => {
     if (id) pasteFromNodeClipboard(id);
   }
   // DOES THE OUTLINE OWN THE KEYBOARD RIGHT NOW? Any focused non-input outside the outline must not
-  // reach the arrow and Delete/Backspace branches: inside a modal, Shift+ArrowDown would build a
-  // selection behind the scrim and Backspace would delete those points (data loss). (#1512)
-  //
-  // TYPE IS THE WRONG PREDICATE: inside a single dialog, an INPUT and the BUTTON beside it are
-  // equally not ours. What matters is not what the focused element IS but WHOSE surface it belongs to.
+  // reach the arrow and Delete/Backspace branches (#1512). What matters is not what the focused
+  // element IS but WHOSE surface it belongs to.
   //
   // Containment, not identity. `<body>` is the row-cursor state, so it must stay true -- but a bare
   // `activeElement === document.body` gate (the Enter branch's rule) would BREAK bulk delete:
   // Shift+ArrowDown moves focus onto the selection action bar, so at the moment Backspace
   // is pressed in the legitimate flow the active element is BUTTON.nsb-btn, not <body>.
   const outlineOwnsKeys = () => {
-    // A MODAL LAYER owns its own keys while it is up, wherever focus happens to sit. Focus should
-    // land inside it and usually does -- but the bullet popup can be open with focus still on
-    // <body>, which the containment test below cannot tell apart from the row-cursor state. For a
-    // branch that deletes points, "usually" is not a guard. Layer ROOTS, not one entry per dialog:
-    // #io-back is the shared scrim every dialog raises (the File menu sets it too).
+    // A MODAL LAYER owns its own keys while it is up, wherever focus happens to sit: the bullet popup
+    // can be open with focus still on <body>, which the containment test below cannot tell apart from
+    // the row-cursor state. Layer ROOTS, not one entry per dialog: #io-back is the shared scrim.
     if (document.getElementById('bpop')?.classList.contains('on')) return false;
     if (document.getElementById('io-back')?.classList.contains('on')) return false;
     if (typeof graphOpen !== 'undefined' && graphOpen) return false;
@@ -4468,6 +4475,9 @@ document.addEventListener('keydown', e => {
       if (node.type !== 'base') { try { setCaretByOffset(el, editableText(el).length); } catch (_) {} }
     }
   }
+});
+document.addEventListener('keydown', e => {
+  if (bpop.dataset.asked && bpopReturnFocus == null && !/^(Control|Shift|Alt|Meta)$/.test(e.key)) hideBpop();   // a right-clicked menu answers one key, or it would keep the next ones too
 });
 // Only block reload when data would genuinely be lost:
 // Prompt only on a genuine loss-on-reload risk — the same unsavedToDisk() predicate the dirty
