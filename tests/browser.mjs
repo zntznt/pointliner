@@ -1180,6 +1180,9 @@ test('every way into the state picker by keyboard keeps the keys in it, and hand
   await start('#TODO ' + 'a long line of words '.repeat(700)); await settle(pg); await pg.evaluate(() => { scrollTo(0, 0); focusNodeAtOffset(root.children[1].id, 6); }); await pg.keyboard.press('Shift+F10'); await waitFn(pg, () => bpop.contains(document.activeElement));
   await pg.keyboard.press('Escape'); await settle(pg);
   assert.ok(await pg.evaluate(() => { const r = caretRectIn(document.activeElement); return r && r.top >= 0 && r.bottom <= innerHeight; }), 'the caret is on screen');
+  // Not for a window that knows where the caret was: the graph gives it back at the top, and the page stays there.
+  await pg.evaluate(() => { focusNodeAtOffset(root.children[1].id, 6); scrollTo(0, 0); openGraph(); }); await settle(pg); await pg.keyboard.press('Escape'); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => [getCaretOffset(document.activeElement), scrollY]), [6, 0]);
   // The menu itself, closed without choosing.
   await start('#TODO Call Ana'); await settle(pg); await pg.evaluate(() => focusNodeAtOffset(root.children[1].id, 9)); await pg.keyboard.press('Shift+F10'); await waitFn(pg, () => bpop.contains(document.activeElement));
   await pg.keyboard.press('Escape'); await settle(pg); await pg.keyboard.type('!');

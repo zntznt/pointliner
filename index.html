@@ -24656,7 +24656,7 @@ function bpopRestoreFocus(fallbackIdx = null) {
   const id = bpopReturnFocus; bpopReturnFocus = null;
   if (!id) return;
   const live = document.querySelector(`.node-content[data-id="${CSS.escape(String(id))}"]`);
-  if (live) { focusReturnTarget(live); return; }   // at the end of the text: at its start, a letter typed next broke the `#TODO`
+  if (live) { focusReturnTarget(live); keepCaretInView(live); return; }   // at the end of the text: at its start, a letter typed next broke the `#TODO`
   // #1411: the row can be GONE, and by the user's own doing -- choosing DONE with "Show done" off
   // hides it. Landing on <body> there would be the #1400 dead end, so take the point that now
   // occupies its place, the same "surviving neighbour" rule the delete ops use. The flash still
@@ -27434,7 +27434,7 @@ function focusReturnTarget(el) {
   const had = document.activeElement === el;
   el.focus();
   if (had || !el.classList.contains('node-content') || !el.dataset.editing || nodeById(el.dataset.id)?.type === 'base') return;
-  try { setCaretByOffset(el, caretRestoreOffset(null, editableText(el).length)); keepCaretInView(el); } catch (_) {}
+  try { setCaretByOffset(el, caretRestoreOffset(null, editableText(el).length)); } catch (_) {}
 }
 // #1705: the element a dialog captured on open is stale by the time a COMMIT closes it, because the
 // commit re-rendered (render() for a point, refreshTable() for a base widget) and replaced it with a

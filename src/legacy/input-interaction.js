@@ -1854,7 +1854,7 @@ function bpopRestoreFocus(fallbackIdx = null) {
   const id = bpopReturnFocus; bpopReturnFocus = null;
   if (!id) return;
   const live = document.querySelector(`.node-content[data-id="${CSS.escape(String(id))}"]`);
-  if (live) { focusReturnTarget(live); return; }   // at the end of the text: at its start, a letter typed next broke the `#TODO`
+  if (live) { focusReturnTarget(live); keepCaretInView(live); return; }   // at the end of the text: at its start, a letter typed next broke the `#TODO`
   // #1411: the row can be GONE, and by the user's own doing -- choosing DONE with "Show done" off
   // hides it. Landing on <body> there would be the #1400 dead end, so take the point that now
   // occupies its place, the same "surviving neighbour" rule the delete ops use. The flash still
