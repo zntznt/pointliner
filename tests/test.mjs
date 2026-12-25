@@ -7652,6 +7652,17 @@ test('sparkline — pure, deterministic, ramp-only; exact on a hand-computed cas
   assert.equal(c.sparkline([5,5,5,5], 8), '█');              // a constant spike → one full bar
 });
 
+test('toastLift: a message rises just clear of the line being typed on', () => {
+  const line = { top: 240, bottom: 262 };
+  assert.equal(c.toastLift({ top: 238, bottom: 292 }, line, 44), 60, 'its bottom edge ends 8px above the line');
+  assert.equal(c.toastLift({ top: 262, bottom: 296 }, line, 44), 0, 'already below the line');
+  assert.equal(c.toastLift({ top: 100, bottom: 240 }, line, 44), 0, 'already above it');
+  assert.equal(c.toastLift({ top: 238, bottom: 292 }, null, 44), 0, 'nobody is typing');
+  assert.equal(c.toastLift({ top: 60, bottom: 292 }, line, 44), 16, 'never up under the toolbar');
+  assert.equal(c.toastLift({ top: 30, bottom: 292 }, line, 44), 0, 'nor pushed down when there is no room at all');
+  for (const fn of ['flashHint', 'flashError']) assert.match(fnBody(_src, fn), /el\.textContent = msg;\n\s*placeToast\(\);/, fn + ' places the message once its words are in');
+});
+
 test('glideFrom: an opened title starts on the line it came from', () => {
   const from = { left: 120, top: 300, height: 22 }, to = { left: 44, top: 70, height: 44 }, box = { left: 40, top: 60 };
   const g = c.glideFrom(from, to, box);
@@ -34204,7 +34215,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1173766;
+  const MAX_COMMENT_BYTES = 1173743;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +

@@ -339,7 +339,8 @@ each get a share of the canvas by size.
   chip grammar on one row, 12px apart; each group keeps its accessible name (#419 used caps labels,
   which made one short row three). A section with nothing in it does not render.
 - **Bottom surfaces register in `bottomStackHeight()`**, the selection bar included, so a toast never
-  covers what it describes. Anchored tooltips stay 8px inside the window.
+  covers what it describes. A toast also rises clear of the line being typed on, and re-seats while it
+  shows if the caret, the edit bar or the on-screen keyboard moves. Anchored tooltips stay 8px inside the window.
 - **Agenda dated-point chips: one tint recipe, two recorded densities.** Every surface
   that renders a dated point (List `.ag-chip`, Week `.agw-item`, Month `.agc-item`) uses
   the ONE urgency recipe — 10% token bg, 35% border (overdue/today) / 30% (soon) — and

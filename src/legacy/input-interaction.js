@@ -1186,6 +1186,7 @@ function updateEditBar() {
 // keyboard is up; its offsetTop+height is the visible bottom. Fall back to bottom:0.
 function positionEditBar() {
   editBar.style.bottom = keyboardInset() + 'px';
+  reseatToast();
 }
 // A structural button: run the move, keep the point focused, refresh the bar's state.
 function editBarMove(fn) {
