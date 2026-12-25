@@ -1403,7 +1403,7 @@ let _undoPieces = null;
 function snapshot() {
   const p = withFoldedActive(() => packTree(root, _undoPieces));
   _undoPieces = p.byId;
-  return { kind: 'snapshot', pieces: p.pieces, focusedId, size: p.size };
+  return { kind: 'snapshot', pieces: p.pieces, focusedId, at: activeContentId ?? selFocusId ?? null, size: p.size };   // `at`: the point you were on
 }
 function trimStack(stack) {
   while (stack.length > UNDO_MAX_ENTRIES) stack.shift();
@@ -1498,6 +1498,17 @@ function pushUndo() {
 }
 
 // apply one history entry; `dir` is 'prev' for undo, 'next' for redo
+// Leave the open point without closing it: render()'s container.innerHTML='' fires blur, and exitEdit would write over
+// what undo restores, or promote a `{…}` in it as a NEW edit, which ends the redo branch. Its model text may still be
+// the unfolded buffer (flushActiveTextEdit syncs it from the DOM), so refold here or raw shorthand leaks into
+// node.text and loses the frozen roll and key (UXP-31).
+function abandonActiveEdit() {
+  if (activeContentId == null) return;
+  const el = document.querySelector(`.node-content[data-id="${activeContentId}"][data-editing]`), node = nodeById(activeContentId);
+  if (el) { delete el.dataset.editing; delete el.dataset.prevText; }
+  if (node) refoldArtifacts(node);
+  activeContentId = null;
+}
 function applyEntry(entry, intoStack, dir) {
   // Both branches re-render, detaching every content element — an inline picker left open
   // would survive pointing at the DETACHED pre-undo element while focusNode re-arms keydown
@@ -1508,20 +1519,7 @@ function applyEntry(entry, intoStack, dir) {
   if (entry.kind === 'text') {
     const node = nodeById(entry.nodeId);
     intoStack.push(entry); // same entry reverses symmetrically
-    // Strip editing state before render: container.innerHTML='' fires blur which
-    // would call exitEdit and overwrite the text we're about to restore.
-    if (activeContentId != null) {
-      const el = document.querySelector(`.node-content[data-id="${activeContentId}"][data-editing]`);
-      if (el) { delete el.dataset.editing; delete el.dataset.prevText; }
-      // The abandoned session's model text may still be the unfolded {…} buffer
-      // (flushActiveTextEdit syncs it from the DOM); exitEdit will never run for it
-      // now, so refold here or raw shorthand leaks into node.text — losing the
-      // frozen roll/key on the next edit/exit re-promotion (UXP-31). A no-op when
-      // the entry targets this same node: its text is overwritten just below.
-      const abandoned = nodeById(activeContentId);
-      if (abandoned) refoldArtifacts(abandoned);
-      activeContentId = null;
-    }
+    abandonActiveEdit();
     if (node) {
       node.text = entry[dir];
       // #1369: a consumed `{prop k: v}` leaves no token in the text, so the text alone cannot carry
@@ -1550,10 +1548,18 @@ function applyEntry(entry, intoStack, dir) {
     markDirty(); render();
     if (node) { ensureRowVisible(entry.nodeId); focusNode(entry.nodeId); }
   } else {
+    const editing = activeContentId != null, here = activeContentId ?? selFocusId;
     intoStack.push(snapshot());
+    abandonActiveEdit();
     restoreSnapshot(entry);
     markDirty(); render();
-    if (focusedId) focusNode(focusedId);
+    // Back where the change was made, in the text if you were typing: with no place painted, the arrows start from nowhere.
+    // Not over a selection, a table cell or a strip's field, which keep their own.
+    const at = [entry.at, here].find(id => id != null && nodeById(id) && flatIndex.get(id) != null);
+    if (at == null) { if (focusedId) focusNode(focusedId); }
+    else if (!selectedIds.size && !mtSel && isRowCursorHome(document.activeElement, document.body)) {
+      if (editing) { ensureRowVisible(at); focusNode(at); } else moveRowCursor(at);
+    }
   }
   trimStack(intoStack);
 }

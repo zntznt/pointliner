@@ -43594,7 +43594,7 @@ test('#1822 #1823 #1824 wiring: the tree names rows, pills and editors have role
   // Every gate that meant "the row-cursor state" accepts the tree too, or parking focus there would
   // strand Enter, the zoomed Escape and the selection bar's focus claim.
   const gates = _src.split('isRowCursorHome(document.activeElement, document.body)').length - 1;
-  assert.equal(gates, 5, 'moveRowCursor, the selection bar (twice), the zoomed Escape, the Enter way back in');
+  assert.equal(gates, 6, 'moveRowCursor, the selection bar (twice), the zoomed Escape, the Enter way back in, where undo lands');
 });
 
 // ── #1244: an imported bibliography you can actually CITE ────────────────────
