@@ -2274,7 +2274,7 @@ function showBulletPopup(nodeId, bulletEl, opts = {}) {
     // detached element.
     bulletEl = document.querySelector(`.node-content[data-id="${nodeId}"]`)?.closest('.node-row')?.querySelector('.bullet') || bulletEl;
   }
-  bpop.innerHTML = ''; bpop.dataset.id = nodeId;
+  bpop.innerHTML = ''; bpop.dataset.id = nodeId; bpop.dataset.pill = opts.pillScope ? '1' : '';
   if (opts.keyboard || opts.pillScope) bpop.dataset.asked = nodeId;
   else if (bpop.dataset.asked !== nodeId) bpop.dataset.asked = '';   // it was asked for on another point
   // Which point to send focus back to when the menu is closed by keyboard (Escape).

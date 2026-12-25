@@ -186,7 +186,8 @@ const TP_INDENT = 15; // px per depth level (modal-narrow; the main outline uses
 // steals the keyboard highlight. A hover counts only when the pointer is somewhere new.
 function pointerMoved(prev, x, y) { return !prev || prev.x !== x || prev.y !== y; }
 let lastPointer = null;   // the pointer's last known place; mouseenter fires before the mousemove
-const notePointer = e => { const moved = pointerMoved(lastPointer, e.clientX, e.clientY); lastPointer = { x: e.clientX, y: e.clientY }; return moved; };
+let pointerReal = true;   // the last move went somewhere new, so it was not the browser's replay
+const notePointer = e => { const moved = pointerMoved(lastPointer, e.clientX, e.clientY); lastPointer = { x: e.clientX, y: e.clientY }; return pointerReal = moved; };
 document.addEventListener('mousemove', notePointer, true);
 // The hover also notes the place: its handler re-renders, which detaches the row the following
 // mousemove targets, so that move never reaches the document listener.

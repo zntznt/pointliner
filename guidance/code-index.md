@@ -1071,6 +1071,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `TP_INDENT` — Render a treeRows() result into `listEl` (role="tree"). The reusable DOM half of the
 - `pointerMoved` — #1912: a menu re-rendered by the arrow keys rebuilds its rows under a resting pointer, and
 - `lastPointer`
+- `pointerReal`
 - `notePointer`
 - `realHover` — The hover also notes the place: its handler re-renders, which detaches the row the following
 - `renderTreeRows`
@@ -2196,7 +2197,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `clearDropVisuals`
 - `showDropLine` — One mark for mouse and touch: a line where the point will land, stepped in when it lands as a child.
 - `clearAllDrag`
-- `attachBulletMenuGestures` — The bullet's "usual operations" (#1343): click zooms into the point (a paragraph folds instead), Enter/Space
+- `bpopDue` — The bullet's "usual operations" (#1343): click zooms into the point (a paragraph folds instead), Enter/Space
+- `attachBulletMenuGestures`
 - `attachDragHandlers`
 - `attachBulletTouchGestures` — Touch gestures on a bullet (HTML5 drag never fires on touch, so this is the touch
 - `performDrop`

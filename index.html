@@ -18233,7 +18233,8 @@ const TP_INDENT = 15; // px per depth level (modal-narrow; the main outline uses
 // steals the keyboard highlight. A hover counts only when the pointer is somewhere new.
 function pointerMoved(prev, x, y) { return !prev || prev.x !== x || prev.y !== y; }
 let lastPointer = null;   // the pointer's last known place; mouseenter fires before the mousemove
-const notePointer = e => { const moved = pointerMoved(lastPointer, e.clientX, e.clientY); lastPointer = { x: e.clientX, y: e.clientY }; return moved; };
+let pointerReal = true;   // the last move went somewhere new, so it was not the browser's replay
+const notePointer = e => { const moved = pointerMoved(lastPointer, e.clientX, e.clientY); lastPointer = { x: e.clientX, y: e.clientY }; return pointerReal = moved; };
 document.addEventListener('mousemove', notePointer, true);
 // The hover also notes the place: its handler re-renders, which detaches the row the following
 // mousemove targets, so that move never reaches the document listener.
@@ -25073,7 +25074,7 @@ function showBulletPopup(nodeId, bulletEl, opts = {}) {
     // detached element.
     bulletEl = document.querySelector(`.node-content[data-id="${nodeId}"]`)?.closest('.node-row')?.querySelector('.bullet') || bulletEl;
   }
-  bpop.innerHTML = ''; bpop.dataset.id = nodeId;
+  bpop.innerHTML = ''; bpop.dataset.id = nodeId; bpop.dataset.pill = opts.pillScope ? '1' : '';
   if (opts.keyboard || opts.pillScope) bpop.dataset.asked = nodeId;
   else if (bpop.dataset.asked !== nodeId) bpop.dataset.asked = '';   // it was asked for on another point
   // Which point to send focus back to when the menu is closed by keyboard (Escape).
@@ -37178,6 +37179,7 @@ function clearAllDrag() {
 // The bullet's "usual operations" (#1343): click zooms into the point (a paragraph folds instead), Enter/Space
 // or a right-click opens the point menu, and a 200ms hover dwell does too (not while THIS point is being
 // edited, so the menu never covers the text you are typing). Corkboard cards share it. The caller still wires drag (attachDragHandlers) and, on touch, attachBulletTouchGestures.
+let bpopDue = 0;   // when the menu a hover asked for is due
 function attachBulletMenuGestures(bullet, node) {
   bullet.addEventListener('click', () => {
     clearTimeout(bpopShowTimer);   // #1873: a click inside the hover dwell must not open the menu after it zooms
@@ -37191,15 +37193,19 @@ function attachBulletMenuGestures(bullet, node) {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showBulletPopup(node.id, bullet, { keyboard: true }); }
   });
   if (IS_TOUCH) return;   // touch opens the menu via attachBulletTouchGestures (long-press), wired by the caller
-  bullet.addEventListener('mouseenter', () => {
-    clearTimeout(bpopShowTimer);
+  // On movement, not on entry: rows redrawn or scrolled under a still mouse ask for nothing, and after a key closed it a nudge brings it back.
+  bullet.addEventListener('mousemove', e => {
+    if (!pointerReal || e.buttons) return;
+    if (bpop.classList.contains('on') && bpop.dataset.id === node.id && !bpop.dataset.pill) { clearTimeout(bpopTimer); return; }
+    if (performance.now() < bpopDue) return;
+    bpopDue = performance.now() + 200; clearTimeout(bpopShowTimer);
     bpopShowTimer = setTimeout(() => {
       const editingEl = document.querySelector('.node-content[data-editing]');
       // #1873: a re-render may have replaced this bullet; a detached one would pin the menu at 0,0
       if (!dragId && bullet.isConnected && editingEl?.dataset.id !== node.id) showBulletPopup(node.id, bullet);
     }, 200);
   });
-  bullet.addEventListener('mouseleave', () => { clearTimeout(bpopShowTimer); scheduleBpopHide(); });
+  bullet.addEventListener('mouseleave', () => { bpopDue = 0; clearTimeout(bpopShowTimer); scheduleBpopHide(); });
   // Not left to the dwell: a shortcut pressed first went to another point.
   bullet.addEventListener('contextmenu', e => { e.preventDefault(); showBulletPopup(node.id, bullet); bpop.dataset.asked = node.id; });
   bullet.addEventListener('keydown', e => {   // the menu key sends a contextmenu too, but wants focus in the menu
@@ -49429,6 +49435,11 @@ document.addEventListener('keydown', e => {
 document.addEventListener('keydown', e => {
   if (bpop.dataset.asked && bpopReturnFocus == null && !/^(Control|Shift|Alt|Meta)$/.test(e.key)) hideBpop();   // a right-clicked menu answers one key, or it would keep the next ones too
 });
+document.addEventListener('keydown', e => {   // capture: the strips keep their keys to themselves
+  if (/^(Control|Shift|Alt|AltGraph|Meta|CapsLock|NumLock|Fn)$/.test(e.key)) return;
+  clearTimeout(bpopShowTimer); bpopDue = 0;
+  if (!bpop.dataset.asked && bpopReturnFocus == null && !bpop.contains(document.activeElement)) hideBpop();   // a resting mouse opened it, and the keyboard has taken over
+}, true);
 // Only block reload when data would genuinely be lost:
 // Prompt only on a genuine loss-on-reload risk — the same unsavedToDisk() predicate the dirty
 // dot and the New/Open confirms use (P1), so the three never disagree:

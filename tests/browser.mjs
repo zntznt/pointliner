@@ -8398,6 +8398,46 @@ test('a right-click opens the point menu at once, so no shortcut can beat it, an
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });
+test('a menu the resting mouse opened goes when the keyboard takes over, and comes back only with the mouse', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const open = () => pg.evaluate(() => bpop.classList.contains('on'));
+  const start = async () => { await pg.mouse.move(2, 2); await pg.evaluate(() => { closeIo(); captureDraft = ''; closeCapture(); hideBpop(); const s = document.getElementById('search-box'); s.value = ''; s.dispatchEvent(new Event('input', { bubbles: true })); document.activeElement?.blur();
+    root.children = ['Trip', 'Train tickets', 'Book the train', 'Umbrella', 'Good shoes', 'Last train home'].map(t => mkNode(t)); buildIndex(root, null); markDirty(); render(); }); await settle(pg); };
+  const dwell = async () => { await pg.locator('.bullet').nth(1).hover(); await waitFn(pg, () => bpop.classList.contains('on')); };
+  const later = () => pg.evaluate(() => new Promise(f => setTimeout(f, 350)));   // longer than the dwell
+  for (const [name, use] of [
+    ['search', async () => { await pg.keyboard.press('ControlOrMeta+f'); await pg.keyboard.type('train'); }],
+    ['arrows', async () => { await pg.evaluate(() => moveRowCursor(root.children[1].id)); await pg.keyboard.press('ArrowDown'); await pg.keyboard.press('ArrowDown'); }],
+    ['typing', async () => { await pg.evaluate(() => focusNodeAtOffset(root.children[4].id, 3)); await pg.keyboard.type(' more'); }],
+    ['a capture', async () => { await pg.evaluate(() => openCaptureDialog()); await waitFn(pg, () => document.activeElement.id === 'cap-input'); await pg.evaluate(() => { bpop.classList.add('on'); }); await pg.keyboard.type('note'); }],
+    ['a new point', async () => { await pg.evaluate(() => focusNodeAtOffset(root.children[0].id, 4)); await pg.keyboard.press('Enter'); await pg.keyboard.type('new'); }]]) {
+    await start(); await dwell(); await use(); await later();
+    assert.equal(await open(), false, `${name}: it is out of the way, and rows redrawn under the mouse do not bring it back`);
+    const at = await pg.locator('.bullet').nth(2).boundingBox();   // not the point just typed in, where it stays shut
+    await pg.mouse.move(at.x + at.width / 2, at.y + at.height / 2); await waitFn(pg, () => bpop.classList.contains('on'));   // the mouse itself does
+    await pg.keyboard.press('F9'); assert.equal(await open(), false, name);
+    await later(); await pg.mouse.move(at.x + at.width / 2 + 1, at.y + at.height / 2); await waitFn(pg, () => bpop.classList.contains('on'));   // and a nudge on the same bullet is enough
+  }
+  // Enter, a key and a nudge inside one dwell: the nudge asked last, so it opens.
+  await start(); const near = await pg.locator('.bullet').nth(1).boundingBox(); const [nx, ny] = [near.x + near.width / 2, near.y + near.height / 2];
+  await pg.mouse.move(nx, ny); await pg.keyboard.press('F9'); await pg.mouse.move(nx + 1, ny); await waitFn(pg, () => bpop.classList.contains('on'));
+  // A pill's own menu gives way to the point's when the mouse goes on to rest on its bullet.
+  await start(); await pg.evaluate(() => { root.children[1].text = 'Roll {2d6}'; promoteInlineShorthand(root.children[1]); buildIndex(root, null); markDirty(); render(); }); await settle(pg);
+  await pg.locator('.dice-roll').first().click({ button: 'right' }); await waitFn(pg, () => bpop.classList.contains('on'));
+  const rows = () => pg.evaluate(() => bpop.querySelectorAll('.cmd-item, .bpop-type').length), few = await rows();
+  await pg.locator('.bullet').nth(1).hover(); await later(); assert.ok(await rows() > few, 'the whole menu, not only the pill rows');
+  await start(); await dwell(); await pg.keyboard.press('F9');
+  await pg.evaluate(() => { const b = document.querySelectorAll('.bullet')[1], { x, y } = lastPointer; b.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: x, clientY: y })); }); await later();
+  assert.equal(await open(), false, 'a move the browser replays where the mouse already is asks for nothing');
+  await start(); await pg.locator('.bullet').nth(1).hover(); await pg.keyboard.press('Shift'); await waitFn(pg, () => bpop.classList.contains('on'));
+  await pg.keyboard.press('Shift'); assert.equal(await open(), true, 'a modifier alone is not the keyboard taking over');
+  await start(); await pg.evaluate(() => { focusNodeAtOffset(root.children[4].id, 3); }); await pg.locator('.bullet').nth(1).hover(); await pg.keyboard.type('x'); await later();
+  assert.equal(await open(), false, 'nor does it open over someone who has started to type');
+  await start(); await pg.evaluate(() => document.querySelector('.bullet').focus()); await pg.keyboard.press('Enter'); await waitFn(pg, () => bpop.contains(document.activeElement));
+  await pg.keyboard.press('ArrowDown'); assert.equal(await open(), true, 'a menu entered by keyboard keeps its keys');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
 // Focus can still end up behind a window (a caret set there, a click on its plain text). The next key brings it back.
 test('a key pressed behind a window goes to the window, and never into the point there', { skip: skip() }, async () => {
   const pg = await fresh();
