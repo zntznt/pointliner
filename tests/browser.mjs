@@ -1306,6 +1306,12 @@ test('a double-click selects the word pressed, exactly, whatever the line hides 
     await held('Pay the big fare to the driver now', w); await pg.mouse.move(...await place(to, row), { steps: 4 }); await settle(pg);
     assert.equal(await selected(), want, `${w} to ${to}`); await pg.mouse.up({ clickCount: 2 });
   }
+  for (let i = 0; i < 4; i++) {   // and with no pause at all, when the correction runs after the drag
+    await pg.mouse.move(2, 2); await show('Pay the big fare to the driver now'); await pg.evaluate(() => { root.children.push(mkNode('Second row')); buildIndex(root, null); render(); }); await settle(pg);
+    const from = await place('big'), to = await place('row', 1);
+    await pg.mouse.move(...from); await pg.mouse.down(); await pg.mouse.up(); await Promise.all([pg.mouse.down({ clickCount: 2 }), pg.mouse.move(...to)]); await settle(pg);
+    assert.equal(await selected(), 'big fare to the driver now', 'an instant drag is kept'); await pg.mouse.up({ clickCount: 2 });
+  }
   await held('Pay the big fare', 'fare'); await pg.mouse.move(...await place('big'), { steps: 4 }); await settle(pg);
   assert.equal(await selected(), 'big fare', 'and backwards'); await pg.mouse.up({ clickCount: 2 });
   await held(TEXT, 'keys'); assert.equal(await selected(), 'keys', 'the right word while still held');

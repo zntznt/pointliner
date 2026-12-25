@@ -1111,9 +1111,12 @@ function selectPressedWord(el, e) {
   const w = new Intl.Segmenter(undefined, { granularity: 'word' }).segment(p.run).containing(p.on);
   const from = clickedOffset(p.raw, p.shown, p.from, p.run, w.index);
   if (from == null) return;
+  const to = from + w.segment.length;
   rightWord = () => {
-    if (!el.dataset.editing || editableText(el) !== p.raw || (window.getSelection().toString() === w.segment && getCaretOffset(el) === from)) return;
-    selectLogicalRange(el, from, from + w.segment.length);
+    if (!el.dataset.editing || editableText(el) !== p.raw) return;
+    const start = getCaretOffset(el), end = start + window.getSelection().toString().length;
+    if (start === from ? end >= to : start < from && end === to) return;   // the right word, or a quick drag from it
+    selectLogicalRange(el, from, to);
   };
   setTimeout(takeRightWord);
 }
