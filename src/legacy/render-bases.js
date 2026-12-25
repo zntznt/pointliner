@@ -82,7 +82,7 @@ function render() {
     };
 
     te.addEventListener('mousedown', e => {
-      if (te.dataset.editing) return;
+      if (te.dataset.editing) { selectPressedWord(te, e); return; }
       // display mode: a node-link in the title navigates rather than entering edit
       // mode (mirrors the outline handler). Without this the title's
       // catch-all enterZoomEdit swallows the click. Same-doc zooms; cross-doc
@@ -94,10 +94,7 @@ function render() {
         return;
       }
       e.preventDefault();
-      enterZoomEdit();
-      te.focus();
-      const r = caretFromPoint(e.clientX, e.clientY, te);
-      if (r) { const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); }
+      openAtPress(te, e, enterZoomEdit);
     });
     te.addEventListener('focus', () => {
       if (!te.dataset.editing) enterZoomEdit();
