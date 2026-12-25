@@ -355,7 +355,8 @@ test('undoing a split keeps every pill, and a pill edited since is never put bac
     }
   }
   // A copied point's pill is its own: taken out of both and undone, each comes back as it was, and changing one leaves the other.
-  await start('Hit {2d6}'); await settle(pg); await keys('Control+d', 'Escape'); await edit(1, '3d8+100');
+  await start('Hit {2d6}'); await settle(pg); await keys('Escape', 'Control+d', 'Escape');
+  assert.equal(await pg.evaluate(() => new Set(root.children.slice(0, 2).map(n => n.dice[0].key)).size), 1, 'precondition: the copy keeps the key'); await edit(1, '3d8+100');
   for (const i of [0, 1]) { await pg.evaluate(i => focusNodeAtOffset(root.children[i].id, 99), i); for (let j = 0; j < 5; j++) await pg.keyboard.press('Backspace'); await keys('Escape'); }
   assert.deepEqual(await pills(), [[], []], 'precondition: both pills are gone');
   await keys('Control+z', 'Control+z', 'Escape'); assert.deepEqual(await pills(), [['2d6', '3d8+100'], ['2d6', '3d8+100']]);
