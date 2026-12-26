@@ -338,7 +338,7 @@ async function pillPage() {
   const keys = async (...ks) => { for (const k of ks) { await pg.keyboard.press(k); await settle(pg); } };
   // Every pill in the text, by what it holds, here and after a save and a reload.
   const pills = () => pg.evaluate(() => { const all = r => { const o = []; (function w(n) { for (const c of n.children) { for (const [, k, key] of foldedTextForSave(c).matchAll(/\[\[(dice|grammar|math):(\w+)\]\]/g)) { const p = c[k].find(x => x.key === key); o.push(p ? p.expr || p.def : 'LOST'); } w(c); } })(r); return o; };
-    const back = fromOpml(toOpml(root)); return [all(root), all(back.root || back)]; });
+    const back = fromOpml(withFoldedActive(() => toOpml(root))); return [all(root), all(back.root || back)]; });   // folded, as every save is
   const edit = (i, expr) => pg.evaluate(([i, expr]) => { const n = root.children[i]; Object.assign(n.dice[0], { expr, total: 112, parts: [] }); markDirty(); repaintAfterRoll(n); }, [i, expr]);   // what the dice editor does on Save
   const open = (i, at = 99) => pg.evaluate(([i, at]) => focusNodeAtOffset(root.children[i].id, at), [i, at]);
   return { pg, start, keys, pills, edit, open, done: async () => { assert.deepEqual(pageErrors, []); await pg.close(); } };
