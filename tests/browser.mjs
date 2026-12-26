@@ -367,7 +367,7 @@ test('a pill edited since is never put back as it was', { skip: skip() }, async 
   }
   await done();
 });
-test("a copied pill is never taken for the original's, undone or joined", { skip: skip() }, async () => {
+test('a copied pill is never taken for the original one, undone or joined', { skip: skip() }, async () => {
   const { pg, start, keys, pills, edit, open, done } = await pillPage();
   const both = [['2d6', '3d8+100'], ['2d6', '3d8+100']];
   for (const older of [false, true]) {   // a document from before copies got their own keys has two pills with one key
