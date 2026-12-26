@@ -3992,7 +3992,7 @@ test('G4 rerollPoint: one undo step, one roll-log group, each pill through its o
   const by = between(_src, 'const REROLL_BY_TYPE = {', '};');
   for (const f of ['rerollDice', 'rerollEst', 'rerollMarkov', 'rerollGrammar', 'rerollMath', 'rerollPickVar', 'rerollDistVar'])
     assert.ok(by.includes(f), `${f} must be reachable from the batch`);
-  assert.ok(/function pushUndo\(\) \{\s*flushActiveTextEdit\(\);\s*if \(_undoHeld\) return;/.test(_src), 'pushUndo must honor the hold');
+  assert.ok(/function pushUndo\(openId\) \{\s*flushActiveTextEdit\(\);\s*if \(_undoHeld\) return;/.test(_src), 'pushUndo must honor the hold');
   const log = fnBody(_src, 'logRoll');
   assert.ok(/if \(_rollLogGroup\)/.test(log) && log.includes('parent = _rollLogGroup.pt;') && log.includes('parent.children.push(pt)'), 'logRoll must nest a batch under its group heading');
   // The two doors: the /reroll command and the row in the point's pill actions (Shift+F10).
@@ -5005,7 +5005,7 @@ test('undo pushes are unconditional here, not guarded on activeContentId', () =>
   // they are display-mode on their own node but can fire while ANOTHER point is being edited, and
   // there the snapshot is wanted. pushUndo already calls flushActiveTextEdit(), which no-ops when
   // idle and otherwise commits the in-flight typing as its own entry first.
-  assert.ok(/function pushUndo\(\) \{\s*flushActiveTextEdit\(\);/.test(_src),
+  assert.ok(/function pushUndo\(openId\) \{\s*flushActiveTextEdit\(\);/.test(_src),
     'pushUndo flushes any in-progress text edit, which is what makes an unconditional call safe');
   // #1702: the history pair are siblings. undo() flushed and redo() did not, so typing after an undo was
   // never recorded, never cleared redoStack, and the next redo overwrote it with the old future.
@@ -44298,6 +44298,15 @@ test('a copied pill gets a key of its own, in the record and the text, and the s
   assert.notEqual(key, 'r1'); assert.equal(copy.dice[0].total, 7);
   assert.equal(copy.text, `Hit [[dice:${key}]] [^f1]`, 'the token follows its record, and a footnote keeps its key');
   assert.deepEqual([src.text, src.dice[0].key], ['Hit [[dice:r1]] [^f1]', 'r1']);
+});
+test('a split and a join record the typing, close the point, then take their undo snapshot and say it was open', () => {
+  for (const [name, push] of [['insertSiblingAfter', 'pushUndo(id)'], ['mergeUpInto', 'pushUndo(ed ? id : undefined)']]) {
+    const body = fnBody(_src, name), typed = body.indexOf('flushActiveTextEdit()'), blur = body.indexOf('ed.blur()'), at = body.indexOf(push);
+    assert.ok(typed >= 0 && blur > typed, `${name}: the typing is recorded first, so closing cannot roll a repeating to-do and move the caret`);
+    assert.ok(at > blur, `${name}: a pill the blur makes must be a step of its own, under the snapshot`);
+    assert.doesNotMatch(body.slice(0, blur), /pushUndo\(/, `${name}: and no snapshot is taken first`);
+  }
+  assert.match(fnBody(_src, 'pushUndo'), /undoStack\.push\(snapshot\(openId\)\)/);
 });
 // Copies used to share a key, so a point joined to its copy in an older document has two records with one. The first is what shows.
 test('two pills with one key: the first is the one kept when both are removed', () => {
