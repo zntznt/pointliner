@@ -423,8 +423,9 @@ function insertSiblingAfter(id) {
   // opener + orphaned closer, code demoted to prose). Fall through to the eject arm below —
   // the advertised "Enter exits to a new point" — leaving the block intact.
   if (ed && off >= 0 && off < buf.length && !inFence(buf, off)) {
-    pushUndo();                                   // flush typing (folded) + snapshot tree
+    flushActiveTextEdit();                        // the typing is a step of its own, first
     ed.blur();                                    // exit edit: refold + promote + prune → srcNode.text folded
+    pushUndo(id);                                 // last: a pill the blur makes is a step on the WHOLE text, so it goes under the split
     const foff = foldedOffsetFor(srcNode, off);
     const cont = continuationPrefix(srcNode.text);
     // Enter at the very START never splits (#819): the leading half
@@ -516,9 +517,9 @@ function mergeUpInto(id) {
   else if (parent.id !== root.id && parent.id !== focusedId) target = parent;
   if (!target || target.type === 'base' || target.type === 'code') return false;
 
-  pushUndo();
   const ed = document.querySelector(`.node-content[data-id="${id}"][data-editing]`);
-  if (ed) ed.blur();                              // commit the active edit → node.text final + folded
+  if (ed) { flushActiveTextEdit(); ed.blur(); }   // commit the active edit → node.text final + folded
+  pushUndo(ed ? id : undefined);                  // last, as in the split
 
   rekeyPills(node);
   const oldPrevText = target.text;
@@ -1392,10 +1393,10 @@ function unpackTree(pieces) {
 // Sizes count only fresh pieces, so a string still shared with an entry trimStack dropped is held
 // uncounted: at most one tree's worth over the budget.
 let _undoPieces = null;
-function snapshot() {
+function snapshot(openId = activeContentId) {
   const p = withFoldedActive(() => packTree(root, _undoPieces));
   _undoPieces = p.byId;
-  return { kind: 'snapshot', pieces: p.pieces, focusedId, at: activeContentId ?? selFocusId ?? null, open: activeContentId != null, size: p.size };   // `at`: the point you were on, `open` for typing or not
+  return { kind: 'snapshot', pieces: p.pieces, focusedId, at: openId ?? selFocusId ?? null, open: openId != null, size: p.size };   // `at`: the point you were on, `open` for typing or not
 }
 function trimStack(stack) {
   while (stack.length > UNDO_MAX_ENTRIES) stack.shift();
@@ -1478,10 +1479,10 @@ function flushActiveTextEdit() {
 
 let _undoHeld = false;   // G4: rerollPoint already pushed its one step, so its pills add none
 // structural ops: flush any in-progress text edit, then snapshot the whole tree
-function pushUndo() {
+function pushUndo(openId) {
   flushActiveTextEdit();
   if (_undoHeld) return;
-  undoStack.push(snapshot());
+  undoStack.push(snapshot(openId));   // openId: the point that was open, when the caller has just closed it
   trimStack(undoStack);
   redoStack.length = 0;
 }

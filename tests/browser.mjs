@@ -338,7 +338,7 @@ async function pillPage() {
   const keys = async (...ks) => { for (const k of ks) { await pg.keyboard.press(k); await settle(pg); } };
   // Every pill in the text, by what it holds, here and after a save and a reload.
   const pills = () => pg.evaluate(() => { const all = r => { const o = []; (function w(n) { for (const c of n.children) { for (const [, k, key] of foldedTextForSave(c).matchAll(/\[\[(dice|grammar|math):(\w+)\]\]/g)) { const p = c[k].find(x => x.key === key); o.push(p ? p.expr || p.def : 'LOST'); } w(c); } })(r); return o; };
-    const back = fromOpml(toOpml(root)); return [all(root), all(back.root || back)]; });
+    const back = fromOpml(withFoldedActive(() => toOpml(root))); return [all(root), all(back.root || back)]; });   // folded, as every save is
   const edit = (i, expr) => pg.evaluate(([i, expr]) => { const n = root.children[i]; Object.assign(n.dice[0], { expr, total: 112, parts: [] }); markDirty(); repaintAfterRoll(n); }, [i, expr]);   // what the dice editor does on Save
   const open = (i, at = 99) => pg.evaluate(([i, at]) => focusNodeAtOffset(root.children[i].id, at), [i, at]);
   return { pg, start, keys, pills, edit, open, done: async () => { assert.deepEqual(pageErrors, []); await pg.close(); } };
@@ -350,6 +350,36 @@ test('undoing a split never loses a pill', { skip: skip() }, async () => {
   await pg.evaluate(() => setCaretByOffset(document.activeElement, 4)); await pg.keyboard.press('Enter'); await settle(pg);   // nothing between the two: a wait puts the caret back at the end
   assert.deepEqual(await pg.evaluate(() => [root.children.length, root.children[0].text.trim()]), [3, 'See'], 'precondition: the point was split before its first pill');
   for (let i = 0; i < 3; i++) { await keys('Control+z'); const [here, saved] = await pills(); assert.ok(here.includes(first) && !here.includes('LOST') && !saved.includes('LOST'), `undo ${i + 1}: ${JSON.stringify([here, saved])}`); await keys('Escape'); }
+  await done();
+});
+// A pill typed just before Enter or Backspace is made as the point closes. That is a step under the split or join, never on top.
+test('a split or join right after typing a pill is undone and redone whole, with the same roll', { skip: skip() }, async () => {
+  const { pg, start, keys, pills, open, done } = await pillPage();
+  const rows = () => pg.evaluate(() => root.children.map(n => foldedTextForSave(n).replace(/\[\[dice:(\w+)\]\]/g, (_, key) => { const r = n.dice.find(x => x.key === key); return r ? `<${r.total}>` : '<LOST>'; }).trim()));
+  const at = async (offset, key) => { await pg.evaluate(o => setCaretByOffset(document.activeElement, o), offset); await pg.keyboard.press(key); await settle(pg); };
+  const typingIn = () => pg.evaluate(() => root.children.findIndex(n => n.id === document.activeElement?.dataset.id && 'editing' in document.activeElement.dataset));
+  const there = async (what, i, before, whole, after) => {
+    assert.equal(await pg.evaluate(() => undoStack.length), 3, `${what}: precondition, the typing, its pill and the ${what}`);
+    for (const leave of [[], ['Escape']]) {
+      await keys('Control+z'); assert.deepEqual(await rows(), whole, `${what}: the first undo puts it back whole`);
+      if (!leave.length) assert.equal(await typingIn(), i, `${what}: and you are typing where you were`);
+      await keys(...leave, 'Control+z', 'Control+z'); assert.deepEqual(await rows(), before, `${what}: then the pill and the typing go`);
+      await keys(...leave, 'Control+y', 'Control+y'); assert.deepEqual(await rows(), whole, `${what}: redo brings the same roll back`);
+      await keys(...leave, 'Control+y'); assert.deepEqual(await rows(), after, `${what}: and then the ${what}, nothing twice`);
+      const [here, saved] = await pills(); assert.deepEqual([here, saved.length], [['2d6'], 1]);
+    }
+  };
+  await start('See now it'); await settle(pg); await pg.keyboard.type(' {2d6}'); await settle(pg); await at(4, 'Enter');
+  const split = await rows(); assert.equal(split[0], 'See'); assert.match(split[1], /^now it <\d+>$/, 'precondition: split, and the pill went along');
+  await there('split', 0, ['See now it', 'Last'], [`See ${split[1]}`, 'Last'], split);
+  await start('Top'); await settle(pg); await open(1); await settle(pg); await pg.keyboard.type(' {2d6}'); await settle(pg); await at(0, 'Backspace');
+  const joined = await rows(); assert.equal(joined.length, 1); const [low] = joined[0].match(/Last <\d+>$/) || []; assert.ok(low, 'precondition: joined, with the pill');
+  await there('join', 1, ['Top', 'Last'], ['Top', low], joined);
+  // A repeating to-do typed to a done state of another length: the line is cut where the caret stood.
+  await pg.evaluate(() => { commitActiveEdit(); const n = mkNode('#IDEA alpha beta'), s = mkNode('{seq Flow: IDEA DRAFT | PUBLISHED}'); promoteInlineShorthand(s); root.children = [n, s]; buildIndex(root, null); n.type = 'todo'; setDateProp(n, 'due', formatEpochDays(dueDateToday())); setProp(n, 'repeat', 'every 3 days'); undoStack.length = redoStack.length = 0; markDirty(); render(); focusNodeAtOffset(n.id, 99); }); await settle(pg);
+  await pg.evaluate(() => { const el = document.activeElement; el.textContent = '#PUBLISHED alpha beta'; setCaretByOffset(el, 17); }); await pg.keyboard.press('Enter'); await settle(pg);
+  const cut = (await rows()).slice(0, 2).map(t => t.split(' ').slice(1).join(' ')); assert.deepEqual(cut, ['alpha', 'beta'], 'cut at the caret');
+  await keys('Control+z'); assert.equal((await rows())[0].endsWith(' alpha beta'), true, 'and undone whole');
   await done();
 });
 test('a pill edited since is never put back as it was', { skip: skip() }, async () => {
