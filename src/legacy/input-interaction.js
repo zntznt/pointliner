@@ -804,7 +804,7 @@ function _cloneNodeNewIds(node, idMap) {
   // dropProvisionalChild remove it with no undo step. A copy is a point the reader made, so it
   // never inherits the mark.
   const { _provisional, ...own } = node;
-  return {
+  const clone = {
     ...own,
     id: newId,
     // deep-copy per-node data so the clone doesn't share mutable arrays. Footnotes are doc-level,
@@ -841,6 +841,8 @@ function _cloneNodeNewIds(node, idMap) {
     ...(node.qbase   ? { qbase:   { ...node.qbase, ...(node.qbase.cols ? { cols: node.qbase.cols.map(c => ({ ...c })) } : {}) } } : {}),
     children: (node.children   || []).map(c => _cloneNodeNewIds(c, idMap)),
   };
+  rekeyPills(clone);
+  return clone;
 }
 
 // Plain-text clipboard form: preserve editable source where a pill can round-trip, but never leak an

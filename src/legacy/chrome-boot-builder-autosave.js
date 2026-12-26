@@ -5449,7 +5449,7 @@ async function restoreEarlierVersion() {
     if (!applyAutosaveData(data)) { flashError('Could not read the earlier version'); return false; }
     // The restore swaps `root` as adoptDoc does, so the history and selection recorded against the
     // replaced tree go too: a stale text entry would write its old text into the restored point (#1522).
-    undoStack.length = 0; redoStack.length = 0;
+    undoStack.length = 0; redoStack.length = 0; removedPills.clear();
     selectedIds.clear(); selAnchorId = null; selFocusId = null;
     markDirty();                 // the restored state differs from disk; let it re-autosave (and re-snapshot)
     render();

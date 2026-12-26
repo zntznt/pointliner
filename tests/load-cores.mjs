@@ -314,7 +314,7 @@ export function loadCores() {
     'deriveTypeFromText','isTaskFirst','todoDoneFromText','rederiveFromText','continuationPrefix','toggleTaskLine',
     'taskShortcutAt','taskShortcutSay',   // #1471: what Ctrl/Cmd+Shift+X does, and what it says about it
     'cloneArtifactSidecars','mergeArtifactSidecars',
-    'pruneArtifacts','restoreArtifacts','mergeDropped','isChooserExpr','actionPillDesc',   // #1507: what a prune DROPPED, and putting it back; #1571 unions two such reports
+    'pruneArtifacts','restoreArtifacts','isChooserExpr','actionPillDesc',   // #1507: what a prune DROPPED, and putting it back
     'firstTaskChecked','setFirstTaskChecked',   // bulk checkbox toggle cores
     'migrateTodoText','migrateNodePrefixes','migrateEmphasisText','textForDisplay',
     'collectCallables','filterBraceCandidates','filterBraceForms',
@@ -392,7 +392,7 @@ export function loadCores() {
     'parseUnitDecls','unitTable','normalizeUnits','convertUnits','splitArgsTopLevel','replaceConvert','unitsToText', // #875 units
     'convertFailKind','convertUnitErrToken','unknownUnitPhrase',   // #1500: WHICH of convert()'s four failures happened
     'resolveScopeDepth','collectScoped',
-    'evalCheck','nodePropVars','resolveNodeScope','checkExprOf','hasVisibleProps','buildIndex','indexTree','undoLanding','packTree','unpackTree','ancestorsOf',
+    'evalCheck','nodePropVars','resolveNodeScope','checkExprOf','hasVisibleProps','buildIndex','indexTree','undoLanding','lastRecordsFor','packTree','unpackTree','ancestorsOf',
     'nowStamp','parseStamp','timestampOf','stampEdit','formatStampDisplay',
     'ownStateSig',        // #1795: exitEdit bumps the generation only when the point's own state changed
     'editStampVerdict',   // #1596: the stamp is judged over the whole edit, and the command browser's trigger is not part of it

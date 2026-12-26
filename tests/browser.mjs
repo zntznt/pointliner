@@ -332,6 +332,64 @@ test('undo all the way back and redo brings back every step, with a pill still i
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });
+async function pillPage() {
+  const pg = await fresh();
+  const start = t => pg.evaluate(t => { commitActiveEdit(); document.activeElement?.blur(); const n = mkNode(t); promoteInlineShorthand(n); root.children = [n, mkNode('Last')]; buildIndex(root, null); undoStack.length = redoStack.length = 0; removedPills.clear(); markDirty(); render(); focusNodeAtOffset(n.id, 99); }, t);
+  const keys = async (...ks) => { for (const k of ks) { await pg.keyboard.press(k); await settle(pg); } };
+  // Every pill in the text, by what it holds, here and after a save and a reload.
+  const pills = () => pg.evaluate(() => { const all = r => { const o = []; (function w(n) { for (const c of n.children) { for (const [, k, key] of foldedTextForSave(c).matchAll(/\[\[(dice|grammar|math):(\w+)\]\]/g)) { const p = c[k].find(x => x.key === key); o.push(p ? p.expr || p.def : 'LOST'); } w(c); } })(r); return o; };
+    const back = fromOpml(toOpml(root)); return [all(root), all(back.root || back)]; });
+  const edit = (i, expr) => pg.evaluate(([i, expr]) => { const n = root.children[i]; Object.assign(n.dice[0], { expr, total: 112, parts: [] }); markDirty(); repaintAfterRoll(n); }, [i, expr]);   // what the dice editor does on Save
+  const open = (i, at = 99) => pg.evaluate(([i, at]) => focusNodeAtOffset(root.children[i].id, at), [i, at]);
+  return { pg, start, keys, pills, edit, open, done: async () => { assert.deepEqual(pageErrors, []); await pg.close(); } };
+}
+test('undoing a split never loses a pill', { skip: skip() }, async () => {
+  const { pg, start, keys, pills, done } = await pillPage();
+  await start('See {x|y} now'); await settle(pg); const first = (await pills())[0][0];
+  await pg.keyboard.type(' {a|b}'); await settle(pg);
+  await pg.evaluate(() => setCaretByOffset(document.activeElement, 4)); await pg.keyboard.press('Enter'); await settle(pg);   // nothing between the two: a wait puts the caret back at the end
+  assert.deepEqual(await pg.evaluate(() => [root.children.length, root.children[0].text.trim()]), [3, 'See'], 'precondition: the point was split before its first pill');
+  for (let i = 0; i < 3; i++) { await keys('Control+z'); const [here, saved] = await pills(); assert.ok(here.includes(first) && !here.includes('LOST') && !saved.includes('LOST'), `undo ${i + 1}: ${JSON.stringify([here, saved])}`); await keys('Escape'); }
+  await done();
+});
+test('a pill edited since is never put back as it was', { skip: skip() }, async () => {
+  const { pg, start, keys, pills, edit, done } = await pillPage();
+  // A pencil edit is no step of its own. Undone past and redone, the pill is as it was edited, not as it was typed.
+  for (const more of ['', ' y']) {
+    await start('Plain'); await settle(pg); await pg.keyboard.type(' {2d6}'); await keys('Control+z', 'Control+y', 'Escape');
+    if (more) { await pg.evaluate(() => focusNodeAtOffset(root.children[0].id, 99)); await pg.keyboard.type(more); await keys('Escape'); }
+    const steps = await pg.evaluate(() => undoStack.length); assert.ok(steps >= 2, `precondition: ${steps} steps`);
+    for (const expr of ['3d8+100', '4d6+200']) {   // edited, undone past and redone, then the same again
+      await edit(0, expr); await keys('Control+z', 'Control+y', 'Escape'); assert.deepEqual(await pills(), [[expr], [expr]], `one step back and forth${more}`);
+      await keys(...Array(steps).fill('Control+z')); assert.deepEqual(await pills(), [[], []]);
+      await keys(...Array(steps).fill('Control+y'), 'Escape'); assert.deepEqual(await pills(), [[expr], [expr]], `all the way back and forth${more}`);
+    }
+  }
+  await done();
+});
+test('a copied pill is never taken for the original one, undone or joined', { skip: skip() }, async () => {
+  const { pg, start, keys, pills, edit, open, done } = await pillPage();
+  const both = [['2d6', '3d8+100'], ['2d6', '3d8+100']];
+  for (const older of [false, true]) {   // a document from before copies got their own keys has two pills with one key
+    const copied = async () => {
+      await start('Hit {2d6}'); await settle(pg); await keys('Escape', 'Control+d', 'Escape');
+      if (older) await pg.evaluate(() => { const [a, b] = root.children; b.dice[0].key = a.dice[0].key; b.text = a.text; markDirty(); render(); });
+      assert.equal(await pg.evaluate(() => root.children[0].dice[0].key === root.children[1].dice[0].key), older, 'a copy has its own key');
+      await edit(1, '3d8+100');
+    };
+    const takeOut = async i => { await open(i); for (let j = 0; j < 5; j++) await pg.keyboard.press('Backspace'); await keys('Escape'); };
+    const join = async () => { await open(1, 0); await keys('Backspace', 'Escape'); assert.equal(await pg.evaluate(() => root.children.length), 2, 'precondition: joined'); };
+    const clear = async () => { await open(0); await keys('Control+a', 'Backspace', 'Escape'); assert.deepEqual(await pills(), [[], []], 'precondition: no pill left'); };
+    await copied(); await takeOut(0); await takeOut(1); assert.deepEqual(await pills(), [[], []], 'precondition: both pills are gone');
+    await keys('Control+z', 'Control+z', 'Escape'); assert.deepEqual(await pills(), both, `taken out of both, older=${older}`);
+    await edit(0, '1d4'); assert.deepEqual((await pills())[0], ['1d4', '3d8+100'], 'changing one leaves the other');
+    await copied(); await join(); assert.deepEqual(await pills(), both, `joined, older=${older}`);
+    await clear(); await keys('Control+z', 'Escape'); assert.deepEqual(await pills(), both, `joined, cleared and undone, older=${older}`);
+    await copied(); await takeOut(0); await join(); await clear();
+    await keys('Control+z', 'Control+z', 'Control+z', 'Escape'); assert.deepEqual(await pills(), both, `the original's taken out first, older=${older}`);
+  }
+  await done();
+});
 test('lazy render context: Enter keeps focus and typing survives structural undo and redo', { skip: skip() }, async () => {
   const pg = await fresh();
   await pg.evaluate(() => {

@@ -1372,33 +1372,7 @@
       "replace": "    ;",
       "kills": "every dialog preview is NAMED"
     },
-    {
-      "id": "prune-drops-silently-again",
-      "suite": "unit",
-      "why": "the prune is the one place that knows which records stop existing; reporting nothing is how undo lost them",
-      "file": "index.html",
-      "find": "    if (gone.length) (dropped ||= {})[k] = gone;",
-      "replace": "    ;",
-      "kills": "pruneArtifacts reports what it dropped"
-    },
-    {
-      "id": "entry-does-not-carry-the-orphans",
-      "suite": "unit",
-      "why": "exitEdit is the only place that both prunes and records; not handing the drop across is the original hole",
-      "file": "index.html",
-      "find": "  if (dropped) { e.dropped = JSON.stringify(dropped); e.size += e.dropped.length; }",
-      "replace": "  ;",
-      "kills": "the undo entry carries the orphans"
-    },
-    {
-      "id": "restore-not-reconciled-by-the-text",
-      "suite": "unit",
-      "why": "without the prune after the restore, redo would leave the records behind as orphans -- the same asymmetry pointed the other way",
-      "file": "index.html",
-      "find": "      const orphaned = pruneArtifacts(node);",
-      "replace": "      const orphaned = null;",
-      "kills": "the undo entry carries the orphans"
-    },
+    {"id": "restore-not-reconciled-by-the-text", "suite": "unit", "why": "without the prune after the restore, redo would leave the records behind as orphans -- the same asymmetry pointed the other way", "file": "index.html", "find": "      restoreArtifacts(node, lastRecordsFor(node));\n      pruneArtifacts(node);", "replace": "      restoreArtifacts(node, lastRecordsFor(node));", "kills": "a removed pill is offered back"},
     {
       "id": "restore-clobbers-a-live-record",
       "suite": "unit",
@@ -1660,6 +1634,13 @@
       "replace": "  if (false) focusDocTab(tabFocusAfterClose(before, name));",
       "kills": "#1514 the document tab strip is one roving group"
     },
+    {"id": "undoing-a-split-loses-a-pill", "suite": "browser", "why": "undo after splitting a point left its first pill with no data, and it was saved so", "file": "index.html", "find": " removedPills.set(node.id + ' ' + r.key, { k, r });", "replace": ";", "kills": "undoing a split never loses a pill"},
+    {"id": "undo-gives-one-copy-the-others-pill", "suite": "browser", "why": "in an older document a copied point shares its pills' keys, so filing by key alone put the copy's pill in the original", "file": "index.html", "find": "removedPills.get(node.id + ' ' + key)", "replace": "[...removedPills].filter(([q]) => q.endsWith(' ' + key)).pop()?.[1]", "kills": "a copied pill is never taken for the original one, undone or joined"},
+    {"id": "removed-twins-keep-the-hidden-one", "suite": "unit", "why": "of two pills with one key, undo brought back the one that was not showing", "file": "index.html", "find": "of [...before[k]].reverse())", "replace": "of before[k])", "kills": "two pills with one key: the first is the one kept when both are removed"},
+    {"id": "copied-twins-show-the-hidden-one", "suite": "unit", "why": "copying a point that holds two pills with one key switched which one shows", "file": "index.html", "find": "const key = to.get(r.key) || uid();", "replace": "const key = uid();", "kills": "two pills with one key: a copy of the point still shows the first"},
+    {"id": "a-copied-pill-shares-its-key", "suite": "browser", "why": "a copy that shares its pills' keys can be taken for the original", "file": "index.html", "find": "  rekeyPills(clone);\n", "replace": "", "kills": "a copied pill is never taken for the original one, undone or joined"},
+    {"id": "a-joined-pill-takes-the-others-data", "suite": "browser", "why": "joining two points whose pills share a key showed one pill twice and lost the other", "file": "index.html", "find": "  rekeyPills(node);\n", "replace": "", "kills": "a copied pill is never taken for the original one, undone or joined"},
+    {"id": "undo-puts-an-old-pill-over-a-new-one", "suite": "browser", "why": "a step must not bring back its own older copy over a pill edited since", "file": "index.html", "find": "removedPills.set(node.id + ' ' + r.key, { k, r });", "replace": "{ const was = JSON.stringify(r), id = node.id + ' ' + r.key; if (!removedPills.has(id)) removedPills.set(id, { k, get r() { return JSON.parse(was); } }); }", "kills": "a pill edited since is never put back as it was"},
     {
       "id": "tab-close-pointer-steals-the-caret",
       "suite": "unit",
@@ -2952,15 +2933,6 @@
     {"id": "1796-undo-empty-silent", "suite": "unit", "why": "#1796: Ctrl+Z past the end of history did nothing and said nothing", "file": "index.html", "find": "  if (!undoStack.length) { flashHint('Nothing more to undo'); return; }", "replace": "  if (!undoStack.length) return;", "kills": "on an empty history say so"},
     {"id": "1796-redo-empty-silent", "suite": "unit", "why": "#1796: Ctrl+Shift+Z past the end of the redo branch did nothing and said nothing", "file": "index.html", "find": "  if (!redoStack.length) { flashHint('Nothing more to redo'); return; }", "replace": "  if (!redoStack.length) return;", "kills": "on an empty history say so"},
     {"id": "1796-snapshot-shares-nothing", "suite": "unit", "why": "#1796: each snapshot packed cold, so every entry cost the whole tree again", "file": "index.html", "find": "  const p = withFoldedActive(() => packTree(root, _undoPieces));", "replace": "  const p = withFoldedActive(() => packTree(root, null));", "kills": "ten structural steps at 50k points"},
-    {
-      "id": "undo-redo-orphans-clobber-the-edit",
-      "suite": "unit",
-      "why": "replacing rather than merging loses the records the ORIGINAL edit orphaned, which is a different set from the ones the undo orphans; a point can lose one pill to the edit and another to the undo",
-      "file": "index.html",
-      "find": "const merged = JSON.stringify(mergeDropped(carried, orphaned));",
-      "replace": "const merged = JSON.stringify(orphaned);",
-      "kills": "undo/redo keeps what ITS OWN prune orphaned"
-    },
     {
       "id": "contest-verdict-read-from-the-margin",
       "suite": "unit",
@@ -4592,7 +4564,7 @@
     {"id": "doc-swap-open-input-no-restore-point", "suite": "unit", "why": "the <input type=file> Open branch swapping through bare adoptDoc, which left a browser-only document unreachable", "file": "index.html", "find": "try { await adoptDocWithRestorePoint(fromOpml(await file.text()), { fileName: file.name }); }", "replace": "try { adoptDoc(fromOpml(await file.text()), { fileName: file.name }); }", "kills": "File > Open leaves the outgoing document a restore point on both branches"},
     {"id": "doc-swap-open-picker-no-restore-point", "suite": "unit", "why": "the File System Access Open branch swapping through bare adoptDoc", "file": "index.html", "find": "await adoptDocWithRestorePoint(fromOpml(text), { fileName: file.name, fileHandle: newHandle });", "replace": "adoptDoc(fromOpml(text), { fileName: file.name, fileHandle: newHandle });", "kills": "File > Open leaves the outgoing document a restore point on both branches"},
     {"id": "doc-swap-snapshot-captured-from-slot", "suite": "unit", "why": "a snapshot New/Open stashing AUTOSAVE_KEY, which holds the user's own document, in place of the snapshot", "file": "index.html", "find": "  if (loadedFromEmbed) outgoing = capturePayloadOf(root);\n  else { try { outgoing = localStorage.getItem(AUTOSAVE_KEY); } catch (_) {} }", "replace": "  try { outgoing = localStorage.getItem(AUTOSAVE_KEY); } catch (_) {}", "kills": "File \u2192 New leaves the outgoing document a restore point"},
-    {"id": "doc-swap-restore-keeps-undo", "suite": "unit", "why": "Restore earlier version leaving the replaced tree's undo history live", "file": "index.html", "find": "    undoStack.length = 0; redoStack.length = 0;\n    selectedIds.clear(); selAnchorId = null; selFocusId = null;\n    markDirty();", "replace": "    selectedIds.clear(); selAnchorId = null; selFocusId = null;\n    markDirty();", "kills": "Restore earlier version drops the history and selection of the replaced tree"},
+    {"id": "doc-swap-restore-keeps-undo", "suite": "unit", "why": "Restore earlier version leaving the replaced tree's undo history live", "file": "index.html", "find": "    undoStack.length = 0; redoStack.length = 0; removedPills.clear();\n    selectedIds.clear(); selAnchorId = null; selFocusId = null;\n    markDirty();", "replace": "    selectedIds.clear(); selAnchorId = null; selFocusId = null;\n    markDirty();", "kills": "Restore earlier version drops the history and selection of the replaced tree"},
     {"id": "doc-swap-snapshot-writes-slot", "suite": "unit", "why": "a shared snapshot writing AUTOSAVE_KEY and the OPFS copy that the user's own launch boots from", "file": "index.html", "find": "  if (!loadedFromEmbed) {\n    if (hasOPFS) writeOpfsAutosave(payload);", "replace": "  if (true) {\n    if (hasOPFS) writeOpfsAutosave(payload);", "kills": "a shared snapshot does not write the browser autosave slot"},
     {"id": "flush-markclean-across-edit", "suite": "unit", "why": "a folder write that resolves after a keystroke marked the doc clean, so the debounce skipped the file", "file": "index.html", "find": "    if (outcome === 'clean') markClean();", "replace": "    markClean();", "kills": "the serialize-await-markClean sites gate markClean on writeOutcome"},
     {"id": "markdirty-no-edit-gen", "suite": "unit", "why": "without the generation bump no write can tell an edit landed during its await", "file": "index.html", "find": "  dirty = true; _editGen++;", "replace": "  dirty = true;", "kills": "the serialize-await-markClean sites gate markClean on writeOutcome"},

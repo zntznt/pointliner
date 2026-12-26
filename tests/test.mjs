@@ -10228,9 +10228,8 @@ test('@-dialog insert keeps its sidecar record (regression: mid-insert prune dro
   // mode on click. The flush now suppresses pruning; the next real exit prunes normally.
   assert.ok(_src.includes('_suppressPruneOnFlush'), 'prune-suppression flag missing');
   assert.match(_src, /_suppressPruneOnFlush = true;\s*ed\.blur\(\);\s*_suppressPruneOnFlush = false;/, 'flush must wrap ed.blur() in the suppression flag');
-  // #1507 kept the flag and captured what the prune dropped, so the shape moved from a bare `if` to a
-  // ternary that yields the dropped records. Same claim: a mid-insert flush must not prune.
-  assert.match(_src, /_suppressPruneOnFlush \? null : pruneArtifacts\(node\)/, 'exitEdit prune must honor the flag');
+  // A mid-insert flush must not prune.
+  assert.match(_src, /if \(!_suppressPruneOnFlush\) pruneArtifacts\(node\);/, 'exitEdit prune must honor the flag');
   assert.match(fnBody(_src, 'pruneArtifacts'), /pruneGrammar\(node\)/, 'pruneArtifacts bundles the per-type prunes incl. pruneGrammar');
 });
 
@@ -41486,8 +41485,8 @@ test('#1369: undo takes back a property the text cannot carry', () => {
   // reconcile against. The token-keyed ones are OFFERED back and then reconciled BY the text.
   assert.ok(!/node\.(math|vars|est|dice|grammar|query) = JSON\.parse/.test(ap),
     'the token-keyed sidecars are never assigned wholesale; the text stays the authority on which survive');
-  assert.match(ap, /restoreArtifacts\(node, JSON\.parse\(entry\.dropped\)\)/,
-    'they are offered back from the entry');
+  assert.match(ap, /restoreArtifacts\(node, lastRecordsFor\(node\)\)/,
+    'they are offered back as they last were');
   const restoreAt = ap.indexOf('restoreArtifacts('), pruneAt = ap.indexOf('pruneArtifacts(node)');
   assert.ok(restoreAt > 0 && pruneAt > restoreAt,
     'and pruned straight after, so only the ones the restored text names survive');
@@ -41498,28 +41497,27 @@ test('#1369: undo takes back a property the text cannot carry', () => {
 // bringing the [[type:key]] token back -- with nothing behind it, leaving a "(missing data)" pill
 // that in-row editing could not repair and that survived save. Prune is the one place that knows
 // which records are about to stop existing, and it threw that away.
-test('#1507 pruneArtifacts reports what it dropped, and reports nothing when it drops nothing', () => {
-  const mk = (text, extra) => ({ text, ...extra });
+test('#1507 pruneArtifacts keeps what it removes, whole, and keeps nothing when it removes nothing', () => {
+  const kept = keys => c.lastRecordsFor({ id: 'p1507', text: keys.map(k => `[[x:${k}]]`).join(' ') });
+  const mk = (text, extra) => ({ id: 'p1507', text, ...extra });
   const n = mk('Quote [[math:k1]] and [[dice:d1]]', {
     math: [{ key: 'k1', expr: '2+2' }, { key: 'k2', expr: '9' }],
     dice: [{ key: 'd1' }],
     grammar: [{ key: 'g1' }],
   });
-  const dropped = c.pruneArtifacts(n);
+  c.pruneArtifacts(n); const dropped = kept(['k1', 'k2', 'd1', 'g1']);
   assert.deepEqual(host(n.math.map(r => r.key)), ['k1'], 'the record whose token is gone is still pruned');
   assert.deepEqual(host(n.dice.map(r => r.key)), ['d1'], 'and the one whose token remains is kept');
-  assert.deepEqual(host(dropped.math.map(r => r.key)), ['k2'], 'and the dropped one is REPORTED, not just deleted');
+  assert.deepEqual(host(dropped.math.map(r => r.key)), ['k2'], 'and the removed one is KEPT, not just deleted');
   assert.deepEqual(host(dropped.grammar.map(r => r.key)), ['g1'], 'across every sidecar it walks');
   assert.ok(!('dice' in dropped), 'a sidecar that lost nothing is not mentioned');
   assert.equal(dropped.math[0].expr, '9', 'the WHOLE record comes back, not just its key');
 
-  // the NEGATIVE, which is what keeps every caller that ignores the return value honest
-  assert.equal(c.pruneArtifacts(mk('Quote [[math:k1]]', { math: [{ key: 'k1' }] })), null,
-    'nothing dropped, nothing reported');
-  assert.equal(c.pruneArtifacts(mk('bare text', {})), null, 'a point with no sidecars at all');
+  c.pruneArtifacts(mk('Quote [[math:n1]]', { math: [{ key: 'n1' }] })); c.pruneArtifacts(mk('bare text', {}));
+  assert.deepEqual(host(kept(['n1'])), {}, 'nothing removed, nothing kept');
   // footnotes are a DOCUMENT store, so an orphan persists and is deleted only via the manager
   const fn = mk('bare', { footnotes: [{ key: 'f1' }] });
-  assert.equal(c.pruneArtifacts(fn), null, 'footnotes are never pruned, so never reported as dropped');
+  c.pruneArtifacts(fn); assert.deepEqual(host(kept(['f1'])), {}, 'footnotes are never pruned, so never kept here');
   assert.equal(fn.footnotes.length, 1, 'and never removed');
 });
 
@@ -41533,49 +41531,14 @@ test('#1507 restoreArtifacts puts records back without duplicating what is alrea
   assert.equal(n.math.length, 2, 'null is a no-op');
 });
 
-// #1571: #1507 taught the prune to REPORT what it destroys, and taught `exitEdit` to listen. The
-// OTHER caller that runs the same prune -- applyEntry, i.e. undo and redo themselves -- discarded
-// the report, so the very first Ctrl+Z threw away exactly what the very next Ctrl+Shift+Z needed.
-// Driven, all EIGHT prunable sidecars came back as a "(missing data)" pill, and that pill autosaved.
-// The sibling rule again: the capability existed, applied to one of the two callers of the same
-// function. mergeDropped is the piece that lets the second caller join rather than clobber.
-test('#1571 mergeDropped unions two prune reports by key, per sidecar kind', () => {
-  assert.deepEqual(host(c.mergeDropped({ dice: [{ key: 'a' }] }, { math: [{ key: 'b' }] })),
-    { dice: [{ key: 'a' }], math: [{ key: 'b' }] }, 'kinds only one side carries survive');
-  assert.deepEqual(host(c.mergeDropped({ dice: [{ key: 'a', v: 1 }] }, { dice: [{ key: 'a', v: 2 }, { key: 'c' }] })),
-    { dice: [{ key: 'a', v: 1 }, { key: 'c' }] },
-    'a key on both sides is kept once, and the LEFT (older, more complete) record wins');
-  // Null handling is the reason this is a function and not an inline spread: an edit that orphaned
-  // nothing carries no `dropped`, and the undo that follows it usually orphans everything.
-  assert.deepEqual(host(c.mergeDropped(null, { dice: [{ key: 'z' }] })), { dice: [{ key: 'z' }] }, 'null left');
-  assert.deepEqual(host(c.mergeDropped({ dice: [{ key: 'z' }] }, null)), { dice: [{ key: 'z' }] }, 'null right');
-  assert.equal(c.mergeDropped(null, null), null, 'nothing on either side stays nothing');
-  // It must not mutate either argument: `a` is the entry's own parsed payload, and the caller
-  // re-serializes the RESULT. Mutating `a` in place would work by accident until it did not.
-  const a = { dice: [{ key: 'a' }] }, b = { dice: [{ key: 'b' }] };
-  c.mergeDropped(a, b);
-  assert.deepEqual(host(a), { dice: [{ key: 'a' }] }, 'the left argument is untouched');
-  assert.deepEqual(host(b), { dice: [{ key: 'b' }] }, 'and so is the right');
-});
-
-test('#1571 undo/redo keeps what ITS OWN prune orphaned, on the entry', () => {
-  const ap = fnBody(_src, 'applyEntry');
-  const win = between(ap, 'entry.dropped', 'rederiveFromText');
-  // The capture. Reading the return value is the whole fix: the call was there and its answer
-  // thrown away, which is why every source pin on "applyEntry prunes" stayed green through the bug.
-  assert.match(win, /const orphaned = pruneArtifacts\(node\);/,
-    'applyEntry KEEPS what its prune dropped rather than discarding the return value');
-  assert.match(win, /entry\.dropped = merged;/,
-    'and writes it back onto the entry, which is the same object just pushed onto the opposite stack');
-  assert.match(win, /mergeDropped\(carried, orphaned\)/,
-    'joining what the original edit carried rather than clobbering it');
-  // Still ONE path for both directions (#1507's rule), now including the capture.
-  assert.doesNotMatch(win, /dir === /,
-    'the capture is direction-agnostic too: the token stays the authority on what belongs');
-  // The stack budget has to count the payload it now carries, or trimStack under-counts an entry
-  // that can grow by every record a point held.
-  assert.match(win, /entry\.size \+= merged\.length - \(entry\.dropped \? entry\.dropped\.length : 0\)/,
-    'and the entry size is adjusted, so trimStack still measures what it is holding');
+// #1571: undo and redo remove pills too, and the very next step the other way needs them. A step used to carry its own
+// copies, which went stale when a pill was edited; pruneArtifacts now keeps the latest for every caller.
+test('#1571 a removed pill has one keeper, and no undo step carries a copy that can go stale', () => {
+  assert.doesNotMatch(_src, /entry\.dropped|e\.dropped\b|mergeDropped/, 'no copies on the steps');
+  assert.equal(_src.split('removedPills.set(').length - 1, 1, 'one writer');
+  assert.match(fnBody(_src, 'pruneArtifacts'), /removedPills\.set\(/, 'and it is the prune, so undo, redo and an edit all go through it');
+  assert.equal(_src.split('undoStack.length = 0; redoStack.length = 0;').length, _src.split('undoStack.length = 0; redoStack.length = 0; removedPills.clear();').length, 'emptied wherever the history is');
+  assert.doesNotMatch(between(fnBody(_src, 'applyEntry'), 'restoreArtifacts(', 'rederiveFromText'), /dir === /, 'one path for undo and redo: the token is the authority');
 });
 
 // #1571: two contest defects that no #1243 test asserted, which is why both shipped.
@@ -41835,36 +41798,12 @@ test('#1571 a pasted point gets the same {…} promotion the other insert doors 
     'and so does the Patterns door');
 });
 
-test('#1507 the undo entry carries the orphans, and the text decides which come back', () => {
-  const rec = fnBody(_src, 'recordTextEdit');
-  assert.match(rec, /if \(dropped\) \{ e\.dropped = JSON\.stringify\(dropped\); e\.size \+= e\.dropped\.length; \}/,
-    'serialized like props, so nothing later can reach into the entry, and the stack budget counts it');
-
-  // ONE path for undo and redo. A `dir` branch would be two behaviours to keep in step, and the
-  // token is already the authority on which records belong.
-  const ap = fnBody(_src, 'applyEntry');
-  assert.doesNotMatch(between(ap, 'entry.dropped', 'rederiveFromText'), /dir === /,
-    'restore-then-prune is direction-agnostic: undoing brings the token back, redoing takes it away');
-  // and the PRUNE is what makes it direction-agnostic. Without it, redo would leave the restored
-  // records behind as orphans -- the same asymmetry this issue is about, pointed the other way.
-  assert.match(between(ap, 'entry.dropped', 'rederiveFromText'), /pruneArtifacts\(node\);/,
+test('#1507 a removed pill is offered back, and the text decides which come back', () => {
+  // The PRUNE after the restore is what makes undo and redo one path: without it redo would leave the restored
+  // records behind as orphans.
+  assert.match(between(fnBody(_src, 'applyEntry'), 'restoreArtifacts(node, lastRecordsFor(node));', 'rederiveFromText'), /pruneArtifacts\(node\);/,
     'the restored records are reconciled against the restored text, every time');
-
-  // #1133: the CALL SITE. exitEdit is the only place that both prunes and records, and the capture
-  // has to happen at the prune or the records are already gone.
-  const ee = fnBody(_src, 'exitEdit');
-  assert.match(ee, /const droppedHere = _suppressPruneOnFlush \? null : pruneArtifacts\(node\)/,
-    'exitEdit keeps what its prune dropped');
-  assert.match(ee, /recordTextEdit\(node\.id, prevText, node\.text, propsJsonBefore, JSON\.stringify\(node\.props \|\| \[\]\), droppedHere\)/,
-    'and hands it to the entry');
-  // Anchored on the SIX-argument call, not the first `recordTextEdit(node.id, prevText` in the body:
-  // exitEdit's `node.type === 'base'` branch has its own three-argument call and returns before the
-  // prune, so it orphans nothing and needs nothing carried. indexOf found that one and compared the
-  // wrong pair.
-  assert.ok(ee.indexOf('const droppedHere') < ee.indexOf(', droppedHere)'),
-    'the prune runs BEFORE the record, which is why the record could not see what was lost');
-  assert.doesNotMatch(between(ee, 'if (node.type === \'base\')', 'const droppedHere'), /pruneArtifacts\(/,
-    'and the base branch returns without pruning, so it has no orphans to carry');
+  assert.match(fnBody(_src, 'exitEdit'), /if \(!_suppressPruneOnFlush\) pruneArtifacts\(node\);/);
 
   // CENSUS RATCHET on the two hand-maintained lists of the same family. The prune list is the
   // carry list minus footnotes; a sidecar added to one and not the other is how `query` was left
@@ -44343,6 +44282,32 @@ test('#1639 indexTree rebuilds the index from scratch, dropping ids no longer in
   assert.deepEqual([...pmap.entries()], [['r1639', null], ['k1639', tree]]);
 });
 
+test('a removed pill is kept as it last was, and offered back only where its token is', () => {
+  const plain = x => JSON.parse(JSON.stringify(x));
+  const node = { id: 'r', text: 'Rope [[dice:aa1]]', dice: [{ key: 'aa1', total: 7 }, { key: 'zz9', total: 1 }] };
+  c.pruneArtifacts(node); assert.deepEqual(plain(node.dice), [{ key: 'aa1', total: 7 }]);
+  node.dice[0].total = 9; node.text = 'Rope'; c.pruneArtifacts(node);
+  assert.deepEqual(plain(c.lastRecordsFor({ id: 'r', text: 'Rope [[dice:aa1]] y' })), { dice: [{ key: 'aa1', total: 9 }] }, 'the newest, and by whole key');
+  assert.deepEqual(plain(c.lastRecordsFor({ id: 'r', text: 'Rope {2d6} [[dice:aa]] [[#aa1]]' })), {});
+  assert.deepEqual(plain(c.lastRecordsFor({ id: 'copy', text: 'Rope [[dice:aa1]]' })), {}, 'and never in a copy of the point, which shares the key');
+});
+test('a copied pill gets a key of its own, in the record and the text, and the source keeps its own', () => {
+  const src = { id: 'a', text: 'Hit [[dice:r1]] [^f1]', dice: [{ key: 'r1', total: 7 }], children: [] };
+  const copy = c.deepCloneNodeNewIds(src), key = copy.dice[0].key;
+  assert.notEqual(key, 'r1'); assert.equal(copy.dice[0].total, 7);
+  assert.equal(copy.text, `Hit [[dice:${key}]] [^f1]`, 'the token follows its record, and a footnote keeps its key');
+  assert.deepEqual([src.text, src.dice[0].key], ['Hit [[dice:r1]] [^f1]', 'r1']);
+});
+// Copies used to share a key, so a point joined to its copy in an older document has two records with one. The first is what shows.
+test('two pills with one key: the first is the one kept when both are removed', () => {
+  const node = { id: 'old1', text: '', dice: [{ key: 'k1', total: 7 }, { key: 'k1', total: 99 }] };
+  c.pruneArtifacts(node);
+  assert.deepEqual(host(c.lastRecordsFor({ id: 'old1', text: '[[dice:k1]]' })), { dice: [{ key: 'k1', total: 7 }] });
+});
+test('two pills with one key: a copy of the point still shows the first', () => {
+  const copy = c.deepCloneNodeNewIds({ id: 'old2', text: 'Hit [[dice:k1]]Hit [[dice:k1]]', dice: [{ key: 'k1', total: 7 }, { key: 'k1', total: 99 }], children: [] });
+  assert.deepEqual([...copy.text.matchAll(/dice:(\w+)/g)].map(m => copy.dice.find(d => d.key === m[1])?.total), [7, 7]);
+});
 test('undo lands on the point that changed, and on the remembered one only when it is part of the change', () => {
   const { packTree, undoLanding } = c;
   // 'A(B C) D' reads as A with children B and C, then D; 'A=x' gives A the text x.

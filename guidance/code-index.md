@@ -2128,9 +2128,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `rerollDice`
 - `editDice` — Open the editor for an existing dice token; on submit, replace its formula
 - `PRUNABLE_SIDECARS` — Drop every sidecar record whose inline token no longer appears in node.text — the
-- `pruneArtifacts` — Returns what it DROPPED, `{sidecar: [record,…]}` or null. This is the one place in the app that
+- `pruneArtifacts` — This is the one place that knows which pills are about to stop existing, and undo needs them, or it restores the
+- `removedPills` — Every pill removed since the undo history began, as it last was. A step names pills only by key, and not every change
+- `lastRecordsFor`
 - `restoreArtifacts` — Put records back, skipping any key the point already carries. The caller prunes straight after, so
-- `mergeDropped` — Union two `dropped` maps by record key, per sidecar kind (#1571). The prune that runs INSIDE
 - `pruneDice` — Drop dice records whose [[dice:KEY]] token no longer appears in the text.
 - `rerollMarkov` — Re-walk a markov chain in place (click handler), keeping its definition.
 - `editMarkov` — Open the editor for an existing chain; on submit, replace its def + re-walk.
@@ -2145,6 +2146,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `mergeBodyText` — The body a merge carries up (#818): the marker/keyword prefix
 - `ARTIFACT_SIDECARS` — Token-keyed sidecars (the 8 with prune functions). Cloned whole onto a split's new
 - `cloneArtifactSidecars`
+- `rekeyPills` — New keys for a point's pills, in its records and its text, so a copied or joined pill is never taken for another. Fresh
 - `mergeArtifactSidecars` — Merge counterpart (UXP-68): append a merged-away point's sidecar records onto the
 - `POINT_CONTENT_FIELDS` — Is this point a placeholder, or did a reader put something in it? ONE answer (#1580), shared by
 - `pointHasOwnContent` — A field holds something when toOpml would write it: non-blank text, an array with a non-null entry
