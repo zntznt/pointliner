@@ -8552,20 +8552,20 @@ test('a right-click opens the point menu at once, so no shortcut can beat it, an
 });
 test('a menu opened on a pill or a point stays when the mouse crosses a bullet, and one a hover opened still goes', { skip: skip() }, async () => {
   const pg = await fresh();
-  const start = async () => { await pg.mouse.move(2, 2); await pg.evaluate(() => { hideBpop(); document.activeElement?.blur(); root.children = ['Trip', 'A line long enough that its pill is well to the right of the menu, which opens beside the bullet {2d6}', 'Umbrella', 'Good shoes', 'Last'].map(t => mkNode(t)); promoteInlineShorthand(root.children[1]); buildIndex(root, null); markDirty(); render(); }); await settle(pg); };
+  const start = async () => { await pg.mouse.move(2, 2); await pg.evaluate(() => { hideBpop(); document.activeElement?.blur(); root.children = ['Trip', 'Food {2d6}', 'Umbrella', 'Good shoes', 'Last'].map(t => mkNode(t)); promoteInlineShorthand(root.children[1]); buildIndex(root, null); markDirty(); render(); }); await settle(pg); };
   const menu = () => pg.evaluate(() => [bpop.classList.contains('on'), root.children.findIndex(n => n.id === bpop.dataset.id), bpop.dataset.pill]);
   const cross = async n => {
     const b = await pg.locator('.bullet').nth(n).boundingBox(), [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
     assert.ok(await pg.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.bullet'), [x, y]), 'precondition: the menu does not cover that bullet');
     await pg.mouse.move(x, y); await pg.mouse.move(2, 2); await pg.evaluate(() => new Promise(f => setTimeout(f, 450)));   // longer than the 300ms the menu waits
   };
+  // Asked for with the mouse parked away from it: a menu that opens under the mouse closes when the mouse leaves it.
+  const ask = (sel, n) => pg.evaluate(([sel, n]) => { document.querySelectorAll(sel)[n].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })); }, [sel, n]).then(() => waitFn(pg, () => bpop.classList.contains('on')));
   for (const n of [1, 3]) {   // the pill's own point, and another
-    await start(); await pg.locator('.dice-roll').first().click({ button: 'right' }); await waitFn(pg, () => bpop.classList.contains('on'));
-    assert.equal(await pg.evaluate(() => { const r = document.querySelector('.dice-roll').getBoundingClientRect(); return !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('#bpop'); }), false, 'precondition: the mouse is not in the menu, which closes when you leave it');
+    await start(); await ask('.dice-roll', 0);
     await cross(n); assert.deepEqual(await menu(), [true, 1, '1'], `the pill's menu stays when the mouse crosses bullet ${n}`);
   }
-  // Asked for on a point, with the mouse not on that bullet: another bullet does not close it.
-  await start(); await pg.evaluate(() => { const b = document.querySelectorAll('.bullet')[1]; b.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })); }); await waitFn(pg, () => bpop.classList.contains('on'));
+  await start(); await ask('.bullet', 1);
   await cross(3); assert.deepEqual(await menu(), [true, 1, ''], "nor does another bullet close a point's menu");
   await start(); await pg.locator('.bullet').nth(1).hover(); await waitFn(pg, () => bpop.classList.contains('on'));
   await pg.mouse.move(2, 2); await waitFn(pg, () => !bpop.classList.contains('on'));
