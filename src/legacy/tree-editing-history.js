@@ -1016,7 +1016,7 @@ function attachBulletMenuGestures(bullet, node) {
       if (!dragId && bullet.isConnected && editingEl?.dataset.id !== node.id) showBulletPopup(node.id, bullet);
     }, 200);
   });
-  bullet.addEventListener('mouseleave', () => { bpopDue = 0; clearTimeout(bpopShowTimer); scheduleBpopHide(); });
+  bullet.addEventListener('mouseleave', () => { bpopDue = 0; clearTimeout(bpopShowTimer); if (bpop.dataset.id === node.id && !bpop.dataset.pill) scheduleBpopHide(); });   // its own menu only, not a pill's or another point's
   // Not left to the dwell: a shortcut pressed first went to another point.
   bullet.addEventListener('contextmenu', e => { e.preventDefault(); showBulletPopup(node.id, bullet); bpop.dataset.asked = node.id; });
   bullet.addEventListener('keydown', e => {   // the menu key sends a contextmenu too, but wants focus in the menu
