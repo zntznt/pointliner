@@ -43534,7 +43534,7 @@ test('#1822 #1823 #1824 wiring: the tree names rows, pills and editors have role
   // Every gate that meant "the row-cursor state" accepts the tree too, or parking focus there would
   // strand Enter, the zoomed Escape and the selection bar's focus claim.
   const gates = _src.split('isRowCursorHome(document.activeElement, document.body)').length - 1;
-  assert.equal(gates, 6, 'moveRowCursor, the selection bar (twice), the zoomed Escape, the Enter way back in, where undo lands');
+  assert.equal(gates, 7, 'moveRowCursor, the selection bar (twice), the zoomed Escape, the Enter way back in, where undo lands (twice)');
 });
 
 // ── #1244: an imported bibliography you can actually CITE ────────────────────
@@ -44375,6 +44375,27 @@ test('#1796 an unchanged point reuses the previous snapshot\'s piece and is not 
   assert.equal(second.pieces[1], first.pieces[1], 'the untouched point is the same piece');
   assert.equal(second.pieces[0], first.pieces[0], 'and so is its parent, whose child count held');
   assert.equal(second.size, second.pieces[2].length + 3 * 8, 'only the changed point costs bytes, plus a pointer per point');
+});
+
+test('undoing a table edit puts the row cursor on the table, unless something else holds your place', () => {
+  // applyEntry itself, with everything around it stubbed: which of the two landings does a text step take?
+  const land = ({ type = 'base', shown = true, picked = [], cells = null, focus = null } = {}) => {
+    const calls = [], none = () => {}, body = {}, node = { id: 't', type, text: 'after' };
+    const env = { hideInlineMenus: none, abandonActiveEdit: none, restoreArtifacts: none, lastRecordsFor: none, pruneArtifacts: none, rederiveFromText: none, markDirty: none, render: none, ensureRowVisible: none, trimStack: none,
+      nodeById: () => node, focusNode: () => { if (node.type !== 'base') calls.push('text'); }, moveRowCursor: id => calls.push('row ' + id),
+      flatIndex: new Map(shown ? [['t', 0]] : []), selectedIds: new Set(picked), mtSel: cells, isRowCursorHome: c.isRowCursorHome, document: { activeElement: focus ?? body, body } };
+    new Function(...Object.keys(env), 'entry', 'intoStack', 'dir', fnBody(_src, 'applyEntry'))(...Object.values(env), { kind: 'text', nodeId: 't', prev: 'before', next: 'after' }, [], 'prev');
+    assert.equal(node.text, 'before', 'the text comes back whatever holds the focus');
+    return calls;
+  };
+  assert.deepEqual(land(), ['row t'], 'a table: its row');
+  assert.deepEqual(land({ type: 'ul' }), ['text'], 'any other point still opens');
+  assert.deepEqual(land({ shown: false }), [], 'a table folded away: no cursor on a row you cannot see');
+  assert.deepEqual(land({ picked: ['a'] }), [], 'selected points stay selected');
+  assert.deepEqual(land({ cells: { nodeId: 't' } }), [], 'so do selected cells');
+  assert.deepEqual(land({ focus: { id: 'cap-input' } }), [], 'and a field keeps the keyboard');
+  // The stub above says focusNode opens no table. The real one must agree, or a table would open as raw text.
+  assert.match(fnBody(_src, '_focusNodeGo'), /if \(node\?\.type === 'base'\) return;/);
 });
 
 test('#1796 ten structural steps at 50k points all stay undoable', () => {
