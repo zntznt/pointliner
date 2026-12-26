@@ -5676,6 +5676,7 @@ test('#1343 corkboard cards get the usual bullet gestures (click zooms, hover op
   assert.ok(g.includes('hideBpop(); zoomInto(node.id)'), 'a bullet click zooms into the point');
   assert.ok(g.includes("addEventListener('mousemove'") && g.includes('showBulletPopup(node.id, bullet)'), 'a 200ms hover dwell opens the menu');
   assert.ok(g.includes('editingEl?.dataset.id !== node.id'), 'the hover is blocked only while THIS point is being edited (#455)');
+  assert.ok(g.includes('if (bpop.dataset.id === node.id && !bpop.dataset.pill) scheduleBpopHide();'), "leaving a bullet closes its own menu, not a pill's or another point's");
   // #1873: a click inside the dwell zooms, re-renders the row away, and the timer then opened the menu
   // against the detached bullet at 0,0. The click cancels the dwell; the dwell refuses a detached anchor.
   assert.match(g, /addEventListener\('click', \(\) => \{\s*clearTimeout\(bpopShowTimer\);/, '#1873: the click cancels the pending hover-show first');
