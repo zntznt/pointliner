@@ -23603,7 +23603,7 @@ function _cloneNodeNewIds(node, idMap) {
   // dropProvisionalChild remove it with no undo step. A copy is a point the reader made, so it
   // never inherits the mark.
   const { _provisional, ...own } = node;
-  return {
+  const clone = {
     ...own,
     id: newId,
     // deep-copy per-node data so the clone doesn't share mutable arrays. Footnotes are doc-level,
@@ -23640,6 +23640,8 @@ function _cloneNodeNewIds(node, idMap) {
     ...(node.qbase   ? { qbase:   { ...node.qbase, ...(node.qbase.cols ? { cols: node.qbase.cols.map(c => ({ ...c })) } : {}) } } : {}),
     children: (node.children   || []).map(c => _cloneNodeNewIds(c, idMap)),
   };
+  rekeyPills(clone);
+  return clone;
 }
 
 // Plain-text clipboard form: preserve editable source where a pill can round-trip, but never leak an
@@ -36364,14 +36366,14 @@ function pruneArtifacts(node) {
   pruneDice(node); pruneMarkov(node); pruneMath(node); pruneEst(node);
   pruneVars(node); pruneGrammar(node); pruneSeqs(node); pruneQueries(node);   // Phase A: footnotes are NOT pruned (doc store; orphans persist, deleted only via the manager)
   for (const k of Object.keys(before)) {
-    // each prune* rebuilds its array with filter(), so `before[k]` still holds the originals
+    // each prune* rebuilds its array with filter(), so `before[k]` still holds the originals. Reversed: of two with one key, the first shows
     const kept = new Set((node[k] || []).map(r => r.key));
-    for (const r of before[k]) if (!kept.has(r.key)) removedPills.set(node.id + ' ' + r.key, { k, r });
+    for (const r of [...before[k]].reverse()) if (!kept.has(r.key)) removedPills.set(node.id + ' ' + r.key, { k, r });
   }
 }
 // Every pill removed since the undo history began, as it last was. A step names pills only by key, and not every change
-// to one is a step (a pencil edit, say), so its own copy can be missing or old. Kept by point too: a copied point keeps its
-// pills' keys.
+// to one is a step (a pencil edit, say), so its own copy can be missing or old. Kept by point too: in older documents a
+// copied point shares its pills' keys.
 const removedPills = new Map();
 function lastRecordsFor(node) {
   const out = {};
@@ -36527,6 +36529,13 @@ function cloneArtifactSidecars(srcNode, dst) {
   }
 }
 
+// New keys for a point's pills, in its records and its text, so a copied or joined pill is never taken for another. Fresh
+// records: removedPills may hold the old ones. Footnote keys name the document's store and stay.
+function rekeyPills(node) {
+  const to = new Map();
+  for (const k of PRUNABLE_SIDECARS) if (node[k]?.length) node[k] = node[k].map(r => { const key = to.get(r.key) || uid(); to.set(r.key, key); return { ...r, key }; });
+  if (to.size) node.text = node.text.replace(/\[\[([a-z]+):([a-z0-9]+)\]\]/gi, (m, type, key) => to.has(key) ? `[[${type}:${to.get(key)}]]` : m);
+}
 // Merge counterpart (UXP-68): append a merged-away point's sidecar records onto the
 // surviving point; pruneArtifacts then drops any whose token didn't come along.
 // Concatenates (cloneArtifactSidecars *replaces* — a merge keeps both sides' records).
@@ -36696,6 +36705,7 @@ function mergeUpInto(id) {
   const ed = document.querySelector(`.node-content[data-id="${id}"][data-editing]`);
   if (ed) ed.blur();                              // commit the active edit → node.text final + folded
 
+  rekeyPills(node);
   const oldPrevText = target.text;
   const body = mergeBodyText(node);               // marker stripped, boundary whitespace PRESERVED (#818); folded tokens intact
   const { text: merged, offset: joinFolded } = mergeUpText(oldPrevText, body);

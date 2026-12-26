@@ -2146,6 +2146,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `mergeBodyText` — The body a merge carries up (#818): the marker/keyword prefix
 - `ARTIFACT_SIDECARS` — Token-keyed sidecars (the 8 with prune functions). Cloned whole onto a split's new
 - `cloneArtifactSidecars`
+- `rekeyPills` — New keys for a point's pills, in its records and its text, so a copied or joined pill is never taken for another. Fresh
 - `mergeArtifactSidecars` — Merge counterpart (UXP-68): append a merged-away point's sidecar records onto the
 - `POINT_CONTENT_FIELDS` — Is this point a placeholder, or did a reader put something in it? ONE answer (#1580), shared by
 - `pointHasOwnContent` — A field holds something when toOpml would write it: non-blank text, an array with a non-null entry

@@ -44291,6 +44291,23 @@ test('a removed pill is kept as it last was, and offered back only where its tok
   assert.deepEqual(plain(c.lastRecordsFor({ id: 'r', text: 'Rope {2d6} [[dice:aa]] [[#aa1]]' })), {});
   assert.deepEqual(plain(c.lastRecordsFor({ id: 'copy', text: 'Rope [[dice:aa1]]' })), {}, 'and never in a copy of the point, which shares the key');
 });
+test('a copied pill gets a key of its own, in the record and the text, and the source keeps its own', () => {
+  const src = { id: 'a', text: 'Hit [[dice:r1]] [^f1]', dice: [{ key: 'r1', total: 7 }], children: [] };
+  const copy = c.deepCloneNodeNewIds(src), key = copy.dice[0].key;
+  assert.notEqual(key, 'r1'); assert.equal(copy.dice[0].total, 7);
+  assert.equal(copy.text, `Hit [[dice:${key}]] [^f1]`, 'the token follows its record, and a footnote keeps its key');
+  assert.deepEqual([src.text, src.dice[0].key], ['Hit [[dice:r1]] [^f1]', 'r1']);
+});
+// Copies used to share a key, so a point joined to its copy in an older document has two records with one. The first is what shows.
+test('two pills with one key: the first is the one kept when both are removed', () => {
+  const node = { id: 'old1', text: '', dice: [{ key: 'k1', total: 7 }, { key: 'k1', total: 99 }] };
+  c.pruneArtifacts(node);
+  assert.deepEqual(host(c.lastRecordsFor({ id: 'old1', text: '[[dice:k1]]' })), { dice: [{ key: 'k1', total: 7 }] });
+});
+test('two pills with one key: a copy of the point still shows the first', () => {
+  const copy = c.deepCloneNodeNewIds({ id: 'old2', text: 'Hit [[dice:k1]]Hit [[dice:k1]]', dice: [{ key: 'k1', total: 7 }, { key: 'k1', total: 99 }], children: [] });
+  assert.deepEqual([...copy.text.matchAll(/dice:(\w+)/g)].map(m => copy.dice.find(d => d.key === m[1])?.total), [7, 7]);
+});
 test('undo lands on the point that changed, and on the remembered one only when it is part of the change', () => {
   const { packTree, undoLanding } = c;
   // 'A(B C) D' reads as A with children B and C, then D; 'A=x' gives A the text x.
