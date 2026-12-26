@@ -6,6 +6,8 @@ click it, it answers again) is the whole idea.
 
 **[→ Try it now](https://zntznt.com/pointliner/)** · no account, no install, runs in your browser.
 
+[Watch the 8 second promo](assets/promo.mp4)
+
 ![Pointliner at rest, showing the toolbar and outline with live pills](guide/img/outline.png)
 
 ---
