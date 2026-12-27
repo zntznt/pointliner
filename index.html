@@ -3459,6 +3459,13 @@ function makeDocCache(name, compute) {
 
 let root      = mkRoot();
 let focusedId = null;
+// The one owner of the zoom: the point the page is opened on, null at home. Not DOM focus, not the row cursor.
+// shortcut: readers still use the variable above; the owner keeps no copy of it.
+const zoomRoot = {
+  to(id) { focusedId = id; },   // as given: undo sets it before the index is rebuilt, and render() goes home if the point is gone
+  home() { focusedId = null; },
+  restore(id) { focusedId = id && nodeById(id) ? id : null; },   // a remembered place, if the point is still there
+};
 let showDone  = true;   // #827 owner decision: completed points stay visible (struck through) by default; a persisted preference in the autosave payload still wins on restore
 let showNotes = true;   // global notes visibility (the header toggle); hidden notes leave a .note-ind mark
 // The verbosity dial — a 3-POSITION control (guided → standard → lean), cycled by ⌘⇧. or set
@@ -3509,9 +3516,32 @@ let undoStack = [];
 let redoStack = [];
 const nodeMap   = new Map(); // id → node
 const parentMap = new Map(); // id → parent node (null for root)
-let selectedIds  = new Set();
-let selAnchorId  = null;
-let selFocusId   = null;  // keyboard cursor (moveable selection end), UXP-57
+// The one owner of the picked points, their anchor and the row cursor. State only: drawing, speech and focus
+// stay with its callers. Not the zoom, DOM focus or the text caret.
+const pointSelection = (() => {
+  const picked = new Set();   // in the order they were picked; it never leaves, ids() hands out a copy
+  let anchor = null, cursor = null;
+  return {
+    get size() { return picked.size; },
+    has: id => picked.has(id),   // asked for every row drawn
+    ids: () => [...picked],
+    get anchor() { return anchor; },
+    get cursor() { return cursor; },
+    clear() { picked.clear(); anchor = cursor = null; },
+    cursorTo(id) { picked.clear(); anchor = cursor = id; },
+    toggle(id) {   // the anchor taken out hands over to the last point picked
+      if (!picked.delete(id)) { picked.add(id); anchor = id; }
+      else if (anchor === id) anchor = [...picked].at(-1) ?? null;
+    },
+    rangeTo(id, rows, index) {   // the cursor stays; with no anchor on screen, `id` joins and becomes it
+      const a = anchor ? index.get(anchor) : null, b = index.get(id);
+      if (a == null || b == null) { picked.add(id); anchor = id; return; }
+      picked.clear();
+      for (let i = Math.min(a, b); i <= Math.max(a, b); i++) picked.add(rows[i].node.id);
+    },
+    extendTo(id, from) { anchor ||= from; cursor = id; },   // Shift+Arrow, before rangeTo
+  };
+})();
 let nodeClipboard = null;
 
 function mkRoot() {
@@ -11232,7 +11262,7 @@ function glideTitle(from) {
 }
 function zoomInto(id, toWrite = false) {   // toWrite: a journal day, opened to add to it
   const from = firstCharRect(document.querySelector(`#outline .node-content[data-id="${CSS.escape(id)}"]`));
-  focusedId = id; render();   // render() commits any active edit
+  zoomRoot.to(id); render();   // render() commits any active edit
   // Land focus IN the zoomed view (#816, UXP-210): the first child is where a keyboard user zooms to work.
   // Not by tap: that raises the keyboard over a page opened to be read. Esc works anyway.
   const vp = nodeById(id);
@@ -11243,7 +11273,7 @@ function zoomInto(id, toWrite = false) {   // toWrite: a journal day, opened to 
   hideBlPanel();
   glideTitle(from);
 }
-function zoomTo(id)   { focusedId = id; render(); }
+function zoomTo(id)   { zoomRoot.to(id); render(); }
 
 // Fit the zoomed point's title inside its max height (--zoom-title-max). Shrink the font
 // from the CSS start size (--zoom-title-size, 30px desktop / 22px mobile) down to the
@@ -11541,7 +11571,7 @@ function clipboardFailMessage(door, n, mod) {
 function zoomOut() {
   if (!focusedId) return;
   const path = pathTo(focusedId);
-  focusedId = (!path || path.length <= 2) ? null : (path[path.length-2].id === root.id ? null : path[path.length-2].id);
+  zoomRoot.to((!path || path.length <= 2) ? null : (path[path.length-2].id === root.id ? null : path[path.length-2].id));
   render();
 }
 
@@ -11623,8 +11653,8 @@ function mkSep() { const s=document.createElement('span'); s.className='crumb-se
 // ══════════════════════════ DOMAIN: Render & bases ══════════════════════════
 // ─── render ──────────────────────────────────────────────────────────────────
 
-// The viewport render() last drew. Ten places assign `focusedId`, and render() is the one door
-// they all pass through, so the minted-point cleanup lives there (#1573).
+// The viewport render() last drew. render() is the one door every zoom
+// passes through, so the minted-point cleanup lives there (#1573).
 let _lastViewport = null;
 function render() {
   // #1573: the viewport changed since the last draw, so the point render() minted for the OLD one
@@ -11652,7 +11682,7 @@ function render() {
   const container = document.getElementById('outline');
   container.innerHTML = '';
   const vp = focusedId ? nodeById(focusedId) : root;
-  if (!vp) { focusedId = null; render(); return; }
+  if (!vp) { zoomRoot.home(); render(); return; }
 
   // zoomed INTO a base → the base is the whole view and renders full-width (see CSS)
   document.body.classList.toggle('base-zoom', !!(focusedId && vp.type === 'base'));
@@ -11885,7 +11915,7 @@ function render() {
       + (seDoc === 1 ? '' : 's') + ' in this document');
     // mousedown + keydown, never click: the caret invariant (P3-3), and the pair this file uses
     // everywhere else. One closure, so the two gestures cannot drift into doing different things.
-    const act = () => { focusedId = null; render(); announce('Zoomed out. ' + searchScopeSay(seDoc, seDoc, false)); };
+    const act = () => { zoomRoot.home(); render(); announce('Zoomed out. ' + searchScopeSay(seDoc, seDoc, false)); };
     out.addEventListener('mousedown', e => { e.preventDefault(); act(); });
     out.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } });
     seEl.appendChild(document.createElement('br'));
@@ -15672,7 +15702,7 @@ function renderRow(r) {
     node.noexport   ? 'nt-noexport' : '',                  // #954: a faint cue that this point is left out of prose export
     node.checked    ? 'checked' : '',
     opts.searchCtx  ? 'search-ctx' : '',
-    selectedIds.has(node.id) ? 'node-selected' : '',
+    pointSelection.has(node.id) ? 'node-selected' : '',
   ].filter(Boolean).join(' ');
   div.dataset.id = node.id;
   // UXP-19: flat-tree treeitem semantics. Level/position attributes carry the
@@ -15690,7 +15720,7 @@ function renderRow(r) {
     div.setAttribute('aria-setsize', String(r.size));
   }
   if (visKids.length) div.setAttribute('aria-expanded', String(!node.collapsed));
-  div.setAttribute('aria-selected', selectedIds.has(node.id) ? 'true' : 'false');
+  div.setAttribute('aria-selected', pointSelection.has(node.id) ? 'true' : 'false');
 
   const row = document.createElement('div');
   row.className = 'node-row';
@@ -18421,7 +18451,7 @@ function buildTreePicker(opts) {
 // so a bulk move relocates each subtree once (an ancestor already carries its selected descendants).
 // refileNodeTo's isDescOf guard covers filing-into-a-member but NOT overlapping roots, so this is
 // required, not cosmetic. Walks parentMap up from each selected id.
-function selectionRoots(ids = selectedIds, pmap = parentMap) {
+function selectionRoots(ids = pointSelection.ids(), pmap = parentMap) {
   const set = ids instanceof Set ? ids : new Set(ids);
   const roots = [];
   for (const id of set) {
@@ -18700,7 +18730,7 @@ function stripExitPlan(restored, returnId, firstRowId) {
 }
 function stripReturnFocus(returnId, btnId) {
   // Only offer a point that is actually ON SCREEN: the remembered point can be stale (the row cursor still names a node a later render dropped), and
-  // moveRowCursor would then set selFocusId to it, paint nothing, and announce a positionless
+  // moveRowCursor would then set the cursor to it, paint nothing, and announce a positionless
   // "(empty point)" -- a row cursor that does not exist, which is worse than the first row.
   const live = returnId != null && typeof flatIndex !== 'undefined' && flatIndex.get(returnId) != null ? returnId : null;
   const plan = stripExitPlan(restoreChromeReturn(), live, flatRows.find(r => !r.searchCtx)?.node.id ?? null);
@@ -18744,7 +18774,7 @@ function normalizeCaptureSlot(slot) {
 // The point a slot-shortcut adopts when its slot is empty: the point being edited, else the
 // row cursor. Null when neither (e.g. nothing focused) → the dialog just shows "choose".
 function captureCurrentPointId() {
-  const id = (typeof activeContentId !== 'undefined' && activeContentId) || selFocusId || selAnchorId || null;
+  const id = (typeof activeContentId !== 'undefined' && activeContentId) || pointSelection.cursor || pointSelection.anchor || null;
   return id && nodeById(id) ? id : null;
 }
 // While the dialog is open, a slot shortcut MOVES the selector (no reopen): retarget the
@@ -20911,7 +20941,7 @@ function attachContentEvents(content, node) {
       // snapshot lives inside toggleTaskInNode (every tick is undoable, not just a bulk
       // one); it is taken before the toggle and so still precedes the propagation below,
       // keeping the whole bulk change one undo unit.
-      const bulk = +e.target.dataset.task === 0 && selectedIds.size >= 2 && selectedIds.has(node.id) && isTaskFirst(node.text);
+      const bulk = +e.target.dataset.task === 0 && pointSelection.size >= 2 && pointSelection.has(node.id) && isTaskFirst(node.text);
       toggleTaskInNode(node, +e.target.dataset.task);
       if (bulk && propagateCheckboxToSelection(node.id)) { markDirty(); render(); }
       return;
@@ -21065,7 +21095,7 @@ function attachContentEvents(content, node) {
       toggleSelect(node.id);
       return;
     }
-    if (e.shiftKey && selAnchorId && !content.dataset.editing) {
+    if (e.shiftKey && pointSelection.anchor && !content.dataset.editing) {
       e.preventDefault();
       e.stopPropagation(); // prevent doc mousedown from immediately clearing the selection
       if (activeContentId) {
@@ -22465,8 +22495,8 @@ function enterEdit(content, node) {
   chromeReturn = null; // editing a point supersedes any pending chrome-Escape return
   if (node.type === 'base') {
     if (content.dataset.editing) return;
-    if (selectedIds.size > 0) dropSelection();
-    selAnchorId = node.id;
+    if (pointSelection.size > 0) dropSelection();
+    pointSelection.cursorTo(node.id);
     content.dataset.editing = '1';
     content.dataset.prevText = node.text;
     // Hide the interactive widget; show raw markdown text so the user can edit it.
@@ -22475,13 +22505,11 @@ function enterEdit(content, node) {
     content.contentEditable = 'true';
     content.textContent = node.text;
     activeContentId = node.id;
-    selFocusId = node.id;
     scheduleReconcile();
     return;
   }
-  if (selectedIds.size > 0) dropSelection();
-  selAnchorId = node.id;
-  selFocusId = node.id;
+  if (pointSelection.size > 0) dropSelection();
+  pointSelection.cursorTo(node.id);
   content.dataset.editing = '1';
   content.dataset.prevText = node.text; // baseline for a lightweight text-undo entry
   if (node.type === 'code') content.dataset.fences = codeFenceLines(node); else delete content.dataset.fences;
@@ -23345,9 +23373,9 @@ function onKeyDown(e, id, content) {
       content.blur();
       // #1490: blur is the rung, but alone it leaves nothing behind (no painted cursor, nothing
       // announced), so the state reads as "focus fell off the document" to sighted and AT users
-      // alike. The model never lost the point (selFocusId is still this one); this makes that
+      // alike. The model never lost the point (the cursor is still this one); this makes that
       // visible and audible. After the frame, because the blur handler's exitEdit re-renders.
-      requestAnimationFrame(() => { if (activeContentId == null && selectedIds.size === 0) moveRowCursor(id); });
+      requestAnimationFrame(() => { if (activeContentId == null && pointSelection.size === 0) moveRowCursor(id); });
     }
   }
 }
@@ -23358,15 +23386,13 @@ function clearSelection() {
   // #1465: focus in the bar we are about to hide goes back to the outline, or Escape strands it on <body>.
   const bar = document.getElementById('node-sel-bar');
   const wasInBar = bar && bar.contains(document.activeElement);
-  const back = selFocusId || selAnchorId || activeContentId;
+  const back = pointSelection.cursor || pointSelection.anchor || activeContentId;
   dropSelection();
   if (wasInBar && back && nodeById(back)) focusNode(back);
 }
 // For a press in the outline: the hand-back redraws the rows and drops it.
 function dropSelection(at = null) {   // at: the row the cursor stays on, when nothing is being opened
-  selectedIds.clear();
-  selAnchorId = at;
-  selFocusId  = at;
+  pointSelection.cursorTo(at);
   updateSelVisuals();
   updateNodeSelBar();
 }
@@ -23427,9 +23453,7 @@ function pillWithRole(html) {
 // later caller cannot drift on what the cursor does or how it reads.
 function moveRowCursor(id, opts) {
   if (id == null) return false;
-  selectedIds.clear();
-  selAnchorId = id;
-  selFocusId  = id;
+  pointSelection.cursorTo(id);
   ensureRowVisible(id);
   updateSelVisuals();
   updateNodeSelBar();
@@ -23445,13 +23469,13 @@ document.addEventListener('pointerdown', () => document.body.classList.add('poin
 document.addEventListener('keydown', () => document.body.classList.remove('pointer-nav'), true);
 function updateSelVisuals() {
   if (!vlist) return;
-  const showCursor = selectedIds.size === 0 && activeContentId == null;
+  const showCursor = pointSelection.size === 0 && activeContentId == null;
   let active = null;
   vlist.querySelectorAll('.node[data-id]').forEach(el => {
-    const sel = selectedIds.has(el.dataset.id);
+    const sel = pointSelection.has(el.dataset.id);
     el.classList.toggle('node-selected', sel);
     el.setAttribute('aria-selected', sel ? 'true' : 'false'); // treeitem state (UXP-19)
-    const cur = showCursor && el.dataset.id === selFocusId;
+    const cur = showCursor && el.dataset.id === pointSelection.cursor;
     el.classList.toggle('node-cursor', cur);
     if (cur) active = el.id;
   });
@@ -23462,15 +23486,15 @@ function updateSelVisuals() {
 let _nsbSaid = 0;   // #1465: last announced selection size, so re-renders do not re-announce
 function updateNodeSelBar() {
   const bar = document.getElementById('node-sel-bar');
-  if (selectedIds.size === 0) { bar.classList.remove('on'); _nsbSaid = 0; return; }
+  if (pointSelection.size === 0) { bar.classList.remove('on'); _nsbSaid = 0; return; }
   const wasOff = !bar.classList.contains('on');
   bar.classList.add('on');
-  document.getElementById('nsb-count').textContent = `${selectedIds.size} selected`;
+  document.getElementById('nsb-count').textContent = `${pointSelection.size} selected`;
   // #1465: say the selection out loud, or a screen-reader user gets a toolbar and no word it exists.
   // Announce the count, and only when it CHANGES: updateNodeSelBar also runs on plain re-renders.
-  if (selectedIds.size !== _nsbSaid) {
-    _nsbSaid = selectedIds.size;
-    announce(`${selectedIds.size} points selected`);
+  if (pointSelection.size !== _nsbSaid) {
+    _nsbSaid = pointSelection.size;
+    announce(`${pointSelection.size} points selected`);
   }
   // #1465: the bar's keyboard door. Tab cannot be it -- Tab is depth in this
   // app's grammar ("plain = text, Tab = depth"), and it correctly indents the selection instead. The
@@ -23505,37 +23529,22 @@ document.getElementById('node-sel-bar').addEventListener('keydown', e => {
   btns[to].focus();
 });
 
-// Cmd/Ctrl-click: add or remove ONE point, the file-manager toggle. Sets the new anchor, so a
-// following Shift-click ranges from here. Removing the last point clears the selection.
+// Cmd/Ctrl-click: add or remove ONE point, the file-manager toggle.
 function toggleSelect(id) {
-  if (selectedIds.has(id)) {
-    selectedIds.delete(id);
-    if (selAnchorId === id) selAnchorId = selectedIds.size ? [...selectedIds][selectedIds.size - 1] : null;
-    if (selectedIds.size === 0) { clearSelection(); return; }
-  } else {
-    selectedIds.add(id);
-    selAnchorId = id;
-  }
+  pointSelection.toggle(id);
+  if (pointSelection.size === 0) { clearSelection(); return; }
   updateSelVisuals();
   updateNodeSelBar();
 }
 
 function rangeSelectTo(id) {
-  if (!selAnchorId) { selectedIds.add(id); selAnchorId = id; updateSelVisuals(); updateNodeSelBar(); return; }
-  const ai = flatIndex.get(selAnchorId) ?? -1;
-  const bi = flatIndex.get(id) ?? -1;
-  if (ai === -1 || bi === -1) { selectedIds.add(id); selAnchorId = id; updateSelVisuals(); updateNodeSelBar(); return; }
-  selectedIds.clear();
-  const lo = Math.min(ai, bi), hi = Math.max(ai, bi);
-  for (let i = lo; i <= hi; i++) selectedIds.add(flatRows[i].node.id);
+  pointSelection.rangeTo(id, flatRows, flatIndex);
   updateSelVisuals();
   updateNodeSelBar();
 }
 
 // #1522: which remembered id the arrows act from, or null when neither is still on screen. A STALE
-// id is not a nullish one: after `adoptDoc`, `selFocusId`/`selAnchorId` can point into the DISCARDED
-// document, so a bare `??` chain never reaches its fallback and the arrows do nothing while the page
-// scrolls. `live` is the membership test. Pure.
+// id is not a nullish one, so a bare `??` chain never reaches its fallback. `live` is the membership test. Pure.
 function rowCursorAnchorId(focusId, anchorId, live) {
   const ok = id => id != null && !!live(id);
   return ok(focusId) ? focusId : ok(anchorId) ? anchorId : null;
@@ -23559,11 +23568,11 @@ function flatRowStep(id, dir, rows, idx) {
 
 function getTopLevelSelected() {
   return flatRows
-    .filter(r => selectedIds.has(r.node.id))
+    .filter(r => pointSelection.has(r.node.id))
     .filter(r => {
       let p = parentOf(r.node.id);
       while (p && p !== root) {
-        if (selectedIds.has(p.id)) return false;
+        if (pointSelection.has(p.id)) return false;
         p = parentOf(p.id);
       }
       return true;
@@ -23708,7 +23717,7 @@ function takesTypedText(el) {
 }
 
 function copySelection() {
-  if (selectedIds.size === 0) return;
+  if (pointSelection.size === 0) return;
   const tops = getTopLevelSelected();
   if (!tops.length) return;
   const text = serializeNodesToText(tops);
@@ -23725,7 +23734,7 @@ function copySelection() {
 // points can never be lost to a refused write: they are held for an in-app paste BEFORE anything is
 // removed, the removal is one undo step, and a refused write says both of those out loud.
 function cutSelection() {
-  if (selectedIds.size === 0) return;
+  if (pointSelection.size === 0) return;
   const tops = getTopLevelSelected();
   if (!tops.length) return;
   const text = serializeNodesToText(tops);
@@ -23739,7 +23748,7 @@ function cutSelection() {
 // Export the selected points (top-level only, so a selected child isn't duplicated under
 // its selected parent) to a .md file. Same freeze-pills snapshot as the full-document export.
 function exportSelectionToMarkdown() {
-  if (selectedIds.size === 0) return;
+  if (pointSelection.size === 0) return;
   const tops = getTopLevelSelected();
   if (!tops.length) return;
   exportNodesToMarkdown(tops);
@@ -23747,10 +23756,10 @@ function exportSelectionToMarkdown() {
 }
 
 function deleteSelected(verb = 'Deleted') {  // verb: 'Cut' on the Ctrl+X path (UXP-12)
-  if (selectedIds.size === 0) return;
+  if (pointSelection.size === 0) return;
   pushUndo();
   const toDelete = [...flatRows]
-    .filter(r => selectedIds.has(r.node.id))
+    .filter(r => pointSelection.has(r.node.id))
     .map(r => r.node.id)
     .reverse();
   let removed = 0;
@@ -23770,9 +23779,9 @@ function deleteSelected(verb = 'Deleted') {  // verb: 'Cut' on the Ctrl+X path (
 }
 
 function indentSelected() {
-  if (selectedIds.size === 0) return;
+  if (pointSelection.size === 0) return;
   pushUndo();
-  const toIndent = flatRows.filter(r => selectedIds.has(r.node.id)).map(r => r.node.id);
+  const toIndent = flatRows.filter(r => pointSelection.has(r.node.id)).map(r => r.node.id);
   let moved = 0;
   for (const id of toIndent) {
     const parent = parentOf(id);
@@ -23780,7 +23789,7 @@ function indentSelected() {
     const idx = parent.children.findIndex(c => c.id === id);
     if (idx <= 0) continue;
     const np = parent.children[idx - 1];
-    if (selectedIds.has(np.id)) continue; // prev is also being indented — skip to avoid double-move
+    if (pointSelection.has(np.id)) continue; // prev is also being indented — skip to avoid double-move
     const [node] = parent.children.splice(idx, 1);
     np.children.push(node);
     parentMap.set(node.id, np);
@@ -23795,9 +23804,9 @@ function indentSelected() {
 }
 
 function outdentSelected() {
-  if (selectedIds.size === 0) return;
+  if (pointSelection.size === 0) return;
   pushUndo();
-  const toOutdent = flatRows.filter(r => selectedIds.has(r.node.id)).map(r => r.node.id).reverse();
+  const toOutdent = flatRows.filter(r => pointSelection.has(r.node.id)).map(r => r.node.id).reverse();
   let moved = 0;
   for (const id of toOutdent) {
     const parent = parentOf(id);
@@ -24299,7 +24308,7 @@ updateQuickBar();
 // Every selected point is its own target (these are per-point property/state writes),
 // so use the flat selection, not just the top-level roots.
 function selectedNodes() {
-  return flatRows.filter(r => selectedIds.has(r.node.id)).map(r => r.node);
+  return flatRows.filter(r => pointSelection.has(r.node.id)).map(r => r.node);
 }
 
 // LEAN FLOOR: apply a to-do text-mutator (cycleTodoState / cycleTodoPriority) to every node in a list,
@@ -24477,8 +24486,8 @@ function hideSelTb() { endSelTbKbd(); selTb.classList.remove('on'); }
 document.addEventListener('selectionchange', updateSelToolbar);
 document.addEventListener('mousedown', e => {
   if (!e.target.closest('#sel-tb')) hideSelTb();
-  if (selectedIds.size > 0 && !e.target.closest('.sel-check') && !e.target.closest('#node-sel-bar') && !e.target.closest('#bpop') && !e.target.closest('.bullet'))
-    e.target.closest('#outline') ? dropSelection(selFocusId || selAnchorId) : clearSelection();   // in the outline, the press says where focus goes
+  if (pointSelection.size > 0 && !e.target.closest('.sel-check') && !e.target.closest('#node-sel-bar') && !e.target.closest('#bpop') && !e.target.closest('.bullet'))
+    e.target.closest('#outline') ? dropSelection(pointSelection.cursor || pointSelection.anchor) : clearSelection();   // in the outline, the press says where focus goes
 });
 // #1210: route an empty-canvas click into a point. The document area below the last point (and the
 // wide side margins of a short doc) is bare <body>; a click there focuses <body>, which holds no
@@ -36267,12 +36276,12 @@ function setFirstTaskChecked(node, checked) {
 // selection resolves to all-checked when you click an unchecked box (and all-unchecked when
 // you click a checked one). `clickedId` has already been toggled by the caller.
 function propagateCheckboxToSelection(clickedId) {
-  if (selectedIds.size < 2 || !selectedIds.has(clickedId)) return false;
+  if (pointSelection.size < 2 || !pointSelection.has(clickedId)) return false;
   const clicked = nodeById(clickedId);
   const target = firstTaskChecked(clicked);
   if (target == null) return false;   // clicked point isn't a task-first point
   let changed = false;
-  for (const id of selectedIds) {
+  for (const id of pointSelection.ids()) {
     if (id === clickedId) continue;
     const n = nodeById(id);
     if (n && isTaskFirst(n.text) && setFirstTaskChecked(n, target)) changed = true;
@@ -37214,7 +37223,7 @@ function attachDragHandlers(bullet, row, node) {
     bulletDragMoved = true;
     hideBpop();
     dragId = node.id;
-    dragIds = (selectedIds.has(node.id) && selectedIds.size > 1) ? new Set(selectedIds) : null;
+    dragIds = (pointSelection.has(node.id) && pointSelection.size > 1) ? new Set(pointSelection.ids()) : null;
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', node.id);
     // Custom ghost image showing node text (or count when multi-dragging)
@@ -37575,7 +37584,7 @@ let _undoPieces = null;
 function snapshot(openId = activeContentId) {
   const p = withFoldedActive(() => packTree(root, _undoPieces));
   _undoPieces = p.byId;
-  return { kind: 'snapshot', pieces: p.pieces, focusedId, at: openId ?? selFocusId ?? null, open: openId != null, size: p.size };   // `at`: the point you were on, `open` for typing or not
+  return { kind: 'snapshot', pieces: p.pieces, focusedId, at: openId ?? pointSelection.cursor ?? null, open: openId != null, size: p.size };   // `at`: the point you were on, `open` for typing or not
 }
 function trimStack(stack) {
   while (stack.length > UNDO_MAX_ENTRIES) stack.shift();
@@ -37604,7 +37613,7 @@ function restoreSnapshot(snap) {
   for (const k of SNAPSHOT_PRESERVE) if (k in root) keep[k] = root[k];
   root = unpackTree(snap.pieces);
   Object.assign(root, keep);
-  focusedId = snap.focusedId;
+  zoomRoot.to(snap.focusedId);
   buildIndex(root, null); resetDocCaches();
   // The toolbar toggle follows whatever root now holds (#1405). rollLog is preserved above, but the
   // sync keeps any other path that replaces root honest.
@@ -37724,7 +37733,7 @@ function applyEntry(entry, intoStack, dir) {
     }
     markDirty(); render();
     if (node) { ensureRowVisible(entry.nodeId); focusNode(entry.nodeId); }
-    if (node?.type === 'base' && flatIndex.get(node.id) != null && !selectedIds.size && !mtSel && isRowCursorHome(document.activeElement, document.body)) moveRowCursor(node.id);   // focusNode never opens a table: show its row
+    if (node?.type === 'base' && flatIndex.get(node.id) != null && !pointSelection.size && !mtSel && isRowCursorHome(document.activeElement, document.body)) moveRowCursor(node.id);   // focusNode never opens a table: show its row
   } else {
     const editing = activeContentId != null, now = snapshot();
     const here = editing ? activeContentId : document.querySelector('.node-cursor')?.dataset.id;   // a place you can see
@@ -37739,7 +37748,7 @@ function applyEntry(entry, intoStack, dir) {
     const type = editing && entry.open && to != null && to === entry.at && flatIndex.get(to) != null;
     while (to != null && flatIndex.get(to) == null) to = parentOf(to);   // folded away or hidden: the row it is under
     if (to == null) { if (focusedId) focusNode(focusedId); }
-    else if (!selectedIds.size && !mtSel && isRowCursorHome(document.activeElement, document.body)) {
+    else if (!pointSelection.size && !mtSel && isRowCursorHome(document.activeElement, document.body)) {
       if (type) { ensureRowVisible(to); focusNode(to); } else moveRowCursor(to);
     }
   }
@@ -37927,10 +37936,9 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   if (hasFSA) { if (fh && !wf) saveLastFileHandle(fh, fname); else if (!fh) clearLastFileHandle(); }
   _wsWarned = false;    // fresh doc → a later lost-access event may warn again
   _wsPromptSnooze = 0;  // #845: a dismissed prompt's snooze belongs to the outgoing doc, not this one
-  focusedId = null;
-  // The row cursor and the selection belong to the OUTGOING document (#1522): a stale `selFocusId`
-  // names a node this document never contained, so the arrows move nothing and scroll the page.
-  selectedIds.clear(); selAnchorId = null; selFocusId = null;
+  zoomRoot.home();
+  // The row cursor and the selection belong to the OUTGOING document (#1522).
+  pointSelection.clear();
   clearTimeout(searchDebounce);
   clearTimeout(_agendaTimer); _agendaTimer = null;   // a pending agenda rebuild belongs to the outgoing doc
   searchQuery = ''; searchQueryLC = ''; searchTerms = [];
@@ -37968,8 +37976,8 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   markClean();
   plAnnounce('open');   // #847: tell peer tabs which document this tab now holds (they reply if they hold it too)
   // Restore a remembered zoom for this doc, but only if that point STILL EXISTS (the file
-  // may have changed on disk since we left). Guarded by nodeById; a missing/absent id stays at root.
-  if (restoreFocusId && nodeById(restoreFocusId)) focusedId = restoreFocusId;
+  // may have changed on disk since we left).
+  zoomRoot.restore(restoreFocusId);
   syncRollLogLabel();   // #1405: rollLog belongs to the DOCUMENT, so a swap must re-derive it too
   render();
 }
@@ -49243,12 +49251,12 @@ document.addEventListener('keydown', e => {
 
   // Point-level accelerators that also work from the ROW-CURSOR state (arrow-navigating
   // without editing), not just while a point's text is focused. The target point is the
-  // edit target if editing, else the row cursor (selFocusId/selAnchorId), so the
+  // edit target if editing, else the row cursor, so the
   // panel's collapse / task-toggle rows work when you're navigating rows.
   // Skip entirely when a plain text input (search box, dialog field) has focus, so a stale
   // row cursor can't be acted on from an unrelated field.
   const inTextInput = (() => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'); })();
-  const kbdTargetId = () => menuPointId() ?? activeContentId ?? selFocusId ?? selAnchorId;
+  const kbdTargetId = () => menuPointId() ?? activeContentId ?? pointSelection.cursor ?? pointSelection.anchor;
   if (!inTextInput) {
     // ⌘/Ctrl+. collapse · ⌘/Ctrl+, expand — from the cursor state (the edit-context handler
     // covers the while-editing case).
@@ -49279,7 +49287,7 @@ document.addEventListener('keydown', e => {
     }
     // #1851: the rest of the point chords the Shortcuts sheet promises for "this point" answer from
     // the cursor too, as they do while editing (P1). A selection keeps its own bulk S/P branch below.
-    if (activeContentId == null && selectedIds.size === 0) {
+    if (activeContentId == null && pointSelection.size === 0) {
       const n = nodeById(kbdTargetId());
       const k = e.key.toLowerCase();
       if (n && ctrl && e.shiftKey && (k === 's' || k === 'p')) { e.preventDefault(); bulkCycleTodo(k === 'p' ? 'priority' : 'state', 1, [n]); return; }
@@ -49313,15 +49321,15 @@ document.addEventListener('keydown', e => {
   // multi-select shortcuts. #1617: never from a field that takes text (takesTypedText): there the
   // three chords are the field's own, for its own text.
   const fieldOwnsClipboard = takesTypedText(document.activeElement);
-  if (ctrl && e.key==='c' && !e.shiftKey && selectedIds.size > 0 && !fieldOwnsClipboard) { e.preventDefault(); copySelection(); }
-  if (ctrl && e.key==='x' && selectedIds.size > 0 && !fieldOwnsClipboard) { e.preventDefault(); cutSelection(); }
+  if (ctrl && e.key==='c' && !e.shiftKey && pointSelection.size > 0 && !fieldOwnsClipboard) { e.preventDefault(); copySelection(); }
+  if (ctrl && e.key==='x' && pointSelection.size > 0 && !fieldOwnsClipboard) { e.preventDefault(); cutSelection(); }
   if (ctrl && e.key==='v' && nodeClipboard && activeContentId == null && !fieldOwnsClipboard) {
     e.preventDefault();
     const el = document.activeElement?.closest?.('.node[data-id]');
     // In row-cursor mode focus sits on <body>, so an activeElement→last-row fallback would paste
     // at the DOCUMENT END. Target the row cursor (then the selection anchor) before falling back to
     // the last row. (#817, UXP-209)
-    const id = el?.dataset?.id ?? selFocusId ?? selAnchorId ?? (flatRows.length ? flatRows[flatRows.length - 1].node.id : null);
+    const id = el?.dataset?.id ?? pointSelection.cursor ?? pointSelection.anchor ?? (flatRows.length ? flatRows[flatRows.length - 1].node.id : null);
     if (id) pasteFromNodeClipboard(id);
   }
   // DOES THE OUTLINE OWN THE KEYBOARD RIGHT NOW? Any focused non-input outside the outline must not
@@ -49352,13 +49360,13 @@ document.addEventListener('keydown', e => {
   // Backspace deletes the selection too — on Mac the only "delete" key IS Backspace
   // (no forward-Delete). Safe here: this block only runs when not editing text
   // (activeContentId == null), so in-text Backspace is never intercepted.
-  if ((e.key==='Delete' || e.key==='Backspace') && selectedIds.size > 0 && activeContentId == null && !ctrl && outlineOwnsKeys()) { e.preventDefault(); deleteSelected(); }
-  if (e.key==='Escape' && selectedIds.size > 0 && activeContentId == null) { clearSelection(); }
+  if ((e.key==='Delete' || e.key==='Backspace') && pointSelection.size > 0 && activeContentId == null && !ctrl && outlineOwnsKeys()) { e.preventDefault(); deleteSelected(); }
+  if (e.key==='Escape' && pointSelection.size > 0 && activeContentId == null) { clearSelection(); }
   // Zoomed with focus stranded on <body> (#816) (a dialog close, a stray blur), the
   // advertised Esc = zoom out must still fire even though the title/content handlers
   // can't see the key. Runs after the selection-clear above (back-out order, P1-3).
   else if (e.key==='Escape' && focusedId && activeContentId == null && isRowCursorHome(document.activeElement, document.body)) { e.preventDefault(); zoomOut(); }
-  if (e.key==='Tab' && selectedIds.size > 0 && activeContentId == null) {
+  if (e.key==='Tab' && pointSelection.size > 0 && activeContentId == null) {
     e.preventDefault();
     if (e.shiftKey) outdentSelected(); else indentSelected();
   }
@@ -49366,8 +49374,8 @@ document.addEventListener('keydown', e => {
   // single-node cycle (Ctrl/⌘+Shift+S / +P), extended to a selection when not editing — the enumerable
   // bulk verb reaches the floor here. (Free-value bulk verbs — date, arbitrary prop — keep the
   // action-bar modal, since a value needs a type target and entering edit clears the selection.)
-  if (ctrl && e.shiftKey && (e.key==='s' || e.key==='S') && selectedIds.size > 0 && activeContentId == null) { e.preventDefault(); bulkCycleTodo('state', 1); return; }
-  if (ctrl && e.shiftKey && (e.key==='p' || e.key==='P') && selectedIds.size > 0 && activeContentId == null) { e.preventDefault(); bulkCycleTodo('priority', 1); return; }
+  if (ctrl && e.shiftKey && (e.key==='s' || e.key==='S') && pointSelection.size > 0 && activeContentId == null) { e.preventDefault(); bulkCycleTodo('state', 1); return; }
+  if (ctrl && e.shiftKey && (e.key==='p' || e.key==='P') && pointSelection.size > 0 && activeContentId == null) { e.preventDefault(); bulkCycleTodo('priority', 1); return; }
   // Arrow row-nav and Shift+Arrow range selection in non-editing state (UXP-57)
   if ((e.key==='ArrowDown' || e.key==='ArrowUp') && activeContentId == null && !ctrl && !e.altKey) {
     // The containment test, not an element-type check: an input outside the outline is simply
@@ -49378,7 +49386,7 @@ document.addEventListener('keydown', e => {
     // Ask flatIndex (#1522), not the variable. `??` cannot see a stale id, and the defence belongs
     // here as well as in adoptDoc: any future path that leaves a cursor behind gets a working arrow
     // instead of a page scroll.
-    const fromId = rowCursorAnchorId(selFocusId, selAnchorId, id => flatIndex.has(id));
+    const fromId = rowCursorAnchorId(pointSelection.cursor, pointSelection.anchor, id => flatIndex.has(id));
     if (fromId == null) {
       e.preventDefault();
       moveRowCursor(flatRows[rowCursorEntryIndex(dir, flatRows.length)].node.id);
@@ -49388,8 +49396,7 @@ document.addEventListener('keydown', e => {
     if (!nextId) return;
     e.preventDefault();
     if (e.shiftKey) {
-      if (!selAnchorId) selAnchorId = fromId;
-      selFocusId = nextId;
+      pointSelection.extendTo(nextId, fromId);
       rangeSelectTo(nextId);
     } else {
       moveRowCursor(nextId);   // announced (P3-5) (#1490)
@@ -49411,12 +49418,12 @@ document.addEventListener('keydown', e => {
   // preventDefault before acting, so this covers the whole family — present and future — rather
   // than the one control that happened to be reported.
   if (e.key === 'Enter' && !e.defaultPrevented && activeContentId == null && !ctrl && !e.altKey && !e.shiftKey
-      && selectedIds.size === 0 && selFocusId != null && isRowCursorHome(document.activeElement, document.body)) {
-    const el = document.querySelector(`.node-content[data-id="${CSS.escape(String(selFocusId))}"]`);
-    const node = nodeById(selFocusId);
+      && pointSelection.size === 0 && pointSelection.cursor != null && isRowCursorHome(document.activeElement, document.body)) {
+    const el = document.querySelector(`.node-content[data-id="${CSS.escape(String(pointSelection.cursor))}"]`);
+    const node = nodeById(pointSelection.cursor);
     if (el && node) {
       e.preventDefault();
-      ensureRowVisible(selFocusId);
+      ensureRowVisible(pointSelection.cursor);
       el.focus();   // the focus listener enters edit; a base focuses without one
       if (node.type !== 'base') { try { setCaretByOffset(el, editableText(el).length); } catch (_) {} }
     }
@@ -50310,7 +50317,7 @@ function applyAutosaveData(data) {
   migrateDocFootnotes(root);   // lift legacy per-node footnotes into the doc store (Phase A)
   applyDocSeed();              // #1243: seed the session RNG from this doc's seed (or Math.random if none)
   buildIndex(root, null); resetDocCaches();
-  focusedId = (data.focusedId && nodeById(data.focusedId)) ? data.focusedId : null;
+  zoomRoot.restore(data.focusedId);
   if (data.fileName) {
     fileName = data.fileName;
     renderFileName();
@@ -50389,7 +50396,7 @@ async function restoreEarlierVersion() {
     // The restore swaps `root` as adoptDoc does, so the history and selection recorded against the
     // replaced tree go too: a stale text entry would write its old text into the restored point (#1522).
     undoStack.length = 0; redoStack.length = 0; removedPills.clear();
-    selectedIds.clear(); selAnchorId = null; selFocusId = null;
+    pointSelection.clear();
     markDirty();                 // the restored state differs from disk; let it re-autosave (and re-snapshot)
     render();
     flashHint('Restored the earlier version');

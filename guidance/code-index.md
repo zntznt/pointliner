@@ -24,6 +24,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 - `root`
 - `focusedId`
+- `zoomRoot` — The one owner of the zoom: the point the page is opened on, null at home. Not DOM focus, not the row cursor.
 - `showDone`
 - `showNotes`
 - `VERBOSITY_TIERS` — The verbosity dial — a 3-POSITION control (guided → standard → lean), cycled by ⌘⇧. or set
@@ -64,9 +65,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `redoStack`
 - `nodeMap`
 - `parentMap`
-- `selectedIds`
-- `selAnchorId`
-- `selFocusId`
+- `pointSelection` — The one owner of the picked points, their anchor and the row cursor. State only: drawing, speech and focus
 - `nodeClipboard`
 - `mkRoot`
 - `uid`
@@ -707,7 +706,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## render
 
-- `_lastViewport` — The viewport render() last drew. Ten places assign `focusedId`, and render() is the one door
+- `_lastViewport` — The viewport render() last drew. render() is the one door every zoom
 - `render`
 - `_lastRenderFocusedId`
 
@@ -1352,7 +1351,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `updateSelVisuals`
 - `_nsbSaid`
 - `updateNodeSelBar`
-- `toggleSelect` — Cmd/Ctrl-click: add or remove ONE point, the file-manager toggle. Sets the new anchor, so a
+- `toggleSelect` — Cmd/Ctrl-click: add or remove ONE point, the file-manager toggle.
 - `rangeSelectTo`
 - `rowCursorAnchorId` — #1522: which remembered id the arrows act from, or null when neither is still on screen. A STALE
 - `rowCursorEntryIndex` — Pure: where the cursor LANDS when the arrows fire with no live cursor in this document -- the near
