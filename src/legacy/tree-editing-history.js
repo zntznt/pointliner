@@ -572,7 +572,8 @@ function indentNode(id, refocus = true) {
   const parent = parentOf(id);
   const idx = parent.children.findIndex(c => c.id === id);
   const np = parent.children[idx-1];
-  const off = closeThenPushUndo(id, caretOffsetIfEditing(id));   // #814
+  const off = caretOffsetIfEditing(id);   // #814
+  closeThenPushUndo(id);
   const [node] = parent.children.splice(idx,1);
   np.children.push(node);
   parentMap.set(node.id, np);
@@ -584,7 +585,8 @@ function indentNode(id, refocus = true) {
 function outdentNode(id, refocus = true) {
   if (!canShiftPoint(id, false)) return;
   const parent = parentOf(id), gp = parentOf(parent.id);
-  const off = closeThenPushUndo(id, caretOffsetIfEditing(id));   // #814
+  const off = caretOffsetIfEditing(id);   // #814
+  closeThenPushUndo(id);
   // An outdented point whose text is STILL the bare continuation prefix (an
   // untouched #TODO/- [ ]/>/1. scaffold, never typed into since the Enter that created it) drops
   // the marker: outdenting is a clear "this isn't the next item in that list, it's a new branch"
@@ -674,7 +676,8 @@ function moveNode(id, dir, refocus = true) {   // #1881: refocus as indentNode
     flashHint(dir < 0 ? 'Already first under its parent' : 'Already last under its parent');
     return;
   }
-  const off = closeThenPushUndo(id, caretOffsetIfEditing(id));   // #814
+  const off = caretOffsetIfEditing(id);   // #814
+  closeThenPushUndo(id);
   [parent.children[idx], parent.children[ni]] = [parent.children[ni], parent.children[idx]];
   markDirty();
   render();
@@ -1483,15 +1486,10 @@ function pushUndo(openId) {
   trimStack(undoStack);
   redoStack.length = 0;
 }
-function closeThenPushUndo(id, off = null) {   // `off`: the caret, returned where it stands once the point has closed
-  const ed = document.querySelector(`.node-content[data-id="${id}"][data-editing]`), lead = t => t.match(LEAD_WORD_RE)?.[0].length ?? 0;
-  if (ed) {
-    const was = lead(editableText(ed));
-    ed.blur();   // first: a pill it makes, or the next date of a repeat, belongs to the typing and not on top of the move
-    if (off !== null && off >= was) off += lead(nodeById(id).text) - was;   // a repeat reopens in a state of another length
-  }
+function closeThenPushUndo(id) {
+  const ed = document.querySelector(`.node-content[data-id="${id}"][data-editing]`);
+  if (ed) ed.blur();   // first: a pill it makes, or the next date of a repeat, belongs to the typing and not on top of the move
   pushUndo(ed ? id : undefined);
-  return off;
 }
 
 // apply one history entry; `dir` is 'prev' for undo, 'next' for redo

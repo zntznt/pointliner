@@ -453,11 +453,11 @@ test('a repeating to-do marked done while typing rolls on after Enter, Tab or a 
     assert.deepEqual(await at(), ['#TODO Water plants', false, today], `${how}, then ${key}: the next undo takes back the typing and the date`);
   }
   // Reopened in a state of another length: the caret stays by the word it was in front of.
-  for (const key of ['Tab', 'Shift+Tab', 'Alt+ArrowUp']) {
+  for (const [key, text, at, want] of [...['Tab', 'Shift+Tab', 'Alt+ArrowUp'].map(k => [k, '#PUBLISHED alpha beta', 17, '#IDEA alpha Xbeta']), ['Tab', '#PUBLISHED alpha {2d6} beta', 23, '#IDEA alpha {2d6} Xbeta'], ['Tab', '#PUBLISHED alpha', 2, 'X#IDEA alpha']]) {
     await pg.evaluate(() => { commitActiveEdit(); const p = mkNode('Top'), n = mkNode('#IDEA alpha beta'), s = mkNode('{seq Flow: IDEA DRAFT | PUBLISHED}'); promoteInlineShorthand(s); n.type = 'todo'; p.children = [mkNode('one'), n]; root.children = [p, s]; buildIndex(root, null); setDateProp(n, 'due', formatEpochDays(dueDateToday())); setProp(n, 'repeat', 'every 3 days'); markDirty(); render(); focusNodeAtOffset(n.id, 99); });
-    await settle(pg); await pg.evaluate(() => { const el = document.activeElement; el.textContent = '#PUBLISHED alpha beta'; setCaretByOffset(el, 17); });
+    await settle(pg); await pg.evaluate(([text, at]) => { const el = document.activeElement; el.textContent = text; setCaretByOffset(el, at); }, [text, at]);
     await pg.keyboard.press(key); await settle(pg); await pg.keyboard.type('X'); await settle(pg);
-    assert.equal(await pg.evaluate(() => document.activeElement.innerText.trim()), '#IDEA alpha Xbeta', `${key}: the caret stays by its word`);
+    assert.equal(await pg.evaluate(() => editableText(document.activeElement).trim()), want, `${key} from ${at} in ${text}: the caret stays by its word`);
   }
   assert.deepEqual(pageErrors, []);
   await pg.close();
