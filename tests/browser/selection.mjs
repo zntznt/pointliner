@@ -99,6 +99,38 @@ export function registerSelectionTests({ test, skip, fresh }) {
     await pg.close();
   });
 
+  // Where the letters land, not where focus seems to be: every point is compared, once it is closed and again after undo.
+  test('what is typed after clicking a point with others picked goes into the point clicked, and nowhere else', { skip: skip() }, async () => {
+    const pg = await fresh(), bad = [], whole = 'One,Two[Kid,Cub],Three,Four,Five', letters = t => [...t].sort().join('');
+    const picked = {
+      'nothing picked': [],
+      'a keyboard range, focus in the bar': ['row Two', 'Shift+ArrowDown', 'Shift+ArrowDown'],
+      'a keyboard range up to the point clicked': ['row Three', 'Shift+ArrowDown', 'Shift+ArrowDown'],
+      'Ctrl+click, no cursor': ['ctrl One', 'ctrl Three'],
+      'Ctrl+click, with a cursor': ['row One', 'ctrl Three', 'ctrl Four'],
+      'a clicked range': ['row One', 'shift Three'],
+    };
+    for (const [name, steps] of Object.entries(picked)) {
+      await start(pg); await frames(pg);
+      for (const step of [...steps, 'click Five']) {
+        const [verb, ...rest] = step.split(' ');
+        if (act[verb]) await act[verb](pg, rest.join(' ')); else await pg.keyboard.press(step);
+        await frames(pg);
+      }
+      const seen = await look(pg), model = await pg.evaluate(() => nodeById(activeContentId)?.text ?? 'none');
+      await pg.keyboard.type('qzx'); await frames(pg);
+      await pg.evaluate(() => { document.activeElement?.blur(); commitActiveEdit(); }); await frames(pg);
+      const after = await outline(pg), changed = after.replace(/[^,[\]]*[qzx][^,[\]]*/g, m => letters(m) === letters('Fiveqzx') ? 'Five' : '!' + m);
+      if (changed !== whole || !/[qzx]/.test(after)) bad.push(`${name}: typed into "${after}"; the page showed "${seen}", the open point was "${model}"`);
+      await pg.keyboard.press('Control+z'); await frames(pg);
+      const undone = await outline(pg);
+      if (undone !== whole) bad.push(`${name}, undone: "${undone}"`);
+    }
+    assert.equal(bad.length, 0, '\n' + bad.join('\n'));
+    assert.deepEqual(await pg.evaluate(() => [...document.querySelectorAll('[data-editing]')].length), 0, 'and no second point was left open');
+    await pg.close();
+  });
+
   test('a selection outlives folding and filtering, and a hidden anchor or cursor hands over', { skip: skip() }, async () => {
     const pg = await fresh();
     await check(pg, {
