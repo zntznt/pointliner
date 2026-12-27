@@ -15269,6 +15269,7 @@ function mtWireCells(host, node) {
     // #1467: untouched -> write back the TOKEN we unfolded from, never the shorthand we showed.
     const _tok = cell.dataset.tokenVal; delete cell.dataset.tokenVal;
     if (_tok !== undefined && raw === enteredWith) raw = _tok;
+    const untouched = cell.textContent === enteredWith && node.text === _mtCellEditStart?.text;
     const m = mtModel(node);
     if (!m.rows[+cell.dataset.r]) return;   // the row went away under the caret (see the input guard)
     m.rows[+cell.dataset.r][+cell.dataset.c] = raw;
@@ -15311,7 +15312,7 @@ function mtWireCells(host, node) {
     if (raw !== enteredWith && isVarBase(node)) { repaintComputedDependents(node.id); scheduleVarBaseRender(host); }
     // #1387: the edit is fully settled (commit, promote, epilogue) — record it as ONE text entry.
     if (_mtCellEditStart && _mtCellEditStart.id === node.id) {
-      recordTextEdit(node.id, _mtCellEditStart.text, node.text);
+      if (!untouched) recordTextEdit(node.id, _mtCellEditStart.text, node.text);   // tidying a loosely written table is no edit: it would end redo
       _mtCellEditStart = null;
     }
     scheduleReconcile();
@@ -37747,17 +37748,17 @@ function applyEntry(entry, intoStack, dir) {
   trimStack(intoStack);
 }
 
-function leaveTableCell() { document.activeElement?.closest?.('.mt-cell')?.blur(); }   // records what was typed there; still focused, the redraw would make it write its old value back
+function leaveTableCell() { const cell = document.activeElement?.closest?.('.mt-cell'); cell?.blur(); return cell; }   // records what was typed there; still focused, the redraw would make it write its old value back
 function undo() {
   flushActiveTextEdit();
-  leaveTableCell();
-  if (!undoStack.length) { flashHint('Nothing more to undo'); return; }   // #1796: P4, never a silent no-op
+  const cell = leaveTableCell();
+  if (!undoStack.length) { flashHint('Nothing more to undo'); cell?.focus(); return; }   // #1796: P4, never a silent no-op
   applyEntry(undoStack.pop(), redoStack, 'prev');
 }
 
 function redo() {
   flushActiveTextEdit();   // #1702: record fresh typing first, which ends the redo branch
-  leaveTableCell();
+  if (redoStack.length) leaveTableCell();   // nothing to redo: stay in the cell
   if (!redoStack.length) { flashHint('Nothing more to redo'); return; }
   applyEntry(redoStack.pop(), undoStack, 'next');
 }

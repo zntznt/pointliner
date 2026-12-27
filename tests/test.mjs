@@ -5013,9 +5013,8 @@ test('undo pushes are unconditional here, not guarded on activeContentId', () =>
     assert.ok(/^\{\s*flushActiveTextEdit\(\);/.test(fnBody(_src, fn).replace(/^[^{]*/, '')),
       `${fn}() flushes the live edit before it touches either stack`);
   // A table cell is not the active point, so that flush skips it: it has to be left, before either stack is read.
-  for (const fn of ['undo', 'redo'])
-    assert.ok(/flushActiveTextEdit\(\);[^\n]*\n\s*leaveTableCell\(\);\n\s*if \(!(undo|redo)Stack\.length\)/.test(fnBody(_src, fn)),
-      `${fn}() leaves a table cell before it touches either stack`);
+  assert.match(fnBody(_src, 'undo'), /flushActiveTextEdit\(\);\s*const cell = leaveTableCell\(\);\s*if \(!undoStack\.length\)/, 'undo() leaves a table cell before it reads its stack');
+  assert.match(fnBody(_src, 'redo'), /flushActiveTextEdit\(\);[^\n]*\s*if \(redoStack\.length\) leaveTableCell\(\);[^\n]*\s*if \(!redoStack\.length\)/, 'redo() leaves it before it takes a step');
   const fate = fnBody(_src, 'flushActiveTextEdit');
   assert.ok(/if \(activeContentId == null\) return;/.test(fate), 'and that flush no-ops when nothing is being edited');
   for (const fn of ['toggleTaskInNode', 'advanceClockOrdinal']) {

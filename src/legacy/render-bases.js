@@ -3657,6 +3657,7 @@ function mtWireCells(host, node) {
     // #1467: untouched -> write back the TOKEN we unfolded from, never the shorthand we showed.
     const _tok = cell.dataset.tokenVal; delete cell.dataset.tokenVal;
     if (_tok !== undefined && raw === enteredWith) raw = _tok;
+    const untouched = cell.textContent === enteredWith && node.text === _mtCellEditStart?.text;
     const m = mtModel(node);
     if (!m.rows[+cell.dataset.r]) return;   // the row went away under the caret (see the input guard)
     m.rows[+cell.dataset.r][+cell.dataset.c] = raw;
@@ -3699,7 +3700,7 @@ function mtWireCells(host, node) {
     if (raw !== enteredWith && isVarBase(node)) { repaintComputedDependents(node.id); scheduleVarBaseRender(host); }
     // #1387: the edit is fully settled (commit, promote, epilogue) — record it as ONE text entry.
     if (_mtCellEditStart && _mtCellEditStart.id === node.id) {
-      recordTextEdit(node.id, _mtCellEditStart.text, node.text);
+      if (!untouched) recordTextEdit(node.id, _mtCellEditStart.text, node.text);   // tidying a loosely written table is no edit: it would end redo
       _mtCellEditStart = null;
     }
     scheduleReconcile();
