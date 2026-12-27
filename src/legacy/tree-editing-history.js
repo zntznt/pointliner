@@ -1425,7 +1425,7 @@ function restoreSnapshot(snap) {
   for (const k of SNAPSHOT_PRESERVE) if (k in root) keep[k] = root[k];
   root = unpackTree(snap.pieces);
   Object.assign(root, keep);
-  focusedId = snap.focusedId;
+  zoomRoot.to(snap.focusedId);
   buildIndex(root, null); resetDocCaches();
   // The toolbar toggle follows whatever root now holds (#1405). rollLog is preserved above, but the
   // sync keeps any other path that replaces root honest.

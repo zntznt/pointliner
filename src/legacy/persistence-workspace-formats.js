@@ -130,7 +130,7 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   if (hasFSA) { if (fh && !wf) saveLastFileHandle(fh, fname); else if (!fh) clearLastFileHandle(); }
   _wsWarned = false;    // fresh doc → a later lost-access event may warn again
   _wsPromptSnooze = 0;  // #845: a dismissed prompt's snooze belongs to the outgoing doc, not this one
-  focusedId = null;
+  zoomRoot.home();
   // The row cursor and the selection belong to the OUTGOING document (#1522).
   pointSelection.clear();
   clearTimeout(searchDebounce);
@@ -170,8 +170,8 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   markClean();
   plAnnounce('open');   // #847: tell peer tabs which document this tab now holds (they reply if they hold it too)
   // Restore a remembered zoom for this doc, but only if that point STILL EXISTS (the file
-  // may have changed on disk since we left). Guarded by nodeById; a missing/absent id stays at root.
-  if (restoreFocusId && nodeById(restoreFocusId)) focusedId = restoreFocusId;
+  // may have changed on disk since we left).
+  zoomRoot.restore(restoreFocusId);
   syncRollLogLabel();   // #1405: rollLog belongs to the DOCUMENT, so a swap must re-derive it too
   render();
 }

@@ -3,8 +3,8 @@
 // ══════════════════════════ DOMAIN: Render & bases ══════════════════════════
 // ─── render ──────────────────────────────────────────────────────────────────
 
-// The viewport render() last drew. Ten places assign `focusedId`, and render() is the one door
-// they all pass through, so the minted-point cleanup lives there (#1573).
+// The viewport render() last drew. render() is the one door every zoom
+// passes through, so the minted-point cleanup lives there (#1573).
 let _lastViewport = null;
 function render() {
   // #1573: the viewport changed since the last draw, so the point render() minted for the OLD one
@@ -32,7 +32,7 @@ function render() {
   const container = document.getElementById('outline');
   container.innerHTML = '';
   const vp = focusedId ? nodeById(focusedId) : root;
-  if (!vp) { focusedId = null; render(); return; }
+  if (!vp) { zoomRoot.home(); render(); return; }
 
   // zoomed INTO a base → the base is the whole view and renders full-width (see CSS)
   document.body.classList.toggle('base-zoom', !!(focusedId && vp.type === 'base'));
@@ -265,7 +265,7 @@ function render() {
       + (seDoc === 1 ? '' : 's') + ' in this document');
     // mousedown + keydown, never click: the caret invariant (P3-3), and the pair this file uses
     // everywhere else. One closure, so the two gestures cannot drift into doing different things.
-    const act = () => { focusedId = null; render(); announce('Zoomed out. ' + searchScopeSay(seDoc, seDoc, false)); };
+    const act = () => { zoomRoot.home(); render(); announce('Zoomed out. ' + searchScopeSay(seDoc, seDoc, false)); };
     out.addEventListener('mousedown', e => { e.preventDefault(); act(); });
     out.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } });
     seEl.appendChild(document.createElement('br'));
