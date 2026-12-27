@@ -57,7 +57,7 @@
     {"id": "table-inside-a-sentence", "suite": "browser", "why": "the table form put its rows in the middle of the line, where they show as bars", "file": "index.html", "find": "], block: true, insert", "replace": "], insert", "kills": "@table makes a table on its own lines"},
     {"id": "table-picks-roll-table", "suite": "browser", "why": "@table and Enter opened the roll table dialog", "file": "index.html", "find": "Math.max(0, matches.findIndex(c => c.id === matchWord))", "replace": "0", "kills": "@table makes a table on its own lines"},
     {"id": "insert-gives-the-caret-back", "suite": "browser", "why": "the letter typed after an insert landed inside the pill", "file": "index.html", "find": "  chromeReturn = null;   // the caret goes after what is inserted, not back to where the window opened\n", "replace": "", "kills": "an inserted pill lands where it was asked for, from every"},
-    {"id": "escape-from-the-card-skips-the-form", "suite": "browser", "why": "Escape after a click on a blank part of All commands closed the window and lost the open form", "file": "index.html", "find": "(e.target === ioCard && ioCard.classList.contains('builder-open') ? builderStepBack : ioCancel)();", "replace": "ioCancel();", "kills": "after a click on a blank part, Escape steps back"},
+    {"id": "escape-from-the-card-skips-the-form", "suite": "browser", "why": "Escape after a click on a blank part of All commands closed the window and lost the open form", "file": "index.html", "find": "e.target === ioCard && ioCard.classList.contains('builder-open') ? builderStepBack() : dialogSession.cancel();", "replace": "dialogSession.cancel();", "kills": "after a click on a blank part, Escape steps back"},
     {"id": "card-takes-the-page-keys", "suite": "browser", "why": "Page Down after a click in a list scrolled the outline behind the window", "file": "index.html", "find": "  keepPageKeys(e, ioCard);\n", "replace": "", "kills": "after a click on a blank part, Escape steps back"},
     {"id": "timeline-gives-away-the-page-keys", "suite": "browser", "why": "the timeline has a backdrop of its own and scrolled the outline behind", "file": "index.html", "find": "closeTimeline(); else keepPageKeys(e, document.getElementById('timeline-panel'));", "replace": "closeTimeline();", "kills": "after a click on a blank part, Escape steps back"},
     {"id": "clicked-text-box-leaves-the-tab-order", "suite": "browser", "why": "one click in a long text box took it out of the Tab order", "file": "index.html", "find": "    if (el.matches('input, textarea, select, [contenteditable=\"true\"]')) return;   // a field focuses itself\n", "replace": "", "kills": "after a click on a blank part, Escape steps back"},
@@ -441,8 +441,8 @@
       "suite": "unit",
       "why": "#1464 B3: capturing activeElement raw stores a menu row the dialog then hides",
       "file": "index.html",
-      "find": "    if (fresh) ioReturnFocus = dialogReturnTarget();",
-      "replace": "    if (fresh) ioReturnFocus = document.activeElement;",
+      "find": "ioReturnFocus = to === undefined ? dialogReturnTarget() : to;",
+      "replace": "ioReturnFocus = to === undefined ? document.activeElement : to;",
       "kills": "#1464 B3: a dialog never hands focus back to a surface that closed behind it"
     },
     {
@@ -2168,8 +2168,8 @@
       "suite": "unit",
       "why": "HAPPENED-shaped: the removal is one line inside closeIo and deleting it restores the leak",
       "file": "index.html",
-      "find": "  ioCard.classList.remove('welcome');          // #1523: prevent leak across dialogs (as with the aria pair below)\n  ioCard.innerHTML = ''; ioCancel = null;",
-      "replace": "  ioCard.innerHTML = ''; ioCancel = null;",
+      "find": "  ioCard.classList.remove('welcome');          // #1523: prevent leak across dialogs (as with the aria pair below)\n",
+      "replace": "",
       "kills": "#1523 the dialog footer wraps, and the welcome class cannot ride along to the next dialog"
     },
     {
@@ -4793,9 +4793,9 @@
     {"id": "toast-covers-the-typed-line", "suite": "browser", "why": "on a phone the typed line rests just above the edit bar, exactly where a two-line tip lands", "file": "index.html", "find": "toastLift(el.getBoundingClientRect(), at?.isContentEditable ? caretRectIn(at) : null, ceiling)", "replace": "toastLift(el.getBoundingClientRect(), null, ceiling)", "kills": "on a phone a message keeps off the line"},
     {"id": "toast-stays-behind-the-keyboard", "suite": "browser", "why": "a tip placed before the keyboard opened stayed at the bottom of the page, behind it", "file": "index.html", "find": "for (const type of ['resize', 'scroll']) window.visualViewport?.addEventListener(type, reseatToast);", "replace": "", "kills": "on a phone a message keeps off the line"},
     {"id": "toast-lifts-under-the-toolbar", "suite": "unit", "why": "without a ceiling a tall message rises off the top of a short screen", "file": "index.html", "find": "Math.min(toast.bottom + 8 - line.top, toast.top - ceiling)", "replace": "toast.bottom + 8 - line.top", "kills": "toastLift"},
-    {"id": "dialog-close-drops-the-focus", "suite": "browser", "why": "focus fell to the page when a dialog closed", "file": "index.html", "find": "const ret = ioReturnFocus; ioReturnFocus = null;", "replace": "const ret = null; ioReturnFocus = null;", "kills": "every way out of every dialog"},
+    {"id": "dialog-close-drops-the-focus", "suite": "browser", "why": "focus fell to the page when a dialog closed", "file": "index.html", "find": "const ret = ioReturnFocus; ioCancel = ioReturnFocus = null;", "replace": "const ret = null; ioCancel = ioReturnFocus = null;", "kills": "every way out of every dialog"},
     {"id": "dialog-redraw-forgets-the-focus", "suite": "browser", "why": "drawing a dialog again would send focus back into the card that is about to be emptied", "file": "index.html", "find": "  if (!ioBack.classList.contains('on')) ioReturnFocus = dialogReturnTarget(); // in-place re-render keeps the return target (UXP-81)", "replace": "  ioReturnFocus = dialogReturnTarget();", "kills": "a dialog drawn again, or opened over another"},
-    {"id": "dialog-keeps-the-last-cancel", "suite": "browser", "why": "a form opened over a question would run the question's cancel, which is already spent, and never close", "file": "index.html", "find": "    ioCancel = close;\n", "replace": "", "kills": "a dialog drawn again, or opened over another"},
+    {"id": "dialog-keeps-the-last-cancel", "suite": "browser", "why": "a form opened over a question would run the question's cancel, which is already spent, and never close", "file": "index.html", "find": "    ioCancel = cancel;\n", "replace": "    ioCancel ??= cancel;\n", "kills": "a dialog drawn again, or opened over another"},
     {"id": "replaced-dialog-closes-the-new-one", "suite": "browser", "why": "a question that was replaced would shut the dialog that replaced it", "file": "index.html", "find": "      if (!superseded) closeIo();\n      resolve(result);\n    }\n    cancelBtn", "replace": "      closeIo();\n      resolve(result);\n    }\n    cancelBtn", "kills": "a dialog drawn again, or opened over another"},
     {"id": "shut-file-menu-hides-the-dialog", "suite": "browser", "why": "every click on the page also asks the File menu to close, and it shares its backdrop with the dialogs", "file": "index.html", "find": "  if (!fileMenu.classList.contains('on')) return;\n  fileMenu.classList.remove('on');", "replace": "  fileMenu.classList.remove('on');", "kills": "a click in an open dialog"}
   ]
