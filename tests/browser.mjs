@@ -8113,7 +8113,7 @@ test('every dialog and menu opens, keeps its buttons in view, and uses the share
       for (const r of host.querySelectorAll('.cmd-item,.mt-col-item')) if (shown(r) && r.offsetHeight < 32) say(`row "${r.textContent.trim().slice(0, 20)}" is ${r.offsetHeight}px tall`);
       return out;
     }, { name, hosts: OVERLAY_HOSTS })));
-    await pg.evaluate(() => { (ioCancel || closeIo)(); closeIo(); closeFileMenu(); hideBpop(); clearSelection(); hideColPanel(); hideCellPop(); hideSlashMenu();
+    await pg.evaluate(() => { dialogSession.cancel(); closeIo(); closeFileMenu(); hideBpop(); clearSelection(); hideColPanel(); hideCellPop(); hideSlashMenu();
       closeRollPalette(); closeVarPanel(); hideFnPanel(); hideBlPanel(); closeCapture(); noteEditId = null; document.activeElement?.blur(); });
     await waitFn(pg, h => [...document.querySelectorAll(h)].every(e => !e.getBoundingClientRect().width || getComputedStyle(e).visibility === 'hidden'), OVERLAY_HOSTS, 2000).catch(() => {});
   }

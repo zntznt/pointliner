@@ -1517,9 +1517,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 - `ioBack` — A small in-app modal that replaces native prompt() for links/images. Styled
 - `ioCard`
-- `ioCancel`
-- `ioReturnFocus`
-- `dialogSession` — The one owner of the card's lifecycle: how it cancels, where focus goes back, and the backdrop.
+- `dialogSession` — The one owner of the card's lifecycle: how it cancels, where focus goes back, the backdrop and the form in it.
 - `insertAtCaret` — Insert text at an input/textarea caret (used by the syntax-helper chips).
 - `caretEnd` — Syntax-helper chips shown beneath the dice / markov fields. These are built
 - `diceAddDie` — Add a die: if the formula already ends with this exact die, bump its count

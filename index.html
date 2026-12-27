@@ -26801,27 +26801,26 @@ function applyInlineReplace(nodeId, start, end, str, short = 0) {
 // to match the app's overlays; Enter submits, Esc / backdrop-click cancels.
 const ioBack = document.getElementById('io-back');
 const ioCard = document.getElementById('io-card');
-let ioCancel = null;
-let ioReturnFocus = null;
-// The one owner of the card's lifecycle: how it cancels, where focus goes back, and the backdrop.
-// shortcut: dialogs still moving over write the two variables above; the session keeps no copy of them.
+// The one owner of the card's lifecycle: how it cancels, where focus goes back, the backdrop and the form in it.
 const dialogSession = (() => {
+  let onCancel = null, returnTo = null;
   let form = null;   // the form open inside All commands, a child of the window: { pane, cmd, trigger, cancel, ok }
+  const isOpen = () => ioBack.classList.contains('on');
   return {
-  isOpen: () => ioBack.classList.contains('on'),
-  open(cancel, { keep = false, to } = {}) {   // keep: a dialog drawn again goes back where its first opening said
-    if (!keep || !this.isOpen()) ioReturnFocus = to === undefined ? dialogReturnTarget() : to;
-    ioCancel = cancel;
-    ioBack.classList.add('on');
-  },
-  cancel() { (ioCancel || closeIo)(); },
-  dropReturn() { ioReturnFocus = null; },
-  release(owner) { ioBack.classList.remove('on'); if (ioCancel === owner) ioCancel = null; },   // the File menu, which is not on the card
-  close() { const ret = ioReturnFocus; ioCancel = ioReturnFocus = form = null; ioBack.classList.remove('on'); return ret; },   // for closeIo alone
-  get form() { return form; },
-  openForm(f) { form = Object.freeze(f); },
-  formReady(ok) { form = Object.freeze({ ...form, ok }); },   // its Insert button, once drawn
-  closeForm() { form = null; },
+    isOpen,
+    open(cancel, { keep = false, to } = {}) {   // keep: a dialog drawn again goes back where its first opening said
+      if (!keep || !isOpen()) returnTo = to === undefined ? dialogReturnTarget() : to;
+      onCancel = cancel;
+      ioBack.classList.add('on');
+    },
+    cancel() { (onCancel || closeIo)(); },
+    dropReturn() { returnTo = null; },
+    release(owner) { ioBack.classList.remove('on'); if (onCancel === owner) onCancel = null; },   // the File menu, which is not on the card
+    close() { const ret = returnTo; onCancel = returnTo = form = null; ioBack.classList.remove('on'); return ret; },   // for closeIo alone
+    get form() { return form; },
+    openForm(f) { form = Object.freeze(f); },
+    formReady(ok) { form = Object.freeze({ ...form, ok }); },   // its Insert button, once drawn
+    closeForm() { form = null; },
   };
 })();
 
@@ -27464,7 +27463,7 @@ function closeBuilderWindow() {
   syncBuilderBtn();
   // Put the caret back where it stood. openBuilder already calls armChromeReturn(), which captures
   // the node id and caret offset while the caret is still live; without this, closeIo's plain
-  // ioReturnFocus.focus() re-enters edit with the caret at offset 0, so continuing to type PREPENDS.
+  // focus() on the return target re-enters edit with the caret at offset 0, so continuing to type PREPENDS.
   //
   // It has to WIN over that plain focus rather than run alongside it: closeIo is synchronous and
   // restoreChromeReturn defers to a requestAnimationFrame, so both firing means the caret lands at

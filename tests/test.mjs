@@ -15932,7 +15932,7 @@ test('#1515 a toolbar strip hands the caret back to the interrupted edit, not to
   }
 
   // ---- 3. CAUSE 2: an id survives a re-render; an element does not.
-  // (deliberately narrow: `ioReturnFocus` is the DIALOG mechanism, which resolves through
+  // (deliberately narrow: `dialogSession` is the DIALOG mechanism, which resolves through
   // `dialogReturnTarget()` and already handles a detached target by design. The three strips were
   // the outlier, and they are the subject.)
   for (const slot of ['captureReturnFocus', 'journalReturnFocus', 'chronicleReturnFocus']) {
@@ -34352,7 +34352,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1173743;
+  const MAX_COMMENT_BYTES = 1172155;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
@@ -35073,10 +35073,10 @@ test('#1464 B3: a dialog never hands focus back to a surface that closed behind 
   assert.match(drt, /return a;/, 'and otherwise the active element, unchanged');
   // CENSUS: no capture site may still read activeElement raw, or the rule holds at twelve places
   // and not the thirteenth. This is the ratchet: a new dialog added later joins by construction.
-  assert.equal((_src.match(/ioReturnFocus = .*document\.activeElement/g) || []).length, 0,
+  assert.equal((_src.match(/returnTo = .*document\.activeElement/g) || []).length, 0,
     'every capture routes through the helper');
   assert.doesNotMatch(_src, /dialogSession\.open\([^\n]*to: document\.activeElement/, 'and none hands the raw element to the session');
-  const captures = (_src.match(/ioReturnFocus = dialogReturnTarget\(\)|dialogSession\.open\((?!.*\bto:)/g) || []).length;
+  const captures = (_src.match(/dialogSession\.open\((?!.*\bto:)/g) || []).length;
   assert.ok(captures >= 13, `the capture sites must all still be there, found ${captures}`);
 });
 
@@ -36621,19 +36621,19 @@ test('Guided types pills inline; the picker is a door, not an ambush', () => {
 });
 
 test('dismissing the picker returns the caret where it was, and only once', () => {
-  // Escape used to land focus on the point via closeIo's plain ioReturnFocus.focus(), which
+  // Escape used to land focus on the point via closeIo's plain focus on its return target, which
   // re-enters edit with the caret at offset 0 — so typing PREPENDED: "Roll {" + Esc + "2d6}" gave
   // "2d6}Roll {". armChromeReturn() already captured the live offset; nothing consumed it.
   const cbw = fnBody(_src, 'closeBuilderWindow');
   assert.ok(/if \(restoreChromeReturn\(\)\) dialogSession\.dropReturn\(\);/.test(cbw),
     'the chrome-return restores the caret AND suppresses the plain focus');
   assert.ok(cbw.indexOf('restoreChromeReturn()') < cbw.indexOf('closeIo()'),
-    'suppression must happen before closeIo reads ioReturnFocus');
+    'suppression must happen before closeIo reads the return target');
   // Why suppression rather than both: closeIo is synchronous, restoreChromeReturn defers to a rAF,
   // so running both lands the caret at 0 first and corrects it a frame later.
   assert.ok(/requestAnimationFrame/.test(fnBody(_src, 'restoreChromeReturn')), 'restore is deferred to a frame');
   assert.ok(/const ret = dialogSession\.close\(\);[\s\S]*\n  try \{ focusReturnTarget\(/.test(fnBody(_src, 'closeIo')), 'closeIo focuses synchronously');
-  assert.match(_src, /close\(\) \{ const ret = ioReturnFocus; ioCancel = ioReturnFocus = (?:form = )?null;/, 'and nothing is left for the next close');
+  assert.match(_src, /close\(\) \{ const ret = returnTo; onCancel = returnTo = form = null;/, 'and nothing is left for the next close');
   // The nested-dialog path sets its own caret, so it must disarm rather than be overwritten.
   assert.ok(_src.includes('if (dialogSession.form) { builderRestoreTrigger(); chromeReturn = null; }'),
     'builderRestoreTrigger owns the caret on its path and disarms the chrome-return');
@@ -38548,7 +38548,7 @@ test('UXP-247 the dialog shell is the one place a dialog shell lives', () => {
   assert.ok(/const fresh = !dialogSession\.isOpen\(\);\s*\n\s*root\.innerHTML = '';/.test(_src),
     'fresh must be sampled before the shell touches the scrim');
   // The session holds that guard now: `keep` reads the target only when nothing is open yet.
-  assert.ok(_src.includes('if (!keep || !this.isOpen()) ioReturnFocus = to === undefined ? dialogReturnTarget() : to;'),
+  assert.ok(_src.includes('if (!keep || !isOpen()) returnTo = to === undefined ? dialogReturnTarget() : to;'),
     'an in-place rebuild must not overwrite the return target from the first open');
   // openInsertDialog is built ON the shell — the proof case, since it carries the nested-in-builder
   // path and the bulk of the existing pins.
@@ -39525,26 +39525,30 @@ test('UXP-249 ratchet: tappable classes with NO touch treatment may only ever de
 test('UXP-247 ratchet: hand-rolled dialog shells may only ever decrease', () => {
   // The defect is not that 22 dialogs each owned a shell — it is that a NEW one could, and would
   // then miss every fix made at the shell (which is exactly how UXP-246 destroyed typed input in
-  // ten dialogs). A guard demanding "exactly one" cannot ship today: 16 dialogs still hand-roll
-  // theirs and migrating all of them at once would be a far riskier change than the defect.
-  // So this is a RATCHET. It locks in the progress made and blocks a 23rd, and the number may only
+  // ten dialogs). 16 dialogs still build their own card and
+  // open the session themselves. So this is a RATCHET. It locks in the progress made and blocks a 23rd, and the number may only
   // ever be lowered — never raised to accommodate a new hand-rolled dialog.
-  const assigns = (_src.match(/^\s*ioCancel = (?!null)/gm) || []);
-  // one of these IS the session's own; the rest are the not-yet-migrated dialogs
-  assert.ok(/ioCancel = cancel;/.test(_src), 'the session must be one of them');
-  // The session's own, plus the dialogs not yet migrated. It was 22 before the shell and 17 before the session.
-  const MAX = 1;
-  assert.ok(assigns.length <= MAX,
-    `a new dialog is hand-rolling its shell (${assigns.length} > ${MAX}). Use openDialogShell: ` +
-    'a dialog that assigns ioCancel itself will miss every fix made at the shell, which is UXP-247.');
-  // Opening the session outside the shell is hand-rolling too: the session, the shell and 16 dialogs.
-  const opens = _src.match(/dialogSession\.open\(/g) || [];
-  assert.ok(assigns.length + opens.length <= 18, `a new dialog opens the session itself (${assigns.length} + ${opens.length}). Use openDialogShell.`);
+  // 17 = the shell's own call + those 16. It was 22 before the shell.
+  const opens = _src.match(/dialogSession\.open\(/g) || [], MAX = 17;
+  assert.ok(opens.length <= MAX,
+    `a new dialog is hand-rolling its shell (${opens.length} > ${MAX}). Use openDialogShell: ` +
+    'a dialog that opens the session itself will miss every fix made at the shell, which is UXP-247.');
   // And the ones that use the shell must keep using it. #518's import dialog is the sixth shell user
   // (a NEW dialog built on the shell, the correct direction — the ratchet only blocks new HAND-ROLLED
-  // shells, counted via `ioCancel =` above, which the import dialog does not add).
+  // shells, counted via `dialogSession.open(` above, which the import dialog does not add).
   assert.equal((_src.match(/const _shell = openDialogShell\(\{/g) || []).length, 8,
     'openInsertDialog, the four named dialogs, the #518 import dialog, the footnotes manager, and the Phase C cite picker must keep using the shell');
+});
+
+test('only the dialog session writes the cancel, the focus target and the backdrop', () => {
+  const own = between(_src, 'const dialogSession = (() => {', '\n})();');
+  for (const name of ['let onCancel = null, returnTo = null;', 'let form = null;', "ioBack.classList.add('on');"])
+    assert.ok(own.includes(name), 'the session holds ' + name);
+  const rest = _src.replace(own, '');
+  assert.ok(rest.length < _src.length, 'precondition: its own body is set aside');
+  assert.deepEqual(rest.match(/\bio(?:Cancel|ReturnFocus)\b|\b_dialog(?:Root|Cancel|GuideCmd|FormEl)\b|\b_restoreState\b/g) || [], [], 'the old shared variables are gone');
+  assert.deepEqual(rest.match(/(?:\bioBack|getElementById\('io-back'\)\??)\.(?:classList\.(?:add|remove|toggle|replace)|className|setAttribute\('class')/g) || [], [],
+    'the backdrop is shown and hidden by the session alone');
 });
 
 test('UXP-246/247 the four hand-rolled dialogs share the rule through the SHELL', () => {
