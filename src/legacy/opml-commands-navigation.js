@@ -752,7 +752,7 @@ function glideTitle(from) {
 }
 function zoomInto(id, toWrite = false) {   // toWrite: a journal day, opened to add to it
   const from = firstCharRect(document.querySelector(`#outline .node-content[data-id="${CSS.escape(id)}"]`));
-  focusedId = id; render();   // render() commits any active edit
+  zoomRoot.to(id); render();   // render() commits any active edit
   // Land focus IN the zoomed view (#816, UXP-210): the first child is where a keyboard user zooms to work.
   // Not by tap: that raises the keyboard over a page opened to be read. Esc works anyway.
   const vp = nodeById(id);
@@ -763,7 +763,7 @@ function zoomInto(id, toWrite = false) {   // toWrite: a journal day, opened to 
   hideBlPanel();
   glideTitle(from);
 }
-function zoomTo(id)   { focusedId = id; render(); }
+function zoomTo(id)   { zoomRoot.to(id); render(); }
 
 // Fit the zoomed point's title inside its max height (--zoom-title-max). Shrink the font
 // from the CSS start size (--zoom-title-size, 30px desktop / 22px mobile) down to the
@@ -1061,7 +1061,7 @@ function clipboardFailMessage(door, n, mod) {
 function zoomOut() {
   if (!focusedId) return;
   const path = pathTo(focusedId);
-  focusedId = (!path || path.length <= 2) ? null : (path[path.length-2].id === root.id ? null : path[path.length-2].id);
+  zoomRoot.to((!path || path.length <= 2) ? null : (path[path.length-2].id === root.id ? null : path[path.length-2].id));
   render();
 }
 

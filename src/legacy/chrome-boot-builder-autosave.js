@@ -5357,7 +5357,7 @@ function applyAutosaveData(data) {
   migrateDocFootnotes(root);   // lift legacy per-node footnotes into the doc store (Phase A)
   applyDocSeed();              // #1243: seed the session RNG from this doc's seed (or Math.random if none)
   buildIndex(root, null); resetDocCaches();
-  focusedId = (data.focusedId && nodeById(data.focusedId)) ? data.focusedId : null;
+  zoomRoot.restore(data.focusedId);
   if (data.fileName) {
     fileName = data.fileName;
     renderFileName();

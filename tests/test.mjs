@@ -2016,7 +2016,7 @@ test('#1509 the count, the empty state and the way out are all wired', () => {
   assert.match(rend, /out\.addEventListener\('keydown', e => \{ if \(e\.key === 'Enter' \|\| e\.key === ' '\)/,
     'and with a keyboard, beside the mousedown rather than instead of it (the caret invariant)');
   const act = between(rend, 'const act = ()', "out.addEventListener('mousedown'");
-  assert.match(act, /focusedId = null/, 'it zooms out');
+  assert.match(act, /zoomRoot\.home\(\)/, 'it zooms out');
   assert.doesNotMatch(act, /searchQuery = ''|applySearch\(''\)/, 'and keeps the query, or the door undoes the search too');
   // one closure for both gestures, so they cannot drift into doing different things
   assert.equal((rend.match(/act\(\);/g) || []).length, 2, 'both gestures run the same closure');
@@ -13288,7 +13288,7 @@ test('#1332 a comparison/boolean math pill renders a pass/fail glyph, not bare 1
 // undoStack.length was 0 afterwards: not even undoable.
 test('#1573 the point render mints for an empty viewport is cleaned up when that viewport is left', () => {
   const rn = fnBody(_src, 'render');
-  // ONE choke point. Ten places assign focusedId and five are real zoom gestures; cleaning up at
+  // ONE choke point. Many places change the zoom and five are real zoom gestures; cleaning up at
   // each of them is the omission-by-sibling this repo keeps producing, so the check lives where
   // they all pass through and keys on the viewport CHANGING.
   assert.match(rn, /if \(focusedId !== _lastViewport\) \{ dropProvisionalChild\(_lastViewport\); _lastViewport = focusedId; \}/,
@@ -16344,7 +16344,7 @@ test('#1522 a document swap leaves no cursor pointing at a discarded point', () 
   // the `focusedId` reset that was already there.
   const ad = fnBody(_src, 'adoptDoc');
   assert.ok(ad, 'adoptDoc must exist');
-  assert.ok(/focusedId = null;[\s\S]{0,600}pointSelection\.clear\(\);/.test(ad),
+  assert.ok(/zoomRoot\.home\(\);[\s\S]{0,600}pointSelection\.clear\(\);/.test(ad),
     'a swap must drop the row cursor and the selection, not just the zoom');
 
   // ---- 4. THE DEFENCE. The arrow handler asks flatIndex rather than trusting the variable.
@@ -32476,7 +32476,7 @@ test('doc view persistence: adoptDoc restores a remembered focus only if the nod
   // and guarded by nodeById (a stale id from a changed-on-disk file must NOT zoom into nothing).
   assert.ok(_src.includes('const docViewState = new Map()'), 'the per-doc view store must exist');
   assert.ok(/function captureDocView\(name\)/.test(_src), 'captureDocView records {focusedId, scrollY} for a doc');
-  assert.ok(/restoreFocusId && nodeById\(restoreFocusId\)\) focusedId = restoreFocusId/.test(_src), 'adoptDoc restores the zoom ONLY if the node still exists (validity-guarded)');
+  assert.ok(/zoomRoot\.restore\(restoreFocusId\);/.test(fnBody(_src, 'adoptDoc')) && /restore\(id\) \{ \w+ = id && nodeById\(id\) \? id : null; \}/.test(_src), 'adoptDoc restores the zoom ONLY if the node still exists (validity-guarded)');
   assert.ok(/captureDocView\(fileName\)/.test(_src), 'switchWorkspaceDoc captures the outgoing view before the swap');
   assert.ok(/restoreFocusId: saved\?\.focusedId/.test(_src), 'the incoming doc restore id comes from its remembered view');
   // scroll restore is clamped to the doc height (best-effort, after reconcile)
