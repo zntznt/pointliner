@@ -1532,14 +1532,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `MARKOV_CHIPS`
 - `dialogHelp` — A `?` help button for a dialog header (#466): deep-links to the Concept guide entry
 - `dialogHead` — The one dialog header. Its close button takes the same exit as Escape and the backdrop.
-
-## container-agnostic dialog root
-
-- `_dialogRoot` — When _dialogRoot is set, openInsertDialog renders into it instead of ioCard
-- `_dialogCancel`
-- `_dialogGuideCmd`
-- `_restoreState`
-- `_dialogFormEl`
 - `_builderFormDrafts`
 - `_builderFormCmd`
 - `_insertDrafts` — UXP-246: unsaved insert-dialog input, keyed by dialog kind. The rule the pack editor, the capture
@@ -1557,7 +1549,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `focusReturnTarget` — #1723: a point's focus handler enters edit and rebuilds its HTML, so a plain focus() would leave the caret
 - `liveReturnTarget` — #1705: the element a dialog captured on open is stale by the time a COMMIT closes it, because the
 - `returnTwin` — The DOM half: a point by its data-id, a base control by the stable key refreshTable already uses.
-- `closeBuilderWindow` — Close the builder window after a nested dialog submits. Clears builder state,
+- `closeBuilderWindow` — Close the builder window after a nested dialog submits. Clears builder state, ioCard, and the overlay scrim.
 - `keepPageKeys` — A window's card takes a click on a blank part of it (tabindex=-1), and the page keys with it. A list that
 
 ## #844: guard rails for the shared #io-card
@@ -2870,7 +2862,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `launchBuilder` — The builder's visible front door (UXP-178): open it WITHOUT a typed /@{ trigger, from the
 - `openBuilder`
 - `builderStepBack` — Escape in All commands: out of the form that is open, else out of the window.
-- `closeBuilder` — The one closeBuilder — shared by openBuilder (via ioCancel + its handlers) and the top-level
+- `closeBuilder` — The one closeBuilder — shared by openBuilder (via the session + its handlers) and the top-level
 - `builderReturnTypedText` — Put the palette's search text back into the point it was typed from (#1108), and the caret after it.
 - `setPrinting`
 - `syncBottomDockedPanels` — Keep every bottom-docked panel above the software keyboard; each sync function no-ops its

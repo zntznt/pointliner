@@ -2100,7 +2100,7 @@ function showFootnotesReport() {
 function openCitePicker(nodeId, place) {
   const rows = footnoteReport(root).filter(r => r.text.trim());
   if (!rows.length) {
-    _dialogCancel?.();   // from All commands: back to the window, not to the point behind it
+    dialogSession.form?.cancel();   // from All commands: back to the window, not to the point behind it
     flashHint('No footnotes to cite yet. Choose Footnote to write one first.');
     return;
   }
