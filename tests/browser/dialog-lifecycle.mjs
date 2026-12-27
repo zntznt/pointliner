@@ -101,12 +101,18 @@ export function registerDialogLifecycleTests({ test, skip, fresh, waitFn, seedOv
       if (await pg.evaluate(() => ioBack.classList.contains('on'))) await pg.keyboard.press('Escape');
       (seen[name] ??= {})[how] = await state(pg);
     }
+    // A form's fields answer Escape themselves, so the X is what shows whose cancel is live.
+    for (const name of ['confirm', 'changed on disk', 'shared identity']) {
+      await start(pg); await run(pg, DIALOGS[name][0]); await up(pg);
+      await run(pg, drivers.openInsertDialog); await leave['the X'](pg, DIALOGS['the shell']);
+      seen[name]['under a form, by the X'] = await state(pg);
+    }
     // A question reads its focus target after it has emptied the card, so the one below is lost; a form keeps it.
     const want = Object.fromEntries(Object.keys(DIALOGS).map(name => [name, { 'under a question': 'page x1' }]));
     for (const name of ['refile', 'bulk refile', 'tags', 'calendar check', 'gallery']) want[name].again = 'page x1';
     want['add an inbox'].again = 'cap-input x1';
     for (const [name, said] of [['confirm', 'false'], ['changed on disk', 'later'], ['shared identity', 'null']])
-      want[name] = { again: 'page x1 ' + said, 'under a question': 'page x1 ' + said, 'under a form': 'point@5 x1 ' + said };
+      want[name] = { again: 'page x1 ' + said, 'under a question': 'page x1 ' + said, 'under a form': 'point@5 x1 ' + said, 'under a form, by the X': 'point@5 x1 ' + said };
     want.guide = { again: 'point@2 x1', 'under a question': 'page x1', 'under a form': 'sc-toggle x1' };
     want['File menu'] = { again: 'point@2 x0', 'under a question': 'point@2 x1', 'under a form': 'logo-btn x1 [left: File menu]' };
     want['All commands'] = { again: 'point@2 x1', 'under a question': 'point@5 x2', 'under a form': 'point@5 x2' };
@@ -153,6 +159,7 @@ export function registerDialogLifecycleTests({ test, skip, fresh, waitFn, seedOv
       const after = await state(pg);
       await edit();
       kept[how] = [after, await field().inputValue(), await pg.evaluate(() => (root.plugins || []).length)];
+      await pg.keyboard.press('Escape');   // out of the editor the way a person leaves it, or it reopens on this pack
     }
     assert.deepEqual(kept, Object.fromEntries(Object.keys(kept).map(how => [how, ['point@5 x1', 'Typed before ' + how, 0]])));
     await pg.close();
