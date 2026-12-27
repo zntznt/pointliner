@@ -205,6 +205,8 @@ export function registerSelectionTests({ test, skip, fresh, waitFn }) {
   test('another document starts clean, on the point it was left on if that is still there', { skip: skip() }, async () => {
     const pg = await fresh();
     await check(pg, {
+      'nothing picked in it, though the bar still counts the old ones': [['ctrl One', 'ctrl Three', 'replace'], '- | bar 2 selected | focus bar'],   // a quirk: the bar is not redrawn
+      'no anchor either: Shift+click opens the point': [['row Three', 'replace', 'shift Beta'], '- | focus Beta@0'],
       'nothing carried over': [['ctrl One', 'ctrl Three', 'replace', 'ArrowDown'], '- | on Alpha | focus page'],
       'up enters at the bottom': [['row Three', 'replace', 'ArrowUp'], '- | on Gamma | focus list'],
       'Shift has nothing to stretch': [['row Three', 'replace', 'Shift+ArrowDown'], '- | on Alpha | focus list'],
