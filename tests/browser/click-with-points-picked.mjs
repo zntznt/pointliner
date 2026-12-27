@@ -29,6 +29,7 @@ export function registerClickWithPointsPickedTests({ test, skip, fresh, waitFn, 
       assert.ok(at, 'precondition: the table leaves some of its point to click');
       await pg.mouse.click(at.x, at.y);
     },
+    fold: async (pg, t) => pg.locator('#outline .node', { has: await row(pg, t) }).first().locator('.collapse-btn').first().click(),
     clear: async pg => { await pg.locator('#nsb-clear').focus(); await pg.keyboard.press('Enter'); },
   };
   const texts = pg => pg.evaluate(() => { const f = n => n.children.flatMap(c => [c.text, ...(c.note ? [c.note] : []), ...f(c)]); return f(root); });
@@ -106,6 +107,8 @@ export function registerClickWithPointsPickedTests({ test, skip, fresh, waitFn, 
       'the right button': [['row Two', 'Shift+ArrowDown', 'right Five'], 'nothing'],
       'control, the right button with nothing picked': [['right Five'], 'nothing'],
     });
+    await start(pg); await frames(pg); await go(pg, ['row Two', 'Shift+ArrowDown', 'right Five']);
+    assert.deepEqual(await pg.evaluate(() => [document.querySelectorAll('[data-editing]').length, activeContentId]), [0, null], 'a right click opens no point, old or new');
     await pg.close();
   });
 
@@ -124,9 +127,14 @@ export function registerClickWithPointsPickedTests({ test, skip, fresh, waitFn, 
 
   test('with points picked, All commands from the toolbar still works on the row they were picked from', { skip: skip() }, async () => {
     const pg = await fresh();
-    await start(pg); await frames(pg); await go(pg, ['row Two', 'Shift+ArrowDown']);
-    await pg.locator('#btn-builder').click(); await frames(pg);
-    assert.equal(await pg.evaluate(() => nodeById(builderState?.nodeId)?.text), 'Kid');
+    // The second half: a press in the outline that opens no point keeps that row too, or the insert goes to the first one.
+    for (const [between, steps, want] of [['', ['row Two', 'Shift+ArrowDown'], 'Kid'], ['a cell', ['row Two', 'Shift+ArrowDown', 'cell'], 'Kid'], ['a note', ['row Two', 'Shift+ArrowDown', 'note'], 'Kid'],
+      ['a fold arrow', ['row Three', 'Shift+ArrowDown', 'fold Two'], 'Four'], ['a fold arrow, after Ctrl+click', ['ctrl One', 'ctrl Three', 'fold Two'], 'Three']]) {
+      await start(pg); await frames(pg); await go(pg, steps);
+      await pg.locator('#btn-builder').click(); await frames(pg);
+      assert.equal(await pg.evaluate(() => nodeById(builderState?.nodeId)?.text), want, between || 'straight from the bar');
+      await pg.evaluate(() => closeIo()); await frames(pg);
+    }
     await pg.close();
   });
 

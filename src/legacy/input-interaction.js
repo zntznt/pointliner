@@ -571,10 +571,10 @@ function clearSelection() {
   if (wasInBar && back && nodeById(back)) focusNode(back);
 }
 // For a press in the outline: the hand-back redraws the rows and drops it.
-function dropSelection() {
+function dropSelection(at = null) {   // at: the row the cursor stays on, when nothing is being opened
   selectedIds.clear();
-  selAnchorId = null;
-  selFocusId  = null;
+  selAnchorId = at;
+  selFocusId  = at;
   updateSelVisuals();
   updateNodeSelBar();
 }
@@ -1686,7 +1686,7 @@ document.addEventListener('selectionchange', updateSelToolbar);
 document.addEventListener('mousedown', e => {
   if (!e.target.closest('#sel-tb')) hideSelTb();
   if (selectedIds.size > 0 && !e.target.closest('.sel-check') && !e.target.closest('#node-sel-bar') && !e.target.closest('#bpop') && !e.target.closest('.bullet'))
-    e.target.closest('#outline') ? dropSelection() : clearSelection();   // in the outline, the press says where focus goes
+    e.target.closest('#outline') ? dropSelection(selFocusId || selAnchorId) : clearSelection();   // in the outline, the press says where focus goes
 });
 // #1210: route an empty-canvas click into a point. The document area below the last point (and the
 // wide side margins of a short doc) is bare <body>; a click there focuses <body>, which holds no
