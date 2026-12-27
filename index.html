@@ -3459,6 +3459,13 @@ function makeDocCache(name, compute) {
 
 let root      = mkRoot();
 let focusedId = null;
+// The one owner of the zoom: the point the page is opened on, null at home. Not DOM focus, not the row cursor.
+// shortcut: readers still use the variable above; the owner keeps no copy of it.
+const zoomRoot = {
+  to(id) { focusedId = id; },   // as given: undo sets it before the index is rebuilt, and render() goes home if the point is gone
+  home() { focusedId = null; },
+  restore(id) { focusedId = id && nodeById(id) ? id : null; },   // a remembered place, if the point is still there
+};
 let showDone  = true;   // #827 owner decision: completed points stay visible (struck through) by default; a persisted preference in the autosave payload still wins on restore
 let showNotes = true;   // global notes visibility (the header toggle); hidden notes leave a .note-ind mark
 // The verbosity dial — a 3-POSITION control (guided → standard → lean), cycled by ⌘⇧. or set
@@ -11255,7 +11262,7 @@ function glideTitle(from) {
 }
 function zoomInto(id, toWrite = false) {   // toWrite: a journal day, opened to add to it
   const from = firstCharRect(document.querySelector(`#outline .node-content[data-id="${CSS.escape(id)}"]`));
-  focusedId = id; render();   // render() commits any active edit
+  zoomRoot.to(id); render();   // render() commits any active edit
   // Land focus IN the zoomed view (#816, UXP-210): the first child is where a keyboard user zooms to work.
   // Not by tap: that raises the keyboard over a page opened to be read. Esc works anyway.
   const vp = nodeById(id);
@@ -11266,7 +11273,7 @@ function zoomInto(id, toWrite = false) {   // toWrite: a journal day, opened to 
   hideBlPanel();
   glideTitle(from);
 }
-function zoomTo(id)   { focusedId = id; render(); }
+function zoomTo(id)   { zoomRoot.to(id); render(); }
 
 // Fit the zoomed point's title inside its max height (--zoom-title-max). Shrink the font
 // from the CSS start size (--zoom-title-size, 30px desktop / 22px mobile) down to the
@@ -11564,7 +11571,7 @@ function clipboardFailMessage(door, n, mod) {
 function zoomOut() {
   if (!focusedId) return;
   const path = pathTo(focusedId);
-  focusedId = (!path || path.length <= 2) ? null : (path[path.length-2].id === root.id ? null : path[path.length-2].id);
+  zoomRoot.to((!path || path.length <= 2) ? null : (path[path.length-2].id === root.id ? null : path[path.length-2].id));
   render();
 }
 
@@ -11646,8 +11653,8 @@ function mkSep() { const s=document.createElement('span'); s.className='crumb-se
 // ══════════════════════════ DOMAIN: Render & bases ══════════════════════════
 // ─── render ──────────────────────────────────────────────────────────────────
 
-// The viewport render() last drew. Ten places assign `focusedId`, and render() is the one door
-// they all pass through, so the minted-point cleanup lives there (#1573).
+// The viewport render() last drew. render() is the one door every zoom
+// passes through, so the minted-point cleanup lives there (#1573).
 let _lastViewport = null;
 function render() {
   // #1573: the viewport changed since the last draw, so the point render() minted for the OLD one
@@ -11675,7 +11682,7 @@ function render() {
   const container = document.getElementById('outline');
   container.innerHTML = '';
   const vp = focusedId ? nodeById(focusedId) : root;
-  if (!vp) { focusedId = null; render(); return; }
+  if (!vp) { zoomRoot.home(); render(); return; }
 
   // zoomed INTO a base → the base is the whole view and renders full-width (see CSS)
   document.body.classList.toggle('base-zoom', !!(focusedId && vp.type === 'base'));
@@ -11908,7 +11915,7 @@ function render() {
       + (seDoc === 1 ? '' : 's') + ' in this document');
     // mousedown + keydown, never click: the caret invariant (P3-3), and the pair this file uses
     // everywhere else. One closure, so the two gestures cannot drift into doing different things.
-    const act = () => { focusedId = null; render(); announce('Zoomed out. ' + searchScopeSay(seDoc, seDoc, false)); };
+    const act = () => { zoomRoot.home(); render(); announce('Zoomed out. ' + searchScopeSay(seDoc, seDoc, false)); };
     out.addEventListener('mousedown', e => { e.preventDefault(); act(); });
     out.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } });
     seEl.appendChild(document.createElement('br'));
@@ -37606,7 +37613,7 @@ function restoreSnapshot(snap) {
   for (const k of SNAPSHOT_PRESERVE) if (k in root) keep[k] = root[k];
   root = unpackTree(snap.pieces);
   Object.assign(root, keep);
-  focusedId = snap.focusedId;
+  zoomRoot.to(snap.focusedId);
   buildIndex(root, null); resetDocCaches();
   // The toolbar toggle follows whatever root now holds (#1405). rollLog is preserved above, but the
   // sync keeps any other path that replaces root honest.
@@ -37929,7 +37936,7 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   if (hasFSA) { if (fh && !wf) saveLastFileHandle(fh, fname); else if (!fh) clearLastFileHandle(); }
   _wsWarned = false;    // fresh doc → a later lost-access event may warn again
   _wsPromptSnooze = 0;  // #845: a dismissed prompt's snooze belongs to the outgoing doc, not this one
-  focusedId = null;
+  zoomRoot.home();
   // The row cursor and the selection belong to the OUTGOING document (#1522).
   pointSelection.clear();
   clearTimeout(searchDebounce);
@@ -37969,8 +37976,8 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   markClean();
   plAnnounce('open');   // #847: tell peer tabs which document this tab now holds (they reply if they hold it too)
   // Restore a remembered zoom for this doc, but only if that point STILL EXISTS (the file
-  // may have changed on disk since we left). Guarded by nodeById; a missing/absent id stays at root.
-  if (restoreFocusId && nodeById(restoreFocusId)) focusedId = restoreFocusId;
+  // may have changed on disk since we left).
+  zoomRoot.restore(restoreFocusId);
   syncRollLogLabel();   // #1405: rollLog belongs to the DOCUMENT, so a swap must re-derive it too
   render();
 }
@@ -50310,7 +50317,7 @@ function applyAutosaveData(data) {
   migrateDocFootnotes(root);   // lift legacy per-node footnotes into the doc store (Phase A)
   applyDocSeed();              // #1243: seed the session RNG from this doc's seed (or Math.random if none)
   buildIndex(root, null); resetDocCaches();
-  focusedId = (data.focusedId && nodeById(data.focusedId)) ? data.focusedId : null;
+  zoomRoot.restore(data.focusedId);
   if (data.fileName) {
     fileName = data.fileName;
     renderFileName();

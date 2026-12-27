@@ -24,6 +24,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 - `root`
 - `focusedId`
+- `zoomRoot` — The one owner of the zoom: the point the page is opened on, null at home. Not DOM focus, not the row cursor.
 - `showDone`
 - `showNotes`
 - `VERBOSITY_TIERS` — The verbosity dial — a 3-POSITION control (guided → standard → lean), cycled by ⌘⇧. or set
@@ -705,7 +706,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## render
 
-- `_lastViewport` — The viewport render() last drew. Ten places assign `focusedId`, and render() is the one door
+- `_lastViewport` — The viewport render() last drew. render() is the one door every zoom
 - `render`
 - `_lastRenderFocusedId`
 
