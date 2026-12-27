@@ -44311,6 +44311,15 @@ test('a split and a join record the typing, close the point, then take their und
   }
   assert.match(fnBody(_src, 'pushUndo'), /undoStack\.push\(snapshot\(openId\)\)/);
 });
+test('a structural key closes the open point before it takes its undo snapshot', () => {
+  const close = fnBody(_src, 'closeThenPushUndo');
+  assert.ok(close.indexOf('ed.blur()') >= 0 && close.indexOf('pushUndo(ed ? id : undefined)') > close.indexOf('ed.blur()'), 'what closing writes goes under the snapshot');
+  for (const fn of ['indentNode', 'outdentNode', 'moveNode', 'duplicateNode']) {
+    assert.ok(fnBody(_src, fn).includes('closeThenPushUndo(id);'), `${fn} closes the point first`);
+    assert.doesNotMatch(fnBody(_src, fn), /\bpushUndo\(/, `${fn} takes no snapshot before that`);
+  }
+  assert.match(fnBody(_src, 'insertSiblingAfter'), /closeThenPushUndo\(id\);\s*parent\.children\.splice\(idx\+1, 0, nn\)/, 'and so does Enter at the end of a line');
+});
 // Copies used to share a key, so a point joined to its copy in an older document has two records with one. The first is what shows.
 test('two pills with one key: the first is the one kept when both are removed', () => {
   const node = { id: 'old1', text: '', dice: [{ key: 'k1', total: 7 }, { key: 'k1', total: 99 }] };
