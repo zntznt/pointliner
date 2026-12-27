@@ -1235,6 +1235,20 @@ const ioBack = document.getElementById('io-back');
 const ioCard = document.getElementById('io-card');
 let ioCancel = null;
 let ioReturnFocus = null;
+// The one owner of the card's lifecycle: how it cancels, where focus goes back, and the backdrop.
+// shortcut: dialogs still moving over write the two variables above; the session keeps no copy of them.
+const dialogSession = {
+  isOpen: () => ioBack.classList.contains('on'),
+  open(cancel, { keep = false, to } = {}) {   // keep: a dialog drawn again goes back where its first opening said
+    if (!keep || !this.isOpen()) ioReturnFocus = to === undefined ? dialogReturnTarget() : to;
+    ioCancel = cancel;
+    ioBack.classList.add('on');
+  },
+  cancel() { (ioCancel || closeIo)(); },
+  dropReturn() { ioReturnFocus = null; },
+  release(owner) { ioBack.classList.remove('on'); if (ioCancel === owner) ioCancel = null; },   // the File menu, which is not on the card
+  close() { const ret = ioReturnFocus; ioCancel = ioReturnFocus = null; ioBack.classList.remove('on'); return ret; },   // for closeIo alone
+};
 
 // Insert text at an input/textarea caret (used by the syntax-helper chips).
 function insertAtCaret(el, text) {
@@ -1388,7 +1402,7 @@ function dialogHelp(head, guideId) {
   head.appendChild(b);
 }
 
-// The one dialog header. Its close button runs ioCancel, the same exit Escape and the backdrop take.
+// The one dialog header. Its close button takes the same exit as Escape and the backdrop.
 function dialogHead({ icon, title, guideId, tone = '', nested = false }) {
   const head = document.createElement('div'); head.className = 'io-head';
   if (icon) { const ic = document.createElement('span'); ic.className = 'io-glyph ' + tone; setIcon(ic, icon); head.appendChild(ic); }
@@ -1398,7 +1412,7 @@ function dialogHead({ icon, title, guideId, tone = '', nested = false }) {
   if (!nested) {
     const x = document.createElement('button'); x.type = 'button'; x.className = 'io-close close-btn';
     setIcon(x, { fa: 'fa-solid fa-xmark', fb: '✕' }); x.title = 'Close (Esc)'; x.setAttribute('aria-label', 'Close');
-    x.addEventListener('click', () => (ioCancel || closeIo)());
+    x.addEventListener('click', () => dialogSession.cancel());
     head.appendChild(x);
   }
   return head;
@@ -1514,7 +1528,7 @@ function dialogReturnTarget() {
 function openDialogShell(opts) {
   const root = opts.root || ioCard;
   // Read BEFORE ioBack gains `.on` below, or a fresh open cannot be told from a rebuild.
-  const fresh = !ioBack.classList.contains('on');
+  const fresh = !dialogSession.isOpen();
   root.innerHTML = '';
 
   root.appendChild(dialogHead(opts));
@@ -1538,8 +1552,7 @@ function openDialogShell(opts) {
   };
   if (opts.read) wireDraft(opts.read, opts.apply || (() => {}));
 
-  // ONE cancel, bound to the dismiss button AND `ioCancel`, so the button, the backdrop and global
-  // Escape cannot diverge (UXP-246).
+  // ONE cancel for the dismiss button, the backdrop and global Escape (UXP-246).
   // Reads `stash` through the closure, so a draft wired later is still the one that runs.
   const close = () => { stash(); if (opts.onCancel) opts.onCancel(); else closeIo(); };
 
@@ -1565,13 +1578,10 @@ function openDialogShell(opts) {
   }
 
   if (!opts.nested) {
-    ioCancel = close;
-    // An in-place rebuild must not overwrite the return target captured on the first open.
-    if (fresh) ioReturnFocus = dialogReturnTarget();
+    dialogSession.open(close, { keep: true });
     root.setAttribute('aria-label', opts.ariaLabel || opts.title || '');
-    ioBack.classList.add('on');
     // A role=dialog aria-modal=true must take focus: otherwise Escape cannot close it (global
-    // Escape routes through ioCancel, which only fires for a key the dialog receives), Tab indents
+    // Escape routes through the session, which only fires for a key the dialog receives), Tab indents
     // the outline behind the scrim, and typing lands in the document under it. The shell is the
     // floor, so a caller cannot forget (#1497).
     //
@@ -1774,7 +1784,7 @@ function openInsertDialog(opts) {
   if (isNested) root.querySelectorAll('.io-field button').forEach(b => { if (!b.classList.contains('io-btn')) b.setAttribute('tabindex', '-1'); });
 
   // UXP-247: the shell places these in the §7.6 order (dismiss first, commit last) and binds the
-  // dismiss button to the same `close` that `ioCancel` and the backdrop use.
+  // dismiss button to the same `close` that Escape and the backdrop use.
   _shell.mountFooter([
     { key: 'cancel', role: 'dismiss', label: 'Cancel' },
     { key: 'ok', role: 'commit', label: opts.submitLabel || 'Insert', onClick: () => submit() },
@@ -1822,7 +1832,7 @@ function openInsertDialog(opts) {
     _dialogFormEl = okBtn;
     // Nested in builder: builder manages its own scrim and focus; no global dialog state
   } else {
-    validate();   // the rest of the non-nested setup (ioCancel, focus, aria, scrim) is the shell's
+    validate();   // the rest of the non-nested setup (cancel, focus, aria, scrim) is the shell's
   }
   requestAnimationFrame(() => {
     const f = root.querySelector('[data-first]');
@@ -1835,16 +1845,15 @@ function openInsertDialog(opts) {
 }
 function closeIo() {
   if (ioCard.classList.contains('builder-open')) { closeBuilderWindow(); return; }
-  ioBack.classList.remove('on');
+  const ret = dialogSession.close();
   ioCard.classList.remove('guide-open');
   ioCard.classList.remove('welcome');          // #1523: prevent leak across dialogs (as with the aria pair below)
-  ioCard.innerHTML = ''; ioCancel = null;
+  ioCard.innerHTML = '';
   ioCard.removeAttribute('aria-label');
   ioCard.removeAttribute('aria-labelledby');   // UXP-181: prevent leak across dialogs
   _welcomeOpen = false;   // #1192: whatever closed it, the Welcome chooser is no longer on the card
   setTimeout(replayTip, 300);
   setTimeout(maybeShowTouchHint, 900);   // #1880: a touch tip deferred by this dialog lands now, over the outline
-  const ret = ioReturnFocus; ioReturnFocus = null;
   if (!ret) return;
   try { focusReturnTarget(liveReturnTarget(ret, returnTwin)); } catch (_) {}
   // #1705: a commit that renders AFTER closing detaches the target again; follow it one frame on.
@@ -1900,7 +1909,7 @@ function closeBuilderWindow() {
   // 0 first and is corrected a frame later — a visible jump, and the wrong answer to anything that
   // reads the caret in between. Suppress the plain focus when we are restoring. The file menu sets
   // the same precedent: it restores INSTEAD of focusing, not in addition to.
-  if (restoreChromeReturn()) ioReturnFocus = null;
+  if (restoreChromeReturn()) dialogSession.dropReturn();
   closeIo();
 }
 // A window's card takes a click on a blank part of it (tabindex=-1), and the page keys with it. A list that
@@ -1925,17 +1934,15 @@ function keepPageKeys(e, card) {
   }
 }
 ioBack.addEventListener('mousedown', e => {
-  if (e.target === ioBack) { (ioCancel || closeIo)(); return; }
+  if (e.target === ioBack) { dialogSession.cancel(); return; }
   keepPageKeys(e, ioCard);
 });
 // Focus trap: Tab cycles within the dialog, never escaping to background content.
 // Escape: universal cancel for ANY open io-card dialog (P1-3 outward-resolve order).
-// Routed through ioCancel so every current and future dialog gets Esc-to-close for free,
-// instead of each dialog having to remember to wire it.
-// closeIo nulls ioCancel, so a dialog that ALSO registers its own Escape stays idempotent.
+// Routed through the session so every dialog gets Esc-to-close for free.
 ioBack.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
-    if (ioBack.classList.contains('on') && ioCancel) { e.preventDefault(); (e.target === ioCard && ioCard.classList.contains('builder-open') ? builderStepBack : ioCancel)(); }
+    if (dialogSession.isOpen()) { e.preventDefault(); e.target === ioCard && ioCard.classList.contains('builder-open') ? builderStepBack() : dialogSession.cancel(); }
     return;
   }
   if (e.key !== 'Tab') return;
@@ -1964,7 +1971,7 @@ ioBack.addEventListener('keydown', e => {
 //  (3) every promise dialog's finish() is idempotent and removes its own ioBack
 //      keydown listener on ANY teardown, so a superseded dialog's stale listener can
 //      never act on (or close) the next dialog.
-function ioCardBusy() { return ioBack.classList.contains('on'); }
+function ioCardBusy() { return dialogSession.isOpen(); }
 let _bgDialogChain = Promise.resolve();   // background dialogs are strictly serialized
 function withBgDialog(open) {
   const run = _bgDialogChain.then(async () => {

@@ -972,7 +972,7 @@ function touchHintDue(isTouch, seen, dialogOpen) { return !!isTouch && !seen && 
 function maybeShowTouchHint() {
   let seen;
   try { seen = localStorage.getItem(TOUCH_HINT_KEY); } catch (_) { return; }
-  if (!touchHintDue(IS_TOUCH, seen, ioBack.classList.contains('on'))) return;   // closeIo retries it
+  if (!touchHintDue(IS_TOUCH, seen, dialogSession.isOpen())) return;   // closeIo retries it
   try { localStorage.setItem(TOUCH_HINT_KEY, '1'); } catch (_) {}
   // Route through flashHint, never hand-write the shared element (#660): flashHint consults
   // toastGate (an active error toast keeps its dwell), resets neutral styling, and scales the dwell with the message length (hintDwell caps at 6s, ample for

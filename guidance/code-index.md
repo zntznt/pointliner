@@ -1519,6 +1519,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `ioCard`
 - `ioCancel`
 - `ioReturnFocus`
+- `dialogSession` — The one owner of the card's lifecycle: how it cancels, where focus goes back, and the backdrop.
 - `insertAtCaret` — Insert text at an input/textarea caret (used by the syntax-helper chips).
 - `caretEnd` — Syntax-helper chips shown beneath the dice / markov fields. These are built
 - `diceAddDie` — Add a die: if the formula already ends with this exact die, bump its count
@@ -1530,7 +1531,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `buildChipRow` — Build the shared .io-chip button row. Each chip either inserts a string snippet at the caret
 - `MARKOV_CHIPS`
 - `dialogHelp` — A `?` help button for a dialog header (#466): deep-links to the Concept guide entry
-- `dialogHead` — The one dialog header. Its close button runs ioCancel, the same exit Escape and the backdrop take.
+- `dialogHead` — The one dialog header. Its close button takes the same exit as Escape and the backdrop.
 
 ## container-agnostic dialog root
 

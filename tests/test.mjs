@@ -30952,7 +30952,7 @@ test('#1880 touchHintDue: the touch tip waits for a dialog to close, and shows o
 
 test('#1880 the touch tip is deferred past the Welcome chooser and keyed only when shown (src pins)', () => {
   const th = fnBody(_src, 'maybeShowTouchHint');
-  const gate = th.indexOf("if (!touchHintDue(IS_TOUCH, seen, ioBack.classList.contains('on'))) return;");
+  const gate = th.indexOf("if (!touchHintDue(IS_TOUCH, seen, dialogSession.isOpen())) return;");
   assert.ok(gate > 0, 'the tip asks touchHintDue with the live dialog state');
   assert.ok(gate < th.indexOf('localStorage.setItem(TOUCH_HINT_KEY'), 'the key is written only after the gate passes');
   assert.ok(fnBody(_src, 'closeIo').includes('setTimeout(maybeShowTouchHint, 900);'), 'closing a dialog retries a deferred tip');
@@ -35076,9 +35076,10 @@ test('#1464 B3: a dialog never hands focus back to a surface that closed behind 
   assert.match(drt, /return a;/, 'and otherwise the active element, unchanged');
   // CENSUS: no capture site may still read activeElement raw, or the rule holds at twelve places
   // and not the thirteenth. This is the ratchet: a new dialog added later joins by construction.
-  assert.equal((_src.match(/ioReturnFocus = document\.activeElement/g) || []).length, 0,
+  assert.equal((_src.match(/ioReturnFocus = .*document\.activeElement/g) || []).length, 0,
     'every capture routes through the helper');
-  const captures = (_src.match(/ioReturnFocus = dialogReturnTarget\(\)/g) || []).length;
+  assert.doesNotMatch(_src, /dialogSession\.open\([^\n]*to: document\.activeElement/, 'and none hands the raw element to the session');
+  const captures = (_src.match(/ioReturnFocus = dialogReturnTarget\(\)|dialogSession\.open\((?!.*\bto:)/g) || []).length;
   assert.ok(captures >= 13, `the capture sites must all still be there, found ${captures}`);
 });
 
@@ -36627,14 +36628,15 @@ test('dismissing the picker returns the caret where it was, and only once', () =
   // re-enters edit with the caret at offset 0 — so typing PREPENDED: "Roll {" + Esc + "2d6}" gave
   // "2d6}Roll {". armChromeReturn() already captured the live offset; nothing consumed it.
   const cbw = fnBody(_src, 'closeBuilderWindow');
-  assert.ok(/if \(restoreChromeReturn\(\)\) ioReturnFocus = null;/.test(cbw),
+  assert.ok(/if \(restoreChromeReturn\(\)\) dialogSession\.dropReturn\(\);/.test(cbw),
     'the chrome-return restores the caret AND suppresses the plain focus');
   assert.ok(cbw.indexOf('restoreChromeReturn()') < cbw.indexOf('closeIo()'),
     'suppression must happen before closeIo reads ioReturnFocus');
   // Why suppression rather than both: closeIo is synchronous, restoreChromeReturn defers to a rAF,
   // so running both lands the caret at 0 first and corrects it a frame later.
   assert.ok(/requestAnimationFrame/.test(fnBody(_src, 'restoreChromeReturn')), 'restore is deferred to a frame');
-  assert.ok(/const ret = ioReturnFocus; ioReturnFocus = null;/.test(fnBody(_src, 'closeIo')), 'closeIo focuses synchronously');
+  assert.ok(/const ret = dialogSession\.close\(\);[\s\S]*\n  try \{ focusReturnTarget\(/.test(fnBody(_src, 'closeIo')), 'closeIo focuses synchronously');
+  assert.match(_src, /close\(\) \{ const ret = ioReturnFocus; ioCancel = ioReturnFocus = (?:form = )?null;/, 'and nothing is left for the next close');
   // The nested-dialog path sets its own caret, so it must disarm rather than be overwritten.
   assert.ok(_src.includes('if (_restoreState) { builderRestoreTrigger(); chromeReturn = null; }'),
     'builderRestoreTrigger owns the caret on its path and disarms the chrome-return');
@@ -38538,7 +38540,7 @@ test('UXP-247 the dialog shell is the one place a dialog shell lives', () => {
   // ONE cancel behind the button, the backdrop and global Escape. Three copies is how they drift.
   assert.ok(/const close = \(\) => \{ stash\(\); if \(opts\.onCancel\) opts\.onCancel\(\); else closeIo\(\); \};/.test(_src),
     'close must stash first, then run the caller teardown or the default');
-  assert.ok(/ioCancel = close;/.test(_src), 'the shell binds the same close to the global Escape path');
+  assert.ok(fnBody(_src, 'openDialogShell').includes('dialogSession.open(close, { keep: true });'), 'the shell binds the same close to the global Escape path');
   // The §7.6 footer order is enforced by construction, so a caller cannot get it wrong by listing
   // its buttons in whatever order it built them.
   assert.ok(/spec\.filter\(b => b\.role === 'dismiss' \|\| b\.role === 'neutral'\)/.test(_src),
@@ -38546,11 +38548,10 @@ test('UXP-247 the dialog shell is the one place a dialog shell lives', () => {
   assert.ok(/spec\.filter\(b => b\.role === 'danger'\)/.test(_src), 'danger takes the final slot');
   // The in-place-rebuild signal, promoted from openAppearanceDialog's one-off _apprFresh. Must be
   // read BEFORE ioBack gains `.on`, or a rebuild is indistinguishable from a fresh open.
-  assert.ok(/const fresh = !ioBack\.classList\.contains\('on'\);\s*\n\s*root\.innerHTML = '';/.test(_src),
+  assert.ok(/const fresh = !dialogSession\.isOpen\(\);\s*\n\s*root\.innerHTML = '';/.test(_src),
     'fresh must be sampled before the shell touches the scrim');
-  // #1464: the `if (fresh)` guard is what this pins, and it is unchanged; only the target
-  // expression moved behind dialogReturnTarget().
-  assert.ok(/if \(fresh\) ioReturnFocus = dialogReturnTarget\(\);/.test(_src),
+  // The session holds that guard now: `keep` reads the target only when nothing is open yet.
+  assert.ok(_src.includes('if (!keep || !this.isOpen()) ioReturnFocus = to === undefined ? dialogReturnTarget() : to;'),
     'an in-place rebuild must not overwrite the return target from the first open');
   // openInsertDialog is built ON the shell — the proof case, since it carries the nested-in-builder
   // path and the bulk of the existing pins.
@@ -39532,13 +39533,16 @@ test('UXP-247 ratchet: hand-rolled dialog shells may only ever decrease', () => 
   // So this is a RATCHET. It locks in the progress made and blocks a 23rd, and the number may only
   // ever be lowered — never raised to accommodate a new hand-rolled dialog.
   const assigns = (_src.match(/^\s*ioCancel = (?!null)/gm) || []);
-  // one of these IS the shell's own; the rest are the not-yet-migrated dialogs
-  assert.ok(/ioCancel = close;/.test(_src), 'the shell must be one of them');
-  // 17 = the shell's own + the 16 dialogs not yet migrated. It was 22 before this change.
+  // one of these IS the session's own; the rest are the not-yet-migrated dialogs
+  assert.ok(/ioCancel = cancel;/.test(_src), 'the session must be one of them');
+  // 17 = the session's own + the 16 dialogs not yet migrated. It was 22 before this change.
   const MAX = 17;
   assert.ok(assigns.length <= MAX,
     `a new dialog is hand-rolling its shell (${assigns.length} > ${MAX}). Use openDialogShell: ` +
     'a dialog that assigns ioCancel itself will miss every fix made at the shell, which is UXP-247.');
+  // Opening the session outside the shell is hand-rolling too: the session, the shell and 16 dialogs.
+  const opens = _src.match(/dialogSession\.open\(/g) || [];
+  assert.ok(assigns.length + opens.length <= 18, `a new dialog opens the session itself (${assigns.length} + ${opens.length}). Use openDialogShell.`);
   // And the ones that use the shell must keep using it. #518's import dialog is the sixth shell user
   // (a NEW dialog built on the shell, the correct direction — the ratchet only blocks new HAND-ROLLED
   // shells, counted via `ioCancel =` above, which the import dialog does not add).
