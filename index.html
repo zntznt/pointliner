@@ -37747,14 +37747,17 @@ function applyEntry(entry, intoStack, dir) {
   trimStack(intoStack);
 }
 
+function leaveTableCell() { document.activeElement?.closest?.('.mt-cell')?.blur(); }   // records what was typed there; still focused, the redraw would make it write its old value back
 function undo() {
   flushActiveTextEdit();
+  leaveTableCell();
   if (!undoStack.length) { flashHint('Nothing more to undo'); return; }   // #1796: P4, never a silent no-op
   applyEntry(undoStack.pop(), redoStack, 'prev');
 }
 
 function redo() {
   flushActiveTextEdit();   // #1702: record fresh typing first, which ends the redo branch
+  leaveTableCell();
   if (!redoStack.length) { flashHint('Nothing more to redo'); return; }
   applyEntry(redoStack.pop(), undoStack, 'next');
 }
