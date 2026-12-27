@@ -215,14 +215,12 @@ function openFileMenu() {
     if (el) { el.style.display = online ? '' : 'none'; el.hidden = !online; }
   }
   // Open centered over the shared #io-back scrim, like the concept guide. Route scrim-click + Escape
-  // through the shared ioCancel, and return focus to the logo. (#603)
+  // through the shared session, and return focus to the logo. (#603)
   const search = document.getElementById('fm-search');
   if (search) search.value = '';
   fmRestoreAll();                 // full single page, no stale search filter
   fmSetActiveNav('document');     // start at the top (Document); the page scrolls from here
-  ioBack.classList.add('on');
-  ioCancel = closeFileMenu;
-  ioReturnFocus = logoBtn;
+  dialogSession.open(closeFileMenu, { to: logoBtn });
   fileMenu.classList.add('on');
   logoBtn.setAttribute('aria-expanded', 'true');
   const pane = document.getElementById('fm-pane');
@@ -235,9 +233,8 @@ function closeFileMenu() {
   // concept guide (which also live in #io-back). Only touch the scrim when WE opened it. (#603)
   if (!fileMenu.classList.contains('on')) return;
   fileMenu.classList.remove('on');
-  ioBack.classList.remove('on');          // #603: hide the shared scrim (only reached when the menu was open)
+  dialogSession.release(closeFileMenu);   // #603: hide the shared scrim (only reached when the menu was open)
   setTimeout(replayTip, 300);
-  if (ioCancel === closeFileMenu) ioCancel = null;   // don't leak our cancel to the next dialog
   logoBtn.setAttribute('aria-expanded', 'false');
   if (fileMenu.contains(document.activeElement)) logoBtn.focus();
   // Drop any armed caret-return on close. The Escape path restores it FIRST (so this clear is a

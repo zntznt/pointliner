@@ -33447,8 +33447,8 @@ test('#603 — the file menu uses the two-pane overlay shell (nav + search + cat
     assert.ok(menu.includes(`data-cat="${c}"`), `the ${c} category is missing from the menu`);
   }
   // openFileMenu opens over the scrim, not as a corner dropdown.
-  assert.ok(GUIDE_SRC.includes("ioBack.classList.add('on')") && GUIDE_SRC.includes('ioCancel = closeFileMenu'),
-    'openFileMenu must show the #io-back scrim and route cancel through ioCancel');
+  assert.ok(fnBody(GUIDE_SRC, 'openFileMenu').includes('dialogSession.open(closeFileMenu, { to: logoBtn });'),
+    'openFileMenu must show the #io-back scrim and route cancel through the session');
   assert.ok(!/fileMenu\.style\.(top|left)\s*=/.test(GUIDE_SRC), 'the old corner-positioning of the menu must be gone');
   // Adversarial-review fixes that must not regress:
   assert.ok(GUIDE_SRC.includes('id="fm-noresults"'), 'the search no-results state (P4) is missing');   // F2
@@ -33540,7 +33540,7 @@ test('#603 — closeFileMenu no-ops when the menu is closed (does not kill the s
   const fn = fnBody(GUIDE_SRC, 'closeFileMenu');
   const guardAt = fn.search(/if \(!fileMenu\.classList\.contains\('on'\)\) return/);
   assert.ok(guardAt >= 0, 'closeFileMenu must early-return when the menu is not open');
-  const scrimAt = fn.indexOf("ioBack.classList.remove('on')");
+  const scrimAt = fn.indexOf('dialogSession.release(closeFileMenu)');
   assert.ok(scrimAt > guardAt, 'the not-open guard must come BEFORE removing the shared scrim');
 });
 
@@ -39531,7 +39531,7 @@ test('UXP-247 ratchet: hand-rolled dialog shells may only ever decrease', () => 
   // one of these IS the session's own; the rest are the not-yet-migrated dialogs
   assert.ok(/ioCancel = cancel;/.test(_src), 'the session must be one of them');
   // The session's own, plus the dialogs not yet migrated. It was 22 before the shell and 17 before the session.
-  const MAX = 3;
+  const MAX = 2;
   assert.ok(assigns.length <= MAX,
     `a new dialog is hand-rolling its shell (${assigns.length} > ${MAX}). Use openDialogShell: ` +
     'a dialog that assigns ioCancel itself will miss every fix made at the shell, which is UXP-247.');
