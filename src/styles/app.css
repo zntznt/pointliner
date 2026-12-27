@@ -1272,8 +1272,8 @@ body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
 .node-content pre.md-code{font-family:var(--mono);font-size:var(--em-sm);background:var(--cbg);border:1px solid var(--bdr);padding:10px 16px;border-radius:var(--r-md);overflow-x:auto;margin:4px 0;white-space:pre;line-height:1.5}
 .node-content pre.md-code code{background:none;padding:0;font-size:1em;border-radius:0}
 /* while editing a code node the raw ``` text shows in monospace */
-.nt-code>.node-row>.node-content[data-editing]{font-family:var(--mono);font-size:var(--em-sm);line-height:1.5}
-.nt-code>.node-row:not(:has([data-editing])){--line:calc(.84*1.5*1.0625rem + 20px)}
+.nt-code>.node-row>.node-content[data-editing]{font-family:var(--mono);font-size:var(--em-sm);line-height:1.5;margin-block:calc(11px - 1.5em);white-space:pre;overflow-x:auto} /* each fence line stands where the closed box has 11px, so opening moves nothing */
+.nt-code>.node-row{--line:calc(.84*1.5*1.0625rem + 20px)}
 .nt-code>.node-row>.bullet .bullet-dot{opacity:.25}
 /* paragraph. The ¶ REPLACES the dot in place: display:none (not opacity:0) removes the
    invisible placeholder dot from the flex flow, so the ¶ sits at the same x as every other

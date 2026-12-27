@@ -870,6 +870,25 @@ async function markersHold(opts) {
   assert.deepEqual(pg.__errs, []);
   await ctx.close();
 }
+// The fences are two lines only the editor shows, and it wrapped the long lines the closed box scrolls: all below dropped.
+test('opening a code block moves nothing below it, long lines included', { skip: skip() }, async () => {
+  for (const [where, opts] of [['light', {}], ['dark', { colorScheme: 'dark' }], ['a phone', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }]]) {
+    const ctx = await browser.newContext(opts), pg = await bootIn(ctx);
+    for (const [what, code] of [['one line', 'let a = 1;'], ['three lines', 'let a = 1;\n\nlet b = 2;'], ['a long line', 'let a = ' + '1 + '.repeat(80) + '1;\nlet b = 2;']]) {
+      await pg.evaluate(code => { commitActiveEdit(); root.children = [mkNode('Before'), mkNode('```js\n' + code + '\n```'), mkNode('After')]; root.children.forEach(rederiveFromText); buildIndex(root, null); markDirty(); render(); document.activeElement?.blur(); }, code);
+      await settle(pg);
+      // [top of the first code line, middle of the dot, top of the next point]
+      const at = () => pg.evaluate(() => { const [, n, after] = root.children, el = document.querySelector(`.node[data-id="${n.id}"]`), w = document.createTreeWalker(el.querySelector('.node-content'), NodeFilter.SHOW_TEXT); let t, i = -1; while (i < 0 && (t = w.nextNode())) i = t.data.indexOf('let a');
+        const r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + 1); const d = el.querySelector('.bullet-dot').getBoundingClientRect(); return [r.getBoundingClientRect().top, (d.top + d.bottom) / 2, document.querySelector(`.node[data-id="${after.id}"]`).getBoundingClientRect().top]; });
+      const shut = await at(); await pg.evaluate(() => focusNodeAtOffset(root.children[1].id, 8)); await settle(pg);
+      assert.match(await pg.evaluate(() => document.activeElement.textContent), /^```js/, 'precondition: open, with its fences');
+      const open = await at();
+      ['the code', 'the dot', 'the next point'].forEach((it, i) => assert.ok(Math.abs(open[i] - shut[i]) <= 1, `${where}, ${what}: opening moved ${it} ${open[i] - shut[i]}px`));
+    }
+    assert.deepEqual(pg.__errs, []);
+    await ctx.close();
+  }
+});
 // A flex or grid box makes every loose run of text beside a bold word, a pill or a search hit a column of its own.
 test('every kind of line reads as one sentence, whatever is in it, and a search moves none of them', { skip: skip() }, async () => {
   for (const phone of [false, true]) {
