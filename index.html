@@ -3512,6 +3512,24 @@ const parentMap = new Map(); // id → parent node (null for root)
 let selectedIds  = new Set();
 let selAnchorId  = null;
 let selFocusId   = null;  // keyboard cursor (moveable selection end), UXP-57
+// The one owner of the picked points, their anchor and the row cursor. State only: drawing, speech and focus
+// stay with its callers. Not the zoom, DOM focus or the text caret.
+// shortcut: readers still use the variables above; it keeps no copy.
+const pointSelection = {
+  clear() { selectedIds.clear(); selAnchorId = selFocusId = null; },
+  cursorTo(id) { selectedIds.clear(); selAnchorId = selFocusId = id; },
+  toggle(id) {   // the anchor taken out hands over to the last point picked
+    if (!selectedIds.delete(id)) { selectedIds.add(id); selAnchorId = id; }
+    else if (selAnchorId === id) selAnchorId = [...selectedIds].at(-1) ?? null;
+  },
+  rangeTo(id, rows, index) {   // the cursor stays; with no anchor on screen, `id` joins and becomes it
+    const a = selAnchorId ? index.get(selAnchorId) : null, b = index.get(id);
+    if (a == null || b == null) { selectedIds.add(id); selAnchorId = id; return; }
+    selectedIds.clear();
+    for (let i = Math.min(a, b); i <= Math.max(a, b); i++) selectedIds.add(rows[i].node.id);
+  },
+  extendTo(id, from) { selAnchorId ||= from; selFocusId = id; },   // Shift+Arrow, before rangeTo
+};
 let nodeClipboard = null;
 
 function mkRoot() {
@@ -22466,7 +22484,7 @@ function enterEdit(content, node) {
   if (node.type === 'base') {
     if (content.dataset.editing) return;
     if (selectedIds.size > 0) dropSelection();
-    selAnchorId = node.id;
+    pointSelection.cursorTo(node.id);
     content.dataset.editing = '1';
     content.dataset.prevText = node.text;
     // Hide the interactive widget; show raw markdown text so the user can edit it.
@@ -22475,13 +22493,11 @@ function enterEdit(content, node) {
     content.contentEditable = 'true';
     content.textContent = node.text;
     activeContentId = node.id;
-    selFocusId = node.id;
     scheduleReconcile();
     return;
   }
   if (selectedIds.size > 0) dropSelection();
-  selAnchorId = node.id;
-  selFocusId = node.id;
+  pointSelection.cursorTo(node.id);
   content.dataset.editing = '1';
   content.dataset.prevText = node.text; // baseline for a lightweight text-undo entry
   if (node.type === 'code') content.dataset.fences = codeFenceLines(node); else delete content.dataset.fences;
@@ -23364,9 +23380,7 @@ function clearSelection() {
 }
 // For a press in the outline: the hand-back redraws the rows and drops it.
 function dropSelection(at = null) {   // at: the row the cursor stays on, when nothing is being opened
-  selectedIds.clear();
-  selAnchorId = at;
-  selFocusId  = at;
+  pointSelection.cursorTo(at);
   updateSelVisuals();
   updateNodeSelBar();
 }
@@ -23427,9 +23441,7 @@ function pillWithRole(html) {
 // later caller cannot drift on what the cursor does or how it reads.
 function moveRowCursor(id, opts) {
   if (id == null) return false;
-  selectedIds.clear();
-  selAnchorId = id;
-  selFocusId  = id;
+  pointSelection.cursorTo(id);
   ensureRowVisible(id);
   updateSelVisuals();
   updateNodeSelBar();
@@ -23505,37 +23517,22 @@ document.getElementById('node-sel-bar').addEventListener('keydown', e => {
   btns[to].focus();
 });
 
-// Cmd/Ctrl-click: add or remove ONE point, the file-manager toggle. Sets the new anchor, so a
-// following Shift-click ranges from here. Removing the last point clears the selection.
+// Cmd/Ctrl-click: add or remove ONE point, the file-manager toggle.
 function toggleSelect(id) {
-  if (selectedIds.has(id)) {
-    selectedIds.delete(id);
-    if (selAnchorId === id) selAnchorId = selectedIds.size ? [...selectedIds][selectedIds.size - 1] : null;
-    if (selectedIds.size === 0) { clearSelection(); return; }
-  } else {
-    selectedIds.add(id);
-    selAnchorId = id;
-  }
+  pointSelection.toggle(id);
+  if (selectedIds.size === 0) { clearSelection(); return; }
   updateSelVisuals();
   updateNodeSelBar();
 }
 
 function rangeSelectTo(id) {
-  if (!selAnchorId) { selectedIds.add(id); selAnchorId = id; updateSelVisuals(); updateNodeSelBar(); return; }
-  const ai = flatIndex.get(selAnchorId) ?? -1;
-  const bi = flatIndex.get(id) ?? -1;
-  if (ai === -1 || bi === -1) { selectedIds.add(id); selAnchorId = id; updateSelVisuals(); updateNodeSelBar(); return; }
-  selectedIds.clear();
-  const lo = Math.min(ai, bi), hi = Math.max(ai, bi);
-  for (let i = lo; i <= hi; i++) selectedIds.add(flatRows[i].node.id);
+  pointSelection.rangeTo(id, flatRows, flatIndex);
   updateSelVisuals();
   updateNodeSelBar();
 }
 
 // #1522: which remembered id the arrows act from, or null when neither is still on screen. A STALE
-// id is not a nullish one: after `adoptDoc`, `selFocusId`/`selAnchorId` can point into the DISCARDED
-// document, so a bare `??` chain never reaches its fallback and the arrows do nothing while the page
-// scrolls. `live` is the membership test. Pure.
+// id is not a nullish one, so a bare `??` chain never reaches its fallback. `live` is the membership test. Pure.
 function rowCursorAnchorId(focusId, anchorId, live) {
   const ok = id => id != null && !!live(id);
   return ok(focusId) ? focusId : ok(anchorId) ? anchorId : null;
@@ -37928,9 +37925,8 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   _wsWarned = false;    // fresh doc → a later lost-access event may warn again
   _wsPromptSnooze = 0;  // #845: a dismissed prompt's snooze belongs to the outgoing doc, not this one
   focusedId = null;
-  // The row cursor and the selection belong to the OUTGOING document (#1522): a stale `selFocusId`
-  // names a node this document never contained, so the arrows move nothing and scroll the page.
-  selectedIds.clear(); selAnchorId = null; selFocusId = null;
+  // The row cursor and the selection belong to the OUTGOING document (#1522).
+  pointSelection.clear();
   clearTimeout(searchDebounce);
   clearTimeout(_agendaTimer); _agendaTimer = null;   // a pending agenda rebuild belongs to the outgoing doc
   searchQuery = ''; searchQueryLC = ''; searchTerms = [];
@@ -49388,8 +49384,7 @@ document.addEventListener('keydown', e => {
     if (!nextId) return;
     e.preventDefault();
     if (e.shiftKey) {
-      if (!selAnchorId) selAnchorId = fromId;
-      selFocusId = nextId;
+      pointSelection.extendTo(nextId, fromId);
       rangeSelectTo(nextId);
     } else {
       moveRowCursor(nextId);   // announced (P3-5) (#1490)
@@ -50389,7 +50384,7 @@ async function restoreEarlierVersion() {
     // The restore swaps `root` as adoptDoc does, so the history and selection recorded against the
     // replaced tree go too: a stale text entry would write its old text into the restored point (#1522).
     undoStack.length = 0; redoStack.length = 0; removedPills.clear();
-    selectedIds.clear(); selAnchorId = null; selFocusId = null;
+    pointSelection.clear();
     markDirty();                 // the restored state differs from disk; let it re-autosave (and re-snapshot)
     render();
     flashHint('Restored the earlier version');

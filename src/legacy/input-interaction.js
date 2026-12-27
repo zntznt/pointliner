@@ -572,9 +572,7 @@ function clearSelection() {
 }
 // For a press in the outline: the hand-back redraws the rows and drops it.
 function dropSelection(at = null) {   // at: the row the cursor stays on, when nothing is being opened
-  selectedIds.clear();
-  selAnchorId = at;
-  selFocusId  = at;
+  pointSelection.cursorTo(at);
   updateSelVisuals();
   updateNodeSelBar();
 }
@@ -635,9 +633,7 @@ function pillWithRole(html) {
 // later caller cannot drift on what the cursor does or how it reads.
 function moveRowCursor(id, opts) {
   if (id == null) return false;
-  selectedIds.clear();
-  selAnchorId = id;
-  selFocusId  = id;
+  pointSelection.cursorTo(id);
   ensureRowVisible(id);
   updateSelVisuals();
   updateNodeSelBar();
@@ -713,37 +709,22 @@ document.getElementById('node-sel-bar').addEventListener('keydown', e => {
   btns[to].focus();
 });
 
-// Cmd/Ctrl-click: add or remove ONE point, the file-manager toggle. Sets the new anchor, so a
-// following Shift-click ranges from here. Removing the last point clears the selection.
+// Cmd/Ctrl-click: add or remove ONE point, the file-manager toggle.
 function toggleSelect(id) {
-  if (selectedIds.has(id)) {
-    selectedIds.delete(id);
-    if (selAnchorId === id) selAnchorId = selectedIds.size ? [...selectedIds][selectedIds.size - 1] : null;
-    if (selectedIds.size === 0) { clearSelection(); return; }
-  } else {
-    selectedIds.add(id);
-    selAnchorId = id;
-  }
+  pointSelection.toggle(id);
+  if (selectedIds.size === 0) { clearSelection(); return; }
   updateSelVisuals();
   updateNodeSelBar();
 }
 
 function rangeSelectTo(id) {
-  if (!selAnchorId) { selectedIds.add(id); selAnchorId = id; updateSelVisuals(); updateNodeSelBar(); return; }
-  const ai = flatIndex.get(selAnchorId) ?? -1;
-  const bi = flatIndex.get(id) ?? -1;
-  if (ai === -1 || bi === -1) { selectedIds.add(id); selAnchorId = id; updateSelVisuals(); updateNodeSelBar(); return; }
-  selectedIds.clear();
-  const lo = Math.min(ai, bi), hi = Math.max(ai, bi);
-  for (let i = lo; i <= hi; i++) selectedIds.add(flatRows[i].node.id);
+  pointSelection.rangeTo(id, flatRows, flatIndex);
   updateSelVisuals();
   updateNodeSelBar();
 }
 
 // #1522: which remembered id the arrows act from, or null when neither is still on screen. A STALE
-// id is not a nullish one: after `adoptDoc`, `selFocusId`/`selAnchorId` can point into the DISCARDED
-// document, so a bare `??` chain never reaches its fallback and the arrows do nothing while the page
-// scrolls. `live` is the membership test. Pure.
+// id is not a nullish one, so a bare `??` chain never reaches its fallback. `live` is the membership test. Pure.
 function rowCursorAnchorId(focusId, anchorId, live) {
   const ok = id => id != null && !!live(id);
   return ok(focusId) ? focusId : ok(anchorId) ? anchorId : null;

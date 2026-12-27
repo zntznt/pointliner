@@ -95,6 +95,24 @@ const parentMap = new Map(); // id → parent node (null for root)
 let selectedIds  = new Set();
 let selAnchorId  = null;
 let selFocusId   = null;  // keyboard cursor (moveable selection end), UXP-57
+// The one owner of the picked points, their anchor and the row cursor. State only: drawing, speech and focus
+// stay with its callers. Not the zoom, DOM focus or the text caret.
+// shortcut: readers still use the variables above; it keeps no copy.
+const pointSelection = {
+  clear() { selectedIds.clear(); selAnchorId = selFocusId = null; },
+  cursorTo(id) { selectedIds.clear(); selAnchorId = selFocusId = id; },
+  toggle(id) {   // the anchor taken out hands over to the last point picked
+    if (!selectedIds.delete(id)) { selectedIds.add(id); selAnchorId = id; }
+    else if (selAnchorId === id) selAnchorId = [...selectedIds].at(-1) ?? null;
+  },
+  rangeTo(id, rows, index) {   // the cursor stays; with no anchor on screen, `id` joins and becomes it
+    const a = selAnchorId ? index.get(selAnchorId) : null, b = index.get(id);
+    if (a == null || b == null) { selectedIds.add(id); selAnchorId = id; return; }
+    selectedIds.clear();
+    for (let i = Math.min(a, b); i <= Math.max(a, b); i++) selectedIds.add(rows[i].node.id);
+  },
+  extendTo(id, from) { selAnchorId ||= from; selFocusId = id; },   // Shift+Arrow, before rangeTo
+};
 let nodeClipboard = null;
 
 function mkRoot() {

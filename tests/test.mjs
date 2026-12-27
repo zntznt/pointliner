@@ -16344,7 +16344,7 @@ test('#1522 a document swap leaves no cursor pointing at a discarded point', () 
   // the `focusedId` reset that was already there.
   const ad = fnBody(_src, 'adoptDoc');
   assert.ok(ad, 'adoptDoc must exist');
-  assert.ok(/focusedId = null;[\s\S]{0,600}selectedIds\.clear\(\); selAnchorId = null; selFocusId = null;/.test(ad),
+  assert.ok(/focusedId = null;[\s\S]{0,600}pointSelection\.clear\(\);/.test(ad),
     'a swap must drop the row cursor and the selection, not just the zoom');
 
   // ---- 4. THE DEFENCE. The arrow handler asks flatIndex rather than trusting the variable.
@@ -25117,7 +25117,7 @@ test('Restore earlier version drops the history and selection of the replaced tr
   const rest = fnBody(_src, 'restoreEarlierVersion');
   const iApply = rest.indexOf('if (!applyAutosaveData(data))');
   const iClear = rest.indexOf('undoStack.length = 0; redoStack.length = 0;');
-  const iSel = rest.indexOf('selectedIds.clear(); selAnchorId = null; selFocusId = null;');
+  const iSel = rest.indexOf('pointSelection.clear();');
   const iRender = rest.indexOf('render();');
   assert.ok(iApply > -1 && iClear > iApply, 'both stacks are cleared after a successful restore');
   assert.ok(iSel > iApply && iSel < iRender, 'the selection is reset before the repaint (#1522)');
@@ -43498,13 +43498,13 @@ test('#1490 blur leaves a cursor behind, and Enter gets back in at that point', 
 
   // One writer for the cursor, so the arrows and the Escape rung cannot drift.
   const mv = fnBody(_src, 'moveRowCursor');
-  assert.match(mv, /selFocusId {2}= id;/);
+  assert.match(mv, /pointSelection\.cursorTo\(id\);/);
   assert.match(mv, /announce\(rowCursorSay\(rowSpokenName\(nodeById\(id\)\), i, flatRows\.length\)\)/);
   assert.match(mv, /if \(opts && opts\.silent\) return true;/, 'a caller may move it without speaking');
   // The arrow branch routes through it rather than hand-rolling the same four lines.
   const arrows = between(_src, '// Arrow row-nav and Shift+Arrow range selection', '// #1490: Enter is the way back IN');
   assert.match(arrows, /moveRowCursor\(nextId\);/);
-  assert.doesNotMatch(arrows, /selFocusId {2}= nextId;\s*\n\s*ensureRowVisible/,
+  assert.doesNotMatch(arrows, /cursorTo\(|ensureRowVisible/,
     'the open-coded copy is gone, or the announcement would be missing from one of the two paths');
 
   // Enter: gated on the row cursor's home (<body>, or #vlist since #1824) holding focus. Any

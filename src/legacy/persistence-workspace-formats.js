@@ -131,9 +131,8 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   _wsWarned = false;    // fresh doc → a later lost-access event may warn again
   _wsPromptSnooze = 0;  // #845: a dismissed prompt's snooze belongs to the outgoing doc, not this one
   focusedId = null;
-  // The row cursor and the selection belong to the OUTGOING document (#1522): a stale `selFocusId`
-  // names a node this document never contained, so the arrows move nothing and scroll the page.
-  selectedIds.clear(); selAnchorId = null; selFocusId = null;
+  // The row cursor and the selection belong to the OUTGOING document (#1522).
+  pointSelection.clear();
   clearTimeout(searchDebounce);
   clearTimeout(_agendaTimer); _agendaTimer = null;   // a pending agenda rebuild belongs to the outgoing doc
   searchQuery = ''; searchQueryLC = ''; searchTerms = [];

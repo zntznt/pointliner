@@ -2906,7 +2906,7 @@ function enterEdit(content, node) {
   if (node.type === 'base') {
     if (content.dataset.editing) return;
     if (selectedIds.size > 0) dropSelection();
-    selAnchorId = node.id;
+    pointSelection.cursorTo(node.id);
     content.dataset.editing = '1';
     content.dataset.prevText = node.text;
     // Hide the interactive widget; show raw markdown text so the user can edit it.
@@ -2915,13 +2915,11 @@ function enterEdit(content, node) {
     content.contentEditable = 'true';
     content.textContent = node.text;
     activeContentId = node.id;
-    selFocusId = node.id;
     scheduleReconcile();
     return;
   }
   if (selectedIds.size > 0) dropSelection();
-  selAnchorId = node.id;
-  selFocusId = node.id;
+  pointSelection.cursorTo(node.id);
   content.dataset.editing = '1';
   content.dataset.prevText = node.text; // baseline for a lightweight text-undo entry
   if (node.type === 'code') content.dataset.fences = codeFenceLines(node); else delete content.dataset.fences;
