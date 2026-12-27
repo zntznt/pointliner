@@ -64,9 +64,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `redoStack`
 - `nodeMap`
 - `parentMap`
-- `selectedIds`
-- `selAnchorId`
-- `selFocusId`
 - `pointSelection` — The one owner of the picked points, their anchor and the row cursor. State only: drawing, speech and focus
 - `nodeClipboard`
 - `mkRoot`

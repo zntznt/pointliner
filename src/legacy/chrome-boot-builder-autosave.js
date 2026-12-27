@@ -4291,12 +4291,12 @@ document.addEventListener('keydown', e => {
 
   // Point-level accelerators that also work from the ROW-CURSOR state (arrow-navigating
   // without editing), not just while a point's text is focused. The target point is the
-  // edit target if editing, else the row cursor (selFocusId/selAnchorId), so the
+  // edit target if editing, else the row cursor, so the
   // panel's collapse / task-toggle rows work when you're navigating rows.
   // Skip entirely when a plain text input (search box, dialog field) has focus, so a stale
   // row cursor can't be acted on from an unrelated field.
   const inTextInput = (() => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'); })();
-  const kbdTargetId = () => menuPointId() ?? activeContentId ?? selFocusId ?? selAnchorId;
+  const kbdTargetId = () => menuPointId() ?? activeContentId ?? pointSelection.cursor ?? pointSelection.anchor;
   if (!inTextInput) {
     // ⌘/Ctrl+. collapse · ⌘/Ctrl+, expand — from the cursor state (the edit-context handler
     // covers the while-editing case).
@@ -4327,7 +4327,7 @@ document.addEventListener('keydown', e => {
     }
     // #1851: the rest of the point chords the Shortcuts sheet promises for "this point" answer from
     // the cursor too, as they do while editing (P1). A selection keeps its own bulk S/P branch below.
-    if (activeContentId == null && selectedIds.size === 0) {
+    if (activeContentId == null && pointSelection.size === 0) {
       const n = nodeById(kbdTargetId());
       const k = e.key.toLowerCase();
       if (n && ctrl && e.shiftKey && (k === 's' || k === 'p')) { e.preventDefault(); bulkCycleTodo(k === 'p' ? 'priority' : 'state', 1, [n]); return; }
@@ -4361,15 +4361,15 @@ document.addEventListener('keydown', e => {
   // multi-select shortcuts. #1617: never from a field that takes text (takesTypedText): there the
   // three chords are the field's own, for its own text.
   const fieldOwnsClipboard = takesTypedText(document.activeElement);
-  if (ctrl && e.key==='c' && !e.shiftKey && selectedIds.size > 0 && !fieldOwnsClipboard) { e.preventDefault(); copySelection(); }
-  if (ctrl && e.key==='x' && selectedIds.size > 0 && !fieldOwnsClipboard) { e.preventDefault(); cutSelection(); }
+  if (ctrl && e.key==='c' && !e.shiftKey && pointSelection.size > 0 && !fieldOwnsClipboard) { e.preventDefault(); copySelection(); }
+  if (ctrl && e.key==='x' && pointSelection.size > 0 && !fieldOwnsClipboard) { e.preventDefault(); cutSelection(); }
   if (ctrl && e.key==='v' && nodeClipboard && activeContentId == null && !fieldOwnsClipboard) {
     e.preventDefault();
     const el = document.activeElement?.closest?.('.node[data-id]');
     // In row-cursor mode focus sits on <body>, so an activeElement→last-row fallback would paste
     // at the DOCUMENT END. Target the row cursor (then the selection anchor) before falling back to
     // the last row. (#817, UXP-209)
-    const id = el?.dataset?.id ?? selFocusId ?? selAnchorId ?? (flatRows.length ? flatRows[flatRows.length - 1].node.id : null);
+    const id = el?.dataset?.id ?? pointSelection.cursor ?? pointSelection.anchor ?? (flatRows.length ? flatRows[flatRows.length - 1].node.id : null);
     if (id) pasteFromNodeClipboard(id);
   }
   // DOES THE OUTLINE OWN THE KEYBOARD RIGHT NOW? Any focused non-input outside the outline must not
@@ -4400,13 +4400,13 @@ document.addEventListener('keydown', e => {
   // Backspace deletes the selection too — on Mac the only "delete" key IS Backspace
   // (no forward-Delete). Safe here: this block only runs when not editing text
   // (activeContentId == null), so in-text Backspace is never intercepted.
-  if ((e.key==='Delete' || e.key==='Backspace') && selectedIds.size > 0 && activeContentId == null && !ctrl && outlineOwnsKeys()) { e.preventDefault(); deleteSelected(); }
-  if (e.key==='Escape' && selectedIds.size > 0 && activeContentId == null) { clearSelection(); }
+  if ((e.key==='Delete' || e.key==='Backspace') && pointSelection.size > 0 && activeContentId == null && !ctrl && outlineOwnsKeys()) { e.preventDefault(); deleteSelected(); }
+  if (e.key==='Escape' && pointSelection.size > 0 && activeContentId == null) { clearSelection(); }
   // Zoomed with focus stranded on <body> (#816) (a dialog close, a stray blur), the
   // advertised Esc = zoom out must still fire even though the title/content handlers
   // can't see the key. Runs after the selection-clear above (back-out order, P1-3).
   else if (e.key==='Escape' && focusedId && activeContentId == null && isRowCursorHome(document.activeElement, document.body)) { e.preventDefault(); zoomOut(); }
-  if (e.key==='Tab' && selectedIds.size > 0 && activeContentId == null) {
+  if (e.key==='Tab' && pointSelection.size > 0 && activeContentId == null) {
     e.preventDefault();
     if (e.shiftKey) outdentSelected(); else indentSelected();
   }
@@ -4414,8 +4414,8 @@ document.addEventListener('keydown', e => {
   // single-node cycle (Ctrl/⌘+Shift+S / +P), extended to a selection when not editing — the enumerable
   // bulk verb reaches the floor here. (Free-value bulk verbs — date, arbitrary prop — keep the
   // action-bar modal, since a value needs a type target and entering edit clears the selection.)
-  if (ctrl && e.shiftKey && (e.key==='s' || e.key==='S') && selectedIds.size > 0 && activeContentId == null) { e.preventDefault(); bulkCycleTodo('state', 1); return; }
-  if (ctrl && e.shiftKey && (e.key==='p' || e.key==='P') && selectedIds.size > 0 && activeContentId == null) { e.preventDefault(); bulkCycleTodo('priority', 1); return; }
+  if (ctrl && e.shiftKey && (e.key==='s' || e.key==='S') && pointSelection.size > 0 && activeContentId == null) { e.preventDefault(); bulkCycleTodo('state', 1); return; }
+  if (ctrl && e.shiftKey && (e.key==='p' || e.key==='P') && pointSelection.size > 0 && activeContentId == null) { e.preventDefault(); bulkCycleTodo('priority', 1); return; }
   // Arrow row-nav and Shift+Arrow range selection in non-editing state (UXP-57)
   if ((e.key==='ArrowDown' || e.key==='ArrowUp') && activeContentId == null && !ctrl && !e.altKey) {
     // The containment test, not an element-type check: an input outside the outline is simply
@@ -4426,7 +4426,7 @@ document.addEventListener('keydown', e => {
     // Ask flatIndex (#1522), not the variable. `??` cannot see a stale id, and the defence belongs
     // here as well as in adoptDoc: any future path that leaves a cursor behind gets a working arrow
     // instead of a page scroll.
-    const fromId = rowCursorAnchorId(selFocusId, selAnchorId, id => flatIndex.has(id));
+    const fromId = rowCursorAnchorId(pointSelection.cursor, pointSelection.anchor, id => flatIndex.has(id));
     if (fromId == null) {
       e.preventDefault();
       moveRowCursor(flatRows[rowCursorEntryIndex(dir, flatRows.length)].node.id);
@@ -4458,12 +4458,12 @@ document.addEventListener('keydown', e => {
   // preventDefault before acting, so this covers the whole family — present and future — rather
   // than the one control that happened to be reported.
   if (e.key === 'Enter' && !e.defaultPrevented && activeContentId == null && !ctrl && !e.altKey && !e.shiftKey
-      && selectedIds.size === 0 && selFocusId != null && isRowCursorHome(document.activeElement, document.body)) {
-    const el = document.querySelector(`.node-content[data-id="${CSS.escape(String(selFocusId))}"]`);
-    const node = nodeById(selFocusId);
+      && pointSelection.size === 0 && pointSelection.cursor != null && isRowCursorHome(document.activeElement, document.body)) {
+    const el = document.querySelector(`.node-content[data-id="${CSS.escape(String(pointSelection.cursor))}"]`);
+    const node = nodeById(pointSelection.cursor);
     if (el && node) {
       e.preventDefault();
-      ensureRowVisible(selFocusId);
+      ensureRowVisible(pointSelection.cursor);
       el.focus();   // the focus listener enters edit; a base focuses without one
       if (node.type !== 'base') { try { setCaretByOffset(el, editableText(el).length); } catch (_) {} }
     }

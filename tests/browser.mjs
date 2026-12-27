@@ -283,7 +283,7 @@ test('lazy render context: calculations, mirrors and task states follow changes 
 
 test('undoing or redoing any change lands on the point that changed, in its text only if it was open for the change', { skip: skip() }, async () => {
   const pg = await fresh();
-  const start = () => pg.evaluate(() => { closeIo(); clearSelection(); document.activeElement?.blur(); if (focusedId) zoomTo(null); selFocusId = selAnchorId = null; const kid = mkNode('Kid'), two = mkNode('Two');
+  const start = () => pg.evaluate(() => { closeIo(); clearSelection(); document.activeElement?.blur(); if (focusedId) zoomTo(null); pointSelection.clear(); const kid = mkNode('Kid'), two = mkNode('Two');
     two.children = [kid]; root.children = [mkNode('One'), two, mkNode('Three'), mkNode('Four')]; buildIndex(root, null); undoStack.length = redoStack.length = 0; markDirty(); render(); });
   const at = () => pg.evaluate(() => { const c = document.querySelector('.node-cursor'), t = id => id && nodeById(id).text; return [t(activeContentId), c && t(c.dataset.id), root.children.map(n => n.text).join()]; });
   for (const key of ['Control+d', 'Control+Shift+Backspace', 'Alt+ArrowUp', 'Tab', 'Enter']) for (const typing of key === 'Tab' || key === 'Enter' || key === 'Alt+ArrowUp' ? [true] : [true, false]) {
@@ -310,8 +310,8 @@ test('undoing or redoing any change lands on the point that changed, in its text
   assert.deepEqual(await pg.evaluate(() => [activeContentId, nodeById(document.querySelector('.node-cursor').dataset.id).text, root.children.some(n => /OOPS/.test(n.text)), root.children.length]), [null, far, false, 120]);
   assert.ok(Math.abs(await pg.evaluate(() => scrollY) - y) < 60, 'the page stays where it was');
   // What keeps its own place keeps it: a selection, and a strip's field.
-  await start(); await pg.evaluate(() => { selAnchorId = root.children[2].id; selFocusId = root.children[3].id; selectedIds.add(selAnchorId); selectedIds.add(selFocusId); updateSelVisuals(); });
-  await pg.keyboard.press('Tab'); await pg.keyboard.press('Control+z'); await settle(pg); assert.equal(await pg.evaluate(() => selectedIds.size), 2);
+  await start(); await pg.evaluate(() => { const [a, b] = [root.children[2].id, root.children[3].id]; pointSelection.cursorTo(b); pointSelection.toggle(b); pointSelection.toggle(a); updateSelVisuals(); });
+  await pg.keyboard.press('Tab'); await pg.keyboard.press('Control+z'); await settle(pg); assert.equal(await pg.evaluate(() => pointSelection.size), 2);
   await start(); await pg.evaluate(() => { moveRowCursor(root.children[1].id); pushUndo(); root.children[0].text = 'x'; markDirty(); render(); openCaptureDialog(); }); await waitFn(pg, () => document.activeElement.id === 'cap-input');
   await pg.keyboard.press('Control+z'); await settle(pg); assert.deepEqual(await pg.evaluate(() => [document.activeElement.id, root.children[0].text]), ['cap-input', 'One']);
   assert.deepEqual(pageErrors, []);
@@ -342,9 +342,9 @@ test('undoing or redoing a table cell edit shows the row of the table, and the a
     assert.deepEqual(await at(), ['|', null, 'vlist', '99'], `from ${from}: redo shows it too`);
   }
   // What keeps its own place keeps it: a selection, and the field of a strip.
-  await edit(); await pg.evaluate(() => { selAnchorId = root.children[2].id; selFocusId = root.children[3].id; selectedIds.add(selAnchorId); selectedIds.add(selFocusId); updateSelVisuals(); });
+  await edit(); await pg.evaluate(() => { const [a, b] = [root.children[2].id, root.children[3].id]; pointSelection.cursorTo(b); pointSelection.toggle(b); pointSelection.toggle(a); updateSelVisuals(); });
   await pg.keyboard.press('Control+z'); await settle(pg);
-  assert.deepEqual([await pg.evaluate(() => selectedIds.size), (await at())[3]], [2, '10'], 'the selection stays');
+  assert.deepEqual([await pg.evaluate(() => pointSelection.size), (await at())[3]], [2, '10'], 'the selection stays');
   await edit(); await pg.evaluate(() => { openCaptureDialog(); }); await waitFn(pg, () => document.activeElement.id === 'cap-input');
   await pg.keyboard.press('Control+z'); await settle(pg);
   assert.deepEqual((await at()).slice(2), ['cap-input', '10'], 'the field keeps the keyboard');
@@ -581,10 +581,10 @@ test('#1802 dragging a bullet reorders and nests the point, alone and as a selec
   // Multi: Ctrl-click two points, then drag one of them: both move, in document order.
   await pg.locator('.node-content[data-id="pB"]').click({ modifiers: ['Control'] });
   await pg.locator('.node-content[data-id="pA"]').click({ modifiers: ['Control'] });
-  assert.deepEqual(await pg.evaluate(() => [...selectedIds].sort()), ['pA', 'pB'], 'precondition: two points selected');
+  assert.deepEqual(await pg.evaluate(() => pointSelection.ids().sort()), ['pA', 'pB'], 'precondition: two points selected');
   await pg.dragAndDrop(bulletOf('pB'), rowOf('pC'), { targetPosition: await dropChild('pC') });
   assert.deepEqual(await shape(pg), [{ C: ['A', 'B'] }], 'the whole selection nests under C in document order');
-  assert.equal(await pg.evaluate(() => selectedIds.size), 0, 'the drop clears the selection');
+  assert.equal(await pg.evaluate(() => pointSelection.size), 0, 'the drop clears the selection');
   await pg.evaluate(() => undo());
   assert.deepEqual(await shape(pg), ['A', 'B', 'C'], 'one undo reverses the multi drop');
   assert.deepEqual(pageErrors, []);
@@ -1045,7 +1045,7 @@ test('strips and breadcrumbs share the text column, and a toast clears the selec
   await pg.setViewportSize({ width: 500, height: 700 });   // no gap in the bar, so the path has its own row
   await pg.evaluate(() => zoomTo(root.children[0].id)); await settle(pg);
   assert.equal(await left('#breadcrumb-row .crumb'), await left('#outline'), 'the breadcrumb starts where its title does');
-  await pg.evaluate(() => { selectedIds.add(root.children[0].children[0].id); updateSelVisuals(); updateNodeSelBar(); flashHint('A message'); }); await settle(pg);
+  await pg.evaluate(() => { pointSelection.toggle(root.children[0].children[0].id); updateSelVisuals(); updateNodeSelBar(); flashHint('A message'); }); await settle(pg);
   const gap = await pg.evaluate(() => document.getElementById('node-sel-bar').getBoundingClientRect().top - document.getElementById('flash-hint').getBoundingClientRect().bottom);
   assert.ok(gap >= 0, `the toast sits above the selection bar, not on it (${gap}px)`);
   assert.deepEqual(pageErrors, []);
@@ -3271,7 +3271,7 @@ test('#1460 every control the guide points at is on screen under the name the gu
     'number-format': () => openMathDialog({ title: 'Edit expression', expr: '2 + 2', node: root.children[0], onResult() {} }),
     'multi-select': () => {
       root.children = [mkNode('One'), mkNode('Two')]; buildIndex(root); markDirty(); render();
-      selectedIds = new Set(root.children.map(n => n.id));
+      pointSelection.clear(); root.children.forEach(n => pointSelection.toggle(n.id));
       updateNodeSelBar();   // the bar is display:none until this adds .on
       render();
     },
@@ -3310,7 +3310,7 @@ test('#1460 every control the guide points at is on screen under the name the gu
       const sb = document.getElementById('search-box');
       if (sb && sb.value) { sb.value = ''; sb.dispatchEvent(new Event('input', { bubbles: true })); }
       focusedId = null;
-      if (typeof selectedIds !== 'undefined') { selectedIds.clear(); updateNodeSelBar(); }
+      pointSelection.clear(); updateNodeSelBar();
       if (typeof hideSlashMenu === 'function') hideSlashMenu();
       const back = document.getElementById('io-back'); if (back) back.classList.remove('on');
       const card = document.getElementById('io-card'); if (card) card.classList.remove('builder-open');
@@ -3814,7 +3814,7 @@ test('#1465 the selection bar is reachable, announced, and does not steal Tab', 
   await settle(pg);
   await pg.keyboard.press('Escape'); await settle(pg);
   const st = () => pg.evaluate(() => ({
-    n: selectedIds.size,
+    n: pointSelection.size,
     active: document.activeElement.id || document.activeElement.tagName,
     inBar: document.getElementById('node-sel-bar').contains(document.activeElement),
     live: (document.getElementById('a11y-live') || {}).textContent || '',
@@ -3973,13 +3973,13 @@ test('#1793 keys pressed in a base cell do not drive the outline behind it', { s
   const inGrid = () => pg.evaluate(() => !!document.activeElement.closest('[role=grid]'));
   assert.ok(await inGrid(), 'focus starts inside the base grid');
 
-  const cursor = await pg.evaluate(() => selFocusId);
+  const cursor = await pg.evaluate(() => pointSelection.cursor);
   await pg.keyboard.press('ArrowDown'); await settle(pg);
   assert.ok(await inGrid(), 'ArrowDown moves within the grid');
-  assert.equal(await pg.evaluate(() => selFocusId), cursor, 'and leaves the outline row cursor where it was');
+  assert.equal(await pg.evaluate(() => pointSelection.cursor), cursor, 'and leaves the outline row cursor where it was');
 
   for (let i = 0; i < 2; i++) { await pg.keyboard.press('Shift+ArrowDown'); await settle(pg); }
-  assert.equal(await pg.evaluate(() => selectedIds.size), 0, 'Shift+ArrowDown in a cell selects no points');
+  assert.equal(await pg.evaluate(() => pointSelection.size), 0, 'Shift+ArrowDown in a cell selects no points');
 
   await pg.keyboard.press('Backspace'); await settle(pg);
   assert.deepEqual(await pg.evaluate(() => root.children.map(n => n.id)), ids, 'Backspace in a cell deletes no points');
@@ -4314,7 +4314,7 @@ test('#1471 the cursor-state path agrees, and the refusals name their remedy', {
   const stand = async (i) => {
     await pg.evaluate(n => {
       const c = [...document.querySelectorAll('.node-content')][n];
-      selFocusId = selAnchorId = c.dataset.id; activeContentId = null;
+      pointSelection.cursorTo(c.dataset.id); activeContentId = null;
       const a = document.getElementById('a11y-live'); if (a) a.textContent = '';
     }, i);
     await settle(pg);
@@ -4361,7 +4361,7 @@ test('#1851 the row cursor cycles state and priority, copies a link and opens th
   });
   await settle(pg);
   await pg.keyboard.press('Escape'); await settle(pg);
-  const cursor = await pg.evaluate(() => ({ editing: activeContentId, sel: selectedIds.size, on: selFocusId === root.children[0].id }));
+  const cursor = await pg.evaluate(() => ({ editing: activeContentId, sel: pointSelection.size, on: pointSelection.cursor === root.children[0].id }));
   assert.deepEqual(cursor, { editing: null, sel: 0, on: true }, 'precondition: standing on the first point, not editing, nothing selected');
   const press = async (k) => pg.evaluate(k => {
     const ev = new KeyboardEvent('keydown', { key: k, ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true });
@@ -5699,7 +5699,7 @@ test('#1496 Enter on a focused in-content control acts once and chains, on every
 
   for (const [label, typed, sel] of FAMILY) {
     const pg = await fresh();
-    // TYPE it, never seed: seeding replaces root.children and orphans selFocusId, which silently
+    // TYPE it, never seed: seeding replaces root.children and orphans the cursor, which silently
     // disables the very gate under test. That is exactly how the original report's contrast case
     // came out clean and mis-stated the precondition.
     await pg.evaluate(() => {
@@ -7046,7 +7046,7 @@ test('#1621 refused selection copy tells you to Escape before in-app paste', { s
   await pg.keyboard.press('Escape');
   await settle(pg);
   const cursor = await pg.evaluate(() => ({
-    selected: selectedIds.size,
+    selected: pointSelection.size,
     cursor: document.querySelector('.node-cursor .node-content')?.innerText.trim() || null,
     held: (nodeClipboard?.nodes || []).map(n => n.text),
   }));
@@ -8000,7 +8000,7 @@ const OVERLAY_DRIVERS = {
   openAddToPackDialog: 'openAddToPackDialog(n.id)',
   openAliasDialog: 'openAliasDialog(n.id)',
   openAppearanceDialog: 'openAppearanceDialog()',
-  openBulkRefileDialog: 'selectedIds.add(n.id); openBulkRefileDialog()',
+  openBulkRefileDialog: 'if (!pointSelection.has(n.id)) pointSelection.toggle(n.id); openBulkRefileDialog()',
   openBulkTagDialog: 'openBulkTagDialog([n])',
   openCalendarAuditConfirm: "openCalendarAuditConfirm(null, { changed: [{ title: 'Order seeds', key: 'due', val: '2026-12-22' }], broken: [] }, () => {})",
   openCalendarDialog: 'openCalendarDialog()',
@@ -8063,7 +8063,7 @@ const OVERLAY_DRIVERS = {
   showQColPanel: 'showQColPanel(q, 0, el)',
   showQRowPanel: 'showQRowPanel(q, n.id, el)',
   showRowPanel: 'showRowPanel(b, 1, el)',
-  showSelTypeMenu: 'selectedIds.add(n.id); showSelTypeMenu(el)',
+  showSelTypeMenu: 'if (!pointSelection.has(n.id)) pointSelection.toggle(n.id); showSelTypeMenu(el)',
   showTodoPicker: 'showTodoPicker(n.id, el)',
 };
 const OVERLAY_HOSTS = '#file-menu,#io-card,#mt-colpanel,#mt-cellpop,#bpop,#slash-menu,#roll-palette,#var-panel,#fn-panel,#bl-panel,#capture-strip,.node-note';
@@ -8487,15 +8487,15 @@ test('#1512 an open dialog owns its keys, and the outline still owns its own', {
   const seed = () => pg.evaluate(() => {
     root.children = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Eps'].map(t => { const n = mkNode(t); n.type = 'ul'; return n; });
     root.children.forEach(n => { nodeMap.set(n.id, n); parentMap.set(n.id, root); });
-    buildIndex(root, null); selectedIds.clear();
-    selFocusId = root.children[0].id; selAnchorId = selFocusId;
+    buildIndex(root, null);
+    pointSelection.cursorTo(root.children[0].id);
     markDirty(); render();
   });
   const state = () => pg.evaluate(() => ({
     n: root.children.length,
     texts: root.children.map(c => c.text).join(','),
-    sel: selectedIds.size,
-    cursor: (nodeById(selFocusId) || {}).text ?? null,
+    sel: pointSelection.size,
+    cursor: (nodeById(pointSelection.cursor) || {}).text ?? null,
     ae: document.activeElement.tagName + '.' + (document.activeElement.className || ''),
   }));
 
@@ -8595,13 +8595,13 @@ const behindWindow = async (pg, open, { selected = false, focus = 'button:not([d
     buildIndex(root, null); undoStack.length = 0; redoStack.length = 0; markDirty(); render();
     pushUndo(); two.text = 'Two!'; markDirty(); render(); moveRowCursor(two.id);
     if (open) eval(open);
-    if (selected) { selectedIds.add(two.id); selectedIds.add(root.children[2].id); selAnchorId = selFocusId = two.id; copySelection(); selectedIds.add(two.id); selectedIds.add(root.children[2].id); }
+    if (selected) { const both = () => [root.children[2].id, two.id].forEach(id => pointSelection.toggle(id)); pointSelection.cursorTo(two.id); both(); copySelection(); both(); }
   }, { open, selected });
   await settle(pg);
   if (focus) await pg.evaluate(f => { const c = [fileMenu, ioCard, document.getElementById('graph-panel'), document.getElementById('timeline-panel')].find(e => e.getBoundingClientRect().width > 0); (c.querySelector(f) || c).focus(); }, focus);
 };
 const outlineNow = pg => pg.evaluate(() => { const f = n => n.children.map(c => c.text + (c.collapsed ? '-' : '') + (c.children.length ? '[' + f(c) + ']' : '')).join();
-  return [f(root), selectedIds.size, JSON.stringify(root.inboxes ?? null), undoStack.length, redoStack.length, ['capture-strip', 'journal-strip', 'var-panel'].filter(i => document.getElementById(i)?.classList.contains('on')).join()].join(' | '); });
+  return [f(root), pointSelection.size, JSON.stringify(root.inboxes ?? null), undoStack.length, redoStack.length, ['capture-strip', 'journal-strip', 'var-panel'].filter(i => document.getElementById(i)?.classList.contains('on')).join()].join(' | '); });
 test('with a window up, no shortcut changes the outline behind it', { skip: skip() }, async () => {
   const pg = await fresh();
   const bad = [];
@@ -8675,7 +8675,7 @@ test('a right-click opens the point menu at once, so no shortcut can beat it, an
   assert.match(await outlineNow(pg), /^One,One,Two!\[Kid\],Four/, 'and the next shortcut is Three\'s');
   await behindWindow(pg, null, { focus: null, selected: true }); await pg.mouse.move(2, 2);
   await rc(0); await pg.keyboard.press('Escape'); await settle(pg);
-  assert.deepEqual([await menu(), await pg.evaluate(() => selectedIds.size)], [false, 2], 'Escape is spent on the menu, not on the selection');
+  assert.deepEqual([await menu(), await pg.evaluate(() => pointSelection.size)], [false, 2], 'Escape is spent on the menu, not on the selection');
   await behindWindow(pg, null, { focus: null }); await pg.mouse.move(2, 2);   // the menu key on a bullet: its own menu, with focus in it
   await pg.evaluate(() => document.querySelector('.bullet').focus()); await pg.keyboard.press('Shift+F10');
   await waitFn(pg, () => bpop.contains(document.activeElement)); assert.equal(await menu(), 'One');
@@ -8858,10 +8858,10 @@ test('typing in a window keeps its own keys, one Escape closes one window, and w
   assert.match(await pg.evaluate(() => document.activeElement.className), /node-content/, 'and focus is back in the point');
   // Zoomed in with points selected: the Escape that closes a dialog is spent on it.
   await behindWindow(pg, null, { focus: null });
-  await pg.evaluate(() => { zoomTo(root.children[1].id); document.activeElement?.blur(); selectedIds.add(root.children[1].children[0].id); openDiceDialog({ title: 'Dice', onResult() {} }); }); await settle(pg);
+  await pg.evaluate(() => { zoomTo(root.children[1].id); document.activeElement?.blur(); pointSelection.toggle(root.children[1].children[0].id); openDiceDialog({ title: 'Dice', onResult() {} }); }); await settle(pg);
   await pg.evaluate(() => ioCard.querySelector('.io-foot button').focus());   // a field stops the key itself
   await pg.keyboard.press('Escape'); await settle(pg);
-  assert.deepEqual(await pg.evaluate(() => [ioBack.classList.contains('on'), selectedIds.size, !!focusedId]), [false, 1, true], 'the selection and the zoom are still there');
+  assert.deepEqual(await pg.evaluate(() => [ioBack.classList.contains('on'), pointSelection.size, !!focusedId]), [false, 1, true], 'the selection and the zoom are still there');
   // Help, save and All commands belong to the app, not to a point.
   await behindWindow(pg, WINDOWS['a dialog']); await pg.keyboard.press('Control+/'); await settle(pg);
   assert.ok(await pg.evaluate(() => ioCard.classList.contains('guide-open')), 'help still opens');
@@ -9188,7 +9188,7 @@ test('#1515 every toolbar strip hands the caret back to the interrupted edit', {
     root.gamelog = { targetId: root.children[2].id };        // the chronicle needs a home point
     buildIndex(root, null); markDirty(); render();
     chromeReturn = null; activeContentId = null; lastEdit = null;
-    selectedIds.clear(); selAnchorId = null; selFocusId = null;
+    pointSelection.clear();
     const l = document.getElementById('a11y-live'); if (l) l.textContent = '';
   });
   const editBeta = () => pg.evaluate(() => {
@@ -9288,7 +9288,7 @@ test('#1515 every toolbar strip hands the caret back to the interrupted edit', {
     const l = document.getElementById('a11y-live'); if (l) l.textContent = '';
   });
   await settle(pg);
-  assert.equal(await pg.evaluate(() => flatIndex.get(selFocusId) != null), false,
+  assert.equal(await pg.evaluate(() => flatIndex.get(pointSelection.cursor) != null), false,
     'precondition: the remembered point is genuinely off screen');
   await pg.evaluate(() => openCaptureDialog());
   await settle(pg);
@@ -9788,7 +9788,7 @@ test('#1582 an inbox set past an empty slot keeps its number through Save and Op
 
   // The user-visible half: what each capture chord now targets. Nothing is current, so an empty
   // slot cannot adopt a point and has to say it is empty.
-  const idle = () => pg.evaluate(() => { activeContentId = null; selFocusId = null; selAnchorId = null; document.activeElement?.blur?.(); });
+  const idle = () => pg.evaluate(() => { activeContentId = null; pointSelection.clear(); document.activeElement?.blur?.(); });
   const chip = () => pg.evaluate(() => document.querySelector('.cap-dest-name-btn')?.textContent.trim() ?? null);
   await idle();
   await pg.keyboard.press('Control+Shift+Digit3');
@@ -10106,7 +10106,7 @@ test('#1519 undo reaches the document from inside a strip, and the text chords s
     ['closeCapture', 'closeJournalStrip', 'closeChronicleStrip'].forEach(f => { try { window[f](); } catch (_) {} });
     undoStack.length = 0; redoStack.length = 0; nodeClipboard = null;
     buildIndex(root, null); markDirty(); render();
-    if (sel) { selectedIds.clear(); root.children.forEach(x => selectedIds.add(x.id)); updateSelVisuals(); }
+    if (sel) { pointSelection.clear(); root.children.forEach(x => pointSelection.toggle(x.id)); updateSelVisuals(); }
   }, !!selectPoints);
   const st = () => pg.evaluate(() => ({
     n: root.children.length, undo: undoStack.length, redo: redoStack.length,
@@ -10367,7 +10367,7 @@ test('#1521 every verbosity door keeps the caret, and the next keystroke lands',
   await pg.close();
 });
 
-// 79. #1522 — `adoptDoc` cleared `focusedId` and left `selFocusId`/`selAnchorId` pointing into the
+// 79. #1522 — `adoptDoc` cleared `focusedId` and left the row cursor and its anchor pointing into the
 // DISCARDED document, so the row cursor named a node the new document had never contained. The
 // arrows then moved nothing, painted nothing, announced nothing — and SCROLLED THE PAGE
 // (0 → 40 → 80 → 120 → 80), because the handler returned before `preventDefault()`. Driven: every
@@ -10376,8 +10376,8 @@ test('#1521 every verbosity door keeps the caret, and the next keystroke lands',
 test('#1522 a document swap leaves the arrows working, not scrolling', { skip: skip() }, async () => {
   const pg = await fresh();
   const st = () => pg.evaluate(() => ({
-    selFocusId, selAnchorId, sel: selectedIds.size,
-    inFlat: selFocusId != null && flatIndex.has(selFocusId),
+    cursor: pointSelection.cursor, anchor: pointSelection.anchor, sel: pointSelection.size,
+    inFlat: pointSelection.cursor != null && flatIndex.has(pointSelection.cursor),
     rows: flatRows.length, cursors: document.querySelectorAll('.node-cursor').length,
     live: (document.getElementById('a11y-live') || {}).textContent?.trim() || '',
     scrollY: Math.round(window.scrollY), activeContentId,
@@ -10386,7 +10386,7 @@ test('#1522 a document swap leaves the arrows working, not scrolling', { skip: s
     nodeMap.clear(); parentMap.clear(); nodeMap.set(root.id, root);
     root.children = ['Alpha', 'Beta', 'Gamma'].map(t => { const n = mkNode(t); n.type = 'ul'; return n; });
     root.children.forEach(n => { nodeMap.set(n.id, n); parentMap.set(n.id, root); });
-    selectedIds.clear(); selAnchorId = null; selFocusId = null;
+    pointSelection.clear();
     buildIndex(root, null); markDirty(); render();
     document.activeElement.blur(); activeContentId = null;
     const l = document.getElementById('a11y-live'); if (l) l.textContent = '';
@@ -10397,7 +10397,7 @@ test('#1522 a document swap leaves the arrows working, not scrolling', { skip: s
   await settle(pg);
   await pg.evaluate(() => {
     moveRowCursor(root.children[2].id, { silent: true });
-    root.children.forEach(x => selectedIds.add(x.id));   // and a live multi-selection
+    root.children.forEach(x => pointSelection.toggle(x.id));   // and a live multi-selection
     updateSelVisuals();
   });
   await settle(pg);
@@ -10411,8 +10411,8 @@ test('#1522 a document swap leaves the arrows working, not scrolling', { skip: s
   });
   await settle(pg);
   const swapped = await st();
-  assert.equal(swapped.selFocusId, null, 'the swap must drop the row cursor of the outgoing document');
-  assert.equal(swapped.selAnchorId, null, 'and its anchor');
+  assert.equal(swapped.cursor, null, 'the swap must drop the row cursor of the outgoing document');
+  assert.equal(swapped.anchor, null, 'and its anchor');
   assert.equal(swapped.sel, 0,
     'and its selection — it named three points the new document has never contained');
 
@@ -10431,7 +10431,7 @@ test('#1522 a document swap leaves the arrows working, not scrolling', { skip: s
   await settle(pg);
   await pg.evaluate(() => {
     moveRowCursor(root.children[2].id, { silent: true });
-    // drop the point the cursor is on, without touching selFocusId
+    // drop the point the cursor is on, without touching the cursor
     root.children = root.children.slice(0, 2);
     buildIndex(root, null); markDirty(); render();
   });
@@ -10468,7 +10468,7 @@ test('#1522 a document swap leaves the arrows working, not scrolling', { skip: s
   await pg.keyboard.press('Shift+ArrowDown');
   await settle(pg);
   assert.equal((await st()).sel, 2, 'Shift+Arrow still extends a range');
-  await pg.evaluate(() => { selectedIds.clear(); updateSelVisuals(); moveRowCursor(root.children[0].id, { silent: true }); });
+  await pg.evaluate(() => { pointSelection.clear(); updateSelVisuals(); moveRowCursor(root.children[0].id, { silent: true }); });
   await settle(pg);
   await pg.keyboard.press('Enter');
   await settle(pg);
@@ -14934,7 +14934,7 @@ test('doc-swap: Undo after Restore earlier version does not write a stale edit i
     // A point the earlier version never had, selected as the row cursor.
     const extraId = await pg.evaluate(() => {
       const m = mkNode('Added after the snapshot'); root.children.push(m); buildIndex(root, null); markDirty(); render();
-      selectedIds.clear(); selectedIds.add(m.id); selAnchorId = m.id; selFocusId = m.id; return m.id;
+      pointSelection.cursorTo(m.id); pointSelection.toggle(m.id); return m.id;
     });
     const restored = await pg.evaluate(async () => restoreEarlierVersion());
     assert.equal(restored, true, 'precondition: the restore ran');
@@ -14948,7 +14948,7 @@ test('doc-swap: Undo after Restore earlier version does not write a stale edit i
     // The row cursor may legitimately land on a restored point afterwards; what it must never do is
     // keep naming one this document does not contain (#1522: the arrows then move nothing).
     const sel = await pg.evaluate((id) => {
-      const ids = [...selectedIds, selAnchorId, selFocusId].filter(x => x != null);
+      const ids = [...pointSelection.ids(), pointSelection.anchor, pointSelection.cursor].filter(x => x != null);
       return { gone: !nodeById(id), stale: ids.filter(x => !nodeById(x)) };
     }, extraId);
     assert.deepEqual(sel, { gone: true, stale: [] }, 'no selection id outlives the restore as a reference to a missing point');

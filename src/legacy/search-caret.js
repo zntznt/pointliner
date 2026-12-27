@@ -1351,7 +1351,7 @@ function attachContentEvents(content, node) {
       // snapshot lives inside toggleTaskInNode (every tick is undoable, not just a bulk
       // one); it is taken before the toggle and so still precedes the propagation below,
       // keeping the whole bulk change one undo unit.
-      const bulk = +e.target.dataset.task === 0 && selectedIds.size >= 2 && selectedIds.has(node.id) && isTaskFirst(node.text);
+      const bulk = +e.target.dataset.task === 0 && pointSelection.size >= 2 && pointSelection.has(node.id) && isTaskFirst(node.text);
       toggleTaskInNode(node, +e.target.dataset.task);
       if (bulk && propagateCheckboxToSelection(node.id)) { markDirty(); render(); }
       return;
@@ -1505,7 +1505,7 @@ function attachContentEvents(content, node) {
       toggleSelect(node.id);
       return;
     }
-    if (e.shiftKey && selAnchorId && !content.dataset.editing) {
+    if (e.shiftKey && pointSelection.anchor && !content.dataset.editing) {
       e.preventDefault();
       e.stopPropagation(); // prevent doc mousedown from immediately clearing the selection
       if (activeContentId) {
@@ -2905,7 +2905,7 @@ function enterEdit(content, node) {
   chromeReturn = null; // editing a point supersedes any pending chrome-Escape return
   if (node.type === 'base') {
     if (content.dataset.editing) return;
-    if (selectedIds.size > 0) dropSelection();
+    if (pointSelection.size > 0) dropSelection();
     pointSelection.cursorTo(node.id);
     content.dataset.editing = '1';
     content.dataset.prevText = node.text;
@@ -2918,7 +2918,7 @@ function enterEdit(content, node) {
     scheduleReconcile();
     return;
   }
-  if (selectedIds.size > 0) dropSelection();
+  if (pointSelection.size > 0) dropSelection();
   pointSelection.cursorTo(node.id);
   content.dataset.editing = '1';
   content.dataset.prevText = node.text; // baseline for a lightweight text-undo entry

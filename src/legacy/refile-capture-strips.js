@@ -373,7 +373,7 @@ function buildTreePicker(opts) {
 // so a bulk move relocates each subtree once (an ancestor already carries its selected descendants).
 // refileNodeTo's isDescOf guard covers filing-into-a-member but NOT overlapping roots, so this is
 // required, not cosmetic. Walks parentMap up from each selected id.
-function selectionRoots(ids = selectedIds, pmap = parentMap) {
+function selectionRoots(ids = pointSelection.ids(), pmap = parentMap) {
   const set = ids instanceof Set ? ids : new Set(ids);
   const roots = [];
   for (const id of set) {
@@ -652,7 +652,7 @@ function stripExitPlan(restored, returnId, firstRowId) {
 }
 function stripReturnFocus(returnId, btnId) {
   // Only offer a point that is actually ON SCREEN: the remembered point can be stale (the row cursor still names a node a later render dropped), and
-  // moveRowCursor would then set selFocusId to it, paint nothing, and announce a positionless
+  // moveRowCursor would then set the cursor to it, paint nothing, and announce a positionless
   // "(empty point)" -- a row cursor that does not exist, which is worse than the first row.
   const live = returnId != null && typeof flatIndex !== 'undefined' && flatIndex.get(returnId) != null ? returnId : null;
   const plan = stripExitPlan(restoreChromeReturn(), live, flatRows.find(r => !r.searchCtx)?.node.id ?? null);
@@ -696,7 +696,7 @@ function normalizeCaptureSlot(slot) {
 // The point a slot-shortcut adopts when its slot is empty: the point being edited, else the
 // row cursor. Null when neither (e.g. nothing focused) → the dialog just shows "choose".
 function captureCurrentPointId() {
-  const id = (typeof activeContentId !== 'undefined' && activeContentId) || selFocusId || selAnchorId || null;
+  const id = (typeof activeContentId !== 'undefined' && activeContentId) || pointSelection.cursor || pointSelection.anchor || null;
   return id && nodeById(id) ? id : null;
 }
 // While the dialog is open, a slot shortcut MOVES the selector (no reopen): retarget the

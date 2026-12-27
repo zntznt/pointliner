@@ -4052,7 +4052,7 @@ function renderRow(r) {
     node.noexport   ? 'nt-noexport' : '',                  // #954: a faint cue that this point is left out of prose export
     node.checked    ? 'checked' : '',
     opts.searchCtx  ? 'search-ctx' : '',
-    selectedIds.has(node.id) ? 'node-selected' : '',
+    pointSelection.has(node.id) ? 'node-selected' : '',
   ].filter(Boolean).join(' ');
   div.dataset.id = node.id;
   // UXP-19: flat-tree treeitem semantics. Level/position attributes carry the
@@ -4070,7 +4070,7 @@ function renderRow(r) {
     div.setAttribute('aria-setsize', String(r.size));
   }
   if (visKids.length) div.setAttribute('aria-expanded', String(!node.collapsed));
-  div.setAttribute('aria-selected', selectedIds.has(node.id) ? 'true' : 'false');
+  div.setAttribute('aria-selected', pointSelection.has(node.id) ? 'true' : 'false');
 
   const row = document.createElement('div');
   row.className = 'node-row';

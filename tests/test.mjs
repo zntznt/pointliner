@@ -8448,14 +8448,14 @@ import assert2 from 'node:assert/strict';
   test('LEAN FLOOR: the bulk state/priority shortcut wiring is present (keydown is DOM-bound)', () => {
     assert.ok(_src.includes("bulkCycleTodo('state', 1)") && _src.includes("bulkCycleTodo('priority', 1)"), 'the bulk cycle handlers are missing');
     // gated on a selection AND not editing (so it never collides with the single-node in-edit chord)
-    assert.ok(_src.includes("(e.key==='s' || e.key==='S') && selectedIds.size > 0 && activeContentId == null"), 'the bulk-state shortcut must gate on a selection + not-editing');
+    assert.ok(_src.includes("(e.key==='s' || e.key==='S') && pointSelection.size > 0 && activeContentId == null"), 'the bulk-state shortcut must gate on a selection + not-editing');
   });
 
   // #1851: the sheet says S/P act on "this point", but from the row cursor (no selection) they fell
   // through to the browser. The cursor arm now answers S, P, L and Shift+F10 like the editing path.
   test('#1851 the row cursor answers the point chords the Shortcuts sheet promises', () => {
     const arm = between(_src, '// #1851: the rest of the point chords', '// ⌘/Ctrl+D duplicate the current point');
-    assert.match(arm, /if \(activeContentId == null && selectedIds\.size === 0\) \{/, 'cursor only: a selection keeps its bulk branch');
+    assert.match(arm, /if \(activeContentId == null && pointSelection\.size === 0\) \{/, 'cursor only: a selection keeps its bulk branch');
     assert.match(arm, /bulkCycleTodo\(k === 'p' \? 'priority' : 'state', 1, \[n\]\)/, 'S and P cycle the cursor point');
     assert.match(arm, /k === 'l'\) \{ e\.preventDefault\(\); copyNodeLink\(n\.id\)/, 'L copies its link');
     assert.match(arm, /showBulletPopup\(n\.id, bullet, \{ keyboard: true \}\)/, 'Shift+F10 opens its menu');
@@ -16308,8 +16308,8 @@ test('#1521 the verbosity dial carries the caret across its re-render', () => {
     'the dial must not paint a row cursor — Escape does that because Escape means LEAVE the point');
 });
 
-// #1522: `adoptDoc` cleared `focusedId` and left `selFocusId`/`selAnchorId` pointing into the
-// DISCARDED document. `selFocusId ?? selAnchorId ?? flatRows[0]` never reached its fallback — a
+// #1522: `adoptDoc` cleared `focusedId` and left the row cursor and its anchor pointing into the
+// DISCARDED document. `cursor ?? anchor ?? flatRows[0]` never reached its fallback — a
 // stale id is not a nullish one — so `flatRowStep` returned null on an id `flatIndex` had never
 // heard of, and the handler returned BEFORE `preventDefault()`. Measured: the arrows moved nothing,
 // painted nothing, announced nothing, and the page scrolled 0 → 40 → 80 → 120 → 80. The scroll is
@@ -16349,9 +16349,9 @@ test('#1522 a document swap leaves no cursor pointing at a discarded point', () 
 
   // ---- 4. THE DEFENCE. The arrow handler asks flatIndex rather than trusting the variable.
   const arrows = between(_src, "if ((e.key==='ArrowDown' || e.key==='ArrowUp') && activeContentId == null", 'if (!nextId) return;');
-  assert.ok(arrows.includes('rowCursorAnchorId(selFocusId, selAnchorId, id => flatIndex.has(id))'),
+  assert.ok(arrows.includes('rowCursorAnchorId(pointSelection.cursor, pointSelection.anchor, id => flatIndex.has(id))'),
     'the arrows must resolve their starting row through the membership test');
-  assert.ok(!/selFocusId \?\? selAnchorId \?\? flatRows\[0\]/.test(arrows),
+  assert.ok(!/cursor \?\? pointSelection\.anchor \?\? flatRows\[0\]/.test(arrows),
     'the `??` chain must be gone — it is what could not see a stale id');
   assert.ok(/if \(fromId == null\) \{\s*e\.preventDefault\(\);/.test(arrows),
     'and with no live cursor the key must be CLAIMED, or the page scrolls and pretends it worked');
@@ -22131,7 +22131,7 @@ test('#1585 cut holds the points before it removes them, and a refused write say
   assert.ok(wrote < removed, 'the system write starts inside the gesture, before the re-render');
   assert.match(cut, /if \(!ok\) flashError\(clipboardFailMessage\('cut', count, MOD\)\)/, 'a refused write is an error, with the ways back');
   // and the chord calls it: the inline body that never wrote the system clipboard is gone
-  const chord = between(_src, "if (ctrl && e.key==='x' && selectedIds.size > 0 && !fieldOwnsClipboard) {", '}');
+  const chord = between(_src, "if (ctrl && e.key==='x' && pointSelection.size > 0 && !fieldOwnsClipboard) {", '}');
   assert.match(chord, /cutSelection\(\)/, 'Ctrl+X cuts through cutSelection');
   // copy and cut write the SAME text, so a paste elsewhere gets the same thing either way (P1), and
   // #1617: each holds exactly the text it writes, so a paste can tell the copy when it comes back
@@ -22286,8 +22286,8 @@ test('#1617 the doors are wired: a point and the zoom title paste the held point
   assert.deepEqual(order, [...order].sort((a, b) => a - b), 'leave the edit, plan, record undo, splice');
   // the global chords: a field that takes text keeps all three
   const gate = nonEmptyIdx(_src, 'const fieldOwnsClipboard = takesTypedText(document.activeElement);');
-  for (const chord of ["if (ctrl && e.key==='c' && !e.shiftKey && selectedIds.size > 0 && !fieldOwnsClipboard) {",
-                       "if (ctrl && e.key==='x' && selectedIds.size > 0 && !fieldOwnsClipboard) {",
+  for (const chord of ["if (ctrl && e.key==='c' && !e.shiftKey && pointSelection.size > 0 && !fieldOwnsClipboard) {",
+                       "if (ctrl && e.key==='x' && pointSelection.size > 0 && !fieldOwnsClipboard) {",
                        "if (ctrl && e.key==='v' && nodeClipboard && activeContentId == null && !fieldOwnsClipboard) {"])
     assert.ok(gate < nonEmptyIdx(_src, chord), `the chord is gated: ${chord}`);
   for (const k of ['c', 'x', 'v']) assert.equal(_src.split(`(ctrl && e.key==='${k}'`).length, 2, `one global Ctrl+${k.toUpperCase()} branch, and it is the gated one`);
@@ -23421,7 +23421,7 @@ test('UXP-57 wiring: Arrow keydown handler calls flatRowStep and rangeSelectTo',
   assert.match(_src, /ArrowDown.*ArrowUp|ArrowUp.*ArrowDown/, 'Arrow handler exists');
   assert.match(_src, /flatRowStep\(fromId, dir\)/, 'Arrow handler calls flatRowStep(fromId, dir)');
   assert.match(_src, /rangeSelectTo\(nextId\)/, 'Shift+Arrow calls rangeSelectTo(nextId)');
-  assert.ok(_src.includes('selFocusId'), 'selFocusId must be declared');
+  assert.match(_src, /pointSelection\.extendTo\(nextId, fromId\);\s*\n\s*rangeSelectTo\(nextId\);/, 'and moves the cursor before it ranges');
 });
 
 test('caret-split wiring: insertSiblingAfter has the caret-aware path', () => {
@@ -35930,7 +35930,7 @@ test('#815 wiring: downward arrow entry lands on the first line', () => {
   assert.ok(prev.slice(0, prev.indexOf('\nfunction ', 10)).includes('collapse(false)'), 'navigateToPrev keeps end-landing');
 });
 test('#817 wiring: keyboard paste targets the row cursor before the last-row fallback', () => {
-  assert.match(_fix4, /el\?\.dataset\?\.id \?\? selFocusId \?\? selAnchorId \?\?/, 'paste must consult selFocusId/selAnchorId');
+  assert.match(_fix4, /el\?\.dataset\?\.id \?\? pointSelection\.cursor \?\? pointSelection\.anchor \?\?/, 'paste must consult the cursor, then the anchor');
 });
 test('#816 wiring: zoom focuses the title; stranded-focus Esc zooms out', () => {
   assert.match(_fix4, /function zoomInto[\s\S]{0,800}focusNode\(vp\.children\[0\]\.id\)/, 'zoomInto must focus the first child (Esc there zooms out)');
@@ -39147,7 +39147,6 @@ test('#1837 census: a module-level let that nothing reassigns is declared const'
   const KEEP_LET = {
     undoStack: 'tests/browser.mjs and tools/render-benchmark.mjs reset it between fixtures',
     redoStack: 'tests/browser.mjs and tools/render-benchmark.mjs reset it between fixtures',
-    selectedIds: 'tests/browser.mjs assigns a selection directly',
     _recentEditNowOverride: 'the stub a test sets to freeze the search clock',
     _qrMemo: 'shares one line with its generation stamp, which the #1581 census reads as one declaration',
     _qrfMemo: 'shares one line with its generation stamps, which the #1581 census reads as one declaration',
@@ -39542,11 +39541,54 @@ test('UXP-247 ratchet: hand-rolled dialog shells may only ever decrease', () => 
 
 test('opening a point drops the selection without handing focus back, and leaving one by the keyboard hands it back', () => {
   const open = fnBody(_src, 'enterEdit');
-  assert.equal((open.match(/if \(selectedIds\.size > 0\) dropSelection\(\);/g) || []).length, 2, 'a plain point and a table alike');
+  assert.equal((open.match(/if \(pointSelection\.size > 0\) dropSelection\(\);/g) || []).length, 2, 'a plain point and a table alike');
   assert.doesNotMatch(open, /clearSelection\(/);
-  assert.ok(_src.includes("e.target.closest('#outline') ? dropSelection(selFocusId || selAnchorId) : clearSelection();"), 'and any press in the outline, which keeps the cursor row; the toolbar hands focus back');
+  assert.ok(_src.includes("e.target.closest('#outline') ? dropSelection(pointSelection.cursor || pointSelection.anchor) : clearSelection();"), 'and any press in the outline, which keeps the cursor row; the toolbar hands focus back');
   assert.doesNotMatch(fnBody(_src, 'dropSelection'), /focusNode|\.focus\(/);
   assert.match(fnBody(_src, 'clearSelection'), /dropSelection\(\);\s*\n\s*if \(wasInBar && back && nodeById\(back\)\) focusNode\(back\);/);
+});
+
+// The owner itself, run on its own: each call builds a fresh one from the shipped source.
+const newPointSelection = () => new Function(between(_src, 'const pointSelection = (() => {', '\n})();') + '\n})();\nreturn pointSelection;')();
+test('pointSelection keeps the picked points, the anchor and the cursor by its own rules', () => {
+  const rows = ['a', 'b', 'c', 'd', 'e'].map(id => ({ node: { id } })), index = new Map(rows.map((r, i) => [r.node.id, i])), p = newPointSelection();
+  const is = (ids, anchor, cursor, why) => assert.deepEqual([p.ids().join(''), p.size, p.anchor, p.cursor], [ids, ids.length, anchor, cursor], why);
+  is('', null, null, 'empty to begin with');
+  p.toggle('d'); p.toggle('a'); p.toggle('b'); is('dab', 'b', null, 'in the order they were picked; no cursor');
+  p.toggle('b'); is('da', 'a', null, 'the anchor taken out: the last one picked, not the lowest row');
+  p.toggle('d'); is('a', 'a', null, 'another taken out: the anchor stays');
+  p.toggle('a'); is('', null, null);
+  p.cursorTo('c'); is('', 'c', 'c'); p.toggle('e'); p.toggle('e'); is('', null, 'c', 'the last one out leaves the cursor, which gets focus back');
+  p.cursorTo('b'); p.rangeTo('d', rows, index); is('bcd', 'b', 'b', 'a range leaves the cursor');
+  p.rangeTo('a', rows, index); is('ab', 'b', 'b', 'and turns round the same anchor');
+  p.extendTo('c', 'x'); is('ab', 'b', 'c', 'Shift+Arrow moves the cursor and keeps an anchor there is');
+  p.cursorTo('gone'); p.rangeTo('b', rows, index); p.rangeTo('c', rows, index); is('bc', 'b', 'gone', 'an anchor no row has: the point joins and becomes it');
+  p.clear(); p.extendTo('b', 'a'); is('', 'a', 'b', 'with no anchor, the row it came from');
+  p.toggle('z'); p.cursorTo('gone'); p.toggle('e'); p.cursorTo('a'); is('', 'a', 'a', 'the cursor ends a selection');
+  assert.deepEqual([p.has('a'), (p.toggle('a'), p.has('a')), p.has('b')], [false, true, false]);
+  const out = p.ids(); out.push('forged'); out.length = 1; is('a', 'a', 'a', 'what ids() hands out is a copy');
+  for (const [name, d] of Object.entries(Object.getOwnPropertyDescriptors(p))) {
+    const v = d.get ? d.get() : name === 'ids' ? p.ids() : null;
+    assert.ok(!(v instanceof Set), name + ' must not hand out the Set');
+  }
+});
+
+test('only pointSelection writes the selection, and nothing gets at it the old way', () => {
+  const own = between(_src, 'const pointSelection = (() => {', '\n})();'), rest = _src.replace(own, '');
+  assert.ok(own.includes('const picked = new Set();') && own.includes('let anchor = null, cursor = null;') && rest.length < _src.length, 'precondition: the owner is found');
+  const old = /\b(?:selectedIds|selAnchorId|selFocusId)\b/g;   // in a page.evaluate these would quietly become new globals
+  assert.deepEqual(rest.match(old) || [], [], 'the old variables are gone from the app');
+  assert.deepEqual(suiteSource('browser').match(old) || [], [], 'and from the browser tests');
+  for (const f of nonEmpty(readdirSync(new URL('../tools/', import.meta.url)).filter(f => /\.(?:mjs|py)$/.test(f)), 'the tools'))
+    assert.doesNotMatch(readFileSync(new URL('../tools/' + f, import.meta.url), 'utf8'), old, 'tools/' + f);
+  const set = /\bpointSelection\.\w+\s*(?:[-+|&?]{0,2}=(?!=)|\+\+|--)/g;
+  assert.deepEqual(rest.match(set) || [], [], 'its values are read, never assigned');
+  assert.deepEqual(suiteSource('browser').match(set) || [], [], 'nor in the browser tests, where assigning does nothing and says nothing');
+  assert.equal((rest.match(/\bpointSelection\.ids\(\)/g) || []).length, 3, 'only the bulk move, the bulk tick and a drag copy the ids; a drawn row asks has()');
+  // Every place that changes it. A new one belongs in clearSelection, dropSelection, moveRowCursor or beside them, which repaint.
+  const calls = {}; for (const [, op] of rest.matchAll(/\bpointSelection\.(\w+)\(/g)) calls[op] = (calls[op] || 0) + 1;
+  const { has, ids, ...changes } = calls;
+  assert.deepEqual(changes, { clear: 2, cursorTo: 4, toggle: 1, rangeTo: 1, extendTo: 1 });
 });
 
 test('only the dialog session writes the cancel, the focus target and the backdrop', () => {
@@ -43493,7 +43535,7 @@ test('#1490 blur leaves a cursor behind, and Enter gets back in at that point', 
   const esc = between(_src, "    } else {\n      content.blur();", "  }\n}");
   assert.match(esc, /moveRowCursor\(id\)/, 'the rung leaves the cursor on the point it left');
   assert.match(esc, /requestAnimationFrame/, "after the frame — the blur handler's exitEdit re-renders");
-  assert.match(esc, /activeContentId == null && selectedIds\.size === 0/,
+  assert.match(esc, /activeContentId == null && pointSelection\.size === 0/,
     'and only into the genuinely stranded state, never over a selection or a fresh edit');
 
   // One writer for the cursor, so the arrows and the Escape rung cannot drift.
@@ -43513,7 +43555,7 @@ test('#1490 blur leaves a cursor behind, and Enter gets back in at that point', 
   assert.match(ent, /isRowCursorHome\(document\.activeElement, document\.body\)/,
     'the guard that keeps every dialog’s Enter its own');
   assert.match(ent, /activeContentId == null && !ctrl && !e\.altKey && !e\.shiftKey/);
-  assert.match(ent, /selectedIds\.size === 0 && selFocusId != null/);
+  assert.match(ent, /pointSelection\.size === 0 && pointSelection\.cursor != null/);
   assert.match(ent, /setCaretByOffset\(el, editableText\(el\)\.length\)/,
     'resuming lands at the end of the text, as the chrome restore does');
   assert.match(ent, /node\.type !== 'base'/, 'a base focuses without a caret');
@@ -44417,7 +44459,7 @@ test('undoing a table edit puts the row cursor on the table, unless something el
     const calls = [], none = () => {}, body = {}, node = { id: 't', type, text: 'after' };
     const env = { hideInlineMenus: none, abandonActiveEdit: none, restoreArtifacts: none, lastRecordsFor: none, pruneArtifacts: none, rederiveFromText: none, markDirty: none, render: none, ensureRowVisible: none, trimStack: none,
       nodeById: () => node, focusNode: () => { if (node.type !== 'base') calls.push('text'); }, moveRowCursor: id => calls.push('row ' + id),
-      flatIndex: new Map(shown ? [['t', 0]] : []), selectedIds: new Set(picked), mtSel: cells, isRowCursorHome: c.isRowCursorHome, document: { activeElement: focus ?? body, body } };
+      flatIndex: new Map(shown ? [['t', 0]] : []), pointSelection: { size: picked.length }, mtSel: cells, isRowCursorHome: c.isRowCursorHome, document: { activeElement: focus ?? body, body } };
     new Function(...Object.keys(env), 'entry', 'intoStack', 'dir', fnBody(_src, 'applyEntry'))(...Object.values(env), { kind: 'text', nodeId: 't', prev: 'before', next: 'after' }, [], 'prev');
     assert.equal(node.text, 'before', 'the text comes back whatever holds the focus');
     return calls;
