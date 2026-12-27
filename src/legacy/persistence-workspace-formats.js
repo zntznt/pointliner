@@ -208,7 +208,7 @@ async function newFile() {
     validate: () => true,   // blank is fine → falls back to a default name
     onSubmit: async v => {
       const fname = v.name && v.name.trim() ? toFileName(v.name) : 'unsaved';
-      ioReturnFocus = null;   // #1705: the File button belongs to the old document; the new one starts in its first point
+      dialogSession.dropReturn();   // #1705: the File button belongs to the old document; the new one starts in its first point
       await adoptDocWithRestorePoint(mkRoot(), { fileName: fname });
       if (!IS_TOUCH && flatRows.length) focusNode(flatRows[0].node.id);   // as dismissWelcome does
     },
@@ -1785,7 +1785,6 @@ function openReconcileDialog(name, cleanTwoTab) {
     copyBtn.addEventListener('click',   () => finish('copy'));
     theirsBtn.addEventListener('click', () => finish('theirs'));
     mineBtn.addEventListener('click',   () => finish('mine'));
-    ioCancel = () => finish('later');   // #845: Escape / backdrop → decide later, change NOTHING (never the destructive overwrite)
 
     function onKey(e) {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish('later'); }
@@ -1798,9 +1797,8 @@ function openReconcileDialog(name, cleanTwoTab) {
     ioBack.addEventListener('keydown', onKey);
     registerIoPending({ owner: finish, alive: () => ioCard.contains(foot), dismiss: () => finish('later', true) });   // #844
 
-    ioReturnFocus = dialogReturnTarget();
+    dialogSession.open(() => finish('later'));   // #845: Escape / backdrop → decide later, change NOTHING (never the destructive overwrite)
     ioCard.setAttribute('aria-label', 'This document changed on disk');
-    ioBack.classList.add('on');
     theirsBtn.focus();   // a sensible neutral default; Enter here takes the disk version
   });
 }
@@ -1838,13 +1836,11 @@ function openDupDocIdDialog(names) {
     foot.append(later);
     ioCard.appendChild(foot);
 
-    ioCancel = () => finish(null);   // Escape / backdrop → defer, change nothing (non-destructive default)
     function onKey(e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(null); } }
     ioBack.addEventListener('keydown', onKey);
     registerIoPending({ owner: finish, alive: () => ioCard.contains(foot), dismiss: () => finish(null, true) });   // #844
-    ioReturnFocus = dialogReturnTarget();
+    dialogSession.open(() => finish(null));   // Escape / backdrop → defer, change nothing (non-destructive default)
     ioCard.setAttribute('aria-label', 'Two files share one identity');
-    ioBack.classList.add('on');
     if (firstBtn) firstBtn.focus();
   });
 }
