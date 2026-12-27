@@ -568,12 +568,16 @@ function clearSelection() {
   const bar = document.getElementById('node-sel-bar');
   const wasInBar = bar && bar.contains(document.activeElement);
   const back = selFocusId || selAnchorId || activeContentId;
+  dropSelection();
+  if (wasInBar && back && nodeById(back)) focusNode(back);
+}
+// For a point being opened: the hand-back redraws the rows and drops it.
+function dropSelection() {
   selectedIds.clear();
   selAnchorId = null;
   selFocusId  = null;
   updateSelVisuals();
   updateNodeSelBar();
-  if (wasInBar && back && nodeById(back)) focusNode(back);
 }
 
 // ── #1490: the row cursor, said out loud and reachable ───────────────────────
@@ -710,8 +714,7 @@ document.getElementById('node-sel-bar').addEventListener('keydown', e => {
   btns[to].focus();
 });
 
-// Cmd/Ctrl-click: add or remove ONE point from the selection (out-of-order, non-
-// contiguous), the file-manager toggle. Sets the toggled point as the new anchor so a
+// Cmd/Ctrl-click: add or remove ONE point, the file-manager toggle. Sets the new anchor, so a
 // following Shift-click ranges from here. Removing the last point clears the selection.
 function toggleSelect(id) {
   if (selectedIds.has(id)) {
