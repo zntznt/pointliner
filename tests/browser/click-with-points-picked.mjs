@@ -6,11 +6,11 @@ import assert from 'node:assert/strict';
 export function registerClickWithPointsPickedTests({ test, skip, fresh, waitFn, slotHas }) {
   const frames = pg => pg.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => r())))));
   const TABLE = '| A | B |\n| --- | --- |\n| 1 | 2 |';
-  // One, Two [Kid, Cub], Three, Four, Five and a table, in a throwaway document in a throwaway browser profile.
+  // One, Two [Kid, Cub], Three, Four with a note, Five and a table, in a throwaway document in a throwaway browser profile.
   const start = pg => pg.evaluate(table => {
     commitActiveEdit(); clearSelection(); document.activeElement?.blur(); hideBpop(); clearSelection();
-    const two = mkNode('Two'), grid = mkNode(table); two.children = [mkNode('Kid'), mkNode('Cub')]; grid.type = 'base';
-    root.children = [mkNode('One'), two, mkNode('Three'), mkNode('Four'), mkNode('Five'), grid];
+    const two = mkNode('Two'), four = mkNode('Four'), grid = mkNode(table); two.children = [mkNode('Kid'), mkNode('Cub')]; grid.type = 'base'; four.note = 'Mind this'; showNotes = true;
+    root.children = [mkNode('One'), two, mkNode('Three'), four, mkNode('Five'), grid];
     buildIndex(root, null); undoStack.length = redoStack.length = 0; markDirty(); render(); document.activeElement?.blur();
   }, TABLE);
   const row = async (pg, text) => pg.locator(`#outline .node-content[data-id="${await pg.evaluate(t => [...nodeMap.values()].find(n => n.text === t).id, text)}"]`);
@@ -19,6 +19,9 @@ export function registerClickWithPointsPickedTests({ test, skip, fresh, waitFn, 
     ctrl: async (pg, t) => (await row(pg, t)).click({ modifiers: ['Control'], position: { x: 6, y: 8 } }),
     shift: async (pg, t) => (await row(pg, t)).click({ modifiers: ['Shift'], position: { x: 6, y: 8 } }),
     row: async (pg, t) => { await act.click(pg, t); await pg.keyboard.press('Escape'); },
+    middle: async (pg, t) => (await row(pg, t)).click({ button: 'middle', position: { x: 6, y: 8 } }),
+    right: async (pg, t) => (await row(pg, t)).click({ button: 'right', position: { x: 6, y: 8 } }),
+    note: async pg => pg.locator('#outline .node-note').first().click(),
     cell: async pg => pg.locator('#outline .md-table-host [data-r="1"][data-c="1"]').first().click(),
     raw: async pg => {   // the part of a table's point that is not the table opens its text
       const at = await pg.evaluate(() => { const host = document.querySelector('#outline .md-table-host'), box = host.closest('.node-content'), r = box.getBoundingClientRect();
@@ -28,7 +31,7 @@ export function registerClickWithPointsPickedTests({ test, skip, fresh, waitFn, 
     },
     clear: async pg => { await pg.locator('#nsb-clear').focus(); await pg.keyboard.press('Enter'); },
   };
-  const texts = pg => pg.evaluate(() => { const f = n => n.children.flatMap(c => [c.text, ...f(c)]); return f(root); });
+  const texts = pg => pg.evaluate(() => { const f = n => n.children.flatMap(c => [c.text, ...(c.note ? [c.note] : []), ...f(c)]); return f(root); });
   const go = async (pg, steps) => {
     for (const step of steps) {
       const [verb, ...rest] = step.split(' ');
@@ -37,7 +40,7 @@ export function registerClickWithPointsPickedTests({ test, skip, fresh, waitFn, 
     }
   };
   // Type into whatever has the caret, then say which point's text it changed, at every stage up to a reload.
-  const NAMES = ['One', 'Two', 'Kid', 'Cub', 'Three', 'Four', 'Five', 'the table'];
+  const NAMES = ['One', 'Two', 'Kid', 'Cub', 'Three', 'Four', 'the note', 'Five', 'the table'];
   const write = async (pg, steps, mark) => {
     await start(pg); await frames(pg);
     const before = await texts(pg), said = {};
@@ -48,13 +51,14 @@ export function registerClickWithPointsPickedTests({ test, skip, fresh, waitFn, 
     said.closed = await changed();
     await pg.keyboard.press('Control+z'); await frames(pg); said.undone = await changed();
     await pg.keyboard.press('Control+y'); await frames(pg); said.redone = await changed();
+    if (!(await texts(pg)).some(t => t.includes(mark))) return { ...said, reopened: 'nothing' };   // no letters to look for in a reload
     await pg.evaluate(() => { document.activeElement?.blur(); commitActiveEdit(); writeAutosavePayloadNow(); }); await slotHas(pg, mark);
     const saved = await texts(pg);
-    await pg.reload(); await waitFn(pg, m => typeof _opfsReconciled !== 'undefined' && _opfsReconciled && [...nodeMap.values()].some(n => n.text.includes(m)), mark); await frames(pg);
+    await pg.reload(); await waitFn(pg, m => typeof _opfsReconciled !== 'undefined' && _opfsReconciled && [...nodeMap.values()].some(n => (n.text + n.note).includes(m)), mark); await frames(pg);
     said.reopened = await changed(); assert.deepEqual(await texts(pg), saved, 'the reopened document is the one saved');
     return said;
   };
-  const all = name => ({ closed: name, undone: 'nothing', redone: name, reopened: name });
+  const all = name => ({ closed: name, undone: 'nothing', redone: name, reopened: name });   // 'nothing' when the press opens nothing to type in
   const run = async (pg, cases) => {
     const bad = []; let i = 0;
     for (const [name, [steps, want]] of Object.entries(cases)) {
@@ -86,6 +90,20 @@ export function registerClickWithPointsPickedTests({ test, skip, fresh, waitFn, 
       'a cell': [['row Two', 'Shift+ArrowDown', 'cell'], 'the table'],
       'a cell, after Ctrl+click': [['ctrl One', 'ctrl Three', 'cell'], 'the table'],
       'control, a cell with nothing picked': [['cell'], 'the table'],
+    });
+    await pg.close();
+  });
+
+  test('with points picked, a press on a note writes in the note, and one that opens nothing writes nowhere', { skip: skip() }, async () => {
+    const pg = await fresh();
+    await run(pg, {
+      'a note': [['row Two', 'Shift+ArrowDown', 'note'], 'the note'],
+      'a note, after Ctrl+click': [['ctrl One', 'ctrl Three', 'note'], 'the note'],
+      'control, a note with nothing picked': [['note'], 'the note'],
+      'the middle button': [['row Two', 'Shift+ArrowDown', 'middle Five'], 'nothing'],
+      'control, the middle button with nothing picked': [['middle Five'], 'nothing'],
+      'the right button': [['row Two', 'Shift+ArrowDown', 'right Five', 'Escape'], 'nothing'],
+      'control, the right button with nothing picked': [['right Five', 'Escape'], 'nothing'],
     });
     await pg.close();
   });
