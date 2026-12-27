@@ -84,7 +84,7 @@ Implemented:
   and mid-line alike. A **Browse all pills** row (`BRACE_BROWSE_ROW`, appended at the call site on a
   bare `{` only) keeps the full picker one keystroke away; `braceApply` branches on its `browse`
   group to open the builder instead of inserting. Dismissing the builder now restores the caret via
-  `restoreChromeReturn()` and suppresses `closeIo`'s plain `ioReturnFocus` focus, which used to
+  `restoreChromeReturn()` and suppresses `closeIo`'s plain focus on its return target, which used to
   re-enter edit at offset 0 and make continued typing prepend.
 - **Display-mode mutations are undoable** (`toggleTaskInNode`, `advanceClockOrdinal`,
   `showTodoPicker`'s `writeAll`): ticking a box, advancing a clock and picking a state/priority all
