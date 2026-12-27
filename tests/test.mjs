@@ -34352,7 +34352,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1172155;
+  const MAX_COMMENT_BYTES = 1172100;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
@@ -39544,7 +39544,7 @@ test('opening a point drops the selection without handing focus back, and leavin
   const open = fnBody(_src, 'enterEdit');
   assert.equal((open.match(/if \(selectedIds\.size > 0\) dropSelection\(\);/g) || []).length, 2, 'a plain point and a table alike');
   assert.doesNotMatch(open, /clearSelection\(/);
-  assert.ok(_src.includes("e.target.closest('#outline') ? dropSelection() : clearSelection();"), 'and any press in the outline; the toolbar keeps the row');
+  assert.ok(_src.includes("e.target.closest('#outline') ? dropSelection(selFocusId || selAnchorId) : clearSelection();"), 'and any press in the outline, which keeps the cursor row; the toolbar hands focus back');
   assert.doesNotMatch(fnBody(_src, 'dropSelection'), /focusNode|\.focus\(/);
   assert.match(fnBody(_src, 'clearSelection'), /dropSelection\(\);\s*\n\s*if \(wasInBar && back && nodeById\(back\)\) focusNode\(back\);/);
 });
