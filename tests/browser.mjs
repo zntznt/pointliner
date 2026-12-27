@@ -15374,5 +15374,5 @@ test('standalone distribution: index.html alone computes and reloads offline', {
 });
 
 browserModules.register('dialog-lifecycle', registerDialogLifecycleTests, { skip, fresh, waitFn, seedOverlays, drivers: OVERLAY_DRIVERS });
-browserModules.register('selection', registerSelectionTests, { skip, fresh });
+browserModules.register('selection', registerSelectionTests, { skip, fresh, waitFn });
 browserModules.finish();
