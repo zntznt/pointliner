@@ -2317,11 +2317,17 @@ function codeBlockSource(node) {
   return codeBlockParts(unfoldTokensIn(textForDisplay(node), node));
 }
 
+const CODE_OPEN_RE = /^(`*|~{3,})([\w+-]*)[ \t]*\r?\n/;
+function codeFenceLines(node) {   // which fences stand on a line of their own: lines the editor shows and the closed box does not
+  const text = unfoldTokensIn(textForDisplay(node), node), { body } = codeBlockParts(text), top = CODE_OPEN_RE.test(text);
+  const end = text.split('\n').length - (body ? body.split('\n').length : 0) - top > 0;
+  return [top && 'top', end && 'end'].filter(Boolean).join(' ');
+}
 function codeBlockParts(text) {
   let t = String(text == null ? '' : text);
   // #1738: the opening fence is the stripped ``` plus any extra backticks, or a ~~~ fence; the
   // closing fence is the same character and at least as long (CommonMark), so an inner ``` stays code.
-  const om = t.match(/^(`*|~{3,})([\w+-]*)[ \t]*\r?\n/);   // rest of the fence, then a lone language token
+  const om = t.match(CODE_OPEN_RE);   // rest of the fence, then a lone language token
   const fence = om && om[1][0] === '~' ? om[1] : '```' + (om ? om[1] : '');
   const lang = om ? om[2] : '';
   if (om) t = t.slice(om[0].length);

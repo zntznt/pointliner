@@ -43609,6 +43609,14 @@ test('#1493 codeBlockParts separates the language from the body, and drops a clo
   assert.deepEqual(lb(null), { lang: '', body: '' });
 });
 
+test('codeFenceLines names the fences that take a line of their own', () => {
+  const at = text => c.codeFenceLines({ type: 'code', text });
+  assert.equal(at('```js\nx\n```'), 'top end'); assert.equal(at('~~~\nx\ny\n~~~'), 'top end');
+  assert.equal(at('```\nx'), 'top', 'not closed yet');
+  assert.equal(at('```x'), '', 'what /code makes of a line'); assert.equal(at('```let a\ny'), '', 'a first line of code is no fence');
+  assert.equal(at('```let a\ny\n```'), 'end'); assert.equal(at('```x```'), '', 'a fence beside the code takes no line');
+  assert.equal(at('```\n```'), 'top end', 'nothing in it');
+});
 test('#1738 codeBlockParts reads the point\'s own fence: a longer backtick run or ~~~, closed only by its match', () => {
   // textForDisplay has already dropped the leading ```, so a ```` fence arrives as one extra backtick
   assert.deepEqual(host(c.codeBlockParts('`\n```\ninner\n```\n````')), { lang: '', body: '```\ninner\n```', fence: '````' },

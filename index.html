@@ -1443,8 +1443,10 @@ body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
 .node-content pre.md-code{font-family:var(--mono);font-size:var(--em-sm);background:var(--cbg);border:1px solid var(--bdr);padding:10px 16px;border-radius:var(--r-md);overflow-x:auto;margin:4px 0;white-space:pre;line-height:1.5}
 .node-content pre.md-code code{background:none;padding:0;font-size:1em;border-radius:0}
 /* while editing a code node the raw ``` text shows in monospace */
-.nt-code>.node-row>.node-content[data-editing]{font-family:var(--mono);font-size:var(--em-sm);line-height:1.5}
-.nt-code>.node-row:not(:has([data-editing])){--line:calc(.84*1.5*1.0625rem + 20px)}
+.nt-code>.node-row>.node-content[data-editing]{font-family:var(--mono);font-size:var(--em-sm);line-height:1.5;white-space:pre;overflow-x:auto}
+.nt-code>.node-row>.node-content[data-editing][data-fences]{margin-block:calc(10px + 1px)} /* the closed box's padding and border; a fence line stands in that room, so opening moves nothing */
+.nt-code>.node-row>.node-content[data-editing][data-fences~=top]{margin-top:calc(10px + 1px - 1.5em)}.nt-code>.node-row>.node-content[data-editing][data-fences~=end]{margin-bottom:calc(10px + 1px - 1.5em)}
+.nt-code>.node-row:not(:has([data-editing]:not([data-fences]))){--line:calc(.84*1.5*1.0625rem + 20px)}
 .nt-code>.node-row>.bullet .bullet-dot{opacity:.25}
 /* paragraph. The ¶ REPLACES the dot in place: display:none (not opacity:0) removes the
    invisible placeholder dot from the flex flow, so the ¶ sits at the same x as every other
@@ -7423,11 +7425,17 @@ function codeBlockSource(node) {
   return codeBlockParts(unfoldTokensIn(textForDisplay(node), node));
 }
 
+const CODE_OPEN_RE = /^(`*|~{3,})([\w+-]*)[ \t]*\r?\n/;
+function codeFenceLines(node) {   // which fences stand on a line of their own: lines the editor shows and the closed box does not
+  const text = unfoldTokensIn(textForDisplay(node), node), { body } = codeBlockParts(text), top = CODE_OPEN_RE.test(text);
+  const end = text.split('\n').length - (body ? body.split('\n').length : 0) - top > 0;
+  return [top && 'top', end && 'end'].filter(Boolean).join(' ');
+}
 function codeBlockParts(text) {
   let t = String(text == null ? '' : text);
   // #1738: the opening fence is the stripped ``` plus any extra backticks, or a ~~~ fence; the
   // closing fence is the same character and at least as long (CommonMark), so an inner ``` stays code.
-  const om = t.match(/^(`*|~{3,})([\w+-]*)[ \t]*\r?\n/);   // rest of the fence, then a lone language token
+  const om = t.match(CODE_OPEN_RE);   // rest of the fence, then a lone language token
   const fence = om && om[1][0] === '~' ? om[1] : '```' + (om ? om[1] : '');
   const lang = om ? om[2] : '';
   if (om) t = t.slice(om[0].length);
@@ -22495,6 +22503,7 @@ function enterEdit(content, node) {
   selFocusId = node.id;
   content.dataset.editing = '1';
   content.dataset.prevText = node.text; // baseline for a lightweight text-undo entry
+  if (node.type === 'code') content.dataset.fences = codeFenceLines(node); else delete content.dataset.fences;
   // Reopened, the point counts by its new text: move what is held against the old, once, here.
   for (const p of new Set([builderState, heldPlace])) if (p?.nodeId === node.id) {
     p.offset = reopenedOffset(node, p.offset); p.back = reopenedOffset(node, p.back);

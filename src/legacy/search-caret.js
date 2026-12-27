@@ -2924,6 +2924,7 @@ function enterEdit(content, node) {
   selFocusId = node.id;
   content.dataset.editing = '1';
   content.dataset.prevText = node.text; // baseline for a lightweight text-undo entry
+  if (node.type === 'code') content.dataset.fences = codeFenceLines(node); else delete content.dataset.fences;
   // Reopened, the point counts by its new text: move what is held against the old, once, here.
   for (const p of new Set([builderState, heldPlace])) if (p?.nodeId === node.id) {
     p.offset = reopenedOffset(node, p.offset); p.back = reopenedOffset(node, p.back);
