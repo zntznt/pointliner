@@ -35075,6 +35075,7 @@ test('#1464 B3: a dialog never hands focus back to a surface that closed behind 
   // and not the thirteenth. This is the ratchet: a new dialog added later joins by construction.
   assert.equal((_src.match(/ioReturnFocus = .*document\.activeElement/g) || []).length, 0,
     'every capture routes through the helper');
+  assert.doesNotMatch(_src, /dialogSession\.open\([^\n]*to: document\.activeElement/, 'and none hands the raw element to the session');
   const captures = (_src.match(/ioReturnFocus = dialogReturnTarget\(\)|dialogSession\.open\((?!.*\bto:)/g) || []).length;
   assert.ok(captures >= 13, `the capture sites must all still be there, found ${captures}`);
 });
@@ -36632,6 +36633,7 @@ test('dismissing the picker returns the caret where it was, and only once', () =
   // so running both lands the caret at 0 first and corrects it a frame later.
   assert.ok(/requestAnimationFrame/.test(fnBody(_src, 'restoreChromeReturn')), 'restore is deferred to a frame');
   assert.ok(/const ret = dialogSession\.close\(\);[\s\S]*\n  try \{ focusReturnTarget\(/.test(fnBody(_src, 'closeIo')), 'closeIo focuses synchronously');
+  assert.match(_src, /close\(\) \{ const ret = ioReturnFocus; ioCancel = ioReturnFocus = (?:form = )?null;/, 'and nothing is left for the next close');
   // The nested-dialog path sets its own caret, so it must disarm rather than be overwritten.
   assert.ok(_src.includes('if (_restoreState) { builderRestoreTrigger(); chromeReturn = null; }'),
     'builderRestoreTrigger owns the caret on its path and disarms the chrome-return');
@@ -39535,6 +39537,9 @@ test('UXP-247 ratchet: hand-rolled dialog shells may only ever decrease', () => 
   assert.ok(assigns.length <= MAX,
     `a new dialog is hand-rolling its shell (${assigns.length} > ${MAX}). Use openDialogShell: ` +
     'a dialog that assigns ioCancel itself will miss every fix made at the shell, which is UXP-247.');
+  // Opening the session outside the shell is hand-rolling too: the session, the shell and 16 dialogs.
+  const opens = _src.match(/dialogSession\.open\(/g) || [];
+  assert.ok(assigns.length + opens.length <= 18, `a new dialog opens the session itself (${assigns.length} + ${opens.length}). Use openDialogShell.`);
   // And the ones that use the shell must keep using it. #518's import dialog is the sixth shell user
   // (a NEW dialog built on the shell, the correct direction — the ratchet only blocks new HAND-ROLLED
   // shells, counted via `ioCancel =` above, which the import dialog does not add).
