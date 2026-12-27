@@ -103,8 +103,8 @@ export function registerClickWithPointsPickedTests({ test, skip, fresh, waitFn, 
       'control, a note with nothing picked': [['note'], 'the note'],
       'the middle button': [['row Two', 'Shift+ArrowDown', 'middle Five'], 'Five'],
       'control, the middle button with nothing picked': [['middle Five'], 'Five'],
-      'the right button': [['row Two', 'Shift+ArrowDown', 'right Five', 'Escape'], 'nothing'],
-      'control, the right button with nothing picked': [['right Five', 'Escape'], 'nothing'],
+      'the right button': [['row Two', 'Shift+ArrowDown', 'right Five'], 'nothing'],
+      'control, the right button with nothing picked': [['right Five'], 'nothing'],
     });
     await pg.close();
   });
