@@ -40,6 +40,7 @@ import { parseShard, inShard } from '../tools/browser-shards.mjs';
 import { suiteModules } from './suite-modules.mjs';
 import { registerStandaloneSaveTests } from './browser/standalone-save.mjs';
 import { registerDialogLifecycleTests } from './browser/dialog-lifecycle.mjs';
+import { registerClickWithPointsPickedTests } from './browser/click-with-points-picked.mjs';
 
 // #1735: tools/browser-shards.mjs runs this file as N shards against one shared Chromium. A shard
 // registers only its own checks, counted in definition order; with no shard set, every check runs.
@@ -15373,4 +15374,5 @@ test('standalone distribution: index.html alone computes and reloads offline', {
 });
 
 browserModules.register('dialog-lifecycle', registerDialogLifecycleTests, { skip, fresh, waitFn, seedOverlays, drivers: OVERLAY_DRIVERS });
+browserModules.register('click-with-points-picked', registerClickWithPointsPickedTests, { skip, fresh, waitFn, slotHas });
 browserModules.finish();

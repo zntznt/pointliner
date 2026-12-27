@@ -1339,6 +1339,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 ## multi-select
 
 - `clearSelection`
+- `dropSelection` — For a point being opened: the hand-back redraws the rows and drops it.
 
 ## #1490: the row cursor, said out loud and reachable
 
@@ -1351,7 +1352,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `updateSelVisuals`
 - `_nsbSaid`
 - `updateNodeSelBar`
-- `toggleSelect` — Cmd/Ctrl-click: add or remove ONE point from the selection (out-of-order, non-
+- `toggleSelect` — Cmd/Ctrl-click: add or remove ONE point, the file-manager toggle. Sets the new anchor, so a
 - `rangeSelectTo`
 - `rowCursorAnchorId` — #1522: which remembered id the arrows act from, or null when neither is still on screen. A STALE
 - `rowCursorEntryIndex` — Pure: where the cursor LANDS when the arrows fire with no live cursor in this document -- the near

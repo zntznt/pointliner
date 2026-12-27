@@ -39540,6 +39540,14 @@ test('UXP-247 ratchet: hand-rolled dialog shells may only ever decrease', () => 
     'openInsertDialog, the four named dialogs, the #518 import dialog, the footnotes manager, and the Phase C cite picker must keep using the shell');
 });
 
+test('opening a point drops the selection without handing focus back, and leaving one by the keyboard hands it back', () => {
+  const open = fnBody(_src, 'enterEdit');
+  assert.equal((open.match(/if \(selectedIds\.size > 0\) dropSelection\(\);/g) || []).length, 2, 'a plain point and a table alike');
+  assert.doesNotMatch(open, /clearSelection\(/);
+  assert.doesNotMatch(fnBody(_src, 'dropSelection'), /focusNode|\.focus\(/);
+  assert.match(fnBody(_src, 'clearSelection'), /dropSelection\(\);\s*\n\s*if \(wasInBar && back && nodeById\(back\)\) focusNode\(back\);/);
+});
+
 test('only the dialog session writes the cancel, the focus target and the backdrop', () => {
   const own = between(_src, 'const dialogSession = (() => {', '\n})();');
   for (const name of ['let onCancel = null, returnTo = null;', 'let form = null;', "ioBack.classList.add('on');"])
