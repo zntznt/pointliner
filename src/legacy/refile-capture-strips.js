@@ -252,7 +252,7 @@ function renderTreeRows(listEl, rows, h) {
 // outline shown as an indented, expand/collapsible tree, rendered into ioCard. Browse
 // with ↑/↓ (move), →/← (expand/collapse or dive/parent, when the box is empty), Enter
 // picks, Esc runs onFoot; typing filters to matches + their ancestors (auto-expanded).
-// The CALLER owns ioBack/ioReturnFocus — refile opens a fresh dialog, capture's "Change
+// The CALLER opens the session — refile opens a fresh dialog, capture's "Change
 // inbox" swaps this view into an already-open one. opts:
 //   { icon, title, placeholder?, searchAria, listAria, emptyText?,
 //     rootNode?, excludeId?, leading?:[{id,title}], onPick(item), footLabel, onFoot }
@@ -417,8 +417,7 @@ function openBulkRefileDialog() {
   const roots = selectionRoots();
   if (!roots.length) return;
   const excludeIds = new Set(roots);
-  ioReturnFocus = dialogReturnTarget();
-  ioCancel = closeIo;
+  dialogSession.open(closeIo);
   buildTreePicker({
     icon: { fa: 'fa-solid fa-arrow-right-arrow-left', fb: '⇄' },
     title: `Refile ${roots.length} point${roots.length === 1 ? '' : 's'} to…`,
@@ -431,7 +430,6 @@ function openBulkRefileDialog() {
     onFoot: closeIo,
   });
   ioCard.setAttribute('aria-label', 'Refile points');
-  ioBack.classList.add('on');
 }
 
 // The refile picker: a modal tree navigator. "Top level" is the leading option
@@ -439,8 +437,7 @@ function openBulkRefileDialog() {
 function openRefileDialog(moveId) {
   const node = nodeById(moveId);
   if (!node) return;
-  ioReturnFocus = dialogReturnTarget();
-  ioCancel = closeIo;
+  dialogSession.open(closeIo);
   buildTreePicker({
     icon: { fa: 'fa-solid fa-arrow-right-arrow-left', fb: '⇄' },   // UXP-134: refile's own glyph (fa-left-right is the width glyph)
     title: 'Refile to…',
@@ -453,7 +450,6 @@ function openRefileDialog(moveId) {
     onFoot: closeIo,
   });
   ioCard.setAttribute('aria-label', 'Refile to');
-  ioBack.classList.add('on');
 }
 
 // The TAG BROWSER (File menu → Browse tags): a front door onto the hashtag namespace, which is
@@ -464,8 +460,7 @@ function openRefileDialog(moveId) {
 // parent paths open on entry (tag trees are shallow); a structural-only group is dimmed.
 function openTagBrowser() {
   const tags = collectTags();
-  ioReturnFocus = dialogReturnTarget();
-  ioCancel = closeIo;
+  dialogSession.open(closeIo);
   const initialExpanded = [];
   const seen = new Set();
   for (const { name } of tags) {
@@ -491,7 +486,6 @@ function openTagBrowser() {
     onFoot: closeIo,
   });
   ioCard.setAttribute('aria-label', 'Browse tags');
-  ioBack.classList.add('on');
 }
 
 // ─── capture / quick inbox ─────────────────────────────────────────────────────
@@ -891,10 +885,8 @@ function buildCaptureManager() {
 // Add-an-inbox: the tree picker (a modal is fine for this rare, one-off pick of WHICH point
 // becomes an inbox — the capture flow itself never leaves the strip). Lands in the next slot.
 function captureAddInbox() {
-  // buildTreePicker only fills ioCard — the caller must OPEN the modal overlay (ioBack.on)
-  // and set the io plumbing, exactly like openRefileDialog.
-  ioReturnFocus = dialogReturnTarget();
-  ioCancel = closeIo;
+  // buildTreePicker only fills ioCard: the caller must open the session, exactly like openRefileDialog.
+  dialogSession.open(closeIo);
   const back = () => { closeIo(); captureManage = true; requestAnimationFrame(() => { if (captureOpen) renderCaptureStrip(); }); };
   buildTreePicker({
     icon: { fa: 'fa-solid fa-inbox', fb: '⤓' },
@@ -915,7 +907,6 @@ function captureAddInbox() {
     onFoot: back,
   });
   ioCard.setAttribute('aria-label', 'Add an inbox');
-  ioBack.classList.add('on');
 }
 
 function doCapture() {
