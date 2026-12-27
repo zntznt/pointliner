@@ -17402,10 +17402,10 @@ test('capture: UI wiring + front doors present (src pins)', () => {
   // (the old "no destination → open the manager" gate is deliberately GONE — #559: with no
   // inbox the capture itself proceeds to the top level; the fallback pin is asserted above)
   // Add-inbox must OPEN the modal overlay itself (the strip is no longer a modal, so the
-  // tree picker needs its own ioBack.on — the "dead Add button" regression).
+  // tree picker needs its own session — the "dead Add button" regression).
   {
     const add = fnBody(_src, 'captureAddInbox');
-    assert.ok(add.includes("ioBack.classList.add('on')"), 'Add-inbox must open the modal overlay');
+    assert.ok(add.includes('dialogSession.open(closeIo);'), 'Add-inbox must open the modal overlay');
     assert.ok(add.includes('buildTreePicker'), 'Add-inbox must use the tree picker');
   }
   // captured text is markdown-aware (a typed - [ ] becomes a to-do)
@@ -39533,8 +39533,8 @@ test('UXP-247 ratchet: hand-rolled dialog shells may only ever decrease', () => 
   const assigns = (_src.match(/^\s*ioCancel = (?!null)/gm) || []);
   // one of these IS the session's own; the rest are the not-yet-migrated dialogs
   assert.ok(/ioCancel = cancel;/.test(_src), 'the session must be one of them');
-  // 17 = the session's own + the 16 dialogs not yet migrated. It was 22 before this change.
-  const MAX = 17;
+  // The session's own, plus the dialogs not yet migrated. It was 22 before the shell and 17 before the session.
+  const MAX = 13;
   assert.ok(assigns.length <= MAX,
     `a new dialog is hand-rolling its shell (${assigns.length} > ${MAX}). Use openDialogShell: ` +
     'a dialog that assigns ioCancel itself will miss every fix made at the shell, which is UXP-247.');
