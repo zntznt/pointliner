@@ -33447,8 +33447,8 @@ test('#603 — the file menu uses the two-pane overlay shell (nav + search + cat
     assert.ok(menu.includes(`data-cat="${c}"`), `the ${c} category is missing from the menu`);
   }
   // openFileMenu opens over the scrim, not as a corner dropdown.
-  assert.ok(GUIDE_SRC.includes("ioBack.classList.add('on')") && GUIDE_SRC.includes('ioCancel = closeFileMenu'),
-    'openFileMenu must show the #io-back scrim and route cancel through ioCancel');
+  assert.ok(fnBody(GUIDE_SRC, 'openFileMenu').includes('dialogSession.open(closeFileMenu, { to: logoBtn });'),
+    'openFileMenu must show the #io-back scrim and route cancel through the session');
   assert.ok(!/fileMenu\.style\.(top|left)\s*=/.test(GUIDE_SRC), 'the old corner-positioning of the menu must be gone');
   // Adversarial-review fixes that must not regress:
   assert.ok(GUIDE_SRC.includes('id="fm-noresults"'), 'the search no-results state (P4) is missing');   // F2
@@ -33540,7 +33540,7 @@ test('#603 — closeFileMenu no-ops when the menu is closed (does not kill the s
   const fn = fnBody(GUIDE_SRC, 'closeFileMenu');
   const guardAt = fn.search(/if \(!fileMenu\.classList\.contains\('on'\)\) return/);
   assert.ok(guardAt >= 0, 'closeFileMenu must early-return when the menu is not open');
-  const scrimAt = fn.indexOf("ioBack.classList.remove('on')");
+  const scrimAt = fn.indexOf('dialogSession.release(closeFileMenu)');
   assert.ok(scrimAt > guardAt, 'the not-open guard must come BEFORE removing the shared scrim');
 });
 
@@ -35052,7 +35052,7 @@ test('#1464 B6: a menu row that acts leaves focus somewhere usable', () => {
 test('#1877 an embedded builder form hands focus to the builder search when it cancels', () => {
   const cancel = between(fnBody(_src, 'showBuilderForm'), ".builder-form-cancel').addEventListener('click'", 'return true;');
   assert.match(cancel, /renderBuilderPane\(cmd\);\s*\/\/[^\n]*\n\s*const searchEl = ioCard\.querySelector\('\.builder-search'\);\s*if \(searchEl && searchEl\.isConnected\) focusOnOpen\(searchEl, ioCard\);/,
-    'after the pane re-renders, focus goes to the builder search, as the _dialogCancel branch does');
+    'after the pane re-renders, focus goes to the builder search, as the form\'s own cancel does');
 });
 
 test('#1464 B3: a dialog never hands focus back to a surface that closed behind it', () => {
@@ -35272,7 +35272,7 @@ test('#1108 dismissal is a CANCEL that returns the text; apply is not', () => {
   assert.ok(rt.length > 60, 'builderReturnTypedText exists (fnBody returns \'\' on a miss)');
   assert.match(rt, /restoreTypedRun\(/, 'the restore routes through the pure core');
   assert.match(rt, /\.builder-search/, 'and reads the search box, the only place those characters existed');
-  assert.match(_src, /ioCancel = \(\) => closeBuilder\(true\)/, 'backdrop dismiss cancels');
+  assert.match(_src, /dialogSession\.open\(\(\) => closeBuilder\(true\), /, 'backdrop dismiss cancels');
   assert.ok((_src.match(/closeBuilder\(true\)/g) || []).length >= 3,
     'the Escape handlers cancel too (search, nav, pane), not just the backdrop');
 });
@@ -36635,7 +36635,7 @@ test('dismissing the picker returns the caret where it was, and only once', () =
   assert.ok(/const ret = dialogSession\.close\(\);[\s\S]*\n  try \{ focusReturnTarget\(/.test(fnBody(_src, 'closeIo')), 'closeIo focuses synchronously');
   assert.match(_src, /close\(\) \{ const ret = ioReturnFocus; ioCancel = ioReturnFocus = (?:form = )?null;/, 'and nothing is left for the next close');
   // The nested-dialog path sets its own caret, so it must disarm rather than be overwritten.
-  assert.ok(_src.includes('if (_restoreState) { builderRestoreTrigger(); chromeReturn = null; }'),
+  assert.ok(_src.includes('if (dialogSession.form) { builderRestoreTrigger(); chromeReturn = null; }'),
     'builderRestoreTrigger owns the caret on its path and disarms the chrome-return');
 });
 
@@ -36811,17 +36811,17 @@ test('builder "Your names" define doors (P3) — always present, route to the re
 
 test('builder cleanups (#1023/#1024/#1025) — dead code removed, related-chip fixed', () => {
   // #1023: the redundant, self-disabling backdrop click listener in openBuilder is gone (dismiss
-  // rides the global ioBack mousedown -> ioCancel).
+  // rides the global ioBack mousedown -> the session).
   assert.ok(!/ioBack\.addEventListener\('click'[^\n]*\{ once: true \}\)/.test(_src),
     'no redundant {once:true} backdrop click listener');
   assert.ok(_src.includes("ioBack.addEventListener('mousedown', e =>"), 'global mousedown dismiss still present');
   // #1024: exactly one closeBuilder definition (the nested duplicate removed).
   assert.equal((_src.match(/function closeBuilder\b/g) || []).length, 1, 'a single closeBuilder definition');
-  // #1108: was a byte-exact pin on `ioCancel = closeBuilder;`. Backdrop dismiss is a CANCEL and now
+  // #1108: was a byte-exact pin. Backdrop dismiss is a CANCEL and now
   // passes that through so the typed text is handed back, so the pin anchors on the PROPERTY
-  // (ioCancel routes to closeBuilder) rather than on one spelling of the binding.
-  assert.match(_src, /ioCancel = (?:closeBuilder;|\(\) => closeBuilder\(true\);)/,
-    'openBuilder still binds ioCancel to closeBuilder (cancelling form allowed)');
+  // (the session routes to closeBuilder) rather than on one spelling of the binding.
+  assert.match(fnBody(_src, 'openBuilder'), /dialogSession\.open\((?:closeBuilder|\(\) => closeBuilder\(true\)), /,
+    'openBuilder still binds the session to closeBuilder (cancelling form allowed)');
   // #1025: the See-also chip renders the CLICKED entry via the guide-id path, not a stale {...cmd}.
   assert.ok(_src.includes("renderBuilderPaneInto({ _brace: { guide: e.id }, label: e.title, desc: '' }, container)"),
     'related-chip forces the clicked entry by id');
@@ -38555,7 +38555,7 @@ test('UXP-247 the dialog shell is the one place a dialog shell lives', () => {
   assert.ok(/const _shell = openDialogShell\(\{/.test(_src), 'openInsertDialog must use the shell');
   assert.ok(/_shell\.mountFooter\(\[/.test(_src), 'and take its footer from the shell');
   // The nested-in-builder teardown is NOT closeIo, and must stay with openInsertDialog.
-  assert.ok(/onCancel: \(\) => \{\s*\n\s*if \(isNested\) \{ _dialogCancel\?\.\(\);/.test(_src),
+  assert.ok(/onCancel: \(\) => \{\s*\n\s*if \(isNested\) \{ dialogSession\.form\?\.cancel\(\);/.test(_src),
     'the nested teardown stays the caller’s, passed in as onCancel');
 });
 
@@ -39533,7 +39533,7 @@ test('UXP-247 ratchet: hand-rolled dialog shells may only ever decrease', () => 
   // one of these IS the session's own; the rest are the not-yet-migrated dialogs
   assert.ok(/ioCancel = cancel;/.test(_src), 'the session must be one of them');
   // The session's own, plus the dialogs not yet migrated. It was 22 before the shell and 17 before the session.
-  const MAX = 3;
+  const MAX = 1;
   assert.ok(assigns.length <= MAX,
     `a new dialog is hand-rolling its shell (${assigns.length} > ${MAX}). Use openDialogShell: ` +
     'a dialog that assigns ioCancel itself will miss every fix made at the shell, which is UXP-247.');

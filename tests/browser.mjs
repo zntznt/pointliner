@@ -1260,9 +1260,9 @@ test('#1821 #1827 #1828 #1829 picker rows, landmarks, desktop targets and reduce
       const pane = document.createElement('div'), after = document.createElement('div'), head = document.createElement('div');
       after.className = 'builder-guide-after'; pane.append(head, after); document.body.appendChild(pane);
       let asked = null; after.scrollIntoView = o => { asked = o?.behavior ?? null; };
-      const was = _dialogRoot; _dialogRoot = pane;
+      dialogSession.openForm({ pane });
       try { dialogHelp(head, 'templates'); head.querySelector('.io-help').click(); }
-      finally { _dialogRoot = was; pane.remove(); }
+      finally { dialogSession.closeForm(); pane.remove(); }
       return asked;
     });
   };
@@ -3617,14 +3617,14 @@ const insertsAtTheTrigger = async (pg, tiers, only) => {
       ioCard.querySelector('.builder-search')?.focus();
     }, id.slice(1));
     await settle(pg);
-    if (await pg.evaluate(() => !_dialogFormEl && !ioCard.querySelector('.builder-pane .tpl-pick'))) { await pg.keyboard.press('Enter'); await settle(pg); }
+    if (await pg.evaluate(() => !dialogSession.form?.ok && !ioCard.querySelector('.builder-pane .tpl-pick'))) { await pg.keyboard.press('Enter'); await settle(pg); }
     if (await pg.evaluate(() => ioBack.classList.contains('on'))) {
       await pg.evaluate(v => {
         const pane = ioCard.querySelector('.builder-pane') || ioCard, cite = pane.querySelector('.tpl-pick');
         if (cite) return cite.click();
         const field = pane.querySelector('textarea, input:not([type=checkbox]):not([type=radio])');
         if (v) { field.value = v; field.dispatchEvent(new Event('input', { bubbles: true })); }
-        (_dialogFormEl || pane.querySelector('.builder-form-submit, .io-foot .io-btn:last-child')).click();
+        (dialogSession.form?.ok || pane.querySelector('.builder-form-submit, .io-foot .io-btn:last-child')).click();
       }, v);
       await waitFn(pg, () => !ioBack.classList.contains('on'), null, 3000).catch(() => assert.fail(`${tier}: ${id} did not submit`));
       await settle(pg);
@@ -8851,7 +8851,7 @@ test('typing in a window keeps its own keys, one Escape closes one window, and w
   await pg.keyboard.type('6*7'); await pg.keyboard.press('Control+Shift+Backspace'); await pg.keyboard.press('Control+z');
   assert.match(await outlineNow(pg), /^One,Two!\[Kid\],Three,Four/);
   await pg.keyboard.press('Escape'); await settle(pg);
-  assert.ok(await pg.evaluate(() => ioCard.classList.contains('builder-open') && !_dialogRoot), 'the form closed, the window did not');
+  assert.ok(await pg.evaluate(() => ioCard.classList.contains('builder-open') && !dialogSession.form), 'the form closed, the window did not');
   await pg.keyboard.press('Escape'); await settle(pg);
   assert.match(await pg.evaluate(() => document.activeElement.className), /node-content/, 'and focus is back in the point');
   // Zoomed in with points selected: the Escape that closes a dialog is spent on it.
@@ -12769,7 +12769,7 @@ test('#1580 connecting a folder never opens its file over a query base or a cale
 
 // ── #1464, the sibling: a nested dialog opened by CLICKING a builder row ─────────────────────────
 // The builder reaches the dialog harness two ways. Enter on a row goes through applyBuilder, whose
-// _dialogCancel runs inside openBuilder where the search box is in scope. A click (or focus entering
+// cancel runs inside openBuilder where the search box is in scope. A click (or focus entering
 // the pane) goes through showNestedDialog, a top-level function, whose copy of the same line named
 // `searchEl` from a scope it cannot see. Every Escape or Cancel from a clicked row threw, and focus
 // fell to the point BEHIND the still-open modal -- #1464 exactly, on the path its fix did not reach.
@@ -12803,7 +12803,7 @@ test('#1464 leaving a dialog opened by clicking a builder row returns focus to t
     }, m);
     if (!box) return false;
     await pg.mouse.click(box.x, box.y); await settle(pg);
-    return pg.evaluate(() => typeof _dialogCancel === 'function' && !!_dialogRoot);
+    return pg.evaluate(() => typeof dialogSession.form?.cancel === 'function' && !!dialogSession.form.pane);
   };
   const after = () => pg.evaluate(() => ({
     focus: document.activeElement.className || document.activeElement.tagName,
@@ -12816,7 +12816,7 @@ test('#1464 leaving a dialog opened by clicking a builder row returns focus to t
   const v = family.find(m => m.id === 'var');
   assert.ok(v, 'var is in the family (it is the one member pinned as an exception)');
   assert.ok(await clickRow(v), 'var: clicking its row opens its dialog');
-  await pg.evaluate(() => _dialogRoot.querySelector('input,select,textarea,button')?.focus());
+  await pg.evaluate(() => dialogSession.form.pane.querySelector('input,select,textarea,button')?.focus());
   await pg.keyboard.press('Escape'); await settle(pg);
   assert.deepEqual(await pg.evaluate(() => ({ builderOpen: !!ioCard.querySelector('.builder-search'),
     inPoint: document.activeElement.classList.contains('node-content') ? document.activeElement.dataset.id : null })),
@@ -12832,15 +12832,15 @@ test('#1464 leaving a dialog opened by clicking a builder row returns focus to t
       if (!await clickRow(m)) { bad.push(`${m.id}: clicking its row did not open its dialog in the pane`); break; }
       const e0 = pageErrors.length;
       if (how === 'Escape') {
-        await pg.evaluate(() => _dialogRoot.querySelector('input,select,textarea,button')?.focus());
+        await pg.evaluate(() => dialogSession.form.pane.querySelector('input,select,textarea,button')?.focus());
         await pg.keyboard.press('Escape');
       } else {
         const has = await pg.evaluate(() => {
-          const b = [..._dialogRoot.querySelectorAll('button')].find(b => b.textContent.trim() === 'Cancel');
+          const b = [...dialogSession.form.pane.querySelectorAll('button')].find(b => b.textContent.trim() === 'Cancel');
           if (b) b.click(); return !!b;
         });
         if (!has) {   // no Cancel on this dialog: leave the way the Escape pass did (already checked) and move on
-          await pg.evaluate(() => _dialogRoot.querySelector('input,select,textarea,button')?.focus());
+          await pg.evaluate(() => dialogSession.form.pane.querySelector('input,select,textarea,button')?.focus());
           await pg.keyboard.press('Escape'); await settle(pg); continue;
         }
         cancelled.push(m.id);
@@ -12969,7 +12969,7 @@ test('UXP-336 a direct-insert builder row previews on click, and applying insert
     }, m);
   };
   const look = () => pg.evaluate(() => ({ text: root.children.map(n => n.text).join(' | '),
-    builderOpen: !!ioCard.querySelector('.builder-search'), dialog: !!_dialogRoot,
+    builderOpen: !!ioCard.querySelector('.builder-search'), dialog: !!dialogSession.form,
     caret: document.activeElement.classList.contains('node-content') ? [getCaretOffset(document.activeElement), editableText(document.activeElement).length] : null }));
   const bad = [];
   for (const m of family) {

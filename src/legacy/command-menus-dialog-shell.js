@@ -1237,7 +1237,9 @@ let ioCancel = null;
 let ioReturnFocus = null;
 // The one owner of the card's lifecycle: how it cancels, where focus goes back, and the backdrop.
 // shortcut: dialogs still moving over write the two variables above; the session keeps no copy of them.
-const dialogSession = {
+const dialogSession = (() => {
+  let form = null;   // the form open inside All commands, a child of the window: { pane, cmd, trigger, cancel, ok }
+  return {
   isOpen: () => ioBack.classList.contains('on'),
   open(cancel, { keep = false, to } = {}) {   // keep: a dialog drawn again goes back where its first opening said
     if (!keep || !this.isOpen()) ioReturnFocus = to === undefined ? dialogReturnTarget() : to;
@@ -1247,8 +1249,13 @@ const dialogSession = {
   cancel() { (ioCancel || closeIo)(); },
   dropReturn() { ioReturnFocus = null; },
   release(owner) { ioBack.classList.remove('on'); if (ioCancel === owner) ioCancel = null; },   // the File menu, which is not on the card
-  close() { const ret = ioReturnFocus; ioCancel = ioReturnFocus = null; ioBack.classList.remove('on'); return ret; },   // for closeIo alone
-};
+  close() { const ret = ioReturnFocus; ioCancel = ioReturnFocus = form = null; ioBack.classList.remove('on'); return ret; },   // for closeIo alone
+  get form() { return form; },
+  openForm(f) { form = Object.freeze(f); },
+  formReady(ok) { form = Object.freeze({ ...form, ok }); },   // its Insert button, once drawn
+  closeForm() { form = null; },
+  };
+})();
 
 // Insert text at an input/textarea caret (used by the syntax-helper chips).
 function insertAtCaret(el, text) {
@@ -1390,8 +1397,8 @@ function dialogHelp(head, guideId) {
   b.setAttribute('aria-label', 'Open the guide for this'); b.title = 'Open the guide for this';
   b.textContent = '?';   // matches the app's existing #sc-toggle help affordance; subset-safe
   const go = () => {
-    if (_dialogRoot) {
-      const guideAfter = _dialogRoot.querySelector('.builder-guide-after');
+    if (dialogSession.form) {
+      const guideAfter = dialogSession.form.pane.querySelector('.builder-guide-after');
       if (guideAfter) guideAfter.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });   // #1829: an explicit behavior overrides the CSS reduce rule
     } else {
       closeIo(); openGuide(guideId);
@@ -1418,14 +1425,6 @@ function dialogHead({ icon, title, guideId, tone = '', nested = false }) {
   return head;
 }
 
-// ── container-agnostic dialog root ──────────────────────────────────────────
-// When _dialogRoot is set, openInsertDialog renders into it instead of ioCard
-// (used by the builder window to embed dialog forms in the right pane).
-let _dialogRoot = null;
-let _dialogCancel = null;      // custom cancel when nested (returns to GUIDE entry)
-let _dialogGuideCmd = null;    // command whose GUIDE entry is shown below the form
-let _restoreState = null;      // { text, node, content, offset, queryLen } for trigger text restore on cancel/switch
-let _dialogFormEl = null;      // reference to submit button in nested dialog
 let _builderFormDrafts = {};   // UXP-180: { cmdId: { fieldName: value, ... } }
 let _builderFormCmd = null;    // UXP-180: cmd obj of the currently shown embedded form
 
@@ -1609,8 +1608,8 @@ function focusOnOpen(field, card) {
 }
 
 function openInsertDialog(opts) {
-  const root = _dialogRoot || ioCard;
-  const isNested = _dialogRoot != null;
+  const root = dialogSession.form?.pane || ioCard;   // All commands shows the form in its own right pane
+  const isNested = root !== ioCard;
   root.innerHTML = '';
   // UXP-246: the draft slot for this KIND of dialog, and whether the kept draft may be restored
   // into it. Seeds are captured before any field is built so the comparison sees the dialog as the
@@ -1630,7 +1629,7 @@ function openInsertDialog(opts) {
     read: () => rawVals(),
     apply: () => {},                      // fields self-restore from _useDraft as they are built
     onCancel: () => {
-      if (isNested) { _dialogCancel?.(); _dialogRoot = null; _dialogCancel = null; _dialogGuideCmd = null; _dialogFormEl = null; _restoreState = null; return; }
+      if (isNested) { dialogSession.form?.cancel(); dialogSession.closeForm(); return; }
       closeIo();
     },
   });
@@ -1792,10 +1791,10 @@ function openInsertDialog(opts) {
   const okBtn = _shell.btns.ok;
 
   // GUIDE entry below the dialog form when nested in the builder
-  if (isNested && _dialogGuideCmd) {
+  if (isNested) {
     const guideAfter = document.createElement('div'); guideAfter.className = 'builder-guide-after';
     root.appendChild(guideAfter);
-    renderBuilderPaneInto(_dialogGuideCmd, guideAfter);
+    renderBuilderPaneInto(dialogSession.form.cmd, guideAfter);
   }
 
   // UNCONDITIONAL: even a single preview may read its SIBLING fields through the second argument,
@@ -1829,7 +1828,7 @@ function openInsertDialog(opts) {
   // and global Escape are literally the same function rather than three copies that can drift.
   const cancel = _shell.close;
   if (isNested) {
-    _dialogFormEl = okBtn;
+    dialogSession.formReady(okBtn);
     // Nested in builder: builder manages its own scrim and focus; no global dialog state
   } else {
     validate();   // the rest of the non-nested setup (cancel, focus, aria, scrim) is the shell's
@@ -1886,15 +1885,10 @@ function returnTwin(el) {
   const sel = host && baseRefocusSelector(baseFocusDescriptor(el));
   return sel ? document.querySelector(`.md-table-host[data-id="${CSS.escape(host.dataset.id)}"] ${sel}`) : null;
 }
-// Close the builder window after a nested dialog submits. Clears builder state,
-// dialog globals, ioCard, and the overlay scrim.
+// Close the builder window after a nested dialog submits. Clears builder state, ioCard, and the overlay scrim.
 function closeBuilderWindow() {
   builderState = null;
-  _dialogRoot = null;
-  _dialogCancel = null;
-  _dialogGuideCmd = null;
-  _dialogFormEl = null;
-  _restoreState = null;
+  dialogSession.closeForm();
   _builderFormDrafts = {};
   _builderFormCmd = null;
   const ic = document.getElementById('io-card');

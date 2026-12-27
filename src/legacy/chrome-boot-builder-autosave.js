@@ -215,14 +215,12 @@ function openFileMenu() {
     if (el) { el.style.display = online ? '' : 'none'; el.hidden = !online; }
   }
   // Open centered over the shared #io-back scrim, like the concept guide. Route scrim-click + Escape
-  // through the shared ioCancel, and return focus to the logo. (#603)
+  // through the shared session, and return focus to the logo. (#603)
   const search = document.getElementById('fm-search');
   if (search) search.value = '';
   fmRestoreAll();                 // full single page, no stale search filter
   fmSetActiveNav('document');     // start at the top (Document); the page scrolls from here
-  ioBack.classList.add('on');
-  ioCancel = closeFileMenu;
-  ioReturnFocus = logoBtn;
+  dialogSession.open(closeFileMenu, { to: logoBtn });
   fileMenu.classList.add('on');
   logoBtn.setAttribute('aria-expanded', 'true');
   const pane = document.getElementById('fm-pane');
@@ -235,9 +233,8 @@ function closeFileMenu() {
   // concept guide (which also live in #io-back). Only touch the scrim when WE opened it. (#603)
   if (!fileMenu.classList.contains('on')) return;
   fileMenu.classList.remove('on');
-  ioBack.classList.remove('on');          // #603: hide the shared scrim (only reached when the menu was open)
+  dialogSession.release(closeFileMenu);   // #603: hide the shared scrim (only reached when the menu was open)
   setTimeout(replayTip, 300);
-  if (ioCancel === closeFileMenu) ioCancel = null;   // don't leak our cancel to the next dialog
   logoBtn.setAttribute('aria-expanded', 'false');
   if (fileMenu.contains(document.activeElement)) logoBtn.focus();
   // Drop any armed caret-return on close. The Escape path restores it FIRST (so this clear is a
@@ -3624,7 +3621,7 @@ function showBuilderForm(cmd, pane, cfgOverride) {
     else delete _builderFormDrafts[cmd.id];
     _builderFormCmd = null;
     renderBuilderPane(cmd);
-    // #1877: the form held focus and is gone now, so hand it to the builder search, as _dialogCancel does
+    // #1877: the form held focus and is gone now, so hand it to the builder search, as the form's cancel does
     const searchEl = ioCard.querySelector('.builder-search');
     if (searchEl && searchEl.isConnected) focusOnOpen(searchEl, ioCard);
   });
@@ -3656,16 +3653,12 @@ function builderFormApply(cmd, pane) {
 // ─── builder nested dialog helpers ───────────────────────────────────────────
 
 function builderRestoreTrigger() {
-  if (!_restoreState) return;
-  const rs = _restoreState;
+  const rs = dialogSession.form?.trigger;
+  if (!rs) return;
   rs.node.text = rs.text;
   rs.content.innerHTML = editModeHTML(rs.node);
   markDirty();
-  _dialogRoot = null;
-  _dialogCancel = null;
-  _dialogGuideCmd = null;
-  _dialogFormEl = null;
-  _restoreState = null;
+  dialogSession.closeForm();
 }
 
 // The text a builder apply must splice, and the offset in ITS coordinate space. (#1396)
@@ -3689,13 +3682,12 @@ function showNestedDialog(cmd, pane) {
   if (!node || !st.content) return;
   const currentText = builderSpliceText(node);                       // #1396
   const off = builderSpliceOffset(node, st.offset);
-  _restoreState = { text: currentText, node, content: st.content, offset: off, queryLen: st.query.length };
+  const trigger = { text: currentText, node, content: st.content, offset: off, queryLen: st.query.length };
+  const cancel = () => { builderRestoreTrigger(); renderBuilderPane(cmd); const searchEl = ioCard.querySelector('.builder-search'); if (searchEl && searchEl.isConnected) focusOnOpen(searchEl, ioCard); };
+  dialogSession.openForm({ pane, cmd, trigger, cancel });
   node.text = stripTriggerRun(currentText, off, st.query.length).text;
   st.content.innerHTML = editModeHTML(node);   // no caret here: setting one would take focus from the window
   markDirty();
-  _dialogRoot = pane;
-  _dialogCancel = () => { builderRestoreTrigger(); renderBuilderPane(cmd); const searchEl = ioCard.querySelector('.builder-search'); if (searchEl && searchEl.isConnected) focusOnOpen(searchEl, ioCard); };
-  _dialogGuideCmd = cmd;
   insertInlineArtifact(cmd.id, st.nodeId, st.content, st);
 }
 
@@ -3776,8 +3768,8 @@ function openBuilder(trigger) {
         '<div class="builder-pane guide-pane" tabindex="-1" role="document" aria-label="Command detail"></div>' +
       '</div>' +
     '</div>';
-  ioBack.classList.add('on');
-  ioReturnFocus = builderState.content;
+  // the backdrop is a CANCEL: hand typed text back (#1108); #1024
+  dialogSession.open(() => closeBuilder(true), { to: builderState.content });
 
   const searchEl = ioCard.querySelector('.builder-search');
   const nav = ioCard.querySelector('.builder-nav');
@@ -3785,7 +3777,7 @@ function openBuilder(trigger) {
   const insertBtn = ioCard.querySelector('.builder-insert-btn');
   const closeBtn = ioCard.querySelector('.guide-close');
   setIcon(closeBtn, { fa: 'fa-solid fa-xmark', fb: '✕' });
-  closeBtn.addEventListener('click', () => (ioCancel || closeIo)());
+  closeBtn.addEventListener('click', () => dialogSession.cancel());
   // Show the seeded query, so the box reads what the user typed. Otherwise the filter and the
   // visible field disagree and the user cannot tell why the wrong command is highlighted. (#1396)
   if (filterQ) searchEl.value = filterQ;
@@ -3853,7 +3845,7 @@ function openBuilder(trigger) {
     if (activeIdx < vis.length) {
       // Keep active dialog/form in the pane while browsing — only update
       // when no form is showing (user is viewing GUIDE entries).
-      if (!_dialogRoot && !_restoreState && !pane.querySelector('.builder-form, .io-foot')) {
+      if (!dialogSession.form && !pane.querySelector('.builder-form, .io-foot')) {
         renderBuilderPane(vis[activeIdx]);
       }
     }
@@ -3884,7 +3876,7 @@ function openBuilder(trigger) {
     const cmd = vis[activeIdx];
     if (!cmd) return;
     // Another command's form is up and has cut the trigger: put it back, or this one cuts the text after it.
-    if (_restoreState && _dialogGuideCmd !== cmd) builderRestoreTrigger();
+    if (dialogSession.form && dialogSession.form.cmd !== cmd) builderRestoreTrigger();
     // Commands with embedded forms: show the form in the right pane instead
     // of applying immediately. The form's submit handler does the insert + close.
     const formCfg = BUILDER_FORMS[cmd.id] || BUILDER_FORMS['@' + cmd.id];
@@ -3914,23 +3906,22 @@ function openBuilder(trigger) {
     const node = nodeById(st.nodeId);
     if (!node || !st.content) { closeBuilder(); return; }
     // Commands that open the standard dialog harness: render the dialog form
-    // in the right pane via _dialogRoot so it stays embedded in the builder. A direct insert
+    // in the right pane via openForm so it stays embedded in the builder. A direct insert
     // (UXP-336) is not one: it falls through to the shared strip + closeBuilder + insert below, so
     // it lands once, the builder closes, and the caret is in the point rather than behind the modal.
     if (builderPaneKind(cmd) === 'dialog') {
       // If form is already showing from browse, just submit it
-      if (_dialogFormEl && !_dialogFormEl.disabled) { _dialogFormEl.click(); return; }
-      if (_restoreState) { pane.querySelector('input, textarea, .tpl-pick')?.focus(); return; }   // up, but not ready
+      if (dialogSession.form?.ok?.disabled === false) { dialogSession.form.ok.click(); return; }
+      if (dialogSession.form) { pane.querySelector('input, textarea, .tpl-pick')?.focus(); return; }   // up, but not ready
       // Otherwise strip trigger text and open the form
       const currentText = builderSpliceText(node);                   // #1396
       const dOff = builderSpliceOffset(node, st.offset);
-      _restoreState = { text: currentText, node, content: st.content, offset: dOff, queryLen: st.query.length };
+      const trigger = { text: currentText, node, content: st.content, offset: dOff, queryLen: st.query.length };
+      const cancel = () => { builderRestoreTrigger(); renderBuilderPane(cmd); if (searchEl && searchEl.isConnected) focusOnOpen(searchEl, ioCard); };   // #1464: focus returns with the pane
+      dialogSession.openForm({ pane, cmd, trigger, cancel });
       node.text = stripTriggerRun(currentText, dOff, st.query.length).text;
       st.content.innerHTML = editModeHTML(node);
       markDirty();
-      _dialogRoot = pane;
-      _dialogCancel = () => { builderRestoreTrigger(); renderBuilderPane(cmd); if (searchEl && searchEl.isConnected) focusOnOpen(searchEl, ioCard); };   // #1464: focus returns with the pane
-      _dialogGuideCmd = cmd;
       insertInlineArtifact(cmd.id, st.nodeId, st.content, st);
       return;
     }
@@ -3989,8 +3980,6 @@ function openBuilder(trigger) {
       }
     }
   }
-
-  ioCancel = () => closeBuilder(true);   // backdrop dismiss is a CANCEL: hand typed text back (#1108); #1024
 
   renderNav();
   renderBuilderPane(cmds[0] || null);
@@ -4063,7 +4052,7 @@ function openBuilder(trigger) {
       // keep its native activation. (#1464)
       if (e.target.closest && e.target.closest('button, .guide-entry-title')) return;   // a topic title: nothing to insert
       e.preventDefault();
-      if (_dialogFormEl && !_dialogFormEl.disabled) { _dialogFormEl.click(); }
+      if (dialogSession.form?.ok?.disabled === false) { dialogSession.form.ok.click(); }
       else if (pane.querySelector('.builder-form-submit')) { builderFormApply(visibleCmds()[activeIdx], pane); }
       else applyBuilder();
     } else if (e.key === 'Escape') {
@@ -4090,7 +4079,7 @@ function openBuilder(trigger) {
       _builderFormCmd = null;
     }
     if (!cmd) return;
-    if (_restoreState) builderRestoreTrigger();
+    builderRestoreTrigger();
     const kind = builderPaneKind(cmd);   // UXP-336: a click previews; it never runs a direct insert
     if (kind === 'form') showBuilderForm(cmd, pane);
     else if (kind === 'dialog') showNestedDialog(cmd, pane);
@@ -4098,7 +4087,7 @@ function openBuilder(trigger) {
     if (!ioCard.contains(document.activeElement)) pane.focus();   // closing a form put the caret behind
   }
   function formIsUp() {
-    const up = pane.querySelector('.builder-form') ? _builderFormCmd : _restoreState && _dialogGuideCmd;
+    const up = pane.querySelector('.builder-form') ? _builderFormCmd : dialogSession.form?.cmd;
     return !!up && up === visibleCmds()[activeIdx];
   }
   function enterPane() {
@@ -4178,7 +4167,7 @@ function openBuilder(trigger) {
   });
   // Insert button
   insertBtn.addEventListener('click', () => applyBuilder());
-  // Backdrop-dismiss is handled globally (ioBack mousedown → ioCancel, set to closeBuilder above), so
+  // Backdrop-dismiss is handled globally (ioBack mousedown → the session's cancel, closeBuilder above), so
   // no separate click listener here. (#1023)
   if (trigger) searchEl.focus(); else focusOnOpen(searchEl, ioCard);   // a typed / @ { is mid-word: keep typing
 }
@@ -4186,19 +4175,19 @@ function openBuilder(trigger) {
 // Escape in All commands: out of the form that is open, else out of the window.
 function builderStepBack() {
   const formCancel = ioCard.querySelector('.builder-form-cancel');
-  // _dialogCancel returns to the BUILDER, so focus must go with it, or it falls onto the point
+  // The form's cancel returns to the BUILDER, so focus must go with it, or it falls onto the point
   // BEHIND the overlay and typing lands invisibly under a full-screen modal. (#1464)
-  if (_dialogCancel) { _dialogCancel(); ioCard.querySelector('.builder-search')?.focus(); }
+  if (dialogSession.form) { dialogSession.form.cancel(); ioCard.querySelector('.builder-search')?.focus(); }
   else if (formCancel) formCancel.click();
   else closeBuilder(true);
 }
 
-// The one closeBuilder — shared by openBuilder (via ioCancel + its handlers) and the top-level
+// The one closeBuilder — shared by openBuilder (via the session + its handlers) and the top-level
 // builderFormApply. Restores a stripped trigger if a nested dialog was mid-flight, then tears down. #1024
 function closeBuilder(cancelled = false) {
   // builderRestoreTrigger sets its own caret (after the restored trigger run), so disarm the
   // chrome-return or the rAF below would overwrite it a frame later with the pre-open offset.
-  if (_restoreState) { builderRestoreTrigger(); chromeReturn = null; }
+  if (dialogSession.form) { builderRestoreTrigger(); chromeReturn = null; }
   // A DISMISS hands back what was typed, from inside a form too. Only on cancel: an apply has already
   // spliced its own result in. The search box is the only place these characters ever existed. (#1108)
   if (cancelled) builderReturnTypedText();
