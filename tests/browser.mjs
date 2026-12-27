@@ -348,48 +348,6 @@ test('undoing or redoing a table cell edit shows the row of the table, and the a
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });
-// Only leaving a cell records its typing, so undo skipped it, and the redraw made the cell write its old value back.
-test('undo and redo from inside a table cell act on what was just typed there', { skip: skip() }, async () => {
-  const pg = await fresh();
-  // [Rope, Torch, steps to undo, steps to redo]
-  const at = () => pg.evaluate(() => [...['Rope', 'Torch'].map(k => new RegExp(k + '\\s*\\|\\s*(\\w+)').exec(root.children[1].text)?.[1]), undoStack.length, redoStack.length]);
-  const into = async r => { await pg.evaluate(r => document.querySelector(`.mt-cell[data-r="${r}"][data-c="1"]`).focus(), r); await settle(pg); };
-  const type = async s => { await pg.keyboard.press('Control+a'); await pg.keyboard.type(s); await settle(pg); };
-  const press = async k => { await pg.keyboard.press(k); await settle(pg); };
-  const start = async (view, loose) => {
-    await pg.evaluate(([view, loose]) => { closeIo(); clearSelection(); document.activeElement?.blur(); const s = '| Item | Cost | State |\n| --- | --- | --- |\n| Rope | 10 | a |\n| Torch | 3 | b |', t = mkNode(loose ? s.replace(/ /g, '') : s); t.type = 'base'; if (view) t.view = view;
-      root.children = [mkNode('Before'), t, mkNode('After')]; buildIndex(root, null); undoStack.length = redoStack.length = 0; markDirty(); render(); }, [view, loose]);
-    await settle(pg);
-  };
-  for (const [say, view, loose] of [['in a table: ', null], ['on cards: ', { kind: 'cards' }], ['in a table written without spaces: ', null, true]]) {
-    await start(view, loose);
-    await into(1); await type('99'); await into(2); await type('77');
-    assert.deepEqual(await at(), ['99', '77', 1, 0], say + 'precondition: one finished cell, one still being typed in');
-    await press('Control+z');
-    assert.deepEqual(await at(), ['99', '3', 1, 1], say + 'undo takes back what was just typed, not the cell before it');
-    await press('Control+z');
-    assert.deepEqual(await at(), ['10', '3', 0, 2], say + 'and the next undo takes back the cell before it');
-    await into(1); await press('Control+y');
-    assert.deepEqual(await at(), ['99', '3', 1, 1], say + 'redo from inside the cell it changes is not written over');
-    await into(1); await press('Control+z');
-    assert.deepEqual(await at(), ['10', '3', 0, 2], say + 'nor is undo');
-    await into(2); await type('55'); await press('Control+y');
-    assert.deepEqual(await at(), ['10', '55', 1, 0], say + 'typing first is a new step, so there is nothing left to redo and it stays');
-    // Nothing to do is no reason to put you out of the cell.
-    const cell = () => pg.evaluate(() => document.activeElement.closest('.mt-cell')?.dataset.r);
-    await into(2); await press('Control+y'); assert.equal(await cell(), '2', say + 'nothing to redo leaves you in the cell');
-    await pg.evaluate(() => { undoStack.length = 0; }); await press('Control+z'); assert.equal(await cell(), '2', say + 'nor does nothing to undo');
-  }
-  // A table of points writes to the point itself.
-  await slice4Table(pg);
-  const beds = () => pg.evaluate(() => root.children[0].children.find(n => /^Kale/.test(n.text)).props.find(p => p.key === 'beds').val);
-  await pg.evaluate(() => { undoStack.length = redoStack.length = 0; });
-  await cellOf(pg, 'Kale', 1).click(); await type('8'); await press('Control+z');
-  assert.deepEqual([await beds(), await pg.evaluate(() => [undoStack.length, redoStack.length])], ['4', [0, 1]], 'a table of points: the typing is undone');
-  await press('Control+y'); assert.equal(await beds(), '8', 'and redone');
-  assert.deepEqual(pageErrors, []);
-  await pg.close();
-});
 // Closing the open point on the way back turned a copied {a|b} into a pill, which counted as a new edit and ended the redo branch.
 test('undo all the way back and redo brings back every step, with a pill still in its braces', { skip: skip() }, async () => {
   const pg = await fresh();
@@ -14350,6 +14308,48 @@ const s4 = {
 const cellOf = (pg, title, c) => pg.locator('.md-table-host tr[data-nid]').filter({ hasText: title }).first()
   .locator(`td.mt-cell[data-c="${c}"]`);
 
+// Only leaving a cell records its typing, so undo skipped it, and the redraw made the cell write its old value back.
+test('undo and redo from inside a table cell act on what was just typed there', { skip: skip() }, async () => {
+  const pg = await fresh();
+  // [Rope, Torch, steps to undo, steps to redo]
+  const at = () => pg.evaluate(() => [...['Rope', 'Torch'].map(k => new RegExp(k + '\\s*\\|\\s*(\\w+)').exec(root.children[1].text)?.[1]), undoStack.length, redoStack.length]);
+  const into = async r => { await pg.evaluate(r => document.querySelector(`.mt-cell[data-r="${r}"][data-c="1"]`).focus(), r); await settle(pg); };
+  const type = async s => { await pg.keyboard.press('Control+a'); await pg.keyboard.type(s); await settle(pg); };
+  const press = async k => { await pg.keyboard.press(k); await settle(pg); };
+  const start = async (view, loose) => {
+    await pg.evaluate(([view, loose]) => { closeIo(); clearSelection(); document.activeElement?.blur(); const s = '| Item | Cost | State |\n| --- | --- | --- |\n| Rope | 10 | a |\n| Torch | 3 | b |', t = mkNode(loose ? s.replace(/ /g, '') : s); t.type = 'base'; if (view) t.view = view;
+      root.children = [mkNode('Before'), t, mkNode('After')]; buildIndex(root, null); undoStack.length = redoStack.length = 0; markDirty(); render(); }, [view, loose]);
+    await settle(pg);
+  };
+  for (const [say, view, loose] of [['in a table: ', null], ['on cards: ', { kind: 'cards' }], ['in a table written without spaces: ', null, true]]) {
+    await start(view, loose);
+    await into(1); await type('99'); await into(2); await type('77');
+    assert.deepEqual(await at(), ['99', '77', 1, 0], say + 'precondition: one finished cell, one still being typed in');
+    await press('Control+z');
+    assert.deepEqual(await at(), ['99', '3', 1, 1], say + 'undo takes back what was just typed, not the cell before it');
+    await press('Control+z');
+    assert.deepEqual(await at(), ['10', '3', 0, 2], say + 'and the next undo takes back the cell before it');
+    await into(1); await press('Control+y');
+    assert.deepEqual(await at(), ['99', '3', 1, 1], say + 'redo from inside the cell it changes is not written over');
+    await into(1); await press('Control+z');
+    assert.deepEqual(await at(), ['10', '3', 0, 2], say + 'nor is undo');
+    await into(2); await type('55'); await press('Control+y');
+    assert.deepEqual(await at(), ['10', '55', 1, 0], say + 'typing first is a new step, so there is nothing left to redo and it stays');
+    // Nothing to do is no reason to put you out of the cell.
+    const cell = () => pg.evaluate(() => document.activeElement.closest('.mt-cell')?.dataset.r);
+    await into(2); await press('Control+y'); assert.equal(await cell(), '2', say + 'nothing to redo leaves you in the cell');
+    await pg.evaluate(() => { undoStack.length = 0; }); await press('Control+z'); assert.equal(await cell(), '2', say + 'nor does nothing to undo');
+  }
+  // A table of points writes to the point itself.
+  await slice4Table(pg);
+  const beds = () => pg.evaluate(() => root.children[0].children.find(n => /^Kale/.test(n.text)).props.find(p => p.key === 'beds').val);
+  await pg.evaluate(() => { undoStack.length = redoStack.length = 0; });
+  await cellOf(pg, 'Kale', 1).click(); await type('8'); await press('Control+z');
+  assert.deepEqual([await beds(), await pg.evaluate(() => [undoStack.length, redoStack.length])], ['4', [0, 1]], 'a table of points: the typing is undone');
+  await press('Control+y'); assert.equal(await beds(), '8', 'and redone');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
 test('table view slice 4: the keyboard renames, moves and adds points, and undo reverses each', { skip: skip() }, async () => {
   const pg = await fresh();
   try {
