@@ -2905,7 +2905,7 @@ function enterEdit(content, node) {
   chromeReturn = null; // editing a point supersedes any pending chrome-Escape return
   if (node.type === 'base') {
     if (content.dataset.editing) return;
-    if (selectedIds.size > 0) clearSelection();
+    if (selectedIds.size > 0) dropSelection();
     selAnchorId = node.id;
     content.dataset.editing = '1';
     content.dataset.prevText = node.text;
@@ -2919,7 +2919,7 @@ function enterEdit(content, node) {
     scheduleReconcile();
     return;
   }
-  if (selectedIds.size > 0) clearSelection();
+  if (selectedIds.size > 0) dropSelection();
   selAnchorId = node.id;
   selFocusId = node.id;
   content.dataset.editing = '1';
