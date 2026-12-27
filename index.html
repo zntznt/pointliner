@@ -1443,8 +1443,10 @@ body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
 .node-content pre.md-code{font-family:var(--mono);font-size:var(--em-sm);background:var(--cbg);border:1px solid var(--bdr);padding:10px 16px;border-radius:var(--r-md);overflow-x:auto;margin:4px 0;white-space:pre;line-height:1.5}
 .node-content pre.md-code code{background:none;padding:0;font-size:1em;border-radius:0}
 /* while editing a code node the raw ``` text shows in monospace */
-.nt-code>.node-row>.node-content[data-editing]{font-family:var(--mono);font-size:var(--em-sm);line-height:1.5;margin-block:calc(11px - 1.5em);white-space:pre;overflow-x:auto} /* each fence line stands where the closed box has 11px, so opening moves nothing */
-.nt-code>.node-row{--line:calc(.84*1.5*1.0625rem + 20px)}
+.nt-code>.node-row>.node-content[data-editing]{font-family:var(--mono);font-size:var(--em-sm);line-height:1.5;white-space:pre;overflow-x:auto}
+.nt-code>.node-row>.node-content[data-editing][data-fences]{margin-block:calc(10px + 1px)} /* the closed box's padding and border; a fence line stands in that room, so opening moves nothing */
+.nt-code>.node-row>.node-content[data-editing][data-fences~=top]{margin-top:calc(10px + 1px - 1.5em)}.nt-code>.node-row>.node-content[data-editing][data-fences~=end]{margin-bottom:calc(10px + 1px - 1.5em)}
+.nt-code>.node-row:not(:has([data-editing]:not([data-fences]))){--line:calc(.84*1.5*1.0625rem + 20px)}
 .nt-code>.node-row>.bullet .bullet-dot{opacity:.25}
 /* paragraph. The ¶ REPLACES the dot in place: display:none (not opacity:0) removes the
    invisible placeholder dot from the flex flow, so the ¶ sits at the same x as every other
@@ -7423,11 +7425,17 @@ function codeBlockSource(node) {
   return codeBlockParts(unfoldTokensIn(textForDisplay(node), node));
 }
 
+const CODE_OPEN_RE = /^(`*|~{3,})([\w+-]*)[ \t]*\r?\n/;
+function codeFenceLines(node) {   // which fences stand on a line of their own: lines the editor shows and the closed box does not
+  const text = unfoldTokensIn(textForDisplay(node), node), { body } = codeBlockParts(text), top = CODE_OPEN_RE.test(text);
+  const end = text.split('\n').length - (body ? body.split('\n').length : 0) - top > 0;
+  return [top && 'top', end && 'end'].filter(Boolean).join(' ');
+}
 function codeBlockParts(text) {
   let t = String(text == null ? '' : text);
   // #1738: the opening fence is the stripped ``` plus any extra backticks, or a ~~~ fence; the
   // closing fence is the same character and at least as long (CommonMark), so an inner ``` stays code.
-  const om = t.match(/^(`*|~{3,})([\w+-]*)[ \t]*\r?\n/);   // rest of the fence, then a lone language token
+  const om = t.match(CODE_OPEN_RE);   // rest of the fence, then a lone language token
   const fence = om && om[1][0] === '~' ? om[1] : '```' + (om ? om[1] : '');
   const lang = om ? om[2] : '';
   if (om) t = t.slice(om[0].length);
@@ -22495,6 +22503,7 @@ function enterEdit(content, node) {
   selFocusId = node.id;
   content.dataset.editing = '1';
   content.dataset.prevText = node.text; // baseline for a lightweight text-undo entry
+  if (node.type === 'code') content.dataset.fences = codeFenceLines(node); else delete content.dataset.fences;
   // Reopened, the point counts by its new text: move what is held against the old, once, here.
   for (const p of new Set([builderState, heldPlace])) if (p?.nodeId === node.id) {
     p.offset = reopenedOffset(node, p.offset); p.back = reopenedOffset(node, p.back);
@@ -22658,7 +22667,9 @@ function exitEdit(content, node) {
   // next render, so say so once (P4). node.type is a derived hint, so gate on todo-ness by text.
   // recurring task completed by typing #DONE / the state-cycle chord: roll forward + re-open (#462).
   // Do this BEFORE the hidden-cue (a rescheduled task isn't hidden) and re-derive checked.
-  commitTodoDone(node, wasDone, flashHint);   // #1502: one writer, shared with every non-edit door
+  const state = () => node.text.match(LEAD_WORD_RE)?.[0].length ?? 0, typed = state();
+  if (commitTodoDone(node, wasDone, flashHint))   // #1502: one writer, shared with every non-edit door
+    _typedWidths.spans = rebaseSpans(_typedWidths.spans, [{ at: 0, len: state(), width: typed }]);   // reopened in a state of another length: what follows moved
   if (node.checked) flashHiddenIfDone(node, wasDone);
   if (!_suppressPruneOnFlush) pruneArtifacts(node); // (skipped on a mid-insert flush — see _suppressPruneOnFlush)
   if (fnNodeId === node.id) updateFnPanel(node); // keep open panel in sync after a prune
@@ -31696,7 +31707,7 @@ function foldedPlace(node, offset) {
 function reopenedOffset(node, offset) {
   if (offset == null || !node || node.type === 'base') return offset;   // a base is edited as its raw text
   const { at, left } = foldedPlace(node, offset);
-  return unfoldedPrefixLen(node, node.text.slice(0, at)) - left;
+  return Math.max(0, unfoldedPrefixLen(node, node.text.slice(0, at)) - left);   // the word it stood in may be shorter now
 }
 
 // While a node is in edit mode its text transiently holds {…} grammar source in
@@ -36758,7 +36769,8 @@ function indentNode(id, refocus = true) {
   const parent = parentOf(id);
   const idx = parent.children.findIndex(c => c.id === id);
   const np = parent.children[idx-1];
-  const off = closeThenPushUndo(id, caretOffsetIfEditing(id));   // #814
+  const off = caretOffsetIfEditing(id);   // #814
+  closeThenPushUndo(id);
   const [node] = parent.children.splice(idx,1);
   np.children.push(node);
   parentMap.set(node.id, np);
@@ -36770,7 +36782,8 @@ function indentNode(id, refocus = true) {
 function outdentNode(id, refocus = true) {
   if (!canShiftPoint(id, false)) return;
   const parent = parentOf(id), gp = parentOf(parent.id);
-  const off = closeThenPushUndo(id, caretOffsetIfEditing(id));   // #814
+  const off = caretOffsetIfEditing(id);   // #814
+  closeThenPushUndo(id);
   // An outdented point whose text is STILL the bare continuation prefix (an
   // untouched #TODO/- [ ]/>/1. scaffold, never typed into since the Enter that created it) drops
   // the marker: outdenting is a clear "this isn't the next item in that list, it's a new branch"
@@ -36860,7 +36873,8 @@ function moveNode(id, dir, refocus = true) {   // #1881: refocus as indentNode
     flashHint(dir < 0 ? 'Already first under its parent' : 'Already last under its parent');
     return;
   }
-  const off = closeThenPushUndo(id, caretOffsetIfEditing(id));   // #814
+  const off = caretOffsetIfEditing(id);   // #814
+  closeThenPushUndo(id);
   [parent.children[idx], parent.children[ni]] = [parent.children[ni], parent.children[idx]];
   markDirty();
   render();
@@ -37669,15 +37683,10 @@ function pushUndo(openId) {
   trimStack(undoStack);
   redoStack.length = 0;
 }
-function closeThenPushUndo(id, off = null) {   // `off`: the caret, returned where it stands once the point has closed
-  const ed = document.querySelector(`.node-content[data-id="${id}"][data-editing]`), lead = t => t.match(LEAD_WORD_RE)?.[0].length ?? 0;
-  if (ed) {
-    const was = lead(editableText(ed));
-    ed.blur();   // first: a pill it makes, or the next date of a repeat, belongs to the typing and not on top of the move
-    if (off !== null && off >= was) off += lead(nodeById(id).text) - was;   // a repeat reopens in a state of another length
-  }
+function closeThenPushUndo(id) {
+  const ed = document.querySelector(`.node-content[data-id="${id}"][data-editing]`);
+  if (ed) ed.blur();   // first: a pill it makes, or the next date of a repeat, belongs to the typing and not on top of the move
   pushUndo(ed ? id : undefined);
-  return off;
 }
 
 // apply one history entry; `dir` is 'prev' for undo, 'next' for redo

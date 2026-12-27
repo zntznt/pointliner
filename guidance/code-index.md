@@ -403,6 +403,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `migrateTodoText` — Legacy migration: a `_type="todo"` node from before the markdown-first refactor
 - `codeNodeHTML` — Render a whole-node code block (node.type === 'code'). The text is `\`\`\`` +
 - `codeBlockSource` — The code-block reader, as a pure core, because THREE surfaces need it (#1493).
+- `CODE_OPEN_RE`
+- `codeFenceLines`
 - `codeBlockParts`
 - `INLINE_CTL` — #1470: the two attributes every focusable control rendered INSIDE a point carries, as ONE string
 - `needsScopedRenderContext` — Whether this row may need positional variables or document grammar. Conservatively keep

@@ -453,11 +453,11 @@ test('a repeating to-do marked done while typing rolls on after Enter, Tab or a 
     assert.deepEqual(await at(), ['#TODO Water plants', false, today], `${how}, then ${key}: the next undo takes back the typing and the date`);
   }
   // Reopened in a state of another length: the caret stays by the word it was in front of.
-  for (const key of ['Tab', 'Shift+Tab', 'Alt+ArrowUp']) {
+  for (const [key, text, at, want] of [...['Tab', 'Shift+Tab', 'Alt+ArrowUp'].map(k => [k, '#PUBLISHED alpha beta', 17, '#IDEA alpha Xbeta']), ['Tab', '#PUBLISHED alpha {2d6} beta', 23, '#IDEA alpha {2d6} Xbeta'], ['Tab', '#PUBLISHED alpha', 2, 'X#IDEA alpha']]) {
     await pg.evaluate(() => { commitActiveEdit(); const p = mkNode('Top'), n = mkNode('#IDEA alpha beta'), s = mkNode('{seq Flow: IDEA DRAFT | PUBLISHED}'); promoteInlineShorthand(s); n.type = 'todo'; p.children = [mkNode('one'), n]; root.children = [p, s]; buildIndex(root, null); setDateProp(n, 'due', formatEpochDays(dueDateToday())); setProp(n, 'repeat', 'every 3 days'); markDirty(); render(); focusNodeAtOffset(n.id, 99); });
-    await settle(pg); await pg.evaluate(() => { const el = document.activeElement; el.textContent = '#PUBLISHED alpha beta'; setCaretByOffset(el, 17); });
+    await settle(pg); await pg.evaluate(([text, at]) => { const el = document.activeElement; el.textContent = text; setCaretByOffset(el, at); }, [text, at]);
     await pg.keyboard.press(key); await settle(pg); await pg.keyboard.type('X'); await settle(pg);
-    assert.equal(await pg.evaluate(() => document.activeElement.innerText.trim()), '#IDEA alpha Xbeta', `${key}: the caret stays by its word`);
+    assert.equal(await pg.evaluate(() => editableText(document.activeElement).trim()), want, `${key} from ${at} in ${text}: the caret stays by its word`);
   }
   assert.deepEqual(pageErrors, []);
   await pg.close();
@@ -881,14 +881,14 @@ async function markersHold(opts) {
 test('opening a code block moves nothing below it, long lines included', { skip: skip() }, async () => {
   for (const [where, opts] of [['light', {}], ['dark', { colorScheme: 'dark' }], ['a phone', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }]]) {
     const ctx = await browser.newContext(opts), pg = await bootIn(ctx);
-    for (const [what, code] of [['one line', 'let a = 1;'], ['three lines', 'let a = 1;\n\nlet b = 2;'], ['a long line', 'let a = ' + '1 + '.repeat(80) + '1;\nlet b = 2;']]) {
-      await pg.evaluate(code => { commitActiveEdit(); root.children = [mkNode('Before'), mkNode('```js\n' + code + '\n```'), mkNode('After')]; root.children.forEach(rederiveFromText); buildIndex(root, null); markDirty(); render(); document.activeElement?.blur(); }, code);
+    for (const [what, code] of [['one line', '```js\nlet a = 1;\n```'], ['three lines', '```\nlet a = 1;\n\nlet b = 2;\n```'], ['a long line', '```\nlet a = ' + '1 + '.repeat(80) + '1;\nlet b = 2;\n```'], ['not closed', '```js\nlet a = 1;\nlet b = 2;'], ['what /code makes', '```let a = 1;']]) {
+      await pg.evaluate(code => { commitActiveEdit(); root.children = [mkNode('Before'), mkNode(code), mkNode('After')]; root.children.forEach(rederiveFromText); buildIndex(root, null); markDirty(); render(); document.activeElement?.blur(); }, code);
       await settle(pg);
       // [top of the first code line, middle of the dot, top of the next point]
       const at = () => pg.evaluate(() => { const [, n, after] = root.children, el = document.querySelector(`.node[data-id="${n.id}"]`), w = document.createTreeWalker(el.querySelector('.node-content'), NodeFilter.SHOW_TEXT); let t, i = -1; while (i < 0 && (t = w.nextNode())) i = t.data.indexOf('let a');
         const r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + 1); const d = el.querySelector('.bullet-dot').getBoundingClientRect(); return [r.getBoundingClientRect().top, (d.top + d.bottom) / 2, document.querySelector(`.node[data-id="${after.id}"]`).getBoundingClientRect().top]; });
       const shut = await at(); await pg.evaluate(() => focusNodeAtOffset(root.children[1].id, 8)); await settle(pg);
-      assert.match(await pg.evaluate(() => document.activeElement.textContent), /^```js/, 'precondition: open, with its fences');
+      assert.match(await pg.evaluate(() => document.activeElement.textContent), /^```/, 'precondition: open, with its fences');
       const open = await at();
       ['the code', 'the dot', 'the next point'].forEach((it, i) => assert.ok(Math.abs(open[i] - shut[i]) <= 1, `${where}, ${what}: opening moved ${it} ${open[i] - shut[i]}px`));
     }
