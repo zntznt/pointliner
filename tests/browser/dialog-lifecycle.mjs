@@ -85,7 +85,7 @@ export function registerDialogLifecycleTests({ test, skip, fresh, waitFn, seedOv
       'confirm': { Escape: 'point@5 x1 false', backdrop: 'point@5 x1 false', 'the X': 'point@5 x1 false', button: 'point@5 x1 false' },
       'changed on disk': { Escape: 'point@5 x1 later', backdrop: 'point@5 x1 later', 'the X': 'point@5 x1 later' },
       'shared identity': { Escape: 'point@5 x1 null', backdrop: 'point@5 x1 null', 'the X': 'point@5 x1 null', button: 'point@5 x1 null' },
-      'File menu': { Escape: 'point@2 x0', backdrop: 'logo x0', 'the X': 'logo x0' },
+      'File menu': { Escape: 'point@2 x0', backdrop: 'logo-btn x0', 'the X': 'logo-btn x0' },
     }, 'point@5 x1');
     assert.equal(bad.length, 0, '\n' + bad.join('\n'));
     await pg.close();
@@ -110,11 +110,15 @@ export function registerDialogLifecycleTests({ test, skip, fresh, waitFn, seedOv
     for (const [name, d] of Object.entries(DIALOGS)) {
       await start(pg); await run(pg, d[0]); await up(pg);
       await pg.keyboard.press('Escape'); await frames(pg);
-      await place(pg, 3, 1); await pg.evaluate(() => { __life.closes = 0; __life.said = undefined; });
+      await place(pg, 3, 1); await pg.evaluate(() => { __life.closes = 0; __life.said = undefined; closeIo(); });
+      seen[name] = { 'then a stray close': await state(pg) };
+      await place(pg, 3, 1); await pg.evaluate(() => { __life.closes = 0; });
       await run(pg, drivers.openInsertDialog); await up(pg); await pg.keyboard.press('Escape');
-      seen[name] = { 'then a form': await state(pg) };
+      seen[name]['then a form'] = await state(pg);
     }
-    const bad = differ(seen, {}, 'next point@5 x1');
+    const stray = Object.fromEntries(Object.keys(DIALOGS).map(name => [name, { 'then a stray close': 'next point@1 x1' }]));
+    stray['File menu'] = { 'then a stray close': 'logo-btn x1' };   // a quirk, kept: the menu leaves its button behind
+    const bad = differ(seen, stray, 'next point@5 x1');
     assert.equal(bad.length, 0, '\n' + bad.join('\n'));
     await pg.close();
   });
@@ -126,6 +130,34 @@ export function registerDialogLifecycleTests({ test, skip, fresh, waitFn, seedOv
     assert.equal(await pg.evaluate(() => ioBack.classList.contains('on') && ioCard.childElementCount > 0), true, 'the click-away of a menu that is not open');
     await pg.keyboard.press('Escape');
     assert.match(await state(pg), /^\S+ x1$/);
+    await pg.close();
+  });
+
+  test('text typed in the pack editor is there again after any way out', { skip: skip() }, async () => {
+    const pg = await fresh(), kept = {};
+    const edit = async () => { await run(pg, drivers.openDataPackManager); await up(pg); await pg.locator('#io-card .io-foot button', { hasText: 'New pack' }).click(); await frames(pg); };
+    const field = () => pg.locator('#io-card input[type=text]').first();
+    for (const how of ['Escape', 'backdrop', 'the X']) {
+      await start(pg); await edit();
+      await field().fill('Typed before ' + how); await leave[how](pg, DIALOGS.packs);
+      const after = await state(pg);
+      await edit();
+      kept[how] = [after, await field().inputValue(), await pg.evaluate(() => (root.plugins || []).length)];
+    }
+    assert.deepEqual(kept, Object.fromEntries(Object.keys(kept).map(how => [how, ['point@5 x1', 'Typed before ' + how, 0]])));
+    await pg.close();
+  });
+
+  test('the guide by its key, a File menu row and a confirmed question close once too', { skip: skip() }, async () => {
+    const pg = await fresh(), seen = {};
+    await start(pg); await run(pg, DIALOGS.guide[0]); await up(pg);
+    await pg.keyboard.press('Control+/'); seen.guide = await state(pg);
+    await start(pg); await run(pg, DIALOGS['File menu'][0]); await up(pg);
+    await pg.locator('#btn-tags').click(); await frames(pg); await up(pg);
+    await pg.keyboard.press('Escape'); seen['File menu row'] = await state(pg);
+    await start(pg); await run(pg, DIALOGS.confirm[0]); await up(pg);
+    await pg.locator('#io-card .io-btn.danger').click(); seen.confirmed = await state(pg);
+    assert.deepEqual(seen, { guide: 'point@2 x1', 'File menu row': 'logo-btn x1', confirmed: 'point@5 x1 true' });
     await pg.close();
   });
 }
