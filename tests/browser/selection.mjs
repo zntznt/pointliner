@@ -118,6 +118,8 @@ export function registerSelectionTests({ test, skip, fresh, waitFn }) {
         await frames(pg);
       }
       const seen = await look(pg), model = await pg.evaluate(() => nodeById(activeContentId)?.text ?? 'none');
+      const open = await pg.evaluate(() => [...document.querySelectorAll('[data-editing]')].map(e => nodeById(e.dataset.id)?.text).join());
+      if (open !== 'Five' || model !== 'Five') bad.push(`${name}: after the click "${open}" is open, and the app says "${model}"`);
       await pg.keyboard.type('qzx'); await frames(pg);
       await pg.evaluate(() => { document.activeElement?.blur(); commitActiveEdit(); }); await frames(pg);
       const after = await outline(pg), changed = after.replace(/[^,[\]]*[qzx][^,[\]]*/g, m => letters(m) === letters('Fiveqzx') ? 'Five' : '!' + m);
@@ -127,7 +129,6 @@ export function registerSelectionTests({ test, skip, fresh, waitFn }) {
       if (undone !== whole) bad.push(`${name}, undone: "${undone}"`);
     }
     assert.equal(bad.length, 0, '\n' + bad.join('\n'));
-    assert.deepEqual(await pg.evaluate(() => [...document.querySelectorAll('[data-editing]')].length), 0, 'and no second point was left open');
     await pg.close();
   });
 
@@ -204,6 +205,8 @@ export function registerSelectionTests({ test, skip, fresh, waitFn }) {
   test('another document starts clean, on the point it was left on if that is still there', { skip: skip() }, async () => {
     const pg = await fresh();
     await check(pg, {
+      'nothing picked in it, though the bar still counts the old ones': [['ctrl One', 'ctrl Three', 'replace'], '- | bar 2 selected | focus bar'],   // a quirk: the bar is not redrawn
+      'no anchor either: Shift+click opens the point': [['row Three', 'replace', 'shift Beta'], '- | focus Beta@0'],
       'nothing carried over': [['ctrl One', 'ctrl Three', 'replace', 'ArrowDown'], '- | on Alpha | focus page'],
       'up enters at the bottom': [['row Three', 'replace', 'ArrowUp'], '- | on Gamma | focus list'],
       'Shift has nothing to stretch': [['row Three', 'replace', 'Shift+ArrowDown'], '- | on Alpha | focus list'],
