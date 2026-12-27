@@ -809,7 +809,7 @@ discoverable door with no new syntax), or
 titles are render-time values, `exitEdit` repaints on-screen backlink sources when
 a node's text changes, so a rename never leaves stale captions/mirrors visible.
 **Zoom reflects the zoom root's backlinks (agent-review):** on a zoom-IN (`_focusChanged &&
-focusedId`, non-base), `render()` calls `updateBlPanel(focusedId)` as its LAST step so the
+zoomRoot.id`, non-base), `render()` calls `updateBlPanel(zoomRoot.id)` as its LAST step so the
 "Linked from" panel shows the ZOOMED point's inbound links, winning over the auto-focused empty
 child (whose focus handler would otherwise overwrite it with an empty panel) and never leaving a
 child-bearing note's panel hidden; as the user then focuses child rows the panel tracks them.
@@ -818,9 +818,9 @@ child-bearing note's panel hidden; as the user then focuses child rows the panel
 empty zoom-title). On the **outline** (not zoomed) the footer shows ONLY when the interacted point
 has inbound refs — `blGather(nodeId).has` gates it, else `hideBlPanel()` (no empty-footer clutter).
 When **zoomed**, the footer is ALWAYS present and reflects the ZOOMED point (the header-styled title)
-by default (`nodeId === focusedId` → always `showBlPanel`); focusing a CHILD switches to that child's
-refs only if it `has` data, else falls back to `showBlPanel(focusedId)` (the title); de-selecting a
-child reverts to the title via `scheduleBlHide` (`focusedId != null` → `updateBlPanel(focusedId)`
+by default (`nodeId === zoomRoot.id` → always `showBlPanel`); focusing a CHILD switches to that child's
+refs only if it `has` data, else falls back to `showBlPanel(zoomRoot.id)` (the title); de-selecting a
+child reverts to the title via `scheduleBlHide` (`zoomRoot.id != null` → `updateBlPanel(zoomRoot.id)`
 instead of hiding). `blGather` is the shared gather (same-doc backlinks + unlinked + the cross-doc
 twins); `blShowWith` renders a pre-gathered set so the decision path never double-scans.
 

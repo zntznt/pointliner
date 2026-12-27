@@ -3339,9 +3339,9 @@ function refreshViewDoors() {
   const container = document.getElementById('outline');
   if (!container) return;
   for (const el of container.querySelectorAll(':scope > .view-doors')) el.remove();
-  const vp = focusedId ? nodeById(focusedId) : root;
+  const vp = zoomRoot.id ? nodeById(zoomRoot.id) : root;
   if (!vp) return;
-  const bar = renderViewDoors(vp, container, { corkOn: !!(focusedId != null && vp.cards && !searchQuery), searchQuery });
+  const bar = renderViewDoors(vp, container, { corkOn: !!(zoomRoot.id != null && vp.cards && !searchQuery), searchQuery });
   // The bar belongs at the end of the list, not after the backlinks/empty-state that follow it.
   const anchor = container.querySelector(':scope > #search-empty');
   if (bar && anchor) container.insertBefore(bar, anchor);
@@ -4405,7 +4405,7 @@ document.addEventListener('keydown', e => {
   // Zoomed with focus stranded on <body> (#816) (a dialog close, a stray blur), the
   // advertised Esc = zoom out must still fire even though the title/content handlers
   // can't see the key. Runs after the selection-clear above (back-out order, P1-3).
-  else if (e.key==='Escape' && focusedId && activeContentId == null && isRowCursorHome(document.activeElement, document.body)) { e.preventDefault(); zoomOut(); }
+  else if (e.key==='Escape' && zoomRoot.id && activeContentId == null && isRowCursorHome(document.activeElement, document.body)) { e.preventDefault(); zoomOut(); }
   if (e.key==='Tab' && pointSelection.size > 0 && activeContentId == null) {
     e.preventDefault();
     if (e.shiftKey) outdentSelected(); else indentSelected();
@@ -4622,7 +4622,7 @@ function withPrevStoreLock(fn) {
 // enough to test: given a root with a docId it returns a JSON string embedding that root.
 function capturePayloadOf(rootNode) {
   if (!rootNode || !rootNode.docId) return null;
-  try { return withFoldedActive(() => JSON.stringify({ root: rootNode, focusedId, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), fileModified: 0 })); }
+  try { return withFoldedActive(() => JSON.stringify({ root: rootNode, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), fileModified: 0 })); }
   catch (_) { return null; }
 }
 async function stashPayloadAsPrev(prev, docId) {
@@ -4977,7 +4977,7 @@ function cancelPendingAutosave() {
 // The debounce body, extracted so the pagehide flush below can run it synchronously.
 function writeAutosavePayloadNow() {
   cancelPendingAutosave();   // a flush writes now, so the queued idle-time copy must not write again
-  const payload = withFoldedActive(() => JSON.stringify({ root, focusedId, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), fileModified: (workspaceFile ? _wsKnownModified : 0) }));
+  const payload = withFoldedActive(() => JSON.stringify({ root, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), fileModified: (workspaceFile ? _wsKnownModified : 0) }));
   // A shared snapshot never writes the browser slot: the embed wins every reload, so it could never
   // read the write back, and the slot belongs to the user's OWN document on this origin.
   if (!loadedFromEmbed) {
@@ -5238,7 +5238,7 @@ function keepForeignAutosave(cur) {
 }
 
 function writeLocalAutosave(payload) {
-  if (payload == null) payload = withFoldedActive(() => JSON.stringify({ root, focusedId, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), fileModified: (workspaceFile ? _wsKnownModified : 0) }));
+  if (payload == null) payload = withFoldedActive(() => JSON.stringify({ root, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), fileModified: (workspaceFile ? _wsKnownModified : 0) }));
   try {
     // UXP-147: roll the OUTGOING value into the prev-snapshot slot before overwriting it, throttled
     // so the snapshot trails by ~SNAPSHOT_EVERY_MS. Skipped past the soft limit (two big copies would

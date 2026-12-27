@@ -196,7 +196,7 @@ test('lazy render context: a real plain outline skips unused document preparatio
       const n = mkNode('Point ' + i + ' with plain words'); n.id = 'plain' + i; return n;
     });
     root.children[1].text = 'Read [[#plain0|a fixed caption]]';
-    buildIndex(root, null); resetDocCaches(); focusedId = null;
+    buildIndex(root, null); resetDocCaches(); zoomRoot.home();
     const calls = { varMapAt: 0, renderPosVarMaps: 0, collectRules: 0, knownStates: 0 };
     const originals = {};
     for (const name of Object.keys(calls)) {
@@ -252,7 +252,7 @@ test('lazy render context: calculations, mirrors and task states follow changes 
     promoteLoadedShorthand(other);
     workspaceIndex = buildWorkspaceIndex([{ docId: 'doca', name: 'A.opml', root },
       { docId: 'docb', name: 'B.opml', root: other }]);
-    resetDocCaches(); focusedId = null; render();
+    resetDocCaches(); zoomRoot.home(); render();
     const take = () => {
       const row = id => document.querySelector('.node-content[data-id="' + id + '"]');
       const math = id => row(id).querySelector('.math-result').textContent;
@@ -283,7 +283,7 @@ test('lazy render context: calculations, mirrors and task states follow changes 
 
 test('undoing or redoing any change lands on the point that changed, in its text only if it was open for the change', { skip: skip() }, async () => {
   const pg = await fresh();
-  const start = () => pg.evaluate(() => { closeIo(); clearSelection(); document.activeElement?.blur(); if (focusedId) zoomTo(null); pointSelection.clear(); const kid = mkNode('Kid'), two = mkNode('Two');
+  const start = () => pg.evaluate(() => { closeIo(); clearSelection(); document.activeElement?.blur(); if (zoomRoot.id) zoomTo(null); pointSelection.clear(); const kid = mkNode('Kid'), two = mkNode('Two');
     two.children = [kid]; root.children = [mkNode('One'), two, mkNode('Three'), mkNode('Four')]; buildIndex(root, null); undoStack.length = redoStack.length = 0; markDirty(); render(); });
   const at = () => pg.evaluate(() => { const c = document.querySelector('.node-cursor'), t = id => id && nodeById(id).text; return [t(activeContentId), c && t(c.dataset.id), root.children.map(n => n.text).join()]; });
   for (const key of ['Control+d', 'Control+Shift+Backspace', 'Alt+ArrowUp', 'Tab', 'Enter']) for (const typing of key === 'Tab' || key === 'Enter' || key === 'Alt+ArrowUp' ? [true] : [true, false]) {
@@ -1090,7 +1090,7 @@ test('the breadcrumb never grows the bar: a long path folds its middle into a me
   assert.ok(menu.under, 'the menu opens under the dots');
   assert.deepEqual(menu.items.slice(0, 2), ['Campaign', 'Act one'], 'and lists what is hidden, from the top');
   await pg.keyboard.press('ArrowDown'); await pg.keyboard.press('Enter'); await settle(pg);
-  assert.equal(await pg.evaluate(() => displayTitle(nodeById(focusedId))), 'Act one', 'picking a step goes there');
+  assert.equal(await pg.evaluate(() => displayTitle(nodeById(zoomRoot.id))), 'Act one', 'picking a step goes there');
 
   await open(deep);
   const phone = await look(390);
@@ -1455,7 +1455,7 @@ test('#1873 a quick click on a bullet zooms in and never opens the point menu af
   // Click at once: the dwell is the subject, and settle() here would wait it out (#1895).
   await pg.mouse.down(); await pg.mouse.up();
   await settle(pg);
-  const r = await pg.evaluate(() => ({ zoomed: focusedId, menu: !!document.querySelector('#bpop.on') }));
+  const r = await pg.evaluate(() => ({ zoomed: zoomRoot.id, menu: !!document.querySelector('#bpop.on') }));
   assert.equal(r.zoomed, id, 'the click zoomed into the point');
   assert.equal(r.menu, false, 'the point menu stays shut after the dwell would have fired');
   assert.deepEqual(pageErrors, []);
@@ -1557,7 +1557,7 @@ test('a click or a double-click in the big title of an opened point lands on the
   const pg = await fresh();
   for (const [text, word] of [['Plain title words', 'title'], ['A **bold** title here', 'title'], ['Ask [Ana](https://example.com/abc) about keys', 'about'], ['- [ ] Pay the fare', 'fare'], ['# Heading title', 'title']]) for (const clicks of [1, 2]) {
     await pg.mouse.move(2, 2);
-    await pg.evaluate(t => { document.activeElement?.blur(); if (focusedId) zoomTo(null); const n = mkNode(t); n.type = deriveTypeFromText(t) || n.type; n.children = [mkNode('Kid')]; root.children = [n]; buildIndex(root, null); markDirty(); render(); zoomTo(n.id); document.activeElement?.blur(); }, text);
+    await pg.evaluate(t => { document.activeElement?.blur(); if (zoomRoot.id) zoomTo(null); const n = mkNode(t); n.type = deriveTypeFromText(t) || n.type; n.children = [mkNode('Kid')]; root.children = [n]; buildIndex(root, null); markDirty(); render(); zoomTo(n.id); document.activeElement?.blur(); }, text);
     await settle(pg);
     const at = await pg.evaluate(w => { const x = document.createTreeWalker(document.querySelector('.zoom-title'), NodeFilter.SHOW_TEXT); let n;
       while ((n = x.nextNode())) { const i = n.data.indexOf(w); if (i >= 0) { const g = document.createRange(); g.setStart(n, i + 1); g.setEnd(n, i + 2); const b = g.getBoundingClientRect(); return [b.left + 1, b.top + b.height / 2]; } } }, word);
@@ -1808,8 +1808,8 @@ test('#1240 the view parent keeps its doors when its row is not on screen', { sk
   const rows = `<outline text="Aldi #august {prop cost: 92.4}"/><outline text="Lidl #august {prop cost: 40.1}"/>`;
 
   const view = (xml, zoom) => pg.evaluate(([x, z]) => {
-    adoptDoc(fromOpml(x)); focusedId = null; render();
-    if (z) { focusedId = root.children[0].id; render(); }
+    adoptDoc(fromOpml(x)); zoomRoot.home(); render();
+    if (z) { zoomRoot.to(root.children[0].id); render(); }
     const bar = document.querySelector('#outline > .view-doors');
     return {
       row: [...document.querySelectorAll('.node-row .addrow-affordance')].map(e => e.textContent.trim()),
@@ -1857,7 +1857,7 @@ test('#1797 a list of label-number lines earns a + Total that names the column a
     `<head><title>Notes</title></head><body>${body}</body></opml>`;
   const budget = head => doc(`<outline text="${head}"><outline text="Rent 1200"/><outline text="Food 300"/><outline text="Bus pass 60"/></outline>`);
   const doors = () => pg.evaluate(() => [...document.querySelectorAll('.node-row .addrow-affordance')].map(e => e.textContent.trim()));
-  await pg.evaluate(x => { adoptDoc(fromOpml(x)); focusedId = null; render(); }, budget('Budget'));
+  await pg.evaluate(x => { adoptDoc(fromOpml(x)); zoomRoot.home(); render(); }, budget('Budget'));
   assert.deepEqual(await doors(), ['+ Total'], 'a plain-bullet list of label-number lines earns exactly one door');
 
   await pg.click('.node-row .addrow-affordance');
@@ -1885,7 +1885,7 @@ test('#1797 a list of label-number lines earns a + Total that names the column a
   assert.deepEqual(back, ['Rent 1200', 'Food 300', 'Bus pass 60', 'Budget'], 'one undo restores the plain lines');
 
   // The empty-rollup tip on the same list names the door, not "check the property name".
-  await pg.evaluate(x => { adoptDoc(fromOpml(x)); promoteLoadedShorthand(root); focusedId = null; render(); }, budget('Budget {= sum(cost)}'));
+  await pg.evaluate(x => { adoptDoc(fromOpml(x)); promoteLoadedShorthand(root); zoomRoot.home(); render(); }, budget('Budget {= sum(cost)}'));
   const tip = await pg.evaluate(() => document.querySelector('.math-empty')?.getAttribute('title') || '');
   assert.match(tip, /\+ Total/, 'the tip points at the door: ' + tip);
   // Submitting over an existing empty sum(cost) adopts it, so the column fills the pill already there.
@@ -1897,7 +1897,7 @@ test('#1797 a list of label-number lines earns a + Total that names the column a
   assert.deepEqual(await pg.evaluate(() => root.children[0].math.map(m => m.expr)), ['sum(cost)'], 'no second sum pill');
 
   // Elsewhere the tip names the property door.
-  await pg.evaluate(x => { adoptDoc(fromOpml(x)); promoteLoadedShorthand(root); focusedId = null; render(); },
+  await pg.evaluate(x => { adoptDoc(fromOpml(x)); promoteLoadedShorthand(root); zoomRoot.home(); render(); },
     doc(`<outline text="Budget {= sum(cost)}"><outline text="Rent"/><outline text="Food"/></outline>`));
   const tip2 = await pg.evaluate(() => document.querySelector('.math-empty')?.getAttribute('title') || '');
   assert.match(tip2, /\{prop cost: /, 'the generic tip shows how to give a point a cost: ' + tip2);
@@ -2003,7 +2003,7 @@ test('#1937 Guided edits a total through a picker without showing the formula; S
     adoptDoc(fromOpml('<?xml version="1.0"?><opml version="2.0"><head><title>N</title></head><body>' +
       '<outline text="Budget {= sum(cost)}"><outline text="Rent {prop cost: 1200} {prop hours: 3}"/>' +
       '<outline text="Food {prop cost: 300} {prop hours: 2}"/></outline></body></opml>'));
-    promoteLoadedShorthand(root); focusedId = null; render();
+    promoteLoadedShorthand(root); zoomRoot.home(); render();
     const n = root.children[0]; editMath(n, n.math[0].key);
   }, v);
   const seen = () => pg.evaluate(() => ({
@@ -2055,7 +2055,7 @@ test('#1438 /addrow opens the same form from the keyboard, and refuses out loud'
     '<outline text="Aldi #august {prop cost: 92.4}"/><outline text="Lidl #august {prop cost: 40.1}"/></outline>';
   const load = body => pg.evaluate(x => {
     adoptDoc(fromOpml('<?xml version="1.0"?><opml version="2.0"><head><title>N</title></head><body>' + x + '</body></opml>'));
-    focusedId = null; render();
+    zoomRoot.home(); render();
   }, body);
   const caretInto = re => pg.evaluate(r => {
     const e = [...document.querySelectorAll('.node-content')].find(x => new RegExp(r).test(x.innerText));
@@ -2123,7 +2123,7 @@ test('#1440 a view toggle writes nothing; a real edit still writes', { skip: ski
     adoptDoc(fromOpml('<?xml version="1.0"?><opml version="2.0"><head><title>N</title></head><body>' +
       '<outline text="## Groceries"><outline text="Aldi {prop cost: 92.4}"/>' +
       '<outline text="Lidl {prop cost: 40.1}"/></outline></body></opml>'));
-    focusedId = null; render();
+    zoomRoot.home(); render();
     window.__writes = [];
     window.safeWriteOpml = async (dir, name, opml) => { window.__writes.push(opml); };
     window.anchorWorkspaceFile = async () => {};
@@ -2160,7 +2160,7 @@ test('a keystroke during an in-flight folder write stays unsaved and reaches the
   await pg.evaluate(() => {
     adoptDoc(fromOpml('<?xml version="1.0"?><opml version="2.0"><head><title>N</title></head><body>' +
       '<outline text="one"/></body></opml>'));
-    focusedId = null; render();
+    zoomRoot.home(); render();
     window.__writes = []; window.__held = []; window.__anchors = 0;
     window.safeWriteOpml = (dir, name, opml) => new Promise(r => window.__held.push(() => { window.__writes.push(opml); r(); }));
     window.anchorWorkspaceFile = async () => { window.__anchors++; };
@@ -2672,7 +2672,7 @@ test('#1443 a point that matches only by an inherited tag is still a match', { s
       '<outline text="Session one #campaign">' +
       '<outline text="Alder the smith"/><outline text="Bram the cooper"/></outline>' +
       '<outline text="Shopping list"><outline text="bread"/></outline></body></opml>'));
-    focusedId = null; render();
+    zoomRoot.home(); render();
     applySearch('#campaign');
     const out = flatRows.map(x => ({ text: x.node.text, hl: !!x.highlight }));
     applySearch('');
@@ -3309,7 +3309,7 @@ test('#1460 every control the guide points at is on screen under the name the gu
       // not exist. Restore the plain document view before looking.
       const sb = document.getElementById('search-box');
       if (sb && sb.value) { sb.value = ''; sb.dispatchEvent(new Event('input', { bubbles: true })); }
-      focusedId = null;
+      zoomRoot.home();
       pointSelection.clear(); updateNodeSelBar();
       if (typeof hideSlashMenu === 'function') hideSlashMenu();
       const back = document.getElementById('io-back'); if (back) back.classList.remove('on');
@@ -4252,7 +4252,7 @@ test('#1470 the task checkbox answers Enter, the meter says why, the link still 
   await settle(pg);
   const target = await pg.evaluate(() => root.children[2].id);
   await pg.keyboard.press('Enter'); await settle(pg);
-  assert.equal(await pg.evaluate(() => focusedId), target,
+  assert.equal(await pg.evaluate(() => zoomRoot.id), target,
     'the negative case: the link was never broken and still zooms to its target');
   await pg.close();
 });
@@ -5035,7 +5035,7 @@ test('#1465 C2 F6 reaches the Linked from rows, and comes back to the caret', { 
   // Enter on the row does what the row says.
   const opened = await (async () => {
     await pg.keyboard.press('Enter'); await settle(pg);
-    return pg.evaluate(() => !!focusedId);
+    return pg.evaluate(() => !!zoomRoot.id);
   })();
   assert.equal(opened, true, 'Enter on a row opens the source point');
 
@@ -5537,7 +5537,7 @@ test('a list reads as text: properties end their line, row doors wait, and an op
   await waitFn(pg, () => getComputedStyle(document.querySelector('.node-row > .addrow-affordance')).opacity === '1');   // the keyboard's way to see them
 
   const page = () => pg.evaluate(() => ({ from: document.getElementById('zoom-bl')?.hidden === false, view: !!document.querySelector('.zoom-view-toggle') }));
-  await pg.evaluate(() => zoomTo(root.children[1].id)); await waitFn(pg, () => blGatherWarm(focusedId)); await settle(pg);
+  await pg.evaluate(() => zoomTo(root.children[1].id)); await waitFn(pg, () => blGatherWarm(zoomRoot.id)); await settle(pg);
   assert.deepEqual(await page(), { from: false, view: false }, 'nothing links here and there is nothing to lay out, so neither shows');
   await pg.evaluate(() => { const n = mkNode('See [[#' + root.children[1].id + ']]'); root.children.push(n); buildIndex(root, null); markDirty(); render(); });
   await waitFn(pg, () => document.getElementById('zoom-bl')?.hidden === false);
@@ -7897,7 +7897,7 @@ test('#1509 a zoomed search says what the zoom is hiding, and offers the way out
     return { admin: root.children[1].id };
   });
   const search = (q, zoom) => pg.evaluate(async ([qq, z]) => {
-    focusedId = z; render();
+    zoomRoot.to(z); render();
     const a = document.getElementById('a11y-live'); if (a) a.textContent = '';
     applySearch(qq);
     await new Promise(r => setTimeout(r, 150));
@@ -7949,7 +7949,7 @@ test('#1509 a zoomed search says what the zoom is hiding, and offers the way out
   await pg.keyboard.press('Enter');
   await settle(pg);
   const after = await pg.evaluate(() => ({
-    zoomed: focusedId != null, q: searchQuery,
+    zoomed: zoomRoot.id != null, q: searchQuery,
     rows: document.querySelectorAll('.node-content').length,
     live: (document.getElementById('a11y-live')?.textContent || '').trim(),
   }));
@@ -8666,7 +8666,7 @@ test('a right-click opens the point menu at once, so no shortcut can beat it, an
   await pg.evaluate(() => { zoomTo(root.children[1].id); }); await settle(pg);
   await rc(0); assert.ok(await menu(), 'precondition: a menu, zoomed in');
   await pg.keyboard.press('Escape'); await settle(pg);
-  assert.deepEqual([await menu(), await pg.evaluate(() => focusedId === root.children[1].id)], [false, true], 'Escape closes the menu and stays in the point');
+  assert.deepEqual([await menu(), await pg.evaluate(() => zoomRoot.id === root.children[1].id)], [false, true], 'Escape closes the menu and stays in the point');
   // One key, then it goes: the next one is for the point you are in.
   await behindWindow(pg, null, { focus: null }); await pg.mouse.move(2, 2);
   await rc(0); await pg.keyboard.press('Control+d'); await settle(pg);
@@ -8861,7 +8861,7 @@ test('typing in a window keeps its own keys, one Escape closes one window, and w
   await pg.evaluate(() => { zoomTo(root.children[1].id); document.activeElement?.blur(); pointSelection.toggle(root.children[1].children[0].id); openDiceDialog({ title: 'Dice', onResult() {} }); }); await settle(pg);
   await pg.evaluate(() => ioCard.querySelector('.io-foot button').focus());   // a field stops the key itself
   await pg.keyboard.press('Escape'); await settle(pg);
-  assert.deepEqual(await pg.evaluate(() => [ioBack.classList.contains('on'), pointSelection.size, !!focusedId]), [false, 1, true], 'the selection and the zoom are still there');
+  assert.deepEqual(await pg.evaluate(() => [ioBack.classList.contains('on'), pointSelection.size, !!zoomRoot.id]), [false, 1, true], 'the selection and the zoom are still there');
   // Help, save and All commands belong to the app, not to a point.
   await behindWindow(pg, WINDOWS['a dialog']); await pg.keyboard.press('Control+/'); await settle(pg);
   assert.ok(await pg.evaluate(() => ioCard.classList.contains('guide-open')), 'help still opens');
@@ -10367,7 +10367,7 @@ test('#1521 every verbosity door keeps the caret, and the next keystroke lands',
   await pg.close();
 });
 
-// 79. #1522 — `adoptDoc` cleared `focusedId` and left the row cursor and its anchor pointing into the
+// 79. #1522 — `adoptDoc` cleared the zoom and left the row cursor and its anchor pointing into the
 // DISCARDED document, so the row cursor named a node the new document had never contained. The
 // arrows then moved nothing, painted nothing, announced nothing — and SCROLLED THE PAGE
 // (0 → 40 → 80 → 120 → 80), because the handler returned before `preventDefault()`. Driven: every
@@ -11667,38 +11667,38 @@ test('opening a point by tap is for reading: no edit, no keyboard, and the ways 
     root.children = [i, b, mkNode('Empty')]; buildIndex(root, null); markDirty(); render();
   });
   await settle(pg);
-  const now = () => pg.evaluate(() => ({ open: focusedId && nodeById(focusedId).text, edit: activeContentId != null || document.activeElement.isContentEditable, bar: editBar.classList.contains('on') }));
+  const now = () => pg.evaluate(() => ({ open: zoomRoot.id && nodeById(zoomRoot.id).text, edit: activeContentId != null || document.activeElement.isContentEditable, bar: editBar.classList.contains('on') }));
   const reading = t => ({ open: t, edit: false, bar: false });
   const bullet = t => pg.locator('.node-row', { hasText: t }).first().locator('.bullet');
   for (const t of ['Ideas', 'Empty']) {
     // Every tip said, not the one showing now: the swipe tip of a new page may come up over it.
     if (t === 'Ideas') await pg.evaluate(() => { window.__tips = []; const say = flashHint; flashHint = (...a) => { __tips.push(a[0]); return say(...a); }; });
-    await bullet(t).tap(); await waitFn(pg, () => focusedId != null);
+    await bullet(t).tap(); await waitFn(pg, () => zoomRoot.id != null);
     if (t === 'Ideas') assert.match(await pg.evaluate(() => __tips.join('\n')), /Tap Home at the top to go back/, 'the tip, shown once, names what a phone has');
     await settle(pg);
     assert.deepEqual(await now(), reading(t), `${t}: open, and not being edited`);
-    await pg.locator('.crumb', { hasText: 'Home' }).tap(); await waitFn(pg, () => focusedId == null);
+    await pg.locator('.crumb', { hasText: 'Home' }).tap(); await waitFn(pg, () => zoomRoot.id == null);
   }
   assert.equal(await pg.evaluate(() => root.children[2].children.length), 0, 'looking into an empty point leaves nothing in it');
-  await bullet('Ideas').tap(); await waitFn(pg, () => focusedId != null); await settle(pg);
+  await bullet('Ideas').tap(); await waitFn(pg, () => zoomRoot.id != null); await settle(pg);
   await pg.locator('.node-content .node-link, .node-content a, .node-content [data-target]').first().tap(); await settle(pg);
   assert.deepEqual(await now(), reading('Budget'), 'a link opens its point the same way');
   await pg.keyboard.press('Escape'); await settle(pg);
   assert.notEqual((await now()).open, 'Budget', 'Escape still goes back, for a phone with a keyboard');
   await pg.evaluate(() => { zoomOut(); zoomOut(); }); await settle(pg);
-  await bullet('Ideas').tap(); await waitFn(pg, () => focusedId != null); await settle(pg);
+  await bullet('Ideas').tap(); await waitFn(pg, () => zoomRoot.id != null); await settle(pg);
   await pg.locator('.node-content', { hasText: 'Tram early' }).tap(); await settle(pg);
   assert.equal((await now()).edit, true, 'tapping the text is what edits it');
   // A journal day is opened to write in it, so there the caret is ready.
   await pg.evaluate(() => { zoomOut(); document.activeElement?.blur(); }); await settle(pg);
-  await bullet('Budget').tap(); await waitFn(pg, () => focusedId != null);   // the last thing used was a finger
-  await pg.evaluate(() => openJournalEntry('2027-01-05')); await waitFn(pg, () => focusedId != null && nodeById(focusedId).text !== 'Budget');
+  await bullet('Budget').tap(); await waitFn(pg, () => zoomRoot.id != null);   // the last thing used was a finger
+  await pg.evaluate(() => openJournalEntry('2027-01-05')); await waitFn(pg, () => zoomRoot.id != null && nodeById(zoomRoot.id).text !== 'Budget');
   await settle(pg); await pg.keyboard.type('Rain'); await settle(pg);
-  assert.ok(await pg.evaluate(() => { commitActiveEdit(); const d = nodeById(focusedId); return [d, ...d.children].some(n => n.text.includes('Rain')); }), 'what is typed next is kept in that day');
+  assert.ok(await pg.evaluate(() => { commitActiveEdit(); const d = nodeById(zoomRoot.id); return [d, ...d.children].some(n => n.text.includes('Rain')); }), 'what is typed next is kept in that day');
   // Opened from a hardware keyboard, the caret lands in the list as it does on a desktop.
-  await pg.evaluate(() => { focusedId = null; render(); focusNode(root.children[0].id); }); await settle(pg);
+  await pg.evaluate(() => { zoomRoot.home(); render(); focusNode(root.children[0].id); }); await settle(pg);
   await pg.keyboard.press('Control+Enter'); await settle(pg);
-  assert.deepEqual(await pg.evaluate(() => [nodeById(focusedId).text, nodeById(activeContentId)?.text]), ['Ideas', 'Tram early']);
+  assert.deepEqual(await pg.evaluate(() => [nodeById(zoomRoot.id).text, nodeById(activeContentId)?.text]), ['Ideas', 'Tram early']);
   assert.deepEqual(pageErrors, []);
   await touchCtx.close();
 });
@@ -11731,7 +11731,7 @@ test('#1580 a query base built on the point a zoom minted survives the zoom out,
 
   await pg.evaluate(() => document.activeElement?.blur()); await settle(pg);
   await pg.keyboard.press('Escape'); await settle(pg);    // zoom out
-  assert.equal(await pg.evaluate(() => focusedId), null, 'Escape zoomed out');
+  assert.equal(await pg.evaluate(() => zoomRoot.id), null, 'Escape zoomed out');
   assert.deepEqual((await kids(alpha)).map(k => k.qbase), ['is:todo'], 'the query base is still there after the zoom out');
   const saved = await pg.evaluate((id) => {
     const back = fromOpml(toOpml(root)).children[0].children[0];
@@ -11788,7 +11788,7 @@ test('#1613 a zoom point typed into and cleared goes on zoom out, and the File m
   };
   const zoomOut = async () => {
     await pg.keyboard.press('Escape'); await settle(pg);
-    assert.equal(await pg.evaluate(() => focusedId), null, 'Escape zoomed out');
+    assert.equal(await pg.evaluate(() => zoomRoot.id), null, 'Escape zoomed out');
   };
   // Leave the point and come back, by the keyboard: focus the File button and press Enter, then Escape.
   const viaMenu = async (inMenu) => {
@@ -12286,7 +12286,7 @@ test('#1617 copied points pasted while a point is being edited arrive as the poi
   // the document every door starts from; the held copy survives a rebuild, as it survives an edit
   const build = () => pg.evaluate((OLD) => {
     const io = document.getElementById('io-back'); if (io?.classList.contains('on')) closeIo();
-    if (focusedId) zoomTo(null);
+    if (zoomRoot.id) zoomTo(null);
     const stamp = n => { n.props = [{ key: 'created', val: OLD }, { key: 'edited', val: OLD }, ...n.props]; return n; };
     const target = stamp(mkNode('Target'));
     const cleared = stamp(mkNode(''));                                    // typed into and cleared again
@@ -12390,7 +12390,7 @@ test('#1617 copied points pasted while a point is being edited arrive as the poi
   await pg.evaluate((id) => { zoomTo(id); }, ids[4]); await W(400);
   await pg.click('.zoom-title'); await W(250);
   assert.equal(await ctrlV(), 'pasted', 'the zoom title keeps Ctrl+V for its paste');
-  assert.equal(await pg.evaluate(() => focusedId != null), true, 'still on the page');
+  assert.equal(await pg.evaluate(() => zoomRoot.id != null), true, 'still on the page');
   await pg.evaluate(() => { commitActiveEdit(); zoomTo(null); }); await W(300);
   await expect('into the zoom title', [...SRC, ...REST.slice(0, 3), REST[3], ...COPY.map(r => '>' + r)]);
 

@@ -1059,16 +1059,16 @@ function clipboardFailMessage(door, n, mod) {
   return `${blocked}, so nothing was copied. Try again.`;
 }
 function zoomOut() {
-  if (!focusedId) return;
-  const path = pathTo(focusedId);
+  if (!zoomRoot.id) return;
+  const path = pathTo(zoomRoot.id);
   zoomRoot.to((!path || path.length <= 2) ? null : (path[path.length-2].id === root.id ? null : path[path.length-2].id));
   render();
 }
 
 function renderBreadcrumb() {
   const bar = document.getElementById('breadcrumb-row');
-  if (!focusedId) { bar.classList.remove('visible', 'inline'); bar.innerHTML = ''; return; }
-  const path = pathTo(focusedId) || [];
+  if (!zoomRoot.id) { bar.classList.remove('visible', 'inline'); bar.innerHTML = ''; return; }
+  const path = pathTo(zoomRoot.id) || [];
   bar.innerHTML = ''; bar.classList.add('visible');
   const step = (label, fn) => {
     const s = document.createElement('span'); s.className = 'crumb-step';

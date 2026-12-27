@@ -549,7 +549,7 @@ Implemented:
   rows (`@I`/`@II`), Calc-mode flags, and `B3`-style notation (`@row$col` is the one true form).
 - **Collapse to level N** — `collapseToLevel(n)` / `expandAll()` set
   every node's `collapsed` flag by depth relative to the current viewport
-  (`focusedId` or root). Toolbar segmented control `1·2·3·All`; keyboard
+  (`zoomRoot.id` or root). Toolbar segmented control `1·2·3·All`; keyboard
   `Ctrl/Cmd+1..6` is a best-effort accelerator (browsers may claim those chords
   for tab switching, so the toolbar is the reliable path).
 - **Per-point notes** — a secondary, muted plain-text block under a point
@@ -650,7 +650,7 @@ Implemented:
   a base can be collapsed (reuses `node.collapsed`) or capped (`node.baseRows`, `_baserows`
   OPML) in the OUTLINE view only. Pure core `baseInlineView(collapsed, baseRows,
   totalDataRows, isZoomed)` returns `{collapsed, shown, clipped, hidden}`: when the base is
-  the zoomed item (`focusedId === node.id`) everything shows; a collapsed base renders just
+  the zoomed item (`zoomRoot.id === node.id`) everything shows; a collapsed base renders just
   the chrome + a `.mt-base-more` zoom-in footer; a capped one clamps the table body (footer
   total row always kept) and adds the "zoom in for N more" footer. Controls live in
   `mtBaseChromeHtml`'s left cluster (a `.col-chevron` collapse toggle + a `.mt-base-rows`
@@ -944,7 +944,7 @@ Implemented:
 
 - **Backlinks in flow under a zoomed note (#953)** — the inbound-refs answer now has TWO surfaces:
   the caret-driven `#bl-panel` strip (outline view) and an in-flow `.zoom-bl` section appended by
-  `render()` after the ghost row when `focusedId != null`. Both draw from one pure model,
+  `render()` after the ghost row when `zoomRoot.id != null`. Both draw from one pure model,
   `blSectionModel`, and one renderer, `renderBlRows(inner, hd, subjectId, d, opts)` —
   `renderBlPanel` is now a wrapper over it, so the two surfaces cannot drift in copy or counts.
   The strip stands down for the zoom root (a doubled list, one copy over the content, is worse than
@@ -953,7 +953,7 @@ Implemented:
   `(_varsVer, workspaceIndex.gen, nodeId)` — the workspace generation is load-bearing, a folder
   rescan does not bump `_varsVer`. Registered as doc-cache `zoomBacklinks`.
   **Two-stage paint.** On a cold generation `buildZoomBacklinks` draws the heading only and
-  `scheduleZoomBlFill` supplies the rows from an idle callback (re-checking `focusedId` and
+  `scheduleZoomBlFill` supplies the rows from an idle callback (re-checking `zoomRoot.id` and
   `sec.isConnected` on arrival, patching in place so it can never loop). Both halves are
   O(document) cold: the mentions walk 256ms at 50k, and even drawing the link rows cost 116ms
   because a source title goes through `displayText` → `varMapAt`. A warm memo paints in full, so

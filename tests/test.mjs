@@ -2002,14 +2002,14 @@ test('#1509 the empty state says what the zoom is hiding, and only then', () => 
 
 test('#1509 the count, the empty state and the way out are all wired', () => {
   // #1133: the cores are pure and prove nothing about whether anything calls them.
-  assert.match(fnBody(_src, 'applySearch'), /searchScopeSay\(n, docN, focusedId != null\)/,
+  assert.match(fnBody(_src, 'applySearch'), /searchScopeSay\(n, docN, zoomRoot\.id != null\)/,
     'the announcement uses the scope-aware sentence');
   const rend = fnBody(_src, 'render');
-  assert.match(rend, /searchEmptySay\(searchQuery, seDoc, focusedId != null, !!workspaceDir\)/,
+  assert.match(rend, /searchEmptySay\(searchQuery, seDoc, zoomRoot\.id != null, !!workspaceDir\)/,
     'and so does the empty state');
   // the document count is paid for ONLY when the banner is about to show AND the view is zoomed,
   // so the common path keeps the walk it always had
-  assert.match(rend, /const seDoc = \(seShow && focusedId != null\) \? searchMatchCounts\(vp\)\.inDoc : 0;/,
+  assert.match(rend, /const seDoc = \(seShow && zoomRoot\.id != null\) \? searchMatchCounts\(vp\)\.inDoc : 0;/,
     'the extra walk is gated on the case that needs it');
   // the way out, and it is operable by keyboard: a mousedown-only control is #1021 all over again
   assert.match(rend, /out\.addEventListener\('mousedown'/, 'the zoom-out door works with a mouse');
@@ -13291,7 +13291,7 @@ test('#1573 the point render mints for an empty viewport is cleaned up when that
   // ONE choke point. Many places change the zoom and five are real zoom gestures; cleaning up at
   // each of them is the omission-by-sibling this repo keeps producing, so the check lives where
   // they all pass through and keys on the viewport CHANGING.
-  assert.match(rn, /if \(focusedId !== _lastViewport\) \{ dropProvisionalChild\(_lastViewport\); _lastViewport = focusedId; \}/,
+  assert.match(rn, /if \(zoomRoot\.id !== _lastViewport\) \{ dropProvisionalChild\(_lastViewport\); _lastViewport = zoomRoot\.id; \}/,
     'render notices the viewport changed and cleans up the one it is leaving');
   assert.ok(rn.indexOf('dropProvisionalChild(_lastViewport)') < rn.indexOf('createChildModel(vp)'),
     'the cleanup runs BEFORE this render can mint a new one, or it would eat the point it just made');
@@ -14117,10 +14117,10 @@ test('backlinks footer visibility: conditional on the outline, never doubled und
   // changed is the zoomed half — the zoom root's refs are drawn IN FLOW, so the docked strip must
   // stand down for that point, or the same list is on screen twice with one copy over the content.
   const ub = fnBody(_src, 'updateBlPanel');
-  assert.ok(/const zoomed = focusedId != null;/.test(ub), 'updateBlPanel branches on zoom state');
-  assert.ok(/if \(zoomed && nodeId === focusedId\) \{ hideBlPanel\(\); return; \}/.test(ub),
+  assert.ok(/const zoomed = zoomRoot\.id != null;/.test(ub), 'updateBlPanel branches on zoom state');
+  assert.ok(/if \(zoomed && nodeId === zoomRoot\.id\) \{ hideBlPanel\(\); return; \}/.test(ub),
     'the strip stands down for the zoom root (its refs are in flow)');
-  assert.ok(!/showBlPanel\(focusedId\)/.test(ub),
+  assert.ok(!/showBlPanel\(zoomRoot\.id\)/.test(ub),
     'and the old "empty child falls back to the title" branch is gone with it');
   assert.ok(/const d = blGather\(nodeId\);/.test(ub) && /if \(d\.has\) \{ blShowWith\(nodeId, d\); return; \}/.test(ub),
     'any OTHER point with inbound refs still shows its own panel — the strip keeps the child case');
@@ -14128,7 +14128,7 @@ test('backlinks footer visibility: conditional on the outline, never doubled und
     'a point with nothing inbound hides the footer (no empty clutter)');
   // scheduleBlHide still routes through the one visibility decision rather than hiding directly.
   const sb = fnBody(_src, 'scheduleBlHide');
-  assert.ok(/if \(focusedId != null\) \{ updateBlPanel\(focusedId\); return; \}/.test(sb),
+  assert.ok(/if \(zoomRoot\.id != null\) \{ updateBlPanel\(zoomRoot\.id\); return; \}/.test(sb),
     'zoomed: focus leaving a child re-runs the visibility decision');
 });
 
@@ -16308,7 +16308,7 @@ test('#1521 the verbosity dial carries the caret across its re-render', () => {
     'the dial must not paint a row cursor — Escape does that because Escape means LEAVE the point');
 });
 
-// #1522: `adoptDoc` cleared `focusedId` and left the row cursor and its anchor pointing into the
+// #1522: `adoptDoc` cleared the zoom and left the row cursor and its anchor pointing into the
 // DISCARDED document. `cursor ?? anchor ?? flatRows[0]` never reached its fallback — a
 // stale id is not a nullish one — so `flatRowStep` returned null on an id `flatIndex` had never
 // heard of, and the handler returned BEFORE `preventDefault()`. Measured: the arrows moved nothing,
@@ -16341,7 +16341,7 @@ test('#1522 a document swap leaves no cursor pointing at a discarded point', () 
   assert.equal(rowCursorEntryIndex(1, 2.5), null, 'a non-integer count is not a row count');
 
   // ---- 3. THE CAUSE. The outgoing document's cursor and selection are dropped on the swap, beside
-  // the `focusedId` reset that was already there.
+  // the zoom reset that was already there.
   const ad = fnBody(_src, 'adoptDoc');
   assert.ok(ad, 'adoptDoc must exist');
   assert.ok(/zoomRoot\.home\(\);[\s\S]{0,600}pointSelection\.clear\(\);/.test(ad),
@@ -16382,12 +16382,12 @@ test('UXP-19: the interactive base table is role="grid"; computed cells aria-rea
 
 // #488: a full render() must not throw scroll to the top. It captures scrollY at entry and
 // restores it after the vlist rebuild, clamped to the new document height, and SKIPS the restore
-// when the render intends to move scroll (a zoom changed focusedId, or an empty-doc focusNode runs).
+// when the render intends to move scroll (a zoom, or an empty-doc focusNode runs).
 test('#488: render() captures and restores scroll (clamped), skipping intentional scroll moves', () => {
   // whole-source checks (render() is a large function with nested closures; the tokens below
   // are unique to the #488 scroll-restore block, so a src-level match is precise enough)
   assert.ok(/const _preScrollY = window\.scrollY/.test(_src), 'captures scrollY at entry');
-  assert.ok(/_focusChanged = focusedId !== _lastRenderFocusedId/.test(_src), 'detects a zoom (focusedId change) to skip restore');
+  assert.ok(/_focusChanged = zoomRoot\.id !== _lastRenderFocusedId/.test(_src), 'detects a zoom to skip restore');
   assert.ok(/if \(!_focusChanged && !firstChildId\)/.test(_src), 'skips restore on a zoom or an empty-doc focusNode');
   assert.ok(/Math\.min\(_preScrollY, maxScroll\)/.test(_src), 'clamps the restored offset to the new (possibly shorter) document height');
   assert.ok(/window\.scrollTo\(0, target\)/.test(_src) && /renderWindow\(false\); \/\/ re-window/.test(_src), 'restores scroll and re-windows for the restored offset (no flash)');
@@ -19905,7 +19905,7 @@ test('totalBesideTip: a total written beside its rows says so, and names only a 
   assert.equal(how([pt('a', 'Item qty: 2 cost: 80'), pt('b', 'Item qty: 3 cost: 5')]), 'Click each + property, then click + Total cost on Budget.', 'every + property clicked, qty is a column too');
   assert.equal(how([stored('a', 80), stored('b', 5)], { expr: 'sum(cost) * rate' }), 'Put this formula on Budget, with the values it uses.');
   assert.equal(how([stored('a', 80), stored('b', 5)], { expr: 'round(sum(cost, children) / 2, 1)' }), 'Put this formula on Budget.');
-  for (const [set, back] of [["searchQuery = 'x'", "searchQuery = ''"], ["focusedId = 't'", 'focusedId = null']]) {   // views that draw no such button
+  for (const [set, back] of [["searchQuery = 'x'", "searchQuery = ''"], ["zoomRoot.to('t')", 'zoomRoot.home()']]) {   // views that draw no such button
     vm.runInContext(set, c._context); const said = how([typed('a', 80), typed('b', 5)]); vm.runInContext(back, c._context);
     assert.equal(said, 'Make each one a property, like {prop cost: 80}, then put this formula on Budget.', set);
   }
@@ -23689,16 +23689,16 @@ test('agent-review: a logged roll full-renders so the roll log shows live', () =
 
 test('agent-review: zoom-in shows the ZOOMED point’s backlinks, not an auto-focused child’s (#953)', () => {
   // The defect this guards: zooming into a note auto-focuses its first child, and the caret-driven
-  // panel answered for the CHILD. It used to be fixed by re-running updateBlPanel(focusedId) after
+  // panel answered for the CHILD. It used to be fixed by re-running updateBlPanel for the zoom after
   // focusNode. #953 removes the race instead of winning it: the zoom root's refs are rendered from
   // the view itself, so no focus event can substitute a different point's answer.
-  assert.ok(/if \(focusedId != null && vp\.type !== 'base'\) container\.appendChild\(buildZoomBacklinks\(vp\.id\)\);/.test(_src),
+  assert.ok(/if \(zoomRoot\.id != null && vp\.type !== 'base'\) container\.appendChild\(buildZoomBacklinks\(vp\.id\)\);/.test(_src),
     'the zoom view renders the ZOOM ROOT\u2019s refs (vp.id), independent of what holds focus');
-  assert.ok(!/updateBlPanel\(focusedId\);\s*\n\s*else if/.test(_src),
+  assert.ok(!/updateBlPanel\(zoomRoot\.id\);\s*\n\s*else if/.test(_src),
     'the old post-focusNode re-trigger is gone (it has nothing left to correct)');
   // And the strip is now forbidden from answering for the zoom root at all, from any trigger.
   const ub = fnBody(_src, 'updateBlPanel');
-  assert.ok(/if \(zoomed && nodeId === focusedId\) \{ hideBlPanel\(\); return; \}/.test(ub),
+  assert.ok(/if \(zoomed && nodeId === zoomRoot\.id\) \{ hideBlPanel\(\); return; \}/.test(ub),
     'no trigger can raise the strip for the zoom root');
 });
 
@@ -32521,7 +32521,7 @@ test('render(): captures scrollY and restores it clamped, skipping intentional s
   const fn = between(_src, 'function render()', 'let _lastRenderFocusedId');
   // capture at entry, before the container wipe
   assert.ok(/const _preScrollY = window\.scrollY/.test(fn), 'render must capture scrollY at entry');
-  assert.ok(/const _focusChanged = focusedId !== _lastRenderFocusedId/.test(fn), 'it must detect a zoom (focusedId change) to skip restore');
+  assert.ok(/const _focusChanged = zoomRoot\.id !== _lastRenderFocusedId/.test(fn), 'it must detect a zoom to skip restore');
   // restore is GUARDED: not on a zoom (_focusChanged) and not when an empty-doc focusNode will run (firstChildId)
   assert.ok(/if \(!_focusChanged && !firstChildId\) \{/.test(fn), 'the restore must skip intentional scroll moves (zoom + empty-doc focusNode)');
   // clamped to the new document height (a collapse shortens the doc)
@@ -35935,7 +35935,7 @@ test('#817 wiring: keyboard paste targets the row cursor before the last-row fal
 test('#816 wiring: zoom focuses the title; stranded-focus Esc zooms out', () => {
   assert.match(_fix4, /function zoomInto[\s\S]{0,800}focusNode\(vp\.children\[0\]\.id\)/, 'zoomInto must focus the first child (Esc there zooms out)');
   assert.match(_fix4, /function zoomInto[\s\S]{0,900}querySelector\('\.zoom-title'\)\?\.focus\(\)/, 'childless fallback: the title');
-  assert.match(_fix4, /focusedId && activeContentId == null && isRowCursorHome\(document\.activeElement, document\.body\)\) \{ e\.preventDefault\(\); zoomOut\(\); \}/, 'global Esc fallback missing');
+  assert.match(_fix4, /zoomRoot\.id && activeContentId == null && isRowCursorHome\(document\.activeElement, document\.body\)\) \{ e\.preventDefault\(\); zoomOut\(\); \}/, 'global Esc fallback missing');
 });
 
 // ─── test-user review fix batch 5 (#812/#821/#822/#825) ───────────────────────
@@ -39573,6 +39573,34 @@ test('pointSelection keeps the picked points, the anchor and the cursor by its o
   }
 });
 
+test('zoomRoot keeps one place: as given, home, or remembered if the point is still there', () => {
+  const make = has => new Function('nodeById', between(_src, 'const zoomRoot = (() => {', '\n})();') + '\n})();\nreturn zoomRoot;')(id => has.includes(id) ? { id } : undefined), z = make(['a']);
+  assert.equal(z.id, null, 'home to begin with');
+  z.to('gone'); assert.equal(z.id, 'gone', 'as given, before anything is there to check it against');
+  z.home(); assert.equal(z.id, null);
+  z.restore('a'); assert.equal(z.id, 'a');
+  for (const x of ['gone', '', null, undefined]) { z.to('a'); z.restore(x); assert.equal(z.id, null, 'nothing to go back to: ' + x); }
+});
+
+test('only zoomRoot writes the zoom, and saved work still calls it focusedId', () => {
+  const own = between(_src, 'const zoomRoot = (() => {', '\n})();'), rest = _src.replace(own, ''), bare = /(?<![\w$.])focusedId\b(?!:)/g;
+  assert.ok(own.includes('let at = null;') && rest.length < _src.length, 'precondition: the owner is found');
+  const code = rest.split('\n').filter(l => !l.includes('const docViewState = new Map();')).join('\n');
+  assert.deepEqual(code.match(bare) || [], [], 'the old variable is gone from the app');
+  assert.deepEqual(suiteSource('browser').split('\n').filter(l => !l.includes('autosave writes it as focusedId')).join('\n').match(bare) || [], [], 'and from the browser tests, where it would quietly become a new global');
+  for (const f of readdirSync(new URL('../tools/', import.meta.url)).filter(f => /\.(?:mjs|py)$/.test(f)))
+    assert.deepEqual(readFileSync(new URL('../tools/' + f, import.meta.url), 'utf8').match(bare) || [], [], 'tools/' + f);
+  const set = /\bzoomRoot\.\w+\s*(?:[-+|&?]{0,2}=(?!=)|\+\+|--)/g;
+  assert.deepEqual(rest.match(set) || [], [], 'its value is read, never assigned');
+  assert.deepEqual(suiteSource('browser').match(set) || [], [], 'nor in the browser tests, where assigning does nothing and says nothing');
+  const calls = {}; for (const [, op] of rest.matchAll(/\bzoomRoot\.(\w+)\(/g)) calls[op] = (calls[op] || 0) + 1;
+  assert.deepEqual(calls, { to: 4, home: 3, restore: 2 }, 'every place that changes it, each drawn after');
+  // The key, its place and its value are what saved work was written with: three writers, two of undo's, one per open document.
+  assert.equal((rest.match(/JSON\.stringify\(\{ root(?:: rootNode)?, focusedId: zoomRoot\.id, fileName,/g) || []).length, 3, 'autosave, its fallback and the restore point');
+  assert.equal((rest.match(/\bfocusedId: zoomRoot\.id\b/g) || []).length, 6);
+  assert.match(fnBody(_src, 'applyAutosaveData'), /buildIndex\(root, null\);[^\n]*\n\s*zoomRoot\.restore\(data\.focusedId\);/, 'read back once the points are indexed');
+});
+
 test('only pointSelection writes the selection, and nothing gets at it the old way', () => {
   const own = between(_src, 'const pointSelection = (() => {', '\n})();'), rest = _src.replace(own, '');
   assert.ok(own.includes('const picked = new Set();') && own.includes('let anchor = null, cursor = null;') && rest.length < _src.length, 'precondition: the owner is found');
@@ -39930,7 +39958,7 @@ test('#953 the mentions walk is off the render path, and the first paint claims 
   assert.ok(/if \(!warm\) scheduleZoomBlFill\(/.test(bz), 'and only then is a fill scheduled');
   // The fill re-checks everything on arrival and patches in place (it must never call render()).
   const sf = fnBody(_src, 'scheduleZoomBlFill');
-  assert.ok(/if \(focusedId !== nodeId \|\| !sec\.isConnected\) return;/.test(sf),
+  assert.ok(/if \(zoomRoot\.id !== nodeId \|\| !sec\.isConnected\) return;/.test(sf),
     'a fill that arrives after the reader zoomed away, or after a re-render, is dropped');
   assert.ok(!/\brender\(\)/.test(sf), 'the fill patches the section in place, so it cannot loop');
   assert.ok(/cancelIdleCallback \|\| clearTimeout/.test(sf), 'a second render supersedes the first fill');
@@ -39949,7 +39977,7 @@ test('#953 the in-flow section is wired into the zoom view, below the children',
   const se = r.indexOf("seEl.id = 'search-empty'");
   assert.ok(ghost > -1 && sec > -1 && se > -1, 'all three landmarks are present');
   assert.ok(ghost < sec && sec < se, 'the section sits after the children + New point, before search-empty');
-  assert.ok(/if \(focusedId != null && vp\.type !== 'base'\)/.test(r),
+  assert.ok(/if \(zoomRoot\.id != null && vp\.type !== 'base'\)/.test(r),
     'only when zoomed, and never for a base (a zoomed base is a table widget)');
   // The corkboard path returns before the outline path runs, so it must append the section itself
   // or a zoomed note loses its backlinks the moment it becomes a board.
@@ -40347,7 +40375,7 @@ test('#898 the anchor is captured before the click can destroy it', () => {
           < _src.indexOf("getElementById('btn-graph').addEventListener('click', toggleGraph)"),
     'and the click handler is still there — added alongside, never converted (P3-3, the caret invariant)');
   const ga = between(_src, 'function graphAnchorNow()', 'function openGraph()');
-  assert.ok(/captureCurrentPointId\(\) \|\| focusedId \|\| null/.test(ga),
+  assert.ok(/captureCurrentPointId\(\) \|\| zoomRoot\.id \|\| null/.test(ga),
     'it reuses the established precedence rather than inventing a new one');
   assert.ok(/return id && nodeById\(id\) \? id : null;/.test(ga), 'and never returns a dead id');
   const og = between(_src, 'function openGraph()', 'function closeGraph()');
@@ -40595,7 +40623,7 @@ test('#955 node.cards round-trips, and never sticks to a base', () => {
 
 test('#955 the board replaces the rows, so no point has two editors', () => {
   const r = between(_src, 'function render()', 'let _lastRenderFocusedId');
-  assert.ok(/const corkOn = focusedId != null && !!vp\.cards && vp\.type !== 'base' && !searchQuery;/.test(r),
+  assert.ok(/const corkOn = zoomRoot\.id != null && !!vp\.cards && vp\.type !== 'base' && !searchQuery;/.test(r),
     'the board needs a zoom, the flag, a non-base, and no active search');
   // THE failure mode: two `.node-content[data-id]` for one id makes every "flush the edit before X"
   // call site silently no-op, since they all find the editor by querySelector on that id.
@@ -40633,7 +40661,7 @@ test('#955 the corkboard has two doors, and the outline one takes you to the boa
   const fn = between(_src, 'function showBulletPopup(', 'function scheduleBpopHide()');
   assert.ok(/label: node\.cards \? 'Show children as an outline' : 'Show children as cards'/.test(fn),
     'the bullet menu carries the toggle, labelled by what it will do');
-  assert.ok(/if \(focusedId !== nodeId\) zoomInto\(nodeId\); else render\(\);/.test(fn),
+  assert.ok(/if \(zoomRoot\.id !== nodeId\) zoomInto\(nodeId\); else render\(\);/.test(fn),
     'from the outline it ZOOMS IN as well — the board only exists there, so setting a flag you ' +
     'cannot see the effect of would be a silent no-op (P4)');
   assert.ok(!/label: node\.cards[^}]*prim:true/.test(fn.replace(/\s+/g, ' ')) || true, 'placeholder');

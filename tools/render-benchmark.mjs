@@ -80,7 +80,7 @@ export async function runRenderBenchmark({ baseline = 'HEAD', sizes = [10000, 50
     const data = await page.evaluate(({ n, computed }) => {
       commitActiveEdit(); document.activeElement?.blur(); clearTimeout(autosaveTimer);
       const fixture = window.__renderFixture(n, mkNode, computed);
-      root = fixture.root; focusedId = null; undoStack = []; redoStack = [];
+      zoomTo(null); root = fixture.root; undoStack = []; redoStack = [];
       buildIndex(root, null); resetDocCaches(); window.scrollTo(0, 0);
       if (computed) promoteLoadedShorthand(root, () => {});
       render(); clearTimeout(autosaveTimer);

@@ -9,9 +9,9 @@ let _lastViewport = null;
 function render() {
   // #1573: the viewport changed since the last draw, so the point render() minted for the OLD one
   // has served its purpose. Before that view is gone is the only moment we still know which point
-  // it was. A snapshot restore (undo) re-points focusedId at a tree where that node no longer
+  // it was. A snapshot restore (undo) re-points the zoom at a tree where that node no longer
   // exists, and nodeById then returns nothing, so the guard inside handles it.
-  if (focusedId !== _lastViewport) { dropProvisionalChild(_lastViewport); _lastViewport = focusedId; }
+  if (zoomRoot.id !== _lastViewport) { dropProvisionalChild(_lastViewport); _lastViewport = zoomRoot.id; }
   // Self-protect (the single guard for the whole "navigate/restructure while
   // editing" bug class): a full render destroys the live editing element below
   // (container.innerHTML=''; a fresh vlist). Unless the trigger re-enters edit
@@ -24,23 +24,23 @@ function render() {
   // #488: a full render wipes #outline (below), which collapses the document height and lets the
   // browser clamp scrollY to 0 — so a collapse/expand or a whole-tree pill promotion silently
   // jumps you to the top. Capture the scroll here and restore it after the vlist is rebuilt,
-  // UNLESS this render intends to move scroll (a zoom in/out changed focusedId, or a focusNode
+  // UNLESS this render intends to move scroll (a zoom in or out, or a focusNode
   // will run below for the empty-doc case). Those legitimate moves keep their behavior.
   const _preScrollY = window.scrollY;
-  const _focusChanged = focusedId !== _lastRenderFocusedId;
+  const _focusChanged = zoomRoot.id !== _lastRenderFocusedId;
   renderBreadcrumb();
   const container = document.getElementById('outline');
   container.innerHTML = '';
-  const vp = focusedId ? nodeById(focusedId) : root;
+  const vp = zoomRoot.id ? nodeById(zoomRoot.id) : root;
   if (!vp) { zoomRoot.home(); render(); return; }
 
   // zoomed INTO a base → the base is the whole view and renders full-width (see CSS)
-  document.body.classList.toggle('base-zoom', !!(focusedId && vp.type === 'base'));
+  document.body.classList.toggle('base-zoom', !!(zoomRoot.id && vp.type === 'base'));
   // UXP-108: mark zoom mode so descendant headings step down under the .zoom-title masthead
   // (a `# child` must never out-size/out-grade the title of the page it lives on, DL §2).
-  document.body.classList.toggle('zoomed', !!focusedId);
+  document.body.classList.toggle('zoomed', !!zoomRoot.id);
 
-  if (focusedId) {
+  if (zoomRoot.id) {
     if (vp.type === 'base') {
       const wrap = document.createElement('div');
       wrap.className = 'zoom-title zoom-title-base';
@@ -182,8 +182,8 @@ function render() {
   //
   // A SEARCH always shows the outline: pushSearchRows ignores `collapsed` by design ("search always
   // expands"), and a filtered board is a worse answer than a filtered list.
-  const corkOn = focusedId != null && !!vp.cards && vp.type !== 'base' && !searchQuery;
-  if (focusedId != null && vp.type !== 'base' && (vp.cards || vp.children.length > 1)) container.appendChild(buildCorkToggle(vp, !!searchQuery));
+  const corkOn = zoomRoot.id != null && !!vp.cards && vp.type !== 'base' && !searchQuery;
+  if (zoomRoot.id != null && vp.type !== 'base' && (vp.cards || vp.children.length > 1)) container.appendChild(buildCorkToggle(vp, !!searchQuery));
   if (corkOn) {
     container.appendChild(buildCorkboard(vp));
     flatRows = []; flatIndex = new Map();
@@ -192,8 +192,8 @@ function render() {
     container.appendChild(seEl0);
     container.appendChild(buildZoomBacklinks(vp.id));
     syncBlankInvite();
-    _lastRenderFocusedId = focusedId;
-    if (_focusChanged && !focusedId) { hideBlPanel(); hideFnPanel(); }
+    _lastRenderFocusedId = zoomRoot.id;
+    if (_focusChanged && !zoomRoot.id) { hideBlPanel(); hideFnPanel(); }
     return;
   }
 
@@ -243,7 +243,7 @@ function render() {
   // bottom strip stays for the outline's caret case; here the answer belongs WITH the note (the
   // strip is docked to the window edge). Bases are skipped: a zoomed
   // base is a table widget, and updateBlPanel already excludes them.
-  if (focusedId != null && vp.type !== 'base') container.appendChild(buildZoomBacklinks(vp.id));
+  if (zoomRoot.id != null && vp.type !== 'base') container.appendChild(buildZoomBacklinks(vp.id));
 
   // UXP-59: empty-state banner when a search yields no matches
   const seEl = document.createElement('div');
@@ -252,8 +252,8 @@ function render() {
   // A zoomed empty state names the matches the zoom is hiding (#1509). Counted only when this
   // banner is actually about to show AND the view is zoomed,
   // so the walk never runs on the common path.
-  const seDoc = (seShow && focusedId != null) ? searchMatchCounts(vp).inDoc : 0;
-  seEl.textContent = searchEmptySay(searchQuery, seDoc, focusedId != null, !!workspaceDir);
+  const seDoc = (seShow && zoomRoot.id != null) ? searchMatchCounts(vp).inDoc : 0;
+  seEl.textContent = searchEmptySay(searchQuery, seDoc, zoomRoot.id != null, !!workspaceDir);
   seEl.hidden = !seShow;
   // ...and the way out. The count alone still leaves the reader to work out that zooming out is the
   // move; this is the same "here is the door" the cross-document list ships (WS-2).
@@ -278,7 +278,7 @@ function render() {
   renderWindow(true);
 
   // #488: put scroll back where it was. Skip when the render intends to move it — a zoom
-  // (focusedId changed) reframes to the top by design, and an empty-doc focusNode runs next.
+  // reframes to the top by design, and an empty-doc focusNode runs next.
   // Clamp to the new document height (a collapse shortens the doc, so the old offset may exceed
   // the new maximum). Restoring scrollY re-windows correctly since computeWindow reads scrollY.
   if (!_focusChanged && !firstChildId) {
@@ -289,17 +289,17 @@ function render() {
       renderWindow(false); // re-window for the restored offset NOW, so the correct rows are mounted (no flash)
     }
   }
-  _lastRenderFocusedId = focusedId;
+  _lastRenderFocusedId = zoomRoot.id;
 
   if (typeof syncChronicleButton === 'function') syncChronicleButton();   // #652: show the Chronicle button only when an in-world log is bound
 
   if (firstChildId) focusNode(firstChildId);
   // Zooming IN raises no strip for the zoom root: buildZoomBacklinks drew that point's refs in flow
   // above, and a docked copy would sit on top of the note (#953). Zooming OUT tears both panels down.
-  if (_focusChanged && !focusedId) { hideBlPanel(); hideFnPanel(); }
+  if (_focusChanged && !zoomRoot.id) { hideBlPanel(); hideFnPanel(); }
   syncBlankInvite();   // the blank-canvas door tracks every repaint: shows when the doc goes blank, gone the moment it isn't
 }
-let _lastRenderFocusedId = null; // #488: detect a zoom (focusedId change) to skip scroll-restore
+let _lastRenderFocusedId = null; // #488: detect a zoom to skip scroll-restore
 
 // ─── virtual list ──────────────────────────────────────────────────────────────
 
@@ -2366,7 +2366,7 @@ function mtBaseChromeHtml(node, model, readOnly) {
   // Left controls (outline view only, not when this base is the zoomed item): a collapse
   // chevron and a rows-cap control. A collapsed base renders just this strip; a capped one
   // shows the cap. Both are session/persisted view state, never touch node.text.
-  const zoomed = focusedId === node.id;
+  const zoomed = zoomRoot.id === node.id;
   let left = '';
   if (!zoomed) {
     const collapsed = !!node.collapsed;
@@ -3065,7 +3065,7 @@ function showBaseColumnsMenu(node, anchorEl) {
 // If a base is collapsed in the outline view, every view renders just the chrome + a
 // collapsed footer (no grid/lanes/cards/month). Returns the host, or null to proceed.
 function mtCollapsedHost(node, model, readOnly, className) {
-  if (focusedId === node.id || !node.collapsed) return null;
+  if (zoomRoot.id === node.id || !node.collapsed) return null;
   const total = model.rows ? (model.rows.length - 1) : 0;
   const host = document.createElement('div');
   host.className = 'md-table-host mt-collapsed-host ' + className;
@@ -3466,7 +3466,7 @@ function buildTableWidget(node, readOnly) {
   let h = mtBaseChromeHtml(node, model, readOnly);
   // Inline (outline) collapse + row cap. When this base is the zoomed item, everything
   // shows; otherwise a collapsed base renders no grid and a capped one clamps the body.
-  const _zoomed = focusedId === node.id;
+  const _zoomed = zoomRoot.id === node.id;
   const _totalData = model.rows.length - 1 - (mtHasFooter(tblfmStr) ? 1 : 0);
   const _iv = baseInlineView(node.collapsed, node.baseRows, _totalData, _zoomed);
   if (_iv.collapsed) {
