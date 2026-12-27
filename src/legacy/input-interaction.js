@@ -553,9 +553,9 @@ function onKeyDown(e, id, content) {
       content.blur();
       // #1490: blur is the rung, but alone it leaves nothing behind (no painted cursor, nothing
       // announced), so the state reads as "focus fell off the document" to sighted and AT users
-      // alike. The model never lost the point (selFocusId is still this one); this makes that
+      // alike. The model never lost the point (the cursor is still this one); this makes that
       // visible and audible. After the frame, because the blur handler's exitEdit re-renders.
-      requestAnimationFrame(() => { if (activeContentId == null && selectedIds.size === 0) moveRowCursor(id); });
+      requestAnimationFrame(() => { if (activeContentId == null && pointSelection.size === 0) moveRowCursor(id); });
     }
   }
 }
@@ -566,7 +566,7 @@ function clearSelection() {
   // #1465: focus in the bar we are about to hide goes back to the outline, or Escape strands it on <body>.
   const bar = document.getElementById('node-sel-bar');
   const wasInBar = bar && bar.contains(document.activeElement);
-  const back = selFocusId || selAnchorId || activeContentId;
+  const back = pointSelection.cursor || pointSelection.anchor || activeContentId;
   dropSelection();
   if (wasInBar && back && nodeById(back)) focusNode(back);
 }
@@ -649,13 +649,13 @@ document.addEventListener('pointerdown', () => document.body.classList.add('poin
 document.addEventListener('keydown', () => document.body.classList.remove('pointer-nav'), true);
 function updateSelVisuals() {
   if (!vlist) return;
-  const showCursor = selectedIds.size === 0 && activeContentId == null;
+  const showCursor = pointSelection.size === 0 && activeContentId == null;
   let active = null;
   vlist.querySelectorAll('.node[data-id]').forEach(el => {
-    const sel = selectedIds.has(el.dataset.id);
+    const sel = pointSelection.has(el.dataset.id);
     el.classList.toggle('node-selected', sel);
     el.setAttribute('aria-selected', sel ? 'true' : 'false'); // treeitem state (UXP-19)
-    const cur = showCursor && el.dataset.id === selFocusId;
+    const cur = showCursor && el.dataset.id === pointSelection.cursor;
     el.classList.toggle('node-cursor', cur);
     if (cur) active = el.id;
   });
@@ -666,15 +666,15 @@ function updateSelVisuals() {
 let _nsbSaid = 0;   // #1465: last announced selection size, so re-renders do not re-announce
 function updateNodeSelBar() {
   const bar = document.getElementById('node-sel-bar');
-  if (selectedIds.size === 0) { bar.classList.remove('on'); _nsbSaid = 0; return; }
+  if (pointSelection.size === 0) { bar.classList.remove('on'); _nsbSaid = 0; return; }
   const wasOff = !bar.classList.contains('on');
   bar.classList.add('on');
-  document.getElementById('nsb-count').textContent = `${selectedIds.size} selected`;
+  document.getElementById('nsb-count').textContent = `${pointSelection.size} selected`;
   // #1465: say the selection out loud, or a screen-reader user gets a toolbar and no word it exists.
   // Announce the count, and only when it CHANGES: updateNodeSelBar also runs on plain re-renders.
-  if (selectedIds.size !== _nsbSaid) {
-    _nsbSaid = selectedIds.size;
-    announce(`${selectedIds.size} points selected`);
+  if (pointSelection.size !== _nsbSaid) {
+    _nsbSaid = pointSelection.size;
+    announce(`${pointSelection.size} points selected`);
   }
   // #1465: the bar's keyboard door. Tab cannot be it -- Tab is depth in this
   // app's grammar ("plain = text, Tab = depth"), and it correctly indents the selection instead. The
@@ -712,7 +712,7 @@ document.getElementById('node-sel-bar').addEventListener('keydown', e => {
 // Cmd/Ctrl-click: add or remove ONE point, the file-manager toggle.
 function toggleSelect(id) {
   pointSelection.toggle(id);
-  if (selectedIds.size === 0) { clearSelection(); return; }
+  if (pointSelection.size === 0) { clearSelection(); return; }
   updateSelVisuals();
   updateNodeSelBar();
 }
@@ -748,11 +748,11 @@ function flatRowStep(id, dir, rows, idx) {
 
 function getTopLevelSelected() {
   return flatRows
-    .filter(r => selectedIds.has(r.node.id))
+    .filter(r => pointSelection.has(r.node.id))
     .filter(r => {
       let p = parentOf(r.node.id);
       while (p && p !== root) {
-        if (selectedIds.has(p.id)) return false;
+        if (pointSelection.has(p.id)) return false;
         p = parentOf(p.id);
       }
       return true;
@@ -897,7 +897,7 @@ function takesTypedText(el) {
 }
 
 function copySelection() {
-  if (selectedIds.size === 0) return;
+  if (pointSelection.size === 0) return;
   const tops = getTopLevelSelected();
   if (!tops.length) return;
   const text = serializeNodesToText(tops);
@@ -914,7 +914,7 @@ function copySelection() {
 // points can never be lost to a refused write: they are held for an in-app paste BEFORE anything is
 // removed, the removal is one undo step, and a refused write says both of those out loud.
 function cutSelection() {
-  if (selectedIds.size === 0) return;
+  if (pointSelection.size === 0) return;
   const tops = getTopLevelSelected();
   if (!tops.length) return;
   const text = serializeNodesToText(tops);
@@ -928,7 +928,7 @@ function cutSelection() {
 // Export the selected points (top-level only, so a selected child isn't duplicated under
 // its selected parent) to a .md file. Same freeze-pills snapshot as the full-document export.
 function exportSelectionToMarkdown() {
-  if (selectedIds.size === 0) return;
+  if (pointSelection.size === 0) return;
   const tops = getTopLevelSelected();
   if (!tops.length) return;
   exportNodesToMarkdown(tops);
@@ -936,10 +936,10 @@ function exportSelectionToMarkdown() {
 }
 
 function deleteSelected(verb = 'Deleted') {  // verb: 'Cut' on the Ctrl+X path (UXP-12)
-  if (selectedIds.size === 0) return;
+  if (pointSelection.size === 0) return;
   pushUndo();
   const toDelete = [...flatRows]
-    .filter(r => selectedIds.has(r.node.id))
+    .filter(r => pointSelection.has(r.node.id))
     .map(r => r.node.id)
     .reverse();
   let removed = 0;
@@ -959,9 +959,9 @@ function deleteSelected(verb = 'Deleted') {  // verb: 'Cut' on the Ctrl+X path (
 }
 
 function indentSelected() {
-  if (selectedIds.size === 0) return;
+  if (pointSelection.size === 0) return;
   pushUndo();
-  const toIndent = flatRows.filter(r => selectedIds.has(r.node.id)).map(r => r.node.id);
+  const toIndent = flatRows.filter(r => pointSelection.has(r.node.id)).map(r => r.node.id);
   let moved = 0;
   for (const id of toIndent) {
     const parent = parentOf(id);
@@ -969,7 +969,7 @@ function indentSelected() {
     const idx = parent.children.findIndex(c => c.id === id);
     if (idx <= 0) continue;
     const np = parent.children[idx - 1];
-    if (selectedIds.has(np.id)) continue; // prev is also being indented — skip to avoid double-move
+    if (pointSelection.has(np.id)) continue; // prev is also being indented — skip to avoid double-move
     const [node] = parent.children.splice(idx, 1);
     np.children.push(node);
     parentMap.set(node.id, np);
@@ -984,9 +984,9 @@ function indentSelected() {
 }
 
 function outdentSelected() {
-  if (selectedIds.size === 0) return;
+  if (pointSelection.size === 0) return;
   pushUndo();
-  const toOutdent = flatRows.filter(r => selectedIds.has(r.node.id)).map(r => r.node.id).reverse();
+  const toOutdent = flatRows.filter(r => pointSelection.has(r.node.id)).map(r => r.node.id).reverse();
   let moved = 0;
   for (const id of toOutdent) {
     const parent = parentOf(id);
@@ -1488,7 +1488,7 @@ updateQuickBar();
 // Every selected point is its own target (these are per-point property/state writes),
 // so use the flat selection, not just the top-level roots.
 function selectedNodes() {
-  return flatRows.filter(r => selectedIds.has(r.node.id)).map(r => r.node);
+  return flatRows.filter(r => pointSelection.has(r.node.id)).map(r => r.node);
 }
 
 // LEAN FLOOR: apply a to-do text-mutator (cycleTodoState / cycleTodoPriority) to every node in a list,
@@ -1666,8 +1666,8 @@ function hideSelTb() { endSelTbKbd(); selTb.classList.remove('on'); }
 document.addEventListener('selectionchange', updateSelToolbar);
 document.addEventListener('mousedown', e => {
   if (!e.target.closest('#sel-tb')) hideSelTb();
-  if (selectedIds.size > 0 && !e.target.closest('.sel-check') && !e.target.closest('#node-sel-bar') && !e.target.closest('#bpop') && !e.target.closest('.bullet'))
-    e.target.closest('#outline') ? dropSelection(selFocusId || selAnchorId) : clearSelection();   // in the outline, the press says where focus goes
+  if (pointSelection.size > 0 && !e.target.closest('.sel-check') && !e.target.closest('#node-sel-bar') && !e.target.closest('#bpop') && !e.target.closest('.bullet'))
+    e.target.closest('#outline') ? dropSelection(pointSelection.cursor || pointSelection.anchor) : clearSelection();   // in the outline, the press says where focus goes
 });
 // #1210: route an empty-canvas click into a point. The document area below the last point (and the
 // wide side margins of a short doc) is bare <body>; a click there focuses <body>, which holds no

@@ -88,12 +88,12 @@ function setFirstTaskChecked(node, checked) {
 // selection resolves to all-checked when you click an unchecked box (and all-unchecked when
 // you click a checked one). `clickedId` has already been toggled by the caller.
 function propagateCheckboxToSelection(clickedId) {
-  if (selectedIds.size < 2 || !selectedIds.has(clickedId)) return false;
+  if (pointSelection.size < 2 || !pointSelection.has(clickedId)) return false;
   const clicked = nodeById(clickedId);
   const target = firstTaskChecked(clicked);
   if (target == null) return false;   // clicked point isn't a task-first point
   let changed = false;
-  for (const id of selectedIds) {
+  for (const id of pointSelection.ids()) {
     if (id === clickedId) continue;
     const n = nodeById(id);
     if (n && isTaskFirst(n.text) && setFirstTaskChecked(n, target)) changed = true;
@@ -1035,7 +1035,7 @@ function attachDragHandlers(bullet, row, node) {
     bulletDragMoved = true;
     hideBpop();
     dragId = node.id;
-    dragIds = (selectedIds.has(node.id) && selectedIds.size > 1) ? new Set(selectedIds) : null;
+    dragIds = (pointSelection.has(node.id) && pointSelection.size > 1) ? new Set(pointSelection.ids()) : null;
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', node.id);
     // Custom ghost image showing node text (or count when multi-dragging)
@@ -1396,7 +1396,7 @@ let _undoPieces = null;
 function snapshot(openId = activeContentId) {
   const p = withFoldedActive(() => packTree(root, _undoPieces));
   _undoPieces = p.byId;
-  return { kind: 'snapshot', pieces: p.pieces, focusedId, at: openId ?? selFocusId ?? null, open: openId != null, size: p.size };   // `at`: the point you were on, `open` for typing or not
+  return { kind: 'snapshot', pieces: p.pieces, focusedId, at: openId ?? pointSelection.cursor ?? null, open: openId != null, size: p.size };   // `at`: the point you were on, `open` for typing or not
 }
 function trimStack(stack) {
   while (stack.length > UNDO_MAX_ENTRIES) stack.shift();
@@ -1545,7 +1545,7 @@ function applyEntry(entry, intoStack, dir) {
     }
     markDirty(); render();
     if (node) { ensureRowVisible(entry.nodeId); focusNode(entry.nodeId); }
-    if (node?.type === 'base' && flatIndex.get(node.id) != null && !selectedIds.size && !mtSel && isRowCursorHome(document.activeElement, document.body)) moveRowCursor(node.id);   // focusNode never opens a table: show its row
+    if (node?.type === 'base' && flatIndex.get(node.id) != null && !pointSelection.size && !mtSel && isRowCursorHome(document.activeElement, document.body)) moveRowCursor(node.id);   // focusNode never opens a table: show its row
   } else {
     const editing = activeContentId != null, now = snapshot();
     const here = editing ? activeContentId : document.querySelector('.node-cursor')?.dataset.id;   // a place you can see
@@ -1560,7 +1560,7 @@ function applyEntry(entry, intoStack, dir) {
     const type = editing && entry.open && to != null && to === entry.at && flatIndex.get(to) != null;
     while (to != null && flatIndex.get(to) == null) to = parentOf(to);   // folded away or hidden: the row it is under
     if (to == null) { if (focusedId) focusNode(focusedId); }
-    else if (!selectedIds.size && !mtSel && isRowCursorHome(document.activeElement, document.body)) {
+    else if (!pointSelection.size && !mtSel && isRowCursorHome(document.activeElement, document.body)) {
       if (type) { ensureRowVisible(to); focusNode(to); } else moveRowCursor(to);
     }
   }
