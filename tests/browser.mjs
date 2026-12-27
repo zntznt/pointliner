@@ -348,7 +348,7 @@ test('undoing or redoing a table cell edit shows the row of the table, and the a
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });
-// Closing the open point on the way back turned a copied {a|b} into a pill, which counted as a new edit and ended the redo branch.
+// Closing the open point on the way back turned its {a|b} into a pill, which counted as a new edit and ended the redo branch.
 test('undo all the way back and redo brings back every step, with a pill still in its braces', { skip: skip() }, async () => {
   const pg = await fresh();
   await pg.evaluate(() => { commitActiveEdit(); const n = mkNode('Say {a|b} now'); promoteInlineShorthand(n); root.children = [mkNode('One'), n, mkNode('Last')]; buildIndex(root, null); undoStack.length = redoStack.length = 0; markDirty(); render(); });
@@ -363,6 +363,13 @@ test('undo all the way back and redo brings back every step, with a pill still i
   assert.deepEqual([await pg.evaluate(() => [undoStack.length, redoStack.length]), await text()], [[0, steps], 'One[],Say <pill> now[],Last[]']);
   for (let i = 0; i < steps; i++) await pg.keyboard.press('Control+y');
   assert.deepEqual([await pg.evaluate(() => [undoStack.length, redoStack.length]), await text()], [[steps, 0], end]);
+  // Open and untouched, with braces that are not a pill yet: undoing a step made elsewhere must not close it as an edit.
+  await pg.evaluate(() => { commitActiveEdit(); document.activeElement?.blur(); root.children = [mkNode('Say {a|b} now'), mkNode('Two'), mkNode('Last')]; buildIndex(root, null); undoStack.length = redoStack.length = 0; markDirty(); render(); moveNode(root.children[2].id, -1, false); focusNodeAtOffset(root.children[0].id, 3); });
+  await settle(pg);
+  const now = () => pg.evaluate(() => [root.children.map(n => n.text).join(), undoStack.length, redoStack.length]);
+  assert.deepEqual([await now(), await pg.evaluate(() => 'editing' in document.activeElement.dataset)], [['Say {a|b} now,Last,Two', 1, 0], true], 'precondition: one step, and the point is open in its braces');
+  await pg.keyboard.press('Control+z'); await settle(pg); assert.deepEqual(await now(), ['Say {a|b} now,Two,Last', 0, 1], 'undone, and the step can be redone');
+  await pg.keyboard.press('Control+y'); await settle(pg); assert.deepEqual(await now(), ['Say {a|b} now,Last,Two', 1, 0]);
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });
