@@ -44315,7 +44315,7 @@ test('a structural key closes the open point before it takes its undo snapshot',
   const close = fnBody(_src, 'closeThenPushUndo');
   assert.ok(close.indexOf('ed.blur()') >= 0 && close.indexOf('pushUndo(ed ? id : undefined)') > close.indexOf('ed.blur()'), 'what closing writes goes under the snapshot');
   for (const fn of ['indentNode', 'outdentNode', 'moveNode', 'duplicateNode']) {
-    assert.ok(fnBody(_src, fn).includes('closeThenPushUndo(id);'), `${fn} closes the point first`);
+    assert.ok(/closeThenPushUndo\(id[,)]/.test(fnBody(_src, fn)), `${fn} closes the point first`);
     assert.doesNotMatch(fnBody(_src, fn), /\bpushUndo\(/, `${fn} takes no snapshot before that`);
   }
   assert.match(fnBody(_src, 'insertSiblingAfter'), /closeThenPushUndo\(id\);\s*parent\.children\.splice\(idx\+1, 0, nn\)/, 'and so does Enter at the end of a line');

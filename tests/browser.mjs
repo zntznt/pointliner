@@ -435,7 +435,7 @@ test('one undo takes back a move made right after typing a pill, and the pill ke
   await pg.close();
 });
 // Enter and Tab saved the typing first, so closing the point took it for a to-do that was done already and its date never moved.
-test('a repeating to-do marked done while typing rolls on whichever key leaves it', { skip: skip() }, async () => {
+test('a repeating to-do marked done while typing rolls on after Enter, Tab or a move as after a click away', { skip: skip() }, async () => {
   const pg = await fresh();
   const at = () => pg.evaluate(() => { let n; (function w(p) { for (const c of p.children) { if (/Water/.test(c.text)) n = c; w(c); } })(root); return [foldedTextForSave(n), todoDoneFromText(n.text), n.props.find(p => p.key === 'due').val]; });
   const [today, next] = await pg.evaluate(() => [0, 3].map(d => formatEpochDays(dueDateToday() + d)));
@@ -451,6 +451,13 @@ test('a repeating to-do marked done while typing rolls on whichever key leaves i
     if (key !== 'clicking away') { await pg.keyboard.press('Control+z'); await settle(pg); assert.deepEqual(await at(), ['#TODO Water plants', false, next], `${how}, then ${key}: undoing the move leaves the date`); }
     await pg.keyboard.press('Control+z'); await settle(pg);
     assert.deepEqual(await at(), ['#TODO Water plants', false, today], `${how}, then ${key}: the next undo takes back the typing and the date`);
+  }
+  // Reopened in a state of another length: the caret stays by the word it was in front of.
+  for (const key of ['Tab', 'Shift+Tab', 'Alt+ArrowUp']) {
+    await pg.evaluate(() => { commitActiveEdit(); const p = mkNode('Top'), n = mkNode('#IDEA alpha beta'), s = mkNode('{seq Flow: IDEA DRAFT | PUBLISHED}'); promoteInlineShorthand(s); n.type = 'todo'; p.children = [mkNode('one'), n]; root.children = [p, s]; buildIndex(root, null); setDateProp(n, 'due', formatEpochDays(dueDateToday())); setProp(n, 'repeat', 'every 3 days'); markDirty(); render(); focusNodeAtOffset(n.id, 99); });
+    await settle(pg); await pg.evaluate(() => { const el = document.activeElement; el.textContent = '#PUBLISHED alpha beta'; setCaretByOffset(el, 17); });
+    await pg.keyboard.press(key); await settle(pg); await pg.keyboard.type('X'); await settle(pg);
+    assert.equal(await pg.evaluate(() => document.activeElement.innerText.trim()), '#IDEA alpha Xbeta', `${key}: the caret stays by its word`);
   }
   assert.deepEqual(pageErrors, []);
   await pg.close();
