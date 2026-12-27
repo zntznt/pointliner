@@ -29,6 +29,7 @@ export function registerClickWithPointsPickedTests({ test, skip, fresh, waitFn, 
       assert.ok(at, 'precondition: the table leaves some of its point to click');
       await pg.mouse.click(at.x, at.y);
     },
+    fold: async (pg, t) => pg.locator(`#outline .node[data-id="${await pg.evaluate(t => [...nodeMap.values()].find(n => n.text === t).id, t)}"] .collapse-btn`).first().click(),
     clear: async pg => { await pg.locator('#nsb-clear').focus(); await pg.keyboard.press('Enter'); },
   };
   const texts = pg => pg.evaluate(() => { const f = n => n.children.flatMap(c => [c.text, ...(c.note ? [c.note] : []), ...f(c)]); return f(root); });
@@ -58,7 +59,7 @@ export function registerClickWithPointsPickedTests({ test, skip, fresh, waitFn, 
     said.reopened = await changed(); assert.deepEqual(await texts(pg), saved, 'the reopened document is the one saved');
     return said;
   };
-  const all = name => ({ closed: name, undone: 'nothing', redone: name, reopened: name });   // 'nothing' when the press opens nothing to type in
+  const all = name => ({ closed: name, undone: 'nothing', redone: name, reopened: name });
   const run = async (pg, cases) => {
     const bad = []; let i = 0;
     for (const [name, [steps, want]] of Object.entries(cases)) {
@@ -91,22 +92,47 @@ export function registerClickWithPointsPickedTests({ test, skip, fresh, waitFn, 
     await pg.close();
   });
 
-  // Known and separate: with points picked, these presses do not take, so the letters are lost. The exact outcome is
-  // held here so that any change shows, for better or worse; the controls say what each press does otherwise.
-  test('with points picked, a press on a cell or a note, or with another button, never writes in another point', { skip: skip() }, async () => {
+  // These presses used not to take: the hand-back redrew the rows under them, and the letters were lost.
+  test('with points picked, the first press on a cell or a note takes, and what is typed goes there alone', { skip: skip() }, async () => {
     const pg = await fresh();
     await run(pg, {
-      'a cell': [['row Two', 'Shift+ArrowDown', 'cell'], 'nothing'],
-      'a cell, after Ctrl+click': [['ctrl One', 'ctrl Three', 'cell'], 'nothing'],
+      'a cell': [['row Two', 'Shift+ArrowDown', 'cell'], 'the table'],
+      'a cell, after Ctrl+click': [['ctrl One', 'ctrl Three', 'cell'], 'the table'],
       'control, a cell with nothing picked': [['cell'], 'the table'],
-      'a note': [['row Two', 'Shift+ArrowDown', 'note'], 'nothing'],
-      'a note, after Ctrl+click': [['ctrl One', 'ctrl Three', 'note'], 'nothing'],
+      'a note': [['row Two', 'Shift+ArrowDown', 'note'], 'the note'],
+      'a note, after Ctrl+click': [['ctrl One', 'ctrl Three', 'note'], 'the note'],
       'control, a note with nothing picked': [['note'], 'the note'],
-      'the middle button': [['row Two', 'Shift+ArrowDown', 'middle Five'], 'nothing'],
+      'the middle button': [['row Two', 'Shift+ArrowDown', 'middle Five'], 'Five'],
       'control, the middle button with nothing picked': [['middle Five'], 'Five'],
-      'the right button': [['row Two', 'Shift+ArrowDown', 'right Five', 'Escape'], 'nothing'],
-      'control, the right button with nothing picked': [['right Five', 'Escape'], 'nothing'],
+      'the right button': [['row Two', 'Shift+ArrowDown', 'right Five'], 'Five'],
+      'control, the right button with nothing picked': [['right Five'], 'Five'],
     });
+    await pg.close();
+  });
+
+  test('Escape from a cell or a note does the same with points picked as without', { skip: skip() }, async () => {
+    const pg = await fresh(), seen = {};
+    for (const field of ['cell', 'note']) for (const [how, steps] of Object.entries({ plain: [], range: ['row Two', 'Shift+ArrowDown'], 'Ctrl+click': ['ctrl One', 'ctrl Three'] })) {
+      await start(pg); await frames(pg); await go(pg, [...steps, field]);
+      await pg.keyboard.type('abc'); await frames(pg);
+      assert.match(await pg.evaluate(() => document.activeElement.textContent), /abc/, `${field}, ${how}: precondition, the letters are in the field`);
+      await pg.keyboard.press('Escape'); await frames(pg);
+      seen[`${field}, ${how}`] = JSON.stringify([await texts(pg), await pg.evaluate(() => { const a = document.activeElement; return [a.className, nodeById(a.closest('[data-id]')?.dataset.id)?.text ?? null, a.dataset.r ?? null, a.dataset.c ?? null, activeContentId && nodeById(activeContentId).text]; })]);
+    }
+    for (const field of ['cell', 'note']) for (const how of ['range', 'Ctrl+click']) assert.equal(seen[`${field}, ${how}`], seen[`${field}, plain`], `${field}, ${how}`);
+    await pg.close();
+  });
+
+  test('with points picked, All commands from the toolbar still works on the row they were picked from', { skip: skip() }, async () => {
+    const pg = await fresh();
+    // The second half: a press in the outline that opens no point keeps that row too, or the insert goes to the first one.
+    for (const [between, steps, want] of [['', ['row Two', 'Shift+ArrowDown'], 'Kid'], ['a cell', ['row Two', 'Shift+ArrowDown', 'cell'], 'Kid'], ['a note', ['row Two', 'Shift+ArrowDown', 'note'], 'Kid'],
+      ['a fold arrow', ['row Three', 'Shift+ArrowDown', 'fold Two'], 'Four'], ['a fold arrow, after Ctrl+click', ['ctrl One', 'ctrl Three', 'fold Two'], 'Three']]) {
+      await start(pg); await frames(pg); await go(pg, steps);
+      await pg.locator('#btn-builder').click(); await frames(pg);
+      assert.equal(await pg.evaluate(() => nodeById(builderState?.nodeId)?.text), want, between || 'straight from the bar');
+      await pg.evaluate(() => closeIo()); await frames(pg);
+    }
     await pg.close();
   });
 

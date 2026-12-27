@@ -1339,7 +1339,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 ## multi-select
 
 - `clearSelection`
-- `dropSelection` — For a point being opened: the hand-back redraws the rows and drops it.
+- `dropSelection` — For a press in the outline: the hand-back redraws the rows and drops it.
 
 ## #1490: the row cursor, said out loud and reachable
 

@@ -23355,19 +23355,18 @@ function onKeyDown(e, id, content) {
 // ─── multi-select ─────────────────────────────────────────────────────────────
 
 function clearSelection() {
-  // #1465: if focus is inside the bar we are about to hide, hand it back to the outline. Without
-  // this, Escape out of the selection would leave focus on <body>.
+  // #1465: focus in the bar we are about to hide goes back to the outline, or Escape strands it on <body>.
   const bar = document.getElementById('node-sel-bar');
   const wasInBar = bar && bar.contains(document.activeElement);
   const back = selFocusId || selAnchorId || activeContentId;
   dropSelection();
   if (wasInBar && back && nodeById(back)) focusNode(back);
 }
-// For a point being opened: the hand-back redraws the rows and drops it.
-function dropSelection() {
+// For a press in the outline: the hand-back redraws the rows and drops it.
+function dropSelection(at = null) {   // at: the row the cursor stays on, when nothing is being opened
   selectedIds.clear();
-  selAnchorId = null;
-  selFocusId  = null;
+  selAnchorId = at;
+  selFocusId  = at;
   updateSelVisuals();
   updateNodeSelBar();
 }
@@ -24478,7 +24477,8 @@ function hideSelTb() { endSelTbKbd(); selTb.classList.remove('on'); }
 document.addEventListener('selectionchange', updateSelToolbar);
 document.addEventListener('mousedown', e => {
   if (!e.target.closest('#sel-tb')) hideSelTb();
-  if (selectedIds.size > 0 && !e.target.closest('.sel-check') && !e.target.closest('#node-sel-bar') && !e.target.closest('#bpop') && !e.target.closest('.bullet')) clearSelection();
+  if (selectedIds.size > 0 && !e.target.closest('.sel-check') && !e.target.closest('#node-sel-bar') && !e.target.closest('#bpop') && !e.target.closest('.bullet'))
+    e.target.closest('#outline') ? dropSelection(selFocusId || selAnchorId) : clearSelection();   // in the outline, the press says where focus goes
 });
 // #1210: route an empty-canvas click into a point. The document area below the last point (and the
 // wide side margins of a short doc) is bare <body>; a click there focuses <body>, which holds no
