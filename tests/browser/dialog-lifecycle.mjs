@@ -1,0 +1,131 @@
+// How every dialog on the shared card opens, leaves and hands focus back, recorded before the move to one
+// owner of that state. The cells hold what the app DOES, quirks included, so a move that changes one is
+// a bug in the move. Nothing here names the state itself: only what a person could notice.
+import assert from 'node:assert/strict';
+
+export function registerDialogLifecycleTests({ test, skip, fresh, waitFn, seedOverlays, drivers }) {
+  const answer = js => `${js}.then(v => { __life.said = String(v); })`;
+  // name: [how it opens, its close button, the label of its dismiss button]
+  const DIALOGS = {
+    'refile': [drivers.openRefileDialog, '.io-close', 'Cancel'],
+    'bulk refile': [drivers.openBulkRefileDialog, '.io-close', 'Cancel'],
+    'tags': [drivers.openTagBrowser, '.io-close', 'Close'],
+    'add an inbox': ['openCaptureDialog(); captureAddInbox()', '.io-close', 'Cancel'],
+    'calendar check': [drivers.openCalendarAuditConfirm, '.io-close', 'Cancel'],
+    'templates': [drivers.openTemplatePicker, '.io-close', 'Close'],
+    'packs': [drivers.openDataPackManager, '.io-close', 'Close'],
+    'folder documents': [drivers.openWorkspaceSwitcher, '.io-close', 'Close'],
+    'broken links': [drivers.showBrokenLinksReport, '.io-close', 'Close'],
+    'gallery': [drivers.openStarterGallery, '.io-close', 'Close'],
+    'guide': ['openGuide()', '.guide-close', null],
+    'confirm': [answer(drivers.openConfirmDialog), '.io-close', 'Cancel'],
+    'changed on disk': [answer(drivers.openReconcileDialog), '.io-close', null],
+    'shared identity': [answer(drivers.openDupDocIdDialog), '.io-close', 'Not now'],
+    'File menu': ['openFileMenu()', '#fm-close', null],
+    'All commands': ['launchBuilder()', '.guide-close', null],
+    'the shell': [drivers.openInsertDialog, '.io-close', 'Cancel'],
+  };
+  const frames = pg => pg.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => r())))));
+  // A clean document with the caret two letters into the second point ("Costs"), or at the end of the fourth.
+  const start = async (pg, row = 1, at = 2) => {
+    await pg.evaluate(() => {
+      if (!window.__life) {
+        window.__life = {};
+        const real = closeIo;
+        window.closeIo = (...a) => { __life.closes++; return real(...a); };
+      }
+      closeIo(); closeFileMenu(); closeCapture(); clearSelection(); commitActiveEdit(); document.activeElement?.blur(); chromeReturn = null;
+    });
+    await seedOverlays(pg);
+    await place(pg, row, at);
+    await pg.evaluate(() => { __life.closes = 0; __life.said = undefined; });
+  };
+  const place = async (pg, row, at) => {
+    await pg.evaluate(({ row, at }) => focusNodeAtOffset(root.children[row].id, at), { row, at });
+    await frames(pg);
+  };
+  const run = async (pg, js) => {
+    await pg.evaluate(`{ const [n, list, cited, deck, b, q] = root.children, el = document.querySelector('.node-content'); ${js}; void 0; }`);
+    await frames(pg);
+  };
+  const up = pg => waitFn(pg, () => ioBack.classList.contains('on') && (ioCard.childElementCount > 0 || fileMenu.classList.contains('on')), null, 5000);
+  // "point@5 x1 later": where focus and the caret are, how many times the card was closed, what a question answered.
+  const state = async pg => {
+    await frames(pg);
+    return pg.evaluate(() => {
+      const a = document.activeElement, id = a.dataset?.id;
+      const who = a === document.body ? 'page' : id && id === root.children[1].id ? 'point' : id && id === root.children[3].id ? 'next point'
+        : a.id || String(a.className).split(' ')[0] || a.tagName;
+      const open = [ioBack.classList.contains('on') && 'backdrop', ioCard.childElementCount && 'card', ioCard.getAttribute('aria-label') && 'name',
+        fileMenu.classList.contains('on') && 'File menu'].filter(Boolean);
+      return who + (a.dataset?.editing ? '@' + getCaretOffset(a) : '') + ' x' + __life.closes
+        + (__life.said === undefined ? '' : ' ' + __life.said) + (open.length ? ' [left: ' + open.join(', ') + ']' : '');
+    });
+  };
+  const leave = {
+    Escape: pg => pg.keyboard.press('Escape'),
+    backdrop: pg => pg.mouse.click(4, 400),
+    'the X': (pg, [, x]) => pg.locator(x.startsWith('#') ? x : '#io-card ' + x).click(),
+    button: (pg, [, , label]) => pg.locator('#io-card .io-foot button', { hasText: new RegExp('^' + label + '$') }).click(),
+  };
+  const differ = (seen, want, usual) => Object.entries(seen).flatMap(([name, row]) => Object.entries(row)
+    .filter(([how, got]) => got !== (want[name]?.[how] ?? usual)).map(([how, got]) => `${name}, ${how}: "${got}", expected "${want[name]?.[how] ?? usual}"`));
+
+  test('every way out of every dialog closes it once and puts focus back where it was', { skip: skip() }, async () => {
+    const pg = await fresh(), seen = {};
+    for (const [name, d] of Object.entries(DIALOGS)) for (const [how, go] of Object.entries(leave)) {
+      if (how === 'button' && !d[2]) continue;
+      await start(pg); await run(pg, d[0]); await up(pg);
+      await go(pg, d);
+      (seen[name] ??= {})[how] = await state(pg);
+    }
+    const bad = differ(seen, {
+      'guide': { Escape: 'point@2 x1', backdrop: 'point@2 x1', 'the X': 'point@2 x1' },
+      'All commands': { Escape: 'point@2 x1', backdrop: 'point@2 x1', 'the X': 'point@2 x1' },
+      'confirm': { Escape: 'point@5 x1 false', backdrop: 'point@5 x1 false', 'the X': 'point@5 x1 false', button: 'point@5 x1 false' },
+      'changed on disk': { Escape: 'point@5 x1 later', backdrop: 'point@5 x1 later', 'the X': 'point@5 x1 later' },
+      'shared identity': { Escape: 'point@5 x1 null', backdrop: 'point@5 x1 null', 'the X': 'point@5 x1 null', button: 'point@5 x1 null' },
+      'File menu': { Escape: 'point@2 x0', backdrop: 'logo x0', 'the X': 'logo x0' },
+    }, 'point@5 x1');
+    assert.equal(bad.length, 0, '\n' + bad.join('\n'));
+    await pg.close();
+  });
+
+  test('a dialog drawn again, or opened over another, closes once and answers the one below', { skip: skip() }, async () => {
+    const pg = await fresh(), seen = {};
+    const over = { again: null, 'under a question': drivers.openConfirmDialog, 'under a form': drivers.openInsertDialog };
+    for (const [name, d] of Object.entries(DIALOGS)) for (const [how, js] of Object.entries(over)) {
+      await start(pg); await run(pg, d[0]); await up(pg);
+      await run(pg, js || d[0]);
+      if (await pg.evaluate(() => ioBack.classList.contains('on'))) await pg.keyboard.press('Escape');
+      (seen[name] ??= {})[how] = await state(pg);
+    }
+    const bad = differ(seen, {}, 'point@5 x1');
+    assert.equal(bad.length, 0, '\n' + bad.join('\n'));
+    await pg.close();
+  });
+
+  test('a closed dialog leaves nothing behind for the next one', { skip: skip() }, async () => {
+    const pg = await fresh(), seen = {};
+    for (const [name, d] of Object.entries(DIALOGS)) {
+      await start(pg); await run(pg, d[0]); await up(pg);
+      await pg.keyboard.press('Escape'); await frames(pg);
+      await place(pg, 3, 1); await pg.evaluate(() => { __life.closes = 0; __life.said = undefined; });
+      await run(pg, drivers.openInsertDialog); await up(pg); await pg.keyboard.press('Escape');
+      seen[name] = { 'then a form': await state(pg) };
+    }
+    const bad = differ(seen, {}, 'next point@5 x1');
+    assert.equal(bad.length, 0, '\n' + bad.join('\n'));
+    await pg.close();
+  });
+
+  test('a click in an open dialog, with the File menu shut, leaves the dialog up', { skip: skip() }, async () => {
+    const pg = await fresh();
+    await start(pg); await run(pg, 'openFileMenu(); closeFileMenu()'); await run(pg, drivers.openTemplatePicker); await up(pg);
+    await pg.locator('#io-card .io-title').click(); await frames(pg);
+    assert.equal(await pg.evaluate(() => ioBack.classList.contains('on') && ioCard.childElementCount > 0), true, 'the click-away of a menu that is not open');
+    await pg.keyboard.press('Escape');
+    assert.match(await state(pg), /^\S+ x1$/);
+    await pg.close();
+  });
+}
