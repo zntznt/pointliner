@@ -3458,14 +3458,16 @@ function makeDocCache(name, compute) {
 // ─── model ───────────────────────────────────────────────────────────────────
 
 let root      = mkRoot();
-let focusedId = null;
 // The one owner of the zoom: the point the page is opened on, null at home. Not DOM focus, not the row cursor.
-// shortcut: readers still use the variable above; the owner keeps no copy of it.
-const zoomRoot = {
-  to(id) { focusedId = id; },   // as given: undo sets it before the index is rebuilt, and render() goes home if the point is gone
-  home() { focusedId = null; },
-  restore(id) { focusedId = id && nodeById(id) ? id : null; },   // a remembered place, if the point is still there
-};
+const zoomRoot = (() => {
+  let at = null;
+  return {
+    get id() { return at; },
+    to(id) { at = id; },   // as given: undo sets it before the index is rebuilt, and render() goes home if the point is gone
+    home() { at = null; },
+    restore(id) { at = id && nodeById(id) ? id : null; },   // a remembered place, if the point is still there
+  };
+})();
 let showDone  = true;   // #827 owner decision: completed points stay visible (struck through) by default; a persisted preference in the autosave payload still wins on restore
 let showNotes = true;   // global notes visibility (the header toggle); hidden notes leave a .note-ind mark
 // The verbosity dial — a 3-POSITION control (guided → standard → lean), cycled by ⌘⇧. or set
@@ -11569,16 +11571,16 @@ function clipboardFailMessage(door, n, mod) {
   return `${blocked}, so nothing was copied. Try again.`;
 }
 function zoomOut() {
-  if (!focusedId) return;
-  const path = pathTo(focusedId);
+  if (!zoomRoot.id) return;
+  const path = pathTo(zoomRoot.id);
   zoomRoot.to((!path || path.length <= 2) ? null : (path[path.length-2].id === root.id ? null : path[path.length-2].id));
   render();
 }
 
 function renderBreadcrumb() {
   const bar = document.getElementById('breadcrumb-row');
-  if (!focusedId) { bar.classList.remove('visible', 'inline'); bar.innerHTML = ''; return; }
-  const path = pathTo(focusedId) || [];
+  if (!zoomRoot.id) { bar.classList.remove('visible', 'inline'); bar.innerHTML = ''; return; }
+  const path = pathTo(zoomRoot.id) || [];
   bar.innerHTML = ''; bar.classList.add('visible');
   const step = (label, fn) => {
     const s = document.createElement('span'); s.className = 'crumb-step';
@@ -11659,9 +11661,9 @@ let _lastViewport = null;
 function render() {
   // #1573: the viewport changed since the last draw, so the point render() minted for the OLD one
   // has served its purpose. Before that view is gone is the only moment we still know which point
-  // it was. A snapshot restore (undo) re-points focusedId at a tree where that node no longer
+  // it was. A snapshot restore (undo) re-points the zoom at a tree where that node no longer
   // exists, and nodeById then returns nothing, so the guard inside handles it.
-  if (focusedId !== _lastViewport) { dropProvisionalChild(_lastViewport); _lastViewport = focusedId; }
+  if (zoomRoot.id !== _lastViewport) { dropProvisionalChild(_lastViewport); _lastViewport = zoomRoot.id; }
   // Self-protect (the single guard for the whole "navigate/restructure while
   // editing" bug class): a full render destroys the live editing element below
   // (container.innerHTML=''; a fresh vlist). Unless the trigger re-enters edit
@@ -11674,23 +11676,23 @@ function render() {
   // #488: a full render wipes #outline (below), which collapses the document height and lets the
   // browser clamp scrollY to 0 — so a collapse/expand or a whole-tree pill promotion silently
   // jumps you to the top. Capture the scroll here and restore it after the vlist is rebuilt,
-  // UNLESS this render intends to move scroll (a zoom in/out changed focusedId, or a focusNode
+  // UNLESS this render intends to move scroll (a zoom in or out, or a focusNode
   // will run below for the empty-doc case). Those legitimate moves keep their behavior.
   const _preScrollY = window.scrollY;
-  const _focusChanged = focusedId !== _lastRenderFocusedId;
+  const _focusChanged = zoomRoot.id !== _lastRenderFocusedId;
   renderBreadcrumb();
   const container = document.getElementById('outline');
   container.innerHTML = '';
-  const vp = focusedId ? nodeById(focusedId) : root;
+  const vp = zoomRoot.id ? nodeById(zoomRoot.id) : root;
   if (!vp) { zoomRoot.home(); render(); return; }
 
   // zoomed INTO a base → the base is the whole view and renders full-width (see CSS)
-  document.body.classList.toggle('base-zoom', !!(focusedId && vp.type === 'base'));
+  document.body.classList.toggle('base-zoom', !!(zoomRoot.id && vp.type === 'base'));
   // UXP-108: mark zoom mode so descendant headings step down under the .zoom-title masthead
   // (a `# child` must never out-size/out-grade the title of the page it lives on, DL §2).
-  document.body.classList.toggle('zoomed', !!focusedId);
+  document.body.classList.toggle('zoomed', !!zoomRoot.id);
 
-  if (focusedId) {
+  if (zoomRoot.id) {
     if (vp.type === 'base') {
       const wrap = document.createElement('div');
       wrap.className = 'zoom-title zoom-title-base';
@@ -11832,8 +11834,8 @@ function render() {
   //
   // A SEARCH always shows the outline: pushSearchRows ignores `collapsed` by design ("search always
   // expands"), and a filtered board is a worse answer than a filtered list.
-  const corkOn = focusedId != null && !!vp.cards && vp.type !== 'base' && !searchQuery;
-  if (focusedId != null && vp.type !== 'base' && (vp.cards || vp.children.length > 1)) container.appendChild(buildCorkToggle(vp, !!searchQuery));
+  const corkOn = zoomRoot.id != null && !!vp.cards && vp.type !== 'base' && !searchQuery;
+  if (zoomRoot.id != null && vp.type !== 'base' && (vp.cards || vp.children.length > 1)) container.appendChild(buildCorkToggle(vp, !!searchQuery));
   if (corkOn) {
     container.appendChild(buildCorkboard(vp));
     flatRows = []; flatIndex = new Map();
@@ -11842,8 +11844,8 @@ function render() {
     container.appendChild(seEl0);
     container.appendChild(buildZoomBacklinks(vp.id));
     syncBlankInvite();
-    _lastRenderFocusedId = focusedId;
-    if (_focusChanged && !focusedId) { hideBlPanel(); hideFnPanel(); }
+    _lastRenderFocusedId = zoomRoot.id;
+    if (_focusChanged && !zoomRoot.id) { hideBlPanel(); hideFnPanel(); }
     return;
   }
 
@@ -11893,7 +11895,7 @@ function render() {
   // bottom strip stays for the outline's caret case; here the answer belongs WITH the note (the
   // strip is docked to the window edge). Bases are skipped: a zoomed
   // base is a table widget, and updateBlPanel already excludes them.
-  if (focusedId != null && vp.type !== 'base') container.appendChild(buildZoomBacklinks(vp.id));
+  if (zoomRoot.id != null && vp.type !== 'base') container.appendChild(buildZoomBacklinks(vp.id));
 
   // UXP-59: empty-state banner when a search yields no matches
   const seEl = document.createElement('div');
@@ -11902,8 +11904,8 @@ function render() {
   // A zoomed empty state names the matches the zoom is hiding (#1509). Counted only when this
   // banner is actually about to show AND the view is zoomed,
   // so the walk never runs on the common path.
-  const seDoc = (seShow && focusedId != null) ? searchMatchCounts(vp).inDoc : 0;
-  seEl.textContent = searchEmptySay(searchQuery, seDoc, focusedId != null, !!workspaceDir);
+  const seDoc = (seShow && zoomRoot.id != null) ? searchMatchCounts(vp).inDoc : 0;
+  seEl.textContent = searchEmptySay(searchQuery, seDoc, zoomRoot.id != null, !!workspaceDir);
   seEl.hidden = !seShow;
   // ...and the way out. The count alone still leaves the reader to work out that zooming out is the
   // move; this is the same "here is the door" the cross-document list ships (WS-2).
@@ -11928,7 +11930,7 @@ function render() {
   renderWindow(true);
 
   // #488: put scroll back where it was. Skip when the render intends to move it — a zoom
-  // (focusedId changed) reframes to the top by design, and an empty-doc focusNode runs next.
+  // reframes to the top by design, and an empty-doc focusNode runs next.
   // Clamp to the new document height (a collapse shortens the doc, so the old offset may exceed
   // the new maximum). Restoring scrollY re-windows correctly since computeWindow reads scrollY.
   if (!_focusChanged && !firstChildId) {
@@ -11939,17 +11941,17 @@ function render() {
       renderWindow(false); // re-window for the restored offset NOW, so the correct rows are mounted (no flash)
     }
   }
-  _lastRenderFocusedId = focusedId;
+  _lastRenderFocusedId = zoomRoot.id;
 
   if (typeof syncChronicleButton === 'function') syncChronicleButton();   // #652: show the Chronicle button only when an in-world log is bound
 
   if (firstChildId) focusNode(firstChildId);
   // Zooming IN raises no strip for the zoom root: buildZoomBacklinks drew that point's refs in flow
   // above, and a docked copy would sit on top of the note (#953). Zooming OUT tears both panels down.
-  if (_focusChanged && !focusedId) { hideBlPanel(); hideFnPanel(); }
+  if (_focusChanged && !zoomRoot.id) { hideBlPanel(); hideFnPanel(); }
   syncBlankInvite();   // the blank-canvas door tracks every repaint: shows when the doc goes blank, gone the moment it isn't
 }
-let _lastRenderFocusedId = null; // #488: detect a zoom (focusedId change) to skip scroll-restore
+let _lastRenderFocusedId = null; // #488: detect a zoom to skip scroll-restore
 
 // ─── virtual list ──────────────────────────────────────────────────────────────
 
@@ -14016,7 +14018,7 @@ function mtBaseChromeHtml(node, model, readOnly) {
   // Left controls (outline view only, not when this base is the zoomed item): a collapse
   // chevron and a rows-cap control. A collapsed base renders just this strip; a capped one
   // shows the cap. Both are session/persisted view state, never touch node.text.
-  const zoomed = focusedId === node.id;
+  const zoomed = zoomRoot.id === node.id;
   let left = '';
   if (!zoomed) {
     const collapsed = !!node.collapsed;
@@ -14715,7 +14717,7 @@ function showBaseColumnsMenu(node, anchorEl) {
 // If a base is collapsed in the outline view, every view renders just the chrome + a
 // collapsed footer (no grid/lanes/cards/month). Returns the host, or null to proceed.
 function mtCollapsedHost(node, model, readOnly, className) {
-  if (focusedId === node.id || !node.collapsed) return null;
+  if (zoomRoot.id === node.id || !node.collapsed) return null;
   const total = model.rows ? (model.rows.length - 1) : 0;
   const host = document.createElement('div');
   host.className = 'md-table-host mt-collapsed-host ' + className;
@@ -15116,7 +15118,7 @@ function buildTableWidget(node, readOnly) {
   let h = mtBaseChromeHtml(node, model, readOnly);
   // Inline (outline) collapse + row cap. When this base is the zoomed item, everything
   // shows; otherwise a collapsed base renders no grid and a capped one clamps the body.
-  const _zoomed = focusedId === node.id;
+  const _zoomed = zoomRoot.id === node.id;
   const _totalData = model.rows.length - 1 - (mtHasFooter(tblfmStr) ? 1 : 0);
   const _iv = baseInlineView(node.collapsed, node.baseRows, _totalData, _zoomed);
   if (_iv.collapsed) {
@@ -23361,7 +23363,7 @@ function onKeyDown(e, id, content) {
   }
   else if (e.key==='Escape') {
     e.preventDefault();
-    if (focusedId) {
+    if (zoomRoot.id) {
       // One Esc = one rung (§3, #406): zoomOut's re-render would kill the active
       // edit too, so a single press would consume both the zoom rung AND the blur rung. Carry
       // the edit across the re-render (same offset space: the restore re-enters edit, so
@@ -23811,7 +23813,7 @@ function outdentSelected() {
   for (const id of toOutdent) {
     const parent = parentOf(id);
     if (!parent || parent === root) continue;
-    if (focusedId && parent.id === focusedId) continue;
+    if (zoomRoot.id && parent.id === zoomRoot.id) continue;
     const gp = parentOf(parent.id);
     if (!gp) continue;
     const idx = parent.children.findIndex(c => c.id === id);
@@ -23979,7 +23981,7 @@ function updateEditBar() {
   // Disable dead-end directions (P4: a control that would do nothing is disabled, not silently inert).
   const parent = parentOf(id), idx = parent ? parent.children.findIndex(c => c.id === id) : -1;
   const canIndent  = !!parent && idx > 0;
-  const canOutdent = !!parent && parent !== root && !(focusedId && parent.id === focusedId) && !!parentOf(parent.id);
+  const canOutdent = !!parent && parent !== root && !(zoomRoot.id && parent.id === zoomRoot.id) && !!parentOf(parent.id);
   const canUp   = !!parent && idx > 0;
   const canDown = !!parent && idx >= 0 && idx < parent.children.length - 1;
   document.getElementById('eb-indent').disabled  = !canIndent;
@@ -24138,7 +24140,7 @@ function updateQuickBar() {
 // the insert menu (#566), a '{…}' template comes from the roll menu (#520). Both ride the same
 // execCommand path so the text is a normal edit (undoable, promotes on exit like hand-typed).
 function quickNewPoint(insertText) {
-  let container = (focusedId && nodeById(focusedId)) || root;
+  let container = (zoomRoot.id && nodeById(zoomRoot.id)) || root;
   if (container.type === 'base') container = root;   // a base's children are its rows, never a free point
   const kids = container.children;
   if (kids.length) insertSiblingAfter(kids[kids.length - 1].id);
@@ -24239,7 +24241,7 @@ function recipeSelRange(text, sel) {
 // point is judged or written, means the commit sees only what the reader typed.
 function insertRecipe(recipe, curId) {
   commitActiveEdit();
-  const cur = (curId && nodeById(curId)) || (focusedId && nodeById(focusedId)) || null;
+  const cur = (curId && nodeById(curId)) || (zoomRoot.id && nodeById(zoomRoot.id)) || null;
   const nodes = recipeToNodes(recipe);
   pushUndo();
   let focusId;
@@ -25145,7 +25147,7 @@ function showBulletPopup(nodeId, bulletEl, opts = {}) {
       // action is "put me on that board", not "set a flag I cannot see the effect of".
       fn: () => { hideBpop(); const n = nodeById(nodeId); if (!n) return;
                   pushUndo(); n.cards = !n.cards || undefined; markDirty();
-                  if (focusedId !== nodeId) zoomInto(nodeId); else render(); } },
+                  if (zoomRoot.id !== nodeId) zoomInto(nodeId); else render(); } },
     { sec:'Annotate', prim:true, lean:true, icon:{ fa:'fa-solid fa-pen', fb:'≡' }, label: node.note ? 'Edit note' : 'Add note',
       fn: () => { hideBpop(); openNoteEditor(nodeId); } },
     { sec:'Annotate', prim:true, lean:true, icon: DUE_ICON, label: (node.props || []).some(p => { const k = p.key.toLowerCase(); return k === 'due' || k === 'start'; }) ? 'Edit dates' : 'Set dates',
@@ -33578,8 +33580,8 @@ function totalBesideTip(expr, node, key, parent) {
   const name = stripInlineMd(bare).replace(/\s+/g, ' ').replace(/[\s:.,]+$/, '').trim();
   const on = name && name.length <= 32 ? name : 'the point above them';
   // Rows show their buttons in an outline: not in a search, on a corkboard, or above the open point.
-  const doors = isGuided() && !searchQuery && !(parent.cards && parent.id === focusedId)
-    && (focusedId == null || [parent, ...ancestorsOf(parent)].some(a => a.id === focusedId));
+  const doors = isGuided() && !searchQuery && !(parent.cards && parent.id === zoomRoot.id)
+    && (zoomRoot.id == null || [parent, ...ancestorsOf(parent)].some(a => a.id === zoomRoot.id));
   if (odd || (typed && !doors)) steps.push(`make each one a property, like {prop ${key}: 80}`);
   else if (typed) steps.push('click each + property');
   const sums = e => plainRollup(foldAggCase(e))?.key.toLowerCase() === k;
@@ -36702,7 +36704,7 @@ function mergeUpInto(id) {
   const idx = parent.children.findIndex(c => c.id === id);
   let target = null;                              // the previous visible point
   if (idx > 0) target = lastVis(parent.children[idx - 1]);
-  else if (parent.id !== root.id && parent.id !== focusedId) target = parent;
+  else if (parent.id !== root.id && parent.id !== zoomRoot.id) target = parent;
   if (!target || target.type === 'base' || target.type === 'code') return false;
 
   const ed = document.querySelector(`.node-content[data-id="${id}"][data-editing]`);
@@ -36747,7 +36749,7 @@ function caretOffsetIfEditing(id) {
 // (needs a parent that is neither the root, the zoom root nor detached). The ONE answer the swipe
 // cue and indentNode/outdentNode share, so the chip never offers a move the action would refuse.
 // Pure: tests pass pOf/rootNode/focusId; live callers take the defaults.
-function canShiftPoint(id, right, pOf = parentOf, rootNode = root, focusId = focusedId) {
+function canShiftPoint(id, right, pOf = parentOf, rootNode = root, focusId = zoomRoot.id) {
   const p = pOf(id);
   if (!p) return false;
   if (right) return p.children.findIndex(c => c.id === id) > 0;
@@ -36814,7 +36816,7 @@ function deleteNode(id, refocus = true) {   // refocus as moveNode: a list table
   }
   let ft = null;
   if (idx > 0) ft = lastVis(parent.children[idx-1]).id;
-  else if (parent.id !== root.id && parent.id !== focusedId) ft = parent.id;
+  else if (parent.id !== root.id && parent.id !== zoomRoot.id) ft = parent.id;
   render();
   if (ft && refocus) focusNode(ft);
 }
@@ -36900,7 +36902,7 @@ function toggleFold(id) { const n = nodeById(id); if (n && n.type === 'para') se
 // depth d is collapsed once d >= n-1, so its children at depth n and deeper hide;
 // shallower nodes are expanded. n=1 → only top level; n=2 → two levels; etc.
 function collapseToLevel(n) {
-  const vp = focusedId ? nodeById(focusedId) : root;
+  const vp = zoomRoot.id ? nodeById(zoomRoot.id) : root;
   if (!vp) return;
   (function walk(node, depth) {
     if (node.children.length) node.collapsed = depth >= (n - 1);
@@ -36911,7 +36913,7 @@ function collapseToLevel(n) {
 }
 // Expand every node in the current viewport (show all levels).
 function expandAll() {
-  const vp = focusedId ? nodeById(focusedId) : root;
+  const vp = zoomRoot.id ? nodeById(zoomRoot.id) : root;
   if (!vp) return;
   (function walk(node) { if (node.children.length) node.collapsed = false; node.children.forEach(walk); })(vp);
   markDirty();
@@ -37584,7 +37586,7 @@ let _undoPieces = null;
 function snapshot(openId = activeContentId) {
   const p = withFoldedActive(() => packTree(root, _undoPieces));
   _undoPieces = p.byId;
-  return { kind: 'snapshot', pieces: p.pieces, focusedId, at: openId ?? pointSelection.cursor ?? null, open: openId != null, size: p.size };   // `at`: the point you were on, `open` for typing or not
+  return { kind: 'snapshot', pieces: p.pieces, focusedId: zoomRoot.id, at: openId ?? pointSelection.cursor ?? null, open: openId != null, size: p.size };   // `at`: the point you were on, `open` for typing or not
 }
 function trimStack(stack) {
   while (stack.length > UNDO_MAX_ENTRIES) stack.shift();
@@ -37634,7 +37636,7 @@ function restoreSnapshot(snap) {
 function recordTextEdit(nodeId, prev, next, propsPrev, propsNext) {
   const propsMoved = propsPrev !== undefined && propsPrev !== propsNext;
   if (prev === next && !propsMoved) return; // no-op edit (focus + blur, or unchanged)
-  const e = { kind: 'text', nodeId, prev, next, focusedId, size: prev.length + next.length + 64 };
+  const e = { kind: 'text', nodeId, prev, next, focusedId: zoomRoot.id, size: prev.length + next.length + 64 };
   if (propsMoved) { e.props = { prev: propsPrev, next: propsNext }; e.size += propsPrev.length + propsNext.length; }
   undoStack.push(e);
   trimStack(undoStack);
@@ -37747,7 +37749,7 @@ function applyEntry(entry, intoStack, dir) {
     let to = undoLanding(now.pieces, entry.pieces, entry.at, parentOf) ?? (nodeById(here) ? here : null);
     const type = editing && entry.open && to != null && to === entry.at && flatIndex.get(to) != null;
     while (to != null && flatIndex.get(to) == null) to = parentOf(to);   // folded away or hidden: the row it is under
-    if (to == null) { if (focusedId) focusNode(focusedId); }
+    if (to == null) { if (zoomRoot.id) focusNode(zoomRoot.id); }
     else if (!pointSelection.size && !mtSel && isRowCursorHome(document.activeElement, document.body)) {
       if (type) { ensureRowVisible(to); focusNode(to); } else moveRowCursor(to);
     }
@@ -37895,7 +37897,7 @@ function pickerRefusedMessage(what, fallback) {
 // it also restores app prefs / snapshot mode and is structurally different.)
 //
 // Per-document state RESET here (the switcher will later make exactly these
-// per-doc): root · fileHandle · fileName · workspaceFile · dirty · focusedId ·
+// per-doc): root · fileHandle · fileName · workspaceFile · dirty · the zoom ·
 // searchQuery/searchQueryLC/searchTerms · undoStack/redoStack ·
 // autosaveDisabled · storageWarnState · _checkVerdicts.
 // App-wide prefs NOT touched (they survive a swap): showDone · showNotes ·
@@ -38224,7 +38226,7 @@ let pendingDir = null;     // a rehydrated stored handle awaiting a re-permissio
 const docViewState = new Map();   // fileName → { focusedId, scrollY }
 function captureDocView(name) {
   if (!name) return;
-  docViewState.set(name, { focusedId, scrollY: window.scrollY || 0 });   // the outline scrolls the window (cf. ensureRowVisible)
+  docViewState.set(name, { focusedId: zoomRoot.id, scrollY: window.scrollY || 0 });   // the outline scrolls the window (cf. ensureRowVisible)
 }
 let workspaceFile = null;  // the current doc's FileSystemFileHandle within the folder, or null. Folder-backed ⇔ non-null (brief #4: continuous auto-write)
 let workspaceIndex = null; // CF-1: the in-memory cross-doc link/backlink index (buildWorkspaceIndex), or null when no workspace. NOT a _varsVer doc-cache — rebuilt on workspace/FS events, not per-edit.
@@ -38921,7 +38923,7 @@ async function reopenWorkspaceDoc(dir, name) {
   if (localPayload) {
     try {
       const lp = JSON.parse(localPayload);
-      // Only restore zoom when the autosave is for THIS document — a different doc's focusedId
+      // Only restore zoom when the autosave is for THIS document — a different doc's zoom
       // would inject into the wrong tree. The docId check happens below, once we have the file's
       // docId, so stash both and gate at the adoptDoc call sites.
       restoreFocusId = { focusedId: lp.focusedId ?? null, docId: lp.root?.docId ?? null };
@@ -41107,12 +41109,12 @@ function applySearch(q) {
   renderWorkspaceSearchResults(searchQuery);   // WS-2: refresh cross-doc results (covers typing, clear, programmatic)
   const problems = renderSearchProblems(searchTerms);
   if (searchQueryLC && searchTerms.length) {       // P3: a filter that repaints without moving focus announces (UXP-88)
-    const vp = focusedId ? nodeById(focusedId) : root;
+    const vp = zoomRoot.id ? nodeById(zoomRoot.id) : root;
     // The walk threads ancestor tag text so no node re-walks its own chain; it lives in
     // searchMatchCounts (#1443). One walk from ROOT, both totals, so the announcement can say what
     // the zoom is hiding (#1509).
     const { inScope: n, inDoc: docN } = searchMatchCounts(vp);
-    const count = searchScopeSay(n, docN, focusedId != null);
+    const count = searchScopeSay(n, docN, zoomRoot.id != null);
     // ONE live-region write, not two: each clears the region then rAF-sets it, so a second write
     // swallows the first. The reason leads — "0 matching points" is the misleading half.
     announce(problems.length ? problems[0].message + ' ' + count : count);
@@ -41805,7 +41807,7 @@ function openPropChip(chip) {
 }
 
 // #1195: reveal the points a failing check flags. For a subtree-scoped check, zoom to the check's own
-// point first so the search (which scopes its filter/count to focusedId) matches the check's own domain;
+// point first so the search (which scopes its filter/count to the zoom) matches the check's own domain;
 // a `, document` widener reveals doc-wide; `, folder` reveals this document's matches only (v1 limit).
 // Runs the embedded query in the search box, mirroring the tag browser's onPick reveal.
 function revealCheckOffenders(revEl) {
@@ -42234,7 +42236,7 @@ document.addEventListener('keydown', e => {
 function panelSubjectId(id) {
   return id === 'bl-panel' ? blNodeId
        : id === 'fn-panel' ? fnNodeId
-       : id === 'zoom-bl'  ? focusedId
+       : id === 'zoom-bl'  ? zoomRoot.id
        : null;
 }
 // The strips slide in with `.on`; the in-flow section is simply present or absent.
@@ -42276,7 +42278,7 @@ function leaveDockedPanel(fromId) {
   const el = document.querySelector(`.node-content[data-id="${CSS.escape(String(sid))}"]`);
   if (el) { ensureRowVisible(sid); el.focus(); return true; }
   // Zoomed, the subject of the in-flow section is the note itself, whose editor is the title.
-  const title = sid === focusedId ? document.querySelector('.zoom-title') : null;
+  const title = sid === zoomRoot.id ? document.querySelector('.zoom-title') : null;
   if (!title) return false;
   title.focus();
   return true;
@@ -42361,7 +42363,7 @@ function scheduleBlHide() {
     // The title's refs live in flow under the note, so focus leaving a child has nothing to revert
     // to: the strip's only job under a zoom is a child's own refs, and losing focus ends that. Routed
     // through updateBlPanel so the one visibility decision stays in one place (#953).
-    if (focusedId != null) { updateBlPanel(focusedId); return; }
+    if (zoomRoot.id != null) { updateBlPanel(zoomRoot.id); return; }
     hideBlPanel();
   }, 150);
 }
@@ -42465,7 +42467,7 @@ function blSectionModel(d, opts) {
 // go through makeDocCache, which keys on _varsVer only.
 let _zblVer = -1, _zblGen = -1, _zblId = null, _zblData = null;   // doc-cache: zoomBacklinks (see DOC_CACHES)
 regDocCache('zoomBacklinks', {
-  read: () => blGatherCached(focusedId),
+  read: () => blGatherCached(zoomRoot.id),
   reset: () => { _zblVer = -1; _zblGen = -1; _zblId = null; _zblData = null; },
 });
 // A memo READ that never computes: the in-flow section uses it to decide whether the full gather
@@ -42746,7 +42748,7 @@ function scheduleZoomBlFill(nodeId, sec, inner, hd) {
   if (_zblFill) (window.cancelIdleCallback || clearTimeout)(_zblFill);
   const run = () => {
     _zblFill = null;
-    if (focusedId !== nodeId || !sec.isConnected) return;   // superseded: zoomed away, or re-rendered
+    if (zoomRoot.id !== nodeId || !sec.isConnected) return;   // superseded: zoomed away, or re-rendered
     renderBlRows(inner, hd, nodeId, blGatherCached(nodeId), { inflow: true });
   };
   _zblFill = window.requestIdleCallback ? requestIdleCallback(run, { timeout: 400 }) : setTimeout(run, 0);
@@ -42999,8 +43001,8 @@ function updateBlPanel(nodeId) {
   // children, so the strip must NOT also answer for it: two copies of the same list, one of them
   // docked over the content, is worse than either alone. The strip's remaining job under a zoom is
   // the one thing the in-flow section cannot cover: a CHILD row that has inbound refs of its own (#953).
-  const zoomed = focusedId != null;
-  if (zoomed && nodeId === focusedId) { hideBlPanel(); return; }         // the note's own refs are in flow
+  const zoomed = zoomRoot.id != null;
+  if (zoomed && nodeId === zoomRoot.id) { hideBlPanel(); return; }         // the note's own refs are in flow
   const d = blGather(nodeId);
   if (d.has) { blShowWith(nodeId, d); return; }                          // this point has inbound refs → show them
   hideBlPanel();                                                         // nothing inbound → hide (no empty footer)
@@ -44401,10 +44403,10 @@ let _graphUnlinkedCache = null;
 let graphAnchorId = null;
 let _graphNearbyAdj = null;
 // Resolve the point a Nearby graph should centre on. captureCurrentPointId is the established
-// precedence (live edit → keyboard cursor → selection anchor); focusedId is the sensible last
+// precedence (live edit → keyboard cursor → selection anchor); the zoom is the sensible last
 // resort, since being zoomed into a point is also "where you are".
 function graphAnchorNow() {
-  const id = captureCurrentPointId() || focusedId || null;
+  const id = captureCurrentPointId() || zoomRoot.id || null;
   return id && nodeById(id) ? id : null;
 }
 let panelReturnCaret = null;   // where the caret stood in the point the graph or the timeline was opened from
@@ -48299,9 +48301,9 @@ function refreshViewDoors() {
   const container = document.getElementById('outline');
   if (!container) return;
   for (const el of container.querySelectorAll(':scope > .view-doors')) el.remove();
-  const vp = focusedId ? nodeById(focusedId) : root;
+  const vp = zoomRoot.id ? nodeById(zoomRoot.id) : root;
   if (!vp) return;
-  const bar = renderViewDoors(vp, container, { corkOn: !!(focusedId != null && vp.cards && !searchQuery), searchQuery });
+  const bar = renderViewDoors(vp, container, { corkOn: !!(zoomRoot.id != null && vp.cards && !searchQuery), searchQuery });
   // The bar belongs at the end of the list, not after the backlinks/empty-state that follow it.
   const anchor = container.querySelector(':scope > #search-empty');
   if (bar && anchor) container.insertBefore(bar, anchor);
@@ -49365,7 +49367,7 @@ document.addEventListener('keydown', e => {
   // Zoomed with focus stranded on <body> (#816) (a dialog close, a stray blur), the
   // advertised Esc = zoom out must still fire even though the title/content handlers
   // can't see the key. Runs after the selection-clear above (back-out order, P1-3).
-  else if (e.key==='Escape' && focusedId && activeContentId == null && isRowCursorHome(document.activeElement, document.body)) { e.preventDefault(); zoomOut(); }
+  else if (e.key==='Escape' && zoomRoot.id && activeContentId == null && isRowCursorHome(document.activeElement, document.body)) { e.preventDefault(); zoomOut(); }
   if (e.key==='Tab' && pointSelection.size > 0 && activeContentId == null) {
     e.preventDefault();
     if (e.shiftKey) outdentSelected(); else indentSelected();
@@ -49582,7 +49584,7 @@ function withPrevStoreLock(fn) {
 // enough to test: given a root with a docId it returns a JSON string embedding that root.
 function capturePayloadOf(rootNode) {
   if (!rootNode || !rootNode.docId) return null;
-  try { return withFoldedActive(() => JSON.stringify({ root: rootNode, focusedId, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), fileModified: 0 })); }
+  try { return withFoldedActive(() => JSON.stringify({ root: rootNode, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), fileModified: 0 })); }
   catch (_) { return null; }
 }
 async function stashPayloadAsPrev(prev, docId) {
@@ -49937,7 +49939,7 @@ function cancelPendingAutosave() {
 // The debounce body, extracted so the pagehide flush below can run it synchronously.
 function writeAutosavePayloadNow() {
   cancelPendingAutosave();   // a flush writes now, so the queued idle-time copy must not write again
-  const payload = withFoldedActive(() => JSON.stringify({ root, focusedId, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), fileModified: (workspaceFile ? _wsKnownModified : 0) }));
+  const payload = withFoldedActive(() => JSON.stringify({ root, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), fileModified: (workspaceFile ? _wsKnownModified : 0) }));
   // A shared snapshot never writes the browser slot: the embed wins every reload, so it could never
   // read the write back, and the slot belongs to the user's OWN document on this origin.
   if (!loadedFromEmbed) {
@@ -50198,7 +50200,7 @@ function keepForeignAutosave(cur) {
 }
 
 function writeLocalAutosave(payload) {
-  if (payload == null) payload = withFoldedActive(() => JSON.stringify({ root, focusedId, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), fileModified: (workspaceFile ? _wsKnownModified : 0) }));
+  if (payload == null) payload = withFoldedActive(() => JSON.stringify({ root, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), fileModified: (workspaceFile ? _wsKnownModified : 0) }));
   try {
     // UXP-147: roll the OUTGOING value into the prev-snapshot slot before overwriting it, throttled
     // so the snapshot trails by ~SNAPSHOT_EVERY_MS. Skipped past the soft limit (two big copies would
