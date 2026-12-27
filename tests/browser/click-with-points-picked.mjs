@@ -29,7 +29,7 @@ export function registerClickWithPointsPickedTests({ test, skip, fresh, waitFn, 
       assert.ok(at, 'precondition: the table leaves some of its point to click');
       await pg.mouse.click(at.x, at.y);
     },
-    fold: async (pg, t) => pg.locator('#outline .node', { has: await row(pg, t) }).first().locator('.collapse-btn').first().click(),
+    fold: async (pg, t) => pg.locator(`#outline .node[data-id="${await pg.evaluate(t => [...nodeMap.values()].find(n => n.text === t).id, t)}"] .collapse-btn`).first().click(),
     clear: async pg => { await pg.locator('#nsb-clear').focus(); await pg.keyboard.press('Enter'); },
   };
   const texts = pg => pg.evaluate(() => { const f = n => n.children.flatMap(c => [c.text, ...(c.note ? [c.note] : []), ...f(c)]); return f(root); });
