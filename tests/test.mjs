@@ -39579,13 +39579,13 @@ test('only pointSelection writes the selection, and nothing gets at it the old w
   const old = /\b(?:selectedIds|selAnchorId|selFocusId)\b/g;   // in a page.evaluate these would quietly become new globals
   assert.deepEqual(rest.match(old) || [], [], 'the old variables are gone from the app');
   assert.deepEqual(suiteSource('browser').match(old) || [], [], 'and from the browser tests');
-  for (const f of readdirSync(new URL('../tools/', import.meta.url)).filter(f => /\.(?:mjs|py)$/.test(f)))
+  for (const f of nonEmpty(readdirSync(new URL('../tools/', import.meta.url)).filter(f => /\.(?:mjs|py)$/.test(f)), 'the tools'))
     assert.doesNotMatch(readFileSync(new URL('../tools/' + f, import.meta.url), 'utf8'), old, 'tools/' + f);
   const set = /\bpointSelection\.\w+\s*(?:[-+|&?]{0,2}=(?!=)|\+\+|--)/g;
   assert.deepEqual(rest.match(set) || [], [], 'its values are read, never assigned');
   assert.deepEqual(suiteSource('browser').match(set) || [], [], 'nor in the browser tests, where assigning does nothing and says nothing');
   assert.equal((rest.match(/\bpointSelection\.ids\(\)/g) || []).length, 3, 'only the bulk move, the bulk tick and a drag copy the ids; a drawn row asks has()');
-  // Every place that changes it: each repaints or redraws after. A new one belongs in clearSelection, dropSelection, moveRowCursor or beside them.
+  // Every place that changes it. A new one belongs in clearSelection, dropSelection, moveRowCursor or beside them, which repaint.
   const calls = {}; for (const [, op] of rest.matchAll(/\bpointSelection\.(\w+)\(/g)) calls[op] = (calls[op] || 0) + 1;
   const { has, ids, ...changes } = calls;
   assert.deepEqual(changes, { clear: 2, cursorTo: 4, toggle: 1, rangeTo: 1, extendTo: 1 });
