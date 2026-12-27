@@ -38400,8 +38400,8 @@ test('UXP-244 packFieldsFor: shows the kept draft, else the saved pack', () => {
 test('UXP-244 every pack-editor exit stashes the draft first', () => {
   // A source pin, because these are DOM handlers. Both exits must go through stashPackDraft, and
   // it must run BEFORE _packDraft is dropped: reversing the order would read a cleared pack.
-  assert.ok(/ioCancel = \(\) => \{ stashPackDraft\(\); _packEditId = null; _packDraft = null; closeIo\(\); \}/.test(_src),
-    'ioCancel (Escape/backdrop) must stash the typed draft before dropping the pack shell');
+  assert.ok(/dialogSession\.open\(\(\) => \{ stashPackDraft\(\); _packEditId = null; _packDraft = null; closeIo\(\); \}, \{ keep: true \}\);/.test(_src),
+    'the cancel (Escape/backdrop) must stash the typed draft before dropping the pack shell');
   assert.ok(/backBtn\.addEventListener\('click', \(\) => \{ stashPackDraft\(\); _packEditId = null; _packDraft = null;/.test(_src),
     'the Back button must stash the typed draft before dropping the pack shell');
   assert.ok(_src.includes('delete _packDrafts[draftKey];'), 'a successful Save must clear that pack draft');
@@ -39536,7 +39536,7 @@ test('UXP-247 ratchet: hand-rolled dialog shells may only ever decrease', () => 
   // one of these IS the session's own; the rest are the not-yet-migrated dialogs
   assert.ok(/ioCancel = cancel;/.test(_src), 'the session must be one of them');
   // The session's own, plus the dialogs not yet migrated. It was 22 before the shell and 17 before the session.
-  const MAX = 13;
+  const MAX = 8;
   assert.ok(assigns.length <= MAX,
     `a new dialog is hand-rolling its shell (${assigns.length} > ${MAX}). Use openDialogShell: ` +
     'a dialog that assigns ioCancel itself will miss every fix made at the shell, which is UXP-247.');

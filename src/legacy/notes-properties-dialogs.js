@@ -593,10 +593,8 @@ function openCalendarAuditConfirm(next, audit, onConfirm) {
   okBtn.addEventListener('click', () => { closeIo(); onConfirm(); });
   foot.append(cancelBtn, okBtn); ioCard.appendChild(foot);
 
-  ioCancel = closeIo;
-  ioReturnFocus = dialogReturnTarget();
+  dialogSession.open(closeIo);
   ioCard.setAttribute('aria-label', 'Check your dates');
-  ioBack.classList.add('on');
   requestAnimationFrame(() => cancelBtn.focus());
 }
 
@@ -1304,11 +1302,9 @@ function openTemplatePicker(nodeId) {
   const closeBtn = document.createElement('button'); closeBtn.className = 'io-btn'; closeBtn.textContent = 'Close';
   closeBtn.addEventListener('click', closeIo);
   foot.append(closeBtn); ioCard.appendChild(foot);
-  ioCancel = closeIo;
 
-  if (!ioBack.classList.contains('on')) ioReturnFocus = dialogReturnTarget(); // in-place re-render keeps the original return target (UXP-81)
+  dialogSession.open(closeIo, { keep: true });   // drawn again in place (UXP-81)
   ioCard.setAttribute('aria-label', 'Stamp a template');
-  ioBack.classList.add('on');
   requestAnimationFrame(() => { (ioCard.querySelector('.tpl-pick') || closeBtn).focus(); });
 }
 
@@ -1331,7 +1327,7 @@ let _packFocusId = null; // UX-1: the pack whose row control to re-focus after a
 // pack: root.plugins is untouched until you commit, so "New pack -> Back leaves no junk" holds.
 const _packDrafts = {};
 // Set by buildPackEditView to read its live fields; null while the list view is up. Both exits
-// (the Back button and ioCancel, which Escape and the backdrop route through) stash through this,
+// (the Back button and the session's cancel, which Escape and the backdrop route through) stash through this,
 // so no dismissal path can quietly skip the draft.
 let _packReadFields = null;
 // Which slot a pack's draft lives in. A SAVED pack keys by its own id. An uncommitted new pack
@@ -1364,13 +1360,11 @@ function openDataPackManager() {
 
   if (_packEditId) buildPackEditView(); else buildPackListView();
 
-  if (!ioBack.classList.contains('on')) ioReturnFocus = dialogReturnTarget(); // in-place re-render keeps the return target (UXP-81)
   // UXP-244: stash what was typed BEFORE dropping the in-memory pack. _packDraft is the unsaved
   // pack shell (which must not be persisted — BUG-1); _packDrafts holds the typed text (which must
   // not be lost). Dropping one must not lose the other.
-  ioCancel = () => { stashPackDraft(); _packEditId = null; _packDraft = null; closeIo(); };
+  dialogSession.open(() => { stashPackDraft(); _packEditId = null; _packDraft = null; closeIo(); }, { keep: true });
   ioCard.setAttribute('aria-label', _packEditId ? 'Edit pack' : 'Reusable packs');
-  ioBack.classList.add('on');
 }
 
 function buildPackListView() {
@@ -1913,11 +1907,9 @@ async function openWorkspaceSwitcher() {
   const closeBtn = document.createElement('button'); closeBtn.className = 'io-btn'; closeBtn.textContent = 'Close';
   closeBtn.addEventListener('click', closeIo);
   foot.append(closeBtn, newBtn); ioCard.appendChild(foot);
-  ioCancel = closeIo;
 
-  if (!ioBack.classList.contains('on')) ioReturnFocus = dialogReturnTarget(); // in-place re-render keeps the original return target (UXP-81)
+  dialogSession.open(closeIo, { keep: true });   // drawn again in place (UXP-81)
   ioCard.setAttribute('aria-label', 'Folder documents');
-  ioBack.classList.add('on');
   requestAnimationFrame(() => { (ioCard.querySelector('.tpl-pick[aria-current]') || ioCard.querySelector('.tpl-pick') || newBtn).focus(); });
 }
 
@@ -2009,11 +2001,9 @@ function showBrokenLinksReport() {
   const closeBtn = document.createElement('button'); closeBtn.className = 'io-btn'; closeBtn.textContent = 'Close';
   closeBtn.addEventListener('click', closeIo);
   foot.append(closeBtn); ioCard.appendChild(foot);
-  ioCancel = closeIo;
 
-  if (!ioBack.classList.contains('on')) ioReturnFocus = dialogReturnTarget();
+  dialogSession.open(closeIo, { keep: true });
   ioCard.setAttribute('aria-label', 'Broken links report');
-  ioBack.classList.add('on');
   requestAnimationFrame(() => { (ioCard.querySelector('.tpl-pick') || closeBtn).focus(); });
 }
 
