@@ -348,7 +348,7 @@ test('undoing or redoing a table cell edit shows the row of the table, and the a
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });
-// Closing the open point on the way back turned a copied {a|b} into a pill, which counted as a new edit and ended the redo branch.
+// Closing the open point on the way back turned its {a|b} into a pill, which counted as a new edit and ended the redo branch.
 test('undo all the way back and redo brings back every step, with a pill still in its braces', { skip: skip() }, async () => {
   const pg = await fresh();
   await pg.evaluate(() => { commitActiveEdit(); const n = mkNode('Say {a|b} now'); promoteInlineShorthand(n); root.children = [mkNode('One'), n, mkNode('Last')]; buildIndex(root, null); undoStack.length = redoStack.length = 0; markDirty(); render(); });
@@ -363,6 +363,13 @@ test('undo all the way back and redo brings back every step, with a pill still i
   assert.deepEqual([await pg.evaluate(() => [undoStack.length, redoStack.length]), await text()], [[0, steps], 'One[],Say <pill> now[],Last[]']);
   for (let i = 0; i < steps; i++) await pg.keyboard.press('Control+y');
   assert.deepEqual([await pg.evaluate(() => [undoStack.length, redoStack.length]), await text()], [[steps, 0], end]);
+  // Open and untouched, with braces that are not a pill yet: undoing a step made elsewhere must not close it as an edit.
+  await pg.evaluate(() => { commitActiveEdit(); document.activeElement?.blur(); root.children = [mkNode('Say {a|b} now'), mkNode('Two'), mkNode('Last')]; buildIndex(root, null); undoStack.length = redoStack.length = 0; markDirty(); render(); moveNode(root.children[2].id, -1, false); focusNodeAtOffset(root.children[0].id, 3); });
+  await settle(pg);
+  const now = () => pg.evaluate(() => [root.children.map(n => n.text).join(), undoStack.length, redoStack.length]);
+  assert.deepEqual([await now(), await pg.evaluate(() => 'editing' in document.activeElement.dataset)], [['Say {a|b} now,Last,Two', 1, 0], true], 'precondition: one step, and the point is open in its braces');
+  await pg.keyboard.press('Control+z'); await settle(pg); assert.deepEqual(await now(), ['Say {a|b} now,Two,Last', 0, 1], 'undone, and the step can be redone');
+  await pg.keyboard.press('Control+y'); await settle(pg); assert.deepEqual(await now(), ['Say {a|b} now,Last,Two', 1, 0]);
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });
@@ -415,6 +422,52 @@ test('a split or join right after typing a pill is undone and redone whole, with
   const cut = (await rows()).slice(0, 2).map(t => t.split(' ').slice(1).join(' ')); assert.deepEqual(cut, ['alpha', 'beta'], 'cut at the caret');
   await keys('Control+z'); assert.equal((await rows())[0].endsWith(' alpha beta'), true, 'and undone whole');
   await done();
+});
+// The move was recorded before the point closed, so the pill became a step on top of it and the first undo seemed to do nothing.
+test('one undo takes back a move made right after typing a pill, and the pill keeps its roll', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const shape = () => pg.evaluate(() => { const say = n => foldedTextForSave(n).replace(/\[\[dice:(\w+)\]\]/g, (_, k) => `<${n.dice.find(d => d.key === k)?.total ?? 'LOST'}>`).trim() + (n.children.length ? `[${n.children.map(say)}]` : ''); return root.children.map(say).join(); });
+  const press = async k => { await pg.keyboard.press(k); await settle(pg); };
+  for (const [key, moved] of [['Tab', 'Top[one[Roll #],two]'], ['Shift+Tab', 'Top[one,two],Roll #'], ['Alt+ArrowUp', 'Top[Roll #,one,two]'], ['Alt+ArrowDown', 'Top[one,two,Roll #]'], ['Enter', 'Top[one,Roll #,,two]'], ['Control+d', 'Top[one,Roll #,Roll #,two]']]) {
+    await pg.evaluate(() => { commitActiveEdit(); document.activeElement?.blur(); const p = mkNode('Top'); p.children = [mkNode('one'), mkNode('Roll'), mkNode('two')]; root.children = [p]; buildIndex(root, null); undoStack.length = redoStack.length = 0; removedPills.clear(); markDirty(); render(); focusNodeAtOffset(p.children[1].id, 99); });
+    await settle(pg); await pg.keyboard.type(' {2d6}'); await settle(pg); await press(key);
+    const roll = /<(\d+)>/.exec(await shape())?.[0], is = async (want, why) => assert.equal(await shape(), want.replaceAll('#', roll), `${key}: ${why}`);
+    assert.ok(roll, `${key}: precondition, the pill was made`); await is(moved, 'precondition, it did its work');
+    await press('Control+z'); await is('Top[one,Roll #,two]', 'one undo takes it back');
+    assert.equal(await pg.evaluate(() => root.children[0].children[1].id === document.activeElement?.dataset.id), true, `${key}: and you are typing where you were`);
+    await press('Control+y'); await is(moved, 'one redo does it again, with the same roll');
+    await press('Control+z'); await press('Control+z'); await is('Top[one,Roll,two]', 'the next undo takes back the typing');
+  }
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+// Enter and Tab saved the typing first, so closing the point took it for a to-do that was done already and its date never moved.
+test('a repeating to-do marked done while typing rolls on after Enter, Tab or a move as after a click away', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const at = () => pg.evaluate(() => { let n; (function w(p) { for (const c of p.children) { if (/Water/.test(c.text)) n = c; w(c); } })(root); return [foldedTextForSave(n), todoDoneFromText(n.text), n.props.find(p => p.key === 'due').val]; });
+  const [today, next] = await pg.evaluate(() => [0, 3].map(d => formatEpochDays(dueDateToday() + d)));
+  for (const how of ['the state key', 'typing']) for (const key of ['clicking away', 'Enter', 'Tab', 'Shift+Tab', 'Alt+ArrowUp']) {
+    await pg.evaluate(() => { commitActiveEdit(); document.activeElement?.blur(); const p = mkNode('Top'), n = mkNode('#TODO Water plants'); n.type = 'todo'; p.children = [mkNode('one'), n]; root.children = [p]; buildIndex(root, null); setDateProp(n, 'due', formatEpochDays(dueDateToday())); setProp(n, 'repeat', 'every 3 days'); undoStack.length = redoStack.length = 0; markDirty(); render(); focusNodeAtOffset(n.id, 99); });
+    await settle(pg);
+    if (how === 'typing') await pg.evaluate(() => { const el = document.activeElement; el.textContent = '#DONE Water plants'; setCaretByOffset(el, 99); });
+    else for (let i = 0; i < 8 && !await pg.evaluate(() => /^#DONE/.test(document.activeElement.innerText)); i++) await pg.keyboard.press('Control+Shift+s');
+    assert.match(await pg.evaluate(() => document.activeElement.innerText), /^#DONE Water plants/, `${how}: precondition, marked done and still open`);
+    if (key === 'clicking away') await pg.evaluate(() => document.activeElement.blur()); else await pg.keyboard.press(key);
+    await settle(pg);
+    assert.deepEqual(await at(), ['#TODO Water plants', false, next], `${how}, then ${key}: open again on its next date`);
+    if (key !== 'clicking away') { await pg.keyboard.press('Control+z'); await settle(pg); assert.deepEqual(await at(), ['#TODO Water plants', false, next], `${how}, then ${key}: undoing the move leaves the date`); }
+    await pg.keyboard.press('Control+z'); await settle(pg);
+    assert.deepEqual(await at(), ['#TODO Water plants', false, today], `${how}, then ${key}: the next undo takes back the typing and the date`);
+  }
+  // Reopened in a state of another length: the caret stays by the word it was in front of.
+  for (const [key, text, at, want] of [...['Tab', 'Shift+Tab', 'Alt+ArrowUp'].map(k => [k, '#PUBLISHED alpha beta', 17, '#IDEA alpha Xbeta']), ['Tab', '#PUBLISHED alpha {2d6} beta', 23, '#IDEA alpha {2d6} Xbeta'], ['Tab', '#PUBLISHED alpha', 2, 'X#IDEA alpha']]) {
+    await pg.evaluate(() => { commitActiveEdit(); const p = mkNode('Top'), n = mkNode('#IDEA alpha beta'), s = mkNode('{seq Flow: IDEA DRAFT | PUBLISHED}'); promoteInlineShorthand(s); n.type = 'todo'; p.children = [mkNode('one'), n]; root.children = [p, s]; buildIndex(root, null); setDateProp(n, 'due', formatEpochDays(dueDateToday())); setProp(n, 'repeat', 'every 3 days'); markDirty(); render(); focusNodeAtOffset(n.id, 99); });
+    await settle(pg); await pg.evaluate(([text, at]) => { const el = document.activeElement; el.textContent = text; setCaretByOffset(el, at); }, [text, at]);
+    await pg.keyboard.press(key); await settle(pg); await pg.keyboard.type('X'); await settle(pg);
+    assert.equal(await pg.evaluate(() => editableText(document.activeElement).trim()), want, `${key} from ${at} in ${text}: the caret stays by its word`);
+  }
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
 });
 test('a pill edited since is never put back as it was', { skip: skip() }, async () => {
   const { pg, start, keys, pills, edit, done } = await pillPage();

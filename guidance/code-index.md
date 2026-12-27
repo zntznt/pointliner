@@ -2236,6 +2236,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `flushActiveTextEdit` — Commit an in-progress text edit before a structural op snapshots the tree,
 - `_undoHeld`
 - `pushUndo` — structural ops: flush any in-progress text edit, then snapshot the whole tree
+- `closeThenPushUndo`
 - `undoLanding` — apply one history entry; `dir` is 'prev' for undo, 'next' for redo
 - `abandonActiveEdit` — Leave the open point without closing it: render() fires its blur, and exitEdit would write over what undo restores, or
 - `applyEntry`

@@ -22658,7 +22658,9 @@ function exitEdit(content, node) {
   // next render, so say so once (P4). node.type is a derived hint, so gate on todo-ness by text.
   // recurring task completed by typing #DONE / the state-cycle chord: roll forward + re-open (#462).
   // Do this BEFORE the hidden-cue (a rescheduled task isn't hidden) and re-derive checked.
-  commitTodoDone(node, wasDone, flashHint);   // #1502: one writer, shared with every non-edit door
+  const state = () => node.text.match(LEAD_WORD_RE)?.[0].length ?? 0, typed = state();
+  if (commitTodoDone(node, wasDone, flashHint))   // #1502: one writer, shared with every non-edit door
+    _typedWidths.spans = rebaseSpans(_typedWidths.spans, [{ at: 0, len: state(), width: typed }]);   // reopened in a state of another length: what follows moved
   if (node.checked) flashHiddenIfDone(node, wasDone);
   if (!_suppressPruneOnFlush) pruneArtifacts(node); // (skipped on a mid-insert flush — see _suppressPruneOnFlush)
   if (fnNodeId === node.id) updateFnPanel(node); // keep open panel in sync after a prune
@@ -31696,7 +31698,7 @@ function foldedPlace(node, offset) {
 function reopenedOffset(node, offset) {
   if (offset == null || !node || node.type === 'base') return offset;   // a base is edited as its raw text
   const { at, left } = foldedPlace(node, offset);
-  return unfoldedPrefixLen(node, node.text.slice(0, at)) - left;
+  return Math.max(0, unfoldedPrefixLen(node, node.text.slice(0, at)) - left);   // the word it stood in may be shorter now
 }
 
 // While a node is in edit mode its text transiently holds {…} grammar source in
@@ -36678,7 +36680,7 @@ function insertSiblingAfter(id) {
   const nn = cont
     ? mkNode(cont, deriveTypeFromText(cont) || 'ul')
     : mkNode('', srcNode ? inheritedType(srcNode.type) : 'ul');
-  pushUndo();
+  closeThenPushUndo(id);
   parent.children.splice(idx+1, 0, nn);
   nodeMap.set(nn.id, nn); parentMap.set(nn.id, parent);
   markDirty();
@@ -36759,7 +36761,7 @@ function indentNode(id, refocus = true) {
   const idx = parent.children.findIndex(c => c.id === id);
   const np = parent.children[idx-1];
   const off = caretOffsetIfEditing(id);   // #814
-  pushUndo();
+  closeThenPushUndo(id);
   const [node] = parent.children.splice(idx,1);
   np.children.push(node);
   parentMap.set(node.id, np);
@@ -36772,7 +36774,7 @@ function outdentNode(id, refocus = true) {
   if (!canShiftPoint(id, false)) return;
   const parent = parentOf(id), gp = parentOf(parent.id);
   const off = caretOffsetIfEditing(id);   // #814
-  pushUndo();
+  closeThenPushUndo(id);
   // An outdented point whose text is STILL the bare continuation prefix (an
   // untouched #TODO/- [ ]/>/1. scaffold, never typed into since the Enter that created it) drops
   // the marker: outdenting is a clear "this isn't the next item in that list, it's a new branch"
@@ -36836,7 +36838,7 @@ function duplicateNode(id) {
   if (!parent || !cur) return;
   const idx = parent.children.findIndex(c => c.id === id);
   if (idx === -1) return;
-  pushUndo();
+  closeThenPushUndo(id);
   const clone = deepCloneNodeNewIds(cur);
   parent.children.splice(idx + 1, 0, clone);
   buildIndex(root, null);   // re-index the cloned subtree
@@ -36863,7 +36865,7 @@ function moveNode(id, dir, refocus = true) {   // #1881: refocus as indentNode
     return;
   }
   const off = caretOffsetIfEditing(id);   // #814
-  pushUndo();
+  closeThenPushUndo(id);
   [parent.children[idx], parent.children[ni]] = [parent.children[ni], parent.children[idx]];
   markDirty();
   render();
@@ -37671,6 +37673,11 @@ function pushUndo(openId) {
   undoStack.push(snapshot(openId));   // openId: the point that was open, when the caller has just closed it
   trimStack(undoStack);
   redoStack.length = 0;
+}
+function closeThenPushUndo(id) {
+  const ed = document.querySelector(`.node-content[data-id="${id}"][data-editing]`);
+  if (ed) ed.blur();   // first: a pill it makes, or the next date of a repeat, belongs to the typing and not on top of the move
+  pushUndo(ed ? id : undefined);
 }
 
 // apply one history entry; `dir` is 'prev' for undo, 'next' for redo

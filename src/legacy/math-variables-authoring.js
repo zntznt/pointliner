@@ -510,7 +510,7 @@ function foldedPlace(node, offset) {
 function reopenedOffset(node, offset) {
   if (offset == null || !node || node.type === 'base') return offset;   // a base is edited as its raw text
   const { at, left } = foldedPlace(node, offset);
-  return unfoldedPrefixLen(node, node.text.slice(0, at)) - left;
+  return Math.max(0, unfoldedPrefixLen(node, node.text.slice(0, at)) - left);   // the word it stood in may be shorter now
 }
 
 // While a node is in edit mode its text transiently holds {…} grammar source in

@@ -3087,7 +3087,9 @@ function exitEdit(content, node) {
   // next render, so say so once (P4). node.type is a derived hint, so gate on todo-ness by text.
   // recurring task completed by typing #DONE / the state-cycle chord: roll forward + re-open (#462).
   // Do this BEFORE the hidden-cue (a rescheduled task isn't hidden) and re-derive checked.
-  commitTodoDone(node, wasDone, flashHint);   // #1502: one writer, shared with every non-edit door
+  const state = () => node.text.match(LEAD_WORD_RE)?.[0].length ?? 0, typed = state();
+  if (commitTodoDone(node, wasDone, flashHint))   // #1502: one writer, shared with every non-edit door
+    _typedWidths.spans = rebaseSpans(_typedWidths.spans, [{ at: 0, len: state(), width: typed }]);   // reopened in a state of another length: what follows moved
   if (node.checked) flashHiddenIfDone(node, wasDone);
   if (!_suppressPruneOnFlush) pruneArtifacts(node); // (skipped on a mid-insert flush — see _suppressPruneOnFlush)
   if (fnNodeId === node.id) updateFnPanel(node); // keep open panel in sync after a prune
