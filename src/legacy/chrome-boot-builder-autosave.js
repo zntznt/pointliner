@@ -4436,8 +4436,7 @@ document.addEventListener('keydown', e => {
     if (!nextId) return;
     e.preventDefault();
     if (e.shiftKey) {
-      if (!selAnchorId) selAnchorId = fromId;
-      selFocusId = nextId;
+      pointSelection.extendTo(nextId, fromId);
       rangeSelectTo(nextId);
     } else {
       moveRowCursor(nextId);   // announced (P3-5) (#1490)
@@ -5437,7 +5436,7 @@ async function restoreEarlierVersion() {
     // The restore swaps `root` as adoptDoc does, so the history and selection recorded against the
     // replaced tree go too: a stale text entry would write its old text into the restored point (#1522).
     undoStack.length = 0; redoStack.length = 0; removedPills.clear();
-    selectedIds.clear(); selAnchorId = null; selFocusId = null;
+    pointSelection.clear();
     markDirty();                 // the restored state differs from disk; let it re-autosave (and re-snapshot)
     render();
     flashHint('Restored the earlier version');
