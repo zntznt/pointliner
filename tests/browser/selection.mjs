@@ -70,6 +70,7 @@ export function registerSelectionTests({ test, skip, fresh, waitFn }) {
       'another taken out: the anchor stays': [['ctrl Four', 'ctrl One', 'ctrl Four', 'shift Three'], 'One Two Kid Cub Three | bar 5 selected | focus bar'],
       'from an open point': [['click Two', 'shift Three'], 'Two Kid Cub Three | bar 4 selected | focus bar'],
       'Shift with no anchor opens the point': [['shift Three'], '- | focus Three@0'],
+      'a plain click ends it and opens the point clicked': [['ctrl One', 'ctrl Three', 'click Four'], '- | focus Four@0'],
     });
     await pg.close();
   });
@@ -92,6 +93,7 @@ export function registerSelectionTests({ test, skip, fresh, waitFn }) {
       'and once more leaves the cursor there': [['row Two', 'Shift+ArrowDown', 'Escape', 'Escape'], '- | on Kid | focus list'],
       'nothing to go on from: down enters at the top': [['ArrowDown'], '- | on One | focus list'],
       'and up at the bottom': [['ArrowUp'], '- | on Five | focus list'],
+      'opening a point ends the range': [['row Two', 'Shift+ArrowDown', 'click Five'], '- | focus Five@0'],
       'Enter opens the cursor row at its end': [['row Three', 'Enter'], '- | on Three | focus Three@5'],
     });
     await pg.close();
@@ -143,7 +145,7 @@ export function registerSelectionTests({ test, skip, fresh, waitFn }) {
       'folded away, Delete takes nothing and lets go': [['ctrl Kid', 'ctrl Cub', 'fold Two', 'Delete'], '- | focus page', 'One,Two[Kid,Cub],Three,Four,Five'],
       'filtered': [['ctrl One', 'ctrl Three', 'search Three'], 'Three | bar 2 selected | focus bar'],
       'filter off': [['ctrl One', 'ctrl Three', 'search Three', 'search'], 'One Three | bar 2 selected | focus bar'],
-      'Escape in the search box ends both': [['ctrl One', 'find Three', 'Escape'], '- | focus search-box'],
+      'Escape in the search box ends both': [['ctrl One', 'find Three', 'Escape'], '- | focus page'],
       'a range takes only the rows shown': [['search T', 'ctrl Two', 'shift Three', 'search'], 'Two Three | bar 2 selected | focus bar'],
     });
     await pg.close();
@@ -166,7 +168,8 @@ export function registerSelectionTests({ test, skip, fresh, waitFn }) {
     assert.match(await pg.evaluate(() => nodeClipboard.text), /^\S*\s*Two\n\s+\S*\s*Kid\n\s+\S*\s*Cub\n\S*\s*Four\s*$/, 'a copy is in screen order, each point once');
     // One tick for all: the box of a picked point sets the others.
     await pg.evaluate(() => { root.children = ['a', 'b', 'c'].map(t => mkNode('- [ ] ' + t)); buildIndex(root, null); markDirty(); render(); });
-    for (const t of ['- [ ] c', '- [ ] a']) await act.ctrl(pg, t);
+    for (const t of ['c', 'a']) await pg.locator('#outline .node-content', { hasText: new RegExp('^\\s*' + t + '\\s*$') }).click({ modifiers: ['Control'], position: { x: 30, y: 8 } });   // the words, not the box
+    await frames(pg); assert.match(await look(pg), /bar 2 selected/, 'precondition: a and c picked');
     await pg.locator('#outline .md-task-check').first().click(); await frames(pg);
     assert.deepEqual(await pg.evaluate(() => root.children.map(n => n.text)), ['- [x] a', '- [ ] b', '- [x] c']);
     await pg.close();
@@ -181,16 +184,16 @@ export function registerSelectionTests({ test, skip, fresh, waitFn }) {
       'and is whole again at home': [['ctrl Kid', 'ctrl Four', 'crumb Two', 'crumb'], 'Kid Four | bar 2 selected | focus bar'],
       'one Escape from the text goes out and keeps the caret': [['open Two', 'Escape'], '- | focus Kid@3'],
       'the next leaves the cursor': [['open Two', 'Escape', 'Escape'], '- | on Kid | focus list'],
-      'with nothing open, Escape goes out one level': [['crumb Kid', 'Escape'], '- | focus page | in Two'],
-      'and then home': [['crumb Kid', 'Escape', 'Escape'], '- | focus page'],
+      'with nothing open, Escape goes out one level': [['crumb Two', 'Escape'], '- | focus page'],
+      'from a blank line made for the zoom, all the way home': [['crumb Kid', 'Escape'], '- | focus page'],
       'from the title, Escape goes all the way home': [['crumb Kid', 'title', 'Escape'], '- | focus page'],
-      'from the search box too, one level': [['crumb Kid', 'find x', 'Escape'], '- | focus search-box | in Two'],
+      'from the search box too, one level': [['crumb Kid', 'find x', 'Escape'], '- | focus page | in Two'],
       'a selection goes first': [['crumb Two', 'ctrl Cub', 'Escape'], '- | focus Cub@3 | in Two'],
       'the arrows stay inside': [['crumb Two', 'ArrowUp'], '- | on Cub | focus list | in Two'],
       'undo goes back to where the change was made': [['row Three', 'Control+d', 'crumb Two', 'Control+z'], '- | on Three | focus list'],
-      'and redo to where it was undone': [['row Three', 'Control+d', 'crumb Two', 'Control+z', 'Control+y'], '- | focus title | in Two'],
-      'a point undone away, home': [['add New', 'crumb New', 'Control+z'], '- | focus page'],
-      'and redone, inside it again': [['add New', 'crumb New', 'Control+z', 'Control+y'], '- | focus title | in New'],
+      'and redo to where it was undone': [['row Three', 'Control+d', 'crumb Two', 'Control+z', 'Control+y'], '- | focus page | in Two'],
+      'a point undone away, home': [['add New', 'crumb New', 'Control+z'], '- | on Five | focus list'],
+      'and redone, inside it again': [['add New', 'crumb New', 'Control+z', 'Control+y'], '- | on  | focus list | in New'],
       'an empty point gets a line to write on': [['open Five'], '- | focus @0 | in Five', 'One,Two[Kid,Cub],Three,Four,Five[]'],
       'which goes again if nothing was written': [['open Five', 'Escape'], '- | focus page', 'One,Two[Kid,Cub],Three,Four,Five'],
       'its point gone, home': [['crumb Kid', 'drop Kid'], '- | focus page'],
