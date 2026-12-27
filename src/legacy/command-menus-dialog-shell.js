@@ -2025,7 +2025,6 @@ function openConfirmDialog({ title = 'Are you sure?', message, confirmLabel = 'O
     }
     cancelBtn.addEventListener('click', () => finish(false));
     okBtn.addEventListener('click',     () => finish(true));
-    ioCancel = () => finish(false);
 
     // Keyboard: Escape = cancel, Enter = confirm
     function onKey(e) {
@@ -2035,9 +2034,8 @@ function openConfirmDialog({ title = 'Are you sure?', message, confirmLabel = 'O
     ioBack.addEventListener('keydown', onKey);
     registerIoPending({ owner: finish, alive: () => ioCard.contains(foot), dismiss: () => finish(false, true) });   // #844
 
-    ioReturnFocus = dialogReturnTarget();
+    dialogSession.open(() => finish(false));
     ioCard.setAttribute('aria-label', title);
-    ioBack.classList.add('on');
     cancelBtn.focus(); // focus Cancel so Enter doesn't accidentally discard
   });
 }

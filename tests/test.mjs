@@ -25499,8 +25499,8 @@ test('#844 — background dialogs defer, wedge flags are finally-cleared, promis
 
 test('#845 — dismissing the reconcile prompt defers; it never picks the destructive overwrite (src pins)', () => {
   const dlg = fnBody(_src, 'openReconcileDialog');
-  assert.ok(dlg.includes("ioCancel = () => finish('later')"), 'Escape/backdrop resolve later, not mine');
-  assert.ok(!dlg.includes("finish('mine')") || !dlg.includes("ioCancel = () => finish('mine')"),
+  assert.ok(dlg.includes("dialogSession.open(() => finish('later'));"), 'Escape/backdrop resolve later, not mine');
+  assert.ok(!dlg.includes("finish('mine')") || !dlg.includes("dialogSession.open(() => finish('mine')"),
     'the old destructive dismissal default is gone');
   assert.ok(dlg.includes("dismiss: () => finish('later', true)"), 'a superseded prompt also resolves later');
   assert.ok(dlg.includes('press Escape to decide later'), 'the dialog copy states what dismissal does (P4)');
@@ -35124,7 +35124,7 @@ test('#1705 a dialog that commits hands focus to the re-rendered twin of its ret
   assert.match(fnBody(_src, 'closeFileMenuToCaret'), /const back = chromeReturn; closeFileMenu\(\); chromeReturn = back; restoreChromeReturn\(\);/,
     'keeps the armed caret across closeFileMenu, which clears it, then restores it');
   const nf = fnBody(_src, 'newFile');
-  assert.ok(nf.indexOf('ioReturnFocus = null;') >= 0 && nf.indexOf('ioReturnFocus = null;') < nf.indexOf('await adoptDocWithRestorePoint'),
+  assert.ok(nf.indexOf('dialogSession.dropReturn();') >= 0 && nf.indexOf('dialogSession.dropReturn();') < nf.indexOf('await adoptDocWithRestorePoint'),
     'New drops the old document\'s File button as its return target');
   assert.match(nf, /await adoptDocWithRestorePoint\(mkRoot\(\), \{ fileName: fname \}\);\s*if \(!IS_TOUCH && flatRows\.length\) focusNode\(flatRows\[0\]\.node\.id\);/,
     'and starts the new document in its first point');
@@ -39533,7 +39533,7 @@ test('UXP-247 ratchet: hand-rolled dialog shells may only ever decrease', () => 
   // one of these IS the session's own; the rest are the not-yet-migrated dialogs
   assert.ok(/ioCancel = cancel;/.test(_src), 'the session must be one of them');
   // The session's own, plus the dialogs not yet migrated. It was 22 before the shell and 17 before the session.
-  const MAX = 6;
+  const MAX = 3;
   assert.ok(assigns.length <= MAX,
     `a new dialog is hand-rolling its shell (${assigns.length} > ${MAX}). Use openDialogShell: ` +
     'a dialog that assigns ioCancel itself will miss every fix made at the shell, which is UXP-247.');
