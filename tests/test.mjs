@@ -39544,6 +39544,7 @@ test('opening a point drops the selection without handing focus back, and leavin
   const open = fnBody(_src, 'enterEdit');
   assert.equal((open.match(/if \(selectedIds\.size > 0\) dropSelection\(\);/g) || []).length, 2, 'a plain point and a table alike');
   assert.doesNotMatch(open, /clearSelection\(/);
+  assert.ok(_src.includes("e.target.closest('#outline') ? dropSelection() : clearSelection();"), 'and any press in the outline; the toolbar keeps the row');
   assert.doesNotMatch(fnBody(_src, 'dropSelection'), /focusNode|\.focus\(/);
   assert.match(fnBody(_src, 'clearSelection'), /dropSelection\(\);\s*\n\s*if \(wasInBar && back && nodeById\(back\)\) focusNode\(back\);/);
 });
