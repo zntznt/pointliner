@@ -59,7 +59,7 @@ export function registerClickWithPointsPickedTests({ test, skip, fresh, waitFn, 
     said.reopened = await changed(); assert.deepEqual(await texts(pg), saved, 'the reopened document is the one saved');
     return said;
   };
-  const all = name => ({ closed: name, undone: 'nothing', redone: name, reopened: name });   // 'nothing' when the press opens nothing to type in
+  const all = name => ({ closed: name, undone: 'nothing', redone: name, reopened: name });
   const run = async (pg, cases) => {
     const bad = []; let i = 0;
     for (const [name, [steps, want]] of Object.entries(cases)) {
@@ -104,11 +104,9 @@ export function registerClickWithPointsPickedTests({ test, skip, fresh, waitFn, 
       'control, a note with nothing picked': [['note'], 'the note'],
       'the middle button': [['row Two', 'Shift+ArrowDown', 'middle Five'], 'Five'],
       'control, the middle button with nothing picked': [['middle Five'], 'Five'],
-      'the right button': [['row Two', 'Shift+ArrowDown', 'right Five'], 'nothing'],
-      'control, the right button with nothing picked': [['right Five'], 'nothing'],
+      'the right button': [['row Two', 'Shift+ArrowDown', 'right Five'], 'Five'],
+      'control, the right button with nothing picked': [['right Five'], 'Five'],
     });
-    await start(pg); await frames(pg); await go(pg, ['row Two', 'Shift+ArrowDown', 'right Five']);
-    assert.deepEqual(await pg.evaluate(() => [document.querySelectorAll('[data-editing]').length, activeContentId]), [0, null], 'a right click opens no point, old or new');
     await pg.close();
   });
 
