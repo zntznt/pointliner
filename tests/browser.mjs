@@ -314,6 +314,40 @@ test('undoing or redoing any change lands on the point that changed, in its text
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });
+// A cell edit is a text step, and focusNode never opens a table: undo changed the number and left you nowhere.
+test('undoing or redoing a table cell edit shows the row of the table, and the arrows carry on from it', { skip: skip() }, async () => {
+  const pg = await fresh();
+  // [row painted, point open, what holds focus, the number in the cell]
+  const at = () => pg.evaluate(() => { const c = document.querySelector('.node-cursor'); return [c ? nodeById(c.dataset.id).text.split(' ')[0] : null, activeContentId, document.activeElement.id, /Rope\s*\|\s*(\d+)/.exec(root.children[1].text)?.[1]]; });
+  const edit = async () => {
+    await pg.evaluate(() => { closeIo(); clearSelection(); document.activeElement?.blur(); const t = mkNode('| Item | Cost |\n| --- | --- |\n| Rope | 10 |'); t.type = 'base';
+      root.children = [mkNode('Before'), t, mkNode('After'), mkNode('Last')]; buildIndex(root, null); undoStack.length = redoStack.length = 0; markDirty(); render(); });
+    await settle(pg);
+    await pg.evaluate(() => document.querySelector('.mt-cell[data-r="1"][data-c="1"]').focus()); await settle(pg);
+    await pg.keyboard.press('Control+a'); await pg.keyboard.type('99'); await settle(pg);
+    await pg.evaluate(() => document.activeElement.blur()); await settle(pg);
+    assert.deepEqual([await pg.evaluate(() => undoStack.length), (await at())[3]], [1, '99'], 'precondition: the cell edit is one step');
+  };
+  for (const from of ['another row', 'nowhere']) {
+    await edit();
+    if (from === 'another row') { await pg.evaluate(() => { moveRowCursor(root.children[3].id); }); await settle(pg); }
+    await pg.keyboard.press('Control+z'); await settle(pg);
+    assert.deepEqual(await at(), ['|', null, 'vlist', '10'], `from ${from}: undo shows the table`);
+    await pg.keyboard.press('ArrowDown'); await settle(pg);
+    assert.equal((await at())[0], 'After', `from ${from}: the arrows carry on from the table`);
+    await pg.keyboard.press('Control+y'); await settle(pg);
+    assert.deepEqual(await at(), ['|', null, 'vlist', '99'], `from ${from}: redo shows it too`);
+  }
+  // What keeps its own place keeps it: a selection, and the field of a strip.
+  await edit(); await pg.evaluate(() => { selAnchorId = root.children[2].id; selFocusId = root.children[3].id; selectedIds.add(selAnchorId); selectedIds.add(selFocusId); updateSelVisuals(); });
+  await pg.keyboard.press('Control+z'); await settle(pg);
+  assert.deepEqual([await pg.evaluate(() => selectedIds.size), (await at())[3]], [2, '10'], 'the selection stays');
+  await edit(); await pg.evaluate(() => { openCaptureDialog(); }); await waitFn(pg, () => document.activeElement.id === 'cap-input');
+  await pg.keyboard.press('Control+z'); await settle(pg);
+  assert.deepEqual((await at()).slice(2), ['cap-input', '10'], 'the field keeps the keyboard');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
 // Closing the open point on the way back turned a copied {a|b} into a pill, which counted as a new edit and ended the redo branch.
 test('undo all the way back and redo brings back every step, with a pill still in its braces', { skip: skip() }, async () => {
   const pg = await fresh();

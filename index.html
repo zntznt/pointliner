@@ -37725,6 +37725,7 @@ function applyEntry(entry, intoStack, dir) {
     }
     markDirty(); render();
     if (node) { ensureRowVisible(entry.nodeId); focusNode(entry.nodeId); }
+    if (node?.type === 'base' && flatIndex.get(node.id) != null && !selectedIds.size && !mtSel && isRowCursorHome(document.activeElement, document.body)) moveRowCursor(node.id);   // focusNode never opens a table: show its row
   } else {
     const editing = activeContentId != null, now = snapshot();
     const here = editing ? activeContentId : document.querySelector('.node-cursor')?.dataset.id;   // a place you can see
