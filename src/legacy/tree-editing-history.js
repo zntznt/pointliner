@@ -1562,14 +1562,17 @@ function applyEntry(entry, intoStack, dir) {
   trimStack(intoStack);
 }
 
+function leaveTableCell() { const cell = document.activeElement?.closest?.('.mt-cell'); cell?.blur(); return cell; }   // records what was typed there; still focused, the redraw would make it write its old value back
 function undo() {
   flushActiveTextEdit();
-  if (!undoStack.length) { flashHint('Nothing more to undo'); return; }   // #1796: P4, never a silent no-op
+  const cell = leaveTableCell();
+  if (!undoStack.length) { flashHint('Nothing more to undo'); cell?.focus(); return; }   // #1796: P4, never a silent no-op
   applyEntry(undoStack.pop(), redoStack, 'prev');
 }
 
 function redo() {
   flushActiveTextEdit();   // #1702: record fresh typing first, which ends the redo branch
+  if (redoStack.length) leaveTableCell();   // nothing to redo: stay in the cell
   if (!redoStack.length) { flashHint('Nothing more to redo'); return; }
   applyEntry(redoStack.pop(), undoStack, 'next');
 }

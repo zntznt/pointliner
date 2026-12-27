@@ -2239,6 +2239,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `undoLanding` — apply one history entry; `dir` is 'prev' for undo, 'next' for redo
 - `abandonActiveEdit` — Leave the open point without closing it: render() fires its blur, and exitEdit would write over what undo restores, or
 - `applyEntry`
+- `leaveTableCell`
 - `undo`
 - `redo`
 - `markClean`
