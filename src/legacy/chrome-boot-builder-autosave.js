@@ -3683,11 +3683,11 @@ function showNestedDialog(cmd, pane) {
   const currentText = builderSpliceText(node);                       // #1396
   const off = builderSpliceOffset(node, st.offset);
   const trigger = { text: currentText, node, content: st.content, offset: off, queryLen: st.query.length };
+  const cancel = () => { builderRestoreTrigger(); renderBuilderPane(cmd); const searchEl = ioCard.querySelector('.builder-search'); if (searchEl && searchEl.isConnected) focusOnOpen(searchEl, ioCard); };
+  dialogSession.openForm({ pane, cmd, trigger, cancel });
   node.text = stripTriggerRun(currentText, off, st.query.length).text;
   st.content.innerHTML = editModeHTML(node);   // no caret here: setting one would take focus from the window
   markDirty();
-  const cancel = () => { builderRestoreTrigger(); renderBuilderPane(cmd); const searchEl = ioCard.querySelector('.builder-search'); if (searchEl && searchEl.isConnected) focusOnOpen(searchEl, ioCard); };
-  dialogSession.openForm({ pane, cmd, trigger, cancel });
   insertInlineArtifact(cmd.id, st.nodeId, st.content, st);
 }
 
@@ -3917,11 +3917,11 @@ function openBuilder(trigger) {
       const currentText = builderSpliceText(node);                   // #1396
       const dOff = builderSpliceOffset(node, st.offset);
       const trigger = { text: currentText, node, content: st.content, offset: dOff, queryLen: st.query.length };
+      const cancel = () => { builderRestoreTrigger(); renderBuilderPane(cmd); if (searchEl && searchEl.isConnected) focusOnOpen(searchEl, ioCard); };   // #1464: focus returns with the pane
+      dialogSession.openForm({ pane, cmd, trigger, cancel });
       node.text = stripTriggerRun(currentText, dOff, st.query.length).text;
       st.content.innerHTML = editModeHTML(node);
       markDirty();
-      const cancel = () => { builderRestoreTrigger(); renderBuilderPane(cmd); if (searchEl && searchEl.isConnected) focusOnOpen(searchEl, ioCard); };   // #1464: focus returns with the pane
-      dialogSession.openForm({ pane, cmd, trigger, cancel });
       insertInlineArtifact(cmd.id, st.nodeId, st.content, st);
       return;
     }
