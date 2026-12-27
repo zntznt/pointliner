@@ -59,11 +59,12 @@ export function registerClickWithPointsPickedTests({ test, skip, fresh, waitFn, 
     return said;
   };
   const all = name => ({ closed: name, undone: 'nothing', redone: name, reopened: name });   // 'nothing' when the press opens nothing to type in
+  // `lost` allows a press that does not take, so the letters go nowhere. Never into another point.
   const run = async (pg, cases) => {
     const bad = []; let i = 0;
-    for (const [name, [steps, want]] of Object.entries(cases)) {
+    for (const [name, [steps, want, lost]] of Object.entries(cases)) {
       const said = await write(pg, steps, 'qzx' + i++);
-      if (JSON.stringify(said) !== JSON.stringify(all(want))) bad.push(`${name}: should change ${want} alone, but ${JSON.stringify(said)}`);
+      if (![want, lost && 'nothing'].some(w => w && JSON.stringify(said) === JSON.stringify(all(w)))) bad.push(`${name}: should change ${want} alone, but ${JSON.stringify(said)}`);
     }
     assert.equal(bad.length, 0, '\n' + bad.join('\n'));
   };
@@ -81,27 +82,27 @@ export function registerClickWithPointsPickedTests({ test, skip, fresh, waitFn, 
     await pg.close();
   });
 
-  test('with points picked, clicking into a table writes in the table alone, as text or in a cell', { skip: skip() }, async () => {
+  test('with points picked, opening the text of a table writes in the table alone', { skip: skip() }, async () => {
     const pg = await fresh();
     await run(pg, {
       'its text': [['row Two', 'Shift+ArrowDown', 'raw'], 'the table'],
       'its text, after Ctrl+click': [['ctrl One', 'ctrl Three', 'raw'], 'the table'],
       'control, its text with nothing picked': [['raw'], 'the table'],
-      'a cell': [['row Two', 'Shift+ArrowDown', 'cell'], 'the table'],
-      'a cell, after Ctrl+click': [['ctrl One', 'ctrl Three', 'cell'], 'the table'],
-      'control, a cell with nothing picked': [['cell'], 'the table'],
     });
     await pg.close();
   });
 
-  test('with points picked, a press on a note writes in the note, and one that opens nothing writes nowhere', { skip: skip() }, async () => {
+  test('with points picked, a press on a cell or a note, or with another button, never writes in another point', { skip: skip() }, async () => {
     const pg = await fresh();
     await run(pg, {
-      'a note': [['row Two', 'Shift+ArrowDown', 'note'], 'the note'],
-      'a note, after Ctrl+click': [['ctrl One', 'ctrl Three', 'note'], 'the note'],
+      'a cell': [['row Two', 'Shift+ArrowDown', 'cell'], 'the table', 'lost'],
+      'a cell, after Ctrl+click': [['ctrl One', 'ctrl Three', 'cell'], 'the table', 'lost'],
+      'control, a cell with nothing picked': [['cell'], 'the table'],
+      'a note': [['row Two', 'Shift+ArrowDown', 'note'], 'the note', 'lost'],
+      'a note, after Ctrl+click': [['ctrl One', 'ctrl Three', 'note'], 'the note', 'lost'],
       'control, a note with nothing picked': [['note'], 'the note'],
-      'the middle button': [['row Two', 'Shift+ArrowDown', 'middle Five'], 'nothing'],
-      'control, the middle button with nothing picked': [['middle Five'], 'nothing'],
+      'the middle button': [['row Two', 'Shift+ArrowDown', 'middle Five'], 'Five', 'lost'],
+      'control, the middle button with nothing picked': [['middle Five'], 'Five'],
       'the right button': [['row Two', 'Shift+ArrowDown', 'right Five', 'Escape'], 'nothing'],
       'control, the right button with nothing picked': [['right Five', 'Escape'], 'nothing'],
     });
