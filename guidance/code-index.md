@@ -67,6 +67,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `selectedIds`
 - `selAnchorId`
 - `selFocusId`
+- `pointSelection` — The one owner of the picked points, their anchor and the row cursor. State only: drawing, speech and focus
 - `nodeClipboard`
 - `mkRoot`
 - `uid`
@@ -1352,7 +1353,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `updateSelVisuals`
 - `_nsbSaid`
 - `updateNodeSelBar`
-- `toggleSelect` — Cmd/Ctrl-click: add or remove ONE point, the file-manager toggle. Sets the new anchor, so a
+- `toggleSelect` — Cmd/Ctrl-click: add or remove ONE point, the file-manager toggle.
 - `rangeSelectTo`
 - `rowCursorAnchorId` — #1522: which remembered id the arrows act from, or null when neither is still on screen. A STALE
 - `rowCursorEntryIndex` — Pure: where the cursor LANDS when the arrows fire with no live cursor in this document -- the near
