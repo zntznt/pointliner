@@ -123,14 +123,13 @@ export function registerDialogLifecycleTests({ test, skip, fresh, waitFn, seedOv
 
   test('a closed dialog leaves nothing behind for the next one', { skip: skip() }, async () => {
     const pg = await fresh(), seen = {};
-    for (const [name, d] of Object.entries(DIALOGS)) {
+    for (const [name, d] of Object.entries(DIALOGS)) for (const then of ['a stray close', 'a form']) {
       await start(pg); await run(pg, d[0]); await up(pg);
       await pg.keyboard.press('Escape'); await frames(pg);
-      await place(pg, 3, 1); await pg.evaluate(() => { __life.closes = 0; __life.said = undefined; closeIo(); });
-      seen[name] = { 'then a stray close': await state(pg) };
-      await place(pg, 3, 1); await pg.evaluate(() => { __life.closes = 0; });
-      await run(pg, drivers.openInsertDialog); await up(pg); await pg.keyboard.press('Escape');
-      seen[name]['then a form'] = await state(pg);
+      await place(pg, 3, 1); await pg.evaluate(() => { __life.closes = 0; __life.said = undefined; });
+      if (then === 'a form') { await run(pg, drivers.openInsertDialog); await up(pg); await pg.keyboard.press('Escape'); }
+      else await pg.evaluate(() => closeIo());
+      (seen[name] ??= {})['then ' + then] = await state(pg);
     }
     const stray = Object.fromEntries(Object.keys(DIALOGS).map(name => [name, { 'then a stray close': 'next point@1 x1' }]));
     stray['File menu'] = { 'then a stray close': 'logo-btn x1' };   // a quirk, kept: the menu leaves its button behind
