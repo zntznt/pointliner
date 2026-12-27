@@ -41,14 +41,16 @@ function makeDocCache(name, compute) {
 // ─── model ───────────────────────────────────────────────────────────────────
 
 let root      = mkRoot();
-let focusedId = null;
 // The one owner of the zoom: the point the page is opened on, null at home. Not DOM focus, not the row cursor.
-// shortcut: readers still use the variable above; the owner keeps no copy of it.
-const zoomRoot = {
-  to(id) { focusedId = id; },   // as given: undo sets it before the index is rebuilt, and render() goes home if the point is gone
-  home() { focusedId = null; },
-  restore(id) { focusedId = id && nodeById(id) ? id : null; },   // a remembered place, if the point is still there
-};
+const zoomRoot = (() => {
+  let at = null;
+  return {
+    get id() { return at; },
+    to(id) { at = id; },   // as given: undo sets it before the index is rebuilt, and render() goes home if the point is gone
+    home() { at = null; },
+    restore(id) { at = id && nodeById(id) ? id : null; },   // a remembered place, if the point is still there
+  };
+})();
 let showDone  = true;   // #827 owner decision: completed points stay visible (struck through) by default; a persisted preference in the autosave payload still wins on restore
 let showNotes = true;   // global notes visibility (the header toggle); hidden notes leave a .note-ind mark
 // The verbosity dial — a 3-POSITION control (guided → standard → lean), cycled by ⌘⇧. or set

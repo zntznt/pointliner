@@ -541,7 +541,7 @@ function onKeyDown(e, id, content) {
   }
   else if (e.key==='Escape') {
     e.preventDefault();
-    if (focusedId) {
+    if (zoomRoot.id) {
       // One Esc = one rung (§3, #406): zoomOut's re-render would kill the active
       // edit too, so a single press would consume both the zoom rung AND the blur rung. Carry
       // the edit across the re-render (same offset space: the restore re-enters edit, so
@@ -991,7 +991,7 @@ function outdentSelected() {
   for (const id of toOutdent) {
     const parent = parentOf(id);
     if (!parent || parent === root) continue;
-    if (focusedId && parent.id === focusedId) continue;
+    if (zoomRoot.id && parent.id === zoomRoot.id) continue;
     const gp = parentOf(parent.id);
     if (!gp) continue;
     const idx = parent.children.findIndex(c => c.id === id);
@@ -1159,7 +1159,7 @@ function updateEditBar() {
   // Disable dead-end directions (P4: a control that would do nothing is disabled, not silently inert).
   const parent = parentOf(id), idx = parent ? parent.children.findIndex(c => c.id === id) : -1;
   const canIndent  = !!parent && idx > 0;
-  const canOutdent = !!parent && parent !== root && !(focusedId && parent.id === focusedId) && !!parentOf(parent.id);
+  const canOutdent = !!parent && parent !== root && !(zoomRoot.id && parent.id === zoomRoot.id) && !!parentOf(parent.id);
   const canUp   = !!parent && idx > 0;
   const canDown = !!parent && idx >= 0 && idx < parent.children.length - 1;
   document.getElementById('eb-indent').disabled  = !canIndent;
@@ -1318,7 +1318,7 @@ function updateQuickBar() {
 // the insert menu (#566), a '{…}' template comes from the roll menu (#520). Both ride the same
 // execCommand path so the text is a normal edit (undoable, promotes on exit like hand-typed).
 function quickNewPoint(insertText) {
-  let container = (focusedId && nodeById(focusedId)) || root;
+  let container = (zoomRoot.id && nodeById(zoomRoot.id)) || root;
   if (container.type === 'base') container = root;   // a base's children are its rows, never a free point
   const kids = container.children;
   if (kids.length) insertSiblingAfter(kids[kids.length - 1].id);
@@ -1419,7 +1419,7 @@ function recipeSelRange(text, sel) {
 // point is judged or written, means the commit sees only what the reader typed.
 function insertRecipe(recipe, curId) {
   commitActiveEdit();
-  const cur = (curId && nodeById(curId)) || (focusedId && nodeById(focusedId)) || null;
+  const cur = (curId && nodeById(curId)) || (zoomRoot.id && nodeById(zoomRoot.id)) || null;
   const nodes = recipeToNodes(recipe);
   pushUndo();
   let focusId;
@@ -2325,7 +2325,7 @@ function showBulletPopup(nodeId, bulletEl, opts = {}) {
       // action is "put me on that board", not "set a flag I cannot see the effect of".
       fn: () => { hideBpop(); const n = nodeById(nodeId); if (!n) return;
                   pushUndo(); n.cards = !n.cards || undefined; markDirty();
-                  if (focusedId !== nodeId) zoomInto(nodeId); else render(); } },
+                  if (zoomRoot.id !== nodeId) zoomInto(nodeId); else render(); } },
     { sec:'Annotate', prim:true, lean:true, icon:{ fa:'fa-solid fa-pen', fb:'≡' }, label: node.note ? 'Edit note' : 'Add note',
       fn: () => { hideBpop(); openNoteEditor(nodeId); } },
     { sec:'Annotate', prim:true, lean:true, icon: DUE_ICON, label: (node.props || []).some(p => { const k = p.key.toLowerCase(); return k === 'due' || k === 'start'; }) ? 'Edit dates' : 'Set dates',

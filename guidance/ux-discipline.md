@@ -61,7 +61,7 @@ A unified UX requires unified words. These terms are binding for **UI copy, the 
 | A live inline object | `artifact` / `[[type:key]]` | **pill** | widget, chip, token, badge |
 | Inserting one at the caret (`@`) | `insertInlineArtifact` | **insert** | embed, object |
 | Changing a point's block (`/`) | — | **turn into** | convert |
-| Focusing a subtree | `focusedId` | **zoom in / zoom out** | drill, hoist, focus |
+| Focusing a subtree | `zoomRoot.id` | **zoom in / zoom out** | drill, hoist, focus |
 | Hiding/showing children in place | `collapsed` | **collapse / expand** | fold, toggle |
 | Typed syntax that becomes a pill | `promoteInlineShorthand` | **shorthand** | macro, inline formula |
 | A keyboard-navigable overlay list | — | **menu** (`/`, `@`, link, state) | dropdown, popup, palette |
@@ -432,7 +432,7 @@ The naming half generalizes past this issue: **UXP-281's guard said "every dialo
 
 **A matrix row is a claim, and claims rot.** §9's Dates/agenda row asserted *"cells: `role`+`tabindex`+`aria-label` with `keydown` beside `mousedown`"* while two of that surface's buttons had no `keydown` at all. The row was aspirational and read as verified. Where a conformance claim names a mechanism, something should enumerate the sites it covers; a ratchet over the agenda's renderers now does.
 
-**A number says what it counted, or it is not an answer (#1509).** Searching while zoomed counted only inside the zoom root, by construction (`const vp = focusedId ? nodeById(focusedId) : root`), and neither the count nor the empty state said so. Measured: zoomed into Admin, "propagation" announced *"0 matching points"* and painted *"Nothing matches"* while the document held one. It is not a contrived state either, since `focusedId` rides the autosave payload, so a document left zoomed reopens zoomed.
+**A number says what it counted, or it is not an answer (#1509).** Searching while zoomed counted only inside the zoom root, by construction (`const vp = zoomRoot.id ? nodeById(zoomRoot.id) : root`), and neither the count nor the empty state said so. Measured: zoomed into Admin, "propagation" announced *"0 matching points"* and painted *"Nothing matches"* while the document held one. It is not a contrived state either, since the zoom rides the autosave payload, as `focusedId`, so a document left zoomed reopens zoomed.
 
 - **The dangerous half is the one that looks fine.** A zero at least prompts a second look; *"1 matching point"* while the document holds three is a plausible number that quietly answers a different question than the one asked. Both halves need the qualifier, and the plausible one is why.
 - **Qualify only when there is something to qualify.** Zoomed with nothing elsewhere reads exactly as it always did. A scope note on every search is noise, and noise is what trains a reader to skip the one time it matters — the same reasoning as `#1503`'s "a point with no such property is not a hole".

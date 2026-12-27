@@ -147,7 +147,7 @@ original runners still contain most tests. Keep the existing entry paths stable.
 | Boundary | First intervention | Behavior to preserve |
 |---|---|---|
 | Dialog lifecycle (done) | `dialogSession` in `command-menus-dialog-shell.js` alone holds the cancel, the focus target, the backdrop and the form inside All commands. Dialogs call it; `closeIo()` stays the way to close. A test fails on any other writer. | Cancel, nested dialogs, focus return and keyboard dismissal. |
-| Selection (under way) | `pointSelection` in `document-model.js` alone holds the picked points, their anchor and the row cursor. The zoom (`focusedId`) is next. | Range selection, zoom, undo and document replacement. |
+| Selection and zoom (done) | `pointSelection` and `zoomRoot`, two separate owners in `document-model.js`, hold the picked points with their anchor and row cursor, and the point the page is opened on. Saved work still calls the zoom `focusedId`. Tests fail on any other writer. DOM focus and the text caret are not part of either. | Range selection, zoom, undo and document replacement. |
 | File binding | Model standalone, detached and folder-backed targets explicitly. Nine distinct outside owners currently assign fileHandle. | Failure and retry, deletion, Save As, reconnect and edits during writes. |
 | Document updates | Separate markDirty's invalidation and edit generation from UI refresh and autosave scheduling. | Exactly one undo step, cache invalidation and no stale clean status. |
 

@@ -23,7 +23,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 ## model
 
 - `root`
-- `focusedId`
 - `zoomRoot` — The one owner of the zoom: the point the page is opened on, null at home. Not DOM focus, not the row cursor.
 - `showDone`
 - `showNotes`

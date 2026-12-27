@@ -514,7 +514,7 @@ function mergeUpInto(id) {
   const idx = parent.children.findIndex(c => c.id === id);
   let target = null;                              // the previous visible point
   if (idx > 0) target = lastVis(parent.children[idx - 1]);
-  else if (parent.id !== root.id && parent.id !== focusedId) target = parent;
+  else if (parent.id !== root.id && parent.id !== zoomRoot.id) target = parent;
   if (!target || target.type === 'base' || target.type === 'code') return false;
 
   const ed = document.querySelector(`.node-content[data-id="${id}"][data-editing]`);
@@ -559,7 +559,7 @@ function caretOffsetIfEditing(id) {
 // (needs a parent that is neither the root, the zoom root nor detached). The ONE answer the swipe
 // cue and indentNode/outdentNode share, so the chip never offers a move the action would refuse.
 // Pure: tests pass pOf/rootNode/focusId; live callers take the defaults.
-function canShiftPoint(id, right, pOf = parentOf, rootNode = root, focusId = focusedId) {
+function canShiftPoint(id, right, pOf = parentOf, rootNode = root, focusId = zoomRoot.id) {
   const p = pOf(id);
   if (!p) return false;
   if (right) return p.children.findIndex(c => c.id === id) > 0;
@@ -626,7 +626,7 @@ function deleteNode(id, refocus = true) {   // refocus as moveNode: a list table
   }
   let ft = null;
   if (idx > 0) ft = lastVis(parent.children[idx-1]).id;
-  else if (parent.id !== root.id && parent.id !== focusedId) ft = parent.id;
+  else if (parent.id !== root.id && parent.id !== zoomRoot.id) ft = parent.id;
   render();
   if (ft && refocus) focusNode(ft);
 }
@@ -712,7 +712,7 @@ function toggleFold(id) { const n = nodeById(id); if (n && n.type === 'para') se
 // depth d is collapsed once d >= n-1, so its children at depth n and deeper hide;
 // shallower nodes are expanded. n=1 → only top level; n=2 → two levels; etc.
 function collapseToLevel(n) {
-  const vp = focusedId ? nodeById(focusedId) : root;
+  const vp = zoomRoot.id ? nodeById(zoomRoot.id) : root;
   if (!vp) return;
   (function walk(node, depth) {
     if (node.children.length) node.collapsed = depth >= (n - 1);
@@ -723,7 +723,7 @@ function collapseToLevel(n) {
 }
 // Expand every node in the current viewport (show all levels).
 function expandAll() {
-  const vp = focusedId ? nodeById(focusedId) : root;
+  const vp = zoomRoot.id ? nodeById(zoomRoot.id) : root;
   if (!vp) return;
   (function walk(node) { if (node.children.length) node.collapsed = false; node.children.forEach(walk); })(vp);
   markDirty();
@@ -1396,7 +1396,7 @@ let _undoPieces = null;
 function snapshot(openId = activeContentId) {
   const p = withFoldedActive(() => packTree(root, _undoPieces));
   _undoPieces = p.byId;
-  return { kind: 'snapshot', pieces: p.pieces, focusedId, at: openId ?? pointSelection.cursor ?? null, open: openId != null, size: p.size };   // `at`: the point you were on, `open` for typing or not
+  return { kind: 'snapshot', pieces: p.pieces, focusedId: zoomRoot.id, at: openId ?? pointSelection.cursor ?? null, open: openId != null, size: p.size };   // `at`: the point you were on, `open` for typing or not
 }
 function trimStack(stack) {
   while (stack.length > UNDO_MAX_ENTRIES) stack.shift();
@@ -1446,7 +1446,7 @@ function restoreSnapshot(snap) {
 function recordTextEdit(nodeId, prev, next, propsPrev, propsNext) {
   const propsMoved = propsPrev !== undefined && propsPrev !== propsNext;
   if (prev === next && !propsMoved) return; // no-op edit (focus + blur, or unchanged)
-  const e = { kind: 'text', nodeId, prev, next, focusedId, size: prev.length + next.length + 64 };
+  const e = { kind: 'text', nodeId, prev, next, focusedId: zoomRoot.id, size: prev.length + next.length + 64 };
   if (propsMoved) { e.props = { prev: propsPrev, next: propsNext }; e.size += propsPrev.length + propsNext.length; }
   undoStack.push(e);
   trimStack(undoStack);
@@ -1559,7 +1559,7 @@ function applyEntry(entry, intoStack, dir) {
     let to = undoLanding(now.pieces, entry.pieces, entry.at, parentOf) ?? (nodeById(here) ? here : null);
     const type = editing && entry.open && to != null && to === entry.at && flatIndex.get(to) != null;
     while (to != null && flatIndex.get(to) == null) to = parentOf(to);   // folded away or hidden: the row it is under
-    if (to == null) { if (focusedId) focusNode(focusedId); }
+    if (to == null) { if (zoomRoot.id) focusNode(zoomRoot.id); }
     else if (!pointSelection.size && !mtSel && isRowCursorHome(document.activeElement, document.body)) {
       if (type) { ensureRowVisible(to); focusNode(to); } else moveRowCursor(to);
     }

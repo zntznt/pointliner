@@ -2371,8 +2371,8 @@ function totalBesideTip(expr, node, key, parent) {
   const name = stripInlineMd(bare).replace(/\s+/g, ' ').replace(/[\s:.,]+$/, '').trim();
   const on = name && name.length <= 32 ? name : 'the point above them';
   // Rows show their buttons in an outline: not in a search, on a corkboard, or above the open point.
-  const doors = isGuided() && !searchQuery && !(parent.cards && parent.id === focusedId)
-    && (focusedId == null || [parent, ...ancestorsOf(parent)].some(a => a.id === focusedId));
+  const doors = isGuided() && !searchQuery && !(parent.cards && parent.id === zoomRoot.id)
+    && (zoomRoot.id == null || [parent, ...ancestorsOf(parent)].some(a => a.id === zoomRoot.id));
   if (odd || (typed && !doors)) steps.push(`make each one a property, like {prop ${key}: 80}`);
   else if (typed) steps.push('click each + property');
   const sums = e => plainRollup(foldAggCase(e))?.key.toLowerCase() === k;

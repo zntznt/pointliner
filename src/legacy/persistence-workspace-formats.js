@@ -89,7 +89,7 @@ function pickerRefusedMessage(what, fallback) {
 // it also restores app prefs / snapshot mode and is structurally different.)
 //
 // Per-document state RESET here (the switcher will later make exactly these
-// per-doc): root · fileHandle · fileName · workspaceFile · dirty · focusedId ·
+// per-doc): root · fileHandle · fileName · workspaceFile · dirty · the zoom ·
 // searchQuery/searchQueryLC/searchTerms · undoStack/redoStack ·
 // autosaveDisabled · storageWarnState · _checkVerdicts.
 // App-wide prefs NOT touched (they survive a swap): showDone · showNotes ·
@@ -418,7 +418,7 @@ let pendingDir = null;     // a rehydrated stored handle awaiting a re-permissio
 const docViewState = new Map();   // fileName → { focusedId, scrollY }
 function captureDocView(name) {
   if (!name) return;
-  docViewState.set(name, { focusedId, scrollY: window.scrollY || 0 });   // the outline scrolls the window (cf. ensureRowVisible)
+  docViewState.set(name, { focusedId: zoomRoot.id, scrollY: window.scrollY || 0 });   // the outline scrolls the window (cf. ensureRowVisible)
 }
 let workspaceFile = null;  // the current doc's FileSystemFileHandle within the folder, or null. Folder-backed ⇔ non-null (brief #4: continuous auto-write)
 let workspaceIndex = null; // CF-1: the in-memory cross-doc link/backlink index (buildWorkspaceIndex), or null when no workspace. NOT a _varsVer doc-cache — rebuilt on workspace/FS events, not per-edit.
@@ -1115,7 +1115,7 @@ async function reopenWorkspaceDoc(dir, name) {
   if (localPayload) {
     try {
       const lp = JSON.parse(localPayload);
-      // Only restore zoom when the autosave is for THIS document — a different doc's focusedId
+      // Only restore zoom when the autosave is for THIS document — a different doc's zoom
       // would inject into the wrong tree. The docId check happens below, once we have the file's
       // docId, so stash both and gate at the adoptDoc call sites.
       restoreFocusId = { focusedId: lp.focusedId ?? null, docId: lp.root?.docId ?? null };

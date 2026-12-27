@@ -62,12 +62,12 @@ function applySearch(q) {
   renderWorkspaceSearchResults(searchQuery);   // WS-2: refresh cross-doc results (covers typing, clear, programmatic)
   const problems = renderSearchProblems(searchTerms);
   if (searchQueryLC && searchTerms.length) {       // P3: a filter that repaints without moving focus announces (UXP-88)
-    const vp = focusedId ? nodeById(focusedId) : root;
+    const vp = zoomRoot.id ? nodeById(zoomRoot.id) : root;
     // The walk threads ancestor tag text so no node re-walks its own chain; it lives in
     // searchMatchCounts (#1443). One walk from ROOT, both totals, so the announcement can say what
     // the zoom is hiding (#1509).
     const { inScope: n, inDoc: docN } = searchMatchCounts(vp);
-    const count = searchScopeSay(n, docN, focusedId != null);
+    const count = searchScopeSay(n, docN, zoomRoot.id != null);
     // ONE live-region write, not two: each clears the region then rAF-sets it, so a second write
     // swallows the first. The reason leads — "0 matching points" is the misleading half.
     announce(problems.length ? problems[0].message + ' ' + count : count);
@@ -760,7 +760,7 @@ function openPropChip(chip) {
 }
 
 // #1195: reveal the points a failing check flags. For a subtree-scoped check, zoom to the check's own
-// point first so the search (which scopes its filter/count to focusedId) matches the check's own domain;
+// point first so the search (which scopes its filter/count to the zoom) matches the check's own domain;
 // a `, document` widener reveals doc-wide; `, folder` reveals this document's matches only (v1 limit).
 // Runs the embedded query in the search box, mirroring the tag browser's onPick reveal.
 function revealCheckOffenders(revEl) {
@@ -1189,7 +1189,7 @@ document.addEventListener('keydown', e => {
 function panelSubjectId(id) {
   return id === 'bl-panel' ? blNodeId
        : id === 'fn-panel' ? fnNodeId
-       : id === 'zoom-bl'  ? focusedId
+       : id === 'zoom-bl'  ? zoomRoot.id
        : null;
 }
 // The strips slide in with `.on`; the in-flow section is simply present or absent.
@@ -1231,7 +1231,7 @@ function leaveDockedPanel(fromId) {
   const el = document.querySelector(`.node-content[data-id="${CSS.escape(String(sid))}"]`);
   if (el) { ensureRowVisible(sid); el.focus(); return true; }
   // Zoomed, the subject of the in-flow section is the note itself, whose editor is the title.
-  const title = sid === focusedId ? document.querySelector('.zoom-title') : null;
+  const title = sid === zoomRoot.id ? document.querySelector('.zoom-title') : null;
   if (!title) return false;
   title.focus();
   return true;
@@ -1316,7 +1316,7 @@ function scheduleBlHide() {
     // The title's refs live in flow under the note, so focus leaving a child has nothing to revert
     // to: the strip's only job under a zoom is a child's own refs, and losing focus ends that. Routed
     // through updateBlPanel so the one visibility decision stays in one place (#953).
-    if (focusedId != null) { updateBlPanel(focusedId); return; }
+    if (zoomRoot.id != null) { updateBlPanel(zoomRoot.id); return; }
     hideBlPanel();
   }, 150);
 }
@@ -1420,7 +1420,7 @@ function blSectionModel(d, opts) {
 // go through makeDocCache, which keys on _varsVer only.
 let _zblVer = -1, _zblGen = -1, _zblId = null, _zblData = null;   // doc-cache: zoomBacklinks (see DOC_CACHES)
 regDocCache('zoomBacklinks', {
-  read: () => blGatherCached(focusedId),
+  read: () => blGatherCached(zoomRoot.id),
   reset: () => { _zblVer = -1; _zblGen = -1; _zblId = null; _zblData = null; },
 });
 // A memo READ that never computes: the in-flow section uses it to decide whether the full gather
@@ -1701,7 +1701,7 @@ function scheduleZoomBlFill(nodeId, sec, inner, hd) {
   if (_zblFill) (window.cancelIdleCallback || clearTimeout)(_zblFill);
   const run = () => {
     _zblFill = null;
-    if (focusedId !== nodeId || !sec.isConnected) return;   // superseded: zoomed away, or re-rendered
+    if (zoomRoot.id !== nodeId || !sec.isConnected) return;   // superseded: zoomed away, or re-rendered
     renderBlRows(inner, hd, nodeId, blGatherCached(nodeId), { inflow: true });
   };
   _zblFill = window.requestIdleCallback ? requestIdleCallback(run, { timeout: 400 }) : setTimeout(run, 0);
@@ -1954,8 +1954,8 @@ function updateBlPanel(nodeId) {
   // children, so the strip must NOT also answer for it: two copies of the same list, one of them
   // docked over the content, is worse than either alone. The strip's remaining job under a zoom is
   // the one thing the in-flow section cannot cover: a CHILD row that has inbound refs of its own (#953).
-  const zoomed = focusedId != null;
-  if (zoomed && nodeId === focusedId) { hideBlPanel(); return; }         // the note's own refs are in flow
+  const zoomed = zoomRoot.id != null;
+  if (zoomed && nodeId === zoomRoot.id) { hideBlPanel(); return; }         // the note's own refs are in flow
   const d = blGather(nodeId);
   if (d.has) { blShowWith(nodeId, d); return; }                          // this point has inbound refs → show them
   hideBlPanel();                                                         // nothing inbound → hide (no empty footer)
@@ -3356,10 +3356,10 @@ let _graphUnlinkedCache = null;
 let graphAnchorId = null;
 let _graphNearbyAdj = null;
 // Resolve the point a Nearby graph should centre on. captureCurrentPointId is the established
-// precedence (live edit → keyboard cursor → selection anchor); focusedId is the sensible last
+// precedence (live edit → keyboard cursor → selection anchor); the zoom is the sensible last
 // resort, since being zoomed into a point is also "where you are".
 function graphAnchorNow() {
-  const id = captureCurrentPointId() || focusedId || null;
+  const id = captureCurrentPointId() || zoomRoot.id || null;
   return id && nodeById(id) ? id : null;
 }
 let panelReturnCaret = null;   // where the caret stood in the point the graph or the timeline was opened from

@@ -849,7 +849,7 @@ perceptible line, so it moves the envelope.
   for (const N of [100, 500, 1000, 5000]) for (const vb of [false, true]) {
     const base = mkBase(N, 4, vb);
     root = mkRoot(); root.children = [base, mkNode(vb ? 'ref {= sum(Data.C1)}' : 'plain')];
-    buildIndex(root, null); resetDocCaches(); if (vb) promoteLoadedShorthand(root); focusedId = null;
+    buildIndex(root, null); resetDocCaches(); if (vb) promoteLoadedShorthand(root); zoomRoot.home();
     let t = performance.now(); render(); const rnd = ms(t);
     t = performance.now(); buildTableWidget(base, false); const bw = ms(t);
     markDirty(); t = performance.now(); collectVars(); const cv = ms(t);
@@ -1127,7 +1127,7 @@ script). It assigns the module-level `root`, so run it in a throwaway tab.
     const { root: nr, all } = buildTree(N);
     let t = performance.now(); root = nr; buildIndex(root, null); resetDocCaches();
     const idx = ms(t);
-    focusedId = null; t = performance.now(); render(); const rnd = ms(t);
+    zoomRoot.home(); t = performance.now(); render(); const rnd = ms(t);
     markDirty(); t = performance.now(); collectVars(); const cv = ms(t);
     t = performance.now(); const json = JSON.stringify(root); const js = ms(t);
     t = performance.now(); toOpml(root); const op = ms(t);
@@ -1145,7 +1145,7 @@ script). It assigns the module-level `root`, so run it in a throwaway tab.
     for (let g = 0; g < 10; g++) { const grp = mkNode('Group ' + g); grp.type='ul'; grp.children=[]; r.children.push(grp);
       for (let k = 0; k < (N-10)/10; k++) { i++; const n = mkNode('Task ' + i + ' with content #project'); n.type='ul'; n.children=[]; grp.children.push(n); } }
     return r; };
-  root = flat(10000); buildIndex(root, null); resetDocCaches(); focusedId = null; render();
+  root = flat(10000); buildIndex(root, null); resetDocCaches(); zoomRoot.home(); render();
   const c = [...document.querySelectorAll('.node-content[data-id]')][2];   // any in the virtual window
   c.focus(); enterEdit(c, nodeById(c.dataset.id));
   const times = []; const base = c.textContent;
@@ -1185,7 +1185,7 @@ script). It assigns the module-level `root`, so run it in a throwaway tab.
 
   // restore a clean doc
   root = mkNode(''); root.children = [mkNode('done')]; root.children[0].type = 'ul';
-  buildIndex(root, null); resetDocCaches(); focusedId = null; render();
+  buildIndex(root, null); resetDocCaches(); zoomRoot.home(); render();
 })();
 ```
 
@@ -1222,7 +1222,7 @@ silently degrading to literal text.
     const { root: nr, all } = pillTree(N);
     root = nr; buildIndex(root, null); resetDocCaches();
     let t = performance.now(); promoteLoadedShorthand(root); const promo = ms(t);
-    focusedId = null;
+    zoomRoot.home();
     t = performance.now(); render(); const rnd = ms(t);
     const mid = all[(all.length / 2) | 0];
     t = performance.now(); insertSiblingAfter(mid.id); const ed = ms(t);
@@ -1253,7 +1253,7 @@ silently degrading to literal text.
     { name: 'Name', field: 'title' }, { name: 'Cost', field: 'cost' },
     { name: 'Due', field: 'due' },    { name: 'Plus1', field: '= cost + 1' } ] };
   r.children.push(qb);
-  root = r; buildIndex(root, null); resetDocCaches(); focusedId = null;
+  root = r; buildIndex(root, null); resetDocCaches(); zoomRoot.home();
   let t = performance.now(); const m = qbaseModel(qb); const cold = ms(t);
   t = performance.now(); qbaseModel(qb); const warm = ms(t);
   markDirty(); t = performance.now(); qbaseModel(qb); const cold2 = ms(t);
