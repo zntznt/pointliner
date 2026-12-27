@@ -47438,9 +47438,9 @@ function highlightGuideMatch(root, q) {
 }
 // The guide is the one help surface. `?` (and the help chords) toggle it: open on
 // `shortcuts` if closed, close if already open. `guideOpen()` reads the modal's own state.
-function guideOpen() { return ioBack.classList.contains('on') && ioCard.classList.contains('guide-open'); }
+function guideOpen() { return dialogSession.isOpen() && ioCard.classList.contains('guide-open'); }
 function toggleGuide(initialId) {
-  if (guideOpen()) { ioCancel ? ioCancel() : closeIo(); return; }
+  if (guideOpen()) { dialogSession.cancel(); return; }
   openGuide(initialId || 'shortcuts');
 }
 // ── #1510: what a filter says when it changes the list under a caret that never moved ───────────
@@ -47491,10 +47491,8 @@ function openGuide(initialId) {
         '<div class="guide-pane" tabindex="-1" role="document" aria-label="Guide content"></div>' +
       '</div>' +
     '</div>';
-  ioBack.classList.add('on');
-  ioReturnFocus = document.getElementById('sc-toggle');
-  function close() { if (restoreChromeReturn()) ioReturnFocus = null; document.getElementById('sc-toggle')?.setAttribute('aria-expanded', 'false'); closeIo(); }
-  ioCancel = close;
+  function close() { if (restoreChromeReturn()) dialogSession.dropReturn(); document.getElementById('sc-toggle')?.setAttribute('aria-expanded', 'false'); closeIo(); }
+  dialogSession.open(close, { to: document.getElementById('sc-toggle') });
   const closeBtn = ioCard.querySelector('.guide-close');
   setIcon(closeBtn, { fa: 'fa-solid fa-xmark', fb: '✕' });
   closeBtn.addEventListener('click', close);
@@ -51552,16 +51550,14 @@ function openStarterGallery(opts = {}) {
 
   const foot = document.createElement('div'); foot.className = 'io-foot';
   const closeBtn = document.createElement('button'); closeBtn.className = 'io-btn'; closeBtn.textContent = 'Close';
-  // §3c: the welcome is an invitation, never a gate. Escape and the backdrop route through ioCancel,
+  // §3c: the welcome is an invitation, never a gate. Escape and the backdrop route through the session,
   // so pointing all three dismissals at the same handler means none of them can become a wall.
   const dismiss = welcome ? dismissWelcome : closeIo;
   closeBtn.addEventListener('click', dismiss);
   foot.append(closeBtn); ioCard.appendChild(foot);
-  ioCancel = dismiss;
 
-  ioReturnFocus = dialogReturnTarget();
+  dialogSession.open(dismiss);
   ioCard.setAttribute('aria-label', title);
-  ioBack.classList.add('on');
   requestAnimationFrame(() => { (ioCard.querySelector('.tpl-pick') || closeBtn).focus(); });
 }
 // Dismissing the Welcome chooser is a real exit (#1192), not a deferral (§3c). Clear the pristine

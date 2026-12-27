@@ -29815,14 +29815,11 @@ test('#1192 the chooser leads with everyday domains, then blank and the tour, ev
   // P3: named rows, a named card, focus in on open and back out on close.
   assert.ok(fn.includes("pick.setAttribute('aria-label', aria)"), 'every pick carries an accessible name');
   assert.ok(fn.includes("ioCard.setAttribute('aria-label', title)"), 'the card names itself (welcome vs gallery)');
-  // #1464 routes every capture through dialogReturnTarget(), which is activeElement EXCEPT when
-  // that is inside a surface closing behind the dialog. The intent pinned here is unchanged.
-  assert.ok(fn.includes('ioReturnFocus = dialogReturnTarget()'), 'focus returns to where it came from on close');
   assert.match(fn, /requestAnimationFrame\(\(\) => \{ \(ioCard\.querySelector\('\.tpl-pick'\) \|\| closeBtn\)\.focus\(\); \}\)/,
     'focus moves into the chooser on open');
   // §3c: Escape, the backdrop and the Close button share ONE dismissal, so none can become a wall.
-  assert.ok(fn.includes('const dismiss = welcome ? dismissWelcome : closeIo;') && fn.includes('ioCancel = dismiss;'),
-    'Escape, the backdrop and Close must route through the same handler');
+  assert.ok(fn.includes('const dismiss = welcome ? dismissWelcome : closeIo;') && fn.includes('dialogSession.open(dismiss);'),
+    'Escape, the backdrop and Close must route through the same handler, and focus returns to where it came from');
   const dw = fnBody(_src, 'dismissWelcome');
   assert.ok(dw.includes('closeIo();') && dw.includes('render();'),
     'dismissing closes and repaints, so the blank-canvas invite offers the doors again (P2)');
@@ -39534,7 +39531,7 @@ test('UXP-247 ratchet: hand-rolled dialog shells may only ever decrease', () => 
   // one of these IS the session's own; the rest are the not-yet-migrated dialogs
   assert.ok(/ioCancel = cancel;/.test(_src), 'the session must be one of them');
   // The session's own, plus the dialogs not yet migrated. It was 22 before the shell and 17 before the session.
-  const MAX = 8;
+  const MAX = 6;
   assert.ok(assigns.length <= MAX,
     `a new dialog is hand-rolling its shell (${assigns.length} > ${MAX}). Use openDialogShell: ` +
     'a dialog that assigns ioCancel itself will miss every fix made at the shell, which is UXP-247.');
