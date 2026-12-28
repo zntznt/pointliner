@@ -24911,6 +24911,40 @@ test('document update: recording an edit needs only document state', () => {
   assert.deepEqual(state, { dirty: true, _editGen: 4, _varsVer: 11 });
 });
 
+test('document update: saved and missing-from-file change the flag alone, whatever it was', () => {
+  for (const [name, want] of [['recordDocumentSaved', false], ['recordMissingFromFile', true]]) for (const dirty of [false, true]) {
+    const state = { dirty, _editGen: 3, _varsVer: 10 };   // anything else it touched would throw or show here
+    vm.runInNewContext('(function ' + name + '() ' + fnBody(_src, name) + ')()', state);
+    assert.deepEqual(state, { dirty: want, _editGen: 3, _varsVer: 10 }, name);
+  }
+});
+
+test('document update: markClean records first, then refreshes the dot and the save status', () => {
+  const said = [], state = { dirty: true, updateDirtyDot() { said.push(['dot', state.dirty]); }, updateSaveStatus() { said.push(['status', state.dirty]); } };
+  vm.runInNewContext(['recordDocumentSaved', 'markClean'].map(name => 'function ' + name + '() ' + fnBody(_src, name)).join('\n') + '\nmarkClean()', state);
+  assert.deepEqual(said, [['dot', false], ['status', false]]);
+});
+
+test('document update: nothing else assigns the dirty flag or the edit count, in the app or in a browser test', () => {
+  const owners = nonEmpty(['recordDocumentEdit', 'recordDocumentSaved', 'recordMissingFromFile'], 'owners');
+  const locals = nonEmpty(['normalizeGrSrcSpans', 'resolveVarDefs'], 'functions with a `dirty` of their own');
+  let rest = _src;
+  for (const name of [...owners, ...locals]) {
+    const body = fnBody(_src, name);
+    assert.ok(body.includes('dirty ='), name + ' still needs its exemption');
+    if (locals.includes(name)) assert.match(body, /\blet dirty =/, name + ' has its own variable');
+    rest = rest.replace(body, '');
+  }
+  for (const decl of [/^let dirty +=.*$/m, /^let _editGen +=.*$/m]) { assert.match(rest, decl); rest = rest.replace(decl, ''); }
+  const write = /(?<![\w.$-])(?:dirty|_editGen)\s*(?:=(?![=>])|\+\+|--|[-+|&?]+=)|(?:\+\+|--)\s*(?:dirty|_editGen)\b/;
+  const writes = text => text.split('\n').filter(line => !/^\s*\/\//.test(line) && write.test(line));
+  assert.deepEqual(writes(rest), []);
+  assert.deepEqual(writes(_browserSrc), [], 'fixtures use recordDocumentSaved()');
+  // The two that need more than "it is assigned somewhere": this one runs before the status can be drawn.
+  assert.match(between(_src, '(function restoreEmbeddedDoc() {', '})();'), /loadedFromEmbed = true;\s*recordDocumentSaved\(\);\s*\} catch/);
+  assert.match(fnBody(_src, 'applyAutosaveData'), /\n  recordDocumentSaved\(\);/);
+});
+
 test('document update: each edit invalidates once before status and autosave, even when already dirty', () => {
   const events = [];
   const state = {

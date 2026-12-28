@@ -1578,7 +1578,7 @@ function redo() {
   applyEntry(redoStack.pop(), undoStack, 'next');
 }
 function markClean() {
-  dirty = false;
+  recordDocumentSaved();
   updateDirtyDot();
   updateSaveStatus();   // #1268: a save-to-file clears the unsaved-to-disk chip too
 }

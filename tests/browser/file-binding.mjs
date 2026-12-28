@@ -769,4 +769,57 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     assert.deepEqual([now.files['a.opml'], now.savesTo], [['ONLY-A offline'], 'folder: a.opml']);
     assert.deepEqual(pg.__errs, []);
   });
+
+  const saveState = pg => pg.evaluate(() => [document.getElementById('save-status').dataset.kind, unsavedToDisk(),
+    document.getElementById('toolbar-row').classList.contains('dirty')]);
+
+  // The folder's own autosave can mark the document saved while Save As is still writing the older text.
+  test('file binding: Save As that misses letters only the folder got says unsaved, and the next Save writes them', { skip: skip() }, async t => {
+    const pg = await inFolder(t);
+    await pg.evaluate(() => {
+      const pick = window.showSaveFilePicker;
+      const gate = new Promise(resolve => { window.__release = resolve; });
+      window.showSaveFilePicker = async () => {
+        const file = await pick();
+        file.createWritable = async () => {
+          const w = await FileSystemFileHandle.prototype.createWritable.call(file), close = w.close.bind(w);
+          w.close = async () => { window.__closing = true; await gate; return close(); };
+          return w;
+        };
+        return file;
+      };
+      window.__saveTo = 'c.opml';
+    });
+    await menu(pg, '#btn-save-as');
+    await waitFn(pg, () => window.__closing === true);
+    await edit(pg, 'ONLY-A typed meanwhile');
+    await folderWritten(pg);
+    assert.match(await read(pg, 'a.opml'), /ONLY-A typed meanwhile/, 'precondition: the folder file has the new letters');
+    assert.equal(await pg.evaluate(() => dirty), false, 'precondition: so the document counted as saved');
+
+    await pg.evaluate(() => window.__release());
+    await pg.locator('#flash-hint', { hasText: /as a standalone file/ }).waitFor();
+    assert.deepEqual(await pg.evaluate(() => [fileBinding.handle?.name, fileBinding.folderHandle, workspaceDir]), ['c.opml', null, null]);
+    const first = await elsewhere(pg, 'c.opml');
+    assert.ok(first.includes('ONLY-A online') && !first.includes('typed meanwhile'), 'precondition: the new file has the older text');
+    assert.deepEqual(await saveState(pg), ['unsaved', true, true], 'the new file lacks them, so the page must say so');
+
+    await save(pg);
+    assert.match(await elsewhere(pg, 'c.opml'), /ONLY-A typed meanwhile/);
+    assert.deepEqual((await saveState(pg)).slice(1), [false, false]);
+    assert.deepEqual(pg.__errs, []);
+  });
+
+  test('file binding: an older version restored over its own file is unsaved until Save writes it', { skip: skip() }, async t => {
+    const pg = await withOlderVersion(t);
+    await restore(pg, 'ONLY-B second');
+    assert.deepEqual(await saveState(pg), ['unsaved', true, true]);
+    await waitFn(pg, () => !_savePending);
+    assert.deepEqual(await saveState(pg), ['unsaved', true, true], 'the browser copy landing does not save the file');
+    assert.match(await read(pg, 'b.opml'), /ONLY-B third/, 'precondition: the file still has the newer version');
+    await save(pg);
+    assert.match(await read(pg, 'b.opml'), /ONLY-B second/);
+    assert.deepEqual(await saveState(pg), ['saved', false, false]);
+    assert.deepEqual(pg.__errs, []);
+  });
 }
