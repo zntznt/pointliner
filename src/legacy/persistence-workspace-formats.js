@@ -124,10 +124,9 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   standaloneKey = null;
   retireFileReopen();
   root = newRoot;
-  fileHandle = fh;
+  if (wf) fileBinding.folder(wf); else if (fh) fileBinding.standalone(fh); else fileBinding.release();
   fileName = fname;
   folderKey = wf ? folderKeyFor(fname) : null;
-  workspaceFile = wf;   // a new/opened/swapped doc is not folder-backed (deferred to #5); a future caller may pass one
   // UXP-127: remember a STANDALONE file open (a handle with no folder backing) so next session can
   // reopen it; a folder-backed doc is remembered via WORKSPACE_KEY instead, and a fresh/unsaved doc
   // clears the memory (it has no disk identity to reopen).
@@ -412,11 +411,12 @@ async function writeH(h, { creating = false, saveAs = false } = {}) {
     if (root !== doc || fileHandle !== previous) return false;
     if (saveAs) {
       retireFileReopen();
-      fileHandle = h;
+      const inFolder = workspaceFile || pendingDir;   // or in one waiting for Reconnect; read before the change
+      fileBinding.standalone(h);
       fileName = h.name;
       saveLastFileHandle(h, h.name);
       folderKey = null;
-      if (workspaceFile || pendingDir) await teardownWorkspace();   // a folder waiting for Reconnect too
+      if (inFolder) await teardownWorkspace();
       if (root !== doc || fileHandle !== h) return false;
       renderFileName(); updateTitle();
       if (gen0 !== _editGen) { dirty = true; updateDirtyDot(); updateSaveStatus(); }
@@ -451,7 +451,6 @@ function captureDocView(name) {
   if (!name) return;
   docViewState.set(name, { focusedId: zoomRoot.id, scrollY: window.scrollY || 0 });   // the outline scrolls the window (cf. ensureRowVisible)
 }
-let workspaceFile = null;  // the current doc's FileSystemFileHandle within the folder, or null. Folder-backed ⇔ non-null (brief #4: continuous auto-write)
 let workspaceIndex = null; // CF-1: the in-memory cross-doc link/backlink index (buildWorkspaceIndex), or null when no workspace. NOT a _varsVer doc-cache — rebuilt on workspace/FS events, not per-edit.
 let _wsIndexGen = 0;       // §5.1: the cross-doc generation — monotonic, bumped on every successful index (re)build; every cross-doc memo (wsDocVars, future folder reducers) keys on workspaceIndex.gen, the _varsVer twin for the folder.
 let _wsWriting = null;     // The file and promise of the current version check + atomic write + re-anchor.
@@ -1041,8 +1040,7 @@ async function connectWorkspace() {
     const name = decision.name;
     const fh = await dir.getFileHandle(name, { create: true });
     if (!await writeH(fh)) return;     // first write failed (writeH already flashed) — don't claim "connected" to an unwritten file
-    fileHandle = fh; fileName = name;  // the folder file is now the backing file
-    workspaceFile = fh;                // …and folder-backed: every edit auto-writes here (brief #4)
+    fileBinding.folder(fh); fileName = name;   // every edit auto-writes here from now on (brief #4)
     _wsWarned = false;
     workspaceDir = dir; pendingDir = null;
     folderId = uid(); folderKey = folderKeyFor(name);
@@ -1159,7 +1157,7 @@ async function reopenWorkspaceDoc(dir, name) {
   if (!fileRoot) {
     // Half-written by a sync tool, corrupt or over-depth. Never make a file an auto-write target when its
     // content failed to load: the next edit would replace it with whatever is on screen (audit #1).
-    workspaceFile = null;
+    fileBinding.leaveFolder();
     flashError('Could not read “' + displayName(name) + '”. Auto-save is paused so it will not be overwritten. Reopen it, or fix the file and reload.');
     return true;   // the folder IS reachable (keep the workspace); the doc is just write-guarded
   }
@@ -1233,7 +1231,7 @@ async function reopenWorkspaceDoc(dir, name) {
     // active one, which may differ from WORKSPACE_KEY's. Keep it only on a docId match (the branch above
     // already took copies from elsewhere); otherwise the file wins and is never overwritten (audit #2).
     if (root && root.docId && fileRoot.docId && root.docId === fileRoot.docId) {
-      fileHandle = fh; workspaceFile = fh; fileName = name; // same document, a real newer local edit → keep it
+      fileBinding.folder(fh); fileName = name; // same document, a real newer local edit → keep it
       localAhead = !sameSavedOpml(toOpml(root), toOpml(fileRoot));   // the file lacks it (closed inside the debounce), unless only view state moved
       renderFileName(); updateTitle();
     } else {
@@ -1536,7 +1534,7 @@ async function saveToWorkspaceDoc() {
     const fh = await dir.getFileHandle(name, { create: true });
     if (!current()) return;
     target = fh;
-    fileHandle = fh; fileName = name; workspaceFile = fh; folderKey = folderKeyFor(name); _wsWarned = false;
+    fileBinding.folder(fh); fileName = name; folderKey = folderKeyFor(name); _wsWarned = false;
     if (!await writeH(fh, { creating: true })) return;     // only an empty, newly allocated file can be initialized
     startWorkspaceWatch();             // sync-safety: watch the newly folder-backed file
     await rememberFolderDoc(dir, name);
@@ -1576,8 +1574,7 @@ async function deleteWorkspaceDoc(name) {
     stashed = await stashPayloadAsPrev(capturePayloadOf(root), root?.docId); // async since #846 (prev-store lock)
     cancelPendingAutosave();       // a pending debounce would flush to the deleted file
     markClean();                   // nothing left to flush; the doc is deliberately gone
-    fileHandle = null;             // no manual Save to the deleted file
-    workspaceFile = null;          // no auto-write target
+    fileBinding.release();         // neither Save nor autosave may recreate the deleted file
     stopWorkspaceWatch();          // nothing to watch; drop the staleness anchor
   }
   flashHint(stashed
@@ -1605,7 +1602,7 @@ async function deleteWorkspaceDoc(name) {
 // their own message.
 async function teardownWorkspace() {
   workspaceDir = null; pendingDir = null;
-  workspaceFile = null; _wsWarned = false;
+  fileBinding.leaveFolder(); _wsWarned = false;
   folderId = folderKey = null;
   if (_warnAction === 'reconnect') { hideStorageWarn(); _warnAction = 'save'; }   // no folder left to reconnect
   stopWorkspaceWatch();                     // sync-safety: stop watching, drop the anchor
@@ -1627,8 +1624,9 @@ async function disconnectWorkspace() {
 // behave identically on access loss.
 function degradeWorkspace(msg) {
   if (workspaceFile) _wsLostAnchor = { name: fileName, docId: root && root.docId, mod: _wsKnownModified };   // #1786: stopWorkspaceWatch zeroes it; reconnect needs it
-  if (fileHandle === workspaceFile) fileHandle = null;   // Save must not retry an unreadable folder target as an unchecked standalone write.
-  workspaceFile = null; workspaceIndex = null;   // CF-1: lost folder access -> drop the cross-doc index
+  if (fileHandle === workspaceFile) fileBinding.release();   // Save must not retry an unreadable folder target as an unchecked standalone write.
+  else fileBinding.leaveFolder();
+  workspaceIndex = null;   // CF-1: lost folder access -> drop the cross-doc index
   stopWorkspaceWatch();                          // sync-safety: nothing to watch once degraded
   if (workspaceDir) { pendingDir = workspaceDir; workspaceDir = null; renderWorkspaceAffordance(); }
   showWorkspaceWarn(msg || 'Lost access to the folder. Reconnect, or use Save as to keep your work.');

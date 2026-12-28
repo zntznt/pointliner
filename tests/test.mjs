@@ -25261,6 +25261,34 @@ test('writeLocalAutosave stash: throttle-on-attempt + strict quota budget (src p
     'the budget is the quota headroom remaining under the live payload');
 });
 
+// ── fileBinding: the one writer of the save target ──
+const BINDING = between(_src, 'const fileBinding = {', '\n};') + '\n};';
+test('fileBinding: each change leaves Save and autosave on the right file', () => {
+  const make = new Function('let fileHandle = null, workspaceFile = null;' + BINDING
+    + 'return { to: fileBinding, at: () => [fileHandle, workspaceFile] };');
+  assert.deepEqual(Object.keys(make().to), ['standalone', 'folder', 'release', 'leaveFolder'], 'four changes, no more');
+  // From every state the app can be in: no file, a standalone file, a folder file.
+  for (const from of [() => {}, b => b.standalone('old'), b => b.folder('old')]) {
+    const after = (change, ...args) => { const b = make(); from(b.to); const was = b.at()[0]; b.to[change](...args); return [b.at(), was]; };
+    assert.deepEqual(after('standalone', 'new')[0], ['new', null], 'Save writes it, autosave does not');
+    assert.deepEqual(after('folder', 'new')[0], ['new', 'new'], 'Save and autosave write one file');
+    assert.deepEqual(after('release')[0], [null, null], 'nothing is left to write to');
+    const [left, was] = after('leaveFolder');
+    assert.deepEqual(left, [was, null], 'Save keeps its file and autosave stops');
+  }
+});
+test('fileBinding: nothing else assigns the save target, and folder questions are asked before it changes', () => {
+  assert.equal(_src.split(BINDING).length, 2, 'one owner');
+  const writes = [..._src.replace(BINDING, '').matchAll(/(?:\blet\s+)?(?<![.\w$])(?:fileHandle|workspaceFile)\s*(?:\|\||&&|\?\?)?=(?![=>])\s*[\w$.]*/g)].map(m => m[0]);
+  assert.deepEqual(writes, ['let fileHandle = null', 'let workspaceFile = null', 'workspaceFile = false'],
+    'only the two declarations and storageAdvice\'s own parameter: use fileBinding instead');
+  for (const [name, change] of [['writeH', 'fileBinding.standalone(h);'], ['restoreEarlierVersion', 'fileBinding.release();']]) {
+    const fn = fnBody(_src, name);
+    const asked = fn.indexOf('const inFolder = workspaceFile || pendingDir;'), changed = fn.indexOf(change);
+    assert.ok(asked !== -1 && asked < changed && changed < fn.indexOf('if (inFolder)'), name + ' must know about the folder before it lets go of the file');
+  }
+});
+
 // Cross-document write guard on reconnect (audit #2, the reload data-loss bug): reopenWorkspaceDoc's
 // "local autosave is newer" branch used to rebind the in-memory root to the reopened file handle
 // without checking they are the SAME document. On a fresh boot restoreAutosave loads the last-active
@@ -25276,7 +25304,7 @@ test('reopenWorkspaceDoc: the local-newer branch guards on docId before rebindin
   // on mismatch it adopts the file, never leaving root bound to a different-doc handle
   assert.ok(fn.includes('adoptDoc('), 'on a docId mismatch the file wins (adoptDoc), never overwriting it with root');
   // an unreadable file in this branch detaches (pauses autosave) instead of rebinding (audit #1 invariant extended here)
-  assert.ok(fn.includes('workspaceFile = null'), 'a corrupt file in this branch must detach + pause auto-save, never rebind');
+  assert.ok(/if \(!fileRoot\) \{[^}]*fileBinding\.leaveFolder\(\);[^}]*return true;/.test(fn), 'a corrupt file in this branch must detach + pause auto-save, never rebind');
 });
 
 test('reopenWorkspaceDoc: the file-wins branch is loud and recoverable, never a silent loss (#729, src pins)', async () => {
@@ -25383,7 +25411,7 @@ test('deleteWorkspaceDoc neutralizes the write target after a successful delete 
   const stash = fn.indexOf('stashPayloadAsPrev(');
   const cleart = fn.indexOf('cancelPendingAutosave()');   // #1888: the timer AND the idle-time write
   const clean = fn.indexOf('markClean()');
-  const nullify = fn.indexOf('workspaceFile = null');
+  const nullify = fn.indexOf('fileBinding.release()');
   const stopw = fn.indexOf('stopWorkspaceWatch()');
   const swtch = fn.indexOf('switchWorkspaceDoc(');
   // order: delete succeeds → stash the restore point → neutralize → only then switch/new.
