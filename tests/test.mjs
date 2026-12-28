@@ -23710,7 +23710,7 @@ unitModules.register('folder-write-safety', registerFolderWriteSafetyTests, { c,
 
 unitModules.register('document-restore', registerDocumentRestoreTests, { fnBody, _src, between, c });
 
-unitModules.register('previous-versions', registerPreviousVersionsTests, { c, host, fnBody, _src });
+unitModules.register('previous-versions', registerPreviousVersionsTests, { c, host, fnBody, _src, loadCores });
 
 unitModules.register('document-location', registerDocumentLocationTests, { between, _src, fnBody });
 

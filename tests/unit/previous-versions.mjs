@@ -1,6 +1,50 @@
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
 
-export function registerPreviousVersionsTests({ test, c, host, fnBody, _src }) {
+export function registerPreviousVersionsTests({ test, c, host, fnBody, _src, loadCores }) {
+  test('recovery payload: live writes agree byte for byte and restore points omit file authority', () => {
+    const ctx = loadCores()._context;
+    const writes = [];
+    ctx.performance = { timeOrigin: 0 };
+    ctx.localStorage.setItem = (key, value) => { if (key === 'pointliner_autosave') writes.push(value); };
+    const view = {
+      focusedId: 'focus', fileName: 'draft.opml', showDone: false, showNotes: true, verbosity: 'lean',
+      forcedTheme: 'dark', fullWidth: true, accentId: 'teal', agendaView: 'week', agendaShowRunning: false,
+      agendaShowDone: true, agendaOverdueOnly: true, agendaSort: 'priority', agendaFolderScope: true, ganttNamesW: 318,
+    };
+    const root = { docId: 'same', children: [{ id: 'focus', text: 'open buffer' }] };
+    ctx.input = { view, root };
+    vm.runInContext(`
+      Date.now = () => 456;
+      root = input.root;
+      ({ showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning,
+         agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW } = input.view);
+      zoomRoot.to(input.view.focusedId);
+      docLocation.rename(input.view.fileName);
+      docLocation.restoreKeys({ folderKey: 'dir/draft.opml' });
+      fileBinding.folder({});
+      fileVersions.observe({ lastModified: 123, size: 80 });
+      writeOpfsAutosave = text => { input.opfs = text; };
+      withFoldedActive = fn => {
+        const node = root.children[0], old = node.text;
+        node.text = 'folded';
+        try { return fn(); } finally { node.text = old; }
+      };
+      writeAutosavePayloadNow();
+      writeLocalAutosave();
+      input.snapshot = capturePayloadOf(root);
+      fileBinding.release();
+      docLocation.restoreKeys({ standaloneKey: 'manual' });
+      writeLocalAutosave();
+    `, ctx);
+    const shared = { root: { docId: 'same', children: [{ id: 'focus', text: 'folded' }] }, ...view, savedAt: 456 };
+    const folder = JSON.stringify({ ...shared, standaloneKey: null, folderKey: 'dir/draft.opml', fileModified: 123 });
+    assert.equal(ctx.input.opfs, folder);
+    assert.deepEqual(writes, [folder, folder, JSON.stringify({ ...shared, standaloneKey: 'manual', folderKey: null, fileModified: 0 })]);
+    assert.equal(ctx.input.snapshot, JSON.stringify({ ...shared, fileModified: 0 }));
+    assert.equal(root.children[0].text, 'open buffer');
+  });
+
   // The prev-version store is now PER-DOC (a { [docId]: {prev, at} } map), so switching documents no
   // longer discards a doc's restore point. evictPrevVersions bounds it: keep the newest N by `at`, then
   // drop oldest until under a byte cap, always keeping at least the newest one.
