@@ -26,6 +26,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { resolve, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 import vm from 'node:vm';
 import { brotliDecompressSync } from 'node:zlib';
 import { loadCores } from './load-cores.mjs';
@@ -34148,7 +34149,7 @@ const _wfTests = readFileSync(new URL('../.github/workflows/tests.yml', import.m
 test('#1427 CI runs the browser smoke, and installs what it needs', () => {
   assert.ok(/node --test tests\/browser\.mjs/.test(_wfTests),
     'the browser smoke must actually be invoked by CI, or it rots like any unrun guard');
-  assert.ok(between(_wfTests, '\n  browser-smoke:', '\n  mutation-browser:').includes('npm ci --prefix tools/ci'),
+  assert.ok(between(_wfTests, '\n  browser-smoke:', '\n  mutation-browser-shard:').includes('npm ci --prefix tools/ci'),
     'playwright is installed at job time from the CI lockfile (#1892), which pins it and its tree; an ' +
     'unpinned install lets an upstream release turn the gate red with no change here');
   assert.ok(/playwright install .*chromium/.test(_wfTests),
@@ -34282,9 +34283,48 @@ test('#1801 every mutant suite in the registry is run by CI, against its own sui
   assert.match(tool, /results\.push\(judge\(m, \{ root: ROOT, suite: SUITES\[m\.suite\],/,
     'the judge must run the mutant\'s OWN suite file, or --only on a browser id runs the wrong file');
   const runs = { unit: /\n {6}- run: node tools\/mutation-check\.mjs\n/,
-    browser: /\n {6}- run: node tools\/mutation-check\.mjs --suite browser\n {8}env:\n {10}POINTLINER_REQUIRE_BROWSER: '1'\n/ };
+    browser: /\n {6}- run: node tools\/mutation-check\.mjs --suite browser --shard \$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}\n {8}env:\n {10}POINTLINER_REQUIRE_BROWSER: '1'\n/ };
   assert.deepEqual(used.filter(s => !(runs[s] && runs[s].test(_wfTests))), [],
     'every suite in the registry needs a CI job that runs it, or its mutants are proved once and never again');
+});
+
+// The browser mutants run in shards. A split that drops one, or an empty shard, passes while proving
+// less, so CI's own shard list is put through the real tool and compared with the registry.
+test('the browser mutant shards CI runs judge every browser mutant exactly once', () => {
+  const job = between(_wfTests, '\n  mutation-browser-shard:', '\n  mutation-browser:');
+  const shards = /\n {8}shard: \[([\d, ]+)\]\n/.exec(job)[1].split(',').map(Number);
+  assert.ok(shards.length > 1, 'the job is split');
+  assert.deepEqual(shards, shards.map((_, i) => i + 1), 'the shards count up from 1; the total is how many there are');
+  assert.match(job, /\n {6}fail-fast: false\n/, 'one failing shard does not cancel the others');
+  const tool = fileURLToPath(new URL('../tools/mutation-check.mjs', import.meta.url));
+  const list = (...flags) => spawnSync(process.execPath, [tool, '--list', ...flags], { encoding: 'utf8' });
+  const judged = shards.map(n => {
+    const r = list('--suite', 'browser', '--shard', `${n}/${shards.length}`);
+    assert.equal(r.status, 0, r.stderr);
+    return nonEmpty(r.stdout.trim().split('\n').map(line => line.split(' ')[0]), `shard ${n}`);
+  });
+  const registered = nonEmpty(_mutants.filter(m => m.suite === 'browser').map(m => m.id), 'browser mutants');
+  assert.deepEqual(judged.flat().sort(), registered.sort(), 'every browser mutant, once');
+  const sizes = judged.map(ids => ids.length);
+  assert.ok(Math.max(...sizes) - Math.min(...sizes) <= 1, `even shards: ${sizes}`);
+  // Anything that would judge nothing is refused, not reported as a pass.
+  const past = registered.length + 1;
+  for (const flags of [['--shard', '0/3'], ['--shard', '4/3'], ['--shard', '3'], ['--shard'],
+    ['--suite', 'browser', '--shard', `${past}/${past}`], ['--only', 'no-such-mutant']])
+    assert.equal(list(...flags).status, 2, `refuses ${flags.join(' ')}`);
+});
+
+test('the browser mutant verdict passes only when every shard succeeded', () => {
+  const shardJob = between(_wfTests, '\n  mutation-browser-shard:', '\n  mutation-browser:');
+  const job = between(_wfTests, '\n  mutation-browser:', '\n  layout-sweep:');
+  assert.match(job, /\n {4}needs: mutation-browser-shard\n {4}if: \$\{\{ always\(\) \}\}\n/,
+    'without always() a failed shard leaves the verdict skipped, which GitHub counts as passing');
+  assert.doesNotMatch(shardJob + job, /continue-on-error/, 'a red shard stays red');
+  const step = /\n {6}- run: (.+)\n {8}env:\n {10}RESULT: \$\{\{ needs\.mutation-browser-shard\.result \}\}\n/.exec(job);
+  assert.ok(step, 'the verdict reads the result of the shards');
+  // Run the step itself against every result GitHub can hand it.
+  const passes = RESULT => spawnSync('bash', ['-ec', step[1]], { env: { ...process.env, RESULT } }).status === 0;
+  assert.deepEqual(['success', 'failure', 'cancelled', 'skipped', ''].filter(passes), ['success']);
 });
 
 // ── the undefined-name gate (tools/check-undefined-names.mjs) ────────────────────────────────────

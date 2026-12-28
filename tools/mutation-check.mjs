@@ -42,7 +42,9 @@
 // USAGE
 //     node tools/mutation-check.mjs              # self-test, then every unit-suite mutant
 //     node tools/mutation-check.mjs --suite browser   # self-test, then every browser-suite mutant
-//     node tools/mutation-check.mjs --list       # print the registry, change nothing
+//     node tools/mutation-check.mjs --suite browser --shard 2/3   # the second of three equal parts
+//     node tools/mutation-check.mjs --list       # print the registry, change nothing; with --suite,
+//                                                # --shard or --only, print what that run would judge
 //     node tools/mutation-check.mjs --only <id>  # self-test, then that one mutant
 //     node tools/mutation-check.mjs --self-test  # only the self-test; touches nothing in the repo
 
@@ -51,6 +53,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { parseShard, inShard } from './browser-shards.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const REGISTRY = join(ROOT, 'tests', 'mutants.json');
@@ -256,21 +259,8 @@ const args = process.argv.slice(2);
 // here could restore a file out from under a real run in progress in another terminal.
 if (args.includes('--self-test')) process.exit(selfTest() ? 0 : 1);
 
-// ── crash recovery, before anything else touches a file ──────────────────────────────────────────
-if (existsSync(SIDECAR)) {
-  const { file, content } = JSON.parse(readFileSync(SIDECAR, 'utf8'));
-  writeFileSync(join(ROOT, file), content, 'utf8');
-  unlinkSync(SIDECAR);
-  console.error(`recovered ${file} from a previous interrupted run`);
-}
-
 const only = args.includes('--only') ? args[args.indexOf('--only') + 1] : null;
 const mutants = JSON.parse(readFileSync(REGISTRY, 'utf8')).mutants;
-
-if (args.includes('--list')) {
-  for (const m of mutants) console.log(`${m.id.padEnd(28)} ${m.suite.padEnd(8)} kills: ${m.kills}`);
-  process.exit(0);
-}
 
 // One suite per run (default unit; the browser one needs playwright, so CI runs it in its own job).
 // The other suite's entries are skipped, and the skip is COUNTED and printed rather than silent --
@@ -279,8 +269,30 @@ const suite = args.includes('--suite') ? args[args.indexOf('--suite') + 1] : 'un
 if (!SUITES[suite]) { console.error(`mutation-check: unknown --suite ${suite}; expected one of ${Object.keys(SUITES).join(', ')}`); process.exit(2); }
 const unknown = mutants.filter(m => !SUITES[m.suite]);
 if (unknown.length) { console.error(`mutation-check: no suite file for ${unknown.map(m => `${m.id} (${m.suite})`).join(', ')}`); process.exit(2); }
-const selected = mutants.filter(m => (only ? m.id === only : m.suite === suite));
+// A shard is a flag, never POINTLINER_BROWSER_SHARD: tests/browser.mjs reads that variable too, and
+// would drop the very check a mutant names.
+const shard = args.includes('--shard') ? parseShard(args[args.indexOf('--shard') + 1]) : null;
+if (args.includes('--shard') && !shard) { console.error('mutation-check: --shard must look like 2/3'); process.exit(2); }
+const selected = mutants.filter(m => (only ? m.id === only : m.suite === suite)).filter((_, k) => inShard(k, shard));
 const skipped = mutants.filter(m => !selected.includes(m));
+// "All 0 mutants killed their guard" is a pass that proved nothing.
+if (!selected.length) { console.error('mutation-check: no mutant matches, so there is nothing to prove'); process.exit(2); }
+
+// Like the self-test, the list changes nothing, so it too runs before the recovery: the suite calls it
+// while a mutant is applied, and a recovery there would quietly take that mutant back out.
+if (args.includes('--list')) {
+  const narrowed = ['--suite', '--shard', '--only'].some(flag => args.includes(flag));
+  for (const m of narrowed ? selected : mutants) console.log(`${m.id.padEnd(28)} ${m.suite.padEnd(8)} kills: ${m.kills}`);
+  process.exit(0);
+}
+
+// ── crash recovery, before anything else touches a file ──────────────────────────────────────────
+if (existsSync(SIDECAR)) {
+  const { file, content } = JSON.parse(readFileSync(SIDECAR, 'utf8'));
+  writeFileSync(join(ROOT, file), content, 'utf8');
+  unlinkSync(SIDECAR);
+  console.error(`recovered ${file} from a previous interrupted run`);
+}
 
 // No verdict is worth reading until the reading itself is proved, on this Node, in this environment.
 if (!selfTest()) process.exit(1);
@@ -295,7 +307,7 @@ for (const r of results) {
   const mark = r.verdict === 'killed' ? '  ok  ' : ' FAIL ';
   console.log(`${mark} ${r.id.padEnd(28)} ${r.verdict.padEnd(9)} ${r.detail}`);
 }
-if (skipped.length) console.log(`\n${skipped.length} mutant(s) not run here (suite is not "${suite}"):${skipped.map(m => m.id).join(', ')}`);
+if (skipped.length) console.log(`\n${skipped.length} mutant(s) not run here:${skipped.map(m => m.id).join(', ')}`);
 
 const bad = results.filter(r => r.verdict !== 'killed');
 if (bad.length) {
