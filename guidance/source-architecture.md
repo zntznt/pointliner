@@ -178,7 +178,7 @@ From the repository root, install the existing locked development tools if neede
 npm ci --prefix tools/ci --ignore-scripts --no-audit --no-fund
 node --test tools/architecture-map.test.mjs tools/core-boundaries.test.mjs
 node tools/architecture-map.mjs
-node tools/architecture-map.mjs fileHandle
+node tools/architecture-map.mjs fileBinding
 node tools/architecture-map.mjs --json > /tmp/pointliner-map.json
 ```
 
@@ -235,7 +235,8 @@ original runners still contain most tests. Keep the existing entry paths stable.
 |---|---|---|
 | Dialog lifecycle (done) | `dialogSession` in [dialog-controls.js](../src/legacy/command-menus-dialog-shell/dialog-controls.js) alone holds the cancel, the focus target, the backdrop and the form inside All commands. Dialogs call it; `closeIo()` stays the way to close. A test fails on any other writer. | Cancel, nested dialogs, focus return and keyboard dismissal. |
 | Selection and zoom (done) | `pointSelection` and `zoomRoot`, two separate owners in `document-model.js`, hold the picked points with their anchor and row cursor, and the point the page is opened on. Saved work still calls the zoom `focusedId`. Tests fail on any other writer. DOM focus and the text caret are not part of either. | Range selection, zoom, undo and document replacement. |
-| File binding (handles private) | `fileBinding` in `document-model.js` owns the manual and folder save targets. Read them through `handle` and `folderHandle`; change them through standalone, folder, release or leaveFolder. Still outside: the file name, the folder and its marks, the disk version. | Failure and retry, deletion, Save As, reconnect and edits during writes. |
+| File binding (handles private) | `fileBinding` in `document-model.js` owns the manual and folder save targets. Read them through `handle` and `folderHandle`; change them through standalone, folder, release or leaveFolder. The file name, folder and its identity marks remain separate. | Failure and retry, deletion, Save As, reconnect and edits during writes. |
+| Disk versions | [fileVersions](../src/legacy/persistence-workspace-formats/file-versions.js) keeps the active folder timestamp and size together. Disconnect retains that snapshot for manual saves. Successful manual writes replace it with exact text per handle. Reconnect consumes the lost-access timestamp once. | External edits, disconnect during a write, same-time changes of size, retry and reconnect. |
 | Document updates (edit and saved state) | `documentEdits` owns the dirty flag and edit generation behind read-only getters. Only `edit()` advances the generation and invalidates the cache; `saved()` and `missingFromFile()` change only the flag. `markDirty` records the edit before refreshing indicators and scheduling autosave and panel updates. Document replacement still resets caches without recording an edit. | Exactly one undo step, cache invalidation and no stale clean status. |
 
 Stack related commits on one PR per milestone. Keep each ownership change

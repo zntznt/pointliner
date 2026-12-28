@@ -2881,6 +2881,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `newFile`
 - `adoptDocWithRestorePoint` — adoptDoc, leaving the outgoing document a restore point: New and both File > Open paths. In default
 
+[`src/legacy/persistence-workspace-formats/file-versions.js`](../src/legacy/persistence-workspace-formats/file-versions.js)
+
+- `fileVersions` — Capture both fields from one disk read. Disconnect retains the old pair even
+
 [`src/legacy/persistence-workspace-formats/file-open-save.js`](../src/legacy/persistence-workspace-formats/file-open-save.js)
 
 - `commitFileName` — Rename from the menu header. Without a movable handle this sets the next download name.
@@ -2888,8 +2892,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `saveFile`
 - `saveAsFile`
 - `dlOpml`
-- `standaloneVersions` — Compare the actual OPML read, not a serialization of the adopted document: migrations
-- `checkStandaloneVersion`
+- `checkStandaloneVersion` — Compare the actual OPML read, not a serialization of the adopted document: migrations
 - `standaloneWrites` — Serialize saves across handles, including a folder move still pending after disconnect.
 - `writeH`
 
@@ -2906,9 +2909,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `_wsIndexGen`
 - `_wsWriting`
 - `_wsWarned`
-- `_wsLostAnchor`
-- `_wsKnownModified`
-- `_wsKnownSize`
 - `_wsSelfWriting`
 - `_wsReconciling`
 - `_wsPromptSnooze`
@@ -3032,7 +3032,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/persistence-workspace-formats/workspace-file-writes.js`](../src/legacy/persistence-workspace-formats/workspace-file-writes.js)
 
-- `anchorWorkspaceFile` — sync-safety: record the current workspace file's on-disk lastModified as our
+- `anchorWorkspaceFile` — Use the filesystem clock, not the wall clock. A failed read keeps the prior pair.
 - `safeWriteOpml` — sync-safety: atomic OPML write. Write to a hidden temp sibling, then move() it over
 - `writeCurrentWorkspaceFile` — All overwrites of the active folder document use one lane. A caller arriving
 - `flushWorkspaceFile` — Background writes leave edits received mid-write to their scheduled autosave.
@@ -3767,7 +3767,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `keepForeignAutosave` — Before overwriting another tab's document, keep it as this document's restore point (the
 - `writeLocalAutosave`
 - `lastAutosaveSavedAt` — Returns the savedAt epoch-ms from the localStorage autosave, or 0 if absent/unreadable.
-- `lastAutosaveFileModified` — (#746) The workspace file's lastModified as we recorded it (_wsKnownModified) at the moment
+- `lastAutosaveFileModified` — (#746) The workspace file's lastModified as we recorded it (fileVersions.folder.modified) at the moment
 
 [`src/legacy/chrome-boot-builder-autosave/document-restore.js`](../src/legacy/chrome-boot-builder-autosave/document-restore.js)
 

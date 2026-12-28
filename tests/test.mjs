@@ -23960,7 +23960,7 @@ test('sameSavedOpml: two serializations of one document match, a later save incl
 test('reopenWorkspaceDoc marks a kept, newer local copy dirty, after the anchor (src pins)', () => {
   const fn = fnBody(_src, 'reopenWorkspaceDoc');
   const keep = fn.indexOf('localAhead = !sameSavedOpml(toOpml(root), toOpml(fileRoot));');
-  const anchor = fn.indexOf('_wsKnownSize = file.size || 0;');
+  const anchor = fn.indexOf('fileVersions.observe(file);');
   const mark = fn.indexOf('if (localAhead) markDirty();');
   assert.ok(keep !== -1 && keep < fn.indexOf('} else {', keep), 'the keep-local branch decides whether the file lacks the local copy');
   assert.ok(anchor !== -1 && mark > anchor, 'markDirty only after the external-change anchor exists, so the write it schedules is checked against it');
@@ -23996,10 +23996,10 @@ test('#1786 reopenKnownFileMod: a reconnect compares against the anchor lost acc
 
 test('#1785 #1786 the reopen wiring: lost anchor kept, live copy stashed, first-run capture gated (src pins)', () => {
   const dg = fnBody(_src, 'degradeWorkspace');
-  const keep = dg.indexOf('_wsLostAnchor = { name: fileName, docId: root && root.docId, mod: _wsKnownModified }');
+  const keep = dg.indexOf('fileVersions.rememberLoss(fileName, root && root.docId)');
   assert.ok(keep !== -1 && keep < dg.indexOf('stopWorkspaceWatch()'), 'the anchor is kept before stopWorkspaceWatch zeroes it');
   const fn = fnBody(_src, 'reopenWorkspaceDoc');
-  assert.ok(fn.includes('const lost = _wsLostAnchor; _wsLostAnchor = null;'), 'read once, so a later reopen falls back to the slot');
+  assert.ok(fn.includes('const lost = fileVersions.takeLoss();'), 'read once, so a later reopen falls back to the slot');
   assert.ok(fn.includes('const knownFileMod = reopenKnownFileMod({ lost, name, docId: root && root.docId, slotMod: lastAutosaveFileModified() });'));
   const cap = fn.indexOf('const livePayload = capturePayloadOf(root);');
   const dec = fn.indexOf('const sameDocDiverged = bootCopyDiverged({');
@@ -33195,7 +33195,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1168082;
+  const MAX_COMMENT_BYTES = 1167907;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
@@ -35027,22 +35027,49 @@ test('#1196 the prose recipe pairs a roll on your notes with a footnote (guide s
 // ─── workspace sync-safety batch (#840/#842/#845 items 1+2) ───────────────────
 const _fSync = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 test('#840 — the size fingerprint is anchored wherever the mtime anchor is set', () => {
-  // one shared declaration next to the mtime anchor
-  assert.ok(_fSync.includes('let _wsKnownSize = 0;'), '_wsKnownSize declared');
-  // anchorWorkspaceFile captures both from ONE getFile() (post-write, connect, writeH)
-  assert.match(_fSync, /async function anchorWorkspaceFile\(\) \{\s*\n\s*if \(!fileBinding\.folderHandle\) \{ _wsKnownModified = 0; _wsKnownSize = 0; return; \}[\s\S]{0,400}_wsKnownSize = f\.size \|\| 0;/,
-    'anchorWorkspaceFile must reset + capture the size with the mtime');
-  // every direct `_wsKnownModified = file.lastModified` anchor site carries the size twin
-  const direct = _fSync.split('_wsKnownModified = file.lastModified || 0;').length - 1;
-  const twins  = _fSync.split('_wsKnownSize = file.size || 0;').length - 1;
-  assert.ok(direct >= 3, 'expected the reopen, switch and conflict resolution anchors, saw ' + direct);
-  assert.equal(twins, direct, 'every direct mtime anchor site must set _wsKnownSize from the same File');
-  // teardown resets both
-  assert.match(_fSync, /function stopWorkspaceWatch\(\) \{[\s\S]{0,200}_wsKnownModified = 0;\s*\n\s*_wsKnownSize = 0;/, 'stopWorkspaceWatch must drop the size anchor too');
+  const anchor = fnBody(_src, 'anchorWorkspaceFile');
+  assert.match(anchor, /if \(!fileBinding\.folderHandle\) \{ fileVersions\.clearFolder\(\); return; \}/);
+  assert.match(anchor, /const f = await handle\.getFile\(\);\s*if \(fileBinding\.folderHandle !== wf\) return;\s*fileVersions\.observe\(f\);/);
+  for (const fn of ['connectAdoptExisting', 'switchWorkspaceDoc', 'handleExternalChange', 'reopenWorkspaceDoc']) {
+    assert.ok(fnBody(_src, fn).includes('fileVersions.observe(file);'), fn + ' captures the version read, not a later read');
+  }
+  assert.ok(fnBody(_src, 'stopWorkspaceWatch').includes('fileVersions.clearFolder();'));
 });
+const VERSION_OWNER = between(_src, 'const fileVersions = (() => {', '\n})();') + '\n})();';
+const freshVersions = () => new Function(VERSION_OWNER + 'return fileVersions;')();
+test('fileVersions: the folder snapshot, reconnect and detached handle have independent lifetimes', () => {
+  const v = freshVersions(), handle = {};
+  const file = { lastModified: 17, size: 84 };
+  v.observe(file);
+  file.size = 91;
+  v.rememberLoss('one.opml', 'a');
+  v.detach(handle);
+  v.clearFolder();
+  assert.deepEqual(v.folder, { modified: 0, size: 0 });
+  v.observe(file);
+  assert.deepEqual(v.folder, { modified: 17, size: 91 });
+  assert.deepEqual(v.standalone(handle), { modified: 17, size: 84 });
+  assert.deepEqual(v.takeLoss(), { name: 'one.opml', docId: 'a', mod: 17 });
+  assert.equal(v.takeLoss(), null, 'only the next reconnect consumes it');
+  v.recordText(handle, '');
+  assert.deepEqual(v.standalone(handle), { text: '' });
+  assert.equal(v.standalone({}), undefined, 'an unrelated handle has no version');
+  assert.deepEqual(v.folder, { modified: 17, size: 91 });
+});
+test('fileVersions: clients cannot mutate the captured versions or bypass the owner', () => {
+  const v = freshVersions(), handle = {};
+  v.observe({ lastModified: 4, size: 8 });
+  v.recordText(handle, 'copy');
+  assert.throws(() => { v.folder.size = 0; }, TypeError);
+  assert.throws(() => { v.standalone(handle).text = 'bogus'; }, TypeError);
+  assert.throws(() => { v.observe = null; }, TypeError);
+  assert.doesNotMatch(_src, /\b(?:_wsKnownModified|_wsKnownSize|_wsLostAnchor|standaloneVersions)\b/);
+  assert.doesNotMatch(_src, /\bfileVersions\.folder(?:\.\w+)?\s*=(?![=>])/);
+});
+
 test('#840 — the flush pre-write gate and the change detector pass both fingerprints', () => {
   for (const name of ['writeCurrentWorkspaceFile', 'checkExternalChange']) {
-    assert.match(fnBody(_src, name), /reconcileAction\(\{ diskModified: disk\.lastModified, knownModified: _wsKnownModified,\s*diskSize: disk\.size, knownSize: _wsKnownSize, dirty/);
+    assert.match(fnBody(_src, name), /reconcileAction\(\{ diskModified: disk\.lastModified, knownModified: fileVersions\.folder\.modified,\s*diskSize: disk\.size, knownSize: fileVersions\.folder\.size, dirty/);
   }
 });
 test('#842 — taking the disk version preserves the local copy in a file or a restore point', () => {

@@ -66,7 +66,7 @@ function keepForeignAutosave(cur) {
 }
 
 function writeLocalAutosave(payload) {
-  if (payload == null) payload = withFoldedActive(() => JSON.stringify({ root, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), standaloneKey, folderKey, fileModified: (fileBinding.folderHandle ? _wsKnownModified : 0) }));
+  if (payload == null) payload = withFoldedActive(() => JSON.stringify({ root, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), standaloneKey, folderKey, fileModified: (fileBinding.folderHandle ? fileVersions.folder.modified : 0) }));
   try {
     // UXP-147: roll the OUTGOING value into the prev-snapshot slot before overwriting it, throttled
     // so the snapshot trails by ~SNAPSHOT_EVERY_MS. Skipped past the soft limit (two big copies would
@@ -136,7 +136,7 @@ function lastAutosaveSavedAt() {
   try { const d = JSON.parse(localStorage.getItem(AUTOSAVE_KEY) || '{}'); return typeof d.savedAt === 'number' ? d.savedAt : 0; }
   catch (_) { return 0; }
 }
-// (#746) The workspace file's lastModified as we recorded it (_wsKnownModified) at the moment
+// (#746) The workspace file's lastModified as we recorded it (fileVersions.folder.modified) at the moment
 // of this autosave — a FILESYSTEM-clock value, comparable like-for-like against the on-disk
 // file.lastModified at boot. 0 when the autosave predates this field or the doc had no folder
 // file. Distinct from lastAutosaveSavedAt (a wall-clock stamp), which cross-device sync skew

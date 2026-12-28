@@ -35,7 +35,7 @@ by function name:
   reconnect, switch, new doc, delete, save-to, journal-file create, sync-conflict resolve) —
   deliberately NOT per-edit; `workspaceIndex` is not a `_varsVer` doc-cache.
 - **Stability machinery that already exists:** `reconcileDuplicateDocIds` (docId collisions
-  from file copies), the `_wsKnownModified`/`_wsKnownSize` fingerprints (#840, torn/foreign
+  from file copies), the `fileVersions.folder` timestamp and size (#840, torn/foreign
   writes on the *active* file), `safeWriteOpml` (atomic create), the sync-conflict dialog
   (#842/#845), `unmarkedFilesNote` (#845, files without a `<_docid>` are counted, not
   silently dropped).

@@ -42,8 +42,7 @@ async function handleExternalChange(canReloadLossless) {
       const localPayload = copyName ? null : capturePayloadOf(root);   // a manual Save can beat the autosave debounce
       const localId = root.docId;
       adoptDoc(incoming, { fileName: name, fileHandle: handle, workspaceFile: handle });
-      _wsKnownModified = file.lastModified || 0;
-      _wsKnownSize = file.size || 0;
+      fileVersions.observe(file);
       startWorkspaceWatch();
       if (copyName) {
         refreshWorkspaceIndex();

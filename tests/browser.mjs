@@ -2132,7 +2132,7 @@ test('#1440 a view toggle writes nothing; a real edit still writes', { skip: ski
     window.anchorWorkspaceFile = async () => {};
     window.refreshOwnDocInIndex = () => {};
     workspaceDir = { name: 'nb', getFileHandle: async () => fileBinding.folderHandle };
-    fileBinding.folder({ getFile: async () => ({ lastModified: _wsKnownModified, size: _wsKnownSize }) });
+    fileBinding.folder({ getFile: async () => ({ lastModified: fileVersions.folder.modified, size: fileVersions.folder.size }) });
     fileName = 'notes.opml';
     documentEdits.saved();               // the document is SAVED; nothing is pending
   });
@@ -2169,7 +2169,7 @@ test('a keystroke during an in-flight folder write stays unsaved and reaches the
     window.anchorWorkspaceFile = async () => { window.__anchors++; };
     window.refreshOwnDocInIndex = () => {};
     workspaceDir = { name: 'nb', getFileHandle: async () => fileBinding.folderHandle };
-    fileBinding.folder({ getFile: async () => ({ lastModified: _wsKnownModified, size: _wsKnownSize }) });
+    fileBinding.folder({ getFile: async () => ({ lastModified: fileVersions.folder.modified, size: fileVersions.folder.size }) });
     fileName = 'notes.opml';
     root.children[0].text = 'one two'; markDirty(); clearTimeout(autosaveTimer);
     writeAutosavePayloadNow();             // the debounce body: dirty, so it starts the folder write
@@ -2402,7 +2402,7 @@ test('a kept boot copy the file lacks is unsaved and written; one the file has i
       clearTimeout(autosaveTimer); documentEdits.saved();
       workspaceDir = { name: 'nb', getFileHandle: async () => fh };
       await reopenWorkspaceDoc(workspaceDir, 'notes.opml');
-      return { dirty: documentEdits.dirty, kept: root.children[0].text, anchor: _wsKnownModified, bound: fileBinding.folderHandle === fh };
+      return { dirty: documentEdits.dirty, kept: root.children[0].text, anchor: fileVersions.folder.modified, bound: fileBinding.folderHandle === fh };
     }, edited);
     await pg.evaluate(() => { clearTimeout(autosaveTimer); writeAutosavePayloadNow(); });   // the debounce the reopen scheduled, or a view tick
     await waitFn(pg, () => !_wsWriting);

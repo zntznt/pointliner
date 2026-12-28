@@ -77,7 +77,7 @@ async function openFile() {
       const [newHandle] = picked.value;
       const file = await newHandle.getFile();
       const text = await file.text();
-      standaloneVersions.set(newHandle, { text });
+      fileVersions.recordText(newHandle, text);
       await adoptDocWithRestorePoint(fromOpml(text), { fileName: file.name, fileHandle: newHandle });
     } catch(e) { if (e.name!=='AbortError') flashError('Could not open: '+e.message); }
   } else {
@@ -147,9 +147,8 @@ function dlOpml() {
 // Compare the actual OPML read, not a serialization of the adopted document: migrations
 // and assigned ids can change it before the first edit. A detached folder file starts
 // with its workspace fingerprint until the first successful manual save.
-const standaloneVersions = new WeakMap();
 async function checkStandaloneVersion(handle, creating = false) {
-  const known = standaloneVersions.get(handle);
+  const known = fileVersions.standalone(handle);
   try {
     const disk = await handle.getFile();
     if (creating && disk.size === 0) return;
@@ -179,7 +178,7 @@ async function writeH(h, { creating = false, saveAs = false } = {}) {
         await checkStandaloneVersion(previous);
       }
       const w = await h.createWritable(); await w.write(opml); await w.close();
-      standaloneVersions.set(h, { text: opml });
+      fileVersions.recordText(h, opml);
     });
     standaloneWrites = write.catch(() => {});   // a failed save must not block retries
     await write;

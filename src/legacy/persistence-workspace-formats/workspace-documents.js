@@ -48,8 +48,7 @@ async function switchWorkspaceDoc(name) {
     if (saved && saved.scrollY) requestAnimationFrame(() => requestAnimationFrame(() => {
       window.scrollTo(0, Math.min(saved.scrollY, Math.max(0, document.body.scrollHeight - window.innerHeight)));
     }));
-    _wsKnownModified = file.lastModified || 0;                  // sync-safety: anchor to the version we just read
-    _wsKnownSize = file.size || 0;                              // #840: size fingerprint rides the same anchor
+    fileVersions.observe(file);
     startWorkspaceWatch();                                      // sync-safety: watch the newly-open file
     await rememberFolderDoc(workspaceDir, name);   // this is now the doc reopen-on-load restores
     _wsWarned = false; renderWorkspaceAffordance(); refreshWorkspaceIndex(); return true;  // affordance registers the tab + renders the strip

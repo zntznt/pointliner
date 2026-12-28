@@ -38066,6 +38066,23 @@ async function adoptDocWithRestorePoint(newRoot, opts) {
     if (rekeyed) await stashPayloadAsPrev(rekeyed, root.docId);
   }
 }
+// Capture both fields from one disk read. Disconnect retains the old pair even
+// after the watcher clears it. A successful manual write replaces it with exact text.
+const fileVersions = (() => {
+  const empty = Object.freeze({ modified: 0, size: 0 });
+  let folder = empty, lost = null;
+  const manual = new WeakMap();
+  return Object.freeze({
+    get folder() { return folder; },
+    observe(file) { folder = Object.freeze({ modified: file.lastModified || 0, size: file.size || 0 }); },
+    clearFolder() { folder = empty; },
+    rememberLoss(name, docId) { lost = { name, docId, mod: folder.modified }; },
+    takeLoss() { const previous = lost; lost = null; return previous; },
+    detach(handle) { manual.set(handle, folder); },
+    recordText(handle, text) { manual.set(handle, Object.freeze({ text })); },
+    standalone(handle) { return manual.get(handle); },
+  });
+})();
 
 // Rename from the menu header. Without a movable handle this sets the next download name.
 async function commitFileName(rawDisplay) {
@@ -38145,7 +38162,7 @@ async function openFile() {
       const [newHandle] = picked.value;
       const file = await newHandle.getFile();
       const text = await file.text();
-      standaloneVersions.set(newHandle, { text });
+      fileVersions.recordText(newHandle, text);
       await adoptDocWithRestorePoint(fromOpml(text), { fileName: file.name, fileHandle: newHandle });
     } catch(e) { if (e.name!=='AbortError') flashError('Could not open: '+e.message); }
   } else {
@@ -38215,9 +38232,8 @@ function dlOpml() {
 // Compare the actual OPML read, not a serialization of the adopted document: migrations
 // and assigned ids can change it before the first edit. A detached folder file starts
 // with its workspace fingerprint until the first successful manual save.
-const standaloneVersions = new WeakMap();
 async function checkStandaloneVersion(handle, creating = false) {
-  const known = standaloneVersions.get(handle);
+  const known = fileVersions.standalone(handle);
   try {
     const disk = await handle.getFile();
     if (creating && disk.size === 0) return;
@@ -38247,7 +38263,7 @@ async function writeH(h, { creating = false, saveAs = false } = {}) {
         await checkStandaloneVersion(previous);
       }
       const w = await h.createWritable(); await w.write(opml); await w.close();
-      standaloneVersions.set(h, { text: opml });
+      fileVersions.recordText(h, opml);
     });
     standaloneWrites = write.catch(() => {});   // a failed save must not block retries
     await write;
@@ -38298,9 +38314,6 @@ let workspaceIndex = null; // CF-1: the in-memory cross-doc link/backlink index 
 let _wsIndexGen = 0;       // §5.1: the cross-doc generation — monotonic, bumped on every successful index (re)build; every cross-doc memo (wsDocVars, future folder reducers) keys on workspaceIndex.gen, the _varsVer twin for the folder.
 let _wsWriting = null;     // The file and promise of the current version check + atomic write + re-anchor.
 let _wsWarned = false;     // one lost-access warning per event — never re-nag per tick (reset on reconnect/disconnect/swap)
-let _wsLostAnchor = null;  // #1786: the anchor at the moment folder access was lost, read once by the reconnect
-let _wsKnownModified = 0;  // sync-safety: lastModified of the workspace file as we last READ or WROTE it. The pre-write staleness check compares disk vs this; anchored on every load (anchorWorkspaceFile) and after every successful write (post-write getFile().lastModified, NOT wall-clock, so our own writes never read as external).
-let _wsKnownSize = 0;      // sync-safety #840: byte size (File.size) captured with the SAME getFile() as _wsKnownModified, everywhere the anchor is set. The second fingerprint: an external write landing in the same mtime bucket (FAT/exFAT 2s granularity, second-truncating or mtime-preserving sync tools) is caught by its size differing. 0 = never anchored (size-unknown → mtime-only verdict).
 let _wsSelfWriting = false;// sync-safety: true across our own atomic write+move, so the FileSystemObserver / refocus detector ignores the change WE just made (else it'd flag our own save as external and loop).
 let _wsReconciling = false;// sync-safety: a reconcile prompt is open; suppress autosave + further detection until the user decides.
 let _wsPromptSnooze = 0;   // #845: epoch-ms until which a DISMISSED reconcile prompt is not re-asked. Dismissal defers the decision (writes stay paused); it never picks a side.
@@ -38499,7 +38512,7 @@ function workspaceDocList(names) {
 // Folder sync (Dropbox/iCloud/Drive on the workspace folder) can change a doc's
 // file under a live handle. Before overwriting, the app compares the on-disk
 // lastModified against the value it captured when it last read OR wrote the file
-// (`_wsKnownModified`). This pure decision encodes the whole safety contract so
+// (`knownModified`). This pure decision encodes the whole safety contract so
 // the dangerous race logic is Node-testable without a filesystem:
 //   - disk not newer than known        → SAFE to overwrite           → 'write'
 //   - disk newer, but no unsaved edits  → lossless to take theirs     → 'reload'
@@ -38511,7 +38524,7 @@ function workspaceDocList(names) {
 // mtime bucket — FAT/exFAT's 2s granularity, sync clients truncating to whole
 // seconds, sync tools that preserve the SOURCE file's mtime — from our own
 // unchanged write. So the anchor carries a second fingerprint: the BYTE SIZE of
-// the file as we last read/wrote it (`_wsKnownSize`, File.size — free on the same
+// the file as we last read/wrote it (`knownSize`, File.size — free on the same
 // getFile()). At disk <= known, a DIFFERENT size proves the bytes are not our last
 // write → external (prompt/reload by dirty). Sizes unknown (either side missing /
 // non-finite, or knownSize 0 = never anchored) keep the mtime-only verdict, so a
@@ -38934,7 +38947,7 @@ async function connectAdoptExisting(dir, name) {
     // No restoreFocusId: this path only runs when the current doc is blank, so there is no zoom that
     // belongs to the file being opened.
     adoptDoc(fileRoot, { fileName: name, fileHandle: fh, workspaceFile: fh });   // renders, marks clean, sets the title
-    _wsKnownModified = file.lastModified || 0; _wsKnownSize = file.size || 0;   // sync-safety: anchor to the version we just read
+    fileVersions.observe(file);   // sync-safety: anchor to the version we just read
     startWorkspaceWatch();             // sync-safety: watch the connected file
     await rememberFolderDoc(dir, name);
     if (fileBinding.folderHandle !== fh || workspaceDir !== dir) return;
@@ -39008,7 +39021,7 @@ async function reopenWorkspaceDoc(dir, name) {
     workspaceDir = null; try { await idbDel(WORKSPACE_KEY); } catch (_) {}
     return false;
   }
-  const lost = _wsLostAnchor; _wsLostAnchor = null;
+  const lost = fileVersions.takeLoss();
   // Read first: nothing may wait between judging the document on screen and binding it.
   let fileRoot;
   try { fileRoot = fromOpml(await file.text()); } catch (_) { fileRoot = null; }
@@ -39120,8 +39133,7 @@ async function reopenWorkspaceDoc(dir, name) {
       } else if (localId) await keepOtherDocument();
     }
   }
-  _wsKnownModified = file.lastModified || 0;             // sync-safety: anchor to the on-disk version
-  _wsKnownSize = file.size || 0;                         // #840: size fingerprint rides the same anchor
+  fileVersions.observe(file);
   if (localAhead) markDirty();                           // after the anchor: the debounce writes the kept copy, checked against it
   startWorkspaceWatch();                                 // sync-safety: watch the reopened file
   _wsWarned = false;
@@ -39299,8 +39311,7 @@ async function switchWorkspaceDoc(name) {
     if (saved && saved.scrollY) requestAnimationFrame(() => requestAnimationFrame(() => {
       window.scrollTo(0, Math.min(saved.scrollY, Math.max(0, document.body.scrollHeight - window.innerHeight)));
     }));
-    _wsKnownModified = file.lastModified || 0;                  // sync-safety: anchor to the version we just read
-    _wsKnownSize = file.size || 0;                              // #840: size fingerprint rides the same anchor
+    fileVersions.observe(file);
     startWorkspaceWatch();                                      // sync-safety: watch the newly-open file
     await rememberFolderDoc(workspaceDir, name);   // this is now the doc reopen-on-load restores
     _wsWarned = false; renderWorkspaceAffordance(); refreshWorkspaceIndex(); return true;  // affordance registers the tab + renders the strip
@@ -39461,7 +39472,7 @@ async function deleteWorkspaceDoc(name) {
 // their own message.
 async function teardownWorkspace() {
   if (fileBinding.folderHandle) {
-    standaloneVersions.set(fileBinding.folderHandle, { modified: _wsKnownModified, size: _wsKnownSize });
+    fileVersions.detach(fileBinding.folderHandle);
   }
   workspaceDir = null; pendingDir = null;
   fileBinding.leaveFolder(); _wsWarned = false;
@@ -39485,7 +39496,7 @@ async function disconnectWorkspace() {
 // and warn once. Called from both the auto-write path and the manual Save path so they
 // behave identically on access loss.
 function degradeWorkspace(msg) {
-  if (fileBinding.folderHandle) _wsLostAnchor = { name: fileName, docId: root && root.docId, mod: _wsKnownModified };   // #1786: stopWorkspaceWatch zeroes it; reconnect needs it
+  if (fileBinding.folderHandle) fileVersions.rememberLoss(fileName, root && root.docId);   // #1786: stopWorkspaceWatch zeroes it; reconnect needs it
   if (fileBinding.handle === fileBinding.folderHandle) fileBinding.release();   // Save must not retry an unreadable folder target as an unchecked standalone write.
   else fileBinding.leaveFolder();
   workspaceIndex = null;   // CF-1: lost folder access -> drop the cross-doc index
@@ -39494,20 +39505,15 @@ function degradeWorkspace(msg) {
   showWorkspaceWarn(msg || 'Lost access to the folder. Reconnect, or use Save as to keep your work.');
 }
 
-// sync-safety: record the current workspace file's on-disk lastModified as our
-// reference point. Called after every load and every successful write. Best-effort:
-// a read failure leaves the prior anchor (the staleness check then errs toward 'prompt',
-// which is the safe direction). Reads the LIVE handle's lastModified, so this is the
-// filesystem's clock, not wall-clock — our own writes won't later read as external.
+// Use the filesystem clock, not the wall clock. A failed read keeps the prior pair.
 async function anchorWorkspaceFile() {
-  if (!fileBinding.folderHandle) { _wsKnownModified = 0; _wsKnownSize = 0; return; }
+  if (!fileBinding.folderHandle) { fileVersions.clearFolder(); return; }
   try {
     const wf = fileBinding.folderHandle;
     const handle = await workspaceDir.getFileHandle(fileName);
     const f = await handle.getFile();
     if (fileBinding.folderHandle !== wf) return;
-    _wsKnownModified = f.lastModified || 0;
-    _wsKnownSize = f.size || 0;            // #840: the same getFile() carries the byte-size fingerprint
+    fileVersions.observe(f);
   }
   catch (_) { /* keep the prior anchor; a real loss surfaces via degradeWorkspace on write */ }
 }
@@ -39586,8 +39592,8 @@ async function writeCurrentWorkspaceFile({ explicit = false, creating = false, f
       const handle = await dir.getFileHandle(name);
       const disk = await handle.getFile();
       if (!current() || _wsReconciling) return 'swapped';
-      const action = reconcileAction({ diskModified: disk.lastModified, knownModified: _wsKnownModified,
-        diskSize: disk.size, knownSize: _wsKnownSize, dirty: documentEdits.dirty, creating });
+      const action = reconcileAction({ diskModified: disk.lastModified, knownModified: fileVersions.folder.modified,
+        diskSize: disk.size, knownSize: fileVersions.folder.size, dirty: documentEdits.dirty, creating });
       if (action !== 'write') return action;
     }
     const gen0 = documentEdits.generation, doc0 = root.docId;
@@ -39603,7 +39609,7 @@ async function writeCurrentWorkspaceFile({ explicit = false, creating = false, f
       return outcome;
     } finally {
       // Disconnect during the move or anchor read keeps this version.
-      if (!fileBinding.folderHandle && fileBinding.handle === file) standaloneVersions.set(file, { text: opml });
+      if (!fileBinding.folderHandle && fileBinding.handle === file) fileVersions.recordText(file, opml);
     }
   }
 }
@@ -39658,8 +39664,7 @@ async function handleExternalChange(canReloadLossless) {
       const localPayload = copyName ? null : capturePayloadOf(root);   // a manual Save can beat the autosave debounce
       const localId = root.docId;
       adoptDoc(incoming, { fileName: name, fileHandle: handle, workspaceFile: handle });
-      _wsKnownModified = file.lastModified || 0;
-      _wsKnownSize = file.size || 0;
+      fileVersions.observe(file);
       startWorkspaceWatch();
       if (copyName) {
         refreshWorkspaceIndex();
@@ -39850,8 +39855,8 @@ async function checkExternalChange() {
   let disk;
   try { const handle = await workspaceDir.getFileHandle(fileName); disk = await handle.getFile(); } catch (_) { return; }
   if (fileBinding.folderHandle !== wf || root !== doc || _wsWriting || _wsReconciling || _wsSelfWriting) return;
-  const action = reconcileAction({ diskModified: disk.lastModified, knownModified: _wsKnownModified,
-    diskSize: disk.size, knownSize: _wsKnownSize, dirty: documentEdits.dirty });
+  const action = reconcileAction({ diskModified: disk.lastModified, knownModified: fileVersions.folder.modified,
+    diskSize: disk.size, knownSize: fileVersions.folder.size, dirty: documentEdits.dirty });
   if (action === 'reload') await handleExternalChange(true);
   else if (action === 'prompt') await handleExternalChange(false);
 }
@@ -39867,8 +39872,7 @@ function startWorkspaceWatch() {
 }
 function stopWorkspaceWatch() {
   if (_wsObserver) { try { _wsObserver.disconnect(); } catch (_) {} _wsObserver = null; }
-  _wsKnownModified = 0;
-  _wsKnownSize = 0;
+  fileVersions.clearFolder();
 }
 // (2) refocus reload — universal fallback, registered once
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { syncDayRollover(); checkExternalChange(); } });
@@ -49998,7 +50002,7 @@ async function bindReopenedFile(handle, current) {
     if (current()) flashError('Could not read the file. Use Save As to keep your work.');
     return false;
   }
-  standaloneVersions.set(handle, { text });
+  fileVersions.recordText(handle, text);
   fileBinding.standalone(handle);
   if (differs) documentEdits.missingFromFile();   // not a new edit; never clear edits made during the read
   updateDirtyDot();
@@ -50102,7 +50106,7 @@ function cancelPendingAutosave() {
 // The debounce body, extracted so the pagehide flush below can run it synchronously.
 function writeAutosavePayloadNow() {
   cancelPendingAutosave();   // a flush writes now, so the queued idle-time copy must not write again
-  const payload = withFoldedActive(() => JSON.stringify({ root, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), standaloneKey, folderKey, fileModified: (fileBinding.folderHandle ? _wsKnownModified : 0) }));
+  const payload = withFoldedActive(() => JSON.stringify({ root, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), standaloneKey, folderKey, fileModified: (fileBinding.folderHandle ? fileVersions.folder.modified : 0) }));
   // A shared snapshot never writes the browser slot: the embed wins every reload, so it could never
   // read the write back, and the slot belongs to the user's OWN document on this origin.
   let opfsWrite;
@@ -50387,7 +50391,7 @@ function keepForeignAutosave(cur) {
 }
 
 function writeLocalAutosave(payload) {
-  if (payload == null) payload = withFoldedActive(() => JSON.stringify({ root, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), standaloneKey, folderKey, fileModified: (fileBinding.folderHandle ? _wsKnownModified : 0) }));
+  if (payload == null) payload = withFoldedActive(() => JSON.stringify({ root, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), standaloneKey, folderKey, fileModified: (fileBinding.folderHandle ? fileVersions.folder.modified : 0) }));
   try {
     // UXP-147: roll the OUTGOING value into the prev-snapshot slot before overwriting it, throttled
     // so the snapshot trails by ~SNAPSHOT_EVERY_MS. Skipped past the soft limit (two big copies would
@@ -50457,7 +50461,7 @@ function lastAutosaveSavedAt() {
   try { const d = JSON.parse(localStorage.getItem(AUTOSAVE_KEY) || '{}'); return typeof d.savedAt === 'number' ? d.savedAt : 0; }
   catch (_) { return 0; }
 }
-// (#746) The workspace file's lastModified as we recorded it (_wsKnownModified) at the moment
+// (#746) The workspace file's lastModified as we recorded it (fileVersions.folder.modified) at the moment
 // of this autosave — a FILESYSTEM-clock value, comparable like-for-like against the on-disk
 // file.lastModified at boot. 0 when the autosave predates this field or the doc had no folder
 // file. Distinct from lastAutosaveSavedAt (a wall-clock stamp), which cross-device sync skew
