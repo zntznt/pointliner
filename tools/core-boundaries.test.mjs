@@ -6,6 +6,17 @@ import { parseSource } from './architecture-map.mjs';
 
 const allowed = new Set(['Math', 'Number', 'String', 'RegExp', 'parseInt', 'parseFloat', 'isFinite', 'undefined']);
 
+// Object.keys(value) and Object.create(null), written plainly. A map without a prototype is how names
+// such as `constructor` stay ordinary keys; any other prototype would be a hidden input.
+function objectCall(identifier) {
+  const member = identifier.parent, call = member.parent;
+  if (member.type !== 'MemberExpression' || member.object !== identifier || member.computed || member.optional ||
+      call.type !== 'CallExpression' || call.callee !== member || call.optional || call.arguments.length !== 1) return false;
+  const [arg] = call.arguments;
+  return member.property.name === 'keys' ? arg.type !== 'SpreadElement'
+    : member.property.name === 'create' && arg.type === 'Literal' && arg.raw === 'null';
+}
+
 function check(code) {
   const source = parseSource(code, 'module', {
     ImportExpression() { assert.fail('dynamic import'); },
@@ -27,11 +38,9 @@ function check(code) {
   // Module through-references include even language globals and typeof probes.
   for (const { identifier } of scope.through) {
     const { name, parent } = identifier;
-    // Collection operations used by the import parsers, not arbitrary static methods.
+    // Exact operations the parsers use, not arbitrary static methods.
     if (name === 'Set' && parent.type === 'NewExpression' && parent.callee === identifier) continue;
-    if (name === 'Object' && parent.type === 'MemberExpression' && parent.object === identifier &&
-        !parent.computed && parent.property.name === 'keys' &&
-        parent.parent.type === 'CallExpression' && parent.parent.callee === parent) continue;
+    if (name === 'Object' && objectCall(identifier)) continue;
     assert.ok(allowed.has(name), 'ambient dependency: ' + name);
   }
 }
@@ -46,6 +55,12 @@ test('boundary distinguishes local names from hidden inputs and rejects module s
   const sample = expr => `function f(root) { return ${expr}; } export { f };`;
   check(sample('Math.abs(root.document)'));
   check(sample('new Set(Object.keys(root))'));
+  check(sample('Object.create(null)'));
+  for (const expr of ['Object', 'new Object()', 'Object.create', 'Object.create()', 'Object.create(root)', 'Object.create(undefined)',
+    'Object.create("null")', 'Object.create(null, root)', 'Object.create(...root)', 'Object["create"](null)', 'Object?.create(null)',
+    'Object.create?.(null)', 'new Object.create(null)', 'root(Object.create)', 'Object.create.call(null, null)', 'Object.keys()',
+    'Object.keys(root, 1)', 'Object.keys(...root)', 'Object?.keys(root)', 'Object.getPrototypeOf(root)', 'Object.prototype'])
+    assert.throws(() => check(sample(expr)), /ambient dependency: Object/, expr);
   for (const expr of ['Set.prototype', 'Object.keys', 'Object.assign(root, {})', 'typeof window', 'process', 'markDirty()', 'globalThis'])
     assert.throws(() => check(sample(expr)), /ambient dependency/);
   assert.throws(() => check(sample('import("x")')), /dynamic import/);

@@ -1775,6 +1775,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `diceShaped` — Does a body look like a roll? Dice first ({2d6+a}), OR a die inside a body that is otherwise
 - `diceArithProbe` — The body with every die read as 1, when what is left is arithmetic (any name reads as 1 too),
 - `DICE_ATTEMPT` — A die STARTED but missing its number of sides: {2d}, {2d+3}, {10d}. The `d` must be followed by
+
+[`src/core/grammar-syntax.mjs`](../src/core/grammar-syntax.mjs)
+
 - `splitTopLevel` — Split `str` on top-level `sep`, ignoring separators nested inside {...}.
 - `braceDepthExceeds` — The brace walks that call matchBrace from every `{` (mdInline's nested pass, promoteInlineShorthand)
 - `matchBrace` — Index of the `}` matching the `{` at `open`; -1 if unmatched.
@@ -1783,6 +1786,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `parseAlt` — One alternative "template 2" → {template, weight}; trailing integer = weight.
 - `parseRules` — Parse a multi-line definition into {rules:{name:[{template,weight}]}, order:[]}.
 - `parseRulesLoose` — #582: the TOLERANT twin of parseRules, for DATA PACKS ONLY. The strict parseRules
+
+[`src/legacy/generation-indexes.js`](../src/legacy/generation-indexes.js)
+
 - `altWeight` — Weighted random choice among [{...,weight}] entries.
 - `pickWeightedAlt`
 - `GRAMMAR_OUTPUT_CAP` — Replace every {...} in a template via resolveBrace, recursively.
