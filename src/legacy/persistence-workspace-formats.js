@@ -487,66 +487,7 @@ async function clearLastFileHandle() { try { await idbDel(LASTFILE_KEY); } catch
 // tabs analysis); a tab is a distinct workspace file.
 let openTabs = [];   // [filename, …] in tab order
 
-// Add `name` to the tab list if absent (no duplicates — a file is one tab). Returns a
-// NEW list (pure); callers assign + persist. Order: append (newly opened goes last).
-function tabAdd(tabs, name) {
-  if (!name) return tabs.slice();
-  return tabs.includes(name) ? tabs.slice() : [...tabs, name];
-}
-
-// Close `name`. Returns { tabs, nextActive } where nextActive is the filename to switch
-// to IF the closed tab was the active one (else null — no switch needed). Picks the
-// neighbor at the same index (the tab that slid into its place), falling back to the new
-// last tab, or null when the strip is now empty. Pure.
-function tabClose(tabs, name, active) {
-  const i = tabs.indexOf(name);
-  if (i < 0) return { tabs: tabs.slice(), nextActive: null };
-  const next = tabs.filter(t => t !== name);
-  if (name !== active) return { tabs: next, nextActive: null };   // closed a background tab
-  if (!next.length) return { tabs: next, nextActive: null };      // closed the last tab
-  const pick = next[Math.min(i, next.length - 1)];                // the tab now at that slot
-  return { tabs: next, nextActive: pick };
-}
-
-// #1514: which tab the STRIP's focus lands on after `name` closes -- the tab that slid into its
-// slot, else the new last one, else null (nothing left to focus; the strip is gone). Same rule
-// `tabClose` uses to pick `nextActive`, but applied whether or not the closed tab was the active
-// one: `nextActive` answers "which document do we switch to", which is null for a background tab,
-// and focus still has to go somewhere. Pure.
-function tabFocusAfterClose(tabs, name) {
-  const i = tabs.indexOf(name);
-  if (i < 0) return null;
-  const next = tabs.filter(t => t !== name);
-  return next.length ? next[Math.min(i, next.length - 1)] : null;
-}
-
-// #1514 (P4): closing a tab is a state change with no visual echo for a keyboard user -- the strip
-// just has one fewer chip. `display` is the displayName, not the filename. Pure.
-function tabCloseSay(display, remaining) {
-  const left = remaining === 1 ? '1 document open' : remaining + ' documents open';
-  return 'Closed ' + display + '. ' + (remaining ? left + '.' : 'No documents open.');
-}
-
-// The filename `dir` steps away from `active` in the tab order, wrapping. dir = +1 next,
-// -1 previous. Returns null when there are fewer than 2 tabs (nothing to cycle to). Pure.
-function tabCycle(tabs, active, dir) {
-  if (tabs.length < 2) return null;
-  const i = tabs.indexOf(active);
-  if (i < 0) return tabs[0];
-  return tabs[(i + dir + tabs.length) % tabs.length];
-}
-
-// Pure: the File-menu affordance state machine. Precedence — the capability gate wins
-// first, then a live connection (split by whether the current doc is folder-backed:
-// 'connected' = Save writes here; 'connected-detached' = folder connected but this doc
-// isn't in it, Finding 8), then a rehydrated-but-unpermissioned handle, else the offer
-// to connect. (Node-testable; no DOM.)
-function workspaceAffordance({ hasWorkspace, connected, pending, backed }) {
-  if (!hasWorkspace) return 'invite';
-  if (connected) return backed ? 'connected' : 'connected-detached';
-  if (pending) return 'reconnect';
-  return 'connect';
-}
+import { tabAdd, tabClose, tabFocusAfterClose, tabCloseSay, tabCycle, workspaceAffordance } from '../core/workspace-navigation.mjs';
 
 // Pure: the document's title — its first point's display text, first line, markdown
 // stripped. Empty when the document has no points (or an empty first point). Used to
@@ -644,75 +585,7 @@ function workspaceDocList(names) {
   return out.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
 }
 
-// ── sync-safety pure cores (folder-backed write reconciliation) ───────────────
-// Folder sync (Dropbox/iCloud/Drive on the workspace folder) can change a doc's
-// file under a live handle. Before overwriting, the app compares the on-disk
-// lastModified against the value it captured when it last read OR wrote the file
-// (`_wsKnownModified`). This pure decision encodes the whole safety contract so
-// the dangerous race logic is Node-testable without a filesystem:
-//   - disk not newer than known        → SAFE to overwrite           → 'write'
-//   - disk newer, but no unsaved edits  → lossless to take theirs     → 'reload'
-//   - disk newer AND unsaved edits      → genuine divergence          → 'prompt'
-// `knownModified` null/0 (never anchored, e.g. a brand-new file) is treated as
-// "we own it" → 'write' (there is nothing on disk we could be clobbering).
-//
-// #840: mtime alone cannot distinguish an EXTERNAL write that landed in the same
-// mtime bucket — FAT/exFAT's 2s granularity, sync clients truncating to whole
-// seconds, sync tools that preserve the SOURCE file's mtime — from our own
-// unchanged write. So the anchor carries a second fingerprint: the BYTE SIZE of
-// the file as we last read/wrote it (`_wsKnownSize`, File.size — free on the same
-// getFile()). At disk <= known, a DIFFERENT size proves the bytes are not our last
-// write → external (prompt/reload by dirty). Sizes unknown (either side missing /
-// non-finite, or knownSize 0 = never anchored) keep the mtime-only verdict, so a
-// pre-#840 caller or a fresh anchor never regresses to a false prompt.
-// RESIDUAL (documented, accepted): an external write with an identical mtime AND
-// an identical byte size remains undetectable — mtime+size is the practical
-// fingerprint short of hashing the file on every check.
-function reconcileAction({ diskModified, knownModified, diskSize, knownSize, dirty, creating = false }) {
-  // A newly allocated file has its own mtime, and no anchor yet. Only an empty
-  // target is safe to initialize. A non-empty file won the name race; ask first.
-  if (creating) return diskSize === 0 ? 'write' : 'prompt';
-  const disk = Number(diskModified) || 0;
-  const known = Number(knownModified) || 0;
-  if (disk <= known) {
-    const ds = Number(diskSize), ks = Number(knownSize);
-    const sizesKnown = Number.isFinite(ds) && Number.isFinite(ks) && ks > 0;
-    if (!sizesKnown || ds === ks) return 'write';   // disk is what we last saw — safe
-    // same mtime bucket but different bytes → an external write we would otherwise clobber
-  }
-  return dirty ? 'prompt' : 'reload';    // disk changed externally
-}
-
-// #746 pure decision: at boot, is the on-disk file the authoritative copy (vs the local
-// autosave)? Prefer a LIKE-FOR-LIKE filesystem-mtime comparison — the on-disk mtime against the
-// mtime we recorded when we last wrote the file (knownFileMod, same clock). Only when no mtime
-// was recorded (a pre-#746 autosave, or a doc that never had a folder file) fall back to the
-// legacy wall-clock savedAt compare, which cross-device sync skew can invert. Testable without a
-// filesystem so the clock-skew data-loss case is pinned.
-function bootPrefersFile({ diskModified, knownFileMod, localSavedAt }) {
-  const disk = Number(diskModified) || 0;
-  const known = Number(knownFileMod) || 0;
-  if (known > 0) return disk > known;              // same filesystem clock — robust
-  return disk >= (Number(localSavedAt) || 0);      // legacy fallback (no recorded mtime)
-}
-// Pure: do two toOpml() outputs hold the same document? toOpml carries no clock, so a boot copy
-// that only moved view state serializes byte-identical and never reads as unsaved.
-function sameSavedOpml(a, b) {
-  return String(a) === String(b);
-}
-// Pure (#1785): did the file win over a copy of the SAME document that holds something the file
-// lacks? The browser slot records the mtime from BEFORE the folder write it triggered, so after any
-// edit the file reads as newer at boot; only different content is a real divergence worth a restore
-// point and an "updated elsewhere" notice.
-function bootCopyDiverged({ knownFileMod, localId, fileId, localOpml, fileOpml }) {
-  return Number(knownFileMod) > 0 && !!localId && localId === fileId && !sameSavedOpml(localOpml, fileOpml);
-}
-// Pure (#1786): the file mtime to compare against on reopen. A reconnect after lost access has the
-// anchor this session last wrote, newer than a browser slot that may have stopped updating (a doc
-// past the localStorage ceiling); it applies only to the same file and document it was taken from.
-function reopenKnownFileMod({ lost, name, docId, slotMod }) {
-  return lost && lost.mod > 0 && lost.name === name && lost.docId && lost.docId === docId ? lost.mod : slotMod;
-}
+import { reconcileAction, bootPrefersFile, sameSavedOpml, bootCopyDiverged, reopenKnownFileMod } from '../core/workspace-sync.mjs';
 
 // Pure: the temp filename for an atomic write. We write here, then move() over the
 // real name, so a sync tool or a crash can never observe a half-written target.
