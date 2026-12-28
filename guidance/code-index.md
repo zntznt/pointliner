@@ -791,7 +791,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## render
 
-[`src/legacy/render-bases.js`](../src/legacy/render-bases.js)
+[`src/legacy/render-bases/outline.js`](../src/legacy/render-bases/outline.js)
 
 - `_lastViewport` — The viewport render() last drew. render() is the one door every zoom
 - `render`
@@ -799,7 +799,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## virtual list
 
-[`src/legacy/render-bases.js`](../src/legacy/render-bases.js)
+[`src/legacy/render-bases/virtual-list.js`](../src/legacy/render-bases/virtual-list.js)
 
 - `pushRows` — pos/size are the node's 1-based position among its VISIBLE siblings and that
 - `pushSearchRows` — `anc`/`states`/`needTags` are threaded exactly as computeMatchSet threads them, and for the same
@@ -819,6 +819,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `isVisible`
 - `countHiddenDone` — Pure (MOBILE-2): count the checked to-dos anywhere in `tree` that
 - `flashHiddenIfDone` — A checked to-do is filtered out of the outline while show-done is off, so the row
+
+[`src/legacy/render-bases/repeating-tasks.js`](../src/legacy/render-bases/repeating-tasks.js)
+
 - `repeatIsDateless` — A repeat phrase with no date to anchor it is INERT (#1504).
 - `repeatNeedsDate`
 - `commitTodoDone` — Recurring tasks (#462): when a dated to-do carrying a `repeat` property flips to done,
@@ -830,7 +833,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## interactive table widget
 
-[`src/legacy/render-bases.js`](../src/legacy/render-bases.js)
+[`src/legacy/render-bases/table-cells.js`](../src/legacy/render-bases/table-cells.js)
 
 - `mtSel`
 - `mtDrag`
@@ -862,7 +865,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## variable base (rows project as document variables)
 
-[`src/legacy/render-bases.js`](../src/legacy/render-bases.js)
+[`src/legacy/render-bases/variable-base.js`](../src/legacy/render-bases/variable-base.js)
 
 - `varBaseName` — Pure: one addressable name segment from user cell/header text. Lowercase, runs of
 - `isVarBase` — Pure over the node: project a variable base's rows into variable defs.
@@ -873,7 +876,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## query base (QP-2 Phase A)
 
-[`src/legacy/render-bases.js`](../src/legacy/render-bases.js)
+[`src/legacy/render-bases/query-base.js`](../src/legacy/render-bases/query-base.js)
 
 - `_qbaseCache` — A base carrying node.qbase = { expr, cols:[{name, field}] } sources its rows from
 - `_queryPillCache` — Query-PILL row cache (#451 item 4): renderQueryPill runs a full-document queryRows on
@@ -894,11 +897,14 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `listMoveIndices` — Where a moved row lands in its list: {from, to} indices into the list's children for moving `nid`
 - `qbaseRowAfterDelete` — Focus after a list table deletes `nid`: the next row as shown, else the previous, else null. Pure.
 
-[`src/legacy/render-bases.js`](../src/legacy/render-bases.js)
+[`src/legacy/render-bases/query-base.js`](../src/legacy/render-bases/query-base.js)
 
 - `pointTitleParts` — The part of a point's text its Name cell renames: after the block prefix, checkbox and leading
 - `retitleText` — The text with its title part replaced; pills, tags, the prefix and later lines stay as they were. Pure.
 - `qbaseModel`
+
+[`src/legacy/render-bases/table-commit.js`](../src/legacy/render-bases/table-commit.js)
+
 - `mtModel`
 - `_mtModelReadCacheVer` — Read-only twin of mtModel for PAINT paths (widget build, cell patch, focusin): they
 - `_mtEditSession`
@@ -928,7 +934,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `mtColAggKind` — Return the current aggregate kind ('sum'|'avg'|'count'|'min'|'max'|'none')
 - `aggKindLabel` — Display label for an aggregate kind — what the Calculate footer shows beside the
 
-[`src/legacy/render-bases.js`](../src/legacy/render-bases.js)
+[`src/legacy/render-bases/formula-dialog.js`](../src/legacy/render-bases/formula-dialog.js)
 
 - `mtAggregateText` — Pure (#1584): the text a base holds once colIdx (0-based) totals with `fn`. Adds/removes the
 - `mtApplyAggregate` — Apply an aggregate function to colIdx (0-based); calls mtRecompute + refreshTable to show
@@ -937,7 +943,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## column model ops (reuse the same model logic the header gestures used; now
 
-[`src/legacy/render-bases.js`](../src/legacy/render-bases.js)
+[`src/legacy/render-bases/table-structure.js`](../src/legacy/render-bases/table-structure.js)
 
 - `effectiveAlign` — exposed as explicit, keyboard-reachable panel actions) ───────────────────
 - `mtSetAlign`
@@ -961,12 +967,15 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## row model ops (mirror the column ops; surfaced in the Row menu)
 
-[`src/legacy/render-bases.js`](../src/legacy/render-bases.js)
+[`src/legacy/render-bases/table-structure.js`](../src/legacy/render-bases/table-structure.js)
 
 - `mtLastDataRow` — All are footer-aware: the Calculate footer (when present) is the data-only last row,
 - `mtMoveRow`
 - `mtInsertRow`
 - `mtDeleteRow`
+
+[`src/legacy/render-bases/row-column-menus.js`](../src/legacy/render-bases/row-column-menus.js)
+
 - `mtPanelReturn`
 - `hideColPanel`
 - `_mtPanelOpenGuard` — One-shot dismissal guard (#811). Menus opened from a MOUSEDOWN-activated control
@@ -979,7 +988,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## whole-base operations (surfaced on the base bullet's menu)
 
-[`src/legacy/render-bases.js`](../src/legacy/render-bases.js)
+[`src/legacy/render-bases/table-selection.js`](../src/legacy/render-bases/table-selection.js)
 
 - `baseFrozenMarkdown` — Portable copy serializers (pure, text-in/text-out → unit-testable). "Frozen" bakes
 - `baseRecipeMarkdown`
@@ -992,7 +1001,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## base view system (BV-1)
 
-[`src/legacy/render-bases.js`](../src/legacy/render-bases.js)
+[`src/legacy/render-bases/view-switcher.js`](../src/legacy/render-bases/view-switcher.js)
 
 - `mtViewSwitcherHtml` — node.view = { kind: 'board', groupBy: colIdx } (absent = table view;
 - `viewNeedHint` — #1707: what a dimmed Board/Calendar button needs, naming a door this base HAS. A query base's
@@ -1002,6 +1011,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `boardBlockReason`
 - `mtSetView`
 - `mtBaseChromeHtml` — The strip(s) above a base's grid or board: the query strip (query bases) and the
+
+[`src/legacy/render-bases/sorting-and-editing.js`](../src/legacy/render-bases/sorting-and-editing.js)
+
 - `sortReading` — #1469: which reading a Sort will apply to one column — the user's role when they set one,
 - `SORT_READING_COPY` — What that reading is CALLED, in the user's words. `as` names it in the menu section; `asc`/
 - `sortReadingCopy`
@@ -1013,7 +1025,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## table-view-proposal.md slice 4: a list table's rows are its list's points
 
-[`src/legacy/render-bases.js`](../src/legacy/render-bases.js)
+[`src/legacy/render-bases/query-rows.js`](../src/legacy/render-bases/query-rows.js)
 
 - `qbaseTitleHtml` — Only a LIST-SCOPED base adds, moves, renames and deletes them. Each write is one undo step,
 - `qbaseCaption` — A list's table view names its list, not an empty search (table-view-proposal.md slice 1).
@@ -1036,13 +1048,16 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## FR-1 per-role cell editors
 
-[`src/legacy/render-bases.js`](../src/legacy/render-bases.js)
+[`src/legacy/render-bases/cell-editors.js`](../src/legacy/render-bases/cell-editors.js)
 
 - `_cellPopEl` — While a Date- or Status-role cell is focused for editing, a popover under the cell
 - `hideCellPop`
 - `showCellEditorPop`
 - `scheduleCellPopHide` — The deferred hide shared by both cell focusout paths: only a genuine focus-leave
 - `mtSetCellValue` — Write ONE cell's value through the correct commit path — the keyboard door's writer
+
+[`src/legacy/render-bases/base-settings.js`](../src/legacy/render-bases/base-settings.js)
+
 - `mtWireBaseChrome` — Wire the shared base chrome (query strip + view switcher + the query base's
 - `mtAddRowsCapSection` — The rows-cap section: All / 5 / 10 / 20, applied to node.baseRows (null = all).
 - `showBaseRowsMenu` — The rows-cap menu (the chrome button's pointer path). Reuses the shared
@@ -1051,6 +1066,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `showQColPanel` — #1707: a query base's Column menu. Its header click is the sort door, so this opens on right-click,
 - `showBaseColumnsMenu` — The bullet-menu door to per-column ops (#811): list the base's columns; picking
 - `mtCollapsedHost` — Move one card (data row) to another lane: write the keyword into the groupBy
+
+[`src/legacy/render-bases/board-cards-calendar.js`](../src/legacy/render-bases/board-cards-calendar.js)
+
 - `bvMoveCard`
 - `showCardMenu`
 - `buildBoardWidget` — The board view (BV-1): lanes are the owning sequence's states in declared order,
@@ -1060,9 +1078,21 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `mtMoveRowTo` — Move a row to an absolute index. mtMoveRow only steps by ±1 (it is the menu's Up/Down), and a
 - `_calMonthByNode` — The calendar view (BV-3): the FR-1 date column places each row on a month grid.
 - `buildCalendarWidget`
+
+[`src/legacy/render-bases/table-widget.js`](../src/legacy/render-bases/table-widget.js)
+
 - `buildTableWidget`
+
+[`src/legacy/render-bases/cell-interaction.js`](../src/legacy/render-bases/cell-interaction.js)
+
 - `mtWireCells` — #955: the cell edit/nav layer, shared by the table and the NON-TABLE views. It closes over only
+
+[`src/legacy/render-bases/selection-gestures.js`](../src/legacy/render-bases/selection-gestures.js)
+
 - `mtInitGlobal` — global gesture + keyboard handlers for table cell selection (attached once)
+
+[`src/legacy/render-bases/outline-row.js`](../src/legacy/render-bases/outline-row.js)
+
 - `_descCache` — Total descendant count for a node's collapse-count badge. Memoized on _varsVer (#451
 - `countDescendants`
 - `renderRow`
@@ -1964,7 +1994,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `brokenNodeMessage`
 - `collectBrokenLinks`
 
-[`src/legacy/panels-recognition.js`](../src/legacy/panels-recognition.js)
+[`src/legacy/panels-recognition/timeline.js`](../src/legacy/panels-recognition/timeline.js)
 
 - `timelineOpen` — The graph's chronological twin: a full-viewport overlay listing every dated point
 - `openTimeline`
@@ -2852,7 +2882,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## #1509: what a search says when the view is ZOOMED
 
-[`src/legacy/panels-recognition.js`](../src/legacy/panels-recognition.js)
+[`src/legacy/panels-recognition/search-controls.js`](../src/legacy/panels-recognition/search-controls.js)
 
 - `searchScopeSay` — The count and the empty state are scoped to the zoom root, so a search must say when the zoom
 - `searchMatchCounts` — The empty state's sentence, same rule. Kept beside its announcement so the two cannot drift into
@@ -2860,7 +2890,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## search wiring
 
-[`src/legacy/panels-recognition.js`](../src/legacy/panels-recognition.js)
+[`src/legacy/panels-recognition/search-controls.js`](../src/legacy/panels-recognition/search-controls.js)
 
 - `searchDebounce`
 - `applySearch` — Apply a search query and re-render. Heavy keystroke-driven searches go
@@ -2868,7 +2898,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## saved searches wiring
 
-[`src/legacy/panels-recognition.js`](../src/legacy/panels-recognition.js)
+[`src/legacy/panels-recognition/search-controls.js`](../src/legacy/panels-recognition/search-controls.js)
 
 - `syncSearchSave` — The star toggles the current query in root.savedSearches (the bookmark model:
 - `renderSavedSearches`
@@ -2882,12 +2912,18 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `chipTemplateSpan` — Where the placeholder sits inside the label, or null when the label is a complete operator.
 - `chipTemplateSay` — P4: picking a template chip is not a silent no-op. It says what landed and what to do with it.
 - `chipAriaLabel`
+
+[`src/legacy/panels-recognition/external-drop.js`](../src/legacy/panels-recognition/external-drop.js)
+
 - `externalDropContent` — #1329: drag an image from a web page onto the outline → a new point that references it. A LOCAL image
 - `dragCarriesExternal`
 - `droppedDocFile` — The first dropped file Open would take (the same names its file input accepts), or null.
 - `openDroppedFile` — File > Open by drag: the picker-free path the "picker refused" message points at.
 - `handlePageFileDrop` — Anywhere on the page, not only the outline. A file drop nothing claims would otherwise fall
 - `handleExternalDrop`
+
+[`src/legacy/panels-recognition/outline-actions.js`](../src/legacy/panels-recognition/outline-actions.js)
+
 - `searchHashtag` — Apply a tag chip's filter — shared by the click handler and the Enter/Space
 - `_clockLongPressed` — Touch has no Shift, so step-back on a manual clock is a LONG-PRESS (tap still advances) —
 - `toggleSpoiler` — Reveal is transient DOM state only (never written to node.text), so a spoiler
@@ -2902,7 +2938,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## footnotes
 
-[`src/legacy/panels-recognition.js`](../src/legacy/panels-recognition.js)
+[`src/legacy/panels-recognition/footnote-model.js`](../src/legacy/panels-recognition/footnote-model.js)
 
 - `getFnRefs`
 - `fnId` — A footnote id: a stable opaque token (the pill-id style), the KEY inside a [^id] marker and the
@@ -2924,6 +2960,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `hiFnItem` — highlight fn-panel item for a given key (no cursor movement)
 - `fnNodeId`
 - `scheduleFnHide`
+
+[`src/legacy/panels-recognition/docked-panel-focus.js`](../src/legacy/panels-recognition/docked-panel-focus.js)
+
 - `panelOpenSay` — #1473: what a docked panel says when it appears. Pure, and deliberately NOT new copy: it speaks
 - `_panelSaid` — Say that a panel appeared, ONCE per appearance. Only for panels that appear WITHOUT taking
 - `panelAccName` — The name the accessibility tree reads for a panel. ONE source, so what is announced and what
@@ -2932,7 +2971,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## #1465 C2: the docked-panel ring (F6)
 
-[`src/legacy/panels-recognition.js`](../src/legacy/panels-recognition.js)
+[`src/legacy/panels-recognition/docked-panel-focus.js`](../src/legacy/panels-recognition/docked-panel-focus.js)
 
 - `DOCKED_PANELS` — The same three panels as the comment above: the ones that appear WITHOUT taking focus, so nothing
 - `DOCKED_PANEL_IDS`
@@ -2953,7 +2992,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## backlinks panel
 
-[`src/legacy/panels-recognition.js`](../src/legacy/panels-recognition.js)
+[`src/legacy/panels-recognition/backlink-model.js`](../src/legacy/panels-recognition/backlink-model.js)
 
 - `blNodeId`
 - `scheduleBlHide`
@@ -2964,12 +3003,18 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `_zblVer` — #953: blGather is not cheap — it walks the whole tree in collectUnlinkedRefs and every folder
 - `blGatherWarm` — A memo READ that never computes: the in-flow section uses it to decide whether the full gather
 - `blGatherCached`
+
+[`src/legacy/panels-recognition/corkboard.js`](../src/legacy/panels-recognition/corkboard.js)
+
 - `wireCorkKeys` — Keyboard on the board. One Tab stop for the whole grid (the roving pattern this app uses in seven
 - `buildCorkToggle` — The Outline | Cards switch, in the zoom view. The `.ag-toggle` chip skin, the same one the graph
 - `buildCorkboard` — The board. Each card holds a REAL `.node-content[data-id]` handed to the point editor, so undo,
 - `CORK_SNIPPET` — The corkboard: a zoomed point's children as index cards you can rearrange and write on (#955).
 - `corkboardCards`
 - `cardMoveIndex` — Where a keyboard move lands. `Alt` is the movement modifier everywhere in this app, and a grid
+
+[`src/legacy/panels-recognition/backlinks.js`](../src/legacy/panels-recognition/backlinks.js)
+
 - `buildZoomBacklinks` — #953: the note's own inbound refs, in flow under its children. Same rows, same model, same
 - `_zblFill` — Stage 2. Cancels any in-flight fill (a second render supersedes the first), and re-checks
 - `_zblFull`
@@ -2980,6 +3025,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `renderBlPanel` — The bottom strip: a thin wrapper over the shared renderer.
 - `renderBlRows` — #953: the shared row renderer, with three things parameterised so a second surface reuses it
 - `updateBlPanel`
+
+[`src/legacy/panels-recognition/footnote-panel.js`](../src/legacy/panels-recognition/footnote-panel.js)
+
 - `panelFloorPx` — Keep the panel docked above the software keyboard on mobile. Crucially the
 - `currentBottomPanelFloorPx`
 - `syncFnPanelBottom`
@@ -2993,7 +3041,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## variables overview panel
 
-[`src/legacy/panels-recognition.js`](../src/legacy/panels-recognition.js)
+[`src/legacy/panels-recognition/variables-panel.js`](../src/legacy/panels-recognition/variables-panel.js)
 
 - `varPanelEl`
 - `isVarPanelOpen`
@@ -3007,7 +3055,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## agenda strip
 
-[`src/legacy/panels-recognition.js`](../src/legacy/panels-recognition.js)
+[`src/legacy/panels-recognition/agenda-controls.js`](../src/legacy/panels-recognition/agenda-controls.js)
 
 - `agendaOpen`
 - `agendaView` — The extra view shown as a full-width bar below the always-present List. One at a time
@@ -3032,14 +3080,23 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `agDocLabel` — The display name of the document a row belongs to, or null for this one. Reads the index's
 - `wireAgNav` — Wire an agenda element to navigate (zoom) to its point. Clicking ZOOMS, never
 - `mkAgChip`
+
+[`src/legacy/panels-recognition/agenda-list.js`](../src/legacy/panels-recognition/agenda-list.js)
+
 - `renderAgenda`
 - `_refocusGanttResize`
 - `renderAgendaList`
+
+[`src/legacy/panels-recognition/agenda-gantt.js`](../src/legacy/panels-recognition/agenda-gantt.js)
+
 - `GANTT_NAMES_MIN` — Gantt timeline: fixed names column on the left; scrollable chart on the right.
 - `clampGanttNamesW`
 - `renderAgendaGantt`
 - `ganttGlobalInit` — One-time document-level move/up for the Timeline names-column resize (mirrors
 - `ganttInitGlobal`
+
+[`src/legacy/panels-recognition/agenda-calendar.js`](../src/legacy/panels-recognition/agenda-calendar.js)
+
 - `_agExpandedDay` — Which day is currently expanded (epoch-day) in the Week/Month view — clicking an
 - `createDatedPointOnInbox` — Shared cell filler for Week columns and Month cells. Fills `box` with a "x · y" count
 - `fillAgendaDay`
@@ -3051,7 +3108,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## link graph (#516: the browsable recognition surface)
 
-[`src/legacy/panels-recognition.js`](../src/legacy/panels-recognition.js)
+[`src/legacy/panels-recognition/graph.js`](../src/legacy/panels-recognition/graph.js)
 
 - `SVG_NS` — A full-viewport overlay drawing the document's internal links as a node-link web,
 - `graphOpen`
