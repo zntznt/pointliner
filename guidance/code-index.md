@@ -2874,7 +2874,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `parsePrevStore` — Parse the prev-version store into a { [docId]: {prev, at} } map. Migrates the LEGACY single-slot
 - `readPrevVersions`
 - `withPrevStoreLock` — (#846) The prev-version store is ONE localStorage JSON map maintained by read-modify-
-- `capturePayloadOf` — Preserve an autosave payload as a restore point under the given docId, immediately
+- `capturePayloadOf` — Capture from memory: first-run edits may not have reached the browser slot yet.
 - `stashPayloadAsPrev`
 - `rekeyPayloadDocId` — Rewrite an autosave payload's embedded docId. The reconnect stash keys an identity-
 - `evictPrevVersions` — `strict` drops the keep-at-least-the-newest exemption: the quota-budgeted stash (see
@@ -2904,7 +2904,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `_warnAction` — The action button is mode-aware: normally "Save to file", the reconnect banner (folder needs a
 - `storageWarnExamples` — A second action shown ONLY on the first-run examples banner, beside "Start a blank document". (#565)
 - `showReconnectBanner` — A folder was connected in a previous session and its handle is still stored, but the
-- `pendingFile` — UXP-127: a single file was open in a previous session and its handle is stored, but the browser
+- `pendingFile` — A stored standalone handle may need permission again after reload.
+- `reopenGeneration`
+- `retireFileReopen` — Open, New and Save As retire both the visible prompt and any outstanding permission answer.
 - `showReopenFileBanner`
 - `showExamplesBanner` — UXP-126: the first-run Examples banner. Reuses the soft #storage-warn surface with a "Start a
 - `hideExamplesBanner`
@@ -2954,6 +2956,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `storageAdvice` — The localStorage crash-buffer write. With OPFS as the durable store, hitting the
 - `isForeignAutosave` — Two same-origin tabs in browser mode share ONE autosave slot, so the last writer wins and the
 - `_lastSlotWrite`
+- `_ownSlot` — An Open can replace the document with a copy carrying the same id. A rolling
+- `restoreOwner` — The store is shared across tabs. A matching document id alone cannot authorize
+- `resetRestoreOwner`
 - `keepForeignAutosave` — Before overwriting another tab's document, keep it as this document's restore point (the
 - `writeLocalAutosave`
 - `lastAutosaveSavedAt` — Returns the savedAt epoch-ms from the localStorage autosave, or 0 if absent/unreadable.
@@ -2961,9 +2966,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `loadedFromEmbed` — C1: a self-contained export inlines its outline in #pl-embedded-doc. When that
 - `embedRestoreFailed`
 - `applyAutosaveData` — Apply a parsed autosave payload (root + view prefs) to the live app. Shared by the
-- `earlierVersionForCurrentDoc` — (UXP-147/165) Is there a rolling pre-overwrite snapshot to restore FOR THE CURRENT DOCUMENT? The
+- `earlierVersionForCurrentDoc` — The lookup id and the original file identity can differ after Open or New.
 - `hasEarlierVersion`
-- `restoreEarlierVersion` — Swap the live doc for the pre-overwrite snapshot (UXP-147), behind the same confirm New/Open use so
+- `restoreEarlierVersion` — Only a version known to belong to this document can keep its save target.
 - `_showingExamples` — UXP-126 first-run Examples state. DECLARED here, ABOVE the boot restore, because the restore
 - `_adoptingExamples`
 - `_restoredFromAutosave`
