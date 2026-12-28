@@ -4991,6 +4991,7 @@ function whenIdle(fn, timeout, env) {
 function cancelPendingAutosave() {
   clearTimeout(autosaveTimer); autosaveTimer = null;
   if (_autosaveIdleCancel) { _autosaveIdleCancel(); _autosaveIdleCancel = null; }
+  _savePending = false;   // the next document must not inherit a cancelled write
 }
 // The debounce body, extracted so the pagehide flush below can run it synchronously.
 function writeAutosavePayloadNow() {

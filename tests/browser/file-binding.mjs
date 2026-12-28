@@ -900,4 +900,58 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     assert.deepEqual(await saveState(pg), ['saved', false, false]);
     assert.deepEqual(pg.__errs, []);
   });
+
+  // The switch saves A itself and cancels A's waiting autosave, so nothing is left to end "Saving…" on B.
+  test('file binding: switching documents while an autosave waits does not leave the next one saying Saving', { skip: skip() }, async t => {
+    const pg = await inFolder(t);
+    const tab = name => pg.locator(`#doc-tabs .doc-tab[data-name="${name}"] .doc-tab-name`);
+    const go = async (name, text) => {
+      await tab(name).click();
+      await waitFn(pg, ([n, x]) => fileName === n && root.children[0].text.startsWith(x), [name, text]);
+    };
+    const type = async letters => {
+      await pg.evaluate(() => focusNodeAtOffset(root.children[0].id, 0));
+      await pg.keyboard.press('End');
+      await pg.keyboard.type(letters);
+    };
+    const idle = () => waitFn(pg, () => autosaveTimer === null && !_autosaveIdleCancel && !_wsWriting);
+    const says = () => pg.evaluate(() => document.querySelector('#save-status .ss-text').textContent);
+    assert.equal(await pg.evaluate(() => switchWorkspaceDoc('b.opml')), true, 'precondition: both documents have a tab');
+    const b = await read(pg, 'b.opml');
+
+    await go('a.opml', 'ONLY-A');
+    await type(' slow');
+    await waitFn(pg, () => !_savePending);
+    await folderWritten(pg);
+    await go('b.opml', 'ONLY-B');
+    await idle(); await settle(pg);
+    const seen = { control: await says() };
+
+    await go('a.opml', 'ONLY-A');
+    // Hold the idle queue, so the autosave is still waiting at the switch on any machine.
+    await pg.evaluate(() => { window.__idleQueue = window.requestIdleCallback; window.requestIdleCallback = () => 0; });
+    await type(' quick');
+    assert.deepEqual(await pg.evaluate(() => [_savePending, autosaveTimer !== null]), [true, true], 'precondition: an autosave is waiting');
+    await go('b.opml', 'ONLY-B');
+    await pg.evaluate(() => { window.requestIdleCallback = window.__idleQueue; });
+    await idle(); await settle(pg);
+    seen.quick = await says();
+    // Longer than the autosave pause (800 ms) and its idle deadline (1 s) together.
+    await pg.evaluate(() => new Promise(resolve => setTimeout(resolve, 2500)));
+    await idle();
+    seen.later = await says();
+    const files = [await read(pg, 'a.opml'), await read(pg, 'b.opml')];
+    assert.match(files[0], /slow quick/, 'the letters typed just before the switch are in the file of A');
+    assert.equal(files[1], b, 'and the file of B is untouched');
+    assert.equal(await pg.evaluate(() => dirty), false);
+
+    await type(' next');
+    await waitFn(pg, () => autosaveTimer === null && !dirty);
+    seen.afterNextEdit = await says();
+    t.diagnostic(JSON.stringify(seen));
+    assert.deepEqual(pg.__errs, []);
+    assert.equal(seen.control, 'Saved to folder', 'control: a switch after the autosave landed');
+    assert.equal(seen.afterNextEdit, seen.control, 'the next edit still reaches a saved state');
+    assert.deepEqual([seen.quick, seen.later], [seen.control, seen.control], 'nothing is being saved, so the page must not say it is');
+  });
 }
