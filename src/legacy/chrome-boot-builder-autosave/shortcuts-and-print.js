@@ -69,7 +69,7 @@ document.addEventListener('keydown', e => {
   // Alt/Option+1..9 jumps to the Nth open document tab. Use e.code (layout-independent): on macOS
   // Option+digit yields a special glyph in e.key (Option+1 → "¡"). Gated to when a workspace folder is
   // connected and has tabs.
-  if (e.altKey && !ctrl && !e.shiftKey && /^Digit[1-9]$/.test(e.code) && workspaceDir && openTabs.length) {
+  if (e.altKey && !ctrl && !e.shiftKey && /^Digit[1-9]$/.test(e.code) && docLocation.directory && openTabs.length) {
     e.preventDefault(); gotoDocTab(+e.code.slice(5)); return;
   }
   if (ctrl && e.key==='f') { e.preventDefault(); const sb = document.getElementById('search-box'); sb.focus(); sb.select(); }

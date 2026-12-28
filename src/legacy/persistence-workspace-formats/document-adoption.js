@@ -33,12 +33,10 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   // _showingExamples is already false by the end of boot, and the chooser also blocks autosave.
   // Only first run's own blank document, adopted under the chooser it just opened, keeps it.
   if (_welcomeOpen && !keepWelcome) closeIo();
-  standaloneKey = null;
   retireFileReopen();
   root = newRoot;
   if (wf) fileBinding.folder(wf); else if (fh) fileBinding.standalone(fh); else fileBinding.release();
-  fileName = fname;
-  folderKey = wf ? folderKeyFor(fname) : null;
+  docLocation.adopt(fname, wf);
   // UXP-127: remember a STANDALONE file open (a handle with no folder backing) so next session can
   // reopen it; a folder-backed doc is remembered via WORKSPACE_KEY instead, and a fresh/unsaved doc
   // clears the memory (it has no disk identity to reopen).
@@ -92,7 +90,7 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
 }
 
 async function newFile() {
-  if (workspaceDir) { await newWorkspaceDoc(); return; }   // folder connected → the new doc lands in the notebook (brief #5b)
+  if (docLocation.directory) { await newWorkspaceDoc(); return; }   // folder connected → the new doc lands in the notebook (brief #5b)
   // Confirm whenever there is a document to lose, not only when a FILE would lose edits.
   //
   // Not unsavedToDisk() (UXP-103's "autosave keeps the doc safe" does not hold for New):

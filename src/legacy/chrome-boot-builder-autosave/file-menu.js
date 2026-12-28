@@ -161,7 +161,7 @@ function fmStatusLine({ fileName, route, folder, dirty, saveKey } = {}) {
 function updateFmStatus() {
   const status = document.getElementById('fm-status');
   if (!status) return;
-  status.textContent = fmStatusLine({ fileName, route: currentSaveRoute(), folder: !!fileBinding.folderHandle, dirty: documentEdits.dirty, saveKey: fmtKey('S') });
+  status.textContent = fmStatusLine({ fileName: docLocation.name, route: currentSaveRoute(), folder: !!fileBinding.folderHandle, dirty: documentEdits.dirty, saveKey: fmtKey('S') });
 }
 
 const fmtKey = k => (typeof IS_MAC !== 'undefined' && IS_MAC) ? '⌘' + k : 'Ctrl+' + k;

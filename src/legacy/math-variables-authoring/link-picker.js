@@ -79,12 +79,12 @@ function checkLinkTrigger(content, nodeId) {
   const candidates = linkCandidates(query, nodeId);
   // CF-3: append other-doc points from the workspace index (current-doc first = most
   // relevant; the current doc is excluded there, since linkCandidates already covers it).
-  const cross = (workspaceDir && workspaceIndex) ? workspaceCandidates(query, workspaceIndex, root.docId) : [];
+  const cross = (docLocation.directory && workspaceIndex) ? workspaceCandidates(query, workspaceIndex, root.docId) : [];
   const merged = [...candidates, ...cross].slice(0, 20);
   const create = linkCreateOption(m[1]);   // raw-case query → the "+ New point" row (null when empty)
   // CF-5: in a connected workspace, also offer "+ New note" (a new .opml in the folder),
   // reusing the same {title}. Both create rows let the user pick the granularity.
-  const createNote = (workspaceDir && create) ? create : null;
+  const createNote = (docLocation.directory && create) ? create : null;
   if (!merged.length && !create) { hideLinkMenu(); return; }
   lpState = { nodeId, content, triggerOffset, query, activeIdx: 0, matches: merged, create, createNote };
   hideSlashMenu();

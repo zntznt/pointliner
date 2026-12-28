@@ -271,7 +271,7 @@ document.getElementById('btn-restore')?.addEventListener('click', async (e) => {
   const begin = () => {
     if (editing) return;                        // idea 6a: folder-mode is now renameable (commitFileName moves the file)
     editing = true;
-    prevText = displayName(fileName) === 'Untitled' ? '' : displayName(fileName);
+    prevText = displayName(docLocation.name) === 'Untitled' ? '' : displayName(docLocation.name);
     fn.textContent = prevText;
     fn.classList.add('editing');
     fn.contentEditable = 'true';

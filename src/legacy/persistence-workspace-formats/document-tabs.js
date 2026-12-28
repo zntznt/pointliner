@@ -11,7 +11,7 @@ async function restoreOpenTabs(dir) {
     const saved = await idbGet(OPEN_TABS_KEY);
     const present = new Set(await listWorkspaceNames(dir));
     const base = Array.isArray(saved) ? saved.filter(n => present.has(n)) : [];
-    openTabs = (fileName && fileName !== 'unsaved') ? tabAdd(base, fileName) : base;
+    openTabs = (docLocation.name && docLocation.name !== 'unsaved') ? tabAdd(base, docLocation.name) : base;
     persistOpenTabs();
   } catch (_) { /* keep whatever we have */ }
   renderDocTabs();
@@ -26,11 +26,11 @@ async function restoreOpenTabs(dir) {
 function renderDocTabs() {
   const strip = document.getElementById('doc-tabs');
   if (!strip) return;
-  if (!workspaceDir || !openTabs.length) { strip.style.display = 'none'; strip.innerHTML = ''; return; }
+  if (!docLocation.directory || !openTabs.length) { strip.style.display = 'none'; strip.innerHTML = ''; return; }
   strip.style.display = 'flex';   // explicit — the CSS default is display:none, so '' would re-hide it
   strip.innerHTML = '';
   openTabs.forEach(name => {
-    const isCur = name === fileName;
+    const isCur = name === docLocation.name;
     const tab = document.createElement('div');
     tab.className = 'doc-tab' + (isCur ? ' active' : '');
     tab.setAttribute('role', 'tab');
@@ -87,7 +87,7 @@ function renderDocTabs() {
 // Open a document into a tab. switchWorkspaceDoc does the swap AND registers the tab +
 // re-renders the strip on success; a cancelled dirty-guard leaves tabs untouched.
 async function openDocTab(name) {
-  if (name === fileName) return;
+  if (name === docLocation.name) return;
   await switchWorkspaceDoc(name);
 }
 
@@ -97,7 +97,7 @@ async function openDocTab(name) {
 // the strip (the doc stays on disk; nothing is deleted).
 async function closeDocTab(name, opts = {}) {
   const before = openTabs.slice();
-  const { tabs, nextActive } = tabClose(openTabs, name, fileName);
+  const { tabs, nextActive } = tabClose(openTabs, name, docLocation.name);
   if (nextActive) {
     const ok = await switchWorkspaceDoc(nextActive);
     if (!ok) return;                     // user kept the dirty doc → don't close it
@@ -136,7 +136,7 @@ function focusDocTab(name) {
 
 // Cycle to the next/prev open tab (Ctrl/Cmd+Shift+] / [). No-op with <2 tabs.
 async function cycleDocTab(dir) {
-  const target = tabCycle(openTabs, fileName, dir);
+  const target = tabCycle(openTabs, docLocation.name, dir);
   if (target) await openDocTab(target);
 }
 

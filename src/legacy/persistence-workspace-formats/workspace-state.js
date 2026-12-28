@@ -1,17 +1,11 @@
 
 // ─── workspace folder (connect · persist · reconnect) ─────────────────────────
-// A durable on-disk backing folder for the multi-doc workspace. Connecting a folder writes the current
-// document into it once (reusing the existing OPML Save path) and remembers the
-// folder handle in IndexedDB, so the app auto-reconnects on the next launch. Chromium-gated on showDirectoryPicker
-// (the directory handle + queryPermission are a separate File System Access surface
-// from hasFSA's showOpenFilePicker).
+// Directory access is separate from the standalone file picker.
 const hasWorkspace = 'showDirectoryPicker' in window;
-let workspaceDir = null;   // the permission-granted FileSystemDirectoryHandle this session, or null
-let pendingDir = null;     // a rehydrated stored handle awaiting a re-permission gesture (→ 'reconnect')
 // Per-doc view state: switching between folder docs would otherwise drop you at root with the
 // scroll lost. Collapse already
 // round-trips through OPML (_collapsed), so only zoom + scroll are lost; remember them per doc,
-// keyed by fileName. IN-MEMORY ONLY (session ergonomics, not file storage): a zoomed-node id
+// keyed by name. IN-MEMORY ONLY (session ergonomics, not file storage): a zoomed-node id
 // baked into a portable OPML that syncs to another machine — where the node may not exist — is a
 // hazard, not a feature. Restore is validity-guarded (the node must still exist).
 const docViewState = new Map();   // fileName → { focusedId, scrollY }
@@ -33,18 +27,14 @@ const LASTFILE_KEY  = 'lastFile';   // IndexedDB: the last STANDALONE (non-folde
 
 // Names and even document ids can coincide for different files. Pair the
 // remembered handle with this opening's autosave, never with the path alone.
-let standaloneKey = null;
 async function saveLastFileHandle(handle, name) {
-  standaloneKey = uid();
+  const standaloneKey = docLocation.markStandalone();
   try { await idbSet(LASTFILE_KEY, { handle, name, standaloneKey }); } catch (_) {}
 }
 // Which folder file the document on screen came from. It travels with the autosave, so a reopen can
 // tell that document's own edits from a copy in another file: a docId and a name prove neither.
-let folderId = null;    // this folder's mark, stored beside its handle
-let folderKey = null;   // that mark and the file name, or null when the document came from elsewhere
-function folderKeyFor(name) { return (folderId ||= uid()) + '/' + name; }
 function rememberFolderDoc(dir, name) {
-  folderId ||= uid();
+  const folderId = docLocation.ensureFolderId();
   return idbSet(WORKSPACE_KEY, { dir, name, id: folderId });
 }
 async function clearLastFileHandle() { try { await idbDel(LASTFILE_KEY); } catch (_) {} }

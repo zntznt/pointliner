@@ -56,7 +56,7 @@ function withPrevStoreLock(fn) {
 // Capture from memory: first-run edits may not have reached the browser slot yet.
 function capturePayloadOf(rootNode) {
   if (!rootNode || !rootNode.docId) return null;
-  try { return withFoldedActive(() => JSON.stringify({ root: rootNode, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), fileModified: 0 })); }
+  try { return withFoldedActive(() => JSON.stringify({ root: rootNode, focusedId: zoomRoot.id, fileName: docLocation.name, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), fileModified: 0 })); }
   catch (_) { return null; }
 }
 async function stashPayloadAsPrev(prev, docId, sameDocument = false) {

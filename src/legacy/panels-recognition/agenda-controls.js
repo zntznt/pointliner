@@ -32,9 +32,9 @@ let agendaFolderScope = false;  // #1099: read dated points from the whole folde
 // Folder scope needs an open workspace (File System Access, Chromium-only). Kept as a named pair so
 // the control, the gather and the message all ask the SAME question — a scope that silently fell
 // back would be the silent-wrong-answer class this feature exists to avoid.
-function agendaFolderScopeAvailable() { return !!(workspaceDir && workspaceIndex?.roots?.size); }
+function agendaFolderScopeAvailable() { return !!(docLocation.directory && workspaceIndex?.roots?.size); }
 function agendaFolderUnavailableMessage() {
-  return workspaceDir
+  return docLocation.directory
     ? 'No other documents in this folder yet'
     : 'Open a folder first (File then Open folder). Folders need Chrome, Edge or a similar browser.';
 }

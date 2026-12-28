@@ -22,24 +22,24 @@ const DISCARD_CONFIRM = {
 
 // Switch to a different doc already in the folder. Dirty-guarded like Open.
 async function switchWorkspaceDoc(name) {
-  if (name === fileName) return true;
-  const outgoing = root, dir = workspaceDir;
+  if (name === docLocation.name) return true;
+  const outgoing = root, dir = docLocation.directory;
   try {
     // Read the destination first so edits made during that read are included in the
     // outgoing flush. Once that flush succeeds, no I/O separates it from the swap.
     const fh = await dir.getFileHandle(name);
     const file = await fh.getFile();
     const incoming = fromOpml(await file.text());
-    if (outgoing !== root || dir !== workspaceDir) return false;
+    if (outgoing !== root || dir !== docLocation.directory) return false;
     if (fileBinding.folderHandle && documentEdits.dirty) {
       try {
         if (!await writeCurrentWorkspaceFile({ explicit: true })) return false;
       } catch (_) {
-        if (!await openConfirmDialog({ title: 'Could not save this document', message: 'Saving “' + fileName + '” to the folder failed, so switching would lose your recent edits. Switch anyway (and lose them), or stay to try again?', confirmLabel: 'Switch and lose edits', cancelLabel: 'Stay' })) return false;
+        if (!await openConfirmDialog({ title: 'Could not save this document', message: 'Saving “' + docLocation.name + '” to the folder failed, so switching would lose your recent edits. Switch anyway (and lose them), or stay to try again?', confirmLabel: 'Switch and lose edits', cancelLabel: 'Stay' })) return false;
       }
     } else if (!fileBinding.folderHandle && documentEdits.dirty && !await openConfirmDialog(DISCARD_CONFIRM)) return false;
-    if (outgoing !== root || dir !== workspaceDir) return false;
-    captureDocView(fileName);
+    if (outgoing !== root || dir !== docLocation.directory) return false;
+    captureDocView(docLocation.name);
     const saved = docViewState.get(name);
     adoptDoc(incoming, { fileName: name, fileHandle: fh, workspaceFile: fh, restoreFocusId: saved?.focusedId ?? null });
     // Restore the INCOMING doc's scroll after the render + height reconcile settle (the
@@ -50,7 +50,7 @@ async function switchWorkspaceDoc(name) {
     }));
     fileVersions.observe(file);
     startWorkspaceWatch();                                      // sync-safety: watch the newly-open file
-    await rememberFolderDoc(workspaceDir, name);   // this is now the doc reopen-on-load restores
+    await rememberFolderDoc(docLocation.directory, name);   // this is now the doc reopen-on-load restores
     _wsWarned = false; renderWorkspaceAffordance(); refreshWorkspaceIndex(); return true;  // affordance registers the tab + renders the strip
   } catch (e) {
     flashError('Could not open “' + displayName(name) + '”: ' + (e.message || e));
@@ -64,7 +64,7 @@ async function switchWorkspaceDoc(name) {
 // New document inside the folder (collision-safe). Reroutes File → New when a folder is
 // connected, so a fresh outline lands in the notebook and auto-writes from the first edit.
 async function newWorkspaceDoc() {
-  const outgoing = root, dir = workspaceDir;
+  const outgoing = root, dir = docLocation.directory;
   // Same data-safety rule as switchWorkspaceDoc: the current doc is folder-backed and
   // auto-saves, so flush its pending edits before we replace root with the new doc — never
   // silently discard them.
@@ -74,7 +74,7 @@ async function newWorkspaceDoc() {
   } else if (!fileBinding.folderHandle && documentEdits.dirty && !await openConfirmDialog(DISCARD_CONFIRM)) return;
   // Prompt for a name, as the single-file path does. A blank name keeps the "outline" default,
   // so pressing Enter stays a one-tap create.
-  if (outgoing !== root || dir !== workspaceDir) return;
+  if (outgoing !== root || dir !== docLocation.directory) return;
   const generation = documentEdits.generation;
   openInsertDialog({
     icon: { fa: 'fa-solid fa-plus', fb: '＋' },   // fa-plus is in the subset; fa-file-circle-plus is not
@@ -87,18 +87,18 @@ async function newWorkspaceDoc() {
 
 // The actual folder-doc creation, given a chosen (possibly blank) name. Split out of
 // newWorkspaceDoc so the name prompt (6b) and any future caller share one collision-safe path.
-async function createWorkspaceDocNamed(rawName, outgoing = root, generation = documentEdits.generation, dir = workspaceDir) {
+async function createWorkspaceDocNamed(rawName, outgoing = root, generation = documentEdits.generation, dir = docLocation.directory) {
   try {
-    if (root !== outgoing || dir !== workspaceDir) return;
+    if (root !== outgoing || dir !== docLocation.directory) return;
     const base = toFileName((rawName || '').trim() || 'outline');
     const name = uniqueWorkspaceName(await listWorkspaceNames(dir), base);
     const fh = await dir.getFileHandle(name, { create: true });
-    if (root !== outgoing || dir !== workspaceDir) return;
+    if (root !== outgoing || dir !== docLocation.directory) return;
     if (generation !== documentEdits.generation && (!fileBinding.folderHandle || !await writeCurrentWorkspaceFile({ explicit: true }))) return;
     adoptDoc(mkRoot(), { fileName: name, fileHandle: fh, workspaceFile: fh });
     if (!await writeH(fh, { creating: true })) return;                // materialize and anchor the new file
     startWorkspaceWatch();                              // sync-safety: watch the new file
-    await rememberFolderDoc(workspaceDir, name);
+    await rememberFolderDoc(docLocation.directory, name);
     renderWorkspaceAffordance();
     refreshWorkspaceIndex();           // CF-1: a new doc joined the notebook
     flashHint('New document “' + displayName(name) + '” in the folder');
@@ -119,8 +119,8 @@ async function createWorkspaceNote(title) {
     pt.type = deriveTypeFromText(title) || 'ul';   // markdown-aware, like the stub-point path
     pt.checked = todoDoneFromText(title);
     doc.children.push(pt);
-    const name = uniqueWorkspaceName(await listWorkspaceNames(workspaceDir), workspaceFileName(doc, null));
-    await safeWriteOpml(workspaceDir, name, toOpml(doc));   // sync-safety: atomic create (no torn new file on crash)
+    const name = uniqueWorkspaceName(await listWorkspaceNames(docLocation.directory), workspaceFileName(doc, null));
+    await safeWriteOpml(docLocation.directory, name, toOpml(doc));   // sync-safety: atomic create (no torn new file on crash)
     refreshWorkspaceIndex();                        // background — ready by the time the point exits edit
     return { docId: doc.docId, nodeId: pt.id, name };
   } catch (e) { flashError('Could not create document: ' + (e.message || e)); return null; }
@@ -130,18 +130,18 @@ async function createWorkspaceNote(title) {
 // folder-back it (Finding 8's "Save to workspace" action). Like newWorkspaceDoc but keeps
 // the live root rather than starting blank.
 async function saveToWorkspaceDoc() {
-  const doc = root, dir = workspaceDir;
+  const doc = root, dir = docLocation.directory;
   if (!dir || fileBinding.folderHandle) return;
   let target = fileBinding.handle;
-  const current = () => root === doc && workspaceDir === dir && fileBinding.handle === target;
+  const current = () => root === doc && docLocation.directory === dir && fileBinding.handle === target;
   try {
-    const base = workspaceFileName(root, fileName);
+    const base = workspaceFileName(root, docLocation.name);
     const name = uniqueWorkspaceName(await listWorkspaceNames(dir), base);
     if (!current()) return;
     const fh = await dir.getFileHandle(name, { create: true });
     if (!current()) return;
     target = fh;
-    fileBinding.folder(fh); fileName = name; folderKey = folderKeyFor(name); _wsWarned = false;
+    fileBinding.folder(fh); docLocation.folderFile(name); _wsWarned = false;
     if (!await writeH(fh, { creating: true })) return;     // only an empty, newly allocated file can be initialized
     startWorkspaceWatch();             // sync-safety: watch the newly folder-backed file
     await rememberFolderDoc(dir, name);
@@ -161,10 +161,10 @@ async function deleteWorkspaceDoc(name) {
     message: 'This permanently removes the document from the folder. This can’t be undone.',
     confirmLabel: 'Delete', cancelLabel: 'Cancel',
   })) return false;
-  try { await workspaceDir.removeEntry(name); }
+  try { await docLocation.directory.removeEntry(name); }
   catch (e) { flashError('Could not delete “' + displayName(name) + '”: ' + (e.message || e)); return false; }
   let stashed = false;
-  if (name === fileName && fileBinding.folderHandle) {
+  if (name === docLocation.name && fileBinding.folderHandle) {
     // #841: the file is gone, but the write machinery still points at it — and both
     // switchWorkspaceDoc and newWorkspaceDoc open with a pre-swap safety flush
     // (fileBinding.folderHandle && dirty → safeWriteOpml under the OLD fileName) that would
@@ -193,8 +193,8 @@ async function deleteWorkspaceDoc(name) {
   openTabs = openTabs.filter(n => n !== name);
   persistOpenTabs();
   renderDocTabs();
-  if (name === fileName) {
-    const rest = await listWorkspaceNames(workspaceDir);
+  if (name === docLocation.name) {
+    const rest = await listWorkspaceNames(docLocation.directory);
     if (rest.length) await switchWorkspaceDoc(rest[0]);   // switch refreshes the index
     else await newWorkspaceDoc();                          // new refreshes the index
   } else {

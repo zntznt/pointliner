@@ -29,6 +29,6 @@ function copyNodeLink(id) {
   if (!node) return;
   // In a workspace, emit the portable cross-doc form so a paste into another doc links
   // across; in its home doc it resolves same-doc via the renderCrossLinkPill delegation (CF-2).
-  const token = (workspaceDir && root.docId) ? `[[${root.docId}#${id}]]` : `[[#${id}]]`;   // #805: title reference, not a transclusion
+  const token = (docLocation.directory && root.docId) ? `[[${root.docId}#${id}]]` : `[[#${id}]]`;   // #805: title reference, not a transclusion
   copyTextToClipboard(token, 'Link copied', clipboardFailMessage('link'));   // #1585: "Link copied" only when it was
 }

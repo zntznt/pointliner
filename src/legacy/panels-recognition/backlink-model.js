@@ -54,12 +54,12 @@ function blGather(nodeId) {
   const idx = collectLinks();
   const sources = (idx.backlinks[nodeId] || []).map(sid => nodeById(sid)).filter(Boolean);
   // CF-4: inbound links from OTHER workspace docs (same-doc sources come from collectLinks).
-  const cross = (workspaceDir && workspaceIndex) ? workspaceBacklinks(root.docId, nodeId, workspaceIndex) : [];
+  const cross = (docLocation.directory && workspaceIndex) ? workspaceBacklinks(root.docId, nodeId, workspaceIndex) : [];
   // A walk of every point in the document, testing each one's RENDERED text. O(N), ~230ms at 50k
   // points on a cold generation — the reason the in-flow section never calls this from render().
   const unlinked = collectUnlinkedRefs(nodeId);
   // backlog #3: unlinked mentions of this point in OTHER folder docs (view-only, no auto-link).
-  const crossUnlinked = (workspaceDir && workspaceIndex) ? collectCrossUnlinkedRefs(nodeById(nodeId), root.docId, workspaceIndex) : [];
+  const crossUnlinked = (docLocation.directory && workspaceIndex) ? collectCrossUnlinkedRefs(nodeById(nodeId), root.docId, workspaceIndex) : [];
   return { sources, unlinked, cross, crossUnlinked, has: (sources.length + unlinked.length + cross.length + crossUnlinked.length) > 0 };
 }
 

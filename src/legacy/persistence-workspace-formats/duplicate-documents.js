@@ -68,7 +68,7 @@ async function reconcileDuplicateDocIds(dir) {
       for (const name of g.names) {
         if (name === keeper) continue;
         try {
-          if (fileBinding.folderHandle && fileName === name) {         // the OPEN doc: re-stamp in memory + flush
+          if (fileBinding.folderHandle && docLocation.name === name) {         // the OPEN doc: re-stamp in memory + flush
             root.docId = uid(); markDirty(); await flushWorkspaceFile();
           } else {                                          // an unopened file: read, re-stamp, write back
             const fh = await dir.getFileHandle(name);

@@ -253,7 +253,7 @@ function render() {
   // banner is actually about to show AND the view is zoomed,
   // so the walk never runs on the common path.
   const seDoc = (seShow && zoomRoot.id != null) ? searchMatchCounts(vp).inDoc : 0;
-  seEl.textContent = searchEmptySay(searchQuery, seDoc, zoomRoot.id != null, !!workspaceDir);
+  seEl.textContent = searchEmptySay(searchQuery, seDoc, zoomRoot.id != null, !!docLocation.directory);
   seEl.hidden = !seShow;
   // ...and the way out. The count alone still leaves the reader to work out that zooming out is the
   // move; this is the same "here is the door" the cross-document list ships (WS-2).

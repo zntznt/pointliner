@@ -133,12 +133,12 @@ async function openJournalEntry(dateIso = todayISO()) {
   const iso = dateIso;
 
   if (mode === 'file') {
-    if (!workspaceDir) {
+    if (!docLocation.directory) {
       flashHint('Connect a folder to use file-per-day journal mode. Using in-doc mode.');
       // fall through to append mode
     } else {
       const name = journalFileName(iso);
-      const names = await listWorkspaceNames(workspaceDir);
+      const names = await listWorkspaceNames(docLocation.directory);
       if (!names.includes(name)) {
         // Create the new day file.
         try {
@@ -146,7 +146,7 @@ async function openJournalEntry(dateIso = todayISO()) {
           const entry = mkNode(iso);
           entry.type = 'ul';
           doc.children.push(entry);
-          await safeWriteOpml(workspaceDir, name, toOpml(doc));   // sync-safety: atomic create
+          await safeWriteOpml(docLocation.directory, name, toOpml(doc));   // sync-safety: atomic create
           refreshWorkspaceIndex();
         } catch (e) { flashError('Could not create journal file: ' + (e.message || e)); return; }
       }
@@ -196,7 +196,7 @@ function cycleJournalMode() {
   root.journal = { mode: next, targetId: root.journal?.targetId ?? null };
   markDirty();
   if (next === 'file') {
-    flashHint(workspaceDir
+    flashHint(docLocation.directory
       ? 'Journal mode: a file per day (in the connected folder).'
       : 'Journal mode: a file per day. Connect a folder to use it (in-doc until then).');
   } else {

@@ -6,8 +6,8 @@
 // _wsReconciling flag pauses autosave so we never race a write against the decision.
 async function handleExternalChange(canReloadLossless) {
   if (_wsReconciling || !fileBinding.folderHandle) return;
-  const wf = fileBinding.folderHandle, doc = root, dir = workspaceDir, name = fileName;
-  const current = () => fileBinding.folderHandle === wf && root === doc && workspaceDir === dir && fileName === name;
+  const wf = fileBinding.folderHandle, doc = root, dir = docLocation.directory, name = docLocation.name;
+  const current = () => fileBinding.folderHandle === wf && root === doc && docLocation.directory === dir && docLocation.name === name;
   const cleanTwoTab = canReloadLossless && peerHasSameDoc();   // #847: even a clean reload would discard this tab's undo history
   const silentReload = canReloadLossless && !cleanTwoTab;
   if (!silentReload && Date.now() < _wsPromptSnooze) return;

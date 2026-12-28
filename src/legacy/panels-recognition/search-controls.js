@@ -187,7 +187,7 @@ function renderWorkspaceSearchResults(query) {
   const sec  = document.getElementById('sh-workspace');
   const list = document.getElementById('sh-workspace-list');
   if (!sec || !list) return;
-  const results = (workspaceDir && workspaceIndex && query)
+  const results = (docLocation.directory && workspaceIndex && query)
     ? searchWorkspace(query, workspaceIndex, root.docId) : [];
   if (!results.length) { sec.hidden = true; list.innerHTML = ''; return; }
   // UXP-146: a truncated set reads "50+" so the count doesn't imply completeness (P4). Every hit is

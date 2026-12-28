@@ -86,8 +86,8 @@ async function scanWorkspace(dir) {
 // workspace/FS change: connect, reopen-on-load, reconnect, switch, new, delete, save-to.
 // No workspace -> null; a transient scan failure leaves the prior index in place.
 async function refreshWorkspaceIndex() {
-  if (!workspaceDir) { workspaceIndex = null; return; }
-  try { workspaceIndex = await scanWorkspace(workspaceDir); workspaceIndex.gen = ++_wsIndexGen; }
+  if (!docLocation.directory) { workspaceIndex = null; return; }
+  try { workspaceIndex = await scanWorkspace(docLocation.directory); workspaceIndex.gen = ++_wsIndexGen; }
   catch (_) { /* transient FS error -> keep prior index */ }
 }
 
@@ -108,9 +108,9 @@ function refreshOwnDocInIndex() {
     for (const [docId, r] of workspaceIndex.roots) {
       const own = docId === root.docId;
       if (own) sawOwn = true;
-      docs.push({ docId, name: own ? fileName : (workspaceIndex.nameByDocId.get(docId) || ''), root: own ? root : r });
+      docs.push({ docId, name: own ? docLocation.name : (workspaceIndex.nameByDocId.get(docId) || ''), root: own ? root : r });
     }
-    if (!sawOwn) docs.push({ docId: root.docId, name: fileName, root });
+    if (!sawOwn) docs.push({ docId: root.docId, name: docLocation.name, root });
     const unmarked = workspaceIndex.unmarked;
     workspaceIndex = buildWorkspaceIndex(docs);
     workspaceIndex.unmarked = unmarked;

@@ -4,26 +4,26 @@ async function commitFileName(rawDisplay) {
   const trimmed = (rawDisplay || '').trim();
   if (!trimmed) return;                       // empty → keep the current name
   const next = toFileName(trimmed);
-  if (next === fileName) return;              // unchanged
+  if (next === docLocation.name) return;              // unchanged
 
-  if (workspaceDir) {
+  if (docLocation.directory) {
     if (!(hasFSA && fileBinding.folderHandle && fileBinding.folderHandle.move)) return;
-    const file = fileBinding.folderHandle, dir = workspaceDir, doc = root, prevName = fileName;
-    const current = () => workspaceDir === dir && fileBinding.folderHandle === file && root === doc;
+    const file = fileBinding.folderHandle, dir = docLocation.directory, doc = root, prevName = docLocation.name;
+    const current = () => docLocation.directory === dir && fileBinding.folderHandle === file && root === doc;
     // Share the atomic-write lane: a late replacement must not recreate the old name.
     let others;
     do {
       while (_wsWriting) await _wsWriting.promise.catch(() => {});
-      if (!current() || fileName !== prevName || _wsReconciling) return;
+      if (!current() || docLocation.name !== prevName || _wsReconciling) return;
       others = (await listWorkspaceNames(dir)).filter(n => n !== prevName);
     } while (_wsWriting);
-    if (!current() || fileName !== prevName || _wsReconciling) return;
+    if (!current() || docLocation.name !== prevName || _wsReconciling) return;
     const target = uniqueWorkspaceName(others, next);
     async function moveFile() {
-      await fileBinding.folderHandle.move(workspaceDir, target);
-      if (workspaceDir !== dir) {
-        if (!workspaceDir && fileBinding.handle === file && root === doc) {
-          fileName = target;
+      await fileBinding.folderHandle.move(docLocation.directory, target);
+      if (docLocation.directory !== dir) {
+        if (!docLocation.directory && fileBinding.handle === file && root === doc) {
+          docLocation.rename(target);
           renderFileName(); updateTitle();
         }
         return;
@@ -31,17 +31,16 @@ async function commitFileName(rawDisplay) {
       openTabs = openTabs.map(n => n === prevName ? target : n);
       persistOpenTabs();
       if (!current()) { renderDocTabs(); refreshWorkspaceIndex(); return; }
-      folderKey = folderKeyFor(target);
-      fileName = target;  // Moving does not mean we read the disk version. Keep the old conflict anchor.
+      docLocation.folderFile(target);  // Moving does not mean we read the disk version. Keep the old conflict anchor.
     }
     _wsSelfWriting = true;
     const promise = moveFile().finally(() => { _wsSelfWriting = false; _wsWriting = null; });
     _wsWriting = { file, doc, promise, rename: true };
     try { await promise; }
     catch (e) { flashError('Could not rename the file: ' + (e.message || e)); return; }
-    if (!current() || fileName !== target) return;
-    try { await rememberFolderDoc(workspaceDir, target); } catch (_) {}
-    if (!current() || fileName !== target) return;
+    if (!current() || docLocation.name !== target) return;
+    try { await rememberFolderDoc(docLocation.directory, target); } catch (_) {}
+    if (!current() || docLocation.name !== target) return;
     renderFileName(); updateTitle(); renderWorkspaceAffordance(); refreshWorkspaceIndex();
     flashHint('Renamed to “' + displayName(target) + '”');
     return;
@@ -50,9 +49,9 @@ async function commitFileName(rawDisplay) {
   if (hasFSA && fileBinding.handle && fileBinding.handle.move) {
     try { await fileBinding.handle.move(next); } catch (e) { flashError('Could not rename the file: ' + (e.message || e)); return; }
   }
-  fileName = next;
+  docLocation.rename(next);
   renderFileName(); updateTitle(); markDirty();
-  flashHint('Renamed to “' + displayName(fileName) + '”');
+  flashHint('Renamed to “' + displayName(docLocation.name) + '”');
 }
 
 async function openFile() {
@@ -97,7 +96,7 @@ async function saveFile() {
   // Save goes straight to the download the first refusal already announced, instead of reopening the
   // refused picker and repeating the error on every press.
   const route = currentSaveRoute();
-  if (route === 'write') { if (await writeH(fileBinding.handle)) flashHint('Saved “' + displayName(fileName) + '”'); }
+  if (route === 'write') { if (await writeH(fileBinding.handle)) flashHint('Saved “' + displayName(docLocation.name) + '”'); }
   else if (route === 'pick') await saveAsFile();
   else dlOpml();
 }
@@ -106,7 +105,7 @@ async function saveAsFile() {
   if (fsaOk) {   // #1583: capability, not presence -- a refused profile downloads, as the no-API tier does
     try {
       const picked = await runPicker(() => window.showSaveFilePicker({
-        suggestedName: (fileName==='unsaved' ? 'outline' : fileName.replace(/\.opml$/i,'')) + '.opml',
+        suggestedName: (docLocation.name==='unsaved' ? 'outline' : docLocation.name.replace(/\.opml$/i,'')) + '.opml',
         types:[OPML_TYPE],
       }));
       if (doc !== root) return;
@@ -119,11 +118,11 @@ async function saveAsFile() {
         if (picked.outcome === 'refused') { flashError(pickerRefusedMessage('saving', fallback)); dlOpml(); }
         return;   // 'cancelled' stays silent, which is correct for a real dismissal
       }
-      const wasFolderBacked = !!(fileBinding.folderHandle || pendingDir);
+      const wasFolderBacked = !!(fileBinding.folderHandle || docLocation.pending);
       if (await writeH(picked.value, { saveAs: true })) {
         flashHint(wasFolderBacked
-          ? 'Saved “' + displayName(fileName) + '” as a standalone file (no longer in the folder)'
-          : 'Saved “' + displayName(fileName) + '”');
+          ? 'Saved “' + displayName(docLocation.name) + '” as a standalone file (no longer in the folder)'
+          : 'Saved “' + displayName(docLocation.name) + '”');
       }
     } catch(e) { if (e.name!=='AbortError') flashError('Could not save: '+e.message); }
   } else dlOpml();
@@ -136,7 +135,7 @@ function dlOpml() {
     const blob = new Blob([withFoldedActive(() => toOpml(root))],{type:'text/x-opml'});
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href=url; a.download=(fileName==='unsaved'?'outline':fileName.replace(/\.opml$/i,''))+'.opml';
+    a.href=url; a.download=(docLocation.name==='unsaved'?'outline':docLocation.name.replace(/\.opml$/i,''))+'.opml';
     a.click(); URL.revokeObjectURL(url);
     if (!diskTargetOpen()) markClean();
     flashHint('Downloaded “' + a.download + '”');
@@ -165,7 +164,7 @@ async function checkStandaloneVersion(handle, creating = false) {
 let standaloneWrites = Promise.resolve();
 async function writeH(h, { creating = false, saveAs = false } = {}) {
   try {
-    if (!saveAs && workspaceDir && h === fileBinding.folderHandle) return await writeCurrentWorkspaceFile({ explicit: true, creating });
+    if (!saveAs && docLocation.directory && h === fileBinding.folderHandle) return await writeCurrentWorkspaceFile({ explicit: true, creating });
     const doc = root, previous = fileBinding.handle;
     const gen0 = documentEdits.generation, doc0 = root.docId, opml = withFoldedActive(() => toOpml(root));
     const folderWrite = _wsWriting?.promise;
@@ -185,11 +184,11 @@ async function writeH(h, { creating = false, saveAs = false } = {}) {
     if (root !== doc || fileBinding.handle !== previous) return false;
     if (saveAs) {
       retireFileReopen();
-      const inFolder = fileBinding.folderHandle || pendingDir;   // or in one waiting for Reconnect; read before the change
+      const inFolder = fileBinding.folderHandle || docLocation.pending;   // or in one waiting for Reconnect; read before the change
       fileBinding.standalone(h);
-      fileName = h.name;
+      docLocation.rename(h.name);
       saveLastFileHandle(h, h.name);
-      folderKey = null;
+      docLocation.leaveFolderFile();
       if (inFolder) await teardownWorkspace();
       if (root !== doc || fileBinding.handle !== h) return false;
       renderFileName(); updateTitle();
@@ -199,7 +198,7 @@ async function writeH(h, { creating = false, saveAs = false } = {}) {
     return true;
   }
   catch(e) {
-    if (!saveAs && workspaceDir && (h === fileBinding.folderHandle || h === fileBinding.handle)) degradeWorkspace('Lost access to the folder. Reconnect, or use Save as to keep your work.');
+    if (!saveAs && docLocation.directory && (h === fileBinding.folderHandle || h === fileBinding.handle)) degradeWorkspace('Lost access to the folder. Reconnect, or use Save as to keep your work.');
     else flashError('Save failed: ' + e.message);
     return false;
   }

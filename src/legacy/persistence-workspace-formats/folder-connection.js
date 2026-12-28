@@ -2,8 +2,8 @@
 // Connect (user gesture): pick a folder, write the doc into it once via the existing OPML
 // writer, make that file THE backing handle, and remember the folder in IndexedDB.
 function folderConnectionGuard() {
-  const doc = root, target = fileBinding.handle, folder = workspaceDir, pending = pendingDir;
-  return () => root === doc && fileBinding.handle === target && workspaceDir === folder && pendingDir === pending;
+  const doc = root, target = fileBinding.handle, folder = docLocation.directory, pending = docLocation.pending;
+  return () => root === doc && fileBinding.handle === target && docLocation.directory === folder && docLocation.pending === pending;
 }
 
 async function connectWorkspace() {
@@ -23,7 +23,7 @@ async function connectWorkspace() {
     let existing = [];
     try { existing = await listWorkspaceNames(dir); } catch (_) {}
     if (!current()) return;
-    const base = workspaceFileName(root, fileName);
+    const base = workspaceFileName(root, docLocation.name);
     const decision = connectWriteDecision({ existing, name: base, blank: docIsBlank(root) || _showingExamples });
     if (decision.action === 'adopt') { await connectAdoptExisting(dir, decision.name); return; }
     const name = decision.name;
@@ -31,19 +31,19 @@ async function connectWorkspace() {
     if (!current()) return;
     if (!await writeH(fh, { creating: true })) return;
     if (!current()) return;
-    fileBinding.folder(fh); fileName = name;   // every edit auto-writes here from now on (brief #4)
+    fileBinding.folder(fh);
     _wsWarned = false;
-    workspaceDir = dir; pendingDir = null;
-    folderId = uid(); folderKey = folderKeyFor(name);
+    docLocation.connect(dir);
+    docLocation.folderFile(name);
     // Anchor to what we just wrote. Until then our own write reads as someone else's, so checks and autosaves wait in the lane.
     const anchored = anchorWorkspaceFile().then(() => 'edited').finally(() => { _wsWriting = null; });
     _wsWriting = { file: fh, doc: root, promise: anchored };
     await anchored;
-    if (fileBinding.folderHandle !== fh || workspaceDir !== dir) return;
+    if (fileBinding.folderHandle !== fh || docLocation.directory !== dir) return;
     if (documentEdits.dirty) scheduleAutosave();   // letters the first write missed
     startWorkspaceWatch();              // sync-safety: watch the connected file
     await rememberFolderDoc(dir, name);
-    if (fileBinding.folderHandle !== fh || workspaceDir !== dir) return;
+    if (fileBinding.folderHandle !== fh || docLocation.directory !== dir) return;
     clearLastFileHandle();             // UXP-127: the doc is folder-backed now; drop the single-file reopen memory
     renderFileName();
     updateTitle();
@@ -72,7 +72,7 @@ async function connectAdoptExisting(dir, name) {
   catch (_) { fileRoot = null; }
   // The blank document may have become real work while the existing file was read.
   if (!current() || documentEdits.generation !== generation) return;
-  workspaceDir = dir; pendingDir = null; folderId = uid(); _wsWarned = false;
+  docLocation.connect(dir); _wsWarned = false;
   if (fileRoot) {
     // No restoreFocusId: this path only runs when the current doc is blank, so there is no zoom that
     // belongs to the file being opened.
@@ -80,7 +80,7 @@ async function connectAdoptExisting(dir, name) {
     fileVersions.observe(file);   // sync-safety: anchor to the version we just read
     startWorkspaceWatch();             // sync-safety: watch the connected file
     await rememberFolderDoc(dir, name);
-    if (fileBinding.folderHandle !== fh || workspaceDir !== dir) return;
+    if (fileBinding.folderHandle !== fh || docLocation.directory !== dir) return;
     clearLastFileHandle();             // UXP-127: the doc is folder-backed now
     renderWorkspaceAffordance();       // registers the current doc as a tab + renders the strip
     flashHint('Folder connected. Opened “' + displayName(name) + '”');
@@ -99,22 +99,25 @@ async function connectAdoptExisting(dir, name) {
 // it. Granted → verify reachability via reopenWorkspaceDoc (requestPermission re-grants even
 // a deleted folder, so the grant alone is not proof); denied/dismissed → stays pending.
 async function reconnectWorkspace() {
-  const dir = pendingDir;
+  const dir = docLocation.pending;
   if (!dir) return;
   try {
     const perm = await dir.requestPermission({ mode: 'readwrite' });
-    if (pendingDir !== dir) return;   // Save As let the folder go while the browser asked
+    if (docLocation.pending !== dir) return;   // Save As let the folder go while the browser asked
     // A denied prompt must answer, or "Reconnect folder" can be clicked forever with no response
     // (#1112). Mirrors reopenPendingFile, the single-file twin.
     if (perm !== 'granted') { flashHint('Permission needed to reconnect the folder'); return; }
     if (perm === 'granted') {
-      workspaceDir = dir; pendingDir = null;
+      docLocation.resume(dir);
+      const revision = docLocation.folderRevision;
       const stored = await idbGet(WORKSPACE_KEY);
-      const ok = stored && await reopenWorkspaceDoc(workspaceDir, stored.name);
-      if (!ok) { workspaceDir = null; flashHint('That folder is no longer available. Connect another.'); }
-      else      { if (ok !== 'told') flashHint('Folder reconnected: “' + (workspaceDir?.name || 'folder') + '”'); await restoreOpenTabs(workspaceDir); }
+      if (docLocation.folderRevision !== revision) return;
+      const ok = stored && await reopenWorkspaceDoc(dir, stored.name);
+      if (docLocation.folderRevision !== revision && ok) return;
+      if (!ok) { docLocation.unavailable(); flashHint('That folder is no longer available. Connect another.'); }
+      else      { if (ok !== 'told') flashHint('Folder reconnected: “' + (docLocation.directory?.name || 'folder') + '”'); await restoreOpenTabs(docLocation.directory); }
       renderWorkspaceAffordance();
-      await reconcileDuplicateDocIds(workspaceDir);   // #745: repair any duplicate-docId collision
+      await reconcileDuplicateDocIds(docLocation.directory);   // #745: repair any duplicate-docId collision
       refreshWorkspaceIndex();           // CF-1: rebuild after a successful reconnect
     }
   } catch (_) { flashError('Could not reconnect the folder'); }   // never a bare swallow (#1112)
@@ -138,23 +141,28 @@ async function keepUnprovenCopy(dir, fileRoot) {
   do {
     generation = documentEdits.generation;
     const kept = await stashPayloadAsPrev(capturePayloadOf(root), root.docId);
-    if (root !== doc || workspaceDir !== dir) return 'gone';
+    if (root !== doc || docLocation.directory !== dir) return 'gone';
     if (!kept) return 'failed';
   } while (generation !== documentEdits.generation);   // typed meanwhile: keep that too
   return 'kept';
 }
 // Returns 'told' instead of true when it already said what happened to the document on screen.
 async function reopenWorkspaceDoc(dir, name) {
+  const revision = docLocation.folderRevision;
+  const stale = () => docLocation.folderRevision !== revision;
   let fh, file;
   try { fh = await dir.getFileHandle(name); file = await fh.getFile(); }
   catch (_) {                                   // file/folder gone — not reachable
-    workspaceDir = null; try { await idbDel(WORKSPACE_KEY); } catch (_) {}
+    if (stale()) return 'superseded';
+    docLocation.unavailable(); try { await idbDel(WORKSPACE_KEY); } catch (_) {}
+    if (docLocation.directory || docLocation.pending) return 'superseded';
     return false;
   }
-  const lost = fileVersions.takeLoss();
   // Read first: nothing may wait between judging the document on screen and binding it.
   let fileRoot;
   try { fileRoot = fromOpml(await file.text()); } catch (_) { fileRoot = null; }
+  if (stale()) return 'superseded';
+  const lost = fileVersions.takeLoss();
   if (!fileRoot) {
     // Half-written by a sync tool, corrupt or over-depth. Never make a file an auto-write target when its
     // content failed to load: the next edit would replace it with whatever is on screen (audit #1).
@@ -192,9 +200,10 @@ async function reopenWorkspaceDoc(dir, name) {
 
   let told = false;
   const focus = restoreFocusId && fileRoot.docId && restoreFocusId.docId === fileRoot.docId ? restoreFocusId.focusedId : null;
-  if (localId && localId === fileRoot.docId && folderKey !== folderKeyFor(name)) {
+  if (localId && localId === fileRoot.docId && docLocation.folderKey !== docLocation.keyFor(name)) {
     // One identity, but this copy did not come from this file: another file may hold it (S12).
     const kept = await keepUnprovenCopy(dir, fileRoot);
+    if (stale()) return 'superseded';
     if (kept === 'gone') return true;
     if (kept === 'failed') {
       flashError('“' + displayName(name) + '” was not opened, because the document on screen could not be kept. Save it under another name, then use Switch document.');
@@ -232,7 +241,7 @@ async function reopenWorkspaceDoc(dir, name) {
     // active one, which may differ from WORKSPACE_KEY's. Keep it only on a docId match (the branch above
     // already took copies from elsewhere); otherwise the file wins and is never overwritten (audit #2).
     if (root && root.docId && fileRoot.docId && root.docId === fileRoot.docId) {
-      fileBinding.folder(fh); fileName = name; // same document, a real newer local edit → keep it
+      fileBinding.folder(fh); docLocation.rename(name); // same document, a real newer local edit → keep it
       localAhead = !sameSavedOpml(toOpml(root), toOpml(fileRoot));   // the file lacks it (closed inside the debounce), unless only view state moved
       if (!localAhead) markClean();   // an offline edit taken back leaves nothing to write
       renderFileName(); updateTitle();
@@ -263,6 +272,7 @@ async function reopenWorkspaceDoc(dir, name) {
       } else if (localId) await keepOtherDocument();
     }
   }
+  if (stale()) return 'superseded';
   fileVersions.observe(file);
   if (localAhead) markDirty();                           // after the anchor: the debounce writes the kept copy, checked against it
   startWorkspaceWatch();                                 // sync-safety: watch the reopened file

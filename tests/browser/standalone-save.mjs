@@ -38,10 +38,10 @@ export function registerStandaloneSaveTests({ test, skip, fresh }) {
   test('failed Save As keeps the folder binding and a retry commits only after close', { skip: skip() }, async () => {
     const pg = await fresh();
     const result = await pg.evaluate(async () => {
-      const dir = workspaceDir = {};
+      const dir = {}; docLocation.resume(dir);
       const old = { name: 'old.opml' };
       fileBinding.folder(old);
-      fileName = old.name;
+      docLocation.rename(old.name);
       markClean();
       let fail = true, remembered = null, during;
       saveLastFileHandle = async h => { remembered = h.name; };
@@ -52,7 +52,7 @@ export function registerStandaloneSaveTests({ test, skip, fresh }) {
         } };
       } };
       window.showSaveFilePicker = async () => target;
-      const state = () => [fileName, fileBinding.handle === old, fileBinding.folderHandle === old, workspaceDir === dir, remembered, documentEdits.dirty];
+      const state = () => [docLocation.name, fileBinding.handle === old, fileBinding.folderHandle === old, docLocation.directory === dir, remembered, documentEdits.dirty];
       await saveAsFile();
       const failed = state();
       fail = false;

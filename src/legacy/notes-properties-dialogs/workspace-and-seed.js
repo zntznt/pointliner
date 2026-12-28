@@ -5,9 +5,9 @@
 // delete (the list shrinks; deleting the current doc switches first). Mirrors the
 // openTemplatePicker list pattern (same .tpl-* CSS), so it reads identically.
 async function openWorkspaceSwitcher() {
-  if (!workspaceDir) return;
+  if (!docLocation.directory) return;
   let names;
-  try { names = await listWorkspaceNames(workspaceDir); }
+  try { names = await listWorkspaceNames(docLocation.directory); }
   catch (e) { flashError('Could not read the folder: ' + (e.message || e)); return; }
 
   ioCard.innerHTML = '';
@@ -15,13 +15,13 @@ async function openWorkspaceSwitcher() {
 
   const sub = document.createElement('p');
   sub.className = 'io-lede';
-  sub.textContent = 'Folder: ' + (workspaceDir.name || 'folder');
+  sub.textContent = 'Folder: ' + (docLocation.directory.name || 'folder');
   ioCard.appendChild(sub);
 
   if (names.length) {
     const tlist = document.createElement('div'); tlist.className = 'tpl-list';
     names.forEach(name => {
-      const isCur = name === fileName;
+      const isCur = name === docLocation.name;
       const row = document.createElement('div'); row.className = 'tpl-row';
       const pick = document.createElement('button');
       pick.className = 'tpl-pick'; pick.type = 'button';
