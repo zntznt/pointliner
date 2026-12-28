@@ -3811,5 +3811,5 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/chrome-boot-builder-autosave/startup.js`](../src/legacy/chrome-boot-builder-autosave/startup.js)
 
-- `opfsReconciled` — OPFS boot reconcile: localStorage gave us an instant first paint above. OPFS is the
+- `opfsReconciled` — Paint local storage immediately, then reconcile with the durable copy.
 - `bootReconciled`
