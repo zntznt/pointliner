@@ -1274,8 +1274,10 @@ Implemented:
     re-grants even a deleted folder, so the grant alone is not proof), and applies the
     **newer-wins rule**: if `file.lastModified ≥ lastAutosaveSavedAt()` the folder copy
     wins and the doc is reopened; otherwise the localStorage copy (which may hold
-    post-degrade edits) is kept and the write target is rebound so the next edit
-    reconverges the two. Either way the doc is folder-backed and auto-write resumes.
+    post-degrade edits) is kept, the write target is rebound and the copy is written back.
+    That needs proof that the copy came from this folder file: a mark stored with the folder
+    and in the autosave (`folderKey`). A copy with the same `docId` or name but no mark
+    becomes a restore point instead, and the file is not written. Either way the doc is folder-backed and auto-write resumes.
     The shared snapshot (C1) is authoritative and skips this. A gone file/folder is
     forgotten gracefully (IndexedDB key deleted, offers Connect again). **Reconnect
     (user gesture)** also verifies reachability: if the folder was deleted, it now

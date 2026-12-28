@@ -126,6 +126,7 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   root = newRoot;
   fileHandle = fh;
   fileName = fname;
+  folderKey = wf ? folderKeyFor(fname) : null;
   workspaceFile = wf;   // a new/opened/swapped doc is not folder-backed (deferred to #5); a future caller may pass one
   // UXP-127: remember a STANDALONE file open (a handle with no folder backing) so next session can
   // reopen it; a folder-backed doc is remembered via WORKSPACE_KEY instead, and a fresh/unsaved doc
@@ -282,6 +283,7 @@ async function commitFileName(rawDisplay) {
       openTabs = openTabs.map(n => n === prevName ? target : n);
       persistOpenTabs();
       if (!current()) { renderDocTabs(); refreshWorkspaceIndex(); return; }
+      folderKey = folderKeyFor(target);
       fileName = target;  // Moving does not mean we read the disk version. Keep the old conflict anchor.
     }
     _wsSelfWriting = true;
@@ -290,7 +292,7 @@ async function commitFileName(rawDisplay) {
     try { await promise; }
     catch (e) { flashError('Could not rename the file: ' + (e.message || e)); return; }
     if (!current() || fileName !== target) return;
-    try { await idbSet(WORKSPACE_KEY, { dir: workspaceDir, name: target }); } catch (_) {}
+    try { await rememberFolderDoc(workspaceDir, target); } catch (_) {}
     if (!current() || fileName !== target) return;
     renderFileName(); updateTitle(); renderWorkspaceAffordance(); refreshWorkspaceIndex();
     flashHint('Renamed to “' + displayName(target) + '”');
@@ -368,7 +370,7 @@ async function saveAsFile() {
         if (picked.outcome === 'refused') { flashError(pickerRefusedMessage('saving', fallback)); dlOpml(); }
         return;   // 'cancelled' stays silent, which is correct for a real dismissal
       }
-      const wasFolderBacked = !!workspaceFile;
+      const wasFolderBacked = !!(workspaceFile || pendingDir);
       if (await writeH(picked.value, { saveAs: true })) {
         flashHint(wasFolderBacked
           ? 'Saved “' + displayName(fileName) + '” as a standalone file (no longer in the folder)'
@@ -413,7 +415,8 @@ async function writeH(h, { creating = false, saveAs = false } = {}) {
       fileHandle = h;
       fileName = h.name;
       saveLastFileHandle(h, h.name);
-      if (workspaceFile) await teardownWorkspace();
+      folderKey = null;
+      if (workspaceFile || pendingDir) await teardownWorkspace();   // a folder waiting for Reconnect too
       if (root !== doc || fileHandle !== h) return false;
       renderFileName(); updateTitle();
       if (gen0 !== _editGen) { dirty = true; updateDirtyDot(); updateSaveStatus(); }
@@ -470,6 +473,15 @@ let standaloneKey = null;
 async function saveLastFileHandle(handle, name) {
   standaloneKey = uid();
   try { await idbSet(LASTFILE_KEY, { handle, name, standaloneKey }); } catch (_) {}
+}
+// Which folder file the document on screen came from. It travels with the autosave, so a reopen can
+// tell that document's own edits from a copy in another file: a docId and a name prove neither.
+let folderId = null;    // this folder's mark, stored beside its handle
+let folderKey = null;   // that mark and the file name, or null when the document came from elsewhere
+function folderKeyFor(name) { return (folderId ||= uid()) + '/' + name; }
+function rememberFolderDoc(dir, name) {
+  folderId ||= uid();
+  return idbSet(WORKSPACE_KEY, { dir, name, id: folderId });
 }
 async function clearLastFileHandle() { try { await idbDel(LASTFILE_KEY); } catch (_) {} }
 
@@ -1033,9 +1045,10 @@ async function connectWorkspace() {
     workspaceFile = fh;                // …and folder-backed: every edit auto-writes here (brief #4)
     _wsWarned = false;
     workspaceDir = dir; pendingDir = null;
+    folderId = uid(); folderKey = folderKeyFor(name);
     await anchorWorkspaceFile();        // sync-safety: anchor to what we just wrote
     startWorkspaceWatch();              // sync-safety: watch the connected file
-    await idbSet(WORKSPACE_KEY, { dir, name });
+    await rememberFolderDoc(dir, name);
     clearLastFileHandle();             // UXP-127: the doc is folder-backed now; drop the single-file reopen memory
     renderFileName();
     updateTitle();
@@ -1058,7 +1071,7 @@ async function connectWorkspace() {
 // byte-for-byte intact (the audit-#1 invariant: never make a file an auto-write target
 // when its content failed to load). Throws surface to connectWorkspace's catch.
 async function connectAdoptExisting(dir, name) {
-  workspaceDir = dir; pendingDir = null; _wsWarned = false;
+  workspaceDir = dir; pendingDir = null; folderId = uid(); _wsWarned = false;
   let fh = null, fileRoot = null;
   try { fh = await dir.getFileHandle(name); fileRoot = fromOpml(await (await fh.getFile()).text()); }
   catch (_) { fileRoot = null; }
@@ -1068,14 +1081,14 @@ async function connectAdoptExisting(dir, name) {
     adoptDoc(fileRoot, { fileName: name, fileHandle: fh, workspaceFile: fh });   // renders, marks clean, sets the title
     await anchorWorkspaceFile();       // sync-safety: anchor to the version we just read
     startWorkspaceWatch();             // sync-safety: watch the connected file
-    await idbSet(WORKSPACE_KEY, { dir, name });
+    await rememberFolderDoc(dir, name);
     clearLastFileHandle();             // UXP-127: the doc is folder-backed now
     renderWorkspaceAffordance();       // registers the current doc as a tab + renders the strip
     flashHint('Folder connected. Opened “' + displayName(name) + '”');
   } else {
     // Unreadable/corrupt: connect the folder, leave the doc detached and the file untouched.
     // Reopen-on-load handles the stored name the same way (detach + warn), so this persists.
-    await idbSet(WORKSPACE_KEY, { dir, name });
+    await rememberFolderDoc(dir, name);
     renderWorkspaceAffordance();
     flashError('Folder connected, but “' + displayName(name) + '” could not be read and was left untouched. Use Switch document to open another.');
   }
@@ -1087,18 +1100,20 @@ async function connectAdoptExisting(dir, name) {
 // it. Granted → verify reachability via reopenWorkspaceDoc (requestPermission re-grants even
 // a deleted folder, so the grant alone is not proof); denied/dismissed → stays pending.
 async function reconnectWorkspace() {
-  if (!pendingDir) return;
+  const dir = pendingDir;
+  if (!dir) return;
   try {
-    const perm = await pendingDir.requestPermission({ mode: 'readwrite' });
+    const perm = await dir.requestPermission({ mode: 'readwrite' });
+    if (pendingDir !== dir) return;   // Save As let the folder go while the browser asked
     // A denied prompt must answer, or "Reconnect folder" can be clicked forever with no response
     // (#1112). Mirrors reopenPendingFile, the single-file twin.
     if (perm !== 'granted') { flashHint('Permission needed to reconnect the folder'); return; }
     if (perm === 'granted') {
-      workspaceDir = pendingDir; pendingDir = null;
+      workspaceDir = dir; pendingDir = null;
       const stored = await idbGet(WORKSPACE_KEY);
       const ok = stored && await reopenWorkspaceDoc(workspaceDir, stored.name);
       if (!ok) { workspaceDir = null; flashHint('That folder is no longer available. Connect another.'); }
-      else      { flashHint('Folder reconnected: “' + (workspaceDir?.name || 'folder') + '”'); await restoreOpenTabs(workspaceDir); }
+      else      { if (ok !== 'told') flashHint('Folder reconnected: “' + (workspaceDir?.name || 'folder') + '”'); await restoreOpenTabs(workspaceDir); }
       renderWorkspaceAffordance();
       await reconcileDuplicateDocIds(workspaceDir);   // #745: repair any duplicate-docId collision
       refreshWorkspaceIndex();           // CF-1: rebuild after a successful reconnect
@@ -1114,6 +1129,22 @@ async function reconnectWorkspace() {
 function otherDocumentLoses(localId, fileId, payloadId) {
   return !!(localId && fileId && localId !== fileId && payloadId === localId);
 }
+// The file is about to replace a copy that nothing ties to it. Returns 'same' when the file already holds
+// that text, 'kept' once it is a restore point, 'failed' when it could not be kept, and 'gone' when the
+// document or the folder changed during the wait.
+async function keepUnprovenCopy(dir, fileRoot) {
+  const doc = root;
+  if (sameSavedOpml(withFoldedActive(() => toOpml(root)), toOpml(fileRoot))) return 'same';
+  let generation;
+  do {
+    generation = _editGen;
+    const kept = await stashPayloadAsPrev(capturePayloadOf(root), root.docId);
+    if (root !== doc || workspaceDir !== dir) return 'gone';
+    if (!kept) return 'failed';
+  } while (generation !== _editGen);   // typed meanwhile: keep that too
+  return 'kept';
+}
+// Returns 'told' instead of true when it already said what happened to the document on screen.
 async function reopenWorkspaceDoc(dir, name) {
   let fh, file;
   try { fh = await dir.getFileHandle(name); file = await fh.getFile(); }
@@ -1121,12 +1152,22 @@ async function reopenWorkspaceDoc(dir, name) {
     workspaceDir = null; try { await idbDel(WORKSPACE_KEY); } catch (_) {}
     return false;
   }
+  const lost = _wsLostAnchor; _wsLostAnchor = null;
+  // Read first: nothing may wait between judging the document on screen and binding it.
+  let fileRoot;
+  try { fileRoot = fromOpml(await file.text()); } catch (_) { fileRoot = null; }
+  if (!fileRoot) {
+    // Half-written by a sync tool, corrupt or over-depth. Never make a file an auto-write target when its
+    // content failed to load: the next edit would replace it with whatever is on screen (audit #1).
+    workspaceFile = null;
+    flashError('Could not read “' + displayName(name) + '”. Auto-save is paused so it will not be overwritten. Reopen it, or fix the file and reload.');
+    return true;   // the folder IS reachable (keep the workspace); the doc is just write-guarded
+  }
   // #746: like-for-like newer-wins. Compare the on-disk mtime against the file mtime we last
   // recorded (same filesystem clock), not this browser's wall-clock savedAt — a synced folder's
   // cross-device clock skew can invert that into keeping a stale local copy over a newer file.
   // Fall back to the legacy wall-clock compare only when no mtime was recorded (a pre-#746
   // autosave, or a doc that never had a folder file), so upgrading never demotes a newer edit.
-  const lost = _wsLostAnchor; _wsLostAnchor = null;
   const knownFileMod = reopenKnownFileMod({ lost, name, docId: root && root.docId, slotMod: lastAutosaveFileModified() });
   const fileIsAuthoritative = bootPrefersFile({ diskModified: file.lastModified, knownFileMod, localSavedAt: lastAutosaveSavedAt() });
   let localPayload = null; try { localPayload = localStorage.getItem(AUTOSAVE_KEY); } catch (_) {}
@@ -1150,19 +1191,23 @@ async function reopenWorkspaceDoc(dir, name) {
     } catch (_) {}
   }
 
-  if (fileIsAuthoritative) {                             // the file is the newer/authoritative copy
-    let fileRoot;
-    try { fileRoot = fromOpml(await file.text()); } catch (_) { fileRoot = null; }
-    if (!fileRoot) {
-      // The AUTHORITATIVE disk copy failed to parse (half-written by a sync tool, corrupt,
-      // over-depth). Do NOT rebind it as an auto-write target: `root` is still the stale/empty boot
-      // doc, so the next edit would clobber the
-      // real file with an empty tree (audit #1, silent on-disk data loss). Invariant: never make a
-      // file an auto-write target when you failed to load its authoritative content. Detach + warn.
-      workspaceFile = null;
-      flashError('Could not read “' + displayName(name) + '”. Auto-save is paused so it will not be overwritten. Reopen it, or fix the file and reload.');
-      return true;   // the folder IS reachable (keep the workspace); the doc is just write-guarded
+  let told = false;
+  const focus = restoreFocusId && fileRoot.docId && restoreFocusId.docId === fileRoot.docId ? restoreFocusId.focusedId : null;
+  if (localId && localId === fileRoot.docId && folderKey !== folderKeyFor(name)) {
+    // One identity, but this copy did not come from this file: another file may hold it (S12).
+    const kept = await keepUnprovenCopy(dir, fileRoot);
+    if (kept === 'gone') return true;
+    if (kept === 'failed') {
+      flashError('“' + displayName(name) + '” was not opened, because the document on screen could not be kept. Save it under another name, then use Switch document.');
+      return 'told';
     }
+    adoptDoc(fileRoot, { fileName: name, fileHandle: fh, workspaceFile: fh, restoreFocusId: focus });
+    if (kept === 'kept') {
+      _lastSnapshotAt = Date.now();   // the next autosave must not roll over this restore point
+      flashHint('Loaded “' + displayName(name) + '” from the folder. The copy open before was kept: File menu, Restore earlier version.');
+      told = true;
+    }
+  } else if (fileIsAuthoritative) {                      // the file is the newer/authoritative copy
     // Genuine divergence: the file changed under us AND our in-memory copy is the SAME document
     // (a real edit since our last write). The file wins, but stash the local edits first so the
     // loss is never silent or unrecoverable — File menu, Restore earlier version (#746/#729).
@@ -1174,7 +1219,7 @@ async function reopenWorkspaceDoc(dir, name) {
     const livePayload = capturePayloadOf(root);
     const sameDocDiverged = bootCopyDiverged({ knownFileMod, localId, fileId: fileRoot.docId,
       localOpml: root ? withFoldedActive(() => toOpml(root)) : '', fileOpml: toOpml(fileRoot) });
-    adoptDoc(fileRoot, { fileName: name, fileHandle: fh, workspaceFile: fh, restoreFocusId: restoreFocusId && fileRoot.docId && restoreFocusId.docId === fileRoot.docId ? restoreFocusId.focusedId : null });
+    adoptDoc(fileRoot, { fileName: name, fileHandle: fh, workspaceFile: fh, restoreFocusId: focus });
     if (sameDocDiverged) {
       const stashed = await stashPayloadAsPrev(livePayload || localPayload, localId);
       flashHint(stashed
@@ -1184,20 +1229,9 @@ async function reopenWorkspaceDoc(dir, name) {
       await keepOtherDocument();   // a restore point and a word, like its sibling below
     }
   } else {                                               // local autosave is newer than the file
-    // A newer local timestamp does NOT prove the in-memory `root` is THIS file's document. On a fresh
-    // boot, restoreAutosave() loaded the last-active doc into `root`, which may be a DIFFERENT document
-    // than the one WORKSPACE_KEY points at (the two keys are written at different moments and can
-    // diverge). Rebinding blindly here would bind doc A's content to file B's handle, so the next
-    // autosave writes A over B on disk (silent cross-document data loss, audit #2). Guard on docId: only keep the local copy when it is genuinely a newer edit of THIS
-    // file's document; on any mismatch the FILE is authoritative and we adopt its content, never
-    // overwriting it with an unrelated in-memory doc.
-    let fileRoot;
-    try { fileRoot = fromOpml(await file.text()); } catch (_) { fileRoot = null; } // null = unreadable/corrupt
-    if (!fileRoot) {                                      // authoritative file won't parse: detach + warn, never rebind (audit #1 invariant)
-      workspaceFile = null;
-      flashError('Could not read “' + displayName(name) + '”. Auto-save is paused so it will not be overwritten. Reopen it, or fix the file and reload.');
-      return true;
-    }
+    // A newer local timestamp does not prove `root` is this file's document: at boot it is the last
+    // active one, which may differ from WORKSPACE_KEY's. Keep it only on a docId match (the branch above
+    // already took copies from elsewhere); otherwise the file wins and is never overwritten (audit #2).
     if (root && root.docId && fileRoot.docId && root.docId === fileRoot.docId) {
       fileHandle = fh; workspaceFile = fh; fileName = name; // same document, a real newer local edit → keep it
       localAhead = !sameSavedOpml(toOpml(root), toOpml(fileRoot));   // the file lacks it (closed inside the debounce), unless only view state moved
@@ -1213,7 +1247,7 @@ async function reopenWorkspaceDoc(dir, name) {
       // a docId (ensureDocId) and the next auto-write persists it into the file, so a
       // legacy file takes this branch at most once.
       const unknownIdentity = !fileRoot.docId;   // localPayload/localId are hoisted above (pre-adopt)
-      adoptDoc(fileRoot, { fileName: name, fileHandle: fh, workspaceFile: fh, restoreFocusId: restoreFocusId && fileRoot.docId && restoreFocusId.docId === fileRoot.docId ? restoreFocusId.focusedId : null });
+      adoptDoc(fileRoot, { fileName: name, fileHandle: fh, workspaceFile: fh, restoreFocusId: focus });
       // Key the restore point where the user will look for it: identity-unknown means the
       // discarded edits are almost certainly THIS document's, so they go under the doc now
       // on screen (root.docId, freshly minted by the adopt; the payload is re-keyed to carry
@@ -1221,10 +1255,7 @@ async function reopenWorkspaceDoc(dir, name) {
       // earlier version" offers them directly. A provably DIFFERENT document's edits belong
       // to that other document — keyed under its own id, they surface when it is opened again.
       const stashed = unknownIdentity && await stashPayloadAsPrev(rekeyPayloadDocId(localPayload, root.docId), root.docId);
-      // #845: a losing local copy always gets a flash, and the failure variant is honest — a
-      // failed stash (localStorage full) means the discarded copy is NOT recoverable, and the
-      // user must be told.
-
+      // #845: a losing copy always gets a flash, honest when it could not be kept.
       if (unknownIdentity) {
         flashHint(stashed
           ? 'This file carries no identity mark, so the file\'s version was kept. Your newer local copy: File menu, Restore earlier version.'
@@ -1237,7 +1268,7 @@ async function reopenWorkspaceDoc(dir, name) {
   if (localAhead) markDirty();                           // after the anchor: the debounce writes the kept copy, checked against it
   startWorkspaceWatch();                                 // sync-safety: watch the reopened file
   _wsWarned = false;
-  return true;
+  return told ? 'told' : true;
 }
 
 // ── workspace link index (CF-1: scan the folder into the cross-doc index) ─────
@@ -1414,7 +1445,7 @@ async function switchWorkspaceDoc(name) {
     _wsKnownModified = file.lastModified || 0;                  // sync-safety: anchor to the version we just read
     _wsKnownSize = file.size || 0;                              // #840: size fingerprint rides the same anchor
     startWorkspaceWatch();                                      // sync-safety: watch the newly-open file
-    await idbSet(WORKSPACE_KEY, { dir: workspaceDir, name });   // this is now the doc reopen-on-load restores
+    await rememberFolderDoc(workspaceDir, name);   // this is now the doc reopen-on-load restores
     _wsWarned = false; renderWorkspaceAffordance(); refreshWorkspaceIndex(); return true;  // affordance registers the tab + renders the strip
   } catch (e) {
     flashError('Could not open “' + displayName(name) + '”: ' + (e.message || e));
@@ -1462,7 +1493,7 @@ async function createWorkspaceDocNamed(rawName, outgoing = root, generation = _e
     adoptDoc(mkRoot(), { fileName: name, fileHandle: fh, workspaceFile: fh });
     if (!await writeH(fh, { creating: true })) return;                // materialize and anchor the new file
     startWorkspaceWatch();                              // sync-safety: watch the new file
-    await idbSet(WORKSPACE_KEY, { dir: workspaceDir, name });
+    await rememberFolderDoc(workspaceDir, name);
     renderWorkspaceAffordance();
     refreshWorkspaceIndex();           // CF-1: a new doc joined the notebook
     flashHint('New document “' + displayName(name) + '” in the folder');
@@ -1505,10 +1536,10 @@ async function saveToWorkspaceDoc() {
     const fh = await dir.getFileHandle(name, { create: true });
     if (!current()) return;
     target = fh;
-    fileHandle = fh; fileName = name; workspaceFile = fh; _wsWarned = false;
+    fileHandle = fh; fileName = name; workspaceFile = fh; folderKey = folderKeyFor(name); _wsWarned = false;
     if (!await writeH(fh, { creating: true })) return;     // only an empty, newly allocated file can be initialized
     startWorkspaceWatch();             // sync-safety: watch the newly folder-backed file
-    await idbSet(WORKSPACE_KEY, { dir, name });
+    await rememberFolderDoc(dir, name);
     if (!current()) return;
     renderFileName(); updateTitle();
     renderWorkspaceAffordance();
@@ -1575,6 +1606,8 @@ async function deleteWorkspaceDoc(name) {
 async function teardownWorkspace() {
   workspaceDir = null; pendingDir = null;
   workspaceFile = null; _wsWarned = false;
+  folderId = folderKey = null;
+  if (_warnAction === 'reconnect') { hideStorageWarn(); _warnAction = 'save'; }   // no folder left to reconnect
   stopWorkspaceWatch();                     // sync-safety: stop watching, drop the anchor
   workspaceIndex = null;                    // CF-1: no workspace -> no cross-doc index
   openTabs = [];

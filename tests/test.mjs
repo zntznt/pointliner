@@ -32500,7 +32500,8 @@ test('folder rename (6a): commitFileName renames the folder file instead of bail
   assert.ok(/workspaceFile\.move\(workspaceDir, target\)/.test(fn), 'it must move() the file within the folder');
   assert.ok(/uniqueWorkspaceName\(others, next\)/.test(fn), 'the rename target is collision-safe against sibling docs');
   assert.ok(/_wsSelfWriting = true;[\s\S]*_wsSelfWriting = false/.test(fn), 'the move is bracketed in _wsSelfWriting so the sync observer ignores it');
-  assert.ok(/idbSet\(WORKSPACE_KEY, \{ dir: workspaceDir, name: target \}\)/.test(fn), 'the reopen-on-load pointer updates to the new name');
+  assert.ok(/await rememberFolderDoc\(workspaceDir, target\)/.test(fn), 'the reopen-on-load pointer updates to the new name');
+  assert.ok(/return idbSet\(WORKSPACE_KEY, \{ dir, name, id: folderId \}\)/.test(fnBody(_src, 'rememberFolderDoc')), 'with the folder mark a reopen checks');
   assert.ok(/openTabs = openTabs\.map\(n => n === prevName \? target : n\)/.test(fn), 'the open-tab strip follows the rename');
   // the inline-rename begin() no longer blocks folder mode
   assert.ok(_src.includes('if (editing) return;') && !/if \(editing \|\| workspaceDir\) return;/.test(_src), 'begin() must not bail on folder mode anymore');
