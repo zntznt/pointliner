@@ -81,6 +81,21 @@ The corresponding files in `tests/unit/` exercise the assembled app. For example
 a change to BibTeX detection needs both the standalone parser checks and the VM
 test that verifies BibTeX runs before table detection in the Import dialog.
 
+### Table boundaries
+
+| Core module | Owns |
+|---|---|
+| `markdown-table.mjs` | Pipe rows, escaping, alignment and serialization |
+| `table-references.mjs` | Org coordinates and TBLFM target parsing |
+| `table-assignments.mjs` | Formula editing, footer aggregates and labels |
+| `query-base.mjs` | Sort state, writable fields, scope, movement and focus after deletion |
+
+Formula evaluation and table promotion remain in `legacy/markdown-generators-tables.js`.
+The grid, keyboard handlers and changes to the underlying points remain in the app.
+Use `tests/core/tables.test.mjs` and `tests/core/query-base.test.mjs` for standalone
+logic. The assembled behavior is covered by the table and query-base groups in
+`tests/unit/` and the interactive grid cases in `tests/browser/table-view.mjs`.
+
 ## Dependency baseline at `35ca2fe`
 
 The 17 existing DOMAIN banners are useful cut points, not independent modules.
