@@ -107,6 +107,7 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   // what prevents a cross-doc restore; this just makes each doc's rolling snapshot timely. (Declared
   // with the autosave block below; adoptDoc only ever runs post-boot, so it's initialized by then.)
   _lastSnapshotAt = 0;
+  _ownSlot = false;
   // UXP-126: adopting any real doc (an open/new/reopened/swapped one) means the first-run Examples
   // are done — stop suppressing autosave and drop the banner. The examples adoption itself sets
   // _adoptingExamples so it doesn't clear its own flag.

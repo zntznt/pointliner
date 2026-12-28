@@ -4625,13 +4625,13 @@ function capturePayloadOf(rootNode) {
   try { return withFoldedActive(() => JSON.stringify({ root: rootNode, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), fileModified: 0 })); }
   catch (_) { return null; }
 }
-async function stashPayloadAsPrev(prev, docId) {
+async function stashPayloadAsPrev(prev, docId, sameDocument = false) {
   if (!prev || !docId) return false;
   let ok = false;
   await withPrevStoreLock(() => {
     try {
       const store = readPrevVersions();
-      store[docId] = { prev, at: Date.now() };
+      store[docId] = { prev, at: Date.now(), sameDocument };
       localStorage.setItem(AUTOSAVE_PREV_KEY, JSON.stringify(evictPrevVersions(store)));
       ok = true;
     } catch (_) {}
@@ -4642,13 +4642,14 @@ async function stashPayloadAsPrev(prev, docId) {
 // unknown local copy under the doc NOW on screen — but earlierVersionForCurrentDoc
 // defensively rejects an entry whose embedded id differs from its store key (the
 // mis-keyed-entry guard), so the payload itself must carry the new identity too. That
-// is also the correct go-forward semantic: the discarded edits become THIS document's
-// earlier version, under the identity the document now has. Pure; null on unreadable.
+// key is for lookup only: remember the original identity even if a file copy shares
+// the same id. A rekeyed snapshot must never inherit the current file on Restore.
 function rekeyPayloadDocId(payload, docId) {
   if (!payload || !docId) return null;
   try {
     const d = JSON.parse(payload);
     if (!d || !d.root || typeof d.root !== 'object') return null;
+    d.replacedDocId = d.root.docId || null;
     d.root.docId = docId;
     return JSON.stringify(d);
   } catch (_) { return null; }
@@ -4673,6 +4674,7 @@ function evictPrevVersions(map, keepN = PREV_KEEP_DOCS, byteCap = PREV_BYTE_CAP,
     if (bytes + cost > byteCap && (strict || Object.keys(out).length >= 1)) break;
     bytes += cost;
     out[id] = { prev: v.prev, at: v.at || 0 };
+    if (v.sameDocument === true) out[id].sameDocument = true;
   }
   return out;
 }
@@ -5233,6 +5235,9 @@ function isForeignAutosave(cur, mine, docId, since) {
   catch (_) { return false; }
 }
 let _lastSlotWrite = null, _foreignSlotNoticed = false;
+// An Open can replace the document with a copy carrying the same id. A rolling
+// snapshot is local to this document only if the previous slot was ours too.
+let _ownSlot = false;
 // Before overwriting another tab's document, keep it as this document's restore point (the
 // adoptDocWithRestorePoint precedent: rekeyed, so File > Restore earlier version finds it). Both
 // sinks call this: the slot, and OPFS, which is the only durable copy past the slot's ceiling (#1840).
@@ -5281,9 +5286,10 @@ function writeLocalAutosave(payload) {
               // another tab wrote last instead of clobbering it. Best-effort by design: a closing
               // tab may outrun the queued write, and the rolling snapshot is a throttled nicety;
               // the live AUTOSAVE_KEY write below stays synchronous.
+              const sameDocument = _ownSlot && prev === _lastSlotWrite && outId === root.docId;
               withPrevStoreLock(() => {
                 const store = readPrevVersions();
-                store[outId] = { prev, at: now };
+                store[outId] = { prev, at: now, sameDocument };
                 localStorage.setItem(AUTOSAVE_PREV_KEY, JSON.stringify(evictPrevVersions(store, PREV_KEEP_DOCS, Math.min(PREV_BYTE_CAP, budget), true)));
               });
             }
@@ -5295,6 +5301,7 @@ function writeLocalAutosave(payload) {
     if (isForeignAutosave(cur, _lastSlotWrite, root.docId, performance.timeOrigin)) keepForeignAutosave(cur);
     localStorage.setItem(AUTOSAVE_KEY, payload);
     _lastSlotWrite = payload;
+    _ownSlot = true;
     if (!opfsOk && payload.length > STORAGE_SOFT_LIMIT) {   // #1113: capability, not presence
       showStorageWarn('soft', 'This document is getting large; auto-backup may stop soon. Save it to a file to be safe.');
     } else if (storageWarnState) {
@@ -5426,6 +5433,8 @@ function earlierVersionForCurrentDoc() {
     if (!d || !d.root) return null;
     // Defensive: the stored snapshot's own docId must still match (a corrupt/mis-keyed entry is skipped).
     if (!d.root.docId || d.root.docId !== root.docId) return null;
+    // Legacy snapshots cannot prove ownership. Prefer a fresh Save picker.
+    d.sameDocument = entry.sameDocument === true && !('replacedDocId' in d);
     return d;
   } catch (_) { return null; }
 }
@@ -5436,6 +5445,7 @@ function hasEarlierVersion() { return earlierVersionForCurrentDoc() !== null; }
 // undoable by restoring again (the snapshot write on the next autosave keeps them distinct). Returns
 // true if a version was restored.
 async function restoreEarlierVersion() {
+  const original = root, target = fileHandle, generation = _editGen;
   const data = earlierVersionForCurrentDoc();   // UXP-165: only this document's snapshot
   if (!data) { flashHint('No earlier version to restore'); return false; }
   if (unsavedToDisk() && !await openConfirmDialog({
@@ -5443,13 +5453,34 @@ async function restoreEarlierVersion() {
     message: 'This replaces the current document with the last auto-saved snapshot. Changes not saved to a file will be replaced.',
     confirmLabel: 'Restore', cancelLabel: 'Keep current',
   })) return false;
+  if (root !== original || fileHandle !== target || _editGen !== generation) return false;
   try {
+    if (treeDepthExceeds(data.root)) { flashError('Could not read the earlier version'); return false; }
+    const outgoing = capturePayloadOf(root);
+    if (!outgoing) { flashError('Could not keep a copy of the current document'); return false; }
+    if (data.sameDocument) {
+      // A snapshot from before a rename must not rename the live file back.
+      data.fileName = fileName;
+    } else {
+      if (data.replacedDocId) data.root.docId = data.replacedDocId;
+      retireFileReopen();
+      fileHandle = null;
+      if (hasFSA) clearLastFileHandle();
+      if (workspaceFile || pendingDir) teardownWorkspace();
+      _ownSlot = false;
+    }
     if (!applyAutosaveData(data)) { flashError('Could not read the earlier version'); return false; }
     // The restore swaps `root` as adoptDoc does, so the history and selection recorded against the
     // replaced tree go too: a stale text entry would write its old text into the restored point (#1522).
     undoStack.length = 0; redoStack.length = 0; removedPills.clear();
     pointSelection.clear();
-    markDirty();                 // the restored state differs from disk; let it re-autosave (and re-snapshot)
+    // Keep the reverse restore under the incoming key, even across a copied id.
+    // Suppress the next autosave rotation so it cannot overwrite that provenance.
+    _lastSnapshotAt = Date.now();
+    const reverse = data.sameDocument ? outgoing : rekeyPayloadDocId(outgoing, root.docId);
+    stashPayloadAsPrev(reverse, root.docId, data.sameDocument);
+    updateFmStatus();
+    markDirty();
     render();
     flashHint('Restored the earlier version');
     return true;
@@ -5498,7 +5529,11 @@ let autosaveRestoreFailed = null;   // #1136: 'blocked' | 'corrupt' | 'deep' - s
   // different problems with different remedies, so separate them here rather than at the catch.
   if (!data || !data.root) { autosaveRestoreFailed = 'corrupt'; return; }
   if (treeDepthExceeds(data.root)) { autosaveRestoreFailed = 'deep'; return; }
-  if (applyAutosaveData(data)) _restoredFromAutosave = true;
+  if (applyAutosaveData(data)) {
+    _restoredFromAutosave = true;
+    _lastSlotWrite = raw;
+    _ownSlot = true;
+  }
   else autosaveRestoreFailed = 'corrupt';
 })();
 
