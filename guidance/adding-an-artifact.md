@@ -147,7 +147,7 @@ Free source, subsets it, and prints the new embed. No pre-staged files.
    new Set([...]);` line.
 5. **Update both sources:** put the printed style contents (without the style tags)
    in `src/assets/font-awesome.css` and the printed `FA_GLYPHS` line in
-   `src/legacy/opml-commands-navigation.js`. Run `node tools/build.mjs`.
+   `src/legacy/opml-commands-navigation/command-icons.js`. Run `node tools/build.mjs`.
 6. **Verify in-app (do NOT skip):** serve `index.html` and confirm the new icon
    *paints a real glyph*, not the fallback , an `<i class="fa-solid fa-NAME">`
    should have a non-zero rendered width. A subset that doesn't paint is worse

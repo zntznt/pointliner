@@ -1,0 +1,189 @@
+
+// Rename the current outline from the menu header. On a Chromium file handle the
+// disk file is actually renamed (move within its directory); otherwise it just
+// sets the in-memory name the next Save/download will use. Folder-backed docs use
+// their own rename path elsewhere, so this guards to the single-file case.
+// Commit a new display name (the bare, extension-less name the user typed inline in
+// the menu header). Normalizes to a storage filename, renames the on-disk file when we
+// hold a Chromium handle, and refreshes the header/title. No-op on an unchanged name or
+// in folder mode (folder docs are renamed via the folder, not here). Returns nothing;
+// errors flash and leave the name unchanged.
+async function commitFileName(rawDisplay) {
+  const trimmed = (rawDisplay || '').trim();
+  if (!trimmed) return;                       // empty → keep the current name
+  const next = toFileName(trimmed);
+  if (next === fileName) return;              // unchanged
+
+  if (workspaceDir) {
+    if (!(hasFSA && fileBinding.folderHandle && fileBinding.folderHandle.move)) return;
+    const file = fileBinding.folderHandle, dir = workspaceDir, doc = root, prevName = fileName;
+    const current = () => workspaceDir === dir && fileBinding.folderHandle === file && root === doc;
+    // Share the atomic-write lane: a late replacement must not recreate the old name.
+    let others;
+    do {
+      while (_wsWriting) await _wsWriting.promise.catch(() => {});
+      if (!current() || fileName !== prevName || _wsReconciling) return;
+      others = (await listWorkspaceNames(dir)).filter(n => n !== prevName);
+    } while (_wsWriting);
+    if (!current() || fileName !== prevName || _wsReconciling) return;
+    const target = uniqueWorkspaceName(others, next);
+    async function moveFile() {
+      await fileBinding.folderHandle.move(workspaceDir, target);
+      if (workspaceDir !== dir) {
+        if (!workspaceDir && fileBinding.handle === file && root === doc) {
+          fileName = target;
+          renderFileName(); updateTitle();
+        }
+        return;
+      }
+      openTabs = openTabs.map(n => n === prevName ? target : n);
+      persistOpenTabs();
+      if (!current()) { renderDocTabs(); refreshWorkspaceIndex(); return; }
+      folderKey = folderKeyFor(target);
+      fileName = target;  // Moving does not mean we read the disk version. Keep the old conflict anchor.
+    }
+    _wsSelfWriting = true;
+    const promise = moveFile().finally(() => { _wsSelfWriting = false; _wsWriting = null; });
+    _wsWriting = { file, doc, promise, rename: true };
+    try { await promise; }
+    catch (e) { flashError('Could not rename the file: ' + (e.message || e)); return; }
+    if (!current() || fileName !== target) return;
+    try { await rememberFolderDoc(workspaceDir, target); } catch (_) {}
+    if (!current() || fileName !== target) return;
+    renderFileName(); updateTitle(); renderWorkspaceAffordance(); refreshWorkspaceIndex();
+    flashHint('Renamed to “' + displayName(target) + '”');
+    return;
+  }
+
+  if (hasFSA && fileBinding.handle && fileBinding.handle.move) {
+    try { await fileBinding.handle.move(next); } catch (e) { flashError('Could not rename the file: ' + (e.message || e)); return; }
+  }
+  fileName = next;
+  renderFileName(); updateTitle(); markDirty();
+  flashHint('Renamed to “' + displayName(fileName) + '”');
+}
+
+async function openFile() {
+  // UXP-103: confirm only on a real loss risk (a stale file handle / snapshot), not for an
+  // auto-saved default-mode doc.
+  if (unsavedToDisk() && !await openConfirmDialog({
+    title: 'Discard unsaved changes?',
+    message: 'Your current document has changes not saved to its file. Opening a different one will discard them permanently.',
+    confirmLabel: 'Discard', cancelLabel: 'Keep editing',
+  })) return;
+  // #1583: presence on purpose, unlike Save. Open has no fallback known to work where the picker is
+  // refused, its refusal message names drag-and-drop (which does), and a retry is how a false
+  // refusal heals.
+  if (hasFSA) {
+    try {
+      const picked = await runPicker(() => window.showOpenFilePicker({ types:[OPML_TYPE] }));
+      if (!picked.ok) {
+        // #1112: refused, not cancelled -- say so and point at the picker-free path that works.
+        if (picked.outcome === 'refused') flashError(pickerRefusedMessage('opening a file', 'Drag a file onto the page, or use a different browser.'));
+        return;
+      }
+      const [newHandle] = picked.value;
+      const file = await newHandle.getFile();
+      const text = await file.text();
+      await adoptDocWithRestorePoint(fromOpml(text), { fileName: file.name, fileHandle: newHandle });
+    } catch(e) { if (e.name!=='AbortError') flashError('Could not open: '+e.message); }
+  } else {
+    const inp = document.createElement('input');
+    inp.type='file'; inp.accept='.opml,text/x-opml,application/xml,text/xml';
+    inp.onchange = async () => {
+      const file = inp.files[0]; if (!file) return;
+      try { await adoptDocWithRestorePoint(fromOpml(await file.text()), { fileName: file.name }); }
+      catch(e) { flashError('Invalid file: '+e.message); }
+    };
+    inp.click();
+  }
+}
+
+async function saveFile() {
+  // #1583: branch on what Save can do HERE, not on whether the API exists. After a refusal an unbound
+  // Save goes straight to the download the first refusal already announced, instead of reopening the
+  // refused picker and repeating the error on every press.
+  const route = currentSaveRoute();
+  if (route === 'write') { if (await writeH(fileBinding.handle)) flashHint('Saved “' + displayName(fileName) + '”'); }
+  else if (route === 'pick') await saveAsFile();
+  else dlOpml();
+}
+async function saveAsFile() {
+  const doc = root;
+  if (fsaOk) {   // #1583: capability, not presence -- a refused profile downloads, as the no-API tier does
+    try {
+      const picked = await runPicker(() => window.showSaveFilePicker({
+        suggestedName: (fileName==='unsaved' ? 'outline' : fileName.replace(/\.opml$/i,'')) + '.opml',
+        types:[OPML_TYPE],
+      }));
+      if (doc !== root) return;
+      const fallback = currentSaveRoute() === 'write'
+        ? 'Downloading a copy instead. Save still writes to the original file.'
+        : 'Downloading a copy instead, and Save will keep downloading until you reload.';
+      // #1112: a REFUSED picker is not a cancel. Fall through to the download that already works
+      // (dlOpml is the non-FSA tier's save, three lines below) and say why, instead of a silent Save.
+      if (!picked.ok) {
+        if (picked.outcome === 'refused') { flashError(pickerRefusedMessage('saving', fallback)); dlOpml(); }
+        return;   // 'cancelled' stays silent, which is correct for a real dismissal
+      }
+      const wasFolderBacked = !!(fileBinding.folderHandle || pendingDir);
+      if (await writeH(picked.value, { saveAs: true })) {
+        flashHint(wasFolderBacked
+          ? 'Saved “' + displayName(fileName) + '” as a standalone file (no longer in the folder)'
+          : 'Saved “' + displayName(fileName) + '”');
+      }
+    } catch(e) { if (e.name!=='AbortError') flashError('Could not save: '+e.message); }
+  } else dlOpml();
+}
+function dlOpml() {
+  // try/catch mirrors writeH: a serialize failure (e.g. toOpml stack-overflow on a ~3000-deep tree)
+  // must flash the error, not fail the download silently with no feedback. The localStorage autosave backstop still holds the doc, so this is a lost SAVE, not
+  // lost data — but the user must be told, like the FSA path already does.
+  try {
+    const blob = new Blob([withFoldedActive(() => toOpml(root))],{type:'text/x-opml'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href=url; a.download=(fileName==='unsaved'?'outline':fileName.replace(/\.opml$/i,''))+'.opml';
+    a.click(); URL.revokeObjectURL(url);
+    if (!diskTargetOpen()) markClean();
+    flashHint('Downloaded “' + a.download + '”');
+  } catch (e) {
+    flashError('Could not save: ' + (e && e.message ? e.message : e));
+  }
+}
+// Serialize saves across handles, including a folder move still pending after disconnect.
+let standaloneWrites = Promise.resolve();
+async function writeH(h, { creating = false, saveAs = false } = {}) {
+  try {
+    if (!saveAs && workspaceDir && h === fileBinding.folderHandle) return await writeCurrentWorkspaceFile({ explicit: true, creating });
+    const doc = root, previous = fileBinding.handle;
+    const gen0 = documentEdits.generation, doc0 = root.docId, opml = withFoldedActive(() => toOpml(root));
+    const folderWrite = _wsWriting?.promise;
+    const write = standaloneWrites.then(async () => {
+      if (folderWrite) await folderWrite.catch(() => {});
+      const w = await h.createWritable(); await w.write(opml); await w.close();
+    });
+    standaloneWrites = write.catch(() => {});   // a failed save must not block retries
+    await write;
+    if (root !== doc || fileBinding.handle !== previous) return false;
+    if (saveAs) {
+      retireFileReopen();
+      const inFolder = fileBinding.folderHandle || pendingDir;   // or in one waiting for Reconnect; read before the change
+      fileBinding.standalone(h);
+      fileName = h.name;
+      saveLastFileHandle(h, h.name);
+      folderKey = null;
+      if (inFolder) await teardownWorkspace();
+      if (root !== doc || fileBinding.handle !== h) return false;
+      renderFileName(); updateTitle();
+      if (gen0 !== documentEdits.generation) { documentEdits.missingFromFile(); updateDirtyDot(); updateSaveStatus(); }
+    }
+    if (writeOutcome(gen0, documentEdits.generation, doc0, root.docId) === 'clean') markClean();
+    return true;
+  }
+  catch(e) {
+    if (!saveAs && workspaceDir && (h === fileBinding.folderHandle || h === fileBinding.handle)) degradeWorkspace('Lost access to the folder. Reconnect, or use Save as to keep your work.');
+    else flashError('Save failed: ' + e.message);
+    return false;
+  }
+}
