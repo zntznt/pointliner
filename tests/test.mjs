@@ -2468,6 +2468,26 @@ test('#1431 the banner spine in index.html is the source the index reads', () =>
     'a DOMAIN banner was written with the fine tier\'s ─ rule; the coarse tier uses ═');
 });
 
+test('each code index entry links to the editable file declaring that symbol', () => {
+  const declarations = new Map();
+  let source;
+  for (const line of _codeIndex.split('\n')) {
+    if (line.startsWith('#')) source = null;
+    const link = /^\[`(src\/(?:core|legacy)\/[a-z0-9-]+\.m?js)`\]\(\.\.\/\1\)$/.exec(line);
+    if (link) {
+      source = link[1];
+      if (!declarations.has(source)) {
+        const code = readFileSync(new URL('../' + source, import.meta.url), 'utf8');
+        const names = code.matchAll(/^(?:async\s+)?(?:function\*?|const|let|var|class)\s+([\w$]+)/gm);
+        declarations.set(source, new Set([...names].map(m => m[1])));
+      }
+    }
+    const entry = /^- `([^`]+)`/.exec(line);
+    if (entry) assert.ok(declarations.get(source)?.has(entry[1]), entry[1] + ' not declared in ' + source);
+  }
+  assert.ok(declarations.size > 0);
+});
+
 test('#1430 the index tool reads the same app block as load-cores, and commits no line numbers', () => {
   // Two tools disagreeing about which <script> is the app is a bug neither would report, so the
   // block signature is pinned to match load-cores.mjs exactly.
