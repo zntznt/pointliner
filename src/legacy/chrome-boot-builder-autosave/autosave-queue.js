@@ -26,8 +26,10 @@ function whenIdle(fn, timeout, env) {
   const id = env.setTimeout(fn, 0);
   return () => env.clearTimeout(id);
 }
-// Drops a pending autosave in either phase: the debounce timer or the queued idle-time write.
+// A new schedule or a document swap also retires any in-flight acknowledgement.
+let _autosaveEpoch = 0;
 function cancelPendingAutosave() {
+  _autosaveEpoch++;
   clearTimeout(autosaveTimer); autosaveTimer = null;
   if (_autosaveIdleCancel) { _autosaveIdleCancel(); _autosaveIdleCancel = null; }
   _savePending = false;   // the next document must not inherit a cancelled write
@@ -38,8 +40,9 @@ function writeAutosavePayloadNow() {
   const payload = withFoldedActive(() => JSON.stringify({ root, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), standaloneKey, folderKey, fileModified: (fileBinding.folderHandle ? _wsKnownModified : 0) }));
   // A shared snapshot never writes the browser slot: the embed wins every reload, so it could never
   // read the write back, and the slot belongs to the user's OWN document on this origin.
+  let opfsWrite;
   if (!loadedFromEmbed) {
-    if (hasOPFS) writeOpfsAutosave(payload);             // durable primary (no 5MB cap) — coalesced, not awaited
+    if (hasOPFS) opfsWrite = writeOpfsAutosave(payload);
     if (!autosaveDisabled) writeLocalAutosave(payload);  // fast-boot copy + fallback where OPFS is absent
     // Ask once that the browser not evict this origin's storage under pressure. Best-effort: the
     // browser may say no, and there is nothing to do differently either way.
@@ -57,11 +60,24 @@ function writeAutosavePayloadNow() {
   // Gate view-only ticks here. Manual saves, first writes and conflict decisions share the writer. (#1440)
   if (fileBinding.folderHandle && documentEdits.dirty) flushWorkspaceFile();    // continuous folder write (brief #4) — coalesced, not awaited
   maybeBackupNudge(payload.length);                    // UXP-119: gentle backup reminder on the weakest durability tier
-  _lastSavedAt = Date.now(); _savePending = false; updateSaveStatus();   // #1268: the working copy is written; the chip settles to "Saved just now"
+  if (!loadedFromEmbed && autosaveDisabled) {
+    // No synchronous copy landed. Enqueueing a write is not an acknowledgement.
+    if (!opfsWrite) { updateDirtyDot(); return; }
+    const epoch = _autosaveEpoch;
+    _savePending = true; updateSaveStatus();
+    opfsWrite.then(ok => {
+      if (epoch !== _autosaveEpoch) return;
+      if (ok) _lastSavedAt = Date.now();
+      _savePending = false;
+      updateDirtyDot();
+    });
+    return;
+  }
+  _lastSavedAt = Date.now(); _savePending = false; updateSaveStatus();
 }
 // Text typed in the debounce window must survive a tab close: flush the PENDING autosave
 // synchronously on pagehide/hidden (the localStorage write is sync; OPFS/folder writes are fired
-// best-effort). The beforeunload guard only covers disk-mode (unsavedToDisk). (#802, UXP-195)
+// best-effort). Beforeunload also guards an unconfirmed OPFS-only write.
 function flushPendingAutosave() {
   if (!autosaveTimer) return;                          // nothing pending — already written
   writeAutosavePayloadNow();

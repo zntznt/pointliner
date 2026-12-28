@@ -3723,7 +3723,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `scheduleAutosave`
 - `_persistAsked`
 - `whenIdle` — #1888: run fn once the main thread is idle, at most `timeout` ms late; returns its cancel. `env` is
-- `cancelPendingAutosave` — Drops a pending autosave in either phase: the debounce timer or the queued idle-time write.
+- `_autosaveEpoch` — A new schedule or a document swap also retires any in-flight acknowledgement.
+- `cancelPendingAutosave`
 - `writeAutosavePayloadNow` — The debounce body, extracted so the pagehide flush below can run it synchronously.
 - `flushPendingAutosave` — Text typed in the debounce window must survive a tab close: flush the PENDING autosave
 - `_backupNudged` — UXP-119: on the weakest durability tier (no working File System Access, so no folder auto-write and
