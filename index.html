@@ -3542,7 +3542,41 @@ const fileBinding = (() => {
     leaveFolder() { workspaceFile = null; },
   });
 })();
-let fileName  = 'unsaved';
+// docId travels with the outline. These marks identify the file it came from:
+// a copy can have the same name and docId without being safe to overwrite.
+const docLocation = (() => {
+  let name = 'unsaved', directory = null, pending = null;
+  let folderId = null, folderKey = null, standaloneKey = null;
+  const ensureFolderId = () => folderId ||= uid();
+  const keyFor = value => ensureFolderId() + '/' + value;
+  return Object.freeze({
+    get name() { return name; },
+    get directory() { return directory; },
+    get pending() { return pending; },
+    get standaloneKey() { return standaloneKey; },
+    get folderKey() { return folderKey; },
+    keyFor, ensureFolderId,
+    adopt(value, inFolder) {
+      name = value;
+      standaloneKey = null;
+      folderKey = inFolder ? keyFor(value) : null;
+    },
+    rename(value) { name = value; },
+    folderFile(value) { name = value; folderKey = keyFor(value); },
+    restoreKeys(data) {
+      standaloneKey = data.standaloneKey || null;
+      folderKey = data.folderKey || null;
+    },
+    clearKeys() { standaloneKey = folderKey = null; },
+    markStandalone() { return standaloneKey = uid(); },
+    leaveFolderFile() { folderKey = null; },
+    connect(dir, id = uid()) { directory = dir; pending = null; folderId = id; },
+    resume(dir) { directory = dir; pending = null; },
+    awaitPermission(dir, id = folderId) { pending = dir; directory = null; folderId = id; },
+    unavailable() { directory = null; },
+    disconnect() { directory = pending = null; folderId = folderKey = null; },
+  });
+})();
 let undoStack = [];
 let redoStack = [];
 const nodeMap   = new Map(); // id → node
@@ -11357,7 +11391,7 @@ function copyNodeLink(id) {
   if (!node) return;
   // In a workspace, emit the portable cross-doc form so a paste into another doc links
   // across; in its home doc it resolves same-doc via the renderCrossLinkPill delegation (CF-2).
-  const token = (workspaceDir && root.docId) ? `[[${root.docId}#${id}]]` : `[[#${id}]]`;   // #805: title reference, not a transclusion
+  const token = (docLocation.directory && root.docId) ? `[[${root.docId}#${id}]]` : `[[#${id}]]`;   // #805: title reference, not a transclusion
   copyTextToClipboard(token, 'Link copied', clipboardFailMessage('link'));   // #1585: "Link copied" only when it was
 }
 // Minimal transient confirmation toast (no persistent chrome). Self-styled so it
@@ -11934,7 +11968,7 @@ function render() {
   // banner is actually about to show AND the view is zoomed,
   // so the walk never runs on the common path.
   const seDoc = (seShow && zoomRoot.id != null) ? searchMatchCounts(vp).inDoc : 0;
-  seEl.textContent = searchEmptySay(searchQuery, seDoc, zoomRoot.id != null, !!workspaceDir);
+  seEl.textContent = searchEmptySay(searchQuery, seDoc, zoomRoot.id != null, !!docLocation.directory);
   seEl.hidden = !seShow;
   // ...and the way out. The count alone still leaves the reader to work out that zooming out is the
   // move; this is the same "here is the door" the cross-document list ships (WS-2).
@@ -17785,9 +17819,9 @@ function openAppearanceDialog() {
 // delete (the list shrinks; deleting the current doc switches first). Mirrors the
 // openTemplatePicker list pattern (same .tpl-* CSS), so it reads identically.
 async function openWorkspaceSwitcher() {
-  if (!workspaceDir) return;
+  if (!docLocation.directory) return;
   let names;
-  try { names = await listWorkspaceNames(workspaceDir); }
+  try { names = await listWorkspaceNames(docLocation.directory); }
   catch (e) { flashError('Could not read the folder: ' + (e.message || e)); return; }
 
   ioCard.innerHTML = '';
@@ -17795,13 +17829,13 @@ async function openWorkspaceSwitcher() {
 
   const sub = document.createElement('p');
   sub.className = 'io-lede';
-  sub.textContent = 'Folder: ' + (workspaceDir.name || 'folder');
+  sub.textContent = 'Folder: ' + (docLocation.directory.name || 'folder');
   ioCard.appendChild(sub);
 
   if (names.length) {
     const tlist = document.createElement('div'); tlist.className = 'tpl-list';
     names.forEach(name => {
-      const isCur = name === fileName;
+      const isCur = name === docLocation.name;
       const row = document.createElement('div'); row.className = 'tpl-row';
       const pick = document.createElement('button');
       pick.className = 'tpl-pick'; pick.type = 'button';
@@ -19201,7 +19235,7 @@ function renderJournalStrip() {
 function openJournalLevel(depth) {
   // the strip stays open across the jump, same as the agenda when zooming from a chip
   const mode = root.journal?.mode || 'append';
-  if (mode === 'file' && workspaceDir) { openJournalEntry(); return; }
+  if (mode === 'file' && docLocation.directory) { openJournalEntry(); return; }
   const iso = todayISO(), segs = isoParts(iso);   // negative-year-safe (#527)
   pushUndo();
   const home = findOrCreateJournalHome();
@@ -19217,7 +19251,7 @@ function doJournalAdd() {
   const text = (journalDraft || '').replace(/\s+$/, '');
   if (!text.trim()) { flashHint('Type something to journal'); return; } // P4: never silent; the toast is the one feedback channel
   const mode = root.journal?.mode || 'append';
-  if (mode === 'file' && workspaceDir) {
+  if (mode === 'file' && docLocation.directory) {
     // file mode: the day file is the context; open/create it (navigates by nature) and append there.
     // DON'T clear the draft or close the strip until the append actually lands — the open is async
     // and can fail (folder access lost, file write, doc switch), and losing the user's typed text on
@@ -19549,12 +19583,12 @@ async function openJournalEntry(dateIso = todayISO()) {
   const iso = dateIso;
 
   if (mode === 'file') {
-    if (!workspaceDir) {
+    if (!docLocation.directory) {
       flashHint('Connect a folder to use file-per-day journal mode. Using in-doc mode.');
       // fall through to append mode
     } else {
       const name = journalFileName(iso);
-      const names = await listWorkspaceNames(workspaceDir);
+      const names = await listWorkspaceNames(docLocation.directory);
       if (!names.includes(name)) {
         // Create the new day file.
         try {
@@ -19562,7 +19596,7 @@ async function openJournalEntry(dateIso = todayISO()) {
           const entry = mkNode(iso);
           entry.type = 'ul';
           doc.children.push(entry);
-          await safeWriteOpml(workspaceDir, name, toOpml(doc));   // sync-safety: atomic create
+          await safeWriteOpml(docLocation.directory, name, toOpml(doc));   // sync-safety: atomic create
           refreshWorkspaceIndex();
         } catch (e) { flashError('Could not create journal file: ' + (e.message || e)); return; }
       }
@@ -19612,7 +19646,7 @@ function cycleJournalMode() {
   root.journal = { mode: next, targetId: root.journal?.targetId ?? null };
   markDirty();
   if (next === 'file') {
-    flashHint(workspaceDir
+    flashHint(docLocation.directory
       ? 'Journal mode: a file per day (in the connected folder).'
       : 'Journal mode: a file per day. Connect a folder to use it (in-doc until then).');
   } else {
@@ -34188,7 +34222,7 @@ function openQueryDialog({ title, submitLabel, expr = '', scope = '', folderOpti
   // The preview follows the toggle live. The {roll:} door takes it too (#899; its scope
   // rides the `folder` modifier in the roll's own source text), with its own verb in the label —
   // the checkbox is shared, the wording is the caller's, so a roll never says "search".
-  const offerFolder = folderOption && !!workspaceDir;
+  const offerFolder = folderOption && !!docLocation.directory;
   openInsertDialog({
     icon: { fa: 'fa-solid fa-magnifying-glass', fb: '🔍' },
     title,
@@ -35192,12 +35226,12 @@ function checkLinkTrigger(content, nodeId) {
   const candidates = linkCandidates(query, nodeId);
   // CF-3: append other-doc points from the workspace index (current-doc first = most
   // relevant; the current doc is excluded there, since linkCandidates already covers it).
-  const cross = (workspaceDir && workspaceIndex) ? workspaceCandidates(query, workspaceIndex, root.docId) : [];
+  const cross = (docLocation.directory && workspaceIndex) ? workspaceCandidates(query, workspaceIndex, root.docId) : [];
   const merged = [...candidates, ...cross].slice(0, 20);
   const create = linkCreateOption(m[1]);   // raw-case query → the "+ New point" row (null when empty)
   // CF-5: in a connected workspace, also offer "+ New note" (a new .opml in the folder),
   // reusing the same {title}. Both create rows let the user pick the granularity.
-  const createNote = (workspaceDir && create) ? create : null;
+  const createNote = (docLocation.directory && create) ? create : null;
   if (!merged.length && !create) { hideLinkMenu(); return; }
   lpState = { nodeId, content, triggerOffset, query, activeIdx: 0, matches: merged, create, createNote };
   hideSlashMenu();
@@ -37824,12 +37858,12 @@ function toFileName(name) {
   return (stem || 'outline') + '.opml';
 }
 function updateTitle() {
-  document.title = fileName === 'unsaved' ? 'Pointliner' : `${displayName(fileName)} · Pointliner`;
+  document.title = docLocation.name === 'unsaved' ? 'Pointliner' : `${displayName(docLocation.name)} · Pointliner`;
 }
 // Refresh the menu-header filename display (bare name, no extension).
 function renderFileName() {
   const el = document.getElementById('file-name');
-  if (el) el.textContent = displayName(fileName);
+  if (el) el.textContent = displayName(docLocation.name);
 }
 
 
@@ -37946,12 +37980,10 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   // _showingExamples is already false by the end of boot, and the chooser also blocks autosave.
   // Only first run's own blank document, adopted under the chooser it just opened, keeps it.
   if (_welcomeOpen && !keepWelcome) closeIo();
-  standaloneKey = null;
   retireFileReopen();
   root = newRoot;
   if (wf) fileBinding.folder(wf); else if (fh) fileBinding.standalone(fh); else fileBinding.release();
-  fileName = fname;
-  folderKey = wf ? folderKeyFor(fname) : null;
+  docLocation.adopt(fname, wf);
   // UXP-127: remember a STANDALONE file open (a handle with no folder backing) so next session can
   // reopen it; a folder-backed doc is remembered via WORKSPACE_KEY instead, and a fresh/unsaved doc
   // clears the memory (it has no disk identity to reopen).
@@ -38005,7 +38037,7 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
 }
 
 async function newFile() {
-  if (workspaceDir) { await newWorkspaceDoc(); return; }   // folder connected → the new doc lands in the notebook (brief #5b)
+  if (docLocation.directory) { await newWorkspaceDoc(); return; }   // folder connected → the new doc lands in the notebook (brief #5b)
   // Confirm whenever there is a document to lose, not only when a FILE would lose edits.
   //
   // Not unsavedToDisk() (UXP-103's "autosave keeps the doc safe" does not hold for New):
@@ -38089,26 +38121,26 @@ async function commitFileName(rawDisplay) {
   const trimmed = (rawDisplay || '').trim();
   if (!trimmed) return;                       // empty → keep the current name
   const next = toFileName(trimmed);
-  if (next === fileName) return;              // unchanged
+  if (next === docLocation.name) return;              // unchanged
 
-  if (workspaceDir) {
+  if (docLocation.directory) {
     if (!(hasFSA && fileBinding.folderHandle && fileBinding.folderHandle.move)) return;
-    const file = fileBinding.folderHandle, dir = workspaceDir, doc = root, prevName = fileName;
-    const current = () => workspaceDir === dir && fileBinding.folderHandle === file && root === doc;
+    const file = fileBinding.folderHandle, dir = docLocation.directory, doc = root, prevName = docLocation.name;
+    const current = () => docLocation.directory === dir && fileBinding.folderHandle === file && root === doc;
     // Share the atomic-write lane: a late replacement must not recreate the old name.
     let others;
     do {
       while (_wsWriting) await _wsWriting.promise.catch(() => {});
-      if (!current() || fileName !== prevName || _wsReconciling) return;
+      if (!current() || docLocation.name !== prevName || _wsReconciling) return;
       others = (await listWorkspaceNames(dir)).filter(n => n !== prevName);
     } while (_wsWriting);
-    if (!current() || fileName !== prevName || _wsReconciling) return;
+    if (!current() || docLocation.name !== prevName || _wsReconciling) return;
     const target = uniqueWorkspaceName(others, next);
     async function moveFile() {
-      await fileBinding.folderHandle.move(workspaceDir, target);
-      if (workspaceDir !== dir) {
-        if (!workspaceDir && fileBinding.handle === file && root === doc) {
-          fileName = target;
+      await fileBinding.folderHandle.move(docLocation.directory, target);
+      if (docLocation.directory !== dir) {
+        if (!docLocation.directory && fileBinding.handle === file && root === doc) {
+          docLocation.rename(target);
           renderFileName(); updateTitle();
         }
         return;
@@ -38116,17 +38148,16 @@ async function commitFileName(rawDisplay) {
       openTabs = openTabs.map(n => n === prevName ? target : n);
       persistOpenTabs();
       if (!current()) { renderDocTabs(); refreshWorkspaceIndex(); return; }
-      folderKey = folderKeyFor(target);
-      fileName = target;  // Moving does not mean we read the disk version. Keep the old conflict anchor.
+      docLocation.folderFile(target);  // Moving does not mean we read the disk version. Keep the old conflict anchor.
     }
     _wsSelfWriting = true;
     const promise = moveFile().finally(() => { _wsSelfWriting = false; _wsWriting = null; });
     _wsWriting = { file, doc, promise, rename: true };
     try { await promise; }
     catch (e) { flashError('Could not rename the file: ' + (e.message || e)); return; }
-    if (!current() || fileName !== target) return;
-    try { await rememberFolderDoc(workspaceDir, target); } catch (_) {}
-    if (!current() || fileName !== target) return;
+    if (!current() || docLocation.name !== target) return;
+    try { await rememberFolderDoc(docLocation.directory, target); } catch (_) {}
+    if (!current() || docLocation.name !== target) return;
     renderFileName(); updateTitle(); renderWorkspaceAffordance(); refreshWorkspaceIndex();
     flashHint('Renamed to “' + displayName(target) + '”');
     return;
@@ -38135,9 +38166,9 @@ async function commitFileName(rawDisplay) {
   if (hasFSA && fileBinding.handle && fileBinding.handle.move) {
     try { await fileBinding.handle.move(next); } catch (e) { flashError('Could not rename the file: ' + (e.message || e)); return; }
   }
-  fileName = next;
+  docLocation.rename(next);
   renderFileName(); updateTitle(); markDirty();
-  flashHint('Renamed to “' + displayName(fileName) + '”');
+  flashHint('Renamed to “' + displayName(docLocation.name) + '”');
 }
 
 async function openFile() {
@@ -38182,7 +38213,7 @@ async function saveFile() {
   // Save goes straight to the download the first refusal already announced, instead of reopening the
   // refused picker and repeating the error on every press.
   const route = currentSaveRoute();
-  if (route === 'write') { if (await writeH(fileBinding.handle)) flashHint('Saved “' + displayName(fileName) + '”'); }
+  if (route === 'write') { if (await writeH(fileBinding.handle)) flashHint('Saved “' + displayName(docLocation.name) + '”'); }
   else if (route === 'pick') await saveAsFile();
   else dlOpml();
 }
@@ -38191,7 +38222,7 @@ async function saveAsFile() {
   if (fsaOk) {   // #1583: capability, not presence -- a refused profile downloads, as the no-API tier does
     try {
       const picked = await runPicker(() => window.showSaveFilePicker({
-        suggestedName: (fileName==='unsaved' ? 'outline' : fileName.replace(/\.opml$/i,'')) + '.opml',
+        suggestedName: (docLocation.name==='unsaved' ? 'outline' : docLocation.name.replace(/\.opml$/i,'')) + '.opml',
         types:[OPML_TYPE],
       }));
       if (doc !== root) return;
@@ -38204,11 +38235,11 @@ async function saveAsFile() {
         if (picked.outcome === 'refused') { flashError(pickerRefusedMessage('saving', fallback)); dlOpml(); }
         return;   // 'cancelled' stays silent, which is correct for a real dismissal
       }
-      const wasFolderBacked = !!(fileBinding.folderHandle || pendingDir);
+      const wasFolderBacked = !!(fileBinding.folderHandle || docLocation.pending);
       if (await writeH(picked.value, { saveAs: true })) {
         flashHint(wasFolderBacked
-          ? 'Saved “' + displayName(fileName) + '” as a standalone file (no longer in the folder)'
-          : 'Saved “' + displayName(fileName) + '”');
+          ? 'Saved “' + displayName(docLocation.name) + '” as a standalone file (no longer in the folder)'
+          : 'Saved “' + displayName(docLocation.name) + '”');
       }
     } catch(e) { if (e.name!=='AbortError') flashError('Could not save: '+e.message); }
   } else dlOpml();
@@ -38221,7 +38252,7 @@ function dlOpml() {
     const blob = new Blob([withFoldedActive(() => toOpml(root))],{type:'text/x-opml'});
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href=url; a.download=(fileName==='unsaved'?'outline':fileName.replace(/\.opml$/i,''))+'.opml';
+    a.href=url; a.download=(docLocation.name==='unsaved'?'outline':docLocation.name.replace(/\.opml$/i,''))+'.opml';
     a.click(); URL.revokeObjectURL(url);
     if (!diskTargetOpen()) markClean();
     flashHint('Downloaded “' + a.download + '”');
@@ -38250,7 +38281,7 @@ async function checkStandaloneVersion(handle, creating = false) {
 let standaloneWrites = Promise.resolve();
 async function writeH(h, { creating = false, saveAs = false } = {}) {
   try {
-    if (!saveAs && workspaceDir && h === fileBinding.folderHandle) return await writeCurrentWorkspaceFile({ explicit: true, creating });
+    if (!saveAs && docLocation.directory && h === fileBinding.folderHandle) return await writeCurrentWorkspaceFile({ explicit: true, creating });
     const doc = root, previous = fileBinding.handle;
     const gen0 = documentEdits.generation, doc0 = root.docId, opml = withFoldedActive(() => toOpml(root));
     const folderWrite = _wsWriting?.promise;
@@ -38270,11 +38301,11 @@ async function writeH(h, { creating = false, saveAs = false } = {}) {
     if (root !== doc || fileBinding.handle !== previous) return false;
     if (saveAs) {
       retireFileReopen();
-      const inFolder = fileBinding.folderHandle || pendingDir;   // or in one waiting for Reconnect; read before the change
+      const inFolder = fileBinding.folderHandle || docLocation.pending;   // or in one waiting for Reconnect; read before the change
       fileBinding.standalone(h);
-      fileName = h.name;
+      docLocation.rename(h.name);
       saveLastFileHandle(h, h.name);
-      folderKey = null;
+      docLocation.leaveFolderFile();
       if (inFolder) await teardownWorkspace();
       if (root !== doc || fileBinding.handle !== h) return false;
       renderFileName(); updateTitle();
@@ -38284,25 +38315,19 @@ async function writeH(h, { creating = false, saveAs = false } = {}) {
     return true;
   }
   catch(e) {
-    if (!saveAs && workspaceDir && (h === fileBinding.folderHandle || h === fileBinding.handle)) degradeWorkspace('Lost access to the folder. Reconnect, or use Save as to keep your work.');
+    if (!saveAs && docLocation.directory && (h === fileBinding.folderHandle || h === fileBinding.handle)) degradeWorkspace('Lost access to the folder. Reconnect, or use Save as to keep your work.');
     else flashError('Save failed: ' + e.message);
     return false;
   }
 }
 
 // ─── workspace folder (connect · persist · reconnect) ─────────────────────────
-// A durable on-disk backing folder for the multi-doc workspace. Connecting a folder writes the current
-// document into it once (reusing the existing OPML Save path) and remembers the
-// folder handle in IndexedDB, so the app auto-reconnects on the next launch. Chromium-gated on showDirectoryPicker
-// (the directory handle + queryPermission are a separate File System Access surface
-// from hasFSA's showOpenFilePicker).
+// Directory access is separate from the standalone file picker.
 const hasWorkspace = 'showDirectoryPicker' in window;
-let workspaceDir = null;   // the permission-granted FileSystemDirectoryHandle this session, or null
-let pendingDir = null;     // a rehydrated stored handle awaiting a re-permission gesture (→ 'reconnect')
 // Per-doc view state: switching between folder docs would otherwise drop you at root with the
 // scroll lost. Collapse already
 // round-trips through OPML (_collapsed), so only zoom + scroll are lost; remember them per doc,
-// keyed by fileName. IN-MEMORY ONLY (session ergonomics, not file storage): a zoomed-node id
+// keyed by name. IN-MEMORY ONLY (session ergonomics, not file storage): a zoomed-node id
 // baked into a portable OPML that syncs to another machine — where the node may not exist — is a
 // hazard, not a feature. Restore is validity-guarded (the node must still exist).
 const docViewState = new Map();   // fileName → { focusedId, scrollY }
@@ -38324,18 +38349,14 @@ const LASTFILE_KEY  = 'lastFile';   // IndexedDB: the last STANDALONE (non-folde
 
 // Names and even document ids can coincide for different files. Pair the
 // remembered handle with this opening's autosave, never with the path alone.
-let standaloneKey = null;
 async function saveLastFileHandle(handle, name) {
-  standaloneKey = uid();
+  const standaloneKey = docLocation.markStandalone();
   try { await idbSet(LASTFILE_KEY, { handle, name, standaloneKey }); } catch (_) {}
 }
 // Which folder file the document on screen came from. It travels with the autosave, so a reopen can
 // tell that document's own edits from a copy in another file: a docId and a name prove neither.
-let folderId = null;    // this folder's mark, stored beside its handle
-let folderKey = null;   // that mark and the file name, or null when the document came from elsewhere
-function folderKeyFor(name) { return (folderId ||= uid()) + '/' + name; }
 function rememberFolderDoc(dir, name) {
-  folderId ||= uid();
+  const folderId = docLocation.ensureFolderId();
   return idbSet(WORKSPACE_KEY, { dir, name, id: folderId });
 }
 async function clearLastFileHandle() { try { await idbDel(LASTFILE_KEY); } catch (_) {} }
@@ -38665,14 +38686,14 @@ function renderWorkspaceAffordance() {
   // to surface the strip. (Gated on workspaceDir, like the strip itself; a real filename,
   // backed or not, so a detached current doc still seeds a tab. tabAdd dedupes. The async
   // reconnect/startup paths additionally call restoreOpenTabs to rehydrate the saved list.)
-  if (workspaceDir && fileName && fileName !== 'unsaved') {
+  if (docLocation.directory && docLocation.name && docLocation.name !== 'unsaved') {
     const before = openTabs.length;
-    openTabs = tabAdd(openTabs, fileName);
+    openTabs = tabAdd(openTabs, docLocation.name);
     if (openTabs.length !== before) persistOpenTabs();
   }
   renderDocTabs();
-  const state = workspaceAffordance({ hasWorkspace, connected: !!workspaceDir, pending: !!pendingDir, backed: !!fileBinding.folderHandle });
-  const name = workspaceDir?.name || 'folder';
+  const state = workspaceAffordance({ hasWorkspace, connected: !!docLocation.directory, pending: !!docLocation.pending, backed: !!fileBinding.folderHandle });
+  const name = docLocation.directory?.name || 'folder';
   const label = document.getElementById('workspace-label');
   const desc = document.getElementById('workspace-desc');
   applyFileModeLabels(state === 'connected');   // mode-aware New + Save copy
@@ -38708,8 +38729,8 @@ function renderWorkspaceAffordance() {
   connect.style.display = '';
   if (state === 'reconnect') {
     label.textContent = 'Reconnect folder';
-    desc.textContent = 'Grant access to “' + (pendingDir?.name || 'your folder') + '” again';
-    connect.setAttribute('aria-label', 'Reconnect folder ' + (pendingDir?.name || ''));
+    desc.textContent = 'Grant access to “' + (docLocation.pending?.name || 'your folder') + '” again';
+    connect.setAttribute('aria-label', 'Reconnect folder ' + (docLocation.pending?.name || ''));
     connect.dataset.wsAction = 'reconnect';
     if (workspaceIcon) setIcon(workspaceIcon, { fa: 'fa-solid fa-folder-plus', fb: '▣' });
   } else {
@@ -38733,7 +38754,7 @@ async function restoreOpenTabs(dir) {
     const saved = await idbGet(OPEN_TABS_KEY);
     const present = new Set(await listWorkspaceNames(dir));
     const base = Array.isArray(saved) ? saved.filter(n => present.has(n)) : [];
-    openTabs = (fileName && fileName !== 'unsaved') ? tabAdd(base, fileName) : base;
+    openTabs = (docLocation.name && docLocation.name !== 'unsaved') ? tabAdd(base, docLocation.name) : base;
     persistOpenTabs();
   } catch (_) { /* keep whatever we have */ }
   renderDocTabs();
@@ -38748,11 +38769,11 @@ async function restoreOpenTabs(dir) {
 function renderDocTabs() {
   const strip = document.getElementById('doc-tabs');
   if (!strip) return;
-  if (!workspaceDir || !openTabs.length) { strip.style.display = 'none'; strip.innerHTML = ''; return; }
+  if (!docLocation.directory || !openTabs.length) { strip.style.display = 'none'; strip.innerHTML = ''; return; }
   strip.style.display = 'flex';   // explicit — the CSS default is display:none, so '' would re-hide it
   strip.innerHTML = '';
   openTabs.forEach(name => {
-    const isCur = name === fileName;
+    const isCur = name === docLocation.name;
     const tab = document.createElement('div');
     tab.className = 'doc-tab' + (isCur ? ' active' : '');
     tab.setAttribute('role', 'tab');
@@ -38809,7 +38830,7 @@ function renderDocTabs() {
 // Open a document into a tab. switchWorkspaceDoc does the swap AND registers the tab +
 // re-renders the strip on success; a cancelled dirty-guard leaves tabs untouched.
 async function openDocTab(name) {
-  if (name === fileName) return;
+  if (name === docLocation.name) return;
   await switchWorkspaceDoc(name);
 }
 
@@ -38819,7 +38840,7 @@ async function openDocTab(name) {
 // the strip (the doc stays on disk; nothing is deleted).
 async function closeDocTab(name, opts = {}) {
   const before = openTabs.slice();
-  const { tabs, nextActive } = tabClose(openTabs, name, fileName);
+  const { tabs, nextActive } = tabClose(openTabs, name, docLocation.name);
   if (nextActive) {
     const ok = await switchWorkspaceDoc(nextActive);
     if (!ok) return;                     // user kept the dirty doc → don't close it
@@ -38858,7 +38879,7 @@ function focusDocTab(name) {
 
 // Cycle to the next/prev open tab (Ctrl/Cmd+Shift+] / [). No-op with <2 tabs.
 async function cycleDocTab(dir) {
-  const target = tabCycle(openTabs, fileName, dir);
+  const target = tabCycle(openTabs, docLocation.name, dir);
   if (target) await openDocTab(target);
 }
 
@@ -38872,8 +38893,8 @@ async function gotoDocTab(n) {
 // Connect (user gesture): pick a folder, write the doc into it once via the existing OPML
 // writer, make that file THE backing handle, and remember the folder in IndexedDB.
 function folderConnectionGuard() {
-  const doc = root, target = fileBinding.handle, folder = workspaceDir, pending = pendingDir;
-  return () => root === doc && fileBinding.handle === target && workspaceDir === folder && pendingDir === pending;
+  const doc = root, target = fileBinding.handle, folder = docLocation.directory, pending = docLocation.pending;
+  return () => root === doc && fileBinding.handle === target && docLocation.directory === folder && docLocation.pending === pending;
 }
 
 async function connectWorkspace() {
@@ -38893,7 +38914,7 @@ async function connectWorkspace() {
     let existing = [];
     try { existing = await listWorkspaceNames(dir); } catch (_) {}
     if (!current()) return;
-    const base = workspaceFileName(root, fileName);
+    const base = workspaceFileName(root, docLocation.name);
     const decision = connectWriteDecision({ existing, name: base, blank: docIsBlank(root) || _showingExamples });
     if (decision.action === 'adopt') { await connectAdoptExisting(dir, decision.name); return; }
     const name = decision.name;
@@ -38901,19 +38922,19 @@ async function connectWorkspace() {
     if (!current()) return;
     if (!await writeH(fh, { creating: true })) return;
     if (!current()) return;
-    fileBinding.folder(fh); fileName = name;   // every edit auto-writes here from now on (brief #4)
+    fileBinding.folder(fh);
     _wsWarned = false;
-    workspaceDir = dir; pendingDir = null;
-    folderId = uid(); folderKey = folderKeyFor(name);
+    docLocation.connect(dir);
+    docLocation.folderFile(name);
     // Anchor to what we just wrote. Until then our own write reads as someone else's, so checks and autosaves wait in the lane.
     const anchored = anchorWorkspaceFile().then(() => 'edited').finally(() => { _wsWriting = null; });
     _wsWriting = { file: fh, doc: root, promise: anchored };
     await anchored;
-    if (fileBinding.folderHandle !== fh || workspaceDir !== dir) return;
+    if (fileBinding.folderHandle !== fh || docLocation.directory !== dir) return;
     if (documentEdits.dirty) scheduleAutosave();   // letters the first write missed
     startWorkspaceWatch();              // sync-safety: watch the connected file
     await rememberFolderDoc(dir, name);
-    if (fileBinding.folderHandle !== fh || workspaceDir !== dir) return;
+    if (fileBinding.folderHandle !== fh || docLocation.directory !== dir) return;
     clearLastFileHandle();             // UXP-127: the doc is folder-backed now; drop the single-file reopen memory
     renderFileName();
     updateTitle();
@@ -38942,7 +38963,7 @@ async function connectAdoptExisting(dir, name) {
   catch (_) { fileRoot = null; }
   // The blank document may have become real work while the existing file was read.
   if (!current() || documentEdits.generation !== generation) return;
-  workspaceDir = dir; pendingDir = null; folderId = uid(); _wsWarned = false;
+  docLocation.connect(dir); _wsWarned = false;
   if (fileRoot) {
     // No restoreFocusId: this path only runs when the current doc is blank, so there is no zoom that
     // belongs to the file being opened.
@@ -38950,7 +38971,7 @@ async function connectAdoptExisting(dir, name) {
     fileVersions.observe(file);   // sync-safety: anchor to the version we just read
     startWorkspaceWatch();             // sync-safety: watch the connected file
     await rememberFolderDoc(dir, name);
-    if (fileBinding.folderHandle !== fh || workspaceDir !== dir) return;
+    if (fileBinding.folderHandle !== fh || docLocation.directory !== dir) return;
     clearLastFileHandle();             // UXP-127: the doc is folder-backed now
     renderWorkspaceAffordance();       // registers the current doc as a tab + renders the strip
     flashHint('Folder connected. Opened “' + displayName(name) + '”');
@@ -38969,22 +38990,22 @@ async function connectAdoptExisting(dir, name) {
 // it. Granted → verify reachability via reopenWorkspaceDoc (requestPermission re-grants even
 // a deleted folder, so the grant alone is not proof); denied/dismissed → stays pending.
 async function reconnectWorkspace() {
-  const dir = pendingDir;
+  const dir = docLocation.pending;
   if (!dir) return;
   try {
     const perm = await dir.requestPermission({ mode: 'readwrite' });
-    if (pendingDir !== dir) return;   // Save As let the folder go while the browser asked
+    if (docLocation.pending !== dir) return;   // Save As let the folder go while the browser asked
     // A denied prompt must answer, or "Reconnect folder" can be clicked forever with no response
     // (#1112). Mirrors reopenPendingFile, the single-file twin.
     if (perm !== 'granted') { flashHint('Permission needed to reconnect the folder'); return; }
     if (perm === 'granted') {
-      workspaceDir = dir; pendingDir = null;
+      docLocation.resume(dir);
       const stored = await idbGet(WORKSPACE_KEY);
-      const ok = stored && await reopenWorkspaceDoc(workspaceDir, stored.name);
-      if (!ok) { workspaceDir = null; flashHint('That folder is no longer available. Connect another.'); }
-      else      { if (ok !== 'told') flashHint('Folder reconnected: “' + (workspaceDir?.name || 'folder') + '”'); await restoreOpenTabs(workspaceDir); }
+      const ok = stored && await reopenWorkspaceDoc(docLocation.directory, stored.name);
+      if (!ok) { docLocation.unavailable(); flashHint('That folder is no longer available. Connect another.'); }
+      else      { if (ok !== 'told') flashHint('Folder reconnected: “' + (docLocation.directory?.name || 'folder') + '”'); await restoreOpenTabs(docLocation.directory); }
       renderWorkspaceAffordance();
-      await reconcileDuplicateDocIds(workspaceDir);   // #745: repair any duplicate-docId collision
+      await reconcileDuplicateDocIds(docLocation.directory);   // #745: repair any duplicate-docId collision
       refreshWorkspaceIndex();           // CF-1: rebuild after a successful reconnect
     }
   } catch (_) { flashError('Could not reconnect the folder'); }   // never a bare swallow (#1112)
@@ -39008,7 +39029,7 @@ async function keepUnprovenCopy(dir, fileRoot) {
   do {
     generation = documentEdits.generation;
     const kept = await stashPayloadAsPrev(capturePayloadOf(root), root.docId);
-    if (root !== doc || workspaceDir !== dir) return 'gone';
+    if (root !== doc || docLocation.directory !== dir) return 'gone';
     if (!kept) return 'failed';
   } while (generation !== documentEdits.generation);   // typed meanwhile: keep that too
   return 'kept';
@@ -39018,7 +39039,7 @@ async function reopenWorkspaceDoc(dir, name) {
   let fh, file;
   try { fh = await dir.getFileHandle(name); file = await fh.getFile(); }
   catch (_) {                                   // file/folder gone — not reachable
-    workspaceDir = null; try { await idbDel(WORKSPACE_KEY); } catch (_) {}
+    docLocation.unavailable(); try { await idbDel(WORKSPACE_KEY); } catch (_) {}
     return false;
   }
   const lost = fileVersions.takeLoss();
@@ -39062,7 +39083,7 @@ async function reopenWorkspaceDoc(dir, name) {
 
   let told = false;
   const focus = restoreFocusId && fileRoot.docId && restoreFocusId.docId === fileRoot.docId ? restoreFocusId.focusedId : null;
-  if (localId && localId === fileRoot.docId && folderKey !== folderKeyFor(name)) {
+  if (localId && localId === fileRoot.docId && docLocation.folderKey !== docLocation.keyFor(name)) {
     // One identity, but this copy did not come from this file: another file may hold it (S12).
     const kept = await keepUnprovenCopy(dir, fileRoot);
     if (kept === 'gone') return true;
@@ -39102,7 +39123,7 @@ async function reopenWorkspaceDoc(dir, name) {
     // active one, which may differ from WORKSPACE_KEY's. Keep it only on a docId match (the branch above
     // already took copies from elsewhere); otherwise the file wins and is never overwritten (audit #2).
     if (root && root.docId && fileRoot.docId && root.docId === fileRoot.docId) {
-      fileBinding.folder(fh); fileName = name; // same document, a real newer local edit → keep it
+      fileBinding.folder(fh); docLocation.rename(name); // same document, a real newer local edit → keep it
       localAhead = !sameSavedOpml(toOpml(root), toOpml(fileRoot));   // the file lacks it (closed inside the debounce), unless only view state moved
       if (!localAhead) markClean();   // an offline edit taken back leaves nothing to write
       renderFileName(); updateTitle();
@@ -39227,8 +39248,8 @@ async function scanWorkspace(dir) {
 // workspace/FS change: connect, reopen-on-load, reconnect, switch, new, delete, save-to.
 // No workspace -> null; a transient scan failure leaves the prior index in place.
 async function refreshWorkspaceIndex() {
-  if (!workspaceDir) { workspaceIndex = null; return; }
-  try { workspaceIndex = await scanWorkspace(workspaceDir); workspaceIndex.gen = ++_wsIndexGen; }
+  if (!docLocation.directory) { workspaceIndex = null; return; }
+  try { workspaceIndex = await scanWorkspace(docLocation.directory); workspaceIndex.gen = ++_wsIndexGen; }
   catch (_) { /* transient FS error -> keep prior index */ }
 }
 
@@ -39249,9 +39270,9 @@ function refreshOwnDocInIndex() {
     for (const [docId, r] of workspaceIndex.roots) {
       const own = docId === root.docId;
       if (own) sawOwn = true;
-      docs.push({ docId, name: own ? fileName : (workspaceIndex.nameByDocId.get(docId) || ''), root: own ? root : r });
+      docs.push({ docId, name: own ? docLocation.name : (workspaceIndex.nameByDocId.get(docId) || ''), root: own ? root : r });
     }
-    if (!sawOwn) docs.push({ docId: root.docId, name: fileName, root });
+    if (!sawOwn) docs.push({ docId: root.docId, name: docLocation.name, root });
     const unmarked = workspaceIndex.unmarked;
     workspaceIndex = buildWorkspaceIndex(docs);
     workspaceIndex.unmarked = unmarked;
@@ -39285,24 +39306,24 @@ const DISCARD_CONFIRM = {
 
 // Switch to a different doc already in the folder. Dirty-guarded like Open.
 async function switchWorkspaceDoc(name) {
-  if (name === fileName) return true;
-  const outgoing = root, dir = workspaceDir;
+  if (name === docLocation.name) return true;
+  const outgoing = root, dir = docLocation.directory;
   try {
     // Read the destination first so edits made during that read are included in the
     // outgoing flush. Once that flush succeeds, no I/O separates it from the swap.
     const fh = await dir.getFileHandle(name);
     const file = await fh.getFile();
     const incoming = fromOpml(await file.text());
-    if (outgoing !== root || dir !== workspaceDir) return false;
+    if (outgoing !== root || dir !== docLocation.directory) return false;
     if (fileBinding.folderHandle && documentEdits.dirty) {
       try {
         if (!await writeCurrentWorkspaceFile({ explicit: true })) return false;
       } catch (_) {
-        if (!await openConfirmDialog({ title: 'Could not save this document', message: 'Saving “' + fileName + '” to the folder failed, so switching would lose your recent edits. Switch anyway (and lose them), or stay to try again?', confirmLabel: 'Switch and lose edits', cancelLabel: 'Stay' })) return false;
+        if (!await openConfirmDialog({ title: 'Could not save this document', message: 'Saving “' + docLocation.name + '” to the folder failed, so switching would lose your recent edits. Switch anyway (and lose them), or stay to try again?', confirmLabel: 'Switch and lose edits', cancelLabel: 'Stay' })) return false;
       }
     } else if (!fileBinding.folderHandle && documentEdits.dirty && !await openConfirmDialog(DISCARD_CONFIRM)) return false;
-    if (outgoing !== root || dir !== workspaceDir) return false;
-    captureDocView(fileName);
+    if (outgoing !== root || dir !== docLocation.directory) return false;
+    captureDocView(docLocation.name);
     const saved = docViewState.get(name);
     adoptDoc(incoming, { fileName: name, fileHandle: fh, workspaceFile: fh, restoreFocusId: saved?.focusedId ?? null });
     // Restore the INCOMING doc's scroll after the render + height reconcile settle (the
@@ -39313,7 +39334,7 @@ async function switchWorkspaceDoc(name) {
     }));
     fileVersions.observe(file);
     startWorkspaceWatch();                                      // sync-safety: watch the newly-open file
-    await rememberFolderDoc(workspaceDir, name);   // this is now the doc reopen-on-load restores
+    await rememberFolderDoc(docLocation.directory, name);   // this is now the doc reopen-on-load restores
     _wsWarned = false; renderWorkspaceAffordance(); refreshWorkspaceIndex(); return true;  // affordance registers the tab + renders the strip
   } catch (e) {
     flashError('Could not open “' + displayName(name) + '”: ' + (e.message || e));
@@ -39327,7 +39348,7 @@ async function switchWorkspaceDoc(name) {
 // New document inside the folder (collision-safe). Reroutes File → New when a folder is
 // connected, so a fresh outline lands in the notebook and auto-writes from the first edit.
 async function newWorkspaceDoc() {
-  const outgoing = root, dir = workspaceDir;
+  const outgoing = root, dir = docLocation.directory;
   // Same data-safety rule as switchWorkspaceDoc: the current doc is folder-backed and
   // auto-saves, so flush its pending edits before we replace root with the new doc — never
   // silently discard them.
@@ -39337,7 +39358,7 @@ async function newWorkspaceDoc() {
   } else if (!fileBinding.folderHandle && documentEdits.dirty && !await openConfirmDialog(DISCARD_CONFIRM)) return;
   // Prompt for a name, as the single-file path does. A blank name keeps the "outline" default,
   // so pressing Enter stays a one-tap create.
-  if (outgoing !== root || dir !== workspaceDir) return;
+  if (outgoing !== root || dir !== docLocation.directory) return;
   const generation = documentEdits.generation;
   openInsertDialog({
     icon: { fa: 'fa-solid fa-plus', fb: '＋' },   // fa-plus is in the subset; fa-file-circle-plus is not
@@ -39350,18 +39371,18 @@ async function newWorkspaceDoc() {
 
 // The actual folder-doc creation, given a chosen (possibly blank) name. Split out of
 // newWorkspaceDoc so the name prompt (6b) and any future caller share one collision-safe path.
-async function createWorkspaceDocNamed(rawName, outgoing = root, generation = documentEdits.generation, dir = workspaceDir) {
+async function createWorkspaceDocNamed(rawName, outgoing = root, generation = documentEdits.generation, dir = docLocation.directory) {
   try {
-    if (root !== outgoing || dir !== workspaceDir) return;
+    if (root !== outgoing || dir !== docLocation.directory) return;
     const base = toFileName((rawName || '').trim() || 'outline');
     const name = uniqueWorkspaceName(await listWorkspaceNames(dir), base);
     const fh = await dir.getFileHandle(name, { create: true });
-    if (root !== outgoing || dir !== workspaceDir) return;
+    if (root !== outgoing || dir !== docLocation.directory) return;
     if (generation !== documentEdits.generation && (!fileBinding.folderHandle || !await writeCurrentWorkspaceFile({ explicit: true }))) return;
     adoptDoc(mkRoot(), { fileName: name, fileHandle: fh, workspaceFile: fh });
     if (!await writeH(fh, { creating: true })) return;                // materialize and anchor the new file
     startWorkspaceWatch();                              // sync-safety: watch the new file
-    await rememberFolderDoc(workspaceDir, name);
+    await rememberFolderDoc(docLocation.directory, name);
     renderWorkspaceAffordance();
     refreshWorkspaceIndex();           // CF-1: a new doc joined the notebook
     flashHint('New document “' + displayName(name) + '” in the folder');
@@ -39382,8 +39403,8 @@ async function createWorkspaceNote(title) {
     pt.type = deriveTypeFromText(title) || 'ul';   // markdown-aware, like the stub-point path
     pt.checked = todoDoneFromText(title);
     doc.children.push(pt);
-    const name = uniqueWorkspaceName(await listWorkspaceNames(workspaceDir), workspaceFileName(doc, null));
-    await safeWriteOpml(workspaceDir, name, toOpml(doc));   // sync-safety: atomic create (no torn new file on crash)
+    const name = uniqueWorkspaceName(await listWorkspaceNames(docLocation.directory), workspaceFileName(doc, null));
+    await safeWriteOpml(docLocation.directory, name, toOpml(doc));   // sync-safety: atomic create (no torn new file on crash)
     refreshWorkspaceIndex();                        // background — ready by the time the point exits edit
     return { docId: doc.docId, nodeId: pt.id, name };
   } catch (e) { flashError('Could not create document: ' + (e.message || e)); return null; }
@@ -39393,18 +39414,18 @@ async function createWorkspaceNote(title) {
 // folder-back it (Finding 8's "Save to workspace" action). Like newWorkspaceDoc but keeps
 // the live root rather than starting blank.
 async function saveToWorkspaceDoc() {
-  const doc = root, dir = workspaceDir;
+  const doc = root, dir = docLocation.directory;
   if (!dir || fileBinding.folderHandle) return;
   let target = fileBinding.handle;
-  const current = () => root === doc && workspaceDir === dir && fileBinding.handle === target;
+  const current = () => root === doc && docLocation.directory === dir && fileBinding.handle === target;
   try {
-    const base = workspaceFileName(root, fileName);
+    const base = workspaceFileName(root, docLocation.name);
     const name = uniqueWorkspaceName(await listWorkspaceNames(dir), base);
     if (!current()) return;
     const fh = await dir.getFileHandle(name, { create: true });
     if (!current()) return;
     target = fh;
-    fileBinding.folder(fh); fileName = name; folderKey = folderKeyFor(name); _wsWarned = false;
+    fileBinding.folder(fh); docLocation.folderFile(name); _wsWarned = false;
     if (!await writeH(fh, { creating: true })) return;     // only an empty, newly allocated file can be initialized
     startWorkspaceWatch();             // sync-safety: watch the newly folder-backed file
     await rememberFolderDoc(dir, name);
@@ -39424,10 +39445,10 @@ async function deleteWorkspaceDoc(name) {
     message: 'This permanently removes the document from the folder. This can’t be undone.',
     confirmLabel: 'Delete', cancelLabel: 'Cancel',
   })) return false;
-  try { await workspaceDir.removeEntry(name); }
+  try { await docLocation.directory.removeEntry(name); }
   catch (e) { flashError('Could not delete “' + displayName(name) + '”: ' + (e.message || e)); return false; }
   let stashed = false;
-  if (name === fileName && fileBinding.folderHandle) {
+  if (name === docLocation.name && fileBinding.folderHandle) {
     // #841: the file is gone, but the write machinery still points at it — and both
     // switchWorkspaceDoc and newWorkspaceDoc open with a pre-swap safety flush
     // (fileBinding.folderHandle && dirty → safeWriteOpml under the OLD fileName) that would
@@ -39456,8 +39477,8 @@ async function deleteWorkspaceDoc(name) {
   openTabs = openTabs.filter(n => n !== name);
   persistOpenTabs();
   renderDocTabs();
-  if (name === fileName) {
-    const rest = await listWorkspaceNames(workspaceDir);
+  if (name === docLocation.name) {
+    const rest = await listWorkspaceNames(docLocation.directory);
     if (rest.length) await switchWorkspaceDoc(rest[0]);   // switch refreshes the index
     else await newWorkspaceDoc();                          // new refreshes the index
   } else {
@@ -39474,9 +39495,8 @@ async function teardownWorkspace() {
   if (fileBinding.folderHandle) {
     fileVersions.detach(fileBinding.folderHandle);
   }
-  workspaceDir = null; pendingDir = null;
+  docLocation.disconnect();
   fileBinding.leaveFolder(); _wsWarned = false;
-  folderId = folderKey = null;
   if (_warnAction === 'reconnect') { hideStorageWarn(); _warnAction = 'save'; }   // no folder left to reconnect
   stopWorkspaceWatch();                     // sync-safety: stop watching, drop the anchor
   workspaceIndex = null;                    // CF-1: no workspace -> no cross-doc index
@@ -39496,12 +39516,12 @@ async function disconnectWorkspace() {
 // and warn once. Called from both the auto-write path and the manual Save path so they
 // behave identically on access loss.
 function degradeWorkspace(msg) {
-  if (fileBinding.folderHandle) fileVersions.rememberLoss(fileName, root && root.docId);   // #1786: stopWorkspaceWatch zeroes it; reconnect needs it
+  if (fileBinding.folderHandle) fileVersions.rememberLoss(docLocation.name, root && root.docId);   // #1786: stopWorkspaceWatch zeroes it; reconnect needs it
   if (fileBinding.handle === fileBinding.folderHandle) fileBinding.release();   // Save must not retry an unreadable folder target as an unchecked standalone write.
   else fileBinding.leaveFolder();
   workspaceIndex = null;   // CF-1: lost folder access -> drop the cross-doc index
   stopWorkspaceWatch();                          // sync-safety: nothing to watch once degraded
-  if (workspaceDir) { pendingDir = workspaceDir; workspaceDir = null; renderWorkspaceAffordance(); }
+  if (docLocation.directory) { docLocation.awaitPermission(docLocation.directory); renderWorkspaceAffordance(); }
   showWorkspaceWarn(msg || 'Lost access to the folder. Reconnect, or use Save as to keep your work.');
 }
 
@@ -39510,7 +39530,7 @@ async function anchorWorkspaceFile() {
   if (!fileBinding.folderHandle) { fileVersions.clearFolder(); return; }
   try {
     const wf = fileBinding.folderHandle;
-    const handle = await workspaceDir.getFileHandle(fileName);
+    const handle = await docLocation.directory.getFileHandle(docLocation.name);
     const f = await handle.getFile();
     if (fileBinding.folderHandle !== wf) return;
     fileVersions.observe(f);
@@ -39553,8 +39573,8 @@ async function writeCurrentWorkspaceFile({ explicit = false, creating = false, f
     await pending.promise.catch(() => {});
     if (root !== original) return false;
   }
-  const file = fileBinding.folderHandle, dir = workspaceDir, name = fileName, doc = root;
-  const current = () => fileBinding.folderHandle === file && workspaceDir === dir && fileName === name && root === doc;
+  const file = fileBinding.folderHandle, dir = docLocation.directory, name = docLocation.name, doc = root;
+  const current = () => fileBinding.folderHandle === file && docLocation.directory === dir && docLocation.name === name && root === doc;
   while (file && current() && !_wsReconciling) {
     if (_wsWriting) {
       const active = _wsWriting;
@@ -39628,8 +39648,8 @@ async function flushWorkspaceFile() {
 // _wsReconciling flag pauses autosave so we never race a write against the decision.
 async function handleExternalChange(canReloadLossless) {
   if (_wsReconciling || !fileBinding.folderHandle) return;
-  const wf = fileBinding.folderHandle, doc = root, dir = workspaceDir, name = fileName;
-  const current = () => fileBinding.folderHandle === wf && root === doc && workspaceDir === dir && fileName === name;
+  const wf = fileBinding.folderHandle, doc = root, dir = docLocation.directory, name = docLocation.name;
+  const current = () => fileBinding.folderHandle === wf && root === doc && docLocation.directory === dir && docLocation.name === name;
   const cleanTwoTab = canReloadLossless && peerHasSameDoc();   // #847: even a clean reload would discard this tab's undo history
   const silentReload = canReloadLossless && !cleanTwoTab;
   if (!silentReload && Date.now() < _wsPromptSnooze) return;
@@ -39814,7 +39834,7 @@ async function reconcileDuplicateDocIds(dir) {
       for (const name of g.names) {
         if (name === keeper) continue;
         try {
-          if (fileBinding.folderHandle && fileName === name) {         // the OPEN doc: re-stamp in memory + flush
+          if (fileBinding.folderHandle && docLocation.name === name) {         // the OPEN doc: re-stamp in memory + flush
             root.docId = uid(); markDirty(); await flushWorkspaceFile();
           } else {                                          // an unopened file: read, re-stamp, write back
             const fh = await dir.getFileHandle(name);
@@ -39853,7 +39873,7 @@ async function checkExternalChange() {
   if (!fileBinding.folderHandle || _wsSelfWriting || _wsReconciling || _wsWriting) return;
   const wf = fileBinding.folderHandle, doc = root;
   let disk;
-  try { const handle = await workspaceDir.getFileHandle(fileName); disk = await handle.getFile(); } catch (_) { return; }
+  try { const handle = await docLocation.directory.getFileHandle(docLocation.name); disk = await handle.getFile(); } catch (_) { return; }
   if (fileBinding.folderHandle !== wf || root !== doc || _wsWriting || _wsReconciling || _wsSelfWriting) return;
   const action = reconcileAction({ diskModified: disk.lastModified, knownModified: fileVersions.folder.modified,
     diskSize: disk.size, knownSize: fileVersions.folder.size, dirty: documentEdits.dirty });
@@ -41057,7 +41077,7 @@ function downloadText(content, ext, mime, nameOverride) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  const base = nameOverride || (fileName === 'unsaved' ? 'outline' : fileName.replace(/\.opml$/i, ''));
+  const base = nameOverride || (docLocation.name === 'unsaved' ? 'outline' : docLocation.name.replace(/\.opml$/i, ''));
   a.download = base + ext;
   a.click(); URL.revokeObjectURL(url);
   return a.download;
@@ -41363,7 +41383,7 @@ function renderWorkspaceSearchResults(query) {
   const sec  = document.getElementById('sh-workspace');
   const list = document.getElementById('sh-workspace-list');
   if (!sec || !list) return;
-  const results = (workspaceDir && workspaceIndex && query)
+  const results = (docLocation.directory && workspaceIndex && query)
     ? searchWorkspace(query, workspaceIndex, root.docId) : [];
   if (!results.length) { sec.hidden = true; list.innerHTML = ''; return; }
   // UXP-146: a truncated set reads "50+" so the count doesn't imply completeness (P4). Every hit is
@@ -42530,12 +42550,12 @@ function blGather(nodeId) {
   const idx = collectLinks();
   const sources = (idx.backlinks[nodeId] || []).map(sid => nodeById(sid)).filter(Boolean);
   // CF-4: inbound links from OTHER workspace docs (same-doc sources come from collectLinks).
-  const cross = (workspaceDir && workspaceIndex) ? workspaceBacklinks(root.docId, nodeId, workspaceIndex) : [];
+  const cross = (docLocation.directory && workspaceIndex) ? workspaceBacklinks(root.docId, nodeId, workspaceIndex) : [];
   // A walk of every point in the document, testing each one's RENDERED text. O(N), ~230ms at 50k
   // points on a cold generation — the reason the in-flow section never calls this from render().
   const unlinked = collectUnlinkedRefs(nodeId);
   // backlog #3: unlinked mentions of this point in OTHER folder docs (view-only, no auto-link).
-  const crossUnlinked = (workspaceDir && workspaceIndex) ? collectCrossUnlinkedRefs(nodeById(nodeId), root.docId, workspaceIndex) : [];
+  const crossUnlinked = (docLocation.directory && workspaceIndex) ? collectCrossUnlinkedRefs(nodeById(nodeId), root.docId, workspaceIndex) : [];
   return { sources, unlinked, cross, crossUnlinked, has: (sources.length + unlinked.length + cross.length + crossUnlinked.length) > 0 };
 }
 
@@ -43521,9 +43541,9 @@ let agendaFolderScope = false;  // #1099: read dated points from the whole folde
 // Folder scope needs an open workspace (File System Access, Chromium-only). Kept as a named pair so
 // the control, the gather and the message all ask the SAME question — a scope that silently fell
 // back would be the silent-wrong-answer class this feature exists to avoid.
-function agendaFolderScopeAvailable() { return !!(workspaceDir && workspaceIndex?.roots?.size); }
+function agendaFolderScopeAvailable() { return !!(docLocation.directory && workspaceIndex?.roots?.size); }
 function agendaFolderUnavailableMessage() {
-  return workspaceDir
+  return docLocation.directory
     ? 'No other documents in this folder yet'
     : 'Open a folder first (File then Open folder). Folders need Chrome, Edge or a similar browser.';
 }
@@ -45252,7 +45272,7 @@ function fmStatusLine({ fileName, route, folder, dirty, saveKey } = {}) {
 function updateFmStatus() {
   const status = document.getElementById('fm-status');
   if (!status) return;
-  status.textContent = fmStatusLine({ fileName, route: currentSaveRoute(), folder: !!fileBinding.folderHandle, dirty: documentEdits.dirty, saveKey: fmtKey('S') });
+  status.textContent = fmStatusLine({ fileName: docLocation.name, route: currentSaveRoute(), folder: !!fileBinding.folderHandle, dirty: documentEdits.dirty, saveKey: fmtKey('S') });
 }
 
 const fmtKey = k => (typeof IS_MAC !== 'undefined' && IS_MAC) ? '⌘' + k : 'Ctrl+' + k;
@@ -45857,7 +45877,7 @@ document.getElementById('btn-restore')?.addEventListener('click', async (e) => {
   const begin = () => {
     if (editing) return;                        // idea 6a: folder-mode is now renameable (commitFileName moves the file)
     editing = true;
-    prevText = displayName(fileName) === 'Untitled' ? '' : displayName(fileName);
+    prevText = displayName(docLocation.name) === 'Untitled' ? '' : displayName(docLocation.name);
     fn.textContent = prevText;
     fn.classList.add('editing');
     fn.contentEditable = 'true';
@@ -49375,7 +49395,7 @@ document.addEventListener('keydown', e => {
   // Alt/Option+1..9 jumps to the Nth open document tab. Use e.code (layout-independent): on macOS
   // Option+digit yields a special glyph in e.key (Option+1 → "¡"). Gated to when a workspace folder is
   // connected and has tabs.
-  if (e.altKey && !ctrl && !e.shiftKey && /^Digit[1-9]$/.test(e.code) && workspaceDir && openTabs.length) {
+  if (e.altKey && !ctrl && !e.shiftKey && /^Digit[1-9]$/.test(e.code) && docLocation.directory && openTabs.length) {
     e.preventDefault(); gotoDocTab(+e.code.slice(5)); return;
   }
   if (ctrl && e.key==='f') { e.preventDefault(); const sb = document.getElementById('search-box'); sb.focus(); sb.select(); }
@@ -49699,7 +49719,7 @@ function withPrevStoreLock(fn) {
 // Capture from memory: first-run edits may not have reached the browser slot yet.
 function capturePayloadOf(rootNode) {
   if (!rootNode || !rootNode.docId) return null;
-  try { return withFoldedActive(() => JSON.stringify({ root: rootNode, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), fileModified: 0 })); }
+  try { return withFoldedActive(() => JSON.stringify({ root: rootNode, focusedId: zoomRoot.id, fileName: docLocation.name, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), fileModified: 0 })); }
   catch (_) { return null; }
 }
 async function stashPayloadAsPrev(prev, docId, sameDocument = false) {
@@ -49890,11 +49910,11 @@ storageWarnExamples.addEventListener('click', () => { hideExamplesBanner(); hide
 // button rather than leaving the app looking silently disconnected. pendingDir is already
 // set by the boot reopen path; reconnectWorkspace() re-requests permission on the click.
 function showReconnectBanner() {
-  if (!pendingDir) return;
+  if (!docLocation.pending) return;
   storageWarnExamples.style.display = 'none';   // #565: examples-only door
   _warnAction = 'reconnect';
   storageWarnBtn.textContent = 'Reconnect';
-  storageWarnMsg.textContent = 'Reconnect “' + (pendingDir.name || 'your folder') + '” to keep auto-saving to it. It was not moved, the browser just needs permission again.';
+  storageWarnMsg.textContent = 'Reconnect “' + (docLocation.pending.name || 'your folder') + '” to keep auto-saving to it. It was not moved, the browser just needs permission again.';
   storageWarn.classList.add('soft');
   storageWarn.classList.add('on');
 }
@@ -50019,7 +50039,7 @@ async function reopenPendingFile() {
     if (perm !== 'granted') { flashHint('Permission needed to reopen the file'); return; }
     if (!await bindReopenedFile(handle, current) || root !== doc || fileBinding.handle !== handle) return;
     retireFileReopen();
-    flashHint('Reopened “' + displayName(fileName) + '”. Saves now write to the file.');
+    flashHint('Reopened “' + displayName(docLocation.name) + '”. Saves now write to the file.');
   } catch (_) { flashError('Could not reopen the file'); }
 }
 
@@ -50106,7 +50126,7 @@ function cancelPendingAutosave() {
 // The debounce body, extracted so the pagehide flush below can run it synchronously.
 function writeAutosavePayloadNow() {
   cancelPendingAutosave();   // a flush writes now, so the queued idle-time copy must not write again
-  const payload = withFoldedActive(() => JSON.stringify({ root, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), standaloneKey, folderKey, fileModified: (fileBinding.folderHandle ? fileVersions.folder.modified : 0) }));
+  const payload = withFoldedActive(() => JSON.stringify({ root, focusedId: zoomRoot.id, fileName: docLocation.name, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), standaloneKey: docLocation.standaloneKey, folderKey: docLocation.folderKey, fileModified: (fileBinding.folderHandle ? fileVersions.folder.modified : 0) }));
   // A shared snapshot never writes the browser slot: the embed wins every reload, so it could never
   // read the write back, and the slot belongs to the user's OWN document on this origin.
   let opfsWrite;
@@ -50391,7 +50411,7 @@ function keepForeignAutosave(cur) {
 }
 
 function writeLocalAutosave(payload) {
-  if (payload == null) payload = withFoldedActive(() => JSON.stringify({ root, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), standaloneKey, folderKey, fileModified: (fileBinding.folderHandle ? fileVersions.folder.modified : 0) }));
+  if (payload == null) payload = withFoldedActive(() => JSON.stringify({ root, focusedId: zoomRoot.id, fileName: docLocation.name, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), standaloneKey: docLocation.standaloneKey, folderKey: docLocation.folderKey, fileModified: (fileBinding.folderHandle ? fileVersions.folder.modified : 0) }));
   try {
     // UXP-147: roll the OUTGOING value into the prev-snapshot slot before overwriting it, throttled
     // so the snapshot trails by ~SNAPSHOT_EVERY_MS. Skipped past the soft limit (two big copies would
@@ -50514,7 +50534,7 @@ function applyAutosaveData(data) {
   buildIndex(root, null); resetDocCaches();
   zoomRoot.restore(data.focusedId);
   if (data.fileName) {
-    fileName = data.fileName;
+    docLocation.rename(data.fileName);
     renderFileName();
     updateTitle();
   }
@@ -50586,13 +50606,13 @@ async function restoreEarlierVersion() {
     if (!outgoing) { flashError('Could not keep a copy of the current document'); return false; }
     if (data.sameDocument) {
       // A snapshot from before a rename must not rename the live file back.
-      data.fileName = fileName;
+      data.fileName = docLocation.name;
     } else {
       if (data.replacedDocId) data.root.docId = data.replacedDocId;
       retireFileReopen();
-      const inFolder = fileBinding.folderHandle || pendingDir;   // read before the change
+      const inFolder = fileBinding.folderHandle || docLocation.pending;   // read before the change
       fileBinding.release();
-      standaloneKey = folderKey = null;
+      docLocation.clearKeys();
       clearLastFileHandle();
       if (inFolder) teardownWorkspace();
       resetRestoreOwner();
@@ -50659,8 +50679,7 @@ let autosaveRestoreFailed = null;   // #1136: 'blocked' | 'corrupt' | 'deep' - s
   if (treeDepthExceeds(data.root)) { autosaveRestoreFailed = 'deep'; return; }
   if (applyAutosaveData(data)) {
     _restoredFromAutosave = true;
-    standaloneKey = data.standaloneKey || null;
-    folderKey = data.folderKey || null;
+    docLocation.restoreKeys(data);
     _lastSlotWrite = raw;
     _ownSlot = true;
   }
@@ -51819,7 +51838,7 @@ const opfsReconciled = (async function reconcileOpfsOnBoot() {
       // (>= so a wiped localStorage at 0 still loses to a real OPFS copy) and the user
       // hasn't already typed something new since boot.
       if (data && data.root && opfsSavedAt >= localSavedAt && opfsSavedAt > 0 && !userTypedSinceBoot) {
-        if (applyAutosaveData(data)) { standaloneKey = data.standaloneKey || null; folderKey = data.folderKey || null; }
+        if (applyAutosaveData(data)) docLocation.restoreKeys(data);
         // Boot showed the Examples doc + banner from an empty localStorage; the OPFS copy is
         // the user's REAL doc. applyAutosaveData (unlike adoptDoc) doesn't clear the first-run state,
         // so the "these are live examples" banner would float over the restored doc AND the
@@ -51900,7 +51919,6 @@ if (hasWorkspace) (async function reopenStoredWorkspace() {
     if (!stored.id) await idbSet(WORKSPACE_KEY, { dir, name, id });   // connected before folders had a mark
     const perm = await dir.queryPermission({ mode: 'readwrite' });   // no gesture needed
     await opfsReconciled;   // finish restoring before either automatic or manual reconnect
-    folderId = id;
     if (perm === 'granted') {
       // This async reopen (#1208) resolves AFTER first-run put a blank doc (+ the Welcome chooser)
       // on screen, and reopenWorkspaceDoc → adoptDoc replaces `root` wholesale and wipes the undo
@@ -51914,7 +51932,7 @@ if (hasWorkspace) (async function reopenStoredWorkspace() {
       // document is the folder doc itself, which reopenWorkspaceDoc already reconciled.
       const typedId = root && root.docId;
       const firstRunTyped = !_restoredFromAutosave && !docIsBlank(root) ? capturePayloadOf(root) : null;
-      workspaceDir = dir; await reopenWorkspaceDoc(dir, name);
+      docLocation.connect(dir, id); await reopenWorkspaceDoc(dir, name);
       if (firstRunTyped && typedId !== root.docId) {
         const rekeyed = rekeyPayloadDocId(firstRunTyped, root.docId);   // root.docId is now the folder doc's
         const stashed = rekeyed && await stashPayloadAsPrev(rekeyed, root.docId);
@@ -51924,14 +51942,14 @@ if (hasWorkspace) (async function reopenStoredWorkspace() {
       }
       await restoreOpenTabs(dir);    // rehydrate the saved tab list (drops vanished files, P4)
     }
-    else { pendingDir = dir; showReconnectBanner(); }   // needs a gesture: surface a one-click Reconnect banner (P4 — not silent)
-  } catch (_) { try { await idbDel(WORKSPACE_KEY); } catch (_) {} workspaceDir = null; }
+    else { docLocation.awaitPermission(dir, id); showReconnectBanner(); }   // needs a gesture: surface a one-click Reconnect banner (P4 — not silent)
+  } catch (_) { try { await idbDel(WORKSPACE_KEY); } catch (_) {} docLocation.unavailable(); }
   renderWorkspaceAffordance();
   refreshWorkspaceIndex();           // CF-1: build the index from the reopened folder (no-op when none)
   renderDocTabs();
   // After the doc is on screen (#745), repair any duplicate-docId collision (a file copied on disk),
   // then re-index. Deferred so the prompt never precedes the first render; no-ops when no dupes.
-  if (workspaceDir) reconcileDuplicateDocIds(workspaceDir).then(() => refreshWorkspaceIndex());
+  if (docLocation.directory) reconcileDuplicateDocIds(docLocation.directory).then(() => refreshWorkspaceIndex());
 })();
 
 // UXP-127: reopen the last STANDALONE file (the single-file tier's twin of reopenStoredWorkspace).
@@ -51940,14 +51958,14 @@ if (hasWorkspace) (async function reopenStoredWorkspace() {
 // gesture, surface a one-click Reopen banner (P4, not silent). A moved/renamed file is forgotten.
 if (hasFSA) (async function reopenStoredFile() {
   const generation = reopenGeneration;
-  const current = () => generation === reopenGeneration && !fileBinding.handle && !fileBinding.folderHandle && !workspaceDir && !pendingDir;
-  if (loadedFromEmbed || workspaceDir || pendingDir) return;   // a folder tier is handling reopen
+  const current = () => generation === reopenGeneration && !fileBinding.handle && !fileBinding.folderHandle && !docLocation.directory && !docLocation.pending;
+  if (loadedFromEmbed || docLocation.directory || docLocation.pending) return;   // a folder tier is handling reopen
   try {
     await bootReconciled;
     if (!current()) return;
     const stored = await idbGet(LASTFILE_KEY);
     if (!stored?.handle) return;
-    const matches = () => current() && fileName === stored.name && standaloneKey && standaloneKey === stored.standaloneKey;
+    const matches = () => current() && docLocation.name === stored.name && docLocation.standaloneKey && docLocation.standaloneKey === stored.standaloneKey;
     if (!matches()) return;
     const perm = await stored.handle.queryPermission({ mode: 'readwrite' });
     if (!matches()) return;

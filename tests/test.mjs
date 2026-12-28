@@ -2017,7 +2017,7 @@ test('#1509 the count, the empty state and the way out are all wired', () => {
   assert.match(fnBody(_src, 'applySearch'), /searchScopeSay\(n, docN, zoomRoot\.id != null\)/,
     'the announcement uses the scope-aware sentence');
   const rend = fnBody(_src, 'render');
-  assert.match(rend, /searchEmptySay\(searchQuery, seDoc, zoomRoot\.id != null, !!workspaceDir\)/,
+  assert.match(rend, /searchEmptySay\(searchQuery, seDoc, zoomRoot\.id != null, !!docLocation\.directory\)/,
     'and so does the empty state');
   // the document count is paid for ONLY when the banner is about to show AND the view is zoomed,
   // so the common path keeps the walk it always had
@@ -12227,7 +12227,7 @@ test('#899 P4: the roll pill says when a folder roll narrowed, and still explain
 
 test('4c wiring: the query dialog folder checkbox, the pill folder branch, and the atomic scoped pill (src pins)', () => {
   const oqd = fnBody(_src, 'openQueryDialog');
-  assert.ok(oqd.includes("folderOption && !!workspaceDir"), 'the folder checkbox is offered only with a connected folder');
+  assert.ok(oqd.includes("folderOption && !!docLocation.directory"), 'the folder checkbox is offered only with a connected folder');
   assert.ok(oqd.includes("key: 'folder', type: 'checkbox'"), 'the dialog reuses the checkbox field kind');
   assert.ok(oqd.includes("v.folder ? 'folder' : undefined"), 'submit threads the scope');
   const rqp = fnBody(_src, 'renderQueryPill');
@@ -14753,7 +14753,7 @@ test('journal mode: Ctrl/Cmd+Shift+J handler is wired and documented (the only f
 
 test('document tabs: strip is gated on workspaceDir, keyboard-cycle wired + documented', () => {
   // The strip hides without a connected workspace (the cheap-version gate).
-  assert.ok(/if \(!workspaceDir \|\| !openTabs\.length\)/.test(_src),
+  assert.ok(/if \(!docLocation\.directory \|\| !openTabs\.length\)/.test(_src),
     'renderDocTabs is not gated on workspaceDir + a non-empty tab list');
   // Next/prev-tab chords call cycleDocTab, alongside the existing global chords.
   // #1572: this pin used to spell the condition as `e.key===']'` -- the exact shape that could
@@ -14781,7 +14781,7 @@ test('document tabs: strip is gated on workspaceDir, keyboard-cycle wired + docu
     'the tab-cycle shortcut is not listed in the essential shortcuts registry');
   // The current folder-backed doc is registered as a tab from the single chokepoint
   // (renderWorkspaceAffordance), so every connect/switch/reconnect path surfaces the strip.
-  assert.ok(_src.includes('openTabs = tabAdd(openTabs, fileName)') && _src.includes('persistOpenTabs'),
+  assert.ok(_src.includes('openTabs = tabAdd(openTabs, docLocation.name)') && _src.includes('persistOpenTabs'),
     'the current doc is not registered as a tab from renderWorkspaceAffordance');
   // Shows the strip with an EXPLICIT display (the CSS default is display:none, so '' re-hides
   // it — the build-but-stay-hidden bug). Must set 'flex', not ''.
@@ -23996,7 +23996,7 @@ test('#1786 reopenKnownFileMod: a reconnect compares against the anchor lost acc
 
 test('#1785 #1786 the reopen wiring: lost anchor kept, live copy stashed, first-run capture gated (src pins)', () => {
   const dg = fnBody(_src, 'degradeWorkspace');
-  const keep = dg.indexOf('fileVersions.rememberLoss(fileName, root && root.docId)');
+  const keep = dg.indexOf('fileVersions.rememberLoss(docLocation.name, root && root.docId)');
   assert.ok(keep !== -1 && keep < dg.indexOf('stopWorkspaceWatch()'), 'the anchor is kept before stopWorkspaceWatch zeroes it');
   const fn = fnBody(_src, 'reopenWorkspaceDoc');
   assert.ok(fn.includes('const lost = fileVersions.takeLoss();'), 'read once, so a later reopen falls back to the slot');
@@ -24017,7 +24017,7 @@ test('#1785 #1786 the reopen wiring: lost anchor kept, live copy stashed, first-
 // swap, so recent edits to the doc you left never reached disk). Src pins — the FS path
 // isn't reachable from the vm sandbox.
 test('#1745 manual Save, Switch and New await the shared folder conflict check', () => {
-  assert.match(fnBody(_src, 'writeH'), /if \(!saveAs && workspaceDir && h === fileBinding\.folderHandle\) return await writeCurrentWorkspaceFile\(\{ explicit: true, creating \}\);/);
+  assert.match(fnBody(_src, 'writeH'), /if \(!saveAs && docLocation\.directory && h === fileBinding\.folderHandle\) return await writeCurrentWorkspaceFile\(\{ explicit: true, creating \}\);/);
   for (const name of ['switchWorkspaceDoc', 'newWorkspaceDoc']) {
     const fn = fnBody(_src, name);
     assert.match(fn, /if \(fileBinding\.folderHandle && documentEdits\.dirty\) \{\s*try \{\s*if \(!await writeCurrentWorkspaceFile\(\{ explicit: true \}\)\) return/);
@@ -24248,6 +24248,60 @@ test('writeLocalAutosave stash: throttle-on-attempt + strict quota budget (src p
     'the budget is the quota headroom remaining under the live payload');
 });
 
+const LOCATION_OWNER = between(_src, 'const docLocation = (() => {', '\n})();') + '\n})();';
+function freshLocation() {
+  let id = 0;
+  return new Function('uid', LOCATION_OWNER + 'return docLocation;')(() => 'id' + ++id);
+}
+test('docLocation: folder provenance survives a permission gap, not a new folder or a copy', () => {
+  const loc = freshLocation(), dir = {};
+  loc.connect(dir);
+  loc.adopt('a.opml', true);
+  assert.equal(loc.folderKey, 'id1/a.opml');
+  loc.awaitPermission(dir);
+  assert.deepEqual([loc.directory, loc.pending], [null, dir]);
+  loc.resume(dir);
+  assert.deepEqual([loc.directory, loc.pending], [dir, null]);
+  assert.equal(loc.folderKey, loc.keyFor('a.opml'));
+  loc.folderFile('b.opml');
+  assert.deepEqual([loc.name, loc.folderKey], ['b.opml', 'id1/b.opml']);
+  loc.disconnect();
+  assert.deepEqual([loc.directory, loc.pending, loc.folderKey, loc.name], [null, null, null, 'b.opml']);
+  loc.connect({});
+  loc.adopt('b.opml', true);
+  assert.equal(loc.folderKey, 'id2/b.opml');
+  loc.adopt('b.opml', false);
+  assert.equal(loc.folderKey, null);
+});
+test('docLocation: stored identities round trip without matching unrelated handles by name', () => {
+  const loc = freshLocation(), dir = {};
+  loc.restoreKeys({ folderKey: 'stored/a.opml' });
+  loc.awaitPermission(dir, 'stored');
+  loc.resume(dir);
+  assert.equal(loc.keyFor('a.opml'), loc.folderKey);
+  loc.rename('copy.opml');
+  const key = loc.markStandalone();
+  loc.leaveFolderFile();
+  assert.equal(loc.folderKey, null);
+  loc.disconnect();
+  assert.equal(loc.standaloneKey, key);
+  loc.adopt('copy.opml', false);
+  assert.equal(loc.standaloneKey, null);
+  assert.notEqual(loc.markStandalone(), key);
+  loc.restoreKeys({ standaloneKey: key });
+  assert.equal(loc.standaloneKey, key);
+  loc.clearKeys();
+  assert.deepEqual([loc.standaloneKey, loc.folderKey], [null, null]);
+});
+test('docLocation: no direct writes or independent location globals', () => {
+  const loc = freshLocation();
+  for (const field of ['name', 'directory', 'pending', 'folderKey', 'standaloneKey']) {
+    assert.throws(() => { loc[field] = null; }, TypeError);
+  }
+  assert.doesNotMatch(_src, /^let (?:workspaceDir|pendingDir|fileName|folderId|folderKey|standaloneKey)\s*=/m);
+  assert.doesNotMatch(_src, /\bdocLocation\.\w+\s*=(?![=>])/);
+});
+
 // ── fileBinding: private save targets ──
 const BINDING = between(_src, 'const fileBinding = (() => {', '\n})();') + '\n})();';
 test('fileBinding: each change leaves Save and autosave on the right file', () => {
@@ -24271,7 +24325,7 @@ test('fileBinding: nothing else assigns the save target, and folder questions ar
   assert.doesNotMatch(_src, /\bfileBinding\.(?:handle|folderHandle)\s*=(?![=>])/, 'use the owner methods');
   for (const [name, change] of [['writeH', 'fileBinding.standalone(h);'], ['restoreEarlierVersion', 'fileBinding.release();']]) {
     const fn = fnBody(_src, name);
-    const asked = fn.indexOf('const inFolder = fileBinding.folderHandle || pendingDir;'), changed = fn.indexOf(change);
+    const asked = fn.indexOf('const inFolder = fileBinding.folderHandle || docLocation.pending;'), changed = fn.indexOf(change);
     assert.ok(asked !== -1 && asked < changed && changed < fn.indexOf('if (inFolder)'), name + ' must know about the folder before it lets go of the file');
   }
 });
@@ -24407,7 +24461,7 @@ test('deleteWorkspaceDoc neutralizes the write target after a successful delete 
   assert.ok(remove !== -1 && stash > remove, 'the stash comes after a SUCCESSFUL delete (a failed delete keeps its save target)');
   assert.ok(cleart > stash && clean > stash && nullify > stash && stopw > stash, 'the restore point is stashed BEFORE neutralizing');
   assert.ok(swtch > nullify && swtch > clean && swtch > stopw, 'the switch/new fallthrough runs only after the write machinery is neutral');
-  assert.ok(fn.includes('name === fileName && fileBinding.folderHandle'), 'neutralization is scoped to the folder-backed current doc');
+  assert.ok(fn.includes('name === docLocation.name && fileBinding.folderHandle'), 'neutralization is scoped to the folder-backed current doc');
   assert.ok(fn.includes('was kept as a restore point'), 'the stash is mentioned in the delete flash (P4)');
   // #1843: the live document, not the slot, which lags the debounce and freezes past its ceiling
   assert.ok(fn.includes('stashPayloadAsPrev(capturePayloadOf(root), root?.docId)') && !fn.includes('getItem(AUTOSAVE_KEY)'),
@@ -31266,7 +31320,7 @@ test('doc view persistence: adoptDoc restores a remembered focus only if the nod
   assert.ok(_src.includes('const docViewState = new Map()'), 'the per-doc view store must exist');
   assert.ok(/function captureDocView\(name\)/.test(_src), 'captureDocView records {focusedId, scrollY} for a doc');
   assert.ok(/zoomRoot\.restore\(restoreFocusId\);/.test(fnBody(_src, 'adoptDoc')) && /restore\(id\) \{ \w+ = id && nodeById\(id\) \? id : null; \}/.test(_src), 'adoptDoc restores the zoom ONLY if the node still exists (validity-guarded)');
-  assert.ok(/captureDocView\(fileName\)/.test(_src), 'switchWorkspaceDoc captures the outgoing view before the swap');
+  assert.ok(/captureDocView\(docLocation\.name\)/.test(_src), 'switchWorkspaceDoc captures the outgoing view before the swap');
   assert.ok(/restoreFocusId: saved\?\.focusedId/.test(_src), 'the incoming doc restore id comes from its remembered view');
   // scroll restore is clamped to the doc height (best-effort, after reconcile)
   assert.ok(/Math\.min\(saved\.scrollY, Math\.max\(0, document\.body\.scrollHeight - window\.innerHeight\)\)/.test(_src), 'scroll restore is clamped to the doc height');
@@ -31283,16 +31337,16 @@ test('concept guide: the workspace-search entry now carries usage examples (idea
 // ── Folder-backed file naming (idea 6): rename + create-name ──
 test('folder rename (6a): commitFileName renames the folder file instead of bailing', () => {
   const fn = fnBody(_src, 'commitFileName');
-  assert.ok(!/^async function commitFileName\(rawDisplay\) \{\s*if \(workspaceDir\) return;/.test(fn.replace(/\n\s*/g, ' ')) , 'the workspaceDir bail-out guard must be gone');
-  assert.ok(/if \(workspaceDir\) \{/.test(fn), 'a folder-aware rename branch must exist');
-  assert.ok(/fileBinding\.folderHandle\.move\(workspaceDir, target\)/.test(fn), 'it must move() the file within the folder');
+  assert.ok(!/^async function commitFileName\(rawDisplay\) \{\s*if \(docLocation\.directory\) return;/.test(fn.replace(/\n\s*/g, ' ')) , 'the docLocation\.directory bail-out guard must be gone');
+  assert.ok(/if \(docLocation\.directory\) \{/.test(fn), 'a folder-aware rename branch must exist');
+  assert.ok(/fileBinding\.folderHandle\.move\(docLocation\.directory, target\)/.test(fn), 'it must move() the file within the folder');
   assert.ok(/uniqueWorkspaceName\(others, next\)/.test(fn), 'the rename target is collision-safe against sibling docs');
   assert.ok(/_wsSelfWriting = true;[\s\S]*_wsSelfWriting = false/.test(fn), 'the move is bracketed in _wsSelfWriting so the sync observer ignores it');
-  assert.ok(/await rememberFolderDoc\(workspaceDir, target\)/.test(fn), 'the reopen-on-load pointer updates to the new name');
+  assert.ok(/await rememberFolderDoc\(docLocation\.directory, target\)/.test(fn), 'the reopen-on-load pointer updates to the new name');
   assert.ok(/return idbSet\(WORKSPACE_KEY, \{ dir, name, id: folderId \}\)/.test(fnBody(_src, 'rememberFolderDoc')), 'with the folder mark a reopen checks');
   assert.ok(/openTabs = openTabs\.map\(n => n === prevName \? target : n\)/.test(fn), 'the open-tab strip follows the rename');
   // the inline-rename begin() no longer blocks folder mode
-  assert.ok(_src.includes('if (editing) return;') && !/if \(editing \|\| workspaceDir\) return;/.test(_src), 'begin() must not bail on folder mode anymore');
+  assert.ok(_src.includes('if (editing) return;') && !/if \(editing \|\| docLocation\.directory\) return;/.test(_src), 'begin() must not bail on folder mode anymore');
 });
 
 test('folder create-name (6b): newWorkspaceDoc prompts for a name, blank keeps the default', () => {
@@ -34728,7 +34782,7 @@ test('#805: the pipe carries meaning — render passthrough + title-form creatio
     'mdInline must pass label through (undefined = title form), with the foreign-doc redirect');
   assert.match(_fix3, /stash\(docId \? renderCrossLinkPill\(docId, target, label\)/, 'cross-doc callsite too');
   assert.ok(!_fix3.includes('renderLinkPill(target, label ?? '), 'the label ?? \'\' collapse must be gone');
-  assert.match(_fix3, /token = \(workspaceDir && root\.docId\) \? `\[\[\$\{root\.docId\}#\$\{id\}\]\]` : `\[\[#\$\{id\}\]\]`/, 'Copy link must emit the title form');
+  assert.match(_fix3, /token = \(docLocation\.directory && root\.docId\) \? `\[\[\$\{root\.docId\}#\$\{id\}\]\]` : `\[\[#\$\{id\}\]\]`/, 'Copy link must emit the title form');
   assert.match(_fix3, /token = `\[\[#\$\{nn\.id\}\$\{pipe\}\]\]`/, 'link-and-create emits the title form by default (#945: pipe empty unless Shift+Enter embeds)');
   assert.match(_fix3, /`\[\[\$\{chosen\.docId\}#\$\{chosen\.id\}\$\{pipe\}\]\]` : `\[\[#\$\{chosen\.id\}\$\{pipe\}\]\]`/, 'the picker emits the title form by default (#945: pipe empty unless embed)');
 });
@@ -38467,7 +38521,7 @@ test('only zoomRoot writes the zoom, and saved work still calls it focusedId', (
   const calls = {}; for (const [, op] of rest.matchAll(/\bzoomRoot\.(\w+)\(/g)) calls[op] = (calls[op] || 0) + 1;
   assert.deepEqual(calls, { to: 4, home: 3, restore: 2 }, 'every place that changes it, each drawn after');
   // The key, its place and its value are what saved work was written with: three writers, two of undo's, one per open document.
-  assert.equal((rest.match(/JSON\.stringify\(\{ root(?:: rootNode)?, focusedId: zoomRoot\.id, fileName,/g) || []).length, 3, 'autosave, its fallback and the restore point');
+  assert.equal((rest.match(/JSON\.stringify\(\{ root(?:: rootNode)?, focusedId: zoomRoot\.id, fileName: docLocation\.name,/g) || []).length, 3, 'autosave, its fallback and the restore point');
   assert.equal((rest.match(/\bfocusedId: zoomRoot\.id\b/g) || []).length, 6);
   assert.match(fnBody(_src, 'applyAutosaveData'), /buildIndex\(root, null\);[^\n]*\n\s*zoomRoot\.restore\(data\.focusedId\);/, 'read back once the points are indexed');
 });
@@ -40065,7 +40119,7 @@ test('#1099 the folder gather obeys the cross-doc rules it inherits', () => {
 test('#1099 scope is gated, announced, and foreign rows navigate cross-doc', () => {
   // The gather, the control and the message all ask the SAME availability question — a scope that
   // silently fell back to one document would be the silent-wrong-answer class this avoids.
-  assert.ok(/function agendaFolderScopeAvailable\(\)\s*\{\s*return !!\(workspaceDir && workspaceIndex\?\.roots\?\.size\)/.test(_src));
+  assert.ok(/function agendaFolderScopeAvailable\(\)\s*\{\s*return !!\(docLocation\.directory && workspaceIndex\?\.roots\?\.size\)/.test(_src));
   const ra = fnBody(_src, 'renderAgenda');
   assert.ok(/const folderReady = agendaFolderScopeAvailable\(\)/.test(ra));
   assert.ok(/const folderOn = agendaFolderScope && folderReady/.test(ra), 'the flag alone never enables it');

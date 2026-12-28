@@ -47,14 +47,14 @@ function renderWorkspaceAffordance() {
   // to surface the strip. (Gated on workspaceDir, like the strip itself; a real filename,
   // backed or not, so a detached current doc still seeds a tab. tabAdd dedupes. The async
   // reconnect/startup paths additionally call restoreOpenTabs to rehydrate the saved list.)
-  if (workspaceDir && fileName && fileName !== 'unsaved') {
+  if (docLocation.directory && docLocation.name && docLocation.name !== 'unsaved') {
     const before = openTabs.length;
-    openTabs = tabAdd(openTabs, fileName);
+    openTabs = tabAdd(openTabs, docLocation.name);
     if (openTabs.length !== before) persistOpenTabs();
   }
   renderDocTabs();
-  const state = workspaceAffordance({ hasWorkspace, connected: !!workspaceDir, pending: !!pendingDir, backed: !!fileBinding.folderHandle });
-  const name = workspaceDir?.name || 'folder';
+  const state = workspaceAffordance({ hasWorkspace, connected: !!docLocation.directory, pending: !!docLocation.pending, backed: !!fileBinding.folderHandle });
+  const name = docLocation.directory?.name || 'folder';
   const label = document.getElementById('workspace-label');
   const desc = document.getElementById('workspace-desc');
   applyFileModeLabels(state === 'connected');   // mode-aware New + Save copy
@@ -90,8 +90,8 @@ function renderWorkspaceAffordance() {
   connect.style.display = '';
   if (state === 'reconnect') {
     label.textContent = 'Reconnect folder';
-    desc.textContent = 'Grant access to “' + (pendingDir?.name || 'your folder') + '” again';
-    connect.setAttribute('aria-label', 'Reconnect folder ' + (pendingDir?.name || ''));
+    desc.textContent = 'Grant access to “' + (docLocation.pending?.name || 'your folder') + '” again';
+    connect.setAttribute('aria-label', 'Reconnect folder ' + (docLocation.pending?.name || ''));
     connect.dataset.wsAction = 'reconnect';
     if (workspaceIcon) setIcon(workspaceIcon, { fa: 'fa-solid fa-folder-plus', fb: '▣' });
   } else {

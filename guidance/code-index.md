@@ -73,7 +73,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `_savePending`
 - `_lastSavedAt`
 - `fileBinding` — Save uses handle. Only a folder target also receives autosaves.
-- `fileName`
+- `docLocation` — docId travels with the outline. These marks identify the file it came from:
 - `undoStack`
 - `redoStack`
 - `nodeMap`
@@ -2900,9 +2900,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/persistence-workspace-formats/workspace-state.js`](../src/legacy/persistence-workspace-formats/workspace-state.js)
 
-- `hasWorkspace` — A durable on-disk backing folder for the multi-doc workspace. Connecting a folder writes the current
-- `workspaceDir`
-- `pendingDir`
+- `hasWorkspace` — Directory access is separate from the standalone file picker.
 - `docViewState` — Per-doc view state: switching between folder docs would otherwise drop you at root with the
 - `captureDocView`
 - `workspaceIndex`
@@ -2916,12 +2914,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `WORKSPACE_KEY`
 - `OPEN_TABS_KEY`
 - `LASTFILE_KEY`
-- `standaloneKey` — Names and even document ids can coincide for different files. Pair the
-- `saveLastFileHandle`
-- `folderId` — Which folder file the document on screen came from. It travels with the autosave, so a reopen can
-- `folderKey`
-- `folderKeyFor`
-- `rememberFolderDoc`
+- `saveLastFileHandle` — Names and even document ids can coincide for different files. Pair the
+- `rememberFolderDoc` — Which folder file the document on screen came from. It travels with the autosave, so a reopen can
 - `clearLastFileHandle`
 
 ## document tabs (over the workspace switcher)

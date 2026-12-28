@@ -12,7 +12,7 @@ async function checkExternalChange() {
   if (!fileBinding.folderHandle || _wsSelfWriting || _wsReconciling || _wsWriting) return;
   const wf = fileBinding.folderHandle, doc = root;
   let disk;
-  try { const handle = await workspaceDir.getFileHandle(fileName); disk = await handle.getFile(); } catch (_) { return; }
+  try { const handle = await docLocation.directory.getFileHandle(docLocation.name); disk = await handle.getFile(); } catch (_) { return; }
   if (fileBinding.folderHandle !== wf || root !== doc || _wsWriting || _wsReconciling || _wsSelfWriting) return;
   const action = reconcileAction({ diskModified: disk.lastModified, knownModified: fileVersions.folder.modified,
     diskSize: disk.size, knownSize: fileVersions.folder.size, dirty: documentEdits.dirty });

@@ -2131,9 +2131,9 @@ test('#1440 a view toggle writes nothing; a real edit still writes', { skip: ski
     window.safeWriteOpml = async (dir, name, opml) => { window.__writes.push(opml); };
     window.anchorWorkspaceFile = async () => {};
     window.refreshOwnDocInIndex = () => {};
-    workspaceDir = { name: 'nb', getFileHandle: async () => fileBinding.folderHandle };
+    docLocation.resume({ name: 'nb', getFileHandle: async () => fileBinding.folderHandle });
     fileBinding.folder({ getFile: async () => ({ lastModified: fileVersions.folder.modified, size: fileVersions.folder.size }) });
-    fileName = 'notes.opml';
+    docLocation.rename('notes.opml');
     documentEdits.saved();               // the document is SAVED; nothing is pending
   });
 
@@ -2168,9 +2168,9 @@ test('a keystroke during an in-flight folder write stays unsaved and reaches the
     window.safeWriteOpml = (dir, name, opml) => new Promise(r => window.__held.push(() => { window.__writes.push(opml); r(); }));
     window.anchorWorkspaceFile = async () => { window.__anchors++; };
     window.refreshOwnDocInIndex = () => {};
-    workspaceDir = { name: 'nb', getFileHandle: async () => fileBinding.folderHandle };
+    docLocation.resume({ name: 'nb', getFileHandle: async () => fileBinding.folderHandle });
     fileBinding.folder({ getFile: async () => ({ lastModified: fileVersions.folder.modified, size: fileVersions.folder.size }) });
-    fileName = 'notes.opml';
+    docLocation.rename('notes.opml');
     root.children[0].text = 'one two'; markDirty(); clearTimeout(autosaveTimer);
     writeAutosavePayloadNow();             // the debounce body: dirty, so it starts the folder write
   });
@@ -2243,7 +2243,7 @@ async function folderConflictPage(t) {
     await safeWriteOpml(dir, 'other.opml', toOpml(destination));
     const handle = await dir.getFileHandle('notes.opml');
     adoptDoc(source, { fileName: 'notes.opml', fileHandle: handle, workspaceFile: handle });
-    workspaceDir = dir;
+    docLocation.resume(dir);
     await anchorWorkspaceFile();
     root.children[0].text = 'local edits'; markDirty(); clearTimeout(autosaveTimer);
     const external = mkRoot(); external.docId = 'source'; external.children = [mkNode('edited by another program')];
@@ -2275,12 +2275,12 @@ test('#1745 Save, Switch and New leave both versions intact on dismissal; Keep m
       await waitFn(pg, () => !_wsReconciling);
       assert.deepEqual(await pg.evaluate(async () => ({
         writes: window.__writes, diskIntact: await window.__disk('notes.opml') === window.__external,
-        name: fileName, local: root.children[0].text, dirty: documentEdits.dirty, dialog: ioCardBusy(),
+        name: docLocation.name, local: root.children[0].text, dirty: documentEdits.dirty, dialog: ioCardBusy(),
       })), { writes: [], diskIntact: true, name: 'notes.opml', local: 'local edits', dirty: true, dialog: false }, command);
     }
     await pg.evaluate(() => { openDocTab('other.opml'); });
     await dialog.getByRole('button', { name: 'Keep my version' }).click();
-    await waitFn(pg, () => fileName === 'other.opml');
+    await waitFn(pg, () => docLocation.name === 'other.opml');
     assert.deepEqual(await pg.evaluate(async () => ({
       writes: window.__writes, saved: fromOpml(await window.__disk('notes.opml')).children[0].text,
       active: root.children[0].text, dirty: documentEdits.dirty,
@@ -2327,7 +2327,7 @@ test('#1745 Keep my version completes Save and New writes a readable empty docum
     await pg.evaluate(() => { newFile(); });
     await pg.getByRole('button', { name: 'Create', exact: true }).click();
     await waitFn(pg, () => window.__hints.some(h => h.startsWith('New document')));
-    assert.deepEqual(await pg.evaluate(async () => [fileName, documentEdits.dirty, window.__writes, fromOpml(await window.__disk(fileName)).docId === root.docId]),
+    assert.deepEqual(await pg.evaluate(async () => [docLocation.name, documentEdits.dirty, window.__writes, fromOpml(await window.__disk(docLocation.name)).docId === root.docId]),
       ['outline.opml', false, ['notes.opml', 'outline.opml'], true]);
   } finally { await pg.close(); }
 });
@@ -2341,7 +2341,7 @@ test('#1745 a decision for a replaced document cannot overwrite its replacement'
     // Even reopening the SAME handle with the SAME docId replaces the tree the prompt belongs to.
     await pg.evaluate(() => {
       const replacement = mkRoot(); replacement.docId = root.docId; replacement.children = [mkNode('reopened tree')];
-      adoptDoc(replacement, { fileName, fileHandle: fileBinding.handle, workspaceFile: fileBinding.folderHandle });
+      adoptDoc(replacement, { fileName: docLocation.name, fileHandle: fileBinding.handle, workspaceFile: fileBinding.folderHandle });
       markDirty(); clearTimeout(autosaveTimer);
     });
     await keep.click();
@@ -2393,15 +2393,15 @@ test('a kept boot copy the file lacks is unsaved and written; one the file has i
       if (edited) root.children[0].text = 'on disk, then typed';
       localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ root, fileName: 'notes.opml', savedAt: Date.now(), fileModified: 1000 }));
       root = JSON.parse(localStorage.getItem(AUTOSAVE_KEY)).root; buildIndex(root, null);   // as the boot restore leaves it
-      folderKey = folderKeyFor('notes.opml');   // and this copy came from that folder file
+      docLocation.folderFile('notes.opml');   // and this copy came from that folder file
       window.__writes = [];
       window.safeWriteOpml = async (dir, name, opml) => { window.__writes.push(opml); };
       window.anchorWorkspaceFile = async () => {};
       window.refreshOwnDocInIndex = () => {};
       const fh = { getFile: async () => ({ lastModified: 1000, size: fileText.length, text: async () => fileText }) };
       clearTimeout(autosaveTimer); documentEdits.saved();
-      workspaceDir = { name: 'nb', getFileHandle: async () => fh };
-      await reopenWorkspaceDoc(workspaceDir, 'notes.opml');
+      docLocation.resume({ name: 'nb', getFileHandle: async () => fh });
+      await reopenWorkspaceDoc(docLocation.directory, 'notes.opml');
       return { dirty: documentEdits.dirty, kept: root.children[0].text, anchor: fileVersions.folder.modified, bound: fileBinding.folderHandle === fh };
     }, edited);
     await pg.evaluate(() => { clearTimeout(autosaveTimer); writeAutosavePayloadNow(); });   // the debounce the reopen scheduled, or a view tick
@@ -2439,8 +2439,8 @@ test('a folder file that replaces a different document leaves that document a re
     const fileText = opml('doc-file', 'from the folder');
     const fh = { getFile: async () => ({ lastModified: 2000, size: fileText.length, text: async () => fileText }) };   // newer than the 1000 on record
     clearTimeout(autosaveTimer); documentEdits.saved();
-    workspaceDir = { name: 'nb', getFileHandle: async () => fh };
-      await reopenWorkspaceDoc(workspaceDir, 'notes.opml');
+    docLocation.resume({ name: 'nb', getFileHandle: async () => fh });
+      await reopenWorkspaceDoc(docLocation.directory, 'notes.opml');
     clearTimeout(autosaveTimer);
     const kept = readPrevVersions()['doc-other'];
     return { shown: root.children[0].text, kept: kept ? JSON.parse(kept.prev).root.children[0].text : null, hints: window.__hints };
@@ -2521,11 +2521,11 @@ test('#1841 #1843 a folder reopen with an empty slot drops the chooser; deleting
   await waitFn(pg, () => typeof fileBinding !== 'undefined' && !!fileBinding.folderHandle && _opfsReconciled);
   assert.deepEqual(await pg.evaluate(() => ({
     welcome: _welcomeOpen, overlay: document.getElementById('io-back').classList.contains('on'),
-    file: fileName, texts: root.children.map(n => n.text),
+    file: docLocation.name, texts: root.children.map(n => n.text),
   })), { welcome: false, overlay: false, file: 'a.opml', texts: ['folder text'] }, 'the reopened document, with no chooser over it');
   // autosave is on again: an edit reaches the folder file through the ordinary debounce
   await pg.evaluate(() => { root.children.push(mkNode('typed after reopen')); markDirty(); });
-  await waitFn(pg, async () => (await (await workspaceDir.getFileHandle('a.opml')).getFile()).text().then(s => s.includes('typed after reopen')));
+  await waitFn(pg, async () => (await (await docLocation.directory.getFileHandle('a.opml')).getFile()).text().then(s => s.includes('typed after reopen')));
   // #1843: an edit still inside the debounce is in the restore point the delete keeps
   const kept = await pg.evaluate(async () => {
     root.children.push(mkNode('LATEST edit')); markDirty();
@@ -2562,7 +2562,7 @@ test('#1786 reconnecting a folder keeps the work done while it was unreachable',
       await idbSet(WORKSPACE_KEY, { dir, name: 'a.opml' });
       const handle = await dir.getFileHandle('a.opml');
       adoptDoc(doc, { fileName: 'a.opml', fileHandle: handle, workspaceFile: handle });
-      workspaceDir = dir; await anchorWorkspaceFile();
+      docLocation.resume(dir); await anchorWorkspaceFile();
       root.children.push(mkNode('edit A')); markDirty(); clearTimeout(autosaveTimer); writeAutosavePayloadNow(); await settle();
       autosaveDisabled = true;   // past the localStorage ceiling: the state QuotaExceededError leaves
       root.children.push(mkNode('edit B')); markDirty(); clearTimeout(autosaveTimer); writeAutosavePayloadNow(); await settle();
@@ -2658,7 +2658,7 @@ test('a document dropped on the page opens; any other file is refused without le
   const doc = await drop('trip.opml', '', '<?xml version="1.0"?><opml version="2.0"><head><title>T</title></head><body><outline text="dropped in"/></body></opml>');
   assert.deepEqual([doc.over, doc.dropped], [true, true]);
   await waitFn(pg, () => root.children[0] && root.children[0].text === 'dropped in');
-  assert.equal(await pg.evaluate(() => fileName), 'trip.opml', 'the dropped document is open under its own name');
+  assert.equal(await pg.evaluate(() => docLocation.name), 'trip.opml', 'the dropped document is open under its own name');
   assert.ok(pg.url().endsWith('index.html'), 'still in the app');
   assert.deepEqual(pageErrors, []);
 });
@@ -6139,7 +6139,7 @@ test('#1528 a foreign title resolves its own links in its own document', { skip:
       { docId: 'DOCA', name: 'A.opml', root: root },
       { docId: 'DOCB', name: 'B.opml', root: otherRoot },
     ]);
-    workspaceIndex = wi; workspaceDir = { name: 'ws' };   // truthy: unlocks the cross-doc picker rows
+    workspaceIndex = wi; docLocation.resume({ name: 'ws' });   // truthy: unlocks the cross-doc picker rows
     const fTitle = wi.titles.get('DOCB').get(bLinker.id);
 
     const x1 = mk('X: [[DOCB#' + bLinker.id + ']]');
@@ -8048,7 +8048,7 @@ const OVERLAY_DRIVERS = {
   openVarBaseDialog: 'openVarBaseDialog(b)',
   openVarDialog: "openVarDialog({ title: 'Insert a variable', name: 'gold', expr: '10*2', onResult() {} })",
   openVarPanel: 'openVarPanel()',
-  openWorkspaceSwitcher: "const was = workspaceDir; workspaceDir = { name: 'Campaign', async *entries() { yield ['a.opml', { kind: 'file', name: 'a.opml' }]; }, async *values() { yield { kind: 'file', name: 'a.opml' }; }, async *keys() { yield 'a.opml'; } }; openWorkspaceSwitcher().finally(() => { workspaceDir = was; })",
+  openWorkspaceSwitcher: "const was = docLocation.directory; docLocation.resume({ name: 'Campaign', async *entries() { yield ['a.opml', { kind: 'file', name: 'a.opml' }]; }, async *values() { yield { kind: 'file', name: 'a.opml' }; }, async *keys() { yield 'a.opml'; } }); openWorkspaceSwitcher().finally(() => { docLocation.resume(was); })",
   showAdvanceMenu: 'showAdvanceMenu(el)',
   showBaseColumnsMenu: 'showBaseColumnsMenu(b, el)',
   showBaseRowsMenu: 'showBaseRowsMenu(b, el)',
@@ -9047,8 +9047,8 @@ test('#1514 the tab strip is one roving group whose stop follows focus, at any s
     root.children = ['Alpha', 'Beta'].map(t => { const n = mkNode(t); n.type = 'ul'; return n; });
     root.children.forEach(n => { nodeMap.set(n.id, n); parentMap.set(n.id, root); });
     buildIndex(root, null); markDirty(); render();
-    workspaceDir = { name: 'MyFolder' };
-    openTabs = ns; fileName = a;
+    docLocation.resume({ name: 'MyFolder' });
+    openTabs = ns; docLocation.rename(a);
     renderDocTabs();
     const live = document.getElementById('a11y-live'); if (live) live.textContent = '';
   }, [names, active]);
@@ -9139,7 +9139,7 @@ test('#1514 the tab strip is one roving group whose stop follows focus, at any s
 
   // ── the last tab: nothing in the strip to focus, so the caret goes back to the document.
   await pg.evaluate(() => {
-    openTabs = ['solo.opml']; fileName = 'solo.opml'; renderDocTabs();
+    openTabs = ['solo.opml']; docLocation.rename('solo.opml'); renderDocTabs();
     const l = document.getElementById('a11y-live'); if (l) l.textContent = '';
     document.querySelector('#doc-tabs .doc-tab').focus();
   });
@@ -9787,7 +9787,7 @@ test('#1582 an inbox set past an empty slot keeps its number through Save and Op
     'the file keeps the empty slots');
   await pg.keyboard.press('Control+o');
   await settle(pg);
-  assert.equal(await pg.evaluate(() => fileName), 'inboxes.opml', 'the document was reopened from the file');
+  assert.equal(await pg.evaluate(() => docLocation.name), 'inboxes.opml', 'the document was reopened from the file');
   assert.deepEqual(await slots(), [null, null, 'Gamma'], 'and inbox 3 is still inbox 3 after the reopen');
 
   // The user-visible half: what each capture chord now targets. Nothing is current, so an empty
@@ -12700,7 +12700,7 @@ test('#839 connecting a folder that already holds this document opens it', { ski
     await pg.keyboard.press('Escape');          // dismiss the first-run welcome
     await settle(pg);
     const r = await pg.evaluate(async () => {
-      const name = workspaceFileName(root, fileName);
+      const name = workspaceFileName(root, docLocation.name);
       const blank = docIsBlank(root) || _showingExamples;
       const opfs = await navigator.storage.getDirectory();
       const dir = await opfs.getDirectoryHandle('adopt-' + Date.now(), { create: true });
@@ -12747,7 +12747,7 @@ test('#1580 connecting a folder never opens its file over a query base or a cale
         root.children = [mkNode('')]; buildIndex(root); markDirty(); render();
         if (kind === 'query base') qbaseCreateAt(root.children[0].id, 'is:todo', [{ name: 'Title', field: 'title' }]);
         else { root.calendar = normalizeCalendar({ name: 'Harptos', months: [{ name: 'Hammer', days: 30 }], weekdays: ['One'] }); markDirty(); }
-        const name = workspaceFileName(root, fileName);
+        const name = workspaceFileName(root, docLocation.name);
         const opfs = await navigator.storage.getDirectory();
         const dir = await opfs.getDirectoryHandle('keep-' + Date.now(), { create: true });
         const opml = '<?xml version="1.0"?><opml version="2.0"><head><title>Notebook</title></head>'
@@ -13883,11 +13883,11 @@ test('Open selects the correct document and Save target after success or failure
           markClean();
         }, scenario);
         await pg.evaluate(() => openFile());
-        assert.deepEqual(await pg.evaluate(() => ({ text: root.children[0].text, name: fileName, old: fileBinding.handle === window.__old })),
+        assert.deepEqual(await pg.evaluate(() => ({ text: root.children[0].text, name: docLocation.name, old: fileBinding.handle === window.__old })),
           { text: 'Old document', name: 'old.opml', old: true }, 'precondition: Open bound the original document');
         await pg.evaluate(() => { markClean(); window.__picked = window.__next; });
         await pg.evaluate(() => openFile());
-        const state = await pg.evaluate(() => ({ text: root.children[0].text, name: fileName,
+        const state = await pg.evaluate(() => ({ text: root.children[0].text, name: docLocation.name,
           old: fileBinding.handle === window.__old, next: fileBinding.handle === window.__next, messages: window.__messages }));
         if (scenario === 'success') {
           assert.deepEqual(state, { text: 'New document', name: 'next.opml', old: false, next: true, messages: [] });
@@ -14172,7 +14172,7 @@ test('doc-swap: File > Open leaves a browser-only document restorable, on both o
         const [chooser] = await Promise.all([pg.waitForEvent('filechooser'), pg.evaluate(() => { openFile(); })]);
         await chooser.setFiles({ name: 'other.opml', mimeType: 'text/x-opml', buffer: Buffer.from(OTHER_OPML) });
       }
-      await waitFn(pg, () => fileName === 'other.opml' && root.children[0]?.text === 'Other point');
+      await waitFn(pg, () => docLocation.name === 'other.opml' && root.children[0]?.text === 'Other point');
       // One keystroke's worth of edit in the opened document, autosaved over the slot X lived in.
       await pg.evaluate(() => { root.children[0].text += '!'; markDirty(); });
       await slotHas(pg, 'Other point!');
@@ -14528,7 +14528,7 @@ test('#1802 a folder that disappears under a real edit degrades to Reconnect and
     await safeWriteOpml(dir, 'a.opml', toOpml(doc));
     const handle = await dir.getFileHandle('a.opml');
     adoptDoc(doc, { fileName: 'a.opml', fileHandle: handle, workspaceFile: handle });
-    workspaceDir = dir; await anchorWorkspaceFile(); renderWorkspaceAffordance(); render();
+    docLocation.resume(dir); await anchorWorkspaceFile(); renderWorkspaceAffordance(); render();
     await (await navigator.storage.getDirectory()).removeEntry('lost', { recursive: true });   // the folder goes away
   });
   assert.equal(await pg.evaluate(() => !!fileBinding.folderHandle), true, 'precondition: the document is folder-backed');
@@ -14540,7 +14540,7 @@ test('#1802 a folder that disappears under a real edit degrades to Reconnect and
     banner: document.getElementById('storage-warn').classList.contains('on') ? document.getElementById('storage-warn').textContent : '',
     soft: document.getElementById('storage-warn').classList.contains('soft'),
     door: document.getElementById('workspace-label').textContent,
-    pending: !!pendingDir,
+    pending: !!docLocation.pending,
     text: (commitActiveEdit(), root.children[0].text),
   }));
   assert.match(got.banner, /Lost access to the folder\. Reconnect, or use Save as to keep your work\./, 'the loss is announced');

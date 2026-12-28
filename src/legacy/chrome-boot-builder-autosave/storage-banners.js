@@ -40,11 +40,11 @@ storageWarnExamples.addEventListener('click', () => { hideExamplesBanner(); hide
 // button rather than leaving the app looking silently disconnected. pendingDir is already
 // set by the boot reopen path; reconnectWorkspace() re-requests permission on the click.
 function showReconnectBanner() {
-  if (!pendingDir) return;
+  if (!docLocation.pending) return;
   storageWarnExamples.style.display = 'none';   // #565: examples-only door
   _warnAction = 'reconnect';
   storageWarnBtn.textContent = 'Reconnect';
-  storageWarnMsg.textContent = 'Reconnect “' + (pendingDir.name || 'your folder') + '” to keep auto-saving to it. It was not moved, the browser just needs permission again.';
+  storageWarnMsg.textContent = 'Reconnect “' + (docLocation.pending.name || 'your folder') + '” to keep auto-saving to it. It was not moved, the browser just needs permission again.';
   storageWarn.classList.add('soft');
   storageWarn.classList.add('on');
 }
@@ -169,7 +169,7 @@ async function reopenPendingFile() {
     if (perm !== 'granted') { flashHint('Permission needed to reopen the file'); return; }
     if (!await bindReopenedFile(handle, current) || root !== doc || fileBinding.handle !== handle) return;
     retireFileReopen();
-    flashHint('Reopened “' + displayName(fileName) + '”. Saves now write to the file.');
+    flashHint('Reopened “' + displayName(docLocation.name) + '”. Saves now write to the file.');
   } catch (_) { flashError('Could not reopen the file'); }
 }
 

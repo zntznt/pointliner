@@ -7,7 +7,7 @@ function downloadText(content, ext, mime, nameOverride) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  const base = nameOverride || (fileName === 'unsaved' ? 'outline' : fileName.replace(/\.opml$/i, ''));
+  const base = nameOverride || (docLocation.name === 'unsaved' ? 'outline' : docLocation.name.replace(/\.opml$/i, ''));
   a.download = base + ext;
   a.click(); URL.revokeObjectURL(url);
   return a.download;

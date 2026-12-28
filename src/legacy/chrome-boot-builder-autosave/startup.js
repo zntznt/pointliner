@@ -43,7 +43,7 @@ const opfsReconciled = (async function reconcileOpfsOnBoot() {
       // (>= so a wiped localStorage at 0 still loses to a real OPFS copy) and the user
       // hasn't already typed something new since boot.
       if (data && data.root && opfsSavedAt >= localSavedAt && opfsSavedAt > 0 && !userTypedSinceBoot) {
-        if (applyAutosaveData(data)) { standaloneKey = data.standaloneKey || null; folderKey = data.folderKey || null; }
+        if (applyAutosaveData(data)) docLocation.restoreKeys(data);
         // Boot showed the Examples doc + banner from an empty localStorage; the OPFS copy is
         // the user's REAL doc. applyAutosaveData (unlike adoptDoc) doesn't clear the first-run state,
         // so the "these are live examples" banner would float over the restored doc AND the
@@ -124,7 +124,6 @@ if (hasWorkspace) (async function reopenStoredWorkspace() {
     if (!stored.id) await idbSet(WORKSPACE_KEY, { dir, name, id });   // connected before folders had a mark
     const perm = await dir.queryPermission({ mode: 'readwrite' });   // no gesture needed
     await opfsReconciled;   // finish restoring before either automatic or manual reconnect
-    folderId = id;
     if (perm === 'granted') {
       // This async reopen (#1208) resolves AFTER first-run put a blank doc (+ the Welcome chooser)
       // on screen, and reopenWorkspaceDoc → adoptDoc replaces `root` wholesale and wipes the undo
@@ -138,7 +137,7 @@ if (hasWorkspace) (async function reopenStoredWorkspace() {
       // document is the folder doc itself, which reopenWorkspaceDoc already reconciled.
       const typedId = root && root.docId;
       const firstRunTyped = !_restoredFromAutosave && !docIsBlank(root) ? capturePayloadOf(root) : null;
-      workspaceDir = dir; await reopenWorkspaceDoc(dir, name);
+      docLocation.connect(dir, id); await reopenWorkspaceDoc(dir, name);
       if (firstRunTyped && typedId !== root.docId) {
         const rekeyed = rekeyPayloadDocId(firstRunTyped, root.docId);   // root.docId is now the folder doc's
         const stashed = rekeyed && await stashPayloadAsPrev(rekeyed, root.docId);
@@ -148,14 +147,14 @@ if (hasWorkspace) (async function reopenStoredWorkspace() {
       }
       await restoreOpenTabs(dir);    // rehydrate the saved tab list (drops vanished files, P4)
     }
-    else { pendingDir = dir; showReconnectBanner(); }   // needs a gesture: surface a one-click Reconnect banner (P4 — not silent)
-  } catch (_) { try { await idbDel(WORKSPACE_KEY); } catch (_) {} workspaceDir = null; }
+    else { docLocation.awaitPermission(dir, id); showReconnectBanner(); }   // needs a gesture: surface a one-click Reconnect banner (P4 — not silent)
+  } catch (_) { try { await idbDel(WORKSPACE_KEY); } catch (_) {} docLocation.unavailable(); }
   renderWorkspaceAffordance();
   refreshWorkspaceIndex();           // CF-1: build the index from the reopened folder (no-op when none)
   renderDocTabs();
   // After the doc is on screen (#745), repair any duplicate-docId collision (a file copied on disk),
   // then re-index. Deferred so the prompt never precedes the first render; no-ops when no dupes.
-  if (workspaceDir) reconcileDuplicateDocIds(workspaceDir).then(() => refreshWorkspaceIndex());
+  if (docLocation.directory) reconcileDuplicateDocIds(docLocation.directory).then(() => refreshWorkspaceIndex());
 })();
 
 // UXP-127: reopen the last STANDALONE file (the single-file tier's twin of reopenStoredWorkspace).
@@ -164,14 +163,14 @@ if (hasWorkspace) (async function reopenStoredWorkspace() {
 // gesture, surface a one-click Reopen banner (P4, not silent). A moved/renamed file is forgotten.
 if (hasFSA) (async function reopenStoredFile() {
   const generation = reopenGeneration;
-  const current = () => generation === reopenGeneration && !fileBinding.handle && !fileBinding.folderHandle && !workspaceDir && !pendingDir;
-  if (loadedFromEmbed || workspaceDir || pendingDir) return;   // a folder tier is handling reopen
+  const current = () => generation === reopenGeneration && !fileBinding.handle && !fileBinding.folderHandle && !docLocation.directory && !docLocation.pending;
+  if (loadedFromEmbed || docLocation.directory || docLocation.pending) return;   // a folder tier is handling reopen
   try {
     await bootReconciled;
     if (!current()) return;
     const stored = await idbGet(LASTFILE_KEY);
     if (!stored?.handle) return;
-    const matches = () => current() && fileName === stored.name && standaloneKey && standaloneKey === stored.standaloneKey;
+    const matches = () => current() && docLocation.name === stored.name && docLocation.standaloneKey && docLocation.standaloneKey === stored.standaloneKey;
     if (!matches()) return;
     const perm = await stored.handle.queryPermission({ mode: 'readwrite' });
     if (!matches()) return;

@@ -4,7 +4,7 @@ async function anchorWorkspaceFile() {
   if (!fileBinding.folderHandle) { fileVersions.clearFolder(); return; }
   try {
     const wf = fileBinding.folderHandle;
-    const handle = await workspaceDir.getFileHandle(fileName);
+    const handle = await docLocation.directory.getFileHandle(docLocation.name);
     const f = await handle.getFile();
     if (fileBinding.folderHandle !== wf) return;
     fileVersions.observe(f);
@@ -47,8 +47,8 @@ async function writeCurrentWorkspaceFile({ explicit = false, creating = false, f
     await pending.promise.catch(() => {});
     if (root !== original) return false;
   }
-  const file = fileBinding.folderHandle, dir = workspaceDir, name = fileName, doc = root;
-  const current = () => fileBinding.folderHandle === file && workspaceDir === dir && fileName === name && root === doc;
+  const file = fileBinding.folderHandle, dir = docLocation.directory, name = docLocation.name, doc = root;
+  const current = () => fileBinding.folderHandle === file && docLocation.directory === dir && docLocation.name === name && root === doc;
   while (file && current() && !_wsReconciling) {
     if (_wsWriting) {
       const active = _wsWriting;

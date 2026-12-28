@@ -26,10 +26,10 @@ function toFileName(name) {
   return (stem || 'outline') + '.opml';
 }
 function updateTitle() {
-  document.title = fileName === 'unsaved' ? 'Pointliner' : `${displayName(fileName)} · Pointliner`;
+  document.title = docLocation.name === 'unsaved' ? 'Pointliner' : `${displayName(docLocation.name)} · Pointliner`;
 }
 // Refresh the menu-header filename display (bare name, no extension).
 function renderFileName() {
   const el = document.getElementById('file-name');
-  if (el) el.textContent = displayName(fileName);
+  if (el) el.textContent = displayName(docLocation.name);
 }

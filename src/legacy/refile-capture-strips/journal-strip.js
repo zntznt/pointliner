@@ -74,7 +74,7 @@ function renderJournalStrip() {
 function openJournalLevel(depth) {
   // the strip stays open across the jump, same as the agenda when zooming from a chip
   const mode = root.journal?.mode || 'append';
-  if (mode === 'file' && workspaceDir) { openJournalEntry(); return; }
+  if (mode === 'file' && docLocation.directory) { openJournalEntry(); return; }
   const iso = todayISO(), segs = isoParts(iso);   // negative-year-safe (#527)
   pushUndo();
   const home = findOrCreateJournalHome();
@@ -90,7 +90,7 @@ function doJournalAdd() {
   const text = (journalDraft || '').replace(/\s+$/, '');
   if (!text.trim()) { flashHint('Type something to journal'); return; } // P4: never silent; the toast is the one feedback channel
   const mode = root.journal?.mode || 'append';
-  if (mode === 'file' && workspaceDir) {
+  if (mode === 'file' && docLocation.directory) {
     // file mode: the day file is the context; open/create it (navigates by nature) and append there.
     // DON'T clear the draft or close the strip until the append actually lands — the open is async
     // and can fail (folder access lost, file write, doc switch), and losing the user's typed text on

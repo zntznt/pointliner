@@ -149,9 +149,9 @@ export const SURFACES = [
   { sel: '#quick-bar', touch: true, note: 'touch display-mode bar', setup: `
       activeContentId = null; updateEditBar(); updateQuickBar();` },
   { sel: '#doc-tabs', touch: false, note: '5 open documents', setup: `
-      workspaceDir = { name: 'ws' };
+      docLocation.resume({ name: 'ws' });
       openTabs = ['inbox.opml','campaign-notes.opml','session-log.opml','characters.opml','worldbuilding.opml'];
-      fileName = 'inbox.opml'; renderDocTabs();` },
+      docLocation.rename('inbox.opml'); renderDocTabs();` },
   // `wraps: true` = this row is DECLARED to reflow, so a second line is the design, not a defect.
   { sel: '#capture-strip .cap-row', touch: true, wraps: true, note: 'capture row (.cap-row wraps)', setup: `toggleCapture();` },
   { sel: '#journal-strip .cap-row', touch: true, wraps: true, note: 'journal row (.cap-row wraps)', setup: `openJournalStrip();` },

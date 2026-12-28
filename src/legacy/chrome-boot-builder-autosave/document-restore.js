@@ -42,7 +42,7 @@ function applyAutosaveData(data) {
   buildIndex(root, null); resetDocCaches();
   zoomRoot.restore(data.focusedId);
   if (data.fileName) {
-    fileName = data.fileName;
+    docLocation.rename(data.fileName);
     renderFileName();
     updateTitle();
   }
@@ -114,13 +114,13 @@ async function restoreEarlierVersion() {
     if (!outgoing) { flashError('Could not keep a copy of the current document'); return false; }
     if (data.sameDocument) {
       // A snapshot from before a rename must not rename the live file back.
-      data.fileName = fileName;
+      data.fileName = docLocation.name;
     } else {
       if (data.replacedDocId) data.root.docId = data.replacedDocId;
       retireFileReopen();
-      const inFolder = fileBinding.folderHandle || pendingDir;   // read before the change
+      const inFolder = fileBinding.folderHandle || docLocation.pending;   // read before the change
       fileBinding.release();
-      standaloneKey = folderKey = null;
+      docLocation.clearKeys();
       clearLastFileHandle();
       if (inFolder) teardownWorkspace();
       resetRestoreOwner();
@@ -187,8 +187,7 @@ let autosaveRestoreFailed = null;   // #1136: 'blocked' | 'corrupt' | 'deep' - s
   if (treeDepthExceeds(data.root)) { autosaveRestoreFailed = 'deep'; return; }
   if (applyAutosaveData(data)) {
     _restoredFromAutosave = true;
-    standaloneKey = data.standaloneKey || null;
-    folderKey = data.folderKey || null;
+    docLocation.restoreKeys(data);
     _lastSlotWrite = raw;
     _ownSlot = true;
   }

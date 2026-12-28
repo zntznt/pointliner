@@ -55,7 +55,7 @@ function openQueryDialog({ title, submitLabel, expr = '', scope = '', folderOpti
   // The preview follows the toggle live. The {roll:} door takes it too (#899; its scope
   // rides the `folder` modifier in the roll's own source text), with its own verb in the label —
   // the checkbox is shared, the wording is the caller's, so a roll never says "search".
-  const offerFolder = folderOption && !!workspaceDir;
+  const offerFolder = folderOption && !!docLocation.directory;
   openInsertDialog({
     icon: { fa: 'fa-solid fa-magnifying-glass', fb: '🔍' },
     title,

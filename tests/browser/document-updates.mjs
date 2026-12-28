@@ -111,7 +111,7 @@ export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app
         return { async write(d) { data = d; }, async close() { await new Promise(r => { window.__release = r; }); window.__files.push(data); } };
       } });
       fileVersions.recordText(fileBinding.handle, '');
-      fileName = 'notes.opml'; markClean();
+      docLocation.rename('notes.opml'); markClean();
     });
     const state = pg => pg.evaluate(() => document.getElementById('save-status').dataset.kind + (document.getElementById('toolbar-row').classList.contains('dirty') ? ', dot' : ''));
     const saveKey = async () => { await pg.keyboard.press('Control+s'); await waitFn(pg, () => !!window.__release); };
@@ -238,16 +238,16 @@ export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app
   const connect = pg => menuRow(pg, '#btn-workspace', /Folder connected/);
   const inFile = pg => pg.evaluate(async () => {
     const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('notes');
-    return fromOpml(await (await (await dir.getFileHandle(fileName)).getFile()).text()).children.map(n => n.text);
+    return fromOpml(await (await (await dir.getFileHandle(docLocation.name)).getFile()).text()).children.map(n => n.text);
   });
   const editInFolder = async pg => {              // the folder's own autosave has then set the status itself
     await openEnd(pg, 0);
     await pg.keyboard.type(' kept');
     await waitFn(pg, () => !documentEdits.dirty);
   };
-  const loseFolder = pg => pg.evaluate(() => { workspaceDir.getFileHandle = async () => { throw new DOMException('Access lost', 'NotAllowedError'); }; });
+  const loseFolder = pg => pg.evaluate(() => { docLocation.directory.getFileHandle = async () => { throw new DOMException('Access lost', 'NotAllowedError'); }; });
   const reconnect = async pg => {
-    await pg.evaluate(() => { delete pendingDir.getFileHandle; });
+    await pg.evaluate(() => { delete docLocation.pending.getFileHandle; });
     await menuRow(pg, '#btn-workspace', /Folder reconnected/);
   };
 
@@ -267,7 +267,7 @@ export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app
       };
       await connectWorkspace();
       const bytes = await (await created.getFile()).text();
-      return [bytes && fromOpml(bytes).children[0].text, fileName, !!fileBinding.folderHandle];
+      return [bytes && fromOpml(bytes).children[0].text, docLocation.name, !!fileBinding.folderHandle];
     });
     assert.deepEqual(seen, ['', 'other.opml', false]);
     assert.deepEqual(pg.__errs, []);
@@ -291,7 +291,7 @@ export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app
         return fh;
       };
       await connectWorkspace();
-      return [root.children[0].text, !!workspaceDir, !!fileBinding.folderHandle, fromOpml(await (await fh.getFile()).text()).children[0].text];
+      return [root.children[0].text, !!docLocation.directory, !!fileBinding.folderHandle, fromOpml(await (await fh.getFile()).text()).children[0].text];
     });
     assert.deepEqual(seen, ['Typed while opening', false, false, 'Mine']);
     assert.deepEqual(pg.__errs, []);
@@ -387,7 +387,7 @@ export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app
     });
     await pg.evaluate(async () => {
       const doc = fromOpml(toOpml(root)); doc.children[0].text = 'Changed by another program';
-      const w = await (await workspaceDir.getFileHandle(fileName)).createWritable(); await w.write(toOpml(doc)); await w.close();
+      const w = await (await docLocation.directory.getFileHandle(docLocation.name)).createWritable(); await w.write(toOpml(doc)); await w.close();
     });
     await letAutosave(pg);
     await pg.getByRole('button', { name: 'Keep my version' }).waitFor({ timeout: 5000 });
@@ -438,7 +438,7 @@ export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app
   test('letters typed as Connect opens a file already in the folder are not mistaken for a conflict', { skip: skip() }, async t => {
     const pg = await folderPage(t, '');
     await pg.evaluate(async () => {
-      const pick = window.showDirectoryPicker, name = workspaceFileName(root, fileName), doc = mkRoot();
+      const pick = window.showDirectoryPicker, name = workspaceFileName(root, docLocation.name), doc = mkRoot();
       doc.docId = 'there'; doc.children = [mkNode('There')];
       const w = await (await (await pick()).getFileHandle(name, { create: true })).createWritable(); await w.write(toOpml(doc)); await w.close();
       const gate = new Promise(resolve => { window.__release = resolve; });
@@ -464,7 +464,7 @@ export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app
     const pg = await folderPage(t), other = await otherFile(pg);
     await connect(pg);
     await quiet(pg);
-    const [mine, before] = [await pg.evaluate(() => fileName), await inFile(pg)];
+    const [mine, before] = [await pg.evaluate(() => docLocation.name), await inFile(pg)];
     await pg.evaluate(() => {
       const doc = mkRoot(); doc.children = [mkNode('Loose')]; adoptDoc(doc);
       const move = FileSystemFileHandle.prototype.move, gates = window.__gates = [];
@@ -475,15 +475,15 @@ export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app
     await waitFn(pg, () => window.__gates.length === 1);
     await type(pg, ' late');
     await slotHas(pg, 'Loose late');            // its autosave has come and gone while the first write waits
-    assert.deepEqual(await pg.evaluate(async () => [unsavedToDisk(), (await (await workspaceDir.getFileHandle(fileName)).getFile()).size]), [true, 0], 'nothing landed yet');
+    assert.deepEqual(await pg.evaluate(async () => [unsavedToDisk(), (await (await docLocation.directory.getFileHandle(docLocation.name)).getFile()).size]), [true, 0], 'nothing landed yet');
     await pg.evaluate(() => window.__gates[0]());
     await waitFn(pg, () => window.__gates.length === 2);
     assert.deepEqual(await now(pg), [['unsaved', true, false], ['Loose']], 'the first write lacks them, and the page says so');
     await pg.evaluate(() => window.__gates[1]());
     await pg.locator('#flash-hint', { hasText: /Added to the folder/ }).waitFor();
     assert.deepEqual([await says(pg), await now(pg)], ['Saved to folder', [['saved', false, false], ['Loose late']]], 'no key was pressed');
-    assert.notEqual(await pg.evaluate(() => fileName), mine);
-    assert.deepEqual(await pg.evaluate(async n => fromOpml(await (await (await workspaceDir.getFileHandle(n)).getFile()).text()).children.map(c => c.text), mine), before, 'the document open before kept its file');
+    assert.notEqual(await pg.evaluate(() => docLocation.name), mine);
+    assert.deepEqual(await pg.evaluate(async n => fromOpml(await (await (await docLocation.directory.getFileHandle(n)).getFile()).text()).children.map(c => c.text), mine), before, 'the document open before kept its file');
     assert.equal(await otherFile(pg), other);
     assert.deepEqual(pg.__errs, []);
   });
@@ -497,7 +497,7 @@ export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app
       assert.equal(await says(pg), 'Saved to folder', how + ': precondition');
       await loseFolder(pg);
       if (how === 'an edit') { await openEnd(pg, 0); await pg.keyboard.type(' offline'); } else await pg.keyboard.press('Control+s');
-      await waitFn(pg, () => !!pendingDir && !fileBinding.folderHandle);
+      await waitFn(pg, () => !!docLocation.pending && !fileBinding.folderHandle);
       if (how === 'an edit') await slotHas(pg, 'Mine kept offline');
       seen[how] = [await says(pg), await pg.evaluate(() => unsavedToDisk())];
       assert.match(await pg.locator('#storage-warn.on').textContent(), /Lost access to the folder/, how + ': the warning stays');
@@ -516,12 +516,12 @@ export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app
         await pg.evaluate(() => scheduleAutosave());   // as a view change does: the browser copy is the newer one
         await quiet(pg);
         await pg.reload();
-        await waitFn(pg, () => !!pendingDir);
+        await waitFn(pg, () => !!docLocation.pending);
       } else {
         await loseFolder(pg);
         await openEnd(pg, 0);
         await pg.keyboard.type(' offline');
-        await waitFn(pg, () => !!pendingDir && !fileBinding.folderHandle);
+        await waitFn(pg, () => !!docLocation.pending && !fileBinding.folderHandle);
         await pg.keyboard.press('Control+z');
         await quiet(pg);
       }
@@ -539,7 +539,7 @@ export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app
     await loseFolder(pg);
     await openEnd(pg, 0);
     await pg.keyboard.type(' offline');
-    await waitFn(pg, () => !!pendingDir && !fileBinding.folderHandle);
+    await waitFn(pg, () => !!docLocation.pending && !fileBinding.folderHandle);
     await reconnect(pg);
     await waitFn(pg, () => !documentEdits.dirty);
     assert.deepEqual([await says(pg), await inFile(pg)], ['Saved to folder', ['Mine offline']]);
