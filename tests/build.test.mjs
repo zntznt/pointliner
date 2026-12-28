@@ -142,14 +142,19 @@ test('domain parts assemble in manifest order and resolve cores only at the corr
   mkdirSync(join(src, 'legacy/editor'));
   mkdirSync(join(src, 'core'));
   const leaf = 'function value() { return 42; }\n';
-  const use = "import { value } from '../../core/value.mjs';\n";
+  const use = "\nimport { value } from '../../core/value.mjs';\n";
   writeFileSync(join(src, 'core/value.mjs'), leaf + 'export { value };\n');
   writeFileSync(join(src, first), use);
   writeFileSync(join(src, second), 'use(value());\n');
   manifest([...parts, first, second]);
   run(true);
-  const expected = body.join('') + leaf + 'use(value());\n';
+  const expected = body.join('') + '\n' + leaf + 'use(value());\n';
   assert.equal(readFileSync(output, 'utf8'), expected);
+  manifest([...parts, first]);
+  run(false); // an unlisted feature is never silently dropped
+  manifest([...parts, first, second, first]);
+  run(false);
+  manifest([...parts, first, second]);
   for (const wrong of ['../', '../../../', '../../legacy/../']) {
     writeFileSync(join(src, first), use.replace('../../', wrong));
     run(false);
