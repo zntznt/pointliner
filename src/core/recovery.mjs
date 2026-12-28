@@ -16,6 +16,41 @@ function serializeRecovery(root, view, savedAt, origin = null) {
   return JSON.stringify(payload);
 }
 
+// A sparse patch: absent or unsupported fields leave this session's settings alone.
+// An explicit empty view closes the agenda; null theme follows the system.
+function recoveryView(data, tiers, accents) {
+  const view = {};
+  if (typeof data.showDone === 'boolean') view.showDone = data.showDone;
+  if (typeof data.showNotes === 'boolean') view.showNotes = data.showNotes;
+  if (tiers.includes(data.verbosity)) view.verbosity = data.verbosity;
+  // Legacy agenda bars could coexist. Timeline wins when both were open.
+  if (data.agendaView === 'week' || data.agendaView === 'month' || data.agendaView === 'timeline' || data.agendaView === '') {
+    view.agendaView = data.agendaView;
+  } else if (data.agendaBars && typeof data.agendaBars === 'object') {
+    view.agendaView = data.agendaBars.timeline ? 'timeline' : data.agendaBars.calendar ? 'month' : '';
+  }
+  if (typeof data.agendaShowRunning === 'boolean') view.agendaShowRunning = data.agendaShowRunning;
+  if (typeof data.agendaShowDone === 'boolean') view.agendaShowDone = data.agendaShowDone;
+  if (typeof data.agendaOverdueOnly === 'boolean') view.agendaOverdueOnly = data.agendaOverdueOnly;
+  if (data.agendaSort === 'date' || data.agendaSort === 'priority') view.agendaSort = data.agendaSort;
+  if (typeof data.agendaFolderScope === 'boolean') view.agendaFolderScope = data.agendaFolderScope;
+  if (typeof data.ganttNamesW === 'number' && data.ganttNamesW > 0) view.ganttNamesW = data.ganttNamesW;
+  if (data.accentId && accents.some(p => p.id === data.accentId)) view.accentId = data.accentId;
+  if (data.forcedTheme !== undefined) view.forcedTheme = data.forcedTheme;
+  if (typeof data.fullWidth === 'boolean') view.fullWidth = data.fullWidth;
+  return view;
+}
+
+// The lookup key must match. Only this session's unrekeyed snapshots can keep the file.
+function decodeRestorePoint(entry, docId, restoreOwner) {
+  if (!docId || !entry || typeof entry.prev !== 'string') return null;
+  let data;
+  try { data = JSON.parse(entry.prev); } catch (_) { return null; }
+  if (!data || !data.root || data.root.docId !== docId) return null;
+  data.sameDocument = !!restoreOwner && entry.owner === restoreOwner && !('replacedDocId' in data);
+  return data;
+}
+
 // Migrate a single legacy snapshot to a map. A document can itself have the id "root".
 function parsePrevStore(raw) {
   if (!raw) return {};
@@ -68,4 +103,4 @@ function isForeignAutosave(cur, mine, docId, since) {
   catch (_) { return false; }
 }
 
-export { PREV_KEEP_DOCS, PREV_BYTE_CAP, serializeRecovery, parsePrevStore, rekeyPayloadDocId, evictPrevVersions, isForeignAutosave };
+export { PREV_KEEP_DOCS, PREV_BYTE_CAP, serializeRecovery, recoveryView, decodeRestorePoint, parsePrevStore, rekeyPayloadDocId, evictPrevVersions, isForeignAutosave };

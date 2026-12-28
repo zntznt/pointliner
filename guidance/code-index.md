@@ -3659,6 +3659,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `PREV_KEEP_DOCS`
 - `PREV_BYTE_CAP`
 - `serializeRecovery` — Only live copies may reconnect to a file. Keep field order stable for stored payload comparisons.
+- `recoveryView` — A sparse patch: absent or unsupported fields leave this session's settings alone.
+- `decodeRestorePoint` — The lookup key must match. Only this session's unrekeyed snapshots can keep the file.
 - `parsePrevStore` — Migrate a single legacy snapshot to a map. A document can itself have the id "root".
 - `rekeyPayloadDocId` — The new id is for lookup only. Remember the original so Restore cannot inherit the current file.
 - `evictPrevVersions` — Charge escaped snapshot strings. Strict mode must leave room for the live write,
@@ -3782,7 +3784,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `_showingExamples` — UXP-126 first-run Examples state. DECLARED here, ABOVE the boot restore, because the restore
 - `_adoptingExamples`
 - `_restoredFromAutosave`
-- `RESTORE_FAIL_MSG` — WHY a boot restore failed, and what the user can do about it. Pure + Node-testable. (#1136)
+- `RESTORE_FAIL_MSG` — Distinguish blocked storage, damaged data and excessive depth before showing examples.
 - `restoreFailMessage`
 - `autosaveRestoreFailed`
 

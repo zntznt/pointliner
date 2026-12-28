@@ -40,8 +40,8 @@ export function registerDocumentRestoreTests({ test, fnBody, _src, between, c, l
     // the shared gate parses the prev snapshot and compares its root.docId to the live root.docId,
     // so a snapshot rolled while editing another doc is neither offered nor applied.
     const gate = fnBody(_src, 'earlierVersionForCurrentDoc');
-    assert.ok(gate.includes('d.root.docId') && gate.includes('root.docId'), 'the gate must compare snapshot docId to the live doc');
-    assert.ok(gate.includes('!== root.docId') || gate.includes('=== root.docId'), 'the gate must guard on a docId MATCH');
+    assert.ok(gate.includes('decodeRestorePoint(readPrevVersions()[root.docId], root.docId, restoreOwner)'));
+    assert.ok(fnBody(_src, 'decodeRestorePoint').includes('data.root.docId !== docId'));
     // both hasEarlierVersion and restoreEarlierVersion route through the one gate (no second raw read).
     assert.ok(_src.includes('function hasEarlierVersion() { return earlierVersionForCurrentDoc() !== null; }'),
       'hasEarlierVersion must delegate to the doc-scoped gate');

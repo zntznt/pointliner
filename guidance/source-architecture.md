@@ -114,7 +114,7 @@ they test what ships, including the connections to legacy callers.
 | Core module | Owns | Stays in the legacy adapter |
 |---|---|---|
 | `workspace-navigation.mjs` | Tab order, focus after closing, folder menu state | Open tabs, DOM focus, storage |
-| `recovery.mjs` | Recovery payload format, legacy migration, rekeying, eviction and foreign-slot detection | Folding active edits, reading view and file state, clocks, locks and storage I/O |
+| `recovery.mjs` | Recovery format, view migration, snapshot ownership, rekeying, eviction and foreign-slot detection | Folding active edits, reading view and file state, clocks, locks and storage I/O |
 | `workspace-sync.mjs` | Decisions from timestamps, sizes, identities and serialized copies | Reading files, writing, prompting and recording versions |
 | `delimited.mjs` | Detecting tables and splitting quoted rows | Converting cells to properties and building points |
 | `bibtex.mjs` | Detecting entries, parsing fields and reporting skipped constructs | Formatting citations and importing footnotes |

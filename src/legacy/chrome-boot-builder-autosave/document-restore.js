@@ -46,30 +46,25 @@ function applyAutosaveData(data) {
     renderFileName();
     updateTitle();
   }
-  if (typeof data.showDone === 'boolean') {
-    showDone = data.showDone;
+  const view = recoveryView(data, VERBOSITY_TIERS, ACCENT_PRESETS);
+  if (view.showDone !== undefined) {
+    showDone = view.showDone;
     syncShowBtn('btn-done', 'Done points', showDone);
   }
-  if (typeof data.showNotes === 'boolean') { showNotes = data.showNotes; syncNotesBtn(); }
-  syncRollLogLabel();   // the third per-document toggle, synced here like its two siblings above (#1405)
-  if (VERBOSITY_TIERS.includes(data.verbosity)) { verbosity = data.verbosity; syncVerbosityClass(); }   // the 3-position dial: restore the saved tier + sync the body class
-  // New: a single active view. Migrate the legacy additive agendaBars (timeline/calendar
-  // could both be open) into the one-at-a-time model: timeline wins, else calendar→month.
-  if (data.agendaView === 'week' || data.agendaView === 'month' || data.agendaView === 'timeline' || data.agendaView === '') {
-    agendaView = data.agendaView;
-  } else if (data.agendaBars && typeof data.agendaBars === 'object') {
-    agendaView = data.agendaBars.timeline ? 'timeline' : data.agendaBars.calendar ? 'month' : '';
-  }
-  if (typeof data.agendaShowRunning === 'boolean') agendaShowRunning = data.agendaShowRunning;
-  if (typeof data.agendaShowDone === 'boolean') agendaShowDone = data.agendaShowDone;
-  if (typeof data.agendaOverdueOnly === 'boolean') agendaOverdueOnly = data.agendaOverdueOnly;
-  if (data.agendaSort === 'date' || data.agendaSort === 'priority') agendaSort = data.agendaSort;   // UXP-132
-  if (typeof data.agendaFolderScope === 'boolean') agendaFolderScope = data.agendaFolderScope;      // #1099
-  if (typeof data.ganttNamesW === 'number' && data.ganttNamesW > 0) ganttNamesW = clampGanttNamesW(data.ganttNamesW);
-  if (data.accentId && ACCENT_PRESETS.some(p => p.id === data.accentId)) accentId = data.accentId;
-  if (data.forcedTheme !== undefined) forcedTheme = data.forcedTheme;
+  if (view.showNotes !== undefined) { showNotes = view.showNotes; syncNotesBtn(); }
+  syncRollLogLabel();
+  if (view.verbosity !== undefined) { verbosity = view.verbosity; syncVerbosityClass(); }
+  if (view.agendaView !== undefined) agendaView = view.agendaView;
+  if (view.agendaShowRunning !== undefined) agendaShowRunning = view.agendaShowRunning;
+  if (view.agendaShowDone !== undefined) agendaShowDone = view.agendaShowDone;
+  if (view.agendaOverdueOnly !== undefined) agendaOverdueOnly = view.agendaOverdueOnly;
+  if (view.agendaSort !== undefined) agendaSort = view.agendaSort;
+  if (view.agendaFolderScope !== undefined) agendaFolderScope = view.agendaFolderScope;
+  if (view.ganttNamesW !== undefined) ganttNamesW = clampGanttNamesW(view.ganttNamesW);
+  if (view.accentId !== undefined) accentId = view.accentId;
+  if (view.forcedTheme !== undefined) forcedTheme = view.forcedTheme;
   applyTheme();
-  if (typeof data.fullWidth === 'boolean') { fullWidth = data.fullWidth; applyWidth(); }
+  if (view.fullWidth !== undefined) { fullWidth = view.fullWidth; applyWidth(); }
   documentEdits.saved(); // restored state is "clean" relative to disk
   // Backfill a legacy (pre-ensureDocId) autosave. The scheduleAutosave IS needed: the restore
   // sets dirty=false and a read-only session never markDirty()s, so nothing else would persist
@@ -84,15 +79,7 @@ function applyAutosaveData(data) {
 function earlierVersionForCurrentDoc() {
   try {
     if (!root || !root.docId) return null;
-    const entry = readPrevVersions()[root.docId];
-    if (!entry || typeof entry.prev !== 'string') return null;
-    const d = JSON.parse(entry.prev);
-    if (!d || !d.root) return null;
-    // Defensive: the stored snapshot's own docId must still match (a corrupt/mis-keyed entry is skipped).
-    if (!d.root.docId || d.root.docId !== root.docId) return null;
-    // Legacy snapshots cannot prove ownership. Prefer a fresh Save picker.
-    d.sameDocument = entry.owner === restoreOwner && !('replacedDocId' in d);
-    return d;
+    return decodeRestorePoint(readPrevVersions()[root.docId], root.docId, restoreOwner);
   } catch (_) { return null; }
 }
 function hasEarlierVersion() { return earlierVersionForCurrentDoc() !== null; }
@@ -153,14 +140,7 @@ let _showingExamples = false;
 _blankInviteReady = true;   // ALL state syncBlankInvite reads now exists; boot renders before this line no-op
 let _adoptingExamples = false;   // true only during the examples adoptDoc, so adoptDoc doesn't self-clear the flag
 let _restoredFromAutosave = false;   // UXP-126: did boot load a real doc from localStorage?
-// WHY a boot restore failed, and what the user can do about it. Pure + Node-testable. (#1136)
-//
-// Every restore failure ends at the welcome document, whose examples banner ("These are live
-// examples to explore") is the OPPOSITE of a warning, so each failure must be named. Same rule as
-// the embed path (#449, embedRestoreFailed): every boot losing-copy path flashes, honestly (#845).
-//
-// Four reasons, four remedies, because a blocked profile and a truncated blob are not the same
-// problem (the braceAttemptReason house rule: name the fix, not just the miss).
+// Distinguish blocked storage, damaged data and excessive depth before showing examples.
 const RESTORE_FAIL_MSG = {
   blocked: 'Could not read your saved work: this browser is blocking storage for this page. '
     + 'Private windows and locked-down profiles do this. Your previous document is still on disk if you saved one, and File then Open will load it.',
