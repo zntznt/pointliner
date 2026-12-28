@@ -120,6 +120,7 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   // _showingExamples is already false by the end of boot, and the chooser also blocks autosave.
   // Only first run's own blank document, adopted under the chooser it just opened, keeps it.
   if (_welcomeOpen && !keepWelcome) closeIo();
+  retireFileReopen();
   root = newRoot;
   fileHandle = fh;
   fileName = fname;
@@ -382,6 +383,7 @@ async function writeH(h, { creating = false, saveAs = false } = {}) {
     await write;
     if (root !== doc || fileHandle !== previous) return false;
     if (saveAs) {
+      retireFileReopen();
       fileHandle = h;
       fileName = h.name;
       saveLastFileHandle(h, h.name);

@@ -1,0 +1,33 @@
+name: Check file binding draft
+on:
+  push:
+    branches: [verify/file-binding-2002]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - run: |
+          node tools/build.mjs
+          python3 tools/symbol-index.py
+          git diff --binary -- index.html guidance/code-index.md > generated.patch
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: generated
+          path: generated.patch
+          retention-days: 1
+      - run: node --test tests/test.mjs
+      - if: always()
+        run: |
+          npm ci --prefix tools/ci --no-audit --no-fund
+          ln -s tools/ci/node_modules node_modules
+          npx playwright install --with-deps chromium
+          POINTLINER_REQUIRE_BROWSER=1 node --test --test-name-pattern='file binding:|doc-swap:|#1841|#1843|#1786|#1751' tests/browser.mjs

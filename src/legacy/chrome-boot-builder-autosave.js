@@ -4815,6 +4815,16 @@ function showReconnectBanner() {
 // gesture rebinds it. Mirrors showReconnectBanner: a soft banner with a Reopen button. pendingFile
 // holds the stored handle; reopenPendingFile() re-requests permission on the click.
 let pendingFile = null;
+let reopenGeneration = 0;
+// Open, New and Save As retire both the visible prompt and any outstanding permission answer.
+function retireFileReopen() {
+  reopenGeneration++;
+  pendingFile = null;
+  if (_warnAction === 'reopenfile') {
+    hideStorageWarn();
+    _warnAction = 'save';
+  }
+}
 function showReopenFileBanner(name) {
   storageWarnExamples.style.display = 'none';   // #565: examples-only door
   _warnAction = 'reopenfile';
@@ -4887,11 +4897,13 @@ document.getElementById('storage-warn-close').addEventListener('click', () => {
   if (_warnAction === 'blankexamples') _blankInviteDismissed = true;
 });
 async function reopenPendingFile() {
-  if (!pendingFile) return;
+  const handle = pendingFile, doc = root;
+  if (!handle || fileHandle || workspaceFile) return;
   try {
-    const perm = await pendingFile.requestPermission({ mode: 'readwrite' });
+    const perm = await handle.requestPermission({ mode: 'readwrite' });
+    if (pendingFile !== handle || root !== doc || fileHandle || workspaceFile) return;
     if (perm !== 'granted') { flashHint('Permission needed to reopen the file'); return; }
-    fileHandle = pendingFile; pendingFile = null;
+    fileHandle = handle; retireFileReopen();
     updateFmStatus();
     flashHint('Reopened “' + displayName(fileName) + '”. Saves now write to the file.');
   } catch (_) { flashError('Could not reopen the file'); }
@@ -6757,17 +6769,21 @@ if (hasWorkspace) (async function reopenStoredWorkspace() {
 // stored handle's permission is still granted, rebind silently so Ctrl+S writes back; if it needs a
 // gesture, surface a one-click Reopen banner (P4, not silent). A moved/renamed file is forgotten.
 if (hasFSA) (async function reopenStoredFile() {
+  const generation = reopenGeneration;
+  const current = () => generation === reopenGeneration && !fileHandle && !workspaceFile && !workspaceDir && !pendingDir;
   if (loadedFromEmbed || workspaceDir || pendingDir) return;   // a folder tier is handling reopen
   try {
     const stored = await idbGet(LASTFILE_KEY);
+    if (!current()) return;
     if (!stored || !stored.handle) return;
     // Only rebind when the restored doc IS that file (the localStorage autosave carried its name);
     // a different open (New / a different file) already cleared LASTFILE_KEY via adoptDoc.
     if (fileName !== stored.name) { clearLastFileHandle(); return; }
     const perm = await stored.handle.queryPermission({ mode: 'readwrite' });
+    if (!current() || fileName !== stored.name) return;
     if (perm === 'granted') { fileHandle = stored.handle; updateFmStatus(); }
     else { pendingFile = stored.handle; showReopenFileBanner(stored.name); }
-  } catch (_) { clearLastFileHandle(); }
+  } catch (_) { if (current()) clearLastFileHandle(); }
 })();
 
 // PWA: register the service worker so the HOSTED copy is installable + offline-cached.
