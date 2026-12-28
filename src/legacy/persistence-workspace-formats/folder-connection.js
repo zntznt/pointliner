@@ -77,7 +77,7 @@ async function connectAdoptExisting(dir, name) {
     // No restoreFocusId: this path only runs when the current doc is blank, so there is no zoom that
     // belongs to the file being opened.
     adoptDoc(fileRoot, { fileName: name, fileHandle: fh, workspaceFile: fh });   // renders, marks clean, sets the title
-    _wsKnownModified = file.lastModified || 0; _wsKnownSize = file.size || 0;   // sync-safety: anchor to the version we just read
+    fileVersions.observe(file);   // sync-safety: anchor to the version we just read
     startWorkspaceWatch();             // sync-safety: watch the connected file
     await rememberFolderDoc(dir, name);
     if (fileBinding.folderHandle !== fh || workspaceDir !== dir) return;
@@ -151,7 +151,7 @@ async function reopenWorkspaceDoc(dir, name) {
     workspaceDir = null; try { await idbDel(WORKSPACE_KEY); } catch (_) {}
     return false;
   }
-  const lost = _wsLostAnchor; _wsLostAnchor = null;
+  const lost = fileVersions.takeLoss();
   // Read first: nothing may wait between judging the document on screen and binding it.
   let fileRoot;
   try { fileRoot = fromOpml(await file.text()); } catch (_) { fileRoot = null; }
@@ -263,8 +263,7 @@ async function reopenWorkspaceDoc(dir, name) {
       } else if (localId) await keepOtherDocument();
     }
   }
-  _wsKnownModified = file.lastModified || 0;             // sync-safety: anchor to the on-disk version
-  _wsKnownSize = file.size || 0;                         // #840: size fingerprint rides the same anchor
+  fileVersions.observe(file);
   if (localAhead) markDirty();                           // after the anchor: the debounce writes the kept copy, checked against it
   startWorkspaceWatch();                                 // sync-safety: watch the reopened file
   _wsWarned = false;

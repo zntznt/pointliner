@@ -213,6 +213,7 @@
   "legacy/tree-editing-history/saved-state.js",
   "legacy/persistence-workspace-formats/file-pickers.js",
   "legacy/persistence-workspace-formats/document-adoption.js",
+  "legacy/persistence-workspace-formats/file-versions.js",
   "legacy/persistence-workspace-formats/file-open-save.js",
   "legacy/persistence-workspace-formats/workspace-state.js",
   "legacy/persistence-workspace-formats/workspace-decisions.js",

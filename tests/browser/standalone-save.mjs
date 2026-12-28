@@ -18,7 +18,7 @@ export function registerStandaloneSaveTests({ test, skip, fresh }) {
           },
         };
       } });
-      standaloneVersions.set(fileBinding.handle, { text: '' });
+      fileVersions.recordText(fileBinding.handle, '');
       root.children[0].text = 'old snapshot'; markDirty();
       const a = saveFile();
       await first;

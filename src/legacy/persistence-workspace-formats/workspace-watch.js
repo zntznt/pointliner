@@ -14,8 +14,8 @@ async function checkExternalChange() {
   let disk;
   try { const handle = await workspaceDir.getFileHandle(fileName); disk = await handle.getFile(); } catch (_) { return; }
   if (fileBinding.folderHandle !== wf || root !== doc || _wsWriting || _wsReconciling || _wsSelfWriting) return;
-  const action = reconcileAction({ diskModified: disk.lastModified, knownModified: _wsKnownModified,
-    diskSize: disk.size, knownSize: _wsKnownSize, dirty: documentEdits.dirty });
+  const action = reconcileAction({ diskModified: disk.lastModified, knownModified: fileVersions.folder.modified,
+    diskSize: disk.size, knownSize: fileVersions.folder.size, dirty: documentEdits.dirty });
   if (action === 'reload') await handleExternalChange(true);
   else if (action === 'prompt') await handleExternalChange(false);
 }
@@ -31,8 +31,7 @@ function startWorkspaceWatch() {
 }
 function stopWorkspaceWatch() {
   if (_wsObserver) { try { _wsObserver.disconnect(); } catch (_) {} _wsObserver = null; }
-  _wsKnownModified = 0;
-  _wsKnownSize = 0;
+  fileVersions.clearFolder();
 }
 // (2) refocus reload — universal fallback, registered once
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { syncDayRollover(); checkExternalChange(); } });

@@ -152,7 +152,7 @@ async function bindReopenedFile(handle, current) {
     if (current()) flashError('Could not read the file. Use Save As to keep your work.');
     return false;
   }
-  standaloneVersions.set(handle, { text });
+  fileVersions.recordText(handle, text);
   fileBinding.standalone(handle);
   if (differs) documentEdits.missingFromFile();   // not a new edit; never clear edits made during the read
   updateDirtyDot();

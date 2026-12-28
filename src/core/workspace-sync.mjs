@@ -2,7 +2,7 @@
 // Folder sync (Dropbox/iCloud/Drive on the workspace folder) can change a doc's
 // file under a live handle. Before overwriting, the app compares the on-disk
 // lastModified against the value it captured when it last read OR wrote the file
-// (`_wsKnownModified`). This pure decision encodes the whole safety contract so
+// (`knownModified`). This pure decision encodes the whole safety contract so
 // the dangerous race logic is Node-testable without a filesystem:
 //   - disk not newer than known        → SAFE to overwrite           → 'write'
 //   - disk newer, but no unsaved edits  → lossless to take theirs     → 'reload'
@@ -14,7 +14,7 @@
 // mtime bucket — FAT/exFAT's 2s granularity, sync clients truncating to whole
 // seconds, sync tools that preserve the SOURCE file's mtime — from our own
 // unchanged write. So the anchor carries a second fingerprint: the BYTE SIZE of
-// the file as we last read/wrote it (`_wsKnownSize`, File.size — free on the same
+// the file as we last read/wrote it (`knownSize`, File.size — free on the same
 // getFile()). At disk <= known, a DIFFERENT size proves the bytes are not our last
 // write → external (prompt/reload by dirty). Sizes unknown (either side missing /
 // non-finite, or knownSize 0 = never anchored) keep the mtime-only verdict, so a

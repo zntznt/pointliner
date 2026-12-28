@@ -611,10 +611,13 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
       workspaceDir = await (await navigator.storage.getDirectory()).getDirectoryHandle('file-binding');
       fileBinding.folder(fileBinding.handle);
       await anchorWorkspaceFile();
+      root.children[0].text = 'written in folder'; markDirty(); cancelPendingAutosave();
+      await flushWorkspaceFile();
       await disconnectWorkspace();
     });
+    assert.match(await read(pg, 'a.opml'), /written in folder/);
     await edit(pg, 'after disconnect');
-    await save(pg);
+    await pg.evaluate(() => saveFile());
     assert.match(await read(pg, 'a.opml'), /after disconnect/);
     await edit(pg, 'local revision');
     const outside = (await read(pg, 'a.opml')).replace('after disconnect', 'outside revision');

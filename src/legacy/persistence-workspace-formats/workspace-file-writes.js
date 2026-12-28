@@ -1,18 +1,13 @@
 
-// sync-safety: record the current workspace file's on-disk lastModified as our
-// reference point. Called after every load and every successful write. Best-effort:
-// a read failure leaves the prior anchor (the staleness check then errs toward 'prompt',
-// which is the safe direction). Reads the LIVE handle's lastModified, so this is the
-// filesystem's clock, not wall-clock — our own writes won't later read as external.
+// Use the filesystem clock, not the wall clock. A failed read keeps the prior pair.
 async function anchorWorkspaceFile() {
-  if (!fileBinding.folderHandle) { _wsKnownModified = 0; _wsKnownSize = 0; return; }
+  if (!fileBinding.folderHandle) { fileVersions.clearFolder(); return; }
   try {
     const wf = fileBinding.folderHandle;
     const handle = await workspaceDir.getFileHandle(fileName);
     const f = await handle.getFile();
     if (fileBinding.folderHandle !== wf) return;
-    _wsKnownModified = f.lastModified || 0;
-    _wsKnownSize = f.size || 0;            // #840: the same getFile() carries the byte-size fingerprint
+    fileVersions.observe(f);
   }
   catch (_) { /* keep the prior anchor; a real loss surfaces via degradeWorkspace on write */ }
 }
@@ -91,8 +86,8 @@ async function writeCurrentWorkspaceFile({ explicit = false, creating = false, f
       const handle = await dir.getFileHandle(name);
       const disk = await handle.getFile();
       if (!current() || _wsReconciling) return 'swapped';
-      const action = reconcileAction({ diskModified: disk.lastModified, knownModified: _wsKnownModified,
-        diskSize: disk.size, knownSize: _wsKnownSize, dirty: documentEdits.dirty, creating });
+      const action = reconcileAction({ diskModified: disk.lastModified, knownModified: fileVersions.folder.modified,
+        diskSize: disk.size, knownSize: fileVersions.folder.size, dirty: documentEdits.dirty, creating });
       if (action !== 'write') return action;
     }
     const gen0 = documentEdits.generation, doc0 = root.docId;
@@ -108,7 +103,7 @@ async function writeCurrentWorkspaceFile({ explicit = false, creating = false, f
       return outcome;
     } finally {
       // Disconnect during the move or anchor read keeps this version.
-      if (!fileBinding.folderHandle && fileBinding.handle === file) standaloneVersions.set(file, { text: opml });
+      if (!fileBinding.folderHandle && fileBinding.handle === file) fileVersions.recordText(file, opml);
     }
   }
 }

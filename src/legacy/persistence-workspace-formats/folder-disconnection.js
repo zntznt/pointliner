@@ -5,7 +5,7 @@
 // their own message.
 async function teardownWorkspace() {
   if (fileBinding.folderHandle) {
-    standaloneVersions.set(fileBinding.folderHandle, { modified: _wsKnownModified, size: _wsKnownSize });
+    fileVersions.detach(fileBinding.folderHandle);
   }
   workspaceDir = null; pendingDir = null;
   fileBinding.leaveFolder(); _wsWarned = false;
@@ -29,7 +29,7 @@ async function disconnectWorkspace() {
 // and warn once. Called from both the auto-write path and the manual Save path so they
 // behave identically on access loss.
 function degradeWorkspace(msg) {
-  if (fileBinding.folderHandle) _wsLostAnchor = { name: fileName, docId: root && root.docId, mod: _wsKnownModified };   // #1786: stopWorkspaceWatch zeroes it; reconnect needs it
+  if (fileBinding.folderHandle) fileVersions.rememberLoss(fileName, root && root.docId);   // #1786: stopWorkspaceWatch zeroes it; reconnect needs it
   if (fileBinding.handle === fileBinding.folderHandle) fileBinding.release();   // Save must not retry an unreadable folder target as an unchecked standalone write.
   else fileBinding.leaveFolder();
   workspaceIndex = null;   // CF-1: lost folder access -> drop the cross-doc index

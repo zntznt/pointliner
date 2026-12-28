@@ -110,7 +110,7 @@ export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app
         let data;
         return { async write(d) { data = d; }, async close() { await new Promise(r => { window.__release = r; }); window.__files.push(data); } };
       } });
-      standaloneVersions.set(fileBinding.handle, { text: '' });
+      fileVersions.recordText(fileBinding.handle, '');
       fileName = 'notes.opml'; markClean();
     });
     const state = pg => pg.evaluate(() => document.getElementById('save-status').dataset.kind + (document.getElementById('toolbar-row').classList.contains('dirty') ? ', dot' : ''));
