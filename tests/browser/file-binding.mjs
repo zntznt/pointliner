@@ -94,6 +94,23 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     assert.deepEqual(pg.__errs, []);
   });
 
+  test('file binding: a late Reopen permission cannot unbind B or give it the file of A', { skip: skip() }, async t => {
+    const pg = await reloadedWithBanner(t);
+    const a = await read(pg, 'a.opml');
+    await pg.evaluate(() => {
+      FileSystemHandle.prototype.requestPermission = () => new Promise(resolve => { window.__grant = resolve; });
+      window.__answer = reopenPendingFile();
+    });
+    await open(pg, 'b.opml', 'ONLY-B');
+    await pg.evaluate(async () => { window.__grant('granted'); await window.__answer; });
+    await edit(pg, 'ONLY-B edited');
+    await save(pg);
+    assert.equal(await read(pg, 'a.opml'), a);
+    assert.match(await read(pg, 'b.opml'), /ONLY-B edited/);
+    assert.equal(await pg.evaluate(() => window.__savePickers), 0);
+    assert.deepEqual(pg.__errs, []);
+  });
+
   test('file binding: a Reopen banner left from A cannot send a new document into the file of A', { skip: skip() }, async t => {
     const pg = await reloadedWithBanner(t);
     const a = await read(pg, 'a.opml');

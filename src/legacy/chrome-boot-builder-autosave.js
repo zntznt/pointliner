@@ -4606,20 +4606,7 @@ function withPrevStoreLock(fn) {
   try { fn(); } catch (_) {}
   return Promise.resolve();
 }
-// Preserve an autosave payload as a restore point under the given docId, immediately
-// (no snapshot throttle — callers use this when the payload is about to be DISCARDED,
-// not merely rotated: the reconnect file-wins path stashes the losing local copy so
-// "the file won" is always one Restore click away from recoverable, never a silent
-// loss, #729). Best-effort like every prev-store write; resolves to whether it stuck.
-// Async (#846): the read-modify-write runs under the cross-tab prev-store lock, and the
-// callers (reopenWorkspaceDoc's stash sites) await it, so "did it stick" stays truthful.
-// Capture a doc as a restore-point payload directly from memory (#1208), WITHOUT going through
-// localStorage. The boot-time reopen race needs this: a fresh first-run doc the user just typed
-// into never reaches AUTOSAVE_KEY (the _welcomeOpen / _showingExamples gate suppresses autosave),
-// so `localStorage.getItem(AUTOSAVE_KEY)` — the payload every OTHER losing-copy path stashes — is
-// empty for exactly the content we must not lose. Serialize `root` itself, shaped like the autosave
-// payload (writeLocalAutosave) so earlierVersionForCurrentDoc/applyAutosaveData read it back. Pure
-// enough to test: given a root with a docId it returns a JSON string embedding that root.
+// Capture from memory: first-run edits may not have reached the browser slot yet.
 function capturePayloadOf(rootNode) {
   if (!rootNode || !rootNode.docId) return null;
   try { return withFoldedActive(() => JSON.stringify({ root: rootNode, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), fileModified: 0 })); }
@@ -4812,10 +4799,7 @@ function showReconnectBanner() {
   storageWarn.classList.add('on');
 }
 
-// UXP-127: a single file was open in a previous session and its handle is stored, but the browser
-// re-gated the File System Access permission to 'prompt' on relaunch (the file was NOT moved). One
-// gesture rebinds it. Mirrors showReconnectBanner: a soft banner with a Reopen button. pendingFile
-// holds the stored handle; reopenPendingFile() re-requests permission on the click.
+// A stored standalone handle may need permission again after reload.
 let pendingFile = null;
 let reopenGeneration = 0;
 // Open, New and Save As retire both the visible prompt and any outstanding permission answer.
@@ -5416,16 +5400,9 @@ function applyAutosaveData(data) {
   return true;
 }
 
-// (UXP-147/165) Is there a rolling pre-overwrite snapshot to restore FOR THE CURRENT DOCUMENT? The
-// snapshot's own root.docId is its identity, so a snapshot rolled while editing doc A is not offered
-// (or applied) while doc B is open — restoring across documents would hand back the wrong doc and,
-// worse, a later Ctrl+S could write A's content into B's file. Returns the parsed snapshot data when
-// it matches, else null (used by both hasEarlierVersion and restoreEarlierVersion, one parse each).
+// The lookup id and the original file identity can differ after Open or New.
 function earlierVersionForCurrentDoc() {
   try {
-    // The store is a per-doc map { [docId]: {prev, at} }; look up THIS doc's own restore point, so a
-    // snapshot rolled while editing another document is neither offered nor applied (the cross-doc
-    // guard is structural: the key IS the docId).
     if (!root || !root.docId) return null;
     const entry = readPrevVersions()[root.docId];
     if (!entry || typeof entry.prev !== 'string') return null;
@@ -5440,10 +5417,7 @@ function earlierVersionForCurrentDoc() {
 }
 function hasEarlierVersion() { return earlierVersionForCurrentDoc() !== null; }
 
-// Swap the live doc for the pre-overwrite snapshot (UXP-147), behind the same confirm New/Open use so
-// it never silently discards work. The current state stays in AUTOSAVE_KEY, so a restore is itself
-// undoable by restoring again (the snapshot write on the next autosave keeps them distinct). Returns
-// true if a version was restored.
+// Only a version known to belong to this document can keep its save target.
 async function restoreEarlierVersion() {
   const original = root, target = fileHandle, generation = _editGen;
   const data = earlierVersionForCurrentDoc();   // UXP-165: only this document's snapshot
@@ -5465,7 +5439,7 @@ async function restoreEarlierVersion() {
       if (data.replacedDocId) data.root.docId = data.replacedDocId;
       retireFileReopen();
       fileHandle = null;
-      if (hasFSA) clearLastFileHandle();
+      clearLastFileHandle();
       if (workspaceFile || pendingDir) teardownWorkspace();
       _ownSlot = false;
     }
@@ -5478,11 +5452,11 @@ async function restoreEarlierVersion() {
     // Suppress the next autosave rotation so it cannot overwrite that provenance.
     _lastSnapshotAt = Date.now();
     const reverse = data.sameDocument ? outgoing : rekeyPayloadDocId(outgoing, root.docId);
-    stashPayloadAsPrev(reverse, root.docId, data.sameDocument);
+    const kept = stashPayloadAsPrev(reverse, root.docId, data.sameDocument);
     updateFmStatus();
     markDirty();
     render();
-    flashHint('Restored the earlier version');
+    flashHint(await kept ? 'Restored the earlier version' : 'Restored, but could not keep a copy of the replaced document.');
     return true;
   } catch (_) { flashError('Could not read the earlier version'); return false; }
 }
