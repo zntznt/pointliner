@@ -12,7 +12,7 @@
 // shards together run every check once. Each check still gets its own context, and the root
 // afterEach in tests/browser.mjs closes it, so the shards cannot see each other's pages or storage.
 //
-// CI runs the plain `node --test tests/browser.mjs`; this runner is for a local run.
+// CI uses the same shard selector on separate workers. Only local runs share a browser.
 
 import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';

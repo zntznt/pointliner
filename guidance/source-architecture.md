@@ -27,7 +27,7 @@ during a mutation test: the runner temporarily edits the artifact to test its gu
 | `assets/` | Embedded Font Awesome subset and typeface CSS. Keep font attribution. |
 | `styles/app.css` | App styles. Runtime palette changes also live in the script. |
 | `legacy/` | Strict-mode preamble, then the 17 domain regions of one classic script. Search by symbol. |
-| `core/` | Standalone ES modules for numbers and durations, formatting, and dice parsing. |
+| `core/` | Standalone ES modules for numbers and durations, formatting, dice, workspace decisions and import parsing. |
 
 The assembler expands core imports, then concatenates literal bytes, including boundary whitespace. No separators,
 transpilation or minification. Keep UTF-8 and LF, and keep scratch files outside `src/`.
@@ -67,6 +67,19 @@ and independently compares expansion at real import locations to the shipped scr
 Run `node --test tests/core/*.test.mjs` for direct imports without a browser or VM.
 Keep the existing VM suite and mutation targets on the assembled HTML as well:
 they test what ships, including the connections to legacy callers.
+
+### Persistence and import boundaries
+
+| Core module | Owns | Stays in the legacy adapter |
+|---|---|---|
+| `workspace-navigation.mjs` | Tab order, focus after closing, folder menu state | Open tabs, DOM focus, storage |
+| `workspace-sync.mjs` | Decisions from timestamps, sizes, identities and serialized copies | Reading files, writing, prompting and recording versions |
+| `delimited.mjs` | Detecting tables and splitting quoted rows | Converting cells to properties and building points |
+| `bibtex.mjs` | Detecting entries, parsing fields and reporting skipped constructs | Formatting citations and importing footnotes |
+
+The corresponding files in `tests/unit/` exercise the assembled app. For example,
+a change to BibTeX detection needs both the standalone parser checks and the VM
+test that verifies BibTeX runs before table detection in the Import dialog.
 
 ## Dependency baseline at `35ca2fe`
 
@@ -118,6 +131,11 @@ the individual modules. They own the shared VM fixtures and browser lifecycle re
 A module registers synchronously **at the original location**: browser shard selection
 uses the registration ordinal. Never register through a top-level await or a dynamic import.
 
+CI runs the browser suite in two round-robin halves. The required `browser-smoke`
+check passes only if both succeed. To reproduce one worker with Playwright installed,
+run `POINTLINER_REQUIRE_BROWSER=1 POINTLINER_BROWSER_SHARD=1/2 node --test tests/browser.mjs`
+(or `2/2`). Omit the shard variable to run all cases.
+
 - Put one related group in `tests/unit/<name>.mjs` or `tests/browser/<name>.mjs` with
   a lowercase kebab-case filename. See `unit/duration.mjs` and `browser/standalone-save.mjs`.
 - Statically import its exported `register…Tests` function in the entry point. Replace
@@ -151,7 +169,8 @@ original runners still contain most tests. Keep the existing entry paths stable.
 | File binding (handles private) | `fileBinding` in `document-model.js` owns the manual and folder save targets. Read them through `handle` and `folderHandle`; change them through standalone, folder, release or leaveFolder. Still outside: the file name, the folder and its marks, the disk version. | Failure and retry, deletion, Save As, reconnect and edits during writes. |
 | Document updates (edit and saved state) | `documentEdits` owns the dirty flag and edit generation behind read-only getters. Only `edit()` advances the generation and invalidates the cache; `saved()` and `missingFromFile()` change only the flag. `markDirty` records the edit before refreshing indicators and scheduling autosave and panel updates. Document replacement still resets caches without recording an edit. | Exactly one undo step, cache invalidation and no stale clean status. |
 
-Migrate one owner per change. Establish behavior tests first; replace outside
+Stack related commits on one PR per milestone. Keep each ownership change
+reviewable as a commit. Establish behavior tests first; replace outside
 assignments, then make the state private. Do not substitute a shared mutable
 application object or generic event bus. Compose storage, UI and document operations
 at startup. Pure code must not import the DOM or storage; feature modules may use

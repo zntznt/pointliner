@@ -32,6 +32,10 @@ import { brotliDecompressSync } from 'node:zlib';
 import { loadCores } from './load-cores.mjs';
 import { fixtureScope, suiteFiles, suiteModules, suiteSource } from './suite-modules.mjs';
 import { registerDurationTests } from './unit/duration.mjs';
+import { registerWorkspaceNavigationTests } from './unit/workspace-navigation.mjs';
+import { registerWorkspaceSyncTests } from './unit/workspace-sync.mjs';
+import { registerDelimitedTests } from './unit/delimited.mjs';
+import { registerBibtexTests } from './unit/bibtex.mjs';
 import { makeRenderFixture } from '../tools/render-benchmark.mjs';
 import { parseShard, inShard } from '../tools/browser-shards.mjs';
 import { inlineScripts, atPosition, allowedGlobals, CONFUSABLE_GLOBALS } from '../tools/check-undefined-names.mjs';
@@ -12360,175 +12364,7 @@ test('_docid: ensureDocId + toOpml pipeline produces a stable id', () => {
                xml.indexOf('<_docid>stable-id</_docid>'));
 });
 
-// ── workspace folder (Phase 1, step 3) ───────────────────────────────────────
-// Pure cores only — the directory picker, IndexedDB persistence, and re-permission
-// flow are browser-side and verified manually (see the PR's manual checklist).
-
-test('workspaceAffordance: capability gate wins, then connected > pending > connect', () => {
-  // gate first — !hasWorkspace → 'invite' (show informational row), even if connected/pending claim true
-  assert.equal(c.workspaceAffordance({ hasWorkspace: false, connected: false, pending: false }), 'invite');
-  assert.equal(c.workspaceAffordance({ hasWorkspace: false, connected: true, pending: true, backed: true }), 'invite');
-  // connected + folder-backed beats a stale pending handle
-  assert.equal(c.workspaceAffordance({ hasWorkspace: true, connected: true, pending: false, backed: true }), 'connected');
-  assert.equal(c.workspaceAffordance({ hasWorkspace: true, connected: true, pending: true, backed: true }), 'connected');
-  // a rehydrated-but-unpermissioned handle offers reconnect
-  assert.equal(c.workspaceAffordance({ hasWorkspace: true, connected: false, pending: true }), 'reconnect');
-  // nothing stored → offer to connect
-  assert.equal(c.workspaceAffordance({ hasWorkspace: true, connected: false, pending: false }), 'connect');
-});
-
-test('workspaceAffordance: connected but not folder-backed → detached (Finding 8)', () => {
-  // folder connected, current doc NOT in it (e.g. an external file was opened)
-  assert.equal(c.workspaceAffordance({ hasWorkspace: true, connected: true, pending: false, backed: false }), 'connected-detached');
-  assert.equal(c.workspaceAffordance({ hasWorkspace: true, connected: true, pending: true,  backed: false }), 'connected-detached');
-  // backed flips it back to the plain connected state
-  assert.equal(c.workspaceAffordance({ hasWorkspace: true, connected: true, pending: false, backed: true }), 'connected');
-});
-
-test('uniqueWorkspaceName: returns the base when free', () => {
-  assert.equal(c.uniqueWorkspaceName([], 'outline.opml'), 'outline.opml');
-  assert.equal(c.uniqueWorkspaceName(['other.opml'], 'outline.opml'), 'outline.opml');
-});
-
-test('uniqueWorkspaceName: inserts -2, -3, … before .opml on collision', () => {
-  assert.equal(c.uniqueWorkspaceName(['outline.opml'], 'outline.opml'), 'outline-2.opml');
-  assert.equal(c.uniqueWorkspaceName(['outline.opml', 'outline-2.opml'], 'outline.opml'), 'outline-3.opml');
-  // a Set works as the existing-collection too
-  assert.equal(c.uniqueWorkspaceName(new Set(['outline.opml']), 'outline.opml'), 'outline-2.opml');
-});
-
-test('uniqueWorkspaceName: case-insensitive collision detection', () => {
-  assert.equal(c.uniqueWorkspaceName(['OUTLINE.OPML'], 'outline.opml'), 'outline-2.opml');
-  assert.equal(c.uniqueWorkspaceName(['Notes.opml'], 'notes.opml'), 'notes-2.opml');
-});
-
-test('workspaceDocList: keeps only .opml, de-dupes, sorts case-insensitive', () => {
-  assert.deepEqual(
-    host(c.workspaceDocList(['b.opml', 'a.opml', 'readme.txt', 'C.OPML'])),
-    ['a.opml', 'b.opml', 'C.OPML']
-  );
-  // de-dupe is case-insensitive, first spelling wins
-  assert.deepEqual(host(c.workspaceDocList(['Doc.opml', 'doc.opml'])), ['Doc.opml']);
-  // non-opml and empties filtered; empty input → []
-  assert.deepEqual(host(c.workspaceDocList(['notes.md', 'x.opml'])), ['x.opml']);
-  assert.deepEqual(host(c.workspaceDocList([])), []);
-  assert.deepEqual(host(c.workspaceDocList(undefined)), []);
-});
-
-// ── document tabs: the pure list state machine (add / close / cycle) ──────────
-test('tabAdd: appends a new file, dedupes an already-open one', () => {
-  assert.deepEqual(host(c.tabAdd([], 'a.opml')), ['a.opml']);
-  assert.deepEqual(host(c.tabAdd(['a.opml'], 'b.opml')), ['a.opml', 'b.opml']);
-  assert.deepEqual(host(c.tabAdd(['a.opml', 'b.opml'], 'a.opml')), ['a.opml', 'b.opml']); // already open → no dup
-  assert.deepEqual(host(c.tabAdd(['a.opml'], '')), ['a.opml']);     // empty name is a no-op
-});
-test('tabClose: closing a BACKGROUND tab removes it, no switch', () => {
-  const r = c.tabClose(['a.opml', 'b.opml', 'c.opml'], 'b.opml', 'a.opml');
-  assert.deepEqual(host(r.tabs), ['a.opml', 'c.opml']);
-  assert.equal(r.nextActive, null);   // active tab untouched → no switch
-});
-test('tabClose: closing the ACTIVE tab switches to the neighbor at that slot', () => {
-  // close the active middle tab → the tab that slides into its index becomes active
-  const r = c.tabClose(['a.opml', 'b.opml', 'c.opml'], 'b.opml', 'b.opml');
-  assert.deepEqual(host(r.tabs), ['a.opml', 'c.opml']);
-  assert.equal(r.nextActive, 'c.opml');
-  // close the active LAST tab → falls back to the new last tab
-  const r2 = c.tabClose(['a.opml', 'b.opml'], 'b.opml', 'b.opml');
-  assert.deepEqual(host(r2.tabs), ['a.opml']);
-  assert.equal(r2.nextActive, 'a.opml');
-});
-test('tabClose: closing the only tab leaves an empty strip, no switch target', () => {
-  const r = c.tabClose(['a.opml'], 'a.opml', 'a.opml');
-  assert.deepEqual(host(r.tabs), []);
-  assert.equal(r.nextActive, null);
-});
-test('tabClose: closing a file that is not open is a no-op', () => {
-  const r = c.tabClose(['a.opml'], 'z.opml', 'a.opml');
-  assert.deepEqual(host(r.tabs), ['a.opml']);
-  assert.equal(r.nextActive, null);
-});
-test('tabCycle: next/prev wrap; <2 tabs → null', () => {
-  const t = ['a.opml', 'b.opml', 'c.opml'];
-  assert.equal(c.tabCycle(t, 'a.opml', 1), 'b.opml');
-  assert.equal(c.tabCycle(t, 'c.opml', 1), 'a.opml');   // wrap forward
-  assert.equal(c.tabCycle(t, 'a.opml', -1), 'c.opml');  // wrap back
-  assert.equal(c.tabCycle(['only.opml'], 'only.opml', 1), null);  // nothing to cycle to
-  assert.equal(c.tabCycle([], 'x', 1), null);
-  assert.equal(c.tabCycle(t, 'gone.opml', 1), 'a.opml'); // active not in list → first
-});
-
-test('firstLineTitle: first point\'s display text, first line, markdown-stripped', () => {
-  const root = c.mkRoot();
-  root.children.push(c.mkNode('**Project** Plan\nsecond line ignored'));
-  assert.equal(c.firstLineTitle(root), 'Project Plan');
-  // empty / missing first point → empty string (the workspaceFileName fallback then kicks in)
-  assert.equal(c.firstLineTitle(c.mkRoot()), '');
-  assert.equal(c.firstLineTitle({ children: [] }), '');
-  assert.equal(c.firstLineTitle({}), '');
-});
-
-test('workspaceFileName: keeps a real current name, normalizes to a single .opml suffix', () => {
-  const r = c.mkRoot();
-  assert.equal(c.workspaceFileName(r, 'notes.opml'), 'notes.opml');   // no double suffix
-  assert.equal(c.workspaceFileName(r, 'notes'), 'notes.opml');        // adds the suffix
-  assert.equal(c.workspaceFileName(r, 'NOTES.OPML'), 'NOTES.opml');   // case-insensitive strip + normalize
-});
-
-test('workspaceFileName: derives from the title when unsaved, falls back to outline', () => {
-  const titled = c.mkRoot(); titled.children.push(c.mkNode('My Campaign'));
-  assert.equal(c.workspaceFileName(titled, 'unsaved'), 'My Campaign.opml');
-  assert.equal(c.workspaceFileName(c.mkRoot(), 'unsaved'), 'outline.opml'); // empty document
-  assert.equal(c.workspaceFileName(c.mkRoot(), ''), 'outline.opml');        // falsy current name
-});
-
-test('workspaceFileName: sanitizes path separators and reserved characters', () => {
-  const r = c.mkRoot();
-  assert.equal(c.workspaceFileName(r, 'a/b\\c'), 'a b c.opml');  // separators → space (never a nested path)
-  assert.equal(c.workspaceFileName(r, 'a:b*c?'), 'abc.opml');    // reserved chars dropped
-  const odd = c.mkRoot(); odd.children.push(c.mkNode('///'));    // a title that sanitizes to nothing
-  assert.equal(c.workspaceFileName(odd, 'unsaved'), 'outline.opml');
-});
-
-// ── #839: connect-collision guard cores (connect must never overwrite a folder file) ──
-test('docIsBlank: a fresh doc is blank; any text, note, props, or doc config is not (#839)', () => {
-  const blank = c.mkRoot(); blank.children.push(c.mkNode(''));
-  assert.equal(c.docIsBlank(blank), true, 'the fresh-boot doc (one empty point) is blank');
-  const ws = c.mkRoot(); ws.children.push(c.mkNode('   \n  '));
-  assert.equal(c.docIsBlank(ws), true, 'whitespace-only text is still blank');
-  assert.equal(c.docIsBlank(null), true);
-  const texted = c.mkRoot(); texted.children.push(c.mkNode('real content'));
-  assert.equal(c.docIsBlank(texted), false);
-  const nested = c.mkRoot(); const p = c.mkNode(''); p.children.push(c.mkNode('deep')); nested.children.push(p);
-  assert.equal(c.docIsBlank(nested), false, 'text anywhere in the tree counts');
-  const noted = c.mkRoot(); const n = c.mkNode(''); n.note = 'a note'; noted.children.push(n);
-  assert.equal(c.docIsBlank(noted), false, 'a per-point note counts');
-  const propped = c.mkRoot(); const q = c.mkNode(''); q.props = [{ key: 'due', val: '2026-01-01' }]; propped.children.push(q);
-  assert.equal(c.docIsBlank(propped), false, 'a property counts');
-  const templated = c.mkRoot(); templated.templates = [{ name: 't', node: {} }];
-  assert.equal(c.docIsBlank(templated), false, 'doc-level templates count');
-  const saved = c.mkRoot(); saved.savedSearches = ['#tag'];
-  assert.equal(c.docIsBlank(saved), false, 'saved searches count');
-  const packed = c.mkRoot(); packed.plugins = [{ id: 'p1' }];
-  assert.equal(c.docIsBlank(packed), false, 'data packs count');
-});
-
-test('connectWriteDecision: free name creates; taken + blank adopts; taken + content uniquifies (#839)', () => {
-  assert.deepEqual(host(c.connectWriteDecision({ existing: [], name: 'outline.opml', blank: true })),
-    { action: 'create', name: 'outline.opml' });
-  assert.deepEqual(host(c.connectWriteDecision({ existing: ['other.opml'], name: 'outline.opml', blank: false })),
-    { action: 'create', name: 'outline.opml' });
-  // THE #839 kill case: blank doc + the folder already holds outline.opml → open it, write nothing
-  assert.deepEqual(host(c.connectWriteDecision({ existing: ['outline.opml'], name: 'outline.opml', blank: true })),
-    { action: 'adopt', name: 'outline.opml' });
-  // real content + collision → collision-safe name; the existing file is never the target
-  assert.deepEqual(host(c.connectWriteDecision({ existing: ['outline.opml'], name: 'outline.opml', blank: false })),
-    { action: 'create', name: 'outline-2.opml' });
-  // case-insensitive, like the rest of the filename layer
-  assert.deepEqual(host(c.connectWriteDecision({ existing: ['OUTLINE.OPML'], name: 'outline.opml', blank: true })),
-    { action: 'adopt', name: 'outline.opml' });
-  assert.deepEqual(host(c.connectWriteDecision({ existing: undefined, name: 'x.opml', blank: true })),
-    { action: 'create', name: 'x.opml' });
-});
+unitModules.register('workspace-navigation', registerWorkspaceNavigationTests, { c, host });
 
 test('lastAutosaveSavedAt: returns 0 when localStorage has no autosave', () => {
   // The vm sandbox's localStorage stub returns null from getItem — same as a fresh session.
@@ -24829,75 +24665,7 @@ test('collectVars — frozen random pick returns its rolled value, never re-roll
   assert.equal(host(c.collectVars(r))['beast'], 'dragon');
 });
 
-// ── sync-safety: reconcileAction (folder-backed write reconciliation) ─────────
-// The full safety contract as a truth table. disk<=known → safe to write; disk
-// newer → reload if clean, prompt if dirty (genuine divergence).
-test('reconcileAction — disk unchanged since last seen → write (safe)', () => {
-  assert.equal(c.reconcileAction({ diskModified: 100, knownModified: 100, dirty: true }), 'write');
-  assert.equal(c.reconcileAction({ diskModified: 90,  knownModified: 100, dirty: true }), 'write'); // older disk (clock skew) still safe
-});
-test('reconcileAction — disk newer + no unsaved edits → reload (lossless)', () => {
-  assert.equal(c.reconcileAction({ diskModified: 200, knownModified: 100, dirty: false }), 'reload');
-});
-test('reconcileAction — disk newer + unsaved edits → prompt (divergence)', () => {
-  assert.equal(c.reconcileAction({ diskModified: 200, knownModified: 100, dirty: true }), 'prompt');
-});
-test('reconcileAction — never anchored (known 0/null) → write, nothing to clobber', () => {
-  assert.equal(c.reconcileAction({ diskModified: 100, knownModified: 0,    dirty: true }), 'prompt'); // 100>0 with edits → divergence, conservatively prompt
-  assert.equal(c.reconcileAction({ diskModified: 0,   knownModified: 0,    dirty: true }), 'write');  // brand-new file, both 0
-  assert.equal(c.reconcileAction({ diskModified: 0,   knownModified: null, dirty: false }), 'write');
-});
-
-// ── #840: the byte-size fingerprint — an external write in the SAME mtime bucket ──
-// mtime alone cannot tell an external write stamped into our own mtime bucket (FAT/exFAT
-// 2s granularity, second-truncating or mtime-preserving sync tools) from our own unchanged
-// write. The size tiebreak catches it; sizes-unknown keeps the mtime-only verdict.
-test('reconcileAction #840 — same mtime + SAME size stays write (own unchanged write, no prompt after every autosave)', () => {
-  assert.equal(c.reconcileAction({ diskModified: 100, knownModified: 100, diskSize: 5000, knownSize: 5000, dirty: true }), 'write');
-  assert.equal(c.reconcileAction({ diskModified: 90,  knownModified: 100, diskSize: 5000, knownSize: 5000, dirty: false }), 'write');
-});
-test('reconcileAction #840 — same mtime + DIFFERENT size is external (was the silent clobber)', () => {
-  // Kill scenario: device A anchors known=T; device B's edit syncs down stamped T; without the
-  // size check A read disk==known → write → A's next flush overwrote B's edit with no prompt.
-  assert.equal(c.reconcileAction({ diskModified: 100, knownModified: 100, diskSize: 5321, knownSize: 5000, dirty: true }),  'prompt');
-  assert.equal(c.reconcileAction({ diskModified: 100, knownModified: 100, diskSize: 5321, knownSize: 5000, dirty: false }), 'reload');
-  // an OLDER disk mtime with different bytes (a sync tool restoring a version with its source
-  // mtime preserved) is external too — the whole disk<=known branch takes the size tiebreak
-  assert.equal(c.reconcileAction({ diskModified: 90,  knownModified: 100, diskSize: 4200, knownSize: 5000, dirty: true }),  'prompt');
-  // a truncated-to-empty disk file (size 0) differs from a real anchored size → external
-  assert.equal(c.reconcileAction({ diskModified: 100, knownModified: 100, diskSize: 0, knownSize: 5000, dirty: false }), 'reload');
-});
-test('reconcileAction #840 — size unknown keeps the mtime-only verdict (backward compat)', () => {
-  assert.equal(c.reconcileAction({ diskModified: 100, knownModified: 100, dirty: true }), 'write');                                   // no sizes at all (pre-#840 caller shape)
-  assert.equal(c.reconcileAction({ diskModified: 100, knownModified: 100, diskSize: undefined, knownSize: 5000, dirty: true }), 'write');
-  assert.equal(c.reconcileAction({ diskModified: 100, knownModified: 100, diskSize: 5000, knownSize: 0, dirty: true }), 'write');     // knownSize 0 = never anchored
-  assert.equal(c.reconcileAction({ diskModified: 100, knownModified: 100, diskSize: NaN, knownSize: 5000, dirty: true }), 'write');
-});
-test('reconcileAction #840 — a NEWER disk mtime is external regardless of an equal size', () => {
-  assert.equal(c.reconcileAction({ diskModified: 200, knownModified: 100, diskSize: 5000, knownSize: 5000, dirty: true }),  'prompt');
-  assert.equal(c.reconcileAction({ diskModified: 200, knownModified: 100, diskSize: 5000, knownSize: 5000, dirty: false }), 'reload');
-});
-
-// ── #746: bootPrefersFile — boot-time newer-wins WITHOUT comparing across clocks ──────
-test('bootPrefersFile — like-for-like mtime beats the clock-skew inversion (#746)', () => {
-  // The bug: a synced folder written by a slow-clocked device gives the file a small mtime,
-  // while this browser's wall-clock savedAt is larger, so the file wrongly reads as OLDER.
-  // With a recorded knownFileMod (same filesystem clock), the comparison is robust:
-  // file unchanged since our last write (disk <= known) → local is the newer edit, keep it.
-  assert.equal(c.bootPrefersFile({ diskModified: 500, knownFileMod: 500, localSavedAt: 9e12 }), false);
-  assert.equal(c.bootPrefersFile({ diskModified: 400, knownFileMod: 500, localSavedAt: 9e12 }), false); // stale disk, never mistaken for newer
-  // file changed on disk since our last write → the file is authoritative, even if savedAt is huge
-  assert.equal(c.bootPrefersFile({ diskModified: 600, knownFileMod: 500, localSavedAt: 9e12 }), true);
-});
-
-test('bootPrefersFile — falls back to the wall-clock compare only when no mtime was recorded (#746)', () => {
-  // Pre-#746 autosave (or a doc that never had a folder file): knownFileMod 0 → legacy compare,
-  // so upgrading never changes behavior until a new autosave records the mtime.
-  assert.equal(c.bootPrefersFile({ diskModified: 200, knownFileMod: 0, localSavedAt: 100 }), true);  // file newer-or-equal → file wins
-  assert.equal(c.bootPrefersFile({ diskModified: 100, knownFileMod: 0, localSavedAt: 100 }), true);  // equal → file wins (>=)
-  assert.equal(c.bootPrefersFile({ diskModified: 90,  knownFileMod: 0, localSavedAt: 100 }), false); // local strictly newer → keep local
-  assert.equal(c.bootPrefersFile({ diskModified: 90,  knownFileMod: null, localSavedAt: 100 }), false);
-});
+unitModules.register('workspace-sync', registerWorkspaceSyncTests, { c });
 
 // ── a write that awaited across an edit must not mark the document clean ──────────────────────
 // flushWorkspaceFile used to serialize, await the write, then markClean() unconditionally. A
@@ -25720,77 +25488,7 @@ test('toMarkdown — a blockquote keeps its > even when the point is not typed a
   assert.match(multi, /> line one\n> line two/, 'the > is on every line');
 });
 
-// ── #1296 spreadsheet paste → points with tagged number properties ──────────
-test('#1296 importCellValue: currency/thousands/percent reduce to a bare number; other cells stay text', () => {
-  assert.equal(c.importCellValue('$3,200.00'), '3200.00', 'a currency-and-thousands cell becomes a number a sum can read');
-  assert.equal(c.importCellValue('1,234'), '1234', 'thousands separators dropped');
-  assert.equal(c.importCellValue('45%'), '45', 'a percent becomes its number');
-  assert.equal(c.importCellValue('-5'), '-5', 'a negative keeps its sign');
-  assert.equal(c.importCellValue('  "quoted"  '), '"quoted"', 'a decoded cell keeps literal quotes');
-  assert.equal(c.importCellValue('3 apples'), '3 apples', 'a number with text stays text (not 3)');
-  assert.equal(c.importCellValue('v2'), 'v2', 'a label with a digit stays text');
-  assert.equal(c.importCellValue(''), '', 'an empty cell is empty');
-});
-
-test('#1296 importKeyName: a header becomes an engine-safe property key', () => {
-  assert.equal(c.importKeyName('Unit Cost'), 'unit_cost', 'spaces become underscores, lowercased');
-  assert.equal(c.importKeyName('Cost ($)'), 'cost', 'punctuation trimmed to a clean key');
-  assert.equal(c.importKeyName('  Qty  '), 'qty');
-  assert.equal(c.importKeyName('($)'), '', 'a key with no word characters is empty');
-});
-
-test('#1296 importSplitRow: tab is a plain split; comma is quote-aware', () => {
-  assert.deepEqual(host(c.importSplitRow('a\tb\tc', '\t')), ['a', 'b', 'c'], 'tab split');
-  assert.deepEqual(host(c.importSplitRow('a,b,c', ',')), ['a', 'b', 'c'], 'comma split');
-  assert.deepEqual(host(c.importSplitRow('a,"b, c",d', ',')), ['a', 'b, c', 'd'], 'a quoted comma stays inside its cell');
-  assert.deepEqual(host(c.importSplitRow('a,"he said ""hi""",b', ',')), ['a', 'he said "hi"', 'b'], 'a doubled quote is one literal quote');
-});
-
-test('#1296 sniffDelimited: rectangular tab/comma tables detected; prose and Markdown are not', () => {
-  assert.equal(c.sniffDelimited('Item\tCost\nCabinets\t3200\nSink\t540'), '\t', 'a TSV paste is a table');
-  assert.equal(c.sniffDelimited('Item,Cost\nCabinets,3200\nSink,540'), ',', 'a CSV paste is a table');
-  assert.equal(c.sniffDelimited('Hello, world. This is prose, with commas.'), null, 'one line of prose is not a table');
-  assert.equal(c.sniffDelimited('# A heading\n- a list item\n- another'), null, 'Markdown is not a delimited table');
-  assert.equal(c.sniffDelimited('just one column\nsecond row\nthird row'), null, 'a single column is not a table');
-});
-
-test('#1296 tableToPoints: rows become points under one heading; number columns emit numeric {prop} tokens', () => {
-  const src = 'Item\tCost\tQty\tRoom\nCabinets\t$3,200\t2\tKitchen\nCountertop\t1800\t1\tKitchen\nSink\t540\t1\tBath';
-  const { points } = c.tableToPoints(src, '\t');
-  assert.equal(points.length, 1, 'the whole table lands under ONE heading');
-  const head = points[0];
-  assert.match(head.text, /^##\s/, 'the parent is a heading, so the + Total door can appear on it (deriveTypeFromText → h2)');
-  assert.equal(nonEmpty(head.children, 'table rows').length, 3, 'one point per data row (header row excluded)');
-  // First column is the point text; each later column is a {prop key: value} promoteLoadedShorthand
-  // turns into a real prop. A numeric cell is normalized to a bare number (so a sum reads it); a text
-  // cell stays text (so it gets no + Total door). Header cells become engine-safe keys.
-  assert.equal(head.children[0].text, 'Cabinets {prop cost: 3200} {prop qty: 2} {prop room: Kitchen}',
-    'currency normalized to a number, qty numeric, Room kept as text; keys lowercased');
-  // The header row is never a data point, and an empty cell contributes no token.
-  const { points: p2 } = c.tableToPoints('Item,Cost\nOnly,\n', ',');
-  assert.equal(p2[0].children[0].text, 'Only', 'an empty cost cell adds no {prop} token');
-});
-
-test('#1700 delimited import: quoted multi-line cells, a } in a value, and two lines of prose', () => {
-  // 1. A quoted cell may hold a newline (our CSV export and Excel's TSV clipboard both do this).
-  assert.deepEqual(host(c.importSplitRows('name,notes\nx,"line1\nline2"\ny,z', ',')),
-    [['name', 'notes'], ['x', 'line1\nline2'], ['y', 'z']], 'a quoted newline stays inside its cell');
-  assert.deepEqual(host(c.importSplitRows('a\tb\n"one\ntwo"\tc', '\t')), [['a', 'b'], ['one\ntwo', 'c']], 'TSV quotes a multi-line cell too');
-  assert.deepEqual(host(c.importSplitRow('5" pipe,x', ',')), ['5" pipe', 'x'], 'a quote inside a cell is literal');
-  const kids = c.tableToPoints('name,notes\nx,"line1\nline2"\ny,z', ',').points[0].children;
-  assert.equal(kids.length, 2, 'two data rows, not three points');
-  assert.equal(kids[0].text, 'x {prop notes: line1\nline2}', 'the multi-line value rides one {prop} token');
-  // 2. A brace in a value is written to the sidecar, not into the {prop} token it would break.
-  const r = c.tableToPoints('name,val,n\nr,x}y,2', ',').points[0].children[0];
-  assert.equal(r.text, 'r {prop n: 2}', 'nothing of the braced value is left in the text');
-  assert.deepEqual(host(r.props), [{ key: 'val', val: 'x}y' }], 'the value survives whole as a property');
-  // 3. Two lines of prose are not a table; a two-line table still is, and our own export round-trips.
-  assert.equal(c.sniffDelimited('Dear Bob, thanks for lunch\nSee you soon, Al'), null, 'a two-line note is prose');
-  assert.equal(c.sniffDelimited('Item,Cost\nSink,540'), ',', 'a two-line table is still a table');
-  const csv = c.rowsToCsv([['name', 'notes'], ['Sink', 'two lines,\nand a "quote"']]);
-  assert.equal(c.sniffDelimited(csv), ',', 'the export sniffs as a table');
-  assert.equal(c.tableToPoints(csv, ',').points[0].children[0].text, 'Sink {prop notes: two lines,\nand a "quote"}', 'the export round-trips');
-});
+unitModules.register('delimited', registerDelimitedTests, { c, host, nonEmpty });
 
 // #1734: adversarial input tables, one per pure core. Each row is an INPUT a person will type next to
 // the feature (a variable named like a constant, a NaN condition, a d1, a quoted multi-line cell, a
@@ -26321,164 +26019,7 @@ test('#1265 PR2 vault import — wired into the Import door (multi-file -> one l
   assert.ok(/inp\.multiple = true/.test(_src), 'the file picker accepts multiple files');
 });
 
-// ── #1265: BibTeX (.bib) → citations in the document footnote store ──────
-// The panel's last import bridge. Same rule as its Markdown and spreadsheet siblings: a FORMAT, never
-// a product, so these fixtures are plain BibTeX/BibLaTeX rather than any one manager's dialect.
-const _BIB = [
-  '% exported by a reference manager',
-  '@string{jt = {Journal of Things}}',
-  '@article{smith2020,',
-  '  author  = {Smith, Jane and Doe, John},',
-  '  title   = {A Study of {DNA} Things},',
-  '  journal = {Journal of Things},',
-  '  year    = {2020},',
-  '  doi     = {https://doi.org/10.1000/xyz}',
-  '}',
-  '@book{muller-2019,',
-  '  author    = {M{\\"u}ller, Anna},',
-  '  title     = {Origins of \\emph{Everything}},',
-  '  publisher = "Big Press",',
-  '  date      = {2019-05-01}',
-  '}',
-].join('\n');
-
-test('#1265 sniffBibtex — tells a .bib from Markdown, OPML and a spreadsheet, past leading comments', () => {
-  assert.ok(c.sniffBibtex(_BIB), 'a real .bib is recognised even behind a % comment line');
-  assert.ok(c.sniffBibtex('@misc(parens,\n title = {T})'), 'the paren entry form counts too');
-  assert.equal(c.sniffBibtex('# A heading\n\n- a bullet'), false, 'Markdown is not BibTeX');
-  assert.equal(c.sniffBibtex('<?xml version="1.0"?><opml/>'), false, 'OPML is not BibTeX');
-  assert.equal(c.sniffBibtex('Item\tCost\nRope\t5'), false, 'a spreadsheet is not BibTeX');
-  assert.equal(c.sniffBibtex('an email to a@b.com, then @home later'), false,
-    'a stray @ mid-prose does not open an entry');
-});
-
-test('#1265 the BibTeX sniff MUST precede the table sniff: a .bib really is rectangular under a comma split', () => {
-  const bib = '@article{k,\n  title = {T},\n  year = {2020},\n}';
-  // Not a hypothetical: this is the live hazard the branch order exists to dodge. Without it every
-  // citation in a .bib lands as a spreadsheet row.
-  assert.ok(c.sniffDelimited(bib), 'sniffDelimited CLAIMS a plain .bib (one field per line reads as 2 columns)');
-  assert.ok(c.sniffBibtex(bib), 'so the BibTeX sniff has to get there first');
-});
-
-test('#1265 parseBibtex — entries, nested braces, quoted values, macros named as skipped', () => {
-  const { entries, skipped } = c.parseBibtex(_BIB);
-  assert.equal(entries.length, 2, 'two real entries; @string is not one of them');
-  assert.ok(skipped.includes('BibTeX macros'), 'the @string macro is passed over and SAID so');
-  assert.equal(entries[0].type, 'article');
-  assert.equal(entries[0].key, 'smith2020');
-  assert.equal(entries[0].fields.title, 'A Study of {DNA} Things', 'a nested brace run survives the scan intact');
-  assert.equal(entries[1].fields.publisher, 'Big Press', 'a "quoted" value parses');
-  assert.equal(c.parseBibtex('@comment{jabref-meta: databaseType:bibtex;}').skipped[0], 'comment blocks');
-  assert.equal(c.parseBibtex('@article{a, title = {X} # { Y}}').entries[0].fields.title, 'X Y',
-    'a # concatenation joins its parts');
-  assert.equal(JSON.stringify(c.parseBibtex('').entries), '[]', 'empty input is empty, not a throw');
-  assert.equal(c.parseBibtex('@article{unterminated, title = {X}').entries.length, 1,
-    'an unterminated entry takes the rest of the file rather than throwing');
-});
-
-test('#1265 bibFieldText — LaTeX that SPELLS a character becomes that character', () => {
-  assert.equal(c.bibFieldText('M{\\"u}ller, Anna'), 'Müller, Anna', 'umlaut');
-  assert.equal(c.bibFieldText('Fran\\c{c}ois'), 'François', 'cedilla in its braced form');
-  assert.equal(c.bibFieldText("Beyonc\\'{e}"), 'Beyoncé', 'acute accent');
-  assert.equal(c.bibFieldText('Wei\\ss'), 'Weiß', 'eszett');
-  assert.equal(c.bibFieldText('A Study of {DNA} Things'), 'A Study of DNA Things',
-    'capitalization braces are removed, their content kept');
-  assert.equal(c.bibFieldText('Origins of \\emph{Everything}'), 'Origins of Everything',
-    'an unknown command is dropped and its argument kept');
-  assert.equal(c.bibFieldText('Smith \\& Sons'), 'Smith & Sons', 'escaped punctuation is unescaped');
-  assert.equal(c.bibFieldText('Vol.~3'), 'Vol. 3', 'a tilde is a non-breaking space, not a tilde accent');
-  // The command-name hazard: a backslash-c is a cedilla, so a naive rule turns \citep{Smith} into a
-  // cedilla on the i and eats the command name.
-  assert.equal(c.bibFieldText('\\citep{Smith}'), 'Smith', 'a command STARTING with an accent letter is not eaten');
-});
-
-test('#1265 bibDropsLatex — reports a command it had to drop, stays quiet about one it translated', () => {
-  assert.equal(c.bibDropsLatex('M{\\"u}ller'), false,
-    'an accent is translated exactly, so nothing was simplified (P4: no crying wolf)');
-  assert.equal(c.bibDropsLatex('Wei\\ss'), false, 'so is an eszett');
-  assert.equal(c.bibDropsLatex('Origins of \\emph{Everything}'), true, 'a dropped command IS a simplification');
-});
-
-test('#1265 bibAuthorNames / bibYear — names split at depth 0, BibLaTeX date falls back to its year', () => {
-  assert.equal(JSON.stringify(c.bibAuthorNames('Smith, Jane and Doe, John')), '["Smith, Jane","Doe, John"]');
-  assert.equal(JSON.stringify(c.bibAuthorNames('{Smith and Sons}')), '["Smith and Sons"]',
-    'a braced corporate name is one author, not two');
-  assert.equal(JSON.stringify(c.bibAuthorNames('')), '[]', 'no author is no names');
-  assert.equal(c.bibYear({ year: '2020' }), '2020');
-  assert.equal(c.bibYear({ date: '2019-05-01' }), '2019', 'a BibLaTeX date yields its year');
-  assert.equal(c.bibYear({ year: 'in press' }), '', 'a non-year year yields nothing rather than junk');
-});
-
-test('#1265 bibCitation — one neutral line: nothing invented, nothing duplicated', () => {
-  const { entries } = c.parseBibtex(_BIB);
-  assert.equal(c.bibCitation(entries[0]),
-    'Smith, Jane; Doe, John. A Study of DNA Things. Journal of Things, 2020. doi:10.1000/xyz.',
-    'authors, title, container plus year, doi -- and the doi URL prefix normalised off');
-  assert.equal(c.bibCitation(entries[1]), 'Müller, Anna. Origins of Everything. Big Press, 2019.');
-  assert.equal(c.bibCitation({ fields: { title: 'Alone' } }), 'Alone.', 'a sparse entry prints only what it has');
-  assert.equal(c.bibCitation({ fields: {} }), '', 'an entry with nothing to say says nothing');
-  assert.equal(c.bibCitation({ fields: { booktitle: 'Same', title: 'Same', year: '2001' } }), 'Same. 2001.',
-    'a container equal to the title is not printed twice');
-});
-
-test('#1265 bibToPoints — each entry a point whose [^key] footnote carries its citation', () => {
-  const { points, skipped } = c.bibToPoints(_BIB);
-  assert.equal(points.length, 1, 'one section holds the import');
-  assert.equal(points[0].text, '## Imported references');
-  assert.equal(points[0].type, 'h2');
-  assert.ok(skipped.includes('BibTeX macros') && skipped.includes('LaTeX commands'),
-    'the toast is told what was passed over and what was simplified');
-  const kids = nonEmpty(points[0].children, 'imported reference points');
-  assert.equal(kids.length, 2, 'one point per entry');
-  assert.ok(kids[0].text.startsWith('A Study of DNA Things '), 'the title is the point you read');
-  assert.ok(kids[0].text.includes('[^smith2020]'), 'the point carries a footnote marker');
-  assert.ok(kids[0].text.includes('{prop cite: smith2020}'),
-    'the cite key rides along as a property: it is what her reference manager calls this source');
-  assert.ok(kids[0].text.includes('{prop year: 2020}'), 'and the year, so a reading list sorts');
-  assert.equal(JSON.stringify(kids[0].footnotes),
-    JSON.stringify([{ key: 'smith2020', text: c.bibCitation(c.parseBibtex(_BIB).entries[0]), stable: true }]),
-    'the citation is the FOOTNOTE, and #1244 marks it `stable` so the lift KEEPS the cite key as the ' +
-    'store id — that is what makes an imported bibliography citable by the key you already know');
-  assert.equal(JSON.stringify(c.bibToPoints('not a bib at all').points), '[]',
-    'junk imports nothing rather than an empty section');
-});
-
-test('#1265 bibToPoints — a marker-hostile cite key is remapped, and two entries never share a footnote', () => {
-  const { points } = c.bibToPoints('@misc{smith]2020, title = {T}}\n@misc{dup, title = {A}}\n@misc{dup, title = {B}}');
-  const kids = nonEmpty(points[0].children, 'imported reference points');
-  // getFnRefs stops at the first ], so a key holding one would silently truncate every marker.
-  assert.equal(kids[0].footnotes[0].key, 'smith_2020', 'a key a marker cannot hold is remapped');
-  assert.ok(kids[0].text.includes('[^smith_2020]'), 'and the marker in the text agrees with it');
-  assert.ok(kids[0].text.includes('{prop cite: smith]2020}'),
-    'while the ORIGINAL key is kept, untouched, as the property');
-  assert.notEqual(kids[1].footnotes[0].key, kids[2].footnotes[0].key,
-    'two entries sharing a cite key get distinct markers, or they would share one citation');
-});
-
-test('#1265 BibTeX import — wired into the Import door (sniffed before the table, same append path)', () => {
-  const dlg = fnBody(_src, 'openImportDialog');
-  const di = between(dlg, 'const doImport = (text, label) =>', 'const doVaultImport');
-  // Match the whole BRANCH HEAD, not just the call: an `indexOf('sniffBibtex')` order check still
-  // passed with the branch disabled (`false && sniffBibtex(text)`), because the substring stays put.
-  const bibHead = '} else if (sniffBibtex(text)) {';
-  const tblHead = '} else if ((tblDelim = sniffDelimited(text))) {';
-  assert.ok(di.includes(bibHead), 'BibTeX is a LIVE branch of the format sniff, not a disabled one');
-  assert.ok(di.includes(tblHead), 'and so is the delimited table');
-  assert.ok(di.includes('bibToPoints(text)'), 'the branch parses the file into points');
-  assert.ok(di.indexOf(bibHead) < di.indexOf(tblHead),
-    'BibTeX is tried BEFORE the table sniff, which would otherwise claim a .bib (proved above)');
-  assert.ok(di.indexOf(tblHead) < di.indexOf('markdownToPoints'),
-    'and the table before Markdown, as before');
-  assert.ok(/trees: points/.test(di),
-    'references append as trees, so the footnote lift runs and one undo reverts the whole import');
-  assert.ok(di.includes('no references found in that BibTeX file'),
-    'an empty or unparseable .bib is refused OUT LOUD (P4)');
-  assert.ok(/open File then Footnotes/.test(di),
-    'the success toast names the door that lists the citations (P2)');
-  const said = nonEmpty([...di.matchAll(/flash(?:Hint|Error)\(`?'?([^`'\n]+)/g)].map(m => m[1]),
-    'user-facing strings in the BibTeX branch');
-  for (const s of said) assert.ok(!/—/.test(s), `no em dashes in user copy: ${s}`);
-});
+unitModules.register('bibtex', registerBibtexTests, { c, nonEmpty, fnBody, _src, between });
 
 test('#1265 the Import door format family — every format it accepts is in the picker AND named in the copy', () => {
   const dlg = fnBody(_src, 'openImportDialog');
@@ -34254,7 +33795,7 @@ const _wfTests = readFileSync(new URL('../.github/workflows/tests.yml', import.m
 test('#1427 CI runs the browser smoke, and installs what it needs', () => {
   assert.ok(/node --test tests\/browser\.mjs/.test(_wfTests),
     'the browser smoke must actually be invoked by CI, or it rots like any unrun guard');
-  assert.ok(between(_wfTests, '\n  browser-smoke:', '\n  mutation-browser-shard:').includes('npm ci --prefix tools/ci'),
+  assert.ok(between(_wfTests, '\n  browser-smoke-shard:', '\n  browser-smoke:').includes('npm ci --prefix tools/ci'),
     'playwright is installed at job time from the CI lockfile (#1892), which pins it and its tree; an ' +
     'unpinned install lets an upstream release turn the gate red with no change here');
   assert.ok(/playwright install .*chromium/.test(_wfTests),
@@ -34267,7 +33808,7 @@ test('#1427 CI runs the browser smoke, and installs what it needs', () => {
   // The offline job must stay offline. tests/test.mjs is the gate that works with no network, and
   // folding the browser checks into it would put a download on the common path.
   assert.ok(/^  node-tests:$/m.test(_wfTests), 'the offline job still exists');
-  const offline = between(_wfTests, '  node-tests:', '  browser-smoke:');
+  const offline = between(_wfTests, '  node-tests:', '  browser-smoke-shard:');
   assert.ok(!/npm install|playwright/.test(offline),
     'and carries no network dependency — that separation is the reason there are two jobs');
 });
@@ -34363,7 +33904,7 @@ test('#1892 every action is pinned by commit SHA, and every npm install is locke
 // each is the #1133 vacuity on its own: the self-test must run on the NEWEST Node, where the next
 // change of default will land first, and the tool must refuse to judge until it has passed.
 test('#1597 the mutation verdicts are proved on the current Node, and proved before they are trusted', () => {
-  const job = between(_wfTests, '\n  mutation-current-node:', '\n  browser-smoke:');
+  const job = between(_wfTests, '\n  mutation-current-node:', '\n  browser-smoke-shard:');
   assert.match(job, /\n {10}node-version: current\n/,
     'the self-test job must run the newest Node release, not the pinned one the rest of CI uses');
   assert.match(job, /\n {6}- run: node tools\/mutation-check\.mjs --self-test\n/,
@@ -34419,17 +33960,31 @@ test('the browser mutant shards CI runs judge every browser mutant exactly once'
     assert.equal(list(...flags).status, 2, `refuses ${flags.join(' ')}`);
 });
 
-test('the browser mutant verdict passes only when every shard succeeded', () => {
-  const shardJob = between(_wfTests, '\n  mutation-browser-shard:', '\n  mutation-browser:');
-  const job = between(_wfTests, '\n  mutation-browser:', '\n  layout-sweep:');
-  assert.match(job, /\n {4}needs: mutation-browser-shard\n {4}if: \$\{\{ always\(\) \}\}\n/,
+function checkShardVerdict(name, next) {
+  const shardJob = between(_wfTests, '\n  ' + name + '-shard:', '\n  ' + name + ':');
+  const job = between(_wfTests, '\n  ' + name + ':', '\n  ' + next + ':');
+  assert.ok(job.includes('\n    needs: ' + name + '-shard\n    if: ${{ always() }}\n'),
     'without always() a failed shard leaves the verdict skipped, which GitHub counts as passing');
   assert.doesNotMatch(shardJob + job, /continue-on-error/, 'a red shard stays red');
-  const step = /\n {6}- run: (.+)\n {8}env:\n {10}RESULT: \$\{\{ needs\.mutation-browser-shard\.result \}\}\n/.exec(job);
+  const step = /\n {6}- run: (.+)\n {8}env:\n {10}RESULT: \$\{\{ needs\.([\w-]+)\.result \}\}\n/.exec(job);
   assert.ok(step, 'the verdict reads the result of the shards');
+  assert.equal(step[2], name + '-shard');
   // Run the step itself against every result GitHub can hand it.
   const passes = RESULT => spawnSync('bash', ['-ec', step[1]], { env: { ...process.env, RESULT } }).status === 0;
   assert.deepEqual(['success', 'failure', 'cancelled', 'skipped', ''].filter(passes), ['success']);
+}
+
+test('the browser mutant verdict passes only when every shard succeeded', () => {
+  checkShardVerdict('mutation-browser', 'layout-sweep');
+});
+
+test('browser smoke CI runs both halves exactly once and requires both to pass', () => {
+  const job = between(_wfTests, '\n  browser-smoke-shard:', '\n  browser-smoke:');
+  assert.ok(job.includes('\n      fail-fast: false\n      matrix:\n        shard: [1, 2]\n'));
+  assert.ok(job.includes("      - run: node --test tests/browser.mjs\n        env:\n          POINTLINER_REQUIRE_BROWSER: '1'\n" +
+    "          POINTLINER_BROWSER_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}\n"));
+  assert.ok(_browserSrc.includes('const SHARD = parseShard(process.env.POINTLINER_BROWSER_SHARD);'));
+  checkShardVerdict('browser-smoke', 'mutation-browser-shard');
 });
 
 // ── the undefined-name gate (tools/check-undefined-names.mjs) ────────────────────────────────────
@@ -34556,8 +34111,9 @@ test('#1735 browser shards: every check belongs to exactly one shard, and a bad 
   assert.deepEqual(parseShard('2/3'), { index: 2, total: 3 });
   for (const bad of ['', undefined, '0/3', '4/3', '3', '1/0', '1/3x', ' 1/3'])
     assert.equal(parseShard(bad), null, `refuses ${JSON.stringify(bad)}`);
+  const checks = nonEmpty(_browserSrc.match(/^(?:  )?test\('/gm) || [], 'registered smoke cases');
   for (let total = 1; total <= 6; total++)
-    for (let k = 0; k < 200; k++) {
+    for (let k = 0; k < checks.length; k++) {
       const owners = [];
       for (let index = 1; index <= total; index++) if (inShard(k, { index, total })) owners.push(index);
       assert.deepEqual(owners, [k % total + 1], `check ${k} of ${total} shards`);

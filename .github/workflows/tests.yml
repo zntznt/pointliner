@@ -123,11 +123,14 @@ jobs:
   # dependencies and .gitignore keeps root package.json/node_modules out of source
   # deliberately. The cost is that this job needs the network; the node-tests job
   # above does not, and stays the offline gate.
-  browser-smoke:
+  # Round-robin by registration order. Keep the required browser-smoke verdict below.
+  browser-smoke-shard:
     runs-on: ubuntu-latest
-    # #1572: the old estimate described a suite that has since grown; 25 left under 1.5x headroom
-    # on a slow runner and a run was killed by it.
-    timeout-minutes: 40
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -149,6 +152,17 @@ jobs:
       - run: node --test tests/browser.mjs
         env:
           POINTLINER_REQUIRE_BROWSER: '1'
+          POINTLINER_BROWSER_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+
+  browser-smoke:
+    needs: browser-smoke-shard
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.browser-smoke-shard.result }}
 
   # #1801: the suite:"browser" mutants. `mutation` above runs only the unit ones, so every driven
   # guard in the registry (focus, caret, undo grouping: the class source pins cannot prove) was

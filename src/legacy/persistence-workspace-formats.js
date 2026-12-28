@@ -487,66 +487,7 @@ async function clearLastFileHandle() { try { await idbDel(LASTFILE_KEY); } catch
 // tabs analysis); a tab is a distinct workspace file.
 let openTabs = [];   // [filename, …] in tab order
 
-// Add `name` to the tab list if absent (no duplicates — a file is one tab). Returns a
-// NEW list (pure); callers assign + persist. Order: append (newly opened goes last).
-function tabAdd(tabs, name) {
-  if (!name) return tabs.slice();
-  return tabs.includes(name) ? tabs.slice() : [...tabs, name];
-}
-
-// Close `name`. Returns { tabs, nextActive } where nextActive is the filename to switch
-// to IF the closed tab was the active one (else null — no switch needed). Picks the
-// neighbor at the same index (the tab that slid into its place), falling back to the new
-// last tab, or null when the strip is now empty. Pure.
-function tabClose(tabs, name, active) {
-  const i = tabs.indexOf(name);
-  if (i < 0) return { tabs: tabs.slice(), nextActive: null };
-  const next = tabs.filter(t => t !== name);
-  if (name !== active) return { tabs: next, nextActive: null };   // closed a background tab
-  if (!next.length) return { tabs: next, nextActive: null };      // closed the last tab
-  const pick = next[Math.min(i, next.length - 1)];                // the tab now at that slot
-  return { tabs: next, nextActive: pick };
-}
-
-// #1514: which tab the STRIP's focus lands on after `name` closes -- the tab that slid into its
-// slot, else the new last one, else null (nothing left to focus; the strip is gone). Same rule
-// `tabClose` uses to pick `nextActive`, but applied whether or not the closed tab was the active
-// one: `nextActive` answers "which document do we switch to", which is null for a background tab,
-// and focus still has to go somewhere. Pure.
-function tabFocusAfterClose(tabs, name) {
-  const i = tabs.indexOf(name);
-  if (i < 0) return null;
-  const next = tabs.filter(t => t !== name);
-  return next.length ? next[Math.min(i, next.length - 1)] : null;
-}
-
-// #1514 (P4): closing a tab is a state change with no visual echo for a keyboard user -- the strip
-// just has one fewer chip. `display` is the displayName, not the filename. Pure.
-function tabCloseSay(display, remaining) {
-  const left = remaining === 1 ? '1 document open' : remaining + ' documents open';
-  return 'Closed ' + display + '. ' + (remaining ? left + '.' : 'No documents open.');
-}
-
-// The filename `dir` steps away from `active` in the tab order, wrapping. dir = +1 next,
-// -1 previous. Returns null when there are fewer than 2 tabs (nothing to cycle to). Pure.
-function tabCycle(tabs, active, dir) {
-  if (tabs.length < 2) return null;
-  const i = tabs.indexOf(active);
-  if (i < 0) return tabs[0];
-  return tabs[(i + dir + tabs.length) % tabs.length];
-}
-
-// Pure: the File-menu affordance state machine. Precedence — the capability gate wins
-// first, then a live connection (split by whether the current doc is folder-backed:
-// 'connected' = Save writes here; 'connected-detached' = folder connected but this doc
-// isn't in it, Finding 8), then a rehydrated-but-unpermissioned handle, else the offer
-// to connect. (Node-testable; no DOM.)
-function workspaceAffordance({ hasWorkspace, connected, pending, backed }) {
-  if (!hasWorkspace) return 'invite';
-  if (connected) return backed ? 'connected' : 'connected-detached';
-  if (pending) return 'reconnect';
-  return 'connect';
-}
+import { tabAdd, tabClose, tabFocusAfterClose, tabCloseSay, tabCycle, workspaceAffordance } from '../core/workspace-navigation.mjs';
 
 // Pure: the document's title — its first point's display text, first line, markdown
 // stripped. Empty when the document has no points (or an empty first point). Used to
@@ -644,75 +585,7 @@ function workspaceDocList(names) {
   return out.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
 }
 
-// ── sync-safety pure cores (folder-backed write reconciliation) ───────────────
-// Folder sync (Dropbox/iCloud/Drive on the workspace folder) can change a doc's
-// file under a live handle. Before overwriting, the app compares the on-disk
-// lastModified against the value it captured when it last read OR wrote the file
-// (`_wsKnownModified`). This pure decision encodes the whole safety contract so
-// the dangerous race logic is Node-testable without a filesystem:
-//   - disk not newer than known        → SAFE to overwrite           → 'write'
-//   - disk newer, but no unsaved edits  → lossless to take theirs     → 'reload'
-//   - disk newer AND unsaved edits      → genuine divergence          → 'prompt'
-// `knownModified` null/0 (never anchored, e.g. a brand-new file) is treated as
-// "we own it" → 'write' (there is nothing on disk we could be clobbering).
-//
-// #840: mtime alone cannot distinguish an EXTERNAL write that landed in the same
-// mtime bucket — FAT/exFAT's 2s granularity, sync clients truncating to whole
-// seconds, sync tools that preserve the SOURCE file's mtime — from our own
-// unchanged write. So the anchor carries a second fingerprint: the BYTE SIZE of
-// the file as we last read/wrote it (`_wsKnownSize`, File.size — free on the same
-// getFile()). At disk <= known, a DIFFERENT size proves the bytes are not our last
-// write → external (prompt/reload by dirty). Sizes unknown (either side missing /
-// non-finite, or knownSize 0 = never anchored) keep the mtime-only verdict, so a
-// pre-#840 caller or a fresh anchor never regresses to a false prompt.
-// RESIDUAL (documented, accepted): an external write with an identical mtime AND
-// an identical byte size remains undetectable — mtime+size is the practical
-// fingerprint short of hashing the file on every check.
-function reconcileAction({ diskModified, knownModified, diskSize, knownSize, dirty, creating = false }) {
-  // A newly allocated file has its own mtime, and no anchor yet. Only an empty
-  // target is safe to initialize. A non-empty file won the name race; ask first.
-  if (creating) return diskSize === 0 ? 'write' : 'prompt';
-  const disk = Number(diskModified) || 0;
-  const known = Number(knownModified) || 0;
-  if (disk <= known) {
-    const ds = Number(diskSize), ks = Number(knownSize);
-    const sizesKnown = Number.isFinite(ds) && Number.isFinite(ks) && ks > 0;
-    if (!sizesKnown || ds === ks) return 'write';   // disk is what we last saw — safe
-    // same mtime bucket but different bytes → an external write we would otherwise clobber
-  }
-  return dirty ? 'prompt' : 'reload';    // disk changed externally
-}
-
-// #746 pure decision: at boot, is the on-disk file the authoritative copy (vs the local
-// autosave)? Prefer a LIKE-FOR-LIKE filesystem-mtime comparison — the on-disk mtime against the
-// mtime we recorded when we last wrote the file (knownFileMod, same clock). Only when no mtime
-// was recorded (a pre-#746 autosave, or a doc that never had a folder file) fall back to the
-// legacy wall-clock savedAt compare, which cross-device sync skew can invert. Testable without a
-// filesystem so the clock-skew data-loss case is pinned.
-function bootPrefersFile({ diskModified, knownFileMod, localSavedAt }) {
-  const disk = Number(diskModified) || 0;
-  const known = Number(knownFileMod) || 0;
-  if (known > 0) return disk > known;              // same filesystem clock — robust
-  return disk >= (Number(localSavedAt) || 0);      // legacy fallback (no recorded mtime)
-}
-// Pure: do two toOpml() outputs hold the same document? toOpml carries no clock, so a boot copy
-// that only moved view state serializes byte-identical and never reads as unsaved.
-function sameSavedOpml(a, b) {
-  return String(a) === String(b);
-}
-// Pure (#1785): did the file win over a copy of the SAME document that holds something the file
-// lacks? The browser slot records the mtime from BEFORE the folder write it triggered, so after any
-// edit the file reads as newer at boot; only different content is a real divergence worth a restore
-// point and an "updated elsewhere" notice.
-function bootCopyDiverged({ knownFileMod, localId, fileId, localOpml, fileOpml }) {
-  return Number(knownFileMod) > 0 && !!localId && localId === fileId && !sameSavedOpml(localOpml, fileOpml);
-}
-// Pure (#1786): the file mtime to compare against on reopen. A reconnect after lost access has the
-// anchor this session last wrote, newer than a browser slot that may have stopped updating (a doc
-// past the localStorage ceiling); it applies only to the same file and document it was taken from.
-function reopenKnownFileMod({ lost, name, docId, slotMod }) {
-  return lost && lost.mod > 0 && lost.name === name && lost.docId && lost.docId === docId ? lost.mod : slotMod;
-}
+import { reconcileAction, bootPrefersFile, sameSavedOpml, bootCopyDiverged, reopenKnownFileMod } from '../core/workspace-sync.mjs';
 
 // Pure: the temp filename for an atomic write. We write here, then move() over the
 // real name, so a sync tool or a crash can never observe a half-written target.
@@ -2592,49 +2465,7 @@ function importKeyName(h) {
 function unguardCsvCell(s) {
   return /^'[=+\-@]/.test(s) && readNumber(s.slice(1)) === null ? s.slice(1) : s;
 }
-// Read delimited text into rows, RFC 4180 style (#1700). A cell that OPENS with a quote may hold the
-// delimiter, a doubled quote ("" = one ") or a newline, so our own CSV export and Excel's TSV clipboard
-// (both quote a multi-line cell) read back as one cell, not two points. Quotes elsewhere are literal
-// (5" pipe). Blank lines are dropped. Pure.
-function importSplitRows(text, delim) {
-  const s = String(text == null ? '' : text).replace(/\r\n?/g, '\n');
-  const rows = []; let row = [], cur = '', q = false;
-  const cell = () => { row.push(cur.trim()); cur = ''; };
-  for (let i = 0; i < s.length; i++) {
-    const ch = s[i];
-    if (q) { if (ch === '"') { if (s[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
-    else if (ch === '"' && !cur.trim()) { cur = ''; q = true; }
-    else if (ch === delim) cell();
-    else if (ch === '\n') { cell(); rows.push(row); row = []; }
-    else cur += ch;
-  }
-  cell(); rows.push(row);
-  return rows.filter(r => r.length > 1 || r[0]);
-}
-// One delimited line (the first row of it).
-// test hook: only tests/test.mjs calls it; the importer splits whole texts with importSplitRows.
-function importSplitRow(line, delim) {
-  return importSplitRows(line, delim)[0] || [''];
-}
-// Does this text look like a delimited table? Returns the delimiter ('\t' or ',') or null. Strict on
-// purpose: 2+ non-blank lines, 2+ columns, and a column count the FIRST row shares with all but at
-// most one other row (a real table is rectangular; prose with commas is not). Tab wins over comma
-// (a paste with tabs is unambiguously a sheet). Runs only inside the Import dialog, after the OPML
-// sniff and BEFORE Markdown, so a `#`/`-`/`|` Markdown doc (1 column under these delimiters) is untouched.
-function sniffDelimited(text) {
-  for (const delim of ['\t', ',']) {
-    const rows = importSplitRows(text, delim);
-    if (rows.length < 2) continue;
-    // #1700: two rows of two cells is rectangular by accident for prose ("Dear Bob, thanks for lunch").
-    // With one data row, a comma table must not read as sentences: no cell of 3+ words or ending . ! ?
-    // A cell that opens with a quote is CSV evidence prose lacks (our own export quotes), so it waives this.
-    if (delim === ',' && rows.length === 2 && !/(^|,)\s*"/m.test(String(text)) && rows.flat().some(c => /\S\s+\S+\s+\S/.test(c) || /[.!?]$/.test(c))) continue;
-    const counts = rows.map(r => r.length);
-    const cols = counts[0];
-    if (cols >= 2 && counts.filter(c => c === cols).length >= Math.max(2, rows.length - 1)) return delim;
-  }
-  return null;
-}
+import { importSplitRows, importSplitRow, sniffDelimited } from '../core/delimited.mjs';
 // Parse a delimited table into ONE heading subtree: row 1 is the header (its columns name the props),
 // each later row becomes a child point whose text is the first column and whose other columns are
 // {prop key: value} tokens (promoteLoadedShorthand turns those into real props on insert). Numeric
@@ -2829,118 +2660,7 @@ function bibCitation(entry) {
   return bits.length ? bits.join('. ') + '.' : '';
 }
 
-// Does this text look like a BibTeX database? True only when the first non-blank, non-comment content
-// OPENS an entry. This MUST be sniffed before sniffDelimited: a one-field-per-line .bib is rectangular
-// under a comma split, so the spreadsheet sniff would claim it and land every citation as a table row.
-function sniffBibtex(text) {
-  const s = String(text == null ? '' : text).replace(/\r\n?/g, '\n');
-  let i = 0;
-  while (i < s.length) {
-    if (/\s/.test(s[i])) { i++; continue; }
-    if (s[i] === '%') { const nl = s.indexOf('\n', i); if (nl < 0) return false; i = nl + 1; continue; }
-    break;
-  }
-  return /^@[A-Za-z]+\s*[{(]/.test(s.slice(i, i + 40));
-}
-// Parse a BibTeX/BibLaTeX database into entries. A brace-aware SCANNER, not a regex: values nest braces
-// ({The {DNA} Study}), quoted values may contain braces, and `#` concatenates — none of which a regex
-// can balance. Unterminated input takes the rest of the file rather than throwing. @string/@preamble
-// macros and @comment blocks are recorded BY NAME in `skipped` so the toast can say what was passed
-// over. Returns { entries: [{type, key, fields}], skipped }. Pure + Node-testable.
-function parseBibtex(text) {
-  const s = String(text == null ? '' : text).replace(/\r\n?/g, '\n');
-  const entries = [], skipped = new Set();
-  let i = 0;
-  const ws = () => { while (i < s.length && /\s/.test(s[i])) i++; };
-  // read a balanced run starting AT its opener; returns the inner text and leaves i past the closer
-  const group = (open, close) => {
-    let depth = 0; const start = i + 1;
-    for (; i < s.length; i++) {
-      const c = s[i];
-      if (c === '\\') { i++; continue; }
-      if (c === open) depth++;
-      else if (c === close) { depth--; if (!depth) { const inner = s.slice(start, i); i++; return inner; } }
-    }
-    return s.slice(start);
-  };
-  while (i < s.length) {
-    const at = s.indexOf('@', i);
-    if (at < 0) break;
-    i = at + 1;
-    const m = /^[A-Za-z]+/.exec(s.slice(i, i + 40));
-    if (!m) continue;
-    const type = m[0].toLowerCase();
-    i += m[0].length;
-    ws();
-    if (s[i] !== '{' && s[i] !== '(') continue;
-    const body = group(s[i], s[i] === '{' ? '}' : ')');
-    if (type === 'string' || type === 'preamble') { skipped.add('BibTeX macros'); continue; }
-    if (type === 'comment') { skipped.add('comment blocks'); continue; }
-    const parsed = parseBibEntryBody(body);
-    if (parsed && (parsed.key || Object.keys(parsed.fields).length)) entries.push({ type, key: parsed.key, fields: parsed.fields });
-  }
-  return { entries, skipped: [...skipped] };
-}
-// One entry's inside: `key, field = value, field = value`. Split out from parseBibtex so the field
-// grammar (braced / quoted / bare, `#`-concatenated) is pinnable on its own.
-function parseBibEntryBody(body) {
-  const s = String(body == null ? '' : body);
-  let i = 0;
-  const ws = () => { while (i < s.length && /\s/.test(s[i])) i++; };
-  const braced = () => {
-    let depth = 0; const start = i + 1;
-    for (; i < s.length; i++) {
-      const c = s[i];
-      if (c === '\\') { i++; continue; }
-      if (c === '{') depth++;
-      else if (c === '}') { depth--; if (!depth) { const inner = s.slice(start, i); i++; return inner; } }
-    }
-    return s.slice(start);
-  };
-  const quoted = () => {
-    let depth = 0; const start = ++i;
-    for (; i < s.length; i++) {
-      const c = s[i];
-      if (c === '\\') { i++; continue; }
-      if (c === '{') depth++;
-      else if (c === '}') depth--;
-      else if (c === '"' && !depth) { const inner = s.slice(start, i); i++; return inner; }
-    }
-    return s.slice(start);
-  };
-  const value = () => {
-    const parts = [];
-    for (;;) {
-      ws();
-      if (s[i] === '{') parts.push(braced());
-      else if (s[i] === '"') parts.push(quoted());
-      else { const bs = i; while (i < s.length && !/[,\s#]/.test(s[i])) i++; parts.push(s.slice(bs, i)); }
-      ws();
-      if (s[i] === '#') { i++; continue; }   // BibTeX string concatenation
-      break;
-    }
-    return parts.join('');
-  };
-  ws();
-  const ks = i;
-  while (i < s.length && s[i] !== ',') i++;
-  const key = s.slice(ks, i).trim();
-  const fields = {};
-  while (i < s.length) {
-    ws();
-    if (s[i] === ',') { i++; continue; }
-    if (i >= s.length) break;
-    const ns = i;
-    while (i < s.length && /[A-Za-z0-9_:+-]/.test(s[i])) i++;
-    const name = s.slice(ns, i).toLowerCase();
-    ws();
-    if (s[i] !== '=') { if (i === ns) i++; continue; }   // junk between fields: step one and resync
-    i++;
-    const v = value();
-    if (name) fields[name] = v;
-  }
-  return { key, fields };
-}
+import { sniffBibtex, parseBibtex, parseBibEntryBody } from '../core/bibtex.mjs';
 // A .bib file → ONE heading subtree, each entry a point whose [^key] footnote holds its citation.
 // Returns { points, skipped } to match markdownToPoints and tableToPoints, so it rides the same
 // appendOpmlSubtrees path — clone, promote, ONE undo, and the footnote lift that remaps every [^key]

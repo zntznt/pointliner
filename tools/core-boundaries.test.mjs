@@ -25,8 +25,15 @@ function check(code) {
   assert.deepEqual(end.specifiers.map(s => s.local.name).sort(), scope.variables.map(v => v.name).sort(),
     'export every module binding');
   // Module through-references include even language globals and typeof probes.
-  for (const { identifier } of scope.through)
-    assert.ok(allowed.has(identifier.name), 'ambient dependency: ' + identifier.name);
+  for (const { identifier } of scope.through) {
+    const { name, parent } = identifier;
+    // Collection operations used by the import parsers, not arbitrary static methods.
+    if (name === 'Set' && parent.type === 'NewExpression' && parent.callee === identifier) continue;
+    if (name === 'Object' && parent.type === 'MemberExpression' && parent.object === identifier &&
+        !parent.computed && parent.property.name === 'keys' &&
+        parent.parent.type === 'CallExpression' && parent.parent.callee === parent) continue;
+    assert.ok(allowed.has(name), 'ambient dependency: ' + name);
+  }
 }
 
 const root = new URL('../src/core/', import.meta.url);
@@ -38,7 +45,8 @@ for (const name of names)
 test('boundary distinguishes local names from hidden inputs and rejects module side effects', () => {
   const sample = expr => `function f(root) { return ${expr}; } export { f };`;
   check(sample('Math.abs(root.document)'));
-  for (const expr of ['typeof window', 'process', 'markDirty()', 'globalThis'])
+  check(sample('new Set(Object.keys(root))'));
+  for (const expr of ['Set.prototype', 'Object.keys', 'Object.assign(root, {})', 'typeof window', 'process', 'markDirty()', 'globalThis'])
     assert.throws(() => check(sample(expr)), /ambient dependency/);
   assert.throws(() => check(sample('import("x")')), /dynamic import/);
   assert.throws(() => check(sample('import.meta.url')), /import.meta/);
