@@ -50,6 +50,14 @@ registrations and other top-level work, use [manifest order](../src/manifest.jso
 | [Editor chrome and startup](../src/legacy/chrome-boot-builder-autosave/) | `file-menu.js`, `toolbar.js` and `theme-and-display.js` control the chrome. Guide entries and starter documents are separate from their dialogs. `startup.js` runs last. |
 | Saving and recovery | In the same directory, start at `autosave-queue.js` for scheduling, `version-store.js` for previous versions and OPFS, `local-autosave.js` for local storage, or `document-restore.js` for loading. |
 | [Math and authoring](../src/legacy/math-variables-authoring/) | Start at `math-evaluation.js` for expressions, `math-formatting.js` for display, or the matching pill, dialog or picker for editing. |
+| [Rendering and bases](../src/legacy/render-bases/) | `outline.js` orchestrates rendering, `virtual-list.js` chooses the window and `outline-row.js` paints one point. For grids, follow `table-widget.js` → `cell-interaction.js` → `table-commit.js`. |
+| [Search and editing](../src/legacy/search-caret/) | Search parsing, matching, query results and highlighting are separate. `content-events.js` handles edit events, `edit-session.js` manages editing and `caret-restore.js` restores the insertion point. |
+| [Input and gestures](../src/legacy/input-interaction/) | Start with `keydown.js` or `paste.js`. Point selection, the point clipboard, formatting, touch controls and bullet menus have their own files. |
+| [Panels and recognition](../src/legacy/panels-recognition/) | Search UI lives in `search-controls.js`. Backlinks, footnotes, variables, agenda views, graph and timeline have separate files. Shared keyboard navigation lives in `docked-panel-focus.js`. |
+
+File boundaries preserve listener order. In `input-interaction/`, the point selection
+buttons are wired in `format-toolbar.js`, and the initial `updateQuickBar()` call
+is in `roll-palette.js`. Search for the call as well as the declaration.
 
 Split a large domain at complete statements, not at a line-count threshold. Replace
 `legacy/name.js` with a contiguous run of `legacy/name/feature.js` entries. Keep

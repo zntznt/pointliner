@@ -1354,7 +1354,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## search
 
-[`src/legacy/search-caret.js`](../src/legacy/search-caret.js)
+[`src/legacy/search-caret/search-parsing.js`](../src/legacy/search-caret/search-parsing.js)
 
 - `SEARCH_IS_VALUES` — The search-operator vocabulary — SINGLE-SOURCED here so the parser and the picker's
 - `SEARCH_IS_RE`
@@ -1368,10 +1368,16 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `SEARCH_DATE_WORDS` — dateStillTyping(value) — is this date value a PREFIX of something valid, i.e. is the user still
 - `dateStillTyping`
 - `searchTermProblems` — searchTermProblems(terms, opts) — why an unreadable filter matches nothing, one entry per
+
+[`src/legacy/search-caret/search-matching.js`](../src/legacy/search-caret/search-matching.js)
+
 - `termMatchesNode`
 - `_searchBlobVer` — doc-cache: searchBlob (per-node; see DOC_CACHES) — the text-term haystack,
 - `searchBlob`
 - `queryMatchesNode` — AND of all terms; a negated term must NOT match. Empty term list matches
+
+[`src/legacy/search-caret/query-results.js`](../src/legacy/search-caret/query-results.js)
+
 - `QUERY_ROW_CAP` — queryRows(expr, rootNode, hostId, cap) — the shared query-to-rows core: run a search
 - `resolveSearchExpr` — Resolve any embedded {…} in a search expr so a query ARGUMENT can be dynamic — {count: {status}},
 - `queryRows`
@@ -1396,32 +1402,35 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## saved searches
 
-[`src/legacy/search-caret.js`](../src/legacy/search-caret.js)
+[`src/legacy/search-caret/saved-searches-templates.js`](../src/legacy/search-caret/saved-searches-templates.js)
 
 - `toggleSavedSearch` — Toggle a query in a saved list: present (trim-exact) → removed, absent →
 - `isSavedSearch`
 
 ## templates (pure cores)
 
-[`src/legacy/search-caret.js`](../src/legacy/search-caret.js)
+[`src/legacy/search-caret/saved-searches-templates.js`](../src/legacy/search-caret/saved-searches-templates.js)
 
 - `upsertTemplate` — A template is { name, node } — a named subtree snapshot stored doc-level on
 - `removeTemplate`
 - `findTemplate`
 - `mergedTemplates` — #583: the list the /template picker and stamp paths read — the union of PACK templates and
+
+[`src/legacy/search-caret/search-highlighting.js`](../src/legacy/search-caret/search-highlighting.js)
+
 - `computeMatchSet` — Single post-order pass: record every node whose subtree (incl. self) matches,
 - `highlightRanges` — Every non-overlapping hit of any needle (lowercase) in `text`, left to right, as [start, end)
 - `highlightContent`
 
 ## content events
 
-[`src/legacy/search-caret.js`](../src/legacy/search-caret.js)
+[`src/legacy/search-caret/caret-restore.js`](../src/legacy/search-caret/caret-restore.js)
 
 - `activeContentId`
 
 ## chrome excursions: caret restore
 
-[`src/legacy/search-caret.js`](../src/legacy/search-caret.js)
+[`src/legacy/search-caret/caret-restore.js`](../src/legacy/search-caret/caret-restore.js)
 
 - `lastEdit` — Going to the search bar, the file menu, or the help panel mid-edit must be
 - `chromeReturn`
@@ -1436,6 +1445,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `rightWord` — The second press of a double-click falls on whatever the raw text slid under the pointer. The browser selects that,
 - `takeRightWord`
 - `selectPressedWord`
+
+[`src/legacy/search-caret/pill-rerolls.js`](../src/legacy/search-caret/pill-rerolls.js)
+
 - `rerollInEdit` — Re-roll a pill while its point is in EDIT mode (#450): capture the caret, run the reroll,
 - `PILL_CLASS_TYPE` — #1116: which artifact type a rendered pill element is, so a DOM element can name the token it
 - `pillTokenFor`
@@ -1447,8 +1459,17 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `pointRerollPlan` — G4: the random pills of ONE point, in reading order, for "Re-roll this point". A pill counts when
 - `REROLL_BY_TYPE` — G4: re-roll every random pill in a point as ONE undo step and ONE roll-log group. Each pill goes
 - `rerollPoint`
+
+[`src/legacy/search-caret/content-events.js`](../src/legacy/search-caret/content-events.js)
+
 - `attachContentEvents`
+
+[`src/legacy/search-caret/swipe-indent.js`](../src/legacy/search-caret/swipe-indent.js)
+
 - `attachSwipeIndent` — Swipe-to-indent for touch (single point). Bound on the row content; active only in
+
+[`src/legacy/search-caret/brace-attempts.js`](../src/legacy/search-caret/brace-attempts.js)
+
 - `isQuotedLiteral` — The ONE quote-literal test the three lockstep functions share (#521/#522). A body is a
 - `GENERATE_FORM_HINT` — #1501: the generate keywords whose form commits on a COLON -- {shuffle: a | b}, {3x: template},
 - `COLON_COMMIT_KEYWORDS`
@@ -1461,7 +1482,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## #1814: BRACE_KINDS, the one ordered table every brace walk reads
 
-[`src/legacy/search-caret.js`](../src/legacy/search-caret.js)
+[`src/legacy/search-caret/brace-kinds.js`](../src/legacy/search-caret/brace-kinds.js)
 
 - `BRACE_ATTEMPT` — A {body} is asked four questions, by four walks that used to be four hand-ordered if-chains:
 - `braceMarker`
@@ -1479,12 +1500,15 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `braceClaim` — The first kind that claims `body` for `walk`, and what it answered, or null when none does. Pure as
 - `braceKindOf` — The id of the kind a body classifies as, or null for prose. Pure; the census reads it.
 - `classifyBraceBody`
+
+[`src/legacy/search-caret/template-bodies.js`](../src/legacy/search-caret/template-bodies.js)
+
 - `templateAttempt` — #916: a GLUE TEMPLATE body — nested balanced {…} groups optionally glued to bare literal
 - `templateParts` — test hook: only tests/test.mjs calls it; the `template` kind in BRACE_KINDS runs the same check inline.
 
 ## #1505: what a body that is about to be DELETED says about itself
 
-[`src/legacy/search-caret.js`](../src/legacy/search-caret.js)
+[`src/legacy/search-caret/brace-feedback.js`](../src/legacy/search-caret/brace-feedback.js)
 
 - `EMPTY_STUB_KEYWORDS` — The #1213 stub guard consumes an empty-bodied keyword pill ({= }, {roll: }, {count: }…) rather
 - `EMPTY_STUB_RE` — #1538: the family names join the PREDICATE (an empty {deck: } vanishes like {shuffle: } and says
@@ -1498,12 +1522,18 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `braceAttemptAnnounce`
 - `braceAttemptReason`
 - `braceTypeLabel` — What pill type will a valid {body} become? Returns [pillType, detail|null].
+
+[`src/legacy/search-caret/edit-markup.js`](../src/legacy/search-caret/edit-markup.js)
+
 - `highlightGrammarText` — Escape a plain-text segment for edit mode, wrapping each top-level {…} that
 - `EDIT_ANCHOR` — A sentinel placed right after each ATOMIC pill span (contenteditable=false) in
 - `anchorEditInlines`
 - `zwspOnlyToward` — #1935: true when nothing but ZWSP caret anchors lies between `offset` and the edge of `text`
 - `pillChipBeside` — The atomic pill chip the collapsed caret sits against, looking past ZWSP anchors, or null.
 - `editModeHTML` — Build the innerHTML for a node in edit mode: plain text segments are HTML-escaped
+
+[`src/legacy/search-caret/edit-session.js`](../src/legacy/search-caret/edit-session.js)
+
 - `enterEdit`
 - `_suppressPruneOnFlush` — When applyInlineReplace flushes the active edit mid-insert (its `ed.blur()`), the
 - `_pendingFullRender` — Set when a STRUCTURAL change happens mid-edit (e.g. link-and-create adds a new
@@ -1511,15 +1541,21 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `builderOwnText` — #1596: the point's text without the trigger run the open command browser holds, or null when the
 - `ownStateSig` — #1795: everything a point holds except its children, as one comparable string. exitEdit bumps the
 - `exitEdit`
+
+[`src/legacy/search-caret/computed-repaint.js`](../src/legacy/search-caret/computed-repaint.js)
+
 - `isComputedNode` — #801 (UXP-194): repaint visible points whose DISPLAY depends on
 - `repaintComputedDependents`
+
+[`src/legacy/search-caret/caret-from-point.js`](../src/legacy/search-caret/caret-from-point.js)
+
 - `caretFromPoint`
 
 # Input & interaction surfaces
 
 ## paste
 
-[`src/legacy/input-interaction.js`](../src/legacy/input-interaction.js)
+[`src/legacy/input-interaction/paste.js`](../src/legacy/input-interaction/paste.js)
 
 - `handlePaste`
 - `tableBlockEnd` — Shared GFM table-block detector (the ONE detector, reused by findFirstTableRange
@@ -1527,7 +1563,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## keydown
 
-[`src/legacy/input-interaction.js`](../src/legacy/input-interaction.js)
+[`src/legacy/input-interaction/keydown.js`](../src/legacy/input-interaction/keydown.js)
 
 - `hideInlineMenus` — Close every caret-anchored picker + the brace preview in one call. The menus re-derive
 - `INLINE_MENU_NAV` — The single-column inline picker menus, data-driving their identical ↓/↑/Enter/Tab/Escape
@@ -1535,14 +1571,14 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## multi-select
 
-[`src/legacy/input-interaction.js`](../src/legacy/input-interaction.js)
+[`src/legacy/input-interaction/point-selection.js`](../src/legacy/input-interaction/point-selection.js)
 
 - `clearSelection`
 - `dropSelection` — For a press in the outline: the hand-back redraws the rows and drops it.
 
 ## #1490: the row cursor, said out loud and reachable
 
-[`src/legacy/input-interaction.js`](../src/legacy/input-interaction.js)
+[`src/legacy/input-interaction/point-selection.js`](../src/legacy/input-interaction/point-selection.js)
 
 - `rowCursorSay` — Escape out of an edit lands on <body> by design — the ladder's last rung IS "blur", and focus
 - `PILL_TOKEN_SNIFF` — A pill token, the only text that reads variables when flattened (flattenArtifacts).
@@ -1559,6 +1595,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `rowCursorEntryIndex` — Pure: where the cursor LANDS when the arrows fire with no live cursor in this document -- the near
 - `flatRowStep`
 - `getTopLevelSelected`
+
+[`src/legacy/input-interaction/point-clipboard.js`](../src/legacy/input-interaction/point-clipboard.js)
+
 - `deepCloneNodeNewIds` — An internal [[#id|...]] link (a mirror/embed, or a same-doc jump) points at a node id, which the clone
 - `remapClonedLinks`
 - `_cloneNodeNewIds`
@@ -1571,15 +1610,21 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `takesTypedText` — #1617: does the focused element take typed text? Pure over the element's shape. Ctrl+C, Ctrl+X and
 - `copySelection`
 - `cutSelection` — #1585: Ctrl+X is copy, then remove (P1: the guide and the shortcut list pair "copy / cut"), so it
+
+[`src/legacy/input-interaction/selection-actions.js`](../src/legacy/input-interaction/selection-actions.js)
+
 - `exportSelectionToMarkdown` — Export the selected points (top-level only, so a selected child isn't duplicated under
 - `deleteSelected`
 - `indentSelected`
 - `outdentSelected`
+
+[`src/legacy/input-interaction/point-paste.js`](../src/legacy/input-interaction/point-paste.js)
+
 - `pasteFromNodeClipboard` — The held points, pasted as fresh copies (new ids every time; a copy keeps its source's stamps, the
 
 ## selection toolbar
 
-[`src/legacy/input-interaction.js`](../src/legacy/input-interaction.js)
+[`src/legacy/input-interaction/format-toolbar.js`](../src/legacy/input-interaction/format-toolbar.js)
 
 - `selTb`
 - `buildSelTb`
@@ -1591,7 +1636,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## touch edit bar
 
-[`src/legacy/input-interaction.js`](../src/legacy/input-interaction.js)
+[`src/legacy/input-interaction/touch-edit-bar.js`](../src/legacy/input-interaction/touch-edit-bar.js)
 
 - `editBar` — While a single point is being edited on a touch device, show a strip of structural
 - `editBarTargetId` — The point the bar currently acts on. `activeContentId` is the live edit target; we cache
@@ -1602,12 +1647,15 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## touch quick bar (#566): the one-handed play loop
 
-[`src/legacy/input-interaction.js`](../src/legacy/input-interaction.js)
+[`src/legacy/input-interaction/touch-quick-bar.js`](../src/legacy/input-interaction/touch-quick-bar.js)
 
 - `quickBar` — A bottom-anchored bar of display-mode actions on touch: capture, new point, new
 - `quickBarHeight` — element lookup, not the const: flashBottom/syncBlPanelBottom may run during boot,
 - `updateQuickBar`
 - `quickNewPoint` — The bar's + is the ghost row's twin ("New point" means the same thing everywhere, P1):
+
+[`src/legacy/input-interaction/roll-palette.js`](../src/legacy/input-interaction/roll-palette.js)
+
 - `rollPalette` — #520: the roll-template palette. A tap on a chip creates a new point, types the {…} template
 - `qbRoll`
 - `buildRollPalette`
@@ -1618,6 +1666,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `recipeToNodes` — #1267: turn a PATTERN_RECIPES entry into model node(s). A line recipe is one point; a block recipe
 - `recipeSelRange` — #1267: where a recipe's `sel` sits in its point's text, as [start, end), or null. The value to
 - `insertRecipe` — #1267: drop a recipe as a working line/block. If the current point is empty it fills IN PLACE (no
+
+[`src/legacy/input-interaction/bulk-point-actions.js`](../src/legacy/input-interaction/bulk-point-actions.js)
+
 - `selectedNodes` — Bulk edit a multi-selection the same way the bullet popup edits one point: the
 - `applyTodoCycleToNodes` — LEAN FLOOR: apply a to-do text-mutator (cycleTodoState / cycleTodoPriority) to every node in a list,
 - `bulkCycleTodo` — The keyboard bulk verb: cycle every SELECTED point's to-do state (or priority) with no picker/modal —
@@ -1625,13 +1676,16 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `bulkAddTag`
 - `openBulkTagDialog`
 - `showSelTypeMenu` — A compact "turn into" menu for the selection — the same type-switcher row the
+
+[`src/legacy/input-interaction/inline-formatting.js`](../src/legacy/input-interaction/inline-formatting.js)
+
 - `updateSelToolbar`
 - `hideSelTb`
 - `applyInlineFormat`
 
 ## bullet popup
 
-[`src/legacy/input-interaction.js`](../src/legacy/input-interaction.js)
+[`src/legacy/input-interaction/bullet-popup-focus.js`](../src/legacy/input-interaction/bullet-popup-focus.js)
 
 - `bpop`
 - `bpopTimer`
@@ -1643,16 +1697,19 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## column panel one-time init
 
-[`src/legacy/input-interaction.js`](../src/legacy/input-interaction.js)
+[`src/legacy/input-interaction/column-panel-events.js`](../src/legacy/input-interaction/column-panel-events.js)
 
 - `_mtColPanel`
+
+[`src/legacy/input-interaction/pill-actions.js`](../src/legacy/input-interaction/pill-actions.js)
+
 - `freezePillToText` — Build the inline-artifact (pill) action rows for a point's Shift+F10 menu (C4) — the
 - `collectPillActions` — where the pill has a separate editor, an edit row. A short suffix (expr/name/result)
 - `manualClocksOf` — The {done,total} of every MANUAL clock in text, in document order (computed [o /M] skipped
 
 ## distribution peek (the 2026-08 panel: "show me the odds of this pill")
 
-[`src/legacy/input-interaction.js`](../src/legacy/input-interaction.js)
+[`src/legacy/input-interaction/distribution-panel.js`](../src/legacy/input-interaction/distribution-panel.js)
 
 - `DIST_PANEL_ICON` — A read-only panel that runs a generator pill N=1000 times and shows the distribution: a histogram for
 - `distPillDef`
@@ -1661,8 +1718,14 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `openDateSeriesDialog` — The dialog: what repeats, from when, how often, until when. Dates parse through parseDueDate (so
 - `insertDistAsPoints`
 - `openDistributionPanel`
+
+[`src/legacy/input-interaction/pill-audit.js`](../src/legacy/input-interaction/pill-audit.js)
+
 - `AUDIT_ICON`
 - `openPillAudit` — #1284 "explain this number": the read-only audit for a child-rollup math pill. Shows the formula and result, every row that contributed with its value, and LOUD
+
+[`src/legacy/input-interaction/bullet-menu.js`](../src/legacy/input-interaction/bullet-menu.js)
+
 - `toggleSpoilersOf` — Toggle every spoiler block rendered under a node — the keyboard twin of clicking one. A
 - `showBulletPopup`
 - `scheduleBpopHide`
@@ -1670,6 +1733,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `menuPointId` — The point whose menu someone is IN or asked for, for a shortcut pressed there. Not one that a resting mouse opened.
 - `_bpopSwallowClick` — #1211: set by a mousedown inside #bpop (whose items act + hideBpop on the down-press). The trailing
 - `_bpopSwallowTimer`
+
+[`src/legacy/input-interaction/todo-picker.js`](../src/legacy/input-interaction/todo-picker.js)
+
 - `showTodoPicker` — Compact state + priority picker for a todo node. Reuses the #bpop element (so
 
 # Command menus & dialog shell
