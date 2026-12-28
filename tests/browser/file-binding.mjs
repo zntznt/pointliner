@@ -82,6 +82,52 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     await settle(pg);
   };
 
+  for (const copy of [false, true]) {
+    test('file binding: reload after opening a same-named file ' + (copy ? 'with a copied id' : 'with a different id'), { skip: skip() }, async t => {
+      const pg = await start(t);
+      await open(pg, 'a.opml', 'ONLY-A');
+      await edit(pg, 'ONLY-A saved');
+      await save(pg);
+      const before = await pg.evaluate(async copy => {
+        const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('other', { create: true });
+        const second = await dir.getFileHandle('a.opml', { create: true });
+        const doc = mkRoot();
+        doc.docId = copy ? root.docId : 'doc-b';
+        doc.children = [mkNode('ONLY-B')];
+        const w = await second.createWritable();
+        await w.write(toOpml(doc)); await w.close();
+        window.showOpenFilePicker = async () => [second];
+        return (await second.getFile()).text();
+      }, copy);
+      await open(pg, 'a.opml', 'ONLY-B');
+      await waitFn(pg, async () => {
+        const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('other');
+        const entry = await idbGet(LASTFILE_KEY);
+        return entry?.handle.isSameEntry(await dir.getFileHandle('a.opml'));
+      });
+      await pg.reload();
+      await waitFn(pg, () => typeof _opfsReconciled !== 'undefined' && _opfsReconciled);
+      await pg.evaluate(() => idbGet(LASTFILE_KEY).then(() => true));
+      await settle(pg);
+      const [text] = await onScreen(pg);
+      if (text !== 'ONLY-B') {
+        assert.equal(text, 'ONLY-A saved');
+        await pressReopenIfShown(pg);
+        await edit(pg, 'ONLY-A after reload');
+        await save(pg);
+      }
+      const after = await pg.evaluate(async () => {
+        const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('other');
+        return (await (await dir.getFileHandle('a.opml')).getFile()).text();
+      });
+      assert.equal(after, before, 'the other a.opml must never receive text from the original');
+      if (text !== 'ONLY-B') {
+        assert.match((await read(pg, 'a.opml')) + (await read(pg, 'c.opml')), /ONLY-A after reload/);
+      }
+      assert.deepEqual(pg.__errs, []);
+    });
+  }
+
   test('file binding: a Reopen banner left from A cannot send an opened document into the file of A', { skip: skip() }, async t => {
     const pg = await reloadedWithBanner(t);
     const a = await read(pg, 'a.opml');
