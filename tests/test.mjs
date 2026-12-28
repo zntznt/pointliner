@@ -23931,7 +23931,7 @@ test('the serialize-await-markClean sites gate markClean on writeOutcome (src pi
   const dec = fl.indexOf('writeOutcome(gen0, documentEdits.generation, doc0, root.docId)');
   assert.ok(cap !== -1 && cap < ser && ser < wr && wr < dec);
   assert.match(fl, /if \(outcome === 'clean'\) markClean\(\);/);
-  assert.match(fl, /await safeWriteOpml\(dir, name, opml\);\s*if \(!current\(\)\) return 'swapped';/);
+  assert.match(fl, /await safeWriteOpml\(dir, name, opml\);\s*try \{\s*if \(!current\(\)\) return 'swapped';/);
   assert.ok(dec < fl.indexOf('await anchorWorkspaceFile()'), 'an edit during a write still re-anchors it');
   const standalone = fnBody(_src, 'writeH');
   const close = standalone.indexOf('await w.close()');
@@ -33195,7 +33195,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1171864;
+  const MAX_COMMENT_BYTES = 1168082;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +

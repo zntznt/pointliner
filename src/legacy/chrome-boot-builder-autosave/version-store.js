@@ -149,9 +149,14 @@ async function opfsHandle(create) {
   return dir.getFileHandle(OPFS_AUTOSAVE_NAME, { create: !!create });
 }
 // Coalesced async write of the autosave payload to OPFS. Never throws to callers.
-async function writeOpfsAutosave(payload) {
+async function writeOpfsAutosave(payload, epoch = _autosaveEpoch) {
   if (!hasOPFS) return false;
-  if (_opfsWriting) { _opfsPending = payload; return true; }   // newest write wins
+  if (_opfsWriting) {
+    // The displaced request will never reach disk. The newest one settles only
+    // after its own write, not when it joins the queue.
+    if (_opfsPending) _opfsPending.resolve(false);
+    return new Promise(resolve => { _opfsPending = { payload, epoch, resolve }; });
+  }
   _opfsWriting = true;
   try {
     const fh = await opfsHandle(true);
@@ -167,6 +172,7 @@ async function writeOpfsAutosave(payload) {
     _lastOpfsModified = (await fh.getFile()).lastModified;
     return true;
   } catch (_) {
+    if (epoch !== _autosaveEpoch) return false;   // a newer edit or another document owns the status
     opfsOk = false;   // #1113: capability learned by experience -- this sink does not work here
     // OPFS is the durable primary (#748), and writeLocalAutosave suppresses its own quota warning
     // whenever hasOPFS (trusting this sink). If OPFS ALSO fails, there is no folder file to land
@@ -181,7 +187,10 @@ async function writeOpfsAutosave(payload) {
   }
   finally {
     _opfsWriting = false;
-    if (_opfsPending != null) { const p = _opfsPending; _opfsPending = null; writeOpfsAutosave(p); }
+    if (_opfsPending != null) {
+      const next = _opfsPending; _opfsPending = null;
+      next.resolve(writeOpfsAutosave(next.payload, next.epoch));
+    }
   }
 }
 // Read the OPFS autosave: returns { text, lastModified } or null. Never throws.

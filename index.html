@@ -3418,6 +3418,11 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
 
 
 // ═════════════════════ DOMAIN: Document model & caches ═════════════════════
+// Before any document or workspace UI renders, keep a detached shell for Shareable HTML.
+// A reopened share already contains an outline. Never retain it in the export template.
+const shareableShell = document.documentElement.cloneNode(true);
+shareableShell.querySelector('#pl-embedded-doc').replaceChildren();
+
 // ─── doc-cache registry ──────────────────────────────────────────────────────
 // Every cross-node cache in the file registers here, so resetDocCaches() AND the invalidation test
 // in tests/test.mjs DERIVE their coverage instead of enumerating it by hand. That is the cure for
@@ -38062,15 +38067,7 @@ async function adoptDocWithRestorePoint(newRoot, opts) {
   }
 }
 
-// Rename the current outline from the menu header. On a Chromium file handle the
-// disk file is actually renamed (move within its directory); otherwise it just
-// sets the in-memory name the next Save/download will use. Folder-backed docs use
-// their own rename path elsewhere, so this guards to the single-file case.
-// Commit a new display name (the bare, extension-less name the user typed inline in
-// the menu header). Normalizes to a storage filename, renames the on-disk file when we
-// hold a Chromium handle, and refreshes the header/title. No-op on an unchanged name or
-// in folder mode (folder docs are renamed via the folder, not here). Returns nothing;
-// errors flash and leave the name unchanged.
+// Rename from the menu header. Without a movable handle this sets the next download name.
 async function commitFileName(rawDisplay) {
   const trimmed = (rawDisplay || '').trim();
   if (!trimmed) return;                       // empty → keep the current name
@@ -38148,6 +38145,7 @@ async function openFile() {
       const [newHandle] = picked.value;
       const file = await newHandle.getFile();
       const text = await file.text();
+      standaloneVersions.set(newHandle, { text });
       await adoptDocWithRestorePoint(fromOpml(text), { fileName: file.name, fileHandle: newHandle });
     } catch(e) { if (e.name!=='AbortError') flashError('Could not open: '+e.message); }
   } else {
@@ -38214,6 +38212,24 @@ function dlOpml() {
     flashError('Could not save: ' + (e && e.message ? e.message : e));
   }
 }
+// Compare the actual OPML read, not a serialization of the adopted document: migrations
+// and assigned ids can change it before the first edit. A detached folder file starts
+// with its workspace fingerprint until the first successful manual save.
+const standaloneVersions = new WeakMap();
+async function checkStandaloneVersion(handle, creating = false) {
+  const known = standaloneVersions.get(handle);
+  try {
+    const disk = await handle.getFile();
+    if (creating && disk.size === 0) return;
+    if (!creating && known && (known.text != null
+      ? await disk.text() === known.text
+      : known.modified && disk.lastModified === known.modified && disk.size === known.size)) return;
+  } catch (_) {
+    throw new Error('Could not check the file. Use Save As with a different name to keep your edits.');
+  }
+  throw new Error('The file may have changed elsewhere. Use Save As with a different name to keep your edits.');
+}
+
 // Serialize saves across handles, including a folder move still pending after disconnect.
 let standaloneWrites = Promise.resolve();
 async function writeH(h, { creating = false, saveAs = false } = {}) {
@@ -38224,7 +38240,14 @@ async function writeH(h, { creating = false, saveAs = false } = {}) {
     const folderWrite = _wsWriting?.promise;
     const write = standaloneWrites.then(async () => {
       if (folderWrite) await folderWrite.catch(() => {});
+      // Check inside the queue: a preceding Save may just have committed a new version.
+      // A picker can return a different handle for the same file.
+      if (!saveAs) await checkStandaloneVersion(h, creating);
+      else if (previous && !fileBinding.folderHandle && (h === previous || await h.isSameEntry(previous))) {
+        await checkStandaloneVersion(previous);
+      }
       const w = await h.createWritable(); await w.write(opml); await w.close();
+      standaloneVersions.set(h, { text: opml });
     });
     standaloneWrites = write.catch(() => {});   // a failed save must not block retries
     await write;
@@ -38852,14 +38875,8 @@ async function connectWorkspace() {
       return;
     }
     const dir = pickedDir.value;
-    // #839: never overwrite a file already in the chosen folder. getFileHandle({create:true})
-    // below OPENS an existing file, and the first write truncates it — content this browser
-    // has never seen, so no restore point could bring it back. Decide first (pure core):
-    // free name → create (the normal "bring my doc into the folder" flow); taken + blank
-    // doc → OPEN the existing document instead (connecting a fresh profile to a notebook
-    // means opening it — the first-run Examples doc counts as blank, it is not the user's);
-    // taken + real content → save under a collision-safe name and say so (P4). The
-    // list-then-create gap is a milliseconds-wide race we accept, like the delete path's.
+    // A blank document can adopt an existing file. Otherwise choose a free name.
+    // create:true can open an existing file, so the queued writer checks it is still empty.
     let existing = [];
     try { existing = await listWorkspaceNames(dir); } catch (_) {}
     if (!current()) return;
@@ -38869,7 +38886,7 @@ async function connectWorkspace() {
     const name = decision.name;
     const fh = await dir.getFileHandle(name, { create: true });
     if (!current()) return;
-    if (!await writeH(fh)) return;     // first write failed (writeH already flashed) — don't claim "connected" to an unwritten file
+    if (!await writeH(fh, { creating: true })) return;
     if (!current()) return;
     fileBinding.folder(fh); fileName = name;   // every edit auto-writes here from now on (brief #4)
     _wsWarned = false;
@@ -39443,6 +39460,9 @@ async function deleteWorkspaceDoc(name) {
 // by Save As (which detaches the current doc into a standalone file). Callers flash
 // their own message.
 async function teardownWorkspace() {
+  if (fileBinding.folderHandle) {
+    standaloneVersions.set(fileBinding.folderHandle, { modified: _wsKnownModified, size: _wsKnownSize });
+  }
   workspaceDir = null; pendingDir = null;
   fileBinding.leaveFolder(); _wsWarned = false;
   folderId = folderKey = null;
@@ -39573,13 +39593,18 @@ async function writeCurrentWorkspaceFile({ explicit = false, creating = false, f
     const gen0 = documentEdits.generation, doc0 = root.docId;
     const opml = withFoldedActive(() => toOpml(root));
     await safeWriteOpml(dir, name, opml);
-    if (!current()) return 'swapped';
-    const outcome = writeOutcome(gen0, documentEdits.generation, doc0, root.docId);
-    if (outcome === 'clean') markClean();
-    await anchorWorkspaceFile();
-    if (!current()) return 'swapped';
-    refreshOwnDocInIndex();
-    return outcome;
+    try {
+      if (!current()) return 'swapped';
+      const outcome = writeOutcome(gen0, documentEdits.generation, doc0, root.docId);
+      if (outcome === 'clean') markClean();
+      await anchorWorkspaceFile();
+      if (!current()) return 'swapped';
+      refreshOwnDocInIndex();
+      return outcome;
+    } finally {
+      // Disconnect during the move or anchor read keeps this version.
+      if (!fileBinding.folderHandle && fileBinding.handle === file) standaloneVersions.set(file, { text: opml });
+    }
   }
 }
 
@@ -41122,13 +41147,8 @@ function exportSelfContainedHtml() {
     return { pruned: p, impact: exportExclusionImpact(root, p) };
   });
   const opml = toOpml(pruned);
-  const clone = document.documentElement.cloneNode(true);
-  // Lean + boot-fresh: drop rendered/dynamic DOM (regenerated on load) and empty the
-  // island in the clone so the serialized shell has a clean placeholder to inject into.
-  clone.querySelector('#outline')?.replaceChildren();
-  clone.querySelector('#var-panel-list')?.replaceChildren();
-  const island = clone.querySelector('#pl-embedded-doc'); if (island) island.textContent = '';
-  const shell = '<!DOCTYPE html>\n' + clone.outerHTML;
+  // Never serialize the live page: breadcrumbs and other chrome can contain excluded text.
+  const shell = '<!DOCTYPE html>\n' + shareableShell.outerHTML;
   downloadText(embedOpmlIntoHtml(shell, opml), '.html', 'text/html');
   // P4: name what the copy does NOT contain, so it is never quietly missing a declaration the
 
@@ -49544,14 +49564,13 @@ document.addEventListener('keydown', e => {   // capture: the strips keep their 
   clearTimeout(bpopShowTimer); bpopDue = 0;
   if (!bpop.dataset.asked && bpopReturnFocus == null && !bpop.contains(document.activeElement)) hideBpop();   // a resting mouse opened it, and the keyboard has taken over
 }, true);
-// Only block reload when data would genuinely be lost:
-// Prompt only on a genuine loss-on-reload risk — the same unsavedToDisk() predicate the dirty
-// dot and the New/Open confirms use (P1), so the three never disagree:
-// - a file handle / folder-backed doc whose disk copy is stale
-// - a shared snapshot (loadedFromEmbed): reload re-hydrates the embedded island, discarding edits (UXP-102)
-// - autosave disabled with no OPFS fallback: memory is the only copy
-// Plain default-mode autosave (OPFS/localStorage) survives a reload, so it needs no warning.
-window.addEventListener('beforeunload', e => { if (unsavedToDisk()) { e.preventDefault(); e.returnValue=''; } });
+// Try the synchronous copy while we can still warn if it hits quota. Pagehide
+// is too late to ask the user to wait for the asynchronous fallback.
+window.addEventListener('beforeunload', e => {
+  if (!documentEdits.dirty) return;
+  if (!unsavedToDisk()) flushPendingAutosave();
+  if (unsavedToDisk() || (autosaveDisabled && _savePending)) { e.preventDefault(); e.returnValue=''; }
+});
 // An open point shows its {…} source, so commit it before printing; paper gets the values. (#1661)
 window.addEventListener('beforeprint', () => { if (document.activeElement?.dataset?.editing) document.activeElement.blur(); });
 function setPrinting(on) {
@@ -49769,9 +49788,14 @@ async function opfsHandle(create) {
   return dir.getFileHandle(OPFS_AUTOSAVE_NAME, { create: !!create });
 }
 // Coalesced async write of the autosave payload to OPFS. Never throws to callers.
-async function writeOpfsAutosave(payload) {
+async function writeOpfsAutosave(payload, epoch = _autosaveEpoch) {
   if (!hasOPFS) return false;
-  if (_opfsWriting) { _opfsPending = payload; return true; }   // newest write wins
+  if (_opfsWriting) {
+    // The displaced request will never reach disk. The newest one settles only
+    // after its own write, not when it joins the queue.
+    if (_opfsPending) _opfsPending.resolve(false);
+    return new Promise(resolve => { _opfsPending = { payload, epoch, resolve }; });
+  }
   _opfsWriting = true;
   try {
     const fh = await opfsHandle(true);
@@ -49787,6 +49811,7 @@ async function writeOpfsAutosave(payload) {
     _lastOpfsModified = (await fh.getFile()).lastModified;
     return true;
   } catch (_) {
+    if (epoch !== _autosaveEpoch) return false;   // a newer edit or another document owns the status
     opfsOk = false;   // #1113: capability learned by experience -- this sink does not work here
     // OPFS is the durable primary (#748), and writeLocalAutosave suppresses its own quota warning
     // whenever hasOPFS (trusting this sink). If OPFS ALSO fails, there is no folder file to land
@@ -49801,7 +49826,10 @@ async function writeOpfsAutosave(payload) {
   }
   finally {
     _opfsWriting = false;
-    if (_opfsPending != null) { const p = _opfsPending; _opfsPending = null; writeOpfsAutosave(p); }
+    if (_opfsPending != null) {
+      const next = _opfsPending; _opfsPending = null;
+      next.resolve(writeOpfsAutosave(next.payload, next.epoch));
+    }
   }
 }
 // Read the OPFS autosave: returns { text, lastModified } or null. Never throws.
@@ -49952,10 +49980,10 @@ document.getElementById('storage-warn-close').addEventListener('click', () => {
 });
 // A browser restore is clean relative to the browser, not necessarily to the file.
 async function bindReopenedFile(handle, current) {
-  let differs;
+  let differs, text;
   try {
     const file = await handle.getFile();
-    const text = await file.text();
+    text = await file.text();
     if (!current()) return false;
     const local = withFoldedActive(() => toOpml(root));
     const disk = sameSavedOpml(local, text) ? null : fromOpml(text);
@@ -49970,6 +49998,7 @@ async function bindReopenedFile(handle, current) {
     if (current()) flashError('Could not read the file. Use Save As to keep your work.');
     return false;
   }
+  standaloneVersions.set(handle, { text });
   fileBinding.standalone(handle);
   if (differs) documentEdits.missingFromFile();   // not a new edit; never clear edits made during the read
   updateDirtyDot();
@@ -50062,8 +50091,10 @@ function whenIdle(fn, timeout, env) {
   const id = env.setTimeout(fn, 0);
   return () => env.clearTimeout(id);
 }
-// Drops a pending autosave in either phase: the debounce timer or the queued idle-time write.
+// A new schedule or a document swap also retires any in-flight acknowledgement.
+let _autosaveEpoch = 0;
 function cancelPendingAutosave() {
+  _autosaveEpoch++;
   clearTimeout(autosaveTimer); autosaveTimer = null;
   if (_autosaveIdleCancel) { _autosaveIdleCancel(); _autosaveIdleCancel = null; }
   _savePending = false;   // the next document must not inherit a cancelled write
@@ -50074,8 +50105,9 @@ function writeAutosavePayloadNow() {
   const payload = withFoldedActive(() => JSON.stringify({ root, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), standaloneKey, folderKey, fileModified: (fileBinding.folderHandle ? _wsKnownModified : 0) }));
   // A shared snapshot never writes the browser slot: the embed wins every reload, so it could never
   // read the write back, and the slot belongs to the user's OWN document on this origin.
+  let opfsWrite;
   if (!loadedFromEmbed) {
-    if (hasOPFS) writeOpfsAutosave(payload);             // durable primary (no 5MB cap) — coalesced, not awaited
+    if (hasOPFS) opfsWrite = writeOpfsAutosave(payload);
     if (!autosaveDisabled) writeLocalAutosave(payload);  // fast-boot copy + fallback where OPFS is absent
     // Ask once that the browser not evict this origin's storage under pressure. Best-effort: the
     // browser may say no, and there is nothing to do differently either way.
@@ -50093,11 +50125,24 @@ function writeAutosavePayloadNow() {
   // Gate view-only ticks here. Manual saves, first writes and conflict decisions share the writer. (#1440)
   if (fileBinding.folderHandle && documentEdits.dirty) flushWorkspaceFile();    // continuous folder write (brief #4) — coalesced, not awaited
   maybeBackupNudge(payload.length);                    // UXP-119: gentle backup reminder on the weakest durability tier
-  _lastSavedAt = Date.now(); _savePending = false; updateSaveStatus();   // #1268: the working copy is written; the chip settles to "Saved just now"
+  if (!loadedFromEmbed && autosaveDisabled) {
+    // No synchronous copy landed. Enqueueing a write is not an acknowledgement.
+    if (!opfsWrite) { updateDirtyDot(); return; }
+    const epoch = _autosaveEpoch;
+    _savePending = true; updateSaveStatus();
+    opfsWrite.then(ok => {
+      if (epoch !== _autosaveEpoch) return;
+      if (ok) _lastSavedAt = Date.now();
+      _savePending = false;
+      updateDirtyDot();
+    });
+    return;
+  }
+  _lastSavedAt = Date.now(); _savePending = false; updateSaveStatus();
 }
 // Text typed in the debounce window must survive a tab close: flush the PENDING autosave
 // synchronously on pagehide/hidden (the localStorage write is sync; OPFS/folder writes are fired
-// best-effort). The beforeunload guard only covers disk-mode (unsavedToDisk). (#802, UXP-195)
+// best-effort). Beforeunload also guards an unconfirmed OPFS-only write.
 function flushPendingAutosave() {
   if (!autosaveTimer) return;                          // nothing pending — already written
   writeAutosavePayloadNow();

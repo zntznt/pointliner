@@ -262,14 +262,13 @@ document.addEventListener('keydown', e => {   // capture: the strips keep their 
   clearTimeout(bpopShowTimer); bpopDue = 0;
   if (!bpop.dataset.asked && bpopReturnFocus == null && !bpop.contains(document.activeElement)) hideBpop();   // a resting mouse opened it, and the keyboard has taken over
 }, true);
-// Only block reload when data would genuinely be lost:
-// Prompt only on a genuine loss-on-reload risk — the same unsavedToDisk() predicate the dirty
-// dot and the New/Open confirms use (P1), so the three never disagree:
-// - a file handle / folder-backed doc whose disk copy is stale
-// - a shared snapshot (loadedFromEmbed): reload re-hydrates the embedded island, discarding edits (UXP-102)
-// - autosave disabled with no OPFS fallback: memory is the only copy
-// Plain default-mode autosave (OPFS/localStorage) survives a reload, so it needs no warning.
-window.addEventListener('beforeunload', e => { if (unsavedToDisk()) { e.preventDefault(); e.returnValue=''; } });
+// Try the synchronous copy while we can still warn if it hits quota. Pagehide
+// is too late to ask the user to wait for the asynchronous fallback.
+window.addEventListener('beforeunload', e => {
+  if (!documentEdits.dirty) return;
+  if (!unsavedToDisk()) flushPendingAutosave();
+  if (unsavedToDisk() || (autosaveDisabled && _savePending)) { e.preventDefault(); e.returnValue=''; }
+});
 // An open point shows its {…} source, so commit it before printing; paper gets the values. (#1661)
 window.addEventListener('beforeprint', () => { if (document.activeElement?.dataset?.editing) document.activeElement.blur(); });
 function setPrinting(on) {

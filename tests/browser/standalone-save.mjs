@@ -4,10 +4,10 @@ export function registerStandaloneSaveTests({ test, skip, fresh }) {
   test('standalone saves close in request order and keep the latest edit', { skip: skip() }, async () => {
     const pg = await fresh();
     const result = await pg.evaluate(async () => {
-      let release, started, disk, opened = 0;
+      let release, started, disk, reads = 0, opened = 0;
       const first = new Promise(resolve => { started = resolve; });
       const gate = new Promise(resolve => { release = resolve; });
-      fileBinding.standalone({ async createWritable() {
+      fileBinding.standalone({ async getFile() { reads++; return new Blob([disk || '']); }, async createWritable() {
         const n = ++opened;
         let data;
         return {
@@ -18,18 +18,21 @@ export function registerStandaloneSaveTests({ test, skip, fresh }) {
           },
         };
       } });
+      standaloneVersions.set(fileBinding.handle, { text: '' });
       root.children[0].text = 'old snapshot'; markDirty();
       const a = saveFile();
       await first;
       root.children[0].text = 'new snapshot'; markDirty();
       const b = saveFile();
+      // The first operation inside the queue is getFile. Count its start, not
+      // the completion of Blob.text(), which can lose a race with a timer.
       await Promise.resolve();
-      const during = opened;
+      const during = [reads, opened];
       release();
       await Promise.all([a, b]);
       return [during, opened, fromOpml(disk).children[0].text, documentEdits.dirty];
     });
-    assert.deepEqual(result, [1, 2, 'new snapshot', false]);
+    assert.deepEqual(result, [[1, 1], 2, 'new snapshot', false]);
   });
 
   test('failed Save As keeps the folder binding and a retry commits only after close', { skip: skip() }, async () => {

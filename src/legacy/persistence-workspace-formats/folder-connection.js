@@ -18,14 +18,8 @@ async function connectWorkspace() {
       return;
     }
     const dir = pickedDir.value;
-    // #839: never overwrite a file already in the chosen folder. getFileHandle({create:true})
-    // below OPENS an existing file, and the first write truncates it — content this browser
-    // has never seen, so no restore point could bring it back. Decide first (pure core):
-    // free name → create (the normal "bring my doc into the folder" flow); taken + blank
-    // doc → OPEN the existing document instead (connecting a fresh profile to a notebook
-    // means opening it — the first-run Examples doc counts as blank, it is not the user's);
-    // taken + real content → save under a collision-safe name and say so (P4). The
-    // list-then-create gap is a milliseconds-wide race we accept, like the delete path's.
+    // A blank document can adopt an existing file. Otherwise choose a free name.
+    // create:true can open an existing file, so the queued writer checks it is still empty.
     let existing = [];
     try { existing = await listWorkspaceNames(dir); } catch (_) {}
     if (!current()) return;
@@ -35,7 +29,7 @@ async function connectWorkspace() {
     const name = decision.name;
     const fh = await dir.getFileHandle(name, { create: true });
     if (!current()) return;
-    if (!await writeH(fh)) return;     // first write failed (writeH already flashed) — don't claim "connected" to an unwritten file
+    if (!await writeH(fh, { creating: true })) return;
     if (!current()) return;
     fileBinding.folder(fh); fileName = name;   // every edit auto-writes here from now on (brief #4)
     _wsWarned = false;

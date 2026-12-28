@@ -106,10 +106,11 @@ export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app
     await start(pg, ['One']);
     await pg.evaluate(() => {
       window.__files = []; window.__release = null;
-      fileBinding.standalone({ name: 'notes.opml', async createWritable() {
+      fileBinding.standalone({ name: 'notes.opml', async getFile() { return new Blob([window.__files.at(-1) || '']); }, async createWritable() {
         let data;
         return { async write(d) { data = d; }, async close() { await new Promise(r => { window.__release = r; }); window.__files.push(data); } };
       } });
+      standaloneVersions.set(fileBinding.handle, { text: '' });
       fileName = 'notes.opml'; markClean();
     });
     const state = pg => pg.evaluate(() => document.getElementById('save-status').dataset.kind + (document.getElementById('toolbar-row').classList.contains('dirty') ? ', dot' : ''));
@@ -542,6 +543,69 @@ export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app
     await reconnect(pg);
     await waitFn(pg, () => !documentEdits.dirty);
     assert.deepEqual([await says(pg), await inFile(pg)], ['Saved to folder', ['Mine offline']]);
+    assert.deepEqual(pg.__errs, []);
+  });
+
+  // Hold the actual OPFS commit, not the writer under test. Dispatch the cancelable
+  // event without navigating so a second edit can arrive while close() is waiting.
+  const heldCopy = async (t, full) => {
+    const origin = swOrigin(), url = await origin.listen();
+    t.after(() => origin.close());
+    const pg = await bootIn(await newContext({ serviceWorkers: 'block' }), url);
+    await start(pg, ['Original']);
+    await waitFn(pg, () => !_opfsWriting);
+    await pg.evaluate(full => {
+      const set = Storage.prototype.setItem;
+      if (full) Storage.prototype.setItem = function(key, value) {
+        if (key === 'pointliner_autosave') throw new DOMException('Full', 'QuotaExceededError');
+        return set.call(this, key, value);
+      };
+      const close = FileSystemWritableFileStream.prototype.close;
+      FileSystemWritableFileStream.prototype.close = async function() {
+        const ok = await new Promise(resolve => { window.__finishCopy = resolve; });
+        if (!ok) { await this.abort(); throw new Error('OPFS full'); }
+        return close.call(this);
+      };
+    }, full);
+    return pg;
+  };
+  const unload = (pg, text) => pg.evaluate(text => {
+    if (text) { root.children[0].text = text; markDirty(); }
+    const blocked = !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    return [document.getElementById('save-status').dataset.kind, blocked];
+  }, text);
+  const release = async (pg, ok) => {
+    await waitFn(pg, () => !!window.__finishCopy);
+    await pg.evaluate(ok => { window.__finishCopy(ok); delete window.__finishCopy; }, ok);
+    await waitFn(pg, () => !!window.__finishCopy || !_opfsWriting);
+  };
+
+  test('OPFS alone protects unload until the latest edit commits, including queued writes and failures', { skip: skip() }, async t => {
+    const pg = await heldCopy(t, true);
+    const pending = ['saving', true];
+    assert.deepEqual(await unload(pg, 'First'), pending, 'quota discovered during unload');
+    assert.deepEqual(await unload(pg, 'Displaced'), pending);
+    assert.deepEqual(await unload(pg, 'Third'), pending);
+    await release(pg, true);
+    assert.deepEqual(await unload(pg), pending, 'the first close cannot acknowledge the third edit');
+    assert.deepEqual(await unload(pg, 'Latest'), pending);
+    await release(pg, false);
+    assert.deepEqual(await unload(pg), pending, 'failure of an older write cannot disable the newest');
+    await release(pg, true);
+    assert.deepEqual(await unload(pg), ['saved', false]);
+    assert.equal(await pg.evaluate(async () => JSON.parse((await readOpfsAutosave()).text).root.children[0].text), 'Latest');
+    assert.deepEqual(await unload(pg, 'Lost'), pending);
+    await release(pg, false);
+    assert.deepEqual(await unload(pg), ['memory', true]);
+    assert.deepEqual(pg.__errs, []);
+  });
+
+  test('a synchronous browser copy allows unload even when the OPFS write stalls or fails', { skip: skip() }, async t => {
+    const pg = await heldCopy(t, false);
+    assert.deepEqual(await unload(pg, 'Safe'), ['saved', false]);
+    assert.deepEqual(await kept(pg), ['Safe']);
+    await release(pg, false);
+    assert.deepEqual(await unload(pg), ['saved', false]);
     assert.deepEqual(pg.__errs, []);
   });
 }

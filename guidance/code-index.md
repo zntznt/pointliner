@@ -16,6 +16,12 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 # Document model & caches
 
+## (unmarked)
+
+[`src/legacy/document-model.js`](../src/legacy/document-model.js)
+
+- `shareableShell` — ═════════════════════ DOMAIN: Document model & caches ═════════════════════
+
 ## doc-cache registry
 
 [`src/legacy/document-model.js`](../src/legacy/document-model.js)
@@ -2877,11 +2883,13 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/persistence-workspace-formats/file-open-save.js`](../src/legacy/persistence-workspace-formats/file-open-save.js)
 
-- `commitFileName` — Rename the current outline from the menu header. On a Chromium file handle the
+- `commitFileName` — Rename from the menu header. Without a movable handle this sets the next download name.
 - `openFile`
 - `saveFile`
 - `saveAsFile`
 - `dlOpml`
+- `standaloneVersions` — Compare the actual OPML read, not a serialization of the adopted document: migrations
+- `checkStandaloneVersion`
 - `standaloneWrites` — Serialize saves across handles, including a folder move still pending after disconnect.
 - `writeH`
 
@@ -3715,7 +3723,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `scheduleAutosave`
 - `_persistAsked`
 - `whenIdle` — #1888: run fn once the main thread is idle, at most `timeout` ms late; returns its cancel. `env` is
-- `cancelPendingAutosave` — Drops a pending autosave in either phase: the debounce timer or the queued idle-time write.
+- `_autosaveEpoch` — A new schedule or a document swap also retires any in-flight acknowledgement.
+- `cancelPendingAutosave`
 - `writeAutosavePayloadNow` — The debounce body, extracted so the pagehide flush below can run it synchronously.
 - `flushPendingAutosave` — Text typed in the debounce window must survive a tab close: flush the PENDING autosave
 - `_backupNudged` — UXP-119: on the weakest durability tier (no working File System Access, so no folder auto-write and
