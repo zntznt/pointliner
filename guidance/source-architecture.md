@@ -54,6 +54,17 @@ registrations and other top-level work, use [manifest order](../src/manifest.jso
 | [Search and editing](../src/legacy/search-caret/) | Search parsing, matching, query results and highlighting are separate. `content-events.js` handles edit events, `edit-session.js` manages editing and `caret-restore.js` restores the insertion point. |
 | [Input and gestures](../src/legacy/input-interaction/) | Start with `keydown.js` or `paste.js`. Point selection, the point clipboard, formatting, touch controls and bullet menus have their own files. |
 | [Panels and recognition](../src/legacy/panels-recognition/) | Search UI lives in `search-controls.js`. Backlinks, footnotes, variables, agenda views, graph and timeline have separate files. Shared keyboard navigation lives in `docked-panel-focus.js`. |
+| [File and folder access](../src/legacy/persistence-workspace-formats/) | Start with `file-open-save.js` for standalone files, `folder-connection.js` for Connect and `workspace-file-writes.js` for folder saves. Import and export adapters live alongside them. |
+| [OPML and navigation](../src/legacy/opml-commands-navigation/) | `opml-reading.js` and `opml-writing.js` handle round trips. Command lists, icons, breadcrumbs, zoom and link navigation have separate files. |
+| [Tree editing and history](../src/legacy/tree-editing-history/) | Start with `point-structure.js`, `split-merge.js` or `undo-history.js` for point changes. |
+| [Generators and indexes](../src/legacy/generation-indexes/) | Follow `grammar-expansion.js` to `grammar-runs.js`. For links, start at `title-link-indexes.js` or `cross-document-index.js`. |
+| [Markdown and tables](../src/legacy/markdown-generators-tables/) | Start at `inline-markdown.js` or `block-markdown.js`. Table evaluation is separate from the rendered grid. |
+| [Point semantics](../src/legacy/point-semantics/) | See `todo-states.js` for task states and `aggregation-scope.js` for which points count. |
+| [Units, appearance and dates](../src/legacy/units-appearance-dates/) | Calendar arithmetic, agenda collection and layout, recurring tasks, and variable resolution have separate files. |
+| [Commands and dialogs](../src/legacy/command-menus-dialog-shell/) | Follow `slash-menu.js` to `slash-apply.js`. For dialog lifecycle, start at `dialog-controls.js`. |
+| [Notes and properties](../src/legacy/notes-properties-dialogs/) | Start at `notes.js` or `property-editor.js`. Calendar, units and pack editors have separate files. |
+| [Refile and capture](../src/legacy/refile-capture-strips/) | Start with `refile-targets.js` for destinations or `capture-strip.js` for quick entry. |
+| [Document model](../src/legacy/document-model.js) | Shared document state and file binding remain in one file. The strict-mode preamble is also a single file. |
 
 File boundaries preserve listener order. In `input-interaction/`, the point selection
 buttons are wired in `format-toolbar.js`, and the initial `updateQuickBar()` call
@@ -222,7 +233,7 @@ original runners still contain most tests. Keep the existing entry paths stable.
 
 | Boundary | First intervention | Behavior to preserve |
 |---|---|---|
-| Dialog lifecycle (done) | `dialogSession` in `command-menus-dialog-shell.js` alone holds the cancel, the focus target, the backdrop and the form inside All commands. Dialogs call it; `closeIo()` stays the way to close. A test fails on any other writer. | Cancel, nested dialogs, focus return and keyboard dismissal. |
+| Dialog lifecycle (done) | `dialogSession` in [dialog-controls.js](../src/legacy/command-menus-dialog-shell/dialog-controls.js) alone holds the cancel, the focus target, the backdrop and the form inside All commands. Dialogs call it; `closeIo()` stays the way to close. A test fails on any other writer. | Cancel, nested dialogs, focus return and keyboard dismissal. |
 | Selection and zoom (done) | `pointSelection` and `zoomRoot`, two separate owners in `document-model.js`, hold the picked points with their anchor and row cursor, and the point the page is opened on. Saved work still calls the zoom `focusedId`. Tests fail on any other writer. DOM focus and the text caret are not part of either. | Range selection, zoom, undo and document replacement. |
 | File binding (handles private) | `fileBinding` in `document-model.js` owns the manual and folder save targets. Read them through `handle` and `folderHandle`; change them through standalone, folder, release or leaveFolder. Still outside: the file name, the folder and its marks, the disk version. | Failure and retry, deletion, Save As, reconnect and edits during writes. |
 | Document updates (edit and saved state) | `documentEdits` owns the dirty flag and edit generation behind read-only getters. Only `edit()` advances the generation and invalidates the cache; `saved()` and `missingFromFile()` change only the flag. `markDirty` records the edit before refreshing indicators and scheduling autosave and panel updates. Document replacement still resets caches without recording an edit. | Exactly one undo step, cache invalidation and no stale clean status. |

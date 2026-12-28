@@ -1195,7 +1195,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## per-point notes
 
-[`src/legacy/notes-properties-dialogs.js`](../src/legacy/notes-properties-dialogs.js)
+[`src/legacy/notes-properties-dialogs/notes.js`](../src/legacy/notes-properties-dialogs/notes.js)
 
 - `noteEditId` — A secondary plain-text block under a point (`node.note`): muted display,
 - `buildNoteRow`
@@ -1207,7 +1207,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## properties
 
-[`src/legacy/notes-properties-dialogs.js`](../src/legacy/notes-properties-dialogs.js)
+[`src/legacy/notes-properties-dialogs/property-display.js`](../src/legacy/notes-properties-dialogs/property-display.js)
 
 - `hasVisibleProps` — Does this node produce ANY visible props chip? buildPropsArea skips the
 - `buildPropsArea` — Build just the .props-area chip list (shared by outline row and zoom view).
@@ -1215,11 +1215,14 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `buildCheckChip` — The constraint chip: evaluates the point's `check` and renders a pass/fail/error
 - `buildTimestampLine` — #467: a muted "Created … · Edited …" line for the zoom detail view, or null if the point
 - `formatStampDisplay` — A stored ISO stamp → a readable "Jul 10, 2026, 2:32 PM"-ish label (locale-formatted).
+
+[`src/legacy/notes-properties-dialogs/property-editor.js`](../src/legacy/notes-properties-dialogs/property-editor.js)
+
 - `openPropsDialog` — Properties editor dialog — opens from bullet menu or chip click.
 
 ## the Custom calendar dialog (#527 PR-C)
 
-[`src/legacy/notes-properties-dialogs.js`](../src/legacy/notes-properties-dialogs.js)
+[`src/legacy/notes-properties-dialogs/calendar-editor.js`](../src/legacy/notes-properties-dialogs/calendar-editor.js)
 
 - `CAL_PRESETS` — Two generic, original example calendars (P2: a preset is the field-format tutorial).
 - `buildCalendarFromFields` — Assemble a calendar object from the dialog's five field strings, or null when any field
@@ -1230,7 +1233,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## the Custom units dialog (SR-6 / #875)
 
-[`src/legacy/notes-properties-dialogs.js`](../src/legacy/notes-properties-dialogs.js)
+[`src/legacy/notes-properties-dialogs/units-editor.js`](../src/legacy/notes-properties-dialogs/units-editor.js)
 
 - `UNIT_PRESETS` — File → Custom units. Text-first authoring on the same openInsertDialog scaffold as the
 - `openUnitsDialog`
@@ -1238,7 +1241,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## inline date-picker calendar
 
-[`src/legacy/notes-properties-dialogs.js`](../src/legacy/notes-properties-dialogs.js)
+[`src/legacy/notes-properties-dialogs/date-picker.js`](../src/legacy/notes-properties-dialogs/date-picker.js)
 
 - `CAL_MONTHS` — A reusable month calendar bound to a date text input. The caret stays in the
 - `CAL_DOW`
@@ -1249,7 +1252,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## #1506: a dialog Save that REFUSES
 
-[`src/legacy/notes-properties-dialogs.js`](../src/legacy/notes-properties-dialogs.js)
+[`src/legacy/notes-properties-dialogs/scheduling.js`](../src/legacy/notes-properties-dialogs/scheduling.js)
 
 - `refuseDialogSave` — A Save that stays ENABLED and refuses on press must say so, as the typed door (flashHint) and
 - `markFieldInvalid` — A field stops claiming to be invalid the moment it is not. Without this the attribute is a stale
@@ -1257,28 +1260,28 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## schedule dialog
 
-[`src/legacy/notes-properties-dialogs.js`](../src/legacy/notes-properties-dialogs.js)
+[`src/legacy/notes-properties-dialogs/scheduling.js`](../src/legacy/notes-properties-dialogs/scheduling.js)
 
 - `DUE_ICON` — A two-field dialog for setting / clearing the "start" and "due" properties — a
 - `openDueDateDialog`
 
 ## outline constraint / lint dialog (F2)
 
-[`src/legacy/notes-properties-dialogs.js`](../src/legacy/notes-properties-dialogs.js)
+[`src/legacy/notes-properties-dialogs/checks-and-aliases.js`](../src/legacy/notes-properties-dialogs/checks-and-aliases.js)
 
 - `CHECK_ICON`
 - `openCheckDialog` — Edit a point's `check` constraint with a live preview that runs evalCheck against
 
 ## aliases dialog
 
-[`src/legacy/notes-properties-dialogs.js`](../src/legacy/notes-properties-dialogs.js)
+[`src/legacy/notes-properties-dialogs/checks-and-aliases.js`](../src/legacy/notes-properties-dialogs/checks-and-aliases.js)
 
 - `ALIAS_ICON`
 - `openAliasDialog` — Edit a point's alternate names (the reserved `aliases` property, comma-separated).
 
 ## templates
 
-[`src/legacy/notes-properties-dialogs.js`](../src/legacy/notes-properties-dialogs.js)
+[`src/legacy/notes-properties-dialogs/templates.js`](../src/legacy/notes-properties-dialogs/templates.js)
 
 - `TEMPLATE_ICON` — Save a point's subtree as a named, reusable template (doc-level config on
 - `openSaveTemplateDialog` — Save-as-template door (bullet menu): name dialog defaulting to the point's text.
@@ -1288,7 +1291,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## data-pack manager (#487)
 
-[`src/legacy/notes-properties-dialogs.js`](../src/legacy/notes-properties-dialogs.js)
+[`src/legacy/notes-properties-dialogs/pack-manager.js`](../src/legacy/notes-properties-dialogs/pack-manager.js)
 
 - `PACK_ICON` — The front door for declarative data packs (root.plugins + mergePackRules + packVarDefs).
 - `_packEditId`
@@ -1303,6 +1306,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `openDataPackManager`
 - `buildPackListView`
 - `buildPackEditView`
+
+[`src/legacy/notes-properties-dialogs/pack-fields-and-transfer.js`](../src/legacy/notes-properties-dialogs/pack-fields-and-transfer.js)
+
 - `parsePackVarLines` — Parse the edit view's vars textarea ("name = expr" per line) → { vars:[{name,expr}], bad:[lines] }.
 - `packVarsText` — UXP-244: a pack's stored var records rendered back to their authoring text — the inverse of
 - `packDraftFrom` — UXP-244: is there anything in the editor worth keeping when the user dismisses it? Pure.
@@ -1313,13 +1319,19 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## appearance config dialog (#464)
 
-[`src/legacy/notes-properties-dialogs.js`](../src/legacy/notes-properties-dialogs.js)
+[`src/legacy/notes-properties-dialogs/appearance.js`](../src/legacy/notes-properties-dialogs/appearance.js)
 
 - `APPEARANCE_ICON` — One "Appearance" dialog (File menu) to give a tag an on-brand color and a property key an
 - `_apprFocus`
 - `openAppearanceDialog`
+
+[`src/legacy/notes-properties-dialogs/workspace-and-seed.js`](../src/legacy/notes-properties-dialogs/workspace-and-seed.js)
+
 - `openWorkspaceSwitcher` — The document switcher (brief #5b): an io-card list of the connected folder's .opml docs.
 - `openSeedDialog` — #1243: view/set the document session seed. A seed makes on-action draws (dice, deck shuffles, a
+
+[`src/legacy/notes-properties-dialogs/link-and-footnote-reports.js`](../src/legacy/notes-properties-dialogs/link-and-footnote-reports.js)
+
 - `showBrokenLinksReport` — Broken-links report (backlog #4): a maintenance view of every dangling link: same-doc AND, when a
 - `deleteFootnote` — Phase B: remove a footnote from the doc store. Undoable (pushUndo). Deleting a REFERENCED footnote
 - `showFootnotesReport` — Phase B: the Footnotes manager. A File-menu report (the Broken-links family), built on the shared
@@ -1330,13 +1342,16 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## refile
 
-[`src/legacy/refile-capture-strips.js`](../src/legacy/refile-capture-strips.js)
+[`src/legacy/refile-capture-strips/refile-targets.js`](../src/legacy/refile-capture-strips/refile-targets.js)
 
 - `pickerTitle` — The one display label for a point inside any picker / navigator: a base shows a
 - `treeRows` — Pure model behind the point-tree navigator (the reusable tree powering the refile
 - `tagTreeRows` — Pure model behind the TAG BROWSER (the tag-tree front door). Turns collectTags' flat dotted
 - `resolveRefileTarget` — Move moveId's subtree under targetId (becomes targetId's last child). targetId ===
 - `refileNodeTo`
+
+[`src/legacy/refile-capture-strips/tree-picker.js`](../src/legacy/refile-capture-strips/tree-picker.js)
+
 - `TP_INDENT` — Render a treeRows() result into `listEl` (role="tree"). The reusable DOM half of the
 - `pointerMoved` — #1912: a menu re-rendered by the arrow keys rebuilds its rows under a resting pointer, and
 - `lastPointer`
@@ -1345,6 +1360,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `realHover` — The hover also notes the place: its handler re-renders, which detaches the row the following
 - `renderTreeRows`
 - `buildTreePicker` — Modal point-TREE picker: a search box over the
+
+[`src/legacy/refile-capture-strips/refile-dialogs.js`](../src/legacy/refile-capture-strips/refile-dialogs.js)
+
 - `selectionRoots` — UXP-133: the top-most selected subtrees — drop any selected node that has a selected ANCESTOR,
 - `refileNodesTo` — UXP-133: move several subtrees to one target in a single undo/render/toast. Skips a target that
 - `openBulkRefileDialog` — UXP-133: the bulk refile picker — the same tree navigator as single refile, excluding all
@@ -1353,7 +1371,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## capture / quick inbox
 
-[`src/legacy/refile-capture-strips.js`](../src/legacy/refile-capture-strips.js)
+[`src/legacy/refile-capture-strips/inbox-slots.js`](../src/legacy/refile-capture-strips/inbox-slots.js)
 
 - `MAX_INBOXES` — Fast-add a point into a designated inbox from anywhere, without navigating there.
 - `captureDraft`
@@ -1372,6 +1390,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `removeInboxSlot`
 - `reorderInboxList` — Reorder the inbox list so a chip's SLOT NUMBER (which capture key it answers to) changes: pull the id
 - `moveInboxSlot`
+
+[`src/legacy/refile-capture-strips/capture-strip.js`](../src/legacy/refile-capture-strips/capture-strip.js)
+
 - `captureOpen` — Capture lives in a TOOLBAR STRIP (like the agenda), not a modal — you can insert without
 - `captureManage`
 - `openCaptureDialog` — Open (or re-target) the strip for `slot` (default: first non-empty slot, else 1). If a slot
@@ -1388,8 +1409,14 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `renderCaptureStrip` — Build the strip: one compact row [▾ dest] [input] [Capture]. The destination ▾ toggles a
 - `autoGrowCapInput`
 - `capInputKeydown`
+
+[`src/legacy/refile-capture-strips/capture-manager.js`](../src/legacy/refile-capture-strips/capture-manager.js)
+
 - `buildCaptureManager` — The in-strip destination manager (second line): a chip per configured inbox to target it,
 - `captureAddInbox` — Add-an-inbox: the tree picker (a modal is fine for this rare, one-off pick of WHICH point
+
+[`src/legacy/refile-capture-strips/capture-and-url-append.js`](../src/legacy/refile-capture-strips/capture-and-url-append.js)
+
 - `doCapture`
 - `appendTextToInbox` — Append one markdown-aware point (like doCapture) to the resolved inbox, or to the top
 - `buildSharePointText` — Combine a shared body / title / url into one point's plain text (#465). The body leads; a
@@ -1399,7 +1426,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## journal strip: capture's twin for today's entry (DL §4: docked strips share one
 
-[`src/legacy/refile-capture-strips.js`](../src/legacy/refile-capture-strips.js)
+[`src/legacy/refile-capture-strips/journal-strip.js`](../src/legacy/refile-capture-strips/journal-strip.js)
 
 - `journalOpen` — grammar). The date chip is segmented: year / month / day each navigate to that
 - `toggleJournalStrip`
@@ -1411,6 +1438,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `appendJournalPoint`
 - `findOrCreateNamedHome` — Shared "dated log" home resolver (product-identity §8a substrate): a user-designated target
 - `findOrCreateJournalHome`
+
+[`src/legacy/refile-capture-strips/roll-log.js`](../src/legacy/refile-capture-strips/roll-log.js)
+
 - `resolveRollLogHome` — The roll-log home (#918). Same substrate as the journal: an explicit target or a top-level
 - `ROLL_LOG_HOME` — The point that holds logged results. ROLL_LOG_HOME is what new homes are named; _LEGACY is the
 - `ROLL_LOG_HOME_LEGACY`
@@ -1426,7 +1456,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## chronicle strip (#652): the journal's in-world twin. The journal logs the REAL day
 
-[`src/legacy/refile-capture-strips.js`](../src/legacy/refile-capture-strips.js)
+[`src/legacy/refile-capture-strips/chronicle-strip.js`](../src/legacy/refile-capture-strips/chronicle-strip.js)
 
 - `chronicleOpen` — (todayISO, observed); the chronicle logs the day the GM SETS — a movable in-world cursor,
 - `chronicleHome` — The bound in-world-log home node, or null when nothing is bound (the strip has no target then).
@@ -1835,7 +1865,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## slash commands
 
-[`src/legacy/command-menus-dialog-shell.js`](../src/legacy/command-menus-dialog-shell.js)
+[`src/legacy/command-menus-dialog-shell/slash-menu.js`](../src/legacy/command-menus-dialog-shell/slash-menu.js)
 
 - `slashMenu`
 - `slashState`
@@ -1851,12 +1881,15 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `renderLeanSlashTip`
 - `placeAtCaret` — shared caret-anchored placement for a fixed-position element (menu + lean tip use it)
 - `slashMove`
+
+[`src/legacy/command-menus-dialog-shell/slash-apply.js`](../src/legacy/command-menus-dialog-shell/slash-apply.js)
+
 - `_slashApplyContent`
 - `slashApply`
 
 ## shared grid size picker (used by BOTH /base and @table)
 
-[`src/legacy/command-menus-dialog-shell.js`](../src/legacy/command-menus-dialog-shell.js)
+[`src/legacy/command-menus-dialog-shell/grid-picker.js`](../src/legacy/command-menus-dialog-shell/grid-picker.js)
 
 - `sizePickerState` — Reuses the slash-menu popup element (no separate dialog): picking /base or
 - `SIZE_PICKER_MAX`
@@ -1866,6 +1899,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `sizePickerMove`
 - `sizePickerConfirm`
 - `closeSizePicker`
+
+[`src/legacy/command-menus-dialog-shell/table-conversion.js`](../src/legacy/command-menus-dialog-shell/table-conversion.js)
+
 - `focusNewBase` — Land focus in a freshly-created base's HEADER cell (#441; #922 header half). focusNode()
 - `createBaseAt` — Create a base (interactive grid) from /base, NON-DESTRUCTIVELY.
 - `promoteStaticTable` — "Convert to base" on a static table (§6 promote). Splits the point around the table
@@ -1873,6 +1909,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `baseExportText` — #1708: what a base exports as. An authored base's text IS its table; a query base's text is empty
 - `convertBaseToText`
 - `findFirstTableRange` — Find the FIRST static pipe-table block in a point's text, returning its [l0, l1)
+
+[`src/legacy/command-menus-dialog-shell/inline-insertion.js`](../src/legacy/command-menus-dialog-shell/inline-insertion.js)
+
 - `announceDebut` — Insert an inline artifact at the current caret (used by the "@" menu).
 - `DIRECT_INSERTS` — UXP-336: the @ inserts that open NO dialog. For these, insertInlineArtifact is the insert itself,
 - `builderPaneKind` — UXP-336: what the builder's right pane shows for a command, and so what applying it does. One
@@ -1881,12 +1920,15 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## "@" insert menu inside base cells
 
-[`src/legacy/command-menus-dialog-shell.js`](../src/legacy/command-menus-dialog-shell.js)
+[`src/legacy/command-menus-dialog-shell/cell-insertion.js`](../src/legacy/command-menus-dialog-shell/cell-insertion.js)
 
 - `CELL_INSERT_EXCLUDE` — Same INSERT_CMDS pool minus table (no table-in-base) and footnote (footnotes
 - `checkCellSlash`
 - `cellSlashApply`
 - `insertCellArtifact` — Cell flavor of insertInlineArtifact: records go on the node's sidecars as
+
+[`src/legacy/command-menus-dialog-shell/text-insertion.js`](../src/legacy/command-menus-dialog-shell/text-insertion.js)
+
 - `rangeOffset` — Logical character offset of a (container, off) DOM point within el's text.
 - `applyInlineInsertion` — Insert raw markdown at a caret offset.
 - `applyBlockInsertion` — The same for a block (a table), which only renders on lines of its own.
@@ -1894,7 +1936,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## inline-insert dialog
 
-[`src/legacy/command-menus-dialog-shell.js`](../src/legacy/command-menus-dialog-shell.js)
+[`src/legacy/command-menus-dialog-shell/dialog-controls.js`](../src/legacy/command-menus-dialog-shell/dialog-controls.js)
 
 - `ioBack` — A small in-app modal that replaces native prompt() for links/images. Styled
 - `ioCard`
@@ -1909,6 +1951,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `insertAndSelect` — Insert text and select a placeholder word inside it, so the user can type
 - `buildChipRow` — Build the shared .io-chip button row. Each chip either inserts a string snippet at the caret
 - `MARKOV_CHIPS`
+
+[`src/legacy/command-menus-dialog-shell/dialog-drafts.js`](../src/legacy/command-menus-dialog-shell/dialog-drafts.js)
+
 - `dialogHelp` — A `?` help button for a dialog header (#466): deep-links to the Concept guide entry
 - `dialogHead` — The one dialog header. Its close button takes the same exit as Escape and the backdrop.
 - `_builderFormDrafts`
@@ -1920,12 +1965,18 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## the shared dialog shell (UXP-247)
 
-[`src/legacy/command-menus-dialog-shell.js`](../src/legacy/command-menus-dialog-shell.js)
+[`src/legacy/command-menus-dialog-shell/dialog-shell.js`](../src/legacy/command-menus-dialog-shell/dialog-shell.js)
 
 - `dialogReturnTarget` — The ONE place a dialog's shell lives, so a shell fix (drafts, cancel, focus) reaches every
 - `openDialogShell`
 - `focusOnOpen` — On touch a focused text field raises the keyboard over half the screen. A surface you can finish by
+
+[`src/legacy/command-menus-dialog-shell/insert-dialog.js`](../src/legacy/command-menus-dialog-shell/insert-dialog.js)
+
 - `openInsertDialog`
+
+[`src/legacy/command-menus-dialog-shell/dialog-return.js`](../src/legacy/command-menus-dialog-shell/dialog-return.js)
+
 - `closeIo`
 - `focusReturnTarget` — #1723: a point's focus handler enters edit and rebuilds its HTML, so a plain focus() would leave the caret
 - `liveReturnTarget` — #1705: the element a dialog captured on open is stale by the time a COMMIT closes it, because the
@@ -1935,7 +1986,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## #844: guard rails for the shared #io-card
 
-[`src/legacy/command-menus-dialog-shell.js`](../src/legacy/command-menus-dialog-shell.js)
+[`src/legacy/command-menus-dialog-shell/confirmations-and-generators.js`](../src/legacy/command-menus-dialog-shell/confirmations-and-generators.js)
 
 - `ioCardBusy` — Every dialog shares this ONE card and every opener starts by wiping it, so two
 - `_bgDialogChain`
