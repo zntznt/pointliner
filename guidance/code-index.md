@@ -2053,7 +2053,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## typed shorthand → pill promotion
 
-[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
+[`src/legacy/math-variables-authoring/shorthand-promotion.js`](../src/legacy/math-variables-authoring/shorthand-promotion.js)
 
 - `parseVarDecl` — Typed variable declaration: {name := expr} → { name, expr } (or null). The `:=`
 - `varDeclIsPick` — Classify a typed declaration's RHS: a PICK (frozen text value) or a FORMULA (live math).
@@ -2075,6 +2075,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `promoteCellShorthand` — Promote {…} shorthand inside ONE base cell string. The promoteInlineShorthand walk,
 - `promoteLoadedShorthand` — Promote {…} shorthand across a whole loaded document. The edit-commit path
 - `invalidDateFeedbackSummary` — Adoption can encounter several malformed date forms at once. Keep the individual
+
+[`src/legacy/math-variables-authoring/shorthand-editing.js`](../src/legacy/math-variables-authoring/shorthand-editing.js)
+
 - `artifactToShorthand` — Inline-able artifact ⇄ grammar source. Returns the {…} text an artifact
 - `unfoldedPrefixLen` — Length `prefix` would have after unfoldArtifacts rewrites its inline-able tokens
 - `foldedOffsetFor` — The inverse: translate an offset captured against the UNFOLDED edit buffer into
@@ -2096,7 +2099,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## math expressions
 
-[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
+[`src/legacy/math-variables-authoring/math-functions.js`](../src/legacy/math-variables-authoring/math-functions.js)
 
 - `DAY_MS` — evalMath's lookup tables are hoisted to module scope so they're allocated once
 - `MATH_CONSTS` — All lookup tables are null-proto: ident() probes them with `in`, and on a plain
@@ -2113,7 +2116,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## math body completion (the { picker, stage 2 — inside a {= …} body)
 
-[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
+[`src/legacy/math-variables-authoring/math-completion.js`](../src/legacy/math-variables-authoring/math-completion.js)
 
 - `MATH_DATE_FNS` — The vocabulary the { picker offers once a body commits to math: FN1/FN2/FN3 +
 - `mathFnGroup`
@@ -2125,7 +2128,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## body completion — Phase 2 (search operators, oracle bands, meter props)
 
-[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
+[`src/legacy/math-variables-authoring/math-completion.js`](../src/legacy/math-variables-authoring/math-completion.js)
 
 - `searchTokenAt` — The whitespace-delimited token ending at the caret in a query string (a search term
 - `SEARCH_IS_DESC` — One-line glosses for the is: structural filters (shown in Guided). The other operator families
@@ -2134,7 +2137,13 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `oracleCompletions`
 - `meterTokenAt` — {meter: prop/prop} — the identifier token at the caret, and completion over the point's
 - `meterCompletions`
+
+[`src/legacy/math-variables-authoring/math-evaluation.js`](../src/legacy/math-variables-authoring/math-evaluation.js)
+
 - `evalMath`
+
+[`src/legacy/math-variables-authoring/math-formatting.js`](../src/legacy/math-variables-authoring/math-formatting.js)
+
 - `formatEpochDays`
 - `isDateExpr`
 - `MOON_GLYPHS` — #649: a bare moonphase(…) pill displays its 0..1 result as a moon glyph (like asdate → an ISO
@@ -2152,7 +2161,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `formatMathResult`
 - `formatCellValue` — The value a table formula WRITES into node.text (#1694). formatMathResult's 8 s.f. is a display
 
-[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
+[`src/legacy/math-variables-authoring/math-formatting.js`](../src/legacy/math-variables-authoring/math-formatting.js)
 
 - `groupThousands` — #946: DISPLAY-only number formatting — thousands separators by default, plus an optional
 - `formatNumDisplay`
@@ -2162,7 +2171,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## a roll inside math: {= 1d6 + 2}
 
-[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
+[`src/legacy/math-variables-authoring/math-rolls.js`](../src/legacy/math-variables-authoring/math-rolls.js)
 
 - `MATH_DICE_RE` — evalMath speaks only numbers, so a dice term is invisible to it. FREEZE the roll (engine-1 feeds
 - `mathHasDice`
@@ -2174,7 +2183,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## uncertainty fields (B2)
 
-[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
+[`src/legacy/math-variables-authoring/uncertainty.js`](../src/legacy/math-variables-authoring/uncertainty.js)
 
 - `EST_N` — A distribution can't ride evalMath (which ALWAYS returns a NUMBER — a load-bearing
 - `SPARK_RAMP`
@@ -2197,7 +2206,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## distribution readout (the 2026-08 panel: "run this pill N times, show the odds")
 
-[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
+[`src/legacy/math-variables-authoring/probability.js`](../src/legacy/math-variables-authoring/probability.js)
 
 - `DIST_BAR_MAX` — Extends the estimate lane's Monte-Carlo idea to the categorical/discrete generators (dice pool, deck,
 - `distReadout`
@@ -2206,7 +2215,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## #1298: combinatorial probability + Monte-Carlo, as COMPOSABLE evalMath scalars
 
-[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
+[`src/legacy/math-variables-authoring/probability.js`](../src/legacy/math-variables-authoring/probability.js)
 
 - `lgamma` — Natural log of Γ(x) via the Lanczos approximation (g=7). Overflow-safe: hypergeom over a 60-card
 - `lnChoose` — ln C(n, k) in log space; -Infinity (→ exp = 0, an impossible term) when k is out of [0, n].
@@ -2219,6 +2228,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `_simMemo` — simulate() results by call text + resolved terms: a pure function of its key, so no doc reset.
 - `hashSeedStr` — FNV-1a of a string → uint32, to seed a simulate() from its own call text so the answer is STABLE
 - `sampleGenerator` — Sample a generator N times → an outcome array (numbers for dice, strings otherwise). Uses the same
+
+[`src/legacy/math-variables-authoring/distribution-display.js`](../src/legacy/math-variables-authoring/distribution-display.js)
+
 - `distSummary` — {mean, p5, p50, p95} of a sample array (non-finite values dropped), or null.
 - `sparkline` — A pure-string unicode histogram of a sample array (the export-safe inline viz).
 - `CURVE_BINS` — sparkline's drawn twin, for the screen; text exports keep the blocks. A smoothed density of the
@@ -2227,6 +2239,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `estNumFmt` — Shared number formatter (concise, finite-safe) so the pill, preview and export
 - `distHeadline` — The `mean (p5 – p95)` headline, in ONE place, so a format threads through every caller at once.
 - `formatDist` — "mean (p5 – p95) ▁▂▄▆█…" — the frozen headline display. Pure + export-safe.
+
+[`src/legacy/math-variables-authoring/estimate-pill.js`](../src/legacy/math-variables-authoring/estimate-pill.js)
+
 - `usesDistVar` — Sniff a {…} body that should promote to an estimate pill: an uncertain
 - `estParts`
 - `estKey`
@@ -2237,16 +2252,22 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `rerollEst` — Re-sample an estimate in place (click handler): a fresh seed, new draws.
 - `editEst` — Open the editor for an existing estimate; on submit, replace its expression.
 - `pruneEst` — Drop estimate records whose [[est:KEY]] token no longer appears in the text.
+
+[`src/legacy/math-variables-authoring/math-pill.js`](../src/legacy/math-variables-authoring/math-pill.js)
+
 - `emptyRollupTip` — Why a roll-up found no KEY below its point, and what to do. Pure.
 - `totalBesideTip` — A total goes at the end of its list on paper, but a roll-up reads the points BELOW it, so one written
 - `renderMathPill` — Render a math pill. `opts.preview` renders it for a DIALOG PREVIEW rather than for the document
+
+[`src/legacy/math-variables-authoring/variable-pill.js`](../src/legacy/math-variables-authoring/variable-pill.js)
+
 - `varKey`
 - `renderVarPill`
 - `pruneVars`
 
 ## sequence pill + dialog (declaring a state set; parallels @var)
 
-[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
+[`src/legacy/math-variables-authoring/sequence-query-pills.js`](../src/legacy/math-variables-authoring/sequence-query-pills.js)
 
 - `seqKey`
 - `pruneSeqs`
@@ -2254,6 +2275,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `seqDefString` — Re-serialize a sequence record's states back to the "A B | C" definition form
 - `renderSeqPill`
 - `renderQueryPill` — renderQueryPill(key, q) — a live embedded search: runs q.expr over the current document
+
+[`src/legacy/math-variables-authoring/sequence-query-dialogs.js`](../src/legacy/math-variables-authoring/sequence-query-dialogs.js)
+
 - `openSeqDialog` — Declare/edit dialog on the shared openInsertDialog harness. Validation and the
 - `QUERY_CHIPS` — The search-operator chips shared by the query and query-base dialogs: TEACH chips that insert
 - `openQueryDialog`
@@ -2271,6 +2295,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `createListTableView` — table-view-proposal.md slice 1: a list's table view is a query base that reads the points beside
 - `editQuery`
 - `editSeq`
+
+[`src/legacy/math-variables-authoring/math-dialog.js`](../src/legacy/math-variables-authoring/math-dialog.js)
+
 - `MATH_CHIPS` — Math chips: constants + operators that are tedious to type, plus the most
 - `REDUCER_CHIPS` — #1281 residual: the rollup reducers as click chips, so a total is built without typing a function
 - `DATE_CHIPS` — Clickable chips give date math ("30 days from today", "days until the deadline") the same front door
@@ -2286,7 +2313,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## variables
 
-[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
+[`src/legacy/math-variables-authoring/variable-dialog.js`](../src/legacy/math-variables-authoring/variable-dialog.js)
 
 - `VAR_NAME_RE` — Validate an identifier: a-z, 0-9, underscore, must start with a letter/underscore.
 - `varDialogRefusal` — #1777: why the variable dialog cannot save, and which field that is about; null when it can.
@@ -2296,6 +2323,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `editVar`
 - `rerollPickVar` — Re-roll a random-pick variable from its declaration pill: re-expand the stored
 - `rerollDistVar` — #952: re-seed a DISTRIBUTION variable in place. The gesture is the existing one (body-click
+
+[`src/legacy/math-variables-authoring/announcements-roving.js`](../src/legacy/math-variables-authoring/announcements-roving.js)
+
 - `announce` — Write a short message into the polite live region so screen readers hear
 - `overlayCountMessage` — UXP-241: which of an overlay's two rendered strings is the honest thing to announce. The graph
 - `announceOverlayCount` — Read the RENDERED strings back rather than recomputing the count, so the announcement can never
@@ -2305,7 +2335,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## link picker ([[ trigger)
 
-[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
+[`src/legacy/math-variables-authoring/link-picker.js`](../src/legacy/math-variables-authoring/link-picker.js)
 
 - `lpMenu` — Always on (UXP-4: a built capability with no front door is non-conformant).
 - `lpState`
@@ -2322,7 +2352,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## { brace autocomplete (forms + callable names)
 
-[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
+[`src/legacy/math-variables-authoring/brace-picker.js`](../src/legacy/math-variables-authoring/brace-picker.js)
 
 - `braceMenu`
 - `braceState`
@@ -2336,7 +2366,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## {…} shorthand live-preview tooltip (UXP-7)
 
-[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
+[`src/legacy/math-variables-authoring/brace-picker.js`](../src/legacy/math-variables-authoring/brace-picker.js)
 
 - `bracePreview` — A non-interactive tooltip that appears below the closing } of a valid {body}
 - `hideBracePreview`
@@ -2362,7 +2392,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## # hashtag autocomplete (tag picker)
 
-[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
+[`src/legacy/math-variables-authoring/tag-emoji-pickers.js`](../src/legacy/math-variables-authoring/tag-emoji-pickers.js)
 
 - `makeSigilPicker` — One caret-anchored sigil picker (#514): the tag and emoji menus differ only in their rows and
 - `spliceSigil` — Pure: replace the sigil and its typed prefix at `at` with `inserted`.
@@ -2372,11 +2402,17 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## emoji picker (UXP-106)
 
-[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
+[`src/legacy/math-variables-authoring/tag-emoji-pickers.js`](../src/legacy/math-variables-authoring/tag-emoji-pickers.js)
 
 - `checkEmojiTrigger`
+
+[`src/legacy/math-variables-authoring/block-commands.js`](../src/legacy/math-variables-authoring/block-commands.js)
+
 - `checkMdBlockPrefix`
 - `applyBlockCmd` — Point-level command: change the node's type (or insert a table). Inline
+
+[`src/legacy/math-variables-authoring/logical-caret.js`](../src/legacy/math-variables-authoring/logical-caret.js)
+
 - `getCaretOffset` — Returns the logical character offset of the caret within el.
 - `setCaretByOffset` — Set the caret to a logical character offset within el (inverse of getCaretOffset).
 - `domPointForLogical` — Find the DOM {node, off} for a logical character offset, counting atomic pill
@@ -3036,7 +3072,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## boot
 
-[`src/legacy/chrome-boot-builder-autosave.js`](../src/legacy/chrome-boot-builder-autosave.js)
+[`src/legacy/chrome-boot-builder-autosave/file-menu.js`](../src/legacy/chrome-boot-builder-autosave/file-menu.js)
 
 - `fileMenu` — file menu
 - `logoBtn`
@@ -3075,7 +3111,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## Toolbar-feature chooser (modes batch, item 5)
 
-[`src/legacy/chrome-boot-builder-autosave.js`](../src/legacy/chrome-boot-builder-autosave.js)
+[`src/legacy/chrome-boot-builder-autosave/toolbar.js`](../src/legacy/chrome-boot-builder-autosave/toolbar.js)
 
 - `TOOLBAR_FEATURES` — Let the user pick which OPTIONAL feature buttons appear in the top-right cluster. Core controls
 - `TOOLBAR_PREF_KEY`
@@ -3097,7 +3133,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## theme + accent
 
-[`src/legacy/chrome-boot-builder-autosave.js`](../src/legacy/chrome-boot-builder-autosave.js)
+[`src/legacy/chrome-boot-builder-autosave/theme-and-display.js`](../src/legacy/chrome-boot-builder-autosave/theme-and-display.js)
 
 - `forcedTheme`
 - `themeStyle`
@@ -3133,9 +3169,12 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## shortcuts / syntax reference
 
-[`src/legacy/chrome-boot-builder-autosave.js`](../src/legacy/chrome-boot-builder-autosave.js)
+[`src/legacy/chrome-boot-builder-autosave/guide-entries.js`](../src/legacy/chrome-boot-builder-autosave/guide-entries.js)
 
 - `GUIDE` — Grouped, data-driven so it stays in sync as features are added. IS_MAC/MOD are defined
+
+[`src/legacy/chrome-boot-builder-autosave/guide-dialog.js`](../src/legacy/chrome-boot-builder-autosave/guide-dialog.js)
+
 - `guideBodyHtml` — A plain-text guide body becomes HTML: escape first, then two authoring conveniences
 - `SC_SECTIONS` — The five keyboard sections rendered as ONE scrollable page (Navigate, Edit, Insert,
 - `shortcutsAllBody`
@@ -3147,14 +3186,14 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## #1510: what a filter says when it changes the list under a caret that never moved
 
-[`src/legacy/chrome-boot-builder-autosave.js`](../src/legacy/chrome-boot-builder-autosave.js)
+[`src/legacy/chrome-boot-builder-autosave/guide-dialog.js`](../src/legacy/chrome-boot-builder-autosave/guide-dialog.js)
 
 - `filterResultSay` — The concept guide and the File menu filter a list under a caret that never moves, so they must
 - `openGuide`
 
 ## builder window
 
-[`src/legacy/chrome-boot-builder-autosave.js`](../src/legacy/chrome-boot-builder-autosave.js)
+[`src/legacy/chrome-boot-builder-autosave/command-builder.js`](../src/legacy/chrome-boot-builder-autosave/command-builder.js)
 
 - `builderState` — Guided-only: a unified command browser that absorbs the /, @ and { inline menus.
 - `builderCmdSay` — The sentence that names a selected builder command (UXP-173, #1660). Pure, so the caller can compare
@@ -3169,7 +3208,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## #1240 guided authoring: "Add another like this" — the pure shape core
 
-[`src/legacy/chrome-boot-builder-autosave.js`](../src/legacy/chrome-boot-builder-autosave.js)
+[`src/legacy/chrome-boot-builder-autosave/row-authoring.js`](../src/legacy/chrome-boot-builder-autosave/row-authoring.js)
 
 - `ROW_TAG_RE` — Reading a starter is easy; authoring one means typing the brace language.
 - `ROW_LEAD_STATE_RE`
@@ -3201,7 +3240,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## #1438 / UXP-329: the keyboard route to "add a row like these"
 
-[`src/legacy/chrome-boot-builder-autosave.js`](../src/legacy/chrome-boot-builder-autosave.js)
+[`src/legacy/chrome-boot-builder-autosave/row-authoring.js`](../src/legacy/chrome-boot-builder-autosave/row-authoring.js)
 
 - `addRowTarget` — DOM-free. The "+ Add" door is mouse-only (every affordance is tabindex="-1" with no keydown
 - `openAddRowForm`
@@ -3211,7 +3250,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## #1240 phase 4: the doors of the point you are LOOKING AT
 
-[`src/legacy/chrome-boot-builder-autosave.js`](../src/legacy/chrome-boot-builder-autosave.js)
+[`src/legacy/chrome-boot-builder-autosave/row-actions.js`](../src/legacy/chrome-boot-builder-autosave/row-actions.js)
 
 - `viewDoorHost` — DOM-free. Every "+ Add" / "+ Total" / "+ Check" / "+ Variance" door hangs off its parent's
 - `renderViewDoors` — The DOM half: give the view parent's doors a home at the END of the list they belong to. It
@@ -3225,7 +3264,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## builder embedded forms
 
-[`src/legacy/chrome-boot-builder-autosave.js`](../src/legacy/chrome-boot-builder-autosave.js)
+[`src/legacy/chrome-boot-builder-autosave/builder-forms.js`](../src/legacy/chrome-boot-builder-autosave/builder-forms.js)
 
 - `BUILDER_FORMS`
 - `showBuilderForm`
@@ -3233,7 +3272,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## builder nested dialog helpers
 
-[`src/legacy/chrome-boot-builder-autosave.js`](../src/legacy/chrome-boot-builder-autosave.js)
+[`src/legacy/chrome-boot-builder-autosave/builder-dialog.js`](../src/legacy/chrome-boot-builder-autosave/builder-dialog.js)
 
 - `builderRestoreTrigger`
 - `builderSpliceText` — The text a builder apply must splice, and the offset in ITS coordinate space. (#1396)
@@ -3245,12 +3284,15 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `builderStepBack` — Escape in All commands: out of the form that is open, else out of the window.
 - `closeBuilder` — The one closeBuilder — shared by openBuilder (via the session + its handlers) and the top-level
 - `builderReturnTypedText` — Put the palette's search text back into the point it was typed from (#1108), and the caret after it.
+
+[`src/legacy/chrome-boot-builder-autosave/shortcuts-and-print.js`](../src/legacy/chrome-boot-builder-autosave/shortcuts-and-print.js)
+
 - `setPrinting`
 - `syncBottomDockedPanels` — Keep every bottom-docked panel above the software keyboard; each sync function no-ops its
 
 ## autosave
 
-[`src/legacy/chrome-boot-builder-autosave.js`](../src/legacy/chrome-boot-builder-autosave.js)
+[`src/legacy/chrome-boot-builder-autosave/version-store.js`](../src/legacy/chrome-boot-builder-autosave/version-store.js)
 
 - `AUTOSAVE_KEY`
 - `AUTOSAVE_PREV_KEY` — UXP-147: ONE rolling pre-overwrite snapshot, so the in-session "Ctrl+Z to undo" promise survives a
@@ -3271,7 +3313,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## OPFS durable autosave (the working-copy store on non-folder-backed browsers)
 
-[`src/legacy/chrome-boot-builder-autosave.js`](../src/legacy/chrome-boot-builder-autosave.js)
+[`src/legacy/chrome-boot-builder-autosave/version-store.js`](../src/legacy/chrome-boot-builder-autosave/version-store.js)
 
 - `hasOPFS` — The localStorage crash-buffer caps near 5MB and silently disables past it. OPFS
 - `opfsOk` — hasOPFS is PRESENCE (#1113). `getDirectory` exists in a private window and on file://,
@@ -3283,6 +3325,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `opfsHandle`
 - `writeOpfsAutosave` — Coalesced async write of the autosave payload to OPFS. Never throws to callers.
 - `readOpfsAutosave` — Read the OPFS autosave: returns { text, lastModified } or null. Never throws.
+
+[`src/legacy/chrome-boot-builder-autosave/storage-banners.js`](../src/legacy/chrome-boot-builder-autosave/storage-banners.js)
+
 - `STORAGE_SOFT_LIMIT` — Most browsers cap localStorage near 5MB. Warn before we hit the wall so the
 - `LS_TOTAL_BUDGET` — The working assumption the code plans around: most browsers cap localStorage near 5M
 - `storageWarnState`
@@ -3310,6 +3355,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `showStorageWarn`
 - `hideStorageWarn`
 - `showWorkspaceWarn` — Lost-workspace-access banner (brief #4). Reuses the dismissible #storage-warn alert
+
+[`src/legacy/chrome-boot-builder-autosave/autosave-queue.js`](../src/legacy/chrome-boot-builder-autosave/autosave-queue.js)
+
 - `scheduleAutosave`
 - `_persistAsked`
 - `whenIdle` — #1888: run fn once the main thread is idle, at most `timeout` ms late; returns its cancel. `env` is
@@ -3322,7 +3370,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## depth nudges (#519): the firing side
 
-[`src/legacy/chrome-boot-builder-autosave.js`](../src/legacy/chrome-boot-builder-autosave.js)
+[`src/legacy/chrome-boot-builder-autosave/authoring-hints.js`](../src/legacy/chrome-boot-builder-autosave/authoring-hints.js)
 
 - `NUDGE_STORE_KEY` — Generalizes the storage-quota nudge (the sanctioned proactive-hint precedent, ux-
 - `NUDGE_YIELD_MS` — Long enough that a same-tick functional announcement settles and is spoken first, short enough
@@ -3344,6 +3392,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `maybeAddFieldAffordance` — Beside the teach-once toast above, a PERSISTENT one-click door: on a point whose text ends in `key: number`, a "+ property" chip promotes it to a real {prop} in
 - `maybeNudgeTypedLink` — A hand-typed `[[Name]]` that resolveTypedLinks could NOT turn into a link (no point by that
 - `_autosaveDeferred`
+
+[`src/legacy/chrome-boot-builder-autosave/local-autosave.js`](../src/legacy/chrome-boot-builder-autosave/local-autosave.js)
+
 - `storageAdvice` — The localStorage crash-buffer write. With OPFS as the durable store, hitting the
 - `isForeignAutosave` — Two same-origin tabs in browser mode share ONE autosave slot, so the last writer wins and the
 - `_lastSlotWrite`
@@ -3354,6 +3405,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `writeLocalAutosave`
 - `lastAutosaveSavedAt` — Returns the savedAt epoch-ms from the localStorage autosave, or 0 if absent/unreadable.
 - `lastAutosaveFileModified` — (#746) The workspace file's lastModified as we recorded it (_wsKnownModified) at the moment
+
+[`src/legacy/chrome-boot-builder-autosave/document-restore.js`](../src/legacy/chrome-boot-builder-autosave/document-restore.js)
+
 - `loadedFromEmbed` — C1: a self-contained export inlines its outline in #pl-embedded-doc. When that
 - `embedRestoreFailed`
 - `applyAutosaveData` — Apply a parsed autosave payload (root + view prefs) to the live app. Shared by the
@@ -3366,8 +3420,14 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `RESTORE_FAIL_MSG` — WHY a boot restore failed, and what the user can do about it. Pure + Node-testable. (#1136)
 - `restoreFailMessage`
 - `autosaveRestoreFailed`
+
+[`src/legacy/chrome-boot-builder-autosave/starter-documents.js`](../src/legacy/chrome-boot-builder-autosave/starter-documents.js)
+
 - `FIRST_RUN_EXAMPLES` — UXP-126: first-run Examples. On a genuinely-fresh boot (no restored autosave, not a snapshot,
 - `STARTERS` — "Start from an example" gallery (#565). The turnkey solo-RPG content lives in guide/solo-rpg/ (eleven
+
+[`src/legacy/chrome-boot-builder-autosave/welcome-and-import.js`](../src/legacy/chrome-boot-builder-autosave/welcome-and-import.js)
+
 - `startBlankOutline` — (_showingExamples / _adoptingExamples are declared above the boot restore — see the
 - `showExamplesDoc` — Load the Welcome tour AS the whole document: one explicit pick in the Welcome chooser ("Poke a
 - `maybeShowFirstRun`
@@ -3381,5 +3441,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `_welcomeOpen` — var (hoisted, #854's rule): closeIo and adoptDoc are declared thousands of lines ABOVE this and
 - `openStarterGallery`
 - `dismissWelcome` — Dismissing the Welcome chooser is a real exit (#1192), not a deferral (§3c). Clear the pristine
+
+[`src/legacy/chrome-boot-builder-autosave/startup.js`](../src/legacy/chrome-boot-builder-autosave/startup.js)
+
 - `opfsReconciled` — OPFS boot reconcile: localStorage gave us an instant first paint above. OPFS is the
 - `bootReconciled`

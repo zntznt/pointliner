@@ -136,7 +136,7 @@ def collect():
 def source_locations():
     """Map shipped declarations to editable source, not to import lines."""
     locations = {}
-    for directory, pattern in [('legacy', '*.js'), ('core', '*.mjs')]:
+    for directory, pattern in [('legacy', '*.js'), ('legacy', '*/*.js'), ('core', '*.mjs')]:
         for path in sorted((ROOT / 'src' / directory).glob(pattern)):
             source = path.relative_to(ROOT).as_posix()
             for line, text in enumerate(path.read_text(encoding='utf8').split('\n'), 1):

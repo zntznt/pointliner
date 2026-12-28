@@ -26,8 +26,8 @@ during a mutation test: the runner temporarily edits the artifact to test its gu
 | `shell/` | HTML fragments, CSP, style/script boundaries, embedded OPML island and editor chrome. |
 | `assets/` | Embedded Font Awesome subset and typeface CSS. Keep font attribution. |
 | `styles/app.css` | App styles. Runtime palette changes also live in the script. |
-| `legacy/` | Strict-mode preamble, then the 17 domain regions of one classic script. Search by symbol. |
-| `core/` | Standalone ES modules for numbers and durations, formatting, dice, workspace decisions and import parsing. |
+| `legacy/` | Strict-mode preamble, then 17 domain regions of one classic script. A domain can be one file or a directory of feature files. |
+| `core/` | Standalone ES modules for numbers and durations, formatting, dice, workspace decisions, imports, grammar and tables. |
 
 The assembler expands core imports, then concatenates literal bytes, including boundary whitespace. No separators,
 transpilation or minification. Keep UTF-8 and LF, and keep scratch files outside `src/`.
@@ -39,6 +39,28 @@ The output is staged on the same filesystem and renamed into place.
 **The fragments still share a scope.** Do not add runtime imports or load the pieces
 separately. Preserve execution order, especially cache registrations, UI listeners and
 boot. The assembly step changes packaging, not JavaScript semantics.
+
+### Finding and splitting feature files
+
+Start with the [code index](code-index.md) for a named declaration. For listeners,
+registrations and other top-level work, use [manifest order](../src/manifest.json).
+
+| Area | Where to look |
+|---|---|
+| [Editor chrome and startup](../src/legacy/chrome-boot-builder-autosave/) | `file-menu.js`, `toolbar.js` and `theme-and-display.js` control the chrome. Guide entries and starter documents are separate from their dialogs. `startup.js` runs last. |
+| Saving and recovery | In the same directory, start at `autosave-queue.js` for scheduling, `version-store.js` for previous versions and OPFS, `local-autosave.js` for local storage, or `document-restore.js` for loading. |
+| [Math and authoring](../src/legacy/math-variables-authoring/) | Start at `math-evaluation.js` for expressions, `math-formatting.js` for display, or the matching pill, dialog or picker for editing. |
+
+Split a large domain at complete statements, not at a line-count threshold. Replace
+`legacy/name.js` with a contiguous run of `legacy/name/feature.js` entries. Keep
+the domain banner in the first file only. Each part must parse independently; do
+not split a function, array, template literal or comment. Keep separator blank
+lines at the start of the following part. Core imports at this depth start with
+`../../core/` instead of `../core/`. No other nested paths are supported.
+
+For a move-only change, run `node tools/build.mjs --check` **before** regenerating
+anything. The existing HTML must already match. Regenerate the code index for
+the new source paths and run the architecture tests below.
 
 ### Standalone core modules
 

@@ -135,3 +135,41 @@ test('links cannot redirect the source, a part, the manifest or the output', t =
     assert.equal(readFileSync(output, 'utf8'), 'previous');
   }
 });
+
+test('domain parts assemble in manifest order and resolve cores only at the correct depth', t => {
+  const { src, output, manifest, run } = fixture(t);
+  const first = 'legacy/editor/z-start.js', second = 'legacy/editor/a-end.js';
+  mkdirSync(join(src, 'legacy/editor'));
+  mkdirSync(join(src, 'core'));
+  const leaf = 'function value() { return 42; }\n';
+  const use = "\nimport { value } from '../../core/value.mjs';\n";
+  writeFileSync(join(src, 'core/value.mjs'), leaf + 'export { value };\n');
+  writeFileSync(join(src, first), use);
+  writeFileSync(join(src, second), 'use(value());\n');
+  manifest([...parts, first, second]);
+  run(true);
+  const expected = body.join('') + '\n' + leaf + 'use(value());\n';
+  assert.equal(readFileSync(output, 'utf8'), expected);
+  manifest([...parts, first]);
+  run(false); // an unlisted feature is never silently dropped
+  manifest([...parts, first, second, first]);
+  run(false);
+  manifest([...parts, first, second]);
+  for (const wrong of ['../', '../../../', '../../legacy/../']) {
+    writeFileSync(join(src, first), use.replace('../../', wrong));
+    run(false);
+  }
+  writeFileSync(join(src, first), '');
+  writeFileSync(join(src, parts[2]), use);
+  run(false);
+  writeFileSync(join(src, parts[2]), body[2]);
+  writeFileSync(join(src, first), use);
+  for (const path of ['legacy/editor/sub/file.js', 'legacy/editor/test.css', 'legacy/Bad/file.js', 'shell/sub/file.js']) {
+    mkdirSync(join(src, path, '..'), { recursive: true });
+    writeFileSync(join(src, path), 'extra();');
+    manifest([...parts, first, second, path]);
+    run(false);
+    rmSync(join(src, path));
+  }
+  assert.equal(readFileSync(output, 'utf8'), expected);
+});
