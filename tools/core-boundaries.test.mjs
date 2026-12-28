@@ -6,15 +6,17 @@ import { parseSource } from './architecture-map.mjs';
 
 const allowed = new Set(['Math', 'Number', 'String', 'RegExp', 'parseInt', 'parseFloat', 'isFinite', 'undefined']);
 
-// Object.keys(value) and Object.create(null), written plainly. A map without a prototype is how names
-// such as `constructor` stay ordinary keys; any other prototype would be a hidden input.
-function objectCall(identifier) {
+// Allow only the direct, one-argument forms used by parsers and recovery data.
+function dataCall(identifier) {
   const member = identifier.parent, call = member.parent;
   if (member.type !== 'MemberExpression' || member.object !== identifier || member.computed || member.optional ||
       call.type !== 'CallExpression' || call.callee !== member || call.optional || call.arguments.length !== 1) return false;
   const [arg] = call.arguments;
-  return member.property.name === 'keys' ? arg.type !== 'SpreadElement'
-    : member.property.name === 'create' && arg.type === 'Literal' && arg.raw === 'null';
+  if (arg.type === 'SpreadElement') return false;
+  const method = member.property.name;
+  if (identifier.name === 'JSON') return method === 'parse' || method === 'stringify';
+  return method === 'keys' || method === 'entries' ||
+    (method === 'create' && arg.type === 'Literal' && arg.raw === 'null');
 }
 
 function check(code) {
@@ -40,7 +42,7 @@ function check(code) {
     const { name, parent } = identifier;
     // Exact operations the parsers use, not arbitrary static methods.
     if (name === 'Set' && parent.type === 'NewExpression' && parent.callee === identifier) continue;
-    if (name === 'Object' && objectCall(identifier)) continue;
+    if ((name === 'Object' || name === 'JSON') && dataCall(identifier)) continue;
     assert.ok(allowed.has(name), 'ambient dependency: ' + name);
   }
 }
@@ -56,6 +58,11 @@ test('boundary distinguishes local names from hidden inputs and rejects module s
   check(sample('Math.abs(root.document)'));
   check(sample('new Set(Object.keys(root))'));
   check(sample('Object.create(null)'));
+  check(sample('JSON.stringify(Object.entries(JSON.parse(root)))'));
+  for (const expr of ['JSON', 'JSON.parse', 'JSON.parse()', 'JSON.parse(root, root)', 'JSON.stringify(root, root)',
+    'JSON["parse"](root)', 'JSON.parse?.(root)', 'JSON.stringify(...root)', 'new JSON.parse(root)', 'JSON.keys(root)',
+    'Object.parse(root)', 'Object.entries(root, 1)', 'Object.entries(...root)'])
+    assert.throws(() => check(sample(expr)), /ambient dependency/, expr);
   for (const expr of ['Object', 'new Object()', 'Object.create', 'Object.create()', 'Object.create(root)', 'Object.create(undefined)',
     'Object.create("null")', 'Object.create(null, root)', 'Object.create(...root)', 'Object["create"](null)', 'Object?.create(null)',
     'Object.create?.(null)', 'new Object.create(null)', 'root(Object.create)', 'Object.create.call(null, null)', 'Object.keys()',

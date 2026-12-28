@@ -27177,7 +27177,8 @@ test('DIAL: the 3-tier state machine + cycle + persistence is present', () => {
   assert.ok(_src.includes("(e.key===',' || e.key==='<')") && _src.includes('toggleVerbosity(-1)'), 'the Ctrl+Shift+, reverse cycle (toward more guidance) is missing');
   // persistence: any of the 3 tiers restores + re-syncs the body class
   assert.ok(_src.includes('VERBOSITY_TIERS.includes(data.verbosity)'), 'the autosave restore must accept any of the 3 tiers');
-  assert.ok(/JSON\.stringify\(\{ root,[^}]*\bverbosity\b/.test(_src), 'verbosity is not persisted in the autosave payload');
+  assert.match(fnBody(_src, 'recoveryPayload'), /serializeRecovery\(rootNode, \{[^}]*\bverbosity\b/);
+  assert.match(fnBody(_src, 'serializeRecovery'), /const payload = \{ root,[^}]*\bverbosity\b[^}]*\};[\s\S]*return JSON\.stringify\(payload\)/);
 });
 
 test('DIAL: LEAN is the keyboard canvas — blind menu shows a one-line match tip, pencils hidden (lean only)', () => {
@@ -31950,7 +31951,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1167907;
+  const MAX_COMMENT_BYTES = 1165604;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
@@ -37103,9 +37104,12 @@ test('only zoomRoot writes the zoom, and saved work still calls it focusedId', (
   assert.deepEqual(suiteSource('browser').match(set) || [], [], 'nor in the browser tests, where assigning does nothing and says nothing');
   const calls = {}; for (const [, op] of rest.matchAll(/\bzoomRoot\.(\w+)\(/g)) calls[op] = (calls[op] || 0) + 1;
   assert.deepEqual(calls, { to: 4, home: 3, restore: 2 }, 'every place that changes it, each drawn after');
-  // The key, its place and its value are what saved work was written with: three writers, two of undo's, one per open document.
-  assert.equal((rest.match(/JSON\.stringify\(\{ root(?:: rootNode)?, focusedId: zoomRoot\.id, fileName: docLocation\.name,/g) || []).length, 3, 'autosave, its fallback and the restore point');
-  assert.equal((rest.match(/\bfocusedId: zoomRoot\.id\b/g) || []).length, 6);
+  // One recovery adapter, two undo writes and one per open document.
+  assert.match(fnBody(_src, 'recoveryPayload'), /withFoldedActive\(\(\) => serializeRecovery\(rootNode, \{\s*focusedId: zoomRoot\.id, fileName: docLocation\.name,/);
+  for (const name of ['writeAutosavePayloadNow', 'writeLocalAutosave'])
+    assert.ok(fnBody(_src, name).includes("recoveryPayload(root, 'live')"));
+  assert.ok(fnBody(_src, 'capturePayloadOf').includes("recoveryPayload(rootNode, 'restore')"));
+  assert.equal((rest.match(/\bfocusedId: zoomRoot\.id\b/g) || []).length, 4);
   assert.match(fnBody(_src, 'applyAutosaveData'), /buildIndex\(root, null\);[^\n]*\n\s*zoomRoot\.restore\(data\.focusedId\);/, 'read back once the points are indexed');
 });
 
