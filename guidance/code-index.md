@@ -681,7 +681,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## OPML
 
-[`src/legacy/opml-commands-navigation.js`](../src/legacy/opml-commands-navigation.js)
+[`src/legacy/opml-commands-navigation/opml-writing.js`](../src/legacy/opml-commands-navigation/opml-writing.js)
 
 - `headEl` — Doc-level config rides the <head> as underscore-prefixed custom ELEMENTS
 - `headJSONArray`
@@ -692,9 +692,15 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `opmlExtras` — Pure: the [name, value] pairs this build does not know, as an object, or null when there are none.
 - `opmlLoadMessage` — #1834/#1842: what a load could not keep, as one message (or null). `report` is fromOpml's loadReport:
 - `toOpml`
+
+[`src/legacy/opml-commands-navigation/export-exclusion.js`](../src/legacy/opml-commands-navigation/export-exclusion.js)
+
 - `pruneNoexport` — A root-shaped COPY with every `noexport` subtree removed, for the one serializer whose output
 - `noexportIds` — #1698: the ids of every point inside an excluded subtree. The prose exports resolve a link with an
 - `exportExclusionImpact` — What a shared copy loses to those exclusions, so the person exporting learns it BEFORE they hand
+
+[`src/legacy/opml-commands-navigation/opml-reading.js`](../src/legacy/opml-commands-navigation/opml-reading.js)
+
 - `EX_SNIFF` — Encode newlines/tabs/CRs as numeric character references — XML attribute-value
 - `ex`
 - `MAX_OPML_DEPTH` — Max ingestion nesting. Well beyond any real document (deep outlines are a handful
@@ -706,7 +712,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## commands (unified)
 
-[`src/legacy/opml-commands-navigation.js`](../src/legacy/opml-commands-navigation.js)
+[`src/legacy/opml-commands-navigation/command-lists.js`](../src/legacy/opml-commands-navigation/command-lists.js)
 
 - `BLOCK_CMDS` — Point-level commands — change WHAT THIS POINT IS. Triggered by "/".
 - `DEFAULT_STATE_ICONS` — State entries for the / menu, generated per sequence (default + declared) so a
@@ -722,7 +728,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## icons: Font Awesome (subset, embedded) with a unicode fallback
 
-[`src/legacy/opml-commands-navigation.js`](../src/legacy/opml-commands-navigation.js)
+[`src/legacy/opml-commands-navigation/command-icons.js`](../src/legacy/opml-commands-navigation/command-icons.js)
 
 - `FA_OK` — The FA webfont is inlined in the <head> as a base64 woff2 subset, so it is
 - `FA_GLYPHS`
@@ -733,7 +739,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## zoom / breadcrumb
 
-[`src/legacy/opml-commands-navigation.js`](../src/legacy/opml-commands-navigation.js)
+[`src/legacy/opml-commands-navigation/zoom-navigation.js`](../src/legacy/opml-commands-navigation/zoom-navigation.js)
 
 - `commitActiveEdit` — Commit any in-progress edit (flush text + refold artifacts via exitEdit's blur
 - `ZOOM_CLEANUP_KEY` — #1613: the storage key of "Remove unused points on zoom out" (File menu, Settings): whether the point
@@ -748,9 +754,15 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `zoomTo`
 - `ZOOM_TITLE_MIN` — Fit the zoomed point's title inside its max height (--zoom-title-max). Shrink the font
 - `fitZoomTitle`
+
+[`src/legacy/opml-commands-navigation/link-navigation.js`](../src/legacy/opml-commands-navigation/link-navigation.js)
+
 - `followLinkTarget` — Follow a node link to (did, tid): zoom same-doc, switch+zoom cross-doc. The single
 - `followNodeLink`
 - `copyNodeLink` — Copy a ready-to-paste link token for a node onto the clipboard. Always uses the
+
+[`src/legacy/opml-commands-navigation/toasts.js`](../src/legacy/opml-commands-navigation/toasts.js)
+
 - `toastGate` — Minimal transient confirmation toast (no persistent chrome). Self-styled so it
 - `_hintTimer`
 - `_errorHoldUntil`
@@ -775,10 +787,16 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `maybeShowTouchHint`
 - `ptsLabel` — Confirmation-toast helpers (P4-3, UXP-12): every structural/destructive action
 - `countPoints`
+
+[`src/legacy/opml-commands-navigation/clipboard-write.js`](../src/legacy/opml-commands-navigation/clipboard-write.js)
+
 - `fallbackCopy` — #1536: BORROWED FOCUS IS RETURNED (P3). A textarea has to be focused to be selected, and removing
 - `clipboardWriteVia` — #1585: THE clipboard write, as a pure decision over injected parts so it runs in Node. Resolves
 - `writeClipboard` — The only place the app touches the system clipboard (a census in tests/test.mjs holds that).
 - `clipboardFailMessage` — #1585: what a refused clipboard write says, one sentence per door (#1500: one failure, one
+
+[`src/legacy/opml-commands-navigation/breadcrumb.js`](../src/legacy/opml-commands-navigation/breadcrumb.js)
+
 - `zoomOut`
 - `renderBreadcrumb`
 - `fitBreadcrumb` — One line, between the save status and the search field. A long path folds into "…", oldest step
@@ -2667,7 +2685,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## file I/O
 
-[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
+[`src/legacy/persistence-workspace-formats/file-pickers.js`](../src/legacy/persistence-workspace-formats/file-pickers.js)
 
 - `hasFSA`
 - `fsaOk` — #1112: hasFSA is PRESENCE. The method exists in profiles that refuse to open the picker,
@@ -2679,9 +2697,15 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `_pickerInFlight` — Run a picker and classify its failure. Returns { ok, value, outcome } -- outcome is null on
 - `runPicker`
 - `pickerRefusedMessage` — The message a refused picker earns. Names the browser as the cause and the way out, rather than
+
+[`src/legacy/persistence-workspace-formats/document-adoption.js`](../src/legacy/persistence-workspace-formats/document-adoption.js)
+
 - `adoptDoc` — The single runtime chokepoint for making `newRoot` the live document. Every
 - `newFile`
 - `adoptDocWithRestorePoint` — adoptDoc, leaving the outgoing document a restore point: New and both File > Open paths. In default
+
+[`src/legacy/persistence-workspace-formats/file-open-save.js`](../src/legacy/persistence-workspace-formats/file-open-save.js)
+
 - `commitFileName` — Rename the current outline from the menu header. On a Chromium file handle the
 - `openFile`
 - `saveFile`
@@ -2692,7 +2716,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## workspace folder (connect · persist · reconnect)
 
-[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
+[`src/legacy/persistence-workspace-formats/workspace-state.js`](../src/legacy/persistence-workspace-formats/workspace-state.js)
 
 - `hasWorkspace` — A durable on-disk backing folder for the multi-doc workspace. Connecting a folder writes the current
 - `workspaceDir`
@@ -2723,7 +2747,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## document tabs (over the workspace switcher)
 
-[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
+[`src/legacy/persistence-workspace-formats/workspace-decisions.js`](../src/legacy/persistence-workspace-formats/workspace-decisions.js)
 
 - `openTabs` — A tab strip that surfaces the existing workspace switcher: tabs are the documents
 
@@ -2736,7 +2760,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `tabCycle` — The filename `dir` steps away from `active` in the tab order, wrapping. dir = +1 next,
 - `workspaceAffordance` — Pure: the File-menu affordance state machine. Precedence — the capability gate wins
 
-[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
+[`src/legacy/persistence-workspace-formats/workspace-decisions.js`](../src/legacy/persistence-workspace-formats/workspace-decisions.js)
 
 - `firstLineTitle` — Pure: the document's title — its first point's display text, first line, markdown
 - `workspaceFileName` — Pure: the .opml filename to create in the connected folder. Mirrors saveAsFile's
@@ -2755,21 +2779,27 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `bootCopyDiverged` — Pure (#1785): did the file win over a copy of the SAME document that holds something the file
 - `reopenKnownFileMod` — Pure (#1786): the file mtime to compare against on reopen. A reconnect after lost access has the
 
-[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
+[`src/legacy/persistence-workspace-formats/workspace-decisions.js`](../src/legacy/persistence-workspace-formats/workspace-decisions.js)
 
 - `_wsTmpSeq` — Pure: the temp filename for an atomic write. We write here, then move() over the
 - `tmpWriteName`
 
 ## IndexedDB handle store
 
-[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
+[`src/legacy/persistence-workspace-formats/handle-store.js`](../src/legacy/persistence-workspace-formats/handle-store.js)
 
 - `idbOpen` — A FileSystemDirectoryHandle is structured-cloneable but NOT JSON-serializable, so it
 - `idbGet`
 - `idbSet`
 - `idbDel`
+
+[`src/legacy/persistence-workspace-formats/workspace-menu.js`](../src/legacy/persistence-workspace-formats/workspace-menu.js)
+
 - `applyFileModeLabels` — Reflect the current workspace state into the File-menu rows: a connect/reconnect/
 - `renderWorkspaceAffordance`
+
+[`src/legacy/persistence-workspace-formats/document-tabs.js`](../src/legacy/persistence-workspace-formats/document-tabs.js)
+
 - `persistOpenTabs` — Persist the open-tab list so it survives a reload (alongside WORKSPACE_KEY). Best-effort.
 - `restoreOpenTabs` — Restore openTabs from IndexedDB after a workspace (re)connects: drop any file that no
 - `renderDocTabs` — Render the document-tabs strip. Shown ONLY with a connected workspace (gated on
@@ -2778,6 +2808,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `focusDocTab` — Put focus somewhere real after a keyboard close (#1514): left on <body>, the next arrow key has
 - `cycleDocTab` — Cycle to the next/prev open tab (Ctrl/Cmd+Shift+] / [). No-op with <2 tabs.
 - `gotoDocTab` — Jump straight to the Nth open tab, 1-based (Alt/Option+1..9). No-op if there is no such
+
+[`src/legacy/persistence-workspace-formats/folder-connection.js`](../src/legacy/persistence-workspace-formats/folder-connection.js)
+
 - `folderConnectionGuard` — Connect (user gesture): pick a folder, write the doc into it once via the existing OPML
 - `connectWorkspace`
 - `connectAdoptExisting` — #839: the connect-by-opening path — the current doc is blank and the chosen folder
@@ -2788,7 +2821,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## workspace link index (CF-1: scan the folder into the cross-doc index)
 
-[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
+[`src/legacy/persistence-workspace-formats/workspace-link-index.js`](../src/legacy/persistence-workspace-formats/workspace-link-index.js)
 
 - `unmarkedFilesNote` — Scan every .opml file in the connected folder into one in-memory cross-document
 - `scanReparseList` — §5.2 (cross-document-direction.md): which files a rescan must actually re-read + re-parse.
@@ -2801,7 +2834,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## document switcher (brief #5b: the multi-doc workspace)
 
-[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
+[`src/legacy/persistence-workspace-formats/workspace-documents.js`](../src/legacy/persistence-workspace-formats/workspace-documents.js)
 
 - `listWorkspaceNames` — List the connected folder's .opml documents (shaped + sorted by the pure core).
 - `DISCARD_CONFIRM`
@@ -2811,18 +2844,33 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `createWorkspaceNote` — CF-5: create a new note (.opml) in the folder titled `title`, WITHOUT switching to it —
 - `saveToWorkspaceDoc` — File the CURRENT (detached) document into the folder under a collision-safe name and
 - `deleteWorkspaceDoc` — Delete a doc from the folder (confirmed). If it was the current doc, fall through to the
+
+[`src/legacy/persistence-workspace-formats/folder-disconnection.js`](../src/legacy/persistence-workspace-formats/folder-disconnection.js)
+
 - `teardownWorkspace` — Tear down all workspace state and stop auto-writing. Does NOT delete any file or
 - `disconnectWorkspace` — Disconnect: forget the connection and stop auto-writing. Does not delete the file or folder.
 - `degradeWorkspace` — Single degrade point: clear the folder-backed file, flip the affordance to Reconnect,
+
+[`src/legacy/persistence-workspace-formats/workspace-file-writes.js`](../src/legacy/persistence-workspace-formats/workspace-file-writes.js)
+
 - `anchorWorkspaceFile` — sync-safety: record the current workspace file's on-disk lastModified as our
 - `safeWriteOpml` — sync-safety: atomic OPML write. Write to a hidden temp sibling, then move() it over
 - `writeCurrentWorkspaceFile` — All overwrites of the active folder document use one lane. A caller arriving
 - `flushWorkspaceFile` — Background writes leave edits received mid-write to their scheduled autosave.
+
+[`src/legacy/persistence-workspace-formats/external-changes.js`](../src/legacy/persistence-workspace-formats/external-changes.js)
+
 - `handleExternalChange` — sync-safety: the workspace file changed on disk under us (another device via folder
 - `openReconcileDialog` — sync-safety: the 3-way reconcile prompt. Modeled on openConfirmDialog (same io-card
+
+[`src/legacy/persistence-workspace-formats/duplicate-documents.js`](../src/legacy/persistence-workspace-formats/duplicate-documents.js)
+
 - `openDupDocIdDialog` — #745: let the user resolve a duplicate-docId collision — one button per file to KEEP the shared
 - `_dupReconcileRunning` — #745: scan the folder for files sharing a docId and, per collision group, prompt the user to pick
 - `reconcileDuplicateDocIds`
+
+[`src/legacy/persistence-workspace-formats/workspace-watch.js`](../src/legacy/persistence-workspace-formats/workspace-watch.js)
+
 - `_wsObserver` — sync-safety: detect an external change to the OPEN file and reconcile BEFORE the next
 - `checkExternalChange`
 - `startWorkspaceWatch`
@@ -2830,7 +2878,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## #847: same-origin multi-tab presence (lightweight; deliberately NOT live sync)
 
-[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
+[`src/legacy/persistence-workspace-formats/tab-presence.js`](../src/legacy/persistence-workspace-formats/tab-presence.js)
 
 - `PEER_TTL_MS` — Two Pointliner tabs holding the SAME document degrade each other: each tab's flush
 - `PEER_HEARTBEAT_MS`
@@ -2846,12 +2894,15 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## plain-text / markdown export
 
-[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
+[`src/legacy/persistence-workspace-formats/text-flattening.js`](../src/legacy/persistence-workspace-formats/text-flattening.js)
 
 - `frozenTokenText` — UXP-137: the frozen plain-text form of ONE artifact token — the value it currently shows,
 - `flattenArtifacts`
 - `flattenSpoilers` — A one-way export can't conceal, so a spoiler line ">! text" exports as "(spoiler) text"
 - `stripInlineMd` — Strip the inline markdown emphasis markers for a clean plain-text rendering.
+
+[`src/legacy/persistence-workspace-formats/markdown-format.js`](../src/legacy/persistence-workspace-formats/markdown-format.js)
+
 - `MD_NOTE_STRUCT` — #1740: a note is written as plain continuation lines, so a note line shaped like structure (a list
 - `mdNoteLineOut`
 - `mdNoteLineIn` — Strips the escape only where mdNoteLineOut would have added it, so a foreign file's own escapes stay.
@@ -2866,7 +2917,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## #1296: spreadsheet paste → points with tagged number properties
 
-[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
+[`src/legacy/persistence-workspace-formats/spreadsheet-import.js`](../src/legacy/persistence-workspace-formats/spreadsheet-import.js)
 
 - `importCellValue` — Normalize a decoded cell value while preserving literal quotes.
 - `importKeyName` — A header cell → a property key the engine can reference (evalMath idents are [a-z0-9_], and
@@ -2878,22 +2929,25 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `importSplitRow` — One delimited line (the first row of it).
 - `sniffDelimited` — Does this text look like a delimited table? Returns the delimiter ('\t' or ',') or null. Strict on
 
-[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
+[`src/legacy/persistence-workspace-formats/spreadsheet-import.js`](../src/legacy/persistence-workspace-formats/spreadsheet-import.js)
 
 - `tableToPoints` — Parse a delimited table into ONE heading subtree: row 1 is the header (its columns name the props),
 
 ## #1310: CSV export, the OUT-seam mirror of the spreadsheet paste (#1296)
 
-[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
+[`src/legacy/persistence-workspace-formats/csv-export.js`](../src/legacy/persistence-workspace-formats/csv-export.js)
 
 - `csvCell` — A section of
 - `rowsToCsv`
 - `sectionToCsvRows` — A point's child rows → [headerRow, ...dataRows], or null when there is no table to export (fewer than
+
+[`src/legacy/persistence-workspace-formats/markdown-vault-import.js`](../src/legacy/persistence-workspace-formats/markdown-vault-import.js)
+
 - `markdownVaultToPoints` — Import a set of Markdown files (a "vault") into ONE document (#1265). Each file becomes a
 
 ## #1265: BibTeX (.bib) → citations in the document footnote store
 
-[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
+[`src/legacy/persistence-workspace-formats/bibtex-import.js`](../src/legacy/persistence-workspace-formats/bibtex-import.js)
 
 - `LATEX_ACCENT` — Symbol and letter accents, as COMBINING marks: `\"o` → o + U+0308, NFC-normalized to `ö` at the end
 - `bibTranslateLatex` — Translate the LaTeX a .bib file uses to SPELL a name into the characters it means. Split out from
@@ -2909,13 +2963,13 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `parseBibtex` — Parse a BibTeX/BibLaTeX database into entries. A brace-aware SCANNER, not a regex: values nest braces
 - `parseBibEntryBody` — One entry's inside: `key, field = value, field = value`. Split out from parseBibtex so the field
 
-[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
+[`src/legacy/persistence-workspace-formats/bibtex-import.js`](../src/legacy/persistence-workspace-formats/bibtex-import.js)
 
 - `bibToPoints` — A .bib file → ONE heading subtree, each entry a point whose [^key] footnote holds its citation.
 
 ## #1282: read-only shareable web page
 
-[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
+[`src/legacy/persistence-workspace-formats/readonly-html-export.js`](../src/legacy/persistence-workspace-formats/readonly-html-export.js)
 
 - `checkVerdictHtml` — A STATIC page: every pill frozen to its shown value (the flattenArtifacts the Markdown export uses),
 - `readonlyStatic` — Nothing on the page can be pressed: the app's markup, minus its controls and what they would say.
@@ -2928,7 +2982,13 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `readonlyThemeCss` — The app's own rules, fonts and palette, cut down to what `body` uses. The dark palette is for
 - `readonlyExportCsp` — #1890: the shared page opens OUTSIDE the app, where the app's CSP does not reach. Its own policy
 - `docToReadonlyHtml`
+
+[`src/legacy/persistence-workspace-formats/plain-text-format.js`](../src/legacy/persistence-workspace-formats/plain-text-format.js)
+
 - `toPlainText` — Plain-text export: tab-indented hierarchy, markdown emphasis stripped.
+
+[`src/legacy/persistence-workspace-formats/export-downloads.js`](../src/legacy/persistence-workspace-formats/export-downloads.js)
+
 - `downloadText` — `nameOverride` (without extension) lets a partial export (a point / selection) name
 - `exportedNote` — P4: every export reports success, like the self-contained HTML export.
 - `exportMarkdown`
@@ -2939,7 +2999,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## self-contained HTML export (C1)
 
-[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
+[`src/legacy/persistence-workspace-formats/self-contained-export.js`](../src/legacy/persistence-workspace-formats/self-contained-export.js)
 
 - `embedOpmlIntoHtml` — One file that IS the document AND the app: a copy of this whole page with the
 - `exportSelfContainedHtml`
