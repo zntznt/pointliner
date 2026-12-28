@@ -59,6 +59,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `_savePending`
 - `_lastSavedAt`
 - `fileHandle`
+- `workspaceFile`
+- `fileBinding` — The one writer of those two. Read them anywhere; change them only here. Not the name, the folder or its marks.
 - `fileName`
 - `undoStack`
 - `redoStack`
@@ -2274,7 +2276,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `pendingDir`
 - `docViewState` — Per-doc view state: switching between folder docs would otherwise drop you at root with the
 - `captureDocView`
-- `workspaceFile`
 - `workspaceIndex`
 - `_wsIndexGen`
 - `_wsWriting`

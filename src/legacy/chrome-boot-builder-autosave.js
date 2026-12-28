@@ -4890,7 +4890,7 @@ async function reopenPendingFile() {
     const perm = await handle.requestPermission({ mode: 'readwrite' });
     if (pendingFile !== handle || root !== doc || fileHandle || workspaceFile) return;
     if (perm !== 'granted') { flashHint('Permission needed to reopen the file'); return; }
-    fileHandle = handle; retireFileReopen();
+    fileBinding.standalone(handle); retireFileReopen();
     updateFmStatus();
     flashHint('Reopened “' + displayName(fileName) + '”. Saves now write to the file.');
   } catch (_) { flashError('Could not reopen the file'); }
@@ -5446,10 +5446,11 @@ async function restoreEarlierVersion() {
     } else {
       if (data.replacedDocId) data.root.docId = data.replacedDocId;
       retireFileReopen();
-      fileHandle = null;
+      const inFolder = workspaceFile || pendingDir;   // read before the change
+      fileBinding.release();
       standaloneKey = folderKey = null;
       clearLastFileHandle();
-      if (workspaceFile || pendingDir) teardownWorkspace();
+      if (inFolder) teardownWorkspace();
       resetRestoreOwner();
     }
     if (!applyAutosaveData(data)) { flashError('Could not read the earlier version'); return false; }
@@ -6806,7 +6807,7 @@ if (hasFSA) (async function reopenStoredFile() {
     if (!matches()) return;
     const perm = await stored.handle.queryPermission({ mode: 'readwrite' });
     if (!matches()) return;
-    if (perm === 'granted') { fileHandle = stored.handle; updateFmStatus(); }
+    if (perm === 'granted') { fileBinding.standalone(stored.handle); updateFmStatus(); }
     else { pendingFile = stored.handle; showReopenFileBanner(stored.name); }
   } catch (_) { /* A failed lookup must not erase a newer binding in another tab. */ }
 })();
