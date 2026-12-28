@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict';
+
+export function registerFolderReopenTests({ test, skip, fresh, waitFn, swOrigin, settle, getPageErrors }) {
+  // Boot kept a newer local copy of a folder document (closed inside the debounce: pagehide reached
+  // localStorage, the folder write did not) and left it clean, so a tab switch skipped the pre-swap
+  // flush and the file never got it. The kept copy must be unsaved; a copy equal to the file must not.
+  test('a kept boot copy the file lacks is unsaved and written; one the file has is left alone', { skip: skip() }, async () => {
+    const pg = await fresh();
+    const run = async edited => {
+      const after = await pg.evaluate(async edited => {
+        adoptDoc(fromOpml('<?xml version="1.0"?><opml version="2.0"><head><title>N</title><_docid>doc-kept</_docid></head><body>' +
+          '<outline text="on disk"/></body></opml>'));
+        const fileText = toOpml(root);
+        if (edited) root.children[0].text = 'on disk, then typed';
+        localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ root, fileName: 'notes.opml', savedAt: Date.now(), fileModified: 1000 }));
+        root = JSON.parse(localStorage.getItem(AUTOSAVE_KEY)).root; buildIndex(root, null);   // as the boot restore leaves it
+        docLocation.folderFile('notes.opml');   // and this copy came from that folder file
+        window.__writes = [];
+        window.safeWriteOpml = async (dir, name, opml) => { window.__writes.push(opml); };
+        window.anchorWorkspaceFile = async () => {};
+        window.refreshOwnDocInIndex = () => {};
+        const fh = { getFile: async () => ({ lastModified: 1000, size: fileText.length, text: async () => fileText }) };
+        clearTimeout(autosaveTimer); documentEdits.saved();
+        docLocation.resume({ name: 'nb', getFileHandle: async () => fh });
+        await reopenWorkspaceDoc(docLocation.directory, 'notes.opml');
+        return { dirty: documentEdits.dirty, kept: root.children[0].text, anchor: fileVersions.folder.modified, bound: fileBinding.folderHandle === fh };
+      }, edited);
+      await pg.evaluate(() => { clearTimeout(autosaveTimer); writeAutosavePayloadNow(); });   // the debounce the reopen scheduled, or a view tick
+      await waitFn(pg, () => !_wsWriting);
+      return { ...after, ...(await pg.evaluate(() => ({ writes: window.__writes.slice(), dirtyAfter: documentEdits.dirty }))) };
+    };
+
+    const kept = await run(true);
+    assert.equal(kept.bound, true, 'the file handle is rebound');
+    assert.equal(kept.kept, 'on disk, then typed', 'the newer local copy is kept');
+    assert.equal(kept.anchor, 1000, 'anchored to the file as read');
+    assert.equal(kept.dirty, true, 'the file lacks the kept copy, so it is unsaved');
+    assert.equal(kept.writes.length, 1, 'and the normal debounce writes it');
+    assert.ok(/on disk, then typed/.test(kept.writes[0]));
+    assert.equal(kept.dirtyAfter, false, 'then it reads as saved');
+
+    const same = await run(false);
+    assert.equal(same.bound, true);
+    assert.equal(same.dirty, false, 'a copy the file already holds (opened and read) is not unsaved');
+    assert.equal(same.writes.length, 0, 'and rewrites nothing');
+    assert.deepEqual(getPageErrors(), []);
+  });
+
+  // The folder file won over a DIFFERENT document on screen: it was replaced with no restore point and
+  // no word, while the sibling branch (local copy newer) kept it. Both branches keep it now.
+  test('a folder file that replaces a different document leaves that document a restore point', { skip: skip() }, async () => {
+    const pg = await fresh();
+    const r = await pg.evaluate(async () => {
+      const opml = (id, text) => '<?xml version="1.0"?><opml version="2.0"><head><title>N</title><_docid>' + id + '</_docid></head><body>' +
+        '<outline text="' + text + '"/></body></opml>';
+      adoptDoc(fromOpml(opml('doc-other', 'only in the browser')));
+      localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ root, fileName: 'other.opml', savedAt: Date.now(), fileModified: 1000 }));
+      window.__hints = []; window.flashHint = m => { window.__hints.push(m); };
+      window.anchorWorkspaceFile = async () => {}; window.refreshOwnDocInIndex = () => {};
+      const fileText = opml('doc-file', 'from the folder');
+      const fh = { getFile: async () => ({ lastModified: 2000, size: fileText.length, text: async () => fileText }) };   // newer than the 1000 on record
+      clearTimeout(autosaveTimer); documentEdits.saved();
+      docLocation.resume({ name: 'nb', getFileHandle: async () => fh });
+        await reopenWorkspaceDoc(docLocation.directory, 'notes.opml');
+      clearTimeout(autosaveTimer);
+      const kept = readPrevVersions()['doc-other'];
+      return { shown: root.children[0].text, kept: kept ? JSON.parse(kept.prev).root.children[0].text : null, hints: window.__hints };
+    });
+    assert.equal(r.shown, 'from the folder', 'the folder file is loaded');
+    assert.equal(r.kept, 'only in the browser', 'the replaced document is a restore point under its own identity');
+    assert.equal(r.hints.filter(h => /The document open before was kept/.test(h)).length, 1, 'and one message says so');
+    assert.deepEqual(getPageErrors(), []);
+  });
+
+  // #1785: the browser slot records the folder file's mtime from BEFORE the write it triggers, so after
+  // any edit a plain reload read the file as changed elsewhere: it stashed the slot over the rolling
+  // restore point (the only cross-reload undo of an autosaved mistake) and flashed "updated elsewhere",
+  // then flashed again that the restored document was "text you just started". Real OPFS, real reload.
+  test('#1785 reloading a folder document keeps its restore point and claims no outside change', { skip: skip() }, async t => {
+    const origin = swOrigin();
+    const url = await origin.listen();
+    t.after(() => origin.close());
+    const pg = await fresh(url);
+    await pg.context().addInitScript(() => {
+      window.__flashes = [];
+      new MutationObserver(() => {
+        const e = document.getElementById('flash-hint');
+        if (e && e.textContent && window.__flashes[window.__flashes.length - 1] !== e.textContent) window.__flashes.push(e.textContent);
+      }).observe(document, { subtree: true, childList: true, characterData: true });
+    });
+    const reopened = async () => {
+      await waitFn(pg, () => typeof fileBinding !== 'undefined' && !!fileBinding.folderHandle && _opfsReconciled);
+      await settle(pg);   // the reopen's own notices land after it rebinds
+    };
+    const autosave = () => pg.evaluate(async () => {
+      clearTimeout(autosaveTimer); writeAutosavePayloadNow();
+      while (_wsWriting || documentEdits.dirty) await new Promise(r => setTimeout(r, 20));
+    });
+    await pg.evaluate(async () => {
+      const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('reload', { create: true });
+      const r = mkRoot(); r.docId = 'doc-reload'; r.children.push(mkNode('v1'), mkNode('PRECIOUS subtree'));
+      await safeWriteOpml(dir, 'a.opml', toOpml(r));
+      await idbSet(WORKSPACE_KEY, { dir, name: 'a.opml' });
+    });
+    await pg.reload(); await reopened();
+    await pg.evaluate(() => { if (_welcomeOpen) closeIo(); root.children.push(mkNode('edit A')); markDirty(); });
+    await autosave();
+    await pg.evaluate(async () => { await stashPayloadAsPrev(capturePayloadOf(root), root.docId); });   // the copy from before the mistake
+    await pg.evaluate(() => { root.children.splice(1, 1); markDirty(); });                                // the mistake, autosaved
+    await autosave();
+    assert.equal(await pg.evaluate(() => JSON.stringify(earlierVersionForCurrentDoc()).includes('PRECIOUS')), true, 'setup: the restore point holds it');
+    await pg.reload(); await reopened();
+    assert.deepEqual(await pg.evaluate(() => ({
+      texts: root.children.map(n => n.text),
+      restorable: JSON.stringify(earlierVersionForCurrentDoc()).includes('PRECIOUS'),
+      flashes: window.__flashes,
+    })), { texts: ['v1', 'edit A'], restorable: true, flashes: [] });
+    assert.deepEqual(getPageErrors(), []);
+  });
+}
