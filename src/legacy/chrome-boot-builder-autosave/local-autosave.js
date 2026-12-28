@@ -28,16 +28,6 @@ function storageAdvice({ lsFailed = false, quota = false, opfsOk = false, worksp
   return null;
 }
 
-// Two same-origin tabs in browser mode share ONE autosave slot, so the last writer wins and the
-// other tab's document would silently vanish on reload (presence only notices the SAME document).
-// Pure: is the slot's current value a DIFFERENT document another tab wrote while this page was open?
-// `mine` is the payload this tab last wrote (an unchanged slot is ours, whatever doc it holds), and
-// `since` is when this page loaded (a previous session's copy predates it and was restored, not lost).
-function isForeignAutosave(cur, mine, docId, since) {
-  if (!cur || cur === mine || !docId) return false;
-  try { const d = JSON.parse(cur); return !!(d && d.root && d.root.docId && d.root.docId !== docId && d.savedAt > since); }
-  catch (_) { return false; }
-}
 let _lastSlotWrite = null, _foreignSlotNoticed = false;
 // An Open can replace the document with a copy carrying the same id. A rolling
 // snapshot is local to this document only if the previous slot was ours too.
@@ -66,7 +56,7 @@ function keepForeignAutosave(cur) {
 }
 
 function writeLocalAutosave(payload) {
-  if (payload == null) payload = withFoldedActive(() => JSON.stringify({ root, focusedId: zoomRoot.id, fileName: docLocation.name, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), standaloneKey: docLocation.standaloneKey, folderKey: docLocation.folderKey, fileModified: (fileBinding.folderHandle ? fileVersions.folder.modified : 0) }));
+  if (payload == null) payload = recoveryPayload(root, 'live');
   try {
     // UXP-147: roll the OUTGOING value into the prev-snapshot slot before overwriting it, throttled
     // so the snapshot trails by ~SNAPSHOT_EVERY_MS. Skipped past the soft limit (two big copies would

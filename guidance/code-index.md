@@ -3653,15 +3653,24 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `AUTOSAVE_KEY`
 - `AUTOSAVE_PREV_KEY` — UXP-147: ONE rolling pre-overwrite snapshot, so the in-session "Ctrl+Z to undo" promise survives a
 - `SNAPSHOT_EVERY_MS`
-- `PREV_KEEP_DOCS` — The prev-version store is a PER-DOC map { [docId]: { prev, at } }, so switching docs keeps each
+
+[`src/core/recovery.mjs`](../src/core/recovery.mjs)
+
+- `PREV_KEEP_DOCS`
 - `PREV_BYTE_CAP`
-- `parsePrevStore` — Parse the prev-version store into a { [docId]: {prev, at} } map. Migrates the LEGACY single-slot
+- `serializeRecovery` — Only live copies may reconnect to a file. Keep field order stable for stored payload comparisons.
+- `parsePrevStore` — Migrate a single legacy snapshot to a map. A document can itself have the id "root".
+- `rekeyPayloadDocId` — The new id is for lookup only. Remember the original so Restore cannot inherit the current file.
+- `evictPrevVersions` — Charge escaped snapshot strings. Strict mode must leave room for the live write,
+- `isForeignAutosave` — Ignore our own last write and copies from before this page loaded.
+
+[`src/legacy/chrome-boot-builder-autosave/version-store.js`](../src/legacy/chrome-boot-builder-autosave/version-store.js)
+
 - `readPrevVersions`
 - `withPrevStoreLock` — (#846) The prev-version store is ONE localStorage JSON map maintained by read-modify-
+- `recoveryPayload`
 - `capturePayloadOf` — Capture from memory: first-run edits may not have reached the browser slot yet.
 - `stashPayloadAsPrev`
-- `rekeyPayloadDocId` — Rewrite an autosave payload's embedded docId. The reconnect stash keys an identity-
-- `evictPrevVersions` — `strict` drops the keep-at-least-the-newest exemption: the quota-budgeted stash (see
 - `_lastSnapshotAt`
 - `autosaveTimer`
 - `_autosaveIdleCancel`
@@ -3753,7 +3762,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 [`src/legacy/chrome-boot-builder-autosave/local-autosave.js`](../src/legacy/chrome-boot-builder-autosave/local-autosave.js)
 
 - `storageAdvice` — The localStorage crash-buffer write. With OPFS as the durable store, hitting the
-- `isForeignAutosave` — Two same-origin tabs in browser mode share ONE autosave slot, so the last writer wins and the
 - `_lastSlotWrite`
 - `_ownSlot` — An Open can replace the document with a copy carrying the same id. A rolling
 - `restoreOwner` — The store is shared across tabs. A matching document id alone cannot authorize

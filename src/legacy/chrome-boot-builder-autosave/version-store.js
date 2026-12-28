@@ -8,31 +8,7 @@ const AUTOSAVE_KEY = 'pointliner_autosave';
 // always trails the current state by at least that interval (the "a mistake I made a while ago" window).
 const AUTOSAVE_PREV_KEY = 'pointliner_autosave_prev';
 const SNAPSHOT_EVERY_MS = 5 * 60 * 1000;   // 5 min: old enough to predate an unnoticed edit, fresh enough to matter
-// The prev-version store is a PER-DOC map { [docId]: { prev, at } }, so switching docs keeps each
-// doc's restore point.
-// Bounded so a folder of docs can't blow the localStorage ceiling: keep the newest N by `at`, then
-// drop oldest until under a byte cap. evictPrevVersions is the pure core (Node-tested).
-const PREV_KEEP_DOCS = 5;              // how many recently-edited docs keep a restore point
-const PREV_BYTE_CAP  = 3_000_000;      // ~3MB total across all kept prev snapshots (well under STORAGE_SOFT_LIMIT)
-// Parse the prev-version store into a { [docId]: {prev, at} } map. Migrates the LEGACY single-slot
-// format (the value was one snapshot string) into the map under its own docId, so an existing
-// restore point survives the upgrade. Returns {} on anything unreadable. Pure (Node-tested);
-// readPrevVersions is the thin localStorage wrapper.
-function parsePrevStore(raw) {
-  if (!raw) return {};
-  let d; try { d = JSON.parse(raw); } catch (_) { return {}; }
-  if (!d || typeof d !== 'object') return {};
-  // Legacy sniff is STRUCTURAL, not key-name-based: a legacy payload's `.root` is the document
-  // tree (no string `.prev`), while a new-format entry always carries one. Testing only for an
-  // object under the `root` key would misclassify a per-doc map whose docId is literally "root"
-  // (reachable via a hand-edited <_docid>) as legacy, return {}, and the next stash would discard
-  // EVERY document's restore point. (#733)
-  if (d.root && typeof d.root === 'object' && typeof d.root.prev !== 'string') {
-    const id = d.root.docId;
-    return id ? { [id]: { prev: raw, at: 0 } } : {};
-  }
-  return d;
-}
+import { PREV_KEEP_DOCS, PREV_BYTE_CAP, serializeRecovery, parsePrevStore, rekeyPayloadDocId, evictPrevVersions, isForeignAutosave } from '../../core/recovery.mjs';
 function readPrevVersions() {
   let raw; try { raw = localStorage.getItem(AUTOSAVE_PREV_KEY); } catch (_) { return {}; }
   return parsePrevStore(raw);
@@ -53,10 +29,20 @@ function withPrevStoreLock(fn) {
   try { fn(); } catch (_) {}
   return Promise.resolve();
 }
+function recoveryPayload(rootNode, kind) {
+  return withFoldedActive(() => serializeRecovery(rootNode, {
+    focusedId: zoomRoot.id, fileName: docLocation.name, showDone, showNotes, verbosity,
+    forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone,
+    agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW,
+  }, Date.now(), kind === 'live' ? {
+    standaloneKey: docLocation.standaloneKey, folderKey: docLocation.folderKey,
+    fileModified: fileBinding.folderHandle ? fileVersions.folder.modified : 0,
+  } : null));
+}
 // Capture from memory: first-run edits may not have reached the browser slot yet.
 function capturePayloadOf(rootNode) {
   if (!rootNode || !rootNode.docId) return null;
-  try { return withFoldedActive(() => JSON.stringify({ root: rootNode, focusedId: zoomRoot.id, fileName: docLocation.name, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), fileModified: 0 })); }
+  try { return recoveryPayload(rootNode, 'restore'); }
   catch (_) { return null; }
 }
 async function stashPayloadAsPrev(prev, docId, sameDocument = false) {
@@ -72,46 +58,6 @@ async function stashPayloadAsPrev(prev, docId, sameDocument = false) {
     } catch (_) {}
   });
   return ok;
-}
-// Rewrite an autosave payload's embedded docId. The reconnect stash keys an identity-
-// unknown local copy under the doc NOW on screen — but earlierVersionForCurrentDoc
-// defensively rejects an entry whose embedded id differs from its store key (the
-// mis-keyed-entry guard), so the payload itself must carry the new identity too. That
-// key is for lookup only: remember the original identity even if a file copy shares
-// the same id. A rekeyed snapshot must never inherit the current file on Restore.
-function rekeyPayloadDocId(payload, docId) {
-  if (!payload || !docId) return null;
-  try {
-    const d = JSON.parse(payload);
-    if (!d || !d.root || typeof d.root !== 'object') return null;
-    d.replacedDocId = d.root.docId || null;
-    d.root.docId = docId;
-    return JSON.stringify(d);
-  } catch (_) { return null; }
-}
-// `strict` drops the keep-at-least-the-newest exemption: the quota-budgeted stash (see
-// writeLocalAutosave) passes the headroom REMAINING under the live payload as the cap, and
-// keeping an over-budget snapshot there would make the LIVE autosave write throw — losing a
-// restore point is strictly better than tripping autosaveDisabled (#733). Entry cost is the
-// SERIALIZED size (JSON.stringify escapes the embedded snapshot's quotes/backslashes, which
-// roughly doubles a quote-heavy payload), not the raw length.
-function evictPrevVersions(map, keepN = PREV_KEEP_DOCS, byteCap = PREV_BYTE_CAP, strict = false) {
-  if (!map || typeof map !== 'object') return {};
-  // newest-first by `at` (missing/garbage `at` sorts oldest so it's evicted first)
-  const entries = Object.entries(map)
-    .filter(([, v]) => v && typeof v.prev === 'string')
-    .sort((a, b) => (b[1].at || 0) - (a[1].at || 0))
-    .slice(0, keepN);
-  const out = {};
-  let bytes = 0;
-  for (const [id, v] of entries) {
-    const cost = JSON.stringify(v.prev).length + id.length + 16 + (typeof v.owner === 'string' ? v.owner.length + 11 : 0); // serialized entry ≈ escaped prev + key + syntax
-    if (bytes + cost > byteCap && (strict || Object.keys(out).length >= 1)) break;
-    bytes += cost;
-    out[id] = { prev: v.prev, at: v.at || 0 };
-    if (typeof v.owner === 'string') out[id].owner = v.owner;
-  }
-  return out;
 }
 let _lastSnapshotAt = 0;
 let autosaveTimer = null;
