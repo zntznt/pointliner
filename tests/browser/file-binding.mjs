@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 export function registerFileBindingTests({ test, skip, newContext, swOrigin, bootIn, waitFn, slotHas, settle }) {
   // Runs before the app on every load, reloads included.
   const standIns = () => {
-    FileSystemHandle.prototype.queryPermission = async () => 'prompt';   // the browser asks again after a reload
+    // The browser asks again after a reload, unless the test says the user allowed it for good.
+    FileSystemHandle.prototype.queryPermission = async () => sessionStorage.getItem('__allowed') || 'prompt';
     FileSystemHandle.prototype.requestPermission = async () => 'granted';
     window.__disk = async name => (await (await navigator.storage.getDirectory())
       .getDirectoryHandle('file-binding', { create: true })).getFileHandle(name, { create: true });
@@ -482,5 +483,290 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
       assert.deepEqual(result, { overlapped: false, dirty: false });
       assert.deepEqual(pg.__errs, []);
     }
+  });
+
+  // S12: the folder still remembers a.opml, but the document on screen now lives in another file. Both
+  // carry one identity, as a copied file and a Save As do. Files outside the folder are in `elsewhere`.
+  const elsewhere = (pg, name) => pg.evaluate(async n => (await (await (await (await navigator.storage.getDirectory())
+    .getDirectoryHandle('elsewhere', { create: true })).getFileHandle(n, { create: true })).getFile()).text(), name);
+  const folderWritten = pg => waitFn(pg, () => !_wsWriting && !(workspaceFile && dirty));
+  const inFolder = async t => {
+    const pg = await start(t);
+    await pg.evaluate(async () => {
+      const top = await navigator.storage.getDirectory();
+      const dir = await top.getDirectoryHandle('file-binding');
+      const out = await top.getDirectoryHandle('elsewhere', { create: true });
+      window.showDirectoryPicker = async () => dir;
+      window.showOpenFilePicker = async () => [await out.getFileHandle(window.__open)];
+      window.showSaveFilePicker = async () => { window.__savePickers++; return out.getFileHandle(window.__saveTo, { create: true }); };
+    });
+    await menu(pg, '#btn-workspace');
+    await waitFn(pg, async () => !!workspaceFile && !!(await idbGet(WORKSPACE_KEY)));
+    await settle(pg);
+    assert.equal(await pg.evaluate(() => switchWorkspaceDoc('a.opml')), true, 'precondition: a.opml opened from the folder');
+    await edit(pg, 'ONLY-A online');
+    await folderWritten(pg);
+    assert.match(await read(pg, 'a.opml'), /ONLY-A online/, 'precondition: the folder autosaves');
+    assert.equal(await pg.evaluate(async () => (await idbGet(WORKSPACE_KEY)).name), 'a.opml');
+    return pg;
+  };
+  // The next folder write fails, so the app lets go of the folder and offers Reconnect.
+  const loseFolder = async pg => {
+    await pg.evaluate(() => { workspaceDir.getFileHandle = async () => { throw new DOMException('Access lost', 'NotAllowedError'); }; });
+    await edit(pg, 'ONLY-A as access was lost');
+    await waitFn(pg, () => !workspaceFile && !fileHandle && !!pendingDir);
+    assert.match(await read(pg, 'a.opml'), /ONLY-A online/, 'precondition: that edit never reached the folder');
+  };
+  // `reload`: the browser still allows the folder. `reconnect`: the user presses Reconnect folder.
+  const comeBack = async (pg, how) => {
+    if (how === 'reload' || how === 'reload, then reconnect') {
+      await pg.evaluate(allowed => { if (allowed) sessionStorage.setItem('__allowed', 'granted'); }, how === 'reload');
+      await pg.reload();
+      await waitFn(pg, () => typeof _opfsReconciled !== 'undefined' && _opfsReconciled);
+      await waitFn(pg, async () => !!workspaceFile || !!pendingDir || !(await idbGet(WORKSPACE_KEY)));
+    } else await pg.evaluate(() => { if (pendingDir) delete pendingDir.getFileHandle; });
+    if (how !== 'reload') {
+      await pg.locator('#logo-btn').click();
+      if (await pg.locator('#btn-workspace').getAttribute('data-ws-action') === 'reconnect') {
+        await pg.locator('#btn-workspace').click();
+        await waitFn(pg, () => !!workspaceFile);
+      } else await pg.keyboard.press('Escape');
+    }
+    await settle(pg);
+    await folderWritten(pg);   // whatever the return decided to write is in the file
+  };
+  const places = async (t, pg, away) => {
+    const files = { 'a.opml': await read(pg, 'a.opml'), 'b.opml': await read(pg, 'b.opml') };
+    if (away) files['elsewhere/' + away] = await elsewhere(pg, away);   // it may share a name with a folder file
+    const now = await pg.evaluate(files => ({
+      files: Object.fromEntries(Object.entries(files).map(([n, x]) => [n, fromOpml(x).children.map(c => c.text)])),
+      screen: root.children.map(n => n.text),
+      savesTo: (workspaceFile ? 'folder: ' : 'file: ') + (fileHandle ? fileHandle.name : 'none'),
+      restore: earlierVersionForCurrentDoc()?.root.children.map(n => n.text) ?? null,
+    }), files);
+    t.diagnostic(JSON.stringify(now));
+    return { ...now, bytes: files };
+  };
+  // `meanwhile` runs after the last offline edit and before the folder comes back.
+  const folderFileIsLeftAlone = async (t, pg, away, how, meanwhile = async () => {}) => {
+    await edit(pg, 'ONLY-AWAY saved');
+    await save(pg);
+    await edit(pg, 'ONLY-AWAY offline');   // in the browser only
+    await meanwhile(pg);
+    const a = await read(pg, 'a.opml'), b = await read(pg, 'b.opml');
+    const file = await elsewhere(pg, away);
+    assert.match(file, /ONLY-AWAY saved/, 'precondition: the document has its own file');
+    assert.deepEqual(await pg.evaluate(() => [fileHandle.name, workspaceFile]), [away, null]);
+    await comeBack(pg, how);
+    const now = await places(t, pg, away);
+    const held = [now.screen, now.restore, ...Object.values(now.files)].flat();
+    assert.deepEqual({
+      'a.opml untouched': now.bytes['a.opml'] === a,
+      'b.opml untouched': now.bytes['b.opml'] === b,
+      'own file kept its text': now.files['elsewhere/' + away].some(x => x.startsWith('ONLY-AWAY')),
+      'offline edit survives': held.includes('ONLY-AWAY offline'),
+    }, { 'a.opml untouched': true, 'b.opml untouched': true, 'own file kept its text': true, 'offline edit survives': true });
+    assert.deepEqual(pg.__errs, []);
+    return { now, a };
+  };
+
+  const openCopy = async (pg, name) => {
+    await pg.evaluate(async name => {
+      const doc = mkRoot(); doc.docId = root.docId; doc.children = [mkNode('ONLY-AWAY copy')];
+      const out = await (await navigator.storage.getDirectory()).getDirectoryHandle('elsewhere', { create: true });
+      const w = await (await out.getFileHandle(name, { create: true })).createWritable();
+      await w.write(toOpml(doc)); await w.close();
+    }, name);
+    await open(pg, name, 'ONLY-AWAY copy');
+  };
+  // The folder file is on screen, and the copy it replaced comes back whole and asks for a file of its own.
+  const copyOpenedBesideTheFolder = async (t, how, name = 'copy.opml', meanwhile) => {
+    const pg = await inFolder(t);
+    await openCopy(pg, name);
+    const { now, a } = await folderFileIsLeftAlone(t, pg, name, how, meanwhile);
+    assert.deepEqual([now.screen, now.savesTo, now.restore], [now.files['a.opml'], 'folder: a.opml', ['ONLY-AWAY offline']]);
+    assert.match(await pg.locator('#flash-hint').textContent(), /The copy open before was kept: File menu, Restore earlier version/);
+    await pg.evaluate(() => { window.__savePickers = 0; });
+    await restore(pg, 'ONLY-AWAY offline');
+    await save(pg);
+    assert.match(await read(pg, 'c.opml'), /ONLY-AWAY offline/, 'the restored copy went where the user chose');
+    assert.equal(await pg.evaluate(() => window.__savePickers), 1, 'Save asked once');
+    assert.equal(await read(pg, 'a.opml'), a, 'and the folder file is still untouched');
+    assert.deepEqual(pg.__errs, []);
+  };
+  // After Save As the document lives in c.opml, so the old folder must not come back over it.
+  const folderIsLetGo = async pg => assert.deepEqual(await pg.evaluate(async () => ({
+    dir: workspaceDir, pending: pendingDir, stored: await idbGet(WORKSPACE_KEY) ?? null, screen: root.children.map(n => n.text),
+  })), { dir: null, pending: null, stored: null, screen: ['ONLY-AWAY offline'] });
+  const saveAsAfterLosingTheFolder = async (t, how) => {
+    const pg = await inFolder(t);
+    await loseFolder(pg);
+    await save(pg);   // no file to write to, so Save asks: c.opml, outside the folder
+    assert.equal(await pg.evaluate(() => window.__savePickers), 1, 'precondition: Save asked where');
+    await folderFileIsLeftAlone(t, pg, 'c.opml', how);
+    await folderIsLetGo(pg);
+  };
+  const offlineEditsReachTheFolder = async (t, how) => {
+    const pg = await inFolder(t);
+    await loseFolder(pg);
+    await edit(pg, 'ONLY-A offline');
+    const b = await read(pg, 'b.opml');
+    await comeBack(pg, how);
+    const now = await places(t, pg);
+    assert.deepEqual([now.files['a.opml'], now.screen, now.savesTo], [['ONLY-A offline'], ['ONLY-A offline'], 'folder: a.opml']);
+    assert.equal(now.bytes['b.opml'], b, 'and no other file changed');
+    assert.deepEqual(pg.__errs, []);
+  };
+
+  test('file binding: S12 restoring a same-named copy after reconnect must detach the folder target', { skip: skip() }, async t => {
+    const pg = await inFolder(t);
+    const original = await read(pg, 'a.opml');
+    await pg.evaluate(async bytes => {
+      const out = await (await navigator.storage.getDirectory()).getDirectoryHandle('elsewhere');
+      const copy = await out.getFileHandle('a.opml', { create: true });
+      const w = await copy.createWritable();
+      await w.write(bytes); await w.close();
+    }, original);
+    await open(pg, 'a.opml', 'ONLY-A online');
+    await waitFn(pg, () => !!fileHandle && !workspaceFile);
+    await edit(pg, 'copy only');
+    await comeBack(pg, 'reload, then reconnect');
+    assert.equal(await read(pg, 'a.opml'), original);
+    assert.deepEqual(await onScreen(pg), ['ONLY-A online']);
+    await restore(pg, 'copy only');
+    assert.equal(await pg.evaluate(() => !workspaceFile && !fileHandle), true);
+    await save(pg, { to: 'recovered.opml' });
+    assert.match(await read(pg, 'recovered.opml'), /copy only/);
+    assert.equal(await read(pg, 'a.opml'), original);
+    assert.equal(await elsewhere(pg, 'a.opml'), original);
+    assert.deepEqual(pg.__errs, []);
+  });
+
+  test('file binding: S12 a copy opened beside the folder cannot overwrite the folder file after a reload', { skip: skip() }, async t => {
+    await copyOpenedBesideTheFolder(t, 'reload');
+  });
+  test('file binding: S12 a copy opened beside the folder cannot overwrite the folder file after Reconnect', { skip: skip() }, async t => {
+    await copyOpenedBesideTheFolder(t, 'reload, then reconnect');
+  });
+  test('file binding: S12 Save As after losing the folder cannot overwrite the folder file after a reload', { skip: skip() }, async t => {
+    await saveAsAfterLosingTheFolder(t, 'reload');
+  });
+  test('file binding: S12 Save As after losing the folder cannot overwrite the folder file after Reconnect', { skip: skip() }, async t => {
+    await saveAsAfterLosingTheFolder(t, 'reconnect');
+  });
+  test('file binding: S12 control, #1786 offline edits still reach the folder file after a reload', { skip: skip() }, async t => {
+    await offlineEditsReachTheFolder(t, 'reload');
+  });
+  test('file binding: S12 control, #1786 offline edits still reach the folder file after Reconnect', { skip: skip() }, async t => {
+    await offlineEditsReachTheFolder(t, 'reconnect');
+  });
+
+  test('file binding: S12 a copy with the same name as the folder file cannot overwrite it after a reload', { skip: skip() }, async t => {
+    await copyOpenedBesideTheFolder(t, 'reload', 'a.opml');
+  });
+
+  test('file binding: S12 the folder file still opens when the durable copy lands during the reopen', { skip: skip() }, async t => {
+    const pg = await inFolder(t);
+    await openCopy(pg, 'copy.opml');
+    // Hold the durable copy until a restore point is being stored, and that until the copy has landed.
+    await pg.addInitScript(() => {
+      const until = (test, ms) => new Promise(done => {
+        const end = Date.now() + ms, look = () => test() || Date.now() > end ? done() : setTimeout(look, 10); look();
+      });
+      let storing = false;
+      const getFile = FileSystemFileHandle.prototype.getFile;
+      FileSystemFileHandle.prototype.getFile = async function () {
+        if (this.name === 'autosave.json') await until(() => storing, 1500);
+        return getFile.call(this);
+      };
+      const request = navigator.locks.request.bind(navigator.locks);
+      navigator.locks.request = async (name, ...rest) => {
+        if (name === 'pl-prev-store') { storing = true; await until(() => _opfsReconciled, 1500); }
+        return request(name, ...rest);
+      };
+    });
+    const { now } = await folderFileIsLeftAlone(t, pg, 'copy.opml', 'reload');
+    assert.deepEqual([now.screen, now.savesTo, now.restore], [now.files['a.opml'], 'folder: a.opml', ['ONLY-AWAY offline']]);
+  });
+
+  test('file binding: S12 a newer folder file does not drop the offline edit of a copy', { skip: skip() }, async t => {
+    await copyOpenedBesideTheFolder(t, 'reload', 'copy.opml', async pg => {
+      await pg.evaluate(async () => {
+        const doc = mkRoot(); doc.docId = root.docId; doc.children = [mkNode('ONLY-A from another device')];
+        const w = await (await window.__disk('a.opml')).createWritable();
+        await w.write(toOpml(doc)); await w.close();
+      });
+    });
+  });
+
+  test('file binding: S12 a copy that cannot be kept stays on screen and the folder file is left alone', { skip: skip() }, async t => {
+    const pg = await inFolder(t);
+    await openCopy(pg, 'copy.opml');
+    await edit(pg, 'ONLY-AWAY offline');
+    const a = await read(pg, 'a.opml');
+    // Storage is full for restore points only, from the next start on.
+    await pg.addInitScript(() => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k, v) {
+        if (k === 'pointliner_autosave_prev') throw new DOMException('Full', 'QuotaExceededError');
+        return set.call(this, k, v);
+      };
+    });
+    await pg.reload();
+    await waitFn(pg, () => typeof _opfsReconciled !== 'undefined' && _opfsReconciled && !!pendingDir);
+    await menu(pg, '#btn-workspace');
+    await waitFn(pg, () => /could not be kept/.test(document.getElementById('flash-hint')?.textContent));
+    await settle(pg);
+    assert.deepEqual(await onScreen(pg), ['ONLY-AWAY offline']);
+    assert.equal(await pg.evaluate(() => workspaceFile), null, 'the document is not tied to the folder file');
+    await edit(pg, 'ONLY-AWAY typed after');
+    assert.equal(await read(pg, 'a.opml'), a, 'the folder file is untouched');
+    assert.deepEqual(pg.__errs, []);
+  });
+
+  test('file binding: S12 Save As from an unreadable folder file cannot overwrite it once it is repaired', { skip: skip() }, async t => {
+    const pg = await inFolder(t);
+    const a = await read(pg, 'a.opml');
+    const put = text => pg.evaluate(async text => {
+      const w = await (await window.__disk('a.opml')).createWritable(); await w.write(text); await w.close();
+    }, text);
+    await put('<opml');
+    await pg.evaluate(() => sessionStorage.setItem('__allowed', 'granted'));
+    await pg.reload();
+    await waitFn(pg, () => typeof _opfsReconciled !== 'undefined' && _opfsReconciled && !!workspaceDir);
+    await waitFn(pg, () => /Could not read/.test(document.getElementById('flash-hint')?.textContent));
+    await settle(pg);
+    assert.deepEqual(await onScreen(pg), ['ONLY-A online'], 'precondition: the browser copy is on screen');
+    await save(pg, { row: '#btn-save-as' });
+    await put(a);
+    await edit(pg, 'ONLY-AWAY offline');
+    const repaired = await read(pg, 'a.opml');
+    await comeBack(pg, 'reload');
+    const now = await places(t, pg);
+    assert.equal(now.bytes['a.opml'], repaired, 'the repaired file is untouched');
+    assert.ok([now.screen, now.restore].flat().includes('ONLY-AWAY offline'), 'and the edit is not lost');
+    assert.deepEqual(pg.__errs, []);
+  });
+
+  test('file binding: S12 a cancelled or failed Save As keeps the folder waiting for the offline edits', { skip: skip() }, async t => {
+    const pg = await inFolder(t);
+    await loseFolder(pg);
+    await edit(pg, 'ONLY-A offline');
+    const waiting = await pg.evaluate(async () => {
+      const state = async () => [!!pendingDir, fileHandle, (await idbGet(WORKSPACE_KEY))?.name, dirty];
+      const out = [];
+      window.showSaveFilePicker = async () => {   // slower than a refusal, as a person is
+        await new Promise(r => setTimeout(r, 400)); throw new DOMException('Cancelled', 'AbortError');
+      };
+      await saveAsFile(); out.push(await state());
+      window.showSaveFilePicker = async () => ({ name: 'c.opml', createWritable: async () => { throw new Error('disk full'); } });
+      await saveAsFile(); out.push(await state());
+      return out;
+    });
+    assert.deepEqual(waiting, [[true, null, 'a.opml', true], [true, null, 'a.opml', true]]);
+    await comeBack(pg, 'reconnect');
+    const now = await places(t, pg);
+    assert.deepEqual([now.files['a.opml'], now.savesTo], [['ONLY-A offline'], 'folder: a.opml']);
+    assert.deepEqual(pg.__errs, []);
   });
 }

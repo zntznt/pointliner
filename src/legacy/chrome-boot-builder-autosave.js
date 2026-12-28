@@ -4976,7 +4976,7 @@ function cancelPendingAutosave() {
 // The debounce body, extracted so the pagehide flush below can run it synchronously.
 function writeAutosavePayloadNow() {
   cancelPendingAutosave();   // a flush writes now, so the queued idle-time copy must not write again
-  const payload = withFoldedActive(() => JSON.stringify({ root, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), standaloneKey, fileModified: (workspaceFile ? _wsKnownModified : 0) }));
+  const payload = withFoldedActive(() => JSON.stringify({ root, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), standaloneKey, folderKey, fileModified: (workspaceFile ? _wsKnownModified : 0) }));
   // A shared snapshot never writes the browser slot: the embed wins every reload, so it could never
   // read the write back, and the slot belongs to the user's OWN document on this origin.
   if (!loadedFromEmbed) {
@@ -5247,7 +5247,7 @@ function keepForeignAutosave(cur) {
 }
 
 function writeLocalAutosave(payload) {
-  if (payload == null) payload = withFoldedActive(() => JSON.stringify({ root, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), standaloneKey, fileModified: (workspaceFile ? _wsKnownModified : 0) }));
+  if (payload == null) payload = withFoldedActive(() => JSON.stringify({ root, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), standaloneKey, folderKey, fileModified: (workspaceFile ? _wsKnownModified : 0) }));
   try {
     // UXP-147: roll the OUTGOING value into the prev-snapshot slot before overwriting it, throttled
     // so the snapshot trails by ~SNAPSHOT_EVERY_MS. Skipped past the soft limit (two big copies would
@@ -5447,7 +5447,7 @@ async function restoreEarlierVersion() {
       if (data.replacedDocId) data.root.docId = data.replacedDocId;
       retireFileReopen();
       fileHandle = null;
-      standaloneKey = null;
+      standaloneKey = folderKey = null;
       clearLastFileHandle();
       if (workspaceFile || pendingDir) teardownWorkspace();
       resetRestoreOwner();
@@ -5515,6 +5515,7 @@ let autosaveRestoreFailed = null;   // #1136: 'blocked' | 'corrupt' | 'deep' - s
   if (applyAutosaveData(data)) {
     _restoredFromAutosave = true;
     standaloneKey = data.standaloneKey || null;
+    folderKey = data.folderKey || null;
     _lastSlotWrite = raw;
     _ownSlot = true;
   }
@@ -6656,7 +6657,7 @@ refreshIcons();
 // existing localStorage autosave into OPFS the first time (so nobody's current work is
 // stranded in localStorage). Skipped for folder-backed / embedded docs (own source of
 // truth), and guarded on !dirty so it never clobbers edits made before it resolves.
-const bootReconciled = (async function reconcileOpfsOnBoot() {
+const opfsReconciled = (async function reconcileOpfsOnBoot() {
   if (!hasOPFS || loadedFromEmbed || workspaceFile) { _opfsReconciled = true; return; }
   // Capture the doc as restored from localStorage (or empty). If the user somehow typed
   // in the few ms before this async read resolves, root will differ and we won't clobber
@@ -6673,7 +6674,7 @@ const bootReconciled = (async function reconcileOpfsOnBoot() {
       // (>= so a wiped localStorage at 0 still loses to a real OPFS copy) and the user
       // hasn't already typed something new since boot.
       if (data && data.root && opfsSavedAt >= localSavedAt && opfsSavedAt > 0 && !userTypedSinceBoot) {
-        if (applyAutosaveData(data)) standaloneKey = data.standaloneKey || null;
+        if (applyAutosaveData(data)) { standaloneKey = data.standaloneKey || null; folderKey = data.folderKey || null; }
         // Boot showed the Examples doc + banner from an empty localStorage; the OPFS copy is
         // the user's REAL doc. applyAutosaveData (unlike adoptDoc) doesn't clear the first-run state,
         // so the "these are live examples" banner would float over the restored doc AND the
@@ -6692,7 +6693,8 @@ const bootReconciled = (async function reconcileOpfsOnBoot() {
     _opfsReconciled = true;                 // autosave may now run
     if (_autosaveDeferred) { _autosaveDeferred = false; scheduleAutosave(); }
   }
-})().then(handleUrlAppend);   // #465: ?append= / share_target lands AFTER the reconcile, which may swap in the OPFS copy and would erase it
+})();
+const bootReconciled = opfsReconciled.then(handleUrlAppend);   // #465: ?append= / share_target lands AFTER the reconcile, which may swap in the OPFS copy and would erase it
 
 requestAnimationFrame(() => {
   // A shared snapshot (C1) opens in DISPLAY mode: the recipient should see the rendered,
@@ -6749,7 +6751,11 @@ if (hasWorkspace) (async function reopenStoredWorkspace() {
     const stored = await idbGet(WORKSPACE_KEY);
     if (!stored || !stored.dir) return;         // no stored workspace (or pre-#5a format → re-connect)
     const { dir, name } = stored;
+    const id = stored.id || uid();
+    if (!stored.id) await idbSet(WORKSPACE_KEY, { dir, name, id });   // connected before folders had a mark
     const perm = await dir.queryPermission({ mode: 'readwrite' });   // no gesture needed
+    await opfsReconciled;   // finish restoring before either automatic or manual reconnect
+    folderId = id;
     if (perm === 'granted') {
       // This async reopen (#1208) resolves AFTER first-run put a blank doc (+ the Welcome chooser)
       // on screen, and reopenWorkspaceDoc → adoptDoc replaces `root` wholesale and wipes the undo

@@ -32421,7 +32421,7 @@ test('#465 URL-append wiring: hosted-only, param-stripped, plain-text, top-level
   assert.ok(/top level/.test(fn), '#559: no inbox → the toast names the top-level fallback (the capture still lands)');
   // it is called in the boot sequence after render(), and the manifest advertises share_target
   // ...chained on the OPFS boot reconcile, which can swap in the durable copy and erased an earlier append
-  assert.ok(_src.includes('})().then(handleUrlAppend);'), 'called on boot, after the OPFS reconcile');
+  assert.ok(_src.includes('const opfsReconciled = (async function reconcileOpfsOnBoot()') && _src.includes('const bootReconciled = opfsReconciled.then(handleUrlAppend);'), 'called on boot, after the OPFS reconcile');
   assert.ok(!/^handleUrlAppend\(\);/m.test(_src), 'not also called before the reconcile');
   assert.ok(fn.includes('full.slice(0, URL_APPEND_MAX)'), 'the text a link can write is capped');
   assert.ok(fn.includes('${undoHint(IS_TOUCH, MOD)}'), 'the toast names the undo, since any link can trigger the write');
@@ -32500,7 +32500,8 @@ test('folder rename (6a): commitFileName renames the folder file instead of bail
   assert.ok(/workspaceFile\.move\(workspaceDir, target\)/.test(fn), 'it must move() the file within the folder');
   assert.ok(/uniqueWorkspaceName\(others, next\)/.test(fn), 'the rename target is collision-safe against sibling docs');
   assert.ok(/_wsSelfWriting = true;[\s\S]*_wsSelfWriting = false/.test(fn), 'the move is bracketed in _wsSelfWriting so the sync observer ignores it');
-  assert.ok(/idbSet\(WORKSPACE_KEY, \{ dir: workspaceDir, name: target \}\)/.test(fn), 'the reopen-on-load pointer updates to the new name');
+  assert.ok(/await rememberFolderDoc\(workspaceDir, target\)/.test(fn), 'the reopen-on-load pointer updates to the new name');
+  assert.ok(/return idbSet\(WORKSPACE_KEY, \{ dir, name, id: folderId \}\)/.test(fnBody(_src, 'rememberFolderDoc')), 'with the folder mark a reopen checks');
   assert.ok(/openTabs = openTabs\.map\(n => n === prevName \? target : n\)/.test(fn), 'the open-tab strip follows the rename');
   // the inline-rename begin() no longer blocks folder mode
   assert.ok(_src.includes('if (editing) return;') && !/if \(editing \|\| workspaceDir\) return;/.test(_src), 'begin() must not bail on folder mode anymore');

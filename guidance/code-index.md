@@ -2291,6 +2291,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `LASTFILE_KEY`
 - `standaloneKey` — Names and even document ids can coincide for different files. Pair the
 - `saveLastFileHandle`
+- `folderId` — Which folder file the document on screen came from. It travels with the autosave, so a reopen can
+- `folderKey`
+- `folderKeyFor`
+- `rememberFolderDoc`
 - `clearLastFileHandle`
 
 ## document tabs (over the workspace switcher)
@@ -2339,7 +2343,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `connectAdoptExisting` — #839: the connect-by-opening path — the current doc is blank and the chosen folder
 - `reconnectWorkspace` — Reconnect (user gesture): a stored handle was rehydrated but lacks permission; re-request
 - `otherDocumentLoses` — Reopen the workspace doc from disk, honoring newer-wins, and rebind for auto-write.
-- `reopenWorkspaceDoc`
+- `keepUnprovenCopy` — The file is about to replace a copy that nothing ties to it. Returns 'same' when the file already holds
+- `reopenWorkspaceDoc` — Returns 'told' instead of true when it already said what happened to the document on screen.
 
 ## workspace link index (CF-1: scan the folder into the cross-doc index)
 
@@ -2991,4 +2996,5 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `_welcomeOpen` — var (hoisted, #854's rule): closeIo and adoptDoc are declared thousands of lines ABOVE this and
 - `openStarterGallery`
 - `dismissWelcome` — Dismissing the Welcome chooser is a real exit (#1192), not a deferral (§3c). Clear the pristine
-- `bootReconciled` — OPFS boot reconcile: localStorage gave us an instant first paint above. OPFS is the
+- `opfsReconciled` — OPFS boot reconcile: localStorage gave us an instant first paint above. OPFS is the
+- `bootReconciled`

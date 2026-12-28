@@ -2391,6 +2391,7 @@ test('a kept boot copy the file lacks is unsaved and written; one the file has i
       if (edited) root.children[0].text = 'on disk, then typed';
       localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ root, fileName: 'notes.opml', savedAt: Date.now(), fileModified: 1000 }));
       root = JSON.parse(localStorage.getItem(AUTOSAVE_KEY)).root; buildIndex(root, null);   // as the boot restore leaves it
+      folderKey = folderKeyFor('notes.opml');   // and this copy came from that folder file
       window.__writes = [];
       window.safeWriteOpml = async (dir, name, opml) => { window.__writes.push(opml); };
       window.anchorWorkspaceFile = async () => {};
