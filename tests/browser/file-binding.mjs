@@ -87,7 +87,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
       let prompts = 0;
       openReconcileDialog = async () => { prompts++; return 'later'; };
       root.children[0].text = 'local edits'; markDirty(); cancelPendingAutosave();
-      const w = await workspaceFile.createWritable();
+      const w = await fileBinding.folderHandle.createWritable();
       await w.write('external edits'); await w.close();
       await saveFile();
       await commitFileName('renamed');
@@ -345,7 +345,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     await menu(pg, '#btn-new');
     await pg.getByRole('button', { name: 'New document', exact: true }).click();
     await pg.getByRole('button', { name: 'Create', exact: true }).click();
-    await waitFn(pg, () => docIsBlank(root) && !fileHandle);
+    await waitFn(pg, () => docIsBlank(root) && !fileBinding.handle);
     await pressReopenIfShown(pg);
     await edit(pg, 'ONLY-NEW');
     await save(pg);
@@ -452,7 +452,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
       await open(pg, 'a.opml', 'ONLY-A');
       const result = await pg.evaluate(async fail => {
         workspaceDir = await (await navigator.storage.getDirectory()).getDirectoryHandle('file-binding');
-        workspaceFile = fileHandle;
+        fileBinding.folder(fileBinding.handle);
         await anchorWorkspaceFile();
         const proto = FileSystemFileHandle.prototype;
         const move = proto.move, create = proto.createWritable;
@@ -489,7 +489,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
   // carry one identity, as a copied file and a Save As do. Files outside the folder are in `elsewhere`.
   const elsewhere = (pg, name) => pg.evaluate(async n => (await (await (await (await navigator.storage.getDirectory())
     .getDirectoryHandle('elsewhere', { create: true })).getFileHandle(n, { create: true })).getFile()).text(), name);
-  const folderWritten = pg => waitFn(pg, () => !_wsWriting && !(workspaceFile && dirty));
+  const folderWritten = pg => waitFn(pg, () => !_wsWriting && !(fileBinding.folderHandle && dirty));
   const inFolder = async t => {
     const pg = await start(t);
     await pg.evaluate(async () => {
@@ -501,7 +501,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
       window.showSaveFilePicker = async () => { window.__savePickers++; return out.getFileHandle(window.__saveTo, { create: true }); };
     });
     await menu(pg, '#btn-workspace');
-    await waitFn(pg, async () => !!workspaceFile && !!(await idbGet(WORKSPACE_KEY)));
+    await waitFn(pg, async () => !!fileBinding.folderHandle && !!(await idbGet(WORKSPACE_KEY)));
     await settle(pg);
     assert.equal(await pg.evaluate(() => switchWorkspaceDoc('a.opml')), true, 'precondition: a.opml opened from the folder');
     await edit(pg, 'ONLY-A online');
@@ -514,7 +514,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
   const loseFolder = async pg => {
     await pg.evaluate(() => { workspaceDir.getFileHandle = async () => { throw new DOMException('Access lost', 'NotAllowedError'); }; });
     await edit(pg, 'ONLY-A as access was lost');
-    await waitFn(pg, () => !workspaceFile && !fileHandle && !!pendingDir);
+    await waitFn(pg, () => !fileBinding.folderHandle && !fileBinding.handle && !!pendingDir);
     assert.match(await read(pg, 'a.opml'), /ONLY-A online/, 'precondition: that edit never reached the folder');
   };
   // `reload`: the browser still allows the folder. `reconnect`: the user presses Reconnect folder.
@@ -523,13 +523,13 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
       await pg.evaluate(allowed => { if (allowed) sessionStorage.setItem('__allowed', 'granted'); }, how === 'reload');
       await pg.reload();
       await waitFn(pg, () => typeof _opfsReconciled !== 'undefined' && _opfsReconciled);
-      await waitFn(pg, async () => !!workspaceFile || !!pendingDir || !(await idbGet(WORKSPACE_KEY)));
+      await waitFn(pg, async () => !!fileBinding.folderHandle || !!pendingDir || !(await idbGet(WORKSPACE_KEY)));
     } else await pg.evaluate(() => { if (pendingDir) delete pendingDir.getFileHandle; });
     if (how !== 'reload') {
       await pg.locator('#logo-btn').click();
       if (await pg.locator('#btn-workspace').getAttribute('data-ws-action') === 'reconnect') {
         await pg.locator('#btn-workspace').click();
-        await waitFn(pg, () => !!workspaceFile);
+        await waitFn(pg, () => !!fileBinding.folderHandle);
       } else await pg.keyboard.press('Escape');
     }
     await settle(pg);
@@ -541,7 +541,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     const now = await pg.evaluate(files => ({
       files: Object.fromEntries(Object.entries(files).map(([n, x]) => [n, fromOpml(x).children.map(c => c.text)])),
       screen: root.children.map(n => n.text),
-      savesTo: (workspaceFile ? 'folder: ' : 'file: ') + (fileHandle ? fileHandle.name : 'none'),
+      savesTo: (fileBinding.folderHandle ? 'folder: ' : 'file: ') + (fileBinding.handle ? fileBinding.handle.name : 'none'),
       restore: earlierVersionForCurrentDoc()?.root.children.map(n => n.text) ?? null,
     }), files);
     t.diagnostic(JSON.stringify(now));
@@ -556,7 +556,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     const a = await read(pg, 'a.opml'), b = await read(pg, 'b.opml');
     const file = await elsewhere(pg, away);
     assert.match(file, /ONLY-AWAY saved/, 'precondition: the document has its own file');
-    assert.deepEqual(await pg.evaluate(() => [fileHandle.name, workspaceFile]), [away, null]);
+    assert.deepEqual(await pg.evaluate(() => [fileBinding.handle.name, fileBinding.folderHandle]), [away, null]);
     await comeBack(pg, how);
     const now = await places(t, pg, away);
     const held = [now.screen, now.restore, ...Object.values(now.files)].flat();
@@ -628,13 +628,13 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
       await w.write(bytes); await w.close();
     }, original);
     await open(pg, 'a.opml', 'ONLY-A online');
-    await waitFn(pg, () => !!fileHandle && !workspaceFile);
+    await waitFn(pg, () => !!fileBinding.handle && !fileBinding.folderHandle);
     await edit(pg, 'copy only');
     await comeBack(pg, 'reload, then reconnect');
     assert.equal(await read(pg, 'a.opml'), original);
     assert.deepEqual(await onScreen(pg), ['ONLY-A online']);
     await restore(pg, 'copy only');
-    assert.equal(await pg.evaluate(() => !workspaceFile && !fileHandle), true);
+    assert.equal(await pg.evaluate(() => !fileBinding.folderHandle && !fileBinding.handle), true);
     await save(pg, { to: 'recovered.opml' });
     assert.match(await read(pg, 'recovered.opml'), /copy only/);
     assert.equal(await read(pg, 'a.opml'), original);
@@ -718,7 +718,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     await waitFn(pg, () => /could not be kept/.test(document.getElementById('flash-hint')?.textContent));
     await settle(pg);
     assert.deepEqual(await onScreen(pg), ['ONLY-AWAY offline']);
-    assert.equal(await pg.evaluate(() => workspaceFile), null, 'the document is not tied to the folder file');
+    assert.equal(await pg.evaluate(() => fileBinding.folderHandle), null, 'the document is not tied to the folder file');
     await edit(pg, 'ONLY-AWAY typed after');
     assert.equal(await read(pg, 'a.opml'), a, 'the folder file is untouched');
     assert.deepEqual(pg.__errs, []);
@@ -753,7 +753,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     await loseFolder(pg);
     await edit(pg, 'ONLY-A offline');
     const waiting = await pg.evaluate(async () => {
-      const state = async () => [!!pendingDir, fileHandle, (await idbGet(WORKSPACE_KEY))?.name, dirty];
+      const state = async () => [!!pendingDir, fileBinding.handle, (await idbGet(WORKSPACE_KEY))?.name, dirty];
       const out = [];
       window.showSaveFilePicker = async () => {   // slower than a refusal, as a person is
         await new Promise(r => setTimeout(r, 400)); throw new DOMException('Cancelled', 'AbortError');

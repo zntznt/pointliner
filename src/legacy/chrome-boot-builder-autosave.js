@@ -122,10 +122,10 @@ const SS_TITLE = {
 function saveStatusState() {
   return {
     hidden: (typeof _showingExamples !== 'undefined' && _showingExamples) || (typeof _welcomeOpen !== 'undefined' && _welcomeOpen),
-    noStore: autosaveDisabled && !opfsOk && !workspaceFile,
+    noStore: autosaveDisabled && !opfsOk && !fileBinding.folderHandle,
     unsavedToDisk: unsavedToDisk(),
     pending: !!_savePending,
-    folder: !!workspaceFile,
+    folder: !!fileBinding.folderHandle,
     savedAt: _lastSavedAt || lastAutosaveSavedAt(),
     now: Date.now(),
   };
@@ -161,7 +161,7 @@ function fmStatusLine({ fileName, route, folder, dirty, saveKey } = {}) {
 function updateFmStatus() {
   const status = document.getElementById('fm-status');
   if (!status) return;
-  status.textContent = fmStatusLine({ fileName, route: currentSaveRoute(), folder: !!workspaceFile, dirty, saveKey: fmtKey('S') });
+  status.textContent = fmStatusLine({ fileName, route: currentSaveRoute(), folder: !!fileBinding.folderHandle, dirty, saveKey: fmtKey('S') });
 }
 
 const fmtKey = k => (typeof IS_MAC !== 'undefined' && IS_MAC) ? '⌘' + k : 'Ctrl+' + k;
@@ -197,7 +197,7 @@ function openFileMenu() {
   const restoreRow = document.getElementById('btn-restore');
   if (restoreRow) {
     const canRestore = hasEarlierVersion();
-    const noStore = autosaveDisabled && !opfsOk && !workspaceFile;
+    const noStore = autosaveDisabled && !opfsOk && !fileBinding.folderHandle;
     restoreRow.style.display = noStore ? 'none' : '';
     restoreRow.classList.toggle('is-disabled', !canRestore);
     restoreRow.setAttribute('aria-disabled', canRestore ? 'false' : 'true');
@@ -4727,7 +4727,7 @@ async function writeOpfsAutosave(payload) {
     // hard warning instead of failing silently. localStorage runs synchronously earlier in the
     // same autosave tick, so autosaveDisabled already reflects its outcome; showStorageWarn dedups.
     if (autosaveDisabled) {
-      const advice = storageAdvice({ lsFailed: true, quota: _lastLsQuota, opfsOk: false, workspaceFile: !!workspaceFile });
+      const advice = storageAdvice({ lsFailed: true, quota: _lastLsQuota, opfsOk: false, workspaceFile: !!fileBinding.folderHandle });
       if (advice) showStorageWarn(advice.level, advice.message);
     }
     return false;
@@ -4885,10 +4885,10 @@ document.getElementById('storage-warn-close').addEventListener('click', () => {
 });
 async function reopenPendingFile() {
   const handle = pendingFile, doc = root;
-  if (!handle || fileHandle || workspaceFile) return;
+  if (!handle || fileBinding.handle || fileBinding.folderHandle) return;
   try {
     const perm = await handle.requestPermission({ mode: 'readwrite' });
-    if (pendingFile !== handle || root !== doc || fileHandle || workspaceFile) return;
+    if (pendingFile !== handle || root !== doc || fileBinding.handle || fileBinding.folderHandle) return;
     if (perm !== 'granted') { flashHint('Permission needed to reopen the file'); return; }
     fileBinding.standalone(handle); retireFileReopen();
     updateFmStatus();
@@ -4946,7 +4946,7 @@ function scheduleAutosave() {
   // localStorage crash-buffer. Folder-backed docs (brief #4) ALSO write to the user's
   // disk. Only bail when there is NO durable store at all: localStorage disabled AND no
   // OPFS AND no folder. With OPFS present, a too-large tree still autosaves to OPFS.
-  if (autosaveDisabled && !opfsOk && !workspaceFile) return;   // #1113: capability, not presence
+  if (autosaveDisabled && !opfsOk && !fileBinding.folderHandle) return;   // #1113: capability, not presence
   if (_showingExamples) return;   // UXP-126: the pristine first-run Examples doc never persists as the user's doc
   if (_welcomeOpen) return;       // #1192: nor does the blank document sitting under the Welcome chooser, until a pick
   // Boot race guard: until the OPFS boot reconcile has run, do NOT autosave at all — a
@@ -4976,7 +4976,7 @@ function cancelPendingAutosave() {
 // The debounce body, extracted so the pagehide flush below can run it synchronously.
 function writeAutosavePayloadNow() {
   cancelPendingAutosave();   // a flush writes now, so the queued idle-time copy must not write again
-  const payload = withFoldedActive(() => JSON.stringify({ root, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), standaloneKey, folderKey, fileModified: (workspaceFile ? _wsKnownModified : 0) }));
+  const payload = withFoldedActive(() => JSON.stringify({ root, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), standaloneKey, folderKey, fileModified: (fileBinding.folderHandle ? _wsKnownModified : 0) }));
   // A shared snapshot never writes the browser slot: the embed wins every reload, so it could never
   // read the write back, and the slot belongs to the user's OWN document on this origin.
   if (!loadedFromEmbed) {
@@ -4996,7 +4996,7 @@ function writeAutosavePayloadNow() {
   // entire tree on every drag frame of a Gantt resize.
   //
   // Gate view-only ticks here. Manual saves, first writes and conflict decisions share the writer. (#1440)
-  if (workspaceFile && dirty) flushWorkspaceFile();    // continuous folder write (brief #4) — coalesced, not awaited
+  if (fileBinding.folderHandle && dirty) flushWorkspaceFile();    // continuous folder write (brief #4) — coalesced, not awaited
   maybeBackupNudge(payload.length);                    // UXP-119: gentle backup reminder on the weakest durability tier
   _lastSavedAt = Date.now(); _savePending = false; updateSaveStatus();   // #1268: the working copy is written; the chip settles to "Saved just now"
 }
@@ -5021,7 +5021,7 @@ const BACKUP_NUDGE_MIN = 4000; // chars — a doc with a paragraph or two of rea
 function maybeBackupNudge(size) {
   // "Save is a plain download" by capability, not hasFSA: a profile that refused the picker is
   // exactly the one whose browser storage is likeliest to be wiped. (#1583)
-  if (_backupNudged || currentSaveRoute() !== 'download' || workspaceFile || storageWarnState) return;
+  if (_backupNudged || currentSaveRoute() !== 'download' || fileBinding.folderHandle || storageWarnState) return;
   if (size < BACKUP_NUDGE_MIN) return;
   _backupNudged = true;
   showStorageWarn('soft', 'Your document lives in this browser only. Save to a file to keep a backup you can reopen.');
@@ -5192,8 +5192,8 @@ let _autosaveDeferred = false;   // an autosave was requested before reconcile f
 //
 // `quota` distinguishes a real QuotaExceededError from any other throw (SecurityError, a blocked
 // profile). Returns null when nothing is wrong.
-function storageAdvice({ lsFailed = false, quota = false, opfsOk = false, workspaceFile = false, oversize = false } = {}) {
-  if (workspaceFile) return null;                       // the folder file is the durable copy
+function storageAdvice({ lsFailed = false, quota = false, opfsOk = false, workspaceFile: backed = false, oversize = false } = {}) {
+  if (backed) return null;                       // the folder file is the durable copy
   if (lsFailed && !opfsOk) {
     return quota
       ? { level: 'hard', durable: false, why: 'quota',
@@ -5247,7 +5247,7 @@ function keepForeignAutosave(cur) {
 }
 
 function writeLocalAutosave(payload) {
-  if (payload == null) payload = withFoldedActive(() => JSON.stringify({ root, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), standaloneKey, folderKey, fileModified: (workspaceFile ? _wsKnownModified : 0) }));
+  if (payload == null) payload = withFoldedActive(() => JSON.stringify({ root, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), standaloneKey, folderKey, fileModified: (fileBinding.folderHandle ? _wsKnownModified : 0) }));
   try {
     // UXP-147: roll the OUTGOING value into the prev-snapshot slot before overwriting it, throttled
     // so the snapshot trails by ~SNAPSHOT_EVERY_MS. Skipped past the soft limit (two big copies would
@@ -5306,7 +5306,7 @@ function writeLocalAutosave(payload) {
     // other durable sink exists -- and that question is answered by capability, not presence. (#1113)
     const quota = !!(e && (e.name === 'QuotaExceededError' || e.code === 22 || e.name === 'NS_ERROR_DOM_QUOTA_REACHED'));
     _lastLsQuota = quota;
-    const advice = storageAdvice({ lsFailed: true, quota, opfsOk, workspaceFile: !!workspaceFile });
+    const advice = storageAdvice({ lsFailed: true, quota, opfsOk, workspaceFile: !!fileBinding.folderHandle });
     if (advice) showStorageWarn(advice.level, advice.message);
   }
 }
@@ -5427,7 +5427,7 @@ function hasEarlierVersion() { return earlierVersionForCurrentDoc() !== null; }
 
 // Only a version known to belong to this document can keep its save target.
 async function restoreEarlierVersion() {
-  const original = root, target = fileHandle, generation = _editGen;
+  const original = root, target = fileBinding.handle, generation = _editGen;
   const data = earlierVersionForCurrentDoc();   // UXP-165: only this document's snapshot
   if (!data) { flashHint('No earlier version to restore'); return false; }
   if (unsavedToDisk() && !await openConfirmDialog({
@@ -5435,7 +5435,7 @@ async function restoreEarlierVersion() {
     message: 'This replaces the current document with the last auto-saved snapshot. Changes not saved to a file will be replaced.',
     confirmLabel: 'Restore', cancelLabel: 'Keep current',
   })) return false;
-  if (root !== original || fileHandle !== target || _editGen !== generation) return false;
+  if (root !== original || fileBinding.handle !== target || _editGen !== generation) return false;
   try {
     if (treeDepthExceeds(data.root)) { flashError('Could not read the earlier version'); return false; }
     const outgoing = capturePayloadOf(root);
@@ -5446,7 +5446,7 @@ async function restoreEarlierVersion() {
     } else {
       if (data.replacedDocId) data.root.docId = data.replacedDocId;
       retireFileReopen();
-      const inFolder = workspaceFile || pendingDir;   // read before the change
+      const inFolder = fileBinding.folderHandle || pendingDir;   // read before the change
       fileBinding.release();
       standaloneKey = folderKey = null;
       clearLastFileHandle();
@@ -6659,7 +6659,7 @@ refreshIcons();
 // stranded in localStorage). Skipped for folder-backed / embedded docs (own source of
 // truth), and guarded on !dirty so it never clobbers edits made before it resolves.
 const opfsReconciled = (async function reconcileOpfsOnBoot() {
-  if (!hasOPFS || loadedFromEmbed || workspaceFile) { _opfsReconciled = true; return; }
+  if (!hasOPFS || loadedFromEmbed || fileBinding.folderHandle) { _opfsReconciled = true; return; }
   // Capture the doc as restored from localStorage (or empty). If the user somehow typed
   // in the few ms before this async read resolves, root will differ and we won't clobber
   // their edit with the OPFS copy. Autosave is held (scheduleAutosave gate) until below.
@@ -6796,7 +6796,7 @@ if (hasWorkspace) (async function reopenStoredWorkspace() {
 // gesture, surface a one-click Reopen banner (P4, not silent). A moved/renamed file is forgotten.
 if (hasFSA) (async function reopenStoredFile() {
   const generation = reopenGeneration;
-  const current = () => generation === reopenGeneration && !fileHandle && !workspaceFile && !workspaceDir && !pendingDir;
+  const current = () => generation === reopenGeneration && !fileBinding.handle && !fileBinding.folderHandle && !workspaceDir && !pendingDir;
   if (loadedFromEmbed || workspaceDir || pendingDir) return;   // a folder tier is handling reopen
   try {
     await bootReconciled;

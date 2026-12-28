@@ -1291,7 +1291,7 @@ function syncDayRollover(today = dueDateToday()) {
 //   unsavedToDisk()   — dirty AND there is a target we haven't written to (or one that vanished:
 //                       a shared snapshot has no target, and autosaveDisabled+no-OPFS means the
 //                       browser backup itself failed, so those are genuine loss risks too).
-function diskTargetOpen() { return !!(fileHandle || workspaceFile); }
+function diskTargetOpen() { return !!(fileBinding.handle || fileBinding.folderHandle); }
 function unsavedToDisk() {
   if (!dirty) return false;
   if (diskTargetOpen()) return true;                        // a named target with unwritten edits
