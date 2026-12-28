@@ -200,6 +200,14 @@ the individual modules. They own the shared VM fixtures and browser lifecycle re
 A module registers synchronously **at the original location**: browser shard selection
 uses the registration ordinal. Never register through a top-level await or a dynamic import.
 
+For storage changes, start in `tests/unit/`:
+
+- `document-id` covers portable OPML identity. `document-location` covers names, provenance and save handles; `file-versions` covers the disk state they refer to.
+- `document-edits`, `folder-write-safety` and `workspace-reopen` check writes across edits and reconnects. `previous-versions` and `document-restore` check recovery.
+- Import tests are split by format and feedback. For HTML, `embedded-document` covers the runnable copy and `readonly-export` the static page. `untrusted-files` exercises malformed input.
+
+For actual disk writes and delayed browser permissions, use `tests/browser/file-binding.mjs` and `tests/browser/document-updates.mjs` through the browser runner.
+
 CI runs the browser suite in two round-robin halves. The required `browser-smoke`
 check passes only if both succeed. To reproduce one worker with Playwright installed,
 run `POINTLINER_REQUIRE_BROWSER=1 POINTLINER_BROWSER_SHARD=1/2 node --test tests/browser.mjs`
