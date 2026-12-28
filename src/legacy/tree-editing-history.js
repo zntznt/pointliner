@@ -1291,7 +1291,7 @@ function syncDayRollover(today = dueDateToday()) {
 //                       browser backup itself failed, so those are genuine loss risks too).
 function diskTargetOpen() { return !!(fileBinding.handle || fileBinding.folderHandle); }
 function unsavedToDisk() {
-  if (!dirty) return false;
+  if (!documentEdits.dirty) return false;
   if (diskTargetOpen()) return true;                        // a named target with unwritten edits
   if (loadedFromEmbed) return true;                         // a shared snapshot: reload discards edits (UXP-102)
   if (autosaveDisabled && !opfsOk) return true;             // #1113: capability, not presence -- browser auto-backup failed, only memory holds it
@@ -1313,7 +1313,7 @@ function refreshEditIndicators() {
   updateDirtyDot();
 }
 function markDirty() {
-  recordDocumentEdit();
+  documentEdits.edit();
   refreshEditIndicators();
   scheduleAutosave();
   scheduleVarPanelUpdate();
@@ -1578,7 +1578,7 @@ function redo() {
   applyEntry(redoStack.pop(), undoStack, 'next');
 }
 function markClean() {
-  recordDocumentSaved();
+  documentEdits.saved();
   updateDirtyDot();
   updateSaveStatus();   // #1268: a save-to-file clears the unsaved-to-disk chip too
 }

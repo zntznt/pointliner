@@ -2133,7 +2133,7 @@ test('#1440 a view toggle writes nothing; a real edit still writes', { skip: ski
     workspaceDir = { name: 'nb', getFileHandle: async () => fileBinding.folderHandle };
     fileBinding.folder({ getFile: async () => ({ lastModified: _wsKnownModified, size: _wsKnownSize }) });
     fileName = 'notes.opml';
-    recordDocumentSaved();               // the document is SAVED; nothing is pending
+    documentEdits.saved();               // the document is SAVED; nothing is pending
   });
 
   // A pure view toggle: agenda filter state lives in the JSON payload, not in any point's text.
@@ -2177,7 +2177,7 @@ test('a keystroke during an in-flight folder write stays unsaved and reaches the
   await pg.evaluate(() => { root.children[0].text = 'one two three'; markDirty(); clearTimeout(autosaveTimer); });
   await pg.evaluate(() => window.__held[0]());
   await waitFn(pg, () => !_wsWriting);
-  const mid = await pg.evaluate(() => ({ dirty, unsaved: unsavedToDisk(), anchors: window.__anchors, wrote: window.__writes.slice() }));
+  const mid = await pg.evaluate(() => ({ dirty: documentEdits.dirty, unsaved: unsavedToDisk(), anchors: window.__anchors, wrote: window.__writes.slice() }));
   assert.equal(mid.wrote.length, 1);
   assert.ok(!/three/.test(mid.wrote[0]), 'the first write was serialized before the keystroke');
   assert.equal(mid.dirty, true, 'the file lacks "three", so the document must not be marked saved');
@@ -2187,7 +2187,7 @@ test('a keystroke during an in-flight folder write stays unsaved and reaches the
   await pg.evaluate(() => writeAutosavePayloadNow());   // the debounce the keystroke scheduled
   await waitFn(pg, () => window.__held.length === 2);
   await pg.evaluate(() => window.__held[1]());
-  await waitFn(pg, () => !_wsWriting && !dirty);
+  await waitFn(pg, () => !_wsWriting && !documentEdits.dirty);
   const last = await pg.evaluate(() => window.__writes[1] || '');
   assert.ok(/one two three/.test(last), 'the follow-up write carries the keystroke');
   assert.deepEqual(pageErrors, []);
@@ -2274,7 +2274,7 @@ test('#1745 Save, Switch and New leave both versions intact on dismissal; Keep m
       await waitFn(pg, () => !_wsReconciling);
       assert.deepEqual(await pg.evaluate(async () => ({
         writes: window.__writes, diskIntact: await window.__disk('notes.opml') === window.__external,
-        name: fileName, local: root.children[0].text, dirty, dialog: ioCardBusy(),
+        name: fileName, local: root.children[0].text, dirty: documentEdits.dirty, dialog: ioCardBusy(),
       })), { writes: [], diskIntact: true, name: 'notes.opml', local: 'local edits', dirty: true, dialog: false }, command);
     }
     await pg.evaluate(() => { openDocTab('other.opml'); });
@@ -2282,7 +2282,7 @@ test('#1745 Save, Switch and New leave both versions intact on dismissal; Keep m
     await waitFn(pg, () => fileName === 'other.opml');
     assert.deepEqual(await pg.evaluate(async () => ({
       writes: window.__writes, saved: fromOpml(await window.__disk('notes.opml')).children[0].text,
-      active: root.children[0].text, dirty,
+      active: root.children[0].text, dirty: documentEdits.dirty,
     })), { writes: ['notes.opml'], saved: 'local edits', active: 'other document', dirty: false });
     assert.deepEqual(pageErrors, []);
   } finally { await pg.close(); }
@@ -2296,7 +2296,7 @@ async function checkFolderResolution(t, choice) {
     if (choice !== 'clean reload') await pg.getByRole('button', { name: choice, exact: true }).click();
     await pg.evaluate(() => window.__save);
     assert.deepEqual(await pg.evaluate(async copy => ({
-      dirty, active: root.children[0].text, intact: window.__external === await window.__disk('notes.opml'),
+      dirty: documentEdits.dirty, active: root.children[0].text, intact: window.__external === await window.__disk('notes.opml'),
       previous: copy ? fromOpml(await window.__disk('notes-mine.opml')).children[0].text : earlierVersionForCurrentDoc()?.root.children[0].text,
       writes: window.__writes,
     }), choice === 'Save mine as a copy'), {
@@ -2321,12 +2321,12 @@ test('#1745 Keep my version completes Save and New writes a readable empty docum
     });
     await pg.getByRole('button', { name: 'Keep my version' }).click();
     await pg.evaluate(() => window.__save);
-    assert.deepEqual(await pg.evaluate(async () => [dirty, window.__hints, fromOpml(await window.__disk('notes.opml')).children[0].text]),
+    assert.deepEqual(await pg.evaluate(async () => [documentEdits.dirty, window.__hints, fromOpml(await window.__disk('notes.opml')).children[0].text]),
       [false, ['Saved “notes”'], 'local edits']);
     await pg.evaluate(() => { newFile(); });
     await pg.getByRole('button', { name: 'Create', exact: true }).click();
     await waitFn(pg, () => window.__hints.some(h => h.startsWith('New document')));
-    assert.deepEqual(await pg.evaluate(async () => [fileName, dirty, window.__writes, fromOpml(await window.__disk(fileName)).docId === root.docId]),
+    assert.deepEqual(await pg.evaluate(async () => [fileName, documentEdits.dirty, window.__writes, fromOpml(await window.__disk(fileName)).docId === root.docId]),
       ['outline.opml', false, ['notes.opml', 'outline.opml'], true]);
   } finally { await pg.close(); }
 });
@@ -2346,7 +2346,7 @@ test('#1745 a decision for a replaced document cannot overwrite its replacement'
     await keep.click();
     await waitFn(pg, () => !_wsReconciling);
     assert.deepEqual(await pg.evaluate(async () => [window.__writes, await window.__disk('notes.opml') === window.__external,
-      root.children[0].text, dirty]), [[], true, 'reopened tree', true]);
+      root.children[0].text, documentEdits.dirty]), [[], true, 'reopened tree', true]);
   } finally { await pg.close(); }
 });
 
@@ -2373,7 +2373,7 @@ test('#1745 Save joins an in-flight autosave and saves the edit that missed it',
     });
     await waitFn(pg, () => window.__saved);
     assert.deepEqual(await pg.evaluate(async () => ({
-      snapshots: window.__snapshots, peak: window.__peak, dirty,
+      snapshots: window.__snapshots, peak: window.__peak, dirty: documentEdits.dirty,
       final: fromOpml(await window.__disk('notes.opml')).children[0].text,
     })), { snapshots: ['local edits', 'typed during save'], peak: 1, dirty: false, final: 'typed during save' });
   } finally { await pg.close(); }
@@ -2398,14 +2398,14 @@ test('a kept boot copy the file lacks is unsaved and written; one the file has i
       window.anchorWorkspaceFile = async () => {};
       window.refreshOwnDocInIndex = () => {};
       const fh = { getFile: async () => ({ lastModified: 1000, size: fileText.length, text: async () => fileText }) };
-      clearTimeout(autosaveTimer); recordDocumentSaved();
+      clearTimeout(autosaveTimer); documentEdits.saved();
       workspaceDir = { name: 'nb', getFileHandle: async () => fh };
       await reopenWorkspaceDoc(workspaceDir, 'notes.opml');
-      return { dirty, kept: root.children[0].text, anchor: _wsKnownModified, bound: fileBinding.folderHandle === fh };
+      return { dirty: documentEdits.dirty, kept: root.children[0].text, anchor: _wsKnownModified, bound: fileBinding.folderHandle === fh };
     }, edited);
     await pg.evaluate(() => { clearTimeout(autosaveTimer); writeAutosavePayloadNow(); });   // the debounce the reopen scheduled, or a view tick
     await waitFn(pg, () => !_wsWriting);
-    return { ...after, ...(await pg.evaluate(() => ({ writes: window.__writes.slice(), dirtyAfter: dirty }))) };
+    return { ...after, ...(await pg.evaluate(() => ({ writes: window.__writes.slice(), dirtyAfter: documentEdits.dirty }))) };
   };
 
   const kept = await run(true);
@@ -2437,7 +2437,7 @@ test('a folder file that replaces a different document leaves that document a re
     window.anchorWorkspaceFile = async () => {}; window.refreshOwnDocInIndex = () => {};
     const fileText = opml('doc-file', 'from the folder');
     const fh = { getFile: async () => ({ lastModified: 2000, size: fileText.length, text: async () => fileText }) };   // newer than the 1000 on record
-    clearTimeout(autosaveTimer); recordDocumentSaved();
+    clearTimeout(autosaveTimer); documentEdits.saved();
     workspaceDir = { name: 'nb', getFileHandle: async () => fh };
       await reopenWorkspaceDoc(workspaceDir, 'notes.opml');
     clearTimeout(autosaveTimer);
@@ -2472,7 +2472,7 @@ test('#1785 reloading a folder document keeps its restore point and claims no ou
   };
   const autosave = () => pg.evaluate(async () => {
     clearTimeout(autosaveTimer); writeAutosavePayloadNow();
-    while (_wsWriting || dirty) await new Promise(r => setTimeout(r, 20));
+    while (_wsWriting || documentEdits.dirty) await new Promise(r => setTimeout(r, 20));
   });
   await pg.evaluate(async () => {
     const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('reload', { create: true });
@@ -2554,7 +2554,7 @@ test('#1786 reconnecting a folder keeps the work done while it was unreachable',
   const pg = await fresh(url);
   for (const changedElsewhere of [false, true]) {
     const r = await pg.evaluate(async changedElsewhere => {
-      const settle = async () => { while (_wsWriting || dirty) await new Promise(r => setTimeout(r, 20)); };
+      const settle = async () => { while (_wsWriting || documentEdits.dirty) await new Promise(r => setTimeout(r, 20)); };
       const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('reconnect-' + changedElsewhere, { create: true });
       const doc = mkRoot(); doc.docId = 'doc-reconnect-' + changedElsewhere; doc.children.push(mkNode('v1'));
       await safeWriteOpml(dir, 'a.opml', toOpml(doc));
@@ -15381,5 +15381,5 @@ browserModules.register('dialog-lifecycle', registerDialogLifecycleTests, { skip
 browserModules.register('selection', registerSelectionTests, { skip, fresh, waitFn });
 browserModules.register('click-with-points-picked', registerClickWithPointsPickedTests, { skip, fresh, waitFn, slotHas });
 browserModules.register('file-binding', registerFileBindingTests, { skip, newContext: o => browser.newContext(o), swOrigin, bootIn, waitFn, slotHas, settle });
-browserModules.register('document-updates', registerDocumentUpdateTests, { skip, fresh, newContext: o => browser.newContext(o), app: APP, waitFn, settle, slotHas });
+browserModules.register('document-updates', registerDocumentUpdateTests, { skip, fresh, newContext: o => browser.newContext(o), app: APP, waitFn, settle, slotHas, swOrigin, bootIn });
 browserModules.finish();

@@ -49,7 +49,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
   const save = async (pg, { row = '#btn-save', to = 'c.opml' } = {}) => {
     await pg.evaluate(n => { window.__saveTo = n; }, to);
     await menu(pg, row);
-    await waitFn(pg, () => !dirty);
+    await waitFn(pg, () => !documentEdits.dirty);
   };
   const restorePoint = (pg, text) => waitFn(pg, t => earlierVersionForCurrentDoc()?.root.children[0]?.text === t, text);
   const restore = async (pg, text) => {
@@ -92,7 +92,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
       await saveFile();
       await commitFileName('renamed');
       await saveFile();
-      return { prompts, dirty };
+      return { prompts, dirty: documentEdits.dirty };
     });
     assert.equal(await read(pg, 'renamed.opml'), 'external edits');
     assert.deepEqual(result, { prompts: 2, dirty: true });
@@ -204,7 +204,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     assert.doesNotMatch(await read(pg, 'a.opml'), /EDIT-A/);
     assert.equal(await pg.evaluate(() => unsavedToDisk()), true, 'the copy did not save the original');
     await pg.evaluate(() => scheduleAutosave());
-    await waitFn(pg, () => !dirty);
+    await waitFn(pg, () => !documentEdits.dirty);
     assert.match(await read(pg, 'a.opml'), /EDIT-A/);
     assert.match(await read(pg, 'b.opml'), /ONLY-B/);
   });
@@ -229,6 +229,119 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     if (await button.count()) await button.click();
     await settle(pg);
   };
+
+  const reopenStatus = async (t, granted, changed) => {
+    const pg = await start(t);
+    await open(pg, 'a.opml', 'ONLY-A');
+    await edit(pg, 'on disk');
+    await save(pg);
+    const disk = await read(pg, 'a.opml');
+    assert.match(disk, /on disk/);
+    if (changed) await edit(pg, 'in browser only');
+    if (granted) await pg.evaluate(() => sessionStorage.setItem('__allowed', 'granted'));
+    await pg.reload();
+    if (!granted) {
+      await waitFn(pg, () => !!pendingFile);
+      await pressReopenIfShown(pg);
+    }
+    await waitFn(pg, () => !!fileBinding.handle);
+    assert.deepEqual(await onScreen(pg), [changed ? 'in browser only' : 'on disk']);
+    assert.equal(await read(pg, 'a.opml'), disk, 'reopening never writes');
+    await pg.locator('#logo-btn').click();
+    const status = await pg.locator('#fm-status').textContent();
+    assert.match(status, changed ? /Unsaved changes/ : /All changes saved/);
+    assert.equal(await pg.locator('#save-status').getAttribute('data-kind'), changed ? 'unsaved' : 'saved');
+    await pg.keyboard.press('Escape');
+    if (changed) {
+      await save(pg);
+      assert.match(await read(pg, 'a.opml'), /in browser only/);
+      assert.equal(await pg.locator('#save-status').getAttribute('data-kind'), 'saved');
+    }
+    assert.deepEqual(pg.__errs, []);
+  };
+  test('file binding: standalone status after silent reopen distinguishes browser-only edits', { skip: skip() }, async t => {
+    await reopenStatus(t, true, true);
+  });
+  test('file binding: standalone status after Reopen permission distinguishes browser-only edits', { skip: skip() }, async t => {
+    await reopenStatus(t, false, true);
+  });
+  test('file binding: standalone status after reopening a matching copy stays saved', { skip: skip() }, async t => {
+    await reopenStatus(t, true, false);
+  });
+
+  test('file binding: Reopen must not bind a replacement document at the old path', { skip: skip() }, async t => {
+    const pg = await reloadedWithBanner(t);
+    const other = await read(pg, 'b.opml');
+    await pg.evaluate(async bytes => {
+      const w = await (await window.__disk('a.opml')).createWritable();
+      await w.write(bytes); await w.close();
+      lastAutosaveSavedAt = () => Date.now() + 60000;   // a newer browser clock cannot prove identity
+      await reopenPendingFile();
+    }, other);
+    assert.deepEqual(await onScreen(pg), ['ONLY-A saved']);
+    assert.equal(await pg.evaluate(() => currentSaveRoute()), 'pick');
+    await save(pg);
+    assert.equal(await read(pg, 'a.opml'), other);
+    assert.match(await read(pg, 'c.opml'), /ONLY-A saved/);
+    assert.deepEqual(pg.__errs, []);
+  });
+
+  test('file binding: Reopen leaves newer changes to the same document untouched', { skip: skip() }, async t => {
+    const pg = await reloadedWithBanner(t);
+    const changed = (await read(pg, 'a.opml')).replace('ONLY-A saved', 'external edit');
+    assert.match(changed, /external edit/);
+    await pg.evaluate(async bytes => {
+      const w = await (await window.__disk('a.opml')).createWritable();
+      await w.write(bytes); await w.close();
+      await reopenPendingFile();
+    }, changed);
+    assert.deepEqual(await onScreen(pg), ['ONLY-A saved']);
+    assert.equal(await pg.evaluate(() => currentSaveRoute()), 'pick');
+    await save(pg);
+    assert.equal(await read(pg, 'a.opml'), changed);
+    assert.match(await read(pg, 'c.opml'), /ONLY-A saved/);
+    assert.deepEqual(pg.__errs, []);
+  });
+
+  test('file binding: an unreadable Reopen target stays detached and the browser copy survives', { skip: skip() }, async t => {
+    const pg = await reloadedWithBanner(t);
+    const original = await read(pg, 'a.opml');
+    await pg.evaluate(async () => {
+      pendingFile.getFile = async () => { throw new DOMException('Missing', 'NotFoundError'); };
+      await reopenPendingFile();
+    });
+    assert.match(await pg.locator('#flash-hint').textContent(), /Could not read/);
+    assert.deepEqual(await onScreen(pg), ['ONLY-A saved']);
+    assert.equal(await pg.evaluate(() => currentSaveRoute()), 'pick');
+    await save(pg);
+    assert.equal(await read(pg, 'a.opml'), original);
+    assert.match(await read(pg, 'c.opml'), /ONLY-A saved/);
+    assert.deepEqual(pg.__errs, []);
+  });
+
+  test('file binding: a late Reopen read cannot redirect a newer document to the old file', { skip: skip() }, async t => {
+    const pg = await reloadedWithBanner(t);
+    const before = await read(pg, 'a.opml');
+    await pg.evaluate(async () => {
+      const old = pendingFile;
+      const get = old.getFile.bind(old);
+      let started;
+      const reading = new Promise(resolve => { started = resolve; });
+      old.getFile = () => new Promise(resolve => {
+        window.__finishRead = () => resolve(get());
+        started();
+      });
+      window.__reopening = reopenPendingFile();
+      await Promise.race([reading, window.__reopening.then(() => { throw Error('expected a pending read'); })]);
+    });
+    await open(pg, 'b.opml', 'ONLY-B');
+    await pg.evaluate(async () => { window.__finishRead(); await window.__reopening; });
+    assert.doesNotMatch(await pg.evaluate(() => document.getElementById('flash-hint')?.textContent || ''), /changed elsewhere|Could not read the file/);
+    await edit(pg, 'B only'); await save(pg);
+    assert.equal(await read(pg, 'a.opml'), before);
+    assert.match(await read(pg, 'b.opml'), /B only/);
+    assert.deepEqual(pg.__errs, []);
+  });
 
   const reloadSameName = async (t, copy) => {
     const pg = await start(t);
@@ -305,6 +418,21 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
 
   test('file binding: reload after opening a same-named file with a copied id', { skip: skip() }, async t => {
     await reloadSameName(t, true);
+    // Another tab can replace just the remembered handle while the browser copy stays put.
+    const pg = await reloadedWithBanner(t);
+    await pg.evaluate(async () => {
+      const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('copy', { create: true });
+      const handle = await dir.getFileHandle('a.opml', { create: true });
+      const w = await handle.createWritable();
+      await w.write(toOpml(root)); await w.close();
+      await idbSet(LASTFILE_KEY, { handle, name: handle.name, standaloneKey: 'another-tab' });
+    });
+    await pg.reload();
+    await waitFn(pg, () => typeof _opfsReconciled !== 'undefined' && _opfsReconciled);
+    await pg.evaluate(() => idbGet(LASTFILE_KEY).then(() => true));
+    await settle(pg);
+    assert.deepEqual(await onScreen(pg), ['ONLY-A saved']);
+    assert.equal(await pg.evaluate(() => !!pendingFile || !!fileBinding.handle), false, 'no offer to reopen an identical copy');
   });
   test('file binding: reload after opening a same-named file with a different id', { skip: skip() }, async t => {
     await reloadSameName(t, false);
@@ -327,10 +455,13 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     const a = await read(pg, 'a.opml');
     await pg.evaluate(() => {
       FileSystemHandle.prototype.requestPermission = () => new Promise(resolve => { window.__grant = resolve; });
+      const get = pendingFile.getFile.bind(pendingFile);
+      pendingFile.getFile = () => { window.__readOld = true; return get(); };
       window.__answer = reopenPendingFile();
     });
     await open(pg, 'b.opml', 'ONLY-B');
     await pg.evaluate(async () => { window.__grant('granted'); await window.__answer; });
+    assert.equal(await pg.evaluate(() => !!window.__readOld), false, 'stale permission must not even read A');
     await edit(pg, 'ONLY-B edited');
     await save(pg);
     assert.equal(await read(pg, 'a.opml'), a);
@@ -346,6 +477,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     await pg.getByRole('button', { name: 'New document', exact: true }).click();
     await pg.getByRole('button', { name: 'Create', exact: true }).click();
     await waitFn(pg, () => docIsBlank(root) && !fileBinding.handle);
+    assert.equal(await pg.evaluate(() => !!pendingFile), false, 'New retires the previous Reopen offer');
     await pressReopenIfShown(pg);
     await edit(pg, 'ONLY-NEW');
     await save(pg);
@@ -477,7 +609,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
         if (overlapped) await second;   // let an out-of-order write finish before the old move
         release();
         await Promise.all([first, second]);
-        return { overlapped, dirty };
+        return { overlapped, dirty: documentEdits.dirty };
       }, fail);
       assert.match(await read(pg, 'a.opml'), /version two/);
       assert.deepEqual(result, { overlapped: false, dirty: false });
@@ -489,7 +621,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
   // carry one identity, as a copied file and a Save As do. Files outside the folder are in `elsewhere`.
   const elsewhere = (pg, name) => pg.evaluate(async n => (await (await (await (await navigator.storage.getDirectory())
     .getDirectoryHandle('elsewhere', { create: true })).getFileHandle(n, { create: true })).getFile()).text(), name);
-  const folderWritten = pg => waitFn(pg, () => !_wsWriting && !(fileBinding.folderHandle && dirty));
+  const folderWritten = pg => waitFn(pg, () => !_wsWriting && !(fileBinding.folderHandle && documentEdits.dirty));
   const inFolder = async t => {
     const pg = await start(t);
     await pg.evaluate(async () => {
@@ -753,7 +885,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     await loseFolder(pg);
     await edit(pg, 'ONLY-A offline');
     const waiting = await pg.evaluate(async () => {
-      const state = async () => [!!pendingDir, fileBinding.handle, (await idbGet(WORKSPACE_KEY))?.name, dirty];
+      const state = async () => [!!pendingDir, fileBinding.handle, (await idbGet(WORKSPACE_KEY))?.name, documentEdits.dirty];
       const out = [];
       window.showSaveFilePicker = async () => {   // slower than a refusal, as a person is
         await new Promise(r => setTimeout(r, 400)); throw new DOMException('Cancelled', 'AbortError');
@@ -795,7 +927,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     await edit(pg, 'ONLY-A typed meanwhile');
     await folderWritten(pg);
     assert.match(await read(pg, 'a.opml'), /ONLY-A typed meanwhile/, 'precondition: the folder file has the new letters');
-    assert.equal(await pg.evaluate(() => dirty), false, 'precondition: so the document counted as saved');
+    assert.equal(await pg.evaluate(() => documentEdits.dirty), false, 'precondition: so the document counted as saved');
 
     await pg.evaluate(() => window.__release());
     await pg.locator('#flash-hint', { hasText: /as a standalone file/ }).waitFor();
@@ -821,5 +953,59 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     assert.match(await read(pg, 'b.opml'), /ONLY-B second/);
     assert.deepEqual(await saveState(pg), ['saved', false, false]);
     assert.deepEqual(pg.__errs, []);
+  });
+
+  // The switch saves A itself and cancels A's waiting autosave, so nothing is left to end "Saving…" on B.
+  test('file binding: switching documents while an autosave waits does not leave the next one saying Saving', { skip: skip() }, async t => {
+    const pg = await inFolder(t);
+    const tab = name => pg.locator(`#doc-tabs .doc-tab[data-name="${name}"] .doc-tab-name`);
+    const go = async (name, text) => {
+      await tab(name).click();
+      await waitFn(pg, ([n, x]) => fileName === n && root.children[0].text.startsWith(x), [name, text]);
+    };
+    const type = async letters => {
+      await pg.evaluate(() => focusNodeAtOffset(root.children[0].id, 0));
+      await pg.keyboard.press('End');
+      await pg.keyboard.type(letters);
+    };
+    const idle = () => waitFn(pg, () => autosaveTimer === null && !_autosaveIdleCancel && !_wsWriting);
+    const says = () => pg.evaluate(() => document.querySelector('#save-status .ss-text').textContent);
+    assert.equal(await pg.evaluate(() => switchWorkspaceDoc('b.opml')), true, 'precondition: both documents have a tab');
+    const b = await read(pg, 'b.opml');
+
+    await go('a.opml', 'ONLY-A');
+    await type(' slow');
+    await waitFn(pg, () => !_savePending);
+    await folderWritten(pg);
+    await go('b.opml', 'ONLY-B');
+    await idle(); await settle(pg);
+    const seen = { control: await says() };
+
+    await go('a.opml', 'ONLY-A');
+    // Hold the idle queue, so the autosave is still waiting at the switch on any machine.
+    await pg.evaluate(() => { window.__idleQueue = window.requestIdleCallback; window.requestIdleCallback = () => 0; });
+    await type(' quick');
+    assert.deepEqual(await pg.evaluate(() => [_savePending, autosaveTimer !== null]), [true, true], 'precondition: an autosave is waiting');
+    await go('b.opml', 'ONLY-B');
+    await pg.evaluate(() => { window.requestIdleCallback = window.__idleQueue; });
+    await idle(); await settle(pg);
+    seen.quick = await says();
+    // Longer than the autosave pause (800 ms) and its idle deadline (1 s) together.
+    await pg.evaluate(() => new Promise(resolve => setTimeout(resolve, 2500)));
+    await idle();
+    seen.later = await says();
+    const files = [await read(pg, 'a.opml'), await read(pg, 'b.opml')];
+    assert.match(files[0], /slow quick/, 'the letters typed just before the switch are in the file of A');
+    assert.equal(files[1], b, 'and the file of B is untouched');
+    assert.equal(await pg.evaluate(() => documentEdits.dirty), false);
+
+    await type(' next');
+    await waitFn(pg, () => autosaveTimer === null && !documentEdits.dirty);
+    seen.afterNextEdit = await says();
+    t.diagnostic(JSON.stringify(seen));
+    assert.deepEqual(pg.__errs, []);
+    assert.equal(seen.control, 'Saved to folder', 'control: a switch after the autosave landed');
+    assert.equal(seen.afterNextEdit, seen.control, 'the next edit still reaches a saved state');
+    assert.deepEqual([seen.quick, seen.later], [seen.control, seen.control], 'nothing is being saved, so the page must not say it is');
   });
 }

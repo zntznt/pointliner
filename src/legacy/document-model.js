@@ -91,17 +91,21 @@ const heightCache = new Map(); // node id → measured px height
 let vlist = null, vTop = null, vBot = null;
 let winStart = 0, winEnd = -1;
 let printing = false;   // paper has no scroll: the window is every row while true
-let dirty     = false;
-let _editGen  = 0;        // bumped by every markDirty(): a write that awaited across a bump does not hold that edit (writeOutcome)
-// Even a second edit while dirty invalidates both in-flight saves and cached calculations.
-function recordDocumentEdit() {
-  dirty = true; _editGen++;
-  _varsVer++;
-}
-// State only: a shared snapshot loads before the status can be drawn.
-function recordDocumentSaved() { dirty = false; }
-// Not a new edit: a file that finished saving lacks letters already counted.
-function recordMissingFromFile() { dirty = true; }
+const documentEdits = (() => {
+  let dirty = false, generation = 0;
+  return Object.freeze({
+    get dirty() { return dirty; },
+    get generation() { return generation; },
+    // Even while dirty, each edit invalidates in-flight saves and cached calculations.
+    edit() {
+      dirty = true; generation++;
+      _varsVer++;
+    },
+    saved() { dirty = false; },
+    // The file lacks edits already counted.
+    missingFromFile() { dirty = true; },
+  });
+})();
 let _savePending = false;   // #1268: a debounced autosave is scheduled but not yet written ("Saving…")
 let _lastSavedAt = 0;       // #1268: epoch-ms of the last completed autosave write, for the "Saved <time>" chip
 // Save uses handle. Only a folder target also receives autosaves.

@@ -3508,17 +3508,21 @@ const heightCache = new Map(); // node id → measured px height
 let vlist = null, vTop = null, vBot = null;
 let winStart = 0, winEnd = -1;
 let printing = false;   // paper has no scroll: the window is every row while true
-let dirty     = false;
-let _editGen  = 0;        // bumped by every markDirty(): a write that awaited across a bump does not hold that edit (writeOutcome)
-// Even a second edit while dirty invalidates both in-flight saves and cached calculations.
-function recordDocumentEdit() {
-  dirty = true; _editGen++;
-  _varsVer++;
-}
-// State only: a shared snapshot loads before the status can be drawn.
-function recordDocumentSaved() { dirty = false; }
-// Not a new edit: a file that finished saving lacks letters already counted.
-function recordMissingFromFile() { dirty = true; }
+const documentEdits = (() => {
+  let dirty = false, generation = 0;
+  return Object.freeze({
+    get dirty() { return dirty; },
+    get generation() { return generation; },
+    // Even while dirty, each edit invalidates in-flight saves and cached calculations.
+    edit() {
+      dirty = true; generation++;
+      _varsVer++;
+    },
+    saved() { dirty = false; },
+    // The file lacks edits already counted.
+    missingFromFile() { dirty = true; },
+  });
+})();
 let _savePending = false;   // #1268: a debounced autosave is scheduled but not yet written ("Saving…")
 let _lastSavedAt = 0;       // #1268: epoch-ms of the last completed autosave write, for the "Saved <time>" chip
 // Save uses handle. Only a folder target also receives autosaves.
@@ -37501,7 +37505,7 @@ function syncDayRollover(today = dueDateToday()) {
 //                       browser backup itself failed, so those are genuine loss risks too).
 function diskTargetOpen() { return !!(fileBinding.handle || fileBinding.folderHandle); }
 function unsavedToDisk() {
-  if (!dirty) return false;
+  if (!documentEdits.dirty) return false;
   if (diskTargetOpen()) return true;                        // a named target with unwritten edits
   if (loadedFromEmbed) return true;                         // a shared snapshot: reload discards edits (UXP-102)
   if (autosaveDisabled && !opfsOk) return true;             // #1113: capability, not presence -- browser auto-backup failed, only memory holds it
@@ -37523,7 +37527,7 @@ function refreshEditIndicators() {
   updateDirtyDot();
 }
 function markDirty() {
-  recordDocumentEdit();
+  documentEdits.edit();
   refreshEditIndicators();
   scheduleAutosave();
   scheduleVarPanelUpdate();
@@ -37788,7 +37792,7 @@ function redo() {
   applyEntry(redoStack.pop(), undoStack, 'next');
 }
 function markClean() {
-  recordDocumentSaved();
+  documentEdits.saved();
   updateDirtyDot();
   updateSaveStatus();   // #1268: a save-to-file clears the unsaved-to-disk chip too
 }
@@ -38216,7 +38220,7 @@ async function writeH(h, { creating = false, saveAs = false } = {}) {
   try {
     if (!saveAs && workspaceDir && h === fileBinding.folderHandle) return await writeCurrentWorkspaceFile({ explicit: true, creating });
     const doc = root, previous = fileBinding.handle;
-    const gen0 = _editGen, doc0 = root.docId, opml = withFoldedActive(() => toOpml(root));
+    const gen0 = documentEdits.generation, doc0 = root.docId, opml = withFoldedActive(() => toOpml(root));
     const folderWrite = _wsWriting?.promise;
     const write = standaloneWrites.then(async () => {
       if (folderWrite) await folderWrite.catch(() => {});
@@ -38235,9 +38239,9 @@ async function writeH(h, { creating = false, saveAs = false } = {}) {
       if (inFolder) await teardownWorkspace();
       if (root !== doc || fileBinding.handle !== h) return false;
       renderFileName(); updateTitle();
-      if (gen0 !== _editGen) { recordMissingFromFile(); updateDirtyDot(); updateSaveStatus(); }
+      if (gen0 !== documentEdits.generation) { documentEdits.missingFromFile(); updateDirtyDot(); updateSaveStatus(); }
     }
-    if (writeOutcome(gen0, _editGen, doc0, root.docId) === 'clean') markClean();
+    if (writeOutcome(gen0, documentEdits.generation, doc0, root.docId) === 'clean') markClean();
     return true;
   }
   catch(e) {
@@ -38618,6 +38622,7 @@ function renderWorkspaceAffordance() {
   const invite = document.getElementById('workspace-invite');
   const workspaceIcon = document.getElementById('workspace-icon');
   if (!connect || !disconnect || !switchBtn) return;
+  updateDirtyDot();   // where the document is saved may have changed
   // The single chokepoint for the doc-tab strip: whenever workspace state is reflected,
   // ensure the current doc is a tab and (re)render the strip. Covers every path that
   // establishes a connected doc — connect, switch, save-to-workspace — so none can forget
@@ -38830,9 +38835,16 @@ async function gotoDocTab(n) {
 
 // Connect (user gesture): pick a folder, write the doc into it once via the existing OPML
 // writer, make that file THE backing handle, and remember the folder in IndexedDB.
+function folderConnectionGuard() {
+  const doc = root, target = fileBinding.handle, folder = workspaceDir, pending = pendingDir;
+  return () => root === doc && fileBinding.handle === target && workspaceDir === folder && pendingDir === pending;
+}
+
 async function connectWorkspace() {
+  const current = folderConnectionGuard();
   try {
     const pickedDir = await runPicker(() => window.showDirectoryPicker({ mode: 'readwrite' }));
+    if (!current()) return;
     if (!pickedDir.ok) {
       // #1112: a folder has no download equivalent, so there is nothing to fall back TO -- but a
       // refusal must still be named rather than read as a cancel.
@@ -38850,19 +38862,28 @@ async function connectWorkspace() {
     // list-then-create gap is a milliseconds-wide race we accept, like the delete path's.
     let existing = [];
     try { existing = await listWorkspaceNames(dir); } catch (_) {}
+    if (!current()) return;
     const base = workspaceFileName(root, fileName);
     const decision = connectWriteDecision({ existing, name: base, blank: docIsBlank(root) || _showingExamples });
     if (decision.action === 'adopt') { await connectAdoptExisting(dir, decision.name); return; }
     const name = decision.name;
     const fh = await dir.getFileHandle(name, { create: true });
+    if (!current()) return;
     if (!await writeH(fh)) return;     // first write failed (writeH already flashed) — don't claim "connected" to an unwritten file
+    if (!current()) return;
     fileBinding.folder(fh); fileName = name;   // every edit auto-writes here from now on (brief #4)
     _wsWarned = false;
     workspaceDir = dir; pendingDir = null;
     folderId = uid(); folderKey = folderKeyFor(name);
-    await anchorWorkspaceFile();        // sync-safety: anchor to what we just wrote
+    // Anchor to what we just wrote. Until then our own write reads as someone else's, so checks and autosaves wait in the lane.
+    const anchored = anchorWorkspaceFile().then(() => 'edited').finally(() => { _wsWriting = null; });
+    _wsWriting = { file: fh, doc: root, promise: anchored };
+    await anchored;
+    if (fileBinding.folderHandle !== fh || workspaceDir !== dir) return;
+    if (documentEdits.dirty) scheduleAutosave();   // letters the first write missed
     startWorkspaceWatch();              // sync-safety: watch the connected file
     await rememberFolderDoc(dir, name);
+    if (fileBinding.folderHandle !== fh || workspaceDir !== dir) return;
     clearLastFileHandle();             // UXP-127: the doc is folder-backed now; drop the single-file reopen memory
     renderFileName();
     updateTitle();
@@ -38885,17 +38906,21 @@ async function connectWorkspace() {
 // byte-for-byte intact (the audit-#1 invariant: never make a file an auto-write target
 // when its content failed to load). Throws surface to connectWorkspace's catch.
 async function connectAdoptExisting(dir, name) {
-  workspaceDir = dir; pendingDir = null; folderId = uid(); _wsWarned = false;
-  let fh = null, fileRoot = null;
-  try { fh = await dir.getFileHandle(name); fileRoot = fromOpml(await (await fh.getFile()).text()); }
+  const current = folderConnectionGuard(), generation = documentEdits.generation;
+  let fh = null, file = null, fileRoot = null;
+  try { fh = await dir.getFileHandle(name); file = await fh.getFile(); fileRoot = fromOpml(await file.text()); }
   catch (_) { fileRoot = null; }
+  // The blank document may have become real work while the existing file was read.
+  if (!current() || documentEdits.generation !== generation) return;
+  workspaceDir = dir; pendingDir = null; folderId = uid(); _wsWarned = false;
   if (fileRoot) {
     // No restoreFocusId: this path only runs when the current doc is blank, so there is no zoom that
     // belongs to the file being opened.
     adoptDoc(fileRoot, { fileName: name, fileHandle: fh, workspaceFile: fh });   // renders, marks clean, sets the title
-    await anchorWorkspaceFile();       // sync-safety: anchor to the version we just read
+    _wsKnownModified = file.lastModified || 0; _wsKnownSize = file.size || 0;   // sync-safety: anchor to the version we just read
     startWorkspaceWatch();             // sync-safety: watch the connected file
     await rememberFolderDoc(dir, name);
+    if (fileBinding.folderHandle !== fh || workspaceDir !== dir) return;
     clearLastFileHandle();             // UXP-127: the doc is folder-backed now
     renderWorkspaceAffordance();       // registers the current doc as a tab + renders the strip
     flashHint('Folder connected. Opened “' + displayName(name) + '”');
@@ -38951,11 +38976,11 @@ async function keepUnprovenCopy(dir, fileRoot) {
   if (sameSavedOpml(withFoldedActive(() => toOpml(root)), toOpml(fileRoot))) return 'same';
   let generation;
   do {
-    generation = _editGen;
+    generation = documentEdits.generation;
     const kept = await stashPayloadAsPrev(capturePayloadOf(root), root.docId);
     if (root !== doc || workspaceDir !== dir) return 'gone';
     if (!kept) return 'failed';
-  } while (generation !== _editGen);   // typed meanwhile: keep that too
+  } while (generation !== documentEdits.generation);   // typed meanwhile: keep that too
   return 'kept';
 }
 // Returns 'told' instead of true when it already said what happened to the document on screen.
@@ -39049,6 +39074,7 @@ async function reopenWorkspaceDoc(dir, name) {
     if (root && root.docId && fileRoot.docId && root.docId === fileRoot.docId) {
       fileBinding.folder(fh); fileName = name; // same document, a real newer local edit → keep it
       localAhead = !sameSavedOpml(toOpml(root), toOpml(fileRoot));   // the file lacks it (closed inside the debounce), unless only view state moved
+      if (!localAhead) markClean();   // an offline edit taken back leaves nothing to write
       renderFileName(); updateTitle();
     } else {
       // Different document, OR a file with no docId (a legacy/other-tool file that no
@@ -39239,13 +39265,13 @@ async function switchWorkspaceDoc(name) {
     const file = await fh.getFile();
     const incoming = fromOpml(await file.text());
     if (outgoing !== root || dir !== workspaceDir) return false;
-    if (fileBinding.folderHandle && dirty) {
+    if (fileBinding.folderHandle && documentEdits.dirty) {
       try {
         if (!await writeCurrentWorkspaceFile({ explicit: true })) return false;
       } catch (_) {
         if (!await openConfirmDialog({ title: 'Could not save this document', message: 'Saving “' + fileName + '” to the folder failed, so switching would lose your recent edits. Switch anyway (and lose them), or stay to try again?', confirmLabel: 'Switch and lose edits', cancelLabel: 'Stay' })) return false;
       }
-    } else if (!fileBinding.folderHandle && dirty && !await openConfirmDialog(DISCARD_CONFIRM)) return false;
+    } else if (!fileBinding.folderHandle && documentEdits.dirty && !await openConfirmDialog(DISCARD_CONFIRM)) return false;
     if (outgoing !== root || dir !== workspaceDir) return false;
     captureDocView(fileName);
     const saved = docViewState.get(name);
@@ -39277,14 +39303,14 @@ async function newWorkspaceDoc() {
   // Same data-safety rule as switchWorkspaceDoc: the current doc is folder-backed and
   // auto-saves, so flush its pending edits before we replace root with the new doc — never
   // silently discard them.
-  if (fileBinding.folderHandle && dirty) {
+  if (fileBinding.folderHandle && documentEdits.dirty) {
     try { if (!await writeCurrentWorkspaceFile({ explicit: true })) return; }
     catch (_) { if (!await openConfirmDialog({ title: 'Could not save this document', message: 'Saving the current document failed, so creating a new one would lose your recent edits. Continue anyway, or stay?', confirmLabel: 'Continue and lose edits', cancelLabel: 'Stay' })) return; }
-  } else if (!fileBinding.folderHandle && dirty && !await openConfirmDialog(DISCARD_CONFIRM)) return;
+  } else if (!fileBinding.folderHandle && documentEdits.dirty && !await openConfirmDialog(DISCARD_CONFIRM)) return;
   // Prompt for a name, as the single-file path does. A blank name keeps the "outline" default,
   // so pressing Enter stays a one-tap create.
   if (outgoing !== root || dir !== workspaceDir) return;
-  const generation = _editGen;
+  const generation = documentEdits.generation;
   openInsertDialog({
     icon: { fa: 'fa-solid fa-plus', fb: '＋' },   // fa-plus is in the subset; fa-file-circle-plus is not
     title: 'New document',
@@ -39296,14 +39322,14 @@ async function newWorkspaceDoc() {
 
 // The actual folder-doc creation, given a chosen (possibly blank) name. Split out of
 // newWorkspaceDoc so the name prompt (6b) and any future caller share one collision-safe path.
-async function createWorkspaceDocNamed(rawName, outgoing = root, generation = _editGen, dir = workspaceDir) {
+async function createWorkspaceDocNamed(rawName, outgoing = root, generation = documentEdits.generation, dir = workspaceDir) {
   try {
     if (root !== outgoing || dir !== workspaceDir) return;
     const base = toFileName((rawName || '').trim() || 'outline');
     const name = uniqueWorkspaceName(await listWorkspaceNames(dir), base);
     const fh = await dir.getFileHandle(name, { create: true });
     if (root !== outgoing || dir !== workspaceDir) return;
-    if (generation !== _editGen && (!fileBinding.folderHandle || !await writeCurrentWorkspaceFile({ explicit: true }))) return;
+    if (generation !== documentEdits.generation && (!fileBinding.folderHandle || !await writeCurrentWorkspaceFile({ explicit: true }))) return;
     adoptDoc(mkRoot(), { fileName: name, fileHandle: fh, workspaceFile: fh });
     if (!await writeH(fh, { creating: true })) return;                // materialize and anchor the new file
     startWorkspaceWatch();                              // sync-safety: watch the new file
@@ -39513,7 +39539,7 @@ async function writeCurrentWorkspaceFile({ explicit = false, creating = false, f
       const outcome = await active.promise;
       if (!current()) return false;
       if (outcome !== 'clean' && outcome !== 'edited') return false;
-      if (!dirty) return true;
+      if (!documentEdits.dirty) return true;
       continue;
     }
     // Keep the version read, write, and re-anchor together. Release the lane
@@ -39525,10 +39551,10 @@ async function writeCurrentWorkspaceFile({ explicit = false, creating = false, f
     if (outcome === 'prompt' || outcome === 'reload') {
       if (explicit) _wsPromptSnooze = 0;  // a deliberate retry can ask again immediately
       const saved = await handleExternalChange(outcome === 'reload');
-      return saved === true && current() && !dirty;   // only an explicit Keep my version wrote it
+      return saved === true && current() && !documentEdits.dirty;   // only an explicit Keep my version wrote it
     }
     if (outcome === 'swapped') return false;
-    if (!dirty || !explicit) return !dirty;
+    if (!documentEdits.dirty || !explicit) return !documentEdits.dirty;
     creating = false; force = false;     // the next snapshot must check the new anchor
   }
   return false;
@@ -39541,14 +39567,14 @@ async function writeCurrentWorkspaceFile({ explicit = false, creating = false, f
       const disk = await handle.getFile();
       if (!current() || _wsReconciling) return 'swapped';
       const action = reconcileAction({ diskModified: disk.lastModified, knownModified: _wsKnownModified,
-        diskSize: disk.size, knownSize: _wsKnownSize, dirty, creating });
+        diskSize: disk.size, knownSize: _wsKnownSize, dirty: documentEdits.dirty, creating });
       if (action !== 'write') return action;
     }
-    const gen0 = _editGen, doc0 = root.docId;
+    const gen0 = documentEdits.generation, doc0 = root.docId;
     const opml = withFoldedActive(() => toOpml(root));
     await safeWriteOpml(dir, name, opml);
     if (!current()) return 'swapped';
-    const outcome = writeOutcome(gen0, _editGen, doc0, root.docId);
+    const outcome = writeOutcome(gen0, documentEdits.generation, doc0, root.docId);
     if (outcome === 'clean') markClean();
     await anchorWorkspaceFile();
     if (!current()) return 'swapped';
@@ -39587,7 +39613,7 @@ async function handleExternalChange(canReloadLossless) {
       return;
     }
     if (choice === 'theirs' || choice === 'copy') {
-      const generation = _editGen;
+      const generation = documentEdits.generation;
       let copyName = null;
       if (choice === 'copy') {
         copyName = uniqueWorkspaceName(await listWorkspaceNames(dir), name.replace(/\.opml$/i, '') + '-mine.opml');
@@ -39598,7 +39624,7 @@ async function handleExternalChange(canReloadLossless) {
       const file = await handle.getFile();
       const incoming = fromOpml(await file.text());
       if (!current()) return;
-      if (generation !== _editGen || (silentReload && dirty)) {
+      if (generation !== documentEdits.generation || (silentReload && documentEdits.dirty)) {
         flashHint('The document was edited while loading. Your edits were kept.');
         scheduleAutosave();
         return;
@@ -39800,7 +39826,7 @@ async function checkExternalChange() {
   try { const handle = await workspaceDir.getFileHandle(fileName); disk = await handle.getFile(); } catch (_) { return; }
   if (fileBinding.folderHandle !== wf || root !== doc || _wsWriting || _wsReconciling || _wsSelfWriting) return;
   const action = reconcileAction({ diskModified: disk.lastModified, knownModified: _wsKnownModified,
-    diskSize: disk.size, knownSize: _wsKnownSize, dirty });
+    diskSize: disk.size, knownSize: _wsKnownSize, dirty: documentEdits.dirty });
   if (action === 'reload') await handleExternalChange(true);
   else if (action === 'prompt') await handleExternalChange(false);
 }
@@ -45202,7 +45228,7 @@ function fmStatusLine({ fileName, route, folder, dirty, saveKey } = {}) {
 function updateFmStatus() {
   const status = document.getElementById('fm-status');
   if (!status) return;
-  status.textContent = fmStatusLine({ fileName, route: currentSaveRoute(), folder: !!fileBinding.folderHandle, dirty, saveKey: fmtKey('S') });
+  status.textContent = fmStatusLine({ fileName, route: currentSaveRoute(), folder: !!fileBinding.folderHandle, dirty: documentEdits.dirty, saveKey: fmtKey('S') });
 }
 
 const fmtKey = k => (typeof IS_MAC !== 'undefined' && IS_MAC) ? '⌘' + k : 'Ctrl+' + k;
@@ -49924,15 +49950,42 @@ function syncBlankInvite() {
 document.getElementById('storage-warn-close').addEventListener('click', () => {
   if (_warnAction === 'blankexamples') _blankInviteDismissed = true;
 });
+// A browser restore is clean relative to the browser, not necessarily to the file.
+async function bindReopenedFile(handle, current) {
+  let differs;
+  try {
+    const file = await handle.getFile();
+    const text = await file.text();
+    if (!current()) return false;
+    const local = withFoldedActive(() => toOpml(root));
+    const disk = sameSavedOpml(local, text) ? null : fromOpml(text);
+    differs = disk && !sameSavedOpml(local, toOpml(disk));
+    // A newer timestamp is a reason to stop, never proof that a file is ours.
+    if (differs && (disk.docId !== root.docId || file.lastModified > lastAutosaveSavedAt())) {
+      retireFileReopen();
+      flashError('The file may have changed elsewhere. Use Save As to keep your copy.');
+      return false;
+    }
+  } catch (_) {
+    if (current()) flashError('Could not read the file. Use Save As to keep your work.');
+    return false;
+  }
+  fileBinding.standalone(handle);
+  if (differs) documentEdits.missingFromFile();   // not a new edit; never clear edits made during the read
+  updateDirtyDot();
+  updateFmStatus();
+  return true;
+}
 async function reopenPendingFile() {
   const handle = pendingFile, doc = root;
   if (!handle || fileBinding.handle || fileBinding.folderHandle) return;
   try {
     const perm = await handle.requestPermission({ mode: 'readwrite' });
-    if (pendingFile !== handle || root !== doc || fileBinding.handle || fileBinding.folderHandle) return;
+    const current = () => pendingFile === handle && root === doc && !fileBinding.handle && !fileBinding.folderHandle;
+    if (!current()) return;
     if (perm !== 'granted') { flashHint('Permission needed to reopen the file'); return; }
-    fileBinding.standalone(handle); retireFileReopen();
-    updateFmStatus();
+    if (!await bindReopenedFile(handle, current) || root !== doc || fileBinding.handle !== handle) return;
+    retireFileReopen();
     flashHint('Reopened “' + displayName(fileName) + '”. Saves now write to the file.');
   } catch (_) { flashError('Could not reopen the file'); }
 }
@@ -50013,6 +50066,7 @@ function whenIdle(fn, timeout, env) {
 function cancelPendingAutosave() {
   clearTimeout(autosaveTimer); autosaveTimer = null;
   if (_autosaveIdleCancel) { _autosaveIdleCancel(); _autosaveIdleCancel = null; }
+  _savePending = false;   // the next document must not inherit a cancelled write
 }
 // The debounce body, extracted so the pagehide flush below can run it synchronously.
 function writeAutosavePayloadNow() {
@@ -50037,7 +50091,7 @@ function writeAutosavePayloadNow() {
   // entire tree on every drag frame of a Gantt resize.
   //
   // Gate view-only ticks here. Manual saves, first writes and conflict decisions share the writer. (#1440)
-  if (fileBinding.folderHandle && dirty) flushWorkspaceFile();    // continuous folder write (brief #4) — coalesced, not awaited
+  if (fileBinding.folderHandle && documentEdits.dirty) flushWorkspaceFile();    // continuous folder write (brief #4) — coalesced, not awaited
   maybeBackupNudge(payload.length);                    // UXP-119: gentle backup reminder on the weakest durability tier
   _lastSavedAt = Date.now(); _savePending = false; updateSaveStatus();   // #1268: the working copy is written; the chip settles to "Saved just now"
 }
@@ -50387,7 +50441,7 @@ let embedRestoreFailed = false;   // an embed was present but wouldn't parse (#4
     root = parsed;
     ensureDocId(root);
     loadedFromEmbed = true;
-    recordDocumentSaved();
+    documentEdits.saved();
   } catch(_) { embedRestoreFailed = true; }
 })();
 
@@ -50439,7 +50493,7 @@ function applyAutosaveData(data) {
   if (data.forcedTheme !== undefined) forcedTheme = data.forcedTheme;
   applyTheme();
   if (typeof data.fullWidth === 'boolean') { fullWidth = data.fullWidth; applyWidth(); }
-  recordDocumentSaved(); // restored state is "clean" relative to disk
+  documentEdits.saved(); // restored state is "clean" relative to disk
   // Backfill a legacy (pre-ensureDocId) autosave. The scheduleAutosave IS needed: the restore
   // sets dirty=false and a read-only session never markDirty()s, so nothing else would persist
   // the assigned docId and every boot would mint a new identity (breaking the per-docId
@@ -50468,7 +50522,7 @@ function hasEarlierVersion() { return earlierVersionForCurrentDoc() !== null; }
 
 // Only a version known to belong to this document can keep its save target.
 async function restoreEarlierVersion() {
-  const original = root, target = fileBinding.handle, generation = _editGen;
+  const original = root, target = fileBinding.handle, generation = documentEdits.generation;
   const data = earlierVersionForCurrentDoc();   // UXP-165: only this document's snapshot
   if (!data) { flashHint('No earlier version to restore'); return false; }
   if (unsavedToDisk() && !await openConfirmDialog({
@@ -50476,7 +50530,7 @@ async function restoreEarlierVersion() {
     message: 'This replaces the current document with the last auto-saved snapshot. Changes not saved to a file will be replaced.',
     confirmLabel: 'Restore', cancelLabel: 'Keep current',
   })) return false;
-  if (root !== original || fileBinding.handle !== target || _editGen !== generation) return false;
+  if (root !== original || fileBinding.handle !== target || documentEdits.generation !== generation) return false;
   try {
     if (treeDepthExceeds(data.root)) { flashError('Could not read the earlier version'); return false; }
     const outgoing = capturePayloadOf(root);
@@ -51848,7 +51902,7 @@ if (hasFSA) (async function reopenStoredFile() {
     if (!matches()) return;
     const perm = await stored.handle.queryPermission({ mode: 'readwrite' });
     if (!matches()) return;
-    if (perm === 'granted') { fileBinding.standalone(stored.handle); updateFmStatus(); }
+    if (perm === 'granted') await bindReopenedFile(stored.handle, matches);
     else { pendingFile = stored.handle; showReopenFileBanner(stored.name); }
   } catch (_) { /* A failed lookup must not erase a newer binding in another tab. */ }
 })();

@@ -27,7 +27,7 @@ export function registerStandaloneSaveTests({ test, skip, fresh }) {
       const during = opened;
       release();
       await Promise.all([a, b]);
-      return [during, opened, fromOpml(disk).children[0].text, dirty];
+      return [during, opened, fromOpml(disk).children[0].text, documentEdits.dirty];
     });
     assert.deepEqual(result, [1, 2, 'new snapshot', false]);
   });
@@ -49,7 +49,7 @@ export function registerStandaloneSaveTests({ test, skip, fresh }) {
         } };
       } };
       window.showSaveFilePicker = async () => target;
-      const state = () => [fileName, fileBinding.handle === old, fileBinding.folderHandle === old, workspaceDir === dir, remembered, dirty];
+      const state = () => [fileName, fileBinding.handle === old, fileBinding.folderHandle === old, workspaceDir === dir, remembered, documentEdits.dirty];
       await saveAsFile();
       const failed = state();
       fail = false;

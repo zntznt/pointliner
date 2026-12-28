@@ -54,11 +54,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `vlist`
 - `winStart`
 - `printing`
-- `dirty`
-- `_editGen`
-- `recordDocumentEdit` — Even a second edit while dirty invalidates both in-flight saves and cached calculations.
-- `recordDocumentSaved` — State only: a shared snapshot loads before the status can be drawn.
-- `recordMissingFromFile` — Not a new edit: a file that finished saving lacks letters already counted.
+- `documentEdits`
 - `_savePending`
 - `_lastSavedAt`
 - `fileBinding` — Save uses handle. Only a folder target also receives autosaves.
@@ -2342,7 +2338,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `focusDocTab` — Put focus somewhere real after a keyboard close (#1514): left on <body>, the next arrow key has
 - `cycleDocTab` — Cycle to the next/prev open tab (Ctrl/Cmd+Shift+] / [). No-op with <2 tabs.
 - `gotoDocTab` — Jump straight to the Nth open tab, 1-based (Alt/Option+1..9). No-op if there is no such
-- `connectWorkspace` — Connect (user gesture): pick a folder, write the doc into it once via the existing OPML
+- `folderConnectionGuard` — Connect (user gesture): pick a folder, write the doc into it once via the existing OPML
+- `connectWorkspace`
 - `connectAdoptExisting` — #839: the connect-by-opening path — the current doc is blank and the chosen folder
 - `reconnectWorkspace` — Reconnect (user gesture): a stored handle was rehydrated but lacks permission; re-request
 - `otherDocumentLoses` — Reopen the workspace doc from disk, honoring newer-wins, and rebind for auto-write.
@@ -2925,6 +2922,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `showBlankInviteBanner`
 - `hideBlankInviteBanner`
 - `syncBlankInvite` — Re-evaluated on every render (the single repaint point), so the banner appears when a doc goes
+- `bindReopenedFile` — A browser restore is clean relative to the browser, not necessarily to the file.
 - `reopenPendingFile`
 - `showSnapshotBanner` — Shared-snapshot banner (UXP-102). A self-contained-HTML recipient's edits autosave but are
 - `showStorageWarn`

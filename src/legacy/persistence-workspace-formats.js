@@ -392,7 +392,7 @@ async function writeH(h, { creating = false, saveAs = false } = {}) {
   try {
     if (!saveAs && workspaceDir && h === fileBinding.folderHandle) return await writeCurrentWorkspaceFile({ explicit: true, creating });
     const doc = root, previous = fileBinding.handle;
-    const gen0 = _editGen, doc0 = root.docId, opml = withFoldedActive(() => toOpml(root));
+    const gen0 = documentEdits.generation, doc0 = root.docId, opml = withFoldedActive(() => toOpml(root));
     const folderWrite = _wsWriting?.promise;
     const write = standaloneWrites.then(async () => {
       if (folderWrite) await folderWrite.catch(() => {});
@@ -411,9 +411,9 @@ async function writeH(h, { creating = false, saveAs = false } = {}) {
       if (inFolder) await teardownWorkspace();
       if (root !== doc || fileBinding.handle !== h) return false;
       renderFileName(); updateTitle();
-      if (gen0 !== _editGen) { recordMissingFromFile(); updateDirtyDot(); updateSaveStatus(); }
+      if (gen0 !== documentEdits.generation) { documentEdits.missingFromFile(); updateDirtyDot(); updateSaveStatus(); }
     }
-    if (writeOutcome(gen0, _editGen, doc0, root.docId) === 'clean') markClean();
+    if (writeOutcome(gen0, documentEdits.generation, doc0, root.docId) === 'clean') markClean();
     return true;
   }
   catch(e) {
@@ -794,6 +794,7 @@ function renderWorkspaceAffordance() {
   const invite = document.getElementById('workspace-invite');
   const workspaceIcon = document.getElementById('workspace-icon');
   if (!connect || !disconnect || !switchBtn) return;
+  updateDirtyDot();   // where the document is saved may have changed
   // The single chokepoint for the doc-tab strip: whenever workspace state is reflected,
   // ensure the current doc is a tab and (re)render the strip. Covers every path that
   // establishes a connected doc — connect, switch, save-to-workspace — so none can forget
@@ -1006,9 +1007,16 @@ async function gotoDocTab(n) {
 
 // Connect (user gesture): pick a folder, write the doc into it once via the existing OPML
 // writer, make that file THE backing handle, and remember the folder in IndexedDB.
+function folderConnectionGuard() {
+  const doc = root, target = fileBinding.handle, folder = workspaceDir, pending = pendingDir;
+  return () => root === doc && fileBinding.handle === target && workspaceDir === folder && pendingDir === pending;
+}
+
 async function connectWorkspace() {
+  const current = folderConnectionGuard();
   try {
     const pickedDir = await runPicker(() => window.showDirectoryPicker({ mode: 'readwrite' }));
+    if (!current()) return;
     if (!pickedDir.ok) {
       // #1112: a folder has no download equivalent, so there is nothing to fall back TO -- but a
       // refusal must still be named rather than read as a cancel.
@@ -1026,19 +1034,28 @@ async function connectWorkspace() {
     // list-then-create gap is a milliseconds-wide race we accept, like the delete path's.
     let existing = [];
     try { existing = await listWorkspaceNames(dir); } catch (_) {}
+    if (!current()) return;
     const base = workspaceFileName(root, fileName);
     const decision = connectWriteDecision({ existing, name: base, blank: docIsBlank(root) || _showingExamples });
     if (decision.action === 'adopt') { await connectAdoptExisting(dir, decision.name); return; }
     const name = decision.name;
     const fh = await dir.getFileHandle(name, { create: true });
+    if (!current()) return;
     if (!await writeH(fh)) return;     // first write failed (writeH already flashed) — don't claim "connected" to an unwritten file
+    if (!current()) return;
     fileBinding.folder(fh); fileName = name;   // every edit auto-writes here from now on (brief #4)
     _wsWarned = false;
     workspaceDir = dir; pendingDir = null;
     folderId = uid(); folderKey = folderKeyFor(name);
-    await anchorWorkspaceFile();        // sync-safety: anchor to what we just wrote
+    // Anchor to what we just wrote. Until then our own write reads as someone else's, so checks and autosaves wait in the lane.
+    const anchored = anchorWorkspaceFile().then(() => 'edited').finally(() => { _wsWriting = null; });
+    _wsWriting = { file: fh, doc: root, promise: anchored };
+    await anchored;
+    if (fileBinding.folderHandle !== fh || workspaceDir !== dir) return;
+    if (documentEdits.dirty) scheduleAutosave();   // letters the first write missed
     startWorkspaceWatch();              // sync-safety: watch the connected file
     await rememberFolderDoc(dir, name);
+    if (fileBinding.folderHandle !== fh || workspaceDir !== dir) return;
     clearLastFileHandle();             // UXP-127: the doc is folder-backed now; drop the single-file reopen memory
     renderFileName();
     updateTitle();
@@ -1061,17 +1078,21 @@ async function connectWorkspace() {
 // byte-for-byte intact (the audit-#1 invariant: never make a file an auto-write target
 // when its content failed to load). Throws surface to connectWorkspace's catch.
 async function connectAdoptExisting(dir, name) {
-  workspaceDir = dir; pendingDir = null; folderId = uid(); _wsWarned = false;
-  let fh = null, fileRoot = null;
-  try { fh = await dir.getFileHandle(name); fileRoot = fromOpml(await (await fh.getFile()).text()); }
+  const current = folderConnectionGuard(), generation = documentEdits.generation;
+  let fh = null, file = null, fileRoot = null;
+  try { fh = await dir.getFileHandle(name); file = await fh.getFile(); fileRoot = fromOpml(await file.text()); }
   catch (_) { fileRoot = null; }
+  // The blank document may have become real work while the existing file was read.
+  if (!current() || documentEdits.generation !== generation) return;
+  workspaceDir = dir; pendingDir = null; folderId = uid(); _wsWarned = false;
   if (fileRoot) {
     // No restoreFocusId: this path only runs when the current doc is blank, so there is no zoom that
     // belongs to the file being opened.
     adoptDoc(fileRoot, { fileName: name, fileHandle: fh, workspaceFile: fh });   // renders, marks clean, sets the title
-    await anchorWorkspaceFile();       // sync-safety: anchor to the version we just read
+    _wsKnownModified = file.lastModified || 0; _wsKnownSize = file.size || 0;   // sync-safety: anchor to the version we just read
     startWorkspaceWatch();             // sync-safety: watch the connected file
     await rememberFolderDoc(dir, name);
+    if (fileBinding.folderHandle !== fh || workspaceDir !== dir) return;
     clearLastFileHandle();             // UXP-127: the doc is folder-backed now
     renderWorkspaceAffordance();       // registers the current doc as a tab + renders the strip
     flashHint('Folder connected. Opened “' + displayName(name) + '”');
@@ -1127,11 +1148,11 @@ async function keepUnprovenCopy(dir, fileRoot) {
   if (sameSavedOpml(withFoldedActive(() => toOpml(root)), toOpml(fileRoot))) return 'same';
   let generation;
   do {
-    generation = _editGen;
+    generation = documentEdits.generation;
     const kept = await stashPayloadAsPrev(capturePayloadOf(root), root.docId);
     if (root !== doc || workspaceDir !== dir) return 'gone';
     if (!kept) return 'failed';
-  } while (generation !== _editGen);   // typed meanwhile: keep that too
+  } while (generation !== documentEdits.generation);   // typed meanwhile: keep that too
   return 'kept';
 }
 // Returns 'told' instead of true when it already said what happened to the document on screen.
@@ -1225,6 +1246,7 @@ async function reopenWorkspaceDoc(dir, name) {
     if (root && root.docId && fileRoot.docId && root.docId === fileRoot.docId) {
       fileBinding.folder(fh); fileName = name; // same document, a real newer local edit → keep it
       localAhead = !sameSavedOpml(toOpml(root), toOpml(fileRoot));   // the file lacks it (closed inside the debounce), unless only view state moved
+      if (!localAhead) markClean();   // an offline edit taken back leaves nothing to write
       renderFileName(); updateTitle();
     } else {
       // Different document, OR a file with no docId (a legacy/other-tool file that no
@@ -1415,13 +1437,13 @@ async function switchWorkspaceDoc(name) {
     const file = await fh.getFile();
     const incoming = fromOpml(await file.text());
     if (outgoing !== root || dir !== workspaceDir) return false;
-    if (fileBinding.folderHandle && dirty) {
+    if (fileBinding.folderHandle && documentEdits.dirty) {
       try {
         if (!await writeCurrentWorkspaceFile({ explicit: true })) return false;
       } catch (_) {
         if (!await openConfirmDialog({ title: 'Could not save this document', message: 'Saving “' + fileName + '” to the folder failed, so switching would lose your recent edits. Switch anyway (and lose them), or stay to try again?', confirmLabel: 'Switch and lose edits', cancelLabel: 'Stay' })) return false;
       }
-    } else if (!fileBinding.folderHandle && dirty && !await openConfirmDialog(DISCARD_CONFIRM)) return false;
+    } else if (!fileBinding.folderHandle && documentEdits.dirty && !await openConfirmDialog(DISCARD_CONFIRM)) return false;
     if (outgoing !== root || dir !== workspaceDir) return false;
     captureDocView(fileName);
     const saved = docViewState.get(name);
@@ -1453,14 +1475,14 @@ async function newWorkspaceDoc() {
   // Same data-safety rule as switchWorkspaceDoc: the current doc is folder-backed and
   // auto-saves, so flush its pending edits before we replace root with the new doc — never
   // silently discard them.
-  if (fileBinding.folderHandle && dirty) {
+  if (fileBinding.folderHandle && documentEdits.dirty) {
     try { if (!await writeCurrentWorkspaceFile({ explicit: true })) return; }
     catch (_) { if (!await openConfirmDialog({ title: 'Could not save this document', message: 'Saving the current document failed, so creating a new one would lose your recent edits. Continue anyway, or stay?', confirmLabel: 'Continue and lose edits', cancelLabel: 'Stay' })) return; }
-  } else if (!fileBinding.folderHandle && dirty && !await openConfirmDialog(DISCARD_CONFIRM)) return;
+  } else if (!fileBinding.folderHandle && documentEdits.dirty && !await openConfirmDialog(DISCARD_CONFIRM)) return;
   // Prompt for a name, as the single-file path does. A blank name keeps the "outline" default,
   // so pressing Enter stays a one-tap create.
   if (outgoing !== root || dir !== workspaceDir) return;
-  const generation = _editGen;
+  const generation = documentEdits.generation;
   openInsertDialog({
     icon: { fa: 'fa-solid fa-plus', fb: '＋' },   // fa-plus is in the subset; fa-file-circle-plus is not
     title: 'New document',
@@ -1472,14 +1494,14 @@ async function newWorkspaceDoc() {
 
 // The actual folder-doc creation, given a chosen (possibly blank) name. Split out of
 // newWorkspaceDoc so the name prompt (6b) and any future caller share one collision-safe path.
-async function createWorkspaceDocNamed(rawName, outgoing = root, generation = _editGen, dir = workspaceDir) {
+async function createWorkspaceDocNamed(rawName, outgoing = root, generation = documentEdits.generation, dir = workspaceDir) {
   try {
     if (root !== outgoing || dir !== workspaceDir) return;
     const base = toFileName((rawName || '').trim() || 'outline');
     const name = uniqueWorkspaceName(await listWorkspaceNames(dir), base);
     const fh = await dir.getFileHandle(name, { create: true });
     if (root !== outgoing || dir !== workspaceDir) return;
-    if (generation !== _editGen && (!fileBinding.folderHandle || !await writeCurrentWorkspaceFile({ explicit: true }))) return;
+    if (generation !== documentEdits.generation && (!fileBinding.folderHandle || !await writeCurrentWorkspaceFile({ explicit: true }))) return;
     adoptDoc(mkRoot(), { fileName: name, fileHandle: fh, workspaceFile: fh });
     if (!await writeH(fh, { creating: true })) return;                // materialize and anchor the new file
     startWorkspaceWatch();                              // sync-safety: watch the new file
@@ -1689,7 +1711,7 @@ async function writeCurrentWorkspaceFile({ explicit = false, creating = false, f
       const outcome = await active.promise;
       if (!current()) return false;
       if (outcome !== 'clean' && outcome !== 'edited') return false;
-      if (!dirty) return true;
+      if (!documentEdits.dirty) return true;
       continue;
     }
     // Keep the version read, write, and re-anchor together. Release the lane
@@ -1701,10 +1723,10 @@ async function writeCurrentWorkspaceFile({ explicit = false, creating = false, f
     if (outcome === 'prompt' || outcome === 'reload') {
       if (explicit) _wsPromptSnooze = 0;  // a deliberate retry can ask again immediately
       const saved = await handleExternalChange(outcome === 'reload');
-      return saved === true && current() && !dirty;   // only an explicit Keep my version wrote it
+      return saved === true && current() && !documentEdits.dirty;   // only an explicit Keep my version wrote it
     }
     if (outcome === 'swapped') return false;
-    if (!dirty || !explicit) return !dirty;
+    if (!documentEdits.dirty || !explicit) return !documentEdits.dirty;
     creating = false; force = false;     // the next snapshot must check the new anchor
   }
   return false;
@@ -1717,14 +1739,14 @@ async function writeCurrentWorkspaceFile({ explicit = false, creating = false, f
       const disk = await handle.getFile();
       if (!current() || _wsReconciling) return 'swapped';
       const action = reconcileAction({ diskModified: disk.lastModified, knownModified: _wsKnownModified,
-        diskSize: disk.size, knownSize: _wsKnownSize, dirty, creating });
+        diskSize: disk.size, knownSize: _wsKnownSize, dirty: documentEdits.dirty, creating });
       if (action !== 'write') return action;
     }
-    const gen0 = _editGen, doc0 = root.docId;
+    const gen0 = documentEdits.generation, doc0 = root.docId;
     const opml = withFoldedActive(() => toOpml(root));
     await safeWriteOpml(dir, name, opml);
     if (!current()) return 'swapped';
-    const outcome = writeOutcome(gen0, _editGen, doc0, root.docId);
+    const outcome = writeOutcome(gen0, documentEdits.generation, doc0, root.docId);
     if (outcome === 'clean') markClean();
     await anchorWorkspaceFile();
     if (!current()) return 'swapped';
@@ -1763,7 +1785,7 @@ async function handleExternalChange(canReloadLossless) {
       return;
     }
     if (choice === 'theirs' || choice === 'copy') {
-      const generation = _editGen;
+      const generation = documentEdits.generation;
       let copyName = null;
       if (choice === 'copy') {
         copyName = uniqueWorkspaceName(await listWorkspaceNames(dir), name.replace(/\.opml$/i, '') + '-mine.opml');
@@ -1774,7 +1796,7 @@ async function handleExternalChange(canReloadLossless) {
       const file = await handle.getFile();
       const incoming = fromOpml(await file.text());
       if (!current()) return;
-      if (generation !== _editGen || (silentReload && dirty)) {
+      if (generation !== documentEdits.generation || (silentReload && documentEdits.dirty)) {
         flashHint('The document was edited while loading. Your edits were kept.');
         scheduleAutosave();
         return;
@@ -1976,7 +1998,7 @@ async function checkExternalChange() {
   try { const handle = await workspaceDir.getFileHandle(fileName); disk = await handle.getFile(); } catch (_) { return; }
   if (fileBinding.folderHandle !== wf || root !== doc || _wsWriting || _wsReconciling || _wsSelfWriting) return;
   const action = reconcileAction({ diskModified: disk.lastModified, knownModified: _wsKnownModified,
-    diskSize: disk.size, knownSize: _wsKnownSize, dirty });
+    diskSize: disk.size, knownSize: _wsKnownSize, dirty: documentEdits.dirty });
   if (action === 'reload') await handleExternalChange(true);
   else if (action === 'prompt') await handleExternalChange(false);
 }

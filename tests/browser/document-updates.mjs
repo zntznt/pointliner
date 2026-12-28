@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app, waitFn, settle, slotHas }) {
+export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app, waitFn, settle, slotHas, swOrigin, bootIn }) {
   // These points, nothing to undo, and the browser's copy already written. From here the autosave waits in
   // __idle until a test runs it, so "Saving…" cannot turn into "Saved" behind a slow machine's back.
   const start = async (pg, texts) => {
@@ -204,5 +204,344 @@ export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app
     assert.equal(await chip(pg), 'unsaved');
     assert.deepEqual(errors, []);
     await pg.close();
+  });
+
+  // What the page says about saving, once whatever a folder change started is over. The folder is a real one in
+  // the private storage of a throwaway profile; only its picker and permission answers are stand-ins.
+  const folderPage = async (t, text = 'Mine') => {
+    const origin = swOrigin(), url = await origin.listen();
+    t.after(() => origin.close());
+    const pg = await bootIn(await newContext({ serviceWorkers: 'block' }), url, () => {
+      FileSystemHandle.prototype.queryPermission = async () => 'prompt';
+      FileSystemHandle.prototype.requestPermission = async () => 'granted';
+      window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('notes', { create: true });
+    });
+    await pg.evaluate(text => { root.children = [mkNode(text)]; buildIndex(root, null); markDirty(); render(); }, text);
+    await slotHas(pg, text);
+    return pg;
+  };
+  const quiet = async pg => {
+    await waitFn(pg, () => _opfsReconciled && autosaveTimer === null && !_autosaveIdleCancel && !_wsWriting);
+    await settle(pg);
+  };
+  const says = async pg => {
+    await quiet(pg);
+    return pg.evaluate(() => document.querySelector('#save-status .ss-text').textContent.replace(/just now|\d+ min ago/, 'in the browser')
+      + (document.getElementById('toolbar-row').classList.contains('dirty') ? ', dot' : ''));
+  };
+  const menuRow = async (pg, row, said) => {
+    await pg.locator('#logo-btn').click();
+    await pg.locator(row).click();
+    if (said) await pg.locator('#flash-hint', { hasText: said }).waitFor();
+  };
+  const connect = pg => menuRow(pg, '#btn-workspace', /Folder connected/);
+  const inFile = pg => pg.evaluate(async () => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('notes');
+    return fromOpml(await (await (await dir.getFileHandle(fileName)).getFile()).text()).children.map(n => n.text);
+  });
+  const editInFolder = async pg => {              // the folder's own autosave has then set the status itself
+    await openEnd(pg, 0);
+    await pg.keyboard.type(' kept');
+    await waitFn(pg, () => !documentEdits.dirty);
+  };
+  const loseFolder = pg => pg.evaluate(() => { workspaceDir.getFileHandle = async () => { throw new DOMException('Access lost', 'NotAllowedError'); }; });
+  const reconnect = async pg => {
+    await pg.evaluate(() => { delete pendingDir.getFileHandle; });
+    await menuRow(pg, '#btn-workspace', /Folder reconnected/);
+  };
+
+  test('Connect cannot write a replacement document into the file being created', { skip: skip() }, async t => {
+    const pg = await folderPage(t);
+    const seen = await pg.evaluate(async () => {
+      const dir = await showDirectoryPicker(), get = dir.getFileHandle.bind(dir);
+      window.showDirectoryPicker = async () => dir;
+      let created;
+      dir.getFileHandle = async (name, options) => {
+        created = await get(name, options);
+        delete dir.getFileHandle;
+        const other = mkRoot();
+        other.children = [mkNode('Other document')];
+        adoptDoc(other, { fileName: 'other.opml' });
+        return created;
+      };
+      await connectWorkspace();
+      const bytes = await (await created.getFile()).text();
+      return [bytes && fromOpml(bytes).children[0].text, fileName, !!fileBinding.folderHandle];
+    });
+    assert.deepEqual(seen, ['', 'other.opml', false]);
+    assert.deepEqual(pg.__errs, []);
+  });
+
+  test('Connect cannot replace typing in a blank document while opening a matching file', { skip: skip() }, async t => {
+    const pg = await folderPage(t);
+    const seen = await pg.evaluate(async () => {
+      const dir = await showDirectoryPicker(), name = 'notes.opml';
+      const fh = await dir.getFileHandle(name, { create: true });
+      const w = await fh.createWritable();
+      await w.write(toOpml(root)); await w.close();
+      const blank = mkRoot();
+      blank.children = [mkNode('')];
+      adoptDoc(blank, { fileName: name });
+      window.showDirectoryPicker = async () => dir;
+      dir.getFileHandle = async () => {
+        delete dir.getFileHandle;
+        root.children[0].text = 'Typed while opening';
+        markDirty();
+        return fh;
+      };
+      await connectWorkspace();
+      return [root.children[0].text, !!workspaceDir, !!fileBinding.folderHandle, fromOpml(await (await fh.getFile()).text()).children[0].text];
+    });
+    assert.deepEqual(seen, ['Typed while opening', false, false, 'Mine']);
+    assert.deepEqual(pg.__errs, []);
+  });
+
+  test('connecting and disconnecting a folder change what the save status says at once', { skip: skip() }, async t => {
+    const pg = await folderPage(t), seen = [await says(pg)];
+    await connect(pg);
+    seen.push(await says(pg));
+    await editInFolder(pg);
+    seen.push(await says(pg));
+    await menuRow(pg, '#btn-workspace-disconnect', /Folder disconnected/);
+    seen.push(await says(pg));
+    assert.deepEqual(seen, ['Saved in the browser', 'Saved to folder', 'Saved to folder', 'Saved in the browser']);
+    assert.deepEqual(pg.__errs, []);
+  });
+
+  // The autosave waits here from now on, so what is on disk before and after it is not a matter of speed.
+  const holdAutosave = pg => pg.evaluate(() => {
+    const ask = window.requestIdleCallback, cancel = window.cancelIdleCallback;
+    let waiting = [];
+    window.requestIdleCallback = fn => { waiting.push(fn); return waiting.length; };
+    window.cancelIdleCallback = id => { waiting[id - 1] = null; };
+    window.__letAutosave = () => {
+      window.requestIdleCallback = ask; window.cancelIdleCallback = cancel;
+      for (const fn of waiting) fn?.();
+    };
+    window.__autosaveWaits = () => waiting.some(Boolean);
+  });
+  // Run the autosave if one was scheduled; without one, what was missed stays missed.
+  const letAutosave = async pg => {
+    await waitFn(pg, () => window.__autosaveWaits() || autosaveTimer === null);
+    await pg.evaluate(() => window.__letAutosave());
+    await waitFn(pg, () => autosaveTimer === null && !_autosaveIdleCancel && !_wsWriting);
+    await settle(pg);
+  };
+  // As it is right now, with writes still under way.
+  const now = async pg => [await pg.evaluate(() => [document.getElementById('save-status').dataset.kind, unsavedToDisk(), !!document.querySelector('#io-back.on')]), await inFile(pg)];
+  // The first write of the file waits before it lands.
+  const holdFirstWrite = pg => pg.evaluate(() => {
+    const create = FileSystemFileHandle.prototype.createWritable, gate = new Promise(resolve => { window.__release = resolve; });
+    FileSystemFileHandle.prototype.createWritable = async function (...args) {
+      const w = await create.apply(this, args), close = w.close.bind(w);
+      if (this.name.endsWith('.opml')) w.close = async () => { window.__closing = true; await gate; return close(); };
+      return w;
+    };
+  });
+  const connectMissing = async (pg, typed) => {
+    await holdFirstWrite(pg);
+    await menuRow(pg, '#btn-workspace');
+    await waitFn(pg, () => window.__closing === true);
+    await typed();
+    await pg.evaluate(() => window.__release());
+    await pg.locator('#flash-hint', { hasText: /Folder connected/ }).waitFor();
+  };
+  const otherFile = pg => pg.evaluate(async () => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('notes', { create: true });
+    const file = await dir.getFileHandle('other.opml', { create: true });
+    if (!(await file.getFile()).size) {
+      const doc = mkRoot(); doc.docId = 'other'; doc.children = [mkNode('Other')];
+      const w = await file.createWritable(); await w.write(toOpml(doc)); await w.close();
+    }
+    return (await file.getFile()).text();
+  });
+  const type = async (pg, letters) => { await openEnd(pg, 0); await pg.keyboard.type(letters); };
+
+  test('letters typed while a folder is being connected reach its file without another edit, and are not called saved before', { skip: skip() }, async t => {
+    for (const how of ['the browser copy already had them', 'their autosave was still waiting']) {
+      const pg = await folderPage(t), other = await otherFile(pg);
+      await connectMissing(pg, async () => {
+        if (how === 'their autosave was still waiting') { await holdAutosave(pg); await type(pg, ' late'); return; }
+        await type(pg, ' late');
+        await slotHas(pg, 'Mine late');
+        await waitFn(pg, () => autosaveTimer === null);
+        await holdAutosave(pg);
+      });
+      assert.deepEqual(await now(pg), [['unsaved', true, false], ['Mine']], how + ': the first write lacks them, and the page says so');
+      await letAutosave(pg);
+      assert.deepEqual([await says(pg), await now(pg)], ['Saved to folder', [['saved', false, false], ['Mine late']]], how + ': no key was pressed');
+      assert.equal(await otherFile(pg), other, how + ': no other file changed');
+      assert.deepEqual(pg.__errs, []);
+    }
+  });
+
+  test('letters missed while connecting are not written over a change someone else made to the file', { skip: skip() }, async t => {
+    const pg = await folderPage(t);
+    await pg.evaluate(() => { delete window.FileSystemObserver; });   // it may be missing or late: the save has to check for itself
+    await connectMissing(pg, async () => {
+      await type(pg, ' late');
+      await slotHas(pg, 'Mine late');
+      await waitFn(pg, () => autosaveTimer === null);
+      await holdAutosave(pg);
+    });
+    await pg.evaluate(async () => {
+      const doc = fromOpml(toOpml(root)); doc.children[0].text = 'Changed by another program';
+      const w = await (await workspaceDir.getFileHandle(fileName)).createWritable(); await w.write(toOpml(doc)); await w.close();
+    });
+    await letAutosave(pg);
+    await pg.getByRole('button', { name: 'Keep my version' }).waitFor({ timeout: 5000 });
+    assert.deepEqual(await now(pg), [['unsaved', true, true], ['Changed by another program']], 'the page asks first');
+    await pg.getByRole('button', { name: 'Keep my version' }).click();
+    await waitFn(pg, () => !unsavedToDisk());
+    assert.deepEqual([await says(pg), await inFile(pg)], ['Saved to folder', ['Mine late']]);
+    assert.deepEqual(pg.__errs, []);
+  });
+
+  // The app has written the file but not yet noted its date and size, which is how it tells its own write from others.
+  test('a folder being connected is not mistaken for one changed by someone else', { skip: skip() }, async t => {
+    const seen = {};
+    for (const how of ['an autosave', 'coming back to the window']) {
+      const pg = await folderPage(t);
+      await pg.evaluate(() => {
+        const pick = window.showDirectoryPicker, gate = new Promise(resolve => { window.__release = resolve; });
+        window.showDirectoryPicker = async () => {
+          const dir = await pick(), get = dir.getFileHandle.bind(dir);
+          let first = true;
+          dir.getFileHandle = async (name, opts) => {
+            const file = await get(name, opts);
+            if (first && !opts?.create) { first = false; window.__noting = true; await gate; }
+            return file;
+          };
+          return dir;
+        };
+        window.__root = root;
+      });
+      await menuRow(pg, '#btn-workspace');
+      await waitFn(pg, () => window.__noting === true);
+      if (how === 'an autosave') { await type(pg, ' late'); await slotHas(pg, 'Mine late'); }
+      else await pg.evaluate(() => { window.dispatchEvent(new Event('focus')); });
+      await settle(pg);
+      const during = await now(pg);
+      await pg.evaluate(() => window.__release());
+      await pg.locator('#flash-hint', { hasText: /Folder connected/ }).waitFor();
+      await quiet(pg);
+      seen[how] = { during, after: await now(pg), sameDocument: await pg.evaluate(() => root === window.__root) };
+      assert.deepEqual(pg.__errs, []);
+    }
+    assert.deepEqual(seen, {
+      'an autosave': { during: [['unsaved', true, false], ['Mine']], after: [['saved', false, false], ['Mine late']], sameDocument: true },
+      'coming back to the window': { during: [['saved', false, false], ['Mine']], after: [['saved', false, false], ['Mine']], sameDocument: true },
+    });
+  });
+
+  test('letters typed as Connect opens a file already in the folder are not mistaken for a conflict', { skip: skip() }, async t => {
+    const pg = await folderPage(t, '');
+    await pg.evaluate(async () => {
+      const pick = window.showDirectoryPicker, name = workspaceFileName(root, fileName), doc = mkRoot();
+      doc.docId = 'there'; doc.children = [mkNode('There')];
+      const w = await (await (await pick()).getFileHandle(name, { create: true })).createWritable(); await w.write(toOpml(doc)); await w.close();
+      const gate = new Promise(resolve => { window.__release = resolve; });
+      window.showDirectoryPicker = async () => {
+        const dir = await pick(), get = dir.getFileHandle.bind(dir);
+        let calls = 0;
+        dir.getFileHandle = async (n, opts) => { const nth = n === name && !opts?.create ? ++calls : 0, file = await get(n, opts); if (nth === 2) await gate; return file; };   // the first call reads it
+        return dir;
+      };
+    });
+    await menuRow(pg, '#btn-workspace');
+    await waitFn(pg, () => !!fileBinding.folderHandle && root.children[0].text === 'There');
+    await type(pg, ' late');
+    await slotHas(pg, 'There late');
+    await settle(pg);
+    await pg.evaluate(() => window.__release());
+    await quiet(pg);
+    assert.deepEqual(await now(pg), [['saved', false, false], ['There late']]);
+    assert.deepEqual(pg.__errs, []);
+  });
+
+  test('letters typed while a document is added to the folder reach its file without another edit', { skip: skip() }, async t => {
+    const pg = await folderPage(t), other = await otherFile(pg);
+    await connect(pg);
+    await quiet(pg);
+    const [mine, before] = [await pg.evaluate(() => fileName), await inFile(pg)];
+    await pg.evaluate(() => {
+      const doc = mkRoot(); doc.children = [mkNode('Loose')]; adoptDoc(doc);
+      const move = FileSystemFileHandle.prototype.move, gates = window.__gates = [];
+      FileSystemFileHandle.prototype.move = async function (...args) { await new Promise(resolve => gates.push(resolve)); return move.apply(this, args); };
+    });
+    await quiet(pg);
+    await menuRow(pg, '#btn-workspace');
+    await waitFn(pg, () => window.__gates.length === 1);
+    await type(pg, ' late');
+    await slotHas(pg, 'Loose late');            // its autosave has come and gone while the first write waits
+    assert.deepEqual(await pg.evaluate(async () => [unsavedToDisk(), (await (await workspaceDir.getFileHandle(fileName)).getFile()).size]), [true, 0], 'nothing landed yet');
+    await pg.evaluate(() => window.__gates[0]());
+    await waitFn(pg, () => window.__gates.length === 2);
+    assert.deepEqual(await now(pg), [['unsaved', true, false], ['Loose']], 'the first write lacks them, and the page says so');
+    await pg.evaluate(() => window.__gates[1]());
+    await pg.locator('#flash-hint', { hasText: /Added to the folder/ }).waitFor();
+    assert.deepEqual([await says(pg), await now(pg)], ['Saved to folder', [['saved', false, false], ['Loose late']]], 'no key was pressed');
+    assert.notEqual(await pg.evaluate(() => fileName), mine);
+    assert.deepEqual(await pg.evaluate(async n => fromOpml(await (await (await workspaceDir.getFileHandle(n)).getFile()).text()).children.map(c => c.text), mine), before, 'the document open before kept its file');
+    assert.equal(await otherFile(pg), other);
+    assert.deepEqual(pg.__errs, []);
+  });
+
+  test('a lost folder is no longer named as the place the document is saved', { skip: skip() }, async t => {
+    const seen = {};
+    for (const how of ['Save, nothing changed', 'an edit']) {
+      const pg = await folderPage(t);
+      await connect(pg);
+      await editInFolder(pg);
+      assert.equal(await says(pg), 'Saved to folder', how + ': precondition');
+      await loseFolder(pg);
+      if (how === 'an edit') { await openEnd(pg, 0); await pg.keyboard.type(' offline'); } else await pg.keyboard.press('Control+s');
+      await waitFn(pg, () => !!pendingDir && !fileBinding.folderHandle);
+      if (how === 'an edit') await slotHas(pg, 'Mine kept offline');
+      seen[how] = [await says(pg), await pg.evaluate(() => unsavedToDisk())];
+      assert.match(await pg.locator('#storage-warn.on').textContent(), /Lost access to the folder/, how + ': the warning stays');
+      assert.deepEqual(pg.__errs, []);
+    }
+    assert.deepEqual(seen, { 'Save, nothing changed': ['Saved in the browser', false], 'an edit': ['Saved in the browser', false] });
+  });
+
+  test('reconnecting a folder whose file already matches says it is saved there', { skip: skip() }, async t => {
+    const seen = {};
+    for (const how of ['after a reload', 'an offline edit taken back']) {
+      const pg = await folderPage(t);
+      await connect(pg);
+      await quiet(pg);
+      if (how === 'after a reload') {
+        await pg.evaluate(() => scheduleAutosave());   // as a view change does: the browser copy is the newer one
+        await quiet(pg);
+        await pg.reload();
+        await waitFn(pg, () => !!pendingDir);
+      } else {
+        await loseFolder(pg);
+        await openEnd(pg, 0);
+        await pg.keyboard.type(' offline');
+        await waitFn(pg, () => !!pendingDir && !fileBinding.folderHandle);
+        await pg.keyboard.press('Control+z');
+        await quiet(pg);
+      }
+      await reconnect(pg);
+      seen[how] = [await says(pg), await pg.evaluate(() => [documentEdits.dirty, root.children[0].text]), await inFile(pg)];
+      assert.deepEqual(pg.__errs, []);
+    }
+    const want = ['Saved to folder', [false, 'Mine'], ['Mine']];
+    assert.deepEqual(seen, { 'after a reload': want, 'an offline edit taken back': want });
+  });
+
+  test('reconnecting a folder that lacks an offline edit writes it, then says it is saved there', { skip: skip() }, async t => {
+    const pg = await folderPage(t);
+    await connect(pg);
+    await loseFolder(pg);
+    await openEnd(pg, 0);
+    await pg.keyboard.type(' offline');
+    await waitFn(pg, () => !!pendingDir && !fileBinding.folderHandle);
+    await reconnect(pg);
+    await waitFn(pg, () => !documentEdits.dirty);
+    assert.deepEqual([await says(pg), await inFile(pg)], ['Saved to folder', ['Mine offline']]);
+    assert.deepEqual(pg.__errs, []);
   });
 }

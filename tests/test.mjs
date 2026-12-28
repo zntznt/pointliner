@@ -2056,7 +2056,7 @@ test('#1443 every per-node search walk threads ancTagText instead of re-deriving
 // <dateModified>. Ten of the twenty-four scheduleAutosave() call sites are pure view state.
 test('#1440 a view-only autosave tick does not rewrite the document file', () => {
   const body = fnBody(_src, 'writeAutosavePayloadNow');
-  assert.ok(/if \(fileBinding\.folderHandle && dirty\) flushWorkspaceFile\(\)/.test(body),
+  assert.ok(/if \(fileBinding\.folderHandle && documentEdits\.dirty\) flushWorkspaceFile\(\)/.test(body),
     'the folder write must be gated on `dirty` — an agenda filter or a Gantt drag changes no point ' +
     'text, and rewriting the file anyway churns its mtime, wakes folder sync, and re-anchors the ' +
     'staleness guard');
@@ -24905,66 +24905,78 @@ test('bootPrefersFile — falls back to the wall-clock compare only when no mtim
 // 800 ms later skipped the folder write (`fileBinding.folderHandle && dirty`), as did the pre-swap flush: the
 // chip said saved and the file lacked the keystroke. The decision is pure; the race is replayed
 // below with controlled promises, no timers.
+const EDITS = between(_src, 'const documentEdits = (() => {', '\n})();') + '\n})();';
+function loadDocumentEdits(state) {
+  return vm.runInNewContext(EDITS + '\ndocumentEdits', state);
+}
+
 test('document update: recording an edit needs only document state', () => {
-  const state = { dirty: false, _editGen: 3, _varsVer: 10 };
-  vm.runInNewContext('(function recordDocumentEdit() ' + fnBody(_src, 'recordDocumentEdit') + ')()', state);
-  assert.deepEqual(state, { dirty: true, _editGen: 4, _varsVer: 11 });
+  const state = { _varsVer: 10 };
+  const edits = loadDocumentEdits(state);
+  assert.ok(Object.isFrozen(edits));
+  assert.deepEqual([edits.dirty, edits.generation], [false, 0]);
+  edits.edit();
+  assert.deepEqual([edits.dirty, edits.generation, state._varsVer], [true, 1, 11]);
 });
 
 test('document update: saved and missing-from-file change the flag alone, whatever it was', () => {
-  for (const [name, want] of [['recordDocumentSaved', false], ['recordMissingFromFile', true]]) for (const dirty of [false, true]) {
-    const state = { dirty, _editGen: 3, _varsVer: 10 };   // anything else it touched would throw or show here
-    vm.runInNewContext('(function ' + name + '() ' + fnBody(_src, name) + ')()', state);
-    assert.deepEqual(state, { dirty: want, _editGen: 3, _varsVer: 10 }, name);
+  for (const [name, want] of [['saved', false], ['missingFromFile', true]]) for (const dirty of [false, true]) {
+    const state = { _varsVer: 10 };
+    const edits = loadDocumentEdits(state);
+    edits.edit();
+    if (!dirty) edits.saved();
+    edits[name]();
+    assert.deepEqual([edits.dirty, edits.generation, state._varsVer], [want, 1, 11], name);
   }
 });
 
 test('document update: markClean records first, then refreshes the dot and the save status', () => {
-  const said = [], state = { dirty: true, updateDirtyDot() { said.push(['dot', state.dirty]); }, updateSaveStatus() { said.push(['status', state.dirty]); } };
-  vm.runInNewContext(['recordDocumentSaved', 'markClean'].map(name => 'function ' + name + '() ' + fnBody(_src, name)).join('\n') + '\nmarkClean()', state);
+  const said = [], state = { _varsVer: 0, updateDirtyDot() { said.push(['dot', edits.dirty]); }, updateSaveStatus() { said.push(['status', edits.dirty]); } };
+  const edits = loadDocumentEdits(state);
+  edits.edit();
+  vm.runInNewContext('(function markClean() ' + fnBody(_src, 'markClean') + ')()', state);
   assert.deepEqual(said, [['dot', false], ['status', false]]);
 });
 
 test('document update: nothing else assigns the dirty flag or the edit count, in the app or in a browser test', () => {
-  const owners = nonEmpty(['recordDocumentEdit', 'recordDocumentSaved', 'recordMissingFromFile'], 'owners');
   const locals = nonEmpty(['normalizeGrSrcSpans', 'resolveVarDefs'], 'functions with a `dirty` of their own');
-  let rest = _src;
-  for (const name of [...owners, ...locals]) {
+  let rest = _src.replace(EDITS, '');
+  for (const name of locals) {
     const body = fnBody(_src, name);
     assert.ok(body.includes('dirty ='), name + ' still needs its exemption');
-    if (locals.includes(name)) assert.match(body, /\blet dirty =/, name + ' has its own variable');
+    assert.match(body, /\blet dirty =/, name + ' has its own variable');
     rest = rest.replace(body, '');
   }
-  for (const decl of [/^let dirty +=.*$/m, /^let _editGen +=.*$/m]) { assert.match(rest, decl); rest = rest.replace(decl, ''); }
-  const write = /(?<![\w.$-])(?:dirty|_editGen)\s*(?:=(?![=>])|\+\+|--|[-+|&?]+=)|(?:\+\+|--)\s*(?:dirty|_editGen)\b/;
+  const write = /\b_editGen\b|(?<![\w.$-])(?:dirty|documentEdits\.(?:dirty|generation))\s*(?:=(?![=>])|\+\+|--|[-+|&?]+=)|(?:\+\+|--)\s*(?:dirty|documentEdits\.(?:dirty|generation))\b/;
   const writes = text => text.split('\n').filter(line => !/^\s*\/\//.test(line) && write.test(line));
   assert.deepEqual(writes(rest), []);
-  assert.deepEqual(writes(_browserSrc), [], 'fixtures use recordDocumentSaved()');
+  assert.deepEqual(writes(_browserSrc), [], 'fixtures use documentEdits.saved()');
   // The two that need more than "it is assigned somewhere": this one runs before the status can be drawn.
-  assert.match(between(_src, '(function restoreEmbeddedDoc() {', '})();'), /loadedFromEmbed = true;\s*recordDocumentSaved\(\);\s*\} catch/);
-  assert.match(fnBody(_src, 'applyAutosaveData'), /\n  recordDocumentSaved\(\);/);
+  assert.match(between(_src, '(function restoreEmbeddedDoc() {', '})();'), /loadedFromEmbed = true;\s*documentEdits\.saved\(\);\s*\} catch/);
+  assert.match(fnBody(_src, 'applyAutosaveData'), /\n  documentEdits\.saved\(\);/);
 });
 
 test('document update: each edit invalidates once before status and autosave, even when already dirty', () => {
   const events = [];
   const state = {
-    dirty: false, _editGen: 7, _varsVer: 19,
+    _varsVer: 19,
     _showingExamples: true, _blankInviteReady: true, _warnAction: 'startblank',
     hideExamplesBanner() { events.push('examples'); },
     syncBlankInvite() { events.push('invite'); },
-    updateDirtyDot() { events.push(['status', state.dirty, state._editGen, state._varsVer]); },
-    scheduleAutosave() { events.push(['save', state._showingExamples, state._editGen, state._varsVer]); },
+    updateDirtyDot() { events.push(['status', edits.dirty, edits.generation, state._varsVer]); },
+    scheduleAutosave() { events.push(['save', state._showingExamples, edits.generation, state._varsVer]); },
     scheduleVarPanelUpdate() { events.push('variables'); },
     scheduleAgendaRender() { events.push('agenda'); },
   };
-  const edit = vm.runInNewContext(['recordDocumentEdit', 'refreshEditIndicators', 'markDirty']
+  const edits = loadDocumentEdits(state);
+  const edit = vm.runInNewContext(['refreshEditIndicators', 'markDirty']
     .map(name => 'function ' + name + '() ' + fnBody(_src, name)).join('\n') + '\nmarkDirty', state);
   edit();
   state._warnAction = 'blankexamples';
   edit();
   assert.deepEqual(events, [
-    'examples', ['status', true, 8, 20], ['save', false, 8, 20], 'variables', 'agenda',
-    'invite', ['status', true, 9, 21], ['save', false, 9, 21], 'variables', 'agenda',
+    'examples', ['status', true, 1, 20], ['save', false, 1, 20], 'variables', 'agenda',
+    'invite', ['status', true, 2, 21], ['save', false, 2, 21], 'variables', 'agenda',
   ]);
 });
 
@@ -24998,14 +25010,14 @@ test('writeOutcome: the race replayed with a controlled write promise', async ()
 });
 
 test('the serialize-await-markClean sites gate markClean on writeOutcome (src pins)', () => {
-  assert.match(fnBody(_src, 'markDirty'), /^\{\s*recordDocumentEdit\(\);/);
-  assert.match(fnBody(_src, 'recordDocumentEdit'), /^\{\s*dirty = true;\s*_editGen\+\+;/,
+  assert.match(fnBody(_src, 'markDirty'), /^\{\s*documentEdits\.edit\(\);/);
+  assert.match(EDITS, /edit\(\) \{\s*dirty = true;\s*generation\+\+;/,
     'record the edit before any save or UI work');
   const fl = fnBody(_src, 'writeCurrentWorkspaceFile');
-  const cap = fl.indexOf('const gen0 = _editGen, doc0 = root.docId;');
+  const cap = fl.indexOf('const gen0 = documentEdits.generation, doc0 = root.docId;');
   const ser = fl.indexOf('withFoldedActive(() => toOpml(root))');
   const wr = fl.indexOf('await safeWriteOpml(dir, name, opml)');
-  const dec = fl.indexOf('writeOutcome(gen0, _editGen, doc0, root.docId)');
+  const dec = fl.indexOf('writeOutcome(gen0, documentEdits.generation, doc0, root.docId)');
   assert.ok(cap !== -1 && cap < ser && ser < wr && wr < dec);
   assert.match(fl, /if \(outcome === 'clean'\) markClean\(\);/);
   assert.match(fl, /await safeWriteOpml\(dir, name, opml\);\s*if \(!current\(\)\) return 'swapped';/);
@@ -25014,7 +25026,7 @@ test('the serialize-await-markClean sites gate markClean on writeOutcome (src pi
   const close = standalone.indexOf('await w.close()');
   const done = standalone.indexOf('await write;');
   assert.ok(close >= 0 && done > close);
-  assert.match(standalone.slice(done), /if \(writeOutcome\(gen0, _editGen, doc0, root.docId\) === 'clean'\) markClean\(\);/);
+  assert.match(standalone.slice(done), /if \(writeOutcome\(gen0, documentEdits\.generation, doc0, root.docId\) === 'clean'\) markClean\(\);/);
 });
 
 // ── boot keeps a newer local copy of a folder document: it must not look saved ────────────────
@@ -25097,7 +25109,7 @@ test('#1745 manual Save, Switch and New await the shared folder conflict check',
   assert.match(fnBody(_src, 'writeH'), /if \(!saveAs && workspaceDir && h === fileBinding\.folderHandle\) return await writeCurrentWorkspaceFile\(\{ explicit: true, creating \}\);/);
   for (const name of ['switchWorkspaceDoc', 'newWorkspaceDoc']) {
     const fn = fnBody(_src, name);
-    assert.match(fn, /if \(fileBinding\.folderHandle && dirty\) \{\s*try \{\s*if \(!await writeCurrentWorkspaceFile\(\{ explicit: true \}\)\) return/);
+    assert.match(fn, /if \(fileBinding\.folderHandle && documentEdits\.dirty\) \{\s*try \{\s*if \(!await writeCurrentWorkspaceFile\(\{ explicit: true \}\)\) return/);
     assert.doesNotMatch(fn, /safeWriteOpml\(/);
   }
   const ad = fnBody(_src, 'adoptDoc');
@@ -25196,7 +25208,7 @@ test('a shared snapshot does not write the browser autosave slot (doc-swap)', ()
   assert.ok(gated.includes('writeOpfsAutosave(payload)') && gated.includes('writeLocalAutosave(payload)'),
     'both browser-slot writes sit inside the snapshot gate');
   assert.equal((body.match(/write(Opfs|Local)Autosave\(/g) || []).length, 2, 'and there is no ungated copy of either');
-  assert.ok(!gated.includes('flushWorkspaceFile') && /if \(fileBinding\.folderHandle && dirty\) flushWorkspaceFile\(\)/.test(body),
+  assert.ok(!gated.includes('flushWorkspaceFile') && /if \(fileBinding\.folderHandle && documentEdits\.dirty\) flushWorkspaceFile\(\)/.test(body),
     'a folder the user connected from the snapshot is their own target and still gets written');
 });
 
