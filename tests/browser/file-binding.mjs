@@ -336,6 +336,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     });
     await open(pg, 'b.opml', 'ONLY-B');
     await pg.evaluate(async () => { window.__finishRead(); await window.__reopening; });
+    assert.doesNotMatch(await pg.evaluate(() => document.getElementById('flash-hint')?.textContent || ''), /changed elsewhere|Could not read the file/);
     await edit(pg, 'B only'); await save(pg);
     assert.equal(await read(pg, 'a.opml'), before);
     assert.match(await read(pg, 'b.opml'), /B only/);
@@ -417,6 +418,21 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
 
   test('file binding: reload after opening a same-named file with a copied id', { skip: skip() }, async t => {
     await reloadSameName(t, true);
+    // Another tab can replace just the remembered handle while the browser copy stays put.
+    const pg = await reloadedWithBanner(t);
+    await pg.evaluate(async () => {
+      const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('copy', { create: true });
+      const handle = await dir.getFileHandle('a.opml', { create: true });
+      const w = await handle.createWritable();
+      await w.write(toOpml(root)); await w.close();
+      await idbSet(LASTFILE_KEY, { handle, name: handle.name, standaloneKey: 'another-tab' });
+    });
+    await pg.reload();
+    await waitFn(pg, () => typeof _opfsReconciled !== 'undefined' && _opfsReconciled);
+    await pg.evaluate(() => idbGet(LASTFILE_KEY).then(() => true));
+    await settle(pg);
+    assert.deepEqual(await onScreen(pg), ['ONLY-A saved']);
+    assert.equal(await pg.evaluate(() => !!pendingFile || !!fileBinding.handle), false, 'no offer to reopen an identical copy');
   });
   test('file binding: reload after opening a same-named file with a different id', { skip: skip() }, async t => {
     await reloadSameName(t, false);
@@ -439,10 +455,13 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     const a = await read(pg, 'a.opml');
     await pg.evaluate(() => {
       FileSystemHandle.prototype.requestPermission = () => new Promise(resolve => { window.__grant = resolve; });
+      const get = pendingFile.getFile.bind(pendingFile);
+      pendingFile.getFile = () => { window.__readOld = true; return get(); };
       window.__answer = reopenPendingFile();
     });
     await open(pg, 'b.opml', 'ONLY-B');
     await pg.evaluate(async () => { window.__grant('granted'); await window.__answer; });
+    assert.equal(await pg.evaluate(() => !!window.__readOld), false, 'stale permission must not even read A');
     await edit(pg, 'ONLY-B edited');
     await save(pg);
     assert.equal(await read(pg, 'a.opml'), a);
@@ -458,6 +477,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     await pg.getByRole('button', { name: 'New document', exact: true }).click();
     await pg.getByRole('button', { name: 'Create', exact: true }).click();
     await waitFn(pg, () => docIsBlank(root) && !fileBinding.handle);
+    assert.equal(await pg.evaluate(() => !!pendingFile), false, 'New retires the previous Reopen offer');
     await pressReopenIfShown(pg);
     await edit(pg, 'ONLY-NEW');
     await save(pg);
