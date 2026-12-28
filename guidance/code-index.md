@@ -2338,7 +2338,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `focusDocTab` — Put focus somewhere real after a keyboard close (#1514): left on <body>, the next arrow key has
 - `cycleDocTab` — Cycle to the next/prev open tab (Ctrl/Cmd+Shift+] / [). No-op with <2 tabs.
 - `gotoDocTab` — Jump straight to the Nth open tab, 1-based (Alt/Option+1..9). No-op if there is no such
-- `connectWorkspace` — Connect (user gesture): pick a folder, write the doc into it once via the existing OPML
+- `folderConnectionGuard` — Connect (user gesture): pick a folder, write the doc into it once via the existing OPML
+- `connectWorkspace`
 - `connectAdoptExisting` — #839: the connect-by-opening path — the current doc is blank and the chosen folder
 - `reconnectWorkspace` — Reconnect (user gesture): a stored handle was rehydrated but lacks permission; re-request
 - `otherDocumentLoses` — Reopen the workspace doc from disk, honoring newer-wins, and rebind for auto-write.

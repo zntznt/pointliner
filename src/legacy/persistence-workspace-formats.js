@@ -1007,9 +1007,16 @@ async function gotoDocTab(n) {
 
 // Connect (user gesture): pick a folder, write the doc into it once via the existing OPML
 // writer, make that file THE backing handle, and remember the folder in IndexedDB.
+function folderConnectionGuard() {
+  const doc = root, target = fileBinding.handle, folder = workspaceDir, pending = pendingDir;
+  return () => root === doc && fileBinding.handle === target && workspaceDir === folder && pendingDir === pending;
+}
+
 async function connectWorkspace() {
+  const current = folderConnectionGuard();
   try {
     const pickedDir = await runPicker(() => window.showDirectoryPicker({ mode: 'readwrite' }));
+    if (!current()) return;
     if (!pickedDir.ok) {
       // #1112: a folder has no download equivalent, so there is nothing to fall back TO -- but a
       // refusal must still be named rather than read as a cancel.
@@ -1027,19 +1034,28 @@ async function connectWorkspace() {
     // list-then-create gap is a milliseconds-wide race we accept, like the delete path's.
     let existing = [];
     try { existing = await listWorkspaceNames(dir); } catch (_) {}
+    if (!current()) return;
     const base = workspaceFileName(root, fileName);
     const decision = connectWriteDecision({ existing, name: base, blank: docIsBlank(root) || _showingExamples });
     if (decision.action === 'adopt') { await connectAdoptExisting(dir, decision.name); return; }
     const name = decision.name;
     const fh = await dir.getFileHandle(name, { create: true });
+    if (!current()) return;
     if (!await writeH(fh)) return;     // first write failed (writeH already flashed) — don't claim "connected" to an unwritten file
+    if (!current()) return;
     fileBinding.folder(fh); fileName = name;   // every edit auto-writes here from now on (brief #4)
     _wsWarned = false;
     workspaceDir = dir; pendingDir = null;
     folderId = uid(); folderKey = folderKeyFor(name);
-    await anchorWorkspaceFile();        // sync-safety: anchor to what we just wrote
+    // Anchor to what we just wrote. Until then our own write reads as someone else's, so checks and autosaves wait in the lane.
+    const anchored = anchorWorkspaceFile().then(() => 'edited').finally(() => { _wsWriting = null; });
+    _wsWriting = { file: fh, doc: root, promise: anchored };
+    await anchored;
+    if (fileBinding.folderHandle !== fh || workspaceDir !== dir) return;
+    if (documentEdits.dirty) scheduleAutosave();   // letters the first write missed
     startWorkspaceWatch();              // sync-safety: watch the connected file
     await rememberFolderDoc(dir, name);
+    if (fileBinding.folderHandle !== fh || workspaceDir !== dir) return;
     clearLastFileHandle();             // UXP-127: the doc is folder-backed now; drop the single-file reopen memory
     renderFileName();
     updateTitle();
@@ -1062,17 +1078,21 @@ async function connectWorkspace() {
 // byte-for-byte intact (the audit-#1 invariant: never make a file an auto-write target
 // when its content failed to load). Throws surface to connectWorkspace's catch.
 async function connectAdoptExisting(dir, name) {
-  workspaceDir = dir; pendingDir = null; folderId = uid(); _wsWarned = false;
-  let fh = null, fileRoot = null;
-  try { fh = await dir.getFileHandle(name); fileRoot = fromOpml(await (await fh.getFile()).text()); }
+  const current = folderConnectionGuard(), generation = documentEdits.generation;
+  let fh = null, file = null, fileRoot = null;
+  try { fh = await dir.getFileHandle(name); file = await fh.getFile(); fileRoot = fromOpml(await file.text()); }
   catch (_) { fileRoot = null; }
+  // The blank document may have become real work while the existing file was read.
+  if (!current() || documentEdits.generation !== generation) return;
+  workspaceDir = dir; pendingDir = null; folderId = uid(); _wsWarned = false;
   if (fileRoot) {
     // No restoreFocusId: this path only runs when the current doc is blank, so there is no zoom that
     // belongs to the file being opened.
     adoptDoc(fileRoot, { fileName: name, fileHandle: fh, workspaceFile: fh });   // renders, marks clean, sets the title
-    await anchorWorkspaceFile();       // sync-safety: anchor to the version we just read
+    _wsKnownModified = file.lastModified || 0; _wsKnownSize = file.size || 0;   // sync-safety: anchor to the version we just read
     startWorkspaceWatch();             // sync-safety: watch the connected file
     await rememberFolderDoc(dir, name);
+    if (fileBinding.folderHandle !== fh || workspaceDir !== dir) return;
     clearLastFileHandle();             // UXP-127: the doc is folder-backed now
     renderWorkspaceAffordance();       // registers the current doc as a tab + renders the strip
     flashHint('Folder connected. Opened “' + displayName(name) + '”');
