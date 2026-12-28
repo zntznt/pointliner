@@ -4883,15 +4883,34 @@ function syncBlankInvite() {
 document.getElementById('storage-warn-close').addEventListener('click', () => {
   if (_warnAction === 'blankexamples') _blankInviteDismissed = true;
 });
+// A browser restore is clean relative to the browser, not necessarily to the file.
+async function bindReopenedFile(handle, current) {
+  let differs;
+  try {
+    const text = await (await handle.getFile()).text();
+    if (!current()) return false;
+    const local = withFoldedActive(() => toOpml(root));
+    differs = !sameSavedOpml(local, text) && !sameSavedOpml(local, toOpml(fromOpml(text)));
+  } catch (_) {
+    if (current()) flashError('Could not read the file. Use Save As to keep your work.');
+    return false;
+  }
+  fileBinding.standalone(handle);
+  if (differs) recordMissingFromFile();   // not a new edit; never clear edits made during the read
+  updateDirtyDot();
+  updateFmStatus();
+  return true;
+}
 async function reopenPendingFile() {
   const handle = pendingFile, doc = root;
   if (!handle || fileBinding.handle || fileBinding.folderHandle) return;
   try {
     const perm = await handle.requestPermission({ mode: 'readwrite' });
-    if (pendingFile !== handle || root !== doc || fileBinding.handle || fileBinding.folderHandle) return;
+    const current = () => pendingFile === handle && root === doc && !fileBinding.handle && !fileBinding.folderHandle;
+    if (!current()) return;
     if (perm !== 'granted') { flashHint('Permission needed to reopen the file'); return; }
-    fileBinding.standalone(handle); retireFileReopen();
-    updateFmStatus();
+    if (!await bindReopenedFile(handle, current) || root !== doc || fileBinding.handle !== handle) return;
+    retireFileReopen();
     flashHint('Reopened “' + displayName(fileName) + '”. Saves now write to the file.');
   } catch (_) { flashError('Could not reopen the file'); }
 }
@@ -6807,7 +6826,7 @@ if (hasFSA) (async function reopenStoredFile() {
     if (!matches()) return;
     const perm = await stored.handle.queryPermission({ mode: 'readwrite' });
     if (!matches()) return;
-    if (perm === 'granted') { fileBinding.standalone(stored.handle); updateFmStatus(); }
+    if (perm === 'granted') await bindReopenedFile(stored.handle, matches);
     else { pendingFile = stored.handle; showReopenFileBanner(stored.name); }
   } catch (_) { /* A failed lookup must not erase a newer binding in another tab. */ }
 })();

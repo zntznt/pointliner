@@ -230,6 +230,84 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     await settle(pg);
   };
 
+  const reopenStatus = async (t, granted, changed) => {
+    const pg = await start(t);
+    await open(pg, 'a.opml', 'ONLY-A');
+    await edit(pg, 'on disk');
+    await save(pg);
+    const disk = await read(pg, 'a.opml');
+    assert.match(disk, /on disk/);
+    if (changed) await edit(pg, 'in browser only');
+    if (granted) await pg.evaluate(() => sessionStorage.setItem('__allowed', 'granted'));
+    await pg.reload();
+    if (!granted) {
+      await waitFn(pg, () => !!pendingFile);
+      await pressReopenIfShown(pg);
+    }
+    await waitFn(pg, () => !!fileBinding.handle);
+    assert.deepEqual(await onScreen(pg), [changed ? 'in browser only' : 'on disk']);
+    assert.equal(await read(pg, 'a.opml'), disk, 'reopening never writes');
+    await pg.locator('#logo-btn').click();
+    const status = await pg.locator('#fm-status').textContent();
+    assert.match(status, changed ? /Unsaved changes/ : /All changes saved/);
+    assert.equal(await pg.locator('#save-status').getAttribute('data-kind'), changed ? 'unsaved' : 'saved');
+    await pg.keyboard.press('Escape');
+    if (changed) {
+      await save(pg);
+      assert.match(await read(pg, 'a.opml'), /in browser only/);
+      assert.equal(await pg.locator('#save-status').getAttribute('data-kind'), 'saved');
+    }
+    assert.deepEqual(pg.__errs, []);
+  };
+  test('file binding: standalone status after silent reopen distinguishes browser-only edits', { skip: skip() }, async t => {
+    await reopenStatus(t, true, true);
+  });
+  test('file binding: standalone status after Reopen permission distinguishes browser-only edits', { skip: skip() }, async t => {
+    await reopenStatus(t, false, true);
+  });
+  test('file binding: standalone status after reopening a matching copy stays saved', { skip: skip() }, async t => {
+    await reopenStatus(t, true, false);
+  });
+
+  test('file binding: an unreadable Reopen target stays detached and the browser copy survives', { skip: skip() }, async t => {
+    const pg = await reloadedWithBanner(t);
+    const original = await read(pg, 'a.opml');
+    await pg.evaluate(async () => {
+      pendingFile.getFile = async () => { throw new DOMException('Missing', 'NotFoundError'); };
+      await reopenPendingFile();
+    });
+    assert.match(await pg.locator('#flash-hint').textContent(), /Could not read/);
+    assert.deepEqual(await onScreen(pg), ['ONLY-A saved']);
+    assert.equal(await pg.evaluate(() => currentSaveRoute()), 'pick');
+    await save(pg);
+    assert.equal(await read(pg, 'a.opml'), original);
+    assert.match(await read(pg, 'c.opml'), /ONLY-A saved/);
+    assert.deepEqual(pg.__errs, []);
+  });
+
+  test('file binding: a late Reopen read cannot redirect a newer document to the old file', { skip: skip() }, async t => {
+    const pg = await reloadedWithBanner(t);
+    const before = await read(pg, 'a.opml');
+    await pg.evaluate(async () => {
+      const old = pendingFile;
+      const get = old.getFile.bind(old);
+      let started;
+      const reading = new Promise(resolve => { started = resolve; });
+      old.getFile = () => new Promise(resolve => {
+        window.__finishRead = () => resolve(get());
+        started();
+      });
+      window.__reopening = reopenPendingFile();
+      await Promise.race([reading, window.__reopening.then(() => { throw Error('expected a pending read'); })]);
+    });
+    await open(pg, 'b.opml', 'ONLY-B');
+    await pg.evaluate(async () => { window.__finishRead(); await window.__reopening; });
+    await edit(pg, 'B only'); await save(pg);
+    assert.equal(await read(pg, 'a.opml'), before);
+    assert.match(await read(pg, 'b.opml'), /B only/);
+    assert.deepEqual(pg.__errs, []);
+  });
+
   const reloadSameName = async (t, copy) => {
     const pg = await start(t);
     await open(pg, 'a.opml', 'ONLY-A');

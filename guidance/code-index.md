@@ -2925,6 +2925,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `showBlankInviteBanner`
 - `hideBlankInviteBanner`
 - `syncBlankInvite` — Re-evaluated on every render (the single repaint point), so the banner appears when a doc goes
+- `bindReopenedFile` — A browser restore is clean relative to the browser, not necessarily to the file.
 - `reopenPendingFile`
 - `showSnapshotBanner` — Shared-snapshot banner (UXP-102). A self-contained-HTML recipient's edits autosave but are
 - `showStorageWarn`
