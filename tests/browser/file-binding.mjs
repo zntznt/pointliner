@@ -62,6 +62,32 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
   // Restore points are at least five minutes apart. This lets the next edit keep one.
   const fiveMinutesLater = pg => pg.evaluate(() => { _lastSnapshotAt = 0; });
 
+  test('file binding: standalone Save protects external edits and Save As starts a fresh anchor', { skip: skip() }, async t => {
+    const pg = await start(t);
+    await open(pg, 'a.opml', 'ONLY-A');
+    await edit(pg, 'local edit');
+    // Same length and document id; the external change is in the text alone.
+    const changed = (await read(pg, 'a.opml')).replace('ONLY-A', 'REMOTE');
+    await pg.evaluate(async bytes => {
+      const w = await (await window.__disk('a.opml')).createWritable();
+      await w.write(bytes); await w.close();
+      await saveFile();
+    }, changed);
+    assert.equal(await read(pg, 'a.opml'), changed);
+    assert.deepEqual(await onScreen(pg), ['local edit']);
+    assert.equal(await pg.evaluate(() => unsavedToDisk()), true);
+    assert.match(await pg.locator('#flash-hint').textContent(), /changed elsewhere.*Save As/);
+    await pg.evaluate(async () => { window.__saveTo = 'a.opml'; await saveAsFile(); });
+    assert.equal(await read(pg, 'a.opml'), changed, 'a second handle cannot bypass the guard');
+    await save(pg, { row: '#btn-save-as' });
+    assert.match(await read(pg, 'c.opml'), /local edit/);
+    await edit(pg, 'next edit');
+    await save(pg);
+    assert.match(await read(pg, 'c.opml'), /next edit/);
+    assert.equal(await read(pg, 'a.opml'), changed);
+    assert.deepEqual(pg.__errs, []);
+  });
+
   // Pause exactly one OPFS move: the write's final replacement or the user's rename.
   const holdMove = async (t, destination) => {
     const pg = await start(t);

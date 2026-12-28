@@ -7,7 +7,7 @@ export function registerStandaloneSaveTests({ test, skip, fresh }) {
       let release, started, disk, opened = 0;
       const first = new Promise(resolve => { started = resolve; });
       const gate = new Promise(resolve => { release = resolve; });
-      fileBinding.standalone({ async createWritable() {
+      fileBinding.standalone({ async getFile() { return new Blob([disk || '']); }, async createWritable() {
         const n = ++opened;
         let data;
         return {
@@ -18,12 +18,13 @@ export function registerStandaloneSaveTests({ test, skip, fresh }) {
           },
         };
       } });
+      standaloneVersions.set(fileBinding.handle, { text: '' });
       root.children[0].text = 'old snapshot'; markDirty();
       const a = saveFile();
       await first;
       root.children[0].text = 'new snapshot'; markDirty();
       const b = saveFile();
-      await Promise.resolve();
+      await new Promise(resolve => setTimeout(resolve, 0));   // let an unqueued read and write reach the close gate
       const during = opened;
       release();
       await Promise.all([a, b]);

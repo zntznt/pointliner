@@ -106,10 +106,11 @@ export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app
     await start(pg, ['One']);
     await pg.evaluate(() => {
       window.__files = []; window.__release = null;
-      fileBinding.standalone({ name: 'notes.opml', async createWritable() {
+      fileBinding.standalone({ name: 'notes.opml', async getFile() { return new Blob([window.__files.at(-1) || '']); }, async createWritable() {
         let data;
         return { async write(d) { data = d; }, async close() { await new Promise(r => { window.__release = r; }); window.__files.push(data); } };
       } });
+      standaloneVersions.set(fileBinding.handle, { text: '' });
       fileName = 'notes.opml'; markClean();
     });
     const state = pg => pg.evaluate(() => document.getElementById('save-status').dataset.kind + (document.getElementById('toolbar-row').classList.contains('dirty') ? ', dot' : ''));

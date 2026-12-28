@@ -134,10 +134,10 @@ document.getElementById('storage-warn-close').addEventListener('click', () => {
 });
 // A browser restore is clean relative to the browser, not necessarily to the file.
 async function bindReopenedFile(handle, current) {
-  let differs;
+  let differs, text;
   try {
     const file = await handle.getFile();
-    const text = await file.text();
+    text = await file.text();
     if (!current()) return false;
     const local = withFoldedActive(() => toOpml(root));
     const disk = sameSavedOpml(local, text) ? null : fromOpml(text);
@@ -152,6 +152,7 @@ async function bindReopenedFile(handle, current) {
     if (current()) flashError('Could not read the file. Use Save As to keep your work.');
     return false;
   }
+  standaloneVersions.set(handle, { text });
   fileBinding.standalone(handle);
   if (differs) documentEdits.missingFromFile();   // not a new edit; never clear edits made during the read
   updateDirtyDot();

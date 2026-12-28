@@ -38067,15 +38067,7 @@ async function adoptDocWithRestorePoint(newRoot, opts) {
   }
 }
 
-// Rename the current outline from the menu header. On a Chromium file handle the
-// disk file is actually renamed (move within its directory); otherwise it just
-// sets the in-memory name the next Save/download will use. Folder-backed docs use
-// their own rename path elsewhere, so this guards to the single-file case.
-// Commit a new display name (the bare, extension-less name the user typed inline in
-// the menu header). Normalizes to a storage filename, renames the on-disk file when we
-// hold a Chromium handle, and refreshes the header/title. No-op on an unchanged name or
-// in folder mode (folder docs are renamed via the folder, not here). Returns nothing;
-// errors flash and leave the name unchanged.
+// Rename from the menu header. Without a movable handle this sets the next download name.
 async function commitFileName(rawDisplay) {
   const trimmed = (rawDisplay || '').trim();
   if (!trimmed) return;                       // empty → keep the current name
@@ -38153,6 +38145,7 @@ async function openFile() {
       const [newHandle] = picked.value;
       const file = await newHandle.getFile();
       const text = await file.text();
+      standaloneVersions.set(newHandle, { text });
       await adoptDocWithRestorePoint(fromOpml(text), { fileName: file.name, fileHandle: newHandle });
     } catch(e) { if (e.name!=='AbortError') flashError('Could not open: '+e.message); }
   } else {
@@ -38219,6 +38212,24 @@ function dlOpml() {
     flashError('Could not save: ' + (e && e.message ? e.message : e));
   }
 }
+// Compare the actual OPML read, not a serialization of the adopted document: migrations
+// and assigned ids can change it before the first edit. A detached folder file starts
+// with its workspace fingerprint until the first successful manual save.
+const standaloneVersions = new WeakMap();
+async function checkStandaloneVersion(handle, creating = false) {
+  const known = standaloneVersions.get(handle);
+  try {
+    const disk = await handle.getFile();
+    if (creating && disk.size === 0) return;
+    if (!creating && known && (known.text != null
+      ? await disk.text() === known.text
+      : known.modified && disk.lastModified === known.modified && disk.size === known.size)) return;
+  } catch (_) {
+    throw new Error('Could not check the file. Use Save As with a different name to keep your edits.');
+  }
+  throw new Error('The file may have changed elsewhere. Use Save As with a different name to keep your edits.');
+}
+
 // Serialize saves across handles, including a folder move still pending after disconnect.
 let standaloneWrites = Promise.resolve();
 async function writeH(h, { creating = false, saveAs = false } = {}) {
@@ -38229,7 +38240,14 @@ async function writeH(h, { creating = false, saveAs = false } = {}) {
     const folderWrite = _wsWriting?.promise;
     const write = standaloneWrites.then(async () => {
       if (folderWrite) await folderWrite.catch(() => {});
+      // Check inside the queue: a preceding Save may just have committed a new version.
+      // A picker can return a different handle for the same file.
+      if (!saveAs) await checkStandaloneVersion(h, creating);
+      else if (previous && !fileBinding.folderHandle && (h === previous || await h.isSameEntry(previous))) {
+        await checkStandaloneVersion(previous);
+      }
       const w = await h.createWritable(); await w.write(opml); await w.close();
+      standaloneVersions.set(h, { text: opml });
     });
     standaloneWrites = write.catch(() => {});   // a failed save must not block retries
     await write;
@@ -38857,14 +38875,8 @@ async function connectWorkspace() {
       return;
     }
     const dir = pickedDir.value;
-    // #839: never overwrite a file already in the chosen folder. getFileHandle({create:true})
-    // below OPENS an existing file, and the first write truncates it — content this browser
-    // has never seen, so no restore point could bring it back. Decide first (pure core):
-    // free name → create (the normal "bring my doc into the folder" flow); taken + blank
-    // doc → OPEN the existing document instead (connecting a fresh profile to a notebook
-    // means opening it — the first-run Examples doc counts as blank, it is not the user's);
-    // taken + real content → save under a collision-safe name and say so (P4). The
-    // list-then-create gap is a milliseconds-wide race we accept, like the delete path's.
+    // A blank document can adopt an existing file. Otherwise choose a free name.
+    // create:true can open an existing file, so the queued writer checks it is still empty.
     let existing = [];
     try { existing = await listWorkspaceNames(dir); } catch (_) {}
     if (!current()) return;
@@ -38874,7 +38886,7 @@ async function connectWorkspace() {
     const name = decision.name;
     const fh = await dir.getFileHandle(name, { create: true });
     if (!current()) return;
-    if (!await writeH(fh)) return;     // first write failed (writeH already flashed) — don't claim "connected" to an unwritten file
+    if (!await writeH(fh, { creating: true })) return;
     if (!current()) return;
     fileBinding.folder(fh); fileName = name;   // every edit auto-writes here from now on (brief #4)
     _wsWarned = false;
@@ -39448,6 +39460,9 @@ async function deleteWorkspaceDoc(name) {
 // by Save As (which detaches the current doc into a standalone file). Callers flash
 // their own message.
 async function teardownWorkspace() {
+  if (fileBinding.folderHandle) {
+    standaloneVersions.set(fileBinding.folderHandle, { modified: _wsKnownModified, size: _wsKnownSize });
+  }
   workspaceDir = null; pendingDir = null;
   fileBinding.leaveFolder(); _wsWarned = false;
   folderId = folderKey = null;
@@ -39578,6 +39593,8 @@ async function writeCurrentWorkspaceFile({ explicit = false, creating = false, f
     const gen0 = documentEdits.generation, doc0 = root.docId;
     const opml = withFoldedActive(() => toOpml(root));
     await safeWriteOpml(dir, name, opml);
+    // Disconnect can retain this handle while the folder write is in flight.
+    if (!fileBinding.folderHandle && fileBinding.handle === file) standaloneVersions.set(file, { text: opml });
     if (!current()) return 'swapped';
     const outcome = writeOutcome(gen0, documentEdits.generation, doc0, root.docId);
     if (outcome === 'clean') markClean();
@@ -49952,10 +49969,10 @@ document.getElementById('storage-warn-close').addEventListener('click', () => {
 });
 // A browser restore is clean relative to the browser, not necessarily to the file.
 async function bindReopenedFile(handle, current) {
-  let differs;
+  let differs, text;
   try {
     const file = await handle.getFile();
-    const text = await file.text();
+    text = await file.text();
     if (!current()) return false;
     const local = withFoldedActive(() => toOpml(root));
     const disk = sameSavedOpml(local, text) ? null : fromOpml(text);
@@ -49970,6 +49987,7 @@ async function bindReopenedFile(handle, current) {
     if (current()) flashError('Could not read the file. Use Save As to keep your work.');
     return false;
   }
+  standaloneVersions.set(handle, { text });
   fileBinding.standalone(handle);
   if (differs) documentEdits.missingFromFile();   // not a new edit; never clear edits made during the read
   updateDirtyDot();

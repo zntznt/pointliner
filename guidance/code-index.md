@@ -2883,11 +2883,13 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/persistence-workspace-formats/file-open-save.js`](../src/legacy/persistence-workspace-formats/file-open-save.js)
 
-- `commitFileName` — Rename the current outline from the menu header. On a Chromium file handle the
+- `commitFileName` — Rename from the menu header. Without a movable handle this sets the next download name.
 - `openFile`
 - `saveFile`
 - `saveAsFile`
 - `dlOpml`
+- `standaloneVersions` — Compare the actual OPML read, not a serialization of the adopted document: migrations
+- `checkStandaloneVersion`
 - `standaloneWrites` — Serialize saves across handles, including a folder move still pending after disconnect.
 - `writeH`
 

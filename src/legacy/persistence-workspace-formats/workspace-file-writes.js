@@ -98,6 +98,8 @@ async function writeCurrentWorkspaceFile({ explicit = false, creating = false, f
     const gen0 = documentEdits.generation, doc0 = root.docId;
     const opml = withFoldedActive(() => toOpml(root));
     await safeWriteOpml(dir, name, opml);
+    // Disconnect can retain this handle while the folder write is in flight.
+    if (!fileBinding.folderHandle && fileBinding.handle === file) standaloneVersions.set(file, { text: opml });
     if (!current()) return 'swapped';
     const outcome = writeOutcome(gen0, documentEdits.generation, doc0, root.docId);
     if (outcome === 'clean') markClean();

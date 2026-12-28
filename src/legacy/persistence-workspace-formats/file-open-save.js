@@ -1,13 +1,5 @@
 
-// Rename the current outline from the menu header. On a Chromium file handle the
-// disk file is actually renamed (move within its directory); otherwise it just
-// sets the in-memory name the next Save/download will use. Folder-backed docs use
-// their own rename path elsewhere, so this guards to the single-file case.
-// Commit a new display name (the bare, extension-less name the user typed inline in
-// the menu header). Normalizes to a storage filename, renames the on-disk file when we
-// hold a Chromium handle, and refreshes the header/title. No-op on an unchanged name or
-// in folder mode (folder docs are renamed via the folder, not here). Returns nothing;
-// errors flash and leave the name unchanged.
+// Rename from the menu header. Without a movable handle this sets the next download name.
 async function commitFileName(rawDisplay) {
   const trimmed = (rawDisplay || '').trim();
   if (!trimmed) return;                       // empty → keep the current name
@@ -85,6 +77,7 @@ async function openFile() {
       const [newHandle] = picked.value;
       const file = await newHandle.getFile();
       const text = await file.text();
+      standaloneVersions.set(newHandle, { text });
       await adoptDocWithRestorePoint(fromOpml(text), { fileName: file.name, fileHandle: newHandle });
     } catch(e) { if (e.name!=='AbortError') flashError('Could not open: '+e.message); }
   } else {
@@ -151,6 +144,24 @@ function dlOpml() {
     flashError('Could not save: ' + (e && e.message ? e.message : e));
   }
 }
+// Compare the actual OPML read, not a serialization of the adopted document: migrations
+// and assigned ids can change it before the first edit. A detached folder file starts
+// with its workspace fingerprint until the first successful manual save.
+const standaloneVersions = new WeakMap();
+async function checkStandaloneVersion(handle, creating = false) {
+  const known = standaloneVersions.get(handle);
+  try {
+    const disk = await handle.getFile();
+    if (creating && disk.size === 0) return;
+    if (!creating && known && (known.text != null
+      ? await disk.text() === known.text
+      : known.modified && disk.lastModified === known.modified && disk.size === known.size)) return;
+  } catch (_) {
+    throw new Error('Could not check the file. Use Save As with a different name to keep your edits.');
+  }
+  throw new Error('The file may have changed elsewhere. Use Save As with a different name to keep your edits.');
+}
+
 // Serialize saves across handles, including a folder move still pending after disconnect.
 let standaloneWrites = Promise.resolve();
 async function writeH(h, { creating = false, saveAs = false } = {}) {
@@ -161,7 +172,14 @@ async function writeH(h, { creating = false, saveAs = false } = {}) {
     const folderWrite = _wsWriting?.promise;
     const write = standaloneWrites.then(async () => {
       if (folderWrite) await folderWrite.catch(() => {});
+      // Check inside the queue: a preceding Save may just have committed a new version.
+      // A picker can return a different handle for the same file.
+      if (!saveAs) await checkStandaloneVersion(h, creating);
+      else if (previous && !fileBinding.folderHandle && (h === previous || await h.isSameEntry(previous))) {
+        await checkStandaloneVersion(previous);
+      }
       const w = await h.createWritable(); await w.write(opml); await w.close();
+      standaloneVersions.set(h, { text: opml });
     });
     standaloneWrites = write.catch(() => {});   // a failed save must not block retries
     await write;

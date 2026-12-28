@@ -4,6 +4,9 @@
 // by Save As (which detaches the current doc into a standalone file). Callers flash
 // their own message.
 async function teardownWorkspace() {
+  if (fileBinding.folderHandle) {
+    standaloneVersions.set(fileBinding.folderHandle, { modified: _wsKnownModified, size: _wsKnownSize });
+  }
   workspaceDir = null; pendingDir = null;
   fileBinding.leaveFolder(); _wsWarned = false;
   folderId = folderKey = null;
