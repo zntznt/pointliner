@@ -1521,59 +1521,7 @@ function stripMd(text) {
     .replace(/^:\s+/gm,'');
 }
 
-// ─── tables (model ↔ markdown) ───────────────────────────────────────────────
-// A table node stores standard markdown-table text in node.text; the builder
-// widget parses it to {aligns, rows} (rows[0] is the header) and re-serializes.
-
-function mtSplitRow(line) {
-  let s = line.trim().replace(/^\|/, '').replace(/\|$/, '');
-  const cells = []; let cur = '';
-  for (let i = 0; i < s.length; i++) {
-    // Inverse of serializeTable's esc, which only ever produces \\ and \|. Unescape
-    // exactly those two; any other backslash is literal content (a Windows path like
-    // C:\new\dir, a LaTeX snippet) and must be preserved, matching GFM (where `\`
-    // only escapes the pipe inside a table cell).
-    if (s[i] === '\\' && (s[i+1] === '\\' || s[i+1] === '|')) { cur += s[i+1]; i++; }
-    else if (s[i] === '|') { cells.push(cur.trim()); cur = ''; }
-    else cur += s[i];
-  }
-  cells.push(cur.trim());
-  return cells;
-}
-
-function parseTable(text) {
-  const lines = (text || '').split('\n').filter(l => l.trim() !== '');
-  if (!lines.length || !lines[0].includes('|')) return null;
-  const header = mtSplitRow(lines[0]);
-  let aligns = header.map(() => null), bodyStart = 1;
-  if (lines[1] && /^[\s|:-]+$/.test(lines[1]) && lines[1].includes('-')) {
-    aligns = mtSplitRow(lines[1]).map(s => {
-      const l = s.startsWith(':'), r = s.endsWith(':');
-      return l && r ? 'center' : r ? 'right' : l ? 'left' : null;
-    });
-    bodyStart = 2;
-  }
-  const ncols = Math.max(header.length, aligns.length, 1);
-  const pad = row => { while (row.length < ncols) row.push(''); return row.slice(0, ncols); };
-  const rows = [pad(header.slice())];
-  for (let i = bodyStart; i < lines.length; i++) {
-    if (!lines[i].includes('|')) continue; // skip non-pipe rows (not valid table syntax)
-    rows.push(pad(mtSplitRow(lines[i])));
-  }
-  while (aligns.length < ncols) aligns.push(null);
-  return { aligns: aligns.slice(0, ncols), rows };
-}
-
-function serializeTable(t) {
-  const esc = c => (c || '').replace(/\\/g,'\\\\').replace(/\|/g,'\\|').replace(/\n/g,' ');
-  const sep = t.aligns.map(a => a==='center'?':---:':a==='right'?'---:':a==='left'?':---':'---');
-  const out = [
-    '| ' + t.rows[0].map(esc).join(' | ') + ' |',
-    '| ' + sep.join(' | ') + ' |',
-  ];
-  for (let i = 1; i < t.rows.length; i++) out.push('| ' + t.rows[i].map(esc).join(' | ') + ' |');
-  return out.join('\n');
-}
+import { mtSplitRow, parseTable, serializeTable } from '../core/markdown-table.mjs';
 
 // Build a starter pipe-table markdown string: `rows` total rows (row 1 is the
 // header) × `cols` columns, with labelled header cells and empty body cells. Used
@@ -1636,49 +1584,7 @@ const TBLFM_PART_C = '\\$(?:[<>#]|[+-]?\\d+)';
 // A reference is `@…` (with optional `$…`) or a bare `$…`; never the empty string.
 const TBLFM_REF = '(?:' + TBLFM_PART_R + '(?:' + TBLFM_PART_C + ')?|' + TBLFM_PART_C + ')';
 
-// Resolve one @row / $col component to a 0-indexed coordinate.
-// comp: inner token ('2', '-1', '<', '>'); cur: 0-indexed current; n: row/col count.
-function orgResolveComp(comp, cur, n) {
-  if (comp === '<') return 0;
-  if (comp === '>') return n - 1;
-  if (comp === '#' || comp === '0' || comp === '') return cur;
-  if (comp[0] === '+' || comp[0] === '-') return cur + parseInt(comp, 10);
-  return parseInt(comp, 10) - 1;            // absolute, Org is 1-based
-}
-
-// Parse a single field reference token ('@2$3', '$3', '@-1') into a 0-indexed
-// {row, col} given the current field ctx and table dims; null if it has no @/$ part.
-function parseOrgRef(tok, ctx, dims) {
-  const rm = tok.match(/@([<>#]|[+-]?\d+)/);
-  const cm = tok.match(/\$([<>#]|[+-]?\d+)/);
-  if (!rm && !cm) return null;
-  const row = rm ? orgResolveComp(rm[1], ctx.row, dims.nrows) : ctx.row;
-  const col = cm ? orgResolveComp(cm[1], ctx.col, dims.ncols) : ctx.col;
-  return { row, col };
-}
-
-// Parse a TBLFM string into [{target, expr}]; target ∈
-//   {kind:'col', col} · {kind:'row', row} · {kind:'field', row, col}  (0-indexed).
-function parseTblfm(str, dims) {
-  const out = [];
-  (str || '').split('::').forEach(part => {
-    const s = part.trim();
-    const eq = s.indexOf('=');
-    if (eq < 0) return;
-    const lhs = s.slice(0, eq).trim(), expr = s.slice(eq + 1).trim();
-    if (!expr) return;
-    let m;
-    if ((m = lhs.match(/^@([<>]|\d+)\$([<>]|\d+)$/)))
-      out.push({ target: { kind: 'field',
-        row: orgResolveComp(m[1], 0, dims.nrows),
-        col: orgResolveComp(m[2], 0, dims.ncols) }, expr });
-    else if ((m = lhs.match(/^\$([<>]|\d+)$/)))
-      out.push({ target: { kind: 'col', col: orgResolveComp(m[1], 0, dims.ncols) }, expr });
-    else if ((m = lhs.match(/^@([<>]|\d+)$/)))
-      out.push({ target: { kind: 'row', row: orgResolveComp(m[1], 0, dims.nrows) }, expr });
-  });
-  return out;
-}
+import { orgResolveComp, parseOrgRef, parseTblfm } from '../core/table-references.mjs';
 
 // Bare-word evalMath atoms that are NOT document-variable references (they need no
 // declaration). Used by mathErrorReason to avoid flagging them as bad refs.
