@@ -2289,7 +2289,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `WORKSPACE_KEY`
 - `OPEN_TABS_KEY`
 - `LASTFILE_KEY`
-- `saveLastFileHandle` — Persist the last single-file handle so a returning session can reopen the same disk
+- `standaloneKey` — Names and even document ids can coincide for different files. Pair the
+- `saveLastFileHandle`
 - `clearLastFileHandle`
 
 ## document tabs (over the workspace switcher)
@@ -2990,3 +2991,4 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `_welcomeOpen` — var (hoisted, #854's rule): closeIo and adoptDoc are declared thousands of lines ABOVE this and
 - `openStarterGallery`
 - `dismissWelcome` — Dismissing the Welcome chooser is a real exit (#1192), not a deferral (§3c). Clear the pristine
+- `bootReconciled` — OPFS boot reconcile: localStorage gave us an instant first paint above. OPFS is the

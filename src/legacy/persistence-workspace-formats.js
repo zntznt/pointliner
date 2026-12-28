@@ -121,6 +121,7 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   // _showingExamples is already false by the end of boot, and the chooser also blocks autosave.
   // Only first run's own blank document, adopted under the chooser it just opened, keeps it.
   if (_welcomeOpen && !keepWelcome) closeIo();
+  standaloneKey = null;
   retireFileReopen();
   root = newRoot;
   fileHandle = fh;
@@ -439,12 +440,12 @@ const WORKSPACE_KEY = 'workspaceDir';
 const OPEN_TABS_KEY = 'openTabs';   // IndexedDB: the persisted list of open document tabs
 const LASTFILE_KEY  = 'lastFile';   // IndexedDB: the last STANDALONE (non-folder) FileSystemFileHandle + name (UXP-127)
 
-// Persist the last single-file handle so a returning session can reopen the same disk
-// file, as the folder tier does via WORKSPACE_KEY; without it Ctrl+S in a reopened session
-// becomes a fresh Save-As (UXP-127).
-// FileSystemFileHandle is structured-clonable, so it round-trips through the kv store.
+// Names and even document ids can coincide for different files. Pair the
+// remembered handle with this opening's autosave, never with the path alone.
+let standaloneKey = null;
 async function saveLastFileHandle(handle, name) {
-  try { await idbSet(LASTFILE_KEY, { handle, name }); } catch (_) {}
+  standaloneKey = uid();
+  try { await idbSet(LASTFILE_KEY, { handle, name, standaloneKey }); } catch (_) {}
 }
 async function clearLastFileHandle() { try { await idbDel(LASTFILE_KEY); } catch (_) {} }
 
