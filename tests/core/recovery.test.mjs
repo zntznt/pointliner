@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  serializeRecovery, parsePrevStore, rekeyPayloadDocId, evictPrevVersions, isForeignAutosave,
+  serializeRecovery, recoveryView, decodeRestorePoint, parsePrevStore, rekeyPayloadDocId, evictPrevVersions, isForeignAutosave,
 } from '../../src/core/recovery.mjs';
 
 test('recovery format admits only known view fields and explicit origin fields', () => {
@@ -40,4 +40,34 @@ test('strict eviction charges the owner and escaped text even for the newest ent
   assert.deepEqual(evictPrevVersions(map, 2, cap, true), { a });
   assert.deepEqual(evictPrevVersions(map, 2, cap - 1, true), {});
   assert.deepEqual(evictPrevVersions(map, 2, cap - 1), { a });
+});
+
+test('view migration preserves explicit choices and ignores invalid or unrelated fields', () => {
+  const read = data => recoveryView(data, ['guided', 'standard', 'lean'], [{ id: 'blue' }]);
+  assert.deepEqual(read({}), {});
+  assert.deepEqual(read({ agendaBars: { calendar: true } }), { agendaView: 'month' });
+  assert.deepEqual(read({ agendaView: 'bad', agendaBars: { timeline: true, calendar: true } }), { agendaView: 'timeline' });
+  assert.deepEqual(read({ agendaView: '', agendaBars: { timeline: true } }), { agendaView: '' });
+  assert.deepEqual(read({ showDone: 1, showNotes: 'true', verbosity: 'verbose', agendaSort: 'name',
+    agendaShowRunning: null, agendaShowDone: 0, agendaOverdueOnly: {}, agendaFolderScope: 'yes',
+    ganttNamesW: 0, accentId: 'missing', fullWidth: 1, fileName: 'a', root: {}, sameDocument: true }), {});
+  for (const agendaView of ['week', 'month', 'timeline']) {
+    const valid = { agendaView, showDone: false, verbosity: 'guided', agendaShowDone: false,
+      forcedTheme: null, fullWidth: false, ganttNamesW: 80, accentId: 'blue' };
+    assert.deepEqual(read(Object.freeze(valid)), valid);
+  }
+});
+
+test('restore lookup checks document id and recomputes ownership instead of trusting stored flags', () => {
+  const root = { docId: 'a' };
+  const decode = (data, owner) => decodeRestorePoint({ prev: JSON.stringify(data), owner }, 'a', 'session');
+  assert.equal(decodeRestorePoint({ prev: '{' }, 'a', 'session'), null);
+  assert.equal(decode({}, 'session'), null);
+  assert.equal(decode({ root: { docId: 'b' } }, 'session'), null);
+  assert.equal(decode({ root, sameDocument: false }, 'session').sameDocument, true);
+  for (const owner of [undefined, null, 'other'])
+    assert.equal(decode({ root, sameDocument: true }, owner).sameDocument, false);
+  for (const replacedDocId of [null, 'a', 'b'])
+    assert.equal(decode({ root, replacedDocId }, 'session').sameDocument, false);
+  assert.equal(decodeRestorePoint({ prev: JSON.stringify({ root }) }, 'a').sameDocument, false);
 });

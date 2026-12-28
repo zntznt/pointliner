@@ -23708,7 +23708,7 @@ unitModules.register('document-edits', registerDocumentEditsTests, { between, _s
 
 unitModules.register('folder-write-safety', registerFolderWriteSafetyTests, { c, fnBody, _src });
 
-unitModules.register('document-restore', registerDocumentRestoreTests, { fnBody, _src, between, c });
+unitModules.register('document-restore', registerDocumentRestoreTests, { fnBody, _src, between, c, loadCores });
 
 unitModules.register('previous-versions', registerPreviousVersionsTests, { c, host, fnBody, _src, loadCores });
 
@@ -27176,7 +27176,8 @@ test('DIAL: the 3-tier state machine + cycle + persistence is present', () => {
   assert.ok(_src.includes("(e.key==='.' || e.key==='>')") && _src.includes('toggleVerbosity(1)'), 'the Ctrl+Shift+. forward cycle is missing');
   assert.ok(_src.includes("(e.key===',' || e.key==='<')") && _src.includes('toggleVerbosity(-1)'), 'the Ctrl+Shift+, reverse cycle (toward more guidance) is missing');
   // persistence: any of the 3 tiers restores + re-syncs the body class
-  assert.ok(_src.includes('VERBOSITY_TIERS.includes(data.verbosity)'), 'the autosave restore must accept any of the 3 tiers');
+  assert.ok(fnBody(_src, 'applyAutosaveData').includes('recoveryView(data, VERBOSITY_TIERS, ACCENT_PRESETS)') &&
+    fnBody(_src, 'recoveryView').includes('tiers.includes(data.verbosity)'), 'the autosave restore must accept any of the 3 tiers');
   assert.match(fnBody(_src, 'recoveryPayload'), /serializeRecovery\(rootNode, \{[^}]*\bverbosity\b/);
   assert.match(fnBody(_src, 'serializeRecovery'), /const payload = \{ root,[^}]*\bverbosity\b[^}]*\};[\s\S]*return JSON\.stringify\(payload\)/);
 });
@@ -31951,7 +31952,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1165604;
+  const MAX_COMMENT_BYTES = 1165088;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
