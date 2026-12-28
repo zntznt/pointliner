@@ -80,7 +80,7 @@ jobs:
   # "the menu offered something", a source-ORDER pin). Each was found by hand-mutating the app and
   # watching the guard stay green, which proved it at one instant and then evaporated. This job makes
   # it standing: every suite:"unit" mutant in tests/mutants.json is applied and its named guard MUST go red
-  # (the suite:"browser" ones run in mutation-browser, below).
+  # (the suite:"browser" ones run in mutation-browser-shard, below).
   # Each mutant runs ONLY the guard it names (~0.7s); the whole suite runs again only when a mutant
   # looks like it SURVIVED, which is the verdict worth paying for. That is what keeps this on the
   # common path as the registry grows: the first version ran the full suite per mutant, and at ~46
@@ -156,9 +156,15 @@ jobs:
   # because it needs playwright, installed exactly as browser-smoke does; each mutant runs only the
   # check it names, against one fresh Chromium per mutant. POINTLINER_REQUIRE_BROWSER makes an
   # absent browser fail rather than skip, so a skipped guard can never read as a killed one.
-  mutation-browser:
+  # Split because one job took 23 of its 30 minutes. The shard list is the only number to change:
+  # the total is read from it, and tests/test.mjs proves the shards judge every mutant exactly once.
+  mutation-browser-shard:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -170,9 +176,21 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ms-playwright-${{ runner.os }}-1.49.1
       - run: npx playwright install --with-deps chromium
-      - run: node tools/mutation-check.mjs --suite browser
+      - run: node tools/mutation-check.mjs --suite browser --shard ${{ matrix.shard }}/${{ strategy.job-total }}
         env:
           POINTLINER_REQUIRE_BROWSER: '1'
+
+  # One verdict for all the shards, under the name the single job had. always(), because without it a
+  # failed or cancelled shard leaves this job SKIPPED, and GitHub counts a skipped check as passing.
+  mutation-browser:
+    needs: mutation-browser-shard
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.mutation-browser-shard.result }}
 
   # Where every control lands: 25 surfaces at 12 widths (tools/layout-sweep.mjs). browser-smoke proves
   # the instrument on its control row; this runs the whole of it, because the graph header grew an
