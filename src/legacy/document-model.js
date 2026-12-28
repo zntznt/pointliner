@@ -1,6 +1,11 @@
 
 
 // ═════════════════════ DOMAIN: Document model & caches ═════════════════════
+// Before any document or workspace UI renders, keep a detached shell for Shareable HTML.
+// A reopened share already contains an outline. Never retain it in the export template.
+const shareableShell = document.documentElement.cloneNode(true);
+shareableShell.querySelector('#pl-embedded-doc').replaceChildren();
+
 // ─── doc-cache registry ──────────────────────────────────────────────────────
 // Every cross-node cache in the file registers here, so resetDocCaches() AND the invalidation test
 // in tests/test.mjs DERIVE their coverage instead of enumerating it by hand. That is the cure for

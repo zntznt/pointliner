@@ -13678,8 +13678,14 @@ test('#1584 a self-contained export opens as the document it was saved from', { 
   const TEXTS = ['Island test', 'danger </script> <SCRIPT>x</SCRIPT> & <!-- kept --> "quotes"', 'Last point'];
   const html = await pg.evaluate((texts) => {
     root.children = texts.map(t => mkNode(t));
+    const excluded = mkNode('PRIVATE-CRUMB-1584');
+    excluded.noexport = true;
+    root.children.push(excluded);
     root.children.forEach(n => { n.type = 'ul'; nodeMap.set(n.id, n); parentMap.set(n.id, root); });
     buildIndex(root, null); markDirty(); render();
+    zoomTo(excluded.id);
+    if (!document.getElementById('breadcrumb-row').textContent.includes(excluded.text)) throw Error('missing private breadcrumb');
+    document.title = 'PRIVATE-WORKSPACE-1584';
     let out = null;
     const real = downloadText;
     downloadText = (content) => { out = content; return 'snapshot.html'; };   // the bytes, not a download
@@ -13687,6 +13693,8 @@ test('#1584 a self-contained export opens as the document it was saved from', { 
     return out;
   }, TEXTS);
   assert.ok(html && html.includes('id="pl-embedded-doc">'), 'precondition: the export wrote a page with the island');
+  assert.ok(!html.includes('PRIVATE-CRUMB-1584'), 'excluded title must be absent from the entire file, not just the island');
+  assert.ok(!html.includes('PRIVATE-WORKSPACE-1584'), 'live workspace chrome must not travel with the document');
   await pg.close();
   const dir = mkdtempSync(join(tmpdir(), 'pl-1584-'));
   try {

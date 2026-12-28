@@ -16,6 +16,12 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 # Document model & caches
 
+## (unmarked)
+
+[`src/legacy/document-model.js`](../src/legacy/document-model.js)
+
+- `shareableShell` — ═════════════════════ DOMAIN: Document model & caches ═════════════════════
+
 ## doc-cache registry
 
 [`src/legacy/document-model.js`](../src/legacy/document-model.js)

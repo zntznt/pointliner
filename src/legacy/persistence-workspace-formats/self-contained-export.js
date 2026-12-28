@@ -27,13 +27,8 @@ function exportSelfContainedHtml() {
     return { pruned: p, impact: exportExclusionImpact(root, p) };
   });
   const opml = toOpml(pruned);
-  const clone = document.documentElement.cloneNode(true);
-  // Lean + boot-fresh: drop rendered/dynamic DOM (regenerated on load) and empty the
-  // island in the clone so the serialized shell has a clean placeholder to inject into.
-  clone.querySelector('#outline')?.replaceChildren();
-  clone.querySelector('#var-panel-list')?.replaceChildren();
-  const island = clone.querySelector('#pl-embedded-doc'); if (island) island.textContent = '';
-  const shell = '<!DOCTYPE html>\n' + clone.outerHTML;
+  // Never serialize the live page: breadcrumbs and other chrome can contain excluded text.
+  const shell = '<!DOCTYPE html>\n' + shareableShell.outerHTML;
   downloadText(embedOpmlIntoHtml(shell, opml), '.html', 'text/html');
   // P4: name what the copy does NOT contain, so it is never quietly missing a declaration the
 

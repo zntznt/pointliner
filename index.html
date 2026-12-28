@@ -3418,6 +3418,11 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
 
 
 // ═════════════════════ DOMAIN: Document model & caches ═════════════════════
+// Before any document or workspace UI renders, keep a detached shell for Shareable HTML.
+// A reopened share already contains an outline. Never retain it in the export template.
+const shareableShell = document.documentElement.cloneNode(true);
+shareableShell.querySelector('#pl-embedded-doc').replaceChildren();
+
 // ─── doc-cache registry ──────────────────────────────────────────────────────
 // Every cross-node cache in the file registers here, so resetDocCaches() AND the invalidation test
 // in tests/test.mjs DERIVE their coverage instead of enumerating it by hand. That is the cure for
@@ -41122,13 +41127,8 @@ function exportSelfContainedHtml() {
     return { pruned: p, impact: exportExclusionImpact(root, p) };
   });
   const opml = toOpml(pruned);
-  const clone = document.documentElement.cloneNode(true);
-  // Lean + boot-fresh: drop rendered/dynamic DOM (regenerated on load) and empty the
-  // island in the clone so the serialized shell has a clean placeholder to inject into.
-  clone.querySelector('#outline')?.replaceChildren();
-  clone.querySelector('#var-panel-list')?.replaceChildren();
-  const island = clone.querySelector('#pl-embedded-doc'); if (island) island.textContent = '';
-  const shell = '<!DOCTYPE html>\n' + clone.outerHTML;
+  // Never serialize the live page: breadcrumbs and other chrome can contain excluded text.
+  const shell = '<!DOCTYPE html>\n' + shareableShell.outerHTML;
   downloadText(embedOpmlIntoHtml(shell, opml), '.html', 'text/html');
   // P4: name what the copy does NOT contain, so it is never quietly missing a declaration the
 
