@@ -206,7 +206,14 @@ For storage changes, start in `tests/unit/`:
 - `document-edits`, `folder-write-safety` and `workspace-reopen` check writes across edits and reconnects. `previous-versions` and `document-restore` check recovery.
 - Import tests are split by format and feedback. For HTML, `embedded-document` covers the runnable copy and `readonly-export` the static page. `untrusted-files` exercises malformed input.
 
-For actual disk writes and delayed browser permissions, use `tests/browser/file-binding.mjs` and `tests/browser/document-updates.mjs` through the browser runner.
+For real browser behavior, run the corresponding groups under `tests/browser/` through the browser runner:
+
+- `file-binding` checks save destinations and delayed permissions. `document-updates` and `autosave-scheduling` check when edits reach storage.
+- `connect-existing`, `folder-conflicts`, `folder-reopen` and `folder-reconnect` cover folder access, external edits and recovery.
+- `document-swap`, `storage-handoff` and `storage-failures` cover document replacement, competing tabs and failed writes.
+
+Registrars run before Chromium launches. Inject `newTestContext` to create a context during the test
+and `getPageErrors` to read the current page's errors, not a stale array from registration time.
 
 CI runs the browser suite in two round-robin halves. The required `browser-smoke`
 check passes only if both succeed. To reproduce one worker with Playwright installed,
