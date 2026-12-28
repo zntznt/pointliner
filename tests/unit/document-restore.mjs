@@ -1,6 +1,41 @@
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
 
-export function registerDocumentRestoreTests({ test, fnBody, _src, between, c }) {
+export function registerDocumentRestoreTests({ test, fnBody, _src, between, c, loadCores }) {
+  test('recovery read: legacy views, partial restores and snapshot ownership', () => {
+    const ctx = loadCores()._context;
+    const run = code => vm.runInContext(code, ctx);
+    run(`
+      applyWidth = () => {}; // Skip the DOM redraw, not the preference change.
+      const savedRoot = () => ({ ...mkRoot(), docId: 'local' });
+      const prefs = () => [showDone, showNotes, verbosity, agendaView, agendaShowRunning, agendaShowDone,
+        agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, accentId, forcedTheme, fullWidth];
+    `);
+    assert.equal(run(`applyAutosaveData({ root: savedRoot(), showDone: false, showNotes: true, verbosity: 'lean',
+      agendaBars: { timeline: true, calendar: true }, agendaShowRunning: false, agendaShowDone: true,
+      agendaOverdueOnly: false, agendaSort: 'priority', agendaFolderScope: true, ganttNamesW: 9999,
+      accentId: 'teal', forcedTheme: 'dark', fullWidth: true })`), true);
+    const expected = [false, true, 'lean', 'timeline', false, true, false, 'priority', true, 360, 'teal', 'dark', true];
+    assert.deepEqual([...run('prefs()')], expected);
+    assert.equal(run(`applyAutosaveData({ root: savedRoot(), showDone: 'yes', showNotes: 0, verbosity: 'bad',
+      agendaView: '', agendaBars: { timeline: true }, agendaShowRunning: 'false', agendaSort: 'bad',
+      ganttNamesW: -1, accentId: 'bad', forcedTheme: null, fullWidth: false })`), true);
+    expected[3] = '';
+    expected[11] = null;
+    expected[12] = false;
+    assert.deepEqual([...run('prefs()')], expected);
+    run(`
+      const entry = { owner: restoreOwner, prev: JSON.stringify({ root: savedRoot() }) };
+      readPrevVersions = () => ({ local: entry });
+    `);
+    assert.equal(run('earlierVersionForCurrentDoc().sameDocument'), true);
+    assert.equal(run("entry.owner = 'other'; earlierVersionForCurrentDoc().sameDocument"), false);
+    assert.equal(run(`entry.owner = restoreOwner;
+      entry.prev = JSON.stringify({ root: savedRoot(), replacedDocId: null });
+      earlierVersionForCurrentDoc().sameDocument`), false);
+    assert.equal(run("entry.prev = JSON.stringify({ root: { docId: 'other' } }); earlierVersionForCurrentDoc()"), null);
+  });
+
   test('Restore earlier version is doc-scoped: only the current document\'s snapshot (UXP-165, src pins)', () => {
     // the shared gate parses the prev snapshot and compares its root.docId to the live root.docId,
     // so a snapshot rolled while editing another doc is neither offered nor applied.

@@ -23708,7 +23708,7 @@ unitModules.register('document-edits', registerDocumentEditsTests, { between, _s
 
 unitModules.register('folder-write-safety', registerFolderWriteSafetyTests, { c, fnBody, _src });
 
-unitModules.register('document-restore', registerDocumentRestoreTests, { fnBody, _src, between, c });
+unitModules.register('document-restore', registerDocumentRestoreTests, { fnBody, _src, between, c, loadCores });
 
 unitModules.register('previous-versions', registerPreviousVersionsTests, { c, host, fnBody, _src, loadCores });
 
