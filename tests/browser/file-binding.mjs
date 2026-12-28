@@ -61,6 +61,153 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
   // Restore points are at least five minutes apart. This lets the next edit keep one.
   const fiveMinutesLater = pg => pg.evaluate(() => { _lastSnapshotAt = 0; });
 
+  // Pause exactly one OPFS move: the write's final replacement or the user's rename.
+  const holdMove = async (t, destination) => {
+    const pg = await start(t);
+    await pg.evaluate(async target => {
+      workspaceDir = await (await navigator.storage.getDirectory()).getDirectoryHandle('file-binding');
+      markClean();
+      if (!await switchWorkspaceDoc('a.opml')) throw Error('could not open A');
+      const move = FileSystemFileHandle.prototype.move;
+      let signal;
+      window.__held = new Promise(resolve => { signal = resolve; });
+      const gate = new Promise(resolve => { window.__release = resolve; });
+      FileSystemFileHandle.prototype.move = async function(dir, name) {
+        if (name === target) { signal(); await gate; }
+        return move.call(this, dir, name);
+      };
+    }, destination);
+    return pg;
+  };
+
+  test('file binding: rename after Later still protects external edits', { skip: skip() }, async t => {
+    const pg = await holdMove(t, 'unused.opml');
+    const result = await pg.evaluate(async () => {
+      let prompts = 0;
+      openReconcileDialog = async () => { prompts++; return 'later'; };
+      root.children[0].text = 'local edits'; markDirty(); cancelPendingAutosave();
+      const w = await workspaceFile.createWritable();
+      await w.write('external edits'); await w.close();
+      await saveFile();
+      await commitFileName('renamed');
+      await saveFile();
+      return { prompts, dirty };
+    });
+    assert.equal(await read(pg, 'renamed.opml'), 'external edits');
+    assert.deepEqual(result, { prompts: 2, dirty: true });
+    assert.deepEqual(pg.__errs, []);
+  });
+
+  test('file binding: folder rename race with a pending write leaves only the new name', { skip: skip() }, async t => {
+    const pg = await holdMove(t, 'a.opml');
+    const names = await pg.evaluate(async () => {
+      const list = await listWorkspaceNames(workspaceDir);
+      root.children[0].text = 'ONLY-A latest'; markDirty();
+      const writing = writeCurrentWorkspaceFile({ explicit: true });
+      await Promise.race([window.__held, writing.then(() => { throw Error('no write to A'); })]);
+      // Deliver the directory listing immediately so an unguarded rename starts before release.
+      const scan = listWorkspaceNames;
+      listWorkspaceNames = async () => list;
+      const renaming = commitFileName('renamed');
+      await Promise.resolve();
+      window.__release();
+      await Promise.all([writing, renaming]);
+      listWorkspaceNames = scan;
+      return (await scan(workspaceDir)).sort();
+    });
+    assert.deepEqual(names, ['b.opml', 'renamed.opml']);
+    assert.match(await read(pg, 'renamed.opml'), /ONLY-A latest/);
+    assert.deepEqual(pg.__errs, []);
+  });
+
+  test('file binding: folder rename race with a later save targets the new name', { skip: skip() }, async t => {
+    const pg = await holdMove(t, 'renamed.opml');
+    await pg.evaluate(async () => {
+      const renaming = commitFileName('renamed');
+      await Promise.race([window.__held, renaming.then(() => { throw Error('no rename of A'); })]);
+      root.children[0].text = 'ONLY-A new'; markDirty();
+      const saving = writeCurrentWorkspaceFile({ explicit: true });
+      window.__release();
+      await Promise.all([renaming, saving]);
+    });
+    assert.match(await read(pg, 'renamed.opml'), /ONLY-A new/);
+    assert.deepEqual(pg.__errs, []);
+  });
+
+  test('file binding: folder rename race with disconnect keeps the moved manual save target', { skip: skip() }, async t => {
+    const pg = await holdMove(t, 'renamed.opml');
+    await pg.evaluate(async () => {
+      const renaming = commitFileName('renamed');
+      await Promise.race([window.__held, renaming.then(() => { throw Error('no rename of A'); })]);
+      await disconnectWorkspace();
+      window.__release();
+      await renaming;
+      root.children[0].text = 'ONLY-A detached'; markDirty();
+      await saveFile();
+    });
+    assert.match(await read(pg, 'renamed.opml'), /ONLY-A detached/);
+    assert.deepEqual(await pg.evaluate(async () => [fileName, !!await idbGet(WORKSPACE_KEY)]), ['renamed.opml', false]);
+    assert.deepEqual(pg.__errs, []);
+  });
+
+  test('file binding: folder rename race with switching to B keeps each file separate', { skip: skip() }, async t => {
+    const pg = await holdMove(t, 'renamed.opml');
+    await pg.evaluate(async () => {
+      const renaming = commitFileName('renamed');
+      await Promise.race([window.__held, renaming.then(() => { throw Error('no rename of A'); })]);
+      if (!await switchWorkspaceDoc('b.opml')) throw Error('could not open B');
+      window.__release();
+      await renaming;
+      root.children[0].text = 'ONLY-B edited'; markDirty();
+      openReconcileDialog = async () => 'later';
+      await writeCurrentWorkspaceFile({ explicit: true });
+    });
+    assert.doesNotMatch(await read(pg, 'renamed.opml'), /ONLY-B/);
+    assert.match(await read(pg, 'renamed.opml'), /ONLY-A/);
+    assert.match(await read(pg, 'b.opml'), /ONLY-B edited/);
+    assert.equal(await pg.evaluate(async () => (await idbGet(WORKSPACE_KEY)).name), 'b.opml');
+    assert.deepEqual(pg.__errs, []);
+  });
+
+  test('a refused Save As cannot download a different document opened while the picker waited', { skip: skip() }, async t => {
+    const pg = await start(t);
+    await open(pg, 'a.opml', 'ONLY-A');
+    const result = await pg.evaluate(async () => {
+      let refuse, copies = 0;
+      window.showSaveFilePicker = () => new Promise((_, reject) => { refuse = reject; });
+      dlOpml = () => { copies++; };
+      const saving = saveAsFile();
+      const b = await window.__disk('b.opml');
+      adoptDoc(fromOpml(await (await b.getFile()).text()), { fileName: b.name, fileHandle: b });
+      refuse(new DOMException('Refused', 'NotAllowedError'));
+      await saving;
+      return [root.children[0].text, copies];
+    });
+    assert.deepEqual(result, ['ONLY-B', 0]);
+  });
+
+  test('a refused Save As download leaves the folder file due for autosave', { skip: skip() }, async t => {
+    const pg = await start(t);
+    await pg.evaluate(async () => {
+      workspaceDir = await (await navigator.storage.getDirectory()).getDirectoryHandle('file-binding');
+      markClean();   // discard the blank starter without a confirmation
+      await switchWorkspaceDoc('a.opml');
+      window.showSaveFilePicker = async () => { throw new DOMException('Refused', 'NotAllowedError'); };
+      root.children[0].text = 'EDIT-A'; markDirty(); render();
+      cancelPendingAutosave();   // Save As lands inside the debounce, even on a slow runner
+    });
+    assert.equal(await pg.evaluate(() => unsavedToDisk()), true);
+    const [copy] = await Promise.all([pg.waitForEvent('download'), menu(pg, '#btn-save-as')]);
+    assert.equal(await copy.failure(), null);
+    assert.match(await pg.locator('#flash-hint').textContent(), /Save still writes to the original file/);
+    assert.doesNotMatch(await read(pg, 'a.opml'), /EDIT-A/);
+    assert.equal(await pg.evaluate(() => unsavedToDisk()), true, 'the copy did not save the original');
+    await pg.evaluate(() => scheduleAutosave());
+    await waitFn(pg, () => !dirty);
+    assert.match(await read(pg, 'a.opml'), /EDIT-A/);
+    assert.match(await read(pg, 'b.opml'), /ONLY-B/);
+  });
+
   // A is open from a.opml and saved, then the page reloads and the browser wants a click before it lets the app
   // write to a.opml again: the Reopen banner.
   const reloadedWithBanner = async t => {
@@ -125,6 +272,36 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     }
     assert.deepEqual(pg.__errs, []);
   };
+  test('file binding: delayed Add to folder cannot bind B to the file created for A', { skip: skip() }, async t => {
+    const pg = await start(t);
+    await open(pg, 'a.opml', 'ONLY-A');
+    const created = await pg.evaluate(async () => {
+      const dir = workspaceDir = await (await navigator.storage.getDirectory()).getDirectoryHandle('file-binding');
+      const get = dir.getFileHandle.bind(dir);
+      let notify, release;
+      const started = new Promise(resolve => { notify = resolve; });
+      const gate = new Promise(resolve => { release = resolve; });
+      dir.getFileHandle = async (name, opts) => {
+        const file = await get(name, opts);
+        if (opts?.create) { notify(name); await gate; }
+        return file;
+      };
+      const adding = saveToWorkspaceDoc();
+      const name = await Promise.race([started, adding.then(() => { throw Error('Add never created a file'); })]);
+      delete dir.getFileHandle;
+      try { await switchWorkspaceDoc('b.opml'); }
+      finally { release(); }
+      await adding;
+      return name;
+    });
+    assert.deepEqual(await onScreen(pg), ['ONLY-B']);
+    await edit(pg, 'ONLY-B edited');
+    await save(pg);
+    assert.doesNotMatch(await read(pg, created), /ONLY-B/, 'the new file never received B');
+    assert.match(await read(pg, 'b.opml'), /ONLY-B edited/, 'B still saves to its own file');
+    assert.deepEqual(pg.__errs, []);
+  });
+
   test('file binding: reload after opening a same-named file with a copied id', { skip: skip() }, async t => {
     await reloadSameName(t, true);
   });
@@ -266,5 +443,44 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     assert.equal(await pg.evaluate(() => fileName), name, 'and the document is still called what the user called it');
     assert.equal(await pg.evaluate(() => window.__savePickers), 0, 'nothing to ask');
     assert.deepEqual(pg.__errs, []);
+  });
+
+  test('file binding: Save after disconnect outlasts a pending folder move, even when the move fails', { skip: skip() }, async t => {
+    for (const fail of [false, true]) {
+      const pg = await start(t);
+      await open(pg, 'a.opml', 'ONLY-A');
+      const result = await pg.evaluate(async fail => {
+        workspaceDir = await (await navigator.storage.getDirectory()).getDirectoryHandle('file-binding');
+        workspaceFile = fileHandle;
+        await anchorWorkspaceFile();
+        const proto = FileSystemFileHandle.prototype;
+        const move = proto.move, create = proto.createWritable;
+        let release, held, opened = false;
+        const gate = new Promise(resolve => { release = resolve; });
+        const moving = new Promise(resolve => { held = resolve; });
+        proto.move = async function (...args) {
+          held();
+          await gate;
+          if (fail) throw new Error('simulated failed move');
+          return move.apply(this, args);
+        };
+        root.children[0].text = 'version one'; markDirty(); cancelPendingAutosave();
+        const first = flushWorkspaceFile();
+        await Promise.race([moving, first.then(() => { throw new Error('expected a pending move'); })]);
+        await disconnectWorkspace();
+        proto.createWritable = function (...args) { opened = true; return create.apply(this, args); };
+        root.children[0].text = 'version two'; markDirty(); cancelPendingAutosave();
+        const second = saveFile();
+        await Promise.resolve();
+        const overlapped = opened;
+        if (overlapped) await second;   // let an out-of-order write finish before the old move
+        release();
+        await Promise.all([first, second]);
+        return { overlapped, dirty };
+      }, fail);
+      assert.match(await read(pg, 'a.opml'), /version two/);
+      assert.deepEqual(result, { overlapped: false, dirty: false });
+      assert.deepEqual(pg.__errs, []);
+    }
   });
 }

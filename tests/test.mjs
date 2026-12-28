@@ -34846,7 +34846,7 @@ test('#1583 every save gate READS the learned capability, and only a refusal tea
   }
   // and the first refusal says what every later Save will do, and how to get the picker back
   assert.match(fnBody(_src, 'saveAsFile'),
-    /pickerRefusedMessage\('saving', 'Downloading a copy instead, and Save will keep downloading until you reload\.'\)/);
+    /const fallback = currentSaveRoute\(\) === 'write'\s*\? 'Downloading a copy instead\. Save still writes to the original file\.'\s*: 'Downloading a copy instead, and Save will keep downloading until you reload\.';[\s\S]*pickerRefusedMessage\('saving', fallback\)/);
 });
 
 test('#1583 census: hasFSA is read only where the question really is "does the API exist"', () => {

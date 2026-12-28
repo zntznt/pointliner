@@ -17,6 +17,11 @@
     "drifted would apply nothing and the mutant would 'survive' for a reason unrelated to the guard."
   ],
   "mutants": [
+    {"id": "rename-trusts-unread-version", "suite": "browser", "why": "A rename must not silently resolve an external edit.", "file": "index.html", "find": "      fileName = target;  // Moving", "replace": "      fileName = target; await anchorWorkspaceFile();  // Moving", "kills": "rename after Later still protects external edits"},
+    {"id": "folder-rename-drop", "suite": "browser", "why": "Dropping a rename instead of waiting leaves the old name.", "file": "index.html", "find": "while (_wsWriting) await _wsWriting.promise.catch(() => {});", "replace": "if (_wsWriting) return;", "kills": "folder rename race with a pending write"},
+    {"id": "folder-rename-overwrites-switch", "suite": "browser", "why": "A late rename must not point the newly active document at the moved file.", "file": "index.html", "find": "if (!current()) { renderDocTabs(); refreshWorkspaceIndex(); return; }", "replace": "", "kills": "folder rename race with switching to B"},
+    {"id": "folder-rename-save-old-name", "suite": "browser", "why": "A write started during a rename must use the name after the move.", "file": "index.html", "find": "while (_wsWriting?.rename) {", "replace": "while (false) {", "kills": "folder rename race with a later save"},
+    {"id": "folder-rename-disconnect", "suite": "browser", "why": "Disconnect keeps the moved manual save target but not a stale workspace reopen binding.", "file": "index.html", "find": "if (workspaceDir !== dir) {\n        if (!workspaceDir && fileHandle === file && root === doc) {", "replace": "if (workspaceDir !== dir) {\n        if (false) {", "kills": "folder rename race with disconnect"},
     {"id": "standalone-write-order", "suite": "browser", "why": "Bypassing the queue allows a second save to open before the previous close completes.", "file": "index.html", "find": "const write = standaloneWrites.then(async () => {", "replace": "const write = Promise.resolve().then(async () => {", "kills": "standalone saves close in request order"},
     {"id": "1932-units-ratio-finite", "suite": "unit", "why": "#1932: a unit whose multiple or chained ratio overflows to Infinity or underflows to 0 is stored silently and dropped on the next load", "file": "index.html", "find": "if (!(Number.isFinite(ratio) && ratio > 0)) {", "replace": "if (false) {", "kills": "a multiple or chained ratio that overflows or underflows"},
     {"id": "1927-keyboard-arms-bpop-swallow", "suite": "browser", "why": "#1927: a keyboard-activated menu row arms the click swallow and eats the next real click", "file": "index.html", "find": "e.preventDefault(); if (e.isTrusted) _bpopSwallowClick = true;", "replace": "e.preventDefault(); _bpopSwallowClick = true;", "kills": "#1927 a keyboard-activated point-menu row"},
@@ -3668,6 +3673,15 @@
       "kills": "a picker that is already open is busy, never a refusal"
     },
     {
+      "id": "download-cleans-bound-file",
+      "suite": "browser",
+      "why": "A downloaded copy must not cancel autosave of the original file.",
+      "file": "index.html",
+      "find": "    if (!diskTargetOpen()) markClean();",
+      "replace": "    markClean();",
+      "kills": "a refused Save As download leaves the folder file due for autosave"
+    },
+    {
       "id": "picker-caller-acts-on-busy",
       "suite": "unit",
       "why": "#1583: a caller that acts on anything but a refusal would show the refusal message and download on 'busy'",
@@ -4831,6 +4845,8 @@
     {"id": "restore-old-name", "suite": "browser", "why": "Restore must not undo a rename", "file": "index.html", "find": "      data.fileName = fileName;", "replace": "      void fileName;", "kills": "file binding: an older version from before a rename keeps the new name"},
     {"id": "reopen-late-permission", "suite": "browser", "why": "An old permission must not bind a new document", "file": "index.html", "find": "    if (pendingFile !== handle || root !== doc || fileHandle || workspaceFile) return;", "replace": "    // ignore the document change", "kills": "file binding: a late Reopen permission"},
     {"id": "restore-trusts-other-tab", "suite": "browser", "why": "A copied file can share its document id across tabs", "file": "index.html", "find": "entry.owner === restoreOwner", "replace": "!!entry.owner", "kills": "file binding: a snapshot from a different tab"},
-    {"id": "reopen-trusts-name-alone", "suite": "browser", "why": "A file from another folder may have the same name and document id", "file": "index.html", "find": "fileName === stored.name && standaloneKey && standaloneKey === stored.standaloneKey", "replace": "fileName === stored.name", "kills": "file binding: reload after opening a same-named file with a copied id"}
+    {"id": "add-to-folder-binds-next-doc", "suite": "browser", "why": "A switch while the folder creates a file must not bind the incoming document to it", "file": "index.html", "find": "    if (!current()) return;\n    target = fh;", "replace": "    target = fh;", "kills": "file binding: delayed Add to folder"},
+    {"id": "reopen-trusts-name-alone", "suite": "browser", "why": "A file from another folder may have the same name and document id", "file": "index.html", "find": "fileName === stored.name && standaloneKey && standaloneKey === stored.standaloneKey", "replace": "fileName === stored.name", "kills": "file binding: reload after opening a same-named file with a copied id"},
+    {"id": "disconnect-overtaken-save", "suite": "browser", "why": "An older folder move must not overwrite a later Save", "file": "index.html", "find": "      if (folderWrite) await folderWrite.catch(() => {});", "replace": "      void folderWrite;", "kills": "file binding: Save after disconnect outlasts a pending folder move"}
   ]
 }

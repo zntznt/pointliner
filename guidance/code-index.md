@@ -2264,7 +2264,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `saveFile`
 - `saveAsFile`
 - `dlOpml`
-- `standaloneWrites` — Standalone writes must close in request order, even across different handles for one file.
+- `standaloneWrites` — Serialize saves across handles, including a folder move still pending after disconnect.
 - `writeH`
 
 ## workspace folder (connect · persist · reconnect)

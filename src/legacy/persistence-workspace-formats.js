@@ -258,23 +258,40 @@ async function commitFileName(rawDisplay) {
   if (next === fileName) return;              // unchanged
 
   if (workspaceDir) {
-    // Folder-backed rename: move the file within the
-    // folder, collision-safe, then re-anchor + update every pointer that keys on the name (the
-    // reopen record, the open-tab strip, the cross-doc index). Bracketed in _wsSelfWriting so the
-    // sync observer ignores our own move (else it flags it external and loops).
     if (!(hasFSA && workspaceFile && workspaceFile.move)) return;
-    const others = (await listWorkspaceNames(workspaceDir)).filter(n => n !== fileName);
-    const target = uniqueWorkspaceName(others, next);   // never clobber a sibling doc
+    const file = workspaceFile, dir = workspaceDir, doc = root, prevName = fileName;
+    const current = () => workspaceDir === dir && workspaceFile === file && root === doc;
+    // Share the atomic-write lane: a late replacement must not recreate the old name.
+    let others;
+    do {
+      while (_wsWriting) await _wsWriting.promise.catch(() => {});
+      if (!current() || fileName !== prevName || _wsReconciling) return;
+      others = (await listWorkspaceNames(dir)).filter(n => n !== prevName);
+    } while (_wsWriting);
+    if (!current() || fileName !== prevName || _wsReconciling) return;
+    const target = uniqueWorkspaceName(others, next);
+    async function moveFile() {
+      await workspaceFile.move(workspaceDir, target);
+      if (workspaceDir !== dir) {
+        if (!workspaceDir && fileHandle === file && root === doc) {
+          fileName = target;
+          renderFileName(); updateTitle();
+        }
+        return;
+      }
+      openTabs = openTabs.map(n => n === prevName ? target : n);
+      persistOpenTabs();
+      if (!current()) { renderDocTabs(); refreshWorkspaceIndex(); return; }
+      fileName = target;  // Moving does not mean we read the disk version. Keep the old conflict anchor.
+    }
     _wsSelfWriting = true;
-    try { await workspaceFile.move(workspaceDir, target); }
+    const promise = moveFile().finally(() => { _wsSelfWriting = false; _wsWriting = null; });
+    _wsWriting = { file, doc, promise, rename: true };
+    try { await promise; }
     catch (e) { flashError('Could not rename the file: ' + (e.message || e)); return; }
-    finally { _wsSelfWriting = false; }
-    const prevName = fileName;
-    fileName = target;
-    openTabs = openTabs.map(n => n === prevName ? target : n);   // keep the tab pointing at the renamed doc
-    await anchorWorkspaceFile();                                 // the moved handle's mtime is our new anchor
-    try { await idbSet(WORKSPACE_KEY, { dir: workspaceDir, name: target }); } catch (_) {}  // reopen-on-load points at the new name
-    try { await idbSet(OPEN_TABS_KEY, openTabs); } catch (_) {}
+    if (!current() || fileName !== target) return;
+    try { await idbSet(WORKSPACE_KEY, { dir: workspaceDir, name: target }); } catch (_) {}
+    if (!current() || fileName !== target) return;
     renderFileName(); updateTitle(); renderWorkspaceAffordance(); refreshWorkspaceIndex();
     flashHint('Renamed to “' + displayName(target) + '”');
     return;
@@ -341,13 +358,16 @@ async function saveAsFile() {
         suggestedName: (fileName==='unsaved' ? 'outline' : fileName.replace(/\.opml$/i,'')) + '.opml',
         types:[OPML_TYPE],
       }));
+      if (doc !== root) return;
+      const fallback = currentSaveRoute() === 'write'
+        ? 'Downloading a copy instead. Save still writes to the original file.'
+        : 'Downloading a copy instead, and Save will keep downloading until you reload.';
       // #1112: a REFUSED picker is not a cancel. Fall through to the download that already works
       // (dlOpml is the non-FSA tier's save, three lines below) and say why, instead of a silent Save.
       if (!picked.ok) {
-        if (picked.outcome === 'refused') { flashError(pickerRefusedMessage('saving', 'Downloading a copy instead, and Save will keep downloading until you reload.')); dlOpml(); }
+        if (picked.outcome === 'refused') { flashError(pickerRefusedMessage('saving', fallback)); dlOpml(); }
         return;   // 'cancelled' stays silent, which is correct for a real dismissal
       }
-      if (doc !== root) return;
       const wasFolderBacked = !!workspaceFile;
       if (await writeH(picked.value, { saveAs: true })) {
         flashHint(wasFolderBacked
@@ -366,19 +386,23 @@ function dlOpml() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href=url; a.download=(fileName==='unsaved'?'outline':fileName.replace(/\.opml$/i,''))+'.opml';
-    a.click(); URL.revokeObjectURL(url); markClean(); flashHint('Downloaded “' + a.download + '”');
+    a.click(); URL.revokeObjectURL(url);
+    if (!diskTargetOpen()) markClean();
+    flashHint('Downloaded “' + a.download + '”');
   } catch (e) {
     flashError('Could not save: ' + (e && e.message ? e.message : e));
   }
 }
-// Standalone writes must close in request order, even across different handles for one file.
+// Serialize saves across handles, including a folder move still pending after disconnect.
 let standaloneWrites = Promise.resolve();
 async function writeH(h, { creating = false, saveAs = false } = {}) {
   try {
     if (!saveAs && workspaceDir && h === workspaceFile) return await writeCurrentWorkspaceFile({ explicit: true, creating });
     const doc = root, previous = fileHandle;
     const gen0 = _editGen, doc0 = root.docId, opml = withFoldedActive(() => toOpml(root));
+    const folderWrite = _wsWriting?.promise;
     const write = standaloneWrites.then(async () => {
+      if (folderWrite) await folderWrite.catch(() => {});
       const w = await h.createWritable(); await w.write(opml); await w.close();
     });
     standaloneWrites = write.catch(() => {});   // a failed save must not block retries
@@ -1470,20 +1494,27 @@ async function createWorkspaceNote(title) {
 // folder-back it (Finding 8's "Save to workspace" action). Like newWorkspaceDoc but keeps
 // the live root rather than starting blank.
 async function saveToWorkspaceDoc() {
-  if (!workspaceDir) return;
+  const doc = root, dir = workspaceDir;
+  if (!dir || workspaceFile) return;
+  let target = fileHandle;
+  const current = () => root === doc && workspaceDir === dir && fileHandle === target;
   try {
     const base = workspaceFileName(root, fileName);
-    const name = uniqueWorkspaceName(await listWorkspaceNames(workspaceDir), base);
-    const fh = await workspaceDir.getFileHandle(name, { create: true });
+    const name = uniqueWorkspaceName(await listWorkspaceNames(dir), base);
+    if (!current()) return;
+    const fh = await dir.getFileHandle(name, { create: true });
+    if (!current()) return;
+    target = fh;
     fileHandle = fh; fileName = name; workspaceFile = fh; _wsWarned = false;
     if (!await writeH(fh, { creating: true })) return;     // only an empty, newly allocated file can be initialized
     startWorkspaceWatch();             // sync-safety: watch the newly folder-backed file
-    await idbSet(WORKSPACE_KEY, { dir: workspaceDir, name });
+    await idbSet(WORKSPACE_KEY, { dir, name });
+    if (!current()) return;
     renderFileName(); updateTitle();
     renderWorkspaceAffordance();
     refreshWorkspaceIndex();           // CF-1: a previously-detached doc joined the notebook
     flashHint('Added to the folder as “' + displayName(name) + '”');
-  } catch (e) { degradeWorkspace('Could not save to the folder. It may be unavailable. Reconnect, or use Save as to keep your work.'); }
+  } catch (e) { if (current()) degradeWorkspace('Could not save to the folder. It may be unavailable. Reconnect, or use Save as to keep your work.'); }
 }
 
 // Delete a doc from the folder (confirmed). If it was the current doc, fall through to the
@@ -1618,6 +1649,11 @@ async function safeWriteOpml(dir, name, opml) {
 // during a write joins it; if its edits missed that snapshot, it takes the next
 // turn. Foreground callers also drain edits made while their own write awaited.
 async function writeCurrentWorkspaceFile({ explicit = false, creating = false, force = false } = {}) {
+  while (_wsWriting?.rename) {
+    const pending = _wsWriting, original = root;
+    await pending.promise.catch(() => {});
+    if (root !== original) return false;
+  }
   const file = workspaceFile, dir = workspaceDir, name = fileName, doc = root;
   const current = () => workspaceFile === file && workspaceDir === dir && fileName === name && root === doc;
   while (file && current() && !_wsReconciling) {
