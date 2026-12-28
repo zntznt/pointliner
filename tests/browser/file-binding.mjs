@@ -665,6 +665,30 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     await copyOpenedBesideTheFolder(t, 'reload', 'a.opml');
   });
 
+  test('file binding: S12 the folder file still opens when the durable copy lands during the reopen', { skip: skip() }, async t => {
+    const pg = await inFolder(t);
+    await openCopy(pg, 'copy.opml');
+    // Hold the durable copy until a restore point is being stored, and that until the copy has landed.
+    await pg.addInitScript(() => {
+      const until = (test, ms) => new Promise(done => {
+        const end = Date.now() + ms, look = () => test() || Date.now() > end ? done() : setTimeout(look, 10); look();
+      });
+      let storing = false;
+      const getFile = FileSystemFileHandle.prototype.getFile;
+      FileSystemFileHandle.prototype.getFile = async function () {
+        if (this.name === 'autosave.json') await until(() => storing, 1500);
+        return getFile.call(this);
+      };
+      const request = navigator.locks.request.bind(navigator.locks);
+      navigator.locks.request = async (name, ...rest) => {
+        if (name === 'pl-prev-store') { storing = true; await until(() => _opfsReconciled, 1500); }
+        return request(name, ...rest);
+      };
+    });
+    const { now } = await folderFileIsLeftAlone(t, pg, 'copy.opml', 'reload');
+    assert.deepEqual([now.screen, now.savesTo, now.restore], [now.files['a.opml'], 'folder: a.opml', ['ONLY-AWAY offline']]);
+  });
+
   test('file binding: S12 a newer folder file does not drop the offline edit of a copy', { skip: skip() }, async t => {
     await copyOpenedBesideTheFolder(t, 'reload', 'copy.opml', async pg => {
       await pg.evaluate(async () => {

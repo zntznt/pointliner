@@ -51692,7 +51692,7 @@ refreshIcons();
 // existing localStorage autosave into OPFS the first time (so nobody's current work is
 // stranded in localStorage). Skipped for folder-backed / embedded docs (own source of
 // truth), and guarded on !dirty so it never clobbers edits made before it resolves.
-const bootReconciled = (async function reconcileOpfsOnBoot() {
+const opfsReconciled = (async function reconcileOpfsOnBoot() {
   if (!hasOPFS || loadedFromEmbed || workspaceFile) { _opfsReconciled = true; return; }
   // Capture the doc as restored from localStorage (or empty). If the user somehow typed
   // in the few ms before this async read resolves, root will differ and we won't clobber
@@ -51708,8 +51708,7 @@ const bootReconciled = (async function reconcileOpfsOnBoot() {
       // OPFS (the durable store) wins when it is at least as new as the localStorage copy
       // (>= so a wiped localStorage at 0 still loses to a real OPFS copy) and the user
       // hasn't already typed something new since boot.
-      if (data && data.root && opfsSavedAt >= localSavedAt && opfsSavedAt > 0 && !userTypedSinceBoot
-          && (!workspaceFile || data.folderKey === folderKey)) {   // a bound folder file takes only its own copy
+      if (data && data.root && opfsSavedAt >= localSavedAt && opfsSavedAt > 0 && !userTypedSinceBoot) {
         if (applyAutosaveData(data)) { standaloneKey = data.standaloneKey || null; folderKey = data.folderKey || null; }
         // Boot showed the Examples doc + banner from an empty localStorage; the OPFS copy is
         // the user's REAL doc. applyAutosaveData (unlike adoptDoc) doesn't clear the first-run state,
@@ -51729,7 +51728,8 @@ const bootReconciled = (async function reconcileOpfsOnBoot() {
     _opfsReconciled = true;                 // autosave may now run
     if (_autosaveDeferred) { _autosaveDeferred = false; scheduleAutosave(); }
   }
-})().then(handleUrlAppend);   // #465: ?append= / share_target lands AFTER the reconcile, which may swap in the OPFS copy and would erase it
+})();
+const bootReconciled = opfsReconciled.then(handleUrlAppend);   // #465: ?append= / share_target lands AFTER the reconcile, which may swap in the OPFS copy and would erase it
 
 requestAnimationFrame(() => {
   // A shared snapshot (C1) opens in DISPLAY mode: the recipient should see the rendered,
@@ -51789,6 +51789,7 @@ if (hasWorkspace) (async function reopenStoredWorkspace() {
     const id = stored.id || uid();
     if (!stored.id) await idbSet(WORKSPACE_KEY, { dir, name, id });   // connected before folders had a mark
     const perm = await dir.queryPermission({ mode: 'readwrite' });   // no gesture needed
+    await opfsReconciled;   // finish restoring before either automatic or manual reconnect
     folderId = id;
     if (perm === 'granted') {
       // This async reopen (#1208) resolves AFTER first-run put a blank doc (+ the Welcome chooser)

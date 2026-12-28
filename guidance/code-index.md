@@ -2996,4 +2996,5 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `_welcomeOpen` — var (hoisted, #854's rule): closeIo and adoptDoc are declared thousands of lines ABOVE this and
 - `openStarterGallery`
 - `dismissWelcome` — Dismissing the Welcome chooser is a real exit (#1192), not a deferral (§3c). Clear the pristine
-- `bootReconciled` — OPFS boot reconcile: localStorage gave us an instant first paint above. OPFS is the
+- `opfsReconciled` — OPFS boot reconcile: localStorage gave us an instant first paint above. OPFS is the
+- `bootReconciled`

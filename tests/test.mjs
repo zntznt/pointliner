@@ -32421,7 +32421,7 @@ test('#465 URL-append wiring: hosted-only, param-stripped, plain-text, top-level
   assert.ok(/top level/.test(fn), '#559: no inbox → the toast names the top-level fallback (the capture still lands)');
   // it is called in the boot sequence after render(), and the manifest advertises share_target
   // ...chained on the OPFS boot reconcile, which can swap in the durable copy and erased an earlier append
-  assert.ok(_src.includes('})().then(handleUrlAppend);'), 'called on boot, after the OPFS reconcile');
+  assert.ok(_src.includes('const opfsReconciled = (async function reconcileOpfsOnBoot()') && _src.includes('const bootReconciled = opfsReconciled.then(handleUrlAppend);'), 'called on boot, after the OPFS reconcile');
   assert.ok(!/^handleUrlAppend\(\);/m.test(_src), 'not also called before the reconcile');
   assert.ok(fn.includes('full.slice(0, URL_APPEND_MAX)'), 'the text a link can write is capped');
   assert.ok(fn.includes('${undoHint(IS_TOUCH, MOD)}'), 'the toast names the undo, since any link can trigger the write');
