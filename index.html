@@ -37915,6 +37915,7 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   // what prevents a cross-doc restore; this just makes each doc's rolling snapshot timely. (Declared
   // with the autosave block below; adoptDoc only ever runs post-boot, so it's initialized by then.)
   _lastSnapshotAt = 0;
+  resetRestoreOwner();
   // UXP-126: adopting any real doc (an open/new/reopened/swapped one) means the first-run Examples
   // are done — stop suppressing autosave and drop the banner. The examples adoption itself sets
   // _adoptingExamples so it doesn't clear its own flag.
@@ -37928,6 +37929,7 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   // _showingExamples is already false by the end of boot, and the chooser also blocks autosave.
   // Only first run's own blank document, adopted under the chooser it just opened, keeps it.
   if (_welcomeOpen && !keepWelcome) closeIo();
+  retireFileReopen();
   root = newRoot;
   fileHandle = fh;
   fileName = fname;
@@ -38190,6 +38192,7 @@ async function writeH(h, { creating = false, saveAs = false } = {}) {
     await write;
     if (root !== doc || fileHandle !== previous) return false;
     if (saveAs) {
+      retireFileReopen();
       fileHandle = h;
       fileName = h.name;
       saveLastFileHandle(h, h.name);
@@ -49568,32 +49571,20 @@ function withPrevStoreLock(fn) {
   try { fn(); } catch (_) {}
   return Promise.resolve();
 }
-// Preserve an autosave payload as a restore point under the given docId, immediately
-// (no snapshot throttle — callers use this when the payload is about to be DISCARDED,
-// not merely rotated: the reconnect file-wins path stashes the losing local copy so
-// "the file won" is always one Restore click away from recoverable, never a silent
-// loss, #729). Best-effort like every prev-store write; resolves to whether it stuck.
-// Async (#846): the read-modify-write runs under the cross-tab prev-store lock, and the
-// callers (reopenWorkspaceDoc's stash sites) await it, so "did it stick" stays truthful.
-// Capture a doc as a restore-point payload directly from memory (#1208), WITHOUT going through
-// localStorage. The boot-time reopen race needs this: a fresh first-run doc the user just typed
-// into never reaches AUTOSAVE_KEY (the _welcomeOpen / _showingExamples gate suppresses autosave),
-// so `localStorage.getItem(AUTOSAVE_KEY)` — the payload every OTHER losing-copy path stashes — is
-// empty for exactly the content we must not lose. Serialize `root` itself, shaped like the autosave
-// payload (writeLocalAutosave) so earlierVersionForCurrentDoc/applyAutosaveData read it back. Pure
-// enough to test: given a root with a docId it returns a JSON string embedding that root.
+// Capture from memory: first-run edits may not have reached the browser slot yet.
 function capturePayloadOf(rootNode) {
   if (!rootNode || !rootNode.docId) return null;
   try { return withFoldedActive(() => JSON.stringify({ root: rootNode, focusedId: zoomRoot.id, fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId, agendaView, agendaShowRunning, agendaShowDone, agendaOverdueOnly, agendaSort, agendaFolderScope, ganttNamesW, savedAt: Date.now(), fileModified: 0 })); }
   catch (_) { return null; }
 }
-async function stashPayloadAsPrev(prev, docId) {
+async function stashPayloadAsPrev(prev, docId, sameDocument = false) {
   if (!prev || !docId) return false;
+  const owner = sameDocument ? restoreOwner : null;
   let ok = false;
   await withPrevStoreLock(() => {
     try {
       const store = readPrevVersions();
-      store[docId] = { prev, at: Date.now() };
+      store[docId] = { prev, at: Date.now(), owner };
       localStorage.setItem(AUTOSAVE_PREV_KEY, JSON.stringify(evictPrevVersions(store)));
       ok = true;
     } catch (_) {}
@@ -49604,13 +49595,14 @@ async function stashPayloadAsPrev(prev, docId) {
 // unknown local copy under the doc NOW on screen — but earlierVersionForCurrentDoc
 // defensively rejects an entry whose embedded id differs from its store key (the
 // mis-keyed-entry guard), so the payload itself must carry the new identity too. That
-// is also the correct go-forward semantic: the discarded edits become THIS document's
-// earlier version, under the identity the document now has. Pure; null on unreadable.
+// key is for lookup only: remember the original identity even if a file copy shares
+// the same id. A rekeyed snapshot must never inherit the current file on Restore.
 function rekeyPayloadDocId(payload, docId) {
   if (!payload || !docId) return null;
   try {
     const d = JSON.parse(payload);
     if (!d || !d.root || typeof d.root !== 'object') return null;
+    d.replacedDocId = d.root.docId || null;
     d.root.docId = docId;
     return JSON.stringify(d);
   } catch (_) { return null; }
@@ -49631,10 +49623,11 @@ function evictPrevVersions(map, keepN = PREV_KEEP_DOCS, byteCap = PREV_BYTE_CAP,
   const out = {};
   let bytes = 0;
   for (const [id, v] of entries) {
-    const cost = JSON.stringify(v.prev).length + id.length + 16; // serialized entry ≈ escaped prev + key + syntax
+    const cost = JSON.stringify(v.prev).length + id.length + 16 + (typeof v.owner === 'string' ? v.owner.length + 11 : 0); // serialized entry ≈ escaped prev + key + syntax
     if (bytes + cost > byteCap && (strict || Object.keys(out).length >= 1)) break;
     bytes += cost;
     out[id] = { prev: v.prev, at: v.at || 0 };
+    if (typeof v.owner === 'string') out[id].owner = v.owner;
   }
   return out;
 }
@@ -49772,11 +49765,18 @@ function showReconnectBanner() {
   storageWarn.classList.add('on');
 }
 
-// UXP-127: a single file was open in a previous session and its handle is stored, but the browser
-// re-gated the File System Access permission to 'prompt' on relaunch (the file was NOT moved). One
-// gesture rebinds it. Mirrors showReconnectBanner: a soft banner with a Reopen button. pendingFile
-// holds the stored handle; reopenPendingFile() re-requests permission on the click.
+// A stored standalone handle may need permission again after reload.
 let pendingFile = null;
+let reopenGeneration = 0;
+// Open, New and Save As retire both the visible prompt and any outstanding permission answer.
+function retireFileReopen() {
+  reopenGeneration++;
+  pendingFile = null;
+  if (_warnAction === 'reopenfile') {
+    hideStorageWarn();
+    _warnAction = 'save';
+  }
+}
 function showReopenFileBanner(name) {
   storageWarnExamples.style.display = 'none';   // #565: examples-only door
   _warnAction = 'reopenfile';
@@ -49849,11 +49849,13 @@ document.getElementById('storage-warn-close').addEventListener('click', () => {
   if (_warnAction === 'blankexamples') _blankInviteDismissed = true;
 });
 async function reopenPendingFile() {
-  if (!pendingFile) return;
+  const handle = pendingFile, doc = root;
+  if (!handle || fileHandle || workspaceFile) return;
   try {
-    const perm = await pendingFile.requestPermission({ mode: 'readwrite' });
+    const perm = await handle.requestPermission({ mode: 'readwrite' });
+    if (pendingFile !== handle || root !== doc || fileHandle || workspaceFile) return;
     if (perm !== 'granted') { flashHint('Permission needed to reopen the file'); return; }
-    fileHandle = pendingFile; pendingFile = null;
+    fileHandle = handle; retireFileReopen();
     updateFmStatus();
     flashHint('Reopened “' + displayName(fileName) + '”. Saves now write to the file.');
   } catch (_) { flashError('Could not reopen the file'); }
@@ -50183,6 +50185,16 @@ function isForeignAutosave(cur, mine, docId, since) {
   catch (_) { return false; }
 }
 let _lastSlotWrite = null, _foreignSlotNoticed = false;
+// An Open can replace the document with a copy carrying the same id. A rolling
+// snapshot is local to this document only if the previous slot was ours too.
+let _ownSlot = false;
+// The store is shared across tabs. A matching document id alone cannot authorize
+// a write: another tab may have opened a copy. Unknown owners require Save As.
+let restoreOwner = uid();
+function resetRestoreOwner() {
+  restoreOwner = uid();
+  _ownSlot = false;
+}
 // Before overwriting another tab's document, keep it as this document's restore point (the
 // adoptDocWithRestorePoint precedent: rekeyed, so File > Restore earlier version finds it). Both
 // sinks call this: the slot, and OPFS, which is the only durable copy past the slot's ceiling (#1840).
@@ -50231,9 +50243,10 @@ function writeLocalAutosave(payload) {
               // another tab wrote last instead of clobbering it. Best-effort by design: a closing
               // tab may outrun the queued write, and the rolling snapshot is a throttled nicety;
               // the live AUTOSAVE_KEY write below stays synchronous.
+              const owner = _ownSlot && prev === _lastSlotWrite && outId === root.docId ? restoreOwner : null;
               withPrevStoreLock(() => {
                 const store = readPrevVersions();
-                store[outId] = { prev, at: now };
+                store[outId] = { prev, at: now, owner };
                 localStorage.setItem(AUTOSAVE_PREV_KEY, JSON.stringify(evictPrevVersions(store, PREV_KEEP_DOCS, Math.min(PREV_BYTE_CAP, budget), true)));
               });
             }
@@ -50245,6 +50258,7 @@ function writeLocalAutosave(payload) {
     if (isForeignAutosave(cur, _lastSlotWrite, root.docId, performance.timeOrigin)) keepForeignAutosave(cur);
     localStorage.setItem(AUTOSAVE_KEY, payload);
     _lastSlotWrite = payload;
+    _ownSlot = true;
     if (!opfsOk && payload.length > STORAGE_SOFT_LIMIT) {   // #1113: capability, not presence
       showStorageWarn('soft', 'This document is getting large; auto-backup may stop soon. Save it to a file to be safe.');
     } else if (storageWarnState) {
@@ -50359,16 +50373,9 @@ function applyAutosaveData(data) {
   return true;
 }
 
-// (UXP-147/165) Is there a rolling pre-overwrite snapshot to restore FOR THE CURRENT DOCUMENT? The
-// snapshot's own root.docId is its identity, so a snapshot rolled while editing doc A is not offered
-// (or applied) while doc B is open — restoring across documents would hand back the wrong doc and,
-// worse, a later Ctrl+S could write A's content into B's file. Returns the parsed snapshot data when
-// it matches, else null (used by both hasEarlierVersion and restoreEarlierVersion, one parse each).
+// The lookup id and the original file identity can differ after Open or New.
 function earlierVersionForCurrentDoc() {
   try {
-    // The store is a per-doc map { [docId]: {prev, at} }; look up THIS doc's own restore point, so a
-    // snapshot rolled while editing another document is neither offered nor applied (the cross-doc
-    // guard is structural: the key IS the docId).
     if (!root || !root.docId) return null;
     const entry = readPrevVersions()[root.docId];
     if (!entry || typeof entry.prev !== 'string') return null;
@@ -50376,16 +50383,16 @@ function earlierVersionForCurrentDoc() {
     if (!d || !d.root) return null;
     // Defensive: the stored snapshot's own docId must still match (a corrupt/mis-keyed entry is skipped).
     if (!d.root.docId || d.root.docId !== root.docId) return null;
+    // Legacy snapshots cannot prove ownership. Prefer a fresh Save picker.
+    d.sameDocument = entry.owner === restoreOwner && !('replacedDocId' in d);
     return d;
   } catch (_) { return null; }
 }
 function hasEarlierVersion() { return earlierVersionForCurrentDoc() !== null; }
 
-// Swap the live doc for the pre-overwrite snapshot (UXP-147), behind the same confirm New/Open use so
-// it never silently discards work. The current state stays in AUTOSAVE_KEY, so a restore is itself
-// undoable by restoring again (the snapshot write on the next autosave keeps them distinct). Returns
-// true if a version was restored.
+// Only a version known to belong to this document can keep its save target.
 async function restoreEarlierVersion() {
+  const original = root, target = fileHandle, generation = _editGen;
   const data = earlierVersionForCurrentDoc();   // UXP-165: only this document's snapshot
   if (!data) { flashHint('No earlier version to restore'); return false; }
   if (unsavedToDisk() && !await openConfirmDialog({
@@ -50393,15 +50400,36 @@ async function restoreEarlierVersion() {
     message: 'This replaces the current document with the last auto-saved snapshot. Changes not saved to a file will be replaced.',
     confirmLabel: 'Restore', cancelLabel: 'Keep current',
   })) return false;
+  if (root !== original || fileHandle !== target || _editGen !== generation) return false;
   try {
+    if (treeDepthExceeds(data.root)) { flashError('Could not read the earlier version'); return false; }
+    const outgoing = capturePayloadOf(root);
+    if (!outgoing) { flashError('Could not keep a copy of the current document'); return false; }
+    if (data.sameDocument) {
+      // A snapshot from before a rename must not rename the live file back.
+      data.fileName = fileName;
+    } else {
+      if (data.replacedDocId) data.root.docId = data.replacedDocId;
+      retireFileReopen();
+      fileHandle = null;
+      clearLastFileHandle();
+      if (workspaceFile || pendingDir) teardownWorkspace();
+      resetRestoreOwner();
+    }
     if (!applyAutosaveData(data)) { flashError('Could not read the earlier version'); return false; }
     // The restore swaps `root` as adoptDoc does, so the history and selection recorded against the
     // replaced tree go too: a stale text entry would write its old text into the restored point (#1522).
     undoStack.length = 0; redoStack.length = 0; removedPills.clear();
     pointSelection.clear();
-    markDirty();                 // the restored state differs from disk; let it re-autosave (and re-snapshot)
+    // Keep the reverse restore under the incoming key, even across a copied id.
+    // Suppress the next autosave rotation so it cannot overwrite that provenance.
+    _lastSnapshotAt = Date.now();
+    const reverse = data.sameDocument ? outgoing : rekeyPayloadDocId(outgoing, root.docId);
+    const kept = stashPayloadAsPrev(reverse, root.docId, data.sameDocument);
+    updateFmStatus();
+    markDirty();
     render();
-    flashHint('Restored the earlier version');
+    flashHint(await kept ? 'Restored the earlier version' : 'Restored, but could not keep a copy of the replaced document.');
     return true;
   } catch (_) { flashError('Could not read the earlier version'); return false; }
 }
@@ -50448,7 +50476,11 @@ let autosaveRestoreFailed = null;   // #1136: 'blocked' | 'corrupt' | 'deep' - s
   // different problems with different remedies, so separate them here rather than at the catch.
   if (!data || !data.root) { autosaveRestoreFailed = 'corrupt'; return; }
   if (treeDepthExceeds(data.root)) { autosaveRestoreFailed = 'deep'; return; }
-  if (applyAutosaveData(data)) _restoredFromAutosave = true;
+  if (applyAutosaveData(data)) {
+    _restoredFromAutosave = true;
+    _lastSlotWrite = raw;
+    _ownSlot = true;
+  }
   else autosaveRestoreFailed = 'corrupt';
 })();
 
@@ -51719,17 +51751,21 @@ if (hasWorkspace) (async function reopenStoredWorkspace() {
 // stored handle's permission is still granted, rebind silently so Ctrl+S writes back; if it needs a
 // gesture, surface a one-click Reopen banner (P4, not silent). A moved/renamed file is forgotten.
 if (hasFSA) (async function reopenStoredFile() {
+  const generation = reopenGeneration;
+  const current = () => generation === reopenGeneration && !fileHandle && !workspaceFile && !workspaceDir && !pendingDir;
   if (loadedFromEmbed || workspaceDir || pendingDir) return;   // a folder tier is handling reopen
   try {
     const stored = await idbGet(LASTFILE_KEY);
+    if (!current()) return;
     if (!stored || !stored.handle) return;
     // Only rebind when the restored doc IS that file (the localStorage autosave carried its name);
     // a different open (New / a different file) already cleared LASTFILE_KEY via adoptDoc.
     if (fileName !== stored.name) { clearLastFileHandle(); return; }
     const perm = await stored.handle.queryPermission({ mode: 'readwrite' });
+    if (!current() || fileName !== stored.name) return;
     if (perm === 'granted') { fileHandle = stored.handle; updateFmStatus(); }
     else { pendingFile = stored.handle; showReopenFileBanner(stored.name); }
-  } catch (_) { clearLastFileHandle(); }
+  } catch (_) { if (current()) clearLastFileHandle(); }
 })();
 
 // PWA: register the service worker so the HOSTED copy is installable + offline-cached.
