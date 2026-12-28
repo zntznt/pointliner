@@ -604,6 +604,31 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     assert.deepEqual(pg.__errs, []);
   });
 
+  test('file versions: disconnect retains the folder fingerprint until a manual save commits', { skip: skip() }, async t => {
+    const pg = await start(t);
+    await open(pg, 'a.opml', 'ONLY-A');
+    await pg.evaluate(async () => {
+      workspaceDir = await (await navigator.storage.getDirectory()).getDirectoryHandle('file-binding');
+      fileBinding.folder(fileBinding.handle);
+      await anchorWorkspaceFile();
+      await disconnectWorkspace();
+    });
+    await edit(pg, 'after disconnect');
+    await save(pg);
+    assert.match(await read(pg, 'a.opml'), /after disconnect/);
+    await edit(pg, 'local revision');
+    const outside = (await read(pg, 'a.opml')).replace('after disconnect', 'outside revision');
+    await pg.evaluate(async text => {
+      const w = await (await window.__disk('a.opml')).createWritable();
+      await w.write(text); await w.close();
+      await saveFile();
+    }, outside);
+    assert.equal(await read(pg, 'a.opml'), outside);
+    assert.deepEqual(await onScreen(pg), ['local revision']);
+    assert.equal(await pg.evaluate(() => unsavedToDisk()), true);
+    assert.deepEqual(pg.__errs, []);
+  });
+
   test('file binding: Save after disconnect outlasts a pending folder move, even when the move fails', { skip: skip() }, async t => {
     for (const pause of ['move', 'failed move', 'anchor read']) {
       const pg = await start(t);
