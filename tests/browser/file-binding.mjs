@@ -605,10 +605,10 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
   });
 
   test('file binding: Save after disconnect outlasts a pending folder move, even when the move fails', { skip: skip() }, async t => {
-    for (const fail of [false, true]) {
+    for (const pause of ['move', 'failed move', 'anchor read']) {
       const pg = await start(t);
       await open(pg, 'a.opml', 'ONLY-A');
-      const result = await pg.evaluate(async fail => {
+      const result = await pg.evaluate(async pause => {
         workspaceDir = await (await navigator.storage.getDirectory()).getDirectoryHandle('file-binding');
         fileBinding.folder(fileBinding.handle);
         await anchorWorkspaceFile();
@@ -618,9 +618,20 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
         const gate = new Promise(resolve => { release = resolve; });
         const moving = new Promise(resolve => { held = resolve; });
         proto.move = async function (...args) {
+          if (pause === 'anchor read') {
+            await move.apply(this, args);
+            const read = proto.getFile;
+            proto.getFile = async function () {
+              proto.getFile = read;
+              held();
+              await gate;
+              return read.call(this);
+            };
+            return;
+          }
           held();
           await gate;
-          if (fail) throw new Error('simulated failed move');
+          if (pause === 'failed move') throw new Error('simulated failed move');
           return move.apply(this, args);
         };
         root.children[0].text = 'version one'; markDirty(); cancelPendingAutosave();
@@ -636,8 +647,8 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
         release();
         await Promise.all([first, second]);
         return { overlapped, dirty: documentEdits.dirty };
-      }, fail);
-      assert.match(await read(pg, 'a.opml'), /version two/);
+      }, pause);
+      assert.match(await read(pg, 'a.opml'), /version two/, pause);
       assert.deepEqual(result, { overlapped: false, dirty: false });
       assert.deepEqual(pg.__errs, []);
     }

@@ -23931,12 +23931,7 @@ test('the serialize-await-markClean sites gate markClean on writeOutcome (src pi
   const dec = fl.indexOf('writeOutcome(gen0, documentEdits.generation, doc0, root.docId)');
   assert.ok(cap !== -1 && cap < ser && ser < wr && wr < dec);
   assert.match(fl, /if \(outcome === 'clean'\) markClean\(\);/);
-  assert.deepEqual(fl.slice(wr, fl.indexOf('const outcome = writeOutcome', wr)).split('\n')
-    .map(line => line.trim()).filter(line => line && !line.startsWith('//')), [
-    'await safeWriteOpml(dir, name, opml);',
-    'if (!fileBinding.folderHandle && fileBinding.handle === file) standaloneVersions.set(file, { text: opml });',
-    "if (!current()) return 'swapped';",
-  ], 'before rejecting a stale write, only record the version for a handle retained by Disconnect');
+  assert.match(fl, /await safeWriteOpml\(dir, name, opml\);\s*try \{\s*if \(!current\(\)\) return 'swapped';/);
   assert.ok(dec < fl.indexOf('await anchorWorkspaceFile()'), 'an edit during a write still re-anchors it');
   const standalone = fnBody(_src, 'writeH');
   const close = standalone.indexOf('await w.close()');
