@@ -287,6 +287,7 @@
       "replace": "DOMAIN: Widgets",
       "kills": "#1431 the banner spine in index.html is the source the index reads"
     },
+    {"id": "index-links-to-wrong-source", "suite": "unit", "why": "an index link must reach the declaration rather than a similarly named module", "file": "guidance/code-index.md", "find": "[`src/core/query-base.mjs`](../src/core/query-base.mjs)", "replace": "[`src/core/markdown-table.mjs`](../src/core/markdown-table.mjs)", "kills": "each code index entry links to the editable file"},
     {
       "id": "domain-lost-from-index",
       "suite": "unit",

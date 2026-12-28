@@ -133,7 +133,25 @@ def collect():
     return groups
 
 
+def source_locations():
+    """Map shipped declarations to editable source, not to import lines."""
+    locations = {}
+    for directory, pattern in [('legacy', '*.js'), ('core', '*.mjs')]:
+        for path in sorted((ROOT / 'src' / directory).glob(pattern)):
+            source = path.relative_to(ROOT).as_posix()
+            for line, text in enumerate(path.read_text(encoding='utf8').split('\n'), 1):
+                decl = DECL_RE.match(text)
+                if not decl:
+                    continue
+                name = decl.group(2)
+                if name in locations:
+                    raise SystemExit(f'Ambiguous declaration {name}: {locations[name][0]} and {source}')
+                locations[name] = (source, line)
+    return locations
+
+
 def render(groups, with_lines=False):
+    locations = source_locations()
     out = [
         '# Code index',
         '',
@@ -144,9 +162,12 @@ def render(groups, with_lines=False):
         'marker it sits under and by the `DOMAIN:` banner above that (#1431), with the first line',
         'of its own comment as its purpose. `grep \'DOMAIN:\' index.html` prints the coarse outline.',
         '',
+        'Each source link applies to the declarations below it until the next link or section.',
+        'Edit these files under `src/`, then run `node tools/build.mjs`.',
+        '',
         'No line numbers, deliberately: they drift every edit and names do not',
         '(`guidance/architecture-reference.md`). Grep a name to find it. For jump-to-symbol while',
-        'editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.',
+        'editing, `python3 tools/symbol-index.py --with-lines` prints source locations to stdout.',
         '',
     ]
     # No totals line: it changed on every edit, so any two PRs that add a declaration conflicted on it.
@@ -158,8 +179,17 @@ def render(groups, with_lines=False):
             seen = dom
         out.append(f'## {section}')
         out.append('')
+        previous = None
         for name, kind, doc, ln in items:
-            where = f' *(line {ln})*' if with_lines else ''
+            if name not in locations:
+                raise SystemExit(f'No editable source for {name}. Rebuild index.html first.')
+            source, line = locations[name]
+            if source != previous:
+                if previous is not None:
+                    out.append('')
+                out.extend([f'[`{source}`](../{source})', ''])
+                previous = source
+            where = f' `{source}:{line}`' if with_lines else ''
             out.append(f'- `{name}`{where} — {doc}' if doc else f'- `{name}`{where}')
         out.append('')
     return '\n'.join(out).rstrip() + '\n'

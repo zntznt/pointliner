@@ -7,13 +7,18 @@ Every top-level declaration in the app `<script>` of `index.html`, grouped by th
 marker it sits under and by the `DOMAIN:` banner above that (#1431), with the first line
 of its own comment as its purpose. `grep 'DOMAIN:' index.html` prints the coarse outline.
 
+Each source link applies to the declarations below it until the next link or section.
+Edit these files under `src/`, then run `node tools/build.mjs`.
+
 No line numbers, deliberately: they drift every edit and names do not
 (`guidance/architecture-reference.md`). Grep a name to find it. For jump-to-symbol while
-editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
+editing, `python3 tools/symbol-index.py --with-lines` prints source locations to stdout.
 
 # Document model & caches
 
 ## doc-cache registry
+
+[`src/legacy/document-model.js`](../src/legacy/document-model.js)
 
 - `DOC_CACHES` — Every cross-node cache in the file registers here, so resetDocCaches() AND the invalidation test
 - `regDocCache`
@@ -21,6 +26,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `makeDocCache` — makeDocCache(name, compute) — the sanctioned door for a NEW whole-tree cache: the standard
 
 ## model
+
+[`src/legacy/document-model.js`](../src/legacy/document-model.js)
 
 - `root`
 - `zoomRoot` — The one owner of the zoom: the point the page is opened on, null at home. Not DOM focus, not the row cursor.
@@ -37,6 +44,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `searchMatchSet`
 
 ## virtualization state
+
+[`src/legacy/document-model.js`](../src/legacy/document-model.js)
 
 - `IND`
 - `computeIndent`
@@ -92,11 +101,15 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## TODO states & priorities (Org-style)
 
+[`src/legacy/point-semantics.js`](../src/legacy/point-semantics.js)
+
 - `TODO_STATES`
 - `TODO_PRIOS`
 - `PRIO_CYCLE`
 
 ## Sequences: user-definable state sets
+
+[`src/legacy/point-semantics.js`](../src/legacy/point-semantics.js)
 
 - `DEFAULT_SEQUENCE` — WAITING is a structural HELD state (heldFrom..doneFrom), not a hardcoded string in
 - `SEQ_STATE_RE`
@@ -144,6 +157,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## Task-checkbox grammar — single source of truth (code-review F4)
 
+[`src/legacy/point-semantics.js`](../src/legacy/point-semantics.js)
+
 - `TASK_BOX` — A GFM checkbox is `[ ]`, `[x]`, or `[X]`. Every task-aware site composes TASK_BOX
 - `TASK_BOX_CAP`
 - `TASK_DONE_BOX`
@@ -164,11 +179,15 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## progress cookies ([/] and [%])
 
+[`src/legacy/point-semantics.js`](../src/legacy/point-semantics.js)
+
 - `tallyMarkers` — A `[/]` (fraction) or `[%]` (percent) cookie in a point's text renders as a
 - `progressCount`
 - `formatProgressCookie`
 
 ## progress clocks ([o N/M])
+
+[`src/legacy/point-semantics.js`](../src/legacy/point-semantics.js)
 
 - `CLOCK_RE` — A manually-advanced segmented tension clock (Blades/Ironsworn). It joins the [/]
 - `CLOCK_RING`
@@ -183,16 +202,26 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## depth scope: the shared "how deep" vocabulary (UXP-159)
 
+[`src/legacy/point-semantics.js`](../src/legacy/point-semantics.js)
+
 - `resolveScopeDepth` — One closed set of scope tokens, honored by every child-scoped rollup (property
 - `collectScoped` — Gather descendants of `node` down to `depth` levels (depth 1 = direct children,
 
 ## subtree aggregation: sum / avg / count over a child PROPERTY
 
+[`src/legacy/point-semantics.js`](../src/legacy/point-semantics.js)
+
 - `propExprValue` — A math pill may aggregate a named property over the point's DIRECT children —
 - `propFormulaValue` — #1699: the value a property SHOWS as computed: propExprValue, except under a reserved key whose
+
+[`src/core/numbers.mjs`](../src/core/numbers.mjs)
+
 - `parseDuration` — #1666: an h:mm or h:mm:ss duration as decimal HOURS, the unit of its leading field, so a log's
 - `readNumber` — #1733: THE answer to "is this text a number, and which number", for every value reader (base cells
 - `formatDuration` — The display half: decimal hours as h:mm, with :ss only when the value has seconds once rounded to
+
+[`src/legacy/point-semantics.js`](../src/legacy/point-semantics.js)
+
 - `rollupFmt` — #1666: the format a rollup pill SHOWS. A bare sum/avg/min/max over a column whose every value is
 - `propScalar` — A non-formula property value as a number: readNumber's reading (#1733), else a date-shaped value
 - `rowPropVars` — The row's own properties as formula variables (#1656), so `cost: gal * ppg`
@@ -207,6 +236,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## meter pills: {meter: value/max} → a segmented bar of a numeric property
 
+[`src/legacy/point-semantics.js`](../src/legacy/point-semantics.js)
+
 - `METER_FILL` — LegendKeeper's Meter Block, for HP / spell slots / stress. A COMPUTED display (like the
 - `METER_POOL_STYLES` — The icon-pool styles: a style word after the ratio draws one FA glyph per unit (filled vs
 - `parseMeter` — Parse a {meter: …} body → {value, max, style} or null. style is 'bar' (default) or a pool
@@ -216,6 +247,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `formatMeter` — The display / export string: bar + the exact count, e.g. "██████░░░░ 8/12". Same string
 
 ## action pills: {HP -= damage} → click-to-apply a mutation to a named stat
+
+[`src/legacy/point-semantics.js`](../src/legacy/point-semantics.js)
 
 - `ACTION_RE` — The generative/compute engines READ; an action pill WRITES. Unlike a declaration
 - `ACTION_PHRASE` — One sentence per operator, because they are not one operation (#1573). A single additive
@@ -228,6 +261,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## depth nudges (#519): point-of-relevance discovery
 
+[`src/legacy/point-semantics.js`](../src/legacy/point-semantics.js)
+
 - `hasRollupFor` — A numeric property is worth a sum() nudge only when it can actually roll up — i.e.
 - `nudgeSumKey`
 - `nudgeRollTag` — A tag is worth a {roll: #tag} nudge once its roster is big enough to be a real
@@ -239,6 +274,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 # Units, lint, appearance, dates & journal
 
 ## units: a declarable conversion table (SR-6 / #875)
+
+[`src/legacy/units-appearance-dates.js`](../src/legacy/units-appearance-dates.js)
 
 - `BUILTIN_UNITS` — The calendars/sequences substrate pattern applied to "what is a quantity": a built-in
 - `parseUnitDecls` — Parse the units-declaration text into a resolved table (the dialog's core). Each non-empty
@@ -265,11 +302,15 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## outline constraints / lint (F2)
 
+[`src/legacy/units-appearance-dates.js`](../src/legacy/units-appearance-dates.js)
+
 - `CHECK_KEY` — A point may carry a reserved `check` PROPERTY whose value is an evalMath boolean
 - `ALIAS_KEY` — Reserved property holding a point's alternate names (comma-separated) so the
 - `REPEAT_KEY` — Reserved property holding a recurrence phrase for a dated to-do (#462). Same model as
 
 ## per-name appearance config (#464) — pure display, keyed by name
+
+[`src/legacy/units-appearance-dates.js`](../src/legacy/units-appearance-dates.js)
 
 - `APPEARANCE_COLORS` — root.appearance = { tags: {tagname → colorName}, props: {propKey → iconName} }. Display only,
 - `APPEARANCE_COLOR_ALIAS` — Retired swatch names map to the nearest accent hue on load, so existing tag colors survive the
@@ -300,6 +341,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## custom calendars (#527, Tier 1)
 
+[`src/legacy/units-appearance-dates.js`](../src/legacy/units-appearance-dates.js)
+
 - `activeCalendar` — The epoch-day INTEGER is always the source of truth; a calendar only changes the
 - `CAL_GREGORIAN` — Pure core: given a node's ancestor-id chain (root-first … node-last, ids only), which calendar-id
 - `resolveCalendarId`
@@ -320,6 +363,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## the render-label layer (#527 PR-A): every grid/tick/aria label the calendar touches
 
+[`src/legacy/units-appearance-dates.js`](../src/legacy/units-appearance-dates.js)
+
 - `calWeekLen` — The week's column count — THE grid-geometry question, asked by CSS var setters + keyboard nav.
 - `calWeekHeads` — Header pairs for a day-of-week row: short = the 2-char visual eyebrow, full = the aria-label.
 - `calMonthTitle` — The month-pane title: "July 2026" | "Hammer 1005" (era-display year, matching every other label).
@@ -330,6 +375,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## the Calendar dialog line grammars (#527 PR-C)
 
+[`src/legacy/units-appearance-dates.js`](../src/legacy/units-appearance-dates.js)
+
 - `parseCalMonths` — The dialog authors a calendar as TEXT (one month per line, the seq/qbase/data-pack
 - `parseCalWeek` — One line, three forms: "10" (an unnamed 10-day week) | "Sul Mol Dul" (length = the name
 - `parseCalEras`
@@ -337,9 +384,13 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## the calendar-switch audit (#527 PR-C, adversarial review #5)
 
+[`src/legacy/units-appearance-dates.js`](../src/legacy/units-appearance-dates.js)
+
 - `auditCalendarSwitch` — Dates persist as STRINGS re-parsed per render, so changing root.calendar silently
 
 ## journal / daily-notes pure cores
+
+[`src/legacy/units-appearance-dates.js`](../src/legacy/units-appearance-dates.js)
 
 - `todayISO` — todayISO() — pure, but depends on current time. Returns 'YYYY-MM-DD'.
 - `journalFileName` — journalFileName(iso) — pure, Node-testable. One file per day: iso + '.opml'.
@@ -385,6 +436,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `addWeeks` — Pure: shift a week by `delta` weeks — 7-day steps under Gregorian, week.length-day steps
 
 ## recurring tasks (#462)
+
+[`src/legacy/units-appearance-dates.js`](../src/legacy/units-appearance-dates.js)
 
 - `_WD` — A reserved `repeat` property (same model as due/start/check) holds a tiny recurrence
 - `_UNIT_ALIAS`
@@ -445,6 +498,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## markdown
 
+[`src/legacy/markdown-generators-tables.js`](../src/legacy/markdown-generators-tables.js)
+
 - `ZWSP` — Zero-width space used by insertLineBreak to anchor the caret on blank lines.
 - `editableText` — Read a live contenteditable's text: token spans contribute their raw [[TYPE:KEY]]
 - `restoreTypedRun` — Pure caret math for a trigger-menu apply: remove the trigger run (the trigger char
@@ -483,6 +538,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## render-list context globals
 
+[`src/legacy/markdown-generators-tables.js`](../src/legacy/markdown-generators-tables.js)
+
 - `diceRenderList` — Set by renderContentHTML before calling mdToHtml so that mdInline token
 - `queryRenderList`
 - `markovRenderList`
@@ -506,8 +563,13 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## dice rolls
 
+[`src/core/dice.mjs`](../src/core/dice.mjs)
+
 - `DICE_TERM_SRC` — #1831: THE dice term, the one grammar both engines read: MATH_DICE_RE is built from it, so a term
 - `parseDice` — Parse "XdY" dice notation with +/- modifiers and multiple terms, e.g.
+
+[`src/legacy/markdown-generators-tables.js`](../src/legacy/markdown-generators-tables.js)
+
 - `_sessionRng` — #1243 (deferred): the document session RNG. When a doc carries a seed, the FROZEN/on-action draws
 - `srand`
 - `applyDocSeed` — (Re)seed the session RNG from the current doc. Called on every doc load and whenever the seed is
@@ -535,6 +597,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## markov chains
 
+[`src/legacy/markdown-generators-tables.js`](../src/legacy/markdown-generators-tables.js)
+
 - `parseMarkov`
 - `weightedPick`
 - `walkMarkov` — Walk `steps` transitions from `start`; stops early at a state with no outgoing
@@ -558,21 +622,34 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## tables (model ↔ markdown)
 
+[`src/core/markdown-table.mjs`](../src/core/markdown-table.mjs)
+
 - `mtSplitRow`
 - `parseTable`
 - `serializeTable`
+
+[`src/legacy/markdown-generators-tables.js`](../src/legacy/markdown-generators-tables.js)
+
 - `starterTableText` — Build a starter pipe-table markdown string: `rows` total rows (row 1 is the
 - `planBaseConvert` — Pure decision behind the NON-DESTRUCTIVE /base convert (the data-loss fix). An
 - `planTablePromote` — Pure decision behind "Convert to base" on a static table (§6 promote). Given the
 
 ## table formulas (Org-mode spreadsheet conventions)
 
+[`src/legacy/markdown-generators-tables.js`](../src/legacy/markdown-generators-tables.js)
+
 - `TBLFM_PART_R`
 - `TBLFM_PART_C`
 - `TBLFM_REF` — A reference is `@…` (with optional `$…`) or a bare `$…`; never the empty string.
+
+[`src/core/table-references.mjs`](../src/core/table-references.mjs)
+
 - `orgResolveComp` — Resolve one @row / $col component to a 0-indexed coordinate.
 - `parseOrgRef` — Parse a single field reference token ('@2$3', '$3', '@-1') into a 0-indexed
 - `parseTblfm` — Parse a TBLFM string into [{target, expr}]; target ∈
+
+[`src/legacy/markdown-generators-tables.js`](../src/legacy/markdown-generators-tables.js)
+
 - `MATH_CONST_NAMES` — Bare-word evalMath atoms that are NOT document-variable references (they need no
 - `mathErrorReason` — Classify *why* evalMath(expr, vars) returned null / non-finite, for the
 - `MATH_VARIADIC_NAMES` — #1169: the argument counts a known math function accepts. FN1/FN2/FN3 are keyed BY arity and one
@@ -595,12 +672,16 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## static markdown tables (render-anywhere, read-only)
 
+[`src/legacy/markdown-generators-tables.js`](../src/legacy/markdown-generators-tables.js)
+
 - `tableDelimCells` — GFM table delimiter row detector — the false-positive guard. Returns the cell
 - `renderStaticTable` — Render a detected pipe-table block (grid lines + an optional trailing #+TBLFM:
 
 # OPML, commands & navigation
 
 ## OPML
+
+[`src/legacy/opml-commands-navigation.js`](../src/legacy/opml-commands-navigation.js)
 
 - `headEl` — Doc-level config rides the <head> as underscore-prefixed custom ELEMENTS
 - `headJSONArray`
@@ -625,6 +706,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## commands (unified)
 
+[`src/legacy/opml-commands-navigation.js`](../src/legacy/opml-commands-navigation.js)
+
 - `BLOCK_CMDS` — Point-level commands — change WHAT THIS POINT IS. Triggered by "/".
 - `DEFAULT_STATE_ICONS` — State entries for the / menu, generated per sequence (default + declared) so a
 - `_stateCmdsCacheVer`
@@ -639,6 +722,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## icons: Font Awesome (subset, embedded) with a unicode fallback
 
+[`src/legacy/opml-commands-navigation.js`](../src/legacy/opml-commands-navigation.js)
+
 - `FA_OK` — The FA webfont is inlined in the <head> as a base64 woff2 subset, so it is
 - `FA_GLYPHS`
 - `paintIcon`
@@ -647,6 +732,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `mkCmdItem` — build a unified cmd-item element
 
 ## zoom / breadcrumb
+
+[`src/legacy/opml-commands-navigation.js`](../src/legacy/opml-commands-navigation.js)
 
 - `commitActiveEdit` — Commit any in-progress edit (flush text + refold artifacts via exitEdit's blur
 - `ZOOM_CLEANUP_KEY` — #1613: the storage key of "Remove unused points on zoom out" (File menu, Settings): whether the point
@@ -704,11 +791,15 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## render
 
+[`src/legacy/render-bases.js`](../src/legacy/render-bases.js)
+
 - `_lastViewport` — The viewport render() last drew. render() is the one door every zoom
 - `render`
 - `_lastRenderFocusedId`
 
 ## virtual list
+
+[`src/legacy/render-bases.js`](../src/legacy/render-bases.js)
 
 - `pushRows` — pos/size are the node's 1-based position among its VISIBLE siblings and that
 - `pushSearchRows` — `anc`/`states`/`needTags` are threaded exactly as computeMatchSet threads them, and for the same
@@ -738,6 +829,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `olNum` — Returns the ol number for this node within parent
 
 ## interactive table widget
+
+[`src/legacy/render-bases.js`](../src/legacy/render-bases.js)
 
 - `mtSel`
 - `mtDrag`
@@ -769,6 +862,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## variable base (rows project as document variables)
 
+[`src/legacy/render-bases.js`](../src/legacy/render-bases.js)
+
 - `varBaseName` — Pure: one addressable name segment from user cell/header text. Lowercase, runs of
 - `isVarBase` — Pure over the node: project a variable base's rows into variable defs.
 - `varBaseDefs`
@@ -778,10 +873,15 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## query base (QP-2 Phase A)
 
+[`src/legacy/render-bases.js`](../src/legacy/render-bases.js)
+
 - `_qbaseCache` — A base carrying node.qbase = { expr, cols:[{name, field}] } sources its rows from
 - `_queryPillCache` — Query-PILL row cache (#451 item 4): renderQueryPill runs a full-document queryRows on
 - `queryRowsMemo`
 - `QBASE_ROW_CAP`
+
+[`src/core/query-base.mjs`](../src/core/query-base.mjs)
+
 - `parseQBaseSort` — SV-2: parse the query editor's sort field against the column list. Blank -> null
 - `qbaseNextSort` — table-view-proposal.md slice 2: a press on a query base's column header is a second door onto
 - `qbaseAriaSort` — The header's aria-sort for column `col`: only the sorted column carries one (WAI-ARIA asks for
@@ -793,6 +893,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `qbaseMoveBlock` — Why a list table's rows cannot move, or null. Reorder means document order, so a sorted table
 - `listMoveIndices` — Where a moved row lands in its list: {from, to} indices into the list's children for moving `nid`
 - `qbaseRowAfterDelete` — Focus after a list table deletes `nid`: the next row as shown, else the previous, else null. Pure.
+
+[`src/legacy/render-bases.js`](../src/legacy/render-bases.js)
+
 - `pointTitleParts` — The part of a point's text its Name cell renames: after the block prefix, checkbox and leading
 - `retitleText` — The text with its title part replaced; pills, tags, the prefix and later lines stay as they were. Pure.
 - `qbaseModel`
@@ -816,18 +919,25 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## single-assignment TBLFM editing (UXP-3 Part B)
 
+[`src/core/table-assignments.mjs`](../src/core/table-assignments.mjs)
+
 - `tblfmGetAssign` — Both operate on the canonical lhs string ('$3' column · '@2$3' field), exact
 - `tblfmSetAssign` — Set/replace the assignment for lhs; an empty expr removes it. Returns the new
 - `mtBuildAggFormula`
 - `mtHasFooter` — True when the TBLFM contains at least one @>$N= footer-row formula.
 - `mtColAggKind` — Return the current aggregate kind ('sum'|'avg'|'count'|'min'|'max'|'none')
 - `aggKindLabel` — Display label for an aggregate kind — what the Calculate footer shows beside the
+
+[`src/legacy/render-bases.js`](../src/legacy/render-bases.js)
+
 - `mtAggregateText` — Pure (#1584): the text a base holds once colIdx (0-based) totals with `fn`. Adds/removes the
 - `mtApplyAggregate` — Apply an aggregate function to colIdx (0-based); calls mtRecompute + refreshTable to show
 - `mtSetFormula` — Set (or clear, when expr is empty) one TBLFM assignment and recompute (UXP-3
 - `openFormulaDialog` — The formula dialog (UXP-3 Part B): authors one column/cell formula with the
 
 ## column model ops (reuse the same model logic the header gestures used; now
+
+[`src/legacy/render-bases.js`](../src/legacy/render-bases.js)
 
 - `effectiveAlign` — exposed as explicit, keyboard-reachable panel actions) ───────────────────
 - `mtSetAlign`
@@ -851,6 +961,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## row model ops (mirror the column ops; surfaced in the Row menu)
 
+[`src/legacy/render-bases.js`](../src/legacy/render-bases.js)
+
 - `mtLastDataRow` — All are footer-aware: the Calculate footer (when present) is the data-only last row,
 - `mtMoveRow`
 - `mtInsertRow`
@@ -867,6 +979,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## whole-base operations (surfaced on the base bullet's menu)
 
+[`src/legacy/render-bases.js`](../src/legacy/render-bases.js)
+
 - `baseFrozenMarkdown` — Portable copy serializers (pure, text-in/text-out → unit-testable). "Frozen" bakes
 - `baseRecipeMarkdown`
 - `copyTextToClipboard` — Generic clipboard write + its report (#1585): the hint only when the write landed, the door's
@@ -877,6 +991,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `mtSetRovingCell` — Roving tabindex for the base grid (#443, the ARIA grid pattern the calendar already
 
 ## base view system (BV-1)
+
+[`src/legacy/render-bases.js`](../src/legacy/render-bases.js)
 
 - `mtViewSwitcherHtml` — node.view = { kind: 'board', groupBy: colIdx } (absent = table view;
 - `viewNeedHint` — #1707: what a dimmed Board/Calendar button needs, naming a door this base HAS. A query base's
@@ -896,6 +1012,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `mtWireQBaseEdit` — QP-2 Phase C: write-through cells. A query base's plain-property cells edit the SOURCE
 
 ## table-view-proposal.md slice 4: a list table's rows are its list's points
+
+[`src/legacy/render-bases.js`](../src/legacy/render-bases.js)
 
 - `qbaseTitleHtml` — Only a LIST-SCOPED base adds, moves, renames and deletes them. Each write is one undo step,
 - `qbaseCaption` — A list's table view names its list, not an empty search (table-view-proposal.md slice 1).
@@ -917,6 +1035,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `qbaseSortByHeader`
 
 ## FR-1 per-role cell editors
+
+[`src/legacy/render-bases.js`](../src/legacy/render-bases.js)
 
 - `_cellPopEl` — While a Date- or Status-role cell is focused for editing, a popover under the cell
 - `hideCellPop`
@@ -952,6 +1072,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## per-point notes
 
+[`src/legacy/notes-properties-dialogs.js`](../src/legacy/notes-properties-dialogs.js)
+
 - `noteEditId` — A secondary plain-text block under a point (`node.note`): muted display,
 - `buildNoteRow`
 - `NOTE_ICON` — The note glyph everywhere it appears (gutter mark, hidden-note indicator):
@@ -961,6 +1083,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `openNoteEditor` — The bullet-menu door: open (creating if absent) the note editor for a point.
 
 ## properties
+
+[`src/legacy/notes-properties-dialogs.js`](../src/legacy/notes-properties-dialogs.js)
 
 - `hasVisibleProps` — Does this node produce ANY visible props chip? buildPropsArea skips the
 - `buildPropsArea` — Build just the .props-area chip list (shared by outline row and zoom view).
@@ -972,6 +1096,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## the Custom calendar dialog (#527 PR-C)
 
+[`src/legacy/notes-properties-dialogs.js`](../src/legacy/notes-properties-dialogs.js)
+
 - `CAL_PRESETS` — Two generic, original example calendars (P2: a preset is the field-format tutorial).
 - `buildCalendarFromFields` — Assemble a calendar object from the dialog's five field strings, or null when any field
 - `applyCalendarChange` — THE one path for every root.calendar change: editing an active calendar's months is the same
@@ -981,11 +1107,15 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## the Custom units dialog (SR-6 / #875)
 
+[`src/legacy/notes-properties-dialogs.js`](../src/legacy/notes-properties-dialogs.js)
+
 - `UNIT_PRESETS` — File → Custom units. Text-first authoring on the same openInsertDialog scaffold as the
 - `openUnitsDialog`
 - `applyUnitsChange` — THE one path for every root.units change: parse, snapshot for undo, store the resolved table
 
 ## inline date-picker calendar
+
+[`src/legacy/notes-properties-dialogs.js`](../src/legacy/notes-properties-dialogs.js)
 
 - `CAL_MONTHS` — A reusable month calendar bound to a date text input. The caret stays in the
 - `CAL_DOW`
@@ -996,26 +1126,36 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## #1506: a dialog Save that REFUSES
 
+[`src/legacy/notes-properties-dialogs.js`](../src/legacy/notes-properties-dialogs.js)
+
 - `refuseDialogSave` — A Save that stays ENABLED and refuses on press must say so, as the typed door (flashHint) and
 - `markFieldInvalid` — A field stops claiming to be invalid the moment it is not. Without this the attribute is a stale
 - `nameFieldPreview` — #1506: the inline message under a field is NAMED, like the io-preview divs (UXP-281).
 
 ## schedule dialog
 
+[`src/legacy/notes-properties-dialogs.js`](../src/legacy/notes-properties-dialogs.js)
+
 - `DUE_ICON` — A two-field dialog for setting / clearing the "start" and "due" properties — a
 - `openDueDateDialog`
 
 ## outline constraint / lint dialog (F2)
+
+[`src/legacy/notes-properties-dialogs.js`](../src/legacy/notes-properties-dialogs.js)
 
 - `CHECK_ICON`
 - `openCheckDialog` — Edit a point's `check` constraint with a live preview that runs evalCheck against
 
 ## aliases dialog
 
+[`src/legacy/notes-properties-dialogs.js`](../src/legacy/notes-properties-dialogs.js)
+
 - `ALIAS_ICON`
 - `openAliasDialog` — Edit a point's alternate names (the reserved `aliases` property, comma-separated).
 
 ## templates
+
+[`src/legacy/notes-properties-dialogs.js`](../src/legacy/notes-properties-dialogs.js)
 
 - `TEMPLATE_ICON` — Save a point's subtree as a named, reusable template (doc-level config on
 - `openSaveTemplateDialog` — Save-as-template door (bullet menu): name dialog defaulting to the point's text.
@@ -1024,6 +1164,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `openTemplatePicker` — /template door: a picker dialog listing saved templates; click stamps one here.
 
 ## data-pack manager (#487)
+
+[`src/legacy/notes-properties-dialogs.js`](../src/legacy/notes-properties-dialogs.js)
 
 - `PACK_ICON` — The front door for declarative data packs (root.plugins + mergePackRules + packVarDefs).
 - `_packEditId`
@@ -1048,6 +1190,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## appearance config dialog (#464)
 
+[`src/legacy/notes-properties-dialogs.js`](../src/legacy/notes-properties-dialogs.js)
+
 - `APPEARANCE_ICON` — One "Appearance" dialog (File menu) to give a tag an on-brand color and a property key an
 - `_apprFocus`
 - `openAppearanceDialog`
@@ -1062,6 +1206,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 # Refile, capture & strips
 
 ## refile
+
+[`src/legacy/refile-capture-strips.js`](../src/legacy/refile-capture-strips.js)
 
 - `pickerTitle` — The one display label for a point inside any picker / navigator: a base shows a
 - `treeRows` — Pure model behind the point-tree navigator (the reusable tree powering the refile
@@ -1083,6 +1229,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `openTagBrowser` — The TAG BROWSER (File menu → Browse tags): a front door onto the hashtag namespace, which is
 
 ## capture / quick inbox
+
+[`src/legacy/refile-capture-strips.js`](../src/legacy/refile-capture-strips.js)
 
 - `MAX_INBOXES` — Fast-add a point into a designated inbox from anywhere, without navigating there.
 - `captureDraft`
@@ -1128,6 +1276,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## journal strip: capture's twin for today's entry (DL §4: docked strips share one
 
+[`src/legacy/refile-capture-strips.js`](../src/legacy/refile-capture-strips.js)
+
 - `journalOpen` — grammar). The date chip is segmented: year / month / day each navigate to that
 - `toggleJournalStrip`
 - `openJournalStrip`
@@ -1153,6 +1303,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## chronicle strip (#652): the journal's in-world twin. The journal logs the REAL day
 
+[`src/legacy/refile-capture-strips.js`](../src/legacy/refile-capture-strips.js)
+
 - `chronicleOpen` — (todayISO, observed); the chronicle logs the day the GM SETS — a movable in-world cursor,
 - `chronicleHome` — The bound in-world-log home node, or null when nothing is bound (the strip has no target then).
 - `chronicleCal` — The chronicle's calendar object (from the named store), or null (Gregorian) as a safe fallback.
@@ -1171,6 +1323,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 # Search & caret
 
 ## search
+
+[`src/legacy/search-caret.js`](../src/legacy/search-caret.js)
 
 - `SEARCH_IS_VALUES` — The search-operator vocabulary — SINGLE-SOURCED here so the parser and the picker's
 - `SEARCH_IS_RE`
@@ -1212,10 +1366,14 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## saved searches
 
+[`src/legacy/search-caret.js`](../src/legacy/search-caret.js)
+
 - `toggleSavedSearch` — Toggle a query in a saved list: present (trim-exact) → removed, absent →
 - `isSavedSearch`
 
 ## templates (pure cores)
+
+[`src/legacy/search-caret.js`](../src/legacy/search-caret.js)
 
 - `upsertTemplate` — A template is { name, node } — a named subtree snapshot stored doc-level on
 - `removeTemplate`
@@ -1227,9 +1385,13 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## content events
 
+[`src/legacy/search-caret.js`](../src/legacy/search-caret.js)
+
 - `activeContentId`
 
 ## chrome excursions: caret restore
+
+[`src/legacy/search-caret.js`](../src/legacy/search-caret.js)
 
 - `lastEdit` — Going to the search bar, the file menu, or the help panel mid-edit must be
 - `chromeReturn`
@@ -1269,6 +1431,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## #1814: BRACE_KINDS, the one ordered table every brace walk reads
 
+[`src/legacy/search-caret.js`](../src/legacy/search-caret.js)
+
 - `BRACE_ATTEMPT` — A {body} is asked four questions, by four walks that used to be four hand-ordered if-chains:
 - `braceMarker`
 - `anonGrammarToken` — Anonymous grammar wrapping `origin: <src>`: the record most promotions ride (unfold, refold, prune,
@@ -1289,6 +1453,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `templateParts` — test hook: only tests/test.mjs calls it; the `template` kind in BRACE_KINDS runs the same check inline.
 
 ## #1505: what a body that is about to be DELETED says about itself
+
+[`src/legacy/search-caret.js`](../src/legacy/search-caret.js)
 
 - `EMPTY_STUB_KEYWORDS` — The #1213 stub guard consumes an empty-bodied keyword pill ({= }, {roll: }, {count: }…) rather
 - `EMPTY_STUB_RE` — #1538: the family names join the PREDICATE (an empty {deck: } vanishes like {shuffle: } and says
@@ -1323,11 +1489,15 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## paste
 
+[`src/legacy/input-interaction.js`](../src/legacy/input-interaction.js)
+
 - `handlePaste`
 - `tableBlockEnd` — Shared GFM table-block detector (the ONE detector, reused by findFirstTableRange
 - `parseMLlines` — The multi-line paste: pasted lines -> a tree of { text, children } points. A GFM table
 
 ## keydown
+
+[`src/legacy/input-interaction.js`](../src/legacy/input-interaction.js)
 
 - `hideInlineMenus` — Close every caret-anchored picker + the brace preview in one call. The menus re-derive
 - `INLINE_MENU_NAV` — The single-column inline picker menus, data-driving their identical ↓/↑/Enter/Tab/Escape
@@ -1335,10 +1505,14 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## multi-select
 
+[`src/legacy/input-interaction.js`](../src/legacy/input-interaction.js)
+
 - `clearSelection`
 - `dropSelection` — For a press in the outline: the hand-back redraws the rows and drops it.
 
 ## #1490: the row cursor, said out loud and reachable
+
+[`src/legacy/input-interaction.js`](../src/legacy/input-interaction.js)
 
 - `rowCursorSay` — Escape out of an edit lands on <body> by design — the ladder's last rung IS "blur", and focus
 - `PILL_TOKEN_SNIFF` — A pill token, the only text that reads variables when flattened (flattenArtifacts).
@@ -1375,6 +1549,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## selection toolbar
 
+[`src/legacy/input-interaction.js`](../src/legacy/input-interaction.js)
+
 - `selTb`
 - `buildSelTb`
 - `selTbKbd` — #1542: the toolbar's keyboard door. Alt+F10 from the caret roves the icons the way the { picker
@@ -1385,6 +1561,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## touch edit bar
 
+[`src/legacy/input-interaction.js`](../src/legacy/input-interaction.js)
+
 - `editBar` — While a single point is being edited on a touch device, show a strip of structural
 - `editBarTargetId` — The point the bar currently acts on. `activeContentId` is the live edit target; we cache
 - `updateEditBar`
@@ -1393,6 +1571,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `ebBtn` — mousedown/pointerdown + preventDefault: act WITHOUT blurring the contenteditable (the caret
 
 ## touch quick bar (#566): the one-handed play loop
+
+[`src/legacy/input-interaction.js`](../src/legacy/input-interaction.js)
 
 - `quickBar` — A bottom-anchored bar of display-mode actions on touch: capture, new point, new
 - `quickBarHeight` — element lookup, not the const: flashBottom/syncBlPanelBottom may run during boot,
@@ -1421,6 +1601,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## bullet popup
 
+[`src/legacy/input-interaction.js`](../src/legacy/input-interaction.js)
+
 - `bpop`
 - `bpopTimer`
 - `bpopShowTimer`
@@ -1431,12 +1613,16 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## column panel one-time init
 
+[`src/legacy/input-interaction.js`](../src/legacy/input-interaction.js)
+
 - `_mtColPanel`
 - `freezePillToText` — Build the inline-artifact (pill) action rows for a point's Shift+F10 menu (C4) — the
 - `collectPillActions` — where the pill has a separate editor, an edit row. A short suffix (expr/name/result)
 - `manualClocksOf` — The {done,total} of every MANUAL clock in text, in document order (computed [o /M] skipped
 
 ## distribution peek (the 2026-08 panel: "show me the odds of this pill")
+
+[`src/legacy/input-interaction.js`](../src/legacy/input-interaction.js)
 
 - `DIST_PANEL_ICON` — A read-only panel that runs a generator pill N=1000 times and shows the distribution: a histogram for
 - `distPillDef`
@@ -1460,6 +1646,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## slash commands
 
+[`src/legacy/command-menus-dialog-shell.js`](../src/legacy/command-menus-dialog-shell.js)
+
 - `slashMenu`
 - `slashState`
 - `isSlashMenuOpen` — "open" = slashState exists, NOT the visible .on class — so in lean mode (where the panel never
@@ -1478,6 +1666,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `slashApply`
 
 ## shared grid size picker (used by BOTH /base and @table)
+
+[`src/legacy/command-menus-dialog-shell.js`](../src/legacy/command-menus-dialog-shell.js)
 
 - `sizePickerState` — Reuses the slash-menu popup element (no separate dialog): picking /base or
 - `SIZE_PICKER_MAX`
@@ -1502,6 +1692,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## "@" insert menu inside base cells
 
+[`src/legacy/command-menus-dialog-shell.js`](../src/legacy/command-menus-dialog-shell.js)
+
 - `CELL_INSERT_EXCLUDE` — Same INSERT_CMDS pool minus table (no table-in-base) and footnote (footnotes
 - `checkCellSlash`
 - `cellSlashApply`
@@ -1512,6 +1704,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `applyInlineReplace` — Replace the text span [start,end) of a node with `str`, then drop back into
 
 ## inline-insert dialog
+
+[`src/legacy/command-menus-dialog-shell.js`](../src/legacy/command-menus-dialog-shell.js)
 
 - `ioBack` — A small in-app modal that replaces native prompt() for links/images. Styled
 - `ioCard`
@@ -1537,6 +1731,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## the shared dialog shell (UXP-247)
 
+[`src/legacy/command-menus-dialog-shell.js`](../src/legacy/command-menus-dialog-shell.js)
+
 - `dialogReturnTarget` — The ONE place a dialog's shell lives, so a shell fix (drafts, cancel, focus) reaches every
 - `openDialogShell`
 - `focusOnOpen` — On touch a focused text field raises the keyboard over half the screen. A surface you can finish by
@@ -1549,6 +1745,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `keepPageKeys` — A window's card takes a click on a blank part of it (tabindex=-1), and the page keys with it. A list that
 
 ## #844: guard rails for the shared #io-card
+
+[`src/legacy/command-menus-dialog-shell.js`](../src/legacy/command-menus-dialog-shell.js)
 
 - `ioCardBusy` — Every dialog shares this ONE card and every opener starts by wiping it, so two
 - `_bgDialogChain`
@@ -1563,16 +1761,23 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## roll tables (legacy → grammar migration)
 
+[`src/legacy/generation-indexes.js`](../src/legacy/generation-indexes.js)
+
 - `parseRolltable`
 - `rolltableDefToRules` — Convert a legacy roll-table definition to a single grammar rule line:
 - `migrateRolltables` — Per-node legacy migration (called from migrateNodePrefixes, which recurses):
 
 ## generative grammar engine
 
+[`src/legacy/generation-indexes.js`](../src/legacy/generation-indexes.js)
+
 - `DICE_SNIFF`
 - `diceShaped` — Does a body look like a roll? Dice first ({2d6+a}), OR a die inside a body that is otherwise
 - `diceArithProbe` — The body with every die read as 1, when what is left is arithmetic (any name reads as 1 too),
 - `DICE_ATTEMPT` — A die STARTED but missing its number of sides: {2d}, {2d+3}, {10d}. The `d` must be followed by
+
+[`src/core/grammar-syntax.mjs`](../src/core/grammar-syntax.mjs)
+
 - `splitTopLevel` — Split `str` on top-level `sep`, ignoring separators nested inside {...}.
 - `braceDepthExceeds` — The brace walks that call matchBrace from every `{` (mdInline's nested pass, promoteInlineShorthand)
 - `matchBrace` — Index of the `}` matching the `{` at `open`; -1 if unmatched.
@@ -1581,6 +1786,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `parseAlt` — One alternative "template 2" → {template, weight}; trailing integer = weight.
 - `parseRules` — Parse a multi-line definition into {rules:{name:[{template,weight}]}, order:[]}.
 - `parseRulesLoose` — #582: the TOLERANT twin of parseRules, for DATA PACKS ONLY. The strict parseRules
+
+[`src/legacy/generation-indexes.js`](../src/legacy/generation-indexes.js)
+
 - `altWeight` — Weighted random choice among [{...,weight}] entries.
 - `pickWeightedAlt`
 - `GRAMMAR_OUTPUT_CAP` — Replace every {...} in a template via resolveBrace, recursively.
@@ -1596,6 +1804,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `strCondVerdict` — String-equality conditional arm (#540). A conditional's test is normally an evalMath
 
 ## text modifiers (A1)
+
+[`src/legacy/generation-indexes.js`](../src/legacy/generation-indexes.js)
 
 - `IRREGULAR_PLURALS` — Common-irregulars dictionaries for the word-shaping heuristics. Curated and CLOSED:
 - `IRREGULAR_PAST`
@@ -1617,6 +1827,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## hierarchical / property items (A6)
 
+[`src/legacy/generation-indexes.js`](../src/legacy/generation-indexes.js)
+
 - `fieldParts` — `{base.field}` reads a *field* of a picked item: with `weapon: sword | axe` and
 - `fieldModParts` — Field-then-modifier chain (#545): {w.damage.cap}, a
 - `dottedVarParts` — Detect a LONG dotted reference (≥3 identifier segments, e.g. a prefixed variable-base
@@ -1624,6 +1836,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `resolveField` — Resolve a base.field read to its expanded string, or null when undefined (A6). The
 
 ## stateful sequences (decks / cycles)
+
+[`src/legacy/generation-indexes.js`](../src/legacy/generation-indexes.js)
 
 - `SEQ_MODES` — A {mode: a | b | c} brace whose leading `mode` keyword gives it MEMORY: a
 - `DECK_SEARCH_RE`
@@ -1641,6 +1855,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## input-dependency snapshot (#827 item 5)
 
+[`src/legacy/generation-indexes.js`](../src/legacy/generation-indexes.js)
+
 - `recordVarReads` — A grammar pill freezes its expansion by design (a document must not rewrite
 - `depsChanged` — Has any recorded input changed since the freeze? `deps` is the roll-time
 - `runGrammar` — Run a grammar definition, merged with document-wide rules. Local rules win.
@@ -1650,6 +1866,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## declarative data packs (plugins)
 
+[`src/legacy/generation-indexes.js`](../src/legacy/generation-indexes.js)
+
 - `validPluginPack` — Shape guard: a pack is applied only if it's a plain object carrying a string id.
 - `pluginPackActive` — A pack is ACTIVE unless it carries `enabled: false` (#487 manager toggle). Absent =
 - `mergePackRules` — Merge every valid pack's grammar rules into `target` (a null-proto rule map), in
@@ -1657,6 +1875,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `packTemplateDefs` — #583: a pack may also carry reusable subtree TEMPLATES — the natural vehicle for pre-made
 
 ## data-pack manager model (#487) — pure list ops over root.plugins
+
+[`src/legacy/generation-indexes.js`](../src/legacy/generation-indexes.js)
 
 - `packLabel` — A short display label for a pack (a non-blank name, else id, else "(unnamed)").
 - `newPluginPack` — A fresh empty pack with a unique id. `gen` injectable for tests.
@@ -1677,6 +1897,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## hashtag index
 
+[`src/legacy/generation-indexes.js`](../src/legacy/generation-indexes.js)
+
 - `tagScanText` — Document-wide tag list for the # autocomplete (UXP-10): every #word the hashtag
 - `_tagReCache` — Does `text` carry `value` as a hashtag? Lifted verbatim out of termMatchesNode's tag branch so
 - `tagHit`
@@ -1695,10 +1917,14 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## node links (same-document)
 
+[`src/legacy/generation-indexes.js`](../src/legacy/generation-indexes.js)
+
 - `collectLinks` — A link is a [[#TARGETID|label]] token in node.text pointing at another node by id.
 - `_linksCache`
 
 ## relationship graph (#516: the browsable recognition surface)
+
+[`src/legacy/generation-indexes.js`](../src/legacy/generation-indexes.js)
 
 - `graphNodeLabel` — A clean label for a graph node: the point's identity, in the words it READS as.
 - `graphModel` — Build the undirected graph from the link index: one node per point that
@@ -1724,15 +1950,22 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## UXP-249: the tap-floor guard
 
+[`src/legacy/generation-indexes.js`](../src/legacy/generation-indexes.js)
+
 - `tapFloorCandidates` — Catches a NEW control under the 24px floor (UXP-248 fixed nine by name). The floor is properly checkable only by hit-testing the running app (the guardrail lets
 - `clampPositions` — Fit a position map inside [margin, dim-margin], PRESERVING the layout's shape: one scale for
 
 ## timeline (#516: recognition-by-time)
 
+[`src/legacy/generation-indexes.js`](../src/legacy/generation-indexes.js)
+
 - `timelineModel` — A chronological narrative of every dated point across the WHOLE date range,
 - `BROKEN_NAME_MAX` — Broken-links report (backlog #4). Pure: enumerate every link whose target is missing, same-doc AND
 - `brokenNodeMessage`
 - `collectBrokenLinks`
+
+[`src/legacy/panels-recognition.js`](../src/legacy/panels-recognition.js)
+
 - `timelineOpen` — The graph's chronological twin: a full-viewport overlay listing every dated point
 - `openTimeline`
 - `closeTimeline`
@@ -1743,6 +1976,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## cross-document link index (CF-1: the workspace-wide link/backlink foundation)
 
+[`src/legacy/generation-indexes.js`](../src/legacy/generation-indexes.js)
+
 - `linkTokenRe` — The same-doc link path above (collectLinks) is per-document. This is its cross-file
 - `WLINK_RE` — The shared global instance (g+i: reset lastIndex before each scan).
 - `parseLinkToken` — Pure: parse a SINGLE [[...]] token (anchored) -> { docId|null, nodeId, label }, else null.
@@ -1752,6 +1987,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `workspaceBacklinks` — CF-4: other-doc points that link TO targetDocId#targetNodeId, read from the CF-1 index's
 
 ## §5 spine helpers (cross-document-direction.md)
+
+[`src/legacy/generation-indexes.js`](../src/legacy/generation-indexes.js)
 
 - `wsDocRoot` — wsDocRoot: THE own-doc-liveness chokepoint (§5.3). Every cross-doc read resolves a docId
 - `wsAllDocRoots` — 4c: the folder READING SET — [docId, root] pairs covering every indexed doc, with the
@@ -1776,6 +2013,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## repeat (Nx)
 
+[`src/legacy/generation-indexes.js`](../src/legacy/generation-indexes.js)
+
 - `repeatParts` — {Nx: template} — emit `template` N times, re-expanded each time, joined by
 - `renderSeqGenPill` — A stateful-sequence pill (deck / cycle / once / stopping). Reuses the grammar
 - `isYesNoOracle` — UXP-145: is this grammar a pure Yes/No oracle? A CONTENT-SNIFF, not a stored flag — every
@@ -1790,6 +2029,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `openDeckDialog` — Front door for the deck/cycle pill (the @ "Deck" door). One field: the
 
 ## yes/no oracle (a friendly door over weighted alternation + A5)
+
+[`src/legacy/generation-indexes.js`](../src/legacy/generation-indexes.js)
 
 - `ORACLE_BANDS` — The most-reused solo-gen primitive: ask a question, get Yes/No at tunable odds.
 - `oracleSwingSide` — UXP-111/124: the "with complication" (swing) oracle. A six-way answer so the most common solo
@@ -1811,6 +2052,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 # Math, variables & authoring aids
 
 ## typed shorthand → pill promotion
+
+[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
 
 - `parseVarDecl` — Typed variable declaration: {name := expr} → { name, expr } (or null). The `:=`
 - `varDeclIsPick` — Classify a typed declaration's RHS: a PICK (frozen text value) or a FORMULA (live math).
@@ -1853,6 +2096,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## math expressions
 
+[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
+
 - `DAY_MS` — evalMath's lookup tables are hoisted to module scope so they're allocated once
 - `MATH_CONSTS` — All lookup tables are null-proto: ident() probes them with `in`, and on a plain
 - `ymdIntrinsic` — #544 date helpers: INTRINSIC (arithmetic-safe) y/m/d ↔ epoch and days-in-month, for the active
@@ -1868,6 +2113,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## math body completion (the { picker, stage 2 — inside a {= …} body)
 
+[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
+
 - `MATH_DATE_FNS` — The vocabulary the { picker offers once a body commits to math: FN1/FN2/FN3 +
 - `mathFnGroup`
 - `tokenLeftOfCaret` — The identifier fragment ending at `caret` within a math body — the token being
@@ -1877,6 +2124,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `mathCompletions`
 
 ## body completion — Phase 2 (search operators, oracle bands, meter props)
+
+[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
 
 - `searchTokenAt` — The whitespace-delimited token ending at the caret in a query string (a search term
 - `SEARCH_IS_DESC` — One-line glosses for the is: structural filters (shown in Guided). The other operator families
@@ -1897,8 +2146,14 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `formatMathDisplay`
 - `noiseSnap` — #1694: float noise is snapped where it is MADE, relative to the operands that made it, never by
 - `snappedSum`
+
+[`src/core/format.mjs`](../src/core/format.mjs)
+
 - `formatMathResult`
 - `formatCellValue` — The value a table formula WRITES into node.text (#1694). formatMathResult's 8 s.f. is a display
+
+[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
+
 - `groupThousands` — #946: DISPLAY-only number formatting — thousands separators by default, plus an optional
 - `formatNumDisplay`
 - `parseNumFmt` — Pure: build a lean fmt record from the math dialog's three text fields (or null when all blank),
@@ -1906,6 +2161,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `mathKey`
 
 ## a roll inside math: {= 1d6 + 2}
+
+[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
 
 - `MATH_DICE_RE` — evalMath speaks only numbers, so a dice term is invisible to it. FREEZE the roll (engine-1 feeds
 - `mathHasDice`
@@ -1916,6 +2173,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `makeMathResult`
 
 ## uncertainty fields (B2)
+
+[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
 
 - `EST_N` — A distribution can't ride evalMath (which ALWAYS returns a NUMBER — a load-bearing
 - `SPARK_RAMP`
@@ -1938,12 +2197,16 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## distribution readout (the 2026-08 panel: "run this pill N times, show the odds")
 
+[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
+
 - `DIST_BAR_MAX` — Extends the estimate lane's Monte-Carlo idea to the categorical/discrete generators (dice pool, deck,
 - `distReadout`
 - `distChanceAtLeast` — Inclusive tail probabilities as a PERCENTAGE (0..100), for the peek's "chance >= N" / "<= N" field.
 - `distChanceAtMost`
 
 ## #1298: combinatorial probability + Monte-Carlo, as COMPOSABLE evalMath scalars
+
+[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
 
 - `lgamma` — Natural log of Γ(x) via the Lanczos approximation (g=7). Overflow-safe: hypergeom over a 60-card
 - `lnChoose` — ln C(n, k) in log space; -Infinity (→ exp = 0, an impossible term) when k is out of [0, n].
@@ -1983,6 +2246,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## sequence pill + dialog (declaring a state set; parallels @var)
 
+[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
+
 - `seqKey`
 - `pruneSeqs`
 - `pruneQueries`
@@ -2021,6 +2286,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## variables
 
+[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
+
 - `VAR_NAME_RE` — Validate an identifier: a-z, 0-9, underscore, must start with a letter/underscore.
 - `varDialogRefusal` — #1777: why the variable dialog cannot save, and which field that is about; null when it can.
 - `VAR_CHIPS` — Chips that insert common values/expressions into the variable dialog.
@@ -2038,6 +2305,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## link picker ([[ trigger)
 
+[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
+
 - `lpMenu` — Always on (UXP-4: a built capability with no front door is non-conformant).
 - `lpState`
 - `isLpMenuOpen`
@@ -2053,6 +2322,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## { brace autocomplete (forms + callable names)
 
+[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
+
 - `braceMenu`
 - `braceState`
 - `_pickerMousedownActive` — True while a pointer interaction that STARTED on a caret-anchored picker menu ({ / # / :)
@@ -2064,6 +2335,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `openBraceHelp` — The picker's `?` help mark: commit the draft DELIBERATELY, then open the concept guide at
 
 ## {…} shorthand live-preview tooltip (UXP-7)
+
+[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
 
 - `bracePreview` — A non-interactive tooltip that appears below the closing } of a valid {body}
 - `hideBracePreview`
@@ -2089,6 +2362,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## # hashtag autocomplete (tag picker)
 
+[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
+
 - `makeSigilPicker` — One caret-anchored sigil picker (#514): the tag and emoji menus differ only in their rows and
 - `spliceSigil` — Pure: replace the sigil and its typed prefix at `at` with `inserted`.
 - `tagPicker`
@@ -2096,6 +2371,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `checkTagTrigger`
 
 ## emoji picker (UXP-106)
+
+[`src/legacy/math-variables-authoring.js`](../src/legacy/math-variables-authoring.js)
 
 - `checkEmojiTrigger`
 - `checkMdBlockPrefix`
@@ -2108,6 +2385,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 # Tree editing & history
 
 ## node type / checked
+
+[`src/legacy/tree-editing-history.js`](../src/legacy/tree-editing-history.js)
 
 - `toggleTaskInNode` — Flip the Nth task-list checkbox (- [ ] / - [x]) in a node's text, then refresh
 - `firstTaskChecked` — Pure: is the point's FIRST task box checked? null if it doesn't open with a task box.
@@ -2130,6 +2409,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `rerenderNode`
 
 ## tree mutations
+
+[`src/legacy/tree-editing-history.js`](../src/legacy/tree-editing-history.js)
 
 - `splitForSibling` — Pure core (UXP-60): split `text` at `offset` for an Enter-keystroke sibling.
 - `inFence` — Pure (issue #405): would a split at `offset` break a fenced code block of `text`?
@@ -2166,6 +2447,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## arrow-key cross-node navigation
 
+[`src/legacy/tree-editing-history.js`](../src/legacy/tree-editing-history.js)
+
 - `lineH`
 - `insertLineBreak` — Shift+Enter: add a newline inside the same point (multi-line content).
 - `caretScrollDelta` — How far to scroll so the caret is visible, in pixels to ADD to the scroll position; 0 when it is
@@ -2181,6 +2464,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `navigateToNext`
 
 ## drag and drop
+
+[`src/legacy/tree-editing-history.js`](../src/legacy/tree-editing-history.js)
 
 - `dragId`
 - `dragIds`
@@ -2200,6 +2485,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## dirty
 
+[`src/legacy/tree-editing-history.js`](../src/legacy/tree-editing-history.js)
+
 - `resetDocCaches` — A document swap invalidates cached calculations like an edit, but doesn't advance the edit
 - `_seenToday`
 - `syncDayRollover` — #1866: a new day is an invalidation with no edit. evalMath reads `today` per call, but collectVars,
@@ -2214,6 +2501,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `scheduleAgendaRender`
 
 ## undo / redo
+
+[`src/legacy/tree-editing-history.js`](../src/legacy/tree-editing-history.js)
 
 - `UNDO_MAX_ENTRIES` — Snapshots are JSON strings, not live object graphs, which cost several times as much heap. The stack is
 - `UNDO_MAX_BYTES`
@@ -2246,6 +2535,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## file I/O
 
+[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
+
 - `hasFSA`
 - `fsaOk` — #1112: hasFSA is PRESENCE. The method exists in profiles that refuse to open the picker,
 - `saveRoute` — #1583: what Save does right now, by capability. A bound file writes back in place with no picker,
@@ -2268,6 +2559,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `writeH`
 
 ## workspace folder (connect · persist · reconnect)
+
+[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
 
 - `hasWorkspace` — A durable on-disk backing folder for the multi-doc workspace. Connecting a folder writes the current
 - `workspaceDir`
@@ -2298,13 +2591,21 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## document tabs (over the workspace switcher)
 
+[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
+
 - `openTabs` — A tab strip that surfaces the existing workspace switcher: tabs are the documents
+
+[`src/core/workspace-navigation.mjs`](../src/core/workspace-navigation.mjs)
+
 - `tabAdd` — Add `name` to the tab list if absent (no duplicates — a file is one tab). Returns a
 - `tabClose` — Close `name`. Returns { tabs, nextActive } where nextActive is the filename to switch
 - `tabFocusAfterClose` — #1514: which tab the STRIP's focus lands on after `name` closes -- the tab that slid into its
 - `tabCloseSay` — #1514 (P4): closing a tab is a state change with no visual echo for a keyboard user -- the strip
 - `tabCycle` — The filename `dir` steps away from `active` in the tab order, wrapping. dir = +1 next,
 - `workspaceAffordance` — Pure: the File-menu affordance state machine. Precedence — the capability gate wins
+
+[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
+
 - `firstLineTitle` — Pure: the document's title — its first point's display text, first line, markdown
 - `workspaceFileName` — Pure: the .opml filename to create in the connected folder. Mirrors saveAsFile's
 - `uniqueWorkspaceName` — Pure: a collision-safe filename within the folder (brief #5b). `existing` is the set of
@@ -2314,15 +2615,22 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## sync-safety pure cores (folder-backed write reconciliation)
 
+[`src/core/workspace-sync.mjs`](../src/core/workspace-sync.mjs)
+
 - `reconcileAction` — Folder sync (Dropbox/iCloud/Drive on the workspace folder) can change a doc's
 - `bootPrefersFile` — #746 pure decision: at boot, is the on-disk file the authoritative copy (vs the local
 - `sameSavedOpml` — Pure: do two toOpml() outputs hold the same document? toOpml carries no clock, so a boot copy
 - `bootCopyDiverged` — Pure (#1785): did the file win over a copy of the SAME document that holds something the file
 - `reopenKnownFileMod` — Pure (#1786): the file mtime to compare against on reopen. A reconnect after lost access has the
+
+[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
+
 - `_wsTmpSeq` — Pure: the temp filename for an atomic write. We write here, then move() over the
 - `tmpWriteName`
 
 ## IndexedDB handle store
+
+[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
 
 - `idbOpen` — A FileSystemDirectoryHandle is structured-cloneable but NOT JSON-serializable, so it
 - `idbGet`
@@ -2348,6 +2656,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## workspace link index (CF-1: scan the folder into the cross-doc index)
 
+[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
+
 - `unmarkedFilesNote` — Scan every .opml file in the connected folder into one in-memory cross-document
 - `scanReparseList` — §5.2 (cross-document-direction.md): which files a rescan must actually re-read + re-parse.
 - `_wsScanCache` — §5.2 incremental rescan. Still visits every file (so additions/deletions are always caught —
@@ -2358,6 +2668,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `refreshOwnDocInIndex`
 
 ## document switcher (brief #5b: the multi-doc workspace)
+
+[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
 
 - `listWorkspaceNames` — List the connected folder's .opml documents (shaped + sorted by the pure core).
 - `DISCARD_CONFIRM`
@@ -2386,6 +2698,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## #847: same-origin multi-tab presence (lightweight; deliberately NOT live sync)
 
+[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
+
 - `PEER_TTL_MS` — Two Pointliner tabs holding the SAME document degrade each other: each tab's flush
 - `PEER_HEARTBEAT_MS`
 - `TAB_ID`
@@ -2399,6 +2713,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `maybePeerNotice` — The soft notice, once per doc per session, whenever same-doc presence is learned (P4).
 
 ## plain-text / markdown export
+
+[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
 
 - `frozenTokenText` — UXP-137: the frozen plain-text form of ONE artifact token — the value it currently shows,
 - `flattenArtifacts`
@@ -2418,15 +2734,25 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## #1296: spreadsheet paste → points with tagged number properties
 
+[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
+
 - `importCellValue` — Normalize a decoded cell value while preserving literal quotes.
 - `importKeyName` — A header cell → a property key the engine can reference (evalMath idents are [a-z0-9_], and
 - `unguardCsvCell` — #1845: undo csvCell's formula guard, so an exported cell imports as it was written. Only the exact
+
+[`src/core/delimited.mjs`](../src/core/delimited.mjs)
+
 - `importSplitRows` — Read delimited text into rows, RFC 4180 style (#1700). A cell that OPENS with a quote may hold the
 - `importSplitRow` — One delimited line (the first row of it).
 - `sniffDelimited` — Does this text look like a delimited table? Returns the delimiter ('\t' or ',') or null. Strict on
+
+[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
+
 - `tableToPoints` — Parse a delimited table into ONE heading subtree: row 1 is the header (its columns name the props),
 
 ## #1310: CSV export, the OUT-seam mirror of the spreadsheet paste (#1296)
+
+[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
 
 - `csvCell` — A section of
 - `rowsToCsv`
@@ -2435,6 +2761,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## #1265: BibTeX (.bib) → citations in the document footnote store
 
+[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
+
 - `LATEX_ACCENT` — Symbol and letter accents, as COMBINING marks: `\"o` → o + U+0308, NFC-normalized to `ö` at the end
 - `bibTranslateLatex` — Translate the LaTeX a .bib file uses to SPELL a name into the characters it means. Split out from
 - `bibFieldText` — A field value as readable text: accents translated, escaped punctuation unescaped, any REMAINING
@@ -2442,12 +2770,20 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `bibAuthorNames` — `author`/`editor` → one name per entry. Splits on ` and ` at brace depth 0, so a braced corporate
 - `bibYear` — The publication year: `year` when it is one, else the first 4-digit run in BibLaTeX's `date`.
 - `bibCitation` — One entry → one neutral citation line. Deliberately style-free (no APA/MLA/Chicago switch): the
+
+[`src/core/bibtex.mjs`](../src/core/bibtex.mjs)
+
 - `sniffBibtex` — Does this text look like a BibTeX database? True only when the first non-blank, non-comment content
 - `parseBibtex` — Parse a BibTeX/BibLaTeX database into entries. A brace-aware SCANNER, not a regex: values nest braces
 - `parseBibEntryBody` — One entry's inside: `key, field = value, field = value`. Split out from parseBibtex so the field
+
+[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
+
 - `bibToPoints` — A .bib file → ONE heading subtree, each entry a point whose [^key] footnote holds its citation.
 
 ## #1282: read-only shareable web page
+
+[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
 
 - `checkVerdictHtml` — A STATIC page: every pill frozen to its shown value (the flattenArtifacts the Markdown export uses),
 - `readonlyStatic` — Nothing on the page can be pressed: the app's markup, minus its controls and what they would say.
@@ -2471,6 +2807,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## self-contained HTML export (C1)
 
+[`src/legacy/persistence-workspace-formats.js`](../src/legacy/persistence-workspace-formats.js)
+
 - `embedOpmlIntoHtml` — One file that IS the document AND the app: a copy of this whole page with the
 - `exportSelfContainedHtml`
 
@@ -2478,17 +2816,23 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## #1509: what a search says when the view is ZOOMED
 
+[`src/legacy/panels-recognition.js`](../src/legacy/panels-recognition.js)
+
 - `searchScopeSay` — The count and the empty state are scoped to the zoom root, so a search must say when the zoom
 - `searchMatchCounts` — The empty state's sentence, same rule. Kept beside its announcement so the two cannot drift into
 - `searchEmptySay`
 
 ## search wiring
 
+[`src/legacy/panels-recognition.js`](../src/legacy/panels-recognition.js)
+
 - `searchDebounce`
 - `applySearch` — Apply a search query and re-render. Heavy keystroke-driven searches go
 - `renderSearchProblems` — The #sh-invalid island: the search box's rendering of searchTermProblems. Returns the problems
 
 ## saved searches wiring
+
+[`src/legacy/panels-recognition.js`](../src/legacy/panels-recognition.js)
 
 - `syncSearchSave` — The star toggles the current query in root.savedSearches (the bookmark model:
 - `renderSavedSearches`
@@ -2522,6 +2866,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## footnotes
 
+[`src/legacy/panels-recognition.js`](../src/legacy/panels-recognition.js)
+
 - `getFnRefs`
 - `fnId` — A footnote id: a stable opaque token (the pill-id style), the KEY inside a [^id] marker and the
 - `newFootnote` — Create a footnote in the doc store and return its stable id (the key to put in a [^id] marker).
@@ -2550,6 +2896,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## #1465 C2: the docked-panel ring (F6)
 
+[`src/legacy/panels-recognition.js`](../src/legacy/panels-recognition.js)
+
 - `DOCKED_PANELS` — The same three panels as the comment above: the ones that appear WITHOUT taking focus, so nothing
 - `DOCKED_PANEL_IDS`
 - `panelRingStep` — Pure. `openIds` are the docked panels currently open, in page order; `hereId` is the panel that
@@ -2568,6 +2916,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `activateFnRef` — UXP-55: reveal + lock the footnote panel and highlight the matching entry, scrolling it into
 
 ## backlinks panel
+
+[`src/legacy/panels-recognition.js`](../src/legacy/panels-recognition.js)
 
 - `blNodeId`
 - `scheduleBlHide`
@@ -2607,6 +2957,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## variables overview panel
 
+[`src/legacy/panels-recognition.js`](../src/legacy/panels-recognition.js)
+
 - `varPanelEl`
 - `isVarPanelOpen`
 - `openVarPanel`
@@ -2618,6 +2970,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `updateVarPanelContent`
 
 ## agenda strip
+
+[`src/legacy/panels-recognition.js`](../src/legacy/panels-recognition.js)
 
 - `agendaOpen`
 - `agendaView` — The extra view shown as a full-width bar below the always-present List. One at a time
@@ -2661,6 +3015,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## link graph (#516: the browsable recognition surface)
 
+[`src/legacy/panels-recognition.js`](../src/legacy/panels-recognition.js)
+
 - `SVG_NS` — A full-viewport overlay drawing the document's internal links as a node-link web,
 - `graphOpen`
 - `graphScope`
@@ -2679,6 +3035,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 # Chrome, boot, builder & autosave
 
 ## boot
+
+[`src/legacy/chrome-boot-builder-autosave.js`](../src/legacy/chrome-boot-builder-autosave.js)
 
 - `fileMenu` — file menu
 - `logoBtn`
@@ -2717,6 +3075,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## Toolbar-feature chooser (modes batch, item 5)
 
+[`src/legacy/chrome-boot-builder-autosave.js`](../src/legacy/chrome-boot-builder-autosave.js)
+
 - `TOOLBAR_FEATURES` — Let the user pick which OPTIONAL feature buttons appear in the top-right cluster. Core controls
 - `TOOLBAR_PREF_KEY`
 - `TOOLBAR_ORDER_KEY`
@@ -2736,6 +3096,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `buildToolbarChooser`
 
 ## theme + accent
+
+[`src/legacy/chrome-boot-builder-autosave.js`](../src/legacy/chrome-boot-builder-autosave.js)
 
 - `forcedTheme`
 - `themeStyle`
@@ -2771,6 +3133,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## shortcuts / syntax reference
 
+[`src/legacy/chrome-boot-builder-autosave.js`](../src/legacy/chrome-boot-builder-autosave.js)
+
 - `GUIDE` — Grouped, data-driven so it stays in sync as features are added. IS_MAC/MOD are defined
 - `guideBodyHtml` — A plain-text guide body becomes HTML: escape first, then two authoring conveniences
 - `SC_SECTIONS` — The five keyboard sections rendered as ONE scrollable page (Navigate, Edit, Insert,
@@ -2783,10 +3147,14 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## #1510: what a filter says when it changes the list under a caret that never moved
 
+[`src/legacy/chrome-boot-builder-autosave.js`](../src/legacy/chrome-boot-builder-autosave.js)
+
 - `filterResultSay` — The concept guide and the File menu filter a list under a caret that never moves, so they must
 - `openGuide`
 
 ## builder window
+
+[`src/legacy/chrome-boot-builder-autosave.js`](../src/legacy/chrome-boot-builder-autosave.js)
 
 - `builderState` — Guided-only: a unified command browser that absorbs the /, @ and { inline menus.
 - `builderCmdSay` — The sentence that names a selected builder command (UXP-173, #1660). Pure, so the caller can compare
@@ -2800,6 +3168,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `renderBuilderPaneInto`
 
 ## #1240 guided authoring: "Add another like this" — the pure shape core
+
+[`src/legacy/chrome-boot-builder-autosave.js`](../src/legacy/chrome-boot-builder-autosave.js)
 
 - `ROW_TAG_RE` — Reading a starter is easy; authoring one means typing the brace language.
 - `ROW_LEAD_STATE_RE`
@@ -2831,6 +3201,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## #1438 / UXP-329: the keyboard route to "add a row like these"
 
+[`src/legacy/chrome-boot-builder-autosave.js`](../src/legacy/chrome-boot-builder-autosave.js)
+
 - `addRowTarget` — DOM-free. The "+ Add" door is mouse-only (every affordance is tabindex="-1" with no keydown
 - `openAddRowForm`
 - `affordanceDirtyIds` — #1240 phase 1b: the VISIBLE front door. On a heading whose children share a shape, append a "+ Add"
@@ -2838,6 +3210,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `doorWritesShow` — May a door WRITE onto `node`? Not onto the document root: the top-level view renders no
 
 ## #1240 phase 4: the doors of the point you are LOOKING AT
+
+[`src/legacy/chrome-boot-builder-autosave.js`](../src/legacy/chrome-boot-builder-autosave.js)
 
 - `viewDoorHost` — DOM-free. Every "+ Add" / "+ Total" / "+ Check" / "+ Variance" door hangs off its parent's
 - `renderViewDoors` — The DOM half: give the view parent's doors a home at the END of the list they belong to. It
@@ -2851,11 +3225,15 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## builder embedded forms
 
+[`src/legacy/chrome-boot-builder-autosave.js`](../src/legacy/chrome-boot-builder-autosave.js)
+
 - `BUILDER_FORMS`
 - `showBuilderForm`
 - `builderFormApply`
 
 ## builder nested dialog helpers
+
+[`src/legacy/chrome-boot-builder-autosave.js`](../src/legacy/chrome-boot-builder-autosave.js)
 
 - `builderRestoreTrigger`
 - `builderSpliceText` — The text a builder apply must splice, and the offset in ITS coordinate space. (#1396)
@@ -2871,6 +3249,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `syncBottomDockedPanels` — Keep every bottom-docked panel above the software keyboard; each sync function no-ops its
 
 ## autosave
+
+[`src/legacy/chrome-boot-builder-autosave.js`](../src/legacy/chrome-boot-builder-autosave.js)
 
 - `AUTOSAVE_KEY`
 - `AUTOSAVE_PREV_KEY` — UXP-147: ONE rolling pre-overwrite snapshot, so the in-session "Ctrl+Z to undo" promise survives a
@@ -2890,6 +3270,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `autosaveDisabled`
 
 ## OPFS durable autosave (the working-copy store on non-folder-backed browsers)
+
+[`src/legacy/chrome-boot-builder-autosave.js`](../src/legacy/chrome-boot-builder-autosave.js)
 
 - `hasOPFS` — The localStorage crash-buffer caps near 5MB and silently disables past it. OPFS
 - `opfsOk` — hasOPFS is PRESENCE (#1113). `getDirectory` exists in a private window and on file://,
@@ -2939,6 +3321,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `maybeBackupNudge`
 
 ## depth nudges (#519): the firing side
+
+[`src/legacy/chrome-boot-builder-autosave.js`](../src/legacy/chrome-boot-builder-autosave.js)
 
 - `NUDGE_STORE_KEY` — Generalizes the storage-quota nudge (the sanctioned proactive-hint precedent, ux-
 - `NUDGE_YIELD_MS` — Long enough that a same-tick functional announcement settles and is spoken first, short enough

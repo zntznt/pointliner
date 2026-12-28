@@ -81,6 +81,32 @@ The corresponding files in `tests/unit/` exercise the assembled app. For example
 a change to BibTeX detection needs both the standalone parser checks and the VM
 test that verifies BibTeX runs before table detection in the Import dialog.
 
+### Grammar boundary
+
+`grammar-syntax.mjs` owns the text half of the grammar: splitting and matching braces,
+finding inline code spans, and reading alternatives and rule lines, strictly for a pill
+or line by line for a data pack. It is one module because the rule parser needs the
+splitter and core modules cannot import each other. Rule maps have no prototype, so
+`constructor` and `__proto__` are ordinary rule names. Picking, weights that read
+variables and expansion stay in `legacy/generation-indexes.js`. Use
+`tests/core/grammar-syntax.test.mjs` for standalone logic, and the grammar-rules and
+rule-weights groups in `tests/unit/` for what ships.
+
+### Table boundaries
+
+| Core module | Owns |
+|---|---|
+| `markdown-table.mjs` | Pipe rows, escaping, alignment and serialization |
+| `table-references.mjs` | Org coordinates and TBLFM target parsing |
+| `table-assignments.mjs` | Formula editing, footer aggregates and labels |
+| `query-base.mjs` | Sort state, writable fields, scope, movement and focus after deletion |
+
+Formula evaluation and table promotion remain in `legacy/markdown-generators-tables.js`.
+The grid, keyboard handlers and changes to the underlying points remain in the app.
+Use `tests/core/tables.test.mjs` and `tests/core/query-base.test.mjs` for standalone
+logic. The assembled behavior is covered by the table and query-base groups in
+`tests/unit/` and the interactive grid cases in `tests/browser/table-view.mjs`.
+
 ## Dependency baseline at `35ca2fe`
 
 The 17 existing DOMAIN banners are useful cut points, not independent modules.
