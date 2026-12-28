@@ -116,14 +116,17 @@ requestAnimationFrame(() => {
 // the normal debounce writes it (a tab switch flushes it first, too).
 if (hasWorkspace) (async function reopenStoredWorkspace() {
   if (loadedFromEmbed) return;                  // a shared snapshot is authoritative
+  let revision = docLocation.folderRevision;
   try {
     const stored = await idbGet(WORKSPACE_KEY);
+    if (docLocation.folderRevision !== revision) return;
     if (!stored || !stored.dir) return;         // no stored workspace (or pre-#5a format → re-connect)
     const { dir, name } = stored;
     const id = stored.id || uid();
     if (!stored.id) await idbSet(WORKSPACE_KEY, { dir, name, id });   // connected before folders had a mark
     const perm = await dir.queryPermission({ mode: 'readwrite' });   // no gesture needed
     await opfsReconciled;   // finish restoring before either automatic or manual reconnect
+    if (docLocation.folderRevision !== revision) return;
     if (perm === 'granted') {
       // This async reopen (#1208) resolves AFTER first-run put a blank doc (+ the Welcome chooser)
       // on screen, and reopenWorkspaceDoc → adoptDoc replaces `root` wholesale and wipes the undo
@@ -137,7 +140,10 @@ if (hasWorkspace) (async function reopenStoredWorkspace() {
       // document is the folder doc itself, which reopenWorkspaceDoc already reconciled.
       const typedId = root && root.docId;
       const firstRunTyped = !_restoredFromAutosave && !docIsBlank(root) ? capturePayloadOf(root) : null;
-      docLocation.connect(dir, id); await reopenWorkspaceDoc(dir, name);
+      docLocation.connect(dir, id);
+      revision = docLocation.folderRevision;
+      await reopenWorkspaceDoc(dir, name);
+      if (docLocation.folderRevision !== revision) return;
       if (firstRunTyped && typedId !== root.docId) {
         const rekeyed = rekeyPayloadDocId(firstRunTyped, root.docId);   // root.docId is now the folder doc's
         const stashed = rekeyed && await stashPayloadAsPrev(rekeyed, root.docId);
@@ -148,7 +154,12 @@ if (hasWorkspace) (async function reopenStoredWorkspace() {
       await restoreOpenTabs(dir);    // rehydrate the saved tab list (drops vanished files, P4)
     }
     else { docLocation.awaitPermission(dir, id); showReconnectBanner(); }   // needs a gesture: surface a one-click Reconnect banner (P4 — not silent)
-  } catch (_) { try { await idbDel(WORKSPACE_KEY); } catch (_) {} docLocation.unavailable(); }
+  } catch (_) {
+    if (docLocation.folderRevision !== revision) return;
+    try { await idbDel(WORKSPACE_KEY); } catch (_) {}
+    if (docLocation.folderRevision !== revision) return;
+    docLocation.unavailable();
+  }
   renderWorkspaceAffordance();
   refreshWorkspaceIndex();           // CF-1: build the index from the reopened folder (no-op when none)
   renderDocTabs();

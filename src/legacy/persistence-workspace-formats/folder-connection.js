@@ -109,8 +109,11 @@ async function reconnectWorkspace() {
     if (perm !== 'granted') { flashHint('Permission needed to reconnect the folder'); return; }
     if (perm === 'granted') {
       docLocation.resume(dir);
+      const revision = docLocation.folderRevision;
       const stored = await idbGet(WORKSPACE_KEY);
-      const ok = stored && await reopenWorkspaceDoc(docLocation.directory, stored.name);
+      if (docLocation.folderRevision !== revision) return;
+      const ok = stored && await reopenWorkspaceDoc(dir, stored.name);
+      if (docLocation.folderRevision !== revision && ok) return;
       if (!ok) { docLocation.unavailable(); flashHint('That folder is no longer available. Connect another.'); }
       else      { if (ok !== 'told') flashHint('Folder reconnected: “' + (docLocation.directory?.name || 'folder') + '”'); await restoreOpenTabs(docLocation.directory); }
       renderWorkspaceAffordance();
@@ -145,16 +148,21 @@ async function keepUnprovenCopy(dir, fileRoot) {
 }
 // Returns 'told' instead of true when it already said what happened to the document on screen.
 async function reopenWorkspaceDoc(dir, name) {
+  const revision = docLocation.folderRevision;
+  const stale = () => docLocation.folderRevision !== revision;
   let fh, file;
   try { fh = await dir.getFileHandle(name); file = await fh.getFile(); }
   catch (_) {                                   // file/folder gone — not reachable
+    if (stale()) return 'superseded';
     docLocation.unavailable(); try { await idbDel(WORKSPACE_KEY); } catch (_) {}
+    if (docLocation.directory || docLocation.pending) return 'superseded';
     return false;
   }
-  const lost = fileVersions.takeLoss();
   // Read first: nothing may wait between judging the document on screen and binding it.
   let fileRoot;
   try { fileRoot = fromOpml(await file.text()); } catch (_) { fileRoot = null; }
+  if (stale()) return 'superseded';
+  const lost = fileVersions.takeLoss();
   if (!fileRoot) {
     // Half-written by a sync tool, corrupt or over-depth. Never make a file an auto-write target when its
     // content failed to load: the next edit would replace it with whatever is on screen (audit #1).
@@ -195,6 +203,7 @@ async function reopenWorkspaceDoc(dir, name) {
   if (localId && localId === fileRoot.docId && docLocation.folderKey !== docLocation.keyFor(name)) {
     // One identity, but this copy did not come from this file: another file may hold it (S12).
     const kept = await keepUnprovenCopy(dir, fileRoot);
+    if (stale()) return 'superseded';
     if (kept === 'gone') return true;
     if (kept === 'failed') {
       flashError('“' + displayName(name) + '” was not opened, because the document on screen could not be kept. Save it under another name, then use Switch document.');
@@ -263,6 +272,7 @@ async function reopenWorkspaceDoc(dir, name) {
       } else if (localId) await keepOtherDocument();
     }
   }
+  if (stale()) return 'superseded';
   fileVersions.observe(file);
   if (localAhead) markDirty();                           // after the anchor: the debounce writes the kept copy, checked against it
   startWorkspaceWatch();                                 // sync-safety: watch the reopened file

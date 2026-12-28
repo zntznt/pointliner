@@ -17,6 +17,8 @@
     "drifted would apply nothing and the mutant would 'survive' for a reason unrelated to the guard."
   ],
   "mutants": [
+    {"id": "boot-stale-file-read", "suite": "browser", "why": "A late file read cannot bind a new directory to the old document", "file": "index.html", "find": "if (stale()) return 'superseded';\n  const lost = fileVersions.takeLoss();", "replace": "const lost = fileVersions.takeLoss();", "kills": "document location: delayed boot permission"},
+    {"id": "boot-stale-permission", "suite": "browser", "why": "An old permission prompt cannot replace the folder just connected", "file": "index.html", "find": "if (docLocation.folderRevision !== revision) return;\n    if (perm === 'granted') {", "replace": "if (perm === 'granted') {", "kills": "document location: delayed boot permission"},
     {"id": "version-detach-dropped", "suite": "browser", "why": "Disconnect must preserve the checked disk version for the next manual save", "file": "index.html", "find": "fileVersions.detach(fileBinding.folderHandle);", "replace": "void 0;", "kills": "file versions: disconnect"},
     {"id": "opfs-early-success", "suite": "browser", "why": "A queued OPFS-only write must not report success before close", "file": "index.html", "find": "if (!loadedFromEmbed && autosaveDisabled) {", "replace": "if (false && autosaveDisabled) {", "kills": "OPFS alone protects unload"},
     {"id": "standalone-skip-disk-check", "suite": "browser", "why": "A normal Save replaces changes written by another application", "file": "index.html", "find": "if (!saveAs) await checkStandaloneVersion(h, creating);", "replace": "if (!saveAs) void 0;", "kills": "standalone Save protects external edits"},

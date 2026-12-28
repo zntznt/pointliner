@@ -604,6 +604,60 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     assert.deepEqual(pg.__errs, []);
   });
 
+  const folderWritten = pg => waitFn(pg, () => !_wsWriting && !(fileBinding.folderHandle && documentEdits.dirty));
+
+  test('document location: delayed boot permission cannot displace a newly connected folder', { skip: skip() }, async t => {
+    for (const answer of ['prompt', 'granted', 'error', 'read']) {
+      const pg = await start(t);
+      await pg.evaluate(async () => {
+        const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('file-binding');
+        await idbSet(WORKSPACE_KEY, { dir, name: 'a.opml', id: 'old' });
+      });
+      await pg.addInitScript(pauseRead => {
+        const proto = FileSystemDirectoryHandle.prototype;
+        const get = proto.getFileHandle;
+        if (pauseRead) proto.getFileHandle = async function (...args) {
+          if (this.name === 'file-binding') {
+            proto.getFileHandle = get;
+            await new Promise(resolve => { window.__answer = resolve; });
+          }
+          return get.apply(this, args);
+        };
+        FileSystemDirectoryHandle.prototype.queryPermission = function() {
+          if (pauseRead) return Promise.resolve('granted');
+          return new Promise((resolve, reject) => {
+            window.__answer = value => value === 'error' ? reject(Error('old folder gone')) : resolve(value);
+          });
+        };
+      }, answer === 'read');
+      await pg.reload();
+      await waitFn(pg, () => !!window.__answer && _opfsReconciled);
+      await pg.evaluate(async () => {
+        if (_welcomeOpen) dismissWelcome();
+        const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('new-folder', { create: true });
+        window.showDirectoryPicker = async () => dir;
+        await connectWorkspace();
+        if (docLocation.directory !== dir || !fileBinding.folderHandle) throw Error('new folder not connected');
+      });
+      await pg.evaluate(value => window.__answer(value), answer);
+      await settle(pg);
+      const state = await pg.evaluate(async () => {
+        const stored = await idbGet(WORKSPACE_KEY);
+        const file = fileBinding.folderHandle;
+        return [docLocation.directory?.name, docLocation.pending?.name || null, stored?.dir.name,
+          file && await stored.dir.resolve(file)];
+      });
+      assert.equal(state[3]?.length, 1, answer + ': active file must belong to the new folder');
+      assert.deepEqual(state.slice(0, 3), ['new-folder', null, 'new-folder'], answer);
+      await edit(pg, 'written after ' + answer);
+      await folderWritten(pg);
+      assert.match(await pg.evaluate(async () => (await fileBinding.folderHandle.getFile()).text()), /written after/);
+      assert.deepEqual(await onScreen(pg), ['written after ' + answer]);
+      assert.match(await read(pg, 'a.opml'), /ONLY-A/);
+      assert.deepEqual(pg.__errs, []);
+    }
+  });
+
   test('file versions: disconnect retains the folder fingerprint until a manual save commits', { skip: skip() }, async t => {
     const pg = await start(t);
     await open(pg, 'a.opml', 'ONLY-A');
@@ -686,7 +740,6 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
   // carry one identity, as a copied file and a Save As do. Files outside the folder are in `elsewhere`.
   const elsewhere = (pg, name) => pg.evaluate(async n => (await (await (await (await navigator.storage.getDirectory())
     .getDirectoryHandle('elsewhere', { create: true })).getFileHandle(n, { create: true })).getFile()).text(), name);
-  const folderWritten = pg => waitFn(pg, () => !_wsWriting && !(fileBinding.folderHandle && documentEdits.dirty));
   const inFolder = async t => {
     const pg = await start(t);
     await pg.evaluate(async () => {

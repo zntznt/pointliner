@@ -130,11 +130,13 @@ const fileBinding = (() => {
 const docLocation = (() => {
   let name = 'unsaved', directory = null, pending = null;
   let folderId = null, folderKey = null, standaloneKey = null;
+  let folderRevision = 0;
   const ensureFolderId = () => folderId ||= uid();
   const keyFor = value => ensureFolderId() + '/' + value;
   return Object.freeze({
     get name() { return name; },
     get directory() { return directory; },
+    get folderRevision() { return folderRevision; },
     get pending() { return pending; },
     get standaloneKey() { return standaloneKey; },
     get folderKey() { return folderKey; },
@@ -153,11 +155,11 @@ const docLocation = (() => {
     clearKeys() { standaloneKey = folderKey = null; },
     markStandalone() { return standaloneKey = uid(); },
     leaveFolderFile() { folderKey = null; },
-    connect(dir, id = uid()) { directory = dir; pending = null; folderId = id; },
-    resume(dir) { directory = dir; pending = null; },
-    awaitPermission(dir, id = folderId) { pending = dir; directory = null; folderId = id; },
-    unavailable() { directory = null; },
-    disconnect() { directory = pending = null; folderId = folderKey = null; },
+    connect(dir, id = uid()) { folderRevision++; directory = dir; pending = null; folderId = id; },
+    resume(dir) { folderRevision++; directory = dir; pending = null; },
+    awaitPermission(dir, id = folderId) { folderRevision++; pending = dir; directory = null; folderId = id; },
+    unavailable() { folderRevision++; directory = null; },
+    disconnect() { folderRevision++; directory = pending = null; folderId = folderKey = null; },
   });
 })();
 let undoStack = [];
