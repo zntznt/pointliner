@@ -5346,7 +5346,7 @@ let embedRestoreFailed = false;   // an embed was present but wouldn't parse (#4
     root = parsed;
     ensureDocId(root);
     loadedFromEmbed = true;
-    dirty = false;
+    recordDocumentSaved();
   } catch(_) { embedRestoreFailed = true; }
 })();
 
@@ -5398,7 +5398,7 @@ function applyAutosaveData(data) {
   if (data.forcedTheme !== undefined) forcedTheme = data.forcedTheme;
   applyTheme();
   if (typeof data.fullWidth === 'boolean') { fullWidth = data.fullWidth; applyWidth(); }
-  dirty = false; // restored state is "clean" relative to disk
+  recordDocumentSaved(); // restored state is "clean" relative to disk
   // Backfill a legacy (pre-ensureDocId) autosave. The scheduleAutosave IS needed: the restore
   // sets dirty=false and a read-only session never markDirty()s, so nothing else would persist
   // the assigned docId and every boot would mint a new identity (breaking the per-docId

@@ -2,6 +2,7 @@
 // step, every value that depends on it is worked out again, and nothing goes on saying "saved". The changes are
 // real keys and the results are what the page shows or the saved copy holds, so no internal counter is named.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app, waitFn, settle, slotHas }) {
   // These points, nothing to undo, and the browser's copy already written. From here the autosave waits in
@@ -171,6 +172,37 @@ export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app
     await pg.reload();
     await waitFn(pg, () => _opfsReconciled && document.getElementById('outline').textContent.includes('MINE'));
     assert.equal(await pg.evaluate(() => _welcomeOpen), false, 'and a reload opens it, not the first-run chooser');
+    await pg.close();
+  });
+
+  // The shared document is read before the rest of the page's state exists. Refreshing the status that early
+  // throws, and a good snapshot is then reported as corrupt although it is on screen.
+  test('a shared snapshot opens as a good copy with nothing unsaved, and its first edit is unsaved', { skip: skip() }, async () => {
+    const island = '<script type="application/xml" id="pl-embedded-doc"></script>', shell = readFileSync(new URL(app), 'utf8');
+    assert.equal(shell.split(island).length, 2, 'precondition: one empty island');
+    const body = shell.replace(island, island.replace('></', '><?xml version="1.0"?><opml version="2.0"><head><title>Snap</title></head><body><outline text="Shared"/></body></opml></'));
+    const pg = await (await newContext({ serviceWorkers: 'block' })).newPage(), errors = [];
+    pg.on('pageerror', e => errors.push(String(e)));
+    await pg.addInitScript(() => {
+      window.__said = [];
+      new MutationObserver(ms => { for (const m of ms) if (m.target.id === 'flash-hint' || m.target.parentElement?.id === 'flash-hint') window.__said.push(m.target.textContent); })
+        .observe(document, { subtree: true, childList: true, characterData: true });
+    });
+    const address = 'https://snapshot.test/';
+    await pg.route('**/*', r => r.request().url() === address ? r.fulfill({ contentType: 'text/html; charset=utf-8', body }) : r.abort());
+    await pg.goto(address);
+    await waitFn(pg, () => window.__said.some(t => t.includes('Opened a shared snapshot')));
+    const state = () => pg.evaluate(() => ({ texts: root.children.map(n => n.text), shared: loadedFromEmbed, failed: embedRestoreFailed,
+      unsaved: unsavedToDisk(), dot: document.getElementById('toolbar-row').classList.contains('dirty') }));
+    assert.deepEqual(await state(), { texts: ['Shared'], shared: true, failed: false, unsaved: false, dot: false });
+    assert.equal(await pg.evaluate(() => window.__said.some(t => /corrupt/.test(t))), false, 'and nobody is told it is corrupt');
+
+    await pg.locator('#outline .node-content').first().click();
+    await pg.keyboard.press('End');
+    await pg.keyboard.type(' edited');
+    assert.deepEqual(await state(), { texts: ['Shared edited'], shared: true, failed: false, unsaved: true, dot: true });
+    assert.equal(await chip(pg), 'unsaved');
+    assert.deepEqual(errors, []);
     await pg.close();
   });
 }

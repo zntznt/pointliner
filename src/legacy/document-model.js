@@ -98,6 +98,10 @@ function recordDocumentEdit() {
   dirty = true; _editGen++;
   _varsVer++;
 }
+// State only: a shared snapshot loads before the status can be drawn.
+function recordDocumentSaved() { dirty = false; }
+// Not a new edit: a file that finished saving lacks letters already counted.
+function recordMissingFromFile() { dirty = true; }
 let _savePending = false;   // #1268: a debounced autosave is scheduled but not yet written ("Saving…")
 let _lastSavedAt = 0;       // #1268: epoch-ms of the last completed autosave write, for the "Saved <time>" chip
 // Save uses handle. Only a folder target also receives autosaves.

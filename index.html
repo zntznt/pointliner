@@ -3515,6 +3515,10 @@ function recordDocumentEdit() {
   dirty = true; _editGen++;
   _varsVer++;
 }
+// State only: a shared snapshot loads before the status can be drawn.
+function recordDocumentSaved() { dirty = false; }
+// Not a new edit: a file that finished saving lacks letters already counted.
+function recordMissingFromFile() { dirty = true; }
 let _savePending = false;   // #1268: a debounced autosave is scheduled but not yet written ("Saving…")
 let _lastSavedAt = 0;       // #1268: epoch-ms of the last completed autosave write, for the "Saved <time>" chip
 // Save uses handle. Only a folder target also receives autosaves.
@@ -37784,7 +37788,7 @@ function redo() {
   applyEntry(redoStack.pop(), undoStack, 'next');
 }
 function markClean() {
-  dirty = false;
+  recordDocumentSaved();
   updateDirtyDot();
   updateSaveStatus();   // #1268: a save-to-file clears the unsaved-to-disk chip too
 }
@@ -38231,7 +38235,7 @@ async function writeH(h, { creating = false, saveAs = false } = {}) {
       if (inFolder) await teardownWorkspace();
       if (root !== doc || fileBinding.handle !== h) return false;
       renderFileName(); updateTitle();
-      if (gen0 !== _editGen) { dirty = true; updateDirtyDot(); updateSaveStatus(); }
+      if (gen0 !== _editGen) { recordMissingFromFile(); updateDirtyDot(); updateSaveStatus(); }
     }
     if (writeOutcome(gen0, _editGen, doc0, root.docId) === 'clean') markClean();
     return true;
@@ -50383,7 +50387,7 @@ let embedRestoreFailed = false;   // an embed was present but wouldn't parse (#4
     root = parsed;
     ensureDocId(root);
     loadedFromEmbed = true;
-    dirty = false;
+    recordDocumentSaved();
   } catch(_) { embedRestoreFailed = true; }
 })();
 
@@ -50435,7 +50439,7 @@ function applyAutosaveData(data) {
   if (data.forcedTheme !== undefined) forcedTheme = data.forcedTheme;
   applyTheme();
   if (typeof data.fullWidth === 'boolean') { fullWidth = data.fullWidth; applyWidth(); }
-  dirty = false; // restored state is "clean" relative to disk
+  recordDocumentSaved(); // restored state is "clean" relative to disk
   // Backfill a legacy (pre-ensureDocId) autosave. The scheduleAutosave IS needed: the restore
   // sets dirty=false and a read-only session never markDirty()s, so nothing else would persist
   // the assigned docId and every boot would mint a new identity (breaking the per-docId

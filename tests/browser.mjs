@@ -2133,7 +2133,7 @@ test('#1440 a view toggle writes nothing; a real edit still writes', { skip: ski
     workspaceDir = { name: 'nb', getFileHandle: async () => fileBinding.folderHandle };
     fileBinding.folder({ getFile: async () => ({ lastModified: _wsKnownModified, size: _wsKnownSize }) });
     fileName = 'notes.opml';
-    dirty = false;                       // the document is SAVED; nothing is pending
+    recordDocumentSaved();               // the document is SAVED; nothing is pending
   });
 
   // A pure view toggle: agenda filter state lives in the JSON payload, not in any point's text.
@@ -2398,7 +2398,7 @@ test('a kept boot copy the file lacks is unsaved and written; one the file has i
       window.anchorWorkspaceFile = async () => {};
       window.refreshOwnDocInIndex = () => {};
       const fh = { getFile: async () => ({ lastModified: 1000, size: fileText.length, text: async () => fileText }) };
-      clearTimeout(autosaveTimer); dirty = false;
+      clearTimeout(autosaveTimer); recordDocumentSaved();
       workspaceDir = { name: 'nb', getFileHandle: async () => fh };
       await reopenWorkspaceDoc(workspaceDir, 'notes.opml');
       return { dirty, kept: root.children[0].text, anchor: _wsKnownModified, bound: fileBinding.folderHandle === fh };
@@ -2437,7 +2437,7 @@ test('a folder file that replaces a different document leaves that document a re
     window.anchorWorkspaceFile = async () => {}; window.refreshOwnDocInIndex = () => {};
     const fileText = opml('doc-file', 'from the folder');
     const fh = { getFile: async () => ({ lastModified: 2000, size: fileText.length, text: async () => fileText }) };   // newer than the 1000 on record
-    clearTimeout(autosaveTimer); dirty = false;
+    clearTimeout(autosaveTimer); recordDocumentSaved();
     workspaceDir = { name: 'nb', getFileHandle: async () => fh };
       await reopenWorkspaceDoc(workspaceDir, 'notes.opml');
     clearTimeout(autosaveTimer);

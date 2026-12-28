@@ -411,7 +411,7 @@ async function writeH(h, { creating = false, saveAs = false } = {}) {
       if (inFolder) await teardownWorkspace();
       if (root !== doc || fileBinding.handle !== h) return false;
       renderFileName(); updateTitle();
-      if (gen0 !== _editGen) { dirty = true; updateDirtyDot(); updateSaveStatus(); }
+      if (gen0 !== _editGen) { recordMissingFromFile(); updateDirtyDot(); updateSaveStatus(); }
     }
     if (writeOutcome(gen0, _editGen, doc0, root.docId) === 'clean') markClean();
     return true;
