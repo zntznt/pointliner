@@ -4614,11 +4614,12 @@ function capturePayloadOf(rootNode) {
 }
 async function stashPayloadAsPrev(prev, docId, sameDocument = false) {
   if (!prev || !docId) return false;
+  const owner = sameDocument ? restoreOwner : null;
   let ok = false;
   await withPrevStoreLock(() => {
     try {
       const store = readPrevVersions();
-      store[docId] = { prev, at: Date.now(), sameDocument };
+      store[docId] = { prev, at: Date.now(), owner };
       localStorage.setItem(AUTOSAVE_PREV_KEY, JSON.stringify(evictPrevVersions(store)));
       ok = true;
     } catch (_) {}
@@ -4657,11 +4658,11 @@ function evictPrevVersions(map, keepN = PREV_KEEP_DOCS, byteCap = PREV_BYTE_CAP,
   const out = {};
   let bytes = 0;
   for (const [id, v] of entries) {
-    const cost = JSON.stringify(v.prev).length + id.length + 16; // serialized entry ≈ escaped prev + key + syntax
+    const cost = JSON.stringify(v.prev).length + id.length + 16 + (typeof v.owner === 'string' ? v.owner.length + 11 : 0); // serialized entry ≈ escaped prev + key + syntax
     if (bytes + cost > byteCap && (strict || Object.keys(out).length >= 1)) break;
     bytes += cost;
     out[id] = { prev: v.prev, at: v.at || 0 };
-    if (v.sameDocument === true) out[id].sameDocument = true;
+    if (typeof v.owner === 'string') out[id].owner = v.owner;
   }
   return out;
 }
@@ -5222,6 +5223,13 @@ let _lastSlotWrite = null, _foreignSlotNoticed = false;
 // An Open can replace the document with a copy carrying the same id. A rolling
 // snapshot is local to this document only if the previous slot was ours too.
 let _ownSlot = false;
+// The store is shared across tabs. A matching document id alone cannot authorize
+// a write: another tab may have opened a copy. Unknown owners require Save As.
+let restoreOwner = uid();
+function resetRestoreOwner() {
+  restoreOwner = uid();
+  _ownSlot = false;
+}
 // Before overwriting another tab's document, keep it as this document's restore point (the
 // adoptDocWithRestorePoint precedent: rekeyed, so File > Restore earlier version finds it). Both
 // sinks call this: the slot, and OPFS, which is the only durable copy past the slot's ceiling (#1840).
@@ -5270,10 +5278,10 @@ function writeLocalAutosave(payload) {
               // another tab wrote last instead of clobbering it. Best-effort by design: a closing
               // tab may outrun the queued write, and the rolling snapshot is a throttled nicety;
               // the live AUTOSAVE_KEY write below stays synchronous.
-              const sameDocument = _ownSlot && prev === _lastSlotWrite && outId === root.docId;
+              const owner = _ownSlot && prev === _lastSlotWrite && outId === root.docId ? restoreOwner : null;
               withPrevStoreLock(() => {
                 const store = readPrevVersions();
-                store[outId] = { prev, at: now, sameDocument };
+                store[outId] = { prev, at: now, owner };
                 localStorage.setItem(AUTOSAVE_PREV_KEY, JSON.stringify(evictPrevVersions(store, PREV_KEEP_DOCS, Math.min(PREV_BYTE_CAP, budget), true)));
               });
             }
@@ -5411,7 +5419,7 @@ function earlierVersionForCurrentDoc() {
     // Defensive: the stored snapshot's own docId must still match (a corrupt/mis-keyed entry is skipped).
     if (!d.root.docId || d.root.docId !== root.docId) return null;
     // Legacy snapshots cannot prove ownership. Prefer a fresh Save picker.
-    d.sameDocument = entry.sameDocument === true && !('replacedDocId' in d);
+    d.sameDocument = entry.owner === restoreOwner && !('replacedDocId' in d);
     return d;
   } catch (_) { return null; }
 }
@@ -5441,7 +5449,7 @@ async function restoreEarlierVersion() {
       fileHandle = null;
       clearLastFileHandle();
       if (workspaceFile || pendingDir) teardownWorkspace();
-      _ownSlot = false;
+      resetRestoreOwner();
     }
     if (!applyAutosaveData(data)) { flashError('Could not read the earlier version'); return false; }
     // The restore swaps `root` as adoptDoc does, so the history and selection recorded against the

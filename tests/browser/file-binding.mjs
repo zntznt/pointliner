@@ -179,6 +179,22 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     return pg;
   };
 
+  test('file binding: a snapshot from a different tab with the same document id cannot keep this file', { skip: skip() }, async t => {
+    // Replay the exact store from a separate page. Both fixtures open doc-b, but
+    // their files are independent, as with a copied OPML file in another tab.
+    const other = await withOlderVersion(t);
+    const snapshot = await other.evaluate(() => localStorage.getItem(AUTOSAVE_PREV_KEY));
+    const pg = await start(t);
+    await open(pg, 'b.opml', 'ONLY-B');
+    const before = await read(pg, 'b.opml');
+    await pg.evaluate(raw => localStorage.setItem(AUTOSAVE_PREV_KEY, raw), snapshot);
+    await restore(pg, 'ONLY-B second');
+    await save(pg);
+    assert.equal(await read(pg, 'b.opml'), before);
+    assert.match(await read(pg, 'c.opml'), /ONLY-B second/);
+    assert.equal(await pg.evaluate(() => window.__savePickers), 1);
+  });
+
   test('file binding: an older version of the same document still saves to its own file', { skip: skip() }, async t => {
     const pg = await withOlderVersion(t);
     await restore(pg, 'ONLY-B second');
