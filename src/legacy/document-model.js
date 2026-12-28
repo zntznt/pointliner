@@ -93,6 +93,11 @@ let winStart = 0, winEnd = -1;
 let printing = false;   // paper has no scroll: the window is every row while true
 let dirty     = false;
 let _editGen  = 0;        // bumped by every markDirty(): a write that awaited across a bump does not hold that edit (writeOutcome)
+// Even a second edit while dirty invalidates both in-flight saves and cached calculations.
+function recordDocumentEdit() {
+  dirty = true; _editGen++;
+  _varsVer++;
+}
 let _savePending = false;   // #1268: a debounced autosave is scheduled but not yet written ("Saving…")
 let _lastSavedAt = 0;       // #1268: epoch-ms of the last completed autosave write, for the "Saved <time>" chip
 // Save uses handle. Only a folder target also receives autosaves.

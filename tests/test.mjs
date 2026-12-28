@@ -24905,6 +24905,35 @@ test('bootPrefersFile — falls back to the wall-clock compare only when no mtim
 // 800 ms later skipped the folder write (`fileBinding.folderHandle && dirty`), as did the pre-swap flush: the
 // chip said saved and the file lacked the keystroke. The decision is pure; the race is replayed
 // below with controlled promises, no timers.
+test('document update: recording an edit needs only document state', () => {
+  const state = { dirty: false, _editGen: 3, _varsVer: 10 };
+  vm.runInNewContext('(function recordDocumentEdit() ' + fnBody(_src, 'recordDocumentEdit') + ')()', state);
+  assert.deepEqual(state, { dirty: true, _editGen: 4, _varsVer: 11 });
+});
+
+test('document update: each edit invalidates once before status and autosave, even when already dirty', () => {
+  const events = [];
+  const state = {
+    dirty: false, _editGen: 7, _varsVer: 19,
+    _showingExamples: true, _blankInviteReady: true, _warnAction: 'startblank',
+    hideExamplesBanner() { events.push('examples'); },
+    syncBlankInvite() { events.push('invite'); },
+    updateDirtyDot() { events.push(['status', state.dirty, state._editGen, state._varsVer]); },
+    scheduleAutosave() { events.push(['save', state._showingExamples, state._editGen, state._varsVer]); },
+    scheduleVarPanelUpdate() { events.push('variables'); },
+    scheduleAgendaRender() { events.push('agenda'); },
+  };
+  const edit = vm.runInNewContext(['recordDocumentEdit', 'refreshEditIndicators', 'markDirty']
+    .map(name => 'function ' + name + '() ' + fnBody(_src, name)).join('\n') + '\nmarkDirty', state);
+  edit();
+  state._warnAction = 'blankexamples';
+  edit();
+  assert.deepEqual(events, [
+    'examples', ['status', true, 8, 20], ['save', false, 8, 20], 'variables', 'agenda',
+    'invite', ['status', true, 9, 21], ['save', false, 9, 21], 'variables', 'agenda',
+  ]);
+});
+
 test('writeOutcome: only a write that holds every edit of the open document marks it clean', () => {
   assert.equal(c.writeOutcome(4, 4, 'docA', 'docA'), 'clean');
   assert.equal(c.writeOutcome(4, 5, 'docA', 'docA'), 'edited', 'an edit during the await is not in the file');
@@ -24935,8 +24964,9 @@ test('writeOutcome: the race replayed with a controlled write promise', async ()
 });
 
 test('the serialize-await-markClean sites gate markClean on writeOutcome (src pins)', () => {
-  assert.ok(/function markDirty\(\) \{\s*\n\s*dirty = true;\s*_editGen\+\+;/.test(_src),
-    'markDirty is the single invalidation point: it bumps the edit generation');
+  assert.match(fnBody(_src, 'markDirty'), /^\{\s*recordDocumentEdit\(\);/);
+  assert.match(fnBody(_src, 'recordDocumentEdit'), /^\{\s*dirty = true;\s*_editGen\+\+;/,
+    'record the edit before any save or UI work');
   const fl = fnBody(_src, 'writeCurrentWorkspaceFile');
   const cap = fl.indexOf('const gen0 = _editGen, doc0 = root.docId;');
   const ser = fl.indexOf('withFoldedActive(() => toOpml(root))');

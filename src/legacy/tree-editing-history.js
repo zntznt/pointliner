@@ -1252,8 +1252,8 @@ function performMultiDrop(ids, targetId, position) {
 
 // ─── dirty ────────────────────────────────────────────────────────────────────
 
-// Invalidate every registered document cache. This bump is the single invalidation point shared
-// with markDirty(); both do `_varsVer++`, and the explicit-clear family's resets run here too.
+// A document swap invalidates cached calculations like an edit, but doesn't advance the edit
+// generation. It also clears caches that hold references to the outgoing tree.
 //
 // THE REGISTRY IS DOC_CACHES (declared at the top of the script), not a list in this comment.
 // The hand-kept eleven-called-nine list that used to live here is exactly what drifted: every new
@@ -1264,9 +1264,7 @@ function performMultiDrop(ids, targetId, position) {
 // through makeDocCache (collectPropKeys is the living example) and are auto-covered the day they
 // land.
 //
-// markDirty does this on every edit, but a fresh document load (newFile/openFile/restore) replaces
-// `root` without an edit — so the previous document's caches would be served until the first
-// keystroke (UXP-32). Call beside every buildIndex(root, null) that swaps the tree.
+// Call beside every buildIndex(root, null) that swaps the tree (UXP-32).
 function resetDocCaches() { _varsVer++; for (const e of DOC_CACHES) if (e.reset) e.reset(); }
 let _seenToday = null;   // #1866: the day syncDayRollover last saw
 // #1866: a new day is an invalidation with no edit. evalMath reads `today` per call, but collectVars,
@@ -1307,18 +1305,16 @@ function updateDirtyDot() {
   document.getElementById('fm-dirty-dot').style.display = show ? 'block' : 'none';
   updateSaveStatus();   // #1268: the same save truth drives the toolbar chip
 }
-function markDirty() {
-  dirty = true; _editGen++;
-  // UXP-126: the first edit to the Examples doc means the user engaged — it becomes their doc, so
-  // stop suppressing autosave and drop the "these are examples" banner. (Guarded so it's a no-op
-  // in normal use; the flag only exists during a fresh first-run.)
+function refreshEditIndicators() {
+  // The first edit makes Examples the user's document. Lift its autosave block before scheduling.
   if (typeof _showingExamples !== 'undefined' && _showingExamples) { _showingExamples = false; hideExamplesBanner(); }
-  // Hide the blank-canvas invite the moment typing makes the doc non-blank (a full
-  // render may not run mid-edit; markDirty does, via the reconcile). No-op unless the invite is up,
-  // and the doc is tiny whenever it is, so the docIsBlank walk inside is cheap.
+  // Typing can dismiss the blank-canvas invite without a full render.
   if (_blankInviteReady && _warnAction === 'blankexamples') syncBlankInvite();
-  _varsVer++; // invalidate collectVars() cache
   updateDirtyDot();
+}
+function markDirty() {
+  recordDocumentEdit();
+  refreshEditIndicators();
   scheduleAutosave();
   scheduleVarPanelUpdate();
   scheduleAgendaRender();

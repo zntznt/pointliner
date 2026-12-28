@@ -56,6 +56,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `printing`
 - `dirty`
 - `_editGen`
+- `recordDocumentEdit` — Even a second edit while dirty invalidates both in-flight saves and cached calculations.
 - `_savePending`
 - `_lastSavedAt`
 - `fileBinding` — Save uses handle. Only a folder target also receives autosaves.
@@ -2201,12 +2202,13 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 
 ## dirty
 
-- `resetDocCaches` — Invalidate every registered document cache. This bump is the single invalidation point shared
+- `resetDocCaches` — A document swap invalidates cached calculations like an edit, but doesn't advance the edit
 - `_seenToday`
 - `syncDayRollover` — #1866: a new day is an invalidation with no edit. evalMath reads `today` per call, but collectVars,
 - `diskTargetOpen` — UXP-103: the persistence signals must all mean the SAME thing — "unsaved to a named disk
 - `unsavedToDisk`
 - `updateDirtyDot`
+- `refreshEditIndicators`
 - `markDirty`
 - `_varPanelTimer` — markDirty fires per keystroke (prose and base cells alike); rebuilding the whole
 - `scheduleVarPanelUpdate`
