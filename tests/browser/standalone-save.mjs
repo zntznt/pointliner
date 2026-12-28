@@ -7,7 +7,7 @@ export function registerStandaloneSaveTests({ test, skip, fresh }) {
       let release, started, disk, opened = 0;
       const first = new Promise(resolve => { started = resolve; });
       const gate = new Promise(resolve => { release = resolve; });
-      fileHandle = { async createWritable() {
+      fileBinding.standalone({ async createWritable() {
         const n = ++opened;
         let data;
         return {
@@ -17,7 +17,7 @@ export function registerStandaloneSaveTests({ test, skip, fresh }) {
             disk = data;
           },
         };
-      } };
+      } });
       root.children[0].text = 'old snapshot'; markDirty();
       const a = saveFile();
       await first;
@@ -36,7 +36,8 @@ export function registerStandaloneSaveTests({ test, skip, fresh }) {
     const pg = await fresh();
     const result = await pg.evaluate(async () => {
       const dir = workspaceDir = {};
-      const old = fileHandle = workspaceFile = { name: 'old.opml' };
+      const old = { name: 'old.opml' };
+      fileBinding.folder(old);
       fileName = old.name;
       markClean();
       let fail = true, remembered = null, during;
@@ -48,12 +49,12 @@ export function registerStandaloneSaveTests({ test, skip, fresh }) {
         } };
       } };
       window.showSaveFilePicker = async () => target;
-      const state = () => [fileName, fileHandle === old, workspaceFile === old, workspaceDir === dir, remembered, dirty];
+      const state = () => [fileName, fileBinding.handle === old, fileBinding.folderHandle === old, workspaceDir === dir, remembered, dirty];
       await saveAsFile();
       const failed = state();
       fail = false;
       await saveAsFile();
-      return [failed, during, state(), fileHandle === target];
+      return [failed, during, state(), fileBinding.handle === target];
     });
     const original = ['old.opml', true, true, true, null, false];
     assert.deepEqual(result, [original, original, ['copy.opml', false, false, false, 'copy.opml', false], true]);

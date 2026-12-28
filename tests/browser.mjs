@@ -2129,8 +2129,8 @@ test('#1440 a view toggle writes nothing; a real edit still writes', { skip: ski
     window.safeWriteOpml = async (dir, name, opml) => { window.__writes.push(opml); };
     window.anchorWorkspaceFile = async () => {};
     window.refreshOwnDocInIndex = () => {};
-    workspaceDir = { name: 'nb', getFileHandle: async () => workspaceFile };
-    workspaceFile = { getFile: async () => ({ lastModified: _wsKnownModified, size: _wsKnownSize }) };
+    workspaceDir = { name: 'nb', getFileHandle: async () => fileBinding.folderHandle };
+    fileBinding.folder({ getFile: async () => ({ lastModified: _wsKnownModified, size: _wsKnownSize }) });
     fileName = 'notes.opml';
     dirty = false;                       // the document is SAVED; nothing is pending
   });
@@ -2153,7 +2153,7 @@ test('#1440 a view toggle writes nothing; a real edit still writes', { skip: ski
 });
 
 // A keystroke that lands while the folder write is in flight. The write resolved and called
-// markClean(), so the debounce that followed skipped the folder (`workspaceFile && dirty`) and the
+// markClean(), so the debounce that followed skipped the folder (`fileBinding.folderHandle && dirty`) and the
 // file never received the keystroke while the chip said saved. The write is held on a promise this
 // test releases, so the keystroke lands inside the await by construction; no timer decides it.
 test('a keystroke during an in-flight folder write stays unsaved and reaches the file next', { skip: skip() }, async () => {
@@ -2166,8 +2166,8 @@ test('a keystroke during an in-flight folder write stays unsaved and reaches the
     window.safeWriteOpml = (dir, name, opml) => new Promise(r => window.__held.push(() => { window.__writes.push(opml); r(); }));
     window.anchorWorkspaceFile = async () => { window.__anchors++; };
     window.refreshOwnDocInIndex = () => {};
-    workspaceDir = { name: 'nb', getFileHandle: async () => workspaceFile };
-    workspaceFile = { getFile: async () => ({ lastModified: _wsKnownModified, size: _wsKnownSize }) };
+    workspaceDir = { name: 'nb', getFileHandle: async () => fileBinding.folderHandle };
+    fileBinding.folder({ getFile: async () => ({ lastModified: _wsKnownModified, size: _wsKnownSize }) });
     fileName = 'notes.opml';
     root.children[0].text = 'one two'; markDirty(); clearTimeout(autosaveTimer);
     writeAutosavePayloadNow();             // the debounce body: dirty, so it starts the folder write
@@ -2339,7 +2339,7 @@ test('#1745 a decision for a replaced document cannot overwrite its replacement'
     // Even reopening the SAME handle with the SAME docId replaces the tree the prompt belongs to.
     await pg.evaluate(() => {
       const replacement = mkRoot(); replacement.docId = root.docId; replacement.children = [mkNode('reopened tree')];
-      adoptDoc(replacement, { fileName, fileHandle, workspaceFile });
+      adoptDoc(replacement, { fileName, fileHandle: fileBinding.handle, workspaceFile: fileBinding.folderHandle });
       markDirty(); clearTimeout(autosaveTimer);
     });
     await keep.click();
@@ -2400,7 +2400,7 @@ test('a kept boot copy the file lacks is unsaved and written; one the file has i
       clearTimeout(autosaveTimer); dirty = false;
       workspaceDir = { name: 'nb', getFileHandle: async () => fh };
       await reopenWorkspaceDoc(workspaceDir, 'notes.opml');
-      return { dirty, kept: root.children[0].text, anchor: _wsKnownModified, bound: workspaceFile === fh };
+      return { dirty, kept: root.children[0].text, anchor: _wsKnownModified, bound: fileBinding.folderHandle === fh };
     }, edited);
     await pg.evaluate(() => { clearTimeout(autosaveTimer); writeAutosavePayloadNow(); });   // the debounce the reopen scheduled, or a view tick
     await waitFn(pg, () => !_wsWriting);
@@ -2466,7 +2466,7 @@ test('#1785 reloading a folder document keeps its restore point and claims no ou
     }).observe(document, { subtree: true, childList: true, characterData: true });
   });
   const reopened = async () => {
-    await waitFn(pg, () => typeof workspaceFile !== 'undefined' && !!workspaceFile && _opfsReconciled);
+    await waitFn(pg, () => typeof fileBinding !== 'undefined' && !!fileBinding.folderHandle && _opfsReconciled);
     await settle(pg);   // the reopen's own notices land after it rebinds
   };
   const autosave = () => pg.evaluate(async () => {
@@ -2516,7 +2516,7 @@ test('#1841 #1843 a folder reopen with an empty slot drops the chooser; deleting
     await (await navigator.storage.getDirectory()).removeEntry('autosave.json').catch(() => {});
   });
   await pg.reload();
-  await waitFn(pg, () => typeof workspaceFile !== 'undefined' && !!workspaceFile && _opfsReconciled);
+  await waitFn(pg, () => typeof fileBinding !== 'undefined' && !!fileBinding.folderHandle && _opfsReconciled);
   assert.deepEqual(await pg.evaluate(() => ({
     welcome: _welcomeOpen, overlay: document.getElementById('io-back').classList.contains('on'),
     file: fileName, texts: root.children.map(n => n.text),
@@ -2536,7 +2536,7 @@ test('#1841 #1843 a folder reopen with an empty slot drops the chooser; deleting
   const route = await pg.evaluate(async () => {
     openInsertDialog = () => {};   // dismiss the replacement document prompt
     await deleteWorkspaceDoc('b.opml');
-    return [fileHandle, workspaceFile, currentSaveRoute()];
+    return [fileBinding.handle, fileBinding.folderHandle, currentSaveRoute()];
   });
   assert.deepEqual(route, [null, null, 'pick'], 'Save cannot target the deleted last file');
   assert.deepEqual(pageErrors, []);
@@ -12710,7 +12710,7 @@ test('#839 connecting a folder that already holds this document opens it', { ski
       await connectWorkspace();
       await new Promise(res => setTimeout(res, 300));
       const onDisk = await (await (await dir.getFileHandle(name)).getFile()).text();
-      return { blank, name, rows: root.children.map(n => n.text), backing: workspaceFile && workspaceFile.name,
+      return { blank, name, rows: root.children.map(n => n.text), backing: fileBinding.folderHandle && fileBinding.folderHandle.name,
         flash: document.getElementById('flash-hint')?.textContent ?? null, untouched: onDisk === opml };
     });
     assert.ok(r.blank, 'precondition: a fresh profile is blank, which is what routes connect to the adopt path');
@@ -12756,7 +12756,7 @@ test('#1580 connecting a folder never opens its file over a query base or a cale
         await connectWorkspace();
         await new Promise(res => setTimeout(res, 300));
         const onDisk = await (await (await dir.getFileHandle(name)).getFile()).text();
-        return { name, backing: workspaceFile && workspaceFile.name, untouched: onDisk === opml,
+        return { name, backing: fileBinding.folderHandle && fileBinding.folderHandle.name, untouched: onDisk === opml,
           qbase: root.children[0]?.qbase?.expr ?? null, calendar: root.calendar?.name ?? null,
           rows: root.children.map(n => n.text) };
       }, kind);
@@ -13873,12 +13873,12 @@ test('Open selects the correct document and Save target after success or failure
           markClean();
         }, scenario);
         await pg.evaluate(() => openFile());
-        assert.deepEqual(await pg.evaluate(() => ({ text: root.children[0].text, name: fileName, old: fileHandle === window.__old })),
+        assert.deepEqual(await pg.evaluate(() => ({ text: root.children[0].text, name: fileName, old: fileBinding.handle === window.__old })),
           { text: 'Old document', name: 'old.opml', old: true }, 'precondition: Open bound the original document');
         await pg.evaluate(() => { markClean(); window.__picked = window.__next; });
         await pg.evaluate(() => openFile());
         const state = await pg.evaluate(() => ({ text: root.children[0].text, name: fileName,
-          old: fileHandle === window.__old, next: fileHandle === window.__next, messages: window.__messages }));
+          old: fileBinding.handle === window.__old, next: fileBinding.handle === window.__next, messages: window.__messages }));
         if (scenario === 'success') {
           assert.deepEqual(state, { text: 'New document', name: 'next.opml', old: false, next: true, messages: [] });
         } else {
@@ -15260,11 +15260,11 @@ test('#1802 a folder that disappears under a real edit degrades to Reconnect and
     workspaceDir = dir; await anchorWorkspaceFile(); renderWorkspaceAffordance(); render();
     await (await navigator.storage.getDirectory()).removeEntry('lost', { recursive: true });   // the folder goes away
   });
-  assert.equal(await pg.evaluate(() => !!workspaceFile), true, 'precondition: the document is folder-backed');
+  assert.equal(await pg.evaluate(() => !!fileBinding.folderHandle), true, 'precondition: the document is folder-backed');
   await pg.locator('.node-content[data-id]').first().click();
   await pg.keyboard.press('End');
   await pg.keyboard.type(' and an edit');
-  await waitFn(pg, () => workspaceFile === null);
+  await waitFn(pg, () => fileBinding.folderHandle === null);
   const got = await pg.evaluate(() => ({
     banner: document.getElementById('storage-warn').classList.contains('on') ? document.getElementById('storage-warn').textContent : '',
     soft: document.getElementById('storage-warn').classList.contains('soft'),

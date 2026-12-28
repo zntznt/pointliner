@@ -95,15 +95,18 @@ let dirty     = false;
 let _editGen  = 0;        // bumped by every markDirty(): a write that awaited across a bump does not hold that edit (writeOutcome)
 let _savePending = false;   // #1268: a debounced autosave is scheduled but not yet written ("Saving…")
 let _lastSavedAt = 0;       // #1268: epoch-ms of the last completed autosave write, for the "Saved <time>" chip
-let fileHandle = null;      // the file Save writes to, or null
-let workspaceFile = null;   // the same handle while it is a file in the connected folder (autosave writes it), or null
-// The one writer of those two. Read them anywhere; change them only here. Not the name, the folder or its marks.
-const fileBinding = {
-  standalone(h) { fileHandle = h; workspaceFile = null; },
-  folder(h) { fileHandle = workspaceFile = h; },
-  release() { fileHandle = workspaceFile = null; },
-  leaveFolder() { workspaceFile = null; },   // Save keeps the file; autosave stops
-};
+// Save uses handle. Only a folder target also receives autosaves.
+const fileBinding = (() => {
+  let fileHandle = null, workspaceFile = null;
+  return Object.freeze({
+    get handle() { return fileHandle; },
+    get folderHandle() { return workspaceFile; },
+    standalone(h) { fileHandle = h; workspaceFile = null; },
+    folder(h) { fileHandle = workspaceFile = h; },
+    release() { fileHandle = workspaceFile = null; },
+    leaveFolder() { workspaceFile = null; },
+  });
+})();
 let fileName  = 'unsaved';
 let undoStack = [];
 let redoStack = [];

@@ -2056,7 +2056,7 @@ test('#1443 every per-node search walk threads ancTagText instead of re-deriving
 // <dateModified>. Ten of the twenty-four scheduleAutosave() call sites are pure view state.
 test('#1440 a view-only autosave tick does not rewrite the document file', () => {
   const body = fnBody(_src, 'writeAutosavePayloadNow');
-  assert.ok(/if \(workspaceFile && dirty\) flushWorkspaceFile\(\)/.test(body),
+  assert.ok(/if \(fileBinding\.folderHandle && dirty\) flushWorkspaceFile\(\)/.test(body),
     'the folder write must be gated on `dirty` — an agenda filter or a Gantt drag changes no point ' +
     'text, and rewriting the file anyway churns its mtime, wakes folder sync, and re-anchors the ' +
     'staleness guard');
@@ -24902,7 +24902,7 @@ test('bootPrefersFile — falls back to the wall-clock compare only when no mtim
 // ── a write that awaited across an edit must not mark the document clean ──────────────────────
 // flushWorkspaceFile used to serialize, await the write, then markClean() unconditionally. A
 // keystroke landing during the await set dirty, the resolving write cleared it, and the debounce
-// 800 ms later skipped the folder write (`workspaceFile && dirty`), as did the pre-swap flush: the
+// 800 ms later skipped the folder write (`fileBinding.folderHandle && dirty`), as did the pre-swap flush: the
 // chip said saved and the file lacked the keystroke. The decision is pure; the race is replayed
 // below with controlled promises, no timers.
 test('writeOutcome: only a write that holds every edit of the open document marks it clean', () => {
@@ -24929,7 +24929,7 @@ test('writeOutcome: the race replayed with a controlled write promise', async ()
   release(); await w;
   assert.deepEqual(disk, ['one']);
   assert.equal(dirty, true, 'the document must stay dirty: the file lacks "two"');
-  const w2 = flush(); release(); await w2; // the debounce gate (`workspaceFile && dirty`) lets the next write through
+  const w2 = flush(); release(); await w2; // the debounce gate (`fileBinding.folderHandle && dirty`) lets the next write through
   assert.deepEqual(disk, ['one', 'one two']);
   assert.equal(dirty, false, 'a write that holds everything marks clean');
 });
@@ -25030,10 +25030,10 @@ test('#1785 #1786 the reopen wiring: lost anchor kept, live copy stashed, first-
 // swap, so recent edits to the doc you left never reached disk). Src pins — the FS path
 // isn't reachable from the vm sandbox.
 test('#1745 manual Save, Switch and New await the shared folder conflict check', () => {
-  assert.match(fnBody(_src, 'writeH'), /if \(!saveAs && workspaceDir && h === workspaceFile\) return await writeCurrentWorkspaceFile\(\{ explicit: true, creating \}\);/);
+  assert.match(fnBody(_src, 'writeH'), /if \(!saveAs && workspaceDir && h === fileBinding\.folderHandle\) return await writeCurrentWorkspaceFile\(\{ explicit: true, creating \}\);/);
   for (const name of ['switchWorkspaceDoc', 'newWorkspaceDoc']) {
     const fn = fnBody(_src, name);
-    assert.match(fn, /if \(workspaceFile && dirty\) \{\s*try \{\s*if \(!await writeCurrentWorkspaceFile\(\{ explicit: true \}\)\) return/);
+    assert.match(fn, /if \(fileBinding\.folderHandle && dirty\) \{\s*try \{\s*if \(!await writeCurrentWorkspaceFile\(\{ explicit: true \}\)\) return/);
     assert.doesNotMatch(fn, /safeWriteOpml\(/);
   }
   const ad = fnBody(_src, 'adoptDoc');
@@ -25132,7 +25132,7 @@ test('a shared snapshot does not write the browser autosave slot (doc-swap)', ()
   assert.ok(gated.includes('writeOpfsAutosave(payload)') && gated.includes('writeLocalAutosave(payload)'),
     'both browser-slot writes sit inside the snapshot gate');
   assert.equal((body.match(/write(Opfs|Local)Autosave\(/g) || []).length, 2, 'and there is no ungated copy of either');
-  assert.ok(!gated.includes('flushWorkspaceFile') && /if \(workspaceFile && dirty\) flushWorkspaceFile\(\)/.test(body),
+  assert.ok(!gated.includes('flushWorkspaceFile') && /if \(fileBinding\.folderHandle && dirty\) flushWorkspaceFile\(\)/.test(body),
     'a folder the user connected from the snapshot is their own target and still gets written');
 });
 
@@ -25261,12 +25261,12 @@ test('writeLocalAutosave stash: throttle-on-attempt + strict quota budget (src p
     'the budget is the quota headroom remaining under the live payload');
 });
 
-// ── fileBinding: the one writer of the save target ──
-const BINDING = between(_src, 'const fileBinding = {', '\n};') + '\n};';
+// ── fileBinding: private save targets ──
+const BINDING = between(_src, 'const fileBinding = (() => {', '\n})();') + '\n})();';
 test('fileBinding: each change leaves Save and autosave on the right file', () => {
-  const make = new Function('let fileHandle = null, workspaceFile = null;' + BINDING
-    + 'return { to: fileBinding, at: () => [fileHandle, workspaceFile] };');
-  assert.deepEqual(Object.keys(make().to), ['standalone', 'folder', 'release', 'leaveFolder'], 'four changes, no more');
+  const make = new Function(BINDING + 'return { to: fileBinding, at: () => [fileBinding.handle, fileBinding.folderHandle] };');
+  assert.deepEqual(Object.keys(make().to), ['handle', 'folderHandle', 'standalone', 'folder', 'release', 'leaveFolder']);
+  assert.ok(Object.isFrozen(make().to));
   // From every state the app can be in: no file, a standalone file, a folder file.
   for (const from of [() => {}, b => b.standalone('old'), b => b.folder('old')]) {
     const after = (change, ...args) => { const b = make(); from(b.to); const was = b.at()[0]; b.to[change](...args); return [b.at(), was]; };
@@ -25279,12 +25279,12 @@ test('fileBinding: each change leaves Save and autosave on the right file', () =
 });
 test('fileBinding: nothing else assigns the save target, and folder questions are asked before it changes', () => {
   assert.equal(_src.split(BINDING).length, 2, 'one owner');
-  const writes = [..._src.replace(BINDING, '').matchAll(/(?:\blet\s+)?(?<![.\w$])(?:fileHandle|workspaceFile)\s*(?:\|\||&&|\?\?)?=(?![=>])\s*[\w$.]*/g)].map(m => m[0]);
-  assert.deepEqual(writes, ['let fileHandle = null', 'let workspaceFile = null', 'workspaceFile = false'],
-    'only the two declarations and storageAdvice\'s own parameter: use fileBinding instead');
+  assert.doesNotMatch(_src.replace(BINDING, ''), /\b(?:fileHandle|workspaceFile)\b(?!\s*:)/,
+    'only option keys may use the old names outside fileBinding');
+  assert.doesNotMatch(_src, /\bfileBinding\.(?:handle|folderHandle)\s*=(?![=>])/, 'use the owner methods');
   for (const [name, change] of [['writeH', 'fileBinding.standalone(h);'], ['restoreEarlierVersion', 'fileBinding.release();']]) {
     const fn = fnBody(_src, name);
-    const asked = fn.indexOf('const inFolder = workspaceFile || pendingDir;'), changed = fn.indexOf(change);
+    const asked = fn.indexOf('const inFolder = fileBinding.folderHandle || pendingDir;'), changed = fn.indexOf(change);
     assert.ok(asked !== -1 && asked < changed && changed < fn.indexOf('if (inFolder)'), name + ' must know about the folder before it lets go of the file');
   }
 });
@@ -25416,11 +25416,11 @@ test('deleteWorkspaceDoc neutralizes the write target after a successful delete 
   const swtch = fn.indexOf('switchWorkspaceDoc(');
   // order: delete succeeds → stash the restore point → neutralize → only then switch/new.
   // (Both switchWorkspaceDoc and newWorkspaceDoc open with a pre-swap flush that would
-  // RECREATE the deleted file if workspaceFile/dirty still pointed at it — the zombie bug.)
+  // RECREATE the deleted file if fileBinding.folderHandle/dirty still pointed at it — the zombie bug.)
   assert.ok(remove !== -1 && stash > remove, 'the stash comes after a SUCCESSFUL delete (a failed delete keeps its save target)');
   assert.ok(cleart > stash && clean > stash && nullify > stash && stopw > stash, 'the restore point is stashed BEFORE neutralizing');
   assert.ok(swtch > nullify && swtch > clean && swtch > stopw, 'the switch/new fallthrough runs only after the write machinery is neutral');
-  assert.ok(fn.includes('name === fileName && workspaceFile'), 'neutralization is scoped to the folder-backed current doc');
+  assert.ok(fn.includes('name === fileName && fileBinding.folderHandle'), 'neutralization is scoped to the folder-backed current doc');
   assert.ok(fn.includes('was kept as a restore point'), 'the stash is mentioned in the delete flash (P4)');
   // #1843: the live document, not the slot, which lags the debounce and freezes past its ceiling
   assert.ok(fn.includes('stashPayloadAsPrev(capturePayloadOf(root), root?.docId)') && !fn.includes('getItem(AUTOSAVE_KEY)'),
@@ -32525,7 +32525,7 @@ test('folder rename (6a): commitFileName renames the folder file instead of bail
   const fn = fnBody(_src, 'commitFileName');
   assert.ok(!/^async function commitFileName\(rawDisplay\) \{\s*if \(workspaceDir\) return;/.test(fn.replace(/\n\s*/g, ' ')) , 'the workspaceDir bail-out guard must be gone');
   assert.ok(/if \(workspaceDir\) \{/.test(fn), 'a folder-aware rename branch must exist');
-  assert.ok(/workspaceFile\.move\(workspaceDir, target\)/.test(fn), 'it must move() the file within the folder');
+  assert.ok(/fileBinding\.folderHandle\.move\(workspaceDir, target\)/.test(fn), 'it must move() the file within the folder');
   assert.ok(/uniqueWorkspaceName\(others, next\)/.test(fn), 'the rename target is collision-safe against sibling docs');
   assert.ok(/_wsSelfWriting = true;[\s\S]*_wsSelfWriting = false/.test(fn), 'the move is bracketed in _wsSelfWriting so the sync observer ignores it');
   assert.ok(/await rememberFolderDoc\(workspaceDir, target\)/.test(fn), 'the reopen-on-load pointer updates to the new name');
@@ -34861,7 +34861,7 @@ test('#1583 every save gate READS the learned capability, and only a refusal tea
   assert.match(fnBody(_src, 'runPicker'), /if \(outcome === 'refused'\) fsaOk = false;/,
     'cleared by a refusal only: a cancel is classified separately by pickerOutcome and teaches nothing');
   // the reading half, which had no reader at all
-  assert.match(fnBody(_src, 'currentSaveRoute'), /saveRoute\(\{ bound: !!fileHandle, fsaOk \}\)/,
+  assert.match(fnBody(_src, 'currentSaveRoute'), /saveRoute\(\{ bound: !!fileBinding\.handle, fsaOk \}\)/,
     'the live route is computed from fsaOk');
   const GATES = {
     saveFile: /const route = currentSaveRoute\(\);[\s\S]*else if \(route === 'pick'\) await saveAsFile\(\);\s*else dlOpml\(\);/,
@@ -35068,7 +35068,7 @@ test('#1113 capability is learned, not inferred from the presence of an API', ()
   // the consumers
   assert.match(fnBody(_src, 'unsavedToDisk'), /autosaveDisabled && !opfsOk/,
     'the dirty dot and the beforeunload guard read capability, not presence');
-  assert.match(fnBody(_src, 'scheduleAutosave'), /autosaveDisabled && !opfsOk && !workspaceFile/,
+  assert.match(fnBody(_src, 'scheduleAutosave'), /autosaveDisabled && !opfsOk && !fileBinding\.folderHandle/,
     'and so does the autosave bail');
 });
 
@@ -36255,7 +36255,7 @@ test('#840 — the size fingerprint is anchored wherever the mtime anchor is set
   // one shared declaration next to the mtime anchor
   assert.ok(_fSync.includes('let _wsKnownSize = 0;'), '_wsKnownSize declared');
   // anchorWorkspaceFile captures both from ONE getFile() (post-write, connect, writeH)
-  assert.match(_fSync, /async function anchorWorkspaceFile\(\) \{\s*\n\s*if \(!workspaceFile\) \{ _wsKnownModified = 0; _wsKnownSize = 0; return; \}[\s\S]{0,400}_wsKnownSize = f\.size \|\| 0;/,
+  assert.match(_fSync, /async function anchorWorkspaceFile\(\) \{\s*\n\s*if \(!fileBinding\.folderHandle\) \{ _wsKnownModified = 0; _wsKnownSize = 0; return; \}[\s\S]{0,400}_wsKnownSize = f\.size \|\| 0;/,
     'anchorWorkspaceFile must reset + capture the size with the mtime');
   // every direct `_wsKnownModified = file.lastModified` anchor site carries the size twin
   const direct = _fSync.split('_wsKnownModified = file.lastModified || 0;').length - 1;
