@@ -161,7 +161,7 @@ function fmStatusLine({ fileName, route, folder, dirty, saveKey } = {}) {
 function updateFmStatus() {
   const status = document.getElementById('fm-status');
   if (!status) return;
-  status.textContent = fmStatusLine({ fileName, route: currentSaveRoute(), folder: !!fileBinding.folderHandle, dirty, saveKey: fmtKey('S') });
+  status.textContent = fmStatusLine({ fileName, route: currentSaveRoute(), folder: !!fileBinding.folderHandle, dirty: documentEdits.dirty, saveKey: fmtKey('S') });
 }
 
 const fmtKey = k => (typeof IS_MAC !== 'undefined' && IS_MAC) ? '⌘' + k : 'Ctrl+' + k;
@@ -4904,7 +4904,7 @@ async function bindReopenedFile(handle, current) {
     return false;
   }
   fileBinding.standalone(handle);
-  if (differs) recordMissingFromFile();   // not a new edit; never clear edits made during the read
+  if (differs) documentEdits.missingFromFile();   // not a new edit; never clear edits made during the read
   updateDirtyDot();
   updateFmStatus();
   return true;
@@ -5024,7 +5024,7 @@ function writeAutosavePayloadNow() {
   // entire tree on every drag frame of a Gantt resize.
   //
   // Gate view-only ticks here. Manual saves, first writes and conflict decisions share the writer. (#1440)
-  if (fileBinding.folderHandle && dirty) flushWorkspaceFile();    // continuous folder write (brief #4) — coalesced, not awaited
+  if (fileBinding.folderHandle && documentEdits.dirty) flushWorkspaceFile();    // continuous folder write (brief #4) — coalesced, not awaited
   maybeBackupNudge(payload.length);                    // UXP-119: gentle backup reminder on the weakest durability tier
   _lastSavedAt = Date.now(); _savePending = false; updateSaveStatus();   // #1268: the working copy is written; the chip settles to "Saved just now"
 }
@@ -5374,7 +5374,7 @@ let embedRestoreFailed = false;   // an embed was present but wouldn't parse (#4
     root = parsed;
     ensureDocId(root);
     loadedFromEmbed = true;
-    recordDocumentSaved();
+    documentEdits.saved();
   } catch(_) { embedRestoreFailed = true; }
 })();
 
@@ -5426,7 +5426,7 @@ function applyAutosaveData(data) {
   if (data.forcedTheme !== undefined) forcedTheme = data.forcedTheme;
   applyTheme();
   if (typeof data.fullWidth === 'boolean') { fullWidth = data.fullWidth; applyWidth(); }
-  recordDocumentSaved(); // restored state is "clean" relative to disk
+  documentEdits.saved(); // restored state is "clean" relative to disk
   // Backfill a legacy (pre-ensureDocId) autosave. The scheduleAutosave IS needed: the restore
   // sets dirty=false and a read-only session never markDirty()s, so nothing else would persist
   // the assigned docId and every boot would mint a new identity (breaking the per-docId
@@ -5455,7 +5455,7 @@ function hasEarlierVersion() { return earlierVersionForCurrentDoc() !== null; }
 
 // Only a version known to belong to this document can keep its save target.
 async function restoreEarlierVersion() {
-  const original = root, target = fileBinding.handle, generation = _editGen;
+  const original = root, target = fileBinding.handle, generation = documentEdits.generation;
   const data = earlierVersionForCurrentDoc();   // UXP-165: only this document's snapshot
   if (!data) { flashHint('No earlier version to restore'); return false; }
   if (unsavedToDisk() && !await openConfirmDialog({
@@ -5463,7 +5463,7 @@ async function restoreEarlierVersion() {
     message: 'This replaces the current document with the last auto-saved snapshot. Changes not saved to a file will be replaced.',
     confirmLabel: 'Restore', cancelLabel: 'Keep current',
   })) return false;
-  if (root !== original || fileBinding.handle !== target || _editGen !== generation) return false;
+  if (root !== original || fileBinding.handle !== target || documentEdits.generation !== generation) return false;
   try {
     if (treeDepthExceeds(data.root)) { flashError('Could not read the earlier version'); return false; }
     const outgoing = capturePayloadOf(root);

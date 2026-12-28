@@ -54,11 +54,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints them to stdout.
 - `vlist`
 - `winStart`
 - `printing`
-- `dirty`
-- `_editGen`
-- `recordDocumentEdit` — Even a second edit while dirty invalidates both in-flight saves and cached calculations.
-- `recordDocumentSaved` — State only: a shared snapshot loads before the status can be drawn.
-- `recordMissingFromFile` — Not a new edit: a file that finished saving lacks letters already counted.
+- `documentEdits`
 - `_savePending`
 - `_lastSavedAt`
 - `fileBinding` — Save uses handle. Only a folder target also receives autosaves.

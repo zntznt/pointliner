@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app, waitFn, settle, slotHas }) {
+export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app, waitFn, settle, slotHas, swOrigin, bootIn }) {
   // These points, nothing to undo, and the browser's copy already written. From here the autosave waits in
   // __idle until a test runs it, so "Saving…" cannot turn into "Saved" behind a slow machine's back.
   const start = async (pg, texts) => {
@@ -204,5 +204,144 @@ export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app
     assert.equal(await chip(pg), 'unsaved');
     assert.deepEqual(errors, []);
     await pg.close();
+  });
+
+  // What the page says about saving, once whatever a folder change started is over. The folder is a real one in
+  // the private storage of a throwaway profile; only its picker and permission answers are stand-ins.
+  const folderPage = async (t, text = 'Mine') => {
+    const origin = swOrigin(), url = await origin.listen();
+    t.after(() => origin.close());
+    const pg = await bootIn(await newContext({ serviceWorkers: 'block' }), url, () => {
+      FileSystemHandle.prototype.queryPermission = async () => 'prompt';
+      FileSystemHandle.prototype.requestPermission = async () => 'granted';
+      window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('notes', { create: true });
+    });
+    await pg.evaluate(text => { root.children = [mkNode(text)]; buildIndex(root, null); markDirty(); render(); }, text);
+    await slotHas(pg, text);
+    return pg;
+  };
+  const quiet = async pg => {
+    await waitFn(pg, () => _opfsReconciled && autosaveTimer === null && !_autosaveIdleCancel && !_wsWriting);
+    await settle(pg);
+  };
+  const says = async pg => {
+    await quiet(pg);
+    return pg.evaluate(() => document.querySelector('#save-status .ss-text').textContent.replace(/just now|\d+ min ago/, 'in the browser')
+      + (document.getElementById('toolbar-row').classList.contains('dirty') ? ', dot' : ''));
+  };
+  const menuRow = async (pg, row, said) => {
+    await pg.locator('#logo-btn').click();
+    await pg.locator(row).click();
+    if (said) await pg.locator('#flash-hint', { hasText: said }).waitFor();
+  };
+  const connect = pg => menuRow(pg, '#btn-workspace', /Folder connected/);
+  const inFile = pg => pg.evaluate(async () => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('notes');
+    return fromOpml(await (await (await dir.getFileHandle(fileName)).getFile()).text()).children.map(n => n.text);
+  });
+  const editInFolder = async pg => {              // the folder's own autosave has then set the status itself
+    await openEnd(pg, 0);
+    await pg.keyboard.type(' kept');
+    await waitFn(pg, () => !documentEdits.dirty);
+  };
+  const loseFolder = pg => pg.evaluate(() => { workspaceDir.getFileHandle = async () => { throw new DOMException('Access lost', 'NotAllowedError'); }; });
+  const reconnect = async pg => {
+    await pg.evaluate(() => { delete pendingDir.getFileHandle; });
+    await menuRow(pg, '#btn-workspace', /Folder reconnected/);
+  };
+
+  test('connecting and disconnecting a folder change what the save status says at once', { skip: skip() }, async t => {
+    const pg = await folderPage(t), seen = [await says(pg)];
+    await connect(pg);
+    seen.push(await says(pg));
+    await editInFolder(pg);
+    seen.push(await says(pg));
+    await menuRow(pg, '#btn-workspace-disconnect', /Folder disconnected/);
+    seen.push(await says(pg));
+    assert.deepEqual(seen, ['Saved in the browser', 'Saved to folder', 'Saved to folder', 'Saved in the browser']);
+    assert.deepEqual(pg.__errs, []);
+  });
+
+  test('letters typed while a folder is being connected are not called saved until the folder has them', { skip: skip() }, async t => {
+    const pg = await folderPage(t);
+    await pg.evaluate(() => {
+      const create = FileSystemFileHandle.prototype.createWritable, gate = new Promise(resolve => { window.__release = resolve; });
+      FileSystemFileHandle.prototype.createWritable = async function (...args) {
+        const w = await create.apply(this, args), close = w.close.bind(w);
+        if (this.name.endsWith('.opml')) w.close = async () => { window.__closing = true; await gate; return close(); };
+        return w;
+      };
+    });
+    await menuRow(pg, '#btn-workspace');
+    await waitFn(pg, () => window.__closing === true);
+    await openEnd(pg, 0);
+    await pg.keyboard.type(' late');
+    await slotHas(pg, 'Mine late');             // the browser has them; this folder write does not
+    await pg.evaluate(() => window.__release());
+    await pg.locator('#flash-hint', { hasText: /Folder connected/ }).waitFor();
+    assert.deepEqual([await says(pg), await inFile(pg)], ['Unsaved changes, dot', ['Mine']]);
+    await openEnd(pg, 0);
+    await pg.keyboard.type('r');
+    await waitFn(pg, () => !documentEdits.dirty);
+    assert.deepEqual([await says(pg), await inFile(pg)], ['Saved to folder', ['Mine later']]);
+    assert.deepEqual(pg.__errs, []);
+  });
+
+  test('a lost folder is no longer named as the place the document is saved', { skip: skip() }, async t => {
+    const seen = {};
+    for (const how of ['Save, nothing changed', 'an edit']) {
+      const pg = await folderPage(t);
+      await connect(pg);
+      await editInFolder(pg);
+      assert.equal(await says(pg), 'Saved to folder', how + ': precondition');
+      await loseFolder(pg);
+      if (how === 'an edit') { await openEnd(pg, 0); await pg.keyboard.type(' offline'); } else await pg.keyboard.press('Control+s');
+      await waitFn(pg, () => !!pendingDir && !fileBinding.folderHandle);
+      if (how === 'an edit') await slotHas(pg, 'Mine kept offline');
+      seen[how] = [await says(pg), await pg.evaluate(() => unsavedToDisk())];
+      assert.match(await pg.locator('#storage-warn.on').textContent(), /Lost access to the folder/, how + ': the warning stays');
+      assert.deepEqual(pg.__errs, []);
+    }
+    assert.deepEqual(seen, { 'Save, nothing changed': ['Saved in the browser', false], 'an edit': ['Saved in the browser', false] });
+  });
+
+  test('reconnecting a folder whose file already matches says it is saved there', { skip: skip() }, async t => {
+    const seen = {};
+    for (const how of ['after a reload', 'an offline edit taken back']) {
+      const pg = await folderPage(t);
+      await connect(pg);
+      await quiet(pg);
+      if (how === 'after a reload') {
+        await pg.evaluate(() => scheduleAutosave());   // as a view change does: the browser copy is the newer one
+        await quiet(pg);
+        await pg.reload();
+        await waitFn(pg, () => !!pendingDir);
+      } else {
+        await loseFolder(pg);
+        await openEnd(pg, 0);
+        await pg.keyboard.type(' offline');
+        await waitFn(pg, () => !!pendingDir && !fileBinding.folderHandle);
+        await pg.keyboard.press('Control+z');
+        await quiet(pg);
+      }
+      await reconnect(pg);
+      seen[how] = [await says(pg), await pg.evaluate(() => [documentEdits.dirty, root.children[0].text]), await inFile(pg)];
+      assert.deepEqual(pg.__errs, []);
+    }
+    const want = ['Saved to folder', [false, 'Mine'], ['Mine']];
+    assert.deepEqual(seen, { 'after a reload': want, 'an offline edit taken back': want });
+  });
+
+  test('reconnecting a folder that lacks an offline edit writes it, then says it is saved there', { skip: skip() }, async t => {
+    const pg = await folderPage(t);
+    await connect(pg);
+    await loseFolder(pg);
+    await openEnd(pg, 0);
+    await pg.keyboard.type(' offline');
+    await waitFn(pg, () => !!pendingDir && !fileBinding.folderHandle);
+    await reconnect(pg);
+    await waitFn(pg, () => !documentEdits.dirty);
+    assert.deepEqual([await says(pg), await inFile(pg)], ['Saved to folder', ['Mine offline']]);
+    assert.deepEqual(pg.__errs, []);
   });
 }

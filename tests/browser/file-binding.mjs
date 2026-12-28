@@ -49,7 +49,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
   const save = async (pg, { row = '#btn-save', to = 'c.opml' } = {}) => {
     await pg.evaluate(n => { window.__saveTo = n; }, to);
     await menu(pg, row);
-    await waitFn(pg, () => !dirty);
+    await waitFn(pg, () => !documentEdits.dirty);
   };
   const restorePoint = (pg, text) => waitFn(pg, t => earlierVersionForCurrentDoc()?.root.children[0]?.text === t, text);
   const restore = async (pg, text) => {
@@ -92,7 +92,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
       await saveFile();
       await commitFileName('renamed');
       await saveFile();
-      return { prompts, dirty };
+      return { prompts, dirty: documentEdits.dirty };
     });
     assert.equal(await read(pg, 'renamed.opml'), 'external edits');
     assert.deepEqual(result, { prompts: 2, dirty: true });
@@ -204,7 +204,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     assert.doesNotMatch(await read(pg, 'a.opml'), /EDIT-A/);
     assert.equal(await pg.evaluate(() => unsavedToDisk()), true, 'the copy did not save the original');
     await pg.evaluate(() => scheduleAutosave());
-    await waitFn(pg, () => !dirty);
+    await waitFn(pg, () => !documentEdits.dirty);
     assert.match(await read(pg, 'a.opml'), /EDIT-A/);
     assert.match(await read(pg, 'b.opml'), /ONLY-B/);
   });
@@ -589,7 +589,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
         if (overlapped) await second;   // let an out-of-order write finish before the old move
         release();
         await Promise.all([first, second]);
-        return { overlapped, dirty };
+        return { overlapped, dirty: documentEdits.dirty };
       }, fail);
       assert.match(await read(pg, 'a.opml'), /version two/);
       assert.deepEqual(result, { overlapped: false, dirty: false });
@@ -601,7 +601,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
   // carry one identity, as a copied file and a Save As do. Files outside the folder are in `elsewhere`.
   const elsewhere = (pg, name) => pg.evaluate(async n => (await (await (await (await navigator.storage.getDirectory())
     .getDirectoryHandle('elsewhere', { create: true })).getFileHandle(n, { create: true })).getFile()).text(), name);
-  const folderWritten = pg => waitFn(pg, () => !_wsWriting && !(fileBinding.folderHandle && dirty));
+  const folderWritten = pg => waitFn(pg, () => !_wsWriting && !(fileBinding.folderHandle && documentEdits.dirty));
   const inFolder = async t => {
     const pg = await start(t);
     await pg.evaluate(async () => {
@@ -865,7 +865,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     await loseFolder(pg);
     await edit(pg, 'ONLY-A offline');
     const waiting = await pg.evaluate(async () => {
-      const state = async () => [!!pendingDir, fileBinding.handle, (await idbGet(WORKSPACE_KEY))?.name, dirty];
+      const state = async () => [!!pendingDir, fileBinding.handle, (await idbGet(WORKSPACE_KEY))?.name, documentEdits.dirty];
       const out = [];
       window.showSaveFilePicker = async () => {   // slower than a refusal, as a person is
         await new Promise(r => setTimeout(r, 400)); throw new DOMException('Cancelled', 'AbortError');
@@ -907,7 +907,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     await edit(pg, 'ONLY-A typed meanwhile');
     await folderWritten(pg);
     assert.match(await read(pg, 'a.opml'), /ONLY-A typed meanwhile/, 'precondition: the folder file has the new letters');
-    assert.equal(await pg.evaluate(() => dirty), false, 'precondition: so the document counted as saved');
+    assert.equal(await pg.evaluate(() => documentEdits.dirty), false, 'precondition: so the document counted as saved');
 
     await pg.evaluate(() => window.__release());
     await pg.locator('#flash-hint', { hasText: /as a standalone file/ }).waitFor();
@@ -977,10 +977,10 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     const files = [await read(pg, 'a.opml'), await read(pg, 'b.opml')];
     assert.match(files[0], /slow quick/, 'the letters typed just before the switch are in the file of A');
     assert.equal(files[1], b, 'and the file of B is untouched');
-    assert.equal(await pg.evaluate(() => dirty), false);
+    assert.equal(await pg.evaluate(() => documentEdits.dirty), false);
 
     await type(' next');
-    await waitFn(pg, () => autosaveTimer === null && !dirty);
+    await waitFn(pg, () => autosaveTimer === null && !documentEdits.dirty);
     seen.afterNextEdit = await says();
     t.diagnostic(JSON.stringify(seen));
     assert.deepEqual(pg.__errs, []);
