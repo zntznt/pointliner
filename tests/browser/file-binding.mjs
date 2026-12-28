@@ -269,6 +269,40 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     await reopenStatus(t, true, false);
   });
 
+  test('file binding: Reopen must not bind a replacement document at the old path', { skip: skip() }, async t => {
+    const pg = await reloadedWithBanner(t);
+    const other = await read(pg, 'b.opml');
+    await pg.evaluate(async bytes => {
+      const w = await (await window.__disk('a.opml')).createWritable();
+      await w.write(bytes); await w.close();
+      lastAutosaveSavedAt = () => Date.now() + 60000;   // a newer browser clock cannot prove identity
+      await reopenPendingFile();
+    }, other);
+    assert.deepEqual(await onScreen(pg), ['ONLY-A saved']);
+    assert.equal(await pg.evaluate(() => currentSaveRoute()), 'pick');
+    await save(pg);
+    assert.equal(await read(pg, 'a.opml'), other);
+    assert.match(await read(pg, 'c.opml'), /ONLY-A saved/);
+    assert.deepEqual(pg.__errs, []);
+  });
+
+  test('file binding: Reopen leaves newer changes to the same document untouched', { skip: skip() }, async t => {
+    const pg = await reloadedWithBanner(t);
+    const changed = (await read(pg, 'a.opml')).replace('ONLY-A saved', 'external edit');
+    assert.match(changed, /external edit/);
+    await pg.evaluate(async bytes => {
+      const w = await (await window.__disk('a.opml')).createWritable();
+      await w.write(bytes); await w.close();
+      await reopenPendingFile();
+    }, changed);
+    assert.deepEqual(await onScreen(pg), ['ONLY-A saved']);
+    assert.equal(await pg.evaluate(() => currentSaveRoute()), 'pick');
+    await save(pg);
+    assert.equal(await read(pg, 'a.opml'), changed);
+    assert.match(await read(pg, 'c.opml'), /ONLY-A saved/);
+    assert.deepEqual(pg.__errs, []);
+  });
+
   test('file binding: an unreadable Reopen target stays detached and the browser copy survives', { skip: skip() }, async t => {
     const pg = await reloadedWithBanner(t);
     const original = await read(pg, 'a.opml');

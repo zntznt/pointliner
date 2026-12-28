@@ -49928,10 +49928,18 @@ document.getElementById('storage-warn-close').addEventListener('click', () => {
 async function bindReopenedFile(handle, current) {
   let differs;
   try {
-    const text = await (await handle.getFile()).text();
+    const file = await handle.getFile();
+    const text = await file.text();
     if (!current()) return false;
     const local = withFoldedActive(() => toOpml(root));
-    differs = !sameSavedOpml(local, text) && !sameSavedOpml(local, toOpml(fromOpml(text)));
+    const disk = sameSavedOpml(local, text) ? null : fromOpml(text);
+    differs = disk && !sameSavedOpml(local, toOpml(disk));
+    // A newer timestamp is a reason to stop, never proof that a file is ours.
+    if (differs && (disk.docId !== root.docId || file.lastModified > lastAutosaveSavedAt())) {
+      retireFileReopen();
+      flashError('The file may have changed elsewhere. Use Save As to keep your copy.');
+      return false;
+    }
   } catch (_) {
     if (current()) flashError('Could not read the file. Use Save As to keep your work.');
     return false;
