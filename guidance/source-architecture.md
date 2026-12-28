@@ -131,6 +131,11 @@ the individual modules. They own the shared VM fixtures and browser lifecycle re
 A module registers synchronously **at the original location**: browser shard selection
 uses the registration ordinal. Never register through a top-level await or a dynamic import.
 
+CI runs the browser suite in two round-robin halves. The required `browser-smoke`
+check passes only if both succeed. To reproduce one worker with Playwright installed,
+run `POINTLINER_REQUIRE_BROWSER=1 POINTLINER_BROWSER_SHARD=1/2 node --test tests/browser.mjs`
+(or `2/2`). Omit the shard variable to run all cases.
+
 - Put one related group in `tests/unit/<name>.mjs` or `tests/browser/<name>.mjs` with
   a lowercase kebab-case filename. See `unit/duration.mjs` and `browser/standalone-save.mjs`.
 - Statically import its exported `register…Tests` function in the entry point. Replace

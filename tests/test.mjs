@@ -33795,7 +33795,7 @@ const _wfTests = readFileSync(new URL('../.github/workflows/tests.yml', import.m
 test('#1427 CI runs the browser smoke, and installs what it needs', () => {
   assert.ok(/node --test tests\/browser\.mjs/.test(_wfTests),
     'the browser smoke must actually be invoked by CI, or it rots like any unrun guard');
-  assert.ok(between(_wfTests, '\n  browser-smoke:', '\n  mutation-browser-shard:').includes('npm ci --prefix tools/ci'),
+  assert.ok(between(_wfTests, '\n  browser-smoke-shard:', '\n  browser-smoke:').includes('npm ci --prefix tools/ci'),
     'playwright is installed at job time from the CI lockfile (#1892), which pins it and its tree; an ' +
     'unpinned install lets an upstream release turn the gate red with no change here');
   assert.ok(/playwright install .*chromium/.test(_wfTests),
@@ -33808,7 +33808,7 @@ test('#1427 CI runs the browser smoke, and installs what it needs', () => {
   // The offline job must stay offline. tests/test.mjs is the gate that works with no network, and
   // folding the browser checks into it would put a download on the common path.
   assert.ok(/^  node-tests:$/m.test(_wfTests), 'the offline job still exists');
-  const offline = between(_wfTests, '  node-tests:', '  browser-smoke:');
+  const offline = between(_wfTests, '  node-tests:', '  browser-smoke-shard:');
   assert.ok(!/npm install|playwright/.test(offline),
     'and carries no network dependency — that separation is the reason there are two jobs');
 });
@@ -33904,7 +33904,7 @@ test('#1892 every action is pinned by commit SHA, and every npm install is locke
 // each is the #1133 vacuity on its own: the self-test must run on the NEWEST Node, where the next
 // change of default will land first, and the tool must refuse to judge until it has passed.
 test('#1597 the mutation verdicts are proved on the current Node, and proved before they are trusted', () => {
-  const job = between(_wfTests, '\n  mutation-current-node:', '\n  browser-smoke:');
+  const job = between(_wfTests, '\n  mutation-current-node:', '\n  browser-smoke-shard:');
   assert.match(job, /\n {10}node-version: current\n/,
     'the self-test job must run the newest Node release, not the pinned one the rest of CI uses');
   assert.match(job, /\n {6}- run: node tools\/mutation-check\.mjs --self-test\n/,
@@ -33960,17 +33960,31 @@ test('the browser mutant shards CI runs judge every browser mutant exactly once'
     assert.equal(list(...flags).status, 2, `refuses ${flags.join(' ')}`);
 });
 
-test('the browser mutant verdict passes only when every shard succeeded', () => {
-  const shardJob = between(_wfTests, '\n  mutation-browser-shard:', '\n  mutation-browser:');
-  const job = between(_wfTests, '\n  mutation-browser:', '\n  layout-sweep:');
-  assert.match(job, /\n {4}needs: mutation-browser-shard\n {4}if: \$\{\{ always\(\) \}\}\n/,
+function checkShardVerdict(name, next) {
+  const shardJob = between(_wfTests, '\n  ' + name + '-shard:', '\n  ' + name + ':');
+  const job = between(_wfTests, '\n  ' + name + ':', '\n  ' + next + ':');
+  assert.ok(job.includes('\n    needs: ' + name + '-shard\n    if: ${{ always() }}\n'),
     'without always() a failed shard leaves the verdict skipped, which GitHub counts as passing');
   assert.doesNotMatch(shardJob + job, /continue-on-error/, 'a red shard stays red');
-  const step = /\n {6}- run: (.+)\n {8}env:\n {10}RESULT: \$\{\{ needs\.mutation-browser-shard\.result \}\}\n/.exec(job);
+  const step = /\n {6}- run: (.+)\n {8}env:\n {10}RESULT: \$\{\{ needs\.([\w-]+)\.result \}\}\n/.exec(job);
   assert.ok(step, 'the verdict reads the result of the shards');
+  assert.equal(step[2], name + '-shard');
   // Run the step itself against every result GitHub can hand it.
   const passes = RESULT => spawnSync('bash', ['-ec', step[1]], { env: { ...process.env, RESULT } }).status === 0;
   assert.deepEqual(['success', 'failure', 'cancelled', 'skipped', ''].filter(passes), ['success']);
+}
+
+test('the browser mutant verdict passes only when every shard succeeded', () => {
+  checkShardVerdict('mutation-browser', 'layout-sweep');
+});
+
+test('browser smoke CI runs both halves exactly once and requires both to pass', () => {
+  const job = between(_wfTests, '\n  browser-smoke-shard:', '\n  browser-smoke:');
+  assert.ok(job.includes('\n      fail-fast: false\n      matrix:\n        shard: [1, 2]\n'));
+  assert.ok(job.includes("      - run: node --test tests/browser.mjs\n        env:\n          POINTLINER_REQUIRE_BROWSER: '1'\n" +
+    "          POINTLINER_BROWSER_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}\n"));
+  assert.ok(_browserSrc.includes('const SHARD = parseShard(process.env.POINTLINER_BROWSER_SHARD);'));
+  checkShardVerdict('browser-smoke', 'mutation-browser-shard');
 });
 
 // ── the undefined-name gate (tools/check-undefined-names.mjs) ────────────────────────────────────
@@ -34097,8 +34111,9 @@ test('#1735 browser shards: every check belongs to exactly one shard, and a bad 
   assert.deepEqual(parseShard('2/3'), { index: 2, total: 3 });
   for (const bad of ['', undefined, '0/3', '4/3', '3', '1/0', '1/3x', ' 1/3'])
     assert.equal(parseShard(bad), null, `refuses ${JSON.stringify(bad)}`);
+  const checks = nonEmpty(_browserSrc.match(/^(?:  )?test\('/gm) || [], 'registered smoke cases');
   for (let total = 1; total <= 6; total++)
-    for (let k = 0; k < 200; k++) {
+    for (let k = 0; k < checks.length; k++) {
       const owners = [];
       for (let index = 1; index <= total; index++) if (inShard(k, { index, total })) owners.push(index);
       assert.deepEqual(owners, [k % total + 1], `check ${k} of ${total} shards`);
