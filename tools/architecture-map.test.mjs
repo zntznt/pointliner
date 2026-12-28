@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { posix } from 'node:path';
 import { Script } from 'node:vm';
 import { analyze, parseSource } from './architecture-map.mjs';
 import { inlineScripts } from './check-undefined-names.mjs';
@@ -38,7 +39,7 @@ test('manifest JS parts are complete strict-script units and match the shipped s
   const { code } = scripts[0];
   const graph = analyze(code);
   const js = JSON.parse(read('src/manifest.json')).filter(path => path.endsWith('.js'));
-  assert.equal(js.length, graph.domains.length + 1);
+  assert.equal(js[0], 'legacy/preamble.js');
   assert.equal(new Set(graph.domains).size, graph.domains.length);
   // Independent check of the assembler: splice only actual top-level import nodes.
   // Text inside a template or comment must never become a module insertion point.
@@ -46,8 +47,10 @@ test('manifest JS parts are complete strict-script units and match the shipped s
     let part = read('src/' + path);
     const { ast } = parseSource(part, 'module');
     for (const node of ast.body.filter(n => n.type === 'ImportDeclaration').reverse()) {
-      assert.match(node.source.value, /^\.\.\/core\/[a-z0-9-]+\.mjs$/);
-      const leaf = read('src/' + node.source.value.slice(3));
+      const prefix = '../'.repeat(path.split('/').length - 1);
+      assert.ok(node.source.value.startsWith(prefix));
+      assert.match(node.source.value.slice(prefix.length), /^core\/[a-z0-9-]+\.mjs$/);
+      const leaf = read(posix.join('src', posix.dirname(path), node.source.value));
       const end = parseSource(leaf, 'module').ast.body.at(-1);
       assert.equal(end.type, 'ExportNamedDeclaration');
       const [start, stop] = node.range;
@@ -57,10 +60,25 @@ test('manifest JS parts are complete strict-script units and match the shipped s
     return part;
   });
   assert.equal(parts[0].trim(), "'use strict';");
+  const groups = new Set();
+  let previous;
   for (const [i, part] of parts.entries()) {
     new Script("'use strict';\n" + part, { filename: js[i] });
-    if (i) assert.ok(part.trimStart().startsWith('// ═') && part.includes('DOMAIN: ' + graph.domains[i - 1]), js[i]);
+    if (!i) continue;
+    const [, group] = js[i].split('/');
+    const banners = part.match(/^\/\/ ═+ DOMAIN: .+ ═+\s*$/gm) || [];
+    if (group !== previous) {
+      assert.ok(!groups.has(group), 'non-contiguous domain: ' + group);
+      assert.equal(banners.length, 1, js[i]);
+      assert.ok(part.trimStart().startsWith(banners[0].trim()), js[i]);
+      assert.ok(banners[0].includes('DOMAIN: ' + graph.domains[groups.size] + ' ═'), js[i]);
+      groups.add(group);
+      previous = group;
+    } else {
+      assert.equal(banners.length, 0, js[i]);
+    }
   }
+  assert.equal(groups.size, graph.domains.length);
   // The opening tag's line ending belongs to the shell.
   assert.ok(code === '\n' + parts.join(''), 'all application JavaScript comes from the declared parts');
 });

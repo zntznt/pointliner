@@ -2475,7 +2475,7 @@ test('each code index entry links to the editable file declaring that symbol', (
   let source;
   for (const line of _codeIndex.split('\n')) {
     if (line.startsWith('#')) source = null;
-    const link = /^\[`(src\/(?:core|legacy)\/[a-z0-9-]+\.m?js)`\]\(\.\.\/\1\)$/.exec(line);
+    const link = /^\[`(src\/(?:core|legacy(?:\/[a-z0-9-]+)?)\/[a-z0-9-]+\.m?js)`\]\(\.\.\/\1\)$/.exec(line);
     if (link) {
       source = link[1];
       if (!declarations.has(source)) {
