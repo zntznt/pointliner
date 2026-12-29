@@ -2,6 +2,29 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 
 export function registerDocumentRestoreTests({ test, fnBody, _src, between, c, loadCores }) {
+  test('document initialization: restored tasks use incoming sequence keywords, never the outgoing cache', () => {
+    const ctx = loadCores()._context;
+    const run = code => vm.runInContext(code, ctx);
+    run(`
+      const restoreTask = declared => {
+        const r = mkRoot(); r.docId = 'task-doc'; r.seed = 42;
+        const task = mkNode('#BACKLOG draft the intro', 'todo');
+        if (declared) {
+          const decl = mkNode('states [[seq:s1]]');
+          decl.seq = [{ key: 's1', name: 'Flow', states: ['BACKLOG', 'SHIPPED'], doneFrom: 1 }];
+          r.children.push(decl);
+        }
+        r.children.push(task);
+        knownStates(); // warm the outgoing document's caches
+        if (!applyAutosaveData({ root: r })) throw Error('restore failed');
+        return nodeById(task.id).text;
+      };
+    `);
+    assert.equal(run('restoreTask(true)'), '#BACKLOG draft the intro');
+    assert.equal(run('restoreTask(false)'), '- [ ] #BACKLOG draft the intro');
+    assert.equal(run('restoreTask(true)'), '#BACKLOG draft the intro');
+  });
+
   test('recovery read: legacy views, partial restores and snapshot ownership', () => {
     const ctx = loadCores()._context;
     const run = code => vm.runInContext(code, ctx);
