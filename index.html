@@ -39723,7 +39723,7 @@ async function handleExternalChange(canReloadLossless) {
       if (choice === 'copy') {
         const base = name.replace(/\.opml$/i, '') + '-mine.opml';
         const claim = await claimWorkspaceName(dir, base, current, async copyName => {
-          await safeWriteOpml(dir, copyName, withFoldedActive(() => toOpml(root)));
+          await safeWriteOpml(dir, copyName, withFoldedActive(() => toOpml({ ...root, docId: uid() })));
         });
         if (!claim || !current()) return;
         copyName = claim.name;
@@ -39766,12 +39766,9 @@ async function handleExternalChange(canReloadLossless) {
 }
 
 // sync-safety: the 3-way reconcile prompt. Modeled on openConfirmDialog (same io-card
-// harness, fully keyboard-solvable — Tab between buttons, Enter activates the focused
-// one). Resolves to 'mine' | 'theirs' | 'copy' | 'later'. Escape / backdrop / being
-// superseded resolve 'later' — decide later, write nothing — because dismissal is the
-// least-informed gesture and must never pick the destructive option (#845: a 'mine'
-// default would overwrite the disk version, i.e. another device's work, on a
-// bare Escape). `cleanTwoTab` only adjusts the copy: the local doc has no unsaved
+// harness, fully keyboard-solvable). Resolves to 'mine' | 'theirs' | 'copy' | 'later'.
+// Every dismissal, and Enter anywhere but on a choice, resolves 'later' and writes
+// nothing (#845). `cleanTwoTab` only adjusts the copy: the local doc has no unsaved
 // edits, but another tab holds it so the silent reload was suppressed (#847).
 function openReconcileDialog(name, cleanTwoTab) {
   return new Promise(resolve => {
@@ -39780,18 +39777,32 @@ function openReconcileDialog(name, cleanTwoTab) {
 
     const msg = document.createElement('p');
     msg.className = 'io-lede';
-    msg.textContent = cleanTwoTab
-      ? '“' + displayName(name) + '” was updated elsewhere, and it is also open in another tab of this browser. Choose which version to keep. Nothing is overwritten until you pick; press Escape to decide later.'
-      : '“' + displayName(name) + '” was updated elsewhere (another device or sync) while you had unsaved changes here. Choose which version to keep. Nothing is overwritten until you pick; press Escape to decide later.';
+    msg.textContent = '“' + displayName(name) + '” changed on disk' + (cleanTwoTab
+      ? ' and is open in another tab. This tab has no unsaved changes. Loading from disk clears its undo history.'
+      : ' while you had unsaved edits here.')
+      + ' Close or press Escape to decide later. Folder saving stays paused.';
     ioCard.appendChild(msg);
 
-    // Stacked footer (io-foot-stack): three full-width choices read as "pick one"
-    // and fit the 400px card where a single flex row would overflow. Danger last (§7.6).
+    // Safest first, danger last (§7.6). The consequences sit in the scrolling body: the foot is sticky.
     const foot = document.createElement('div'); foot.className = 'io-foot io-foot-stack';
-    const mineBtn   = document.createElement('button'); mineBtn.className = 'io-btn danger'; mineBtn.textContent   = 'Keep my version';
-    const theirsBtn = document.createElement('button'); theirsBtn.className = 'io-btn';      theirsBtn.textContent = 'Load the disk version';
-    const copyBtn   = document.createElement('button'); copyBtn.className = 'io-btn';        copyBtn.textContent   = 'Save mine as a copy';
-    foot.append(theirsBtn, copyBtn, mineBtn); ioCard.appendChild(foot);
+    function addChoice(result, cls, label, consequence) {
+      const p = document.createElement('p'); p.className = 'io-lede';
+      const term = document.createElement('strong'); term.textContent = label + ': ';
+      const what = document.createElement('span'); what.id = 'reconcile-' + result; what.textContent = consequence;
+      p.append(term, what); ioCard.appendChild(p);
+      const b = document.createElement('button'); b.className = cls; b.textContent = label;
+      b.setAttribute('aria-describedby', what.id);
+      b.addEventListener('click', () => finish(result));
+      foot.append(b);
+      return b;
+    }
+    const copyBtn = addChoice('copy', 'io-btn primary', 'Save mine as a copy',
+      'keeps both versions. Saves yours in a new file and opens the disk version here.');
+    const theirsBtn = addChoice('theirs', 'io-btn', 'Load the disk version',
+      'replaces this tab’s version. A browser restore point is saved if space allows.');
+    const mineBtn = addChoice('mine', 'io-btn danger', 'Keep my version',
+      'overwrites the file. No copy of the disk version is kept.');
+    ioCard.appendChild(foot);
 
     let done = false;   // #844: idempotent finish; a stale/superseded listener can never act
     function finish(result, superseded) {
@@ -39801,9 +39812,6 @@ function openReconcileDialog(name, cleanTwoTab) {
       if (!superseded) closeIo();
       resolve(result);
     }
-    copyBtn.addEventListener('click',   () => finish('copy'));
-    theirsBtn.addEventListener('click', () => finish('theirs'));
-    mineBtn.addEventListener('click',   () => finish('mine'));
 
     function onKey(e) {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish('later'); }
@@ -39818,7 +39826,7 @@ function openReconcileDialog(name, cleanTwoTab) {
 
     dialogSession.open(() => finish('later'));   // #845: Escape / backdrop → decide later, change NOTHING (never the destructive overwrite)
     ioCard.setAttribute('aria-label', 'This document changed on disk');
-    theirsBtn.focus();   // a sensible neutral default; Enter here takes the disk version
+    copyBtn.focus();   // the one choice that keeps both versions
   });
 }
 
