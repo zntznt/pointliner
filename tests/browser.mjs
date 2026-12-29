@@ -9825,6 +9825,80 @@ test('#1519 undo reaches the document from inside a strip, and the text chords s
   await pg.close();
 });
 
+test('Narrow File status keeps the save instructions after a long name', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  try {
+    await pg.setViewportSize({ width: 320, height: 568 });
+    await pg.evaluate(() => {
+      openFileMenu();
+      document.getElementById('fm-status').textContent = fmStatusLine({
+        fileName: 'Quarterly'.repeat(14) + '.opml', route: 'pick', folder: false
+      });
+    });
+    await settle(pg);
+    const status = await pg.locator('#fm-status').evaluate(el => ({
+      text: el.textContent, clipped: el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight
+    }));
+    assert.match(status.text, /to save back to it$/);
+    assert.equal(status.clipped, false);
+  } finally { await touchCtx.close(); }
+});
+
+test('Narrow commands keep list and detail reachable above the keyboard', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  try {
+    await pg.setViewportSize({ width: 320, height: 640 });
+    await pg.evaluate(() => {
+      launchBuilder();
+      Object.defineProperty(visualViewport, 'height', { configurable: true, value: 364 });
+      visualViewport.dispatchEvent(new Event('resize'));
+    });
+    await settle(pg);
+    const bounds = () => pg.evaluate(() => {
+      const rect = sel => document.querySelector(sel).getBoundingClientRect();
+      const list = rect('.builder-nav'), detail = rect('.builder-pane');
+      return [list.width >= 290, list.height >= 60, list.bottom <= detail.top + 1,
+        detail.height >= 100, detail.bottom <= visualViewport.height + visualViewport.offsetTop];
+    });
+    assert.deepEqual(await bounds(), Array(5).fill(true), 'list and detail fit together');
+    await pg.evaluate(() => {
+      Object.defineProperty(visualViewport, 'offsetTop', { configurable: true, value: 52 });
+      visualViewport.dispatchEvent(new Event('scroll'));
+    });
+    await settle(pg);
+    assert.equal(await pg.locator('#io-card').evaluate(el => Math.round(el.getBoundingClientRect().top)), 60);
+    const beforeZoom = await pg.locator('.builder-wrap').evaluate(el => el.clientHeight);
+    await pg.evaluate(() => {
+      Object.defineProperty(visualViewport, 'scale', { configurable: true, value: 1.5 });
+      Object.defineProperty(visualViewport, 'height', { configurable: true, value: 242 });
+      visualViewport.dispatchEvent(new Event('resize'));
+    });
+    assert.equal(await pg.locator('.builder-wrap').evaluate(el => el.clientHeight), beforeZoom, 'pinching is not a keyboard resize');
+    await pg.evaluate(() => {
+      delete visualViewport.scale;
+      delete visualViewport.offsetTop;
+      Object.defineProperty(visualViewport, 'height', { configurable: true, value: 364 });
+      visualViewport.dispatchEvent(new Event('resize'));
+    });
+    const search = pg.locator('.builder-search');
+    await search.fill('link');
+    const item = pg.locator('.builder-item').filter({ has: pg.locator('.cmd-label', { hasText: /^Link$/i }) }).first();
+    await item.click({ timeout: 3000 });
+    await settle(pg);
+    assert.deepEqual(await bounds(), Array(5).fill(true), 'form and list both fit');
+    await pg.keyboard.press('ArrowRight');
+    assert.ok(await pg.evaluate(() => document.activeElement.matches('.builder-field-input')));
+    await pg.keyboard.press('Shift+Tab');
+    assert.ok(await pg.evaluate(() => document.activeElement.matches('.builder-item.active')));
+    await pg.evaluate(() => {
+      delete visualViewport.height;
+      visualViewport.dispatchEvent(new Event('resize'));
+    });
+    await settle(pg);
+    assert.ok(await pg.locator('.builder-pane').evaluate(el => el.getBoundingClientRect().bottom > 600));
+  } finally { await touchCtx.close(); }
+});
+
 // 77. #1520 — in the Guided command builder, the phone's MAIN `@` and `/` menu, 48 of 89 command
 // NAMES rendered at `clientWidth 0` (descriptions too), leaving a column of bare syntax fragments.
 // 14 were still at zero on a 1280px desktop, so this was never only a narrow defect.

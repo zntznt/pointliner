@@ -2060,10 +2060,10 @@
     {
       "id": "uxp171-narrow-nav-reverted",
       "suite": "unit",
-      "why": "widening the nav is the naive fix and it reverts UXP-171's remedy for the same overlay",
+      "why": "a fixed-width sidebar clips the phone command list",
       "file": "index.html",
-      "find": "\n  .builder-nav{width:150px}",
-      "replace": "\n  .builder-nav{width:260px}",
+      "find": "\n  .builder-nav{width:100%;max-height:40%;",
+      "replace": "\n  .builder-nav{width:260px;max-height:40%;",
       "kills": "#1520 the builder row gives the name the width and stacks the syntax"
     },
     {

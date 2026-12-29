@@ -14377,11 +14377,10 @@ test('#1520 the builder row gives the name the width and stacks the syntax', () 
   assert.ok(_src.includes('.builder-item>.cmd-info{display:flex;flex-direction:column;min-width:0;flex:1;gap:1px}'),
     'the name column must not carry a min-width floor: it overflows the nav instead of wrapping');
 
-  // UXP-171's remedy is UNTOUCHED. Its `.builder-nav{width:150px}` inside the narrow media query is
-  // the proximate cause of the squeeze, and widening or removing it trades this bug for that one
-  // ("Builder has no responsive layout"). The fix is at the ROW, not the column.
-  assert.ok(_src.includes('\n  .builder-nav{width:150px}'),
-    "UXP-171's narrow builder nav must survive — reverting it is not the fix");
+  // UXP-171: phone list and detail each get the full width, never a desktop sidebar.
+  assert.ok(_src.includes('\n  .builder-body{flex-direction:column}') &&
+    _src.includes('\n  .builder-nav{width:100%;max-height:40%;'),
+    'the narrow command list stacks above the detail pane');
   assert.ok(_src.includes('\n.builder-nav{width:260px;'),
     'and the wide default is unchanged too');
 });
@@ -35164,10 +35163,9 @@ test('UXP-261 the narrow-sheet block wins its own top margin', () => {
   const i = _src.indexOf('@media(max-width:560px){\n');
   assert.ok(i > -1, 'the narrow-sheet block must exist');
   const blk = _src.slice(i, _src.indexOf('\n}\n', i));
-  for (const cls of ['guide-open', 'builder-open'])
-    assert.ok(new RegExp(`#io-card\\.${cls}\\{margin-top:8px`).test(blk),
-      `#io-card.${cls} must restate margin-top inside the narrow block — equal specificity plus ` +
-      'later source order is what beats the global 5vh; omitting it is the whole defect');
+  assert.ok(blk.includes('#io-card.guide-open{margin-top:8px'), 'guide keeps the 8px gutter');
+  assert.ok(blk.includes('#io-card.builder-open{margin-top:calc(8px + var(--builder-top,0px))'),
+    'builder keeps the same gutter relative to the visible viewport');
   // The global 5vh rules stay: they are correct above the breakpoint.
   assert.ok(/#io-card\.guide-open\{width:min\(760px[^}]*margin-top:5vh/.test(_src),
     'the wide-layout 5vh margin is deliberate and must remain');

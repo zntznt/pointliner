@@ -34,6 +34,16 @@ function launchBuilder() {
   openBuilder(null);
 }
 
+// A software keyboard can shrink and pan the visual viewport without changing dvh.
+// The narrow layout consumes these values; leave pinch zoom to the browser.
+function fitBuilderViewport() {
+  const vv = window.visualViewport;
+  if (!vv || !ioCard.classList.contains('builder-open') || vv.scale > 1) return;
+  ioCard.style.setProperty('--builder-top', vv.offsetTop + 'px');
+  ioCard.style.setProperty('--builder-height', vv.height + 'px');
+}
+for (const type of ['resize', 'scroll']) window.visualViewport?.addEventListener(type, fitBuilderViewport);
+
 function openBuilder(trigger) {
   if (!builderState) return;
   // Re-entrancy guard: if the builder is already open (e.g., IME composition fires
@@ -43,6 +53,7 @@ function openBuilder(trigger) {
   hideSlashMenu(); hideBraceMenu();
   armChromeReturn();
   ioCard.classList.add('builder-open');
+  fitBuilderViewport();
   ioCard.setAttribute('aria-label', 'All commands');
   ioCard.setAttribute('aria-labelledby', 'builder-title');   // UXP-181
   syncBuilderBtn();

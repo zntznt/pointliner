@@ -3719,6 +3719,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 - `syncBuilderBtn` — Keep the toolbar Command-browser button's pressed state in sync with the modal.
 - `launchBuilder` — The builder's visible front door (UXP-178): open it WITHOUT a typed /@{ trigger, from the
+- `fitBuilderViewport` — A software keyboard can shrink and pan the visual viewport without changing dvh.
 - `openBuilder`
 - `builderStepBack` — Escape in All commands: out of the form that is open, else out of the window.
 

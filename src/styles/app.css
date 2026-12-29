@@ -198,7 +198,7 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 .fm-title:hover{background:var(--hbg);outline:1px solid var(--bdr);outline-offset:0}
 .fm-title:focus-visible{background:var(--hbg);outline:2px solid var(--acc);outline-offset:-2px}/* #399: keyboard focus gets the standard ring, not the hover hairline (inset, matching the file-menu rows) */
 .fm-title.editing{overflow:visible;text-overflow:clip;background:var(--bg);outline:2px solid var(--acc);cursor:text}
-.fm-status{font-size:var(--fs-xs);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fm-status{font-size:var(--fs-xs);color:var(--muted);line-height:1.4;white-space:normal;overflow-wrap:anywhere}
 /* section labels */
 .fm-group{font-size:var(--fs-label);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:8px 10px 4px}
 /* file-menu rows: accent-tinted hover, icon + label light up, shortcut chips */
@@ -2016,9 +2016,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
    canonical teaching row. A `min-width` floor on `.cmd-info` was the wrong shape and was measured
    as such: it pushed the row past the 150px nav, so the names were "visible" by clientWidth and
    CLIPPED on screen -- the presence-vs-rendering trap that let UXP-250 ship this in the first
-   place, reproduced one level along. The check now measures against the nav's own rect.
-   Nothing here touches `.builder-nav{width:150px}` -- that is UXP-171's remedy for the same
-   overlay, and narrowing or widening it would trade this bug for that one. */
+   place, reproduced one level along. The check now measures against the nav's own rect. */
 .builder-item{flex-wrap:wrap}
 .builder-item>.cmd-info{display:flex;flex-direction:column;min-width:0;flex:1;gap:1px}
 .builder-item>.builder-typed{flex-basis:100%;margin-left:26px;max-width:calc(100% - 26px);overflow:hidden;text-overflow:ellipsis}
@@ -2553,12 +2551,14 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
      because #io-back is overflow:visible and nothing scrolls to reveal them. */
   #io-card.guide-open{margin-top:8px;width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}
   .guide-wrap{height:calc(100dvh - 16px)}
-  #io-card.builder-open{margin-top:8px;width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}
-  .builder-wrap{height:calc(100dvh - 16px)}
-  .builder-nav{width:150px}
-  .builder-body:has(.builder-form){flex-direction:column}
-  .builder-body:has(.builder-form) .builder-nav{width:100%;max-height:25%;border-right:none;border-bottom:1px solid var(--bdr)}
-  .builder-body:has(.builder-form) .builder-pane{min-height:0}
+  /* Share the available height, not the width. Keep the list reachable while a form is open. */
+  #io-card.builder-open{margin-top:calc(8px + var(--builder-top,0px));width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}
+  .builder-wrap{height:calc(min(100dvh,var(--builder-height,100dvh)) - 18px)}
+  .builder-body{flex-direction:column}
+  .builder-nav{width:100%;max-height:40%;border-right:none;border-bottom:1px solid var(--bdr)}
+  .builder-item .cmd-label{white-space:normal;overflow-wrap:anywhere}
+  .builder-body:has(.builder-form,.io-foot) .builder-nav{max-height:max(68px,25%)}
+  .builder-pane{min-height:0;overflow-wrap:anywhere}
   .builder-wrap:has(.builder-form) .builder-search-wrap{grid-column:1/-1}
   /* Title and close, then search and Insert: beside the title the box had no room for one letter at 360px. */
   .builder-header{display:grid;grid-template-columns:1fr auto;gap:8px 12px}
