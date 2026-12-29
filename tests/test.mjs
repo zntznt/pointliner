@@ -27105,6 +27105,8 @@ test('#1192 the chooser leads with everyday domains, then blank and the tour, ev
   // The ownership half is what reached the two panelists who never want a number at all.
   assert.ok(fn.includes('Notes that compute.'), 'the welcome leads with what the app is');
   assert.ok(fn.includes('Your file, offline, no account.'), 'and states the ownership fact');
+  assert.ok(fn.includes('Pointliner saves in this browser as you type. Save to a file to keep a separate copy.'), 'distinguish browser autosave from keeping a file');
+  assert.ok(!fn.includes('keeps earlier versions'), 'a best-effort restore point is not a version history');
   // Quick picks: real starter ids, everyday domains leading. #1214 REVERSAL (recorded): the LEAD row
   // is now entirely everyday — three non-RPG panelists read a single oracle in the top row as "wrong
   // app, this is for D&D." The origin is NOT removed; it stays in "More templates" directly under the
@@ -31665,7 +31667,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1162135;
+  const MAX_COMMENT_BYTES = 1161900;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +

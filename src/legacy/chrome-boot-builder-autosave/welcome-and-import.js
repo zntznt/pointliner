@@ -318,11 +318,9 @@ function openStarterGallery(opts = {}) {
 
   const intro = document.createElement('p');
   intro.className = 'io-lede';
-  // The identity line. Two facts and an instruction, no pitch (§3c): what the app is, what
-  // to do next, and that the file is yours. The ownership line carries the whole safety story:
-  // it saves itself, you own the file, and earlier versions are kept so you can roll back. (#1192, #1268)
+  // Browser storage is not a backup or a version history.
   intro.textContent = welcome
-    ? 'Notes that compute. Pick a starting point close to what you are here to do, or start blank. Your file, offline, no account. It saves itself as you type, and keeps earlier versions you can roll back to.'
+    ? 'Notes that compute. Pick a starting point or start blank. Your file, offline, no account. Pointliner saves in this browser as you type. Save to a file to keep a separate copy.'
     : 'Drop a ready-made, fully live example into this document. Click any pill inside it to play, then delete it when you are done.';
   ioCard.appendChild(intro);
 
