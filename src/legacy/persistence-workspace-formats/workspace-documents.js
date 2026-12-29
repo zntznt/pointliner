@@ -52,7 +52,7 @@ async function switchWorkspaceDoc(name) {
     startWorkspaceWatch();                                      // sync-safety: watch the newly-open file
     await rememberFolderDoc(docLocation.directory, name);   // this is now the doc reopen-on-load restores
     if (root !== incoming || docLocation.directory !== dir || docLocation.name !== name || fileBinding.folderHandle !== fh) return false;
-    _wsWarned = false; registerWorkspaceTab(); refreshWorkspaceIndex(); return true;  // affordance registers the tab + renders the strip
+    resetWorkspaceWarn(); registerWorkspaceTab(); refreshWorkspaceIndex(); return true;  // affordance registers the tab + renders the strip
   } catch (e) {
     flashError('Could not open “' + displayName(name) + '”: ' + (e.message || e));
     // #843 self-heal: a tab whose file cannot be opened (deleted or renamed outside the
@@ -166,7 +166,7 @@ async function saveToWorkspaceDoc() {
     if (!reserved || !current()) return;
     const { name, handle: fh } = reserved;
     target = fh;
-    fileBinding.folder(fh); docLocation.folderFile(name); _wsWarned = false;
+    fileBinding.folder(fh); docLocation.folderFile(name); resetWorkspaceWarn();
     if (!await writeH(fh, { creating: true })) return;     // only an empty, newly allocated file can be initialized
     startWorkspaceWatch();             // sync-safety: watch the newly folder-backed file
     await rememberFolderDoc(dir, name);

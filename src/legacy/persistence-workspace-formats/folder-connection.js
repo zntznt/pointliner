@@ -29,8 +29,8 @@ async function connectWorkspace() {
     if (!await writeH(fh, { creating: true })) return;
     if (!current()) return;
     fileBinding.folder(fh);
-    _wsWarned = false;
     docLocation.connect(dir);
+    resetWorkspaceWarn();
     docLocation.folderFile(name);
     // Anchor to what we just wrote. Until then our own write reads as someone else's, so checks and autosaves wait in the lane.
     const anchored = anchorWorkspaceFile().then(() => 'edited').finally(() => { _wsWriting = null; });
@@ -69,7 +69,7 @@ async function connectAdoptExisting(dir, name) {
   catch (_) { fileRoot = null; }
   // The blank document may have become real work while the existing file was read.
   if (!current() || documentEdits.generation !== generation) return;
-  docLocation.connect(dir); _wsWarned = false;
+  docLocation.connect(dir); resetWorkspaceWarn();
   if (fileRoot) {
     // No restoreFocusId: this path only runs when the current doc is blank, so there is no zoom that
     // belongs to the file being opened.
@@ -277,6 +277,6 @@ async function reopenWorkspaceDoc(dir, name) {
   fileVersions.observe(file);
   if (localAhead) markDirty();                           // after the anchor: the debounce writes the kept copy, checked against it
   startWorkspaceWatch();                                 // sync-safety: watch the reopened file
-  _wsWarned = false;
+  resetWorkspaceWarn();
   return told ? 'told' : true;
 }

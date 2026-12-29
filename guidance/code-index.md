@@ -3789,6 +3789,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `storageWarnBtn`
 - `_warnAction` — The action button is mode-aware: normally "Save to file", the reconnect banner (folder needs a
 - `storageWarnExamples` — A second action shown ONLY on the first-run examples banner, beside "Start a blank document". (#565)
+- `showRecoveryBanner` — Recovery messages can replace a live invitation without a dismissal in between.
 - `showReconnectBanner` — A folder was connected in a previous session and its handle is still stored, but the
 - `pendingFile` — A stored standalone handle may need permission again after reload.
 - `reopenGeneration`
@@ -3807,6 +3808,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `showSnapshotBanner` — Shared-snapshot banner (UXP-102). A self-contained-HTML recipient's edits autosave but are
 - `showStorageWarn`
 - `hideStorageWarn`
+- `resetWorkspaceWarn` — A successful reconnect or Save as retires the folder prompt, not a newer browser warning.
 - `showWorkspaceWarn` — Lost-workspace-access banner (brief #4). Reuses the dismissible #storage-warn alert
 
 [`src/legacy/chrome-boot-builder-autosave/autosave-queue.js`](../src/legacy/chrome-boot-builder-autosave/autosave-queue.js)
