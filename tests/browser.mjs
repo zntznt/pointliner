@@ -10106,7 +10106,7 @@ test('Calendar notices clear the sticky phone footer even when flashed before op
       await pg.evaluate(() => flashError('Calendar could not be saved'));
     }
     await pg.waitForFunction(() => document.getElementById('flash-hint')?.style.opacity === '1', null, { timeout: 2000 });
-    await pg.waitForTimeout(250); // allow the card entrance animation to finish
+    await settle(pg); // measure after the card entrance animation
     const gap = await pg.evaluate(() => document.querySelector('#io-card .io-foot').getBoundingClientRect().top
       - document.getElementById('flash-hint').getBoundingClientRect().bottom);
     assert.ok(gap >= 0, width + ': footer gap ' + gap);
