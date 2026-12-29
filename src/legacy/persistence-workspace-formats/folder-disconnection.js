@@ -8,8 +8,7 @@ async function teardownWorkspace() {
     fileVersions.detach(fileBinding.folderHandle);
   }
   docLocation.disconnect();
-  fileBinding.leaveFolder(); _wsWarned = false;
-  if (_warnAction === 'reconnect') { hideStorageWarn(); _warnAction = 'save'; }   // no folder left to reconnect
+  fileBinding.leaveFolder(); resetWorkspaceWarn();
   stopWorkspaceWatch();                     // sync-safety: stop watching, drop the anchor
   openTabs = [];
   try { await idbDel(WORKSPACE_KEY); } catch (_) {}

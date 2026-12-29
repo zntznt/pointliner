@@ -292,13 +292,14 @@ function mtMoveRowTo(node, from, to) {
 // Reuses the agenda's pure cells model (agendaMonthCells over calendarMonthGrid);
 // the month anchor is session-only view state (like the agenda's own month). Rows
 // without a parseable date are surfaced in a strip, never silently dropped (P4).
-const _calMonthByNode = new Map();   // nodeId -> epochDay anchor (session-only)
+const _calMonthByNode = new WeakMap();   // node -> { anchor, openDay }, never serialized
 function buildCalendarWidget(node, model, readOnly) {
   const collapsed = mtCollapsedHost(node, model, readOnly, 'mt-cal-host'); if (collapsed) return collapsed;
   const di = node.view.dateBy;
   const lastRow = mtLastDataRow(node, model);
   const { items, undated } = calBaseItems(model, di, lastRow);
-  const anchor = _calMonthByNode.get(node.id) ?? dueDateToday();
+  const view = _calMonthByNode.get(node);
+  const anchor = view?.anchor ?? dueDateToday();
   const cells = agendaMonthCells(items, anchor);
   // #527: calMonthTitle speaks the active calendar ("Hammer 1005"), in the same CAL_MONTHS voice
   // as every other month pane, never the LOCALE-dependent toLocaleDateString (P1).
@@ -320,10 +321,13 @@ function buildCalendarWidget(node, model, readOnly) {
   for (const cell of cells) {
     h += `<div class="cv-cell${cell.inMonth ? '' : ' cv-out'}${cell.isToday ? ' cv-today-cell' : ''}">`
       + `<span class="cv-dom">${cell.dom}</span>`;
-    cell.items.slice(0, 3).forEach(it => {
+    const more = cell.items.length - 3, open = more > 0 && view?.openDay === cell.epochDay;
+    (open ? cell.items : cell.items.slice(0, 3)).forEach(it => {
       h += `<div class="cv-chip">${mtCellHtml(node, String(model.rows[it.r]?.[0] || ''), 0)}</div>`;
     });
-    if (cell.items.length > 3) h += `<div class="cv-more">+${cell.items.length - 3}</div>`;
+    if (more > 0) h += `<button type="button" class="agd-more cv-more" data-day="${cell.epochDay}" aria-expanded="${open}"`
+      + ` aria-label="${escQ((open ? 'Show less' : `Show ${more} more row${more === 1 ? '' : 's'}`) + ' for ' + calDayLabel(cell.epochDay))}">`
+      + `${open ? 'Show less' : `+${more} more`}</button>`;
     h += '</div>';
   }
   h += '</div>';
@@ -331,17 +335,21 @@ function buildCalendarWidget(node, model, readOnly) {
     h += `<div class="cv-undated">${undated.length} row${undated.length === 1 ? '' : 's'} without a date (shown in Table view)</div>`;
   host.innerHTML = h;
   mtWireBaseChrome(host, node);
-  host.querySelectorAll('.cv-btn').forEach(b => {
-    const go = () => {
-      const nav = +b.dataset.nav;
-      const cur = _calMonthByNode.get(node.id) ?? dueDateToday();
-      _calMonthByNode.set(node.id, nav === 0 ? dueDateToday() : addMonths(cur, nav));
-      refreshTable(node);   // rebuilds the widget: restore focus to the same nav control
-      mtHost(node.id)?.querySelector(`.cv-btn[data-nav="${nav}"]`)?.focus();
+  host.querySelectorAll('.cv-btn, .cv-more').forEach(b => {
+    const activate = () => {
+      const nav = b.dataset.nav, day = Number(b.dataset.day);
+      const refocus = nav != null || b === document.activeElement, x = host.scrollLeft;
+      if (nav != null) _calMonthByNode.set(node, { anchor: +nav === 0 ? dueDateToday() : addMonths(anchor, +nav) });
+      else _calMonthByNode.set(node, { anchor, openDay: view?.openDay === day ? null : day });
+      const fresh = buildTableWidget(node, readOnly);   // not refreshTable: it re-runs the formulas, which writes node.text
+      host.replaceWith(fresh); sayLongDecimalShown(); scheduleReconcile();
+      fresh.scrollLeft = x;
+      if (refocus) fresh.querySelector(nav != null ? `.cv-btn[data-nav="${nav}"]` : `.cv-more[data-day="${day}"]`)?.focus();
     };
-    b.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); go(); });
+    b.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); });
+    b.addEventListener('click', e => { e.stopPropagation(); activate(); });
     b.addEventListener('keydown', e => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); go(); }
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); activate(); }
     });
   });
   return host;

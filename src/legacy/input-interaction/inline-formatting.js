@@ -11,7 +11,7 @@ function updateSelToolbar() {
     // but not for the full-cell selection placed by Tab/Enter/arrow navigation
     const cell = anchorEl?.closest?.('.mt-cell');
     const cellOk = cell && document.activeElement === cell && mtNavSel !== cell;
-    if (!cellOk && (!cnt || !cnt.dataset.editing)) { hideSelTb(); return; }
+    if (!cellOk && (!cnt || !cnt.dataset.editing || cnt.dataset.wordDrag)) { hideSelTb(); return; }
     const rect = range.getBoundingClientRect();
     if (!rect.width) { hideSelTb(); return; }
     selTb.classList.toggle('cell-sel', !!cellOk);
@@ -38,34 +38,17 @@ document.addEventListener('mousedown', e => {
   if (pointSelection.size > 0 && !e.target.closest('.sel-check') && !e.target.closest('#node-sel-bar') && !e.target.closest('#bpop') && !e.target.closest('.bullet'))
     e.target.closest('#outline') ? dropSelection(pointSelection.cursor || pointSelection.anchor) : clearSelection();   // in the outline, the press says where focus goes
 });
-// #1210: route an empty-canvas click into a point. The document area below the last point (and the
-// wide side margins of a short doc) is bare <body>; a click there focuses <body>, which holds no
-// edit caret, so the next keystroke is silently dropped. Focus the nearest point instead (below all
-// → the last, the classic outliner behavior). Guarded so it ONLY fires on genuine empty space and
-// never fights the working paths: primary button only; nothing already handling the click (a point,
-// any pill/chip, the bullet, the toolbar/menus/dialogs, a scrim); not while an overlay is open, not
-// in search results (rows there are read-only), not inside a zoomed base. preventDefault keeps focus
-// off <body>, which is never made contenteditable. Bubble phase: a point's own mousedown has run by now.
+// #1210: on bare canvas, focus the nearest point so the next keystroke isn't lost to <body>.
+// Run after the point's own mousedown handler; clicks on controls must never reposition the caret.
 document.addEventListener('mousedown', e => {
   if (e.button !== 0) return;                                            // primary click only
   if (searchQuery) return;                                              // search rows are read-only; a click there is navigation, not edit
   if (document.body.classList.contains('base-zoom')) return;            // a zoomed base owns its own cell focus
   if (['io-back', 'graph-back', 'timeline-back'].some(id => document.getElementById(id)?.classList.contains('on'))) return;  // a menu/dialog/overlay is up
-  // Anything that already means something on click is left alone: a point, any pill/chip/control,
-  // the bullet + its popover, and the whole top chrome. If the click hit any of these, bail.
-  //
-  // #1383: the ARIA roles cover any open menu, listbox or dialog by construction (an id list misses
-  // the next popover, e.g. `#mt-colpanel`): those clicks already mean something.
-  // #1398: `[contenteditable]:not([contenteditable="false"])` covers editable surfaces with no role
-  // (the footnote body is a plain editable `div`).
-  //
-  // An editable surface is the strongest possible "this click already means something": the user is
-  // aiming a caret. Matching on the PROPERTY rather than on a role or an id covers the note editor and
-  // the table markdown editor too, and covers the next panel that ships a bare editable div.
-  // The `:not(false)` arm matters -- pills and links carry contenteditable="false" precisely so the
-  // caret skips them, and they must keep falling through to the branches that handle them.
+  // Match controls by role and editability, including bare editable divs but not inert pill spans.
+  // A backdrop dismisses on mousedown, so its overlay is already closed when the event reaches us.
   // The path, not the target: opening a point replaces the words that were clicked, and a detached one is in nothing.
-  if (e.composedPath().some(el => el.matches?.('.node-content, .prop-chip, .bullet, #bpop, #toolbar, .io-card, #io-card, [role="button"], [role="menu"], [role="menuitem"], [role="listbox"], [role="option"], [role="dialog"], [contenteditable]:not([contenteditable="false"]), button, input, textarea, select, a, .zoom-title'))) return;
+  if (e.composedPath().some(el => el.matches?.('.node-content, .prop-chip, .bullet, #bpop, #toolbar, .io-card, #io-card, #io-back, [role="button"], [role="menu"], [role="menuitem"], [role="listbox"], [role="option"], [role="dialog"], [contenteditable]:not([contenteditable="false"]), button, input, textarea, select, a, .zoom-title'))) return;
   const rows = [...document.querySelectorAll('.node-content')].map(el => {
     const r = el.getBoundingClientRect();
     return { id: el.dataset.id, top: r.top, bottom: r.bottom };

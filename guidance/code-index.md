@@ -1266,7 +1266,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 [`src/legacy/notes-properties-dialogs/scheduling.js`](../src/legacy/notes-properties-dialogs/scheduling.js)
 
 - `refuseDialogSave` — A Save that stays ENABLED and refuses on press must say so, as the typed door (flashHint) and
-- `markFieldInvalid` — A field stops claiming to be invalid the moment it is not. Without this the attribute is a stale
+- `clearRefusal`
+- `markFieldInvalid`
 - `nameFieldPreview` — #1506: the inline message under a field is NAMED, like the io-preview divs (UXP-281).
 
 ## schedule dialog
@@ -1574,6 +1575,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 - `lastEdit` — Going to the search bar, the file menu, or the help panel mid-edit must be
 - `chromeReturn`
+- `caretFrame`
+- `cancelCaretFrame`
+- `forgetDocumentCaret`
 - `armChromeReturn`
 - `restoreChromeReturn`
 - `caretRestoreOffset` — Where a returning caret lands: the saved offset clamped to the text, or its end when none was saved.
@@ -1584,6 +1588,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `openAtPress`
 - `rightWord` — The second press of a double-click falls on whatever the raw text slid under the pointer. The browser selects that,
 - `takeRightWord`
+- `trackWordDrag`
 - `selectPressedWord`
 
 [`src/legacy/search-caret/pill-rerolls.js`](../src/legacy/search-caret/pill-rerolls.js)
@@ -1697,6 +1702,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `_suppressPruneOnFlush` — When applyInlineReplace flushes the active edit mid-insert (its `ed.blur()`), the
 - `_pendingFullRender` — Set when a STRUCTURAL change happens mid-edit (e.g. link-and-create adds a new
 - `_editStampCarry` — #1596: the text a point's edit is judged against once the command browser has taken focus from it
+- `recordBuilderHandback`
 - `builderOwnText` — #1596: the point's text without the trigger run the open command browser holds, or null when the
 - `ownStateSig` — #1795: everything a point holds except its children, as one comparable string. exitEdit bumps the
 - `exitEdit`
@@ -2883,6 +2889,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `SNAPSHOT_PRESERVE` — #1420: the fields an undo must NOT move. A snapshot is the whole root, so every document-level
 - `restoreSnapshot`
 - `recordTextEdit` — Text edits are recorded as tiny {prev,next} entries instead of full-tree
+- `recordCommittedEdit` — A dismissed search is undoable immediately, even if focus never returns. When blur
 - `flushActiveTextEdit` — Commit an in-progress text edit before a structural op snapshots the tree,
 - `_undoHeld`
 - `pushUndo` — structural ops: flush any in-progress text edit, then snapshot the whole tree
@@ -3023,8 +3030,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/persistence-workspace-formats/document-tabs.js`](../src/legacy/persistence-workspace-formats/document-tabs.js)
 
-- `persistOpenTabs` — Persist the open-tab list so it survives a reload (alongside WORKSPACE_KEY). Best-effort.
-- `restoreOpenTabs` — Restore openTabs from IndexedDB after a workspace (re)connects: drop any file that no
+- `tabRestore` — Remember removals even if the tab was opened and closed during the same scan.
+- `persistOpenTabs`
+- `registerWorkspaceTab` — A workspace transition can add the current document. Opening File or repainting cannot.
+- `restoreOpenTabs` — Merge tabs opened during a slow scan without reviving closed or renamed ones.
 - `renderDocTabs` — Render the document-tabs strip. Shown ONLY with a connected workspace (gated on
 - `openDocTab` — Open a document into a tab. switchWorkspaceDoc does the swap AND registers the tab +
 - `closeDocTab` — Close a tab from the strip. If it's the active doc, switch to the neighbor first
@@ -3519,7 +3528,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `openFileMenu`
 - `closeFileMenu`
 - `closeFileMenuToCaret` — A row that ACTS and opens nothing (the exports) hands the caret back the way Escape does,
-- `fmItems` — keyboard path added ALONGSIDE the pointer path. Per ux-discipline §7.1 the file
+- `fmRows` — keyboard path added ALONGSIDE the pointer path. Per ux-discipline §7.1 the file
+- `fmItems`
 - `fmNavBtns`
 - `saveStatusEl` — The save-status chip is the door to the safety story: click it to open the File menu (export,
 - `syncRollLogLabel` — The roll-log on/off toggle (#918). Sets state IN PLACE (no closeFileMenu) so it reads like the
@@ -3716,6 +3726,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 [`src/legacy/chrome-boot-builder-autosave/builder-dialog.js`](../src/legacy/chrome-boot-builder-autosave/builder-dialog.js)
 
 - `syncBuilderBtn` — Keep the toolbar Command-browser button's pressed state in sync with the modal.
+- `fitBuilderViewport` — A software keyboard can shrink and pan the visual viewport without changing dvh.
 - `launchBuilder` — The builder's visible front door (UXP-178): open it WITHOUT a typed /@{ trigger, from the
 - `openBuilder`
 - `builderStepBack` — Escape in All commands: out of the form that is open, else out of the window.
@@ -3784,6 +3795,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `storageWarnBtn`
 - `_warnAction` — The action button is mode-aware: normally "Save to file", the reconnect banner (folder needs a
 - `storageWarnExamples` — A second action shown ONLY on the first-run examples banner, beside "Start a blank document". (#565)
+- `showRecoveryBanner` — Recovery messages can replace a live invitation without a dismissal in between.
 - `showReconnectBanner` — A folder was connected in a previous session and its handle is still stored, but the
 - `pendingFile` — A stored standalone handle may need permission again after reload.
 - `reopenGeneration`
@@ -3802,6 +3814,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `showSnapshotBanner` — Shared-snapshot banner (UXP-102). A self-contained-HTML recipient's edits autosave but are
 - `showStorageWarn`
 - `hideStorageWarn`
+- `resetWorkspaceWarn` — A successful reconnect or Save as retires the folder prompt, not a newer browser warning.
 - `showWorkspaceWarn` — Lost-workspace-access banner (brief #4). Reuses the dismissible #storage-warn alert
 
 [`src/legacy/chrome-boot-builder-autosave/autosave-queue.js`](../src/legacy/chrome-boot-builder-autosave/autosave-queue.js)
@@ -3884,9 +3897,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `insertStarterSubtree` — The starter gallery's additive insert (#565): one `# heading` root subtree, and no toast on a
 - `IMPORT_ICON` — The "Import points" door (#518). Bring the points from another Pointliner .opml file (or pasted
 - `openImportDialog`
-- `STARTER_ICON` — The "Start from an example" gallery (#565). A picker over the embedded STARTERS (each inserts
 - `WELCOME_QUICK_PICKS` — The six starters the Welcome chooser leads with. Everyday domains a stranger
 - `_welcomeOpen` — var (hoisted, #854's rule): closeIo and adoptDoc are declared thousands of lines ABOVE this and
+- `welcomeStorageBlocked` — Welcome precedes the first real save. Test a disposable key, never the document slot;
 - `openStarterGallery`
 - `dismissWelcome` — Dismissing the Welcome chooser is a real exit (#1192), not a deferral (§3c). Clear the pristine
 

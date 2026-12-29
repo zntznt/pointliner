@@ -106,7 +106,9 @@ function writeLocalAutosave(payload) {
     if (!opfsOk && payload.length > STORAGE_SOFT_LIMIT) {   // #1113: capability, not presence
       showStorageWarn('soft', 'This document is getting large; auto-backup may stop soon. Save it to a file to be safe.');
     } else if (storageWarnState) {
-      storageWarnState = null; hideStorageWarn(); // back under the limit (or OPFS covers it)
+      storageWarnState = null;
+      // A reconnect, snapshot or folder failure may now own the same banner.
+      if (_warnAction === 'save') hideStorageWarn();
     }
   } catch(e) {
     autosaveDisabled = true; // this sink is unusable (full, or blocked); stop thrashing it

@@ -50,6 +50,20 @@ let _pendingFullRender = false;
 // ({ id, text }, or null). See editStampVerdict. Set by the blur that opens the browser, read and
 // cleared by that point's next commit.
 let _editStampCarry = null;
+
+function recordBuilderHandback(node, before, triggerEdit) {
+  let props = JSON.stringify(node.props || []);
+  if (triggerEdit && triggerEdit === undoStack.at(-1) && triggerEdit.nodeId === node.id && triggerEdit.next === before) {
+    undoStack.pop();
+    before = triggerEdit.prev;
+    props = triggerEdit.props?.prev ?? props;
+  }
+  stampEdit(node);
+  const entry = recordTextEdit(node.id, before, node.text, props, JSON.stringify(node.props || []));
+  if (entry) entry.handback = true;
+  if (_editStampCarry?.id === node.id) _editStampCarry = null;
+}
+
 // #1596: the point's text without the trigger run the open command browser holds, or null when the
 // browser is not open on this point. builderState.offset is in edit coordinates and the node has
 // refolded by the time exitEdit stamps, so the run is cut the way an apply cuts it (#1396). The front
@@ -99,6 +113,7 @@ function exitEdit(content, node) {
   // live here — promoteInlineShorthand has not run yet, so they are still the pre-commit ones.)
   const matchedSearchBefore = searchTerms.length ? nodeMatchesSearch({ ...node, text: prevText }) : false;
   refoldArtifacts(node); // restore untouched unfolded {…} to their original pills (keeps frozen state)
+  const foldedInput = node.text;   // compare the returned search before shorthand changes it
   promoteInlineShorthand(node); // promote any new/edited {…} shorthand to fresh pills
   maybeNudgeFirstPill(node); // #H: greet the user's first self-authored pill once (reads _promotedLit from the promote above)
   maybeNudgeField(node); // a bare "cost: 120" tail is a beginner reaching for a field; teach /prop once (never rewrites text)
@@ -186,7 +201,8 @@ function exitEdit(content, node) {
   if (sv.carry != null) _editStampCarry = { id: node.id, text: sv.carry };
   else if (carried != null) _editStampCarry = null;
   if (sv.stamp) stampEdit(node);
-  recordTextEdit(node.id, prevText, node.text, propsJsonBefore, JSON.stringify(node.props || [])); // O(1) undo entry, only if changed
+  const edit = recordCommittedEdit(node, prevText, propsJsonBefore, foldedInput);
+  if (builderState?.trigger && sv.carry != null) builderState.triggerEdit = edit;
   // #1357: the retry's rewrites are recorded AFTER the user's own edit, so the first undo takes
   // the promotions back off and the second takes the value away. The other order would leave one
   // undo showing live pills whose value had just been removed, which reads as breakage.

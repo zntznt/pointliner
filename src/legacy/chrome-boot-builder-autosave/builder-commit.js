@@ -129,10 +129,13 @@ function builderReturnTypedText() {
   const typed = document.querySelector('.builder-search')?.value || '';
   // The apply path's text and coordinates: the refolded row's DOM would destroy a pill. (#1396)
   const from = builderSpliceOffset(node, st.offset), run = (st.trigger ? 1 : 0) + (typed || st.query).length;
+  const before = node.text;
   if (typed) {
     node.text = restoreTypedRun(builderSpliceText(node), from, st.query.length, typed).text;
-    st.content.innerHTML = editModeHTML(node);
+    if (before !== node.text) recordBuilderHandback(node, before, st.triggerEdit);
     markDirty();
+    // The row already blurred. Only enterEdit should expose source if the caret returns.
+    repaintNodeContent(node);
   }
   // Last, and as the reopened editor will count it: entering edit redraws the point and drops a caret
   // set here, and it may spell a pill longer than it was typed.

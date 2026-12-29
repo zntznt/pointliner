@@ -13928,10 +13928,10 @@ test('document tabs: strip is gated on workspaceDir, keyboard-cycle wired + docu
   // Discoverable: an essential ?-panel row advertises the shortcut.
   assert.ok(_src.includes("id:'file-tabs'"),
     'the tab-cycle shortcut is not listed in the essential shortcuts registry');
-  // The current folder-backed doc is registered as a tab from the single chokepoint
-  // (renderWorkspaceAffordance), so every connect/switch/reconnect path surfaces the strip.
-  assert.ok(_src.includes('openTabs = tabAdd(openTabs, docLocation.name)') && _src.includes('persistOpenTabs'),
-    'the current doc is not registered as a tab from renderWorkspaceAffordance');
+  const register = fnBody(_src, 'registerWorkspaceTab');
+  assert.match(register, /openTabs = tabAdd\(openTabs, name\);\s*persistOpenTabs\(\);/);
+  assert.doesNotMatch(fnBody(_src, 'renderWorkspaceAffordance'), /registerWorkspaceTab|persistOpenTabs|openTabs\s*=/,
+    'repainting File must not change tabs');
   // Shows the strip with an EXPLICIT display (the CSS default is display:none, so '' re-hides
   // it — the build-but-stay-hidden bug). Must set 'flex', not ''.
   assert.ok(/strip\.style\.display = 'flex'/.test(_src),
@@ -14377,11 +14377,10 @@ test('#1520 the builder row gives the name the width and stacks the syntax', () 
   assert.ok(_src.includes('.builder-item>.cmd-info{display:flex;flex-direction:column;min-width:0;flex:1;gap:1px}'),
     'the name column must not carry a min-width floor: it overflows the nav instead of wrapping');
 
-  // UXP-171's remedy is UNTOUCHED. Its `.builder-nav{width:150px}` inside the narrow media query is
-  // the proximate cause of the squeeze, and widening or removing it trades this bug for that one
-  // ("Builder has no responsive layout"). The fix is at the ROW, not the column.
-  assert.ok(_src.includes('\n  .builder-nav{width:150px}'),
-    "UXP-171's narrow builder nav must survive — reverting it is not the fix");
+  // UXP-171: phone list and detail each get the full width, never a desktop sidebar.
+  assert.ok(_src.includes('\n  .builder-body{flex-direction:column}') &&
+    _src.includes('\n  .builder-nav{width:100%;max-height:40%;'),
+    'the narrow command list stacks above the detail pane');
   assert.ok(_src.includes('\n.builder-nav{width:260px;'),
     'and the wide default is unchanged too');
 });
@@ -23928,7 +23927,7 @@ test('#1794: every accent preset reads at 4.5:1 as text on every surface it sits
   const pills = [...light.keys()].filter(k => k.startsWith('--pill-'));
   assert.equal(pills.length, 7, 'expected seven pill family hues');
   const pct = (re, what) => { const m = CSS_TEXT.match(re); assert.ok(m, `${what} not found: re-point this guard`); return m[1] / 100; };
-  const pillMix = pct(/\.est-pill\{\s*padding:[^}]*background:color-mix\(in srgb,var\(--pill\) ([\d.]+)%,transparent\)/, 'the pill family tint');
+  const pillMix = pct(/\.est-pill\{[^}]*background:color-mix\(in srgb,var\(--pill\) ([\d.]+)%,transparent\)/, 'the pill family tint');
   const hoverMix = pct(/\.dice-roll:hover\{[^}]*background:color-mix\(in srgb,var\(--acc\) ([\d.]+)%,transparent\)/, 'the pill hover tint');
   const failures = [];
   let checked = 0;
@@ -23976,7 +23975,7 @@ test('#1817: --muted reads at 4.5:1 on the page, the panels, every pill tint and
   const pills = [...light.keys()].filter(k => k.startsWith('--pill-'));
   assert.equal(pills.length, 7, 'expected seven pill family hues');
   const pct = (re, what) => { const m = CSS_TEXT.match(re); assert.ok(m, `${what} not found: re-point this guard`); return m[1] / 100; };
-  const pillMix = pct(/\.est-pill\{\s*padding:[^}]*background:color-mix\(in srgb,var\(--pill\) ([\d.]+)%,transparent\)/, 'the pill family tint');
+  const pillMix = pct(/\.est-pill\{[^}]*background:color-mix\(in srgb,var\(--pill\) ([\d.]+)%,transparent\)/, 'the pill family tint');
   const hoverMix = pct(/\.dice-roll:hover\{[^}]*background:color-mix\(in srgb,var\(--acc\) ([\d.]+)%,transparent\)/, 'the pill hover tint');
   // the expression echoes really are muted ink: if one moves to another token, measure that instead
   for (const sel of ['.math-expr', '.est-pill .est-expr', '.dice-rolls'])
@@ -24082,6 +24081,30 @@ test('#1819: no :focus-visible rule suppresses the outline, and box-shadow rings
   // the issue's named doors stay covered (identity, not just "the census passed")
   for (const x of ['.ghost-row', '.tpl-pick', '.rp-chip', '.mt-promote', '.web-img-blocked', '.pack-tpl-rm'])
     assert.ok(hasOutline.has(x + ':focus-visible'), `${x}:focus-visible lost its forced-colors outline`);
+});
+
+// The outline says focus and nothing else. The chosen accent swatch used it too, and won the cascade, so
+// focus on the current colour could not be seen.
+test('focus and selection use different channels, so a control can show both', () => {
+  const selsOf = r => r.sel.split(',').map(x => x.trim());
+  const at = sel => { const i = CSS_RULES.findIndex(r => selsOf(r).includes(sel)); assert.ok(i >= 0, `${sel}: rule not found`); return i; };
+  const bodies = sel => { at(sel); return CSS_RULES.filter(r => selsOf(r).includes(sel)).map(r => r.body).join(';'); };
+
+  const chosen = nonEmpty(CSS_RULES.filter(r => selsOf(r).some(x => /\.(?:on|cur|sel|selected|active)$/.test(x))), 'selected-state rules');
+  assert.deepEqual(chosen.filter(r => /(?:^|;)\s*outline|var\(--ring\)/.test(r.body)).map(r => r.sel), [], 'a selected state wears the focus outline or glow');
+  const faint = nonEmpty(CSS_RULES.filter(r => /:focus-visible/.test(r.sel)), ':focus-visible rules').filter(r => /outline(?:-color)?:[^;]*var\(--ring\)/.test(r.body));
+  assert.deepEqual(faint.map(r => r.sel), [], 'a focus outline at 25% accent');
+
+  for (const x of ['.acc-swatch', '.appr-swatch', '.appr-icon', '.fm-tier-ind', '.fm-choice', '.mt-col-item', '.tp-chip', '.io-seg-btn', '.var-pick-card', '.rp-chip', '.cal-day', '.clock', '.act-pill'])
+    assert.match(bodies(x + ':focus-visible'), /outline:2px solid var\(--acc\)/, `${x}: the standard ring`);
+  assert.match(bodies('.var-pick-card:focus-visible'), /outline-offset:-2px/, 'inside the card: its scroller clips an outer ring');
+  assert.doesNotMatch(bodies('.fm-tier-ind:focus-visible'), /border-radius/, 'the badge keeps its pill shape');
+
+  assert.match(bodies('.acc-swatch.on'), /border:2px solid var\(--fg\)/, 'the chosen colour is ringed inside its disc');
+  for (const x of ['.fm-choice.cur', '.fm-choice.cur:hover', '.mt-col-item.on', '.tp-chip.cur', '.bpop-type.cur', '.io-seg-btn.on', '.var-pick-card.selected'])
+    assert.match(bodies(x), /background:color-mix\(in srgb,var\(--acc\) 16%,transparent\)/, `${x}: the selected tint`);
+  assert.ok(at('.mt-col-item.on') > at('.mt-col-item:focus'), 'equal specificity: the selected tint must come after the 10% focus tint');
+  assert.ok(CSS_TEXT.includes('#file-menu .cmd-item:not(.cur,.is-disabled):focus-visible{'), 'the File menu focus tint skips a chosen row');
 });
 
 test('drift guard: no text weight above 700 (design-language §4 weight set)', () => {
@@ -26300,7 +26323,7 @@ test('#1192 the chooser leads with everyday domains, then blank and the tour, ev
   // The ownership half is what reached the two panelists who never want a number at all.
   assert.ok(fn.includes('Notes that compute.'), 'the welcome leads with what the app is');
   assert.ok(fn.includes('Your file, offline, no account.'), 'and states the ownership fact');
-  assert.ok(fn.includes('It saves itself in this browser. You can roll back if an earlier copy is available. Save to a file for backup.'), 'distinguish browser autosave from keeping a file');
+  assert.ok(fn.includes('Edits save automatically when browser storage is available. You can roll back if an earlier copy is available. Save to a file for backup.'), 'distinguish browser autosave from keeping a file');
   assert.ok(!fn.includes('keeps earlier versions'), 'a best-effort restore point is not a version history');
   // Quick picks: real starter ids, everyday domains leading. #1214 REVERSAL (recorded): the LEAD row
   // is now entirely everyday — three non-RPG panelists read a single oracle in the top row as "wrong
@@ -27325,6 +27348,13 @@ test('switcher chips: doc-tabs + agenda nav are 22px (strip height); date text c
   // the nav glyph + title drop to a compact 13px that fits the 22px row (were 16px/15px, oversized)
   assert.ok(/\.agc-nav\{[^}]*font-size:var\(--fs-md\)/.test(_src), 'the nav glyph must be 13px to fit the 22px row (was 16px)');
   assert.ok(/\.agc-title\{[^}]*font-size:var\(--fs-md\)/.test(_src), 'the month title must be 13px to fit the strip band (was 15px)');
+  // the date picker and the base calendar wear the same nav and weekday sizes as the Agenda
+  for (const nav of ['cal-nav', 'cv-btn'])
+    assert.ok(new RegExp(`\\.${nav}\\{[^}]*width:22px;height:22px[^}]*font-size:var\\(--fs-md\\)`).test(_src), `.${nav} shares the 22px nav size`);
+  for (const nav of ['cal-nav', 'cv-btn', 'agc-nav'])
+    assert.ok(new RegExp(`\\.${nav}\\{(min-)?width:36px;height:36px;font-size:var\\(--fs-xl\\)\\}`).test(_src), `.${nav} shares the 36px touch size`);
+  for (const dow of ['cal-dow span', 'cv-dow'])
+    assert.ok(new RegExp(`\\.${dow}\\{[^}]*font-size:var\\(--fs-xs\\)`).test(_src), `.${dow} weekday labels are 11px`);
 });
 
 // ── shadowedDeclKeys (#403): shadowed requires a LATER same-name declaration, not just zero refs ──
@@ -28150,11 +28180,11 @@ test('#1587 V-1 census: no banned synonym for document, folder, point, pill or c
 test('UXP-250 the Guided command menu teaches, not just names', () => {
   // P2-2 says every menu item shows label + description + typed form. The surface map is the
   // finding: `/` and `@` do not open one menu, they branch on the verbosity tier --
-  //   guided   -> openBuilder(trigger)   (the Builder IS the menu, and it is the DEFAULT tier)
+  //   guided   -> openBuilder(origin)    (the Builder IS the menu, and it is the DEFAULT tier)
   //   standard -> renderSlashMenu()      (#slash-menu: per-row desc + typed form in the footer)
   //   lean     -> renderLeanSlashTip()   (no menu, by design)
   // Guided rendered `icon + label` only, so the beginner tier taught strictly LESS than Standard.
-  assert.ok(_src.includes("if (isGuided()) { hideSlashMenu(); builderState ="),
+  assert.ok(_src.includes("if (isGuided()) { hideSlashMenu(); openBuilder("),
     'the tier branch this rule turns on must still be here');
   // The row now carries all three parts, in the same .cmd-info shape the slash menu already uses
   // (reuse the row pattern, do not invent a second one).
@@ -32807,18 +32837,20 @@ test('builderGuideEntry — null/unknown guard; a covered command resolves to it
 
 test('builder DOM wiring — source-pins for the dispatch, the guards, and the shared strip', () => {
   // Guided still routes / and @ into the builder.
-  assert.ok(_src.includes("if (isGuided()) { hideSlashMenu(); builderState = { nodeId, content, trigger, offset: slashOffset, query, rawArg }; openBuilder(trigger); return; }"),
+  assert.ok(_src.includes("if (isGuided()) { hideSlashMenu(); openBuilder({ nodeId, content, trigger, offset: slashOffset, query, rawArg }); return; }"),
     'checkSlash dispatches to openBuilder in Guided mode');
   // `{` NO LONGER does. The builder takes focus, so the point left edit mode and every keystroke
   // after the brace was eaten — typing {2d6}, the app's own placeholder example, left "{" alone on
   // a blank point and mid-line alike. Guided now gets the same inline menu as Standard, and reaches
   // the picker through the explicit Browse row. This assertion is inverted deliberately: it must
   // stay ZERO, or the keystroke-eating bug is back.
-  assert.equal((_src.match(/if \(isGuided\(\)\) \{ hideBraceMenu\(\); builderState = /g) || []).length, 0,
-    'checkBraceTrigger must NOT hand `{` to the focus-stealing builder in any brace mode');
-  // openBuilder re-entrancy guard (an input event while the builder is open must not rebuild it).
-  assert.ok(_src.includes("if (ioCard.classList.contains('builder-open')) return;"),
-    'openBuilder has the re-entrancy guard');
+  assert.doesNotMatch(fnBody(_src, 'checkBraceTrigger'), /\bopenBuilder\(/,
+    'checkBraceTrigger must not open the builder while typing');
+  const open = fnBody(_src, 'openBuilder');
+  assert.match(open, /if \(ioCard\.classList\.contains\('builder-open'\)\) return;\s*builderState = origin;/,
+    'the re-entry guard must run before taking ownership of the point');
+  for (const door of ['launchBuilder', 'checkSlash', 'braceApply'])
+    assert.doesNotMatch(fnBody(_src, door), /\bbuilderState\s*=(?!=)/, door + ' must not replace a live session');
   // UXP-177: closeIo() delegates to closeBuilderWindow so builder state never leaks across sessions.
   assert.ok(_src.includes("if (ioCard.classList.contains('builder-open')) { closeBuilderWindow(); return; }"),
     'closeIo delegates to closeBuilderWindow (UXP-177)');
@@ -32847,7 +32879,7 @@ test('Guided types pills inline; the picker is a door, not an ambush', () => {
   assert.match(_src, /BM_GROUP_LABELS = \{ browse: 'More', form: 'Pill forms',/);
   // braceApply routes it to the picker instead of inserting text
   const ba = fnBody(_src, 'braceApply');
-  assert.ok(/if \(chosen\.group === 'browse'\) \{[\s\S]*openBuilder\('\{'\);[\s\S]*return;/.test(ba),
+  assert.ok(/if \(chosen\.group === 'browse'\) \{[\s\S]*openBuilder\(\{ nodeId, content, trigger: '\{', offset: braceStart,[\s\S]*return;/.test(ba),
     'choosing Browse opens the picker rather than inserting a scaffold');
 });
 
@@ -32882,7 +32914,7 @@ test('builder keyboard + form a11y — roving tabindex, label association, requi
   assert.ok(_src.includes("id=\"' + fid + '\"") && _src.includes("f.required ? ' aria-required=\"true\" required'"),
     'required fields carry aria-required + required');
   // P4: an empty required submit announces the reason, never a silent refocus.
-  assert.ok(_src.includes("announce(f.label + ' is required')"), 'required-empty submit announces');
+  assert.ok(fnBody(_src, 'builderFormApply').includes("refuseDialogSave(el, 'Not inserted. ' + f.label + ' is required.')"), 'required-empty submit shares the visible and spoken refusal');
   // placeholder uses escAttr (attribute-safe), matching the codebase convention.
   assert.ok(_src.includes("placeholder=\"' + escAttr(f.placeholder || f.label)"),
     'placeholder attribute is escaped with escAttr');
@@ -32896,7 +32928,7 @@ test('builder front door (UXP-178) — launcher wiring + all-commands pool', () 
     'toolbar button opens the builder');
   assert.ok(/const end = editableText\(el\)\.length;[\s\S]{0,120}offset: end, query: ''/.test(_src),
     'launchBuilder sets the caret at end-of-point and query to empty (no trigger to strip)');
-  // openBuilder(null) → the "All commands" title; builderCmdPool(null) leads with point cmds.
+  // openBuilder with trigger: null → the "All commands" title; builderCmdPool(null) leads with point cmds.
   assert.ok(_src.includes("trigger === '{' ? 'Pill picker' : 'All commands'"),
     'openBuilder titles the no-trigger launch "All commands"');
   const pool = c.builderCmdPool(null);
@@ -34281,7 +34313,7 @@ test('blank-canvas door (beginner PR B) — decision gates + wiring', () => {
   assert.ok(/_warnAction === 'blankexamples'\) openStarterGallery\(\)/.test(_src),
     'primary action opens the templates gallery, not the tour');
   assert.ok(!/openExamples/.test(_src), 'the retired openExamples tour delegate is gone (dead after the menu row and banner both dropped it)');
-  assert.ok(/'startblank'\) \{ _blankInviteDismissed = true; startBlankOutline\(\); \}/.test(_src),
+  assert.ok(/'startblank'\) startBlankOutline\(\);/.test(_src) && fnBody(_src, 'startBlankOutline').includes('_blankInviteDismissed = true;'),
     'choosing a blank outline waives the invite');
   assert.ok(/if \(_warnAction === 'blankexamples'\) _blankInviteDismissed = true;/.test(_src),
     'the close button waives it');
@@ -35133,10 +35165,9 @@ test('UXP-261 the narrow-sheet block wins its own top margin', () => {
   const i = _src.indexOf('@media(max-width:560px){\n');
   assert.ok(i > -1, 'the narrow-sheet block must exist');
   const blk = _src.slice(i, _src.indexOf('\n}\n', i));
-  for (const cls of ['guide-open', 'builder-open'])
-    assert.ok(new RegExp(`#io-card\\.${cls}\\{margin-top:8px`).test(blk),
-      `#io-card.${cls} must restate margin-top inside the narrow block — equal specificity plus ` +
-      'later source order is what beats the global 5vh; omitting it is the whole defect');
+  assert.ok(blk.includes('#io-card.guide-open{margin-top:8px'), 'guide keeps the 8px gutter');
+  assert.ok(blk.includes('#io-card.builder-open{margin-top:calc(8px + var(--builder-top,0px))'),
+    'builder keeps the same gutter relative to the visible viewport');
   // The global 5vh rules stay: they are correct above the breakpoint.
   assert.ok(/#io-card\.guide-open\{width:min\(760px[^}]*margin-top:5vh/.test(_src),
     'the wide-layout 5vh margin is deliberate and must remain');
@@ -35671,11 +35702,10 @@ test('UXP-256 the toolbar row cannot let the level control land on the search bo
   // flex row laid #level-ctl out as if the search were not there. Harmless at 9 toolbar buttons,
   // a 105px overlap at 11: measured 9 -> 21px, 10 -> 64px, 11 -> 105px, growing one button at a
   // time across four PRs with no single commit looking guilty.
-  assert.ok(/@media\(min-width:951px\) and \(max-width:1279px\)\{/.test(_src),
-    'the gap between the narrow reflow and the roomy widths must be covered');
-  // In the gap the search is a REAL flex item, which is what makes overlap impossible: flex
-  // distributes rather than stacks.
-  const gap = _src.slice(_src.indexOf('@media(min-width:951px) and (max-width:1279px){'));
+  const responsive = '@media(min-width:951px) and (max-width:1279px), (hover:none) and (min-width:951px) and (max-width:1439px){';
+  const start = _src.indexOf(responsive);
+  assert.ok(start >= 0, 'touch controls need the in-flow search up to the wider breakpoint');
+  const gap = _src.slice(start, _src.indexOf('\n}', start));
   assert.ok(/#search-wrap\{position:relative;left:auto;transform:none;flex:0 1 220px/.test(gap),
     'the search must participate in the flex row across the gap');
   // Same 220px as the wide layout, so crossing the breakpoint never changes the field's SIZE.
@@ -37549,7 +37579,7 @@ test('#1357: the retry is wired at the commit chokepoint, gated, undoable and re
   // undo order is load-bearing: the promotions are recorded AFTER the user's own edit, so the first
   // undo takes the pills back off and the second takes the value away. The other order would leave
   // one undo showing live pills whose value had just been removed.
-  const userRec = b.indexOf('recordTextEdit(node.id, prevText, node.text, propsJsonBefore,');
+  const userRec = b.indexOf('recordCommittedEdit(node, prevText, propsJsonBefore, foldedInput)');
   const sweepRec = b.indexOf('recordTextEdit(n.id, p.before, n.text)');
   assert.ok(userRec > 0 && sweepRec > userRec, 'the sweep records after the committed point');
   assert.ok(/flashHint\(msg\)/.test(b) && /pendingBraceMessage\(promotedPending\.length\)/.test(b),
@@ -37724,8 +37754,8 @@ test('#1369: undo takes back a property the text cannot carry', () => {
     'and only when they actually moved');
   // callers that do not change props may omit the snapshots and behave exactly as before
   assert.ok(/propsPrev !== undefined/.test(rec), 'an omitted propsPrev is not treated as a change');
-  assert.ok(/if \(prev === next && !propsMoved\) return;/.test(rec),
-    'a no-op focus+blur still records nothing, and a props-only change now does record');
+  assert.ok(/if \(prev === next && !propsMoved && !types\) return;/.test(rec),
+    'a no-op focus+blur still records nothing, and a props-only or type-only change now does record');
   assert.ok(/e\.size \+= propsPrev\.length \+ propsNext\.length/.test(rec), 'the stack budget counts what it stores');
 
   const ap = fnBody(_src, 'applyEntry');
@@ -37738,8 +37768,12 @@ test('#1369: undo takes back a property the text cannot carry', () => {
   const ee = fnBody(_src, 'exitEdit');
   assert.ok(/const propsJsonBefore = JSON\.stringify\(node\.props \|\| \[\]\);/.test(ee),
     'the before-snapshot is taken at the top of exitEdit');
-  assert.ok(/recordTextEdit\(node\.id, prevText, node\.text, propsJsonBefore, JSON\.stringify\(node\.props \|\| \[\]\)(?:, \w+)?\)/.test(ee),
-    'and the after-snapshot is read at record time');
+  assert.ok(ee.includes('recordCommittedEdit(node, prevText, propsJsonBefore, foldedInput)'),
+    'the commit receives the pre-promotion snapshot');
+  const committed = fnBody(_src, 'recordCommittedEdit');
+  assert.ok(committed.includes('const propsAfter = JSON.stringify(node.props || []);') &&
+    committed.includes('recordTextEdit(node.id, prev, node.text, propsBefore, propsAfter);'),
+    'the after-snapshot is read at record time and stored with the text');
   const beforeAt = ee.indexOf('const propsJsonBefore'), promoteAt = ee.indexOf('promoteInlineShorthand(node)');
   assert.ok(beforeAt > 0 && promoteAt > beforeAt, 'captured BEFORE the promotion that consumes the brace');
 
@@ -39185,7 +39219,7 @@ test('#1394 census: every control that SETS a query lands the user in the box', 
 // task. All four reduce to one cause, and it is a value that was already being passed and thrown away.
 //
 // checkSlash has always handed the builder its query:
-//   builderState = { nodeId, content, trigger, offset: slashOffset, query, rawArg };
+//   openBuilder({ nodeId, content, trigger, offset: slashOffset, query, rawArg });
 // and openBuilder started with `let filterQ = ''`.
 //
 // At the START of a point the bare `/` opens the builder with query '' and nothing is lost, so the
@@ -39213,7 +39247,7 @@ test('#1396 the builder is seeded with the query the trigger already consumed', 
 
   // the producing side must still pass it — this pin is worthless if checkSlash stops supplying it
   const cs = fnBody(_src, 'checkSlash');
-  assert.ok(/builderState = \{ nodeId, content, trigger, offset: slashOffset, query, rawArg \};/.test(cs),
+  assert.ok(/openBuilder\(\{ nodeId, content, trigger, offset: slashOffset, query, rawArg \}\);/.test(cs),
     'checkSlash still hands the builder the query and the offset');
   // and the #1108 guard that makes mid-line different in the first place is intentional; keep it
   assert.ok(/if \(slashOffset !== 0 && !rawQuery && !\(opts && opts\.force\)\) \{ hideSlashMenu\(\); return; \}/.test(cs),

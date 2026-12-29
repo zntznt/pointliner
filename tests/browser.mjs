@@ -1641,7 +1641,7 @@ test('a double-click selects the word pressed, exactly, whatever the line hides 
   await pg.mouse.dblclick(...keys); await pg.keyboard.type('maps'); await settle(pg);
   assert.equal(await pg.evaluate(() => { commitActiveEdit(); return root.children[0].text; }), TEXT.replace('keys', 'maps'));
   await pg.evaluate(() => { window.setTimeout = window.__later; });
-  // Held, the drag is the browser's own: by whole words, both ways, into the next row, and over when Escape leaves the point.
+  // Keep whole words both ways, across a row boundary and back, until release or Escape.
   const place = (w, row = 0) => pg.evaluate(([w, row]) => { const x = document.createTreeWalker(document.querySelectorAll('.node-content')[row], NodeFilter.SHOW_TEXT); let n;
     while ((n = x.nextNode())) { const i = n.data.lastIndexOf(w); if (i >= 0) { const g = document.createRange(); g.setStart(n, i + 1); g.setEnd(n, i + 2); const b = g.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; } } }, [w, row]);
   const held = async (text, w) => { await pg.mouse.move(2, 2); await show(text); await pg.evaluate(() => { root.children.push(mkNode('Second row')); buildIndex(root, null); render(); }); await settle(pg);
@@ -1657,6 +1657,21 @@ test('a double-click selects the word pressed, exactly, whatever the line hides 
     await pg.mouse.move(...from); await pg.mouse.down(); await pg.mouse.up(); await Promise.all([pg.mouse.down({ clickCount: 2 }), pg.mouse.move(...to)]); await settle(pg);
     assert.equal(await selected(), 'big fare to the driver now', 'an instant drag is kept'); await pg.mouse.up({ clickCount: 2 });
   }
+  await held('Pay the big fare to the driver now', 'big');
+  await pg.mouse.move(...await place('row', 1)); await settle(pg);
+  await pg.mouse.move(...await place('driver')); await settle(pg);
+  assert.equal(await selected(), 'big fare to the driver', 'returning to the source row restores word dragging');
+  await pg.mouse.up({ clickCount: 2 });
+  await pg.mouse.move(2, 2); await show('First row');
+  await pg.evaluate(() => { root.children.push(mkNode('Pay the big fare')); buildIndex(root, null); render(); });
+  await settle(pg);
+  await pg.mouse.move(...await place('big', 1)); await pg.mouse.down(); await pg.mouse.up();
+  await pg.mouse.down({ clickCount: 2 }); await settle(pg);
+  await pg.mouse.move(...await place('First')); await settle(pg);
+  await pg.mouse.up({ clickCount: 2 });
+  assert.equal(await selected(), 'Pay the big', 'dragging up stops at the start of the edited row');
+  await settle(pg);
+  assert.ok(await pg.locator('#sel-tb').isVisible(), 'the selection toolbar returns on release');
   await held('Pay the big fare', 'fare'); await pg.mouse.move(...await place('big'), { steps: 4 }); await settle(pg);
   assert.equal(await selected(), 'big fare', 'and backwards'); await pg.mouse.up({ clickCount: 2 });
   await held(TEXT, 'keys'); assert.equal(await selected(), 'keys', 'the right word while still held');
@@ -2387,6 +2402,52 @@ test('#1449 an empty min/max over a search reads "nothing matched", not "divide 
     'and still shows the identity value, exactly as the bare form does');
   assert.ok(/0 in scope/.test(by('{= sum("due:overdue", cost)}')), 'sum keeps its own distinct cue');
   assert.ok(/divide by zero/.test(by('{= 1/0}')), 'a genuine n/0 is still called a divide by zero');
+});
+
+test('Component families: clocks, meters and actions keep their body scale inside headings', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const readings = await pg.evaluate(() => {
+    const text = 'Health [o 2/6] {meter: hp/10} {hp -= 1}';
+    root.children = [mkNode('{hp := 4}'), mkNode(text), mkNode('# ' + text)];
+    promoteLoadedShorthand(root); buildIndex(root); markDirty(); render();
+    return root.children.slice(1).map((n, i) => {
+      const row = document.querySelector('.node-content[data-id="' + n.id + '"]');
+      const scope = i ? row.querySelector('.md-h') : row;
+      return ['.clock', '.meter', '.act-pill'].map(sel => {
+        const el = scope.querySelector(sel), s = getComputedStyle(el);
+        return [parseFloat(s.fontSize), s.fontFamily, s.fontWeight, el.getAttribute('role')];
+      });
+    });
+  });
+  const [body, heading] = readings;
+  assert.deepEqual(heading, body);
+  assert.equal(new Set(body.map(v => v[0])).size, 1);
+  assert.deepEqual(body.map(v => v[3]), ['button', null, 'button']);
+  await pg.close();
+});
+
+test('Component families: dismissing a dock returns its keyboard user to the row, not a reopened editor', { skip: skip() }, async () => {
+  const pg = await fresh();
+  for (const dock of ['fn', 'bl']) {
+    await pg.evaluate(dock => {
+      commitActiveEdit();
+      const n = mkNode(dock === 'fn' ? 'Note [^src]' : 'Note');
+      root.footnotes = [{ id: 'src', text: 'Source' }];
+      root.children = [n, mkNode('See [[#' + n.id + ']]')];
+      buildIndex(root); markDirty(); render();
+      document.querySelector('.node-content').focus();
+    }, dock);
+    await settle(pg);
+    const panel = pg.locator('#' + dock + '-panel');
+    const button = panel.getByRole('button', { name: /^Close / });
+    assert.ok(await button.isVisible(), dock + ' exposes a named close control on focus');
+    await button.focus();
+    await pg.keyboard.press('Enter');
+    await settle(pg);
+    assert.equal(await panel.evaluate(el => el.classList.contains('on')), false, dock + ' hides');
+    assert.deepEqual(await pg.evaluate(() => [document.activeElement.id, pointSelection.cursor === root.children[0].id]), ['vlist', true], dock + ' returns to the row');
+  }
+  await pg.close();
 });
 
 // 14. a meter driven by a VARIABLE. Reported from real use: `{hp := 4}` + `{meter: hp/100}` drew a
@@ -4632,6 +4693,43 @@ test('#1795 arrowing between points leaves the generation alone, and an edit sti
   assert.ok(after.ver > moved.ver, 'typing bumped the generation');
   assert.deepEqual(after.unlinked.sort(), ['a dragon sleeps here', 'the hoard and the Dragon'], 'the edited point is found');
   assert.deepEqual(pageErrors, []);
+});
+
+test('F6 then keyboard Close resumes the original edit without reopening its dock', { skip: skip() }, async () => {
+  for (const kind of ['fn', 'bl']) {
+    const pg = await fresh();
+    try {
+      await pg.evaluate(kind => {
+        commitActiveEdit();
+        const n = mkNode('Draft the proposal' + (kind === 'fn' ? ' [^a]' : ''));
+        if (kind === 'fn') root.footnotes = [{ id: 'a', text: 'due Friday' }];
+        root.children = [n, mkNode(kind === 'bl' ? 'See [[#' + n.id + ']]' : 'Other')];
+        buildIndex(root); markDirty(); render();
+        const el = document.querySelector('.node-content');
+        enterEdit(el, n); el.focus(); setCaretByOffset(el, 6);
+      }, kind);
+      await settle(pg);
+      const panel = '#' + kind + '-panel';
+      await pg.keyboard.press('F6');
+      await settle(pg);
+      assert.ok(await pg.locator(panel).evaluate(el => el.contains(document.activeElement)));
+      await pg.keyboard.press('Shift+Tab');
+      assert.ok(await pg.locator(panel + '-close').evaluate(el => el === document.activeElement), kind + ' close reached');
+      await pg.keyboard.press('Enter');
+      await settle(pg);
+      assert.equal(await pg.evaluate(() => {
+        const a = document.activeElement;
+        return a.dataset.editing ? getCaretOffset(a) : null;
+      }), 6, kind + ' restores the caret');
+      await pg.keyboard.type('new ');
+      await settle(pg);
+      assert.match(await pg.evaluate(() => root.children[0].text), /^Draft new the proposal/);
+      assert.equal(await pg.locator(panel).evaluate(el => el.classList.contains('on')), false, kind + ' stays closed');
+      await pg.evaluate(() => { const el = document.activeElement; el.blur(); el.focus(); });
+      await settle(pg);
+      assert.ok(await pg.locator(panel).evaluate(el => el.classList.contains('on')), kind + ' returns for a fresh edit');
+    } finally { await pg.close(); }
+  }
 });
 
 test('#1465 C2 every docked panel is reachable, and F6 is unclaimed when none is', { skip: skip() }, async () => {
@@ -7047,6 +7145,78 @@ test('#1591 a keyword with a tail its parser rejects stays text as announced, an
   assert.deepEqual(errors, []);
 });
 
+test('Command buttons show a press without moving and keep disabled actions legible', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => document.getElementById('btn-builder').click());
+  const insert = pg.locator('.builder-insert-btn');
+  const search = pg.locator('.builder-search');
+  await search.fill('zzzz-no-such-command');
+  await insert.hover();
+  await settle(pg);
+  assert.ok(await insert.evaluate(el => {
+    const style = getComputedStyle(el);
+    const sample = document.createElement('span');
+    sample.style.color = 'var(--muted)';
+    el.parentNode.append(sample);
+    const muted = getComputedStyle(sample).color;
+    sample.remove();
+    return el.disabled && style.opacity === '1' && style.color === muted && style.cursor === 'not-allowed';
+  }));
+  await search.fill('');
+  await settle(pg);
+  assert.ok(await insert.isEnabled());
+  await insert.hover();
+  const box = await insert.boundingBox();
+  const shadow = () => insert.evaluate(el => getComputedStyle(el).boxShadow);
+  const hover = await shadow();
+  await pg.mouse.down();
+  try {
+    assert.notEqual(await shadow(), hover);
+    assert.deepEqual(await insert.boundingBox(), box);
+  } finally {
+    await pg.mouse.move(1, 1);
+    await pg.mouse.up();
+  }
+  await pg.close();
+});
+
+test('All commands shows one field error until edited and keeps Cancel before Insert', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    document.getElementById('btn-builder').click();
+    showBuilderForm({ id: 'link', label: 'Link', desc: 'A web link' }, ioCard.querySelector('.builder-pane'));
+  });
+  await settle(pg);
+  const form = pg.locator('.builder-form');
+  assert.deepEqual(await form.locator('.io-btn').allTextContents(), ['Cancel', 'Insert']);
+  const field = form.locator('[data-bf="url"]');
+  await field.fill(' ');
+  for (let i = 0; i < 2; i++) await form.locator('.io-btn.primary').click();
+  await settle(pg);
+  const note = form.locator('.io-refusal');
+  assert.equal(await note.count(), 1);
+  assert.ok(await note.isVisible());
+  assert.equal(await note.textContent(), 'Not inserted. URL is required.');
+  assert.equal(await pg.locator('#a11y-live').textContent(), await note.textContent());
+  assert.ok(await field.evaluate(el => el === document.activeElement && el.getAttribute('aria-invalid') === 'true' &&
+    document.getElementById(el.getAttribute('aria-errormessage')) === el.nextElementSibling));
+  await field.fill('https://example.org');
+  await pg.keyboard.press('ArrowLeft');
+  assert.equal(await field.evaluate(el => document.activeElement === el && el.selectionStart === el.value.length - 1), true);
+  await pg.keyboard.press('Tab');
+  assert.equal(await pg.evaluate(() => document.activeElement.id), 'bf-text');
+  await pg.keyboard.press('Shift+Tab');
+  assert.equal(await pg.evaluate(() => document.activeElement.id), 'bf-url');
+  await pg.setViewportSize({ width: 320, height: 568 });
+  await settle(pg);
+  assert.ok((await field.boundingBox()).width >= 240, 'the form has the full narrow pane');
+  assert.equal(await pg.locator('.builder-insert-btn:visible, .builder-form-submit:visible').count(), 1);
+  assert.equal(await field.getAttribute('aria-invalid'), null);
+  assert.equal(await field.getAttribute('aria-errormessage'), null);
+  assert.equal(await note.count(), 0);
+  await pg.close();
+});
+
 // 63. #1506 — a dialog Save that REFUSES was a total no-op: an ENABLED button, pressed, writing
 // nothing, saying nothing, changing nothing on screen. Driven, because the finding IS what a press
 // does: the validity cores are already tested and prove nothing about whether pressing Save tells
@@ -7072,6 +7242,7 @@ test('#1506 an enabled Save that refuses says why, and a valid one still saves',
       said: (document.getElementById('a11y-live')?.textContent || '').trim(),
       focusName: ae?.getAttribute?.('aria-label') || ae?.tagName,
       focusInvalid: ae?.getAttribute?.('aria-invalid'),
+      explanation: document.getElementById(ae?.getAttribute('aria-errormessage'))?.innerText,
       // #io-card is never removed, only emptied: openness is the backdrop's `on` class
       stillOpen: document.getElementById('io-back')?.classList.contains('on') === true,
       props: JSON.stringify((nodeById(activeContentId) || root.children[0]).props || []),
@@ -7094,6 +7265,7 @@ test('#1506 an enabled Save that refuses says why, and a valid one still saves',
   assert.match(due.said, /^Not saved\./, 'and it leads with the outcome, not the diagnosis');
   assert.match(due.said, /Due date/, 'naming which of the three fields refused');
   assert.match(due.said, /YYYY-MM-DD/, 'and the same repair the typed door already offers');
+  assert.equal(due.explanation, due.said);
   assert.equal(due.focusName, 'Due date', 'focus lands on the offending field');
   assert.equal(due.focusInvalid, 'true', 'and that field announces as invalid on arrival');
   assert.equal(due.props, '[]', 'nothing was written');
@@ -7113,6 +7285,7 @@ test('#1506 an enabled Save that refuses says why, and a valid one still saves',
   await type('[aria-label="Repeat schedule"]', 'every week');
   const cleared = await pg.evaluate(() =>
     document.querySelector('[aria-label="Repeat schedule"]').getAttribute('aria-invalid'));
+  assert.equal(await pg.locator('#io-card .io-refusal').count(), 0);
   assert.equal(cleared, null, 'a fixed field stops claiming to be invalid');
   await close();
 
@@ -7124,6 +7297,7 @@ test('#1506 an enabled Save that refuses says why, and a valid one still saves',
     v[0].value = '2026-02-30'; v[0].dispatchEvent(new Event('input', { bubbles: true }));
   });
   const props = await commit();
+  assert.equal(props.explanation, props.said);
   assert.match(props.said, /^Not saved\./, 'the Properties dialog refused in silence too');
   assert.match(props.said, /due/, 'and names WHICH property, since this dialog can hold several dates');
   assert.equal(props.focusInvalid, 'true', 'the offending value field announces as invalid');
@@ -7344,6 +7518,52 @@ test('#1508 the day’s expand button and the day cell both answer the keyboard'
     'Enter on a day cell must not leave the keyboard on <body> with nowhere to go');
   assert.match(acted.ae, /cap-input/, 'it lands in the capture strip, where the point gets typed');
   assert.match(acted.live, /schedule/i, 'and says what it opened, for a reader who cannot see it');
+  await pg.close();
+});
+
+test('a base calendar day shows its hidden rows and folds them again, by key and pointer, without editing the document', { skip: skip() }, async () => {
+  const pg = await fresh();
+  for (const query of [false, true]) {
+    await pg.evaluate(query => {
+      const today = dueDateToday(), iso = formatEpochDays(today);
+      const n = mkNode(query ? '' : ['| Task | Due | N |', '| --- | --- | --- |', ...[1, 2, 3, 4, 5].map(i => `| Row ${i} | ${iso} | |`), '#+TBLFM: $3=1+1'].join('\n'));
+      n.type = 'base'; n.view = { kind: 'calendar', dateBy: 1 };
+      const tasks = query ? [1, 2, 3, 4, 5].map(i => { const t = mkNode('#TODO Row ' + i); t.type = 'todo'; setDateProp(t, 'due', iso); return t; }) : [];
+      if (query) n.qbase = { expr: 'is:todo', cols: [{ name: 'Title', field: 'title' }, { name: 'Due', field: 'due' }] };
+      root.children = [n, ...tasks]; buildIndex(root); markDirty(); render();
+      window.__day = calDayLabel(today);
+    }, query);
+    await settle(pg);
+    const kind = query ? 'query base' : 'authored base';
+    const doc = () => pg.evaluate(() => [toOpml(root), _varsVer, undoStack.length]);
+    const state = () => pg.evaluate(() => {
+      const all = document.querySelectorAll('.cv-more'), b = all[0], cell = b.closest('.cv-cell');
+      return { doors: all.length, tag: b.tagName, text: b.textContent, open: b.getAttribute('aria-expanded'), chips: cell.querySelectorAll('.cv-chip').length,
+        named: b.getAttribute('aria-label').replace(window.__day, 'DAY'), focus: document.activeElement === b };
+    });
+    const shut = { doors: 1, tag: 'BUTTON', text: '+2 more', open: 'false', chips: 3, named: 'Show 2 more rows for DAY' };
+    const opened = { doors: 1, tag: 'BUTTON', text: 'Show less', open: 'true', chips: 5, named: 'Show less for DAY' };
+    const before = await doc();
+    assert.deepEqual(await state(), { ...shut, focus: false }, `${kind}: starts folded`);
+    await pg.locator('.cv-more').click(); await settle(pg);
+    assert.deepEqual(await state(), { ...opened, focus: false }, `${kind}: a click opens it and leaves focus where it was`);
+    await pg.locator('.cv-more').click(); await settle(pg);
+    assert.deepEqual(await state(), { ...shut, focus: false }, `${kind}: a second click folds it`);
+    await pg.focus('.cv-more');
+    await pg.keyboard.press('Enter'); await settle(pg);
+    assert.deepEqual(await state(), { ...opened, focus: true }, `${kind}: Enter opens it and focus stays on it`);
+    if (query) assert.equal(await pg.evaluate(() => document.querySelectorAll('.cv-chip .node-link[tabindex="0"]').length), 5, 'every shown row is a Tab stop');
+    await pg.keyboard.press('Space'); await settle(pg);
+    assert.deepEqual(await state(), { ...shut, focus: true }, `${kind}: Space folds it`);
+    assert.deepEqual(await doc(), before, `${kind}: no text, generation or undo step changed`);
+    await pg.keyboard.press('Enter'); await settle(pg);
+    await pg.evaluate(() => render()); await settle(pg);
+    assert.equal((await state()).open, 'true', `${kind}: an open day survives a repaint`);
+    for (const nav of ['1', '0']) { await pg.locator(`.cv-btn[data-nav="${nav}"]`).click(); await settle(pg); }
+    assert.equal((await state()).open, 'false', `${kind}: changing the month folds it`);
+    assert.deepEqual(await doc(), before, `${kind}: navigation also leaves the document alone`);
+  }
+  assert.deepEqual(pageErrors, []);
   await pg.close();
 });
 
@@ -7701,6 +7921,109 @@ test('after a click on a blank part, Escape steps back once, the page keys scrol
   await blank('#file-menu');
   await pg.keyboard.press('Shift+Tab');
   assert.ok(await pg.evaluate(() => document.activeElement === fmItems().at(-1)), 'File menu: Shift+Tab goes to its last row');
+  await pg.close();
+});
+
+test('Lean exposes focused toolbar controls and the Capture input', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.mouse.move(600, 550);
+  await pg.evaluate(() => { setVerbosity('lean'); document.getElementById('logo-btn').focus(); });
+  const visible = id => waitFn(pg, id => {
+    const a = document.activeElement, r = a.getBoundingClientRect();
+    return a.id === id && r.top >= 0 && r.height > 0 && r.bottom <= innerHeight;
+  }, id, 3000);
+  await visible('logo-btn');
+  await pg.evaluate(() => openCaptureDialog());
+  await visible('cap-input');
+  await pg.close();
+});
+
+test('Touch cards expose their action targets without hover or focus', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  const check = async sel => {
+    await settle(pg);
+    const available = await pg.evaluate(sel => {
+      const el = document.querySelector(sel), r = el.getBoundingClientRect();
+      return !el.matches(':focus,:hover') && getComputedStyle(el).opacity === '1' &&
+        r.width >= 24 && r.height >= 24 && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }, sel);
+    assert.ok(available, sel);
+  };
+  await pg.evaluate(() => {
+    const n = mkNode('| Task | Units |\n| --- | --- |\n| Rope | 5 |');
+    n.type = 'base'; n.view = { kind: 'cards' };
+    root.children = [n]; buildIndex(root); markDirty(); render();
+  });
+  await check('.gv-card-menu');
+  await pg.evaluate(() => {
+    const p = mkNode('Board'); p.children = [mkNode('One'), mkNode('Two')]; p.cards = true;
+    root.children = [p]; buildIndex(root); markDirty(); render(); zoomInto(p.id);
+  });
+  await check('.cork-bullet');
+  await pg.close();
+});
+
+// The menu moves Tab itself, over a list it writes: a control missing from the list has no keyboard way in,
+// native button or not. The filename, Close, the color swatches and the narrow level buttons were missing.
+test('Tab and Shift+Tab reach every control in the File menu, and each one works from the keyboard', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const at = () => pg.evaluate(() => { const e = document.activeElement, d = e.dataset; return e.id || d.id || d.fid || d.tier || d.cat || (d.lvl ? 'level ' + d.lvl : e.tagName); });
+  const isOpen = () => pg.evaluate(() => fileMenu.classList.contains('on'));
+  const press = async key => { await pg.keyboard.press(key); await settle(pg); };
+  const open = async () => { await pg.focus('#logo-btn'); await press('Enter'); assert.equal(await at(), 'fm-search', 'precondition: the menu opens on its search'); };
+  const walk = async key => { const seen = []; for (let i = 0; i < 150; i++) { await pg.keyboard.press(key); const now = await at(); if (now === 'fm-search') return seen; seen.push(now); } assert.fail(`${key} never came back to the search: ${seen}`); };
+  const tabTo = async name => { for (let i = 0; i < 150; i++) { if (await at() === name) return settle(pg); await pg.keyboard.press('Tab'); } assert.fail('Tab never reached ' + name); };
+  const colors = await pg.evaluate(() => ACCENT_PRESETS.map(p => p.id));
+  const HEAD = ['fm-tier-ind', 'fm-close', 'document', 'export', 'settings', 'learn', 'tools'];
+
+  for (const [width, end] of [[1280, ['btn-seed', 'btn-tags']], [620, ['btn-tags', 'level 1', 'level 2', 'level 3', 'level 0']]]) {
+    await pg.setViewportSize({ width, height: 700 }); await settle(pg);
+    await open();
+    const stops = await walk('Tab');
+    assert.deepEqual(stops.slice(0, 9), [...HEAD, 'file-name', 'btn-new'], `${width}: the header, the categories, then the filename`);
+    const theme = stops.indexOf('btn-theme');
+    assert.deepEqual(stops.slice(theme, theme + colors.length + 2), ['btn-theme', ...colors, 'btn-width'], `${width}: the colors sit between their neighbors`);
+    assert.deepEqual(stops.slice(-end.length), end, `${width}: the last stops`);
+    assert.deepEqual(await walk('Shift+Tab'), [...stops].reverse(), `${width}: Shift+Tab is the same way back`);
+    await pg.keyboard.type('zoom out'); await settle(pg);
+    assert.deepEqual(await walk('Tab'), [...HEAD, 'btn-zoomcleanup'], `${width}: a search leaves out what it hides`);
+    await press('Escape'); assert.equal(await isOpen(), true, 'the first Escape clears the search');
+    await press('Escape'); assert.equal(await isOpen(), false, 'the next one closes the menu');
+  }
+
+  // The filename (the window is still narrow, for the level buttons below).
+  const name = () => pg.evaluate(() => { const e = document.getElementById('file-name'); return [e.textContent.replace(/\u00a0/g, ' '), displayName(docLocation.name).replace(/\u00a0/g, ' '), e.contentEditable === 'true']; });
+  await open(); await tabTo('file-name');
+  await press('Enter'); assert.equal((await name())[2], true, 'Enter starts the rename');
+  await pg.keyboard.type('Trip plan'); await press('ArrowLeft'); await pg.keyboard.type('X');
+  assert.deepEqual([(await name())[0], await at()], ['Trip plaXn', 'file-name'], 'Space and the arrows edit the name');
+  await press('Tab');
+  assert.deepEqual([await name(), await at()], [['Trip plaXn', 'Trip plaXn', false], 'btn-new'], 'Tab keeps the name and goes to the next control');
+  await press('Shift+Tab'); await press('Space'); await pg.keyboard.type('Scrapped'); await press('Escape');
+  assert.deepEqual([await name(), await at(), await isOpen()], [['Trip plaXn', 'Trip plaXn', false], 'file-name', true], 'Escape drops the edit, not the menu');
+  await press('Enter'); await pg.keyboard.type('Packing list'); await press('Enter');
+  assert.deepEqual([await name(), await at()], [['Packing list', 'Packing list', false], 'file-name'], 'Enter keeps the name and the place');
+  await press('Enter'); await press('Shift+Tab');
+  assert.deepEqual([(await name())[2], await at()], [false, 'tools'], 'Shift+Tab leaves the rename the other way');
+
+  // The colors, in place; the arrows still go from row to row.
+  for (const [color, key] of [['green', 'Enter'], ['teal', 'Space']]) {
+    await tabTo(color); await press(key);
+    assert.deepEqual([await pg.evaluate(() => accentId), await at(), await isOpen()], [color, color, true], `${key} picks ${color} and the menu stays`);
+  }
+  await tabTo('btn-theme'); await press('ArrowDown');
+  assert.equal(await at(), 'btn-width', 'an arrow goes from row to row, past the colors');
+  await press('ArrowUp'); assert.equal(await at(), 'btn-theme', 'and back');
+  await tabTo('pink'); await press('Escape');
+  assert.equal(await isOpen(), false, 'Escape on a color closes the menu');
+
+  // The level buttons and Close act once, and hand the keyboard to the File button.
+  await pg.evaluate(() => { document.activeElement?.blur(); const p = mkNode('Parent'); p.children = [mkNode('Child')]; root.children = [p]; buildIndex(root); markDirty(); render(); });
+  for (const [stop, key, collapsed] of [['level 1', 'Enter', true], ['level 0', 'Space', false], ['fm-close', 'Enter', false], ['fm-close', 'Space', false]]) {
+    await open(); await tabTo(stop); await press(key);
+    assert.deepEqual([await isOpen(), await at(), await pg.evaluate(() => !!root.children[0].collapsed)], [false, 'logo-btn', collapsed], `${key} on ${stop}`);
+  }
+  assert.deepEqual(pageErrors, []);
   await pg.close();
 });
 
@@ -9589,6 +9912,141 @@ test('#1519 undo reaches the document from inside a strip, and the text chords s
   await pg.close();
 });
 
+test('Narrow File status keeps the save instructions after a long name', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  try {
+    await pg.setViewportSize({ width: 320, height: 568 });
+    await pg.evaluate(() => {
+      openFileMenu();
+      document.getElementById('fm-status').textContent = fmStatusLine({
+        fileName: 'Quarterly'.repeat(14) + '.opml', route: 'pick', folder: false
+      });
+    });
+    await settle(pg);
+    const status = await pg.locator('#fm-status').evaluate(el => ({
+      text: el.textContent, clipped: el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight
+    }));
+    assert.match(status.text, /to save back to it$/);
+    assert.equal(status.clipped, false);
+  } finally { await touchCtx.close(); }
+});
+
+test('Reopening commands while zoomed does not reuse an old keyboard size', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  try {
+    await pg.evaluate(() => launchBuilder());
+    await settle(pg);
+    const bounds = () => pg.locator('.builder-wrap').boundingBox();
+    const initial = await bounds();
+    await pg.evaluate(() => {
+      Object.defineProperty(visualViewport, 'height', { configurable: true, value: 300 });
+      Object.defineProperty(visualViewport, 'offsetTop', { configurable: true, value: 24 });
+      visualViewport.dispatchEvent(new Event('resize'));
+    });
+    assert.ok((await bounds()).height < initial.height);
+    await pg.keyboard.press('Escape');
+    await settle(pg);
+    await pg.evaluate(() => {
+      delete visualViewport.height;
+      delete visualViewport.offsetTop;
+      Object.defineProperty(visualViewport, 'scale', { configurable: true, value: 2 });
+      visualViewport.dispatchEvent(new Event('resize'));
+      launchBuilder();
+    });
+    await settle(pg);
+    assert.deepEqual(await bounds(), initial);
+  } finally { await touchCtx.close(); }
+});
+
+test('Landscape commands keep focused actions above a panned keyboard', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  try {
+    await pg.setViewportSize({ width: 640, height: 360 });
+    await pg.evaluate(() => launchBuilder());
+    await settle(pg);
+    const initial = await pg.locator('.builder-wrap').boundingBox();
+    await pg.locator('.builder-search').fill('link');
+    await pg.evaluate(() => {
+      Object.defineProperty(visualViewport, 'height', { configurable: true, value: 260 });
+      Object.defineProperty(visualViewport, 'offsetTop', { configurable: true, value: 24 });
+      visualViewport.dispatchEvent(new Event('resize'));
+    });
+    await pg.locator('.builder-item').filter({ has: pg.locator('.cmd-label', { hasText: /^Link$/i }) }).first().click();
+    await pg.keyboard.press('ArrowRight');
+    for (const selector of ['#bf-url', '#bf-text', '.builder-form-cancel', '.builder-form-submit', '.guide-close']) {
+      await settle(pg);
+      assert.ok(await pg.locator('.builder-wrap ' + selector).evaluate(el => {
+        const r = el.getBoundingClientRect(), { offsetTop, height } = visualViewport;
+        return document.activeElement === el && r.top >= offsetTop && r.bottom <= offsetTop + height &&
+          el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      }), selector + ' is focused and reachable');
+      if (selector !== '.guide-close') await pg.keyboard.press('Tab');
+    }
+    await pg.evaluate(() => {
+      delete visualViewport.height;
+      delete visualViewport.offsetTop;
+      visualViewport.dispatchEvent(new Event('resize'));
+    });
+    await settle(pg);
+    assert.deepEqual(await pg.locator('.builder-wrap').boundingBox(), initial);
+  } finally { await touchCtx.close(); }
+});
+
+test('Narrow commands keep list and detail reachable above the keyboard', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  try {
+    await pg.setViewportSize({ width: 320, height: 640 });
+    await pg.evaluate(() => {
+      launchBuilder();
+      Object.defineProperty(visualViewport, 'height', { configurable: true, value: 364 });
+      visualViewport.dispatchEvent(new Event('resize'));
+    });
+    await settle(pg);
+    const bounds = () => pg.evaluate(() => {
+      const rect = sel => document.querySelector(sel).getBoundingClientRect();
+      const list = rect('.builder-nav'), detail = rect('.builder-pane');
+      return [list.width >= 290, list.height >= 60, list.bottom <= detail.top + 1,
+        detail.height >= 100, detail.bottom <= visualViewport.height + visualViewport.offsetTop];
+    });
+    assert.deepEqual(await bounds(), Array(5).fill(true), 'list and detail fit together');
+    await pg.evaluate(() => {
+      Object.defineProperty(visualViewport, 'offsetTop', { configurable: true, value: 52 });
+      visualViewport.dispatchEvent(new Event('scroll'));
+    });
+    await settle(pg);
+    assert.equal(await pg.locator('#io-card').evaluate(el => Math.round(el.getBoundingClientRect().top)), 60);
+    const beforeZoom = await pg.locator('.builder-wrap').evaluate(el => el.clientHeight);
+    await pg.evaluate(() => {
+      Object.defineProperty(visualViewport, 'scale', { configurable: true, value: 1.5 });
+      Object.defineProperty(visualViewport, 'height', { configurable: true, value: 242 });
+      visualViewport.dispatchEvent(new Event('resize'));
+    });
+    assert.equal(await pg.locator('.builder-wrap').evaluate(el => el.clientHeight), beforeZoom, 'pinching is not a keyboard resize');
+    await pg.evaluate(() => {
+      delete visualViewport.scale;
+      delete visualViewport.offsetTop;
+      Object.defineProperty(visualViewport, 'height', { configurable: true, value: 364 });
+      visualViewport.dispatchEvent(new Event('resize'));
+    });
+    const search = pg.locator('.builder-search');
+    await search.fill('link');
+    const item = pg.locator('.builder-item').filter({ has: pg.locator('.cmd-label', { hasText: /^Link$/i }) }).first();
+    await item.click({ timeout: 3000 });
+    await settle(pg);
+    assert.deepEqual(await bounds(), Array(5).fill(true), 'form and list both fit');
+    await pg.keyboard.press('ArrowRight');
+    assert.ok(await pg.evaluate(() => document.activeElement.matches('.builder-field-input')));
+    await pg.keyboard.press('Shift+Tab');
+    assert.ok(await pg.evaluate(() => document.activeElement.matches('.builder-item.active')));
+    await pg.evaluate(() => {
+      delete visualViewport.height;
+      visualViewport.dispatchEvent(new Event('resize'));
+    });
+    await settle(pg);
+    assert.ok(await pg.locator('.builder-pane').evaluate(el => el.getBoundingClientRect().bottom > 600));
+  } finally { await touchCtx.close(); }
+});
+
 // 77. #1520 — in the Guided command builder, the phone's MAIN `@` and `/` menu, 48 of 89 command
 // NAMES rendered at `clientWidth 0` (descriptions too), leaving a column of bare syntax fragments.
 // 14 were still at zero on a 1280px desktop, so this was never only a narrow defect.
@@ -9858,6 +10316,26 @@ test('#1522 a document swap leaves the arrows working, not scrolling', { skip: s
   await pg.close();
 });
 
+test('Calendar notices clear the sticky phone footer even when flashed before opening', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.evaluate(() => {
+    applyCalendarChange(buildCalendarFromFields({ months: 'Firstfrost: 30\nDeepwinter: 30', week: '', eras: '', current: '1-01-01' }));
+    openCalendarDialog();
+  });
+  for (const width of [390, 320]) {
+    if (width === 320) {
+      await pg.setViewportSize({ width, height: 568 });
+      await pg.evaluate(() => flashError('Calendar could not be saved'));
+    }
+    await waitFn(pg, () => document.getElementById('flash-hint')?.style.opacity === '1', null, 2000);
+    await settle(pg); // measure after the card entrance animation
+    const gap = await pg.evaluate(() => document.querySelector('#io-card .io-foot').getBoundingClientRect().top
+      - document.getElementById('flash-hint').getBoundingClientRect().bottom);
+    assert.ok(gap >= 0, width + ': footer gap ' + gap);
+  }
+  await touchCtx.close();
+});
+
 // #1523: EVERY dialog footer button stays inside the card and stays tappable at phone widths.
 //
 // `.io-foot` was a nowrap flex row justified to flex-end, so a footer wider than the card
@@ -10036,7 +10514,7 @@ test('#1559 the layout sweep still measures: seed, freeze, and a live reach walk
 // over, because an off-by-one there would leave a one-pixel-wide broken band.
 test('#1560 every toolbar control is reachable at every width, and the level door moves rather than vanishing', { skip: skip() }, async () => {
   const { SEED } = await import('../tools/layout-sweep.mjs');
-  for (const width of [820, 760, 700, 620, 580, 561, 560, 390]) {
+  for (const width of [1440, 1439, 1400, 1366, 1280, 1279, 820, 760, 700, 620, 580, 561, 560, 390]) {
     const ctx = await browser.newContext({ viewport: { width, height: 700 }, hasTouch: true, isMobile: true });
     const pg = await ctx.newPage();
     const errs = [];
@@ -10067,12 +10545,14 @@ test('#1560 every toolbar control is reachable at every width, and the level doo
         if (!t || !(t === el || el.contains(t))) dead.push(el.id || String(el.className).split(' ')[0]);
       }
       const lvl = document.getElementById('level-ctl');
-      return { dead, count: btns.length, folded: strip.querySelectorAll('.tb-folded').length, strip: strip.clientWidth,
+      const searchRight = document.getElementById('search-wrap').getBoundingClientRect().right;
+      return { clearance: lvl.getBoundingClientRect().left - searchRight, dead, count: btns.length, folded: strip.querySelectorAll('.tb-folded').length, strip: strip.clientWidth,
                stripRight: Math.round(strip.getBoundingClientRect().right), innerWidth,
                levelInToolbar: getComputedStyle(lvl).display !== 'none',
                fmRow: getComputedStyle(document.getElementById('fm-levels-row')).display !== 'none' };
     });
 
+    if (width > 760) assert.ok(g.clearance >= 0, width + ': search overlaps level buttons by ' + -g.clearance + 'px');
     assert.ok(g.count + g.folded >= 10, `${width}: expected the toolbar's buttons, found ${g.count} and ${g.folded} folded — a walk over nothing reports clean`);
     assert.deepEqual(g.dead, [], `${width}: ${g.dead.length} toolbar control(s) with no hit-testable pixel`);
     // The strip must be ON screen and wide enough to show a control, not merely scrollable in
@@ -11421,6 +11901,236 @@ test('#1596 a recipe chosen on a blank point fills it in place, through every do
   assert.deepEqual(bad, [], 'every door must fill a blank point in place and leave a noted point alone');
   assert.deepEqual(pageErrors, []);
   await pg.close();
+});
+
+test('editing integrity: a late Guided trigger cannot redirect an open search or its caret', { skip: skip() }, async () => {
+  const pg = await fresh();
+  try {
+    await pg.evaluate(() => {
+      commitActiveEdit();
+      root.children = [mkNode('Costs'), mkNode('/note')];
+      buildIndex(root); markDirty(); render();
+      const first = document.querySelector('.node-content');
+      enterEdit(first, root.children[0]); first.focus(); setCaretByOffset(first, 2);
+    });
+    await pg.keyboard.press('ControlOrMeta+k');
+    await pg.fill('.builder-search', 'task');
+    await pg.evaluate(() => {
+      // Replay the trigger handler for a second row while the original card is still up.
+      const other = root.children[1], el = document.querySelector('.node-content[data-id="' + other.id + '"]');
+      setCaretByOffset(el, other.text.length);
+      checkSlash(el, other.id);
+      document.querySelector('.builder-search').focus();
+    });
+    await pg.keyboard.press('Escape');
+    await settle(pg);
+    assert.deepEqual(await pg.evaluate(() => {
+      const a = document.activeElement;
+      return [root.children.map(n => n.text), a.dataset.id === root.children[0].id, getCaretOffset(a)];
+    }), [['Coststask', '/note'], true, 9]);
+    await pg.evaluate(() => { commitActiveEdit(); undo(); });
+    assert.deepEqual(await pg.evaluate(() => root.children.map(n => n.text)), ['Costs', '/note']);
+  } finally { await pg.close(); }
+});
+
+test('editing integrity: a later interaction wins over Escape before the caret frame', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const outcomes = {};
+  for (const mode of ['return', 'focus', 'pointer', 'switch']) {
+    outcomes[mode] = await pg.evaluate(async mode => {
+      commitActiveEdit();
+      const n = mkNode('Costs');
+      root.children = [n]; buildIndex(root); markDirty(); render();
+      const el = document.querySelector('.node-content');
+      enterEdit(el, n); el.focus(); setCaretByOffset(el, 2);
+      openFileMenu();
+      const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+      await frame();
+      document.getElementById('fm-search').dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'Escape', bubbles: true, cancelable: true
+      }));
+      const search = document.getElementById('search-box');
+      if (mode === 'focus') search.focus();
+      if (mode === 'pointer') document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      if (mode === 'switch') {
+        const next = mkRoot();
+        next.children = [Object.assign(mkNode('Other document'), { id: n.id })];
+        adoptDoc(next);
+      }
+      await frame();
+      const a = document.activeElement;
+      if (mode === 'focus') return a === search;
+      if (mode === 'return') return a === el && getCaretOffset(a) === 2;
+      return a.dataset.id !== n.id;
+    }, mode);
+  }
+  assert.deepEqual(outcomes, { return: true, focus: true, pointer: true, switch: true });
+  await pg.close();
+});
+
+test('editing integrity: undo table demotion restores the widget, projection and formula', { skip: skip() }, async () => {
+  const pg = await fresh();
+  for (const variable of [false, true]) {
+    const original = await pg.evaluate(variable => {
+      commitActiveEdit();
+      const n = mkNode('| Item | Cost | Total |\n| --- | --- | --- |\n| Rope | 5 | 10 |\n#+TBLFM: $3=$2*2');
+      n.type = 'base';
+      if (variable) n.varbase = { name: 'stock' };
+      root.children = [n]; buildIndex(root); markDirty(); render();
+      const el = document.querySelector('.node-content');
+      enterEdit(el, n); el.focus();
+      return n.text;
+    }, variable);
+    await pg.keyboard.press('ControlOrMeta+a');
+    await pg.keyboard.insertText('Just prose');
+    await pg.evaluate(() => commitActiveEdit());
+    const read = () => pg.evaluate(() => {
+      const n = root.children[0];
+      return [n.type, n.text, !!document.querySelector('.md-table-host'), !!isVarBase(n)];
+    });
+    const prose = ['ul', 'Just prose', false, false];
+    assert.deepEqual(await read(), prose);
+    await pg.evaluate(() => undo());
+    assert.deepEqual(await read(), ['base', original, true, variable]);
+    await pg.evaluate(() => redo());
+    assert.deepEqual(await read(), prose);
+  }
+});
+
+test('editing integrity: redo restores the whole dismissed trigger search', { skip: skip() }, async t => {
+  const pg = await fresh();
+  t.after(() => pg.close());
+  const results = [];
+  for (const key of ['@', '/', '{']) {
+    await pg.evaluate(() => {
+      setVerbosity('guided');
+      const n = mkNode('');
+      root.children = [n]; buildIndex(root); markDirty(); render(); focusNodeAtOffset(n.id, 0);
+    });
+    await settle(pg);
+    await pg.keyboard.type(key);
+    await settle(pg);
+    if (key === '{') {
+      await pg.keyboard.press('ArrowUp'); await settle(pg); await pg.keyboard.press('Enter');
+    }
+    await pg.locator('.builder-search:focus').fill('Anna', { timeout: 3000 });
+    await pg.keyboard.press('Escape');
+    await settle(pg);
+    results.push(await pg.evaluate(() => {
+      const read = () => root.children[0].text;
+      const after = read(); undo(); const prior = read(); redo();
+      return [after, prior, read()];
+    }));
+  }
+  assert.deepEqual(results, ['@', '/', '{'].map(key => [key + 'Anna', '', key + 'Anna']));
+});
+
+test('editing integrity: command handback and shorthand promotion undo together, not later typing', { skip: skip() }, async () => {
+  const pg = await fresh();
+  try {
+    for (const suffix of ['', ' later']) {
+      await pg.evaluate(() => {
+        commitActiveEdit();
+        root.children = [mkNode('Costs')]; buildIndex(root); markDirty(); render();
+        const el = document.querySelector('.node-content');
+        enterEdit(el, root.children[0]); el.focus(); setCaretByOffset(el, 2);
+      });
+      await pg.keyboard.press('ControlOrMeta+k');
+      await pg.fill('.builder-search', ' {prop cost: 80}');
+      await pg.keyboard.press('Escape');
+      await settle(pg);
+      if (suffix) await pg.keyboard.insertText(suffix);
+      await pg.evaluate(() => commitActiveEdit());
+      const read = () => pg.evaluate(() => [root.children[0].text, root.children[0].props]);
+      const final = await read();
+      assert.ok(final[1].some(p => p.key === 'cost' && p.val === '80'));
+      assert.equal(final[0], 'Costs ' + suffix);
+      for (let round = 0; round < 2; round++) {
+        await pg.evaluate(() => undo());
+        if (suffix) {
+          assert.equal((await read())[0], 'Costs {prop cost: 80}', 'first undo removes only the later typing and its promotion');
+          await pg.evaluate(() => undo());
+        }
+        assert.deepEqual(await read(), ['Costs', []]);
+        await pg.evaluate(() => redo());
+        if (suffix) await pg.evaluate(() => redo());
+        assert.deepEqual(await read(), final);
+      }
+    }
+  } finally { await pg.close(); }
+});
+
+test('editing integrity: an unchanged handback blur preserves redo', { skip: skip() }, async () => {
+  const pg = await fresh();
+  try {
+    await blankWithCaret(pg);
+    await pg.keyboard.press('ControlOrMeta+k');
+    await pg.fill('.builder-search', 'first');
+    await pg.keyboard.press('Escape');
+    await settle(pg);
+    await pg.keyboard.insertText(' second');
+    await pg.evaluate(() => undo());
+    await settle(pg);
+    assert.equal(await pg.evaluate(() => root.children[0].text), 'first');
+    await pg.evaluate(() => {
+      const el = document.querySelector('.node-content');
+      el.focus(); el.blur();
+      redo();
+    });
+    assert.equal(await pg.evaluate(() => root.children[0].text), 'first second');
+  } finally { await pg.close(); }
+});
+
+test('editing integrity: interrupted command return leaves formatted display markup', { skip: skip() }, async () => {
+  const pg = await fresh();
+  try {
+    await pg.evaluate(() => {
+      commitActiveEdit();
+      root.children = [mkNode('**Costs**')]; buildIndex(root); markDirty(); render();
+      const el = document.querySelector('.node-content');
+      enterEdit(el, root.children[0]); el.focus();
+    });
+    await pg.keyboard.press('ControlOrMeta+k');
+    await pg.fill('.builder-search', 'note');
+    await pg.evaluate(() => {
+      document.querySelector('.builder-search').dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'Escape', bubbles: true, cancelable: true
+      }));
+      document.getElementById('search-box').focus();
+    });
+    await settle(pg);
+    assert.deepEqual(await pg.evaluate(() => {
+      const el = document.querySelector('.node-content');
+      return [document.activeElement.id, !!el.dataset.editing, el.textContent, root.children[0].text];
+    }), ['search-box', false, 'Costsnote', '**Costs**note']);
+  } finally { await pg.close(); }
+});
+
+test('editing integrity: returning command search text is one reversible edit', { skip: skip() }, async () => {
+  const pg = await fresh();
+  for (const escape of [true, false]) {
+    await pg.evaluate(() => {
+      commitActiveEdit();
+      const n = mkNode('Costs');
+      root.children = [n]; buildIndex(root); markDirty(); render();
+      const el = document.querySelector('.node-content');
+      enterEdit(el, n); el.focus(); setCaretByOffset(el, 2);
+    });
+    await pg.keyboard.press('ControlOrMeta+k');
+    await pg.fill('.builder-search', 'note');
+    if (escape) await pg.keyboard.press('Escape');
+    else await pg.mouse.click(10, 10);
+    await settle(pg);
+    await pg.evaluate(() => commitActiveEdit());
+    const read = () => pg.evaluate(() => [root.children[0].text, root.children[0].props]);
+    const returned = await read();
+    assert.equal(returned[0], 'Costsnote');
+    assert.ok(returned[1].length);
+    await pg.evaluate(() => undo());
+    assert.deepEqual(await read(), ['Costs', []]);
+    await pg.evaluate(() => redo());
+    assert.deepEqual(await read(), returned);
+  }
 });
 
 // #1596: the other half of the stamp rule. Opening the command browser is not an edit, and every real
@@ -13506,6 +14216,33 @@ test('url-append: a link cannot write without the user, and Discard leaves the d
     assert.deepEqual(after, { kids: ['Mine'], hint: 'Discarded. Nothing was added to your document.' });
     assert.deepEqual(pg.__errs, []);
   } finally { await ctx.close(); await origin.close(); }
+});
+
+test('Explicit blank choices waive the invite but keep examples available', { skip: skip() }, async () => {
+  for (const tour of [false, true]) {
+    const ctx = await browser.newContext();
+    try {
+      const pg = await ctx.newPage();
+      await pg.goto(APP);
+      await waitFn(pg, () => _welcomeOpen, null, 10000);
+      if (tour) {
+        await pg.click('[aria-label="Open the Welcome tour as a live example"]');
+        await pg.click('#storage-warn-save');
+      } else await pg.click('[aria-label="Start with a blank document"]');
+      await settle(pg);
+      assert.deepEqual(await pg.evaluate(() => {
+        render();
+        return [docIsBlank(root), _showingExamples, _warnAction === 'blankexamples'];
+      }), [true, false, false], tour ? 'tour' : 'welcome');
+      await pg.evaluate(() => openStarterGallery());
+      assert.ok(await pg.locator('#io-card .tpl-pick').count() > 0);
+      await pg.evaluate(() => {
+        closeIo(); autosaveDisabled = true; opfsOk = false;
+        openStarterGallery({ welcome: true });
+      });
+      assert.match(await pg.innerText('#io-card .io-lede'), /Browser saving is unavailable/);
+    } finally { await ctx.close(); }
+  }
 });
 
 // #1874: the two structural doors (blank, tour) sat below every template group, past the bottom of

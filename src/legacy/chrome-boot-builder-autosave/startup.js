@@ -139,7 +139,9 @@ if (hasWorkspace) (async function reopenStoredWorkspace() {
           ? 'Reopened your connected folder. The text you just started is kept: File menu, Restore earlier version.'
           : 'Reopened your connected folder. The text you just started could not be kept as a restore point; storage may be full.');
       }
+      if (docLocation.folderRevision !== revision) return;
       await restoreOpenTabs(dir);    // rehydrate the saved tab list (drops vanished files, P4)
+      if (docLocation.folderRevision !== revision) return;
     }
     else { docLocation.awaitPermission(dir, id); showReconnectBanner(); }   // needs a gesture: surface a one-click Reconnect banner (P4 — not silent)
   } catch (_) {
@@ -148,7 +150,7 @@ if (hasWorkspace) (async function reopenStoredWorkspace() {
     if (docLocation.folderRevision !== revision) return;
     docLocation.unavailable();
   }
-  renderWorkspaceAffordance();
+  registerWorkspaceTab();
   refreshWorkspaceIndex();           // CF-1: build the index from the reopened folder (no-op when none)
   renderDocTabs();
   // After the doc is on screen (#745), repair any duplicate-docId collision (a file copied on disk),

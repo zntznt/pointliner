@@ -10,21 +10,42 @@
 // openInsertDialog and openVarDialog DISABLE their commit (a visible state), but Enter in a field
 // still reaches their submit, so that path refuses through here too (#1777).
 function refuseDialogSave(input, why) {
-  announce(why);                                    // P4: a failed action is an event, not a state
+  announce(why);
+  const note = document.createElement('div');
+  note.className = 'io-refusal';
+  note.textContent = why;
   if (input) {
-    // the field focus is about to land on says so on arrival, which is what makes the focus
-    // move mean something
+    markFieldInvalid(input, false);
+    note.id = 'refusal-' + uid();
+    const details = input.closest('details');
+    if (details) details.open = true;
+    (input.closest('.props-list-row') || input).after(note);
     input.setAttribute('aria-invalid', 'true');
+    input.setAttribute('aria-errormessage', note.id);
+    input.addEventListener('input', clearRefusal, true);
     input.focus();
+  } else {
+    const foot = ioCard.querySelector('.io-foot');
+    ioCard.querySelector('.io-refusal-general')?.remove();
+    note.classList.add('io-refusal-general');
+    if (foot) foot.before(note); else ioCard.appendChild(note);
   }
-  return false;                                     // callers `return refuseDialogSave(...)`
+  return false;
 }
-// A field stops claiming to be invalid the moment it is not. Without this the attribute is a stale
-// lie the next time focus lands there.
+
+function clearRefusal(e) { markFieldInvalid(e.currentTarget, false); }
+
 function markFieldInvalid(input, bad) {
   if (!input) return;
   if (bad) input.setAttribute('aria-invalid', 'true');
-  else input.removeAttribute('aria-invalid');
+  else {
+    input.removeAttribute('aria-invalid');
+    const id = input.getAttribute('aria-errormessage');
+    if (!id) return;
+    document.getElementById(id)?.remove();
+    input.removeAttribute('aria-errormessage');
+    input.removeEventListener('input', clearRefusal, true);
+  }
 }
 // #1506: the inline message under a field is NAMED, like the io-preview divs (UXP-281).
 // `role="group"` is load-bearing: a bare <div> maps to `generic`, and ARIA-in-HTML prohibits naming

@@ -30,8 +30,8 @@ function commitBaseEdit(content, node, prevText) {
     node.text = serializeTable(parsed) + (tblfm ? '\n#+TBLFM: ' + tblfm : '');
     mtCommitEpilogue(node); // B2 prune + the post-promotion generation re-bump + recipe recompute
   }
-  recordTextEdit(node.id, prevText, node.text);
   if (parsed) {
+    recordTextEdit(node.id, prevText, node.text);
     if (isVarBase(node)) {
       // B1: a projecting variable base's values may have changed — repaint every
       // referencing point, not just this widget (editing has ended, so a full render
@@ -52,6 +52,7 @@ function commitBaseEdit(content, node, prevText) {
     // User removed the table structure — re-derive type and full re-render.
     const et = deriveTypeFromText(node.text);
     node.type = et ?? 'ul';
+    recordTextEdit(node.id, prevText, node.text, undefined, undefined, { prev: 'base', next: node.type });
     render();
   }
   scheduleReconcile();

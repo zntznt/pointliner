@@ -94,14 +94,33 @@ function restoreSnapshot(snap) {
 // So removedPills keeps the records an edit ORPHANED, and applyEntry offers them back before letting
 // the text decide which survive. Props remain the only sidecar restored WHOLESALE, because they have
 // no token to reconcile against; the token-keyed ones are reconciled by the token.
-function recordTextEdit(nodeId, prev, next, propsPrev, propsNext) {
+function recordTextEdit(nodeId, prev, next, propsPrev, propsNext, types) {
   const propsMoved = propsPrev !== undefined && propsPrev !== propsNext;
-  if (prev === next && !propsMoved) return; // no-op edit (focus + blur, or unchanged)
+  if (prev === next && !propsMoved && !types) return; // no-op edit (focus + blur, or unchanged)
   const e = { kind: 'text', nodeId, prev, next, focusedId: zoomRoot.id, size: prev.length + next.length + 64 };
+  if (types) e.types = types;
   if (propsMoved) { e.props = { prev: propsPrev, next: propsNext }; e.size += propsPrev.length + propsNext.length; }
   undoStack.push(e);
   trimStack(undoStack);
   redoStack.length = 0;
+  return e;
+}
+
+// A dismissed search is undoable immediately, even if focus never returns. When blur
+// promotes exactly that text, replace its provisional entry with the committed result.
+// Later typing or a different operation on top must retain its own undo step.
+function recordCommittedEdit(node, prev, propsBefore, foldedInput) {
+  const propsAfter = JSON.stringify(node.props || []);
+  const last = undoStack.at(-1);
+  if (last?.handback && last.nodeId === node.id && last.next === prev) {
+    delete last.handback;
+    if (foldedInput === prev && (node.text !== prev || propsAfter !== propsBefore)) {
+      undoStack.pop();
+      prev = last.prev;
+      propsBefore = last.props?.prev ?? propsBefore;
+    }
+  }
+  return recordTextEdit(node.id, prev, node.text, propsBefore, propsAfter);
 }
 // Commit an in-progress text edit before a structural op snapshots the tree,
 // so the typing and the structural change become separate undo steps.
@@ -185,6 +204,7 @@ function applyEntry(entry, intoStack, dir) {
     abandonActiveEdit();
     if (node) {
       node.text = entry[dir];
+      if (entry.types) node.type = entry.types[dir];
       // #1369: a consumed `{prop k: v}` leaves no token in the text, so the text alone cannot carry
       // it back. Restored BEFORE rederiveFromText, which reads the point's state to re-derive.
       if (entry.props) { try { node.props = JSON.parse(entry.props[dir]); } catch (_) {} }

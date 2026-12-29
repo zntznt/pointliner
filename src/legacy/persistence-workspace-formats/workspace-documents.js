@@ -23,14 +23,15 @@ const DISCARD_CONFIRM = {
 // Switch to a different doc already in the folder. Dirty-guarded like Open.
 async function switchWorkspaceDoc(name) {
   if (name === docLocation.name) return true;
-  const outgoing = root, dir = docLocation.directory;
+  const outgoing = root, dir = docLocation.directory, revision = docLocation.folderRevision;
+  const sameFolder = () => docLocation.directory === dir && docLocation.folderRevision === revision;
   try {
     // Read the destination first so edits made during that read are included in the
     // outgoing flush. Once that flush succeeds, no I/O separates it from the swap.
     const fh = await dir.getFileHandle(name);
     const file = await fh.getFile();
     const incoming = fromOpml(await file.text());
-    if (outgoing !== root || dir !== docLocation.directory) return false;
+    if (outgoing !== root || !sameFolder()) return false;
     if (fileBinding.folderHandle && documentEdits.dirty) {
       try {
         if (!await writeCurrentWorkspaceFile({ explicit: true })) return false;
@@ -38,7 +39,7 @@ async function switchWorkspaceDoc(name) {
         if (!await openConfirmDialog({ title: 'Could not save this document', message: 'Saving “' + docLocation.name + '” to the folder failed, so switching would lose your recent edits. Switch anyway (and lose them), or stay to try again?', confirmLabel: 'Switch and lose edits', cancelLabel: 'Stay' })) return false;
       }
     } else if (!fileBinding.folderHandle && documentEdits.dirty && !await openConfirmDialog(DISCARD_CONFIRM)) return false;
-    if (outgoing !== root || dir !== docLocation.directory) return false;
+    if (outgoing !== root || !sameFolder()) return false;
     captureDocView(docLocation.name);
     const saved = docViewState.get(name);
     adoptDoc(incoming, { fileName: name, fileHandle: fh, workspaceFile: fh, restoreFocusId: saved?.focusedId ?? null });
@@ -46,14 +47,16 @@ async function switchWorkspaceDoc(name) {
     // outline scrolls the window; reconcile runs on a rAF, so wait one frame past it). Best-effort:
     // clamped to the document height so a shorter doc can't leave a blank scroll.
     if (saved && saved.scrollY) requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (root !== incoming || !sameFolder()) return;
       window.scrollTo(0, Math.min(saved.scrollY, Math.max(0, document.body.scrollHeight - window.innerHeight)));
     }));
     fileVersions.observe(file);
     startWorkspaceWatch();                                      // sync-safety: watch the newly-open file
-    await rememberFolderDoc(docLocation.directory, name);   // this is now the doc reopen-on-load restores
-    if (root !== incoming || docLocation.directory !== dir || docLocation.name !== name || fileBinding.folderHandle !== fh) return false;
-    _wsWarned = false; renderWorkspaceAffordance(); refreshWorkspaceIndex(); return true;  // affordance registers the tab + renders the strip
+    try { await rememberFolderDoc(dir, name); } catch (_) { /* adoption already succeeded */ }
+    if (root !== incoming || !sameFolder() || docLocation.name !== name || fileBinding.folderHandle !== fh) return false;
+    resetWorkspaceWarn(); registerWorkspaceTab(); refreshWorkspaceIndex(); return true;  // affordance registers the tab + renders the strip
   } catch (e) {
+    if (root !== outgoing || !sameFolder()) return false;
     flashError('Could not open “' + displayName(name) + '”: ' + (e.message || e));
     // #843 self-heal: a tab whose file cannot be opened (deleted or renamed outside the
     // app) removes itself, so the strip never keeps offering a dead document.
@@ -126,7 +129,7 @@ async function createWorkspaceDocNamed(rawName, outgoing = root, generation = do
     if (!await writeH(fh, { creating: true })) return;                // materialize and anchor the new file
     startWorkspaceWatch();                              // sync-safety: watch the new file
     await rememberFolderDoc(docLocation.directory, name);
-    renderWorkspaceAffordance();
+    registerWorkspaceTab();
     refreshWorkspaceIndex();           // CF-1: a new doc joined the notebook
     flashHint('New document “' + displayName(name) + '” in the folder');
   } catch (e) { if (dir === docLocation.directory && root === outgoing) degradeWorkspace('Could not create the document. The folder may be unavailable. Reconnect, or use Save as to keep your work.'); }
@@ -166,13 +169,13 @@ async function saveToWorkspaceDoc() {
     if (!reserved || !current()) return;
     const { name, handle: fh } = reserved;
     target = fh;
-    fileBinding.folder(fh); docLocation.folderFile(name); _wsWarned = false;
+    fileBinding.folder(fh); docLocation.folderFile(name); resetWorkspaceWarn();
     if (!await writeH(fh, { creating: true })) return;     // only an empty, newly allocated file can be initialized
     startWorkspaceWatch();             // sync-safety: watch the newly folder-backed file
     await rememberFolderDoc(dir, name);
     if (!current()) return;
     renderFileName(); updateTitle();
-    renderWorkspaceAffordance();
+    registerWorkspaceTab();
     refreshWorkspaceIndex();           // CF-1: a previously-detached doc joined the notebook
     flashHint('Added to the folder as “' + displayName(name) + '”');
   } catch (e) { if (current()) degradeWorkspace('Could not save to the folder. It may be unavailable. Reconnect, or use Save as to keep your work.'); }

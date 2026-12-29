@@ -110,8 +110,8 @@ function attachContentEvents(content, node) {
     if (!content.dataset.editing) enterEdit(content, node);
     clearTimeout(fnHideTimer);
     const refs = getFnRefs(node.text);
-    if (refs.length) { fnLocked = true; showFnPanel(node.id); } else hideFnPanel();
-    updateBlPanel(node.id);
+    if (refs.length && content.dataset.closedDock !== 'fn-panel') { fnLocked = true; showFnPanel(node.id); } else hideFnPanel();
+    if (content.dataset.closedDock !== 'bl-panel') updateBlPanel(node.id);
   });
   content.addEventListener('blur', () => {
     if (_vlPreservingFocus) return;   // the virtual-list rebuild restores this focus itself
@@ -124,6 +124,7 @@ function attachContentEvents(content, node) {
     // can be open: the base branch never wires the input listener that opens them.
     if (_pickerMousedownActive) return;
     if (content.dataset.editing) exitEdit(content, node);
+    delete content.dataset.closedDock;
     fnLocked = false;
     scheduleFnHide();
     scheduleBlHide();
@@ -162,7 +163,7 @@ function attachContentEvents(content, node) {
     checkTagTrigger(content, node.id);
     checkEmojiTrigger(content, node.id);
     updateSelToolbar();
-    updateFnPanel(node);
+    if (content.dataset.closedDock !== 'fn-panel' || fnNodeId === node.id) updateFnPanel(node);
   });
   // IME: composition updates arrive as input events with isComposing=true, which
   // skip the gr-src normalize above. Normalize once when the composition commits,

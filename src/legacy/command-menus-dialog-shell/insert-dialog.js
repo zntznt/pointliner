@@ -202,6 +202,7 @@ function openInsertDialog(opts) {
   const valid = () => opts.fields.every(f => !f.required || vals()[f.key]) && (!opts.validate || opts.validate(vals()));
   function validate() {
     okBtn.disabled = !valid();
+    root.querySelector('.io-refusal-general')?.remove();
     for (const k in inputs) markFieldInvalid(inputs[k], false);   // a refusal's mark lasts until the next edit
   }
   function submit() {

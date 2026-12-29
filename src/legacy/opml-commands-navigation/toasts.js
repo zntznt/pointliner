@@ -71,7 +71,9 @@ function placeToast() {
   if (!el) return;
   el.style.bottom = flashBottom(); el.style.marginBottom = '0px';
   const ceiling = Math.max(window.visualViewport?.offsetTop || 0, document.getElementById('toolbar').getBoundingClientRect().bottom);
-  el.style.marginBottom = toastLift(el.getBoundingClientRect(), at?.isContentEditable ? caretRectIn(at) : null, ceiling) + 'px';
+  const footer = document.querySelector('#io-back.on #io-card > .io-foot, #io-back.on .builder-pane > .io-foot');
+  const avoid = footer ? footer.getBoundingClientRect() : at?.isContentEditable ? caretRectIn(at) : null;
+  el.style.marginBottom = toastLift(el.getBoundingClientRect(), avoid, ceiling) + 'px';
 }
 function reseatToast() { if (document.getElementById('flash-hint')?.style.opacity === '1') placeToast(); }
 document.addEventListener('selectionchange', reseatToast);

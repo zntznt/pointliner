@@ -84,7 +84,7 @@ function keepPageKeys(e, card) {
   }
 }
 ioBack.addEventListener('mousedown', e => {
-  if (e.target === ioBack) { dialogSession.cancel(); return; }
+  if (e.target === ioBack) { e.preventDefault(); dialogSession.cancel(); return; }
   keepPageKeys(e, ioCard);
 });
 // Focus trap: Tab cycles within the dialog, never escaping to background content.

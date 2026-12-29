@@ -1,6 +1,185 @@
 import assert from 'node:assert/strict';
 
 export function registerFolderReopenTests({ test, skip, fresh, waitFn, swOrigin, settle, getPageErrors }) {
+  test('folder tabs: a switch completes even when remembering the file fails', { skip: skip() }, async t => {
+    const pg = await fresh();
+    t.after(() => pg.close());
+    const got = await pg.evaluate(async () => {
+      const file = new File([toOpml(root)], 'b.opml');
+      const handle = { getFile: async () => file };
+      docLocation.connect({ getFileHandle: async () => handle, async *entries() {} });
+      docLocation.rename('a.opml');
+      openTabs = ['a.opml'];
+      let failed = false;
+      idbSet = async key => {
+        if (key === WORKSPACE_KEY) { failed = true; throw new Error('storage full'); }
+      };
+      markClean();
+      const ok = await switchWorkspaceDoc('b.opml');
+      return [failed, ok, docLocation.name, openTabs];
+    });
+    assert.deepEqual(got, [true, true, 'b.opml', ['a.opml', 'b.opml']]);
+  });
+
+  test('folder tabs: switching during restore keeps saved siblings but not newly closed tabs', { skip: skip() }, async t => {
+    const pg = await fresh();
+    t.after(() => pg.close());
+    const got = await pg.evaluate(async () => {
+      let release;
+      const gate = new Promise(resolve => { release = resolve; });
+      const saved = ['a.opml', 'b.opml', 'c.opml'];
+      const dir = { async *entries() {
+        await gate;
+        for (const name of saved) yield [name, { kind: 'file' }];
+      } };
+      docLocation.connect(dir);
+      docLocation.rename('a.opml');
+      openTabs = [];
+      const writes = [];
+      idbGet = async () => saved.slice();
+      idbSet = async (key, data) => { if (key === OPEN_TABS_KEY) writes.push(data); };
+      const restoring = restoreOpenTabs(dir);
+      await Promise.resolve();
+      for (const name of ['b.opml', 'new.opml']) {
+        docLocation.rename(name);
+        registerWorkspaceTab();
+      }
+      await closeDocTab('b.opml');
+      release();
+      await restoring;
+      return [openTabs, writes.at(-1)];
+    });
+    const expected = ['a.opml', 'c.opml', 'new.opml'];
+    assert.deepEqual(got, [expected, expected]);
+  });
+
+  test('folder tabs: an old read failure cannot remove a same-named tab in a new connection', { skip: skip() }, async t => {
+    const pg = await fresh();
+    t.after(() => pg.close());
+    const got = await pg.evaluate(async () => {
+      let reject;
+      const dir = { getFileHandle: () => new Promise((_, fail) => { reject = fail; }) };
+      const writes = [], errors = [];
+      idbSet = async (key, data) => { if (key === OPEN_TABS_KEY) writes.push(data); };
+      flashError = msg => errors.push(msg);
+      docLocation.connect(dir);
+      const pending = switchWorkspaceDoc('shared.opml');
+      docLocation.disconnect();
+      docLocation.connect(dir);
+      openTabs = ['shared.opml'];
+      reject(new Error('old read'));
+      return [await pending, openTabs, writes, errors];
+    });
+    assert.deepEqual(got, [false, ['shared.opml'], [], []]);
+  });
+
+  test('folder tabs: closing a background tab wins over an in-flight restore', { skip: skip() }, async t => {
+    const pg = await fresh();
+    t.after(() => pg.close());
+    const got = await pg.evaluate(async () => {
+      let release;
+      const gate = new Promise(resolve => { release = resolve; });
+      const dir = { async *entries() { await gate; yield ['old.opml', { kind: 'file' }]; } };
+      docLocation.connect(dir);
+      docLocation.rename('active.opml');
+      openTabs = ['active.opml', 'old.opml'];
+      const writes = [];
+      idbGet = async () => openTabs.slice();
+      idbSet = async (key, data) => { if (key === OPEN_TABS_KEY) writes.push(data); };
+      const restoring = restoreOpenTabs(dir);
+      await closeDocTab('old.opml');
+      release();
+      await restoring;
+      return [openTabs, writes];
+    });
+    assert.deepEqual(got, [['active.opml'], [['active.opml']]]);
+  });
+
+  test('folder tabs: reconnecting through File retires the prompt even for an unreadable file', { skip: skip() }, async t => {
+    const pg = await fresh();
+    t.after(() => pg.close());
+    const got = await pg.evaluate(async () => {
+      const dir = {
+        name: 'Notes', requestPermission: async () => 'granted',
+        getFileHandle: async () => ({ getFile: async () => ({ text: async () => { throw new Error('unreadable'); } }) }),
+        async *entries() {},
+      };
+      docLocation.awaitPermission(dir);
+      showReconnectBanner();
+      idbGet = async key => key === WORKSPACE_KEY ? { name: 'bad.opml' } : [];
+      idbSet = async () => {};
+      await reconnectWorkspace();
+      return [docLocation.pending, docLocation.directory === dir, storageWarn.classList.contains('on') && _warnAction === 'reconnect'];
+    });
+    assert.deepEqual(got, [null, true, false]);
+  });
+
+  test('folder tabs: opening File and repainting never register or persist tabs', { skip: skip() }, async t => {
+    const pg = await fresh();
+    t.after(() => pg.close());
+    const result = await pg.evaluate(() => {
+      docLocation.connect({ name: 'Stories' });
+      docLocation.rename('active.opml');
+      openTabs = ['first.opml'];
+      const before = openTabs, writes = [];
+      idbSet = async (key, data) => { if (key === OPEN_TABS_KEY) writes.push(data); };
+      openFileMenu();
+      renderWorkspaceAffordance();
+      const painted = [openTabs === before, openTabs, writes.slice()];
+      registerWorkspaceTab();
+      registerWorkspaceTab();
+      return [painted, openTabs, writes];
+    });
+    const active = ['first.opml', 'active.opml'];
+    assert.deepEqual(result, [[true, ['first.opml'], []], active, [active]]);
+  });
+
+  test('folder tabs: delayed restores cannot overwrite a switch, disconnect or reconnect', { skip: skip() }, async t => {
+    const pg = await fresh();
+    t.after(() => pg.close());
+    const results = await pg.evaluate(async () => {
+      const results = [];
+      for (const mode of ['current', 'switch', 'disconnect', 'reconnect', 'pending']) {
+        let release, scans = 0, paints = 0;
+        const writes = [];
+        const gate = new Promise(resolve => { release = resolve; });
+        const dir = { async *entries() {
+          scans++;
+          if (mode !== 'pending') await gate;
+          yield ['old.opml', { kind: 'file' }];
+        } };
+        idbGet = async () => {
+          if (mode === 'pending') await gate;
+          return ['old.opml', 'missing.opml'];
+        };
+        idbSet = async (key, data) => { if (key === OPEN_TABS_KEY) writes.push(data); };
+        renderDocTabs = () => { paints++; };
+        docLocation.connect(dir);
+        docLocation.rename('active.opml');
+        openTabs = [];
+        const restoring = restoreOpenTabs(dir);
+        await Promise.resolve(); // allow the completed IDB read to start the directory scan
+        if (mode !== 'current') {
+          docLocation.disconnect();
+          if (mode !== 'disconnect') docLocation.connect(mode === 'reconnect' ? dir : {});
+          openTabs = mode === 'disconnect' ? [] : ['new.opml'];
+        }
+        release();
+        await restoring;
+        results.push([mode, openTabs, writes, paints, scans]);
+      }
+      return results;
+    });
+    const restored = ['old.opml', 'active.opml'];
+    assert.deepEqual(results, [
+      ['current', restored, [restored], 1, 1],
+      ['switch', ['new.opml'], [], 0, 1],
+      ['disconnect', [], [], 0, 1],
+      ['reconnect', ['new.opml'], [], 0, 1],
+      ['pending', ['new.opml'], [], 0, 0],
+    ]);
+  });
+
   test('folder index: a delayed OPML read cannot leak into the next folder', { skip: skip() }, async t => {
     const pg = await fresh();
     t.after(() => pg.close());

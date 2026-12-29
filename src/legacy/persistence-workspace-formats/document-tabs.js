@@ -1,20 +1,48 @@
 
-// Persist the open-tab list so it survives a reload (alongside WORKSPACE_KEY). Best-effort.
-async function persistOpenTabs() { try { await idbSet(OPEN_TABS_KEY, openTabs.slice()); } catch (_) {} }
+// Remember removals even if the tab was opened and closed during the same scan.
+let tabRestore = null;
+async function persistOpenTabs() {
+  if (tabRestore && tabRestore.revision === docLocation.folderRevision) {
+    for (const name of tabRestore.last) if (!openTabs.includes(name)) tabRestore.removed.add(name);
+    tabRestore.last = openTabs;
+  }
+  try { await idbSet(OPEN_TABS_KEY, openTabs.slice()); } catch (_) {}
+}
 
-// Restore openTabs from IndexedDB after a workspace (re)connects: drop any file that no
-// longer exists in the folder (P4 — never a 404 tab), and ensure the current doc is in.
-// Async (reads IDB + lists the folder), so it can't live in the sync renderWorkspaceAffordance;
-// every path that (re)establishes the workspace calls this, then renders. Idempotent.
+// A workspace transition can add the current document. Opening File or repainting cannot.
+function registerWorkspaceTab() {
+  const name = docLocation.name;
+  if (docLocation.directory && name && name !== 'unsaved' && !openTabs.includes(name)) {
+    openTabs = tabAdd(openTabs, name);
+    persistOpenTabs();
+  }
+  renderWorkspaceAffordance();
+}
+
+// Merge tabs opened during a slow scan without reviving closed or renamed ones.
 async function restoreOpenTabs(dir) {
+  if (!dir || dir !== docLocation.directory) return;
+  const before = openTabs, revision = docLocation.folderRevision;
+  const scan = { revision, last: before, removed: new Set() };
+  tabRestore = scan;
+  const current = () => tabRestore === scan && dir === docLocation.directory && revision === docLocation.folderRevision;
   try {
     const saved = await idbGet(OPEN_TABS_KEY);
+    if (!current()) return;
     const present = new Set(await listWorkspaceNames(dir));
-    const base = Array.isArray(saved) ? saved.filter(n => present.has(n)) : [];
-    openTabs = (docLocation.name && docLocation.name !== 'unsaved') ? tabAdd(base, docLocation.name) : base;
+    if (!current()) return;
+    const base = Array.isArray(saved) ? saved.filter(n => present.has(n) && !scan.removed.has(n)) : [];
+    if (openTabs !== before) {
+      for (const name of openTabs) if (!base.includes(name)) base.push(name);
+    }
+    const name = docLocation.name;
+    const restored = name && name !== 'unsaved' ? tabAdd(base, name) : base;
+    if (openTabs !== before && restored.length === openTabs.length && restored.every((n, i) => n === openTabs[i])) return;
+    openTabs = restored;
     persistOpenTabs();
   } catch (_) { /* keep whatever we have */ }
-  renderDocTabs();
+  finally { if (tabRestore === scan) tabRestore = null; }
+  if (dir === docLocation.directory && revision === docLocation.folderRevision) renderDocTabs();
 }
 
 // Render the document-tabs strip. Shown ONLY with a connected workspace (gated on

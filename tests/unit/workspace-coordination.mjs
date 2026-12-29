@@ -85,8 +85,11 @@ export function registerWorkspaceCoordinationTests({ test, c, fnBody, _src, host
   test('#845 — dismissing the reconcile prompt defers; it never picks the destructive overwrite (src pins)', () => {
     const dlg = fnBody(_src, 'openReconcileDialog');
     assert.ok(dlg.includes("dialogSession.open(() => finish('later'));"), 'Escape/backdrop resolve later, not mine');
-    assert.ok(!dlg.includes("finish('mine')") || !dlg.includes("dialogSession.open(() => finish('mine')"),
-      'the old destructive dismissal default is gone');
+    assert.deepEqual([...dlg.matchAll(/addChoice\('(\w+)', '([^']+)', '([^']+)'/g)].map(m => m.slice(1)), [
+      ['copy', 'io-btn primary', 'Save mine as a copy'],
+      ['theirs', 'io-btn', 'Load the disk version'],
+      ['mine', 'io-btn danger', 'Keep my version'],
+    ], 'the choice that keeps both versions leads, and the overwrite is last');
     assert.ok(dlg.includes("dismiss: () => finish('later', true)"), 'a superseded prompt also resolves later');
     assert.ok(dlg.includes('press Escape to decide later'), 'the dialog copy states what dismissal does (P4)');
     const hec = fnBody(_src, 'handleExternalChange');

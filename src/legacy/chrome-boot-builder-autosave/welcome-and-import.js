@@ -2,6 +2,7 @@
 // (_showingExamples / _adoptingExamples are declared above the boot restore — see the
 // hoist note beside restoreAutosave, #854.)
 function startBlankOutline() {
+  _blankInviteDismissed = true;   // Both explicit choices waive the invite; closing Welcome does not.
   _showingExamples = false;
   hideExamplesBanner();
   adoptDoc(mkRoot());
@@ -288,7 +289,7 @@ function openImportDialog() {
 // online. Reuses the openTemplatePicker component shape (io-card head + pick rows + footer) so it
 // looks and keyboard-behaves like every other picker. The link is the sanctioned egress that
 // already exists as the File menu's "Full guide online" row.
-const STARTER_ICON = { fa: 'fa-solid fa-dice-d20', fb: '🎲' };
+
 // The six starters the Welcome chooser leads with. Everyday domains a stranger
 // recognizes on sight (IA-3: speak in problems, not in features). The LEAD row is entirely
 // everyday, so RPG framing does not set the tone for someone here to plan dinner. The origin is
@@ -304,6 +305,25 @@ const WELCOME_QUICK_PICKS = ['freelance-costing', 'decision-helper', 'research-n
 // both run during the boot restore, before this line is reached. A `let` would put them in the TDZ
 // and crash the restore; a hoisted var reads `undefined` (falsy) until first-run sets it.
 var _welcomeOpen = false;
+
+// Welcome precedes the first real save. Test a disposable key, never the document slot;
+// a failed probe changes only the advice, not whether a future autosave can run.
+async function welcomeStorageBlocked() {
+  if (fileBinding.folderHandle) return false;
+  if (!autosaveDisabled) {
+    try {
+      const key = 'pointliner_probe_' + uid();
+      if (localStorage.getItem(key) != null) return false;
+      localStorage.setItem(key, '1');
+      localStorage.removeItem(key);
+      return false;
+    } catch (_) {}
+  }
+  if (!opfsOk) return true;
+  try { await navigator.storage.getDirectory(); return false; }
+  catch (_) { return true; }
+}
+
 function openStarterGallery(opts = {}) {
   const welcome = !!opts.welcome;   // #1192: the first-run front door, same card and same rows
   closeFileMenu();
@@ -314,14 +334,20 @@ function openStarterGallery(opts = {}) {
   ioCard.classList.toggle('welcome', welcome);
 
   const title = welcome ? 'Welcome to Pointliner' : 'Templates & examples';
-  ioCard.appendChild(dialogHead({ icon: STARTER_ICON, title }));
+  ioCard.appendChild(dialogHead({ icon: TEMPLATE_ICON, title }));
 
   const intro = document.createElement('p');
   intro.className = 'io-lede';
   // Browser storage is not a backup or a version history.
+  const identity = 'Notes that compute. Pick a starting point or start blank. Your file, offline, no account. ';
+  const unavailable = 'Browser saving is unavailable. Save to a file to keep your work.';
+  const saving = 'Edits save automatically when browser storage is available. You can roll back if an earlier copy is available. Save to a file for backup.';
   intro.textContent = welcome
-    ? 'Notes that compute. Pick a starting point or start blank. Your file, offline, no account. It saves itself in this browser. You can roll back if an earlier copy is available. Save to a file for backup.'
+    ? identity + saving
     : 'Drop a ready-made, fully live example into this document. Click any pill inside it to play, then delete it when you are done.';
+  if (welcome) welcomeStorageBlocked().then(blocked => {
+    if (blocked && intro.isConnected && _welcomeOpen && !fileBinding.folderHandle) intro.textContent = identity + unavailable;
+  });
   ioCard.appendChild(intro);
 
   const tlist = document.createElement('div'); tlist.className = 'tpl-list';
@@ -366,7 +392,7 @@ function openStarterGallery(opts = {}) {
     };
     // The two structural doors, set apart from the templates so a user who wants to just start writing
     // or take the tour finds them at a glance. FIRST, above the templates (#1874): below them they sat
-    // past the card's bottom edge on every common laptop screen. Blank keeps the invitation.
+    // past the card's bottom edge on every common laptop screen.
     const doors = addGroup('Start here');
     addPick('Start with a blank document', 'An empty page. Write a point, press Enter for the next one.',
       'Start with a blank document', () => { closeIo(); startBlankOutline(); }, doors);

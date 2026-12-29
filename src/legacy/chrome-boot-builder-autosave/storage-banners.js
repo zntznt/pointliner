@@ -22,8 +22,9 @@ storageWarnBtn.addEventListener('click', () => {
   hideStorageWarn();
   if (_warnAction === 'reconnect') reconnectWorkspace();
   else if (_warnAction === 'reopenfile') reopenPendingFile();   // UXP-127
-  else if (_warnAction === 'startblank') { _blankInviteDismissed = true; startBlankOutline(); }   // UXP-126; an explicit blank choice also waives the blank-canvas invite
+  else if (_warnAction === 'startblank') startBlankOutline();
   else if (_warnAction === 'blankexamples') openStarterGallery();   // the blank-canvas door: the templates gallery, not the tour
+  else if (_warnAction === 'saveas') saveAsFile();
   else saveFile();
 });
 document.getElementById('storage-warn-close').addEventListener('click', hideStorageWarn);
@@ -33,6 +34,23 @@ document.getElementById('storage-warn-close').addEventListener('click', hideStor
 const storageWarnExamples = document.getElementById('storage-warn-examples');
 storageWarnExamples.addEventListener('click', () => { hideExamplesBanner(); hideBlankInviteBanner(); openStarterGallery(); });
 
+// Recovery messages can replace a live invitation without a dismissal in between.
+// Set the role before changing the message and never inherit the tour's second button.
+function showRecoveryBanner(action, message, soft) {
+  const labels = {
+    save: 'Save to file', saveas: 'Save as…', reconnect: 'Reconnect',
+    reopenfile: 'Reopen', export: 'Export a copy',
+  };
+  _warnAction = action;
+  storageWarn.classList.remove('invite');
+  storageWarn.classList.toggle('soft', soft);
+  storageWarn.setAttribute('role', 'alert');
+  storageWarnExamples.style.display = 'none';
+  storageWarnBtn.textContent = labels[action];
+  storageWarnMsg.textContent = message;
+  storageWarn.classList.add('on');
+}
+
 // A folder was connected in a previous session and its handle is still stored, but the
 // browser dropped the permission on relaunch (File System Access re-gates persisted
 // handles to 'prompt' across sessions — the folder was NOT moved or renamed). This is
@@ -41,12 +59,7 @@ storageWarnExamples.addEventListener('click', () => { hideExamplesBanner(); hide
 // set by the boot reopen path; reconnectWorkspace() re-requests permission on the click.
 function showReconnectBanner() {
   if (!docLocation.pending) return;
-  storageWarnExamples.style.display = 'none';   // #565: examples-only door
-  _warnAction = 'reconnect';
-  storageWarnBtn.textContent = 'Reconnect';
-  storageWarnMsg.textContent = 'Reconnect “' + (docLocation.pending.name || 'your folder') + '” to keep auto-saving to it. It was not moved, the browser just needs permission again.';
-  storageWarn.classList.add('soft');
-  storageWarn.classList.add('on');
+  showRecoveryBanner('reconnect', 'Reconnect “' + (docLocation.pending.name || 'your folder') + '” to keep auto-saving to it. It was not moved, the browser just needs permission again.', true);
 }
 
 // A stored standalone handle may need permission again after reload.
@@ -62,12 +75,7 @@ function retireFileReopen() {
   }
 }
 function showReopenFileBanner(name) {
-  storageWarnExamples.style.display = 'none';   // #565: examples-only door
-  _warnAction = 'reopenfile';
-  storageWarnBtn.textContent = 'Reopen';
-  storageWarnMsg.textContent = 'Reopen “' + displayName(name) + '” to save back to it. It was not moved, the browser just needs permission again.';
-  storageWarn.classList.add('soft');
-  storageWarn.classList.add('on');
+  showRecoveryBanner('reopenfile', 'Reopen “' + displayName(name) + '” to save back to it. It was not moved, the browser just needs permission again.', true);
 }
 // UXP-126: the first-run Examples banner. Reuses the soft #storage-warn surface with a "Start a
 // blank outline" button; dismissing keeps the examples visible to read.
@@ -178,22 +186,13 @@ async function reopenPendingFile() {
 // disk target, so the one-time boot flash is too weak a warning. Show a persistent, dismissible
 // soft banner whose action exports a fresh copy — the recovery path. Independent of storageWarnState.
 function showSnapshotBanner() {
-  storageWarnExamples.style.display = 'none';   // #565: examples-only door, never on this banner
-  _warnAction = 'export';
-  storageWarnBtn.textContent = 'Export a copy';
-  storageWarnMsg.textContent = "You're editing a shared snapshot. Reloading this page loses your changes. Export a copy to keep them.";
-  storageWarn.classList.add('soft');
-  storageWarn.classList.add('on');
+  showRecoveryBanner('export', "You're editing a shared snapshot. Reloading this page loses your changes. Export a copy to keep them.", true);
 }
 
 function showStorageWarn(kind, msg) {
   if (storageWarnState === kind) return; // already showing this level
   storageWarnState = kind;
-  storageWarnExamples.style.display = 'none';   // #565: examples-only door, never on the save/reconnect banners
-  _warnAction = 'save'; storageWarnBtn.textContent = 'Save to file';   // not the reconnect banner
-  storageWarnMsg.textContent = msg;
-  storageWarn.classList.toggle('soft', kind === 'soft');
-  storageWarn.classList.add('on');
+  showRecoveryBanner('save', msg, kind === 'soft');
 }
 function hideStorageWarn() {
   storageWarnExamples.style.display = 'none';   // #565: never outlives the examples banner
@@ -204,6 +203,15 @@ function hideStorageWarn() {
   // it clears only when a save succeeds comfortably under the limit
 }
 
+// A successful reconnect or Save as retires the folder prompt, not a newer browser warning.
+function resetWorkspaceWarn() {
+  _wsWarned = false;
+  if (_warnAction === 'saveas' || (_warnAction === 'reconnect' && !docLocation.pending)) {
+    hideStorageWarn();
+    _warnAction = 'save';
+  }
+}
+
 // Lost-workspace-access banner (brief #4). Reuses the dismissible #storage-warn alert
 // element (its Save-to-file + ✕ buttons are the right fallback here) but with its own
 // one-shot guard so it shows ONCE per lost-access event, never per autosave tick. The
@@ -212,8 +220,5 @@ function hideStorageWarn() {
 function showWorkspaceWarn(msg) {
   if (_wsWarned) return;
   _wsWarned = true;
-  _warnAction = 'save'; storageWarnBtn.textContent = 'Save to file';   // error-tier: offer the Save-As fallback
-  storageWarnMsg.textContent = msg;
-  storageWarn.classList.remove('soft');
-  storageWarn.classList.add('on');
+  showRecoveryBanner('saveas', msg, false);
 }

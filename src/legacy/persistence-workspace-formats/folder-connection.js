@@ -29,8 +29,8 @@ async function connectWorkspace() {
     if (!await writeH(fh, { creating: true })) return;
     if (!current()) return;
     fileBinding.folder(fh);
-    _wsWarned = false;
     docLocation.connect(dir);
+    resetWorkspaceWarn();
     docLocation.folderFile(name);
     // Anchor to what we just wrote. Until then our own write reads as someone else's, so checks and autosaves wait in the lane.
     const anchored = anchorWorkspaceFile().then(() => 'edited').finally(() => { _wsWriting = null; });
@@ -44,7 +44,7 @@ async function connectWorkspace() {
     clearLastFileHandle();             // UXP-127: the doc is folder-backed now; drop the single-file reopen memory
     renderFileName();
     updateTitle();
-    renderWorkspaceAffordance();       // also registers the current doc as a tab + renders the strip
+    registerWorkspaceTab();
     flashHint(name === base
       ? 'Folder connected. Saved “' + displayName(name) + '”'
       : 'Folder connected. Saved “' + displayName(name) + '”; “' + displayName(base) + '” already exists and was left untouched');
@@ -69,7 +69,7 @@ async function connectAdoptExisting(dir, name) {
   catch (_) { fileRoot = null; }
   // The blank document may have become real work while the existing file was read.
   if (!current() || documentEdits.generation !== generation) return;
-  docLocation.connect(dir); _wsWarned = false;
+  docLocation.connect(dir); resetWorkspaceWarn();
   if (fileRoot) {
     // No restoreFocusId: this path only runs when the current doc is blank, so there is no zoom that
     // belongs to the file being opened.
@@ -79,13 +79,13 @@ async function connectAdoptExisting(dir, name) {
     await rememberFolderDoc(dir, name);
     if (fileBinding.folderHandle !== fh || docLocation.directory !== dir) return;
     clearLastFileHandle();             // UXP-127: the doc is folder-backed now
-    renderWorkspaceAffordance();       // registers the current doc as a tab + renders the strip
+    registerWorkspaceTab();
     flashHint('Folder connected. Opened “' + displayName(name) + '”');
   } else {
     // Unreadable/corrupt: connect the folder, leave the doc detached and the file untouched.
     // Reopen-on-load handles the stored name the same way (detach + warn), so this persists.
     await rememberFolderDoc(dir, name);
-    renderWorkspaceAffordance();
+    registerWorkspaceTab();
     flashError('Folder connected, but “' + displayName(name) + '” could not be read and was left untouched. Use Switch document to open another.');
   }
   await reconcileDuplicateDocIds(dir);   // #745: repair any duplicate-docId collision before indexing
@@ -106,14 +106,19 @@ async function reconnectWorkspace() {
     if (perm !== 'granted') { flashHint('Permission needed to reconnect the folder'); return; }
     if (perm === 'granted') {
       docLocation.resume(dir);
+      resetWorkspaceWarn();   // File can reconnect without clicking the now-obsolete banner
       const revision = docLocation.folderRevision;
       const stored = await idbGet(WORKSPACE_KEY);
       if (docLocation.folderRevision !== revision) return;
       const ok = stored && await reopenWorkspaceDoc(dir, stored.name);
       if (docLocation.folderRevision !== revision && ok) return;
       if (!ok) { docLocation.unavailable(); flashHint('That folder is no longer available. Connect another.'); }
-      else      { if (ok !== 'told') flashHint('Folder reconnected: “' + (docLocation.directory?.name || 'folder') + '”'); await restoreOpenTabs(docLocation.directory); }
-      renderWorkspaceAffordance();
+      else {
+        if (ok !== 'told') flashHint('Folder reconnected: “' + (dir.name || 'folder') + '”');
+        await restoreOpenTabs(dir);
+        if (docLocation.folderRevision !== revision) return;
+      }
+      registerWorkspaceTab();
       await reconcileDuplicateDocIds(docLocation.directory);   // #745: repair any duplicate-docId collision
       refreshWorkspaceIndex();           // CF-1: rebuild after a successful reconnect
     }
@@ -273,6 +278,6 @@ async function reopenWorkspaceDoc(dir, name) {
   fileVersions.observe(file);
   if (localAhead) markDirty();                           // after the anchor: the debounce writes the kept copy, checked against it
   startWorkspaceWatch();                                 // sync-safety: watch the reopened file
-  _wsWarned = false;
+  resetWorkspaceWarn();
   return told ? 'told' : true;
 }
