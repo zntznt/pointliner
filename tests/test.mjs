@@ -9065,7 +9065,8 @@ test('#1116 the pill door is wired, scoped, and does not hijack ordinary prose',
   assert.doesNotMatch(md, /contextmenu|button === 2|pillScope/, 'the door is a SEPARATE listener, not a new click mode');
   // A pill-scoped menu drops point-level chrome, or the three rows are buried.
   const sbp = fnBody(_src, 'showBulletPopup');
-  assert.match(sbp, /opts\.pillScope \? actions\.filter\(a => a\.sec === 'Pills'\)/,
+  assert.match(sbp, /bulletMenuSections\(actions, \{ full, leanCollapsed, pillScope: opts\.pillScope \}\)/);
+  assert.match(fnBody(_src, 'bulletMenuSections'), /pillScope \? actions\.filter\(a => a\.sec === 'Pills'\)/,
     'a pill menu shows its rows even in Lean, where the Pills section is otherwise filtered out');
   assert.match(sbp, /!isBase && !leanCollapsed && !opts\.pillScope/, 'no type switcher on a pill menu');
 });
@@ -21361,7 +21362,8 @@ test('#1612 census: every editor reads its text back through a reader that drops
   // ...and each commit reads through the reader named for it
   const ex = fnBody(_src, 'exitEdit');
   assert.match(ex, /\n  node\.text = editableText\(content\);\n/, 'a point and a corkboard card commit through editableText');
-  assert.match(ex, /\n    node\.text = editableTextBlocks\(content\);\n/, 'a base edited as markdown commits through editableTextBlocks');
+  assert.match(ex, /if \(node\.type === 'base'\) return commitBaseEdit\(content, node, prevText\);/);
+  assert.match(fnBody(_src, 'commitBaseEdit'), /\n  node\.text = editableTextBlocks\(content\);\n/, 'a base edited as markdown commits through editableTextBlocks');
   assert.match(fnBody(_src, 'renderRow'), /\n\s*if \(!opts\.searchCtx\) attachContentEvents\(content, node\);/, 'a point is the editor exitEdit commits');
   assert.match(fnBody(_src, 'buildCorkboard'), /\n\s*attachContentEvents\(content, node\);/, 'a corkboard card is the same editor');
   assert.match(fnBody(_src, 'render'), /const exitZoomEdit = \(\) => \{\n\s*vp\.text = editableText\(te\);/, 'the zoom title commits through editableText');
@@ -25380,13 +25382,14 @@ test('bases round 1 — B1/B2/B3 wiring (source pins)', () => {
   const svr = fnBody(_src, 'scheduleVarBaseRender');
   assert.ok(/contains\(document\.activeElement\)/.test(svr) && /_pendingVarBaseRender = true/.test(svr) && /render\(\)/.test(svr),
     'the deferred render is focus-aware and hands off to a live editor');
+  const baseEdit = fnBody(_src, 'commitBaseEdit');
   const ee = fnBody(_src, 'exitEdit');
   assert.ok(/_pendingFullRender \|\| _pendingVarBaseRender/.test(ee), 'exitEdit consumes the pending varbase render (non-base tail)');
-  assert.ok(/else if \(_pendingVarBaseRender\)/.test(ee), 'exitEdit consumes it on the base local-rebuild path too');
+  assert.ok(/else if \(_pendingVarBaseRender\)/.test(baseEdit), 'exitEdit consumes it on the base local-rebuild path too');
   // B1c: the markdown-edit path of a projecting varbase re-renders the whole outline
-  assert.ok(/isVarBase\(node\)/.test(ee), 'exitEdit base branch forks on a projecting varbase');
+  assert.ok(/isVarBase\(node\)/.test(baseEdit), 'exitEdit base branch forks on a projecting varbase');
   // B2: the base branch runs the same epilogue (prune + generation re-bump + recompute)
-  assert.ok(/mtCommitEpilogue\(node\)/.test(ee), 'exitEdit base branch runs the shared epilogue');
+  assert.ok(/mtCommitEpilogue\(node\)/.test(baseEdit), 'exitEdit base branch runs the shared epilogue');
   assert.ok(/pruneArtifacts\(node\)/.test(ee), 'the prose path keeps its own prune');
   // ...but never in the per-keystroke input handler (would shed a record mid-typing)
   const inputIdx = btw.indexOf("addEventListener('input'");
@@ -25395,7 +25398,7 @@ test('bases round 1 — B1/B2/B3 wiring (source pins)', () => {
     assert.ok(!/pruneArtifacts|mtCommitEpilogue/.test(inputChunk), 'no prune/epilogue in the input handler');
   }
   // B3: markdown-edit promotes typed {…} per cell — never the whole serialized text (#788)
-  assert.ok(/promoteCellShorthand\(node, row\[c\]\)/.test(ee), 'the base exitEdit branch promotes per cell');
+  assert.ok(/promoteCellShorthand\(node, row\[c\]\)/.test(baseEdit), 'the base exitEdit branch promotes per cell');
 });
 
 // ── Bases round 2: model memo, perf quick wins, vocabulary ───────────────────
@@ -25466,7 +25469,7 @@ test('round 2 — perf wiring + canonical vocabulary (source pins)', () => {
   assert.ok(/const model = mtModelRead\(node\)/.test(btw), 'the widget paint reads via the memo');
   assert.ok(!/mtModelRead/.test(fnBody(_src, 'mtRecompute')), 'recompute (a write path) stays on the fresh parse');
   // the base menu section header speaks the canonical term (ux-discipline §1: base, not table)
-  assert.ok(/SECTION_ORDER = \['Base',/.test(_src) && !/sec:'Table'/.test(_src), "the base menu section says 'Base'");
+  assert.ok(/const order = \['Base',/.test(fnBody(_src, 'bulletMenuSections')) && !/sec:'Table'/.test(_src), "the base menu section says 'Base'");
 });
 
 // ── Bases round 3: UX coherence ──────────────────────────────────────────────
@@ -26658,11 +26661,12 @@ test('modes batch — lean { picker shows the one-line tip, like / and @', () =>
 test('modes batch — lean bullet menu reduced to four ops, transient More', () => {
   // Anchored on the declaration that FOLLOWS it, not a magic byte count: a fixed window silently
   // drops the tail of the function the day a menu row is added above it (it did, on #955).
-  const fn = between(_src, 'function showBulletPopup(', 'function scheduleBpopHide()');
+  const fn = fnBody(_src, 'showBulletPopup');
+  assert.ok(fn.includes('bulletPointActions(node, bulletEl)'));
   // the four lean-tier ops are flagged lean:true — Zoom + Collapse(para) + Note + Dates + Delete = 5 markers
-  assert.ok((fn.match(/lean:true/g) || []).length >= 5, 'the lean-tier ops must be flagged lean:true (Zoom/Collapse, Note, Dates, Delete)');
+  assert.ok((fnBody(_src, 'bulletPointActions').match(/lean:true/g) || []).length >= 5, 'the lean-tier ops must be flagged lean:true (Zoom/Collapse, Note, Dates, Delete)');
   // a lean hover filters to the lean-tier rows; guided/standard keep the primary set
-  assert.ok(fn.includes('leanCollapsed ? actions.filter(a => a.lean) : actions.filter(a => a.prim)'),
+  assert.ok(fnBody(_src, 'bulletMenuSections').includes('leanCollapsed ? actions.filter(a => a.lean) : actions.filter(a => a.prim)'),
     'a lean hover must filter to the lean-tier rows');
   // lean ignores the sticky expand flag, and the type switcher is hidden in a lean-collapsed hover
   assert.ok(fn.includes('(bpopExpanded && !isLean())'), 'lean must ignore the sticky bpopExpanded flag');
@@ -30845,7 +30849,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1152622;
+  const MAX_COMMENT_BYTES = 1151089;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
@@ -31582,8 +31586,9 @@ test('#1108 dismissal is a CANCEL that returns the text; apply is not', () => {
 
 test('#801 wiring: exitEdit repaints computed dependents on text change', () => {
   assert.ok(_fix.includes('function repaintComputedDependents'), 'helper missing');
-  assert.match(_fix, /node\.text !== prevText\) \{[\s\S]{0,2000}repaintComputedDependents\(node\.id\)/,
-    'exitEdit partial path must repaint computed dependents when text changed');   // window widened for the computed-node set guard
+  assert.ok(fnBody(_fix, 'exitEdit').includes('if (node.text !== prevText) repaintEditReaders(node);'));
+  assert.ok(fnBody(_fix, 'repaintEditReaders').includes('repaintComputedDependents(node.id);'),
+    'exitEdit partial path must repaint computed dependents when text changed');
 });
 test('#802 wiring: pending autosave flushes on pagehide/hidden', () => {
   assert.ok(_fix.includes('function flushPendingAutosave'), 'flush fn missing');
@@ -36816,7 +36821,7 @@ test('#955 the board keyboard: one Tab stop, Alt to move, and the caret keeps pl
 });
 
 test('#955 the corkboard has two doors, and the outline one takes you to the board', () => {
-  const fn = between(_src, 'function showBulletPopup(', 'function scheduleBpopHide()');
+  const fn = fnBody(_src, 'bulletPointActions');
   assert.ok(/label: node\.cards \? 'Show children as an outline' : 'Show children as cards'/.test(fn),
     'the bullet menu carries the toggle, labelled by what it will do');
   assert.ok(/if \(zoomRoot\.id !== nodeId\) zoomInto\(nodeId\); else render\(\);/.test(fn),
@@ -37528,7 +37533,7 @@ test('#1357: the retry is wired at the commit chokepoint, gated, undoable and re
   // undo order is load-bearing: the promotions are recorded AFTER the user's own edit, so the first
   // undo takes the pills back off and the second takes the value away. The other order would leave
   // one undo showing live pills whose value had just been removed.
-  const userRec = b.indexOf('recordTextEdit(node.id, prevText, node.text)');
+  const userRec = b.indexOf('recordTextEdit(node.id, prevText, node.text, propsJsonBefore,');
   const sweepRec = b.indexOf('recordTextEdit(n.id, p.before, n.text)');
   assert.ok(userRec > 0 && sweepRec > userRec, 'the sweep records after the committed point');
   assert.ok(/flashHint\(msg\)/.test(b) && /pendingBraceMessage\(promotedPending\.length\)/.test(b),
@@ -39223,7 +39228,8 @@ test('#1396 the builder is seeded with the query the trigger already consumed', 
 //   clock       no (its handler is on `click`)  no
 //   math        no                              no
 test('#1397 a secondary-button mousedown reaches no generative branch', () => {
-  const h = between(_src, 'Context menus must not activate the control', 'sequence pill: click anywhere opens the editor');
+  assert.ok(fnBody(_src, 'attachContentEvents').includes("content.addEventListener('mousedown', e => handlePointPress(e, content, node));"));
+  const h = fnBody(_src, 'handlePointPress');
   assert.match(h, /if \(e\.button !== 0\) return;[\s\S]+md-task-check/);
   assert.match(fnBody(_src, 'attachContentEvents'), /if \(node\.type === 'base'\) \{\s*content\.addEventListener\('mousedown', e => \{\s*if \(e\.button !== 0\) return;/);
   assert.ok(/if \(e\.button !== 0\) return;/.test(h), 'one guard covers the whole generative block');
@@ -40794,7 +40800,7 @@ test('table view: the menu door finds the list from its heading or from any row 
                            { text: 'Hive 2', props: [{ key: 'honey', val: '2' }], children: [] }] };
   assert.equal(c.tableViewListFor(top.children[0], top, states).list.id, 'top', 'a row at the top level reaches the document list');
   assert.equal(c.tableViewListFor({ text: 'prose', children: [] }, { children: [] }, states), null, 'prose offers nothing');
-  assert.ok(fnBody(_src, 'showBulletPopup').includes('tableViewListFor(node, parentOf(nodeId)'), 'the bullet menu calls it');
+  assert.ok(fnBody(_src, 'bulletPointActions').includes('tableViewListFor(node, parentOf(nodeId)'), 'the bullet menu calls it');
 });
 
 // #1708: the list's table view shows outside its grid in two text forms. The strip caption read
@@ -40933,7 +40939,7 @@ test('table view slice 4: row ops census, authored base vs list table (same door
   const del = fnBody(_src, 'qbaseDeleteRow');
   assert.ok(del.includes('qbaseModel(node).qids') && del.includes('await deletePointConfirmed(nid, false)')
     && del.includes('qbaseRowAfterDelete(rowIds, nid)') && del.includes('flashHint(`Deleted "${name}"'), 'delete: fresh, outline path, focus, say');
-  assert.ok(fnBody(_src, 'showBulletPopup').includes('deletePointConfirmed(nodeId)'), 'the bullet menu confirms through the same helper');
+  assert.ok(fnBody(_src, 'bulletPointActions').includes('deletePointConfirmed(nodeId)'), 'the bullet menu confirms through the same helper');
   assert.ok(/if \(ft && refocus\) focusNode\(ft\)/.test(fnBody(_src, 'deleteNode')), 'deleteNode can leave focus to its caller');
   assert.ok(fnBody(_src, 'mtWireQBaseSort').includes("!host.querySelector('tr[data-nid]')") && fnBody(_src, 'mtWireQBaseSort').includes('qbaseAddRow(node)'),
     'an empty list table keeps an add door: Tab past its last header');

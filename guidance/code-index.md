@@ -1600,6 +1600,11 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `REROLL_BY_TYPE` — G4: re-roll every random pill in a point as ONE undo step and ONE roll-log group. Each pill goes
 - `rerollPoint`
 
+[`src/legacy/search-caret/point-press.js`](../src/legacy/search-caret/point-press.js)
+
+- `selectPointOnPress` — Resolve selection before blurring: the editor may repaint the row on commit.
+- `handlePointPress`
+
 [`src/legacy/search-caret/content-events.js`](../src/legacy/search-caret/content-events.js)
 
 - `attachContentEvents`
@@ -1672,6 +1677,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `pillChipBeside` — The atomic pill chip the collapsed caret sits against, looking past ZWSP anchors, or null.
 - `editModeHTML` — Build the innerHTML for a node in edit mode: plain text segments are HTML-escaped
 
+[`src/legacy/search-caret/base-edit.js`](../src/legacy/search-caret/base-edit.js)
+
+- `commitBaseEdit`
+
 [`src/legacy/search-caret/edit-session.js`](../src/legacy/search-caret/edit-session.js)
 
 - `enterEdit`
@@ -1684,6 +1693,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/search-caret/computed-repaint.js`](../src/legacy/search-caret/computed-repaint.js)
 
+- `repaintEditReaders`
 - `isComputedNode` — #801 (UXP-194): repaint visible points whose DISPLAY depends on
 - `repaintComputedDependents`
 
@@ -1863,6 +1873,14 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 - `AUDIT_ICON`
 - `openPillAudit` — #1284 "explain this number": the read-only audit for a child-rollup math pill. Shows the formula and result, every row that contributed with its value, and LOUD
+
+[`src/legacy/input-interaction/bullet-actions.js`](../src/legacy/input-interaction/bullet-actions.js)
+
+- `bulletPointActions` — Point and base commands. Pill commands are collected separately after the active edit folds.
+
+[`src/core/bullet-menu.mjs`](../src/core/bullet-menu.mjs)
+
+- `bulletMenuSections` — A pill menu ignores hover density. Other menus lead with base commands and keep Delete last.
 
 [`src/legacy/input-interaction/bullet-menu.js`](../src/legacy/input-interaction/bullet-menu.js)
 

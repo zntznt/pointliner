@@ -20896,6 +20896,180 @@ function rerollPoint(node) {
   const msg = plan.length === 1 ? 'Re-rolled 1 pill in this point.' : `Re-rolled ${plan.length} pills in this point.`;
   announce(msg); flashHint(msg);
 }
+// Resolve selection before blurring: the editor may repaint the row on commit.
+function selectPointOnPress(e, nodeId) {
+  const select = e.shiftKey ? (pointSelection.anchor ? rangeSelectTo : null)
+    : (e.metaKey || e.ctrlKey) ? toggleSelect : null;
+  if (!select) return false;
+  e.preventDefault();
+  e.stopPropagation();
+  if (activeContentId) {
+    const el = document.querySelector(`.node-content[data-id="${activeContentId}"][data-editing]`);
+    if (el) el.blur();
+  }
+  select(nodeId);
+  return true;
+}
+
+function handlePointPress(e, content, node) {
+  // Context menus must not activate the control under the pointer.
+  if (e.button !== 0) return;
+  // A click while editing (re)places the caret without firing an input event, so any
+  // open caret picker would survive at stale offsets and keep owning Enter/Tab — close
+  // them here (the menus live outside the content, so their own mousedown never routes
+  // through this handler). Cheap no-ops when nothing is open.
+  if (content.dataset.editing) hideInlineMenus();
+  // task-list checkbox: toggle the source line without entering raw-edit mode
+  // (.md-task-pad is the checkbox's touch hit extender — same data-task, same toggle)
+  if (!content.dataset.editing && e.target.classList &&
+      (e.target.classList.contains('md-task-check') || e.target.classList.contains('md-task-pad'))) {
+    e.preventDefault(); e.stopPropagation();
+    // Bulk: if this OPENING checkbox is on a point that's in a multi-point selection,
+    // the toggle propagates to every other task-first selected point (check one → check
+    // the rest; a mixed selection resolves to all matching the clicked box). The undo
+    // snapshot lives inside toggleTaskInNode (every tick is undoable, not just a bulk
+    // one); it is taken before the toggle and so still precedes the propagation below,
+    // keeping the whole bulk change one undo unit.
+    const bulk = +e.target.dataset.task === 0 && pointSelection.size >= 2 && pointSelection.has(node.id) && isTaskFirst(node.text);
+    toggleTaskInNode(node, +e.target.dataset.task);
+    if (bulk && propagateCheckboxToSelection(node.id)) { markDirty(); render(); }
+    return;
+  }
+  // todo state badge: click opens the state/priority picker (display mode only)
+  const badge = e.target.closest?.('.todo-state, .todo-prio');
+  if (!content.dataset.editing && badge) {
+    e.preventDefault(); e.stopPropagation();
+    showTodoPicker(node.id, badge);
+    return;
+  }
+  // node link (including mirrors): click zooms to the target. Runs before the pill
+  // checks so clicking a pill embedded in a mirror zooms rather than rolls it.
+  // Display mode only; in edit mode links are plain editable text.
+  const lnk = e.target.closest?.('.node-link');
+  if (lnk && !content.dataset.editing) {
+    e.preventDefault(); e.stopPropagation();
+    followNodeLink(lnk);                                       // zoom / switch+zoom, or flash if broken (P4)
+    return;
+  }
+  // autolinked bare URL (a plain <a>, not a .node-link pill): in display mode open it.
+  // preventDefault is required — clicking would otherwise focus the contenteditable, and
+  // the focus listener enters edit mode (swallowing the navigation). So we suppress that
+  // and open the URL ourselves (same target=_blank/noopener the anchor carries).
+  const aLink = e.target.closest?.('a[href]');
+  if (aLink && !aLink.classList.contains('node-link') && !content.dataset.editing && e.button === 0) {
+    e.preventDefault(); e.stopPropagation();
+    window.open(aLink.href, '_blank', 'noopener');
+    return;
+  }
+  // footnote ref (UXP-55): click/tap reveals + highlights its footnote (display mode only;
+  // in edit mode the ref is plain [^key] text). The keyboard twin is in onKeyDown.
+  const fnref = e.target.closest?.('.fn-ref');
+  if (fnref && !content.dataset.editing) {
+    e.preventDefault(); e.stopPropagation();
+    activateFnRef(fnref.dataset.key, node.id);
+    return;
+  }
+  // static table "Convert to base" (§6 promote). Display mode only; the node-link
+  // check above already swallows clicks inside mirrors (whose tables belong to the
+  // mirrored node, not this one).
+  const promo = e.target.closest?.('.mt-promote');
+  if (promo && !content.dataset.editing) {
+    e.preventDefault(); e.stopPropagation();
+    const st = promo.closest('.md-table-static');
+    if (st) promoteStaticTable(node, +st.dataset.l0, +st.dataset.l1);
+    return;
+  }
+  // Generative re-rollable pills (dice / estimate / markov / grammar): four structurally
+  // identical branches (#450). Each = pencil opens the editor, body re-rolls in place; in edit
+  // mode the re-roll goes through rerollInEdit (repaint + caret restore), in display mode it acts
+  // live and stays rendered. Only the selector, bad-class, edit-sub-selector, and the two
+  // fns vary — data-drive them. (var/seq pills differ in shape and stay their own branches below.)
+  for (const p of REROLL_PILLS) {
+    const el = e.target.closest?.(p.sel);
+    if (el && !el.classList.contains(p.bad)) {
+      e.preventDefault(); e.stopPropagation();
+      const key = el.dataset.key, onEdit = e.target.closest(p.editSel);
+      if (content.dataset.editing) {
+        if (onEdit) { exitEdit(content, node); p.edit(node, key); }
+        else rerollInEdit(content, node, () => p.reroll(node, key));
+      } else {
+        if (onEdit) p.edit(node, key); else p.reroll(node, key);
+      }
+      return;
+    }
+  }
+  // #1325: a blocked web-image placeholder opens the per-document consent prompt (display mode only —
+  // in edit mode the raw ![](url) markdown shows instead, so there is no placeholder to click).
+  const wib = e.target.closest?.('.web-img-blocked');
+  if (wib) { e.preventDefault(); e.stopPropagation(); openWebImageConsent(wib.dataset.webimg); return; }
+  // math pill: click anywhere opens the editor (no re-roll — result is deterministic)
+  const mp = e.target.closest?.('.math-roll');
+  if (mp && !mp.classList.contains('math-bad')) {
+    e.preventDefault(); e.stopPropagation();
+    // #1321: the magnifier opens the number's breakdown instead of the format editor (checked before
+    // editMath because it also carries .math-edit for its styling/keyboard).
+    if (e.target.closest('.math-explain')) { openPillAudit(node, mp.dataset.key); return; }
+    // a generative math pill ({= 1d6+2}) re-rolls on a body click, edits on the pencil — the dice /
+    // pick-var gesture. A plain formula pill keeps click-anywhere = edit.
+    const mRec = node.math?.find(x => x.key === mp.dataset.key);
+    if (mRec?.gen && !e.target.closest('.math-edit')) {
+      if (content.dataset.editing) rerollInEdit(content, node, () => rerollMath(node, mp.dataset.key, { repaintAll: false }));
+      else rerollMath(node, mp.dataset.key);
+      return;
+    }
+    if (content.dataset.editing) exitEdit(content, node); // commit any in-progress edit first
+    editMath(node, mp.dataset.key); // opens a dialog; stays in display mode
+    return;
+  }
+  // var pill: a random-pick DECLARATION is a generative pill — body re-rolls,
+  // pencil edits (the dice/grammar gesture). Formula vars and display-only
+  // references keep click-anywhere = edit.
+  const vp2 = e.target.closest?.('.var-pill');
+  if (vp2 && !vp2.classList.contains('var-bad')) {
+    e.preventDefault(); e.stopPropagation();
+    const vRec = node.vars?.find(x => x.key === vp2.dataset.key);
+    // #952: a distribution declaration is generative too — body re-seeds, pencil edits.
+    const genReroll = vRec?.kind === 'pick' ? rerollPickVar : vRec?.kind === 'dist' ? rerollDistVar : null;
+    if (genReroll && !e.target.closest('.var-edit')) {
+      if (content.dataset.editing) {
+        // mirror the dice edit-mode reroll: swap the buffer in place, keep the caret (#450)
+        rerollInEdit(content, node, () => genReroll(node, vp2.dataset.key, { repaintAll: false }));
+      } else {
+        genReroll(node, vp2.dataset.key); // re-renders: every {name} reference updates
+      }
+      return;
+    }
+    if (content.dataset.editing) exitEdit(content, node); // commit any in-progress edit first
+    editVar(node, vp2.dataset.key); // opens a dialog; stays in display mode
+    return;
+  }
+  // sequence pill: click anywhere opens the editor (parallels the var pill)
+  const sq2 = e.target.closest?.('.seq-pill');
+  if (sq2 && !sq2.classList.contains('seq-bad')) {
+    e.preventDefault(); e.stopPropagation();
+    if (content.dataset.editing) exitEdit(content, node);
+    editSeq(node, sq2.dataset.key);
+    return;
+  }
+  // query pill: a result link already navigated above (.node-link handler); clicking
+  // anywhere ELSE on the pill (the head, the pencil, the empty state) opens the editor.
+  const qp2 = e.target.closest?.('.query-pill');
+  if (qp2 && !qp2.classList.contains('query-bad')) {
+    e.preventDefault(); e.stopPropagation();
+    if (content.dataset.editing) exitEdit(content, node);
+    editQuery(node, qp2.dataset.key);
+    return;
+  }
+  if (!content.dataset.editing && selectPointOnPress(e, node.id)) return;
+  if (content.dataset.editing) { selectPressedWord(content, e); return; }
+  // A click on ANY interactive pill / link / token is that element's to handle and must NEVER fall through
+  // to entering edit. The
+  // per-element branches above already return; this is the belt-and-braces backstop at the edit sink, so a
+  // pill type whose branch does not catch an edge target still can't drop you into raw-text edit.
+  if (e.target.closest?.('.dice-roll,.mk-roll,.gr-roll,.math-roll,.var-pill,.est-pill,.seq-pill,.query-pill,.act-pill,.node-link,.hashtag,.fn-ref,.web-img-blocked,.md-task-check,.todo-state,.note-ind,.md-spoiler,a')) return;
+  e.preventDefault();
+  openAtPress(content, e, () => enterEdit(content, node));
+}
 
 function attachContentEvents(content, node) {
   // #1116: a pill's own door to freezePillToText (UXP-137), which otherwise sits behind the ROW's
@@ -20985,186 +21159,7 @@ function attachContentEvents(content, node) {
     return;
   }
 
-  content.addEventListener('mousedown', e => {
-    // Context menus must not activate the control under the pointer.
-    if (e.button !== 0) return;
-    // A click while editing (re)places the caret without firing an input event, so any
-    // open caret picker would survive at stale offsets and keep owning Enter/Tab — close
-    // them here (the menus live outside the content, so their own mousedown never routes
-    // through this handler). Cheap no-ops when nothing is open.
-    if (content.dataset.editing) hideInlineMenus();
-    // task-list checkbox: toggle the source line without entering raw-edit mode
-    // (.md-task-pad is the checkbox's touch hit extender — same data-task, same toggle)
-    if (!content.dataset.editing && e.target.classList &&
-        (e.target.classList.contains('md-task-check') || e.target.classList.contains('md-task-pad'))) {
-      e.preventDefault(); e.stopPropagation();
-      // Bulk: if this OPENING checkbox is on a point that's in a multi-point selection,
-      // the toggle propagates to every other task-first selected point (check one → check
-      // the rest; a mixed selection resolves to all matching the clicked box). The undo
-      // snapshot lives inside toggleTaskInNode (every tick is undoable, not just a bulk
-      // one); it is taken before the toggle and so still precedes the propagation below,
-      // keeping the whole bulk change one undo unit.
-      const bulk = +e.target.dataset.task === 0 && pointSelection.size >= 2 && pointSelection.has(node.id) && isTaskFirst(node.text);
-      toggleTaskInNode(node, +e.target.dataset.task);
-      if (bulk && propagateCheckboxToSelection(node.id)) { markDirty(); render(); }
-      return;
-    }
-    // todo state badge: click opens the state/priority picker (display mode only)
-    const badge = e.target.closest?.('.todo-state, .todo-prio');
-    if (!content.dataset.editing && badge) {
-      e.preventDefault(); e.stopPropagation();
-      showTodoPicker(node.id, badge);
-      return;
-    }
-    // node link (including mirrors): click zooms to the target. Runs before the pill
-    // checks so clicking a pill embedded in a mirror zooms rather than rolls it.
-    // Display mode only; in edit mode links are plain editable text.
-    const lnk = e.target.closest?.('.node-link');
-    if (lnk && !content.dataset.editing) {
-      e.preventDefault(); e.stopPropagation();
-      followNodeLink(lnk);                                       // zoom / switch+zoom, or flash if broken (P4)
-      return;
-    }
-    // autolinked bare URL (a plain <a>, not a .node-link pill): in display mode open it.
-    // preventDefault is required — clicking would otherwise focus the contenteditable, and
-    // the focus listener enters edit mode (swallowing the navigation). So we suppress that
-    // and open the URL ourselves (same target=_blank/noopener the anchor carries).
-    const aLink = e.target.closest?.('a[href]');
-    if (aLink && !aLink.classList.contains('node-link') && !content.dataset.editing && e.button === 0) {
-      e.preventDefault(); e.stopPropagation();
-      window.open(aLink.href, '_blank', 'noopener');
-      return;
-    }
-    // footnote ref (UXP-55): click/tap reveals + highlights its footnote (display mode only;
-    // in edit mode the ref is plain [^key] text). The keyboard twin is in onKeyDown.
-    const fnref = e.target.closest?.('.fn-ref');
-    if (fnref && !content.dataset.editing) {
-      e.preventDefault(); e.stopPropagation();
-      activateFnRef(fnref.dataset.key, node.id);
-      return;
-    }
-    // static table "Convert to base" (§6 promote). Display mode only; the node-link
-    // check above already swallows clicks inside mirrors (whose tables belong to the
-    // mirrored node, not this one).
-    const promo = e.target.closest?.('.mt-promote');
-    if (promo && !content.dataset.editing) {
-      e.preventDefault(); e.stopPropagation();
-      const st = promo.closest('.md-table-static');
-      if (st) promoteStaticTable(node, +st.dataset.l0, +st.dataset.l1);
-      return;
-    }
-    // Generative re-rollable pills (dice / estimate / markov / grammar): four structurally
-    // identical branches (#450). Each = pencil opens the editor, body re-rolls in place; in edit
-    // mode the re-roll goes through rerollInEdit (repaint + caret restore), in display mode it acts
-    // live and stays rendered. Only the selector, bad-class, edit-sub-selector, and the two
-    // fns vary — data-drive them. (var/seq pills differ in shape and stay their own branches below.)
-    for (const p of REROLL_PILLS) {
-      const el = e.target.closest?.(p.sel);
-      if (el && !el.classList.contains(p.bad)) {
-        e.preventDefault(); e.stopPropagation();
-        const key = el.dataset.key, onEdit = e.target.closest(p.editSel);
-        if (content.dataset.editing) {
-          if (onEdit) { exitEdit(content, node); p.edit(node, key); }
-          else rerollInEdit(content, node, () => p.reroll(node, key));
-        } else {
-          if (onEdit) p.edit(node, key); else p.reroll(node, key);
-        }
-        return;
-      }
-    }
-    // #1325: a blocked web-image placeholder opens the per-document consent prompt (display mode only —
-    // in edit mode the raw ![](url) markdown shows instead, so there is no placeholder to click).
-    const wib = e.target.closest?.('.web-img-blocked');
-    if (wib) { e.preventDefault(); e.stopPropagation(); openWebImageConsent(wib.dataset.webimg); return; }
-    // math pill: click anywhere opens the editor (no re-roll — result is deterministic)
-    const mp = e.target.closest?.('.math-roll');
-    if (mp && !mp.classList.contains('math-bad')) {
-      e.preventDefault(); e.stopPropagation();
-      // #1321: the magnifier opens the number's breakdown instead of the format editor (checked before
-      // editMath because it also carries .math-edit for its styling/keyboard).
-      if (e.target.closest('.math-explain')) { openPillAudit(node, mp.dataset.key); return; }
-      // a generative math pill ({= 1d6+2}) re-rolls on a body click, edits on the pencil — the dice /
-      // pick-var gesture. A plain formula pill keeps click-anywhere = edit.
-      const mRec = node.math?.find(x => x.key === mp.dataset.key);
-      if (mRec?.gen && !e.target.closest('.math-edit')) {
-        if (content.dataset.editing) rerollInEdit(content, node, () => rerollMath(node, mp.dataset.key, { repaintAll: false }));
-        else rerollMath(node, mp.dataset.key);
-        return;
-      }
-      if (content.dataset.editing) exitEdit(content, node); // commit any in-progress edit first
-      editMath(node, mp.dataset.key); // opens a dialog; stays in display mode
-      return;
-    }
-    // var pill: a random-pick DECLARATION is a generative pill — body re-rolls,
-    // pencil edits (the dice/grammar gesture). Formula vars and display-only
-    // references keep click-anywhere = edit.
-    const vp2 = e.target.closest?.('.var-pill');
-    if (vp2 && !vp2.classList.contains('var-bad')) {
-      e.preventDefault(); e.stopPropagation();
-      const vRec = node.vars?.find(x => x.key === vp2.dataset.key);
-      // #952: a distribution declaration is generative too — body re-seeds, pencil edits.
-      const genReroll = vRec?.kind === 'pick' ? rerollPickVar : vRec?.kind === 'dist' ? rerollDistVar : null;
-      if (genReroll && !e.target.closest('.var-edit')) {
-        if (content.dataset.editing) {
-          // mirror the dice edit-mode reroll: swap the buffer in place, keep the caret (#450)
-          rerollInEdit(content, node, () => genReroll(node, vp2.dataset.key, { repaintAll: false }));
-        } else {
-          genReroll(node, vp2.dataset.key); // re-renders: every {name} reference updates
-        }
-        return;
-      }
-      if (content.dataset.editing) exitEdit(content, node); // commit any in-progress edit first
-      editVar(node, vp2.dataset.key); // opens a dialog; stays in display mode
-      return;
-    }
-    // sequence pill: click anywhere opens the editor (parallels the var pill)
-    const sq2 = e.target.closest?.('.seq-pill');
-    if (sq2 && !sq2.classList.contains('seq-bad')) {
-      e.preventDefault(); e.stopPropagation();
-      if (content.dataset.editing) exitEdit(content, node);
-      editSeq(node, sq2.dataset.key);
-      return;
-    }
-    // query pill: a result link already navigated above (.node-link handler); clicking
-    // anywhere ELSE on the pill (the head, the pencil, the empty state) opens the editor.
-    const qp2 = e.target.closest?.('.query-pill');
-    if (qp2 && !qp2.classList.contains('query-bad')) {
-      e.preventDefault(); e.stopPropagation();
-      if (content.dataset.editing) exitEdit(content, node);
-      editQuery(node, qp2.dataset.key);
-      return;
-    }
-    // Cmd/Ctrl-click: toggle THIS point in/out of the selection (out-of-order, non-
-    // contiguous) — the file-manager gesture, alongside Shift-click for a contiguous range.
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !content.dataset.editing) {
-      e.preventDefault();
-      e.stopPropagation(); // prevent doc mousedown from clearing the selection
-      if (activeContentId) {
-        const el = document.querySelector(`.node-content[data-id="${activeContentId}"][data-editing]`);
-        if (el) el.blur();
-      }
-      toggleSelect(node.id);
-      return;
-    }
-    if (e.shiftKey && pointSelection.anchor && !content.dataset.editing) {
-      e.preventDefault();
-      e.stopPropagation(); // prevent doc mousedown from immediately clearing the selection
-      if (activeContentId) {
-        const el = document.querySelector(`.node-content[data-id="${activeContentId}"][data-editing]`);
-        if (el) el.blur();
-      }
-      rangeSelectTo(node.id);
-      return;
-    }
-    if (content.dataset.editing) { selectPressedWord(content, e); return; }
-    // A click on ANY interactive pill / link / token is that element's to handle and must NEVER fall through
-    // to entering edit. The
-    // per-element branches above already return; this is the belt-and-braces backstop at the edit sink, so a
-    // pill type whose branch does not catch an edge target still can't drop you into raw-text edit.
-    if (e.target.closest?.('.dice-roll,.mk-roll,.gr-roll,.math-roll,.var-pill,.est-pill,.seq-pill,.query-pill,.act-pill,.node-link,.hashtag,.fn-ref,.web-img-blocked,.md-task-check,.todo-state,.note-ind,.md-spoiler,a')) return;
-    e.preventDefault();
-    openAtPress(content, e, () => enterEdit(content, node));
-  });
+  content.addEventListener('mousedown', e => handlePointPress(e, content, node));
 
   // Keyboard checkbox commit: the task checkbox is a real <input> with no tabindex, so a
   // keyboard user can Tab to it and toggle with Space — which fires `change`, NOT the
@@ -22541,6 +22536,64 @@ function editModeHTML(node) {
   if (last < node.text.length) html += highlightGrammarText(node.text.slice(last), unfoldedSet);
   return anchorEditInlines(html);
 }
+function commitBaseEdit(content, node, prevText) {
+  // Re-read with block awareness: a #+TBLFM: line typed on a fresh Enter lands in a
+  // <div> block, which editableText would glue onto the grid (no newline) and drop.
+  node.text = editableTextBlocks(content);
+  delete content.dataset.editing;
+  delete content.dataset.prevText;
+  content.contentEditable = 'false';
+  markDirty();
+  if (activeContentId === node.id) activeContentId = null;
+  // #519: if this edit ADDED a hashtag (the point now has one the prior text didn't),
+  // the tag roster may have crossed the "worth rolling on" threshold — nudge once about
+  // {roll: #tag}. Cheap: the tag-count scan only runs when a tag was newly typed, and the
+  // Guided-only + once-ever guards inside short-circuit the rest.
+  if (/(?<![a-zA-Z0-9])#[\d_-]*[a-zA-Z]/.test(node.text) && node.text !== prevText) maybeNudgeRoll();   // the #827 letter rule: a bare "#1" is not a tag, so it never nudges
+  const tblfm = extractTblfm(node.text); // the user may have typed/edited a #+TBLFM: line
+  // A #+TBLFM: fragment that didn't land on its own line can't be associated with the
+  // grid; surface it instead of silently dropping the formula (P4 feedback).
+  if (!tblfm && /#\+TBLFM:/i.test(node.text)) flashHint('Put #+TBLFM: on its own line under the table');
+  const parsed = parseTable(node.text);
+  if (parsed) {
+    // B3: promote typed {…} shorthand PER CELL (the promoteLoadedShorthand base loop), so
+    // the markdown-edit path produces the same pills as the cell focusout and load paths —
+    // never the whole-text promoter (#788, the cross-cell shred).
+    for (const row of parsed.rows) for (let c = 0; c < row.length; c++) {
+      const r = promoteCellShorthand(node, row[c]);
+      if (r.changed) row[c] = r.text;
+    }
+    // Normalize: re-serialize so every row has pipe formatting (guards against
+    // rows typed without | in the markdown editor), keeping the formula recipe beside it.
+    node.text = serializeTable(parsed) + (tblfm ? '\n#+TBLFM: ' + tblfm : '');
+    mtCommitEpilogue(node); // B2 prune + the post-promotion generation re-bump + recipe recompute
+  }
+  recordTextEdit(node.id, prevText, node.text);
+  if (parsed) {
+    if (isVarBase(node)) {
+      // B1: a projecting variable base's values may have changed — repaint every
+      // referencing point, not just this widget (editing has ended, so a full render
+      // is safe; the non-table else-branch below already renders the same way).
+      _pendingVarBaseRender = false;
+      render();
+    } else if (_pendingVarBaseRender) {
+      // A varbase cell edit elsewhere deferred its outline repaint to this exitEdit
+      // (scheduleVarBaseRender found an editor live) — honor it now instead of the
+      // cheap local rebuild, so the deferred reference repaint isn't dropped.
+      _pendingVarBaseRender = false;
+      render();
+    } else {
+      content.textContent = '';
+      content.appendChild(buildTableWidget(node, isQueryBase(node))); sayLongDecimalShown();
+    }
+  } else {
+    // User removed the table structure — re-derive type and full re-render.
+    const et = deriveTypeFromText(node.text);
+    node.type = et ?? 'ul';
+    render();
+  }
+  scheduleReconcile();
+}
 
 function enterEdit(content, node) {
   chromeReturn = null; // editing a point supersedes any pending chrome-Escape return
@@ -22628,65 +22681,7 @@ function exitEdit(content, node) {
   node.text = collapseTaskKeywordCollision(node.text);   // a retyped keyword replaces a task-marker continuation too (run first, see comment)
   node.text = collapseDoubledKeyword(node.text);   // #947: a retyped state keyword replaces the continuation's prefix, never stacks
 
-  if (node.type === 'base') {
-    // Re-read with block awareness: a #+TBLFM: line typed on a fresh Enter lands in a
-    // <div> block, which editableText would glue onto the grid (no newline) and drop.
-    node.text = editableTextBlocks(content);
-    delete content.dataset.editing;
-    delete content.dataset.prevText;
-    content.contentEditable = 'false';
-    markDirty();
-    if (activeContentId === node.id) activeContentId = null;
-    // #519: if this edit ADDED a hashtag (the point now has one the prior text didn't),
-    // the tag roster may have crossed the "worth rolling on" threshold — nudge once about
-    // {roll: #tag}. Cheap: the tag-count scan only runs when a tag was newly typed, and the
-    // Guided-only + once-ever guards inside short-circuit the rest.
-    if (/(?<![a-zA-Z0-9])#[\d_-]*[a-zA-Z]/.test(node.text) && node.text !== prevText) maybeNudgeRoll();   // the #827 letter rule: a bare "#1" is not a tag, so it never nudges
-    const tblfm = extractTblfm(node.text); // the user may have typed/edited a #+TBLFM: line
-    // A #+TBLFM: fragment that didn't land on its own line can't be associated with the
-    // grid; surface it instead of silently dropping the formula (P4 feedback).
-    if (!tblfm && /#\+TBLFM:/i.test(node.text)) flashHint('Put #+TBLFM: on its own line under the table');
-    const parsed = parseTable(node.text);
-    if (parsed) {
-      // B3: promote typed {…} shorthand PER CELL (the promoteLoadedShorthand base loop), so
-      // the markdown-edit path produces the same pills as the cell focusout and load paths —
-      // never the whole-text promoter (#788, the cross-cell shred).
-      for (const row of parsed.rows) for (let c = 0; c < row.length; c++) {
-        const r = promoteCellShorthand(node, row[c]);
-        if (r.changed) row[c] = r.text;
-      }
-      // Normalize: re-serialize so every row has pipe formatting (guards against
-      // rows typed without | in the markdown editor), keeping the formula recipe beside it.
-      node.text = serializeTable(parsed) + (tblfm ? '\n#+TBLFM: ' + tblfm : '');
-      mtCommitEpilogue(node); // B2 prune + the post-promotion generation re-bump + recipe recompute
-    }
-    recordTextEdit(node.id, prevText, node.text);
-    if (parsed) {
-      if (isVarBase(node)) {
-        // B1: a projecting variable base's values may have changed — repaint every
-        // referencing point, not just this widget (editing has ended, so a full render
-        // is safe; the non-table else-branch below already renders the same way).
-        _pendingVarBaseRender = false;
-        render();
-      } else if (_pendingVarBaseRender) {
-        // A varbase cell edit elsewhere deferred its outline repaint to this exitEdit
-        // (scheduleVarBaseRender found an editor live) — honor it now instead of the
-        // cheap local rebuild, so the deferred reference repaint isn't dropped.
-        _pendingVarBaseRender = false;
-        render();
-      } else {
-        content.textContent = '';
-        content.appendChild(buildTableWidget(node, isQueryBase(node))); sayLongDecimalShown();
-      }
-    } else {
-      // User removed the table structure — re-derive type and full re-render.
-      const et = deriveTypeFromText(node.text);
-      node.type = et ?? 'ul';
-      render();
-    }
-    scheduleReconcile();
-    return;
-  }
+  if (node.type === 'base') return commitBaseEdit(content, node, prevText);
 
   const declsBefore = typedVarDeclSnapshot(node); // for the ripple warning (O1a)
   // #1357: did this edit change what names resolve, and how far does the change reach?
@@ -22765,29 +22760,7 @@ function exitEdit(content, node) {
     // Live-title links and mirrors pointing here re-render NOW, not at the next
     // full render() — an edit must not leave stale captions/transclusions on
     // screen (UXP-4). Off-screen sources have no DOM and render fresh on scroll.
-    if (node.text !== prevText) {
-      // #917: with subtree transclusion, an edit anywhere UNDER a mirrored target changes that
-      // mirror's rows — so repaint the backlink sources of this node AND every ancestor (a
-      // mirror of any ancestor may transclude this point). Bounded by tree depth; the
-      // backlinks map is the cached collectLinks. Deduped so a source repaints once.
-      const backlinks = collectLinks().backlinks;
-      const srcIds = new Set();
-      for (let n = node; n; n = parentOf(n.id) || null) {
-        const bl = backlinks[n.id];
-        if (bl) for (const srcId of bl) srcIds.add(srcId);
-      }
-      for (const srcId of srcIds) {
-        if (srcId === node.id) continue;
-        const src = nodeById(srcId);
-        if (src) repaintNodeContent(src);
-      }
-      // #801 (UXP-194): an edit commit can change document-wide computed
-      // state — variables, words()/rollup inputs, check props — so repaint every OTHER
-      // visible point that displays computed values. Without this, a {= 2*pi*r} pill keeps
-      // its old number after r changes and a words(subtree) target never ticks (the values
-      // recompute per render, so they need this repaint).
-      repaintComputedDependents(node.id);
-    }
+    if (node.text !== prevText) repaintEditReaders(node);
     // #1357: a point promoted by the retry sweep is not a "computed" point yet as far as the
     // sweep above is concerned (its brace was raw text a moment ago), so repaint it explicitly.
     for (const p of promotedPending) { if (p.id === node.id) continue; const n = nodeById(p.id); if (n) repaintNodeContent(n); }
@@ -22821,6 +22794,30 @@ function exitEdit(content, node) {
   delete content.dataset.prevText;
   hideSlashMenu(); hideBraceMenu(); tagPicker.hide(); emojiPicker.hide(); hideBracePreview(); updateSelToolbar(); scheduleReconcile();
 }
+function repaintEditReaders(node) {
+  // #917: with subtree transclusion, an edit anywhere UNDER a mirrored target changes that
+  // mirror's rows — so repaint the backlink sources of this node AND every ancestor (a
+  // mirror of any ancestor may transclude this point). Bounded by tree depth; the
+  // backlinks map is the cached collectLinks. Deduped so a source repaints once.
+  const backlinks = collectLinks().backlinks;
+  const srcIds = new Set();
+  for (let n = node; n; n = parentOf(n.id) || null) {
+    const bl = backlinks[n.id];
+    if (bl) for (const srcId of bl) srcIds.add(srcId);
+  }
+  for (const srcId of srcIds) {
+    if (srcId === node.id) continue;
+    const src = nodeById(srcId);
+    if (src) repaintNodeContent(src);
+  }
+  // #801 (UXP-194): an edit commit can change document-wide computed
+  // state — variables, words()/rollup inputs, check props — so repaint every OTHER
+  // visible point that displays computed values. Without this, a {= 2*pi*r} pill keeps
+  // its old number after r changes and a words(subtree) target never ticks (the values
+  // recompute per render, so they need this repaint).
+  repaintComputedDependents(node.id);
+}
+
 
 // #801 (UXP-194): repaint visible points whose DISPLAY depends on
 // document-wide computed state — math pills (vars, rollups, words()), var pills,
@@ -25107,86 +25104,9 @@ function openPillAudit(node, key) {
   }
   shell.mountFooter([{ key:'close', role:'dismiss', label:'Close' }]);
 }
-
-// Toggle every spoiler block rendered under a node — the keyboard twin of clicking one. A
-// node's `>!` groups may render as more than one block; the menu reveals/hides them together
-// (a single "read the hidden text on this point" action). Display-state only, like a click.
-function toggleSpoilersOf(nodeId) {
-  const content = document.querySelector(`.node-content[data-id="${nodeId}"]`);
-  content?.querySelectorAll('.md-spoiler').forEach(toggleSpoiler);
-}
-
-function showBulletPopup(nodeId, bulletEl, opts = {}) {
-  clearTimeout(bpopTimer);
-  clearTimeout(bpopShowTimer);   // any pending hover-show is now moot
-  const node = nodeById(nodeId);
-  if (!node) return;
-  // The Pills section is collected from node.text, and reaching a point with the KEYBOARD means
-  // focusing it, which unfolds its pills (`[[dice:key]]` becomes `{2d6}`), so collectPillActions
-  // would find no tokens and the keyboard door to the pill wall would be empty. Commit first, then
-  // collect, so the rows are read from folded text.
-  // Scoped to THIS point (activeContentId === nodeId): a hover over some OTHER point's bullet must
-  // never commit an edit in progress somewhere else.
-  if (activeContentId === nodeId) {
-    commitActiveEdit();
-    // exitEdit may rebuild the row, so re-resolve the anchor rather than positioning against a
-    // detached element.
-    bulletEl = document.querySelector(`.node-content[data-id="${nodeId}"]`)?.closest('.node-row')?.querySelector('.bullet') || bulletEl;
-  }
-  bpop.innerHTML = ''; bpop.dataset.id = nodeId; bpop.dataset.pill = opts.pillScope ? '1' : '';
-  if (opts.keyboard || opts.pillScope) bpop.dataset.asked = nodeId;
-  else if (bpop.dataset.asked !== nodeId) bpop.dataset.asked = '';   // it was asked for on another point
-  // Which point to send focus back to when the menu is closed by keyboard (Escape).
-  // Only set when opened from the keyboard — mouse hover must not steal focus.
-  bpopReturnFocus = opts.keyboard ? nodeId : null;
-
-  // A base is a special structured object: no type switcher (it can't be turned into
-  // another block type), and its menu leads with the base ops before the shared
-  // node actions.
-  const isBase = node.type === 'base';
-
-  // Full menu vs lean-hover: a keyboard / touch / Shift+F10 open, where this
-  // menu is the user's whole toolbar — always shows everything. A GUIDED/STANDARD hover shows the
-  // primary rows and remembers a "More actions" expand for the session (bpopExpanded). A LEAN hover
-  // is severely reduced to the four lean-tier ops (Zoom/Collapse, Note, Dates, Delete); "More
-  // actions" reveals the rest for THIS open only (opts.expand), never sticky, so lean stays lean.
-  const full = opts.keyboard || IS_TOUCH || opts.expand || (bpopExpanded && !isLean());
-  const leanCollapsed = isLean() && !full;
-
-  // #1116: a menu opened FROM a pill is about that pill. The heading type-switcher and the
-  // "More actions" expander are point-level chrome and would bury the three rows the user came for.
-  if (!isBase && !leanCollapsed && !opts.pillScope) {
-    // type switcher row
-    const typeRow = document.createElement('div');
-    typeRow.className = 'bpop-types';
-    BLOCK_CMDS.filter(c => c.turn).forEach(cmd => {
-      const btn = document.createElement('div');
-      btn.className = 'bpop-type' + (node.type === cmd.id ? ' cur' : '');
-      setIcon(btn, { fa:cmd.fa, fb:cmd.icon });
-      btn.title = cmd.label;
-      btn.setAttribute('role', 'menuitem');
-      btn.setAttribute('tabindex', '-1');
-      btn.setAttribute('aria-label', 'Turn into ' + cmd.label);
-      // A type-switch from a MOUSE-opened menu is a display-mode gesture: it should show
-      // the RESULT, not re-enter edit mode on the raw `- [ ]` / `#KW` source. Pass
-      // display:true so applyBlockCmd renders without re-focusing. A KEYBOARD open keeps
-      // the caret in the point (that flow navigates by keeping focus), so it re-enters.
-      btn.addEventListener('mousedown', e => { e.preventDefault(); applyBlockCmd(cmd.id, nodeId, null, null, { display: !opts.keyboard }); hideBpop(); });
-      typeRow.appendChild(btn);
-    });
-    bpop.appendChild(typeRow);
-  }
-
-  // Actions, grouped into labelled sections. Each row carries a `sec` (the section it
-  // belongs to); rows are bucketed and rendered under a sticky, clickable heading
-  // (grouping keeps the long list scannable — the felt density was structure, not
-  // length). Section order is fixed so the menu reads the same on every point.
-  //
-  // `prim` marks the everyday actions. A HOVER open shows only the primary rows plus a
-  // "More actions" expander (the desktop density fix); a keyboard / touch / Shift+F10
-  // open — where this menu is the user's whole toolbar — always shows everything. The
-  // pill rows are also always shown on a full open, since they're the only keyboard/AT
-  // path to re-roll a pill.
+// Point and base commands. Pill commands are collected separately after the active edit folds.
+function bulletPointActions(node, bulletEl) {
+  const nodeId = node.id, isBase = node.type === 'base';
   const actions = [
     node.type === 'para'
       ? { sec:'Navigate', prim:true, lean:true, icon:{ fa:'fa-solid fa-magnifying-glass-plus', fb:'⊙' }, label: node.folded ? 'Show the full paragraph' : 'Collapse to first line', fn: () => { toggleFold(nodeId); hideBpop(); } }
@@ -25409,6 +25329,92 @@ function showBulletPopup(nodeId, bulletEl, opts = {}) {
       fn: () => { pushUndo(); node.children.sort((a,b) => (textForDisplay(a)||'').localeCompare(textForDisplay(b)||'')); markDirty(); render(); hideBpop(); },
     });
   }
+  return actions;
+}
+// A pill menu ignores hover density. Other menus lead with base commands and keep Delete last.
+function bulletMenuSections(actions, { full, leanCollapsed, pillScope }) {
+  const shown = pillScope ? actions.filter(a => a.sec === 'Pills')
+    : full ? actions : (leanCollapsed ? actions.filter(a => a.lean) : actions.filter(a => a.prim));
+  const order = ['Base', 'Navigate', 'Annotate', 'Pills', 'Organize', 'More', 'Danger'];
+  const bySec = new Map();
+  for (const a of shown) {
+    if (!bySec.has(a.sec)) bySec.set(a.sec, []);
+    bySec.get(a.sec).push(a);
+  }
+  const sections = order.filter(sec => bySec.has(sec)).map(sec => [sec, bySec.get(sec)]);
+  return { sections, more: !full && !pillScope && shown.length < actions.length };
+}
+
+// Toggle every spoiler block rendered under a node — the keyboard twin of clicking one. A
+// node's `>!` groups may render as more than one block; the menu reveals/hides them together
+// (a single "read the hidden text on this point" action). Display-state only, like a click.
+function toggleSpoilersOf(nodeId) {
+  const content = document.querySelector(`.node-content[data-id="${nodeId}"]`);
+  content?.querySelectorAll('.md-spoiler').forEach(toggleSpoiler);
+}
+
+function showBulletPopup(nodeId, bulletEl, opts = {}) {
+  clearTimeout(bpopTimer);
+  clearTimeout(bpopShowTimer);   // any pending hover-show is now moot
+  const node = nodeById(nodeId);
+  if (!node) return;
+  // The Pills section is collected from node.text, and reaching a point with the KEYBOARD means
+  // focusing it, which unfolds its pills (`[[dice:key]]` becomes `{2d6}`), so collectPillActions
+  // would find no tokens and the keyboard door to the pill wall would be empty. Commit first, then
+  // collect, so the rows are read from folded text.
+  // Scoped to THIS point (activeContentId === nodeId): a hover over some OTHER point's bullet must
+  // never commit an edit in progress somewhere else.
+  if (activeContentId === nodeId) {
+    commitActiveEdit();
+    // exitEdit may rebuild the row, so re-resolve the anchor rather than positioning against a
+    // detached element.
+    bulletEl = document.querySelector(`.node-content[data-id="${nodeId}"]`)?.closest('.node-row')?.querySelector('.bullet') || bulletEl;
+  }
+  bpop.innerHTML = ''; bpop.dataset.id = nodeId; bpop.dataset.pill = opts.pillScope ? '1' : '';
+  if (opts.keyboard || opts.pillScope) bpop.dataset.asked = nodeId;
+  else if (bpop.dataset.asked !== nodeId) bpop.dataset.asked = '';   // it was asked for on another point
+  // Which point to send focus back to when the menu is closed by keyboard (Escape).
+  // Only set when opened from the keyboard — mouse hover must not steal focus.
+  bpopReturnFocus = opts.keyboard ? nodeId : null;
+
+  // A base is a special structured object: no type switcher (it can't be turned into
+  // another block type), and its menu leads with the base ops before the shared
+  // node actions.
+  const isBase = node.type === 'base';
+
+  // Full menu vs lean-hover: a keyboard / touch / Shift+F10 open, where this
+  // menu is the user's whole toolbar — always shows everything. A GUIDED/STANDARD hover shows the
+  // primary rows and remembers a "More actions" expand for the session (bpopExpanded). A LEAN hover
+  // is severely reduced to the four lean-tier ops (Zoom/Collapse, Note, Dates, Delete); "More
+  // actions" reveals the rest for THIS open only (opts.expand), never sticky, so lean stays lean.
+  const full = opts.keyboard || IS_TOUCH || opts.expand || (bpopExpanded && !isLean());
+  const leanCollapsed = isLean() && !full;
+
+  // #1116: a menu opened FROM a pill is about that pill. The heading type-switcher and the
+  // "More actions" expander are point-level chrome and would bury the three rows the user came for.
+  if (!isBase && !leanCollapsed && !opts.pillScope) {
+    // type switcher row
+    const typeRow = document.createElement('div');
+    typeRow.className = 'bpop-types';
+    BLOCK_CMDS.filter(c => c.turn).forEach(cmd => {
+      const btn = document.createElement('div');
+      btn.className = 'bpop-type' + (node.type === cmd.id ? ' cur' : '');
+      setIcon(btn, { fa:cmd.fa, fb:cmd.icon });
+      btn.title = cmd.label;
+      btn.setAttribute('role', 'menuitem');
+      btn.setAttribute('tabindex', '-1');
+      btn.setAttribute('aria-label', 'Turn into ' + cmd.label);
+      // A type-switch from a MOUSE-opened menu is a display-mode gesture: it should show
+      // the RESULT, not re-enter edit mode on the raw `- [ ]` / `#KW` source. Pass
+      // display:true so applyBlockCmd renders without re-focusing. A KEYBOARD open keeps
+      // the caret in the point (that flow navigates by keeping focus), so it re-enters.
+      btn.addEventListener('mousedown', e => { e.preventDefault(); applyBlockCmd(cmd.id, nodeId, null, null, { display: !opts.keyboard }); hideBpop(); });
+      typeRow.appendChild(btn);
+    });
+    bpop.appendChild(typeRow);
+  }
+
+  const actions = bulletPointActions(node, bulletEl);
   // Inline-artifact (pill) actions (C4): the pill wall is keyboard-reachable only by
   // landing focus on a tabindex=-1 pill, which a sighted keyboard-only user can't do. So
   // surface each pill's action (re-roll/advance/re-sample + edit) here, in the keyboard
@@ -25422,24 +25428,8 @@ function showBulletPopup(nodeId, bulletEl, opts = {}) {
   // for the one under the pointer instead of a wall of nine rows.
   for (const r of collectPillActions(node, opts.pillScope || null)) actions.push({ sec:'Pills', prim:true, ...r, fn: () => { r.fn(); hideBpop(); } });
 
-  // full / leanCollapsed were computed up top (they also gate the type-switcher row). A guided/
-  // standard hover shows the primary rows; a lean hover shows only the four lean-tier rows.
-  // #1116: a menu opened from a pill is ABOUT that pill, so its rows survive the lean filter -
-  // otherwise right-clicking a pill in Lean would open a menu with the pill section missing.
-  const shown = opts.pillScope ? actions.filter(a => a.sec === 'Pills')
-    : full ? actions : (leanCollapsed ? actions.filter(a => a.lean) : actions.filter(a => a.prim));
-
-  // Render section by section, each under a static uppercase heading. Fixed section
-  // order; a section with no rows is skipped. Base ops lead ('Base' — the canonical
-  // vocabulary term for the interactive grid object, ux-discipline §1; 'table' is the
-  // static markdown form); 'Danger' (Delete) sits last, alone, so it's not adjacent
-  // to Move down.
-  const SECTION_ORDER = ['Base','Navigate','Annotate','Pills','Organize','More','Danger'];
-  const bySec = new Map();
-  for (const a of shown) { if (!bySec.has(a.sec)) bySec.set(a.sec, []); bySec.get(a.sec).push(a); }
-  for (const sec of SECTION_ORDER) {
-    const rows = bySec.get(sec);
-    if (!rows || !rows.length) continue;
+  const { sections, more: showMore } = bulletMenuSections(actions, { full, leanCollapsed, pillScope: opts.pillScope });
+  for (const [sec, rows] of sections) {
     const head = document.createElement('div');
     head.className = 'bpop-head';
     head.textContent = sec;
@@ -25465,7 +25455,7 @@ function showBulletPopup(nodeId, bulletEl, opts = {}) {
   // On a reduced hover, a trailing "More actions" row reveals the rest in place. In guided/standard
   // that reveal is remembered for the session (bpopExpanded), so power users don't re-expand each
   // open; in LEAN it is deliberately transient so the menu returns to its four ops next time.
-  if (!full && shown.length < actions.length && !opts.pillScope) {   // #1116: not on a pill-scoped menu
+  if (showMore) {
     // '⋯' isn't in the FA subset; use the unicode glyph directly (the conventional
     // "more" mark) rather than rebuild the font for one decorative icon.
     const more = mkCmdItem({ fa:'', fb:'⋯' }, 'More actions', '', () => {
