@@ -132,7 +132,7 @@ function builderReturnTypedText() {
   const before = node.text;
   if (typed) {
     node.text = restoreTypedRun(builderSpliceText(node), from, st.query.length, typed).text;
-    if (!st.trigger && before !== node.text) recordBuilderHandback(node, before);
+    if (before !== node.text) recordBuilderHandback(node, before, st.triggerEdit);
     markDirty();
     // The row already blurred. Only enterEdit should expose source if the caret returns.
     repaintNodeContent(node);

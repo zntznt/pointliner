@@ -11517,6 +11517,34 @@ test('editing integrity: undo table demotion restores the widget, projection and
   }
 });
 
+test('editing integrity: redo restores the whole dismissed trigger search', { skip: skip() }, async t => {
+  const pg = await fresh();
+  t.after(() => pg.close());
+  const results = [];
+  for (const key of ['@', '/', '{']) {
+    await pg.evaluate(() => {
+      setVerbosity('guided');
+      const n = mkNode('');
+      root.children = [n]; buildIndex(root); markDirty(); render(); focusNodeAtOffset(n.id, 0);
+    });
+    await settle(pg);
+    await pg.keyboard.type(key);
+    await settle(pg);
+    if (key === '{') {
+      await pg.keyboard.press('ArrowUp'); await settle(pg); await pg.keyboard.press('Enter');
+    }
+    await pg.locator('.builder-search:focus').fill('Anna', { timeout: 3000 });
+    await pg.keyboard.press('Escape');
+    await settle(pg);
+    results.push(await pg.evaluate(() => {
+      const read = () => root.children[0].text;
+      const after = read(); undo(); const prior = read(); redo();
+      return [after, prior, read()];
+    }));
+  }
+  assert.deepEqual(results, ['@', '/', '{'].map(key => [key + 'Anna', '', key + 'Anna']));
+});
+
 test('editing integrity: command handback and shorthand promotion undo together, not later typing', { skip: skip() }, async () => {
   const pg = await fresh();
   try {

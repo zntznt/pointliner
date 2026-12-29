@@ -51,8 +51,13 @@ let _pendingFullRender = false;
 // cleared by that point's next commit.
 let _editStampCarry = null;
 
-function recordBuilderHandback(node, before) {
-  const props = JSON.stringify(node.props || []);
+function recordBuilderHandback(node, before, triggerEdit) {
+  let props = JSON.stringify(node.props || []);
+  if (triggerEdit && triggerEdit === undoStack.at(-1) && triggerEdit.nodeId === node.id && triggerEdit.next === before) {
+    undoStack.pop();
+    before = triggerEdit.prev;
+    props = triggerEdit.props?.prev ?? props;
+  }
   stampEdit(node);
   const entry = recordTextEdit(node.id, before, node.text, props, JSON.stringify(node.props || []));
   if (entry) entry.handback = true;
@@ -196,7 +201,8 @@ function exitEdit(content, node) {
   if (sv.carry != null) _editStampCarry = { id: node.id, text: sv.carry };
   else if (carried != null) _editStampCarry = null;
   if (sv.stamp) stampEdit(node);
-  recordCommittedEdit(node, prevText, propsJsonBefore, foldedInput);
+  const edit = recordCommittedEdit(node, prevText, propsJsonBefore, foldedInput);
+  if (builderState?.trigger && sv.carry != null) builderState.triggerEdit = edit;
   // #1357: the retry's rewrites are recorded AFTER the user's own edit, so the first undo takes
   // the promotions back off and the second takes the value away. The other order would leave one
   // undo showing live pills whose value had just been removed, which reads as breakage.

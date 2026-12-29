@@ -20784,6 +20784,11 @@ function selectPressedWord(el, e) {
   const from = clickedOffset(p.raw, p.shown, p.from, p.run, w.index);
   if (from == null) return;
   const to = from + w.segment.length;
+  // Windows may select a separator. Trimming before release would break native word dragging.
+  document.addEventListener('mouseup', () => {
+    if (el.dataset.editing && editableText(el) === p.raw && getCaretOffset(el) === from &&
+        window.getSelection().toString() === w.segment + ' ') selectLogicalRange(el, from, to);
+  }, { once: true });
   rightWord = () => {
     if (!el.dataset.editing || editableText(el) !== p.raw) return;
     const start = getCaretOffset(el), end = start + window.getSelection().toString().length;
@@ -22673,8 +22678,13 @@ let _pendingFullRender = false;
 // cleared by that point's next commit.
 let _editStampCarry = null;
 
-function recordBuilderHandback(node, before) {
-  const props = JSON.stringify(node.props || []);
+function recordBuilderHandback(node, before, triggerEdit) {
+  let props = JSON.stringify(node.props || []);
+  if (triggerEdit && triggerEdit === undoStack.at(-1) && triggerEdit.nodeId === node.id && triggerEdit.next === before) {
+    undoStack.pop();
+    before = triggerEdit.prev;
+    props = triggerEdit.props?.prev ?? props;
+  }
   stampEdit(node);
   const entry = recordTextEdit(node.id, before, node.text, props, JSON.stringify(node.props || []));
   if (entry) entry.handback = true;
@@ -22818,7 +22828,8 @@ function exitEdit(content, node) {
   if (sv.carry != null) _editStampCarry = { id: node.id, text: sv.carry };
   else if (carried != null) _editStampCarry = null;
   if (sv.stamp) stampEdit(node);
-  recordCommittedEdit(node, prevText, propsJsonBefore, foldedInput);
+  const edit = recordCommittedEdit(node, prevText, propsJsonBefore, foldedInput);
+  if (builderState?.trigger && sv.carry != null) builderState.triggerEdit = edit;
   // #1357: the retry's rewrites are recorded AFTER the user's own edit, so the first undo takes
   // the promotions back off and the second takes the value away. The other order would leave one
   // undo showing live pills whose value had just been removed, which reads as breakage.
@@ -27570,7 +27581,7 @@ function keepPageKeys(e, card) {
   }
 }
 ioBack.addEventListener('mousedown', e => {
-  if (e.target === ioBack) { dialogSession.cancel(); return; }
+  if (e.target === ioBack) { e.preventDefault(); dialogSession.cancel(); return; }
   keepPageKeys(e, ioCard);
 });
 // Focus trap: Tab cycles within the dialog, never escaping to background content.
@@ -37677,7 +37688,7 @@ function recordCommittedEdit(node, prev, propsBefore, foldedInput) {
       propsBefore = last.props?.prev ?? propsBefore;
     }
   }
-  recordTextEdit(node.id, prev, node.text, propsBefore, propsAfter);
+  return recordTextEdit(node.id, prev, node.text, propsBefore, propsAfter);
 }
 // Commit an in-progress text edit before a structural op snapshots the tree,
 // so the typing and the structural change become separate undo steps.
@@ -38699,8 +38710,15 @@ function renderWorkspaceAffordance() {
   }
 }
 
-// Persist the open-tab list so it survives a reload (alongside WORKSPACE_KEY). Best-effort.
-async function persistOpenTabs() { try { await idbSet(OPEN_TABS_KEY, openTabs.slice()); } catch (_) {} }
+// Remember removals even if the tab was opened and closed during the same scan.
+let tabRestore = null;
+async function persistOpenTabs() {
+  if (tabRestore && tabRestore.revision === docLocation.folderRevision) {
+    for (const name of tabRestore.last) if (!openTabs.includes(name)) tabRestore.removed.add(name);
+    tabRestore.last = openTabs;
+  }
+  try { await idbSet(OPEN_TABS_KEY, openTabs.slice()); } catch (_) {}
+}
 
 // A workspace transition can add the current document. Opening File or repainting cannot.
 function registerWorkspaceTab() {
@@ -38712,26 +38730,30 @@ function registerWorkspaceTab() {
   renderWorkspaceAffordance();
 }
 
-// Restore openTabs from IndexedDB after a workspace (re)connects: drop any file that no
-// longer exists in the folder (P4 — never a 404 tab), and ensure the current doc is in.
-// Async (reads IDB + lists the folder), so it can't live in the sync renderWorkspaceAffordance;
-// every path that (re)establishes the workspace calls this, then renders. Idempotent.
+// Merge tabs opened during a slow scan without reviving closed or renamed ones.
 async function restoreOpenTabs(dir) {
-  // Even the same directory handle can belong to a new connection after a disconnect.
-  // Every tab edit replaces the list. A newer open, close or rename wins over a slow restore.
+  if (!dir || dir !== docLocation.directory) return;
   const before = openTabs, revision = docLocation.folderRevision;
-  const current = () => dir && dir === docLocation.directory && revision === docLocation.folderRevision;
-  if (!current()) return;
+  const scan = { revision, last: before, removed: new Set() };
+  tabRestore = scan;
+  const current = () => tabRestore === scan && dir === docLocation.directory && revision === docLocation.folderRevision;
   try {
     const saved = await idbGet(OPEN_TABS_KEY);
-    if (!current() || openTabs !== before) return;
+    if (!current()) return;
     const present = new Set(await listWorkspaceNames(dir));
-    if (!current() || openTabs !== before) return;
-    const base = Array.isArray(saved) ? saved.filter(n => present.has(n)) : [];
-    openTabs = (docLocation.name && docLocation.name !== 'unsaved') ? tabAdd(base, docLocation.name) : base;
+    if (!current()) return;
+    const base = Array.isArray(saved) ? saved.filter(n => present.has(n) && !scan.removed.has(n)) : [];
+    if (openTabs !== before) {
+      for (const name of openTabs) if (!base.includes(name)) base.push(name);
+    }
+    const name = docLocation.name;
+    const restored = name && name !== 'unsaved' ? tabAdd(base, name) : base;
+    if (openTabs !== before && restored.length === openTabs.length && restored.every((n, i) => n === openTabs[i])) return;
+    openTabs = restored;
     persistOpenTabs();
   } catch (_) { /* keep whatever we have */ }
-  if (current()) renderDocTabs();
+  finally { if (tabRestore === scan) tabRestore = null; }
+  if (dir === docLocation.directory && revision === docLocation.folderRevision) renderDocTabs();
 }
 
 // Render the document-tabs strip. Shown ONLY with a connected workspace (gated on
@@ -39338,7 +39360,7 @@ async function switchWorkspaceDoc(name) {
     }));
     fileVersions.observe(file);
     startWorkspaceWatch();                                      // sync-safety: watch the newly-open file
-    await rememberFolderDoc(docLocation.directory, name);   // this is now the doc reopen-on-load restores
+    try { await rememberFolderDoc(dir, name); } catch (_) { /* adoption already succeeded */ }
     if (root !== incoming || !sameFolder() || docLocation.name !== name || fileBinding.folderHandle !== fh) return false;
     resetWorkspaceWarn(); registerWorkspaceTab(); refreshWorkspaceIndex(); return true;  // affordance registers the tab + renders the strip
   } catch (e) {
@@ -48996,7 +49018,7 @@ function builderReturnTypedText() {
   const before = node.text;
   if (typed) {
     node.text = restoreTypedRun(builderSpliceText(node), from, st.query.length, typed).text;
-    if (!st.trigger && before !== node.text) recordBuilderHandback(node, before);
+    if (before !== node.text) recordBuilderHandback(node, before, st.triggerEdit);
     markDirty();
     // The row already blurred. Only enterEdit should expose source if the caret returns.
     repaintNodeContent(node);

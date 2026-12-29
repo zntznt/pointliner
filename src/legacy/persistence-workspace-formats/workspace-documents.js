@@ -52,7 +52,7 @@ async function switchWorkspaceDoc(name) {
     }));
     fileVersions.observe(file);
     startWorkspaceWatch();                                      // sync-safety: watch the newly-open file
-    await rememberFolderDoc(docLocation.directory, name);   // this is now the doc reopen-on-load restores
+    try { await rememberFolderDoc(dir, name); } catch (_) { /* adoption already succeeded */ }
     if (root !== incoming || !sameFolder() || docLocation.name !== name || fileBinding.folderHandle !== fh) return false;
     resetWorkspaceWarn(); registerWorkspaceTab(); refreshWorkspaceIndex(); return true;  // affordance registers the tab + renders the strip
   } catch (e) {

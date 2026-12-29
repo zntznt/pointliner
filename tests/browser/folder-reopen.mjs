@@ -1,6 +1,58 @@
 import assert from 'node:assert/strict';
 
 export function registerFolderReopenTests({ test, skip, fresh, waitFn, swOrigin, settle, getPageErrors }) {
+  test('folder tabs: a switch completes even when remembering the file fails', { skip: skip() }, async t => {
+    const pg = await fresh();
+    t.after(() => pg.close());
+    const got = await pg.evaluate(async () => {
+      const file = new File([toOpml(root)], 'b.opml');
+      const handle = { getFile: async () => file };
+      docLocation.connect({ getFileHandle: async () => handle, async *entries() {} });
+      docLocation.rename('a.opml');
+      openTabs = ['a.opml'];
+      let failed = false;
+      idbSet = async key => {
+        if (key === WORKSPACE_KEY) { failed = true; throw new Error('storage full'); }
+      };
+      markClean();
+      const ok = await switchWorkspaceDoc('b.opml');
+      return [failed, ok, docLocation.name, openTabs];
+    });
+    assert.deepEqual(got, [true, true, 'b.opml', ['a.opml', 'b.opml']]);
+  });
+
+  test('folder tabs: switching during restore keeps saved siblings but not newly closed tabs', { skip: skip() }, async t => {
+    const pg = await fresh();
+    t.after(() => pg.close());
+    const got = await pg.evaluate(async () => {
+      let release;
+      const gate = new Promise(resolve => { release = resolve; });
+      const saved = ['a.opml', 'b.opml', 'c.opml'];
+      const dir = { async *entries() {
+        await gate;
+        for (const name of saved) yield [name, { kind: 'file' }];
+      } };
+      docLocation.connect(dir);
+      docLocation.rename('a.opml');
+      openTabs = [];
+      const writes = [];
+      idbGet = async () => saved.slice();
+      idbSet = async (key, data) => { if (key === OPEN_TABS_KEY) writes.push(data); };
+      const restoring = restoreOpenTabs(dir);
+      await Promise.resolve();
+      for (const name of ['b.opml', 'new.opml']) {
+        docLocation.rename(name);
+        registerWorkspaceTab();
+      }
+      await closeDocTab('b.opml');
+      release();
+      await restoring;
+      return [openTabs, writes.at(-1)];
+    });
+    const expected = ['a.opml', 'c.opml', 'new.opml'];
+    assert.deepEqual(got, [expected, expected]);
+  });
+
   test('folder tabs: an old read failure cannot remove a same-named tab in a new connection', { skip: skip() }, async t => {
     const pg = await fresh();
     t.after(() => pg.close());

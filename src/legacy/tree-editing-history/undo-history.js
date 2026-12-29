@@ -120,7 +120,7 @@ function recordCommittedEdit(node, prev, propsBefore, foldedInput) {
       propsBefore = last.props?.prev ?? propsBefore;
     }
   }
-  recordTextEdit(node.id, prev, node.text, propsBefore, propsAfter);
+  return recordTextEdit(node.id, prev, node.text, propsBefore, propsAfter);
 }
 // Commit an in-progress text edit before a structural op snapshots the tree,
 // so the typing and the structural change become separate undo steps.

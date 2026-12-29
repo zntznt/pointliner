@@ -3028,9 +3028,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/persistence-workspace-formats/document-tabs.js`](../src/legacy/persistence-workspace-formats/document-tabs.js)
 
-- `persistOpenTabs` — Persist the open-tab list so it survives a reload (alongside WORKSPACE_KEY). Best-effort.
+- `tabRestore` — Remember removals even if the tab was opened and closed during the same scan.
+- `persistOpenTabs`
 - `registerWorkspaceTab` — A workspace transition can add the current document. Opening File or repainting cannot.
-- `restoreOpenTabs` — Restore openTabs from IndexedDB after a workspace (re)connects: drop any file that no
+- `restoreOpenTabs` — Merge tabs opened during a slow scan without reviving closed or renamed ones.
 - `renderDocTabs` — Render the document-tabs strip. Shown ONLY with a connected workspace (gated on
 - `openDocTab` — Open a document into a tab. switchWorkspaceDoc does the swap AND registers the tab +
 - `closeDocTab` — Close a tab from the strip. If it's the active doc, switch to the neighbor first

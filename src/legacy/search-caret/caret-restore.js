@@ -140,6 +140,11 @@ function selectPressedWord(el, e) {
   const from = clickedOffset(p.raw, p.shown, p.from, p.run, w.index);
   if (from == null) return;
   const to = from + w.segment.length;
+  // Windows may select a separator. Trimming before release would break native word dragging.
+  document.addEventListener('mouseup', () => {
+    if (el.dataset.editing && editableText(el) === p.raw && getCaretOffset(el) === from &&
+        window.getSelection().toString() === w.segment + ' ') selectLogicalRange(el, from, to);
+  }, { once: true });
   rightWord = () => {
     if (!el.dataset.editing || editableText(el) !== p.raw) return;
     const start = getCaretOffset(el), end = start + window.getSelection().toString().length;
