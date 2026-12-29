@@ -7,7 +7,7 @@ export function registerWorkspaceFileOperationsTests({ test, fnBody, _src }) {
   test('connectWorkspace decides before it touches the folder; the adopt path never writes (#839, src pins)', () => {
     const fn = fnBody(_src, 'connectWorkspace');
     const decide = fn.indexOf('connectWriteDecision(');
-    const create = fn.indexOf('getFileHandle(name, { create: true })');
+    const create = fn.indexOf('reserveWorkspaceFile(dir, base, current)');
     assert.ok(decide !== -1, 'connectWorkspace must route through the pure decision core');
     assert.ok(create !== -1 && decide < create, 'the decision must run BEFORE any create-capable handle is taken');
     assert.ok(fn.includes('connectAdoptExisting(dir, decision.name)'), 'the adopt action opens the existing document');

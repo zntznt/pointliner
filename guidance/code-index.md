@@ -2991,7 +2991,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/persistence-workspace-formats/folder-connection.js`](../src/legacy/persistence-workspace-formats/folder-connection.js)
 
-- `folderConnectionGuard` — Connect (user gesture): pick a folder, write the doc into it once via the existing OPML
+- `folderConnectionGuard`
 - `connectWorkspace`
 - `connectAdoptExisting` — #839: the connect-by-opening path — the current doc is blank and the chosen folder
 - `reconnectWorkspace` — Reconnect (user gesture): a stored handle was rehydrated but lacks permission; re-request

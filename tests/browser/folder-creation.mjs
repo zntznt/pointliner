@@ -18,6 +18,19 @@ export function registerFolderCreationTests({ test, skip, swOrigin, newTestConte
         openReconcileDialog = async () => 'later';
       });
     }
+    if (action === 'connect' || action === 'rename') await a.evaluate(async action => {
+      const dir = docLocation.directory;
+      if (action === 'connect') {
+        docLocation.disconnect();
+        window.showDirectoryPicker = async () => dir;
+      } else {
+        await safeWriteOpml(dir, 'old.opml', toOpml(root));
+        const file = await dir.getFileHandle('old.opml');
+        fileBinding.folder(file);
+        docLocation.folderFile(file.name);
+        await anchorWorkspaceFile();
+      }
+    }, action);
     const suffix = action === 'suffix';
     if (suffix) await a.evaluate(() => createWorkspaceNote('ideas'));
     // Pause A before claiming the name, or before publishing a numbered note.
@@ -37,6 +50,8 @@ export function registerFolderCreationTests({ test, skip, swOrigin, newTestConte
         return names;
       };
       window.first = action === 'note' || action === 'suffix' ? createWorkspaceNote('ideas')
+        : action === 'connect' ? connectWorkspace()
+        : action === 'rename' ? commitFileName('ideas')
         : action === 'add' ? saveToWorkspaceDoc() : createWorkspaceDocNamed('ideas');
     }, action);
     await waitFn(a, () => window.listed);
@@ -65,6 +80,15 @@ export function registerFolderCreationTests({ test, skip, swOrigin, newTestConte
     const first = title + '.opml', next = title + '-2.opml';
     assert.deepEqual(Object.keys(files).sort(), (suffix ? ['ideas.opml', first, next] : [first, next]).sort());
     assert.ok(firstId && link.docId !== firstId);
+    if (action === 'connect' || action === 'rename') {
+      const name = await a.evaluate(() => fileBinding.folderHandle?.name);
+      assert.ok(name && name !== link.name);
+      assert.equal(files[name][0], firstId);
+      assert.equal(files[name][2], 'First document');
+      assert.deepEqual(files[link.name], [link.docId, link.nodeId, title]);
+      assert.deepEqual([...a.__errs, ...b.__errs], []);
+      return;
+    }
     assert.equal(files[first][0], firstId);
     assert.equal(link.name, next);
     assert.deepEqual(files[link.name], [link.docId, link.nodeId, title]);
@@ -72,6 +96,8 @@ export function registerFolderCreationTests({ test, skip, swOrigin, newTestConte
     assert.deepEqual([...a.__errs, ...b.__errs], []);
   }
 
+  test('folder creation: Connect and a linked note retain both documents', { skip: skip() }, t => race(t, 'connect'));
+  test('folder creation: rename and a linked note retain both documents', { skip: skip() }, t => race(t, 'rename'));
   test('folder creation: New and a linked note claim separate files', { skip: skip() }, t => race(t, 'new'));
   test('folder creation: Add and a linked note claim separate files', { skip: skip() }, t => race(t, 'add'));
   test('folder creation: simultaneous linked notes both resolve on disk', { skip: skip() }, t => race(t, 'note'));
@@ -94,5 +120,52 @@ export function registerFolderCreationTests({ test, skip, swOrigin, newTestConte
       return [note, await list(dir), await list(replacement)];
     });
     assert.deepEqual(result, [null, [], []]);
+  });
+
+  test('folder creation: rename waits for a save to the source in another tab', { skip: skip() }, async t => {
+    const origin = swOrigin();
+    const url = await origin.listen();
+    t.after(() => origin.close());
+    const ctx = await newTestContext({ serviceWorkers: 'block' });
+    t.after(() => ctx.close());
+    const a = await bootIn(ctx, url), b = await bootIn(ctx, url);
+    for (const pg of [a, b]) {
+      await pg.evaluate(async seed => {
+        const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('moves', { create: true });
+        docLocation.connect(dir);
+        startWorkspaceWatch = refreshWorkspaceIndex = scheduleAutosave = () => {};
+        if (seed) {
+          const doc = mkRoot(); ensureDocId(doc);
+          doc.children = [mkNode('First version')];
+          await safeWriteOpml(dir, 'old.opml', toOpml(doc));
+        }
+        const file = await dir.getFileHandle('old.opml');
+        const doc = fromOpml(await (await file.getFile()).text());
+        adoptDoc(doc, { fileName: file.name, fileHandle: file, workspaceFile: file });
+        await anchorWorkspaceFile();
+      }, pg === a);
+    }
+    await a.evaluate(() => {
+      const write = safeWriteOpml;
+      const gate = new Promise(resolve => { window.resumeWrite = resolve; });
+      safeWriteOpml = async (...args) => { window.writing = true; await gate; return write(...args); };
+      root.children[0].text = 'Newer version'; markDirty();
+      window.saved = writeCurrentWorkspaceFile({ explicit: true });
+    });
+    await waitFn(a, () => window.writing);
+    await b.evaluate(() => {
+      window.moved = commitFileName('after').finally(() => { window.finishedMove = true; });
+    });
+    await waitFn(b, async () => window.finishedMove ||
+      (await navigator.locks.query()).pending.some(lock => lock.name.endsWith('old.opml')));
+    await a.evaluate(async () => { resumeWrite(); await window.saved; });
+    const result = await b.evaluate(async () => {
+      await window.moved;
+      const dir = docLocation.directory;
+      const file = await (await dir.getFileHandle('after.opml')).getFile();
+      return [await listWorkspaceNames(dir), fromOpml(await file.text()).children[0].text];
+    });
+    assert.deepEqual(result, [['after.opml'], 'Newer version']);
+    assert.deepEqual([...a.__errs, ...b.__errs], []);
   });
 }
