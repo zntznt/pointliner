@@ -121,9 +121,9 @@ function doChronicleAdd() {
   const iso = formatEpochDays(chronicleCursor(), cal);
   pushUndo();
   const { entry } = findOrCreateDatedEntry(home, iso, (t, p) => { const n = mkNode(t); n.type = 'ul'; nodeMap.set(n.id, n); parentMap.set(n.id, p); return n; });
-  appendJournalPoint(entry, text);   // shares the journal's markdown-aware append
+  const feedback = appendStripPoint(entry, text);
   chronicleCount++; chronicleDraft = '';
-  flashHint('✓ Logged ' + (chronicleCount === 1 ? '1 entry' : chronicleCount + ' entries') + ' · ' + calDayLabel(chronicleCursor(), cal));
+  flashHint('✓ Logged ' + (chronicleCount === 1 ? '1 entry' : chronicleCount + ' entries') + ' · ' + calDayLabel(chronicleCursor(), cal) + feedback);
   renderChronicleStrip();
   document.getElementById('chr-input')?.focus();
 }

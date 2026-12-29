@@ -238,9 +238,12 @@ Jot down a task, an idea or a quick note the moment it strikes, without leaving 
 hunting for the right spot.
 
 It works with nothing set up: with no inbox chosen, captures land at the **top level** of the
-document, ready to file later. Set up to **10 inboxes** (numbered 1 to 10) and capture into any of
+document. Set up to **10 inboxes** (numbered 1 to 10) and capture into any of
 them from anywhere; each entry lands as a new point at the bottom of that inbox. What you type is
-Markdown-aware, so a typed `- [ ]` becomes a to-do.
+Markdown-aware, so a typed `- [ ]` becomes a to-do. In Capture, Journal and Chronicle,
+`Roll {2d6}` creates a live dice pill when you press Enter. Use backticks to keep an
+example literal. When you capture from the agenda, the day you picked takes priority
+over a due date typed into the strip.
 
 Capture is a **toolbar strip**, not a pop-up dialog. Press `Ctrl/Cmd+Shift+I` (or the toolbar
 **inbox button**) to toggle it open below the toolbar with the cursor already in its input, while the

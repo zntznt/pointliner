@@ -330,7 +330,8 @@ Build a connected folder of documents (Zettelkasten style), not just a single on
   ([find broken links](links-and-references.md#find-broken-links))
 - **Capture inbox.** A quick-capture strip that drops a note into any of up to 10 inboxes from
   anywhere, without navigating away; with no inbox set, captures land at the top level, so it
-  works with zero setup. ([capture](tasks-and-organizing.md#capture-and-quick-inbox))
+  works with zero setup. Capture, Journal and Chronicle turn typed braces such as
+  `{2d6}` into live pills. ([capture](tasks-and-organizing.md#capture-and-quick-inbox))
 - **Capture from a link.** Opening Pointliner (installed or on the web) with `?append=your text`
   in the address adds that text to your inbox as a point; sharing a page or selection to it from
   your system share menu does the same, as plain text. It shows you the text and asks first, since

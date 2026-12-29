@@ -35,14 +35,25 @@ function matchBrace(str, open) {
   return -1;
 }
 
-// Inline backtick code spans are the escape hatch: `{2d6}` should stay LITERAL, not promote to a pill.
-// mdInline already stashes `code` at render time, but promotion mutates node.text on exitEdit BEFORE any
-// render, so the promoter must skip braces inside a code span itself or the backticks end up wrapping a
-// pill. codeSpanRanges finds each span's [start, end] (inclusive of the backticks), matching mdInline's
-// same-line `code` regex (/`([^`\n]+)`/g), so promotion and render agree on what "inside code" means.
-// Pure. inCodeSpan(ranges, i) tests whether offset i falls inside any span.
-function codeSpanRanges(text) {
+// Inclusive bounds. An unclosed fence also protects the final caret position.
+function codeFenceRanges(text) {
   const ranges = [];
+  if (!text.includes('```')) return ranges;
+  let open = -1, pos = 0;
+  for (const line of text.split('\n')) {
+    if (/^\s*```/.test(line)) {
+      if (open < 0) open = pos;
+      else { ranges.push([open, pos + line.length - 1]); open = -1; }
+    }
+    pos += line.length + 1;
+  }
+  if (open >= 0) ranges.push([open, text.length]);
+  return ranges;
+}
+
+// The promoter and live highlighter both leave authored code literal.
+function codeSpanRanges(text) {
+  const ranges = codeFenceRanges(text);
   const re = /`([^`\n]+)`/g;
   let m;
   while ((m = re.exec(text)) !== null) ranges.push([m.index, m.index + m[0].length - 1]);
@@ -128,4 +139,4 @@ function parseRulesLoose(def) {
   }
   return { rules, order, dropped };
 }
-export { splitTopLevel, braceDepthExceeds, matchBrace, codeSpanRanges, inCodeSpan, parseAlt, parseRules, parseRulesLoose };
+export { splitTopLevel, braceDepthExceeds, matchBrace, codeFenceRanges, codeSpanRanges, inCodeSpan, parseAlt, parseRules, parseRulesLoose };

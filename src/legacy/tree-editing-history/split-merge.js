@@ -21,16 +21,7 @@ function splitForSibling(text, offset, contPrefix) {
 function inFence(text, offset) {
   const s = text == null ? '' : String(text);
   const o = Math.max(0, Math.min(offset | 0, s.length));
-  let open = -1, pos = 0;
-  for (const line of s.split('\n')) {
-    const end = pos + line.length;
-    if (/^\s*```/.test(line)) {
-      if (open < 0) open = pos;
-      else { if (o > open && o < end) return true; open = -1; }
-    }
-    pos = end + 1;
-  }
-  return open >= 0 && o > open;
+  return codeFenceRanges(s).some(([start, end]) => o > start && o <= end);
 }
 
 // Pure core (UXP-68): merge `body` (the prefix-stripped trailing point) onto the end of

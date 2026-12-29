@@ -28,7 +28,7 @@ function diceArithProbe(s) {
 // as an ATTEMPT (a .brace-attempt cue), not silent plain text.
 const DICE_ATTEMPT = /^[+-]?\d+d(?=$|[+\-])/i;
 
-import { splitTopLevel, braceDepthExceeds, matchBrace, codeSpanRanges, inCodeSpan, parseAlt, parseRules, parseRulesLoose } from '../../core/grammar-syntax.mjs';
+import { splitTopLevel, braceDepthExceeds, matchBrace, codeFenceRanges, codeSpanRanges, inCodeSpan, parseAlt, parseRules, parseRulesLoose } from '../../core/grammar-syntax.mjs';
 
 // Weighted random choice among [{...,weight}] entries.
 // Weighted random pick. A weight may be a static number or a `{= expr}` resolved
