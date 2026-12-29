@@ -9916,6 +9916,33 @@ test('Narrow File status keeps the save instructions after a long name', { skip:
   } finally { await touchCtx.close(); }
 });
 
+test('Reopening commands while zoomed does not reuse an old keyboard size', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  try {
+    await pg.evaluate(() => launchBuilder());
+    await settle(pg);
+    const bounds = () => pg.locator('.builder-wrap').boundingBox();
+    const initial = await bounds();
+    await pg.evaluate(() => {
+      Object.defineProperty(visualViewport, 'height', { configurable: true, value: 300 });
+      Object.defineProperty(visualViewport, 'offsetTop', { configurable: true, value: 24 });
+      visualViewport.dispatchEvent(new Event('resize'));
+    });
+    assert.ok((await bounds()).height < initial.height);
+    await pg.keyboard.press('Escape');
+    await settle(pg);
+    await pg.evaluate(() => {
+      delete visualViewport.height;
+      delete visualViewport.offsetTop;
+      Object.defineProperty(visualViewport, 'scale', { configurable: true, value: 2 });
+      visualViewport.dispatchEvent(new Event('resize'));
+      launchBuilder();
+    });
+    await settle(pg);
+    assert.deepEqual(await bounds(), initial);
+  } finally { await touchCtx.close(); }
+});
+
 test('Landscape commands keep focused actions above a panned keyboard', { skip: skip() }, async () => {
   const pg = await touchPage();
   try {

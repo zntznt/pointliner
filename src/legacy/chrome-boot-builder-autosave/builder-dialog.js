@@ -53,6 +53,8 @@ function openBuilder(trigger) {
   hideSlashMenu(); hideBraceMenu();
   armChromeReturn();
   ioCard.classList.add('builder-open');
+  ioCard.style.removeProperty('--builder-height');
+  ioCard.style.removeProperty('--builder-top');
   fitBuilderViewport();
   ioCard.setAttribute('aria-label', 'All commands');
   ioCard.setAttribute('aria-labelledby', 'builder-title');   // UXP-181
