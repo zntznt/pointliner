@@ -216,6 +216,8 @@ for (const [panel, hide] of [[fnPanelEl, hideFnPanel], [blPanelEl, hideBlPanel]]
     const subjectId = panel.contains(document.activeElement) ? panelSubjectId(panel.id) : null;
     if (subjectId != null) document.activeElement.blur();
     hide();
-    if (subjectId != null && flatIndex.has(subjectId)) moveRowCursor(subjectId);
+    if (subjectId == null) return;   // a pointer close left the editor focused
+    if (restoreChromeReturn(panel.id)) return;
+    if (flatIndex.has(subjectId)) moveRowCursor(subjectId);
   });
 }

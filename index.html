@@ -20698,7 +20698,7 @@ function armChromeReturn() {
   if (lastEdit && Date.now() - lastEdit.t < 400) chromeReturn = { id: lastEdit.id, offset: lastEdit.offset };
 }
 
-function restoreChromeReturn() {
+function restoreChromeReturn(closedDock) {
   if (!chromeReturn) return false;
   const { id, offset } = chromeReturn;
   chromeReturn = null;
@@ -20710,6 +20710,8 @@ function restoreChromeReturn() {
     if (!el || !node) return;
     if (node.type === 'base') { el.focus(); return; }
     if (!el.dataset.editing) enterEdit(el, node);
+    // A keyboard Close returns to the edit, not to the panel that edit normally opens.
+    if (closedDock) el.dataset.closedDock = closedDock;
     el.focus();
     // offset is in unfolded (edit-mode) coordinates; clamp in case exitEdit's
     // refold/promote changed the text length. null → end of text.
@@ -21209,8 +21211,8 @@ function attachContentEvents(content, node) {
     if (!content.dataset.editing) enterEdit(content, node);
     clearTimeout(fnHideTimer);
     const refs = getFnRefs(node.text);
-    if (refs.length) { fnLocked = true; showFnPanel(node.id); } else hideFnPanel();
-    updateBlPanel(node.id);
+    if (refs.length && content.dataset.closedDock !== 'fn-panel') { fnLocked = true; showFnPanel(node.id); } else hideFnPanel();
+    if (content.dataset.closedDock !== 'bl-panel') updateBlPanel(node.id);
   });
   content.addEventListener('blur', () => {
     if (_vlPreservingFocus) return;   // the virtual-list rebuild restores this focus itself
@@ -21223,6 +21225,7 @@ function attachContentEvents(content, node) {
     // can be open: the base branch never wires the input listener that opens them.
     if (_pickerMousedownActive) return;
     if (content.dataset.editing) exitEdit(content, node);
+    delete content.dataset.closedDock;
     fnLocked = false;
     scheduleFnHide();
     scheduleBlHide();
@@ -21261,7 +21264,7 @@ function attachContentEvents(content, node) {
     checkTagTrigger(content, node.id);
     checkEmojiTrigger(content, node.id);
     updateSelToolbar();
-    updateFnPanel(node);
+    if (content.dataset.closedDock !== 'fn-panel' || fnNodeId === node.id) updateFnPanel(node);
   });
   // IME: composition updates arrive as input events with isComposing=true, which
   // skip the gr-src normalize above. Normalize once when the composition commits,
@@ -43433,7 +43436,9 @@ for (const [panel, hide] of [[fnPanelEl, hideFnPanel], [blPanelEl, hideBlPanel]]
     const subjectId = panel.contains(document.activeElement) ? panelSubjectId(panel.id) : null;
     if (subjectId != null) document.activeElement.blur();
     hide();
-    if (subjectId != null && flatIndex.has(subjectId)) moveRowCursor(subjectId);
+    if (subjectId == null) return;   // a pointer close left the editor focused
+    if (restoreChromeReturn(panel.id)) return;
+    if (flatIndex.has(subjectId)) moveRowCursor(subjectId);
   });
 }
 

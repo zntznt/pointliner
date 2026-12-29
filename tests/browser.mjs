@@ -4680,6 +4680,43 @@ test('#1795 arrowing between points leaves the generation alone, and an edit sti
   assert.deepEqual(pageErrors, []);
 });
 
+test('F6 then keyboard Close resumes the original edit without reopening its dock', { skip: skip() }, async () => {
+  for (const kind of ['fn', 'bl']) {
+    const pg = await fresh();
+    try {
+      await pg.evaluate(kind => {
+        commitActiveEdit();
+        const n = mkNode('Draft the proposal' + (kind === 'fn' ? ' [^a]' : ''));
+        if (kind === 'fn') root.footnotes = [{ id: 'a', text: 'due Friday' }];
+        root.children = [n, mkNode(kind === 'bl' ? 'See [[#' + n.id + ']]' : 'Other')];
+        buildIndex(root); markDirty(); render();
+        const el = document.querySelector('.node-content');
+        enterEdit(el, n); el.focus(); setCaretByOffset(el, 6);
+      }, kind);
+      await settle(pg);
+      const panel = '#' + kind + '-panel';
+      await pg.keyboard.press('F6');
+      await settle(pg);
+      assert.ok(await pg.locator(panel).evaluate(el => el.contains(document.activeElement)));
+      await pg.keyboard.press('Shift+Tab');
+      assert.ok(await pg.locator(panel + '-close').evaluate(el => el === document.activeElement), kind + ' close reached');
+      await pg.keyboard.press('Enter');
+      await settle(pg);
+      assert.equal(await pg.evaluate(() => {
+        const a = document.activeElement;
+        return a.dataset.editing ? getCaretOffset(a) : null;
+      }), 6, kind + ' restores the caret');
+      await pg.keyboard.type('new ');
+      await settle(pg);
+      assert.match(await pg.evaluate(() => root.children[0].text), /^Draft new the proposal/);
+      assert.equal(await pg.locator(panel).evaluate(el => el.classList.contains('on')), false, kind + ' stays closed');
+      await pg.evaluate(() => { const el = document.activeElement; el.blur(); el.focus(); });
+      await settle(pg);
+      assert.ok(await pg.locator(panel).evaluate(el => el.classList.contains('on')), kind + ' returns for a fresh edit');
+    } finally { await pg.close(); }
+  }
+});
+
 test('#1465 C2 every docked panel is reachable, and F6 is unclaimed when none is', { skip: skip() }, async () => {
   // mode -> [what to seed, which panel id must take focus]
   const cases = [
