@@ -50,9 +50,10 @@ export function registerSaveStatusTests({ test, c, _src, between }) {
   });
 
   test('#1268 the reassurance copy states all three facts (saves itself, you own it, roll back)', () => {
-    const welcome = between(_src, "welcome\n    ? 'Notes that compute", "'\n    : 'Drop a ready-made");
-    assert.ok(/no account/.test(welcome) && /saves itself/.test(welcome) && /roll back/.test(welcome),
-      'the Welcome intro carries ownership + autosave + restore');
+    const welcome = between(_src, 'function openStarterGallery(', 'Drop a ready-made');
+    assert.match(welcome, /no account/);
+    assert.match(welcome, /save automatically when browser storage is available/);
+    assert.match(welcome, /Browser saving is unavailable\. Save to a file to keep your work/);
     const saving = between(_src, "id:'saving', cat:'files'", "related:['export'");
     assert.match(welcome, /roll back if an earlier copy is available/);
     assert.match(saving, /at most one restore point per document/);
