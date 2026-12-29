@@ -17,6 +17,9 @@
     "drifted would apply nothing and the mutant would 'survive' for a reason unrelated to the guard."
   ],
   "mutants": [
+    {"id": "index-late-scan", "suite": "unit", "why": "a late folder scan replaces a newer index and cache", "file": "index.html", "find": "if (activeSaves !== saves) return;", "replace": "", "kills": "workspace index: a late folder scan cannot replace the new index or its cache"},
+    {"id": "index-drops-save", "suite": "unit", "why": "a scan loses a file saved while the first scan was reading", "file": "index.html", "find": "activeSaves?.set(name, entry);", "replace": "", "kills": "workspace index: first scan retains both a concurrent save and another file"},
+    {"id": "index-stale-timer", "suite": "unit", "why": "an expired save timer publishes into a different folder", "file": "index.html", "find": "if (trailing !== pending) return;", "replace": "", "kills": "workspace index: a trailing save cannot run in a different folder"},
     {"id": "boot-stale-file-read", "suite": "browser", "why": "A late file read cannot bind a new directory to the old document", "file": "index.html", "find": "if (stale()) return 'superseded';\n  const lost = fileVersions.takeLoss();", "replace": "const lost = fileVersions.takeLoss();", "kills": "document location: delayed boot permission"},
     {"id": "boot-stale-permission", "suite": "browser", "why": "An old permission prompt cannot replace the folder just connected", "file": "index.html", "find": "if (docLocation.folderRevision !== revision) return;\n    if (perm === 'granted') {", "replace": "if (perm === 'granted') {", "kills": "document location: delayed boot permission"},
     {"id": "version-detach-dropped", "suite": "browser", "why": "Disconnect must preserve the checked disk version for the next manual save", "file": "index.html", "find": "fileVersions.detach(fileBinding.folderHandle);", "replace": "void 0;", "kills": "file versions: disconnect"},

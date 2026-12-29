@@ -1,6 +1,47 @@
 import assert from 'node:assert/strict';
 
 export function registerFolderReopenTests({ test, skip, fresh, waitFn, swOrigin, settle, getPageErrors }) {
+  test('folder index: a delayed OPML read cannot leak into the next folder', { skip: skip() }, async t => {
+    const pg = await fresh();
+    t.after(() => pg.close());
+    const seen = await pg.evaluate(async () => {
+      let started, release;
+      const reading = new Promise(resolve => { started = resolve; });
+      const gate = new Promise(resolve => { release = resolve; });
+      const folder = id => {
+        const text = '<opml version="2.0"><head><_docid>' + id + '</_docid></head><body>' +
+          '<outline text="Note ' + id + '"/></body></opml>';
+        const file = new File([text], 'same.opml', { lastModified: 1000 });
+        return {
+          async *entries() { yield [file.name, { kind: 'file' }]; },
+          async getFileHandle() {
+            return { getFile: async () => ({
+              size: file.size, lastModified: file.lastModified,
+              async text() {
+                if (id === 'doca') { started(); await gate; }
+                return file.text();
+              },
+            }) };
+          },
+        };
+      };
+      const snapshot = () => [...workspaceIndex.roots].map(([id, tree]) => [id, tree.children[0].text]);
+      docLocation.connect(folder('doca'));
+      const old = refreshWorkspaceIndex();
+      await reading;
+      docLocation.connect(folder('docb'));
+      await refreshWorkspaceIndex();
+      const current = snapshot();
+      release();
+      await old;
+      const late = snapshot();
+      await refreshWorkspaceIndex();
+      return [current, late, snapshot()];
+    });
+    const expected = [['docb', 'Note docb']];
+    assert.deepEqual(seen, [expected, expected, expected]);
+  });
+
   // Boot kept a newer local copy of a folder document (closed inside the debounce: pagehide reached
   // localStorage, the folder write did not) and left it clean, so a tab switch skipped the pre-swap
   // flush and the file never got it. The kept copy must be unsaved; a copy equal to the file must not.
