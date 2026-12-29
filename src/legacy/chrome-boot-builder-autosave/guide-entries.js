@@ -589,7 +589,7 @@ const GUIDE = [
     ] },
   { id:'journal', cat:'dates', covers:['journal'],
     title:'Daily journal',
-    body:"Keep a running log of what you worked on, decisions you made or anything worth noting each day. The toolbar journal button toggles the Journal bar: type a point and press Enter (or click Journal) to file it under today's entry without leaving your place. The bar shows the date it saves to; click the year, month or day to jump to that part of the journal. Type `/journal` to open today's entry directly.\n\nEntries go one of two ways: in this document, filed by date under a Journal point (nested year then month then day, 2026 > 06 > 16), or as one file per day in a connected folder. Switch between the two with `Ctrl/Cmd+Shift+J`.",
+    body:"Keep a running log of what you worked on, decisions you made or anything worth noting each day. The toolbar journal button toggles the Journal bar: type a point and press Enter (or click Journal) to file it under today's entry without leaving your place. The bar shows the date it saves to; click the year, month or day to jump to that part of the journal. Type `/journal` to open today's entry directly.\n\nEntries go one of two ways: in this document, filed by date under a Journal point (nested year then month then day, 2026 > 06 > 16), or as one file per day in a connected folder. Switch between the two with `Ctrl/Cmd+Shift+J`. If the day’s file cannot open, your draft stays in the Journal bar.",
     related:['chronicle','capture-inbox','timeline'],
     examples:[
       { syn:'/journal', desc:"open or start today's entry" },

@@ -109,6 +109,7 @@
   "legacy/refile-capture-strips/journal-strip.js",
   "legacy/refile-capture-strips/roll-log.js",
   "legacy/refile-capture-strips/chronicle-strip.js",
+  "legacy/refile-capture-strips/journal-navigation.js",
   "legacy/search-caret/search-parsing.js",
   "legacy/search-caret/search-matching.js",
   "legacy/search-caret/query-results.js",

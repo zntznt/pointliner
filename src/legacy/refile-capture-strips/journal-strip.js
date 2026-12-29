@@ -1,11 +1,3 @@
-
-// ─── journal / daily-notes ────────────────────────────────────────────────────
-// Open (or create) today's journal entry and zoom into it.
-// Append mode: find or create a "Journal" top-level home point, then find or create
-//   a dated child point for today. Zoom + focus the entry.
-// File mode (workspace-gated): open/create YYYY-MM-DD.opml in the workspace folder;
-//   if no workspace is connected, fall back to append mode with a hint.
-
 // ── journal strip: capture's twin for today's entry (DL §4: docked strips share one
 //    grammar). The date chip is segmented: year / month / day each navigate to that
 //    level of the journal tree. `journalOpen` mirrors the strip's .on class.
@@ -86,30 +78,36 @@ function openJournalLevel(depth) {
   markDirty(); render();
   zoomInto(entry.id, true); focusNode(entry.id);
 }
-function doJournalAdd() {
-  const text = (journalDraft || '').replace(/\s+$/, '');
-  if (!text.trim()) { flashHint('Type something to journal'); return; } // P4: never silent; the toast is the one feedback channel
-  const mode = root.journal?.mode || 'append';
-  if (mode === 'file' && docLocation.directory) {
-    // file mode: the day file is the context; open/create it (navigates by nature) and append there.
-    // DON'T clear the draft or close the strip until the append actually lands — the open is async
-    // and can fail (folder access lost, file write, doc switch), and losing the user's typed text on
-    // a silent failure is the worst outcome. journalDraft survives close/reopen (§6), so on any
-    // failure we restore the strip with the text intact and say why (P4 — never silent, never drop).
-    openJournalEntry().then(() => {
-      const entry = root.children[0];
-      if (!entry) { flashError('Could not open today’s journal file. Your note is still here.'); openJournalStrip(); return; }
-      pushUndo();
-      const feedback = appendStripPoint(entry, text);
-      journalDraft = '';
-      closeJournalStrip();
-      flashHint('✓ Journaled to ' + todayISO() + feedback);
-    }).catch(e => {
-      flashError('Could not journal to file: ' + (e?.message || e) + '. Your note is still here.');
-      openJournalStrip();   // draft intact — user can retry or switch modes
-    });
+// Keep the submitted text separate from edits made while the folder is opening.
+let journalFilePending = false;
+async function submitJournalFile(text, draft) {
+  const iso = todayISO();
+  let entry;
+  journalFilePending = true;
+  try {
+    entry = await openJournalFile(iso);
+  } catch (e) {
+    flashError('Could not open the journal: ' + (e?.message || e) + '. Your draft is unchanged.');
+    return;
+  } finally { journalFilePending = false; }
+  if (!entry || entry !== root.children[0]) {
+    flashError('Could not open today’s journal file. Your draft is unchanged.');
     return;
   }
+  pushUndo();
+  const feedback = appendStripPoint(entry, text);
+  if (journalDraft === draft) {
+    journalDraft = '';
+    closeJournalStrip();
+    zoomInto(entry.id, true);
+  }
+  flashHint('✓ Journaled to ' + iso + feedback);
+}
+function doJournalAdd() {
+  if (journalFilePending) { flashHint('Still opening the journal file.'); return; }
+  const text = (journalDraft || '').replace(/\s+$/, '');
+  if (!text.trim()) { flashHint('Type something to journal'); return; }
+  if (root.journal?.mode === 'file' && docLocation.directory) return submitJournalFile(text, journalDraft);
   pushUndo();
   const home = findOrCreateJournalHome({ undoRecorded: true });
   const { entry } = findOrCreateDatedEntry(home, todayISO(), (t, p) => { const n = mkNode(t); n.type = 'ul'; nodeMap.set(n.id, n); parentMap.set(n.id, p); return n; });

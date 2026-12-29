@@ -52,6 +52,7 @@ import { registerFolderReconnectTests } from './browser/folder-reconnect.mjs';
 import { registerStorageHandoffTests } from './browser/storage-handoff.mjs';
 import { registerConnectExistingTests } from './browser/connect-existing.mjs';
 import { registerCaptureTests } from './browser/capture.mjs';
+import { registerJournalFilesTests } from './browser/journal-files.mjs';
 import { registerDocumentSwapTests } from './browser/document-swap.mjs';
 import { registerStorageFailuresTests } from './browser/storage-failures.mjs';
 
@@ -13589,6 +13590,7 @@ test('web images: protocol-relative, backslash and slashless spellings stay bloc
 });
 
 browserModules.register('storage-failures', registerStorageFailuresTests, { skip, bootIn, APP, seedBrowserDoc, slotHas, waitFn, swOrigin, fresh, newTestContext, getPageErrors });
+browserModules.register('journal-files', registerJournalFilesTests, { skip, fresh, swOrigin, bootIn, newTestContext });
 
 test('opening a point: its line becomes the title, and stays still when it should', { skip: skip() }, async () => {
   const pg = await fresh();
