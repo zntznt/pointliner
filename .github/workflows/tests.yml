@@ -160,7 +160,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: test "$RESULT" = success
+      - run: node -e "if (process.env.RESULT !== 'success') process.exit(1)"
         env:
           RESULT: ${{ needs.browser-smoke-shard.result }}
 
@@ -202,7 +202,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: test "$RESULT" = success
+      - run: node -e "if (process.env.RESULT !== 'success') process.exit(1)"
         env:
           RESULT: ${{ needs.mutation-browser-shard.result }}
 

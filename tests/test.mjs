@@ -24,13 +24,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
-import { resolve, dirname, relative } from 'node:path';
+import { resolve, dirname, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
 import vm from 'node:vm';
 import { brotliDecompressSync } from 'node:zlib';
 import { loadCores } from './load-cores.mjs';
 import { fixtureScope, suiteFiles, suiteModules, suiteSource } from './suite-modules.mjs';
+import { registerMutationRegistryTests } from './unit/mutation-registry.mjs';
+import { registerSymbolIndexTests } from './unit/symbol-index.mjs';
+import { registerCiShardsTests } from './unit/ci-shards.mjs';
 import { registerDurationTests } from './unit/duration.mjs';
 import { registerWorkspaceNavigationTests } from './unit/workspace-navigation.mjs';
 import { registerWorkspaceSyncTests } from './unit/workspace-sync.mjs';
@@ -2270,100 +2272,11 @@ test('#1240 phase 4 wiring: the view bar is rendered, refreshed, and reuses the 
     'a commit must refresh the view bar, which refreshRowChrome cannot reach');
 });
 
-// ── #1430: the symbol index, and the two ways a generated map goes quietly wrong ────────────────
-// tools/symbol-index.py emits guidance/code-index.md: every top-level declaration grouped by the
-// section marker it sits under. CI regenerates it and fails on drift, so STALENESS is covered there.
-// What CI's byte-compare cannot see is whether the index is meaningful, which fails two ways:
-//   - it silently stops covering things (a registry the index does not know about)
-//   - a section marker is deleted or renamed, and its declarations merge into the section above
-//     with no diff anywhere that says a region of the file lost its name
-// Both are pinned here, against the two real files.
 const _codeIndex = readFileSync(new URL('../guidance/code-index.md', import.meta.url), 'utf8');
-const _loadCoresSrc = readFileSync(new URL('./load-cores.mjs', import.meta.url), 'utf8');
-const _symTool = readFileSync(new URL('../tools/symbol-index.py', import.meta.url), 'utf8');
 
-// The kill-mutation registry (tests/mutants.json). tools/mutation-check.mjs applies each mutant and
-// proves the guard it names goes red; this is the FAST half, so a registry that has drifted from the
-// code fails in the normal suite instead of waiting for the mutation job.
-//
-// A mutant whose `find` string no longer matches applies NOTHING, the suite passes, and the runner
-// would report the guard as unprotected for a reason that has nothing to do with the guard. That is
-// the registry's own vacuity mode, and this is the guard against it.
-//
-// NOTE for anyone reading a mutation run: while a mutant is applied, THIS test fails too, because
-// the tree really is mutated. The runner's contract is that the NAMED guard is among the failures,
-// not that it is the only one, so a fail count above 1 is expected and not a problem.
 const _mutants = JSON.parse(readFileSync(new URL('./mutants.json', import.meta.url), 'utf8')).mutants;
 
-test('every kill-mutation still anchors to real code and a real guard', () => {
-  const ms = nonEmpty(_mutants, 'kill-mutation registry');
-  assert.ok(ms.length >= 5, `only ${ms.length} mutants registered; the existence-shaped guards need one each`);
-  // The two sources already in memory. EVERY OTHER file is read from disk on demand, below.
-  // This used to be a hand-maintained roster of every path a mutant touches, with a comment saying
-  // "add one here or the anchor is unchecked" -- so the failure mode was: register a mutant against
-  // a new file, forget the roster line, and the mutant's anchor silently stops being verified. That
-  // is the same hardcoded-list-of-an-enumerable-family shape this suite keeps finding in the app,
-  // living inside the guard that exists to catch drift. A path that cannot be read is reported as a
-  // defect rather than skipped, so nothing goes unchecked by omission any more.
-  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-  const inMemory = { 'index.html': _src, 'guidance/code-index.md': _codeIndex };
-  const readCache = new Map();
-  const sourceFor = (file) => {
-    if (file in inMemory) return inMemory[file];
-    if (!readCache.has(file)) {
-      // A mutant may only address a file INSIDE the repo; anything else is a registry defect.
-      const abs = resolve(repoRoot, file);
-      let text = null;
-      if (abs.startsWith(repoRoot + '/')) { try { text = readFileSync(abs, 'utf8'); } catch { text = null; } }
-      readCache.set(file, text);
-    }
-    return readCache.get(file);
-  };
-  const testNames = unitSource + '\n' + _browserSrc;
-  // The quoted first argument of every test(...) call, per suite (a mutant is judged by its own file).
-  const testNamesIn = (txt) => [...txt.matchAll(/\btest\(\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1/g)].map(x => x[2]);
-  assert.deepEqual(testNamesIn("test('a', f); test(\"b's\", f); test(`c`, f); nodeTest(...a);"), ['a', "b's", 'c'],
-    'the name reader sees every quoting style and only test() calls');
-  const namesBySuite = {
-    unit: nonEmpty(testNamesIn(unitSource), 'unit test names'),
-    browser: nonEmpty(testNamesIn(_browserSrc), 'browser test names'),
-  };
-  const bad = [];
-  for (const m of ms) {
-    for (const k of ['id', 'suite', 'why', 'file', 'find', 'replace', 'kills'])
-      // `replace` may legitimately be EMPTY: deleting a line is a mutation, and often the most
-      // honest one -- "the guard is gone" rather than "the guard says something else". Requiring a
-      // truthy value forced deletion mutants to anchor on a neighbouring line instead, which makes
-      // them brittle to edits that have nothing to do with what they test (#1559). The field must
-      // still be DECLARED, so an omitted `replace` is still caught.
-      if (k === 'replace' ? !(k in m) : !m[k]) bad.push(`${m.id || '(no id)'}: missing ${k}`);
-    if (m.find === m.replace) bad.push(`${m.id}: find and replace are identical, so it mutates nothing`);
-    const src = sourceFor(m.file);
-    if (src == null) { bad.push(`${m.id}: cannot read ${m.file} — a mutant must name a file inside the repo`); continue; }
-    const hits = src.split(m.find).length - 1;
-    if (hits !== 1) bad.push(`${m.id}: its find string matches ${hits} times in ${m.file}, expected exactly 1`);
-    // `kills` must name a guard that exists, or the runner is waiting for a failure that can never come
-    if (!testNames.includes(m.kills)) bad.push(`${m.id}: no test name contains ${JSON.stringify(m.kills)}`);
-    // #1897: and exactly ONE guard. The runner credits a kill to any failing test whose name contains
-    // `kills`, so a string that names several lets a sibling earn the kill for a vacuous guard.
-    const named = (namesBySuite[m.suite] || []).filter(n => n.includes(m.kills)).length;
-    if (named !== 1) bad.push(`${m.id}: ${JSON.stringify(m.kills)} names ${named} ${m.suite} tests, expected exactly 1`);
-  }
-  assert.deepEqual(bad, [],
-    'the kill-mutation registry has drifted from the code it mutates. A mutant that no longer ' +
-    'applies makes its guard look protected when nothing tested it');
-
-  // The field check above allows an empty `replace` (a deletion). Prove it still catches an
-  // OMITTED one, or loosening it would have quietly turned the whole check off.
-  const fieldsOf = m => ['id', 'suite', 'why', 'file', 'find', 'replace', 'kills']
-    .filter(k => (k === 'replace' ? !(k in m) : !m[k]));
-  assert.deepEqual(fieldsOf({ id: 'x', suite: 'unit', why: 'w', file: 'f', find: 'a', replace: '', kills: 'k' }), [],
-    'an empty replace is a deletion mutant and must be accepted');
-  assert.deepEqual(fieldsOf({ id: 'x', suite: 'unit', why: 'w', file: 'f', find: 'a', kills: 'k' }), ['replace'],
-    'an OMITTED replace must still be caught');
-  assert.deepEqual(fieldsOf({ id: 'x', suite: 'unit', why: 'w', file: 'f', find: '', replace: 'b', kills: 'k' }), ['find'],
-    'an empty find is still a defect -- it would match everywhere');
-});
+unitModules.register('mutation-registry', registerMutationRegistryTests, { _mutants, _src, _codeIndex, unitSource, _browserSrc, nonEmpty });
 
 // #1609: a census, not a spot check. Every test must be able to run ALONE, because that is how the
 // mutation tool runs every guard it judges, and a guard that throws a TDZ ReferenceError on its own
@@ -2406,123 +2319,7 @@ test('#1609 no test reads a module-level binding declared below it (each test ca
   }
 });
 
-test('#1430 the symbol index covers every pure core the test suite already knows about', () => {
-  // Cross-registry parity. `need[]` in load-cores.mjs is the OTHER symbol registry in this repo,
-  // and two registries that do not agree are worse than one: a name in `need[]` but absent from the
-  // index means the extractor is missing a declaration FORM, not that the function does not exist.
-  // #1584: and its `wired` list, the DOM-touching names it loads for tests under the same lookup
-  const needBlock = between(_loadCoresSrc, 'const need = [', '\n  ];') + between(_loadCoresSrc, 'const wired = [', '\n  ];');
-  const names = nonEmpty([...needBlock.matchAll(/'([A-Za-z_$][\w$]*)'/g)].map(m => m[1]), 'load-cores need[] + wired[]');
-  const indexed = new Set([...nonEmpty([..._codeIndex.matchAll(/^- `([^`]+)`/gm)], 'index entries')]
-    .map(m => m[1]));
-  const missing = names.filter(n => !indexed.has(n));
-  assert.deepEqual(missing, [],
-    'every pure core in load-cores need[] must appear in the generated index — a gap here means the ' +
-    'extractor cannot see a declaration form, so the map is silently partial');
-});
-
-test('#1430 a section losing its marker cannot pass unnoticed', () => {
-  // A deleted or renamed marker does not fail the byte-compare in any visible way: the declarations
-  // just move under the previous heading and the index still regenerates cleanly. This is the census
-  // ratchet for that. Named, not counted -- a count stays green while the wrong sections pass.
-  const heads = new Set(nonEmpty([..._codeIndex.matchAll(/^## (.+)$/gm)], 'index sections')
-    .map(m => m[1].trim()));
-  assert.ok(heads.size >= 120, `expected the file's section markers, found ${heads.size}`);
-  for (const want of ['model', 'search', 'markdown', 'doc-cache registry', 'backlinks panel'])
-    assert.ok(heads.has(want), `the "${want}" section lost its marker — its declarations have ` +
-      'silently merged into the section above it');
-  // And the index must actually be grouped: one giant section would regenerate and byte-compare
-  // happily while telling a reader nothing.
-  const biggest = Math.max(...[...heads].map(h =>
-    (between(_codeIndex + '\n##  ', `## ${h}\n`, '\n## ').match(/^- `/gm) || []).length));
-  assert.ok(biggest < 200, `one section holds ${biggest} declarations; the index has stopped grouping`);
-});
-
-// #1431: the COARSE tier. The issue asked for banner sections plus a parity check that "every
-// top-level declaration lives inside a bannered region". That check, as specified, cannot fail: the
-// first banner precedes the first declaration, so every declaration inherits a region by
-// construction, and a check that cannot fail is not a check (#1133).
-//
-// What CAN fail is the inverse, and it is what these pin:
-//   - a DOMAIN banner is deleted or renamed, and its sections silently merge into the domain above
-//   - a new section lands above the first banner, outside the spine entirely
-//   - the tier stops partitioning: one domain swallowing the file regenerates and byte-compares
-//     happily while telling a reader nothing, exactly as one giant section would
-// Section-to-domain MOVES are caught by CI's byte-compare of the regenerated index, which is what
-// makes placing new code a deliberate act rather than a silent inheritance -- the outcome #1431
-// actually wanted.
-test('#1431 the domain spine partitions the file, and a domain cannot lose its name', () => {
-  const doms = nonEmpty([..._codeIndex.matchAll(/^# (?!Code index$)(.+)$/gm)], 'index domains')
-    .map(m => m[1].trim());
-  assert.equal(new Set(doms).size, doms.length,
-    'a domain heading appears twice, so its sections are not contiguous — the spine has interleaved');
-  assert.ok(doms.length >= 12 && doms.length <= 30,
-    `${doms.length} domains: the coarse tier is meant to be scannable in one screen`);
-  // Named, not counted. A count stays green while the wrong domains pass.
-  for (const want of ['Document model & caches', 'Render & bases', 'Tree editing & history',
-                      'Persistence, workspace & import/export'])
-    assert.ok(doms.includes(want), `the "${want}" domain lost its banner — its sections have ` +
-      'silently merged into the domain above it');
-  // Nothing outside the spine. The extractor labels such sections "(no domain)" rather than
-  // hiding them, so this reads that label instead of trusting the banners to cover everything.
-  assert.ok(!doms.includes('(no domain)'),
-    'a section sits above the first DOMAIN banner, so its declarations are outside the spine');
-  // And the tier must actually partition: sections spread across domains, not pooled in one.
-  const perDomain = doms.map(d =>
-    (between(_codeIndex + '\n#  ', `# ${d}\n`, '\n# ').match(/^## /gm) || []).length);
-  assert.ok(Math.min(...perDomain) >= 1, 'a domain holds no sections at all');
-  assert.ok(Math.max(...perDomain) <= 40,
-    `one domain holds ${Math.max(...perDomain)} sections; the coarse tier has stopped grouping`);
-});
-
-test('#1431 the banner spine in index.html is the source the index reads', () => {
-  // The generated file could agree with itself forever while index.html carried no banners at all.
-  // These read the APP, so the spine has to exist where a person opening the file would see it.
-  const banners = nonEmpty([..._src.matchAll(/^\/\/ ═+ DOMAIN: (.+?) ═+$/gm)], 'DOMAIN banners in index.html')
-    .map(m => m[1].trim());
-  assert.ok(banners.length >= 12, `only ${banners.length} DOMAIN banners in index.html`);
-  const doms = new Set(nonEmpty([..._codeIndex.matchAll(/^# (?!Code index$)(.+)$/gm)], 'index domains')
-    .map(m => m[1].trim()));
-  const drifted = banners.filter(b => !doms.has(b));
-  assert.deepEqual(drifted, [],
-    'a DOMAIN banner in index.html is absent from the generated index — regenerate it');
-  // The two tiers must stay visually distinct, or the spine is unreadable and the regexes collide.
-  assert.ok(!/^\/\/ ─+ DOMAIN:/m.test(_src),
-    'a DOMAIN banner was written with the fine tier\'s ─ rule; the coarse tier uses ═');
-});
-
-test('each code index entry links to the editable file declaring that symbol', () => {
-  const declarations = new Map();
-  let source;
-  for (const line of _codeIndex.split('\n')) {
-    if (line.startsWith('#')) source = null;
-    const link = /^\[`(src\/(?:core|legacy(?:\/[a-z0-9-]+)?)\/[a-z0-9-]+\.m?js)`\]\(\.\.\/\1\)$/.exec(line);
-    if (link) {
-      source = link[1];
-      if (!declarations.has(source)) {
-        const code = readFileSync(new URL('../' + source, import.meta.url), 'utf8');
-        const names = code.matchAll(/^(?:async\s+)?(?:function\*?|const|let|var|class)\s+([\w$]+)/gm);
-        declarations.set(source, new Set([...names].map(m => m[1])));
-      }
-    }
-    const entry = /^- `([^`]+)`/.exec(line);
-    if (entry) assert.ok(declarations.get(source)?.has(entry[1]), entry[1] + ' not declared in ' + source);
-  }
-  assert.ok(declarations.size > 0);
-});
-
-test('#1430 the index tool reads the same app block as load-cores, and commits no line numbers', () => {
-  // Two tools disagreeing about which <script> is the app is a bug neither would report, so the
-  // block signature is pinned to match load-cores.mjs exactly.
-  assert.ok(/use strict/.test(_symTool) && /function\\s\+mkNode/.test(_symTool),
-    'the extractor must select the app block by the same signature load-cores uses');
-  // The repo's navigation doctrine: names, never line numbers, because line numbers drift and names
-  // do not. `--with-lines` exists for editing and must stay stdout-only.
-  assert.ok(/--with-lines/.test(_symTool), 'the line-number mode exists for local jump-to-symbol');
-  assert.ok(!/\(line \d+\)/.test(_codeIndex),
-    'the COMMITTED index must carry no line numbers — they drift every edit (architecture-reference)');
-  assert.ok(/Do not edit by hand/.test(_codeIndex), 'and it must say it is generated');
-});
+unitModules.register('symbol-index', registerSymbolIndexTests, { _codeIndex, _src, between, nonEmpty });
 
 // ── #1429: a check chip must not assert an outcome its own icon can contradict ──────────────────
 // A `check` prop renders as the point's text beside a ✓/✗ glyph, so the text is read AS the verdict.
@@ -29067,7 +28864,7 @@ test('#1587 V-1 census: no banned synonym for document, folder, point, pill or c
     }
   })(resolve(root, 'guide'));
   for (const f of nonEmpty(docs, 'README and guide documents')) {
-    const rel = relative(root, f), txt = readFileSync(f, 'utf8');
+    const rel = relative(root, f).split(sep).join('/'), txt = readFileSync(f, 'utf8');
     if (rel.endsWith('.opml')) {
       for (const m of txt.matchAll(/\btext="([^"]*)"/g))
         surfaces.push([`${rel}:${txt.slice(0, m.index).split('\n').length}`, unxml(m[1])]);
@@ -31798,94 +31595,7 @@ test('#1892 every action is pinned by commit SHA, and every npm install is locke
     'every locked package carries an integrity hash');
 });
 
-// #1597: Node 23 changed `node --test`'s default reporter, the mutation tool parsed the old one, and
-// every verdict on current Node read BROKEN while CI, pinned to Node 22, stayed green. The tool now
-// names its reporter and proves its whole reading with --self-test. Two halves keep that honest, and
-// each is the #1133 vacuity on its own: the self-test must run on the NEWEST Node, where the next
-// change of default will land first, and the tool must refuse to judge until it has passed.
-test('#1597 the mutation verdicts are proved on the current Node, and proved before they are trusted', () => {
-  const job = between(_wfTests, '\n  mutation-current-node:', '\n  browser-smoke-shard:');
-  assert.match(job, /\n {10}node-version: current\n/,
-    'the self-test job must run the newest Node release, not the pinned one the rest of CI uses');
-  assert.match(job, /\n {6}- run: node tools\/mutation-check\.mjs --self-test\n/,
-    'and it must run the self-test, which is what sees a child run being read wrongly');
-  const tool = readFileSync(new URL('../tools/mutation-check.mjs', import.meta.url), 'utf8');
-  const main = tool.slice(nonEmptyIdx(tool, '// ── main ──'));
-  const proved = nonEmptyIdx(main, '\nif (!selfTest()) process.exit(1);\n');
-  assert.ok(proved < nonEmptyIdx(main, '\nfor (const m of selected) results.push(judge('),
-    'every real run must pass the self-test before it judges a single mutant');
-});
-
-// #1801: the registry held 23 suite:"browser" mutants and the tool judged every mutant with
-// tests/test.mjs, so CI skipped them all and `--only <browser-id>` read SURVIVED by construction. A
-// census: every suite the registry uses must map to a suite FILE in the tool, the judge must run that
-// file, and some CI job must run the tool for that suite (browser with the no-skip fence on).
-test('#1801 every mutant suite in the registry is run by CI, against its own suite file', () => {
-  const tool = readFileSync(new URL('../tools/mutation-check.mjs', import.meta.url), 'utf8');
-  const SUITES = new Function(`return ${/\nconst SUITES = (\{[^}]*\});\n/.exec(tool)[1]}`)();
-  assert.deepEqual(SUITES, { unit: 'tests/test.mjs', browser: 'tests/browser.mjs' });
-  const used = nonEmpty([...new Set(_mutants.map(m => m.suite))], 'suites the registry uses');
-  assert.deepEqual(used.filter(s => !SUITES[s]), [], 'a mutant names a suite the tool cannot run');
-  assert.match(tool, /results\.push\(judge\(m, \{ root: ROOT, suite: SUITES\[m\.suite\],/,
-    'the judge must run the mutant\'s OWN suite file, or --only on a browser id runs the wrong file');
-  const runs = { unit: /\n {6}- run: node tools\/mutation-check\.mjs\n/,
-    browser: /\n {6}- run: node tools\/mutation-check\.mjs --suite browser --shard \$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}\n {8}env:\n {10}POINTLINER_REQUIRE_BROWSER: '1'\n/ };
-  assert.deepEqual(used.filter(s => !(runs[s] && runs[s].test(_wfTests))), [],
-    'every suite in the registry needs a CI job that runs it, or its mutants are proved once and never again');
-});
-
-// The browser mutants run in shards. A split that drops one, or an empty shard, passes while proving
-// less, so CI's own shard list is put through the real tool and compared with the registry.
-test('the browser mutant shards CI runs judge every browser mutant exactly once', () => {
-  const job = between(_wfTests, '\n  mutation-browser-shard:', '\n  mutation-browser:');
-  const shards = /\n {8}shard: \[([\d, ]+)\]\n/.exec(job)[1].split(',').map(Number);
-  assert.ok(shards.length > 1, 'the job is split');
-  assert.deepEqual(shards, shards.map((_, i) => i + 1), 'the shards count up from 1; the total is how many there are');
-  assert.match(job, /\n {6}fail-fast: false\n/, 'one failing shard does not cancel the others');
-  const tool = fileURLToPath(new URL('../tools/mutation-check.mjs', import.meta.url));
-  const list = (...flags) => spawnSync(process.execPath, [tool, '--list', ...flags], { encoding: 'utf8' });
-  const judged = shards.map(n => {
-    const r = list('--suite', 'browser', '--shard', `${n}/${shards.length}`);
-    assert.equal(r.status, 0, r.stderr);
-    return nonEmpty(r.stdout.trim().split('\n').map(line => line.split(' ')[0]), `shard ${n}`);
-  });
-  const registered = nonEmpty(_mutants.filter(m => m.suite === 'browser').map(m => m.id), 'browser mutants');
-  assert.deepEqual(judged.flat().sort(), registered.sort(), 'every browser mutant, once');
-  const sizes = judged.map(ids => ids.length);
-  assert.ok(Math.max(...sizes) - Math.min(...sizes) <= 1, `even shards: ${sizes}`);
-  // Anything that would judge nothing is refused, not reported as a pass.
-  const past = registered.length + 1;
-  for (const flags of [['--shard', '0/3'], ['--shard', '4/3'], ['--shard', '3'], ['--shard'],
-    ['--suite', 'browser', '--shard', `${past}/${past}`], ['--only', 'no-such-mutant']])
-    assert.equal(list(...flags).status, 2, `refuses ${flags.join(' ')}`);
-});
-
-function checkShardVerdict(name, next) {
-  const shardJob = between(_wfTests, '\n  ' + name + '-shard:', '\n  ' + name + ':');
-  const job = between(_wfTests, '\n  ' + name + ':', '\n  ' + next + ':');
-  assert.ok(job.includes('\n    needs: ' + name + '-shard\n    if: ${{ always() }}\n'),
-    'without always() a failed shard leaves the verdict skipped, which GitHub counts as passing');
-  assert.doesNotMatch(shardJob + job, /continue-on-error/, 'a red shard stays red');
-  const step = /\n {6}- run: (.+)\n {8}env:\n {10}RESULT: \$\{\{ needs\.([\w-]+)\.result \}\}\n/.exec(job);
-  assert.ok(step, 'the verdict reads the result of the shards');
-  assert.equal(step[2], name + '-shard');
-  // Run the step itself against every result GitHub can hand it.
-  const passes = RESULT => spawnSync('bash', ['-ec', step[1]], { env: { ...process.env, RESULT } }).status === 0;
-  assert.deepEqual(['success', 'failure', 'cancelled', 'skipped', ''].filter(passes), ['success']);
-}
-
-test('the browser mutant verdict passes only when every shard succeeded', () => {
-  checkShardVerdict('mutation-browser', 'layout-sweep');
-});
-
-test('browser smoke CI runs both halves exactly once and requires both to pass', () => {
-  const job = between(_wfTests, '\n  browser-smoke-shard:', '\n  browser-smoke:');
-  assert.ok(job.includes('\n      fail-fast: false\n      matrix:\n        shard: [1, 2]\n'));
-  assert.ok(job.includes("      - run: node --test tests/browser.mjs\n        env:\n          POINTLINER_REQUIRE_BROWSER: '1'\n" +
-    "          POINTLINER_BROWSER_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}\n"));
-  assert.ok(_browserSrc.includes('const SHARD = parseShard(process.env.POINTLINER_BROWSER_SHARD);'));
-  checkShardVerdict('browser-smoke', 'mutation-browser-shard');
-});
+unitModules.register('ci-shards', registerCiShardsTests, { _wfTests, _browserSrc, _mutants, between, nonEmpty, nonEmptyIdx });
 
 // ── the undefined-name gate (tools/check-undefined-names.mjs) ────────────────────────────────────
 // The lint itself needs ESLint, which CI installs for its own job. What can be proved offline, here,

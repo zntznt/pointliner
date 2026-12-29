@@ -207,6 +207,11 @@ the individual modules. They own the shared VM fixtures and browser lifecycle re
 A module registers synchronously **at the original location**: browser shard selection
 uses the registration ordinal. Never register through a top-level await or a dynamic import.
 
+For repository checks, see `tests/unit/symbol-index.mjs` (generated map),
+`mutation-registry.mjs` (mutant targets and named tests) and `ci-shards.mjs`
+(suite coverage, shard membership and verdicts). These run through the unit
+entry point on Linux and Windows without requiring Bash.
+
 For storage changes, start in `tests/unit/`:
 
 - `document-id` covers portable OPML identity. `document-location` covers names, provenance and save handles; `file-versions` covers the disk state they refer to.

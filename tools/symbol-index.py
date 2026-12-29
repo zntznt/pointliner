@@ -211,7 +211,7 @@ def main():
         if not OUT.exists():
             print(f'{OUT.relative_to(ROOT)} is missing. Run: python3 tools/symbol-index.py', file=sys.stderr)
             return 1
-        have = OUT.read_text(encoding='utf8')
+        have = OUT.read_bytes().decode('utf8')
         if have != fresh:
             print(
                 f'{OUT.relative_to(ROOT)} is STALE -- index.html changed and the index was not regenerated.\n'
@@ -229,7 +229,7 @@ def main():
         print(f'{OUT.relative_to(ROOT)} is up to date ({sum(len(v) for _, _, v in groups)} declarations).')
         return 0
 
-    OUT.write_text(fresh, encoding='utf8')
+    OUT.write_bytes(fresh.encode('utf8'))
     print(f'wrote {OUT.relative_to(ROOT)}: {sum(len(v) for _, _, v in groups)} declarations in {len(groups)} sections')
     return 0
 
