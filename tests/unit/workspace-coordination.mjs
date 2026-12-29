@@ -67,7 +67,7 @@ export function registerWorkspaceCoordinationTests({ test, c, fnBody, _src, host
     assert.match(hec, /finally\s*\{\s*_wsReconciling = false;/,
       '_wsReconciling is cleared in a finally (stuck true = folder auto-write silently dead)');
     const dup = fnBody(_src, 'reconcileDuplicateDocIds');
-    assert.ok(dup.includes('withBgDialog(() => openDupDocIdDialog('),
+    assert.ok(dup.includes('withBgDialog(() => connected() ? openDupDocIdDialog('),
       'the dup-id prompt routes through the background-dialog queue');
     assert.match(dup, /finally\s*\{\s*_dupReconcileRunning = false;/,
       '_dupReconcileRunning is cleared in a finally');
