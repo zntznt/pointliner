@@ -1,6 +1,29 @@
 const PREV_KEEP_DOCS = 5;
 const PREV_BYTE_CAP = 3_000_000;
 
+// Local copies can predate savedAt. A durable challenger needs a positive timestamp;
+// a tie favors the durable copy.
+function decodeBootCopy(raw, localSavedAt = null) {
+  let data;
+  try { data = JSON.parse(raw); } catch (_) { return null; }
+  if (!data || !data.root) return null;
+  if (localSavedAt !== null && !(typeof data.savedAt === 'number' && data.savedAt > 0 && data.savedAt >= localSavedAt)) return null;
+  return data;
+}
+
+// Check before installing a raw JSON tree. The recursive index and render walks
+// require child lists, and cannot themselves safely measure excessive depth.
+function recoveryTreeIssue(node, maxDepth) {
+  const stack = [[node, 1]];
+  while (stack.length) {
+    const [n, depth] = stack.pop();
+    if (depth > maxDepth) return 'deep';
+    if (!n || typeof n.text !== 'string' || !Array.isArray(n.children)) return 'corrupt';
+    for (const child of n.children) stack.push([child, depth + 1]);
+  }
+  return null;
+}
+
 // Only live copies may reconnect to a file. Keep field order stable for stored payload comparisons.
 function serializeRecovery(root, view, savedAt, origin = null) {
   const { fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId,
@@ -103,4 +126,4 @@ function isForeignAutosave(cur, mine, docId, since) {
   catch (_) { return false; }
 }
 
-export { PREV_KEEP_DOCS, PREV_BYTE_CAP, serializeRecovery, recoveryView, decodeRestorePoint, parsePrevStore, rekeyPayloadDocId, evictPrevVersions, isForeignAutosave };
+export { PREV_KEEP_DOCS, PREV_BYTE_CAP, decodeBootCopy, recoveryTreeIssue, serializeRecovery, recoveryView, decodeRestorePoint, parsePrevStore, rekeyPayloadDocId, evictPrevVersions, isForeignAutosave };

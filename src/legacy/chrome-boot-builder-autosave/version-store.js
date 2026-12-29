@@ -8,7 +8,7 @@ const AUTOSAVE_KEY = 'pointliner_autosave';
 // always trails the current state by at least that interval (the "a mistake I made a while ago" window).
 const AUTOSAVE_PREV_KEY = 'pointliner_autosave_prev';
 const SNAPSHOT_EVERY_MS = 5 * 60 * 1000;   // 5 min: old enough to predate an unnoticed edit, fresh enough to matter
-import { PREV_KEEP_DOCS, PREV_BYTE_CAP, serializeRecovery, recoveryView, decodeRestorePoint, parsePrevStore, rekeyPayloadDocId, evictPrevVersions, isForeignAutosave } from '../../core/recovery.mjs';
+import { PREV_KEEP_DOCS, PREV_BYTE_CAP, decodeBootCopy, recoveryTreeIssue, serializeRecovery, recoveryView, decodeRestorePoint, parsePrevStore, rekeyPayloadDocId, evictPrevVersions, isForeignAutosave } from '../../core/recovery.mjs';
 function readPrevVersions() {
   let raw; try { raw = localStorage.getItem(AUTOSAVE_PREV_KEY); } catch (_) { return {}; }
   return parsePrevStore(raw);

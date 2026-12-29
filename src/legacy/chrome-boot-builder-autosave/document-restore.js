@@ -26,10 +26,7 @@ let embedRestoreFailed = false;   // an embed was present but wouldn't parse (#4
 // synchronous localStorage boot restore and the async OPFS boot reconcile.
 function applyAutosaveData(data) {
   if (!data || !data.root) return false;
-  // WAVE-3 HARD-11: the autosave restore sets root from a raw JSON tree, bypassing fromOpml's depth
-  // clamp — a tampered localStorage with a pathologically deep tree would overflow the first render/
-  // serialize. Reject it (the caller falls back to the Examples doc), so a corrupt blob can't brick boot.
-  if (treeDepthExceeds(data.root)) return false;
+  if (recoveryTreeIssue(data.root, MAX_OPML_DEPTH)) return false;
   root = data.root;
   root.appearance = normalizeAppearance(root.appearance); // #464: a pre-feature autosave has none; guarantee the {tags,props} shape
   root.calendar = normalizeCalendar(root.calendar); // #527: same hole as appearance — a tampered/stale autosave calendar must re-validate here or every date-chip render throws
@@ -96,7 +93,7 @@ async function restoreEarlierVersion() {
   })) return false;
   if (root !== original || fileBinding.handle !== target || documentEdits.generation !== generation) return false;
   try {
-    if (treeDepthExceeds(data.root)) { flashError('Could not read the earlier version'); return false; }
+    if (recoveryTreeIssue(data.root, MAX_OPML_DEPTH)) { flashError('Could not read the earlier version'); return false; }
     const outgoing = capturePayloadOf(root);
     if (!outgoing) { flashError('Could not keep a copy of the current document'); return false; }
     if (data.sameDocument) {
@@ -159,12 +156,10 @@ let autosaveRestoreFailed = null;   // #1136: 'blocked' | 'corrupt' | 'deep' - s
     raw = localStorage.getItem(AUTOSAVE_KEY);
   } catch(_) { autosaveRestoreFailed = 'blocked'; return; }   // #1136: a blocked profile, not "no autosave"
   if (!raw) return;                                            // genuinely fresh: stay silent
-  let data;
-  try { data = JSON.parse(raw); } catch(_) { autosaveRestoreFailed = 'corrupt'; return; }
-  // applyAutosaveData returns false for a missing root AND for a tree past MAX_OPML_DEPTH. Those are
-  // different problems with different remedies, so separate them here rather than at the catch.
-  if (!data || !data.root) { autosaveRestoreFailed = 'corrupt'; return; }
-  if (treeDepthExceeds(data.root)) { autosaveRestoreFailed = 'deep'; return; }
+  const data = decodeBootCopy(raw);
+  if (!data) { autosaveRestoreFailed = 'corrupt'; return; }
+  const issue = recoveryTreeIssue(data.root, MAX_OPML_DEPTH);
+  if (issue) { autosaveRestoreFailed = issue; return; }
   if (applyAutosaveData(data)) {
     _restoredFromAutosave = true;
     docLocation.restoreKeys(data);

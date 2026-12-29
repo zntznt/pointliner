@@ -1,6 +1,23 @@
 import assert from 'node:assert/strict';
 
 export function registerStorageFailuresTests({ test, skip, bootIn, APP, seedBrowserDoc, slotHas, waitFn, swOrigin, fresh, newTestContext, getPageErrors }) {
+  test('boot recovery: a malformed child list does not break startup or replace the live root', { skip: skip() }, async t => {
+    const origin = swOrigin();
+    const url = await origin.listen();
+    t.after(() => origin.close());
+    const ctx = await newTestContext({ serviceWorkers: 'block' });
+    t.after(() => ctx.close());
+    const pg = await bootIn(ctx, url, () => {
+      localStorage.setItem('pointliner_autosave', JSON.stringify({ root: { text: "", children: [{ text: "a", children: {} }] }, savedAt: 30 }));
+    });
+    assert.deepEqual(pg.__errs, []);
+    assert.deepEqual(await pg.evaluate(() => {
+      const original = root;
+      const accepted = applyAutosaveData({ root: { text: '', children: [null] } });
+      return [autosaveRestoreFailed, accepted, root === original];
+    }), ['corrupt', false, true]);
+  });
+
   test('boot recovery: a late OPFS read cannot replace an opened copy or a document-level edit', { skip: skip() }, async t => {
     const origin = swOrigin();
     const url = await origin.listen();
@@ -19,7 +36,7 @@ export function registerStorageFailuresTests({ test, skip, bootIn, APP, seedBrow
     });
     await first.close();
     const results = [];
-    for (const mode of ['unchanged', 'copy', 'edit']) {
+    for (const mode of ['unchanged', 'copy', 'edit', 'corrupt']) {
       const pg = await ctx.newPage();
       await pg.addInitScript(raw => {
         localStorage.setItem('pointliner_autosave', raw);
@@ -29,7 +46,7 @@ export function registerStorageFailuresTests({ test, skip, bootIn, APP, seedBrow
           await gate;
           return get.call(this);
         };
-      }, local);
+      }, mode === 'corrupt' ? JSON.stringify({ root: { text: null, type: 'h1', children: [] }, savedAt: 30 }) : local);
       await pg.goto(url);
       results.push(await pg.evaluate(async mode => {
         const before = JSON.stringify(root.children);
@@ -43,7 +60,7 @@ export function registerStorageFailuresTests({ test, skip, bootIn, APP, seedBrow
       }, mode));
       await pg.close();
     }
-    assert.deepEqual(results, [['Durable version', null], ['Same points', null], ['Same points', 42]]);
+    assert.deepEqual(results, [['Durable version', null], ['Same points', null], ['Same points', 42], ['Durable version', null]]);
   });
 
   test('storage: navigator.storage.persist() is asked once, after the first autosave, and a refusal is ignored', { skip: skip() }, async () => {

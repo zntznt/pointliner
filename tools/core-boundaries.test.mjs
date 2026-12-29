@@ -14,6 +14,7 @@ function dataCall(identifier) {
   const [arg] = call.arguments;
   if (arg.type === 'SpreadElement') return false;
   const method = member.property.name;
+  if (identifier.name === 'Array') return method === 'isArray';
   if (identifier.name === 'JSON') return method === 'parse' || method === 'stringify';
   return method === 'keys' || method === 'entries' ||
     (method === 'create' && arg.type === 'Literal' && arg.raw === 'null');
@@ -42,7 +43,7 @@ function check(code) {
     const { name, parent } = identifier;
     // Exact operations the parsers use, not arbitrary static methods.
     if (name === 'Set' && parent.type === 'NewExpression' && parent.callee === identifier) continue;
-    if ((name === 'Object' || name === 'JSON') && dataCall(identifier)) continue;
+    if ((name === 'Object' || name === 'JSON' || name === 'Array') && dataCall(identifier)) continue;
     assert.ok(allowed.has(name), 'ambient dependency: ' + name);
   }
 }
@@ -58,6 +59,10 @@ test('boundary distinguishes local names from hidden inputs and rejects module s
   check(sample('Math.abs(root.document)'));
   check(sample('new Set(Object.keys(root))'));
   check(sample('Object.create(null)'));
+  check(sample('Array.isArray(root)'));
+  for (const expr of ['Array', 'Array.isArray', 'Array.isArray()', 'Array.isArray(root, root)', 'Array.isArray(...root)',
+    'Array.from(root)', 'Array.keys(root)', 'Array["isArray"](root)', 'Array?.isArray(root)', 'new Array.isArray(root)'])
+    assert.throws(() => check(sample(expr)), /ambient dependency: Array/, expr);
   check(sample('JSON.stringify(Object.entries(JSON.parse(root)))'));
   for (const expr of ['JSON', 'JSON.parse', 'JSON.parse()', 'JSON.parse(root, root)', 'JSON.stringify(root, root)',
     'JSON["parse"](root)', 'JSON.parse?.(root)', 'JSON.stringify(...root)', 'new JSON.parse(root)', 'JSON.keys(root)',
