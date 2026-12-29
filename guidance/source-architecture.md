@@ -252,17 +252,31 @@ the Chromium graph checks for rendered labels and hit circles. The unrelated
 [CSS tap audit](../tests/unit/tap-floor.mjs) runs only in tests against the
 assembled page.
 
+### Editing and command boundaries
+
+- [Bullet menu](../src/legacy/input-interaction/bullet-menu.js) commits only
+  the targeted point and resolves the anchor again before collecting pills.
+  [Point actions](../src/legacy/input-interaction/bullet-actions.js) supply
+  commands and their undo behavior. [Menu policy](../src/core/bullet-menu.mjs)
+  decides what to show and in what order. Keep keyboard focus and dismissal
+  in the menu, not in the section filter.
+- [Event registration](../src/legacy/search-caret/content-events.js) registers
+  keyboard, pointer and context-menu listeners together. [Point routing](../src/legacy/search-caret/point-press.js)
+  handles primary gestures in order: links before embedded pills, selection
+  before entering edit mode. Secondary presses leave actions to contextmenu.
+- [Edit session](../src/legacy/search-caret/edit-session.js) owns prose
+  commit order, caret offsets and undo. [Base commit](../src/legacy/search-caret/base-edit.js)
+  reads block text and records history **after** per-cell promotion and
+  normalization. [Reader refresh](../src/legacy/search-caret/computed-repaint.js)
+  updates mirrors of the edited point and its ancestors, then computed values.
+
+Check [menu policy](../tests/core/bullet-menu.test.mjs), [editing regressions](../tests/browser/edit-boundaries.mjs)
+and [selection and focus](../tests/browser/selection.mjs). The three entry
+points now reference 22, 67 and 54 distinct bindings respectively, down
+from 82, 78 and 76. The command callbacks still have 65 dependencies;
+moving them out of rendering does not make them pure.
+
 ### Future extractions
-
-At `194e15e` the dependency map has 2,537 bindings. The largest cycle
-still contains 324. Prioritize these boundaries by failure risk rather than
-file size. Counts below are distinct direct references, not calls.
-
-**Editing and command surfaces.** `showBulletPopup`, `exitEdit` and
-   `attachContentEvents` reference 82, 78 and 76 bindings respectively.
-   All three are in the largest cycle. Pin selection, caret restoration and
-   undo boundaries through keyboard and pointer interactions before moving
-   decisions out of their event handlers.
 
 Do not cut the largest files just to reduce their line counts. The guide is
 one array and the starter documents are data. The brace registry has 114

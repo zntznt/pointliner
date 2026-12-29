@@ -17,6 +17,10 @@
     "drifted would apply nothing and the mutant would 'survive' for a reason unrelated to the guard."
   ],
   "mutants": [
+    {"id": "press-task-secondary", "suite": "browser", "why": "Context menu presses can change a task.", "file": "index.html", "find": "  if (e.button !== 0) return;\n  // A click while editing", "replace": "  // A click while editing", "kills": "edit boundary: a secondary press cannot tick"},
+    {"id": "press-base-secondary", "suite": "browser", "why": "Opening a base pill menu rolls the dice.", "file": "index.html", "find": "      if (e.button !== 0) return;\n      if (content.dataset.editing) return;", "replace": "      if (content.dataset.editing) return;", "kills": "edit boundary: a secondary press on a base pill"},
+    {"id": "base-redo-raw", "suite": "browser", "why": "History must include the promoted token.", "file": "index.html", "find": "  recordTextEdit(node.id, prevText, node.text);\n  if (parsed) {", "replace": "  recordTextEdit(node.id, prevText, editableTextBlocks(content));\n  if (parsed) {", "kills": "edit boundary: base redo restores the folded pill"},
+    {"id": "exclude-undo-skips", "suite": "browser", "why": "Undo cannot consume an unrelated edit.", "file": "index.html", "find": "        pushUndo();\n        if (n.noexport)", "replace": "        if (n.noexport)", "kills": "edit boundary: undoing export exclusion"},
     {"id": "index-late-scan", "suite": "unit", "why": "a late folder scan replaces a newer index and cache", "file": "index.html", "find": "if (activeSaves !== saves) return;", "replace": "", "kills": "workspace index: a late folder scan cannot replace the new index or its cache"},
     {"id": "index-drops-save", "suite": "unit", "why": "a scan loses a file saved while the first scan was reading", "file": "index.html", "find": "activeSaves?.set(name, entry);", "replace": "", "kills": "workspace index: first scan retains both a concurrent save and another file"},
     {"id": "index-stale-timer", "suite": "unit", "why": "an expired save timer publishes into a different folder", "file": "index.html", "find": "if (trailing !== pending) return;", "replace": "", "kills": "workspace index: a trailing save cannot run in a different folder"},
@@ -3122,8 +3126,8 @@
       "suite": "unit",
       "why": "#1612: the base markdown editor is the editableTextBlocks member of the family; a commit that reads innerText instead brings the newline back",
       "file": "index.html",
-      "find": "    node.text = editableTextBlocks(content);\n",
-      "replace": "    node.text = content.innerText;\n",
+      "find": "  node.text = editableTextBlocks(content);\n",
+      "replace": "  node.text = content.innerText;\n",
       "kills": "#1612 census: every editor reads its text back"
     },
     {
