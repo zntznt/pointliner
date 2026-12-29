@@ -1422,8 +1422,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/refile-capture-strips/capture-and-url-append.js`](../src/legacy/refile-capture-strips/capture-and-url-append.js)
 
+- `appendStripPoint` — Only text typed into a strip is authored shorthand. The caller owns undo,
 - `doCapture`
-- `appendTextToInbox` — Append one markdown-aware point (like doCapture) to the resolved inbox, or to the top
+- `appendTextToInbox` — URL and share input gets Markdown hints but never runs authored shorthand.
 - `buildSharePointText` — Combine a shared body / title / url into one point's plain text (#465). The body leads; a
 - `URL_APPEND_MAX` — #465: URL-based capture. `?append=<text>` (and the PWA share_target, which routes shared
 - `urlAppendConfirm` — #1893: any website can link here with ?append=, so the captured text is shown and the user decides
@@ -1440,7 +1441,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `renderJournalStrip`
 - `openJournalLevel` — Zoom to the year (depth 1), month (2) or day (3) node of today's journal path,
 - `doJournalAdd`
-- `appendJournalPoint`
 - `findOrCreateNamedHome` — Shared "dated log" home resolver (product-identity §8a substrate): a user-designated target
 - `findOrCreateJournalHome`
 
@@ -2026,7 +2026,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `splitTopLevel` — Split `str` on top-level `sep`, ignoring separators nested inside {...}.
 - `braceDepthExceeds` — The brace walks that call matchBrace from every `{` (mdInline's nested pass, promoteInlineShorthand)
 - `matchBrace` — Index of the `}` matching the `{` at `open`; -1 if unmatched.
-- `codeSpanRanges` — Inline backtick code spans are the escape hatch: `{2d6}` should stay LITERAL, not promote to a pill.
+- `codeFenceRanges` — Inclusive bounds. An unclosed fence also protects the final caret position.
+- `codeSpanRanges` — The promoter and live highlighter both leave authored code literal.
 - `inCodeSpan`
 - `parseAlt` — One alternative "template 2" → {template, weight}; trailing integer = weight.
 - `parseRules` — Parse a multi-line definition into {rules:{name:[{template,weight}]}, order:[]}.

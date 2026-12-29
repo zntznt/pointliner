@@ -77,7 +77,7 @@ function openJournalLevel(depth) {
   if (mode === 'file' && docLocation.directory) { openJournalEntry(); return; }
   const iso = todayISO(), segs = isoParts(iso);   // negative-year-safe (#527)
   pushUndo();
-  const home = findOrCreateJournalHome();
+  const home = findOrCreateJournalHome({ undoRecorded: true });
   let parent = home, entry = home;
   for (let i = 0; i < depth; i++) {
     const r = findOrCreateChild(parent, segs[i], (t, p) => { const n = mkNode(t); n.type = 'ul'; nodeMap.set(n.id, n); parentMap.set(n.id, p); return n; }, i === 2);
@@ -99,10 +99,11 @@ function doJournalAdd() {
     openJournalEntry().then(() => {
       const entry = root.children[0];
       if (!entry) { flashError('Could not open today’s journal file. Your note is still here.'); openJournalStrip(); return; }
-      pushUndo(); appendJournalPoint(entry, text);
+      pushUndo();
+      const feedback = appendStripPoint(entry, text);
       journalDraft = '';
       closeJournalStrip();
-      flashHint('✓ Journaled to ' + todayISO());
+      flashHint('✓ Journaled to ' + todayISO() + feedback);
     }).catch(e => {
       flashError('Could not journal to file: ' + (e?.message || e) + '. Your note is still here.');
       openJournalStrip();   // draft intact — user can retry or switch modes
@@ -110,32 +111,22 @@ function doJournalAdd() {
     return;
   }
   pushUndo();
-  const home = findOrCreateJournalHome();
+  const home = findOrCreateJournalHome({ undoRecorded: true });
   const { entry } = findOrCreateDatedEntry(home, todayISO(), (t, p) => { const n = mkNode(t); n.type = 'ul'; nodeMap.set(n.id, n); parentMap.set(n.id, p); return n; });
-  appendJournalPoint(entry, text);
+  const feedback = appendStripPoint(entry, text);
   journalCount++; journalDraft = '';
   // feedback rides the one toast channel (§6), same as capture
-  flashHint('✓ Journaled ' + (journalCount === 1 ? '1 point' : journalCount + ' points') + ' · ' + todayISO());
+  flashHint('✓ Journaled ' + (journalCount === 1 ? '1 point' : journalCount + ' points') + ' · ' + todayISO() + feedback);
   renderJournalStrip();
   document.getElementById('jr-input')?.focus();
 }
-function appendJournalPoint(entry, text) {
-  const n = mkNode(text);
-  n.type = deriveTypeFromText(text) || 'ul';
-  n.checked = todoDoneFromText(text);
-  if (entry.collapsed) entry.collapsed = false;
-  entry.children.push(n);
-  nodeMap.set(n.id, n); parentMap.set(n.id, entry);
-  markDirty(); render();
-}
-
 // Shared "dated log" home resolver (product-identity §8a substrate): a user-designated target
 // point, else a top-level point whose first line is exactly `title`, else a freshly created one.
 // Returns { home, staleTarget } — staleTarget true when a targetId was set but resolves nowhere,
 // so the caller clears its OWN config pointer (journal / rollLog keep their own shape). Journal
 // and the roll log both resolve here; the chronicle's in-world binding stays separate (it is bound
 // by id only, never auto-created by title).
-function findOrCreateNamedHome(targetId, title) {
+function findOrCreateNamedHome(targetId, title, { undoRecorded = false } = {}) {
   let stale = false;
   if (targetId) {
     const n = nodeById(targetId);
@@ -145,7 +136,7 @@ function findOrCreateNamedHome(targetId, title) {
   for (const ch of root.children) {
     if ((ch.text || '').split('\n', 1)[0].trim() === title) return { home: ch, staleTarget: stale };
   }
-  pushUndo();
+  if (!undoRecorded) pushUndo();
   const home = mkNode(title);
   home.type = 'ul';
   root.children.push(home);
@@ -154,8 +145,8 @@ function findOrCreateNamedHome(targetId, title) {
   markDirty();
   return { home, staleTarget: stale };
 }
-function findOrCreateJournalHome() {
-  const { home, staleTarget } = findOrCreateNamedHome(root.journal?.targetId, 'Journal');
+function findOrCreateJournalHome(options) {
+  const { home, staleTarget } = findOrCreateNamedHome(root.journal?.targetId, 'Journal', options);
   if (staleTarget) root.journal = { mode: root.journal?.mode || 'append', targetId: null };
   return home;
 }

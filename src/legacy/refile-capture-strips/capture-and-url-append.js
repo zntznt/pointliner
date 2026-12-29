@@ -1,35 +1,45 @@
+// Only text typed into a strip is authored shorthand. The caller owns undo,
+// including any journal folders it created. Attach first so declarations and
+// scoped rolls can see the new point, then derive its type from the final text.
+function appendStripPoint(parent, text, scheduledDay = null) {
+  const n = mkNode(text);
+  parent.collapsed = false;
+  parent.children.push(n);
+  nodeMap.set(n.id, n); parentMap.set(n.id, parent);
+  const messages = [];
+  if (text.includes('{')) {
+    promoteLoadedShorthand(n, message => messages.push(message));
+  }
+  rederiveFromText(n);
+  stampNewPoints([n]);
+  let feedback = messages.length ? ' · ' + invalidDateFeedbackSummary(messages) : '';
+  if (scheduledDay !== null) {
+    const selected = formatEpochDays(scheduledDay);
+    const typed = n.props.find(p => p.key.toLowerCase() === 'due');
+    if (typed && typed.val !== selected) feedback += ' · Used the day selected in the agenda.';
+    setDateProp(n, 'due', selected);
+  }
+  markDirty(); render();
+  return feedback;
+}
 
 function doCapture() {
-  // #559: capture works with ZERO setup. No inbox configured → the top level is the
-  // working default; setting an inbox is the refinement, never the gate. Config must not
-  // precede value. That default is `captureDest()`'s own `|| root`, NOT a fallback into
-  // whichever other slot happens to be set (#1517).
+  // Use the destination shown on the chip, even when another slot is set.
   const inbox = captureDest();   // #1517: the same reader the chip names, so they cannot disagree
   const text = (captureDraft || '').replace(/\s+$/, ''); // drop trailing blank lines/space
   if (!text.trim()) { flashHint('Type something to capture'); return; } // P4: never silent (UXP-83); the toast is the one feedback channel
   pushUndo();
-  const n = mkNode(text);
-  n.type = deriveTypeFromText(text) || 'ul';
-  n.checked = todoDoneFromText(text);
-  if (captureDue !== null) setDateProp(n, 'due', formatEpochDays(captureDue)); // agenda "+" route (#463)
-  if (inbox.collapsed) inbox.collapsed = false;
-  inbox.children.push(n);
-  nodeMap.set(n.id, n); parentMap.set(n.id, inbox);
-  markDirty();
-  render();
+  const feedback = appendStripPoint(inbox, text, captureDue);
   captureCount++;
   captureDraft = '';
   const dueLabel = captureDue !== null ? ` · due ${formatDateConcrete(captureDue)}` : '';
   captureDue = null; // one capture consumes the pending date; the next is an ordinary capture
   // the running count rides the canonical toast (§6 one-pattern rule); no in-strip feedback line
-  flashHint(`✓ Captured ${captureCount === 1 ? '1 point' : captureCount + ' points'} · ${inbox === root ? 'top level' : crumbLabel(inbox)}${dueLabel}`);
+  flashHint(`✓ Captured ${captureCount === 1 ? '1 point' : captureCount + ' points'} · ${inbox === root ? 'top level' : crumbLabel(inbox)}${dueLabel}${feedback}`);
   renderCaptureStrip(); // clear + keep the strip open for the next capture (brain-dump flow)
 }
 
-// Append one markdown-aware point (like doCapture) to the resolved inbox, or to the top
-// level when no inbox is set (#559: the same zero-setup default as the strip). Returns the
-// node, or null if the text is blank. Shared by the URL-append route (#465); the text is
-// PLAIN TEXT into node.text — never evaluated, no pill promotion from the source.
+// URL and share input gets Markdown hints but never runs authored shorthand.
 function appendTextToInbox(text) {
   const t = String(text || '').replace(/\s+$/, '');
   if (!t.trim()) return null;

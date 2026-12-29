@@ -16080,7 +16080,9 @@ test('capture: UI wiring + front doors present (src pins)', () => {
     assert.ok(add.includes('buildTreePicker'), 'Add-inbox must use the tree picker');
   }
   // captured text is markdown-aware (a typed - [ ] becomes a to-do)
-  assert.ok(_src.includes('deriveTypeFromText(text)') && _src.includes('todoDoneFromText(text)'), 'capture not markdown-aware');
+  assert.match(fnBody(_src, 'appendStripPoint'), /promoteLoadedShorthand\(n,[\s\S]*rederiveFromText\(n\);\s*stampNewPoints\(\[n\]\);/);
+  const derive = fnBody(_src, 'rederiveFromText');
+  assert.ok(derive.includes('deriveTypeFromText(node.text)') && derive.includes('todoDoneFromText(node.text)'), 'capture not markdown-aware');
 });
 
 test('#566 touch quick bar: wiring, swap discipline, and the bottom-stack integration (src pins)', () => {
@@ -21858,7 +21860,7 @@ test('#918 wiring — config round-trips + the front doors exist', () => {
   assert.ok(lr.includes('findOrCreateDatedEntry'), 'roll entries nest under today (the dated-log substrate)');
   // the shared home resolver (§8a substrate) backs both journal and rolls
   assert.ok(_src.includes('function findOrCreateNamedHome('), 'the shared named-home resolver must exist');
-  assert.ok(/function findOrCreateJournalHome\(\)\s*\{[\s\S]*?findOrCreateNamedHome\(root\.journal/.test(_src), 'the journal home must route through the shared resolver');
+  assert.ok(/findOrCreateNamedHome\(root\.journal\?\.targetId, 'Journal', options\)/.test(fnBody(_src, 'findOrCreateJournalHome')), 'the journal home must route through the shared resolver');
   // front doors: File-menu toggle + bullet-menu home door
   assert.ok(_src.includes('id="btn-rolllog"'), 'the File-menu roll-log toggle is missing');
   assert.ok(_src.includes("'Log random results here'"), 'the bullet-menu log-home door is missing');
@@ -27103,6 +27105,8 @@ test('#1192 the chooser leads with everyday domains, then blank and the tour, ev
   // The ownership half is what reached the two panelists who never want a number at all.
   assert.ok(fn.includes('Notes that compute.'), 'the welcome leads with what the app is');
   assert.ok(fn.includes('Your file, offline, no account.'), 'and states the ownership fact');
+  assert.ok(fn.includes('It saves itself in this browser. You can roll back if an earlier copy is available. Save to a file for backup.'), 'distinguish browser autosave from keeping a file');
+  assert.ok(!fn.includes('keeps earlier versions'), 'a best-effort restore point is not a version history');
   // Quick picks: real starter ids, everyday domains leading. #1214 REVERSAL (recorded): the LEAD row
   // is now entirely everyday — three non-RPG panelists read a single oracle in the top row as "wrong
   // app, this is for D&D." The origin is NOT removed; it stays in "More templates" directly under the
@@ -29695,8 +29699,9 @@ test('agenda day + button routes through capture with a pending due date (#463 w
     'no direct append and no zoom-away — the strip stays open over the calendar');
   // doCapture consumes the pending date onto the point it builds, then clears it (one-shot)
   const cap = fnBody(_src, 'doCapture');
-  assert.ok(/captureDue !== null/.test(cap) && /setDateProp\(n, 'due', formatEpochDays\(captureDue\)\)/.test(cap),
-    'doCapture stamps the pending due date onto the captured point');
+  assert.ok(cap.includes('appendStripPoint(inbox, text, captureDue)'), 'Capture forwards the scheduled day');
+  const append = fnBody(_src, 'appendStripPoint');
+  assert.match(append, /if \(scheduledDay !== null\)[\s\S]*const selected = formatEpochDays\(scheduledDay\);[\s\S]*setDateProp\(n, 'due', selected\);/);
   assert.ok(/captureDue = null/.test(cap), 'doCapture clears the pending date after one capture (one-shot)');
   // closing the strip also drops a pending date so it cannot bleed into a later unrelated capture
   assert.ok(/captureDue = null/.test(fnBody(_src, 'closeCapture')), 'closeCapture drops any pending due date');
@@ -31662,7 +31667,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1162864;
+  const MAX_COMMENT_BYTES = 1161900;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +

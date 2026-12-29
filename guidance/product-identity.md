@@ -233,8 +233,10 @@ Against the named rivals, the confident answers:
 
 - **No backend, no auth, no accounts, no team collaboration.** (CLAUDE.md storage model:
   out of scope, not deferred.)
-- **No build step, no runtime dependencies; the app stays one `index.html`.** (The only
-  sanctioned exception class: PWA install assets, under the three-safeguard test.)
+- **One standalone `index.html`, with no build step or runtime dependencies for users.**
+  Open, copy or share that file as-is. Contributors edit modular sources and assemble
+  the file as described in [Source architecture](source-architecture.md). The only
+  sanctioned exception is PWA install assets, under the three-safeguard test.
 - **No document- or plugin-supplied code execution** while it ships as a single build-free
   file. Extensibility is declarative data packs only (`plugins-direction.md`).
 - **No second authoring language.** New generative/computed content plugs into `{…}` or

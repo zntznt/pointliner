@@ -19041,38 +19041,48 @@ function captureAddInbox() {
   });
   ioCard.setAttribute('aria-label', 'Add an inbox');
 }
+// Only text typed into a strip is authored shorthand. The caller owns undo,
+// including any journal folders it created. Attach first so declarations and
+// scoped rolls can see the new point, then derive its type from the final text.
+function appendStripPoint(parent, text, scheduledDay = null) {
+  const n = mkNode(text);
+  parent.collapsed = false;
+  parent.children.push(n);
+  nodeMap.set(n.id, n); parentMap.set(n.id, parent);
+  const messages = [];
+  if (text.includes('{')) {
+    promoteLoadedShorthand(n, message => messages.push(message));
+  }
+  rederiveFromText(n);
+  stampNewPoints([n]);
+  let feedback = messages.length ? ' · ' + invalidDateFeedbackSummary(messages) : '';
+  if (scheduledDay !== null) {
+    const selected = formatEpochDays(scheduledDay);
+    const typed = n.props.find(p => p.key.toLowerCase() === 'due');
+    if (typed && typed.val !== selected) feedback += ' · Used the day selected in the agenda.';
+    setDateProp(n, 'due', selected);
+  }
+  markDirty(); render();
+  return feedback;
+}
 
 function doCapture() {
-  // #559: capture works with ZERO setup. No inbox configured → the top level is the
-  // working default; setting an inbox is the refinement, never the gate. Config must not
-  // precede value. That default is `captureDest()`'s own `|| root`, NOT a fallback into
-  // whichever other slot happens to be set (#1517).
+  // Use the destination shown on the chip, even when another slot is set.
   const inbox = captureDest();   // #1517: the same reader the chip names, so they cannot disagree
   const text = (captureDraft || '').replace(/\s+$/, ''); // drop trailing blank lines/space
   if (!text.trim()) { flashHint('Type something to capture'); return; } // P4: never silent (UXP-83); the toast is the one feedback channel
   pushUndo();
-  const n = mkNode(text);
-  n.type = deriveTypeFromText(text) || 'ul';
-  n.checked = todoDoneFromText(text);
-  if (captureDue !== null) setDateProp(n, 'due', formatEpochDays(captureDue)); // agenda "+" route (#463)
-  if (inbox.collapsed) inbox.collapsed = false;
-  inbox.children.push(n);
-  nodeMap.set(n.id, n); parentMap.set(n.id, inbox);
-  markDirty();
-  render();
+  const feedback = appendStripPoint(inbox, text, captureDue);
   captureCount++;
   captureDraft = '';
   const dueLabel = captureDue !== null ? ` · due ${formatDateConcrete(captureDue)}` : '';
   captureDue = null; // one capture consumes the pending date; the next is an ordinary capture
   // the running count rides the canonical toast (§6 one-pattern rule); no in-strip feedback line
-  flashHint(`✓ Captured ${captureCount === 1 ? '1 point' : captureCount + ' points'} · ${inbox === root ? 'top level' : crumbLabel(inbox)}${dueLabel}`);
+  flashHint(`✓ Captured ${captureCount === 1 ? '1 point' : captureCount + ' points'} · ${inbox === root ? 'top level' : crumbLabel(inbox)}${dueLabel}${feedback}`);
   renderCaptureStrip(); // clear + keep the strip open for the next capture (brain-dump flow)
 }
 
-// Append one markdown-aware point (like doCapture) to the resolved inbox, or to the top
-// level when no inbox is set (#559: the same zero-setup default as the strip). Returns the
-// node, or null if the text is blank. Shared by the URL-append route (#465); the text is
-// PLAIN TEXT into node.text — never evaluated, no pill promotion from the source.
+// URL and share input gets Markdown hints but never runs authored shorthand.
 function appendTextToInbox(text) {
   const t = String(text || '').replace(/\s+$/, '');
   if (!t.trim()) return null;
@@ -19228,7 +19238,7 @@ function openJournalLevel(depth) {
   if (mode === 'file' && docLocation.directory) { openJournalEntry(); return; }
   const iso = todayISO(), segs = isoParts(iso);   // negative-year-safe (#527)
   pushUndo();
-  const home = findOrCreateJournalHome();
+  const home = findOrCreateJournalHome({ undoRecorded: true });
   let parent = home, entry = home;
   for (let i = 0; i < depth; i++) {
     const r = findOrCreateChild(parent, segs[i], (t, p) => { const n = mkNode(t); n.type = 'ul'; nodeMap.set(n.id, n); parentMap.set(n.id, p); return n; }, i === 2);
@@ -19250,10 +19260,11 @@ function doJournalAdd() {
     openJournalEntry().then(() => {
       const entry = root.children[0];
       if (!entry) { flashError('Could not open today’s journal file. Your note is still here.'); openJournalStrip(); return; }
-      pushUndo(); appendJournalPoint(entry, text);
+      pushUndo();
+      const feedback = appendStripPoint(entry, text);
       journalDraft = '';
       closeJournalStrip();
-      flashHint('✓ Journaled to ' + todayISO());
+      flashHint('✓ Journaled to ' + todayISO() + feedback);
     }).catch(e => {
       flashError('Could not journal to file: ' + (e?.message || e) + '. Your note is still here.');
       openJournalStrip();   // draft intact — user can retry or switch modes
@@ -19261,32 +19272,22 @@ function doJournalAdd() {
     return;
   }
   pushUndo();
-  const home = findOrCreateJournalHome();
+  const home = findOrCreateJournalHome({ undoRecorded: true });
   const { entry } = findOrCreateDatedEntry(home, todayISO(), (t, p) => { const n = mkNode(t); n.type = 'ul'; nodeMap.set(n.id, n); parentMap.set(n.id, p); return n; });
-  appendJournalPoint(entry, text);
+  const feedback = appendStripPoint(entry, text);
   journalCount++; journalDraft = '';
   // feedback rides the one toast channel (§6), same as capture
-  flashHint('✓ Journaled ' + (journalCount === 1 ? '1 point' : journalCount + ' points') + ' · ' + todayISO());
+  flashHint('✓ Journaled ' + (journalCount === 1 ? '1 point' : journalCount + ' points') + ' · ' + todayISO() + feedback);
   renderJournalStrip();
   document.getElementById('jr-input')?.focus();
 }
-function appendJournalPoint(entry, text) {
-  const n = mkNode(text);
-  n.type = deriveTypeFromText(text) || 'ul';
-  n.checked = todoDoneFromText(text);
-  if (entry.collapsed) entry.collapsed = false;
-  entry.children.push(n);
-  nodeMap.set(n.id, n); parentMap.set(n.id, entry);
-  markDirty(); render();
-}
-
 // Shared "dated log" home resolver (product-identity §8a substrate): a user-designated target
 // point, else a top-level point whose first line is exactly `title`, else a freshly created one.
 // Returns { home, staleTarget } — staleTarget true when a targetId was set but resolves nowhere,
 // so the caller clears its OWN config pointer (journal / rollLog keep their own shape). Journal
 // and the roll log both resolve here; the chronicle's in-world binding stays separate (it is bound
 // by id only, never auto-created by title).
-function findOrCreateNamedHome(targetId, title) {
+function findOrCreateNamedHome(targetId, title, { undoRecorded = false } = {}) {
   let stale = false;
   if (targetId) {
     const n = nodeById(targetId);
@@ -19296,7 +19297,7 @@ function findOrCreateNamedHome(targetId, title) {
   for (const ch of root.children) {
     if ((ch.text || '').split('\n', 1)[0].trim() === title) return { home: ch, staleTarget: stale };
   }
-  pushUndo();
+  if (!undoRecorded) pushUndo();
   const home = mkNode(title);
   home.type = 'ul';
   root.children.push(home);
@@ -19305,8 +19306,8 @@ function findOrCreateNamedHome(targetId, title) {
   markDirty();
   return { home, staleTarget: stale };
 }
-function findOrCreateJournalHome() {
-  const { home, staleTarget } = findOrCreateNamedHome(root.journal?.targetId, 'Journal');
+function findOrCreateJournalHome(options) {
+  const { home, staleTarget } = findOrCreateNamedHome(root.journal?.targetId, 'Journal', options);
   if (staleTarget) root.journal = { mode: root.journal?.mode || 'append', targetId: null };
   return home;
 }
@@ -19561,9 +19562,9 @@ function doChronicleAdd() {
   const iso = formatEpochDays(chronicleCursor(), cal);
   pushUndo();
   const { entry } = findOrCreateDatedEntry(home, iso, (t, p) => { const n = mkNode(t); n.type = 'ul'; nodeMap.set(n.id, n); parentMap.set(n.id, p); return n; });
-  appendJournalPoint(entry, text);   // shares the journal's markdown-aware append
+  const feedback = appendStripPoint(entry, text);
   chronicleCount++; chronicleDraft = '';
-  flashHint('✓ Logged ' + (chronicleCount === 1 ? '1 entry' : chronicleCount + ' entries') + ' · ' + calDayLabel(chronicleCursor(), cal));
+  flashHint('✓ Logged ' + (chronicleCount === 1 ? '1 entry' : chronicleCount + ' entries') + ' · ' + calDayLabel(chronicleCursor(), cal) + feedback);
   renderChronicleStrip();
   document.getElementById('chr-input')?.focus();
 }
@@ -27851,14 +27852,25 @@ function matchBrace(str, open) {
   return -1;
 }
 
-// Inline backtick code spans are the escape hatch: `{2d6}` should stay LITERAL, not promote to a pill.
-// mdInline already stashes `code` at render time, but promotion mutates node.text on exitEdit BEFORE any
-// render, so the promoter must skip braces inside a code span itself or the backticks end up wrapping a
-// pill. codeSpanRanges finds each span's [start, end] (inclusive of the backticks), matching mdInline's
-// same-line `code` regex (/`([^`\n]+)`/g), so promotion and render agree on what "inside code" means.
-// Pure. inCodeSpan(ranges, i) tests whether offset i falls inside any span.
-function codeSpanRanges(text) {
+// Inclusive bounds. An unclosed fence also protects the final caret position.
+function codeFenceRanges(text) {
   const ranges = [];
+  if (!text.includes('```')) return ranges;
+  let open = -1, pos = 0;
+  for (const line of text.split('\n')) {
+    if (/^\s*```/.test(line)) {
+      if (open < 0) open = pos;
+      else { ranges.push([open, pos + line.length - 1]); open = -1; }
+    }
+    pos += line.length + 1;
+  }
+  if (open >= 0) ranges.push([open, text.length]);
+  return ranges;
+}
+
+// The promoter and live highlighter both leave authored code literal.
+function codeSpanRanges(text) {
+  const ranges = codeFenceRanges(text);
   const re = /`([^`\n]+)`/g;
   let m;
   while ((m = re.exec(text)) !== null) ranges.push([m.index, m.index + m[0].length - 1]);
@@ -36520,16 +36532,7 @@ function splitForSibling(text, offset, contPrefix) {
 function inFence(text, offset) {
   const s = text == null ? '' : String(text);
   const o = Math.max(0, Math.min(offset | 0, s.length));
-  let open = -1, pos = 0;
-  for (const line of s.split('\n')) {
-    const end = pos + line.length;
-    if (/^\s*```/.test(line)) {
-      if (open < 0) open = pos;
-      else { if (o > open && o < end) return true; open = -1; }
-    }
-    pos = end + 1;
-  }
-  return open >= 0 && o > open;
+  return codeFenceRanges(s).some(([start, end]) => o > start && o <= end);
 }
 
 // Pure core (UXP-68): merge `body` (the prefix-stripped trailing point) onto the end of
@@ -46807,7 +46810,7 @@ const GUIDE = [
     ] },
   { id:'capture-inbox', cat:'todos',
     title:'Capture & quick inbox',
-    body:"Jot down a task, an idea or a quick note the moment it strikes without leaving what you're doing or hunting for the right spot. It works with nothing set up: with no inbox chosen, captures land at the top level of the document. What you type is Markdown-aware, so a typed `- [ ]` becomes a to-do.\n\nCapture is a toolbar strip, not a pop-up dialog. Press `Ctrl/Cmd+Shift+I` (or the toolbar inbox button) to toggle it open below the toolbar with the cursor in its input, while the document stays fully visible and usable underneath. The strip stays open after each capture with a running count, so you can empty your head in one sitting. Enter captures, Shift+Enter adds a line break, Esc closes.\n\nSet up to 10 inboxes, numbered 1 to 10, and capture into any of them from anywhere; each entry lands as a new point at the bottom of that inbox. `Ctrl/Cmd+Shift+1` through 0 open the strip targeting inbox 1 to 10. If a numbered slot has no inbox yet and a point is selected, that point becomes that inbox. `Ctrl/Cmd+Alt+1` through 0 set the current point as inbox 1 to 10, and the point's menu adds or removes an inbox slot too.\n\nWhile the strip is open, the same number keys switch the destination (they move the selector, they do not reopen it). Click the destination name to open the inbox manager, where you pick a slot or add and remove inboxes inline; the small ↗ next to the name jumps to that inbox's point. In the manager, clicking a chip (its number badge or its name) selects it as the capture target, and each chip's own ↗ jumps to that inbox's point. To change which number a chip answers to, reorder the chips: drag one, or focus it and press Alt+Left or Alt+Right.\n\nWhen Pointliner is installed as an app (or open on the web), you can also capture from a link. Opening it with `?append=your%20text` in the address adds that text as a point to your inbox, and sharing a page or selection to Pointliner from your system share menu does the same. Since any website can link to that address, Pointliner first shows you the text and asks: Add point adds it, Discard adds nothing. It is added as plain text, never run as a pill, and the address is cleaned up so a reload will not add it twice; with no inbox set it lands at the top level, like any capture.",
+    body:"Jot down a task, an idea or a quick note the moment it strikes without leaving what you're doing or hunting for the right spot. It works with nothing set up: with no inbox chosen, captures land at the top level of the document. A typed `- [ ]` becomes a to-do. In Capture, Journal and Chronicle, type `Roll {2d6}` and press Enter to make a live dice pill. Use backticks to keep an example literal. If you started from the agenda, the day you picked takes priority over a typed due date.\n\nCapture is a toolbar strip, not a pop-up dialog. Press `Ctrl/Cmd+Shift+I` (or the toolbar inbox button) to toggle it open below the toolbar with the cursor in its input, while the document stays fully visible and usable underneath. The strip stays open after each capture with a running count, so you can empty your head in one sitting. Enter captures, Shift+Enter adds a line break, Esc closes.\n\nSet up to 10 inboxes, numbered 1 to 10, and capture into any of them from anywhere; each entry lands as a new point at the bottom of that inbox. `Ctrl/Cmd+Shift+1` through 0 open the strip targeting inbox 1 to 10. If a numbered slot has no inbox yet and a point is selected, that point becomes that inbox. `Ctrl/Cmd+Alt+1` through 0 set the current point as inbox 1 to 10, and the point's menu adds or removes an inbox slot too.\n\nWhile the strip is open, the same number keys switch the destination (they move the selector, they do not reopen it). Click the destination name to open the inbox manager, where you pick a slot or add and remove inboxes inline; the small ↗ next to the name jumps to that inbox's point. In the manager, clicking a chip (its number badge or its name) selects it as the capture target, and each chip's own ↗ jumps to that inbox's point. To change which number a chip answers to, reorder the chips: drag one, or focus it and press Alt+Left or Alt+Right.\n\nWhen Pointliner is installed as an app (or open on the web), you can also capture from a link. Opening it with `?append=your%20text` in the address adds that text as a point to your inbox, and sharing a page or selection to Pointliner from your system share menu does the same. Since any website can link to that address, Pointliner first shows you the text and asks: Add point adds it, Discard adds nothing. It is added as plain text, never run as a pill, and the address is cleaned up so a reload will not add it twice; with no inbox set it lands at the top level, like any capture.",
     related:['templates','journal'],
     examples:[
       { syn:'Ctrl/Cmd+Shift+I / toolbar button', desc:'toggle the Capture strip from anywhere' },
@@ -47349,7 +47352,7 @@ const GUIDE = [
   // ── Files & workspace (guide) ─────────────────────────────────────────────
   { id:'saving', cat:'files',
     title:'Saving your work',
-    body:"You don't need to think about saving: the app stores everything in your browser automatically as you type. To keep a file on disk that you own and can back up, press Ctrl/Cmd+S. Connect a folder (Chromium only) and the file updates on disk every time you make a change, with no manual step. Sync is whatever you already use: the file is yours, so keeping it in Dropbox, iCloud or a git repository carries it between machines with no account or server.\n\nIf auto-save has overwritten something you wanted back, open the File menu and choose Restore earlier version to roll back to the last auto-saved snapshot. Earlier versions are kept for you automatically as you work, so the row is there before you ever need it. And when you use Pointliner at its web address, an Install Pointliner row appears in the File menu once your browser offers it: installed, the app opens in its own window and keeps working offline.\n\nOne document is one file, which is what makes it yours and portable, but it is not meant to hold everything forever. A single document that grows to many years of history in one file gets heavy, and one file is one thing to search rather than a tree you can grep across. When a document starts to feel large, that is the moment to split it: connect a folder and keep several documents in it, each its own file, searchable and linkable together, instead of one document that only grows.",
+    body:"Pointliner saves in this browser as you type. To keep a file on disk that you own and can back up, press Ctrl/Cmd+S. Connect a folder (Chromium only) and the file updates on disk every time you make a change, with no manual step. Sync is whatever you already use: the file is yours, so keeping it in Dropbox, iCloud or a git repository carries it between machines with no account or server.\n\nTo roll back, open the File menu and choose Restore earlier version. Pointliner keeps at most one restore point per document in this browser. If there is no earlier copy or storage is full, a restore point may not be available. And when you use Pointliner at its web address, an Install Pointliner row appears in the File menu once your browser offers it: installed, the app opens in its own window and keeps working offline.\n\nOne document is one file, which is what makes it yours and portable, but it is not meant to hold everything forever. A single document that grows to many years of history in one file gets heavy, and one file is one thing to search rather than a tree you can grep across. When a document starts to feel large, that is the moment to split it: connect a folder and keep several documents in it, each its own file, searchable and linkable together, instead of one document that only grows.",
     related:['export','workspace-documents','import'],
     examples:[
       { syn:'Ctrl/Cmd+S',           desc:"save to your file (or download a copy if your browser can't write to disk)" },
@@ -51702,11 +51705,9 @@ function openStarterGallery(opts = {}) {
 
   const intro = document.createElement('p');
   intro.className = 'io-lede';
-  // The identity line. Two facts and an instruction, no pitch (§3c): what the app is, what
-  // to do next, and that the file is yours. The ownership line carries the whole safety story:
-  // it saves itself, you own the file, and earlier versions are kept so you can roll back. (#1192, #1268)
+  // Browser storage is not a backup or a version history.
   intro.textContent = welcome
-    ? 'Notes that compute. Pick a starting point close to what you are here to do, or start blank. Your file, offline, no account. It saves itself as you type, and keeps earlier versions you can roll back to.'
+    ? 'Notes that compute. Pick a starting point or start blank. Your file, offline, no account. It saves itself in this browser. You can roll back if an earlier copy is available. Save to a file for backup.'
     : 'Drop a ready-made, fully live example into this document. Click any pill inside it to play, then delete it when you are done.';
   ioCard.appendChild(intro);
 

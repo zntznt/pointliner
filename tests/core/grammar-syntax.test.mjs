@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  splitTopLevel, braceDepthExceeds, matchBrace, codeSpanRanges, inCodeSpan, parseAlt, parseRules, parseRulesLoose,
+  splitTopLevel, braceDepthExceeds, matchBrace, codeFenceRanges, codeSpanRanges, inCodeSpan, parseAlt, parseRules, parseRulesLoose,
 } from '../../src/core/grammar-syntax.mjs';
 
 test('a separator counts only outside braces, however deep, and every character is kept', () => {
@@ -95,4 +95,12 @@ test('one bad line refuses a strict definition and costs a loose one only that l
     const loose = parseRulesLoose(empty);
     assert.deepEqual([Object.keys(loose.rules), loose.order, loose.dropped], [[], [], []]);
   }
+});
+
+test('fenced examples stay literal without swallowing surrounding shorthand', () => {
+  const s = 'a {1}\n  ```js\n{2}\n  ```\n{3}\n```\n{4}';
+  const spans = codeSpanRanges(s);
+  assert.deepEqual(['{1}', '{2}', '{3}', '{4}'].map(t => inCodeSpan(spans, s.indexOf(t))), [false, true, false, true]);
+  assert.equal(codeFenceRanges(s).at(-1)[1], s.length);
+  assert.deepEqual(codeFenceRanges('a ``` mid-line'), []);
 });
