@@ -11,15 +11,11 @@ async function commitFileName(rawDisplay) {
     const file = fileBinding.folderHandle, dir = docLocation.directory, doc = root, prevName = docLocation.name;
     const current = () => docLocation.directory === dir && fileBinding.folderHandle === file && root === doc;
     // Share the atomic-write lane: a late replacement must not recreate the old name.
-    let others;
-    do {
-      while (_wsWriting) await _wsWriting.promise.catch(() => {});
-      if (!current() || docLocation.name !== prevName || _wsReconciling) return;
-      others = (await listWorkspaceNames(dir)).filter(n => n !== prevName);
-    } while (_wsWriting);
-    if (!current() || docLocation.name !== prevName || _wsReconciling) return;
-    const target = uniqueWorkspaceName(others, next);
-    async function moveFile() {
+    while (_wsWriting) await _wsWriting.promise.catch(() => {});
+    const ready = () => current() && docLocation.name === prevName && !_wsReconciling;
+    if (!ready()) return;
+    async function moveFile(target) {
+      _wsSelfWriting = true;
       await fileBinding.folderHandle.move(docLocation.directory, target);
       if (docLocation.directory !== dir) {
         if (!docLocation.directory && fileBinding.handle === file && root === doc) {
@@ -33,11 +29,14 @@ async function commitFileName(rawDisplay) {
       if (!current()) { renderDocTabs(); refreshWorkspaceIndex(); return; }
       docLocation.folderFile(target);  // Moving does not mean we read the disk version. Keep the old conflict anchor.
     }
-    _wsSelfWriting = true;
-    const promise = moveFile().finally(() => { _wsSelfWriting = false; _wsWriting = null; });
+    const promise = claimWorkspaceName(dir, next, ready, moveFile, prevName)
+      .finally(() => { _wsSelfWriting = false; _wsWriting = null; });
     _wsWriting = { file, doc, promise, rename: true };
-    try { await promise; }
+    let claim;
+    try { claim = await promise; }
     catch (e) { flashError('Could not rename the file: ' + (e.message || e)); return; }
+    if (!claim) return;
+    const target = claim.name;
     if (!current() || docLocation.name !== target) return;
     try { await rememberFolderDoc(docLocation.directory, target); } catch (_) {}
     if (!current() || docLocation.name !== target) return;

@@ -1,6 +1,4 @@
 
-// Connect (user gesture): pick a folder, write the doc into it once via the existing OPML
-// writer, make that file THE backing handle, and remember the folder in IndexedDB.
 function folderConnectionGuard() {
   const doc = root, target = fileBinding.handle, folder = docLocation.directory, pending = docLocation.pending;
   return () => root === doc && fileBinding.handle === target && docLocation.directory === folder && docLocation.pending === pending;
@@ -20,15 +18,14 @@ async function connectWorkspace() {
     const dir = pickedDir.value;
     // A blank document can adopt an existing file. Otherwise choose a free name.
     // create:true can open an existing file, so the queued writer checks it is still empty.
-    let existing = [];
-    try { existing = await listWorkspaceNames(dir); } catch (_) {}
+    const existing = await listWorkspaceNames(dir);
     if (!current()) return;
     const base = workspaceFileName(root, docLocation.name);
     const decision = connectWriteDecision({ existing, name: base, blank: docIsBlank(root) || _showingExamples });
     if (decision.action === 'adopt') { await connectAdoptExisting(dir, decision.name); return; }
-    const name = decision.name;
-    const fh = await dir.getFileHandle(name, { create: true });
-    if (!current()) return;
+    const reserved = await reserveWorkspaceFile(dir, base, current);
+    if (!reserved || !current()) return;
+    const { name, handle: fh } = reserved;
     if (!await writeH(fh, { creating: true })) return;
     if (!current()) return;
     fileBinding.folder(fh);

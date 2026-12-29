@@ -14,8 +14,12 @@ async function anchorWorkspaceFile() {
 
 // Same-origin tabs can have different folder IDs for the same directory.
 // Serialize by filename, from disk check through replacement, never across dialogs.
-function withWorkspaceFileLock(name, work) {
-  return withWorkspaceLock('opml:' + name.toLowerCase(), work);
+function withWorkspaceFileLock(name, work, source = null) {
+  const target = name.toLowerCase(), from = source?.toLowerCase();
+  if (!from || from === target) return withWorkspaceLock('opml:' + target, work);
+  // Opposite moves take both names in the same order. A case-only move takes one.
+  const [first, second] = [from, target].sort();
+  return withWorkspaceLock('opml:' + first, () => withWorkspaceLock('opml:' + second, work));
 }
 async function withWorkspaceLock(key, work) {
   if (!navigator.locks?.request) return work();

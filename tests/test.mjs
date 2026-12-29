@@ -29845,7 +29845,7 @@ test('folder rename (6a): commitFileName renames the folder file instead of bail
   assert.ok(!/^async function commitFileName\(rawDisplay\) \{\s*if \(docLocation\.directory\) return;/.test(fn.replace(/\n\s*/g, ' ')) , 'the docLocation\.directory bail-out guard must be gone');
   assert.ok(/if \(docLocation\.directory\) \{/.test(fn), 'a folder-aware rename branch must exist');
   assert.ok(/fileBinding\.folderHandle\.move\(docLocation\.directory, target\)/.test(fn), 'it must move() the file within the folder');
-  assert.ok(/uniqueWorkspaceName\(others, next\)/.test(fn), 'the rename target is collision-safe against sibling docs');
+  assert.ok(fn.includes('claimWorkspaceName(dir, next, ready, moveFile, prevName)'), 'reserve the rename target and source together');
   assert.ok(/_wsSelfWriting = true;[\s\S]*_wsSelfWriting = false/.test(fn), 'the move is bracketed in _wsSelfWriting so the sync observer ignores it');
   assert.ok(/await rememberFolderDoc\(docLocation\.directory, target\)/.test(fn), 'the reopen-on-load pointer updates to the new name');
   assert.ok(/return idbSet\(WORKSPACE_KEY, \{ dir, name, id: folderId \}\)/.test(fnBody(_src, 'rememberFolderDoc')), 'with the folder mark a reopen checks');
@@ -29861,7 +29861,7 @@ test('folder create-name (6b): newWorkspaceDoc prompts for a name, blank keeps t
   const helper = fnBody(_src, 'createWorkspaceDocNamed');
   assert.ok(/toFileName\(\(rawName \|\| ''\)\.trim\(\) \|\| 'outline'\)/.test(helper), 'a blank name falls back to the outline default (Enter = old one-tap behavior)');
   assert.ok(helper.includes('await reserveWorkspaceFile(dir, base, current)'));
-  assert.ok(fnBody(_src, 'claimWorkspaceName').includes('uniqueWorkspaceName(await listWorkspaceNames(dir), base)'));
+  assert.ok(fnBody(_src, 'claimWorkspaceName').includes('uniqueWorkspaceName(names.filter(name => name !== source), base)'));
 });
 
 // ── render() preserves scroll across a full rebuild (#488) ──
@@ -31668,7 +31668,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1158508;
+  const MAX_COMMENT_BYTES = 1158417;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +

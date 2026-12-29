@@ -121,4 +121,51 @@ export function registerFolderCreationTests({ test, skip, swOrigin, newTestConte
     });
     assert.deepEqual(result, [null, [], []]);
   });
+
+  test('folder creation: rename waits for a save to the source in another tab', { skip: skip() }, async t => {
+    const origin = swOrigin();
+    const url = await origin.listen();
+    t.after(() => origin.close());
+    const ctx = await newTestContext({ serviceWorkers: 'block' });
+    t.after(() => ctx.close());
+    const a = await bootIn(ctx, url), b = await bootIn(ctx, url);
+    for (const pg of [a, b]) {
+      await pg.evaluate(async seed => {
+        const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('moves', { create: true });
+        docLocation.connect(dir);
+        startWorkspaceWatch = refreshWorkspaceIndex = scheduleAutosave = () => {};
+        if (seed) {
+          const doc = mkRoot(); ensureDocId(doc);
+          doc.children = [mkNode('First version')];
+          await safeWriteOpml(dir, 'old.opml', toOpml(doc));
+        }
+        const file = await dir.getFileHandle('old.opml');
+        const doc = fromOpml(await (await file.getFile()).text());
+        adoptDoc(doc, { fileName: file.name, fileHandle: file, workspaceFile: file });
+        await anchorWorkspaceFile();
+      }, pg === a);
+    }
+    await a.evaluate(() => {
+      const write = safeWriteOpml;
+      const gate = new Promise(resolve => { window.resumeWrite = resolve; });
+      safeWriteOpml = async (...args) => { window.writing = true; await gate; return write(...args); };
+      root.children[0].text = 'Newer version'; markDirty();
+      window.saved = writeCurrentWorkspaceFile({ explicit: true });
+    });
+    await waitFn(a, () => window.writing);
+    await b.evaluate(() => {
+      window.moved = commitFileName('after').finally(() => { window.finishedMove = true; });
+    });
+    await waitFn(b, async () => window.finishedMove ||
+      (await navigator.locks.query()).pending.some(lock => lock.name.endsWith('old.opml')));
+    await a.evaluate(async () => { resumeWrite(); await window.saved; });
+    const result = await b.evaluate(async () => {
+      await window.moved;
+      const dir = docLocation.directory;
+      const file = await (await dir.getFileHandle('after.opml')).getFile();
+      return [await listWorkspaceNames(dir), fromOpml(await file.text()).children[0].text];
+    });
+    assert.deepEqual(result, [['after.opml'], 'Newer version']);
+    assert.deepEqual([...a.__errs, ...b.__errs], []);
+  });
 }

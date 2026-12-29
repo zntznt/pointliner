@@ -38110,15 +38110,11 @@ async function commitFileName(rawDisplay) {
     const file = fileBinding.folderHandle, dir = docLocation.directory, doc = root, prevName = docLocation.name;
     const current = () => docLocation.directory === dir && fileBinding.folderHandle === file && root === doc;
     // Share the atomic-write lane: a late replacement must not recreate the old name.
-    let others;
-    do {
-      while (_wsWriting) await _wsWriting.promise.catch(() => {});
-      if (!current() || docLocation.name !== prevName || _wsReconciling) return;
-      others = (await listWorkspaceNames(dir)).filter(n => n !== prevName);
-    } while (_wsWriting);
-    if (!current() || docLocation.name !== prevName || _wsReconciling) return;
-    const target = uniqueWorkspaceName(others, next);
-    async function moveFile() {
+    while (_wsWriting) await _wsWriting.promise.catch(() => {});
+    const ready = () => current() && docLocation.name === prevName && !_wsReconciling;
+    if (!ready()) return;
+    async function moveFile(target) {
+      _wsSelfWriting = true;
       await fileBinding.folderHandle.move(docLocation.directory, target);
       if (docLocation.directory !== dir) {
         if (!docLocation.directory && fileBinding.handle === file && root === doc) {
@@ -38132,11 +38128,14 @@ async function commitFileName(rawDisplay) {
       if (!current()) { renderDocTabs(); refreshWorkspaceIndex(); return; }
       docLocation.folderFile(target);  // Moving does not mean we read the disk version. Keep the old conflict anchor.
     }
-    _wsSelfWriting = true;
-    const promise = moveFile().finally(() => { _wsSelfWriting = false; _wsWriting = null; });
+    const promise = claimWorkspaceName(dir, next, ready, moveFile, prevName)
+      .finally(() => { _wsSelfWriting = false; _wsWriting = null; });
     _wsWriting = { file, doc, promise, rename: true };
-    try { await promise; }
+    let claim;
+    try { claim = await promise; }
     catch (e) { flashError('Could not rename the file: ' + (e.message || e)); return; }
+    if (!claim) return;
+    const target = claim.name;
     if (!current() || docLocation.name !== target) return;
     try { await rememberFolderDoc(docLocation.directory, target); } catch (_) {}
     if (!current() || docLocation.name !== target) return;
@@ -38872,8 +38871,6 @@ async function gotoDocTab(n) {
   if (name) await openDocTab(name);
 }
 
-// Connect (user gesture): pick a folder, write the doc into it once via the existing OPML
-// writer, make that file THE backing handle, and remember the folder in IndexedDB.
 function folderConnectionGuard() {
   const doc = root, target = fileBinding.handle, folder = docLocation.directory, pending = docLocation.pending;
   return () => root === doc && fileBinding.handle === target && docLocation.directory === folder && docLocation.pending === pending;
@@ -38893,15 +38890,14 @@ async function connectWorkspace() {
     const dir = pickedDir.value;
     // A blank document can adopt an existing file. Otherwise choose a free name.
     // create:true can open an existing file, so the queued writer checks it is still empty.
-    let existing = [];
-    try { existing = await listWorkspaceNames(dir); } catch (_) {}
+    const existing = await listWorkspaceNames(dir);
     if (!current()) return;
     const base = workspaceFileName(root, docLocation.name);
     const decision = connectWriteDecision({ existing, name: base, blank: docIsBlank(root) || _showingExamples });
     if (decision.action === 'adopt') { await connectAdoptExisting(dir, decision.name); return; }
-    const name = decision.name;
-    const fh = await dir.getFileHandle(name, { create: true });
-    if (!current()) return;
+    const reserved = await reserveWorkspaceFile(dir, base, current);
+    if (!reserved || !current()) return;
+    const { name, handle: fh } = reserved;
     if (!await writeH(fh, { creating: true })) return;
     if (!current()) return;
     fileBinding.folder(fh);
@@ -39364,19 +39360,20 @@ async function newWorkspaceDoc() {
 
 // Claim only the locked name. A suffix may be another tab's first choice.
 // Release before retrying, flushing edits or calling writeH (which locks again).
-async function claimWorkspaceName(dir, base, current, create) {
+async function claimWorkspaceName(dir, base, current, create, source = null) {
   const revision = docLocation.folderRevision;
-  const valid = () => dir === docLocation.directory && revision === docLocation.folderRevision && current();
+  const valid = () => revision === docLocation.folderRevision && current();
   let candidate = base;
   while (valid()) {
     const locked = candidate;
     const result = await withWorkspaceFileLock(locked, async () => {
       if (!valid()) return null;
-      candidate = uniqueWorkspaceName(await listWorkspaceNames(dir), base);
+      const names = await listWorkspaceNames(dir);
+      candidate = uniqueWorkspaceName(names.filter(name => name !== source), base);
       if (candidate !== locked || !valid()) return null;
       const handle = await create(locked);
       return { name: locked, handle };
-    });
+    }, source);
     if (candidate === locked) return revision === docLocation.folderRevision ? result : null;
   }
   return null;
@@ -39556,8 +39553,12 @@ async function anchorWorkspaceFile() {
 
 // Same-origin tabs can have different folder IDs for the same directory.
 // Serialize by filename, from disk check through replacement, never across dialogs.
-function withWorkspaceFileLock(name, work) {
-  return withWorkspaceLock('opml:' + name.toLowerCase(), work);
+function withWorkspaceFileLock(name, work, source = null) {
+  const target = name.toLowerCase(), from = source?.toLowerCase();
+  if (!from || from === target) return withWorkspaceLock('opml:' + target, work);
+  // Opposite moves take both names in the same order. A case-only move takes one.
+  const [first, second] = [from, target].sort();
+  return withWorkspaceLock('opml:' + first, () => withWorkspaceLock('opml:' + second, work));
 }
 async function withWorkspaceLock(key, work) {
   if (!navigator.locks?.request) return work();

@@ -88,19 +88,20 @@ async function newWorkspaceDoc() {
 
 // Claim only the locked name. A suffix may be another tab's first choice.
 // Release before retrying, flushing edits or calling writeH (which locks again).
-async function claimWorkspaceName(dir, base, current, create) {
+async function claimWorkspaceName(dir, base, current, create, source = null) {
   const revision = docLocation.folderRevision;
-  const valid = () => dir === docLocation.directory && revision === docLocation.folderRevision && current();
+  const valid = () => revision === docLocation.folderRevision && current();
   let candidate = base;
   while (valid()) {
     const locked = candidate;
     const result = await withWorkspaceFileLock(locked, async () => {
       if (!valid()) return null;
-      candidate = uniqueWorkspaceName(await listWorkspaceNames(dir), base);
+      const names = await listWorkspaceNames(dir);
+      candidate = uniqueWorkspaceName(names.filter(name => name !== source), base);
       if (candidate !== locked || !valid()) return null;
       const handle = await create(locked);
       return { name: locked, handle };
-    });
+    }, source);
     if (candidate === locked) return revision === docLocation.folderRevision ? result : null;
   }
   return null;
