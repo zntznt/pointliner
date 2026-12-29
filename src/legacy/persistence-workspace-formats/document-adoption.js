@@ -1,15 +1,17 @@
+// The caller has installed root. Incoming task keywords must not see the previous
+// document's sequences. Drop any caches filled during migration again after indexing.
+function initializeLoadedDocument(prepareImport = null) {
+  resetDocCaches();
+  migrateNodePrefixes(root);
+  migrateDocFootnotes(root);
+  applyDocSeed();
+  if (prepareImport) prepareImport();
+  buildIndex(root, null);
+  resetDocCaches();
+}
 
-
-
-// The single runtime chokepoint for making `newRoot` the live document. Every
-// runtime swap (newFile + both openFile paths) funnels through here, so the
-// future document-switcher swaps through this one seam, not four call sites.
-// (Load-time bootstrap — the restoreEmbeddedDoc / restoreAutosave IIFEs + the
-// post-init block — is a separate one-time path and does NOT go through here:
-// it also restores app prefs / snapshot mode and is structurally different.)
-//
-// Reset the document, file binding, zoom, search, history, storage warnings and checks.
-// Display and agenda preferences belong to the app and survive a swap.
+// Runtime swaps also replace the file binding, zoom, history and search state.
+// Boot and recovery share initialization, not those side effects.
 function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null, workspaceFile: wf = null, restoreFocusId = null, keepWelcome = false } = {}) {
   // An outgoing timer would read the new document. Callers that need to save
   // the old one must flush it first, as switchWorkspaceDoc does.
@@ -59,25 +61,14 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   updateTitle();
   document.getElementById('search-box').value = '';            // clear stale search UI on every swap
   document.getElementById('search-clear').classList.remove('on');
-  // Reset the doc caches BEFORE the migrations (#807): they consult
-  // knownStates()/collectSequences(), which until this bump still serve the OUTGOING doc's
-  // cached state set, so an incoming doc's custom-sequence keywords (#BACKLOG …) would read as
-  // unknown and migrateTodoText would prepend task markers: silent, permanent text mutation on
-
-  // File→Open. (The reset after buildIndex below stays — migrations/promotions may populate
-  // caches mid-run with half-migrated data; that final bump re-clears them.)
-  resetDocCaches();
-  migrateNodePrefixes(root);
-  migrateDocFootnotes(root);   // lift legacy per-node footnotes into the doc store (Phase A)
-  applyDocSeed();              // #1243: seed the session RNG from this doc's seed (or Math.random if none)
-  normalizeCalendarBindings(root); // #653: every adopted doc gets the {calendars, gamelog} shape (mkRoot has it, but a legacy import / self-contained HTML may not)
-  const invalidDateMessages = [];
-  promoteLoadedShorthand(root, message => invalidDateMessages.push(message)); // keep adoption feedback out of the toast until the walk finishes
-  if (invalidDateMessages.length) flashHint(invalidDateFeedbackSummary(invalidDateMessages));
-  const loadMessage = opmlLoadMessage(newRoot.loadReport);   // #1834/#1842: what the file held that this load could not keep
-  if (loadMessage) flashError(loadMessage);
-  buildIndex(root, null);
-  resetDocCaches();
+  initializeLoadedDocument(() => {
+    normalizeCalendarBindings(root);
+    const invalidDateMessages = [];
+    promoteLoadedShorthand(root, message => invalidDateMessages.push(message)); // keep adoption feedback out of the toast until the walk finishes
+    if (invalidDateMessages.length) flashHint(invalidDateFeedbackSummary(invalidDateMessages));
+    const loadMessage = opmlLoadMessage(newRoot.loadReport);
+    if (loadMessage) flashError(loadMessage);
+  });
   const assigned = !root.docId; ensureDocId(root);
   if (assigned) scheduleAutosave();                            // normalization #2: a freshly-assigned docId persists; final dirty state stays clean
   markClean();

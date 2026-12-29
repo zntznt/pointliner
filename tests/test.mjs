@@ -600,7 +600,7 @@ test('#1243 session seed — wiring (routing, load reset, File-menu door)', () =
   assert.ok(/function rnd\(sides\) \{ return 1 \+ Math\.floor\(srand\(\) \* sides\); \}/.test(_src), 'dice route through srand');
   assert.ok(/shuffledIndices\(n, srand\)/.test(_src), 'a stateful deck draw routes through srand');
   assert.ok(/hits\[Math\.floor\(srand\(\) \* hits\.length\)\]/.test(_src), 'a roll pick routes through srand');
-  assert.ok((_src.match(/applyDocSeed\(\)/g) || []).length >= 4, 'the session RNG is re-seeded at every doc-load site (def + 3 loads)');
+  assert.match(fnBody(_src, 'initializeLoadedDocument'), /applyDocSeed\(\);/, 'every load resets the random stream');
   assert.ok(/id="btn-seed"/.test(_src) && /getElementById\('btn-seed'\)[\s\S]{0,90}openSeedDialog\(\)/.test(_src), 'a Random seed File-menu door opens the dialog');
   assert.ok(/function setDocSeed\(seed\)[\s\S]{0,140}applyDocSeed\(\); markDirty\(\)/.test(_src), 'setDocSeed re-seeds and dirties');
 });
@@ -31952,7 +31952,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1163565;
+  const MAX_COMMENT_BYTES = 1162864;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
@@ -32946,21 +32946,19 @@ test('#913 wiring: the tag picker declines an unengaged Enter but accepts Tab', 
     'the tag picker must accept Tab always but Enter only when engaged');
 });
 test('#807 wiring: adoptDoc resets doc caches BEFORE the migrations', () => {
-  const fn = _fix.slice(_fix.indexOf('function adoptDoc'));
-  const reset = fn.indexOf('resetDocCaches()');
-  const mig = fn.indexOf('migrateNodePrefixes(root)');
-  assert.ok(reset >= 0 && mig >= 0 && reset < mig,
-    'resetDocCaches() must run before migrateNodePrefixes(root) in adoptDoc');
+  const init = fnBody(_fix, 'initializeLoadedDocument');
+  assert.match(init, /resetDocCaches\(\);\s*migrateNodePrefixes\(root\);/);
+  assert.match(init, /applyDocSeed\(\);\s*if \(prepareImport\) prepareImport\(\);\s*buildIndex\(root, null\);\s*resetDocCaches\(\);/);
 });
-// #1802: only adoptDoc's call ORDER was pinned, so the autosave restore and the boot load could drop
-// their footnote lift and nothing failed. Every load site runs the two migrations as a pair; a new
-// load site that copies one without the other fails here, and the two restore paths are named.
 test('#1802 census: every document load site lifts legacy footnotes right after the prefix migration', () => {
-  const sites = nonEmpty([..._fix.matchAll(/^[ \t]*migrateNodePrefixes\(root\);\n(.*)$/gm)], 'migrateNodePrefixes(root) load sites');
-  for (const m of sites)
-    assert.match(m[1], /^[ \t]*migrateDocFootnotes\(root\);/, `a load site runs migrateNodePrefixes without the footnote lift: ${m[1].trim()}`);
-  for (const fn of ['adoptDoc', 'applyAutosaveData'])
-    assert.ok(fnBody(_fix, fn).includes('\n  migrateDocFootnotes(root);'), `${fn} must lift legacy footnotes`);
+  const init = fnBody(_fix, 'initializeLoadedDocument');
+  assert.match(init, /migrateNodePrefixes\(root\);\s*migrateDocFootnotes\(root\);\s*applyDocSeed\(\);/);
+  for (const call of ['migrateNodePrefixes(root);', 'migrateDocFootnotes(root);'])
+    assert.equal(_fix.split(call).length - 1, 1, call + ' belongs only in the shared initializer');
+  assert.match(fnBody(_fix, 'adoptDoc'), /initializeLoadedDocument\(\(\) => \{\s*normalizeCalendarBindings\(root\);/);
+  assert.match(fnBody(_fix, 'applyAutosaveData'), /initializeLoadedDocument\(\);/);
+  assert.match(_fix, /if \(loadedFromEmbed\) initializeLoadedDocument\(\);\s*ensureDocId\(root\);/);
+  assert.equal((_fix.match(/\binitializeLoadedDocument\(/g) || []).length, 4, 'definition plus adoption, restore and embed');
 });
 test('#819 wiring: Enter at offset 0 inserts an empty sibling ABOVE instead of splitting', () => {
   assert.match(_fix, /function insertSiblingAfter[\s\S]{0,2400}if \(foff === 0\) \{[\s\S]{0,600}parent\.children\.splice\(idx, 0, nn0\)/,
@@ -37109,7 +37107,7 @@ test('only zoomRoot writes the zoom, and saved work still calls it focusedId', (
     assert.ok(fnBody(_src, name).includes("recoveryPayload(root, 'live')"));
   assert.ok(fnBody(_src, 'capturePayloadOf').includes("recoveryPayload(rootNode, 'restore')"));
   assert.equal((rest.match(/\bfocusedId: zoomRoot\.id\b/g) || []).length, 4);
-  assert.match(fnBody(_src, 'applyAutosaveData'), /buildIndex\(root, null\);[^\n]*\n\s*zoomRoot\.restore\(data\.focusedId\);/, 'read back once the points are indexed');
+  assert.match(fnBody(_src, 'applyAutosaveData'), /initializeLoadedDocument\(\);\s*zoomRoot\.restore\(data\.focusedId\);/, 'read back once the points are indexed');
 });
 
 test('only pointSelection writes the selection, and nothing gets at it the old way', () => {

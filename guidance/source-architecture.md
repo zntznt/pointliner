@@ -111,6 +111,12 @@ they test what ships, including the connections to legacy callers.
 
 ### Persistence and import boundaries
 
+Once the caller installs a whole document, `initializeLoadedDocument` in
+`persistence-workspace-formats/document-adoption.js` clears outgoing caches,
+migrates prefixes and footnotes, resets the random stream, and rebuilds the index.
+Only `adoptDoc` supplies the pre-index import step. Recovery and embedded snapshots
+already contain authored points; do not promote their text a second time.
+
 | Core module | Owns | Stays in the legacy adapter |
 |---|---|---|
 | `workspace-navigation.mjs` | Tab order, focus after closing, folder menu state | Open tabs, DOM focus, storage |

@@ -33,10 +33,7 @@ function applyAutosaveData(data) {
   if (root.units) root.units = normalizeUnits(root.units) || undefined; // #875: same re-validate for a tampered/stale autosave units table
   normalizeCalendarBindings(root); // #653: guarantee {calendars, gamelog} shape + re-validate each named calendar (a pre-feature or tampered autosave has none / could be broken)
   root.inboxes = normalizeInboxSlots(root.inboxes); // #1582: the same slot list the OPML reader produces, empty slots kept in place
-  migrateNodePrefixes(root);
-  migrateDocFootnotes(root);   // lift legacy per-node footnotes into the doc store (Phase A)
-  applyDocSeed();              // #1243: seed the session RNG from this doc's seed (or Math.random if none)
-  buildIndex(root, null); resetDocCaches();
+  initializeLoadedDocument();
   zoomRoot.restore(data.focusedId);
   if (data.fileName) {
     docLocation.rename(data.fileName);
