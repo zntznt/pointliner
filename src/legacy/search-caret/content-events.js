@@ -25,6 +25,7 @@ function attachContentEvents(content, node) {
   // the widget → cell editing handled internally by buildTableWidget.
   if (node.type === 'base') {
     content.addEventListener('mousedown', e => {
+      if (e.button !== 0) return;
       if (content.dataset.editing) return;
       // node links inside rendered cells navigate (the query base's title column, or
       // any [[#id]] typed into a cell) — mirrors the outline handler's precedence:
@@ -87,6 +88,8 @@ function attachContentEvents(content, node) {
   }
 
   content.addEventListener('mousedown', e => {
+    // Context menus must not activate the control under the pointer.
+    if (e.button !== 0) return;
     // A click while editing (re)places the caret without firing an input event, so any
     // open caret picker would survive at stale offsets and keep owning Enter/Tab — close
     // them here (the menus live outside the content, so their own mousedown never routes
@@ -157,18 +160,6 @@ function attachContentEvents(content, node) {
     // mode the re-roll goes through rerollInEdit (repaint + caret restore), in display mode it acts
     // live and stays rendered. Only the selector, bad-class, edit-sub-selector, and the two
     // fns vary — data-drive them. (var/seq pills differ in shape and stay their own branches below.)
-    // #1397: NOTHING below this line may fire on a secondary button. A secondary-button mousedown is
-    // delivered BEFORE contextmenu, so a right-click would re-roll the pill and the menu would then
-    // "Freeze to text" a value the user had never seen.
-    //
-    // The pill's own tooltip advertises right-click as a deliberately NON-destructive door (#1116).
-    //
-    // ONE guard rather than four, deliberately: the census below found the re-roll on dice, grammar,
-    // estimate (this loop) AND the var pill (its own branch, which announced "who re-rolled: b"), and
-    // a per-branch fix would have to be remembered by the next generative pill too. Everything above
-    // here already guards itself (the bare-URL branch carries `e.button === 0`), and the context menu
-    // rides a separate `contextmenu` listener, so a non-primary mousedown has nothing to do here.
-    if (e.button !== 0) return;
     for (const p of REROLL_PILLS) {
       const el = e.target.closest?.(p.sel);
       if (el && !el.classList.contains(p.bad)) {

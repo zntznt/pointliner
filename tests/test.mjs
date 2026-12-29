@@ -30845,7 +30845,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1153426;
+  const MAX_COMMENT_BYTES = 1152622;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
@@ -39223,7 +39223,9 @@ test('#1396 the builder is seeded with the query the trigger already consumed', 
 //   clock       no (its handler is on `click`)  no
 //   math        no                              no
 test('#1397 a secondary-button mousedown reaches no generative branch', () => {
-  const h = between(_src, 'Generative re-rollable pills (dice / estimate / markov / grammar)', 'sequence pill: click anywhere opens the editor');
+  const h = between(_src, 'Context menus must not activate the control', 'sequence pill: click anywhere opens the editor');
+  assert.match(h, /if \(e\.button !== 0\) return;[\s\S]+md-task-check/);
+  assert.match(fnBody(_src, 'attachContentEvents'), /if \(node\.type === 'base'\) \{\s*content\.addEventListener\('mousedown', e => \{\s*if \(e\.button !== 0\) return;/);
   assert.ok(/if \(e\.button !== 0\) return;/.test(h), 'one guard covers the whole generative block');
   // it must sit BEFORE the loop, or the pills it is meant to protect run first
   assert.ok(h.indexOf('if (e.button !== 0) return;') < h.indexOf('for (const p of REROLL_PILLS)'),

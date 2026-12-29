@@ -94,7 +94,6 @@ function exitEdit(content, node) {
     content.contentEditable = 'false';
     markDirty();
     if (activeContentId === node.id) activeContentId = null;
-    recordTextEdit(node.id, prevText, node.text);
     // #519: if this edit ADDED a hashtag (the point now has one the prior text didn't),
     // the tag roster may have crossed the "worth rolling on" threshold — nudge once about
     // {roll: #tag}. Cheap: the tag-count scan only runs when a tag was newly typed, and the
@@ -117,6 +116,9 @@ function exitEdit(content, node) {
       // rows typed without | in the markdown editor), keeping the formula recipe beside it.
       node.text = serializeTable(parsed) + (tblfm ? '\n#+TBLFM: ' + tblfm : '');
       mtCommitEpilogue(node); // B2 prune + the post-promotion generation re-bump + recipe recompute
+    }
+    recordTextEdit(node.id, prevText, node.text);
+    if (parsed) {
       if (isVarBase(node)) {
         // B1: a projecting variable base's values may have changed — repaint every
         // referencing point, not just this widget (editing has ended, so a full render

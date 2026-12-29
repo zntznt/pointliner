@@ -128,6 +128,7 @@ function showBulletPopup(nodeId, bulletEl, opts = {}) {
       label: node.noexport ? 'Include in export' : 'Exclude from export',
       fn: () => {
         hideBpop(); const n = nodeById(nodeId); if (!n) return;
+        pushUndo();
         if (n.noexport) delete n.noexport; else n.noexport = true;
         markDirty(); render();
         flashHint(n.noexport ? 'Excluded from every export. Your OPML save still keeps it.' : 'Included in export');
