@@ -305,6 +305,25 @@ const WELCOME_QUICK_PICKS = ['freelance-costing', 'decision-helper', 'research-n
 // both run during the boot restore, before this line is reached. A `let` would put them in the TDZ
 // and crash the restore; a hoisted var reads `undefined` (falsy) until first-run sets it.
 var _welcomeOpen = false;
+
+// Welcome precedes the first real save. Test a disposable key, never the document slot;
+// a failed probe changes only the advice, not whether a future autosave can run.
+async function welcomeStorageBlocked() {
+  if (fileBinding.folderHandle) return false;
+  if (!autosaveDisabled) {
+    try {
+      const key = 'pointliner_probe_' + uid();
+      if (localStorage.getItem(key) != null) return false;
+      localStorage.setItem(key, '1');
+      localStorage.removeItem(key);
+      return false;
+    } catch (_) {}
+  }
+  if (!opfsOk) return true;
+  try { await navigator.storage.getDirectory(); return false; }
+  catch (_) { return true; }
+}
+
 function openStarterGallery(opts = {}) {
   const welcome = !!opts.welcome;   // #1192: the first-run front door, same card and same rows
   closeFileMenu();
@@ -320,12 +339,15 @@ function openStarterGallery(opts = {}) {
   const intro = document.createElement('p');
   intro.className = 'io-lede';
   // Browser storage is not a backup or a version history.
-  const saving = autosaveDisabled && !opfsOk && !fileBinding.folderHandle
-    ? 'Browser saving is unavailable. Save to a file to keep your work.'
-    : 'Edits save automatically when browser storage is available. You can roll back if an earlier copy is available. Save to a file for backup.';
+  const identity = 'Notes that compute. Pick a starting point or start blank. Your file, offline, no account. ';
+  const unavailable = 'Browser saving is unavailable. Save to a file to keep your work.';
+  const saving = 'Edits save automatically when browser storage is available. You can roll back if an earlier copy is available. Save to a file for backup.';
   intro.textContent = welcome
-    ? 'Notes that compute. Pick a starting point or start blank. Your file, offline, no account. ' + saving
+    ? identity + saving
     : 'Drop a ready-made, fully live example into this document. Click any pill inside it to play, then delete it when you are done.';
+  if (welcome) welcomeStorageBlocked().then(blocked => {
+    if (blocked && intro.isConnected && _welcomeOpen && !fileBinding.folderHandle) intro.textContent = identity + unavailable;
+  });
   ioCard.appendChild(intro);
 
   const tlist = document.createElement('div'); tlist.className = 'tpl-list';

@@ -3895,6 +3895,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `STARTER_ICON` — The "Start from an example" gallery (#565). A picker over the embedded STARTERS (each inserts
 - `WELCOME_QUICK_PICKS` — The six starters the Welcome chooser leads with. Everyday domains a stranger
 - `_welcomeOpen` — var (hoisted, #854's rule): closeIo and adoptDoc are declared thousands of lines ABOVE this and
+- `welcomeStorageBlocked` — Welcome precedes the first real save. Test a disposable key, never the document slot;
 - `openStarterGallery`
 - `dismissWelcome` — Dismissing the Welcome chooser is a real exit (#1192), not a deferral (§3c). Clear the pristine
 

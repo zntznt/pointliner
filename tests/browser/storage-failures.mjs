@@ -1,6 +1,31 @@
 import assert from 'node:assert/strict';
 
 export function registerStorageFailuresTests({ test, skip, bootIn, APP, seedBrowserDoc, slotHas, waitFn, swOrigin, fresh, newTestContext, getPageErrors }) {
+  test('cold Welcome reports blocked browser saving without disabling later retries', { skip: skip() }, async () => {
+    for (const mode of ['absent', 'refused', 'available', 'local']) {
+      const ctx = await newTestContext();
+      try {
+        const pg = await ctx.newPage();
+        await pg.addInitScript(mode => {
+          if (mode !== 'local') Storage.prototype.setItem = () => { throw new DOMException('Blocked', 'SecurityError'); };
+          Object.defineProperty(navigator, 'storage', { value: mode === 'absent' || mode === 'local' ? undefined : {
+            async getDirectory() {
+              if (mode === 'refused') throw new DOMException('Denied', 'NotAllowedError');
+              return { async getFileHandle() { throw new DOMException('Missing', 'NotFoundError'); } };
+            }
+          } });
+        }, mode);
+        await pg.goto(APP);
+        await waitFn(pg, () => _welcomeOpen && _opfsReconciled, null, 10000);
+        const intro = await pg.innerText('#io-card .io-lede');
+        if (mode === 'local') assert.deepEqual(await pg.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('pointliner_probe_') || k === AUTOSAVE_KEY)), []);
+        if (mode === 'available' || mode === 'local') assert.match(intro, /when browser storage is available/);
+        else assert.match(intro, /Browser saving is unavailable\. Save to a file/, mode);
+        assert.equal(await pg.evaluate(() => autosaveDisabled), false, 'the copy check must not disable real saves');
+      } finally { await ctx.close(); }
+    }
+  });
+
   test('recovery banners replace invite controls and route each visible action', { skip: skip() }, async t => {
     const pg = await fresh();
     t.after(() => pg.close());
