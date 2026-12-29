@@ -1641,7 +1641,7 @@ test('a double-click selects the word pressed, exactly, whatever the line hides 
   await pg.mouse.dblclick(...keys); await pg.keyboard.type('maps'); await settle(pg);
   assert.equal(await pg.evaluate(() => { commitActiveEdit(); return root.children[0].text; }), TEXT.replace('keys', 'maps'));
   await pg.evaluate(() => { window.setTimeout = window.__later; });
-  // Held, the drag is the browser's own: by whole words, both ways, into the next row, and over when Escape leaves the point.
+  // Keep whole words both ways, across a row boundary and back, until release or Escape.
   const place = (w, row = 0) => pg.evaluate(([w, row]) => { const x = document.createTreeWalker(document.querySelectorAll('.node-content')[row], NodeFilter.SHOW_TEXT); let n;
     while ((n = x.nextNode())) { const i = n.data.lastIndexOf(w); if (i >= 0) { const g = document.createRange(); g.setStart(n, i + 1); g.setEnd(n, i + 2); const b = g.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; } } }, [w, row]);
   const held = async (text, w) => { await pg.mouse.move(2, 2); await show(text); await pg.evaluate(() => { root.children.push(mkNode('Second row')); buildIndex(root, null); render(); }); await settle(pg);
@@ -1657,6 +1657,21 @@ test('a double-click selects the word pressed, exactly, whatever the line hides 
     await pg.mouse.move(...from); await pg.mouse.down(); await pg.mouse.up(); await Promise.all([pg.mouse.down({ clickCount: 2 }), pg.mouse.move(...to)]); await settle(pg);
     assert.equal(await selected(), 'big fare to the driver now', 'an instant drag is kept'); await pg.mouse.up({ clickCount: 2 });
   }
+  await held('Pay the big fare to the driver now', 'big');
+  await pg.mouse.move(...await place('row', 1)); await settle(pg);
+  await pg.mouse.move(...await place('driver')); await settle(pg);
+  assert.equal(await selected(), 'big fare to the driver', 'returning to the source row restores word dragging');
+  await pg.mouse.up({ clickCount: 2 });
+  await pg.mouse.move(2, 2); await show('First row');
+  await pg.evaluate(() => { root.children.push(mkNode('Pay the big fare')); buildIndex(root, null); render(); });
+  await settle(pg);
+  await pg.mouse.move(...await place('big', 1)); await pg.mouse.down(); await pg.mouse.up();
+  await pg.mouse.down({ clickCount: 2 }); await settle(pg);
+  await pg.mouse.move(...await place('First')); await settle(pg);
+  await pg.mouse.up({ clickCount: 2 });
+  assert.equal(await selected(), 'Pay the big', 'dragging up stops at the start of the edited row');
+  await settle(pg);
+  assert.ok(await pg.locator('#sel-tb').isVisible(), 'the selection toolbar returns on release');
   await held('Pay the big fare', 'fare'); await pg.mouse.move(...await place('big'), { steps: 4 }); await settle(pg);
   assert.equal(await selected(), 'big fare', 'and backwards'); await pg.mouse.up({ clickCount: 2 });
   await held(TEXT, 'keys'); assert.equal(await selected(), 'keys', 'the right word while still held');

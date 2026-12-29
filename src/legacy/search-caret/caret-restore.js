@@ -133,18 +133,62 @@ function openAtPress(el, e, open) {
 let rightWord = null;
 function takeRightWord() { const take = rightWord; rightWord = null; take?.(); }
 document.addEventListener('keydown', takeRightWord, true);   // a key typed at once must not replace the wrong word
+function trackWordDrag(el, raw, from, word, words) {
+  const to = from + word.length;
+  const drag = new AbortController();
+  let frame = 0, span;
+  const stop = () => {
+    cancelAnimationFrame(frame);
+    drag.abort();
+    delete el.dataset.wordDrag;
+    updateSelToolbar();
+  };
+  const listen = { capture: true, signal: drag.signal };
+  window.addEventListener('blur', stop, { signal: drag.signal });
+  el.addEventListener('blur', stop, listen);
+  document.addEventListener('mousedown', stop, listen);
+  const clamp = () => {
+    if (span && el.dataset.editing && editableText(el) === raw) selectLogicalRange(el, ...span);
+  };
+  // Crossing the editable stalls native selection. After correcting it Chromium
+  // drags by character, so snap the returning pointer to whole words as well.
+  if (el.classList.contains('node-content')) {
+    el.dataset.wordDrag = '1';
+    document.addEventListener('mousemove', move => {
+      if (!(move.buttons & 1)) return stop();
+      const box = el.getBoundingClientRect();
+      if (move.clientY < box.top) span = [0, to];
+      else if (move.clientY > box.bottom) span = [from, raw.length];
+      else if (span) {
+        const hit = caretFromPoint(move.clientX, move.clientY);
+        if (!hit || !el.contains(hit.startContainer)) return;
+        const at = getCaretOffset(el, hit);
+        const part = words.segment(raw).containing(at >= to ? at - 1 : at);
+        if (!part) return;
+        span = [Math.min(from, part.index), Math.max(to, part.index + part.segment.length)];
+      } else return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(clamp);
+    }, listen);
+  }
+  // Windows may select a separator. Trimming before release would break native word dragging.
+  document.addEventListener('mouseup', () => {
+    clamp();
+    stop();
+    if (el.dataset.editing && editableText(el) === raw && getCaretOffset(el) === from &&
+        window.getSelection().toString() === word + ' ') selectLogicalRange(el, from, to);
+  }, listen);
+}
+
 function selectPressedWord(el, e) {
   const p = pressed; pressed = rightWord = null;   // a third press means the line
   if (e.detail !== 2 || e.button || e.shiftKey || p?.el !== el || p.on < 0 || p.raw !== editableText(el) || !Intl.Segmenter) return;
-  const w = new Intl.Segmenter(undefined, { granularity: 'word' }).segment(p.run).containing(p.on);
+  const words = new Intl.Segmenter(undefined, { granularity: 'word' });
+  const w = words.segment(p.run).containing(p.on);
   const from = clickedOffset(p.raw, p.shown, p.from, p.run, w.index);
   if (from == null) return;
   const to = from + w.segment.length;
-  // Windows may select a separator. Trimming before release would break native word dragging.
-  document.addEventListener('mouseup', () => {
-    if (el.dataset.editing && editableText(el) === p.raw && getCaretOffset(el) === from &&
-        window.getSelection().toString() === w.segment + ' ') selectLogicalRange(el, from, to);
-  }, { once: true });
+  trackWordDrag(el, p.raw, from, w.segment, words);
   rightWord = () => {
     if (!el.dataset.editing || editableText(el) !== p.raw) return;
     const start = getCaretOffset(el), end = start + window.getSelection().toString().length;

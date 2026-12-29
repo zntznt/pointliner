@@ -11,7 +11,7 @@ function updateSelToolbar() {
     // but not for the full-cell selection placed by Tab/Enter/arrow navigation
     const cell = anchorEl?.closest?.('.mt-cell');
     const cellOk = cell && document.activeElement === cell && mtNavSel !== cell;
-    if (!cellOk && (!cnt || !cnt.dataset.editing)) { hideSelTb(); return; }
+    if (!cellOk && (!cnt || !cnt.dataset.editing || cnt.dataset.wordDrag)) { hideSelTb(); return; }
     const rect = range.getBoundingClientRect();
     if (!rect.width) { hideSelTb(); return; }
     selTb.classList.toggle('cell-sel', !!cellOk);

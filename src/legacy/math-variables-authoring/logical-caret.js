@@ -1,10 +1,12 @@
 
 // Returns the logical character offset of the caret within el.
 // Token spans (data-token) count as their raw token string length; <br> counts as 1.
-function getCaretOffset(el) {
-  const sel = window.getSelection();
-  if (!sel?.rangeCount) return 0;
-  const range = sel.getRangeAt(0);
+function getCaretOffset(el, range = null) {
+  if (!range) {
+    const sel = window.getSelection();
+    if (!sel?.rangeCount) return 0;
+    range = sel.getRangeAt(0);
+  }
   let count = 0, found = false;
   function countAll(node) {
     if (node.nodeType === 3) count += node.nodeValue.replace(/​/g,'').length;

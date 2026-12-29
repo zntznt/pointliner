@@ -1587,6 +1587,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `openAtPress`
 - `rightWord` — The second press of a double-click falls on whatever the raw text slid under the pointer. The browser selects that,
 - `takeRightWord`
+- `trackWordDrag`
 - `selectPressedWord`
 
 [`src/legacy/search-caret/pill-rerolls.js`](../src/legacy/search-caret/pill-rerolls.js)
