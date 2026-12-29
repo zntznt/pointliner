@@ -42,7 +42,7 @@ function check(code) {
   for (const { identifier } of scope.through) {
     const { name, parent } = identifier;
     // Exact operations the parsers use, not arbitrary static methods.
-    if (name === 'Set' && parent.type === 'NewExpression' && parent.callee === identifier) continue;
+    if ((name === 'Set' || name === 'Map') && parent.type === 'NewExpression' && parent.callee === identifier) continue;
     if ((name === 'Object' || name === 'JSON' || name === 'Array') && dataCall(identifier)) continue;
     assert.ok(allowed.has(name), 'ambient dependency: ' + name);
   }
@@ -58,6 +58,9 @@ test('boundary distinguishes local names from hidden inputs and rejects module s
   const sample = expr => `function f(root) { return ${expr}; } export { f };`;
   check(sample('Math.abs(root.document)'));
   check(sample('new Set(Object.keys(root))'));
+  check(sample('new Map()'));
+  for (const expr of ['Map', 'Map(root)', 'Map.prototype', 'Map.groupBy(root)', 'new Map.constructor()'])
+    assert.throws(() => check(sample(expr)), /ambient dependency: Map/, expr);
   check(sample('Object.create(null)'));
   check(sample('Array.isArray(root)'));
   for (const expr of ['Array', 'Array.isArray', 'Array.isArray()', 'Array.isArray(root, root)', 'Array.isArray(...root)',

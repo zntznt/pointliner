@@ -27,7 +27,7 @@ during a mutation test: the runner temporarily edits the artifact to test its gu
 | `assets/` | Embedded Font Awesome subset and typeface CSS. Keep font attribution. |
 | `styles/app.css` | App styles. Runtime palette changes also live in the script. |
 | `legacy/` | Strict-mode preamble, then 17 domain regions of one classic script. A domain can be one file or a directory of feature files. |
-| `core/` | Standalone ES modules for numbers and durations, formatting, dice, workspace decisions, imports, grammar and tables. |
+| `core/` | Standalone ES modules for numbers and durations, formatting, dice, workspace decisions, imports, grammar, tables, graph models, timelines and calendar arithmetic. |
 
 The assembler expands core imports, then concatenates literal bytes, including boundary whitespace. No separators,
 transpilation or minification. Keep UTF-8 and LF, and keep scratch files outside `src/`.
@@ -200,6 +200,48 @@ accessed through window, and runtime event ordering are not resolved. Acyclic do
 not imply pure. This measures the **legacy script**; once bundling rewrites it,
 measure source modules instead of treating generated identifiers as stable APIs.
 
+### Recognition and calendar boundaries
+
+The December 29 audit used the assembled script at `ddfd8b0`. The scope-aware map
+found 2,539 bindings and 7,091 cross-domain references among 13,016 edges.
+There were 137 cross-domain writes to 76 bindings. Moving a declaration to a
+core makes its dependencies testable; it does **not** remove edges from the
+assembled script. The largest cycle still contains 324 bindings. Use these counts as a
+snapshot, not a target.
+
+| Task | Standalone source | What stays in the application |
+|---|---|---|
+| Build an undirected link graph | [graph-model.mjs](../src/core/graph-model.mjs) | Collect links, resolve point titles and choose how to display broken links. |
+| Add inferred connections without changing explicit degrees | [graph-mentions.mjs](../src/core/graph-mentions.mjs) | Scan display text and match names. That scan sits between the two graph imports; each keeps its original execution position. |
+| Group dated points by month | [timeline.mjs](../src/core/timeline.mjs) | Supply the month callback for each item, including mixed calendars. |
+| Validate a fixed calendar and convert days, eras and labels | [calendar-arithmetic.mjs](../src/core/calendar-arithmetic.mjs) | Choose the active calendar and handle Gregorian dates in the legacy adapter. |
+
+Run [direct tests](../tests/core/recognition.test.mjs) for these contracts. The
+assembled-script checks now live in [recognition](../tests/unit/recognition.mjs)
+and [calendar arithmetic](../tests/unit/calendar-arithmetic.mjs). The core
+boundary allows direct `new Map()` construction, not a reference to the
+constructor, prototype or static methods.
+
+#### Remaining extraction candidates, in priority order
+
+1. **Unit conversions.** In [units.js](../src/legacy/units-appearance-dates/units.js),
+   `convertFailKind` through `replaceConvert` form a contiguous group. The
+   evaluator and unit table are arguments. Leave table construction in the
+   application. Pin nested calls and incompatible units before moving it.
+2. **File menu.** In [file-menu.js](../src/legacy/chrome-boot-builder-autosave/file-menu.js),
+   separate status formatting from status reads and DOM updates. Keep focus
+   return, keyboard handling and menu listeners in their current order.
+3. **Graph layout.** Keep the force layout together with its clamping and
+   separation rules. Extracting it requires first separating an intervening
+   CSS audit helper and addressing the derived minimum-spacing constant.
+   Do not duplicate the tap-size policy to fit the literal-only core rule.
+
+Do not cut the largest files just to reduce their line counts. The guide is
+one array and the starter documents are data. The brace registry has 114
+distinct script dependencies; its precedence is significant. The builder's
+`openBuilder` has 43 and belongs to the largest cyclic group. Characterize
+ordering and dialog state before changing either boundary.
+
 ## Test modules
 
 Keep `tests/test.mjs` and `tests/browser.mjs` as the two runner entry points. Run them, not
@@ -221,7 +263,7 @@ For storage changes, start in `tests/unit/`:
 For real browser behavior, run the corresponding groups under `tests/browser/` through the browser runner:
 
 - `file-binding` checks save destinations and delayed permissions. `document-updates` and `autosave-scheduling` check when edits reach storage.
-- `connect-existing`, `folder-conflicts`, `folder-reopen` and `folder-reconnect` cover folder access, external edits and recovery.
+- `connect-existing`, `folder-conflicts`, `folder-reopen` and `folder-reconnect` cover folder access, external edits and recovery. `folder-creation`, `folder-delete` and `journal-files` exercise concurrent changes across tabs.
 - `document-swap`, `storage-handoff` and `storage-failures` cover document replacement, competing tabs and failed writes.
 
 Registrars run before Chromium launches. Inject `newTestContext` to create a context during the test
