@@ -99,4 +99,51 @@ export function registerFolderDeleteTests({ test, skip, swOrigin, newTestContext
     });
     assert.deepEqual(got, [true, true, 'Later edit']);
   });
+
+  test('folder delete: Keep my version rejects a replacement at the same name', { skip: skip() }, async t => {
+    const [pg] = await setup(t);
+    const got = await pg.evaluate(async () => {
+      const dir = docLocation.directory;
+      root.children[0].text = 'Local changes'; markDirty();
+      openReconcileDialog = async () => {
+        await dir.removeEntry('a.opml');
+        const other = mkRoot(); ensureDocId(other);
+        other.children = [mkNode('Replacement')];
+        await safeWriteOpml(dir, 'a.opml', toOpml(other));
+        return 'mine';
+      };
+      await handleExternalChange(false);
+      const file = await (await dir.getFileHandle('a.opml')).getFile();
+      return [fromOpml(await file.text()).children[0].text, root.children[0].text, documentEdits.dirty];
+    });
+    assert.deepEqual(got, ['Replacement', 'Local changes', true]);
+  });
+
+  test('folder delete: failed removal keeps the dirty document and its save target', { skip: skip() }, async t => {
+    const [pg] = await setup(t);
+    const got = await pg.evaluate(async () => {
+      const file = fileBinding.folderHandle;
+      root.children[0].text = 'Unsaved'; markDirty();
+      docLocation.directory.removeEntry = async () => { throw Error('read only'); };
+      return [await deleteWorkspaceDoc('a.opml'), fileBinding.folderHandle === file,
+        documentEdits.dirty, root.children[0].text];
+    });
+    assert.deepEqual(got, [false, true, true, 'Unsaved']);
+  });
+
+  test('folder delete: disconnect during removal releases manual Save and keeps late edits', { skip: skip() }, async t => {
+    const [pg] = await setup(t);
+    const got = await pg.evaluate(async () => {
+      const dir = docLocation.directory, remove = dir.removeEntry.bind(dir);
+      dir.removeEntry = async name => {
+        await remove(name);
+        root.children[0].text = 'Late edit'; markDirty();
+        await disconnectWorkspace();
+      };
+      const removed = await deleteWorkspaceDoc('a.opml');
+      const copy = readPrevVersions()[root.docId];
+      return [removed, currentSaveRoute(), copy && JSON.parse(copy.prev).root.children[0].text];
+    });
+    assert.deepEqual(got, [true, 'pick', 'Late edit']);
+  });
 }

@@ -49,7 +49,7 @@ async function safeWriteOpml(dir, name, opml) {
 // All overwrites of the active folder document use one lane. A caller arriving
 // during a write joins it; if its edits missed that snapshot, it takes the next
 // turn. Foreground callers also drain edits made while their own write awaited.
-async function writeCurrentWorkspaceFile({ explicit = false, creating = false, force = false, repairId = null } = {}) {
+async function writeCurrentWorkspaceFile({ explicit = false, creating = false, overwriteText = null, repairId = null } = {}) {
   if (repairId && _wsWriting) return false;
   while (_wsWriting?.rename) {
     const pending = _wsWriting, original = root;
@@ -84,13 +84,21 @@ async function writeCurrentWorkspaceFile({ explicit = false, creating = false, f
     }
     if (outcome === 'swapped') return false;
     if (!documentEdits.dirty || !explicit) return !documentEdits.dirty;
-    creating = false; force = false;     // the next snapshot must check the new anchor
+    creating = false; overwriteText = null;     // the next snapshot must check the new anchor
   }
   return false;
 
   async function writeVersion() {
     if (!current() || _wsReconciling) return 'swapped';
-    if (!force) {
+    if (overwriteText !== null) {
+      const disk = await (await dir.getFileHandle(name)).getFile();
+      const unchanged = await disk.text() === overwriteText;
+      if (!current() || _wsReconciling) return 'swapped';
+      if (!unchanged) {
+        flashError('The file changed again. Your edits are still here. Save again to review the conflict.');
+        return 'swapped';
+      }
+    } else {
       // A sync client can replace the directory entry. Check the file at the
       // name the atomic move will overwrite; a retained handle may be stale.
       const handle = await dir.getFileHandle(name);

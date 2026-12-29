@@ -213,7 +213,11 @@ export function registerJournalFilesTests({ test, skip, fresh, swOrigin, bootIn,
   test('journal file: a queued Keep my version cannot write a replacement document', { skip: skip() }, async () => {
     const pg = await fresh();
     const got = await pg.evaluate(async () => {
-      docLocation.connect({});
+      let reads = 0;
+      docLocation.connect({ getFileHandle: async () => {
+        reads++;
+        return { getFile: async () => new File(['original'], 'day.opml') };
+      } });
       docLocation.folderFile(journalFileName(todayISO()));
       fileBinding.folder({});
       let writes = 0;
@@ -224,10 +228,10 @@ export function registerJournalFilesTests({ test, skip, fresh, swOrigin, bootIn,
         buildIndex(root);
         return work();
       };
-      const saved = await writeCurrentWorkspaceFile({ explicit: true, force: true });
-      return [saved, writes];
+      const saved = await writeCurrentWorkspaceFile({ explicit: true, overwriteText: 'original' });
+      return [saved, writes, reads];
     });
-    assert.deepEqual(got, [false, 0]);
+    assert.deepEqual(got, [false, 0, 0]);
     await pg.close();
   });
 }

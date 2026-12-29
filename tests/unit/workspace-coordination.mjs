@@ -92,7 +92,7 @@ export function registerWorkspaceCoordinationTests({ test, c, fnBody, _src, host
     const hec = fnBody(_src, 'handleExternalChange');
     assert.match(hec, /if \(choice === 'later'\) \{\s*_wsPromptSnooze = Date\.now\(\) \+ WS_PROMPT_SNOOZE_MS;\s*flashHint\([^)]+\);\s*return;/);
     assert.match(hec, /if \(choice !== 'mine'\) return;\s*\} catch/);
-    assert.match(hec, /return await writeCurrentWorkspaceFile\(\{ explicit: true, force: true \}\)/);
+    assert.match(hec, /return await writeCurrentWorkspaceFile\(\{ explicit: true, overwriteText \}\)/);
     assert.ok(hec.includes('Date.now() < _wsPromptSnooze'), 'a snoozed prompt is not re-asked on the next tick');
   });
 

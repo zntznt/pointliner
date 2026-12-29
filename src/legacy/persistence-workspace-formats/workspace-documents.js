@@ -178,52 +178,56 @@ async function saveToWorkspaceDoc() {
   } catch (e) { if (current()) degradeWorkspace('Could not save to the folder. It may be unavailable. Reconnect, or use Save as to keep your work.'); }
 }
 
-// Delete a doc from the folder (confirmed). If it was the current doc, fall through to the
-// first remaining doc, or a fresh new doc when the folder is now empty.
+// Confirm outside the filename lock. After removal, detach before yielding to
+// the restore store: a later document must never inherit this cleanup.
 async function deleteWorkspaceDoc(name) {
-  if (!await openConfirmDialog({
+  const dir = docLocation.directory, revision = docLocation.folderRevision;
+  const connected = () => dir === docLocation.directory && revision === docLocation.folderRevision;
+  if (!dir || !await openConfirmDialog({
     title: 'Delete “' + displayName(name) + '”?',
     message: 'This permanently removes the document from the folder. This can’t be undone.',
     confirmLabel: 'Delete', cancelLabel: 'Cancel',
   })) return false;
-  try { await docLocation.directory.removeEntry(name); }
-  catch (e) { flashError('Could not delete “' + displayName(name) + '”: ' + (e.message || e)); return false; }
-  let stashed = false;
-  if (name === docLocation.name && fileBinding.folderHandle) {
-    // #841: the file is gone, but the write machinery still points at it — and both
-    // switchWorkspaceDoc and newWorkspaceDoc open with a pre-swap safety flush
-    // (fileBinding.folderHandle && dirty → safeWriteOpml under the OLD fileName) that would
-    // RECREATE the file we just deleted, with full content; on a synced folder the
-    // zombie then propagates to every device. Neutralize the write target now —
-    // strictly AFTER removeEntry succeeded (a failed delete must keep its save
-    // target intact) and BEFORE the switch/new fallthrough below. A write already
-    // in flight when removeEntry lands (the milliseconds-wide temp+move window)
-    // can still resurrect the file once; that residual race is accepted — deleting
-    // again clears it. First, cheap insurance: keep the doc as it is now as a
-    // restore point under its own docId, so "deleted by accident" is never a total
-    // loss (the #729 discipline: destruction is visible AND leaves a recovery trail).
-    // #1843: from memory, as handleExternalChange does; the slot lags the debounce and stops updating past its ceiling
-    stashed = await stashPayloadAsPrev(capturePayloadOf(root), root?.docId); // async since #846 (prev-store lock)
-    cancelPendingAutosave();       // a pending debounce would flush to the deleted file
-    markClean();                   // nothing left to flush; the doc is deliberately gone
-    fileBinding.release();         // neither Save nor autosave may recreate the deleted file
-    stopWorkspaceWatch();          // nothing to watch; drop the staleness anchor
+  let deleted = null, payload = null;
+  try {
+    const removed = await withWorkspaceFileLock(name, async () => {
+      if (!connected()) return false;
+      const file = name === docLocation.name && fileBinding.folderHandle;
+      await dir.removeEntry(name);
+      const stillBound = file && fileBinding.handle === file && name === docLocation.name;
+      if (stillBound && (connected() || !docLocation.directory)) {
+        deleted = root;
+        payload = capturePayloadOf(root);
+        cancelPendingAutosave();
+        markClean();
+        fileBinding.release();
+        docLocation.leaveFolderFile();
+        stopWorkspaceWatch();
+      }
+      return true;
+    });
+    if (!removed) return false;
+  } catch (e) {
+    flashError('Could not delete “' + displayName(name) + '”: ' + (e.message || e));
+    return false;
   }
+  if (connected()) {
+    openTabs = openTabs.filter(n => n !== name);
+    persistOpenTabs();
+    renderDocTabs();
+  }
+  const stashed = deleted && await stashPayloadAsPrev(payload, deleted.docId);
+  if (!connected()) return true;
   flashHint(stashed
     ? 'Deleted “' + displayName(name) + '”. Its last copy was kept as a restore point in this browser'
-    : 'Deleted “' + displayName(name) + '”');   // confirm a permanent delete (P4)
-  // #843: a deleted document must leave the tab strip — a tab for a gone file could only
-  // flash "Could not open". (The current-doc case re-registers the NEW active doc via
-  // renderWorkspaceAffordance inside the switch/new fallthrough, as before.)
-  openTabs = openTabs.filter(n => n !== name);
-  persistOpenTabs();
-  renderDocTabs();
-  if (name === docLocation.name) {
-    const rest = await listWorkspaceNames(docLocation.directory);
-    if (rest.length) await switchWorkspaceDoc(rest[0]);   // switch refreshes the index
-    else await newWorkspaceDoc();                          // new refreshes the index
-  } else {
-    refreshWorkspaceIndex();                               // CF-1: a non-current doc was removed
+    : 'Deleted “' + displayName(name) + '”');
+  const canLeave = () => connected() && root === deleted && name === docLocation.name &&
+    !fileBinding.handle && !documentEdits.dirty;
+  if (!canLeave()) { refreshWorkspaceIndex(); return true; }
+  const rest = await listWorkspaceNames(dir);
+  if (canLeave()) {
+    if (rest.length) await switchWorkspaceDoc(rest[0]);
+    else await newWorkspaceDoc();
   }
   return true;
 }
