@@ -243,6 +243,7 @@ Direct tests live in `tests/core/unit-conversion.test.mjs` and
 canvas subdivision, seeded layout, fitting, separation, hit radii and label
 placement. Fit before separating: fitting rescales distances. On crowded
 canvases, size hit circles from actual gaps, not the desired spacing.
+A zero span is real for centering; use a fallback only for division.
 Keep the tap diameter in one place (`GRAPH_TAP_MIN`); layout adds the gutter
 locally. The core boundary allows `Infinity` for unbounded distances.
 
@@ -252,6 +253,29 @@ the Chromium graph checks for rendered labels and hit circles. The unrelated
 assembled page.
 
 ### Future extractions
+
+At `194e15e` the dependency map has 2,537 bindings. The largest cycle
+still contains 324. Prioritize these boundaries by failure risk rather than
+file size. Counts below are distinct direct references, not calls.
+
+1. **Workspace link index.** The folder graph, backlinks and other readers
+   rely on `workspaceIndex` (27 referencing scopes, four writers). Give
+   [the index](../src/legacy/persistence-workspace-formats/workspace-link-index.js)
+   one owner for scan results, parsed roots, generation and the delayed
+   current-document refresh. A scan must not mutate the shared cache before
+   its result is accepted.
+   - Reproduced in memory: pause folder A during file text reading, finish B,
+     then release A. With the same name, size and modification time but
+     different document IDs, the index reported B, A, A after a B rescan.
+     Rejecting only the late index assignment would still poison the cache.
+   - Test disconnect, lost permission, a second scan of the same folder,
+     a failed refresh and a live save during a scan. Publish cache and index
+     together, keep generations monotonic, and guard against other writers.
+2. **Editing and command surfaces.** `showBulletPopup`, `exitEdit` and
+   `attachContentEvents` reference 82, 78 and 76 bindings respectively.
+   All three are in the largest cycle. Pin selection, caret restoration and
+   undo boundaries through keyboard and pointer interactions before moving
+   decisions out of their event handlers.
 
 Do not cut the largest files just to reduce their line counts. The guide is
 one array and the starter documents are data. The brace registry has 114
