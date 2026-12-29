@@ -43,7 +43,7 @@ function armChromeReturn() {
   if (lastEdit && Date.now() - lastEdit.t < 400) chromeReturn = { id: lastEdit.id, offset: lastEdit.offset };
 }
 
-function restoreChromeReturn() {
+function restoreChromeReturn(closedDock) {
   if (!chromeReturn) return false;
   const { id, offset } = chromeReturn;
   chromeReturn = null;
@@ -61,6 +61,8 @@ function restoreChromeReturn() {
     if (!el || !node) return;
     if (node.type === 'base') { el.focus(); return; }
     if (!el.dataset.editing) enterEdit(el, node);
+    // A keyboard Close returns to the edit, not to the panel that edit normally opens.
+    if (closedDock) el.dataset.closedDock = closedDock;
     el.focus();
     // offset is in unfolded (edit-mode) coordinates; clamp in case exitEdit's
     // refold/promote changed the text length. null → end of text.

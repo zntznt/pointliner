@@ -203,7 +203,8 @@ end adds one, and a card's own menu inserts one before or after, moves it or del
 base's cards, like its board, stay read-only).
 
 With a **Date** column, the **Calendar** view places each row on a month grid; rows without a date
-are counted below it, and the month arrows plus **Today** move you around.
+are counted below it, and the month arrows plus **Today** move you around. When a day has
+more than three rows, choose **+N more** to see them all. **Show less** folds the day again.
 
 **In a base you can do all of this from the keyboard.** Click into any cell, then:
 

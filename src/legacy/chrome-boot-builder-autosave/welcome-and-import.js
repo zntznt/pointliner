@@ -289,7 +289,7 @@ function openImportDialog() {
 // online. Reuses the openTemplatePicker component shape (io-card head + pick rows + footer) so it
 // looks and keyboard-behaves like every other picker. The link is the sanctioned egress that
 // already exists as the File menu's "Full guide online" row.
-const STARTER_ICON = { fa: 'fa-solid fa-dice-d20', fb: '🎲' };
+
 // The six starters the Welcome chooser leads with. Everyday domains a stranger
 // recognizes on sight (IA-3: speak in problems, not in features). The LEAD row is entirely
 // everyday, so RPG framing does not set the tone for someone here to plan dinner. The origin is
@@ -334,7 +334,7 @@ function openStarterGallery(opts = {}) {
   ioCard.classList.toggle('welcome', welcome);
 
   const title = welcome ? 'Welcome to Pointliner' : 'Templates & examples';
-  ioCard.appendChild(dialogHead({ icon: STARTER_ICON, title }));
+  ioCard.appendChild(dialogHead({ icon: TEMPLATE_ICON, title }));
 
   const intro = document.createElement('p');
   intro.className = 'io-lede';

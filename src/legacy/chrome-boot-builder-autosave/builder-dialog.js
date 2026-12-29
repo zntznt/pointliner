@@ -7,6 +7,16 @@ function syncBuilderBtn() {
   btn.classList.toggle('active', on);
 }
 
+// A software keyboard can shrink and pan the visual viewport without changing dvh.
+// Both layouts follow the keyboard, not pinch zoom.
+function fitBuilderViewport() {
+  const vv = window.visualViewport;
+  if (!vv || !ioCard.classList.contains('builder-open') || vv.scale > 1) return;
+  ioCard.style.setProperty('--builder-top', vv.offsetTop + 'px');
+  ioCard.style.setProperty('--builder-height', vv.height + 'px');
+}
+for (const type of ['resize', 'scroll']) window.visualViewport?.addEventListener(type, fitBuilderViewport);
+
 // The builder's visible front door (UXP-178): open it WITHOUT a typed /@{ trigger, from the
 // toolbar button, the /builder verb, or Ctrl/Cmd+K — in any verbosity tier (explicit intent is
 // honored regardless of the Guided-only typed-trigger gate). It resolves the point the user means,
@@ -43,6 +53,9 @@ function openBuilder(origin) {
   hideSlashMenu(); hideBraceMenu();
   armChromeReturn();
   ioCard.classList.add('builder-open');
+  ioCard.style.removeProperty('--builder-height');
+  ioCard.style.removeProperty('--builder-top');
+  fitBuilderViewport();
   ioCard.setAttribute('aria-label', 'All commands');
   ioCard.setAttribute('aria-labelledby', 'builder-title');   // UXP-181
   syncBuilderBtn();
@@ -135,8 +148,7 @@ function openBuilder(origin) {
     nav.querySelectorAll('.cmd-icon').forEach((el, i) => setIcon(el, { fa: vis[i].fa || '', fb: vis[i].icon || vis[i].trigger || '{' }));
   }
 
-  // The empty-state words, read back off the RENDERED node rather than re-spelled, so the
-  // announcement cannot drift from what is on screen (the announceOverlayCount precedent). (#1474)
+  // Announce the rendered empty state verbatim.
   function builderEmptyMessage() {
     return (nav.querySelector('.builder-no-results')?.textContent || 'No commands match your search.').trim();
   }
@@ -260,6 +272,9 @@ function openBuilder(origin) {
   });
   // Pane: Shift+Tab back to nav, Escape closes
   pane.addEventListener('keydown', e => {
+    const form = e.target.closest('.builder-form');
+    if (form && e.key === 'ArrowLeft' && e.target.matches('input, select')) return;
+    if (form && e.key === 'Tab' && e.shiftKey && e.target !== form.querySelector('.builder-field-input')) return;
     if (e.key === 'ArrowLeft' || (e.key === 'Tab' && e.shiftKey)) {
       e.preventDefault();
       const active = nav.querySelector('.builder-item.active');

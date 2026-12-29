@@ -369,7 +369,7 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 .fm-title:hover{background:var(--hbg);outline:1px solid var(--bdr);outline-offset:0}
 .fm-title:focus-visible{background:var(--hbg);outline:2px solid var(--acc);outline-offset:-2px}/* #399: keyboard focus gets the standard ring, not the hover hairline (inset, matching the file-menu rows) */
 .fm-title.editing{overflow:visible;text-overflow:clip;background:var(--bg);outline:2px solid var(--acc);cursor:text}
-.fm-status{font-size:var(--fs-xs);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fm-status{font-size:var(--fs-xs);color:var(--muted);line-height:1.4;white-space:normal;overflow-wrap:anywhere}
 /* section labels */
 .fm-group{font-size:var(--fs-label);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:8px 10px 4px}
 /* file-menu rows: accent-tinted hover, icon + label light up, shortcut chips */
@@ -401,7 +401,7 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 /* hover comes from the shared .cmd-item:hover (10% accent tint, the one menu hover language).
    The current/selected choice wears the badge tint recipe (16% accent + accent ink); the filled
    radio/checkbox mark is the selection affordance, so no separate 35% border is added. */
-.fm-choice.cur{background:color-mix(in srgb,var(--acc) 16%,transparent)}
+.fm-choice.cur,.fm-choice.cur:hover{background:color-mix(in srgb,var(--acc) 16%,transparent)}/* :hover too, or the shared row hover drops it to 10% */
 .fm-choice.cur .fm-choice-name{color:var(--acc)}
 /* toolbar-feature reorder grip: a subtle 4-dot handle kept in the muted ink, dragged items pick up
    the accent tint (the one menu hover language) to signal the drag state. The grip is tappable
@@ -432,7 +432,7 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 .acc-swatch{width:20px;height:20px;border-radius:50%;border:none;cursor:pointer;transition:transform var(--dur-fast),box-shadow var(--dur-fast);padding:0;flex-shrink:0;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--fg) 10%,transparent)}
 .acc-swatch:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .acc-swatch:hover{transform:scale(1.22)}
-.acc-swatch.on{outline:2px solid var(--fg);outline-offset:2px}
+.acc-swatch.on{border:2px solid var(--fg);box-shadow:inset 0 0 0 2px var(--hbg)}/* ring inside the disc: the outline belongs to focus, so both can show; a border survives forced colors */
 #search-box{width:clamp(150px,40vw,220px);height:28px;padding:5px 44px 5px 30px;border:1px solid var(--bdr-ui);border-radius:var(--r-md);background:var(--bg);color:var(--fg);font:inherit;font-size:var(--fs-md);outline:none;transition:width var(--dur-move) cubic-bezier(.2,.8,.3,1),border-color var(--dur-fast),box-shadow var(--dur-fast)}
 #search-box:focus{border-color:var(--acc);background:var(--hbg);box-shadow:0 0 0 2px var(--ring)}
 /* Wide screens (above the reflow at 950px, where search is centered/absolute rather than a
@@ -761,7 +761,7 @@ body.v-lean .var-edit:focus-visible,
 body.v-lean .query-edit:focus-visible,
 body.v-lean .mt-promote:focus-visible{opacity:1}   /* keyboard focus still reveals (P3) */
 /* Lean mode: hide the level control and auto-hide the toolbar. The toolbar slides up
-   leaving a 4px peek strip at the top — hover or search focus reveals it. Same animation
+   leaving a 4px peek strip at the top — hover, focus or an open strip reveals it. Same animation
    curve and duration as the footer panels for a consistent stack-language. */
 body.v-lean #level-ctl{display:none}
 body.v-lean .ghost-row{display:none}
@@ -770,7 +770,8 @@ body.v-lean #toolbar{
   transition:transform var(--dur-move) cubic-bezier(.4,0,.2,1);
 }
 body.v-lean #toolbar:hover,
-body.v-lean #toolbar:has(#search-box:focus){transform:translateY(0)}
+body.v-lean #toolbar:focus-within,
+body.v-lean #toolbar:has(:is(#capture-strip,#journal-strip,#chronicle-strip,#agenda-strip).on){transform:translateY(0)}
 /* Touch devices have no hover — keep the toolbar always visible. */
 @media(hover:none){body.v-lean #toolbar{transform:none}}
 /* #1884: a landscape phone with the soft keyboard up has room for two or three lines between the
@@ -948,7 +949,7 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
 .mt-varbase-badge{font-family:var(--font);font-size:var(--em-xs);font-weight:600;color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent);border:1px solid color-mix(in srgb,var(--acc) 35%,transparent);border-radius:var(--r-sm);padding:1px 8px;cursor:pointer;display:inline-flex;align-items:center;gap:4px}
 .mt-varbase-badge:hover{background:color-mix(in srgb,var(--acc) 16%,transparent)}
 .mt-varbase-badge:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
-.mt-view-btn:hover{color:var(--fg);background:var(--cbg)}
+.mt-view-btn:hover{color:var(--fg);background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .mt-view-btn.on{background:var(--cbg);color:var(--fg);font-weight:600}/* the page's own content: which view it is in is not an alert, so no accent */
 .mt-view-btn-dim{opacity:.4}/* UXP-169: Board/Calendar with no eligible column — dimmed so it stops advertising a view it punts; still clickable (the click flashHints how to enable it) */
 /* board view (BV-1): lanes + cards, tokens only */
@@ -971,11 +972,11 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
 .bv-k{color:var(--muted);font-size:var(--fs-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* calendar view (BV-3): one compact month */
 .cv-nav{display:flex;align-items:center;gap:6px;padding:2px 0 6px}
-.cv-btn{font-family:var(--font);font-size:var(--em-sm);font-weight:600;color:var(--muted);background:none;border:1px solid var(--bdr);border-radius:var(--r-sm);padding:1px 8px;cursor:pointer}
+.cv-btn{font-family:var(--font);display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;font-size:var(--fs-md);line-height:1;font-weight:600;color:var(--muted);background:none;border:1px solid var(--bdr);border-radius:var(--r-sm);padding:0;cursor:pointer}/* the three calendars share one nav size: 22px, 13px glyph; 36px, 16px on touch */
 .cv-btn:hover{color:var(--fg);background:var(--cbg)}
-.cv-title{font-weight:600;font-size:var(--em-md);min-width:130px;text-align:center}
-.cv-today{margin-left:auto}
-.cv-dow{display:grid;grid-template-columns:repeat(var(--cal-cols,7),1fr);gap:2px;font-size:var(--em-xs);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:0 0 2px;text-align:center}/* UXP-181: .07em, matching the .cal-dow/.agc-dow eyebrows (DL §4) */
+.cv-title{font-weight:600;font-size:var(--fs-md);min-width:130px;text-align:center}
+.cv-today{margin-left:auto;padding:0 10px;font-size:var(--fs-xs)}
+.cv-dow{display:grid;grid-template-columns:repeat(var(--cal-cols,7),1fr);gap:2px;font-size:var(--fs-xs);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:0 0 2px;text-align:center}/* UXP-181: .07em, matching the .cal-dow/.agc-dow eyebrows (DL §4) */
 .cv-grid{display:grid;grid-template-columns:repeat(var(--cal-cols,7),1fr);gap:2px}/* #527: --cal-cols is set by JS ONLY when a custom calendar is active; absent = the identical 7 */
 .mt-cal-host.cal-wide{overflow-x:auto}.mt-cal-host.cal-wide .cv-dow,.mt-cal-host.cal-wide .cv-grid{min-width:calc(var(--cal-cols,7)*44px)}/* #527: a wide fiction week scrolls past the 44px fit floor (the Timeline precedent), never shrinks below it */
 .cv-cell{min-height:58px;background:color-mix(in srgb,var(--fg) 3.5%,transparent);border:1px solid transparent;border-radius:var(--r-sm);padding:4px;min-width:0}
@@ -985,7 +986,7 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
 .cv-today-cell .cv-dom{color:var(--acc)}
 .cv-dom{display:block;font-size:var(--fs-xs);font-weight:600;line-height:1.2;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
 .cv-chip{font-size:var(--fs-sm);line-height:1.35;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-xs);padding:0 4px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}/* UXP-167: --hbg so a calendar chip rises above its --cv-cell in dark mode (DL §3) */
-.cv-more{font-size:var(--em-xs);color:var(--muted);margin-top:2px}
+.cv-more{display:block;max-width:100%;min-height:24px;margin-top:2px;white-space:normal}/* the look is .agd-more's; it wraps in a phone's narrow cell */
 .cv-undated{font-size:var(--em-sm);color:var(--muted);padding:4px 2px}
 /* cards view (BV-2): a responsive reading grid */
 .gv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;padding:4px 0 6px}
@@ -999,7 +1000,11 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
 .gv-card.gv-drop-after{box-shadow:3px 0 0 var(--acc)}
 .gv-card-menu{position:absolute;top:4px;right:4px;width:22px;height:22px;display:flex;align-items:center;justify-content:center;border:none;background:transparent;color:var(--muted);border-radius:var(--r-sm);cursor:pointer;opacity:0;transition:opacity var(--dur-fast)}
 .gv-card:hover .gv-card-menu,.gv-card:focus-within .gv-card-menu,.gv-card-menu:focus-visible{opacity:1}
-.gv-card-menu:hover{background:var(--hbg);color:var(--fg)}
+.gv-card-menu:hover{background:var(--cbg);color:var(--fg)}
+@media(hover:none){
+  .gv-card-menu,.cork-card .cork-bullet{opacity:1;width:28px;height:28px;justify-content:center}
+  .gv-card .gv-card-title,.cork-card .cork-body{padding-right:32px}
+}
 .gv-card-menu:focus-visible{outline:2px solid var(--acc);outline-offset:-1px}
 .gv-card-add{display:flex;align-items:center;justify-content:center;gap:6px;color:var(--muted);font:inherit;font-size:var(--em-md);cursor:pointer;border-style:dashed;min-height:56px}
 .gv-card-add:hover{color:var(--acc);border-color:var(--acc)}
@@ -1118,9 +1123,9 @@ body.mt-resizing,body.mt-resizing *{user-select:none}
    rule is in the BV-1 switcher block above (gap:2px). */
 .mt-col-section{font-size:var(--fs-label);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:8px 10px 4px}
 .mt-col-section.mt-col-sep{border-top:1px solid var(--bdr);margin-top:4px}
-.mt-col-item{display:flex;align-items:center;justify-content:space-between;min-height:32px;padding:4px 10px;border-radius:var(--r-md);cursor:pointer;font-size:var(--fs-md);font-weight:500;gap:12px;outline:none}
+.mt-col-item{display:flex;align-items:center;justify-content:space-between;min-height:32px;padding:6px 10px;border-radius:var(--r-md);cursor:pointer;font-size:var(--fs-md);font-weight:500;gap:12px;outline:none}
 .mt-col-item:hover,.mt-col-item:focus{background:color-mix(in srgb,var(--acc) 10%,transparent)}/* #396: the accent tint, not the disabled-look gray */
-.mt-col-item.on{font-weight:600}
+.mt-col-item.on{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc);font-weight:600}
 .mt-col-item.mt-col-danger{color:var(--bad)}/* #400: danger is --bad everywhere (DL §3 one-red); --del is de-emphasis, not danger */
 .mt-col-item.mt-col-disabled{opacity:.4;cursor:default;pointer-events:none}
 .mt-col-item-check{color:var(--acc);font-size:var(--fs-xs);visibility:hidden}
@@ -1355,8 +1360,9 @@ th.mt-col-computed .mt-name-pill:not(:focus):not(:empty)::before{content:'Σ\00a
 .var-pick-grid{display:flex;flex-wrap:wrap;gap:6px;max-height:110px;overflow-y:auto;padding:2px;scrollbar-width:thin;scrollbar-color:var(--bdr) transparent}
 .var-pick-card{display:flex;flex-direction:column;gap:1px;padding:6px 10px;border:1px solid var(--bdr);border-radius:var(--r-md);cursor:pointer;transition:border-color var(--dur-fast),background var(--dur-fast),box-shadow var(--dur-fast);user-select:none;min-width:64px}
 .var-pick-card:hover{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent)}
-.var-pick-card.selected{border-color:var(--acc);box-shadow:0 0 0 2px var(--ring);background:color-mix(in srgb,var(--acc) 10%,transparent)}
+.var-pick-card.selected{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 16%,transparent)}
 .var-pick-name{font-family:var(--mono);font-style:italic;color:var(--muted);font-size:var(--em-sm)}
+.var-pick-card.selected .var-pick-name{color:var(--acc)}
 .var-pick-val{font-weight:700;font-family:var(--mono);color:var(--acc);font-size:1em}
 /* footnotes */
 .fn-ref{color:var(--acc);font-size:var(--em-xs);vertical-align:super;cursor:pointer;opacity:.75;font-weight:600;line-height:0}
@@ -1377,7 +1383,7 @@ th.mt-col-computed .mt-name-pill:not(:focus):not(:empty)::before{content:'Σ\00a
    slide, so the animation is unchanged. All three docked panels carry the same pair. */
 #fn-panel{position:fixed;bottom:0;left:0;right:0;background:var(--hbg);border-top:1px solid var(--bdr);z-index:50;transform:translateY(100%);visibility:hidden;transition:transform var(--dur-move) cubic-bezier(.4,0,.2,1),visibility 0s var(--dur-move);max-height:240px;display:flex;flex-direction:column}
 #fn-panel.on{transform:translateY(0);visibility:visible;transition:transform var(--dur-move) cubic-bezier(.4,0,.2,1),visibility 0s 0s}
-.fn-panel-hd{font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:8px 16px 6px;border-bottom:1px solid var(--bdr);flex-shrink:0}
+.fn-panel-hd{min-width:0;overflow-wrap:anywhere}
 #fn-list{overflow-y:auto;padding:8px 16px 12px;flex:1;scrollbar-width:thin;scrollbar-color:var(--bdr) transparent}
 #fn-list::-webkit-scrollbar{width:4px}
 #fn-list::-webkit-scrollbar-track{background:transparent}
@@ -1419,7 +1425,7 @@ th.mt-col-computed .mt-name-pill:not(:focus):not(:empty)::before{content:'Σ\00a
    1.0625rem (keep the two in sync with the body font-size rule). Rem-anchored so every
    heading level, the zoomed step-downs, and the phone overrides all land on one pill scale;
    the smaller box also stops stretching the heading's tighter line box. */
-:is(.md-h,.zoom-title) :is(.dice-roll,.mk-roll,.gr-roll,.math-roll,.est-pill,.var-pill,.seq-pill,.query-pill-count):not(.math-bare){font-size:calc(.92 * 1.0625rem)}
+:is(.md-h,.zoom-title) :is(.dice-roll,.mk-roll,.gr-roll,.math-roll,.est-pill,.var-pill,.seq-pill,.query-pill-count,.clock,.meter,.act-pill):not(.math-bare){font-size:calc(.92 * 1.0625rem)}
 /* UXP-108: inside a zoomed page the .zoom-title (30px / opsz 60, 22px mobile) is the masthead,
    so descendant headings step down beneath it — a `# child` must not out-size/out-grade the title
    of the page it lives on (DL §2). h1→1.5em (~25.5px) / opsz 60 sits clearly under the 30px title
@@ -1434,7 +1440,7 @@ body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
 .node-content .md-spoiler:not(.revealed){filter:blur(5px);user-select:none;color:var(--muted);transition:filter var(--dur-fast) ease}
 .node-content .md-spoiler:not(.revealed) *{pointer-events:none}
 .node-content .md-spoiler.revealed{filter:none}
-.node-content .md-spoiler:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.node-content .md-spoiler:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.node-content .md-spoiler:not(.revealed){transition:none}}
 .nt-quote>.node-row>.bullet .bullet-dot{opacity:.25}
 /* markdown thematic break */
@@ -1546,10 +1552,12 @@ body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
 .cookie-full{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
 /* progress clock [o N/M]: the cookie's compact bracket look, but CLICKABLE (advances a
    manual counter). The ring glyph is content, the mono count is truth. #646. */
-.clock{display:inline-flex;align-items:baseline;gap:4px;font-family:var(--mono);font-size:var(--em-sm);font-weight:600;padding:0 6px;border-radius:999px;vertical-align:baseline;line-height:1.5;cursor:pointer;user-select:none;background:color-mix(in srgb,var(--acc) 10%,transparent);color:var(--acc);transition:background var(--dur-fast),box-shadow var(--dur-fast)}
+.clock,.act-pill,.meter{font:600 var(--em-md)/1.3 var(--font);font-variant-numeric:tabular-nums;letter-spacing:0;text-transform:none;user-select:none}
+.clock,.act-pill{display:inline-flex;align-items:baseline;gap:4px;border:1px solid transparent;vertical-align:baseline;cursor:pointer;max-width:100%;overflow-wrap:anywhere}
+.clock{background:color-mix(in srgb,var(--acc) 10%,transparent);color:var(--acc);transition:background var(--dur-fast),box-shadow var(--dur-fast)}
 .clock:hover{background:color-mix(in srgb,var(--acc) 16%,transparent)}
 .clock:active{transform:translateY(.5px)}
-.clock:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.clock:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .clock-full{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
 /* a computed clock [o /M] fills from its sub-points — a display value like a cookie, not a
    control: no pointer affordance, no hover-advance tint. #646 */
@@ -1562,7 +1570,7 @@ body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
 @media(prefers-reduced-motion:reduce){.clock{transition:none}}
 /* meter {meter: value/max}: a segmented bar of a numeric property. A computed display value,
    not a control (no pointer, no hover). The bar glyphs ride the accent; the count reads muted. #648 */
-.meter{font-family:var(--mono);font-size:var(--em-sm);letter-spacing:-.5px;color:var(--acc);user-select:none;white-space:nowrap}
+.meter{color:var(--acc);white-space:nowrap}
 .meter-full{color:var(--ok)}
 .meter-bad{color:var(--bad)}
 /* icon-pool meter: one FA glyph per unit, filled at accent, empty = the same glyph dimmed
@@ -1573,11 +1581,11 @@ body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
 /* action pill {HP -= damage}: a CLICKABLE button that APPLIES a mutation to a stat (unlike the
    accent-tinted read pills, it writes). A bordered button look + a leading ▸ says "this runs",
    distinguishing it from the clock's counter and the meter's display bar. */
-.act-pill{display:inline-flex;align-items:baseline;gap:4px;font-family:var(--mono);font-size:var(--em-sm);font-weight:600;padding:0 8px;border:1px solid color-mix(in srgb,var(--acc) 35%,transparent);border-radius:999px;vertical-align:baseline;line-height:1.5;cursor:pointer;user-select:none;color:var(--acc);background:transparent;transition:background var(--dur-fast),box-shadow var(--dur-fast)}
+.act-pill{border-color:color-mix(in srgb,var(--acc) 35%,transparent);color:var(--acc);background:transparent;transition:background var(--dur-fast),box-shadow var(--dur-fast)}
 .act-pill::before{content:"\25B8";font-size:var(--em-md);opacity:.75}   /* ▸ play triangle: no FA subset dependency */
 .act-pill:hover{background:color-mix(in srgb,var(--acc) 16%,transparent)}
 .act-pill:active{transform:translateY(.5px)}
-.act-pill:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.act-pill:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.act-pill{transition:none}}
 /* per-node properties — a row of key:value chips below the content */
 .props-area{display:flex;flex-wrap:wrap;gap:4px;padding:1px 3px 3px;flex:1;min-width:0}
@@ -1633,8 +1641,9 @@ body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
    each widget kind is identifiable without turning the line into candy */
 .dice-roll{--pill:var(--pill-dice)}.mk-roll{--pill:var(--pill-markov)}
 .gr-roll{--pill:var(--pill-grammar)}.math-roll{--pill:var(--pill-math)}.var-pill{--pill:var(--pill-var)}.seq-pill{--pill:var(--pill-markov)}.est-pill{--pill:var(--pill-est)}
+.clock,.act-pill,.query-pill.query-pill-count,.mk-roll,.gr-roll,.math-roll,.var-pill,.seq-pill,.dice-roll,.est-pill{padding:1px 7px;margin:0 1px;border-radius:var(--r-lg)}
 .query-pill.query-pill-count,.mk-roll,.gr-roll,.math-roll,.var-pill,.seq-pill,.dice-roll,.est-pill{
-  padding:1px 7px;margin:0 1px;border:1px solid;border-radius:var(--r-lg);
+  border:1px solid;
   display:inline-block;position:relative;max-width:100%;box-sizing:border-box;vertical-align:baseline;
   font:600 var(--em-md)/1.3 var(--font);font-variation-settings:normal;font-variant-numeric:tabular-nums;letter-spacing:0;color:var(--fg);
   white-space:normal;overflow-wrap:break-word;overflow:visible;cursor:pointer;user-select:none;
@@ -1702,7 +1711,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .close-btn{border:none;background:none;cursor:pointer;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;line-height:1;border-radius:var(--r-sm);padding:0}
 .close-btn:hover{color:var(--fg);background:color-mix(in srgb,var(--fg) 6%,transparent)}
 .close-btn:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
-.cmd-item{display:flex;align-items:center;gap:8px;min-height:32px;padding:4px 10px;border-radius:var(--r-md);cursor:pointer}
+.cmd-item{display:flex;align-items:center;gap:8px;min-height:32px;padding:6px 10px;border-radius:var(--r-md);cursor:pointer}
 .cmd-item:hover,.cmd-item.hi{background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .cmd-item:hover .cmd-icon,.cmd-item.hi .cmd-icon{color:var(--fg)}
 .cmd-item:hover .cmd-icon.accent,.cmd-item.hi .cmd-icon.accent{color:var(--acc-fg)}/* #395: ink on solid accent is ALWAYS --acc-fg (DL §3) — the hover rule above was overriding it to --fg (1.62:1 dark) */
@@ -1858,10 +1867,6 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .tl-start .tl-date::before{content:'▸ '}
 /* #647: the source toggles bar + the per-row source tag (journal/lore are neutral history rows). */
 .tl-toggles{display:flex;gap:6px;padding:8px 16px;border-bottom:1px solid var(--bdr);flex-shrink:0}
-.tl-toggle{font-size:var(--fs-sm);padding:4px 10px;border-radius:var(--r-sm);border:1px solid var(--bdr);background:var(--bg);color:var(--muted);cursor:pointer;transition:background var(--dur-fast),border-color var(--dur-fast),color var(--dur-fast)}
-.tl-toggle:hover{border-color:var(--acc)}
-.tl-toggle.on{background:color-mix(in srgb,var(--acc) 16%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent);color:var(--acc)}
-.tl-toggle:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .tl-src-tag{font-size:var(--fs-label);font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);align-self:center}
 
 /* inline-insert dialog (links / images) */
@@ -1913,7 +1918,8 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .io-btn:hover{background:var(--bdr)}
 .io-btn.primary{background:var(--acc);border-color:var(--acc);color:var(--acc-fg)}
 .io-btn.primary:hover{filter:brightness(1.07)}
-.io-btn.primary:disabled{opacity:.4;cursor:not-allowed;filter:none}
+.io-btn.primary:disabled,.builder-insert-btn:disabled{background:transparent;border-color:var(--bdr);color:var(--muted);cursor:not-allowed;filter:none}
+.io-btn:enabled:active,.builder-insert-btn:enabled:active,.cap-go:enabled:active{box-shadow:inset 0 0 0 2px currentColor}
 .io-btn.danger{background:color-mix(in srgb,var(--bad) 14%,var(--hbg));border-color:color-mix(in srgb,var(--bad) 40%,transparent);color:var(--bad);font-weight:600}
 .io-btn.danger:hover{background:color-mix(in srgb,var(--bad) 24%,var(--hbg));border-color:var(--bad)}
 .io-field textarea{width:100%;font-family:var(--font);font-size:var(--fs-md);color:var(--fg);background:var(--bg);border:1px solid var(--bdr-ui);border-radius:var(--r-md);padding:8px 12px;outline:none;resize:vertical;line-height:1.5;transition:border-color var(--dur-fast),box-shadow var(--dur-fast)}
@@ -1973,7 +1979,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .rf-search:focus{border-color:var(--acc);box-shadow:0 0 0 2px var(--ring)}
 .rf-list{display:flex;flex-direction:column;gap:1px;max-height:340px;overflow-y:auto;margin-bottom:0}
 /* point-tree navigator rows (refile / inbox pickers, reusable) */
-.tp-row{display:flex;align-items:center;gap:4px;min-height:32px;padding:4px 10px;border-radius:var(--r-md);cursor:pointer;border:1px solid transparent;min-width:0}
+.tp-row{display:flex;align-items:center;gap:4px;min-height:32px;padding:6px 10px;border-radius:var(--r-md);cursor:pointer;border:1px solid transparent;min-width:0}
 .tp-row.hi{background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .tp-twist{flex:0 0 auto;width:14px;height:14px;display:inline-flex;align-items:center;justify-content:center;font-size:var(--fs-label);color:var(--muted);transition:transform var(--dur-fast);user-select:none}
 .tp-twist.open{transform:rotate(90deg)}
@@ -2019,8 +2025,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .cap-due-chip:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .cap-due-x{font-weight:400;opacity:.75}
 .cap-go{flex:0 0 auto;height:22px;font:inherit;font-size:var(--fs-xs);font-weight:600;line-height:1.4;color:var(--acc-fg);background:var(--acc);border:1px solid var(--acc);border-radius:var(--r-sm);padding:2px 12px;min-width:72px;text-align:center;cursor:pointer} /* shared min-width: stacked strips (capture, journal) keep their commit column aligned */
-/* solid-accent primary states mirror .io-btn.primary: one hover value app-wide, and disabled resets the filter (source order after :hover) so a dead control never hover-reacts.
-   Both rules re-pin background: the generic button:hover{background:var(--bdr)} wash (0,1,1) outranks the single-class .cap-go (0,1,0) and was painting --acc-fg text on a --bdr fill. */
+/* Match dialog hover. Pin the fill so button:hover cannot put accent ink on a neutral wash. */
 .cap-go:hover{background:var(--acc);filter:brightness(1.07)}
 .cap-go:disabled{background:transparent;border-color:var(--bdr);color:var(--muted);cursor:not-allowed;filter:none}
 .cap-go:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
@@ -2059,11 +2064,11 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .cal-open>.cal,.cal-open .cal{display:block}
 .cal-head{display:flex;align-items:center;gap:4px;margin-bottom:6px}
 .cal-title{flex:1;text-align:center;font-size:var(--fs-md);font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums}
-.cal-nav{flex:0 0 auto;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;background:transparent;color:var(--muted);cursor:pointer;border-radius:var(--r-sm);font-size:var(--fs-xl);line-height:1;user-select:none}
+.cal-nav{flex:0 0 auto;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;background:transparent;color:var(--muted);cursor:pointer;border-radius:var(--r-sm);font-size:var(--fs-md);line-height:1;user-select:none}
 .cal-nav:hover{color:var(--fg);background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .cal-nav:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .cal-dow{display:grid;grid-template-columns:repeat(var(--cal-cols,7),1fr);gap:2px;margin-bottom:2px}/* #527: --cal-cols set only under a custom calendar; absent = the identical 7 */
-.cal-dow span{text-align:center;font-size:var(--fs-label);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:2px 0}/* UXP-154: eyebrow recipe (a caps day-of-week label) */
+.cal-dow span{text-align:center;font-size:var(--fs-xs);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:2px 0}/* UXP-154: eyebrow recipe (a caps day-of-week label) */
 .cal-grid{display:grid;grid-template-columns:repeat(var(--cal-cols,7),1fr);gap:2px}
 .cal.cal-wide{overflow-x:auto}.cal.cal-wide .cal-dow,.cal.cal-wide .cal-grid{min-width:calc(var(--cal-cols,7)*24px)}/* #527: inside the width-capped io-card a wide fiction week shrinks to the 24px tap floor FIRST, then scrolls (10 cols ≈ 280px still fits without scrolling) */
 .cal-week{display:contents}
@@ -2073,7 +2078,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .cal-day.today{box-shadow:inset 0 0 0 1px var(--bdr-ui)}
 .cal-day.sel{background:color-mix(in srgb,var(--acc) 16%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent);color:var(--acc);font-weight:600}
 .cal-day:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
-@media(hover:none){.cal-day{height:38px;font-size:var(--fs-lg)}.cal-nav{width:32px;height:32px}}
+@media(hover:none){.cal-day{height:38px;font-size:var(--fs-lg)}.cal-nav{width:36px;height:36px;font-size:var(--fs-xl)}}
 .zoom-props-row{display:flex;align-items:flex-start;margin-bottom:12px;padding-top:2px}
 .zoom-props-row>.note-mark{width:auto;margin:4px 7px 0 0;flex-shrink:0}
 .io-seg{display:flex;gap:4px;margin-bottom:2px}
@@ -2121,7 +2126,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
    Click to cycle through Guided/Standard/Lean. */
 .fm-tier-ind{font-size:var(--fs-xs);font-weight:600;color:var(--acc);cursor:pointer;flex-shrink:0;user-select:none;padding:4px 8px;border-radius:999px;background:color-mix(in srgb,var(--acc) 10%,transparent);border:1px solid color-mix(in srgb,var(--acc) 22%,transparent);transition:background var(--dur-fast),border-color var(--dur-fast);line-height:1.4}
 .fm-tier-ind:hover{background:color-mix(in srgb,var(--acc) 16%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
-.fm-tier-ind:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:var(--r-xs)}
+.fm-tier-ind:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .guide-search{flex:1;height:32px;border:1px solid var(--bdr-ui);border-radius:var(--r-md);padding:0 12px;font-family:inherit;font-size:var(--fs-md);background:var(--bg);color:var(--fg);min-width:0}
 .guide-search::placeholder{color:var(--muted)}
 .guide-search:focus{outline:2px solid var(--acc);outline-offset:-1px}
@@ -2158,8 +2163,9 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .guide-related-chip:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 /* Builder window — Guided-only unified command browser that absorbed the inline
    /, @ and { menus. Same two-pane envelope as the concept guide. */
-#io-card.builder-open{width:min(720px,calc(100vw - 32px));margin-top:5vh;max-height:calc(100dvh - 10vh);padding:0;overflow:hidden}
-.builder-wrap{display:flex;flex-direction:column;height:calc(100dvh - 10vh)}
+#io-card.builder-open{width:min(720px,calc(100vw - 32px));--builder-room:min(100dvh,var(--builder-height,100dvh));margin-top:calc(var(--builder-top,0px) + .05*var(--builder-room));max-height:calc(.9*var(--builder-room));padding:0;overflow:hidden}
+.builder-wrap{display:flex;flex-direction:column;height:calc(.9*var(--builder-room) - 2px)}
+.builder-pane{scroll-padding-block:4px}
 .builder-header{display:flex;align-items:center;gap:12px;padding:12px 12px 12px 16px;border-bottom:1px solid var(--bdr);flex-shrink:0}
 .builder-title{flex-shrink:0}
 .builder-body{display:flex;flex:1;overflow:hidden;min-height:0}
@@ -2182,9 +2188,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
    canonical teaching row. A `min-width` floor on `.cmd-info` was the wrong shape and was measured
    as such: it pushed the row past the 150px nav, so the names were "visible" by clientWidth and
    CLIPPED on screen -- the presence-vs-rendering trap that let UXP-250 ship this in the first
-   place, reproduced one level along. The check now measures against the nav's own rect.
-   Nothing here touches `.builder-nav{width:150px}` -- that is UXP-171's remedy for the same
-   overlay, and narrowing or widening it would trade this bug for that one. */
+   place, reproduced one level along. The check now measures against the nav's own rect. */
 .builder-item{flex-wrap:wrap}
 .builder-item>.cmd-info{display:flex;flex-direction:column;min-width:0;flex:1;gap:1px}
 .builder-item>.builder-typed{flex-basis:100%;margin-left:26px;max-width:calc(100% - 26px);overflow:hidden;text-overflow:ellipsis}
@@ -2214,30 +2218,22 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
    guide — the two share the same help-text rendering surface. Changes to guide styling
    should verify builder appearance. Two builder-scoped overrides above adjust spacing. */
 .builder-insert-btn{flex-shrink:0;height:32px;padding:0 12px;font-size:var(--fs-sm);font-weight:600;color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent);border:1px solid color-mix(in srgb,var(--acc) 22%,transparent);border-radius:var(--r-md);cursor:pointer;transition:background var(--dur-fast),border-color var(--dur-fast)}
-.builder-insert-btn:hover{background:color-mix(in srgb,var(--acc) 16%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
+.builder-insert-btn:enabled:hover{background:color-mix(in srgb,var(--acc) 16%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
 .builder-insert-btn:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.builder-insert-btn:disabled{opacity:.4;cursor:default}
-.builder-insert-btn:disabled:hover{background:color-mix(in srgb,var(--acc) 10%,transparent);border-color:color-mix(in srgb,var(--acc) 22%,transparent)}
 /* ghost suggestion in search bar: shows the top matching command suffix in muted ink */
 .builder-search-wrap{position:relative;flex:1;min-width:0}
 .builder-search-wrap .guide-search{width:100%;box-sizing:border-box}
 .builder-search-ghost{position:absolute;left:0;top:0;padding:0 13px;font-size:var(--fs-md);color:color-mix(in srgb,var(--muted) 50%,transparent);white-space:nowrap;overflow:hidden;pointer-events:none;font-family:var(--font);line-height:32px}
 /* builder embedded form */
-.builder-form{padding:16px 16px}
+.builder-wrap:has(.builder-form) .builder-insert-btn{display:none}
+.builder-form{padding:0}
 .builder-form-title{font-size:var(--fs-md);font-weight:600;margin-bottom:2px}
 .builder-form-desc{font-size:var(--fs-xs);color:var(--muted);line-height:1.4;margin-bottom:12px}
-.builder-field{margin-bottom:12px}
-.builder-field-label{display:block;font-size:var(--fs-xs);font-weight:600;color:var(--muted);margin-bottom:4px;letter-spacing:.02em}
 .builder-field-req{color:var(--acc)}
-.builder-field-input{width:100%;min-height:36px;padding:8px 12px;font-family:var(--font);font-size:var(--fs-md);border:1px solid var(--bdr-ui);border-radius:var(--r-md);background:var(--bg);color:var(--fg);box-sizing:border-box}
-.builder-field-input:focus{outline:2px solid var(--acc);outline-offset:-1px}
-.builder-field-input::placeholder{color:var(--muted)}
-.builder-form-actions{display:flex;gap:8px;margin-top:16px}
-.builder-form-submit{padding:4px 16px;font-size:var(--fs-sm);font-weight:600;color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent);border:1px solid color-mix(in srgb,var(--acc) 22%,transparent);border-radius:var(--r-sm);cursor:pointer}
-.builder-form-submit:hover{background:color-mix(in srgb,var(--acc) 16%,transparent)}
-.builder-form-submit:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.builder-form-cancel{padding:4px 16px;font-size:var(--fs-sm);color:var(--muted);background:var(--bg);border:1px solid var(--bdr);border-radius:var(--r-sm);cursor:pointer}
-.builder-form-cancel:hover{color:var(--fg);border-color:var(--acc)}
+.builder-form-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:16px}
+#io-card [aria-invalid="true"]{border-color:var(--bad)}
+.io-refusal{margin-top:4px;color:var(--bad);font-size:var(--fs-sm);line-height:1.4;overflow-wrap:anywhere}
+.io-refusal-general{padding:0 16px 12px}
 .guide-no-results{color:var(--muted);font-size:var(--fs-sm);padding:16px 12px;text-align:center}
 /* Shortcuts page: five sections on one scrollable page, each under an eyebrow heading (the
    .guide-nav-group recipe) with the .sc-row grid beneath. .active is the section the clicked
@@ -2278,13 +2274,13 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 /* a row from another document, marked so folder scope never looks like this document's list */
 .ag-doc-badge{font-size:var(--fs-label);font-weight:600;letter-spacing:.04em;color:var(--muted);border:1px solid var(--bdr);border-radius:var(--r-xs);padding:0 4px;margin-right:4px;white-space:nowrap}
 .ag-list{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
-.ag-toggle{display:inline-flex;align-items:center;height:22px;box-sizing:border-box;font-size:var(--fs-xs);font-weight:600;color:var(--muted);background:transparent;border:1px solid var(--bdr-ui);border-radius:var(--r-sm);padding:0 8px;cursor:pointer;white-space:nowrap;line-height:1.4}/* #397: the canon chip pins the explicit 22px it defines */
-.ag-toggle:hover{color:var(--fg);border-color:var(--muted)}
-.ag-toggle.on{color:var(--acc);background:color-mix(in srgb,var(--acc) 16%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
+.tl-toggle,.ag-toggle{display:inline-flex;align-items:center;height:22px;box-sizing:border-box;font-size:var(--fs-xs);font-weight:600;color:var(--muted);background:transparent;border:1px solid var(--bdr-ui);border-radius:var(--r-sm);padding:0 8px;cursor:pointer;white-space:nowrap;line-height:1.4}/* #397: the canon chip pins the explicit 22px it defines */
+.tl-toggle:hover,.ag-toggle:hover{color:var(--fg);border-color:var(--muted)}
+.tl-toggle.on,.ag-toggle.on{color:var(--acc);background:color-mix(in srgb,var(--acc) 16%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
 /* Overdue is a FOCUS filter, not an inclusion toggle — when active it wears the overdue-red
    so it reads as "narrowing to late items", distinct from the accent Done/Running use. */
 .ag-toggle.ag-focus.on{color:var(--bad);background:color-mix(in srgb,var(--bad) 14%,transparent);border-color:color-mix(in srgb,var(--bad) 38%,transparent)}
-.ag-toggle:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.tl-toggle:focus-visible,.ag-toggle:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .ag-rows{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:4px;justify-content:center}
 .ag-row{display:flex;align-items:center;gap:4px;overflow-x:auto;scrollbar-width:none;min-height:22px}
 .ag-row::-webkit-scrollbar{display:none}
@@ -2390,7 +2386,7 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 .agc-nav{flex:0 0 auto;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--bdr-ui);background:transparent;color:var(--fg);cursor:pointer;border-radius:var(--r-sm);font-size:var(--fs-md);line-height:1;user-select:none}/* 22px square + 13px glyph = the strip control size (was 28px/16px, taller than every other strip chip) */
 .agc-nav:hover{color:var(--acc);border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .agc-nav:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
-.agc-today{font-size:var(--fs-xs);font-weight:600;color:var(--muted);background:transparent;border:1px solid var(--bdr-ui);border-radius:var(--r-sm);padding:4px 10px;cursor:pointer;line-height:1.4;font-family:inherit}
+.agc-today{display:inline-flex;align-items:center;height:22px;font-size:var(--fs-xs);font-weight:600;color:var(--muted);background:transparent;border:1px solid var(--bdr-ui);border-radius:var(--r-sm);padding:0 10px;cursor:pointer;line-height:1.4;font-family:inherit}
 .agc-today:hover{color:var(--fg);border-color:var(--fg)}
 .agc-today:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 /* Three month blocks side by side (prev · current · next). The scroller centres the current
@@ -2466,7 +2462,7 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 .agd-more:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 @media(hover:none){
   .agc-nav{width:36px;height:36px;font-size:var(--fs-xl)}
-  .agc-today{padding:4px 12px}
+  .agc-today{height:36px;padding:0 12px}
   /* on phones there's no room for peeking side months — show only the current, full width */
   .agc-months{gap:0}
   .agc-month{flex:0 0 100%}
@@ -2550,7 +2546,8 @@ body.pointer-nav .node-cursor>.node-row{outline-color:transparent}
 #roll-palette{position:fixed;left:8px;right:8px;bottom:calc(var(--qbar-h,52px) + 6px);z-index:660;display:flex;flex-wrap:wrap;gap:6px;padding:10px;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-md);box-shadow:var(--sh-2);max-height:40vh;overflow-y:auto}
 #roll-palette[hidden]{display:none}
 .rp-chip{flex:0 0 auto;min-height:40px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;padding:4px 12px;border:1px solid var(--bdr);border-radius:var(--r-sm);background:var(--bg);color:var(--fg);font:inherit;cursor:pointer;text-align:left}
-.rp-chip:active,.rp-chip:focus-visible{background:color-mix(in srgb,var(--acc) 10%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent);outline:2px solid transparent}/* #1819: transparent, not none: forced colors paints it */
+.rp-chip:active,.rp-chip:focus-visible{background:color-mix(in srgb,var(--acc) 10%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
+.rp-chip:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .rp-chip .rp-syn{font-family:var(--mono);font-size:var(--fs-sm);color:var(--acc)}
 .rp-chip .rp-lbl{font-size:var(--fs-label);color:var(--muted)}
 /* #437: prefer a 44px tap target, but shrink gracefully toward 38px on the narrowest phones so the
@@ -2583,22 +2580,11 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
    search collides with the right-side level control / icons — measured up to ~950px, so
    the gate is 950px (was 820px, which still let the 1/2/3/All control bleed into the
    search box around 821-900px). The phone-only shrinking stays at 560px. */
-/* ── UXP-256: the 951-1215px gap where the level control landed ON the search box ──────────
-   `#search-wrap` is `position:absolute; left:50%` above 950px — viewport-centred and OUT OF FLOW —
-   so the flex row lays `#level-ctl` and the icon strip out as if the search were not there. That
-   was harmless at 9 toolbar buttons and became a 105px overlap at 11, growing one button at a time
-   (measured: 9 buttons = 21px, 10 = 64px, 11 = 105px). Nothing in the row could yield, because
-   `#level-ctl` is flex-shrink:0 and the search was not participating at all.
-
-   The fix reuses the in-flow treatment the <=950px block below already proves out, extended across
-   the gap: as a real flex item the search cannot be overlapped, because flex distributes rather
-   than stacks. Above 1280px the viewport-centred design is kept — the overlap ends at a measured
-   1215px, so that bound carries ~65px of headroom at today's 11 buttons, and the toolbar-button
-   ratchet in tests/test.mjs fails if a 12th arrives to eat it. */
-@media(min-width:951px) and (max-width:1279px){
-  /* Same 220px the wide layout uses, centred between the two groups with auto margins, so crossing
-     1280px changes only where the field sits by a few pixels and never its size — an in-flow field
-     that grew to 324px here would snap back to 220px at the breakpoint, which reads as a glitch. */
+/* UXP-256: a centred, absolute search field can cover the level buttons. Keep search
+   in the row until both groups fit beside it. Touch controls need more space: at
+   1366px the field covered level 1, and at 1400px their edges still overlapped.
+   Keep the wide field's 220px width on both sides of each breakpoint. */
+@media(min-width:951px) and (max-width:1279px), (hover:none) and (min-width:951px) and (max-width:1439px){
   #search-wrap{position:relative;left:auto;transform:none;flex:0 1 220px;flex-shrink:200;min-width:min(190px,calc(100vw - 130px));margin:0 auto}
   #search-box{width:100%}
 }
@@ -2724,9 +2710,15 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
      because #io-back is overflow:visible and nothing scrolls to reveal them. */
   #io-card.guide-open{margin-top:8px;width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}
   .guide-wrap{height:calc(100dvh - 16px)}
-  #io-card.builder-open{margin-top:8px;width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}
-  .builder-wrap{height:calc(100dvh - 16px)}
-  .builder-nav{width:150px}
+  /* Share the available height, not the width. Keep the list reachable while a form is open. */
+  #io-card.builder-open{margin-top:calc(8px + var(--builder-top,0px));width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}
+  .builder-wrap{height:calc(var(--builder-room) - 18px)}
+  .builder-body{flex-direction:column}
+  .builder-nav{width:100%;max-height:40%;border-right:none;border-bottom:1px solid var(--bdr)}
+  .builder-item .cmd-label{white-space:normal;overflow-wrap:anywhere}
+  .builder-body:has(.builder-form,.io-foot) .builder-nav{max-height:max(68px,25%)}
+  .builder-pane{min-height:0;overflow-wrap:anywhere}
+  .builder-wrap:has(.builder-form) .builder-search-wrap{grid-column:1/-1}
   /* Title and close, then search and Insert: beside the title the box had no room for one letter at 360px. */
   .builder-header{display:grid;grid-template-columns:1fr auto;gap:8px 12px}
   .builder-header .guide-close{order:0;justify-self:end}
@@ -2830,7 +2822,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
 /* ── variables overview panel ── */
 #var-panel{position:fixed;bottom:0;left:0;right:0;background:var(--hbg);border-top:1px solid var(--bdr);z-index:52;transform:translateY(100%);visibility:hidden;transition:transform var(--dur-move) cubic-bezier(.4,0,.2,1),visibility 0s var(--dur-move);max-height:260px;display:flex;flex-direction:column}   /* #1399: see the fn-panel note */
 #var-panel.on{transform:translateY(0);visibility:visible;transition:transform var(--dur-move) cubic-bezier(.4,0,.2,1),visibility 0s 0s}
-#var-panel-hd{font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:8px 16px 6px;border-bottom:1px solid var(--bdr);flex-shrink:0;display:flex;align-items:center;gap:8px}
+.dock-head,#var-panel-hd{font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:8px 16px 6px;border-bottom:1px solid var(--bdr);flex-shrink:0;display:flex;align-items:center;gap:8px}
 #var-panel-list{overflow-y:auto;padding:8px 16px 12px;flex:1;display:flex;flex-wrap:wrap;gap:6px 16px;scrollbar-width:thin;scrollbar-color:var(--bdr) transparent;align-content:flex-start}
 .vp-row{display:flex;align-items:baseline;gap:4px;font-size:var(--fs-md)}
 .vp-kind{font-size:var(--em-sm);color:var(--muted);margin-left:6px;font-style:italic}
@@ -2843,9 +2835,9 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
 .vp-group-chev{color:var(--muted);font-size:var(--fs-label)}
 .vp-group-count{color:var(--muted);font-weight:400;margin-left:auto}
 .vp-eq{color:var(--muted);font-size:var(--fs-xs)}
-.vp-val{font-family:var(--mono);font-size:var(--fs-sm);color:var(--acc)}
+.vp-val{font-family:var(--mono);font-size:var(--fs-sm);color:var(--fg)}
 .vp-cycle{color:var(--bad);font-size:var(--fs-xs)}
-#var-panel-close{margin-left:auto;font-size:var(--fs-lg);padding:0 4px;flex-shrink:0;min-width:24px;min-height:24px}/* #1827: measured 19x14 on desktop, under the 24px floor (WCAG 2.2 2.5.8) */
+.dock-head .close-btn,#var-panel-close{margin-left:auto;font-size:var(--fs-lg);padding:0 4px;flex-shrink:0;min-width:24px;min-height:24px}/* #1827: measured 19x14 on desktop, under the 24px floor (WCAG 2.2 2.5.8) */
 /* #1399: the .on rules now declare a transition of their own (see the visibility note on #fn-panel),
    which outranks a plain #var-panel override, so the reduce rule has to name both states. It also
    only ever covered one of the three docked panels; the siblings slide under reduce today. */
@@ -2927,9 +2919,11 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
   /* UXP-260: the base header's flex-wrap MOVED to the base rules — it was never touch-specific.
      A narrow desktop window has the same problem and used to get none of the remedy. Do not
      re-add it here. */
-  /* calendar view chrome: the agenda's .cal-nav touch rule doesn't reach the base view's
-     own controls; the chips are the tap-to-zoom door and get a real tap height */
-  .cv-btn{min-width:32px;min-height:32px}
+  /* calendar view chrome: the nav takes the shared touch size; the chips are the
+     tap-to-zoom door and get a real tap height */
+  .cv-btn{min-width:36px;height:36px;font-size:var(--fs-xl)}
+  .cv-today{padding:0 12px;font-size:var(--fs-xs)}
+  .cv-more{min-height:32px}
   .cv-chip{padding:4px 4px}
   /* the shared column/rows menu rows match the .cmd-item touch idiom */
   .mt-col-item{padding:10px}
@@ -3056,11 +3050,12 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
    2px accent ring (the app's one focus indicator), instead of the per-browser default. */
 .collapse-btn:focus-visible,.crumb:focus-visible,.fn-key:focus-visible,#storage-warn-close:focus-visible,
 .bullet:focus-visible,.lvl-btn:focus-visible,.tbtn-toggle:focus-visible,.io-btn:focus-visible,.io-chip:focus-visible,
-.var-pick-card:focus-visible,.dice-edit:focus-visible,.mk-edit:focus-visible,.gr-edit:focus-visible,
+.io-seg-btn:focus-visible,.dice-edit:focus-visible,.mk-edit:focus-visible,.gr-edit:focus-visible,
 .math-edit:focus-visible,.var-edit:focus-visible,.est-edit:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 /* menu rows: inset ring so the scrollable panel doesn't clip it (matches #bpop) */
 #io-card:focus,#file-menu:focus,#graph-panel:focus,#timeline-panel:focus,.scroll-hold:focus{outline:none}   /* the panel itself, not a control: a click on a blank part of it, or focusOnOpen */
-#file-menu .cmd-item:focus-visible,.mt-col-item:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+#file-menu .cmd-item:focus-visible,.mt-col-item:focus-visible,.var-pick-card:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+#file-menu .cmd-item:not(.cur,.is-disabled):focus-visible{background:color-mix(in srgb,var(--acc) 10%,transparent)}/* focus is the hover tint plus the ring; a chosen row keeps its 16% */
 /* reduced motion (UXP-17): collapse every animation/transition to imperceptible.
    Additive and global — subsumes the two earlier per-widget rules. */
 @media(prefers-reduced-motion:reduce){
@@ -3251,7 +3246,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
         <div class="cmd-item" id="btn-datapacks"><div class="cmd-icon" data-fa="fa-solid fa-box" data-fb="📦">📦</div><div class="cmd-info"><span class="cmd-label">Reusable packs</span><span class="cmd-desc">Your text generators and variables, bundled to reuse or share across documents</span></div></div>
         <div class="cmd-item" id="btn-calendar"><div class="cmd-icon" data-fa="fa-solid fa-calendar-days" data-fb="📅">📅</div><div class="cmd-info"><span class="cmd-label">Custom calendar</span><span class="cmd-desc">Give this document your world's months, weeks, and eras</span></div></div>
         <div class="cmd-item" id="btn-units"><div class="cmd-icon" data-fa="fa-solid fa-scale-balanced" data-fb="⇄">⇄</div><div class="cmd-info"><span class="cmd-label">Custom units</span><span class="cmd-desc">Define your own units, then convert with {= convert(x, from, to)}</span></div></div>
-        <div class="cmd-item" id="btn-rolllog" role="button" aria-pressed="false"><div class="cmd-icon" data-fa="" data-fb="⚄">⚄</div><div class="cmd-info"><span class="cmd-label" id="rolllog-label">Log random results: Off</span><span class="cmd-desc">Record every roll, generator, oracle and pick to a dated log. Set a home with the bullet menu.</span></div></div>
+        <div class="cmd-item" id="btn-rolllog" role="button" aria-pressed="false"><div class="cmd-icon" data-fa="fa-solid fa-scroll" data-fb="⚄">⚄</div><div class="cmd-info"><span class="cmd-label" id="rolllog-label">Log random results: Off</span><span class="cmd-desc">Record every roll, generator, oracle and pick to a dated log. Set a home with the bullet menu.</span></div></div>
         <div class="cmd-item" id="btn-webimages" role="button" aria-pressed="false"><div class="cmd-icon" data-fa="fa-regular fa-image" data-fb="🖼">🖼</div><div class="cmd-info"><span class="cmd-label" id="webimages-label">Web images: Off</span><span class="cmd-desc" id="webimages-desc">Loading a picture from the web reveals your reading to its host. Off keeps this document private; local files always show.</span></div></div>
         <div class="cmd-item" id="btn-rolllog-goto" role="button" style="display:none"><div class="cmd-icon" data-fa="fa-solid fa-arrow-up-right-from-square" data-fb="↗">↗</div><div class="cmd-info"><span class="cmd-label">Go to your random results</span><span class="cmd-desc">Jump to the point your rolls are recorded under</span></div></div>
         <button class="cmd-item" type="button" id="btn-install" style="display:none;width:100%;text-align:left;background:none;border:0;font:inherit;color:inherit;cursor:pointer" aria-label="Install Pointliner as an app" hidden><div class="cmd-icon" data-fa="fa-solid fa-download" data-fb="⤓">⤓</div><div class="cmd-info"><span class="cmd-label">Install Pointliner</span><span class="cmd-desc">Keep it on your machine, works offline</span></div></button>
@@ -3260,7 +3255,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
       <div class="fm-cat" data-cat="learn">
         <div class="fm-cat-head">Learn &amp; help</div>
         <div class="cmd-item" id="btn-guide"><div class="cmd-icon" data-fa="fa-solid fa-circle-question" data-fb="?">?</div><div class="cmd-info"><span class="cmd-label">Help &amp; guide</span><span class="cmd-desc">Shortcuts and every feature, explained with examples</span></div><span class="cmd-key" id="guide-key"></span></div>
-        <div class="cmd-item" id="btn-starters"><div class="cmd-icon" data-fa="fa-solid fa-clone" data-fb="🎲">🎲</div><div class="cmd-info"><span class="cmd-label">Templates &amp; examples</span><span class="cmd-desc">Open the gallery: a tracker, a planner, a dashboard, an oracle, and more, each fully live</span></div></div>
+        <div class="cmd-item" id="btn-starters"><div class="cmd-icon" data-fa="fa-solid fa-stamp" data-fb="⧉">⧉</div><div class="cmd-info"><span class="cmd-label">Templates &amp; examples</span><span class="cmd-desc">Open the gallery: a tracker, a planner, a dashboard, an oracle, and more, each fully live</span></div></div>
         <a class="cmd-item" href="https://github.com/zntznt/pointliner/blob/main/guide/README.md" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;display:none" id="btn-webguide" hidden><div class="cmd-icon" data-fa="fa-solid fa-book" data-fb="📖">📖</div><div class="cmd-info"><span class="cmd-label">Full guide online</span><span class="cmd-desc">Deep guides and cookbook on the web</span></div></a>
         <a class="cmd-item" href="https://github.com/zntznt/pointliner" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;display:none" id="btn-github" hidden><div class="cmd-icon" data-fa="fa-brands fa-github" data-fb="⌥">⌥</div><div class="cmd-info"><span class="cmd-label">GitHub</span><span class="cmd-desc">View source</span></div></a>
       </div>
@@ -3390,12 +3385,12 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
      docked panels (variables, graph, timeline, agenda, capture, journal) all carry this; these two
      did not, and read as bare `generic` nodes in the accessibility tree. -->
 <div id="fn-panel" role="region" aria-labelledby="fn-panel-hd">
-  <div class="fn-panel-hd" id="fn-panel-hd">Footnotes</div>
+  <div class="dock-head"><div class="fn-panel-hd" id="fn-panel-hd">Footnotes</div><button type="button" class="close-btn" id="fn-panel-close" data-fa="fa-solid fa-xmark" data-fb="✕" aria-label="Close Footnotes panel" title="Close">✕</button></div>
   <div id="fn-list"></div>
 </div>
 <!-- backlinks panel -->
 <div id="bl-panel" role="region" aria-labelledby="bl-panel-hd">   <!-- #1473: see #fn-panel -->
-  <div class="fn-panel-hd" id="bl-panel-hd">Linked from</div>
+  <div class="dock-head"><div class="fn-panel-hd" id="bl-panel-hd">Linked from</div><button type="button" class="close-btn" id="bl-panel-close" data-fa="fa-solid fa-xmark" data-fb="✕" aria-label="Close Linked from panel" title="Close">✕</button></div>
   <div id="bl-list"></div>
 </div>
 <!-- polite live region: announces value changes (e.g. pick re-rolls) to AT -->
@@ -11463,7 +11458,9 @@ function placeToast() {
   if (!el) return;
   el.style.bottom = flashBottom(); el.style.marginBottom = '0px';
   const ceiling = Math.max(window.visualViewport?.offsetTop || 0, document.getElementById('toolbar').getBoundingClientRect().bottom);
-  el.style.marginBottom = toastLift(el.getBoundingClientRect(), at?.isContentEditable ? caretRectIn(at) : null, ceiling) + 'px';
+  const footer = document.querySelector('#io-back.on #io-card > .io-foot, #io-back.on .builder-pane > .io-foot');
+  const avoid = footer ? footer.getBoundingClientRect() : at?.isContentEditable ? caretRectIn(at) : null;
+  el.style.marginBottom = toastLift(el.getBoundingClientRect(), avoid, ceiling) + 'px';
 }
 function reseatToast() { if (document.getElementById('flash-hint')?.style.opacity === '1') placeToast(); }
 document.addEventListener('selectionchange', reseatToast);
@@ -15081,13 +15078,14 @@ function mtMoveRowTo(node, from, to) {
 // Reuses the agenda's pure cells model (agendaMonthCells over calendarMonthGrid);
 // the month anchor is session-only view state (like the agenda's own month). Rows
 // without a parseable date are surfaced in a strip, never silently dropped (P4).
-const _calMonthByNode = new Map();   // nodeId -> epochDay anchor (session-only)
+const _calMonthByNode = new WeakMap();   // node -> { anchor, openDay }, never serialized
 function buildCalendarWidget(node, model, readOnly) {
   const collapsed = mtCollapsedHost(node, model, readOnly, 'mt-cal-host'); if (collapsed) return collapsed;
   const di = node.view.dateBy;
   const lastRow = mtLastDataRow(node, model);
   const { items, undated } = calBaseItems(model, di, lastRow);
-  const anchor = _calMonthByNode.get(node.id) ?? dueDateToday();
+  const view = _calMonthByNode.get(node);
+  const anchor = view?.anchor ?? dueDateToday();
   const cells = agendaMonthCells(items, anchor);
   // #527: calMonthTitle speaks the active calendar ("Hammer 1005"), in the same CAL_MONTHS voice
   // as every other month pane, never the LOCALE-dependent toLocaleDateString (P1).
@@ -15109,10 +15107,13 @@ function buildCalendarWidget(node, model, readOnly) {
   for (const cell of cells) {
     h += `<div class="cv-cell${cell.inMonth ? '' : ' cv-out'}${cell.isToday ? ' cv-today-cell' : ''}">`
       + `<span class="cv-dom">${cell.dom}</span>`;
-    cell.items.slice(0, 3).forEach(it => {
+    const more = cell.items.length - 3, open = more > 0 && view?.openDay === cell.epochDay;
+    (open ? cell.items : cell.items.slice(0, 3)).forEach(it => {
       h += `<div class="cv-chip">${mtCellHtml(node, String(model.rows[it.r]?.[0] || ''), 0)}</div>`;
     });
-    if (cell.items.length > 3) h += `<div class="cv-more">+${cell.items.length - 3}</div>`;
+    if (more > 0) h += `<button type="button" class="agd-more cv-more" data-day="${cell.epochDay}" aria-expanded="${open}"`
+      + ` aria-label="${escQ((open ? 'Show less' : `Show ${more} more row${more === 1 ? '' : 's'}`) + ' for ' + calDayLabel(cell.epochDay))}">`
+      + `${open ? 'Show less' : `+${more} more`}</button>`;
     h += '</div>';
   }
   h += '</div>';
@@ -15120,17 +15121,21 @@ function buildCalendarWidget(node, model, readOnly) {
     h += `<div class="cv-undated">${undated.length} row${undated.length === 1 ? '' : 's'} without a date (shown in Table view)</div>`;
   host.innerHTML = h;
   mtWireBaseChrome(host, node);
-  host.querySelectorAll('.cv-btn').forEach(b => {
-    const go = () => {
-      const nav = +b.dataset.nav;
-      const cur = _calMonthByNode.get(node.id) ?? dueDateToday();
-      _calMonthByNode.set(node.id, nav === 0 ? dueDateToday() : addMonths(cur, nav));
-      refreshTable(node);   // rebuilds the widget: restore focus to the same nav control
-      mtHost(node.id)?.querySelector(`.cv-btn[data-nav="${nav}"]`)?.focus();
+  host.querySelectorAll('.cv-btn, .cv-more').forEach(b => {
+    const activate = () => {
+      const nav = b.dataset.nav, day = Number(b.dataset.day);
+      const refocus = nav != null || b === document.activeElement, x = host.scrollLeft;
+      if (nav != null) _calMonthByNode.set(node, { anchor: +nav === 0 ? dueDateToday() : addMonths(anchor, +nav) });
+      else _calMonthByNode.set(node, { anchor, openDay: view?.openDay === day ? null : day });
+      const fresh = buildTableWidget(node, readOnly);   // not refreshTable: it re-runs the formulas, which writes node.text
+      host.replaceWith(fresh); sayLongDecimalShown(); scheduleReconcile();
+      fresh.scrollLeft = x;
+      if (refocus) fresh.querySelector(nav != null ? `.cv-btn[data-nav="${nav}"]` : `.cv-more[data-day="${day}"]`)?.focus();
     };
-    b.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); go(); });
+    b.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); });
+    b.addEventListener('click', e => { e.stopPropagation(); activate(); });
     b.addEventListener('keydown', e => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); go(); }
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); activate(); }
     });
   });
   return host;
@@ -16873,21 +16878,42 @@ function attachDateCalendar(input, host, isDate, onPicked) {
 // openInsertDialog and openVarDialog DISABLE their commit (a visible state), but Enter in a field
 // still reaches their submit, so that path refuses through here too (#1777).
 function refuseDialogSave(input, why) {
-  announce(why);                                    // P4: a failed action is an event, not a state
+  announce(why);
+  const note = document.createElement('div');
+  note.className = 'io-refusal';
+  note.textContent = why;
   if (input) {
-    // the field focus is about to land on says so on arrival, which is what makes the focus
-    // move mean something
+    markFieldInvalid(input, false);
+    note.id = 'refusal-' + uid();
+    const details = input.closest('details');
+    if (details) details.open = true;
+    (input.closest('.props-list-row') || input).after(note);
     input.setAttribute('aria-invalid', 'true');
+    input.setAttribute('aria-errormessage', note.id);
+    input.addEventListener('input', clearRefusal, true);
     input.focus();
+  } else {
+    const foot = ioCard.querySelector('.io-foot');
+    ioCard.querySelector('.io-refusal-general')?.remove();
+    note.classList.add('io-refusal-general');
+    if (foot) foot.before(note); else ioCard.appendChild(note);
   }
-  return false;                                     // callers `return refuseDialogSave(...)`
+  return false;
 }
-// A field stops claiming to be invalid the moment it is not. Without this the attribute is a stale
-// lie the next time focus lands there.
+
+function clearRefusal(e) { markFieldInvalid(e.currentTarget, false); }
+
 function markFieldInvalid(input, bad) {
   if (!input) return;
   if (bad) input.setAttribute('aria-invalid', 'true');
-  else input.removeAttribute('aria-invalid');
+  else {
+    input.removeAttribute('aria-invalid');
+    const id = input.getAttribute('aria-errormessage');
+    if (!id) return;
+    document.getElementById(id)?.remove();
+    input.removeAttribute('aria-errormessage');
+    input.removeEventListener('input', clearRefusal, true);
+  }
 }
 // #1506: the inline message under a field is NAMED, like the io-preview divs (UXP-281).
 // `role="group"` is load-bearing: a bare <div> maps to `generic`, and ARIA-in-HTML prohibits naming
@@ -20687,7 +20713,7 @@ function armChromeReturn() {
   if (lastEdit && Date.now() - lastEdit.t < 400) chromeReturn = { id: lastEdit.id, offset: lastEdit.offset };
 }
 
-function restoreChromeReturn() {
+function restoreChromeReturn(closedDock) {
   if (!chromeReturn) return false;
   const { id, offset } = chromeReturn;
   chromeReturn = null;
@@ -20705,6 +20731,8 @@ function restoreChromeReturn() {
     if (!el || !node) return;
     if (node.type === 'base') { el.focus(); return; }
     if (!el.dataset.editing) enterEdit(el, node);
+    // A keyboard Close returns to the edit, not to the panel that edit normally opens.
+    if (closedDock) el.dataset.closedDock = closedDock;
     el.focus();
     // offset is in unfolded (edit-mode) coordinates; clamp in case exitEdit's
     // refold/promote changed the text length. null → end of text.
@@ -21253,8 +21281,8 @@ function attachContentEvents(content, node) {
     if (!content.dataset.editing) enterEdit(content, node);
     clearTimeout(fnHideTimer);
     const refs = getFnRefs(node.text);
-    if (refs.length) { fnLocked = true; showFnPanel(node.id); } else hideFnPanel();
-    updateBlPanel(node.id);
+    if (refs.length && content.dataset.closedDock !== 'fn-panel') { fnLocked = true; showFnPanel(node.id); } else hideFnPanel();
+    if (content.dataset.closedDock !== 'bl-panel') updateBlPanel(node.id);
   });
   content.addEventListener('blur', () => {
     if (_vlPreservingFocus) return;   // the virtual-list rebuild restores this focus itself
@@ -21267,6 +21295,7 @@ function attachContentEvents(content, node) {
     // can be open: the base branch never wires the input listener that opens them.
     if (_pickerMousedownActive) return;
     if (content.dataset.editing) exitEdit(content, node);
+    delete content.dataset.closedDock;
     fnLocked = false;
     scheduleFnHide();
     scheduleBlHide();
@@ -21305,7 +21334,7 @@ function attachContentEvents(content, node) {
     checkTagTrigger(content, node.id);
     checkEmojiTrigger(content, node.id);
     updateSelToolbar();
-    updateFnPanel(node);
+    if (content.dataset.closedDock !== 'fn-panel' || fnNodeId === node.id) updateFnPanel(node);
   });
   // IME: composition updates arrive as input events with isComposing=true, which
   // skip the gr-src normalize above. Normalize once when the composition commits,
@@ -25258,7 +25287,7 @@ function bulletPointActions(node, bulletEl) {
         }
       } },
     // #918: make THIS point the roll-log home, and turn logging on so rolls start landing here.
-    { sec:'More', icon:{ fa:'', fb:'⚄' },
+    { sec:'More', icon:{ fa:'fa-solid fa-scroll', fb:'⚄' },
       label: root.rollLog?.targetId === nodeId ? 'Unset as roll-log home' : 'Log random results here',
       fn: () => {
         hideBpop();
@@ -25386,11 +25415,11 @@ function bulletPointActions(node, bulletEl) {
       fn: () => { pushUndo(); node.children.sort((a,b) => compareTodo(a.text, b.text)); markDirty(); render(); hideBpop(); },
     });
     // Sort children by date properties (only when ≥1 child carries the prop)
-    for (const [key, icon] of [['due', '📅'], ['start', '📅']]) {
+    for (const key of ['due', 'start']) {
       if (node.children.some(c => (c.props || []).some(p => p.key.toLowerCase() === key))) {
         const label = key === 'due' ? 'Sort children by due date' : 'Sort children by start date';
         actions.push({
-          sec:'Organize', icon: { fb:icon },
+          sec:'Organize', icon: { fa:'fa-solid fa-calendar-day', fb:'📅' },
           label,
           fn: () => { pushUndo(); sortChildrenByProp(node, key); markDirty(); render(); hideBpop(); },
         });
@@ -26942,6 +26971,8 @@ const dialogSession = (() => {
       if (!keep || !isOpen()) returnTo = to === undefined ? dialogReturnTarget() : to;
       onCancel = cancel;
       ioBack.classList.add('on');
+      // An action can flash a message just before opening the card. Measure after the footer mounts.
+      requestAnimationFrame(reseatToast);
     },
     cancel() { (onCancel || closeIo)(); },
     dropReturn() { returnTo = null; },
@@ -27507,6 +27538,7 @@ function openInsertDialog(opts) {
   const valid = () => opts.fields.every(f => !f.required || vals()[f.key]) && (!opts.validate || opts.validate(vals()));
   function validate() {
     okBtn.disabled = !valid();
+    root.querySelector('.io-refusal-general')?.remove();
     for (const k in inputs) markFieldInvalid(inputs[k], false);   // a refusal's mark lasts until the next edit
   }
   function submit() {
@@ -43523,6 +43555,17 @@ blPanelEl.addEventListener('mouseenter', () => clearTimeout(blHideTimer));
 blPanelEl.addEventListener('mouseleave', scheduleBlHide);
 blPanelEl.addEventListener('mousedown', e => e.preventDefault());
 
+for (const [panel, hide] of [[fnPanelEl, hideFnPanel], [blPanelEl, hideBlPanel]]) {
+  document.getElementById(panel.id + '-close').addEventListener('click', () => {
+    const subjectId = panel.contains(document.activeElement) ? panelSubjectId(panel.id) : null;
+    if (subjectId != null) document.activeElement.blur();
+    hide();
+    if (subjectId == null) return;   // a pointer close left the editor focused
+    if (restoreChromeReturn(panel.id)) return;
+    if (flatIndex.has(subjectId)) moveRowCursor(subjectId);
+  });
+}
+
 // ─── variables overview panel ─────────────────────────────────────────────────
 // Read-only list of every declared variable + its resolved value (UXP-9 / P2-4).
 // Toggled with Ctrl/Cmd+Shift+V; re-renders on markDirty while open so it stays
@@ -43635,7 +43678,7 @@ function updateVarPanelContent() {
   if (!names.length) {
     const empty = document.createElement('div');
     empty.style.cssText = 'font-size:var(--fs-sm);color:var(--muted);padding:4px 0;width:100%';
-    empty.textContent = 'No variables declared.';
+    empty.textContent = 'No variables yet. Type {budget := 500} in a point to create one.';
     list.appendChild(empty);
     return;
   }
@@ -45518,19 +45561,20 @@ function closeFileMenuToCaret() { const back = chromeReturn; closeFileMenu(); ch
 // The rows the arrows rove over = only the visible ones: excludes capability-hidden rows, rows the
 // search filtered out, and every row in a non-active category (offsetParent is null when any ancestor
 // is display:none), unlike a style.display check. (#603)
-const fmItems = () => [...fileMenu.querySelectorAll('.cmd-item')].filter(el => el.offsetParent !== null);
+const fmRows = '.cmd-item:not(#fm-levels-row), #fm-levels .lvl-btn';
+const fmItems = () => [...fileMenu.querySelectorAll(fmRows)].filter(el => el.offsetParent !== null);
 const fmNavBtns = () => [...fileMenu.querySelectorAll('.guide-nav-btn')];
 // Only the plain <div> rows get role=button; the two external-link <a> rows keep
 // their native link semantics (a SR announces "opens in new window") and the native
 // <button> (Install) keeps its own role. tabindex=-1 on all of them so arrow-roving owns
 // the tab order (they're reachable by arrows/Tab-wrap, not the page tab sequence).
-fileMenu.querySelectorAll('.cmd-item').forEach(it => {
+fileMenu.querySelectorAll(fmRows).forEach(it => {
   if (it.tagName === 'DIV' && !it.hasAttribute('role')) it.setAttribute('role', 'button');   // preserve radio/checkbox roles on the settings cards
   it.setAttribute('tabindex', '-1');
 });
 // Three focus zones: the search input, the category nav, and the visible action rows. (#603)
 // Arrows move within a zone and cross between them (search ↕ nav/rows; nav → rows); Tab wraps the
-// whole [search, nav, rows] order (aria-modal contract); Enter/Space activates. Added ALONGSIDE the
+// whole dialog (aria-modal contract); Enter/Space activates. Added ALONGSIDE the
 // pointer path — rows keep their own click handlers, so the caret invariant is untouched.
 fileMenu.addEventListener('keydown', e => {
   const search = document.getElementById('fm-search');
@@ -45542,13 +45586,14 @@ fileMenu.addEventListener('keydown', e => {
 
   if (e.key === 'Escape') {
     e.preventDefault();
+    e.stopPropagation();
     if (onSearch && search.value) { search.value = ''; fmApplySearch(''); return; }   // first Escape clears a query
     closeFileMenuToCaret(); return;
   }
-  if (e.key === 'Tab') {   // trap: cycle search → nav → rows → search
+  if (e.key === 'Tab') {   // trap: search → guidance, Close → nav → every control in the pane, as laid out → search
     e.preventDefault();
-    const tierInd = document.getElementById('fm-tier-ind');
-    const order = [search, tierInd, ...navBtns, ...rows].filter(Boolean);
+    const inPane = [...fileMenu.querySelectorAll('#file-name, .acc-swatch, ' + fmRows)].filter(el => el.offsetParent !== null);
+    const order = [search, ...fileMenu.querySelectorAll('#fm-tier-ind, #fm-close'), ...navBtns, ...inPane].filter(Boolean);
     const d = e.shiftKey ? -1 : 1, at = order.indexOf(active), i = at < 0 && d < 0 ? 0 : at;   // from the panel itself: the first, or the last
     order[(i + d + order.length) % order.length]?.focus();
     return;
@@ -45557,6 +45602,7 @@ fileMenu.addEventListener('keydown', e => {
     if (onSearch && e.key === ' ') return;   // typing space in the search box is a space, not an activate
     e.preventDefault();
     if (onNav) { active.click(); fmItems()[0]?.focus(); return; }   // pick the category, dive into it
+    if (onSearch && rows[0]?.matches('.lvl-btn')) { rows[0].focus(); return; }
     if (onSearch) {
       if (!rows.length) { announce(fmEmptyMessage()); return; }
       rows[0].click();   // Enter runs the first filtered result; arrows remain available to choose another.
@@ -46055,9 +46101,9 @@ document.getElementById('btn-restore')?.addEventListener('click', async (e) => {
       return;
     }
     // while editing, keep keys away from the file-menu handlers
-    if (e.key === 'Enter')  { e.preventDefault(); e.stopPropagation(); fn.blur(); }       // commit via blur
+    if (e.key === 'Enter')  { e.preventDefault(); e.stopPropagation(); fn.blur(); fn.focus(); }   // commit via blur, keep your place
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(false); } // cancel
-    else { e.stopPropagation(); }
+    else if (e.key !== 'Tab') { e.stopPropagation(); }   // Tab: the menu moves focus, and the blur commits
   });
   fn.addEventListener('blur', () => end(true));
 })();
@@ -48872,14 +48918,14 @@ function showBuilderForm(cmd, pane) {
           (f.options || []).map(o => '<option value="' + escAttr(o) + '">' + escHtml(o) + '</option>').join('') +
         '</select>'
       : '<input class="builder-field-input" id="' + fid + '" type="' + (f.type || 'text') + '" placeholder="' + escAttr(f.placeholder || f.label) + '" data-bf="' + f.name + '"' + (f.required ? ' aria-required="true" required' : '') + '>';
-    html += '<div class="builder-field">' +
+    html += '<div class="builder-field io-field">' +
       '<label class="builder-field-label" for="' + fid + '">' + escHtml(f.label) + (f.required ? ' <span class="builder-field-req" aria-hidden="true">*</span>' : '') + '</label>' +
       control +
     '</div>';
   }
   html += '<div class="builder-form-actions">' +
-    '<button class="builder-form-submit" type="button">Insert</button>' +
-    '<button class="builder-form-cancel" type="button">Cancel</button>' +
+    '<button class="builder-form-cancel io-btn" type="button">Cancel</button>' +
+    '<button class="builder-form-submit io-btn primary" type="button">Insert</button>' +
   '</div></div>';
   pane.innerHTML = html;
   // Focus first input
@@ -48915,7 +48961,7 @@ function builderFormApply(cmd, pane) {
   for (const f of cfg.fields) {
     const el = pane.querySelector('[data-bf="' + f.name + '"]');
     const v = (el?.value || '').trim();
-    if (f.required && !v) { announce(f.label + ' is required'); el?.focus(); return; }   // P4: no silent refocus
+    if (f.required && !v) return refuseDialogSave(el, 'Not inserted. ' + f.label + ' is required.');
     vals[f.name] = v;
   }
   const st = builderState;
@@ -49085,6 +49131,16 @@ function syncBuilderBtn() {
   btn.classList.toggle('active', on);
 }
 
+// A software keyboard can shrink and pan the visual viewport without changing dvh.
+// Both layouts follow the keyboard, not pinch zoom.
+function fitBuilderViewport() {
+  const vv = window.visualViewport;
+  if (!vv || !ioCard.classList.contains('builder-open') || vv.scale > 1) return;
+  ioCard.style.setProperty('--builder-top', vv.offsetTop + 'px');
+  ioCard.style.setProperty('--builder-height', vv.height + 'px');
+}
+for (const type of ['resize', 'scroll']) window.visualViewport?.addEventListener(type, fitBuilderViewport);
+
 // The builder's visible front door (UXP-178): open it WITHOUT a typed /@{ trigger, from the
 // toolbar button, the /builder verb, or Ctrl/Cmd+K — in any verbosity tier (explicit intent is
 // honored regardless of the Guided-only typed-trigger gate). It resolves the point the user means,
@@ -49121,6 +49177,9 @@ function openBuilder(origin) {
   hideSlashMenu(); hideBraceMenu();
   armChromeReturn();
   ioCard.classList.add('builder-open');
+  ioCard.style.removeProperty('--builder-height');
+  ioCard.style.removeProperty('--builder-top');
+  fitBuilderViewport();
   ioCard.setAttribute('aria-label', 'All commands');
   ioCard.setAttribute('aria-labelledby', 'builder-title');   // UXP-181
   syncBuilderBtn();
@@ -49213,8 +49272,7 @@ function openBuilder(origin) {
     nav.querySelectorAll('.cmd-icon').forEach((el, i) => setIcon(el, { fa: vis[i].fa || '', fb: vis[i].icon || vis[i].trigger || '{' }));
   }
 
-  // The empty-state words, read back off the RENDERED node rather than re-spelled, so the
-  // announcement cannot drift from what is on screen (the announceOverlayCount precedent). (#1474)
+  // Announce the rendered empty state verbatim.
   function builderEmptyMessage() {
     return (nav.querySelector('.builder-no-results')?.textContent || 'No commands match your search.').trim();
   }
@@ -49338,6 +49396,9 @@ function openBuilder(origin) {
   });
   // Pane: Shift+Tab back to nav, Escape closes
   pane.addEventListener('keydown', e => {
+    const form = e.target.closest('.builder-form');
+    if (form && e.key === 'ArrowLeft' && e.target.matches('input, select')) return;
+    if (form && e.key === 'Tab' && e.shiftKey && e.target !== form.querySelector('.builder-field-input')) return;
     if (e.key === 'ArrowLeft' || (e.key === 'Tab' && e.shiftKey)) {
       e.preventDefault();
       const active = nav.querySelector('.builder-item.active');
@@ -51831,7 +51892,7 @@ function openImportDialog() {
 // online. Reuses the openTemplatePicker component shape (io-card head + pick rows + footer) so it
 // looks and keyboard-behaves like every other picker. The link is the sanctioned egress that
 // already exists as the File menu's "Full guide online" row.
-const STARTER_ICON = { fa: 'fa-solid fa-dice-d20', fb: '🎲' };
+
 // The six starters the Welcome chooser leads with. Everyday domains a stranger
 // recognizes on sight (IA-3: speak in problems, not in features). The LEAD row is entirely
 // everyday, so RPG framing does not set the tone for someone here to plan dinner. The origin is
@@ -51876,7 +51937,7 @@ function openStarterGallery(opts = {}) {
   ioCard.classList.toggle('welcome', welcome);
 
   const title = welcome ? 'Welcome to Pointliner' : 'Templates & examples';
-  ioCard.appendChild(dialogHead({ icon: STARTER_ICON, title }));
+  ioCard.appendChild(dialogHead({ icon: TEMPLATE_ICON, title }));
 
   const intro = document.createElement('p');
   intro.className = 'io-lede';

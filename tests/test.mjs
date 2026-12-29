@@ -14377,11 +14377,10 @@ test('#1520 the builder row gives the name the width and stacks the syntax', () 
   assert.ok(_src.includes('.builder-item>.cmd-info{display:flex;flex-direction:column;min-width:0;flex:1;gap:1px}'),
     'the name column must not carry a min-width floor: it overflows the nav instead of wrapping');
 
-  // UXP-171's remedy is UNTOUCHED. Its `.builder-nav{width:150px}` inside the narrow media query is
-  // the proximate cause of the squeeze, and widening or removing it trades this bug for that one
-  // ("Builder has no responsive layout"). The fix is at the ROW, not the column.
-  assert.ok(_src.includes('\n  .builder-nav{width:150px}'),
-    "UXP-171's narrow builder nav must survive — reverting it is not the fix");
+  // UXP-171: phone list and detail each get the full width, never a desktop sidebar.
+  assert.ok(_src.includes('\n  .builder-body{flex-direction:column}') &&
+    _src.includes('\n  .builder-nav{width:100%;max-height:40%;'),
+    'the narrow command list stacks above the detail pane');
   assert.ok(_src.includes('\n.builder-nav{width:260px;'),
     'and the wide default is unchanged too');
 });
@@ -23928,7 +23927,7 @@ test('#1794: every accent preset reads at 4.5:1 as text on every surface it sits
   const pills = [...light.keys()].filter(k => k.startsWith('--pill-'));
   assert.equal(pills.length, 7, 'expected seven pill family hues');
   const pct = (re, what) => { const m = CSS_TEXT.match(re); assert.ok(m, `${what} not found: re-point this guard`); return m[1] / 100; };
-  const pillMix = pct(/\.est-pill\{\s*padding:[^}]*background:color-mix\(in srgb,var\(--pill\) ([\d.]+)%,transparent\)/, 'the pill family tint');
+  const pillMix = pct(/\.est-pill\{[^}]*background:color-mix\(in srgb,var\(--pill\) ([\d.]+)%,transparent\)/, 'the pill family tint');
   const hoverMix = pct(/\.dice-roll:hover\{[^}]*background:color-mix\(in srgb,var\(--acc\) ([\d.]+)%,transparent\)/, 'the pill hover tint');
   const failures = [];
   let checked = 0;
@@ -23976,7 +23975,7 @@ test('#1817: --muted reads at 4.5:1 on the page, the panels, every pill tint and
   const pills = [...light.keys()].filter(k => k.startsWith('--pill-'));
   assert.equal(pills.length, 7, 'expected seven pill family hues');
   const pct = (re, what) => { const m = CSS_TEXT.match(re); assert.ok(m, `${what} not found: re-point this guard`); return m[1] / 100; };
-  const pillMix = pct(/\.est-pill\{\s*padding:[^}]*background:color-mix\(in srgb,var\(--pill\) ([\d.]+)%,transparent\)/, 'the pill family tint');
+  const pillMix = pct(/\.est-pill\{[^}]*background:color-mix\(in srgb,var\(--pill\) ([\d.]+)%,transparent\)/, 'the pill family tint');
   const hoverMix = pct(/\.dice-roll:hover\{[^}]*background:color-mix\(in srgb,var\(--acc\) ([\d.]+)%,transparent\)/, 'the pill hover tint');
   // the expression echoes really are muted ink: if one moves to another token, measure that instead
   for (const sel of ['.math-expr', '.est-pill .est-expr', '.dice-rolls'])
@@ -24082,6 +24081,30 @@ test('#1819: no :focus-visible rule suppresses the outline, and box-shadow rings
   // the issue's named doors stay covered (identity, not just "the census passed")
   for (const x of ['.ghost-row', '.tpl-pick', '.rp-chip', '.mt-promote', '.web-img-blocked', '.pack-tpl-rm'])
     assert.ok(hasOutline.has(x + ':focus-visible'), `${x}:focus-visible lost its forced-colors outline`);
+});
+
+// The outline says focus and nothing else. The chosen accent swatch used it too, and won the cascade, so
+// focus on the current colour could not be seen.
+test('focus and selection use different channels, so a control can show both', () => {
+  const selsOf = r => r.sel.split(',').map(x => x.trim());
+  const at = sel => { const i = CSS_RULES.findIndex(r => selsOf(r).includes(sel)); assert.ok(i >= 0, `${sel}: rule not found`); return i; };
+  const bodies = sel => { at(sel); return CSS_RULES.filter(r => selsOf(r).includes(sel)).map(r => r.body).join(';'); };
+
+  const chosen = nonEmpty(CSS_RULES.filter(r => selsOf(r).some(x => /\.(?:on|cur|sel|selected|active)$/.test(x))), 'selected-state rules');
+  assert.deepEqual(chosen.filter(r => /(?:^|;)\s*outline|var\(--ring\)/.test(r.body)).map(r => r.sel), [], 'a selected state wears the focus outline or glow');
+  const faint = nonEmpty(CSS_RULES.filter(r => /:focus-visible/.test(r.sel)), ':focus-visible rules').filter(r => /outline(?:-color)?:[^;]*var\(--ring\)/.test(r.body));
+  assert.deepEqual(faint.map(r => r.sel), [], 'a focus outline at 25% accent');
+
+  for (const x of ['.acc-swatch', '.appr-swatch', '.appr-icon', '.fm-tier-ind', '.fm-choice', '.mt-col-item', '.tp-chip', '.io-seg-btn', '.var-pick-card', '.rp-chip', '.cal-day', '.clock', '.act-pill'])
+    assert.match(bodies(x + ':focus-visible'), /outline:2px solid var\(--acc\)/, `${x}: the standard ring`);
+  assert.match(bodies('.var-pick-card:focus-visible'), /outline-offset:-2px/, 'inside the card: its scroller clips an outer ring');
+  assert.doesNotMatch(bodies('.fm-tier-ind:focus-visible'), /border-radius/, 'the badge keeps its pill shape');
+
+  assert.match(bodies('.acc-swatch.on'), /border:2px solid var\(--fg\)/, 'the chosen colour is ringed inside its disc');
+  for (const x of ['.fm-choice.cur', '.fm-choice.cur:hover', '.mt-col-item.on', '.tp-chip.cur', '.bpop-type.cur', '.io-seg-btn.on', '.var-pick-card.selected'])
+    assert.match(bodies(x), /background:color-mix\(in srgb,var\(--acc\) 16%,transparent\)/, `${x}: the selected tint`);
+  assert.ok(at('.mt-col-item.on') > at('.mt-col-item:focus'), 'equal specificity: the selected tint must come after the 10% focus tint');
+  assert.ok(CSS_TEXT.includes('#file-menu .cmd-item:not(.cur,.is-disabled):focus-visible{'), 'the File menu focus tint skips a chosen row');
 });
 
 test('drift guard: no text weight above 700 (design-language §4 weight set)', () => {
@@ -27325,6 +27348,13 @@ test('switcher chips: doc-tabs + agenda nav are 22px (strip height); date text c
   // the nav glyph + title drop to a compact 13px that fits the 22px row (were 16px/15px, oversized)
   assert.ok(/\.agc-nav\{[^}]*font-size:var\(--fs-md\)/.test(_src), 'the nav glyph must be 13px to fit the 22px row (was 16px)');
   assert.ok(/\.agc-title\{[^}]*font-size:var\(--fs-md\)/.test(_src), 'the month title must be 13px to fit the strip band (was 15px)');
+  // the date picker and the base calendar wear the same nav and weekday sizes as the Agenda
+  for (const nav of ['cal-nav', 'cv-btn'])
+    assert.ok(new RegExp(`\\.${nav}\\{[^}]*width:22px;height:22px[^}]*font-size:var\\(--fs-md\\)`).test(_src), `.${nav} shares the 22px nav size`);
+  for (const nav of ['cal-nav', 'cv-btn', 'agc-nav'])
+    assert.ok(new RegExp(`\\.${nav}\\{(min-)?width:36px;height:36px;font-size:var\\(--fs-xl\\)\\}`).test(_src), `.${nav} shares the 36px touch size`);
+  for (const dow of ['cal-dow span', 'cv-dow'])
+    assert.ok(new RegExp(`\\.${dow}\\{[^}]*font-size:var\\(--fs-xs\\)`).test(_src), `.${dow} weekday labels are 11px`);
 });
 
 // ── shadowedDeclKeys (#403): shadowed requires a LATER same-name declaration, not just zero refs ──
@@ -32884,7 +32914,7 @@ test('builder keyboard + form a11y — roving tabindex, label association, requi
   assert.ok(_src.includes("id=\"' + fid + '\"") && _src.includes("f.required ? ' aria-required=\"true\" required'"),
     'required fields carry aria-required + required');
   // P4: an empty required submit announces the reason, never a silent refocus.
-  assert.ok(_src.includes("announce(f.label + ' is required')"), 'required-empty submit announces');
+  assert.ok(fnBody(_src, 'builderFormApply').includes("refuseDialogSave(el, 'Not inserted. ' + f.label + ' is required.')"), 'required-empty submit shares the visible and spoken refusal');
   // placeholder uses escAttr (attribute-safe), matching the codebase convention.
   assert.ok(_src.includes("placeholder=\"' + escAttr(f.placeholder || f.label)"),
     'placeholder attribute is escaped with escAttr');
@@ -35135,10 +35165,9 @@ test('UXP-261 the narrow-sheet block wins its own top margin', () => {
   const i = _src.indexOf('@media(max-width:560px){\n');
   assert.ok(i > -1, 'the narrow-sheet block must exist');
   const blk = _src.slice(i, _src.indexOf('\n}\n', i));
-  for (const cls of ['guide-open', 'builder-open'])
-    assert.ok(new RegExp(`#io-card\\.${cls}\\{margin-top:8px`).test(blk),
-      `#io-card.${cls} must restate margin-top inside the narrow block — equal specificity plus ` +
-      'later source order is what beats the global 5vh; omitting it is the whole defect');
+  assert.ok(blk.includes('#io-card.guide-open{margin-top:8px'), 'guide keeps the 8px gutter');
+  assert.ok(blk.includes('#io-card.builder-open{margin-top:calc(8px + var(--builder-top,0px))'),
+    'builder keeps the same gutter relative to the visible viewport');
   // The global 5vh rules stay: they are correct above the breakpoint.
   assert.ok(/#io-card\.guide-open\{width:min\(760px[^}]*margin-top:5vh/.test(_src),
     'the wide-layout 5vh margin is deliberate and must remain');
@@ -35673,11 +35702,10 @@ test('UXP-256 the toolbar row cannot let the level control land on the search bo
   // flex row laid #level-ctl out as if the search were not there. Harmless at 9 toolbar buttons,
   // a 105px overlap at 11: measured 9 -> 21px, 10 -> 64px, 11 -> 105px, growing one button at a
   // time across four PRs with no single commit looking guilty.
-  assert.ok(/@media\(min-width:951px\) and \(max-width:1279px\)\{/.test(_src),
-    'the gap between the narrow reflow and the roomy widths must be covered');
-  // In the gap the search is a REAL flex item, which is what makes overlap impossible: flex
-  // distributes rather than stacks.
-  const gap = _src.slice(_src.indexOf('@media(min-width:951px) and (max-width:1279px){'));
+  const responsive = '@media(min-width:951px) and (max-width:1279px), (hover:none) and (min-width:951px) and (max-width:1439px){';
+  const start = _src.indexOf(responsive);
+  assert.ok(start >= 0, 'touch controls need the in-flow search up to the wider breakpoint');
+  const gap = _src.slice(start, _src.indexOf('\n}', start));
   assert.ok(/#search-wrap\{position:relative;left:auto;transform:none;flex:0 1 220px/.test(gap),
     'the search must participate in the flex row across the gap');
   // Same 220px as the wide layout, so crossing the breakpoint never changes the field's SIZE.

@@ -90,14 +90,14 @@ function showBuilderForm(cmd, pane) {
           (f.options || []).map(o => '<option value="' + escAttr(o) + '">' + escHtml(o) + '</option>').join('') +
         '</select>'
       : '<input class="builder-field-input" id="' + fid + '" type="' + (f.type || 'text') + '" placeholder="' + escAttr(f.placeholder || f.label) + '" data-bf="' + f.name + '"' + (f.required ? ' aria-required="true" required' : '') + '>';
-    html += '<div class="builder-field">' +
+    html += '<div class="builder-field io-field">' +
       '<label class="builder-field-label" for="' + fid + '">' + escHtml(f.label) + (f.required ? ' <span class="builder-field-req" aria-hidden="true">*</span>' : '') + '</label>' +
       control +
     '</div>';
   }
   html += '<div class="builder-form-actions">' +
-    '<button class="builder-form-submit" type="button">Insert</button>' +
-    '<button class="builder-form-cancel" type="button">Cancel</button>' +
+    '<button class="builder-form-cancel io-btn" type="button">Cancel</button>' +
+    '<button class="builder-form-submit io-btn primary" type="button">Insert</button>' +
   '</div></div>';
   pane.innerHTML = html;
   // Focus first input
@@ -133,7 +133,7 @@ function builderFormApply(cmd, pane) {
   for (const f of cfg.fields) {
     const el = pane.querySelector('[data-bf="' + f.name + '"]');
     const v = (el?.value || '').trim();
-    if (f.required && !v) { announce(f.label + ' is required'); el?.focus(); return; }   // P4: no silent refocus
+    if (f.required && !v) return refuseDialogSave(el, 'Not inserted. ' + f.label + ' is required.');
     vals[f.name] = v;
   }
   const st = builderState;

@@ -78,7 +78,7 @@ function bulletPointActions(node, bulletEl) {
         }
       } },
     // #918: make THIS point the roll-log home, and turn logging on so rolls start landing here.
-    { sec:'More', icon:{ fa:'', fb:'⚄' },
+    { sec:'More', icon:{ fa:'fa-solid fa-scroll', fb:'⚄' },
       label: root.rollLog?.targetId === nodeId ? 'Unset as roll-log home' : 'Log random results here',
       fn: () => {
         hideBpop();
@@ -206,11 +206,11 @@ function bulletPointActions(node, bulletEl) {
       fn: () => { pushUndo(); node.children.sort((a,b) => compareTodo(a.text, b.text)); markDirty(); render(); hideBpop(); },
     });
     // Sort children by date properties (only when ≥1 child carries the prop)
-    for (const [key, icon] of [['due', '📅'], ['start', '📅']]) {
+    for (const key of ['due', 'start']) {
       if (node.children.some(c => (c.props || []).some(p => p.key.toLowerCase() === key))) {
         const label = key === 'due' ? 'Sort children by due date' : 'Sort children by start date';
         actions.push({
-          sec:'Organize', icon: { fb:icon },
+          sec:'Organize', icon: { fa:'fa-solid fa-calendar-day', fb:'📅' },
           label,
           fn: () => { pushUndo(); sortChildrenByProp(node, key); markDirty(); render(); hideBpop(); },
         });

@@ -1407,7 +1407,7 @@
       "suite": "unit",
       "why": "a field that keeps claiming to be invalid after it is fixed announces a lie on the next focus landing",
       "file": "index.html",
-      "find": "  else input.removeAttribute('aria-invalid');",
+      "find": "    input.removeAttribute('aria-invalid');",
       "replace": "  ;",
       "kills": "aria-invalid tracks the field, and never outlives the mistake"
     },
@@ -2060,10 +2060,10 @@
     {
       "id": "uxp171-narrow-nav-reverted",
       "suite": "unit",
-      "why": "widening the nav is the naive fix and it reverts UXP-171's remedy for the same overlay",
+      "why": "a fixed-width sidebar clips the phone command list",
       "file": "index.html",
-      "find": "\n  .builder-nav{width:150px}",
-      "replace": "\n  .builder-nav{width:260px}",
+      "find": "\n  .builder-nav{width:100%;max-height:40%;",
+      "replace": "\n  .builder-nav{width:260px;max-height:40%;",
       "kills": "#1520 the builder row gives the name the width and stacks the syntax"
     },
     {
@@ -3989,8 +3989,8 @@
       "suite": "unit",
       "why": "#1584: a base repaint that never says the long decimal it just showed, so a total in a table stops teaching",
       "file": "index.html",
-      "find": "  host.replaceWith(fresh); sayLongDecimalShown();",
-      "replace": "  host.replaceWith(fresh);",
+      "find": "  host.replaceWith(fresh); sayLongDecimalShown();\n  if (sel)",
+      "replace": "  host.replaceWith(fresh);\n  if (sel)",
       "kills": "#1584 a renderer only notes a long decimal"
     },
     {
@@ -4806,6 +4806,7 @@
     {"id": "1819-ghost-row-outline-none", "suite": "unit", "why": "#1819: the add-row door suppressing its outline again must fail the focus census", "file": "index.html", "find": ".ghost-row:hover,.ghost-row:focus-visible{background:color-mix(in srgb,var(--acc) 10%,transparent);color:var(--fg);outline:2px solid transparent}", "replace": ".ghost-row:hover,.ghost-row:focus-visible{background:color-mix(in srgb,var(--acc) 10%,transparent);color:var(--fg);outline:none}", "kills": "#1819: no :focus-visible rule suppresses"},
     {"id": "1819-tpl-pick-outline-none-browser", "suite": "browser", "why": "#1819: the starter gallery losing its forced-colors outline must fail the driven check", "file": "index.html", "find": ".tpl-pick:hover,.tpl-pick:focus-visible{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent);outline:2px solid transparent}", "replace": ".tpl-pick:hover,.tpl-pick:focus-visible{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent);outline:none}", "kills": "#1819 focus stays visible under forced colors"},
     {"id": "1821-weekday-row-orphaned-browser", "suite": "browser", "why": "#1821: the weekday header back as a role=row outside the picker grid must fail the driven check", "file": "index.html", "find": "dow.className = 'cal-dow'; dow.setAttribute('aria-hidden', 'true');", "replace": "dow.className = 'cal-dow'; dow.setAttribute('role', 'row');", "kills": "#1821 #1827 #1828 #1829 picker rows"},
+    {"id": "base-calendar-expand-edits", "suite": "browser", "why": "expanding a day is view state; re-running the base's formulas would rewrite its text", "file": "index.html", "find": "      const fresh = buildTableWidget(node, readOnly);   // not refreshTable", "replace": "      mtRecompute(node); const fresh = buildTableWidget(node, readOnly);   // not refreshTable", "kills": "a base calendar day shows its hidden rows"},
     {"id": "1828-no-main-landmark-browser", "suite": "browser", "why": "#1828: the outline losing its main landmark must fail the driven check", "file": "index.html", "find": "<div id=\"outline\" role=\"main\"></div>", "replace": "<div id=\"outline\"></div>", "kills": "#1821 #1827 #1828 #1829 picker rows"},
     {"id": "1827-strip-chip-overlay-dropped-browser", "suite": "browser", "why": "#1827: without the desktop hit overlay the journal date segments are 20px to the pointer", "file": "index.html", "find": ".cap-chip-badge::after,.cap-chip-pick::after,.cap-chip-rm::after,.cap-chip-jump::after{content:'';position:absolute;inset:-2px 0}\n", "replace": "", "kills": "#1821 #1827 #1828 #1829 picker rows"},
     {"id": "1829-help-scroll-always-smooth-browser", "suite": "browser", "why": "#1829: an unconditional smooth scroll ignores reduced motion; the driven check emulates it", "file": "index.html", "find": "behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'", "replace": "behavior: 'smooth'", "kills": "#1821 #1827 #1828 #1829 picker rows"},
@@ -4879,7 +4880,7 @@
     {"id": "opened-title-flies-in-from-offscreen", "suite": "browser", "why": "a row can be drawn below the window, and a title flying in from there comes from nothing the reader saw", "file": "index.html", "find": "b.bottom > 0 && b.top < innerHeight ? b : null", "replace": "b", "kills": "opening a point: its line becomes the title"},
     {"id": "reduced-motion-still-glides", "suite": "browser", "why": "the global rule only shortens an animation, so its displaced first frame can still paint", "file": "index.html", "find": "if (!from || !te || matchMedia('(prefers-reduced-motion: reduce)').matches) return;", "replace": "if (!from || !te) return;", "kills": "opening a point: its line becomes the title"},
     {"id": "guide-topic-is-not-a-heading", "suite": "browser", "why": "a screen reader jumping by heading found nothing in the app's largest reference", "file": "index.html", "find": "'<div class=\"guide-entry-title\" role=\"heading\" aria-level=\"3\">' + escHtml(title)", "replace": "'<div class=\"guide-entry-title\">' + escHtml(title)", "kills": "UXP-333"},
-    {"id": "toast-covers-the-typed-line", "suite": "browser", "why": "on a phone the typed line rests just above the edit bar, exactly where a two-line tip lands", "file": "index.html", "find": "toastLift(el.getBoundingClientRect(), at?.isContentEditable ? caretRectIn(at) : null, ceiling)", "replace": "toastLift(el.getBoundingClientRect(), null, ceiling)", "kills": "on a phone a message keeps off the line"},
+    {"id": "toast-covers-the-typed-line", "suite": "browser", "why": "on a phone the typed line rests just above the edit bar, exactly where a two-line tip lands", "file": "index.html", "find": "footer ? footer.getBoundingClientRect() : at?.isContentEditable ? caretRectIn(at) : null", "replace": "footer ? footer.getBoundingClientRect() : null", "kills": "on a phone a message keeps off the line"},
     {"id": "toast-stays-behind-the-keyboard", "suite": "browser", "why": "a tip placed before the keyboard opened stayed at the bottom of the page, behind it", "file": "index.html", "find": "for (const type of ['resize', 'scroll']) window.visualViewport?.addEventListener(type, reseatToast);", "replace": "", "kills": "on a phone a message keeps off the line"},
     {"id": "toast-lifts-under-the-toolbar", "suite": "unit", "why": "without a ceiling a tall message rises off the top of a short screen", "file": "index.html", "find": "Math.min(toast.bottom + 8 - line.top, toast.top - ceiling)", "replace": "toast.bottom + 8 - line.top", "kills": "toastLift"},
     {"id": "dialog-close-drops-the-focus", "suite": "browser", "why": "focus fell to the page when a dialog closed", "file": "index.html", "find": "const ret = returnTo; onCancel = returnTo = form = null;", "replace": "const ret = null; onCancel = returnTo = form = null;", "kills": "every way out of every dialog"},

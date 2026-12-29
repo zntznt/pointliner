@@ -295,9 +295,9 @@ document.getElementById('btn-restore')?.addEventListener('click', async (e) => {
       return;
     }
     // while editing, keep keys away from the file-menu handlers
-    if (e.key === 'Enter')  { e.preventDefault(); e.stopPropagation(); fn.blur(); }       // commit via blur
+    if (e.key === 'Enter')  { e.preventDefault(); e.stopPropagation(); fn.blur(); fn.focus(); }   // commit via blur, keep your place
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(false); } // cancel
-    else { e.stopPropagation(); }
+    else if (e.key !== 'Tab') { e.stopPropagation(); }   // Tab: the menu moves focus, and the blur commits
   });
   fn.addEventListener('blur', () => end(true));
 })();
