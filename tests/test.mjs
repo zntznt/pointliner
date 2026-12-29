@@ -24,7 +24,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
-import { resolve, dirname, relative } from 'node:path';
+import { resolve, dirname, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import vm from 'node:vm';
@@ -2314,7 +2314,7 @@ test('every kill-mutation still anchors to real code and a real guard', () => {
       // A mutant may only address a file INSIDE the repo; anything else is a registry defect.
       const abs = resolve(repoRoot, file);
       let text = null;
-      if (abs.startsWith(repoRoot + '/')) { try { text = readFileSync(abs, 'utf8'); } catch { text = null; } }
+      if (abs.startsWith(repoRoot + sep)) { try { text = readFileSync(abs, 'utf8'); } catch { text = null; } }
       readCache.set(file, text);
     }
     return readCache.get(file);
@@ -29067,7 +29067,7 @@ test('#1587 V-1 census: no banned synonym for document, folder, point, pill or c
     }
   })(resolve(root, 'guide'));
   for (const f of nonEmpty(docs, 'README and guide documents')) {
-    const rel = relative(root, f), txt = readFileSync(f, 'utf8');
+    const rel = relative(root, f).split(sep).join('/'), txt = readFileSync(f, 'utf8');
     if (rel.endsWith('.opml')) {
       for (const m of txt.matchAll(/\btext="([^"]*)"/g))
         surfaces.push([`${rel}:${txt.slice(0, m.index).split('\n').length}`, unxml(m[1])]);
@@ -31870,8 +31870,12 @@ function checkShardVerdict(name, next) {
   assert.ok(step, 'the verdict reads the result of the shards');
   assert.equal(step[2], name + '-shard');
   // Run the step itself against every result GitHub can hand it.
-  const passes = RESULT => spawnSync('bash', ['-ec', step[1]], { env: { ...process.env, RESULT } }).status === 0;
-  assert.deepEqual(['success', 'failure', 'cancelled', 'skipped', ''].filter(passes), ['success']);
+  const command = /^node -e "([^"$`\\]+)"$/.exec(step[1]);
+  assert.ok(command, 'the verdict is a single inline Node command');
+  for (const RESULT of ['success', 'failure', 'cancelled', 'skipped', '']) {
+    const run = spawnSync(process.execPath, ['-e', command[1]], { env: { ...process.env, RESULT } });
+    assert.equal(run.status, RESULT === 'success' ? 0 : 1, name + ': ' + RESULT);
+  }
 }
 
 test('the browser mutant verdict passes only when every shard succeeded', () => {
