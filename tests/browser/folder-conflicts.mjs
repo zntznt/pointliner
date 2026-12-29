@@ -235,13 +235,13 @@ export function registerFolderConflictsTests({ test, swOrigin, fresh, skip, wait
     assert.ok(files['notes.opml'][1] && files['notes.opml'][1] !== 'shared-id');
   });
 
-  test('folder race: an open file takes its new identity only after a successful repair write', { skip: skip() }, async t => {
+  async function checkOpenRepair(t, disconnect) {
     const origin = swOrigin();
     const url = await origin.listen();
     t.after(() => origin.close());
     const pg = await fresh(url);
     try {
-      const got = await pg.evaluate(async () => {
+      const got = await pg.evaluate(async disconnect => {
         const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('repair', { create: true });
         const doc = mkRoot();
         doc.docId = 'shared-id'; doc.children = [mkNode('Before')];
@@ -257,13 +257,28 @@ export function registerFolderConflictsTests({ test, swOrigin, fresh, skip, wait
         safeWriteOpml = async () => { throw Error('read-only'); };
         await reconcileDuplicateDocIds(dir);
         const before = [root.docId, documentEdits.dirty];
-        safeWriteOpml = write;
+        safeWriteOpml = async (...args) => {
+          await write(...args);
+          if (disconnect) await disconnectWorkspace();
+        };
         await reconcileDuplicateDocIds(dir);
+        if (disconnect) {
+          safeWriteOpml = write;
+          await saveFile();
+        }
         const file = await (await dir.getFileHandle('notes.opml')).getFile();
         const saved = fromOpml(await file.text());
         return [before, saved.docId === root.docId, root.docId !== 'shared-id', documentEdits.dirty, saved.children[0].text];
-      });
+      }, disconnect);
       assert.deepEqual(got, [['shared-id', true], true, true, false, 'Unsaved change']);
     } finally { await pg.close(); }
+  }
+
+  test('folder race: an open file takes its new identity only after a successful repair write', { skip: skip() }, async t => {
+    await checkOpenRepair(t, false);
+  });
+
+  test('folder race: disconnect during repair keeps the new identity on manual Save', { skip: skip() }, async t => {
+    await checkOpenRepair(t, true);
   });
 }

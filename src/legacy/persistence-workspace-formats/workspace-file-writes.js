@@ -117,7 +117,13 @@ async function writeCurrentWorkspaceFile({ explicit = false, creating = false, f
       return outcome;
     } finally {
       // Disconnect during the move or anchor read keeps this version.
-      if (!fileBinding.folderHandle && fileBinding.handle === file) fileVersions.recordText(file, opml);
+      if (!fileBinding.folderHandle && fileBinding.handle === file) {
+        fileVersions.recordText(file, opml);
+        if (nextId && root === doc && root.docId === doc0) {
+          root.docId = nextId;
+          markDirty();
+        }
+      }
     }
   }
 }
