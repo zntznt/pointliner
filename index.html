@@ -2581,22 +2581,11 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
    search collides with the right-side level control / icons — measured up to ~950px, so
    the gate is 950px (was 820px, which still let the 1/2/3/All control bleed into the
    search box around 821-900px). The phone-only shrinking stays at 560px. */
-/* ── UXP-256: the 951-1215px gap where the level control landed ON the search box ──────────
-   `#search-wrap` is `position:absolute; left:50%` above 950px — viewport-centred and OUT OF FLOW —
-   so the flex row lays `#level-ctl` and the icon strip out as if the search were not there. That
-   was harmless at 9 toolbar buttons and became a 105px overlap at 11, growing one button at a time
-   (measured: 9 buttons = 21px, 10 = 64px, 11 = 105px). Nothing in the row could yield, because
-   `#level-ctl` is flex-shrink:0 and the search was not participating at all.
-
-   The fix reuses the in-flow treatment the <=950px block below already proves out, extended across
-   the gap: as a real flex item the search cannot be overlapped, because flex distributes rather
-   than stacks. Above 1280px the viewport-centred design is kept — the overlap ends at a measured
-   1215px, so that bound carries ~65px of headroom at today's 11 buttons, and the toolbar-button
-   ratchet in tests/test.mjs fails if a 12th arrives to eat it. */
-@media(min-width:951px) and (max-width:1279px){
-  /* Same 220px the wide layout uses, centred between the two groups with auto margins, so crossing
-     1280px changes only where the field sits by a few pixels and never its size — an in-flow field
-     that grew to 324px here would snap back to 220px at the breakpoint, which reads as a glitch. */
+/* UXP-256: a centred, absolute search field can cover the level buttons. Keep search
+   in the row until both groups fit beside it. Touch controls need more space: at
+   1366px the field covered level 1, and at 1400px their edges still overlapped.
+   Keep the wide field's 220px width on both sides of each breakpoint. */
+@media(min-width:951px) and (max-width:1279px), (hover:none) and (min-width:951px) and (max-width:1439px){
   #search-wrap{position:relative;left:auto;transform:none;flex:0 1 220px;flex-shrink:200;min-width:min(190px,calc(100vw - 130px));margin:0 auto}
   #search-box{width:100%}
 }

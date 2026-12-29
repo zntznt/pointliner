@@ -35700,11 +35700,10 @@ test('UXP-256 the toolbar row cannot let the level control land on the search bo
   // flex row laid #level-ctl out as if the search were not there. Harmless at 9 toolbar buttons,
   // a 105px overlap at 11: measured 9 -> 21px, 10 -> 64px, 11 -> 105px, growing one button at a
   // time across four PRs with no single commit looking guilty.
-  assert.ok(/@media\(min-width:951px\) and \(max-width:1279px\)\{/.test(_src),
-    'the gap between the narrow reflow and the roomy widths must be covered');
-  // In the gap the search is a REAL flex item, which is what makes overlap impossible: flex
-  // distributes rather than stacks.
-  const gap = _src.slice(_src.indexOf('@media(min-width:951px) and (max-width:1279px){'));
+  const responsive = '@media(min-width:951px) and (max-width:1279px), (hover:none) and (min-width:951px) and (max-width:1439px){';
+  const start = _src.indexOf(responsive);
+  assert.ok(start >= 0, 'touch controls need the in-flow search up to the wider breakpoint');
+  const gap = _src.slice(start, _src.indexOf('\n}', start));
   assert.ok(/#search-wrap\{position:relative;left:auto;transform:none;flex:0 1 220px/.test(gap),
     'the search must participate in the flex row across the gap');
   // Same 220px as the wide layout, so crossing the breakpoint never changes the field's SIZE.

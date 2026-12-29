@@ -10366,7 +10366,7 @@ test('#1559 the layout sweep still measures: seed, freeze, and a live reach walk
 // over, because an off-by-one there would leave a one-pixel-wide broken band.
 test('#1560 every toolbar control is reachable at every width, and the level door moves rather than vanishing', { skip: skip() }, async () => {
   const { SEED } = await import('../tools/layout-sweep.mjs');
-  for (const width of [820, 760, 700, 620, 580, 561, 560, 390]) {
+  for (const width of [1440, 1439, 1400, 1366, 1280, 1279, 820, 760, 700, 620, 580, 561, 560, 390]) {
     const ctx = await browser.newContext({ viewport: { width, height: 700 }, hasTouch: true, isMobile: true });
     const pg = await ctx.newPage();
     const errs = [];
@@ -10397,12 +10397,14 @@ test('#1560 every toolbar control is reachable at every width, and the level doo
         if (!t || !(t === el || el.contains(t))) dead.push(el.id || String(el.className).split(' ')[0]);
       }
       const lvl = document.getElementById('level-ctl');
-      return { dead, count: btns.length, folded: strip.querySelectorAll('.tb-folded').length, strip: strip.clientWidth,
+      const searchRight = document.getElementById('search-wrap').getBoundingClientRect().right;
+      return { clearance: lvl.getBoundingClientRect().left - searchRight, dead, count: btns.length, folded: strip.querySelectorAll('.tb-folded').length, strip: strip.clientWidth,
                stripRight: Math.round(strip.getBoundingClientRect().right), innerWidth,
                levelInToolbar: getComputedStyle(lvl).display !== 'none',
                fmRow: getComputedStyle(document.getElementById('fm-levels-row')).display !== 'none' };
     });
 
+    if (width > 760) assert.ok(g.clearance >= 0, width + ': search overlaps level buttons by ' + -g.clearance + 'px');
     assert.ok(g.count + g.folded >= 10, `${width}: expected the toolbar's buttons, found ${g.count} and ${g.folded} folded — a walk over nothing reports clean`);
     assert.deepEqual(g.dead, [], `${width}: ${g.dead.length} toolbar control(s) with no hit-testable pixel`);
     // The strip must be ON screen and wide enough to show a control, not merely scrollable in
