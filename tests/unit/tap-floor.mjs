@@ -1,30 +1,5 @@
 import assert from 'node:assert/strict';
 
-function tapFloorCandidates(cssText) {
-  const src = String(cssText || '');
-  // every class whose OWN rule declares cursor:pointer — the static stand-in for "tappable"
-  const tappable = new Set();
-  for (const m of src.matchAll(/\.([a-zA-Z][\w-]*)\{([^}]*)\}/g)) {
-    if (m[2].includes('cursor:pointer')) tappable.add(m[1]);
-  }
-  // everything inside any @media(hover:none) block — where a touch treatment must live
-  let touch = '';
-  for (const m of src.matchAll(/@media\(hover:none\)\{/g)) {
-    // walk braces from the block open so a nested rule cannot end the slice early
-    let i = m.index + m[0].length, depth = 1;
-    while (i < src.length && depth > 0) { const ch = src[i]; if (ch === '{') depth++; else if (ch === '}') depth--; i++; }
-    touch += src.slice(m.index, i);
-  }
-  const covered = [], uncovered = [];
-  for (const cls of [...tappable].sort()) {
-    const own = new RegExp('\\.' + cls.replace(/[-]/g, '\\-') + '(?![\\w-])');
-    // covered = an intrinsic >=24px height/min-height anywhere, or ANY rule under hover:none
-    const intrinsic = new RegExp('\\.' + cls.replace(/[-]/g, '\\-') + '(?![\\w-])[^{]*\\{[^}]*(?:min-height|height):\\s*(?:2[4-9]|[3-9]\\d|\\d{3,})px').test(src);
-    (intrinsic || own.test(touch) ? covered : uncovered).push(cls);
-  }
-  return { tappable: [...tappable].sort(), covered, uncovered };
-}
-
 export function registerTapFloorTests({ test, _src }) {
   test('UXP-249 tapFloorCandidates: the static tap-floor proxy, seeded', () => {
     // Static CSS check. `cursor:pointer` is the stand-in for "tappable"; covered = an explicit
@@ -60,7 +35,8 @@ export function registerTapFloorTests({ test, _src }) {
     // not mistaken for a measured floor: it catches 8 of the 9 UXP-248 found by driving (the miss is
     // .fm-title, cursor:text), and it is blind to an overlay CLIPPED by an ancestor and to a target
     // SHAVED by a neighbour — both real UXP-248 findings. The hit-test driver stays the periodic audit.
-    const { uncovered } = tapFloorCandidates(_src);
+    const { tappable, uncovered } = tapFloorCandidates(_src);
+    assert.ok(tappable.length > 0, 'the audit must find tappable classes in the assembled page');
     // Measured in a browser under hover:none and found to clear the floor on their own padding, so
     // they need no explicit treatment. Effective hit area, not bounding box.
     const MEASURED_OK = {
@@ -79,4 +55,29 @@ export function registerTapFloorTests({ test, _src }) {
     assert.ok(_src.includes(".bm-help::after{content:'';position:absolute;inset:-5px}"),
       'the brace-menu help glyph keeps its lifted hit area (measured 16x17 -> 24x25)');
   });
+}
+
+function tapFloorCandidates(cssText) {
+  const src = String(cssText || '');
+  // every class whose OWN rule declares cursor:pointer — the static stand-in for "tappable"
+  const tappable = new Set();
+  for (const m of src.matchAll(/\.([a-zA-Z][\w-]*)\{([^}]*)\}/g)) {
+    if (m[2].includes('cursor:pointer')) tappable.add(m[1]);
+  }
+  // everything inside any @media(hover:none) block — where a touch treatment must live
+  let touch = '';
+  for (const m of src.matchAll(/@media\(hover:none\)\{/g)) {
+    // walk braces from the block open so a nested rule cannot end the slice early
+    let i = m.index + m[0].length, depth = 1;
+    while (i < src.length && depth > 0) { const ch = src[i]; if (ch === '{') depth++; else if (ch === '}') depth--; i++; }
+    touch += src.slice(m.index, i);
+  }
+  const covered = [], uncovered = [];
+  for (const cls of [...tappable].sort()) {
+    const own = new RegExp('\\.' + cls.replace(/[-]/g, '\\-') + '(?![\\w-])');
+    // covered = an intrinsic >=24px height/min-height anywhere, or ANY rule under hover:none
+    const intrinsic = new RegExp('\\.' + cls.replace(/[-]/g, '\\-') + '(?![\\w-])[^{]*\\{[^}]*(?:min-height|height):\\s*(?:2[4-9]|[3-9]\\d|\\d{3,})px').test(src);
+    (intrinsic || own.test(touch) ? covered : uncovered).push(cls);
+  }
+  return { tappable: [...tappable].sort(), covered, uncovered };
 }

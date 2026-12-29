@@ -2224,7 +2224,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `nearbyGraphModel` — Breadth-first from the start point out to `hops`, capped at `cap` nodes. BFS order is the point
 - `docGraphModel` — 4b (cross-document-direction.md): the DOC-LEVEL folder graph — documents as nodes, one
 
-[`src/legacy/generation-indexes/graph-timeline-layout.js`](../src/legacy/generation-indexes/graph-timeline-layout.js)
+[`src/core/graph-layout.mjs`](../src/core/graph-layout.mjs)
 
 - `graphComponents` — Deterministic force-directed layout (Fruchterman-Reingold, seeded). PURE: the same
 - `splitBox` — Cut a box into one cell per weight, always across its longer side. `weights` come largest first.

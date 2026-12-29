@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { parseSource } from './architecture-map.mjs';
 
-const allowed = new Set(['Math', 'Number', 'String', 'RegExp', 'parseInt', 'parseFloat', 'isFinite', 'undefined']);
+const allowed = new Set(['Math', 'Number', 'String', 'RegExp', 'parseInt', 'parseFloat', 'isFinite', 'Infinity', 'undefined']);
 
 // Allow only the direct, one-argument forms used by parsers and recovery data.
 function dataCall(identifier) {
@@ -59,6 +59,8 @@ test('boundary distinguishes local names from hidden inputs and rejects module s
   check(sample('Math.abs(root.document)'));
   check(sample('new Set(Object.keys(root))'));
   check(sample('new Map()'));
+  check(sample('root.distance ?? Infinity'));
+  assert.throws(() => check(sample('window.Infinity')), /ambient dependency: window/);
   for (const expr of ['Map', 'Map(root)', 'Map.prototype', 'Map.groupBy(root)', 'new Map.constructor()'])
     assert.throws(() => check(sample(expr)), /ambient dependency: Map/, expr);
   check(sample('Object.create(null)'));
