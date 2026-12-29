@@ -5618,7 +5618,7 @@ test('#1528 a foreign title resolves its own links in its own document', { skip:
       { docId: 'DOCA', name: 'A.opml', root: root },
       { docId: 'DOCB', name: 'B.opml', root: otherRoot },
     ]);
-    workspaceIndex = wi; docLocation.resume({ name: 'ws' });   // truthy: unlocks the cross-doc picker rows
+    docLocation.resume({ name: 'ws' }); workspaceIndex = wi;   // truthy: unlocks the cross-doc picker rows
     const fTitle = wi.titles.get('DOCB').get(bLinker.id);
 
     const x1 = mk('X: [[DOCB#' + bLinker.id + ']]');

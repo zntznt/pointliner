@@ -114,7 +114,7 @@ function blSectionModel(d, opts) {
 // costs a visible blank-then-fill. Without it EVERY render would defer, including the ones that
 // changed nothing (a collapse, a view toggle). It also collapses repeat fills within a generation.
 //
-// The key is (_varsVer, _wsIndexGen, nodeId), not _varsVer alone: `cross` and `crossUnlinked` come
+// The key is (_varsVer, workspaceIndex.gen, nodeId), not _varsVer alone: `cross` and `crossUnlinked` come
 // from workspaceIndex, and a folder rescan bumps the workspace generation WITHOUT touching
 // _varsVer, so a _varsVer-only memo would serve stale cross-doc rows. That is also why this cannot
 // go through makeDocCache, which keys on _varsVer only.

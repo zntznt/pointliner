@@ -43,6 +43,7 @@ import { registerMarkdownImportTests } from './unit/markdown-import.mjs';
 import { registerImportFeedbackTests } from './unit/import-feedback.mjs';
 import { registerVaultImportTests } from './unit/vault-import.mjs';
 import { registerUnitConversionTests } from './unit/unit-conversion.mjs';
+import { registerWorkspaceIndexTests } from './unit/workspace-index.mjs';
 import { registerTapFloorTests } from './unit/tap-floor.mjs';
 import { registerSaveRoutingTests } from './unit/save-routing.mjs';
 import { registerSaveStatusTests } from './unit/save-status.mjs';
@@ -11098,13 +11099,11 @@ test('findNodeInRoot + backlinkSnippet — the cross-doc lookup/preview pure cor
   assert.ok(snip.length < 140 && snip.includes('…'), 'a long line is windowed around the token');
 });
 
+unitModules.register('workspace-index', registerWorkspaceIndexTests, { loadCores });
+
 test('§5 spine wiring: index generation + own-doc liveness + refresh-on-save (src pins)', () => {
-  // gen: every successful (re)build stamps a fresh monotonic generation
-  assert.ok(fnBody(_src, 'refreshWorkspaceIndex').includes('workspaceIndex.gen = ++_wsIndexGen'),
-    'refreshWorkspaceIndex must stamp the generation');
-  const roi = fnBody(_src, 'refreshOwnDocInIndex');
-  assert.ok(roi.includes('workspaceIndex.gen = ++_wsIndexGen'), 'refreshOwnDocInIndex must stamp the generation too');
-  assert.ok(roi.includes('own ? root : r'), 'the rebuild must fold the LIVE root in for the current doc');
+  assert.ok(fnBody(_src, 'refreshWorkspaceIndex').includes('workspaceLinks.refresh()'));
+  assert.ok(fnBody(_src, 'refreshOwnDocInIndex').includes('workspaceLinks.saved()'));
   // refresh-on-save: the folder-write path folds the just-written doc back into the index
   assert.ok(fnBody(_src, 'writeCurrentWorkspaceFile').includes('refreshOwnDocInIndex()'),
     'flushWorkspaceFile must call refreshOwnDocInIndex after a successful write');
@@ -30846,7 +30845,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1155302;
+  const MAX_COMMENT_BYTES = 1153426;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
@@ -35268,7 +35267,7 @@ test('#1581 doc-cache countDescendants: one count per generation, recounted afte
 });
 
 test('#1581 wsDocVars clears with resetDocCaches, as the folder memos beside it do', () => {
-  // Keyed on workspaceIndex.gen, which is monotonic (++_wsIndexGen on every rebuild), so it was
+  // Keyed on workspaceIndex.gen, which is monotonic (bumped on every rebuild), so it was
   // correct already; it now registers the same doc-swap reset _qrfMemo and _qpfMemo carry.
   const e = c.docCaches().find(x => String(x.name) === 'wsDocVars');
   assert.ok(e && typeof e.reset === 'function', 'wsDocVars must register a reset');
@@ -35319,7 +35318,6 @@ test('#1581 census: every module-level cache is in DOC_CACHES or named as exempt
     heightCache: 'measured row heights in px for virtualization: re-measured on mount, cleared on resize',
     _aggColReCache: "a compiled matcher per 'base.col' string: a pure function of its key",
     _tagReCache: 'a compiled tag regex per tag string: a pure function of its key',
-    _wsScanCache: "the folder scan, keyed on each file's lastModified and size: a changed file re-parses",
     _graphUnlinkedCache: 'one graph open: openGraph resets it, the graph is a summoned snapshot',
     _simMemo: 'simulate() results keyed on call text + resolved dice terms: a pure function of its key',
     _evalCheckMemo: 'check verdicts for ONE outermost evalCheck call: cleared when its stack empties, so no edit can reach it',

@@ -44,7 +44,7 @@ function findNodeInRoot(rootNode, id) {
 // with an explicit root is pure and UNCACHED, so the mirror render path must not re-walk a
 // foreign tree on every render pass; the generation key means a rescan (or refreshOwnDocInIndex)
 // invalidates for free. The live doc routes to its own per-_varsVer cache (identity path).
-// gen is monotonic (++_wsIndexGen), so the key alone is sound; the reset is the doc-swap clear its
+// gen is monotonic, so the key alone is sound; the reset is the doc-swap clear its
 // folder-memo siblings (_qrfMemo, _qpfMemo) carry, so resetDocCaches covers it too (#1581).
 const _wsVarsMemo = new Map();   // doc-cache: wsDocVars (docId -> { gen, vars }; see DOC_CACHES)
 regDocCache('wsDocVars', { reset: () => _wsVarsMemo.clear() });

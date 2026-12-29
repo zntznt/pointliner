@@ -2927,8 +2927,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `hasWorkspace` — Directory access is separate from the standalone file picker.
 - `docViewState` — Per-doc view state: switching between folder docs would otherwise drop you at root with the
 - `captureDocView`
-- `workspaceIndex`
-- `_wsIndexGen`
 - `_wsWriting`
 - `_wsWarned`
 - `_wsSelfWriting`
@@ -3020,13 +3018,13 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/persistence-workspace-formats/workspace-link-index.js`](../src/legacy/persistence-workspace-formats/workspace-link-index.js)
 
-- `unmarkedFilesNote` — Scan every .opml file in the connected folder into one in-memory cross-document
+- `unmarkedFilesNote` — #845: the scan's no-docId skip must not be a SILENT hole in the index — a file whose
 - `scanReparseList` — §5.2 (cross-document-direction.md): which files a rescan must actually re-read + re-parse.
-- `_wsScanCache` — §5.2 incremental rescan. Still visits every file (so additions/deletions are always caught —
-- `_wsScanDir`
-- `scanWorkspace`
-- `refreshWorkspaceIndex` — Rebuild the index from the connected folder. Call (do NOT await — background) after any
-- `_wsOwnIdxAt` — §5.4: refresh-on-save — after a successful folder write of the CURRENT doc, fold its live
+- `scanWorkspace` — A scan only reads its starting snapshot. No cache or index writes across awaits.
+- `indexFromWorkspaceFiles`
+- `workspaceIndex` — Readers share the published index. Only this owner changes it. Generations
+- `workspaceLinks`
+- `refreshWorkspaceIndex`
 - `refreshOwnDocInIndex`
 
 ## document switcher (brief #5b: the multi-doc workspace)

@@ -11,7 +11,6 @@ async function teardownWorkspace() {
   fileBinding.leaveFolder(); _wsWarned = false;
   if (_warnAction === 'reconnect') { hideStorageWarn(); _warnAction = 'save'; }   // no folder left to reconnect
   stopWorkspaceWatch();                     // sync-safety: stop watching, drop the anchor
-  workspaceIndex = null;                    // CF-1: no workspace -> no cross-doc index
   openTabs = [];
   try { await idbDel(WORKSPACE_KEY); } catch (_) {}
   try { await idbDel(OPEN_TABS_KEY); } catch (_) {}
@@ -31,7 +30,6 @@ function degradeWorkspace(msg) {
   if (fileBinding.folderHandle) fileVersions.rememberLoss(docLocation.name, root && root.docId);   // #1786: stopWorkspaceWatch zeroes it; reconnect needs it
   if (fileBinding.handle === fileBinding.folderHandle) fileBinding.release();   // Save must not retry an unreadable folder target as an unchecked standalone write.
   else fileBinding.leaveFolder();
-  workspaceIndex = null;   // CF-1: lost folder access -> drop the cross-doc index
   stopWorkspaceWatch();                          // sync-safety: nothing to watch once degraded
   if (docLocation.directory) { docLocation.awaitPermission(docLocation.directory); renderWorkspaceAffordance(); }
   showWorkspaceWarn(msg || 'Lost access to the folder. Reconnect, or use Save as to keep your work.');
