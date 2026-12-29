@@ -778,7 +778,7 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
 .mt-varbase-badge{font-family:var(--font);font-size:var(--em-xs);font-weight:600;color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent);border:1px solid color-mix(in srgb,var(--acc) 35%,transparent);border-radius:var(--r-sm);padding:1px 8px;cursor:pointer;display:inline-flex;align-items:center;gap:4px}
 .mt-varbase-badge:hover{background:color-mix(in srgb,var(--acc) 16%,transparent)}
 .mt-varbase-badge:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
-.mt-view-btn:hover{color:var(--fg);background:var(--cbg)}
+.mt-view-btn:hover{color:var(--fg);background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .mt-view-btn.on{background:var(--cbg);color:var(--fg);font-weight:600}/* the page's own content: which view it is in is not an alert, so no accent */
 .mt-view-btn-dim{opacity:.4}/* UXP-169: Board/Calendar with no eligible column — dimmed so it stops advertising a view it punts; still clickable (the click flashHints how to enable it) */
 /* board view (BV-1): lanes + cards, tokens only */
@@ -801,11 +801,11 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
 .bv-k{color:var(--muted);font-size:var(--fs-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* calendar view (BV-3): one compact month */
 .cv-nav{display:flex;align-items:center;gap:6px;padding:2px 0 6px}
-.cv-btn{font-family:var(--font);font-size:var(--em-sm);font-weight:600;color:var(--muted);background:none;border:1px solid var(--bdr);border-radius:var(--r-sm);padding:1px 8px;cursor:pointer}
+.cv-btn{font-family:var(--font);display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;font-size:var(--fs-md);line-height:1;font-weight:600;color:var(--muted);background:none;border:1px solid var(--bdr);border-radius:var(--r-sm);padding:0;cursor:pointer}/* the three calendars share one nav size: 22px, 13px glyph; 36px, 16px on touch */
 .cv-btn:hover{color:var(--fg);background:var(--cbg)}
-.cv-title{font-weight:600;font-size:var(--em-md);min-width:130px;text-align:center}
-.cv-today{margin-left:auto}
-.cv-dow{display:grid;grid-template-columns:repeat(var(--cal-cols,7),1fr);gap:2px;font-size:var(--em-xs);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:0 0 2px;text-align:center}/* UXP-181: .07em, matching the .cal-dow/.agc-dow eyebrows (DL §4) */
+.cv-title{font-weight:600;font-size:var(--fs-md);min-width:130px;text-align:center}
+.cv-today{margin-left:auto;padding:0 10px;font-size:var(--fs-xs)}
+.cv-dow{display:grid;grid-template-columns:repeat(var(--cal-cols,7),1fr);gap:2px;font-size:var(--fs-xs);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:0 0 2px;text-align:center}/* UXP-181: .07em, matching the .cal-dow/.agc-dow eyebrows (DL §4) */
 .cv-grid{display:grid;grid-template-columns:repeat(var(--cal-cols,7),1fr);gap:2px}/* #527: --cal-cols is set by JS ONLY when a custom calendar is active; absent = the identical 7 */
 .mt-cal-host.cal-wide{overflow-x:auto}.mt-cal-host.cal-wide .cv-dow,.mt-cal-host.cal-wide .cv-grid{min-width:calc(var(--cal-cols,7)*44px)}/* #527: a wide fiction week scrolls past the 44px fit floor (the Timeline precedent), never shrinks below it */
 .cv-cell{min-height:58px;background:color-mix(in srgb,var(--fg) 3.5%,transparent);border:1px solid transparent;border-radius:var(--r-sm);padding:4px;min-width:0}
@@ -815,7 +815,7 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
 .cv-today-cell .cv-dom{color:var(--acc)}
 .cv-dom{display:block;font-size:var(--fs-xs);font-weight:600;line-height:1.2;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
 .cv-chip{font-size:var(--fs-sm);line-height:1.35;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-xs);padding:0 4px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}/* UXP-167: --hbg so a calendar chip rises above its --cv-cell in dark mode (DL §3) */
-.cv-more{font-size:var(--em-xs);color:var(--muted);margin-top:2px}
+.cv-more{display:block;max-width:100%;min-height:24px;margin-top:2px;white-space:normal}/* the look is .agd-more's; it wraps in a phone's narrow cell */
 .cv-undated{font-size:var(--em-sm);color:var(--muted);padding:4px 2px}
 /* cards view (BV-2): a responsive reading grid */
 .gv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;padding:4px 0 6px}
@@ -952,7 +952,7 @@ body.mt-resizing,body.mt-resizing *{user-select:none}
    rule is in the BV-1 switcher block above (gap:2px). */
 .mt-col-section{font-size:var(--fs-label);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:8px 10px 4px}
 .mt-col-section.mt-col-sep{border-top:1px solid var(--bdr);margin-top:4px}
-.mt-col-item{display:flex;align-items:center;justify-content:space-between;min-height:32px;padding:4px 10px;border-radius:var(--r-md);cursor:pointer;font-size:var(--fs-md);font-weight:500;gap:12px;outline:none}
+.mt-col-item{display:flex;align-items:center;justify-content:space-between;min-height:32px;padding:6px 10px;border-radius:var(--r-md);cursor:pointer;font-size:var(--fs-md);font-weight:500;gap:12px;outline:none}
 .mt-col-item:hover,.mt-col-item:focus{background:color-mix(in srgb,var(--acc) 10%,transparent)}/* #396: the accent tint, not the disabled-look gray */
 .mt-col-item.on{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc);font-weight:600}
 .mt-col-item.mt-col-danger{color:var(--bad)}/* #400: danger is --bad everywhere (DL §3 one-red); --del is de-emphasis, not danger */
@@ -1212,7 +1212,7 @@ th.mt-col-computed .mt-name-pill:not(:focus):not(:empty)::before{content:'Σ\00a
    slide, so the animation is unchanged. All three docked panels carry the same pair. */
 #fn-panel{position:fixed;bottom:0;left:0;right:0;background:var(--hbg);border-top:1px solid var(--bdr);z-index:50;transform:translateY(100%);visibility:hidden;transition:transform var(--dur-move) cubic-bezier(.4,0,.2,1),visibility 0s var(--dur-move);max-height:240px;display:flex;flex-direction:column}
 #fn-panel.on{transform:translateY(0);visibility:visible;transition:transform var(--dur-move) cubic-bezier(.4,0,.2,1),visibility 0s 0s}
-.fn-panel-hd{font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:8px 16px 6px;border-bottom:1px solid var(--bdr);flex-shrink:0}
+.fn-panel-hd{min-width:0;overflow-wrap:anywhere}
 #fn-list{overflow-y:auto;padding:8px 16px 12px;flex:1;scrollbar-width:thin;scrollbar-color:var(--bdr) transparent}
 #fn-list::-webkit-scrollbar{width:4px}
 #fn-list::-webkit-scrollbar-track{background:transparent}
@@ -1254,7 +1254,7 @@ th.mt-col-computed .mt-name-pill:not(:focus):not(:empty)::before{content:'Σ\00a
    1.0625rem (keep the two in sync with the body font-size rule). Rem-anchored so every
    heading level, the zoomed step-downs, and the phone overrides all land on one pill scale;
    the smaller box also stops stretching the heading's tighter line box. */
-:is(.md-h,.zoom-title) :is(.dice-roll,.mk-roll,.gr-roll,.math-roll,.est-pill,.var-pill,.seq-pill,.query-pill-count):not(.math-bare){font-size:calc(.92 * 1.0625rem)}
+:is(.md-h,.zoom-title) :is(.dice-roll,.mk-roll,.gr-roll,.math-roll,.est-pill,.var-pill,.seq-pill,.query-pill-count,.clock,.meter,.act-pill):not(.math-bare){font-size:calc(.92 * 1.0625rem)}
 /* UXP-108: inside a zoomed page the .zoom-title (30px / opsz 60, 22px mobile) is the masthead,
    so descendant headings step down beneath it — a `# child` must not out-size/out-grade the title
    of the page it lives on (DL §2). h1→1.5em (~25.5px) / opsz 60 sits clearly under the 30px title
@@ -1381,7 +1381,9 @@ body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
 .cookie-full{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
 /* progress clock [o N/M]: the cookie's compact bracket look, but CLICKABLE (advances a
    manual counter). The ring glyph is content, the mono count is truth. #646. */
-.clock{display:inline-flex;align-items:baseline;gap:4px;font-family:var(--mono);font-size:var(--em-sm);font-weight:600;padding:0 6px;border-radius:999px;vertical-align:baseline;line-height:1.5;cursor:pointer;user-select:none;background:color-mix(in srgb,var(--acc) 10%,transparent);color:var(--acc);transition:background var(--dur-fast),box-shadow var(--dur-fast)}
+.clock,.act-pill,.meter{font:600 var(--em-md)/1.3 var(--font);font-variant-numeric:tabular-nums;letter-spacing:0;text-transform:none;user-select:none}
+.clock,.act-pill{display:inline-flex;align-items:baseline;gap:4px;border:1px solid transparent;vertical-align:baseline;cursor:pointer;max-width:100%;overflow-wrap:anywhere}
+.clock{background:color-mix(in srgb,var(--acc) 10%,transparent);color:var(--acc);transition:background var(--dur-fast),box-shadow var(--dur-fast)}
 .clock:hover{background:color-mix(in srgb,var(--acc) 16%,transparent)}
 .clock:active{transform:translateY(.5px)}
 .clock:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
@@ -1397,7 +1399,7 @@ body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
 @media(prefers-reduced-motion:reduce){.clock{transition:none}}
 /* meter {meter: value/max}: a segmented bar of a numeric property. A computed display value,
    not a control (no pointer, no hover). The bar glyphs ride the accent; the count reads muted. #648 */
-.meter{font-family:var(--mono);font-size:var(--em-sm);letter-spacing:-.5px;color:var(--acc);user-select:none;white-space:nowrap}
+.meter{color:var(--acc);white-space:nowrap}
 .meter-full{color:var(--ok)}
 .meter-bad{color:var(--bad)}
 /* icon-pool meter: one FA glyph per unit, filled at accent, empty = the same glyph dimmed
@@ -1408,7 +1410,7 @@ body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
 /* action pill {HP -= damage}: a CLICKABLE button that APPLIES a mutation to a stat (unlike the
    accent-tinted read pills, it writes). A bordered button look + a leading ▸ says "this runs",
    distinguishing it from the clock's counter and the meter's display bar. */
-.act-pill{display:inline-flex;align-items:baseline;gap:4px;font-family:var(--mono);font-size:var(--em-sm);font-weight:600;padding:0 8px;border:1px solid color-mix(in srgb,var(--acc) 35%,transparent);border-radius:999px;vertical-align:baseline;line-height:1.5;cursor:pointer;user-select:none;color:var(--acc);background:transparent;transition:background var(--dur-fast),box-shadow var(--dur-fast)}
+.act-pill{border-color:color-mix(in srgb,var(--acc) 35%,transparent);color:var(--acc);background:transparent;transition:background var(--dur-fast),box-shadow var(--dur-fast)}
 .act-pill::before{content:"\25B8";font-size:var(--em-md);opacity:.75}   /* ▸ play triangle: no FA subset dependency */
 .act-pill:hover{background:color-mix(in srgb,var(--acc) 16%,transparent)}
 .act-pill:active{transform:translateY(.5px)}
@@ -1468,8 +1470,9 @@ body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
    each widget kind is identifiable without turning the line into candy */
 .dice-roll{--pill:var(--pill-dice)}.mk-roll{--pill:var(--pill-markov)}
 .gr-roll{--pill:var(--pill-grammar)}.math-roll{--pill:var(--pill-math)}.var-pill{--pill:var(--pill-var)}.seq-pill{--pill:var(--pill-markov)}.est-pill{--pill:var(--pill-est)}
+.clock,.act-pill,.query-pill.query-pill-count,.mk-roll,.gr-roll,.math-roll,.var-pill,.seq-pill,.dice-roll,.est-pill{padding:1px 7px;margin:0 1px;border-radius:var(--r-lg)}
 .query-pill.query-pill-count,.mk-roll,.gr-roll,.math-roll,.var-pill,.seq-pill,.dice-roll,.est-pill{
-  padding:1px 7px;margin:0 1px;border:1px solid;border-radius:var(--r-lg);
+  border:1px solid;
   display:inline-block;position:relative;max-width:100%;box-sizing:border-box;vertical-align:baseline;
   font:600 var(--em-md)/1.3 var(--font);font-variation-settings:normal;font-variant-numeric:tabular-nums;letter-spacing:0;color:var(--fg);
   white-space:normal;overflow-wrap:break-word;overflow:visible;cursor:pointer;user-select:none;
@@ -1537,7 +1540,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .close-btn{border:none;background:none;cursor:pointer;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;line-height:1;border-radius:var(--r-sm);padding:0}
 .close-btn:hover{color:var(--fg);background:color-mix(in srgb,var(--fg) 6%,transparent)}
 .close-btn:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
-.cmd-item{display:flex;align-items:center;gap:8px;min-height:32px;padding:4px 10px;border-radius:var(--r-md);cursor:pointer}
+.cmd-item{display:flex;align-items:center;gap:8px;min-height:32px;padding:6px 10px;border-radius:var(--r-md);cursor:pointer}
 .cmd-item:hover,.cmd-item.hi{background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .cmd-item:hover .cmd-icon,.cmd-item.hi .cmd-icon{color:var(--fg)}
 .cmd-item:hover .cmd-icon.accent,.cmd-item.hi .cmd-icon.accent{color:var(--acc-fg)}/* #395: ink on solid accent is ALWAYS --acc-fg (DL §3) — the hover rule above was overriding it to --fg (1.62:1 dark) */
@@ -1693,10 +1696,6 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .tl-start .tl-date::before{content:'▸ '}
 /* #647: the source toggles bar + the per-row source tag (journal/lore are neutral history rows). */
 .tl-toggles{display:flex;gap:6px;padding:8px 16px;border-bottom:1px solid var(--bdr);flex-shrink:0}
-.tl-toggle{font-size:var(--fs-sm);padding:4px 10px;border-radius:var(--r-sm);border:1px solid var(--bdr);background:var(--bg);color:var(--muted);cursor:pointer;transition:background var(--dur-fast),border-color var(--dur-fast),color var(--dur-fast)}
-.tl-toggle:hover{border-color:var(--acc)}
-.tl-toggle.on{background:color-mix(in srgb,var(--acc) 16%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent);color:var(--acc)}
-.tl-toggle:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .tl-src-tag{font-size:var(--fs-label);font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);align-self:center}
 
 /* inline-insert dialog (links / images) */
@@ -1808,7 +1807,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .rf-search:focus{border-color:var(--acc);box-shadow:0 0 0 2px var(--ring)}
 .rf-list{display:flex;flex-direction:column;gap:1px;max-height:340px;overflow-y:auto;margin-bottom:0}
 /* point-tree navigator rows (refile / inbox pickers, reusable) */
-.tp-row{display:flex;align-items:center;gap:4px;min-height:32px;padding:4px 10px;border-radius:var(--r-md);cursor:pointer;border:1px solid transparent;min-width:0}
+.tp-row{display:flex;align-items:center;gap:4px;min-height:32px;padding:6px 10px;border-radius:var(--r-md);cursor:pointer;border:1px solid transparent;min-width:0}
 .tp-row.hi{background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .tp-twist{flex:0 0 auto;width:14px;height:14px;display:inline-flex;align-items:center;justify-content:center;font-size:var(--fs-label);color:var(--muted);transition:transform var(--dur-fast);user-select:none}
 .tp-twist.open{transform:rotate(90deg)}
@@ -1894,11 +1893,11 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .cal-open>.cal,.cal-open .cal{display:block}
 .cal-head{display:flex;align-items:center;gap:4px;margin-bottom:6px}
 .cal-title{flex:1;text-align:center;font-size:var(--fs-md);font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums}
-.cal-nav{flex:0 0 auto;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;background:transparent;color:var(--muted);cursor:pointer;border-radius:var(--r-sm);font-size:var(--fs-xl);line-height:1;user-select:none}
+.cal-nav{flex:0 0 auto;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;background:transparent;color:var(--muted);cursor:pointer;border-radius:var(--r-sm);font-size:var(--fs-md);line-height:1;user-select:none}
 .cal-nav:hover{color:var(--fg);background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .cal-nav:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .cal-dow{display:grid;grid-template-columns:repeat(var(--cal-cols,7),1fr);gap:2px;margin-bottom:2px}/* #527: --cal-cols set only under a custom calendar; absent = the identical 7 */
-.cal-dow span{text-align:center;font-size:var(--fs-label);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:2px 0}/* UXP-154: eyebrow recipe (a caps day-of-week label) */
+.cal-dow span{text-align:center;font-size:var(--fs-xs);font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:2px 0}/* UXP-154: eyebrow recipe (a caps day-of-week label) */
 .cal-grid{display:grid;grid-template-columns:repeat(var(--cal-cols,7),1fr);gap:2px}
 .cal.cal-wide{overflow-x:auto}.cal.cal-wide .cal-dow,.cal.cal-wide .cal-grid{min-width:calc(var(--cal-cols,7)*24px)}/* #527: inside the width-capped io-card a wide fiction week shrinks to the 24px tap floor FIRST, then scrolls (10 cols ≈ 280px still fits without scrolling) */
 .cal-week{display:contents}
@@ -1908,7 +1907,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .cal-day.today{box-shadow:inset 0 0 0 1px var(--bdr-ui)}
 .cal-day.sel{background:color-mix(in srgb,var(--acc) 16%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent);color:var(--acc);font-weight:600}
 .cal-day:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
-@media(hover:none){.cal-day{height:38px;font-size:var(--fs-lg)}.cal-nav{width:32px;height:32px}}
+@media(hover:none){.cal-day{height:38px;font-size:var(--fs-lg)}.cal-nav{width:36px;height:36px;font-size:var(--fs-xl)}}
 .zoom-props-row{display:flex;align-items:flex-start;margin-bottom:12px;padding-top:2px}
 .zoom-props-row>.note-mark{width:auto;margin:4px 7px 0 0;flex-shrink:0}
 .io-seg{display:flex;gap:4px;margin-bottom:2px}
@@ -2107,13 +2106,13 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 /* a row from another document, marked so folder scope never looks like this document's list */
 .ag-doc-badge{font-size:var(--fs-label);font-weight:600;letter-spacing:.04em;color:var(--muted);border:1px solid var(--bdr);border-radius:var(--r-xs);padding:0 4px;margin-right:4px;white-space:nowrap}
 .ag-list{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
-.ag-toggle{display:inline-flex;align-items:center;height:22px;box-sizing:border-box;font-size:var(--fs-xs);font-weight:600;color:var(--muted);background:transparent;border:1px solid var(--bdr-ui);border-radius:var(--r-sm);padding:0 8px;cursor:pointer;white-space:nowrap;line-height:1.4}/* #397: the canon chip pins the explicit 22px it defines */
-.ag-toggle:hover{color:var(--fg);border-color:var(--muted)}
-.ag-toggle.on{color:var(--acc);background:color-mix(in srgb,var(--acc) 16%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
+.tl-toggle,.ag-toggle{display:inline-flex;align-items:center;height:22px;box-sizing:border-box;font-size:var(--fs-xs);font-weight:600;color:var(--muted);background:transparent;border:1px solid var(--bdr-ui);border-radius:var(--r-sm);padding:0 8px;cursor:pointer;white-space:nowrap;line-height:1.4}/* #397: the canon chip pins the explicit 22px it defines */
+.tl-toggle:hover,.ag-toggle:hover{color:var(--fg);border-color:var(--muted)}
+.tl-toggle.on,.ag-toggle.on{color:var(--acc);background:color-mix(in srgb,var(--acc) 16%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
 /* Overdue is a FOCUS filter, not an inclusion toggle — when active it wears the overdue-red
    so it reads as "narrowing to late items", distinct from the accent Done/Running use. */
 .ag-toggle.ag-focus.on{color:var(--bad);background:color-mix(in srgb,var(--bad) 14%,transparent);border-color:color-mix(in srgb,var(--bad) 38%,transparent)}
-.ag-toggle:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.tl-toggle:focus-visible,.ag-toggle:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .ag-rows{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:4px;justify-content:center}
 .ag-row{display:flex;align-items:center;gap:4px;overflow-x:auto;scrollbar-width:none;min-height:22px}
 .ag-row::-webkit-scrollbar{display:none}
@@ -2219,7 +2218,7 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 .agc-nav{flex:0 0 auto;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--bdr-ui);background:transparent;color:var(--fg);cursor:pointer;border-radius:var(--r-sm);font-size:var(--fs-md);line-height:1;user-select:none}/* 22px square + 13px glyph = the strip control size (was 28px/16px, taller than every other strip chip) */
 .agc-nav:hover{color:var(--acc);border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .agc-nav:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
-.agc-today{font-size:var(--fs-xs);font-weight:600;color:var(--muted);background:transparent;border:1px solid var(--bdr-ui);border-radius:var(--r-sm);padding:4px 10px;cursor:pointer;line-height:1.4;font-family:inherit}
+.agc-today{display:inline-flex;align-items:center;height:22px;font-size:var(--fs-xs);font-weight:600;color:var(--muted);background:transparent;border:1px solid var(--bdr-ui);border-radius:var(--r-sm);padding:0 10px;cursor:pointer;line-height:1.4;font-family:inherit}
 .agc-today:hover{color:var(--fg);border-color:var(--fg)}
 .agc-today:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 /* Three month blocks side by side (prev · current · next). The scroller centres the current
@@ -2295,7 +2294,7 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 .agd-more:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 @media(hover:none){
   .agc-nav{width:36px;height:36px;font-size:var(--fs-xl)}
-  .agc-today{padding:4px 12px}
+  .agc-today{height:36px;padding:0 12px}
   /* on phones there's no room for peeking side months — show only the current, full width */
   .agc-months{gap:0}
   .agc-month{flex:0 0 100%}
@@ -2664,7 +2663,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
 /* ── variables overview panel ── */
 #var-panel{position:fixed;bottom:0;left:0;right:0;background:var(--hbg);border-top:1px solid var(--bdr);z-index:52;transform:translateY(100%);visibility:hidden;transition:transform var(--dur-move) cubic-bezier(.4,0,.2,1),visibility 0s var(--dur-move);max-height:260px;display:flex;flex-direction:column}   /* #1399: see the fn-panel note */
 #var-panel.on{transform:translateY(0);visibility:visible;transition:transform var(--dur-move) cubic-bezier(.4,0,.2,1),visibility 0s 0s}
-#var-panel-hd{font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:8px 16px 6px;border-bottom:1px solid var(--bdr);flex-shrink:0;display:flex;align-items:center;gap:8px}
+.dock-head,#var-panel-hd{font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:8px 16px 6px;border-bottom:1px solid var(--bdr);flex-shrink:0;display:flex;align-items:center;gap:8px}
 #var-panel-list{overflow-y:auto;padding:8px 16px 12px;flex:1;display:flex;flex-wrap:wrap;gap:6px 16px;scrollbar-width:thin;scrollbar-color:var(--bdr) transparent;align-content:flex-start}
 .vp-row{display:flex;align-items:baseline;gap:4px;font-size:var(--fs-md)}
 .vp-kind{font-size:var(--em-sm);color:var(--muted);margin-left:6px;font-style:italic}
@@ -2677,9 +2676,9 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
 .vp-group-chev{color:var(--muted);font-size:var(--fs-label)}
 .vp-group-count{color:var(--muted);font-weight:400;margin-left:auto}
 .vp-eq{color:var(--muted);font-size:var(--fs-xs)}
-.vp-val{font-family:var(--mono);font-size:var(--fs-sm);color:var(--acc)}
+.vp-val{font-family:var(--mono);font-size:var(--fs-sm);color:var(--fg)}
 .vp-cycle{color:var(--bad);font-size:var(--fs-xs)}
-#var-panel-close{margin-left:auto;font-size:var(--fs-lg);padding:0 4px;flex-shrink:0;min-width:24px;min-height:24px}/* #1827: measured 19x14 on desktop, under the 24px floor (WCAG 2.2 2.5.8) */
+.dock-head .close-btn,#var-panel-close{margin-left:auto;font-size:var(--fs-lg);padding:0 4px;flex-shrink:0;min-width:24px;min-height:24px}/* #1827: measured 19x14 on desktop, under the 24px floor (WCAG 2.2 2.5.8) */
 /* #1399: the .on rules now declare a transition of their own (see the visibility note on #fn-panel),
    which outranks a plain #var-panel override, so the reduce rule has to name both states. It also
    only ever covered one of the three docked panels; the siblings slide under reduce today. */
@@ -2761,9 +2760,11 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
   /* UXP-260: the base header's flex-wrap MOVED to the base rules — it was never touch-specific.
      A narrow desktop window has the same problem and used to get none of the remedy. Do not
      re-add it here. */
-  /* calendar view chrome: the agenda's .cal-nav touch rule doesn't reach the base view's
-     own controls; the chips are the tap-to-zoom door and get a real tap height */
-  .cv-btn{min-width:32px;min-height:32px}
+  /* calendar view chrome: the nav takes the shared touch size; the chips are the
+     tap-to-zoom door and get a real tap height */
+  .cv-btn{min-width:36px;height:36px;font-size:var(--fs-xl)}
+  .cv-today{padding:0 12px;font-size:var(--fs-xs)}
+  .cv-more{min-height:32px}
   .cv-chip{padding:4px 4px}
   /* the shared column/rows menu rows match the .cmd-item touch idiom */
   .mt-col-item{padding:10px}

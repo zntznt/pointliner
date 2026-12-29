@@ -23928,7 +23928,7 @@ test('#1794: every accent preset reads at 4.5:1 as text on every surface it sits
   const pills = [...light.keys()].filter(k => k.startsWith('--pill-'));
   assert.equal(pills.length, 7, 'expected seven pill family hues');
   const pct = (re, what) => { const m = CSS_TEXT.match(re); assert.ok(m, `${what} not found: re-point this guard`); return m[1] / 100; };
-  const pillMix = pct(/\.est-pill\{\s*padding:[^}]*background:color-mix\(in srgb,var\(--pill\) ([\d.]+)%,transparent\)/, 'the pill family tint');
+  const pillMix = pct(/\.est-pill\{[^}]*background:color-mix\(in srgb,var\(--pill\) ([\d.]+)%,transparent\)/, 'the pill family tint');
   const hoverMix = pct(/\.dice-roll:hover\{[^}]*background:color-mix\(in srgb,var\(--acc\) ([\d.]+)%,transparent\)/, 'the pill hover tint');
   const failures = [];
   let checked = 0;
@@ -23976,7 +23976,7 @@ test('#1817: --muted reads at 4.5:1 on the page, the panels, every pill tint and
   const pills = [...light.keys()].filter(k => k.startsWith('--pill-'));
   assert.equal(pills.length, 7, 'expected seven pill family hues');
   const pct = (re, what) => { const m = CSS_TEXT.match(re); assert.ok(m, `${what} not found: re-point this guard`); return m[1] / 100; };
-  const pillMix = pct(/\.est-pill\{\s*padding:[^}]*background:color-mix\(in srgb,var\(--pill\) ([\d.]+)%,transparent\)/, 'the pill family tint');
+  const pillMix = pct(/\.est-pill\{[^}]*background:color-mix\(in srgb,var\(--pill\) ([\d.]+)%,transparent\)/, 'the pill family tint');
   const hoverMix = pct(/\.dice-roll:hover\{[^}]*background:color-mix\(in srgb,var\(--acc\) ([\d.]+)%,transparent\)/, 'the pill hover tint');
   // the expression echoes really are muted ink: if one moves to another token, measure that instead
   for (const sel of ['.math-expr', '.est-pill .est-expr', '.dice-rolls'])
@@ -27349,6 +27349,13 @@ test('switcher chips: doc-tabs + agenda nav are 22px (strip height); date text c
   // the nav glyph + title drop to a compact 13px that fits the 22px row (were 16px/15px, oversized)
   assert.ok(/\.agc-nav\{[^}]*font-size:var\(--fs-md\)/.test(_src), 'the nav glyph must be 13px to fit the 22px row (was 16px)');
   assert.ok(/\.agc-title\{[^}]*font-size:var\(--fs-md\)/.test(_src), 'the month title must be 13px to fit the strip band (was 15px)');
+  // the date picker and the base calendar wear the same nav and weekday sizes as the Agenda
+  for (const nav of ['cal-nav', 'cv-btn'])
+    assert.ok(new RegExp(`\\.${nav}\\{[^}]*width:22px;height:22px[^}]*font-size:var\\(--fs-md\\)`).test(_src), `.${nav} shares the 22px nav size`);
+  for (const nav of ['cal-nav', 'cv-btn', 'agc-nav'])
+    assert.ok(new RegExp(`\\.${nav}\\{(min-)?width:36px;height:36px;font-size:var\\(--fs-xl\\)\\}`).test(_src), `.${nav} shares the 36px touch size`);
+  for (const dow of ['cal-dow span', 'cv-dow'])
+    assert.ok(new RegExp(`\\.${dow}\\{[^}]*font-size:var\\(--fs-xs\\)`).test(_src), `.${dow} weekday labels are 11px`);
 });
 
 // ── shadowedDeclKeys (#403): shadowed requires a LATER same-name declaration, not just zero refs ──

@@ -2389,6 +2389,52 @@ test('#1449 an empty min/max over a search reads "nothing matched", not "divide 
   assert.ok(/divide by zero/.test(by('{= 1/0}')), 'a genuine n/0 is still called a divide by zero');
 });
 
+test('Component families: clocks, meters and actions keep their body scale inside headings', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const readings = await pg.evaluate(() => {
+    const text = 'Health [o 2/6] {meter: hp/10} {hp -= 1}';
+    root.children = [mkNode('{hp := 4}'), mkNode(text), mkNode('# ' + text)];
+    promoteLoadedShorthand(root); buildIndex(root); markDirty(); render();
+    return root.children.slice(1).map((n, i) => {
+      const row = document.querySelector('.node-content[data-id="' + n.id + '"]');
+      const scope = i ? row.querySelector('.md-h') : row;
+      return ['.clock', '.meter', '.act-pill'].map(sel => {
+        const el = scope.querySelector(sel), s = getComputedStyle(el);
+        return [parseFloat(s.fontSize), s.fontFamily, s.fontWeight, el.getAttribute('role')];
+      });
+    });
+  });
+  const [body, heading] = readings;
+  assert.deepEqual(heading, body);
+  assert.equal(new Set(body.map(v => v[0])).size, 1);
+  assert.deepEqual(body.map(v => v[3]), ['button', null, 'button']);
+  await pg.close();
+});
+
+test('Component families: dismissing a dock returns its keyboard user to the row, not a reopened editor', { skip: skip() }, async () => {
+  const pg = await fresh();
+  for (const dock of ['fn', 'bl']) {
+    await pg.evaluate(dock => {
+      commitActiveEdit();
+      const n = mkNode(dock === 'fn' ? 'Note [^src]' : 'Note');
+      root.footnotes = [{ id: 'src', text: 'Source' }];
+      root.children = [n, mkNode('See [[#' + n.id + ']]')];
+      buildIndex(root); markDirty(); render();
+      document.querySelector('.node-content').focus();
+    }, dock);
+    await settle(pg);
+    const panel = pg.locator('#' + dock + '-panel');
+    const button = panel.getByRole('button', { name: /^Close / });
+    assert.ok(await button.isVisible(), dock + ' exposes a named close control on focus');
+    await button.focus();
+    await pg.keyboard.press('Enter');
+    await settle(pg);
+    assert.equal(await panel.evaluate(el => el.classList.contains('on')), false, dock + ' hides');
+    assert.deepEqual(await pg.evaluate(() => [document.activeElement.id, pointSelection.cursor === root.children[0].id]), ['vlist', true], dock + ' returns to the row');
+  }
+  await pg.close();
+});
+
 // 14. a meter driven by a VARIABLE. Reported from real use: `{hp := 4}` + `{meter: hp/100}` drew a
 // bare red {meter?}. resolveMeter's var branch read `.value ?? .rolled` off collectVars, which is a
 // flat name → value map, so it was NaN for every variable and the branch was dead. Driven, not pinned:
@@ -7385,6 +7431,52 @@ test('#1508 the day’s expand button and the day cell both answer the keyboard'
     'Enter on a day cell must not leave the keyboard on <body> with nowhere to go');
   assert.match(acted.ae, /cap-input/, 'it lands in the capture strip, where the point gets typed');
   assert.match(acted.live, /schedule/i, 'and says what it opened, for a reader who cannot see it');
+  await pg.close();
+});
+
+test('a base calendar day shows its hidden rows and folds them again, by key and pointer, without editing the document', { skip: skip() }, async () => {
+  const pg = await fresh();
+  for (const query of [false, true]) {
+    await pg.evaluate(query => {
+      const today = dueDateToday(), iso = formatEpochDays(today);
+      const n = mkNode(query ? '' : ['| Task | Due | N |', '| --- | --- | --- |', ...[1, 2, 3, 4, 5].map(i => `| Row ${i} | ${iso} | |`), '#+TBLFM: $3=1+1'].join('\n'));
+      n.type = 'base'; n.view = { kind: 'calendar', dateBy: 1 };
+      const tasks = query ? [1, 2, 3, 4, 5].map(i => { const t = mkNode('#TODO Row ' + i); t.type = 'todo'; setDateProp(t, 'due', iso); return t; }) : [];
+      if (query) n.qbase = { expr: 'is:todo', cols: [{ name: 'Title', field: 'title' }, { name: 'Due', field: 'due' }] };
+      root.children = [n, ...tasks]; buildIndex(root); markDirty(); render();
+      window.__day = calDayLabel(today);
+    }, query);
+    await settle(pg);
+    const kind = query ? 'query base' : 'authored base';
+    const doc = () => pg.evaluate(() => [toOpml(root), _varsVer, undoStack.length]);
+    const state = () => pg.evaluate(() => {
+      const all = document.querySelectorAll('.cv-more'), b = all[0], cell = b.closest('.cv-cell');
+      return { doors: all.length, tag: b.tagName, text: b.textContent, open: b.getAttribute('aria-expanded'), chips: cell.querySelectorAll('.cv-chip').length,
+        named: b.getAttribute('aria-label').replace(window.__day, 'DAY'), focus: document.activeElement === b };
+    });
+    const shut = { doors: 1, tag: 'BUTTON', text: '+2 more', open: 'false', chips: 3, named: 'Show 2 more rows for DAY' };
+    const opened = { doors: 1, tag: 'BUTTON', text: 'Show less', open: 'true', chips: 5, named: 'Show less for DAY' };
+    const before = await doc();
+    assert.deepEqual(await state(), { ...shut, focus: false }, `${kind}: starts folded`);
+    await pg.locator('.cv-more').click(); await settle(pg);
+    assert.deepEqual(await state(), { ...opened, focus: false }, `${kind}: a click opens it and leaves focus where it was`);
+    await pg.locator('.cv-more').click(); await settle(pg);
+    assert.deepEqual(await state(), { ...shut, focus: false }, `${kind}: a second click folds it`);
+    await pg.focus('.cv-more');
+    await pg.keyboard.press('Enter'); await settle(pg);
+    assert.deepEqual(await state(), { ...opened, focus: true }, `${kind}: Enter opens it and focus stays on it`);
+    if (query) assert.equal(await pg.evaluate(() => document.querySelectorAll('.cv-chip .node-link[tabindex="0"]').length), 5, 'every shown row is a Tab stop');
+    await pg.keyboard.press('Space'); await settle(pg);
+    assert.deepEqual(await state(), { ...shut, focus: true }, `${kind}: Space folds it`);
+    assert.deepEqual(await doc(), before, `${kind}: no text, generation or undo step changed`);
+    await pg.keyboard.press('Enter'); await settle(pg);
+    await pg.evaluate(() => render()); await settle(pg);
+    assert.equal((await state()).open, 'true', `${kind}: an open day survives a repaint`);
+    for (const nav of ['1', '0']) { await pg.locator(`.cv-btn[data-nav="${nav}"]`).click(); await settle(pg); }
+    assert.equal((await state()).open, 'false', `${kind}: changing the month folds it`);
+    assert.deepEqual(await doc(), before, `${kind}: navigation also leaves the document alone`);
+  }
+  assert.deepEqual(pageErrors, []);
   await pg.close();
 });
 

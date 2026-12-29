@@ -111,7 +111,7 @@ function updateVarPanelContent() {
   if (!names.length) {
     const empty = document.createElement('div');
     empty.style.cssText = 'font-size:var(--fs-sm);color:var(--muted);padding:4px 0;width:100%';
-    empty.textContent = 'No variables declared.';
+    empty.textContent = 'No variables yet. Type {budget := 500} in a point to create one.';
     list.appendChild(empty);
     return;
   }

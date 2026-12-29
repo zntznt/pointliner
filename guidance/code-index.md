@@ -1266,7 +1266,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 [`src/legacy/notes-properties-dialogs/scheduling.js`](../src/legacy/notes-properties-dialogs/scheduling.js)
 
 - `refuseDialogSave` — A Save that stays ENABLED and refuses on press must say so, as the typed door (flashHint) and
-- `markFieldInvalid` — A field stops claiming to be invalid the moment it is not. Without this the attribute is a stale
+- `clearRefusal`
+- `markFieldInvalid`
 - `nameFieldPreview` — #1506: the inline message under a field is NAMED, like the io-preview divs (UXP-281).
 
 ## schedule dialog
@@ -3519,7 +3520,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `openFileMenu`
 - `closeFileMenu`
 - `closeFileMenuToCaret` — A row that ACTS and opens nothing (the exports) hands the caret back the way Escape does,
-- `fmItems` — keyboard path added ALONGSIDE the pointer path. Per ux-discipline §7.1 the file
+- `fmRows` — keyboard path added ALONGSIDE the pointer path. Per ux-discipline §7.1 the file
+- `fmItems`
 - `fmNavBtns`
 - `saveStatusEl` — The save-status chip is the door to the safety story: click it to open the File menu (export,
 - `syncRollLogLabel` — The roll-log on/off toggle (#918). Sets state IN PLACE (no closeFileMenu) so it reads like the
@@ -3884,7 +3886,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `insertStarterSubtree` — The starter gallery's additive insert (#565): one `# heading` root subtree, and no toast on a
 - `IMPORT_ICON` — The "Import points" door (#518). Bring the points from another Pointliner .opml file (or pasted
 - `openImportDialog`
-- `STARTER_ICON` — The "Start from an example" gallery (#565). A picker over the embedded STARTERS (each inserts
 - `WELCOME_QUICK_PICKS` — The six starters the Welcome chooser leads with. Everyday domains a stranger
 - `_welcomeOpen` — var (hoisted, #854's rule): closeIo and adoptDoc are declared thousands of lines ABOVE this and
 - `openStarterGallery`

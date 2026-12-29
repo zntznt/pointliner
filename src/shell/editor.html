@@ -99,12 +99,12 @@
      docked panels (variables, graph, timeline, agenda, capture, journal) all carry this; these two
      did not, and read as bare `generic` nodes in the accessibility tree. -->
 <div id="fn-panel" role="region" aria-labelledby="fn-panel-hd">
-  <div class="fn-panel-hd" id="fn-panel-hd">Footnotes</div>
+  <div class="dock-head"><div class="fn-panel-hd" id="fn-panel-hd">Footnotes</div><button type="button" class="close-btn" id="fn-panel-close" data-fa="fa-solid fa-xmark" data-fb="✕" aria-label="Close Footnotes panel" title="Close">✕</button></div>
   <div id="fn-list"></div>
 </div>
 <!-- backlinks panel -->
 <div id="bl-panel" role="region" aria-labelledby="bl-panel-hd">   <!-- #1473: see #fn-panel -->
-  <div class="fn-panel-hd" id="bl-panel-hd">Linked from</div>
+  <div class="dock-head"><div class="fn-panel-hd" id="bl-panel-hd">Linked from</div><button type="button" class="close-btn" id="bl-panel-close" data-fa="fa-solid fa-xmark" data-fb="✕" aria-label="Close Linked from panel" title="Close">✕</button></div>
   <div id="bl-list"></div>
 </div>
 <!-- polite live region: announces value changes (e.g. pick re-rolls) to AT -->

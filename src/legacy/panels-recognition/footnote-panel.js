@@ -210,3 +210,12 @@ const blPanelEl = document.getElementById('bl-panel');
 blPanelEl.addEventListener('mouseenter', () => clearTimeout(blHideTimer));
 blPanelEl.addEventListener('mouseleave', scheduleBlHide);
 blPanelEl.addEventListener('mousedown', e => e.preventDefault());
+
+for (const [panel, hide] of [[fnPanelEl, hideFnPanel], [blPanelEl, hideBlPanel]]) {
+  document.getElementById(panel.id + '-close').addEventListener('click', () => {
+    const subjectId = panel.contains(document.activeElement) ? panelSubjectId(panel.id) : null;
+    if (subjectId != null) document.activeElement.blur();
+    hide();
+    if (subjectId != null && flatIndex.has(subjectId)) moveRowCursor(subjectId);
+  });
+}
