@@ -1,8 +1,6 @@
-
-migrateNodePrefixes(root);
-migrateDocFootnotes(root);   // lift legacy per-node footnotes into the doc store (Phase A)
-applyDocSeed();              // #1243: seed the session RNG from this doc's seed (or Math.random if none)
-buildIndex(root, null); resetDocCaches();
+// Local restore and first-run adoption already initialized their roots.
+// An embedded snapshot is installed directly, without either path.
+if (loadedFromEmbed) initializeLoadedDocument();
 ensureDocId(root);
 syncVerbosityClass();   // #586: paint the default (guided) verbosity class at boot — a fresh boot has no
                         // autosave-restore call, so without this body carries no v-* class.

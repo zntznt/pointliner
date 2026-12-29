@@ -2876,7 +2876,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/persistence-workspace-formats/document-adoption.js`](../src/legacy/persistence-workspace-formats/document-adoption.js)
 
-- `adoptDoc` — The single runtime chokepoint for making `newRoot` the live document. Every
+- `initializeLoadedDocument` — The caller has installed root. Incoming task keywords must not see the previous
+- `adoptDoc` — Runtime swaps also replace the file binding, zoom, history and search state.
 - `newFile`
 - `adoptDocWithRestorePoint` — adoptDoc, leaving the outgoing document a restore point: New and both File > Open paths. In default
 
