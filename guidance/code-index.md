@@ -1574,6 +1574,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 - `lastEdit` — Going to the search bar, the file menu, or the help panel mid-edit must be
 - `chromeReturn`
+- `caretFrame`
+- `cancelCaretFrame`
+- `forgetDocumentCaret`
 - `armChromeReturn`
 - `restoreChromeReturn`
 - `caretRestoreOffset` — Where a returning caret lands: the saved offset clamped to the text, or its end when none was saved.
@@ -1697,6 +1700,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `_suppressPruneOnFlush` — When applyInlineReplace flushes the active edit mid-insert (its `ed.blur()`), the
 - `_pendingFullRender` — Set when a STRUCTURAL change happens mid-edit (e.g. link-and-create adds a new
 - `_editStampCarry` — #1596: the text a point's edit is judged against once the command browser has taken focus from it
+- `recordBuilderHandback`
 - `builderOwnText` — #1596: the point's text without the trigger run the open command browser holds, or null when the
 - `ownStateSig` — #1795: everything a point holds except its children, as one comparable string. exitEdit bumps the
 - `exitEdit`
