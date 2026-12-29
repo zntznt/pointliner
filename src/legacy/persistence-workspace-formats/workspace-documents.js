@@ -52,7 +52,7 @@ async function switchWorkspaceDoc(name) {
     startWorkspaceWatch();                                      // sync-safety: watch the newly-open file
     await rememberFolderDoc(docLocation.directory, name);   // this is now the doc reopen-on-load restores
     if (root !== incoming || docLocation.directory !== dir || docLocation.name !== name || fileBinding.folderHandle !== fh) return false;
-    _wsWarned = false; renderWorkspaceAffordance(); refreshWorkspaceIndex(); return true;  // affordance registers the tab + renders the strip
+    _wsWarned = false; registerWorkspaceTab(); refreshWorkspaceIndex(); return true;  // affordance registers the tab + renders the strip
   } catch (e) {
     flashError('Could not open “' + displayName(name) + '”: ' + (e.message || e));
     // #843 self-heal: a tab whose file cannot be opened (deleted or renamed outside the
@@ -126,7 +126,7 @@ async function createWorkspaceDocNamed(rawName, outgoing = root, generation = do
     if (!await writeH(fh, { creating: true })) return;                // materialize and anchor the new file
     startWorkspaceWatch();                              // sync-safety: watch the new file
     await rememberFolderDoc(docLocation.directory, name);
-    renderWorkspaceAffordance();
+    registerWorkspaceTab();
     refreshWorkspaceIndex();           // CF-1: a new doc joined the notebook
     flashHint('New document “' + displayName(name) + '” in the folder');
   } catch (e) { if (dir === docLocation.directory && root === outgoing) degradeWorkspace('Could not create the document. The folder may be unavailable. Reconnect, or use Save as to keep your work.'); }
@@ -172,7 +172,7 @@ async function saveToWorkspaceDoc() {
     await rememberFolderDoc(dir, name);
     if (!current()) return;
     renderFileName(); updateTitle();
-    renderWorkspaceAffordance();
+    registerWorkspaceTab();
     refreshWorkspaceIndex();           // CF-1: a previously-detached doc joined the notebook
     flashHint('Added to the folder as “' + displayName(name) + '”');
   } catch (e) { if (current()) degradeWorkspace('Could not save to the folder. It may be unavailable. Reconnect, or use Save as to keep your work.'); }

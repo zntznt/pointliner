@@ -1,6 +1,72 @@
 import assert from 'node:assert/strict';
 
 export function registerFolderReopenTests({ test, skip, fresh, waitFn, swOrigin, settle, getPageErrors }) {
+  test('folder tabs: opening File and repainting never register or persist tabs', { skip: skip() }, async t => {
+    const pg = await fresh();
+    t.after(() => pg.close());
+    const result = await pg.evaluate(() => {
+      docLocation.connect({ name: 'Stories' });
+      docLocation.rename('active.opml');
+      openTabs = ['first.opml'];
+      const before = openTabs, writes = [];
+      idbSet = async (key, data) => { if (key === OPEN_TABS_KEY) writes.push(data); };
+      openFileMenu();
+      renderWorkspaceAffordance();
+      const painted = [openTabs === before, openTabs, writes.slice()];
+      registerWorkspaceTab();
+      registerWorkspaceTab();
+      return [painted, openTabs, writes];
+    });
+    const active = ['first.opml', 'active.opml'];
+    assert.deepEqual(result, [[true, ['first.opml'], []], active, [active]]);
+  });
+
+  test('folder tabs: delayed restores cannot overwrite a switch, disconnect or reconnect', { skip: skip() }, async t => {
+    const pg = await fresh();
+    t.after(() => pg.close());
+    const results = await pg.evaluate(async () => {
+      const results = [];
+      for (const mode of ['current', 'switch', 'disconnect', 'reconnect', 'pending']) {
+        let release, scans = 0, paints = 0;
+        const writes = [];
+        const gate = new Promise(resolve => { release = resolve; });
+        const dir = { async *entries() {
+          scans++;
+          if (mode !== 'pending') await gate;
+          yield ['old.opml', { kind: 'file' }];
+        } };
+        idbGet = async () => {
+          if (mode === 'pending') await gate;
+          return ['old.opml', 'missing.opml'];
+        };
+        idbSet = async (key, data) => { if (key === OPEN_TABS_KEY) writes.push(data); };
+        renderDocTabs = () => { paints++; };
+        docLocation.connect(dir);
+        docLocation.rename('active.opml');
+        openTabs = [];
+        const restoring = restoreOpenTabs(dir);
+        await Promise.resolve(); // allow the completed IDB read to start the directory scan
+        if (mode !== 'current') {
+          docLocation.disconnect();
+          if (mode !== 'disconnect') docLocation.connect(mode === 'reconnect' ? dir : {});
+          openTabs = mode === 'disconnect' ? [] : ['new.opml'];
+        }
+        release();
+        await restoring;
+        results.push([mode, openTabs, writes, paints, scans]);
+      }
+      return results;
+    });
+    const restored = ['old.opml', 'active.opml'];
+    assert.deepEqual(results, [
+      ['current', restored, [restored], 1, 1],
+      ['switch', ['new.opml'], [], 0, 1],
+      ['disconnect', [], [], 0, 1],
+      ['reconnect', ['new.opml'], [], 0, 1],
+      ['pending', ['new.opml'], [], 0, 0],
+    ]);
+  });
+
   test('folder index: a delayed OPML read cannot leak into the next folder', { skip: skip() }, async t => {
     const pg = await fresh();
     t.after(() => pg.close());

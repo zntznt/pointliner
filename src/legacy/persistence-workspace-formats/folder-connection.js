@@ -44,7 +44,7 @@ async function connectWorkspace() {
     clearLastFileHandle();             // UXP-127: the doc is folder-backed now; drop the single-file reopen memory
     renderFileName();
     updateTitle();
-    renderWorkspaceAffordance();       // also registers the current doc as a tab + renders the strip
+    registerWorkspaceTab();
     flashHint(name === base
       ? 'Folder connected. Saved “' + displayName(name) + '”'
       : 'Folder connected. Saved “' + displayName(name) + '”; “' + displayName(base) + '” already exists and was left untouched');
@@ -79,13 +79,13 @@ async function connectAdoptExisting(dir, name) {
     await rememberFolderDoc(dir, name);
     if (fileBinding.folderHandle !== fh || docLocation.directory !== dir) return;
     clearLastFileHandle();             // UXP-127: the doc is folder-backed now
-    renderWorkspaceAffordance();       // registers the current doc as a tab + renders the strip
+    registerWorkspaceTab();
     flashHint('Folder connected. Opened “' + displayName(name) + '”');
   } else {
     // Unreadable/corrupt: connect the folder, leave the doc detached and the file untouched.
     // Reopen-on-load handles the stored name the same way (detach + warn), so this persists.
     await rememberFolderDoc(dir, name);
-    renderWorkspaceAffordance();
+    registerWorkspaceTab();
     flashError('Folder connected, but “' + displayName(name) + '” could not be read and was left untouched. Use Switch document to open another.');
   }
   await reconcileDuplicateDocIds(dir);   // #745: repair any duplicate-docId collision before indexing
@@ -112,8 +112,12 @@ async function reconnectWorkspace() {
       const ok = stored && await reopenWorkspaceDoc(dir, stored.name);
       if (docLocation.folderRevision !== revision && ok) return;
       if (!ok) { docLocation.unavailable(); flashHint('That folder is no longer available. Connect another.'); }
-      else      { if (ok !== 'told') flashHint('Folder reconnected: “' + (docLocation.directory?.name || 'folder') + '”'); await restoreOpenTabs(docLocation.directory); }
-      renderWorkspaceAffordance();
+      else {
+        if (ok !== 'told') flashHint('Folder reconnected: “' + (dir.name || 'folder') + '”');
+        await restoreOpenTabs(dir);
+        if (docLocation.folderRevision !== revision) return;
+      }
+      registerWorkspaceTab();
       await reconcileDuplicateDocIds(docLocation.directory);   // #745: repair any duplicate-docId collision
       refreshWorkspaceIndex();           // CF-1: rebuild after a successful reconnect
     }

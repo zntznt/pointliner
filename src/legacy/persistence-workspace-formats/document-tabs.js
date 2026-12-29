@@ -2,19 +2,35 @@
 // Persist the open-tab list so it survives a reload (alongside WORKSPACE_KEY). Best-effort.
 async function persistOpenTabs() { try { await idbSet(OPEN_TABS_KEY, openTabs.slice()); } catch (_) {} }
 
+// A workspace transition can add the current document. Opening File or repainting cannot.
+function registerWorkspaceTab() {
+  const name = docLocation.name;
+  if (docLocation.directory && name && name !== 'unsaved' && !openTabs.includes(name)) {
+    openTabs = tabAdd(openTabs, name);
+    persistOpenTabs();
+  }
+  renderWorkspaceAffordance();
+}
+
 // Restore openTabs from IndexedDB after a workspace (re)connects: drop any file that no
 // longer exists in the folder (P4 — never a 404 tab), and ensure the current doc is in.
 // Async (reads IDB + lists the folder), so it can't live in the sync renderWorkspaceAffordance;
 // every path that (re)establishes the workspace calls this, then renders. Idempotent.
 async function restoreOpenTabs(dir) {
+  // Even the same directory handle can belong to a new connection after a disconnect.
+  const revision = docLocation.folderRevision;
+  const current = () => dir && dir === docLocation.directory && revision === docLocation.folderRevision;
+  if (!current()) return;
   try {
     const saved = await idbGet(OPEN_TABS_KEY);
+    if (!current()) return;
     const present = new Set(await listWorkspaceNames(dir));
+    if (!current()) return;
     const base = Array.isArray(saved) ? saved.filter(n => present.has(n)) : [];
     openTabs = (docLocation.name && docLocation.name !== 'unsaved') ? tabAdd(base, docLocation.name) : base;
     persistOpenTabs();
   } catch (_) { /* keep whatever we have */ }
-  renderDocTabs();
+  if (current()) renderDocTabs();
 }
 
 // Render the document-tabs strip. Shown ONLY with a connected workspace (gated on

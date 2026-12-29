@@ -38125,7 +38125,7 @@ async function commitFileName(rawDisplay) {
     if (!current() || docLocation.name !== target) return;
     try { await rememberFolderDoc(docLocation.directory, target); } catch (_) {}
     if (!current() || docLocation.name !== target) return;
-    renderFileName(); updateTitle(); renderWorkspaceAffordance(); refreshWorkspaceIndex();
+    renderFileName(); updateTitle(); registerWorkspaceTab(); refreshWorkspaceIndex();
     flashHint('Renamed to “' + displayName(target) + '”');
     return;
   }
@@ -38645,17 +38645,6 @@ function renderWorkspaceAffordance() {
   const workspaceIcon = document.getElementById('workspace-icon');
   if (!connect || !disconnect || !switchBtn) return;
   updateDirtyDot();   // where the document is saved may have changed
-  // The single chokepoint for the doc-tab strip: whenever workspace state is reflected,
-  // ensure the current doc is a tab and (re)render the strip. Covers every path that
-  // establishes a connected doc — connect, switch, save-to-workspace — so none can forget
-  // to surface the strip. (Gated on workspaceDir, like the strip itself; a real filename,
-  // backed or not, so a detached current doc still seeds a tab. tabAdd dedupes. The async
-  // reconnect/startup paths additionally call restoreOpenTabs to rehydrate the saved list.)
-  if (docLocation.directory && docLocation.name && docLocation.name !== 'unsaved') {
-    const before = openTabs.length;
-    openTabs = tabAdd(openTabs, docLocation.name);
-    if (openTabs.length !== before) persistOpenTabs();
-  }
   renderDocTabs();
   const state = workspaceAffordance({ hasWorkspace, connected: !!docLocation.directory, pending: !!docLocation.pending, backed: !!fileBinding.folderHandle });
   const name = docLocation.directory?.name || 'folder';
@@ -38710,19 +38699,35 @@ function renderWorkspaceAffordance() {
 // Persist the open-tab list so it survives a reload (alongside WORKSPACE_KEY). Best-effort.
 async function persistOpenTabs() { try { await idbSet(OPEN_TABS_KEY, openTabs.slice()); } catch (_) {} }
 
+// A workspace transition can add the current document. Opening File or repainting cannot.
+function registerWorkspaceTab() {
+  const name = docLocation.name;
+  if (docLocation.directory && name && name !== 'unsaved' && !openTabs.includes(name)) {
+    openTabs = tabAdd(openTabs, name);
+    persistOpenTabs();
+  }
+  renderWorkspaceAffordance();
+}
+
 // Restore openTabs from IndexedDB after a workspace (re)connects: drop any file that no
 // longer exists in the folder (P4 — never a 404 tab), and ensure the current doc is in.
 // Async (reads IDB + lists the folder), so it can't live in the sync renderWorkspaceAffordance;
 // every path that (re)establishes the workspace calls this, then renders. Idempotent.
 async function restoreOpenTabs(dir) {
+  // Even the same directory handle can belong to a new connection after a disconnect.
+  const revision = docLocation.folderRevision;
+  const current = () => dir && dir === docLocation.directory && revision === docLocation.folderRevision;
+  if (!current()) return;
   try {
     const saved = await idbGet(OPEN_TABS_KEY);
+    if (!current()) return;
     const present = new Set(await listWorkspaceNames(dir));
+    if (!current()) return;
     const base = Array.isArray(saved) ? saved.filter(n => present.has(n)) : [];
     openTabs = (docLocation.name && docLocation.name !== 'unsaved') ? tabAdd(base, docLocation.name) : base;
     persistOpenTabs();
   } catch (_) { /* keep whatever we have */ }
-  renderDocTabs();
+  if (current()) renderDocTabs();
 }
 
 // Render the document-tabs strip. Shown ONLY with a connected workspace (gated on
@@ -38900,7 +38905,7 @@ async function connectWorkspace() {
     clearLastFileHandle();             // UXP-127: the doc is folder-backed now; drop the single-file reopen memory
     renderFileName();
     updateTitle();
-    renderWorkspaceAffordance();       // also registers the current doc as a tab + renders the strip
+    registerWorkspaceTab();
     flashHint(name === base
       ? 'Folder connected. Saved “' + displayName(name) + '”'
       : 'Folder connected. Saved “' + displayName(name) + '”; “' + displayName(base) + '” already exists and was left untouched');
@@ -38935,13 +38940,13 @@ async function connectAdoptExisting(dir, name) {
     await rememberFolderDoc(dir, name);
     if (fileBinding.folderHandle !== fh || docLocation.directory !== dir) return;
     clearLastFileHandle();             // UXP-127: the doc is folder-backed now
-    renderWorkspaceAffordance();       // registers the current doc as a tab + renders the strip
+    registerWorkspaceTab();
     flashHint('Folder connected. Opened “' + displayName(name) + '”');
   } else {
     // Unreadable/corrupt: connect the folder, leave the doc detached and the file untouched.
     // Reopen-on-load handles the stored name the same way (detach + warn), so this persists.
     await rememberFolderDoc(dir, name);
-    renderWorkspaceAffordance();
+    registerWorkspaceTab();
     flashError('Folder connected, but “' + displayName(name) + '” could not be read and was left untouched. Use Switch document to open another.');
   }
   await reconcileDuplicateDocIds(dir);   // #745: repair any duplicate-docId collision before indexing
@@ -38968,8 +38973,12 @@ async function reconnectWorkspace() {
       const ok = stored && await reopenWorkspaceDoc(dir, stored.name);
       if (docLocation.folderRevision !== revision && ok) return;
       if (!ok) { docLocation.unavailable(); flashHint('That folder is no longer available. Connect another.'); }
-      else      { if (ok !== 'told') flashHint('Folder reconnected: “' + (docLocation.directory?.name || 'folder') + '”'); await restoreOpenTabs(docLocation.directory); }
-      renderWorkspaceAffordance();
+      else {
+        if (ok !== 'told') flashHint('Folder reconnected: “' + (dir.name || 'folder') + '”');
+        await restoreOpenTabs(dir);
+        if (docLocation.folderRevision !== revision) return;
+      }
+      registerWorkspaceTab();
       await reconcileDuplicateDocIds(docLocation.directory);   // #745: repair any duplicate-docId collision
       refreshWorkspaceIndex();           // CF-1: rebuild after a successful reconnect
     }
@@ -39324,7 +39333,7 @@ async function switchWorkspaceDoc(name) {
     startWorkspaceWatch();                                      // sync-safety: watch the newly-open file
     await rememberFolderDoc(docLocation.directory, name);   // this is now the doc reopen-on-load restores
     if (root !== incoming || docLocation.directory !== dir || docLocation.name !== name || fileBinding.folderHandle !== fh) return false;
-    _wsWarned = false; renderWorkspaceAffordance(); refreshWorkspaceIndex(); return true;  // affordance registers the tab + renders the strip
+    _wsWarned = false; registerWorkspaceTab(); refreshWorkspaceIndex(); return true;  // affordance registers the tab + renders the strip
   } catch (e) {
     flashError('Could not open “' + displayName(name) + '”: ' + (e.message || e));
     // #843 self-heal: a tab whose file cannot be opened (deleted or renamed outside the
@@ -39398,7 +39407,7 @@ async function createWorkspaceDocNamed(rawName, outgoing = root, generation = do
     if (!await writeH(fh, { creating: true })) return;                // materialize and anchor the new file
     startWorkspaceWatch();                              // sync-safety: watch the new file
     await rememberFolderDoc(docLocation.directory, name);
-    renderWorkspaceAffordance();
+    registerWorkspaceTab();
     refreshWorkspaceIndex();           // CF-1: a new doc joined the notebook
     flashHint('New document “' + displayName(name) + '” in the folder');
   } catch (e) { if (dir === docLocation.directory && root === outgoing) degradeWorkspace('Could not create the document. The folder may be unavailable. Reconnect, or use Save as to keep your work.'); }
@@ -39444,7 +39453,7 @@ async function saveToWorkspaceDoc() {
     await rememberFolderDoc(dir, name);
     if (!current()) return;
     renderFileName(); updateTitle();
-    renderWorkspaceAffordance();
+    registerWorkspaceTab();
     refreshWorkspaceIndex();           // CF-1: a previously-detached doc joined the notebook
     flashHint('Added to the folder as “' + displayName(name) + '”');
   } catch (e) { if (current()) degradeWorkspace('Could not save to the folder. It may be unavailable. Reconnect, or use Save as to keep your work.'); }
@@ -52028,7 +52037,9 @@ if (hasWorkspace) (async function reopenStoredWorkspace() {
           ? 'Reopened your connected folder. The text you just started is kept: File menu, Restore earlier version.'
           : 'Reopened your connected folder. The text you just started could not be kept as a restore point; storage may be full.');
       }
+      if (docLocation.folderRevision !== revision) return;
       await restoreOpenTabs(dir);    // rehydrate the saved tab list (drops vanished files, P4)
+      if (docLocation.folderRevision !== revision) return;
     }
     else { docLocation.awaitPermission(dir, id); showReconnectBanner(); }   // needs a gesture: surface a one-click Reconnect banner (P4 — not silent)
   } catch (_) {
@@ -52037,7 +52048,7 @@ if (hasWorkspace) (async function reopenStoredWorkspace() {
     if (docLocation.folderRevision !== revision) return;
     docLocation.unavailable();
   }
-  renderWorkspaceAffordance();
+  registerWorkspaceTab();
   refreshWorkspaceIndex();           // CF-1: build the index from the reopened folder (no-op when none)
   renderDocTabs();
   // After the doc is on screen (#745), repair any duplicate-docId collision (a file copied on disk),

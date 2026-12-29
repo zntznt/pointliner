@@ -13928,10 +13928,10 @@ test('document tabs: strip is gated on workspaceDir, keyboard-cycle wired + docu
   // Discoverable: an essential ?-panel row advertises the shortcut.
   assert.ok(_src.includes("id:'file-tabs'"),
     'the tab-cycle shortcut is not listed in the essential shortcuts registry');
-  // The current folder-backed doc is registered as a tab from the single chokepoint
-  // (renderWorkspaceAffordance), so every connect/switch/reconnect path surfaces the strip.
-  assert.ok(_src.includes('openTabs = tabAdd(openTabs, docLocation.name)') && _src.includes('persistOpenTabs'),
-    'the current doc is not registered as a tab from renderWorkspaceAffordance');
+  const register = fnBody(_src, 'registerWorkspaceTab');
+  assert.match(register, /openTabs = tabAdd\(openTabs, name\);\s*persistOpenTabs\(\);/);
+  assert.doesNotMatch(fnBody(_src, 'renderWorkspaceAffordance'), /registerWorkspaceTab|persistOpenTabs|openTabs\s*=/,
+    'repainting File must not change tabs');
   // Shows the strip with an EXPLICIT display (the CSS default is display:none, so '' re-hides
   // it — the build-but-stay-hidden bug). Must set 'flex', not ''.
   assert.ok(/strip\.style\.display = 'flex'/.test(_src),

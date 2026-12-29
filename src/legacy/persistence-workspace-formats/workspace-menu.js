@@ -41,17 +41,6 @@ function renderWorkspaceAffordance() {
   const workspaceIcon = document.getElementById('workspace-icon');
   if (!connect || !disconnect || !switchBtn) return;
   updateDirtyDot();   // where the document is saved may have changed
-  // The single chokepoint for the doc-tab strip: whenever workspace state is reflected,
-  // ensure the current doc is a tab and (re)render the strip. Covers every path that
-  // establishes a connected doc — connect, switch, save-to-workspace — so none can forget
-  // to surface the strip. (Gated on workspaceDir, like the strip itself; a real filename,
-  // backed or not, so a detached current doc still seeds a tab. tabAdd dedupes. The async
-  // reconnect/startup paths additionally call restoreOpenTabs to rehydrate the saved list.)
-  if (docLocation.directory && docLocation.name && docLocation.name !== 'unsaved') {
-    const before = openTabs.length;
-    openTabs = tabAdd(openTabs, docLocation.name);
-    if (openTabs.length !== before) persistOpenTabs();
-  }
   renderDocTabs();
   const state = workspaceAffordance({ hasWorkspace, connected: !!docLocation.directory, pending: !!docLocation.pending, backed: !!fileBinding.folderHandle });
   const name = docLocation.directory?.name || 'folder';

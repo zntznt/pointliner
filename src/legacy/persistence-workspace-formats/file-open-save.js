@@ -40,7 +40,7 @@ async function commitFileName(rawDisplay) {
     if (!current() || docLocation.name !== target) return;
     try { await rememberFolderDoc(docLocation.directory, target); } catch (_) {}
     if (!current() || docLocation.name !== target) return;
-    renderFileName(); updateTitle(); renderWorkspaceAffordance(); refreshWorkspaceIndex();
+    renderFileName(); updateTitle(); registerWorkspaceTab(); refreshWorkspaceIndex();
     flashHint('Renamed to “' + displayName(target) + '”');
     return;
   }
