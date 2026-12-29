@@ -24084,6 +24084,30 @@ test('#1819: no :focus-visible rule suppresses the outline, and box-shadow rings
     assert.ok(hasOutline.has(x + ':focus-visible'), `${x}:focus-visible lost its forced-colors outline`);
 });
 
+// The outline says focus and nothing else. The chosen accent swatch used it too, and won the cascade, so
+// focus on the current colour could not be seen.
+test('focus and selection use different channels, so a control can show both', () => {
+  const selsOf = r => r.sel.split(',').map(x => x.trim());
+  const at = sel => { const i = CSS_RULES.findIndex(r => selsOf(r).includes(sel)); assert.ok(i >= 0, `${sel}: rule not found`); return i; };
+  const bodies = sel => { at(sel); return CSS_RULES.filter(r => selsOf(r).includes(sel)).map(r => r.body).join(';'); };
+
+  const chosen = nonEmpty(CSS_RULES.filter(r => selsOf(r).some(x => /\.(?:on|cur|sel|selected|active)$/.test(x))), 'selected-state rules');
+  assert.deepEqual(chosen.filter(r => /(?:^|;)\s*outline|var\(--ring\)/.test(r.body)).map(r => r.sel), [], 'a selected state wears the focus outline or glow');
+  const faint = nonEmpty(CSS_RULES.filter(r => /:focus-visible/.test(r.sel)), ':focus-visible rules').filter(r => /outline(?:-color)?:[^;]*var\(--ring\)/.test(r.body));
+  assert.deepEqual(faint.map(r => r.sel), [], 'a focus outline at 25% accent');
+
+  for (const x of ['.acc-swatch', '.appr-swatch', '.appr-icon', '.fm-tier-ind', '.fm-choice', '.mt-col-item', '.tp-chip', '.io-seg-btn', '.var-pick-card', '.rp-chip', '.cal-day', '.clock', '.act-pill'])
+    assert.match(bodies(x + ':focus-visible'), /outline:2px solid var\(--acc\)/, `${x}: the standard ring`);
+  assert.match(bodies('.var-pick-card:focus-visible'), /outline-offset:-2px/, 'inside the card: its scroller clips an outer ring');
+  assert.doesNotMatch(bodies('.fm-tier-ind:focus-visible'), /border-radius/, 'the badge keeps its pill shape');
+
+  assert.match(bodies('.acc-swatch.on'), /border:2px solid var\(--fg\)/, 'the chosen colour is ringed inside its disc');
+  for (const x of ['.fm-choice.cur', '.fm-choice.cur:hover', '.mt-col-item.on', '.tp-chip.cur', '.bpop-type.cur', '.io-seg-btn.on', '.var-pick-card.selected'])
+    assert.match(bodies(x), /background:color-mix\(in srgb,var\(--acc\) 16%,transparent\)/, `${x}: the selected tint`);
+  assert.ok(at('.mt-col-item.on') > at('.mt-col-item:focus'), 'equal specificity: the selected tint must come after the 10% focus tint');
+  assert.ok(CSS_TEXT.includes('#file-menu .cmd-item:not(.cur,.is-disabled):focus-visible{'), 'the File menu focus tint skips a chosen row');
+});
+
 test('drift guard: no text weight above 700 (design-language §4 weight set)', () => {
   // Icon-font weight SELECTION is exempt: @font-face descriptors (stripped)
   // and rules that pick a Font Awesome face (.fa-solid, glyph ::before).
