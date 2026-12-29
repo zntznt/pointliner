@@ -227,9 +227,10 @@ function openBuilder(trigger) {
     if (dialogSession.form && dialogSession.form.cmd !== cmd) builderRestoreTrigger();
     // Commands with embedded forms: show the form in the right pane instead
     // of applying immediately. The form's submit handler does the insert + close.
-    const formCfg = BUILDER_FORMS[cmd.id] || BUILDER_FORMS['@' + cmd.id];
+    if (!formIsUp()) saveBuilderDraft(pane);
+    const formCfg = builderFormConfig(cmd);
     if (formCfg) {
-      if (formIsUp()) enterPane(); else showBuilderForm(cmd, pane, formCfg);
+      if (formIsUp()) enterPane(); else showBuilderForm(cmd, pane);
       return;
     }
     // (#1267) A Patterns recipe drops a whole working line/block below (or into an empty current point),
@@ -401,7 +402,7 @@ function openBuilder(trigger) {
       if (e.target.closest && e.target.closest('button, .guide-entry-title')) return;   // a topic title: nothing to insert
       e.preventDefault();
       if (dialogSession.form?.ok?.disabled === false) { dialogSession.form.ok.click(); }
-      else if (pane.querySelector('.builder-form-submit')) { builderFormApply(visibleCmds()[activeIdx], pane); }
+      else if (pane.querySelector('.builder-form-submit')) { builderFormApply(_builderFormCmd, pane); }
       else applyBuilder();
     } else if (e.key === 'Escape') {
       e.stopPropagation();
@@ -411,21 +412,7 @@ function openBuilder(trigger) {
   // Load dialog form or GUIDE entry when pane receives focus (Tab/Right from search or nav)
   function loadPaneForCmd(cmd) {
     if (formIsUp()) return;   // loading it again would drop what was typed in it
-    // UXP-180: save active form drafts before switching to a new command
-    if (_builderFormCmd && pane.querySelector('.builder-form')) {
-      const cfg = BUILDER_FORMS[_builderFormCmd.id] || BUILDER_FORMS['@' + _builderFormCmd.id];
-      if (cfg) {
-        const vals = {};
-        let hasAny = false;
-        for (const f of cfg.fields) {
-          const el = pane.querySelector('[data-bf="' + f.name + '"]');
-          if (el && el.value.trim()) { vals[f.name] = el.value.trim(); hasAny = true; }
-        }
-        if (hasAny) _builderFormDrafts[_builderFormCmd.id] = vals;
-        else delete _builderFormDrafts[_builderFormCmd.id];
-      }
-      _builderFormCmd = null;
-    }
+    saveBuilderDraft(pane);
     if (!cmd) return;
     builderRestoreTrigger();
     const kind = builderPaneKind(cmd);   // UXP-336: a click previews; it never runs a direct insert

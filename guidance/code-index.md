@@ -3679,6 +3679,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 [`src/legacy/chrome-boot-builder-autosave/builder-forms.js`](../src/legacy/chrome-boot-builder-autosave/builder-forms.js)
 
 - `BUILDER_FORMS`
+- `builderFormConfig`
+- `saveBuilderDraft`
 - `showBuilderForm`
 - `builderFormApply`
 

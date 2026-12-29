@@ -40,6 +40,7 @@ import { parseShard, inShard } from '../tools/browser-shards.mjs';
 import { suiteModules } from './suite-modules.mjs';
 import { registerStandaloneSaveTests } from './browser/standalone-save.mjs';
 import { registerDialogLifecycleTests } from './browser/dialog-lifecycle.mjs';
+import { registerBuilderRoutingTests } from './browser/builder-routing.mjs';
 import { registerEditBoundaryTests } from './browser/edit-boundaries.mjs';
 import { registerSelectionTests } from './browser/selection.mjs';
 import { registerClickWithPointsPickedTests } from './browser/click-with-points-picked.mjs';
@@ -13653,6 +13654,7 @@ test('standalone distribution: index.html alone computes and reloads offline', {
 });
 
 browserModules.register('dialog-lifecycle', registerDialogLifecycleTests, { skip, fresh, waitFn, seedOverlays, drivers: OVERLAY_DRIVERS });
+browserModules.register('builder-routing', registerBuilderRoutingTests, { skip, fresh, settle });
 browserModules.register('edit-boundaries', registerEditBoundaryTests, { skip, fresh });
 browserModules.register('selection', registerSelectionTests, { skip, fresh, waitFn });
 browserModules.register('click-with-points-picked', registerClickWithPointsPickedTests, { skip, fresh, waitFn, slotHas });

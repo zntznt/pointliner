@@ -38,7 +38,7 @@ const DIRECT_INSERTS = new Set(['progress', 'clock', 'footnote', 'action', 'mete
 //   'guide'  the guide entry; applying inserts directly and closes the builder
 function builderPaneKind(cmd) {
   if (!cmd) return null;
-  if (BUILDER_FORMS[cmd.id] || BUILDER_FORMS['@' + cmd.id]) return 'form';
+  if (builderFormConfig(cmd)) return 'form';
   if (cmd.trigger === '@' && cmd.type === 'insert' && !DIRECT_INSERTS.has(cmd.id)) return 'dialog';
   return 'guide';
 }

@@ -26405,7 +26405,7 @@ const DIRECT_INSERTS = new Set(['progress', 'clock', 'footnote', 'action', 'mete
 //   'guide'  the guide entry; applying inserts directly and closes the builder
 function builderPaneKind(cmd) {
   if (!cmd) return null;
-  if (BUILDER_FORMS[cmd.id] || BUILDER_FORMS['@' + cmd.id]) return 'form';
+  if (builderFormConfig(cmd)) return 'form';
   if (cmd.trigger === '@' && cmd.type === 'insert' && !DIRECT_INSERTS.has(cmd.id)) return 'dialog';
   return 'guide';
 }
@@ -48703,8 +48703,27 @@ const BUILDER_FORMS = {
   } },
 };
 
-function showBuilderForm(cmd, pane, cfgOverride) {
-  const cfg = cfgOverride || BUILDER_FORMS[cmd.id];
+function builderFormConfig(cmd) {
+  if (!cmd || cmd.type === 'callable') return null;
+  return Object.hasOwn(BUILDER_FORMS, cmd.id) ? BUILDER_FORMS[cmd.id] : BUILDER_FORMS['@' + cmd.id];
+}
+
+function saveBuilderDraft(pane) {
+  const cmd = _builderFormCmd;
+  const cfg = builderFormConfig(cmd);
+  if (!cfg || !pane.querySelector('.builder-form')) return;
+  const values = {};
+  for (const field of cfg.fields) {
+    const value = pane.querySelector('[data-bf="' + field.name + '"]')?.value.trim();
+    if (value) values[field.name] = value;
+  }
+  if (Object.keys(values).length) _builderFormDrafts[cmd.id] = values;
+  else delete _builderFormDrafts[cmd.id];
+  _builderFormCmd = null;
+}
+
+function showBuilderForm(cmd, pane) {
+  const cfg = builderFormConfig(cmd);
   if (!cfg) return false;
   let html =
     '<div class="builder-form">' +
@@ -48747,16 +48766,7 @@ function showBuilderForm(cmd, pane, cfgOverride) {
   // Submit handler
   pane.querySelector('.builder-form-submit').addEventListener('click', () => builderFormApply(cmd, pane));
   pane.querySelector('.builder-form-cancel').addEventListener('click', () => {
-    // UXP-180: save non-empty field values as drafts before dismissing
-    const vals = {};
-    let hasAny = false;
-    for (const f of cfg.fields) {
-      const input = pane.querySelector('[data-bf="' + f.name + '"]');
-      if (input && input.value.trim()) { vals[f.name] = input.value.trim(); hasAny = true; }
-    }
-    if (hasAny) _builderFormDrafts[cmd.id] = vals;
-    else delete _builderFormDrafts[cmd.id];
-    _builderFormCmd = null;
+    saveBuilderDraft(pane);
     renderBuilderPane(cmd);
     // #1877: the form held focus and is gone now, so hand it to the builder search, as the form's cancel does
     const searchEl = ioCard.querySelector('.builder-search');
@@ -48766,7 +48776,7 @@ function showBuilderForm(cmd, pane, cfgOverride) {
 }
 
 function builderFormApply(cmd, pane) {
-  const cfg = BUILDER_FORMS[cmd.id] || BUILDER_FORMS['@' + cmd.id];
+  const cfg = builderFormConfig(cmd);
   if (!cfg) return;
   const vals = {};
   for (const f of cfg.fields) {
@@ -49016,9 +49026,10 @@ function openBuilder(trigger) {
     if (dialogSession.form && dialogSession.form.cmd !== cmd) builderRestoreTrigger();
     // Commands with embedded forms: show the form in the right pane instead
     // of applying immediately. The form's submit handler does the insert + close.
-    const formCfg = BUILDER_FORMS[cmd.id] || BUILDER_FORMS['@' + cmd.id];
+    if (!formIsUp()) saveBuilderDraft(pane);
+    const formCfg = builderFormConfig(cmd);
     if (formCfg) {
-      if (formIsUp()) enterPane(); else showBuilderForm(cmd, pane, formCfg);
+      if (formIsUp()) enterPane(); else showBuilderForm(cmd, pane);
       return;
     }
     // (#1267) A Patterns recipe drops a whole working line/block below (or into an empty current point),
@@ -49190,7 +49201,7 @@ function openBuilder(trigger) {
       if (e.target.closest && e.target.closest('button, .guide-entry-title')) return;   // a topic title: nothing to insert
       e.preventDefault();
       if (dialogSession.form?.ok?.disabled === false) { dialogSession.form.ok.click(); }
-      else if (pane.querySelector('.builder-form-submit')) { builderFormApply(visibleCmds()[activeIdx], pane); }
+      else if (pane.querySelector('.builder-form-submit')) { builderFormApply(_builderFormCmd, pane); }
       else applyBuilder();
     } else if (e.key === 'Escape') {
       e.stopPropagation();
@@ -49200,21 +49211,7 @@ function openBuilder(trigger) {
   // Load dialog form or GUIDE entry when pane receives focus (Tab/Right from search or nav)
   function loadPaneForCmd(cmd) {
     if (formIsUp()) return;   // loading it again would drop what was typed in it
-    // UXP-180: save active form drafts before switching to a new command
-    if (_builderFormCmd && pane.querySelector('.builder-form')) {
-      const cfg = BUILDER_FORMS[_builderFormCmd.id] || BUILDER_FORMS['@' + _builderFormCmd.id];
-      if (cfg) {
-        const vals = {};
-        let hasAny = false;
-        for (const f of cfg.fields) {
-          const el = pane.querySelector('[data-bf="' + f.name + '"]');
-          if (el && el.value.trim()) { vals[f.name] = el.value.trim(); hasAny = true; }
-        }
-        if (hasAny) _builderFormDrafts[_builderFormCmd.id] = vals;
-        else delete _builderFormDrafts[_builderFormCmd.id];
-      }
-      _builderFormCmd = null;
-    }
+    saveBuilderDraft(pane);
     if (!cmd) return;
     builderRestoreTrigger();
     const kind = builderPaneKind(cmd);   // UXP-336: a click previews; it never runs a direct insert

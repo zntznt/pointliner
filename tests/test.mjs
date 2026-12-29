@@ -1231,6 +1231,18 @@ test('#1798 census: every brace kind means the same thing nested in a rule as at
   try { assert.equal(c.runGrammar('origin: {2d6 vs 7}', 'origin', {}, {}), '2 vs 7 · short by 5'); } finally { c.resetRandom(); }
 });
 
+test('brace precedence: the first claimant wins in the established order', () => {
+  assert.deepEqual(BRACE_KIND_IDS, [
+    'quoted', 'stub', 'math', 'varDecl', 'versus', 'cond',
+    'deck', 'markov', 'deckAttempt', 'markovAttempt', 'familyName', 'seqDecl',
+    'ruleDecl', 'prop', 'date', 'query', 'count', 'roll',
+    'verbAttempt', 'oracle', 'meter', 'action', 'repeat', 'mod',
+    'field', 'fieldMod', 'dottedVar', 'dice', 'diceTypo', 'est',
+    'condAttempt', 'keyword', 'alternation', 'name', 'bracedMod', 'bracedDice',
+    'template', 'colonless', 'diceAttempt',
+  ]);
+});
+
 // #1814: the census over EVERY kind and EVERY walk. One row per BRACE_KINDS entry, and the classify
 // verdict is the contract the other three walks keep:
 //   artifact  promotion makes a token (or consumes the brace); nested it reads as a value, or as one
@@ -30849,7 +30861,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1151089;
+  const MAX_COMMENT_BYTES = 1150945;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
