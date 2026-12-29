@@ -319,7 +319,7 @@ still owed. Driven in `tests/browser.mjs` ("#1822 the tree, its pills and the ro
 
 ## Guardrail 5 has a CI guard now, and it is a proxy (UXP-249)
 
-`tapFloorCandidates` (a pure core, pinned in `tests/test.mjs`) lists every class declaring
+`tapFloorCandidates` (a test-only helper in [tap-floor.mjs](../tests/unit/tap-floor.mjs)) lists every class declaring
 `cursor:pointer` that has **no touch treatment at all** — no rule inside an `@media(hover:none)`
 block and no explicit `height`/`min-height` ≥ 24px. A ratchet asserts that count may only ever
 **decrease**, so a newly added control with nothing done for touch fails CI instead of waiting for

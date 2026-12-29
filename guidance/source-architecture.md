@@ -27,7 +27,7 @@ during a mutation test: the runner temporarily edits the artifact to test its gu
 | `assets/` | Embedded Font Awesome subset and typeface CSS. Keep font attribution. |
 | `styles/app.css` | App styles. Runtime palette changes also live in the script. |
 | `legacy/` | Strict-mode preamble, then 17 domain regions of one classic script. A domain can be one file or a directory of feature files. |
-| `core/` | Standalone ES modules for numbers and durations, formatting, dice, workspace decisions, imports, grammar, tables, graph models, timelines, calendar arithmetic, unit conversions, filename handling and save labels. |
+| `core/` | Standalone ES modules for numbers and durations, formatting, dice, workspace decisions, imports, grammar, tables, graph models and layout, timelines, calendar arithmetic, unit conversions, filename handling and save labels. |
 
 The assembler expands core imports, then concatenates literal bytes, including boundary whitespace. No separators,
 transpilation or minification. Keep UTF-8 and LF, and keep scratch files outside `src/`.
@@ -237,12 +237,21 @@ Direct tests live in `tests/core/unit-conversion.test.mjs` and
 `tests/unit/unit-conversion.mjs`, `save-routing.mjs`, `file-names.mjs` and
 `save-status.mjs` through the shared test runner.
 
-### Next extraction candidate
+### Graph layout
 
-**Graph layout.** Keep the force layout together with its clamping and
-separation rules. Extracting it requires first separating an intervening
-CSS audit helper and addressing the derived minimum-spacing constant.
-Do not duplicate the tap-size policy to fit the literal-only core rule.
+[graph-layout.mjs](../src/core/graph-layout.mjs) owns connected components,
+canvas subdivision, seeded layout, fitting, separation, hit radii and label
+placement. Fit before separating: fitting rescales distances. On crowded
+canvases, size hit circles from actual gaps, not the desired spacing.
+Keep the tap diameter in one place (`GRAPH_TAP_MIN`); layout adds the gutter
+locally. The core boundary allows `Infinity` for unbounded distances.
+
+Use [direct tests](../tests/core/graph-layout.test.mjs) for geometry and
+the Chromium graph checks for rendered labels and hit circles. The unrelated
+[CSS tap audit](../tests/unit/tap-floor.mjs) runs only in tests against the
+assembled page.
+
+### Future extractions
 
 Do not cut the largest files just to reduce their line counts. The guide is
 one array and the starter documents are data. The brace registry has 114

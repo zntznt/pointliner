@@ -2224,23 +2224,16 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `nearbyGraphModel` — Breadth-first from the start point out to `hops`, capped at `cap` nodes. BFS order is the point
 - `docGraphModel` — 4b (cross-document-direction.md): the DOC-LEVEL folder graph — documents as nodes, one
 
-[`src/legacy/generation-indexes/graph-timeline-layout.js`](../src/legacy/generation-indexes/graph-timeline-layout.js)
+[`src/core/graph-layout.mjs`](../src/core/graph-layout.mjs)
 
 - `graphComponents` — Deterministic force-directed layout (Fruchterman-Reingold, seeded). PURE: the same
 - `splitBox` — Cut a box into one cell per weight, always across its longer side. `weights` come largest first.
 - `graphLayout`
 - `GRAPH_TAP_MIN` — UXP-243: the tap floor, and the separation the layout aims for so the floor actually fits.
-- `GRAPH_MIN_SEP`
 - `nearestDistances` — id -> distance to the closest OTHER node. O(n²), the same order as the layout's own repulsion
 - `relaxSeparation` — Push apart any pair closer than minDist, a few bounded rounds, re-clamped into the box each time.
 - `placeGraphLabels` — Where each graph label goes: eight slots around its dot, busiest dots first, the first slot that
 - `tapRadius` — The radius a node's invisible hit circle can take without stealing its neighbour's tap: the floor,
-
-## UXP-249: the tap-floor guard
-
-[`src/legacy/generation-indexes/graph-timeline-layout.js`](../src/legacy/generation-indexes/graph-timeline-layout.js)
-
-- `tapFloorCandidates` — Catches a NEW control under the 24px floor (UXP-248 fixed nine by name). The floor is properly checkable only by hit-testing the running app (the guardrail lets
 - `clampPositions` — Fit a position map inside [margin, dim-margin], PRESERVING the layout's shape: one scale for
 
 ## timeline (#516: recognition-by-time)

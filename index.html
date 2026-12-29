@@ -29786,6 +29786,7 @@ function splitBox(weights, box) {
   return [...splitBox(weights.slice(0, n), a), ...splitBox(weights.slice(n), b)];
 }
 function graphLayout(model, opts = {}) {
+  const GRAPH_MIN_SEP = GRAPH_TAP_MIN + 2;    // +2 so two 24px targets clear with a gutter between
   const width = opts.width || 800, height = opts.height || 600;
   const margin = opts.margin ?? 24;
   const iters = opts.iterations || 300;
@@ -29871,7 +29872,6 @@ function graphLayout(model, opts = {}) {
 // UXP-243: the tap floor, and the separation the layout aims for so the floor actually fits.
 // A node's hit area can only grow as far as its nearest neighbour allows, so the two are one fix.
 const GRAPH_TAP_MIN = 24;                   // WCAG 2.2, ux-definition-of-done.md §3
-const GRAPH_MIN_SEP = GRAPH_TAP_MIN + 2;    // +2 so two 24px targets clear with a gutter between
 
 // id -> distance to the closest OTHER node. O(n²), the same order as the layout's own repulsion
 // pass, and only ever run once per render.
@@ -29974,46 +29974,6 @@ function tapRadius(visualR, nearestDist, floor = GRAPH_TAP_MIN / 2) {
   const v = Number.isFinite(visualR) && visualR > 0 ? visualR : 0;
   if (!Number.isFinite(nearestDist)) return Math.max(v, floor);   // a lone node has no neighbour
   return Math.max(v, Math.min(floor, nearestDist / 2 - 1));
-}
-
-// ─── UXP-249: the tap-floor guard ─────────────────────────────────────────────────────────────
-// Catches a NEW control under the 24px floor (UXP-248 fixed nine by name). The floor is properly checkable only by hit-testing the running app (the guardrail lets
-// an invisible `::after` extend a target, so a bounding box lies in both directions), and CI here is
-// plain `node --test` with no browser — putting Playwright in the repo would contradict CLAUDE.md's
-// "verification artifacts stay out of the repo" and the whole dependency-free identity.
-//
-// So this is a STATIC PROXY, and its accuracy is measured rather than assumed: `cursor:pointer`
-// catches 8 of the 9 classes UXP-248 found by driving (the miss is `.fm-title`, which is
-// `cursor:text` — a click-to-rename field). It is deliberately blind to two things a hit-test sees:
-// an overlay CLIPPED by an ancestor's overflow, and a target SHAVED by a neighbour's overlay. Both
-// were real UXP-248 findings, so the hit-test driver stays the periodic audit — a green ratchet here
-// means "nobody added a control with no touch treatment at all", not "the floor is met".
-//
-// Pure: CSS text in, class names out.
-// test hook: the touch-floor census in tests/test.mjs is its only caller.
-function tapFloorCandidates(cssText) {
-  const src = String(cssText || '');
-  // every class whose OWN rule declares cursor:pointer — the static stand-in for "tappable"
-  const tappable = new Set();
-  for (const m of src.matchAll(/\.([a-zA-Z][\w-]*)\{([^}]*)\}/g)) {
-    if (m[2].includes('cursor:pointer')) tappable.add(m[1]);
-  }
-  // everything inside any @media(hover:none) block — where a touch treatment must live
-  let touch = '';
-  for (const m of src.matchAll(/@media\(hover:none\)\{/g)) {
-    // walk braces from the block open so a nested rule cannot end the slice early
-    let i = m.index + m[0].length, depth = 1;
-    while (i < src.length && depth > 0) { const ch = src[i]; if (ch === '{') depth++; else if (ch === '}') depth--; i++; }
-    touch += src.slice(m.index, i);
-  }
-  const covered = [], uncovered = [];
-  for (const cls of [...tappable].sort()) {
-    const own = new RegExp('\\.' + cls.replace(/[-]/g, '\\-') + '(?![\\w-])');
-    // covered = an intrinsic >=24px height/min-height anywhere, or ANY rule under hover:none
-    const intrinsic = new RegExp('\\.' + cls.replace(/[-]/g, '\\-') + '(?![\\w-])[^{]*\\{[^}]*(?:min-height|height):\\s*(?:2[4-9]|[3-9]\\d|\\d{3,})px').test(src);
-    (intrinsic || own.test(touch) ? covered : uncovered).push(cls);
-  }
-  return { tappable: [...tappable].sort(), covered, uncovered };
 }
 
 // Fit a position map inside [margin, dim-margin], PRESERVING the layout's shape: one scale for
