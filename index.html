@@ -29981,13 +29981,13 @@ function tapRadius(visualR, nearestDist, floor = GRAPH_TAP_MIN / 2) {
 function clampPositions(pos, width, height, margin) {
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (const p of pos.values()) { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y); }
-  const spanX = maxX - minX || 1, spanY = maxY - minY || 1;
+  const spanX = maxX - minX, spanY = maxY - minY;
   const iw = Math.max(width - margin * 2, 1), ih = Math.max(height - margin * 2, 1);
   // ONE scale for both axes, then centre (#1139). Per-axis scales stretch the axes by different
   // factors: a straight chain at an angle becomes a corner-to-corner diagonal, and mapping `min`
   // and `max` to the margins on BOTH axes puts a node on all four edges, so one outlier pair
   // defines the box and squeezes the main component into what is left.
-  const scale = Math.min(iw / spanX, ih / spanY);
+  const scale = Math.min(iw / (spanX || 1), ih / (spanY || 1));
   const offX = margin + (iw - spanX * scale) / 2;
   const offY = margin + (ih - spanY * scale) / 2;
   for (const p of pos.values()) {

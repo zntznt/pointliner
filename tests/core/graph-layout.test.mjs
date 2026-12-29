@@ -26,15 +26,35 @@ test('layout is repeatable across disconnected groups without editing the model'
 test('empty and single-node layouts need no neighbour to set a hit radius', () => {
   assert.equal(graphLayout({ nodes: [], edges: [] }).size, 0);
   const solo = graphLayout({ nodes: [{ id: 'a' }], edges: [] });
-  assert.equal(solo.size, 1);
+  assert.deepEqual(solo.get('a'), { x: 400, y: 300 });
   assert.equal(nearestDistances(solo).get('a'), Infinity);
   assert.equal(tapRadius(4, Infinity), GRAPH_TAP_MIN / 2);
+});
+
+test('isolated components are centred in their own cells before separation', () => {
+  const pair = { nodes: [{ id: 'a' }, { id: 'b' }], edges: [] };
+  for (const [width, height, bx, by] of [[440, 240, 320, 120], [240, 440, 120, 320]]) {
+    const pos = graphLayout(pair, { width, height, margin: 20 });
+    assert.deepEqual(pos.get('a'), { x: 120, y: 120 });
+    assert.deepEqual(pos.get('b'), { x: bx, y: by });
+  }
 });
 
 test('fitting uses one scale and centres the shorter axis', () => {
   const pos = new Map([['a', { x: 1, y: 1 }], ['b', { x: 3, y: 2 }]]);
   assert.equal(clampPositions(pos, 120, 120, 10), pos);
   assert.deepEqual([...pos.values()], [{ x: 10, y: 35 }, { x: 110, y: 85 }]);
+});
+
+test('a zero span does not offset a horizontal or vertical line from the centre', () => {
+  for (const [x, y] of [[2, 0], [0, 2], [0, 0]]) {
+    const pos = new Map([['a', { x: 0, y: 0 }], ['b', { x, y }]]);
+    clampPositions(pos, 201, 101, 10);
+    for (const p of pos.values()) {
+      if (!x) assert.equal(p.x, 100.5);
+      if (!y) assert.equal(p.y, 50.5);
+    }
+  }
 });
 
 test('crowded targets use the real gap after separation and keep the visible dot', () => {

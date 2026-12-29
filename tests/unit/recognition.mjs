@@ -333,7 +333,8 @@ export function registerRecognitionTests({ test, loadCores, nonEmpty }) {
     // a genuine single connected node (a↔b, then lay out just 'a' via a hand-built model)
     const solo = c.graphLayout({ nodes: [{ id: 'a', title: 'Alpha', deg: 1 }], edges: [] }, { width: 400, height: 300, margin: 24 });
     assert.equal(solo.size, 1);
-    assert.ok(Number.isFinite(solo.get('a').x) && Number.isFinite(solo.get('a').y));
+    assert.equal(solo.get('a').x, 200);
+    assert.equal(solo.get('a').y, 150);
   });
 
   test('graphLayout — connected nodes settle closer than the layout diameter (spring works)', () => {
