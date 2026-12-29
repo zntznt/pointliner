@@ -2163,8 +2163,9 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .guide-related-chip:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 /* Builder window — Guided-only unified command browser that absorbed the inline
    /, @ and { menus. Same two-pane envelope as the concept guide. */
-#io-card.builder-open{width:min(720px,calc(100vw - 32px));margin-top:5vh;max-height:calc(100dvh - 10vh);padding:0;overflow:hidden}
-.builder-wrap{display:flex;flex-direction:column;height:calc(100dvh - 10vh)}
+#io-card.builder-open{width:min(720px,calc(100vw - 32px));--builder-room:min(100dvh,var(--builder-height,100dvh));margin-top:calc(var(--builder-top,0px) + .05*var(--builder-room));max-height:calc(.9*var(--builder-room));padding:0;overflow:hidden}
+.builder-wrap{display:flex;flex-direction:column;height:calc(.9*var(--builder-room) - 2px)}
+.builder-pane{scroll-padding-block:5px}
 .builder-header{display:flex;align-items:center;gap:12px;padding:12px 12px 12px 16px;border-bottom:1px solid var(--bdr);flex-shrink:0}
 .builder-title{flex-shrink:0}
 .builder-body{display:flex;flex:1;overflow:hidden;min-height:0}
@@ -2711,7 +2712,7 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
   .guide-wrap{height:calc(100dvh - 16px)}
   /* Share the available height, not the width. Keep the list reachable while a form is open. */
   #io-card.builder-open{margin-top:calc(8px + var(--builder-top,0px));width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}
-  .builder-wrap{height:calc(min(100dvh,var(--builder-height,100dvh)) - 18px)}
+  .builder-wrap{height:calc(var(--builder-room) - 18px)}
   .builder-body{flex-direction:column}
   .builder-nav{width:100%;max-height:40%;border-right:none;border-bottom:1px solid var(--bdr)}
   .builder-item .cmd-label{white-space:normal;overflow-wrap:anywhere}
@@ -49003,7 +49004,7 @@ function syncBuilderBtn() {
 }
 
 // A software keyboard can shrink and pan the visual viewport without changing dvh.
-// The narrow layout consumes these values; leave pinch zoom to the browser.
+// Both layouts follow the keyboard, not pinch zoom.
 function fitBuilderViewport() {
   const vv = window.visualViewport;
   if (!vv || !ioCard.classList.contains('builder-open') || vv.scale > 1) return;

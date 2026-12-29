@@ -9916,6 +9916,40 @@ test('Narrow File status keeps the save instructions after a long name', { skip:
   } finally { await touchCtx.close(); }
 });
 
+test('Landscape commands keep focused actions above a panned keyboard', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  try {
+    await pg.setViewportSize({ width: 640, height: 360 });
+    await pg.evaluate(() => launchBuilder());
+    await settle(pg);
+    const initial = await pg.locator('.builder-wrap').boundingBox();
+    await pg.locator('.builder-search').fill('link');
+    await pg.evaluate(() => {
+      Object.defineProperty(visualViewport, 'height', { configurable: true, value: 260 });
+      Object.defineProperty(visualViewport, 'offsetTop', { configurable: true, value: 24 });
+      visualViewport.dispatchEvent(new Event('resize'));
+    });
+    await pg.locator('.builder-item').filter({ has: pg.locator('.cmd-label', { hasText: /^Link$/i }) }).first().click();
+    await pg.keyboard.press('ArrowRight');
+    for (const selector of ['#bf-url', '#bf-text', '.builder-form-cancel', '.builder-form-submit', '.guide-close']) {
+      await settle(pg);
+      assert.ok(await pg.locator('.builder-wrap ' + selector).evaluate(el => {
+        const r = el.getBoundingClientRect(), { offsetTop, height } = visualViewport;
+        return document.activeElement === el && r.top >= offsetTop && r.bottom <= offsetTop + height &&
+          el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      }), selector + ' is focused and reachable');
+      if (selector !== '.guide-close') await pg.keyboard.press('Tab');
+    }
+    await pg.evaluate(() => {
+      delete visualViewport.height;
+      delete visualViewport.offsetTop;
+      visualViewport.dispatchEvent(new Event('resize'));
+    });
+    await settle(pg);
+    assert.deepEqual(await pg.locator('.builder-wrap').boundingBox(), initial);
+  } finally { await touchCtx.close(); }
+});
+
 test('Narrow commands keep list and detail reachable above the keyboard', { skip: skip() }, async () => {
   const pg = await touchPage();
   try {

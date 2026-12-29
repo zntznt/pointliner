@@ -8,7 +8,7 @@ function syncBuilderBtn() {
 }
 
 // A software keyboard can shrink and pan the visual viewport without changing dvh.
-// The narrow layout consumes these values; leave pinch zoom to the browser.
+// Both layouts follow the keyboard, not pinch zoom.
 function fitBuilderViewport() {
   const vv = window.visualViewport;
   if (!vv || !ioCard.classList.contains('builder-open') || vv.scale > 1) return;
