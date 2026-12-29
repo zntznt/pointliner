@@ -3025,7 +3025,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `createWorkspaceDocNamed`
 - `createWorkspaceNote` — Link-and-create writes a whole note without switching documents.
 - `saveToWorkspaceDoc` — File the CURRENT (detached) document into the folder under a collision-safe name and
-- `deleteWorkspaceDoc` — Delete a doc from the folder (confirmed). If it was the current doc, fall through to the
+- `deleteWorkspaceDoc` — Confirm outside the filename lock. After removal, detach before yielding to
 
 [`src/legacy/persistence-workspace-formats/folder-disconnection.js`](../src/legacy/persistence-workspace-formats/folder-disconnection.js)
 

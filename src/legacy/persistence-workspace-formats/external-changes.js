@@ -11,9 +11,15 @@ async function handleExternalChange(canReloadLossless) {
   const cleanTwoTab = canReloadLossless && peerHasSameDoc();   // #847: even a clean reload would discard this tab's undo history
   const silentReload = canReloadLossless && !cleanTwoTab;
   if (!silentReload && Date.now() < _wsPromptSnooze) return;
+  let overwriteText = null;
   _wsReconciling = true;
   try {
     // Keep all three choices tied to the document that opened the dialog, even if it was deferred.
+    if (!silentReload) {
+      const disk = await (await dir.getFileHandle(name)).getFile();
+      overwriteText = await disk.text();
+      if (!current()) return;
+    }
     const choice = silentReload ? 'theirs' : await withBgDialog(() => current() ? openReconcileDialog(name, cleanTwoTab) : 'stale');
     if (!current() || choice === 'stale') return;
     if (choice === 'later') {
@@ -65,7 +71,7 @@ async function handleExternalChange(canReloadLossless) {
     _wsReconciling = false;
   }
   // Only Keep my version reaches this point. The override belongs to this call, not the next file.
-  try { return await writeCurrentWorkspaceFile({ explicit: true, force: true }); }
+  try { return await writeCurrentWorkspaceFile({ explicit: true, overwriteText }); }
   catch (_) { if (current()) degradeWorkspace(); return false; }
 }
 
