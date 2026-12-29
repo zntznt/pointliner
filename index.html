@@ -761,7 +761,7 @@ body.v-lean .var-edit:focus-visible,
 body.v-lean .query-edit:focus-visible,
 body.v-lean .mt-promote:focus-visible{opacity:1}   /* keyboard focus still reveals (P3) */
 /* Lean mode: hide the level control and auto-hide the toolbar. The toolbar slides up
-   leaving a 4px peek strip at the top — hover or search focus reveals it. Same animation
+   leaving a 4px peek strip at the top — hover, focus or an open strip reveals it. Same animation
    curve and duration as the footer panels for a consistent stack-language. */
 body.v-lean #level-ctl{display:none}
 body.v-lean .ghost-row{display:none}
@@ -770,7 +770,8 @@ body.v-lean #toolbar{
   transition:transform var(--dur-move) cubic-bezier(.4,0,.2,1);
 }
 body.v-lean #toolbar:hover,
-body.v-lean #toolbar:has(#search-box:focus){transform:translateY(0)}
+body.v-lean #toolbar:focus-within,
+body.v-lean #toolbar:has(:is(#capture-strip,#journal-strip,#chronicle-strip,#agenda-strip).on){transform:translateY(0)}
 /* Touch devices have no hover — keep the toolbar always visible. */
 @media(hover:none){body.v-lean #toolbar{transform:none}}
 /* #1884: a landscape phone with the soft keyboard up has room for two or three lines between the
@@ -999,7 +1000,11 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
 .gv-card.gv-drop-after{box-shadow:3px 0 0 var(--acc)}
 .gv-card-menu{position:absolute;top:4px;right:4px;width:22px;height:22px;display:flex;align-items:center;justify-content:center;border:none;background:transparent;color:var(--muted);border-radius:var(--r-sm);cursor:pointer;opacity:0;transition:opacity var(--dur-fast)}
 .gv-card:hover .gv-card-menu,.gv-card:focus-within .gv-card-menu,.gv-card-menu:focus-visible{opacity:1}
-.gv-card-menu:hover{background:var(--hbg);color:var(--fg)}
+.gv-card-menu:hover{background:var(--cbg);color:var(--fg)}
+@media(hover:none){
+  .gv-card-menu,.cork-card .cork-bullet{opacity:1;width:28px;height:28px;justify-content:center}
+  .gv-card .gv-card-title,.cork-card .cork-body{padding-right:32px}
+}
 .gv-card-menu:focus-visible{outline:2px solid var(--acc);outline-offset:-1px}
 .gv-card-add{display:flex;align-items:center;justify-content:center;gap:6px;color:var(--muted);font:inherit;font-size:var(--em-md);cursor:pointer;border-style:dashed;min-height:56px}
 .gv-card-add:hover{color:var(--acc);border-color:var(--acc)}
@@ -45396,19 +45401,20 @@ function closeFileMenuToCaret() { const back = chromeReturn; closeFileMenu(); ch
 // The rows the arrows rove over = only the visible ones: excludes capability-hidden rows, rows the
 // search filtered out, and every row in a non-active category (offsetParent is null when any ancestor
 // is display:none), unlike a style.display check. (#603)
-const fmItems = () => [...fileMenu.querySelectorAll('.cmd-item')].filter(el => el.offsetParent !== null);
+const fmRows = '.cmd-item:not(#fm-levels-row), #fm-levels .lvl-btn';
+const fmItems = () => [...fileMenu.querySelectorAll(fmRows)].filter(el => el.offsetParent !== null);
 const fmNavBtns = () => [...fileMenu.querySelectorAll('.guide-nav-btn')];
 // Only the plain <div> rows get role=button; the two external-link <a> rows keep
 // their native link semantics (a SR announces "opens in new window") and the native
 // <button> (Install) keeps its own role. tabindex=-1 on all of them so arrow-roving owns
 // the tab order (they're reachable by arrows/Tab-wrap, not the page tab sequence).
-fileMenu.querySelectorAll('.cmd-item').forEach(it => {
+fileMenu.querySelectorAll(fmRows).forEach(it => {
   if (it.tagName === 'DIV' && !it.hasAttribute('role')) it.setAttribute('role', 'button');   // preserve radio/checkbox roles on the settings cards
   it.setAttribute('tabindex', '-1');
 });
 // Three focus zones: the search input, the category nav, and the visible action rows. (#603)
 // Arrows move within a zone and cross between them (search ↕ nav/rows; nav → rows); Tab wraps the
-// whole [search, nav, rows] order (aria-modal contract); Enter/Space activates. Added ALONGSIDE the
+// whole dialog (aria-modal contract); Enter/Space activates. Added ALONGSIDE the
 // pointer path — rows keep their own click handlers, so the caret invariant is untouched.
 fileMenu.addEventListener('keydown', e => {
   const search = document.getElementById('fm-search');
@@ -45420,13 +45426,14 @@ fileMenu.addEventListener('keydown', e => {
 
   if (e.key === 'Escape') {
     e.preventDefault();
+    e.stopPropagation();
     if (onSearch && search.value) { search.value = ''; fmApplySearch(''); return; }   // first Escape clears a query
     restoreChromeReturn(); closeFileMenu(); return;
   }
-  if (e.key === 'Tab') {   // trap: cycle search → nav → rows → search
+  if (e.key === 'Tab') {   // trap: search → guidance, Close → nav → every control in the pane, as laid out → search
     e.preventDefault();
-    const tierInd = document.getElementById('fm-tier-ind');
-    const order = [search, tierInd, ...navBtns, ...rows].filter(Boolean);
+    const inPane = [...fileMenu.querySelectorAll('#file-name, .acc-swatch, ' + fmRows)].filter(el => el.offsetParent !== null);
+    const order = [search, ...fileMenu.querySelectorAll('#fm-tier-ind, #fm-close'), ...navBtns, ...inPane].filter(Boolean);
     const d = e.shiftKey ? -1 : 1, at = order.indexOf(active), i = at < 0 && d < 0 ? 0 : at;   // from the panel itself: the first, or the last
     order[(i + d + order.length) % order.length]?.focus();
     return;
@@ -45435,6 +45442,7 @@ fileMenu.addEventListener('keydown', e => {
     if (onSearch && e.key === ' ') return;   // typing space in the search box is a space, not an activate
     e.preventDefault();
     if (onNav) { active.click(); fmItems()[0]?.focus(); return; }   // pick the category, dive into it
+    if (onSearch && rows[0]?.matches('.lvl-btn')) { rows[0].focus(); return; }
     if (onSearch) {
       if (!rows.length) { announce(fmEmptyMessage()); return; }
       rows[0].click();   // Enter runs the first filtered result; arrows remain available to choose another.
@@ -45933,9 +45941,9 @@ document.getElementById('btn-restore')?.addEventListener('click', async (e) => {
       return;
     }
     // while editing, keep keys away from the file-menu handlers
-    if (e.key === 'Enter')  { e.preventDefault(); e.stopPropagation(); fn.blur(); }       // commit via blur
+    if (e.key === 'Enter')  { e.preventDefault(); e.stopPropagation(); fn.blur(); fn.focus(); }   // commit via blur, keep your place
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(false); } // cancel
-    else { e.stopPropagation(); }
+    else if (e.key !== 'Tab') { e.stopPropagation(); }   // Tab: the menu moves focus, and the blur commits
   });
   fn.addEventListener('blur', () => end(true));
 })();

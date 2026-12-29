@@ -93,19 +93,20 @@ function closeFileMenuToCaret() { const back = chromeReturn; closeFileMenu(); ch
 // The rows the arrows rove over = only the visible ones: excludes capability-hidden rows, rows the
 // search filtered out, and every row in a non-active category (offsetParent is null when any ancestor
 // is display:none), unlike a style.display check. (#603)
-const fmItems = () => [...fileMenu.querySelectorAll('.cmd-item')].filter(el => el.offsetParent !== null);
+const fmRows = '.cmd-item:not(#fm-levels-row), #fm-levels .lvl-btn';
+const fmItems = () => [...fileMenu.querySelectorAll(fmRows)].filter(el => el.offsetParent !== null);
 const fmNavBtns = () => [...fileMenu.querySelectorAll('.guide-nav-btn')];
 // Only the plain <div> rows get role=button; the two external-link <a> rows keep
 // their native link semantics (a SR announces "opens in new window") and the native
 // <button> (Install) keeps its own role. tabindex=-1 on all of them so arrow-roving owns
 // the tab order (they're reachable by arrows/Tab-wrap, not the page tab sequence).
-fileMenu.querySelectorAll('.cmd-item').forEach(it => {
+fileMenu.querySelectorAll(fmRows).forEach(it => {
   if (it.tagName === 'DIV' && !it.hasAttribute('role')) it.setAttribute('role', 'button');   // preserve radio/checkbox roles on the settings cards
   it.setAttribute('tabindex', '-1');
 });
 // Three focus zones: the search input, the category nav, and the visible action rows. (#603)
 // Arrows move within a zone and cross between them (search ↕ nav/rows; nav → rows); Tab wraps the
-// whole [search, nav, rows] order (aria-modal contract); Enter/Space activates. Added ALONGSIDE the
+// whole dialog (aria-modal contract); Enter/Space activates. Added ALONGSIDE the
 // pointer path — rows keep their own click handlers, so the caret invariant is untouched.
 fileMenu.addEventListener('keydown', e => {
   const search = document.getElementById('fm-search');
@@ -117,13 +118,14 @@ fileMenu.addEventListener('keydown', e => {
 
   if (e.key === 'Escape') {
     e.preventDefault();
+    e.stopPropagation();
     if (onSearch && search.value) { search.value = ''; fmApplySearch(''); return; }   // first Escape clears a query
     restoreChromeReturn(); closeFileMenu(); return;
   }
-  if (e.key === 'Tab') {   // trap: cycle search → nav → rows → search
+  if (e.key === 'Tab') {   // trap: search → guidance, Close → nav → every control in the pane, as laid out → search
     e.preventDefault();
-    const tierInd = document.getElementById('fm-tier-ind');
-    const order = [search, tierInd, ...navBtns, ...rows].filter(Boolean);
+    const inPane = [...fileMenu.querySelectorAll('#file-name, .acc-swatch, ' + fmRows)].filter(el => el.offsetParent !== null);
+    const order = [search, ...fileMenu.querySelectorAll('#fm-tier-ind, #fm-close'), ...navBtns, ...inPane].filter(Boolean);
     const d = e.shiftKey ? -1 : 1, at = order.indexOf(active), i = at < 0 && d < 0 ? 0 : at;   // from the panel itself: the first, or the last
     order[(i + d + order.length) % order.length]?.focus();
     return;
@@ -132,6 +134,7 @@ fileMenu.addEventListener('keydown', e => {
     if (onSearch && e.key === ' ') return;   // typing space in the search box is a space, not an activate
     e.preventDefault();
     if (onNav) { active.click(); fmItems()[0]?.focus(); return; }   // pick the category, dive into it
+    if (onSearch && rows[0]?.matches('.lvl-btn')) { rows[0].focus(); return; }
     if (onSearch) {
       if (!rows.length) { announce(fmEmptyMessage()); return; }
       rows[0].click();   // Enter runs the first filtered result; arrows remain available to choose another.

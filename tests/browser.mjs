@@ -7704,6 +7704,109 @@ test('after a click on a blank part, Escape steps back once, the page keys scrol
   await pg.close();
 });
 
+test('Lean exposes focused toolbar controls and the Capture input', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.mouse.move(600, 550);
+  await pg.evaluate(() => { setVerbosity('lean'); document.getElementById('logo-btn').focus(); });
+  const visible = id => waitFn(pg, id => {
+    const a = document.activeElement, r = a.getBoundingClientRect();
+    return a.id === id && r.top >= 0 && r.height > 0 && r.bottom <= innerHeight;
+  }, id, 3000);
+  await visible('logo-btn');
+  await pg.evaluate(() => openCaptureDialog());
+  await visible('cap-input');
+  await pg.close();
+});
+
+test('Touch cards expose their action targets without hover or focus', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  const check = async sel => {
+    await settle(pg);
+    const available = await pg.evaluate(sel => {
+      const el = document.querySelector(sel), r = el.getBoundingClientRect();
+      return !el.matches(':focus,:hover') && getComputedStyle(el).opacity === '1' &&
+        r.width >= 24 && r.height >= 24 && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }, sel);
+    assert.ok(available, sel);
+  };
+  await pg.evaluate(() => {
+    const n = mkNode('| Task | Units |\n| --- | --- |\n| Rope | 5 |');
+    n.type = 'base'; n.view = { kind: 'cards' };
+    root.children = [n]; buildIndex(root); markDirty(); render();
+  });
+  await check('.gv-card-menu');
+  await pg.evaluate(() => {
+    const p = mkNode('Board'); p.children = [mkNode('One'), mkNode('Two')]; p.cards = true;
+    root.children = [p]; buildIndex(root); markDirty(); render(); zoomInto(p.id);
+  });
+  await check('.cork-bullet');
+  await pg.close();
+});
+
+// The menu moves Tab itself, over a list it writes: a control missing from the list has no keyboard way in,
+// native button or not. The filename, Close, the color swatches and the narrow level buttons were missing.
+test('Tab and Shift+Tab reach every control in the File menu, and each one works from the keyboard', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const at = () => pg.evaluate(() => { const e = document.activeElement, d = e.dataset; return e.id || d.id || d.fid || d.tier || d.cat || (d.lvl ? 'level ' + d.lvl : e.tagName); });
+  const isOpen = () => pg.evaluate(() => fileMenu.classList.contains('on'));
+  const press = async key => { await pg.keyboard.press(key); await settle(pg); };
+  const open = async () => { await pg.focus('#logo-btn'); await press('Enter'); assert.equal(await at(), 'fm-search', 'precondition: the menu opens on its search'); };
+  const walk = async key => { const seen = []; for (let i = 0; i < 150; i++) { await pg.keyboard.press(key); const now = await at(); if (now === 'fm-search') return seen; seen.push(now); } assert.fail(`${key} never came back to the search: ${seen}`); };
+  const tabTo = async name => { for (let i = 0; i < 150; i++) { if (await at() === name) return settle(pg); await pg.keyboard.press('Tab'); } assert.fail('Tab never reached ' + name); };
+  const colors = await pg.evaluate(() => ACCENT_PRESETS.map(p => p.id));
+  const HEAD = ['fm-tier-ind', 'fm-close', 'document', 'export', 'settings', 'learn', 'tools'];
+
+  for (const [width, end] of [[1280, ['btn-seed', 'btn-tags']], [620, ['btn-tags', 'level 1', 'level 2', 'level 3', 'level 0']]]) {
+    await pg.setViewportSize({ width, height: 700 }); await settle(pg);
+    await open();
+    const stops = await walk('Tab');
+    assert.deepEqual(stops.slice(0, 9), [...HEAD, 'file-name', 'btn-new'], `${width}: the header, the categories, then the filename`);
+    const theme = stops.indexOf('btn-theme');
+    assert.deepEqual(stops.slice(theme, theme + colors.length + 2), ['btn-theme', ...colors, 'btn-width'], `${width}: the colors sit between their neighbors`);
+    assert.deepEqual(stops.slice(-end.length), end, `${width}: the last stops`);
+    assert.deepEqual(await walk('Shift+Tab'), [...stops].reverse(), `${width}: Shift+Tab is the same way back`);
+    await pg.keyboard.type('zoom out'); await settle(pg);
+    assert.deepEqual(await walk('Tab'), [...HEAD, 'btn-zoomcleanup'], `${width}: a search leaves out what it hides`);
+    await press('Escape'); assert.equal(await isOpen(), true, 'the first Escape clears the search');
+    await press('Escape'); assert.equal(await isOpen(), false, 'the next one closes the menu');
+  }
+
+  // The filename (the window is still narrow, for the level buttons below).
+  const name = () => pg.evaluate(() => { const e = document.getElementById('file-name'); return [e.textContent.replace(/\u00a0/g, ' '), displayName(docLocation.name).replace(/\u00a0/g, ' '), e.contentEditable === 'true']; });
+  await open(); await tabTo('file-name');
+  await press('Enter'); assert.equal((await name())[2], true, 'Enter starts the rename');
+  await pg.keyboard.type('Trip plan'); await press('ArrowLeft'); await pg.keyboard.type('X');
+  assert.deepEqual([(await name())[0], await at()], ['Trip plaXn', 'file-name'], 'Space and the arrows edit the name');
+  await press('Tab');
+  assert.deepEqual([await name(), await at()], [['Trip plaXn', 'Trip plaXn', false], 'btn-new'], 'Tab keeps the name and goes to the next control');
+  await press('Shift+Tab'); await press('Space'); await pg.keyboard.type('Scrapped'); await press('Escape');
+  assert.deepEqual([await name(), await at(), await isOpen()], [['Trip plaXn', 'Trip plaXn', false], 'file-name', true], 'Escape drops the edit, not the menu');
+  await press('Enter'); await pg.keyboard.type('Packing list'); await press('Enter');
+  assert.deepEqual([await name(), await at()], [['Packing list', 'Packing list', false], 'file-name'], 'Enter keeps the name and the place');
+  await press('Enter'); await press('Shift+Tab');
+  assert.deepEqual([(await name())[2], await at()], [false, 'tools'], 'Shift+Tab leaves the rename the other way');
+
+  // The colors, in place; the arrows still go from row to row.
+  for (const [color, key] of [['green', 'Enter'], ['teal', 'Space']]) {
+    await tabTo(color); await press(key);
+    assert.deepEqual([await pg.evaluate(() => accentId), await at(), await isOpen()], [color, color, true], `${key} picks ${color} and the menu stays`);
+  }
+  await tabTo('btn-theme'); await press('ArrowDown');
+  assert.equal(await at(), 'btn-width', 'an arrow goes from row to row, past the colors');
+  await press('ArrowUp'); assert.equal(await at(), 'btn-theme', 'and back');
+  await tabTo('pink'); await press('Escape');
+  assert.equal(await isOpen(), false, 'Escape on a color closes the menu');
+
+  // The level buttons and Close act once, and hand the keyboard to the File button.
+  await pg.evaluate(() => { document.activeElement?.blur(); const p = mkNode('Parent'); p.children = [mkNode('Child')]; root.children = [p]; buildIndex(root); markDirty(); render(); });
+  for (const [stop, key, collapsed] of [['level 1', 'Enter', true], ['level 0', 'Space', false], ['fm-close', 'Enter', false], ['fm-close', 'Space', false]]) {
+    await open(); await tabTo(stop); await press(key);
+    assert.deepEqual([await isOpen(), await at(), await pg.evaluate(() => !!root.children[0].collapsed)], [false, 'logo-btn', collapsed], `${key} on ${stop}`);
+  }
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 test('a See also topic in All commands opens in place and keeps the keyboard', { skip: skip() }, async () => {
   const pg = await fresh();
   for (const how of ['click', 'Enter']) {
