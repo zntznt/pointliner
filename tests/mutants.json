@@ -1407,7 +1407,7 @@
       "suite": "unit",
       "why": "a field that keeps claiming to be invalid after it is fixed announces a lie on the next focus landing",
       "file": "index.html",
-      "find": "  else input.removeAttribute('aria-invalid');",
+      "find": "    input.removeAttribute('aria-invalid');",
       "replace": "  ;",
       "kills": "aria-invalid tracks the field, and never outlives the mistake"
     },

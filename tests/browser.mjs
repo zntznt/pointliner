@@ -7047,6 +7047,43 @@ test('#1591 a keyword with a tail its parser rejects stays text as announced, an
   assert.deepEqual(errors, []);
 });
 
+test('All commands shows one field error until edited and keeps Cancel before Insert', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    document.getElementById('btn-builder').click();
+    showBuilderForm({ id: 'link', label: 'Link', desc: 'A web link' }, ioCard.querySelector('.builder-pane'));
+  });
+  await settle(pg);
+  const form = pg.locator('.builder-form');
+  assert.deepEqual(await form.locator('.io-btn').allTextContents(), ['Cancel', 'Insert']);
+  const field = form.locator('[data-bf="url"]');
+  await field.fill(' ');
+  for (let i = 0; i < 2; i++) await form.locator('.io-btn.primary').click();
+  await settle(pg);
+  const note = form.locator('.io-refusal');
+  assert.equal(await note.count(), 1);
+  assert.ok(await note.isVisible());
+  assert.equal(await note.textContent(), 'Not inserted. URL is required.');
+  assert.equal(await pg.locator('#a11y-live').textContent(), await note.textContent());
+  assert.ok(await field.evaluate(el => el === document.activeElement && el.getAttribute('aria-invalid') === 'true' &&
+    document.getElementById(el.getAttribute('aria-errormessage')) === el.nextElementSibling));
+  await field.fill('https://example.org');
+  await pg.keyboard.press('ArrowLeft');
+  assert.equal(await field.evaluate(el => document.activeElement === el && el.selectionStart === el.value.length - 1), true);
+  await pg.keyboard.press('Tab');
+  assert.equal(await pg.evaluate(() => document.activeElement.id), 'bf-text');
+  await pg.keyboard.press('Shift+Tab');
+  assert.equal(await pg.evaluate(() => document.activeElement.id), 'bf-url');
+  await pg.setViewportSize({ width: 320, height: 568 });
+  await settle(pg);
+  assert.ok((await field.boundingBox()).width >= 240, 'the form has the full narrow pane');
+  assert.equal(await pg.locator('.builder-insert-btn:visible, .builder-form-submit:visible').count(), 1);
+  assert.equal(await field.getAttribute('aria-invalid'), null);
+  assert.equal(await field.getAttribute('aria-errormessage'), null);
+  assert.equal(await note.count(), 0);
+  await pg.close();
+});
+
 // 63. #1506 — a dialog Save that REFUSES was a total no-op: an ENABLED button, pressed, writing
 // nothing, saying nothing, changing nothing on screen. Driven, because the finding IS what a press
 // does: the validity cores are already tested and prove nothing about whether pressing Save tells
@@ -7072,6 +7109,7 @@ test('#1506 an enabled Save that refuses says why, and a valid one still saves',
       said: (document.getElementById('a11y-live')?.textContent || '').trim(),
       focusName: ae?.getAttribute?.('aria-label') || ae?.tagName,
       focusInvalid: ae?.getAttribute?.('aria-invalid'),
+      explanation: document.getElementById(ae?.getAttribute('aria-errormessage'))?.innerText,
       // #io-card is never removed, only emptied: openness is the backdrop's `on` class
       stillOpen: document.getElementById('io-back')?.classList.contains('on') === true,
       props: JSON.stringify((nodeById(activeContentId) || root.children[0]).props || []),
@@ -7094,6 +7132,7 @@ test('#1506 an enabled Save that refuses says why, and a valid one still saves',
   assert.match(due.said, /^Not saved\./, 'and it leads with the outcome, not the diagnosis');
   assert.match(due.said, /Due date/, 'naming which of the three fields refused');
   assert.match(due.said, /YYYY-MM-DD/, 'and the same repair the typed door already offers');
+  assert.equal(due.explanation, due.said);
   assert.equal(due.focusName, 'Due date', 'focus lands on the offending field');
   assert.equal(due.focusInvalid, 'true', 'and that field announces as invalid on arrival');
   assert.equal(due.props, '[]', 'nothing was written');
@@ -7113,6 +7152,7 @@ test('#1506 an enabled Save that refuses says why, and a valid one still saves',
   await type('[aria-label="Repeat schedule"]', 'every week');
   const cleared = await pg.evaluate(() =>
     document.querySelector('[aria-label="Repeat schedule"]').getAttribute('aria-invalid'));
+  assert.equal(await pg.locator('#io-card .io-refusal').count(), 0);
   assert.equal(cleared, null, 'a fixed field stops claiming to be invalid');
   await close();
 
@@ -7124,6 +7164,7 @@ test('#1506 an enabled Save that refuses says why, and a valid one still saves',
     v[0].value = '2026-02-30'; v[0].dispatchEvent(new Event('input', { bubbles: true }));
   });
   const props = await commit();
+  assert.equal(props.explanation, props.said);
   assert.match(props.said, /^Not saved\./, 'the Properties dialog refused in silence too');
   assert.match(props.said, /due/, 'and names WHICH property, since this dialog can hold several dates');
   assert.equal(props.focusInvalid, 'true', 'the offending value field announces as invalid');

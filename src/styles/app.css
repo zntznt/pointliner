@@ -2058,21 +2058,15 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .builder-search-wrap .guide-search{width:100%;box-sizing:border-box}
 .builder-search-ghost{position:absolute;left:0;top:0;padding:0 13px;font-size:var(--fs-md);color:color-mix(in srgb,var(--muted) 50%,transparent);white-space:nowrap;overflow:hidden;pointer-events:none;font-family:var(--font);line-height:32px}
 /* builder embedded form */
-.builder-form{padding:16px 16px}
+.builder-wrap:has(.builder-form) .builder-insert-btn{display:none}
+.builder-form{padding:0}
 .builder-form-title{font-size:var(--fs-md);font-weight:600;margin-bottom:2px}
 .builder-form-desc{font-size:var(--fs-xs);color:var(--muted);line-height:1.4;margin-bottom:12px}
-.builder-field{margin-bottom:12px}
-.builder-field-label{display:block;font-size:var(--fs-xs);font-weight:600;color:var(--muted);margin-bottom:4px;letter-spacing:.02em}
 .builder-field-req{color:var(--acc)}
-.builder-field-input{width:100%;min-height:36px;padding:8px 12px;font-family:var(--font);font-size:var(--fs-md);border:1px solid var(--bdr-ui);border-radius:var(--r-md);background:var(--bg);color:var(--fg);box-sizing:border-box}
-.builder-field-input:focus{outline:2px solid var(--acc);outline-offset:-1px}
-.builder-field-input::placeholder{color:var(--muted)}
-.builder-form-actions{display:flex;gap:8px;margin-top:16px}
-.builder-form-submit{padding:4px 16px;font-size:var(--fs-sm);font-weight:600;color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent);border:1px solid color-mix(in srgb,var(--acc) 22%,transparent);border-radius:var(--r-sm);cursor:pointer}
-.builder-form-submit:hover{background:color-mix(in srgb,var(--acc) 16%,transparent)}
-.builder-form-submit:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.builder-form-cancel{padding:4px 16px;font-size:var(--fs-sm);color:var(--muted);background:var(--bg);border:1px solid var(--bdr);border-radius:var(--r-sm);cursor:pointer}
-.builder-form-cancel:hover{color:var(--fg);border-color:var(--acc)}
+.builder-form-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:16px}
+#io-card [aria-invalid="true"]{border-color:var(--bad)}
+.io-refusal{margin-top:4px;color:var(--bad);font-size:var(--fs-sm);line-height:1.4;overflow-wrap:anywhere}
+.io-refusal-general{padding:0 16px 12px}
 .guide-no-results{color:var(--muted);font-size:var(--fs-sm);padding:16px 12px;text-align:center}
 /* Shortcuts page: five sections on one scrollable page, each under an eyebrow heading (the
    .guide-nav-group recipe) with the .sc-row grid beneath. .active is the section the clicked
@@ -2563,6 +2557,10 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
   #io-card.builder-open{margin-top:8px;width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}
   .builder-wrap{height:calc(100dvh - 16px)}
   .builder-nav{width:150px}
+  .builder-body:has(.builder-form){flex-direction:column}
+  .builder-body:has(.builder-form) .builder-nav{width:100%;max-height:25%;border-right:none;border-bottom:1px solid var(--bdr)}
+  .builder-body:has(.builder-form) .builder-pane{min-height:0}
+  .builder-wrap:has(.builder-form) .builder-search-wrap{grid-column:1/-1}
   /* Title and close, then search and Insert: beside the title the box had no room for one letter at 360px. */
   .builder-header{display:grid;grid-template-columns:1fr auto;gap:8px 12px}
   .builder-header .guide-close{order:0;justify-self:end}

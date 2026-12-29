@@ -2229,21 +2229,15 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .builder-search-wrap .guide-search{width:100%;box-sizing:border-box}
 .builder-search-ghost{position:absolute;left:0;top:0;padding:0 13px;font-size:var(--fs-md);color:color-mix(in srgb,var(--muted) 50%,transparent);white-space:nowrap;overflow:hidden;pointer-events:none;font-family:var(--font);line-height:32px}
 /* builder embedded form */
-.builder-form{padding:16px 16px}
+.builder-wrap:has(.builder-form) .builder-insert-btn{display:none}
+.builder-form{padding:0}
 .builder-form-title{font-size:var(--fs-md);font-weight:600;margin-bottom:2px}
 .builder-form-desc{font-size:var(--fs-xs);color:var(--muted);line-height:1.4;margin-bottom:12px}
-.builder-field{margin-bottom:12px}
-.builder-field-label{display:block;font-size:var(--fs-xs);font-weight:600;color:var(--muted);margin-bottom:4px;letter-spacing:.02em}
 .builder-field-req{color:var(--acc)}
-.builder-field-input{width:100%;min-height:36px;padding:8px 12px;font-family:var(--font);font-size:var(--fs-md);border:1px solid var(--bdr-ui);border-radius:var(--r-md);background:var(--bg);color:var(--fg);box-sizing:border-box}
-.builder-field-input:focus{outline:2px solid var(--acc);outline-offset:-1px}
-.builder-field-input::placeholder{color:var(--muted)}
-.builder-form-actions{display:flex;gap:8px;margin-top:16px}
-.builder-form-submit{padding:4px 16px;font-size:var(--fs-sm);font-weight:600;color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent);border:1px solid color-mix(in srgb,var(--acc) 22%,transparent);border-radius:var(--r-sm);cursor:pointer}
-.builder-form-submit:hover{background:color-mix(in srgb,var(--acc) 16%,transparent)}
-.builder-form-submit:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.builder-form-cancel{padding:4px 16px;font-size:var(--fs-sm);color:var(--muted);background:var(--bg);border:1px solid var(--bdr);border-radius:var(--r-sm);cursor:pointer}
-.builder-form-cancel:hover{color:var(--fg);border-color:var(--acc)}
+.builder-form-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:16px}
+#io-card [aria-invalid="true"]{border-color:var(--bad)}
+.io-refusal{margin-top:4px;color:var(--bad);font-size:var(--fs-sm);line-height:1.4;overflow-wrap:anywhere}
+.io-refusal-general{padding:0 16px 12px}
 .guide-no-results{color:var(--muted);font-size:var(--fs-sm);padding:16px 12px;text-align:center}
 /* Shortcuts page: five sections on one scrollable page, each under an eyebrow heading (the
    .guide-nav-group recipe) with the .sc-row grid beneath. .active is the section the clicked
@@ -2734,6 +2728,10 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
   #io-card.builder-open{margin-top:8px;width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}
   .builder-wrap{height:calc(100dvh - 16px)}
   .builder-nav{width:150px}
+  .builder-body:has(.builder-form){flex-direction:column}
+  .builder-body:has(.builder-form) .builder-nav{width:100%;max-height:25%;border-right:none;border-bottom:1px solid var(--bdr)}
+  .builder-body:has(.builder-form) .builder-pane{min-height:0}
+  .builder-wrap:has(.builder-form) .builder-search-wrap{grid-column:1/-1}
   /* Title and close, then search and Insert: beside the title the box had no room for one letter at 360px. */
   .builder-header{display:grid;grid-template-columns:1fr auto;gap:8px 12px}
   .builder-header .guide-close{order:0;justify-self:end}
@@ -16881,21 +16879,42 @@ function attachDateCalendar(input, host, isDate, onPicked) {
 // openInsertDialog and openVarDialog DISABLE their commit (a visible state), but Enter in a field
 // still reaches their submit, so that path refuses through here too (#1777).
 function refuseDialogSave(input, why) {
-  announce(why);                                    // P4: a failed action is an event, not a state
+  announce(why);
+  const note = document.createElement('div');
+  note.className = 'io-refusal';
+  note.textContent = why;
   if (input) {
-    // the field focus is about to land on says so on arrival, which is what makes the focus
-    // move mean something
+    markFieldInvalid(input, false);
+    note.id = 'refusal-' + uid();
+    const details = input.closest('details');
+    if (details) details.open = true;
+    (input.closest('.props-list-row') || input).after(note);
     input.setAttribute('aria-invalid', 'true');
+    input.setAttribute('aria-errormessage', note.id);
+    input.addEventListener('input', clearRefusal, true);
     input.focus();
+  } else {
+    const foot = ioCard.querySelector('.io-foot');
+    ioCard.querySelector('.io-refusal-general')?.remove();
+    note.classList.add('io-refusal-general');
+    if (foot) foot.before(note); else ioCard.appendChild(note);
   }
-  return false;                                     // callers `return refuseDialogSave(...)`
+  return false;
 }
-// A field stops claiming to be invalid the moment it is not. Without this the attribute is a stale
-// lie the next time focus lands there.
+
+function clearRefusal(e) { markFieldInvalid(e.currentTarget, false); }
+
 function markFieldInvalid(input, bad) {
   if (!input) return;
   if (bad) input.setAttribute('aria-invalid', 'true');
-  else input.removeAttribute('aria-invalid');
+  else {
+    input.removeAttribute('aria-invalid');
+    const id = input.getAttribute('aria-errormessage');
+    if (!id) return;
+    document.getElementById(id)?.remove();
+    input.removeAttribute('aria-errormessage');
+    input.removeEventListener('input', clearRefusal, true);
+  }
 }
 // #1506: the inline message under a field is NAMED, like the io-preview divs (UXP-281).
 // `role="group"` is load-bearing: a bare <div> maps to `generic`, and ARIA-in-HTML prohibits naming
@@ -27444,6 +27463,7 @@ function openInsertDialog(opts) {
   const valid = () => opts.fields.every(f => !f.required || vals()[f.key]) && (!opts.validate || opts.validate(vals()));
   function validate() {
     okBtn.disabled = !valid();
+    root.querySelector('.io-refusal-general')?.remove();
     for (const k in inputs) markFieldInvalid(inputs[k], false);   // a refusal's mark lasts until the next edit
   }
   function submit() {
@@ -48758,14 +48778,14 @@ function showBuilderForm(cmd, pane) {
           (f.options || []).map(o => '<option value="' + escAttr(o) + '">' + escHtml(o) + '</option>').join('') +
         '</select>'
       : '<input class="builder-field-input" id="' + fid + '" type="' + (f.type || 'text') + '" placeholder="' + escAttr(f.placeholder || f.label) + '" data-bf="' + f.name + '"' + (f.required ? ' aria-required="true" required' : '') + '>';
-    html += '<div class="builder-field">' +
+    html += '<div class="builder-field io-field">' +
       '<label class="builder-field-label" for="' + fid + '">' + escHtml(f.label) + (f.required ? ' <span class="builder-field-req" aria-hidden="true">*</span>' : '') + '</label>' +
       control +
     '</div>';
   }
   html += '<div class="builder-form-actions">' +
-    '<button class="builder-form-submit" type="button">Insert</button>' +
-    '<button class="builder-form-cancel" type="button">Cancel</button>' +
+    '<button class="builder-form-cancel io-btn" type="button">Cancel</button>' +
+    '<button class="builder-form-submit io-btn primary" type="button">Insert</button>' +
   '</div></div>';
   pane.innerHTML = html;
   // Focus first input
@@ -48801,7 +48821,7 @@ function builderFormApply(cmd, pane) {
   for (const f of cfg.fields) {
     const el = pane.querySelector('[data-bf="' + f.name + '"]');
     const v = (el?.value || '').trim();
-    if (f.required && !v) { announce(f.label + ' is required'); el?.focus(); return; }   // P4: no silent refocus
+    if (f.required && !v) return refuseDialogSave(el, 'Not inserted. ' + f.label + ' is required.');
     vals[f.name] = v;
   }
   const st = builderState;
@@ -49221,6 +49241,9 @@ function openBuilder(trigger) {
   });
   // Pane: Shift+Tab back to nav, Escape closes
   pane.addEventListener('keydown', e => {
+    const form = e.target.closest('.builder-form');
+    if (form && e.key === 'ArrowLeft' && e.target.matches('input, select')) return;
+    if (form && e.key === 'Tab' && e.shiftKey && e.target !== form.querySelector('.builder-field-input')) return;
     if (e.key === 'ArrowLeft' || (e.key === 'Tab' && e.shiftKey)) {
       e.preventDefault();
       const active = nav.querySelector('.builder-item.active');

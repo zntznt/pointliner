@@ -32906,7 +32906,7 @@ test('builder keyboard + form a11y — roving tabindex, label association, requi
   assert.ok(_src.includes("id=\"' + fid + '\"") && _src.includes("f.required ? ' aria-required=\"true\" required'"),
     'required fields carry aria-required + required');
   // P4: an empty required submit announces the reason, never a silent refocus.
-  assert.ok(_src.includes("announce(f.label + ' is required')"), 'required-empty submit announces');
+  assert.ok(fnBody(_src, 'builderFormApply').includes("refuseDialogSave(el, 'Not inserted. ' + f.label + ' is required.')"), 'required-empty submit shares the visible and spoken refusal');
   // placeholder uses escAttr (attribute-safe), matching the codebase convention.
   assert.ok(_src.includes("placeholder=\"' + escAttr(f.placeholder || f.label)"),
     'placeholder attribute is escaped with escAttr');

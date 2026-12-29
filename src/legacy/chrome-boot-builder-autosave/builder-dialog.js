@@ -260,6 +260,9 @@ function openBuilder(trigger) {
   });
   // Pane: Shift+Tab back to nav, Escape closes
   pane.addEventListener('keydown', e => {
+    const form = e.target.closest('.builder-form');
+    if (form && e.key === 'ArrowLeft' && e.target.matches('input, select')) return;
+    if (form && e.key === 'Tab' && e.shiftKey && e.target !== form.querySelector('.builder-field-input')) return;
     if (e.key === 'ArrowLeft' || (e.key === 'Tab' && e.shiftKey)) {
       e.preventDefault();
       const active = nav.querySelector('.builder-item.active');
