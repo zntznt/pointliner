@@ -298,6 +298,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `normalizeUnits`
 - `UNIT_DIM_BASE` — The built-in base unit of each built-in dimension (the ratio-1 anchor), so unitsToText can
 - `unitsToText` — Reconstruct editable declaration text from a resolved table (the dialog's round-trip, the
+
+[`src/core/unit-conversion.mjs`](../src/core/unit-conversion.mjs)
+
 - `convertFailKind` — WHICH of convert()'s two failures happened (#1500). convertUnits collapses them into one null,
 - `convertUnitErrToken` — #1500: the sentinel replaceConvert leaves for an unknown unit. It keeps the `#ERR` prefix, so
 - `convertUnits` — Same-dimension multiplicative convert; null on unknown unit / dimension mismatch / non-number.
@@ -2874,8 +2877,14 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 - `markClean`
 - `writeOutcome` — Pure: what a write that just landed may claim. It serialized document `doc0` at edit generation
+
+[`src/core/file-names.mjs`](../src/core/file-names.mjs)
+
 - `displayName` — Pure: the user-facing name for a stored filename , drop the .opml extension and
 - `toFileName` — Pure: turn a user-typed/bare name back into a storage filename (sanitize + ensure
+
+[`src/legacy/tree-editing-history/saved-state.js`](../src/legacy/tree-editing-history/saved-state.js)
+
 - `updateTitle`
 - `renderFileName` — Refresh the menu-header filename display (bare name, no extension).
 
@@ -3454,7 +3463,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## boot
 
-[`src/legacy/chrome-boot-builder-autosave/file-menu.js`](../src/legacy/chrome-boot-builder-autosave/file-menu.js)
+[`src/legacy/chrome-boot-builder-autosave/file-menu-search.js`](../src/legacy/chrome-boot-builder-autosave/file-menu-search.js)
 
 - `fileMenu` — file menu
 - `logoBtn`
@@ -3467,13 +3476,25 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `fmSayFilter`
 - `fmEmptyMessage`
 - `fmScrollSpy` — Scroll-spy: as the single page scrolls, mark the nav for the section currently at the top (skip
+
+[`src/core/save-status.mjs`](../src/core/save-status.mjs)
+
 - `relTimeShort` — A compact relative time for the save chip ("just now", "3 min ago", "2 hr ago"). Pure. (#1268)
 - `saveStatusLabel` — Map the save state to the honest chip label (#1268). Pure + testable. The order encodes the truth:
+
+[`src/legacy/chrome-boot-builder-autosave/save-status.js`](../src/legacy/chrome-boot-builder-autosave/save-status.js)
+
 - `SS_GLYPH`
 - `SS_TITLE` — Lead with the OWNED FILE, not "the browser": "saves to your browser" reads as LESS safe than a
 - `saveStatusState` — Read the live save state for the chip. Impure (reads globals); the pure mapping is above. (#1268)
 - `updateSaveStatus`
+
+[`src/legacy/chrome-boot-builder-autosave/file-menu-summary.js`](../src/legacy/chrome-boot-builder-autosave/file-menu-summary.js)
+
 - `fmStatusLine` — The File menu's status line. Pure: it reads the save ROUTE (#1583), so what it promises is what
+
+[`src/legacy/chrome-boot-builder-autosave/file-menu.js`](../src/legacy/chrome-boot-builder-autosave/file-menu.js)
+
 - `updateFmStatus`
 - `fmtKey`
 - `openFileMenu`

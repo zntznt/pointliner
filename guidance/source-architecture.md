@@ -27,7 +27,7 @@ during a mutation test: the runner temporarily edits the artifact to test its gu
 | `assets/` | Embedded Font Awesome subset and typeface CSS. Keep font attribution. |
 | `styles/app.css` | App styles. Runtime palette changes also live in the script. |
 | `legacy/` | Strict-mode preamble, then 17 domain regions of one classic script. A domain can be one file or a directory of feature files. |
-| `core/` | Standalone ES modules for numbers and durations, formatting, dice, workspace decisions, imports, grammar, tables, graph models, timelines and calendar arithmetic. |
+| `core/` | Standalone ES modules for numbers and durations, formatting, dice, workspace decisions, imports, grammar, tables, graph models, timelines, calendar arithmetic, unit conversions, filename handling and save labels. |
 
 The assembler expands core imports, then concatenates literal bytes, including boundary whitespace. No separators,
 transpilation or minification. Keep UTF-8 and LF, and keep scratch files outside `src/`.
@@ -47,7 +47,7 @@ registrations and other top-level work, use [manifest order](../src/manifest.jso
 
 | Area | Where to look |
 |---|---|
-| [Editor chrome and startup](../src/legacy/chrome-boot-builder-autosave/) | `file-menu.js`, `toolbar.js` and `theme-and-display.js` control the chrome. Guide entries and starter documents are separate from their dialogs. `startup.js` runs last. |
+| [Editor chrome and startup](../src/legacy/chrome-boot-builder-autosave/) | See the [File menu boundaries](#file-menu-and-conversion-boundaries) below. `toolbar.js` and `theme-and-display.js` control the toolbar and theme. Guide entries and starter documents are separate from their dialogs. `startup.js` runs last. |
 | Saving and recovery | In the same directory, start at `autosave-queue.js` for scheduling, `version-store.js` for previous versions and OPFS, `local-autosave.js` for local storage, or `document-restore.js` for loading. |
 | [Math and authoring](../src/legacy/math-variables-authoring/) | Start at `math-evaluation.js` for expressions, `math-formatting.js` for display, or the matching pill, dialog or picker for editing. |
 | [Rendering and bases](../src/legacy/render-bases/) | `outline.js` orchestrates rendering, `virtual-list.js` chooses the window and `outline-row.js` paints one point. For grids, follow `table-widget.js` → `cell-interaction.js` → `table-commit.js`. |
@@ -222,19 +222,27 @@ and [calendar arithmetic](../tests/unit/calendar-arithmetic.mjs). The core
 boundary allows direct `new Map()` construction, not a reference to the
 constructor, prototype or static methods.
 
-#### Remaining extraction candidates, in priority order
+### File menu and conversion boundaries
 
-1. **Unit conversions.** In [units.js](../src/legacy/units-appearance-dates/units.js),
-   `convertFailKind` through `replaceConvert` form a contiguous group. The
-   evaluator and unit table are arguments. Leave table construction in the
-   application. Pin nested calls and incompatible units before moving it.
-2. **File menu.** In [file-menu.js](../src/legacy/chrome-boot-builder-autosave/file-menu.js),
-   separate status formatting from status reads and DOM updates. Keep focus
-   return, keyboard handling and menu listeners in their current order.
-3. **Graph layout.** Keep the force layout together with its clamping and
-   separation rules. Extracting it requires first separating an intervening
-   CSS audit helper and addressing the derived minimum-spacing constant.
-   Do not duplicate the tap-size policy to fit the literal-only core rule.
+| Change | Edit here |
+|---|---|
+| Unit ratios, nested `convert()`, argument splitting or error markers | [unit-conversion.mjs](../src/core/unit-conversion.mjs). The evaluator and unit table are arguments. Built-ins, declarations and table construction stay in [units.js](../src/legacy/units-appearance-dates/units.js). |
+| File extensions, display names or sanitization | [file-names.mjs](../src/core/file-names.mjs). The document model still owns the actual filename. |
+| Elapsed time or which warning takes priority | [save-status.mjs](../src/core/save-status.mjs) formats a supplied snapshot. [save-status.js](../src/legacy/chrome-boot-builder-autosave/save-status.js) reads live state and updates the chip in place. |
+| What the File menu says Save will do | [file-menu-summary.js](../src/legacy/chrome-boot-builder-autosave/file-menu-summary.js) formats the supplied route. The architecture test allows just one outside name: `displayName`. This stays a classic-script adapter because cores cannot import one another. |
+| Menu interactions | [file-menu-search.js](../src/legacy/chrome-boot-builder-autosave/file-menu-search.js) handles categories and filtering. [file-menu.js](../src/legacy/chrome-boot-builder-autosave/file-menu.js) supplies the live route, updates the summary, and owns opening, keyboard navigation and focus return. |
+
+Direct tests live in `tests/core/unit-conversion.test.mjs` and
+`tests/core/save-status.test.mjs`. The assembled app is still covered by
+`tests/unit/unit-conversion.mjs`, `save-routing.mjs`, `file-names.mjs` and
+`save-status.mjs` through the shared test runner.
+
+### Next extraction candidate
+
+**Graph layout.** Keep the force layout together with its clamping and
+separation rules. Extracting it requires first separating an intervening
+CSS audit helper and addressing the derived minimum-spacing constant.
+Do not duplicate the tap-size policy to fit the literal-only core rule.
 
 Do not cut the largest files just to reduce their line counts. The guide is
 one array and the starter documents are data. The brace registry has 114
