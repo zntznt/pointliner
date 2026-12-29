@@ -146,8 +146,7 @@ function openBuilder(trigger) {
     nav.querySelectorAll('.cmd-icon').forEach((el, i) => setIcon(el, { fa: vis[i].fa || '', fb: vis[i].icon || vis[i].trigger || '{' }));
   }
 
-  // The empty-state words, read back off the RENDERED node rather than re-spelled, so the
-  // announcement cannot drift from what is on screen (the announceOverlayCount precedent). (#1474)
+  // Announce the rendered empty state verbatim.
   function builderEmptyMessage() {
     return (nav.querySelector('.builder-no-results')?.textContent || 'No commands match your search.').trim();
   }

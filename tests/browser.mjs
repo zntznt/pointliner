@@ -7130,6 +7130,41 @@ test('#1591 a keyword with a tail its parser rejects stays text as announced, an
   assert.deepEqual(errors, []);
 });
 
+test('Command buttons show a press without moving and keep disabled actions legible', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => document.getElementById('btn-builder').click());
+  const insert = pg.locator('.builder-insert-btn');
+  const search = pg.locator('.builder-search');
+  await search.fill('zzzz-no-such-command');
+  await insert.hover();
+  await settle(pg);
+  assert.ok(await insert.evaluate(el => {
+    const style = getComputedStyle(el);
+    const sample = document.createElement('span');
+    sample.style.color = 'var(--muted)';
+    el.parentNode.append(sample);
+    const muted = getComputedStyle(sample).color;
+    sample.remove();
+    return el.disabled && style.opacity === '1' && style.color === muted && style.cursor === 'not-allowed';
+  }));
+  await search.fill('');
+  await settle(pg);
+  assert.ok(await insert.isEnabled());
+  await insert.hover();
+  const box = await insert.boundingBox();
+  const shadow = () => insert.evaluate(el => getComputedStyle(el).boxShadow);
+  const hover = await shadow();
+  await pg.mouse.down();
+  try {
+    assert.notEqual(await shadow(), hover);
+    assert.deepEqual(await insert.boundingBox(), box);
+  } finally {
+    await pg.mouse.move(1, 1);
+    await pg.mouse.up();
+  }
+  await pg.close();
+});
+
 test('All commands shows one field error until edited and keeps Cancel before Insert', { skip: skip() }, async () => {
   const pg = await fresh();
   await pg.evaluate(() => {
