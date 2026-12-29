@@ -54,8 +54,27 @@ const BUILDER_FORMS = {
   } },
 };
 
-function showBuilderForm(cmd, pane, cfgOverride) {
-  const cfg = cfgOverride || BUILDER_FORMS[cmd.id];
+function builderFormConfig(cmd) {
+  if (!cmd || cmd.type === 'callable') return null;
+  return Object.hasOwn(BUILDER_FORMS, cmd.id) ? BUILDER_FORMS[cmd.id] : BUILDER_FORMS['@' + cmd.id];
+}
+
+function saveBuilderDraft(pane) {
+  const cmd = _builderFormCmd;
+  const cfg = builderFormConfig(cmd);
+  if (!cfg || !pane.querySelector('.builder-form')) return;
+  const values = {};
+  for (const field of cfg.fields) {
+    const value = pane.querySelector('[data-bf="' + field.name + '"]')?.value.trim();
+    if (value) values[field.name] = value;
+  }
+  if (Object.keys(values).length) _builderFormDrafts[cmd.id] = values;
+  else delete _builderFormDrafts[cmd.id];
+  _builderFormCmd = null;
+}
+
+function showBuilderForm(cmd, pane) {
+  const cfg = builderFormConfig(cmd);
   if (!cfg) return false;
   let html =
     '<div class="builder-form">' +
@@ -98,16 +117,7 @@ function showBuilderForm(cmd, pane, cfgOverride) {
   // Submit handler
   pane.querySelector('.builder-form-submit').addEventListener('click', () => builderFormApply(cmd, pane));
   pane.querySelector('.builder-form-cancel').addEventListener('click', () => {
-    // UXP-180: save non-empty field values as drafts before dismissing
-    const vals = {};
-    let hasAny = false;
-    for (const f of cfg.fields) {
-      const input = pane.querySelector('[data-bf="' + f.name + '"]');
-      if (input && input.value.trim()) { vals[f.name] = input.value.trim(); hasAny = true; }
-    }
-    if (hasAny) _builderFormDrafts[cmd.id] = vals;
-    else delete _builderFormDrafts[cmd.id];
-    _builderFormCmd = null;
+    saveBuilderDraft(pane);
     renderBuilderPane(cmd);
     // #1877: the form held focus and is gone now, so hand it to the builder search, as the form's cancel does
     const searchEl = ioCard.querySelector('.builder-search');
@@ -117,7 +127,7 @@ function showBuilderForm(cmd, pane, cfgOverride) {
 }
 
 function builderFormApply(cmd, pane) {
-  const cfg = BUILDER_FORMS[cmd.id] || BUILDER_FORMS['@' + cmd.id];
+  const cfg = builderFormConfig(cmd);
   if (!cfg) return;
   const vals = {};
   for (const f of cfg.fields) {

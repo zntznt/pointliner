@@ -17,6 +17,8 @@
     "drifted would apply nothing and the mutant would 'survive' for a reason unrelated to the guard."
   ],
   "mutants": [
+    {"id": "builder-table-short-key", "suite": "browser", "why": "Click and Enter must agree on the prefixed Table form.", "file": "index.html", "find": "  const cfg = builderFormConfig(cmd);\n  if (!cfg) return false;", "replace": "  const cfg = BUILDER_FORMS[cmd.id];\n  if (!cfg) return false;", "kills": "builder routing: clicking Table opens its form"},
+    {"id": "builder-callable-form", "suite": "browser", "why": "A callable can share a built-in command name.", "file": "index.html", "find": "if (!cmd || cmd.type === 'callable') return null;", "replace": "if (!cmd) return null;", "kills": "builder routing: a callable named link inserts"},
     {"id": "press-task-secondary", "suite": "browser", "why": "Context menu presses can change a task.", "file": "index.html", "find": "  if (e.button !== 0) return;\n  // A click while editing", "replace": "  // A click while editing", "kills": "edit boundary: a secondary press cannot tick"},
     {"id": "press-base-secondary", "suite": "browser", "why": "Opening a base pill menu rolls the dice.", "file": "index.html", "find": "      if (e.button !== 0) return;\n      if (content.dataset.editing) return;", "replace": "      if (content.dataset.editing) return;", "kills": "edit boundary: a secondary press on a base pill"},
     {"id": "base-redo-raw", "suite": "browser", "why": "History must include the promoted token.", "file": "index.html", "find": "  recordTextEdit(node.id, prevText, node.text);\n  if (parsed) {", "replace": "  recordTextEdit(node.id, prevText, editableTextBlocks(content));\n  if (parsed) {", "kills": "edit boundary: base redo restores the folded pill"},
@@ -75,7 +77,7 @@
     {"id": "pill-lands-at-the-end", "suite": "browser", "why": "the command window takes the caret, so reading it afterwards put every pill at the end of the line", "file": "index.html", "find": "const place = heldPlace = at || {", "replace": "const place = heldPlace = {", "kills": "an inserted pill lands where it was asked for, from every"},
     {"id": "footnote-mark-at-the-start", "suite": "browser", "why": "a footnote is typed at the live caret, which the closing window had left at the start of the line", "file": "index.html", "find": "    if (at) { content.focus(); setCaretByOffset(content, place.offset); }\n", "replace": "", "kills": "an inserted pill lands where it was asked for, from every"},
     {"id": "held-place-not-moved-on-reopening", "suite": "browser", "why": "a dialog hands focus back to the point before it inserts, and the reopened point counts by its new text", "file": "index.html", "find": "    p.offset = reopenedOffset(node, p.offset); p.back = reopenedOffset(node, p.back);\n", "replace": "", "kills": "an inserted pill lands where it was asked for, from every"},
-    {"id": "insert-before-ready-eats-text", "suite": "browser", "why": "Insert with an unfinished form cut the trigger a second time, taking two letters of the sentence", "file": "index.html", "find": "      if (dialogSession.form) { pane.querySelector('input, textarea, .tpl-pick')?.focus(); return; }   // up, but not ready\n", "replace": "", "kills": "pressing Insert before a form is ready"},
+    {"id": "insert-before-ready-eats-text", "suite": "browser", "why": "Insert with an unfinished form cut the trigger a second time, taking two letters of the sentence", "file": "index.html", "find": "      if (dialogSession.form) { pane.querySelector('input, textarea, .tpl-pick')?.focus(); return; }\n", "replace": "", "kills": "pressing Insert before a form is ready"},
     {"id": "second-command-eats-text", "suite": "browser", "why": "choosing another command with a form open cut the trigger's length out of the sentence again", "file": "index.html", "find": "    if (dialogSession.form && dialogSession.form.cmd !== cmd) builderRestoreTrigger();\n", "replace": "", "kills": "changing your mind with a form open"},
     {"id": "typed-property-unrecorded", "suite": "browser", "why": "a property typed in the line vanishes from it, and everything after it was then placed by its old length", "file": "index.html", "find": "        if (token != null) _promotedEdits.push({", "replace": "        if (token) _promotedEdits.push({", "kills": "a link typed by name is never cut by"},
     {"id": "caret-leaves-a-link-label", "suite": "unit", "why": "the caret jumped out of the label of a link that was already there", "file": "index.html", "find": "?? m[0].length, kept: true, label", "replace": "?? m[0].length, kept: !!m[1], label", "kills": "a caret read before the commit"},
@@ -536,7 +538,7 @@
       "kills": "#1475 effectiveAlign is the one answer"
     },
     {"id": "form-reloaded-on-the-way-back", "suite": "browser", "why": "Tab from the search rebuilt the open form and dropped what was typed in it", "file": "index.html", "find": "(formIsUp() && pane.querySelector('input:not(:disabled), select, textarea') || pane).focus();", "replace": "pane.focus();", "kills": "All commands: Tab from the search box goes back into the open form, with what was typed there, never behind the window"},
-    {"id": "form-blanked-by-enter-on-its-row", "suite": "browser", "why": "Enter or a double-click on the row of an open form emptied it", "file": "index.html", "find": "if (formIsUp()) enterPane(); else showBuilderForm(cmd, pane, formCfg);", "replace": "showBuilderForm(cmd, pane, formCfg);", "kills": "All commands: Tab from the search box goes back into the open form, with what was typed there, never behind the window"},
+    {"id": "form-blanked-by-enter-on-its-row", "suite": "browser", "why": "Enter or a double-click on the row of an open form emptied it", "file": "index.html", "find": "if (formIsUp()) enterPane(); else showBuilderForm(cmd, pane);", "replace": "showBuilderForm(cmd, pane);", "kills": "All commands: Tab from the search box goes back into the open form, with what was typed there, never behind the window"},
     {"id": "form-reloaded-by-a-tap-on-it", "suite": "browser", "why": "a tap on the form's own plain text emptied its fields", "file": "index.html", "find": "    if (formIsUp()) return;   // loading it again would drop what was typed in it", "replace": "", "kills": "All commands on a phone: a tap on the search and back leaves the open form as it was"},
     {
       "id": "builder-empty-silent",
@@ -3395,8 +3397,8 @@
       "suite": "unit",
       "why": "disarming the chrome-return AFTER closeBuilder is too late: closeBuilder has already scheduled it, and a frame later it takes the caret back to the point the builder was opened from",
       "file": "index.html",
-      "find": "      chromeReturn = null;\n      closeBuilder();\n      insertRecipe(cmd._recipe, pst.nodeId);",
-      "replace": "      closeBuilder();\n      chromeReturn = null;\n      insertRecipe(cmd._recipe, pst.nodeId);",
+      "find": "    chromeReturn = null;\n    closeBuilder();\n    insertRecipe(cmd._recipe, pst.nodeId);",
+      "replace": "    closeBuilder();\n    chromeReturn = null;\n    insertRecipe(cmd._recipe, pst.nodeId);",
       "kills": "the recipe drop selects through recipeSelRange"
     },
     {
@@ -3431,8 +3433,8 @@
       "suite": "unit",
       "why": "applyBuilder deciding for itself is how click and apply came to disagree about what a dialog is",
       "file": "index.html",
-      "find": "    if (builderPaneKind(cmd) === 'dialog') {",
-      "replace": "    if (cmd.trigger === '@' && cmd.type === 'insert' && !BUILDER_FORMS[cmd.id] && !BUILDER_FORMS['@' + cmd.id]) {",
+      "find": "    const route = builderPaneKind(cmd);",
+      "replace": "    const route = cmd.trigger === '@' && cmd.type === 'insert' ? 'dialog' : 'guide';",
       "kills": "UXP-336 both builder doors route through builderPaneKind"
     },
     {

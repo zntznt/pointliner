@@ -1,44 +1,3 @@
-// ─── builder nested dialog helpers ───────────────────────────────────────────
-
-function builderRestoreTrigger() {
-  const rs = dialogSession.form?.trigger;
-  if (!rs) return;
-  rs.node.text = rs.text;
-  rs.content.innerHTML = editModeHTML(rs.node);
-  markDirty();
-  dialogSession.closeForm();
-}
-
-// The text a builder apply must splice, and the offset in ITS coordinate space. (#1396)
-//
-// The builder TAKES FOCUS, so the row it was opened from has already left edit mode and REFOLDED by
-// the time a command applies. editableText(content) would return the pill's RENDERED glyphs
-// (display-mode HTML carries no data-token for it to read), and st.offset was measured in the
-// unfolded edit-mode space, so splicing the DOM text would write the glyphs back as the point's text
-// and prune the pill's record.
-//
-// node.text is the truth on both sides of that boundary, and foldedOffsetFor the translator. It is the
-// IDENTITY while the node is still unfolded, so this is ONE rule for both states.
-function builderSpliceText(node) { return node.text; }
-// Except inside a link's label, where the trigger to cut really stands: an insert goes after the link, a cut must not.
-function builderSpliceOffset(node, offset) { const p = foldedPlace(node, offset); return p.label ? p.at - p.left : p.at; }
-
-function showNestedDialog(cmd, pane) {
-  if (!builderState) return;
-  const st = builderState;
-  const node = nodeById(st.nodeId);
-  if (!node || !st.content) return;
-  const currentText = builderSpliceText(node);                       // #1396
-  const off = builderSpliceOffset(node, st.offset);
-  const trigger = { text: currentText, node, content: st.content, offset: off, queryLen: st.query.length };
-  const cancel = () => { builderRestoreTrigger(); renderBuilderPane(cmd); const searchEl = ioCard.querySelector('.builder-search'); if (searchEl && searchEl.isConnected) focusOnOpen(searchEl, ioCard); };
-  dialogSession.openForm({ pane, cmd, trigger, cancel });
-  node.text = stripTriggerRun(currentText, off, st.query.length).text;
-  st.content.innerHTML = editModeHTML(node);   // no caret here: setting one would take focus from the window
-  markDirty();
-  insertInlineArtifact(cmd.id, st.nodeId, st.content, st);
-}
-
 // Keep the toolbar Command-browser button's pressed state in sync with the modal.
 function syncBuilderBtn() {
   const btn = document.getElementById('btn-builder');
@@ -227,106 +186,20 @@ function openBuilder(trigger) {
     if (dialogSession.form && dialogSession.form.cmd !== cmd) builderRestoreTrigger();
     // Commands with embedded forms: show the form in the right pane instead
     // of applying immediately. The form's submit handler does the insert + close.
-    const formCfg = BUILDER_FORMS[cmd.id] || BUILDER_FORMS['@' + cmd.id];
-    if (formCfg) {
-      if (formIsUp()) enterPane(); else showBuilderForm(cmd, pane, formCfg);
+    if (!formIsUp()) saveBuilderDraft(pane);
+    const route = builderPaneKind(cmd);
+    if (route === 'form') {
+      if (formIsUp()) enterPane(); else showBuilderForm(cmd, pane);
       return;
     }
-    // (#1267) A Patterns recipe drops a whole working line/block below (or into an empty current point),
-    // never a pill spliced at the caret. Strip any typed trigger run first so an "@budget" search does
-    // not survive in the point, then hand off to insertRecipe.
-    if (cmd.type === 'pattern' && cmd._recipe) {
-      const pst = builderState, pnode = nodeById(pst.nodeId);
-      if (pnode && pst.content) {
-        pnode.text = stripTriggerRun(builderSpliceText(pnode),        // #1396
-          builderSpliceOffset(pnode, pst.offset), pst.query.length).text;
-      }
-      // insertRecipe focuses the dropped point and selects its first value, so disarm the chrome-return
-      // BEFORE closing: closeBuilder schedules it a frame out, where it would put the caret back in the
-      // point the builder was opened from and the selection would never land.
-      // Same reason closeBuilder disarms it after builderRestoreTrigger.
-      chromeReturn = null;
-      closeBuilder();
-      insertRecipe(cmd._recipe, pst.nodeId);
-      return;
-    }
-    const st = builderState;
-    const node = nodeById(st.nodeId);
-    if (!node || !st.content) { closeBuilder(); return; }
-    // Commands that open the standard dialog harness: render the dialog form
-    // in the right pane via openForm so it stays embedded in the builder. A direct insert
-    // (UXP-336) is not one: it falls through to the shared strip + closeBuilder + insert below, so
-    // it lands once, the builder closes, and the caret is in the point rather than behind the modal.
-    if (builderPaneKind(cmd) === 'dialog') {
-      // If form is already showing from browse, just submit it
+    if (route === 'dialog') {
+      if (!builderState?.content || !nodeById(builderState.nodeId)) { closeBuilder(); return; }
       if (dialogSession.form?.ok?.disabled === false) { dialogSession.form.ok.click(); return; }
-      if (dialogSession.form) { pane.querySelector('input, textarea, .tpl-pick')?.focus(); return; }   // up, but not ready
-      // Otherwise strip trigger text and open the form
-      const currentText = builderSpliceText(node);                   // #1396
-      const dOff = builderSpliceOffset(node, st.offset);
-      const trigger = { text: currentText, node, content: st.content, offset: dOff, queryLen: st.query.length };
-      const cancel = () => { builderRestoreTrigger(); renderBuilderPane(cmd); if (searchEl && searchEl.isConnected) focusOnOpen(searchEl, ioCard); };   // #1464: focus returns with the pane
-      dialogSession.openForm({ pane, cmd, trigger, cancel });
-      node.text = stripTriggerRun(currentText, dOff, st.query.length).text;
-      st.content.innerHTML = editModeHTML(node);
-      markDirty();
-      insertInlineArtifact(cmd.id, st.nodeId, st.content, st);
+      if (dialogSession.form) { pane.querySelector('input, textarea, .tpl-pick')?.focus(); return; }
+      showNestedDialog(cmd, pane);
       return;
     }
-    // /-commands are fully handled by slashApply, including every `:value` arm, so delegate
-    // BEFORE the shared strip, since slashApply strips its own text. Not gated on `slashState`:
-    // checkSlash's guided fork nulls it via hideSlashMenu before opening the builder, so the state is
-    // synthesized here. That makes Guided and Standard share ONE apply path, which is the P1 point. (#1106)
-    if (cmd.trigger === '/') {
-      // stripLen is the NODE-text query length: 0 in Guided (only `/` reached the point, the rest
-      // was typed into the search box), the real length when the text carries the verb, and a
-      // no-op strip for the front door (launchBuilder parks offset at end of text). The parsed
-      // value rides in query/rawArg, which is where slashApply's per-verb arms read it.
-      const seed = { nodeId: st.nodeId, content: st.content, slashOffset: st.offset,
-                     query: st.argQuery || st.query || '', rawArg: st.argRaw || st.rawArg || '',
-                     stripLen: (st.query || '').length, tailInsert: st.argTail || '', trigger: '/' };
-      closeBuilder();
-      if (!slashState) slashState = seed;
-      slashState.matches = [cmd]; slashState.activeIdx = 0;
-      slashApply(); return;
-    }
-    // Strip the trigger text from the node (non-dialog commands) — shared strip math.
-    // node.text at the folded offset (see builderSpliceText), or a pill on this point is
-    // overwritten by its own rendered glyphs. (#1396)
-    const currentText = builderSpliceText(node);
-    const spliceOff = builderSpliceOffset(node, st.offset);
-    node.text = stripTriggerRun(currentText, spliceOff, st.query.length).text;
-    st.content.innerHTML = editModeHTML(node);
-    try { setCaretByOffset(st.content, spliceOff); } catch (_) {}
-    markDirty();
-    // Commands that fall through to the / block-command path (non-@{</>) or
-    // brace-forms also close the builder before applying.
-    closeBuilder();
-    // Apply the selected command
-    if (cmd.trigger === '/' || cmd.trigger === '@') {
-      if (cmd.trigger === '/') {
-        applyBlockCmd(cmd.id, st.nodeId, node, st.content);
-      } else {
-        insertInlineArtifact(cmd.id, st.nodeId, st.content, st);
-      }
-    } else if (cmd.trigger === '{' && cmd._brace) {
-      // Insert the brace scaffold — fall through to blink in content
-      const cur = nodeById(st.nodeId);
-      if (cur) {
-        cur.text = stripTriggerRun(currentText, spliceOff, st.query.length, cmd._brace.insert).text;
-        st.content.innerHTML = editModeHTML(cur);
-        try {
-          const caret = spliceOff + cmd._brace.sel[0];
-          setCaretByOffset(st.content, caret);
-          // Select the scaffold's placeholder so the first keystroke replaces it, as the inline { menu
-          // does (braceApply).
-          if (cmd._brace.sel[1] > cmd._brace.sel[0])
-            selectLogicalRange(st.content, spliceOff + cmd._brace.sel[0], spliceOff + cmd._brace.sel[1]);
-        } catch (_) {}
-        markDirty();
-        scheduleReconcile();
-      }
-    }
+    commitBuilderCommand(cmd);
   }
 
   renderNav();
@@ -401,7 +274,7 @@ function openBuilder(trigger) {
       if (e.target.closest && e.target.closest('button, .guide-entry-title')) return;   // a topic title: nothing to insert
       e.preventDefault();
       if (dialogSession.form?.ok?.disabled === false) { dialogSession.form.ok.click(); }
-      else if (pane.querySelector('.builder-form-submit')) { builderFormApply(visibleCmds()[activeIdx], pane); }
+      else if (pane.querySelector('.builder-form-submit')) { builderFormApply(_builderFormCmd, pane); }
       else applyBuilder();
     } else if (e.key === 'Escape') {
       e.stopPropagation();
@@ -411,21 +284,7 @@ function openBuilder(trigger) {
   // Load dialog form or GUIDE entry when pane receives focus (Tab/Right from search or nav)
   function loadPaneForCmd(cmd) {
     if (formIsUp()) return;   // loading it again would drop what was typed in it
-    // UXP-180: save active form drafts before switching to a new command
-    if (_builderFormCmd && pane.querySelector('.builder-form')) {
-      const cfg = BUILDER_FORMS[_builderFormCmd.id] || BUILDER_FORMS['@' + _builderFormCmd.id];
-      if (cfg) {
-        const vals = {};
-        let hasAny = false;
-        for (const f of cfg.fields) {
-          const el = pane.querySelector('[data-bf="' + f.name + '"]');
-          if (el && el.value.trim()) { vals[f.name] = el.value.trim(); hasAny = true; }
-        }
-        if (hasAny) _builderFormDrafts[_builderFormCmd.id] = vals;
-        else delete _builderFormDrafts[_builderFormCmd.id];
-      }
-      _builderFormCmd = null;
-    }
+    saveBuilderDraft(pane);
     if (!cmd) return;
     builderRestoreTrigger();
     const kind = builderPaneKind(cmd);   // UXP-336: a click previews; it never runs a direct insert
@@ -528,36 +387,4 @@ function builderStepBack() {
   if (dialogSession.form) { dialogSession.form.cancel(); ioCard.querySelector('.builder-search')?.focus(); }
   else if (formCancel) formCancel.click();
   else closeBuilder(true);
-}
-
-// The one closeBuilder — shared by openBuilder (via the session + its handlers) and the top-level
-// builderFormApply. Restores a stripped trigger if a nested dialog was mid-flight, then tears down. #1024
-function closeBuilder(cancelled = false) {
-  // builderRestoreTrigger sets its own caret (after the restored trigger run), so disarm the
-  // chrome-return or the rAF below would overwrite it a frame later with the pre-open offset.
-  if (dialogSession.form) { builderRestoreTrigger(); chromeReturn = null; }
-  // A DISMISS hands back what was typed, from inside a form too. Only on cancel: an apply has already
-  // spliced its own result in. The search box is the only place these characters ever existed. (#1108)
-  if (cancelled) builderReturnTypedText();
-  closeBuilderWindow();
-}
-
-// Put the palette's search text back into the point it was typed from (#1108), and the caret after it.
-function builderReturnTypedText() {
-  const st = builderState, node = st && nodeById(st.nodeId);
-  if (!node || !st.content) return;
-  const typed = document.querySelector('.builder-search')?.value || '';
-  // The apply path's text and coordinates: the refolded row's DOM would destroy a pill. (#1396)
-  const from = builderSpliceOffset(node, st.offset), run = (st.trigger ? 1 : 0) + (typed || st.query).length;
-  if (typed) {
-    node.text = restoreTypedRun(builderSpliceText(node), from, st.query.length, typed).text;
-    st.content.innerHTML = editModeHTML(node);
-    markDirty();
-  }
-  // Last, and as the reopened editor will count it: entering edit redraws the point and drops a caret
-  // set here, and it may spell a pill longer than it was typed.
-  const at = run ? from + run : st.back == null ? null : builderSpliceOffset(node, st.back);
-  const offset = at == null ? null : unfoldedPrefixLen(node, node.text.slice(0, at));
-  if (typed && st.trigger) _dismissedRun = { id: node.id, offset: offset - run };
-  chromeReturn = { id: node.id, offset };
 }
