@@ -11423,6 +11423,62 @@ test('#1596 a recipe chosen on a blank point fills it in place, through every do
   await pg.close();
 });
 
+test('editing integrity: undo table demotion restores the widget, projection and formula', { skip: skip() }, async () => {
+  const pg = await fresh();
+  for (const variable of [false, true]) {
+    const original = await pg.evaluate(variable => {
+      commitActiveEdit();
+      const n = mkNode('| Item | Cost | Total |\n| --- | --- | --- |\n| Rope | 5 | 10 |\n#+TBLFM: $3=$2*2');
+      n.type = 'base';
+      if (variable) n.varbase = { name: 'stock' };
+      root.children = [n]; buildIndex(root); markDirty(); render();
+      const el = document.querySelector('.node-content');
+      enterEdit(el, n); el.focus();
+      return n.text;
+    }, variable);
+    await pg.keyboard.press('ControlOrMeta+a');
+    await pg.keyboard.insertText('Just prose');
+    await pg.evaluate(() => commitActiveEdit());
+    const read = () => pg.evaluate(() => {
+      const n = root.children[0];
+      return [n.type, n.text, !!document.querySelector('.md-table-host'), !!isVarBase(n)];
+    });
+    const prose = ['ul', 'Just prose', false, false];
+    assert.deepEqual(await read(), prose);
+    await pg.evaluate(() => undo());
+    assert.deepEqual(await read(), ['base', original, true, variable]);
+    await pg.evaluate(() => redo());
+    assert.deepEqual(await read(), prose);
+  }
+});
+
+test('editing integrity: returning command search text is one reversible edit', { skip: skip() }, async () => {
+  const pg = await fresh();
+  for (const escape of [true, false]) {
+    await pg.evaluate(() => {
+      commitActiveEdit();
+      const n = mkNode('Costs');
+      root.children = [n]; buildIndex(root); markDirty(); render();
+      const el = document.querySelector('.node-content');
+      enterEdit(el, n); el.focus(); setCaretByOffset(el, 2);
+    });
+    await pg.keyboard.press('ControlOrMeta+k');
+    await pg.fill('.builder-search', 'note');
+    if (escape) await pg.keyboard.press('Escape');
+    else await pg.mouse.click(10, 10);
+    await settle(pg);
+    await pg.evaluate(() => commitActiveEdit());
+    const read = () => pg.evaluate(() => [root.children[0].text, root.children[0].props]);
+    const returned = await read();
+    assert.equal(returned[0], 'Costsnote');
+    assert.ok(returned[1].length);
+    await pg.evaluate(() => undo());
+    assert.deepEqual(await read(), ['Costs', []]);
+    await pg.evaluate(() => redo());
+    assert.deepEqual(await read(), returned);
+  }
+});
+
 // #1596: the other half of the stamp rule. Opening the command browser is not an edit, and every real
 // edit made through it still is: what the reader typed before it opened, a command it applied, a pill
 // it inserted, and the typing a dismissal hands back. Two of these were already wrong before the fix

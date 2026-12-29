@@ -50,6 +50,14 @@ let _pendingFullRender = false;
 // ({ id, text }, or null). See editStampVerdict. Set by the blur that opens the browser, read and
 // cleared by that point's next commit.
 let _editStampCarry = null;
+
+function recordBuilderHandback(node, before) {
+  const props = JSON.stringify(node.props || []);
+  stampEdit(node);
+  recordTextEdit(node.id, before, node.text, props, JSON.stringify(node.props || []));
+  if (_editStampCarry?.id === node.id) _editStampCarry = null;
+}
+
 // #1596: the point's text without the trigger run the open command browser holds, or null when the
 // browser is not open on this point. builderState.offset is in edit coordinates and the node has
 // refolded by the time exitEdit stamps, so the run is cut the way an apply cuts it (#1396). The front

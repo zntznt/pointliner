@@ -129,8 +129,10 @@ function builderReturnTypedText() {
   const typed = document.querySelector('.builder-search')?.value || '';
   // The apply path's text and coordinates: the refolded row's DOM would destroy a pill. (#1396)
   const from = builderSpliceOffset(node, st.offset), run = (st.trigger ? 1 : 0) + (typed || st.query).length;
+  const before = node.text;
   if (typed) {
     node.text = restoreTypedRun(builderSpliceText(node), from, st.query.length, typed).text;
+    if (!st.trigger && before !== node.text) recordBuilderHandback(node, before);
     st.content.innerHTML = editModeHTML(node);
     markDirty();
   }

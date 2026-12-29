@@ -37724,8 +37724,8 @@ test('#1369: undo takes back a property the text cannot carry', () => {
     'and only when they actually moved');
   // callers that do not change props may omit the snapshots and behave exactly as before
   assert.ok(/propsPrev !== undefined/.test(rec), 'an omitted propsPrev is not treated as a change');
-  assert.ok(/if \(prev === next && !propsMoved\) return;/.test(rec),
-    'a no-op focus+blur still records nothing, and a props-only change now does record');
+  assert.ok(/if \(prev === next && !propsMoved && !types\) return;/.test(rec),
+    'a no-op focus+blur still records nothing, and a props-only or type-only change now does record');
   assert.ok(/e\.size \+= propsPrev\.length \+ propsNext\.length/.test(rec), 'the stack budget counts what it stores');
 
   const ap = fnBody(_src, 'applyEntry');
