@@ -22,7 +22,7 @@ storageWarnBtn.addEventListener('click', () => {
   hideStorageWarn();
   if (_warnAction === 'reconnect') reconnectWorkspace();
   else if (_warnAction === 'reopenfile') reopenPendingFile();   // UXP-127
-  else if (_warnAction === 'startblank') { _blankInviteDismissed = true; startBlankOutline(); }   // UXP-126; an explicit blank choice also waives the blank-canvas invite
+  else if (_warnAction === 'startblank') startBlankOutline();
   else if (_warnAction === 'blankexamples') openStarterGallery();   // the blank-canvas door: the templates gallery, not the tour
   else saveFile();
 });

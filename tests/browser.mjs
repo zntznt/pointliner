@@ -13599,6 +13599,33 @@ test('url-append: a link cannot write without the user, and Discard leaves the d
   } finally { await ctx.close(); await origin.close(); }
 });
 
+test('Explicit blank choices waive the invite but keep examples available', { skip: skip() }, async () => {
+  for (const tour of [false, true]) {
+    const ctx = await browser.newContext();
+    try {
+      const pg = await ctx.newPage();
+      await pg.goto(APP);
+      await waitFn(pg, () => _welcomeOpen, null, 10000);
+      if (tour) {
+        await pg.click('[aria-label="Open the Welcome tour as a live example"]');
+        await pg.click('#storage-warn-save');
+      } else await pg.click('[aria-label="Start with a blank document"]');
+      await settle(pg);
+      assert.deepEqual(await pg.evaluate(() => {
+        render();
+        return [docIsBlank(root), _showingExamples, _warnAction === 'blankexamples'];
+      }), [true, false, false], tour ? 'tour' : 'welcome');
+      await pg.evaluate(() => openStarterGallery());
+      assert.ok(await pg.locator('#io-card .tpl-pick').count() > 0);
+      await pg.evaluate(() => {
+        closeIo(); autosaveDisabled = true; opfsOk = false;
+        openStarterGallery({ welcome: true });
+      });
+      assert.match(await pg.innerText('#io-card .io-lede'), /Browser saving is unavailable/);
+    } finally { await ctx.close(); }
+  }
+});
+
 // #1874: the two structural doors (blank, tour) sat below every template group, past the bottom of
 // the card on common laptop screens. Measured where they land, unscrolled, at three real sizes.
 test('#1874 the Welcome card shows Start blank and the tour without scrolling', { skip: skip() }, async () => {

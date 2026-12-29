@@ -2,6 +2,7 @@
 // (_showingExamples / _adoptingExamples are declared above the boot restore — see the
 // hoist note beside restoreAutosave, #854.)
 function startBlankOutline() {
+  _blankInviteDismissed = true;   // Both explicit choices waive the invite; closing Welcome does not.
   _showingExamples = false;
   hideExamplesBanner();
   adoptDoc(mkRoot());
@@ -319,8 +320,11 @@ function openStarterGallery(opts = {}) {
   const intro = document.createElement('p');
   intro.className = 'io-lede';
   // Browser storage is not a backup or a version history.
+  const saving = autosaveDisabled && !opfsOk && !fileBinding.folderHandle
+    ? 'Browser saving is unavailable. Save to a file to keep your work.'
+    : 'Edits save automatically when browser storage is available. You can roll back if an earlier copy is available. Save to a file for backup.';
   intro.textContent = welcome
-    ? 'Notes that compute. Pick a starting point or start blank. Your file, offline, no account. It saves itself in this browser. You can roll back if an earlier copy is available. Save to a file for backup.'
+    ? 'Notes that compute. Pick a starting point or start blank. Your file, offline, no account. ' + saving
     : 'Drop a ready-made, fully live example into this document. Click any pill inside it to play, then delete it when you are done.';
   ioCard.appendChild(intro);
 
@@ -366,7 +370,7 @@ function openStarterGallery(opts = {}) {
     };
     // The two structural doors, set apart from the templates so a user who wants to just start writing
     // or take the tour finds them at a glance. FIRST, above the templates (#1874): below them they sat
-    // past the card's bottom edge on every common laptop screen. Blank keeps the invitation.
+    // past the card's bottom edge on every common laptop screen.
     const doors = addGroup('Start here');
     addPick('Start with a blank document', 'An empty page. Write a point, press Enter for the next one.',
       'Start with a blank document', () => { closeIo(); startBlankOutline(); }, doors);

@@ -26300,7 +26300,7 @@ test('#1192 the chooser leads with everyday domains, then blank and the tour, ev
   // The ownership half is what reached the two panelists who never want a number at all.
   assert.ok(fn.includes('Notes that compute.'), 'the welcome leads with what the app is');
   assert.ok(fn.includes('Your file, offline, no account.'), 'and states the ownership fact');
-  assert.ok(fn.includes('It saves itself in this browser. You can roll back if an earlier copy is available. Save to a file for backup.'), 'distinguish browser autosave from keeping a file');
+  assert.ok(fn.includes('Edits save automatically when browser storage is available. You can roll back if an earlier copy is available. Save to a file for backup.'), 'distinguish browser autosave from keeping a file');
   assert.ok(!fn.includes('keeps earlier versions'), 'a best-effort restore point is not a version history');
   // Quick picks: real starter ids, everyday domains leading. #1214 REVERSAL (recorded): the LEAD row
   // is now entirely everyday — three non-RPG panelists read a single oracle in the top row as "wrong
@@ -34281,7 +34281,7 @@ test('blank-canvas door (beginner PR B) — decision gates + wiring', () => {
   assert.ok(/_warnAction === 'blankexamples'\) openStarterGallery\(\)/.test(_src),
     'primary action opens the templates gallery, not the tour');
   assert.ok(!/openExamples/.test(_src), 'the retired openExamples tour delegate is gone (dead after the menu row and banner both dropped it)');
-  assert.ok(/'startblank'\) \{ _blankInviteDismissed = true; startBlankOutline\(\); \}/.test(_src),
+  assert.ok(/'startblank'\) startBlankOutline\(\);/.test(_src) && fnBody(_src, 'startBlankOutline').includes('_blankInviteDismissed = true;'),
     'choosing a blank outline waives the invite');
   assert.ok(/if \(_warnAction === 'blankexamples'\) _blankInviteDismissed = true;/.test(_src),
     'the close button waives it');
