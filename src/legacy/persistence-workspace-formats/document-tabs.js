@@ -18,14 +18,15 @@ function registerWorkspaceTab() {
 // every path that (re)establishes the workspace calls this, then renders. Idempotent.
 async function restoreOpenTabs(dir) {
   // Even the same directory handle can belong to a new connection after a disconnect.
-  const revision = docLocation.folderRevision;
+  // Every tab edit replaces the list. A newer open, close or rename wins over a slow restore.
+  const before = openTabs, revision = docLocation.folderRevision;
   const current = () => dir && dir === docLocation.directory && revision === docLocation.folderRevision;
   if (!current()) return;
   try {
     const saved = await idbGet(OPEN_TABS_KEY);
-    if (!current()) return;
+    if (!current() || openTabs !== before) return;
     const present = new Set(await listWorkspaceNames(dir));
-    if (!current()) return;
+    if (!current() || openTabs !== before) return;
     const base = Array.isArray(saved) ? saved.filter(n => present.has(n)) : [];
     openTabs = (docLocation.name && docLocation.name !== 'unsaved') ? tabAdd(base, docLocation.name) : base;
     persistOpenTabs();

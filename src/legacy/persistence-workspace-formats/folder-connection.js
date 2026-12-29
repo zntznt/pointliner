@@ -106,6 +106,7 @@ async function reconnectWorkspace() {
     if (perm !== 'granted') { flashHint('Permission needed to reconnect the folder'); return; }
     if (perm === 'granted') {
       docLocation.resume(dir);
+      resetWorkspaceWarn();   // File can reconnect without clicking the now-obsolete banner
       const revision = docLocation.folderRevision;
       const stored = await idbGet(WORKSPACE_KEY);
       if (docLocation.folderRevision !== revision) return;

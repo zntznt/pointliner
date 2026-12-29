@@ -1,6 +1,67 @@
 import assert from 'node:assert/strict';
 
 export function registerFolderReopenTests({ test, skip, fresh, waitFn, swOrigin, settle, getPageErrors }) {
+  test('folder tabs: an old read failure cannot remove a same-named tab in a new connection', { skip: skip() }, async t => {
+    const pg = await fresh();
+    t.after(() => pg.close());
+    const got = await pg.evaluate(async () => {
+      let reject;
+      const dir = { getFileHandle: () => new Promise((_, fail) => { reject = fail; }) };
+      const writes = [], errors = [];
+      idbSet = async (key, data) => { if (key === OPEN_TABS_KEY) writes.push(data); };
+      flashError = msg => errors.push(msg);
+      docLocation.connect(dir);
+      const pending = switchWorkspaceDoc('shared.opml');
+      docLocation.disconnect();
+      docLocation.connect(dir);
+      openTabs = ['shared.opml'];
+      reject(new Error('old read'));
+      return [await pending, openTabs, writes, errors];
+    });
+    assert.deepEqual(got, [false, ['shared.opml'], [], []]);
+  });
+
+  test('folder tabs: closing a background tab wins over an in-flight restore', { skip: skip() }, async t => {
+    const pg = await fresh();
+    t.after(() => pg.close());
+    const got = await pg.evaluate(async () => {
+      let release;
+      const gate = new Promise(resolve => { release = resolve; });
+      const dir = { async *entries() { await gate; yield ['old.opml', { kind: 'file' }]; } };
+      docLocation.connect(dir);
+      docLocation.rename('active.opml');
+      openTabs = ['active.opml', 'old.opml'];
+      const writes = [];
+      idbGet = async () => openTabs.slice();
+      idbSet = async (key, data) => { if (key === OPEN_TABS_KEY) writes.push(data); };
+      const restoring = restoreOpenTabs(dir);
+      await closeDocTab('old.opml');
+      release();
+      await restoring;
+      return [openTabs, writes];
+    });
+    assert.deepEqual(got, [['active.opml'], [['active.opml']]]);
+  });
+
+  test('folder tabs: reconnecting through File retires the prompt even for an unreadable file', { skip: skip() }, async t => {
+    const pg = await fresh();
+    t.after(() => pg.close());
+    const got = await pg.evaluate(async () => {
+      const dir = {
+        name: 'Notes', requestPermission: async () => 'granted',
+        getFileHandle: async () => ({ getFile: async () => ({ text: async () => { throw new Error('unreadable'); } }) }),
+        async *entries() {},
+      };
+      docLocation.awaitPermission(dir);
+      showReconnectBanner();
+      idbGet = async key => key === WORKSPACE_KEY ? { name: 'bad.opml' } : [];
+      idbSet = async () => {};
+      await reconnectWorkspace();
+      return [docLocation.pending, docLocation.directory === dir, storageWarn.classList.contains('on') && _warnAction === 'reconnect'];
+    });
+    assert.deepEqual(got, [null, true, false]);
+  });
+
   test('folder tabs: opening File and repainting never register or persist tabs', { skip: skip() }, async t => {
     const pg = await fresh();
     t.after(() => pg.close());
