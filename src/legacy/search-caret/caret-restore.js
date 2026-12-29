@@ -148,7 +148,7 @@ function trackWordDrag(el, raw, from, word, words) {
   const listen = { capture: true, signal: drag.signal };
   window.addEventListener('blur', stop, { signal: drag.signal });
   el.addEventListener('blur', stop, listen);
-  document.addEventListener('mousedown', stop, listen);
+  document.addEventListener('mousedown', () => stop(), listen);
   const clamp = () => {
     if (span && el.dataset.editing && editableText(el) === raw) selectLogicalRange(el, ...span);
   };
