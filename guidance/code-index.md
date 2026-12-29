@@ -3035,6 +3035,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 - `anchorWorkspaceFile` — Use the filesystem clock, not the wall clock. A failed read keeps the prior pair.
 - `withWorkspaceFileLock` — Same-origin tabs can have different folder IDs for the same directory.
+- `withWorkspaceLock`
 - `safeWriteOpml`
 - `writeCurrentWorkspaceFile` — All overwrites of the active folder document use one lane. A caller arriving
 - `flushWorkspaceFile` — Background writes leave edits received mid-write to their scheduled autosave.
@@ -3047,7 +3048,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 [`src/legacy/persistence-workspace-formats/duplicate-documents.js`](../src/legacy/persistence-workspace-formats/duplicate-documents.js)
 
 - `openDupDocIdDialog` — #745: let the user resolve a duplicate-docId collision — one button per file to KEEP the shared
-- `_dupReconcileRunning` — #745: scan the folder for files sharing a docId and, per collision group, prompt the user to pick
+- `_dupReconcileRunning` — Only an explicit keeper choice permits rewriting unopened files. Serialize
 - `reconcileDuplicateDocIds`
 
 [`src/legacy/persistence-workspace-formats/workspace-watch.js`](../src/legacy/persistence-workspace-formats/workspace-watch.js)

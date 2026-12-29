@@ -2128,7 +2128,7 @@ test('#1438 /addrow opens the same form from the keyboard, and refuses out loud'
 
 browserModules.register('autosave-scheduling', registerAutosaveSchedulingTests, { skip, fresh, waitFn, getPageErrors });
 
-browserModules.register('folder-conflicts', registerFolderConflictsTests, { swOrigin, fresh, skip, waitFn, getPageErrors });
+browserModules.register('folder-conflicts', registerFolderConflictsTests, { swOrigin, fresh, skip, waitFn, getPageErrors, newTestContext, bootIn });
 
 browserModules.register('folder-reopen', registerFolderReopenTests, { skip, fresh, waitFn, swOrigin, settle, getPageErrors });
 

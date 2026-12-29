@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-export function registerFolderConflictsTests({ test, swOrigin, fresh, skip, waitFn, getPageErrors }) {
+export function registerFolderConflictsTests({ test, swOrigin, fresh, skip, waitFn, getPageErrors, newTestContext, bootIn }) {
   // Use real Chromium OPFS files so both the conflict fingerprint and resulting
   // bytes come from the filesystem. The only synthetic timing is when the user edits.
   async function folderConflictPage(t) {
@@ -151,5 +151,134 @@ export function registerFolderConflictsTests({ test, swOrigin, fresh, skip, wait
         final: fromOpml(await window.__disk('notes.opml')).children[0].text,
       })), { snapshots: ['local edits', 'typed during save'], peak: 1, dirty: false, final: 'typed during save' });
     } finally { await pg.close(); }
+  });
+
+  async function competingTabs(t, repair) {
+    const origin = swOrigin();
+    const url = await origin.listen();
+    t.after(() => origin.close());
+    const ctx = await newTestContext({ serviceWorkers: 'block' });
+    t.after(() => ctx.close());
+    const tabs = [await bootIn(ctx, url), await bootIn(ctx, url)];
+    for (const [i, pg] of tabs.entries()) {
+      await pg.evaluate(async ({ repair, i }) => {
+        const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('shared', { create: true });
+        docLocation.connect(dir);
+        startWorkspaceWatch = scheduleAutosave = () => {};
+        const doc = mkRoot();
+        doc.docId = 'shared-id'; doc.children = [mkNode('Original')];
+        if (!i) {
+          await safeWriteOpml(dir, 'notes.opml', toOpml(doc));
+          if (repair) await safeWriteOpml(dir, 'keeper.opml', toOpml(doc));
+        }
+        if (!repair || (repair === 'save' && !i)) {
+          const handle = await dir.getFileHandle('notes.opml');
+          adoptDoc(doc, { fileName: handle.name, fileHandle: handle, workspaceFile: handle });
+          await anchorWorkspaceFile();
+          root.children[0].text = i ? 'Second edit' : 'First edit';
+          markDirty();
+        }
+        openReconcileDialog = async () => 'copy';
+        openDupDocIdDialog = async () => repair === 'opposite' && i ? 'notes.opml' : 'keeper.opml';
+        const write = safeWriteOpml;
+        const gate = new Promise(resolve => { window.releaseMove = resolve; });
+        window.targets = [];
+        safeWriteOpml = async (...args) => {
+          window.targets.push(args[1]);
+          await gate;
+          return write(...args);
+        };
+        window.begin = () => {
+          window.operation = !repair ? handleExternalChange(false)
+            : (i || repair === 'opposite') ? reconcileDuplicateDocIds(dir) : writeCurrentWorkspaceFile({ explicit: true });
+        };
+      }, { repair, i });
+    }
+    const [a, b] = tabs;
+    await a.evaluate(() => begin());
+    await waitFn(a, () => window.targets.length);
+    await b.evaluate(() => begin());
+    await waitFn(b, async () => window.targets.length ||
+      (await navigator.locks.query()).pending.some(l => l.name.includes('notes') || l.name.endsWith('repair:shared-id')));
+    for (const pg of tabs) {
+      await pg.evaluate(async () => { releaseMove(); await window.operation; });
+      assert.deepEqual(pg.__errs, []);
+    }
+    return b.evaluate(async () => {
+      const dir = docLocation.directory, files = {};
+      for (const name of await listWorkspaceNames(dir)) {
+        const f = await (await dir.getFileHandle(name)).getFile();
+        const doc = fromOpml(await f.text());
+        files[name] = [doc.children[0].text, doc.docId];
+      }
+      return files;
+    });
+  }
+
+  test('folder race: concurrent conflict copies retain both edits and the original', { skip: skip() }, async t => {
+    const files = await competingTabs(t, false);
+    assert.deepEqual(Object.fromEntries(Object.entries(files).map(([k, [text]]) => [k, text])), {
+      'notes.opml': 'Original', 'notes-mine.opml': 'First edit', 'notes-mine-2.opml': 'Second edit',
+    });
+  });
+
+  test('folder race: duplicate repair reads the completed save before assigning an identity', { skip: skip() }, async t => {
+    const files = await competingTabs(t, 'save');
+    assert.deepEqual(files['keeper.opml'], ['Original', 'shared-id']);
+    assert.equal(files['notes.opml'][0], 'First edit');
+    assert.ok(files['notes.opml'][1] && files['notes.opml'][1] !== 'shared-id');
+  });
+
+  test('folder race: opposite keeper choices still leave exactly one original identity', { skip: skip() }, async t => {
+    const files = await competingTabs(t, 'opposite');
+    assert.deepEqual(files['keeper.opml'], ['Original', 'shared-id']);
+    assert.ok(files['notes.opml'][1] && files['notes.opml'][1] !== 'shared-id');
+  });
+
+  async function checkOpenRepair(t, disconnect) {
+    const origin = swOrigin();
+    const url = await origin.listen();
+    t.after(() => origin.close());
+    const pg = await fresh(url);
+    try {
+      const got = await pg.evaluate(async disconnect => {
+        const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('repair', { create: true });
+        const doc = mkRoot();
+        doc.docId = 'shared-id'; doc.children = [mkNode('Before')];
+        for (const name of ['notes.opml', 'keeper.opml']) await safeWriteOpml(dir, name, toOpml(doc));
+        const handle = await dir.getFileHandle('notes.opml');
+        docLocation.connect(dir);
+        adoptDoc(doc, { fileName: handle.name, fileHandle: handle, workspaceFile: handle });
+        await anchorWorkspaceFile();
+        scheduleAutosave = () => {};
+        root.children[0].text = 'Unsaved change'; markDirty();
+        openDupDocIdDialog = async () => 'keeper.opml';
+        const write = safeWriteOpml;
+        safeWriteOpml = async () => { throw Error('read-only'); };
+        await reconcileDuplicateDocIds(dir);
+        const before = [root.docId, documentEdits.dirty];
+        safeWriteOpml = async (...args) => {
+          await write(...args);
+          if (disconnect) await disconnectWorkspace();
+        };
+        await reconcileDuplicateDocIds(dir);
+        if (disconnect) {
+          safeWriteOpml = write;
+          await saveFile();
+        }
+        const file = await (await dir.getFileHandle('notes.opml')).getFile();
+        const saved = fromOpml(await file.text());
+        return [before, saved.docId === root.docId, root.docId !== 'shared-id', documentEdits.dirty, saved.children[0].text];
+      }, disconnect);
+      assert.deepEqual(got, [['shared-id', true], true, true, false, 'Unsaved change']);
+    } finally { await pg.close(); }
+  }
+
+  test('folder race: an open file takes its new identity only after a successful repair write', { skip: skip() }, async t => {
+    await checkOpenRepair(t, false);
+  });
+
+  test('folder race: disconnect during repair keeps the new identity on manual Save', { skip: skip() }, async t => {
+    await checkOpenRepair(t, true);
   });
 }

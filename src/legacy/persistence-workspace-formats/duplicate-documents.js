@@ -41,14 +41,14 @@ function openDupDocIdDialog(names) {
   });
 }
 
-// #745: scan the folder for files sharing a docId and, per collision group, prompt the user to pick
-// the keeper; every other file in the group is re-stamped with a fresh docId ON DISK. Writing a
-// docId into a file the user didn't open is normally forbidden (the scan invariant), but here it is
-// the user's explicit choice and the only way to repair the collision. Runs on the deliberate
-// connect / reconnect / reopen paths only (never the background index refresh); re-entrancy-guarded.
+// Only an explicit keeper choice permits rewriting unopened files. Serialize
+// competing choices by identity, then each repair against saves by filename.
 let _dupReconcileRunning = false;
 async function reconcileDuplicateDocIds(dir) {
-  if (!dir || _dupReconcileRunning) return;
+  const revision = docLocation.folderRevision;
+  const connected = () => docLocation.directory === dir && docLocation.folderRevision === revision;
+  if (!dir || !connected() || _dupReconcileRunning) return;
+  const read = async name => fromOpml(await (await (await dir.getFileHandle(name)).getFile()).text());
   _dupReconcileRunning = true;
   try {
     let names;
@@ -56,37 +56,43 @@ async function reconcileDuplicateDocIds(dir) {
     const entries = [];
     for (const name of names) {
       try {
-        const r = fromOpml(await (await (await dir.getFileHandle(name)).getFile()).text());
+        const r = await read(name);
         if (r && r.docId) entries.push({ docId: r.docId, name });
       } catch (_) { /* skip unreadable / unparseable */ }
     }
     let reminted = 0;
     for (const g of dupDocIdGroups(entries)) {
-      // #844: a background prompt defers while any other dialog is open, never wiping it
-      const keeper = await withBgDialog(() => openDupDocIdDialog(g.names));
-      if (!keeper) continue;                               // deferred this group — leave both as-is
-      for (const name of g.names) {
-        if (name === keeper) continue;
+      if (!connected()) break;
+      const keeper = await withBgDialog(() => connected() ? openDupDocIdDialog(g.names) : null);
+      if (!keeper || !connected()) continue;
+      await withWorkspaceLock('repair:' + g.docId, async () => {
         try {
-          if (fileBinding.folderHandle && docLocation.name === name) {         // the OPEN doc: re-stamp in memory + flush
-            root.docId = uid(); markDirty(); await flushWorkspaceFile();
-          } else {                                          // an unopened file: read, re-stamp, write back
-            const fh = await dir.getFileHandle(name);
-            const readFile = await fh.getFile();
-            const r = fromOpml(await readFile.text());
-            if (!r) continue;
-            r.docId = uid();
-            // #848: read → mutate → write is not atomic — a folder-sync update landing on
-            // this file in between would be clobbered wholesale by the write below. Re-read
-            // the mtime just before writing and skip on any change; the loop already
-            // tolerates skips (the next connect/reconnect scan re-offers this group). The
-            // residual sub-millisecond window after this check is accepted.
-            if ((await fh.getFile()).lastModified !== readFile.lastModified) continue;
-            await safeWriteOpml(dir, name, toOpml(r));
-          }
-          reminted++;
-        } catch (_) { /* leave this file; the next scan re-offers it */ }
-      }
+          if (!connected() || (await read(keeper)).docId !== g.docId) return;
+        } catch (_) { return; }
+        for (const name of g.names) {
+          if (!connected()) return;
+          if (name === keeper) continue;
+          const active = () => fileBinding.folderHandle && docLocation.name === name;
+          try {
+            if (active()) {
+              if (root.docId === g.docId && await writeCurrentWorkspaceFile({ repairId: g.docId })) reminted++;
+              continue;
+            }
+            await withWorkspaceFileLock(name, async () => {
+              if (!connected() || active()) return;
+              const readFile = await (await dir.getFileHandle(name)).getFile();
+              const r = fromOpml(await readFile.text());
+              if (r.docId !== g.docId) return;
+              r.docId = uid();
+              const latest = await (await dir.getFileHandle(name)).getFile();
+              if (latest.lastModified !== readFile.lastModified || latest.size !== readFile.size) return;
+              if (!connected() || active()) return;
+              await safeWriteOpml(dir, name, toOpml(r));
+              reminted++;
+            });
+          } catch (_) { /* retry on the next scan */ }
+        }
+      });
     }
     if (reminted) flashHint('Gave ' + reminted + ' file' + (reminted === 1 ? '' : 's') + ' a fresh identity so links and restore points stay separate.');
   } finally {

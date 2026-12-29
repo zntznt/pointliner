@@ -25,9 +25,14 @@ async function handleExternalChange(canReloadLossless) {
       const generation = documentEdits.generation;
       let copyName = null;
       if (choice === 'copy') {
-        copyName = uniqueWorkspaceName(await listWorkspaceNames(dir), name.replace(/\.opml$/i, '') + '-mine.opml');
-        if (!current()) return;
-        await safeWriteOpml(dir, copyName, withFoldedActive(() => toOpml(root)));
+        const base = name.replace(/\.opml$/i, '') + '-mine.opml';
+        await withWorkspaceFileLock(base, async () => {
+          if (!current()) return;
+          copyName = uniqueWorkspaceName(await listWorkspaceNames(dir), base);
+          if (!current()) return;
+          await safeWriteOpml(dir, copyName, withFoldedActive(() => toOpml(root)));
+        });
+        if (!current() || !copyName) return;
       }
       const handle = await dir.getFileHandle(name);
       const file = await handle.getFile();

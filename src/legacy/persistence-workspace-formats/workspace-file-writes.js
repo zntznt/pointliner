@@ -14,9 +14,12 @@ async function anchorWorkspaceFile() {
 
 // Same-origin tabs can have different folder IDs for the same directory.
 // Serialize by filename, from disk check through replacement, never across dialogs.
-async function withWorkspaceFileLock(name, work) {
+function withWorkspaceFileLock(name, work) {
+  return withWorkspaceLock('opml:' + name.toLowerCase(), work);
+}
+async function withWorkspaceLock(key, work) {
   if (!navigator.locks?.request) return work();
-  return navigator.locks.request('pointliner:opml:' + name, work);
+  return navigator.locks.request('pointliner:' + key, work);
 }
 
 async function safeWriteOpml(dir, name, opml) {
@@ -42,7 +45,8 @@ async function safeWriteOpml(dir, name, opml) {
 // All overwrites of the active folder document use one lane. A caller arriving
 // during a write joins it; if its edits missed that snapshot, it takes the next
 // turn. Foreground callers also drain edits made while their own write awaited.
-async function writeCurrentWorkspaceFile({ explicit = false, creating = false, force = false } = {}) {
+async function writeCurrentWorkspaceFile({ explicit = false, creating = false, force = false, repairId = null } = {}) {
+  if (repairId && _wsWriting) return false;
   while (_wsWriting?.rename) {
     const pending = _wsWriting, original = root;
     await pending.promise.catch(() => {});
@@ -90,14 +94,22 @@ async function writeCurrentWorkspaceFile({ explicit = false, creating = false, f
       if (!current() || _wsReconciling) return 'swapped';
       const action = reconcileAction({ diskModified: disk.lastModified, knownModified: fileVersions.folder.modified,
         diskSize: disk.size, knownSize: fileVersions.folder.size, dirty: documentEdits.dirty, creating });
-      if (action !== 'write') return action;
+      if (action !== 'write') return repairId ? 'swapped' : action;
+      if (repairId) {
+        if (fromOpml(await disk.text()).docId !== repairId || !current() || _wsReconciling || root.docId !== repairId) return 'swapped';
+      }
     }
     const gen0 = documentEdits.generation, doc0 = root.docId;
-    const opml = withFoldedActive(() => toOpml(root));
+    const nextId = repairId ? uid() : null;
+    const opml = nextId ? withFoldedActive(() => toOpml({ ...root, docId: nextId })) : withFoldedActive(() => toOpml(root));
     await safeWriteOpml(dir, name, opml);
     try {
       if (!current()) return 'swapped';
       const outcome = writeOutcome(gen0, documentEdits.generation, doc0, root.docId);
+      if (nextId && outcome !== 'swapped') {
+        root.docId = nextId;
+        markDirty();
+      }
       if (outcome === 'clean') markClean();
       await anchorWorkspaceFile();
       if (!current()) return 'swapped';
@@ -105,7 +117,13 @@ async function writeCurrentWorkspaceFile({ explicit = false, creating = false, f
       return outcome;
     } finally {
       // Disconnect during the move or anchor read keeps this version.
-      if (!fileBinding.folderHandle && fileBinding.handle === file) fileVersions.recordText(file, opml);
+      if (!fileBinding.folderHandle && fileBinding.handle === file) {
+        fileVersions.recordText(file, opml);
+        if (nextId && root === doc && root.docId === doc0) {
+          root.docId = nextId;
+          markDirty();
+        }
+      }
     }
   }
 }
