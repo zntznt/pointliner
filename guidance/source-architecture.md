@@ -258,20 +258,7 @@ At `194e15e` the dependency map has 2,537 bindings. The largest cycle
 still contains 324. Prioritize these boundaries by failure risk rather than
 file size. Counts below are distinct direct references, not calls.
 
-1. **Workspace link index.** The folder graph, backlinks and other readers
-   rely on `workspaceIndex` (27 referencing scopes, four writers). Give
-   [the index](../src/legacy/persistence-workspace-formats/workspace-link-index.js)
-   one owner for scan results, parsed roots, generation and the delayed
-   current-document refresh. A scan must not mutate the shared cache before
-   its result is accepted.
-   - Reproduced in memory: pause folder A during file text reading, finish B,
-     then release A. With the same name, size and modification time but
-     different document IDs, the index reported B, A, A after a B rescan.
-     Rejecting only the late index assignment would still poison the cache.
-   - Test disconnect, lost permission, a second scan of the same folder,
-     a failed refresh and a live save during a scan. Publish cache and index
-     together, keep generations monotonic, and guard against other writers.
-2. **Editing and command surfaces.** `showBulletPopup`, `exitEdit` and
+**Editing and command surfaces.** `showBulletPopup`, `exitEdit` and
    `attachContentEvents` reference 82, 78 and 76 bindings respectively.
    All three are in the largest cycle. Pin selection, caret restoration and
    undo boundaries through keyboard and pointer interactions before moving
@@ -347,6 +334,7 @@ original runners still contain most tests. Keep the existing entry paths stable.
 | Selection and zoom (done) | `pointSelection` and `zoomRoot`, two separate owners in `document-model.js`, hold the picked points with their anchor and row cursor, and the point the page is opened on. Saved work still calls the zoom `focusedId`. Tests fail on any other writer. DOM focus and the text caret are not part of either. | Range selection, zoom, undo and document replacement. |
 | File binding (handles private) | `fileBinding` in `document-model.js` owns the manual and folder save targets. Read them through `handle` and `folderHandle`; change them through standalone, folder, release or leaveFolder. The handle is distinct from the name and origin of the document. | Failure and retry, deletion, Save As, reconnect and edits during writes. |
 | Document location | `docLocation` in `document-model.js` owns the filename, active or pending directory, folder identity and autosave keys. Use `folderFile` for a folder rename and `rename` for a display name alone. The portable `root.docId` belongs to the outline and is not evidence that a file is safe to replace. | Same-named copies, Save As, rename, restore and reconnect. |
+| Workspace link index | [workspaceLinks](../src/legacy/persistence-workspace-formats/workspace-link-index.js) alone publishes `workspaceIndex`. Every folder revision clears the active scan, cached roots and delayed refresh, not the generation counter. A scan reads a private snapshot; only the newest scan can publish, including any concurrent saves. | [Delayed-read tests](../tests/unit/workspace-index.mjs) cover switching between files with identical metadata, reconnect, overlapping scans, failures and throttled saves. |
 | Disk versions | [fileVersions](../src/legacy/persistence-workspace-formats/file-versions.js) keeps the active folder timestamp and size together. Disconnect retains that snapshot for manual saves. Successful manual writes replace it with exact text per handle. Reconnect consumes the lost-access timestamp once. | External edits, disconnect during a write, same-time changes of size, retry and reconnect. |
 | Document updates (edit and saved state) | `documentEdits` owns the dirty flag and edit generation behind read-only getters. Only `edit()` advances the generation and invalidates the cache; `saved()` and `missingFromFile()` change only the flag. `markDirty` records the edit before refreshing indicators and scheduling autosave and panel updates. Document replacement still resets caches without recording an edit. | Exactly one undo step, cache invalidation and no stale clean status. |
 

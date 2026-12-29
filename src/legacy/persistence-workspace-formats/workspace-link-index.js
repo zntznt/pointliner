@@ -1,14 +1,5 @@
 
 // ── workspace link index (CF-1: scan the folder into the cross-doc index) ─────
-// Scan every .opml file in the connected folder into one in-memory cross-document
-// link/backlink index (the pure buildWorkspaceIndex). A file without a stable _docid
-// is skipped — it has no cross-file address until the app opens and stamps it (#100);
-// we never write _docid back during a scan (no editing files the user didn't open).
-// An unreadable / unparseable file is skipped, never thrown. The index trails the
-// current doc by <= one ~0.8s autosave debounce tick: the scan reads each doc's
-// on-disk copy and the current doc auto-writes continuously (#104), so its scanned
-// slice is ~live; sub-tick precision (overlaying the live tree) is a CF-2 concern,
-// not built here. Full re-scan each time — folders are small; incremental is later.
 // #845: the scan's no-docId skip must not be a SILENT hole in the index — a file whose
 // <_docid> was stripped by an external tool drops out of links, folder search and the [[
 // picker while still opening fine from the switcher, which reads as inexplicable breakage.
@@ -39,17 +30,8 @@ function scanReparseList(present, cache) {
   return out;
 }
 
-// §5.2 incremental rescan. Still visits every file (so additions/deletions are always caught —
-// the full pass stays the correctness anchor), but re-parses only fingerprint-changed files and
-// reuses the parsed roots of the rest from _wsScanCache. Each cache entry remembers its state
-// ('doc' with a root+docId / 'unmarked' with no docId / 'bad' unreadable) so an unmarked or
-// corrupt file is not re-read every scan either — only when its fingerprint changes. The cache
-// is per-folder: a different dir handle clears it (a same-named file in another folder is a
-// different file). getFile() is a metadata read (lastModified/size); only .text() reads content.
-let _wsScanCache = new Map();   // name -> {lastModified, size, state, docId?, root?}
-let _wsScanDir = null;
-async function scanWorkspace(dir) {
-  if (dir !== _wsScanDir) { _wsScanCache = new Map(); _wsScanDir = dir; }
+// A scan only reads its starting snapshot. No cache or index writes across awaits.
+async function scanWorkspace(dir, cache) {
   const present = [], fileByName = new Map();
   for (const name of await listWorkspaceNames(dir)) {
     try {
@@ -58,22 +40,23 @@ async function scanWorkspace(dir) {
       fileByName.set(name, f);
     } catch (_) { /* skip a file that vanished mid-scan */ }
   }
-  const reparse = new Set(scanReparseList(present, _wsScanCache));
+  const reparse = new Set(scanReparseList(present, cache));
   const next = new Map();       // the fresh cache — exactly the present set, so deletions drop out
   for (const { name, lastModified, size } of present) {
-    if (!reparse.has(name)) { next.set(name, _wsScanCache.get(name)); continue; }   // unchanged → reuse
+    if (!reparse.has(name)) { next.set(name, cache.get(name)); continue; }   // unchanged → reuse
     try {
       const r = fromOpml(await fileByName.get(name).text());
       next.set(name, r.docId ? { lastModified, size, state: 'doc', docId: r.docId, root: r }
                              : { lastModified, size, state: 'unmarked' });   // #845: parsed, no stable address
     } catch (_) { next.set(name, { lastModified, size, state: 'bad' }); }    // unreadable/unparseable — remember so we don't retry every scan
   }
-  _wsScanCache = next;
+  return next;
+}
+
+function indexFromWorkspaceFiles(files) {
   const docs = [];
   let unmarked = 0;
-  for (const { name } of present) {
-    const c = next.get(name);
-    if (!c) continue;
+  for (const [name, c] of files) {
     if (c.state === 'doc') docs.push({ docId: c.docId, name, root: c.root });
     else if (c.state === 'unmarked') unmarked++;   // 'bad' → skipped, matching the pre-§5.2 catch
   }
@@ -82,41 +65,74 @@ async function scanWorkspace(dir) {
   return idx;
 }
 
-// Rebuild the index from the connected folder. Call (do NOT await — background) after any
-// workspace/FS change: connect, reopen-on-load, reconnect, switch, new, delete, save-to.
-// No workspace -> null; a transient scan failure leaves the prior index in place.
-async function refreshWorkspaceIndex() {
-  if (!docLocation.directory) { workspaceIndex = null; return; }
-  try { workspaceIndex = await scanWorkspace(docLocation.directory); workspaceIndex.gen = ++_wsIndexGen; }
-  catch (_) { /* transient FS error -> keep prior index */ }
-}
+// Readers share the published index. Only this owner changes it. Generations
+// outlive folder changes because cross-document memos key on them.
+let workspaceIndex = null;
+const workspaceLinks = (() => {
+  let files = new Map(), activeSaves = null, generation = 0;
+  let lastRefresh = 0, trailing = null;
 
-// §5.4: refresh-on-save — after a successful folder write of the CURRENT doc, fold its live
-// tree back into the index instead of waiting for the next workspace event, so index-driven
-// surfaces (cross-doc mirrors of this doc rendered elsewhere next session, the [[ picker's
-// candidates, backlink titles) stop lagging by a whole event cycle. Rebuilds from the RETAINED
-// roots (no FS reads — measured 9–62 ms at notebook scale), throttled to one rebuild per 10 s
-// with a trailing run so a typing burst costs one rebuild, not one per autosave flush.
-let _wsOwnIdxAt = 0, _wsOwnIdxTimer = 0;
-function refreshOwnDocInIndex() {
-  if (!workspaceIndex?.roots || !root?.docId) return;
-  const run = () => {
-    _wsOwnIdxAt = Date.now(); _wsOwnIdxTimer = 0;
-    if (!workspaceIndex?.roots || !root?.docId) return;
-    const docs = [];
-    let sawOwn = false;
-    for (const [docId, r] of workspaceIndex.roots) {
-      const own = docId === root.docId;
-      if (own) sawOwn = true;
-      docs.push({ docId, name: own ? docLocation.name : (workspaceIndex.nameByDocId.get(docId) || ''), root: own ? root : r });
-    }
-    if (!sawOwn) docs.push({ docId: root.docId, name: docLocation.name, root });
-    const unmarked = workspaceIndex.unmarked;
-    workspaceIndex = buildWorkspaceIndex(docs);
-    workspaceIndex.unmarked = unmarked;
-    workspaceIndex.gen = ++_wsIndexGen;
-  };
-  const since = Date.now() - _wsOwnIdxAt;
-  if (since >= 10000) run();
-  else if (!_wsOwnIdxTimer) _wsOwnIdxTimer = setTimeout(run, 10000 - since);
-}
+  function cancelTrailing() {
+    if (trailing) clearTimeout(trailing.timer);
+    trailing = null;
+  }
+
+  function reset() {
+    activeSaves = null;
+    files = new Map();
+    workspaceIndex = null;
+    cancelTrailing();
+    lastRefresh = 0;
+  }
+
+  function publish(next) {
+    const index = indexFromWorkspaceFiles(next);
+    index.gen = ++generation;
+    files = next;
+    workspaceIndex = index;
+  }
+
+  async function refresh() {
+    const dir = docLocation.directory;
+    if (!dir) { reset(); return; }
+    const saves = new Map();
+    activeSaves = saves;
+    try {
+      const next = await scanWorkspace(dir, new Map(files));
+      if (activeSaves !== saves) return;
+      // Preserve unrelated scan results even if a save overtook a disk read.
+      for (const [name, saved] of saves) next.set(name, saved);
+      publish(next);
+      cancelTrailing();
+    } catch (_) { /* failed listing: retain the last good snapshot */ }
+    finally { if (activeSaves === saves) activeSaves = null; }
+  }
+
+  function saved() {
+    if (!docLocation.directory || !fileBinding.folderHandle || !root?.docId) return;
+    const name = docLocation.name;
+    // No disk fingerprint: the next scan must verify the saved file.
+    const entry = { state: 'doc', docId: root.docId, root };
+    activeSaves?.set(name, entry);
+    if (!workspaceIndex) return;
+    files.set(name, entry);
+    if (trailing) return;
+    const pending = {};
+    trailing = pending;
+    const run = () => {
+      if (trailing !== pending) return;
+      trailing = null;
+      lastRefresh = Date.now();
+      try { publish(files); } catch (_) { /* an index failure is not a failed save */ }
+    };
+    const delay = 10000 - (Date.now() - lastRefresh);
+    if (delay <= 0) run();
+    else pending.timer = setTimeout(run, delay);
+  }
+
+  docLocation.onFolderChange(reset);
+  return Object.freeze({ refresh, saved });
+})();
+
+function refreshWorkspaceIndex() { return workspaceLinks.refresh(); }
+function refreshOwnDocInIndex() { workspaceLinks.saved(); }

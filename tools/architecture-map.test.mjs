@@ -38,6 +38,9 @@ test('manifest JS parts are complete strict-script units and match the shipped s
   assert.equal(scripts[0].module, false);
   const { code } = scripts[0];
   const graph = analyze(code);
+  const writers = graph.edges.filter(e => e.to === 'workspaceIndex' && e.write);
+  assert.deepEqual([...new Set(writers.map(e => e.from))], ['workspaceLinks']);
+
   const js = JSON.parse(read('src/manifest.json')).filter(path => path.endsWith('.js'));
   assert.equal(js[0], 'legacy/preamble.js');
   assert.equal(new Set(graph.domains).size, graph.domains.length);
