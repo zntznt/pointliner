@@ -7,16 +7,18 @@ async function openJournalFile(iso) {
   const current = () => sameFolder() && root === outgoing && root.journal?.mode === 'file';
   if (!dir) return null;
   if (name === docLocation.name) return fileBinding.folderHandle ? root.children[0] : null;
-  const names = await listWorkspaceNames(dir);
-  if (!current()) return null;
-  if (!names.includes(name)) {
+  const created = await withWorkspaceFileLock(name, async () => {
+    if (!current()) return false;
+    const names = await listWorkspaceNames(dir);
+    if (!current() || names.includes(name)) return false;
     const doc = mkRoot(); ensureDocId(doc);
     doc.journal.mode = 'file';
     doc.children.push(mkNode(iso));
     await safeWriteOpml(dir, name, toOpml(doc));
-    if (!current()) return null;
-    refreshWorkspaceIndex();
-  }
+    return true;
+  });
+  if (!current()) return null;
+  if (created) refreshWorkspaceIndex();
   if (!await switchWorkspaceDoc(name)) return null;
   if (!sameFolder() || docLocation.name !== name || !fileBinding.folderHandle) return null;
   return root.children[0] || null;

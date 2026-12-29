@@ -3034,7 +3034,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 [`src/legacy/persistence-workspace-formats/workspace-file-writes.js`](../src/legacy/persistence-workspace-formats/workspace-file-writes.js)
 
 - `anchorWorkspaceFile` — Use the filesystem clock, not the wall clock. A failed read keeps the prior pair.
-- `safeWriteOpml` — sync-safety: atomic OPML write. Write to a hidden temp sibling, then move() it over
+- `withWorkspaceFileLock` — Same-origin tabs can have different folder IDs for the same directory.
+- `safeWriteOpml`
 - `writeCurrentWorkspaceFile` — All overwrites of the active folder document use one lane. A caller arriving
 - `flushWorkspaceFile` — Background writes leave edits received mid-write to their scheduled autosave.
 
