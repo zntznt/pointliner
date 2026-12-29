@@ -20,34 +20,24 @@ refreshIcons();
 // chip is visible immediately, before the File menu is ever opened.)
 { const sk = document.getElementById('search-key'); if (sk) sk.textContent = fmtKey('F'); }
 
-// OPFS boot reconcile: localStorage gave us an instant first paint above. OPFS is the
-// durable store, so a beat later read it and, if it holds a STRICTLY NEWER copy than
-// what localStorage restored, swap that in (the durable copy wins). Also migrate the
-// existing localStorage autosave into OPFS the first time (so nobody's current work is
-// stranded in localStorage). Skipped for folder-backed / embedded docs (own source of
-// truth), and guarded on !dirty so it never clobbers edits made before it resolves.
+// Paint local storage immediately, then reconcile with the durable copy.
 const opfsReconciled = (async function reconcileOpfsOnBoot() {
   if (!hasOPFS || loadedFromEmbed || fileBinding.folderHandle) { _opfsReconciled = true; return; }
-  // Capture the doc as restored from localStorage (or empty). If the user somehow typed
-  // in the few ms before this async read resolves, root will differ and we won't clobber
-  // their edit with the OPFS copy. Autosave is held (scheduleAutosave gate) until below.
+  // First run adopts a blank root under Welcome later in this same script.
+  // Capture that document after setup, before the next user event.
+  await Promise.resolve();
+  const initialRoot = root, initialEdit = documentEdits.generation;
   const beforeReconcile = JSON.stringify(root.children || []);
   try {
     const opfs = await readOpfsAutosave();
-    const localSavedAt = lastAutosaveSavedAt();   // ms, from the localStorage copy (0 if none)
+    // Copies can share both id and points. Document-level edits need not touch any point.
+    if (root !== initialRoot || documentEdits.generation !== initialEdit || fileBinding.handle) return;
+    const localSavedAt = _restoredFromAutosave ? lastAutosaveSavedAt() : 0;
     if (opfs && opfs.text) {
-      let data; try { data = JSON.parse(opfs.text); } catch (_) { data = null; }
-      const opfsSavedAt = (data && typeof data.savedAt === 'number') ? data.savedAt : 0;
-      const userTypedSinceBoot = JSON.stringify(root.children || []) !== beforeReconcile;
-      // OPFS (the durable store) wins when it is at least as new as the localStorage copy
-      // (>= so a wiped localStorage at 0 still loses to a real OPFS copy) and the user
-      // hasn't already typed something new since boot.
-      if (data && data.root && opfsSavedAt >= localSavedAt && opfsSavedAt > 0 && !userTypedSinceBoot) {
-        if (applyAutosaveData(data)) docLocation.restoreKeys(data);
-        // Boot showed the Examples doc + banner from an empty localStorage; the OPFS copy is
-        // the user's REAL doc. applyAutosaveData (unlike adoptDoc) doesn't clear the first-run state,
-        // so the "these are live examples" banner would float over the restored doc AND the
-        // _showingExamples gate would keep autosave suppressed. Clear it exactly as adoptDoc does. (#563)
+      const data = decodeBootCopy(opfs.text, localSavedAt);
+      if (data && JSON.stringify(root.children || []) === beforeReconcile && applyAutosaveData(data)) {
+        docLocation.restoreKeys(data);
+        // Only a successful restore can retire the welcome screen and its autosave gate.
         if (_showingExamples) { _showingExamples = false; hideExamplesBanner(); }
         if (_welcomeOpen) closeIo();   // #1192: nor may the first-run Welcome chooser outlive the real doc
         render(); refreshIcons();
@@ -55,7 +45,7 @@ const opfsReconciled = (async function reconcileOpfsOnBoot() {
     } else if (localSavedAt > 0) {
       // No OPFS copy yet but localStorage has work → seed OPFS (first-run migration).
       const raw = localStorage.getItem(AUTOSAVE_KEY);
-      if (raw) await writeOpfsAutosave(raw);
+      if (raw && raw === _lastSlotWrite) await writeOpfsAutosave(raw);
     }
   } catch (_) { /* OPFS hiccup → localStorage copy stands; no loss */ }
   finally {

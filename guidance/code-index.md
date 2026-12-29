@@ -785,7 +785,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `EX_SNIFF` — Encode newlines/tabs/CRs as numeric character references — XML attribute-value
 - `ex`
 - `MAX_OPML_DEPTH` — Max ingestion nesting. Well beyond any real document (deep outlines are a handful
-- `treeDepthExceeds` — ITERATIVE depth check (a stack, so it can't itself overflow on the deep tree it's testing) — the
 - `arrAttr` — Parse an underscore-prefixed sidecar attribute as an ARRAY of records, defaulting to
 - `opmlAttrs` — #1889: an element's attributes read in ONE pass; fromOpml's ~30 lookups per point then hit a Map,
 - `xmlParseFailed` — #1889: did DOMParser fail? Checked where engines put the <parsererror>, not by searching the whole
@@ -3658,6 +3657,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 - `PREV_KEEP_DOCS`
 - `PREV_BYTE_CAP`
+- `decodeBootCopy` — Local copies can predate savedAt. A durable challenger needs a positive timestamp;
+- `recoveryTreeIssue` — Check before installing a raw JSON tree. The recursive index and render walks
 - `serializeRecovery` — Only live copies may reconnect to a file. Keep field order stable for stored payload comparisons.
 - `recoveryView` — A sparse patch: absent or unsupported fields leave this session's settings alone.
 - `decodeRestorePoint` — The lookup key must match. Only this session's unrekeyed snapshots can keep the file.
@@ -3811,5 +3812,5 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/chrome-boot-builder-autosave/startup.js`](../src/legacy/chrome-boot-builder-autosave/startup.js)
 
-- `opfsReconciled` — OPFS boot reconcile: localStorage gave us an instant first paint above. OPFS is the
+- `opfsReconciled` — Paint local storage immediately, then reconcile with the durable copy.
 - `bootReconciled`

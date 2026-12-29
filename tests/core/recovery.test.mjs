@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  serializeRecovery, recoveryView, decodeRestorePoint, parsePrevStore, rekeyPayloadDocId, evictPrevVersions, isForeignAutosave,
+  decodeBootCopy, recoveryTreeIssue, serializeRecovery, recoveryView, decodeRestorePoint, parsePrevStore, rekeyPayloadDocId, evictPrevVersions, isForeignAutosave,
 } from '../../src/core/recovery.mjs';
 
 test('recovery format admits only known view fields and explicit origin fields', () => {
@@ -70,4 +70,22 @@ test('restore lookup checks document id and recomputes ownership instead of trus
   for (const replacedDocId of [null, 'a', 'b'])
     assert.equal(decode({ root, replacedDocId }, 'session').sameDocument, false);
   assert.equal(decodeRestorePoint({ prev: JSON.stringify({ root }) }, 'a').sameDocument, false);
+});
+
+test('boot accepts untimed local copies but durable copies must be positive and at least as new', () => {
+  const root = { children: [] };
+  const raw = savedAt => JSON.stringify({ root, savedAt });
+  assert.deepEqual(decodeBootCopy(raw()), { root });
+  for (const bad of ['{', 'null', '{}', '{"root":null}']) assert.equal(decodeBootCopy(bad), null);
+  for (const time of [undefined, null, -1, 0, '20']) assert.equal(decodeBootCopy(raw(time), 0), null);
+  assert.equal(decodeBootCopy(raw(9), 10), null);
+  for (const time of [10, 11]) assert.deepEqual(decodeBootCopy(raw(time), 10), { root, savedAt: time });
+});
+
+test('recovery rejects broken child lists separately from excessive depth', () => {
+  const tree = { text: '', children: [{ text: 'a', children: [] }] };
+  assert.equal(recoveryTreeIssue(tree, 2), null);
+  assert.equal(recoveryTreeIssue(tree, 1), 'deep');
+  for (const child of [null, {}, 42, { text: 'a', children: {} }, { text: 'a', children: 'abc' }, { type: 'h1', text: null, children: [] }])
+    assert.equal(recoveryTreeIssue({ text: '', children: [child] }, 1000), 'corrupt');
 });

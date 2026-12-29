@@ -10806,18 +10806,6 @@ function ex(s){
 // of levels), well under the point (measured, see po) where the recursive walkers (toOpml/collectVars/render)
 // overflow. A file past this is corrupt or hostile, not a document to load half of.
 const MAX_OPML_DEPTH = 1000;
-// ITERATIVE depth check (a stack, so it can't itself overflow on the deep tree it's testing) — the
-// defensive twin of the po() clamp for the autosave-restore path, which sets root from a raw JSON
-// blob and bypasses fromOpml. Returns true if any branch is deeper than MAX_OPML_DEPTH.
-function treeDepthExceeds(node, max = MAX_OPML_DEPTH) {
-  const stack = [[node, 1]];
-  while (stack.length) {
-    const [n, d] = stack.pop();
-    if (d > max) return true;
-    for (const c of (n && n.children) || []) stack.push([c, d + 1]);
-  }
-  return false;
-}
 // Parse an underscore-prefixed sidecar attribute as an ARRAY of records, defaulting to
 // [] on a missing attr, malformed JSON, OR valid-but-non-array JSON (#448). Every sidecar
 // (dice/markov/math/vars/grammar/est/seq/query/props/…) is an array the render path calls
@@ -10882,7 +10870,7 @@ function fromOpml(xml) {
     // different depths each time, so no single figure describes the ceiling.
     // So the clamp is 1000 because it is CONSERVATIVE BY DESIGN — comfortably under the lowest
     // ceiling anyone has observed — not because the ceiling was measured once and divided.
-    // (JSON.stringify and treeDepthExceeds itself never overflowed to depth 200000: the guard is
+    // (JSON.stringify and the iterative recovery check never overflowed to depth 200000: the guard is
     // iterative by design, so it can always measure a tree too deep for the walkers to serialize.)
     // Without it a pathological or hostile OPML/HTML would load into memory and then crash on the next
     // serialize or render, and re-crash on every reopen. A real document is never this deep; reject at
@@ -49686,6 +49674,29 @@ const SNAPSHOT_EVERY_MS = 5 * 60 * 1000;   // 5 min: old enough to predate an un
 const PREV_KEEP_DOCS = 5;
 const PREV_BYTE_CAP = 3_000_000;
 
+// Local copies can predate savedAt. A durable challenger needs a positive timestamp;
+// a tie favors the durable copy.
+function decodeBootCopy(raw, localSavedAt = null) {
+  let data;
+  try { data = JSON.parse(raw); } catch (_) { return null; }
+  if (!data || !data.root) return null;
+  if (localSavedAt !== null && !(typeof data.savedAt === 'number' && data.savedAt > 0 && data.savedAt >= localSavedAt)) return null;
+  return data;
+}
+
+// Check before installing a raw JSON tree. The recursive index and render walks
+// require child lists, and cannot themselves safely measure excessive depth.
+function recoveryTreeIssue(node, maxDepth) {
+  const stack = [[node, 1]];
+  while (stack.length) {
+    const [n, depth] = stack.pop();
+    if (depth > maxDepth) return 'deep';
+    if (!n || typeof n.text !== 'string' || !Array.isArray(n.children)) return 'corrupt';
+    for (const child of n.children) stack.push([child, depth + 1]);
+  }
+  return null;
+}
+
 // Only live copies may reconnect to a file. Keep field order stable for stored payload comparisons.
 function serializeRecovery(root, view, savedAt, origin = null) {
   const { fileName, showDone, showNotes, verbosity, forcedTheme, fullWidth, accentId,
@@ -50570,10 +50581,7 @@ let embedRestoreFailed = false;   // an embed was present but wouldn't parse (#4
 // synchronous localStorage boot restore and the async OPFS boot reconcile.
 function applyAutosaveData(data) {
   if (!data || !data.root) return false;
-  // WAVE-3 HARD-11: the autosave restore sets root from a raw JSON tree, bypassing fromOpml's depth
-  // clamp — a tampered localStorage with a pathologically deep tree would overflow the first render/
-  // serialize. Reject it (the caller falls back to the Examples doc), so a corrupt blob can't brick boot.
-  if (treeDepthExceeds(data.root)) return false;
+  if (recoveryTreeIssue(data.root, MAX_OPML_DEPTH)) return false;
   root = data.root;
   root.appearance = normalizeAppearance(root.appearance); // #464: a pre-feature autosave has none; guarantee the {tags,props} shape
   root.calendar = normalizeCalendar(root.calendar); // #527: same hole as appearance — a tampered/stale autosave calendar must re-validate here or every date-chip render throws
@@ -50640,7 +50648,7 @@ async function restoreEarlierVersion() {
   })) return false;
   if (root !== original || fileBinding.handle !== target || documentEdits.generation !== generation) return false;
   try {
-    if (treeDepthExceeds(data.root)) { flashError('Could not read the earlier version'); return false; }
+    if (recoveryTreeIssue(data.root, MAX_OPML_DEPTH)) { flashError('Could not read the earlier version'); return false; }
     const outgoing = capturePayloadOf(root);
     if (!outgoing) { flashError('Could not keep a copy of the current document'); return false; }
     if (data.sameDocument) {
@@ -50703,12 +50711,10 @@ let autosaveRestoreFailed = null;   // #1136: 'blocked' | 'corrupt' | 'deep' - s
     raw = localStorage.getItem(AUTOSAVE_KEY);
   } catch(_) { autosaveRestoreFailed = 'blocked'; return; }   // #1136: a blocked profile, not "no autosave"
   if (!raw) return;                                            // genuinely fresh: stay silent
-  let data;
-  try { data = JSON.parse(raw); } catch(_) { autosaveRestoreFailed = 'corrupt'; return; }
-  // applyAutosaveData returns false for a missing root AND for a tree past MAX_OPML_DEPTH. Those are
-  // different problems with different remedies, so separate them here rather than at the catch.
-  if (!data || !data.root) { autosaveRestoreFailed = 'corrupt'; return; }
-  if (treeDepthExceeds(data.root)) { autosaveRestoreFailed = 'deep'; return; }
+  const data = decodeBootCopy(raw);
+  if (!data) { autosaveRestoreFailed = 'corrupt'; return; }
+  const issue = recoveryTreeIssue(data.root, MAX_OPML_DEPTH);
+  if (issue) { autosaveRestoreFailed = issue; return; }
   if (applyAutosaveData(data)) {
     _restoredFromAutosave = true;
     docLocation.restoreKeys(data);
@@ -51847,34 +51853,24 @@ refreshIcons();
 // chip is visible immediately, before the File menu is ever opened.)
 { const sk = document.getElementById('search-key'); if (sk) sk.textContent = fmtKey('F'); }
 
-// OPFS boot reconcile: localStorage gave us an instant first paint above. OPFS is the
-// durable store, so a beat later read it and, if it holds a STRICTLY NEWER copy than
-// what localStorage restored, swap that in (the durable copy wins). Also migrate the
-// existing localStorage autosave into OPFS the first time (so nobody's current work is
-// stranded in localStorage). Skipped for folder-backed / embedded docs (own source of
-// truth), and guarded on !dirty so it never clobbers edits made before it resolves.
+// Paint local storage immediately, then reconcile with the durable copy.
 const opfsReconciled = (async function reconcileOpfsOnBoot() {
   if (!hasOPFS || loadedFromEmbed || fileBinding.folderHandle) { _opfsReconciled = true; return; }
-  // Capture the doc as restored from localStorage (or empty). If the user somehow typed
-  // in the few ms before this async read resolves, root will differ and we won't clobber
-  // their edit with the OPFS copy. Autosave is held (scheduleAutosave gate) until below.
+  // First run adopts a blank root under Welcome later in this same script.
+  // Capture that document after setup, before the next user event.
+  await Promise.resolve();
+  const initialRoot = root, initialEdit = documentEdits.generation;
   const beforeReconcile = JSON.stringify(root.children || []);
   try {
     const opfs = await readOpfsAutosave();
-    const localSavedAt = lastAutosaveSavedAt();   // ms, from the localStorage copy (0 if none)
+    // Copies can share both id and points. Document-level edits need not touch any point.
+    if (root !== initialRoot || documentEdits.generation !== initialEdit || fileBinding.handle) return;
+    const localSavedAt = _restoredFromAutosave ? lastAutosaveSavedAt() : 0;
     if (opfs && opfs.text) {
-      let data; try { data = JSON.parse(opfs.text); } catch (_) { data = null; }
-      const opfsSavedAt = (data && typeof data.savedAt === 'number') ? data.savedAt : 0;
-      const userTypedSinceBoot = JSON.stringify(root.children || []) !== beforeReconcile;
-      // OPFS (the durable store) wins when it is at least as new as the localStorage copy
-      // (>= so a wiped localStorage at 0 still loses to a real OPFS copy) and the user
-      // hasn't already typed something new since boot.
-      if (data && data.root && opfsSavedAt >= localSavedAt && opfsSavedAt > 0 && !userTypedSinceBoot) {
-        if (applyAutosaveData(data)) docLocation.restoreKeys(data);
-        // Boot showed the Examples doc + banner from an empty localStorage; the OPFS copy is
-        // the user's REAL doc. applyAutosaveData (unlike adoptDoc) doesn't clear the first-run state,
-        // so the "these are live examples" banner would float over the restored doc AND the
-        // _showingExamples gate would keep autosave suppressed. Clear it exactly as adoptDoc does. (#563)
+      const data = decodeBootCopy(opfs.text, localSavedAt);
+      if (data && JSON.stringify(root.children || []) === beforeReconcile && applyAutosaveData(data)) {
+        docLocation.restoreKeys(data);
+        // Only a successful restore can retire the welcome screen and its autosave gate.
         if (_showingExamples) { _showingExamples = false; hideExamplesBanner(); }
         if (_welcomeOpen) closeIo();   // #1192: nor may the first-run Welcome chooser outlive the real doc
         render(); refreshIcons();
@@ -51882,7 +51878,7 @@ const opfsReconciled = (async function reconcileOpfsOnBoot() {
     } else if (localSavedAt > 0) {
       // No OPFS copy yet but localStorage has work → seed OPFS (first-run migration).
       const raw = localStorage.getItem(AUTOSAVE_KEY);
-      if (raw) await writeOpfsAutosave(raw);
+      if (raw && raw === _lastSlotWrite) await writeOpfsAutosave(raw);
     }
   } catch (_) { /* OPFS hiccup → localStorage copy stands; no loss */ }
   finally {

@@ -27144,18 +27144,18 @@ test('HARD-10: the atomic-write temp name is per-write-unique (degradation)', ()
 });
 
 // ── adversarial-hardening WAVE 3: ingestion depth clamp (HARD-11) ──────────────────────────────
-test('HARD-11: treeDepthExceeds catches a pathologically deep tree without itself overflowing', () => {
+test('HARD-11: recoveryTreeIssue catches a pathologically deep tree without itself overflowing', () => {
   // a >1500-deep tree overflows toOpml/collectVars/render. The clamp rejects at import (po throws)
-  // and the autosave-restore twin (treeDepthExceeds) rejects a tampered raw JSON tree. The checker is
+  // and the autosave-restore twin (recoveryTreeIssue) rejects a tampered raw JSON tree. The checker is
   // ITERATIVE (a stack), so it survives the very depth it is testing.
   const deep = (n) => { const root = { id:'r', text:'', children:[] }; let cur = root; for (let i=0;i<n;i++){ const k = { id:'n'+i, text:'x', children:[] }; cur.children.push(k); cur = k; } return root; };
-  assert.equal(c.treeDepthExceeds(deep(12000)), true, 'a 12000-deep tree is rejected');
-  assert.equal(c.treeDepthExceeds(deep(50)), false, 'a normal-depth tree passes');
-  assert.equal(c.treeDepthExceeds({ id:'r', text:'', children:[] }), false, 'a single node passes');
+  assert.equal(c.recoveryTreeIssue(deep(12000), 1000), 'deep', 'a 12000-deep tree is rejected');
+  assert.equal(c.recoveryTreeIssue(deep(50), 1000), null, 'a normal-depth tree passes');
+  assert.equal(c.recoveryTreeIssue({ id:'r', text:'', children:[] }, 1000), null, 'a single node passes');
   // the po() import clamp + the constant are src-pinned (fromOpml is DOM-bound, not harvestable)
   assert.ok(_src.includes('const MAX_OPML_DEPTH = 1000'), 'the depth cap constant is missing');
   assert.ok(_src.includes('function po(node, depth = 0)'), 'po() is not depth-parameterized');
-  assert.ok(_src.includes('if (treeDepthExceeds(data.root)) return false'), 'the autosave-restore depth guard is missing');
+  assert.ok(_src.includes('if (recoveryTreeIssue(data.root, MAX_OPML_DEPTH)) return false'), 'the autosave-restore depth guard is missing');
 });
 
 test('#1746 OPML parsing starts each top-level outline at depth zero', () => {
@@ -31952,7 +31952,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1165088;
+  const MAX_COMMENT_BYTES = 1163565;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
@@ -32570,10 +32570,8 @@ test('#1136 the restore path separates the four failures instead of one bare cat
   // the bare `catch(_) {}` that swallowed all four is gone
   assert.doesNotMatch(fn, /catch\(_\) \{\}/, 'the swallowing catch must not survive');
   assert.match(fn, /catch\(_\) \{ autosaveRestoreFailed = 'blocked'; return; \}/, 'a throwing getItem is a blocked profile');
-  assert.match(fn, /JSON\.parse\(raw\); \} catch\(_\) \{ autosaveRestoreFailed = 'corrupt'/, 'a truncated payload is corrupt');
-  assert.match(fn, /if \(!data \|\| !data\.root\) \{ autosaveRestoreFailed = 'corrupt'/, 'a missing root is corrupt');
-  assert.match(fn, /if \(treeDepthExceeds\(data\.root\)\) \{ autosaveRestoreFailed = 'deep'/,
-    'and a too-deep tree is its OWN reason - applyAutosaveData returns false for both, which is why they were indistinguishable');
+  assert.match(fn, /const data = decodeBootCopy\(raw\);\s*if \(!data\) \{ autosaveRestoreFailed = 'corrupt'/);
+  assert.match(fn, /const issue = recoveryTreeIssue\(data.root, MAX_OPML_DEPTH\);\s*if \(issue\) \{ autosaveRestoreFailed = issue;/);
   // a genuinely fresh boot must stay silent, or every first run cries wolf
   assert.match(fn, /if \(!raw\) return;/, 'no autosave at all is not a failure');
 

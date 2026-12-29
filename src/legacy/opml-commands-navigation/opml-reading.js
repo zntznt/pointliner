@@ -27,18 +27,6 @@ function ex(s){
 // of levels), well under the point (measured, see po) where the recursive walkers (toOpml/collectVars/render)
 // overflow. A file past this is corrupt or hostile, not a document to load half of.
 const MAX_OPML_DEPTH = 1000;
-// ITERATIVE depth check (a stack, so it can't itself overflow on the deep tree it's testing) — the
-// defensive twin of the po() clamp for the autosave-restore path, which sets root from a raw JSON
-// blob and bypasses fromOpml. Returns true if any branch is deeper than MAX_OPML_DEPTH.
-function treeDepthExceeds(node, max = MAX_OPML_DEPTH) {
-  const stack = [[node, 1]];
-  while (stack.length) {
-    const [n, d] = stack.pop();
-    if (d > max) return true;
-    for (const c of (n && n.children) || []) stack.push([c, d + 1]);
-  }
-  return false;
-}
 // Parse an underscore-prefixed sidecar attribute as an ARRAY of records, defaulting to
 // [] on a missing attr, malformed JSON, OR valid-but-non-array JSON (#448). Every sidecar
 // (dice/markov/math/vars/grammar/est/seq/query/props/…) is an array the render path calls
@@ -103,7 +91,7 @@ function fromOpml(xml) {
     // different depths each time, so no single figure describes the ceiling.
     // So the clamp is 1000 because it is CONSERVATIVE BY DESIGN — comfortably under the lowest
     // ceiling anyone has observed — not because the ceiling was measured once and divided.
-    // (JSON.stringify and treeDepthExceeds itself never overflowed to depth 200000: the guard is
+    // (JSON.stringify and the iterative recovery check never overflowed to depth 200000: the guard is
     // iterative by design, so it can always measure a tree too deep for the walkers to serialize.)
     // Without it a pathological or hostile OPML/HTML would load into memory and then crash on the next
     // serialize or render, and re-crash on every reopen. A real document is never this deep; reject at
