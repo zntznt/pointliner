@@ -13590,7 +13590,7 @@ test('web images: protocol-relative, backslash and slashless spellings stay bloc
 });
 
 browserModules.register('storage-failures', registerStorageFailuresTests, { skip, bootIn, APP, seedBrowserDoc, slotHas, waitFn, swOrigin, fresh, newTestContext, getPageErrors });
-browserModules.register('journal-files', registerJournalFilesTests, { skip, fresh, swOrigin, bootIn, newTestContext });
+browserModules.register('journal-files', registerJournalFilesTests, { skip, fresh, swOrigin, bootIn, newTestContext, waitFn });
 
 test('opening a point: its line becomes the title, and stays still when it should', { skip: skip() }, async () => {
   const pg = await fresh();

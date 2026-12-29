@@ -12,12 +12,13 @@ async function anchorWorkspaceFile() {
   catch (_) { /* keep the prior anchor; a real loss surfaces via degradeWorkspace on write */ }
 }
 
-// sync-safety: atomic OPML write. Write to a hidden temp sibling, then move() it over
-// the target name — so a sync tool or a crash can never observe a half-written .opml.
-// move() (Chrome 111+) is the atomicity guarantee; on older Chromium without it, fall
-// back to a direct write (corruption-prone, but no atomic move exists there). Returns the post-write file handle's lastModified for re-anchoring,
-// or throws (caller degrades). `_wsSelfWriting` brackets the whole op so our own
-// directory change never trips the external-change detector.
+// Same-origin tabs can have different folder IDs for the same directory.
+// Serialize by filename, from disk check through replacement, never across dialogs.
+async function withWorkspaceFileLock(name, work) {
+  if (!navigator.locks?.request) return work();
+  return navigator.locks.request('pointliner:opml:' + name, work);
+}
+
 async function safeWriteOpml(dir, name, opml) {
   _wsSelfWriting = true;
   try {
@@ -64,7 +65,7 @@ async function writeCurrentWorkspaceFile({ explicit = false, creating = false, f
     }
     // Keep the version read, write, and re-anchor together. Release the lane
     // before asking for a decision: Keep my version needs a turn of its own.
-    const promise = writeVersion().finally(() => { _wsWriting = null; });
+    const promise = withWorkspaceFileLock(name, writeVersion).finally(() => { _wsWriting = null; });
     _wsWriting = { file, doc, promise };
     const outcome = await promise;
     if (!current()) return false;
@@ -80,6 +81,7 @@ async function writeCurrentWorkspaceFile({ explicit = false, creating = false, f
   return false;
 
   async function writeVersion() {
+    if (!current() || _wsReconciling) return 'swapped';
     if (!force) {
       // A sync client can replace the directory entry. Check the file at the
       // name the atomic move will overwrite; a retained handle may be stale.
