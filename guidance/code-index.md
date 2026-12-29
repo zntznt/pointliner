@@ -3020,8 +3020,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `DISCARD_CONFIRM`
 - `switchWorkspaceDoc` — Switch to a different doc already in the folder. Dirty-guarded like Open.
 - `newWorkspaceDoc` — New document inside the folder (collision-safe). Reroutes File → New when a folder is
-- `createWorkspaceDocNamed` — The actual folder-doc creation, given a chosen (possibly blank) name. Split out of
-- `createWorkspaceNote` — CF-5: create a new note (.opml) in the folder titled `title`, WITHOUT switching to it —
+- `claimWorkspaceName` — Claim only the locked name. A suffix may be another tab's first choice.
+- `reserveWorkspaceFile`
+- `createWorkspaceDocNamed`
+- `createWorkspaceNote` — Link-and-create writes a whole note without switching documents.
 - `saveToWorkspaceDoc` — File the CURRENT (detached) document into the folder under a collision-safe name and
 - `deleteWorkspaceDoc` — Delete a doc from the folder (confirmed). If it was the current doc, fall through to the
 

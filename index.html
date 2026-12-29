@@ -39362,16 +39362,41 @@ async function newWorkspaceDoc() {
   });
 }
 
-// The actual folder-doc creation, given a chosen (possibly blank) name. Split out of
-// newWorkspaceDoc so the name prompt (6b) and any future caller share one collision-safe path.
+// Claim only the locked name. A suffix may be another tab's first choice.
+// Release before retrying, flushing edits or calling writeH (which locks again).
+async function claimWorkspaceName(dir, base, current, create) {
+  const revision = docLocation.folderRevision;
+  const valid = () => dir === docLocation.directory && revision === docLocation.folderRevision && current();
+  let candidate = base;
+  while (valid()) {
+    const locked = candidate;
+    const result = await withWorkspaceFileLock(locked, async () => {
+      if (!valid()) return null;
+      candidate = uniqueWorkspaceName(await listWorkspaceNames(dir), base);
+      if (candidate !== locked || !valid()) return null;
+      const handle = await create(locked);
+      return { name: locked, handle };
+    });
+    if (candidate === locked) return revision === docLocation.folderRevision ? result : null;
+  }
+  return null;
+}
+
+function reserveWorkspaceFile(dir, base, current) {
+  return claimWorkspaceName(dir, base, current, name => dir.getFileHandle(name, { create: true }));
+}
+
 async function createWorkspaceDocNamed(rawName, outgoing = root, generation = documentEdits.generation, dir = docLocation.directory) {
   try {
     if (root !== outgoing || dir !== docLocation.directory) return;
     const base = toFileName((rawName || '').trim() || 'outline');
-    const name = uniqueWorkspaceName(await listWorkspaceNames(dir), base);
-    const fh = await dir.getFileHandle(name, { create: true });
-    if (root !== outgoing || dir !== docLocation.directory) return;
+    const current = () => root === outgoing && dir === docLocation.directory &&
+      (generation === documentEdits.generation || !!fileBinding.folderHandle);
+    const reserved = await reserveWorkspaceFile(dir, base, current);
+    if (!reserved || !current()) return;
+    const { name, handle: fh } = reserved;
     if (generation !== documentEdits.generation && (!fileBinding.folderHandle || !await writeCurrentWorkspaceFile({ explicit: true }))) return;
+    if (!current()) return;
     adoptDoc(mkRoot(), { fileName: name, fileHandle: fh, workspaceFile: fh });
     if (!await writeH(fh, { creating: true })) return;                // materialize and anchor the new file
     startWorkspaceWatch();                              // sync-safety: watch the new file
@@ -39379,25 +39404,24 @@ async function createWorkspaceDocNamed(rawName, outgoing = root, generation = do
     renderWorkspaceAffordance();
     refreshWorkspaceIndex();           // CF-1: a new doc joined the notebook
     flashHint('New document “' + displayName(name) + '” in the folder');
-  } catch (e) { degradeWorkspace('Could not create the document. The folder may be unavailable. Reconnect, or use Save as to keep your work.'); }
+  } catch (e) { if (dir === docLocation.directory && root === outgoing) degradeWorkspace('Could not create the document. The folder may be unavailable. Reconnect, or use Save as to keep your work.'); }
 }
 
-// CF-5: create a new note (.opml) in the folder titled `title`, WITHOUT switching to it —
-// the cross-doc half of link-and-create (the same-doc "+ New point" makes a stub in this
-// doc; this makes a whole new note). Returns { docId, nodeId, name } for the inserted link,
-// or null on failure. The new doc is NOT the active edit, so no withFoldedActive is needed.
-// Freshness: a link is plain editable text in edit mode, so the inserted [[docId#nodeId|]]
-// needs no caption until the point exits edit — by which time the un-awaited
-// refreshWorkspaceIndex() has finished and CF-2 resolves the live title (no broken flash).
+// Link-and-create writes a whole note without switching documents.
 async function createWorkspaceNote(title) {
+  const dir = docLocation.directory, outgoing = root;
+  if (!dir) return null;
+  const current = () => root === outgoing && docLocation.directory === dir;
   try {
     const doc = mkRoot(); ensureDocId(doc);
     const pt = mkNode(title);
     pt.type = deriveTypeFromText(title) || 'ul';   // markdown-aware, like the stub-point path
     pt.checked = todoDoneFromText(title);
     doc.children.push(pt);
-    const name = uniqueWorkspaceName(await listWorkspaceNames(docLocation.directory), workspaceFileName(doc, null));
-    await safeWriteOpml(docLocation.directory, name, toOpml(doc));   // sync-safety: atomic create (no torn new file on crash)
+    const claim = await claimWorkspaceName(dir, workspaceFileName(doc, null), current,
+      name => safeWriteOpml(dir, name, toOpml(doc)));
+    if (!claim || !current()) return null;
+    const { name } = claim;
     refreshWorkspaceIndex();                        // background — ready by the time the point exits edit
     return { docId: doc.docId, nodeId: pt.id, name };
   } catch (e) { flashError('Could not create document: ' + (e.message || e)); return null; }
@@ -39413,10 +39437,9 @@ async function saveToWorkspaceDoc() {
   const current = () => root === doc && docLocation.directory === dir && fileBinding.handle === target;
   try {
     const base = workspaceFileName(root, docLocation.name);
-    const name = uniqueWorkspaceName(await listWorkspaceNames(dir), base);
-    if (!current()) return;
-    const fh = await dir.getFileHandle(name, { create: true });
-    if (!current()) return;
+    const reserved = await reserveWorkspaceFile(dir, base, current);
+    if (!reserved || !current()) return;
+    const { name, handle: fh } = reserved;
     target = fh;
     fileBinding.folder(fh); docLocation.folderFile(name); _wsWarned = false;
     if (!await writeH(fh, { creating: true })) return;     // only an empty, newly allocated file can be initialized
@@ -39681,13 +39704,11 @@ async function handleExternalChange(canReloadLossless) {
       let copyName = null;
       if (choice === 'copy') {
         const base = name.replace(/\.opml$/i, '') + '-mine.opml';
-        await withWorkspaceFileLock(base, async () => {
-          if (!current()) return;
-          copyName = uniqueWorkspaceName(await listWorkspaceNames(dir), base);
-          if (!current()) return;
+        const claim = await claimWorkspaceName(dir, base, current, async copyName => {
           await safeWriteOpml(dir, copyName, withFoldedActive(() => toOpml(root)));
         });
-        if (!current() || !copyName) return;
+        if (!claim || !current()) return;
+        copyName = claim.name;
       }
       const handle = await dir.getFileHandle(name);
       const file = await handle.getFile();

@@ -29860,7 +29860,8 @@ test('folder create-name (6b): newWorkspaceDoc prompts for a name, blank keeps t
   assert.ok(/onSubmit: v => createWorkspaceDocNamed\(v\.name, outgoing, generation, dir\)/.test(fn), 'submit routes the chosen name to the create helper');
   const helper = fnBody(_src, 'createWorkspaceDocNamed');
   assert.ok(/toFileName\(\(rawName \|\| ''\)\.trim\(\) \|\| 'outline'\)/.test(helper), 'a blank name falls back to the outline default (Enter = old one-tap behavior)');
-  assert.ok(/uniqueWorkspaceName\(await listWorkspaceNames\(dir\), base\)/.test(helper), 'the create is still collision-safe');
+  assert.ok(helper.includes('await reserveWorkspaceFile(dir, base, current)'));
+  assert.ok(fnBody(_src, 'claimWorkspaceName').includes('uniqueWorkspaceName(await listWorkspaceNames(dir), base)'));
 });
 
 // ── render() preserves scroll across a full rebuild (#488) ──
@@ -31667,7 +31668,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1159092;
+  const MAX_COMMENT_BYTES = 1158508;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +

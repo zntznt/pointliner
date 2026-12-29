@@ -46,6 +46,7 @@ import { registerFileBindingTests } from './browser/file-binding.mjs';
 import { registerDocumentUpdateTests } from './browser/document-updates.mjs';
 import { registerTableViewTests } from './browser/table-view.mjs';
 import { registerAutosaveSchedulingTests } from './browser/autosave-scheduling.mjs';
+import { registerFolderCreationTests } from './browser/folder-creation.mjs';
 import { registerFolderConflictsTests } from './browser/folder-conflicts.mjs';
 import { registerFolderReopenTests } from './browser/folder-reopen.mjs';
 import { registerFolderReconnectTests } from './browser/folder-reconnect.mjs';
@@ -2128,6 +2129,7 @@ test('#1438 /addrow opens the same form from the keyboard, and refuses out loud'
 
 browserModules.register('autosave-scheduling', registerAutosaveSchedulingTests, { skip, fresh, waitFn, getPageErrors });
 
+browserModules.register('folder-creation', registerFolderCreationTests, { skip, swOrigin, newTestContext, bootIn, waitFn });
 browserModules.register('folder-conflicts', registerFolderConflictsTests, { swOrigin, fresh, skip, waitFn, getPageErrors, newTestContext, bootIn });
 
 browserModules.register('folder-reopen', registerFolderReopenTests, { skip, fresh, waitFn, swOrigin, settle, getPageErrors });
