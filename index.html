@@ -22676,7 +22676,8 @@ let _editStampCarry = null;
 function recordBuilderHandback(node, before) {
   const props = JSON.stringify(node.props || []);
   stampEdit(node);
-  recordTextEdit(node.id, before, node.text, props, JSON.stringify(node.props || []));
+  const entry = recordTextEdit(node.id, before, node.text, props, JSON.stringify(node.props || []));
+  if (entry) entry.handback = true;
   if (_editStampCarry?.id === node.id) _editStampCarry = null;
 }
 
@@ -22729,6 +22730,7 @@ function exitEdit(content, node) {
   // live here — promoteInlineShorthand has not run yet, so they are still the pre-commit ones.)
   const matchedSearchBefore = searchTerms.length ? nodeMatchesSearch({ ...node, text: prevText }) : false;
   refoldArtifacts(node); // restore untouched unfolded {…} to their original pills (keeps frozen state)
+  const foldedInput = node.text;   // compare the returned search before shorthand changes it
   promoteInlineShorthand(node); // promote any new/edited {…} shorthand to fresh pills
   maybeNudgeFirstPill(node); // #H: greet the user's first self-authored pill once (reads _promotedLit from the promote above)
   maybeNudgeField(node); // a bare "cost: 120" tail is a beginner reaching for a field; teach /prop once (never rewrites text)
@@ -22816,7 +22818,7 @@ function exitEdit(content, node) {
   if (sv.carry != null) _editStampCarry = { id: node.id, text: sv.carry };
   else if (carried != null) _editStampCarry = null;
   if (sv.stamp) stampEdit(node);
-  recordTextEdit(node.id, prevText, node.text, propsJsonBefore, JSON.stringify(node.props || [])); // O(1) undo entry, only if changed
+  recordCommittedEdit(node, prevText, propsJsonBefore, foldedInput);
   // #1357: the retry's rewrites are recorded AFTER the user's own edit, so the first undo takes
   // the promotions back off and the second takes the value away. The other order would leave one
   // undo showing live pills whose value had just been removed, which reads as breakage.
@@ -24599,8 +24601,9 @@ document.addEventListener('mousedown', e => {
   // the table markdown editor too, and covers the next panel that ships a bare editable div.
   // The `:not(false)` arm matters -- pills and links carry contenteditable="false" precisely so the
   // caret skips them, and they must keep falling through to the branches that handle them.
+  // A backdrop dismisses on mousedown, so its overlay is already closed when the event reaches us.
   // The path, not the target: opening a point replaces the words that were clicked, and a detached one is in nothing.
-  if (e.composedPath().some(el => el.matches?.('.node-content, .prop-chip, .bullet, #bpop, #toolbar, .io-card, #io-card, [role="button"], [role="menu"], [role="menuitem"], [role="listbox"], [role="option"], [role="dialog"], [contenteditable]:not([contenteditable="false"]), button, input, textarea, select, a, .zoom-title'))) return;
+  if (e.composedPath().some(el => el.matches?.('.node-content, .prop-chip, .bullet, #bpop, #toolbar, .io-card, #io-card, #io-back, [role="button"], [role="menu"], [role="menuitem"], [role="listbox"], [role="option"], [role="dialog"], [contenteditable]:not([contenteditable="false"]), button, input, textarea, select, a, .zoom-title'))) return;
   const rows = [...document.querySelectorAll('.node-content')].map(el => {
     const r = el.getBoundingClientRect();
     return { id: el.dataset.id, top: r.top, bottom: r.bottom };
@@ -37675,6 +37678,24 @@ function recordTextEdit(nodeId, prev, next, propsPrev, propsNext, types) {
   undoStack.push(e);
   trimStack(undoStack);
   redoStack.length = 0;
+  return e;
+}
+
+// A dismissed search is undoable immediately, even if focus never returns. When blur
+// promotes exactly that text, replace its provisional entry with the committed result.
+// Later typing or a different operation on top must retain its own undo step.
+function recordCommittedEdit(node, prev, propsBefore, foldedInput) {
+  const propsAfter = JSON.stringify(node.props || []);
+  const last = undoStack.at(-1);
+  if (last?.handback && last.nodeId === node.id && last.next === prev) {
+    delete last.handback;
+    if (foldedInput === prev && (node.text !== prev || propsAfter !== propsBefore)) {
+      undoStack.pop();
+      prev = last.prev;
+      propsBefore = last.props?.prev ?? propsBefore;
+    }
+  }
+  recordTextEdit(node.id, prev, node.text, propsBefore, propsAfter);
 }
 // Commit an in-progress text edit before a structural op snapshots the tree,
 // so the typing and the structural change become separate undo steps.
@@ -48994,8 +49015,9 @@ function builderReturnTypedText() {
   if (typed) {
     node.text = restoreTypedRun(builderSpliceText(node), from, st.query.length, typed).text;
     if (!st.trigger && before !== node.text) recordBuilderHandback(node, before);
-    st.content.innerHTML = editModeHTML(node);
     markDirty();
+    // The row already blurred. Only enterEdit should expose source if the caret returns.
+    repaintNodeContent(node);
   }
   // Last, and as the reopened editor will count it: entering edit redraws the point and drops a caret
   // set here, and it may spell a pill longer than it was typed.

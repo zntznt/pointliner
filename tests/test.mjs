@@ -37551,7 +37551,7 @@ test('#1357: the retry is wired at the commit chokepoint, gated, undoable and re
   // undo order is load-bearing: the promotions are recorded AFTER the user's own edit, so the first
   // undo takes the pills back off and the second takes the value away. The other order would leave
   // one undo showing live pills whose value had just been removed.
-  const userRec = b.indexOf('recordTextEdit(node.id, prevText, node.text, propsJsonBefore,');
+  const userRec = b.indexOf('recordCommittedEdit(node, prevText, propsJsonBefore, foldedInput)');
   const sweepRec = b.indexOf('recordTextEdit(n.id, p.before, n.text)');
   assert.ok(userRec > 0 && sweepRec > userRec, 'the sweep records after the committed point');
   assert.ok(/flashHint\(msg\)/.test(b) && /pendingBraceMessage\(promotedPending\.length\)/.test(b),
@@ -37740,8 +37740,12 @@ test('#1369: undo takes back a property the text cannot carry', () => {
   const ee = fnBody(_src, 'exitEdit');
   assert.ok(/const propsJsonBefore = JSON\.stringify\(node\.props \|\| \[\]\);/.test(ee),
     'the before-snapshot is taken at the top of exitEdit');
-  assert.ok(/recordTextEdit\(node\.id, prevText, node\.text, propsJsonBefore, JSON\.stringify\(node\.props \|\| \[\]\)(?:, \w+)?\)/.test(ee),
-    'and the after-snapshot is read at record time');
+  assert.ok(ee.includes('recordCommittedEdit(node, prevText, propsJsonBefore, foldedInput)'),
+    'the commit receives the pre-promotion snapshot');
+  const committed = fnBody(_src, 'recordCommittedEdit');
+  assert.ok(committed.includes('const propsAfter = JSON.stringify(node.props || []);') &&
+    committed.includes('recordTextEdit(node.id, prev, node.text, propsBefore, propsAfter);'),
+    'the after-snapshot is read at record time and stored with the text');
   const beforeAt = ee.indexOf('const propsJsonBefore'), promoteAt = ee.indexOf('promoteInlineShorthand(node)');
   assert.ok(beforeAt > 0 && promoteAt > beforeAt, 'captured BEFORE the promotion that consumes the brace');
 

@@ -103,6 +103,24 @@ function recordTextEdit(nodeId, prev, next, propsPrev, propsNext, types) {
   undoStack.push(e);
   trimStack(undoStack);
   redoStack.length = 0;
+  return e;
+}
+
+// A dismissed search is undoable immediately, even if focus never returns. When blur
+// promotes exactly that text, replace its provisional entry with the committed result.
+// Later typing or a different operation on top must retain its own undo step.
+function recordCommittedEdit(node, prev, propsBefore, foldedInput) {
+  const propsAfter = JSON.stringify(node.props || []);
+  const last = undoStack.at(-1);
+  if (last?.handback && last.nodeId === node.id && last.next === prev) {
+    delete last.handback;
+    if (foldedInput === prev && (node.text !== prev || propsAfter !== propsBefore)) {
+      undoStack.pop();
+      prev = last.prev;
+      propsBefore = last.props?.prev ?? propsBefore;
+    }
+  }
+  recordTextEdit(node.id, prev, node.text, propsBefore, propsAfter);
 }
 // Commit an in-progress text edit before a structural op snapshots the tree,
 // so the typing and the structural change become separate undo steps.

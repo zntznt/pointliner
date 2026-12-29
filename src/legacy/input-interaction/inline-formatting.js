@@ -64,8 +64,9 @@ document.addEventListener('mousedown', e => {
   // the table markdown editor too, and covers the next panel that ships a bare editable div.
   // The `:not(false)` arm matters -- pills and links carry contenteditable="false" precisely so the
   // caret skips them, and they must keep falling through to the branches that handle them.
+  // A backdrop dismisses on mousedown, so its overlay is already closed when the event reaches us.
   // The path, not the target: opening a point replaces the words that were clicked, and a detached one is in nothing.
-  if (e.composedPath().some(el => el.matches?.('.node-content, .prop-chip, .bullet, #bpop, #toolbar, .io-card, #io-card, [role="button"], [role="menu"], [role="menuitem"], [role="listbox"], [role="option"], [role="dialog"], [contenteditable]:not([contenteditable="false"]), button, input, textarea, select, a, .zoom-title'))) return;
+  if (e.composedPath().some(el => el.matches?.('.node-content, .prop-chip, .bullet, #bpop, #toolbar, .io-card, #io-card, #io-back, [role="button"], [role="menu"], [role="menuitem"], [role="listbox"], [role="option"], [role="dialog"], [contenteditable]:not([contenteditable="false"]), button, input, textarea, select, a, .zoom-title'))) return;
   const rows = [...document.querySelectorAll('.node-content')].map(el => {
     const r = el.getBoundingClientRect();
     return { id: el.dataset.id, top: r.top, bottom: r.bottom };

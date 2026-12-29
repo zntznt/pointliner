@@ -133,8 +133,9 @@ function builderReturnTypedText() {
   if (typed) {
     node.text = restoreTypedRun(builderSpliceText(node), from, st.query.length, typed).text;
     if (!st.trigger && before !== node.text) recordBuilderHandback(node, before);
-    st.content.innerHTML = editModeHTML(node);
     markDirty();
+    // The row already blurred. Only enterEdit should expose source if the caret returns.
+    repaintNodeContent(node);
   }
   // Last, and as the reopened editor will count it: entering edit redraws the point and drops a caret
   // set here, and it may spell a pill longer than it was typed.

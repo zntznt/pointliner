@@ -2887,6 +2887,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `SNAPSHOT_PRESERVE` — #1420: the fields an undo must NOT move. A snapshot is the whole root, so every document-level
 - `restoreSnapshot`
 - `recordTextEdit` — Text edits are recorded as tiny {prev,next} entries instead of full-tree
+- `recordCommittedEdit` — A dismissed search is undoable immediately, even if focus never returns. When blur
 - `flushActiveTextEdit` — Commit an in-progress text edit before a structural op snapshots the tree,
 - `_undoHeld`
 - `pushUndo` — structural ops: flush any in-progress text edit, then snapshot the whole tree

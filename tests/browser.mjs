@@ -11517,6 +11517,87 @@ test('editing integrity: undo table demotion restores the widget, projection and
   }
 });
 
+test('editing integrity: command handback and shorthand promotion undo together, not later typing', { skip: skip() }, async () => {
+  const pg = await fresh();
+  try {
+    for (const suffix of ['', ' later']) {
+      await pg.evaluate(() => {
+        commitActiveEdit();
+        root.children = [mkNode('Costs')]; buildIndex(root); markDirty(); render();
+        const el = document.querySelector('.node-content');
+        enterEdit(el, root.children[0]); el.focus(); setCaretByOffset(el, 2);
+      });
+      await pg.keyboard.press('ControlOrMeta+k');
+      await pg.fill('.builder-search', ' {prop cost: 80}');
+      await pg.keyboard.press('Escape');
+      await settle(pg);
+      if (suffix) await pg.keyboard.insertText(suffix);
+      await pg.evaluate(() => commitActiveEdit());
+      const read = () => pg.evaluate(() => [root.children[0].text, root.children[0].props]);
+      const final = await read();
+      assert.ok(final[1].some(p => p.key === 'cost' && p.val === '80'));
+      assert.equal(final[0], 'Costs ' + suffix);
+      for (let round = 0; round < 2; round++) {
+        await pg.evaluate(() => undo());
+        if (suffix) {
+          assert.equal((await read())[0], 'Costs {prop cost: 80}', 'first undo removes only the later typing and its promotion');
+          await pg.evaluate(() => undo());
+        }
+        assert.deepEqual(await read(), ['Costs', []]);
+        await pg.evaluate(() => redo());
+        if (suffix) await pg.evaluate(() => redo());
+        assert.deepEqual(await read(), final);
+      }
+    }
+  } finally { await pg.close(); }
+});
+
+test('editing integrity: an unchanged handback blur preserves redo', { skip: skip() }, async () => {
+  const pg = await fresh();
+  try {
+    await blankWithCaret(pg);
+    await pg.keyboard.press('ControlOrMeta+k');
+    await pg.fill('.builder-search', 'first');
+    await pg.keyboard.press('Escape');
+    await settle(pg);
+    await pg.keyboard.insertText(' second');
+    await pg.evaluate(() => undo());
+    await settle(pg);
+    assert.equal(await pg.evaluate(() => root.children[0].text), 'first');
+    await pg.evaluate(() => {
+      const el = document.querySelector('.node-content');
+      el.focus(); el.blur();
+      redo();
+    });
+    assert.equal(await pg.evaluate(() => root.children[0].text), 'first second');
+  } finally { await pg.close(); }
+});
+
+test('editing integrity: interrupted command return leaves formatted display markup', { skip: skip() }, async () => {
+  const pg = await fresh();
+  try {
+    await pg.evaluate(() => {
+      commitActiveEdit();
+      root.children = [mkNode('**Costs**')]; buildIndex(root); markDirty(); render();
+      const el = document.querySelector('.node-content');
+      enterEdit(el, root.children[0]); el.focus();
+    });
+    await pg.keyboard.press('ControlOrMeta+k');
+    await pg.fill('.builder-search', 'note');
+    await pg.evaluate(() => {
+      document.querySelector('.builder-search').dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'Escape', bubbles: true, cancelable: true
+      }));
+      document.getElementById('search-box').focus();
+    });
+    await settle(pg);
+    assert.deepEqual(await pg.evaluate(() => {
+      const el = document.querySelector('.node-content');
+      return [document.activeElement.id, !!el.dataset.editing, el.textContent, root.children[0].text];
+    }), ['search-box', false, 'Costsnote', '**Costs**note']);
+  } finally { await pg.close(); }
+});
+
 test('editing integrity: returning command search text is one reversible edit', { skip: skip() }, async () => {
   const pg = await fresh();
   for (const escape of [true, false]) {
