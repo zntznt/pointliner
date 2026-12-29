@@ -19159,14 +19159,6 @@ async function handleUrlAppend() {
   const cut = text.length < full.length ? ` (first ${URL_APPEND_MAX.toLocaleString('en-US')} characters)` : '';
   flashHint(`✓ Captured to ${dest ? crumbLabel(dest) : 'top level'}${cut}: ${textForDisplay(n).slice(0, 40)}. ${undoHint(IS_TOUCH, MOD)}`);
 }
-
-// ─── journal / daily-notes ────────────────────────────────────────────────────
-// Open (or create) today's journal entry and zoom into it.
-// Append mode: find or create a "Journal" top-level home point, then find or create
-//   a dated child point for today. Zoom + focus the entry.
-// File mode (workspace-gated): open/create YYYY-MM-DD.opml in the workspace folder;
-//   if no workspace is connected, fall back to append mode with a hint.
-
 // ── journal strip: capture's twin for today's entry (DL §4: docked strips share one
 //    grammar). The date chip is segmented: year / month / day each navigate to that
 //    level of the journal tree. `journalOpen` mirrors the strip's .on class.
@@ -19247,30 +19239,36 @@ function openJournalLevel(depth) {
   markDirty(); render();
   zoomInto(entry.id, true); focusNode(entry.id);
 }
-function doJournalAdd() {
-  const text = (journalDraft || '').replace(/\s+$/, '');
-  if (!text.trim()) { flashHint('Type something to journal'); return; } // P4: never silent; the toast is the one feedback channel
-  const mode = root.journal?.mode || 'append';
-  if (mode === 'file' && docLocation.directory) {
-    // file mode: the day file is the context; open/create it (navigates by nature) and append there.
-    // DON'T clear the draft or close the strip until the append actually lands — the open is async
-    // and can fail (folder access lost, file write, doc switch), and losing the user's typed text on
-    // a silent failure is the worst outcome. journalDraft survives close/reopen (§6), so on any
-    // failure we restore the strip with the text intact and say why (P4 — never silent, never drop).
-    openJournalEntry().then(() => {
-      const entry = root.children[0];
-      if (!entry) { flashError('Could not open today’s journal file. Your note is still here.'); openJournalStrip(); return; }
-      pushUndo();
-      const feedback = appendStripPoint(entry, text);
-      journalDraft = '';
-      closeJournalStrip();
-      flashHint('✓ Journaled to ' + todayISO() + feedback);
-    }).catch(e => {
-      flashError('Could not journal to file: ' + (e?.message || e) + '. Your note is still here.');
-      openJournalStrip();   // draft intact — user can retry or switch modes
-    });
+// Keep the submitted text separate from edits made while the folder is opening.
+let journalFilePending = false;
+async function submitJournalFile(text, draft) {
+  const iso = todayISO();
+  let entry;
+  journalFilePending = true;
+  try {
+    entry = await openJournalFile(iso);
+  } catch (e) {
+    flashError('Could not open the journal: ' + (e?.message || e) + '. Your draft is unchanged.');
+    return;
+  } finally { journalFilePending = false; }
+  if (!entry || entry !== root.children[0]) {
+    flashError('Could not open today’s journal file. Your draft is unchanged.');
     return;
   }
+  pushUndo();
+  const feedback = appendStripPoint(entry, text);
+  if (journalDraft === draft) {
+    journalDraft = '';
+    closeJournalStrip();
+    zoomInto(entry.id, true);
+  }
+  flashHint('✓ Journaled to ' + iso + feedback);
+}
+function doJournalAdd() {
+  if (journalFilePending) { flashHint('Still opening the journal file.'); return; }
+  const text = (journalDraft || '').replace(/\s+$/, '');
+  if (!text.trim()) { flashHint('Type something to journal'); return; }
+  if (root.journal?.mode === 'file' && docLocation.directory) return submitJournalFile(text, journalDraft);
   pushUndo();
   const home = findOrCreateJournalHome({ undoRecorded: true });
   const { entry } = findOrCreateDatedEntry(home, todayISO(), (t, p) => { const n = mkNode(t); n.type = 'ul'; nodeMap.set(n.id, n); parentMap.set(n.id, p); return n; });
@@ -19568,37 +19566,42 @@ function doChronicleAdd() {
   renderChronicleStrip();
   document.getElementById('chr-input')?.focus();
 }
+// A filename alone is not a write target. In particular, a detached copy may
+// already be on screen with today's name. Never create or switch in a new folder.
+async function openJournalFile(iso) {
+  const name = journalFileName(iso), dir = docLocation.directory;
+  const revision = docLocation.folderRevision, outgoing = root;
+  const sameFolder = () => dir === docLocation.directory && revision === docLocation.folderRevision;
+  const current = () => sameFolder() && root === outgoing && root.journal?.mode === 'file';
+  if (!dir) return null;
+  if (name === docLocation.name) return fileBinding.folderHandle ? root.children[0] : null;
+  const names = await listWorkspaceNames(dir);
+  if (!current()) return null;
+  if (!names.includes(name)) {
+    const doc = mkRoot(); ensureDocId(doc);
+    doc.journal.mode = 'file';
+    doc.children.push(mkNode(iso));
+    await safeWriteOpml(dir, name, toOpml(doc));
+    if (!current()) return null;
+    refreshWorkspaceIndex();
+  }
+  if (!await switchWorkspaceDoc(name)) return null;
+  if (!sameFolder() || docLocation.name !== name || !fileBinding.folderHandle) return null;
+  return root.children[0] || null;
+}
 
-async function openJournalEntry(dateIso = todayISO()) {
-  const mode = root.journal?.mode || 'append';
-  const iso = dateIso;
-
-  if (mode === 'file') {
-    if (!docLocation.directory) {
-      flashHint('Connect a folder to use file-per-day journal mode. Using in-doc mode.');
-      // fall through to append mode
-    } else {
-      const name = journalFileName(iso);
-      const names = await listWorkspaceNames(docLocation.directory);
-      if (!names.includes(name)) {
-        // Create the new day file.
-        try {
-          const doc = mkRoot(); ensureDocId(doc);
-          const entry = mkNode(iso);
-          entry.type = 'ul';
-          doc.children.push(entry);
-          await safeWriteOpml(docLocation.directory, name, toOpml(doc));   // sync-safety: atomic create
-          refreshWorkspaceIndex();
-        } catch (e) { flashError('Could not create journal file: ' + (e.message || e)); return; }
-      }
-      const ok = await switchWorkspaceDoc(name);
-      if (!ok) return;
-      // After switching, zoom to the first child (the dated entry).
-      const first = root.children[0];
-      if (first) { zoomInto(first.id, true); focusNode(first.id); }
-      flashHint('Opened journal for ' + iso);
+async function openJournalEntry(iso = todayISO()) {
+  if (root.journal?.mode === 'file') {
+    if (docLocation.directory) {
+      try {
+        const entry = await openJournalFile(iso);
+        if (!entry || entry !== root.children[0]) { flashError('Could not open the journal for ' + iso + '.'); return; }
+        zoomInto(entry.id, true); focusNode(entry.id);
+        flashHint('Opened journal for ' + iso);
+      } catch (e) { flashError('Could not open the journal: ' + (e.message || e)); }
       return;
     }
+    flashHint('Connect a folder to use file-per-day journal mode. Using in-doc mode.');
   }
 
   // Append mode: find/create home then dated entry.
@@ -19624,13 +19627,6 @@ async function openJournalEntry(dateIso = todayISO()) {
   flashHint(created ? 'Created a journal entry for ' + iso : 'Opened journal for ' + iso);
 }
 
-// Toggle where journal entries go: 'append' (a Journal home point in this document)
-// ↔ 'file' (one .opml per day in the connected workspace folder). This is the ONLY
-// front door for journal mode — it is doc-level config that fits neither / nor @ nor
-// {…} (the toolbar's journal button already OPENS today's entry), so it rides the
-// global Ctrl/Cmd+Shift+J shortcut and is listed in the ? panel. P4: always flashes
-// the new mode; file mode without a workspace flashes that openJournalEntry will fall
-// back to in-doc until a folder is connected (it does — see the `!workspaceDir` guard).
 function cycleJournalMode() {
   const cur = root.journal?.mode || 'append';
   const next = cur === 'append' ? 'file' : 'append';
@@ -39329,6 +39325,7 @@ async function switchWorkspaceDoc(name) {
     fileVersions.observe(file);
     startWorkspaceWatch();                                      // sync-safety: watch the newly-open file
     await rememberFolderDoc(docLocation.directory, name);   // this is now the doc reopen-on-load restores
+    if (root !== incoming || docLocation.directory !== dir || docLocation.name !== name || fileBinding.folderHandle !== fh) return false;
     _wsWarned = false; renderWorkspaceAffordance(); refreshWorkspaceIndex(); return true;  // affordance registers the tab + renders the strip
   } catch (e) {
     flashError('Could not open “' + displayName(name) + '”: ' + (e.message || e));
@@ -46867,7 +46864,7 @@ const GUIDE = [
     ] },
   { id:'journal', cat:'dates', covers:['journal'],
     title:'Daily journal',
-    body:"Keep a running log of what you worked on, decisions you made or anything worth noting each day. The toolbar journal button toggles the Journal bar: type a point and press Enter (or click Journal) to file it under today's entry without leaving your place. The bar shows the date it saves to; click the year, month or day to jump to that part of the journal. Type `/journal` to open today's entry directly.\n\nEntries go one of two ways: in this document, filed by date under a Journal point (nested year then month then day, 2026 > 06 > 16), or as one file per day in a connected folder. Switch between the two with `Ctrl/Cmd+Shift+J`.",
+    body:"Keep a running log of what you worked on, decisions you made or anything worth noting each day. The toolbar journal button toggles the Journal bar: type a point and press Enter (or click Journal) to file it under today's entry without leaving your place. The bar shows the date it saves to; click the year, month or day to jump to that part of the journal. Type `/journal` to open today's entry directly.\n\nEntries go one of two ways: in this document, filed by date under a Journal point (nested year then month then day, 2026 > 06 > 16), or as one file per day in a connected folder. Switch between the two with `Ctrl/Cmd+Shift+J`. If the day’s file cannot open, your draft stays in the Journal bar.",
     related:['chronicle','capture-inbox','timeline'],
     examples:[
       { syn:'/journal', desc:"open or start today's entry" },

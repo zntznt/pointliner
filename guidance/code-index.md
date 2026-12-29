@@ -1440,6 +1440,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `closeJournalStrip`
 - `renderJournalStrip`
 - `openJournalLevel` — Zoom to the year (depth 1), month (2) or day (3) node of today's journal path,
+- `journalFilePending` — Keep the submitted text separate from edits made while the folder is opening.
+- `submitJournalFile`
 - `doJournalAdd`
 - `findOrCreateNamedHome` — Shared "dated log" home resolver (product-identity §8a substrate): a user-designated target
 - `findOrCreateJournalHome`
@@ -1475,8 +1477,12 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `nudgeChronicleCursor` — Move the in-world cursor by whole game-days. The cursor is an epoch-day integer, so ±1 is
 - `openChronicleDate` — Jump the cursor: zoom into the cursor date's entry (creating the path), so the GM can read/write
 - `doChronicleAdd`
+
+[`src/legacy/refile-capture-strips/journal-navigation.js`](../src/legacy/refile-capture-strips/journal-navigation.js)
+
+- `openJournalFile` — A filename alone is not a write target. In particular, a detached copy may
 - `openJournalEntry`
-- `cycleJournalMode` — Toggle where journal entries go: 'append' (a Journal home point in this document)
+- `cycleJournalMode`
 
 # Search & caret
 

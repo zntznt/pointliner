@@ -157,7 +157,8 @@ home**; entries then file themselves under that point.
 
 (When a folder of documents is connected (a [folder](files-and-export.md#working-with-a-folder-of-documents)), the
 journal can instead write one file per day on disk. `Ctrl/Cmd+Shift+J` switches between the two
-modes and says which one it landed in.)
+modes and says which one it landed in.) If the day’s file cannot open, the note stays in the
+Journal bar. Pointliner won’t add it to the document you were leaving.
 
 ## Random results log
 
