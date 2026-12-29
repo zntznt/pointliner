@@ -56,38 +56,7 @@ function graphNodeLabel(firstLine, resolveLink, resolveArtifact) {
   return t.replace(/\s+/g, ' ').trim();
 }
 
-// Build the undirected graph from the link index: one node per point that
-// PARTICIPATES in at least one internal link (isolated points are excluded so the
-// view is a web, not a starfield), one edge per linked pair (A→B and B→A and a
-// repeated A→B all collapse to a single undirected edge). Broken targets (a link to
-// a deleted point) become their own nodes flagged `broken`, so a dangling reference
-// is visible, not silently dropped. `deg` is the connection count, used to size a
-// node (a hub reads bigger). Returns { nodes:[{id,title,deg,broken}], edges:[{a,b}] }.
-function graphModel(links, titleOf, brokenSet) {
-  const broken = brokenSet || new Set(links?.broken || []);
-  const deg = new Map();               // id -> connection count
-  const edgeSet = new Set();           // "a\x00b" (a<b) to dedup undirected pairs
-  const edges = [];
-  const bump = id => deg.set(id, (deg.get(id) || 0) + 1);
-  for (const src of Object.keys(links?.outgoing || {})) {
-    for (const { target } of links.outgoing[src]) {
-      if (target === src) continue;                          // no self-loops in the view
-      const [a, b] = src < target ? [src, target] : [target, src];
-      const key = a + '\x00' + b;
-      if (edgeSet.has(key)) continue;
-      edgeSet.add(key);
-      edges.push({ a, b });
-      bump(src); bump(target);
-    }
-  }
-  const nodes = [...deg.keys()].map(id => ({
-    id,
-    title: (broken.has(id) ? null : (titleOf(id) ?? null)) || '(untitled)',
-    deg: deg.get(id),
-    broken: broken.has(id),
-  }));
-  return { nodes, edges };
-}
+import { graphModel } from '../../core/graph-model.mjs';
 
 // Cap on unlinked edges the graph draws per open (graphUnlinkedEdges). Measured (synthetic docs,
 // ~20% short "title" points, the rest longer prose with a ~1-in-3 chance of mentioning an earlier
@@ -187,36 +156,7 @@ function graphUnlinkedEdges(rootNode, links, cap) {
   return { edges, total, capped: total > edges.length };
 }
 
-// Merge graphUnlinkedEdges' output into a same-doc graphModel result. A node that has ONLY
-// unlinked edges — never a real link — must still appear (graphModel excludes isolates, so it
-// needs a fresh entry here, built via the same titleOf closure the caller already has). Node
-// RADIUS stays driven by real `deg` only (see graphModel) — unlinked mentions never inflate size,
-// a deliberate choice: size means "how much you deliberately connected," dashed edges show what
-// you didn't. `unlinkedDeg` rides each node for the aria-label. Returns a NEW model object; never
-// mutates the input (graphModel's return value is otherwise reused as-is by the caller).
-function mergeUnlinkedEdges(model, edges, titleOf) {
-  const unlinkedDeg = new Map();
-  for (const { a, b } of edges) {
-    unlinkedDeg.set(a, (unlinkedDeg.get(a) || 0) + 1);
-    unlinkedDeg.set(b, (unlinkedDeg.get(b) || 0) + 1);
-  }
-  const byId = new Map();
-  const nodes = model.nodes.map(n => {
-    const c = { ...n, unlinkedDeg: unlinkedDeg.get(n.id) || 0 };
-    byId.set(n.id, c);
-    return c;
-  });
-  for (const { a, b } of edges) {
-    for (const id of [a, b]) {
-      if (!byId.has(id)) {
-        const n = { id, title: titleOf(id) || '(untitled)', deg: 0, broken: false, unlinkedDeg: unlinkedDeg.get(id) || 0 };
-        byId.set(id, n); nodes.push(n);
-      }
-    }
-  }
-  const outEdges = model.edges.concat(edges.map(e => ({ a: e.a, b: e.b, kind: 'unlinked' })));
-  return { nodes, edges: outEdges };
-}
+import { mergeUnlinkedEdges } from '../../core/graph-mentions.mjs';
 
 // #898 (cross-document-direction.md §4b / §6 step 5): the NEIGHBORHOOD graph — the point you are on
 // plus everything within N hops, across documents. Bounded by construction, which is the whole

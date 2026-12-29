@@ -375,7 +375,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `calendarForNode` — The calendar a given live node's dates resolve under — the per-scope override on activeCalendar().
 - `journalHomeId` — The current Journal home's id WITHOUT creating one (findOrCreateJournalHome mutates). Read-only.
 
-[`src/legacy/units-appearance-dates/calendar-arithmetic.js`](../src/legacy/units-appearance-dates/calendar-arithmetic.js)
+[`src/core/calendar-arithmetic.mjs`](../src/core/calendar-arithmetic.mjs)
 
 - `CAL_EPOCH_MAX` — Every valid fiction epoch lives inside this window (±~27k years of epoch-days). Outside it,
 - `normalizeCalendar` — Validate + normalize a calendar def; returns null (= Gregorian) if unusable. Pure.
@@ -386,6 +386,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `calYearFromEra` — Inverse of calEraYear — a user TYPES a display year ("1005 DR"); the parse layer MUST convert
 - `calWeekdayName` — Name resolvers for the LABEL layer (RISK-1). A custom calendar may name none, some, or all of
 - `calMonthName`
+
+[`src/legacy/units-appearance-dates/calendar-arithmetic.js`](../src/legacy/units-appearance-dates/calendar-arithmetic.js)
+
 - `calComponents` — The COMPUTE seam for evalMath's date component fns (year/month/day/weekday/quarter). Pulling a
 
 ## the render-label layer (#527 PR-A): every grid/tick/aria label the calendar touches
@@ -2194,10 +2197,22 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 [`src/legacy/generation-indexes/relationship-graph.js`](../src/legacy/generation-indexes/relationship-graph.js)
 
 - `graphNodeLabel` — A clean label for a graph node: the point's identity, in the words it READS as.
+
+[`src/core/graph-model.mjs`](../src/core/graph-model.mjs)
+
 - `graphModel` — Build the undirected graph from the link index: one node per point that
+
+[`src/legacy/generation-indexes/relationship-graph.js`](../src/legacy/generation-indexes/relationship-graph.js)
+
 - `GRAPH_UNLINKED_CAP` — Cap on unlinked edges the graph draws per open (graphUnlinkedEdges). Measured (synthetic docs,
 - `graphUnlinkedEdges` — The graph's UNLINKED half (product-identity.md §2c, "the scratchpad test"): a graph that only
+
+[`src/core/graph-mentions.mjs`](../src/core/graph-mentions.mjs)
+
 - `mergeUnlinkedEdges` — Merge graphUnlinkedEdges' output into a same-doc graphModel result. A node that has ONLY
+
+[`src/legacy/generation-indexes/relationship-graph.js`](../src/legacy/generation-indexes/relationship-graph.js)
+
 - `qid` — #898 (cross-document-direction.md §4b / §6 step 5): the NEIGHBORHOOD graph — the point you are on
 - `unqid`
 - `GRAPH_NEARBY_CAP` — The cap. 150 matches GRAPH_UNLINKED_CAP, and the reasoning is the same one: it is the LAYOUT that
@@ -2227,7 +2242,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## timeline (#516: recognition-by-time)
 
-[`src/legacy/generation-indexes/graph-timeline-layout.js`](../src/legacy/generation-indexes/graph-timeline-layout.js)
+[`src/core/timeline.mjs`](../src/core/timeline.mjs)
 
 - `timelineModel` — A chronological narrative of every dated point across the WHOLE date range,
 
