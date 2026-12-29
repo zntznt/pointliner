@@ -398,24 +398,20 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 .fm-choice-info{display:flex;flex-direction:column;min-width:0;flex:1}
 .fm-choice-name{font-size:var(--fs-md);font-weight:500;color:var(--fg)}
 .fm-choice-desc{font-size:var(--fs-sm);color:var(--muted);line-height:1.35}
-/* hover comes from the shared .cmd-item:hover (10% accent tint, the one menu hover language).
-   The current/selected choice wears the badge tint recipe (16% accent + accent ink); the filled
-   radio/checkbox mark is the selection affordance, so no separate 35% border is added. */
-.fm-choice.cur,.fm-choice.cur:hover{background:color-mix(in srgb,var(--acc) 16%,transparent)}/* :hover too, or the shared row hover drops it to 10% */
+/* Only mutually exclusive choices tint the row. Independent switches mark the box. */
+.fm-choice.cur,.fm-choice.cur:hover{background:color-mix(in srgb,var(--acc) 16%,transparent)}
 .fm-choice.cur .fm-choice-name{color:var(--acc)}
-/* toolbar-feature reorder grip: a subtle 4-dot handle kept in the muted ink, dragged items pick up
-   the accent tint (the one menu hover language) to signal the drag state. The grip is tappable
-   standalone so a click never toggles visibility and a drag never fires the checkbox. */
-.tfr-grip{display:flex;flex-shrink:0;flex-direction:column;align-items:center;gap:1px;padding:4px 4px 4px 2px;cursor:grab;color:var(--bdr);border-radius:var(--r-sm);margin-left:-2px;touch-action:none}
-.tfr-grip:active{cursor:grabbing;color:var(--muted)}
-.tfr-grip span{display:block;width:3px;height:3px;border-radius:50%;background:currentColor}
+.tfr-grip{order:1;display:grid;grid-template-columns:repeat(2,3px);gap:2px;place-content:center;flex:0 0 24px;height:24px;margin:-2px -4px -2px 0;cursor:grab;color:var(--muted);touch-action:none}
+.tfr-grip:active{cursor:grabbing;color:var(--acc)}
+.tfr-grip::before,.tfr-grip::after{content:''}
+.tfr-grip span,.tfr-grip::before,.tfr-grip::after{width:3px;height:3px;border-radius:50%;background:currentColor}
 .fm-choice.tfr-dragging{opacity:.4;background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .fm-choice:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
 .fm-choice-mark{flex-shrink:0;width:16px;height:16px;border:1.5px solid var(--bdr-ui);border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--acc-fg);font-size:var(--fs-label);transition:background var(--dur-fast),border-color var(--dur-fast)}
-.fm-choice.cur .fm-choice-mark{border-color:var(--acc);background:var(--acc)}
+.fm-choice.cur .fm-choice-mark,.fm-toggle[aria-checked=true] .fm-choice-mark{border-color:var(--acc);background:var(--acc)}
 .fm-choice.cur:not(.fm-toggle) .fm-choice-mark::after{content:'';width:6px;height:6px;border-radius:50%;background:var(--acc-fg)}
 .fm-toggle .fm-choice-mark{border-radius:var(--r-xs)}
-.fm-toggle.cur .fm-choice-mark::after{content:'✓'}
+.fm-toggle[aria-checked=true] .fm-choice-mark::after{content:'✓'}
 /* a toolbar feature the user has hidden from the top-right cluster (item 5). !important so it
    wins over each button's own conditional display logic (chronicle's calendar gate, etc.). */
 .tb-user-hidden,.tb-folded,#btn-more[hidden]{display:none!important}
@@ -661,7 +657,7 @@ body.base-zoom:not(.full-width) #vlist{max-width:720px;margin:0 auto}#search-emp
 /* node base */
 .node{position:relative}
 .node-row{display:flex;align-items:flex-start;padding:1px 0;border-radius:var(--r-sm);transition:background var(--dur-fast)}/* UXP-156: row radius → the ladder */
-.node-row:hover{background:var(--row-hover)}
+@media(hover:hover){.node-row:hover>.bullet:not(:hover) .bullet-dot{background:var(--bullet-h)}}
 /* Touch swipe-to-indent: while swiping a row horizontally the content slides and a
    direction chip (→ indent / ← outdent) is revealed from the trailing edge. The chip
    goes solid accent once the swipe passes the commit threshold (.swipe-armed). */
@@ -676,13 +672,12 @@ body.base-zoom:not(.full-width) #vlist{max-width:720px;margin:0 auto}#search-emp
 .swipe-cue.swipe-in{right:6px}    /* indent: chip on the right, content slides right */
 .swipe-cue.swipe-out{left:6px}    /* outdent: chip on the left, content slides left */
 .node-row.swipe-armed .swipe-cue{opacity:1;background:var(--acc);color:var(--acc-fg)}
-.search-ctx .node-row:hover{background:transparent}
 /* Hover-reveal dwell: point affordances appear only after the cursor RESTS ~160ms,
    so sweeping the mouse across points doesn't flash controls all over. The delay sits
    on the :hover (reveal-in) selectors only — the base rules keep delay:0 so leaving a
    point hides them instantly. A control the cursor is actually ON (e.g. a pencil being
    clicked) reacts immediately; this only gates the pass-through reveal. */
-.node-row:hover,
+.node-row:hover>.bullet .bullet-dot,
 .bullet:hover .bullet-dot,.bullet-base:hover .bullet-base-ic,
 .nt-divider>.node-row>.bullet:hover .bullet-dot,.nt-ol>.node-row>.bullet:hover .bullet-dot,
 .dice-roll:hover .dice-edit,.mk-roll:hover .mk-edit,.gr-roll:hover .gr-edit,
@@ -781,7 +776,7 @@ body.v-lean #toolbar:has(:is(#capture-strip,#journal-strip,#chronicle-strip,#age
   body.v-lean #toolbar{transition:none}
 }
 @media(prefers-reduced-motion:reduce){
-  .node-row:hover,.bullet:hover .bullet-dot,.bullet-base:hover .bullet-base-ic,
+  .node-row:hover>.bullet .bullet-dot,.bullet:hover .bullet-dot,.bullet-base:hover .bullet-base-ic,
   .nt-divider>.node-row>.bullet:hover .bullet-dot,.nt-ol>.node-row>.bullet:hover .bullet-dot,
   .dice-roll:hover .dice-edit,.mk-roll:hover .mk-edit,.gr-roll:hover .gr-edit,
   .math-roll:hover .math-edit,.est-pill:hover .est-edit,.var-pill:hover .var-edit,
@@ -2196,7 +2191,8 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
    and the list lost its even rhythm. The full text is still one keystroke away in the doc pane. */
 .builder-item>.cmd-info>.cmd-desc{font-size:var(--fs-xs);font-weight:400;color:var(--muted);line-height:1.35;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .builder-item>.builder-typed{font-family:var(--mono);font-size:var(--fs-label);font-weight:400;color:var(--muted);white-space:nowrap;flex-shrink:0;padding-top:1px}
-.builder-item:hover{background:color-mix(in srgb,var(--acc) 10%,transparent)}
+.builder-item+.builder-item{margin-top:4px}
+.builder-item:hover{background:var(--row-hover)}
 .builder-item .cmd-icon{width:18px;height:18px;display:flex;align-items:center;justify-content:center;font-size:var(--fs-sm);flex-shrink:0;color:var(--muted)}
 .builder-item .cmd-label{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .builder-item.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc)}
@@ -45969,7 +45965,7 @@ function buildToolbarChooser() {
     TOOLBAR_FEATURES.forEach((f, i) => {
       const shown = !hiddenToolbar.has(f.id);
       const row = document.createElement('div');
-      row.className = 'cmd-item fm-choice fm-toggle' + (shown ? ' cur' : '');
+      row.className = 'cmd-item fm-choice fm-toggle';
       row.setAttribute('role', 'checkbox');
       row.setAttribute('aria-checked', shown ? 'true' : 'false');
       row.tabIndex = -1;
@@ -45982,6 +45978,7 @@ function buildToolbarChooser() {
       grip.addEventListener('pointerdown', e => {
         e.preventDefault();
         e.stopPropagation();
+        _dragY = e.clientY;
         _dragEl = row;
         row.classList.add('tfr-dragging');
         grip.setPointerCapture(e.pointerId);
@@ -46029,12 +46026,12 @@ function buildToolbarChooser() {
       row.appendChild(mark);
       row.appendChild(info);
 
-      row.addEventListener('click', () => {
+      row.addEventListener('click', e => {
+        if (grip.contains(e.target)) return;
         if (hiddenToolbar.has(f.id)) hiddenToolbar.delete(f.id); else hiddenToolbar.add(f.id);
         saveToolbarPrefs();
         applyToolbarPrefs();
         const on = !hiddenToolbar.has(f.id);
-        row.classList.toggle('cur', on);
         row.setAttribute('aria-checked', on ? 'true' : 'false');
       });
       // keyboard reorder: Alt+ArrowUp/Down while any row has focus (the menu is arrow-roving)

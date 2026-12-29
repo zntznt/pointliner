@@ -163,7 +163,7 @@ function buildToolbarChooser() {
     TOOLBAR_FEATURES.forEach((f, i) => {
       const shown = !hiddenToolbar.has(f.id);
       const row = document.createElement('div');
-      row.className = 'cmd-item fm-choice fm-toggle' + (shown ? ' cur' : '');
+      row.className = 'cmd-item fm-choice fm-toggle';
       row.setAttribute('role', 'checkbox');
       row.setAttribute('aria-checked', shown ? 'true' : 'false');
       row.tabIndex = -1;
@@ -176,6 +176,7 @@ function buildToolbarChooser() {
       grip.addEventListener('pointerdown', e => {
         e.preventDefault();
         e.stopPropagation();
+        _dragY = e.clientY;
         _dragEl = row;
         row.classList.add('tfr-dragging');
         grip.setPointerCapture(e.pointerId);
@@ -223,12 +224,12 @@ function buildToolbarChooser() {
       row.appendChild(mark);
       row.appendChild(info);
 
-      row.addEventListener('click', () => {
+      row.addEventListener('click', e => {
+        if (grip.contains(e.target)) return;
         if (hiddenToolbar.has(f.id)) hiddenToolbar.delete(f.id); else hiddenToolbar.add(f.id);
         saveToolbarPrefs();
         applyToolbarPrefs();
         const on = !hiddenToolbar.has(f.id);
-        row.classList.toggle('cur', on);
         row.setAttribute('aria-checked', on ? 'true' : 'false');
       });
       // keyboard reorder: Alt+ArrowUp/Down while any row has focus (the menu is arrow-roving)
