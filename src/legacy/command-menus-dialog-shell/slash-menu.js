@@ -87,7 +87,7 @@ function checkSlash(content, nodeId, opts) {
   // work) but renders NOTHING — type the command blind, Enter fires it. In guided mode, render + place
   // the panel as usual. Either way slashState is live, so the blind path and the visible path share the
   // exact same apply logic.
-  if (isGuided()) { hideSlashMenu(); builderState = { nodeId, content, trigger, offset: slashOffset, query, rawArg }; openBuilder(trigger); return; }
+  if (isGuided()) { hideSlashMenu(); openBuilder({ nodeId, content, trigger, offset: slashOffset, query, rawArg }); return; }
   if (!isLean()) { renderSlashMenu(); positionSlashMenu(content, slashOffset); }
   else renderLeanSlashTip();   // lean: no menu, but a one-line status tip of the current match (+ AT announce)
 }

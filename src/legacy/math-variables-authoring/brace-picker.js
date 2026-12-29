@@ -382,8 +382,7 @@ function braceApply() {
   // The Browse row inserts nothing: it hands off to the full picker, which is the one place that
   // legitimately takes focus, because choosing it IS the user asking to browse rather than type.
   if (chosen.group === 'browse') {
-    builderState = { nodeId, content, trigger: '{', offset: braceStart, query: prefix || '', rawArg: '' };
-    openBuilder('{');
+    openBuilder({ nodeId, content, trigger: '{', offset: braceStart, query: prefix || '', rawArg: '' });
     return;
   }
   if (mode === 'body') {

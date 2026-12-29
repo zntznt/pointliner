@@ -28150,11 +28150,11 @@ test('#1587 V-1 census: no banned synonym for document, folder, point, pill or c
 test('UXP-250 the Guided command menu teaches, not just names', () => {
   // P2-2 says every menu item shows label + description + typed form. The surface map is the
   // finding: `/` and `@` do not open one menu, they branch on the verbosity tier --
-  //   guided   -> openBuilder(trigger)   (the Builder IS the menu, and it is the DEFAULT tier)
+  //   guided   -> openBuilder(origin)    (the Builder IS the menu, and it is the DEFAULT tier)
   //   standard -> renderSlashMenu()      (#slash-menu: per-row desc + typed form in the footer)
   //   lean     -> renderLeanSlashTip()   (no menu, by design)
   // Guided rendered `icon + label` only, so the beginner tier taught strictly LESS than Standard.
-  assert.ok(_src.includes("if (isGuided()) { hideSlashMenu(); builderState ="),
+  assert.ok(_src.includes("if (isGuided()) { hideSlashMenu(); openBuilder("),
     'the tier branch this rule turns on must still be here');
   // The row now carries all three parts, in the same .cmd-info shape the slash menu already uses
   // (reuse the row pattern, do not invent a second one).
@@ -32807,18 +32807,20 @@ test('builderGuideEntry — null/unknown guard; a covered command resolves to it
 
 test('builder DOM wiring — source-pins for the dispatch, the guards, and the shared strip', () => {
   // Guided still routes / and @ into the builder.
-  assert.ok(_src.includes("if (isGuided()) { hideSlashMenu(); builderState = { nodeId, content, trigger, offset: slashOffset, query, rawArg }; openBuilder(trigger); return; }"),
+  assert.ok(_src.includes("if (isGuided()) { hideSlashMenu(); openBuilder({ nodeId, content, trigger, offset: slashOffset, query, rawArg }); return; }"),
     'checkSlash dispatches to openBuilder in Guided mode');
   // `{` NO LONGER does. The builder takes focus, so the point left edit mode and every keystroke
   // after the brace was eaten — typing {2d6}, the app's own placeholder example, left "{" alone on
   // a blank point and mid-line alike. Guided now gets the same inline menu as Standard, and reaches
   // the picker through the explicit Browse row. This assertion is inverted deliberately: it must
   // stay ZERO, or the keystroke-eating bug is back.
-  assert.equal((_src.match(/if \(isGuided\(\)\) \{ hideBraceMenu\(\); builderState = /g) || []).length, 0,
-    'checkBraceTrigger must NOT hand `{` to the focus-stealing builder in any brace mode');
-  // openBuilder re-entrancy guard (an input event while the builder is open must not rebuild it).
-  assert.ok(_src.includes("if (ioCard.classList.contains('builder-open')) return;"),
-    'openBuilder has the re-entrancy guard');
+  assert.doesNotMatch(fnBody(_src, 'checkBraceTrigger'), /\bopenBuilder\(/,
+    'checkBraceTrigger must not open the builder while typing');
+  const open = fnBody(_src, 'openBuilder');
+  assert.match(open, /if \(ioCard\.classList\.contains\('builder-open'\)\) return;\s*builderState = origin;/,
+    'the re-entry guard must run before taking ownership of the point');
+  for (const door of ['launchBuilder', 'checkSlash', 'braceApply'])
+    assert.doesNotMatch(fnBody(_src, door), /\bbuilderState\s*=(?!=)/, door + ' must not replace a live session');
   // UXP-177: closeIo() delegates to closeBuilderWindow so builder state never leaks across sessions.
   assert.ok(_src.includes("if (ioCard.classList.contains('builder-open')) { closeBuilderWindow(); return; }"),
     'closeIo delegates to closeBuilderWindow (UXP-177)');
@@ -32847,7 +32849,7 @@ test('Guided types pills inline; the picker is a door, not an ambush', () => {
   assert.match(_src, /BM_GROUP_LABELS = \{ browse: 'More', form: 'Pill forms',/);
   // braceApply routes it to the picker instead of inserting text
   const ba = fnBody(_src, 'braceApply');
-  assert.ok(/if \(chosen\.group === 'browse'\) \{[\s\S]*openBuilder\('\{'\);[\s\S]*return;/.test(ba),
+  assert.ok(/if \(chosen\.group === 'browse'\) \{[\s\S]*openBuilder\(\{ nodeId, content, trigger: '\{', offset: braceStart,[\s\S]*return;/.test(ba),
     'choosing Browse opens the picker rather than inserting a scaffold');
 });
 
@@ -32896,7 +32898,7 @@ test('builder front door (UXP-178) — launcher wiring + all-commands pool', () 
     'toolbar button opens the builder');
   assert.ok(/const end = editableText\(el\)\.length;[\s\S]{0,120}offset: end, query: ''/.test(_src),
     'launchBuilder sets the caret at end-of-point and query to empty (no trigger to strip)');
-  // openBuilder(null) → the "All commands" title; builderCmdPool(null) leads with point cmds.
+  // openBuilder with trigger: null → the "All commands" title; builderCmdPool(null) leads with point cmds.
   assert.ok(_src.includes("trigger === '{' ? 'Pill picker' : 'All commands'"),
     'openBuilder titles the no-trigger launch "All commands"');
   const pool = c.builderCmdPool(null);
@@ -39185,7 +39187,7 @@ test('#1394 census: every control that SETS a query lands the user in the box', 
 // task. All four reduce to one cause, and it is a value that was already being passed and thrown away.
 //
 // checkSlash has always handed the builder its query:
-//   builderState = { nodeId, content, trigger, offset: slashOffset, query, rawArg };
+//   openBuilder({ nodeId, content, trigger, offset: slashOffset, query, rawArg });
 // and openBuilder started with `let filterQ = ''`.
 //
 // At the START of a point the bare `/` opens the builder with query '' and nothing is lost, so the
@@ -39213,7 +39215,7 @@ test('#1396 the builder is seeded with the query the trigger already consumed', 
 
   // the producing side must still pass it — this pin is worthless if checkSlash stops supplying it
   const cs = fnBody(_src, 'checkSlash');
-  assert.ok(/builderState = \{ nodeId, content, trigger, offset: slashOffset, query, rawArg \};/.test(cs),
+  assert.ok(/openBuilder\(\{ nodeId, content, trigger, offset: slashOffset, query, rawArg \}\);/.test(cs),
     'checkSlash still hands the builder the query and the offset');
   // and the #1108 guard that makes mid-line different in the first place is intentional; keep it
   assert.ok(/if \(slashOffset !== 0 && !rawQuery && !\(opts && opts\.force\)\) \{ hideSlashMenu\(\); return; \}/.test(cs),

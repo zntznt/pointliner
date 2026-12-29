@@ -30,15 +30,15 @@ function launchBuilder() {
   el.focus();
   const end = editableText(el).length;
   try { setCaretByOffset(el, end); } catch (_) {}
-  builderState = { nodeId: id, content: el, trigger: null, offset: end, query: '', rawArg: '', back };
-  openBuilder(null);
+  openBuilder({ nodeId: id, content: el, trigger: null, offset: end, query: '', rawArg: '', back });
 }
 
-function openBuilder(trigger) {
-  if (!builderState) return;
-  // Re-entrancy guard: if the builder is already open (e.g., IME composition fires
-  // input event while builder is active), don't rebuild and destroy user state.
+function openBuilder(origin) {
+  // A late input event must not redirect the open card's apply, cancellation or caret.
+  // Accept the point, trigger and offsets together, after rejecting re-entry.
   if (ioCard.classList.contains('builder-open')) return;
+  builderState = origin;
+  const { trigger } = origin;
   // Hide inline menus — the builder replaces them
   hideSlashMenu(); hideBraceMenu();
   armChromeReturn();

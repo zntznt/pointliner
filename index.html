@@ -25745,7 +25745,7 @@ function checkSlash(content, nodeId, opts) {
   // work) but renders NOTHING — type the command blind, Enter fires it. In guided mode, render + place
   // the panel as usual. Either way slashState is live, so the blind path and the visible path share the
   // exact same apply logic.
-  if (isGuided()) { hideSlashMenu(); builderState = { nodeId, content, trigger, offset: slashOffset, query, rawArg }; openBuilder(trigger); return; }
+  if (isGuided()) { hideSlashMenu(); openBuilder({ nodeId, content, trigger, offset: slashOffset, query, rawArg }); return; }
   if (!isLean()) { renderSlashMenu(); positionSlashMenu(content, slashOffset); }
   else renderLeanSlashTip();   // lean: no menu, but a one-line status tip of the current match (+ AT announce)
 }
@@ -35777,8 +35777,7 @@ function braceApply() {
   // The Browse row inserts nothing: it hands off to the full picker, which is the one place that
   // legitimately takes focus, because choosing it IS the user asking to browse rather than type.
   if (chosen.group === 'browse') {
-    builderState = { nodeId, content, trigger: '{', offset: braceStart, query: prefix || '', rawArg: '' };
-    openBuilder('{');
+    openBuilder({ nodeId, content, trigger: '{', offset: braceStart, query: prefix || '', rawArg: '' });
     return;
   }
   if (mode === 'body') {
@@ -49024,15 +49023,15 @@ function launchBuilder() {
   el.focus();
   const end = editableText(el).length;
   try { setCaretByOffset(el, end); } catch (_) {}
-  builderState = { nodeId: id, content: el, trigger: null, offset: end, query: '', rawArg: '', back };
-  openBuilder(null);
+  openBuilder({ nodeId: id, content: el, trigger: null, offset: end, query: '', rawArg: '', back });
 }
 
-function openBuilder(trigger) {
-  if (!builderState) return;
-  // Re-entrancy guard: if the builder is already open (e.g., IME composition fires
-  // input event while builder is active), don't rebuild and destroy user state.
+function openBuilder(origin) {
+  // A late input event must not redirect the open card's apply, cancellation or caret.
+  // Accept the point, trigger and offsets together, after rejecting re-entry.
   if (ioCard.classList.contains('builder-open')) return;
+  builderState = origin;
+  const { trigger } = origin;
   // Hide inline menus — the builder replaces them
   hideSlashMenu(); hideBraceMenu();
   armChromeReturn();

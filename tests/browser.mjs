@@ -11423,6 +11423,36 @@ test('#1596 a recipe chosen on a blank point fills it in place, through every do
   await pg.close();
 });
 
+test('editing integrity: a late Guided trigger cannot redirect an open search or its caret', { skip: skip() }, async () => {
+  const pg = await fresh();
+  try {
+    await pg.evaluate(() => {
+      commitActiveEdit();
+      root.children = [mkNode('Costs'), mkNode('/note')];
+      buildIndex(root); markDirty(); render();
+      const first = document.querySelector('.node-content');
+      enterEdit(first, root.children[0]); first.focus(); setCaretByOffset(first, 2);
+    });
+    await pg.keyboard.press('ControlOrMeta+k');
+    await pg.fill('.builder-search', 'task');
+    await pg.evaluate(() => {
+      // Replay the trigger handler for a second row while the original card is still up.
+      const other = root.children[1], el = document.querySelector('.node-content[data-id="' + other.id + '"]');
+      setCaretByOffset(el, other.text.length);
+      checkSlash(el, other.id);
+      document.querySelector('.builder-search').focus();
+    });
+    await pg.keyboard.press('Escape');
+    await settle(pg);
+    assert.deepEqual(await pg.evaluate(() => {
+      const a = document.activeElement;
+      return [root.children.map(n => n.text), a.dataset.id === root.children[0].id, getCaretOffset(a)];
+    }), [['Coststask', '/note'], true, 9]);
+    await pg.evaluate(() => { commitActiveEdit(); undo(); });
+    assert.deepEqual(await pg.evaluate(() => root.children.map(n => n.text)), ['Costs', '/note']);
+  } finally { await pg.close(); }
+});
+
 test('editing integrity: a later interaction wins over Escape before the caret frame', { skip: skip() }, async () => {
   const pg = await fresh();
   const outcomes = {};

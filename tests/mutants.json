@@ -3299,7 +3299,7 @@
       "why": "a new door that opens the command browser on a point must be driven by the #1596 check, or its blur can stamp again unseen",
       "file": "index.html",
       "find": "function insertSiblingAfter(id) {\n  const parent = parentOf(id);",
-      "replace": "function insertSiblingAfter(id) {\n  if (id === '#never') { builderState = { nodeId: id }; openBuilder('@'); }\n  const parent = parentOf(id);",
+      "replace": "function insertSiblingAfter(id) {\n  if (id === '#never') { openBuilder({ nodeId: id, trigger: '@' }); }\n  const parent = parentOf(id);",
       "kills": "#1596 census: every door that opens the command browser on a point is driven"
     },
     {
