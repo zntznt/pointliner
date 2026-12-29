@@ -27105,7 +27105,7 @@ test('#1192 the chooser leads with everyday domains, then blank and the tour, ev
   // The ownership half is what reached the two panelists who never want a number at all.
   assert.ok(fn.includes('Notes that compute.'), 'the welcome leads with what the app is');
   assert.ok(fn.includes('Your file, offline, no account.'), 'and states the ownership fact');
-  assert.ok(fn.includes('Pointliner saves in this browser as you type. Save to a file to keep a separate copy.'), 'distinguish browser autosave from keeping a file');
+  assert.ok(fn.includes('It saves itself in this browser. You can roll back if an earlier copy is available. Save to a file for backup.'), 'distinguish browser autosave from keeping a file');
   assert.ok(!fn.includes('keeps earlier versions'), 'a best-effort restore point is not a version history');
   // Quick picks: real starter ids, everyday domains leading. #1214 REVERSAL (recorded): the LEAD row
   // is now entirely everyday — three non-RPG panelists read a single oracle in the top row as "wrong

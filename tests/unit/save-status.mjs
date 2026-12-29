@@ -54,7 +54,9 @@ export function registerSaveStatusTests({ test, c, _src, between }) {
     assert.ok(/no account/.test(welcome) && /saves itself/.test(welcome) && /roll back/.test(welcome),
       'the Welcome intro carries ownership + autosave + restore');
     const saving = between(_src, "id:'saving', cat:'files'", "related:['export'");
-    assert.ok(/kept for you automatically/.test(saving), 'the guide states versions are kept before you need them');
+    assert.match(welcome, /roll back if an earlier copy is available/);
+    assert.match(saving, /at most one restore point per document/);
+    assert.match(saving, /a restore point may not be available/);
     // #1587: "a library of documents" was the banned folder synonym; the pointer to the folder model stays
     assert.ok(/connect a folder and keep several documents in it/.test(saving), 'the guide names the scaling ceiling and points at the folder model');
   });

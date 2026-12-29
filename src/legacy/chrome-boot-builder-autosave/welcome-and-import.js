@@ -320,7 +320,7 @@ function openStarterGallery(opts = {}) {
   intro.className = 'io-lede';
   // Browser storage is not a backup or a version history.
   intro.textContent = welcome
-    ? 'Notes that compute. Pick a starting point or start blank. Your file, offline, no account. Pointliner saves in this browser as you type. Save to a file to keep a separate copy.'
+    ? 'Notes that compute. Pick a starting point or start blank. Your file, offline, no account. It saves itself in this browser. You can roll back if an earlier copy is available. Save to a file for backup.'
     : 'Drop a ready-made, fully live example into this document. Click any pill inside it to play, then delete it when you are done.';
   ioCard.appendChild(intro);
 
