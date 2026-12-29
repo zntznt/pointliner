@@ -82,3 +82,14 @@ test('manifest JS parts are complete strict-script units and match the shipped s
   // The opening tag's line ending belongs to the shell.
   assert.ok(code === '\n' + parts.join(''), 'all application JavaScript comes from the declared parts');
 });
+
+test('the File menu summary depends only on the shared filename formatter', () => {
+  const path = '../src/legacy/chrome-boot-builder-autosave/file-menu-summary.js';
+  const { ast, scopeManager } = parseSource(readFileSync(new URL(path, import.meta.url), 'utf8'), 'module');
+  assert.equal(ast.body.length, 1);
+  assert.equal(ast.body[0].type, 'FunctionDeclaration');
+  assert.equal(ast.body[0].id.name, 'fmStatusLine');
+  const refs = scopeManager.globalScope.through;
+  assert.deepEqual([...new Set(refs.map(ref => ref.identifier.name))], ['displayName']);
+  assert.ok(refs.every(ref => !ref.isWrite()));
+});
