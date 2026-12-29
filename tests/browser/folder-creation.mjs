@@ -18,6 +18,19 @@ export function registerFolderCreationTests({ test, skip, swOrigin, newTestConte
         openReconcileDialog = async () => 'later';
       });
     }
+    if (action === 'connect' || action === 'rename') await a.evaluate(async action => {
+      const dir = docLocation.directory;
+      if (action === 'connect') {
+        docLocation.disconnect();
+        window.showDirectoryPicker = async () => dir;
+      } else {
+        await safeWriteOpml(dir, 'old.opml', toOpml(root));
+        const file = await dir.getFileHandle('old.opml');
+        fileBinding.folder(file);
+        docLocation.folderFile(file.name);
+        await anchorWorkspaceFile();
+      }
+    }, action);
     const suffix = action === 'suffix';
     if (suffix) await a.evaluate(() => createWorkspaceNote('ideas'));
     // Pause A before claiming the name, or before publishing a numbered note.
@@ -37,6 +50,8 @@ export function registerFolderCreationTests({ test, skip, swOrigin, newTestConte
         return names;
       };
       window.first = action === 'note' || action === 'suffix' ? createWorkspaceNote('ideas')
+        : action === 'connect' ? connectWorkspace()
+        : action === 'rename' ? commitFileName('ideas')
         : action === 'add' ? saveToWorkspaceDoc() : createWorkspaceDocNamed('ideas');
     }, action);
     await waitFn(a, () => window.listed);
@@ -65,6 +80,15 @@ export function registerFolderCreationTests({ test, skip, swOrigin, newTestConte
     const first = title + '.opml', next = title + '-2.opml';
     assert.deepEqual(Object.keys(files).sort(), (suffix ? ['ideas.opml', first, next] : [first, next]).sort());
     assert.ok(firstId && link.docId !== firstId);
+    if (action === 'connect' || action === 'rename') {
+      const name = await a.evaluate(() => fileBinding.folderHandle?.name);
+      assert.ok(name && name !== link.name);
+      assert.equal(files[name][0], firstId);
+      assert.equal(files[name][2], 'First document');
+      assert.deepEqual(files[link.name], [link.docId, link.nodeId, title]);
+      assert.deepEqual([...a.__errs, ...b.__errs], []);
+      return;
+    }
     assert.equal(files[first][0], firstId);
     assert.equal(link.name, next);
     assert.deepEqual(files[link.name], [link.docId, link.nodeId, title]);
@@ -72,6 +96,8 @@ export function registerFolderCreationTests({ test, skip, swOrigin, newTestConte
     assert.deepEqual([...a.__errs, ...b.__errs], []);
   }
 
+  test('folder creation: Connect and a linked note retain both documents', { skip: skip() }, t => race(t, 'connect'));
+  test('folder creation: rename and a linked note retain both documents', { skip: skip() }, t => race(t, 'rename'));
   test('folder creation: New and a linked note claim separate files', { skip: skip() }, t => race(t, 'new'));
   test('folder creation: Add and a linked note claim separate files', { skip: skip() }, t => race(t, 'add'));
   test('folder creation: simultaneous linked notes both resolve on disk', { skip: skip() }, t => race(t, 'note'));
