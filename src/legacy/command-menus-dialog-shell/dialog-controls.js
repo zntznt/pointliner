@@ -15,6 +15,8 @@ const dialogSession = (() => {
       if (!keep || !isOpen()) returnTo = to === undefined ? dialogReturnTarget() : to;
       onCancel = cancel;
       ioBack.classList.add('on');
+      // An action can flash a message just before opening the card. Measure after the footer mounts.
+      requestAnimationFrame(reseatToast);
     },
     cancel() { (onCancel || closeIo)(); },
     dropReturn() { returnTo = null; },

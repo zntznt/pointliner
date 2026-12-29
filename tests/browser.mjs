@@ -10094,6 +10094,26 @@ test('#1522 a document swap leaves the arrows working, not scrolling', { skip: s
   await pg.close();
 });
 
+test('Calendar notices clear the sticky phone footer even when flashed before opening', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.evaluate(() => {
+    applyCalendarChange(buildCalendarFromFields({ months: 'Firstfrost: 30\nDeepwinter: 30', week: '', eras: '', current: '1-01-01' }));
+    openCalendarDialog();
+  });
+  for (const width of [390, 320]) {
+    if (width === 320) {
+      await pg.setViewportSize({ width, height: 568 });
+      await pg.evaluate(() => flashError('Calendar could not be saved'));
+    }
+    await pg.waitForFunction(() => document.getElementById('flash-hint')?.style.opacity === '1', null, { timeout: 2000 });
+    await pg.waitForTimeout(250); // allow the card entrance animation to finish
+    const gap = await pg.evaluate(() => document.querySelector('#io-card .io-foot').getBoundingClientRect().top
+      - document.getElementById('flash-hint').getBoundingClientRect().bottom);
+    assert.ok(gap >= 0, width + ': footer gap ' + gap);
+  }
+  await touchCtx.close();
+});
+
 // #1523: EVERY dialog footer button stays inside the card and stays tappable at phone widths.
 //
 // `.io-foot` was a nowrap flex row justified to flex-end, so a footer wider than the card
