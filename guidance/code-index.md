@@ -3718,8 +3718,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 [`src/legacy/chrome-boot-builder-autosave/builder-dialog.js`](../src/legacy/chrome-boot-builder-autosave/builder-dialog.js)
 
 - `syncBuilderBtn` — Keep the toolbar Command-browser button's pressed state in sync with the modal.
-- `launchBuilder` — The builder's visible front door (UXP-178): open it WITHOUT a typed /@{ trigger, from the
 - `fitBuilderViewport` — A software keyboard can shrink and pan the visual viewport without changing dvh.
+- `launchBuilder` — The builder's visible front door (UXP-178): open it WITHOUT a typed /@{ trigger, from the
 - `openBuilder`
 - `builderStepBack` — Escape in All commands: out of the form that is open, else out of the window.
 

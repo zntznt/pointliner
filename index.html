@@ -49010,6 +49010,16 @@ function syncBuilderBtn() {
   btn.classList.toggle('active', on);
 }
 
+// A software keyboard can shrink and pan the visual viewport without changing dvh.
+// The narrow layout consumes these values; leave pinch zoom to the browser.
+function fitBuilderViewport() {
+  const vv = window.visualViewport;
+  if (!vv || !ioCard.classList.contains('builder-open') || vv.scale > 1) return;
+  ioCard.style.setProperty('--builder-top', vv.offsetTop + 'px');
+  ioCard.style.setProperty('--builder-height', vv.height + 'px');
+}
+for (const type of ['resize', 'scroll']) window.visualViewport?.addEventListener(type, fitBuilderViewport);
+
 // The builder's visible front door (UXP-178): open it WITHOUT a typed /@{ trigger, from the
 // toolbar button, the /builder verb, or Ctrl/Cmd+K — in any verbosity tier (explicit intent is
 // honored regardless of the Guided-only typed-trigger gate). It resolves the point the user means,
@@ -49036,16 +49046,6 @@ function launchBuilder() {
   builderState = { nodeId: id, content: el, trigger: null, offset: end, query: '', rawArg: '', back };
   openBuilder(null);
 }
-
-// A software keyboard can shrink and pan the visual viewport without changing dvh.
-// The narrow layout consumes these values; leave pinch zoom to the browser.
-function fitBuilderViewport() {
-  const vv = window.visualViewport;
-  if (!vv || !ioCard.classList.contains('builder-open') || vv.scale > 1) return;
-  ioCard.style.setProperty('--builder-top', vv.offsetTop + 'px');
-  ioCard.style.setProperty('--builder-height', vv.height + 'px');
-}
-for (const type of ['resize', 'scroll']) window.visualViewport?.addEventListener(type, fitBuilderViewport);
 
 function openBuilder(trigger) {
   if (!builderState) return;
