@@ -1625,11 +1625,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `colonlessGenerateKeyword`
 - `colonlessGenerateAttempt`
 
-## #1814: BRACE_KINDS, the one ordered table every brace walk reads
+[`src/legacy/search-caret/brace-kind-helpers.js`](../src/legacy/search-caret/brace-kind-helpers.js)
 
-[`src/legacy/search-caret/brace-kinds.js`](../src/legacy/search-caret/brace-kinds.js)
-
-- `BRACE_ATTEMPT` — A {body} is asked four questions, by four walks that used to be four hand-ordered if-chains:
+- `BRACE_ATTEMPT`
 - `braceMarker`
 - `anonGrammarToken` — Anonymous grammar wrapping `origin: <src>`: the record most promotions ride (unfold, refold, prune,
 - `displayVarToken`
@@ -1641,8 +1639,20 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `BARE_KEYWORD_REASON` — A generator keyword typed with no argument ({oracle}, {roll}, {shuffle}, {deck}) reads as a bare
 - `dottedVarReads` — The long dotted reference a body names, when the longest dotted prefix is a real variable, or null.
 - `diceish`
-- `BRACE_KINDS`
-- `braceClaim` — The first kind that claims `body` for `walk`, and what it answered, or null when none does. Pure as
+
+## #1814: BRACE_KINDS, the one ordered table every brace walk reads
+
+[`src/legacy/search-caret/brace-kinds.js`](../src/legacy/search-caret/brace-kinds.js)
+
+- `BRACE_KINDS` — A {body} is asked four questions, by four walks that used to be four hand-ordered if-chains:
+
+[`src/core/brace-walk.mjs`](../src/core/brace-walk.mjs)
+
+- `walkBraceKinds` — The first kind that claims `body` for `walk`, and what it answered, or null when none does. Pure as
+
+[`src/legacy/search-caret/brace-dispatch.js`](../src/legacy/search-caret/brace-dispatch.js)
+
+- `braceClaim`
 - `braceKindOf` — The id of the kind a body classifies as, or null for prose. Pure; the census reads it.
 - `classifyBraceBody`
 
@@ -3610,6 +3620,13 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `builderState` — Guided-only: a unified command browser that absorbs the /, @ and { inline menus.
 - `builderCmdSay` — The sentence that names a selected builder command (UXP-173, #1660). Pure, so the caller can compare
 - `builderFilterCmds` — The builder's search is the COMMAND LINE in Guided (the default tier): `/` matches every
+
+[`src/core/builder-ranking.mjs`](../src/core/builder-ranking.mjs)
+
+- `rankBuilderCommands` — Input is the normalized search word. Return an index, never reorder the sectioned pool.
+
+[`src/legacy/chrome-boot-builder-autosave/command-builder.js`](../src/legacy/chrome-boot-builder-autosave/command-builder.js)
+
 - `builderBestIdx` — Which row Enter actually fires. The list keeps POOL order so renderNav's section headers
 - `builderCmdPool`
 - `builderGuideEntry` — Find the GUIDE entry that covers a command. BLOCK_CMDS/INSERT_CMDS ids are
@@ -3686,18 +3703,22 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## builder nested dialog helpers
 
-[`src/legacy/chrome-boot-builder-autosave/builder-dialog.js`](../src/legacy/chrome-boot-builder-autosave/builder-dialog.js)
+[`src/legacy/chrome-boot-builder-autosave/builder-commit.js`](../src/legacy/chrome-boot-builder-autosave/builder-commit.js)
 
 - `builderRestoreTrigger`
 - `builderSpliceText` — The text a builder apply must splice, and the offset in ITS coordinate space. (#1396)
 - `builderSpliceOffset` — Except inside a link's label, where the trigger to cut really stands: an insert goes after the link, a cut must not.
 - `showNestedDialog`
+- `commitBuilderCommand`
+- `closeBuilder` — The one closeBuilder — shared by openBuilder (via the session + its handlers) and the top-level
+- `builderReturnTypedText` — Put the palette's search text back into the point it was typed from (#1108), and the caret after it.
+
+[`src/legacy/chrome-boot-builder-autosave/builder-dialog.js`](../src/legacy/chrome-boot-builder-autosave/builder-dialog.js)
+
 - `syncBuilderBtn` — Keep the toolbar Command-browser button's pressed state in sync with the modal.
 - `launchBuilder` — The builder's visible front door (UXP-178): open it WITHOUT a typed /@{ trigger, from the
 - `openBuilder`
 - `builderStepBack` — Escape in All commands: out of the form that is open, else out of the window.
-- `closeBuilder` — The one closeBuilder — shared by openBuilder (via the session + its handlers) and the top-level
-- `builderReturnTypedText` — Put the palette's search text back into the point it was typed from (#1108), and the caret after it.
 
 [`src/legacy/chrome-boot-builder-autosave/shortcuts-and-print.js`](../src/legacy/chrome-boot-builder-autosave/shortcuts-and-print.js)
 

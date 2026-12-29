@@ -276,13 +276,32 @@ points now reference 22, 67 and 54 distinct bindings respectively, down
 from 82, 78 and 76. The command callbacks still have 65 dependencies;
 moving them out of rendering does not make them pure.
 
-### Future extractions
+### All commands and brace precedence
 
-Do not cut the largest files just to reduce their line counts. The guide is
-one array and the starter documents are data. The brace registry has 114
-distinct script dependencies; its precedence is significant. The builder's
-`openBuilder` has 43 and belongs to the largest cyclic group. Characterize
-ordering and dialog state before changing either boundary.
+- [Command pool](../src/legacy/chrome-boot-builder-autosave/command-builder.js)
+  keeps rows in section order and uses the same slash parser as inline commands.
+  [Ranking](../src/core/builder-ranking.mjs) selects an index without reordering.
+- [Builder dialog](../src/legacy/chrome-boot-builder-autosave/builder-dialog.js)
+  owns search, navigation, focus and announcements. Preview and apply both use
+  `builderPaneKind` and [one form lookup](../src/legacy/chrome-boot-builder-autosave/builder-forms.js).
+  A callable is a document name, even if it shares a command ID like `link`.
+  Save a draft before replacing its pane, not when returning to that same form.
+- [Builder commit](../src/legacy/chrome-boot-builder-autosave/builder-commit.js)
+  owns trigger restoration, nested dialog setup, direct inserts, recipes and
+  cancellation. Splice the model text in folded coordinates, never the rendered
+  row. Pass the original state object: entering edit can rebase its offset.
+  Delegate slash commands before stripping text; slashApply does its own strip.
+- [Brace helpers](../src/legacy/search-caret/brace-kind-helpers.js) must load
+  before [the registry](../src/legacy/search-caret/brace-kinds.js). Keep the
+  39 declarations together in precedence order. [Dispatch](../src/legacy/search-caret/brace-dispatch.js)
+  passes this table and attempt defaults to the [ordered walk](../src/core/brace-walk.mjs).
+  Only an undefined answer declines a claim. A null promotion keeps literal text.
+
+Run the [direct policy tests](../tests/core/builder-routing.test.mjs), the
+ordered ID and four-walk checks in `tests/test.mjs`, and the [browser routing
+cases](../tests/browser/builder-routing.mjs). The registry still references
+114 bindings. Splitting callbacks into separate lists would obscure precedence.
+Likewise, do not split guide entries or starter document data just for line counts.
 
 ## Test modules
 

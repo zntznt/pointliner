@@ -23526,7 +23526,8 @@ test('#1267 the recipe drop selects through recipeSelRange, and the builder does
   assert.ok(ir.includes('selectLogicalRange(el, r[0], r[1])'), 'and selects it with the shared logical-range helper');
   assert.ok(ir.includes('[data-editing]'), 'only on a point in edit mode, where the pill shows its source');
   // applyBuilder: closeBuilder schedules the chrome-return a frame out, so it must be disarmed first.
-  const branch = between(fnBody(_src, 'applyBuilder'), "if (cmd.type === 'pattern' && cmd._recipe) {", 'insertRecipe(cmd._recipe, pst.nodeId);');
+  assert.ok(fnBody(_src, 'applyBuilder').includes('commitBuilderCommand(cmd);'));
+  const branch = between(fnBody(_src, 'commitBuilderCommand'), "if (cmd.type === 'pattern' && cmd._recipe) {", 'insertRecipe(cmd._recipe, pst.nodeId);');
   assert.ok(nonEmptyIdx(branch, 'chromeReturn = null;') < nonEmptyIdx(branch, 'closeBuilder();'),
     'the pattern branch disarms the chrome-return BEFORE closeBuilder');
 });
@@ -23564,7 +23565,9 @@ test('UXP-336 census: the dialog-less @ inserts are exactly DIRECT_INSERTS, and 
 test('UXP-336 both builder doors route through builderPaneKind, and @action inserts what the { menu does', () => {
   const load = fnBody(_src, 'loadPaneForCmd');
   assert.ok(load.includes('builderPaneKind(cmd)'), 'a click (or focus entering the pane) routes through the one predicate');
-  assert.ok(fnBody(_src, 'applyBuilder').includes("if (builderPaneKind(cmd) === 'dialog') {"), 'and so does applying');
+  const apply = fnBody(_src, 'applyBuilder');
+  assert.ok(apply.includes('const route = builderPaneKind(cmd);') && apply.includes("if (route === 'dialog') {"), 'and so does applying');
+  assert.ok(apply.includes('showNestedDialog(cmd, pane)') && load.includes('showNestedDialog(cmd, pane)'), 'both open the same nested form');
   const actionBranch = between(fnBody(_src, 'insertInlineArtifact'), "} else if (id === 'action') {", '} else if (');
   const atInsert = (/applyInlineInsertion\(nodeId, place\.offset, '([^']+)'\)/.exec(actionBranch) || [])[1];
   const braceInsert = (/label:'action',.*?insert:'([^']+)'/.exec(_src) || [])[1];
@@ -30861,7 +30864,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1150945;
+  const MAX_COMMENT_BYTES = 1150335;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
@@ -32729,8 +32732,9 @@ test('#1106: the guided builder delegates every / command to slashApply, ungated
   assert.ok(_src.includes("if (cmd.trigger === '/') {"), 'the / delegation is ungated');
   assert.ok(!_src.includes("if (cmd.trigger === '/' && slashState) {"), 'the slashState gate is gone');
   // It must run BEFORE the shared strip, because slashApply strips its own text.
-  const del = _src.indexOf("if (cmd.trigger === '/') {\n      // stripLen is the NODE-text query length");
-  const strip = _src.indexOf('// Strip the trigger text from the node (non-dialog commands)');
+  const commit = fnBody(_src, 'commitBuilderCommand');
+  const del = commit.indexOf("if (cmd.trigger === '/') {");
+  const strip = commit.indexOf('node.text = stripTriggerRun(currentText, spliceOff, st.query.length).text;');
   assert.ok(del > 0 && strip > 0 && del < strip, 'delegation precedes the strip (no double-strip)');
   // stripLen decouples how much text to remove from what the query says.
   // REWRITTEN for #1396, not loosened. The strip now runs against node.text at the FOLDED offset,
@@ -32777,7 +32781,7 @@ test('#1396 a builder apply splices node.text at the FOLDED offset, never the DO
     'it walks folded tokens, of which an unfolded node has none');
   // EVERY builder apply path, and the inline one they delegate to. A door left on editableText
   // would keep destroying pills on that door alone, which is exactly how this shipped.
-  for (const fn of ['builderFormApply', 'showNestedDialog', 'slashApply'])
+  for (const fn of ['builderFormApply', 'showNestedDialog', 'commitBuilderCommand', 'slashApply'])
     assert.ok(/builderSplice(Text|Offset)\(/.test(fnBody(_src, fn)),
       fn + ' must splice through the shared reader');
   // and no builder apply may go back to reading the DOM
