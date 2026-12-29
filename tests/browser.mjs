@@ -11423,6 +11423,41 @@ test('#1596 a recipe chosen on a blank point fills it in place, through every do
   await pg.close();
 });
 
+test('editing integrity: a later interaction wins over Escape before the caret frame', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const outcomes = {};
+  for (const mode of ['return', 'focus', 'pointer', 'switch']) {
+    outcomes[mode] = await pg.evaluate(async mode => {
+      commitActiveEdit();
+      const n = mkNode('Costs');
+      root.children = [n]; buildIndex(root); markDirty(); render();
+      const el = document.querySelector('.node-content');
+      enterEdit(el, n); el.focus(); setCaretByOffset(el, 2);
+      openFileMenu();
+      const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+      await frame();
+      document.getElementById('fm-search').dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'Escape', bubbles: true, cancelable: true
+      }));
+      const search = document.getElementById('search-box');
+      if (mode === 'focus') search.focus();
+      if (mode === 'pointer') document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      if (mode === 'switch') {
+        const next = mkRoot();
+        next.children = [Object.assign(mkNode('Other document'), { id: n.id })];
+        adoptDoc(next);
+      }
+      await frame();
+      const a = document.activeElement;
+      if (mode === 'focus') return a === search;
+      if (mode === 'return') return a === el && getCaretOffset(a) === 2;
+      return a.dataset.id !== n.id;
+    }, mode);
+  }
+  assert.deepEqual(outcomes, { return: true, focus: true, pointer: true, switch: true });
+  await pg.close();
+});
+
 test('editing integrity: undo table demotion restores the widget, projection and formula', { skip: skip() }, async () => {
   const pg = await fresh();
   for (const variable of [false, true]) {

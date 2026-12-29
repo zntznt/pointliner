@@ -10,7 +10,23 @@ let activeContentId = null;
 let lastEdit = null;     // { id, offset|null, t } — written by every exitEdit
 let chromeReturn = null; // { id, offset|null } — armed when chrome takes focus
 
+let caretFrame = null;
+
+function cancelCaretFrame() {
+  if (caretFrame == null) return;
+  cancelAnimationFrame(caretFrame);
+  caretFrame = null;
+  document.removeEventListener('pointerdown', cancelCaretFrame, true);
+  document.removeEventListener('focusin', cancelCaretFrame, true);
+}
+
+function forgetDocumentCaret() {
+  cancelCaretFrame();
+  lastEdit = chromeReturn = null;
+}
+
 function armChromeReturn() {
+  cancelCaretFrame();
   // Keyboard path (e.g. ⌘F): the editor may still be focused — capture live.
   if (activeContentId) {
     const el = document.querySelector(`.node-content[data-id="${activeContentId}"][data-editing]`);
@@ -31,8 +47,14 @@ function restoreChromeReturn() {
   if (!chromeReturn) return false;
   const { id, offset } = chromeReturn;
   chromeReturn = null;
-  if (!nodeById(id)) return false;
-  requestAnimationFrame(() => {
+  cancelCaretFrame();
+  const target = nodeById(id);
+  if (!target) return false;
+  document.addEventListener('pointerdown', cancelCaretFrame, true);
+  document.addEventListener('focusin', cancelCaretFrame, true);
+  caretFrame = requestAnimationFrame(() => {
+    cancelCaretFrame();
+    if (nodeById(id) !== target) return;
     ensureRowVisible(id);
     const el = document.querySelector(`.node-content[data-id="${id}"]`);
     const node = nodeById(id);

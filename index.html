@@ -20654,7 +20654,23 @@ let activeContentId = null;
 let lastEdit = null;     // { id, offset|null, t } — written by every exitEdit
 let chromeReturn = null; // { id, offset|null } — armed when chrome takes focus
 
+let caretFrame = null;
+
+function cancelCaretFrame() {
+  if (caretFrame == null) return;
+  cancelAnimationFrame(caretFrame);
+  caretFrame = null;
+  document.removeEventListener('pointerdown', cancelCaretFrame, true);
+  document.removeEventListener('focusin', cancelCaretFrame, true);
+}
+
+function forgetDocumentCaret() {
+  cancelCaretFrame();
+  lastEdit = chromeReturn = null;
+}
+
 function armChromeReturn() {
+  cancelCaretFrame();
   // Keyboard path (e.g. ⌘F): the editor may still be focused — capture live.
   if (activeContentId) {
     const el = document.querySelector(`.node-content[data-id="${activeContentId}"][data-editing]`);
@@ -20675,8 +20691,14 @@ function restoreChromeReturn() {
   if (!chromeReturn) return false;
   const { id, offset } = chromeReturn;
   chromeReturn = null;
-  if (!nodeById(id)) return false;
-  requestAnimationFrame(() => {
+  cancelCaretFrame();
+  const target = nodeById(id);
+  if (!target) return false;
+  document.addEventListener('pointerdown', cancelCaretFrame, true);
+  document.addEventListener('focusin', cancelCaretFrame, true);
+  caretFrame = requestAnimationFrame(() => {
+    cancelCaretFrame();
+    if (nodeById(id) !== target) return;
     ensureRowVisible(id);
     const el = document.querySelector(`.node-content[data-id="${id}"]`);
     const node = nodeById(id);
@@ -37937,6 +37959,7 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   // _showingExamples is already false by the end of boot, and the chooser also blocks autosave.
   // Only first run's own blank document, adopted under the chooser it just opened, keeps it.
   if (_welcomeOpen && !keepWelcome) closeIo();
+  forgetDocumentCaret();
   retireFileReopen();
   root = newRoot;
   if (wf) fileBinding.folder(wf); else if (fh) fileBinding.standalone(fh); else fileBinding.release();
@@ -45388,8 +45411,8 @@ function closeFileMenu() {
   setTimeout(replayTip, 300);
   logoBtn.setAttribute('aria-expanded', 'false');
   if (fileMenu.contains(document.activeElement)) logoBtn.focus();
-  // Drop any armed caret-return on close. The Escape path restores it FIRST (so this clear is a
-  // no-op there); every other close leaves it stale, so a later reopen + Escape would yank the
+  // Drop any armed caret-return on close. Escape saves the target across close;
+  // keeping it for every close would let a later reopen + Escape yank the
   // caret back into a point you'd long moved on from. (#506)
   chromeReturn = null;
 }
@@ -45429,7 +45452,7 @@ fileMenu.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     e.preventDefault();
     if (onSearch && search.value) { search.value = ''; fmApplySearch(''); return; }   // first Escape clears a query
-    restoreChromeReturn(); closeFileMenu(); return;
+    closeFileMenuToCaret(); return;
   }
   if (e.key === 'Tab') {   // trap: cycle search → nav → rows → search
     e.preventDefault();
@@ -49354,7 +49377,7 @@ function builderStepBack() {
 
 document.addEventListener('keydown', e => {
   const ctrl = e.ctrlKey || e.metaKey;
-  if (e.key==='Escape' && fileMenu.classList.contains('on')) { e.preventDefault(); restoreChromeReturn(); closeFileMenu(); return; }
+  if (e.key==='Escape' && fileMenu.classList.contains('on')) { e.preventDefault(); closeFileMenuToCaret(); return; }
   if (e.key==='Escape' && menuPointId()) { e.preventDefault(); hideBpop(); return; }   // a right-clicked menu: focus is still on the bullet
   // #1465 C2: F6 is the door into the docked panels (footnotes / linked from / variables) and,
   // one step past the last of them, the way back out — see ux-discipline §3. Not claimed when no

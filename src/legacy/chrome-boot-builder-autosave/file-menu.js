@@ -77,8 +77,8 @@ function closeFileMenu() {
   setTimeout(replayTip, 300);
   logoBtn.setAttribute('aria-expanded', 'false');
   if (fileMenu.contains(document.activeElement)) logoBtn.focus();
-  // Drop any armed caret-return on close. The Escape path restores it FIRST (so this clear is a
-  // no-op there); every other close leaves it stale, so a later reopen + Escape would yank the
+  // Drop any armed caret-return on close. Escape saves the target across close;
+  // keeping it for every close would let a later reopen + Escape yank the
   // caret back into a point you'd long moved on from. (#506)
   chromeReturn = null;
 }
@@ -118,7 +118,7 @@ fileMenu.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     e.preventDefault();
     if (onSearch && search.value) { search.value = ''; fmApplySearch(''); return; }   // first Escape clears a query
-    restoreChromeReturn(); closeFileMenu(); return;
+    closeFileMenuToCaret(); return;
   }
   if (e.key === 'Tab') {   // trap: cycle search → nav → rows → search
     e.preventDefault();
