@@ -303,6 +303,7 @@ function openGuide(initialId) {
     sayFilter(vis.length);   // P4-4/P3-5: the list changed under a caret that never moved
   });
   searchEl.addEventListener('keydown', e => {
+    if (isImeKey(e)) { e.stopPropagation(); return; }
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (topics.offsetWidth) { topics.focus(); return; }

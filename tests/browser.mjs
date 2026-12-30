@@ -1758,6 +1758,40 @@ test('a double-click selects the word pressed, exactly, whatever the line hides 
   await pg.close();
 });
 
+test('#1836 IME Escape and ArrowDown preserve query and focus in Search, Menu and Guide', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const check = async (selector, query, destination) => {
+    await pg.fill(selector, query);
+    await settle(pg);
+    for (const flags of [{ isComposing: true }, { keyCode: 229 }]) {
+      for (const key of ['Escape', 'ArrowDown']) {
+        const state = await pg.evaluate(init => {
+          const field = document.activeElement;
+          const allowed = field.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+          return [allowed, field === document.activeElement && field.matches(init.selector), field.value];
+        }, { selector, key, ...flags });
+        assert.deepEqual(state, [true, true, query], selector + ' ' + key + ' ' + JSON.stringify(flags));
+      }
+    }
+    await pg.keyboard.press('ArrowDown');
+    assert.ok(await pg.evaluate(sel => document.activeElement.matches(sel), destination), selector + ' ordinary ArrowDown');
+    await pg.focus(selector);
+    await pg.keyboard.press('Escape');
+  };
+  await pg.evaluate(() => { root.children = [mkNode('needle')]; buildIndex(root); markDirty(); render(); });
+  await check('#search-box', 'needle', '.node-content');
+  assert.equal(await pg.inputValue('#search-box'), '');
+  await pg.click('#logo-btn');
+  await check('#fm-search', 'zoom out', '#btn-zoomcleanup');
+  assert.equal(await pg.inputValue('#fm-search'), '');
+  await pg.keyboard.press('Escape');
+  await pg.evaluate(() => openGuide('shortcuts'));
+  await check('#io-card .guide-search', 'keyboard', '#io-card .guide-nav-btn');
+  assert.equal(await pg.evaluate(() => guideOpen()), false);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 test('#1836 IME keys precede the slash picker and document search shortcuts', { skip: skip() }, async () => {
   const pg = await fresh();
   await pg.evaluate(() => {

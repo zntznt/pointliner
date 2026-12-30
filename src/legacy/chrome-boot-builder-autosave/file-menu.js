@@ -109,6 +109,7 @@ fileMenu.addEventListener('keydown', e => {
   const search = document.getElementById('fm-search');
   const active = document.activeElement;
   const onSearch = active === search;
+  if (onSearch && isImeKey(e)) { e.stopPropagation(); return; }
   const onNav = !!active?.classList?.contains('guide-nav-btn');
   const rows = fmItems();
   const navBtns = fmNavBtns();

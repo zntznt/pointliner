@@ -70,7 +70,7 @@ function keepPageKeys(e, card) {
     if (!(el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY))) continue;
     if (el.hasAttribute('tabindex')) return;
     const tab = k => {   // to the stop beside it, by hand: Firefox steps from here straight out of the window
-      if (k.key !== 'Tab' || k.target !== el || k.defaultPrevented) return;
+      if (k.key !== 'Tab' || k.target !== el || k.defaultPrevented || isImeKey(k)) return;
       const stops = [...card.querySelectorAll(FOCUSABLE_SEL)].filter(s => s.getClientRects().length);
       const after = s => el.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING;
       const to = k.shiftKey ? stops.filter(s => !after(s)).at(-1) || stops.at(-1) : stops.find(after) || stops[0];
@@ -91,6 +91,7 @@ ioBack.addEventListener('mousedown', e => {
 // Escape: universal cancel for ANY open io-card dialog (P1-3 outward-resolve order).
 // Routed through the session so every dialog gets Esc-to-close for free.
 ioBack.addEventListener('keydown', e => {
+  if (isImeKey(e)) return;
   if (e.key === 'Escape') {
     if (dialogSession.isOpen()) { e.preventDefault(); e.target === ioCard && ioCard.classList.contains('builder-open') ? builderStepBack() : dialogSession.cancel(); }
     return;
