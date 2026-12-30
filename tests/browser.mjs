@@ -14375,6 +14375,64 @@ test('url-append: a link cannot write without the user, and Discard leaves the d
   } finally { await ctx.close(); await origin.close(); }
 });
 
+test('Welcome expense: typing the published example changes both amounts and one undo restores them', { skip: skip() }, async () => {
+  for (const touch of [false, true]) {
+    const pg = await browser.newPage(touch ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : {});
+    await pg.goto(APP);
+    await pg.click('[aria-label="Open the Welcome tour as a live example"]');
+    await settle(pg);
+    const line = text => pg.locator('#outline .node-content', { hasText: text });
+    const totals = () => line('The plan').locator('.math-result').allTextContents();
+    const example = await line('Add your own expense').locator('code').allTextContents();
+    assert.deepEqual(example, ['Taxi {prop cost: 20}'], 'the tutorial shows literal input, not an already promoted property');
+    assert.deepEqual(await totals(), ['390', '10']);
+    await line('Food, plus one dinner').click();
+    await pg.keyboard.press('End');
+    await pg.keyboard.press('Enter');
+    await settle(pg);
+    await pg.keyboard.type(example[0]);
+    if (touch) await pg.tap('#eb-done');
+    else await pg.keyboard.press('Escape');
+    await settle(pg);
+    assert.deepEqual(await totals(), ['410', '-10']);
+    await pg.keyboard.press('Control+z');
+    await settle(pg);
+    assert.deepEqual(await totals(), ['390', '10']);
+    await pg.close();
+  }
+});
+
+test('Welcome dismissal waives the blank invitation for this session, not examples or warnings', { skip: skip() }, async () => {
+  for (const exit of ['Escape', 'Close', 'backdrop']) {
+    const pg = await browser.newPage();
+    await pg.goto(APP);
+    await waitFn(pg, () => _opfsReconciled && _welcomeOpen && ioCard.contains(document.activeElement));
+    await settle(pg);
+    if (exit === 'Escape') await pg.keyboard.press('Escape');
+    else if (exit === 'Close') await pg.click('#io-card .io-foot .io-btn');
+    else await pg.click('#io-back', { position: { x: 2, y: 2 } });
+    await settle(pg);
+    assert.deepEqual(await pg.evaluate(() => [
+      _welcomeOpen, docIsBlank(root), storageWarn.classList.contains('on'), document.activeElement.matches('.node-content'),
+    ]), [false, true, false, true], exit);
+    await pg.click('#logo-btn');
+    await pg.click('#btn-starters');
+    await pg.waitForSelector('#io-card .tpl-pick');
+    await pg.keyboard.press('Escape');
+    await settle(pg);
+    await pg.evaluate(() => render());
+    assert.equal(await pg.locator('#storage-warn').isVisible(), false, 'a repaint must not ask again');
+    if (exit === 'Escape') {
+      await pg.evaluate(() => { showStorageWarn('hard', 'Save a copy'); render(); });
+      assert.equal(await pg.locator('#storage-warn.on #storage-warn-msg').innerText(), 'Save a copy');
+      await pg.reload();
+      await waitFn(pg, () => _opfsReconciled);
+      assert.equal(await pg.evaluate(() => _blankInviteDismissed), false, 'a fresh page starts a fresh session');
+    }
+    await pg.close();
+  }
+});
+
 test('Explicit blank choices waive the invite but keep examples available', { skip: skip() }, async () => {
   for (const tour of [false, true]) {
     const ctx = await browser.newContext();

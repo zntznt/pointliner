@@ -26387,7 +26387,7 @@ test('#1192 the chooser leads with everyday domains, then blank and the tour, ev
     'Escape, the backdrop and Close must route through the same handler, and focus returns to where it came from');
   const dw = fnBody(_src, 'dismissWelcome');
   assert.ok(dw.includes('closeIo();') && dw.includes('render();'),
-    'dismissing closes and repaints, so the blank-canvas invite offers the doors again (P2)');
+    'dismissing closes and repaints the blank document');
   assert.ok(dw.includes('if (!IS_TOUCH && flatRows.length) focusNode(flatRows[0].node.id);'),
     'and lands the caret in the first point on desktop, so the user can simply start writing');
 });

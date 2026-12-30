@@ -22,7 +22,7 @@ const FIRST_RUN_EXAMPLES = `<?xml version="1.0" encoding="UTF-8"?>
     </outline>
     <outline text="Push on it. Click the 180 chip, make it 260, save. The totals follow, and the quiet tick on the plan point flips to a flag."/>
     <outline text="That tick is a check. It holds the plan to \`sum(cost) &lt;= budget\` so you stop re-adding the list in your head every time one number moves."/>
-    <outline text="Add your own expense under the plan, any cost you like. Nothing to update; the plan already counted it."/>
+    <outline text="Add your own expense. At the end of the Food point, press Enter. On the new line under The plan, type \`Taxi {prop cost: 20}\` and press Escape or tap Done. Spent rises by 20 and the amount left falls by 20."/>
     <outline text="These are ordinary points. Drag them, re-nest them with Tab, or type \`/base\` on the plan to see the same expenses as a table. Same points either way."/>
   </outline>
   <outline text="The album, without a fake deadline">
