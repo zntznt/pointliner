@@ -75,4 +75,66 @@ export function registerEditBoundaryTests({ test, skip, fresh }) {
     });
     assert.deepEqual(result, [[2, true], [2, false], [2, true]]);
   });
+
+  // A base takes ownership on mousedown before focus() blurs the old row. The old
+  // editor must commit its buffer without clearing the incoming editor.
+  test('edit boundary: a point and then a base yield to the next raw base; Escape cancels only the last', { skip: skip() }, async t => {
+    const pg = await point(t, 'Plan');
+    const table = '| Item | Cost |\n| --- | --- |\n| Rope | 5 |';
+    await pg.evaluate(text => {
+      for (let i = 0; i < 2; i++) root.children.push(Object.assign(mkNode(text), { type: 'base' }));
+      buildIndex(root); markDirty(); render();
+      focusNode(root.children[0].id);
+    }, table);
+    const editing = () => pg.evaluate(() => {
+      const editors = [...document.querySelectorAll('#outline .node-content[data-editing]')];
+      return [activeContentId, document.activeElement.dataset.id || null, editors.map(el => el.dataset.id)];
+    });
+    const ids = await pg.evaluate(() => root.children.map(n => n.id));
+    const openBase = async i => {
+      await pg.locator('#outline .node-content').nth(i).dispatchEvent('mousedown', { button: 0 });
+      assert.deepEqual(await editing(), [ids[i], ids[i], [ids[i]]]);
+      await pg.keyboard.press('ControlOrMeta+a');
+    };
+    await pg.keyboard.insertText(' ahead');
+    await openBase(1);
+    await pg.keyboard.insertText(table.replace('5', '8'));
+    await openBase(2);
+    await pg.keyboard.insertText('discard this');
+    await pg.keyboard.press('Escape');
+    assert.deepEqual(await editing(), [null, null, []]);
+    const read = () => pg.evaluate(() => root.children.map(n => n.text));
+    const committed = await read();
+    assert.equal(committed[0], 'Plan ahead');
+    assert.match(committed[1], /Rope\s*\|\s*8/);
+    assert.equal(committed[2], table);
+    await pg.evaluate(() => undo());
+    assert.deepEqual(await read(), ['Plan ahead', table, table]);
+    await pg.evaluate(() => redo());
+    assert.deepEqual(await read(), committed);
+  });
+
+  test('edit boundary: undo elsewhere releases the open pill without rerolling or stealing redo', { skip: skip() }, async t => {
+    const pg = await point(t, 'Plan');
+    const original = await pg.evaluate(() => {
+      const roll = mkNode('Roll {2d6}');
+      promoteInlineShorthand(roll);
+      root.children.push(roll); buildIndex(root); markDirty(); render();
+      focusNode(root.children[0].id);
+      return [roll.text, roll.dice[0].key, roll.dice[0].total];
+    });
+    await pg.keyboard.insertText(' ahead');
+    await pg.evaluate(() => focusNode(root.children[1].id));
+    assert.match(await pg.locator('#outline .node-content[data-editing]').innerText(), /\{2d6\}/);
+    const read = () => pg.evaluate(() => {
+      const [first, roll] = root.children;
+      const editors = [...document.querySelectorAll('#outline .node-content[data-editing]')];
+      return [first.text, activeContentId === first.id, editors.length,
+        editors[0] === document.activeElement, [roll.text, roll.dice[0].key, roll.dice[0].total]];
+    });
+    await pg.evaluate(() => undo());
+    assert.deepEqual(await read(), ['Plan', true, 1, true, original]);
+    await pg.evaluate(() => redo());
+    assert.deepEqual(await read(), ['Plan ahead', true, 1, true, original]);
+  });
 }
