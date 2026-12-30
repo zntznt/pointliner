@@ -1411,7 +1411,13 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `captureOpen` — Capture lives in a TOOLBAR STRIP (like the agenda), not a modal — you can insert without
 - `captureManage`
 - `openCaptureDialog` — Open (or re-target) the strip for `slot` (default: first non-empty slot, else 1). If a slot
+
+[`src/core/strip-keys.mjs`](../src/core/strip-keys.mjs)
+
 - `stripChordPasses` — #1519: which keys a transient strip's input lets THROUGH to the global handler. A plain key in
+
+[`src/legacy/refile-capture-strips/capture-strip.js`](../src/legacy/refile-capture-strips/capture-strip.js)
+
 - `stripKeyEscapes` — The live reader: `typed` is stamped on the element by each strip's `input` listener, so a
 - `stripExitPlan` — #1515: ONE way back out of a toolbar strip, shared by capture, journal and chronicle. Each
 - `stripReturnFocus`
