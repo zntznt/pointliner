@@ -260,15 +260,6 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 .acc-swatch.on{border:2px solid var(--fg);box-shadow:inset 0 0 0 2px var(--hbg)}/* ring inside the disc: the outline belongs to focus, so both can show; a border survives forced colors */
 #search-box{width:clamp(150px,40vw,220px);height:28px;padding:5px 44px 5px 30px;border:1px solid var(--bdr-ui);border-radius:var(--r-md);background:var(--bg);color:var(--fg);font:inherit;font-size:var(--fs-md);outline:none;transition:width var(--dur-move) cubic-bezier(.2,.8,.3,1),border-color var(--dur-fast),box-shadow var(--dur-fast)}
 #search-box:focus{border-color:var(--acc);background:var(--hbg);box-shadow:0 0 0 2px var(--ring)}
-/* Wide screens (above the reflow at 950px, where search is centered/absolute rather than a
-   full-width flex item): on focus the field grows to the width of the help popup below it
-   (both ~592px) so the two read as one unit, overlaying the toolbar (the wrap is centered and
-   grows symmetrically; z-index lifts it over the icons). Capped to the viewport. Kept in
-   lockstep with the 950px reflow gate so the two layouts never overlap. */
-@media(min-width:951px){
-  #search-box:focus{width:min(672px,calc(100vw - 32px))}
-  #search-wrap:focus-within{z-index:70}
-}
 #search-box:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 #search-box::placeholder{color:var(--muted)}
 #search-wrap::before{content:'\f002';font-family:'Font Awesome 6 Free';font-weight:900;position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:var(--fs-xs);pointer-events:none}
@@ -472,10 +463,13 @@ body.base-zoom:not(.full-width) #vlist{max-width:720px;margin:0 auto}#search-emp
 /* The title wraps and is capped at --zoom-title-max height. fitZoomTitle() shrinks the
    font (from --zoom-title-size down to the body-text floor) until the text fits; if it
    still overflows at the floor, the title scrolls vertically within the cap. */
-.zoom-title{--zoom-title-size:30px;--zoom-title-max:40vh;font-size:var(--zoom-title-size);font-weight:640;font-family:var(--display-font);font-variation-settings:'opsz' 60;letter-spacing:-.025em;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--bdr);outline:none;white-space:normal;overflow-wrap:break-word;max-height:var(--zoom-title-max);overflow-y:auto;cursor:text}
+.zoom-return,.zoom-title{--zoom-title-size:30px;--zoom-title-max:40vh;font-size:var(--zoom-title-size);font-weight:640;font-family:var(--display-font);font-variation-settings:'opsz' 60;letter-spacing:-.025em;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--bdr);outline:none;white-space:normal;overflow-wrap:break-word;max-height:var(--zoom-title-max);overflow-y:auto;cursor:text}
 /* Opening a point: its line grows into the title, then the rest of the page fades in clear of it. */
 .zoom-glide{transform-origin:0 0;animation:zoom-glide var(--dur-move) cubic-bezier(.2,.8,.3,1)}
 .zoom-glide~*{animation:zoom-rest var(--dur-move) ease-out}
+.zoom-return{position:fixed;top:0;left:0;z-index:1;pointer-events:none;overflow:hidden;margin:0;padding:0;border:0;transform-origin:0 0;animation:zoom-back var(--dur-move) cubic-bezier(.4,0,.2,1) forwards}
+.zoom-landing,#outline:has(>.zoom-return)>.zoom-title{animation:zoom-rest var(--dur-move) ease-out}
+@keyframes zoom-back{60%{opacity:1}to{transform:var(--glide);opacity:0}}
 @keyframes zoom-glide{from{transform:var(--glide)}}
 @keyframes zoom-rest{from,40%{opacity:0}}
 .zoom-title:empty::before{content:'(untitled)';color:var(--muted);font-style:italic;font-weight:400;pointer-events:none}
@@ -2068,8 +2062,25 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .guide-sc-sec:last-child{margin-bottom:0}
 .guide-sc-head{font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:0 0 4px;margin-bottom:4px;border-bottom:1px solid var(--bdr)}
 .guide-sc-sec.active .guide-sc-head{color:var(--acc)}
+.guide-topics{display:none}
+@media(max-width:600px){
+  .guide-body{flex-direction:column}
+  .guide-header{gap:8px;padding:8px 10px}
+  .guide-header .guide-search{font-size:var(--fs-xl)}
+  .guide-pane{min-height:0;--pane-x:12px;--pane-b:16px;padding-top:12px}
+  #file-menu #fm-nav{display:flex;flex-wrap:wrap;width:100%;border-right:0;border-bottom:1px solid var(--bdr);padding:4px;max-height:32%}
+  #fm-nav .guide-nav-btn{width:auto;flex:auto;text-align:center;padding:6px 8px;min-height:36px}
+  .guide-wrap .guide-nav{display:none}
+  .guide-topics{display:block;flex:none;margin:12px 12px 0;min-width:0;height:40px;padding:0 8px;border:1px solid var(--bdr-ui);border-radius:var(--r-md);font:inherit;font-size:var(--fs-xl);background:var(--bg);color:var(--fg)}
+  .guide-topics:disabled{display:none}
+}
+@media(max-width:460px) and (min-height:480px){
+  .guide-header{flex-wrap:wrap}
+  .guide-close{order:0;margin-left:auto}
+  .guide-header .guide-search{flex:1 0 100%;height:36px}
+}
 @media(max-width:540px){
-  .guide-nav{width:150px}.guide-pane{--pane-x:12px;--pane-b:12px;padding-top:12px}
+  .guide-pane{--pane-x:12px;--pane-b:12px;padding-top:12px}
   /* #561: side-by-side term/definition clips at the right edge on phones (the card is
      overflow:hidden, so a wide nowrap term overflows the auto|1fr grid and the definition
      column is cut mid-word). Stack each pair: term above, definition wrapping below. */
@@ -2302,6 +2313,7 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 /* storage warning banner */
 #storage-warn{position:fixed;top:calc(var(--toolbar-h, 44px) + 8px);left:50%;transform:translateX(-50%);z-index:400;/* #658: track the live toolbar height, not a fixed 52px, so a grown toolbar never sits on the banner */background:color-mix(in srgb,var(--bad) 14%,var(--hbg));color:var(--bad);border:1px solid color-mix(in srgb,var(--bad) 40%,transparent);font-size:var(--fs-sm);line-height:1.45;padding:4px 6px 4px 12px;border-radius:var(--r-md);box-shadow:var(--sh-1);display:none;align-items:center;gap:10px;width:max-content;max-width:min(672px,calc(100vw - 24px))}
 #storage-warn.on{display:flex}
+body.eb-on #storage-warn.invite{display:none}
 /* .invite: the FRIENDLY banner variant (the first-run examples greeting). Accent tint, not the warn
    caution lane (issue #404: one color per meaning; the amber surface is reserved for real cautions
    like reconnect/storage). Defined BEFORE .soft so that if both classes ever coexist (a caution
@@ -2423,18 +2435,9 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
   #search-wrap{position:relative;left:auto;transform:none;flex:1 1 190px;min-width:min(190px,calc(100vw - 130px))}
   #search-box{width:100%}
 }
-/* Middle widths (561–950px): the reflow above makes search an in-flow flex item that
-   only fills the leftover space between the logo and the icons, so on focus it neither
-   overlays the toolbar nor matches the help popup's width — the two don't read as one
-   unit the way they do on wide screens. Restore the agreed focus-expand here: on focus
-   the wrap lifts out of flow and overlays the toolbar, and the field grows to the popup
-   width (capped to the viewport). Mirrors the ≥951px behavior; the phone (≤560px) keeps
-   its own full-width magnifier overlay below. */
-@media(min-width:561px) and (max-width:950px){
-  /* On focus, lift the field out of flow and CENTER it (matching the >=951px desktop behavior)
-     rather than pinning it to the left edge, which left a lopsided ~200px gap on the right at the
-     wide end of this range. The box + hint are both min(672px, viewport), so centering keeps them
-     aligned and on-screen. */
+/* Above phone size only the resting field participates in toolbar layout.
+   Center the expanded field and its popup together, independent of breadcrumb width. */
+@media(min-width:561px){
   #search-wrap:focus-within{position:absolute;left:50%;right:auto;transform:translateX(-50%);width:auto;z-index:70}
   #search-wrap:focus-within #search-box{width:min(672px,calc(100vw - 16px))}
 }

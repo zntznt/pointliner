@@ -289,7 +289,7 @@ window.addEventListener('afterprint', () => setPrinting(false));
   const _tb = document.getElementById('toolbar');
   const _warn = document.getElementById('storage-warn');
   const syncBodyPad = () => {
-    const warnH = _warn.classList.contains('on') ? _warn.offsetHeight + 16 : 0;  // 8px gap above the banner + 8 below
+    const warnH = _warn.offsetHeight ? _warn.offsetHeight + 16 : 0;  // 8px gap above the banner + 8 below
     document.body.style.paddingTop = (_tb.offsetHeight + warnH) + 'px';
     // Publish the live toolbar height so a top banner tracks it as the toolbar grows (agenda bars
     // open, breadcrumb wraps); the observer already fires on toolbar resize. (#658)

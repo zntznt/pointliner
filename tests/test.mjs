@@ -35800,7 +35800,7 @@ test('only zoomRoot writes the zoom, and saved work still calls it focusedId', (
   assert.deepEqual(rest.match(set) || [], [], 'its value is read, never assigned');
   assert.deepEqual(suiteSource('browser').match(set) || [], [], 'nor in the browser tests, where assigning does nothing and says nothing');
   const calls = {}; for (const [, op] of rest.matchAll(/\bzoomRoot\.(\w+)\(/g)) calls[op] = (calls[op] || 0) + 1;
-  assert.deepEqual(calls, { to: 4, home: 3, restore: 2 }, 'every place that changes it, each drawn after');
+  assert.deepEqual(calls, { to: 3, home: 3, restore: 2 }, 'every place that changes it, each drawn after');
   // One recovery adapter, two undo writes and one per open document.
   assert.match(fnBody(_src, 'recoveryPayload'), /withFoldedActive\(\(\) => serializeRecovery\(rootNode, \{\s*focusedId: zoomRoot\.id, fileName: docLocation\.name,/);
   for (const name of ['writeAutosavePayloadNow', 'writeLocalAutosave'])

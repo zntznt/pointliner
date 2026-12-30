@@ -94,6 +94,42 @@ function zoomInto(id, toWrite = false) {   // toWrite: a journal day, opened to 
 }
 function zoomTo(id)   { zoomRoot.to(id); render(); }
 
+// Only animate a user retracing the outline, not arbitrary jumps via zoomTo.
+function returnToAncestor(id) {
+  const title = document.querySelector('#outline .zoom-title[data-id]');
+  const from = title && !matchMedia('(prefers-reduced-motion: reduce)').matches && firstCharRect(title);
+  const bar = document.getElementById('toolbar');
+  if (!from || from.bottom <= bar.getBoundingClientRect().bottom) return zoomTo(id);
+  const width = title.getBoundingClientRect().width, fontSize = getComputedStyle(title).fontSize;
+  const text = title.innerText, point = title.dataset.id;
+  zoomTo(id);
+  const outline = document.getElementById('outline');
+  // Wait for breadcrumb layout and caret restoration. Another zoom cancels the trip.
+  requestAnimationFrame(() => {
+    if (zoomRoot.id !== id) return;
+    const row = outline.querySelector(`.node-content[data-id="${CSS.escape(point)}"]`);
+    const line = firstCharRect(row);
+    if (!line || line.bottom <= bar.getBoundingClientRect().bottom) return;
+    const copy = document.createElement('div');
+    copy.className = 'zoom-return';
+    copy.inert = true;
+    copy.setAttribute('aria-hidden', 'true');
+    copy.textContent = text;
+    Object.assign(copy.style, { width: width + 'px', fontSize });
+    outline.appendChild(copy);
+    const glyph = firstCharRect(copy), box = copy.getBoundingClientRect();
+    const start = glideFrom(from, glyph, box), end = glideFrom(line, glyph, box);
+    if (!start || !end) return copy.remove();
+    const transform = g => `translate(${g.x}px,${g.y}px) scale(${g.s})`;
+    copy.style.transform = transform(start);
+    copy.style.setProperty('--glide', transform(end));
+    row.classList.add('zoom-landing');
+    const clear = () => { copy.remove(); row.classList.remove('zoom-landing'); };
+    copy.addEventListener('animationend', clear);
+    copy.addEventListener('animationcancel', clear);
+  });
+}
+
 // Fit the zoomed point's title inside its max height (--zoom-title-max). Shrink the font
 // from the CSS start size (--zoom-title-size, 30px desktop / 22px mobile) down to the
 // body-text floor; if it still overflows at the floor, the CSS max-height + overflow-y

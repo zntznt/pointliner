@@ -125,6 +125,7 @@ function openGuide(initialId) {
         '<input class="guide-search" type="search" placeholder="Search guide…" aria-label="Search guide" data-first>' +
       '</div>' +
       '<div class="guide-body">' +
+        '<select class="guide-topics" aria-label="Guide topic"></select>' +
         '<nav class="guide-nav" aria-label="Guide topics"></nav>' +
         '<div class="guide-pane" tabindex="-1" role="document" aria-label="Guide content"></div>' +
       '</div>' +
@@ -136,6 +137,11 @@ function openGuide(initialId) {
   closeBtn.addEventListener('click', close);
   const searchEl = ioCard.querySelector('.guide-search');
   const nav      = ioCard.querySelector('.guide-nav');
+  const topics = ioCard.querySelector('.guide-topics');
+  topics.addEventListener('change', () => selectItem(topics.value));
+  topics.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.stopPropagation(); close(); }
+  });
   const pane     = ioCard.querySelector('.guide-pane');
   function matchEntry(e, q) {
     // searchText: extra haystack for an entry with a bodyHtml (no plain e.body to index) —
@@ -152,11 +158,16 @@ function openGuide(initialId) {
   // The left list is two-level: a category header per group, then each entry as
   // its own clickable item. Search filters the items and hides empty groups.
   function renderNav() {
+    topics.replaceChildren();
     const visIds = new Set(visibleEntries().map(e => e.id));
     let html = '';
     for (const c of CATS) {
       const items = entries.filter(e => e.cat === c.id && visIds.has(e.id));
       if (!items.length) continue;
+      const group = document.createElement('optgroup');
+      group.label = c.label;
+      for (const e of items) group.appendChild(new Option(e.title || e.id, e.id));
+      topics.appendChild(group);
       html += '<div class="guide-nav-group" role="heading" aria-level="3">' + escHtml(c.label) + '</div>';
       for (const e of items) {
         html += '<button type="button" class="guide-nav-btn' + (e.id === activeId ? ' active' : '') +
@@ -167,6 +178,8 @@ function openGuide(initialId) {
     // tell three different stories about it. The builder's wording, for a sibling that reads alike. (#1510)
     if (!html) html = '<p class="guide-no-results">No topics match your search.</p>';
     nav.innerHTML = html;
+    topics.disabled = !visIds.size;
+    topics.value = activeId || '';
   }
   // The empty-state words, read back off the RENDERED node rather than re-spelled. (#1510, #1474)
   function guideEmptyMessage() {
@@ -222,6 +235,7 @@ function openGuide(initialId) {
   // survives arrow navigation; renderNav is reserved for search changes.
   function selectItem(id) {
     activeId = id;
+    topics.value = id;
     nav.querySelectorAll('.guide-nav-btn').forEach(b => { const on = b.dataset.id === id; b.classList.toggle('active', on); on ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current'); });
     renderPane();
   }
@@ -260,6 +274,7 @@ function openGuide(initialId) {
     // ArrowLeft back to the nav, so a keyboard reader who stepped right can step back. The File
     // menu binds ArrowLeft for exactly this, so the pair is P1 symmetry, not a new key.
     if (e.key === 'ArrowLeft') {
+      if (topics.offsetWidth) { e.preventDefault(); topics.focus(); return; }
       const active = nav.querySelector('.guide-nav-btn.active') || nav.querySelector('.guide-nav-btn');
       if (active) { e.preventDefault(); active.focus(); return; }
     }
@@ -289,6 +304,7 @@ function openGuide(initialId) {
   searchEl.addEventListener('keydown', e => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
+      if (topics.offsetWidth) { topics.focus(); return; }
       const first = nav.querySelector('.guide-nav-btn');
       if (first) { first.focus(); selectItem(first.dataset.id); }
       // A key that cannot act on an empty list says why rather than doing nothing at all (#1474).

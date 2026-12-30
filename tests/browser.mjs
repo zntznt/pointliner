@@ -7665,6 +7665,41 @@ test('#1509 a zoomed search says what the zoom is hiding, and offers the way out
   await pg.close();
 });
 
+test('narrow menu and guide give the pane the full width and keep navigation usable', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  const check = async selector => {
+    const size = await pg.locator(selector).evaluate(el => ({
+      width: el.clientWidth, body: el.parentElement.clientWidth, height: el.clientHeight,
+      overflow: el.scrollWidth - el.clientWidth,
+    }));
+    assert.ok(size.width >= size.body - 2 && size.height > 100 && size.overflow <= 1, JSON.stringify(size));
+  };
+  await pg.evaluate(() => openFileMenu());
+  for (const width of [390, 320, 600]) {
+    await pg.setViewportSize({ width, height: 780 }); await settle(pg);
+    await check('#fm-pane');
+    assert.ok(await pg.locator('#fm-nav').evaluate(el => el.scrollHeight <= el.clientHeight + 1));
+  }
+  await pg.locator('#fm-nav [data-cat="settings"]').click(); await settle(pg);
+  assert.ok(await pg.locator('#fm-pane').evaluate(el => el.scrollTop > 0));
+  await pg.locator('#fm-close').click(); await settle(pg);
+  await pg.setViewportSize({ width: 390, height: 780 });
+  await pg.evaluate(() => openGuide('shortcuts')); await settle(pg);
+  await check('#io-card .guide-pane');
+  const picker = pg.locator('.guide-topics');
+  assert.equal(await picker.inputValue(), 'shortcuts');
+  const topic = await picker.selectOption({ index: 1 });
+  assert.equal(await pg.locator('#io-card .guide-nav-btn.active').getAttribute('data-id'), topic[0]);
+  const search = pg.locator('#io-card .guide-search');
+  await search.fill('zzzzznoresults');
+  assert.ok(await picker.isHidden());
+  await search.fill(''); await search.press('ArrowDown');
+  assert.ok(await picker.evaluate(el => document.activeElement === el));
+  await pg.setViewportSize({ width: 800, height: 780 }); await settle(pg);
+  assert.ok(await picker.isHidden() && await pg.locator('#io-card .guide-nav').isVisible());
+  assert.deepEqual(pageErrors, []);
+});
+
 // The five Shortcuts topics share one page, so its category and its title were the same word, and
 // the first topic opened with that title scrolled out of view.
 test('the guide never says a heading twice, opens at its title, and has a close button', { skip: skip() }, async () => {
@@ -9391,6 +9426,52 @@ test('Done on the phone edit bar only finishes the edit, whatever its tap uncove
   await touchCtx.close();
 });
 
+test('phone typing: the first letter keeps its line and a late keyboard pan is corrected', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.evaluate(() => {
+    document.activeElement.blur();
+    root.children = [mkNode('')]; buildIndex(root); markDirty(); render();
+    showBlankInviteBanner();
+  });
+  await settle(pg);
+  const banner = pg.locator('#storage-warn');
+  assert.ok(await banner.isVisible());
+  const point = pg.locator('#outline .node-content').first();
+  await point.tap(); await settle(pg);
+  assert.ok(!await banner.isVisible());
+  const top = (await point.boundingBox()).y;
+  await pg.keyboard.type('F'); await settle(pg);
+  assert.ok(Math.abs((await point.boundingBox()).y - top) < 1);
+  assert.equal(await pg.evaluate(() => {
+    showRecoveryBanner('save', 'Save a copy', false);
+    return storageWarn.offsetHeight > 0;
+  }), true, 'never hide a real warning');
+  await pg.evaluate(() => {
+    hideStorageWarn();
+    root.children.push(...Array.from({ length: 60 }, () => mkNode('More')));
+    buildIndex(root); markDirty(); render(); focusNode(root.children[0].id);
+  });
+  await settle(pg);
+  await pg.evaluate(() => {
+    Object.defineProperty(visualViewport, 'height', { configurable: true, value: 330 });
+    visualViewport.dispatchEvent(new Event('resize'));
+    document.execCommand('insertText', false, 'x');
+    window.scrollTo(0, 240);
+    Object.defineProperty(visualViewport, 'height', { configurable: true, value: 290 });
+  });
+  await settle(pg);
+  const after = await pg.evaluate(() => ({ top: caretRectIn(document.activeElement).top, bar: editBar.getBoundingClientRect().bottom, active: document.activeElement.className, y: scrollY }));
+  assert.ok(after.active.includes('node-content') && after.top >= 0 && Math.abs(after.bar - 290) < 1, JSON.stringify(after));
+  await pg.evaluate(() => {
+    document.execCommand('insertText', false, 'y');
+    document.activeElement.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }));
+    window.scrollTo(0, 240);
+  });
+  await settle(pg);
+  assert.equal(await pg.evaluate(() => scrollY), 240, 'a swipe after typing cancels the correction');
+  assert.deepEqual(pageErrors, []);
+});
+
 // #1883 — iOS pans the visual viewport over an unshrunk layout viewport for the keyboard. Chromium
 // cannot pan one, so the panned viewport is stood in for: with offsetTop 200, a caret at the top
 // of the layout viewport is above the screen and keepCaretInView must scroll up to it.
@@ -10497,6 +10578,28 @@ test('#1559 the layout sweep still measures: seed, freeze, and a live reach walk
   assert.deepEqual(errs, [], 'no page errors while running the sweep');
   await pg.close();
   await ctx.close();
+});
+
+test('focused search stays centered across toolbar breakpoints with a long breadcrumb', { skip: skip() }, async () => {
+  for (const touch of [false, true]) {
+    const pg = touch ? await touchPage() : await fresh();
+    await pg.evaluate(() => {
+      const parent = mkNode('A long breadcrumb that competes with search for toolbar space');
+      const child = mkNode('Current point');
+      root.children = [parent]; parent.children = [child];
+      buildIndex(root); markDirty(); zoomTo(child.id);
+    });
+    for (const width of touch ? [1366, 1439, 1440] : [1190, 951, 950, 561, 1279, 1280]) {
+      await pg.setViewportSize({ width, height: 800 });
+      await settle(pg);
+      await pg.focus('#search-box');
+      await settle(pg);
+      const box = await pg.locator('#search-box').boundingBox();
+      assert.ok(Math.abs(box.x + box.width / 2 - width / 2) < 1 && box.x >= 7,
+        `width ${width}, touch ${touch}: ${JSON.stringify(box)}`);
+      await pg.locator('#search-box').blur();
+    }
+  }
 });
 
 // #1560: every toolbar control is hit-testable at every width, and the level control's alternate
@@ -14380,6 +14483,54 @@ test('opening a point: its line becomes the title, and stays still when it shoul
   await pg.emulateMedia({ reducedMotion: 'reduce' });
   assert.equal((await open('shown')).moves, 0, 'reduced motion: none at all');
   await pg.emulateMedia({ reducedMotion: null });
+});
+
+test('returning to an ancestor: the title lands on its own line without moving the editor', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const back = mode => pg.evaluate(async mode => {
+    const parent = mkNode('Parent'), point = mkNode('Point'), child = mkNode('Inside');
+    root.children = [mkNode('Before'), parent];
+    parent.children = [mkNode('Sibling'), point]; point.children = [child];
+    parent.collapsed = mode === 'hidden';
+    if (mode === 'below') root.children.unshift(...Array.from({ length: 60 }, () => mkNode('Above')));
+    buildIndex(root); markDirty(); zoomTo(point.id); focusNode(child.id);
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    const title = firstCharRect(document.querySelector('.zoom-title'));
+    if (mode === 'escape') document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    else document.querySelector('#breadcrumb-row .crumb').click();
+    if (mode === 'interrupt') zoomTo(point.id);
+    await new Promise(requestAnimationFrame);
+    const copy = document.querySelector('.zoom-return');
+    if (!copy) return null;
+    const row = document.querySelector(`.node-content[data-id="${point.id}"]`);
+    const [motion] = copy.getAnimations();
+    const offset = (time, dest) => {
+      motion.pause(); motion.currentTime = time;
+      const rect = firstCharRect(copy);
+      return Math.max(...['left', 'top', 'height'].map(k => Math.abs(rect[k] - dest[k])));
+    };
+    const start = offset(0, title), end = offset(motion.effect.getTiming().duration, firstCharRect(row));
+    const focus = document.activeElement.dataset.id === child.id;
+    motion.finish();
+    return { start, end, focus, inert: copy.inert, correctRoot: zoomRoot.id === (mode === 'escape' ? parent.id : null) };
+  }, mode);
+  for (const mode of ['escape', 'home']) {
+    const result = await back(mode);
+    assert.ok(result?.correctRoot && result.inert, mode);
+    assert.ok(result.start < 1 && result.end < 1, JSON.stringify(result));
+    if (mode === 'escape') assert.ok(result.focus);
+    await pg.waitForSelector('.zoom-return,.zoom-landing', { state: 'detached', timeout: 2000 });
+  }
+  await pg.setViewportSize({ width: 390, height: 844 });
+  await settle(pg);
+  const narrow = await back('home');
+  assert.ok(narrow && narrow.start < 1 && narrow.end < 1, JSON.stringify(narrow));
+  assert.equal(await back('below'), null);
+  assert.equal(await back('hidden'), null);
+  assert.equal(await back('interrupt'), null);
+  await pg.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal(await back('home'), null);
 });
 
 test('standalone distribution: index.html alone computes and reloads offline', { skip: skip() }, async t => {

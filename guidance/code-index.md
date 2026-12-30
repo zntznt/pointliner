@@ -838,6 +838,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `glideTitle` — The opened point's line becomes the title. No line on screen (a link, a search hit), no motion.
 - `zoomInto`
 - `zoomTo`
+- `returnToAncestor` — Only animate a user retracing the outline, not arbitrary jumps via zoomTo.
 - `ZOOM_TITLE_MIN` — Fit the zoomed point's title inside its max height (--zoom-title-max). Shrink the font
 - `fitZoomTitle`
 
