@@ -14954,6 +14954,17 @@ test('desktop strips keep their compact single row', { skip: skip() }, async () 
     }, id);
     const seen = id + ': ' + JSON.stringify(r);
     assert.ok(r.heights.length >= 2 && r.heights.every(h => Math.abs(h - 22) < 0.5), seen);
+    if (id === 'chronicle-strip') {
+      const clipped = await pg.locator('#chronicle-strip .cap-cursor-date').evaluate(e => e.scrollWidth - e.clientWidth);
+      assert.equal(clipped, 0, 'the full weekday, month, day and year fit on desktop');
+    }
+    if (id === 'capture-strip') {
+      const chip = pg.locator('#capture-strip .cap-chip-pick').first();
+      assert.deepEqual(await chip.evaluate(e => {
+        const css = getComputedStyle(e);
+        return [e.scrollWidth > e.clientWidth, css.display, css.textOverflow, css.overflowX];
+      }), [true, 'block', 'ellipsis', 'clip'], 'a long inbox label ends before the jump button');
+    }
     assert.equal(r.arrows.length, id === 'chronicle-strip' ? 2 : 0, seen);
     assert.ok(r.arrows.every(h => Math.abs(h - 24) < 0.5) && r.gap === '4px' && r.spread < 1.5, seen);
     await closeStrips(pg);

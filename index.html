@@ -1993,7 +1993,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .cap-cursor-nudge{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:24px;font:inherit;font-size:var(--fs-md);color:var(--muted);background:none;border:1px solid var(--bdr-ui);border-radius:var(--r-sm);cursor:pointer;padding:0}
 .cap-cursor-nudge:hover{color:var(--fg);border-color:var(--acc)}
 .cap-cursor-nudge:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
-.cap-cursor-date{font:inherit;font-size:var(--fs-xs);font-weight:600;line-height:1.4;color:var(--fg);background:none;border:none;padding:2px 6px;cursor:pointer;white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis}
+.cap-cursor-date{font:inherit;font-size:var(--fs-xs);font-weight:600;line-height:1.4;color:var(--fg);background:none;border:none;padding:2px 6px;cursor:pointer;white-space:nowrap;max-width:210px;overflow:hidden;text-overflow:ellipsis}
 .cap-cursor-date:hover{color:var(--acc)}
 .cap-cursor-date:focus-visible{outline:2px solid var(--acc);outline-offset:1px;border-radius:var(--r-xs)}
 .cap-row{display:flex;align-items:center;gap:4px;min-width:0}
@@ -2034,13 +2034,13 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .cap-chip.cur .cap-chip-pick{color:var(--acc)}
 /* a chip is three segments: badge (select target) | name (zoom to point) | ✕ (remove). Only the name grows/truncates. */
 .cap-chip-badge{flex-shrink:0;display:inline-flex;align-items:center;font-size:var(--fs-xs);line-height:1.4;background:none;border:none;padding:0 4px 0 6px;cursor:pointer}  /* select this inbox as the capture target. font-size:11px (not font:inherit, which reset to the 17px body size) keeps it on the strip scale */
-.cap-chip-pick{display:inline-flex;align-items:center;font:inherit;font-size:var(--fs-xs);font-weight:600;line-height:1.4;color:var(--muted);background:none;border:none;border-left:1px solid var(--bdr-ui);padding:2px 4px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex-shrink:1}  /* the name: zoom to the inbox point; it is the one segment that truncates. flex-shrink:1 OVERRIDES the global button{flex-shrink:0} — without it the label refuses to shrink, the ellipsis never fires, and it pushes the ✕ out of the (overflow:hidden) chip. The real root cause, browser-verified. */
+.cap-chip-pick{display:block;text-align:center;font:inherit;font-size:var(--fs-xs);font-weight:600;line-height:1.4;color:var(--muted);background:none;border:none;border-left:1px solid var(--bdr-ui);padding:2px 4px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex-shrink:1}  /* the name: zoom to the inbox point; it is the one segment that truncates. flex-shrink:1 OVERRIDES the global button{flex-shrink:0} — without it the label refuses to shrink, the ellipsis never fires, and it pushes the ✕ out of the (overflow:hidden) chip. The real root cause, browser-verified. */
 .cap-chip>:first-child{border-left:0}.cap-chip>*{border-radius:0}   /* one outer radius, square dividers */
 .cap-chip-pick:hover,.cap-chip-badge:hover{color:var(--fg);background:color-mix(in srgb,var(--fg) 6%,transparent)}  /* the .close-btn neutral segment hover; also keeps the generic button:hover --bdr wash out of the .cur tint */
 /* #1827: the 22px strip chip (design-language §4) leaves its segments 20px tall, under the 24px floor on desktop.
-   The overlay path (guardrail 5) lifts the HIT area 2px each way and leaves the box alone. Both clips get a margin so
-   the overlay survives: the chip clips for its rounding, the name for its ellipsis (8px: the touch overlay below). */
-.cap-chip{overflow:clip;overflow-clip-margin:2px}.cap-chip-pick{overflow:clip;overflow-clip-margin:8px}
+   The overlay path (guardrail 5) lifts the HIT area 2px each way and leaves the box alone. The chip clips for its
+   rounding, with a margin so the overlay survives; the name clips sideways only, for its ellipsis. */
+.cap-chip{overflow:clip;overflow-clip-margin:2px}.cap-chip-pick{overflow:clip visible}
 .cap-chip-badge,.cap-chip-pick,.cap-chip-rm,.cap-chip-jump{position:relative}
 .cap-chip-badge::after,.cap-chip-pick::after,.cap-chip-rm::after,.cap-chip-jump::after{content:'';position:absolute;inset:-2px 0}
 .cap-chip.cur .cap-slot-n{background:var(--acc);color:var(--acc-fg)}
@@ -2993,7 +2993,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
   .cap-dest-btn,.cap-due-chip,.cap-cursor-nudge,.cap-cursor-date,.cap-chip,.cap-add,.cap-go{height:38px}
   .cap-cursor-nudge{min-width:40px}
   .cap-dest-jump,.cap-chip-jump,.cap-chip-rm{min-width:38px;justify-content:center}
-  #journal-strip .cap-chip-pick{min-width:40px;justify-content:center}
+  #journal-strip .cap-chip-pick{min-width:40px}
   .cap-dest-name-btn,.cap-dest-jump,.cap-due-chip,.cap-cursor-nudge,.cap-cursor-date,.cap-add,.cap-go{position:relative}
   :is(.cap-dest-name-btn,.cap-dest-jump,.cap-due-chip,.cap-cursor-nudge,.cap-cursor-date,.cap-add,.cap-go,.cap-chip-badge,.cap-chip-pick,.cap-chip-jump,.cap-chip-rm)::after{content:'';position:absolute;inset:-4px 0}
   .cap-cursor-date{overflow:clip;overflow-clip-margin:4px}
