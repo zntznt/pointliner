@@ -10545,6 +10545,28 @@ test('#1559 the layout sweep still measures: seed, freeze, and a live reach walk
   await ctx.close();
 });
 
+test('focused search stays centered across toolbar breakpoints with a long breadcrumb', { skip: skip() }, async () => {
+  for (const touch of [false, true]) {
+    const pg = touch ? await touchPage() : await fresh();
+    await pg.evaluate(() => {
+      const parent = mkNode('A long breadcrumb that competes with search for toolbar space');
+      const child = mkNode('Current point');
+      root.children = [parent]; parent.children = [child];
+      buildIndex(root); markDirty(); zoomTo(child.id);
+    });
+    for (const width of touch ? [1366, 1439, 1440] : [1190, 951, 950, 561, 1279, 1280]) {
+      await pg.setViewportSize({ width, height: 800 });
+      await settle(pg);
+      await pg.focus('#search-box');
+      await settle(pg);
+      const box = await pg.locator('#search-box').boundingBox();
+      assert.ok(Math.abs(box.x + box.width / 2 - width / 2) < 1 && box.x >= 7,
+        `width ${width}, touch ${touch}: ${JSON.stringify(box)}`);
+      await pg.locator('#search-box').blur();
+    }
+  }
+});
+
 // #1560: every toolbar control is hit-testable at every width, and the level control's alternate
 // door really works where the toolbar one is gone.
 //

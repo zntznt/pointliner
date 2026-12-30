@@ -260,15 +260,6 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 .acc-swatch.on{border:2px solid var(--fg);box-shadow:inset 0 0 0 2px var(--hbg)}/* ring inside the disc: the outline belongs to focus, so both can show; a border survives forced colors */
 #search-box{width:clamp(150px,40vw,220px);height:28px;padding:5px 44px 5px 30px;border:1px solid var(--bdr-ui);border-radius:var(--r-md);background:var(--bg);color:var(--fg);font:inherit;font-size:var(--fs-md);outline:none;transition:width var(--dur-move) cubic-bezier(.2,.8,.3,1),border-color var(--dur-fast),box-shadow var(--dur-fast)}
 #search-box:focus{border-color:var(--acc);background:var(--hbg);box-shadow:0 0 0 2px var(--ring)}
-/* Wide screens (above the reflow at 950px, where search is centered/absolute rather than a
-   full-width flex item): on focus the field grows to the width of the help popup below it
-   (both ~592px) so the two read as one unit, overlaying the toolbar (the wrap is centered and
-   grows symmetrically; z-index lifts it over the icons). Capped to the viewport. Kept in
-   lockstep with the 950px reflow gate so the two layouts never overlap. */
-@media(min-width:951px){
-  #search-box:focus{width:min(672px,calc(100vw - 32px))}
-  #search-wrap:focus-within{z-index:70}
-}
 #search-box:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 #search-box::placeholder{color:var(--muted)}
 #search-wrap::before{content:'\f002';font-family:'Font Awesome 6 Free';font-weight:900;position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:var(--fs-xs);pointer-events:none}
@@ -2427,18 +2418,9 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
   #search-wrap{position:relative;left:auto;transform:none;flex:1 1 190px;min-width:min(190px,calc(100vw - 130px))}
   #search-box{width:100%}
 }
-/* Middle widths (561–950px): the reflow above makes search an in-flow flex item that
-   only fills the leftover space between the logo and the icons, so on focus it neither
-   overlays the toolbar nor matches the help popup's width — the two don't read as one
-   unit the way they do on wide screens. Restore the agreed focus-expand here: on focus
-   the wrap lifts out of flow and overlays the toolbar, and the field grows to the popup
-   width (capped to the viewport). Mirrors the ≥951px behavior; the phone (≤560px) keeps
-   its own full-width magnifier overlay below. */
-@media(min-width:561px) and (max-width:950px){
-  /* On focus, lift the field out of flow and CENTER it (matching the >=951px desktop behavior)
-     rather than pinning it to the left edge, which left a lopsided ~200px gap on the right at the
-     wide end of this range. The box + hint are both min(672px, viewport), so centering keeps them
-     aligned and on-screen. */
+/* Above phone size only the resting field participates in toolbar layout.
+   Center the expanded field and its popup together, independent of breadcrumb width. */
+@media(min-width:561px){
   #search-wrap:focus-within{position:absolute;left:50%;right:auto;transform:translateX(-50%);width:auto;z-index:70}
   #search-wrap:focus-within #search-box{width:min(672px,calc(100vw - 16px))}
 }
