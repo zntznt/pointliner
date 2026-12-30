@@ -1976,6 +1976,24 @@
       "kills": "#1518 a bottom-docked panel clears the touch quick bar"
     },
     {
+      "id": "journal-submits-ime-candidate",
+      "suite": "browser",
+      "why": "Enter choosing a candidate must not save an unfinished Journal entry.",
+      "file": "index.html",
+      "find": "    if (isImeKey(e)) { e.stopPropagation(); return; }\n    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); doJournalAdd(); }",
+      "replace": "    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); doJournalAdd(); }",
+      "kills": "capture: Journal IME keys preserve the draft"
+    },
+    {
+      "id": "chronicle-submits-ime-candidate",
+      "suite": "browser",
+      "why": "Enter choosing a candidate must not save an unfinished Chronicle entry.",
+      "file": "index.html",
+      "find": "    if (isImeKey(e)) { e.stopPropagation(); return; }\n    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); doChronicleAdd(); }",
+      "replace": "    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); doChronicleAdd(); }",
+      "kills": "capture: Chronicle IME keys preserve the draft"
+    },
+    {
       "id": "strip-swallows-every-global-chord",
       "suite": "unit",
       "why": "the blanket line is the whole defect, and it lived verbatim in three places",
