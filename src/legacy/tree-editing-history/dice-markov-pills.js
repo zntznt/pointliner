@@ -10,7 +10,7 @@ let _pendingVarBaseRender = false;
 function scheduleVarBaseRender(host) {
   setTimeout(() => {
     if (host && host.contains(document.activeElement)) return;
-    if (activeContentId != null) { _pendingVarBaseRender = true; return; }
+    if (pointEdit.id != null) { _pendingVarBaseRender = true; return; }
     render();
   }, 0);
 }
@@ -35,7 +35,7 @@ function rerollDice(node, key) {
   if (!d) return;
   const terms = parseDice(d.expr, collectVars());
   if (!terms) return;
-  if (activeContentId == null) pushUndo();   // display-mode re-roll is undoable (E2); in edit
+  if (pointEdit.id == null) pushUndo();   // display-mode re-roll is undoable (E2); in edit
                                              // mode the text-edit undo machinery owns the stack
   const { total, parts } = rollParsed(terms);
   d.total = total; d.parts = parts;
@@ -113,7 +113,7 @@ function rerollMarkov(node, key) {
   if (!mk) return;
   const parsed = parseMarkov(mk.def);
   if (!parsed) return;
-  if (activeContentId == null) pushUndo();   // undoable in display mode (E2; see rerollDice)
+  if (pointEdit.id == null) pushUndo();   // undoable in display mode (E2; see rerollDice)
   mk.path = walkMarkov(parsed, mk.start, mk.steps);
   markDirty();
   announce(`${mk.name || 'Chain'} re-rolled: ${mk.path.join(' → ')}`);

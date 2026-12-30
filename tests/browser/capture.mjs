@@ -87,7 +87,7 @@ export function registerCaptureTests({ test, skip, fresh, settle }) {
     await settle(pg);
     await pg.evaluate(() => {
       const el = document.querySelectorAll('.node-content')[0];
-      const n = nodeById(el.dataset.id); enterEdit(el, n); el.focus(); activeContentId = n.id;
+      const n = nodeById(el.dataset.id); enterEdit(el, n); el.focus();
     });
     await settle(pg);
     await pg.evaluate(() => openCaptureDialog(4));

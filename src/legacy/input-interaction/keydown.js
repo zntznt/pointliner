@@ -339,7 +339,7 @@ function onKeyDown(e, id, content) {
       // announced), so the state reads as "focus fell off the document" to sighted and AT users
       // alike. The model never lost the point (the cursor is still this one); this makes that
       // visible and audible. After the frame, because the blur handler's exitEdit re-renders.
-      requestAnimationFrame(() => { if (activeContentId == null && pointSelection.size === 0) moveRowCursor(id); });
+      requestAnimationFrame(() => { if (pointEdit.id == null && pointSelection.size === 0) moveRowCursor(id); });
     }
   }
 }

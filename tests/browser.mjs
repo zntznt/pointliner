@@ -204,7 +204,7 @@ async function blankWithCaret(pg) {
   await pg.evaluate(() => {
     const c = document.querySelector('.node-content[data-id]');
     const n = nodeById(c.dataset.id);
-    enterEdit(c, n); c.focus(); activeContentId = n.id;
+    enterEdit(c, n); c.focus();
   });
   await settle(pg);
 }
@@ -310,7 +310,7 @@ test('undoing or redoing any change lands on the point that changed, in its text
   const pg = await fresh();
   const start = () => pg.evaluate(() => { closeIo(); clearSelection(); document.activeElement?.blur(); if (zoomRoot.id) zoomTo(null); pointSelection.clear(); const kid = mkNode('Kid'), two = mkNode('Two');
     two.children = [kid]; root.children = [mkNode('One'), two, mkNode('Three'), mkNode('Four')]; buildIndex(root, null); undoStack.length = redoStack.length = 0; markDirty(); render(); });
-  const at = () => pg.evaluate(() => { const c = document.querySelector('.node-cursor'), t = id => id && nodeById(id).text; return [t(activeContentId), c && t(c.dataset.id), root.children.map(n => n.text).join()]; });
+  const at = () => pg.evaluate(() => { const c = document.querySelector('.node-cursor'), t = id => id && nodeById(id).text; return [t(pointEdit.id), c && t(c.dataset.id), root.children.map(n => n.text).join()]; });
   for (const key of ['Control+d', 'Control+Shift+Backspace', 'Alt+ArrowUp', 'Tab', 'Enter']) for (const typing of key === 'Tab' || key === 'Enter' || key === 'Alt+ArrowUp' ? [true] : [true, false]) {
     await start(); await settle(pg);
     await pg.evaluate(typing => { const n = root.children[2]; if (typing) focusNodeAtOffset(n.id, 5); else moveRowCursor(n.id); }, typing);
@@ -332,7 +332,7 @@ test('undoing or redoing any change lands on the point that changed, in its text
   const far = await pg.evaluate(() => { const row = [...document.querySelectorAll('.node[data-id]')].find(e => e.getBoundingClientRect().top > 300); showBulletPopup(row.dataset.id, row.querySelector('.bullet')); return nodeById(row.dataset.id).text; });
   await pg.locator('#bpop .cmd-item', { hasText: 'Delete' }).first().click(); await settle(pg); const y = await pg.evaluate(() => scrollY);
   await pg.keyboard.press('Control+z'); await settle(pg); await pg.keyboard.type('OOPS'); await settle(pg);
-  assert.deepEqual(await pg.evaluate(() => [activeContentId, nodeById(document.querySelector('.node-cursor').dataset.id).text, root.children.some(n => /OOPS/.test(n.text)), root.children.length]), [null, far, false, 120]);
+  assert.deepEqual(await pg.evaluate(() => [pointEdit.id, nodeById(document.querySelector('.node-cursor').dataset.id).text, root.children.some(n => /OOPS/.test(n.text)), root.children.length]), [null, far, false, 120]);
   assert.ok(Math.abs(await pg.evaluate(() => scrollY) - y) < 60, 'the page stays where it was');
   // What keeps its own place keeps it: a selection, and a strip's field.
   await start(); await pg.evaluate(() => { const [a, b] = [root.children[2].id, root.children[3].id]; pointSelection.cursorTo(b); pointSelection.toggle(b); pointSelection.toggle(a); updateSelVisuals(); });
@@ -346,7 +346,7 @@ test('undoing or redoing any change lands on the point that changed, in its text
 test('undoing or redoing a table cell edit shows the row of the table, and the arrows carry on from it', { skip: skip() }, async () => {
   const pg = await fresh();
   // [row painted, point open, what holds focus, the number in the cell]
-  const at = () => pg.evaluate(() => { const c = document.querySelector('.node-cursor'); return [c ? nodeById(c.dataset.id).text.split(' ')[0] : null, activeContentId, document.activeElement.id, /Rope\s*\|\s*(\d+)/.exec(root.children[1].text)?.[1]]; });
+  const at = () => pg.evaluate(() => { const c = document.querySelector('.node-cursor'); return [c ? nodeById(c.dataset.id).text.split(' ')[0] : null, pointEdit.id, document.activeElement.id, /Rope\s*\|\s*(\d+)/.exec(root.children[1].text)?.[1]]; });
   const edit = async () => {
     await pg.evaluate(() => { closeIo(); clearSelection(); document.activeElement?.blur(); const t = mkNode('| Item | Cost |\n| --- | --- |\n| Rope | 10 |'); t.type = 'base';
       root.children = [mkNode('Before'), t, mkNode('After'), mkNode('Last')]; buildIndex(root, null); undoStack.length = redoStack.length = 0; markDirty(); render(); });
@@ -1150,7 +1150,7 @@ test('#1820 the row cursor clears 3:1 and a selection stays visible under forced
     root.children = [mkNode('One'), mkNode('Two'), mkNode('Three'), mkNode('Four')];
     buildIndex(root, null); markDirty(); render();
     const c = document.querySelectorAll('.node-content[data-id]')[1];
-    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
+    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus();
   });
   await settle(pg);
   await pg.keyboard.press('Escape'); await settle(pg);
@@ -1494,7 +1494,7 @@ test('#514 the # and : pickers apply by mouse and keyboard, land the caret after
   await pg.evaluate(() => {
     const c = document.querySelectorAll('.node-content[data-id]')[2];
     const n = nodeById(c.dataset.id);
-    enterEdit(c, n); c.focus(); activeContentId = n.id;
+    enterEdit(c, n); c.focus();
   });
   await settle(pg);
   const probe = () => pg.evaluate(() => {
@@ -1696,7 +1696,7 @@ test('#1912 a pointer resting on a caret menu never takes the highlight back fro
     await settle(pg);
     await pg.evaluate(() => {
       const all = document.querySelectorAll('.node-content[data-id]'), c = all[all.length - 1];
-      const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
+      const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus();
     });
     await settle(pg);
   };
@@ -1774,7 +1774,7 @@ test('a / command applied to a point carrying a pill keeps the pill', { skip: sk
   await pg.evaluate(() => {
     const c = document.querySelector('.node-content[data-id]');
     const n = nodeById(c.dataset.id);
-    enterEdit(c, n); c.focus(); activeContentId = n.id;
+    enterEdit(c, n); c.focus();
     const r = document.createRange(); r.selectNodeContents(c); r.collapse(false);
     const s = getSelection(); s.removeAllRanges(); s.addRange(r);
   });
@@ -2702,7 +2702,7 @@ test('#1459 every / and @ command the guide teaches selects that command in the 
       await pg.evaluate((prefix) => {
         root.children = [mkNode(prefix)]; buildIndex(root); markDirty(); render();
         const c = document.querySelector('.node-content[data-id]');
-        const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
+        const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus();
         const r = document.createRange(); r.selectNodeContents(c); r.collapse(false);
         const s = getSelection(); s.removeAllRanges(); s.addRange(r);
       }, prefix);
@@ -2763,13 +2763,13 @@ test('#1460 every control the guide points at is on screen under the name the gu
     agenda:   () => openAgenda(),
     timeline: () => openTimeline(),
     // renderGraph offers Nearby only when `graphAnchorId && nodeById(graphAnchorId)` -- "Nearby
-    // needs a point to centre on". graphAnchorNow() reads activeContentId, which after an earlier
+    // needs a point to centre on". graphAnchorNow() reads pointEdit.id, which after an earlier
     // example still names a point from a DOCUMENT THAT NO LONGER EXISTS: non-null, unresolvable,
     // so the scope silently falls back to This document and the button never renders. Putting the
     // caret in a live point is the provisioning, not a workaround.
     'link-graph': () => {
       const c = document.querySelector('.node-content[data-id]');
-      const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
+      const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus();
       graphAnchorId = null; openGraph();
     },
     hashtags:   () => document.querySelector('#logo-btn').click(),
@@ -2918,7 +2918,7 @@ test('#1463 a / block command replaces the marker and leaves the caret past it',
   const pg = await fresh();
   const startEditing = () => pg.evaluate(() => {
     const c = document.querySelector('.node-content[data-id]');
-    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
+    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus();
   });
   const pick = async (name) => {
     await pg.keyboard.type('/', { delay: 25 }); await settle(pg);
@@ -2979,7 +2979,7 @@ test('#1464 Escape from a command form returns to the builder, not behind it', {
   const pg = await fresh();
   await pg.evaluate(() => {
     const c = document.querySelector('.node-content[data-id]');
-    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
+    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus();
   });
   await pg.keyboard.type('Anchor', { delay: 15 });
   await pg.keyboard.press('Enter'); await settle(pg);
@@ -3292,7 +3292,7 @@ test('#1464 Enter on Cancel cancels, and Enter on the commit button still commit
       root.children = [mkNode('Anchor'), mkNode('')];
       buildIndex(root, null); markDirty(); render();
       const c = document.querySelectorAll('.node-content[data-id]')[1];
-      const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
+      const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus();
     });
     await settle(pg);
     await pg.keyboard.type('/', { delay: 25 }); await settle(pg);
@@ -3357,7 +3357,7 @@ test('#1465 the selection bar is reachable, announced, and does not steal Tab', 
     root.children = [mkNode('One'), mkNode('Two'), mkNode('Three'), mkNode('Four')];
     buildIndex(root, null); markDirty(); render();
     const c = document.querySelectorAll('.node-content[data-id]')[1];
-    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
+    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus();
   });
   await settle(pg);
   await pg.keyboard.press('Escape'); await settle(pg);
@@ -3409,7 +3409,7 @@ test('#1467 a base cell shows {2d6} on entry and keeps its frozen roll when unto
   const pg = await fresh();
   await pg.evaluate(() => {
     const c = document.querySelector('.node-content[data-id]');
-    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
+    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus();
   });
   await pg.keyboard.type('/', { delay: 22 }); await settle(pg);
   await pg.keyboard.type('base', { delay: 25 }); await settle(pg);
@@ -3466,7 +3466,7 @@ test('#1468 arrowing inside a base lands in the cell above and keeps what you ty
   const pg = await fresh();
   await pg.evaluate(() => {
     const c = document.querySelector('.node-content[data-id]');
-    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
+    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus();
   });
   await pg.keyboard.type('Shopping list', { delay: 15 });
   await pg.keyboard.press('Enter'); await settle(pg);
@@ -3543,7 +3543,7 @@ test('#1469 Sort and Calculate give the same column the same answer', { skip: sk
   const pg = await fresh();
   await pg.evaluate(() => {
     const c = document.querySelector('.node-content[data-id]');
-    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
+    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus();
   });
   await pg.keyboard.type('Kit', { delay: 15 });
   await pg.keyboard.press('Enter'); await settle(pg);
@@ -3862,7 +3862,7 @@ test('#1471 the cursor-state path agrees, and the refusals name their remedy', {
   const stand = async (i) => {
     await pg.evaluate(n => {
       const c = [...document.querySelectorAll('.node-content')][n];
-      pointSelection.cursorTo(c.dataset.id); activeContentId = null;
+      commitActiveEdit(); pointSelection.cursorTo(c.dataset.id);
       const a = document.getElementById('a11y-live'); if (a) a.textContent = '';
     }, i);
     await settle(pg);
@@ -3887,7 +3887,7 @@ test('#1471 the cursor-state path agrees, and the refusals name their remedy', {
   // the sibling that was silent for the same reason: a priority needs a state to hang off
   await pg.evaluate(() => {
     const c = [...document.querySelectorAll('.node-content')][2];
-    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
+    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus();
     const a = document.getElementById('a11y-live'); if (a) a.textContent = '';
   });
   await settle(pg);
@@ -3909,7 +3909,7 @@ test('#1851 the row cursor cycles state and priority, copies a link and opens th
   });
   await settle(pg);
   await pg.keyboard.press('Escape'); await settle(pg);
-  const cursor = await pg.evaluate(() => ({ editing: activeContentId, sel: pointSelection.size, on: pointSelection.cursor === root.children[0].id }));
+  const cursor = await pg.evaluate(() => ({ editing: pointEdit.id, sel: pointSelection.size, on: pointSelection.cursor === root.children[0].id }));
   assert.deepEqual(cursor, { editing: null, sel: 0, on: true }, 'precondition: standing on the first point, not editing, nothing selected');
   const press = async (k) => pg.evaluate(k => {
     const ev = new KeyboardEvent('keydown', { key: k, ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true });
@@ -3920,7 +3920,7 @@ test('#1851 the row cursor cycles state and priority, copies a link and opens th
   assert.equal(await press('P'), true);
   assert.match(await pg.evaluate(() => root.children[0].text), /^#TODO \[#A\] Call Rosa$/, 'P gave it a priority');
   assert.equal(await pg.evaluate(() => root.children[1].text), 'Buy milk', 'only the cursor point moved');
-  assert.equal(await pg.evaluate(() => activeContentId), null, 'and it stayed out of edit');
+  assert.equal(await pg.evaluate(() => pointEdit.id), null, 'and it stayed out of edit');
   assert.equal(await press('L'), true, 'L copies the cursor point\'s link');
   await pg.keyboard.press('Shift+F10'); await settle(pg);
   assert.equal(await pg.evaluate(() => document.getElementById('bpop')?.classList.contains('on') && bpopReturnFocus === root.children[0].id), true,
@@ -4012,7 +4012,7 @@ test('#1473 the docked strips are named, and say so when they appear', { skip: s
   const said = () => pg.evaluate(() => (document.getElementById('a11y-live').textContent || '').trim());
   const caretTo = (i) => pg.evaluate(n => {
     const c = [...document.querySelectorAll('.node-content')][n];
-    const node = nodeById(c.dataset.id); enterEdit(c, node); c.focus(); activeContentId = node.id;
+    const node = nodeById(c.dataset.id); enterEdit(c, node); c.focus();
     updateFnPanel(node); updateBlPanel(node.id);
   }, i);
   const named = (sel) => pg.evaluate(s => {
@@ -4294,7 +4294,7 @@ test('#1464 every point-actions row leaves focus somewhere usable', { skip: skip
       root.children.forEach(n => { nodeMap.set(n.id, n); parentMap.set(n.id, root); });
       if (typeof promoteLoadedShorthand === 'function') promoteLoadedShorthand(root);
       buildIndex(root, null); markDirty(); render();
-      const c = document.querySelectorAll('.node-content')[0]; c.focus(); activeContentId = c.dataset.id;
+      const c = document.querySelectorAll('.node-content')[0]; c.focus();
     });
     await settle(pg);
     await pg.keyboard.press('Shift+F10'); await settle(pg);
@@ -4346,7 +4346,7 @@ test('#1464 B3/B5: forms hand the caret back, and Tab stays in the menu', { skip
       root.children.forEach(n => { nodeMap.set(n.id, n); parentMap.set(n.id, root); });
       if (typeof promoteLoadedShorthand === 'function') promoteLoadedShorthand(root);
       buildIndex(root, null); markDirty(); render();
-      const c = document.querySelectorAll('.node-content')[0]; c.focus(); activeContentId = c.dataset.id;
+      const c = document.querySelectorAll('.node-content')[0]; c.focus();
     });
     await settle(pg);
     await pg.keyboard.press('Shift+F10'); await settle(pg);
@@ -4394,7 +4394,7 @@ test('#1464 B3/B5: forms hand the caret back, and Tab stays in the menu', { skip
     root.children = [mkNode('Buy milk'), mkNode('Second')];
     root.children.forEach(n => { n.type = 'ul'; nodeMap.set(n.id, n); parentMap.set(n.id, root); });
     buildIndex(root, null); markDirty(); render();
-    const c = document.querySelectorAll('.node-content')[0]; c.focus(); activeContentId = c.dataset.id;
+    const c = document.querySelectorAll('.node-content')[0]; c.focus();
   });
   await settle(pg);
   await pg.keyboard.press('Shift+F10'); await settle(pg);
@@ -4428,7 +4428,7 @@ test('#1927 a keyboard-activated point-menu row does not swallow the next click;
     root.children = [mkNode('Task'), mkNode('Two')];
     root.children.forEach(n => { n.type = 'ul'; nodeMap.set(n.id, n); parentMap.set(n.id, root); });
     buildIndex(root, null); markDirty(); render();
-    const c = document.querySelectorAll('.node-content')[0]; c.focus(); activeContentId = c.dataset.id;
+    const c = document.querySelectorAll('.node-content')[0]; c.focus();
   });
   await settle(pg);
   const row = label => pg.evaluate(l => [...document.querySelectorAll('#bpop .bpop-type, #bpop .cmd-item')]
@@ -4443,7 +4443,7 @@ test('#1927 a keyboard-activated point-menu row does not swallow the next click;
   await pg.mouse.click(save.x, save.y); await settle(pg);
   assert.deepEqual(await pg.evaluate(() => root.children[0].props), [{ key: 'status', val: 'open' }], 'the first real click on Save acts');
   // the negative case: a real press on a row still arms the swallow for its fall-through click
-  await pg.evaluate(() => { const c = document.querySelectorAll('.node-content')[1]; c.focus(); activeContentId = c.dataset.id; });
+  await pg.evaluate(() => { const c = document.querySelectorAll('.node-content')[1]; c.focus(); });
   await pg.keyboard.press('Shift+F10'); await settle(pg);
   const box = await pg.evaluate(() => { const r = document.querySelector('#bpop .bpop-type').getBoundingClientRect();
     return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
@@ -4482,7 +4482,7 @@ test('#1705 confirming a dialog hands focus back where dismissing does', { skip:
       root.children = [mkNode('Task'), mkNode('Two')];
       root.children.forEach(n => { n.type = 'ul'; nodeMap.set(n.id, n); parentMap.set(n.id, root); });
       buildIndex(root, null); markDirty(); render();
-      const c = document.querySelectorAll('.node-content')[0]; c.focus(); activeContentId = c.dataset.id;
+      const c = document.querySelectorAll('.node-content')[0]; c.focus();
     });
     await settle(pg);
     await pg.keyboard.press('Shift+F10'); await settle(pg);
@@ -4551,7 +4551,7 @@ test('#1465 C2 F6 reaches the Linked from rows, and comes back to the caret', { 
     });
     buildIndex(root, null); markDirty(); render();
     const c = [...document.querySelectorAll('.node-content')].find(e => e.dataset.id === target.id);
-    enterEdit(c, nodeById(c.dataset.id)); c.focus(); activeContentId = c.dataset.id;
+    enterEdit(c, nodeById(c.dataset.id)); c.focus();
     setCaretByOffset(c, 6);                        // mid-word, so a restore has something to prove
   });
   await settle(pg);
@@ -4597,7 +4597,7 @@ test('#1465 C2 F6 reaches the Linked from rows, and comes back to the caret', { 
     s.type = 'ul'; plan.children.push(s); nodeMap.set(s.id, s); parentMap.set(s.id, plan);
     buildIndex(root, null); markDirty(); render();
     const c = [...document.querySelectorAll('.node-content')].find(e => e.dataset.id === target.id);
-    enterEdit(c, nodeById(c.dataset.id)); c.focus(); activeContentId = c.dataset.id;
+    enterEdit(c, nodeById(c.dataset.id)); c.focus();
     setCaretByOffset(c, 6);
   });
   await settle(pg2);
@@ -4633,7 +4633,7 @@ test('#1465 C2 F6 reaches the Linked from rows, and comes back to the caret', { 
     s.type = 'ul'; plan.children.push(s); nodeMap.set(s.id, s); parentMap.set(s.id, plan);
     buildIndex(root, null); markDirty(); render();
     const c = [...document.querySelectorAll('.node-content')].find(e => e.dataset.id === target.id);
-    enterEdit(c, nodeById(c.dataset.id)); c.focus(); activeContentId = c.dataset.id;
+    enterEdit(c, nodeById(c.dataset.id)); c.focus();
   });
   await settle(pg3);
   await pg3.keyboard.press('Tab'); await settle(pg3);
@@ -4659,7 +4659,7 @@ test('#1795 arrowing between points leaves the generation alone, and an edit sti
     pts.forEach(n => { n.type = 'ul'; });
     root.children = pts; buildIndex(root, null); markDirty(); render();
     const c = document.querySelector(`.node-content[data-id="${pts[0].id}"]`);
-    enterEdit(c, pts[0]); c.focus(); activeContentId = pts[0].id;
+    enterEdit(c, pts[0]); c.focus();
     const dt = window.displayText;
     window.__forMatch = 0;
     window.displayText = function (n, o) { if (o && o.forMatch) window.__forMatch++; return dt.apply(this, arguments); };
@@ -4768,7 +4768,7 @@ test('#1465 C2 every docked panel is reachable, and F6 is unclaimed when none is
     } else {
       await pg.evaluate(() => {
         const c = [...document.querySelectorAll('.node-content')].find(e => e.dataset.id === window.__targetId);
-        enterEdit(c, nodeById(c.dataset.id)); c.focus(); activeContentId = c.dataset.id;
+        enterEdit(c, nodeById(c.dataset.id)); c.focus();
       });
       if (mode === 'var') await pg.keyboard.press('Control+Shift+V');
       await settle(pg);
@@ -4863,7 +4863,7 @@ test('#1490 Escape leaves a cursor you can hear, and Enter gets back into that p
     root.children.forEach(n => { n.type = 'ul'; nodeMap.set(n.id, n); parentMap.set(n.id, root); });
     buildIndex(root, null); markDirty(); render();
     const c = document.querySelectorAll('.node-content')[1];
-    enterEdit(c, nodeById(c.dataset.id)); c.focus(); activeContentId = c.dataset.id;
+    enterEdit(c, nodeById(c.dataset.id)); c.focus();
   });
   await settle(pg);
   const st = () => pg.evaluate(() => {
@@ -4908,7 +4908,7 @@ test('#1490 Escape leaves a cursor you can hear, and Enter gets back into that p
     root.children.forEach(n => { n.type = 'ul'; nodeMap.set(n.id, n); parentMap.set(n.id, root); });
     buildIndex(root, null); markDirty(); render();
     const c = document.querySelectorAll('.node-content')[1];
-    enterEdit(c, nodeById(c.dataset.id)); c.focus(); activeContentId = c.dataset.id;
+    enterEdit(c, nodeById(c.dataset.id)); c.focus();
   });
   await settle(pg2);
   await pg2.keyboard.press('Escape'); await settle(pg2);
@@ -4930,7 +4930,7 @@ test('#1822 the tree, its pills and the row cursor read as what they are to assi
     root.children[1].type = 'base';
     buildIndex(root, null); markDirty(); render();
     const c = document.querySelectorAll('.node-content')[0];
-    enterEdit(c, nodeById(c.dataset.id)); c.focus(); activeContentId = c.dataset.id;
+    enterEdit(c, nodeById(c.dataset.id)); c.focus();
   });
   await settle(pg);
   await pg.keyboard.press('End'); await pg.keyboard.type(' {2d6}', { delay: 30 }); await settle(pg);
@@ -5034,7 +5034,7 @@ test('#1244 an imported source is citable by its own key, and both doors offer i
   // P2 door one: the Cite-footnote picker offers it, named by its text rather than by an opaque id.
   await pg.evaluate(() => {
     const c = [...document.querySelectorAll('.node-content')].find(e => e.dataset.id === window.__claimId);
-    enterEdit(c, nodeById(c.dataset.id)); c.focus(); activeContentId = c.dataset.id;
+    enterEdit(c, nodeById(c.dataset.id)); c.focus();
     openCitePicker(window.__claimId, { offset: editableText(c).length });
   });
   await settle(pg);
@@ -5289,7 +5289,7 @@ test('#1496 Enter on a focused in-content control acts once and chains, on every
     // came out clean and mis-stated the precondition.
     await pg.evaluate(() => {
       const c = document.querySelector('.node-content');
-      enterEdit(c, nodeById(c.dataset.id)); c.focus(); activeContentId = c.dataset.id;
+      enterEdit(c, nodeById(c.dataset.id)); c.focus();
     });
     await pg.keyboard.type(typed, { delay: 18 }); await settle(pg);
     await pg.keyboard.press('Escape'); await settle(pg);
@@ -5329,7 +5329,7 @@ test('#1496 the row-cursor Enter still works when nothing else handled the key',
     root.children.forEach(n => { n.type = 'ul'; nodeMap.set(n.id, n); parentMap.set(n.id, root); });
     buildIndex(root, null); markDirty(); render();
     const c = document.querySelectorAll('.node-content')[1];
-    enterEdit(c, nodeById(c.dataset.id)); c.focus(); activeContentId = c.dataset.id;
+    enterEdit(c, nodeById(c.dataset.id)); c.focus();
   });
   await settle(pg);
   await pg.keyboard.press('Escape'); await settle(pg);
@@ -5363,7 +5363,7 @@ test('#1497 a dialog opened from the point menu takes focus, holds Tab, and Esca
     promoteInlineShorthand(root.children[1]);
     buildIndex(root, null); markDirty(); render();
     const c = [...document.querySelectorAll('.node-content')][1];
-    enterEdit(c, nodeById(c.dataset.id)); c.focus(); activeContentId = c.dataset.id;
+    enterEdit(c, nodeById(c.dataset.id)); c.focus();
   });
   await settle(pg);
   const before = await pg.evaluate(() => root.children.map(n => n.text));
@@ -5654,7 +5654,7 @@ test('#1526 a query base names its rows the way the points read', { skip: skip()
   const pg = await fresh();
   await pg.evaluate(() => {
     const c = document.querySelector('.node-content[data-id]');
-    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
+    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus();
   });
   await pg.keyboard.type('Payroll {= 3 * 400} #pay', { delay: 12 });
   await pg.keyboard.press('Enter'); await settle(pg);
@@ -5908,7 +5908,7 @@ test('#1935 sequence and query pills edit from the keyboard, an oracle edits as 
     await settle(pg);
     await pg.evaluate(() => {
       const c = document.querySelector('.node-content[data-id]'); const n = nodeById(c.dataset.id);
-      enterEdit(c, n); c.focus(); activeContentId = n.id;
+      enterEdit(c, n); c.focus();
     });
     await settle(pg);
     await pg.evaluate(back => {
@@ -6045,7 +6045,7 @@ test('#1500 convert() names the failure it actually had, on the pill and in the 
   // SURFACE 2 — the repair dialog, driven through its own field
   await pg.evaluate(() => {
     const c = document.querySelector('.node-content[data-id]');
-    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
+    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus();
   });
   await pg.keyboard.type('@math', { delay: 14 }); await settle(pg);
   await pg.evaluate(() => document.querySelector('#io-card .builder-insert-btn')?.click());
@@ -6079,7 +6079,7 @@ test('#1501 a colon-less generate keyword survives whole, and the repair does no
   const type = async (text) => {
     await pg.evaluate(() => {
       const c = document.querySelector('.node-content[data-id]');
-      const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
+      const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus();
       window.__live = []; const el = document.getElementById('a11y-live');
       new MutationObserver(() => window.__live.push(el.textContent)).observe(el, { childList: true, characterData: true, subtree: true });
       // DIAGNOSIS, not assertion. This check failed in CI on unrelated PRs (4d913df, run 1694,
@@ -6145,7 +6145,7 @@ test('#1501 a colon-less generate keyword survives whole, and the repair does no
   // baked the raw token into the visible text and into the Markdown export.
   await pg.evaluate(() => {
     const c = document.querySelector('.node-content[data-id]');
-    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
+    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus();
     setCaretByOffset(c, editableText(c).indexOf('3x') + 2);
   });
   await settle(pg);
@@ -6379,7 +6379,7 @@ test('#1536 a copy that falls back to execCommand gives the caret back', { skip:
       root.children.forEach(n => { nodeMap.set(n.id, n); parentMap.set(n.id, root); });
       buildIndex(root, null); markDirty(); render();
       const c = document.querySelectorAll('.node-content')[0];
-      c.focus(); activeContentId = c.dataset.id;
+      c.focus();
       // put the caret in the MIDDLE, so a restore that only refocuses is distinguishable from one
       // that puts the insertion point back where it was
       const sel = window.getSelection(), r = document.createRange();
@@ -6494,7 +6494,7 @@ test('#1585 every copy door says what the clipboard did, and a refused cut can b
   });
   const editFirst = (pg) => pg.evaluate(() => {
     const c = document.querySelector('.node-content[data-id]');
-    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
+    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus();
   });
   const selectTwo = async (pg) => {
     await editFirst(pg); await settle(pg);
@@ -6607,7 +6607,7 @@ test('#1621 refused selection copy tells you to Escape before in-app paste', { s
   await settle(pg);
   await pg.evaluate(() => {
     const c = document.querySelector('.node-content[data-id]');
-    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
+    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus();
   });
   await settle(pg);
   await pg.keyboard.press('Escape');
@@ -6773,7 +6773,7 @@ test('#1505 a brace that is about to be deleted says so, and one that stays stil
       root.children = [n]; nodeMap.set(n.id, n); parentMap.set(n.id, root);
       buildIndex(root, null); markDirty(); render();
       const c = document.querySelectorAll('.node-content')[0];
-      c.focus(); activeContentId = c.dataset.id;
+      c.focus();
       const a = document.getElementById('a11y-live'); if (a) a.textContent = '';
     });
     await settle(pg);
@@ -6835,7 +6835,7 @@ test('G6 a deck over a named table deals distinct entries, and an over-ask says 
     const n = mkNode(''); n.type = 'ul';
     root.children = [n]; nodeMap.set(n.id, n); parentMap.set(n.id, root);
     buildIndex(root, null); markDirty(); render();
-    const c = document.querySelector('.node-content'); c.focus(); activeContentId = c.dataset.id;
+    const c = document.querySelector('.node-content'); c.focus();
   });
   await settle(pg);
   await pg.keyboard.type('{rule loot: sword | shield | gold | gem}', { delay: 5 });
@@ -6844,7 +6844,7 @@ test('G6 a deck over a named table deals distinct entries, and an over-ask says 
   await pg.evaluate(() => {   // a second point to type into, focused like a click would
     const n = mkNode(''); n.type = 'ul'; root.children.push(n); nodeMap.set(n.id, n); parentMap.set(n.id, root);
     buildIndex(root, null); markDirty(); render();
-    const c = document.querySelectorAll('.node-content')[1]; c.focus(); activeContentId = c.dataset.id;
+    const c = document.querySelectorAll('.node-content')[1]; c.focus();
   });
   await settle(pg);
   await pg.keyboard.type('Hoard {shuffle 3: {loot}} Pile {shuffle 9: {loot}}', { delay: 5 });
@@ -6919,14 +6919,14 @@ test('G4 /reroll re-rolls every random pill in the point as one undo step and on
   const read = () => pg.evaluate(() => {
     const n = root.children[0];
     return { a: n.vars.find(v => v.name === 'a')?.rolled, dice: n.dice.map(d => d.total), math: JSON.stringify(n.math),
-      snaps: undoStack.filter(e => e.kind !== 'text').length, editing: activeContentId === n.id };
+      snaps: undoStack.filter(e => e.kind !== 'text').length, editing: pointEdit.id === n.id };
   });
   const before = await read();
   assert.deepEqual([before.a, before.dice], ['1', [2, 1]], 'typed at the floor: ' + JSON.stringify(before));
   // Back into the point with the caret at its end, then the command by real keystrokes.
   await pg.evaluate(() => {
     const c = document.querySelector('.node-content[data-id]'), n = nodeById(c.dataset.id);
-    enterEdit(c, n); c.focus(); activeContentId = n.id; setCaretByOffset(c, editableText(c).length);
+    enterEdit(c, n); c.focus(); setCaretByOffset(c, editableText(c).length);
     window.__hi = true;
   });
   await settle(pg);
@@ -6983,7 +6983,7 @@ test('G5 face(c, n) reads the dice of a captured roll, follows a re-roll, and a 
   // Re-roll the point by real keystrokes; every face must follow.
   await pg.evaluate(() => {
     const c = document.querySelector('.node-content[data-id]'), n = nodeById(c.dataset.id);
-    enterEdit(c, n); c.focus(); activeContentId = n.id; setCaretByOffset(c, editableText(c).length);
+    enterEdit(c, n); c.focus(); setCaretByOffset(c, editableText(c).length);
     window.__hi = true;
   });
   await settle(pg);
@@ -6996,7 +6996,7 @@ test('G5 face(c, n) reads the dice of a captured roll, follows a re-roll, and a 
   // The function menu offers face while typing a calculation.
   await pg.evaluate(() => {
     const c = document.querySelector('.node-content[data-id]'), n = nodeById(c.dataset.id);
-    enterEdit(c, n); c.focus(); activeContentId = n.id; setCaretByOffset(c, editableText(c).length);
+    enterEdit(c, n); c.focus(); setCaretByOffset(c, editableText(c).length);
   });
   await settle(pg);
   await pg.keyboard.type(' {= fac', { delay: 5 }); await settle(pg);
@@ -7014,7 +7014,7 @@ test('#1538 {deck: …} teaches the mode and never becomes a pill, while {shuffl
       root.children = [n]; nodeMap.set(n.id, n); parentMap.set(n.id, root);
       buildIndex(root, null); markDirty(); render();
       const c = document.querySelectorAll('.node-content')[0];
-      c.focus(); activeContentId = c.dataset.id;
+      c.focus();
       const a = document.getElementById('a11y-live'); if (a) a.textContent = '';
     });
     await settle(pg);
@@ -7080,7 +7080,7 @@ test('#1591 a keyword with a tail its parser rejects stays text as announced, an
       root.children = [n]; nodeMap.set(n.id, n); parentMap.set(n.id, root);
       buildIndex(root, null); markDirty(); render();
       const c = document.querySelectorAll('.node-content')[0];
-      c.focus(); activeContentId = c.dataset.id;
+      c.focus();
       const a = document.getElementById('a11y-live'); if (a) a.textContent = '';
     });
     await settle(pg);
@@ -7247,7 +7247,7 @@ test('#1506 an enabled Save that refuses says why, and a valid one still saves',
       explanation: document.getElementById(ae?.getAttribute('aria-errormessage'))?.innerText,
       // #io-card is never removed, only emptied: openness is the backdrop's `on` class
       stillOpen: document.getElementById('io-back')?.classList.contains('on') === true,
-      props: JSON.stringify((nodeById(activeContentId) || root.children[0]).props || []),
+      props: JSON.stringify((nodeById(pointEdit.id) || root.children[0]).props || []),
     };
   });
   const open = (fn, id) => pg.evaluate(([f, i]) => { window[f](i); }, [fn, id]);
@@ -8467,7 +8467,7 @@ test('#1512 an open dialog owns its keys, and the outline still owns its own', {
   await settle(pg);
   await pg.evaluate(() => {
     const c = document.querySelectorAll('.node-content')[0];
-    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
+    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus();
   });
   await settle(pg);
   await pg.keyboard.press('Escape');
@@ -8493,7 +8493,7 @@ test('#1512 an open dialog owns its keys, and the outline still owns its own', {
   await settle(pg);
   await pg.evaluate(() => {
     const c = document.querySelectorAll('.node-content')[0];
-    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
+    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus();
   });
   await settle(pg);
   await pg.keyboard.press('Escape');            // row-cursor state
@@ -9124,20 +9124,20 @@ test('#1515 every toolbar strip hands the caret back to the interrupted edit', {
     root.children.forEach(n => { nodeMap.set(n.id, n); parentMap.set(n.id, root); });
     root.gamelog = { targetId: root.children[2].id };        // the chronicle needs a home point
     buildIndex(root, null); markDirty(); render();
-    chromeReturn = null; activeContentId = null; lastEdit = null;
+    forgetDocumentCaret();
     pointSelection.clear();
     const l = document.getElementById('a11y-live'); if (l) l.textContent = '';
   });
   const editBeta = () => pg.evaluate(() => {
     const el = document.querySelectorAll('.node-content')[1];
-    const n = nodeById(el.dataset.id); enterEdit(el, n); el.focus(); activeContentId = n.id;
+    const n = nodeById(el.dataset.id); enterEdit(el, n); el.focus();
     setCaretByOffset(el, 3);
     return n.id;
   });
   const state = () => pg.evaluate(() => {
     const a = document.activeElement, sel = window.getSelection();
     return {
-      tag: a.tagName, id: activeContentId,
+      tag: a.tagName, id: pointEdit.id,
       caret: (a.classList?.contains('node-content') && sel?.anchorOffset != null) ? sel.anchorOffset : null,
       cursor: document.querySelector('.node-cursor')?.textContent?.trim() ?? null,
       live: (document.getElementById('a11y-live')?.textContent || '').trim(),
@@ -9219,7 +9219,7 @@ test('#1515 every toolbar strip hands the caret back to the interrupted edit', {
     [p, sib].forEach(n => { nodeMap.set(n.id, n); parentMap.set(n.id, root); });
     nodeMap.set(kid.id, kid); parentMap.set(kid.id, p);
     buildIndex(root, null); markDirty(); render();
-    chromeReturn = null; activeContentId = null; lastEdit = null;
+    forgetDocumentCaret();
     moveRowCursor(kid.id, { silent: true });
     p.collapsed = true; markDirty(); render();
     const l = document.getElementById('a11y-live'); if (l) l.textContent = '';
@@ -9267,7 +9267,7 @@ test('#1516 the touch Insert-a-pill button opens the menu at any caret', { skip:
     root.children = [n]; nodeMap.set(n.id, n); parentMap.set(n.id, root);
     buildIndex(root, null); markDirty(); render();
     const el = document.querySelector('.node-content');
-    enterEdit(el, n); el.focus(); activeContentId = n.id;
+    enterEdit(el, n); el.focus();
     if (t) document.execCommand('insertText', false, t);
   }, text);
   // pointerdown+pointerup, because ebBtn acts on pointerup gated on movement slop — a .click()
@@ -9471,10 +9471,10 @@ test('#1884 #1882 landscape phone: the toolbar steps aside mid-edit, and undo na
   await pg.evaluate(() => {
     root.children = ['Alpha', 'Beta', 'Gamma'].map(t => mkNode(t)); buildIndex(root, null); markDirty(); render();
     const c = document.querySelector('.node-content[data-id]'); const n = nodeById(c.dataset.id);
-    enterEdit(c, n); c.focus(); activeContentId = n.id; updateEditBar();
+    enterEdit(c, n); c.focus(); updateEditBar();
   });
   assert.deepEqual(await toolbar(), { bar: true, toolbar: 'hidden' }, 'editing: the edit bar is up and the toolbar is out of the way');
-  await pg.evaluate(() => { document.activeElement.blur(); activeContentId = null; updateEditBar(); });
+  await pg.evaluate(() => { document.activeElement.blur(); updateEditBar(); });
   assert.deepEqual(await toolbar(), { bar: false, toolbar: 'visible' }, 'done editing: the toolbar is back');
   const said = await pg.evaluate(() => {
     deleteNode(root.children[1].id);
@@ -9496,7 +9496,7 @@ test('Done on the phone edit bar only finishes the edit, whatever its tap uncove
     buildIndex(root); markDirty(); render();
   });
   const line = pg.locator('#outline .node-content').first(), done = pg.locator('#eb-done');
-  const after = () => pg.evaluate(() => ({ editing: activeContentId, dialog: ioBack.classList.contains('on'), bar: quickBar.classList.contains('on') }));
+  const after = () => pg.evaluate(() => ({ editing: pointEdit.id, dialog: ioBack.classList.contains('on'), bar: quickBar.classList.contains('on') }));
   const finished = { editing: null, dialog: false, bar: true };
 
   await line.tap(); await done.tap(); await settle(pg);
@@ -9646,7 +9646,7 @@ test('#1582 an inbox set past an empty slot keeps its number through Save and Op
   await settle(pg);
   await pg.evaluate(() => {
     const el = [...document.querySelectorAll('.node-content[data-id]')].find(e => nodeById(e.dataset.id).text === 'Gamma');
-    const n = nodeById(el.dataset.id); enterEdit(el, n); el.focus(); activeContentId = n.id;
+    const n = nodeById(el.dataset.id); enterEdit(el, n); el.focus();
   });
   await settle(pg);
   await pg.keyboard.press('Control+Alt+Digit3');
@@ -9667,7 +9667,7 @@ test('#1582 an inbox set past an empty slot keeps its number through Save and Op
 
   // The user-visible half: what each capture chord now targets. Nothing is current, so an empty
   // slot cannot adopt a point and has to say it is empty.
-  const idle = () => pg.evaluate(() => { activeContentId = null; pointSelection.clear(); document.activeElement?.blur?.(); });
+  const idle = () => pg.evaluate(() => { pointSelection.clear(); document.activeElement?.blur?.(); });
   const chip = () => pg.evaluate(() => document.querySelector('.cap-dest-name-btn')?.textContent.trim() ?? null);
   await idle();
   await pg.keyboard.press('Control+Shift+Digit3');
@@ -9968,7 +9968,7 @@ test('autosave landing in the middle of a draft leaves it one undo step, in ever
 // KEY does — a source pin sees the listener and not the swallow.
 //
 // The negative half is the reason this is an allow-list rather than "forward every chord": the
-// global handler claims Ctrl+V whenever `activeContentId == null` (always, inside a strip) and
+// global handler claims Ctrl+V whenever `pointEdit.id == null` (always, inside a strip) and
 // Ctrl+C / Ctrl+X whenever points are selected. Those four are driven too.
 test('#1519 undo reaches the document from inside a strip, and the text chords stay in the box', { skip: skip() }, async () => {
   const pg = await fresh();
@@ -10255,7 +10255,7 @@ test('#1520 every command name and description renders inside the builder nav', 
         root.children = [n]; nodeMap.set(n.id, n); parentMap.set(n.id, root);
         buildIndex(root, null); markDirty(); render();
         const el = document.querySelector('.node-content');
-        enterEdit(el, n); el.focus(); activeContentId = n.id;
+        enterEdit(el, n); el.focus();
       });
       await settle(pg);
       await pg.evaluate((sg) => document.execCommand('insertText', false, sg), sigil);
@@ -10293,7 +10293,7 @@ test('#1520 every command name and description renders inside the builder nav', 
 });
 
 // 78. #1521 — the verbosity dial called a bare `render()`, which tears down the active
-// contenteditable: `activeElement` fell to BODY, `activeContentId` to null, and the next characters
+// contenteditable: `activeElement` fell to BODY, `pointEdit.id` to null, and the next characters
 // typed vanished. Driven because the finding is where the caret IS afterwards and whether the next
 // keystroke lands — neither is visible to a source pin.
 //
@@ -10310,13 +10310,13 @@ test('#1521 every verbosity door keeps the caret, and the next keystroke lands',
     buildIndex(root, null); markDirty(); render();
     const el = document.querySelector('.node-content');
     const n = nodeById(el.dataset.id);
-    enterEdit(el, n); el.focus(); activeContentId = n.id; setCaretByOffset(el, 8);
+    enterEdit(el, n); el.focus(); setCaretByOffset(el, 8);
     return n.id;
   });
   const st = () => pg.evaluate(() => {
     const el = document.querySelector('.node-content[data-editing]');
     return {
-      ae: document.activeElement.tagName, id: activeContentId,
+      ae: document.activeElement.tagName, id: pointEdit.id,
       caret: el ? getCaretOffset(el) : null,
       tier: [...document.body.classList].find(x => x.startsWith('v-')),
       text: root.children[0].text,
@@ -10371,12 +10371,12 @@ test('#1521 every verbosity door keeps the caret, and the next keystroke lands',
     root.children = ['Alpha'].map(t => { const n = mkNode(t); n.type = 'ul'; return n; });
     root.children.forEach(n => { nodeMap.set(n.id, n); parentMap.set(n.id, root); });
     buildIndex(root, null); markDirty(); render();
-    document.activeElement.blur(); activeContentId = null;
+    document.activeElement.blur();
   });
   await settle(pg);
   await pg.evaluate(() => toggleVerbosity(1));
   await settle(pg);
-  assert.equal(await pg.evaluate(() => activeContentId), null,
+  assert.equal(await pg.evaluate(() => pointEdit.id), null,
     'with nothing being edited the dial must not pull the caret into a point');
   await pg.close();
 });
@@ -10394,7 +10394,7 @@ test('#1522 a document swap leaves the arrows working, not scrolling', { skip: s
     inFlat: pointSelection.cursor != null && flatIndex.has(pointSelection.cursor),
     rows: flatRows.length, cursors: document.querySelectorAll('.node-cursor').length,
     live: (document.getElementById('a11y-live') || {}).textContent?.trim() || '',
-    scrollY: Math.round(window.scrollY), activeContentId,
+    scrollY: Math.round(window.scrollY), editing: pointEdit.id,
   }));
   const seed = () => pg.evaluate(() => {
     nodeMap.clear(); parentMap.clear(); nodeMap.set(root.id, root);
@@ -10402,7 +10402,7 @@ test('#1522 a document swap leaves the arrows working, not scrolling', { skip: s
     root.children.forEach(n => { nodeMap.set(n.id, n); parentMap.set(n.id, root); });
     pointSelection.clear();
     buildIndex(root, null); markDirty(); render();
-    document.activeElement.blur(); activeContentId = null;
+    document.activeElement.blur();
     const l = document.getElementById('a11y-live'); if (l) l.textContent = '';
   });
 
@@ -10486,7 +10486,7 @@ test('#1522 a document swap leaves the arrows working, not scrolling', { skip: s
   await settle(pg);
   await pg.keyboard.press('Enter');
   await settle(pg);
-  assert.ok(await pg.evaluate(() => activeContentId != null),
+  assert.ok(await pg.evaluate(() => pointEdit.id != null),
     'and Enter is still the way back into the point');
   await pg.close();
 });
@@ -11547,7 +11547,7 @@ test('#1616 Enter and Tab while editing stamp the point and keep structural and 
       await pg.evaluate(() => {
         const c = [...document.querySelectorAll('.node-content[data-id]')].find(el => nodeById(el.dataset.id)?.text === '');
         const n = nodeById(c.dataset.id);
-        enterEdit(c, n); c.focus(); activeContentId = n.id;
+        enterEdit(c, n); c.focus();
       });
       await settle(pg);
     }
@@ -11676,7 +11676,7 @@ test('#1573 zooming into a childless point does not leave a point behind', { ski
   await settle(pg);
   await pg.evaluate(() => {
     const c = document.querySelector('.node-content[data-id]');
-    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id;
+    const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus();
   });
   await pg.keyboard.type('real content', { delay: 4 });
   await settle(pg);
@@ -11725,7 +11725,7 @@ test('opening a point by tap is for reading: no edit, no keyboard, and the ways 
     root.children = [i, b, mkNode('Empty')]; buildIndex(root, null); markDirty(); render();
   });
   await settle(pg);
-  const now = () => pg.evaluate(() => ({ open: zoomRoot.id && nodeById(zoomRoot.id).text, edit: activeContentId != null || document.activeElement.isContentEditable, bar: editBar.classList.contains('on') }));
+  const now = () => pg.evaluate(() => ({ open: zoomRoot.id && nodeById(zoomRoot.id).text, edit: pointEdit.id != null || document.activeElement.isContentEditable, bar: editBar.classList.contains('on') }));
   const reading = t => ({ open: t, edit: false, bar: false });
   const bullet = t => pg.locator('.node-row', { hasText: t }).first().locator('.bullet');
   for (const t of ['Ideas', 'Empty']) {
@@ -11756,7 +11756,7 @@ test('opening a point by tap is for reading: no edit, no keyboard, and the ways 
   // Opened from a hardware keyboard, the caret lands in the list as it does on a desktop.
   await pg.evaluate(() => { zoomRoot.home(); render(); focusNode(root.children[0].id); }); await settle(pg);
   await pg.keyboard.press('Control+Enter'); await settle(pg);
-  assert.deepEqual(await pg.evaluate(() => [nodeById(zoomRoot.id).text, nodeById(activeContentId)?.text]), ['Ideas', 'Tram early']);
+  assert.deepEqual(await pg.evaluate(() => [nodeById(zoomRoot.id).text, nodeById(pointEdit.id)?.text]), ['Ideas', 'Tram early']);
   assert.deepEqual(pageErrors, []);
   await touchCtx.close();
 });
@@ -11771,7 +11771,7 @@ test('#1580 a query base built on the point a zoom minted survives the zoom out,
   await settle(pg);
   const [alpha, beta] = await pg.evaluate(() => root.children.map(n => n.id));
   const kids = (id) => pg.evaluate((i) => nodeById(i).children.map(k => ({ text: k.text, qbase: k.qbase?.expr ?? null, mark: !!k._provisional })), id);
-  await pg.evaluate((id) => { const c = document.querySelector(`.node-content[data-id="${id}"]`); enterEdit(c, nodeById(id)); c.focus(); activeContentId = id; }, alpha);
+  await pg.evaluate((id) => { const c = document.querySelector(`.node-content[data-id="${id}"]`); enterEdit(c, nodeById(id)); c.focus(); }, alpha);
   await pg.keyboard.press('Control+Enter');                    // zoom in: render mints a point to type into
   await settle(pg);
   assert.deepEqual(await kids(alpha), [{ text: '', qbase: null, mark: true }], 'the fixture: one point, and render minted it');
@@ -11811,7 +11811,7 @@ test('#1580 a query base built on the point a zoom minted survives the zoom out,
   await pg.evaluate((id) => zoomInto(id), beta); await settle(pg);
   const minted = await pg.evaluate((id) => nodeById(id).children[0].id, beta);
   await pg.keyboard.press('Control+d'); await settle(pg);
-  await pg.evaluate((id) => { const c = document.querySelector(`.node-content[data-id="${id}"]`); if (!c.dataset.editing) enterEdit(c, nodeById(id)); c.focus(); activeContentId = id; }, minted);
+  await pg.evaluate((id) => { const c = document.querySelector(`.node-content[data-id="${id}"]`); if (!c.dataset.editing) enterEdit(c, nodeById(id)); c.focus(); }, minted);
   await pg.keyboard.press('Backspace'); await settle(pg);
   assert.deepEqual(await kids(beta), [{ text: '', qbase: null, mark: false }], 'the copy is left, unmarked');
   await pg.evaluate(() => document.activeElement?.blur()); await settle(pg);
@@ -11842,7 +11842,7 @@ test('#1613 a zoom point typed into and cleared goes on zoom out, and the File m
     await pg.click(`.node-content[data-id="${id}"]`); await settle(pg);
     await pg.keyboard.press('Control+Enter'); await settle(pg);
     assert.deepEqual(await kids(), [{ text: '', note: '', stamped: false, mark: true }], 'zooming in minted one point to type into');
-    assert.equal(await pg.evaluate(() => activeContentId === root.children[0].children[0].id), true, 'and the caret is in it');
+    assert.equal(await pg.evaluate(() => pointEdit.id === root.children[0].children[0].id), true, 'and the caret is in it');
   };
   const zoomOut = async () => {
     await pg.keyboard.press('Escape'); await settle(pg);
@@ -11850,13 +11850,13 @@ test('#1613 a zoom point typed into and cleared goes on zoom out, and the File m
   };
   // Leave the point and come back, by the keyboard: focus the File button and press Enter, then Escape.
   const viaMenu = async (inMenu) => {
-    const at = await pg.evaluate(() => activeContentId);
+    const at = await pg.evaluate(() => pointEdit.id);
     await pg.focus('#logo-btn'); await pg.keyboard.press('Enter'); await settle(pg);
     assert.equal(await pg.evaluate(() => fileMenu.classList.contains('on')), true, 'the File menu opened from the keyboard');
     if (inMenu) await inMenu();
     await pg.keyboard.press('Escape'); await settle(pg);
     assert.equal(await pg.evaluate(() => fileMenu.classList.contains('on')), false, 'and Escape closed it');
-    if (at) assert.equal(await pg.evaluate(() => activeContentId), at, 'handing the caret back to the point it left');
+    if (at) assert.equal(await pg.evaluate(() => pointEdit.id), at, 'handing the caret back to the point it left');
   };
   const typeAndClear = async () => {
     await pg.keyboard.type('abc', { delay: 5 }); await settle(pg);
@@ -11943,7 +11943,7 @@ test('#1580 a point carrying a note is not empty to /template, a Patterns drop o
   const rows = () => pg.evaluate(() => root.children.map(n => ({ text: n.text.replace(/\[\[[a-z]+:[^\]]+\]\]/g, '[pill]'), note: n.note || '', kids: (n.children || []).length })));
   const caretIn = (i) => pg.evaluate((ix) => {
     const n = root.children[ix]; const c = document.querySelector(`.node-content[data-id="${n.id}"]`);
-    if (!c.dataset.editing) enterEdit(c, n); c.focus(); activeContentId = n.id;
+    if (!c.dataset.editing) enterEdit(c, n); c.focus();
   }, i);
   // Another outliner's OPML: a note on a point with no text, and no stamp properties.
   const imported = () => pg.evaluate(() => {
@@ -12053,7 +12053,7 @@ test('#1596 a recipe chosen on a blank point fills it in place, through every do
       : [mkNode(''), mkNode('Next')];
     buildIndex(root, null); markDirty(); render();
     const n = root.children[0], c = document.querySelector(`.node-content[data-id="${n.id}"]`);
-    enterEdit(c, n); c.focus(); activeContentId = n.id;
+    enterEdit(c, n); c.focus();
     return n.id;
   }, kind);
   const point = (id) => pg.evaluate((id) => {
@@ -12341,7 +12341,7 @@ test('#1596 opening the command browser stamps nothing, and every real edit thro
     setVerbosity(tier);
     root.children = [mkNode(''), mkNode('Next')]; buildIndex(root, null); markDirty(); render();
     const n = root.children[0], c = document.querySelector(`.node-content[data-id="${n.id}"]`);
-    enterEdit(c, n); c.focus(); activeContentId = n.id;
+    enterEdit(c, n); c.focus();
   }, tier);
   const typeIn = async (s) => { await pg.keyboard.type(s, { delay: 25 }); await settle(pg); };
   const press = async (k) => { await pg.keyboard.press(k); await settle(pg); };
@@ -12383,7 +12383,7 @@ test('#1595 a pasted table keeps its title, and a cleared point is blank to ever
   await pg.evaluate(() => { root.templates = [{ name: 'Card', node: mkNode('Stamped card') }]; });
   const caret = (at = 0) => pg.evaluate((at) => {
     const n = root.children[0], c = document.querySelector(`.node-content[data-id="${n.id}"]`);
-    if (!c.dataset.editing) enterEdit(c, n); c.focus(); activeContentId = n.id;
+    if (!c.dataset.editing) enterEdit(c, n); c.focus();
     setCaretByOffset(c, at);
   }, at);
   const blank = async (cleared) => {
@@ -12462,7 +12462,7 @@ test('#1614 every paste door stamps the points it writes as typing does, and a c
   }, { kids, OLD });
   const caret = (i, end) => pg.evaluate(({ i, end }) => {
     const n = root.children[i], c = document.querySelector(`.node-content[data-id="${n.id}"]`);
-    if (!c.dataset.editing) enterEdit(c, n); c.focus(); activeContentId = n.id;
+    if (!c.dataset.editing) enterEdit(c, n); c.focus();
     if (end) setCaretByOffset(c, (c.textContent || '').length);
   }, { i, end });
   const paste = (text, i = 0) => pg.evaluate(({ text, i }) => {
@@ -12534,7 +12534,7 @@ test('#1614 every paste door stamps the points it writes as typing does, and a c
     // through the paste event that carries the copied text, which a key press here cannot deliver
     // (there is no system clipboard), so leave the edit to the row, where the key alone pastes them.
     // The point door is driven by the #1617 check below.
-    if (await pg.evaluate(() => activeContentId != null)) { await pg.keyboard.press('Escape'); await settle(pg); }
+    if (await pg.evaluate(() => pointEdit.id != null)) { await pg.keyboard.press('Escape'); await settle(pg); }
     await pg.keyboard.press('Control+v'); await settle(pg);
     return (await tree()).map(r => r.replace(/^>+/, '')).sort();
   };
@@ -12638,7 +12638,7 @@ test('#1617 copied points pasted while a point is being edited arrive as the poi
   const wrote = await pg.evaluate(() => window.__wrote[window.__wrote.length - 1]);
   assert.match(wrote || '', /^- Hit \{2d6\} \{red \| blue\}\n {2}- kid$/, 'the clipboard exposes readable source instead of private pill tokens');
   // The issue's measurement, and the reason this door is the common one: the caret is back in a point.
-  assert.equal(await pg.evaluate(() => activeContentId && nodeById(activeContentId).text), 'kid', 'Ctrl+C hands the caret back to the last selected point');
+  assert.equal(await pg.evaluate(() => pointEdit.id && nodeById(pointEdit.id).text), 'kid', 'Ctrl+C hands the caret back to the last selected point');
 
   // 1. Ctrl+V right there: the copy follows that point.
   assert.equal(await ctrlV(), 'pasted', 'a point being edited keeps Ctrl+V for its paste');
@@ -12978,7 +12978,7 @@ browserModules.register('connect-existing', registerConnectExistingTests, { skip
 test('#1464 leaving a dialog opened by clicking a builder row returns focus to the builder, on every member', { skip: skip() }, async () => {
   const pg = await fresh();
   await blankWithCaret(pg);
-  const pointId = await pg.evaluate(() => activeContentId);
+  const pointId = await pg.evaluate(() => pointEdit.id);
   await pg.keyboard.type('@', { delay: 25 }); await settle(pg);
   assert.equal(await pg.evaluate(() => document.activeElement.classList.contains('builder-search')), true,
     'precondition: @ at the start of a point opens the builder');
@@ -13083,7 +13083,7 @@ test('#1267 every recipe drop selects its first value inside the pill, and typin
     await pg.mouse.dblclick(box.x, box.y); await settle(pg);
     const got = await pg.evaluate(() => getSelection().toString());
     await pg.keyboard.type('Q'); await settle(pg);
-    const after = typed[r.id] = await pg.evaluate(() => nodeById(activeContentId)?.text ?? null);
+    const after = typed[r.id] = await pg.evaluate(() => nodeById(pointEdit.id)?.text ?? null);
     const want = await pg.evaluate(({ text, sel }) => { const at = recipeSelRange(text, sel); return at && text.slice(0, at[0]) + 'Q' + text.slice(at[1]); }, r);
     if (got !== r.sel || after !== want)
       bad.push(`${r.id}: selected ${JSON.stringify(got)} (want ${JSON.stringify(r.sel)}), typing gave ${JSON.stringify(after)} (want ${JSON.stringify(want)})`);
@@ -14015,7 +14015,7 @@ test('UXP-339 leaving a point right after typing a closing brace stays left, and
   for (const k of CASES) {
     await pg.evaluate(() => { root.children = [mkNode(''), mkNode('another point')]; buildIndex(root); markDirty(); render(); });
     await settle(pg);
-    await pg.evaluate(() => { const c = document.querySelector('.node-content[data-id]'); const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); activeContentId = n.id; });
+    await pg.evaluate(() => { const c = document.querySelector('.node-content[data-id]'); const n = nodeById(c.dataset.id); enterEdit(c, n); c.focus(); });
     await pg.keyboard.type(k.typed, { delay: 10 }); await settle(pg);
     const r = await pg.evaluate(async (last) => {
       const c = document.querySelector('.node-content[data-editing]');

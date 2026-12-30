@@ -19,7 +19,15 @@ export function registerClickWithPointsPickedTests({ test, skip, fresh, waitFn, 
     ctrl: async (pg, t) => (await row(pg, t)).click({ modifiers: ['Control'], position: { x: 6, y: 8 } }),
     shift: async (pg, t) => (await row(pg, t)).click({ modifiers: ['Shift'], position: { x: 6, y: 8 } }),
     row: async (pg, t) => { await act.click(pg, t); await pg.keyboard.press('Escape'); },
-    middle: async (pg, t) => (await row(pg, t)).click({ button: 'middle', position: { x: 6, y: 8 } }),
+    middle: async (pg, t) => {
+      // Linux Chromium also dispatches a native paste on middle click. Its selection
+      // can come from another test. Isolate the press and typing, not a clipboard edit.
+      const target = await row(pg, t);
+      await target.evaluate(el => el.addEventListener('paste', e => {
+        e.preventDefault(); e.stopImmediatePropagation();
+      }, { capture: true, once: true }));
+      await target.click({ button: 'middle', position: { x: 6, y: 8 } });
+    },
     right: async (pg, t) => (await row(pg, t)).click({ button: 'right', position: { x: 6, y: 8 } }),
     note: async pg => pg.locator('#outline .node-note').first().click(),
     cell: async pg => pg.locator('#outline .md-table-host [data-r="1"][data-c="1"]').first().click(),
@@ -117,7 +125,7 @@ export function registerClickWithPointsPickedTests({ test, skip, fresh, waitFn, 
       await pg.keyboard.type('abc'); await frames(pg);
       assert.match(await pg.evaluate(() => document.activeElement.textContent), /abc/, `${field}, ${how}: precondition, the letters are in the field`);
       await pg.keyboard.press('Escape'); await frames(pg);
-      seen[`${field}, ${how}`] = JSON.stringify([await texts(pg), await pg.evaluate(() => { const a = document.activeElement; return [a.className, nodeById(a.closest('[data-id]')?.dataset.id)?.text ?? null, a.dataset.r ?? null, a.dataset.c ?? null, activeContentId && nodeById(activeContentId).text]; })]);
+      seen[`${field}, ${how}`] = JSON.stringify([await texts(pg), await pg.evaluate(() => { const a = document.activeElement; return [a.className, nodeById(a.closest('[data-id]')?.dataset.id)?.text ?? null, a.dataset.r ?? null, a.dataset.c ?? null, pointEdit.id && nodeById(pointEdit.id).text]; })]);
     }
     for (const field of ['cell', 'note']) for (const how of ['range', 'Ctrl+click']) assert.equal(seen[`${field}, ${how}`], seen[`${field}, plain`], `${field}, ${how}`);
     await pg.close();

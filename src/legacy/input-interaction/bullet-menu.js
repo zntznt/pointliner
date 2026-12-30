@@ -17,9 +17,9 @@ function showBulletPopup(nodeId, bulletEl, opts = {}) {
   // focusing it, which unfolds its pills (`[[dice:key]]` becomes `{2d6}`), so collectPillActions
   // would find no tokens and the keyboard door to the pill wall would be empty. Commit first, then
   // collect, so the rows are read from folded text.
-  // Scoped to THIS point (activeContentId === nodeId): a hover over some OTHER point's bullet must
+  // Scoped to THIS point (pointEdit.id === nodeId): a hover over some OTHER point's bullet must
   // never commit an edit in progress somewhere else.
-  if (activeContentId === nodeId) {
+  if (pointEdit.id === nodeId) {
     commitActiveEdit();
     // exitEdit may rebuild the row, so re-resolve the anchor rather than positioning against a
     // detached element.

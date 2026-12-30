@@ -20,7 +20,7 @@ function render() {
   // (and losing any uncommitted text). Committing here refolds + flushes first;
   // triggers that keep editing (move/indent/collapse-self) re-enter afterward.
   // Safe: exitEdit for normal nodes does not call render() (no re-entrancy).
-  if (activeContentId != null) commitActiveEdit();
+  if (pointEdit.id != null) commitActiveEdit();
   // #488: a full render wipes #outline (below), which collapses the document height and lets the
   // browser clamp scrollY to 0 — so a collapse/expand or a whole-tree pill promotion silently
   // jumps you to the top. Capture the scroll here and restore it after the vlist is rebuilt,

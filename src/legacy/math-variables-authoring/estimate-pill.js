@@ -161,7 +161,7 @@ function openEstimateDialog({ title, submitLabel, expr = '', existing = null, no
 function rerollEst(node, key) {
   const e = node?.est?.find(x => x.key === key);
   if (!e) return;
-  if (activeContentId == null) pushUndo();   // undoable in display mode (E2; see rerollDice)
+  if (pointEdit.id == null) pushUndo();   // undoable in display mode (E2; see rerollDice)
   e.seed = estNewSeed();
   markDirty();
   const sm = (() => { const s = sampleUncertain(e.expr, EST_N, e.seed, node, collectVars()); return s && distSummary(s); })();

@@ -158,7 +158,7 @@ export function registerTableViewTests({ test, skip, fresh, blankWithCaret, sett
 
       // Pointer: the caret is in "Notes"; a real press on the beds header sorts and leaves the caret there.
       await pg.evaluate(() => { const n = root.children[1]; const el = document.querySelector(`.node-content[data-id="${n.id}"]`);
-        enterEdit(el, n); el.focus(); activeContentId = n.id; });
+        enterEdit(el, n); el.focus(); });
       await pg.locator('.mt-qsort[data-c="1"]').click();
       await settle(pg);
       s = await st();
@@ -213,7 +213,7 @@ export function registerTableViewTests({ test, skip, fresh, blankWithCaret, sett
       await settle(pg);
       await pg.evaluate(() => {
         const c = document.querySelector(`.node-content[data-id="${root.children[0].id}"]`);
-        enterEdit(c, root.children[0]); c.focus(); activeContentId = root.children[0].id;
+        enterEdit(c, root.children[0]); c.focus();
       });
       await pg.keyboard.press('End'); await k(' {= sum(t)}'); await pg.keyboard.press('Escape');
       await settle(pg);

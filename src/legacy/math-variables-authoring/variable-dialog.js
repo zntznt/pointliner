@@ -302,7 +302,7 @@ function rerollPickVar(node, key, opts) {
   if (!v || v.kind !== 'pick') return;
   const pr = rollPickRecord(v.expr);
   if (pr === null) return;
-  if (activeContentId == null) pushUndo();   // undoable in display mode (E2; see rerollDice)
+  if (pointEdit.id == null) pushUndo();   // undoable in display mode (E2; see rerollDice)
   v.rolled = pr.rolled;
   v.versus = pr.versus;   // #1243: carry (or clear) the contest's two-sided display record
   v.faces = pr.faces;     // G5: carry (or clear) the dice face(c, n) reads
@@ -323,7 +323,7 @@ function rerollPickVar(node, key, opts) {
 function rerollDistVar(node, key, opts) {
   const v = node?.vars?.find(x => x.key === key);
   if (!v || v.kind !== 'dist') return;
-  if (activeContentId == null) pushUndo();   // undoable in display mode (E2; see rerollDice)
+  if (pointEdit.id == null) pushUndo();   // undoable in display mode (E2; see rerollDice)
   v.seed = estNewSeed();
   markDirty();
   const head = varDistHeadline(v, collectVars());

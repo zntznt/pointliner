@@ -6,7 +6,7 @@ function commitBaseEdit(content, node, prevText) {
   delete content.dataset.prevText;
   content.contentEditable = 'false';
   markDirty();
-  if (activeContentId === node.id) activeContentId = null;
+  pointEdit.release(node.id);
   // #519: if this edit ADDED a hashtag (the point now has one the prior text didn't),
   // the tag roster may have crossed the "worth rolling on" threshold — nudge once about
   // {roll: #tag}. Cheap: the tag-count scan only runs when a tag was newly typed, and the
