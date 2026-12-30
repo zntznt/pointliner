@@ -9723,6 +9723,32 @@ test('#1883 keepCaretInView follows a caret above a panned visual viewport', { s
   await ctx.close();
 });
 
+// Safari can report a nonzero offsetTop while client rects are already
+// relative to the visible viewport. Do not apply the keyboard pan twice.
+test('#1883 Safari keeps an already visible caret clear of the keyboard after panning', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.setViewportSize({ width: 402, height: 714 });
+  const result = await pg.evaluate(async () => {
+    root.children = Array.from({ length: 80 }, (_, i) => mkNode('Point ' + i));
+    buildIndex(root, null); markDirty(); render();
+    window.scrollTo(0, 1109);
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const el = [...document.querySelectorAll('#outline .node-content[data-id]')]
+      .find(row => row.getBoundingClientRect().top > 180);
+    enterEdit(el, nodeById(el.dataset.id)); el.focus({ preventScroll: true });
+    getSelection().collapse(el.firstChild || el, 0);
+    const start = scrollY, caret = caretRectIn(el);
+    Object.defineProperty(window, 'visualViewport', { configurable: true,
+      value: { offsetTop: 330, pageTop: start + 0.328125, height: 384,
+        addEventListener() {}, removeEventListener() {} } });
+    keepCaretInView(el);
+    return { start, top: caret.top, bottom: caret.bottom, moved: scrollY - start };
+  });
+  await pg.context().close();
+  assert.ok(result.start > 0 && result.top > 48 && result.bottom < 331 - 48, JSON.stringify(result));
+  assert.equal(result.moved, 0, 'the caret already clears both bars');
+});
+
 // The keyboard is stood in for by a shorter visual viewport, as above.
 test('on a phone a message keeps off the line being typed on, and rises with the keyboard', { skip: skip() }, async () => {
   const pg = await touchPage();

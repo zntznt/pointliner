@@ -37568,10 +37568,7 @@ test('caretScrollDelta moves the minimum, and nothing at all when the caret is v
   assert.equal(D(300, 320, 0, 100, 90), 300);
 });
 
-// #1883: iOS pans the visual viewport over an unshrunk layout viewport, so the visible band starts at
-// offsetTop. Measured from 0, a caret at layout y 60 under offsetTop 200 read as visible while it sat
-// above the screen, and moving it up was never followed.
-test('#1883 caretViewBand: the visible band follows visualViewport.offsetTop and stops above the edit bar', () => {
+test('#1883 caretViewBand: the visible band follows the client origin and stops above the edit bar', () => {
   const B = (...a) => [...c.caretViewBand(...a)];   // copied out of the vm realm for deepEqual
   assert.deepEqual(B(null, 800), [0, 800], 'no visualViewport: the window');
   assert.deepEqual(B({ offsetTop: 0, height: 500 }, 800), [0, 500], 'a shrunk viewport (Android) is unchanged');
@@ -37579,8 +37576,15 @@ test('#1883 caretViewBand: the visible band follows visualViewport.offsetTop and
   assert.deepEqual(B({ offsetTop: 200, height: 400 }, 800, 53), [200, 547], 'the edit bar eats the bottom of the band');
   assert.notEqual(c.caretScrollDelta(60, 80, ...B({ offsetTop: 200, height: 400 }, 800), 48), 0,
     'the caret above the panned band is followed');
+  const safari = { offsetTop: 304.328125, height: 384, pageTop: 1011.328125 };
+  const band = B(safari, 714, 53, -1011);
+  assert.deepEqual(band, [0.328125, 331.328125], 'Safari already applied the pan to client rects');
+  assert.equal(c.caretScrollDelta(378, 402, ...band, 48), 118.671875, 'bring the hidden caret above the edit bar');
+  assert.equal(c.caretScrollDelta(200, 224, ...band, 48), 0, 'do not chase an already visible caret');
+  assert.deepEqual(B({ ...safari, pageTop: 1211 }, 714, 53, -1011), [200, 531], 'preserve a real nonzero client origin');
+  assert.deepEqual(B({ offsetTop: 200, height: 400 }, 800, 53, -1011), [200, 547], 'no pageTop: preserve the offset fallback');
   const kc = fnBody(_src, 'keepCaretInView');
-  assert.ok(/caretViewBand\(window\.visualViewport, window\.innerHeight, bar\)/.test(kc), 'keepCaretInView reads its band from caretViewBand');
+  assert.ok(/caretViewBand\(vv, window\.innerHeight, bar, rootTop\)/.test(kc), 'keepCaretInView reads its band from caretViewBand');
   assert.ok(/editBar\.classList\.contains\('on'\) \? editBar\.offsetHeight : 0/.test(kc), 'and passes the edit bar height only while the bar is up');
 });
 
