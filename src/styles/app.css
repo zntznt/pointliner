@@ -2062,8 +2062,25 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .guide-sc-sec:last-child{margin-bottom:0}
 .guide-sc-head{font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:0 0 4px;margin-bottom:4px;border-bottom:1px solid var(--bdr)}
 .guide-sc-sec.active .guide-sc-head{color:var(--acc)}
+.guide-topics{display:none}
+@media(max-width:600px){
+  .guide-body{flex-direction:column}
+  .guide-header{gap:8px;padding:8px 10px}
+  .guide-header .guide-search{font-size:var(--fs-xl)}
+  .guide-pane{min-height:0;--pane-x:12px;--pane-b:16px;padding-top:12px}
+  #file-menu #fm-nav{display:flex;flex-wrap:wrap;width:100%;border-right:0;border-bottom:1px solid var(--bdr);padding:4px;max-height:32%}
+  #fm-nav .guide-nav-btn{width:auto;flex:auto;text-align:center;padding:6px 8px;min-height:36px}
+  .guide-wrap .guide-nav{display:none}
+  .guide-topics{display:block;flex:none;margin:12px 12px 0;min-width:0;height:40px;padding:0 8px;border:1px solid var(--bdr-ui);border-radius:var(--r-md);font:inherit;font-size:var(--fs-xl);background:var(--bg);color:var(--fg)}
+  .guide-topics:disabled{display:none}
+}
+@media(max-width:460px) and (min-height:480px){
+  .guide-header{flex-wrap:wrap}
+  .guide-close{order:0;margin-left:auto}
+  .guide-header .guide-search{flex:1 0 100%;height:36px}
+}
 @media(max-width:540px){
-  .guide-nav{width:150px}.guide-pane{--pane-x:12px;--pane-b:12px;padding-top:12px}
+  .guide-pane{--pane-x:12px;--pane-b:12px;padding-top:12px}
   /* #561: side-by-side term/definition clips at the right edge on phones (the card is
      overflow:hidden, so a wide nowrap term overflows the auto|1fr grid and the definition
      column is cut mid-word). Stack each pair: term above, definition wrapping below. */

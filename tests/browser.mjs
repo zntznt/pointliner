@@ -7665,6 +7665,41 @@ test('#1509 a zoomed search says what the zoom is hiding, and offers the way out
   await pg.close();
 });
 
+test('narrow menu and guide give the pane the full width and keep navigation usable', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  const check = async selector => {
+    const size = await pg.locator(selector).evaluate(el => ({
+      width: el.clientWidth, body: el.parentElement.clientWidth, height: el.clientHeight,
+      overflow: el.scrollWidth - el.clientWidth,
+    }));
+    assert.ok(size.width >= size.body - 2 && size.height > 100 && size.overflow <= 1, JSON.stringify(size));
+  };
+  await pg.evaluate(() => openFileMenu());
+  for (const width of [390, 320, 600]) {
+    await pg.setViewportSize({ width, height: 780 }); await settle(pg);
+    await check('#fm-pane');
+    assert.ok(await pg.locator('#fm-nav').evaluate(el => el.scrollHeight <= el.clientHeight + 1));
+  }
+  await pg.locator('#fm-nav [data-cat="settings"]').click(); await settle(pg);
+  assert.ok(await pg.locator('#fm-pane').evaluate(el => el.scrollTop > 0));
+  await pg.locator('#fm-close').click(); await settle(pg);
+  await pg.setViewportSize({ width: 390, height: 780 });
+  await pg.evaluate(() => openGuide('shortcuts')); await settle(pg);
+  await check('#io-card .guide-pane');
+  const picker = pg.locator('.guide-topics');
+  assert.equal(await picker.inputValue(), 'shortcuts');
+  const topic = await picker.selectOption({ index: 1 });
+  assert.equal(await pg.locator('#io-card .guide-nav-btn.active').getAttribute('data-id'), topic[0]);
+  const search = pg.locator('#io-card .guide-search');
+  await search.fill('zzzzznoresults');
+  assert.ok(await picker.isHidden());
+  await search.fill(''); await search.press('ArrowDown');
+  assert.ok(await picker.evaluate(el => document.activeElement === el));
+  await pg.setViewportSize({ width: 800, height: 780 }); await settle(pg);
+  assert.ok(await picker.isHidden() && await pg.locator('#io-card .guide-nav').isVisible());
+  assert.deepEqual(pageErrors, []);
+});
+
 // The five Shortcuts topics share one page, so its category and its title were the same word, and
 // the first topic opened with that title scrolled out of view.
 test('the guide never says a heading twice, opens at its title, and has a close button', { skip: skip() }, async () => {

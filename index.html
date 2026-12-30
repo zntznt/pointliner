@@ -2233,8 +2233,25 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .guide-sc-sec:last-child{margin-bottom:0}
 .guide-sc-head{font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;padding:0 0 4px;margin-bottom:4px;border-bottom:1px solid var(--bdr)}
 .guide-sc-sec.active .guide-sc-head{color:var(--acc)}
+.guide-topics{display:none}
+@media(max-width:600px){
+  .guide-body{flex-direction:column}
+  .guide-header{gap:8px;padding:8px 10px}
+  .guide-header .guide-search{font-size:var(--fs-xl)}
+  .guide-pane{min-height:0;--pane-x:12px;--pane-b:16px;padding-top:12px}
+  #file-menu #fm-nav{display:flex;flex-wrap:wrap;width:100%;border-right:0;border-bottom:1px solid var(--bdr);padding:4px;max-height:32%}
+  #fm-nav .guide-nav-btn{width:auto;flex:auto;text-align:center;padding:6px 8px;min-height:36px}
+  .guide-wrap .guide-nav{display:none}
+  .guide-topics{display:block;flex:none;margin:12px 12px 0;min-width:0;height:40px;padding:0 8px;border:1px solid var(--bdr-ui);border-radius:var(--r-md);font:inherit;font-size:var(--fs-xl);background:var(--bg);color:var(--fg)}
+  .guide-topics:disabled{display:none}
+}
+@media(max-width:460px) and (min-height:480px){
+  .guide-header{flex-wrap:wrap}
+  .guide-close{order:0;margin-left:auto}
+  .guide-header .guide-search{flex:1 0 100%;height:36px}
+}
 @media(max-width:540px){
-  .guide-nav{width:150px}.guide-pane{--pane-x:12px;--pane-b:12px;padding-top:12px}
+  .guide-pane{--pane-x:12px;--pane-b:12px;padding-top:12px}
   /* #561: side-by-side term/definition clips at the right edge on phones (the card is
      overflow:hidden, so a wide nowrap term overflows the auto|1fr grid and the definition
      column is cut mid-word). Stack each pair: term above, definition wrapping below. */
@@ -47867,6 +47884,7 @@ function openGuide(initialId) {
         '<input class="guide-search" type="search" placeholder="Search guide…" aria-label="Search guide" data-first>' +
       '</div>' +
       '<div class="guide-body">' +
+        '<select class="guide-topics" aria-label="Guide topic"></select>' +
         '<nav class="guide-nav" aria-label="Guide topics"></nav>' +
         '<div class="guide-pane" tabindex="-1" role="document" aria-label="Guide content"></div>' +
       '</div>' +
@@ -47878,6 +47896,11 @@ function openGuide(initialId) {
   closeBtn.addEventListener('click', close);
   const searchEl = ioCard.querySelector('.guide-search');
   const nav      = ioCard.querySelector('.guide-nav');
+  const topics = ioCard.querySelector('.guide-topics');
+  topics.addEventListener('change', () => selectItem(topics.value));
+  topics.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.stopPropagation(); close(); }
+  });
   const pane     = ioCard.querySelector('.guide-pane');
   function matchEntry(e, q) {
     // searchText: extra haystack for an entry with a bodyHtml (no plain e.body to index) —
@@ -47894,11 +47917,16 @@ function openGuide(initialId) {
   // The left list is two-level: a category header per group, then each entry as
   // its own clickable item. Search filters the items and hides empty groups.
   function renderNav() {
+    topics.replaceChildren();
     const visIds = new Set(visibleEntries().map(e => e.id));
     let html = '';
     for (const c of CATS) {
       const items = entries.filter(e => e.cat === c.id && visIds.has(e.id));
       if (!items.length) continue;
+      const group = document.createElement('optgroup');
+      group.label = c.label;
+      for (const e of items) group.appendChild(new Option(e.title || e.id, e.id));
+      topics.appendChild(group);
       html += '<div class="guide-nav-group" role="heading" aria-level="3">' + escHtml(c.label) + '</div>';
       for (const e of items) {
         html += '<button type="button" class="guide-nav-btn' + (e.id === activeId ? ' active' : '') +
@@ -47909,6 +47937,8 @@ function openGuide(initialId) {
     // tell three different stories about it. The builder's wording, for a sibling that reads alike. (#1510)
     if (!html) html = '<p class="guide-no-results">No topics match your search.</p>';
     nav.innerHTML = html;
+    topics.disabled = !visIds.size;
+    topics.value = activeId || '';
   }
   // The empty-state words, read back off the RENDERED node rather than re-spelled. (#1510, #1474)
   function guideEmptyMessage() {
@@ -47964,6 +47994,7 @@ function openGuide(initialId) {
   // survives arrow navigation; renderNav is reserved for search changes.
   function selectItem(id) {
     activeId = id;
+    topics.value = id;
     nav.querySelectorAll('.guide-nav-btn').forEach(b => { const on = b.dataset.id === id; b.classList.toggle('active', on); on ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current'); });
     renderPane();
   }
@@ -48002,6 +48033,7 @@ function openGuide(initialId) {
     // ArrowLeft back to the nav, so a keyboard reader who stepped right can step back. The File
     // menu binds ArrowLeft for exactly this, so the pair is P1 symmetry, not a new key.
     if (e.key === 'ArrowLeft') {
+      if (topics.offsetWidth) { e.preventDefault(); topics.focus(); return; }
       const active = nav.querySelector('.guide-nav-btn.active') || nav.querySelector('.guide-nav-btn');
       if (active) { e.preventDefault(); active.focus(); return; }
     }
@@ -48031,6 +48063,7 @@ function openGuide(initialId) {
   searchEl.addEventListener('keydown', e => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
+      if (topics.offsetWidth) { topics.focus(); return; }
       const first = nav.querySelector('.guide-nav-btn');
       if (first) { first.focus(); selectItem(first.dataset.id); }
       // A key that cannot act on an empty list says why rather than doing nothing at all (#1474).
