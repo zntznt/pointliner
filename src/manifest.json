@@ -283,6 +283,7 @@
   "legacy/chrome-boot-builder-autosave/local-autosave.js",
   "legacy/chrome-boot-builder-autosave/document-restore.js",
   "legacy/chrome-boot-builder-autosave/starter-documents.js",
+  "legacy/chrome-boot-builder-autosave/recovery-dialog.js",
   "legacy/chrome-boot-builder-autosave/welcome-and-import.js",
   "legacy/chrome-boot-builder-autosave/startup.js",
   "shell/footer.html"

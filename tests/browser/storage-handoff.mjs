@@ -128,4 +128,40 @@ export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fres
     assert.ok(pg.url().endsWith('index.html'), 'still in the app');
     assert.deepEqual(getPageErrors(), []);
   });
+  test('browser copies: preview inert text and ignore stale reads after dismissal', { skip: skip() }, async () => {
+    const pg = await fresh();
+    await pg.evaluate(() => {
+      window.beforeRecovery = root;
+      window.savedReader = readBrowserCopies;
+      readBrowserCopies = () => new Promise(resolve => { window.finishRecovery = resolve; });
+      openFileMenu();
+    });
+    await pg.click('#btn-browser-copies');
+    await pg.keyboard.press('Escape');
+    await pg.evaluate(async () => {
+      openStarterGallery({ welcome: true });
+      window.finishRecovery({ candidates: [], issues: [] });
+      await new Promise(requestAnimationFrame);
+      readBrowserCopies = async () => ({
+        candidates: [{ raw: JSON.stringify({ root: { children: [{ text: '<b>Taxi</b> {2d6}' }] }, fileName: 'Plan' }),
+          displaced: true, sources: [{ store: 'previous' }] }], issues: [{ store: 'local', reason: 'unavailable' }],
+      });
+    });
+    const welcome = pg.locator('#io-card.welcome');
+    assert.ok(await welcome.isVisible());
+    await welcome.getByRole('button', { name: 'Recover browser copies…' }).click();
+    await pg.locator('.browser-copy summary').click();
+    assert.match(await pg.locator('.browser-copy').innerText(), /Saved under another document/);
+    assert.equal(await pg.locator('.browser-copy p').innerText(), '<b>Taxi</b> {2d6}');
+    assert.equal(await pg.locator('.browser-copy b').count(), 0);
+    assert.match(await pg.locator('#io-card .io-lede').innerText(), /could not be read/);
+    await pg.keyboard.press('Escape');
+    await welcome.waitFor();
+    assert.ok(await pg.evaluate(() => {
+      readBrowserCopies = window.savedReader;
+      return root === window.beforeRecovery && _welcomeOpen;
+    }));
+    assert.deepEqual(getPageErrors(), []);
+  });
+
 }

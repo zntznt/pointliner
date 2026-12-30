@@ -1705,6 +1705,10 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .io-title{flex:1;min-width:0;overflow-wrap:anywhere}
 .builder-pane .io-title{font-size:var(--fs-xl)}
 .io-close{flex-shrink:0;width:28px;height:28px;font-size:var(--fs-lg)}
+.browser-copy{border-top:1px solid var(--bdr);padding:12px 0;overflow-wrap:anywhere;font-size:var(--fs-md)}
+.browser-copy summary{cursor:pointer;font-weight:600;line-height:1.5}
+.browser-copy small{display:block;font-size:var(--fs-sm);font-weight:400;color:var(--muted);margin-top:4px}
+.browser-copy p{white-space:pre-wrap;margin:12px 0;line-height:1.5}
 .io-lede{font-size:var(--fs-md);color:var(--muted);margin:0 0 16px;line-height:1.55;overflow-wrap:anywhere}
 /* #466: the dialog header ? that deep-links to the Concept guide (matches #sc-toggle's idiom) */
 .io-help{flex-shrink:0;width:28px;height:28px;font-size:var(--fs-md);font-weight:600}
