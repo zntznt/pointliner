@@ -434,6 +434,8 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 #search-box:focus{border-color:var(--acc);background:var(--hbg);box-shadow:0 0 0 2px var(--ring)}
 #search-box:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 #search-box::placeholder{color:var(--muted)}
+/* Centered, it opens only into the room fitToolbar measured. :where lets the in-row widths below win. */
+:where(#search-wrap:focus-within) #search-box{width:clamp(220px,var(--search-room,220px),672px)}
 #search-wrap::before{content:'\f002';font-family:'Font Awesome 6 Free';font-weight:900;position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:var(--fs-xs);pointer-events:none}
 #search-key{position:absolute;right:8px;top:50%;transform:translateY(-50%);pointer-events:none}
 #search-wrap:focus-within #search-key,#search-wrap:has(#search-clear.on) #search-key{display:none}
@@ -450,10 +452,8 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
    clicked) onto the inert .sh-row teaching rows, so those still never steal focus from the search box.
    The toolbar is a fixed 44px row, so a fixed top aligns the panel just under it like the old absolute one. */
 #search-hint{display:none;position:fixed;top:calc(44px + env(safe-area-inset-top) + 6px);left:50%;transform:translateX(-50%);
-  /* Match the width the focused search box extends to (min(672px, 100vw-32px)), so the panel is
-     as wide as the search bar rather than shrinking to its content (~300px, which read as a
-     too-narrow column under a wide field). The rows wrap to fill it. Capped to the viewport so it
-     never overflows; the ≤950px block below overrides this with a viewport-anchored sizing. */
+  /* Its own width, not the field's: the field stops at the toolbar's controls, the panel has the
+     page below them. Capped to the viewport so it never overflows. */
   width:min(672px,calc(100vw - 16px));max-width:calc(100vw - 16px);max-height:calc(100vh - 60px);overflow-y:auto;
   overscroll-behavior:contain;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-md);
   padding:8px 12px;box-shadow:var(--sh-2);z-index:60;font-size:var(--fs-xs);color:var(--muted)}
@@ -533,9 +533,7 @@ body:not(.v-standard):not(.v-lean) #search-hint .sh-row kbd:not([data-doc]){poin
 #search-save:hover,#search-save[aria-pressed="true"]{color:var(--acc)}
 #search-save:focus-visible{outline:2px solid var(--acc);outline-offset:1px;border-radius:var(--r-xs)}
 #search-wrap:has(#search-clear.on) #search-box{padding-right:60px}
-/* The base rule above centers the hint at the box's focus width (min(672px, viewport)). That is
-   correct from 561px up: the focused box centers there too (its 561-950px focus rule and the
-   >=951px desktop rule both center it), so box + hint share a center and the same width. Only the
+/* The base rule above centers the hint on the viewport from 561px up. Only the
    PHONE (<=560px) differs: the box collapses to a magnifier that expands to a full-width overlay on
    focus, so the hint is pinned to the viewport edges (position:fixed escapes the narrow
    #search-wrap parent) and bounded in height so a 25-row cheatsheet scrolls instead of running off
@@ -2611,11 +2609,14 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
   #search-wrap{position:relative;left:auto;transform:none;flex:1 1 190px;min-width:min(190px,calc(100vw - 130px))}
   #search-box{width:100%}
 }
-/* Above phone size only the resting field participates in toolbar layout.
-   Center the expanded field and its popup together, independent of breadcrumb width. */
+/* The open field is always centered and never cuts a control in half: wherever it rests in the row,
+   it covers the whole row while open, as on a phone. A press on the cover closes it. */
 @media(min-width:561px){
-  #search-wrap:focus-within{position:absolute;left:50%;right:auto;transform:translateX(-50%);width:auto;z-index:70}
-  #search-wrap:focus-within #search-box{width:min(672px,calc(100vw - 16px))}
+  #search-wrap:focus-within{z-index:70}
+}
+@media(min-width:561px) and (max-width:1279px), (hover:none) and (min-width:561px) and (max-width:1439px){
+  #search-wrap:focus-within{position:absolute;inset:0;margin:0 auto;width:min(672px,calc(100% - 16px));display:flex;align-items:center;pointer-events:auto}
+  #search-wrap:focus-within::after{content:'';position:absolute;inset:0 -50vw;background:var(--hbg);z-index:-1}
 }
 @media(max-width:560px){
   /* capture strip on narrow screens: give the input the full width by wrapping the dest chip
@@ -46147,7 +46148,13 @@ function toolbarFoldOrder(ids, touch) {
 // Buttons that do not fit fold into "⋯" and keep all their state; a menu row only clicks its button.
 function fitToolbar() {
   const strip = document.getElementById('tbtn-cluster'), more = document.getElementById('btn-more');
-  if (document.getElementById('search-wrap').matches(':focus-within')) return;   // the open field frees room it takes back
+  // The centered field opens evenly both ways, so the nearer neighbor sets its width. 16 is the breadcrumb's gap.
+  const wrap = document.getElementById('search-wrap'), crumbs = document.getElementById('breadcrumb-row');
+  const row = document.getElementById('toolbar-row').getBoundingClientRect(), mid = row.left + row.width / 2;
+  const before = (crumbs.classList.contains('inline') && crumbs.lastElementChild) || document.getElementById('save-status');
+  const side = Math.min(mid - before.getBoundingClientRect().right, document.getElementById('level-ctl').getBoundingClientRect().left - mid);
+  wrap.style.setProperty('--search-room', Math.floor(2 * (side - 16)) + 'px');
+  if (wrap.matches(':focus-within')) return;   // the open field frees room it takes back
   const over = () => strip.scrollWidth - strip.clientWidth > 1;
   const btns = TOOLBAR_FEATURES.map(f => document.getElementById(f.id));
   btns.forEach(b => b.classList.remove('tb-folded'));
@@ -46339,6 +46346,7 @@ function buildToolbarChooser() {
   renderRows();
 }
 applyToolbarPrefs();   // apply saved prefs on load
+document.getElementById('search-wrap').addEventListener('focusin', fitToolbar);   // the path may have changed since the last fit
 document.getElementById('btn-restore')?.addEventListener('click', async (e) => { if (e.currentTarget.classList.contains('is-disabled')) return; const ok = await restoreEarlierVersion(); if (ok) closeFileMenu(); });   // UXP-147 / #1268: no-op while the net is not yet available
 // Inline rename: the menu-header filename edits IN PLACE (no dialog). Click or Enter
 // turns it into an editable field; Enter or blur commits, Escape cancels. Single-file

@@ -63,7 +63,13 @@ function toolbarFoldOrder(ids, touch) {
 // Buttons that do not fit fold into "⋯" and keep all their state; a menu row only clicks its button.
 function fitToolbar() {
   const strip = document.getElementById('tbtn-cluster'), more = document.getElementById('btn-more');
-  if (document.getElementById('search-wrap').matches(':focus-within')) return;   // the open field frees room it takes back
+  // The centered field opens evenly both ways, so the nearer neighbor sets its width. 16 is the breadcrumb's gap.
+  const wrap = document.getElementById('search-wrap'), crumbs = document.getElementById('breadcrumb-row');
+  const row = document.getElementById('toolbar-row').getBoundingClientRect(), mid = row.left + row.width / 2;
+  const before = (crumbs.classList.contains('inline') && crumbs.lastElementChild) || document.getElementById('save-status');
+  const side = Math.min(mid - before.getBoundingClientRect().right, document.getElementById('level-ctl').getBoundingClientRect().left - mid);
+  wrap.style.setProperty('--search-room', Math.floor(2 * (side - 16)) + 'px');
+  if (wrap.matches(':focus-within')) return;   // the open field frees room it takes back
   const over = () => strip.scrollWidth - strip.clientWidth > 1;
   const btns = TOOLBAR_FEATURES.map(f => document.getElementById(f.id));
   btns.forEach(b => b.classList.remove('tb-folded'));
@@ -255,6 +261,7 @@ function buildToolbarChooser() {
   renderRows();
 }
 applyToolbarPrefs();   // apply saved prefs on load
+document.getElementById('search-wrap').addEventListener('focusin', fitToolbar);   // the path may have changed since the last fit
 document.getElementById('btn-restore')?.addEventListener('click', async (e) => { if (e.currentTarget.classList.contains('is-disabled')) return; const ok = await restoreEarlierVersion(); if (ok) closeFileMenu(); });   // UXP-147 / #1268: no-op while the net is not yet available
 // Inline rename: the menu-header filename edits IN PLACE (no dialog). Click or Enter
 // turns it into an editable field; Enter or blur commits, Escape cancels. Single-file

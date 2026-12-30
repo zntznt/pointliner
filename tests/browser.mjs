@@ -10753,6 +10753,30 @@ test('#1559 the layout sweep still measures: seed, freeze, and a live reach walk
   await ctx.close();
 });
 
+test('expanded search leaves desktop toolbar buttons outside the field', { skip: skip() }, async () => {
+  const pg = await fresh();
+  for (const width of [1280, 1366, 1440, 1600, 1920]) {
+    await pg.setViewportSize({ width, height: 800 });
+    await settle(pg);
+    await pg.fill('#search-box', 'Budget');
+    await settle(pg);
+    const { overlap, count } = await pg.evaluate(() => {
+      const field = document.querySelector('#search-box').getBoundingClientRect();
+      const buttons = [...document.querySelectorAll('#toolbar-row button, #toolbar-row [role=button]')]
+        .filter(el => !el.closest('#search-wrap') && el.getBoundingClientRect().width);
+      const overlap = buttons.filter(el => {
+        const r = el.getBoundingClientRect();
+        return r.left < field.right && r.right > field.left && r.bottom > field.top && r.top < field.bottom;
+      }).map(el => el.id || el.textContent);
+      return { overlap, count: buttons.length };
+    });
+    assert.ok(count > 2, 'toolbar populated');
+    assert.deepEqual(overlap, [], width + 'px: no control underneath the field');
+    await pg.locator('#search-box').blur();
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
 test('focused search stays centered across toolbar breakpoints with a long breadcrumb', { skip: skip() }, async () => {
   for (const touch of [false, true]) {
     const pg = touch ? await touchPage() : await fresh();
