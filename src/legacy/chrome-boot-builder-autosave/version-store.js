@@ -47,6 +47,16 @@ function capturePayloadOf(rootNode) {
 }
 async function stashPayloadAsPrev(prev, docId, sameDocument = false) {
   if (!prev || !docId) return false;
+  if (USE_DOCUMENT_REVISIONS) {
+    const data = decodeBootCopy(prev);
+    if (!data || data.root.docId !== docId || loadedFromEmbed) return false;
+    try {
+      const result = await publishRecoveryRevision({ version: 2, revisionId: newRecoveryId(), lineageId: newRecoveryId(),
+        parentRevisionId: null, docId: data.replacedDocId || docId,
+        kind: data.replacedDocId ? 'displaced' : 'earlier', payload: prev });
+      return result.ok;
+    } catch { return false; }
+  }
   const owner = sameDocument ? restoreOwner : null;
   let ok = false;
   await withPrevStoreLock(() => {

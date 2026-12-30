@@ -55,7 +55,9 @@ export function registerFileVersionsTests({ test, fnBody, _src, between, c }) {
     const copy = fn.indexOf('await safeWriteOpml(dir, copyName,');
     const capture = fn.indexOf('localPayload = copyName ? null : capturePayloadOf(root)');
     const adopt = fn.indexOf('adoptDoc(incoming,');
-    const stash = fn.indexOf('await stashPayloadAsPrev(localPayload, localId)');
+    const verified = fn.indexOf('await stashPayloadAsPrev(localPayload, localId)');
+    const stash = fn.lastIndexOf('await stashPayloadAsPrev(localPayload, localId)');
+    assert.ok(capture < verified && verified < adopt && fn.slice(verified, adopt).includes('if (!kept)'));
     assert.ok(copy !== -1 && copy < adopt && capture !== -1 && capture < adopt && adopt < stash);
     assert.match(fn, /Your previous copy: File menu, Restore earlier version/);
   });

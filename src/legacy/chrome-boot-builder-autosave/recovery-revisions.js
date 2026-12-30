@@ -88,10 +88,10 @@ async function publishRecoveryRevision(record, includeBytes = false) {
 // a missing store, or ambiguous provenance, leave extra history instead.
 async function retireSupersededRevision(chain, victim) {
   if (!USE_DOCUMENT_REVISIONS) return;
-  await withRecoveryLock('publish', async () => {
+  return withRecoveryLock('publish', async () => {
     const { store, record: first, raw: expected } = chain[victim];
     const ids = new Set(chain.map(entry => entry.record.revisionId));
-    if (ids.size !== 4 || ids.has(chain[0].record.parentRevisionId)) return;
+    if (ids.size !== chain.length || ids.size < 4 || ids.has(chain[0].record.parentRevisionId)) return;
     const revisions = [];
     const inventory = await readBrowserCopies(revisions, ids);
     if (inventory.issues.length) return;
@@ -109,12 +109,64 @@ async function retireSupersededRevision(chain, victim) {
     }
     if (store === 'v2-local') {
       const key = RECOVERY_PREFIX + first.revisionId;
-      if (localStorage.getItem(key) === expected) localStorage.removeItem(key);
+      if (localStorage.getItem(key) !== expected) return;
+      localStorage.removeItem(key);
+      return localStorage.getItem(key) === null;
     } else if (store === 'v2-opfs') {
       const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle(RECOVERY_FOLDER);
       const name = first.revisionId + '.json';
       const file = await folder.getFileHandle(name);
-      if (await (await file.getFile()).text() === expected) await folder.removeEntry(name);
+      if (await (await file.getFile()).text() !== expected) return;
+      await folder.removeEntry(name);
+      return true;
+    }
+  });
+}
+
+// Only generated stage names are ours. The publication lock excludes an
+// active writer, including the interval between close and move.
+async function recoverInterruptedRevisions() {
+  await withRecoveryLock('publish', async () => {
+    let folder;
+    try { folder = await (await navigator.storage.getDirectory()).getDirectoryHandle(RECOVERY_FOLDER); }
+    catch (e) { if (e.name !== 'NotFoundError') return; }
+    const generated = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+    if (folder) for await (const [name, handle] of folder.entries()) {
+      if (!name.endsWith('.pending') || !generated.test(name.slice(0, -8))) continue;
+      try {
+        const raw = await (await handle.getFile()).text();
+        const slot = JSON.parse(raw).revisionId;
+        if (!generated.test(slot)) continue;
+        const check = inventoryLegacyRecovery({ local: null, opfs: null, previous: null,
+          revisions: [{ store: 'v2-opfs', slot, raw }] }, MAX_OPML_DEPTH);
+        if (check.issues.length || check.candidates.length !== 1) continue;
+        const local = localStorage.getItem(RECOVERY_PREFIX + slot);
+        if (local !== null && local !== raw) continue;
+        let final;
+        try { final = await folder.getFileHandle(slot + '.json'); }
+        catch (e) { if (e.name !== 'NotFoundError') continue; }
+        if (!final) await handle.move(slot + '.json');
+        else if (await (await final.getFile()).text() === raw) await folder.removeEntry(name);
+      } catch { /* partial or ambiguous: retain the stage */ }
+    }
+
+    // A tab may exit after publication but before clearing its local buffer.
+    // Only remove an exact duplicate with its own independent live target.
+    if (!Object.keys(localStorage).some(k => k.startsWith(RECOVERY_PREFIX))) return;
+    const records = [];
+    const { issues } = await readBrowserCopies(records);
+    if (issues.length) return;
+    const byId = new Map(records.map(r => [r.slot, JSON.parse(r.raw)]));
+    const parents = new Set([...byId.values()].map(r => r.parentRevisionId));
+    for (const { slot, raw, store } of records) {
+      const buffer = byId.get(slot);
+      if (store !== 'v2-local' || buffer.kind !== 'live' || !buffer.bufferFor ||
+          buffer.parentRevisionId !== null || parents.has(slot)) continue;
+      const target = byId.get(buffer.bufferFor);
+      if (!target || target.bufferFor || target.kind !== 'live' || target.docId !== buffer.docId ||
+          target.payload !== buffer.payload || target.lineageId === buffer.lineageId) continue;
+      const key = RECOVERY_PREFIX + slot;
+      if (localStorage.getItem(key) === raw) localStorage.removeItem(key);
     }
   });
 }

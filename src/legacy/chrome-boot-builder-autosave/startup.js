@@ -21,6 +21,7 @@ const opfsReconciled = (async function reconcileOpfsOnBoot() {
   try {
     if (USE_DOCUMENT_REVISIONS) {
       const welcome = ioCard.firstElementChild;
+      await recoverInterruptedRevisions();
       const migration = await importRecoveryCopies();
       const inventory = await readBrowserCopies();
       const recoveryChoiceRequired = !migration.ok || !!inventory.candidates.length || !!inventory.issues.length ||

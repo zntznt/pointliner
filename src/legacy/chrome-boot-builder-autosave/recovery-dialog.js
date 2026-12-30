@@ -89,6 +89,9 @@ function recoveryTargetButton(target) {
       if (dir) {
         fileVersions.observe(file);
         startWorkspaceWatch();
+        const revision = docLocation.folderRevision;
+        await restoreOpenTabs(dir);
+        if (docLocation.folderRevision !== revision || fileBinding.folderHandle !== handle) return;
         registerWorkspaceTab();
         refreshWorkspaceIndex();
         renderDocTabs();

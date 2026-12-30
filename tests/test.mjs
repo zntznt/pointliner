@@ -7435,7 +7435,7 @@ test('#1923 revision import remains a rehearsal, never triggered by live autosav
   assert.equal((_src.match(/\bimportRecoveryCopies\b/g) || []).length, 2, 'declaration and gated boot');
   assert.match(fnBody(_src, 'reconcileOpfsOnBoot'), /if \(USE_DOCUMENT_REVISIONS\) \{[^}]*await importRecoveryCopies\(\)/);
   assert.match(_src, /const USE_DOCUMENT_REVISIONS = false;/);
-  assert.equal((_src.match(/\bpublishRecoveryRevision\b/g) || []).length, 3, 'declaration, import and gated queue');
+  assert.equal((_src.match(/\bpublishRecoveryRevision\b/g) || []).length, 4, 'declaration, import, gated queue and gated restore point');
   assert.match(fnBody(_src, 'writeAutosavePayloadNow'), /if \(USE_DOCUMENT_REVISIONS\) browserWrite = writeDocumentRevision\(payload\)/);
   assert.match(fnBody(_src, 'importRecoveryCopies'), /await publishRecoveryRevision\(/);
 });

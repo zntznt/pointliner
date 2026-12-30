@@ -152,8 +152,27 @@ checkpoint can be separated from the latest three by a gap. Until rotation
 the oldest of those three is retired; on rotation the old checkpoint retires.
 A restore first verifies a fresh copy of the outgoing state for reverse restore.
 Matching ids from a different open never grant access to the queue.
-A fork, a blocked scan, an earlier cleanup failure or a store transition can leave extra history. Imports and
-legacy originals are never candidates. This is not an origin-wide size cap.
+A failed removal keeps proof for a retry on the next verified save. The
+queue holds at most six envelopes between writes; a persistent failure,
+a fork or a store transition can leave extra history. Imports and legacy
+originals are never candidates. This is not an origin-wide size cap.
+
+### Across sessions
+
+Startup takes the publishing lock before examining generated UUID stages.
+It finishes a valid interrupted move only if the destination is missing,
+or removes a duplicate stage if the destination already has identical bytes.
+It leaves partial, malformed and conflicting stages alone. A local exit buffer
+names the revision it was protecting. Only a complete scan, an independent
+live target with the same document and payload, no child of the buffer, and
+an unchanged local value allow removing that duplicate. Without proof the
+copy stays. There is no age-based purge of previous opens.
+
+New and Open must verify the outgoing browser snapshot before switching.
+An edit while saving cancels the switch. A failed save leaves the current
+document in place. Folder reopen restores the existing tab list before
+registering the current file. Disk reload preserves the displaced copy
+before adopting the incoming version.
 
 ## Proposed sequence (not enabled)
 
@@ -200,7 +219,9 @@ legacy originals are never candidates. This is not an origin-wide size cap.
    substitute. Keep legacy originals and the foreign-copy fallback until the
    staged replacement passes. No automated deletion of legacy data in this plan.
 
-Before enabling writes, define a policy for retained extra histories across
-repeated opens. The 5,000-point browser fixture reports publication and scan
+Before enabling writes, verify sustained usage and quota pressure across
+many independent opens. Provide a way to manage unique old histories rather
+than inferring that matching document ids make them disposable. The
+5,000-point browser fixture reports publication and scan
 times rather than imposing a machine-specific time limit. Test
 backgrounding and termination on native mobile hardware separately.

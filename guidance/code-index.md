@@ -2940,7 +2940,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `initializeLoadedDocument` — The caller has installed root. Incoming task keywords must not see the previous
 - `adoptDoc` — Runtime swaps also replace the file binding, zoom, history and search state.
 - `newFile`
-- `adoptDocWithRestorePoint` — adoptDoc, leaving the outgoing document a restore point: New and both File > Open paths. In default
+- `adoptDocWithRestorePoint` — Only the legacy writer rekeys the outgoing shared slot under the incoming id.
 
 [`src/legacy/persistence-workspace-formats/file-versions.js`](../src/legacy/persistence-workspace-formats/file-versions.js)
 
@@ -3805,6 +3805,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `withRecoveryLock`
 - `publishRecoveryRevision` — Verify the same immutable bytes that were validated, even if the caller edits during the lock wait.
 - `retireSupersededRevision` — Only the open queue knows which revisions it actually published. Never infer
+- `recoverInterruptedRevisions` — Only generated stage names are ours. The publication lock excludes an
 - `importRecoveryCopies` — Run before reconciliation writes; imports never retire legacy slots.
 
 [`src/legacy/chrome-boot-builder-autosave/storage-banners.js`](../src/legacy/chrome-boot-builder-autosave/storage-banners.js)

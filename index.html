@@ -38188,7 +38188,9 @@ async function newFile() {
     title: 'Start a new document?',
     message: diskTargetOpen()
       ? 'Your current document has changes not saved to its file. Starting a new one will discard them permanently.'
-      : 'Your current document will be replaced. You can bring it back with File, then Restore earlier version.',
+      : USE_DOCUMENT_REVISIONS
+        ? 'Your current document will be kept in File → Recover browser copies.'
+        : 'Your current document will be replaced. You can bring it back with File, then Restore earlier version.',
     confirmLabel: 'New document', cancelLabel: 'Keep editing',
   })) return;
   // Prompt for a name up front, so a new outline has an identity from the start.
@@ -38210,24 +38212,31 @@ async function newFile() {
   });
 }
 
-// adoptDoc, leaving the outgoing document a restore point: New and both File > Open paths. In default
-// mode the outgoing document lives only in AUTOSAVE_KEY, and the incoming one's first autosave
-// overwrites it in place under a different docId, where earlierVersionForCurrentDoc never looks.
-// Order matters twice over:
-//   · flush first, so the captured payload is the CURRENT document and not one up to
-//     800ms stale (scheduleAutosave's debounce);
-//   · capture BEFORE adoptDoc, whose own scheduleAutosave overwrites AUTOSAVE_KEY in place;
-//   · stash AFTER adoptDoc, so root.docId is the new identity, and REKEY the payload to it.
-// Without the rekey, earlierVersionForCurrentDoc's mis-keyed-entry guard rejects the entry
-// (it re-checks the embedded docId against the store key). This is the reopenWorkspaceDoc
-// unknownIdentity precedent: the discarded document becomes THIS document's earlier version.
-// A shared snapshot never writes AUTOSAVE_KEY (that slot holds the user's own document), so the
-// outgoing snapshot is captured from memory instead.
+// Only the legacy writer rekeys the outgoing shared slot under the incoming id.
 async function adoptDocWithRestorePoint(newRoot, opts) {
-  flushPendingAutosave();
   let outgoing = null;
-  if (loadedFromEmbed) outgoing = capturePayloadOf(root);
-  else { try { outgoing = localStorage.getItem(AUTOSAVE_KEY); } catch (_) {} }
+  if (USE_DOCUMENT_REVISIONS && !loadedFromEmbed) {
+    commitActiveEdit();
+    const original = root, generation = documentEdits.generation, current = folderConnectionGuard();
+    if (!_welcomeOpen && !_showingExamples && (documentEdits.dirty || !docIsBlank(root))) {
+      const payload = capturePayloadOf(original);
+      const saved = payload && await writeDocumentRevision(payload);
+      if (!current() || documentEdits.generation !== generation) {
+        flashHint('The document changed. Try again when ready.');
+        return false;
+      }
+      if (!saved) {
+        revisionBackupFailed = true;
+        updateDirtyDot();
+        showStorageWarn('hard', 'Could not keep the current document. Save to a file before switching.');
+        return false;
+      }
+    }
+  } else if (!USE_DOCUMENT_REVISIONS) {
+    flushPendingAutosave();
+    if (loadedFromEmbed) outgoing = capturePayloadOf(root);
+    else { try { outgoing = localStorage.getItem(AUTOSAVE_KEY); } catch (_) {} }
+  }
   adoptDoc(newRoot, opts);
   if (outgoing) {
     const rekeyed = rekeyPayloadDocId(outgoing, root.docId);
@@ -39684,7 +39693,8 @@ async function deleteWorkspaceDoc(name) {
   const stashed = deleted && await stashPayloadAsPrev(payload, deleted.docId);
   if (!connected()) return true;
   flashHint(stashed
-    ? 'Deleted “' + displayName(name) + '”. Its last copy was kept as a restore point in this browser'
+    ? 'Deleted “' + displayName(name) + '”. ' + (USE_DOCUMENT_REVISIONS
+      ? 'Find the last copy in File → Recover browser copies.' : 'Its last copy was kept as a restore point in this browser')
     : 'Deleted “' + displayName(name) + '”');
   const canLeave = () => connected() && root === deleted && name === docLocation.name &&
     !fileBinding.handle && !documentEdits.dirty;
@@ -39931,6 +39941,11 @@ async function handleExternalChange(canReloadLossless) {
       // #842: the losing local copy is recoverable from the copy file or a restore point.
       const localPayload = copyName ? null : capturePayloadOf(root);   // a manual Save can beat the autosave debounce
       const localId = root.docId;
+      if (USE_DOCUMENT_REVISIONS && !copyName) {
+        const kept = await stashPayloadAsPrev(localPayload, localId);
+        if (!current() || generation !== documentEdits.generation) return;
+        if (!kept) { flashError('Could not preserve your version. The disk copy was not opened.'); return; }
+      }
       adoptDoc(incoming, { fileName: name, fileHandle: handle, workspaceFile: handle });
       fileVersions.observe(file);
       startWorkspaceWatch();
@@ -39938,9 +39953,10 @@ async function handleExternalChange(canReloadLossless) {
         refreshWorkspaceIndex();
         flashHint('Saved your version as “' + displayName(copyName) + '” and loaded the disk version.');
       } else {
-        const stashed = await stashPayloadAsPrev(localPayload, localId);
+        const stashed = USE_DOCUMENT_REVISIONS || await stashPayloadAsPrev(localPayload, localId);
         flashHint((silentReload ? 'Reloaded “' + displayName(name) + '”. It was updated elsewhere (sync).' : 'Loaded the version from disk.')
-          + (stashed ? ' Your previous copy: File menu, Restore earlier version.' : ''));
+          + (USE_DOCUMENT_REVISIONS ? ' Your previous copy: File → Recover browser copies.'
+            : stashed ? ' Your previous copy: File menu, Restore earlier version.' : ''));
       }
       return;
     }
@@ -50289,6 +50305,16 @@ function capturePayloadOf(rootNode) {
 }
 async function stashPayloadAsPrev(prev, docId, sameDocument = false) {
   if (!prev || !docId) return false;
+  if (USE_DOCUMENT_REVISIONS) {
+    const data = decodeBootCopy(prev);
+    if (!data || data.root.docId !== docId || loadedFromEmbed) return false;
+    try {
+      const result = await publishRecoveryRevision({ version: 2, revisionId: newRecoveryId(), lineageId: newRecoveryId(),
+        parentRevisionId: null, docId: data.replacedDocId || docId,
+        kind: data.replacedDocId ? 'displaced' : 'earlier', payload: prev });
+      return result.ok;
+    } catch { return false; }
+  }
   const owner = sameDocument ? restoreOwner : null;
   let ok = false;
   await withPrevStoreLock(() => {
@@ -50533,10 +50559,10 @@ async function publishRecoveryRevision(record, includeBytes = false) {
 // a missing store, or ambiguous provenance, leave extra history instead.
 async function retireSupersededRevision(chain, victim) {
   if (!USE_DOCUMENT_REVISIONS) return;
-  await withRecoveryLock('publish', async () => {
+  return withRecoveryLock('publish', async () => {
     const { store, record: first, raw: expected } = chain[victim];
     const ids = new Set(chain.map(entry => entry.record.revisionId));
-    if (ids.size !== 4 || ids.has(chain[0].record.parentRevisionId)) return;
+    if (ids.size !== chain.length || ids.size < 4 || ids.has(chain[0].record.parentRevisionId)) return;
     const revisions = [];
     const inventory = await readBrowserCopies(revisions, ids);
     if (inventory.issues.length) return;
@@ -50554,12 +50580,64 @@ async function retireSupersededRevision(chain, victim) {
     }
     if (store === 'v2-local') {
       const key = RECOVERY_PREFIX + first.revisionId;
-      if (localStorage.getItem(key) === expected) localStorage.removeItem(key);
+      if (localStorage.getItem(key) !== expected) return;
+      localStorage.removeItem(key);
+      return localStorage.getItem(key) === null;
     } else if (store === 'v2-opfs') {
       const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle(RECOVERY_FOLDER);
       const name = first.revisionId + '.json';
       const file = await folder.getFileHandle(name);
-      if (await (await file.getFile()).text() === expected) await folder.removeEntry(name);
+      if (await (await file.getFile()).text() !== expected) return;
+      await folder.removeEntry(name);
+      return true;
+    }
+  });
+}
+
+// Only generated stage names are ours. The publication lock excludes an
+// active writer, including the interval between close and move.
+async function recoverInterruptedRevisions() {
+  await withRecoveryLock('publish', async () => {
+    let folder;
+    try { folder = await (await navigator.storage.getDirectory()).getDirectoryHandle(RECOVERY_FOLDER); }
+    catch (e) { if (e.name !== 'NotFoundError') return; }
+    const generated = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+    if (folder) for await (const [name, handle] of folder.entries()) {
+      if (!name.endsWith('.pending') || !generated.test(name.slice(0, -8))) continue;
+      try {
+        const raw = await (await handle.getFile()).text();
+        const slot = JSON.parse(raw).revisionId;
+        if (!generated.test(slot)) continue;
+        const check = inventoryLegacyRecovery({ local: null, opfs: null, previous: null,
+          revisions: [{ store: 'v2-opfs', slot, raw }] }, MAX_OPML_DEPTH);
+        if (check.issues.length || check.candidates.length !== 1) continue;
+        const local = localStorage.getItem(RECOVERY_PREFIX + slot);
+        if (local !== null && local !== raw) continue;
+        let final;
+        try { final = await folder.getFileHandle(slot + '.json'); }
+        catch (e) { if (e.name !== 'NotFoundError') continue; }
+        if (!final) await handle.move(slot + '.json');
+        else if (await (await final.getFile()).text() === raw) await folder.removeEntry(name);
+      } catch { /* partial or ambiguous: retain the stage */ }
+    }
+
+    // A tab may exit after publication but before clearing its local buffer.
+    // Only remove an exact duplicate with its own independent live target.
+    if (!Object.keys(localStorage).some(k => k.startsWith(RECOVERY_PREFIX))) return;
+    const records = [];
+    const { issues } = await readBrowserCopies(records);
+    if (issues.length) return;
+    const byId = new Map(records.map(r => [r.slot, JSON.parse(r.raw)]));
+    const parents = new Set([...byId.values()].map(r => r.parentRevisionId));
+    for (const { slot, raw, store } of records) {
+      const buffer = byId.get(slot);
+      if (store !== 'v2-local' || buffer.kind !== 'live' || !buffer.bufferFor ||
+          buffer.parentRevisionId !== null || parents.has(slot)) continue;
+      const target = byId.get(buffer.bufferFor);
+      if (!target || target.bufferFor || target.kind !== 'live' || target.docId !== buffer.docId ||
+          target.payload !== buffer.payload || target.lineageId === buffer.lineageId) continue;
+      const key = RECOVERY_PREFIX + slot;
+      if (localStorage.getItem(key) === raw) localStorage.removeItem(key);
     }
   });
 }
@@ -50836,7 +50914,7 @@ function bufferClosingRevision() {
     const revisionId = newRecoveryId(), key = RECOVERY_PREFIX + revisionId;
     if (localStorage.getItem(key) !== null) return;
     const raw = JSON.stringify({ version: 2, revisionId, lineageId: newRecoveryId(), parentRevisionId: null,
-      kind: 'live', docId: pending.docId, payload: pending.payload });
+      kind: 'live', docId: pending.docId, bufferFor: pending.revisionId, payload: pending.payload });
     localStorage.setItem(key, raw);
     if (localStorage.getItem(key) === raw) Object.assign(pending, { key, raw });
   } catch { /* quota or blocked: never report success; keep the unload guard */ }
@@ -50854,7 +50932,8 @@ async function writeDocumentRevision(payload) {
       revisionWriter = createRevisionWriter();
     }
     const writer = revisionWriter;
-    const ack = await writer.enqueue(payload);
+    pending.revisionId = newRecoveryId();
+    const ack = await writer.enqueue(payload, pending.revisionId);
     if (ack.ok) {
       if (ack.earlier) writer.earlier = ack.earlier;
       if (pendingRevision === pending) pendingRevision = null;
@@ -50980,13 +51059,12 @@ function documentRevisionQueue(docId, publish, allocate, retire = null) {
   let pinnedAt = 0, earlier;
   const lineageId = allocate();
   let head = null, generation = 0, tail = Promise.resolve();
-  return payload => {
+  return (payload, revisionId = allocate()) => {
     const snapshot = decodeBootCopy(payload);
     if (!docId || snapshot?.root?.docId !== docId || snapshot.replacedDocId != null) {
       return Promise.resolve({ ok: false, reason: 'wrong document' });
     }
     const ticket = ++generation;
-    const revisionId = allocate();
     const result = tail.then(async () => {
       const record = { version: 2, docId, lineageId, revisionId, parentRevisionId: head, kind: 'live', payload };
       let ack;
@@ -51003,11 +51081,18 @@ function documentRevisionQueue(docId, publish, allocate, retire = null) {
             pinnedAt = Date.now();
             earlier = JSON.parse(recent[0].raw).payload;
           }
-          if (recent.length === 4) {
+          while (recent.length >= 4) {
             // Keep a rolling checkpoint in addition to the last two edits.
             const rotate = Date.now() - pinnedAt >= SNAPSHOT_EVERY_MS;
             const victim = rotate ? 0 : 1;
-            try { await retire(recent, victim); } catch { /* retain extra history */ }
+            let removed = false;
+            try { removed = await retire(recent, victim); } catch { /* retry at the next save */ }
+            if (removed !== true) {
+              // Keep limited proof for transient failures. Never infer ownership
+              // of a forgotten record or hold unbounded payloads on a fork.
+              if (recent.length > 6) recent.splice(1, recent.length - 3);
+              break;
+            }
             recent.splice(victim, 1);
             if (rotate) {
               pinnedAt = Date.now();
@@ -52259,6 +52344,9 @@ function recoveryTargetButton(target) {
       if (dir) {
         fileVersions.observe(file);
         startWorkspaceWatch();
+        const revision = docLocation.folderRevision;
+        await restoreOpenTabs(dir);
+        if (docLocation.folderRevision !== revision || fileBinding.folderHandle !== handle) return;
         registerWorkspaceTab();
         refreshWorkspaceIndex();
         renderDocTabs();
@@ -52797,6 +52885,7 @@ const opfsReconciled = (async function reconcileOpfsOnBoot() {
   try {
     if (USE_DOCUMENT_REVISIONS) {
       const welcome = ioCard.firstElementChild;
+      await recoverInterruptedRevisions();
       const migration = await importRecoveryCopies();
       const inventory = await readBrowserCopies();
       const recoveryChoiceRequired = !migration.ok || !!inventory.candidates.length || !!inventory.issues.length ||

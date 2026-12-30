@@ -194,7 +194,11 @@ export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fres
         await writer.write(xml); await writer.close();
         doc.children[0].text = 'from browser';
         localStorage.setItem(AUTOSAVE_KEY, capturePayloadOf(doc));
-        if (folder) await idbSet(WORKSPACE_KEY, { dir, name, id: 'notes' });
+        if (folder) {
+          await dir.getFileHandle('second.opml', { create: true });
+          await idbSet(OPEN_TABS_KEY, ['second.opml', name]);
+          await idbSet(WORKSPACE_KEY, { dir, name, id: 'notes' });
+        }
         else await idbSet(LASTFILE_KEY, { handle, name });
         return xml;
       }, folder);
@@ -205,6 +209,10 @@ export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fres
       assert.equal(await pg.evaluate(() => diskTargetOpen()), false);
       await reopen.click();
       await waitFn(pg, () => diskTargetOpen(), null, 4000);
+      if (folder) {
+        await waitFn(pg, () => openTabs.length === 2, null, 4000);
+        assert.deepEqual(await pg.evaluate(() => idbGet(OPEN_TABS_KEY)), ['second.opml', 'notes.opml']);
+      }
       assert.deepEqual(await pg.evaluate(async () => [root.children[0].text, !!fileBinding.folderHandle,
         !!docLocation.directory, documentEdits.dirty, await (await fileBinding.handle.getFile()).text()]),
         ['from disk', folder, folder, false, xml]);
@@ -410,6 +418,90 @@ export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fres
     await ctx.close();
   });
 
+  test('#1923 repeated startup finishes staged publication and keeps unique or conflicting buffers', { skip: skip() }, async t => {
+    const origin = swOrigin(), url = await origin.listen();
+    t.after(() => origin.close());
+    const ctx = await newTestContext({ serviceWorkers: 'block' });
+    await enableRevisionFixture(ctx, url);
+    const pg = await ctx.newPage(); await pg.goto(url);
+    await waitFn(pg, () => _opfsReconciled && _welcomeOpen);
+    const seed = await pg.evaluate(async () => {
+      const doc = mkRoot(); doc.docId = 'recovered'; doc.children = [mkNode('completed stage')];
+      const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle(RECOVERY_FOLDER, { create: true });
+      const stage = async raw => {
+        const name = newRecoveryId() + '.pending';
+        const stream = await (await folder.getFileHandle(name, { create: true })).createWritable();
+        await stream.write(raw); await stream.close();
+        return name;
+      };
+      const record = { version: 2, revisionId: newRecoveryId(), lineageId: newRecoveryId(), parentRevisionId: null,
+        kind: 'live', docId: doc.docId, payload: capturePayloadOf(doc) };
+      const raw = JSON.stringify(record);
+      await stage(raw); await stage(raw);
+      const partial = await stage('{');
+      const buffer = (payload, bufferFor = record.revisionId) => {
+        const revisionId = newRecoveryId(), key = RECOVERY_PREFIX + revisionId;
+        localStorage.setItem(key, JSON.stringify({ ...record, revisionId, lineageId: newRecoveryId(), payload, bufferFor }));
+        return key;
+      };
+      const duplicate = buffer(record.payload);
+      const missing = buffer(record.payload, newRecoveryId());
+      doc.children[0].text = 'different text';
+      const divergent = buffer(capturePayloadOf(doc));
+      return { raw, duplicate, missing, divergent, partial, final: record.revisionId + '.json' };
+    });
+    for (let i = 0; i < 2; i++) {
+      await pg.reload();
+      await waitFn(pg, () => _opfsReconciled);
+      const found = await pg.evaluate(async seed => {
+        const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(RECOVERY_FOLDER);
+        const names = [];
+        for await (const name of dir.keys()) names.push(name);
+        return [names.sort(), await (await (await dir.getFileHandle(seed.final)).getFile()).text(),
+          [seed.duplicate, seed.missing, seed.divergent].map(k => !!localStorage.getItem(k))];
+      }, seed);
+      assert.deepEqual(found, [[seed.final, seed.partial].sort(), seed.raw, [false, true, true]]);
+    }
+    await ctx.close();
+  });
+
+  test('#1923 New and Open wait for the outgoing revision and leave unrelated legacy slots untouched', { skip: skip() }, async t => {
+    const origin = swOrigin(), url = await origin.listen();
+    t.after(() => origin.close());
+    const ctx = await newTestContext({ serviceWorkers: 'block' });
+    await enableRevisionFixture(ctx, url);
+    const pg = await ctx.newPage(); await pg.goto(url);
+    await waitFn(pg, () => _opfsReconciled && _welcomeOpen);
+    const result = await pg.evaluate(async () => {
+      const make = id => {
+        const doc = mkRoot(); doc.docId = id; doc.children = [mkNode(id)];
+        return doc;
+      };
+      const foreign = capturePayloadOf(make('foreign'));
+      const prev = JSON.stringify({ foreign: { prev: foreign } });
+      localStorage.setItem(AUTOSAVE_KEY, foreign);
+      localStorage.setItem(AUTOSAVE_PREV_KEY, prev);
+      const doc = make('outgoing');
+      adoptDoc(doc); markDirty();
+      const locks = navigator.locks;
+      Object.defineProperty(navigator, 'locks', { configurable: true, value: null });
+      await adoptDocWithRestorePoint(make('blocked'), {});
+      const refused = root === doc && documentEdits.dirty && storageWarnState === 'hard';
+      Object.defineProperty(navigator, 'locks', { configurable: true, value: locks });
+      const switching = adoptDocWithRestorePoint(make('stale'), {});
+      doc.children[0].text = 'last edit'; markDirty();
+      await switching;
+      const stale = root === doc;
+      await adoptDocWithRestorePoint(make('incoming'), {});
+      const { candidates } = await readBrowserCopies();
+      return [refused, stale, root.docId, localStorage.getItem(AUTOSAVE_KEY) === foreign,
+        localStorage.getItem(AUTOSAVE_PREV_KEY) === prev, candidates.some(c => c.docId === 'outgoing' &&
+          JSON.parse(c.raw).root.children[0].text === 'last edit'), hasEarlierVersion()];
+    });
+    assert.deepEqual(result, [true, true, 'incoming', true, true, true, false]);
+    await ctx.close();
+  });
+
   test('#1923 retention keeps a checkpoint and two verified generations and stops at a stale-parent fork', { skip: skip() }, async t => {
     for (const local of [false, true]) {
       const origin = swOrigin(), url = await origin.listen();
@@ -435,7 +527,14 @@ export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fres
           return records.map(r => JSON.parse(r.raw));
         };
         const text = r => JSON.parse(r.payload).root.children[0].text;
-        for (const name of ['one', 'two', 'three', 'four']) await save(name);
+        for (const name of ['one', 'two', 'extra']) await save(name);
+        const api = local ? Storage.prototype : FileSystemDirectoryHandle.prototype;
+        const method = local ? 'removeItem' : 'removeEntry';
+        const remove = api[method];
+        api[method] = () => { throw Error('cleanup interrupted'); };
+        try { await save('three'); } finally { api[method] = remove; }
+        if ((await scan()).length !== 5) throw Error('lost a copy during failed cleanup');
+        await save('four'); // must retry the failed removal without losing the checkpoint
         const before = await scan();
         const parent = before.find(r => text(r) === 'three');
         doc.children[0].text = 'fork';
@@ -523,7 +622,9 @@ export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fres
         await page.evaluate(async id => {
           const doc = mkRoot(); doc.docId = id;
           doc.children = [mkNode(id + ' earlier')];
-          await stashPayloadAsPrev(capturePayloadOf(doc), id, true);
+          const previous = readPrevVersions();
+          previous[id] = { prev: capturePayloadOf(doc), at: Date.now() };
+          localStorage.setItem(AUTOSAVE_PREV_KEY, JSON.stringify(previous));
         }, id);
       }
       const imported = await tabs.A.evaluate(() => importRecoveryCopies());

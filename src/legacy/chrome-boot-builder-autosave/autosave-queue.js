@@ -10,7 +10,7 @@ function bufferClosingRevision() {
     const revisionId = newRecoveryId(), key = RECOVERY_PREFIX + revisionId;
     if (localStorage.getItem(key) !== null) return;
     const raw = JSON.stringify({ version: 2, revisionId, lineageId: newRecoveryId(), parentRevisionId: null,
-      kind: 'live', docId: pending.docId, payload: pending.payload });
+      kind: 'live', docId: pending.docId, bufferFor: pending.revisionId, payload: pending.payload });
     localStorage.setItem(key, raw);
     if (localStorage.getItem(key) === raw) Object.assign(pending, { key, raw });
   } catch { /* quota or blocked: never report success; keep the unload guard */ }
@@ -28,7 +28,8 @@ async function writeDocumentRevision(payload) {
       revisionWriter = createRevisionWriter();
     }
     const writer = revisionWriter;
-    const ack = await writer.enqueue(payload);
+    pending.revisionId = newRecoveryId();
+    const ack = await writer.enqueue(payload, pending.revisionId);
     if (ack.ok) {
       if (ack.earlier) writer.earlier = ack.earlier;
       if (pendingRevision === pending) pendingRevision = null;
@@ -154,13 +155,12 @@ function documentRevisionQueue(docId, publish, allocate, retire = null) {
   let pinnedAt = 0, earlier;
   const lineageId = allocate();
   let head = null, generation = 0, tail = Promise.resolve();
-  return payload => {
+  return (payload, revisionId = allocate()) => {
     const snapshot = decodeBootCopy(payload);
     if (!docId || snapshot?.root?.docId !== docId || snapshot.replacedDocId != null) {
       return Promise.resolve({ ok: false, reason: 'wrong document' });
     }
     const ticket = ++generation;
-    const revisionId = allocate();
     const result = tail.then(async () => {
       const record = { version: 2, docId, lineageId, revisionId, parentRevisionId: head, kind: 'live', payload };
       let ack;
@@ -177,11 +177,18 @@ function documentRevisionQueue(docId, publish, allocate, retire = null) {
             pinnedAt = Date.now();
             earlier = JSON.parse(recent[0].raw).payload;
           }
-          if (recent.length === 4) {
+          while (recent.length >= 4) {
             // Keep a rolling checkpoint in addition to the last two edits.
             const rotate = Date.now() - pinnedAt >= SNAPSHOT_EVERY_MS;
             const victim = rotate ? 0 : 1;
-            try { await retire(recent, victim); } catch { /* retain extra history */ }
+            let removed = false;
+            try { removed = await retire(recent, victim); } catch { /* retry at the next save */ }
+            if (removed !== true) {
+              // Keep limited proof for transient failures. Never infer ownership
+              // of a forgotten record or hold unbounded payloads on a fork.
+              if (recent.length > 6) recent.splice(1, recent.length - 3);
+              break;
+            }
             recent.splice(victim, 1);
             if (rotate) {
               pinnedAt = Date.now();
