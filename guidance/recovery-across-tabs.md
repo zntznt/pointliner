@@ -4,6 +4,13 @@
 inventory and migration dry run. It does not change what the app writes, promise four-way
 recovery or ship a new storage format.
 
+File → Recover browser copies and the same action in Welcome open a read-only
+preview. Download copy produces an independent OPML file only after checking
+the exported tree against the original. Otherwise it offers raw JSON; this is
+an archival backup, not an OPML file. Original JSON also remains available
+directly. Neither action installs a document in the current tab. In-place
+opening is deferred because adoption can replace the only live recovery slot.
+
 ## What survives now
 
 Run with Chromium installed:

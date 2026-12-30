@@ -8,7 +8,7 @@ function browserCopyRow(copy) {
   const date = new Date(typeof data.savedAt === 'number' ? data.savedAt : NaN);
   const time = Number.isFinite(date.getTime()) ? date.toLocaleString() : 'Time unknown';
   const row = document.createElement('details'); row.className = 'browser-copy';
-  const summary = document.createElement('summary');
+  const summary = document.createElement('summary'); summary.tabIndex = 0;
   const points = data.root.children;
   const first = points[0]?.text.trim().slice(0, 80);
   summary.textContent = first ? name + ' · ' + first : name;
@@ -38,16 +38,15 @@ async function openBrowserCopies(fromWelcome = false) {
   closeFileMenu();
   const title = 'Recover browser copies';
   const cancel = fromWelcome ? () => openStarterGallery({ welcome: true }) : closeIo;
-  const head = dialogHead({ icon: { fa: 'fa-solid fa-copy', fb: '⧉' }, title });
+  ioCard.classList.remove('welcome');
+  if (!fromWelcome) logoBtn.focus({ preventScroll: true });
+  const _shell = openDialogShell({ icon: { fa: 'fa-solid fa-copy', fb: '⧉' }, title, onCancel: cancel });
   const status = document.createElement('p');
   status.className = 'io-lede'; status.setAttribute('role', 'status');
   status.textContent = 'Looking for copies in this browser…';
-  ioCard.classList.remove('welcome');
-  ioCard.setAttribute('aria-label', title);
-  ioCard.replaceChildren(head, status);
-  dialogSession.open(cancel, fromWelcome ? { keep: true } : { to: logoBtn });
+  _shell.body.appendChild(status);
   ioCard.scrollTop = 0;
-  head.querySelector('.io-close').focus();
+  ioCard.querySelector('.io-close').focus();
   try {
     const { candidates, issues } = await readBrowserCopies();
     if (!status.isConnected) return;

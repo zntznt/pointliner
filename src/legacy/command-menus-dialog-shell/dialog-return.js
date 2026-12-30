@@ -96,7 +96,8 @@ ioBack.addEventListener('keydown', e => {
     return;
   }
   if (e.key !== 'Tab') return;
-  const focusable = [...ioCard.querySelectorAll('input,textarea,button:not(:disabled)')];
+  const focusable = [...ioCard.querySelectorAll(FOCUSABLE_SEL)].filter(el =>
+    el.getClientRects().length && (el.matches('summary') || !el.closest('details:not([open])')));
   if (!focusable.length) return;
   const first = focusable[0], last = focusable[focusable.length - 1];
   if (e.shiftKey) {

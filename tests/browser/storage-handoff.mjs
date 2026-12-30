@@ -168,6 +168,35 @@ export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fres
     assert.ok(pg.url().endsWith('index.html'), 'still in the app');
     assert.deepEqual(getPageErrors(), []);
   });
+  test('browser copies: download the selected revision without opening it or changing storage', { skip: skip() }, async () => {
+    const pg = await fresh();
+    const before = await pg.evaluate(() => {
+      const doc = mkRoot(); doc.docId = 'other'; doc.children = [mkNode('Travel notes')];
+      const record = { version: 2, docId: 'other', lineageId: 'trip', revisionId: 'trip-notes',
+        parentRevisionId: null, kind: 'earlier', payload: serializeRecovery(doc, {}, 42) };
+      localStorage.setItem('pointliner_recovery_v2:trip-notes', JSON.stringify(record));
+      localStorage.setItem('pointliner_recovery_v2:broken', '{broken');
+      openFileMenu();
+      return [root.docId, localStorage.getItem('pointliner_recovery_v2:trip-notes')];
+    });
+    await pg.click('#btn-browser-copies');
+    const row = pg.locator('.browser-copy').filter({ hasText: 'Travel notes' });
+    await row.locator('summary').click();
+    const download = async label => {
+      const [file] = await Promise.all([pg.waitForEvent('download'), pg.getByRole('button', { name: label, exact: true }).click()]);
+      const stream = await file.createReadStream();
+      let text = '';
+      for await (const chunk of stream) text += chunk.toString();
+      return text;
+    };
+    const xml = await download('Download copy');
+    assert.equal(await pg.evaluate(xml => fromOpml(xml).children[0].text, xml), 'Travel notes');
+    assert.equal(await download('Original JSON'), JSON.parse(before[1]).payload);
+    assert.equal(await download('Download unreadable record 1'), '{broken');
+    assert.deepEqual(await pg.evaluate(() => [root.docId, localStorage.getItem('pointliner_recovery_v2:trip-notes')]), before);
+    assert.deepEqual(getPageErrors(), []);
+  });
+
   test('browser copies: preview inert text and ignore stale reads after dismissal', { skip: skip() }, async () => {
     const pg = await fresh();
     await pg.evaluate(() => {
@@ -190,7 +219,19 @@ export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fres
     const welcome = pg.locator('#io-card.welcome');
     assert.ok(await welcome.isVisible());
     await welcome.getByRole('button', { name: 'Recover browser copies…' }).click();
-    await pg.locator('.browser-copy summary').click();
+    const summary = pg.locator('.browser-copy summary');
+    await summary.waitFor();
+    await pg.locator('#io-card .io-close').focus();
+    await pg.keyboard.press('Shift+Tab');
+    assert.ok(await summary.evaluate(el => el === document.activeElement));
+    await pg.keyboard.press('Tab');
+    assert.ok(await pg.locator('#io-card .io-close').evaluate(el => el === document.activeElement));
+    await summary.click();
+    await pg.locator('#io-card .io-close').focus();
+    await pg.keyboard.press('Shift+Tab');
+    assert.equal(await pg.evaluate(() => document.activeElement.textContent), 'Download copy');
+    await pg.keyboard.press('Tab');
+    assert.ok(await pg.locator('#io-card .io-close').evaluate(el => el === document.activeElement));
     assert.match(await pg.locator('.browser-copy').innerText(), /Saved under another document/);
     assert.equal(await pg.locator('.browser-copy p').innerText(), '<b>Taxi</b> {2d6}');
     assert.equal(await pg.locator('.browser-copy b').count(), 0);
