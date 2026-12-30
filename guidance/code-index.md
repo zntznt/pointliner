@@ -3794,7 +3794,15 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/chrome-boot-builder-autosave/browser-copies.js`](../src/legacy/chrome-boot-builder-autosave/browser-copies.js)
 
+- `RECOVERY_PREFIX`
 - `readBrowserCopies` — The live boot readers collapse missing and blocked reads. Recovery must distinguish them.
+
+[`src/legacy/chrome-boot-builder-autosave/recovery-revisions.js`](../src/legacy/chrome-boot-builder-autosave/recovery-revisions.js)
+
+- `newRecoveryId`
+- `withRecoveryLock`
+- `publishRecoveryRevision` — Verify the same immutable bytes that were validated, even if the caller edits during the lock wait.
+- `importRecoveryCopies` — test hook: migration rehearsal only, not part of boot or live autosave.
 
 [`src/legacy/chrome-boot-builder-autosave/storage-banners.js`](../src/legacy/chrome-boot-builder-autosave/storage-banners.js)
 
@@ -3840,6 +3848,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `_backupNudged` — UXP-119: on the weakest durability tier (no working File System Access, so no folder auto-write and
 - `BACKUP_NUDGE_MIN`
 - `maybeBackupNudge`
+- `documentRevisionQueue` — test hook: #1923 rehearses one queue per open document, not per possibly duplicated id.
 
 ## depth nudges (#519): the firing side
 

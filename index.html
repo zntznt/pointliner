@@ -50219,7 +50219,6 @@ function inventoryLegacyRecovery({ local, opfs, previous, revisions = [] }, maxD
 }
 
 // No delete or replacement operations. A partial inventory cannot certify an import.
-// test hook: tests/core/recovery.test.mjs rehearses the migration before writes are enabled.
 function planRecoveryImports({ candidates, issues }) {
   if (issues.length) return { blocked: true, copies: [] };
   const copies = [];
@@ -50375,17 +50374,18 @@ async function readOpfsAutosave() {
   // capability failure. Clearing it here raised a false "unsaved" alarm on every fresh start.
   // The WRITE path is the honest capability test, and it is where opfsOk is cleared.
 }
+const RECOVERY_PREFIX = 'pointliner_recovery_v2:', RECOVERY_FOLDER = 'pointliner-recovery-v2';
 // The live boot readers collapse missing and blocked reads. Recovery must distinguish them.
 async function readBrowserCopies() {
-  const prefix = 'pointliner_recovery_v2:', revisions = [], issues = [];
+  const revisions = [], issues = [];
   const readLocal = key => {
     try { return localStorage.getItem(key); } catch { return undefined; }
   };
   const local = readLocal(AUTOSAVE_KEY), previous = readLocal(AUTOSAVE_PREV_KEY);
   try {
     for (const key of Object.keys(localStorage)) {
-      if (!key.startsWith(prefix)) continue;
-      const slot = key.slice(prefix.length), raw = readLocal(key);
+      if (!key.startsWith(RECOVERY_PREFIX)) continue;
+      const slot = key.slice(RECOVERY_PREFIX.length), raw = readLocal(key);
       if (raw == null) issues.push({ store: 'v2-local', slot, reason: raw === null ? 'changed' : 'unavailable' });
       else revisions.push({ store: 'v2-local', slot, raw });
     }
@@ -50404,7 +50404,7 @@ async function readBrowserCopies() {
   const store = 'v2-opfs';
   let folder;
   if (!dir) issues.push({ store, reason: 'unavailable' });
-  else try { folder = await dir.getDirectoryHandle('pointliner-recovery-v2', { create: false }); }
+  else try { folder = await dir.getDirectoryHandle(RECOVERY_FOLDER, { create: false }); }
   catch (e) { if (e.name !== 'NotFoundError') issues.push({ store, reason: 'unavailable' }); }
   if (folder) {
     try {
@@ -50419,6 +50419,125 @@ async function readBrowserCopies() {
   const result = inventoryLegacyRecovery({ local, previous, opfs, revisions }, MAX_OPML_DEPTH);
   result.issues.push(...issues);
   return result;
+}
+function newRecoveryId() { return crypto.randomUUID(); }
+
+async function withRecoveryLock(name, work) {
+  try {
+    if (!navigator.locks?.request) return { ok: false, reason: 'lock unavailable' };
+    return await navigator.locks.request('pointliner-recovery-' + name, work);
+  } catch { return { ok: false, reason: 'unavailable' }; }
+}
+
+// Verify the same immutable bytes that were validated, even if the caller edits during the lock wait.
+async function publishRecoveryRevision(record) {
+  const invalid = { ok: false, reason: 'invalid revision' };
+  let raw, slot, payload;
+  try {
+    raw = JSON.stringify(record);
+    ({ revisionId: slot, payload } = JSON.parse(raw));
+  } catch { return invalid; }
+  if (typeof slot !== 'string' || !/^[a-zA-Z0-9_-]{1,96}$/.test(slot)) return invalid;
+  const check = inventoryLegacyRecovery({ local: null, opfs: null, previous: null,
+    revisions: [{ store: 'v2-opfs', slot, raw }] }, MAX_OPML_DEPTH);
+  if (check.issues.length || check.candidates.length !== 1) return invalid;
+
+  return withRecoveryLock('publish', async () => {
+    const key = RECOVERY_PREFIX + slot, name = slot + '.json';
+    const local = { ok: true, store: 'v2-local' }, opfs = { ok: true, store: 'v2-opfs' };
+    const conflict = { ok: false, reason: 'revision conflict' };
+    const text = async handle => (await handle.getFile()).text();
+    let current, folder, found;
+    try { current = localStorage.getItem(key); } catch { /* unavailable */ }
+    if (current != null && current !== raw) return conflict;
+    try {
+      const dir = await navigator.storage.getDirectory();
+      folder = await dir.getDirectoryHandle(RECOVERY_FOLDER, { create: true });
+    } catch { /* use local storage */ }
+    if (folder) {
+      try { found = await folder.getFileHandle(name, { create: false }); }
+      catch (e) { if (e.name !== 'NotFoundError') folder = null; }
+    }
+    if (found) return await text(found) === raw ? opfs : conflict;
+    if (current === raw) return local;
+
+    // Only .json is discoverable. Failed writes must not create an empty revision.
+    if (folder && typeof FileSystemFileHandle !== 'undefined' && FileSystemFileHandle.prototype.move) {
+      let pending;
+      try {
+        const tmp = newRecoveryId() + '.pending';
+        try { await folder.getFileHandle(tmp); return conflict; }
+        catch (e) { if (e.name !== 'NotFoundError') throw e; }
+        const stage = await folder.getFileHandle(tmp, { create: true });
+        pending = tmp;
+        const writer = await stage.createWritable();
+        await writer.write(raw); await writer.close();
+        if (await text(stage) === raw) {
+          await stage.move(name);
+          pending = null;
+          const final = await folder.getFileHandle(name, { create: false });
+          if (await text(final) === raw) return opfs;
+          return { ok: false, reason: 'verification failed' };
+        }
+      } catch { /* try the other store */ }
+      finally {
+        // Never remove through the moved handle: it now names a published revision.
+        if (pending) try { await folder.removeEntry(pending); } catch { /* not a published record */ }
+      }
+    }
+    if (current === null) {
+      try {
+        const before = localStorage.getItem(key);
+        if (before !== null) return before === raw ? local : conflict;
+        // Leave space for another live crash buffer. This is a conservative
+        // character budget, not proof that the browser will accept a write.
+        let used = key.length + raw.length;
+        for (const k of Object.keys(localStorage)) used += k.length + (localStorage.getItem(k)?.length || 0);
+        const reserve = Math.max(payload.length, localStorage.getItem(AUTOSAVE_KEY)?.length || 0);
+        if (used + reserve > LS_TOTAL_BUDGET) return { ok: false, reason: 'live save reserve' };
+        localStorage.setItem(key, raw);
+        return localStorage.getItem(key) === raw ? local : { ok: false, reason: 'verification failed' };
+      } catch { /* neither store acknowledged the write */ }
+    }
+    return { ok: false, reason: 'unavailable' };
+  });
+}
+
+// test hook: migration rehearsal only, not part of boot or live autosave.
+async function importRecoveryCopies() {
+  let imported = 0;
+  const result = await withRecoveryLock('import', async () => {
+    const before = await readBrowserCopies();
+    const plan = planRecoveryImports(before);
+    if (plan.blocked) return { ok: false, reason: 'incomplete scan' };
+    const written = [];
+    for (const copy of plan.copies) {
+      const revisionId = newRecoveryId();
+      const ack = await publishRecoveryRevision({ version: 2, revisionId, lineageId: newRecoveryId(),
+        parentRevisionId: null, ...copy });
+      if (!ack.ok) return ack;
+      imported++;
+      written.push({ revisionId, copy });
+    }
+    const after = await readBrowserCopies();
+    const pending = planRecoveryImports(after);
+    if (pending.blocked || pending.copies.length) return { ok: false, reason: 'inventory changed' };
+    const remaining = new Map(after.candidates.map(c => [c.raw, c.sources]));
+    for (const { raw, sources } of before.candidates) {
+      for (const { store, slot } of sources) {
+        if (!remaining.get(raw)?.some(s => s.store === store && s.slot === slot)) {
+          return { ok: false, reason: 'inventory changed' };
+        }
+      }
+    }
+    for (const { revisionId, copy } of written) {
+      if (!remaining.get(copy.payload)?.some(s => s.kind === 'imported' && s.slot === revisionId)) {
+        return { ok: false, reason: 'inventory changed' };
+      }
+    }
+    return { ok: true };
+  });
+  return { ...result, imported };
 }
 // Most browsers cap localStorage near 5MB. Warn before we hit the wall so the
 // user can save to a real file rather than discovering a silent autosave loss.
@@ -50746,6 +50865,29 @@ function maybeBackupNudge(size) {
   if (size < BACKUP_NUDGE_MIN) return;
   _backupNudged = true;
   showStorageWarn('soft', 'Your document lives in this browser only. Save to a file to keep a backup you can reopen.');
+}
+
+// test hook: #1923 rehearses one queue per open document, not per possibly duplicated id.
+function documentRevisionQueue(docId, publish, allocate) {
+  const lineageId = allocate();
+  let head = null, generation = 0, tail = Promise.resolve();
+  return payload => {
+    const snapshot = decodeBootCopy(payload);
+    if (!docId || snapshot?.root?.docId !== docId || snapshot.replacedDocId != null) {
+      return Promise.resolve({ ok: false, reason: 'wrong document' });
+    }
+    const ticket = ++generation;
+    const revisionId = allocate();
+    const result = tail.then(async () => {
+      const record = { version: 2, docId, lineageId, revisionId, parentRevisionId: head, kind: 'live', payload };
+      let ack;
+      try { ack = await publish(record); } catch { ack = { ok: false, reason: 'publication failed' }; }
+      if (ack.ok) head = revisionId;
+      return { ...ack, revisionId, latest: ticket === generation };
+    });
+    tail = result.then(() => {}, () => {});
+    return result;
+  };
 }
 
 // ── depth nudges (#519): the firing side ──────────────────────────────────────

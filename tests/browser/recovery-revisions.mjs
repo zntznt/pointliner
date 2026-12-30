@@ -69,6 +69,28 @@ export function registerRecoveryRevisionTests({ test, skip, swOrigin, waitFn, ne
     assert.deepEqual(seen.visible, ['fallback', 'local', 'opfs']);
   });
 
+  test('#1923 failed staging never cleans up another file or crowds out the live save', { skip: skip() }, async t => {
+    const [pg] = await pages(t);
+    const result = await pg.evaluate(async () => {
+      const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(RECOVERY_FOLDER, { create: true });
+      await dir.getFileHandle('retained.pending', { create: true });
+      const doc = mkRoot(); doc.docId = 'quota'; doc.children = [mkNode('latest')];
+      const payload = capturePayloadOf(doc);
+      const record = { version: 2, lineageId: 'L', revisionId: 'one', parentRevisionId: null, kind: 'live', docId: 'quota', payload };
+      localStorage.setItem(AUTOSAVE_KEY, 'x'.repeat(Math.ceil(LS_TOTAL_BUDGET / 2)));
+      const move = FileSystemFileHandle.prototype.move;
+      FileSystemFileHandle.prototype.move = async () => { throw new Error('quota'); };
+      const ack = await publishRecoveryRevision(record);
+      FileSystemFileHandle.prototype.move = move;
+      const files = [];
+      for await (const key of dir.keys()) files.push(key);
+      const reserve = localStorage.getItem(AUTOSAVE_KEY).length;
+      const untouched = localStorage.getItem(RECOVERY_PREFIX + 'one') === null;
+      return { ack, files, live: untouched && reserve === Math.ceil(LS_TOTAL_BUDGET / 2) };
+    });
+    assert.deepEqual(result, { ack: { ok: false, reason: 'live save reserve' }, files: ['retained.pending'], live: true });
+  });
+
   test('#1923 incomplete discovery and changed sources cannot certify an import', { skip: skip() }, async t => {
     const [pg] = await pages(t);
     const result = await pg.evaluate(async () => {

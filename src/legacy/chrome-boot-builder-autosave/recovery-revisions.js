@@ -10,10 +10,10 @@ async function withRecoveryLock(name, work) {
 // Verify the same immutable bytes that were validated, even if the caller edits during the lock wait.
 async function publishRecoveryRevision(record) {
   const invalid = { ok: false, reason: 'invalid revision' };
-  let raw, slot;
+  let raw, slot, payload;
   try {
     raw = JSON.stringify(record);
-    slot = JSON.parse(raw).revisionId;
+    ({ revisionId: slot, payload } = JSON.parse(raw));
   } catch { return invalid; }
   if (typeof slot !== 'string' || !/^[a-zA-Z0-9_-]{1,96}$/.test(slot)) return invalid;
   const check = inventoryLegacyRecovery({ local: null, opfs: null, previous: null,
@@ -41,22 +41,38 @@ async function publishRecoveryRevision(record) {
 
     // Only .json is discoverable. Failed writes must not create an empty revision.
     if (folder && typeof FileSystemFileHandle !== 'undefined' && FileSystemFileHandle.prototype.move) {
+      let pending;
       try {
-        const stage = await folder.getFileHandle(newRecoveryId() + '.pending', { create: true });
+        const tmp = newRecoveryId() + '.pending';
+        try { await folder.getFileHandle(tmp); return conflict; }
+        catch (e) { if (e.name !== 'NotFoundError') throw e; }
+        const stage = await folder.getFileHandle(tmp, { create: true });
+        pending = tmp;
         const writer = await stage.createWritable();
         await writer.write(raw); await writer.close();
         if (await text(stage) === raw) {
           await stage.move(name);
+          pending = null;
           const final = await folder.getFileHandle(name, { create: false });
           if (await text(final) === raw) return opfs;
           return { ok: false, reason: 'verification failed' };
         }
       } catch { /* try the other store */ }
+      finally {
+        // Never remove through the moved handle: it now names a published revision.
+        if (pending) try { await folder.removeEntry(pending); } catch { /* not a published record */ }
+      }
     }
     if (current === null) {
       try {
         const before = localStorage.getItem(key);
         if (before !== null) return before === raw ? local : conflict;
+        // Leave space for another live crash buffer. This is a conservative
+        // character budget, not proof that the browser will accept a write.
+        let used = key.length + raw.length;
+        for (const k of Object.keys(localStorage)) used += k.length + (localStorage.getItem(k)?.length || 0);
+        const reserve = Math.max(payload.length, localStorage.getItem(AUTOSAVE_KEY)?.length || 0);
+        if (used + reserve > LS_TOTAL_BUDGET) return { ok: false, reason: 'live save reserve' };
         localStorage.setItem(key, raw);
         return localStorage.getItem(key) === raw ? local : { ok: false, reason: 'verification failed' };
       } catch { /* neither store acknowledged the write */ }
