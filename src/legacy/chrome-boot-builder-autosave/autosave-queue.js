@@ -1,15 +1,35 @@
-
-// Release gate: only the disposable browser fixture builds with this switched on.
-// Never opt a user's profile in via a URL, preference or persisted flag.
-const USE_DOCUMENT_REVISIONS = false;
 let revisionWriter = null, revisionBackupFailed = false;
+let pendingRevision = null;
+
+// The publication lock may outlive this page. Give the shipped reader an
+// independent record, not a pointer to an unfinished write.
+function bufferClosingRevision() {
+  const pending = pendingRevision;
+  if (!pending || pending.key || pending.owner !== restoreOwner || loadedFromEmbed) return;
+  try {
+    const revisionId = newRecoveryId(), key = RECOVERY_PREFIX + revisionId;
+    if (localStorage.getItem(key) !== null) return;
+    const raw = JSON.stringify({ version: 2, revisionId, lineageId: newRecoveryId(), parentRevisionId: null,
+      kind: 'live', docId: pending.docId, payload: pending.payload });
+    localStorage.setItem(key, raw);
+    if (localStorage.getItem(key) === raw) Object.assign(pending, { key, raw });
+  } catch { /* quota or blocked: never report success; keep the unload guard */ }
+}
+
 async function writeDocumentRevision(payload) {
+  const pending = pendingRevision = { owner: restoreOwner, docId: root.docId, payload };
   try {
     if (!revisionWriter || revisionWriter.owner !== restoreOwner || revisionWriter.id !== root.docId) {
       revisionWriter = { owner: restoreOwner, id: root.docId,
         enqueue: documentRevisionQueue(root.docId, publishRecoveryRevision, newRecoveryId, retireSupersededRevision) };
     }
     const ack = await revisionWriter.enqueue(payload);
+    if (ack.ok) {
+      if (pendingRevision === pending) pendingRevision = null;
+      try {
+        if (pending.key && localStorage.getItem(pending.key) === pending.raw) localStorage.removeItem(pending.key);
+      } catch { /* retaining an identical copy is safe */ }
+    }
     return ack.ok && ack.latest;
   } catch { return false; }
 }
@@ -93,8 +113,14 @@ function writeAutosavePayloadNow() {
 // synchronously on pagehide/hidden (the localStorage write is sync; OPFS/folder writes are fired
 // best-effort). Beforeunload also guards an unconfirmed OPFS-only write.
 function flushPendingAutosave() {
-  if (!autosaveTimer) return;                          // nothing pending — already written
-  writeAutosavePayloadNow();
+  // An edit while boot waits for the import lock has no debounce timer yet.
+  if (USE_DOCUMENT_REVISIONS && _autosaveDeferred && documentEdits.dirty &&
+      !_welcomeOpen && !_showingExamples && !loadedFromEmbed && !diskTargetOpen()) {
+    _autosaveDeferred = false;
+    writeAutosavePayloadNow();
+  }
+  if (autosaveTimer) writeAutosavePayloadNow();
+  if (USE_DOCUMENT_REVISIONS) bufferClosingRevision();
 }
 window.addEventListener('pagehide', flushPendingAutosave);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushPendingAutosave(); });

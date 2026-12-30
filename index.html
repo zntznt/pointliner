@@ -38134,7 +38134,7 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   // UXP-127: remember a STANDALONE file open (a handle with no folder backing) so next session can
   // reopen it; a folder-backed doc is remembered via WORKSPACE_KEY instead, and a fresh/unsaved doc
   // clears the memory (it has no disk identity to reopen).
-  if (hasFSA) { if (fh && !wf) saveLastFileHandle(fh, fname); else if (!fh) clearLastFileHandle(); }
+  if (hasFSA) { if (fh && !wf) saveLastFileHandle(fh, fname); else if (!fh && !(USE_DOCUMENT_REVISIONS && keepWelcome)) clearLastFileHandle(); }
   resetWorkspaceWarn();    // fresh doc → a later lost-access event may warn again
   _wsPromptSnooze = 0;  // #845: a dismissed prompt's snooze belongs to the outgoing doc, not this one
   zoomRoot.home();
@@ -50330,7 +50330,8 @@ let _lastOpfsModified = 0;   // #1840: autosave.json's lastModified after THIS t
 // Gate: until the boot reconcile has read OPFS, autosave is held entirely, or the
 // fresh-boot empty doc would clobber a durable OPFS copy before we can restore it (the
 // reload race). Set true once reconcileOpfsOnBoot finishes (or when there's no OPFS).
-let _opfsReconciled = !hasOPFS;
+const USE_DOCUMENT_REVISIONS = false;
+let _opfsReconciled = !hasOPFS && !USE_DOCUMENT_REVISIONS;
 
 async function opfsHandle(create) {
   const dir = await navigator.storage.getDirectory();
@@ -50560,7 +50561,7 @@ async function retireSupersededRevision(oldest, previous, newest) {
   });
 }
 
-// test hook: migration rehearsal only, not part of boot or live autosave.
+// Run before reconciliation writes; imports never retire legacy slots.
 async function importRecoveryCopies() {
   let imported = 0;
   const result = await withRecoveryLock('import', async () => {
@@ -50820,18 +50821,38 @@ function showWorkspaceWarn(msg) {
   _wsWarned = true;
   showRecoveryBanner('saveas', msg, false);
 }
-
-// Release gate: only the disposable browser fixture builds with this switched on.
-// Never opt a user's profile in via a URL, preference or persisted flag.
-const USE_DOCUMENT_REVISIONS = false;
 let revisionWriter = null, revisionBackupFailed = false;
+let pendingRevision = null;
+
+// The publication lock may outlive this page. Give the shipped reader an
+// independent record, not a pointer to an unfinished write.
+function bufferClosingRevision() {
+  const pending = pendingRevision;
+  if (!pending || pending.key || pending.owner !== restoreOwner || loadedFromEmbed) return;
+  try {
+    const revisionId = newRecoveryId(), key = RECOVERY_PREFIX + revisionId;
+    if (localStorage.getItem(key) !== null) return;
+    const raw = JSON.stringify({ version: 2, revisionId, lineageId: newRecoveryId(), parentRevisionId: null,
+      kind: 'live', docId: pending.docId, payload: pending.payload });
+    localStorage.setItem(key, raw);
+    if (localStorage.getItem(key) === raw) Object.assign(pending, { key, raw });
+  } catch { /* quota or blocked: never report success; keep the unload guard */ }
+}
+
 async function writeDocumentRevision(payload) {
+  const pending = pendingRevision = { owner: restoreOwner, docId: root.docId, payload };
   try {
     if (!revisionWriter || revisionWriter.owner !== restoreOwner || revisionWriter.id !== root.docId) {
       revisionWriter = { owner: restoreOwner, id: root.docId,
         enqueue: documentRevisionQueue(root.docId, publishRecoveryRevision, newRecoveryId, retireSupersededRevision) };
     }
     const ack = await revisionWriter.enqueue(payload);
+    if (ack.ok) {
+      if (pendingRevision === pending) pendingRevision = null;
+      try {
+        if (pending.key && localStorage.getItem(pending.key) === pending.raw) localStorage.removeItem(pending.key);
+      } catch { /* retaining an identical copy is safe */ }
+    }
     return ack.ok && ack.latest;
   } catch { return false; }
 }
@@ -50915,8 +50936,14 @@ function writeAutosavePayloadNow() {
 // synchronously on pagehide/hidden (the localStorage write is sync; OPFS/folder writes are fired
 // best-effort). Beforeunload also guards an unconfirmed OPFS-only write.
 function flushPendingAutosave() {
-  if (!autosaveTimer) return;                          // nothing pending — already written
-  writeAutosavePayloadNow();
+  // An edit while boot waits for the import lock has no debounce timer yet.
+  if (USE_DOCUMENT_REVISIONS && _autosaveDeferred && documentEdits.dirty &&
+      !_welcomeOpen && !_showingExamples && !loadedFromEmbed && !diskTargetOpen()) {
+    _autosaveDeferred = false;
+    writeAutosavePayloadNow();
+  }
+  if (autosaveTimer) writeAutosavePayloadNow();
+  if (USE_DOCUMENT_REVISIONS) bufferClosingRevision();
 }
 window.addEventListener('pagehide', flushPendingAutosave);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushPendingAutosave(); });
@@ -51162,7 +51189,7 @@ let _ownSlot = false;
 // a write: another tab may have opened a copy. Unknown owners require Save As.
 let restoreOwner = uid();
 function resetRestoreOwner() {
-  revisionWriter = null; revisionBackupFailed = false;
+  revisionWriter = null; pendingRevision = null; revisionBackupFailed = false;
   restoreOwner = uid();
   _ownSlot = false;
 }
@@ -51413,6 +51440,7 @@ function restoreFailMessage(reason) { return RESTORE_FAIL_MSG[reason] || null; }
 
 let autosaveRestoreFailed = null;   // #1136: 'blocked' | 'corrupt' | 'deep' - surfaced at boot
 (function restoreAutosave() {
+  if (USE_DOCUMENT_REVISIONS) return;
   if (loadedFromEmbed) return; // a shared snapshot is authoritative over local autosave
   let raw;
   try {
@@ -52103,7 +52131,7 @@ const STARTERS = [
   },
 ];
 // Reading a browser copy must not attach its file or render its pills.
-function browserCopyRow(copy) {
+function browserCopyRow(copy, openCopy = false) {
   const data = JSON.parse(copy.raw);
   const name = typeof data.fileName === 'string' && data.fileName !== 'unsaved' && data.fileName || 'Untitled';
   const labels = { local: 'Browser', opfs: 'Browser file', previous: 'Restore slot', 'v2-local': 'Browser revision', 'v2-opfs': 'Browser file revision' };
@@ -52127,6 +52155,20 @@ function browserCopyRow(copy) {
   save.addEventListener('click', () => exportBrowserCopy(copy.raw));
   const actions = document.createElement('div'); actions.className = 'io-foot';
   actions.append(browserBackupButton(copy.raw, 'Original JSON'), save);
+  if (openCopy) {
+    const open = document.createElement('button');
+    open.className = 'io-btn'; open.type = 'button'; open.textContent = 'Open as copy';
+    open.addEventListener('click', () => {
+      if (!row.isConnected || !_welcomeOpen || diskTargetOpen() || !docIsBlank(root)) return;
+      try {
+        const xml = browserCopyOpml(copy.raw);
+        if (!xml) throw Error('lossy');
+        adoptDoc(fromOpml(xml));
+        markDirty();
+      } catch { flashError('Could not open a complete copy. Download Original JSON to keep the original.'); }
+    });
+    actions.appendChild(open);
+  }
   row.append(summary, preview, actions);
   return row;
 }
@@ -52154,11 +52196,14 @@ async function openBrowserCopies(fromWelcome = false) {
   try {
     const { candidates, issues } = await readBrowserCopies();
     if (!status.isConnected) return;
-    status.textContent = candidates.length
+    const openCopy = USE_DOCUMENT_REVISIONS && fromWelcome && _welcomeOpen;
+    status.textContent = openCopy && candidates.length
+      ? 'Open an independent copy or download it. Original files stay unchanged.'
+      : candidates.length
       ? 'Choose a copy to preview and download. Your open document stays as it is.'
       : 'No readable copies found in this browser.';
     if (issues.length) status.textContent += ' Some storage or copies could not be read.';
-    for (const copy of candidates) ioCard.appendChild(browserCopyRow(copy));
+    for (const copy of candidates) ioCard.appendChild(browserCopyRow(copy, openCopy));
     let n = 0;
     for (const issue of issues) {
       if (typeof issue.raw === 'string') ioCard.appendChild(browserBackupButton(issue.raw, 'Download unreadable record ' + (++n)));
@@ -52654,15 +52699,27 @@ refreshIcons();
 // chip is visible immediately, before the File menu is ever opened.)
 { const sk = document.getElementById('search-key'); if (sk) sk.textContent = fmtKey('F'); }
 
-// Paint local storage immediately, then reconcile with the durable copy.
+// No recovered browser payload grants authority to overwrite a remembered file.
+let recoveryChoiceRequired = USE_DOCUMENT_REVISIONS;
 const opfsReconciled = (async function reconcileOpfsOnBoot() {
-  if (!hasOPFS || loadedFromEmbed || fileBinding.folderHandle) { _opfsReconciled = true; return; }
+  if ((!hasOPFS && !USE_DOCUMENT_REVISIONS) || loadedFromEmbed || fileBinding.folderHandle) { _opfsReconciled = true; return; }
   // First run adopts a blank root under Welcome later in this same script.
   // Capture that document after setup, before the next user event.
   await Promise.resolve();
   const initialRoot = root, initialEdit = documentEdits.generation;
   const beforeReconcile = JSON.stringify(root.children || []);
   try {
+    if (USE_DOCUMENT_REVISIONS) {
+      const welcome = ioCard.firstElementChild;
+      const migration = await importRecoveryCopies();
+      const inventory = await readBrowserCopies();
+      recoveryChoiceRequired = !migration.ok || !!inventory.candidates.length || !!inventory.issues.length;
+      if (recoveryChoiceRequired && _welcomeOpen && welcome === ioCard.firstElementChild &&
+          root === initialRoot && documentEdits.generation === initialEdit && !diskTargetOpen()) {
+        await openBrowserCopies(true);
+      }
+      return;
+    }
     const opfs = await readOpfsAutosave();
     // Copies can share both id and points. Document-level edits need not touch any point.
     if (root !== initialRoot || documentEdits.generation !== initialEdit || fileBinding.handle) return;
@@ -52750,6 +52807,7 @@ if (hasWorkspace) (async function reopenStoredWorkspace() {
     if (!stored.id) await idbSet(WORKSPACE_KEY, { dir, name, id });   // connected before folders had a mark
     const perm = await dir.queryPermission({ mode: 'readwrite' });   // no gesture needed
     await opfsReconciled;   // finish restoring before either automatic or manual reconnect
+    if (recoveryChoiceRequired) return;
     if (docLocation.folderRevision !== revision) return;
     if (perm === 'granted') {
       // This async reopen (#1208) resolves AFTER first-run put a blank doc (+ the Welcome chooser)
@@ -52804,7 +52862,7 @@ if (hasFSA) (async function reopenStoredFile() {
   if (loadedFromEmbed || docLocation.directory || docLocation.pending) return;   // a folder tier is handling reopen
   try {
     await bootReconciled;
-    if (!current()) return;
+    if (recoveryChoiceRequired || !current()) return;
     const stored = await idbGet(LASTFILE_KEY);
     if (!stored?.handle) return;
     const matches = () => current() && docLocation.name === stored.name && docLocation.standaloneKey && docLocation.standaloneKey === stored.standaloneKey;

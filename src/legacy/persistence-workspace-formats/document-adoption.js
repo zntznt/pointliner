@@ -43,7 +43,7 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   // UXP-127: remember a STANDALONE file open (a handle with no folder backing) so next session can
   // reopen it; a folder-backed doc is remembered via WORKSPACE_KEY instead, and a fresh/unsaved doc
   // clears the memory (it has no disk identity to reopen).
-  if (hasFSA) { if (fh && !wf) saveLastFileHandle(fh, fname); else if (!fh) clearLastFileHandle(); }
+  if (hasFSA) { if (fh && !wf) saveLastFileHandle(fh, fname); else if (!fh && !(USE_DOCUMENT_REVISIONS && keepWelcome)) clearLastFileHandle(); }
   resetWorkspaceWarn();    // fresh doc → a later lost-access event may warn again
   _wsPromptSnooze = 0;  // #845: a dismissed prompt's snooze belongs to the outgoing doc, not this one
   zoomRoot.home();

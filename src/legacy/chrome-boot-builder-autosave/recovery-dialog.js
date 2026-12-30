@@ -1,5 +1,5 @@
 // Reading a browser copy must not attach its file or render its pills.
-function browserCopyRow(copy) {
+function browserCopyRow(copy, openCopy = false) {
   const data = JSON.parse(copy.raw);
   const name = typeof data.fileName === 'string' && data.fileName !== 'unsaved' && data.fileName || 'Untitled';
   const labels = { local: 'Browser', opfs: 'Browser file', previous: 'Restore slot', 'v2-local': 'Browser revision', 'v2-opfs': 'Browser file revision' };
@@ -23,6 +23,20 @@ function browserCopyRow(copy) {
   save.addEventListener('click', () => exportBrowserCopy(copy.raw));
   const actions = document.createElement('div'); actions.className = 'io-foot';
   actions.append(browserBackupButton(copy.raw, 'Original JSON'), save);
+  if (openCopy) {
+    const open = document.createElement('button');
+    open.className = 'io-btn'; open.type = 'button'; open.textContent = 'Open as copy';
+    open.addEventListener('click', () => {
+      if (!row.isConnected || !_welcomeOpen || diskTargetOpen() || !docIsBlank(root)) return;
+      try {
+        const xml = browserCopyOpml(copy.raw);
+        if (!xml) throw Error('lossy');
+        adoptDoc(fromOpml(xml));
+        markDirty();
+      } catch { flashError('Could not open a complete copy. Download Original JSON to keep the original.'); }
+    });
+    actions.appendChild(open);
+  }
   row.append(summary, preview, actions);
   return row;
 }
@@ -50,11 +64,14 @@ async function openBrowserCopies(fromWelcome = false) {
   try {
     const { candidates, issues } = await readBrowserCopies();
     if (!status.isConnected) return;
-    status.textContent = candidates.length
+    const openCopy = USE_DOCUMENT_REVISIONS && fromWelcome && _welcomeOpen;
+    status.textContent = openCopy && candidates.length
+      ? 'Open an independent copy or download it. Original files stay unchanged.'
+      : candidates.length
       ? 'Choose a copy to preview and download. Your open document stays as it is.'
       : 'No readable copies found in this browser.';
     if (issues.length) status.textContent += ' Some storage or copies could not be read.';
-    for (const copy of candidates) ioCard.appendChild(browserCopyRow(copy));
+    for (const copy of candidates) ioCard.appendChild(browserCopyRow(copy, openCopy));
     let n = 0;
     for (const issue of issues) {
       if (typeof issue.raw === 'string') ioCard.appendChild(browserBackupButton(issue.raw, 'Download unreadable record ' + (++n)));

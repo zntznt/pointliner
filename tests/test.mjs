@@ -7432,7 +7432,8 @@ test('toastLift: a message rises just clear of the line being typed on', () => {
 });
 
 test('#1923 revision import remains a rehearsal, never triggered by live autosave or boot', () => {
-  assert.equal((_src.match(/\bimportRecoveryCopies\b/g) || []).length, 1, 'only the declaration');
+  assert.equal((_src.match(/\bimportRecoveryCopies\b/g) || []).length, 2, 'declaration and gated boot');
+  assert.match(fnBody(_src, 'reconcileOpfsOnBoot'), /if \(USE_DOCUMENT_REVISIONS\) \{[^}]*await importRecoveryCopies\(\)/);
   assert.match(_src, /const USE_DOCUMENT_REVISIONS = false;/);
   assert.equal((_src.match(/\bpublishRecoveryRevision\b/g) || []).length, 3, 'declaration, import and gated queue');
   assert.match(fnBody(_src, 'writeAutosavePayloadNow'), /if \(USE_DOCUMENT_REVISIONS\) browserWrite = writeDocumentRevision\(payload\)/);
@@ -31718,7 +31719,7 @@ test('#1888 every pending-autosave cancel goes through cancelPendingAutosave (ce
     assert.match(fnBody(_src, name), /cancelPendingAutosave\(\)/, `${name} must cancel both phases`);
   // the flush still writes while the write waits in the idle queue: it keys on autosaveTimer, which
   // stays set until the write itself clears it
-  assert.match(fnBody(_src, 'flushPendingAutosave'), /if \(!autosaveTimer\) return;[^\n]*\n\s*writeAutosavePayloadNow\(\);/);
+  assert.match(fnBody(_src, 'flushPendingAutosave'), /if \(autosaveTimer\) writeAutosavePayloadNow\(\);\s*if \(USE_DOCUMENT_REVISIONS\) bufferClosingRevision\(\);/);
 });
 test('#804 wiring: emoji trigger excludes code colons; unengaged menu never steals Enter', () => {
   assert.match(_fix, /\(\?<!\[a-zA-Z0-9\):\\\]\}\]\):/, 'lookbehind must exclude ) : ] }');

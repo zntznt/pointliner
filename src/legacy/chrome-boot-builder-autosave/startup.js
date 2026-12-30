@@ -18,15 +18,27 @@ refreshIcons();
 // chip is visible immediately, before the File menu is ever opened.)
 { const sk = document.getElementById('search-key'); if (sk) sk.textContent = fmtKey('F'); }
 
-// Paint local storage immediately, then reconcile with the durable copy.
+// No recovered browser payload grants authority to overwrite a remembered file.
+let recoveryChoiceRequired = USE_DOCUMENT_REVISIONS;
 const opfsReconciled = (async function reconcileOpfsOnBoot() {
-  if (!hasOPFS || loadedFromEmbed || fileBinding.folderHandle) { _opfsReconciled = true; return; }
+  if ((!hasOPFS && !USE_DOCUMENT_REVISIONS) || loadedFromEmbed || fileBinding.folderHandle) { _opfsReconciled = true; return; }
   // First run adopts a blank root under Welcome later in this same script.
   // Capture that document after setup, before the next user event.
   await Promise.resolve();
   const initialRoot = root, initialEdit = documentEdits.generation;
   const beforeReconcile = JSON.stringify(root.children || []);
   try {
+    if (USE_DOCUMENT_REVISIONS) {
+      const welcome = ioCard.firstElementChild;
+      const migration = await importRecoveryCopies();
+      const inventory = await readBrowserCopies();
+      recoveryChoiceRequired = !migration.ok || !!inventory.candidates.length || !!inventory.issues.length;
+      if (recoveryChoiceRequired && _welcomeOpen && welcome === ioCard.firstElementChild &&
+          root === initialRoot && documentEdits.generation === initialEdit && !diskTargetOpen()) {
+        await openBrowserCopies(true);
+      }
+      return;
+    }
     const opfs = await readOpfsAutosave();
     // Copies can share both id and points. Document-level edits need not touch any point.
     if (root !== initialRoot || documentEdits.generation !== initialEdit || fileBinding.handle) return;
@@ -114,6 +126,7 @@ if (hasWorkspace) (async function reopenStoredWorkspace() {
     if (!stored.id) await idbSet(WORKSPACE_KEY, { dir, name, id });   // connected before folders had a mark
     const perm = await dir.queryPermission({ mode: 'readwrite' });   // no gesture needed
     await opfsReconciled;   // finish restoring before either automatic or manual reconnect
+    if (recoveryChoiceRequired) return;
     if (docLocation.folderRevision !== revision) return;
     if (perm === 'granted') {
       // This async reopen (#1208) resolves AFTER first-run put a blank doc (+ the Welcome chooser)
@@ -168,7 +181,7 @@ if (hasFSA) (async function reopenStoredFile() {
   if (loadedFromEmbed || docLocation.directory || docLocation.pending) return;   // a folder tier is handling reopen
   try {
     await bootReconciled;
-    if (!current()) return;
+    if (recoveryChoiceRequired || !current()) return;
     const stored = await idbGet(LASTFILE_KEY);
     if (!stored?.handle) return;
     const matches = () => current() && docLocation.name === stored.name && docLocation.standaloneKey && docLocation.standaloneKey === stored.standaloneKey;

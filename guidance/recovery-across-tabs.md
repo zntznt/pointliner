@@ -83,8 +83,15 @@ recheck the sources and verify every new record before considering retirement.
 The shipped build keeps USE_DOCUMENT_REVISIONS false. The disposable
 fixture replaces that constant in memory, so real editing, debounce, unload
 and document adoption exercise the new queue without a user-facing switch.
-No automatic import or boot selection is enabled. `importRecoveryCopies()` is a
-test hook for disposable profiles. It serializes scans under a Web Lock,
+In that fixture, startup skips the shared-slot restore and OPFS seeding.
+It runs `importRecoveryCopies()` before presenting an explicit choice.
+A partial scan still offers the readable copies. A late result cannot replace
+a document the user has already opened. Recovery suppresses automatic file
+rebinding and keeps the remembered handle intact while Welcome is open.
+Open as copy is available only from a blank Welcome session, uses the same
+verified OPML round trip as export and assigns a fresh document identity.
+
+The import serializes scans under a Web Lock,
 refuses partial inventories, assigns new UUIDs to imports, calls
 `publishRecoveryRevision(record)` and rechecks the inventory, including source
 bytes and slots. Its `imported` count describes acknowledged copies, not
@@ -122,6 +129,12 @@ and texts in the inventory, exports all four versions through Welcome, and
 parses each download as an independent OPML document. Without the environment
 override it checks the working reader. The last edit is typed into the actual outline and saved by the debounce.
 This does not exercise a service-worker upgrade or process termination.
+
+On pagehide, visibility loss or beforeunload the gated writer also tries
+a synchronous, independently readable local revision of the pending payload.
+Repeated events reuse that record. Only after verified publication may it
+remove its own exact staging bytes. Failure to buffer cannot clear the unload
+guard. This covers delivered lifecycle events, not kills without notice.
 
 The gated writer protects pending saves on beforeunload. A rejected write
 keeps the document dirty and offers Save to file. A new edit can retry.
@@ -179,8 +192,7 @@ legacy originals are never candidates. This is not an origin-wide size cap.
    substitute. Keep legacy originals and the foreign-copy fallback until the
    staged replacement passes. No automated deletion of legacy data in this plan.
 
-Before enabling writes, implement safe boot selection and migration before
-legacy writes, a synchronous crash buffer for abrupt termination, a policy
-for retained extra histories, and rolling earlier versions independent of
+Before enabling writes, resolve file and folder reopening with recovery,
+define a policy for retained extra histories and rolling versions independent of
 the two recent edits. Measure full-scan cost for large documents. Test
 backgrounding and termination on native mobile hardware separately.

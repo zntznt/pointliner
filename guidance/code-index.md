@@ -3788,7 +3788,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `OPFS_AUTOSAVE_NAME`
 - `_opfsWriting`
 - `_lastOpfsModified`
-- `_opfsReconciled` — Gate: until the boot reconcile has read OPFS, autosave is held entirely, or the
+- `USE_DOCUMENT_REVISIONS` — Gate: until the boot reconcile has read OPFS, autosave is held entirely, or the
+- `_opfsReconciled`
 - `opfsHandle`
 - `writeOpfsAutosave` — Coalesced async write of the autosave payload to OPFS. Never throws to callers.
 - `readOpfsAutosave` — Read the OPFS autosave: returns { text, lastModified } or null. Never throws.
@@ -3804,7 +3805,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `withRecoveryLock`
 - `publishRecoveryRevision` — Verify the same immutable bytes that were validated, even if the caller edits during the lock wait.
 - `retireSupersededRevision` — Only the open queue knows which revisions it actually published. Never infer
-- `importRecoveryCopies` — test hook: migration rehearsal only, not part of boot or live autosave.
+- `importRecoveryCopies` — Run before reconciliation writes; imports never retire legacy slots.
 
 [`src/legacy/chrome-boot-builder-autosave/storage-banners.js`](../src/legacy/chrome-boot-builder-autosave/storage-banners.js)
 
@@ -3840,8 +3841,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/chrome-boot-builder-autosave/autosave-queue.js`](../src/legacy/chrome-boot-builder-autosave/autosave-queue.js)
 
-- `USE_DOCUMENT_REVISIONS` — Release gate: only the disposable browser fixture builds with this switched on.
 - `revisionWriter`
+- `pendingRevision`
+- `bufferClosingRevision` — The publication lock may outlive this page. Give the shipped reader an
 - `writeDocumentRevision`
 - `scheduleAutosave`
 - `_persistAsked`
@@ -3936,5 +3938,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/chrome-boot-builder-autosave/startup.js`](../src/legacy/chrome-boot-builder-autosave/startup.js)
 
-- `opfsReconciled` — Paint local storage immediately, then reconcile with the durable copy.
+- `recoveryChoiceRequired` — No recovered browser payload grants authority to overwrite a remembered file.
+- `opfsReconciled`
 - `bootReconciled`

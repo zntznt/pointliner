@@ -119,7 +119,7 @@ async function retireSupersededRevision(oldest, previous, newest) {
   });
 }
 
-// test hook: migration rehearsal only, not part of boot or live autosave.
+// Run before reconciliation writes; imports never retire legacy slots.
 async function importRecoveryCopies() {
   let imported = 0;
   const result = await withRecoveryLock('import', async () => {

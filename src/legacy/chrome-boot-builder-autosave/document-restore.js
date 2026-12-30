@@ -147,6 +147,7 @@ function restoreFailMessage(reason) { return RESTORE_FAIL_MSG[reason] || null; }
 
 let autosaveRestoreFailed = null;   // #1136: 'blocked' | 'corrupt' | 'deep' - surfaced at boot
 (function restoreAutosave() {
+  if (USE_DOCUMENT_REVISIONS) return;
   if (loadedFromEmbed) return; // a shared snapshot is authoritative over local autosave
   let raw;
   try {

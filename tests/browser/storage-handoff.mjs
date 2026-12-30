@@ -177,6 +177,99 @@ export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fres
     await ctx.route(url, route => route.fulfill({ contentType: 'text/html', body }));
   }
 
+  test('#1923 gated boot imports legacy bytes before choosing an independent copy, without seeding the shared file', { skip: skip() }, async t => {
+    const origin = swOrigin(), url = await origin.listen();
+    t.after(() => origin.close());
+    const ctx = await newTestContext({ serviceWorkers: 'block' });
+    await enableRevisionFixture(ctx, url);
+    const pg = await ctx.newPage(); await pg.goto(url);
+    await waitFn(pg, () => _opfsReconciled && _welcomeOpen);
+    const raw = await pg.evaluate(async () => {
+      const handle = await (await navigator.storage.getDirectory()).getFileHandle('prior.opml', { create: true });
+      await idbSet(LASTFILE_KEY, { name: 'prior.opml', handle });
+      const doc = mkRoot(); doc.docId = 'legacy'; doc.children = [mkNode('Preserve this draft')];
+      const raw = capturePayloadOf(doc);
+      localStorage.setItem(AUTOSAVE_KEY, raw);
+      return raw;
+    });
+    for (let i = 0; i < 2; i++) {
+      await pg.reload();
+      await waitFn(pg, () => _opfsReconciled && !!document.querySelector('.browser-copy'));
+      assert.deepEqual(await pg.evaluate(async () => {
+        const { candidates } = await readBrowserCopies();
+        return [docIsBlank(root), candidates.length, candidates[0].sources.filter(s => s.kind === 'imported').length,
+          localStorage.getItem(AUTOSAVE_KEY), !!(await readOpfsAutosave())?.text,
+          (await idbGet(LASTFILE_KEY))?.handle?.name, diskTargetOpen()];
+      }), [true, 1, 1, raw, false, 'prior.opml', false]);
+    }
+    await pg.locator('.browser-copy summary').click();
+    await pg.getByRole('button', { name: 'Open as copy' }).click();
+    await waitFn(pg, () => !_welcomeOpen && !_savePending);
+    assert.deepEqual(await pg.evaluate(() => [root.children[0].text, root.docId !== 'legacy', diskTargetOpen(),
+      localStorage.getItem(AUTOSAVE_KEY)]), ['Preserve this draft', true, false, raw]);
+    await ctx.close();
+  });
+
+  test('#1923 an edit while migration waits survives exit and cannot be replaced by late recovery UI', { skip: skip() }, async t => {
+    const origin = swOrigin(), url = await origin.listen();
+    t.after(() => origin.close());
+    const ctx = await newTestContext({ serviceWorkers: 'block' });
+    await enableRevisionFixture(ctx, url);
+    const holder = await ctx.newPage(); await holder.goto(url);
+    await waitFn(holder, () => _opfsReconciled && _welcomeOpen);
+    await holder.evaluate(async () => {
+      const prior = mkRoot(); prior.docId = 'prior'; prior.children = [mkNode('older tab')];
+      localStorage.setItem(AUTOSAVE_KEY, capturePayloadOf(prior));
+      await new Promise(ready => navigator.locks.request('pointliner-recovery-import', () =>
+        new Promise(resolve => { window.releaseImport = resolve; ready(); })));
+    });
+    const pg = await ctx.newPage(); await pg.goto(url);
+    const staged = await pg.evaluate(() => {
+      const doc = mkRoot(); doc.docId = 'new'; doc.children = [mkNode('new work')];
+      adoptDoc(doc); markDirty();
+      const leaving = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(leaving);
+      return [!_opfsReconciled, leaving.defaultPrevented, Object.keys(localStorage)
+        .filter(k => k.startsWith(RECOVERY_PREFIX)).map(k => JSON.parse(localStorage.getItem(k)).docId)];
+    });
+    assert.deepEqual(staged, [true, true, ['new']]);
+    await holder.evaluate(() => window.releaseImport());
+    await waitFn(pg, () => _opfsReconciled && !_savePending);
+    assert.deepEqual(await pg.evaluate(async () => [root.docId, !!document.querySelector('.browser-copy'),
+      (await readBrowserCopies()).candidates.map(c => c.docId).sort()]), ['new', false, ['new', 'prior']]);
+    await ctx.close();
+  });
+
+  test('#1923 a page hidden under a held publication lock leaves a synchronous copy on restart', { skip: skip() }, async t => {
+    const origin = swOrigin(), url = await origin.listen();
+    t.after(() => origin.close());
+    const ctx = await newTestContext({ serviceWorkers: 'block' });
+    await enableRevisionFixture(ctx, url);
+    const pg = await ctx.newPage(); await pg.goto(url);
+    await waitFn(pg, () => _opfsReconciled && _welcomeOpen);
+    const staged = await pg.evaluate(async () => {
+      const doc = mkRoot(); doc.docId = 'locked'; doc.children = [mkNode('last unacknowledged edit')];
+      adoptDoc(doc);
+      await new Promise(ready => navigator.locks.request('pointliner-recovery-publish', () =>
+        new Promise(() => ready())));
+      markDirty();
+      window.dispatchEvent(new Event('pagehide'));
+      window.dispatchEvent(new Event('pagehide'));
+      return [Object.keys(localStorage).filter(k => k.startsWith(RECOVERY_PREFIX)).length, _savePending,
+        localStorage.getItem(AUTOSAVE_KEY)];
+    });
+    assert.deepEqual(staged, [1, true, null]);
+    await pg.close();
+    const next = await ctx.newPage(); await next.goto(url);
+    await waitFn(next, () => _opfsReconciled);
+    const row = next.locator('.browser-copy').filter({ hasText: 'last unacknowledged edit' });
+    assert.equal(await row.count(), 1);
+    await row.locator('summary').click();
+    await row.getByText('Open as copy', { exact: true }).click();
+    assert.equal(await next.evaluate(() => root.children[0].text), 'last unacknowledged edit');
+    await ctx.close();
+  });
+
   test('#1923 retention keeps two verified generations and stops at a stale-parent fork', { skip: skip() }, async t => {
     for (const local of [false, true]) {
       const origin = swOrigin(), url = await origin.listen();
