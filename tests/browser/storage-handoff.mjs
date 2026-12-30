@@ -1,6 +1,110 @@
 import assert from 'node:assert/strict';
 
 export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fresh, newTestContext, getPageErrors }) {
+  // #1923: the legacy shared-slot fixture. Both tabs exist before either writes.
+  test('#1923 two documents, two earlier versions, alternating autosaves and offline restart', { skip: skip() }, async t => {
+    for (const order of ['AB', 'BA']) {
+      const origin = swOrigin(), url = await origin.listen();
+      t.after(() => origin.close());
+      const ctx = await newTestContext();
+      const open = async () => {
+        const page = await ctx.newPage();
+        await page.goto(url);
+        await waitFn(page, () => _opfsReconciled && !!navigator.serviceWorker.controller, null, 10000);
+        return page;
+      };
+      const tabs = { A: await open(), B: await open() };
+      for (const [id, tab] of Object.entries(tabs)) {
+        const previous = await tab.evaluate(async id => {
+          if (_welcomeOpen) closeIo();
+          root.docId = id;
+          root.children = [mkNode(id + ' earlier')];
+          buildIndex(root); render(); cancelPendingAutosave();
+          await stashPayloadAsPrev(capturePayloadOf(root), id, true);
+          return earlierVersionForCurrentDoc().root.children[0].text;
+        }, id);
+        assert.equal(previous, id + ' earlier');
+      }
+      for (const edit of ['A1', 'B1', 'A2', 'B2']) {
+        const tab = tabs[edit[0]];
+        await tab.evaluate(edit => {
+          root.children[0].text = edit;
+          markDirty(); render(); writeAutosavePayloadNow();
+        }, edit);
+        await waitFn(tab, () => !_opfsWriting, null, 10000);
+        const stored = await tab.evaluate(async () => {
+          await withPrevStoreLock(() => {});
+          return [localStorage.getItem(AUTOSAVE_KEY), (await readOpfsAutosave()).text].map(raw => {
+            const { root } = JSON.parse(raw);
+            return [root.docId, root.children[0].text];
+          });
+        });
+        assert.deepEqual(stored, [[edit[0], edit], [edit[0], edit]]);
+      }
+      for (const id of order) await tabs[id].close();
+      await ctx.setOffline(true);
+      const reopened = await open();
+      const { live, restore, candidates, issues } = await reopened.evaluate(async () => {
+        const pair = node => [node.docId, node.children[0].text];
+        return {
+          live: pair(root), restore: pair(earlierVersionForCurrentDoc().root),
+          ...await readBrowserCopies(),
+        };
+      });
+      const found = candidates.map(c => [c.docId, JSON.parse(c.raw).root.children[0].text]);
+      t.diagnostic(order + ': ' + JSON.stringify({ live, restore, found }));
+      assert.deepEqual(live, ['B', 'B2']);
+      assert.deepEqual(issues, []);
+      // Preserve both latest texts with their ORIGINAL ids. This is not proof
+      // of four-way recovery: a displaced live copy is not B's own history.
+      for (const id of ['A', 'B']) assert.ok(found.some(([key, text]) => key === id && text === id + '2'));
+      await ctx.close();
+    }
+  });
+
+  test('#1923 discovery reads both v2 stores without a pointer and distinguishes blocked from absent', { skip: skip() }, async t => {
+    const origin = swOrigin(), url = await origin.listen();
+    t.after(() => origin.close());
+    const ctx = await newTestContext(), pg = await ctx.newPage();
+    await pg.goto(url);
+    await waitFn(pg, () => _opfsReconciled && _welcomeOpen, null, 10000);
+    const seen = await pg.evaluate(async () => {
+      const dir = await navigator.storage.getDirectory();
+      const empty = await readBrowserCopies();
+      const files = [];
+      for await (const key of dir.keys()) files.push(key);
+      const revision = revisionId => JSON.stringify({ version: 2, docId: 'doc', lineageId: 'family',
+        revisionId, parentRevisionId: null, kind: 'live',
+        payload: serializeRecovery({ docId: 'doc', text: '', children: [mkNode(revisionId)] }, {}, 42) });
+      const key = 'pointliner_recovery_v2:one', first = revision('one'), second = revision('two');
+      localStorage.setItem(key, first);
+      const folder = await dir.getDirectoryHandle('pointliner-recovery-v2', { create: true });
+      const file = await folder.getFileHandle('two.json', { create: true });
+      const writer = await file.createWritable();
+      await writer.write(second); await writer.close();
+      const summary = async () => {
+        const { candidates, issues } = await readBrowserCopies();
+        return { texts: candidates.map(c => JSON.parse(c.raw).root.children[0].text).sort(),
+          issues: issues.map(i => i.store + ':' + i.reason).sort() };
+      };
+      const both = await summary();
+      const unchanged = localStorage.getItem(key) === first && await (await file.getFile()).text() === second;
+      Object.defineProperty(navigator.storage, 'getDirectory', { configurable: true, value: async () => { throw new Error('blocked'); } });
+      const noOpfs = await summary();
+      delete navigator.storage.getDirectory;
+      Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw new Error('blocked'); } });
+      const noLocal = await summary();
+      delete window.localStorage;
+      return { empty, files, both, unchanged, noOpfs, noLocal };
+    });
+    assert.deepEqual(seen.empty, { candidates: [], issues: [] });
+    assert.deepEqual(seen.files, [], 'discovery did not create a file or directory');
+    assert.deepEqual(seen.both, { texts: ['one', 'two'], issues: [] });
+    assert.equal(seen.unchanged, true);
+    assert.deepEqual(seen.noOpfs, { texts: ['one'], issues: ['opfs:unavailable', 'v2-opfs:unavailable'] });
+    assert.deepEqual(seen.noLocal, { texts: ['two'], issues: ['local:unavailable', 'previous:unavailable', 'v2-local:unavailable'] });
+  });
+
   // #1840: two tabs share ONE OPFS autosave.json. With the localStorage slot off (past its ceiling),
   // the slot's foreign-document guard never ran, so the last tab to write erased the other tab's
   // only durable copy. Two real pages on one origin, real OPFS.
@@ -64,4 +168,81 @@ export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fres
     assert.ok(pg.url().endsWith('index.html'), 'still in the app');
     assert.deepEqual(getPageErrors(), []);
   });
+  test('browser copies: download the selected revision without opening it or changing storage', { skip: skip() }, async () => {
+    const pg = await fresh();
+    const before = await pg.evaluate(() => {
+      const doc = mkRoot(); doc.docId = 'other'; doc.children = [mkNode('Travel notes')];
+      const record = { version: 2, docId: 'other', lineageId: 'trip', revisionId: 'trip-notes',
+        parentRevisionId: null, kind: 'earlier', payload: serializeRecovery(doc, {}, 42) };
+      localStorage.setItem('pointliner_recovery_v2:trip-notes', JSON.stringify(record));
+      localStorage.setItem('pointliner_recovery_v2:broken', '{broken');
+      openFileMenu();
+      return [root.docId, localStorage.getItem('pointliner_recovery_v2:trip-notes')];
+    });
+    await pg.click('#btn-browser-copies');
+    const row = pg.locator('.browser-copy').filter({ hasText: 'Travel notes' });
+    await row.locator('summary').click();
+    const download = async label => {
+      const [file] = await Promise.all([pg.waitForEvent('download'), pg.getByRole('button', { name: label, exact: true }).click()]);
+      const stream = await file.createReadStream();
+      let text = '';
+      for await (const chunk of stream) text += chunk.toString();
+      return text;
+    };
+    const xml = await download('Download copy');
+    assert.equal(await pg.evaluate(xml => fromOpml(xml).children[0].text, xml), 'Travel notes');
+    assert.equal(await download('Original JSON'), JSON.parse(before[1]).payload);
+    assert.equal(await download('Download unreadable record 1'), '{broken');
+    assert.deepEqual(await pg.evaluate(() => [root.docId, localStorage.getItem('pointliner_recovery_v2:trip-notes')]), before);
+    assert.deepEqual(getPageErrors(), []);
+  });
+
+  test('browser copies: preview inert text and ignore stale reads after dismissal', { skip: skip() }, async () => {
+    const pg = await fresh();
+    await pg.evaluate(() => {
+      window.beforeRecovery = root;
+      window.savedReader = readBrowserCopies;
+      readBrowserCopies = () => new Promise(resolve => { window.finishRecovery = resolve; });
+      openFileMenu();
+    });
+    await pg.click('#btn-browser-copies');
+    await pg.keyboard.press('Escape');
+    await pg.evaluate(async () => {
+      openStarterGallery({ welcome: true });
+      window.finishRecovery({ candidates: [], issues: [] });
+      await new Promise(requestAnimationFrame);
+      readBrowserCopies = async () => ({
+        candidates: [{ raw: JSON.stringify({ root: { children: [{ text: '<b>Taxi</b> {2d6}' }] }, fileName: 'Plan' }),
+          displaced: true, sources: [{ store: 'previous' }] }], issues: [{ store: 'local', reason: 'unavailable' }],
+      });
+    });
+    const welcome = pg.locator('#io-card.welcome');
+    assert.ok(await welcome.isVisible());
+    await welcome.getByRole('button', { name: 'Recover browser copies…' }).click();
+    const summary = pg.locator('.browser-copy summary');
+    await summary.waitFor();
+    await pg.locator('#io-card .io-close').focus();
+    await pg.keyboard.press('Shift+Tab');
+    assert.ok(await summary.evaluate(el => el === document.activeElement));
+    await pg.keyboard.press('Tab');
+    assert.ok(await pg.locator('#io-card .io-close').evaluate(el => el === document.activeElement));
+    await summary.click();
+    await pg.locator('#io-card .io-close').focus();
+    await pg.keyboard.press('Shift+Tab');
+    assert.equal(await pg.evaluate(() => document.activeElement.textContent), 'Download copy');
+    await pg.keyboard.press('Tab');
+    assert.ok(await pg.locator('#io-card .io-close').evaluate(el => el === document.activeElement));
+    assert.match(await pg.locator('.browser-copy').innerText(), /Saved under another document/);
+    assert.equal(await pg.locator('.browser-copy p').innerText(), '<b>Taxi</b> {2d6}');
+    assert.equal(await pg.locator('.browser-copy b').count(), 0);
+    assert.match(await pg.locator('#io-card .io-lede').innerText(), /could not be read/);
+    await pg.keyboard.press('Escape');
+    await welcome.waitFor();
+    assert.ok(await pg.evaluate(() => {
+      readBrowserCopies = window.savedReader;
+      return root === window.beforeRecovery && _welcomeOpen;
+    }));
+    assert.deepEqual(getPageErrors(), []);
+  });
+
 }

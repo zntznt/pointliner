@@ -3233,6 +3233,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `exportReadonlyHtml` — #1282: the read-only shareable page. Frozen like the .md/.txt exports (values, not the live app), so
 - `exportSectionCsv` — #1310: export a section's rows as a .csv an accountant or spreadsheet opens (the OUT mirror of paste).
 - `exportNodesToMarkdown` — Export a point (or a set of selected points) to Markdown. Reuses toMarkdown by wrapping
+- `browserCopyOpml` — A recovery export reads only its own snapshot. Never adopt it to run File > Save:
+- `exportBrowserBackup`
+- `exportBrowserCopy`
 
 ## self-contained HTML export (C1)
 
@@ -3759,6 +3762,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `rekeyPayloadDocId` — The new id is for lookup only. Remember the original so Restore cannot inherit the current file.
 - `evictPrevVersions` — Charge escaped snapshot strings. Strict mode must leave room for the live write,
 - `isForeignAutosave` — Ignore our own last write and copies from before this page loaded.
+- `inventoryLegacyRecovery` — Scan without choosing a winner or trusting a file binding. Identical bytes
+- `planRecoveryImports` — No delete or replacement operations. A partial inventory cannot certify an import.
 
 [`src/legacy/chrome-boot-builder-autosave/version-store.js`](../src/legacy/chrome-boot-builder-autosave/version-store.js)
 
@@ -3786,6 +3791,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `opfsHandle`
 - `writeOpfsAutosave` — Coalesced async write of the autosave payload to OPFS. Never throws to callers.
 - `readOpfsAutosave` — Read the OPFS autosave: returns { text, lastModified } or null. Never throws.
+
+[`src/legacy/chrome-boot-builder-autosave/browser-copies.js`](../src/legacy/chrome-boot-builder-autosave/browser-copies.js)
+
+- `readBrowserCopies` — The live boot readers collapse missing and blocked reads. Recovery must distinguish them.
 
 [`src/legacy/chrome-boot-builder-autosave/storage-banners.js`](../src/legacy/chrome-boot-builder-autosave/storage-banners.js)
 
@@ -3888,6 +3897,12 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 - `FIRST_RUN_EXAMPLES` — UXP-126: first-run Examples. On a genuinely-fresh boot (no restored autosave, not a snapshot,
 - `STARTERS` — "Start from an example" gallery (#565). The turnkey solo-RPG content lives in guide/solo-rpg/ (eleven
+
+[`src/legacy/chrome-boot-builder-autosave/recovery-dialog.js`](../src/legacy/chrome-boot-builder-autosave/recovery-dialog.js)
+
+- `browserCopyRow` — Reading a browser copy must not attach its file or render its pills.
+- `browserBackupButton`
+- `openBrowserCopies`
 
 [`src/legacy/chrome-boot-builder-autosave/welcome-and-import.js`](../src/legacy/chrome-boot-builder-autosave/welcome-and-import.js)
 

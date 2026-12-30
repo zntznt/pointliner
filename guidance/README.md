@@ -117,6 +117,7 @@ have shipped in full and are retained as design rationale); a **ledger/reference
 | `generation-direction.md` | The Perchance-style generation / random-variable model |
 | `plugins-direction.md` | Extensibility = declarative data packs only; the code-execution gate. Companion: `plugins-data-packs-prerequisites.md` |
 | `cross-document-direction.md` | **ACTIVE direction** (owner-directed) — linking, mirroring, transclusion and graph view across documents; the performance/stability argument is the fence |
+| `recovery-across-tabs.md` | Two-tab recovery migration and rollback gates |
 | `concept-guide.md` | How to add/fix an in-app concept-guide entry + the drift-guard contract |
 | `adding-an-artifact.md` | The 12-step new-artifact recipe + the step-13 UX gate |
 

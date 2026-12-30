@@ -1,0 +1,45 @@
+// The live boot readers collapse missing and blocked reads. Recovery must distinguish them.
+async function readBrowserCopies() {
+  const prefix = 'pointliner_recovery_v2:', revisions = [], issues = [];
+  const readLocal = key => {
+    try { return localStorage.getItem(key); } catch { return undefined; }
+  };
+  const local = readLocal(AUTOSAVE_KEY), previous = readLocal(AUTOSAVE_PREV_KEY);
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith(prefix)) continue;
+      const slot = key.slice(prefix.length), raw = readLocal(key);
+      if (raw == null) issues.push({ store: 'v2-local', slot, reason: raw === null ? 'changed' : 'unavailable' });
+      else revisions.push({ store: 'v2-local', slot, raw });
+    }
+  } catch { issues.push({ store: 'v2-local', reason: 'unavailable' }); }
+
+  let dir, opfs;
+  try { dir = await navigator.storage.getDirectory(); } catch { /* not supported or blocked */ }
+  if (dir) {
+    let handle;
+    try { handle = await dir.getFileHandle(OPFS_AUTOSAVE_NAME, { create: false }); }
+    catch (e) { if (e.name === 'NotFoundError') opfs = null; }
+    if (handle) {
+      try { opfs = await (await handle.getFile()).text(); } catch { /* not an absent file */ }
+    }
+  }
+  const store = 'v2-opfs';
+  let folder;
+  if (!dir) issues.push({ store, reason: 'unavailable' });
+  else try { folder = await dir.getDirectoryHandle('pointliner-recovery-v2', { create: false }); }
+  catch (e) { if (e.name !== 'NotFoundError') issues.push({ store, reason: 'unavailable' }); }
+  if (folder) {
+    try {
+      for await (const [name, handle] of folder.entries()) {
+        if (!name.endsWith('.json')) continue;
+        const slot = name.slice(0, -5);
+        try { revisions.push({ store, slot, raw: await (await handle.getFile()).text() }); }
+        catch (e) { issues.push({ store, slot, reason: e.name === 'NotFoundError' ? 'changed' : 'unavailable' }); }
+      }
+    } catch { issues.push({ store, reason: 'unavailable' }); }
+  }
+  const result = inventoryLegacyRecovery({ local, previous, opfs, revisions }, MAX_OPML_DEPTH);
+  result.issues.push(...issues);
+  return result;
+}
