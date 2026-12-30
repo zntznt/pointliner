@@ -41,12 +41,24 @@ function applyAutosaveData(data) {
     updateTitle();
   }
   const view = recoveryView(data, VERBOSITY_TIERS, ACCENT_PRESETS);
+  applyRecoveredView(view);
+  syncRollLogLabel();
+  documentEdits.saved(); // restored state is "clean" relative to disk
+  // Backfill a legacy (pre-ensureDocId) autosave. The scheduleAutosave IS needed: the restore
+  // sets dirty=false and a read-only session never markDirty()s, so nothing else would persist
+  // the assigned docId and every boot would mint a new identity (breaking the per-docId
+  // earlier-version snapshots + cross-doc links). Safe mid-hydration: the _opfsReconciled boot
+  // gate defers the actual write until reconcile completes (adoptDoc's "normalization #2" idiom).
+  if (!root.docId) { ensureDocId(root); scheduleAutosave(); }
+  return true;
+}
+
+function applyRecoveredView(view) {
   if (view.showDone !== undefined) {
     showDone = view.showDone;
     syncShowBtn('btn-done', 'Done points', showDone);
   }
   if (view.showNotes !== undefined) { showNotes = view.showNotes; syncNotesBtn(); }
-  syncRollLogLabel();
   if (view.verbosity !== undefined) { verbosity = view.verbosity; syncVerbosityClass(); }
   if (view.agendaView !== undefined) agendaView = view.agendaView;
   if (view.agendaShowRunning !== undefined) agendaShowRunning = view.agendaShowRunning;
@@ -59,20 +71,16 @@ function applyAutosaveData(data) {
   if (view.forcedTheme !== undefined) forcedTheme = view.forcedTheme;
   applyTheme();
   if (view.fullWidth !== undefined) { fullWidth = view.fullWidth; applyWidth(); }
-  documentEdits.saved(); // restored state is "clean" relative to disk
-  // Backfill a legacy (pre-ensureDocId) autosave. The scheduleAutosave IS needed: the restore
-  // sets dirty=false and a read-only session never markDirty()s, so nothing else would persist
-  // the assigned docId and every boot would mint a new identity (breaking the per-docId
-  // earlier-version snapshots + cross-doc links). Safe mid-hydration: the _opfsReconciled boot
-  // gate defers the actual write until reconcile completes (adoptDoc's "normalization #2" idiom).
-  if (!root.docId) { ensureDocId(root); scheduleAutosave(); }
-  return true;
 }
 
 // The lookup id and the original file identity can differ after Open or New.
 function earlierVersionForCurrentDoc() {
   try {
     if (!root || !root.docId) return null;
+    if (USE_DOCUMENT_REVISIONS) {
+      if (revisionWriter?.owner !== restoreOwner || revisionWriter.id !== root.docId) return null;
+      return decodeRestorePoint({ prev: revisionWriter.earlier, owner: revisionWriter.owner }, root.docId, restoreOwner);
+    }
     return decodeRestorePoint(readPrevVersions()[root.docId], root.docId, restoreOwner);
   } catch (_) { return null; }
 }
@@ -93,6 +101,15 @@ async function restoreEarlierVersion() {
     if (recoveryTreeIssue(data.root, MAX_OPML_DEPTH)) { flashError('Could not read the earlier version'); return false; }
     const outgoing = capturePayloadOf(root);
     if (!outgoing) { flashError('Could not keep a copy of the current document'); return false; }
+    if (USE_DOCUMENT_REVISIONS) {
+      // Preserve the outgoing edit before switching. A failed save cancels restore.
+      const writer = createRevisionWriter();
+      const ack = await writer.enqueue(outgoing);
+      if (root !== original || fileBinding.handle !== target || documentEdits.generation !== generation) return false;
+      if (!ack.ok) { flashError('Could not save the current version. Nothing was replaced.'); return false; }
+      writer.earlier = outgoing;
+      revisionWriter = writer;
+    }
     if (data.sameDocument) {
       // A snapshot from before a rename must not rename the live file back.
       data.fileName = docLocation.name;
@@ -115,7 +132,7 @@ async function restoreEarlierVersion() {
     // Suppress the next autosave rotation so it cannot overwrite that provenance.
     _lastSnapshotAt = Date.now();
     const reverse = data.sameDocument ? outgoing : rekeyPayloadDocId(outgoing, root.docId);
-    const kept = stashPayloadAsPrev(reverse, root.docId, data.sameDocument);
+    const kept = USE_DOCUMENT_REVISIONS || stashPayloadAsPrev(reverse, root.docId, data.sameDocument);
     updateFmStatus();
     markDirty();
     render();
@@ -147,6 +164,7 @@ function restoreFailMessage(reason) { return RESTORE_FAIL_MSG[reason] || null; }
 
 let autosaveRestoreFailed = null;   // #1136: 'blocked' | 'corrupt' | 'deep' - surfaced at boot
 (function restoreAutosave() {
+  if (USE_DOCUMENT_REVISIONS) return;
   if (loadedFromEmbed) return; // a shared snapshot is authoritative over local autosave
   let raw;
   try {

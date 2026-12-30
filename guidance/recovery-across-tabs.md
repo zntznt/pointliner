@@ -46,7 +46,7 @@ reports the wrong history rather than requiring that defect to survive a fix.
   the timer, restore ownership and snapshot throttle. A pending write must retain
   its original document identity even if the tab switches before it finishes.
 
-## Read contract (no v2 writer)
+## Read contract (no live v2 writer)
 
 Call `await readBrowserCopies()` for a fresh scan. Legacy keys remain unchanged.
 The proposed revision key in local storage is `pointliner_recovery_v2:<revisionId>`;
@@ -77,6 +77,102 @@ dry run from certifying completeness, but does not hide healthy siblings.
 proposal for one unverified legacy source. The function does not allocate ids,
 write data or authorize cleanup. The scan is not atomic: a future writer must
 recheck the sources and verify every new record before considering retirement.
+
+## Publication rehearsal (tests only)
+
+The shipped build keeps USE_DOCUMENT_REVISIONS false. The disposable
+fixture replaces that constant in memory, so real editing, debounce, unload
+and document adoption exercise the new queue without a user-facing switch.
+In that fixture, startup skips the shared-slot restore and OPFS seeding.
+It runs `importRecoveryCopies()` before presenting an explicit choice.
+A partial scan still offers the readable copies. A late result cannot replace
+a document the user has already opened. Recovery suppresses automatic file
+rebinding and keeps the remembered handle intact while Welcome is open.
+Open as copy is available only from a blank Welcome session, uses the same
+verified OPML round trip as export and assigns a fresh document identity.
+
+The import serializes scans under a Web Lock,
+refuses partial inventories, assigns new UUIDs to imports, calls
+`publishRecoveryRevision(record)` and rechecks the inventory, including source
+bytes and slots. Its `imported` count describes acknowledged copies, not
+permission to remove originals. A failed attempt can leave valid revisions;
+a retry skips verified source/payload pairs. Neither function removes source data or published revisions.
+
+Publication holds a separate origin-wide lock, rejects conflicting bytes at
+an observed revision id and checks identical retries. It stages OPFS data in
+a unique `.pending` file, verifies its bytes, moves it to `.json`, then reads
+the final file back. If OPFS move is unavailable or staging fails, it tries a
+new local key and checks its value. A missing lock fails closed, not unlocked.
+A failed stage removes only its own pending name on a best-effort basis.
+Interruption can still leave a non-discoverable temporary file. A store unavailable
+at publication may later reveal a conflict; the next complete scan must
+reconcile it. This is not an atomic cross-store transaction.
+
+The local fallback counts existing keys and values and reserves space for
+the larger of the live autosave and the incoming payload. This character
+budget cannot predict browser quota. It does not authorize pruning.
+
+Each independent open gets its own queue and lineage, even with matching
+document ids. A queued payload is immutable; only an acknowledged revision
+becomes the next parent. A superseded acknowledgement is not a save of
+the latest edit. The legacy writer remains authoritative.
+
+### Repeating the rollback gate
+
+    git show acde8fa:index.html > /tmp/pointliner-reader-acde8fa.html
+    POINTLINER_ROLLBACK_HTML=/tmp/pointliner-reader-acde8fa.html POINTLINER_REQUIRE_BROWSER=1 node --test --test-name-pattern='#1923 rollback reader' tests/browser.mjs
+
+The fixture uses separate disposable browser contexts for each close order
+and storage backend. It blocks the other store on offline restart and serves
+the specified reader instead of the working build. It checks the original ids
+and texts in the inventory, exports all four versions through Welcome, and
+parses each download as an independent OPML document. Without the environment
+override it checks the working reader. The last edit is typed into the actual outline and saved by the debounce.
+This does not exercise a service-worker upgrade or process termination.
+
+On pagehide, visibility loss or beforeunload the gated writer also tries
+a synchronous, independently readable local revision of the pending payload.
+Repeated events reuse that record. Only after verified publication may it
+remove its own exact staging bytes. Failure to buffer cannot clear the unload
+guard. This covers delivered lifecycle events, not kills without notice.
+
+The gated writer protects pending saves on beforeunload. A rejected write
+keeps the document dirty and offers Save to file. A new edit can retry.
+A document switch retires the old acknowledgement, even on a reused id.
+
+Reopening disk content is a separate action. The remembered folder takes
+precedence over a standalone handle. The chooser requests permission, reads
+the actual file, checks the outline and verifies the user has not left Welcome.
+An unreadable, partial or newer-format outline is never rebound by this path.
+
+An open queue keeps the last two verified edits plus a checkpoint rotated
+after five minutes of editing. Before pruning, all four records must match
+their acknowledged bytes in one store under the publication lock. The pinned
+checkpoint can be separated from the latest three by a gap. Until rotation
+the oldest of those three is retired; on rotation the old checkpoint retires.
+A restore first verifies a fresh copy of the outgoing state for reverse restore.
+Matching ids from a different open never grant access to the queue.
+A failed removal keeps proof for a retry on the next verified save. The
+queue holds at most six envelopes between writes; a persistent failure,
+a fork or a store transition can leave extra history. Imports and legacy
+originals are never candidates. This is not an origin-wide size cap.
+
+### Across sessions
+
+Startup takes the publishing lock before examining generated UUID stages.
+It finishes a valid interrupted move only if the destination is missing,
+or removes a duplicate stage if the destination already has identical bytes.
+It leaves partial, malformed and conflicting stages alone. A local exit buffer
+names the revision it was protecting. Only a complete scan, an independent
+live target with the same document and payload, no child of the buffer, and
+an unchanged local value allow removing that duplicate. Without proof the
+copy stays. There is no age-based purge of previous opens.
+
+New and Open must verify the outgoing browser snapshot before switching.
+An edit while saving cancels the switch. A failed save leaves the current
+document in place. Folder reopen restores the existing tab list before
+registering the current file. Disk reload preserves the displaced copy
+before adopting the incoming version.
 
 ## Proposed sequence (not enabled)
 
@@ -123,9 +219,48 @@ recheck the sources and verify every new record before considering retirement.
    substitute. Keep legacy originals and the foreign-copy fallback until the
    staged replacement passes. No automated deletion of legacy data in this plan.
 
-Before enabling writes, extend the browser fixture to reopen all four expected
-versions through the UI, checking text and ids in both close orders. Repeat with
-only each store, quota and close failures, interrupted imports, stale older tabs,
-duplicate ids, simultaneous same-document edits and a file switch mid-write.
-Verify rollback exports by reopening them offline and comparing content, not
-just file counts. A native mobile background/termination check is separate.
+Before enabling writes, verify sustained usage and quota pressure across
+many independent opens. Provide a way to manage unique old histories rather
+than inferring that matching document ids make them disposable. The
+5,000-point browser fixture reports publication and scan
+times rather than imposing a machine-specific time limit. Test
+backgrounding and termination on native mobile hardware separately.
+
+## Storage pressure and mobile restart rehearsal
+
+With Chromium available, run the browser tests matching `#1923 repeated local-only`.
+The fixture fills one disposable origin across independent reloads until the
+reserve refuses a save. It checks every previous payload, fills remaining
+local space to an actual quota exception and retries via OPFS. The number
+of successful saves is diagnostic, not a browser capacity guarantee.
+
+Run from the repository root:
+
+    node tools/ios-recovery.mjs --chromium
+    node tools/ios-recovery.mjs
+
+The first invocation uses a new persistent Chromium profile, a phone-sized
+touch viewport and browser restarts. The second requires Xcode and an installed iPhone simulator runtime.
+It prefers iPhone 16 on iOS 27.2 when available and logs the chosen model and runtime. It creates and removes its own simulator;
+it must never target an existing device. Both serve an in-memory test build
+on loopback, enabling the revision writer and allowing same-origin diagnostic
+reports in that build only. No changes to the shipped HTML are needed.
+
+The two phases insert an edit into the actual editor, first waiting for
+acknowledgement, then holding the publication lock to keep the edit pending.
+The iOS driver backgrounds Safari by opening Settings, then terminates Safari.
+The final navigation fails the shell request but keeps the diagnostic server
+available. The service worker must supply the shell; both recovery rows and
+both texts must survive. Missing visibility evidence is a failure, not a skip.
+This is not an iPhone hardware test or evidence about OS kills without a
+lifecycle event.
+
+**2026-12-30 — Thunderbolt, iPhone 17 simulator, iOS 27.2, Safari.**
+With the writer enabled in the loopback fixture, Safari acknowledged the
+first edit in v2-local. On the second edit, publication was held and the
+visibilitychange event recorded pending=true and buffered=true. After
+backgrounding and terminating Safari for each edit, the service worker
+served the app despite blocked shell requests. Both exact texts appeared
+in v2-local and the recovery chooser showed two rows. The simulator was
+removed. The harness warms Settings before the first transition; terminating
+Safari on a short fixed delay had previously missed the background event.

@@ -22,6 +22,7 @@ export function registerDocumentSwapTests({ test, skip, bootIn, APP, seedBrowser
         const pg = await bootIn(ctx, APP, path.init);
         assert.equal(await pg.evaluate(() => hasFSA), path.name === 'picker', `precondition (${path.name}): the intended open branch`);
         await seedBrowserDoc(pg, X);
+        const originalId = await pg.evaluate(() => root.docId);
         assert.equal(await pg.evaluate(() => unsavedToDisk()), false, 'precondition: default mode, so Open asks nothing');
         if (path.name === 'picker') {
           await pg.evaluate((opml) => {
@@ -37,11 +38,13 @@ export function registerDocumentSwapTests({ test, skip, bootIn, APP, seedBrowser
         // One keystroke's worth of edit in the opened document, autosaved over the slot X lived in.
         await pg.evaluate(() => { root.children[0].text += '!'; markDirty(); });
         await slotHas(pg, 'Other point!');
-        // the stash is awaited inside the open, which finished before the 800ms autosave above landed
-        assert.equal(await pg.evaluate(() => hasEarlierVersion()), true, `${path.name}: the replaced document is offered back`);
-        // Read what Restore would apply (the picker branch has a file handle, so Restore itself confirms first).
-        const back = await pg.evaluate(() => earlierVersionForCurrentDoc().root.children.map(n => n.text));
-        assert.deepEqual(back, [X], `${path.name}: Restore earlier version brings the replaced document back`);
+        const back = await pg.evaluate(async id => {
+          if (!USE_DOCUMENT_REVISIONS) return earlierVersionForCurrentDoc()?.root.children.map(n => n.text);
+          if (root.docId === id) throw Error('Open reused the outgoing identity');
+          const copy = [...recoveryHeads(await readBrowserCopies())].find(c => c.docId === id);
+          return fromOpml(browserCopyOpml(copy.raw)).children.map(n => n.text);
+        }, originalId);
+        assert.deepEqual(back, [X], `${path.name}: the replaced document remains recoverable`);
         assert.deepEqual(pg.__errs, []);
       } finally { await ctx.close(); }
     }
@@ -54,7 +57,13 @@ export function registerDocumentSwapTests({ test, skip, bootIn, APP, seedBrowser
       const pg = await bootIn(ctx);
       await seedBrowserDoc(pg, LONG);
       // The earlier version: this document with N holding the long paragraph.
-      await pg.evaluate(async () => { await stashPayloadAsPrev(capturePayloadOf(root), root.docId); });
+      await pg.evaluate(async () => {
+        if (!USE_DOCUMENT_REVISIONS) await stashPayloadAsPrev(capturePayloadOf(root), root.docId);
+        else {
+          root.children[0].text = 'foo';
+          if (!await writeDocumentRevision(capturePayloadOf(root))) throw Error('checkpoint failed');
+        }
+      });
       // Then N became "foo", and the user typed " bar" into it: a real text-edit undo entry.
       await pg.evaluate(() => { root.children[0].text = 'foo'; render(); });
       await pg.evaluate(() => {
@@ -108,18 +117,26 @@ export function registerDocumentSwapTests({ test, skip, bootIn, APP, seedBrowser
 
       const snap = await bootIn(ctx, 'file://' + snapFile);
       assert.equal(await snap.evaluate(() => loadedFromEmbed), true, 'precondition: booted from the island');
-      assert.ok(await snap.evaluate(t => (localStorage.getItem('pointliner_autosave') || '').includes(t), MINE),
+      const stored = () => snap.evaluate(async () => USE_DOCUMENT_REVISIONS
+        ? (await readBrowserCopies()).candidates.map(c => c.raw).join('') : localStorage.getItem('pointliner_autosave') || '');
+      assert.ok((await stored()).includes(MINE),
         'precondition: the snapshot page sees the same storage the app wrote');
       // One edit (a pill click is one markDirty), and the debounced autosave tick runs to completion.
       await snap.evaluate(() => { root.children[0].text += ' clicked'; markDirty(); });
       await waitFn(snap, () => autosaveTimer === null && !_savePending);
       await snap.evaluate(() => flushPendingAutosave());   // the pagehide path too
       assert.equal(await snap.evaluate(() => unsavedToDisk()), true, 'the dirty snapshot still reads as unsaved (UXP-102)');
-      const slot = await snap.evaluate(() => localStorage.getItem('pointliner_autosave') || '');
+      const slot = await stored();
       assert.ok(slot.includes(MINE) && !slot.includes(SNAP), 'the snapshot\'s edit must not land in the user\'s autosave slot');
       await snap.close();
 
       const back = await bootIn(ctx);
+      if (await back.evaluate(() => USE_DOCUMENT_REVISIONS)) {
+        await back.reload();
+        await back.locator('.browser-copy summary').click({ timeout: 5000 });
+        await back.getByRole('button', { name: 'Continue', exact: true }).click({ timeout: 5000 });
+        await waitFn(back, () => !_welcomeOpen);
+      }
       assert.deepEqual(await back.evaluate(() => root.children.map(n => n.text)), [MINE],
         'the next normal launch boots into the user\'s own document, not the snapshot');
       assert.deepEqual(back.__errs, []);
@@ -142,8 +159,22 @@ export function registerDocumentSwapTests({ test, skip, bootIn, APP, seedBrowser
       // Tab A types on, and its autosave writes over tab B's document.
       await a.evaluate(() => { root.children[0].text += ' edited'; markDirty(); });
       await slotHas(a, X + ' edited');
-      await waitFn(a, t => hasEarlierVersion() && earlierVersionForCurrentDoc().root.children.some(n => n.text === t), Y);
-      await waitFn(a, () => (document.getElementById('flash-hint')?.textContent || '').startsWith('Another tab is saving a different document'));
+      if (await a.evaluate(() => USE_DOCUMENT_REVISIONS)) {
+        const ids = [await a.evaluate(() => root.docId), await b.evaluate(() => root.docId)];
+        assert.notEqual(ids[0], ids[1]);
+        const inspect = pg => pg.evaluate(async ids => {
+          const heads = [...recoveryHeads(await readBrowserCopies())];
+          return ids.map(id => JSON.parse(heads.find(c => c.docId === id).raw).root.children[0].text);
+        }, ids);
+        for (const pg of [a, b]) {
+          assert.deepEqual(await inspect(pg), [X + ' edited', Y]);
+          assert.equal(await pg.evaluate(() => earlierVersionForCurrentDoc()?.root.docId !== undefined &&
+            earlierVersionForCurrentDoc().root.docId !== root.docId), false);
+        }
+      } else {
+        await waitFn(a, t => hasEarlierVersion() && earlierVersionForCurrentDoc().root.children.some(n => n.text === t), Y);
+        await waitFn(a, () => (document.getElementById('flash-hint')?.textContent || '').startsWith('Another tab is saving a different document'));
+      }
       assert.deepEqual([a.__errs, b.__errs], [[], []]);
     } finally { await ctx.close(); }
   });

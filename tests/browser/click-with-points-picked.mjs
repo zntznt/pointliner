@@ -3,7 +3,7 @@
 // What counts is the text: every point is compared after closing, undo, redo and a reload.
 import assert from 'node:assert/strict';
 
-export function registerClickWithPointsPickedTests({ test, skip, fresh, waitFn, slotHas }) {
+export function registerClickWithPointsPickedTests({ test, skip, fresh, waitFn, slotHas, resumeOnlyDraft }) {
   const frames = pg => pg.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => r())))));
   const TABLE = '| A | B |\n| --- | --- |\n| 1 | 2 |';
   // One, Two [Kid, Cub], Three, Four with a note, Five and a table, in a throwaway document in a throwaway browser profile.
@@ -63,7 +63,7 @@ export function registerClickWithPointsPickedTests({ test, skip, fresh, waitFn, 
     if (!(await texts(pg)).some(t => t.includes(mark))) return { ...said, reopened: 'nothing' };   // no letters to look for in a reload
     await pg.evaluate(() => { document.activeElement?.blur(); commitActiveEdit(); writeAutosavePayloadNow(); }); await slotHas(pg, mark);
     const saved = await texts(pg);
-    await pg.reload(); await waitFn(pg, m => typeof _opfsReconciled !== 'undefined' && _opfsReconciled && [...nodeMap.values()].some(n => (n.text + n.note).includes(m)), mark); await frames(pg);
+    await pg.reload(); await resumeOnlyDraft(pg); await waitFn(pg, m => typeof _opfsReconciled !== 'undefined' && _opfsReconciled && [...nodeMap.values()].some(n => (n.text + n.note).includes(m)), mark); await frames(pg);
     said.reopened = await changed(); assert.deepEqual(await texts(pg), saved, 'the reopened document is the one saved');
     return said;
   };

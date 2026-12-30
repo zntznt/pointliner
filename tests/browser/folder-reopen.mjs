@@ -224,8 +224,9 @@ export function registerFolderReopenTests({ test, skip, fresh, waitFn, swOrigin,
   // Boot kept a newer local copy of a folder document (closed inside the debounce: pagehide reached
   // localStorage, the folder write did not) and left it clean, so a tab switch skipped the pre-swap
   // flush and the file never got it. The kept copy must be unsaved; a copy equal to the file must not.
-  test('a kept boot copy the file lacks is unsaved and written; one the file has is left alone', { skip: skip() }, async () => {
-    const pg = await fresh();
+  test('a kept boot copy the file lacks is unsaved and written; one the file has is left alone', { skip: skip() }, async t => {
+    const origin = swOrigin({ legacy: true }); t.after(() => origin.close());
+    const pg = await fresh(await origin.listen());
     const run = async edited => {
       const after = await pg.evaluate(async edited => {
         adoptDoc(fromOpml('<?xml version="1.0"?><opml version="2.0"><head><title>N</title><_docid>doc-kept</_docid></head><body>' +
@@ -268,8 +269,9 @@ export function registerFolderReopenTests({ test, skip, fresh, waitFn, swOrigin,
 
   // The folder file won over a DIFFERENT document on screen: it was replaced with no restore point and
   // no word, while the sibling branch (local copy newer) kept it. Both branches keep it now.
-  test('a folder file that replaces a different document leaves that document a restore point', { skip: skip() }, async () => {
-    const pg = await fresh();
+  test('a folder file that replaces a different document leaves that document a restore point', { skip: skip() }, async t => {
+    const origin = swOrigin({ legacy: true }); t.after(() => origin.close());
+    const pg = await fresh(await origin.listen());
     const r = await pg.evaluate(async () => {
       const opml = (id, text) => '<?xml version="1.0"?><opml version="2.0"><head><title>N</title><_docid>' + id + '</_docid></head><body>' +
         '<outline text="' + text + '"/></body></opml>';
@@ -297,7 +299,7 @@ export function registerFolderReopenTests({ test, skip, fresh, waitFn, swOrigin,
   // restore point (the only cross-reload undo of an autosaved mistake) and flashed "updated elsewhere",
   // then flashed again that the restored document was "text you just started". Real OPFS, real reload.
   test('#1785 reloading a folder document keeps its restore point and claims no outside change', { skip: skip() }, async t => {
-    const origin = swOrigin();
+    const origin = swOrigin({ legacy: true });
     const url = await origin.listen();
     t.after(() => origin.close());
     const pg = await fresh(url);

@@ -70,7 +70,7 @@ export async function runRenderBenchmark({ baseline = 'HEAD', sizes = [10000, 50
     page.on('pageerror', e => errors.push(e.message));
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
     await page.goto(`http://127.0.0.1:${server.address().port}/${key}/index.html`);
-    await page.waitForFunction(() => typeof _opfsReconciled === 'undefined' || _opfsReconciled);
+    await page.evaluate(async () => { if (typeof opfsReconciled !== 'undefined') await opfsReconciled; });
     await page.evaluate(() => { if (_welcomeOpen) dismissWelcome(); _showingExamples = false; });
     await page.evaluate(`window.__renderFixture = (${makeRenderFixture.toString()});`);
     await frames(page);

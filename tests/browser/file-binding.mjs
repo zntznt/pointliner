@@ -18,8 +18,9 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
   };
   // a.opml holds ONLY-A, b.opml holds ONLY-B, and nothing is open yet but a blank document.
   // `copy` gives b.opml the identity of the document on screen, as copying a file does.
-  const start = async (t, { copy = false } = {}) => {
-    const origin = swOrigin();   // private file storage needs a real address, not file://
+  // Legacy fixtures exercise the old automatic rebind, pendingFile banner and shared restore slot.
+  const start = async (t, { copy = false, legacy = false } = {}) => {
+    const origin = swOrigin({ legacy });   // private file storage needs a real address, not file://
     const url = await origin.listen();
     t.after(() => origin.close());
     const pg = await bootIn(await newContext({ serviceWorkers: 'block' }), url, standIns);
@@ -237,13 +238,36 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
 
   // A is open from a.opml and saved, then the page reloads and the browser wants a click before it lets the app
   // write to a.opml again: the Reopen banner.
-  const reloadedWithBanner = async t => {
-    const pg = await start(t);
+  const reloadedWithBanner = async (t, race = null) => {
+    const pg = await start(t, { legacy: !race });
     await open(pg, 'a.opml', 'ONLY-A');
     await edit(pg, 'ONLY-A saved');
     await save(pg);
     await waitFn(pg, async () => (await idbGet(LASTFILE_KEY))?.name === 'a.opml');
     await pg.reload();
+    if (race && await pg.evaluate(() => USE_DOCUMENT_REVISIONS)) {
+      await waitFn(pg, () => _opfsReconciled);
+      pg.__beforeReopen = await read(pg, 'a.opml');
+      const button = pg.getByRole('button', { name: 'Reopen file: a.opml' });
+      await button.evaluate((el, race) => {
+        window.__reopenButton = el;
+        const get = FileSystemFileHandle.prototype.getFile;
+        FileSystemFileHandle.prototype.getFile = function () {
+          if (this.name !== 'a.opml') return get.call(this);
+          if (race === 'permission') { window.__readOld = true; return get.call(this); }
+          FileSystemFileHandle.prototype.getFile = get;
+          return new Promise(resolve => { window.__finishRead = () => resolve(get.call(this)); });
+        };
+        if (race === 'permission') FileSystemHandle.prototype.requestPermission = function () {
+          if (this.name !== 'a.opml') return Promise.resolve('granted');
+          return new Promise(resolve => { window.__grant = resolve; });
+        };
+      }, race);
+      await button.click();
+      await waitFn(pg, () => !!(window.__finishRead || window.__grant));
+      await pg.evaluate(() => dismissWelcome());
+      return pg;
+    }
     await waitFn(pg, () => typeof _opfsReconciled !== 'undefined' && _opfsReconciled && !!pendingFile);
     assert.deepEqual(await onScreen(pg), ['ONLY-A saved'], 'precondition: A is back on screen');
     await pg.locator('#storage-warn.on #storage-warn-save', { hasText: /^Reopen$/ }).waitFor({ state: 'visible' });
@@ -257,7 +281,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
   };
 
   const reopenStatus = async (t, granted, changed) => {
-    const pg = await start(t);
+    const pg = await start(t, { legacy: true });
     await open(pg, 'a.opml', 'ONLY-A');
     await edit(pg, 'on disk');
     await save(pg);
@@ -345,10 +369,11 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     assert.deepEqual(pg.__errs, []);
   });
 
-  test('file binding: a late Reopen read cannot redirect a newer document to the old file', { skip: skip() }, async t => {
-    const pg = await reloadedWithBanner(t);
-    const before = await read(pg, 'a.opml');
+  async function lateReopenRead(t, legacy) {
+    const pg = await reloadedWithBanner(t, legacy ? null : 'read');
+    const before = pg.__beforeReopen ?? await read(pg, 'a.opml');
     await pg.evaluate(async () => {
+      if (USE_DOCUMENT_REVISIONS) return;
       const old = pendingFile;
       const get = old.getFile.bind(old);
       let started;
@@ -362,15 +387,20 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     });
     await open(pg, 'b.opml', 'ONLY-B');
     await pg.evaluate(async () => { window.__finishRead(); await window.__reopening; });
+    await waitFn(pg, () => !window.__reopenButton?.disabled);
     assert.doesNotMatch(await pg.evaluate(() => document.getElementById('flash-hint')?.textContent || ''), /changed elsewhere|Could not read the file/);
     await edit(pg, 'B only'); await save(pg);
     assert.equal(await read(pg, 'a.opml'), before);
     assert.match(await read(pg, 'b.opml'), /B only/);
     assert.deepEqual(pg.__errs, []);
+  }
+  test('file binding: a late Reopen read cannot redirect a newer document to the old file', { skip: skip() }, async t => {
+    await lateReopenRead(t, false);
+    await lateReopenRead(t, true);
   });
 
   const reloadSameName = async (t, copy) => {
-    const pg = await start(t);
+    const pg = await start(t, { legacy: true });
     await open(pg, 'a.opml', 'ONLY-A');
     await edit(pg, 'ONLY-A saved');
     await save(pg);
@@ -476,10 +506,11 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     assert.deepEqual(pg.__errs, []);
   });
 
-  test('file binding: a late Reopen permission cannot unbind B or give it the file of A', { skip: skip() }, async t => {
-    const pg = await reloadedWithBanner(t);
-    const a = await read(pg, 'a.opml');
+  async function lateReopenPermission(t, legacy) {
+    const pg = await reloadedWithBanner(t, legacy ? null : 'permission');
+    const a = pg.__beforeReopen ?? await read(pg, 'a.opml');
     await pg.evaluate(() => {
+      if (USE_DOCUMENT_REVISIONS) return;
       FileSystemHandle.prototype.requestPermission = () => new Promise(resolve => { window.__grant = resolve; });
       const get = pendingFile.getFile.bind(pendingFile);
       pendingFile.getFile = () => { window.__readOld = true; return get(); };
@@ -487,6 +518,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     });
     await open(pg, 'b.opml', 'ONLY-B');
     await pg.evaluate(async () => { window.__grant('granted'); await window.__answer; });
+    await waitFn(pg, () => !window.__reopenButton?.disabled);
     assert.equal(await pg.evaluate(() => !!window.__readOld), false, 'stale permission must not even read A');
     await edit(pg, 'ONLY-B edited');
     await save(pg);
@@ -494,6 +526,10 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     assert.match(await read(pg, 'b.opml'), /ONLY-B edited/);
     assert.equal(await pg.evaluate(() => window.__savePickers), 0);
     assert.deepEqual(pg.__errs, []);
+  }
+  test('file binding: a late Reopen permission cannot unbind B or give it the file of A', { skip: skip() }, async t => {
+    await lateReopenPermission(t, false);
+    await lateReopenPermission(t, true);
   });
 
   test('file binding: a Reopen banner left from A cannot send a new document into the file of A', { skip: skip() }, async t => {
@@ -514,7 +550,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
 
   // A lives only in the browser. Opening B replaces it, and Restore earlier version brings it back.
   const replacedByB = async (t, opts) => {
-    const pg = await start(t, opts);
+    const pg = await start(t, { ...opts, legacy: true });
     await edit(pg, 'ONLY-A');
     await open(pg, 'b.opml', 'ONLY-B');
     return pg;
@@ -553,8 +589,8 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
   });
 
   // The other half of the rule: an older version of the SAME document keeps its file.
-  const withOlderVersion = async t => {
-    const pg = await start(t);
+  const withOlderVersion = async (t, legacy = false) => {
+    const pg = await start(t, { legacy });
     await open(pg, 'b.opml', 'ONLY-B');
     await edit(pg, 'ONLY-B second');
     await fiveMinutesLater(pg);
@@ -568,9 +604,9 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
   test('file binding: a snapshot from a different tab with the same document id cannot keep this file', { skip: skip() }, async t => {
     // Replay the exact store from a separate page. Both fixtures open doc-b, but
     // their files are independent, as with a copied OPML file in another tab.
-    const other = await withOlderVersion(t);
+    const other = await withOlderVersion(t, true);
     const snapshot = await other.evaluate(() => localStorage.getItem(AUTOSAVE_PREV_KEY));
-    const pg = await start(t);
+    const pg = await start(t, { legacy: true });
     await open(pg, 'b.opml', 'ONLY-B');
     const before = await read(pg, 'b.opml');
     await pg.evaluate(raw => localStorage.setItem(AUTOSAVE_PREV_KEY, raw), snapshot);
@@ -608,7 +644,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
 
   test('document location: delayed boot permission cannot displace a newly connected folder', { skip: skip() }, async t => {
     for (const answer of ['prompt', 'granted', 'error', 'read']) {
-      const pg = await start(t);
+      const pg = await start(t, { legacy: true });
       await pg.evaluate(async () => {
         const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('file-binding');
         await idbSet(WORKSPACE_KEY, { dir, name: 'a.opml', id: 'old' });
@@ -741,7 +777,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
   const elsewhere = (pg, name) => pg.evaluate(async n => (await (await (await (await navigator.storage.getDirectory())
     .getDirectoryHandle('elsewhere', { create: true })).getFileHandle(n, { create: true })).getFile()).text(), name);
   const inFolder = async t => {
-    const pg = await start(t);
+    const pg = await start(t, { legacy: true });
     await pg.evaluate(async () => {
       const top = await navigator.storage.getDirectory();
       const dir = await top.getDirectoryHandle('file-binding');

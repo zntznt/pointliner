@@ -7431,12 +7431,45 @@ test('toastLift: a message rises just clear of the line being typed on', () => {
   for (const fn of ['flashHint', 'flashError']) assert.match(fnBody(_src, fn), /el\.textContent = msg;\n\s*placeToast\(\);/, fn + ' places the message once its words are in');
 });
 
+test('#1923 revision import runs at boot, not on every live autosave', () => {
+  assert.equal((_src.match(/\bimportRecoveryCopies\b/g) || []).length, 2, 'declaration and gated boot');
+  assert.match(fnBody(_src, 'reconcileOpfsOnBoot'), /if \(USE_DOCUMENT_REVISIONS\) \{[^}]*await importRecoveryCopies\(reuse\)/);
+  assert.match(_src, /const USE_DOCUMENT_REVISIONS = true;/);
+  assert.equal((_src.match(/\bpublishRecoveryRevision\b/g) || []).length, 4, 'declaration, import, gated queue and gated restore point');
+  assert.match(fnBody(_src, 'writeAutosavePayloadNow'), /if \(USE_DOCUMENT_REVISIONS\) browserWrite = writeDocumentRevision\(payload\)/);
+  assert.match(fnBody(_src, 'importRecoveryCopies'), /await publishRecoveryRevision\(/);
+});
+
 test('#1923 the shipped migration rehearsal refuses partial discovery and keeps divergent records', () => {
   const raw = text => JSON.stringify({ root: { docId: 'id', text, children: [] } });
   const local = raw('one'), opfs = raw('two');
   const scan = previous => c.planRecoveryImports(c.inventoryLegacyRecovery({ local, opfs, previous }, 10));
   assert.equal(scan(undefined).blocked, true);
   assert.deepEqual(Array.from(scan(null).copies, r => r.payload), [local, opfs]);
+});
+
+test('#1923 independent autosaves serialize snapshots without crossing copies or advancing a failed parent', async () => {
+  const records = [];
+  let seq = 0;
+  const allocate = () => 'r' + ++seq;
+  const publish = async record => {
+    records.push(record);
+    if (record.payload.includes('fail')) throw new Error('disk full');
+    return { ok: true };
+  };
+  const a = c.documentRevisionQueue('same', publish, allocate);
+  const b = c.documentRevisionQueue('same', publish, allocate);
+  const snapshot = (text, docId = 'same') => JSON.stringify({ root: { docId, text, children: [] } });
+  const [one, two, three, other] = await Promise.all([a(snapshot('A')), a(snapshot('fail')), a(snapshot('A2')), b(snapshot('B'))]);
+  assert.equal(one.latest, false);
+  assert.equal(two.ok, false);
+  assert.ok(three.latest && three.ok && other.latest && other.ok);
+  const byRevision = result => records.find(r => r.revisionId === result.revisionId);
+  assert.equal(byRevision(three).parentRevisionId, one.revisionId);
+  assert.equal(byRevision(other).parentRevisionId, null);
+  assert.notEqual(byRevision(other).lineageId, byRevision(one).lineageId);
+  assert.equal((await a(snapshot('wrong', 'elsewhere'))).ok, false);
+  assert.equal(records.length, 4);
 });
 
 test('glideFrom: an opened title starts on the line it came from', () => {
@@ -13158,7 +13191,8 @@ test('#1405 the always-visible toggle is derived on EVERY path that replaces roo
   assert.ok(/syncVerbosityClass\(\);\s*\n\s*syncRollLogLabel\(\);/.test(NC),
     'the boot tail derives it beside syncVerbosityClass, which is there for exactly this reason');
   // the two siblings that have always synced here are the argument; they must not regress
-  const aad = fnBody(_src, 'applyAutosaveData');
+  const aad = fnBody(_src, 'applyRecoveredView');
+  assert.match(fnBody(_src, 'applyAutosaveData'), /applyRecoveredView\(view\)/);
   assert.ok(aad.includes("syncShowBtn('btn-done', 'Done points', showDone)"), 'btn-done still syncs');
   assert.ok(aad.includes('syncNotesBtn()'), 'btn-notes still syncs');
   // one function, both doors: the toolbar button and the File-menu row derive from the same read
@@ -31686,7 +31720,7 @@ test('#1888 every pending-autosave cancel goes through cancelPendingAutosave (ce
     assert.match(fnBody(_src, name), /cancelPendingAutosave\(\)/, `${name} must cancel both phases`);
   // the flush still writes while the write waits in the idle queue: it keys on autosaveTimer, which
   // stays set until the write itself clears it
-  assert.match(fnBody(_src, 'flushPendingAutosave'), /if \(!autosaveTimer\) return;[^\n]*\n\s*writeAutosavePayloadNow\(\);/);
+  assert.match(fnBody(_src, 'flushPendingAutosave'), /if \(autosaveTimer\) writeAutosavePayloadNow\(\);\s*if \(USE_DOCUMENT_REVISIONS\) bufferClosingRevision\(\);/);
 });
 test('#804 wiring: emoji trigger excludes code colons; unengaged menu never steals Enter', () => {
   assert.match(_fix, /\(\?<!\[a-zA-Z0-9\):\\\]\}\]\):/, 'lookbehind must exclude ) : ] }');
@@ -40026,8 +40060,8 @@ test('#1523 the dialog footer wraps, and the welcome class cannot ride along to 
   // make a new one fail here and get driven (tests/browser.mjs #1523) rather than ship unmeasured.
   const plain   = [..._src.matchAll(/foot\.className = 'io-foot'/g)].length;
   const stacked = [..._src.matchAll(/className = 'io-foot io-foot-stack'/g)].length;
-  assert.equal(plain + stacked, 12,
-    `dialog footers moved from 12 to ${plain + stacked}. Drive the new one at 320px wide in a touch ` +
+  assert.equal(plain + stacked, 13,
+    `dialog footers moved from 13 to ${plain + stacked}. Drive the new one at 320px wide in a touch ` +
     `context (it must not clip, and every button needs 24px of hit-testable width), then update this count.`);
 
   // The leak that made the clip worse. openStarterGallery puts `welcome` on the SHARED #io-card;

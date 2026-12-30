@@ -97,8 +97,9 @@ export function registerAutosaveSchedulingTests({ test, skip, fresh, waitFn, get
       window.__idle = []; window.__writes = [];
       window.requestIdleCallback = (fn, opts) => window.__idle.push({ fn, opts, cancelled: false });
       window.cancelIdleCallback = (id) => { if (window.__idle[id - 1]) window.__idle[id - 1].cancelled = true; };
-      const w = writeLocalAutosave;
-      window.writeLocalAutosave = (p) => { window.__writes.push(JSON.parse(p).root.children[0].text); w(p); };
+      const sink = USE_DOCUMENT_REVISIONS ? 'writeDocumentRevision' : 'writeLocalAutosave';
+      const write = window[sink];
+      window[sink] = p => { window.__writes.push(JSON.parse(p).root.children[0].text); return write(p); };
     });
     await pg.keyboard.type('a');
     await waitFn(pg, () => window.__idle.length === 1);

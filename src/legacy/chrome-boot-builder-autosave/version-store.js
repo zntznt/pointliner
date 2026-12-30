@@ -47,6 +47,16 @@ function capturePayloadOf(rootNode) {
 }
 async function stashPayloadAsPrev(prev, docId, sameDocument = false) {
   if (!prev || !docId) return false;
+  if (USE_DOCUMENT_REVISIONS) {
+    const data = decodeBootCopy(prev);
+    if (!data || data.root.docId !== docId || loadedFromEmbed) return false;
+    try {
+      const result = await publishRecoveryRevision({ version: 2, revisionId: newRecoveryId(), lineageId: newRecoveryId(),
+        parentRevisionId: null, docId: data.replacedDocId || docId,
+        kind: data.replacedDocId ? 'displaced' : 'earlier', payload: prev });
+      return result.ok;
+    } catch { return false; }
+  }
   const owner = sameDocument ? restoreOwner : null;
   let ok = false;
   await withPrevStoreLock(() => {
@@ -88,7 +98,8 @@ let _lastOpfsModified = 0;   // #1840: autosave.json's lastModified after THIS t
 // Gate: until the boot reconcile has read OPFS, autosave is held entirely, or the
 // fresh-boot empty doc would clobber a durable OPFS copy before we can restore it (the
 // reload race). Set true once reconcileOpfsOnBoot finishes (or when there's no OPFS).
-let _opfsReconciled = !hasOPFS;
+const USE_DOCUMENT_REVISIONS = true;
+let _opfsReconciled = !hasOPFS && !USE_DOCUMENT_REVISIONS;
 
 async function opfsHandle(create) {
   const dir = await navigator.storage.getDirectory();

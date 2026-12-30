@@ -54,6 +54,7 @@ import { registerFolderConflictsTests } from './browser/folder-conflicts.mjs';
 import { registerFolderReopenTests } from './browser/folder-reopen.mjs';
 import { registerFolderReconnectTests } from './browser/folder-reconnect.mjs';
 import { registerStorageHandoffTests } from './browser/storage-handoff.mjs';
+import { registerRecoveryRevisionTests } from './browser/recovery-revisions.mjs';
 import { registerConnectExistingTests } from './browser/connect-existing.mjs';
 import { registerCaptureTests } from './browser/capture.mjs';
 import { registerJournalFilesTests } from './browser/journal-files.mjs';
@@ -2158,6 +2159,7 @@ browserModules.register('standalone-save', registerStandaloneSaveTests, { skip, 
 browserModules.register('folder-reconnect', registerFolderReconnectTests, { skip, swOrigin, fresh, waitFn, getPageErrors });
 
 browserModules.register('storage-handoff', registerStorageHandoffTests, { skip, swOrigin, waitFn, fresh, newTestContext, getPageErrors });
+browserModules.register('recovery-revisions', registerRecoveryRevisionTests, { skip, swOrigin, waitFn, newTestContext });
 
 // #1443 — the fix must not demote an INHERITED-tag match to a context row.
 //
@@ -9944,6 +9946,7 @@ test('autosave landing in the middle of a draft leaves it one undo step, in ever
     const was = await pg.evaluate(() => { markDirty(); return document.querySelector('#save-status .ss-text').textContent; });   // together: the real timer may land first on a slow machine
     await pg.keyboard.type('half ');
     await pg.evaluate(() => flushPendingAutosave());   // the write the 800 ms timer makes, at its worst moment
+    await waitFn(pg, () => !_savePending);
     assert.notEqual(await said(), was, `${id}: precondition, the label was repainted meanwhile`);
     await pg.keyboard.type('a thought');
     await pg.keyboard.press('Control+z');
@@ -9953,7 +9956,9 @@ test('autosave landing in the middle of a draft leaves it one undo step, in ever
   }
   // A page translator wraps the words in an element of its own; the label must still tell the truth.
   const label = await pg.evaluate(() => { const at = document.querySelector('#save-status .ss-text'), f = document.createElement('font'); f.textContent = 'Guardado'; at.replaceChildren(f);
-    markDirty(); const saving = at.textContent; flushPendingAutosave(); return [saving, at.textContent]; });
+    markDirty(); const saving = at.textContent; flushPendingAutosave(); return [saving]; });
+  await waitFn(pg, () => !_savePending);
+  label.push(await pg.evaluate(() => document.querySelector('#save-status .ss-text').textContent));
   assert.ok(!label.includes('Guardado') && label[0] !== label[1], 'the label follows the state: ' + label.join(' / '));
   assert.deepEqual(pageErrors, []);
   await pg.close();
@@ -11789,10 +11794,13 @@ test('#1580 a query base built on the point a zoom minted survives the zoom out,
   await pg.keyboard.press('Escape'); await settle(pg);    // zoom out
   assert.equal(await pg.evaluate(() => zoomRoot.id), null, 'Escape zoomed out');
   assert.deepEqual((await kids(alpha)).map(k => k.qbase), ['is:todo'], 'the query base is still there after the zoom out');
-  const saved = await pg.evaluate((id) => {
+  await pg.evaluate(() => flushPendingAutosave());
+  await waitFn(pg, () => !USE_DOCUMENT_REVISIONS || !pendingRevision);
+  const saved = await pg.evaluate(async (id) => {
     const back = fromOpml(toOpml(root)).children[0].children[0];
-    flushPendingAutosave();
-    const j = JSON.parse(localStorage.getItem(AUTOSAVE_KEY));
+    const j = JSON.parse(USE_DOCUMENT_REVISIONS
+      ? [...recoveryHeads(await readBrowserCopies())].find(c => c.docId === root.docId)?.raw
+      : localStorage.getItem(AUTOSAVE_KEY));
     const a = j.root.children.find(n => n.id === id);
     return { opml: back?.qbase?.expr ?? null, autosave: a?.children?.[0]?.qbase?.expr ?? null };
   }, alpha);
@@ -11901,8 +11909,10 @@ test('#1613 a zoom point typed into and cleared goes on zoom out, and the File m
       await pg.evaluate((on) => zoomCleanupCopy(on).say, want.pressed === 'true'), 'and the change is announced');
   });
   const reload = async () => {
-    await pg.reload(); await pg.waitForSelector('#outline', { timeout: 10000 }); await settle(pg);
-    await pg.keyboard.press('Escape'); await settle(pg);
+    await pg.reload(); await pg.waitForSelector('#outline', { timeout: 10000 });
+    await waitFn(pg, () => _opfsReconciled);
+    if (await pg.evaluate(() => _welcomeOpen)) await pg.evaluate(() => dismissWelcome());
+    await settle(pg);
   };
 
   // ON, the default: what is unused goes, a note keeps the point.
@@ -12770,7 +12780,9 @@ test('#1573 an action pill announces the arithmetic it actually does', { skip: s
 //   2. Timing alone cannot tell you WHICH copy was served. These assert on a build marker stamped
 //      into the document instead, so "served from cache" is an identity, not an inference from a
 //      stopwatch that a loaded CI box can invalidate.
-function swOrigin() {
+// Keep the obsolete shared-slot / automatic rebind scenarios runnable for
+// rollback and mutation checks. Every other origin serves the release build.
+function swOrigin({ legacy = false } = {}) {
   const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
   const CHUNK = 16 * 1024;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -12792,6 +12804,7 @@ function swOrigin() {
       isShell ? 'text/html' : path.endsWith('.js') ? 'application/javascript'
       : path.endsWith('.svg') ? 'image/svg+xml' : 'text/plain' };
     if (isShell) {
+      if (legacy) body = Buffer.from(String(body).replace('const USE_DOCUMENT_REVISIONS = true;', 'const USE_DOCUMENT_REVISIONS = false;'));
       // The marker rides in a meta so a served page can be traced to its origin. It must survive
       // whatever the app does to document.title, which is why it is not the title.
       body = Buffer.from(String(body).replace('<head>', `<head><meta name="x-build" content="${state.marker}">`));
@@ -14328,6 +14341,14 @@ async function waitFn(pg, fn, arg = null, timeout = 15000) {
 
 // Boot the app in `ctx` and wait on state, not the clock: the OPFS reconcile has run (autosave is
 // live) and the first-run chooser, when it opened, is dismissed through its own exit.
+async function resumeOnlyDraft(pg) {
+  await waitFn(pg, () => _opfsReconciled);
+  if (!await pg.evaluate(() => USE_DOCUMENT_REVISIONS)) return;
+  await pg.locator('.browser-copy summary').first().click({ timeout: 5000 });
+  await pg.getByRole('button', { name: 'Continue', exact: true }).click({ timeout: 5000 });
+  await waitFn(pg, () => !_welcomeOpen);
+}
+
 async function bootIn(ctx, url = APP, init = null) {
   const pg = await ctx.newPage();
   const errs = [];
@@ -14339,7 +14360,11 @@ async function bootIn(ctx, url = APP, init = null) {
   pg.__errs = errs;
   return pg;
 }
-const slotHas = (pg, text) => waitFn(pg, t => (localStorage.getItem('pointliner_autosave') || '').includes(t), text);
+const slotHas = (pg, text) => waitFn(pg, async t => {
+  if (!USE_DOCUMENT_REVISIONS) return (localStorage.getItem('pointliner_autosave') || '').includes(t);
+  return (await readBrowserCopies()).candidates.some(c => c.docId === root.docId &&
+    c.sources.some(s => s.kind === 'live') && c.raw.includes(t));
+}, text);
 // A document typed in default mode, and its autosave landed.
 async function seedBrowserDoc(pg, text) {
   await pg.evaluate(t => { root.children = [mkNode(t)]; buildIndex(root, null); markDirty(); render(); }, text);
@@ -14397,6 +14422,7 @@ test('url-append: a capture on a first-run install closes the Welcome chooser an
     await slotHas(pg, CAP);
     await pg.reload();
     await waitFn(pg, () => typeof _opfsReconciled !== 'undefined' && _opfsReconciled === true);
+    await resumeOnlyDraft(pg);
     assert.deepEqual(await pg.evaluate(t => [_welcomeOpen, root.children.some(n => n.text === t)], CAP), [false, true],
       'after a reload the captured point is still there and the Welcome chooser does not come back');
     assert.deepEqual(errs, []);
@@ -14752,6 +14778,7 @@ test('standalone distribution: index.html alone computes and reloads offline', {
   await result.waitFor({ timeout: 10000 });
   await slotHas(pg, 'Offline test');
   await pg.reload();
+  await resumeOnlyDraft(pg);
   await result.waitFor({ timeout: 10000 });
   assert.match(await pg.innerText('#outline'), /Offline test/);
   assert.deepEqual(errors, []);
@@ -14761,7 +14788,7 @@ browserModules.register('dialog-lifecycle', registerDialogLifecycleTests, { skip
 browserModules.register('builder-routing', registerBuilderRoutingTests, { skip, fresh, settle });
 browserModules.register('edit-boundaries', registerEditBoundaryTests, { skip, fresh });
 browserModules.register('selection', registerSelectionTests, { skip, fresh, waitFn });
-browserModules.register('click-with-points-picked', registerClickWithPointsPickedTests, { skip, fresh, waitFn, slotHas });
+browserModules.register('click-with-points-picked', registerClickWithPointsPickedTests, { skip, fresh, waitFn, slotHas, resumeOnlyDraft });
 browserModules.register('file-binding', registerFileBindingTests, { skip, newContext: o => browser.newContext(o), swOrigin, bootIn, waitFn, slotHas, settle });
-browserModules.register('document-updates', registerDocumentUpdateTests, { skip, fresh, newContext: o => browser.newContext(o), app: APP, waitFn, settle, slotHas, swOrigin, bootIn });
+browserModules.register('document-updates', registerDocumentUpdateTests, { skip, fresh, resumeOnlyDraft, newContext: o => browser.newContext(o), app: APP, waitFn, settle, slotHas, swOrigin, bootIn });
 browserModules.finish();

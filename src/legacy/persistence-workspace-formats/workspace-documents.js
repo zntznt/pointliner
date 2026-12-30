@@ -222,7 +222,8 @@ async function deleteWorkspaceDoc(name) {
   const stashed = deleted && await stashPayloadAsPrev(payload, deleted.docId);
   if (!connected()) return true;
   flashHint(stashed
-    ? 'Deleted “' + displayName(name) + '”. Its last copy was kept as a restore point in this browser'
+    ? 'Deleted “' + displayName(name) + '”. ' + (USE_DOCUMENT_REVISIONS
+      ? 'Find the last copy in File → Recover browser copies.' : 'Its last copy was kept as a restore point in this browser')
     : 'Deleted “' + displayName(name) + '”');
   const canLeave = () => connected() && root === deleted && name === docLocation.name &&
     !fileBinding.handle && !documentEdits.dirty;

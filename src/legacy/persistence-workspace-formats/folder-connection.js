@@ -111,6 +111,10 @@ async function reconnectWorkspace() {
       const stored = await idbGet(WORKSPACE_KEY);
       if (docLocation.folderRevision !== revision) return;
       const ok = stored && await reopenWorkspaceDoc(dir, stored.name);
+      if (ok === 'superseded' || ok === 'blocked') {
+        if (docLocation.folderRevision === revision) docLocation.awaitPermission(dir);
+        return;
+      }
       if (docLocation.folderRevision !== revision && ok) return;
       if (!ok) { docLocation.unavailable(); flashHint('That folder is no longer available. Connect another.'); }
       else {
@@ -171,6 +175,38 @@ async function reopenWorkspaceDoc(dir, name) {
     fileBinding.leaveFolder();
     flashError('Could not read “' + displayName(name) + '”. Auto-save is paused so it will not be overwritten. Reopen it, or fix the file and reload.');
     return true;   // the folder IS reachable (keep the workspace); the doc is just write-guarded
+  }
+  if (USE_DOCUMENT_REVISIONS) {
+    commitActiveEdit();
+    const current = folderConnectionGuard(), generation = documentEdits.generation;
+    const different = !_welcomeOpen && !_showingExamples && (documentEdits.dirty || !docIsBlank(root)) &&
+      (root.docId !== fileRoot.docId || !sameSavedOpml(toOpml(root), toOpml(fileRoot)));
+    // Only a live loss anchor, not a stored id, can reconnect offline edits.
+    if (different && root.docId === fileRoot.docId && docLocation.folderKey === docLocation.keyFor(name) &&
+        reopenKnownFileMod({ lost, name, docId: root.docId, slotMod: 0 }) === file.lastModified && file.lastModified > 0) {
+      fileBinding.folder(fh);
+      fileVersions.observe(file);
+      markDirty();
+      startWorkspaceWatch();
+      resetWorkspaceWarn();
+      return true;
+    }
+    if (different) {
+      const outgoing = capturePayloadOf(root);
+      const saved = outgoing && await writeDocumentRevision(outgoing);
+      if (stale() || !current() || generation !== documentEdits.generation) return 'superseded';
+      if (!saved) {
+        fileBinding.leaveFolder();
+        flashError('Could not back up your edits. Save a file before reconnecting.');
+        return 'blocked';
+      }
+    }
+    adoptDoc(fileRoot, { fileName: name, fileHandle: fh, workspaceFile: fh });
+    fileVersions.observe(file);
+    startWorkspaceWatch();
+    resetWorkspaceWarn();
+    if (different) flashHint('Loaded the folder file. Your previous edits are in Recover browser copies.');
+    return different ? 'told' : true;
   }
   // #746: like-for-like newer-wins. Compare the on-disk mtime against the file mtime we last
   // recorded (same filesystem clock), not this browser's wall-clock savedAt — a synced folder's

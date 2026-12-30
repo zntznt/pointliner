@@ -24,7 +24,7 @@ export function registerPreviousVersionsTests({ test, c, host, fnBody, _src, loa
       docLocation.restoreKeys({ folderKey: 'dir/draft.opml' });
       fileBinding.folder({});
       fileVersions.observe({ lastModified: 123, size: 80 });
-      writeOpfsAutosave = text => { input.opfs = text; };
+      writeDocumentRevision = async text => { input.revision = text; return true; };
       withFoldedActive = fn => {
         const node = root.children[0], old = node.text;
         node.text = 'folded';
@@ -39,8 +39,8 @@ export function registerPreviousVersionsTests({ test, c, host, fnBody, _src, loa
     `, ctx);
     const shared = { root: { docId: 'same', children: [{ id: 'focus', text: 'folded' }] }, ...view, savedAt: 456 };
     const folder = JSON.stringify({ ...shared, standaloneKey: null, folderKey: 'dir/draft.opml', fileModified: 123 });
-    assert.equal(ctx.input.opfs, folder);
-    assert.deepEqual(writes, [folder, folder, JSON.stringify({ ...shared, standaloneKey: 'manual', folderKey: null, fileModified: 0 })]);
+    assert.equal(ctx.input.revision, folder);
+    assert.deepEqual(writes, [folder, JSON.stringify({ ...shared, standaloneKey: 'manual', folderKey: null, fileModified: 0 })]);
     assert.equal(ctx.input.snapshot, JSON.stringify({ ...shared, fileModified: 0 }));
     assert.equal(root.children[0].text, 'open buffer');
   });

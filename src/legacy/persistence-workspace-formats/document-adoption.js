@@ -38,12 +38,13 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   forgetDocumentCaret();
   retireFileReopen();
   root = newRoot;
+  if (USE_DOCUMENT_REVISIONS && root.docId && !keepWelcome) pinRecoveryDocument(root.docId);
   if (wf) fileBinding.folder(wf); else if (fh) fileBinding.standalone(fh); else fileBinding.release();
   docLocation.adopt(fname, wf);
   // UXP-127: remember a STANDALONE file open (a handle with no folder backing) so next session can
   // reopen it; a folder-backed doc is remembered via WORKSPACE_KEY instead, and a fresh/unsaved doc
   // clears the memory (it has no disk identity to reopen).
-  if (hasFSA) { if (fh && !wf) saveLastFileHandle(fh, fname); else if (!fh) clearLastFileHandle(); }
+  if (hasFSA) { if (fh && !wf) saveLastFileHandle(fh, fname); else if (!fh && !(USE_DOCUMENT_REVISIONS && keepWelcome)) clearLastFileHandle(); }
   resetWorkspaceWarn();    // fresh doc → a later lost-access event may warn again
   _wsPromptSnooze = 0;  // #845: a dismissed prompt's snooze belongs to the outgoing doc, not this one
   zoomRoot.home();
@@ -97,7 +98,9 @@ async function newFile() {
     title: 'Start a new document?',
     message: diskTargetOpen()
       ? 'Your current document has changes not saved to its file. Starting a new one will discard them permanently.'
-      : 'Your current document will be replaced. You can bring it back with File, then Restore earlier version.',
+      : USE_DOCUMENT_REVISIONS
+        ? 'Your current document will be kept in File → Recover browser copies.'
+        : 'Your current document will be replaced. You can bring it back with File, then Restore earlier version.',
     confirmLabel: 'New document', cancelLabel: 'Keep editing',
   })) return;
   // Prompt for a name up front, so a new outline has an identity from the start.
@@ -119,24 +122,31 @@ async function newFile() {
   });
 }
 
-// adoptDoc, leaving the outgoing document a restore point: New and both File > Open paths. In default
-// mode the outgoing document lives only in AUTOSAVE_KEY, and the incoming one's first autosave
-// overwrites it in place under a different docId, where earlierVersionForCurrentDoc never looks.
-// Order matters twice over:
-//   · flush first, so the captured payload is the CURRENT document and not one up to
-//     800ms stale (scheduleAutosave's debounce);
-//   · capture BEFORE adoptDoc, whose own scheduleAutosave overwrites AUTOSAVE_KEY in place;
-//   · stash AFTER adoptDoc, so root.docId is the new identity, and REKEY the payload to it.
-// Without the rekey, earlierVersionForCurrentDoc's mis-keyed-entry guard rejects the entry
-// (it re-checks the embedded docId against the store key). This is the reopenWorkspaceDoc
-// unknownIdentity precedent: the discarded document becomes THIS document's earlier version.
-// A shared snapshot never writes AUTOSAVE_KEY (that slot holds the user's own document), so the
-// outgoing snapshot is captured from memory instead.
+// Only the legacy writer rekeys the outgoing shared slot under the incoming id.
 async function adoptDocWithRestorePoint(newRoot, opts) {
-  flushPendingAutosave();
   let outgoing = null;
-  if (loadedFromEmbed) outgoing = capturePayloadOf(root);
-  else { try { outgoing = localStorage.getItem(AUTOSAVE_KEY); } catch (_) {} }
+  if (USE_DOCUMENT_REVISIONS && !loadedFromEmbed) {
+    commitActiveEdit();
+    const original = root, generation = documentEdits.generation, current = folderConnectionGuard();
+    if (!_welcomeOpen && !_showingExamples && (documentEdits.dirty || (!diskTargetOpen() && !docIsBlank(root)))) {
+      const payload = capturePayloadOf(original);
+      const saved = payload && await writeDocumentRevision(payload);
+      if (!current() || documentEdits.generation !== generation) {
+        flashHint('The document changed. Try again when ready.');
+        return false;
+      }
+      if (!saved) {
+        revisionBackupFailed = true;
+        updateDirtyDot();
+        showStorageWarn('hard', 'Could not keep the current document. Save to a file before switching.');
+        return false;
+      }
+    }
+  } else if (!USE_DOCUMENT_REVISIONS) {
+    flushPendingAutosave();
+    if (loadedFromEmbed) outgoing = capturePayloadOf(root);
+    else { try { outgoing = localStorage.getItem(AUTOSAVE_KEY); } catch (_) {} }
+  }
   adoptDoc(newRoot, opts);
   if (outgoing) {
     const rekeyed = rekeyPayloadDocId(outgoing, root.docId);

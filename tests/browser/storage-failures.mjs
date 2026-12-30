@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 
 export function registerStorageFailuresTests({ test, skip, bootIn, APP, seedBrowserDoc, slotHas, waitFn, swOrigin, fresh, newTestContext, getPageErrors }) {
   test('phone background save: Done and hidden keep OPFS-only edits pending until the write lands offline', { skip: skip() }, async () => {
@@ -7,7 +8,9 @@ export function registerStorageFailuresTests({ test, skip, bootIn, APP, seedBrow
     try {
       // A disposable secure origin gives Chromium real OPFS without a server or network.
       const url = 'https://pointliner.test/';
-      await ctx.route(url, route => route.fulfill({ path: fileURLToPath(APP), contentType: 'text/html' }));
+      // This fixture intercepts the legacy coalescing autosave.json writer.
+      const body = readFileSync(fileURLToPath(APP), 'utf8').replace('const USE_DOCUMENT_REVISIONS = true;', 'const USE_DOCUMENT_REVISIONS = false;');
+      await ctx.route(url, route => route.fulfill({ body, contentType: 'text/html' }));
       await ctx.addInitScript(() => {
         const set = Storage.prototype.setItem;
         Storage.prototype.setItem = function (key, value) {
@@ -164,7 +167,7 @@ export function registerStorageFailuresTests({ test, skip, bootIn, APP, seedBrow
   });
 
   test('boot recovery: a malformed child list does not break startup or replace the live root', { skip: skip() }, async t => {
-    const origin = swOrigin();
+    const origin = swOrigin({ legacy: true });
     const url = await origin.listen();
     t.after(() => origin.close());
     const ctx = await newTestContext({ serviceWorkers: 'block' });
@@ -181,7 +184,7 @@ export function registerStorageFailuresTests({ test, skip, bootIn, APP, seedBrow
   });
 
   test('boot recovery: a late OPFS read cannot replace an opened copy or a document-level edit', { skip: skip() }, async t => {
-    const origin = swOrigin();
+    const origin = swOrigin({ legacy: true });
     const url = await origin.listen();
     t.after(() => origin.close());
     const ctx = await newTestContext({ serviceWorkers: 'block' });
@@ -243,7 +246,13 @@ export function registerStorageFailuresTests({ test, skip, bootIn, APP, seedBrow
   // #1802: the "no silent failure" save path (P4) had no driven check: nothing made localStorage throw.
   // A browser without OPFS, where the slot is the only copy, and a real edit whose autosave hits a full
   // or a blocked store. Each failure has its own remedy, so each must say its own message.
-  test('#1802 storage: an autosave that cannot write says so, full and blocked alike', { skip: skip() }, async () => {
+  async function failedBrowserWrite(t, legacy) {
+    let url = APP;
+    if (legacy) {
+      const origin = swOrigin({ legacy: true });
+      t.after(() => origin.close());
+      url = await origin.listen();
+    }
     const cases = [
       { name: 'QuotaExceededError', says: /too large for browser auto-backup/ },
       { name: 'SecurityError', says: /blocking storage, so your work is only in memory/ },
@@ -251,11 +260,11 @@ export function registerStorageFailuresTests({ test, skip, bootIn, APP, seedBrow
     for (const c of cases) {
       const ctx = await newTestContext();
       try {
-        const pg = await bootIn(ctx, APP, () => {
+        const pg = await bootIn(ctx, url, () => {
           delete StorageManager.prototype.getDirectory;   // no OPFS: the slot is the only durable copy
           const set = Storage.prototype.setItem;
           Storage.prototype.setItem = function (k, v) {
-            if (window.__lsThrow && k === 'pointliner_autosave') throw new DOMException('refused', window.__lsThrow);
+            if (window.__lsThrow && (k === 'pointliner_autosave' || k.startsWith('pointliner_recovery_v2:'))) throw new DOMException('refused', window.__lsThrow);
             return set.call(this, k, v);
           };
         });
@@ -270,13 +279,25 @@ export function registerStorageFailuresTests({ test, skip, bootIn, APP, seedBrow
         await waitFn(pg, () => document.getElementById('storage-warn').classList.contains('on'));
         const got = await pg.evaluate(() => ({ msg: document.getElementById('storage-warn').textContent,
           soft: document.getElementById('storage-warn').classList.contains('soft'), disabled: autosaveDisabled }));
-        assert.match(got.msg, c.says, `${c.name}: the banner names the failure`);
+        const revisions = await pg.evaluate(() => USE_DOCUMENT_REVISIONS);
+        const message = c.name === 'SecurityError' ? /blocking storage/ : /Not enough browser storage/;
+        assert.match(got.msg, revisions ? message : c.says, `${c.name}: the banner names the failure`);
         assert.equal(got.soft, false, `${c.name}: a loss risk is the error tier`);
-        assert.equal(got.disabled, true, `${c.name}: the dead sink stops being retried`);
+        assert.equal(got.disabled, !revisions, `${c.name}: only the legacy sink stops retrying`);
+        if (revisions) {
+          assert.equal(await pg.evaluate(() => revisionBackupFailed && unsavedToDisk()), true);
+          await pg.evaluate(() => { window.__lsThrow = null; scheduleAutosave(); });
+          await slotHas(pg, 'then more');
+          await waitFn(pg, () => !revisionBackupFailed && storageWarnState === null);
+        }
         assert.match(await pg.evaluate(() => (commitActiveEdit(), root.children[0].text)), /then more$/, 'the edit itself is kept in memory');
         assert.deepEqual(pg.__errs, []);
       } finally { await ctx.close(); }
     }
+  }
+  test('#1802 storage: an autosave that cannot write says so, full and blocked alike', { skip: skip() }, async t => {
+    await failedBrowserWrite(t, false);
+    await failedBrowserWrite(t, true);
   });
 
   // #1802: folder-access loss was only ever simulated by calling degradeWorkspace() directly. Here the
@@ -322,7 +343,7 @@ export function registerStorageFailuresTests({ test, skip, bootIn, APP, seedBrow
   // the Examples doc), so a legacy autosave restored from OPFS must arrive with its footnotes lifted
   // into the store and every marker still pointing at its own text.
   test('#1802 an old-format footnote autosave restored from OPFS lifts its footnotes into the store', { skip: skip() }, async () => {
-    const origin = swOrigin();
+    const origin = swOrigin({ legacy: true });
     const url = await origin.listen();        // hosted: file:// has no OPFS
     const ctx = await newTestContext({ serviceWorkers: 'block' });
     try {

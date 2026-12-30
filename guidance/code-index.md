@@ -2940,7 +2940,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `initializeLoadedDocument` — The caller has installed root. Incoming task keywords must not see the previous
 - `adoptDoc` — Runtime swaps also replace the file binding, zoom, history and search state.
 - `newFile`
-- `adoptDocWithRestorePoint` — adoptDoc, leaving the outgoing document a restore point: New and both File > Open paths. In default
+- `adoptDocWithRestorePoint` — Only the legacy writer rekeys the outgoing shared slot under the incoming id.
 
 [`src/legacy/persistence-workspace-formats/file-versions.js`](../src/legacy/persistence-workspace-formats/file-versions.js)
 
@@ -3788,14 +3788,26 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `OPFS_AUTOSAVE_NAME`
 - `_opfsWriting`
 - `_lastOpfsModified`
-- `_opfsReconciled` — Gate: until the boot reconcile has read OPFS, autosave is held entirely, or the
+- `USE_DOCUMENT_REVISIONS` — Gate: until the boot reconcile has read OPFS, autosave is held entirely, or the
+- `_opfsReconciled`
 - `opfsHandle`
 - `writeOpfsAutosave` — Coalesced async write of the autosave payload to OPFS. Never throws to callers.
 - `readOpfsAutosave` — Read the OPFS autosave: returns { text, lastModified } or null. Never throws.
 
 [`src/legacy/chrome-boot-builder-autosave/browser-copies.js`](../src/legacy/chrome-boot-builder-autosave/browser-copies.js)
 
+- `RECOVERY_PREFIX`
 - `readBrowserCopies` — The live boot readers collapse missing and blocked reads. Recovery must distinguish them.
+
+[`src/legacy/chrome-boot-builder-autosave/recovery-revisions.js`](../src/legacy/chrome-boot-builder-autosave/recovery-revisions.js)
+
+- `newRecoveryId`
+- `withRecoveryLock`
+- `publishRecoveryRevision` — Verify the same immutable bytes that were validated, even if the caller edits during the lock wait.
+- `retireSupersededRevision` — Only the open queue knows which revisions it actually published. Never infer
+- `recoverInterruptedRevisions` — Only generated stage names are ours. The publication lock excludes an
+- `importRecoveryCopies` — Run before reconciliation writes; imports never retire legacy slots.
+- `removeRevisionBytes` — Called only under the publication lock, after validating ownership or a backup.
 
 [`src/legacy/chrome-boot-builder-autosave/storage-banners.js`](../src/legacy/chrome-boot-builder-autosave/storage-banners.js)
 
@@ -3831,6 +3843,13 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/chrome-boot-builder-autosave/autosave-queue.js`](../src/legacy/chrome-boot-builder-autosave/autosave-queue.js)
 
+- `revisionWriter`
+- `pendingRevision`
+- `activeRecoveryDoc`
+- `pinRecoveryDocument` — Shared across writing tabs; only explicit removal asks for exclusive access.
+- `bufferClosingRevision` — The publication lock may outlive this page. Give the shipped reader an
+- `createRevisionWriter`
+- `writeDocumentRevision`
 - `scheduleAutosave`
 - `_persistAsked`
 - `whenIdle` — #1888: run fn once the main thread is idle, at most `timeout` ms late; returns its cancel. `env` is
@@ -3841,6 +3860,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `_backupNudged` — UXP-119: on the weakest durability tier (no working File System Access, so no folder auto-write and
 - `BACKUP_NUDGE_MIN`
 - `maybeBackupNudge`
+- `documentRevisionQueue` — #1923 uses one queue per open document, not per possibly duplicated id.
 
 ## depth nudges (#519): the firing side
 
@@ -3884,6 +3904,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `loadedFromEmbed` — C1: a self-contained export inlines its outline in #pl-embedded-doc. When that
 - `embedRestoreFailed`
 - `applyAutosaveData` — Apply a parsed autosave payload (root + view prefs) to the live app. Shared by the
+- `applyRecoveredView`
 - `earlierVersionForCurrentDoc` — The lookup id and the original file identity can differ after Open or New.
 - `hasEarlierVersion`
 - `restoreEarlierVersion` — Only a version known to belong to this document can keep its save target.
@@ -3901,9 +3922,15 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/chrome-boot-builder-autosave/recovery-dialog.js`](../src/legacy/chrome-boot-builder-autosave/recovery-dialog.js)
 
-- `browserCopyRow` — Reading a browser copy must not attach its file or render its pills.
+- `onlyOpfsUnavailable`
+- `recoveryHeads` — Reading a browser copy must not attach its file or render its pills.
+- `continueRevision`
+- `browserCopyRow`
 - `browserBackupButton`
+- `rememberedRecoveryTarget` — Browser metadata never supplies a save target. A separate gesture opens
+- `recoveryTargetButton`
 - `openBrowserCopies`
+- `addRevisionRemoval`
 
 [`src/legacy/chrome-boot-builder-autosave/welcome-and-import.js`](../src/legacy/chrome-boot-builder-autosave/welcome-and-import.js)
 
@@ -3923,5 +3950,5 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/chrome-boot-builder-autosave/startup.js`](../src/legacy/chrome-boot-builder-autosave/startup.js)
 
-- `opfsReconciled` — Paint local storage immediately, then reconcile with the durable copy.
+- `opfsReconciled` — No recovered browser payload grants authority to overwrite a remembered file.
 - `bootReconciled`

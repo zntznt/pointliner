@@ -50,6 +50,11 @@ async function handleExternalChange(canReloadLossless) {
       // #842: the losing local copy is recoverable from the copy file or a restore point.
       const localPayload = copyName ? null : capturePayloadOf(root);   // a manual Save can beat the autosave debounce
       const localId = root.docId;
+      if (USE_DOCUMENT_REVISIONS && !copyName) {
+        const kept = await stashPayloadAsPrev(localPayload, localId);
+        if (!current() || generation !== documentEdits.generation) return;
+        if (!kept) { flashError('Could not preserve your version. The disk copy was not opened.'); return; }
+      }
       adoptDoc(incoming, { fileName: name, fileHandle: handle, workspaceFile: handle });
       fileVersions.observe(file);
       startWorkspaceWatch();
@@ -57,9 +62,10 @@ async function handleExternalChange(canReloadLossless) {
         refreshWorkspaceIndex();
         flashHint('Saved your version as “' + displayName(copyName) + '” and loaded the disk version.');
       } else {
-        const stashed = await stashPayloadAsPrev(localPayload, localId);
+        const stashed = USE_DOCUMENT_REVISIONS || await stashPayloadAsPrev(localPayload, localId);
         flashHint((silentReload ? 'Reloaded “' + displayName(name) + '”. It was updated elsewhere (sync).' : 'Loaded the version from disk.')
-          + (stashed ? ' Your previous copy: File menu, Restore earlier version.' : ''));
+          + (USE_DOCUMENT_REVISIONS ? ' Your previous copy: File → Recover browser copies.'
+            : stashed ? ' Your previous copy: File menu, Restore earlier version.' : ''));
       }
       return;
     }

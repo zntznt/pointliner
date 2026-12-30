@@ -14,7 +14,7 @@ const SS_TITLE = {
 function saveStatusState() {
   return {
     hidden: (typeof _showingExamples !== 'undefined' && _showingExamples) || (typeof _welcomeOpen !== 'undefined' && _welcomeOpen),
-    noStore: autosaveDisabled && !opfsOk && !fileBinding.folderHandle,
+    noStore: (revisionBackupFailed || (autosaveDisabled && !opfsOk)) && !fileBinding.folderHandle,
     unsavedToDisk: unsavedToDisk(),
     pending: !!_savePending,
     folder: !!fileBinding.folderHandle,

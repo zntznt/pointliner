@@ -278,6 +278,7 @@
   "legacy/chrome-boot-builder-autosave/shortcuts-and-print.js",
   "legacy/chrome-boot-builder-autosave/version-store.js",
   "legacy/chrome-boot-builder-autosave/browser-copies.js",
+  "legacy/chrome-boot-builder-autosave/recovery-revisions.js",
   "legacy/chrome-boot-builder-autosave/storage-banners.js",
   "legacy/chrome-boot-builder-autosave/autosave-queue.js",
   "legacy/chrome-boot-builder-autosave/authoring-hints.js",
