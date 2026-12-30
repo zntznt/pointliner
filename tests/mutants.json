@@ -1539,13 +1539,22 @@
       "kills": "every reader of the chip set honours the marker"
     },
     {
+      "id": "selection-tab-leaks-into-search",
+      "suite": "browser",
+      "why": "Tab in Search must move focus, not indent a range left selected in the outline.",
+      "file": "index.html",
+      "find": "e.key==='Tab' && pointSelection.size > 0 && pointEdit.id == null && outlineOwnsKeys()",
+      "replace": "e.key==='Tab' && pointSelection.size > 0 && pointEdit.id == null",
+      "kills": "#1836 Tab in search moves focus"
+    },
+    {
       "id": "ownership-gate-back-to-element-type",
       "suite": "unit",
       "why": "type is the wrong predicate: one Tab apart in one dialog, its INPUT was inert and the BUTTON beside it cut the document",
       "file": "index.html",
       "find": "    const a = document.activeElement;\n    if (isRowCursorHome(a, document.body)) return true;      // the row-cursor state (#1824: #vlist or <body>)\n    // An interactive grid (a base, a Table view, a calendar) is an island INSIDE #outline: its cells\n    // own their arrows and Backspace, so the row cursor must not move or select behind them. (#1793)\n    if (a.closest('[role=grid]')) return false;\n    return !!a.closest('#outline, #node-sel-bar');           // the outline and its own selection chrome",
       "replace": "    const a = document.activeElement;\n    return !(a && a.tagName === 'INPUT');",
-      "kills": "the outline acts on arrows and Delete only when it owns the keyboard"
+      "kills": "the outline acts on arrows, Delete and selection Tab only when it owns the keyboard"
     },
     {
       "id": "1793-grid-keys-leak-to-outline",
@@ -1563,7 +1572,7 @@
       "file": "index.html",
       "find": "    if (document.getElementById('bpop')?.classList.contains('on')) return false;",
       "replace": "    ;",
-      "kills": "the outline acts on arrows and Delete only when it owns the keyboard"
+      "kills": "the outline acts on arrows, Delete and selection Tab only when it owns the keyboard"
     },
     {
       "id": "template-chip-runs-the-template",
