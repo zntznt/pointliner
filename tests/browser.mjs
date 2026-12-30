@@ -7665,6 +7665,57 @@ test('#1509 a zoomed search says what the zoom is hiding, and offers the way out
   await pg.close();
 });
 
+test('File and Guide follow the keyboard without losing the bottom of the pane', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  const viewport = (height, top, scale = 1) => pg.evaluate(([height, offsetTop, scale]) => {
+    const vv = window.visualViewport, resize = height !== vv.height;
+    for (const [key, value] of Object.entries({ height, offsetTop, scale })) {
+      Object.defineProperty(vv, key, { configurable: true, value });
+    }
+    vv.dispatchEvent(new Event(resize ? 'resize' : 'scroll'));
+  }, [height, top, scale]);
+  for (const file of [true, false]) {
+    const card = pg.locator(file ? '#file-menu' : '#io-card');
+    await pg.evaluate(file => file ? openFileMenu() : openGuide('shortcuts'), file);
+    await settle(pg);
+    await card.locator('.guide-search').tap();
+    const room = async () => card.evaluate(el => {
+      const pane = el.querySelector('.guide-pane');
+      pane.style.scrollBehavior = 'auto';
+      pane.scrollTop = pane.scrollHeight;
+      const bounds = el.getBoundingClientRect(), content = pane.getBoundingClientRect();
+      const close = el.querySelector('.guide-close').getBoundingClientRect();
+      return { top: bounds.top, bottom: bounds.bottom, close: close.top, height: content.height,
+        end: content.bottom, remaining: pane.scrollHeight - pane.clientHeight - pane.scrollTop };
+    });
+    for (const top of [0, 68]) {
+      await viewport(314, top);
+      const r = await room();
+      assert.ok(r.top >= top && r.close >= top && r.bottom <= top + 314 && r.end <= r.bottom + 1 &&
+        r.height >= 60 && Math.abs(r.remaining) < 1, JSON.stringify({ file, top, r }));
+    }
+    const before = await room();
+    await viewport(240, 90, 1.5);
+    assert.deepEqual(await room(), before, 'a pinch is not a new keyboard');
+    await pg.setViewportSize({ width: 844, height: 390 });
+    await viewport(244, 36);
+    await settle(pg);
+    const landscape = await room();
+    assert.ok(landscape.top >= 36 && landscape.bottom <= 280 && landscape.height >= 60, JSON.stringify(landscape));
+    await card.locator('.guide-close').tap(); await settle(pg);
+    assert.ok(await card.isHidden());
+    await pg.setViewportSize({ width: 390, height: 844 });
+    await viewport(314, 0);
+    await pg.evaluate(file => file ? openFileMenu() : openGuide('shortcuts'), file);
+    await settle(pg);
+    assert.ok((await room()).bottom <= 314, 'reopening measures the current keyboard');
+    await viewport(844, 0);
+    assert.ok((await room()).height > before.height, 'closing the keyboard restores the pane');
+    await card.locator('.guide-close').tap(); await settle(pg);
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
 test('narrow menu and guide give the pane the full width and keep navigation usable', { skip: skip() }, async () => {
   const pg = await touchPage();
   const check = async selector => {
@@ -7996,6 +8047,47 @@ test('Touch cards expose their action targets without hover or focus', { skip: s
   });
   await check('.cork-bullet');
   await pg.close();
+});
+
+test('File category navigation enters its first enabled action and returns to the same category', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => openFileMenu()); await settle(pg);
+  const nav = cat => pg.locator(`#fm-nav [data-cat="${cat}"]`);
+  const current = () => pg.locator('#fm-nav [aria-current="location"]').getAttribute('data-cat', { timeout: 1000 });
+  const focused = () => pg.evaluate(() => document.activeElement.id || document.activeElement.dataset.cat);
+  for (const [cat, row] of [['settings', 'btn-theme'], ['export', 'btn-export-md']]) {
+    for (const key of ['Enter', 'Space', 'ArrowRight']) {
+      await pg.fill('#fm-search', 'zoom out');
+      await nav(cat).focus();
+      await pg.keyboard.press(key); await settle(pg);
+      assert.equal(await focused(), row, cat + ' via ' + key);
+      assert.equal(await pg.inputValue('#fm-search'), '');
+      assert.equal(await current(), cat);
+      assert.equal(await pg.textContent('#a11y-live'), await nav(cat).textContent());
+      await pg.keyboard.press('ArrowLeft');
+      assert.equal(await focused(), cat);
+    }
+  }
+  await pg.keyboard.press('Tab'); assert.equal(await focused(), 'settings');
+  await pg.keyboard.press('Shift+Tab'); assert.equal(await focused(), 'export');
+  await pg.evaluate(() => {
+    document.querySelector('#btn-export-md').style.display = 'none';
+    document.querySelector('#btn-export-txt').setAttribute('aria-disabled', 'true');
+  });
+  await pg.keyboard.press('Enter'); await settle(pg);
+  assert.equal(await focused(), 'btn-export-share');
+  await pg.evaluate(() => document.querySelectorAll('.fm-cat[data-cat="export"] .cmd-item').forEach(el => el.classList.add('is-disabled')));
+  await nav('export').focus(); await pg.keyboard.press('Space'); await settle(pg);
+  assert.equal(await focused(), 'export', 'no enabled action: stay on the category');
+  await nav('tools').focus(); await pg.keyboard.press('ArrowRight'); await settle(pg);
+  assert.equal(await focused(), 'btn-brokenlinks');
+  await pg.keyboard.press('ArrowLeft');
+  assert.equal(await focused(), 'tools', 'even a short category that cannot reach the top');
+  await nav('document').focus(); await pg.keyboard.press('Enter');
+  await nav('tools').click(); await settle(pg);
+  assert.equal(await current(), 'tools', 'pointer and keyboard agree at the bottom of the menu');
+  await pg.keyboard.press('Escape'); await settle(pg);
+  assert.ok(await pg.locator('#file-menu').isHidden());
 });
 
 // The menu moves Tab itself, over a list it writes: a control missing from the list has no keyboard way in,
@@ -14334,6 +14426,64 @@ test('url-append: a link cannot write without the user, and Discard leaves the d
     assert.deepEqual(after, { kids: ['Mine'], hint: 'Discarded. Nothing was added to your document.' });
     assert.deepEqual(pg.__errs, []);
   } finally { await ctx.close(); await origin.close(); }
+});
+
+test('Welcome expense: typing the published example changes both amounts and one undo restores them', { skip: skip() }, async () => {
+  for (const touch of [false, true]) {
+    const pg = await browser.newPage(touch ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : {});
+    await pg.goto(APP);
+    await pg.click('[aria-label="Open the Welcome tour as a live example"]');
+    await settle(pg);
+    const line = text => pg.locator('#outline .node-content', { hasText: text });
+    const totals = () => line('The plan').locator('.math-result').allTextContents();
+    const example = await line('Add your own expense').locator('code').allTextContents();
+    assert.deepEqual(example, ['Taxi {prop cost: 20}'], 'the tutorial shows literal input, not an already promoted property');
+    assert.deepEqual(await totals(), ['390', '10']);
+    await line('Food, plus one dinner').click();
+    await pg.keyboard.press('End');
+    await pg.keyboard.press('Enter');
+    await settle(pg);
+    await pg.keyboard.type(example[0]);
+    if (touch) await pg.tap('#eb-done');
+    else await pg.keyboard.press('Escape');
+    await settle(pg);
+    assert.deepEqual(await totals(), ['410', '-10']);
+    await pg.keyboard.press('Control+z');
+    await settle(pg);
+    assert.deepEqual(await totals(), ['390', '10']);
+    await pg.close();
+  }
+});
+
+test('Welcome dismissal waives the blank invitation for this session, not examples or warnings', { skip: skip() }, async () => {
+  for (const exit of ['Escape', 'Close', 'backdrop']) {
+    const pg = await browser.newPage();
+    await pg.goto(APP);
+    await waitFn(pg, () => _opfsReconciled && _welcomeOpen && ioCard.contains(document.activeElement));
+    await settle(pg);
+    if (exit === 'Escape') await pg.keyboard.press('Escape');
+    else if (exit === 'Close') await pg.click('#io-card .io-foot .io-btn');
+    else await pg.click('#io-back', { position: { x: 2, y: 2 } });
+    await settle(pg);
+    assert.deepEqual(await pg.evaluate(() => [
+      _welcomeOpen, docIsBlank(root), storageWarn.classList.contains('on'), document.activeElement.matches('.node-content'),
+    ]), [false, true, false, true], exit);
+    await pg.click('#logo-btn');
+    await pg.click('#btn-starters');
+    await pg.waitForSelector('#io-card .tpl-pick');
+    await pg.keyboard.press('Escape');
+    await settle(pg);
+    await pg.evaluate(() => render());
+    assert.equal(await pg.locator('#storage-warn').isVisible(), false, 'a repaint must not ask again');
+    if (exit === 'Escape') {
+      await pg.evaluate(() => { showStorageWarn('hard', 'Save a copy'); render(); });
+      assert.equal(await pg.locator('#storage-warn.on #storage-warn-msg').innerText(), 'Save a copy');
+      await pg.reload();
+      await waitFn(pg, () => _opfsReconciled);
+      assert.equal(await pg.evaluate(() => _blankInviteDismissed), false, 'a fresh page starts a fresh session');
+    }
+    await pg.close();
+  }
 });
 
 test('Explicit blank choices waive the invite but keep examples available', { skip: skip() }, async () => {

@@ -112,6 +112,7 @@ have shipped in full and are retained as design rationale); a **ledger/reference
 | --- | --- |
 | `roadmap.md` | Locked decisions + the phased plan; includes the completed bases-program record |
 | `product-hardening.md` | Six review milestones, acceptance checks and the visual review gate |
+| `trust-and-first-use.md` | Recovery, first-use and interaction execution plan |
 | `bases-direction.md` | Tables/bases doctrine + the shipped-record ledger (§4, §7b) + the recorded structural noes (§7c) |
 | `generation-direction.md` | The Perchance-style generation / random-variable model |
 | `plugins-direction.md` | Extensibility = declarative data packs only; the code-execution gate. Companion: `plugins-data-packs-prerequisites.md` |

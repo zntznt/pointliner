@@ -171,7 +171,8 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 /* #603: centered overlay, mirroring the concept guide (#io-card.guide-open). Fixed + centered above
    the shared #io-back scrim (the menu is not a child of it, so it centers itself); flex column so the
    header/search stay put and the two-pane body scrolls within a height cap (short categories stay short). */
-#file-menu{position:fixed;z-index:801;left:50%;top:50%;transform:translate(-50%,-50%);display:none;flex-direction:column;width:min(560px,calc(100vw - 32px));max-height:calc(100dvh - 16vh);background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);box-shadow:var(--sh-2);overflow:hidden;overscroll-behavior:contain}
+#file-menu,#io-card{--dialog-room:min(100dvh,var(--dialog-height,100dvh))}
+#file-menu{position:fixed;z-index:801;left:50%;top:calc(var(--dialog-top,0px) + .5*var(--dialog-room));transform:translate(-50%,-50%);display:none;flex-direction:column;width:min(560px,calc(100vw - 32px));max-height:min(calc(100dvh - 16vh),calc(var(--dialog-room) - 16px));background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);box-shadow:var(--sh-2);overflow:hidden;overscroll-behavior:contain}
 @keyframes menu-pop{from{opacity:0;transform:scale(.96) translateY(-8px)}to{opacity:1;transform:none}}
 /* #603: the file menu is centered via transform:translate(-50%,-50%), so it needs its OWN pop keyframe
    that preserves that transform. menu-pop (above) is shared by #io-card/#graph-panel/#timeline-panel,
@@ -1935,8 +1936,8 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
    680px cap wasted space. The backdrop is align-items:flex-start, so an EQUAL top+bottom gap needs a 5vh
    top margin and a height of 100dvh - 10vh (5vh above, 5vh below). Balanced and scales with the viewport;
    no 680px cap. */
-#io-card.guide-open{width:min(760px,calc(100vw - 32px));margin-top:5vh;max-height:calc(100dvh - 10vh);padding:0;overflow:hidden}
-.guide-wrap{display:flex;flex-direction:column;height:calc(100dvh - 10vh)}
+#io-card.guide-open{width:min(760px,calc(100vw - 32px));margin-top:calc(var(--dialog-top,0px) + .05*var(--dialog-room));max-height:calc(.9*var(--dialog-room));padding:0;overflow:hidden}
+.guide-wrap{display:flex;flex-direction:column;height:calc(.9*var(--dialog-room) - 2px)}
 .guide-header{display:flex;align-items:center;gap:12px;padding:12px 12px 12px 16px;border-bottom:1px solid var(--bdr);flex-shrink:0}
 .guide-title{flex-shrink:0}
 /* Tier indicator — compact text chip showing current verbosity. Accent whisper
@@ -1981,8 +1982,8 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .guide-related-chip:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 /* Builder window — Guided-only unified command browser that absorbed the inline
    /, @ and { menus. Same two-pane envelope as the concept guide. */
-#io-card.builder-open{width:min(720px,calc(100vw - 32px));--builder-room:min(100dvh,var(--builder-height,100dvh));margin-top:calc(var(--builder-top,0px) + .05*var(--builder-room));max-height:calc(.9*var(--builder-room));padding:0;overflow:hidden}
-.builder-wrap{display:flex;flex-direction:column;height:calc(.9*var(--builder-room) - 2px)}
+#io-card.builder-open{width:min(720px,calc(100vw - 32px));margin-top:calc(var(--dialog-top,0px) + .05*var(--dialog-room));max-height:calc(.9*var(--dialog-room));padding:0;overflow:hidden}
+.builder-wrap{display:flex;flex-direction:column;height:calc(.9*var(--dialog-room) - 2px)}
 .builder-pane{scroll-padding-block:4px}
 .builder-header{display:flex;align-items:center;gap:12px;padding:12px 12px 12px 16px;border-bottom:1px solid var(--bdr);flex-shrink:0}
 .builder-title{flex-shrink:0}
@@ -2536,11 +2537,11 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
      the window: measured 16px past at 640 tall, 31px at 930, 26px at 844, 12px at 568 — exactly
      what the formula predicts. The guide's bottom 20 nav buttons were unreachable as a result,
      because #io-back is overflow:visible and nothing scrolls to reveal them. */
-  #io-card.guide-open{margin-top:8px;width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}
-  .guide-wrap{height:calc(100dvh - 16px)}
+  #io-card.guide-open{margin-top:calc(8px + var(--dialog-top,0px));width:calc(100vw - 16px);max-height:calc(var(--dialog-room) - 16px)}
+  .guide-wrap{height:calc(var(--dialog-room) - 18px)}
   /* Share the available height, not the width. Keep the list reachable while a form is open. */
-  #io-card.builder-open{margin-top:calc(8px + var(--builder-top,0px));width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}
-  .builder-wrap{height:calc(var(--builder-room) - 18px)}
+  #io-card.builder-open{margin-top:calc(8px + var(--dialog-top,0px));width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}
+  .builder-wrap{height:calc(var(--dialog-room) - 18px)}
   .builder-body{flex-direction:column}
   .builder-nav{width:100%;max-height:40%;border-right:none;border-bottom:1px solid var(--bdr)}
   .builder-item .cmd-label{white-space:normal;overflow-wrap:anywhere}

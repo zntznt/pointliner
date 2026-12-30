@@ -62,6 +62,7 @@ function openFileMenu() {
   fmSetActiveNav('document');     // start at the top (Document); the page scrolls from here
   dialogSession.open(closeFileMenu, { to: logoBtn });
   fileMenu.classList.add('on');
+  fitDialogViewport(fileMenu, true);
   logoBtn.setAttribute('aria-expanded', 'true');
   const pane = document.getElementById('fm-pane');
   if (pane) pane.scrollTop = 0;   // reset to the top instantly (not a smooth-scroll animation)
@@ -88,11 +89,7 @@ function closeFileMenuToCaret() { const back = chromeReturn; closeFileMenu(); ch
 // keyboard path added ALONGSIDE the pointer path. Per ux-discipline §7.1 the file
 // menu is a settings *dialog*, not a menu — rows are buttons; arrow-roving is a
 // convenience on top, not menu semantics.
-// Hidden rows (the workspace connect/disconnect rows toggle by state) stay out of the
-// arrow-roving order and the initial-focus pick.
-// The rows the arrows rove over = only the visible ones: excludes capability-hidden rows, rows the
-// search filtered out, and every row in a non-active category (offsetParent is null when any ancestor
-// is display:none), unlike a style.display check. (#603)
+// offsetParent leaves out both capability-hidden and filtered rows, across all sections.
 const fmRows = '.cmd-item:not(#fm-levels-row), #fm-levels .lvl-btn';
 const fmItems = () => [...fileMenu.querySelectorAll(fmRows)].filter(el => el.offsetParent !== null);
 const fmNavBtns = () => [...fileMenu.querySelectorAll('.guide-nav-btn')];
@@ -130,10 +127,18 @@ fileMenu.addEventListener('keydown', e => {
     order[(i + d + order.length) % order.length]?.focus();
     return;
   }
+  if (onNav && ['Enter', ' ', 'ArrowRight'].includes(e.key)) {
+    e.preventDefault();
+    fmShowCategory(active.dataset.cat, true);   // Like a pointer pick, clear any filter before looking for the first action.
+    const item = fmItems().find(el => el.closest('.fm-cat')?.dataset.cat === active.dataset.cat
+      && !el.matches(':disabled, .is-disabled, [aria-disabled="true"]'));
+    item?.focus();
+    announce(active.textContent.trim());
+    return;
+  }
   if (e.key === 'Enter' || e.key === ' ') {
     if (onSearch && e.key === ' ') return;   // typing space in the search box is a space, not an activate
     e.preventDefault();
-    if (onNav) { active.click(); fmItems()[0]?.focus(); return; }   // pick the category, dive into it
     if (onSearch && rows[0]?.matches('.lvl-btn')) { rows[0].focus(); return; }
     if (onSearch) {
       if (!rows.length) { announce(fmEmptyMessage()); return; }
@@ -154,7 +159,7 @@ fileMenu.addEventListener('keydown', e => {
     }
     if (onNav) {
       const i = navBtns.indexOf(active), next = navBtns[i + d];
-      if (next) { next.click(); next.focus(); }        // switch category live as you arrow
+      if (next) { fmShowCategory(next.dataset.cat, true); next.focus(); }        // switch category live as you arrow
       else if (d < 0) search?.focus();                 // up past the first category → search
       return;
     }
@@ -164,9 +169,10 @@ fileMenu.addEventListener('keydown', e => {
     rows[(i + d) % rows.length]?.focus();
     return;
   }
-  if (e.key === 'ArrowRight' && onNav) { e.preventDefault(); fmItems()[0]?.focus(); return; }   // nav → pane
   if (e.key === 'ArrowLeft' && !onNav && !onSearch) {                                            // pane → active nav
-    e.preventDefault(); fileMenu.querySelector('.guide-nav-btn.active')?.focus(); return;
+    e.preventDefault();
+    const cat = active.closest('.fm-cat')?.dataset.cat || fmActiveCat;
+    fileMenu.querySelector(`.guide-nav-btn[data-cat="${cat}"]`)?.focus(); return;
   }
   if (e.key === 'Home') { e.preventDefault(); rows[0]?.focus(); }
   else if (e.key === 'End') { e.preventDefault(); rows[rows.length - 1]?.focus(); }
