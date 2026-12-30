@@ -47,7 +47,7 @@ function bulletPointActions(node, bulletEl) {
     // their own emit walks, the self-contained HTML export prunes the tree before toOpml sees it.
     // Only the OPML save (the canonical backup) and the in-app view keep everything, which is what
     // makes the flat label "Exclude from export" true as written.
-    { sec:'More', icon:{ fa:'fa-solid fa-file-export', fb:'M' },
+    { sec:'More', icon: node.noexport ? { fa:'fa-solid fa-plus', fb:'+' } : { fa:'fa-solid fa-minus', fb:'−' },
       label: node.noexport ? 'Include in export' : 'Exclude from export',
       fn: () => {
         hideBpop(); const n = nodeById(nodeId); if (!n) return;

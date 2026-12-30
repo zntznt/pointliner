@@ -943,7 +943,7 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
 /* board view (BV-1): lanes + cards, tokens only */
 .bv-lanes{display:flex;gap:12px;overflow-x:auto;padding:8px 0;align-items:flex-start;scrollbar-width:thin}
 .bv-lane{flex:1 0 192px;max-width:320px;min-width:0;border-radius:var(--r-md)}
-.bv-lane-done{opacity:.75}
+.bv-lane-done .bv-card{color:var(--muted)}
 .bv-lane-held .bv-lane-head{color:var(--muted)}/* UXP-161: a held (blocked) lane reads muted, not dimmed like done — the work isn't finished, it's waiting */
 .bv-lane-head{display:flex;align-items:center;gap:6px;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--bdr)}
 .bv-lane-count{font-size:var(--em-sm);color:var(--muted);font-variant-numeric:tabular-nums;margin-left:auto}
@@ -969,10 +969,10 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
 .mt-cal-host.cal-wide{overflow-x:auto}.mt-cal-host.cal-wide .cv-dow,.mt-cal-host.cal-wide .cv-grid{min-width:calc(var(--cal-cols,7)*44px)}/* #527: a wide fiction week scrolls past the 44px fit floor (the Timeline precedent), never shrinks below it */
 .cv-cell{min-height:58px;background:color-mix(in srgb,var(--fg) 3.5%,transparent);border:1px solid transparent;border-radius:var(--r-sm);padding:4px;min-width:0}
 .cv-out{background:color-mix(in srgb,var(--fg) 1.5%,transparent)}/* UXP-173: an other-month cell de-emphasizes by a recessed background (role), NOT by fading its point-title chips under the contrast floor (DL §3) */
-.cv-out .cv-dom{opacity:.6}/* the day number reads dimmer for out-of-month, but the chip titles stay full-contrast */
+.cv-out .cv-dom{color:var(--muted)}
 .cv-today-cell{border-color:color-mix(in srgb,var(--acc) 35%,transparent);background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .cv-today-cell .cv-dom{color:var(--acc)}
-.cv-dom{display:block;font-size:var(--fs-xs);font-weight:600;line-height:1.2;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+.cv-dom{display:block;font-size:var(--fs-xs);font-weight:600;line-height:1.2;text-align:right;color:var(--fg);font-variant-numeric:tabular-nums}
 .cv-chip{font-size:var(--fs-sm);line-height:1.35;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-xs);padding:0 4px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}/* UXP-167: --hbg so a calendar chip rises above its --cv-cell in dark mode (DL §3) */
 .cv-more{display:block;max-width:100%;min-height:24px;margin-top:2px;white-space:normal}/* the look is .agd-more's; it wraps in a phone's narrow cell */
 .cv-undated{font-size:var(--em-sm);color:var(--muted);padding:4px 2px}
@@ -2303,13 +2303,13 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .ag-row::-webkit-scrollbar{display:none}
 .ag-rowlabel{font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;white-space:nowrap;flex-shrink:0;width:54px}
 .ag-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:var(--r-sm);cursor:pointer;border:1px solid;flex-shrink:0;max-width:210px;white-space:nowrap}
-.ag-chip:hover{opacity:.75}
-.ag-chip:focus-visible{outline:2px solid var(--acc);outline-offset:1px;opacity:1}
+.ag-chip:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .ag-chip.overdue{background:color-mix(in srgb,var(--bad) 10%,transparent);border-color:color-mix(in srgb,var(--bad) 35%,transparent)}
 .ag-chip.today{background:color-mix(in srgb,var(--ok) 10%,transparent);border-color:color-mix(in srgb,var(--ok) 35%,transparent)}
 .ag-chip.soon{background:color-mix(in srgb,var(--acc) 10%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
 .ag-chip.future,.ag-chip.none{background:color-mix(in srgb,var(--fg) 4%,transparent);border-color:var(--bdr)}
 .ag-chip.done .ag-text,.ag-chip.done{color:var(--muted)}
+.ag-chip:hover{border-color:var(--muted)}
 .ag-badge{font-size:var(--fs-xs);font-weight:600;flex-shrink:0}
 .ag-chip.overdue .ag-badge.deadline{color:var(--bad)}
 .ag-chip.today .ag-badge.deadline{color:var(--ok)}
@@ -2376,12 +2376,12 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 .agw-col.today{border-color:color-mix(in srgb,var(--acc) 35%,transparent);background:color-mix(in srgb,var(--acc) 10%,transparent)}
 /* an expanded week column overlays downward within the view (sticks, no floating popover) */
 .agw-col.agd-expanded{height:auto;max-height:min(46vh,320px);overflow-y:auto;z-index:6;box-shadow:var(--sh-2);border-color:var(--acc);background:var(--hbg)}
-.agw-col.past{opacity:.75}
 .agw-earlier{flex:0 0 auto;min-width:120px;max-width:180px;overflow-y:auto;background:color-mix(in srgb,var(--bad) 5%,transparent);border-color:color-mix(in srgb,var(--bad) 22%,transparent)}
 .agw-colhead{font-size:var(--fs-xs);font-weight:600;color:var(--muted);display:flex;align-items:baseline;gap:4px;padding:1px 2px 4px}
 .agw-col.today .agw-colhead{color:var(--acc)}
 .agw-dow{text-transform:uppercase;letter-spacing:.04em}
 .agw-dom{font-size:var(--fs-md);font-weight:700;color:var(--fg);font-variant-numeric:tabular-nums}
+.agw-col.past .agw-dom{color:var(--muted)}
 .agw-col.today .agw-dom{color:var(--acc)}
 .agw-item{font-size:var(--fs-sm);line-height:1.3;color:var(--fg);background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-xs);padding:4px 6px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:normal;word-break:break-word}
 .agw-item:hover{border-color:var(--muted)}
@@ -2419,13 +2419,14 @@ body.agg-resizing{cursor:col-resize;user-select:none}
    the current month fills it and the sides are pushed fully out of view; only once the pane
    is WIDER than one month does the leftover space reveal the flanking months. */
 .agc-month{flex:0 0 min(100%,520px);min-width:0;display:flex;flex-direction:column;gap:6px}
-.agc-month-prev,.agc-month-next{opacity:.5;cursor:pointer;transition:opacity var(--dur-fast)}
+.agc-month-prev,.agc-month-next{cursor:pointer}
+:is(.agc-month-prev,.agc-month-next) :is(.agc-dom,.agd-todo,.agd-more){color:var(--muted)}
 /* #941: the peeking prev/next months are a day-cell PREVIEW — hide their weekday-header row so the
    view shows ONE set of weekday labels (the centered month), not a confusing "SA SU MO…SA SU" run.
    visibility:hidden (not display:none) keeps the row's height so the peeking day cells stay aligned
    with the centered month's cells. */
 .agc-month-prev .agc-dow,.agc-month-next .agc-dow{visibility:hidden}
-.agc-month-prev:hover,.agc-month-next:hover,.agc-month-prev:focus-visible,.agc-month-next:focus-visible{opacity:.75}
+:is(.agc-month-prev,.agc-month-next):is(:hover,:focus-visible) .agc-dom{color:var(--fg)}
 .agc-month-prev:focus-visible,.agc-month-next:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:var(--r-sm)}
 .agc-month-prev *,.agc-month-next *{cursor:pointer}
 .agc-dow{display:grid;grid-template-columns:repeat(var(--cal-cols,7),1fr);gap:2px}
@@ -2447,7 +2448,7 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 .agc-cell.agd-expanded .agc-add{display:none}/* a fully-expanded day is a list to read, not a target */
 @media(hover:none){.agc-add{opacity:1;width:20px;height:20px}}
 .agc-cell.oom{background:color-mix(in srgb,var(--fg) 1.5%,transparent)}/* UXP-173: recess an out-of-month cell by role (a fainter background), not by fading its point chips under the floor (DL §3) */
-.agc-cell.oom .agc-dom{opacity:.6}/* the day number dims for out-of-month; the item chips stay full-contrast */
+.agc-cell.oom .agc-dom{color:var(--muted)}
 .agc-cell.today{background:color-mix(in srgb,var(--acc) 10%,transparent);outline:1px solid color-mix(in srgb,var(--acc) 35%,transparent)}
 .agc-cell.has-items{background:color-mix(in srgb,var(--fg) 6%,transparent)}
 /* An expanded day (clicked its +N) extends DOWN over the grid, overlaying the cells below
@@ -2455,16 +2456,17 @@ body.agg-resizing{cursor:col-resize;user-select:none}
    growing this cell with align-self:start + z-index overlays siblings WITHOUT pushing them;
    it scrolls internally so it never clips. */
 .agc-cell.agd-expanded{align-self:start;z-index:6;height:auto;max-height:min(52vh,360px);overflow-y:auto;box-shadow:var(--sh-2);border:1px solid var(--acc);background:var(--hbg)}
-.agc-dom{font-size:var(--fs-xs);font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums;line-height:1.2;align-self:flex-end;padding:0 1px;flex-shrink:0}/* 11px = the info-text floor (design-language §176), day numbers are informational */
+.agc-dom{font-size:var(--fs-xs);font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums;line-height:1.2;align-self:flex-end;padding:0 1px;flex-shrink:0}/* 11px = the info-text floor (design-language §176), day numbers are informational */
 .agc-cell.today .agc-dom{color:var(--acc);font-weight:700;background:color-mix(in srgb,var(--acc) 16%,transparent);border-radius:var(--r-xs);padding:0 4px}
 .agc-item{font-size:var(--fs-xs);line-height:1.3;padding:0 4px;border-radius:var(--r-xs);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:1px solid;color:var(--fg);flex-shrink:0}
-.agc-item:hover{opacity:.75}
-.agc-item:focus-visible{outline:2px solid var(--acc);outline-offset:1px;opacity:1}
+.agc-item:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .agc-item.overdue{background:color-mix(in srgb,var(--bad) 10%,transparent);border-color:color-mix(in srgb,var(--bad) 35%,transparent)}
 .agc-item.today{background:color-mix(in srgb,var(--ok) 10%,transparent);border-color:color-mix(in srgb,var(--ok) 35%,transparent)}
 .agc-item.soon{background:color-mix(in srgb,var(--acc) 10%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
 .agc-item.future,.agc-item.none{background:color-mix(in srgb,var(--fg) 5%,transparent);border-color:color-mix(in srgb,var(--fg) 14%,transparent)}
 .agc-item.done{color:var(--muted);text-decoration:line-through}
+.agc-item:hover{border-color:var(--muted)}
+:is(.agc-month-prev,.agc-month-next) .agc-item{color:var(--muted);background:transparent}
 /* per-day summary + expander, shared by Week columns and Month cells */
 /* item list fills the remaining cell height and clips; when the day is expanded the parent
    (.agd-expanded) grows and this scrolls with it */
@@ -3241,7 +3243,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
         <div class="fm-cat-head">Export a copy</div>
         <div class="cmd-item" id="btn-export-md"><div class="cmd-icon" data-fa="fa-solid fa-file-export" data-fb="M">M</div><div class="cmd-info"><span class="cmd-label">Markdown</span><span class="cmd-desc">One-way snapshot. Keeps links, freezes pills to text</span></div></div>
         <div class="cmd-item" id="btn-export-txt"><div class="cmd-icon" data-fa="fa-regular fa-file-lines" data-fb="T">T</div><div class="cmd-info"><span class="cmd-label">Plain text</span><span class="cmd-desc">One-way snapshot. Links become plain words</span></div></div>
-        <div class="cmd-item" id="btn-export-share"><div class="cmd-icon" data-fa="fa-solid fa-file-export" data-fb="↗">↗</div><div class="cmd-info"><span class="cmd-label">Shareable page</span><span class="cmd-desc">One-way. A read-only web page anyone opens in a browser, no app</span></div></div>
+        <div class="cmd-item" id="btn-export-share"><div class="cmd-icon" data-fa="fa-solid fa-arrow-up-right-from-square" data-fb="↗">↗</div><div class="cmd-info"><span class="cmd-label">Shareable page</span><span class="cmd-desc">One-way. A read-only web page anyone opens in a browser, no app</span></div></div>
         <div class="cmd-item" id="btn-export-html"><div class="cmd-icon" data-fa="fa-solid fa-code" data-fb="H">H</div><div class="cmd-info"><span class="cmd-label">Web page (HTML)</span><span class="cmd-desc">Keeps everything. Reopens as the live app</span></div></div>
       </div>
 
@@ -11215,7 +11217,7 @@ const INSERT_CMDS = [
   { id:'dice',     icon:'🎲', fa:'fa-solid fa-dice-d20',     keys:['roll','d20','d100','d6','fudge','pool'], owns:'roll', label:'Dice roll',    desc:'Live dice; click the pill to re-roll.',      ex:'2d6+3 · 4d6kh3 · 4d6r1 · 2d6! · 4dF · 6d10>=7', section:'Generate' },
   { id:'markov',   icon:'⛓', fa:'fa-solid fa-route', keys:['chain'], label:'Markov chain', desc:'Weighted random walk; click to re-walk. Type {markov: a→b, b→c} to make one inline, or use the dialog to name it and call it as {name}.', ex:'{markov: a→b, b→c}', section:'Generate' },
   { id:'rolltable',icon:'🎯', fa:'fa-solid fa-table-list',  keys:['loot','treasure','encounter'], label:'Roll table',   desc:'A named weighted table built from one grammar rule. Click to re-roll. Type {rule loot: sword | shield 2} to make one inline, then call it as {loot}.',  ex:'{rule loot: sword | shield 2}',  section:'Generate' },
-  { id:'rollpick', icon:'🔀', fa:'fa-solid fa-shuffle',     keys:['random','pick'], label:'Roll on your document', desc:'Pick a random point matching a search: your own document is the table, or the whole folder. Click to re-roll.', ex:'{roll: #npc} · {roll folder: #npc}', section:'Generate' },
+  { id:'rollpick', icon:'∴', fa:'fa-solid fa-circle-nodes', keys:['random','pick'], label:'Roll on your document', desc:'Pick a random point matching a search: your own document is the table, or the whole folder. Click to re-roll.', ex:'{roll: #npc} · {roll folder: #npc}', section:'Generate' },
   { id:'grammar',  icon:'❖', fa:'fa-solid fa-shuffle',     keys:['generate','name','npc','tracery','generator','rule'], label:'Grammar',      desc:'Recursive text generator; rules call rules, dice and math. Type {rule name: a | b} to declare one inline, or use the dialog for several rules at once.', ex:'{rule origin: a {color} {animal}}', section:'Generate' },
   { id:'deck',     icon:'🃏', fa:'fa-solid fa-clone',       keys:['draw','shuffle','cards','cycle'], label:'Deck', desc:'Draw without replacement (shuffle), or cycle through in order; click the pill to advance.', ex:'shuffle: a | b | c', section:'Generate' },
   { id:'oracle',   icon:'🔮', fa:'fa-solid fa-circle-question',                         keys:['yesno','yes','fate','ask','likely','even'], label:'Oracle (yes/no)', desc:'Ask a yes/no question at tunable odds; click to ask again. Type {oracle: likely} with any of certain, likely, even, unlikely, impossible, or a percentage like {oracle: 70}, or odds from your own state: a variable {oracle: chaos_odds} or a formula {oracle: {= 25 + chaos*5}}. Add + swing for a six-way answer with a twist.', ex:'{oracle: likely} · {oracle: 70} · {oracle: chaos_odds} · {oracle: even + swing}', section:'Generate' },
@@ -25420,7 +25422,7 @@ function bulletPointActions(node, bulletEl) {
     // their own emit walks, the self-contained HTML export prunes the tree before toOpml sees it.
     // Only the OPML save (the canonical backup) and the in-app view keep everything, which is what
     // makes the flat label "Exclude from export" true as written.
-    { sec:'More', icon:{ fa:'fa-solid fa-file-export', fb:'M' },
+    { sec:'More', icon: node.noexport ? { fa:'fa-solid fa-plus', fb:'+' } : { fa:'fa-solid fa-minus', fb:'−' },
       label: node.noexport ? 'Include in export' : 'Exclude from export',
       fn: () => {
         hideBpop(); const n = nodeById(nodeId); if (!n) return;

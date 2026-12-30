@@ -13852,6 +13852,67 @@ test('the line being edited clears the keyboard and the edit bar when the keyboa
   await touchCtx.close();
 });
 
+// Chromium, not Safari: simulate only the viewport readings and events. Use the real
+// input handler and measure the collapsed selection, never the whole point as a fallback.
+test('typing in the first and a tall point keeps the caret above the edit bar in a shifted viewport', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  const lines = Array.from({ length: 55 }, (_, i) => 'Line ' + (i + 1));
+  await pg.evaluate(lines => {
+    const doc = mkRoot();
+    doc.children = [mkNode('First point'), mkNode(lines.join('\n'))];
+    adoptDoc(doc);
+    focusNodeAtOffset(root.children[0].id, 11);
+  }, lines);
+  await settle(pg);
+  const pan = async (offsetTop, event) => {
+    await pg.evaluate(([offsetTop, event]) => {
+      Object.defineProperty(visualViewport, 'height', { configurable: true, value: 340 });
+      Object.defineProperty(visualViewport, 'offsetTop', { configurable: true, value: offsetTop });
+      visualViewport.dispatchEvent(new Event(event));
+    }, [offsetTop, event]);
+    await settle(pg);
+  };
+  const measure = index => pg.evaluate(index => {
+    const row = document.querySelectorAll('#outline .node-content')[index], sel = getSelection();
+    if (document.activeElement !== row || !sel.isCollapsed || !row.contains(sel.focusNode))
+      throw Error('Lost the caret in point ' + index);
+    const caret = sel.getRangeAt(0).getBoundingClientRect();
+    const bar = document.getElementById('edit-bar').getBoundingClientRect();
+    const { offsetTop, height } = visualViewport;
+    return { text: root.children[index].text, y: scrollY, height: caret.height,
+      above: caret.top - Math.max(offsetTop, document.getElementById('toolbar').getBoundingClientRect().bottom),
+      below: bar.top - caret.bottom, barHeight: bar.height, dock: bar.bottom - (offsetTop + height) };
+  }, index);
+  const type = async (index, expected) => {
+    await pg.keyboard.type('x');
+    await settle(pg);
+    const r = await measure(index);
+    assert.equal(r.text, expected);
+    assert.ok(r.barHeight > 0 && Math.abs(r.dock) <= 1, `bar height ${r.barHeight}, docking error ${r.dock}`);
+    assert.ok(r.height > 0 && r.above >= 0 && r.below >= 0,
+      `point ${index}: caret height ${r.height}, clearance above ${r.above}, below ${r.below}`);
+    return r;
+  };
+
+  await pan(32, 'resize');
+  assert.equal((await type(0, 'First pointx')).y, 0, 'no jump at the start of the document');
+
+  await pg.evaluate(offset => focusNodeAtOffset(root.children[1].id, offset), lines.slice(0, 28).join('\n').length);
+  await settle(pg);
+  await pan(96, 'scroll');
+  // Browse until the middle line is behind the bar but still inside the layout viewport.
+  const before = await measure(1);
+  await pg.evaluate(dy => window.scrollBy(0, dy), -before.below - before.barHeight / 2);
+  await settle(pg);
+  const covered = await measure(1);
+  assert.ok(covered.below < 0 && covered.below > -covered.barHeight, 'caret bottom starts inside the edit bar');
+  lines[27] += 'x';
+  const after = await type(1, lines.join('\n'));
+  assert.ok(Math.abs(after.below - 48) <= 1, `48px caret margin above the bar, got ${after.below}`);
+  assert.deepEqual(pageErrors, []);
+  await touchCtx.close();
+});
+
 test('choosing Cite with nothing to cite says so and stays usable', { skip: skip() }, async () => {
   const pg = await fresh();
   for (const door of ['Enter', 'click', 'All commands']) {
