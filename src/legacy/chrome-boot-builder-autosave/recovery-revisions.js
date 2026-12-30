@@ -1,0 +1,103 @@
+function newRecoveryId() { return crypto.randomUUID(); }
+
+async function withRecoveryLock(name, work) {
+  try {
+    if (!navigator.locks?.request) return { ok: false, reason: 'lock unavailable' };
+    return await navigator.locks.request('pointliner-recovery-' + name, work);
+  } catch { return { ok: false, reason: 'unavailable' }; }
+}
+
+// Verify the same immutable bytes that were validated, even if the caller edits during the lock wait.
+async function publishRecoveryRevision(record) {
+  const invalid = { ok: false, reason: 'invalid revision' };
+  let raw, slot;
+  try {
+    raw = JSON.stringify(record);
+    slot = JSON.parse(raw).revisionId;
+  } catch { return invalid; }
+  if (typeof slot !== 'string' || !/^[a-zA-Z0-9_-]{1,96}$/.test(slot)) return invalid;
+  const check = inventoryLegacyRecovery({ local: null, opfs: null, previous: null,
+    revisions: [{ store: 'v2-opfs', slot, raw }] }, MAX_OPML_DEPTH);
+  if (check.issues.length || check.candidates.length !== 1) return invalid;
+
+  return withRecoveryLock('publish', async () => {
+    const key = RECOVERY_PREFIX + slot, name = slot + '.json';
+    const local = { ok: true, store: 'v2-local' }, opfs = { ok: true, store: 'v2-opfs' };
+    const conflict = { ok: false, reason: 'revision conflict' };
+    const text = async handle => (await handle.getFile()).text();
+    let current, folder, found;
+    try { current = localStorage.getItem(key); } catch { /* unavailable */ }
+    if (current != null && current !== raw) return conflict;
+    try {
+      const dir = await navigator.storage.getDirectory();
+      folder = await dir.getDirectoryHandle(RECOVERY_FOLDER, { create: true });
+    } catch { /* use local storage */ }
+    if (folder) {
+      try { found = await folder.getFileHandle(name, { create: false }); }
+      catch (e) { if (e.name !== 'NotFoundError') folder = null; }
+    }
+    if (found) return await text(found) === raw ? opfs : conflict;
+    if (current === raw) return local;
+
+    // Only .json is discoverable. Failed writes must not create an empty revision.
+    if (folder && typeof FileSystemFileHandle !== 'undefined' && FileSystemFileHandle.prototype.move) {
+      try {
+        const stage = await folder.getFileHandle(newRecoveryId() + '.pending', { create: true });
+        const writer = await stage.createWritable();
+        await writer.write(raw); await writer.close();
+        if (await text(stage) === raw) {
+          await stage.move(name);
+          const final = await folder.getFileHandle(name, { create: false });
+          if (await text(final) === raw) return opfs;
+          return { ok: false, reason: 'verification failed' };
+        }
+      } catch { /* try the other store */ }
+    }
+    if (current === null) {
+      try {
+        const before = localStorage.getItem(key);
+        if (before !== null) return before === raw ? local : conflict;
+        localStorage.setItem(key, raw);
+        return localStorage.getItem(key) === raw ? local : { ok: false, reason: 'verification failed' };
+      } catch { /* neither store acknowledged the write */ }
+    }
+    return { ok: false, reason: 'unavailable' };
+  });
+}
+
+// test hook: migration rehearsal only, not part of boot or live autosave.
+async function importRecoveryCopies() {
+  let imported = 0;
+  const result = await withRecoveryLock('import', async () => {
+    const before = await readBrowserCopies();
+    const plan = planRecoveryImports(before);
+    if (plan.blocked) return { ok: false, reason: 'incomplete scan' };
+    const written = [];
+    for (const copy of plan.copies) {
+      const revisionId = newRecoveryId();
+      const ack = await publishRecoveryRevision({ version: 2, revisionId, lineageId: newRecoveryId(),
+        parentRevisionId: null, ...copy });
+      if (!ack.ok) return ack;
+      imported++;
+      written.push({ revisionId, copy });
+    }
+    const after = await readBrowserCopies();
+    const pending = planRecoveryImports(after);
+    if (pending.blocked || pending.copies.length) return { ok: false, reason: 'inventory changed' };
+    const remaining = new Map(after.candidates.map(c => [c.raw, c.sources]));
+    for (const { raw, sources } of before.candidates) {
+      for (const { store, slot } of sources) {
+        if (!remaining.get(raw)?.some(s => s.store === store && s.slot === slot)) {
+          return { ok: false, reason: 'inventory changed' };
+        }
+      }
+    }
+    for (const { revisionId, copy } of written) {
+      if (!remaining.get(copy.payload)?.some(s => s.kind === 'imported' && s.slot === revisionId)) {
+        return { ok: false, reason: 'inventory changed' };
+      }
+    }
+    return { ok: true };
+  });
+  return { ...result, imported };
+}

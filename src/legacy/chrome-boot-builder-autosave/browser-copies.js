@@ -1,14 +1,15 @@
+const RECOVERY_PREFIX = 'pointliner_recovery_v2:', RECOVERY_FOLDER = 'pointliner-recovery-v2';
 // The live boot readers collapse missing and blocked reads. Recovery must distinguish them.
 async function readBrowserCopies() {
-  const prefix = 'pointliner_recovery_v2:', revisions = [], issues = [];
+  const revisions = [], issues = [];
   const readLocal = key => {
     try { return localStorage.getItem(key); } catch { return undefined; }
   };
   const local = readLocal(AUTOSAVE_KEY), previous = readLocal(AUTOSAVE_PREV_KEY);
   try {
     for (const key of Object.keys(localStorage)) {
-      if (!key.startsWith(prefix)) continue;
-      const slot = key.slice(prefix.length), raw = readLocal(key);
+      if (!key.startsWith(RECOVERY_PREFIX)) continue;
+      const slot = key.slice(RECOVERY_PREFIX.length), raw = readLocal(key);
       if (raw == null) issues.push({ store: 'v2-local', slot, reason: raw === null ? 'changed' : 'unavailable' });
       else revisions.push({ store: 'v2-local', slot, raw });
     }
@@ -27,7 +28,7 @@ async function readBrowserCopies() {
   const store = 'v2-opfs';
   let folder;
   if (!dir) issues.push({ store, reason: 'unavailable' });
-  else try { folder = await dir.getDirectoryHandle('pointliner-recovery-v2', { create: false }); }
+  else try { folder = await dir.getDirectoryHandle(RECOVERY_FOLDER, { create: false }); }
   catch (e) { if (e.name !== 'NotFoundError') issues.push({ store, reason: 'unavailable' }); }
   if (folder) {
     try {

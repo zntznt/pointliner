@@ -7431,6 +7431,12 @@ test('toastLift: a message rises just clear of the line being typed on', () => {
   for (const fn of ['flashHint', 'flashError']) assert.match(fnBody(_src, fn), /el\.textContent = msg;\n\s*placeToast\(\);/, fn + ' places the message once its words are in');
 });
 
+test('#1923 revision import remains a rehearsal, never triggered by live autosave or boot', () => {
+  assert.equal((_src.match(/\bimportRecoveryCopies\b/g) || []).length, 1, 'only the declaration');
+  assert.equal((_src.match(/\bpublishRecoveryRevision\b/g) || []).length, 2, 'only declaration and rehearsal');
+  assert.match(fnBody(_src, 'importRecoveryCopies'), /await publishRecoveryRevision\(/);
+});
+
 test('#1923 the shipped migration rehearsal refuses partial discovery and keeps divergent records', () => {
   const raw = text => JSON.stringify({ root: { docId: 'id', text, children: [] } });
   const local = raw('one'), opfs = raw('two');

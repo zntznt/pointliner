@@ -46,7 +46,7 @@ reports the wrong history rather than requiring that defect to survive a fix.
   the timer, restore ownership and snapshot throttle. A pending write must retain
   its original document identity even if the tab switches before it finishes.
 
-## Read contract (no v2 writer)
+## Read contract (no live v2 writer)
 
 Call `await readBrowserCopies()` for a fresh scan. Legacy keys remain unchanged.
 The proposed revision key in local storage is `pointliner_recovery_v2:<revisionId>`;
@@ -77,6 +77,29 @@ dry run from certifying completeness, but does not hide healthy siblings.
 proposal for one unverified legacy source. The function does not allocate ids,
 write data or authorize cleanup. The scan is not atomic: a future writer must
 recheck the sources and verify every new record before considering retirement.
+
+## Publication rehearsal (tests only)
+
+No boot, menu or edit path calls the writer. `importRecoveryCopies()` is a
+test hook for disposable profiles. It serializes scans under a Web Lock,
+refuses partial inventories, assigns new UUIDs to imports, calls
+`publishRecoveryRevision(record)` and rechecks the inventory, including source
+bytes and slots. Its `imported` count describes acknowledged copies, not
+permission to remove originals. A failed attempt can leave valid revisions;
+a retry skips verified source/payload pairs. Neither function deletes anything.
+
+Publication holds a separate origin-wide lock, rejects conflicting bytes at
+an observed revision id and checks identical retries. It stages OPFS data in
+a unique `.pending` file, verifies its bytes, moves it to `.json`, then reads
+the final file back. If OPFS move is unavailable or staging fails, it tries a
+new local key and checks its value. A missing lock fails closed, not unlocked.
+A failed stage may leave a non-discoverable temporary file. A store unavailable
+at publication may later reveal a conflict; the next complete scan must
+reconcile it. This is not an atomic cross-store transaction.
+
+Before live use, budget space for the current crash buffer, define cleanup
+for orphan stages and historical revisions, and test recovery and rollback
+through the UI. The legacy writer remains authoritative.
 
 ## Proposed sequence (not enabled)
 

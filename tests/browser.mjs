@@ -54,6 +54,7 @@ import { registerFolderConflictsTests } from './browser/folder-conflicts.mjs';
 import { registerFolderReopenTests } from './browser/folder-reopen.mjs';
 import { registerFolderReconnectTests } from './browser/folder-reconnect.mjs';
 import { registerStorageHandoffTests } from './browser/storage-handoff.mjs';
+import { registerRecoveryRevisionTests } from './browser/recovery-revisions.mjs';
 import { registerConnectExistingTests } from './browser/connect-existing.mjs';
 import { registerCaptureTests } from './browser/capture.mjs';
 import { registerJournalFilesTests } from './browser/journal-files.mjs';
@@ -2158,6 +2159,7 @@ browserModules.register('standalone-save', registerStandaloneSaveTests, { skip, 
 browserModules.register('folder-reconnect', registerFolderReconnectTests, { skip, swOrigin, fresh, waitFn, getPageErrors });
 
 browserModules.register('storage-handoff', registerStorageHandoffTests, { skip, swOrigin, waitFn, fresh, newTestContext, getPageErrors });
+browserModules.register('recovery-revisions', registerRecoveryRevisionTests, { skip, swOrigin, waitFn, newTestContext });
 
 // #1443 — the fix must not demote an INHERITED-tag match to a context row.
 //

@@ -197,7 +197,6 @@ function inventoryLegacyRecovery({ local, opfs, previous, revisions = [] }, maxD
 }
 
 // No delete or replacement operations. A partial inventory cannot certify an import.
-// test hook: tests/core/recovery.test.mjs rehearses the migration before writes are enabled.
 function planRecoveryImports({ candidates, issues }) {
   if (issues.length) return { blocked: true, copies: [] };
   const copies = [];
