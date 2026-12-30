@@ -177,6 +177,109 @@ export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fres
     await ctx.route(url, route => route.fulfill({ contentType: 'text/html', body }));
   }
 
+  test('#1923 reopen reads the chosen disk file instead of binding a matching browser draft', { skip: skip() }, async t => {
+    for (const folder of [false, true]) {
+      const origin = swOrigin(), url = await origin.listen();
+      t.after(() => origin.close());
+      const ctx = await newTestContext({ serviceWorkers: 'block' });
+      await enableRevisionFixture(ctx, url);
+      const pg = await ctx.newPage(); await pg.goto(url);
+      await waitFn(pg, () => _opfsReconciled && _welcomeOpen);
+      const xml = await pg.evaluate(async folder => {
+        const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('notes', { create: true });
+        const name = 'notes.opml', handle = await dir.getFileHandle(name, { create: true });
+        const doc = mkRoot(); doc.docId = 'shared'; doc.children = [mkNode('from disk')];
+        const xml = toOpml(doc);
+        const writer = await handle.createWritable();
+        await writer.write(xml); await writer.close();
+        doc.children[0].text = 'from browser';
+        localStorage.setItem(AUTOSAVE_KEY, capturePayloadOf(doc));
+        if (folder) await idbSet(WORKSPACE_KEY, { dir, name, id: 'notes' });
+        else await idbSet(LASTFILE_KEY, { handle, name });
+        return xml;
+      }, folder);
+      await pg.reload();
+      await waitFn(pg, () => _opfsReconciled);
+      const reopen = pg.getByRole('button', { name: folder ? /Reopen folder:/ : /Reopen file:/ });
+      assert.equal(await pg.locator('.browser-copy').filter({ hasText: 'from browser' }).count(), 1);
+      assert.equal(await pg.evaluate(() => diskTargetOpen()), false);
+      await reopen.click();
+      await waitFn(pg, () => diskTargetOpen(), null, 4000);
+      assert.deepEqual(await pg.evaluate(async () => [root.children[0].text, !!fileBinding.folderHandle,
+        !!docLocation.directory, documentEdits.dirty, await (await fileBinding.handle.getFile()).text()]),
+        ['from disk', folder, folder, false, xml]);
+      await ctx.close();
+    }
+  });
+
+  test('#1923 a replaced disk file or late permission cannot take over recovery', { skip: skip() }, async t => {
+    const origin = swOrigin(), url = await origin.listen();
+    t.after(() => origin.close());
+    const ctx = await newTestContext({ serviceWorkers: 'block' });
+    await enableRevisionFixture(ctx, url);
+    const pg = await ctx.newPage(); await pg.goto(url);
+    await waitFn(pg, () => _opfsReconciled && _welcomeOpen);
+    await pg.evaluate(async () => {
+      const handle = await (await navigator.storage.getDirectory()).getFileHandle('changed.opml', { create: true });
+      const writer = await handle.createWritable();
+      await writer.write('<other/>'); await writer.close();
+      await idbSet(LASTFILE_KEY, { handle, name: handle.name });
+    });
+    await pg.reload();
+    await waitFn(pg, () => _opfsReconciled);
+    const reopen = pg.getByRole('button', { name: /Reopen file:/ });
+    await reopen.click();
+    await waitFn(pg, () => !Array.from(ioCard.querySelectorAll('button')).some(b => b.disabled));
+    assert.deepEqual(await pg.evaluate(async () => [diskTargetOpen(), _welcomeOpen,
+      await (await (await idbGet(LASTFILE_KEY)).handle.getFile()).text()]), [false, true, '<other/>']);
+    await pg.evaluate(async () => {
+      const fh = (await idbGet(LASTFILE_KEY)).handle;
+      const writer = await fh.createWritable();
+      await writer.write(toOpml(root)); await writer.close();
+      FileSystemFileHandle.prototype.requestPermission = () => new Promise(resolve => {
+        window.allowReopen = () => resolve('granted');
+      });
+    });
+    await pg.evaluate(() => { window.reopenButton = Array.from(ioCard.querySelectorAll('button')).find(b => b.textContent.startsWith('Reopen file:')); });
+    await reopen.click();
+    await pg.evaluate(() => {
+      const replacement = mkRoot(); replacement.children = [mkNode('replacement')];
+      adoptDoc(replacement); window.allowReopen();
+    });
+    await waitFn(pg, () => !window.reopenButton.disabled);
+    assert.deepEqual(await pg.evaluate(() => [root.children[0].text, diskTargetOpen()]), ['replacement', false]);
+    await ctx.close();
+  });
+
+  test('#1923 large outline publication and inventory', { skip: skip() }, async t => {
+    const origin = swOrigin(), url = await origin.listen();
+    t.after(() => origin.close());
+    const ctx = await newTestContext({ serviceWorkers: 'block' });
+    await enableRevisionFixture(ctx, url);
+    const pg = await ctx.newPage(); await pg.goto(url);
+    await waitFn(pg, () => _opfsReconciled && _welcomeOpen);
+    const result = await pg.evaluate(async () => {
+      const doc = mkRoot(); doc.docId = 'large'; doc.children = [mkNode('initial')];
+      adoptDoc(doc);
+      doc.children = Array.from({ length: 5000 }, (_, i) => mkNode('Line ' + i));
+      const ms = [];
+      for (let i = 0; i < 6; i++) {
+        doc.children[0].text = 'edit ' + i;
+        const start = performance.now();
+        if (!await writeDocumentRevision(capturePayloadOf(doc))) throw Error('large save failed');
+        ms.push(Math.round(performance.now() - start));
+      }
+      const start = performance.now();
+      const inventory = await readBrowserCopies();
+      return { ms, scan: Math.round(performance.now() - start), issues: inventory.issues.length,
+        retained: inventory.candidates.map(c => JSON.parse(c.raw).root.children[0].text).sort() };
+    });
+    t.diagnostic(JSON.stringify(result));
+    assert.equal(result.issues, 0);
+    assert.deepEqual(result.retained, ['edit 0', 'edit 4', 'edit 5']);
+    await ctx.close();
+  });
+
   test('#1923 gated boot imports legacy bytes before choosing an independent copy, without seeding the shared file', { skip: skip() }, async t => {
     const origin = swOrigin(), url = await origin.listen();
     t.after(() => origin.close());
@@ -270,7 +373,44 @@ export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fres
     await ctx.close();
   });
 
-  test('#1923 retention keeps two verified generations and stops at a stale-parent fork', { skip: skip() }, async t => {
+  test('#1923 restore rotates on time, protects the outgoing edit and never follows a reused id', { skip: skip() }, async t => {
+    const origin = swOrigin(), url = await origin.listen();
+    t.after(() => origin.close());
+    const ctx = await newTestContext({ serviceWorkers: 'block' });
+    await enableRevisionFixture(ctx, url);
+    const pg = await ctx.newPage(); await pg.goto(url);
+    await waitFn(pg, () => _opfsReconciled && _welcomeOpen);
+    const result = await pg.evaluate(async () => {
+      const doc = mkRoot(); doc.docId = 'same'; doc.children = [mkNode('first')];
+      adoptDoc(doc);
+      const save = async text => {
+        doc.children[0].text = text;
+        if (!await writeDocumentRevision(capturePayloadOf(doc))) throw Error('not saved');
+      };
+      await save('first'); await save('second'); await save('third'); await save('fourth');
+      const checkpoint = () => earlierVersionForCurrentDoc()?.root.children[0].text;
+      const before = checkpoint();
+      const now = Date.now;
+      Date.now = () => now() + SNAPSHOT_EVERY_MS + 1;
+      try { await save('fifth'); } finally { Date.now = now; }
+      const rotated = checkpoint();
+      const locks = navigator.locks;
+      Object.defineProperty(navigator, 'locks', { configurable: true, value: null });
+      const refused = await restoreEarlierVersion();
+      const unchanged = root.children[0].text;
+      Object.defineProperty(navigator, 'locks', { configurable: true, value: locks });
+      const restored = await restoreEarlierVersion();
+      const after = root.children[0].text, reverse = checkpoint();
+      const replacement = mkRoot(); replacement.docId = 'same'; replacement.children = [mkNode('new')];
+      adoptDoc(replacement);
+      return [before, rotated, refused, unchanged, restored, after, reverse, hasEarlierVersion(),
+        localStorage.getItem(AUTOSAVE_PREV_KEY)];
+    });
+    assert.deepEqual(result, ['first', 'third', false, 'fifth', true, 'third', 'fifth', false, null]);
+    await ctx.close();
+  });
+
+  test('#1923 retention keeps a checkpoint and two verified generations and stops at a stale-parent fork', { skip: skip() }, async t => {
     for (const local of [false, true]) {
       const origin = swOrigin(), url = await origin.listen();
       t.after(() => origin.close());
@@ -304,8 +444,8 @@ export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fres
         await save('five'); await save('six');
         return [before.map(text).sort(), fork.store, (await scan()).map(text).sort(), localStorage.getItem(AUTOSAVE_KEY) === legacy];
       }, local);
-      assert.deepEqual(result, [['four', 'original', 'three'], local ? 'v2-local' : 'v2-opfs',
-        ['five', 'fork', 'four', 'original', 'six', 'three'], true]);
+      assert.deepEqual(result, [['four', 'one', 'original', 'three'], local ? 'v2-local' : 'v2-opfs',
+        ['five', 'fork', 'four', 'one', 'original', 'six', 'three'], true]);
       await ctx.close();
     }
   });

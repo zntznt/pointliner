@@ -73,6 +73,10 @@ function applyAutosaveData(data) {
 function earlierVersionForCurrentDoc() {
   try {
     if (!root || !root.docId) return null;
+    if (USE_DOCUMENT_REVISIONS) {
+      if (revisionWriter?.owner !== restoreOwner || revisionWriter.id !== root.docId) return null;
+      return decodeRestorePoint({ prev: revisionWriter.earlier, owner: revisionWriter.owner }, root.docId, restoreOwner);
+    }
     return decodeRestorePoint(readPrevVersions()[root.docId], root.docId, restoreOwner);
   } catch (_) { return null; }
 }
@@ -93,6 +97,15 @@ async function restoreEarlierVersion() {
     if (recoveryTreeIssue(data.root, MAX_OPML_DEPTH)) { flashError('Could not read the earlier version'); return false; }
     const outgoing = capturePayloadOf(root);
     if (!outgoing) { flashError('Could not keep a copy of the current document'); return false; }
+    if (USE_DOCUMENT_REVISIONS) {
+      // Preserve the outgoing edit before switching. A failed save cancels restore.
+      const writer = createRevisionWriter();
+      const ack = await writer.enqueue(outgoing);
+      if (root !== original || fileBinding.handle !== target || documentEdits.generation !== generation) return false;
+      if (!ack.ok) { flashError('Could not save the current version. Nothing was replaced.'); return false; }
+      writer.earlier = outgoing;
+      revisionWriter = writer;
+    }
     if (data.sameDocument) {
       // A snapshot from before a rename must not rename the live file back.
       data.fileName = docLocation.name;
@@ -115,7 +128,7 @@ async function restoreEarlierVersion() {
     // Suppress the next autosave rotation so it cannot overwrite that provenance.
     _lastSnapshotAt = Date.now();
     const reverse = data.sameDocument ? outgoing : rekeyPayloadDocId(outgoing, root.docId);
-    const kept = stashPayloadAsPrev(reverse, root.docId, data.sameDocument);
+    const kept = USE_DOCUMENT_REVISIONS || stashPayloadAsPrev(reverse, root.docId, data.sameDocument);
     updateFmStatus();
     markDirty();
     render();

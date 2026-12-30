@@ -48,6 +48,58 @@ function browserBackupButton(raw, label) {
   return backup;
 }
 
+// Browser metadata never supplies a save target. A separate gesture opens
+// the current bytes from the remembered handle, not the preview beside it.
+async function rememberedRecoveryTarget() {
+  try {
+    const folder = hasWorkspace && await idbGet(WORKSPACE_KEY);
+    if (folder?.dir && folder.name) return folder;
+    const file = await idbGet(LASTFILE_KEY);
+    return file?.handle?.requestPermission && file.name ? file : null;
+  } catch { return null; }
+}
+
+function recoveryTargetButton(target) {
+  const button = document.createElement('button');
+  button.className = 'io-btn'; button.type = 'button';
+  const { dir, name } = target;
+  button.textContent = (dir ? 'Reopen folder: ' + dir.name + ' / ' : 'Reopen file: ') + name;
+  button.addEventListener('click', async () => {
+    const same = folderConnectionGuard(), generation = documentEdits.generation;
+    const current = () => button.isConnected && _welcomeOpen && same() && !diskTargetOpen() &&
+      documentEdits.generation === generation && docIsBlank(root);
+    if (!current() || button.disabled) return;
+    button.disabled = true;
+    try {
+      const source = dir || target.handle;
+      if (await source.requestPermission({ mode: 'readwrite' }) !== 'granted') throw Error('permission');
+      const handle = dir ? await dir.getFileHandle(name) : source;
+      const file = await handle.getFile();
+      const text = await file.text();
+      if (!current()) return;
+      // A file changed outside the app can still be valid XML. Never give
+      // a partial import or a non-outline an automatic write target.
+      const xml = new DOMParser().parseFromString(text, 'application/xml');
+      if (!xml.querySelector('opml > body') || xml.documentElement.tagName !== 'opml') throw Error('not OPML');
+      const tree = fromOpml(text);
+      if (tree.loadReport.newer || tree.loadReport.dropped.length) throw Error('incomplete');
+      if (dir) docLocation.connect(dir, target.id);
+      else fileVersions.recordText(handle, text);
+      adoptDoc(tree, { fileName: file.name, fileHandle: handle, workspaceFile: dir ? handle : null });
+      if (dir) {
+        fileVersions.observe(file);
+        startWorkspaceWatch();
+        registerWorkspaceTab();
+        refreshWorkspaceIndex();
+        renderDocTabs();
+      }
+    } catch {
+      if (current()) flashError('Could not reopen this file. Check access or choose a browser copy.');
+    } finally { button.disabled = false; }
+  });
+  return button;
+}
+
 async function openBrowserCopies(fromWelcome = false) {
   closeFileMenu();
   const title = 'Recover browser copies';
@@ -65,6 +117,11 @@ async function openBrowserCopies(fromWelcome = false) {
     const { candidates, issues } = await readBrowserCopies();
     if (!status.isConnected) return;
     const openCopy = USE_DOCUMENT_REVISIONS && fromWelcome && _welcomeOpen;
+    if (openCopy) {
+      const target = await rememberedRecoveryTarget();
+      if (!status.isConnected) return;
+      if (target) ioCard.appendChild(recoveryTargetButton(target));
+    }
     status.textContent = openCopy && candidates.length
       ? 'Open an independent copy or download it. Original files stay unchanged.'
       : candidates.length

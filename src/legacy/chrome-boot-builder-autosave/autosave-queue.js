@@ -16,15 +16,21 @@ function bufferClosingRevision() {
   } catch { /* quota or blocked: never report success; keep the unload guard */ }
 }
 
+function createRevisionWriter() {
+  return { owner: restoreOwner, id: root.docId,
+    enqueue: documentRevisionQueue(root.docId, publishRecoveryRevision, newRecoveryId, retireSupersededRevision) };
+}
+
 async function writeDocumentRevision(payload) {
   const pending = pendingRevision = { owner: restoreOwner, docId: root.docId, payload };
   try {
     if (!revisionWriter || revisionWriter.owner !== restoreOwner || revisionWriter.id !== root.docId) {
-      revisionWriter = { owner: restoreOwner, id: root.docId,
-        enqueue: documentRevisionQueue(root.docId, publishRecoveryRevision, newRecoveryId, retireSupersededRevision) };
+      revisionWriter = createRevisionWriter();
     }
-    const ack = await revisionWriter.enqueue(payload);
+    const writer = revisionWriter;
+    const ack = await writer.enqueue(payload);
     if (ack.ok) {
+      if (ack.earlier) writer.earlier = ack.earlier;
       if (pendingRevision === pending) pendingRevision = null;
       try {
         if (pending.key && localStorage.getItem(pending.key) === pending.raw) localStorage.removeItem(pending.key);
@@ -145,6 +151,7 @@ function maybeBackupNudge(size) {
 // #1923 uses one queue per open document, not per possibly duplicated id.
 function documentRevisionQueue(docId, publish, allocate, retire = null) {
   const recent = [];
+  let pinnedAt = 0, earlier;
   const lineageId = allocate();
   let head = null, generation = 0, tail = Promise.resolve();
   return payload => {
@@ -157,16 +164,31 @@ function documentRevisionQueue(docId, publish, allocate, retire = null) {
     const result = tail.then(async () => {
       const record = { version: 2, docId, lineageId, revisionId, parentRevisionId: head, kind: 'live', payload };
       let ack;
-      try { ack = await publish(record); } catch { ack = { ok: false, reason: 'publication failed' }; }
+      try { ack = await publish(record, !!retire); } catch { ack = { ok: false, reason: 'publication failed' }; }
       if (ack.ok) {
         head = revisionId;
         if (retire) {
-          recent.push({ record, store: ack.store });
-          if (recent.length > 2) {
-            const oldest = recent.shift();
-            // Retention must never turn a verified write into a failure.
-            try { await retire(oldest, recent[0], recent[1]); } catch { /* retain extra history */ }
+          // Cache exactly the verified bytes, not another copy of each large payload.
+          const { raw, ...receipt } = ack;
+          ack = receipt;
+          recent.push({ record: { docId, lineageId, revisionId, parentRevisionId: record.parentRevisionId, kind: record.kind },
+            store: ack.store, raw });
+          if (recent.length === 2) {
+            pinnedAt = Date.now();
+            earlier = JSON.parse(recent[0].raw).payload;
           }
+          if (recent.length === 4) {
+            // Keep a rolling checkpoint in addition to the last two edits.
+            const rotate = Date.now() - pinnedAt >= SNAPSHOT_EVERY_MS;
+            const victim = rotate ? 0 : 1;
+            try { await retire(recent, victim); } catch { /* retain extra history */ }
+            recent.splice(victim, 1);
+            if (rotate) {
+              pinnedAt = Date.now();
+              earlier = JSON.parse(recent[0].raw).payload;
+            }
+          }
+          if (earlier) ack = { ...ack, earlier };
         }
       }
       return { ...ack, revisionId, latest: ticket === generation };

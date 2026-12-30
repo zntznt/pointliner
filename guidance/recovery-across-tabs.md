@@ -140,11 +140,19 @@ The gated writer protects pending saves on beforeunload. A rejected write
 keeps the document dirty and offers Save to file. A new edit can retry.
 A document switch retires the old acknowledgement, even on a reused id.
 
-Retention only considers three consecutive acknowledgements by the same
-open queue. Under the publication lock, all three must match exactly in
-one store, in a single unbranched lineage, with a complete inventory.
-Only then may the oldest be retired. A fork, a blocked scan, an earlier
-cleanup failure or a store transition can leave extra history. Imports and
+Reopening disk content is a separate action. The remembered folder takes
+precedence over a standalone handle. The chooser requests permission, reads
+the actual file, checks the outline and verifies the user has not left Welcome.
+An unreadable, partial or newer-format outline is never rebound by this path.
+
+An open queue keeps the last two verified edits plus a checkpoint rotated
+after five minutes of editing. Before pruning, all four records must match
+their acknowledged bytes in one store under the publication lock. The pinned
+checkpoint can be separated from the latest three by a gap. Until rotation
+the oldest of those three is retired; on rotation the old checkpoint retires.
+A restore first verifies a fresh copy of the outgoing state for reverse restore.
+Matching ids from a different open never grant access to the queue.
+A fork, a blocked scan, an earlier cleanup failure or a store transition can leave extra history. Imports and
 legacy originals are never candidates. This is not an origin-wide size cap.
 
 ## Proposed sequence (not enabled)
@@ -192,7 +200,7 @@ legacy originals are never candidates. This is not an origin-wide size cap.
    substitute. Keep legacy originals and the foreign-copy fallback until the
    staged replacement passes. No automated deletion of legacy data in this plan.
 
-Before enabling writes, resolve file and folder reopening with recovery,
-define a policy for retained extra histories and rolling versions independent of
-the two recent edits. Measure full-scan cost for large documents. Test
+Before enabling writes, define a policy for retained extra histories across
+repeated opens. The 5,000-point browser fixture reports publication and scan
+times rather than imposing a machine-specific time limit. Test
 backgrounding and termination on native mobile hardware separately.

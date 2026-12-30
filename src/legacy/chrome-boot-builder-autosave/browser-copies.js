@@ -1,6 +1,6 @@
 const RECOVERY_PREFIX = 'pointliner_recovery_v2:', RECOVERY_FOLDER = 'pointliner-recovery-v2';
 // The live boot readers collapse missing and blocked reads. Recovery must distinguish them.
-async function readBrowserCopies(revisions = []) {
+async function readBrowserCopies(revisions = [], verifiedIds = null) {
   const issues = [];
   const readLocal = key => {
     try { return localStorage.getItem(key); } catch { return undefined; }
@@ -40,7 +40,10 @@ async function readBrowserCopies(revisions = []) {
       }
     } catch { issues.push({ store, reason: 'unavailable' }); }
   }
-  const result = inventoryLegacyRecovery({ local, previous, opfs, revisions }, MAX_OPML_DEPTH);
+  // Retention checks its acknowledged envelopes byte for byte. Avoid decoding
+  // thousands of points again; still validate every other record for conflicts.
+  const unknown = verifiedIds ? revisions.filter(r => !verifiedIds.has(r.slot)) : revisions;
+  const result = inventoryLegacyRecovery({ local, previous, opfs, revisions: unknown }, MAX_OPML_DEPTH);
   result.issues.push(...issues);
   return result;
 }

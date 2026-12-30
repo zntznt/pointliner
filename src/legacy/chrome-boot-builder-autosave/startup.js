@@ -2,24 +2,15 @@
 // An embedded snapshot is installed directly, without either path.
 if (loadedFromEmbed) initializeLoadedDocument();
 ensureDocId(root);
-syncVerbosityClass();   // #586: paint the default (guided) verbosity class at boot — a fresh boot has no
-                        // autosave-restore call, so without this body carries no v-* class.
-syncRollLogLabel();     // #1405: root.rollLog is per-DOCUMENT, and the toolbar toggle is always
-                        // visible, so it must be derived at boot rather than left at its markup
-                        // default.
+syncVerbosityClass();
+syncRollLogLabel();
 render();
 updateTitle();
 refreshIcons();
-// UXP-126's Start-blank door now belongs to showExamplesDoc, the one path that puts the tour on
-// screen. It must NOT fire for the #1192 blank first-run: there the chooser is the door, and an
-// "these are live examples" banner over a blank document would be describing nothing.
-// Platform-correct the search box's shortcut chip on load. The HTML hardcodes ⌘F;
-// on Windows/Linux it must read Ctrl+F. (openFileMenu also fixes it, but the search
-// chip is visible immediately, before the File menu is ever opened.)
+// Show the platform shortcut before the File menu first opens.
 { const sk = document.getElementById('search-key'); if (sk) sk.textContent = fmtKey('F'); }
 
 // No recovered browser payload grants authority to overwrite a remembered file.
-let recoveryChoiceRequired = USE_DOCUMENT_REVISIONS;
 const opfsReconciled = (async function reconcileOpfsOnBoot() {
   if ((!hasOPFS && !USE_DOCUMENT_REVISIONS) || loadedFromEmbed || fileBinding.folderHandle) { _opfsReconciled = true; return; }
   // First run adopts a blank root under Welcome later in this same script.
@@ -32,7 +23,8 @@ const opfsReconciled = (async function reconcileOpfsOnBoot() {
       const welcome = ioCard.firstElementChild;
       const migration = await importRecoveryCopies();
       const inventory = await readBrowserCopies();
-      recoveryChoiceRequired = !migration.ok || !!inventory.candidates.length || !!inventory.issues.length;
+      const recoveryChoiceRequired = !migration.ok || !!inventory.candidates.length || !!inventory.issues.length ||
+        !!(await rememberedRecoveryTarget());
       if (recoveryChoiceRequired && _welcomeOpen && welcome === ioCard.firstElementChild &&
           root === initialRoot && documentEdits.generation === initialEdit && !diskTargetOpen()) {
         await openBrowserCopies(true);
@@ -115,7 +107,7 @@ requestAnimationFrame(() => {
 // kept, the write target is rebound, and when the file lacks that copy the doc is marked unsaved so
 // the normal debounce writes it (a tab switch flushes it first, too).
 if (hasWorkspace) (async function reopenStoredWorkspace() {
-  if (loadedFromEmbed) return;                  // a shared snapshot is authoritative
+  if (loadedFromEmbed || USE_DOCUMENT_REVISIONS) return;
   let revision = docLocation.folderRevision;
   try {
     const stored = await idbGet(WORKSPACE_KEY);
@@ -126,19 +118,10 @@ if (hasWorkspace) (async function reopenStoredWorkspace() {
     if (!stored.id) await idbSet(WORKSPACE_KEY, { dir, name, id });   // connected before folders had a mark
     const perm = await dir.queryPermission({ mode: 'readwrite' });   // no gesture needed
     await opfsReconciled;   // finish restoring before either automatic or manual reconnect
-    if (recoveryChoiceRequired) return;
     if (docLocation.folderRevision !== revision) return;
     if (perm === 'granted') {
-      // This async reopen (#1208) resolves AFTER first-run put a blank doc (+ the Welcome chooser)
-      // on screen, and reopenWorkspaceDoc → adoptDoc replaces `root` wholesale and wipes the undo
-      // stack, so words typed into that blank canvas in the meantime would vanish. The folder doc is still
-      // authoritative for a RETURNING user (you connected this folder), but the fresh typing must be
-      // recoverable — the same "never silent, never unrecoverable" doctrine as every other losing-copy
-      // path here (#729/#845). Capture BEFORE the adopt; stash AFTER, rekeyed to the doc now on screen
-      // so File → Restore earlier version surfaces it (the newFile/reopenWorkspaceDoc unknownIdentity
-      // precedent). docIsBlank, not `dirty`: a pristine first-run canvas has nothing to lose.
-      // #1785: only a first-run canvas holds "text you just started"; a returning user's restored
-      // document is the folder doc itself, which reopenWorkspaceDoc already reconciled.
+      // The user may have started typing before the folder permission arrived.
+      // Preserve a nonblank first-run canvas under the adopted document's restore key.
       const typedId = root && root.docId;
       const firstRunTyped = !_restoredFromAutosave && !docIsBlank(root) ? capturePayloadOf(root) : null;
       docLocation.connect(dir, id);
@@ -178,10 +161,10 @@ if (hasWorkspace) (async function reopenStoredWorkspace() {
 if (hasFSA) (async function reopenStoredFile() {
   const generation = reopenGeneration;
   const current = () => generation === reopenGeneration && !fileBinding.handle && !fileBinding.folderHandle && !docLocation.directory && !docLocation.pending;
-  if (loadedFromEmbed || docLocation.directory || docLocation.pending) return;   // a folder tier is handling reopen
+  if (loadedFromEmbed || USE_DOCUMENT_REVISIONS || docLocation.directory || docLocation.pending) return;   // a folder tier is handling reopen
   try {
     await bootReconciled;
-    if (recoveryChoiceRequired || !current()) return;
+    if (!current()) return;
     const stored = await idbGet(LASTFILE_KEY);
     if (!stored?.handle) return;
     const matches = () => current() && docLocation.name === stored.name && docLocation.standaloneKey && docLocation.standaloneKey === stored.standaloneKey;

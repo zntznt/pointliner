@@ -3844,6 +3844,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `revisionWriter`
 - `pendingRevision`
 - `bufferClosingRevision` — The publication lock may outlive this page. Give the shipped reader an
+- `createRevisionWriter`
 - `writeDocumentRevision`
 - `scheduleAutosave`
 - `_persistAsked`
@@ -3918,6 +3919,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 - `browserCopyRow` — Reading a browser copy must not attach its file or render its pills.
 - `browserBackupButton`
+- `rememberedRecoveryTarget` — Browser metadata never supplies a save target. A separate gesture opens
+- `recoveryTargetButton`
 - `openBrowserCopies`
 
 [`src/legacy/chrome-boot-builder-autosave/welcome-and-import.js`](../src/legacy/chrome-boot-builder-autosave/welcome-and-import.js)
@@ -3938,6 +3941,5 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/chrome-boot-builder-autosave/startup.js`](../src/legacy/chrome-boot-builder-autosave/startup.js)
 
-- `recoveryChoiceRequired` — No recovered browser payload grants authority to overwrite a remembered file.
-- `opfsReconciled`
+- `opfsReconciled` — No recovered browser payload grants authority to overwrite a remembered file.
 - `bootReconciled`

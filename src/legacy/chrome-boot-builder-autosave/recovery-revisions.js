@@ -8,7 +8,7 @@ async function withRecoveryLock(name, work) {
 }
 
 // Verify the same immutable bytes that were validated, even if the caller edits during the lock wait.
-async function publishRecoveryRevision(record) {
+async function publishRecoveryRevision(record, includeBytes = false) {
   const invalid = { ok: false, reason: 'invalid revision' };
   let raw, slot, payload;
   try {
@@ -23,6 +23,7 @@ async function publishRecoveryRevision(record) {
   return withRecoveryLock('publish', async () => {
     const key = RECOVERY_PREFIX + slot, name = slot + '.json';
     const local = { ok: true, store: 'v2-local' }, opfs = { ok: true, store: 'v2-opfs' };
+    if (includeBytes) local.raw = opfs.raw = raw;
     const conflict = { ok: false, reason: 'revision conflict' };
     const text = async handle => (await handle.getFile()).text();
     let current, folder, found;
@@ -83,24 +84,23 @@ async function publishRecoveryRevision(record) {
 
 // Only the open queue knows which revisions it actually published. Never infer
 // ownership from a docId, a timestamp, or even a lineage found during discovery.
-// Re-read the exact three bytestrings under the publication lock. On a fork,
+// Re-read the exact published bytes under the publication lock. On a fork,
 // a missing store, or ambiguous provenance, leave extra history instead.
-async function retireSupersededRevision(oldest, previous, newest) {
+async function retireSupersededRevision(chain, victim) {
   if (!USE_DOCUMENT_REVISIONS) return;
   await withRecoveryLock('publish', async () => {
-    const chain = [oldest, previous, newest];
-    const { store, record: first } = oldest;
+    const { store, record: first, raw: expected } = chain[victim];
     const ids = new Set(chain.map(entry => entry.record.revisionId));
-    if (ids.size !== 3 || ids.has(first.parentRevisionId)) return;
+    if (ids.size !== 4 || ids.has(chain[0].record.parentRevisionId)) return;
     const revisions = [];
-    const inventory = await readBrowserCopies(revisions);
+    const inventory = await readBrowserCopies(revisions, ids);
     if (inventory.issues.length) return;
     for (const [i, entry] of chain.entries()) {
       const r = entry.record;
       if (entry.store !== store || r.kind !== 'live' || r.docId !== first.docId ||
-          r.lineageId !== first.lineageId || (i && r.parentRevisionId !== chain[i - 1].record.revisionId)) return;
+          r.lineageId !== first.lineageId || (i >= 2 && r.parentRevisionId !== chain[i - 1].record.revisionId)) return;
       const matches = revisions.filter(item => item.slot === r.revisionId);
-      if (matches.length !== 1 || matches[0].store !== store || matches[0].raw !== JSON.stringify(r)) return;
+      if (matches.length !== 1 || matches[0].store !== store || matches[0].raw !== entry.raw) return;
     }
     for (const { slot, raw } of revisions) {
       if (ids.has(slot)) continue;
@@ -109,12 +109,12 @@ async function retireSupersededRevision(oldest, previous, newest) {
     }
     if (store === 'v2-local') {
       const key = RECOVERY_PREFIX + first.revisionId;
-      if (localStorage.getItem(key) === JSON.stringify(first)) localStorage.removeItem(key);
+      if (localStorage.getItem(key) === expected) localStorage.removeItem(key);
     } else if (store === 'v2-opfs') {
       const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle(RECOVERY_FOLDER);
       const name = first.revisionId + '.json';
       const file = await folder.getFileHandle(name);
-      if (await (await file.getFile()).text() === JSON.stringify(first)) await folder.removeEntry(name);
+      if (await (await file.getFile()).text() === expected) await folder.removeEntry(name);
     }
   });
 }
