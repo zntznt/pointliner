@@ -19082,7 +19082,7 @@ function autoGrowCapInput(el) { el.style.height = 'auto'; el.style.height = Math
 
 function capInputKeydown(e) {
   // Candidate selection belongs to the IME, not Capture or the document shortcuts.
-  if (e.isComposing || e.keyCode === 229) { e.stopPropagation(); return; }
+  if (isImeKey(e)) { e.stopPropagation(); return; }
   // ⌘/Ctrl+Shift+<N> switches the target slot in place (no reopen). e.code so macOS
   // Option-glyphs don't apply; stopPropagation so the global handler doesn't also fire.
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && /^Digit[0-9]$/.test(e.code)) {
@@ -19354,6 +19354,7 @@ function renderJournalStrip() {
   input.spellcheck = true;
   input.addEventListener('input', () => { input.dataset.typed = '1'; journalDraft = input.value; goBtn.disabled = !input.value.trim(); autoGrowCapInput(input); });
   input.addEventListener('keydown', e => {
+    if (isImeKey(e)) { e.stopPropagation(); return; }
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); doJournalAdd(); }
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeJournalStrip(); } // #1515: a handled key stops here; draft survives (§6)
     else if (!stripKeyEscapes(e)) e.stopPropagation();   // #1519: edits stay, listed global chords pass
@@ -19661,6 +19662,7 @@ function renderChronicleStrip() {
   input.spellcheck = true;
   input.addEventListener('input', () => { input.dataset.typed = '1'; chronicleDraft = input.value; goBtn.disabled = !input.value.trim(); autoGrowCapInput(input); });
   input.addEventListener('keydown', e => {
+    if (isImeKey(e)) { e.stopPropagation(); return; }
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); doChronicleAdd(); }
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeChronicleStrip(); }   // #1515: a handled key stops here
     else if (!stripKeyEscapes(e)) e.stopPropagation();   // #1519: edits stay, listed global chords pass

@@ -211,7 +211,7 @@ function autoGrowCapInput(el) { el.style.height = 'auto'; el.style.height = Math
 
 function capInputKeydown(e) {
   // Candidate selection belongs to the IME, not Capture or the document shortcuts.
-  if (e.isComposing || e.keyCode === 229) { e.stopPropagation(); return; }
+  if (isImeKey(e)) { e.stopPropagation(); return; }
   // ⌘/Ctrl+Shift+<N> switches the target slot in place (no reopen). e.code so macOS
   // Option-glyphs don't apply; stopPropagation so the global handler doesn't also fire.
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && /^Digit[0-9]$/.test(e.code)) {
