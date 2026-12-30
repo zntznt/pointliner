@@ -94,7 +94,7 @@ const server = createServer(async (req, res) => {
   } else { res.writeHead(404); res.end(); }
 });
 async function wait(stage) {
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 180; i++) {
     if (events.has('error')) throw Error(events.get('error').error);
     if (events.has(stage)) return events.get(stage);
     await delay(300);
@@ -118,7 +118,8 @@ try {
     console.log('Safari simulator:', chosen);
     id = sim('create', 'Pointliner disposable recovery', chosen.type, chosen.runtime);
     assert.match(id, /^[0-9A-F-]{36}$/i);
-    sim('bootstatus', id, '-b');
+    // Cold CI devices can spend several minutes migrating iOS on first boot.
+    execFileSync('xcrun', ['simctl', 'bootstatus', id, '-b'], { timeout: 360000, stdio: 'inherit' });
     console.log('Simulator booted');
   } else {
     const { mkdtemp } = await import('node:fs/promises');
