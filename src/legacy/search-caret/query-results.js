@@ -67,13 +67,22 @@ function queryRows(expr, rootNode, hostId, cap = QUERY_ROW_CAP) {
 // number. Empty query / empty scope → the reducer's identity (0, or ±∞ for min/max), silent
 // like count("query") — an empty match is a valid dynamic answer here, not a typo signal. Pure
 // when seqs/vars are passed.
-function queryReduce(fn, expr, prop, scope, seqs = allSequences(), vars = collectVars()) {
+// Explain passes a visitor on demand, never through the render memo. A query count
+// contributes one per hit even when the point carries no numeric property.
+function queryReduce(fn, expr, prop, scope, seqs = allSequences(), vars = collectVars(), visit) {
   const terms = parseSearchQuery(expr || '');
   if (!terms.length || !scope) return reduceAgg(fn, []);
   const matches = collectScoped(scope, Infinity).filter(c => queryMatchesNode(terms, c, seqs, vars));
-  if (fn === 'count') return matches.length;
+  if (fn === 'count') {
+    if (visit) for (const c of matches) visit(c, 1);
+    return matches.length;
+  }
   const vals = [];
-  for (const c of matches) { const v = childPropNumber(c, prop); if (v !== null) vals.push(v); }
+  for (const c of matches) {
+    const v = childPropNumber(c, prop);
+    if (visit) visit(c, v);
+    if (v !== null) vals.push(v);
+  }
   return reduceAgg(fn, vals);
 }
 // The live-document door to queryReduce for expandAggExpr's pills. A doc-wide reducer walks every
@@ -111,7 +120,11 @@ function queryReduceFolder(fn, expr, prop) {
   const gen = workspaceIndex?.gen || 0;
   if (gen !== _qrfGen || _varsVer !== _qrfVer) { _qrfMemo.clear(); _qrfGen = gen; _qrfVer = _varsVer; }
   const k = fn + '\x00' + (expr || '') + '\x00' + (prop || '');
-  if (_qrfMemo.has(k)) return _qrfMemo.get(k);
+  if (!_qrfMemo.has(k)) _qrfMemo.set(k, reduceFolderMatches(fn, expr, prop));
+  return _qrfMemo.get(k);
+}
+// The uncached walk is shared with Explain so even a warm memo yields all rows.
+function reduceFolderMatches(fn, expr, prop, visit) {
   const terms = parseSearchQuery(expr || '');
   let v;
   if (!terms.length) v = reduceAgg(fn, []);
@@ -119,7 +132,7 @@ function queryReduceFolder(fn, expr, prop) {
     const needsCtx = terms.some(t => t.kind === 'is');
     const needsLinks = terms.some(t => (t.kind === 'is' && (t.value === 'broken' || t.value === 'orphan')) || (t.kind === 'has' && t.value === 'backlink'));
     const vals = []; let count = 0;
-    for (const [, r] of wsAllDocRoots()) {
+    for (const [docId, r] of wsAllDocRoots()) {
       if (!r) continue;
       const seqs = allSequences(r);
       const vars = needsCtx ? collectVars(r) : undefined;
@@ -128,8 +141,10 @@ function queryReduceFolder(fn, expr, prop) {
       (function walk(n, anc) {
         for (const c of (n.children || [])) {
           if (queryMatchesNode(terms, c, seqs, vars, links, anc)) {
+            const pv = fn === 'count' ? 1 : childPropNumber(c, prop);
+            if (visit) visit(c, pv, docId);
             if (fn === 'count') count++;
-            else { const pv = childPropNumber(c, prop); if (pv !== null) vals.push(pv); }
+            else if (pv !== null) vals.push(pv);
           }
           walk(c, extendAncTagText(anc, c.text, tagStates));
         }
@@ -137,7 +152,6 @@ function queryReduceFolder(fn, expr, prop) {
     }
     v = fn === 'count' ? count : reduceAgg(fn, vals);
   }
-  _qrfMemo.set(k, v);
   return v;
 }
 

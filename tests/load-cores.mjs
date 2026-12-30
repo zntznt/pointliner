@@ -387,7 +387,7 @@ export function loadCores() {
 
     'toggleSavedSearch','isSavedSearch',
     'tallyMarkers','progressCount','formatProgressCookie','countHiddenDone',
-    'childPropNumber','totalBesideTip','totalDoorLabel','emptyRollupTip','propExprValue','propScalar','parseDuration','formatDuration','rollupFmt','rowPropVars','aggregateChildren','reduceAgg','queryReduce','queryReduceMemo','queryReduceFolder','queryRowsFolder','wsAllDocRoots','expandAggExpr','mathPrepassErrs','firstEmptyRollup','childrenComputePillsNotProp','queryReducerLeaf','wordsScopeLeaf','countWords','subtreeWords',
+    'childPropNumber','totalBesideTip','totalDoorLabel','emptyRollupTip','propExprValue','propScalar','parseDuration','formatDuration','rollupFmt','rowPropVars','aggregateChildren','reduceAgg','queryReduce','queryReduceMemo','queryReduceFolder','reduceFolderMatches','queryRowsFolder','wsAllDocRoots','expandAggExpr','mathPrepassErrs','firstEmptyRollup','childrenComputePillsNotProp','queryReducerLeaf','wordsScopeLeaf','countWords','subtreeWords',
     'parseUnitDecls','unitTable','normalizeUnits','convertUnits','splitArgsTopLevel','replaceConvert','unitsToText', // #875 units
     'convertFailKind','convertUnitErrToken','unknownUnitPhrase',   // #1500: WHICH of convert()'s four failures happened
     'resolveScopeDepth','collectScoped',
@@ -422,7 +422,7 @@ export function loadCores() {
     'propDeclParts','setProp','parsePropSlash','parsePropArg','propWriteRoute','parsePropLines','fieldNudgeKey','isLongDecimal','parseBaseSlash','dateDeclParts',   // LEAN FLOOR: inline-stub prop/date + /base:RxC (parsePropArg: #1119, the case-preserving payload half)
     'splitForSibling', 'inFence', 'mergeUpText', 'mergeBodyText', 'aggHasSkippedValues', 'setDateProp',
     'editableText', 'editableTextBlocks',   // #1612: an editor's text, minus the browser's placeholder <br>
-    'auditAgg', 'auditTitle', 'isAuditableAgg',   // #1284/#1321: explain-this-number audit + its cheap shape gate
+    'auditAgg', 'auditTerms', 'auditTitle', 'isAuditableAgg',   // #1284/#1321: explain-this-number audit + its cheap shape gate
     'dateSeries',   // #1297: the pure date-series generator (start, step, end → epochs, capped)
     'addTagToText',   // #1285: append a tag to a point's text, deduped + sanitized (bulk-tag-by-search)
     'docToReadonlyHtml', 'readonlyExportCsp', 'nodeToReadonlyHtml', 'readonlyPoints', 'readonlyStatic', 'readonlyFootnotes', 'baseReadonlyHtml', 'todoLineHtml', 'checkVerdictHtml', 'readonlyDocTitle',   // #1282: read-only shareable page

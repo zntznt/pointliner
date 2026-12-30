@@ -64,7 +64,7 @@ function renderMathPill(key, m, opts = {}) {
   // Give a rollup total a VISIBLE front door to Explain this number (P2, #1321): a magnifier beside
   // the pencil that opens the same breakdown, so a click is not the format editor alone. It carries the
   // .math-edit class so it inherits the hover-reveal, focus and keyboard-activation the pencil already has;
-  // .math-explain is only the click hook. Gated to auditable child-prop rollups (the shape the breakdown
+  // .math-explain is only the click hook. Gated to auditable rollups (the shape the breakdown
   // reads), so a plain {= 2*pi*r} keeps just the pencil. Suppressed in a non-interactive preview.
   const explain = (opts.preview || !isAuditableAgg(m && m.expr)) ? ''
     : `<span class="math-edit math-explain" role="button" tabindex="-1" aria-label="Explain this number" title="Explain this number: see every point that went into it"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></span>`;
@@ -130,8 +130,8 @@ function renderMathPill(key, m, opts = {}) {
   const boolCls = isBoolPill ? (fresh === 1 ? ' math-bool-true' : ' math-bool-false') : '';
   // 4c: a folder-scoped reducer (`…, folder)` after a quoted query) mixes the live doc with
   // other documents AS SAVED — say so in the tooltip/aria so the staleness is visible (P4).
-  const folderTip = /"[^"]*"\s*,[^)]*\bfolder\s*\)/.test(m.expr)
-    ? ' Folder totals count other documents as saved.' : '';
+  const folderTip = /"[^"]*"\s*,[^)]*\bfolder\s*\)/.test(foldAggCase(m.expr))
+    ? (workspaceIndex?.roots ? ' Folder totals count other documents as saved.' : ' This document only — no folder connected.') : '';
   // UXP-232: count("is:blocked") returns 0, not null, so the math-err branch never fires and this
   // renders as a confident success. A number sitting in a document reads as computed truth, which
   // makes this the surface where a wrong answer persists longest. The reason belongs on the PILL,
@@ -147,7 +147,7 @@ function renderMathPill(key, m, opts = {}) {
     || emptyExtremalProp(m.expr, fresh);   // #1449: …and the QUOTED-search form of min/max, which its regex cannot see
   if (emptyProp) {
     const beside = totalBesideTip(m.expr, cookieNode, emptyProp, cookieNode && parentOf(cookieNode.id));
-    const tip = beside || emptyRollupTip(m.expr, cookieNode, emptyProp);
+    const tip = (beside || emptyRollupTip(m.expr, cookieNode, emptyProp)) + folderTip;
     return `<span class="math-roll math-empty" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}" data-recipe="${escQ(tip)}"`
       + ` aria-label="Math ${escQ(m.expr)}: nothing matched. ${escQ(tip)}">`
       + `<span class="math-ico"><i class="fa-solid fa-calculator"></i></span>`
@@ -200,6 +200,7 @@ function renderMathPill(key, m, opts = {}) {
       + `<span class="math-eq">=</span>`
       + `<span class="math-result">${escHtml(display)}</span>`
       + `<span class="math-empty-mark" aria-hidden="true">${escHtml(mark)}</span>`
+      + explain
       + pencil
       + `</span>`;
   }

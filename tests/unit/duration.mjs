@@ -88,9 +88,9 @@ export function registerDurationTests({ test, c, host, NC, nonEmpty, fnBody, bet
     assert.ok(fnBody(NC, 'resolveStatTarget').includes('readNumber(p.val)'), 'a stat property is what the reader reads');
     assert.ok(fnBody(NC, 'formatStatLike').includes('formatDuration(n)'), 'a duration stat writes back as h:mm');
     // every display of a rollup pill's value goes through rollupFmt, so no surface shows 2.0833333 beside a 2:05
-    const sites = nonEmpty([...NC.matchAll(/formatMathDisplay\((?:fresh|a\.result|v), (?:m\.expr|src), ([^)]*\)?)\)/g)].map(m => m[1]), 'rollup display sites');
+    const sites = nonEmpty([...NC.matchAll(/formatMathDisplay\((?:fresh|a\.result|v), (?:m\.expr|src|term), ([^)]*\)?)\)/g)].map(m => m[1]), 'rollup display sites');
     assert.deepEqual(sites.filter(a => !/^(rollupFmt\(|shown$)/.test(a)), [], 'every pill/export/Explain/query display inherits h:mm');
-    assert.ok(fnBody(NC, 'openPillAudit').includes('const shown = rollupFmt(node, m.expr, m.fmt)'), 'Explain computes it once');
+    assert.ok(fnBody(NC, 'openPillAudit').includes('const shown = rollupFmt(node, term, compound ? undefined : m.fmt)'), 'Explain computes it once');
     // every dialog that writes the shared record passes the box
     const calls = nonEmpty([...NC.matchAll(/parseNumFmt\(([^()]*)\)/g)].map(m => m[1]).filter(a => /\.sigfigs/.test(a)), 'parseNumFmt calls');
     assert.deepEqual(calls.filter(a => !/\.time$/.test(a)), [], 'no dialog drops the h:mm box');

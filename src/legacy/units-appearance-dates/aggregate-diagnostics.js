@@ -34,6 +34,8 @@ function firstEmptyRollup(expr, node, opts = {}) {
   const re = new RegExp(`\\b(?:${fns})\\s*\\(\\s*([A-Za-z_]\\w*)\\s*(?:,\\s*(self|children|subtree|\\d+)\\s*)?\\)`, 'g');
   let m;
   while ((m = re.exec(String(expr)))) {
+    // min(price, 2) compares two scalars; only a word can scope an extremum.
+    if (/^(?:min|max)/.test(m[0]) && /^\d+$/.test(m[2])) continue;
     const prop = m[1];
     const depth = m[2] === undefined ? 1 : resolveScopeDepth(m[2]);
     if (depth === null) continue;   // a bad scope is an #ERR concern, not an empty-match one

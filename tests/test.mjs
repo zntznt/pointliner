@@ -2266,7 +2266,7 @@ test('#1797 bareNumberRows / totalBareRows: a list of label-number lines becomes
   assert.match(c.emptyRollupTip('sum(cost)', { children: [row('Rent 1200'), row('Food 300')] }, 'cost'), /end in plain numbers, not cost properties\. Click \+ Total/);
   assert.match(c.emptyRollupTip('sum(cost)', { children: [row('Rent'), row('Food')] }, 'cost'), /Give each point below a cost, like \{prop cost: 1200\}.*Add ", subtree"/);
   assert.doesNotMatch(c.emptyRollupTip('sum(cost, subtree)', { children: [row('Rent')] }, 'cost'), /, subtree"/, 'a scope already named gets no hint to widen');
-  assert.match(fnBody(_src, 'renderMathPill'), /const tip = beside \|\| emptyRollupTip\(m\.expr, cookieNode, emptyProp\);/);
+  assert.match(fnBody(_src, 'renderMathPill'), /const tip = \(beside \|\| emptyRollupTip\(m\.expr, cookieNode, emptyProp\)\) \+ folderTip;/);
 });
 
 test('#1240 phase 4 wiring: the view bar is rendered, refreshed, and reuses the row builders', () => {
@@ -16631,7 +16631,7 @@ test('#1284 auditTitle: a row title is cleaned of markdown markers and pill/prop
 
 test('#1284 the audit is wired: a rollup pill offers "Explain this number", the panel shows the misses', () => {
   const cpa = fnBody(_src, 'collectPillActions');
-  assert.ok(cpa.includes('if (auditAgg(node, m.expr))') && cpa.includes('Explain this number'), 'a child-rollup math pill gets an Explain action, gated on auditAgg');
+  assert.ok(cpa.includes('if (isAuditableAgg(m.expr))') && cpa.includes('Explain this number'), 'a child-rollup math pill gets an Explain action, gated without walking the tree');
   assert.ok(cpa.includes('openPillAudit(node, m.key)'), 'the action opens the audit for that pill');
   const pa = fnBody(_src, 'openPillAudit');
   assert.ok(pa.includes('auditAgg(node, m.expr)'), 'the panel runs the same audit core');
@@ -16646,7 +16646,7 @@ test('#1321 isAuditableAgg: the cheap shape gate matches exactly the rollups aud
   assert.ok(c.isAuditableAgg('count(score, 2)'), 'a depth-scoped rollup too');
   assert.ok(c.isAuditableAgg('round(100 * sum(wins) / games)'), 'a rollup embedded in a bigger expr still shows the door');
   assert.ok(!c.isAuditableAgg('2 * pi * r'), 'a plain calculation has no rollup to explain');
-  assert.ok(!c.isAuditableAgg('sum("#task", cost)'), 'a QUERY reducer is not this breakdown (quoted arg)');
+  assert.equal(c.isAuditableAgg('sum("#task", cost)'), true, 'search totals can be explained');
   assert.ok(!c.isAuditableAgg('percentile(cost, 90)'), 'a non-rollup function is not audited');
   // it agrees with the full core on the auditable/non-auditable split (a real node with children)
   const head = c.mkNode('## Roster');
@@ -41227,6 +41227,67 @@ test('#1777 Edit variable lands on the value, and an Enter that cannot save says
   assert.match(fnBody(_src, 'openDueDateDialog'), /const first = focusKey === 'start' \? startF : focusKey === REPEAT_KEY \? repeatF : dueF;/, 'Schedule lands on the chip\'s date');
   assert.match(fnBody(_src, 'openInsertDialog'), /if \(!valid\(\)\) \{[^}]*return refuseDialogSave\(miss && inputs\[miss\.key\], miss \? `Not saved\. \$\{miss\.label\} is required\.` : 'Not saved\. Check the fields above\.'\);/,
     'the insert dialog sibling refuses out loud too');
+});
+
+test('Explain follows property depths and skips scalar extrema in compound expressions', () => {
+  assert.deepEqual(host(c.auditTerms('count("#food", folder) + sum(cost, doc)').map(t => t.scopeLabel)), ['folder', 'document']);
+  const n = c.mkNode('Parent'), kid = c.mkNode('Child');
+  n.props.push({ key: 'cost', val: '30' });
+  kid.props.push({ key: 'cost', val: '7' }, { key: 'limit', val: 'oops' });
+  n.children.push(kid);
+  for (const scope of ['children', 'self']) {
+    const expr = 'sum(cost, ' + scope + ')';
+    assert.ok(c.isAuditableAgg(expr));
+    const a = c.auditAgg(n, expr);
+    assert.equal(a.scopeLabel, scope);
+    assert.equal(a.contributors.length, scope === 'self' ? 0 : 1);
+    assert.equal(c.expandAggExpr(expr, n), '(' + a.result + ')');
+  }
+  for (const expr of ['min(limit, 2)', 'MAX(limit, 10)', 'sum(cost, 0)', 'here("sum(cost)")']) {
+    assert.equal(c.isAuditableAgg(expr), false);
+    assert.equal(c.auditAgg(n, expr), null);
+    if (/^(min|MAX)/.test(expr)) assert.equal(c.firstEmptyRollup(expr, n, { extrema: true }), null);
+    assert.equal(c.aggHasSkippedValues(n, expr), false);
+  }
+  assert.equal(c.auditAgg(n, 'min(limit, 2) + max(cost, children)').term, 'max(cost, children)');
+});
+
+test('Explain uses the live document and uncapped folder reducers, including propertyless hits', () => {
+  const live = c.mkRoot(); live.docId = 'own';
+  const point = c.mkNode('Live #task');
+  point.props.push({ key: 'cost', val: '7' });
+  live.children.push(point, c.mkNode('Unrelated'));
+  const other = cfDocFor('other', 'other.opml', [['a', 'Work #task'], ['b', 'Excluded']]);
+  const priced = c.mkNode('Inherited');
+  priced.props.push({ key: 'cost', val: '5' });
+  other.root.children[0].children.push(priced);
+  const ctx = c._context;
+  const prev = vm.runInContext('({ root, workspaceIndex })', ctx);
+  ctx.__audit = { root: live, workspaceIndex: c.buildWorkspaceIndex([other]) };
+  try {
+    vm.runInContext('({ root, workspaceIndex } = __audit); resetDocCaches();', ctx);
+    for (const [expr, result] of [['sum("#task", cost, doc)', 7], ['count("#task", document)', 1],
+      ['avg("#task", cost, folder)', 6], ['COUNT("#task", FOLDER)', 3], ['count("", folder)', 0]]) {
+      assert.ok(c.isAuditableAgg(expr));
+      assert.equal(c.expandAggExpr(expr, point), '(' + result + ')');
+      const a = c.auditAgg(point, expr);
+      assert.equal(a.result, result);
+      assert.equal(a.scopeLabel, /folder/i.test(expr) ? 'folder' : 'document');
+      assert.equal(a.hiddenTotal, 0);
+      if (a.fn === 'count') {
+        assert.equal(a.missing.length, 0);
+        assert.equal(a.contributors.length, result);
+        assert.ok(a.contributors.every(x => x.value === 1));
+      } else if (a.scopeLabel === 'folder') {
+        assert.deepEqual(host(a.missing.map(x => x.source)), ['other.opml']);
+        assert.equal(a.contributors.find(x => x.value === 5).source, 'other.opml');
+      }
+    }
+  } finally {
+    ctx.__audit = prev;
+    vm.runInContext('({ root, workspaceIndex } = __audit); resetDocCaches();', ctx);
+    delete ctx.__audit;
+  }
 });
 
 unitModules.finish();

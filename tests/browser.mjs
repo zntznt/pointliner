@@ -852,6 +852,46 @@ test('pills sit on the text baseline, stay balanced, and hovering one moves noth
   await pg.close();
 });
 
+test('Explain distinguishes cancelling values, missing numbers and saved folder rows', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pillDoc(pg);
+  const inspect = async (expr, mode) => {
+    await pg.evaluate(({ expr, mode }) => {
+      closeIo();
+      const n = root.children[1];
+      root.docId = 'live';
+      n.math[0].expr = expr;
+      n.children.forEach((k, i) => {
+        k.text = (i ? 'Refund' : 'Fare') + ' #trip';
+        k.props[0].val = mode === 'bad' ? 'pending' : i ? '-5' : '5';
+      });
+      const other = mkRoot(), saved = mkNode('Lunch #trip');
+      saved.props = [{ key: 'cost', val: '12' }];
+      other.docId = 'saved'; other.children = [saved];
+      workspaceIndex = mode === 'folder' ? buildWorkspaceIndex([{ docId: 'saved', name: 'Day.opml', root: other }]) : null;
+      resetDocCaches(); markDirty(); render();
+    }, { expr, mode });
+    const pill = pg.locator('#outline .math-roll[data-key="m"]');
+    const title = await pill.getAttribute('aria-label');
+    await pill.locator('.math-explain').focus();
+    await pg.keyboard.press('Enter');
+    await pg.waitForSelector('#io-card .io-lede', { timeout: 2500 });
+    return { title, body: await pg.textContent('#io-card') };
+  };
+  const expr = 'sum("#trip", cost, folder)';
+  const zero = await inspect(expr);
+  assert.match(zero.title, /This document only/);
+  assert.match(zero.body, /= 0.*2 points counted.*Fare.*Refund/s);
+  const saved = await inspect(expr, 'folder');
+  assert.match(saved.title, /as saved/);
+  assert.match(saved.body, /= 12.*Lunch.*Day\.opml .saved./s);
+  assert.match((await inspect(expr, 'bad')).body, /No numeric values for cost.*2 points here are not counted/s);
+  assert.match((await inspect('count("#absent", document)')).body, /= 0.*No points matched/s);
+  assert.match((await inspect('sum("#trip", cost) + 9')).body, /Part of the formula: sum.*= 0/);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 test('the recipe behind a pill is reachable in every verbosity tier and from the dialogs', { skip: skip() }, async () => {
   const pg = await fresh();
   await pillDoc(pg);

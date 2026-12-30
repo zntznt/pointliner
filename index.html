@@ -4803,17 +4803,14 @@ function childPropNumber(child, prop) {
 // date-shaped values parse to epoch-days, so they never flag. Pure; Node-testable.
 function aggHasSkippedValues(node, expr) {
   let bad = false;
-  // The scope argument is READ, not ignored (#1503): a non-numeric value three levels down under
-  // `sum(cost, subtree)` must flag. Same regex and same collectScoped walk as auditAgg, so the two
-  // agree about what a rollup counts.
-  foldAggCase(expr).replace(/\b(?:sum|avg|count|min|max)\s*\(\s*([A-Za-z_]\w*)\s*(?:,\s*(subtree|\d+))?\s*\)/g, (m, prop, scope) => {
-    const depth = scope === 'subtree' ? Infinity : scope ? Number(scope) : 1;
+  // Keep this render/check path local: never run a search for an Explain affordance.
+  for (const { prop, depth, scopeLabel } of auditTerms(expr)) {
+    if (scopeLabel) continue;   // new Explain scopes must not add render walks
     for (const ch of collectScoped(node, depth)) {
       const p = (ch.props || []).find(x => (x.key || '').trim().toLowerCase() === prop.toLowerCase());
       if (p && String(p.val).trim() !== '' && childPropNumber(ch, prop) === null) bad = true;
     }
-    return m;
-  });
+  }
   return bad;
 }
 
@@ -4822,46 +4819,91 @@ function aggHasSkippedValues(node, expr) {
 // as an out-of-scope name while MAX(1,2) worked: evalMath reads every name case-blind. Every reader of
 // the rollup shapes folds first. Only these words change, so a preview still echoes "Total" as typed.
 function foldAggCase(expr) {
-  return String(expr ?? '').replace(/("[^"]*")|\b(?:sum|avg|count|min|max|here|words|self|children|subtree|document|doc|folder|notes)\b/gi,
+  return String(expr ?? '').replace(/("[^"]*")|\b(?:sum|avg|count|min|max|here|words|self|children|subtree|doc|document|document|doc|folder|notes)\b/gi,
     (m, q) => q || m.toLowerCase());
 }
 
-// The "explain this number" audit behind a child-rollup pill (#1284).
-// Given a point and a math expression, if the expression is a bare sum|avg|count|min|max(prop[, scope])
-// child rollup, return every row that CONTRIBUTES (title + value) AND every row silently LEFT OUT (a
-// point in scope with no numeric value for that property, the silent wrong total: a row
-// with no `cost`, or a `cost` that is not a number). null when the expression is not a simple rollup
-// (a plain arithmetic pill has nothing to audit). Pure; mirrors aggregateChildren's own scope/read.
-// The cheap shape test behind auditAgg (#1321): is there a child-prop rollup here whose total is worth an
-// Explain breakdown? Gates the pill's visible Explain affordance (a magnifier beside the edit pencil)
-// without walking the subtree every render; the full auditAgg still runs when the breakdown is opened.
-// Same shape auditAgg matches, so the visible door and the action-menu row appear in lockstep.
+// Shape only: no document access on the eligibility path. Consume quoted strings
+// even outside supported calls so a search for "sum(cost)" isn't a child rollup.
+function auditTerms(expr) {
+  const terms = [];
+  if (!/\b(?:sum|avg|count|min|max)\s*\(/i.test(expr)) return terms;
+  const re = /\b(sum|avg|count|min|max)\s*\(\s*(?:([A-Za-z_]\w*)\s*(?:,\s*(self|children|subtree|doc|document|\d+))?|"([^"]*)"\s*(?:,\s*([A-Za-z_]\w*)\s*)?(?:,\s*(doc|document|folder))?)\s*\)|"[^"]*"/g;
+  for (const [term, fn, key, scope, query, field, area] of foldAggCase(expr).matchAll(re)) {
+    if (!fn) continue;
+    if (query !== undefined) {
+      // count takes just the query and optional scope. All others require a field.
+      const count = fn === 'count';
+      if (count ? area || (field && !/^(?:doc|document|folder)$/.test(field)) : !field) continue;
+      const target = count ? field : area;
+      const scopeLabel = !target ? 'search' : target === 'folder' ? 'folder' : 'document';
+      terms.push({ term, fn, prop: count ? '' : field, depth: Infinity, query, scopeLabel });
+      continue;
+    }
+    // A numeric second argument to min/max belongs to scalar math (#448).
+    if ((fn === 'min' || fn === 'max') && /^\d+$/.test(scope)) continue;
+    if (scope === 'doc' || scope === 'document') {
+      terms.push({ term, fn, prop: key, depth: Infinity, scopeLabel: 'document' });
+      continue;
+    }
+    const depth = scope === undefined ? 1 : resolveScopeDepth(scope);
+    if (depth === null) continue;
+    const label = scope === 'self' || scope === 'children' ? { scopeLabel: scope } : {};
+    terms.push({ term, fn, prop: key, depth, ...label });
+  }
+  return terms;
+}
 function isAuditableAgg(expr) {
-  return /\b(?:sum|avg|count|min|max)\s*\(\s*[A-Za-z_]\w*\s*(?:,\s*(?:subtree|\d+))?\s*\)/.test(foldAggCase(expr));
+  return auditTerms(expr).length > 0;
 }
 function auditAgg(node, expr) {
-  const m = /\b(sum|avg|count|min|max)\s*\(\s*([A-Za-z_]\w*)\s*(?:,\s*(subtree|\d+))?\s*\)/.exec(foldAggCase(expr));
-  if (!m || !node) return null;
-  const fn = m[1].toLowerCase(), prop = m[2];
-  const depth = m[3] === 'subtree' ? Infinity : m[3] ? Number(m[3]) : 1;
+  // The partial-value render path also calls auditAgg for a skipped child
+  // value. Preserve the existing child term in mixed expressions, so that
+  // path never turns into a document/folder walk.
+  let match;
+  for (const candidate of auditTerms(expr)) {
+    if (!candidate.scopeLabel) { match = candidate; break; }
+    if (!match) match = candidate;
+  }
+  if (!match || !node) return null;
+  const { query, ...info } = match;
+  const { fn, prop, depth, scopeLabel } = info;
   const contributors = [], missing = [];
-  const scoped = collectScoped(node, depth);
-  const inScope = new Set(scoped);
-  for (const c of scoped) {
-    const v = childPropNumber(c, prop);
-    const title = auditTitle(c.text);
-    if (v !== null) contributors.push({ title, value: v });
+  const visit = (c, value, docId) => {
+    const row = { title: auditTitle(c.text) };
+    if (scopeLabel === 'folder') {
+      row.live = docId === (root.docId || '');
+      row.source = workspaceIndex?.nameByDocId?.get(docId) || docId || 'This document';
+    }
+    if (value !== null) contributors.push({ ...row, value });
     else {
       const has = (c.props || []).some(p => (p.key || '').trim().toLowerCase() === prop.toLowerCase());
-      // "no cost" is true and misleading when the point CONTAINS priced descendants the
-      // scope excludes (#1284): sum(cost) = 1,500 over a 1,200 + 300 kitchen with a 900 oven one level
-      // deeper would read as an unpriced row rather than a total missing 900.
-      const hidden = hiddenBelowScope(c, prop, inScope);
-      missing.push({ title, reason: has ? 'not a number' : 'no ' + prop, hidden });
+      const miss = { ...row, reason: has ? 'not a number' : 'no ' + prop, hidden: null };
+      missing.push(miss);
+      return miss;
     }
+  };
+  let result;
+  if (query !== undefined) {
+    result = scopeLabel === 'folder' ? reduceFolderMatches(fn, query, prop, visit)
+      : queryReduce(fn, query, prop, scopeLabel === 'search' ? node : root, allSequences(), collectVars(), visit);
+  } else {
+    // aggregateChildren uses descendants even for self (depth zero means no rows).
+    const scoped = collectScoped(scopeLabel === 'document' ? root : node, depth);
+    const inScope = new Set(scoped);
+    for (const c of scoped) {
+      const miss = visit(c, childPropNumber(c, prop));
+      // Search nonmatches aren't hidden amounts. Only bounded child scopes
+      // can leave priced descendants below a missing row (#1284).
+      if (miss && depth !== Infinity) {
+        const hidden = hiddenBelowScope(c, prop, inScope);
+        miss.hidden = hidden;
+      }
+    }
+    result = reduceAgg(fn, contributors.map(x => x.value));
   }
-  return { fn, prop, depth, contributors, missing, hiddenTotal: missing.reduce((t, x) => t + (x.hidden ? x.hidden.sum : 0), 0),
-           result: reduceAgg(fn, contributors.map(x => x.value)) };
+  return { ...info, contributors, missing, result,
+           hiddenTotal: missing.reduce((t, x) => t + (x.hidden ? x.hidden.sum : 0), 0) };
 }
 // #1284: the value a scope-excluded point is HIDING, as { count, sum } or null. Walks the point's
 // whole subtree and counts only descendants the rollup did NOT already see, so a row that is itself
@@ -5680,6 +5722,8 @@ function firstEmptyRollup(expr, node, opts = {}) {
   const re = new RegExp(`\\b(?:${fns})\\s*\\(\\s*([A-Za-z_]\\w*)\\s*(?:,\\s*(self|children|subtree|\\d+)\\s*)?\\)`, 'g');
   let m;
   while ((m = re.exec(String(expr)))) {
+    // min(price, 2) compares two scalars; only a word can scope an extremum.
+    if (/^(?:min|max)/.test(m[0]) && /^\d+$/.test(m[2])) continue;
     const prop = m[1];
     const depth = m[2] === undefined ? 1 : resolveScopeDepth(m[2]);
     if (depth === null) continue;   // a bad scope is an #ERR concern, not an empty-match one
@@ -20309,13 +20353,22 @@ function queryRows(expr, rootNode, hostId, cap = QUERY_ROW_CAP) {
 // number. Empty query / empty scope → the reducer's identity (0, or ±∞ for min/max), silent
 // like count("query") — an empty match is a valid dynamic answer here, not a typo signal. Pure
 // when seqs/vars are passed.
-function queryReduce(fn, expr, prop, scope, seqs = allSequences(), vars = collectVars()) {
+// Explain passes a visitor on demand, never through the render memo. A query count
+// contributes one per hit even when the point carries no numeric property.
+function queryReduce(fn, expr, prop, scope, seqs = allSequences(), vars = collectVars(), visit) {
   const terms = parseSearchQuery(expr || '');
   if (!terms.length || !scope) return reduceAgg(fn, []);
   const matches = collectScoped(scope, Infinity).filter(c => queryMatchesNode(terms, c, seqs, vars));
-  if (fn === 'count') return matches.length;
+  if (fn === 'count') {
+    if (visit) for (const c of matches) visit(c, 1);
+    return matches.length;
+  }
   const vals = [];
-  for (const c of matches) { const v = childPropNumber(c, prop); if (v !== null) vals.push(v); }
+  for (const c of matches) {
+    const v = childPropNumber(c, prop);
+    if (visit) visit(c, v);
+    if (v !== null) vals.push(v);
+  }
   return reduceAgg(fn, vals);
 }
 // The live-document door to queryReduce for expandAggExpr's pills. A doc-wide reducer walks every
@@ -20353,7 +20406,11 @@ function queryReduceFolder(fn, expr, prop) {
   const gen = workspaceIndex?.gen || 0;
   if (gen !== _qrfGen || _varsVer !== _qrfVer) { _qrfMemo.clear(); _qrfGen = gen; _qrfVer = _varsVer; }
   const k = fn + '\x00' + (expr || '') + '\x00' + (prop || '');
-  if (_qrfMemo.has(k)) return _qrfMemo.get(k);
+  if (!_qrfMemo.has(k)) _qrfMemo.set(k, reduceFolderMatches(fn, expr, prop));
+  return _qrfMemo.get(k);
+}
+// The uncached walk is shared with Explain so even a warm memo yields all rows.
+function reduceFolderMatches(fn, expr, prop, visit) {
   const terms = parseSearchQuery(expr || '');
   let v;
   if (!terms.length) v = reduceAgg(fn, []);
@@ -20361,7 +20418,7 @@ function queryReduceFolder(fn, expr, prop) {
     const needsCtx = terms.some(t => t.kind === 'is');
     const needsLinks = terms.some(t => (t.kind === 'is' && (t.value === 'broken' || t.value === 'orphan')) || (t.kind === 'has' && t.value === 'backlink'));
     const vals = []; let count = 0;
-    for (const [, r] of wsAllDocRoots()) {
+    for (const [docId, r] of wsAllDocRoots()) {
       if (!r) continue;
       const seqs = allSequences(r);
       const vars = needsCtx ? collectVars(r) : undefined;
@@ -20370,8 +20427,10 @@ function queryReduceFolder(fn, expr, prop) {
       (function walk(n, anc) {
         for (const c of (n.children || [])) {
           if (queryMatchesNode(terms, c, seqs, vars, links, anc)) {
+            const pv = fn === 'count' ? 1 : childPropNumber(c, prop);
+            if (visit) visit(c, pv, docId);
             if (fn === 'count') count++;
-            else { const pv = childPropNumber(c, prop); if (pv !== null) vals.push(pv); }
+            else if (pv !== null) vals.push(pv);
           }
           walk(c, extendAncTagText(anc, c.text, tagStates));
         }
@@ -20379,7 +20438,6 @@ function queryReduceFolder(fn, expr, prop) {
     }
     v = fn === 'count' ? count : reduceAgg(fn, vals);
   }
-  _qrfMemo.set(k, v);
   return v;
 }
 
@@ -24993,7 +25051,7 @@ function collectPillActions(node, scopeText = null) {
   for (const m of node.math || []) if (has('math', m.key)) {
     // #1284: a child-rollup pill (sum/avg/count/min/max of a property) can explain itself — the rows it
     // added and the ones it silently left out. Only offered when auditAgg has a breakdown to show.
-    if (auditAgg(node, m.expr)) rows.push({ icon:{ fa:'fa-solid fa-magnifying-glass', fb:'🔎' }, label:'Explain this number' + tag(m.expr), fn:() => openPillAudit(node, m.key) });
+    if (isAuditableAgg(m.expr)) rows.push({ icon:{ fa:'fa-solid fa-magnifying-glass', fb:'🔎' }, label:'Explain this number' + tag(m.expr), fn:() => openPillAudit(node, m.key) });
     rows.push({ icon:PEN, label:'Edit expression' + tag(m.expr), fn:() => editMath(node, m.key) });
     rows.push(freeze('math', m.key));
   }
@@ -25203,52 +25261,70 @@ function openDistributionPanel(node, kind, key) {
 }
 
 const AUDIT_ICON = { fa:'fa-solid fa-magnifying-glass', fb:'🔎' };
-// #1284 "explain this number": the read-only audit for a child-rollup math pill. Shows the formula and result, every row that contributed with its value, and LOUDLY every
-// row in scope silently left out because it has no numeric value for the property — the silent-wrong-
-// total. No state; reuses the shared dialog shell like the distribution panel. Offered only when
-// auditAgg returns a breakdown (a bare sum|avg|count|min|max rollup), so a plain math pill never shows it.
+// Resolve contributors only when the user asks. A formula may include more than
+// one operation: explain the selected reducer, never present it as the whole result.
 function openPillAudit(node, key) {
   const m = (node.math || []).find(x => x.key === key);
   if (!m) return;
   const a = auditAgg(node, m.expr);
   if (!a) return;
-  const shell = openDialogShell({ icon: AUDIT_ICON, title: 'Explain this number', ariaLabel: `What ${a.fn}(${a.prop}) is counting` });
-  const shown = rollupFmt(node, m.expr, m.fmt);   // #1666: an h:mm column explains in h:mm, row by row
+  const term = a.term || a.fn + '(' + a.prop + ')';
+  const compound = foldAggCase(m.expr.trim()) !== foldAggCase(term.trim());
+  const shell = openDialogShell({ icon: AUDIT_ICON, title: 'Explain this number', ariaLabel: `Explain ${term}` });
+  const shown = rollupFmt(node, term, compound ? undefined : m.fmt);   // #1666: an h:mm column explains in h:mm, row by row
   const fmtN = v => shown?.time ? formatDuration(Number(v)) : Number(v).toLocaleString(undefined, { maximumFractionDigits: 6 });
 
+  const result = Number.isFinite(a.result) ? formatMathDisplay(a.result, term, shown) : '—';
   const head = document.createElement('div');
   head.style.cssText = 'font-weight:600;margin:-2px 0 8px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere';
-  head.textContent = `${a.fn}(${a.prop}) = ${formatMathDisplay(a.result, m.expr, shown)}`;
+  head.textContent = `${compound ? 'Part of the formula: ' : ''}${term} = ${result}`;
   ioCard.appendChild(head);
 
   const scopeWord = a.depth === Infinity ? 'the whole subtree' : a.depth === 1 ? 'the rows directly below' : `${a.depth} levels down`;
   const sub = document.createElement('p');
   sub.className = 'io-lede';
-  sub.textContent = a.fn === 'count'
+  const scope = {
+    self: 'This point only. Property totals count descendants, so this scope includes none.',
+    document: 'This document.',
+    folder: workspaceIndex?.roots ? 'This document live, other documents as saved.' : 'This document only — no folder connected.',
+    search: 'Matching points below this point.',
+  };
+  sub.textContent = scope[a.scopeLabel] || (a.fn === 'count'
     ? `Counting the points in ${scopeWord} that carry a numeric ${a.prop}.`
-    : `${a.fn} over the ${a.prop} of ${scopeWord}.`;
+    : `${a.fn} over the ${a.prop} of ${scopeWord}.`);
+  const n = a.contributors.length;
+  if (n) sub.textContent += ` ${n} point${n === 1 ? '' : 's'} counted.`;
   ioCard.appendChild(sub);
 
   const list = document.createElement('div');
   list.style.cssText = 'display:flex;flex-direction:column;max-height:44vh;overflow:auto';
+  const rowLabel = row => {
+    if (!row.source || !workspaceIndex?.roots) return row.title;
+    return row.title + ' · ' + (row.live ? 'This document' : row.source + ' (saved)');
+  };
   const line = (title, val, cls) => {
     const r = document.createElement('div');
     r.style.cssText = 'display:flex;gap:10px;justify-content:space-between;font-size:var(--fs-md);padding:3px 0;border-bottom:1px solid color-mix(in srgb,var(--fg) 6%,transparent)';
     const t = document.createElement('span'); t.textContent = title;
-    t.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap' + (cls === 'muted' ? ';color:var(--muted)' : '');
+    t.style.cssText = 'min-width:0;overflow-wrap:anywhere' + (cls === 'muted' ? ';color:var(--muted)' : '');
     const v = document.createElement('span'); v.textContent = val;
     v.style.cssText = 'flex:0 0 auto;font-variant-numeric:tabular-nums' + (cls === 'bad' ? ';color:var(--bad)' : '');
     r.append(t, v); return r;
   };
-  for (const c of a.contributors) list.appendChild(line(c.title, a.fn === 'count' ? '✓' : fmtN(c.value)));
-  if (!a.contributors.length) { const p = document.createElement('p'); p.style.cssText = 'color:var(--muted);font-size:var(--fs-md)'; p.textContent = `No point below carries a numeric ${a.prop} yet.`; list.appendChild(p); }
+  for (const c of a.contributors) list.appendChild(line(rowLabel(c), a.fn === 'count' ? '✓' : fmtN(c.value)));
+  if (!n) {
+    const p = document.createElement('p');
+    p.style.cssText = 'color:var(--muted);font-size:var(--fs-md)';
+    p.textContent = a.missing.length ? `No numeric values for ${a.prop}.` : 'No points matched in this scope.';
+    list.appendChild(p);
+  }
   ioCard.appendChild(list);
 
   if (a.fn !== 'count' && a.contributors.length) {
     const foot = document.createElement('div');
     foot.style.cssText = 'display:flex;justify-content:space-between;font-weight:600;margin-top:8px;font-variant-numeric:tabular-nums';
     const lbl = document.createElement('span'); lbl.textContent = a.fn === 'avg' ? 'Average' : a.fn === 'min' ? 'Lowest' : a.fn === 'max' ? 'Highest' : 'Total';
-    const val = document.createElement('span'); val.textContent = formatMathDisplay(a.result, m.expr, shown);
+    const val = document.createElement('span'); val.textContent = result;
     foot.append(lbl, val); ioCard.appendChild(foot);
   }
 
@@ -25260,7 +25336,7 @@ function openPillAudit(node, key) {
     warn.appendChild(h);
     for (const mr of a.missing) {
       const l = document.createElement('div'); l.style.cssText = 'display:flex;justify-content:space-between;gap:10px;color:var(--muted);padding:1px 0';
-      const t = document.createElement('span'); t.textContent = mr.title; t.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+      const t = document.createElement('span'); t.textContent = rowLabel(mr); t.style.cssText = 'min-width:0;overflow-wrap:anywhere';
       // #1284: name the AMOUNT a scope-excluded point is hiding, not just that it has none itself.
       const note = auditHiddenNote(mr.hidden);
       const w = document.createElement('span'); w.textContent = note ? mr.reason + ', ' + note : mr.reason;
@@ -33802,7 +33878,7 @@ function renderMathPill(key, m, opts = {}) {
   // Give a rollup total a VISIBLE front door to Explain this number (P2, #1321): a magnifier beside
   // the pencil that opens the same breakdown, so a click is not the format editor alone. It carries the
   // .math-edit class so it inherits the hover-reveal, focus and keyboard-activation the pencil already has;
-  // .math-explain is only the click hook. Gated to auditable child-prop rollups (the shape the breakdown
+  // .math-explain is only the click hook. Gated to auditable rollups (the shape the breakdown
   // reads), so a plain {= 2*pi*r} keeps just the pencil. Suppressed in a non-interactive preview.
   const explain = (opts.preview || !isAuditableAgg(m && m.expr)) ? ''
     : `<span class="math-edit math-explain" role="button" tabindex="-1" aria-label="Explain this number" title="Explain this number: see every point that went into it"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></span>`;
@@ -33868,8 +33944,8 @@ function renderMathPill(key, m, opts = {}) {
   const boolCls = isBoolPill ? (fresh === 1 ? ' math-bool-true' : ' math-bool-false') : '';
   // 4c: a folder-scoped reducer (`…, folder)` after a quoted query) mixes the live doc with
   // other documents AS SAVED — say so in the tooltip/aria so the staleness is visible (P4).
-  const folderTip = /"[^"]*"\s*,[^)]*\bfolder\s*\)/.test(m.expr)
-    ? ' Folder totals count other documents as saved.' : '';
+  const folderTip = /"[^"]*"\s*,[^)]*\bfolder\s*\)/.test(foldAggCase(m.expr))
+    ? (workspaceIndex?.roots ? ' Folder totals count other documents as saved.' : ' This document only — no folder connected.') : '';
   // UXP-232: count("is:blocked") returns 0, not null, so the math-err branch never fires and this
   // renders as a confident success. A number sitting in a document reads as computed truth, which
   // makes this the surface where a wrong answer persists longest. The reason belongs on the PILL,
@@ -33885,7 +33961,7 @@ function renderMathPill(key, m, opts = {}) {
     || emptyExtremalProp(m.expr, fresh);   // #1449: …and the QUOTED-search form of min/max, which its regex cannot see
   if (emptyProp) {
     const beside = totalBesideTip(m.expr, cookieNode, emptyProp, cookieNode && parentOf(cookieNode.id));
-    const tip = beside || emptyRollupTip(m.expr, cookieNode, emptyProp);
+    const tip = (beside || emptyRollupTip(m.expr, cookieNode, emptyProp)) + folderTip;
     return `<span class="math-roll math-empty" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}" data-recipe="${escQ(tip)}"`
       + ` aria-label="Math ${escQ(m.expr)}: nothing matched. ${escQ(tip)}">`
       + `<span class="math-ico"><i class="fa-solid fa-calculator"></i></span>`
@@ -33938,6 +34014,7 @@ function renderMathPill(key, m, opts = {}) {
       + `<span class="math-eq">=</span>`
       + `<span class="math-result">${escHtml(display)}</span>`
       + `<span class="math-empty-mark" aria-hidden="true">${escHtml(mark)}</span>`
+      + explain
       + pencil
       + `</span>`;
   }
