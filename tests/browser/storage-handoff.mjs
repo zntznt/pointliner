@@ -1,6 +1,70 @@
 import assert from 'node:assert/strict';
 
 export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fresh, newTestContext, getPageErrors }) {
+  // #1923: the legacy shared-slot fixture. Both tabs exist before either writes.
+  test('#1923 two documents, two earlier versions, alternating autosaves and offline restart', { skip: skip() }, async t => {
+    const { inventoryLegacyRecovery } = await import('../../tools/recovery-inventory.mjs');
+    for (const order of ['AB', 'BA']) {
+      const origin = swOrigin(), url = await origin.listen();
+      t.after(() => origin.close());
+      const ctx = await newTestContext();
+      const open = async () => {
+        const page = await ctx.newPage();
+        await page.goto(url);
+        await waitFn(page, () => _opfsReconciled && !!navigator.serviceWorker.controller, null, 10000);
+        return page;
+      };
+      const tabs = { A: await open(), B: await open() };
+      for (const [id, tab] of Object.entries(tabs)) {
+        const previous = await tab.evaluate(async id => {
+          if (_welcomeOpen) closeIo();
+          root.docId = id;
+          root.children = [mkNode(id + ' earlier')];
+          buildIndex(root); render(); cancelPendingAutosave();
+          await stashPayloadAsPrev(capturePayloadOf(root), id, true);
+          return earlierVersionForCurrentDoc().root.children[0].text;
+        }, id);
+        assert.equal(previous, id + ' earlier');
+      }
+      for (const edit of ['A1', 'B1', 'A2', 'B2']) {
+        const tab = tabs[edit[0]];
+        await tab.evaluate(edit => {
+          root.children[0].text = edit;
+          markDirty(); render(); writeAutosavePayloadNow();
+        }, edit);
+        await waitFn(tab, () => !_opfsWriting, null, 10000);
+        const stored = await tab.evaluate(async () => {
+          await withPrevStoreLock(() => {});
+          return [localStorage.getItem(AUTOSAVE_KEY), (await readOpfsAutosave()).text].map(raw => {
+            const { root } = JSON.parse(raw);
+            return [root.docId, root.children[0].text];
+          });
+        });
+        assert.deepEqual(stored, [[edit[0], edit], [edit[0], edit]]);
+      }
+      for (const id of order) await tabs[id].close();
+      await ctx.setOffline(true);
+      const reopened = await open();
+      const { live, restore, copies, depth } = await reopened.evaluate(async () => {
+        const pair = node => [node.docId, node.children[0].text];
+        return {
+          live: pair(root), restore: pair(earlierVersionForCurrentDoc().root), depth: MAX_OPML_DEPTH,
+          copies: { local: localStorage.getItem(AUTOSAVE_KEY), opfs: (await readOpfsAutosave()).text,
+            previous: localStorage.getItem(AUTOSAVE_PREV_KEY) },
+        };
+      });
+      const { candidates, issues } = inventoryLegacyRecovery(copies, depth);
+      const found = candidates.map(c => [c.docId, JSON.parse(c.raw).root.children[0].text]);
+      t.diagnostic(order + ': ' + JSON.stringify({ live, restore, found }));
+      assert.deepEqual(live, ['B', 'B2']);
+      assert.deepEqual(issues, []);
+      // Preserve both latest texts with their ORIGINAL ids. This is not proof
+      // of four-way recovery: a displaced live copy is not B's own history.
+      for (const id of ['A', 'B']) assert.ok(found.some(([key, text]) => key === id && text === id + '2'));
+      await ctx.close();
+    }
+  });
+
   // #1840: two tabs share ONE OPFS autosave.json. With the localStorage slot off (past its ceiling),
   // the slot's foreign-document guard never ran, so the last tab to write erased the other tab's
   // only durable copy. Two real pages on one origin, real OPFS.
