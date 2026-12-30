@@ -6490,6 +6490,42 @@ test('#1503 a partial total says so, and a correct one is left alone', { skip: s
   await pg.close();
 });
 
+test('sum(cost, children) flags the same skipped Worktop cost as sum(cost)', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const totals = await pg.evaluate(() => {
+    return ['sum(cost)', 'sum(cost, children)'].map(expr => {
+      const parent = mkNode('Kitchen refit {= ' + expr + '}');
+      parent.type = 'ul';
+      parent.children = [['Cabinets', '1200'], ['Worktop', 'about 850']].map(([title, cost]) => {
+        const child = mkNode(title);
+        child.type = 'ul';
+        setProp(child, 'cost', cost);
+        return child;
+      });
+      root.children = [parent];
+      buildIndex(root, null); markDirty(); render(); promoteInlineShorthand(parent);
+      buildIndex(root, null); markDirty(); render();
+      const pill = document.querySelector('.math-roll');
+      return {
+        expr,
+        value: pill.querySelector('.math-result').textContent,
+        partial: pill.classList.contains('math-partial'),
+        mark: pill.querySelector('.math-empty-mark')?.textContent,
+        aria: pill.getAttribute('aria-label'),
+      };
+    });
+  });
+  await pg.close();
+  for (const { expr, value, partial, mark, aria } of totals) {
+    assert.equal(value, '1,200', expr);
+    assert.ok(partial, expr + ' must flag the partial total');
+    assert.equal(mark, '1 not counted', expr);
+    assert.match(aria, /partial total/, expr);
+    assert.match(aria, /Worktop/, expr);
+    assert.doesNotMatch(aria, /Cabinets/, expr);
+  }
+});
+
 // 60. #1536 -- `fallbackCopy` borrowed focus and never gave it back, so every copy taken on the
 // clipboard API's FAILURE path ended with the caret on <body>: in a contenteditable outliner that is
 // the caret gone, arrows dead, the next keystroke nowhere. Driven, and driven with the rejection

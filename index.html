@@ -4829,22 +4829,33 @@ function childPropNumber(child, prop) {
   if (n !== null || !raw0) return n;
   return propExprValue(raw0, rowPropVars(child));   // #1317/#1656: else a formula value ("60 * 3.50", "gal * ppg") computes
 }
+// Explicit children keeps its Explain label but walks the same rows as an implicit scope.
+function isChildAuditScope(scopeLabel) {
+  return !scopeLabel || scopeLabel === 'children';
+}
+
 // #809: does an aggregated property in `expr` skip a child's NON-EMPTY, non-numeric value?
 // A check must ERROR over a skipped value ("12o", stray text), never silently pass a sum
 // computed around the hole — the exact silent-wrong-success P4 exists to prevent. Bare
 // idents only (dotted base.col totals aggregate a base, not children — different animal);
 // date-shaped values parse to epoch-days, so they never flag. Pure; Node-testable.
 function aggHasSkippedValues(node, expr) {
-  let bad = false;
+  return !!firstSkippedChildTerm(node, auditTerms(expr));
+}
+
+function firstSkippedChildTerm(node, terms) {
   // Keep this render/check path local: never run a search for an Explain affordance.
-  for (const { prop, depth, scopeLabel } of auditTerms(expr)) {
-    if (scopeLabel) continue;   // new Explain scopes must not add render walks
+  for (const term of terms) {
+    const { prop, depth, scopeLabel } = term;
+    let bad = false;
+    if (!isChildAuditScope(scopeLabel)) continue;
     for (const ch of collectScoped(node, depth)) {
       const p = (ch.props || []).find(x => (x.key || '').trim().toLowerCase() === prop.toLowerCase());
       if (p && String(p.val).trim() !== '' && childPropNumber(ch, prop) === null) bad = true;
     }
+    if (bad) return term;
   }
-  return bad;
+  return null;
 }
 
 // #1863: the rollup words (reducer names and scope keywords) lowercased, outside "quoted queries".
@@ -4890,15 +4901,11 @@ function isAuditableAgg(expr) {
   return auditTerms(expr).length > 0;
 }
 function auditAgg(node, expr) {
-  // The partial-value render path also calls auditAgg for a skipped child
-  // value. Preserve the existing child term in mixed expressions, so that
-  // path never turns into a document/folder walk.
-  let match;
-  for (const candidate of auditTerms(expr)) {
-    if (!candidate.scopeLabel) { match = candidate; break; }
-    if (!match) match = candidate;
-  }
-  if (!match || !node) return null;
+  const terms = auditTerms(expr);
+  if (!terms.length || !node) return null;
+  // Explain the term that caused the warning, not an unrelated complete total.
+  const local = terms.filter(t => isChildAuditScope(t.scopeLabel));
+  const match = (local.length > 1 && firstSkippedChildTerm(node, local)) || local[0] || terms[0];
   const { query, ...info } = match;
   const { fn, prop, depth, scopeLabel } = info;
   const contributors = [], missing = [];

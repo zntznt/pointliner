@@ -32002,10 +32002,26 @@ test('#809: aggHasSkippedValues flags non-empty non-numeric child values; a chec
   assert.equal(c.aggHasSkippedValues(p, 'sum(cost) <= budget'), false);
   p.children = [kid('8000'), kid('')];                             // blank = deliberately unset — no flag
   assert.equal(c.aggHasSkippedValues(p, 'sum(cost) <= budget'), false);
-  // end-to-end: the check verdict is 'error', not a silent 'pass'
-  const chk = c.mkNode('Budget'); chk.props = [{ key: 'check', val: 'sum(cost) <= 20000' }];
-  chk.children = [kid('8000'), kid('12o')];
-  assert.equal(c.evalCheck(chk, {}), 'error');
+  for (const term of ['sum(cost)', 'sum(cost, children)']) {
+    const check = term + ' <= 20000';
+    const chk = mkCheckNode(check, {}, ['8000', '12o']);
+    assert.equal(c.expandAggExpr(term, chk), '(8000)');
+    assert.equal(c.aggHasSkippedValues(chk, term), true, term);
+    assert.equal(c.evalCheck(chk, {}), 'error', check);
+    assert.equal(c.evalCheck(mkCheckNode(check, {}, ['8000', '120']), {}), 'pass', check);
+  }
+});
+
+test('#1503: a mixed partial audit selects the child term with the skipped value', () => {
+  const p = mkCheckNode(null, {}, ['8000', '12o']);
+  assert.equal(c.aggHasSkippedValues(p, 'sum(cost, self)'), false);
+  for (const first of ['count("#task")', 'sum(cost, doc)', 'sum(tax)']) {
+    const expr = first + ' + sum(cost, children)';
+    assert.equal(c.aggHasSkippedValues(p, expr), true);
+    const audit = c.auditAgg(p, expr);
+    assert.equal(audit.scopeLabel, 'children');
+    assert.equal(c.auditNonNumericRows(audit).length, 1);
+  }
 });
 
 // ── #1503: a rollup computed around a hole must not wear the plain success chrome ────────────
@@ -32028,6 +32044,7 @@ test('#1503 aggHasSkippedValues reads the SCOPE, so it agrees with auditAgg abou
   deep.children[0].children = [kid('Deep', 'TBC')];
   assert.equal(c.aggHasSkippedValues(deep, 'sum(cost, subtree)'), true, 'a subtree rollup sees a deep hole');
   assert.equal(c.aggHasSkippedValues(deep, 'sum(cost, 2)'), true, 'so does an explicit depth that reaches it');
+  assert.equal(c.aggHasSkippedValues(deep, 'sum(cost, children)'), false);
   assert.equal(c.aggHasSkippedValues(deep, 'sum(cost)'), false, 'and a depth-1 rollup does not count it, so it is not a hole');
 
   // the negatives: none of these is a silent-wrong-total

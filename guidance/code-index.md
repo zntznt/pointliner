@@ -241,7 +241,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/point-semantics/aggregation-audit.js`](../src/legacy/point-semantics/aggregation-audit.js)
 
+- `isChildAuditScope` — Explicit children keeps its Explain label but walks the same rows as an implicit scope.
 - `aggHasSkippedValues` — #809: does an aggregated property in `expr` skip a child's NON-EMPTY, non-numeric value?
+- `firstSkippedChildTerm`
 - `foldAggCase` — #1863: the rollup words (reducer names and scope keywords) lowercased, outside "quoted queries".
 - `auditTerms` — Shape only: no document access on the eligibility path. Consume quoted strings
 - `isAuditableAgg`
