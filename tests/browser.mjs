@@ -7697,6 +7697,18 @@ test('File and Guide follow the keyboard without losing the bottom of the pane',
     const before = await room();
     await viewport(240, 90, 1.5);
     assert.deepEqual(await room(), before, 'a pinch is not a new keyboard');
+    await pg.setViewportSize({ width: 844, height: 390 });
+    await viewport(244, 36);
+    await settle(pg);
+    const landscape = await room();
+    assert.ok(landscape.top >= 36 && landscape.bottom <= 280 && landscape.height >= 60, JSON.stringify(landscape));
+    await card.locator('.guide-close').tap(); await settle(pg);
+    assert.ok(await card.isHidden());
+    await pg.setViewportSize({ width: 390, height: 844 });
+    await viewport(314, 0);
+    await pg.evaluate(file => file ? openFileMenu() : openGuide('shortcuts'), file);
+    await settle(pg);
+    assert.ok((await room()).bottom <= 314, 'reopening measures the current keyboard');
     await viewport(844, 0);
     assert.ok((await room()).height > before.height, 'closing the keyboard restores the pane');
     await card.locator('.guide-close').tap(); await settle(pg);

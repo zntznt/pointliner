@@ -13826,10 +13826,9 @@ test('#656/#661 guide sizing: scales with the viewport, no 680px cap, balanced t
   const rule = (_src.match(/#io-card\.guide-open\{[^}]*\}/) || [''])[0];
   // no hard 680px height cap that clips short windows / wastes large ones
   assert.ok(!rule.includes('680px'), 'the guide must not cap its height at 680px');
-  // the height is viewport-relative (100dvh - 10vh) with a matching 5vh top margin — equal gaps
-  // top and bottom on the flex-start backdrop, so it is centered, not bottom-jammed.
-  assert.ok(rule.includes('margin-top:5vh') && rule.includes('max-height:calc(100dvh - 10vh)'),
-    'the guide must use a 5vh top margin + a 100dvh-10vh height so the top and bottom gaps match');
+  assert.ok(rule.includes('margin-top:calc(var(--dialog-top,0px) + .05*var(--dialog-room))') &&
+    rule.includes('max-height:calc(.9*var(--dialog-room))'),
+    'center the guide with equal five percent gaps in the visible viewport');
 });
 
 test('#657 the selection toolbar clamps its center to the viewport (no off-screen right edge)', () => {
@@ -35168,7 +35167,7 @@ test('UXP-261 the narrow-sheet block wins its own top margin', () => {
   assert.ok(blk.includes('#io-card.guide-open{margin-top:calc(8px + var(--dialog-top,0px))'), 'guide keeps the 8px gutter');
   assert.ok(blk.includes('#io-card.builder-open{margin-top:calc(8px + var(--dialog-top,0px))'),
     'builder keeps the same gutter relative to the visible viewport');
-  // The global 5vh rules stay: they are correct above the breakpoint.
+  // The wider layout keeps proportional margins.
   assert.ok(/#io-card\.guide-open\{width:min\(760px[^}]*margin-top:calc\(var\(--dialog-top,0px\) \+ \.05\*var\(--dialog-room\)/.test(_src),
     'keep a five percent margin inside the visible viewport');
 });
