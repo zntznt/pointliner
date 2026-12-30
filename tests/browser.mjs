@@ -11791,10 +11791,13 @@ test('#1580 a query base built on the point a zoom minted survives the zoom out,
   await pg.keyboard.press('Escape'); await settle(pg);    // zoom out
   assert.equal(await pg.evaluate(() => zoomRoot.id), null, 'Escape zoomed out');
   assert.deepEqual((await kids(alpha)).map(k => k.qbase), ['is:todo'], 'the query base is still there after the zoom out');
-  const saved = await pg.evaluate((id) => {
+  await pg.evaluate(() => flushPendingAutosave());
+  await waitFn(pg, () => !USE_DOCUMENT_REVISIONS || !pendingRevision);
+  const saved = await pg.evaluate(async (id) => {
     const back = fromOpml(toOpml(root)).children[0].children[0];
-    flushPendingAutosave();
-    const j = JSON.parse(localStorage.getItem(AUTOSAVE_KEY));
+    const j = JSON.parse(USE_DOCUMENT_REVISIONS
+      ? [...recoveryHeads(await readBrowserCopies())].find(c => c.docId === root.docId)?.raw
+      : localStorage.getItem(AUTOSAVE_KEY));
     const a = j.root.children.find(n => n.id === id);
     return { opml: back?.qbase?.expr ?? null, autosave: a?.children?.[0]?.qbase?.expr ?? null };
   }, alpha);
@@ -14341,7 +14344,11 @@ async function bootIn(ctx, url = APP, init = null) {
   pg.__errs = errs;
   return pg;
 }
-const slotHas = (pg, text) => waitFn(pg, t => (localStorage.getItem('pointliner_autosave') || '').includes(t), text);
+const slotHas = (pg, text) => waitFn(pg, async t => {
+  if (!USE_DOCUMENT_REVISIONS) return (localStorage.getItem('pointliner_autosave') || '').includes(t);
+  return (await readBrowserCopies()).candidates.some(c => c.docId === root.docId &&
+    c.sources.some(s => s.kind === 'live') && c.raw.includes(t));
+}, text);
 // A document typed in default mode, and its autosave landed.
 async function seedBrowserDoc(pg, text) {
   await pg.evaluate(t => { root.children = [mkNode(t)]; buildIndex(root, null); markDirty(); render(); }, text);

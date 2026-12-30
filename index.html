@@ -52323,7 +52323,12 @@ const STARTERS = [
 // Reading a browser copy must not attach its file or render its pills.
 function recoveryHeads({ candidates, issues }) {
   const groups = new Map(), heads = new Set();
-  if (issues.length) return heads;
+  // A downloaded copy can have localStorage but no OPFS. Offer a detached
+  // local draft, never destructive actions, when both OPFS roots are absent.
+  const localFile = location.protocol === 'file:' && issues.length === 2 &&
+    ['opfs', 'v2-opfs'].every(store => issues.some(i =>
+      i.store === store && i.reason === 'unavailable' && i.slot === undefined));
+  if (issues.length && !localFile) return heads;
   for (const copy of candidates) {
     if (!copy.sources.some(s => s.kind === 'live')) continue;
     if (!groups.has(copy.docId)) groups.set(copy.docId, []);
@@ -52387,7 +52392,7 @@ function browserCopyRow(copy, openCopy = false, refresh = null, head = false) {
   const actions = document.createElement('div'); actions.className = 'io-foot';
   actions.append(browserBackupButton(copy.raw, 'Original JSON'), save);
   if (head) {
-    meta.textContent = 'Latest · ' + meta.textContent;
+    meta.textContent = (location.protocol === 'file:' ? 'Browser draft · ' : 'Latest · ') + meta.textContent;
     if (openCopy) {
       const resume = document.createElement('button');
       resume.type = 'button'; resume.className = 'io-btn'; resume.textContent = 'Continue';
@@ -52448,7 +52453,9 @@ function recoveryTargetButton(target) {
     try {
       const source = dir || target.handle;
       if (await source.requestPermission({ mode: 'readwrite' }) !== 'granted') throw Error('permission');
+      if (!current()) return;
       const handle = dir ? await dir.getFileHandle(name) : source;
+      if (!current()) return;
       const file = await handle.getFile();
       const text = await file.text();
       if (!current()) return;

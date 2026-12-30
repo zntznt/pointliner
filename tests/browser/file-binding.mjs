@@ -237,13 +237,36 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
 
   // A is open from a.opml and saved, then the page reloads and the browser wants a click before it lets the app
   // write to a.opml again: the Reopen banner.
-  const reloadedWithBanner = async t => {
+  const reloadedWithBanner = async (t, race = null) => {
     const pg = await start(t);
     await open(pg, 'a.opml', 'ONLY-A');
     await edit(pg, 'ONLY-A saved');
     await save(pg);
     await waitFn(pg, async () => (await idbGet(LASTFILE_KEY))?.name === 'a.opml');
     await pg.reload();
+    if (race && await pg.evaluate(() => USE_DOCUMENT_REVISIONS)) {
+      await waitFn(pg, () => _opfsReconciled);
+      pg.__beforeReopen = await read(pg, 'a.opml');
+      const button = pg.getByRole('button', { name: 'Reopen file: a.opml' });
+      await button.evaluate((el, race) => {
+        window.__reopenButton = el;
+        const get = FileSystemFileHandle.prototype.getFile;
+        FileSystemFileHandle.prototype.getFile = function () {
+          if (this.name !== 'a.opml') return get.call(this);
+          if (race === 'permission') { window.__readOld = true; return get.call(this); }
+          FileSystemFileHandle.prototype.getFile = get;
+          return new Promise(resolve => { window.__finishRead = () => resolve(get.call(this)); });
+        };
+        if (race === 'permission') FileSystemHandle.prototype.requestPermission = function () {
+          if (this.name !== 'a.opml') return Promise.resolve('granted');
+          return new Promise(resolve => { window.__grant = resolve; });
+        };
+      }, race);
+      await button.click();
+      await waitFn(pg, () => !!(window.__finishRead || window.__grant));
+      await pg.evaluate(() => dismissWelcome());
+      return pg;
+    }
     await waitFn(pg, () => typeof _opfsReconciled !== 'undefined' && _opfsReconciled && !!pendingFile);
     assert.deepEqual(await onScreen(pg), ['ONLY-A saved'], 'precondition: A is back on screen');
     await pg.locator('#storage-warn.on #storage-warn-save', { hasText: /^Reopen$/ }).waitFor({ state: 'visible' });
@@ -346,9 +369,10 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
   });
 
   test('file binding: a late Reopen read cannot redirect a newer document to the old file', { skip: skip() }, async t => {
-    const pg = await reloadedWithBanner(t);
-    const before = await read(pg, 'a.opml');
+    const pg = await reloadedWithBanner(t, 'read');
+    const before = pg.__beforeReopen ?? await read(pg, 'a.opml');
     await pg.evaluate(async () => {
+      if (USE_DOCUMENT_REVISIONS) return;
       const old = pendingFile;
       const get = old.getFile.bind(old);
       let started;
@@ -362,6 +386,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     });
     await open(pg, 'b.opml', 'ONLY-B');
     await pg.evaluate(async () => { window.__finishRead(); await window.__reopening; });
+    await waitFn(pg, () => !window.__reopenButton?.disabled);
     assert.doesNotMatch(await pg.evaluate(() => document.getElementById('flash-hint')?.textContent || ''), /changed elsewhere|Could not read the file/);
     await edit(pg, 'B only'); await save(pg);
     assert.equal(await read(pg, 'a.opml'), before);
@@ -477,9 +502,10 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
   });
 
   test('file binding: a late Reopen permission cannot unbind B or give it the file of A', { skip: skip() }, async t => {
-    const pg = await reloadedWithBanner(t);
-    const a = await read(pg, 'a.opml');
+    const pg = await reloadedWithBanner(t, 'permission');
+    const a = pg.__beforeReopen ?? await read(pg, 'a.opml');
     await pg.evaluate(() => {
+      if (USE_DOCUMENT_REVISIONS) return;
       FileSystemHandle.prototype.requestPermission = () => new Promise(resolve => { window.__grant = resolve; });
       const get = pendingFile.getFile.bind(pendingFile);
       pendingFile.getFile = () => { window.__readOld = true; return get(); };
@@ -487,6 +513,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     });
     await open(pg, 'b.opml', 'ONLY-B');
     await pg.evaluate(async () => { window.__grant('granted'); await window.__answer; });
+    await waitFn(pg, () => !window.__reopenButton?.disabled);
     assert.equal(await pg.evaluate(() => !!window.__readOld), false, 'stale permission must not even read A');
     await edit(pg, 'ONLY-B edited');
     await save(pg);
