@@ -3728,7 +3728,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 [`src/legacy/chrome-boot-builder-autosave/builder-dialog.js`](../src/legacy/chrome-boot-builder-autosave/builder-dialog.js)
 
 - `syncBuilderBtn` — Keep the toolbar Command-browser button's pressed state in sync with the modal.
-- `fitBuilderViewport` — A software keyboard can shrink and pan the visual viewport without changing dvh.
+- `fitDialogViewport` — A software keyboard can shrink and pan the visual viewport without changing dvh.
+- `trackDialogViewport`
 - `launchBuilder` — The builder's visible front door (UXP-178): open it WITHOUT a typed /@{ trigger, from the
 - `openBuilder`
 - `builderStepBack` — Escape in All commands: out of the form that is open, else out of the window.
@@ -3903,7 +3904,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `_welcomeOpen` — var (hoisted, #854's rule): closeIo and adoptDoc are declared thousands of lines ABOVE this and
 - `welcomeStorageBlocked` — Welcome precedes the first real save. Test a disposable key, never the document slot;
 - `openStarterGallery`
-- `dismissWelcome` — Dismissing the Welcome chooser is a real exit (#1192), not a deferral (§3c). Clear the pristine
+- `dismissWelcome` — Closing Welcome is a choice to write, not a request for another invitation.
 
 [`src/legacy/chrome-boot-builder-autosave/startup.js`](../src/legacy/chrome-boot-builder-autosave/startup.js)
 
