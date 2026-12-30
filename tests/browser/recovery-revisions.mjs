@@ -14,6 +14,51 @@ export function registerRecoveryRevisionTests({ test, skip, swOrigin, waitFn, ne
     return tabs;
   }
 
+  test('#1923 independent opens with the same document id keep separate histories across older tab writes', { skip: skip() }, async t => {
+    const tabs = await pages(t, 2);
+    const legacy = (pg, text) => pg.evaluate(text => {
+      const doc = mkRoot(); doc.docId = 'shared'; doc.children = [mkNode(text)];
+      localStorage.setItem(AUTOSAVE_KEY, capturePayloadOf(doc));
+    }, text);
+    await legacy(tabs[0], 'legacy first');
+    const migrate = () => tabs[1].evaluate(() => importRecoveryCopies());
+    assert.deepEqual(await migrate(), { ok: true, imported: 1 });
+    const histories = await Promise.all(tabs.map((pg, i) => pg.evaluate(async i => {
+      const doc = mkRoot(); doc.docId = 'shared';
+      const save = documentRevisionQueue(doc.docId, publishRecoveryRevision, newRecoveryId);
+      const revisions = [];
+      for (const version of ['first', 'last']) {
+        doc.children = [mkNode(i + ' ' + version)];
+        const result = await save(capturePayloadOf(doc));
+        if (!result.ok) throw Error(result.reason);
+        revisions.push(result.revisionId);
+      }
+      return revisions;
+    }, i)));
+    await legacy(tabs[0], 'legacy second');
+    assert.deepEqual(await migrate(), { ok: true, imported: 1 });
+    assert.deepEqual(await migrate(), { ok: true, imported: 0 });
+    const records = await tabs[1].evaluate(async () => {
+      const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle(RECOVERY_FOLDER);
+      const records = {};
+      for await (const [name, file] of folder.entries()) {
+        const r = JSON.parse(await (await file.getFile()).text());
+        records[name] = [r.lineageId, r.parentRevisionId, JSON.parse(r.payload).root.children[0].text];
+      }
+      return records;
+    });
+    assert.equal(Object.keys(records).length, 6);
+    assert.deepEqual(Object.values(records).map(r => r[2]).sort(),
+      ['0 first', '0 last', '1 first', '1 last', 'legacy first', 'legacy second']);
+    const lines = histories.map(([first, last], i) => {
+      const [line] = records[first + '.json'];
+      assert.deepEqual(records[first + '.json'], [line, null, i + ' first']);
+      assert.deepEqual(records[last + '.json'], [line, first, i + ' last']);
+      return line;
+    });
+    assert.notEqual(lines[0], lines[1]);
+  });
+
   test('#1923 concurrent publication never replaces a different revision, retries verify identical bytes', { skip: skip() }, async t => {
     const [a, b] = await pages(t, 2);
     const record = text => ({ version: 2, docId: 'doc', lineageId: 'line', revisionId: 'same', parentRevisionId: null,

@@ -172,10 +172,14 @@ export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fres
   // Use the last shipped reader in a release rehearsal. CI exercises the current reader too.
   test('#1923 rollback reader exports both histories after independent tab saves', { skip: skip() }, async t => {
     const reader = readFileSync(process.env.POINTLINER_ROLLBACK_HTML || new URL('../../index.html', import.meta.url), 'utf8');
-    for (const order of ['AB', 'BA']) {
+    for (const store of ['v2-opfs', 'v2-local']) for (const order of ['AB', 'BA']) {
       const origin = swOrigin(), url = await origin.listen();
       t.after(() => origin.close());
       const ctx = await newTestContext({ serviceWorkers: 'block' });
+      if (store === 'v2-local') await ctx.addInitScript(() => {
+        // A browser that cannot move staged files must use the local fallback.
+        FileSystemFileHandle.prototype.move = undefined;
+      });
       const open = async () => {
         const pg = await ctx.newPage(); await pg.goto(url);
         await waitFn(pg, () => _opfsReconciled && _welcomeOpen, null, 10000);
@@ -201,20 +205,26 @@ export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fres
           const last = enqueue(capturePayloadOf(doc));
           return Promise.all([first, last]);
         }, id);
-        assert.ok(saved.every(r => r.ok));
+        assert.ok(saved.every(r => r.ok && r.store === store));
         assert.deepEqual(saved.map(r => r.latest), [false, true]);
       }));
       for (const id of order) await tabs[id].close();
       await ctx.route(url, route => route.fulfill({ contentType: 'text/html', body: reader }));
+      // Simulate loss of access, not deletion. Only the selected store survives restart.
+      await ctx.addInitScript(store => {
+        const blocked = () => { throw new DOMException('blocked', 'SecurityError'); };
+        if (store === 'v2-local') Object.defineProperty(navigator.storage, 'getDirectory', { value: blocked });
+        else Object.defineProperty(window, 'localStorage', { get: blocked });
+      }, store);
       await ctx.setOffline(true);
       const pg = await open();
       await pg.getByRole('button', { name: 'Recover browser copies…' }).click();
       await pg.locator('.browser-copy').first().waitFor();
-      const records = await pg.evaluate(async () => {
+      const records = await pg.evaluate(async store => {
         const { candidates } = await readBrowserCopies();
-        return candidates.filter(c => c.sources.some(s => s.kind)).map(c =>
+        return candidates.filter(c => c.sources.some(s => s.kind && s.store === store)).map(c =>
           [c.docId, JSON.parse(c.raw).root.children[0].text]);
-      });
+      }, store);
       for (const id of ['A', 'B']) for (const version of ['earlier', 'latest']) {
         const text = id + ' ' + version;
         assert.ok(records.some(([doc, line]) => doc === id && line === text), text);

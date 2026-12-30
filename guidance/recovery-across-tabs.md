@@ -86,20 +86,39 @@ refuses partial inventories, assigns new UUIDs to imports, calls
 `publishRecoveryRevision(record)` and rechecks the inventory, including source
 bytes and slots. Its `imported` count describes acknowledged copies, not
 permission to remove originals. A failed attempt can leave valid revisions;
-a retry skips verified source/payload pairs. Neither function deletes anything.
+a retry skips verified source/payload pairs. Neither function removes source data or published revisions.
 
 Publication holds a separate origin-wide lock, rejects conflicting bytes at
 an observed revision id and checks identical retries. It stages OPFS data in
 a unique `.pending` file, verifies its bytes, moves it to `.json`, then reads
 the final file back. If OPFS move is unavailable or staging fails, it tries a
 new local key and checks its value. A missing lock fails closed, not unlocked.
-A failed stage may leave a non-discoverable temporary file. A store unavailable
+A failed stage removes only its own pending name on a best-effort basis.
+Interruption can still leave a non-discoverable temporary file. A store unavailable
 at publication may later reveal a conflict; the next complete scan must
 reconcile it. This is not an atomic cross-store transaction.
 
-Before live use, budget space for the current crash buffer, define cleanup
-for orphan stages and historical revisions, and test recovery and rollback
-through the UI. The legacy writer remains authoritative.
+The local fallback counts existing keys and values and reserves space for
+the larger of the live autosave and the incoming payload. This character
+budget cannot predict browser quota. It does not authorize pruning.
+
+Each independent open gets its own queue and lineage, even with matching
+document ids. A queued payload is immutable; only an acknowledged revision
+becomes the next parent. A superseded acknowledgement is not a save of
+the latest edit. The legacy writer remains authoritative.
+
+### Repeating the rollback gate
+
+    git show acde8fa:index.html > /tmp/pointliner-reader-acde8fa.html
+    POINTLINER_ROLLBACK_HTML=/tmp/pointliner-reader-acde8fa.html POINTLINER_REQUIRE_BROWSER=1 node --test --test-name-pattern='#1923 rollback reader' tests/browser.mjs
+
+The fixture uses separate disposable browser contexts for each close order
+and storage backend. It blocks the other store on offline restart and serves
+the specified reader instead of the working build. It checks the original ids
+and texts in the inventory, exports all four versions through Welcome, and
+parses each download as an independent OPML document. Without the environment
+override it checks the working reader. This tests the queue directly, not the
+ordinary editing path, a service-worker upgrade or process termination.
 
 ## Proposed sequence (not enabled)
 
@@ -146,9 +165,9 @@ through the UI. The legacy writer remains authoritative.
    substitute. Keep legacy originals and the foreign-copy fallback until the
    staged replacement passes. No automated deletion of legacy data in this plan.
 
-Before enabling writes, extend the browser fixture to reopen all four expected
-versions through the UI, checking text and ids in both close orders. Repeat with
-only each store, quota and close failures, interrupted imports, stale older tabs,
-duplicate ids, simultaneous same-document edits and a file switch mid-write.
-Verify rollback exports by reopening them offline and comparing content, not
-just file counts. A native mobile background/termination check is separate.
+Before enabling writes, repeat the four-version gate through normal editing.
+Cover a file switch mid-write, stale parents, bounded retention, close failures,
+quota exhaustion and dirty-state warnings. The independent-open fixture covers
+matching document ids and a simulated older tab updating the legacy slot, not
+resumption of a shared lineage. A native mobile background/termination check
+is separate.
