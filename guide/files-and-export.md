@@ -7,19 +7,25 @@ documents, how to tune the display and how to share a document with someone who 
 
 ## Saving your work
 
-You do not need to think about saving: the app stores everything in your browser automatically as you
-type.
+Pointliner saves drafts as you type when browser storage is available. Storage can be
+blocked, run out of space or be cleared. To keep an editable copy you can back up,
+press **Ctrl/Cmd+S** to save an OPML file. If you use a connected folder, check the
+save status before leaving the document.
 
-To keep a file on disk that you own and can back up, press **`Ctrl/Cmd+S`**. Or connect a folder
-(see below) and the file updates on disk every time you make a change, with no manual step.
+### Which copy do you need?
 
-**Starting a new document replaces the one on screen.** If the current document has anything in it,
-Pointliner asks first. The one it replaces is kept as a restore point: **File** then **Restore earlier
-version** brings it back.
+- **A different draft, for example the one you left when you chose New:** choose
+  **File → Recover browser copies**. Preview the draft and choose **Download copy**.
+  Your open document stays as it is. Save it before opening the downloaded file.
+- **An earlier version of the document on screen:** choose **File → Restore earlier
+  version** if available. This replaces the current contents with that document’s
+  snapshot. It does not switch to a different draft.
+- **A draft from the Welcome screen:** choose **Recover browser copies**.
+  **Continue**, when offered, resumes the browser draft without reconnecting a file.
+  **Open as copy** starts a separate document.
 
-The same row is your net for an ordinary mistake: it also rolls back to a snapshot Pointliner takes
-automatically about every five minutes as you work. Either way it is one snapshot, not a history, so
-save anything you want to keep properly (`Ctrl/Cmd+S`, or a connected folder).
+Before choosing **New**, save any changes you want to keep in the original file.
+Browser copies are not a substitute for saving to disk.
 
 ## Working with a folder of documents
 
