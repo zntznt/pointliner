@@ -3550,6 +3550,24 @@ test('#1465 the selection bar is reachable, announced, and does not steal Tab', 
   assert.notEqual(done.active, 'BODY', 'and focus returns to the outline rather than going homeless');
 });
 
+test('#1836 Tab in search moves focus without indenting a retained outline selection', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    root.children = [mkNode('One'), mkNode('Two'), mkNode('Three')];
+    buildIndex(root, null); markDirty(); render();
+    const c = document.querySelectorAll('.node-content[data-id]')[1];
+    enterEdit(c, nodeById(c.dataset.id)); c.focus();
+  });
+  await settle(pg);
+  await pg.keyboard.press('Escape'); await settle(pg);
+  await pg.keyboard.press('Shift+ArrowDown'); await settle(pg);
+  await pg.keyboard.press('Control+f'); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => [document.activeElement.id, pointSelection.size]), ['search-box', 2]);
+  await pg.keyboard.press('Tab'); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => root.children.map(n => n.text)), ['One', 'Two', 'Three']);
+  assert.notEqual(await pg.evaluate(() => document.activeElement.id), 'search-box');
+});
+
 // 22. #1467 — a base cell must edit its SOURCE, not the internal token.
 // Driven because all three claims are about what the cell shows and what survives a focus cycle,
 // and the dangerous one is invisible in source: the authored focusout ALWAYS writes the cell back,
