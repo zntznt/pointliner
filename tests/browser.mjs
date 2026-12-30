@@ -1173,7 +1173,7 @@ test('the breadcrumb never grows the bar: a long path folds its middle into a me
   assert.deepEqual((await look()).steps, seated.steps, 'autosave changing its words does not refold the path');
   assert.ok(await pg.evaluate(() => { const s = document.getElementById('save-status'), k = s.dataset.kind; s.dataset.kind = 'memory'; const w = s.querySelector('.ss-text').offsetWidth; s.dataset.kind = k; return w > 0; }), 'a warning keeps its words');
   await pg.click('#search-box'); await settle(pg);
-  assert.deepEqual((await look()).steps, seated.steps, 'the wider focused field does not fold the path');
+  assert.deepEqual((await look()).steps, seated.steps, 'focused search respects the space left by the path');
   await pg.evaluate(() => document.activeElement.blur());
 
   const deep = ['Campaign', 'Act one', 'The road north', 'Chapter two', 'The bridge', 'A very long point title that goes on'];
@@ -1184,6 +1184,14 @@ test('the breadcrumb never grows the bar: a long path folds its middle into a me
     assert.ok(r.clear, `the path overlaps neither neighbour at ${w}px: ${r.steps}`);
     assert.ok(r.steps.includes('…') && r.steps.at(-1) === deep.at(-1), `folded, and still says where you are at ${w}px: ${r.steps}`);
   }
+  // At 700px focused search covers the row. Its temporary left edge is not the breadcrumb's limit.
+  const resting = await look(700);
+  await pg.focus('#search-box');
+  const focused = await look();
+  assert.ok(focused.search < resting.search, 'search expanded over the path');
+  assert.deepEqual([focused.bar, focused.steps], [home.bar, resting.steps], 'the overlay neither adds a row nor refolds the path');
+  await pg.locator('#search-box').blur();
+  assert.deepEqual(await look(), resting, 'closing search restores the same toolbar layout');
   assert.deepEqual((await look(1330)).steps.slice(0, 2), ['Home', '…'], 'and it unfolds again when the window widens');
   await pg.click('#crumb-more .crumb'); await settle(pg);
   const menu = await pg.evaluate(() => { const m = document.getElementById('mt-colpanel').getBoundingClientRect(), a = document.querySelector('#crumb-more .crumb').getBoundingClientRect();
@@ -14089,6 +14097,9 @@ test('typing in the first and a tall point keeps the caret above the edit bar in
     await pg.evaluate(([offsetTop, event]) => {
       Object.defineProperty(visualViewport, 'height', { configurable: true, value: 340 });
       Object.defineProperty(visualViewport, 'offsetTop', { configurable: true, value: offsetTop });
+      // Chromium keeps client rects layout-relative. Include the simulated pan in
+      // pageTop and follow document scrolling through both caret corrections.
+      Object.defineProperty(visualViewport, 'pageTop', { configurable: true, get: () => scrollY + offsetTop });
       visualViewport.dispatchEvent(new Event(event));
     }, [offsetTop, event]);
     await settle(pg);
