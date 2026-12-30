@@ -9391,6 +9391,52 @@ test('Done on the phone edit bar only finishes the edit, whatever its tap uncove
   await touchCtx.close();
 });
 
+test('phone typing: the first letter keeps its line and a late keyboard pan is corrected', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.evaluate(() => {
+    document.activeElement.blur();
+    root.children = [mkNode('')]; buildIndex(root); markDirty(); render();
+    showBlankInviteBanner();
+  });
+  await settle(pg);
+  const banner = pg.locator('#storage-warn');
+  assert.ok(await banner.isVisible());
+  const point = pg.locator('#outline .node-content').first();
+  await point.tap(); await settle(pg);
+  assert.ok(!await banner.isVisible());
+  const top = (await point.boundingBox()).y;
+  await pg.keyboard.type('F'); await settle(pg);
+  assert.ok(Math.abs((await point.boundingBox()).y - top) < 1);
+  assert.equal(await pg.evaluate(() => {
+    showRecoveryBanner('save', 'Save a copy', false);
+    return storageWarn.offsetHeight > 0;
+  }), true, 'never hide a real warning');
+  await pg.evaluate(() => {
+    hideStorageWarn();
+    root.children.push(...Array.from({ length: 60 }, () => mkNode('More')));
+    buildIndex(root); markDirty(); render(); focusNode(root.children[0].id);
+  });
+  await settle(pg);
+  await pg.evaluate(() => {
+    Object.defineProperty(visualViewport, 'height', { configurable: true, value: 330 });
+    visualViewport.dispatchEvent(new Event('resize'));
+    document.execCommand('insertText', false, 'x');
+    window.scrollTo(0, 240);
+    Object.defineProperty(visualViewport, 'height', { configurable: true, value: 290 });
+  });
+  await settle(pg);
+  const after = await pg.evaluate(() => ({ top: caretRectIn(document.activeElement).top, bar: editBar.getBoundingClientRect().bottom, active: document.activeElement.className, y: scrollY }));
+  assert.ok(after.active.includes('node-content') && after.top >= 0 && Math.abs(after.bar - 290) < 1, JSON.stringify(after));
+  await pg.evaluate(() => {
+    document.execCommand('insertText', false, 'y');
+    document.activeElement.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }));
+    window.scrollTo(0, 240);
+  });
+  await settle(pg);
+  assert.equal(await pg.evaluate(() => scrollY), 240, 'a swipe after typing cancels the correction');
+  assert.deepEqual(pageErrors, []);
+});
+
 // #1883 — iOS pans the visual viewport over an unshrunk layout viewport for the keyboard. Chromium
 // cannot pan one, so the panned viewport is stood in for: with offsetTop 200, a caret at the top
 // of the layout viewport is above the screen and keepCaretInView must scroll up to it.

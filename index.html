@@ -2476,6 +2476,7 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 /* storage warning banner */
 #storage-warn{position:fixed;top:calc(var(--toolbar-h, 44px) + 8px);left:50%;transform:translateX(-50%);z-index:400;/* #658: track the live toolbar height, not a fixed 52px, so a grown toolbar never sits on the banner */background:color-mix(in srgb,var(--bad) 14%,var(--hbg));color:var(--bad);border:1px solid color-mix(in srgb,var(--bad) 40%,transparent);font-size:var(--fs-sm);line-height:1.45;padding:4px 6px 4px 12px;border-radius:var(--r-md);box-shadow:var(--sh-1);display:none;align-items:center;gap:10px;width:max-content;max-width:min(672px,calc(100vw - 24px))}
 #storage-warn.on{display:flex}
+body.eb-on #storage-warn.invite{display:none}
 /* .invite: the FRIENDLY banner variant (the first-run examples greeting). Accent tint, not the warn
    caution lane (issue #404: one color per meaning; the amber surface is reserved for real cautions
    like reconnect/storage). Defined BEFORE .soft so that if both classes ever coexist (a caution
@@ -24296,6 +24297,22 @@ document.addEventListener('focusout', e => {
     setTimeout(updateEditBar, 60);
   }
 });
+// Safari can finish panning after input. Recheck once, never chase a reader's swipe.
+if (IS_TOUCH && window.visualViewport) {
+  let pending;
+  const cancel = () => clearTimeout(pending);
+  document.addEventListener('pointerdown', cancel, true);
+  document.addEventListener('input', e => {
+    const el = e.target;
+    if (!el.matches?.('.node-content[data-editing]')) return;
+    cancel();
+    pending = setTimeout(() => {
+      if (el !== document.activeElement || !editBar.classList.contains('on') || window.visualViewport.scale > 1) return;
+      positionEditBar();
+      keepCaretInView(el);
+    }, 120);
+  }, true);
+}
 // Both events matter: 'resize' fires when the keyboard opens/closes, but scrolling with
 // the keyboard up changes visualViewport.offsetTop via 'scroll' only — without it the bar
 // drifts away from the keyboard mid-scroll.
@@ -49853,7 +49870,7 @@ window.addEventListener('afterprint', () => setPrinting(false));
   const _tb = document.getElementById('toolbar');
   const _warn = document.getElementById('storage-warn');
   const syncBodyPad = () => {
-    const warnH = _warn.classList.contains('on') ? _warn.offsetHeight + 16 : 0;  // 8px gap above the banner + 8 below
+    const warnH = _warn.offsetHeight ? _warn.offsetHeight + 16 : 0;  // 8px gap above the banner + 8 below
     document.body.style.paddingTop = (_tb.offsetHeight + warnH) + 'px';
     // Publish the live toolbar height so a top banner tracks it as the toolbar grows (agenda bars
     // open, breadcrumb wraps); the observer already fires on toolbar resize. (#658)

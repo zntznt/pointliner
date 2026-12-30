@@ -142,6 +142,22 @@ document.addEventListener('focusout', e => {
     setTimeout(updateEditBar, 60);
   }
 });
+// Safari can finish panning after input. Recheck once, never chase a reader's swipe.
+if (IS_TOUCH && window.visualViewport) {
+  let pending;
+  const cancel = () => clearTimeout(pending);
+  document.addEventListener('pointerdown', cancel, true);
+  document.addEventListener('input', e => {
+    const el = e.target;
+    if (!el.matches?.('.node-content[data-editing]')) return;
+    cancel();
+    pending = setTimeout(() => {
+      if (el !== document.activeElement || !editBar.classList.contains('on') || window.visualViewport.scale > 1) return;
+      positionEditBar();
+      keepCaretInView(el);
+    }, 120);
+  }, true);
+}
 // Both events matter: 'resize' fires when the keyboard opens/closes, but scrolling with
 // the keyboard up changes visualViewport.offsetTop via 'scroll' only — without it the bar
 // drifts away from the keyboard mid-scroll.

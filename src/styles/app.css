@@ -2305,6 +2305,7 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 /* storage warning banner */
 #storage-warn{position:fixed;top:calc(var(--toolbar-h, 44px) + 8px);left:50%;transform:translateX(-50%);z-index:400;/* #658: track the live toolbar height, not a fixed 52px, so a grown toolbar never sits on the banner */background:color-mix(in srgb,var(--bad) 14%,var(--hbg));color:var(--bad);border:1px solid color-mix(in srgb,var(--bad) 40%,transparent);font-size:var(--fs-sm);line-height:1.45;padding:4px 6px 4px 12px;border-radius:var(--r-md);box-shadow:var(--sh-1);display:none;align-items:center;gap:10px;width:max-content;max-width:min(672px,calc(100vw - 24px))}
 #storage-warn.on{display:flex}
+body.eb-on #storage-warn.invite{display:none}
 /* .invite: the FRIENDLY banner variant (the first-run examples greeting). Accent tint, not the warn
    caution lane (issue #404: one color per meaning; the amber surface is reserved for real cautions
    like reconnect/storage). Defined BEFORE .soft so that if both classes ever coexist (a caution
