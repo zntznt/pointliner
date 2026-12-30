@@ -246,7 +246,13 @@ export function registerStorageFailuresTests({ test, skip, bootIn, APP, seedBrow
   // #1802: the "no silent failure" save path (P4) had no driven check: nothing made localStorage throw.
   // A browser without OPFS, where the slot is the only copy, and a real edit whose autosave hits a full
   // or a blocked store. Each failure has its own remedy, so each must say its own message.
-  test('#1802 storage: an autosave that cannot write says so, full and blocked alike', { skip: skip() }, async () => {
+  async function failedBrowserWrite(t, legacy) {
+    let url = APP;
+    if (legacy) {
+      const origin = swOrigin({ legacy: true });
+      t.after(() => origin.close());
+      url = await origin.listen();
+    }
     const cases = [
       { name: 'QuotaExceededError', says: /too large for browser auto-backup/ },
       { name: 'SecurityError', says: /blocking storage, so your work is only in memory/ },
@@ -254,7 +260,7 @@ export function registerStorageFailuresTests({ test, skip, bootIn, APP, seedBrow
     for (const c of cases) {
       const ctx = await newTestContext();
       try {
-        const pg = await bootIn(ctx, APP, () => {
+        const pg = await bootIn(ctx, url, () => {
           delete StorageManager.prototype.getDirectory;   // no OPFS: the slot is the only durable copy
           const set = Storage.prototype.setItem;
           Storage.prototype.setItem = function (k, v) {
@@ -288,7 +294,9 @@ export function registerStorageFailuresTests({ test, skip, bootIn, APP, seedBrow
         assert.deepEqual(pg.__errs, []);
       } finally { await ctx.close(); }
     }
-  });
+  }
+  test('#1802 storage: an autosave that cannot write says so, full and blocked alike', { skip: skip() }, t => failedBrowserWrite(t, false));
+  test('rollback: #1802 storage: an autosave that cannot write says so, full and blocked alike', { skip: skip() }, t => failedBrowserWrite(t, true));
 
   // #1802: folder-access loss was only ever simulated by calling degradeWorkspace() directly. Here the
   // bound folder really goes away and a real edit's autosave has to find out: the folder binding

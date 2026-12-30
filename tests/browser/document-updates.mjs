@@ -215,8 +215,8 @@ export function registerDocumentUpdateTests({ test, skip, fresh, resumeOnlyDraft
 
   // What the page says about saving, once whatever a folder change started is over. The folder is a real one in
   // the private storage of a throwaway profile; only its picker and permission answers are stand-ins.
-  const folderPage = async (t, text = 'Mine') => {
-    const origin = swOrigin(), url = await origin.listen();
+  const folderPage = async (t, text = 'Mine', legacy = false) => {
+    const origin = swOrigin({ legacy }), url = await origin.listen();
     t.after(() => origin.close());
     const pg = await bootIn(await newContext({ serviceWorkers: 'block' }), url, () => {
       FileSystemHandle.prototype.queryPermission = async () => 'prompt';
@@ -512,18 +512,21 @@ export function registerDocumentUpdateTests({ test, skip, fresh, resumeOnlyDraft
     assert.deepEqual(seen, { 'Save, nothing changed': ['Saved in the browser', false], 'an edit': ['Saved in the browser', false] });
   });
 
-  test('reconnecting a folder whose file already matches says it is saved there', { skip: skip() }, async t => {
+  async function matchingFolderReconnect(t, legacy) {
     const seen = {};
     for (const how of ['after a reload', 'an offline edit taken back']) {
-      const pg = await folderPage(t);
+      const pg = await folderPage(t, 'Mine', legacy);
       await connect(pg);
       await quiet(pg);
       if (how === 'after a reload') {
         await pg.evaluate(() => scheduleAutosave());   // as a view change does: the browser copy is the newer one
         await quiet(pg);
         await pg.reload();
-        await pg.getByRole('button', { name: /^Reopen folder:/ }).click({ timeout: 5000 });
-        await waitFn(pg, () => !!fileBinding.folderHandle);
+        if (legacy) await waitFn(pg, () => !!docLocation.pending);
+        else {
+          await pg.getByRole('button', { name: /^Reopen folder:/ }).click({ timeout: 5000 });
+          await waitFn(pg, () => !!fileBinding.folderHandle);
+        }
       } else {
         await loseFolder(pg);
         await openEnd(pg, 0);
@@ -532,13 +535,15 @@ export function registerDocumentUpdateTests({ test, skip, fresh, resumeOnlyDraft
         await pg.keyboard.press('Control+z');
         await quiet(pg);
       }
-      if (how !== 'after a reload') await reconnect(pg);
+      if (legacy || how !== 'after a reload') await reconnect(pg);
       seen[how] = [await says(pg), await pg.evaluate(() => [documentEdits.dirty, root.children[0].text]), await inFile(pg)];
       assert.deepEqual(pg.__errs, []);
     }
     const want = ['Saved to folder', [false, 'Mine'], ['Mine']];
     assert.deepEqual(seen, { 'after a reload': want, 'an offline edit taken back': want });
-  });
+  }
+  test('reconnecting a folder whose file already matches says it is saved there', { skip: skip() }, t => matchingFolderReconnect(t, false));
+  test('rollback: reconnecting a folder whose file already matches says it is saved there', { skip: skip() }, t => matchingFolderReconnect(t, true));
 
   test('reconnecting a folder that lacks an offline edit writes it, then says it is saved there', { skip: skip() }, async t => {
     const pg = await folderPage(t);

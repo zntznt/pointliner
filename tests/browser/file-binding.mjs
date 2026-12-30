@@ -369,8 +369,8 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     assert.deepEqual(pg.__errs, []);
   });
 
-  test('file binding: a late Reopen read cannot redirect a newer document to the old file', { skip: skip() }, async t => {
-    const pg = await reloadedWithBanner(t, 'read');
+  async function lateReopenRead(t, legacy) {
+    const pg = await reloadedWithBanner(t, legacy ? null : 'read');
     const before = pg.__beforeReopen ?? await read(pg, 'a.opml');
     await pg.evaluate(async () => {
       if (USE_DOCUMENT_REVISIONS) return;
@@ -393,7 +393,9 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     assert.equal(await read(pg, 'a.opml'), before);
     assert.match(await read(pg, 'b.opml'), /B only/);
     assert.deepEqual(pg.__errs, []);
-  });
+  }
+  test('file binding: a late Reopen read cannot redirect a newer document to the old file', { skip: skip() }, t => lateReopenRead(t, false));
+  test('rollback: file binding: a late Reopen read cannot redirect a newer document to the old file', { skip: skip() }, t => lateReopenRead(t, true));
 
   const reloadSameName = async (t, copy) => {
     const pg = await start(t, { legacy: true });
@@ -502,8 +504,8 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     assert.deepEqual(pg.__errs, []);
   });
 
-  test('file binding: a late Reopen permission cannot unbind B or give it the file of A', { skip: skip() }, async t => {
-    const pg = await reloadedWithBanner(t, 'permission');
+  async function lateReopenPermission(t, legacy) {
+    const pg = await reloadedWithBanner(t, legacy ? null : 'permission');
     const a = pg.__beforeReopen ?? await read(pg, 'a.opml');
     await pg.evaluate(() => {
       if (USE_DOCUMENT_REVISIONS) return;
@@ -522,7 +524,9 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     assert.match(await read(pg, 'b.opml'), /ONLY-B edited/);
     assert.equal(await pg.evaluate(() => window.__savePickers), 0);
     assert.deepEqual(pg.__errs, []);
-  });
+  }
+  test('file binding: a late Reopen permission cannot unbind B or give it the file of A', { skip: skip() }, t => lateReopenPermission(t, false));
+  test('rollback: file binding: a late Reopen permission cannot unbind B or give it the file of A', { skip: skip() }, t => lateReopenPermission(t, true));
 
   test('file binding: a Reopen banner left from A cannot send a new document into the file of A', { skip: skip() }, async t => {
     const pg = await reloadedWithBanner(t);
