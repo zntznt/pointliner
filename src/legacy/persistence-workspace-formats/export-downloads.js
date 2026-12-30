@@ -72,3 +72,50 @@ function exportNodesToMarkdown(nodes) {
   // UXP-237: scoped to the exported subtree, not the whole document — this door exports a selection
   flashHint('Exported a copy: “' + n + '”' + exportedNote({ children: nodes }));
 }
+
+// A recovery export reads only its own snapshot. Never adopt it to run File > Save:
+// that would change the file binding and schedule a write to the shared browser slot.
+function browserCopyOpml(raw) {
+  const tree = decodeBootCopy(raw)?.root;
+  if (!tree || recoveryTreeIssue(tree, MAX_OPML_DEPTH)) return null;
+  tree.docId = uid();  // independent copy; the slot may even carry another document's id
+  const xml = toOpml(tree), back = fromOpml(xml);
+  if (back.loadReport.dropped.length) return null;
+  // XML strips some characters and an older writer may not know every sidecar.
+  // Require every stored field to survive, except the synthetic root and empty defaults.
+  const stack = [[tree, back]];
+  while (stack.length) {
+    const [before, after] = stack.pop();
+    if (before.children.length !== after.children.length) return null;
+    for (const key of Object.keys(before)) {
+      if (key === 'children') continue;
+      const value = before[key];
+      if (before === tree && (key === 'id' || (key === 'text' && value === '') ||
+          (['dice', 'markov', 'math', 'vars', 'grammar', 'est'].includes(key) && Array.isArray(value) && !value.length))) continue;
+      if (key === '_provisional' && value === true) continue;  // session-only zoom cleanup marker, even on the first typed point
+      if (key === 'baseRows' && value === null && after.baseRows === undefined) continue;
+      if (JSON.stringify(value) !== JSON.stringify(after[key])) return null;
+    }
+    before.children.forEach((child, i) => stack.push([child, after.children[i]]));
+  }
+  return xml;
+}
+function exportBrowserBackup(raw, fallback = false) {
+  if (typeof raw !== 'string') { flashError('No browser copy is available to download.'); return null; }
+  try {
+    const name = downloadText(raw, '.json', 'application/json', 'pointliner-recovery-' + Date.now());
+    const message = 'Keep this JSON backup for recovery. It cannot be opened as an outline.';
+    if (fallback) flashError('OPML could lose content. ' + message); else flashHint(message);
+    return name;
+  } catch (_) { flashError('Could not start the backup download. Check browser downloads and try again.'); return null; }
+}
+function exportBrowserCopy(raw) {
+  let xml;
+  try { if (typeof raw === 'string') xml = browserCopyOpml(raw); } catch (_) { /* preserve the original below */ }
+  if (!xml) return exportBrowserBackup(raw, true);
+  try {
+    const name = downloadText(xml, '.opml', 'text/x-opml', 'pointliner-recovered-' + Date.now());
+    flashHint('Downloading an independent copy. Use File > Open to read it.');
+    return name;
+  } catch (_) { flashError('Could not start the download. Check browser downloads and try again.'); return null; }
+}

@@ -1877,6 +1877,10 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .io-title{flex:1;min-width:0;overflow-wrap:anywhere}
 .builder-pane .io-title{font-size:var(--fs-xl)}
 .io-close{flex-shrink:0;width:28px;height:28px;font-size:var(--fs-lg)}
+.browser-copy{border-top:1px solid var(--bdr);padding:12px 0;overflow-wrap:anywhere;font-size:var(--fs-md)}
+.browser-copy summary{cursor:pointer;font-weight:600;line-height:1.5}
+.browser-copy small{display:block;font-size:var(--fs-sm);font-weight:400;color:var(--muted);margin-top:4px}
+.browser-copy p{white-space:pre-wrap;margin:12px 0;line-height:1.5}
 .io-lede{font-size:var(--fs-md);color:var(--muted);margin:0 0 16px;line-height:1.55;overflow-wrap:anywhere}
 /* #466: the dialog header ? that deep-links to the Concept guide (matches #sc-toggle's idiom) */
 .io-help{flex-shrink:0;width:28px;height:28px;font-size:var(--fs-md);font-weight:600}
@@ -3212,6 +3216,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
         <div class="cmd-item" id="btn-save"><div class="cmd-icon" id="save-icon" data-fa="fa-solid fa-floppy-disk" data-fb="↓">↓</div><div class="cmd-info"><span class="cmd-label" id="save-label">Save</span><span class="cmd-desc" id="save-desc">Save to this file</span></div><span class="cmd-key" id="key-save">⌘S</span></div>
         <div class="cmd-item" id="btn-save-as"><div class="cmd-icon" data-fa="fa-solid fa-copy" data-fb="⧉">⧉</div><div class="cmd-info"><span class="cmd-label">Save as…</span><span class="cmd-desc" id="save-as-desc">Save a copy as a separate file</span></div></div>
         <div class="cmd-item" id="btn-restore" style="display:none"><div class="cmd-icon" data-fa="fa-solid fa-clock-rotate-left" data-fb="↺">↺</div><div class="cmd-info"><span class="cmd-label">Restore earlier version</span><span class="cmd-desc">Kept automatically as you work; available once there is an earlier version to restore</span></div></div>
+        <div class="cmd-item" id="btn-browser-copies"><div class="cmd-icon" data-fa="fa-solid fa-copy" data-fb="⧉">⧉</div><div class="cmd-info"><span class="cmd-label">Recover browser copies…</span><span class="cmd-desc">Preview and download without replacing this document</span></div></div>
         <div class="cmd-item" id="btn-workspace" style="display:none"><div class="cmd-icon" id="workspace-icon" data-fa="fa-solid fa-folder-plus" data-fb="▣">▣</div><div class="cmd-info"><span class="cmd-label" id="workspace-label">Connect a folder…</span><span class="cmd-desc" id="workspace-desc">Auto-save every document, switch between them, reopen later</span></div></div>
         <div class="cmd-item" id="btn-workspace-switch" style="display:none"><div class="cmd-icon" data-fa="fa-solid fa-table-list" data-fb="▤">▤</div><div class="cmd-info"><span class="cmd-label">Switch document…</span><span class="cmd-desc">List, open and create documents in the folder</span></div></div>
         <div class="cmd-item" id="btn-workspace-disconnect" style="display:none"><div class="cmd-icon" data-fa="fa-solid fa-folder-minus" data-fb="▣">▣</div><div class="cmd-info"><span class="cmd-label">Disconnect folder</span><span class="cmd-desc" id="workspace-dc-desc">Stop auto-saving. Your documents stay on disk</span></div></div>
@@ -27738,7 +27743,8 @@ ioBack.addEventListener('keydown', e => {
     return;
   }
   if (e.key !== 'Tab') return;
-  const focusable = [...ioCard.querySelectorAll('input,textarea,button:not(:disabled)')];
+  const focusable = [...ioCard.querySelectorAll(FOCUSABLE_SEL)].filter(el =>
+    el.getClientRects().length && (el.matches('summary') || !el.closest('details:not([open])')));
   if (!focusable.length) return;
   const first = focusable[0], last = focusable[focusable.length - 1];
   if (e.shiftKey) {
@@ -41398,6 +41404,53 @@ function exportNodesToMarkdown(nodes) {
   flashHint('Exported a copy: “' + n + '”' + exportedNote({ children: nodes }));
 }
 
+// A recovery export reads only its own snapshot. Never adopt it to run File > Save:
+// that would change the file binding and schedule a write to the shared browser slot.
+function browserCopyOpml(raw) {
+  const tree = decodeBootCopy(raw)?.root;
+  if (!tree || recoveryTreeIssue(tree, MAX_OPML_DEPTH)) return null;
+  tree.docId = uid();  // independent copy; the slot may even carry another document's id
+  const xml = toOpml(tree), back = fromOpml(xml);
+  if (back.loadReport.dropped.length) return null;
+  // XML strips some characters and an older writer may not know every sidecar.
+  // Require every stored field to survive, except the synthetic root and empty defaults.
+  const stack = [[tree, back]];
+  while (stack.length) {
+    const [before, after] = stack.pop();
+    if (before.children.length !== after.children.length) return null;
+    for (const key of Object.keys(before)) {
+      if (key === 'children') continue;
+      const value = before[key];
+      if (before === tree && (key === 'id' || (key === 'text' && value === '') ||
+          (['dice', 'markov', 'math', 'vars', 'grammar', 'est'].includes(key) && Array.isArray(value) && !value.length))) continue;
+      if (key === '_provisional' && value === true) continue;  // session-only zoom cleanup marker, even on the first typed point
+      if (key === 'baseRows' && value === null && after.baseRows === undefined) continue;
+      if (JSON.stringify(value) !== JSON.stringify(after[key])) return null;
+    }
+    before.children.forEach((child, i) => stack.push([child, after.children[i]]));
+  }
+  return xml;
+}
+function exportBrowserBackup(raw, fallback = false) {
+  if (typeof raw !== 'string') { flashError('No browser copy is available to download.'); return null; }
+  try {
+    const name = downloadText(raw, '.json', 'application/json', 'pointliner-recovery-' + Date.now());
+    const message = 'Keep this JSON backup for recovery. It cannot be opened as an outline.';
+    if (fallback) flashError('OPML could lose content. ' + message); else flashHint(message);
+    return name;
+  } catch (_) { flashError('Could not start the backup download. Check browser downloads and try again.'); return null; }
+}
+function exportBrowserCopy(raw) {
+  let xml;
+  try { if (typeof raw === 'string') xml = browserCopyOpml(raw); } catch (_) { /* preserve the original below */ }
+  if (!xml) return exportBrowserBackup(raw, true);
+  try {
+    const name = downloadText(xml, '.opml', 'text/x-opml', 'pointliner-recovered-' + Date.now());
+    flashHint('Downloading an independent copy. Use File > Open to read it.');
+    return name;
+  } catch (_) { flashError('Could not start the download. Check browser downloads and try again.'); return null; }
+}
+
 // ─── self-contained HTML export (C1) ─────────────────────────────────────────
 // One file that IS the document AND the app: a copy of this whole page with the
 // current outline inlined as OPML in the #pl-embedded-doc data-island. Opening it
@@ -50113,6 +50166,91 @@ function isForeignAutosave(cur, mine, docId, since) {
   catch (_) { return false; }
 }
 
+// Scan without choosing a winner or trusting a file binding. Identical bytes
+// share one preview; variants of the same document keep separate previews.
+function inventoryLegacyRecovery({ local, opfs, previous, revisions = [] }, maxDepth) {
+  if (!Number.isSafeInteger(maxDepth) || maxDepth < 1) return { candidates: [], issues: [{ store: 'inventory', reason: 'missing depth limit' }] };
+  const candidates = new Map(), issues = [];
+  const validId = id => typeof id === 'string' && id.trim().length > 0;
+  const issue = (source, reason, raw) => {
+    const entry = { ...source, reason };
+    if (typeof raw === 'string') entry.raw = raw;
+    issues.push(entry);
+  };
+  function inspect(raw, source, expectedId, original = raw) {
+    const reject = reason => issue(source, reason, original);
+    const data = typeof raw === 'string' && decodeBootCopy(raw);
+    if (!data) return reject('corrupt');
+    const problem = recoveryTreeIssue(data.root, maxDepth);
+    if (problem) return reject(problem);
+    const storedId = data.root.docId;
+    const slot = source.store === 'previous' ? source.slot : source.importedFrom?.slot;
+    if (slot !== undefined && storedId !== slot) return reject('slot mismatch');
+    // A rekeyed snapshot could be a foreign live copy OR a document replaced
+    // by Open. Neither is proof of ownership, even when its id matches.
+    const displaced = 'replacedDocId' in data;
+    const docId = displaced ? data.replacedDocId : storedId;
+    if (!validId(docId) || !validId(storedId)) return reject('unknown identity');
+    if (expectedId !== undefined && expectedId !== docId) return reject('identity mismatch');
+    if (!candidates.has(raw)) candidates.set(raw, { raw, docId, displaced, sources: [] });
+    candidates.get(raw).sources.push(source);
+  }
+  for (const [store, raw] of Object.entries({ local, opfs, previous })) {
+    if (raw === null) continue;
+    if (raw === undefined) { issue({ store }, 'unavailable'); continue; }
+    if (store !== 'previous') { inspect(raw, { store }); continue; }
+    let map;
+    try { map = JSON.parse(raw); } catch { /* reported below */ }
+    if (!map || typeof map !== 'object' || Array.isArray(map)) issue({ store }, 'corrupt', raw);
+    else if (typeof map.root?.text === 'string' && Array.isArray(map.root.children)
+      && typeof map.root.prev !== 'string') inspect(raw, { store });
+    else for (const [slot, entry] of Object.entries(map)) {
+      if (typeof entry?.prev === 'string') inspect(entry.prev, { store, slot });
+      else issue({ store, slot }, 'corrupt', JSON.stringify(entry));
+    }
+  }
+  const seen = new Map();
+  for (const { store, slot, raw } of revisions) {
+    const source = { store, slot };
+    let record;
+    try { record = JSON.parse(raw); } catch { /* partial or malformed revision */ }
+    if (!record || record.version !== 2 || !validId(record.docId) || !validId(record.lineageId)
+      || !validId(slot) || record.revisionId !== slot
+      || !(record.parentRevisionId === null || validId(record.parentRevisionId) && record.parentRevisionId !== slot)
+      || !['live', 'earlier', 'displaced', 'imported'].includes(record.kind)) {
+      issue(source, 'invalid revision', raw); continue;
+    }
+    source.kind = record.kind;
+    if (seen.has(slot) && seen.get(slot) !== raw) issue(source, 'revision conflict', raw);
+    seen.set(slot, raw);
+    const origin = record.importedFrom;
+    if (record.kind === 'imported') {
+      if (!origin || !['local', 'opfs', 'previous'].includes(origin.store)
+        || (origin.slot !== undefined && (origin.store !== 'previous' || !validId(origin.slot)))) {
+        issue(source, 'invalid origin', raw); continue;
+      }
+      source.importedFrom = origin;
+    }
+    inspect(record.payload, source, record.docId, raw);
+  }
+  return { candidates: [...candidates.values()], issues };
+}
+
+// No delete or replacement operations. A partial inventory cannot certify an import.
+// test hook: tests/core/recovery.test.mjs rehearses the migration before writes are enabled.
+function planRecoveryImports({ candidates, issues }) {
+  if (issues.length) return { blocked: true, copies: [] };
+  const copies = [];
+  for (const { raw, docId, sources } of candidates) {
+    for (const source of sources) {
+      if (!['local', 'opfs', 'previous'].includes(source.store)) continue;
+      if (sources.some(s => s.importedFrom?.store === source.store && s.importedFrom.slot === source.slot)) continue;
+      copies.push({ payload: raw, docId, kind: 'imported', importedFrom: source });
+    }
+  }
+  return { blocked: false, copies };
+}
+
 function readPrevVersions() {
   let raw; try { raw = localStorage.getItem(AUTOSAVE_PREV_KEY); } catch (_) { return {}; }
   return parsePrevStore(raw);
@@ -50254,6 +50392,51 @@ async function readOpfsAutosave() {
   // a first boot has no autosave.json yet and getFileHandle throws NotFoundError, which is not a
   // capability failure. Clearing it here raised a false "unsaved" alarm on every fresh start.
   // The WRITE path is the honest capability test, and it is where opfsOk is cleared.
+}
+// The live boot readers collapse missing and blocked reads. Recovery must distinguish them.
+async function readBrowserCopies() {
+  const prefix = 'pointliner_recovery_v2:', revisions = [], issues = [];
+  const readLocal = key => {
+    try { return localStorage.getItem(key); } catch { return undefined; }
+  };
+  const local = readLocal(AUTOSAVE_KEY), previous = readLocal(AUTOSAVE_PREV_KEY);
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith(prefix)) continue;
+      const slot = key.slice(prefix.length), raw = readLocal(key);
+      if (raw == null) issues.push({ store: 'v2-local', slot, reason: raw === null ? 'changed' : 'unavailable' });
+      else revisions.push({ store: 'v2-local', slot, raw });
+    }
+  } catch { issues.push({ store: 'v2-local', reason: 'unavailable' }); }
+
+  let dir, opfs;
+  try { dir = await navigator.storage.getDirectory(); } catch { /* not supported or blocked */ }
+  if (dir) {
+    let handle;
+    try { handle = await dir.getFileHandle(OPFS_AUTOSAVE_NAME, { create: false }); }
+    catch (e) { if (e.name === 'NotFoundError') opfs = null; }
+    if (handle) {
+      try { opfs = await (await handle.getFile()).text(); } catch { /* not an absent file */ }
+    }
+  }
+  const store = 'v2-opfs';
+  let folder;
+  if (!dir) issues.push({ store, reason: 'unavailable' });
+  else try { folder = await dir.getDirectoryHandle('pointliner-recovery-v2', { create: false }); }
+  catch (e) { if (e.name !== 'NotFoundError') issues.push({ store, reason: 'unavailable' }); }
+  if (folder) {
+    try {
+      for await (const [name, handle] of folder.entries()) {
+        if (!name.endsWith('.json')) continue;
+        const slot = name.slice(0, -5);
+        try { revisions.push({ store, slot, raw: await (await handle.getFile()).text() }); }
+        catch (e) { issues.push({ store, slot, reason: e.name === 'NotFoundError' ? 'changed' : 'unavailable' }); }
+      }
+    } catch { issues.push({ store, reason: 'unavailable' }); }
+  }
+  const result = inventoryLegacyRecovery({ local, previous, opfs, revisions }, MAX_OPML_DEPTH);
+  result.issues.push(...issues);
+  return result;
 }
 // Most browsers cap localStorage near 5MB. Warn before we hit the wall so the
 // user can save to a real file rather than discovering a silent autosave loss.
@@ -51712,6 +51895,72 @@ const STARTERS = [
 </body></opml>`,
   },
 ];
+// Reading a browser copy must not attach its file or render its pills.
+function browserCopyRow(copy) {
+  const data = JSON.parse(copy.raw);
+  const name = typeof data.fileName === 'string' && data.fileName !== 'unsaved' && data.fileName || 'Untitled';
+  const labels = { local: 'Browser', opfs: 'Browser file', previous: 'Restore slot', 'v2-local': 'Browser revision', 'v2-opfs': 'Browser file revision' };
+  const sources = [...new Set(copy.sources.map(s => (labels[s.store] || 'Browser') + (s.kind ? ' · ' + s.kind : '')))];
+  if (copy.displaced) sources.push('Saved under another document');
+  const date = new Date(typeof data.savedAt === 'number' ? data.savedAt : NaN);
+  const time = Number.isFinite(date.getTime()) ? date.toLocaleString() : 'Time unknown';
+  const row = document.createElement('details'); row.className = 'browser-copy';
+  const summary = document.createElement('summary'); summary.tabIndex = 0;
+  const points = data.root.children;
+  const first = points[0]?.text.trim().slice(0, 80);
+  summary.textContent = first ? name + ' · ' + first : name;
+  const meta = document.createElement('small');
+  meta.textContent = [time, ...sources].join(' · ');
+  summary.appendChild(meta);
+  const preview = document.createElement('p');
+  preview.textContent = points.slice(0, 5).map(n => n.text.slice(0, 160)).join('\n').trim() || 'No top-level text';
+  if (points.length > 5) preview.textContent += '\n…';
+  const save = document.createElement('button');
+  save.className = 'io-btn'; save.type = 'button'; save.textContent = 'Download copy';
+  save.addEventListener('click', () => exportBrowserCopy(copy.raw));
+  const actions = document.createElement('div'); actions.className = 'io-foot';
+  actions.append(browserBackupButton(copy.raw, 'Original JSON'), save);
+  row.append(summary, preview, actions);
+  return row;
+}
+
+function browserBackupButton(raw, label) {
+  const backup = document.createElement('button');
+  backup.className = 'io-btn'; backup.type = 'button'; backup.textContent = label;
+  backup.addEventListener('click', () => exportBrowserBackup(raw));
+  return backup;
+}
+
+async function openBrowserCopies(fromWelcome = false) {
+  closeFileMenu();
+  const title = 'Recover browser copies';
+  const cancel = fromWelcome ? () => openStarterGallery({ welcome: true }) : closeIo;
+  ioCard.classList.remove('welcome');
+  if (!fromWelcome) logoBtn.focus({ preventScroll: true });
+  const _shell = openDialogShell({ icon: { fa: 'fa-solid fa-copy', fb: '⧉' }, title, onCancel: cancel });
+  const status = document.createElement('p');
+  status.className = 'io-lede'; status.setAttribute('role', 'status');
+  status.textContent = 'Looking for copies in this browser…';
+  _shell.body.appendChild(status);
+  ioCard.scrollTop = 0;
+  ioCard.querySelector('.io-close').focus();
+  try {
+    const { candidates, issues } = await readBrowserCopies();
+    if (!status.isConnected) return;
+    status.textContent = candidates.length
+      ? 'Choose a copy to preview and download. Your open document stays as it is.'
+      : 'No readable copies found in this browser.';
+    if (issues.length) status.textContent += ' Some storage or copies could not be read.';
+    for (const copy of candidates) ioCard.appendChild(browserCopyRow(copy));
+    let n = 0;
+    for (const issue of issues) {
+      if (typeof issue.raw === 'string') ioCard.appendChild(browserBackupButton(issue.raw, 'Download unreadable record ' + (++n)));
+    }
+  } catch {
+    status.textContent = 'Could not read browser copies. Your document has not changed.';
+  }
+}
+document.getElementById('btn-browser-copies').addEventListener('click', () => openBrowserCopies());
 
 // (_showingExamples / _adoptingExamples are declared above the boot restore — see the
 // hoist note beside restoreAutosave, #854.)
@@ -52139,6 +52388,13 @@ function openStarterGallery(opts = {}) {
     STARTERS.forEach(st => addPick(st.name, st.desc, `Insert the ${st.name} example`, () => pickStarter(st)));
   }
   ioCard.appendChild(tlist);
+  if (welcome) {
+    const recover = document.createElement('button');
+    recover.type = 'button'; recover.className = 'io-btn';
+    recover.textContent = 'Recover browser copies…';
+    recover.addEventListener('click', () => openBrowserCopies(true));
+    ioCard.appendChild(recover);
+  }
 
   const more = document.createElement('a');
   more.href = 'https://github.com/zntznt/pointliner/tree/main/guide/solo-rpg';

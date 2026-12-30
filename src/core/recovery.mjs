@@ -126,4 +126,89 @@ function isForeignAutosave(cur, mine, docId, since) {
   catch (_) { return false; }
 }
 
-export { PREV_KEEP_DOCS, PREV_BYTE_CAP, decodeBootCopy, recoveryTreeIssue, serializeRecovery, recoveryView, decodeRestorePoint, parsePrevStore, rekeyPayloadDocId, evictPrevVersions, isForeignAutosave };
+// Scan without choosing a winner or trusting a file binding. Identical bytes
+// share one preview; variants of the same document keep separate previews.
+function inventoryLegacyRecovery({ local, opfs, previous, revisions = [] }, maxDepth) {
+  if (!Number.isSafeInteger(maxDepth) || maxDepth < 1) return { candidates: [], issues: [{ store: 'inventory', reason: 'missing depth limit' }] };
+  const candidates = new Map(), issues = [];
+  const validId = id => typeof id === 'string' && id.trim().length > 0;
+  const issue = (source, reason, raw) => {
+    const entry = { ...source, reason };
+    if (typeof raw === 'string') entry.raw = raw;
+    issues.push(entry);
+  };
+  function inspect(raw, source, expectedId, original = raw) {
+    const reject = reason => issue(source, reason, original);
+    const data = typeof raw === 'string' && decodeBootCopy(raw);
+    if (!data) return reject('corrupt');
+    const problem = recoveryTreeIssue(data.root, maxDepth);
+    if (problem) return reject(problem);
+    const storedId = data.root.docId;
+    const slot = source.store === 'previous' ? source.slot : source.importedFrom?.slot;
+    if (slot !== undefined && storedId !== slot) return reject('slot mismatch');
+    // A rekeyed snapshot could be a foreign live copy OR a document replaced
+    // by Open. Neither is proof of ownership, even when its id matches.
+    const displaced = 'replacedDocId' in data;
+    const docId = displaced ? data.replacedDocId : storedId;
+    if (!validId(docId) || !validId(storedId)) return reject('unknown identity');
+    if (expectedId !== undefined && expectedId !== docId) return reject('identity mismatch');
+    if (!candidates.has(raw)) candidates.set(raw, { raw, docId, displaced, sources: [] });
+    candidates.get(raw).sources.push(source);
+  }
+  for (const [store, raw] of Object.entries({ local, opfs, previous })) {
+    if (raw === null) continue;
+    if (raw === undefined) { issue({ store }, 'unavailable'); continue; }
+    if (store !== 'previous') { inspect(raw, { store }); continue; }
+    let map;
+    try { map = JSON.parse(raw); } catch { /* reported below */ }
+    if (!map || typeof map !== 'object' || Array.isArray(map)) issue({ store }, 'corrupt', raw);
+    else if (typeof map.root?.text === 'string' && Array.isArray(map.root.children)
+      && typeof map.root.prev !== 'string') inspect(raw, { store });
+    else for (const [slot, entry] of Object.entries(map)) {
+      if (typeof entry?.prev === 'string') inspect(entry.prev, { store, slot });
+      else issue({ store, slot }, 'corrupt', JSON.stringify(entry));
+    }
+  }
+  const seen = new Map();
+  for (const { store, slot, raw } of revisions) {
+    const source = { store, slot };
+    let record;
+    try { record = JSON.parse(raw); } catch { /* partial or malformed revision */ }
+    if (!record || record.version !== 2 || !validId(record.docId) || !validId(record.lineageId)
+      || !validId(slot) || record.revisionId !== slot
+      || !(record.parentRevisionId === null || validId(record.parentRevisionId) && record.parentRevisionId !== slot)
+      || !['live', 'earlier', 'displaced', 'imported'].includes(record.kind)) {
+      issue(source, 'invalid revision', raw); continue;
+    }
+    source.kind = record.kind;
+    if (seen.has(slot) && seen.get(slot) !== raw) issue(source, 'revision conflict', raw);
+    seen.set(slot, raw);
+    const origin = record.importedFrom;
+    if (record.kind === 'imported') {
+      if (!origin || !['local', 'opfs', 'previous'].includes(origin.store)
+        || (origin.slot !== undefined && (origin.store !== 'previous' || !validId(origin.slot)))) {
+        issue(source, 'invalid origin', raw); continue;
+      }
+      source.importedFrom = origin;
+    }
+    inspect(record.payload, source, record.docId, raw);
+  }
+  return { candidates: [...candidates.values()], issues };
+}
+
+// No delete or replacement operations. A partial inventory cannot certify an import.
+// test hook: tests/core/recovery.test.mjs rehearses the migration before writes are enabled.
+function planRecoveryImports({ candidates, issues }) {
+  if (issues.length) return { blocked: true, copies: [] };
+  const copies = [];
+  for (const { raw, docId, sources } of candidates) {
+    for (const source of sources) {
+      if (!['local', 'opfs', 'previous'].includes(source.store)) continue;
+      if (sources.some(s => s.importedFrom?.store === source.store && s.importedFrom.slot === source.slot)) continue;
+      copies.push({ payload: raw, docId, kind: 'imported', importedFrom: source });
+    }
+  }
+  return { blocked: false, copies };
+}
+
+export { PREV_KEEP_DOCS, PREV_BYTE_CAP, decodeBootCopy, recoveryTreeIssue, serializeRecovery, recoveryView, decodeRestorePoint, parsePrevStore, rekeyPayloadDocId, evictPrevVersions, isForeignAutosave, inventoryLegacyRecovery, planRecoveryImports };

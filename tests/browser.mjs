@@ -14683,6 +14683,57 @@ test('returning to an ancestor: the title lands on its own line without moving t
   assert.equal(await back('home'), null);
 });
 
+test('browser copy export reopens offline without borrowing the active document or losing sidecars', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const raw = await pg.evaluate(() => {
+    const doc = mkRoot(), item = mkNode('Hidden [[math:m]] [^ref]');
+    doc.docId = 'slot'; doc.text = 'Older'; doc.footnotes = [{ id: 'ref', text: 'Footnote' }];
+    doc.savedSearches = ['#recovery']; doc.seed = 42;
+    item.id = 'old'; item.noexport = true; item.note = 'Keep me';
+    item.math = [{ key: 'm', expr: '2+3', result: '5' }];
+    item.props = [{ key: 'cost', val: '5' }]; doc.children = [item];
+    return JSON.stringify({ root: doc, fileName: 'private.opml', standaloneKey: 'handle', replacedDocId: 'original' });
+  });
+  await pg.keyboard.type('Unsaved active text');
+  const download = async (text, backup = false) => {
+    const [file, result] = await Promise.all([pg.waitForEvent('download'),
+      pg.evaluate(([text, backup]) => {
+        const doc = root, editor = document.activeElement, slot = localStorage.getItem(AUTOSAVE_KEY);
+        const name = backup ? exportBrowserBackup(text) : exportBrowserCopy(text);
+        return { name, unchanged: doc === root && editor === document.activeElement && slot === localStorage.getItem(AUTOSAVE_KEY) };
+      }, [text, backup])]);
+    assert.ok(result.unchanged);
+    assert.equal(file.suggestedFilename(), result.name);
+    return { name: result.name, text: readFileSync(await file.path(), 'utf8') };
+  };
+  const copy = await download(raw);
+  assert.match(copy.name, /[.]opml$/);
+  assert.ok(await pg.evaluate(() => document.activeElement.innerText.includes('Unsaved active text')));
+  assert.doesNotMatch(copy.text, /Unsaved active text|private[.]opml|handle/);
+  const other = await browser.newPage({ offline: true });
+  await other.goto(APP); await dismissWelcomeByKey(other);
+  const reopened = await other.evaluate(xml => {
+    adoptDoc(fromOpml(xml));
+    const n = root.children[0];
+    return [root.docId, root.text, root.footnotes, root.savedSearches, root.seed, n.id, n.noexport, n.text, n.note, n.math, n.props];
+  }, copy.text);
+  const { root: doc } = JSON.parse(raw), [item] = doc.children;
+  assert.ok(reopened[0] && !['slot', 'original'].includes(reopened[0]));
+  assert.deepEqual(reopened.slice(1), [doc.text, doc.footnotes, doc.savedSearches, doc.seed, item.id, item.noexport, item.text, item.note, item.math, item.props]);
+  const live = await pg.evaluate(() => recoveryPayload(root, 'live'));
+  const activeCopy = await download(live);
+  assert.match(activeCopy.name, /[.]opml$/);
+  assert.match(activeCopy.text, /Unsaved active text/);
+  const legacy = JSON.parse(raw);
+  legacy.root.children[0].footnotes.push({ id: 'legacy', text: 'Not yet migrated' });
+  for (const source of [raw, '{broken', JSON.stringify(legacy), raw.replace('Hidden', 'Hidden\\u0001'), raw.replace('"noexport"', '"future":[1],"noexport"')]) {
+    const backup = await download(source, source === raw);
+    assert.match(backup.name, /[.]json$/);
+    assert.equal(backup.text, source);
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
 test('standalone distribution: index.html alone computes and reloads offline', { skip: skip() }, async t => {
   if (!browser) assert.fail(launchErr || 'no browser was launched');
   const dir = mkdtempSync(join(tmpdir(), 'pl-standalone-'));

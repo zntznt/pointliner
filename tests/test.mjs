@@ -7431,6 +7431,14 @@ test('toastLift: a message rises just clear of the line being typed on', () => {
   for (const fn of ['flashHint', 'flashError']) assert.match(fnBody(_src, fn), /el\.textContent = msg;\n\s*placeToast\(\);/, fn + ' places the message once its words are in');
 });
 
+test('#1923 the shipped migration rehearsal refuses partial discovery and keeps divergent records', () => {
+  const raw = text => JSON.stringify({ root: { docId: 'id', text, children: [] } });
+  const local = raw('one'), opfs = raw('two');
+  const scan = previous => c.planRecoveryImports(c.inventoryLegacyRecovery({ local, opfs, previous }, 10));
+  assert.equal(scan(undefined).blocked, true);
+  assert.deepEqual(Array.from(scan(null).copies, r => r.payload), [local, opfs]);
+});
+
 test('glideFrom: an opened title starts on the line it came from', () => {
   const from = { left: 120, top: 300, height: 22 }, to = { left: 44, top: 70, height: 44 }, box = { left: 40, top: 60 };
   const g = c.glideFrom(from, to, box);
@@ -35740,8 +35748,8 @@ test('UXP-247 ratchet: hand-rolled dialog shells may only ever decrease', () => 
   // And the ones that use the shell must keep using it. #518's import dialog is the sixth shell user
   // (a NEW dialog built on the shell, the correct direction — the ratchet only blocks new HAND-ROLLED
   // shells, counted via `dialogSession.open(` above, which the import dialog does not add).
-  assert.equal((_src.match(/const _shell = openDialogShell\(\{/g) || []).length, 8,
-    'openInsertDialog, the four named dialogs, the #518 import dialog, the footnotes manager, and the Phase C cite picker must keep using the shell');
+  assert.equal((_src.match(/const _shell = openDialogShell\(\{/g) || []).length, 9,
+    'the recovery picker, openInsertDialog, the four named dialogs, the #518 import dialog, the footnotes manager, and the Phase C cite picker must keep using the shell');
 });
 
 test('opening a point drops the selection without handing focus back, and leaving one by the keyboard hands it back', () => {
@@ -35886,8 +35894,8 @@ test('UXP-246/247 the four hand-rolled dialogs share the rule through the SHELL'
   // All four now take head/footer/cancel/globals from the shell rather than assigning their own.
   // #518 added a sixth shell caller: the Import points dialog (built on the shell from the start,
   // not a migration) — the shell being the default for a new dialog is the property working.
-  assert.equal((_src.match(/const _shell = openDialogShell\(\{/g) || []).length, 8,
-    'openInsertDialog + the four migrated dialogs + the #518 import dialog + the footnotes manager + the Phase C cite picker each construct exactly one shell');
+  assert.equal((_src.match(/const _shell = openDialogShell\(\{/g) || []).length, 9,
+    'recovery picker + openInsertDialog + the four migrated dialogs + the #518 import dialog + the footnotes manager + the Phase C cite picker each construct exactly one shell');
   // The appearance dialog's private in-place signal became a shell option.
   assert.ok(/freshOnly: true,/.test(_src), 'the appearance dialog restores on a FRESH open only');
   // The bodies these dialogs hand-roll are precisely what a field vocabulary could not express, and

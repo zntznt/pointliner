@@ -425,6 +425,13 @@ function openStarterGallery(opts = {}) {
     STARTERS.forEach(st => addPick(st.name, st.desc, `Insert the ${st.name} example`, () => pickStarter(st)));
   }
   ioCard.appendChild(tlist);
+  if (welcome) {
+    const recover = document.createElement('button');
+    recover.type = 'button'; recover.className = 'io-btn';
+    recover.textContent = 'Recover browser copies…';
+    recover.addEventListener('click', () => openBrowserCopies(true));
+    ioCard.appendChild(recover);
+  }
 
   const more = document.createElement('a');
   more.href = 'https://github.com/zntznt/pointliner/tree/main/guide/solo-rpg';

@@ -1,6 +1,72 @@
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
 
 export function registerStorageFailuresTests({ test, skip, bootIn, APP, seedBrowserDoc, slotHas, waitFn, swOrigin, fresh, newTestContext, getPageErrors }) {
+  test('phone background save: Done and hidden keep OPFS-only edits pending until the write lands offline', { skip: skip() }, async () => {
+    const ctx = await newTestContext({ offline: true, serviceWorkers: 'block', hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+    try {
+      // A disposable secure origin gives Chromium real OPFS without a server or network.
+      const url = 'https://pointliner.test/';
+      await ctx.route(url, route => route.fulfill({ path: fileURLToPath(APP), contentType: 'text/html' }));
+      await ctx.addInitScript(() => {
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (this === localStorage) throw new DOMException('Blocked', 'SecurityError');
+          return set.call(this, key, value);
+        };
+      });
+      const pg = await bootIn(ctx, url);
+      await waitFn(pg, () => !_savePending);
+      await pg.evaluate(() => {
+        // Hold idle callbacks so a slow CI tap cannot beat us to the flush.
+        window.requestIdleCallback = () => 1;
+        window.cancelIdleCallback = () => {};
+        const close = FileSystemWritableFileStream.prototype.close;
+        const gate = new Promise(resolve => { window.resumeWrite = resolve; });
+        FileSystemWritableFileStream.prototype.close = async function () {
+          window.closingWrite = true;
+          await gate;
+          return close.call(this);
+        };
+      });
+      await pg.locator('#outline .node-content').first().tap();
+      await pg.locator('#eb-done').waitFor();
+      await pg.evaluate(() => {
+        Object.defineProperty(visualViewport, 'height', { configurable: true, value: 330 });
+        visualViewport.dispatchEvent(new Event('resize'));
+      });
+      await pg.keyboard.insertText('Field note');
+      await pg.locator('#eb-done').tap();
+      const id = await pg.evaluate(() => {
+        delete visualViewport.height;
+        visualViewport.dispatchEvent(new Event('resize'));
+        if (document.activeElement.isContentEditable || editBar.classList.contains('on')) throw Error('Done did not exit editing');
+        if (!autosaveTimer) throw Error('expected an edit awaiting flush');
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+        document.dispatchEvent(new Event('visibilitychange'));
+        if (autosaveTimer) throw Error('backgrounding did not flush the pending edit');
+        window.dispatchEvent(new Event('pagehide'));
+        return root.docId;
+      });
+      assert.ok(id, 'the document has an identity before closing');
+      await waitFn(pg, () => window.closingWrite);
+      const state = () => pg.evaluate(() => ({
+        blocked: autosaveDisabled && !localStorage.getItem(AUTOSAVE_KEY),
+        status: document.getElementById('save-status').dataset.kind,
+        guarded: !window.dispatchEvent(new Event('beforeunload', { cancelable: true })),
+      }));
+      assert.deepEqual(await state(), { blocked: true, status: 'saving', guarded: true });
+      await pg.evaluate(() => window.resumeWrite());
+      await waitFn(pg, () => !_savePending);
+      assert.deepEqual(await state(), { blocked: true, status: 'saved', guarded: false });
+      assert.deepEqual(pg.__errs, []);
+      await pg.close();
+      const reopened = await bootIn(ctx, url);
+      assert.deepEqual(await reopened.evaluate(() => [root.docId, root.children.map(n => n.text)]), [id, ['Field note']]);
+      assert.deepEqual(reopened.__errs, []);
+    } finally { await ctx.close(); }
+  });
+
   test('cold Welcome reports blocked browser saving without disabling later retries', { skip: skip() }, async () => {
     for (const mode of ['absent', 'refused', 'available', 'local']) {
       const ctx = await newTestContext();
