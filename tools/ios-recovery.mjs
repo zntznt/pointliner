@@ -11,6 +11,7 @@ async function probe() {
   const send = (stage, data = {}) => fetch('/report', { method: 'POST', keepalive: true,
     body: JSON.stringify({ stage, ...data }) });
   try {
+    await send('probe-start', { visibility: document.visibilityState });
     await bootReconciled;
     const mode = new URL(location.href).searchParams.get('probe');
     if (!mode || sessionStorage.getItem('ran') === mode) return;
@@ -82,6 +83,15 @@ const events = new Map();
 let offline = false, refused = 0;
 const server = createServer(async (req, res) => {
   const path = req.url.split('?')[0];
+  if (path === '/ready') {
+    res.setHeader('Content-Type', 'text/html');
+    res.end(`<!doctype html><title>Pointliner test</title><script>
+      if (!document.hidden) ready();
+      else document.addEventListener('visibilitychange', () => { if (!document.hidden) ready(); });
+      function ready() { fetch('/report', {method:'POST',body:JSON.stringify({stage:'ready'})}); }
+    </script>`);
+    return;
+  }
   if (path === '/index.html') console.log('Shell request', offline ? 'blocked' : 'served');
   if (path === '/report' && req.method === 'POST') {
     let body = '';
@@ -94,6 +104,7 @@ const server = createServer(async (req, res) => {
     if (offline) { refused++; req.socket.destroy(); return; }
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
+    res.on('finish', () => console.log('Shell delivered'));
     res.end(html);
   } else if (path === '/service-worker.js' || path === '/icon.svg') {
     res.setHeader('Content-Type', path.endsWith('js') ? 'text/javascript' : 'image/svg+xml');
@@ -139,6 +150,11 @@ try {
   }
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const url = 'http://127.0.0.1:' + server.address().port + '/index.html?probe=';
+  if (simulate) {
+    // Verify the fresh Safari instance is running scripts before measuring app startup.
+    sim('openurl', id, new URL('/ready', url).href);
+    await wait('ready');
+  }
   for (const mode of ['acknowledged', 'pending', 'verify']) {
     offline = mode === 'verify';
     let page;
