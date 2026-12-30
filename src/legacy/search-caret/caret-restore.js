@@ -1,7 +1,17 @@
 
 // ─── content events ───────────────────────────────────────────────────────────
 
-let activeContentId = null;
+// A new editor can claim the row before the old editor blurs. Only history
+// abandons the current buffer without committing it through the blur path.
+const pointEdit = (() => {
+  let current = null;
+  return Object.freeze({
+    get id() { return current; },
+    claim(id) { current = id; },
+    release(id) { if (current === id) current = null; },
+    abandon() { current = null; },
+  });
+})();
 
 // ── chrome excursions: caret restore ─────────────────────────────────────────
 // Going to the search bar, the file menu, or the help panel mid-edit must be
@@ -28,12 +38,12 @@ function forgetDocumentCaret() {
 function armChromeReturn() {
   cancelCaretFrame();
   // Keyboard path (e.g. ⌘F): the editor may still be focused — capture live.
-  if (activeContentId) {
-    const el = document.querySelector(`.node-content[data-id="${activeContentId}"][data-editing]`);
+  if (pointEdit.id) {
+    const el = document.querySelector(`.node-content[data-id="${pointEdit.id}"][data-editing]`);
     if (el) {
       const sel = window.getSelection();
       const offset = sel?.anchorNode && el.contains(sel.anchorNode) ? getCaretOffset(el) : null;
-      chromeReturn = { id: activeContentId, offset };
+      chromeReturn = { id: pointEdit.id, offset };
       return;
     }
   }

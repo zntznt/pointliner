@@ -308,7 +308,7 @@ function caretKeepPlan(id, offset, exists) {
   return { id, offset: ok ? Math.floor(offset) : null };
 }
 function renderKeepingCaret() {
-  const id = activeContentId;
+  const id = pointEdit.id;
   const el = id ? document.querySelector(`.node-content[data-id="${CSS.escape(String(id))}"][data-editing]`) : null;
   const off = el ? getCaretOffset(el) : null;
   render();

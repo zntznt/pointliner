@@ -156,7 +156,7 @@ function refileNodeTo(moveId, targetId) {
   const target = nodeById(targetId);
   if (!node || !fromParent || !target) return;
   // leave edit mode on the moved node first (blur-during-render would clobber text)
-  if (activeContentId === moveId) {
+  if (pointEdit.id === moveId) {
     const el = document.querySelector(`.node-content[data-id="${moveId}"][data-editing]`);
     if (el) el.blur();
   }

@@ -30,7 +30,7 @@ function openCaptureDialog(slot) {   // name kept: still the single entry point 
 // documents as "the same chord closes it", must pass.
 //
 // An ALLOW-LIST, not "forward every modified chord". The global handler claims Ctrl+V whenever
-// `activeContentId == null` (always true inside a strip) and Ctrl+C / Ctrl+X whenever points are
+// `pointEdit.id == null` (always true inside a strip) and Ctrl+C / Ctrl+X whenever points are
 // selected -- so a blanket forward would paste POINTS into the outline instead of text into the
 // box, and copy the selected points instead of the selected text. Those chords belong to the
 // textarea, and the list says which ones do not.
@@ -114,7 +114,7 @@ function normalizeCaptureSlot(slot) {
 // The point a slot-shortcut adopts when its slot is empty: the point being edited, else the
 // row cursor. Null when neither (e.g. nothing focused) → the dialog just shows "choose".
 function captureCurrentPointId() {
-  const id = (typeof activeContentId !== 'undefined' && activeContentId) || pointSelection.cursor || pointSelection.anchor || null;
+  const id = (typeof pointEdit !== 'undefined' && pointEdit.id) || pointSelection.cursor || pointSelection.anchor || null;
   return id && nodeById(id) ? id : null;
 }
 // While the dialog is open, a slot shortcut MOVES the selector (no reopen): retarget the

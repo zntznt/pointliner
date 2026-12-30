@@ -5,9 +5,10 @@ selection is not the point's text editor. Raw Markdown for a base **is**.
 
 ## Writers
 
-The only application declaration is `activeContentId = null` in
-`src/legacy/search-caret/caret-restore.js`. Five assignments follow. Paths
-below are relative to `src/legacy/`.
+The old `activeContentId` global has been replaced by `pointEdit` in
+`src/legacy/search-caret/caret-restore.js`. Read `pointEdit.id` (null when idle).
+The five previous writes now go through `claim(id)`, `release(id)` or
+`abandon()`. Paths below are relative to `src/legacy/`.
 
 | Writer | Transition | Invariant |
 |---|---|---|
@@ -25,10 +26,10 @@ caller of `commitActiveEdit` (blur), not a writer. Preserve virtual-list and
 picker blur guards. `flushActiveTextEdit` records a folded undo baseline without
 releasing the editor; it is not abandonment.
 
-Browser fixtures seed this variable directly in `tests/browser.mjs` and in
-`capture`, `document-swap` and `table-view`. `tests/test.mjs` writes it in the VM.
-Replace redundant fixture writes before privatizing the binding. Check for
-unauthorized writers, not an exact count of legitimate owner calls.
+Browser and layout fixtures use the same focus and blur paths as the app.
+The VM clock test calls claim/release directly to simulate a midnight tick
+without DOM events. The ownership test checks permitted callers rather than
+an exact number of calls. A mutation makes render abandon the edit directly.
 
 ## Characterization
 

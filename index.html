@@ -11246,8 +11246,8 @@ function mkCmdItem(icon, label, desc, onClick, active = false) {
 // [data-editing]). exitEdit for normal nodes does not call render(), so calling
 // this from render() is not re-entrant.
 function commitActiveEdit() {
-  if (activeContentId == null) return;
-  document.querySelector(`.node-content[data-id="${activeContentId}"][data-editing]`)?.blur();
+  if (pointEdit.id == null) return;
+  document.querySelector(`.node-content[data-id="${pointEdit.id}"][data-editing]`)?.blur();
 }
 // #1613: the storage key of "Remove unused points on zoom out" (File menu, Settings): whether the point
 // render() mints for an empty zoom is removed on the way out. On by default. An app preference, so it
@@ -11762,7 +11762,7 @@ function render() {
   // (and losing any uncommitted text). Committing here refolds + flushes first;
   // triggers that keep editing (move/indent/collapse-self) re-enter afterward.
   // Safe: exitEdit for normal nodes does not call render() (no re-entrancy).
-  if (activeContentId != null) commitActiveEdit();
+  if (pointEdit.id != null) commitActiveEdit();
   // #488: a full render wipes #outline (below), which collapses the document height and lets the
   // browser clamp scrollY to 0 — so a collapse/expand or a whole-tree pill promotion silently
   // jumps you to the top. Capture the scroll here and restore it after the vlist is rebuilt,
@@ -12132,15 +12132,15 @@ function renderWindow(force) {
   // frame, against 28 rows and 3.6ms with nothing edited.
   // So keep the row, but as ONE parked element positioned at its true offset (below), never by
   // dragging the window across everything in between. `keepIdx` is null when it already falls inside.
-  const keepId = activeContentId ?? forceIncludeId;
+  const keepId = pointEdit.id ?? forceIncludeId;
   const keepFi = keepId != null ? flatIndex.get(keepId) : null;
   const keepIdx = (keepFi != null && (keepFi < s || keepFi > e)) ? keepFi : null;
   if (!force && s === winStart && e === winEnd && keepIdx === _vlParkedIdx) return;
 
   // preserve the live editing element across the rebuild (keeps caret + edit state).
-  // covers a .node-content editor (activeContentId) AND a focused table cell
+  // covers a .node-content editor (pointEdit.id) AND a focused table cell
   // (forceIncludeId), so scroll/resize re-renders don't destroy the caret.
-  const liveId = activeContentId ?? forceIncludeId;
+  const liveId = pointEdit.id ?? forceIncludeId;
   const activeEl = liveId != null ? vlist.querySelector(`.node[data-id="${liveId}"]`) : null;
   // Removing a row that HOLDS focus fires blur synchronously, and the blur handler
   // exitEdits: the "preserved" element came back as a dead display row and the caret died
@@ -18178,7 +18178,7 @@ function stampTemplate(nodeId, name) {
   const node = nodeById(nodeId);
   if (!node) return;
   // leave text-edit first; a still-editing node's blur-during-render would clobber text
-  if (activeContentId === nodeId) {
+  if (pointEdit.id === nodeId) {
     const el = document.querySelector(`.node-content[data-id="${nodeId}"][data-editing]`);
     if (el) el.blur();
   }
@@ -18355,7 +18355,7 @@ function refileNodeTo(moveId, targetId) {
   const target = nodeById(targetId);
   if (!node || !fromParent || !target) return;
   // leave edit mode on the moved node first (blur-during-render would clobber text)
-  if (activeContentId === moveId) {
+  if (pointEdit.id === moveId) {
     const el = document.querySelector(`.node-content[data-id="${moveId}"][data-editing]`);
     if (el) el.blur();
   }
@@ -18593,7 +18593,7 @@ function refileNodesTo(moveIds, targetId) {
     .filter(m => m.node && m.from && m.id !== targetId && !isDescOf(m.id, targetId));
   if (!movers.length) return 0;
   // leave edit mode on any moving node first (blur-during-render clobbers text)
-  for (const m of movers) if (activeContentId === m.id) document.querySelector(`.node-content[data-id="${m.id}"][data-editing]`)?.blur();
+  for (const m of movers) if (pointEdit.id === m.id) document.querySelector(`.node-content[data-id="${m.id}"][data-editing]`)?.blur();
   pushUndo();
   if (target.collapsed) target.collapsed = false;
   for (const m of movers) {
@@ -18811,7 +18811,7 @@ function openCaptureDialog(slot) {   // name kept: still the single entry point 
 // documents as "the same chord closes it", must pass.
 //
 // An ALLOW-LIST, not "forward every modified chord". The global handler claims Ctrl+V whenever
-// `activeContentId == null` (always true inside a strip) and Ctrl+C / Ctrl+X whenever points are
+// `pointEdit.id == null` (always true inside a strip) and Ctrl+C / Ctrl+X whenever points are
 // selected -- so a blanket forward would paste POINTS into the outline instead of text into the
 // box, and copy the selected points instead of the selected text. Those chords belong to the
 // textarea, and the list says which ones do not.
@@ -18895,7 +18895,7 @@ function normalizeCaptureSlot(slot) {
 // The point a slot-shortcut adopts when its slot is empty: the point being edited, else the
 // row cursor. Null when neither (e.g. nothing focused) → the dialog just shows "choose".
 function captureCurrentPointId() {
-  const id = (typeof activeContentId !== 'undefined' && activeContentId) || pointSelection.cursor || pointSelection.anchor || null;
+  const id = (typeof pointEdit !== 'undefined' && pointEdit.id) || pointSelection.cursor || pointSelection.anchor || null;
   return id && nodeById(id) ? id : null;
 }
 // While the dialog is open, a slot shortcut MOVES the selector (no reopen): retarget the
@@ -20705,7 +20705,17 @@ function highlightContent(el, query) {
 
 // ─── content events ───────────────────────────────────────────────────────────
 
-let activeContentId = null;
+// A new editor can claim the row before the old editor blurs. Only history
+// abandons the current buffer without committing it through the blur path.
+const pointEdit = (() => {
+  let current = null;
+  return Object.freeze({
+    get id() { return current; },
+    claim(id) { current = id; },
+    release(id) { if (current === id) current = null; },
+    abandon() { current = null; },
+  });
+})();
 
 // ── chrome excursions: caret restore ─────────────────────────────────────────
 // Going to the search bar, the file menu, or the help panel mid-edit must be
@@ -20732,12 +20742,12 @@ function forgetDocumentCaret() {
 function armChromeReturn() {
   cancelCaretFrame();
   // Keyboard path (e.g. ⌘F): the editor may still be focused — capture live.
-  if (activeContentId) {
-    const el = document.querySelector(`.node-content[data-id="${activeContentId}"][data-editing]`);
+  if (pointEdit.id) {
+    const el = document.querySelector(`.node-content[data-id="${pointEdit.id}"][data-editing]`);
     if (el) {
       const sel = window.getSelection();
       const offset = sel?.anchorNode && el.contains(sel.anchorNode) ? getCaretOffset(el) : null;
-      chromeReturn = { id: activeContentId, offset };
+      chromeReturn = { id: pointEdit.id, offset };
       return;
     }
   }
@@ -21044,8 +21054,8 @@ function selectPointOnPress(e, nodeId) {
   if (!select) return false;
   e.preventDefault();
   e.stopPropagation();
-  if (activeContentId) {
-    const el = document.querySelector(`.node-content[data-id="${activeContentId}"][data-editing]`);
+  if (pointEdit.id) {
+    const el = document.querySelector(`.node-content[data-id="${pointEdit.id}"][data-editing]`);
     if (el) el.blur();
   }
   select(nodeId);
@@ -22689,7 +22699,7 @@ function commitBaseEdit(content, node, prevText) {
   delete content.dataset.prevText;
   content.contentEditable = 'false';
   markDirty();
-  if (activeContentId === node.id) activeContentId = null;
+  pointEdit.release(node.id);
   // #519: if this edit ADDED a hashtag (the point now has one the prior text didn't),
   // the tag roster may have crossed the "worth rolling on" threshold — nudge once about
   // {roll: #tag}. Cheap: the tag-count scan only runs when a tag was newly typed, and the
@@ -22754,7 +22764,7 @@ function enterEdit(content, node) {
     if (tbl) tbl.style.display = 'none';
     content.contentEditable = 'true';
     content.textContent = node.text;
-    activeContentId = node.id;
+    pointEdit.claim(node.id);
     scheduleReconcile();
     return;
   }
@@ -22770,7 +22780,7 @@ function enterEdit(content, node) {
   unfoldArtifacts(node); // inline-able [[type:key]] tokens → editable {…} grammar text
   _typedWidths = null;
   content.innerHTML = editModeHTML(node);
-  activeContentId = node.id;
+  pointEdit.claim(node.id);
   scheduleReconcile(); // raw markdown text may differ in height from rendered HTML
 }
 
@@ -22933,7 +22943,7 @@ function exitEdit(content, node) {
     // not live on a row, so refreshRowChrome above cannot reach them.
     refreshViewDoors();
   }
-  if (activeContentId === node.id) activeContentId = null;
+  pointEdit.release(node.id);
   // #467: stamp created/edited only when the point's own text actually changed (same signal
   // recordTextEdit uses for undo). Structural moves + child edits never reach here, so they
   // don't stamp — "edited" means "I changed what this point says".
@@ -23587,7 +23597,7 @@ function onKeyDown(e, id, content) {
       // announced), so the state reads as "focus fell off the document" to sighted and AT users
       // alike. The model never lost the point (the cursor is still this one); this makes that
       // visible and audible. After the frame, because the blur handler's exitEdit re-renders.
-      requestAnimationFrame(() => { if (activeContentId == null && pointSelection.size === 0) moveRowCursor(id); });
+      requestAnimationFrame(() => { if (pointEdit.id == null && pointSelection.size === 0) moveRowCursor(id); });
     }
   }
 }
@@ -23598,7 +23608,7 @@ function clearSelection() {
   // #1465: focus in the bar we are about to hide goes back to the outline, or Escape strands it on <body>.
   const bar = document.getElementById('node-sel-bar');
   const wasInBar = bar && bar.contains(document.activeElement);
-  const back = pointSelection.cursor || pointSelection.anchor || activeContentId;
+  const back = pointSelection.cursor || pointSelection.anchor || pointEdit.id;
   dropSelection();
   if (wasInBar && back && nodeById(back)) focusNode(back);
 }
@@ -23681,7 +23691,7 @@ document.addEventListener('pointerdown', () => document.body.classList.add('poin
 document.addEventListener('keydown', () => document.body.classList.remove('pointer-nav'), true);
 function updateSelVisuals() {
   if (!vlist) return;
-  const showCursor = pointSelection.size === 0 && activeContentId == null;
+  const showCursor = pointSelection.size === 0 && pointEdit.id == null;
   let active = null;
   vlist.querySelectorAll('.node[data-id]').forEach(el => {
     const sel = pointSelection.has(el.dataset.id);
@@ -24170,9 +24180,9 @@ document.getElementById('nsb-clear').addEventListener('click', clearSelection);
 // use, so the structural result and undo are identical; render()'s self-protect commits
 // the in-progress text edit and re-enters the point, so tapping an arrow keeps you editing.
 const editBar = document.getElementById('edit-bar');
-// The point the bar currently acts on. `activeContentId` is the live edit target; we cache
+// The point the bar currently acts on. `pointEdit.id` is the live edit target; we cache
 // it because a tap on a bar button (mousedown/pointer) fires before any blur re-check.
-function editBarTargetId() { return activeContentId; }
+function editBarTargetId() { return pointEdit.id; }
 
 function updateEditBar() {
   // Show only on touch, only while a normal point (not a base/table) is being edited.
@@ -25523,9 +25533,9 @@ function showBulletPopup(nodeId, bulletEl, opts = {}) {
   // focusing it, which unfolds its pills (`[[dice:key]]` becomes `{2d6}`), so collectPillActions
   // would find no tokens and the keyboard door to the pill wall would be empty. Commit first, then
   // collect, so the rows are read from folded text.
-  // Scoped to THIS point (activeContentId === nodeId): a hover over some OTHER point's bullet must
+  // Scoped to THIS point (pointEdit.id === nodeId): a hover over some OTHER point's bullet must
   // never commit an edit in progress somewhere else.
-  if (activeContentId === nodeId) {
+  if (pointEdit.id === nodeId) {
     commitActiveEdit();
     // exitEdit may rebuild the row, so re-resolve the anchor rather than positioning against a
     // detached element.
@@ -26401,7 +26411,7 @@ function createBaseAt(nodeId, rows, cols) {
   const node = nodeById(nodeId);
   if (!node) return;
   // leave text-edit on this point first; the widget manages its own cell editing.
-  if (activeContentId === nodeId) {
+  if (pointEdit.id === nodeId) {
     const el = document.querySelector(`.node-content[data-id="${nodeId}"][data-editing]`);
     if (el) el.blur();
   }
@@ -31274,7 +31284,7 @@ function rerollGrammar(node, key) {
     // Only `once` can be truly exhausted (shuffle recycles, cycle loops, stopping stays), so the
     // guard is scoped to it, keyed on pos past the last item.
     if (g.mode === 'once' && (g.pos || 0) >= (g.items?.length || 0)) { flashHint('Deck spent. Edit it to reshuffle.'); return; }   // UXP-150: point at the reset door (the .gr-edit pencil)
-    if (activeContentId == null) pushUndo();   // undoable in display mode (E2; see rerollDice)
+    if (pointEdit.id == null) pushUndo();   // undoable in display mode (E2; see rerollDice)
     // UXP-120: a shuffle deck reshuffles silently when its bag empties. Detect the wrap BEFORE
     // the draw (empty bag + we've drawn before, so not the first-ever draw) and flash a courtesy
     // cue, so "non-repeating" doesn't quietly recycle without notice. Read-only on g here (no
@@ -31300,7 +31310,7 @@ function rerollGrammar(node, key) {
   // without the wrapper it would draw document-wide (see withHostScope).
   const result = withHostScope(node, () => runGrammar(g.def, g.origin, null, null, deps));
   if (result === null) return;
-  if (activeContentId == null) pushUndo();   // undoable in display mode (E2; see rerollDice)
+  if (pointEdit.id == null) pushUndo();   // undoable in display mode (E2; see rerollDice)
   g.result = result;
   if (Object.keys(deps).length) g.deps = deps; else delete g.deps;
   markDirty();
@@ -31970,7 +31980,7 @@ function foldedTextForSave(node) {
 // Run `fn` with the actively-edited node's text temporarily folded, then restore
 // the live editing buffer. Wrap any whole-tree serialization in this.
 function withFoldedActive(fn) {
-  const ed = activeContentId ? nodeById(activeContentId) : null;
+  const ed = pointEdit.id ? nodeById(pointEdit.id) : null;
   if (!ed || !_unfoldData.has(ed)) return fn();
   const buf = ed.text;
   ed.text = foldedTextForSave(ed);
@@ -33681,7 +33691,7 @@ function openEstimateDialog({ title, submitLabel, expr = '', existing = null, no
 function rerollEst(node, key) {
   const e = node?.est?.find(x => x.key === key);
   if (!e) return;
-  if (activeContentId == null) pushUndo();   // undoable in display mode (E2; see rerollDice)
+  if (pointEdit.id == null) pushUndo();   // undoable in display mode (E2; see rerollDice)
   e.seed = estNewSeed();
   markDirty();
   const sm = (() => { const s = sampleUncertain(e.expr, EST_N, e.seed, node, collectVars()); return s && distSummary(s); })();
@@ -34532,7 +34542,7 @@ function openVarBaseDialog(node) {
 // its text and the base lands as the next sibling.
 function qbaseCreateAt(nodeId, expr, cols, sort = null) {
   const node = nodeById(nodeId); if (!node) return;
-  if (activeContentId === nodeId)
+  if (pointEdit.id === nodeId)
     document.querySelector(`.node-content[data-id="${nodeId}"][data-editing]`)?.blur();
   pushUndo();
   const cfg = { expr, cols, ...(sort ? { sort } : {}) };
@@ -35154,7 +35164,7 @@ function rerollPickVar(node, key, opts) {
   if (!v || v.kind !== 'pick') return;
   const pr = rollPickRecord(v.expr);
   if (pr === null) return;
-  if (activeContentId == null) pushUndo();   // undoable in display mode (E2; see rerollDice)
+  if (pointEdit.id == null) pushUndo();   // undoable in display mode (E2; see rerollDice)
   v.rolled = pr.rolled;
   v.versus = pr.versus;   // #1243: carry (or clear) the contest's two-sided display record
   v.faces = pr.faces;     // G5: carry (or clear) the dice face(c, n) reads
@@ -35175,7 +35185,7 @@ function rerollPickVar(node, key, opts) {
 function rerollDistVar(node, key, opts) {
   const v = node?.vars?.find(x => x.key === key);
   if (!v || v.kind !== 'dist') return;
-  if (activeContentId == null) pushUndo();   // undoable in display mode (E2; see rerollDice)
+  if (pointEdit.id == null) pushUndo();   // undoable in display mode (E2; see rerollDice)
   v.seed = estNewSeed();
   markDirty();
   const head = varDistHeadline(v, collectVars());
@@ -36480,7 +36490,7 @@ let _pendingVarBaseRender = false;
 function scheduleVarBaseRender(host) {
   setTimeout(() => {
     if (host && host.contains(document.activeElement)) return;
-    if (activeContentId != null) { _pendingVarBaseRender = true; return; }
+    if (pointEdit.id != null) { _pendingVarBaseRender = true; return; }
     render();
   }, 0);
 }
@@ -36505,7 +36515,7 @@ function rerollDice(node, key) {
   if (!d) return;
   const terms = parseDice(d.expr, collectVars());
   if (!terms) return;
-  if (activeContentId == null) pushUndo();   // display-mode re-roll is undoable (E2); in edit
+  if (pointEdit.id == null) pushUndo();   // display-mode re-roll is undoable (E2); in edit
                                              // mode the text-edit undo machinery owns the stack
   const { total, parts } = rollParsed(terms);
   d.total = total; d.parts = parts;
@@ -36583,7 +36593,7 @@ function rerollMarkov(node, key) {
   if (!mk) return;
   const parsed = parseMarkov(mk.def);
   if (!parsed) return;
-  if (activeContentId == null) pushUndo();   // undoable in display mode (E2; see rerollDice)
+  if (pointEdit.id == null) pushUndo();   // undoable in display mode (E2; see rerollDice)
   mk.path = walkMarkov(parsed, mk.start, mk.steps);
   markDirty();
   announce(`${mk.name || 'Chain'} re-rolled: ${mk.path.join(' → ')}`);
@@ -37047,7 +37057,7 @@ function setCollapsed(id, val) {
   const node = nodeById(id);
   if (!node) return;
   node.collapsed = val; markDirty();
-  const editing = activeContentId === id;
+  const editing = pointEdit.id === id;
   render();
   if (editing) focusNode(id);
 }
@@ -37060,7 +37070,7 @@ function setFolded(id, val) {
   const node = nodeById(id);
   if (!node || node.type !== 'para') return;
   node.folded = val; markDirty();
-  const editing = activeContentId === id;
+  const editing = pointEdit.id === id;
   render();
   if (editing) focusNode(id);
 }
@@ -37633,7 +37643,7 @@ let _seenToday = null;   // #1866: the day syncDayRollover last saw
 // the next tick: a full render commits the edit, and each keystroke already bumps _varsVer.
 function syncDayRollover(today = dueDateToday()) {
   if (_seenToday === null) _seenToday = today;
-  if (today === _seenToday || activeContentId != null) return false;
+  if (today === _seenToday || pointEdit.id != null) return false;
   _seenToday = today;
   resetDocCaches(); render(); scheduleVarPanelUpdate(); scheduleAgendaRender();
   return true;
@@ -37748,7 +37758,7 @@ function unpackTree(pieces) {
 // Sizes count only fresh pieces, so a string still shared with an entry trimStack dropped is held
 // uncounted: at most one tree's worth over the budget.
 let _undoPieces = null;
-function snapshot(openId = activeContentId) {
+function snapshot(openId = pointEdit.id) {
   const p = withFoldedActive(() => packTree(root, _undoPieces));
   _undoPieces = p.byId;
   return { kind: 'snapshot', pieces: p.pieces, focusedId: zoomRoot.id, at: openId ?? pointSelection.cursor ?? null, open: openId != null, size: p.size };   // `at`: the point you were on, `open` for typing or not
@@ -37829,10 +37839,10 @@ function recordCommittedEdit(node, prev, propsBefore, foldedInput) {
 // Commit an in-progress text edit before a structural op snapshots the tree,
 // so the typing and the structural change become separate undo steps.
 function flushActiveTextEdit() {
-  if (activeContentId == null) return;
-  const el = document.querySelector(`.node-content[data-id="${activeContentId}"][data-editing]`);
+  if (pointEdit.id == null) return;
+  const el = document.querySelector(`.node-content[data-id="${pointEdit.id}"][data-editing]`);
   if (!el) return;
-  const node = nodeById(activeContentId);
+  const node = nodeById(pointEdit.id);
   if (!node) return;
   const prev = el.dataset.prevText ?? '';
   const propsJsonBefore = JSON.stringify(node.props || []);
@@ -37847,7 +37857,7 @@ function flushActiveTextEdit() {
   // A structural edit advances this baseline before exitEdit can see the typing. Stamp the
   // content here, and carry the prop snapshots in the same undo entry so undo removes the stamp.
   if (editStampVerdict({ text: next, prevText: prev }).stamp) stampEdit(node);
-  recordTextEdit(activeContentId, prev, next, propsJsonBefore, JSON.stringify(node.props || []));
+  recordTextEdit(pointEdit.id, prev, next, propsJsonBefore, JSON.stringify(node.props || []));
   el.dataset.prevText = next; // folded baseline so exitEdit won't double-record
 }
 
@@ -37889,11 +37899,11 @@ function undoLanding(now, then, at, parentOf) {
 // promote a `{…}` as a NEW edit, which ends the redo branch. Its model text may still be the unfolded buffer, so refold
 // here or raw shorthand leaks into node.text and loses the frozen roll and key (UXP-31).
 function abandonActiveEdit() {
-  if (activeContentId == null) return;
-  const el = document.querySelector(`.node-content[data-id="${activeContentId}"][data-editing]`), node = nodeById(activeContentId);
+  if (pointEdit.id == null) return;
+  const el = document.querySelector(`.node-content[data-id="${pointEdit.id}"][data-editing]`), node = nodeById(pointEdit.id);
   if (el) { delete el.dataset.editing; delete el.dataset.prevText; }
   if (node) refoldArtifacts(node);
-  activeContentId = null;
+  pointEdit.abandon();
 }
 function applyEntry(entry, intoStack, dir) {
   // Both branches re-render, detaching every content element — an inline picker left open
@@ -37922,8 +37932,8 @@ function applyEntry(entry, intoStack, dir) {
     if (node) { ensureRowVisible(entry.nodeId); focusNode(entry.nodeId); }
     if (node?.type === 'base' && flatIndex.get(node.id) != null && !pointSelection.size && !mtSel && isRowCursorHome(document.activeElement, document.body)) moveRowCursor(node.id);   // focusNode never opens a table: show its row
   } else {
-    const editing = activeContentId != null, now = snapshot();
-    const here = editing ? activeContentId : document.querySelector('.node-cursor')?.dataset.id;   // a place you can see
+    const editing = pointEdit.id != null, now = snapshot();
+    const here = editing ? pointEdit.id : document.querySelector('.node-cursor')?.dataset.id;   // a place you can see
     intoStack.push(now);
     abandonActiveEdit();
     restoreSnapshot(entry);
@@ -44801,7 +44811,7 @@ let graphShowUnlinked = true;   // session-only; unlinked (textual-match) edges 
 let _graphUnlinkedCache = null;
 // #898: the point the Nearby scope is rooted at, and the adjacency map it walks. The anchor is
 // captured on the toolbar button's MOUSEDOWN, not here: by the time openGraph runs the button has
-// taken focus and exitEdit has already cleared activeContentId, so reading the caret at open time
+// taken focus and exitEdit has already cleared pointEdit.id, so reading the caret at open time
 // finds nothing. Both are per-open, like _graphUnlinkedCache — the adjacency is O(all links) to
 // build, so a scope toggle mid-open must reuse it rather than rebuild.
 let graphAnchorId = null;
@@ -44822,7 +44832,7 @@ function panelGiveFocusBack(el, btn) {
 function openGraph() {
   const back = document.getElementById('graph-back');
   const panel = document.getElementById('graph-panel');
-  graphReturnFocus = document.activeElement; panelReturnCaret = caretOffsetIfEditing(activeContentId);
+  graphReturnFocus = document.activeElement; panelReturnCaret = caretOffsetIfEditing(pointEdit.id);
   graphOpen = true;
   _graphUnlinkedCache = null;
   _graphNearbyAdj = null;
@@ -45182,7 +45192,7 @@ document.getElementById('graph-back').addEventListener('mousedown', e => {
 let timelineOpen = false, timelineReturnFocus = null;
 function openTimeline() {
   const panel = document.getElementById('timeline-panel');
-  timelineReturnFocus = document.activeElement; panelReturnCaret = caretOffsetIfEditing(activeContentId);
+  timelineReturnFocus = document.activeElement; panelReturnCaret = caretOffsetIfEditing(pointEdit.id);
   timelineOpen = true;
   document.getElementById('timeline-back').classList.add('on');
   const btn = document.getElementById('btn-timeline');
@@ -45834,7 +45844,7 @@ function caretKeepPlan(id, offset, exists) {
   return { id, offset: ok ? Math.floor(offset) : null };
 }
 function renderKeepingCaret() {
-  const id = activeContentId;
+  const id = pointEdit.id;
   const el = id ? document.querySelector(`.node-content[data-id="${CSS.escape(String(id))}"][data-editing]`) : null;
   const off = el ? getCaretOffset(el) : null;
   render();
@@ -49627,7 +49637,7 @@ document.addEventListener('keydown', e => {
   if (ctrl && e.key==='/') { e.preventDefault(); toggleGuide('shortcuts'); return; }
   if (e.key==='?' && !ctrl && !e.altKey) {
     const t = e.target;
-    const typing = activeContentId != null || (t && (t.isContentEditable || t.tagName==='INPUT' || t.tagName==='TEXTAREA'));
+    const typing = pointEdit.id != null || (t && (t.isContentEditable || t.tagName==='INPUT' || t.tagName==='TEXTAREA'));
     if (!typing) { e.preventDefault(); toggleGuide('shortcuts'); return; }
   }
   if (ctrl && e.key==='s') { e.preventDefault(); saveFile(); }
@@ -49685,18 +49695,18 @@ document.addEventListener('keydown', e => {
   // Skip entirely when a plain text input (search box, dialog field) has focus, so a stale
   // row cursor can't be acted on from an unrelated field.
   const inTextInput = (() => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'); })();
-  const kbdTargetId = () => menuPointId() ?? activeContentId ?? pointSelection.cursor ?? pointSelection.anchor;
+  const kbdTargetId = () => menuPointId() ?? pointEdit.id ?? pointSelection.cursor ?? pointSelection.anchor;
   if (!inTextInput) {
     // ⌘/Ctrl+. collapse · ⌘/Ctrl+, expand — from the cursor state (the edit-context handler
     // covers the while-editing case).
-    if (ctrl && (e.key==='.' || e.key===',') && activeContentId == null) {
+    if (ctrl && (e.key==='.' || e.key===',') && pointEdit.id == null) {
       const id = kbdTargetId();
       if (id) { e.preventDefault(); setCollapsed(id, e.key==='.'); return; }
     }
     // ⌘/Ctrl+⇧+X add or tick a to-do on the point's first line, from the cursor state. The
     // same core the editing path uses, at offset 0, so standing on a point and editing it answer
     // the key identically (P1). (#1471)
-    if (ctrl && e.shiftKey && (e.key==='X'||e.key==='x') && activeContentId == null) {
+    if (ctrl && e.shiftKey && (e.key==='X'||e.key==='x') && pointEdit.id == null) {
       const n = nodeById(kbdTargetId());
       if (n) {
         e.preventDefault();
@@ -49716,7 +49726,7 @@ document.addEventListener('keydown', e => {
     }
     // #1851: the rest of the point chords the Shortcuts sheet promises for "this point" answer from
     // the cursor too, as they do while editing (P1). A selection keeps its own bulk S/P branch below.
-    if (activeContentId == null && pointSelection.size === 0) {
+    if (pointEdit.id == null && pointSelection.size === 0) {
       const n = nodeById(kbdTargetId());
       const k = e.key.toLowerCase();
       if (n && ctrl && e.shiftKey && (k === 's' || k === 'p')) { e.preventDefault(); bulkCycleTodo(k === 'p' ? 'priority' : 'state', 1, [n]); return; }
@@ -49752,7 +49762,7 @@ document.addEventListener('keydown', e => {
   const fieldOwnsClipboard = takesTypedText(document.activeElement);
   if (ctrl && e.key==='c' && !e.shiftKey && pointSelection.size > 0 && !fieldOwnsClipboard) { e.preventDefault(); copySelection(); }
   if (ctrl && e.key==='x' && pointSelection.size > 0 && !fieldOwnsClipboard) { e.preventDefault(); cutSelection(); }
-  if (ctrl && e.key==='v' && nodeClipboard && activeContentId == null && !fieldOwnsClipboard) {
+  if (ctrl && e.key==='v' && nodeClipboard && pointEdit.id == null && !fieldOwnsClipboard) {
     e.preventDefault();
     const el = document.activeElement?.closest?.('.node[data-id]');
     // In row-cursor mode focus sits on <body>, so an activeElement→last-row fallback would paste
@@ -49788,14 +49798,14 @@ document.addEventListener('keydown', e => {
   };
   // Backspace deletes the selection too — on Mac the only "delete" key IS Backspace
   // (no forward-Delete). Safe here: this block only runs when not editing text
-  // (activeContentId == null), so in-text Backspace is never intercepted.
-  if ((e.key==='Delete' || e.key==='Backspace') && pointSelection.size > 0 && activeContentId == null && !ctrl && outlineOwnsKeys()) { e.preventDefault(); deleteSelected(); }
-  if (e.key==='Escape' && pointSelection.size > 0 && activeContentId == null) { clearSelection(); }
+  // (pointEdit.id == null), so in-text Backspace is never intercepted.
+  if ((e.key==='Delete' || e.key==='Backspace') && pointSelection.size > 0 && pointEdit.id == null && !ctrl && outlineOwnsKeys()) { e.preventDefault(); deleteSelected(); }
+  if (e.key==='Escape' && pointSelection.size > 0 && pointEdit.id == null) { clearSelection(); }
   // Zoomed with focus stranded on <body> (#816) (a dialog close, a stray blur), the
   // advertised Esc = zoom out must still fire even though the title/content handlers
   // can't see the key. Runs after the selection-clear above (back-out order, P1-3).
-  else if (e.key==='Escape' && zoomRoot.id && activeContentId == null && isRowCursorHome(document.activeElement, document.body)) { e.preventDefault(); zoomOut(); }
-  if (e.key==='Tab' && pointSelection.size > 0 && activeContentId == null) {
+  else if (e.key==='Escape' && zoomRoot.id && pointEdit.id == null && isRowCursorHome(document.activeElement, document.body)) { e.preventDefault(); zoomOut(); }
+  if (e.key==='Tab' && pointSelection.size > 0 && pointEdit.id == null) {
     e.preventDefault();
     if (e.shiftKey) outdentSelected(); else indentSelected();
   }
@@ -49803,10 +49813,10 @@ document.addEventListener('keydown', e => {
   // single-node cycle (Ctrl/⌘+Shift+S / +P), extended to a selection when not editing — the enumerable
   // bulk verb reaches the floor here. (Free-value bulk verbs — date, arbitrary prop — keep the
   // action-bar modal, since a value needs a type target and entering edit clears the selection.)
-  if (ctrl && e.shiftKey && (e.key==='s' || e.key==='S') && pointSelection.size > 0 && activeContentId == null) { e.preventDefault(); bulkCycleTodo('state', 1); return; }
-  if (ctrl && e.shiftKey && (e.key==='p' || e.key==='P') && pointSelection.size > 0 && activeContentId == null) { e.preventDefault(); bulkCycleTodo('priority', 1); return; }
+  if (ctrl && e.shiftKey && (e.key==='s' || e.key==='S') && pointSelection.size > 0 && pointEdit.id == null) { e.preventDefault(); bulkCycleTodo('state', 1); return; }
+  if (ctrl && e.shiftKey && (e.key==='p' || e.key==='P') && pointSelection.size > 0 && pointEdit.id == null) { e.preventDefault(); bulkCycleTodo('priority', 1); return; }
   // Arrow row-nav and Shift+Arrow range selection in non-editing state (UXP-57)
-  if ((e.key==='ArrowDown' || e.key==='ArrowUp') && activeContentId == null && !ctrl && !e.altKey) {
+  if ((e.key==='ArrowDown' || e.key==='ArrowUp') && pointEdit.id == null && !ctrl && !e.altKey) {
     // The containment test, not an element-type check: an input outside the outline is simply
     // one of the many things that is not ours. (#1512)
     if (!outlineOwnsKeys()) return;
@@ -49846,7 +49856,7 @@ document.addEventListener('keydown', e => {
   // has already acted on is not an Enter into a stranded outline. Every in-content twin calls
   // preventDefault before acting, so this covers the whole family — present and future — rather
   // than the one control that happened to be reported.
-  if (e.key === 'Enter' && !e.defaultPrevented && activeContentId == null && !ctrl && !e.altKey && !e.shiftKey
+  if (e.key === 'Enter' && !e.defaultPrevented && pointEdit.id == null && !ctrl && !e.altKey && !e.shiftKey
       && pointSelection.size === 0 && pointSelection.cursor != null && isRowCursorHome(document.activeElement, document.body)) {
     const el = document.querySelector(`.node-content[data-id="${CSS.escape(String(pointSelection.cursor))}"]`);
     const node = nodeById(pointSelection.cursor);
@@ -51766,8 +51776,8 @@ function appendOpmlSubtrees(opml, label, opts = {}) {
   }
   const pick = opts.all ? tops : tops.slice(0, 1);
   if (!pick.length) { if (opts.announce) flashHint('No points found to import.'); return false; }
-  if (activeContentId != null) {   // blur a mid-edit point first (a render-time blur must not clobber it)
-    const el = document.querySelector(`.node-content[data-id="${activeContentId}"][data-editing]`);
+  if (pointEdit.id != null) {   // blur a mid-edit point first (a render-time blur must not clobber it)
+    const el = document.querySelector(`.node-content[data-id="${pointEdit.id}"][data-editing]`);
     if (el) el.blur();
   }
   // (#1265) A vault import already carries fresh mkNode ids and cross-section [[#id]] links wired

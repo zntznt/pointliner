@@ -97,7 +97,7 @@ Implemented:
   `advanceClockOrdinal` pushes AFTER its clamp early-return (`pushUndo` clears `redoStack`, so a
   no-op click would otherwise destroy redo), and `writeAll` pushes BEFORE mutating `applyList` so a
   bulk state change stays one undo unit. Pushes are **unconditional**, not the
-  `if (activeContentId == null)` reroll guard: `pushUndo` already calls `flushActiveTextEdit()`,
+  `if (pointEdit.id == null)` reroll guard: `pushUndo` already calls `flushActiveTextEdit()`,
   which no-ops when idle and commits in-flight typing as its own entry when another point is being
   edited.
 - **File → New keeps a restore point** (`newFile`): New replaces the document on screen, and in

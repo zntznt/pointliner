@@ -8,9 +8,9 @@
 // use, so the structural result and undo are identical; render()'s self-protect commits
 // the in-progress text edit and re-enters the point, so tapping an arrow keeps you editing.
 const editBar = document.getElementById('edit-bar');
-// The point the bar currently acts on. `activeContentId` is the live edit target; we cache
+// The point the bar currently acts on. `pointEdit.id` is the live edit target; we cache
 // it because a tap on a bar button (mousedown/pointer) fires before any blur re-check.
-function editBarTargetId() { return activeContentId; }
+function editBarTargetId() { return pointEdit.id; }
 
 function updateEditBar() {
   // Show only on touch, only while a normal point (not a base/table) is being edited.

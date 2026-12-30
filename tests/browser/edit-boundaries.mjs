@@ -88,7 +88,7 @@ export function registerEditBoundaryTests({ test, skip, fresh }) {
     }, table);
     const editing = () => pg.evaluate(() => {
       const editors = [...document.querySelectorAll('#outline .node-content[data-editing]')];
-      return [activeContentId, document.activeElement.dataset.id || null, editors.map(el => el.dataset.id)];
+      return [pointEdit.id, document.activeElement.dataset.id || null, editors.map(el => el.dataset.id)];
     });
     const ids = await pg.evaluate(() => root.children.map(n => n.id));
     const openBase = async i => {
@@ -129,7 +129,7 @@ export function registerEditBoundaryTests({ test, skip, fresh }) {
     const read = () => pg.evaluate(() => {
       const [first, roll] = root.children;
       const editors = [...document.querySelectorAll('#outline .node-content[data-editing]')];
-      return [first.text, activeContentId === first.id, editors.length,
+      return [first.text, pointEdit.id === first.id, editors.length,
         editors[0] === document.activeElement, [roll.text, roll.dice[0].key, roll.dice[0].total]];
     });
     await pg.evaluate(() => undo());
@@ -171,8 +171,8 @@ export function registerEditBoundaryTests({ test, skip, fresh }) {
         await frame(); await frame();
         const a = document.activeElement;
         if (mode === 'focus') return a.id;
-        if (mode === 'switch') return [a.dataset.id === far.id, activeContentId === far.id];
-        return [a.textContent, activeContentId === a.dataset.id, mode === 'uninterrupted' ? getCaretOffset(a) : null];
+        if (mode === 'switch') return [a.dataset.id === far.id, pointEdit.id === far.id];
+        return [a.textContent, pointEdit.id === a.dataset.id, mode === 'uninterrupted' ? getCaretOffset(a) : null];
       }, mode);
     }
     assert.deepEqual(outcomes, {

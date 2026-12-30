@@ -12,7 +12,7 @@ function enterEdit(content, node) {
     if (tbl) tbl.style.display = 'none';
     content.contentEditable = 'true';
     content.textContent = node.text;
-    activeContentId = node.id;
+    pointEdit.claim(node.id);
     scheduleReconcile();
     return;
   }
@@ -28,7 +28,7 @@ function enterEdit(content, node) {
   unfoldArtifacts(node); // inline-able [[type:key]] tokens → editable {…} grammar text
   _typedWidths = null;
   content.innerHTML = editModeHTML(node);
-  activeContentId = node.id;
+  pointEdit.claim(node.id);
   scheduleReconcile(); // raw markdown text may differ in height from rendered HTML
 }
 
@@ -191,7 +191,7 @@ function exitEdit(content, node) {
     // not live on a row, so refreshRowChrome above cannot reach them.
     refreshViewDoors();
   }
-  if (activeContentId === node.id) activeContentId = null;
+  pointEdit.release(node.id);
   // #467: stamp created/edited only when the point's own text actually changed (same signal
   // recordTextEdit uses for undo). Structural moves + child edits never reach here, so they
   // don't stamp — "edited" means "I changed what this point says".

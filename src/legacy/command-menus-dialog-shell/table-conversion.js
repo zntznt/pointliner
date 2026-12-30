@@ -27,7 +27,7 @@ function createBaseAt(nodeId, rows, cols) {
   const node = nodeById(nodeId);
   if (!node) return;
   // leave text-edit on this point first; the widget manages its own cell editing.
-  if (activeContentId === nodeId) {
+  if (pointEdit.id === nodeId) {
     const el = document.querySelector(`.node-content[data-id="${nodeId}"][data-editing]`);
     if (el) el.blur();
   }

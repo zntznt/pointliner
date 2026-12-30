@@ -23,7 +23,7 @@ let _seenToday = null;   // #1866: the day syncDayRollover last saw
 // the next tick: a full render commits the edit, and each keystroke already bumps _varsVer.
 function syncDayRollover(today = dueDateToday()) {
   if (_seenToday === null) _seenToday = today;
-  if (today === _seenToday || activeContentId != null) return false;
+  if (today === _seenToday || pointEdit.id != null) return false;
   _seenToday = today;
   resetDocCaches(); render(); scheduleVarPanelUpdate(); scheduleAgendaRender();
   return true;

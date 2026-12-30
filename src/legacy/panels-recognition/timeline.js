@@ -8,7 +8,7 @@
 let timelineOpen = false, timelineReturnFocus = null;
 function openTimeline() {
   const panel = document.getElementById('timeline-panel');
-  timelineReturnFocus = document.activeElement; panelReturnCaret = caretOffsetIfEditing(activeContentId);
+  timelineReturnFocus = document.activeElement; panelReturnCaret = caretOffsetIfEditing(pointEdit.id);
   timelineOpen = true;
   document.getElementById('timeline-back').classList.add('on');
   const btn = document.getElementById('btn-timeline');

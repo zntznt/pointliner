@@ -117,7 +117,7 @@ export function registerClickWithPointsPickedTests({ test, skip, fresh, waitFn, 
       await pg.keyboard.type('abc'); await frames(pg);
       assert.match(await pg.evaluate(() => document.activeElement.textContent), /abc/, `${field}, ${how}: precondition, the letters are in the field`);
       await pg.keyboard.press('Escape'); await frames(pg);
-      seen[`${field}, ${how}`] = JSON.stringify([await texts(pg), await pg.evaluate(() => { const a = document.activeElement; return [a.className, nodeById(a.closest('[data-id]')?.dataset.id)?.text ?? null, a.dataset.r ?? null, a.dataset.c ?? null, activeContentId && nodeById(activeContentId).text]; })]);
+      seen[`${field}, ${how}`] = JSON.stringify([await texts(pg), await pg.evaluate(() => { const a = document.activeElement; return [a.className, nodeById(a.closest('[data-id]')?.dataset.id)?.text ?? null, a.dataset.r ?? null, a.dataset.c ?? null, pointEdit.id && nodeById(pointEdit.id).text]; })]);
     }
     for (const field of ['cell', 'note']) for (const how of ['range', 'Ctrl+click']) assert.equal(seen[`${field}, ${how}`], seen[`${field}, plain`], `${field}, ${how}`);
     await pg.close();

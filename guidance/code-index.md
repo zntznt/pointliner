@@ -1568,7 +1568,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/search-caret/caret-restore.js`](../src/legacy/search-caret/caret-restore.js)
 
-- `activeContentId`
+- `pointEdit` — A new editor can claim the row before the old editor blurs. Only history
 
 ## chrome excursions: caret restore
 
@@ -1807,7 +1807,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 [`src/legacy/input-interaction/touch-edit-bar.js`](../src/legacy/input-interaction/touch-edit-bar.js)
 
 - `editBar` — While a single point is being edited on a touch device, show a strip of structural
-- `editBarTargetId` — The point the bar currently acts on. `activeContentId` is the live edit target; we cache
+- `editBarTargetId` — The point the bar currently acts on. `pointEdit.id` is the live edit target; we cache
 - `updateEditBar`
 - `positionEditBar` — Lift the bar to sit just above the on-screen keyboard. visualViewport shrinks when the
 - `editBarMove` — A structural button: run the move, keep the point focused, refresh the bar's state.

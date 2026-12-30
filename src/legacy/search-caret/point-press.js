@@ -5,8 +5,8 @@ function selectPointOnPress(e, nodeId) {
   if (!select) return false;
   e.preventDefault();
   e.stopPropagation();
-  if (activeContentId) {
-    const el = document.querySelector(`.node-content[data-id="${activeContentId}"][data-editing]`);
+  if (pointEdit.id) {
+    const el = document.querySelector(`.node-content[data-id="${pointEdit.id}"][data-editing]`);
     if (el) el.blur();
   }
   select(nodeId);

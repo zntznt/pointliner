@@ -215,7 +215,7 @@ function stampTemplate(nodeId, name) {
   const node = nodeById(nodeId);
   if (!node) return;
   // leave text-edit first; a still-editing node's blur-during-render would clobber text
-  if (activeContentId === nodeId) {
+  if (pointEdit.id === nodeId) {
     const el = document.querySelector(`.node-content[data-id="${nodeId}"][data-editing]`);
     if (el) el.blur();
   }

@@ -117,7 +117,7 @@ export function registerSelectionTests({ test, skip, fresh, waitFn }) {
         if (act[verb]) await act[verb](pg, rest.join(' ')); else await pg.keyboard.press(step);
         await frames(pg);
       }
-      const seen = await look(pg), model = await pg.evaluate(() => nodeById(activeContentId)?.text ?? 'none');
+      const seen = await look(pg), model = await pg.evaluate(() => nodeById(pointEdit.id)?.text ?? 'none');
       const open = await pg.evaluate(() => [...document.querySelectorAll('[data-editing]')].map(e => nodeById(e.dataset.id)?.text).join());
       if (open !== 'Five' || model !== 'Five') bad.push(`${name}: after the click "${open}" is open, and the app says "${model}"`);
       await pg.keyboard.type('qzx'); await frames(pg);

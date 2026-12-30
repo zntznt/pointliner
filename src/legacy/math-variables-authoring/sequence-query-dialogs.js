@@ -251,7 +251,7 @@ function openVarBaseDialog(node) {
 // its text and the base lands as the next sibling.
 function qbaseCreateAt(nodeId, expr, cols, sort = null) {
   const node = nodeById(nodeId); if (!node) return;
-  if (activeContentId === nodeId)
+  if (pointEdit.id === nodeId)
     document.querySelector(`.node-content[data-id="${nodeId}"][data-editing]`)?.blur();
   pushUndo();
   const cfg = { expr, cols, ...(sort ? { sort } : {}) };

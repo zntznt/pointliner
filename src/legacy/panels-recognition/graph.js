@@ -17,7 +17,7 @@ let graphShowUnlinked = true;   // session-only; unlinked (textual-match) edges 
 let _graphUnlinkedCache = null;
 // #898: the point the Nearby scope is rooted at, and the adjacency map it walks. The anchor is
 // captured on the toolbar button's MOUSEDOWN, not here: by the time openGraph runs the button has
-// taken focus and exitEdit has already cleared activeContentId, so reading the caret at open time
+// taken focus and exitEdit has already cleared pointEdit.id, so reading the caret at open time
 // finds nothing. Both are per-open, like _graphUnlinkedCache — the adjacency is O(all links) to
 // build, so a scope toggle mid-open must reuse it rather than rebuild.
 let graphAnchorId = null;
@@ -38,7 +38,7 @@ function panelGiveFocusBack(el, btn) {
 function openGraph() {
   const back = document.getElementById('graph-back');
   const panel = document.getElementById('graph-panel');
-  graphReturnFocus = document.activeElement; panelReturnCaret = caretOffsetIfEditing(activeContentId);
+  graphReturnFocus = document.activeElement; panelReturnCaret = caretOffsetIfEditing(pointEdit.id);
   graphOpen = true;
   _graphUnlinkedCache = null;
   _graphNearbyAdj = null;

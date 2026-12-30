@@ -141,7 +141,7 @@ function setCollapsed(id, val) {
   const node = nodeById(id);
   if (!node) return;
   node.collapsed = val; markDirty();
-  const editing = activeContentId === id;
+  const editing = pointEdit.id === id;
   render();
   if (editing) focusNode(id);
 }
@@ -154,7 +154,7 @@ function setFolded(id, val) {
   const node = nodeById(id);
   if (!node || node.type !== 'para') return;
   node.folded = val; markDirty();
-  const editing = activeContentId === id;
+  const editing = pointEdit.id === id;
   render();
   if (editing) focusNode(id);
 }

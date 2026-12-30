@@ -24,7 +24,7 @@ function refileNodesTo(moveIds, targetId) {
     .filter(m => m.node && m.from && m.id !== targetId && !isDescOf(m.id, targetId));
   if (!movers.length) return 0;
   // leave edit mode on any moving node first (blur-during-render clobbers text)
-  for (const m of movers) if (activeContentId === m.id) document.querySelector(`.node-content[data-id="${m.id}"][data-editing]`)?.blur();
+  for (const m of movers) if (pointEdit.id === m.id) document.querySelector(`.node-content[data-id="${m.id}"][data-editing]`)?.blur();
   pushUndo();
   if (target.collapsed) target.collapsed = false;
   for (const m of movers) {
