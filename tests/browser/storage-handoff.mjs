@@ -259,6 +259,73 @@ export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fres
     await ctx.close();
   });
 
+  test('#1923 repeated local-only opens exhaust the reserve without evicting a prior document', { skip: skip() }, async t => {
+    const origin = swOrigin(), url = await origin.listen();
+    t.after(() => origin.close());
+    const ctx = await newTestContext({ serviceWorkers: 'block' });
+    await enableRevisionFixture(ctx, url);
+    await ctx.addInitScript(() => {
+      const move = FileSystemFileHandle.prototype.move;
+      window.enableOpfsMoves = () => { FileSystemFileHandle.prototype.move = move; };
+      FileSystemFileHandle.prototype.move = undefined;
+    });
+    const pg = await ctx.newPage();
+    let accepted = 0;
+    for (let i = 0; i < 24; i++) {
+      await pg.goto(url);
+      await waitFn(pg, () => _opfsReconciled && _welcomeOpen);
+      await pg.evaluate(i => {
+        const doc = mkRoot(); doc.docId = 'session-' + i; doc.children = [mkNode('work')];
+        adoptDoc(doc);
+        doc.children[0].text = doc.docId + ':' + 'a'.repeat(260000);
+        markDirty(); writeAutosavePayloadNow();
+      }, i);
+      await waitFn(pg, () => !_savePending);
+      const state = await pg.evaluate(() => [revisionBackupFailed, unsavedToDisk(), storageWarnState,
+        document.querySelector('#save-status').dataset.kind]);
+      if (state[0]) {
+        assert.deepEqual(state, [true, true, 'hard', 'memory']);
+        break;
+      }
+      assert.equal(state[1], false);
+      accepted++;
+    }
+    t.diagnostic('Acknowledged independent local documents before reserve refusal: ' + accepted);
+    assert.ok(accepted > 5 && accepted < 24);
+    const result = await pg.evaluate(async () => {
+      const { candidates, issues } = await readBrowserCopies();
+      const docs = candidates.map(c => {
+        const data = JSON.parse(c.raw);
+        if (data.root.children[0].text !== c.docId + ':' + 'a'.repeat(260000)) throw Error('changed text');
+        return c.docId;
+      });
+      return [issues.length, docs.sort(), localStorage.getItem(AUTOSAVE_KEY)];
+    });
+    const expected = Array.from({ length: accepted }, (_, i) => 'session-' + i).sort();
+    assert.deepEqual(result, [0, expected, null]);
+    // Exhaust the actual browser quota too. A failed exit buffer cannot
+    // turn the refusal into success. Retry in the other store without eviction.
+    const full = await pg.evaluate(() => {
+      let error;
+      try {
+        for (let i = 0; i < 64; i++) localStorage.setItem('pressure-' + i, 'x'.repeat(65536));
+      } catch (e) { error = e.name; }
+      window.dispatchEvent(new Event('pagehide'));
+      return [error, !!pendingRevision?.key, unsavedToDisk(), storageWarnState];
+    });
+    assert.deepEqual(full, ['QuotaExceededError', false, true, 'hard']);
+    await pg.evaluate(() => { window.enableOpfsMoves(); writeAutosavePayloadNow(); });
+    await waitFn(pg, () => !_savePending);
+    const retry = await pg.evaluate(async () => {
+      const { candidates, issues } = await readBrowserCopies();
+      return [issues.length, unsavedToDisk(), storageWarnState, candidates.map(c => c.docId).sort(),
+        candidates.some(c => c.docId === root.docId && c.sources.some(s => s.store === 'v2-opfs') &&
+          JSON.parse(c.raw).root.children[0].text === root.children[0].text)];
+    });
+    assert.deepEqual(retry, [0, false, null, [...expected, 'session-' + accepted].sort(), true]);
+    await ctx.close();
+  });
+
   test('#1923 large outline publication and inventory', { skip: skip() }, async t => {
     const origin = swOrigin(), url = await origin.listen();
     t.after(() => origin.close());

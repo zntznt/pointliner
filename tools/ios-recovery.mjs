@@ -1,0 +1,161 @@
+// Default: a Mac with the specified simulator runtime. --chromium is a local rehearsal only.
+// The server binds loopback, the build gate changes in memory only, and
+// the sole simulator touched is created by this invocation.
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { execFileSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+import assert from 'node:assert/strict';
+
+async function probe() {
+  const send = (stage, data = {}) => fetch('/report', { method: 'POST', keepalive: true,
+    body: JSON.stringify({ stage, ...data }) });
+  try {
+    await bootReconciled;
+    const mode = new URL(location.href).searchParams.get('probe');
+    if (!mode || sessionStorage.getItem('ran') === mode) return;
+    sessionStorage.setItem('ran', mode);
+    const scan = async () => {
+      const { candidates } = await readBrowserCopies();
+      const found = {};
+      for (const c of candidates) {
+        const text = JSON.parse(c.raw).root.children[0]?.text;
+        if (['acknowledged', 'pending'].includes(text)) found[text] = c.sources.map(s => s.store);
+      }
+      return found;
+    };
+    if (mode !== 'acknowledged') {
+      const previous = mode === 'verify' ? 'pending' : 'acknowledged';
+      const hidden = JSON.parse(localStorage.getItem('hidden-' + previous));
+      if (!hidden || (previous === 'pending' && !hidden.buffered)) throw Error('missing background evidence: ' + previous);
+      await send('hidden-' + previous, hidden);
+    }
+    if (mode === 'verify') {
+      await send(mode, { found: await scan(), controlled: !!navigator.serviceWorker.controller,
+        rows: document.querySelectorAll('.browser-copy').length });
+      return;
+    }
+    // On relaunch Safari may restore a previous page before opening the URL.
+    if (localStorage.getItem('probe-' + mode)) return;
+    localStorage.setItem('probe-' + mode, 'started');
+    await send('boot', { mode, sw: !!navigator.serviceWorker, locks: !!navigator.locks });
+    await navigator.serviceWorker.ready;
+    if (mode === 'pending') {
+      await new Promise(ready => navigator.locks.request('pointliner-recovery-publish',
+        () => new Promise(() => ready())));
+    }
+    const doc = mkRoot(); doc.docId = mode; doc.children = [mkNode('')];
+    adoptDoc(doc);
+    const el = document.querySelector('#outline .node-content');
+    el.focus();
+    if (!document.execCommand('insertText', false, mode)) throw Error('insertText failed');
+    el.blur();
+    if (root.children[0].text !== mode) throw Error('edit not committed');
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') localStorage.setItem('hidden-' + mode,
+        JSON.stringify({ pending: _savePending, buffered: !!pendingRevision?.key }));
+    });
+    if (mode === 'acknowledged') {
+      for (let i = 0; i < 100 && _savePending; i++) await new Promise(r => setTimeout(r, 100));
+      if (_savePending || !_lastSavedAt || !(await scan()).acknowledged) throw Error('no verified save');
+    }
+    await send(mode, { pending: _savePending, found: await scan() });
+  } catch (e) { await send('error', { error: String(e).slice(0, 180) }); }
+}
+
+const source = readFileSync('index.html', 'utf8');
+const gate = 'const USE_DOCUMENT_REVISIONS = false;';
+assert.equal(source.split(gate).length, 2);
+const html = source.replace(gate, 'const USE_DOCUMENT_REVISIONS = true;')
+  // Allow diagnostics to this loopback server only, in this in-memory build.
+  .replace("connect-src 'none'; object-src", "connect-src 'self'; object-src")
+  .replace(/<\/body>\s*<\/html>\s*$/, () => '<script>(' + probe.toString() + ')()</script></body></html>');
+assert.ok(html.includes(probe.toString()));
+const events = new Map();
+let offline = false, refused = 0;
+const server = createServer(async (req, res) => {
+  const path = req.url.split('?')[0];
+  if (path === '/report' && req.method === 'POST') {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const event = JSON.parse(body);
+    console.log(JSON.stringify(event));
+    events.set(event.stage, event);
+    res.end('ok');
+  } else if (path === '/' || path === '/index.html') {
+    if (offline) { refused++; req.socket.destroy(); return; }
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.end(html);
+  } else if (path === '/service-worker.js' || path === '/icon.svg') {
+    res.setHeader('Content-Type', path.endsWith('js') ? 'text/javascript' : 'image/svg+xml');
+    res.end(readFileSync(path.slice(1)));
+  } else { res.writeHead(404); res.end(); }
+});
+async function wait(stage) {
+  for (let i = 0; i < 100; i++) {
+    if (events.has('error')) throw Error(events.get('error').error);
+    if (events.has(stage)) return events.get(stage);
+    await delay(300);
+  }
+  throw Error('Timed out waiting for ' + stage);
+}
+const simulate = !process.argv.includes('--chromium');
+const sim = (...args) => execFileSync('xcrun', ['simctl', ...args], { encoding: 'utf8', timeout: 120000 }).trim();
+let ctx, id, profile;
+try {
+  if (simulate) {
+    id = sim('create', 'Pointliner disposable recovery', 'com.apple.CoreSimulator.SimDeviceType.iPhone-16',
+      'com.apple.CoreSimulator.SimRuntime.iOS-27-2');
+    assert.match(id, /^[0-9A-F-]{36}$/i);
+    sim('bootstatus', id, '-b');
+    console.log('iPhone 16 simulator, iOS 27.2, Safari');
+  } else {
+    const { mkdtemp } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    profile = await mkdtemp(join(tmpdir(), 'pl-mobile-'));
+    console.log('Chromium mobile layout, process restart (not iOS)');
+  }
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const url = 'http://127.0.0.1:' + server.address().port + '/index.html?probe=';
+  for (const mode of ['acknowledged', 'pending', 'verify']) {
+    offline = mode === 'verify';
+    let page;
+    if (simulate) {
+      sim('openurl', id, url + mode);
+    } else {
+      const { chromium } = await import('playwright');
+      ctx = await chromium.launchPersistentContext(profile, { isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } });
+      page = ctx.pages()[0];
+      await page.goto(url + mode);
+    }
+    const report = await wait(mode);
+    if (offline) {
+      assert.ok(refused && report.controlled && report.rows >= 2 && report.found.acknowledged && report.found.pending);
+      console.log('PASS: both copies visible after relaunch with shell network blocked');
+      break;
+    }
+    assert.equal(report.pending, mode === 'pending');
+    if (mode === 'pending') assert.ok(report.found.acknowledged);
+    if (simulate) {
+      sim('launch', id, 'com.apple.Preferences');
+      await delay(1800);
+      sim('terminate', id, 'com.apple.mobilesafari');
+    } else {
+      await page.goto('about:blank');
+      await ctx.close();
+    }
+  }
+} finally {
+  server.close();
+  if (id && /^[0-9A-F-]{36}$/i.test(id)) {
+    try { sim('shutdown', id); } finally { sim('delete', id); }
+    console.log('Removed disposable simulator');
+  }
+  if (profile) {
+    await ctx?.close();
+    const { rm } = await import('node:fs/promises');
+    await rm(profile, { recursive: true, force: true });
+  }
+}

@@ -225,3 +225,32 @@ than inferring that matching document ids make them disposable. The
 5,000-point browser fixture reports publication and scan
 times rather than imposing a machine-specific time limit. Test
 backgrounding and termination on native mobile hardware separately.
+
+## Storage pressure and mobile restart rehearsal
+
+With Chromium available, run the browser tests matching `#1923 repeated local-only`.
+The fixture fills one disposable origin across independent reloads until the
+reserve refuses a save. It checks every previous payload, fills remaining
+local space to an actual quota exception and retries via OPFS. The number
+of successful saves is diagnostic, not a browser capacity guarantee.
+
+Run from the repository root:
+
+    node tools/ios-recovery.mjs --chromium
+    node tools/ios-recovery.mjs
+
+The first invocation uses a new persistent Chromium profile, a phone-sized
+touch viewport and browser restarts. The second requires Xcode, iPhone 16
+and iOS 27.2 simulator support. It creates and removes its own simulator;
+it must never target an existing device. Both serve an in-memory test build
+on loopback, enabling the revision writer and allowing same-origin diagnostic
+reports in that build only. No changes to the shipped HTML are needed.
+
+The two phases insert an edit into the actual editor, first waiting for
+acknowledgement, then holding the publication lock to keep the edit pending.
+The iOS driver backgrounds Safari by opening Settings, then terminates Safari.
+The final navigation fails the shell request but keeps the diagnostic server
+available. The service worker must supply the shell; both recovery rows and
+both texts must survive. Missing visibility evidence is a failure, not a skip.
+This is not an iPhone hardware test or evidence about OS kills without a
+lifecycle event.
