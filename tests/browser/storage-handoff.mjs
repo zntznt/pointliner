@@ -169,6 +169,105 @@ export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fres
     assert.ok(pg.url().endsWith('index.html'), 'still in the app');
     assert.deepEqual(getPageErrors(), []);
   });
+  async function enableRevisionFixture(ctx, url) {
+    const source = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
+    const gate = 'const USE_DOCUMENT_REVISIONS = false;';
+    assert.equal(source.split(gate).length, 2);
+    const body = source.replace(gate, 'const USE_DOCUMENT_REVISIONS = true;');
+    await ctx.route(url, route => route.fulfill({ contentType: 'text/html', body }));
+  }
+
+  test('#1923 retention keeps two verified generations and stops at a stale-parent fork', { skip: skip() }, async t => {
+    for (const local of [false, true]) {
+      const origin = swOrigin(), url = await origin.listen();
+      t.after(() => origin.close());
+      const ctx = await newTestContext({ serviceWorkers: 'block' });
+      await enableRevisionFixture(ctx, url);
+      const pg = await ctx.newPage(); await pg.goto(url);
+      await waitFn(pg, () => _opfsReconciled && _welcomeOpen);
+      const result = await pg.evaluate(async local => {
+        if (local) FileSystemFileHandle.prototype.move = undefined;
+        const doc = mkRoot(); doc.docId = 'doc'; doc.children = [mkNode('original')];
+        adoptDoc(doc);
+        const legacy = capturePayloadOf(doc);
+        localStorage.setItem(AUTOSAVE_KEY, legacy);
+        await importRecoveryCopies();
+        const save = async text => {
+          doc.children[0].text = text;
+          if (!await writeDocumentRevision(capturePayloadOf(doc))) throw Error('not saved');
+        };
+        const scan = async () => {
+          const records = [];
+          await readBrowserCopies(records);
+          return records.map(r => JSON.parse(r.raw));
+        };
+        const text = r => JSON.parse(r.payload).root.children[0].text;
+        for (const name of ['one', 'two', 'three', 'four']) await save(name);
+        const before = await scan();
+        const parent = before.find(r => text(r) === 'three');
+        doc.children[0].text = 'fork';
+        const fork = await publishRecoveryRevision({ ...parent, revisionId: newRecoveryId(),
+          parentRevisionId: parent.revisionId, payload: capturePayloadOf(doc) });
+        await save('five'); await save('six');
+        return [before.map(text).sort(), fork.store, (await scan()).map(text).sort(), localStorage.getItem(AUTOSAVE_KEY) === legacy];
+      }, local);
+      assert.deepEqual(result, [['four', 'original', 'three'], local ? 'v2-local' : 'v2-opfs',
+        ['five', 'fork', 'four', 'original', 'six', 'three'], true]);
+      await ctx.close();
+    }
+  });
+
+  test('#1923 a late save cannot bless a replacement document; failure warns until verified retry', { skip: skip() }, async t => {
+    const origin = swOrigin(), url = await origin.listen();
+    t.after(() => origin.close());
+    const ctx = await newTestContext({ serviceWorkers: 'block' });
+    await enableRevisionFixture(ctx, url);
+    const pg = await ctx.newPage(); await pg.goto(url);
+    await waitFn(pg, () => _opfsReconciled && _welcomeOpen);
+    await pg.evaluate(async () => {
+      const open = text => {
+        const doc = mkRoot(); doc.docId = 'reused'; doc.children = [mkNode(text)];
+        adoptDoc(doc); markDirty();
+      };
+      await new Promise(ready => navigator.locks.request('pointliner-recovery-publish', () =>
+        new Promise(resolve => { window.releaseSave = resolve; ready(); })));
+      open('outgoing');
+      const leaving = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(leaving);
+      if (!leaving.defaultPrevented || !_savePending) throw Error('unconfirmed save did not guard unload');
+      window.oldSave = _lastSavedAt;
+      open('incoming'); cancelPendingAutosave();
+      window.releaseSave();
+    });
+    await waitFn(pg, async () => (await readBrowserCopies()).candidates.some(c => c.raw.includes('outgoing')));
+    const failed = await pg.evaluate(async () => {
+      const same = _lastSavedAt === window.oldSave;
+      const close = FileSystemWritableFileStream.prototype.close;
+      const set = Storage.prototype.setItem;
+      FileSystemWritableFileStream.prototype.close = async function () {
+        await this.abort(); throw new Error('close failed');
+      };
+      Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); };
+      writeAutosavePayloadNow();
+      window.restoreStorage = () => {
+        FileSystemWritableFileStream.prototype.close = close;
+        Storage.prototype.setItem = set;
+      };
+      return same;
+    });
+    assert.ok(failed, 'outgoing acknowledgement was retired');
+    await waitFn(pg, () => !_savePending);
+    assert.deepEqual(await pg.evaluate(() => [unsavedToDisk(), storageWarnState, storageWarnBtn.textContent.trim(),
+      document.querySelector('#save-status').dataset.kind, _lastSavedAt === window.oldSave]),
+      [true, 'hard', 'Save to file', 'memory', true]);
+    await pg.evaluate(() => { window.restoreStorage(); scheduleAutosave(); });
+    await waitFn(pg, () => !_savePending && !!_lastSavedAt);
+    assert.deepEqual(await pg.evaluate(async () => [unsavedToDisk(), storageWarnState,
+      (await readBrowserCopies()).candidates.map(c => JSON.parse(c.raw).root.children[0].text).sort()]),
+      [false, null, ['incoming', 'outgoing']]);
+    await ctx.close();
+  });
+
   // Use the last shipped reader in a release rehearsal. CI exercises the current reader too.
   test('#1923 rollback reader exports both histories after independent tab saves', { skip: skip() }, async t => {
     const reader = readFileSync(process.env.POINTLINER_ROLLBACK_HTML || new URL('../../index.html', import.meta.url), 'utf8');
@@ -176,6 +275,7 @@ export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fres
       const origin = swOrigin(), url = await origin.listen();
       t.after(() => origin.close());
       const ctx = await newTestContext({ serviceWorkers: 'block' });
+      await enableRevisionFixture(ctx, url);
       if (store === 'v2-local') await ctx.addInitScript(() => {
         // A browser that cannot move staged files must use the local fallback.
         FileSystemFileHandle.prototype.move = undefined;
@@ -196,17 +296,21 @@ export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fres
       const imported = await tabs.A.evaluate(() => importRecoveryCopies());
       assert.ok(imported.ok && imported.imported === 2);
       await Promise.all(Object.entries(tabs).map(async ([id, pg]) => {
-        const saved = await pg.evaluate(async id => {
+        await pg.evaluate(id => {
           const doc = mkRoot(); doc.docId = id;
-          const enqueue = documentRevisionQueue(id, publishRecoveryRevision, newRecoveryId);
           doc.children = [mkNode(id + ' intermediate')];
-          const first = enqueue(capturePayloadOf(doc));
-          doc.children[0].text = id + ' latest';
-          const last = enqueue(capturePayloadOf(doc));
-          return Promise.all([first, last]);
+          adoptDoc(doc); markDirty(); writeAutosavePayloadNow();
         }, id);
-        assert.ok(saved.every(r => r.ok && r.store === store));
-        assert.deepEqual(saved.map(r => r.latest), [false, true]);
+        await waitFn(pg, () => !_savePending && !!_lastSavedAt);
+        await pg.locator('#outline .node-content').first().click();
+        await pg.keyboard.press('Control+a');
+        await pg.keyboard.type(id + ' latest');
+        await pg.keyboard.press('Escape');
+        await waitFn(pg, async ({ id, store }) => !_savePending &&
+          (await readBrowserCopies()).candidates.some(c => c.docId === id &&
+            c.sources.some(s => s.store === store && s.kind === 'live') &&
+            JSON.parse(c.raw).root.children[0].text === id + ' latest'), { id, store }, 5000);
+        assert.equal(await pg.evaluate(() => localStorage.getItem(AUTOSAVE_KEY)), null);
       }));
       for (const id of order) await tabs[id].close();
       await ctx.route(url, route => route.fulfill({ contentType: 'text/html', body: reader }));

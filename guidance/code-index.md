@@ -3803,6 +3803,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `newRecoveryId`
 - `withRecoveryLock`
 - `publishRecoveryRevision` — Verify the same immutable bytes that were validated, even if the caller edits during the lock wait.
+- `retireSupersededRevision` — Only the open queue knows which revisions it actually published. Never infer
 - `importRecoveryCopies` — test hook: migration rehearsal only, not part of boot or live autosave.
 
 [`src/legacy/chrome-boot-builder-autosave/storage-banners.js`](../src/legacy/chrome-boot-builder-autosave/storage-banners.js)
@@ -3839,6 +3840,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/chrome-boot-builder-autosave/autosave-queue.js`](../src/legacy/chrome-boot-builder-autosave/autosave-queue.js)
 
+- `USE_DOCUMENT_REVISIONS` — Release gate: only the disposable browser fixture builds with this switched on.
+- `revisionWriter`
+- `writeDocumentRevision`
 - `scheduleAutosave`
 - `_persistAsked`
 - `whenIdle` — #1888: run fn once the main thread is idle, at most `timeout` ms late; returns its cancel. `env` is
@@ -3849,7 +3853,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `_backupNudged` — UXP-119: on the weakest durability tier (no working File System Access, so no folder auto-write and
 - `BACKUP_NUDGE_MIN`
 - `maybeBackupNudge`
-- `documentRevisionQueue` — test hook: #1923 rehearses one queue per open document, not per possibly duplicated id.
+- `documentRevisionQueue` — #1923 uses one queue per open document, not per possibly duplicated id.
 
 ## depth nudges (#519): the firing side
 

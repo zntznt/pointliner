@@ -36,6 +36,7 @@ let _ownSlot = false;
 // a write: another tab may have opened a copy. Unknown owners require Save As.
 let restoreOwner = uid();
 function resetRestoreOwner() {
+  revisionWriter = null; revisionBackupFailed = false;
   restoreOwner = uid();
   _ownSlot = false;
 }

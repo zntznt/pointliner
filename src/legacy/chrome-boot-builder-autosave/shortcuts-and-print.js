@@ -267,7 +267,7 @@ document.addEventListener('keydown', e => {   // capture: the strips keep their 
 window.addEventListener('beforeunload', e => {
   if (!documentEdits.dirty) return;
   if (!unsavedToDisk()) flushPendingAutosave();
-  if (unsavedToDisk() || (autosaveDisabled && _savePending)) { e.preventDefault(); e.returnValue=''; }
+  if (unsavedToDisk() || ((USE_DOCUMENT_REVISIONS || autosaveDisabled) && _savePending)) { e.preventDefault(); e.returnValue=''; }
 });
 // An open point shows its {…} source, so commit it before printing; paper gets the values. (#1661)
 window.addEventListener('beforeprint', () => { if (document.activeElement?.dataset?.editing) document.activeElement.blur(); });

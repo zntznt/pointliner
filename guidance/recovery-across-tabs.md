@@ -80,7 +80,10 @@ recheck the sources and verify every new record before considering retirement.
 
 ## Publication rehearsal (tests only)
 
-No boot, menu or edit path calls the writer. `importRecoveryCopies()` is a
+The shipped build keeps USE_DOCUMENT_REVISIONS false. The disposable
+fixture replaces that constant in memory, so real editing, debounce, unload
+and document adoption exercise the new queue without a user-facing switch.
+No automatic import or boot selection is enabled. `importRecoveryCopies()` is a
 test hook for disposable profiles. It serializes scans under a Web Lock,
 refuses partial inventories, assigns new UUIDs to imports, calls
 `publishRecoveryRevision(record)` and rechecks the inventory, including source
@@ -117,8 +120,19 @@ and storage backend. It blocks the other store on offline restart and serves
 the specified reader instead of the working build. It checks the original ids
 and texts in the inventory, exports all four versions through Welcome, and
 parses each download as an independent OPML document. Without the environment
-override it checks the working reader. This tests the queue directly, not the
-ordinary editing path, a service-worker upgrade or process termination.
+override it checks the working reader. The last edit is typed into the actual outline and saved by the debounce.
+This does not exercise a service-worker upgrade or process termination.
+
+The gated writer protects pending saves on beforeunload. A rejected write
+keeps the document dirty and offers Save to file. A new edit can retry.
+A document switch retires the old acknowledgement, even on a reused id.
+
+Retention only considers three consecutive acknowledgements by the same
+open queue. Under the publication lock, all three must match exactly in
+one store, in a single unbranched lineage, with a complete inventory.
+Only then may the oldest be retired. A fork, a blocked scan, an earlier
+cleanup failure or a store transition can leave extra history. Imports and
+legacy originals are never candidates. This is not an origin-wide size cap.
 
 ## Proposed sequence (not enabled)
 
@@ -165,9 +179,8 @@ ordinary editing path, a service-worker upgrade or process termination.
    substitute. Keep legacy originals and the foreign-copy fallback until the
    staged replacement passes. No automated deletion of legacy data in this plan.
 
-Before enabling writes, repeat the four-version gate through normal editing.
-Cover a file switch mid-write, stale parents, bounded retention, close failures,
-quota exhaustion and dirty-state warnings. The independent-open fixture covers
-matching document ids and a simulated older tab updating the legacy slot, not
-resumption of a shared lineage. A native mobile background/termination check
-is separate.
+Before enabling writes, implement safe boot selection and migration before
+legacy writes, a synchronous crash buffer for abrupt termination, a policy
+for retained extra histories, and rolling earlier versions independent of
+the two recent edits. Measure full-scan cost for large documents. Test
+backgrounding and termination on native mobile hardware separately.

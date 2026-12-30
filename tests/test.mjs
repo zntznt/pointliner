@@ -7433,7 +7433,9 @@ test('toastLift: a message rises just clear of the line being typed on', () => {
 
 test('#1923 revision import remains a rehearsal, never triggered by live autosave or boot', () => {
   assert.equal((_src.match(/\bimportRecoveryCopies\b/g) || []).length, 1, 'only the declaration');
-  assert.equal((_src.match(/\bpublishRecoveryRevision\b/g) || []).length, 2, 'only declaration and rehearsal');
+  assert.match(_src, /const USE_DOCUMENT_REVISIONS = false;/);
+  assert.equal((_src.match(/\bpublishRecoveryRevision\b/g) || []).length, 3, 'declaration, import and gated queue');
+  assert.match(fnBody(_src, 'writeAutosavePayloadNow'), /if \(USE_DOCUMENT_REVISIONS\) browserWrite = writeDocumentRevision\(payload\)/);
   assert.match(fnBody(_src, 'importRecoveryCopies'), /await publishRecoveryRevision\(/);
 });
 

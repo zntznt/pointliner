@@ -42,6 +42,7 @@ function diskTargetOpen() { return !!(fileBinding.handle || fileBinding.folderHa
 function unsavedToDisk() {
   if (!documentEdits.dirty) return false;
   if (diskTargetOpen()) return true;                        // a named target with unwritten edits
+  if (revisionBackupFailed) return true;
   if (loadedFromEmbed) return true;                         // a shared snapshot: reload discards edits (UXP-102)
   if (autosaveDisabled && !opfsOk) return true;             // #1113: capability, not presence -- browser auto-backup failed, only memory holds it
   return false;                                             // pure default mode: autosave has it, not a loss risk

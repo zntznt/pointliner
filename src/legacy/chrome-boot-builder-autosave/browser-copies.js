@@ -1,7 +1,7 @@
 const RECOVERY_PREFIX = 'pointliner_recovery_v2:', RECOVERY_FOLDER = 'pointliner-recovery-v2';
 // The live boot readers collapse missing and blocked reads. Recovery must distinguish them.
-async function readBrowserCopies() {
-  const revisions = [], issues = [];
+async function readBrowserCopies(revisions = []) {
+  const issues = [];
   const readLocal = key => {
     try { return localStorage.getItem(key); } catch { return undefined; }
   };

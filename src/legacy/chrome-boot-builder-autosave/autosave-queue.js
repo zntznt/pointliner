@@ -1,10 +1,22 @@
 
+// Release gate: only the disposable browser fixture builds with this switched on.
+// Never opt a user's profile in via a URL, preference or persisted flag.
+const USE_DOCUMENT_REVISIONS = false;
+let revisionWriter = null, revisionBackupFailed = false;
+async function writeDocumentRevision(payload) {
+  try {
+    if (!revisionWriter || revisionWriter.owner !== restoreOwner || revisionWriter.id !== root.docId) {
+      revisionWriter = { owner: restoreOwner, id: root.docId,
+        enqueue: documentRevisionQueue(root.docId, publishRecoveryRevision, newRecoveryId, retireSupersededRevision) };
+    }
+    const ack = await revisionWriter.enqueue(payload);
+    return ack.ok && ack.latest;
+  } catch { return false; }
+}
+
 function scheduleAutosave() {
-  // The durable working-copy store is OPFS (no size cap) where available, else the
-  // localStorage crash-buffer. Folder-backed docs (brief #4) ALSO write to the user's
-  // disk. Only bail when there is NO durable store at all: localStorage disabled AND no
-  // OPFS AND no folder. With OPFS present, a too-large tree still autosaves to OPFS.
-  if (autosaveDisabled && !opfsOk && !fileBinding.folderHandle) return;   // #1113: capability, not presence
+  // The revision writer retries after failures. Legacy requires at least one viable sink.
+  if (!USE_DOCUMENT_REVISIONS && autosaveDisabled && !opfsOk && !fileBinding.folderHandle) return;   // #1113: capability, not presence
   if (_showingExamples) return;   // UXP-126: the pristine first-run Examples doc never persists as the user's doc
   if (_welcomeOpen) return;       // #1192: nor does the blank document sitting under the Welcome chooser, until a pick
   // Boot race guard: until the OPFS boot reconcile has run, do NOT autosave at all — a
@@ -40,33 +52,35 @@ function writeAutosavePayloadNow() {
   const payload = recoveryPayload(root, 'live');
   // A shared snapshot never writes the browser slot: the embed wins every reload, so it could never
   // read the write back, and the slot belongs to the user's OWN document on this origin.
-  let opfsWrite;
+  let browserWrite;
   if (!loadedFromEmbed) {
-    if (hasOPFS) opfsWrite = writeOpfsAutosave(payload);
-    if (!autosaveDisabled) writeLocalAutosave(payload);  // fast-boot copy + fallback where OPFS is absent
+    if (USE_DOCUMENT_REVISIONS) browserWrite = writeDocumentRevision(payload);
+    else if (hasOPFS) browserWrite = writeOpfsAutosave(payload);
+    if (!USE_DOCUMENT_REVISIONS && !autosaveDisabled) writeLocalAutosave(payload);
     // Ask once that the browser not evict this origin's storage under pressure. Best-effort: the
     // browser may say no, and there is nothing to do differently either way.
     if (!_persistAsked && navigator.storage && navigator.storage.persist) { _persistAsked = true; try { navigator.storage.persist().catch(() => {}); } catch (_) {} }
   }
-  // `&& dirty`: the folder write follows the DOCUMENT, not the view. Many scheduleAutosave() call
-  // sites are pure view state (the agenda Running/Done/Overdue filters, its sort order and folder
-  // scope, the Gantt column width). Those live in the JSON payload above and change no point text.
-  //
-  // Rewriting the file anyway changes an untouched document's mtime, which wakes
-  // Dropbox/iCloud/Syncthing to re-upload the whole
-  // file, re-anchors the staleness guard that exists to prevent clobbering, and re-serializes the
-  // entire tree on every drag frame of a Gantt resize.
-  //
-  // Gate view-only ticks here. Manual saves, first writes and conflict decisions share the writer. (#1440)
+  // View-only ticks persist filters but must not touch disk mtime, wake sync clients
+  // or invalidate the file staleness check. Only document edits flush the folder.
   if (fileBinding.folderHandle && documentEdits.dirty) flushWorkspaceFile();    // continuous folder write (brief #4) — coalesced, not awaited
   maybeBackupNudge(payload.length);                    // UXP-119: gentle backup reminder on the weakest durability tier
-  if (!loadedFromEmbed && autosaveDisabled) {
+  if (!loadedFromEmbed && (USE_DOCUMENT_REVISIONS || autosaveDisabled)) {
     // No synchronous copy landed. Enqueueing a write is not an acknowledgement.
-    if (!opfsWrite) { updateDirtyDot(); return; }
+    if (!browserWrite) { updateDirtyDot(); return; }
     const epoch = _autosaveEpoch;
     _savePending = true; updateSaveStatus();
-    opfsWrite.then(ok => {
+    browserWrite.then(ok => {
       if (epoch !== _autosaveEpoch) return;
+      if (USE_DOCUMENT_REVISIONS) {
+        const retry = revisionBackupFailed;
+        revisionBackupFailed = !ok;
+        if (!ok && !fileBinding.folderHandle) {
+          showStorageWarn('hard', 'Browser backup failed. Save to a file before leaving this page.');
+        } else if (ok && retry && storageWarnState === 'hard' && _warnAction === 'save') {
+          hideStorageWarn(); storageWarnState = null;
+        }
+      }
       if (ok) _lastSavedAt = Date.now();
       _savePending = false;
       updateDirtyDot();
@@ -102,8 +116,9 @@ function maybeBackupNudge(size) {
   showStorageWarn('soft', 'Your document lives in this browser only. Save to a file to keep a backup you can reopen.');
 }
 
-// test hook: #1923 rehearses one queue per open document, not per possibly duplicated id.
-function documentRevisionQueue(docId, publish, allocate) {
+// #1923 uses one queue per open document, not per possibly duplicated id.
+function documentRevisionQueue(docId, publish, allocate, retire = null) {
+  const recent = [];
   const lineageId = allocate();
   let head = null, generation = 0, tail = Promise.resolve();
   return payload => {
@@ -117,7 +132,17 @@ function documentRevisionQueue(docId, publish, allocate) {
       const record = { version: 2, docId, lineageId, revisionId, parentRevisionId: head, kind: 'live', payload };
       let ack;
       try { ack = await publish(record); } catch { ack = { ok: false, reason: 'publication failed' }; }
-      if (ack.ok) head = revisionId;
+      if (ack.ok) {
+        head = revisionId;
+        if (retire) {
+          recent.push({ record, store: ack.store });
+          if (recent.length > 2) {
+            const oldest = recent.shift();
+            // Retention must never turn a verified write into a failure.
+            try { await retire(oldest, recent[0], recent[1]); } catch { /* retain extra history */ }
+          }
+        }
+      }
       return { ...ack, revisionId, latest: ticket === generation };
     });
     tail = result.then(() => {}, () => {});

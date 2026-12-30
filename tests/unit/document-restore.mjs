@@ -138,9 +138,9 @@ export function registerDocumentRestoreTests({ test, fnBody, _src, between, c, l
   test('a shared snapshot does not write the browser autosave slot (doc-swap)', () => {
     const body = fnBody(_src, 'writeAutosavePayloadNow');
     const gated = between(body, 'if (!loadedFromEmbed) {', '}');
-    assert.ok(gated.includes('writeOpfsAutosave(payload)') && gated.includes('writeLocalAutosave(payload)'),
-      'both browser-slot writes sit inside the snapshot gate');
-    assert.equal((body.match(/write(Opfs|Local)Autosave\(/g) || []).length, 2, 'and there is no ungated copy of either');
+    assert.ok(gated.includes('writeDocumentRevision(payload)') && gated.includes('writeOpfsAutosave(payload)') && gated.includes('writeLocalAutosave(payload)'),
+      'all browser writes sit inside the snapshot gate');
+    assert.equal((body.match(/write(?:(?:Opfs|Local)Autosave|DocumentRevision)\(/g) || []).length, 3, 'and there is no ungated copy of either');
     assert.ok(!gated.includes('flushWorkspaceFile') && /if \(fileBinding\.folderHandle && documentEdits\.dirty\) flushWorkspaceFile\(\)/.test(body),
       'a folder the user connected from the snapshot is their own target and still gets written');
   });
