@@ -23,7 +23,8 @@ function openCaptureDialog(slot) {   // name kept: still the single entry point 
   btn.classList.add('active'); btn.setAttribute('aria-pressed', 'true');
   document.getElementById('qb-capture')?.setAttribute('aria-pressed', 'true');   // #566: the quick-bar twin mirrors
   renderCaptureStrip();
-  requestAnimationFrame(() => document.getElementById('cap-input')?.focus());
+  // Ask for the touch keyboard while the opening tap is still active.
+  if (IS_TOUCH) document.getElementById('cap-input')?.focus();
 }
 import { stripChordPasses } from '../../core/strip-keys.mjs';
 // The live reader: `typed` is stamped on the element by each strip's `input` listener, so a

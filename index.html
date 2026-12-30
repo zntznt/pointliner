@@ -18901,7 +18901,8 @@ function openCaptureDialog(slot) {   // name kept: still the single entry point 
   btn.classList.add('active'); btn.setAttribute('aria-pressed', 'true');
   document.getElementById('qb-capture')?.setAttribute('aria-pressed', 'true');   // #566: the quick-bar twin mirrors
   renderCaptureStrip();
-  requestAnimationFrame(() => document.getElementById('cap-input')?.focus());
+  // Ask for the touch keyboard while the opening tap is still active.
+  if (IS_TOUCH) document.getElementById('cap-input')?.focus();
 }
 // #1519: which keys a transient strip's input lets THROUGH to the global handler. A plain key in
 // the box is an EDIT, not a command, and stays; undo/redo and the strip's OWN toggle, which §3

@@ -15256,6 +15256,22 @@ test('phone strips: a long destination or date leaves the field and the action o
   assert.deepEqual(pageErrors, []);
 });
 
+test('phone strips: quick Capture focuses during the opening tap', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.setViewportSize({ width: 390, height: 844 });
+  await seedStrips(pg); await settle(pg);
+  // A later animation frame can focus the field without opening the iOS keyboard.
+  await pg.evaluate(() => {
+    const button = document.getElementById('qb-capture');
+    button.addEventListener('click', e => {
+      button.dataset.tapFocus = e.isTrusted ? document.activeElement.id : 'untrusted';
+    }, { once: true });
+  });
+  await pg.locator('#qb-capture').tap();
+  assert.equal(await pg.locator('#qb-capture').getAttribute('data-tap-focus'), 'cap-input');
+  assert.deepEqual(pageErrors, []);
+});
+
 test('phone strips: a multiline Capture from an edit returns the caret and undoes in one tap', { skip: skip() }, async () => {
   const pg = await touchPage();
   await pg.setViewportSize({ width: 320, height: 640 });
