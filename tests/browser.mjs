@@ -12775,7 +12775,9 @@ test('#1573 an action pill announces the arithmetic it actually does', { skip: s
 //   2. Timing alone cannot tell you WHICH copy was served. These assert on a build marker stamped
 //      into the document instead, so "served from cache" is an identity, not an inference from a
 //      stopwatch that a loaded CI box can invalidate.
-function swOrigin() {
+// Keep the obsolete shared-slot / automatic rebind scenarios runnable for
+// rollback and mutation checks. Every other origin serves the release build.
+function swOrigin({ legacy = false } = {}) {
   const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
   const CHUNK = 16 * 1024;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -12797,6 +12799,7 @@ function swOrigin() {
       isShell ? 'text/html' : path.endsWith('.js') ? 'application/javascript'
       : path.endsWith('.svg') ? 'image/svg+xml' : 'text/plain' };
     if (isShell) {
+      if (legacy) body = Buffer.from(String(body).replace('const USE_DOCUMENT_REVISIONS = true;', 'const USE_DOCUMENT_REVISIONS = false;'));
       // The marker rides in a meta so a served page can be traced to its origin. It must survive
       // whatever the app does to document.title, which is why it is not the title.
       body = Buffer.from(String(body).replace('<head>', `<head><meta name="x-build" content="${state.marker}">`));
@@ -14333,6 +14336,14 @@ async function waitFn(pg, fn, arg = null, timeout = 15000) {
 
 // Boot the app in `ctx` and wait on state, not the clock: the OPFS reconcile has run (autosave is
 // live) and the first-run chooser, when it opened, is dismissed through its own exit.
+async function resumeOnlyDraft(pg) {
+  await waitFn(pg, () => _opfsReconciled);
+  if (!await pg.evaluate(() => USE_DOCUMENT_REVISIONS)) return;
+  await pg.locator('.browser-copy summary').first().click({ timeout: 5000 });
+  await pg.getByRole('button', { name: 'Continue', exact: true }).click({ timeout: 5000 });
+  await waitFn(pg, () => !_welcomeOpen);
+}
+
 async function bootIn(ctx, url = APP, init = null) {
   const pg = await ctx.newPage();
   const errs = [];
@@ -14406,6 +14417,7 @@ test('url-append: a capture on a first-run install closes the Welcome chooser an
     await slotHas(pg, CAP);
     await pg.reload();
     await waitFn(pg, () => typeof _opfsReconciled !== 'undefined' && _opfsReconciled === true);
+    await resumeOnlyDraft(pg);
     assert.deepEqual(await pg.evaluate(t => [_welcomeOpen, root.children.some(n => n.text === t)], CAP), [false, true],
       'after a reload the captured point is still there and the Welcome chooser does not come back');
     assert.deepEqual(errs, []);
@@ -14761,6 +14773,7 @@ test('standalone distribution: index.html alone computes and reloads offline', {
   await result.waitFor({ timeout: 10000 });
   await slotHas(pg, 'Offline test');
   await pg.reload();
+  await resumeOnlyDraft(pg);
   await result.waitFor({ timeout: 10000 });
   assert.match(await pg.innerText('#outline'), /Offline test/);
   assert.deepEqual(errors, []);
@@ -14772,5 +14785,5 @@ browserModules.register('edit-boundaries', registerEditBoundaryTests, { skip, fr
 browserModules.register('selection', registerSelectionTests, { skip, fresh, waitFn });
 browserModules.register('click-with-points-picked', registerClickWithPointsPickedTests, { skip, fresh, waitFn, slotHas });
 browserModules.register('file-binding', registerFileBindingTests, { skip, newContext: o => browser.newContext(o), swOrigin, bootIn, waitFn, slotHas, settle });
-browserModules.register('document-updates', registerDocumentUpdateTests, { skip, fresh, newContext: o => browser.newContext(o), app: APP, waitFn, settle, slotHas, swOrigin, bootIn });
+browserModules.register('document-updates', registerDocumentUpdateTests, { skip, fresh, resumeOnlyDraft, newContext: o => browser.newContext(o), app: APP, waitFn, settle, slotHas, swOrigin, bootIn });
 browserModules.finish();

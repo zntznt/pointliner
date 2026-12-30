@@ -98,7 +98,7 @@ let _lastOpfsModified = 0;   // #1840: autosave.json's lastModified after THIS t
 // Gate: until the boot reconcile has read OPFS, autosave is held entirely, or the
 // fresh-boot empty doc would clobber a durable OPFS copy before we can restore it (the
 // reload race). Set true once reconcileOpfsOnBoot finishes (or when there's no OPFS).
-const USE_DOCUMENT_REVISIONS = false;
+const USE_DOCUMENT_REVISIONS = true;
 let _opfsReconciled = !hasOPFS && !USE_DOCUMENT_REVISIONS;
 
 async function opfsHandle(create) {

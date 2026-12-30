@@ -181,6 +181,16 @@ async function reopenWorkspaceDoc(dir, name) {
     const current = folderConnectionGuard(), generation = documentEdits.generation;
     const different = !_welcomeOpen && !_showingExamples && (documentEdits.dirty || !docIsBlank(root)) &&
       (root.docId !== fileRoot.docId || !sameSavedOpml(toOpml(root), toOpml(fileRoot)));
+    // Only a live loss anchor, not a stored id, can reconnect offline edits.
+    if (different && root.docId === fileRoot.docId && docLocation.folderKey === docLocation.keyFor(name) &&
+        reopenKnownFileMod({ lost, name, docId: root.docId, slotMod: 0 }) === file.lastModified && file.lastModified > 0) {
+      fileBinding.folder(fh);
+      fileVersions.observe(file);
+      markDirty();
+      startWorkspaceWatch();
+      resetWorkspaceWarn();
+      return true;
+    }
     if (different) {
       const outgoing = capturePayloadOf(root);
       const saved = outgoing && await writeDocumentRevision(outgoing);

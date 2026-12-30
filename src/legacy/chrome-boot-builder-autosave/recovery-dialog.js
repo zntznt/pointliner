@@ -26,11 +26,11 @@ function recoveryHeads({ candidates, issues }) {
 }
 
 function continueRevision(copy, row) {
-  const current = () => row.isConnected && row.open && _welcomeOpen && !diskTargetOpen() && docIsBlank(root);
+  const current = () => (!row || (row.isConnected && row.open)) && _welcomeOpen && !diskTargetOpen() && docIsBlank(root);
   return withRecoveryLock('publish', async () => {
     const heads = recoveryHeads(await readBrowserCopies());
     if (!current()) return;
-    if (![...heads].some(c => c.envelope === copy.envelope)) {
+    if ((!row && heads.size !== 1) || ![...heads].some(c => c.envelope === copy.envelope)) {
       flashError('The browser copies changed. Reopen the list before continuing.'); return;
     }
     const data = decodeBootCopy(copy.raw), xml = browserCopyOpml(copy.raw);

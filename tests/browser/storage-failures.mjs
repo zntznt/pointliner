@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 
 export function registerStorageFailuresTests({ test, skip, bootIn, APP, seedBrowserDoc, slotHas, waitFn, swOrigin, fresh, newTestContext, getPageErrors }) {
   test('phone background save: Done and hidden keep OPFS-only edits pending until the write lands offline', { skip: skip() }, async () => {
@@ -7,7 +8,9 @@ export function registerStorageFailuresTests({ test, skip, bootIn, APP, seedBrow
     try {
       // A disposable secure origin gives Chromium real OPFS without a server or network.
       const url = 'https://pointliner.test/';
-      await ctx.route(url, route => route.fulfill({ path: fileURLToPath(APP), contentType: 'text/html' }));
+      // This fixture intercepts the legacy coalescing autosave.json writer.
+      const body = readFileSync(fileURLToPath(APP), 'utf8').replace('const USE_DOCUMENT_REVISIONS = true;', 'const USE_DOCUMENT_REVISIONS = false;');
+      await ctx.route(url, route => route.fulfill({ body, contentType: 'text/html' }));
       await ctx.addInitScript(() => {
         const set = Storage.prototype.setItem;
         Storage.prototype.setItem = function (key, value) {
@@ -164,7 +167,7 @@ export function registerStorageFailuresTests({ test, skip, bootIn, APP, seedBrow
   });
 
   test('boot recovery: a malformed child list does not break startup or replace the live root', { skip: skip() }, async t => {
-    const origin = swOrigin();
+    const origin = swOrigin({ legacy: true });
     const url = await origin.listen();
     t.after(() => origin.close());
     const ctx = await newTestContext({ serviceWorkers: 'block' });
@@ -181,7 +184,7 @@ export function registerStorageFailuresTests({ test, skip, bootIn, APP, seedBrow
   });
 
   test('boot recovery: a late OPFS read cannot replace an opened copy or a document-level edit', { skip: skip() }, async t => {
-    const origin = swOrigin();
+    const origin = swOrigin({ legacy: true });
     const url = await origin.listen();
     t.after(() => origin.close());
     const ctx = await newTestContext({ serviceWorkers: 'block' });
@@ -330,7 +333,7 @@ export function registerStorageFailuresTests({ test, skip, bootIn, APP, seedBrow
   // the Examples doc), so a legacy autosave restored from OPFS must arrive with its footnotes lifted
   // into the store and every marker still pointing at its own text.
   test('#1802 an old-format footnote autosave restored from OPFS lifts its footnotes into the store', { skip: skip() }, async () => {
-    const origin = swOrigin();
+    const origin = swOrigin({ legacy: true });
     const url = await origin.listen();        // hosted: file:// has no OPFS
     const ctx = await newTestContext({ serviceWorkers: 'block' });
     try {

@@ -18,8 +18,9 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
   };
   // a.opml holds ONLY-A, b.opml holds ONLY-B, and nothing is open yet but a blank document.
   // `copy` gives b.opml the identity of the document on screen, as copying a file does.
-  const start = async (t, { copy = false } = {}) => {
-    const origin = swOrigin();   // private file storage needs a real address, not file://
+  // Legacy fixtures exercise the old automatic rebind, pendingFile banner and shared restore slot.
+  const start = async (t, { copy = false, legacy = false } = {}) => {
+    const origin = swOrigin({ legacy });   // private file storage needs a real address, not file://
     const url = await origin.listen();
     t.after(() => origin.close());
     const pg = await bootIn(await newContext({ serviceWorkers: 'block' }), url, standIns);
@@ -238,7 +239,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
   // A is open from a.opml and saved, then the page reloads and the browser wants a click before it lets the app
   // write to a.opml again: the Reopen banner.
   const reloadedWithBanner = async (t, race = null) => {
-    const pg = await start(t);
+    const pg = await start(t, { legacy: !race });
     await open(pg, 'a.opml', 'ONLY-A');
     await edit(pg, 'ONLY-A saved');
     await save(pg);
@@ -280,7 +281,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
   };
 
   const reopenStatus = async (t, granted, changed) => {
-    const pg = await start(t);
+    const pg = await start(t, { legacy: true });
     await open(pg, 'a.opml', 'ONLY-A');
     await edit(pg, 'on disk');
     await save(pg);
@@ -395,7 +396,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
   });
 
   const reloadSameName = async (t, copy) => {
-    const pg = await start(t);
+    const pg = await start(t, { legacy: true });
     await open(pg, 'a.opml', 'ONLY-A');
     await edit(pg, 'ONLY-A saved');
     await save(pg);
@@ -541,7 +542,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
 
   // A lives only in the browser. Opening B replaces it, and Restore earlier version brings it back.
   const replacedByB = async (t, opts) => {
-    const pg = await start(t, opts);
+    const pg = await start(t, { ...opts, legacy: true });
     await edit(pg, 'ONLY-A');
     await open(pg, 'b.opml', 'ONLY-B');
     return pg;
@@ -580,8 +581,8 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
   });
 
   // The other half of the rule: an older version of the SAME document keeps its file.
-  const withOlderVersion = async t => {
-    const pg = await start(t);
+  const withOlderVersion = async (t, legacy = false) => {
+    const pg = await start(t, { legacy });
     await open(pg, 'b.opml', 'ONLY-B');
     await edit(pg, 'ONLY-B second');
     await fiveMinutesLater(pg);
@@ -595,9 +596,9 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
   test('file binding: a snapshot from a different tab with the same document id cannot keep this file', { skip: skip() }, async t => {
     // Replay the exact store from a separate page. Both fixtures open doc-b, but
     // their files are independent, as with a copied OPML file in another tab.
-    const other = await withOlderVersion(t);
+    const other = await withOlderVersion(t, true);
     const snapshot = await other.evaluate(() => localStorage.getItem(AUTOSAVE_PREV_KEY));
-    const pg = await start(t);
+    const pg = await start(t, { legacy: true });
     await open(pg, 'b.opml', 'ONLY-B');
     const before = await read(pg, 'b.opml');
     await pg.evaluate(raw => localStorage.setItem(AUTOSAVE_PREV_KEY, raw), snapshot);
@@ -635,7 +636,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
 
   test('document location: delayed boot permission cannot displace a newly connected folder', { skip: skip() }, async t => {
     for (const answer of ['prompt', 'granted', 'error', 'read']) {
-      const pg = await start(t);
+      const pg = await start(t, { legacy: true });
       await pg.evaluate(async () => {
         const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('file-binding');
         await idbSet(WORKSPACE_KEY, { dir, name: 'a.opml', id: 'old' });
@@ -768,7 +769,7 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
   const elsewhere = (pg, name) => pg.evaluate(async n => (await (await (await (await navigator.storage.getDirectory())
     .getDirectoryHandle('elsewhere', { create: true })).getFileHandle(n, { create: true })).getFile()).text(), name);
   const inFolder = async t => {
-    const pg = await start(t);
+    const pg = await start(t, { legacy: true });
     await pg.evaluate(async () => {
       const top = await navigator.storage.getDirectory();
       const dir = await top.getDirectoryHandle('file-binding');

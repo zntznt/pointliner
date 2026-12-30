@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app, waitFn, settle, slotHas, swOrigin, bootIn }) {
+export function registerDocumentUpdateTests({ test, skip, fresh, resumeOnlyDraft, newContext, app, waitFn, settle, slotHas, swOrigin, bootIn }) {
   // These points, nothing to undo, and the browser's copy already written. From here the autosave waits in
   // __idle until a test runs it, so "Saving…" cannot turn into "Saved" behind a slow machine's back.
   const start = async (pg, texts) => {
@@ -27,10 +27,15 @@ export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app
   const autosave = async pg => {
     await waitFn(pg, () => window.__idle.some(Boolean));
     await pg.evaluate(() => { const i = window.__idle.findIndex(Boolean), fn = window.__idle[i]; window.__idle[i] = null; fn(); });
+    await waitFn(pg, () => !USE_DOCUMENT_REVISIONS || !_savePending);
   };
   const chip = pg => pg.evaluate(() => document.getElementById('save-status').dataset.kind);
   const texts = pg => pg.evaluate(() => root.children.map(n => n.text));
-  const kept = pg => pg.evaluate(() => JSON.parse(localStorage.getItem('pointliner_autosave')).root.children.map(n => n.text));
+  const kept = pg => pg.evaluate(async () => {
+    const raw = USE_DOCUMENT_REVISIONS ? [...recoveryHeads(await readBrowserCopies())].find(c => c.docId === root.docId)?.raw
+      : localStorage.getItem('pointliner_autosave');
+    return JSON.parse(raw).root.children.map(n => n.text);
+  });
 
   test('typing in a point is one undo step across an autosave, and undo and redo are saved like any edit', { skip: skip() }, async () => {
     const pg = await fresh();
@@ -152,10 +157,10 @@ export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app
     await waitFn(pg, () => _opfsReconciled && _welcomeOpen);
     await pg.getByRole('button', { name: 'Open the Welcome tour as a live example' }).click();
     await settle(pg);
-    const look = () => pg.evaluate(() => {
+    const look = () => pg.evaluate(async () => {
       flushPendingAutosave();                   // whatever is waiting to be kept, keep it now
       return { banner: document.getElementById('storage-warn').classList.contains('on'),
-        chip: document.getElementById('save-status').style.display !== 'none', kept: localStorage.getItem('pointliner_autosave') !== null };
+        chip: document.getElementById('save-status').style.display !== 'none', kept: USE_DOCUMENT_REVISIONS ? !!(await readBrowserCopies()).candidates.length : localStorage.getItem('pointliner_autosave') !== null };
     });
     const untouched = { banner: true, chip: false, kept: false };
     assert.deepEqual(await look(), untouched, 'on arrival');
@@ -171,6 +176,7 @@ export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app
     assert.deepEqual(await look(), { banner: false, chip: true, kept: true }, 'the first letters are');
     await slotHas(pg, 'MINE');
     await pg.reload();
+    await resumeOnlyDraft(pg);
     await waitFn(pg, () => _opfsReconciled && document.getElementById('outline').textContent.includes('MINE'));
     assert.equal(await pg.evaluate(() => _welcomeOpen), false, 'and a reload opens it, not the first-run chooser');
     await pg.close();
@@ -516,7 +522,8 @@ export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app
         await pg.evaluate(() => scheduleAutosave());   // as a view change does: the browser copy is the newer one
         await quiet(pg);
         await pg.reload();
-        await waitFn(pg, () => !!docLocation.pending);
+        await pg.getByRole('button', { name: /^Reopen folder:/ }).click({ timeout: 5000 });
+        await waitFn(pg, () => !!fileBinding.folderHandle);
       } else {
         await loseFolder(pg);
         await openEnd(pg, 0);
@@ -525,7 +532,7 @@ export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app
         await pg.keyboard.press('Control+z');
         await quiet(pg);
       }
-      await reconnect(pg);
+      if (how !== 'after a reload') await reconnect(pg);
       seen[how] = [await says(pg), await pg.evaluate(() => [documentEdits.dirty, root.children[0].text]), await inFile(pg)];
       assert.deepEqual(pg.__errs, []);
     }
@@ -549,7 +556,7 @@ export function registerDocumentUpdateTests({ test, skip, fresh, newContext, app
   // Hold the actual OPFS commit, not the writer under test. Dispatch the cancelable
   // event without navigating so a second edit can arrive while close() is waiting.
   const heldCopy = async (t, full) => {
-    const origin = swOrigin(), url = await origin.listen();
+    const origin = swOrigin({ legacy: true }), url = await origin.listen();
     t.after(() => origin.close());
     const pg = await bootIn(await newContext({ serviceWorkers: 'block' }), url);
     await start(pg, ['Original']);

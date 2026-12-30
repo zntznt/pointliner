@@ -7431,10 +7431,10 @@ test('toastLift: a message rises just clear of the line being typed on', () => {
   for (const fn of ['flashHint', 'flashError']) assert.match(fnBody(_src, fn), /el\.textContent = msg;\n\s*placeToast\(\);/, fn + ' places the message once its words are in');
 });
 
-test('#1923 revision import remains a rehearsal, never triggered by live autosave or boot', () => {
+test('#1923 revision import runs at boot, not on every live autosave', () => {
   assert.equal((_src.match(/\bimportRecoveryCopies\b/g) || []).length, 2, 'declaration and gated boot');
   assert.match(fnBody(_src, 'reconcileOpfsOnBoot'), /if \(USE_DOCUMENT_REVISIONS\) \{[^}]*await importRecoveryCopies\(reuse\)/);
-  assert.match(_src, /const USE_DOCUMENT_REVISIONS = false;/);
+  assert.match(_src, /const USE_DOCUMENT_REVISIONS = true;/);
   assert.equal((_src.match(/\bpublishRecoveryRevision\b/g) || []).length, 4, 'declaration, import, gated queue and gated restore point');
   assert.match(fnBody(_src, 'writeAutosavePayloadNow'), /if \(USE_DOCUMENT_REVISIONS\) browserWrite = writeDocumentRevision\(payload\)/);
   assert.match(fnBody(_src, 'importRecoveryCopies'), /await publishRecoveryRevision\(/);

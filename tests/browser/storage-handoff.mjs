@@ -5,7 +5,7 @@ export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fres
   // #1923: the legacy shared-slot fixture. Both tabs exist before either writes.
   test('#1923 two documents, two earlier versions, alternating autosaves and offline restart', { skip: skip() }, async t => {
     for (const order of ['AB', 'BA']) {
-      const origin = swOrigin(), url = await origin.listen();
+      const origin = swOrigin({ legacy: true }), url = await origin.listen();
       t.after(() => origin.close());
       const ctx = await newTestContext();
       const open = async () => {
@@ -110,7 +110,7 @@ export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fres
   // the slot's foreign-document guard never ran, so the last tab to write erased the other tab's
   // only durable copy. Two real pages on one origin, real OPFS.
   test('#1840 a tab overwriting another document in OPFS keeps it as a restore point and says so', { skip: skip() }, async t => {
-    const origin = swOrigin();
+    const origin = swOrigin({ legacy: true });
     const url = await origin.listen();
     t.after(() => origin.close());
     const ctx = await newTestContext();   // one context: both tabs share the origin's OPFS
@@ -171,9 +171,9 @@ export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fres
   });
   async function enableRevisionFixture(ctx, url) {
     const source = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
-    const gate = 'const USE_DOCUMENT_REVISIONS = false;';
+    const gate = 'const USE_DOCUMENT_REVISIONS = true;';
     assert.equal(source.split(gate).length, 2);
-    const body = source.replace(gate, 'const USE_DOCUMENT_REVISIONS = true;');
+    const body = source;
     await ctx.route(url, route => route.fulfill({ contentType: 'text/html', body }));
   }
 

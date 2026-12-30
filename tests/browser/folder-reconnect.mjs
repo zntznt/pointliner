@@ -5,7 +5,7 @@ export function registerFolderReconnectTests({ test, skip, swOrigin, fresh, wait
   // slot's ceiling) left the first-run Welcome chooser over the user's own document, and autosave off.
   // #1843: deleting the open folder document kept the slot as its restore point, which lags the debounce.
   test('#1841 #1843 a folder reopen with an empty slot drops the chooser; deleting keeps the live copy', { skip: skip() }, async t => {
-    const origin = swOrigin();
+    const origin = swOrigin({ legacy: true });
     const url = await origin.listen();
     t.after(() => origin.close());
     const pg = await fresh(url);
@@ -80,7 +80,9 @@ export function registerFolderReconnectTests({ test, skip, swOrigin, fresh, wait
         flashHint = hint;
         // Read before the next autosave: this test doc is small, so that write rolls the old slot into
         // the restore store, a roll a document truly past the ceiling never takes.
-        const earlier = earlierVersionForCurrentDoc();
+        const earlier = USE_DOCUMENT_REVISIONS && changedElsewhere
+          ? JSON.parse((await readBrowserCopies()).candidates.find(c => c.raw.includes('while unreachable'))?.raw)
+          : earlierVersionForCurrentDoc();
         clearTimeout(autosaveTimer); writeAutosavePayloadNow(); await settle();
         const disk = fromOpml(await (await (await dir.getFileHandle('a.opml')).getFile()).text());
         return {
@@ -95,7 +97,7 @@ export function registerFolderReconnectTests({ test, skip, swOrigin, fresh, wait
       } else {
         assert.deepEqual(r.shown, ['from another device'], 'a real outside change still wins');
         assert.deepEqual(r.restore, ['v1', 'edit A', 'edit B', 'while unreachable'], 'and the restore point is the live copy, not the frozen slot');
-        assert.equal(r.hints.filter(h => /was updated elsewhere/.test(h) && /Restore earlier version/.test(h)).length, 1);
+        assert.equal(r.hints.filter(h => /Recover browser copies/.test(h)).length, 1);
       }
     }
     assert.deepEqual(getPageErrors(), []);

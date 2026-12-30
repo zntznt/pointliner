@@ -30,6 +30,14 @@ const opfsReconciled = (async function reconcileOpfsOnBoot() {
         !!(await rememberedRecoveryTarget());
       if (recoveryChoiceRequired && _welcomeOpen && welcome === ioCard.firstElementChild &&
           root === initialRoot && documentEdits.generation === initialEdit && !diskTargetOpen()) {
+        // A share link still asks before adding anything. Only one verified
+        // destination may be resumed, detached, before showing that question.
+        const query = new URLSearchParams(location.search);
+        if (['append', 'title', 'url'].some(key => query.has(key)) && location.protocol !== 'file:') {
+          const heads = recoveryHeads(inventory);
+          if (heads.size === 1) await continueRevision([...heads][0], null);
+          if (!_welcomeOpen || root !== initialRoot || documentEdits.generation !== initialEdit) return;
+        }
         await openBrowserCopies(true, inventory);
       }
       return;

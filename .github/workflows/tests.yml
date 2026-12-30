@@ -154,7 +154,7 @@ jobs:
           POINTLINER_REQUIRE_BROWSER: '1'
           POINTLINER_BROWSER_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
 
-      - name: Check document workflows with the revision writer enabled
+      - name: Check rollback compatibility with the previous writer
         if: matrix.shard == 1
         run: node tools/check-revision-mode.mjs
 

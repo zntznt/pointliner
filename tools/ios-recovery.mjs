@@ -1,5 +1,5 @@
 // Default: a Mac with the specified simulator runtime. --chromium is a local rehearsal only.
-// The server binds loopback, the build gate changes in memory only, and
+// The server binds loopback, the shipped writer runs unchanged, and
 // the sole simulator touched is created by this invocation.
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -72,9 +72,9 @@ async function probe() {
 }
 
 const source = readFileSync('index.html', 'utf8');
-const gate = 'const USE_DOCUMENT_REVISIONS = false;';
+const gate = 'const USE_DOCUMENT_REVISIONS = true;';
 assert.equal(source.split(gate).length, 2);
-const html = source.replace(gate, 'const USE_DOCUMENT_REVISIONS = true;')
+const html = source
   // Allow diagnostics to this loopback server only, in this in-memory build.
   .replace("connect-src 'none'; object-src", "connect-src 'self'; object-src")
   .replace(/<\/body>\s*<\/html>\s*$/, () => '<script>(' + probe.toString() + ')()</script></body></html>');

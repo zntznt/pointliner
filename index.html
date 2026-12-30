@@ -39232,6 +39232,16 @@ async function reopenWorkspaceDoc(dir, name) {
     const current = folderConnectionGuard(), generation = documentEdits.generation;
     const different = !_welcomeOpen && !_showingExamples && (documentEdits.dirty || !docIsBlank(root)) &&
       (root.docId !== fileRoot.docId || !sameSavedOpml(toOpml(root), toOpml(fileRoot)));
+    // Only a live loss anchor, not a stored id, can reconnect offline edits.
+    if (different && root.docId === fileRoot.docId && docLocation.folderKey === docLocation.keyFor(name) &&
+        reopenKnownFileMod({ lost, name, docId: root.docId, slotMod: 0 }) === file.lastModified && file.lastModified > 0) {
+      fileBinding.folder(fh);
+      fileVersions.observe(file);
+      markDirty();
+      startWorkspaceWatch();
+      resetWorkspaceWarn();
+      return true;
+    }
     if (different) {
       const outgoing = capturePayloadOf(root);
       const saved = outgoing && await writeDocumentRevision(outgoing);
@@ -50383,7 +50393,7 @@ let _lastOpfsModified = 0;   // #1840: autosave.json's lastModified after THIS t
 // Gate: until the boot reconcile has read OPFS, autosave is held entirely, or the
 // fresh-boot empty doc would clobber a durable OPFS copy before we can restore it (the
 // reload race). Set true once reconcileOpfsOnBoot finishes (or when there's no OPFS).
-const USE_DOCUMENT_REVISIONS = false;
+const USE_DOCUMENT_REVISIONS = true;
 let _opfsReconciled = !hasOPFS && !USE_DOCUMENT_REVISIONS;
 
 async function opfsHandle(create) {
@@ -52357,11 +52367,11 @@ function recoveryHeads({ candidates, issues }) {
 }
 
 function continueRevision(copy, row) {
-  const current = () => row.isConnected && row.open && _welcomeOpen && !diskTargetOpen() && docIsBlank(root);
+  const current = () => (!row || (row.isConnected && row.open)) && _welcomeOpen && !diskTargetOpen() && docIsBlank(root);
   return withRecoveryLock('publish', async () => {
     const heads = recoveryHeads(await readBrowserCopies());
     if (!current()) return;
-    if (![...heads].some(c => c.envelope === copy.envelope)) {
+    if ((!row && heads.size !== 1) || ![...heads].some(c => c.envelope === copy.envelope)) {
       flashError('The browser copies changed. Reopen the list before continuing.'); return;
     }
     const data = decodeBootCopy(copy.raw), xml = browserCopyOpml(copy.raw);
@@ -53085,6 +53095,14 @@ const opfsReconciled = (async function reconcileOpfsOnBoot() {
         !!(await rememberedRecoveryTarget());
       if (recoveryChoiceRequired && _welcomeOpen && welcome === ioCard.firstElementChild &&
           root === initialRoot && documentEdits.generation === initialEdit && !diskTargetOpen()) {
+        // A share link still asks before adding anything. Only one verified
+        // destination may be resumed, detached, before showing that question.
+        const query = new URLSearchParams(location.search);
+        if (['append', 'title', 'url'].some(key => query.has(key)) && location.protocol !== 'file:') {
+          const heads = recoveryHeads(inventory);
+          if (heads.size === 1) await continueRevision([...heads][0], null);
+          if (!_welcomeOpen || root !== initialRoot || documentEdits.generation !== initialEdit) return;
+        }
         await openBrowserCopies(true, inventory);
       }
       return;
