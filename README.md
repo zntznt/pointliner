@@ -24,8 +24,9 @@ is never stale, and `{roll: #idea}` pulls a past thought back into present atten
 for what you are doing right now.
 
 The whole app is one `index.html`. It runs with the wifi off, needs nothing installed, and keeps
-your work in files you own. Save it anywhere, sync it however you like, and export everything to
-Markdown, plain text, OPML, or a self-contained runnable HTML you can hand to anyone.
+your work in files you own. Save as OPML to keep editing and rerolling. Export Markdown or
+plain text to share the results as they are, or send a self-contained HTML file that keeps
+the document live.
 
 ---
 
