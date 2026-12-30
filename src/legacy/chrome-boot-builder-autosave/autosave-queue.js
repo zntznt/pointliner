@@ -1,5 +1,17 @@
 let revisionWriter = null, revisionBackupFailed = false;
 let pendingRevision = null;
+let activeRecoveryDoc = null, resumedRevision = null;
+
+// Shared across writing tabs; only explicit removal asks for exclusive access.
+function pinRecoveryDocument(id) {
+  if (activeRecoveryDoc?.id === id || !navigator.locks?.request) return;
+  activeRecoveryDoc?.release();
+  const pin = { id };
+  const held = new Promise(resolve => { pin.release = resolve; });
+  activeRecoveryDoc = pin;
+  navigator.locks.request('pointliner-open:' + id, { mode: 'shared' }, () => held)
+    .catch(() => { if (activeRecoveryDoc === pin) activeRecoveryDoc = null; });
+}
 
 // The publication lock may outlive this page. Give the shipped reader an
 // independent record, not a pointer to an unfinished write.
@@ -18,7 +30,7 @@ function bufferClosingRevision() {
 
 function createRevisionWriter() {
   return { owner: restoreOwner, id: root.docId,
-    enqueue: documentRevisionQueue(root.docId, publishRecoveryRevision, newRecoveryId, retireSupersededRevision) };
+    enqueue: documentRevisionQueue(root.docId, publishRecoveryRevision, newRecoveryId, retireSupersededRevision, resumedRevision) };
 }
 
 async function writeDocumentRevision(payload) {
@@ -27,6 +39,7 @@ async function writeDocumentRevision(payload) {
     if (!revisionWriter || revisionWriter.owner !== restoreOwner || revisionWriter.id !== root.docId) {
       revisionWriter = createRevisionWriter();
     }
+    pinRecoveryDocument(root.docId);
     const writer = revisionWriter;
     pending.revisionId = newRecoveryId();
     const ack = await writer.enqueue(payload, pending.revisionId);
@@ -150,7 +163,7 @@ function maybeBackupNudge(size) {
 }
 
 // #1923 uses one queue per open document, not per possibly duplicated id.
-function documentRevisionQueue(docId, publish, allocate, retire = null) {
+function documentRevisionQueue(docId, publish, allocate, retire = null, resumedFrom = null) {
   const recent = [];
   let pinnedAt = 0, earlier;
   const lineageId = allocate();
@@ -163,6 +176,9 @@ function documentRevisionQueue(docId, publish, allocate, retire = null) {
     const ticket = ++generation;
     const result = tail.then(async () => {
       const record = { version: 2, docId, lineageId, revisionId, parentRevisionId: head, kind: 'live', payload };
+      // Keep ancestry across compaction gaps and detached restarts.
+      if (resumedFrom) record.resumedFrom = resumedFrom;
+      if (recent.length >= 2) record.checkpoint = recent[0].record.revisionId;
       let ack;
       try { ack = await publish(record, !!retire); } catch { ack = { ok: false, reason: 'publication failed' }; }
       if (ack.ok) {
@@ -172,7 +188,7 @@ function documentRevisionQueue(docId, publish, allocate, retire = null) {
           const { raw, ...receipt } = ack;
           ack = receipt;
           recent.push({ record: { docId, lineageId, revisionId, parentRevisionId: record.parentRevisionId, kind: record.kind },
-            store: ack.store, raw });
+            store: ack.store, localOnly: ack.localOnly, raw });
           if (recent.length === 2) {
             pinnedAt = Date.now();
             earlier = JSON.parse(recent[0].raw).payload;

@@ -45,5 +45,12 @@ async function readBrowserCopies(revisions = [], verifiedIds = null) {
   const unknown = verifiedIds ? revisions.filter(r => !verifiedIds.has(r.slot)) : revisions;
   const result = inventoryLegacyRecovery({ local, previous, opfs, revisions: unknown }, MAX_OPML_DEPTH);
   result.issues.push(...issues);
+  if (USE_DOCUMENT_REVISIONS && !verifiedIds) {
+    const envelopes = new Map(revisions.map(r => [r.slot, r.raw]));
+    for (const copy of result.candidates) {
+      const [source] = copy.sources;
+      if (copy.sources.length === 1 && source.kind === 'live') copy.envelope = envelopes.get(source.slot);
+    }
+  }
   return result;
 }

@@ -22,13 +22,15 @@ const opfsReconciled = (async function reconcileOpfsOnBoot() {
     if (USE_DOCUMENT_REVISIONS) {
       const welcome = ioCard.firstElementChild;
       await recoverInterruptedRevisions();
-      const migration = await importRecoveryCopies();
-      const inventory = await readBrowserCopies();
-      const recoveryChoiceRequired = !migration.ok || !!inventory.candidates.length || !!inventory.issues.length ||
+      const reuse = Object.create(null);
+      const migration = await importRecoveryCopies(reuse);
+      const inventory = reuse.inventory || await readBrowserCopies();
+      if (!migration.ok) flashError('Some browser storage could not be verified. Download a backup before leaving.');
+      const recoveryChoiceRequired = !!inventory.candidates.length || inventory.issues.some(issue => typeof issue.raw === 'string') ||
         !!(await rememberedRecoveryTarget());
       if (recoveryChoiceRequired && _welcomeOpen && welcome === ioCard.firstElementChild &&
           root === initialRoot && documentEdits.generation === initialEdit && !diskTargetOpen()) {
-        await openBrowserCopies(true);
+        await openBrowserCopies(true, inventory);
       }
       return;
     }

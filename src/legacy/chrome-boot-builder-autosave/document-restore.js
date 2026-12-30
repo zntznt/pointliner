@@ -41,12 +41,24 @@ function applyAutosaveData(data) {
     updateTitle();
   }
   const view = recoveryView(data, VERBOSITY_TIERS, ACCENT_PRESETS);
+  applyRecoveredView(view);
+  syncRollLogLabel();
+  documentEdits.saved(); // restored state is "clean" relative to disk
+  // Backfill a legacy (pre-ensureDocId) autosave. The scheduleAutosave IS needed: the restore
+  // sets dirty=false and a read-only session never markDirty()s, so nothing else would persist
+  // the assigned docId and every boot would mint a new identity (breaking the per-docId
+  // earlier-version snapshots + cross-doc links). Safe mid-hydration: the _opfsReconciled boot
+  // gate defers the actual write until reconcile completes (adoptDoc's "normalization #2" idiom).
+  if (!root.docId) { ensureDocId(root); scheduleAutosave(); }
+  return true;
+}
+
+function applyRecoveredView(view) {
   if (view.showDone !== undefined) {
     showDone = view.showDone;
     syncShowBtn('btn-done', 'Done points', showDone);
   }
   if (view.showNotes !== undefined) { showNotes = view.showNotes; syncNotesBtn(); }
-  syncRollLogLabel();
   if (view.verbosity !== undefined) { verbosity = view.verbosity; syncVerbosityClass(); }
   if (view.agendaView !== undefined) agendaView = view.agendaView;
   if (view.agendaShowRunning !== undefined) agendaShowRunning = view.agendaShowRunning;
@@ -59,14 +71,6 @@ function applyAutosaveData(data) {
   if (view.forcedTheme !== undefined) forcedTheme = view.forcedTheme;
   applyTheme();
   if (view.fullWidth !== undefined) { fullWidth = view.fullWidth; applyWidth(); }
-  documentEdits.saved(); // restored state is "clean" relative to disk
-  // Backfill a legacy (pre-ensureDocId) autosave. The scheduleAutosave IS needed: the restore
-  // sets dirty=false and a read-only session never markDirty()s, so nothing else would persist
-  // the assigned docId and every boot would mint a new identity (breaking the per-docId
-  // earlier-version snapshots + cross-doc links). Safe mid-hydration: the _opfsReconciled boot
-  // gate defers the actual write until reconcile completes (adoptDoc's "normalization #2" idiom).
-  if (!root.docId) { ensureDocId(root); scheduleAutosave(); }
-  return true;
 }
 
 // The lookup id and the original file identity can differ after Open or New.

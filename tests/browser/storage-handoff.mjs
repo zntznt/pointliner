@@ -326,6 +326,139 @@ export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fres
     await ctx.close();
   });
 
+  test('#1923 Continue keeps identity without writing and removal checks backup, tab and exact envelope', { skip: skip() }, async t => {
+    for (const local of [false, true]) {
+      const origin = swOrigin(), url = await origin.listen();
+      t.after(() => origin.close());
+      const ctx = await newTestContext({ serviceWorkers: 'block', hasTouch: true, viewport: { width: 320, height: 640 } });
+      await enableRevisionFixture(ctx, url);
+      if (local) await ctx.addInitScript(() => { FileSystemFileHandle.prototype.move = undefined; });
+      const pg = await ctx.newPage(); await pg.goto(url);
+      await waitFn(pg, () => _opfsReconciled && _welcomeOpen);
+      const raw = await pg.evaluate(async () => {
+        const doc = mkRoot(); doc.docId = 'notes'; doc.children = [mkNode('Writing')];
+        adoptDoc(doc, { fileName: 'notes.opml' });
+        const payload = capturePayloadOf(doc);
+        if (!await writeDocumentRevision(payload)) throw Error('save failed');
+        return payload;
+      });
+      const other = await ctx.newPage(); await other.goto(url);
+      const row = other.locator('.browser-copy').first();
+      await row.locator('summary').click({ timeout: 5000 });
+      await row.getByText('Remove…').click();
+      const verify = buffer => row.locator('input').setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer });
+      const remove = row.getByText('Remove this revision');
+      await verify(Buffer.from('{}'));
+      assert.equal(await remove.isDisabled(), true);
+      await verify(Buffer.from(raw));
+      await remove.scrollIntoViewIfNeeded();
+      assert.equal(await remove.evaluate(el => [...el.parentElement.children].every(button => {
+        const box = button.getBoundingClientRect();
+        return box.width >= 24 && box.left >= 0 && box.right <= innerWidth &&
+          button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+      })), true);
+      await remove.click();
+      await row.getByText(/Close other tabs/).waitFor({ timeout: 5000 });
+      await pg.reload();
+      await pg.locator('.browser-copy summary').click({ timeout: 5000 });
+      await pg.getByRole('button', { name: 'Continue', exact: true }).click({ timeout: 5000 });
+      await waitFn(pg, () => !_welcomeOpen);
+      assert.deepEqual(await pg.evaluate(async () => [root.docId, root.children[0].text, diskTargetOpen(),
+        (await readBrowserCopies()).candidates.length]), ['notes', 'Writing', false, 1]);
+      await pg.close();
+      await row.getByText('Keep', { exact: true }).click();
+      await row.getByText('Remove…').click(); await verify(Buffer.from(raw));
+      if (local) await other.evaluate(() => {
+        const key = Object.keys(localStorage).find(k => k.startsWith(RECOVERY_PREFIX));
+        localStorage.setItem(key, localStorage.getItem(key) + ' ');
+      });
+      await remove.click();
+      if (local) {
+        await row.getByText(/Close other tabs/).waitFor({ timeout: 5000 });
+        assert.equal(await other.evaluate(async () => (await readBrowserCopies()).candidates.length), 1);
+      } else {
+        await other.getByText(/No readable copies/).waitFor({ timeout: 5000 });
+        assert.equal(await other.evaluate(async () => (await readBrowserCopies()).candidates.length), 0);
+      }
+      await ctx.close();
+    }
+  });
+
+  test('#1923 Continue follows the verified head across compaction and a second editing session', { skip: skip() }, async t => {
+    const origin = swOrigin(), url = await origin.listen();
+    t.after(() => origin.close());
+    const ctx = await newTestContext({ serviceWorkers: 'block' });
+    await enableRevisionFixture(ctx, url);
+    const pg = await ctx.newPage(); await pg.goto(url);
+    await waitFn(pg, () => _opfsReconciled && _welcomeOpen);
+    await pg.evaluate(() => {
+      const doc = mkRoot(); doc.docId = 'continued'; doc.children = [mkNode('text')];
+      adoptDoc(doc, { fileName: 'my-notes.opml' });
+    });
+    for (const label of ['first', 'second']) {
+      await pg.evaluate(async label => {
+        for (let i = 0; i < 5; i++) {
+          root.children[0].text = label + i;
+          if (!await writeDocumentRevision(capturePayloadOf(root))) throw Error('save failed');
+        }
+      }, label);
+      await pg.reload();
+      await pg.locator('.browser-copy summary').first().click({ timeout: 5000 });
+      assert.equal(await pg.locator('.browser-copy button').filter({ hasText: /^Continue$/ }).count(), 1);
+      await pg.getByRole('button', { name: 'Continue', exact: true }).click({ timeout: 5000 });
+      await waitFn(pg, () => !_welcomeOpen);
+      assert.deepEqual(await pg.evaluate(() => [root.docId, docLocation.name, root.children[0].text, diskTargetOpen()]),
+        ['continued', 'my-notes.opml', label + '4', false]);
+    }
+    await ctx.close();
+  });
+
+  test('#1923 unavailable OPFS retains only verified local queue history and leaves fresh Welcome usable', { skip: skip() }, async t => {
+    const origin = swOrigin(), url = await origin.listen();
+    t.after(() => origin.close());
+    const ctx = await newTestContext({ serviceWorkers: 'block' });
+    await enableRevisionFixture(ctx, url);
+    await ctx.addInitScript(() => { navigator.storage.getDirectory = async () => { throw Error('blocked'); }; });
+    const pg = await ctx.newPage(); await pg.goto(url);
+    await waitFn(pg, () => _opfsReconciled && _welcomeOpen);
+    assert.equal(await pg.getByRole('button', { name: 'Recover browser copies…', exact: true }).isVisible(), true);
+    assert.deepEqual(await pg.evaluate(async () => {
+      const doc = mkRoot(); doc.docId = 'local'; doc.children = [mkNode('draft')];
+      adoptDoc(doc);
+      for (let i = 0; i < 12; i++) {
+        doc.children[0].text = String(i);
+        if (!await writeDocumentRevision(capturePayloadOf(doc))) throw Error('local save failed');
+      }
+      return (await readBrowserCopies()).candidates.map(c => JSON.parse(c.raw).root.children[0].text).sort();
+    }), ['0', '10', '11']);
+    await ctx.close();
+  });
+
+  test('#1923 folder reconnect verifies live edits before binding the disk copy', { skip: skip() }, async t => {
+    const origin = swOrigin(), url = await origin.listen();
+    t.after(() => origin.close());
+    const ctx = await newTestContext({ serviceWorkers: 'block' });
+    await enableRevisionFixture(ctx, url);
+    const pg = await ctx.newPage(); await pg.goto(url);
+    await waitFn(pg, () => _opfsReconciled && _welcomeOpen);
+    assert.deepEqual(await pg.evaluate(async () => {
+      const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('workspace', { create: true });
+      const doc = mkRoot(); doc.docId = 'folder'; doc.children = [mkNode('disk')];
+      await safeWriteOpml(dir, 'a.opml', toOpml(doc));
+      doc.children[0].text = 'my edits';
+      adoptDoc(doc); docLocation.connect(dir);
+      const write = writeDocumentRevision;
+      writeDocumentRevision = async () => false;
+      const failure = await reopenWorkspaceDoc(dir, 'a.opml');
+      const before = [failure, root.children[0].text, !!fileBinding.folderHandle];
+      writeDocumentRevision = write;
+      const success = await reopenWorkspaceDoc(dir, 'a.opml');
+      const saved = (await readBrowserCopies()).candidates.some(c => JSON.parse(c.raw).root.children[0].text === 'my edits');
+      return [...before, success, root.children[0].text, !!fileBinding.folderHandle, saved];
+    }), ['blocked', 'my edits', false, 'told', 'disk', true, true]);
+    await ctx.close();
+  });
+
   test('#1923 large outline publication and inventory', { skip: skip() }, async t => {
     const origin = swOrigin(), url = await origin.listen();
     t.after(() => origin.close());

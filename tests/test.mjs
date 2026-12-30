@@ -7433,7 +7433,7 @@ test('toastLift: a message rises just clear of the line being typed on', () => {
 
 test('#1923 revision import remains a rehearsal, never triggered by live autosave or boot', () => {
   assert.equal((_src.match(/\bimportRecoveryCopies\b/g) || []).length, 2, 'declaration and gated boot');
-  assert.match(fnBody(_src, 'reconcileOpfsOnBoot'), /if \(USE_DOCUMENT_REVISIONS\) \{[^}]*await importRecoveryCopies\(\)/);
+  assert.match(fnBody(_src, 'reconcileOpfsOnBoot'), /if \(USE_DOCUMENT_REVISIONS\) \{[^}]*await importRecoveryCopies\(reuse\)/);
   assert.match(_src, /const USE_DOCUMENT_REVISIONS = false;/);
   assert.equal((_src.match(/\bpublishRecoveryRevision\b/g) || []).length, 4, 'declaration, import, gated queue and gated restore point');
   assert.match(fnBody(_src, 'writeAutosavePayloadNow'), /if \(USE_DOCUMENT_REVISIONS\) browserWrite = writeDocumentRevision\(payload\)/);
@@ -13191,7 +13191,8 @@ test('#1405 the always-visible toggle is derived on EVERY path that replaces roo
   assert.ok(/syncVerbosityClass\(\);\s*\n\s*syncRollLogLabel\(\);/.test(NC),
     'the boot tail derives it beside syncVerbosityClass, which is there for exactly this reason');
   // the two siblings that have always synced here are the argument; they must not regress
-  const aad = fnBody(_src, 'applyAutosaveData');
+  const aad = fnBody(_src, 'applyRecoveredView');
+  assert.match(fnBody(_src, 'applyAutosaveData'), /applyRecoveredView\(view\)/);
   assert.ok(aad.includes("syncShowBtn('btn-done', 'Done points', showDone)"), 'btn-done still syncs');
   assert.ok(aad.includes('syncNotesBtn()'), 'btn-notes still syncs');
   // one function, both doors: the toolbar button and the File-menu row derive from the same read
@@ -40059,8 +40060,8 @@ test('#1523 the dialog footer wraps, and the welcome class cannot ride along to 
   // make a new one fail here and get driven (tests/browser.mjs #1523) rather than ship unmeasured.
   const plain   = [..._src.matchAll(/foot\.className = 'io-foot'/g)].length;
   const stacked = [..._src.matchAll(/className = 'io-foot io-foot-stack'/g)].length;
-  assert.equal(plain + stacked, 12,
-    `dialog footers moved from 12 to ${plain + stacked}. Drive the new one at 320px wide in a touch ` +
+  assert.equal(plain + stacked, 13,
+    `dialog footers moved from 13 to ${plain + stacked}. Drive the new one at 320px wide in a touch ` +
     `context (it must not clip, and every button needs 24px of hit-testable width), then update this count.`);
 
   // The leak that made the clip worse. openStarterGallery puts `welcome` on the SHARED #io-card;

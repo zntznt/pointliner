@@ -26,12 +26,12 @@ async function publishRecoveryRevision(record, includeBytes = false) {
     if (includeBytes) local.raw = opfs.raw = raw;
     const conflict = { ok: false, reason: 'revision conflict' };
     const text = async handle => (await handle.getFile()).text();
-    let current, folder, found;
+    let current, folder, found, directory;
     try { current = localStorage.getItem(key); } catch { /* unavailable */ }
     if (current != null && current !== raw) return conflict;
     try {
-      const dir = await navigator.storage.getDirectory();
-      folder = await dir.getDirectoryHandle(RECOVERY_FOLDER, { create: true });
+      directory = await navigator.storage.getDirectory();
+      folder = await directory.getDirectoryHandle(RECOVERY_FOLDER, { create: true });
     } catch { /* use local storage */ }
     if (folder) {
       try { found = await folder.getFileHandle(name, { create: false }); }
@@ -74,6 +74,8 @@ async function publishRecoveryRevision(record, includeBytes = false) {
         for (const k of Object.keys(localStorage)) used += k.length + (localStorage.getItem(k)?.length || 0);
         const reserve = Math.max(payload.length, localStorage.getItem(AUTOSAVE_KEY)?.length || 0);
         if (used + reserve > LS_TOTAL_BUDGET) return { ok: false, reason: 'live save reserve' };
+        // Only newly created records can establish local-only provenance.
+        if (includeBytes && !directory) local.localOnly = true;
         localStorage.setItem(key, raw);
         return localStorage.getItem(key) === raw ? local : { ok: false, reason: 'verification failed' };
       } catch { /* neither store acknowledged the write */ }
@@ -94,7 +96,9 @@ async function retireSupersededRevision(chain, victim) {
     if (ids.size !== chain.length || ids.size < 4 || ids.has(chain[0].record.parentRevisionId)) return;
     const revisions = [];
     const inventory = await readBrowserCopies(revisions, ids);
-    if (inventory.issues.length) return;
+    const localOnly = store === 'v2-local' && chain.every(entry => entry.localOnly);
+    if (inventory.issues.some(i => !localOnly || i.reason !== 'unavailable' || i.slot !== undefined ||
+        (i.store !== 'opfs' && i.store !== 'v2-opfs'))) return;
     for (const [i, entry] of chain.entries()) {
       const r = entry.record;
       if (entry.store !== store || r.kind !== 'live' || r.docId !== first.docId ||
@@ -107,19 +111,7 @@ async function retireSupersededRevision(chain, victim) {
       const other = JSON.parse(raw);
       if (other.lineageId === first.lineageId || ids.has(other.parentRevisionId)) return;
     }
-    if (store === 'v2-local') {
-      const key = RECOVERY_PREFIX + first.revisionId;
-      if (localStorage.getItem(key) !== expected) return;
-      localStorage.removeItem(key);
-      return localStorage.getItem(key) === null;
-    } else if (store === 'v2-opfs') {
-      const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle(RECOVERY_FOLDER);
-      const name = first.revisionId + '.json';
-      const file = await folder.getFileHandle(name);
-      if (await (await file.getFile()).text() !== expected) return;
-      await folder.removeEntry(name);
-      return true;
-    }
+    return removeRevisionBytes(store, first.revisionId, expected);
   });
 }
 
@@ -152,7 +144,7 @@ async function recoverInterruptedRevisions() {
 
     // A tab may exit after publication but before clearing its local buffer.
     // Only remove an exact duplicate with its own independent live target.
-    if (!Object.keys(localStorage).some(k => k.startsWith(RECOVERY_PREFIX))) return;
+    if (!Object.keys(localStorage).some(k => k.startsWith(RECOVERY_PREFIX) && localStorage.getItem(k)?.includes('"bufferFor":'))) return;
     const records = [];
     const { issues } = await readBrowserCopies(records);
     if (issues.length) return;
@@ -172,12 +164,14 @@ async function recoverInterruptedRevisions() {
 }
 
 // Run before reconciliation writes; imports never retire legacy slots.
-async function importRecoveryCopies() {
+async function importRecoveryCopies(reuse = null) {
   let imported = 0;
   const result = await withRecoveryLock('import', async () => {
     const before = await readBrowserCopies();
     const plan = planRecoveryImports(before);
+    if (reuse && (plan.blocked || !plan.copies.length)) reuse.inventory = before;
     if (plan.blocked) return { ok: false, reason: 'incomplete scan' };
+    if (!plan.copies.length) return { ok: true };
     const written = [];
     for (const copy of plan.copies) {
       const revisionId = newRecoveryId();
@@ -188,6 +182,7 @@ async function importRecoveryCopies() {
       written.push({ revisionId, copy });
     }
     const after = await readBrowserCopies();
+    if (reuse) reuse.inventory = after;
     const pending = planRecoveryImports(after);
     if (pending.blocked || pending.copies.length) return { ok: false, reason: 'inventory changed' };
     const remaining = new Map(after.candidates.map(c => [c.raw, c.sources]));
@@ -206,4 +201,21 @@ async function importRecoveryCopies() {
     return { ok: true };
   });
   return { ...result, imported };
+}
+
+// Called only under the publication lock, after validating ownership or a backup.
+async function removeRevisionBytes(store, slot, expected, current = () => true) {
+  if (store === 'v2-local') {
+    const key = RECOVERY_PREFIX + slot;
+    if (localStorage.getItem(key) !== expected || !current()) return;
+    localStorage.removeItem(key);
+    return localStorage.getItem(key) === null;
+  } else if (store === 'v2-opfs') {
+    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle(RECOVERY_FOLDER);
+    const name = slot + '.json';
+    const file = await folder.getFileHandle(name);
+    if (await (await file.getFile()).text() !== expected || !current()) return;
+    await folder.removeEntry(name);
+    return true;
+  }
 }

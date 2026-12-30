@@ -38,6 +38,7 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   forgetDocumentCaret();
   retireFileReopen();
   root = newRoot;
+  if (USE_DOCUMENT_REVISIONS && root.docId && !keepWelcome) pinRecoveryDocument(root.docId);
   if (wf) fileBinding.folder(wf); else if (fh) fileBinding.standalone(fh); else fileBinding.release();
   docLocation.adopt(fname, wf);
   // UXP-127: remember a STANDALONE file open (a handle with no folder backing) so next session can
@@ -127,7 +128,7 @@ async function adoptDocWithRestorePoint(newRoot, opts) {
   if (USE_DOCUMENT_REVISIONS && !loadedFromEmbed) {
     commitActiveEdit();
     const original = root, generation = documentEdits.generation, current = folderConnectionGuard();
-    if (!_welcomeOpen && !_showingExamples && (documentEdits.dirty || !docIsBlank(root))) {
+    if (!_welcomeOpen && !_showingExamples && (documentEdits.dirty || (!diskTargetOpen() && !docIsBlank(root)))) {
       const payload = capturePayloadOf(original);
       const saved = payload && await writeDocumentRevision(payload);
       if (!current() || documentEdits.generation !== generation) {

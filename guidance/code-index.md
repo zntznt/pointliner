@@ -3807,6 +3807,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `retireSupersededRevision` — Only the open queue knows which revisions it actually published. Never infer
 - `recoverInterruptedRevisions` — Only generated stage names are ours. The publication lock excludes an
 - `importRecoveryCopies` — Run before reconciliation writes; imports never retire legacy slots.
+- `removeRevisionBytes` — Called only under the publication lock, after validating ownership or a backup.
 
 [`src/legacy/chrome-boot-builder-autosave/storage-banners.js`](../src/legacy/chrome-boot-builder-autosave/storage-banners.js)
 
@@ -3844,6 +3845,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 - `revisionWriter`
 - `pendingRevision`
+- `activeRecoveryDoc`
+- `pinRecoveryDocument` — Shared across writing tabs; only explicit removal asks for exclusive access.
 - `bufferClosingRevision` — The publication lock may outlive this page. Give the shipped reader an
 - `createRevisionWriter`
 - `writeDocumentRevision`
@@ -3901,6 +3904,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `loadedFromEmbed` — C1: a self-contained export inlines its outline in #pl-embedded-doc. When that
 - `embedRestoreFailed`
 - `applyAutosaveData` — Apply a parsed autosave payload (root + view prefs) to the live app. Shared by the
+- `applyRecoveredView`
 - `earlierVersionForCurrentDoc` — The lookup id and the original file identity can differ after Open or New.
 - `hasEarlierVersion`
 - `restoreEarlierVersion` — Only a version known to belong to this document can keep its save target.
@@ -3918,11 +3922,14 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/chrome-boot-builder-autosave/recovery-dialog.js`](../src/legacy/chrome-boot-builder-autosave/recovery-dialog.js)
 
-- `browserCopyRow` — Reading a browser copy must not attach its file or render its pills.
+- `recoveryHeads` — Reading a browser copy must not attach its file or render its pills.
+- `continueRevision`
+- `browserCopyRow`
 - `browserBackupButton`
 - `rememberedRecoveryTarget` — Browser metadata never supplies a save target. A separate gesture opens
 - `recoveryTargetButton`
 - `openBrowserCopies`
+- `addRevisionRemoval`
 
 [`src/legacy/chrome-boot-builder-autosave/welcome-and-import.js`](../src/legacy/chrome-boot-builder-autosave/welcome-and-import.js)
 
