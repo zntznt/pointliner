@@ -50,9 +50,12 @@ export function registerDocumentRestoreTests({ test, fnBody, _src, between, c, l
     run(`
       const entry = { owner: restoreOwner, prev: JSON.stringify({ root: savedRoot() }) };
       readPrevVersions = () => ({ local: entry });
+      revisionWriter = { id: 'local', get owner() { return entry.owner; }, get earlier() { return entry.prev; } };
     `);
     assert.equal(run('earlierVersionForCurrentDoc().sameDocument'), true);
-    assert.equal(run("entry.owner = 'other'; earlierVersionForCurrentDoc().sameDocument"), false);
+    assert.equal(run("entry.owner = 'other'; earlierVersionForCurrentDoc()"), null,
+      'another writer cannot supply this document’s earlier version');
+    assert.equal(run("decodeRestorePoint(entry, 'local', restoreOwner).sameDocument"), false);
     assert.equal(run(`entry.owner = restoreOwner;
       entry.prev = JSON.stringify({ root: savedRoot(), replacedDocId: null });
       earlierVersionForCurrentDoc().sameDocument`), false);

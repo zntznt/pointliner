@@ -36,7 +36,7 @@ const opfsReconciled = (async function reconcileOpfsOnBoot() {
         if (['append', 'title', 'url'].some(key => query.has(key)) && location.protocol !== 'file:') {
           const heads = recoveryHeads(inventory);
           if (heads.size === 1) await continueRevision([...heads][0], null);
-          if (!_welcomeOpen || root !== initialRoot || documentEdits.generation !== initialEdit) return;
+          if (!_welcomeOpen || documentEdits.generation !== initialEdit || root !== initialRoot) return;
         }
         await openBrowserCopies(true, inventory);
       }

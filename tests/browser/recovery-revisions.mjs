@@ -185,8 +185,11 @@ export function registerRecoveryRevisionTests({ test, skip, swOrigin, waitFn, ne
     assert.deepEqual(seed.first, { ok: false, reason: 'interrupted', imported: 1 });
     await a.reload();
     await waitFn(a, () => _opfsReconciled, null, 10000);
+    const resumed = await a.evaluate(async () => (await readBrowserCopies()).candidates
+      .filter(c => c.sources.some(s => s.kind === 'imported')).map(c => JSON.parse(c.raw).root.text).sort());
+    assert.deepEqual(resumed, ['earlier', 'first', 'second'], 'startup completed both missing imports');
     const results = await Promise.all([a, b].map(pg => pg.evaluate(() => importRecoveryCopies())));
-    assert.deepEqual(results.map(r => r.imported).sort(), [0, 2]);
+    assert.deepEqual(results.map(r => r.imported), [0, 0], 'neither tab duplicates the automatic import');
     assert.ok(results.every(r => r.ok));
     const final = await b.evaluate(async () => {
       const { candidates, issues } = await readBrowserCopies();
@@ -200,5 +203,14 @@ export function registerRecoveryRevisionTests({ test, skip, swOrigin, waitFn, ne
     assert.deepEqual(final.issues, []);
     assert.equal(final.ids.length, 3);
     assert.equal(new Set(final.ids).size, 3);
+    // A legacy tab writes again after boot. Only one new tab may import these two changes.
+    await b.evaluate(() => {
+      const snap = text => serializeRecovery({ docId: 'doc', text, children: [] }, {}, 20);
+      localStorage.setItem(AUTOSAVE_KEY, snap('later'));
+      localStorage.setItem(AUTOSAVE_PREV_KEY, JSON.stringify({ doc: { prev: snap('later previous') } }));
+    });
+    const raced = await Promise.all([a, b].map(pg => pg.evaluate(() => importRecoveryCopies())));
+    assert.ok(raced.every(r => r.ok));
+    assert.deepEqual(raced.map(r => r.imported).sort(), [0, 2]);
   });
 }

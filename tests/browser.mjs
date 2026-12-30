@@ -14783,7 +14783,7 @@ browserModules.register('dialog-lifecycle', registerDialogLifecycleTests, { skip
 browserModules.register('builder-routing', registerBuilderRoutingTests, { skip, fresh, settle });
 browserModules.register('edit-boundaries', registerEditBoundaryTests, { skip, fresh });
 browserModules.register('selection', registerSelectionTests, { skip, fresh, waitFn });
-browserModules.register('click-with-points-picked', registerClickWithPointsPickedTests, { skip, fresh, waitFn, slotHas });
+browserModules.register('click-with-points-picked', registerClickWithPointsPickedTests, { skip, fresh, waitFn, slotHas, resumeOnlyDraft });
 browserModules.register('file-binding', registerFileBindingTests, { skip, newContext: o => browser.newContext(o), swOrigin, bootIn, waitFn, slotHas, settle });
 browserModules.register('document-updates', registerDocumentUpdateTests, { skip, fresh, resumeOnlyDraft, newContext: o => browser.newContext(o), app: APP, waitFn, settle, slotHas, swOrigin, bootIn });
 browserModules.finish();

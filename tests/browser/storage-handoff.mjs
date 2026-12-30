@@ -939,7 +939,7 @@ export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fres
     await summary.click();
     await pg.locator('#io-card .io-close').focus();
     await pg.keyboard.press('Shift+Tab');
-    assert.equal(await pg.evaluate(() => document.activeElement.textContent), 'Download copy');
+    assert.equal(await pg.evaluate(() => document.activeElement.textContent), 'Open as copy');
     await pg.keyboard.press('Tab');
     assert.ok(await pg.locator('#io-card .io-close').evaluate(el => el === document.activeElement));
     assert.match(await pg.locator('.browser-copy').innerText(), /Saved under another document/);
