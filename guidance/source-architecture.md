@@ -66,6 +66,13 @@ registrations and other top-level work, use [manifest order](../src/manifest.jso
 | [Refile and capture](../src/legacy/refile-capture-strips/) | Start with `refile-targets.js` for destinations or `capture-strip.js` for quick entry. `stripKeyEscapes` reads the event and textarea edit flag; [strip-keys.mjs](../src/core/strip-keys.mjs) decides which chords reach global shortcuts ([direct tests](../tests/core/strip-keys.test.mjs)). `journal-strip.js` submits notes; `journal-navigation.js` opens the destination. |
 | [Document model](../src/legacy/document-model.js) | Shared document state and file binding remain in one file. The strict-mode preamble is also a single file. |
 
+[Aggregation terms](../src/core/aggregation-terms.mjs) folds rollup keywords
+outside quotes and classifies expression shapes without reading points or running
+queries. The legacy `auditTerms` wrapper passes in `resolveScopeDepth` because
+cores cannot import each other. [Direct tests](../tests/core/aggregation-terms.test.mjs)
+use the same resolver. Keep contributor selection, property conversion and
+workspace searches in legacy code: they need point data or application state.
+
 For partial totals, `point-semantics/aggregation-audit.js` keeps two decisions
 separate. A nonempty invalid value triggers the cue (`aggHasSkippedValues`).
 Once triggered, `auditNonNumericRows` selects missing rows with the property,

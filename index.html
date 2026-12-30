@@ -4869,7 +4869,7 @@ function foldAggCase(expr) {
 
 // Shape only: no document access on the eligibility path. Consume quoted strings
 // even outside supported calls so a search for "sum(cost)" isn't a child rollup.
-function auditTerms(expr) {
+function parseAuditTerms(expr, resolveScopeDepth) {
   const terms = [];
   if (!/\b(?:sum|avg|count|min|max)\s*\(/i.test(expr)) return terms;
   const re = /\b(sum|avg|count|min|max)\s*\(\s*(?:([A-Za-z_]\w*)\s*(?:,\s*(self|children|subtree|doc|document|\d+))?|"([^"]*)"\s*(?:,\s*([A-Za-z_]\w*)\s*)?(?:,\s*(doc|document|folder))?)\s*\)|"[^"]*"/g;
@@ -4896,6 +4896,9 @@ function auditTerms(expr) {
     terms.push({ term, fn, prop: key, depth, ...label });
   }
   return terms;
+}
+function auditTerms(expr) {
+  return parseAuditTerms(expr, resolveScopeDepth);
 }
 function isAuditableAgg(expr) {
   return auditTerms(expr).length > 0;
