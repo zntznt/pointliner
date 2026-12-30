@@ -19437,8 +19437,8 @@ test('calendarMonthGrid — fiction week length + month length shape the grid (#
 // spread its prev/next month peeks into near-full months (it read as a "doubled" calendar at ~1300px).
 // cal-wide (fiction weeks > 8 cols) is exempt — it has its own overflow-x scroll model.
 test('#921: the Gregorian month calendar is width-capped and centered', () => {
-  assert.match(_src, /\.ag-calendar:not\(\.cal-wide\)\{max-width:728px;margin-inline:auto\}/,
-    'a max-width cap + centering keeps the current month prominent with ~1-column peeks, not multiple months');
+  assert.match(_src, /\.ag-calendar:not\(\.cal-wide\)\{width:100%;max-width:728px;margin-inline:auto\}/,
+    'full width on phones, a max-width cap + centering keeps the current month prominent with ~1-column peeks, not multiple months');
 });
 test('addMonths — clamps day to the fiction month length, wraps the year (#527)', () => {
   const cal = c.normalizeCalendar(HARPTOS); // all months 30 days
