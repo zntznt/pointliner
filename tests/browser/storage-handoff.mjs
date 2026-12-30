@@ -802,7 +802,10 @@ export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fres
 
   // Use the last shipped reader in a release rehearsal. CI exercises the current reader too.
   test('#1923 rollback reader exports both histories after independent tab saves', { skip: skip() }, async t => {
-    const reader = readFileSync(process.env.POINTLINER_ROLLBACK_HTML || new URL('../../index.html', import.meta.url), 'utf8');
+    const reader = process.env.POINTLINER_ROLLBACK_HTML
+      ? readFileSync(process.env.POINTLINER_ROLLBACK_HTML, 'utf8')
+      : readFileSync(new URL('../../index.html', import.meta.url), 'utf8')
+        .replace('const USE_DOCUMENT_REVISIONS = true;', 'const USE_DOCUMENT_REVISIONS = false;');
     for (const store of ['v2-opfs', 'v2-local']) for (const order of ['AB', 'BA']) {
       const origin = swOrigin(), url = await origin.listen();
       t.after(() => origin.close());

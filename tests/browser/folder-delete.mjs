@@ -141,6 +141,11 @@ export function registerFolderDeleteTests({ test, skip, swOrigin, newTestContext
         await disconnectWorkspace();
       };
       const removed = await deleteWorkspaceDoc('a.opml');
+      if (USE_DOCUMENT_REVISIONS) {
+        const earlier = (await readBrowserCopies()).candidates.filter(c => c.docId === root.docId &&
+          c.sources.some(s => s.kind === 'earlier')).map(c => JSON.parse(c.raw).root.children[0].text);
+        return [removed, currentSaveRoute(), earlier.find(text => text === 'Late edit')];
+      }
       const copy = readPrevVersions()[root.docId];
       return [removed, currentSaveRoute(), copy && JSON.parse(copy.prev).root.children[0].text];
     });

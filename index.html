@@ -52339,14 +52339,17 @@ const STARTERS = [
 </body></opml>`,
   },
 ];
+function onlyOpfsUnavailable(issues) {
+  return issues.length === 2 && ['opfs', 'v2-opfs'].every(store => issues.some(i =>
+    i.store === store && i.reason === 'unavailable' && i.slot === undefined));
+}
+
 // Reading a browser copy must not attach its file or render its pills.
 function recoveryHeads({ candidates, issues }) {
   const groups = new Map(), heads = new Set();
   // A downloaded copy can have localStorage but no OPFS. Offer a detached
   // local draft, never destructive actions, when both OPFS roots are absent.
-  const localFile = location.protocol === 'file:' && issues.length === 2 &&
-    ['opfs', 'v2-opfs'].every(store => issues.some(i =>
-      i.store === store && i.reason === 'unavailable' && i.slot === undefined));
+  const localFile = location.protocol === 'file:' && onlyOpfsUnavailable(issues);
   if (issues.length && !localFile) return heads;
   for (const copy of candidates) {
     if (!copy.sources.some(s => s.kind === 'live')) continue;
@@ -53090,7 +53093,10 @@ const opfsReconciled = (async function reconcileOpfsOnBoot() {
       const reuse = Object.create(null);
       const migration = await importRecoveryCopies(reuse);
       const inventory = reuse.inventory || await readBrowserCopies();
-      if (!migration.ok) flashError('Some browser storage could not be verified. Download a backup before leaving.');
+      // A downloaded file may have only localStorage. Missing OPFS alone
+      // is not an import failure and must not suppress the next edit's feedback.
+      const localOnly = location.protocol === 'file:' && onlyOpfsUnavailable(inventory.issues);
+      if (!migration.ok && !(localOnly && migration.reason === 'incomplete scan')) flashError('Some browser storage could not be verified. Download a backup before leaving.');
       const recoveryChoiceRequired = !!inventory.candidates.length || inventory.issues.some(issue => typeof issue.raw === 'string') ||
         !!(await rememberedRecoveryTarget());
       if (recoveryChoiceRequired && _welcomeOpen && welcome === ioCard.firstElementChild &&

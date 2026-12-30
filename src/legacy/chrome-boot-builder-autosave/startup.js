@@ -25,7 +25,10 @@ const opfsReconciled = (async function reconcileOpfsOnBoot() {
       const reuse = Object.create(null);
       const migration = await importRecoveryCopies(reuse);
       const inventory = reuse.inventory || await readBrowserCopies();
-      if (!migration.ok) flashError('Some browser storage could not be verified. Download a backup before leaving.');
+      // A downloaded file may have only localStorage. Missing OPFS alone
+      // is not an import failure and must not suppress the next edit's feedback.
+      const localOnly = location.protocol === 'file:' && onlyOpfsUnavailable(inventory.issues);
+      if (!migration.ok && !(localOnly && migration.reason === 'incomplete scan')) flashError('Some browser storage could not be verified. Download a backup before leaving.');
       const recoveryChoiceRequired = !!inventory.candidates.length || inventory.issues.some(issue => typeof issue.raw === 'string') ||
         !!(await rememberedRecoveryTarget());
       if (recoveryChoiceRequired && _welcomeOpen && welcome === ioCard.firstElementChild &&

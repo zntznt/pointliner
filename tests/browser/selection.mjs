@@ -222,7 +222,12 @@ export function registerSelectionTests({ test, skip, fresh, waitFn }) {
       return [back({ root: tree(), focusedId: two }), back({ root: tree(), focusedId: 'no-such-point' }), back({ root: tree() })];
     }), ['Two', 'home', 'home']);
     await act.crumb(pg, 'Two');
-    assert.equal(await pg.evaluate(() => { writeAutosavePayloadNow(); return JSON.parse(localStorage.getItem(AUTOSAVE_KEY))?.focusedId === root.children[1].id; }), true, 'autosave writes it as focusedId');
+    await pg.evaluate(() => writeAutosavePayloadNow());
+    await waitFn(pg, () => !_savePending);
+    assert.equal(await pg.evaluate(async () => {
+      const saved = (await readBrowserCopies()).candidates.filter(c => c.docId === root.docId);
+      return saved.some(c => JSON.parse(c.raw).focusedId === root.children[1].id);
+    }), true, 'autosave writes it as focusedId');
     await pg.close();
   });
 }

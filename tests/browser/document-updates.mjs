@@ -474,7 +474,10 @@ export function registerDocumentUpdateTests({ test, skip, fresh, resumeOnlyDraft
     await pg.evaluate(() => {
       const doc = mkRoot(); doc.children = [mkNode('Loose')]; adoptDoc(doc);
       const move = FileSystemFileHandle.prototype.move, gates = window.__gates = [];
-      FileSystemFileHandle.prototype.move = async function (...args) { await new Promise(resolve => gates.push(resolve)); return move.apply(this, args); };
+      FileSystemFileHandle.prototype.move = async function (...args) {
+        if (!this.name.endsWith('.pending')) await new Promise(resolve => gates.push(resolve));
+        return move.apply(this, args);
+      };
     });
     await quiet(pg);
     await menuRow(pg, '#btn-workspace');
@@ -542,8 +545,10 @@ export function registerDocumentUpdateTests({ test, skip, fresh, resumeOnlyDraft
     const want = ['Saved to folder', [false, 'Mine'], ['Mine']];
     assert.deepEqual(seen, { 'after a reload': want, 'an offline edit taken back': want });
   }
-  test('reconnecting a folder whose file already matches says it is saved there', { skip: skip() }, t => matchingFolderReconnect(t, false));
-  test('rollback: reconnecting a folder whose file already matches says it is saved there', { skip: skip() }, t => matchingFolderReconnect(t, true));
+  test('reconnecting a folder whose file already matches says it is saved there', { skip: skip() }, async t => {
+    await matchingFolderReconnect(t, false);
+    await matchingFolderReconnect(t, true);
+  });
 
   test('reconnecting a folder that lacks an offline edit writes it, then says it is saved there', { skip: skip() }, async t => {
     const pg = await folderPage(t);

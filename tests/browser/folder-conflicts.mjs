@@ -161,7 +161,10 @@ export function registerFolderConflictsTests({ test, swOrigin, fresh, skip, wait
         await pg.evaluate(() => window.__save);
         assert.deepEqual(await conflictState(pg), want, choice);
         const kept = await pg.evaluate(async choice => choice === 'Save mine as a copy' ? fromOpml(await window.__disk('notes-mine.opml')).children[0].text
-          : choice === 'Load the disk version' ? earlierVersionForCurrentDoc()?.root.children[0].text
+          : choice === 'Load the disk version' ? (USE_DOCUMENT_REVISIONS
+            ? JSON.parse((await readBrowserCopies()).candidates.find(c => c.docId === root.docId &&
+              c.sources.some(s => s.kind === 'earlier'))?.raw).root.children[0].text
+            : earlierVersionForCurrentDoc()?.root.children[0].text)
           : choice === 'Keep my version' ? fromOpml(await window.__disk('notes.opml')).children[0].text : root.children[0].text, choice);
         assert.equal(kept, 'original file', choice + ': this tab’s version is where the dialog said');
       } finally { await pg.close(); }

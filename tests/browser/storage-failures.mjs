@@ -295,8 +295,10 @@ export function registerStorageFailuresTests({ test, skip, bootIn, APP, seedBrow
       } finally { await ctx.close(); }
     }
   }
-  test('#1802 storage: an autosave that cannot write says so, full and blocked alike', { skip: skip() }, t => failedBrowserWrite(t, false));
-  test('rollback: #1802 storage: an autosave that cannot write says so, full and blocked alike', { skip: skip() }, t => failedBrowserWrite(t, true));
+  test('#1802 storage: an autosave that cannot write says so, full and blocked alike', { skip: skip() }, async t => {
+    await failedBrowserWrite(t, false);
+    await failedBrowserWrite(t, true);
+  });
 
   // #1802: folder-access loss was only ever simulated by calling degradeWorkspace() directly. Here the
   // bound folder really goes away and a real edit's autosave has to find out: the folder binding

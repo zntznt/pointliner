@@ -394,8 +394,10 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     assert.match(await read(pg, 'b.opml'), /B only/);
     assert.deepEqual(pg.__errs, []);
   }
-  test('file binding: a late Reopen read cannot redirect a newer document to the old file', { skip: skip() }, t => lateReopenRead(t, false));
-  test('rollback: file binding: a late Reopen read cannot redirect a newer document to the old file', { skip: skip() }, t => lateReopenRead(t, true));
+  test('file binding: a late Reopen read cannot redirect a newer document to the old file', { skip: skip() }, async t => {
+    await lateReopenRead(t, false);
+    await lateReopenRead(t, true);
+  });
 
   const reloadSameName = async (t, copy) => {
     const pg = await start(t, { legacy: true });
@@ -525,8 +527,10 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
     assert.equal(await pg.evaluate(() => window.__savePickers), 0);
     assert.deepEqual(pg.__errs, []);
   }
-  test('file binding: a late Reopen permission cannot unbind B or give it the file of A', { skip: skip() }, t => lateReopenPermission(t, false));
-  test('rollback: file binding: a late Reopen permission cannot unbind B or give it the file of A', { skip: skip() }, t => lateReopenPermission(t, true));
+  test('file binding: a late Reopen permission cannot unbind B or give it the file of A', { skip: skip() }, async t => {
+    await lateReopenPermission(t, false);
+    await lateReopenPermission(t, true);
+  });
 
   test('file binding: a Reopen banner left from A cannot send a new document into the file of A', { skip: skip() }, async t => {
     const pg = await reloadedWithBanner(t);

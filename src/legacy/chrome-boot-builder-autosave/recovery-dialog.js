@@ -1,11 +1,14 @@
+function onlyOpfsUnavailable(issues) {
+  return issues.length === 2 && ['opfs', 'v2-opfs'].every(store => issues.some(i =>
+    i.store === store && i.reason === 'unavailable' && i.slot === undefined));
+}
+
 // Reading a browser copy must not attach its file or render its pills.
 function recoveryHeads({ candidates, issues }) {
   const groups = new Map(), heads = new Set();
   // A downloaded copy can have localStorage but no OPFS. Offer a detached
   // local draft, never destructive actions, when both OPFS roots are absent.
-  const localFile = location.protocol === 'file:' && issues.length === 2 &&
-    ['opfs', 'v2-opfs'].every(store => issues.some(i =>
-      i.store === store && i.reason === 'unavailable' && i.slot === undefined));
+  const localFile = location.protocol === 'file:' && onlyOpfsUnavailable(issues);
   if (issues.length && !localFile) return heads;
   for (const copy of candidates) {
     if (!copy.sources.some(s => s.kind === 'live')) continue;

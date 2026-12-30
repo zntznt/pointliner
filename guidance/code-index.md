@@ -3922,6 +3922,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/chrome-boot-builder-autosave/recovery-dialog.js`](../src/legacy/chrome-boot-builder-autosave/recovery-dialog.js)
 
+- `onlyOpfsUnavailable`
 - `recoveryHeads` — Reading a browser copy must not attach its file or render its pills.
 - `continueRevision`
 - `browserCopyRow`

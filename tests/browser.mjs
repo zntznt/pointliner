@@ -9946,6 +9946,7 @@ test('autosave landing in the middle of a draft leaves it one undo step, in ever
     const was = await pg.evaluate(() => { markDirty(); return document.querySelector('#save-status .ss-text').textContent; });   // together: the real timer may land first on a slow machine
     await pg.keyboard.type('half ');
     await pg.evaluate(() => flushPendingAutosave());   // the write the 800 ms timer makes, at its worst moment
+    await waitFn(pg, () => !_savePending);
     assert.notEqual(await said(), was, `${id}: precondition, the label was repainted meanwhile`);
     await pg.keyboard.type('a thought');
     await pg.keyboard.press('Control+z');
@@ -9955,7 +9956,9 @@ test('autosave landing in the middle of a draft leaves it one undo step, in ever
   }
   // A page translator wraps the words in an element of its own; the label must still tell the truth.
   const label = await pg.evaluate(() => { const at = document.querySelector('#save-status .ss-text'), f = document.createElement('font'); f.textContent = 'Guardado'; at.replaceChildren(f);
-    markDirty(); const saving = at.textContent; flushPendingAutosave(); return [saving, at.textContent]; });
+    markDirty(); const saving = at.textContent; flushPendingAutosave(); return [saving]; });
+  await waitFn(pg, () => !_savePending);
+  label.push(await pg.evaluate(() => document.querySelector('#save-status .ss-text').textContent));
   assert.ok(!label.includes('Guardado') && label[0] !== label[1], 'the label follows the state: ' + label.join(' / '));
   assert.deepEqual(pageErrors, []);
   await pg.close();
@@ -11906,8 +11909,10 @@ test('#1613 a zoom point typed into and cleared goes on zoom out, and the File m
       await pg.evaluate((on) => zoomCleanupCopy(on).say, want.pressed === 'true'), 'and the change is announced');
   });
   const reload = async () => {
-    await pg.reload(); await pg.waitForSelector('#outline', { timeout: 10000 }); await settle(pg);
-    await pg.keyboard.press('Escape'); await settle(pg);
+    await pg.reload(); await pg.waitForSelector('#outline', { timeout: 10000 });
+    await waitFn(pg, () => _opfsReconciled);
+    if (await pg.evaluate(() => _welcomeOpen)) await pg.evaluate(() => dismissWelcome());
+    await settle(pg);
   };
 
   // ON, the default: what is unused goes, a note keeps the point.
