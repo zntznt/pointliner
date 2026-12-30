@@ -35165,12 +35165,12 @@ test('UXP-261 the narrow-sheet block wins its own top margin', () => {
   const i = _src.indexOf('@media(max-width:560px){\n');
   assert.ok(i > -1, 'the narrow-sheet block must exist');
   const blk = _src.slice(i, _src.indexOf('\n}\n', i));
-  assert.ok(blk.includes('#io-card.guide-open{margin-top:8px'), 'guide keeps the 8px gutter');
-  assert.ok(blk.includes('#io-card.builder-open{margin-top:calc(8px + var(--builder-top,0px))'),
+  assert.ok(blk.includes('#io-card.guide-open{margin-top:calc(8px + var(--dialog-top,0px))'), 'guide keeps the 8px gutter');
+  assert.ok(blk.includes('#io-card.builder-open{margin-top:calc(8px + var(--dialog-top,0px))'),
     'builder keeps the same gutter relative to the visible viewport');
   // The global 5vh rules stay: they are correct above the breakpoint.
-  assert.ok(/#io-card\.guide-open\{width:min\(760px[^}]*margin-top:5vh/.test(_src),
-    'the wide-layout 5vh margin is deliberate and must remain');
+  assert.ok(/#io-card\.guide-open\{width:min\(760px[^}]*margin-top:calc\(var\(--dialog-top,0px\) \+ \.05\*var\(--dialog-room\)/.test(_src),
+    'keep a five percent margin inside the visible viewport');
 });
 
 test('tagHit: the hashtag rule, pinned verbatim before inheritance layers on it', () => {

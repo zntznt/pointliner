@@ -8,14 +8,21 @@ function syncBuilderBtn() {
 }
 
 // A software keyboard can shrink and pan the visual viewport without changing dvh.
-// Both layouts follow the keyboard, not pinch zoom.
-function fitBuilderViewport() {
+function fitDialogViewport(card, opening = false) {
+  if (opening) {
+    card.style.removeProperty('--dialog-height');
+    card.style.removeProperty('--dialog-top');
+  }
   const vv = window.visualViewport;
-  if (!vv || !ioCard.classList.contains('builder-open') || vv.scale > 1) return;
-  ioCard.style.setProperty('--builder-top', vv.offsetTop + 'px');
-  ioCard.style.setProperty('--builder-height', vv.height + 'px');
+  if (!vv || vv.scale > 1) return;
+  card.style.setProperty('--dialog-top', vv.offsetTop + 'px');
+  card.style.setProperty('--dialog-height', vv.height + 'px');
 }
-for (const type of ['resize', 'scroll']) window.visualViewport?.addEventListener(type, fitBuilderViewport);
+function trackDialogViewport() {
+  if (fileMenu.classList.contains('on')) fitDialogViewport(fileMenu);
+  if (ioCard.matches('.builder-open,.guide-open')) fitDialogViewport(ioCard);
+}
+for (const type of ['resize', 'scroll']) window.visualViewport?.addEventListener(type, trackDialogViewport);
 
 // The builder's visible front door (UXP-178): open it WITHOUT a typed /@{ trigger, from the
 // toolbar button, the /builder verb, or Ctrl/Cmd+K — in any verbosity tier (explicit intent is
@@ -53,9 +60,7 @@ function openBuilder(origin) {
   hideSlashMenu(); hideBraceMenu();
   armChromeReturn();
   ioCard.classList.add('builder-open');
-  ioCard.style.removeProperty('--builder-height');
-  ioCard.style.removeProperty('--builder-top');
-  fitBuilderViewport();
+  fitDialogViewport(ioCard, true);
   ioCard.setAttribute('aria-label', 'All commands');
   ioCard.setAttribute('aria-labelledby', 'builder-title');   // UXP-181
   syncBuilderBtn();

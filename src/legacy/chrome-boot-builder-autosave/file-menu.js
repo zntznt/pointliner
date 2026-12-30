@@ -62,6 +62,7 @@ function openFileMenu() {
   fmSetActiveNav('document');     // start at the top (Document); the page scrolls from here
   dialogSession.open(closeFileMenu, { to: logoBtn });
   fileMenu.classList.add('on');
+  fitDialogViewport(fileMenu, true);
   logoBtn.setAttribute('aria-expanded', 'true');
   const pane = document.getElementById('fm-pane');
   if (pane) pane.scrollTop = 0;   // reset to the top instantly (not a smooth-scroll animation)

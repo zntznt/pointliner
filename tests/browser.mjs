@@ -7665,6 +7665,45 @@ test('#1509 a zoomed search says what the zoom is hiding, and offers the way out
   await pg.close();
 });
 
+test('File and Guide follow the keyboard without losing the bottom of the pane', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  const viewport = (height, top, scale = 1) => pg.evaluate(([height, offsetTop, scale]) => {
+    const vv = window.visualViewport, resize = height !== vv.height;
+    for (const [key, value] of Object.entries({ height, offsetTop, scale })) {
+      Object.defineProperty(vv, key, { configurable: true, value });
+    }
+    vv.dispatchEvent(new Event(resize ? 'resize' : 'scroll'));
+  }, [height, top, scale]);
+  for (const file of [true, false]) {
+    const card = pg.locator(file ? '#file-menu' : '#io-card');
+    await pg.evaluate(file => file ? openFileMenu() : openGuide('shortcuts'), file);
+    await settle(pg);
+    await card.locator('.guide-search').tap();
+    const room = async () => card.evaluate(el => {
+      const pane = el.querySelector('.guide-pane');
+      pane.style.scrollBehavior = 'auto';
+      pane.scrollTop = pane.scrollHeight;
+      const bounds = el.getBoundingClientRect(), content = pane.getBoundingClientRect();
+      const close = el.querySelector('.guide-close').getBoundingClientRect();
+      return { top: bounds.top, bottom: bounds.bottom, close: close.top, height: content.height,
+        end: content.bottom, remaining: pane.scrollHeight - pane.clientHeight - pane.scrollTop };
+    });
+    for (const top of [0, 68]) {
+      await viewport(314, top);
+      const r = await room();
+      assert.ok(r.top >= top && r.close >= top && r.bottom <= top + 314 && r.end <= r.bottom + 1 &&
+        r.height >= 60 && Math.abs(r.remaining) < 1, JSON.stringify({ file, top, r }));
+    }
+    const before = await room();
+    await viewport(240, 90, 1.5);
+    assert.deepEqual(await room(), before, 'a pinch is not a new keyboard');
+    await viewport(844, 0);
+    assert.ok((await room()).height > before.height, 'closing the keyboard restores the pane');
+    await card.locator('.guide-close').tap(); await settle(pg);
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
 test('narrow menu and guide give the pane the full width and keep navigation usable', { skip: skip() }, async () => {
   const pg = await touchPage();
   const check = async selector => {
