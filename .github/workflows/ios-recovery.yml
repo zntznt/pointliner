@@ -1,0 +1,19 @@
+name: iOS recovery
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix/document-recovery]
+    paths:
+      - tools/ios-recovery.mjs
+      - .github/workflows/ios-recovery.yml
+permissions:
+  contents: read
+jobs:
+  safari:
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: node tools/ios-recovery.mjs

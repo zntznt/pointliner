@@ -75,6 +75,7 @@ const events = new Map();
 let offline = false, refused = 0;
 const server = createServer(async (req, res) => {
   const path = req.url.split('?')[0];
+  if (path === '/index.html') console.log('Shell request', offline ? 'blocked' : 'served');
   if (path === '/report' && req.method === 'POST') {
     let body = '';
     for await (const chunk of req) body += chunk;
@@ -105,11 +106,20 @@ const sim = (...args) => execFileSync('xcrun', ['simctl', ...args], { encoding: 
 let ctx, id, profile;
 try {
   if (simulate) {
-    id = sim('create', 'Pointliner disposable recovery', 'com.apple.CoreSimulator.SimDeviceType.iPhone-16',
-      'com.apple.CoreSimulator.SimRuntime.iOS-27-2');
+    const { devices } = JSON.parse(sim('list', 'devices', 'available', '-j'));
+    const candidates = Object.entries(devices).filter(([runtime]) => runtime.includes('.iOS-'))
+      .sort(([a], [b]) => b.localeCompare(a, 'en', { numeric: true }));
+    const target = candidates.flatMap(([runtime, list]) => list
+      .filter(d => d.deviceTypeIdentifier?.includes('.iPhone-'))
+      .map(d => ({ runtime, type: d.deviceTypeIdentifier })));
+    const chosen = target.find(d => d.type.endsWith('.iPhone-16') && d.runtime.endsWith('iOS-27-2')) ||
+      target.find(d => d.type.endsWith('.iPhone-17')) || target[0];
+    assert.ok(chosen, 'Install an iPhone simulator runtime');
+    console.log('Safari simulator:', chosen);
+    id = sim('create', 'Pointliner disposable recovery', chosen.type, chosen.runtime);
     assert.match(id, /^[0-9A-F-]{36}$/i);
     sim('bootstatus', id, '-b');
-    console.log('iPhone 16 simulator, iOS 27.2, Safari');
+    console.log('Simulator booted');
   } else {
     const { mkdtemp } = await import('node:fs/promises');
     const { tmpdir } = await import('node:os');

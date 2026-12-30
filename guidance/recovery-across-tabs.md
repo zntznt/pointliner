@@ -240,8 +240,8 @@ Run from the repository root:
     node tools/ios-recovery.mjs
 
 The first invocation uses a new persistent Chromium profile, a phone-sized
-touch viewport and browser restarts. The second requires Xcode, iPhone 16
-and iOS 27.2 simulator support. It creates and removes its own simulator;
+touch viewport and browser restarts. The second requires Xcode and an installed iPhone simulator runtime.
+It prefers iPhone 16 on iOS 27.2 when available and logs the chosen model and runtime. It creates and removes its own simulator;
 it must never target an existing device. Both serve an in-memory test build
 on loopback, enabling the revision writer and allowing same-origin diagnostic
 reports in that build only. No changes to the shipped HTML are needed.
