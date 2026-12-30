@@ -12,7 +12,12 @@ const logoBtn   = document.getElementById('logo-btn');
 let fmActiveCat = 'document';
 function fmSetActiveNav(cat) {   // highlight the nav button for the section in view
   fmActiveCat = cat;
-  fileMenu.querySelectorAll('.guide-nav-btn').forEach(b => b.classList.toggle('active', b.dataset.cat === cat));
+  fileMenu.querySelectorAll('.guide-nav-btn').forEach(b => {
+    const current = b.dataset.cat === cat;
+    b.classList.toggle('active', current);
+    if (current) b.setAttribute('aria-current', 'location');
+    else b.removeAttribute('aria-current');
+  });
 }
 function fmRestoreAll() {   // exit search: every section + row visible again, no-results hidden
   fileMenu.querySelectorAll('.fm-search-hidden').forEach(r => r.classList.remove('fm-search-hidden'));
@@ -20,15 +25,18 @@ function fmRestoreAll() {   // exit search: every section + row visible again, n
   const nores = document.getElementById('fm-noresults');
   if (nores) nores.hidden = true;
 }
-function fmShowCategory(cat) {   // nav click: exit any search, scroll the section to the top, mark it active
+function fmShowCategory(cat, keyboard = false) {   // nav click: exit any search, scroll the section to the top, mark it active
   const search = document.getElementById('fm-search');
   if (search && search.value) { search.value = ''; fmRestoreAll(); }
   fmSetActiveNav(cat);
-  // Align the section's top with the pane's top (a deterministic anchor jump — scrollIntoView skips
-  // when it deems the section already "visible enough", which reads as a broken nav click).
   const pane = document.getElementById('fm-pane');
   const sec = fileMenu.querySelector(`.fm-cat[data-cat="${cat}"]`);
-  if (pane && sec) pane.scrollTop += sec.getBoundingClientRect().top - pane.getBoundingClientRect().top - 6;
+  if (pane && sec) {
+    const top = pane.scrollTop + sec.getBoundingClientRect().top - pane.getBoundingClientRect().top - 6;
+    // Avoid intermediate scroll-spy changes during focus handoff or a clamped jump.
+    const instant = keyboard || top + pane.clientHeight >= pane.scrollHeight;
+    pane.scrollTo({ top, behavior: instant ? 'instant' : 'auto' });
+  }
 }
 function fmApplySearch(q) {
   q = (q || '').trim().toLowerCase();
@@ -75,6 +83,11 @@ function fmScrollSpy() {
   const pane = document.getElementById('fm-pane');
   if (!pane || document.getElementById('fm-search')?.value) return;
   const paneTop = pane.getBoundingClientRect().top;
+  // A short last section cannot reach the top. Keep the chosen heading current while in view.
+  if (pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1) {
+    const chosen = fileMenu.querySelector(`.fm-cat[data-cat="${fmActiveCat}"]`);
+    if (chosen && chosen.getBoundingClientRect().top >= paneTop - 1) return;
+  }
   let current = 'document';
   for (const sec of fileMenu.querySelectorAll('.fm-cat')) {
     if (!sec.hidden && sec.getBoundingClientRect().top - paneTop <= 28) current = sec.dataset.cat;

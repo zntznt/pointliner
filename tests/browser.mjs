@@ -8037,6 +8037,47 @@ test('Touch cards expose their action targets without hover or focus', { skip: s
   await pg.close();
 });
 
+test('File category navigation enters its first enabled action and returns to the same category', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => openFileMenu()); await settle(pg);
+  const nav = cat => pg.locator(`#fm-nav [data-cat="${cat}"]`);
+  const current = () => pg.locator('#fm-nav [aria-current="location"]').getAttribute('data-cat', { timeout: 1000 });
+  const focused = () => pg.evaluate(() => document.activeElement.id || document.activeElement.dataset.cat);
+  for (const [cat, row] of [['settings', 'btn-theme'], ['export', 'btn-export-md']]) {
+    for (const key of ['Enter', 'Space', 'ArrowRight']) {
+      await pg.fill('#fm-search', 'zoom out');
+      await nav(cat).focus();
+      await pg.keyboard.press(key); await settle(pg);
+      assert.equal(await focused(), row, cat + ' via ' + key);
+      assert.equal(await pg.inputValue('#fm-search'), '');
+      assert.equal(await current(), cat);
+      assert.equal(await pg.textContent('#a11y-live'), await nav(cat).textContent());
+      await pg.keyboard.press('ArrowLeft');
+      assert.equal(await focused(), cat);
+    }
+  }
+  await pg.keyboard.press('Tab'); assert.equal(await focused(), 'settings');
+  await pg.keyboard.press('Shift+Tab'); assert.equal(await focused(), 'export');
+  await pg.evaluate(() => {
+    document.querySelector('#btn-export-md').style.display = 'none';
+    document.querySelector('#btn-export-txt').setAttribute('aria-disabled', 'true');
+  });
+  await pg.keyboard.press('Enter'); await settle(pg);
+  assert.equal(await focused(), 'btn-export-share');
+  await pg.evaluate(() => document.querySelectorAll('.fm-cat[data-cat="export"] .cmd-item').forEach(el => el.classList.add('is-disabled')));
+  await nav('export').focus(); await pg.keyboard.press('Space'); await settle(pg);
+  assert.equal(await focused(), 'export', 'no enabled action: stay on the category');
+  await nav('tools').focus(); await pg.keyboard.press('ArrowRight'); await settle(pg);
+  assert.equal(await focused(), 'btn-brokenlinks');
+  await pg.keyboard.press('ArrowLeft');
+  assert.equal(await focused(), 'tools', 'even a short category that cannot reach the top');
+  await nav('document').focus(); await pg.keyboard.press('Enter');
+  await nav('tools').click(); await settle(pg);
+  assert.equal(await current(), 'tools', 'pointer and keyboard agree at the bottom of the menu');
+  await pg.keyboard.press('Escape'); await settle(pg);
+  assert.ok(await pg.locator('#file-menu').isHidden());
+});
+
 // The menu moves Tab itself, over a list it writes: a control missing from the list has no keyboard way in,
 // native button or not. The filename, Close, the color swatches and the narrow level buttons were missing.
 test('Tab and Shift+Tab reach every control in the File menu, and each one works from the keyboard', { skip: skip() }, async () => {
