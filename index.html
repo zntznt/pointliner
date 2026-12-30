@@ -643,10 +643,13 @@ body.base-zoom:not(.full-width) #vlist{max-width:720px;margin:0 auto}#search-emp
 /* The title wraps and is capped at --zoom-title-max height. fitZoomTitle() shrinks the
    font (from --zoom-title-size down to the body-text floor) until the text fits; if it
    still overflows at the floor, the title scrolls vertically within the cap. */
-.zoom-title{--zoom-title-size:30px;--zoom-title-max:40vh;font-size:var(--zoom-title-size);font-weight:640;font-family:var(--display-font);font-variation-settings:'opsz' 60;letter-spacing:-.025em;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--bdr);outline:none;white-space:normal;overflow-wrap:break-word;max-height:var(--zoom-title-max);overflow-y:auto;cursor:text}
+.zoom-return,.zoom-title{--zoom-title-size:30px;--zoom-title-max:40vh;font-size:var(--zoom-title-size);font-weight:640;font-family:var(--display-font);font-variation-settings:'opsz' 60;letter-spacing:-.025em;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--bdr);outline:none;white-space:normal;overflow-wrap:break-word;max-height:var(--zoom-title-max);overflow-y:auto;cursor:text}
 /* Opening a point: its line grows into the title, then the rest of the page fades in clear of it. */
 .zoom-glide{transform-origin:0 0;animation:zoom-glide var(--dur-move) cubic-bezier(.2,.8,.3,1)}
 .zoom-glide~*{animation:zoom-rest var(--dur-move) ease-out}
+.zoom-return{position:fixed;top:0;left:0;z-index:1;pointer-events:none;overflow:hidden;margin:0;padding:0;border:0;transform-origin:0 0;animation:zoom-back var(--dur-move) cubic-bezier(.4,0,.2,1) forwards}
+.zoom-landing,#outline:has(>.zoom-return)>.zoom-title{animation:zoom-rest var(--dur-move) ease-out}
+@keyframes zoom-back{60%{opacity:1}to{transform:var(--glide);opacity:0}}
 @keyframes zoom-glide{from{transform:var(--glide)}}
 @keyframes zoom-rest{from,40%{opacity:0}}
 .zoom-title:empty::before{content:'(untitled)';color:var(--muted);font-style:italic;font-weight:400;pointer-events:none}
@@ -11327,6 +11330,42 @@ function zoomInto(id, toWrite = false) {   // toWrite: a journal day, opened to 
 }
 function zoomTo(id)   { zoomRoot.to(id); render(); }
 
+// Only animate a user retracing the outline, not arbitrary jumps via zoomTo.
+function returnToAncestor(id) {
+  const title = document.querySelector('#outline .zoom-title[data-id]');
+  const from = title && !matchMedia('(prefers-reduced-motion: reduce)').matches && firstCharRect(title);
+  const bar = document.getElementById('toolbar');
+  if (!from || from.bottom <= bar.getBoundingClientRect().bottom) return zoomTo(id);
+  const width = title.getBoundingClientRect().width, fontSize = getComputedStyle(title).fontSize;
+  const text = title.innerText, point = title.dataset.id;
+  zoomTo(id);
+  const outline = document.getElementById('outline');
+  // Wait for breadcrumb layout and caret restoration. Another zoom cancels the trip.
+  requestAnimationFrame(() => {
+    if (zoomRoot.id !== id) return;
+    const row = outline.querySelector(`.node-content[data-id="${CSS.escape(point)}"]`);
+    const line = firstCharRect(row);
+    if (!line || line.bottom <= bar.getBoundingClientRect().bottom) return;
+    const copy = document.createElement('div');
+    copy.className = 'zoom-return';
+    copy.inert = true;
+    copy.setAttribute('aria-hidden', 'true');
+    copy.textContent = text;
+    Object.assign(copy.style, { width: width + 'px', fontSize });
+    outline.appendChild(copy);
+    const glyph = firstCharRect(copy), box = copy.getBoundingClientRect();
+    const start = glideFrom(from, glyph, box), end = glideFrom(line, glyph, box);
+    if (!start || !end) return copy.remove();
+    const transform = g => `translate(${g.x}px,${g.y}px) scale(${g.s})`;
+    copy.style.transform = transform(start);
+    copy.style.setProperty('--glide', transform(end));
+    row.classList.add('zoom-landing');
+    const clear = () => { copy.remove(); row.classList.remove('zoom-landing'); };
+    copy.addEventListener('animationend', clear);
+    copy.addEventListener('animationcancel', clear);
+  });
+}
+
 // Fit the zoomed point's title inside its max height (--zoom-title-max). Shrink the font
 // from the CSS start size (--zoom-title-size, 30px desktop / 22px mobile) down to the
 // body-text floor; if it still overflows at the floor, the CSS max-height + overflow-y
@@ -11625,8 +11664,7 @@ function clipboardFailMessage(door, n, mod) {
 function zoomOut() {
   if (!zoomRoot.id) return;
   const path = pathTo(zoomRoot.id);
-  zoomRoot.to((!path || path.length <= 2) ? null : (path[path.length-2].id === root.id ? null : path[path.length-2].id));
-  render();
+  returnToAncestor((!path || path.length <= 2) ? null : (path[path.length-2].id === root.id ? null : path[path.length-2].id));
 }
 
 function renderBreadcrumb() {
@@ -11638,11 +11676,11 @@ function renderBreadcrumb() {
     const s = document.createElement('span'); s.className = 'crumb-step';
     s.append(mkCrumb(label, fn), mkSep()); bar.appendChild(s); return s;
   };
-  step('Home', () => zoomTo(null));
+  step('Home', () => returnToAncestor(null));
   const more = step('…', () => showFoldedCrumbs(bar));
   more.id = 'crumb-more'; more.hidden = true;
   more.firstChild.setAttribute('role', 'button'); more.firstChild.setAttribute('aria-haspopup', 'menu');
-  path.slice(1,-1).forEach(a => step(crumbLabel(a), () => zoomTo(a.id)));
+  path.slice(1,-1).forEach(a => step(crumbLabel(a), () => returnToAncestor(a.id)));
   const ce = mkCrumb(crumbLabel(path[path.length-1]), null); ce.classList.add('current'); bar.appendChild(ce);
   requestAnimationFrame(fitBreadcrumb);
 }

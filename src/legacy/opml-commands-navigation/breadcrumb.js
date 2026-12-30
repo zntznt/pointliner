@@ -1,8 +1,7 @@
 function zoomOut() {
   if (!zoomRoot.id) return;
   const path = pathTo(zoomRoot.id);
-  zoomRoot.to((!path || path.length <= 2) ? null : (path[path.length-2].id === root.id ? null : path[path.length-2].id));
-  render();
+  returnToAncestor((!path || path.length <= 2) ? null : (path[path.length-2].id === root.id ? null : path[path.length-2].id));
 }
 
 function renderBreadcrumb() {
@@ -14,11 +13,11 @@ function renderBreadcrumb() {
     const s = document.createElement('span'); s.className = 'crumb-step';
     s.append(mkCrumb(label, fn), mkSep()); bar.appendChild(s); return s;
   };
-  step('Home', () => zoomTo(null));
+  step('Home', () => returnToAncestor(null));
   const more = step('…', () => showFoldedCrumbs(bar));
   more.id = 'crumb-more'; more.hidden = true;
   more.firstChild.setAttribute('role', 'button'); more.firstChild.setAttribute('aria-haspopup', 'menu');
-  path.slice(1,-1).forEach(a => step(crumbLabel(a), () => zoomTo(a.id)));
+  path.slice(1,-1).forEach(a => step(crumbLabel(a), () => returnToAncestor(a.id)));
   const ce = mkCrumb(crumbLabel(path[path.length-1]), null); ce.classList.add('current'); bar.appendChild(ce);
   requestAnimationFrame(fitBreadcrumb);
 }

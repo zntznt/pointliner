@@ -14382,6 +14382,54 @@ test('opening a point: its line becomes the title, and stays still when it shoul
   await pg.emulateMedia({ reducedMotion: null });
 });
 
+test('returning to an ancestor: the title lands on its own line without moving the editor', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const back = mode => pg.evaluate(async mode => {
+    const parent = mkNode('Parent'), point = mkNode('Point'), child = mkNode('Inside');
+    root.children = [mkNode('Before'), parent];
+    parent.children = [mkNode('Sibling'), point]; point.children = [child];
+    parent.collapsed = mode === 'hidden';
+    if (mode === 'below') root.children.unshift(...Array.from({ length: 60 }, () => mkNode('Above')));
+    buildIndex(root); markDirty(); zoomTo(point.id); focusNode(child.id);
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    const title = firstCharRect(document.querySelector('.zoom-title'));
+    if (mode === 'escape') document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    else document.querySelector('#breadcrumb-row .crumb').click();
+    if (mode === 'interrupt') zoomTo(point.id);
+    await new Promise(requestAnimationFrame);
+    const copy = document.querySelector('.zoom-return');
+    if (!copy) return null;
+    const row = document.querySelector(`.node-content[data-id="${point.id}"]`);
+    const [motion] = copy.getAnimations();
+    const offset = (time, dest) => {
+      motion.pause(); motion.currentTime = time;
+      const rect = firstCharRect(copy);
+      return Math.max(...['left', 'top', 'height'].map(k => Math.abs(rect[k] - dest[k])));
+    };
+    const start = offset(0, title), end = offset(motion.effect.getTiming().duration, firstCharRect(row));
+    const focus = document.activeElement.dataset.id === child.id;
+    motion.finish();
+    return { start, end, focus, inert: copy.inert, correctRoot: zoomRoot.id === (mode === 'escape' ? parent.id : null) };
+  }, mode);
+  for (const mode of ['escape', 'home']) {
+    const result = await back(mode);
+    assert.ok(result?.correctRoot && result.inert, mode);
+    assert.ok(result.start < 1 && result.end < 1, JSON.stringify(result));
+    if (mode === 'escape') assert.ok(result.focus);
+    await pg.waitForSelector('.zoom-return,.zoom-landing', { state: 'detached', timeout: 2000 });
+  }
+  await pg.setViewportSize({ width: 390, height: 844 });
+  await settle(pg);
+  const narrow = await back('home');
+  assert.ok(narrow && narrow.start < 1 && narrow.end < 1, JSON.stringify(narrow));
+  assert.equal(await back('below'), null);
+  assert.equal(await back('hidden'), null);
+  assert.equal(await back('interrupt'), null);
+  await pg.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal(await back('home'), null);
+});
+
 test('standalone distribution: index.html alone computes and reloads offline', { skip: skip() }, async t => {
   if (!browser) assert.fail(launchErr || 'no browser was launched');
   const dir = mkdtempSync(join(tmpdir(), 'pl-standalone-'));
