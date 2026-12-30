@@ -1,5 +1,6 @@
 
 document.addEventListener('keydown', e => {
+  if (isImeKey(e)) return;
   const ctrl = e.ctrlKey || e.metaKey;
   if (e.key==='Escape' && fileMenu.classList.contains('on')) { e.preventDefault(); closeFileMenuToCaret(); return; }
   if (e.key==='Escape' && menuPointId()) { e.preventDefault(); hideBpop(); return; }   // a right-clicked menu: focus is still on the bullet

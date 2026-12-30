@@ -362,8 +362,8 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 #accent-row.fm-search-hidden{display:none}    /* the color swatches have no searchable text: hidden while searching */
 /* header */
 /* #603: the doc-identity block now lives at the top of the Document category pane (not a menu-wide
-   header), so it sits flush with the pane padding and uses a divider below it before the actions. */
-.fm-head{display:flex;align-items:center;gap:10px;padding:2px 2px 12px;border-bottom:1px solid var(--bdr);margin-bottom:8px}
+   header). Its chip and text share the .cmd-item icon and label edges; a divider precedes the actions. */
+.fm-head{display:flex;align-items:center;gap:8px;padding:2px 2px 12px 10px;border-bottom:1px solid var(--bdr);margin-bottom:8px}
 .fm-head .cmd-icon{background:var(--acc);color:var(--acc-fg)}
 .fm-head-info{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
 .fm-title{font-size:var(--fs-lg);font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg);cursor:text;border-radius:var(--r-sm);padding:0 4px;margin:0 -4px}/* UXP-156: row-level surface → the radius ladder, off the bare 4px (DL §4) */
@@ -2128,7 +2128,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .fm-tier-ind:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .guide-search{flex:1;height:32px;border:1px solid var(--bdr-ui);border-radius:var(--r-md);padding:0 12px;font-family:inherit;font-size:var(--fs-md);background:var(--bg);color:var(--fg);min-width:0}
 .guide-search::placeholder{color:var(--muted)}
-.guide-search:focus{outline:2px solid var(--acc);outline-offset:-1px}
+.guide-search:focus,.guide-topics:focus-visible{outline:2px solid var(--acc);outline-offset:-1px}
 .guide-close{order:1;/* before the search in the DOM, so Tab from it still reaches the topics */flex-shrink:0;width:28px;height:28px;font-size:var(--fs-lg)}
 .guide-body{display:flex;flex:1;overflow:hidden;min-height:0}
 .guide-nav{width:194px;flex-shrink:0;overflow-y:auto;border-right:1px solid var(--bdr);padding:6px}
@@ -2246,7 +2246,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .guide-topics{display:none}
 @media(max-width:600px){
   .guide-body{flex-direction:column}
-  .guide-header{gap:8px;padding:8px 10px}
+  .guide-header{gap:8px;padding:8px 12px}
   .guide-header .guide-search{font-size:var(--fs-xl)}
   .guide-pane{min-height:0;--pane-x:12px;--pane-b:16px;padding-top:12px}
   #file-menu #fm-nav{display:flex;flex-wrap:wrap;width:100%;border-right:0;border-bottom:1px solid var(--bdr);padding:4px;max-height:32%}
@@ -2255,6 +2255,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
   .guide-topics{display:block;flex:none;margin:12px 12px 0;min-width:0;height:40px;padding:0 8px;border:1px solid var(--bdr-ui);border-radius:var(--r-md);font:inherit;font-size:var(--fs-xl);background:var(--bg);color:var(--fg)}
   .guide-topics:disabled{display:none}
 }
+@media(max-width:360px){#fm-nav .guide-nav-btn{padding-inline:4px}}/* all five tabs on one line at 320 */
 @media(max-width:460px) and (min-height:480px){
   .guide-header{flex-wrap:wrap}
   .guide-close{order:0;margin-left:auto}
@@ -2603,6 +2604,8 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
    side insets apply too: on the fixed bars, and on body for the outline (both 0 off a notch) */
 #toolbar,body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
 #edit-bar{padding-left:calc(8px + env(safe-area-inset-left));padding-right:calc(8px + env(safe-area-inset-right))}
+#edit-bar.eb-tight{padding-top:2px;padding-bottom:2px;box-shadow:none}   /* the keyboard covers the bottom inset, and a shadow would tint the one visible line */
+html:has(body.eb-on){overflow-anchor:none}   /* anchoring fights our scroll correction in the virtualized outline, creeping every frame */
 #quick-bar{padding-left:calc(10px + env(safe-area-inset-left));padding-right:calc(10px + env(safe-area-inset-right))}
 #fn-panel{padding-bottom:env(safe-area-inset-bottom)}
 #node-sel-bar{bottom:calc(72px + env(safe-area-inset-bottom))}
@@ -3246,7 +3249,7 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
         <div class="cmd-item" id="btn-save"><div class="cmd-icon" id="save-icon" data-fa="fa-solid fa-floppy-disk" data-fb="↓">↓</div><div class="cmd-info"><span class="cmd-label" id="save-label">Save</span><span class="cmd-desc" id="save-desc">Save to this file</span></div><span class="cmd-key" id="key-save">⌘S</span></div>
         <div class="cmd-item" id="btn-save-as"><div class="cmd-icon" data-fa="fa-solid fa-copy" data-fb="⧉">⧉</div><div class="cmd-info"><span class="cmd-label">Save as…</span><span class="cmd-desc" id="save-as-desc">Save a copy as a separate file</span></div></div>
         <div class="cmd-item" id="btn-restore" style="display:none"><div class="cmd-icon" data-fa="fa-solid fa-clock-rotate-left" data-fb="↺">↺</div><div class="cmd-info"><span class="cmd-label">Restore earlier version</span><span class="cmd-desc">Kept automatically as you work; available once there is an earlier version to restore</span></div></div>
-        <div class="cmd-item" id="btn-browser-copies"><div class="cmd-icon" data-fa="fa-solid fa-copy" data-fb="⧉">⧉</div><div class="cmd-info"><span class="cmd-label">Recover browser copies…</span><span class="cmd-desc">Preview and download without replacing this document</span></div></div>
+        <div class="cmd-item" id="btn-browser-copies"><div class="cmd-icon" data-fa="fa-solid fa-download" data-fb="⇩">⇩</div><div class="cmd-info"><span class="cmd-label">Recover browser copies…</span><span class="cmd-desc">Preview and download without replacing this document</span></div></div>
         <div class="cmd-item" id="btn-workspace" style="display:none"><div class="cmd-icon" id="workspace-icon" data-fa="fa-solid fa-folder-plus" data-fb="▣">▣</div><div class="cmd-info"><span class="cmd-label" id="workspace-label">Connect a folder…</span><span class="cmd-desc" id="workspace-desc">Auto-save every document, switch between them, reopen later</span></div></div>
         <div class="cmd-item" id="btn-workspace-switch" style="display:none"><div class="cmd-icon" data-fa="fa-solid fa-table-list" data-fb="▤">▤</div><div class="cmd-info"><span class="cmd-label">Switch document…</span><span class="cmd-desc">List, open and create documents in the folder</span></div></div>
         <div class="cmd-item" id="btn-workspace-disconnect" style="display:none"><div class="cmd-icon" data-fa="fa-solid fa-folder-minus" data-fb="▣">▣</div><div class="cmd-info"><span class="cmd-label">Disconnect folder</span><span class="cmd-desc" id="workspace-dc-desc">Stop auto-saving. Your documents stay on disk</span></div></div>
@@ -4826,22 +4829,33 @@ function childPropNumber(child, prop) {
   if (n !== null || !raw0) return n;
   return propExprValue(raw0, rowPropVars(child));   // #1317/#1656: else a formula value ("60 * 3.50", "gal * ppg") computes
 }
+// Explicit children keeps its Explain label but walks the same rows as an implicit scope.
+function isChildAuditScope(scopeLabel) {
+  return !scopeLabel || scopeLabel === 'children';
+}
+
 // #809: does an aggregated property in `expr` skip a child's NON-EMPTY, non-numeric value?
 // A check must ERROR over a skipped value ("12o", stray text), never silently pass a sum
 // computed around the hole — the exact silent-wrong-success P4 exists to prevent. Bare
 // idents only (dotted base.col totals aggregate a base, not children — different animal);
 // date-shaped values parse to epoch-days, so they never flag. Pure; Node-testable.
 function aggHasSkippedValues(node, expr) {
-  let bad = false;
+  return !!firstSkippedChildTerm(node, auditTerms(expr));
+}
+
+function firstSkippedChildTerm(node, terms) {
   // Keep this render/check path local: never run a search for an Explain affordance.
-  for (const { prop, depth, scopeLabel } of auditTerms(expr)) {
-    if (scopeLabel) continue;   // new Explain scopes must not add render walks
+  for (const term of terms) {
+    const { prop, depth, scopeLabel } = term;
+    let bad = false;
+    if (!isChildAuditScope(scopeLabel)) continue;
     for (const ch of collectScoped(node, depth)) {
       const p = (ch.props || []).find(x => (x.key || '').trim().toLowerCase() === prop.toLowerCase());
       if (p && String(p.val).trim() !== '' && childPropNumber(ch, prop) === null) bad = true;
     }
+    if (bad) return term;
   }
-  return bad;
+  return null;
 }
 
 // #1863: the rollup words (reducer names and scope keywords) lowercased, outside "quoted queries".
@@ -4887,15 +4901,11 @@ function isAuditableAgg(expr) {
   return auditTerms(expr).length > 0;
 }
 function auditAgg(node, expr) {
-  // The partial-value render path also calls auditAgg for a skipped child
-  // value. Preserve the existing child term in mixed expressions, so that
-  // path never turns into a document/folder walk.
-  let match;
-  for (const candidate of auditTerms(expr)) {
-    if (!candidate.scopeLabel) { match = candidate; break; }
-    if (!match) match = candidate;
-  }
-  if (!match || !node) return null;
+  const terms = auditTerms(expr);
+  if (!terms.length || !node) return null;
+  // Explain the term that caused the warning, not an unrelated complete total.
+  const local = terms.filter(t => isChildAuditScope(t.scopeLabel));
+  const match = (local.length > 1 && firstSkippedChildTerm(node, local)) || local[0] || terms[0];
   const { query, ...info } = match;
   const { fn, prop, depth, scopeLabel } = info;
   const contributors = [], missing = [];
@@ -4908,7 +4918,7 @@ function auditAgg(node, expr) {
     if (value !== null) contributors.push({ ...row, value });
     else {
       const has = (c.props || []).some(p => (p.key || '').trim().toLowerCase() === prop.toLowerCase());
-      const miss = { ...row, reason: has ? 'not a number' : 'no ' + prop, hidden: null };
+      const miss = { ...row, hasProperty: has, reason: has ? 'not a number' : 'no ' + prop, hidden: null };
       missing.push(miss);
       return miss;
     }
@@ -4935,6 +4945,13 @@ function auditAgg(node, expr) {
   return { ...info, contributors, missing, result,
            hiddenTotal: missing.reduce((t, x) => t + (x.hidden ? x.hidden.sum : 0), 0) };
 }
+
+// Once a non-empty invalid value triggers the partial cue, include blank values
+// too, but not rows without the property. Never infer membership from dialog copy.
+function auditNonNumericRows(audit) {
+  return (audit?.missing || []).filter(row => row.hasProperty);
+}
+
 // #1284: the value a scope-excluded point is HIDING, as { count, sum } or null. Walks the point's
 // whole subtree and counts only descendants the rollup did NOT already see, so a row that is itself
 // a contributor is never double-reported. Pure; no DOM (the caller supplies the in-scope set).
@@ -18884,7 +18901,8 @@ function openCaptureDialog(slot) {   // name kept: still the single entry point 
   btn.classList.add('active'); btn.setAttribute('aria-pressed', 'true');
   document.getElementById('qb-capture')?.setAttribute('aria-pressed', 'true');   // #566: the quick-bar twin mirrors
   renderCaptureStrip();
-  requestAnimationFrame(() => document.getElementById('cap-input')?.focus());
+  // Ask for the touch keyboard while the opening tap is still active.
+  if (IS_TOUCH) document.getElementById('cap-input')?.focus();
 }
 // #1519: which keys a transient strip's input lets THROUGH to the global handler. A plain key in
 // the box is an EDIT, not a command, and stays; undo/redo and the strip's OWN toggle, which §3
@@ -19072,7 +19090,7 @@ function autoGrowCapInput(el) { el.style.height = 'auto'; el.style.height = Math
 
 function capInputKeydown(e) {
   // Candidate selection belongs to the IME, not Capture or the document shortcuts.
-  if (e.isComposing || e.keyCode === 229) { e.stopPropagation(); return; }
+  if (isImeKey(e)) { e.stopPropagation(); return; }
   // ⌘/Ctrl+Shift+<N> switches the target slot in place (no reopen). e.code so macOS
   // Option-glyphs don't apply; stopPropagation so the global handler doesn't also fire.
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && /^Digit[0-9]$/.test(e.code)) {
@@ -19344,6 +19362,7 @@ function renderJournalStrip() {
   input.spellcheck = true;
   input.addEventListener('input', () => { input.dataset.typed = '1'; journalDraft = input.value; goBtn.disabled = !input.value.trim(); autoGrowCapInput(input); });
   input.addEventListener('keydown', e => {
+    if (isImeKey(e)) { e.stopPropagation(); return; }
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); doJournalAdd(); }
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeJournalStrip(); } // #1515: a handled key stops here; draft survives (§6)
     else if (!stripKeyEscapes(e)) e.stopPropagation();   // #1519: edits stay, listed global chords pass
@@ -19651,6 +19670,7 @@ function renderChronicleStrip() {
   input.spellcheck = true;
   input.addEventListener('input', () => { input.dataset.typed = '1'; chronicleDraft = input.value; goBtn.disabled = !input.value.trim(); autoGrowCapInput(input); });
   input.addEventListener('keydown', e => {
+    if (isImeKey(e)) { e.stopPropagation(); return; }
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); doChronicleAdd(); }
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeChronicleStrip(); }   // #1515: a handled key stops here
     else if (!stripKeyEscapes(e)) e.stopPropagation();   // #1519: edits stay, listed global chords pass
@@ -23389,10 +23409,14 @@ const INLINE_MENU_NAV = [
     canApply: () => !!emojiPicker.state?.engaged },
 ];
 
+// Returning from the editor still lets the key bubble to document shortcuts.
+// Both handlers must yield to the IME without cancelling candidate selection.
+function isImeKey(e) {
+  return e.isComposing || e.keyCode === 229;
+}
+
 function onKeyDown(e, id, content) {
-  // IME guard: while composing (CJK/IME), Enter/Tab/Backspace belong to the
-  // candidate selection, not the structural editor — let the IME own every key.
-  if (e.isComposing || e.keyCode === 229) return;
+  if (isImeKey(e)) return;
   const ctrl = e.ctrlKey || e.metaKey;
   // Static-table "Convert to base": keyboard activation of the focused ▦ button, the
   // P3-2 keydown path beside its mousedown handler. (Tab-focus itself rides UXP-14.)
@@ -24308,6 +24332,9 @@ function updateEditBar() {
 // Lift the bar to sit just above the on-screen keyboard. visualViewport shrinks when the
 // keyboard is up; its offsetTop+height is the visible bottom. Fall back to bottom:0.
 function positionEditBar() {
+  const vv = window.visualViewport;
+  editBar.classList.toggle('eb-tight', IS_TOUCH && vv?.scale === 1 &&
+    window.innerWidth > window.innerHeight && vv.height < 130);
   editBar.style.bottom = keyboardInset() + 'px';
   reseatToast();
 }
@@ -24412,19 +24439,30 @@ document.addEventListener('focusout', e => {
 });
 // Safari can finish panning after input. Recheck once, never chase a reader's swipe.
 if (IS_TOUCH && window.visualViewport) {
-  let pending;
-  const cancel = () => clearTimeout(pending);
+  const vv = window.visualViewport;
+  let pending, width = vv.width, rotating = false;
+  const cancel = () => { clearTimeout(pending); rotating = false; };
   document.addEventListener('pointerdown', cancel, true);
-  document.addEventListener('input', e => {
-    const el = e.target;
-    if (!el.matches?.('.node-content[data-editing]')) return;
+  const recheck = (el, rotation = false) => {
+    if (!el?.matches?.('.node-content[data-editing]')) return;
     cancel();
+    rotating = rotation;
     pending = setTimeout(() => {
+      rotating = false;
       if (el !== document.activeElement || !editBar.classList.contains('on') || window.visualViewport.scale > 1) return;
       positionEditBar();
       keepCaretInView(el);
     }, 120);
-  }, true);
+  };
+  document.addEventListener('input', e => recheck(e.target), true);
+  // Rotation can shrink the keyboard inset. Wait out the trailing height resizes,
+  // but never start a correction for a pan, a keyboard-only resize or a pinch.
+  vv.addEventListener('resize', () => {
+    if (vv.scale !== 1) return cancel();
+    const changed = vv.width !== width;
+    width = vv.width;
+    if (changed || rotating) recheck(document.activeElement, true);
+  });
 }
 // Both events matter: 'resize' fires when the keyboard opens/closes, but scrolling with
 // the keyboard up changes visualViewport.offsetTop via 'scroll' only — without it the bar
@@ -27825,7 +27863,7 @@ function keepPageKeys(e, card) {
     if (!(el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY))) continue;
     if (el.hasAttribute('tabindex')) return;
     const tab = k => {   // to the stop beside it, by hand: Firefox steps from here straight out of the window
-      if (k.key !== 'Tab' || k.target !== el || k.defaultPrevented) return;
+      if (k.key !== 'Tab' || k.target !== el || k.defaultPrevented || isImeKey(k)) return;
       const stops = [...card.querySelectorAll(FOCUSABLE_SEL)].filter(s => s.getClientRects().length);
       const after = s => el.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING;
       const to = k.shiftKey ? stops.filter(s => !after(s)).at(-1) || stops.at(-1) : stops.find(after) || stops[0];
@@ -27846,6 +27884,7 @@ ioBack.addEventListener('mousedown', e => {
 // Escape: universal cancel for ANY open io-card dialog (P1-3 outward-resolve order).
 // Routed through the session so every dialog gets Esc-to-close for free.
 ioBack.addEventListener('keydown', e => {
+  if (isImeKey(e)) return;
   if (e.key === 'Escape') {
     if (dialogSession.isOpen()) { e.preventDefault(); e.target === ioCard && ioCard.classList.contains('builder-open') ? builderStepBack() : dialogSession.cancel(); }
     return;
@@ -34077,7 +34116,7 @@ function renderMathPill(key, m, opts = {}) {
   if (aggHasSkippedValues(cookieNode, m.expr)) {
     // aggHasSkippedValues is the cheap gate; the walk only runs on the rare pill that has a hole.
     const audit = auditAgg(cookieNode, m.expr);
-    const skipped = (audit?.missing || []).filter(x => x.reason === 'not a number');
+    const skipped = auditNonNumericRows(audit);
     const n = skipped.length;
     const prop = audit?.prop || 'value';
     const names = skipped.slice(0, 2).map(x => x.title).filter(Boolean);
@@ -37360,7 +37399,9 @@ function keepCaretInView(el) {
   const vv = window.visualViewport;
   const rootTop = vv?.offsetTop && Number.isFinite(vv.pageTop) ? document.documentElement.getBoundingClientRect().top : undefined;
   const [viewTop, viewBottom] = caretViewBand(vv, window.innerHeight, bar, rootTop);
-  const d = caretScrollDelta(r.top, r.bottom, viewTop, viewBottom, CARET_KEEP_MARGIN);
+  // In a one-line landscape viewport, leave a few pixels on either side of the caret.
+  const margin = bar && editBar.classList.contains('eb-tight') ? 4 : CARET_KEEP_MARGIN;
+  const d = caretScrollDelta(r.top, r.bottom, viewTop, viewBottom, margin);
   if (d) window.scrollBy(0, d);
 }
 // #1883: Safari can report a keyboard pan in offsetTop even when client rects
@@ -42099,6 +42140,7 @@ function chipAriaLabel(label) {
   });
 })();
 document.getElementById('search-box').addEventListener('keydown', e => {
+  if (isImeKey(e)) { e.stopPropagation(); return; }
   if (e.key === 'Escape') {
     document.getElementById('search-box').value = '';
     applySearch('');
@@ -42846,10 +42888,12 @@ function keyIsForWindow(e) {
 document.addEventListener('keydown', e => {
   const top = WINDOW_LAYERS.map(id => document.getElementById(id)).find(el => el.classList.contains('on'));
   const behind = !!e.target.closest?.('#outline'), nowhere = e.target === document.body;
-  if (!top || e.isComposing || !(behind || (nowhere && (e.key === 'Tab' || e.key === 'Escape')))) return;
+  if (!top || e.isComposing) return;
+  // A first IME key behind a window must return focus, not type through or cancel the window.
+  if (!behind && !(nowhere && !isImeKey(e) && (e.key === 'Tab' || e.key === 'Escape'))) return;
   e.preventDefault(); e.stopPropagation();
   const pane = top.querySelector('.builder-pane');   // All commands: its pane knows an open form from the window
-  if (e.key === 'Escape') { (pane || top.querySelector('[aria-modal]') || top).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); return; }
+  if (e.key === 'Escape' && !isImeKey(e)) { (pane || top.querySelector('[aria-modal]') || top).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); return; }
   const stops = [...top.querySelectorAll(FOCUSABLE_SEL)].filter(el => el.getClientRects().length);
   (stops.find(el => pane?.contains(el) && el.matches('input, textarea')) || stops.find(el => el.matches('.guide-search')) || stops.find(el => !el.closest('.io-head')) || stops[0])?.focus();
 }, true);
@@ -45878,6 +45922,7 @@ fileMenu.addEventListener('keydown', e => {
   const search = document.getElementById('fm-search');
   const active = document.activeElement;
   const onSearch = active === search;
+  if (onSearch && isImeKey(e)) { e.stopPropagation(); return; }
   const onNav = !!active?.classList?.contains('guide-nav-btn');
   const rows = fmItems();
   const navBtns = fmNavBtns();
@@ -48326,6 +48371,7 @@ function openGuide(initialId) {
     sayFilter(vis.length);   // P4-4/P3-5: the list changed under a caret that never moved
   });
   searchEl.addEventListener('keydown', e => {
+    if (isImeKey(e)) { e.stopPropagation(); return; }
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (topics.offsetWidth) { topics.focus(); return; }
@@ -49866,6 +49912,7 @@ function builderStepBack() {
 }
 
 document.addEventListener('keydown', e => {
+  if (isImeKey(e)) return;
   const ctrl = e.ctrlKey || e.metaKey;
   if (e.key==='Escape' && fileMenu.classList.contains('on')) { e.preventDefault(); closeFileMenuToCaret(); return; }
   if (e.key==='Escape' && menuPointId()) { e.preventDefault(); hideBpop(); return; }   // a right-clicked menu: focus is still on the bullet
@@ -52663,7 +52710,7 @@ async function openBrowserCopies(fromWelcome = false, inventory = null) {
   const cancel = fromWelcome ? () => openStarterGallery({ welcome: true }) : closeIo;
   ioCard.classList.remove('welcome');
   if (!fromWelcome) logoBtn.focus({ preventScroll: true });
-  const _shell = openDialogShell({ icon: { fa: 'fa-solid fa-copy', fb: '⧉' }, title, onCancel: cancel });
+  const _shell = openDialogShell({ icon: { fa: 'fa-solid fa-download', fb: '⇩' }, title, onCancel: cancel });
   const status = document.createElement('p');
   status.className = 'io-lede'; status.setAttribute('role', 'status');
   status.textContent = 'Looking for copies in this browser…';

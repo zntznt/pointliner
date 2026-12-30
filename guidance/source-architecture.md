@@ -59,12 +59,18 @@ registrations and other top-level work, use [manifest order](../src/manifest.jso
 | [Tree editing and history](../src/legacy/tree-editing-history/) | Start with `point-structure.js`, `split-merge.js` or `undo-history.js` for point changes. |
 | [Generators and indexes](../src/legacy/generation-indexes/) | Follow `grammar-expansion.js` to `grammar-runs.js`. For links, start at `title-link-indexes.js` or `cross-document-index.js`. |
 | [Markdown and tables](../src/legacy/markdown-generators-tables/) | Start at `inline-markdown.js` or `block-markdown.js`. Table evaluation is separate from the rendered grid. |
-| [Point semantics](../src/legacy/point-semantics/) | See `todo-states.js` for task states and `aggregation-scope.js` for which points count. |
+| [Point semantics](../src/legacy/point-semantics/) | See `todo-states.js` for task states and `aggregation-scope.js` for property values and rollup formatting. [Scope depth and traversal](../src/core/aggregation-scope.mjs) select descendants in preorder; callers decide whether to include the point itself. See [direct tests](../tests/core/aggregation-scope.test.mjs). |
 | [Units, appearance and dates](../src/legacy/units-appearance-dates/) | Calendar arithmetic, agenda collection and layout, recurring tasks, and variable resolution have separate files. |
 | [Commands and dialogs](../src/legacy/command-menus-dialog-shell/) | Follow `slash-menu.js` to `slash-apply.js`. For dialog lifecycle, start at `dialog-controls.js`. |
 | [Notes and properties](../src/legacy/notes-properties-dialogs/) | Start at `notes.js` or `property-editor.js`. Calendar, units and pack editors have separate files. |
-| [Refile and capture](../src/legacy/refile-capture-strips/) | Start with `refile-targets.js` for destinations or `capture-strip.js` for quick entry. `journal-strip.js` submits notes; `journal-navigation.js` opens the destination. |
+| [Refile and capture](../src/legacy/refile-capture-strips/) | Start with `refile-targets.js` for destinations or `capture-strip.js` for quick entry. `stripKeyEscapes` reads the event and textarea edit flag; [strip-keys.mjs](../src/core/strip-keys.mjs) decides which chords reach global shortcuts ([direct tests](../tests/core/strip-keys.test.mjs)). `journal-strip.js` submits notes; `journal-navigation.js` opens the destination. |
 | [Document model](../src/legacy/document-model.js) | Shared document state and file binding remain in one file. The strict-mode preamble is also a single file. |
+
+For partial totals, `point-semantics/aggregation-audit.js` keeps two decisions
+separate. A nonempty invalid value triggers the cue (`aggHasSkippedValues`).
+Once triggered, `auditNonNumericRows` selects missing rows with the property,
+including blanks, without reading Explain's reason text. The math pill
+(`math-variables-authoring/math-pill.js`) formats the count and names.
 
 File boundaries preserve listener order. In `input-interaction/`, the point selection
 buttons are wired in `format-toolbar.js`, and the initial `updateQuickBar()` call

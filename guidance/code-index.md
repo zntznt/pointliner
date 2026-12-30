@@ -214,7 +214,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## depth scope: the shared "how deep" vocabulary (UXP-159)
 
-[`src/legacy/point-semantics/aggregation-scope.js`](../src/legacy/point-semantics/aggregation-scope.js)
+[`src/core/aggregation-scope.mjs`](../src/core/aggregation-scope.mjs)
 
 - `resolveScopeDepth` — One closed set of scope tokens, honored by every child-scoped rollup (property
 - `collectScoped` — Gather descendants of `node` down to `depth` levels (depth 1 = direct children,
@@ -241,11 +241,14 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/point-semantics/aggregation-audit.js`](../src/legacy/point-semantics/aggregation-audit.js)
 
+- `isChildAuditScope` — Explicit children keeps its Explain label but walks the same rows as an implicit scope.
 - `aggHasSkippedValues` — #809: does an aggregated property in `expr` skip a child's NON-EMPTY, non-numeric value?
+- `firstSkippedChildTerm`
 - `foldAggCase` — #1863: the rollup words (reducer names and scope keywords) lowercased, outside "quoted queries".
 - `auditTerms` — Shape only: no document access on the eligibility path. Consume quoted strings
 - `isAuditableAgg`
 - `auditAgg`
+- `auditNonNumericRows` — Once a non-empty invalid value triggers the partial cue, include blank values
 - `hiddenBelowScope` — #1284: the value a scope-excluded point is HIDING, as { count, sum } or null. Walks the point's
 - `auditHiddenNote` — #1284: how a hidden-value row reads. Named separately so the copy is pinnable and says the AMOUNT,
 - `auditTitle` — A point's plain title for the audit rows: drop pill tokens ([[type:key]]) and any {…} bodies, then a
@@ -1410,7 +1413,13 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `captureOpen` — Capture lives in a TOOLBAR STRIP (like the agenda), not a modal — you can insert without
 - `captureManage`
 - `openCaptureDialog` — Open (or re-target) the strip for `slot` (default: first non-empty slot, else 1). If a slot
+
+[`src/core/strip-keys.mjs`](../src/core/strip-keys.mjs)
+
 - `stripChordPasses` — #1519: which keys a transient strip's input lets THROUGH to the global handler. A plain key in
+
+[`src/legacy/refile-capture-strips/capture-strip.js`](../src/legacy/refile-capture-strips/capture-strip.js)
+
 - `stripKeyEscapes` — The live reader: `typed` is stamped on the element by each strip's `input` listener, so a
 - `stripExitPlan` — #1515: ONE way back out of a toolbar strip, shared by capture, journal and chronicle. Each
 - `stripReturnFocus`
@@ -1737,6 +1746,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 - `hideInlineMenus` — Close every caret-anchored picker + the brace preview in one call. The menus re-derive
 - `INLINE_MENU_NAV` — The single-column inline picker menus, data-driving their identical ↓/↑/Enter/Tab/Escape
+- `isImeKey` — Returning from the editor still lets the key bubble to document shortcuts.
 - `onKeyDown`
 
 ## multi-select

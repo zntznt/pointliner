@@ -71,6 +71,42 @@ export function registerDialogLifecycleTests({ test, skip, fresh, waitFn, seedOv
   const differ = (seen, want, usual) => Object.entries(seen).flatMap(([name, row]) => Object.entries(row)
     .filter(([how, got]) => got !== (want[name]?.[how] ?? usual)).map(([how, got]) => `${name}, ${how}: "${got}", expected "${want[name]?.[how] ?? usual}"`));
 
+  test('the pack dialog leaves Escape and Tab to the IME until composition ends', { skip: skip() }, async () => {
+    const pg = await fresh();
+    await start(pg); await run(pg, drivers.openDataPackManager); await up(pg);
+    await pg.locator('#io-card .io-foot .primary').click();
+    await frames(pg);
+    const press = (key, flags = {}) => pg.evaluate(init =>
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })),
+    { key, ...flags });
+    const name = '#pack-fld-0', save = '#io-card .io-foot .primary';
+    for (const flags of [{ isComposing: true }, { keyCode: 229 }]) {
+      await pg.focus(name);
+      assert.equal(await press('Escape', flags), true);
+      assert.ok(await pg.evaluate(sel => document.activeElement.matches(sel), name));
+      await pg.focus(save);   // last stop: ordinary Tab wraps
+      assert.equal(await press('Tab', flags), true);
+      assert.ok(await pg.evaluate(sel => document.activeElement.matches(sel), save));
+      await pg.evaluate(() => document.activeElement.blur());   // document capture would relay Escape
+      assert.equal(await press('Escape', flags), true);
+      assert.ok(await pg.evaluate(() => ioBack.classList.contains('on')));
+    }
+    // Before composition starts, a 229 key must not type through the window.
+    for (const key of ['Process', 'Escape']) {
+      await place(pg, 1, 2);
+      assert.ok(await pg.evaluate(() => !!document.activeElement.closest('#outline')));
+      assert.equal(await press(key, { keyCode: 229 }), false);
+      assert.ok(await pg.evaluate(() => ioBack.classList.contains('on') && ioCard.contains(document.activeElement)));
+    }
+    await pg.focus(save);
+    assert.equal(await press('Tab'), false);
+    assert.ok(await pg.evaluate(() => ioCard.querySelector('.io-head').contains(document.activeElement)));
+    await pg.focus(name);
+    assert.equal(await press('Escape'), false);
+    assert.equal(await state(pg), 'point@5 x1');
+    await pg.close();
+  });
+
   test('every way out of every dialog closes it once and puts focus back where it was', { skip: skip() }, async () => {
     const pg = await fresh(), seen = {};
     for (const [name, d] of Object.entries(DIALOGS)) for (const [how, go] of Object.entries(leave)) {

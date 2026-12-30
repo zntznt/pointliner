@@ -1,19 +1,30 @@
+// Explicit children keeps its Explain label but walks the same rows as an implicit scope.
+function isChildAuditScope(scopeLabel) {
+  return !scopeLabel || scopeLabel === 'children';
+}
+
 // #809: does an aggregated property in `expr` skip a child's NON-EMPTY, non-numeric value?
 // A check must ERROR over a skipped value ("12o", stray text), never silently pass a sum
 // computed around the hole — the exact silent-wrong-success P4 exists to prevent. Bare
 // idents only (dotted base.col totals aggregate a base, not children — different animal);
 // date-shaped values parse to epoch-days, so they never flag. Pure; Node-testable.
 function aggHasSkippedValues(node, expr) {
-  let bad = false;
+  return !!firstSkippedChildTerm(node, auditTerms(expr));
+}
+
+function firstSkippedChildTerm(node, terms) {
   // Keep this render/check path local: never run a search for an Explain affordance.
-  for (const { prop, depth, scopeLabel } of auditTerms(expr)) {
-    if (scopeLabel) continue;   // new Explain scopes must not add render walks
+  for (const term of terms) {
+    const { prop, depth, scopeLabel } = term;
+    let bad = false;
+    if (!isChildAuditScope(scopeLabel)) continue;
     for (const ch of collectScoped(node, depth)) {
       const p = (ch.props || []).find(x => (x.key || '').trim().toLowerCase() === prop.toLowerCase());
       if (p && String(p.val).trim() !== '' && childPropNumber(ch, prop) === null) bad = true;
     }
+    if (bad) return term;
   }
-  return bad;
+  return null;
 }
 
 // #1863: the rollup words (reducer names and scope keywords) lowercased, outside "quoted queries".
@@ -59,15 +70,11 @@ function isAuditableAgg(expr) {
   return auditTerms(expr).length > 0;
 }
 function auditAgg(node, expr) {
-  // The partial-value render path also calls auditAgg for a skipped child
-  // value. Preserve the existing child term in mixed expressions, so that
-  // path never turns into a document/folder walk.
-  let match;
-  for (const candidate of auditTerms(expr)) {
-    if (!candidate.scopeLabel) { match = candidate; break; }
-    if (!match) match = candidate;
-  }
-  if (!match || !node) return null;
+  const terms = auditTerms(expr);
+  if (!terms.length || !node) return null;
+  // Explain the term that caused the warning, not an unrelated complete total.
+  const local = terms.filter(t => isChildAuditScope(t.scopeLabel));
+  const match = (local.length > 1 && firstSkippedChildTerm(node, local)) || local[0] || terms[0];
   const { query, ...info } = match;
   const { fn, prop, depth, scopeLabel } = info;
   const contributors = [], missing = [];
@@ -80,7 +87,7 @@ function auditAgg(node, expr) {
     if (value !== null) contributors.push({ ...row, value });
     else {
       const has = (c.props || []).some(p => (p.key || '').trim().toLowerCase() === prop.toLowerCase());
-      const miss = { ...row, reason: has ? 'not a number' : 'no ' + prop, hidden: null };
+      const miss = { ...row, hasProperty: has, reason: has ? 'not a number' : 'no ' + prop, hidden: null };
       missing.push(miss);
       return miss;
     }
@@ -107,6 +114,13 @@ function auditAgg(node, expr) {
   return { ...info, contributors, missing, result,
            hiddenTotal: missing.reduce((t, x) => t + (x.hidden ? x.hidden.sum : 0), 0) };
 }
+
+// Once a non-empty invalid value triggers the partial cue, include blank values
+// too, but not rows without the property. Never infer membership from dialog copy.
+function auditNonNumericRows(audit) {
+  return (audit?.missing || []).filter(row => row.hasProperty);
+}
+
 // #1284: the value a scope-excluded point is HIDING, as { count, sum } or null. Walks the point's
 // whole subtree and counts only descendants the rollup did NOT already see, so a row that is itself
 // a contributor is never double-reported. Pure; no DOM (the caller supplies the in-scope set).

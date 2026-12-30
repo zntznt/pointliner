@@ -64,6 +64,7 @@ function renderChronicleStrip() {
   input.spellcheck = true;
   input.addEventListener('input', () => { input.dataset.typed = '1'; chronicleDraft = input.value; goBtn.disabled = !input.value.trim(); autoGrowCapInput(input); });
   input.addEventListener('keydown', e => {
+    if (isImeKey(e)) { e.stopPropagation(); return; }
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); doChronicleAdd(); }
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeChronicleStrip(); }   // #1515: a handled key stops here
     else if (!stripKeyEscapes(e)) e.stopPropagation();   // #1519: edits stay, listed global chords pass

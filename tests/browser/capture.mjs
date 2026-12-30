@@ -222,6 +222,65 @@ export function registerCaptureTests({ test, skip, fresh, settle }) {
     await pg.close();
   });
 
+  async function checkImeKeys(pg, state, before) {
+    // Simulate the key flags, not an OS candidate window. Even Enter must stay inside the input.
+    for (const flags of [{ isComposing: true }, { keyCode: 229 }]) {
+      for (const key of ['Enter', 'Escape']) {
+        const result = await pg.evaluate(init => {
+          const el = document.activeElement;
+          const parent = el.parentElement;
+          let bubbled = false;
+          const onKey = () => { bubbled = true; };
+          parent.addEventListener('keydown', onKey);
+          const allowed = el.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+          parent.removeEventListener('keydown', onKey);
+          return { allowed, bubbled };
+        }, { key, ...flags });
+        const label = key + ' ' + JSON.stringify(flags);
+        assert.deepEqual(result, { allowed: true, bubbled: false }, label);
+        assert.deepEqual(await state(), before, label);
+      }
+    }
+  }
+
+  async function checkDatedIme(name, id) {
+    const pg = await fresh();
+    await pg.evaluate(name => {
+      if (name === 'Journal') return openJournalStrip();
+      const home = mkNode('World log');
+      root.children.push(home);
+      root.gamelog = { targetId: home.id, cursor: 0 };
+      buildIndex(root); markDirty(); render();
+      openChronicleStrip();
+    }, name);
+    await settle(pg);
+    const input = pg.locator('#' + id);
+    await input.fill('とう');
+    const state = () => pg.evaluate(name => ({
+      focused: document.activeElement.id,
+      draft: name === 'Journal' ? journalDraft : chronicleDraft,
+      open: name === 'Journal' ? journalOpen : chronicleOpen,
+      points: [...nodeMap.values()].filter(n => n.text === 'とう' || n.text === '東京').map(n => n.text),
+      undo: undoStack.length,
+    }), name);
+    const before = await state();
+    assert.deepEqual(before, { focused: id, draft: 'とう', open: true, points: [], undo: before.undo });
+    await checkImeKeys(pg, state, before);
+    await input.fill('東京');
+    await pg.keyboard.press('Enter');
+    await settle(pg);
+    assert.deepEqual(await state(), { ...before, draft: '', points: ['東京'], undo: before.undo + 1 });
+    await pg.keyboard.press('Escape');
+    await settle(pg);
+    assert.equal((await state()).open, false);
+    await pg.close();
+  }
+
+  test('capture: Journal IME keys preserve the draft; ordinary Enter adds once and Escape closes', { skip: skip() }, () =>
+    checkDatedIme('Journal', 'jr-input'));
+  test('capture: Chronicle IME keys preserve the draft; ordinary Enter adds once and Escape closes', { skip: skip() }, () =>
+    checkDatedIme('Chronicle', 'chr-input'));
+
   test('capture: IME candidate keys leave the dated draft intact until ordinary Enter', { skip: skip() }, async () => {
     const pg = await fresh();
     await pg.evaluate(() => { captureDue = 20726; openCaptureDialog(); });
@@ -236,16 +295,7 @@ export function registerCaptureTests({ test, skip, fresh, settle }) {
     assert.equal(before.focused, 'cap-input');
     assert.equal(before.draft, 'とう');
     assert.equal(before.due, 20726);
-    // Simulate the key flags, not an OS candidate window. Escape also has a strip-level listener.
-    for (const flags of [{ isComposing: true }, { keyCode: 229 }]) {
-      for (const key of ['Enter', 'Escape']) {
-        const allowed = await input.evaluate((el, init) => el.dispatchEvent(
-          new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })
-        ), { key, ...flags });
-        assert.equal(allowed, true, key + ' must remain available to the IME');
-        assert.deepEqual(await state(), before);
-      }
-    }
+    await checkImeKeys(pg, state, before);
     await input.fill('東京');
     await pg.keyboard.press('Enter');
     await settle(pg);

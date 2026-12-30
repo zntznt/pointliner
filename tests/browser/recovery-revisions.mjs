@@ -57,6 +57,36 @@ export function registerRecoveryRevisionTests({ test, skip, swOrigin, waitFn, ne
     assert.equal(await rows.locator('button').filter({ hasText: /^Continue$/ }).count(), 0);
   });
 
+  test('Welcome Continue rejects a listed draft after another tab advances its head', { skip: skip() }, async t => {
+    const [reader, writer] = await pages(t, 2);
+    const publish = (revisionId, parentRevisionId, text) => writer.evaluate(async args => {
+      const doc = mkRoot(); doc.docId = 'notes'; doc.children = [mkNode(args.text)];
+      const record = { version: 2, docId: doc.docId, lineageId: 'session', kind: 'live',
+        revisionId: args.revisionId, parentRevisionId: args.parentRevisionId, payload: capturePayloadOf(doc) };
+      const result = await publishRecoveryRevision(record);
+      if (!result.ok) throw Error(result.reason);
+      return JSON.stringify(record);
+    }, { revisionId, parentRevisionId, text });
+
+    const first = await publish('first', null, 'Listed notes');
+    const blank = await reader.evaluate(async () => {
+      await openBrowserCopies(true);
+      return root.docId;
+    });
+    const row = reader.locator('.browser-copy.draft-head').filter({ hasText: 'Listed notes' });
+    await row.locator('summary').click({ timeout: 5000 });
+    // The listed bytes still exist, but only their successor is safe to continue.
+    const next = await publish('next', 'first', 'Newer notes');
+    await row.getByRole('button', { name: 'Continue', exact: true }).click({ timeout: 5000 });
+    await waitFn(reader, () => document.getElementById('flash-hint')?.textContent.includes('browser copies changed'));
+    assert.deepEqual(await reader.evaluate(() =>
+      [_welcomeOpen, root.docId, docIsBlank(root), resumedRevision, diskTargetOpen()]), [true, blank, true, null, false]);
+    assert.deepEqual(await writer.evaluate(async () => {
+      const { candidates, issues } = await readBrowserCopies();
+      return { issues, records: candidates.map(c => c.envelope).sort() };
+    }), { issues: [], records: [first, next].sort() });
+  });
+
   test('#1923 independent opens with the same document id keep separate histories across older tab writes', { skip: skip() }, async t => {
     const tabs = await pages(t, 2);
     const legacy = (pg, text) => pg.evaluate(text => {

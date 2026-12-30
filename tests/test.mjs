@@ -32002,10 +32002,26 @@ test('#809: aggHasSkippedValues flags non-empty non-numeric child values; a chec
   assert.equal(c.aggHasSkippedValues(p, 'sum(cost) <= budget'), false);
   p.children = [kid('8000'), kid('')];                             // blank = deliberately unset — no flag
   assert.equal(c.aggHasSkippedValues(p, 'sum(cost) <= budget'), false);
-  // end-to-end: the check verdict is 'error', not a silent 'pass'
-  const chk = c.mkNode('Budget'); chk.props = [{ key: 'check', val: 'sum(cost) <= 20000' }];
-  chk.children = [kid('8000'), kid('12o')];
-  assert.equal(c.evalCheck(chk, {}), 'error');
+  for (const term of ['sum(cost)', 'sum(cost, children)']) {
+    const check = term + ' <= 20000';
+    const chk = mkCheckNode(check, {}, ['8000', '12o']);
+    assert.equal(c.expandAggExpr(term, chk), '(8000)');
+    assert.equal(c.aggHasSkippedValues(chk, term), true, term);
+    assert.equal(c.evalCheck(chk, {}), 'error', check);
+    assert.equal(c.evalCheck(mkCheckNode(check, {}, ['8000', '120']), {}), 'pass', check);
+  }
+});
+
+test('#1503: a mixed partial audit selects the child term with the skipped value', () => {
+  const p = mkCheckNode(null, {}, ['8000', '12o']);
+  assert.equal(c.aggHasSkippedValues(p, 'sum(cost, self)'), false);
+  for (const first of ['count("#task")', 'sum(cost, doc)', 'sum(tax)']) {
+    const expr = first + ' + sum(cost, children)';
+    assert.equal(c.aggHasSkippedValues(p, expr), true);
+    const audit = c.auditAgg(p, expr);
+    assert.equal(audit.scopeLabel, 'children');
+    assert.equal(c.auditNonNumericRows(audit).length, 1);
+  }
 });
 
 // ── #1503: a rollup computed around a hole must not wear the plain success chrome ────────────
@@ -32028,6 +32044,7 @@ test('#1503 aggHasSkippedValues reads the SCOPE, so it agrees with auditAgg abou
   deep.children[0].children = [kid('Deep', 'TBC')];
   assert.equal(c.aggHasSkippedValues(deep, 'sum(cost, subtree)'), true, 'a subtree rollup sees a deep hole');
   assert.equal(c.aggHasSkippedValues(deep, 'sum(cost, 2)'), true, 'so does an explicit depth that reaches it');
+  assert.equal(c.aggHasSkippedValues(deep, 'sum(cost, children)'), false);
   assert.equal(c.aggHasSkippedValues(deep, 'sum(cost)'), false, 'and a depth-1 rollup does not count it, so it is not a hole');
 
   // the negatives: none of these is a silent-wrong-total
@@ -32042,10 +32059,25 @@ test('#1503 aggHasSkippedValues reads the SCOPE, so it agrees with auditAgg abou
   // always read `, subtree`; the gate did not, and two helpers that describe the same rollup must
   // not disagree about what it counts.
   for (const expr of nonEmpty(['sum(cost)', 'sum(cost, subtree)', 'sum(cost, 2)'], 'rollup scopes')) {
-    const audited = (c.auditAgg(deep, expr)?.missing || []).some(x => x.reason === 'not a number');
+    const audited = c.auditNonNumericRows(c.auditAgg(deep, expr)).length > 0;
     assert.equal(c.aggHasSkippedValues(deep, expr), audited,
       `the gate and the audit must agree for ${expr}, or the pill cues what the breakdown denies`);
   }
+});
+
+test('#1833 partial totals select nonnumeric rows independently of Explain wording', () => {
+  const head = c.mkNode('Budget');
+  for (const [title, val] of [['Zero', '0'], ['Blank', ''], ['Absent', null], ['Typo', '12o']]) {
+    const row = c.mkNode(title);
+    if (val !== null) row.props.push({ key: ' Cost ', val });
+    head.children.push(row);
+  }
+  assert.equal(c.aggHasSkippedValues(head, 'sum(cost)'), true);
+  const audit = c.auditAgg(head, 'sum(cost)');
+  assert.equal(audit.missing.length, 3, 'blank, absent and malformed property rows');
+  for (const row of audit.missing) row.reason = 'Same label';
+  assert.deepEqual(host(c.auditNonNumericRows(audit).map(row => row.title)), ['Blank', 'Typo']);
+  assert.equal(c.auditNonNumericRows(null).length, 0);
 });
 
 test('#1503 the pill asks, and cues a partial total without erroring it', () => {
@@ -32059,6 +32091,7 @@ test('#1503 the pill asks, and cues a partial total without erroring it', () => 
   // success branch's own dispVal, so the assertion passed with the partial branch blanked -- the
   // search-space-larger-than-the-subject vacuity, caught by its own mutant surviving.
   const branch = between(rmp, 'if (aggHasSkippedValues(cookieNode, m.expr)) {', 'Value-only display');
+  assert.ok(branch.includes('const skipped = auditNonNumericRows(audit);'));
   assert.ok(branch.length > 200 && branch.length < 3000, `the partial branch must be isolated, got ${branch.length} chars`);
   assert.doesNotMatch(branch, /math-err/, 'a skipped value must not error the pill and withhold the number');
   assert.match(branch, /<span class="math-result">\$\{escHtml\(dispVal\)\}<\/span>/,

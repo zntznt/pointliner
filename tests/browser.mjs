@@ -1766,6 +1766,72 @@ test('a double-click selects the word pressed, exactly, whatever the line hides 
   await pg.close();
 });
 
+test('#1836 IME Escape and ArrowDown preserve query and focus in Search, Menu and Guide', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const check = async (selector, query, destination) => {
+    await pg.fill(selector, query);
+    await settle(pg);
+    for (const flags of [{ isComposing: true }, { keyCode: 229 }]) {
+      for (const key of ['Escape', 'ArrowDown']) {
+        const state = await pg.evaluate(init => {
+          const field = document.activeElement;
+          const allowed = field.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+          return [allowed, field === document.activeElement && field.matches(init.selector), field.value];
+        }, { selector, key, ...flags });
+        assert.deepEqual(state, [true, true, query], selector + ' ' + key + ' ' + JSON.stringify(flags));
+      }
+    }
+    await pg.keyboard.press('ArrowDown');
+    assert.ok(await pg.evaluate(sel => document.activeElement.matches(sel), destination), selector + ' ordinary ArrowDown');
+    await pg.focus(selector);
+    await pg.keyboard.press('Escape');
+  };
+  await pg.evaluate(() => { root.children = [mkNode('needle')]; buildIndex(root); markDirty(); render(); });
+  await check('#search-box', 'needle', '.node-content');
+  assert.equal(await pg.inputValue('#search-box'), '');
+  await pg.click('#logo-btn');
+  await check('#fm-search', 'zoom out', '#btn-zoomcleanup');
+  assert.equal(await pg.inputValue('#fm-search'), '');
+  await pg.keyboard.press('Escape');
+  await pg.evaluate(() => openGuide('shortcuts'));
+  await check('#io-card .guide-search', 'keyboard', '#io-card .guide-nav-btn');
+  assert.equal(await pg.evaluate(() => guideOpen()), false);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('#1836 IME keys precede the slash picker and document search shortcuts', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    verbosity = 'standard';
+    root.children = [mkNode('')]; buildIndex(root); markDirty(); render();
+    const c = document.querySelector('.node-content[data-id]');
+    enterEdit(c, root.children[0]); c.focus();
+  });
+  await settle(pg);
+  await pg.keyboard.type('/');
+  await settle(pg);
+  const state = () => pg.evaluate(() => ({
+    picker: isSlashMenuOpen(), editing: document.activeElement.matches('.node-content[data-editing]'),
+  }));
+  assert.deepEqual(await state(), { picker: true, editing: true });
+  for (const flags of [{ isComposing: true }, { keyCode: 229 }]) {
+    for (const chord of [{ key: 'Escape' }, { key: 'f', ctrlKey: true }]) {
+      const allowed = await pg.evaluate(init => document.activeElement.dispatchEvent(
+        new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })
+      ), { ...chord, ...flags });
+      assert.equal(allowed, true, chord.key + ' must remain available to the IME');
+      assert.deepEqual(await state(), { picker: true, editing: true });
+    }
+  }
+  await pg.keyboard.press('Escape');
+  assert.deepEqual(await state(), { picker: false, editing: true }, 'Escape closes only the picker');
+  await pg.keyboard.press('Control+f');
+  assert.equal(await pg.evaluate(() => document.activeElement.id), 'search-box');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 // #1912: every caret menu re-renders under a pointer that is not moving, and Chromium replays a
 // mousemove at that same point after the layout change. The row now under it got mouseenter and
 // took the highlight back from the keyboard, so Enter applied a row the user never chose. Each
@@ -6432,6 +6498,42 @@ test('#1503 a partial total says so, and a correct one is left alone', { skip: s
   await pg.close();
 });
 
+test('sum(cost, children) flags the same skipped Worktop cost as sum(cost)', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const totals = await pg.evaluate(() => {
+    return ['sum(cost)', 'sum(cost, children)'].map(expr => {
+      const parent = mkNode('Kitchen refit {= ' + expr + '}');
+      parent.type = 'ul';
+      parent.children = [['Cabinets', '1200'], ['Worktop', 'about 850']].map(([title, cost]) => {
+        const child = mkNode(title);
+        child.type = 'ul';
+        setProp(child, 'cost', cost);
+        return child;
+      });
+      root.children = [parent];
+      buildIndex(root, null); markDirty(); render(); promoteInlineShorthand(parent);
+      buildIndex(root, null); markDirty(); render();
+      const pill = document.querySelector('.math-roll');
+      return {
+        expr,
+        value: pill.querySelector('.math-result').textContent,
+        partial: pill.classList.contains('math-partial'),
+        mark: pill.querySelector('.math-empty-mark')?.textContent,
+        aria: pill.getAttribute('aria-label'),
+      };
+    });
+  });
+  await pg.close();
+  for (const { expr, value, partial, mark, aria } of totals) {
+    assert.equal(value, '1,200', expr);
+    assert.ok(partial, expr + ' must flag the partial total');
+    assert.equal(mark, '1 not counted', expr);
+    assert.match(aria, /partial total/, expr);
+    assert.match(aria, /Worktop/, expr);
+    assert.doesNotMatch(aria, /Cabinets/, expr);
+  }
+});
+
 // 60. #1536 -- `fallbackCopy` borrowed focus and never gave it back, so every copy taken on the
 // clipboard API's FAILURE path ended with the caret on <body>: in a contenteditable outliner that is
 // the caret gone, arrows dead, the next keystroke nowhere. Driven, and driven with the rejection
@@ -9702,6 +9804,44 @@ test('phone typing: the first letter keeps its line and a late keyboard pan is c
   });
   await settle(pg);
   assert.equal(await pg.evaluate(() => scrollY), 240, 'a swipe after typing cancels the correction');
+  assert.deepEqual(pageErrors, []);
+});
+
+test('phone rotation: a shrinking keyboard inset still brings the caret above the compact bar', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.evaluate(() => {
+    const doc = mkRoot();
+    doc.children = Array.from({ length: 60 }, () => mkNode('Point'));
+    adoptDoc(doc);
+    focusNodeAtOffset(root.children[25].id, 3);
+  });
+  await settle(pg);
+  // Deliver the visual resize separately from layout, with no typing to rescue the caret.
+  const resize = async (width, height) => {
+    await pg.evaluate(([width, height]) => {
+      Object.defineProperties(visualViewport, {
+        width: { configurable: true, value: width }, height: { configurable: true, value: height }
+      });
+      visualViewport.dispatchEvent(new Event('resize'));
+      if (height === 78) window.scrollBy(0, getSelection().getRangeAt(0).getBoundingClientRect().top - 75);
+    }, [width, height]);
+    await settle(pg);
+    return pg.evaluate(() => {
+      const sel = getSelection(), bar = editBar.getBoundingClientRect();
+      const caret = sel.getRangeAt(0).getBoundingClientRect();
+      return { tight: editBar.classList.contains('eb-tight'), height: bar.height, bottom: bar.bottom,
+        focused: document.activeElement.dataset.id === root.children[25].id && sel.isCollapsed &&
+          document.activeElement.contains(sel.focusNode), top: caret.top, caretHeight: caret.height, gap: bar.top - caret.bottom };
+    });
+  };
+  await resize(390, 330);
+  await pg.setViewportSize({ width: 874, height: 402 });
+  const r = await resize(874, 78);
+  assert.ok(r.tight && r.height > 0 && r.height <= 46 && Math.abs(r.bottom - 78) <= 1, JSON.stringify(r));
+  assert.ok(r.focused && r.caretHeight > 0 && r.top >= -1 && r.gap >= 0, JSON.stringify(r));
+  await pg.setViewportSize({ width: 390, height: 844 });
+  const p = await resize(390, 330);
+  assert.ok(p.focused && !p.tight && p.top >= -1 && p.gap >= 0 && p.height > 0 && Math.abs(p.bottom - 330) <= 1, JSON.stringify(p));
   assert.deepEqual(pageErrors, []);
 });
 
@@ -15124,6 +15264,66 @@ test('phone strips: a long destination or date leaves the field and the action o
       await closeStrips(pg);
     }
   }
+  assert.deepEqual(pageErrors, []);
+});
+
+test('phone strips: quick Capture focuses during the opening tap', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.setViewportSize({ width: 390, height: 844 });
+  await seedStrips(pg); await settle(pg);
+  // A later animation frame can focus the field without opening the iOS keyboard.
+  await pg.evaluate(() => {
+    const button = document.getElementById('qb-capture');
+    button.addEventListener('click', e => {
+      button.dataset.tapFocus = e.isTrusted ? document.activeElement.id : 'untrusted';
+    }, { once: true });
+  });
+  await pg.locator('#qb-capture').tap();
+  assert.equal(await pg.locator('#qb-capture').getAttribute('data-tap-focus'), 'cap-input');
+  assert.deepEqual(pageErrors, []);
+});
+
+test('phone strips: a multiline Capture from an edit returns the caret and undoes in one tap', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.setViewportSize({ width: 320, height: 640 });
+  await seedStrips(pg); await settle(pg);
+  await pg.locator('#outline .node-content').nth(2).tap();
+  await waitFn(pg, () => document.activeElement.matches('.node-content[data-editing]'));
+  await pg.keyboard.insertText('draft');
+  const edit = () => pg.evaluate(() => {
+    const el = document.activeElement;
+    return el.matches('.node-content[data-editing]') && [el.dataset.id, editableText(el), getCaretOffset(el)];
+  });
+  // A focus-at-end fallback must not pass for a restored mid-text caret.
+  await pg.keyboard.press('ArrowLeft');
+  await pg.keyboard.press('ArrowLeft');
+  const before = await edit();
+  assert.ok(before && before[1].includes('draft'), 'the interrupted point has an edit to keep');
+  assert.ok(before[2] > 0 && before[2] < before[1].length, 'start inside the interrupted text');
+  // On touch Capture folds first. Exercise its actual open and close doors, not the strip helpers.
+  const toggle = async () => {
+    await pg.locator('#btn-more').tap();
+    await pg.locator('#mt-colpanel .mt-col-item', { hasText: 'Capture' }).tap();
+    await settle(pg);
+  };
+  await toggle();
+  await waitFn(pg, () => document.activeElement.id === 'cap-input');
+  const outline = () => pg.evaluate(() => ({
+    history: undoStack.length, points: root.children.map(n => n.text),
+    inbox: root.children[0].children.map(n => n.text),
+  }));
+  const prior = await outline();
+  assert.equal(prior.points[2], before[1]);
+  const note = 'First line\nSecond line';
+  await pg.keyboard.insertText(note);
+  await pg.locator('#capture-strip .cap-go').tap(); await settle(pg);
+  assert.deepEqual(await outline(), { ...prior, history: prior.history + 1, inbox: [note] });
+  assert.deepEqual(await pg.evaluate(() => [document.activeElement.id, captureDraft]), ['cap-input', '']);
+  await toggle();
+  await waitFn(pg, () => !captureOpen && document.activeElement.matches('.node-content[data-editing]'));
+  assert.deepEqual(await edit(), before, 'the interrupted edit and its caret survive the capture redraw');
+  await pg.locator('#eb-undo').tap(); await settle(pg);
+  assert.deepEqual(await outline(), prior, 'touch undo removes the capture, not the interrupted edit');
   assert.deepEqual(pageErrors, []);
 });
 

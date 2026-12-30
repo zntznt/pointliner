@@ -80,10 +80,12 @@ function keyIsForWindow(e) {
 document.addEventListener('keydown', e => {
   const top = WINDOW_LAYERS.map(id => document.getElementById(id)).find(el => el.classList.contains('on'));
   const behind = !!e.target.closest?.('#outline'), nowhere = e.target === document.body;
-  if (!top || e.isComposing || !(behind || (nowhere && (e.key === 'Tab' || e.key === 'Escape')))) return;
+  if (!top || e.isComposing) return;
+  // A first IME key behind a window must return focus, not type through or cancel the window.
+  if (!behind && !(nowhere && !isImeKey(e) && (e.key === 'Tab' || e.key === 'Escape'))) return;
   e.preventDefault(); e.stopPropagation();
   const pane = top.querySelector('.builder-pane');   // All commands: its pane knows an open form from the window
-  if (e.key === 'Escape') { (pane || top.querySelector('[aria-modal]') || top).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); return; }
+  if (e.key === 'Escape' && !isImeKey(e)) { (pane || top.querySelector('[aria-modal]') || top).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); return; }
   const stops = [...top.querySelectorAll(FOCUSABLE_SEL)].filter(el => el.getClientRects().length);
   (stops.find(el => pane?.contains(el) && el.matches('input, textarea')) || stops.find(el => el.matches('.guide-search')) || stops.find(el => !el.closest('.io-head')) || stops[0])?.focus();
 }, true);

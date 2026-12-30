@@ -429,6 +429,7 @@ function chipAriaLabel(label) {
   });
 })();
 document.getElementById('search-box').addEventListener('keydown', e => {
+  if (isImeKey(e)) { e.stopPropagation(); return; }
   if (e.key === 'Escape') {
     document.getElementById('search-box').value = '';
     applySearch('');
