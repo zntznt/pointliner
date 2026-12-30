@@ -2814,24 +2814,23 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
   .cmd-item{padding:10px}
   #search-save{right:44px;padding:10px;font-size:16px}
   #search-clear{right:0;padding:10px 12px;font-size:16px}
-  /* capture strip on touch: visuals stay at the app's 38px touch idiom (the toolbar
-     height; matches the ≤560px rules) — the ~44px floor is met by INVISIBLE hit-area
-     overlays (guardrail 5's overlay path), so the strip never outgrows its siblings.
-     The 16px input stops iOS focus-zoom. Pick/remove overlays extend away from each
-     other so the destructive ✕ never wins ambiguous taps. */
+  /* docked strips on touch: 38px boxes, with overlays that make 44px targets. The overlays stay
+     inside the 8px gaps, so none takes a tap meant for the field or the next row of chips.
+     The 16px input stops iOS focus-zoom. */
+  .cap-row,.cap-mgr{gap:8px}
   .cap-input{min-height:38px;padding-block:8px;line-height:20px;font-size:16px}
-  .cap-chip-rm,.cap-chip-jump,.cap-chip-pick,.cap-chip-badge,.cap-add,.cap-dest-name-btn,.cap-dest-jump,.cap-go{position:relative}
-  .cap-add::after,.cap-dest-name-btn::after,.cap-dest-jump::after,.cap-go::after{content:'';position:absolute;inset:-8px -2px}
+  .cap-dest-btn,.cap-due-chip,.cap-cursor-nudge,.cap-cursor-date,.cap-chip,.cap-add,.cap-go{height:38px}
+  .cap-cursor-nudge{min-width:40px}
+  .cap-dest-jump,.cap-chip-jump,.cap-chip-rm{min-width:38px;justify-content:center}
+  #journal-strip .cap-chip-pick{min-width:40px;justify-content:center}
+  .cap-dest-name-btn,.cap-dest-jump,.cap-due-chip,.cap-cursor-nudge,.cap-cursor-date,.cap-add,.cap-go{position:relative}
+  :is(.cap-dest-name-btn,.cap-dest-jump,.cap-due-chip,.cap-cursor-nudge,.cap-cursor-date,.cap-add,.cap-go,.cap-chip-badge,.cap-chip-pick,.cap-chip-jump,.cap-chip-rm)::after{content:'';position:absolute;inset:-4px 0}
+  .cap-cursor-date{overflow:clip;overflow-clip-margin:4px}
   /* the chip's overflow:hidden (corner rounding) would clip the overlays; on touch the
      chip overflows and the children carry the rounding themselves */
   .cap-chip{overflow:visible}
-  /* chip order is now badge | name | ✕: the badge carries the left rounding, the ✕ the right */
   .cap-chip-badge{border-radius:calc(var(--r-sm) - 1px) 0 0 calc(var(--r-sm) - 1px)}
-  .cap-chip-badge::after{content:'';position:absolute;inset:-8px 0 -8px -4px}
-  .cap-chip-pick::after{content:'';position:absolute;inset:-8px 0}
   .cap-chip-rm{border-radius:0 calc(var(--r-sm) - 1px) calc(var(--r-sm) - 1px) 0}
-  .cap-chip-jump::after{content:'';position:absolute;inset:-8px 0}
-  .cap-chip-rm::after{content:'';position:absolute;inset:-8px -4px -8px 0}
   .fn-key{padding:6px 12px}
   /* suppress the iOS long-press text/callout on tappable widgets */
   .bullet,.collapse-btn,.dice-roll,.mk-roll,.gr-roll,.math-roll,.var-pill,.est-pill,.fn-ref{-webkit-touch-callout:none}
@@ -2878,6 +2877,13 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
      an 8px margin instead — text truncates exactly as before, the overlay survives. */
   .cap-dest-btn{overflow:visible}
   .cap-dest-name-btn{overflow:clip;overflow-clip-margin:8px}
+}
+/* phone strips: 80px is the action's 72px floor plus the gap, so it stays on this row. The date
+   wraps rather than hide its day, in a fixed box so the arrows hold still as the label changes. */
+@media(hover:none) and (max-width:560px){
+  .cap-dest-btn{max-width:min(230px,calc(100% - 80px))}
+  .cap-cursor{flex:0 0 calc(100% - 80px)}
+  .cap-cursor-date{flex:1 1 0;min-width:0;max-width:none;padding:0 2px;line-height:1.1;white-space:normal;overflow-wrap:anywhere}
 }
 /* focus-visible sweep (UXP-17): every keyboard-focusable control shows the standard
    2px accent ring (the app's one focus indicator), instead of the per-browser default. */

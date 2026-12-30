@@ -14824,6 +14824,143 @@ test('standalone distribution: index.html alone computes and reloads offline', {
   assert.deepEqual(errors, []);
 });
 
+// The three docked strips on a phone, measured by hit-testing: a box says nothing about who takes the
+// tap. An overlay can fall short of the finger, or reach over the field beside it.
+const STRIP_DAY = 20726;   // Wednesday, September 30, 2026: the longest Gregorian label
+const seedStrips = pg => pg.evaluate(day => {
+  const long = 'A destination with a name far too long for any phone toolbar to show';
+  document.activeElement?.blur();
+  root.children = [mkNode(long), mkNode(long + ' again'), mkNode('Chronicle')];
+  root.gamelog = { targetId: root.children[2].id, cursor: day };
+  buildIndex(root, null);
+  setInboxSlot(1, root.children[0].id); setInboxSlot(2, root.children[1].id);
+  captureDue = day;
+  markDirty(); render();
+}, STRIP_DAY);
+const STRIPS = [
+  { id: 'capture-strip', open: () => { openCaptureDialog(1); captureManage = true; renderCaptureStrip(); },
+    controls: ['.cap-due-chip', '.cap-dest-name-btn', '.cap-dest-jump', '.cap-go', '.cap-chip-pick', '.cap-chip-jump', '.cap-chip-rm', '.cap-add'] },
+  { id: 'journal-strip', open: () => openJournalStrip(), controls: ['.cap-chip-pick', '.cap-go'] },
+  { id: 'chronicle-strip', open: () => openChronicleStrip(), controls: ['.cap-cursor-nudge', '.cap-cursor-date', '.cap-go'] },
+];
+const closeStrips = pg => pg.evaluate(() => { closeCapture(); closeJournalStrip(); closeChronicleStrip(); });
+// Every match of `sel`, with the pixels it owns down and across its middle.
+const stripTargets = (pg, sel) => pg.evaluate(sel => [...document.querySelectorAll(sel)].map(e => {
+  const r = e.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  const own = (x, y) => { const t = document.elementFromPoint(x, y); return !!t && e.contains(t); };
+  let h = 0, w = 0;
+  for (let y = Math.floor(r.top) - 12; y <= r.bottom + 12; y++) if (own(cx, y + 0.5)) h++;
+  for (let x = Math.floor(r.left) - 12; x <= r.right + 12; x++) if (own(x + 0.5, cy)) w++;
+  return { name: e.getAttribute('aria-label') || e.textContent, h, w, left: r.left, right: r.right, top: r.top, bottom: r.bottom, cx };
+}), sel);
+
+test('phone strips: every control owns a finger-sized target and the field keeps its own edges', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  for (const width of [320, 390]) {
+    await pg.setViewportSize({ width, height: 640 });
+    for (const { id, open, controls } of STRIPS) {
+      await seedStrips(pg); await pg.evaluate(open); await settle(pg);
+      for (const sel of controls) {
+        const found = await stripTargets(pg, `#${id} ${sel}`);
+        assert.ok(found.length > 0, `precondition: ${id} shows ${sel}`);
+        for (const t of found) assert.ok(t.h >= 42 && t.w >= 36, `${width}px ${id} "${t.name}" owns ${t.w}x${t.h}px`);
+      }
+      const lost = await pg.evaluate(id => {
+        const input = document.querySelector(`#${id} .cap-input`), r = input.getBoundingClientRect(), out = [];
+        for (const x of [r.left + 8, r.left + r.width / 2, r.right - 8]) for (const y of [r.top + 1.5, r.bottom - 1.5]) {
+          const t = document.elementFromPoint(x, y);
+          if (t !== input) out.push([Math.round(x), Math.round(y), t?.className]);
+        }
+        return out;
+      }, id);
+      assert.deepEqual(lost, [], `${width}px ${id}: a tap on the field's edge lands in the field`);
+      await closeStrips(pg);
+    }
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
+test('phone strips: a long destination or date leaves the field and the action on screen', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  for (const width of [320, 390]) {
+    await pg.setViewportSize({ width, height: 640 });
+    for (const { id, open } of STRIPS) {
+      await seedStrips(pg); await pg.evaluate(open); await settle(pg);
+      const r = await pg.evaluate(id => {
+        const el = document.getElementById(id);
+        const box = e => { const { left, right, top, bottom, width } = e.getBoundingClientRect(); return { left, right, top, bottom, width }; };
+        const date = el.querySelector('.cap-cursor-date'), words = document.createRange();
+        if (date) words.selectNodeContents(date);
+        return { page: document.documentElement.scrollWidth,
+          input: box(el.querySelector('.cap-input')), go: box(el.querySelector('.cap-go')),
+          beside: box(el.querySelector('.cap-row > :is(.cap-dest-btn, .cap-cursor, .cap-chip)')),
+          date: date && { text: date.textContent, box: box(date), words: box(words) },
+          out: [...el.querySelectorAll('button, textarea')].filter(b => { const q = box(b); return q.left < 0 || q.right > innerWidth || q.bottom > innerHeight; }).map(b => b.className) };
+      }, id);
+      const at = `${width}px ${id}: `;
+      assert.ok(r.page <= width, at + `the page is ${r.page}px wide`);
+      assert.deepEqual(r.out, [], at + 'every control is on screen');
+      assert.ok(r.input.width >= width - 40, at + `the field has the full row (${r.input.width}px)`);
+      assert.ok(r.go.width >= 71 && Math.abs(r.go.top - r.beside.top) < 1 && r.go.left >= r.beside.right,
+        at + 'the action sits beside the destination: ' + JSON.stringify(r));
+      if (id !== 'chronicle-strip') { await closeStrips(pg); continue; }
+      assert.equal(r.date.text, 'Wednesday, September 30, 2026', 'precondition: the longest label');
+      const { box, words } = r.date;
+      assert.ok(words.left >= box.left && words.right <= box.right && words.top >= box.top && words.bottom <= box.bottom,
+        at + 'the whole date is readable: ' + JSON.stringify(r.date));
+      await closeStrips(pg);
+    }
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
+test('phone strips: edge taps move the date, clear the due date and close the inboxes', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.setViewportSize({ width: 320, height: 640 });
+  const open = async id => { await seedStrips(pg); await pg.evaluate(STRIPS.find(s => s.id === id).open); await settle(pg); };
+  const target = async sel => (await stripTargets(pg, sel))[0];
+  const day = () => pg.evaluate(() => root.gamelog.cursor);
+  await open('chronicle-strip');
+  const next = await target('#chronicle-strip [aria-label="Next day"]');
+  for (let i = 1; i <= 5; i++) {   // the same spot each time: the label's width changes, the arrow must not move
+    await pg.touchscreen.tap(next.left + 2, next.top - 2); await settle(pg);
+    assert.equal(await day(), STRIP_DAY + i, `tap ${i} above the arrow's box moved one day`);
+  }
+  const prev = await target('#chronicle-strip [aria-label="Previous day"]');
+  await pg.touchscreen.tap(prev.left + 2, prev.bottom + 2); await settle(pg);
+  assert.equal(await day(), STRIP_DAY + 4, 'a tap under the other arrow moved back');
+  await closeStrips(pg);
+  await open('capture-strip');
+  const due = await target('#capture-strip .cap-due-chip');
+  await pg.touchscreen.tap(due.right - 3, due.bottom + 2); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => [captureDue, document.querySelectorAll('.cap-due-chip').length]), [null, 0], 'a tap on the chip edge removed the due date');
+  const dest = await target('#capture-strip .cap-dest-name-btn');
+  await pg.touchscreen.tap(dest.cx, dest.top - 2); await settle(pg);
+  assert.equal(await pg.evaluate(() => captureManage), false, 'a tap above the destination toggled the inboxes');
+  assert.deepEqual(pageErrors, []);
+});
+
+test('desktop strips keep their compact single row', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.setViewportSize({ width: 1280, height: 800 });
+  for (const { id, open } of STRIPS) {
+    await seedStrips(pg); await pg.evaluate(open); await settle(pg);
+    const r = await pg.evaluate(id => {
+      const row = document.querySelector(`#${id} .cap-row`), box = e => e.getBoundingClientRect();
+      const mid = [...row.children].map(e => (box(e).top + box(e).bottom) / 2);
+      return { heights: [...row.querySelectorAll('.cap-input, .cap-dest-btn, .cap-due-chip, .cap-chip, .cap-go')].map(e => box(e).height),
+        arrows: [...row.querySelectorAll('.cap-cursor-nudge')].map(e => box(e).height),
+        gap: getComputedStyle(row).columnGap, spread: Math.max(...mid) - Math.min(...mid) };
+    }, id);
+    const seen = id + ': ' + JSON.stringify(r);
+    assert.ok(r.heights.length >= 2 && r.heights.every(h => Math.abs(h - 22) < 0.5), seen);
+    assert.equal(r.arrows.length, id === 'chronicle-strip' ? 2 : 0, seen);
+    assert.ok(r.arrows.every(h => Math.abs(h - 24) < 0.5) && r.gap === '4px' && r.spread < 1.5, seen);
+    await closeStrips(pg);
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
 browserModules.register('dialog-lifecycle', registerDialogLifecycleTests, { skip, fresh, waitFn, seedOverlays, drivers: OVERLAY_DRIVERS });
 browserModules.register('builder-routing', registerBuilderRoutingTests, { skip, fresh, settle });
 browserModules.register('edit-boundaries', registerEditBoundaryTests, { skip, fresh });
