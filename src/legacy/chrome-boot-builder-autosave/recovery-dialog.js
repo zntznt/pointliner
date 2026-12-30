@@ -203,7 +203,7 @@ async function openBrowserCopies(fromWelcome = false, inventory = null) {
   const cancel = fromWelcome ? () => openStarterGallery({ welcome: true }) : closeIo;
   ioCard.classList.remove('welcome');
   if (!fromWelcome) logoBtn.focus({ preventScroll: true });
-  const _shell = openDialogShell({ icon: { fa: 'fa-solid fa-copy', fb: '⧉' }, title, onCancel: cancel });
+  const _shell = openDialogShell({ icon: { fa: 'fa-solid fa-download', fb: '⇩' }, title, onCancel: cancel });
   const status = document.createElement('p');
   status.className = 'io-lede'; status.setAttribute('role', 'status');
   status.textContent = 'Looking for copies in this browser…';
