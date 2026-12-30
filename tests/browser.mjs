@@ -15148,6 +15148,50 @@ test('phone strips: a long destination or date leaves the field and the action o
   assert.deepEqual(pageErrors, []);
 });
 
+test('phone strips: a multiline Capture from an edit returns the caret and undoes in one tap', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.setViewportSize({ width: 320, height: 640 });
+  await seedStrips(pg); await settle(pg);
+  await pg.locator('#outline .node-content').nth(2).tap();
+  await waitFn(pg, () => document.activeElement.matches('.node-content[data-editing]'));
+  await pg.keyboard.insertText('draft');
+  const edit = () => pg.evaluate(() => {
+    const el = document.activeElement;
+    return el.matches('.node-content[data-editing]') && [el.dataset.id, editableText(el), getCaretOffset(el)];
+  });
+  // A focus-at-end fallback must not pass for a restored mid-text caret.
+  await pg.keyboard.press('ArrowLeft');
+  await pg.keyboard.press('ArrowLeft');
+  const before = await edit();
+  assert.ok(before && before[1].includes('draft'), 'the interrupted point has an edit to keep');
+  assert.ok(before[2] > 0 && before[2] < before[1].length, 'start inside the interrupted text');
+  // On touch Capture folds first. Exercise its actual open and close doors, not the strip helpers.
+  const toggle = async () => {
+    await pg.locator('#btn-more').tap();
+    await pg.locator('#mt-colpanel .mt-col-item', { hasText: 'Capture' }).tap();
+    await settle(pg);
+  };
+  await toggle();
+  await waitFn(pg, () => document.activeElement.id === 'cap-input');
+  const outline = () => pg.evaluate(() => ({
+    history: undoStack.length, points: root.children.map(n => n.text),
+    inbox: root.children[0].children.map(n => n.text),
+  }));
+  const prior = await outline();
+  assert.equal(prior.points[2], before[1]);
+  const note = 'First line\nSecond line';
+  await pg.keyboard.insertText(note);
+  await pg.locator('#capture-strip .cap-go').tap(); await settle(pg);
+  assert.deepEqual(await outline(), { ...prior, history: prior.history + 1, inbox: [note] });
+  assert.deepEqual(await pg.evaluate(() => [document.activeElement.id, captureDraft]), ['cap-input', '']);
+  await toggle();
+  await waitFn(pg, () => !captureOpen && document.activeElement.matches('.node-content[data-editing]'));
+  assert.deepEqual(await edit(), before, 'the interrupted edit and its caret survive the capture redraw');
+  await pg.locator('#eb-undo').tap(); await settle(pg);
+  assert.deepEqual(await outline(), prior, 'touch undo removes the capture, not the interrupted edit');
+  assert.deepEqual(pageErrors, []);
+});
+
 test('phone strips: edge taps move the date, clear the due date and close the inboxes', { skip: skip() }, async () => {
   const pg = await touchPage();
   await pg.setViewportSize({ width: 320, height: 640 });
