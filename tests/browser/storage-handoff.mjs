@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fresh, newTestContext, getPageErrors }) {
   // #1923: the legacy shared-slot fixture. Both tabs exist before either writes.
   test('#1923 two documents, two earlier versions, alternating autosaves and offline restart', { skip: skip() }, async t => {
-    const { inventoryLegacyRecovery } = await import('../../tools/recovery-inventory.mjs');
     for (const order of ['AB', 'BA']) {
       const origin = swOrigin(), url = await origin.listen();
       t.after(() => origin.close());
@@ -45,15 +44,13 @@ export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fres
       for (const id of order) await tabs[id].close();
       await ctx.setOffline(true);
       const reopened = await open();
-      const { live, restore, copies, depth } = await reopened.evaluate(async () => {
+      const { live, restore, candidates, issues } = await reopened.evaluate(async () => {
         const pair = node => [node.docId, node.children[0].text];
         return {
-          live: pair(root), restore: pair(earlierVersionForCurrentDoc().root), depth: MAX_OPML_DEPTH,
-          copies: { local: localStorage.getItem(AUTOSAVE_KEY), opfs: (await readOpfsAutosave()).text,
-            previous: localStorage.getItem(AUTOSAVE_PREV_KEY) },
+          live: pair(root), restore: pair(earlierVersionForCurrentDoc().root),
+          ...await readBrowserCopies(),
         };
       });
-      const { candidates, issues } = inventoryLegacyRecovery(copies, depth);
       const found = candidates.map(c => [c.docId, JSON.parse(c.raw).root.children[0].text]);
       t.diagnostic(order + ': ' + JSON.stringify({ live, restore, found }));
       assert.deepEqual(live, ['B', 'B2']);
@@ -63,6 +60,49 @@ export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fres
       for (const id of ['A', 'B']) assert.ok(found.some(([key, text]) => key === id && text === id + '2'));
       await ctx.close();
     }
+  });
+
+  test('#1923 discovery reads both v2 stores without a pointer and distinguishes blocked from absent', { skip: skip() }, async t => {
+    const origin = swOrigin(), url = await origin.listen();
+    t.after(() => origin.close());
+    const ctx = await newTestContext(), pg = await ctx.newPage();
+    await pg.goto(url);
+    await waitFn(pg, () => _opfsReconciled && _welcomeOpen, null, 10000);
+    const seen = await pg.evaluate(async () => {
+      const dir = await navigator.storage.getDirectory();
+      const empty = await readBrowserCopies();
+      const files = [];
+      for await (const key of dir.keys()) files.push(key);
+      const revision = revisionId => JSON.stringify({ version: 2, docId: 'doc', lineageId: 'family',
+        revisionId, parentRevisionId: null, kind: 'live',
+        payload: serializeRecovery({ docId: 'doc', text: '', children: [mkNode(revisionId)] }, {}, 42) });
+      const key = 'pointliner_recovery_v2:one', first = revision('one'), second = revision('two');
+      localStorage.setItem(key, first);
+      const folder = await dir.getDirectoryHandle('pointliner-recovery-v2', { create: true });
+      const file = await folder.getFileHandle('two.json', { create: true });
+      const writer = await file.createWritable();
+      await writer.write(second); await writer.close();
+      const summary = async () => {
+        const { candidates, issues } = await readBrowserCopies();
+        return { texts: candidates.map(c => JSON.parse(c.raw).root.children[0].text).sort(),
+          issues: issues.map(i => i.store + ':' + i.reason).sort() };
+      };
+      const both = await summary();
+      const unchanged = localStorage.getItem(key) === first && await (await file.getFile()).text() === second;
+      Object.defineProperty(navigator.storage, 'getDirectory', { configurable: true, value: async () => { throw new Error('blocked'); } });
+      const noOpfs = await summary();
+      delete navigator.storage.getDirectory;
+      Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw new Error('blocked'); } });
+      const noLocal = await summary();
+      delete window.localStorage;
+      return { empty, files, both, unchanged, noOpfs, noLocal };
+    });
+    assert.deepEqual(seen.empty, { candidates: [], issues: [] });
+    assert.deepEqual(seen.files, [], 'discovery did not create a file or directory');
+    assert.deepEqual(seen.both, { texts: ['one', 'two'], issues: [] });
+    assert.equal(seen.unchanged, true);
+    assert.deepEqual(seen.noOpfs, { texts: ['one'], issues: ['opfs:unavailable', 'v2-opfs:unavailable'] });
+    assert.deepEqual(seen.noLocal, { texts: ['two'], issues: ['local:unavailable', 'previous:unavailable', 'v2-local:unavailable'] });
   });
 
   // #1840: two tabs share ONE OPFS autosave.json. With the localStorage slot off (past its ceiling),

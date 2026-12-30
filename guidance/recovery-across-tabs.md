@@ -1,7 +1,7 @@
 # Recovery across tabs (#1923)
 
-**Status:** Reproduced on main 98965dc. This change provides a read-only inventory
-for testing migration. It does not change what the app writes, promise four-way
+**Status:** Reproduced on main 98965dc. The single-file app now exposes a read-only
+inventory and migration dry run. It does not change what the app writes, promise four-way
 recovery or ship a new storage format.
 
 ## What survives now
@@ -39,6 +39,38 @@ reports the wrong history rather than requiring that defect to survive a fix.
   the timer, restore ownership and snapshot throttle. A pending write must retain
   its original document identity even if the tab switches before it finishes.
 
+## Read contract (no v2 writer)
+
+Call `await readBrowserCopies()` for a fresh scan. Legacy keys remain unchanged.
+The proposed revision key in local storage is `pointliner_recovery_v2:<revisionId>`;
+in OPFS it is `pointliner-recovery-v2/<revisionId>.json`. Both hold this JSON form:
+
+```json
+{
+  "version": 2, "revisionId": "r1", "lineageId": "l1", "parentRevisionId": null,
+  "kind": "imported", "docId": "A", "importedFrom": { "store": "previous", "slot": "B" },
+  "payload": "{\"root\":{\"docId\":\"B\",\"text\":\"\",\"children\":[]},\"replacedDocId\":\"A\"}"
+}
+```
+
+`revisionId` must match the storage suffix. A non-null parent names a different
+revision. Kinds are `live`, `earlier`, `displaced`, and `imported`; imports must
+identify the legacy source (`local`, `opfs`, or `previous`, with a slot for keyed
+earlier versions). The payload string is unchanged. The outer `docId` identifies
+the original document, not the lookup slot. No revision grants file authority.
+
+The reader returns `{candidates, issues}`. Each candidate carries the payload
+`raw`, original `docId`, `displaced`, and all `sources` including the v2 kind.
+Issues can include rejected source text in `raw` for explicit backup only; never
+log it. A missing entry is not a read failure. A blocked store, disappearing
+enumerated record, malformed payload or conflicting revision prevents the
+dry run from certifying completeness, but does not hide healthy siblings.
+
+`planRecoveryImports(inventory)` returns `{blocked, copies}`. Each copy is a
+proposal for one unverified legacy source. The function does not allocate ids,
+write data or authorize cleanup. The scan is not atomic: a future writer must
+recheck the sources and verify every new record before considering retirement.
+
 ## Proposed sequence (not enabled)
 
 1. **Read and export first.** Add File → Recover browser copies, also accessible
@@ -51,7 +83,7 @@ reports the wrong history rather than requiring that defect to survive a fix.
 2. **Import without deleting.** Scan both live slots and every earlier slot,
    including the old single-snapshot form. Distinguish unavailable reads from
    absence (the current OPFS reader returns null for either). Model this with
-   `inventoryLegacyRecovery` in `tools/recovery-inventory.mjs`: null means absent,
+   `inventoryLegacyRecovery` in `src/core/recovery.mjs`: null means absent,
    undefined means unavailable. Group only identical payload strings; retain
    source provenance. Do not install raw payloads directly. Validate tree depth,
    identity and slot match, preserve rejected originals for export, and never
