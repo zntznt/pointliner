@@ -35,17 +35,7 @@ async function probe() {
     };
     const toolbar = document.getElementById('toolbar');
     const bar = document.getElementById('edit-bar');
-    for (const [index, name, letter] of [[0, 'first', 'a'], [1, 'tall', 'x']]) {
-      await delay(500);
-      const row = rows()[index];
-      const line = parseFloat(getComputedStyle(row).lineHeight);
-      if (!(line > 0)) throw Error('Missing line height');
-      const y = () => box(row).top + line * (index ? 49.5 : 0.5);
-      if (index) {
-        // Stage the deep tap only. Never scroll or set selection after the tap.
-        window.scrollBy(0, y() - (box(bar).top - 1.5 * line));
-        await delay(600);
-      }
+    async function calibrate(name, preserveFocus) {
       // Safari's accessibility frames can span chrome and page alike. Measure
       // the content origin with a neutral tap, keeping the current editor active.
       const shield = document.createElement('div');
@@ -72,8 +62,22 @@ async function probe() {
       await delay(250);
       shield.remove();
       await send({ trace: 'sample', name, calibration });
-      if ((index && document.activeElement !== activeBefore) || vv.width !== calibration.width ||
+      if ((preserveFocus && document.activeElement !== activeBefore) || vv.width !== calibration.width ||
           vv.height !== calibration.height) throw Error('Calibration changed focus or viewport: ' + name);
+      return calibration;
+    }
+    for (const [index, name, letter] of [[0, 'first', 'a'], [1, 'tall', 'x']]) {
+      await delay(500);
+      const row = rows()[index];
+      const line = parseFloat(getComputedStyle(row).lineHeight);
+      if (!(line > 0)) throw Error('Missing line height');
+      const y = () => box(row).top + line * (index ? 49.5 : 0.5);
+      if (index) {
+        // Stage the deep tap only. Never scroll or set selection after the tap.
+        window.scrollBy(0, y() - (box(bar).top - 1.5 * line));
+        await delay(600);
+      }
+      const calibration = await calibrate(name, index !== 0);
       const x = row.getBoundingClientRect().left + 55;
       if (document.elementFromPoint(x, y())?.closest('.node-content') !== row)
         throw Error('Obstructed tap: ' + name);
@@ -189,7 +193,78 @@ async function probe() {
       if (document.hidden || document.activeElement?.matches('.node-content') ||
           bar.classList.contains('on') || bar.getAttribute('aria-hidden') !== 'true')
         throw Error('Done editing did not exit point editing');
+      const original = root.children.map(({ id, text }) => ({ id, text }));
+      if (original.length !== 3 || root.children.some(n => n.children.length))
+        throw Error('Unexpected outline before Capture');
+      setInboxSlot(1, original[0].id);
+      const history = undoStack.length;
+      // Arm the exact control before publishing each target. Leave focus and
+      // keyboard presentation entirely to the app and Safari.
+      async function nativeAction(target, control, type) {
+        const event = new Promise(resolve => {
+          function trusted(e) {
+            if (!e.isTrusted || (type === 'input' && document.activeElement !== control)) return;
+            control.removeEventListener(type, trusted, true);
+            resolve(e);
+          }
+          control.addEventListener(type, trusted, true);
+        });
+        await send(target);
+        const e = await event;
+        await delay(0); // Let the app's own event handlers finish.
+        return e;
+      }
       await send({ trace: 'done' });
+      const opener = document.getElementById('qb-capture');
+      const sample = await calibrate('capture', false);
+      const rect = opener.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
+      if (document.elementFromPoint(cx, cy)?.closest('button') !== opener)
+        throw Error('Obstructed quick-bar Capture: ' + JSON.stringify(rect));
+      await nativeAction({ trace: 'capture', x: cx - vv.offsetLeft, y: cy - clientTop(),
+        sampleX: sample.clientX - sample.left, sampleY: sample.clientY - sample.top,
+        width: vv.width, height: vv.height }, opener, 'click');
+      const strip = document.getElementById('capture-strip');
+      const input = strip.querySelector('#cap-input'), submit = strip.querySelector('.cap-go');
+      if (!strip.classList.contains('on') || !input || !submit || input.value || captureDraft ||
+          captureDest() !== root.children[0]) throw Error('Capture did not open on the first inbox');
+      await delay(850);
+      const typed = await nativeAction({ trace: 'capture-type', focus: document.activeElement?.id, height: vv.height }, input, 'input');
+      if (typed.inputType !== 'insertText' || typed.data?.toLowerCase() !== 'a')
+        throw Error('Expected native Capture letter a');
+
+      function captureGeometry() {
+        if (document.hidden || document.activeElement !== input || submit.disabled ||
+            input.value !== typed.data || captureDraft !== typed.data)
+          throw Error('Capture lost focus or draft');
+        const top = clientTop(), left = vv.offsetLeft;
+        function visible(el) {
+          const r = el.getBoundingClientRect();
+          if (!r.width || !r.height || r.top < top || r.bottom > top + vv.height ||
+              r.left < left || r.right > left + vv.width ||
+              document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) !== el)
+            throw Error('Obstructed Capture control: ' + (el.id || el.className));
+          return { ...box(el), left: r.left, right: r.right };
+        }
+        return { viewport: { top, left, width: vv.width, height: vv.height },
+          input: visible(input), submit: visible(submit) };
+      }
+      await delay(850);
+      const geometry = captureGeometry();
+      await delay(300);
+      if (JSON.stringify(geometry) !== JSON.stringify(captureGeometry()))
+        throw Error('Unsettled Capture controls');
+      if (undoStack.length !== history || root.children.some(n => n.children.length))
+        throw Error('Premature Capture');
+      await nativeAction({ trace: 'capture-submit', ...geometry }, submit, 'click');
+      const inbox = root.children[0];
+      if (root.children.length !== original.length || root.children.some((n, i) =>
+          n.id !== original[i].id || n.text !== original[i].text || n.children.length !== (i ? 0 : 1)) ||
+          inbox.children[0].text !== typed.data || inbox.children[0].children.length ||
+          captureDraft !== '' || strip.querySelector('#cap-input')?.value !== '' ||
+          undoStack.length !== history + 1)
+        throw Error('Expected one inbox capture, unchanged rows, cleared draft and one undo step');
+      await send({ trace: 'captured', historyDelta: undoStack.length - history });
     }
   } catch (e) { await send({ error: String(e) }); }
 }
@@ -200,6 +275,8 @@ const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8')
   .replace(/<\/body>\s*<\/html>\s*$/, () => '<script>(' + probe + ')()</script></body></html>');
 assert(html.includes(probe.toString()) && html.includes("connect-src 'self'; object-src"));
 const run = randomUUID(), reports = [];
+const captureStages = ['done', 'calibrate-capture', 'capture', 'capture-type', 'capture-submit', 'captured'];
+const captureTraces = [];
 let warm = false, origin, loaded = false, ready = false, target, hidden = true;
 const server = createServer(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -207,8 +284,12 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/ready?' + run) {
       res.writeHead(200, { 'Content-Type': 'text/html' });
       return res.end(`<script>
-        function signal() {
-          if (!document.hidden) fetch('/report' + location.search, {method:'POST',body:JSON.stringify({trace:'warm'})});
+        async function signal() {
+          if (document.hidden) return;
+          document.removeEventListener('visibilitychange', signal);
+          const response = await fetch('/report' + location.search,
+            {method:'POST',body:JSON.stringify({trace:'warm'})});
+          if (response.ok) location.replace('/index.html' + location.search);
         }
         document.addEventListener('visibilitychange',signal); signal();
       </script>`);
@@ -231,9 +312,13 @@ const server = createServer(async (req, res) => {
         }
         const record = JSON.parse(body);
         console.log(JSON.stringify(record));
-        if (record.trace === 'warm') warm = true;
+        if (record.trace === 'warm') {
+          if (warm) { res.writeHead(409); return res.end(); }
+          warm = true;
+        }
         if (typeof record.hidden === 'boolean') hidden = record.hidden;
-        if (['calibrate-first', 'calibrate-tall', 'first', 'tall', 'return', 'next-letter', 'rotate-landscape', 'rotate-portrait', 'dismiss', 'done'].includes(record.trace)) target = record;
+        if (captureStages.includes(record.trace)) captureTraces.push(record.trace);
+        if (['calibrate-first', 'calibrate-tall', 'first', 'tall', 'return', 'next-letter', 'rotate-landscape', 'rotate-portrait', 'dismiss', ...captureStages].includes(record.trace)) target = record;
         if (record.trace === 'calibrate-first') ready = true;
         if (!record.trace) reports.push(record);
         res.writeHead(204);
@@ -287,10 +372,8 @@ try {
     for (let t = 0; !warm && t < 40; t++) await pause(500);
   }
   assert(warm, 'Fresh Safari did not become visible');
-  for (let i = 0; !loaded && i < 2; i++) {
-    sim('openurl', id, origin + '/index.html?' + run);
-    for (let t = 0; !loaded && t < 30; t++) await pause(500);
-  }
+  // Navigate the visible warm-up tab itself, not a second simulator URL.
+  for (let t = 0; !loaded && t < 30; t++) await pause(500);
   assert(loaded, 'Safari did not request the app');
   for (let t = 0; !reports.length && !ready && t < 60; t++) await pause(500);
   assert(ready, 'No first touch target in Safari');
@@ -311,7 +394,8 @@ try {
       assert(Number.isFinite(r.gaps[gap]) && r.gaps[gap] >= 0, r.name + ': invalid clearance ' + gap);
     }
   }
-  assert.equal(target?.trace, 'done', 'Missing Done editing evidence');
+  assert.deepEqual(captureTraces, captureStages, 'Missing or out-of-order Done/Capture evidence');
+  assert.equal(target?.trace, 'captured', 'Missing final Capture evidence');
 } finally {
   server.close();
   server.closeAllConnections();
@@ -321,4 +405,4 @@ try {
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
-console.log('No overlap at first, tall, Return, continued typing or either rotation; Done dismissed the software keyboard.');
+console.log('No overlap at first, tall, Return, continued typing or either rotation; Done dismissed the software keyboard; Capture added one inbox point.');

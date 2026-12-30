@@ -27,7 +27,18 @@ final class Keyboard: XCTestCase {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         safari.activate()
         let keyboard = safari.keyboards.firstMatch
-        for (name, letter) in [("first", "a"), ("tall", "x")] {
+        @MainActor func tapKey(_ key: XCUIElement) async throws {
+            // The key can exist before Safari finishes repositioning the keyboard.
+            for _ in 0..<20 {
+                if key.isHittable && keyboard.frame.contains(key.frame) {
+                    key.tap()
+                    return
+                }
+                try await Task.sleep(nanoseconds: 100_000_000)
+            }
+            XCTFail("Key not hittable inside keyboard: \(key.frame) vs \(keyboard.frame)")
+        }
+        @MainActor func calibratedTap(_ name: String) async throws {
             let stage = try await waitForTarget("calibrate-" + name)
             let screen = safari.frame
             let bottom = keyboard.exists ? min(keyboard.frame.minY, screen.maxY) : screen.maxY
@@ -64,11 +75,13 @@ final class Keyboard: XCTestCase {
             print("Probe \(name) tap \(point)")
             let offset = CGVector(dx: point.x - screen.minX, dy: point.y - screen.minY)
             safari.coordinate(withNormalizedOffset: .zero).withOffset(offset).tap()
+        }
+        for (name, letter) in [("first", "a"), ("tall", "x")] {
+            try await calibratedTap(name)
             XCTAssertTrue(keyboard.waitForExistence(timeout: 8), "No software keyboard")
             let key = keyboard.keys.matching(NSPredicate(format: "label ==[c] %@", letter)).firstMatch
             XCTAssertTrue(key.waitForExistence(timeout: 5), "No letter key: \(letter)")
-            XCTAssertTrue(key.isHittable && keyboard.frame.contains(key.frame))
-            key.tap()
+            try await tapKey(key)
             XCTAssertTrue(keyboard.exists)
         }
         for (phase, label) in [("return", "return"), ("next-letter", "b")] {
@@ -77,8 +90,7 @@ final class Keyboard: XCTestCase {
             let predicate = NSPredicate(format: "label ==[c] %@ OR identifier ==[c] %@", label, label)
             let key = keyboard.descendants(matching: .any).matching(predicate).firstMatch
             XCTAssertTrue(key.waitForExistence(timeout: 5), "Missing software key: \(label)")
-            XCTAssertTrue(key.isHittable && keyboard.frame.contains(key.frame))
-            key.tap()
+            try await tapKey(key)
             XCTAssertTrue(keyboard.exists)
         }
         // Only the disposable simulator changes orientation. Wait for the
@@ -99,12 +111,38 @@ final class Keyboard: XCTestCase {
         XCTAssertTrue(done.isHittable)
         XCTAssertTrue(keyboard.exists)
         done.tap()
-        _ = try await waitForTarget("done")
+        _ = try await waitForTarget("calibrate-capture")
         for _ in 0..<20 {
             if !keyboard.exists { break }
             try await Task.sleep(nanoseconds: 250_000_000)
         }
         XCTAssertFalse(keyboard.exists, "Software keyboard remained after Done editing")
+
+        try await calibratedTap("capture")
+        _ = try await waitForTarget("capture-type")
+        // Opening the strip must focus its input without a second tap.
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 8), "No Capture software keyboard")
+        let captureKey = keyboard.keys.matching(NSPredicate(format: "label ==[c] %@", "a")).firstMatch
+        XCTAssertTrue(captureKey.waitForExistence(timeout: 5), "Missing Capture letter key: a")
+        // Fresh simulators can cover the keys with the slide-to-type lesson.
+        // Never accept an unrelated Continue button or a system prompt.
+        if !captureKey.isHittable {
+            let lesson = safari.staticTexts.matching(NSPredicate(format:
+                "label BEGINSWITH %@", "Speed up your typing by sliding your finger")).firstMatch
+            let next = safari.buttons.matching(NSPredicate(format: "label == %@", "Continue")).firstMatch
+            if lesson.exists && lesson.isHittable && next.exists && next.isHittable &&
+                lesson.frame.midY > keyboard.frame.minY && next.frame.midY > lesson.frame.maxY {
+                print("Probe dismissing slide-to-type lesson")
+                next.tap()
+            }
+        }
+        try await tapKey(captureKey)
+        _ = try await waitForTarget("capture-submit")
+        let submit = safari.buttons.matching(NSPredicate(format: "label == %@", "Capture")).firstMatch
+        XCTAssertTrue(submit.waitForExistence(timeout: 5), "Missing Capture strip button")
+        XCTAssertTrue(keyboard.exists && submit.isHittable)
+        submit.tap()
+        _ = try await waitForTarget("captured")
         #else
         XCTFail("Simulator only")
         #endif
