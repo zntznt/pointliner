@@ -44,7 +44,7 @@ function unpackTree(pieces) {
 // Sizes count only fresh pieces, so a string still shared with an entry trimStack dropped is held
 // uncounted: at most one tree's worth over the budget.
 let _undoPieces = null;
-function snapshot(openId = activeContentId) {
+function snapshot(openId = pointEdit.id) {
   const p = withFoldedActive(() => packTree(root, _undoPieces));
   _undoPieces = p.byId;
   return { kind: 'snapshot', pieces: p.pieces, focusedId: zoomRoot.id, at: openId ?? pointSelection.cursor ?? null, open: openId != null, size: p.size };   // `at`: the point you were on, `open` for typing or not
@@ -125,10 +125,10 @@ function recordCommittedEdit(node, prev, propsBefore, foldedInput) {
 // Commit an in-progress text edit before a structural op snapshots the tree,
 // so the typing and the structural change become separate undo steps.
 function flushActiveTextEdit() {
-  if (activeContentId == null) return;
-  const el = document.querySelector(`.node-content[data-id="${activeContentId}"][data-editing]`);
+  if (pointEdit.id == null) return;
+  const el = document.querySelector(`.node-content[data-id="${pointEdit.id}"][data-editing]`);
   if (!el) return;
-  const node = nodeById(activeContentId);
+  const node = nodeById(pointEdit.id);
   if (!node) return;
   const prev = el.dataset.prevText ?? '';
   const propsJsonBefore = JSON.stringify(node.props || []);
@@ -143,7 +143,7 @@ function flushActiveTextEdit() {
   // A structural edit advances this baseline before exitEdit can see the typing. Stamp the
   // content here, and carry the prop snapshots in the same undo entry so undo removes the stamp.
   if (editStampVerdict({ text: next, prevText: prev }).stamp) stampEdit(node);
-  recordTextEdit(activeContentId, prev, next, propsJsonBefore, JSON.stringify(node.props || []));
+  recordTextEdit(pointEdit.id, prev, next, propsJsonBefore, JSON.stringify(node.props || []));
   el.dataset.prevText = next; // folded baseline so exitEdit won't double-record
 }
 
@@ -185,11 +185,11 @@ function undoLanding(now, then, at, parentOf) {
 // promote a `{…}` as a NEW edit, which ends the redo branch. Its model text may still be the unfolded buffer, so refold
 // here or raw shorthand leaks into node.text and loses the frozen roll and key (UXP-31).
 function abandonActiveEdit() {
-  if (activeContentId == null) return;
-  const el = document.querySelector(`.node-content[data-id="${activeContentId}"][data-editing]`), node = nodeById(activeContentId);
+  if (pointEdit.id == null) return;
+  const el = document.querySelector(`.node-content[data-id="${pointEdit.id}"][data-editing]`), node = nodeById(pointEdit.id);
   if (el) { delete el.dataset.editing; delete el.dataset.prevText; }
   if (node) refoldArtifacts(node);
-  activeContentId = null;
+  pointEdit.abandon();
 }
 function applyEntry(entry, intoStack, dir) {
   // Both branches re-render, detaching every content element — an inline picker left open
@@ -218,8 +218,8 @@ function applyEntry(entry, intoStack, dir) {
     if (node) { ensureRowVisible(entry.nodeId); focusNode(entry.nodeId); }
     if (node?.type === 'base' && flatIndex.get(node.id) != null && !pointSelection.size && !mtSel && isRowCursorHome(document.activeElement, document.body)) moveRowCursor(node.id);   // focusNode never opens a table: show its row
   } else {
-    const editing = activeContentId != null, now = snapshot();
-    const here = editing ? activeContentId : document.querySelector('.node-cursor')?.dataset.id;   // a place you can see
+    const editing = pointEdit.id != null, now = snapshot();
+    const here = editing ? pointEdit.id : document.querySelector('.node-cursor')?.dataset.id;   // a place you can see
     intoStack.push(now);
     abandonActiveEdit();
     restoreSnapshot(entry);

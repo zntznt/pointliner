@@ -4823,7 +4823,7 @@ test('every display-mode mutation records an undo entry (corruption regression)'
 });
 
 test('undo pushes are unconditional here, not guarded on activeContentId', () => {
-  // rerollDice guards with `if (activeContentId == null)` because rerolling a pill INSIDE the point
+  // rerollDice guards with `if (pointEdit.id == null)` because rerolling a pill INSIDE the point
   // being edited would double-record against the text-edit machinery. These three are different:
   // they are display-mode on their own node but can fire while ANOTHER point is being edited, and
   // there the snapshot is wanted. pushUndo already calls flushActiveTextEdit(), which no-ops when
@@ -4839,13 +4839,13 @@ test('undo pushes are unconditional here, not guarded on activeContentId', () =>
   assert.match(fnBody(_src, 'undo'), /flushActiveTextEdit\(\);\s*const cell = leaveTableCell\(\);\s*if \(!undoStack\.length\)/, 'undo() leaves a table cell before it reads its stack');
   assert.match(fnBody(_src, 'redo'), /flushActiveTextEdit\(\);[^\n]*\s*if \(redoStack\.length\) leaveTableCell\(\);[^\n]*\s*if \(!redoStack\.length\)/, 'redo() leaves it before it takes a step');
   const fate = fnBody(_src, 'flushActiveTextEdit');
-  assert.ok(/if \(activeContentId == null\) return;/.test(fate), 'and that flush no-ops when nothing is being edited');
+  assert.ok(/if \(pointEdit\.id == null\) return;/.test(fate), 'and that flush no-ops when nothing is being edited');
   for (const fn of ['toggleTaskInNode', 'advanceClockOrdinal']) {
-    assert.ok(!/if \(activeContentId == null\) pushUndo\(\)/.test(fnBody(_src, fn)),
+    assert.ok(!/if \(pointEdit\.id == null\) pushUndo\(\)/.test(fnBody(_src, fn)),
       `${fn} must push unconditionally, not with the reroll guard`);
   }
   // the reroll family keeps its guard — this change must not have flattened it
-  assert.ok(/if \(activeContentId == null\) pushUndo\(\);/.test(fnBody(_src, 'rerollDice')),
+  assert.ok(/if \(pointEdit\.id == null\) pushUndo\(\);/.test(fnBody(_src, 'rerollDice')),
     'rerollDice keeps its guard: an in-edit reroll is owned by the text-edit machinery');
 });
 
@@ -7660,14 +7660,14 @@ unitModules.register('recognition', registerRecognitionTests, { loadCores, nonEm
   test('LEAN FLOOR: the bulk state/priority shortcut wiring is present (keydown is DOM-bound)', () => {
     assert.ok(_src.includes("bulkCycleTodo('state', 1)") && _src.includes("bulkCycleTodo('priority', 1)"), 'the bulk cycle handlers are missing');
     // gated on a selection AND not editing (so it never collides with the single-node in-edit chord)
-    assert.ok(_src.includes("(e.key==='s' || e.key==='S') && pointSelection.size > 0 && activeContentId == null"), 'the bulk-state shortcut must gate on a selection + not-editing');
+    assert.ok(_src.includes("(e.key==='s' || e.key==='S') && pointSelection.size > 0 && pointEdit.id == null"), 'the bulk-state shortcut must gate on a selection + not-editing');
   });
 
   // #1851: the sheet says S/P act on "this point", but from the row cursor (no selection) they fell
   // through to the browser. The cursor arm now answers S, P, L and Shift+F10 like the editing path.
   test('#1851 the row cursor answers the point chords the Shortcuts sheet promises', () => {
     const arm = between(_src, '// #1851: the rest of the point chords', '// ⌘/Ctrl+D duplicate the current point');
-    assert.match(arm, /if \(activeContentId == null && pointSelection\.size === 0\) \{/, 'cursor only: a selection keeps its bulk branch');
+    assert.match(arm, /if \(pointEdit\.id == null && pointSelection\.size === 0\) \{/, 'cursor only: a selection keeps its bulk branch');
     assert.match(arm, /bulkCycleTodo\(k === 'p' \? 'priority' : 'state', 1, \[n\]\)/, 'S and P cycle the cursor point');
     assert.match(arm, /k === 'l'\) \{ e\.preventDefault\(\); copyNodeLink\(n\.id\)/, 'L copies its link');
     assert.match(arm, /showBulletPopup\(n\.id, bullet, \{ keyboard: true \}\)/, 'Shift+F10 opens its menu');
@@ -9103,14 +9103,14 @@ test('edit-on-click is scoped to the content box — the row-level gutter/margin
 });
 
 test('the hover point-menu gates on LIVE dom editing state, blocking ONLY the point being edited', () => {
-  // Regression ("the hover menu became unreliable"): activeContentId went stale when a render() ended an edit
+  // Regression ("the hover menu became unreliable"): pointEdit.id went stale when a render() ended an edit
   // without exitEdit, blocking hover-open for the whole session. It now reads the DOM (can't drift), AND blocks
   // only THIS point when it is the one being edited — hovering another point's bullet mid-edit still opens.
   assert.ok(_src.includes("const editingEl = document.querySelector('.node-content[data-editing]')") &&
     _src.includes('if (!dragId && bullet.isConnected && editingEl?.dataset.id !== node.id) showBulletPopup(node.id, bullet)'),   // #1873 added the detached-bullet guard
     'the 200ms hover-open opens unless THIS point is the one being edited (#455 covers its own text only)');
-  assert.ok(!_src.includes('if (!dragId && activeContentId == null) showBulletPopup'),
-    'the stale-prone activeContentId guard is gone from the hover path');
+  assert.ok(!_src.includes('if (!dragId && pointEdit.id == null) showBulletPopup'),
+    'the stale-prone pointEdit.id guard is gone from the hover path');
 });
 
 test('a click on an interactive pill/link never falls through to entering edit (the edit-sink backstop)', () => {
@@ -9135,7 +9135,7 @@ test('the Shift+F10 pill rows are collected from FOLDED text, or the keyboard do
   // pill wall was empty for EVERY pill family. Reproduced identically on origin/main, so it is
   // long-standing rather than new — but #952 added a row to that menu and claimed P3 through it.
   const sbp = fnBody(_src, 'showBulletPopup');
-  assert.ok(/if \(activeContentId === nodeId\) \{[\s\S]{0,400}commitActiveEdit\(\)/.test(sbp),
+  assert.ok(/if \(pointEdit\.id === nodeId\) \{[\s\S]{0,400}commitActiveEdit\(\)/.test(sbp),
     'the point being edited must be committed (and refolded) before its rows are collected');
   // #1116 re-anchored: this matched the call's exact spelling (`collectPillActions(node)`), and the
   // call grew a scope argument, so indexOf returned -1 and the ordering assertion inverted. The
@@ -9146,7 +9146,7 @@ test('the Shift+F10 pill rows are collected from FOLDED text, or the keyboard do
   assert.ok(sbp.indexOf('commitActiveEdit()') < collectAt,
     'and the commit must precede the collection, or the rows are read from unfolded text');
   // Scoped to THIS point: a hover over another point's bullet must not commit an edit elsewhere.
-  assert.ok(/activeContentId === nodeId/.test(sbp),
+  assert.ok(/pointEdit\.id === nodeId/.test(sbp),
     'the commit is scoped to the menu\'s own point, so hovering never closes an unrelated edit');
   // commitActiveEdit is the shared helper render() already uses; this must not grow a second one.
   assert.ok(/function commitActiveEdit\(\)/.test(_src));
@@ -11955,7 +11955,7 @@ test('#1614 census: every writer that moves an edit\'s baseline past a change st
     'the stamp undo snapshot is taken before the text and props change');
   assert.match(flush, /editStampVerdict\(\{ text: next, prevText: prev \}\)\.stamp\) stampEdit\(node\)/,
     'the same folded text/baseline comparison decides whether this flush stamps');
-  assert.match(flush, /recordTextEdit\(activeContentId, prev, next, propsJsonBefore, JSON\.stringify\(node\.props \|\| \[\]\)\)/,
+  assert.match(flush, /recordTextEdit\(pointEdit\.id, prev, next, propsJsonBefore, JSON\.stringify\(node\.props \|\| \[\]\)\)/,
     'undo and redo carry the created/edited props with the text');
 });
 
@@ -12564,9 +12564,9 @@ test('#1866 a new day drops the _varsVer caches, with no edit', () => {
     assert.ok(ver() > v0, '_varsVer moved, so every generation-keyed cache rebuilds');
     assert.notStrictEqual(c.collectVars(), vars0);
     assert.equal(sync(20797), false, 'once per day');
-    vm.runInContext("activeContentId = 'n1';", c._context);
+    vm.runInContext("pointEdit.claim('n1');", c._context);
     assert.equal(sync(20798), false, 'not while a point is being edited (a render would commit it)');
-    vm.runInContext('activeContentId = null;', c._context);
+    vm.runInContext("pointEdit.release('n1');", c._context);
     assert.equal(sync(20798), true, 'the next tick after the edit catches up');
   } finally { vm.runInContext('render = globalThis.__render;', c._context); }
   // call sites: the refocus hooks and the 30s poll all ask
@@ -14296,7 +14296,7 @@ test('#1518 a bottom-docked panel clears the touch quick bar', () => {
 // opened — which §3 documents as "the same chord closes it".
 //
 // The fix is an ALLOW-LIST because a blanket forward regresses the textarea: the global handler
-// claims Ctrl+V whenever `activeContentId == null` (always true inside a strip) and Ctrl+C / Ctrl+X
+// claims Ctrl+V whenever `pointEdit.id == null` (always true inside a strip) and Ctrl+C / Ctrl+X
 // whenever points are selected. Driven: all four text chords stay local, and no point is pasted,
 // copied or cut by them.
 test('#1519 a transient strip keeps the edits and passes the listed global chords', () => {
@@ -14327,7 +14327,7 @@ test('#1519 a transient strip keeps the edits and passes the listed global chord
   // rather than sliced out by name)
   const claimed = nonEmpty([...(_src.match(/ctrl && e\.key==='[a-z]'/g) || [])], 'single-letter ctrl chords in the global handler');
   for (const [chord, why] of [
-    ['v', 'pastes POINTS into the outline when activeContentId is null — always true inside a strip'],
+    ['v', 'pastes POINTS into the outline when pointEdit.id is null — always true inside a strip'],
     ['c', 'copies the SELECTED POINTS instead of the selected text'],
     ['x', 'cuts the selected points out of the document'],
     ['f', 'steals focus to the search box mid-capture'],
@@ -14393,7 +14393,7 @@ test('#1520 the builder row gives the name the width and stacks the syntax', () 
 });
 
 // #1521: the verbosity dial called a bare `render()`, which tears down the active contenteditable.
-// Measured: `activeElement` went to BODY, `activeContentId` to null, and the next four characters
+// Measured: `activeElement` went to BODY, `pointEdit.id` to null, and the next four characters
 // typed vanished. The filed repro named the two chords; driving the family found ALL FOUR doors
 // broken — the File-menu tier indicator and the tier card too, because `setVerbosity` has the same
 // bare render as `toggleVerbosity`.
@@ -14483,7 +14483,7 @@ test('#1522 a document swap leaves no cursor pointing at a discarded point', () 
     'a swap must drop the row cursor and the selection, not just the zoom');
 
   // ---- 4. THE DEFENCE. The arrow handler asks flatIndex rather than trusting the variable.
-  const arrows = between(_src, "if ((e.key==='ArrowDown' || e.key==='ArrowUp') && activeContentId == null", 'if (!nextId) return;');
+  const arrows = between(_src, "if ((e.key==='ArrowDown' || e.key==='ArrowUp') && pointEdit.id == null", 'if (!nextId) return;');
   assert.ok(arrows.includes('rowCursorAnchorId(pointSelection.cursor, pointSelection.anchor, id => flatIndex.has(id))'),
     'the arrows must resolve their starting row through the membership test');
   assert.ok(!/cursor \?\? pointSelection\.anchor \?\? flatRows\[0\]/.test(arrows),
@@ -20341,7 +20341,7 @@ test('#1617 the doors are wired: a point and the zoom title paste the held point
   const gate = nonEmptyIdx(_src, 'const fieldOwnsClipboard = takesTypedText(document.activeElement);');
   for (const chord of ["if (ctrl && e.key==='c' && !e.shiftKey && pointSelection.size > 0 && !fieldOwnsClipboard) {",
                        "if (ctrl && e.key==='x' && pointSelection.size > 0 && !fieldOwnsClipboard) {",
-                       "if (ctrl && e.key==='v' && nodeClipboard && activeContentId == null && !fieldOwnsClipboard) {"])
+                       "if (ctrl && e.key==='v' && nodeClipboard && pointEdit.id == null && !fieldOwnsClipboard) {"])
     assert.ok(gate < nonEmptyIdx(_src, chord), `the chord is gated: ${chord}`);
   for (const k of ['c', 'x', 'v']) assert.equal(_src.split(`(ctrl && e.key==='${k}'`).length, 2, `one global Ctrl+${k.toUpperCase()} branch, and it is the gated one`);
 });
@@ -32130,7 +32130,7 @@ test('#803 wiring: focus is synchronous when the row exists; rAF only as fallbac
   assert.ok(_fix2.includes('function _focusNodeGo'), 'shared focus body missing');
   assert.match(_fix2, /function focusNode\(id\) \{ _focusNodeGo\(id, null\); \}/, 'focusNode must delegate');
   assert.match(_fix2, /function focusNodeAtOffset\(id, offset\) \{ _focusNodeGo\(id, offset\); \}/, 'focusNodeAtOffset must delegate');
-  assert.match(_fix2, /if \(document\.querySelector\(`\.node-content\[data-id="\$\{id\}"\]`\)\) go\(\);\s*\n\s*else requestAnimationFrame\(go\)/, 'sync-if-present gate missing');
+  assert.match(fnBody(_fix2, '_focusNodeGo'), /if \(document\.querySelector\(`\.node-content\[data-id="\$\{id\}"\]`\)\) \{ cancelCaretFrame\(\); go\(\); \}\s*else deferCaretFrame\(id, go\)/, 'only an unmounted target needs a guarded frame');
 });
 test('#809 wiring: evalCheck consults aggHasSkippedValues before evaluating', () => {
   assert.match(_fix2, /function evalCheck[\s\S]{0,900}aggHasSkippedValues\(node, raw\)\) return 'error'/, 'skipped-value guard missing from evalCheck');
@@ -32293,7 +32293,7 @@ test('#817 wiring: keyboard paste targets the row cursor before the last-row fal
 test('#816 wiring: zoom focuses the title; stranded-focus Esc zooms out', () => {
   assert.match(_fix4, /function zoomInto[\s\S]{0,800}focusNode\(vp\.children\[0\]\.id\)/, 'zoomInto must focus the first child (Esc there zooms out)');
   assert.match(_fix4, /function zoomInto[\s\S]{0,900}querySelector\('\.zoom-title'\)\?\.focus\(\)/, 'childless fallback: the title');
-  assert.match(_fix4, /zoomRoot\.id && activeContentId == null && isRowCursorHome\(document\.activeElement, document\.body\)\) \{ e\.preventDefault\(\); zoomOut\(\); \}/, 'global Esc fallback missing');
+  assert.match(_fix4, /zoomRoot\.id && pointEdit\.id == null && isRowCursorHome\(document\.activeElement, document\.body\)\) \{ e\.preventDefault\(\); zoomOut\(\); \}/, 'global Esc fallback missing');
 });
 
 // ─── test-user review fix batch 5 (#812/#821/#822/#825) ───────────────────────
@@ -32901,7 +32901,7 @@ test('dismissing the picker returns the caret where it was, and only once', () =
     'suppression must happen before closeIo reads the return target');
   // Why suppression rather than both: closeIo is synchronous, restoreChromeReturn defers to a rAF,
   // so running both lands the caret at 0 first and corrects it a frame later.
-  assert.ok(/requestAnimationFrame/.test(fnBody(_src, 'restoreChromeReturn')), 'restore is deferred to a frame');
+  assert.ok(/deferCaretFrame/.test(fnBody(_src, 'restoreChromeReturn')) && /requestAnimationFrame/.test(fnBody(_src, 'deferCaretFrame')), 'restore is deferred to a frame');
   assert.ok(/const ret = dialogSession\.close\(\);[\s\S]*\n  try \{ focusReturnTarget\(/.test(fnBody(_src, 'closeIo')), 'closeIo focuses synchronously');
   assert.match(_src, /close\(\) \{ const ret = returnTo; onCancel = returnTo = form = null;/, 'and nothing is left for the next close');
   // The nested-dialog path sets its own caret, so it must disarm rather than be overwritten.
@@ -35786,6 +35786,35 @@ test('pointSelection keeps the picked points, the anchor and the cursor by its o
   }
 });
 
+test('pointEdit releases only the outgoing editor, even if another row already claimed the caret', () => {
+  const edit = vm.runInNewContext(between(_src, 'const pointEdit = (() => {', '\n})();') + '\n})();\npointEdit');
+  assert.equal(edit.id, null);
+  edit.claim('first'); edit.claim('second'); edit.release('first');
+  assert.equal(edit.id, 'second', 'late blur must not end the new edit');
+  assert.equal(Reflect.set(edit, 'id', 'outside'), false);
+  edit.release('second'); assert.equal(edit.id, null);
+  edit.claim('third'); edit.abandon(); assert.equal(edit.id, null);
+});
+
+test('only editing and history can change pointEdit; rendering and browser fixtures are readers', () => {
+  const layout = readFileSync(new URL('../tools/layout-sweep.mjs', import.meta.url), 'utf8');
+  for (const [op, allowed] of Object.entries({
+    claim: ['enterEdit'], release: ['exitEdit', 'commitBaseEdit'], abandon: ['abandonActiveEdit'],
+  })) {
+    const call = new RegExp(String.raw`\bpointEdit\.${op}\b`);
+    let rest = _src;
+    for (const name of nonEmpty(allowed, op)) {
+      const body = fnBody(_src, name);
+      assert.match(body, call, name + ' owns ' + op);
+      rest = rest.replace(body, '');
+    }
+    for (const source of [rest, _browserSrc, layout]) assert.equal(call.test(source), false, op + ' outside the transition boundary');
+  }
+  for (const source of [_src, _browserSrc, layout]) {
+    assert.equal(/\bactiveContentId\b|\bpointEdit\.id\s*(?:[-+|&?]{0,2}=(?!=)|\+\+|--)/.test(source), false, 'no old binding or direct writes');
+  }
+});
+
 test('zoomRoot keeps one place: as given, home, or remembered if the point is still there', () => {
   const make = has => new Function('nodeById', between(_src, 'const zoomRoot = (() => {', '\n})();') + '\n})();\nreturn zoomRoot;')(id => has.includes(id) ? { id } : undefined), z = make(['a']);
   assert.equal(z.id, null, 'home to begin with');
@@ -36583,7 +36612,7 @@ test('#898 a Nearby node routes through followLinkTarget, which already handles 
 
 test('#898 the anchor is captured before the click can destroy it', () => {
   // The defect this prevents: openGraph runs from the toolbar button's click, by which time the
-  // button holds focus and exitEdit has cleared activeContentId — so reading the caret there finds
+  // button holds focus and exitEdit has cleared pointEdit.id — so reading the caret there finds
   // nothing, and Nearby would silently never be offered while editing.
   assert.ok(/document\.getElementById\('btn-graph'\)\.addEventListener\('mousedown', \(\) => \{ if \(!graphOpen\) graphAnchorId = graphAnchorNow\(\); \}\);/.test(_src),
     'the caret is snapshotted on mousedown, before focus moves');
@@ -39786,7 +39815,7 @@ test('#1490 blur leaves a cursor behind, and Enter gets back in at that point', 
   const esc = between(_src, "    } else {\n      content.blur();", "  }\n}");
   assert.match(esc, /moveRowCursor\(id\)/, 'the rung leaves the cursor on the point it left');
   assert.match(esc, /requestAnimationFrame/, "after the frame — the blur handler's exitEdit re-renders");
-  assert.match(esc, /activeContentId == null && pointSelection\.size === 0/,
+  assert.match(esc, /pointEdit\.id == null && pointSelection\.size === 0/,
     'and only into the genuinely stranded state, never over a selection or a fresh edit');
 
   // One writer for the cursor, so the arrows and the Escape rung cannot drift.
@@ -39805,7 +39834,7 @@ test('#1490 blur leaves a cursor behind, and Enter gets back in at that point', 
   const ent = between(_src, '// #1490: Enter is the way back IN', '});');
   assert.match(ent, /isRowCursorHome\(document\.activeElement, document\.body\)/,
     'the guard that keeps every dialog’s Enter its own');
-  assert.match(ent, /activeContentId == null && !ctrl && !e\.altKey && !e\.shiftKey/);
+  assert.match(ent, /pointEdit\.id == null && !ctrl && !e\.altKey && !e\.shiftKey/);
   assert.match(ent, /pointSelection\.size === 0 && pointSelection\.cursor != null/);
   assert.match(ent, /setCaretByOffset\(el, editableText\(el\)\.length\)/,
     'resuming lands at the end of the text, as the chrome restore does');

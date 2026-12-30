@@ -30,8 +30,8 @@ function _focusNodeGo(id, offset) {
     }
     if (keyboardInset()) keepCaretInView(el);   // focus() scrolls for the page, not for the keyboard and its bar
   };
-  if (document.querySelector(`.node-content[data-id="${id}"]`)) go();
-  else requestAnimationFrame(go);
+  if (document.querySelector(`.node-content[data-id="${id}"]`)) { cancelCaretFrame(); go(); }
+  else deferCaretFrame(id, go);
 }
 
 // Like focusNode but lands the caret at a logical character `offset` (unfolded

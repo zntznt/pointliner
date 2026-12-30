@@ -8,7 +8,7 @@ function rerollGrammar(node, key) {
     // Only `once` can be truly exhausted (shuffle recycles, cycle loops, stopping stays), so the
     // guard is scoped to it, keyed on pos past the last item.
     if (g.mode === 'once' && (g.pos || 0) >= (g.items?.length || 0)) { flashHint('Deck spent. Edit it to reshuffle.'); return; }   // UXP-150: point at the reset door (the .gr-edit pencil)
-    if (activeContentId == null) pushUndo();   // undoable in display mode (E2; see rerollDice)
+    if (pointEdit.id == null) pushUndo();   // undoable in display mode (E2; see rerollDice)
     // UXP-120: a shuffle deck reshuffles silently when its bag empties. Detect the wrap BEFORE
     // the draw (empty bag + we've drawn before, so not the first-ever draw) and flash a courtesy
     // cue, so "non-repeating" doesn't quietly recycle without notice. Read-only on g here (no
@@ -34,7 +34,7 @@ function rerollGrammar(node, key) {
   // without the wrapper it would draw document-wide (see withHostScope).
   const result = withHostScope(node, () => runGrammar(g.def, g.origin, null, null, deps));
   if (result === null) return;
-  if (activeContentId == null) pushUndo();   // undoable in display mode (E2; see rerollDice)
+  if (pointEdit.id == null) pushUndo();   // undoable in display mode (E2; see rerollDice)
   g.result = result;
   if (Object.keys(deps).length) g.deps = deps; else delete g.deps;
   markDirty();

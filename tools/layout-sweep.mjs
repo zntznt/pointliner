@@ -146,9 +146,9 @@ export const SURFACES = [
   { sel: '#toolbar-row', touch: true, control: true, note: 'CONTROL — must pass, or the driver is wrong', setup: `` },
   { sel: '#edit-bar', touch: true, note: 'touch edit bar', setup: `
       const c = document.querySelectorAll('.node-content')[1], n = root.children[1];
-      enterEdit(c, n); c.focus(); activeContentId = n.id; updateEditBar();` },
+      enterEdit(c, n); c.focus(); updateEditBar();` },
   { sel: '#quick-bar', touch: true, note: 'touch display-mode bar', setup: `
-      activeContentId = null; updateEditBar(); updateQuickBar();` },
+      commitActiveEdit(); updateEditBar(); updateQuickBar();` },
   { sel: '#doc-tabs', touch: false, note: '5 open documents', setup: `
       docLocation.resume({ name: 'ws' });
       openTabs = ['inbox.opml','campaign-notes.opml','session-log.opml','characters.opml','worldbuilding.opml'];

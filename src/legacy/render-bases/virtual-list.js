@@ -88,15 +88,15 @@ function renderWindow(force) {
   // frame, against 28 rows and 3.6ms with nothing edited.
   // So keep the row, but as ONE parked element positioned at its true offset (below), never by
   // dragging the window across everything in between. `keepIdx` is null when it already falls inside.
-  const keepId = activeContentId ?? forceIncludeId;
+  const keepId = pointEdit.id ?? forceIncludeId;
   const keepFi = keepId != null ? flatIndex.get(keepId) : null;
   const keepIdx = (keepFi != null && (keepFi < s || keepFi > e)) ? keepFi : null;
   if (!force && s === winStart && e === winEnd && keepIdx === _vlParkedIdx) return;
 
   // preserve the live editing element across the rebuild (keeps caret + edit state).
-  // covers a .node-content editor (activeContentId) AND a focused table cell
+  // covers a .node-content editor (pointEdit.id) AND a focused table cell
   // (forceIncludeId), so scroll/resize re-renders don't destroy the caret.
-  const liveId = activeContentId ?? forceIncludeId;
+  const liveId = pointEdit.id ?? forceIncludeId;
   const activeEl = liveId != null ? vlist.querySelector(`.node[data-id="${liveId}"]`) : null;
   // Removing a row that HOLDS focus fires blur synchronously, and the blur handler
   // exitEdits: the "preserved" element came back as a dead display row and the caret died

@@ -59,7 +59,7 @@ export function registerDocumentSwapTests({ test, skip, bootIn, APP, seedBrowser
       await pg.evaluate(() => { root.children[0].text = 'foo'; render(); });
       await pg.evaluate(() => {
         const el = document.querySelector('.node-content[data-id]'); const n = nodeById(el.dataset.id);
-        enterEdit(el, n); el.focus(); activeContentId = n.id; setCaretByOffset(el, editableText(el).length);
+        enterEdit(el, n); el.focus(); setCaretByOffset(el, editableText(el).length);
       });
       await pg.keyboard.type(' bar');
       await pg.keyboard.press('Escape');

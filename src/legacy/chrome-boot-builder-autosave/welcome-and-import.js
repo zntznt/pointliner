@@ -88,8 +88,8 @@ function appendOpmlSubtrees(opml, label, opts = {}) {
   }
   const pick = opts.all ? tops : tops.slice(0, 1);
   if (!pick.length) { if (opts.announce) flashHint('No points found to import.'); return false; }
-  if (activeContentId != null) {   // blur a mid-edit point first (a render-time blur must not clobber it)
-    const el = document.querySelector(`.node-content[data-id="${activeContentId}"][data-editing]`);
+  if (pointEdit.id != null) {   // blur a mid-edit point first (a render-time blur must not clobber it)
+    const el = document.querySelector(`.node-content[data-id="${pointEdit.id}"][data-editing]`);
     if (el) el.blur();
   }
   // (#1265) A vault import already carries fresh mkNode ids and cross-section [[#id]] links wired

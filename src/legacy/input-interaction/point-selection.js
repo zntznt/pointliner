@@ -5,7 +5,7 @@ function clearSelection() {
   // #1465: focus in the bar we are about to hide goes back to the outline, or Escape strands it on <body>.
   const bar = document.getElementById('node-sel-bar');
   const wasInBar = bar && bar.contains(document.activeElement);
-  const back = pointSelection.cursor || pointSelection.anchor || activeContentId;
+  const back = pointSelection.cursor || pointSelection.anchor || pointEdit.id;
   dropSelection();
   if (wasInBar && back && nodeById(back)) focusNode(back);
 }
@@ -88,7 +88,7 @@ document.addEventListener('pointerdown', () => document.body.classList.add('poin
 document.addEventListener('keydown', () => document.body.classList.remove('pointer-nav'), true);
 function updateSelVisuals() {
   if (!vlist) return;
-  const showCursor = pointSelection.size === 0 && activeContentId == null;
+  const showCursor = pointSelection.size === 0 && pointEdit.id == null;
   let active = null;
   vlist.querySelectorAll('.node[data-id]').forEach(el => {
     const sel = pointSelection.has(el.dataset.id);

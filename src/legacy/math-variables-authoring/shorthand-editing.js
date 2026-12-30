@@ -230,7 +230,7 @@ function foldedTextForSave(node) {
 // Run `fn` with the actively-edited node's text temporarily folded, then restore
 // the live editing buffer. Wrap any whole-tree serialization in this.
 function withFoldedActive(fn) {
-  const ed = activeContentId ? nodeById(activeContentId) : null;
+  const ed = pointEdit.id ? nodeById(pointEdit.id) : null;
   if (!ed || !_unfoldData.has(ed)) return fn();
   const buf = ed.text;
   ed.text = foldedTextForSave(ed);

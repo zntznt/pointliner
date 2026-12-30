@@ -10,8 +10,8 @@
 // [data-editing]). exitEdit for normal nodes does not call render(), so calling
 // this from render() is not re-entrant.
 function commitActiveEdit() {
-  if (activeContentId == null) return;
-  document.querySelector(`.node-content[data-id="${activeContentId}"][data-editing]`)?.blur();
+  if (pointEdit.id == null) return;
+  document.querySelector(`.node-content[data-id="${pointEdit.id}"][data-editing]`)?.blur();
 }
 // #1613: the storage key of "Remove unused points on zoom out" (File menu, Settings): whether the point
 // render() mints for an empty zoom is removed on the way out. On by default. An app preference, so it
