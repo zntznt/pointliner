@@ -254,3 +254,13 @@ available. The service worker must supply the shell; both recovery rows and
 both texts must survive. Missing visibility evidence is a failure, not a skip.
 This is not an iPhone hardware test or evidence about OS kills without a
 lifecycle event.
+
+**2026-12-30 — Thunderbolt, iPhone 17 simulator, iOS 27.2, Safari.**
+With the writer enabled in the loopback fixture, Safari acknowledged the
+first edit in v2-local. On the second edit, publication was held and the
+visibilitychange event recorded pending=true and buffered=true. After
+backgrounding and terminating Safari for each edit, the service worker
+served the app despite blocked shell requests. Both exact texts appeared
+in v2-local and the recovery chooser showed two rows. The simulator was
+removed. The harness warms Settings before the first transition; terminating
+Safari on a short fixed delay had previously missed the background event.

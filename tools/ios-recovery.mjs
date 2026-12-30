@@ -15,6 +15,9 @@ async function probe() {
     const mode = new URL(location.href).searchParams.get('probe');
     if (!mode || sessionStorage.getItem('ran') === mode) return;
     sessionStorage.setItem('ran', mode);
+    for (let i = 0; i < 100 && document.hidden; i++) await new Promise(r => setTimeout(r, 100));
+    await send('opened', { mode, visibility: document.visibilityState, keys: localStorage.length });
+    if (document.hidden) throw Error('Safari never became visible');
     const scan = async () => {
       const { candidates } = await readBrowserCopies();
       const found = {};
@@ -51,10 +54,14 @@ async function probe() {
     if (!document.execCommand('insertText', false, mode)) throw Error('insertText failed');
     el.blur();
     if (root.children[0].text !== mode) throw Error('edit not committed');
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') localStorage.setItem('hidden-' + mode,
-        JSON.stringify({ pending: _savePending, buffered: !!pendingRevision?.key }));
-    });
+    const background = event => {
+      if (event.type === 'visibilitychange' && !document.hidden) return;
+      const detail = { event: event.type, pending: _savePending, buffered: !!pendingRevision?.key };
+      localStorage.setItem('hidden-' + mode, JSON.stringify(detail));
+      navigator.sendBeacon('/report', JSON.stringify({ stage: 'background-' + mode, ...detail }));
+    };
+    document.addEventListener('visibilitychange', background);
+    window.addEventListener('pagehide', background);
     if (mode === 'acknowledged') {
       for (let i = 0; i < 100 && _savePending; i++) await new Promise(r => setTimeout(r, 100));
       if (_savePending || !_lastSavedAt || !(await scan()).acknowledged) throw Error('no verified save');
@@ -121,6 +128,8 @@ try {
     // Cold CI devices can spend several minutes migrating iOS on first boot.
     execFileSync('xcrun', ['simctl', 'bootstatus', id, '-b'], { timeout: 360000, stdio: 'inherit' });
     console.log('Simulator booted');
+    sim('launch', id, 'com.apple.Preferences');
+    await delay(6000);
   } else {
     const { mkdtemp } = await import('node:fs/promises');
     const { tmpdir } = await import('node:os');
@@ -150,8 +159,12 @@ try {
     assert.equal(report.pending, mode === 'pending');
     if (mode === 'pending') assert.ok(report.found.acknowledged);
     if (simulate) {
+      await delay(2000);
+      console.log('Backgrounding Safari', mode);
       sim('launch', id, 'com.apple.Preferences');
-      await delay(1800);
+      for (let tick = 0; tick < 20 && !events.has('background-' + mode); tick++) await delay(1000);
+      await delay(2000);
+      console.log('Terminating Safari', mode);
       sim('terminate', id, 'com.apple.mobilesafari');
     } else {
       await page.goto('about:blank');
