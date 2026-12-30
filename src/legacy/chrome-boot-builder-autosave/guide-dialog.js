@@ -113,6 +113,7 @@ function openGuide(initialId) {
                : (entries[0] && entries[0].id);
   let filterQ  = '';
   ioCard.classList.add('guide-open');
+  fitDialogViewport(ioCard, true);
   // The shared io-card is reused across dialogs, each of which sets its own aria-label on open
   // (see openInsertDialog / the Properties, Schedule, template dialogs), so the guide must set its own
   // or a screen reader announces whatever the LAST dialog set. (#560)

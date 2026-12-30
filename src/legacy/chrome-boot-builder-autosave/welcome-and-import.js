@@ -2,7 +2,7 @@
 // (_showingExamples / _adoptingExamples are declared above the boot restore — see the
 // hoist note beside restoreAutosave, #854.)
 function startBlankOutline() {
-  _blankInviteDismissed = true;   // Both explicit choices waive the invite; closing Welcome does not.
+  _blankInviteDismissed = true;
   _showingExamples = false;
   hideExamplesBanner();
   adoptDoc(mkRoot());
@@ -455,14 +455,12 @@ function openStarterGallery(opts = {}) {
   ioCard.setAttribute('aria-label', title);
   requestAnimationFrame(() => { (ioCard.querySelector('.tpl-pick') || closeBtn).focus(); });
 }
-// Dismissing the Welcome chooser is a real exit (#1192), not a deferral (§3c). Clear the pristine
-// gate so the blank document becomes the user's own (and starts autosaving), repaint so the
-// blank-canvas invite offers the tour and the gallery again (P2), and put the caret in the first
-// point so they can simply start writing. Desktop only, matching the boot focus rule: on touch,
-// focusing a contenteditable throws the soft keyboard over half the screen unasked.
+// Closing Welcome is a choice to write, not a request for another invitation.
+// On touch, leave the keyboard down until the reader taps a point.
 function dismissWelcome() {
-  closeIo();   // clears _welcomeOpen, so the blank document is the user's from here and autosaves
-  render();    // repaints, and syncBlankInvite now offers the tour and the gallery again (P2)
+  _blankInviteDismissed = true;
+  closeIo();
+  render();
   if (!IS_TOUCH && flatRows.length) focusNode(flatRows[0].node.id);
 }
 maybeShowFirstRun();

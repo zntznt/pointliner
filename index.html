@@ -342,7 +342,8 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 /* #603: centered overlay, mirroring the concept guide (#io-card.guide-open). Fixed + centered above
    the shared #io-back scrim (the menu is not a child of it, so it centers itself); flex column so the
    header/search stay put and the two-pane body scrolls within a height cap (short categories stay short). */
-#file-menu{position:fixed;z-index:801;left:50%;top:50%;transform:translate(-50%,-50%);display:none;flex-direction:column;width:min(560px,calc(100vw - 32px));max-height:calc(100dvh - 16vh);background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);box-shadow:var(--sh-2);overflow:hidden;overscroll-behavior:contain}
+#file-menu,#io-card{--dialog-room:min(100dvh,var(--dialog-height,100dvh))}
+#file-menu{position:fixed;z-index:801;left:50%;top:calc(var(--dialog-top,0px) + .5*var(--dialog-room));transform:translate(-50%,-50%);display:none;flex-direction:column;width:min(560px,calc(100vw - 32px));max-height:min(calc(100dvh - 16vh),calc(var(--dialog-room) - 16px));background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-lg);box-shadow:var(--sh-2);overflow:hidden;overscroll-behavior:contain}
 @keyframes menu-pop{from{opacity:0;transform:scale(.96) translateY(-8px)}to{opacity:1;transform:none}}
 /* #603: the file menu is centered via transform:translate(-50%,-50%), so it needs its OWN pop keyframe
    that preserves that transform. menu-pop (above) is shared by #io-card/#graph-panel/#timeline-panel,
@@ -2110,8 +2111,8 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
    680px cap wasted space. The backdrop is align-items:flex-start, so an EQUAL top+bottom gap needs a 5vh
    top margin and a height of 100dvh - 10vh (5vh above, 5vh below). Balanced and scales with the viewport;
    no 680px cap. */
-#io-card.guide-open{width:min(760px,calc(100vw - 32px));margin-top:5vh;max-height:calc(100dvh - 10vh);padding:0;overflow:hidden}
-.guide-wrap{display:flex;flex-direction:column;height:calc(100dvh - 10vh)}
+#io-card.guide-open{width:min(760px,calc(100vw - 32px));margin-top:calc(var(--dialog-top,0px) + .05*var(--dialog-room));max-height:calc(.9*var(--dialog-room));padding:0;overflow:hidden}
+.guide-wrap{display:flex;flex-direction:column;height:calc(.9*var(--dialog-room) - 2px)}
 .guide-header{display:flex;align-items:center;gap:12px;padding:12px 12px 12px 16px;border-bottom:1px solid var(--bdr);flex-shrink:0}
 .guide-title{flex-shrink:0}
 /* Tier indicator — compact text chip showing current verbosity. Accent whisper
@@ -2156,8 +2157,8 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .guide-related-chip:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 /* Builder window — Guided-only unified command browser that absorbed the inline
    /, @ and { menus. Same two-pane envelope as the concept guide. */
-#io-card.builder-open{width:min(720px,calc(100vw - 32px));--builder-room:min(100dvh,var(--builder-height,100dvh));margin-top:calc(var(--builder-top,0px) + .05*var(--builder-room));max-height:calc(.9*var(--builder-room));padding:0;overflow:hidden}
-.builder-wrap{display:flex;flex-direction:column;height:calc(.9*var(--builder-room) - 2px)}
+#io-card.builder-open{width:min(720px,calc(100vw - 32px));margin-top:calc(var(--dialog-top,0px) + .05*var(--dialog-room));max-height:calc(.9*var(--dialog-room));padding:0;overflow:hidden}
+.builder-wrap{display:flex;flex-direction:column;height:calc(.9*var(--dialog-room) - 2px)}
 .builder-pane{scroll-padding-block:4px}
 .builder-header{display:flex;align-items:center;gap:12px;padding:12px 12px 12px 16px;border-bottom:1px solid var(--bdr);flex-shrink:0}
 .builder-title{flex-shrink:0}
@@ -2711,11 +2712,11 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
      the window: measured 16px past at 640 tall, 31px at 930, 26px at 844, 12px at 568 — exactly
      what the formula predicts. The guide's bottom 20 nav buttons were unreachable as a result,
      because #io-back is overflow:visible and nothing scrolls to reveal them. */
-  #io-card.guide-open{margin-top:8px;width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}
-  .guide-wrap{height:calc(100dvh - 16px)}
+  #io-card.guide-open{margin-top:calc(8px + var(--dialog-top,0px));width:calc(100vw - 16px);max-height:calc(var(--dialog-room) - 16px)}
+  .guide-wrap{height:calc(var(--dialog-room) - 18px)}
   /* Share the available height, not the width. Keep the list reachable while a form is open. */
-  #io-card.builder-open{margin-top:calc(8px + var(--builder-top,0px));width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}
-  .builder-wrap{height:calc(var(--builder-room) - 18px)}
+  #io-card.builder-open{margin-top:calc(8px + var(--dialog-top,0px));width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}
+  .builder-wrap{height:calc(var(--dialog-room) - 18px)}
   .builder-body{flex-direction:column}
   .builder-nav{width:100%;max-height:40%;border-right:none;border-bottom:1px solid var(--bdr)}
   .builder-item .cmd-label{white-space:normal;overflow-wrap:anywhere}
@@ -45423,7 +45424,12 @@ const logoBtn   = document.getElementById('logo-btn');
 let fmActiveCat = 'document';
 function fmSetActiveNav(cat) {   // highlight the nav button for the section in view
   fmActiveCat = cat;
-  fileMenu.querySelectorAll('.guide-nav-btn').forEach(b => b.classList.toggle('active', b.dataset.cat === cat));
+  fileMenu.querySelectorAll('.guide-nav-btn').forEach(b => {
+    const current = b.dataset.cat === cat;
+    b.classList.toggle('active', current);
+    if (current) b.setAttribute('aria-current', 'location');
+    else b.removeAttribute('aria-current');
+  });
 }
 function fmRestoreAll() {   // exit search: every section + row visible again, no-results hidden
   fileMenu.querySelectorAll('.fm-search-hidden').forEach(r => r.classList.remove('fm-search-hidden'));
@@ -45431,15 +45437,18 @@ function fmRestoreAll() {   // exit search: every section + row visible again, n
   const nores = document.getElementById('fm-noresults');
   if (nores) nores.hidden = true;
 }
-function fmShowCategory(cat) {   // nav click: exit any search, scroll the section to the top, mark it active
+function fmShowCategory(cat, keyboard = false) {   // nav click: exit any search, scroll the section to the top, mark it active
   const search = document.getElementById('fm-search');
   if (search && search.value) { search.value = ''; fmRestoreAll(); }
   fmSetActiveNav(cat);
-  // Align the section's top with the pane's top (a deterministic anchor jump — scrollIntoView skips
-  // when it deems the section already "visible enough", which reads as a broken nav click).
   const pane = document.getElementById('fm-pane');
   const sec = fileMenu.querySelector(`.fm-cat[data-cat="${cat}"]`);
-  if (pane && sec) pane.scrollTop += sec.getBoundingClientRect().top - pane.getBoundingClientRect().top - 6;
+  if (pane && sec) {
+    const top = pane.scrollTop + sec.getBoundingClientRect().top - pane.getBoundingClientRect().top - 6;
+    // Avoid intermediate scroll-spy changes during focus handoff or a clamped jump.
+    const instant = keyboard || top + pane.clientHeight >= pane.scrollHeight;
+    pane.scrollTo({ top, behavior: instant ? 'instant' : 'auto' });
+  }
 }
 function fmApplySearch(q) {
   q = (q || '').trim().toLowerCase();
@@ -45486,6 +45495,11 @@ function fmScrollSpy() {
   const pane = document.getElementById('fm-pane');
   if (!pane || document.getElementById('fm-search')?.value) return;
   const paneTop = pane.getBoundingClientRect().top;
+  // A short last section cannot reach the top. Keep the chosen heading current while in view.
+  if (pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1) {
+    const chosen = fileMenu.querySelector(`.fm-cat[data-cat="${fmActiveCat}"]`);
+    if (chosen && chosen.getBoundingClientRect().top >= paneTop - 1) return;
+  }
   let current = 'document';
   for (const sec of fileMenu.querySelectorAll('.fm-cat')) {
     if (!sec.hidden && sec.getBoundingClientRect().top - paneTop <= 28) current = sec.dataset.cat;
@@ -45633,6 +45647,7 @@ function openFileMenu() {
   fmSetActiveNav('document');     // start at the top (Document); the page scrolls from here
   dialogSession.open(closeFileMenu, { to: logoBtn });
   fileMenu.classList.add('on');
+  fitDialogViewport(fileMenu, true);
   logoBtn.setAttribute('aria-expanded', 'true');
   const pane = document.getElementById('fm-pane');
   if (pane) pane.scrollTop = 0;   // reset to the top instantly (not a smooth-scroll animation)
@@ -45659,11 +45674,7 @@ function closeFileMenuToCaret() { const back = chromeReturn; closeFileMenu(); ch
 // keyboard path added ALONGSIDE the pointer path. Per ux-discipline §7.1 the file
 // menu is a settings *dialog*, not a menu — rows are buttons; arrow-roving is a
 // convenience on top, not menu semantics.
-// Hidden rows (the workspace connect/disconnect rows toggle by state) stay out of the
-// arrow-roving order and the initial-focus pick.
-// The rows the arrows rove over = only the visible ones: excludes capability-hidden rows, rows the
-// search filtered out, and every row in a non-active category (offsetParent is null when any ancestor
-// is display:none), unlike a style.display check. (#603)
+// offsetParent leaves out both capability-hidden and filtered rows, across all sections.
 const fmRows = '.cmd-item:not(#fm-levels-row), #fm-levels .lvl-btn';
 const fmItems = () => [...fileMenu.querySelectorAll(fmRows)].filter(el => el.offsetParent !== null);
 const fmNavBtns = () => [...fileMenu.querySelectorAll('.guide-nav-btn')];
@@ -45701,10 +45712,18 @@ fileMenu.addEventListener('keydown', e => {
     order[(i + d + order.length) % order.length]?.focus();
     return;
   }
+  if (onNav && ['Enter', ' ', 'ArrowRight'].includes(e.key)) {
+    e.preventDefault();
+    fmShowCategory(active.dataset.cat, true);   // Like a pointer pick, clear any filter before looking for the first action.
+    const item = fmItems().find(el => el.closest('.fm-cat')?.dataset.cat === active.dataset.cat
+      && !el.matches(':disabled, .is-disabled, [aria-disabled="true"]'));
+    item?.focus();
+    announce(active.textContent.trim());
+    return;
+  }
   if (e.key === 'Enter' || e.key === ' ') {
     if (onSearch && e.key === ' ') return;   // typing space in the search box is a space, not an activate
     e.preventDefault();
-    if (onNav) { active.click(); fmItems()[0]?.focus(); return; }   // pick the category, dive into it
     if (onSearch && rows[0]?.matches('.lvl-btn')) { rows[0].focus(); return; }
     if (onSearch) {
       if (!rows.length) { announce(fmEmptyMessage()); return; }
@@ -45725,7 +45744,7 @@ fileMenu.addEventListener('keydown', e => {
     }
     if (onNav) {
       const i = navBtns.indexOf(active), next = navBtns[i + d];
-      if (next) { next.click(); next.focus(); }        // switch category live as you arrow
+      if (next) { fmShowCategory(next.dataset.cat, true); next.focus(); }        // switch category live as you arrow
       else if (d < 0) search?.focus();                 // up past the first category → search
       return;
     }
@@ -45735,9 +45754,10 @@ fileMenu.addEventListener('keydown', e => {
     rows[(i + d) % rows.length]?.focus();
     return;
   }
-  if (e.key === 'ArrowRight' && onNav) { e.preventDefault(); fmItems()[0]?.focus(); return; }   // nav → pane
   if (e.key === 'ArrowLeft' && !onNav && !onSearch) {                                            // pane → active nav
-    e.preventDefault(); fileMenu.querySelector('.guide-nav-btn.active')?.focus(); return;
+    e.preventDefault();
+    const cat = active.closest('.fm-cat')?.dataset.cat || fmActiveCat;
+    fileMenu.querySelector(`.guide-nav-btn[data-cat="${cat}"]`)?.focus(); return;
   }
   if (e.key === 'Home') { e.preventDefault(); rows[0]?.focus(); }
   else if (e.key === 'End') { e.preventDefault(); rows[rows.length - 1]?.focus(); }
@@ -47925,6 +47945,7 @@ function openGuide(initialId) {
                : (entries[0] && entries[0].id);
   let filterQ  = '';
   ioCard.classList.add('guide-open');
+  fitDialogViewport(ioCard, true);
   // The shared io-card is reused across dialogs, each of which sets its own aria-label on open
   // (see openInsertDialog / the Properties, Schedule, template dialogs), so the guide must set its own
   // or a screen reader announces whatever the LAST dialog set. (#560)
@@ -49252,14 +49273,21 @@ function syncBuilderBtn() {
 }
 
 // A software keyboard can shrink and pan the visual viewport without changing dvh.
-// Both layouts follow the keyboard, not pinch zoom.
-function fitBuilderViewport() {
+function fitDialogViewport(card, opening = false) {
+  if (opening) {
+    card.style.removeProperty('--dialog-height');
+    card.style.removeProperty('--dialog-top');
+  }
   const vv = window.visualViewport;
-  if (!vv || !ioCard.classList.contains('builder-open') || vv.scale > 1) return;
-  ioCard.style.setProperty('--builder-top', vv.offsetTop + 'px');
-  ioCard.style.setProperty('--builder-height', vv.height + 'px');
+  if (!vv || vv.scale > 1) return;
+  card.style.setProperty('--dialog-top', vv.offsetTop + 'px');
+  card.style.setProperty('--dialog-height', vv.height + 'px');
 }
-for (const type of ['resize', 'scroll']) window.visualViewport?.addEventListener(type, fitBuilderViewport);
+function trackDialogViewport() {
+  if (fileMenu.classList.contains('on')) fitDialogViewport(fileMenu);
+  if (ioCard.matches('.builder-open,.guide-open')) fitDialogViewport(ioCard);
+}
+for (const type of ['resize', 'scroll']) window.visualViewport?.addEventListener(type, trackDialogViewport);
 
 // The builder's visible front door (UXP-178): open it WITHOUT a typed /@{ trigger, from the
 // toolbar button, the /builder verb, or Ctrl/Cmd+K — in any verbosity tier (explicit intent is
@@ -49297,9 +49325,7 @@ function openBuilder(origin) {
   hideSlashMenu(); hideBraceMenu();
   armChromeReturn();
   ioCard.classList.add('builder-open');
-  ioCard.style.removeProperty('--builder-height');
-  ioCard.style.removeProperty('--builder-top');
-  fitBuilderViewport();
+  fitDialogViewport(ioCard, true);
   ioCard.setAttribute('aria-label', 'All commands');
   ioCard.setAttribute('aria-labelledby', 'builder-title');   // UXP-181
   syncBuilderBtn();
@@ -51204,7 +51230,7 @@ const FIRST_RUN_EXAMPLES = `<?xml version="1.0" encoding="UTF-8"?>
     </outline>
     <outline text="Push on it. Click the 180 chip, make it 260, save. The totals follow, and the quiet tick on the plan point flips to a flag."/>
     <outline text="That tick is a check. It holds the plan to \`sum(cost) &lt;= budget\` so you stop re-adding the list in your head every time one number moves."/>
-    <outline text="Add your own expense under the plan, any cost you like. Nothing to update; the plan already counted it."/>
+    <outline text="Add your own expense. At the end of the Food point, press Enter. On the new line under The plan, type \`Taxi {prop cost: 20}\` and press Escape or tap Done. Spent rises by 20 and the amount left falls by 20."/>
     <outline text="These are ordinary points. Drag them, re-nest them with Tab, or type \`/base\` on the plan to see the same expenses as a table. Same points either way."/>
   </outline>
   <outline text="The album, without a fake deadline">
@@ -51921,7 +51947,7 @@ document.getElementById('btn-browser-copies').addEventListener('click', () => op
 // (_showingExamples / _adoptingExamples are declared above the boot restore — see the
 // hoist note beside restoreAutosave, #854.)
 function startBlankOutline() {
-  _blankInviteDismissed = true;   // Both explicit choices waive the invite; closing Welcome does not.
+  _blankInviteDismissed = true;
   _showingExamples = false;
   hideExamplesBanner();
   adoptDoc(mkRoot());
@@ -52374,14 +52400,12 @@ function openStarterGallery(opts = {}) {
   ioCard.setAttribute('aria-label', title);
   requestAnimationFrame(() => { (ioCard.querySelector('.tpl-pick') || closeBtn).focus(); });
 }
-// Dismissing the Welcome chooser is a real exit (#1192), not a deferral (§3c). Clear the pristine
-// gate so the blank document becomes the user's own (and starts autosaving), repaint so the
-// blank-canvas invite offers the tour and the gallery again (P2), and put the caret in the first
-// point so they can simply start writing. Desktop only, matching the boot focus rule: on touch,
-// focusing a contenteditable throws the soft keyboard over half the screen unasked.
+// Closing Welcome is a choice to write, not a request for another invitation.
+// On touch, leave the keyboard down until the reader taps a point.
 function dismissWelcome() {
-  closeIo();   // clears _welcomeOpen, so the blank document is the user's from here and autosaves
-  render();    // repaints, and syncBlankInvite now offers the tour and the gallery again (P2)
+  _blankInviteDismissed = true;
+  closeIo();
+  render();
   if (!IS_TOUCH && flatRows.length) focusNode(flatRows[0].node.id);
 }
 maybeShowFirstRun();

@@ -13834,10 +13834,9 @@ test('#656/#661 guide sizing: scales with the viewport, no 680px cap, balanced t
   const rule = (_src.match(/#io-card\.guide-open\{[^}]*\}/) || [''])[0];
   // no hard 680px height cap that clips short windows / wastes large ones
   assert.ok(!rule.includes('680px'), 'the guide must not cap its height at 680px');
-  // the height is viewport-relative (100dvh - 10vh) with a matching 5vh top margin — equal gaps
-  // top and bottom on the flex-start backdrop, so it is centered, not bottom-jammed.
-  assert.ok(rule.includes('margin-top:5vh') && rule.includes('max-height:calc(100dvh - 10vh)'),
-    'the guide must use a 5vh top margin + a 100dvh-10vh height so the top and bottom gaps match');
+  assert.ok(rule.includes('margin-top:calc(var(--dialog-top,0px) + .05*var(--dialog-room))') &&
+    rule.includes('max-height:calc(.9*var(--dialog-room))'),
+    'center the guide with equal five percent gaps in the visible viewport');
 });
 
 test('#657 the selection toolbar clamps its center to the viewport (no off-screen right edge)', () => {
@@ -26395,7 +26394,7 @@ test('#1192 the chooser leads with everyday domains, then blank and the tour, ev
     'Escape, the backdrop and Close must route through the same handler, and focus returns to where it came from');
   const dw = fnBody(_src, 'dismissWelcome');
   assert.ok(dw.includes('closeIo();') && dw.includes('render();'),
-    'dismissing closes and repaints, so the blank-canvas invite offers the doors again (P2)');
+    'dismissing closes and repaints the blank document');
   assert.ok(dw.includes('if (!IS_TOUCH && flatRows.length) focusNode(flatRows[0].node.id);'),
     'and lands the caret in the first point on desktop, so the user can simply start writing');
 });
@@ -35173,12 +35172,12 @@ test('UXP-261 the narrow-sheet block wins its own top margin', () => {
   const i = _src.indexOf('@media(max-width:560px){\n');
   assert.ok(i > -1, 'the narrow-sheet block must exist');
   const blk = _src.slice(i, _src.indexOf('\n}\n', i));
-  assert.ok(blk.includes('#io-card.guide-open{margin-top:8px'), 'guide keeps the 8px gutter');
-  assert.ok(blk.includes('#io-card.builder-open{margin-top:calc(8px + var(--builder-top,0px))'),
+  assert.ok(blk.includes('#io-card.guide-open{margin-top:calc(8px + var(--dialog-top,0px))'), 'guide keeps the 8px gutter');
+  assert.ok(blk.includes('#io-card.builder-open{margin-top:calc(8px + var(--dialog-top,0px))'),
     'builder keeps the same gutter relative to the visible viewport');
-  // The global 5vh rules stay: they are correct above the breakpoint.
-  assert.ok(/#io-card\.guide-open\{width:min\(760px[^}]*margin-top:5vh/.test(_src),
-    'the wide-layout 5vh margin is deliberate and must remain');
+  // The wider layout keeps proportional margins.
+  assert.ok(/#io-card\.guide-open\{width:min\(760px[^}]*margin-top:calc\(var\(--dialog-top,0px\) \+ \.05\*var\(--dialog-room\)/.test(_src),
+    'keep a five percent margin inside the visible viewport');
 });
 
 test('tagHit: the hashtag rule, pinned verbatim before inheritance layers on it', () => {

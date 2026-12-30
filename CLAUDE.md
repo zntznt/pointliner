@@ -92,6 +92,7 @@ User-facing copy says **"point"** and **"pill"** (code keeps `node`/`artifact`).
 | Generative/computational completion ledger | `guidance/generative-status.md` | Reference |
 | Roadmap + phased plan | `guidance/roadmap.md` | Direction |
 | Editing integrity, shared controls and interaction review milestones | `guidance/product-hardening.md` | Active |
+| Recovery, first-use and interaction execution plan | `guidance/trust-and-first-use.md` | Active |
 | Feature gaps (prioritized) | `guidance/backlog.md` | Active |
 | Cross-document direction | `guidance/cross-document-direction.md` | Active |
 | Identity gaps against shipped app | `guidance/identity-alignment.md` | Active |
