@@ -474,6 +474,11 @@ The document you are in counts live; the other documents count **as they were la
 disk (a folder total says so in its tooltip). Without a folder connected, the folder scope
 covers just the current document, so the same file still computes when opened on its own.
 
+**Check a total.** Open the number and choose **Explain** to see which points counted
+and which had missing or nonnumeric values. For example, 5 and −5 add up to zero,
+but both points appear in the breakdown. When no points match, the breakdown says so.
+In a longer formula, the breakdown names the part it explains, not the final answer.
+
 **Reach the whole document, not just below.** A search reducer looks below the point it sits on.
 To search the entire document from anywhere, including a point with nothing under it, add
 `document` (or `doc`) as the final argument:

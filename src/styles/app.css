@@ -263,6 +263,8 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 #search-box:focus{border-color:var(--acc);background:var(--hbg);box-shadow:0 0 0 2px var(--ring)}
 #search-box:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 #search-box::placeholder{color:var(--muted)}
+/* Centered, it opens only into the room fitToolbar measured. :where lets the in-row widths below win. */
+:where(#search-wrap:focus-within) #search-box{width:clamp(220px,var(--search-room,220px),672px)}
 #search-wrap::before{content:'\f002';font-family:'Font Awesome 6 Free';font-weight:900;position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:var(--fs-xs);pointer-events:none}
 #search-key{position:absolute;right:8px;top:50%;transform:translateY(-50%);pointer-events:none}
 #search-wrap:focus-within #search-key,#search-wrap:has(#search-clear.on) #search-key{display:none}
@@ -279,10 +281,8 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
    clicked) onto the inert .sh-row teaching rows, so those still never steal focus from the search box.
    The toolbar is a fixed 44px row, so a fixed top aligns the panel just under it like the old absolute one. */
 #search-hint{display:none;position:fixed;top:calc(44px + env(safe-area-inset-top) + 6px);left:50%;transform:translateX(-50%);
-  /* Match the width the focused search box extends to (min(672px, 100vw-32px)), so the panel is
-     as wide as the search bar rather than shrinking to its content (~300px, which read as a
-     too-narrow column under a wide field). The rows wrap to fill it. Capped to the viewport so it
-     never overflows; the ≤950px block below overrides this with a viewport-anchored sizing. */
+  /* Its own width, not the field's: the field stops at the toolbar's controls, the panel has the
+     page below them. Capped to the viewport so it never overflows. */
   width:min(672px,calc(100vw - 16px));max-width:calc(100vw - 16px);max-height:calc(100vh - 60px);overflow-y:auto;
   overscroll-behavior:contain;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-md);
   padding:8px 12px;box-shadow:var(--sh-2);z-index:60;font-size:var(--fs-xs);color:var(--muted)}
@@ -333,14 +333,14 @@ body:not(.v-standard):not(.v-lean) #search-hint .sh-row kbd:not([data-doc]){poin
    never a target — so pointer-events stay off and the caret never leaves the search box. --warn
    already lives in BOTH palette homes (the CSS :root blocks and applyTheme's string), so this
    costs no dual-home edit. */
-#sh-invalid{pointer-events:none;color:var(--warn);border-bottom:1px solid var(--bdr);margin-bottom:6px;padding-bottom:6px;max-width:340px}
+#sh-invalid{pointer-events:none;color:var(--warn);border-bottom:1px solid var(--bdr);margin-bottom:6px;padding-bottom:6px;overflow-wrap:anywhere}
 /* saved searches: the one interactive island in the otherwise inert hint panel */
 #sh-saved{pointer-events:auto;border-bottom:1px solid var(--bdr);margin-bottom:6px;padding-bottom:6px}
 .sh-saved-title{font-size:var(--fs-label);font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin-bottom:4px}/* UXP-135: the one eyebrow recipe (DL §4): 10px/600/.07em, was missing font-weight */
-#sh-saved-list{display:flex;flex-wrap:wrap;gap:4px;max-width:340px}
+#sh-saved-list{display:flex;flex-wrap:wrap;gap:4px}
 .sh-chip{display:inline-flex;align-items:center;gap:4px;font-family:var(--mono);font-size:var(--fs-xs);color:var(--fg);
   background:var(--bg);border:1px solid var(--bdr);border-radius:var(--r-md);padding:2px 8px;cursor:pointer;
-  max-width:300px}
+  max-width:100%}
 .sh-chip:hover{border-color:var(--acc)}
 .sh-chip:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .sh-chip-q{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -349,22 +349,20 @@ body:not(.v-standard):not(.v-lean) #search-hint .sh-row kbd:not([data-doc]){poin
 .sh-chip-x:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 /* workspace search results (WS-2): cross-doc hits — the interactive island atop the hint panel */
 #sh-workspace{pointer-events:auto;border-bottom:1px solid var(--bdr);margin-bottom:6px;padding-bottom:6px}
-#sh-workspace-list{display:flex;flex-direction:column;gap:1px;max-width:340px}
-.sh-ws-item{display:block;cursor:pointer;padding:4px 4px;border-radius:var(--r-sm);max-width:340px}
+#sh-workspace-list{display:flex;flex-direction:column;gap:1px}
+.sh-ws-item{display:block;cursor:pointer;padding:4px 4px;border-radius:var(--r-sm);overflow-wrap:anywhere}
 .sh-ws-item:hover{background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .sh-ws-item:focus-visible{background:color-mix(in srgb,var(--acc) 10%,transparent);outline:2px solid var(--acc);outline-offset:-2px}
 .sh-ws-title{color:var(--fg);font-size:var(--fs-sm)}
 .sh-ws-doc{color:var(--muted);font-size:var(--fs-xs)}
-.sh-ws-snip{color:var(--muted);font-size:var(--fs-xs);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:330px}
+.sh-ws-snip{color:var(--muted);font-size:var(--fs-xs);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #search-save{position:absolute;right:26px;top:50%;transform:translateY(-50%);cursor:pointer;color:var(--muted);
   font-size:var(--fs-sm);display:none;line-height:1;border:none;background:transparent;padding:2px}
 #search-save.on{display:block}
 #search-save:hover,#search-save[aria-pressed="true"]{color:var(--acc)}
 #search-save:focus-visible{outline:2px solid var(--acc);outline-offset:1px;border-radius:var(--r-xs)}
 #search-wrap:has(#search-clear.on) #search-box{padding-right:60px}
-/* The base rule above centers the hint at the box's focus width (min(672px, viewport)). That is
-   correct from 561px up: the focused box centers there too (its 561-950px focus rule and the
-   >=951px desktop rule both center it), so box + hint share a center and the same width. Only the
+/* The base rule above centers the hint on the viewport from 561px up. Only the
    PHONE (<=560px) differs: the box collapses to a magnifier that expands to a full-width overlay on
    focus, so the hint is pinned to the viewport edges (position:fixed escapes the narrow
    #search-wrap parent) and bounded in height so a 25-row cheatsheet scrolls instead of running off
@@ -774,7 +772,7 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
 /* board view (BV-1): lanes + cards, tokens only */
 .bv-lanes{display:flex;gap:12px;overflow-x:auto;padding:8px 0;align-items:flex-start;scrollbar-width:thin}
 .bv-lane{flex:1 0 192px;max-width:320px;min-width:0;border-radius:var(--r-md)}
-.bv-lane-done{opacity:.75}
+.bv-lane-done .bv-card{color:var(--muted)}
 .bv-lane-held .bv-lane-head{color:var(--muted)}/* UXP-161: a held (blocked) lane reads muted, not dimmed like done — the work isn't finished, it's waiting */
 .bv-lane-head{display:flex;align-items:center;gap:6px;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--bdr)}
 .bv-lane-count{font-size:var(--em-sm);color:var(--muted);font-variant-numeric:tabular-nums;margin-left:auto}
@@ -800,10 +798,10 @@ ul.md-tasklist{list-style:none;padding-left:.2em}
 .mt-cal-host.cal-wide{overflow-x:auto}.mt-cal-host.cal-wide .cv-dow,.mt-cal-host.cal-wide .cv-grid{min-width:calc(var(--cal-cols,7)*44px)}/* #527: a wide fiction week scrolls past the 44px fit floor (the Timeline precedent), never shrinks below it */
 .cv-cell{min-height:58px;background:color-mix(in srgb,var(--fg) 3.5%,transparent);border:1px solid transparent;border-radius:var(--r-sm);padding:4px;min-width:0}
 .cv-out{background:color-mix(in srgb,var(--fg) 1.5%,transparent)}/* UXP-173: an other-month cell de-emphasizes by a recessed background (role), NOT by fading its point-title chips under the contrast floor (DL §3) */
-.cv-out .cv-dom{opacity:.6}/* the day number reads dimmer for out-of-month, but the chip titles stay full-contrast */
+.cv-out .cv-dom{color:var(--muted)}
 .cv-today-cell{border-color:color-mix(in srgb,var(--acc) 35%,transparent);background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .cv-today-cell .cv-dom{color:var(--acc)}
-.cv-dom{display:block;font-size:var(--fs-xs);font-weight:600;line-height:1.2;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+.cv-dom{display:block;font-size:var(--fs-xs);font-weight:600;line-height:1.2;text-align:right;color:var(--fg);font-variant-numeric:tabular-nums}
 .cv-chip{font-size:var(--fs-sm);line-height:1.35;background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-xs);padding:0 4px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}/* UXP-167: --hbg so a calendar chip rises above its --cv-cell in dark mode (DL §3) */
 .cv-more{display:block;max-width:100%;min-height:24px;margin-top:2px;white-space:normal}/* the look is .agd-more's; it wraps in a phone's narrow cell */
 .cv-undated{font-size:var(--em-sm);color:var(--muted);padding:4px 2px}
@@ -1720,6 +1718,13 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .io-field input:focus,.io-field select:focus{border-color:var(--acc);box-shadow:0 0 0 2px var(--ring)}
 .io-disclose>summary{cursor:pointer;font-size:var(--fs-md);font-weight:500;color:var(--fg);padding:4px 0;margin-bottom:6px}
 .io-disclose>summary:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:var(--r-sm)}
+.draft-head>summary{font-size:var(--fs-xl)}
+.draft-history{margin-bottom:12px}
+.draft-history>summary{color:var(--muted)}
+.draft-history>div{padding-left:12px;border-left:1px solid var(--bdr)}
+.draft-history:not([open])>div{display:none}/* the dialog Tab trap counts a summary inside a closed details */
+.draft-history .browser-copy:first-child{border-top:0;padding-top:4px}
+@media(hover:none){.draft-history>summary{padding:12px 0}}
 /* #1523: WRAP. Without it the row is a nowrap flex line justified to flex-end, so a footer
    wider than the card overflows to the LEFT, off the card and off the screen. Nothing can
    scroll to it: leftward overflow is invisible to scrollWidth (foot, #io-card and the
@@ -1822,7 +1827,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .cap-cursor-nudge{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:24px;font:inherit;font-size:var(--fs-md);color:var(--muted);background:none;border:1px solid var(--bdr-ui);border-radius:var(--r-sm);cursor:pointer;padding:0}
 .cap-cursor-nudge:hover{color:var(--fg);border-color:var(--acc)}
 .cap-cursor-nudge:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
-.cap-cursor-date{font:inherit;font-size:var(--fs-xs);font-weight:600;line-height:1.4;color:var(--fg);background:none;border:none;padding:2px 6px;cursor:pointer;white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis}
+.cap-cursor-date{font:inherit;font-size:var(--fs-xs);font-weight:600;line-height:1.4;color:var(--fg);background:none;border:none;padding:2px 6px;cursor:pointer;white-space:nowrap;max-width:210px;overflow:hidden;text-overflow:ellipsis}
 .cap-cursor-date:hover{color:var(--acc)}
 .cap-cursor-date:focus-visible{outline:2px solid var(--acc);outline-offset:1px;border-radius:var(--r-xs)}
 .cap-row{display:flex;align-items:center;gap:4px;min-width:0}
@@ -1863,13 +1868,13 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .cap-chip.cur .cap-chip-pick{color:var(--acc)}
 /* a chip is three segments: badge (select target) | name (zoom to point) | ✕ (remove). Only the name grows/truncates. */
 .cap-chip-badge{flex-shrink:0;display:inline-flex;align-items:center;font-size:var(--fs-xs);line-height:1.4;background:none;border:none;padding:0 4px 0 6px;cursor:pointer}  /* select this inbox as the capture target. font-size:11px (not font:inherit, which reset to the 17px body size) keeps it on the strip scale */
-.cap-chip-pick{display:inline-flex;align-items:center;font:inherit;font-size:var(--fs-xs);font-weight:600;line-height:1.4;color:var(--muted);background:none;border:none;border-left:1px solid var(--bdr-ui);padding:2px 4px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex-shrink:1}  /* the name: zoom to the inbox point; it is the one segment that truncates. flex-shrink:1 OVERRIDES the global button{flex-shrink:0} — without it the label refuses to shrink, the ellipsis never fires, and it pushes the ✕ out of the (overflow:hidden) chip. The real root cause, browser-verified. */
+.cap-chip-pick{display:block;text-align:center;font:inherit;font-size:var(--fs-xs);font-weight:600;line-height:1.4;color:var(--muted);background:none;border:none;border-left:1px solid var(--bdr-ui);padding:2px 4px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex-shrink:1}  /* the name: zoom to the inbox point; it is the one segment that truncates. flex-shrink:1 OVERRIDES the global button{flex-shrink:0} — without it the label refuses to shrink, the ellipsis never fires, and it pushes the ✕ out of the (overflow:hidden) chip. The real root cause, browser-verified. */
 .cap-chip>:first-child{border-left:0}.cap-chip>*{border-radius:0}   /* one outer radius, square dividers */
 .cap-chip-pick:hover,.cap-chip-badge:hover{color:var(--fg);background:color-mix(in srgb,var(--fg) 6%,transparent)}  /* the .close-btn neutral segment hover; also keeps the generic button:hover --bdr wash out of the .cur tint */
 /* #1827: the 22px strip chip (design-language §4) leaves its segments 20px tall, under the 24px floor on desktop.
-   The overlay path (guardrail 5) lifts the HIT area 2px each way and leaves the box alone. Both clips get a margin so
-   the overlay survives: the chip clips for its rounding, the name for its ellipsis (8px: the touch overlay below). */
-.cap-chip{overflow:clip;overflow-clip-margin:2px}.cap-chip-pick{overflow:clip;overflow-clip-margin:8px}
+   The overlay path (guardrail 5) lifts the HIT area 2px each way and leaves the box alone. The chip clips for its
+   rounding, with a margin so the overlay survives; the name clips sideways only, for its ellipsis. */
+.cap-chip{overflow:clip;overflow-clip-margin:2px}.cap-chip-pick{overflow:clip visible}
 .cap-chip-badge,.cap-chip-pick,.cap-chip-rm,.cap-chip-jump{position:relative}
 .cap-chip-badge::after,.cap-chip-pick::after,.cap-chip-rm::after,.cap-chip-jump::after{content:'';position:absolute;inset:-2px 0}
 .cap-chip.cur .cap-slot-n{background:var(--acc);color:var(--acc-fg)}
@@ -2127,13 +2132,13 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .ag-row::-webkit-scrollbar{display:none}
 .ag-rowlabel{font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;white-space:nowrap;flex-shrink:0;width:54px}
 .ag-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:var(--r-sm);cursor:pointer;border:1px solid;flex-shrink:0;max-width:210px;white-space:nowrap}
-.ag-chip:hover{opacity:.75}
-.ag-chip:focus-visible{outline:2px solid var(--acc);outline-offset:1px;opacity:1}
+.ag-chip:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .ag-chip.overdue{background:color-mix(in srgb,var(--bad) 10%,transparent);border-color:color-mix(in srgb,var(--bad) 35%,transparent)}
 .ag-chip.today{background:color-mix(in srgb,var(--ok) 10%,transparent);border-color:color-mix(in srgb,var(--ok) 35%,transparent)}
 .ag-chip.soon{background:color-mix(in srgb,var(--acc) 10%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
 .ag-chip.future,.ag-chip.none{background:color-mix(in srgb,var(--fg) 4%,transparent);border-color:var(--bdr)}
 .ag-chip.done .ag-text,.ag-chip.done{color:var(--muted)}
+.ag-chip:hover{border-color:var(--muted)}
 .ag-badge{font-size:var(--fs-xs);font-weight:600;flex-shrink:0}
 .ag-chip.overdue .ag-badge.deadline{color:var(--bad)}
 .ag-chip.today .ag-badge.deadline{color:var(--ok)}
@@ -2200,12 +2205,12 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 .agw-col.today{border-color:color-mix(in srgb,var(--acc) 35%,transparent);background:color-mix(in srgb,var(--acc) 10%,transparent)}
 /* an expanded week column overlays downward within the view (sticks, no floating popover) */
 .agw-col.agd-expanded{height:auto;max-height:min(46vh,320px);overflow-y:auto;z-index:6;box-shadow:var(--sh-2);border-color:var(--acc);background:var(--hbg)}
-.agw-col.past{opacity:.75}
 .agw-earlier{flex:0 0 auto;min-width:120px;max-width:180px;overflow-y:auto;background:color-mix(in srgb,var(--bad) 5%,transparent);border-color:color-mix(in srgb,var(--bad) 22%,transparent)}
 .agw-colhead{font-size:var(--fs-xs);font-weight:600;color:var(--muted);display:flex;align-items:baseline;gap:4px;padding:1px 2px 4px}
 .agw-col.today .agw-colhead{color:var(--acc)}
 .agw-dow{text-transform:uppercase;letter-spacing:.04em}
 .agw-dom{font-size:var(--fs-md);font-weight:700;color:var(--fg);font-variant-numeric:tabular-nums}
+.agw-col.past .agw-dom{color:var(--muted)}
 .agw-col.today .agw-dom{color:var(--acc)}
 .agw-item{font-size:var(--fs-sm);line-height:1.3;color:var(--fg);background:var(--hbg);border:1px solid var(--bdr);border-radius:var(--r-xs);padding:4px 6px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:normal;word-break:break-word}
 .agw-item:hover{border-color:var(--muted)}
@@ -2237,19 +2242,20 @@ body.agg-resizing{cursor:col-resize;user-select:none}
    near-full months side by side (it read as three months / a "doubled" calendar at ~1300px). Centered
    and bounded, the current month stays 520px with a ~1-column peek each side, the intended affordance.
    cal-wide (fiction weeks > 8 columns) is exempt: it has its own overflow-x:auto scroll model. */
-.ag-calendar:not(.cal-wide){max-width:728px;margin-inline:auto}
+.ag-calendar:not(.cal-wide){width:100%;max-width:728px;margin-inline:auto}/* auto margins disable stretch: without a width the header's min-content sizes the month */
 .agc-months{display:flex;gap:16px;overflow-x:hidden}
 /* Each month is a fixed ideal width, capped at 100% of the pane. So when the pane is narrow
    the current month fills it and the sides are pushed fully out of view; only once the pane
    is WIDER than one month does the leftover space reveal the flanking months. */
 .agc-month{flex:0 0 min(100%,520px);min-width:0;display:flex;flex-direction:column;gap:6px}
-.agc-month-prev,.agc-month-next{opacity:.5;cursor:pointer;transition:opacity var(--dur-fast)}
+.agc-month-prev,.agc-month-next{cursor:pointer}
+:is(.agc-month-prev,.agc-month-next) :is(.agc-dom,.agd-todo,.agd-more){color:var(--muted)}
 /* #941: the peeking prev/next months are a day-cell PREVIEW — hide their weekday-header row so the
    view shows ONE set of weekday labels (the centered month), not a confusing "SA SU MO…SA SU" run.
    visibility:hidden (not display:none) keeps the row's height so the peeking day cells stay aligned
    with the centered month's cells. */
 .agc-month-prev .agc-dow,.agc-month-next .agc-dow{visibility:hidden}
-.agc-month-prev:hover,.agc-month-next:hover,.agc-month-prev:focus-visible,.agc-month-next:focus-visible{opacity:.75}
+:is(.agc-month-prev,.agc-month-next):is(:hover,:focus-visible) .agc-dom{color:var(--fg)}
 .agc-month-prev:focus-visible,.agc-month-next:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:var(--r-sm)}
 .agc-month-prev *,.agc-month-next *{cursor:pointer}
 .agc-dow{display:grid;grid-template-columns:repeat(var(--cal-cols,7),1fr);gap:2px}
@@ -2271,7 +2277,7 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 .agc-cell.agd-expanded .agc-add{display:none}/* a fully-expanded day is a list to read, not a target */
 @media(hover:none){.agc-add{opacity:1;width:20px;height:20px}}
 .agc-cell.oom{background:color-mix(in srgb,var(--fg) 1.5%,transparent)}/* UXP-173: recess an out-of-month cell by role (a fainter background), not by fading its point chips under the floor (DL §3) */
-.agc-cell.oom .agc-dom{opacity:.6}/* the day number dims for out-of-month; the item chips stay full-contrast */
+.agc-cell.oom .agc-dom{color:var(--muted)}
 .agc-cell.today{background:color-mix(in srgb,var(--acc) 10%,transparent);outline:1px solid color-mix(in srgb,var(--acc) 35%,transparent)}
 .agc-cell.has-items{background:color-mix(in srgb,var(--fg) 6%,transparent)}
 /* An expanded day (clicked its +N) extends DOWN over the grid, overlaying the cells below
@@ -2279,16 +2285,17 @@ body.agg-resizing{cursor:col-resize;user-select:none}
    growing this cell with align-self:start + z-index overlays siblings WITHOUT pushing them;
    it scrolls internally so it never clips. */
 .agc-cell.agd-expanded{align-self:start;z-index:6;height:auto;max-height:min(52vh,360px);overflow-y:auto;box-shadow:var(--sh-2);border:1px solid var(--acc);background:var(--hbg)}
-.agc-dom{font-size:var(--fs-xs);font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums;line-height:1.2;align-self:flex-end;padding:0 1px;flex-shrink:0}/* 11px = the info-text floor (design-language §176), day numbers are informational */
+.agc-dom{font-size:var(--fs-xs);font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums;line-height:1.2;align-self:flex-end;padding:0 1px;flex-shrink:0}/* 11px = the info-text floor (design-language §176), day numbers are informational */
 .agc-cell.today .agc-dom{color:var(--acc);font-weight:700;background:color-mix(in srgb,var(--acc) 16%,transparent);border-radius:var(--r-xs);padding:0 4px}
 .agc-item{font-size:var(--fs-xs);line-height:1.3;padding:0 4px;border-radius:var(--r-xs);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:1px solid;color:var(--fg);flex-shrink:0}
-.agc-item:hover{opacity:.75}
-.agc-item:focus-visible{outline:2px solid var(--acc);outline-offset:1px;opacity:1}
+.agc-item:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .agc-item.overdue{background:color-mix(in srgb,var(--bad) 10%,transparent);border-color:color-mix(in srgb,var(--bad) 35%,transparent)}
 .agc-item.today{background:color-mix(in srgb,var(--ok) 10%,transparent);border-color:color-mix(in srgb,var(--ok) 35%,transparent)}
 .agc-item.soon{background:color-mix(in srgb,var(--acc) 10%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
 .agc-item.future,.agc-item.none{background:color-mix(in srgb,var(--fg) 5%,transparent);border-color:color-mix(in srgb,var(--fg) 14%,transparent)}
 .agc-item.done{color:var(--muted);text-decoration:line-through}
+.agc-item:hover{border-color:var(--muted)}
+:is(.agc-month-prev,.agc-month-next) .agc-item{color:var(--muted);background:transparent}
 /* per-day summary + expander, shared by Week columns and Month cells */
 /* item list fills the remaining cell height and clips; when the day is expanded the parent
    (.agd-expanded) grows and this scrolls with it */
@@ -2312,6 +2319,20 @@ body.agg-resizing{cursor:col-resize;user-select:none}
   .agg-name-row{height:30px}
   .agg-row{height:30px}
   .agg-bar{height:18px}
+}
+@media(max-width:460px){
+  .agc-head{grid-template-columns:minmax(0,1fr) auto}
+  .agc-monthnav{grid-column:1;gap:6px}
+  .agc-title{flex:1 1 0;min-width:0;overflow-wrap:anywhere}/* the title absorbs the squeeze, so the arrows never move between months */
+  .agc-today{grid-column:2;white-space:nowrap}
+}
+@media(max-width:360px){
+  .agc-head{grid-template-columns:minmax(0,1fr)}
+  .agc-today{grid-column:1;justify-self:center}
+  .agc-cell{padding-inline:2px}
+  .agc-cell.today .agc-dom{padding:0 1px}/* a ~40px cell holds the 20px add button and the date side by side */
+  .agc-add{left:0}
+  .agc-item{padding-inline:2px}
 }
 #btn-agenda.active{color:var(--acc)}
 
@@ -2440,11 +2461,14 @@ body{padding-top:calc(44px + env(safe-area-inset-top))}
   #search-wrap{position:relative;left:auto;transform:none;flex:1 1 190px;min-width:min(190px,calc(100vw - 130px))}
   #search-box{width:100%}
 }
-/* Above phone size only the resting field participates in toolbar layout.
-   Center the expanded field and its popup together, independent of breadcrumb width. */
+/* The open field is always centered and never cuts a control in half: wherever it rests in the row,
+   it covers the whole row while open, as on a phone. A press on the cover closes it. */
 @media(min-width:561px){
-  #search-wrap:focus-within{position:absolute;left:50%;right:auto;transform:translateX(-50%);width:auto;z-index:70}
-  #search-wrap:focus-within #search-box{width:min(672px,calc(100vw - 16px))}
+  #search-wrap:focus-within{z-index:70}
+}
+@media(min-width:561px) and (max-width:1279px), (hover:none) and (min-width:561px) and (max-width:1439px){
+  #search-wrap:focus-within{position:absolute;inset:0;margin:0 auto;width:min(672px,calc(100% - 16px));display:flex;align-items:center;pointer-events:auto}
+  #search-wrap:focus-within::after{content:'';position:absolute;inset:0 -50vw;background:var(--hbg);z-index:-1}
 }
 @media(max-width:560px){
   /* capture strip on narrow screens: give the input the full width by wrapping the dest chip
@@ -2814,24 +2838,23 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
   .cmd-item{padding:10px}
   #search-save{right:44px;padding:10px;font-size:16px}
   #search-clear{right:0;padding:10px 12px;font-size:16px}
-  /* capture strip on touch: visuals stay at the app's 38px touch idiom (the toolbar
-     height; matches the ≤560px rules) — the ~44px floor is met by INVISIBLE hit-area
-     overlays (guardrail 5's overlay path), so the strip never outgrows its siblings.
-     The 16px input stops iOS focus-zoom. Pick/remove overlays extend away from each
-     other so the destructive ✕ never wins ambiguous taps. */
+  /* docked strips on touch: 38px boxes, with overlays that make 44px targets. The overlays stay
+     inside the 8px gaps, so none takes a tap meant for the field or the next row of chips.
+     The 16px input stops iOS focus-zoom. */
+  .cap-row,.cap-mgr{gap:8px}
   .cap-input{min-height:38px;padding-block:8px;line-height:20px;font-size:16px}
-  .cap-chip-rm,.cap-chip-jump,.cap-chip-pick,.cap-chip-badge,.cap-add,.cap-dest-name-btn,.cap-dest-jump,.cap-go{position:relative}
-  .cap-add::after,.cap-dest-name-btn::after,.cap-dest-jump::after,.cap-go::after{content:'';position:absolute;inset:-8px -2px}
+  .cap-dest-btn,.cap-due-chip,.cap-cursor-nudge,.cap-cursor-date,.cap-chip,.cap-add,.cap-go{height:38px}
+  .cap-cursor-nudge{min-width:40px}
+  .cap-dest-jump,.cap-chip-jump,.cap-chip-rm{min-width:38px;justify-content:center}
+  #journal-strip .cap-chip-pick{min-width:40px}
+  .cap-dest-name-btn,.cap-dest-jump,.cap-due-chip,.cap-cursor-nudge,.cap-cursor-date,.cap-add,.cap-go{position:relative}
+  :is(.cap-dest-name-btn,.cap-dest-jump,.cap-due-chip,.cap-cursor-nudge,.cap-cursor-date,.cap-add,.cap-go,.cap-chip-badge,.cap-chip-pick,.cap-chip-jump,.cap-chip-rm)::after{content:'';position:absolute;inset:-4px 0}
+  .cap-cursor-date{overflow:clip;overflow-clip-margin:4px}
   /* the chip's overflow:hidden (corner rounding) would clip the overlays; on touch the
      chip overflows and the children carry the rounding themselves */
   .cap-chip{overflow:visible}
-  /* chip order is now badge | name | ✕: the badge carries the left rounding, the ✕ the right */
   .cap-chip-badge{border-radius:calc(var(--r-sm) - 1px) 0 0 calc(var(--r-sm) - 1px)}
-  .cap-chip-badge::after{content:'';position:absolute;inset:-8px 0 -8px -4px}
-  .cap-chip-pick::after{content:'';position:absolute;inset:-8px 0}
   .cap-chip-rm{border-radius:0 calc(var(--r-sm) - 1px) calc(var(--r-sm) - 1px) 0}
-  .cap-chip-jump::after{content:'';position:absolute;inset:-8px 0}
-  .cap-chip-rm::after{content:'';position:absolute;inset:-8px -4px -8px 0}
   .fn-key{padding:6px 12px}
   /* suppress the iOS long-press text/callout on tappable widgets */
   .bullet,.collapse-btn,.dice-roll,.mk-roll,.gr-roll,.math-roll,.var-pill,.est-pill,.fn-ref{-webkit-touch-callout:none}
@@ -2878,6 +2901,13 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
      an 8px margin instead — text truncates exactly as before, the overlay survives. */
   .cap-dest-btn{overflow:visible}
   .cap-dest-name-btn{overflow:clip;overflow-clip-margin:8px}
+}
+/* phone strips: 80px is the action's 72px floor plus the gap, so it stays on this row. The date
+   wraps rather than hide its day, in a fixed box so the arrows hold still as the label changes. */
+@media(hover:none) and (max-width:560px){
+  .cap-dest-btn{max-width:min(230px,calc(100% - 80px))}
+  .cap-cursor{flex:0 0 calc(100% - 80px)}
+  .cap-cursor-date{flex:1 1 0;min-width:0;max-width:none;padding:0 2px;line-height:1.1;white-space:normal;overflow-wrap:anywhere}
 }
 /* focus-visible sweep (UXP-17): every keyboard-focusable control shows the standard
    2px accent ring (the app's one focus indicator), instead of the per-browser default. */

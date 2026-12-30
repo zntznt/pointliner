@@ -4842,7 +4842,7 @@
     {
       "id": "breadcrumb-refits-against-the-focused-search",
       "suite": "browser",
-      "why": "the focused search field is three times wider, so measuring then grew the bar while typing",
+      "why": "refitting against the centered search overlay moves the breadcrumb onto a second row while typing",
       "file": "index.html",
       "find": "|| search.matches(':focus-within')) return;",
       "replace": ") return;",

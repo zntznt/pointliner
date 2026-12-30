@@ -852,6 +852,82 @@ test('pills sit on the text baseline, stay balanced, and hovering one moves noth
   await pg.close();
 });
 
+test('saved searches, folder hits and errors use the search panel without losing the remove target', { skip: skip() }, async () => {
+  for (const width of [320, 390, 1280, 1366]) {
+    const pg = width < 500 ? await touchPage() : await fresh();
+    await pg.setViewportSize({ width, height: 760 });
+    await pg.evaluate(width => {
+      setVerbosity([320, 1280].includes(width) ? 'lean' : 'standard');
+      root.docId = 'live';
+      root.savedSearches = ['#trip', 'deadline ' + 'long-project-name-'.repeat(7)];
+      const other = mkRoot(); other.docId = 'other';
+      other.children = [mkNode('Budget' + 'proposal'.repeat(12))];
+      docLocation.resume({ name: 'ws' });
+      workspaceIndex = buildWorkspaceIndex([{ docId: 'other', name: 'Conference planning.opml', root: other }]);
+      render(); renderSavedSearches();
+    }, width);
+    for (const [query, section] of [['Budget', '#sh-workspace-list'], ['is:completelyinvalidfilter', '#sh-invalid']]) {
+      await pg.fill('#search-box', query);
+      await pg.waitForSelector(section);
+      await settle(pg);
+      const sizes = await pg.evaluate(section => {
+        const panel = document.querySelector('#search-hint'), style = getComputedStyle(panel);
+        const available = panel.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        return { available, extra: panel.scrollWidth - panel.clientWidth,
+          widths: [section, '#sh-saved-list'].map(sel => document.querySelector(sel).offsetWidth) };
+      }, section);
+      assert.equal(sizes.extra, 0, width + ': no sideways scrolling');
+      for (const w of sizes.widths) assert.ok(w >= sizes.available - 2, width + ': ' + JSON.stringify(sizes));
+    }
+    const remove = pg.locator('#sh-saved-list .sh-chip-x').last();
+    if (width < 500) await remove.tap({ timeout: 3000 });
+    else await remove.click({ timeout: 3000 });
+    assert.deepEqual(await pg.evaluate(() => root.savedSearches), ['#trip']);
+    assert.deepEqual(pageErrors, []);
+    await pg.context().close();
+  }
+});
+
+test('Explain distinguishes cancelling values, missing numbers and saved folder rows', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pillDoc(pg);
+  const inspect = async (expr, mode) => {
+    await pg.evaluate(({ expr, mode }) => {
+      closeIo();
+      const n = root.children[1];
+      root.docId = 'live';
+      n.math[0].expr = expr;
+      n.children.forEach((k, i) => {
+        k.text = (i ? 'Refund' : 'Fare') + ' #trip';
+        k.props[0].val = mode === 'bad' ? 'pending' : i ? '-5' : '5';
+      });
+      const other = mkRoot(), saved = mkNode('Lunch #trip');
+      saved.props = [{ key: 'cost', val: '12' }];
+      other.docId = 'saved'; other.children = [saved];
+      workspaceIndex = mode === 'folder' ? buildWorkspaceIndex([{ docId: 'saved', name: 'Day.opml', root: other }]) : null;
+      resetDocCaches(); markDirty(); render();
+    }, { expr, mode });
+    const pill = pg.locator('#outline .math-roll[data-key="m"]');
+    const title = await pill.getAttribute('aria-label');
+    await pill.locator('.math-explain').focus();
+    await pg.keyboard.press('Enter');
+    await pg.waitForSelector('#io-card .io-lede', { timeout: 2500 });
+    return { title, body: await pg.textContent('#io-card') };
+  };
+  const expr = 'sum("#trip", cost, folder)';
+  const zero = await inspect(expr);
+  assert.match(zero.title, /This document only/);
+  assert.match(zero.body, /= 0.*2 points counted.*Fare.*Refund/s);
+  const saved = await inspect(expr, 'folder');
+  assert.match(saved.title, /as saved/);
+  assert.match(saved.body, /= 12.*Lunch.*Day\.opml .saved./s);
+  assert.match((await inspect(expr, 'bad')).body, /No numeric values for cost.*2 points here are not counted/s);
+  assert.match((await inspect('count("#absent", document)')).body, /= 0.*No points matched/s);
+  assert.match((await inspect('sum("#trip", cost) + 9')).body, /Part of the formula: sum.*= 0/);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 test('the recipe behind a pill is reachable in every verbosity tier and from the dialogs', { skip: skip() }, async () => {
   const pg = await fresh();
   await pillDoc(pg);
@@ -1097,7 +1173,7 @@ test('the breadcrumb never grows the bar: a long path folds its middle into a me
   assert.deepEqual((await look()).steps, seated.steps, 'autosave changing its words does not refold the path');
   assert.ok(await pg.evaluate(() => { const s = document.getElementById('save-status'), k = s.dataset.kind; s.dataset.kind = 'memory'; const w = s.querySelector('.ss-text').offsetWidth; s.dataset.kind = k; return w > 0; }), 'a warning keeps its words');
   await pg.click('#search-box'); await settle(pg);
-  assert.deepEqual((await look()).steps, seated.steps, 'the wider focused field does not fold the path');
+  assert.deepEqual((await look()).steps, seated.steps, 'focused search respects the space left by the path');
   await pg.evaluate(() => document.activeElement.blur());
 
   const deep = ['Campaign', 'Act one', 'The road north', 'Chapter two', 'The bridge', 'A very long point title that goes on'];
@@ -1108,6 +1184,14 @@ test('the breadcrumb never grows the bar: a long path folds its middle into a me
     assert.ok(r.clear, `the path overlaps neither neighbour at ${w}px: ${r.steps}`);
     assert.ok(r.steps.includes('…') && r.steps.at(-1) === deep.at(-1), `folded, and still says where you are at ${w}px: ${r.steps}`);
   }
+  // At 700px focused search covers the row. Its temporary left edge is not the breadcrumb's limit.
+  const resting = await look(700);
+  await pg.focus('#search-box');
+  const focused = await look();
+  assert.ok(focused.search < resting.search, 'search expanded over the path');
+  assert.deepEqual([focused.bar, focused.steps], [home.bar, resting.steps], 'the overlay neither adds a row nor refolds the path');
+  await pg.locator('#search-box').blur();
+  assert.deepEqual(await look(), resting, 'closing search restores the same toolbar layout');
   assert.deepEqual((await look(1330)).steps.slice(0, 2), ['Home', '…'], 'and it unfolds again when the window widens');
   await pg.click('#crumb-more .crumb'); await settle(pg);
   const menu = await pg.evaluate(() => { const m = document.getElementById('mt-colpanel').getBoundingClientRect(), a = document.querySelector('#crumb-more .crumb').getBoundingClientRect();
@@ -7570,6 +7654,61 @@ test('a base calendar day shows its hidden rows and folds them again, by key and
 });
 
 // #1894: weekday names come from the document's <_calendar> head, so the Week header shows them as text.
+test('related commands stay distinguishable with bundled icons or plain glyphs', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const pairs = await pg.evaluate(() => {
+    const file = id => document.querySelector('#btn-export-' + id + ' .cmd-icon').dataset;
+    const insert = id => {
+      const command = INSERT_CMDS.find(c => c.id === id);
+      return { fa: command.fa, fb: command.icon };
+    };
+    const node = root.children[0];
+    const action = label => bulletPointActions(node).find(a => a.label === label).icon;
+    const markdown = action('Export to Markdown'), exclude = action('Exclude from export');
+    node.noexport = true;
+    const include = action('Include in export');
+    return [[file('md'), file('share')], [markdown, exclude], [exclude, include], [insert('rollpick'), insert('grammar')]]
+      .map(pair => pair.map(({ fa, fb }) => [fa, fb]));
+  });
+  assert.equal(pairs.length, 4);
+  for (const [left, right] of pairs) {
+    assert.ok([...left, ...right].every(Boolean));
+    assert.notEqual(left[0], right[0]);
+    assert.notEqual(left[1], right[1]);
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
+test('phone agenda fits every navigation button and all seven month columns', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  for (const width of [320, 390]) {
+    await pg.setViewportSize({ width, height: 740 });
+    for (const view of ['week', 'month']) {
+      await pg.evaluate(view => {
+        const task = mkNode('Return train tickets');
+        setDateProp(task, 'due', formatEpochDays(dueDateToday()));
+        root.children = [task]; buildIndex(root, null); markDirty(); render();
+        agendaView = view; openAgenda();
+      }, view);
+      await settle(pg);
+      const got = await pg.evaluate(() => {
+        const buttons = [...document.querySelectorAll('#agenda-strip .agc-head [role="button"]')];
+        const hit = e => {
+          const r = e.getBoundingClientRect();
+          return r.width > 0 && r.left >= 0 && r.right <= innerWidth &&
+            e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+        };
+        const cells = [...document.querySelectorAll('.agc-month-cur .agc-cell')].slice(0, 7);
+        return [buttons.filter(hit).length, cells.filter(hit).length];
+      });
+      assert.deepEqual(got, [5, view === 'week' ? 0 : 7], width + 'px ' + view);
+      await pg.locator('.agc-today').tap({ timeout: 3000 });
+      await pg.evaluate(() => closeAgenda());
+    }
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
 test('#1894 a calendar weekday name renders as text in the agenda Week header, never as markup', { skip: skip() }, async () => {
   const pg = await fresh();
   const got = await pg.evaluate(() => {
@@ -9592,6 +9731,32 @@ test('#1883 keepCaretInView follows a caret above a panned visual viewport', { s
   await ctx.close();
 });
 
+// Safari can report a nonzero offsetTop while client rects are already
+// relative to the visible viewport. Do not apply the keyboard pan twice.
+test('#1883 Safari keeps an already visible caret clear of the keyboard after panning', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.setViewportSize({ width: 402, height: 714 });
+  const result = await pg.evaluate(async () => {
+    root.children = Array.from({ length: 80 }, (_, i) => mkNode('Point ' + i));
+    buildIndex(root, null); markDirty(); render();
+    window.scrollTo(0, 1109);
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const el = [...document.querySelectorAll('#outline .node-content[data-id]')]
+      .find(row => row.getBoundingClientRect().top > 180);
+    enterEdit(el, nodeById(el.dataset.id)); el.focus({ preventScroll: true });
+    getSelection().collapse(el.firstChild || el, 0);
+    const start = scrollY, caret = caretRectIn(el);
+    Object.defineProperty(window, 'visualViewport', { configurable: true,
+      value: { offsetTop: 330, pageTop: start + 0.328125, height: 384,
+        addEventListener() {}, removeEventListener() {} } });
+    keepCaretInView(el);
+    return { start, top: caret.top, bottom: caret.bottom, moved: scrollY - start };
+  });
+  await pg.context().close();
+  assert.ok(result.start > 0 && result.top > 48 && result.bottom < 331 - 48, JSON.stringify(result));
+  assert.equal(result.moved, 0, 'the caret already clears both bars');
+});
+
 // The keyboard is stood in for by a shorter visual viewport, as above.
 test('on a phone a message keeps off the line being typed on, and rises with the keyboard', { skip: skip() }, async () => {
   const pg = await touchPage();
@@ -10675,6 +10840,30 @@ test('#1559 the layout sweep still measures: seed, freeze, and a live reach walk
   assert.deepEqual(errs, [], 'no page errors while running the sweep');
   await pg.close();
   await ctx.close();
+});
+
+test('expanded search leaves desktop toolbar buttons outside the field', { skip: skip() }, async () => {
+  const pg = await fresh();
+  for (const width of [1280, 1366, 1440, 1600, 1920]) {
+    await pg.setViewportSize({ width, height: 800 });
+    await settle(pg);
+    await pg.fill('#search-box', 'Budget');
+    await settle(pg);
+    const { overlap, count } = await pg.evaluate(() => {
+      const field = document.querySelector('#search-box').getBoundingClientRect();
+      const buttons = [...document.querySelectorAll('#toolbar-row button, #toolbar-row [role=button]')]
+        .filter(el => !el.closest('#search-wrap') && el.getBoundingClientRect().width);
+      const overlap = buttons.filter(el => {
+        const r = el.getBoundingClientRect();
+        return r.left < field.right && r.right > field.left && r.bottom > field.top && r.top < field.bottom;
+      }).map(el => el.id || el.textContent);
+      return { overlap, count: buttons.length };
+    });
+    assert.ok(count > 2, 'toolbar populated');
+    assert.deepEqual(overlap, [], width + 'px: no control underneath the field');
+    await pg.locator('#search-box').blur();
+  }
+  assert.deepEqual(pageErrors, []);
 });
 
 test('focused search stays centered across toolbar breakpoints with a long breadcrumb', { skip: skip() }, async () => {
@@ -13752,6 +13941,70 @@ test('the line being edited clears the keyboard and the edit bar when the keyboa
   await touchCtx.close();
 });
 
+// Chromium, not Safari: simulate only the viewport readings and events. Use the real
+// input handler and measure the collapsed selection, never the whole point as a fallback.
+test('typing in the first and a tall point keeps the caret above the edit bar in a shifted viewport', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  const lines = Array.from({ length: 55 }, (_, i) => 'Line ' + (i + 1));
+  await pg.evaluate(lines => {
+    const doc = mkRoot();
+    doc.children = [mkNode('First point'), mkNode(lines.join('\n'))];
+    adoptDoc(doc);
+    focusNodeAtOffset(root.children[0].id, 11);
+  }, lines);
+  await settle(pg);
+  const pan = async (offsetTop, event) => {
+    await pg.evaluate(([offsetTop, event]) => {
+      Object.defineProperty(visualViewport, 'height', { configurable: true, value: 340 });
+      Object.defineProperty(visualViewport, 'offsetTop', { configurable: true, value: offsetTop });
+      // Chromium keeps client rects layout-relative. Include the simulated pan in
+      // pageTop and follow document scrolling through both caret corrections.
+      Object.defineProperty(visualViewport, 'pageTop', { configurable: true, get: () => scrollY + offsetTop });
+      visualViewport.dispatchEvent(new Event(event));
+    }, [offsetTop, event]);
+    await settle(pg);
+  };
+  const measure = index => pg.evaluate(index => {
+    const row = document.querySelectorAll('#outline .node-content')[index], sel = getSelection();
+    if (document.activeElement !== row || !sel.isCollapsed || !row.contains(sel.focusNode))
+      throw Error('Lost the caret in point ' + index);
+    const caret = sel.getRangeAt(0).getBoundingClientRect();
+    const bar = document.getElementById('edit-bar').getBoundingClientRect();
+    const { offsetTop, height } = visualViewport;
+    return { text: root.children[index].text, y: scrollY, height: caret.height,
+      above: caret.top - Math.max(offsetTop, document.getElementById('toolbar').getBoundingClientRect().bottom),
+      below: bar.top - caret.bottom, barHeight: bar.height, dock: bar.bottom - (offsetTop + height) };
+  }, index);
+  const type = async (index, expected) => {
+    await pg.keyboard.type('x');
+    await settle(pg);
+    const r = await measure(index);
+    assert.equal(r.text, expected);
+    assert.ok(r.barHeight > 0 && Math.abs(r.dock) <= 1, `bar height ${r.barHeight}, docking error ${r.dock}`);
+    assert.ok(r.height > 0 && r.above >= 0 && r.below >= 0,
+      `point ${index}: caret height ${r.height}, clearance above ${r.above}, below ${r.below}`);
+    return r;
+  };
+
+  await pan(32, 'resize');
+  assert.equal((await type(0, 'First pointx')).y, 0, 'no jump at the start of the document');
+
+  await pg.evaluate(offset => focusNodeAtOffset(root.children[1].id, offset), lines.slice(0, 28).join('\n').length);
+  await settle(pg);
+  await pan(96, 'scroll');
+  // Browse until the middle line is behind the bar but still inside the layout viewport.
+  const before = await measure(1);
+  await pg.evaluate(dy => window.scrollBy(0, dy), -before.below - before.barHeight / 2);
+  await settle(pg);
+  const covered = await measure(1);
+  assert.ok(covered.below < 0 && covered.below > -covered.barHeight, 'caret bottom starts inside the edit bar');
+  lines[27] += 'x';
+  const after = await type(1, lines.join('\n'));
+  assert.ok(Math.abs(after.below - 48) <= 1, `48px caret margin above the bar, got ${after.below}`);
+  assert.deepEqual(pageErrors, []);
+  await touchCtx.close();
+});
+
 test('choosing Cite with nothing to cite says so and stays usable', { skip: skip() }, async () => {
   const pg = await fresh();
   for (const door of ['Enter', 'click', 'All commands']) {
@@ -14782,6 +15035,154 @@ test('standalone distribution: index.html alone computes and reloads offline', {
   await result.waitFor({ timeout: 10000 });
   assert.match(await pg.innerText('#outline'), /Offline test/);
   assert.deepEqual(errors, []);
+});
+
+// The three docked strips on a phone, measured by hit-testing: a box says nothing about who takes the
+// tap. An overlay can fall short of the finger, or reach over the field beside it.
+const STRIP_DAY = 20726;   // Wednesday, September 30, 2026: the longest Gregorian label
+const seedStrips = pg => pg.evaluate(day => {
+  const long = 'A destination with a name far too long for any phone toolbar to show';
+  document.activeElement?.blur();
+  root.children = [mkNode(long), mkNode(long + ' again'), mkNode('Chronicle')];
+  root.gamelog = { targetId: root.children[2].id, cursor: day };
+  buildIndex(root, null);
+  setInboxSlot(1, root.children[0].id); setInboxSlot(2, root.children[1].id);
+  captureDue = day;
+  markDirty(); render();
+}, STRIP_DAY);
+const STRIPS = [
+  { id: 'capture-strip', open: () => { openCaptureDialog(1); captureManage = true; renderCaptureStrip(); },
+    controls: ['.cap-due-chip', '.cap-dest-name-btn', '.cap-dest-jump', '.cap-go', '.cap-chip-pick', '.cap-chip-jump', '.cap-chip-rm', '.cap-add'] },
+  { id: 'journal-strip', open: () => openJournalStrip(), controls: ['.cap-chip-pick', '.cap-go'] },
+  { id: 'chronicle-strip', open: () => openChronicleStrip(), controls: ['.cap-cursor-nudge', '.cap-cursor-date', '.cap-go'] },
+];
+const closeStrips = pg => pg.evaluate(() => { closeCapture(); closeJournalStrip(); closeChronicleStrip(); });
+// Every match of `sel`, with the pixels it owns down and across its middle.
+const stripTargets = (pg, sel) => pg.evaluate(sel => [...document.querySelectorAll(sel)].map(e => {
+  const r = e.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  const own = (x, y) => { const t = document.elementFromPoint(x, y); return !!t && e.contains(t); };
+  let h = 0, w = 0;
+  for (let y = Math.floor(r.top) - 12; y <= r.bottom + 12; y++) if (own(cx, y + 0.5)) h++;
+  for (let x = Math.floor(r.left) - 12; x <= r.right + 12; x++) if (own(x + 0.5, cy)) w++;
+  return { name: e.getAttribute('aria-label') || e.textContent, h, w, left: r.left, right: r.right, top: r.top, bottom: r.bottom, cx };
+}), sel);
+
+test('phone strips: every control owns a finger-sized target and the field keeps its own edges', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  for (const width of [320, 390]) {
+    await pg.setViewportSize({ width, height: 640 });
+    for (const { id, open, controls } of STRIPS) {
+      await seedStrips(pg); await pg.evaluate(open); await settle(pg);
+      for (const sel of controls) {
+        const found = await stripTargets(pg, `#${id} ${sel}`);
+        assert.ok(found.length > 0, `precondition: ${id} shows ${sel}`);
+        for (const t of found) assert.ok(t.h >= 42 && t.w >= 36, `${width}px ${id} "${t.name}" owns ${t.w}x${t.h}px`);
+      }
+      const lost = await pg.evaluate(id => {
+        const input = document.querySelector(`#${id} .cap-input`), r = input.getBoundingClientRect(), out = [];
+        for (const x of [r.left + 8, r.left + r.width / 2, r.right - 8]) for (const y of [r.top + 1.5, r.bottom - 1.5]) {
+          const t = document.elementFromPoint(x, y);
+          if (t !== input) out.push([Math.round(x), Math.round(y), t?.className]);
+        }
+        return out;
+      }, id);
+      assert.deepEqual(lost, [], `${width}px ${id}: a tap on the field's edge lands in the field`);
+      await closeStrips(pg);
+    }
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
+test('phone strips: a long destination or date leaves the field and the action on screen', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  for (const width of [320, 390]) {
+    await pg.setViewportSize({ width, height: 640 });
+    for (const { id, open } of STRIPS) {
+      await seedStrips(pg); await pg.evaluate(open); await settle(pg);
+      const r = await pg.evaluate(id => {
+        const el = document.getElementById(id);
+        const box = e => { const { left, right, top, bottom, width } = e.getBoundingClientRect(); return { left, right, top, bottom, width }; };
+        const date = el.querySelector('.cap-cursor-date'), words = document.createRange();
+        if (date) words.selectNodeContents(date);
+        return { page: document.documentElement.scrollWidth,
+          input: box(el.querySelector('.cap-input')), go: box(el.querySelector('.cap-go')),
+          beside: box(el.querySelector('.cap-row > :is(.cap-dest-btn, .cap-cursor, .cap-chip)')),
+          date: date && { text: date.textContent, box: box(date), words: box(words) },
+          out: [...el.querySelectorAll('button, textarea')].filter(b => { const q = box(b); return q.left < 0 || q.right > innerWidth || q.bottom > innerHeight; }).map(b => b.className) };
+      }, id);
+      const at = `${width}px ${id}: `;
+      assert.ok(r.page <= width, at + `the page is ${r.page}px wide`);
+      assert.deepEqual(r.out, [], at + 'every control is on screen');
+      assert.ok(r.input.width >= width - 40, at + `the field has the full row (${r.input.width}px)`);
+      assert.ok(r.go.width >= 71 && Math.abs(r.go.top - r.beside.top) < 1 && r.go.left >= r.beside.right,
+        at + 'the action sits beside the destination: ' + JSON.stringify(r));
+      if (id !== 'chronicle-strip') { await closeStrips(pg); continue; }
+      assert.equal(r.date.text, 'Wednesday, September 30, 2026', 'precondition: the longest label');
+      const { box, words } = r.date;
+      assert.ok(words.left >= box.left && words.right <= box.right && words.top >= box.top && words.bottom <= box.bottom,
+        at + 'the whole date is readable: ' + JSON.stringify(r.date));
+      await closeStrips(pg);
+    }
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
+test('phone strips: edge taps move the date, clear the due date and close the inboxes', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.setViewportSize({ width: 320, height: 640 });
+  const open = async id => { await seedStrips(pg); await pg.evaluate(STRIPS.find(s => s.id === id).open); await settle(pg); };
+  const target = async sel => (await stripTargets(pg, sel))[0];
+  const day = () => pg.evaluate(() => root.gamelog.cursor);
+  await open('chronicle-strip');
+  const next = await target('#chronicle-strip [aria-label="Next day"]');
+  for (let i = 1; i <= 5; i++) {   // the same spot each time: the label's width changes, the arrow must not move
+    await pg.touchscreen.tap(next.left + 2, next.top - 2); await settle(pg);
+    assert.equal(await day(), STRIP_DAY + i, `tap ${i} above the arrow's box moved one day`);
+  }
+  const prev = await target('#chronicle-strip [aria-label="Previous day"]');
+  await pg.touchscreen.tap(prev.left + 2, prev.bottom + 2); await settle(pg);
+  assert.equal(await day(), STRIP_DAY + 4, 'a tap under the other arrow moved back');
+  await closeStrips(pg);
+  await open('capture-strip');
+  const due = await target('#capture-strip .cap-due-chip');
+  await pg.touchscreen.tap(due.right - 3, due.bottom + 2); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => [captureDue, document.querySelectorAll('.cap-due-chip').length]), [null, 0], 'a tap on the chip edge removed the due date');
+  const dest = await target('#capture-strip .cap-dest-name-btn');
+  await pg.touchscreen.tap(dest.cx, dest.top - 2); await settle(pg);
+  assert.equal(await pg.evaluate(() => captureManage), false, 'a tap above the destination toggled the inboxes');
+  assert.deepEqual(pageErrors, []);
+});
+
+test('desktop strips keep their compact single row', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.setViewportSize({ width: 1280, height: 800 });
+  for (const { id, open } of STRIPS) {
+    await seedStrips(pg); await pg.evaluate(open); await settle(pg);
+    const r = await pg.evaluate(id => {
+      const row = document.querySelector(`#${id} .cap-row`), box = e => e.getBoundingClientRect();
+      const mid = [...row.children].map(e => (box(e).top + box(e).bottom) / 2);
+      return { heights: [...row.querySelectorAll('.cap-input, .cap-dest-btn, .cap-due-chip, .cap-chip, .cap-go')].map(e => box(e).height),
+        arrows: [...row.querySelectorAll('.cap-cursor-nudge')].map(e => box(e).height),
+        gap: getComputedStyle(row).columnGap, spread: Math.max(...mid) - Math.min(...mid) };
+    }, id);
+    const seen = id + ': ' + JSON.stringify(r);
+    assert.ok(r.heights.length >= 2 && r.heights.every(h => Math.abs(h - 22) < 0.5), seen);
+    if (id === 'chronicle-strip') {
+      const clipped = await pg.locator('#chronicle-strip .cap-cursor-date').evaluate(e => e.scrollWidth - e.clientWidth);
+      assert.equal(clipped, 0, 'the full weekday, month, day and year fit on desktop');
+    }
+    if (id === 'capture-strip') {
+      const chip = pg.locator('#capture-strip .cap-chip-pick').first();
+      assert.deepEqual(await chip.evaluate(e => {
+        const css = getComputedStyle(e);
+        return [e.scrollWidth > e.clientWidth, css.display, css.textOverflow, css.overflowX];
+      }), [true, 'block', 'ellipsis', 'clip'], 'a long inbox label ends before the jump button');
+    }
+    assert.equal(r.arrows.length, id === 'chronicle-strip' ? 2 : 0, seen);
+    assert.ok(r.arrows.every(h => Math.abs(h - 24) < 0.5) && r.gap === '4px' && r.spread < 1.5, seen);
+    await closeStrips(pg);
+  }
+  assert.deepEqual(pageErrors, []);
 });
 
 browserModules.register('dialog-lifecycle', registerDialogLifecycleTests, { skip, fresh, waitFn, seedOverlays, drivers: OVERLAY_DRIVERS });

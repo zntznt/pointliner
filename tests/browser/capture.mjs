@@ -221,4 +221,39 @@ export function registerCaptureTests({ test, skip, fresh, settle }) {
     assert.deepEqual(got, [1, true, true, true]);
     await pg.close();
   });
+
+  test('capture: IME candidate keys leave the dated draft intact until ordinary Enter', { skip: skip() }, async () => {
+    const pg = await fresh();
+    await pg.evaluate(() => { captureDue = 20726; openCaptureDialog(); });
+    await settle(pg);
+    const input = pg.locator('#cap-input');
+    await input.fill('とう');
+    const state = () => pg.evaluate(() => ({
+      focused: document.activeElement.id, draft: captureDraft, due: captureDue,
+      points: root.children.map(n => n.text), undo: undoStack.length,
+    }));
+    const before = await state();
+    assert.equal(before.focused, 'cap-input');
+    assert.equal(before.draft, 'とう');
+    assert.equal(before.due, 20726);
+    // Simulate the key flags, not an OS candidate window. Escape also has a strip-level listener.
+    for (const flags of [{ isComposing: true }, { keyCode: 229 }]) {
+      for (const key of ['Enter', 'Escape']) {
+        const allowed = await input.evaluate((el, init) => el.dispatchEvent(
+          new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })
+        ), { key, ...flags });
+        assert.equal(allowed, true, key + ' must remain available to the IME');
+        assert.deepEqual(await state(), before);
+      }
+    }
+    await input.fill('東京');
+    await pg.keyboard.press('Enter');
+    await settle(pg);
+    assert.deepEqual(await state(), {
+      focused: 'cap-input', draft: '', due: null,
+      points: [...before.points, '東京'], undo: before.undo + 1,
+    });
+    assert.equal(await pg.evaluate(() => root.children.at(-1).props.find(p => p.key === 'due')?.val), '2026-09-30');
+    await pg.close();
+  });
 }

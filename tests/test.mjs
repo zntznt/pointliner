@@ -2266,7 +2266,7 @@ test('#1797 bareNumberRows / totalBareRows: a list of label-number lines becomes
   assert.match(c.emptyRollupTip('sum(cost)', { children: [row('Rent 1200'), row('Food 300')] }, 'cost'), /end in plain numbers, not cost properties\. Click \+ Total/);
   assert.match(c.emptyRollupTip('sum(cost)', { children: [row('Rent'), row('Food')] }, 'cost'), /Give each point below a cost, like \{prop cost: 1200\}.*Add ", subtree"/);
   assert.doesNotMatch(c.emptyRollupTip('sum(cost, subtree)', { children: [row('Rent')] }, 'cost'), /, subtree"/, 'a scope already named gets no hint to widen');
-  assert.match(fnBody(_src, 'renderMathPill'), /const tip = beside \|\| emptyRollupTip\(m\.expr, cookieNode, emptyProp\);/);
+  assert.match(fnBody(_src, 'renderMathPill'), /const tip = \(beside \|\| emptyRollupTip\(m\.expr, cookieNode, emptyProp\)\) \+ folderTip;/);
 });
 
 test('#1240 phase 4 wiring: the view bar is rendered, refreshed, and reuses the row builders', () => {
@@ -7446,6 +7446,52 @@ test('#1923 the shipped migration rehearsal refuses partial discovery and keeps 
   const scan = previous => c.planRecoveryImports(c.inventoryLegacyRecovery({ local, opfs, previous }, 10));
   assert.equal(scan(undefined).blocked, true);
   assert.deepEqual(Array.from(scan(null).copies, r => r.payload), [local, opfs]);
+});
+
+function draftRevision(docId, slot, parentRevisionId = null, savedAt = 1) {
+  const raw = JSON.stringify({ fileName: 'Notes', savedAt, root: { docId, text: slot, children: [] } });
+  const envelope = JSON.stringify({ version: 2, docId, lineageId: docId, revisionId: slot,
+    parentRevisionId, kind: 'live', payload: raw });
+  return { docId, raw, displaced: false, envelope, sources: [{ store: 'v2-local', kind: 'live', slot }] };
+}
+
+test('browser drafts keep inventory order and exact heads despite duplicate names and reversed clocks', () => {
+  const old = draftRevision('b', 'old', null, 99), other = draftRevision('a', 'other');
+  const tip = draftRevision('b', 'tip', 'middle'), middle = draftRevision('b', 'middle', 'old');
+  const candidates = Object.freeze([old, other, tip, middle]);
+  const groups = c.groupBrowserDrafts(candidates, c.recoveryHeads({ candidates, issues: [] }));
+  assert.deepEqual(Array.from(groups, g => g.docId), ['b', 'a']);
+  assert.equal(groups[0].head, tip);
+  assert.deepEqual(Array.from(groups[0].history), [old, middle]);
+  assert.equal(groups[1].head, other);
+  assert.equal(groups[1].history.length, 0);
+});
+
+test('browser drafts never promote a branch or a sole visible revision after a partial read', () => {
+  const left = draftRevision('a', 'left'), right = draftRevision('a', 'right', null, 99);
+  for (const inventory of [
+    { candidates: [left, right], issues: [] },
+    { candidates: [left], issues: [{ store: 'v2-local', slot: 'right', reason: 'unavailable' }] },
+  ]) {
+    const groups = c.groupBrowserDrafts(inventory.candidates, c.recoveryHeads(inventory));
+    assert.equal(groups.length, 1);
+    assert.equal(groups[0].head, null);
+    assert.deepEqual(Array.from(groups[0].history), inventory.candidates);
+  }
+});
+
+test('browser drafts isolate uncertain identities and leave unreadable records in inventory issues', () => {
+  const raw = docId => JSON.stringify({ root: { docId, text: '', children: [] } });
+  const inventory = c.inventoryLegacyRecovery({ local: raw('a'), opfs: raw(), previous: '{' }, 10);
+  assert.deepEqual(Array.from(inventory.issues, i => i.reason), ['unknown identity', 'corrupt']);
+  const [legacy] = inventory.candidates;
+  const uncertain = [{ raw: raw() }, { docId: ' ' }, { ...legacy, displaced: true }];
+  const tip = draftRevision('a', 'tip');
+  const groups = c.groupBrowserDrafts([legacy, ...uncertain, tip], new Set());
+  assert.deepEqual(Array.from(groups, g => g.docId), ['a', null, null, null]);
+  assert.deepEqual(Array.from(groups[0].history), [legacy, tip]);
+  uncertain.forEach((copy, i) => assert.equal(groups[i + 1].history[0], copy));
+  assert.deepEqual(Array.from(groups, g => g.head), [null, null, null, null]);
 });
 
 test('#1923 independent autosaves serialize snapshots without crossing copies or advancing a failed parent', async () => {
@@ -16631,7 +16677,7 @@ test('#1284 auditTitle: a row title is cleaned of markdown markers and pill/prop
 
 test('#1284 the audit is wired: a rollup pill offers "Explain this number", the panel shows the misses', () => {
   const cpa = fnBody(_src, 'collectPillActions');
-  assert.ok(cpa.includes('if (auditAgg(node, m.expr))') && cpa.includes('Explain this number'), 'a child-rollup math pill gets an Explain action, gated on auditAgg');
+  assert.ok(cpa.includes('if (isAuditableAgg(m.expr))') && cpa.includes('Explain this number'), 'a child-rollup math pill gets an Explain action, gated without walking the tree');
   assert.ok(cpa.includes('openPillAudit(node, m.key)'), 'the action opens the audit for that pill');
   const pa = fnBody(_src, 'openPillAudit');
   assert.ok(pa.includes('auditAgg(node, m.expr)'), 'the panel runs the same audit core');
@@ -16646,7 +16692,7 @@ test('#1321 isAuditableAgg: the cheap shape gate matches exactly the rollups aud
   assert.ok(c.isAuditableAgg('count(score, 2)'), 'a depth-scoped rollup too');
   assert.ok(c.isAuditableAgg('round(100 * sum(wins) / games)'), 'a rollup embedded in a bigger expr still shows the door');
   assert.ok(!c.isAuditableAgg('2 * pi * r'), 'a plain calculation has no rollup to explain');
-  assert.ok(!c.isAuditableAgg('sum("#task", cost)'), 'a QUERY reducer is not this breakdown (quoted arg)');
+  assert.equal(c.isAuditableAgg('sum("#task", cost)'), true, 'search totals can be explained');
   assert.ok(!c.isAuditableAgg('percentile(cost, 90)'), 'a non-rollup function is not audited');
   // it agrees with the full core on the auditable/non-auditable split (a real node with children)
   const head = c.mkNode('## Roster');
@@ -19391,8 +19437,8 @@ test('calendarMonthGrid — fiction week length + month length shape the grid (#
 // spread its prev/next month peeks into near-full months (it read as a "doubled" calendar at ~1300px).
 // cal-wide (fiction weeks > 8 cols) is exempt — it has its own overflow-x scroll model.
 test('#921: the Gregorian month calendar is width-capped and centered', () => {
-  assert.match(_src, /\.ag-calendar:not\(\.cal-wide\)\{max-width:728px;margin-inline:auto\}/,
-    'a max-width cap + centering keeps the current month prominent with ~1-column peeks, not multiple months');
+  assert.match(_src, /\.ag-calendar:not\(\.cal-wide\)\{width:100%;max-width:728px;margin-inline:auto\}/,
+    'full width on phones, a max-width cap + centering keeps the current month prominent with ~1-column peeks, not multiple months');
 });
 test('addMonths — clamps day to the fiction month length, wraps the year (#527)', () => {
   const cal = c.normalizeCalendar(HARPTOS); // all months 30 days
@@ -37522,10 +37568,7 @@ test('caretScrollDelta moves the minimum, and nothing at all when the caret is v
   assert.equal(D(300, 320, 0, 100, 90), 300);
 });
 
-// #1883: iOS pans the visual viewport over an unshrunk layout viewport, so the visible band starts at
-// offsetTop. Measured from 0, a caret at layout y 60 under offsetTop 200 read as visible while it sat
-// above the screen, and moving it up was never followed.
-test('#1883 caretViewBand: the visible band follows visualViewport.offsetTop and stops above the edit bar', () => {
+test('#1883 caretViewBand: the visible band follows the client origin and stops above the edit bar', () => {
   const B = (...a) => [...c.caretViewBand(...a)];   // copied out of the vm realm for deepEqual
   assert.deepEqual(B(null, 800), [0, 800], 'no visualViewport: the window');
   assert.deepEqual(B({ offsetTop: 0, height: 500 }, 800), [0, 500], 'a shrunk viewport (Android) is unchanged');
@@ -37533,8 +37576,15 @@ test('#1883 caretViewBand: the visible band follows visualViewport.offsetTop and
   assert.deepEqual(B({ offsetTop: 200, height: 400 }, 800, 53), [200, 547], 'the edit bar eats the bottom of the band');
   assert.notEqual(c.caretScrollDelta(60, 80, ...B({ offsetTop: 200, height: 400 }, 800), 48), 0,
     'the caret above the panned band is followed');
+  const safari = { offsetTop: 304.328125, height: 384, pageTop: 1011.328125 };
+  const band = B(safari, 714, 53, -1011);
+  assert.deepEqual(band, [0.328125, 331.328125], 'Safari already applied the pan to client rects');
+  assert.equal(c.caretScrollDelta(378, 402, ...band, 48), 118.671875, 'bring the hidden caret above the edit bar');
+  assert.equal(c.caretScrollDelta(200, 224, ...band, 48), 0, 'do not chase an already visible caret');
+  assert.deepEqual(B({ ...safari, pageTop: 1211 }, 714, 53, -1011), [200, 531], 'preserve a real nonzero client origin');
+  assert.deepEqual(B({ offsetTop: 200, height: 400 }, 800, 53, -1011), [200, 547], 'no pageTop: preserve the offset fallback');
   const kc = fnBody(_src, 'keepCaretInView');
-  assert.ok(/caretViewBand\(window\.visualViewport, window\.innerHeight, bar\)/.test(kc), 'keepCaretInView reads its band from caretViewBand');
+  assert.ok(/caretViewBand\(vv, window\.innerHeight, bar, rootTop\)/.test(kc), 'keepCaretInView reads its band from caretViewBand');
   assert.ok(/editBar\.classList\.contains\('on'\) \? editBar\.offsetHeight : 0/.test(kc), 'and passes the edit bar height only while the bar is up');
 });
 
@@ -41227,6 +41277,67 @@ test('#1777 Edit variable lands on the value, and an Enter that cannot save says
   assert.match(fnBody(_src, 'openDueDateDialog'), /const first = focusKey === 'start' \? startF : focusKey === REPEAT_KEY \? repeatF : dueF;/, 'Schedule lands on the chip\'s date');
   assert.match(fnBody(_src, 'openInsertDialog'), /if \(!valid\(\)\) \{[^}]*return refuseDialogSave\(miss && inputs\[miss\.key\], miss \? `Not saved\. \$\{miss\.label\} is required\.` : 'Not saved\. Check the fields above\.'\);/,
     'the insert dialog sibling refuses out loud too');
+});
+
+test('Explain follows property depths and skips scalar extrema in compound expressions', () => {
+  assert.deepEqual(host(c.auditTerms('count("#food", folder) + sum(cost, doc)').map(t => t.scopeLabel)), ['folder', 'document']);
+  const n = c.mkNode('Parent'), kid = c.mkNode('Child');
+  n.props.push({ key: 'cost', val: '30' });
+  kid.props.push({ key: 'cost', val: '7' }, { key: 'limit', val: 'oops' });
+  n.children.push(kid);
+  for (const scope of ['children', 'self']) {
+    const expr = 'sum(cost, ' + scope + ')';
+    assert.ok(c.isAuditableAgg(expr));
+    const a = c.auditAgg(n, expr);
+    assert.equal(a.scopeLabel, scope);
+    assert.equal(a.contributors.length, scope === 'self' ? 0 : 1);
+    assert.equal(c.expandAggExpr(expr, n), '(' + a.result + ')');
+  }
+  for (const expr of ['min(limit, 2)', 'MAX(limit, 10)', 'sum(cost, 0)', 'here("sum(cost)")']) {
+    assert.equal(c.isAuditableAgg(expr), false);
+    assert.equal(c.auditAgg(n, expr), null);
+    if (/^(min|MAX)/.test(expr)) assert.equal(c.firstEmptyRollup(expr, n, { extrema: true }), null);
+    assert.equal(c.aggHasSkippedValues(n, expr), false);
+  }
+  assert.equal(c.auditAgg(n, 'min(limit, 2) + max(cost, children)').term, 'max(cost, children)');
+});
+
+test('Explain uses the live document and uncapped folder reducers, including propertyless hits', () => {
+  const live = c.mkRoot(); live.docId = 'own';
+  const point = c.mkNode('Live #task');
+  point.props.push({ key: 'cost', val: '7' });
+  live.children.push(point, c.mkNode('Unrelated'));
+  const other = cfDocFor('other', 'other.opml', [['a', 'Work #task'], ['b', 'Excluded']]);
+  const priced = c.mkNode('Inherited');
+  priced.props.push({ key: 'cost', val: '5' });
+  other.root.children[0].children.push(priced);
+  const ctx = c._context;
+  const prev = vm.runInContext('({ root, workspaceIndex })', ctx);
+  ctx.__audit = { root: live, workspaceIndex: c.buildWorkspaceIndex([other]) };
+  try {
+    vm.runInContext('({ root, workspaceIndex } = __audit); resetDocCaches();', ctx);
+    for (const [expr, result] of [['sum("#task", cost, doc)', 7], ['count("#task", document)', 1],
+      ['avg("#task", cost, folder)', 6], ['COUNT("#task", FOLDER)', 3], ['count("", folder)', 0]]) {
+      assert.ok(c.isAuditableAgg(expr));
+      assert.equal(c.expandAggExpr(expr, point), '(' + result + ')');
+      const a = c.auditAgg(point, expr);
+      assert.equal(a.result, result);
+      assert.equal(a.scopeLabel, /folder/i.test(expr) ? 'folder' : 'document');
+      assert.equal(a.hiddenTotal, 0);
+      if (a.fn === 'count') {
+        assert.equal(a.missing.length, 0);
+        assert.equal(a.contributors.length, result);
+        assert.ok(a.contributors.every(x => x.value === 1));
+      } else if (a.scopeLabel === 'folder') {
+        assert.deepEqual(host(a.missing.map(x => x.source)), ['other.opml']);
+        assert.equal(a.contributors.find(x => x.value === 5).source, 'other.opml');
+      }
+    }
+  } finally {
+    ctx.__audit = prev;
+    vm.runInContext('({ root, workspaceIndex } = __audit); resetDocCaches();', ctx);
+    delete ctx.__audit;
+  }
 });
 
 unitModules.finish();

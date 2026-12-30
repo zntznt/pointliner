@@ -243,7 +243,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 - `aggHasSkippedValues` — #809: does an aggregated property in `expr` skip a child's NON-EMPTY, non-numeric value?
 - `foldAggCase` — #1863: the rollup words (reducer names and scope keywords) lowercased, outside "quoted queries".
-- `isAuditableAgg` — The "explain this number" audit behind a child-rollup pill (#1284).
+- `auditTerms` — Shape only: no document access on the eligibility path. Consume quoted strings
+- `isAuditableAgg`
 - `auditAgg`
 - `hiddenBelowScope` — #1284: the value a scope-excluded point is HIDING, as { count, sum } or null. Walks the point's
 - `auditHiddenNote` — #1284: how a hidden-value row reads. Named separately so the copy is pinnable and says the AMOUNT,
@@ -1529,6 +1530,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `queryCountIn` — count("query"): the cardinality form, a thin delegate to the general reducer.
 - `_qrfMemo` — 4c (cross-document-direction.md): the FOLDER-scoped reducer behind {= sum("query", prop,
 - `queryReduceFolder`
+- `reduceFolderMatches` — The uncached walk is shared with Explain so even a warm memo yields all rows.
 - `_qpfMemo` — 4c: folder-scoped query ROWS — queryRows run over every doc in the reading set (own live,
 - `queryRowsFolder`
 - `stripQueryTags` — #558: the {roll: query} payoff should read as fiction, not as its own database key.
@@ -1890,7 +1892,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 [`src/legacy/input-interaction/pill-audit.js`](../src/legacy/input-interaction/pill-audit.js)
 
 - `AUDIT_ICON`
-- `openPillAudit` — #1284 "explain this number": the read-only audit for a child-rollup math pill. Shows the formula and result, every row that contributed with its value, and LOUD
+- `openPillAudit` — Resolve contributors only when the user asks. A formula may include more than
 
 [`src/legacy/input-interaction/bullet-actions.js`](../src/legacy/input-interaction/bullet-actions.js)
 
@@ -2832,7 +2834,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `nearestPointToClick` — Every outliner routes such a click to a point: below all points → the last; above → the first;
 - `caretRectIn` — The caret's rect, or the element's as a fallback — a collapsed range yields no rects on an empty
 - `keepCaretInView` — Bring the caret back into view, but only if it has left it. Called when the user WORKS (types or
-- `caretViewBand` — #1883: the visible band in layout-viewport coordinates (the caret rect's). iOS does not shrink
+- `caretViewBand` — #1883: Safari can report a keyboard pan in offsetTop even when client rects
 - `CARET_KEEP_MARGIN`
 - `CARET_KEEP_KEYS` — The keys that mean "I am working at the caret" without producing input. Escape and chords are
 - `isAtFirstLine`
@@ -3924,11 +3926,13 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 - `onlyOpfsUnavailable`
 - `recoveryHeads` — Reading a browser copy must not attach its file or render its pills.
+- `groupBrowserDrafts` — Inventory verifies docId even for legacy copies. A displaced copy's
 - `continueRevision`
 - `browserCopyRow`
 - `browserBackupButton`
 - `rememberedRecoveryTarget` — Browser metadata never supplies a save target. A separate gesture opens
 - `recoveryTargetButton`
+- `browserDraftHistory`
 - `openBrowserCopies`
 - `addRevisionRemoval`
 

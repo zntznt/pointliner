@@ -141,16 +141,19 @@ function keepCaretInView(el) {
   const r = caretRectIn(el);
   if (!r) return;
   const bar = editBar.classList.contains('on') ? editBar.offsetHeight : 0;
-  const [viewTop, viewBottom] = caretViewBand(window.visualViewport, window.innerHeight, bar);
+  const vv = window.visualViewport;
+  const rootTop = vv?.offsetTop && Number.isFinite(vv.pageTop) ? document.documentElement.getBoundingClientRect().top : undefined;
+  const [viewTop, viewBottom] = caretViewBand(vv, window.innerHeight, bar, rootTop);
   const d = caretScrollDelta(r.top, r.bottom, viewTop, viewBottom, CARET_KEEP_MARGIN);
   if (d) window.scrollBy(0, d);
 }
-// #1883: the visible band in layout-viewport coordinates (the caret rect's). iOS does not shrink
-// the layout viewport for the keyboard, it PANS the visual one, so the band starts at offsetTop;
-// the touch edit bar rides on its bottom edge and covers `barH` of it. Pure.
-function caretViewBand(vv, innerH, barH = 0) {
+// #1883: Safari can report a keyboard pan in offsetTop even when client rects
+// already reflect it. Translate the visible page origin into the caret's client
+// coordinates using the document root, falling back to the layout offset.
+function caretViewBand(vv, innerH, barH = 0, rootTop) {
   const top = vv ? Number(vv.offsetTop) || 0 : 0;
-  return [top, top + (vv ? vv.height : innerH) - (Number(barH) || 0)];
+  const start = Number.isFinite(rootTop) && Number.isFinite(vv?.pageTop) ? vv.pageTop + rootTop : top;
+  return [start, start + (vv ? vv.height : innerH) - (Number(barH) || 0)];
 }
 const CARET_KEEP_MARGIN = 48;   // keep the caret off the exact edge, about two lines of breathing room
 // The keys that mean "I am working at the caret" without producing input. Escape and chords are

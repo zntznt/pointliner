@@ -73,7 +73,7 @@ function collectPillActions(node, scopeText = null) {
   for (const m of node.math || []) if (has('math', m.key)) {
     // #1284: a child-rollup pill (sum/avg/count/min/max of a property) can explain itself — the rows it
     // added and the ones it silently left out. Only offered when auditAgg has a breakdown to show.
-    if (auditAgg(node, m.expr)) rows.push({ icon:{ fa:'fa-solid fa-magnifying-glass', fb:'🔎' }, label:'Explain this number' + tag(m.expr), fn:() => openPillAudit(node, m.key) });
+    if (isAuditableAgg(m.expr)) rows.push({ icon:{ fa:'fa-solid fa-magnifying-glass', fb:'🔎' }, label:'Explain this number' + tag(m.expr), fn:() => openPillAudit(node, m.key) });
     rows.push({ icon:PEN, label:'Edit expression' + tag(m.expr), fn:() => editMath(node, m.key) });
     rows.push(freeze('math', m.key));
   }

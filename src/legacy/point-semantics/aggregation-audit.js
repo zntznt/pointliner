@@ -5,17 +5,14 @@
 // date-shaped values parse to epoch-days, so they never flag. Pure; Node-testable.
 function aggHasSkippedValues(node, expr) {
   let bad = false;
-  // The scope argument is READ, not ignored (#1503): a non-numeric value three levels down under
-  // `sum(cost, subtree)` must flag. Same regex and same collectScoped walk as auditAgg, so the two
-  // agree about what a rollup counts.
-  foldAggCase(expr).replace(/\b(?:sum|avg|count|min|max)\s*\(\s*([A-Za-z_]\w*)\s*(?:,\s*(subtree|\d+))?\s*\)/g, (m, prop, scope) => {
-    const depth = scope === 'subtree' ? Infinity : scope ? Number(scope) : 1;
+  // Keep this render/check path local: never run a search for an Explain affordance.
+  for (const { prop, depth, scopeLabel } of auditTerms(expr)) {
+    if (scopeLabel) continue;   // new Explain scopes must not add render walks
     for (const ch of collectScoped(node, depth)) {
       const p = (ch.props || []).find(x => (x.key || '').trim().toLowerCase() === prop.toLowerCase());
       if (p && String(p.val).trim() !== '' && childPropNumber(ch, prop) === null) bad = true;
     }
-    return m;
-  });
+  }
   return bad;
 }
 
@@ -24,46 +21,91 @@ function aggHasSkippedValues(node, expr) {
 // as an out-of-scope name while MAX(1,2) worked: evalMath reads every name case-blind. Every reader of
 // the rollup shapes folds first. Only these words change, so a preview still echoes "Total" as typed.
 function foldAggCase(expr) {
-  return String(expr ?? '').replace(/("[^"]*")|\b(?:sum|avg|count|min|max|here|words|self|children|subtree|document|doc|folder|notes)\b/gi,
+  return String(expr ?? '').replace(/("[^"]*")|\b(?:sum|avg|count|min|max|here|words|self|children|subtree|doc|document|document|doc|folder|notes)\b/gi,
     (m, q) => q || m.toLowerCase());
 }
 
-// The "explain this number" audit behind a child-rollup pill (#1284).
-// Given a point and a math expression, if the expression is a bare sum|avg|count|min|max(prop[, scope])
-// child rollup, return every row that CONTRIBUTES (title + value) AND every row silently LEFT OUT (a
-// point in scope with no numeric value for that property, the silent wrong total: a row
-// with no `cost`, or a `cost` that is not a number). null when the expression is not a simple rollup
-// (a plain arithmetic pill has nothing to audit). Pure; mirrors aggregateChildren's own scope/read.
-// The cheap shape test behind auditAgg (#1321): is there a child-prop rollup here whose total is worth an
-// Explain breakdown? Gates the pill's visible Explain affordance (a magnifier beside the edit pencil)
-// without walking the subtree every render; the full auditAgg still runs when the breakdown is opened.
-// Same shape auditAgg matches, so the visible door and the action-menu row appear in lockstep.
+// Shape only: no document access on the eligibility path. Consume quoted strings
+// even outside supported calls so a search for "sum(cost)" isn't a child rollup.
+function auditTerms(expr) {
+  const terms = [];
+  if (!/\b(?:sum|avg|count|min|max)\s*\(/i.test(expr)) return terms;
+  const re = /\b(sum|avg|count|min|max)\s*\(\s*(?:([A-Za-z_]\w*)\s*(?:,\s*(self|children|subtree|doc|document|\d+))?|"([^"]*)"\s*(?:,\s*([A-Za-z_]\w*)\s*)?(?:,\s*(doc|document|folder))?)\s*\)|"[^"]*"/g;
+  for (const [term, fn, key, scope, query, field, area] of foldAggCase(expr).matchAll(re)) {
+    if (!fn) continue;
+    if (query !== undefined) {
+      // count takes just the query and optional scope. All others require a field.
+      const count = fn === 'count';
+      if (count ? area || (field && !/^(?:doc|document|folder)$/.test(field)) : !field) continue;
+      const target = count ? field : area;
+      const scopeLabel = !target ? 'search' : target === 'folder' ? 'folder' : 'document';
+      terms.push({ term, fn, prop: count ? '' : field, depth: Infinity, query, scopeLabel });
+      continue;
+    }
+    // A numeric second argument to min/max belongs to scalar math (#448).
+    if ((fn === 'min' || fn === 'max') && /^\d+$/.test(scope)) continue;
+    if (scope === 'doc' || scope === 'document') {
+      terms.push({ term, fn, prop: key, depth: Infinity, scopeLabel: 'document' });
+      continue;
+    }
+    const depth = scope === undefined ? 1 : resolveScopeDepth(scope);
+    if (depth === null) continue;
+    const label = scope === 'self' || scope === 'children' ? { scopeLabel: scope } : {};
+    terms.push({ term, fn, prop: key, depth, ...label });
+  }
+  return terms;
+}
 function isAuditableAgg(expr) {
-  return /\b(?:sum|avg|count|min|max)\s*\(\s*[A-Za-z_]\w*\s*(?:,\s*(?:subtree|\d+))?\s*\)/.test(foldAggCase(expr));
+  return auditTerms(expr).length > 0;
 }
 function auditAgg(node, expr) {
-  const m = /\b(sum|avg|count|min|max)\s*\(\s*([A-Za-z_]\w*)\s*(?:,\s*(subtree|\d+))?\s*\)/.exec(foldAggCase(expr));
-  if (!m || !node) return null;
-  const fn = m[1].toLowerCase(), prop = m[2];
-  const depth = m[3] === 'subtree' ? Infinity : m[3] ? Number(m[3]) : 1;
+  // The partial-value render path also calls auditAgg for a skipped child
+  // value. Preserve the existing child term in mixed expressions, so that
+  // path never turns into a document/folder walk.
+  let match;
+  for (const candidate of auditTerms(expr)) {
+    if (!candidate.scopeLabel) { match = candidate; break; }
+    if (!match) match = candidate;
+  }
+  if (!match || !node) return null;
+  const { query, ...info } = match;
+  const { fn, prop, depth, scopeLabel } = info;
   const contributors = [], missing = [];
-  const scoped = collectScoped(node, depth);
-  const inScope = new Set(scoped);
-  for (const c of scoped) {
-    const v = childPropNumber(c, prop);
-    const title = auditTitle(c.text);
-    if (v !== null) contributors.push({ title, value: v });
+  const visit = (c, value, docId) => {
+    const row = { title: auditTitle(c.text) };
+    if (scopeLabel === 'folder') {
+      row.live = docId === (root.docId || '');
+      row.source = workspaceIndex?.nameByDocId?.get(docId) || docId || 'This document';
+    }
+    if (value !== null) contributors.push({ ...row, value });
     else {
       const has = (c.props || []).some(p => (p.key || '').trim().toLowerCase() === prop.toLowerCase());
-      // "no cost" is true and misleading when the point CONTAINS priced descendants the
-      // scope excludes (#1284): sum(cost) = 1,500 over a 1,200 + 300 kitchen with a 900 oven one level
-      // deeper would read as an unpriced row rather than a total missing 900.
-      const hidden = hiddenBelowScope(c, prop, inScope);
-      missing.push({ title, reason: has ? 'not a number' : 'no ' + prop, hidden });
+      const miss = { ...row, reason: has ? 'not a number' : 'no ' + prop, hidden: null };
+      missing.push(miss);
+      return miss;
     }
+  };
+  let result;
+  if (query !== undefined) {
+    result = scopeLabel === 'folder' ? reduceFolderMatches(fn, query, prop, visit)
+      : queryReduce(fn, query, prop, scopeLabel === 'search' ? node : root, allSequences(), collectVars(), visit);
+  } else {
+    // aggregateChildren uses descendants even for self (depth zero means no rows).
+    const scoped = collectScoped(scopeLabel === 'document' ? root : node, depth);
+    const inScope = new Set(scoped);
+    for (const c of scoped) {
+      const miss = visit(c, childPropNumber(c, prop));
+      // Search nonmatches aren't hidden amounts. Only bounded child scopes
+      // can leave priced descendants below a missing row (#1284).
+      if (miss && depth !== Infinity) {
+        const hidden = hiddenBelowScope(c, prop, inScope);
+        miss.hidden = hidden;
+      }
+    }
+    result = reduceAgg(fn, contributors.map(x => x.value));
   }
-  return { fn, prop, depth, contributors, missing, hiddenTotal: missing.reduce((t, x) => t + (x.hidden ? x.hidden.sum : 0), 0),
-           result: reduceAgg(fn, contributors.map(x => x.value)) };
+  return { ...info, contributors, missing, result,
+           hiddenTotal: missing.reduce((t, x) => t + (x.hidden ? x.hidden.sum : 0), 0) };
 }
 // #1284: the value a scope-excluded point is HIDING, as { count, sum } or null. Walks the point's
 // whole subtree and counts only descendants the rollup did NOT already see, so a row that is itself
