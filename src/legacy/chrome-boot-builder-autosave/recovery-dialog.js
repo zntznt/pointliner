@@ -28,6 +28,25 @@ function recoveryHeads({ candidates, issues }) {
   return heads;
 }
 
+// Inventory verifies docId even for legacy copies. A displaced copy's
+// claimed identity isn't proof of ownership; keep it on its own.
+function groupBrowserDrafts(candidates, heads) {
+  const groups = [], byId = new Map();
+  for (const copy of candidates) {
+    const docId = !copy.displaced && typeof copy.docId === 'string' && copy.docId.trim()
+      ? copy.docId : null;
+    let group = byId.get(docId);
+    if (!group) {
+      group = { docId, head: null, history: [] };
+      groups.push(group);
+      if (docId !== null) byId.set(docId, group);
+    }
+    if (docId !== null && heads.has(copy)) group.head = copy;
+    else group.history.push(copy);
+  }
+  return groups;
+}
+
 function continueRevision(copy, row) {
   const current = () => (!row || (row.isConnected && row.open)) && _welcomeOpen && !diskTargetOpen() && docIsBlank(root);
   return withRecoveryLock('publish', async () => {
@@ -166,6 +185,18 @@ function recoveryTargetButton(target) {
   return button;
 }
 
+function browserDraftHistory(rows) {
+  const history = document.createElement('details'); history.className = 'io-disclose draft-history';
+  const summary = document.createElement('summary'); summary.tabIndex = 0;
+  summary.textContent = 'Other copies of this draft (' + rows.length + ')';
+  const list = document.createElement('div'); list.append(...rows);
+  history.append(summary, list);
+  history.addEventListener('toggle', () => {
+    if (!history.open) for (const row of rows) row.open = false;
+  });
+  return history;
+}
+
 async function openBrowserCopies(fromWelcome = false, inventory = null) {
   closeFileMenu();
   const title = 'Recover browser copies';
@@ -197,8 +228,16 @@ async function openBrowserCopies(fromWelcome = false, inventory = null) {
     const refresh = USE_DOCUMENT_REVISIONS && !issues.length && navigator.locks?.request
       ? () => openBrowserCopies(fromWelcome) : null;
     const heads = recoveryHeads({ candidates, issues });
-    candidates.sort((a, b) => Number(heads.has(b)) - Number(heads.has(a)));
-    for (const copy of candidates) ioCard.appendChild(browserCopyRow(copy, openCopy, refresh, heads.has(copy)));
+    const groups = groupBrowserDrafts(candidates, heads);
+    groups.sort((a, b) => Number(!!b.head) - Number(!!a.head));
+    for (const { head, history } of groups) {
+      const rows = history.map(copy => browserCopyRow(copy, openCopy, refresh));
+      if (!head) { ioCard.append(...rows); continue; }
+      const latest = browserCopyRow(head, openCopy, refresh, true);
+      latest.classList.add('draft-head');
+      ioCard.appendChild(latest);
+      if (rows.length) ioCard.appendChild(browserDraftHistory(rows));
+    }
     let n = 0;
     for (const issue of issues) {
       if (typeof issue.raw === 'string') ioCard.appendChild(browserBackupButton(issue.raw, 'Download unreadable record ' + (++n)));
@@ -240,7 +279,7 @@ function addRevisionRemoval(row, actions, copy, refresh) {
     confirm.onclick = async () => {
       if (confirm.disabled) return;
       input.disabled = keep.disabled = confirm.disabled = true;
-      const current = () => panel.isConnected && row.open && root.docId !== copy.docId;
+      const current = () => panel.isConnected && !row.closest('details:not([open])') && root.docId !== copy.docId;
       const [{ store, slot }] = copy.sources;
       let removed = false;
       try {

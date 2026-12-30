@@ -1718,6 +1718,13 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .io-field input:focus,.io-field select:focus{border-color:var(--acc);box-shadow:0 0 0 2px var(--ring)}
 .io-disclose>summary{cursor:pointer;font-size:var(--fs-md);font-weight:500;color:var(--fg);padding:4px 0;margin-bottom:6px}
 .io-disclose>summary:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:var(--r-sm)}
+.draft-head>summary{font-size:var(--fs-xl)}
+.draft-history{margin-bottom:12px}
+.draft-history>summary{color:var(--muted)}
+.draft-history>div{padding-left:12px;border-left:1px solid var(--bdr)}
+.draft-history:not([open])>div{display:none}/* the dialog Tab trap counts a summary inside a closed details */
+.draft-history .browser-copy:first-child{border-top:0;padding-top:4px}
+@media(hover:none){.draft-history>summary{padding:12px 0}}
 /* #1523: WRAP. Without it the row is a nowrap flex line justified to flex-end, so a footer
    wider than the card overflows to the LEFT, off the card and off the screen. Nothing can
    scroll to it: leftward overflow is invisible to scrollWidth (foot, #io-card and the

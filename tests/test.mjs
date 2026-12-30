@@ -7448,6 +7448,52 @@ test('#1923 the shipped migration rehearsal refuses partial discovery and keeps 
   assert.deepEqual(Array.from(scan(null).copies, r => r.payload), [local, opfs]);
 });
 
+function draftRevision(docId, slot, parentRevisionId = null, savedAt = 1) {
+  const raw = JSON.stringify({ fileName: 'Notes', savedAt, root: { docId, text: slot, children: [] } });
+  const envelope = JSON.stringify({ version: 2, docId, lineageId: docId, revisionId: slot,
+    parentRevisionId, kind: 'live', payload: raw });
+  return { docId, raw, displaced: false, envelope, sources: [{ store: 'v2-local', kind: 'live', slot }] };
+}
+
+test('browser drafts keep inventory order and exact heads despite duplicate names and reversed clocks', () => {
+  const old = draftRevision('b', 'old', null, 99), other = draftRevision('a', 'other');
+  const tip = draftRevision('b', 'tip', 'middle'), middle = draftRevision('b', 'middle', 'old');
+  const candidates = Object.freeze([old, other, tip, middle]);
+  const groups = c.groupBrowserDrafts(candidates, c.recoveryHeads({ candidates, issues: [] }));
+  assert.deepEqual(Array.from(groups, g => g.docId), ['b', 'a']);
+  assert.equal(groups[0].head, tip);
+  assert.deepEqual(Array.from(groups[0].history), [old, middle]);
+  assert.equal(groups[1].head, other);
+  assert.equal(groups[1].history.length, 0);
+});
+
+test('browser drafts never promote a branch or a sole visible revision after a partial read', () => {
+  const left = draftRevision('a', 'left'), right = draftRevision('a', 'right', null, 99);
+  for (const inventory of [
+    { candidates: [left, right], issues: [] },
+    { candidates: [left], issues: [{ store: 'v2-local', slot: 'right', reason: 'unavailable' }] },
+  ]) {
+    const groups = c.groupBrowserDrafts(inventory.candidates, c.recoveryHeads(inventory));
+    assert.equal(groups.length, 1);
+    assert.equal(groups[0].head, null);
+    assert.deepEqual(Array.from(groups[0].history), inventory.candidates);
+  }
+});
+
+test('browser drafts isolate uncertain identities and leave unreadable records in inventory issues', () => {
+  const raw = docId => JSON.stringify({ root: { docId, text: '', children: [] } });
+  const inventory = c.inventoryLegacyRecovery({ local: raw('a'), opfs: raw(), previous: '{' }, 10);
+  assert.deepEqual(Array.from(inventory.issues, i => i.reason), ['unknown identity', 'corrupt']);
+  const [legacy] = inventory.candidates;
+  const uncertain = [{ raw: raw() }, { docId: ' ' }, { ...legacy, displaced: true }];
+  const tip = draftRevision('a', 'tip');
+  const groups = c.groupBrowserDrafts([legacy, ...uncertain, tip], new Set());
+  assert.deepEqual(Array.from(groups, g => g.docId), ['a', null, null, null]);
+  assert.deepEqual(Array.from(groups[0].history), [legacy, tip]);
+  uncertain.forEach((copy, i) => assert.equal(groups[i + 1].history[0], copy));
+  assert.ok(groups.every(g => g.head === null));
+});
+
 test('#1923 independent autosaves serialize snapshots without crossing copies or advancing a failed parent', async () => {
   const records = [];
   let seq = 0;

@@ -413,6 +413,7 @@ export function loadCores() {
     'resolveCalendarId','normalizeCalendarBindings',   // #653 calendar coexistence (two-log slice)
     'evictPrevVersions',   // per-doc previous-version store eviction (bounded restore history)
     'updatePeers', 'peerHoldsDoc',   // #847: multi-tab presence bookkeeping (pure)
+    'groupBrowserDrafts',
     'documentRevisionQueue', 'inventoryLegacyRecovery', 'planRecoveryImports', 'isForeignAutosave', // two tabs, one browser autosave slot: is the slot another tab's doc?
     'calWeekLen','calWeekHeads','calMonthTitle','calDayLabel','calDayShort',   // #527 PR-A: the render-label layer
     'parseCalMonths','parseCalWeek','parseCalEras','calendarToText','auditCalendarSwitch','buildCalendarFromFields','dateFormsHint',   // #527 PR-C: the dialog grammars + the switch audit
@@ -443,6 +444,7 @@ export function loadCores() {
   // in tests/test.mjs holds both lists honest: a `need` name that reaches the DOM fails it, and so
   // does a name here that no longer does (it belongs back in `need`).
   const wired = [
+    'recoveryHeads',                              // checks location.protocol for file copies
     'lastAutosaveSavedAt',                        // reads the autosave out of localStorage
     'stashPayloadAsPrev', 'withPrevStoreLock',    // #846: the prev-store write, under navigator.locks
     'writeClipboard', 'fallbackCopy', 'copyTextToClipboard',   // #1585: the clipboard doors around clipboardWriteVia

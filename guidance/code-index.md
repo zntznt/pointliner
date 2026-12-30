@@ -3926,11 +3926,13 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 - `onlyOpfsUnavailable`
 - `recoveryHeads` — Reading a browser copy must not attach its file or render its pills.
+- `groupBrowserDrafts` — Inventory verifies docId even for legacy copies. A displaced copy's
 - `continueRevision`
 - `browserCopyRow`
 - `browserBackupButton`
 - `rememberedRecoveryTarget` — Browser metadata never supplies a save target. A separate gesture opens
 - `recoveryTargetButton`
+- `browserDraftHistory`
 - `openBrowserCopies`
 - `addRevisionRemoval`
 

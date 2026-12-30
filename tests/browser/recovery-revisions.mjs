@@ -14,6 +14,49 @@ export function registerRecoveryRevisionTests({ test, skip, swOrigin, waitFn, ne
     return tabs;
   }
 
+  test('browser drafts: collapse only verified history, preserving duplicate names and competing branches', { skip: skip() }, async t => {
+    const [pg] = await pages(t);
+    await pg.setViewportSize({ width: 320, height: 740 });
+    const fixture = await pg.evaluate(async () => {
+      const revision = (docId, slot, text, parentRevisionId = null) => {
+        const doc = mkRoot(); doc.docId = docId; doc.children = [mkNode(text)];
+        return { docId, sources: [{ store: 'v2-local', kind: 'live', slot }],
+          raw: JSON.stringify({ root: doc, savedAt: 400, fileName: 'Notes.opml' }),
+          envelope: JSON.stringify({ parentRevisionId }) };
+      };
+      const inventory = { candidates: [
+        revision('a', 'a1', 'Old itinerary'), revision('a', 'a2', 'New itinerary', 'a1'),
+        revision('b', 'b1', 'Ticket prices'), revision('c', 'c1', 'Left branch'),
+        revision('c', 'c2', 'Right branch')], issues: [] };
+      await openBrowserCopies(true, inventory);
+      return inventory;
+    });
+    const rows = pg.locator('.browser-copy');
+    const old = rows.filter({ hasText: 'Old itinerary' });
+    assert.equal(await rows.count(), 5);
+    assert.equal(await old.isVisible(), false);
+    for (const text of ['New itinerary', 'Ticket prices', 'Left branch', 'Right branch']) {
+      const row = rows.filter({ hasText: text });
+      assert.equal(await row.isVisible(), true, text);
+      assert.equal(await row.locator('button').filter({ hasText: /^Continue$/ }).count(), text.includes('branch') ? 0 : 1);
+    }
+    const toggle = pg.locator('.draft-history > summary');
+    await toggle.focus();
+    await pg.keyboard.press('Enter');
+    assert.equal(await old.isVisible(), true);
+    await old.locator('summary').click();
+    assert.equal(await old.getByRole('button', { name: 'Download copy' }).isVisible(), true);
+    await toggle.click();
+    await waitFn(pg, () => !document.querySelector('.draft-history .browser-copy').open);
+    assert.equal(await old.isVisible(), false);
+    assert.equal(await pg.evaluate(() => ioCard.scrollWidth <= ioCard.clientWidth), true);
+    await pg.evaluate(data => openBrowserCopies(false, data), fixture);
+    assert.equal(await rows.locator('button').filter({ hasText: /^Continue$/ }).count(), 0);
+    await pg.evaluate(data => openBrowserCopies(true, { ...data, issues: [{ store: 'opfs', reason: 'unavailable' }] }), fixture);
+    assert.equal(await pg.locator('.browser-copy:visible').count(), 5);
+    assert.equal(await rows.locator('button').filter({ hasText: /^Continue$/ }).count(), 0);
+  });
+
   test('#1923 independent opens with the same document id keep separate histories across older tab writes', { skip: skip() }, async t => {
     const tabs = await pages(t, 2);
     const legacy = (pg, text) => pg.evaluate(text => {
