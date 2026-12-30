@@ -7646,6 +7646,61 @@ test('a base calendar day shows its hidden rows and folds them again, by key and
 });
 
 // #1894: weekday names come from the document's <_calendar> head, so the Week header shows them as text.
+test('related commands stay distinguishable with bundled icons or plain glyphs', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const pairs = await pg.evaluate(() => {
+    const file = id => document.querySelector('#btn-export-' + id + ' .cmd-icon').dataset;
+    const insert = id => {
+      const command = INSERT_CMDS.find(c => c.id === id);
+      return { fa: command.fa, fb: command.icon };
+    };
+    const node = root.children[0];
+    const action = label => bulletPointActions(node).find(a => a.label === label).icon;
+    const markdown = action('Export to Markdown'), exclude = action('Exclude from export');
+    node.noexport = true;
+    const include = action('Include in export');
+    return [[file('md'), file('share')], [markdown, exclude], [exclude, include], [insert('rollpick'), insert('grammar')]]
+      .map(pair => pair.map(({ fa, fb }) => [fa, fb]));
+  });
+  assert.equal(pairs.length, 4);
+  for (const [left, right] of pairs) {
+    assert.ok([...left, ...right].every(Boolean));
+    assert.notEqual(left[0], right[0]);
+    assert.notEqual(left[1], right[1]);
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
+test('phone agenda fits every navigation button and all seven month columns', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  for (const width of [320, 390]) {
+    await pg.setViewportSize({ width, height: 740 });
+    for (const view of ['week', 'month']) {
+      await pg.evaluate(view => {
+        const task = mkNode('Return train tickets');
+        setDateProp(task, 'due', formatEpochDays(dueDateToday()));
+        root.children = [task]; buildIndex(root, null); markDirty(); render();
+        agendaView = view; openAgenda();
+      }, view);
+      await settle(pg);
+      const got = await pg.evaluate(() => {
+        const buttons = [...document.querySelectorAll('#agenda-strip .agc-head [role="button"]')];
+        const hit = e => {
+          const r = e.getBoundingClientRect();
+          return r.width > 0 && r.left >= 0 && r.right <= innerWidth &&
+            e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+        };
+        const cells = [...document.querySelectorAll('.agc-month-cur .agc-cell')].slice(0, 7);
+        return [buttons.filter(hit).length, cells.filter(hit).length];
+      });
+      assert.deepEqual(got, [5, view === 'week' ? 0 : 7], width + 'px ' + view);
+      await pg.locator('.agc-today').tap({ timeout: 3000 });
+      await pg.evaluate(() => closeAgenda());
+    }
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
 test('#1894 a calendar weekday name renders as text in the agenda Week header, never as markup', { skip: skip() }, async () => {
   const pg = await fresh();
   const got = await pg.evaluate(() => {
