@@ -13949,6 +13949,21 @@ test('#1592 dragging a toolbar chooser row moves it one down into the last slot,
     const before = (await order()).dom;
     const n = before.length;
     assert.ok(n >= 3, 'precondition: the chooser lists at least three toolbar features');
+    const first = pg.locator('#fm-toolbar-opts .fm-toggle').first();
+    const checked = await first.getAttribute('aria-checked');
+    await first.locator('.tfr-grip').click();
+    assert.equal(await first.getAttribute('aria-checked'), checked, 'the grip only reorders');
+    await first.locator('.fm-choice-name').click();
+    assert.notEqual(await first.getAttribute('aria-checked'), checked);
+    await first.locator('.fm-choice-mark').click();
+    assert.equal(await first.getAttribute('aria-checked'), checked);
+    await pg.mouse.move(0, 0);
+    await settle(pg);
+    assert.ok(await first.evaluate(row => {
+      const css = getComputedStyle(row);
+      return css.backgroundColor === 'rgba(0, 0, 0, 0)' &&
+        getComputedStyle(row.querySelector('.fm-choice-name')).color === css.color;
+    }), 'a checked option is not a selected row');
     await drag(n - 2, n - 1);
     const down = before.slice(0, n - 2).concat(before[n - 1], before[n - 2]);
     assert.deepEqual(await order(), { dom: down, saved: down }, 'one place down, into the last slot, and saved');
