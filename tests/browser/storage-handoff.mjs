@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fresh, newTestContext, getPageErrors }) {
@@ -168,6 +169,67 @@ export function registerStorageHandoffTests({ test, skip, swOrigin, waitFn, fres
     assert.ok(pg.url().endsWith('index.html'), 'still in the app');
     assert.deepEqual(getPageErrors(), []);
   });
+  // Use the last shipped reader in a release rehearsal. CI exercises the current reader too.
+  test('#1923 rollback reader exports both histories after independent tab saves', { skip: skip() }, async t => {
+    const reader = readFileSync(process.env.POINTLINER_ROLLBACK_HTML || new URL('../../index.html', import.meta.url), 'utf8');
+    for (const order of ['AB', 'BA']) {
+      const origin = swOrigin(), url = await origin.listen();
+      t.after(() => origin.close());
+      const ctx = await newTestContext({ serviceWorkers: 'block' });
+      const open = async () => {
+        const pg = await ctx.newPage(); await pg.goto(url);
+        await waitFn(pg, () => _opfsReconciled && _welcomeOpen, null, 10000);
+        return pg;
+      };
+      const tabs = { A: await open(), B: await open() };
+      for (const [id, page] of Object.entries(tabs)) {
+        await page.evaluate(async id => {
+          const doc = mkRoot(); doc.docId = id;
+          doc.children = [mkNode(id + ' earlier')];
+          await stashPayloadAsPrev(capturePayloadOf(doc), id, true);
+        }, id);
+      }
+      const imported = await tabs.A.evaluate(() => importRecoveryCopies());
+      assert.ok(imported.ok && imported.imported === 2);
+      await Promise.all(Object.entries(tabs).map(async ([id, pg]) => {
+        const saved = await pg.evaluate(async id => {
+          const doc = mkRoot(); doc.docId = id;
+          const enqueue = documentRevisionQueue(id, publishRecoveryRevision, newRecoveryId);
+          doc.children = [mkNode(id + ' intermediate')];
+          const first = enqueue(capturePayloadOf(doc));
+          doc.children[0].text = id + ' latest';
+          const last = enqueue(capturePayloadOf(doc));
+          return Promise.all([first, last]);
+        }, id);
+        assert.ok(saved.every(r => r.ok));
+        assert.deepEqual(saved.map(r => r.latest), [false, true]);
+      }));
+      for (const id of order) await tabs[id].close();
+      await ctx.route(url, route => route.fulfill({ contentType: 'text/html', body: reader }));
+      await ctx.setOffline(true);
+      const pg = await open();
+      await pg.getByRole('button', { name: 'Recover browser copies…' }).click();
+      await pg.locator('.browser-copy').first().waitFor();
+      const records = await pg.evaluate(async () => {
+        const { candidates } = await readBrowserCopies();
+        return candidates.filter(c => c.sources.some(s => s.kind)).map(c =>
+          [c.docId, JSON.parse(c.raw).root.children[0].text]);
+      });
+      for (const id of ['A', 'B']) for (const version of ['earlier', 'latest']) {
+        const text = id + ' ' + version;
+        assert.ok(records.some(([doc, line]) => doc === id && line === text), text);
+        const row = pg.locator('.browser-copy').filter({ hasText: text });
+        await row.locator('summary').click();
+        const [download] = await Promise.all([pg.waitForEvent('download'), row.getByText('Download copy', { exact: true }).click()]);
+        const xml = readFileSync(await download.path(), 'utf8');
+        const restored = await pg.evaluate(xml => fromOpml(xml), xml);
+        assert.equal(restored.children[0].text, text);
+        assert.notEqual(restored.docId, id);
+      }
+      await ctx.close();
+    }
+  });
+
   test('browser copies: download the selected revision without opening it or changing storage', { skip: skip() }, async () => {
     const pg = await fresh();
     const before = await pg.evaluate(() => {

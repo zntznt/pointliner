@@ -7439,6 +7439,30 @@ test('#1923 the shipped migration rehearsal refuses partial discovery and keeps 
   assert.deepEqual(Array.from(scan(null).copies, r => r.payload), [local, opfs]);
 });
 
+test('#1923 independent autosaves serialize snapshots without crossing copies or advancing a failed parent', async () => {
+  const records = [];
+  let seq = 0;
+  const allocate = () => 'r' + ++seq;
+  const publish = async record => {
+    records.push(record);
+    if (record.payload.includes('fail')) throw new Error('disk full');
+    return { ok: true };
+  };
+  const a = c.documentRevisionQueue('same', publish, allocate);
+  const b = c.documentRevisionQueue('same', publish, allocate);
+  const snapshot = (text, docId = 'same') => JSON.stringify({ root: { docId, text, children: [] } });
+  const [one, two, three, other] = await Promise.all([a(snapshot('A')), a(snapshot('fail')), a(snapshot('A2')), b(snapshot('B'))]);
+  assert.equal(one.latest, false);
+  assert.equal(two.ok, false);
+  assert.ok(three.latest && three.ok && other.latest && other.ok);
+  const byRevision = result => records.find(r => r.revisionId === result.revisionId);
+  assert.equal(byRevision(three).parentRevisionId, one.revisionId);
+  assert.equal(byRevision(other).parentRevisionId, null);
+  assert.notEqual(byRevision(other).lineageId, byRevision(one).lineageId);
+  assert.equal((await a(snapshot('wrong', 'elsewhere'))).ok, false);
+  assert.equal(records.length, 4);
+});
+
 test('glideFrom: an opened title starts on the line it came from', () => {
   const from = { left: 120, top: 300, height: 22 }, to = { left: 44, top: 70, height: 44 }, box = { left: 40, top: 60 };
   const g = c.glideFrom(from, to, box);

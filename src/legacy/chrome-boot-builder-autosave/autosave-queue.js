@@ -101,3 +101,26 @@ function maybeBackupNudge(size) {
   _backupNudged = true;
   showStorageWarn('soft', 'Your document lives in this browser only. Save to a file to keep a backup you can reopen.');
 }
+
+// test hook: #1923 rehearses one queue per open document, not per possibly duplicated id.
+function documentRevisionQueue(docId, publish, allocate) {
+  const lineageId = allocate();
+  let head = null, generation = 0, tail = Promise.resolve();
+  return payload => {
+    const snapshot = decodeBootCopy(payload);
+    if (!docId || snapshot?.root?.docId !== docId || snapshot.replacedDocId != null) {
+      return Promise.resolve({ ok: false, reason: 'wrong document' });
+    }
+    const ticket = ++generation;
+    const revisionId = allocate();
+    const result = tail.then(async () => {
+      const record = { version: 2, docId, lineageId, revisionId, parentRevisionId: head, kind: 'live', payload };
+      let ack;
+      try { ack = await publish(record); } catch { ack = { ok: false, reason: 'publication failed' }; }
+      if (ack.ok) head = revisionId;
+      return { ...ack, revisionId, latest: ticket === generation };
+    });
+    tail = result.then(() => {}, () => {});
+    return result;
+  };
+}
