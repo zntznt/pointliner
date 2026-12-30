@@ -191,8 +191,8 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 #accent-row.fm-search-hidden{display:none}    /* the color swatches have no searchable text: hidden while searching */
 /* header */
 /* #603: the doc-identity block now lives at the top of the Document category pane (not a menu-wide
-   header), so it sits flush with the pane padding and uses a divider below it before the actions. */
-.fm-head{display:flex;align-items:center;gap:10px;padding:2px 2px 12px;border-bottom:1px solid var(--bdr);margin-bottom:8px}
+   header). Its chip and text share the .cmd-item icon and label edges; a divider precedes the actions. */
+.fm-head{display:flex;align-items:center;gap:8px;padding:2px 2px 12px 10px;border-bottom:1px solid var(--bdr);margin-bottom:8px}
 .fm-head .cmd-icon{background:var(--acc);color:var(--acc-fg)}
 .fm-head-info{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
 .fm-title{font-size:var(--fs-lg);font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg);cursor:text;border-radius:var(--r-sm);padding:0 4px;margin:0 -4px}/* UXP-156: row-level surface → the radius ladder, off the bare 4px (DL §4) */
@@ -1957,7 +1957,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .fm-tier-ind:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .guide-search{flex:1;height:32px;border:1px solid var(--bdr-ui);border-radius:var(--r-md);padding:0 12px;font-family:inherit;font-size:var(--fs-md);background:var(--bg);color:var(--fg);min-width:0}
 .guide-search::placeholder{color:var(--muted)}
-.guide-search:focus{outline:2px solid var(--acc);outline-offset:-1px}
+.guide-search:focus,.guide-topics:focus-visible{outline:2px solid var(--acc);outline-offset:-1px}
 .guide-close{order:1;/* before the search in the DOM, so Tab from it still reaches the topics */flex-shrink:0;width:28px;height:28px;font-size:var(--fs-lg)}
 .guide-body{display:flex;flex:1;overflow:hidden;min-height:0}
 .guide-nav{width:194px;flex-shrink:0;overflow-y:auto;border-right:1px solid var(--bdr);padding:6px}
@@ -2075,7 +2075,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .guide-topics{display:none}
 @media(max-width:600px){
   .guide-body{flex-direction:column}
-  .guide-header{gap:8px;padding:8px 10px}
+  .guide-header{gap:8px;padding:8px 12px}
   .guide-header .guide-search{font-size:var(--fs-xl)}
   .guide-pane{min-height:0;--pane-x:12px;--pane-b:16px;padding-top:12px}
   #file-menu #fm-nav{display:flex;flex-wrap:wrap;width:100%;border-right:0;border-bottom:1px solid var(--bdr);padding:4px;max-height:32%}
@@ -2084,6 +2084,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
   .guide-topics{display:block;flex:none;margin:12px 12px 0;min-width:0;height:40px;padding:0 8px;border:1px solid var(--bdr-ui);border-radius:var(--r-md);font:inherit;font-size:var(--fs-xl);background:var(--bg);color:var(--fg)}
   .guide-topics:disabled{display:none}
 }
+@media(max-width:360px){#fm-nav .guide-nav-btn{padding-inline:4px}}/* all five tabs on one line at 320 */
 @media(max-width:460px) and (min-height:480px){
   .guide-header{flex-wrap:wrap}
   .guide-close{order:0;margin-left:auto}

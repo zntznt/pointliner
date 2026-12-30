@@ -231,7 +231,7 @@ function renderMathPill(key, m, opts = {}) {
   if (aggHasSkippedValues(cookieNode, m.expr)) {
     // aggHasSkippedValues is the cheap gate; the walk only runs on the rare pill that has a hole.
     const audit = auditAgg(cookieNode, m.expr);
-    const skipped = (audit?.missing || []).filter(x => x.reason === 'not a number');
+    const skipped = auditNonNumericRows(audit);
     const n = skipped.length;
     const prop = audit?.prop || 'value';
     const names = skipped.slice(0, 2).map(x => x.title).filter(Boolean);

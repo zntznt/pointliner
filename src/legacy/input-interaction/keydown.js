@@ -35,10 +35,14 @@ const INLINE_MENU_NAV = [
     canApply: () => !!emojiPicker.state?.engaged },
 ];
 
+// Returning from the editor still lets the key bubble to document shortcuts.
+// Both handlers must yield to the IME without cancelling candidate selection.
+function isImeKey(e) {
+  return e.isComposing || e.keyCode === 229;
+}
+
 function onKeyDown(e, id, content) {
-  // IME guard: while composing (CJK/IME), Enter/Tab/Backspace belong to the
-  // candidate selection, not the structural editor — let the IME own every key.
-  if (e.isComposing || e.keyCode === 229) return;
+  if (isImeKey(e)) return;
   const ctrl = e.ctrlKey || e.metaKey;
   // Static-table "Convert to base": keyboard activation of the focused ▦ button, the
   // P3-2 keydown path beside its mousedown handler. (Tab-focus itself rides UXP-14.)

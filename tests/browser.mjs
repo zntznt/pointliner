@@ -1758,6 +1758,38 @@ test('a double-click selects the word pressed, exactly, whatever the line hides 
   await pg.close();
 });
 
+test('#1836 IME keys precede the slash picker and document search shortcuts', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    verbosity = 'standard';
+    root.children = [mkNode('')]; buildIndex(root); markDirty(); render();
+    const c = document.querySelector('.node-content[data-id]');
+    enterEdit(c, root.children[0]); c.focus();
+  });
+  await settle(pg);
+  await pg.keyboard.type('/');
+  await settle(pg);
+  const state = () => pg.evaluate(() => ({
+    picker: isSlashMenuOpen(), editing: document.activeElement.matches('.node-content[data-editing]'),
+  }));
+  assert.deepEqual(await state(), { picker: true, editing: true });
+  for (const flags of [{ isComposing: true }, { keyCode: 229 }]) {
+    for (const chord of [{ key: 'Escape' }, { key: 'f', ctrlKey: true }]) {
+      const allowed = await pg.evaluate(init => document.activeElement.dispatchEvent(
+        new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })
+      ), { ...chord, ...flags });
+      assert.equal(allowed, true, chord.key + ' must remain available to the IME');
+      assert.deepEqual(await state(), { picker: true, editing: true });
+    }
+  }
+  await pg.keyboard.press('Escape');
+  assert.deepEqual(await state(), { picker: false, editing: true }, 'Escape closes only the picker');
+  await pg.keyboard.press('Control+f');
+  assert.equal(await pg.evaluate(() => document.activeElement.id), 'search-box');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 // #1912: every caret menu re-renders under a pointer that is not moving, and Chromium replays a
 // mousemove at that same point after the layout change. The row now under it got mouseenter and
 // took the highlight back from the keyboard, so Enter applied a row the user never chose. Each

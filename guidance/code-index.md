@@ -246,6 +246,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `auditTerms` — Shape only: no document access on the eligibility path. Consume quoted strings
 - `isAuditableAgg`
 - `auditAgg`
+- `auditNonNumericRows` — Once a non-empty invalid value triggers the partial cue, include blank values
 - `hiddenBelowScope` — #1284: the value a scope-excluded point is HIDING, as { count, sum } or null. Walks the point's
 - `auditHiddenNote` — #1284: how a hidden-value row reads. Named separately so the copy is pinnable and says the AMOUNT,
 - `auditTitle` — A point's plain title for the audit rows: drop pill tokens ([[type:key]]) and any {…} bodies, then a
@@ -1737,6 +1738,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 - `hideInlineMenus` — Close every caret-anchored picker + the brace preview in one call. The menus re-derive
 - `INLINE_MENU_NAV` — The single-column inline picker menus, data-driving their identical ↓/↑/Enter/Tab/Escape
+- `isImeKey` — Returning from the editor still lets the key bubble to document shortcuts.
 - `onKeyDown`
 
 ## multi-select

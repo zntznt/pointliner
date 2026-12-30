@@ -80,7 +80,7 @@ function auditAgg(node, expr) {
     if (value !== null) contributors.push({ ...row, value });
     else {
       const has = (c.props || []).some(p => (p.key || '').trim().toLowerCase() === prop.toLowerCase());
-      const miss = { ...row, reason: has ? 'not a number' : 'no ' + prop, hidden: null };
+      const miss = { ...row, hasProperty: has, reason: has ? 'not a number' : 'no ' + prop, hidden: null };
       missing.push(miss);
       return miss;
     }
@@ -107,6 +107,13 @@ function auditAgg(node, expr) {
   return { ...info, contributors, missing, result,
            hiddenTotal: missing.reduce((t, x) => t + (x.hidden ? x.hidden.sum : 0), 0) };
 }
+
+// Once a non-empty invalid value triggers the partial cue, include blank values
+// too, but not rows without the property. Never infer membership from dialog copy.
+function auditNonNumericRows(audit) {
+  return (audit?.missing || []).filter(row => row.hasProperty);
+}
+
 // #1284: the value a scope-excluded point is HIDING, as { count, sum } or null. Walks the point's
 // whole subtree and counts only descendants the rollup did NOT already see, so a row that is itself
 // a contributor is never double-reported. Pure; no DOM (the caller supplies the in-scope set).

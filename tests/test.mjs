@@ -32042,10 +32042,25 @@ test('#1503 aggHasSkippedValues reads the SCOPE, so it agrees with auditAgg abou
   // always read `, subtree`; the gate did not, and two helpers that describe the same rollup must
   // not disagree about what it counts.
   for (const expr of nonEmpty(['sum(cost)', 'sum(cost, subtree)', 'sum(cost, 2)'], 'rollup scopes')) {
-    const audited = (c.auditAgg(deep, expr)?.missing || []).some(x => x.reason === 'not a number');
+    const audited = c.auditNonNumericRows(c.auditAgg(deep, expr)).length > 0;
     assert.equal(c.aggHasSkippedValues(deep, expr), audited,
       `the gate and the audit must agree for ${expr}, or the pill cues what the breakdown denies`);
   }
+});
+
+test('#1833 partial totals select nonnumeric rows independently of Explain wording', () => {
+  const head = c.mkNode('Budget');
+  for (const [title, val] of [['Zero', '0'], ['Blank', ''], ['Absent', null], ['Typo', '12o']]) {
+    const row = c.mkNode(title);
+    if (val !== null) row.props.push({ key: ' Cost ', val });
+    head.children.push(row);
+  }
+  assert.equal(c.aggHasSkippedValues(head, 'sum(cost)'), true);
+  const audit = c.auditAgg(head, 'sum(cost)');
+  assert.equal(audit.missing.length, 3, 'blank, absent and malformed property rows');
+  for (const row of audit.missing) row.reason = 'Same label';
+  assert.deepEqual(host(c.auditNonNumericRows(audit).map(row => row.title)), ['Blank', 'Typo']);
+  assert.equal(c.auditNonNumericRows(null).length, 0);
 });
 
 test('#1503 the pill asks, and cues a partial total without erroring it', () => {
@@ -32059,6 +32074,7 @@ test('#1503 the pill asks, and cues a partial total without erroring it', () => 
   // success branch's own dispVal, so the assertion passed with the partial branch blanked -- the
   // search-space-larger-than-the-subject vacuity, caught by its own mutant surviving.
   const branch = between(rmp, 'if (aggHasSkippedValues(cookieNode, m.expr)) {', 'Value-only display');
+  assert.ok(branch.includes('const skipped = auditNonNumericRows(audit);'));
   assert.ok(branch.length > 200 && branch.length < 3000, `the partial branch must be isolated, got ${branch.length} chars`);
   assert.doesNotMatch(branch, /math-err/, 'a skipped value must not error the pill and withhold the number');
   assert.match(branch, /<span class="math-result">\$\{escHtml\(dispVal\)\}<\/span>/,
