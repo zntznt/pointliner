@@ -214,7 +214,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## depth scope: the shared "how deep" vocabulary (UXP-159)
 
-[`src/legacy/point-semantics/aggregation-scope.js`](../src/legacy/point-semantics/aggregation-scope.js)
+[`src/core/aggregation-scope.mjs`](../src/core/aggregation-scope.mjs)
 
 - `resolveScopeDepth` — One closed set of scope tokens, honored by every child-scoped rollup (property
 - `collectScoped` — Gather descendants of `node` down to `depth` levels (depth 1 = direct children,

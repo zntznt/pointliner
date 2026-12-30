@@ -59,7 +59,7 @@ registrations and other top-level work, use [manifest order](../src/manifest.jso
 | [Tree editing and history](../src/legacy/tree-editing-history/) | Start with `point-structure.js`, `split-merge.js` or `undo-history.js` for point changes. |
 | [Generators and indexes](../src/legacy/generation-indexes/) | Follow `grammar-expansion.js` to `grammar-runs.js`. For links, start at `title-link-indexes.js` or `cross-document-index.js`. |
 | [Markdown and tables](../src/legacy/markdown-generators-tables/) | Start at `inline-markdown.js` or `block-markdown.js`. Table evaluation is separate from the rendered grid. |
-| [Point semantics](../src/legacy/point-semantics/) | See `todo-states.js` for task states and `aggregation-scope.js` for which points count. |
+| [Point semantics](../src/legacy/point-semantics/) | See `todo-states.js` for task states and `aggregation-scope.js` for property values and rollup formatting. [Scope depth and traversal](../src/core/aggregation-scope.mjs) select descendants in preorder; callers decide whether to include the point itself. See [direct tests](../tests/core/aggregation-scope.test.mjs). |
 | [Units, appearance and dates](../src/legacy/units-appearance-dates/) | Calendar arithmetic, agenda collection and layout, recurring tasks, and variable resolution have separate files. |
 | [Commands and dialogs](../src/legacy/command-menus-dialog-shell/) | Follow `slash-menu.js` to `slash-apply.js`. For dialog lifecycle, start at `dialog-controls.js`. |
 | [Notes and properties](../src/legacy/notes-properties-dialogs/) | Start at `notes.js` or `property-editor.js`. Calendar, units and pack editors have separate files. |
