@@ -1677,6 +1677,65 @@ test('a click or a double-click in the big title of an opened point lands on the
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });
+// A heading in the masthead took the browser's own 2em, margins and bold, and a ### child outgrew a ## one.
+test('zoom heading hierarchy: every title level is one size, descendants step down, and editing moves nothing', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const open = async text => {
+    await pg.evaluate(t => { document.activeElement?.blur(); if (zoomRoot.id) zoomTo(null); const n = mkNode(t); n.children = ['# One', '## Two', '### Three', '#### Four'].map(k => mkNode(k));
+      [n, ...n.children].forEach(rederiveFromText); root.children = [n]; buildIndex(root, null); markDirty(); render(); zoomTo(n.id); document.activeElement?.blur(); }, text);
+    await settle(pg);
+  };
+  // What the reader sees: the heading while closed, the raw text's own box while open.
+  const look = sel => pg.evaluate(s => { const box = document.querySelector(s), c = getComputedStyle(box.querySelector('.md-h') || box);
+    return { size: parseFloat(c.fontSize), weight: c.fontWeight, track: c.letterSpacing, lead: c.lineHeight, face: c.fontFamily, opsz: c.fontVariationSettings, height: Math.round(box.getBoundingClientRect().height) }; }, sel);
+  const shutEditor = async () => { await pg.evaluate(() => document.activeElement?.blur()); await settle(pg); };
+  for (const [width, height, size] of [[390, 844, 22], [1280, 800, 30]]) {
+    await pg.setViewportSize({ width, height });
+    let plain = null;
+    for (const text of ['Plan', '# Plan', '## Plan', '### Plan']) {
+      const at = `${width}, ${text}`;
+      await open(text);
+      assert.equal(await pg.locator('.zoom-title .md-h').count(), text === 'Plan' ? 0 : 1, `${at}: precondition, the title is a real heading`);
+      const shut = await look('.zoom-title');
+      plain ??= shut;
+      assert.equal(shut.size, size, `${at}: the title size`);
+      assert.deepEqual(shut, plain, `${at}: the title looks like a plain one`);
+      const kids = await pg.evaluate(() => nodeById(zoomRoot.id).children.map(k => parseFloat(getComputedStyle(document.querySelector(`.node-content[data-id="${k.id}"] .md-h`)).fontSize)));
+      assert.equal(kids.length, 4, `${at}: four levels measured`);
+      [shut.size, ...kids].forEach((s, i, all) => assert.ok(!i || all[i - 1] - s >= 0.8, `${at}: title, then h1 to h4, step down: ${all}`));
+      assert.ok(kids[3] >= 17, `${at}: h4 is no smaller than body text: ${kids}`);
+      await pg.click('.zoom-title'); await settle(pg);
+      assert.equal(await pg.textContent('.zoom-title[data-editing]'), text, `${at}: the click opened the raw text`);
+      assert.deepEqual(await look('.zoom-title'), shut, `${at}: opening the title moves nothing`);
+      await pg.keyboard.press('End'); await pg.keyboard.type('ned'); await settle(pg);
+      assert.equal(await pg.evaluate(() => nodeById(zoomRoot.id).text), text + 'ned', `${at}: typing reaches the point`);
+      assert.deepEqual(await look('.zoom-title'), shut, `${at}: typing moves nothing`);
+      await shutEditor();
+      assert.deepEqual(await look('.zoom-title'), shut, `${at}: closing the title moves nothing`);
+    }
+    for (const id of await pg.evaluate(() => nodeById(zoomRoot.id).children.map(k => k.id))) {
+      const sel = `.node-content[data-id="${id}"]`, shut = await look(sel);
+      await pg.click(sel); await settle(pg);
+      const raw = await pg.textContent(sel + '[data-editing]');
+      assert.match(raw, /^#/, `${width}: the click opened the raw heading`);
+      assert.deepEqual(await look(sel), shut, `${width}, ${raw}: opening a descendant moves nothing`);
+      await shutEditor();
+    }
+    const long = 'Long title words '.repeat(40).trim(), fitted = [];
+    for (const text of [long, '# ' + long]) {
+      await open(text);
+      const shut = (await look('.zoom-title')).size;
+      assert.ok(shut < size && shut >= 17, `${width}: a long title shrinks to fit: ${shut}`);
+      await pg.click('.zoom-title'); await settle(pg);
+      assert.equal((await look('.zoom-title[data-editing]')).size, shut, `${width}: opening a long title keeps its fitted size`);
+      await shutEditor();
+      fitted.push(shut);
+    }
+    assert.equal(fitted[0], fitted[1], `${width}: a long heading fits like a long plain title`);
+  }
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
 // The first press swaps in the raw text, so the second falls on whatever slid under the pointer.
 test('a double-click selects the word pressed, exactly, whatever the line hides before it', { skip: skip() }, async () => {
   const pg = await fresh();

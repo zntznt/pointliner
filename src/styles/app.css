@@ -1236,6 +1236,7 @@ th.mt-col-computed .mt-name-pill:not(:focus):not(:empty)::before{content:'Σ\00a
 .node-content :is(h1,h2,h3,h4).md-h,:is(.nt-h1,.nt-h2,.nt-h3,.nt-h4)>.node-row>.node-content[data-editing]{font-family:var(--display-font);font-variation-settings:'opsz' var(--h-opsz)}
 .node-content :is(h5,h6).md-h{text-transform:uppercase}
 .node-content h6.md-h{color:var(--muted)}
+.zoom-title .md-h{margin:0;font-size:inherit;font-weight:inherit}/* the title's own type at every level, as its editor shows it */
 /* #827 item 10: a pill inside a heading inherits the heading scale (.86em of an h1's 2em
    nearly doubles it), dominating the line. A pill is a computed value — body content, not
    display type — so inside any .md-h it steps back to the body pill size: .86 of the body's
@@ -1243,13 +1244,13 @@ th.mt-col-computed .mt-name-pill:not(:focus):not(:empty)::before{content:'Σ\00a
    heading level, the zoomed step-downs, and the phone overrides all land on one pill scale;
    the smaller box also stops stretching the heading's tighter line box. */
 :is(.md-h,.zoom-title) :is(.dice-roll,.mk-roll,.gr-roll,.math-roll,.est-pill,.var-pill,.seq-pill,.query-pill-count,.clock,.meter,.act-pill):not(.math-bare){font-size:calc(.92 * 1.0625rem)}
-/* UXP-108: inside a zoomed page the .zoom-title (30px / opsz 60, 22px mobile) is the masthead,
-   so descendant headings step down beneath it — a `# child` must not out-size/out-grade the title
-   of the page it lives on (DL §2). h1→1.5em (~25.5px) / opsz 60 sits clearly under the 30px title
-   (and, once fitZoomTitle shrinks a long title, still reads as a heading, not a rival masthead);
-   h2 follows to keep h1>h2. h3–h6 already sit below and are untouched. */
+/* UXP-108: inside a zoomed page the .zoom-title (30px, 22px mobile) is the masthead, so descendant
+   headings step down beneath it, each level under the last (DL §2). h5 and h6 are eyebrows and
+   already sit below. */
 body.zoomed :is(.nt-h1,h1.md-h){--h-size:1.5;--h-opsz:60}
 body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.25;--h-opsz:34}
+body.zoomed :is(.nt-h3,h3.md-h){--h-size:1.1}
+body.zoomed :is(.nt-h4,h4.md-h){--h-size:1}
 /* markdown blockquote — element-driven so it works on any line */
 .node-content blockquote.md-bq{border-left:2px solid var(--acc);padding-left:14px;margin:6px 0 6px 2px;color:color-mix(in srgb,var(--fg) 88%,var(--bg));font-family:var(--display-font);font-style:italic;font-size:1.04em;font-variation-settings:'opsz' 12}
 /* Spoiler block (>! ): concealed with a blur until clicked/keyed to reveal. Reveal is transient (resets on re-render), no stored state. */
@@ -2548,10 +2549,11 @@ html:has(body.eb-on){overflow-anchor:none}   /* anchoring fights our scroll corr
   /* UXP-121: the zoom-title drops to 22px here, but the body.zoomed heading cap is em-against-17px
      (h1 1.5em ~25.5px) and unscoped for mobile, so a `# child` out-sizes the title again — the
      DL §2 inversion reintroduced at this breakpoint. Step the zoomed headings down to sit under
-     the 22px title (h1 1.15em ~19.5px / opsz 40, h2 1.1em ~18.7px), h1>h2 preserved. Do NOT raise
-     the title (DL §2 forbids it; fitZoomTitle only shrinks). */
+     the 22px title, in even .05em steps to h4 at body size. Do NOT raise the title (DL §2 forbids
+     it; fitZoomTitle only shrinks). */
   body.zoomed :is(.nt-h1,h1.md-h){--h-size:1.15;--h-opsz:40}
   body.zoomed :is(.nt-h2,h2.md-h){--h-size:1.1;--h-opsz:22}
+  body.zoomed :is(.nt-h3,h3.md-h){--h-size:1.05;--h-opsz:18}
   /* keep floating menus inside the viewport */
   #slash-menu{width:min(204px,calc(100vw - 16px))}
   #bpop{min-width:0;width:min(248px,calc(100vw - 16px))}
