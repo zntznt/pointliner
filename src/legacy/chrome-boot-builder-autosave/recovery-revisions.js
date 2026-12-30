@@ -78,7 +78,9 @@ async function publishRecoveryRevision(record, includeBytes = false) {
         if (includeBytes && !directory) local.localOnly = true;
         localStorage.setItem(key, raw);
         return localStorage.getItem(key) === raw ? local : { ok: false, reason: 'verification failed' };
-      } catch { /* neither store acknowledged the write */ }
+      } catch (e) {
+        if (e.name === 'QuotaExceededError' || e.name === 'SecurityError') return { ok: false, reason: e.name };
+      }
     }
     return { ok: false, reason: 'unavailable' };
   });

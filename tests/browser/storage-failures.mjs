@@ -255,7 +255,7 @@ export function registerStorageFailuresTests({ test, skip, bootIn, APP, seedBrow
           delete StorageManager.prototype.getDirectory;   // no OPFS: the slot is the only durable copy
           const set = Storage.prototype.setItem;
           Storage.prototype.setItem = function (k, v) {
-            if (window.__lsThrow && k === 'pointliner_autosave') throw new DOMException('refused', window.__lsThrow);
+            if (window.__lsThrow && (k === 'pointliner_autosave' || k.startsWith('pointliner_recovery_v2:'))) throw new DOMException('refused', window.__lsThrow);
             return set.call(this, k, v);
           };
         });
@@ -270,9 +270,17 @@ export function registerStorageFailuresTests({ test, skip, bootIn, APP, seedBrow
         await waitFn(pg, () => document.getElementById('storage-warn').classList.contains('on'));
         const got = await pg.evaluate(() => ({ msg: document.getElementById('storage-warn').textContent,
           soft: document.getElementById('storage-warn').classList.contains('soft'), disabled: autosaveDisabled }));
-        assert.match(got.msg, c.says, `${c.name}: the banner names the failure`);
+        const revisions = await pg.evaluate(() => USE_DOCUMENT_REVISIONS);
+        const message = c.name === 'SecurityError' ? /blocking storage/ : /Not enough browser storage/;
+        assert.match(got.msg, revisions ? message : c.says, `${c.name}: the banner names the failure`);
         assert.equal(got.soft, false, `${c.name}: a loss risk is the error tier`);
-        assert.equal(got.disabled, true, `${c.name}: the dead sink stops being retried`);
+        assert.equal(got.disabled, !revisions, `${c.name}: only the legacy sink stops retrying`);
+        if (revisions) {
+          assert.equal(await pg.evaluate(() => revisionBackupFailed && unsavedToDisk()), true);
+          await pg.evaluate(() => { window.__lsThrow = null; scheduleAutosave(); });
+          await slotHas(pg, 'then more');
+          await waitFn(pg, () => !revisionBackupFailed && storageWarnState === null);
+        }
         assert.match(await pg.evaluate(() => (commitActiveEdit(), root.children[0].text)), /then more$/, 'the edit itself is kept in memory');
         assert.deepEqual(pg.__errs, []);
       } finally { await ctx.close(); }

@@ -43,6 +43,7 @@ async function writeDocumentRevision(payload) {
     const writer = revisionWriter;
     pending.revisionId = newRecoveryId();
     const ack = await writer.enqueue(payload, pending.revisionId);
+    if (!ack.ok) pending.reason = ack.reason;
     if (ack.ok) {
       if (ack.earlier) writer.earlier = ack.earlier;
       if (pendingRevision === pending) pendingRevision = null;
@@ -116,7 +117,13 @@ function writeAutosavePayloadNow() {
         const retry = revisionBackupFailed;
         revisionBackupFailed = !ok;
         if (!ok && !fileBinding.folderHandle) {
-          showStorageWarn('hard', 'Browser backup failed. Save to a file before leaving this page.');
+          const reason = pendingRevision?.reason;
+          const message = reason === 'QuotaExceededError' || reason === 'live save reserve'
+            ? 'Not enough browser storage for this backup. Save to a file before leaving this page.'
+            : reason === 'SecurityError'
+            ? 'This browser is blocking storage. Save to a file before leaving this page.'
+            : 'Browser backup failed. Save to a file before leaving this page.';
+          showStorageWarn('hard', message);
         } else if (ok && retry && storageWarnState === 'hard' && _warnAction === 'save') {
           hideStorageWarn(); storageWarnState = null;
         }
