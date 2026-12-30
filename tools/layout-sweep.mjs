@@ -108,8 +108,9 @@ export function inMeasureBand(hostRect, rect) {
 // (flex-wrap, flex-direction:column) is not failing when it reflows. Marking intent explicitly is
 // the point -- a driver that prints six permanent FAILs teaches people to ignore it, which is how
 // the toolbar defect survived four PRs.
-export function rowFails(r, surface = {}) {
+export function rowFails(r, surface = {}, width = r.width) {
   if (r.missing || r.hidden) return false;
+  if (surface.expectedLines && r.lines !== surface.expectedLines(width)) return true;
   return !!(r.overlaps.length || r.offscreen.length || r.unreachable.length || r.past > 1
     || (r.spill > 1 && !surface.overflows) || (r.lines > 1 && !surface.wraps));
 }
@@ -178,7 +179,7 @@ export const SURFACES = [
   { sel: '.io-foot', touch: true,  wraps: true, note: 'calendar ALREADY SET, 3 btn', setup: `
       applyCalendarChange(buildCalendarFromFields({ months:'Firstfrost: 30', week:'', eras:'', current:'1-01-01' }));
       openCalendarDialog();` },
-  { sel: '.guide-header', touch: false, note: 'File menu header', setup: `openFileMenu();` },
+  { sel: '.guide-header', touch: false, wraps: true, expectedLines: w => w <= 460 ? 2 : 1, note: 'File menu header', setup: `openFileMenu();` },
   { sel: '.fm-head', touch: false, note: 'File menu doc header', setup: `openFileMenu();` },
   // `overflows: true` = a child is MEANT to exceed this box. #search-box:focus grows to the
   // help-popup width inside a 220px wrap in the 951-1279 band, which reads as spill. Verified
@@ -424,7 +425,7 @@ export async function sweep({ chromium, app, surfaces = SURFACES, widths = WIDTH
           await page.waitForTimeout(350);
           await page.addScriptTag({ content: MEASURE });
           const r = await page.evaluate(sel => window.__measure(sel), s.sel);
-          const row = { surface: s, width: w, setupErr, ...r, fail: rowFails(r, s) };
+          const row = { surface: s, width: w, setupErr, ...r, fail: rowFails(r, s, w) };
           rows.push(row);
           if (onRow) onRow(row);
         } finally { await ctx.close(); }
