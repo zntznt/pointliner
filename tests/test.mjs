@@ -7491,7 +7491,7 @@ test('browser drafts isolate uncertain identities and leave unreadable records i
   assert.deepEqual(Array.from(groups, g => g.docId), ['a', null, null, null]);
   assert.deepEqual(Array.from(groups[0].history), [legacy, tip]);
   uncertain.forEach((copy, i) => assert.equal(groups[i + 1].history[0], copy));
-  assert.ok(groups.every(g => g.head === null));
+  assert.deepEqual(Array.from(groups, g => g.head), [null, null, null, null]);
 });
 
 test('#1923 independent autosaves serialize snapshots without crossing copies or advancing a failed parent', async () => {
