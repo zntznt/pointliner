@@ -504,14 +504,14 @@ body:not(.v-standard):not(.v-lean) #search-hint .sh-row kbd:not([data-doc]){poin
    never a target — so pointer-events stay off and the caret never leaves the search box. --warn
    already lives in BOTH palette homes (the CSS :root blocks and applyTheme's string), so this
    costs no dual-home edit. */
-#sh-invalid{pointer-events:none;color:var(--warn);border-bottom:1px solid var(--bdr);margin-bottom:6px;padding-bottom:6px;max-width:340px}
+#sh-invalid{pointer-events:none;color:var(--warn);border-bottom:1px solid var(--bdr);margin-bottom:6px;padding-bottom:6px;overflow-wrap:anywhere}
 /* saved searches: the one interactive island in the otherwise inert hint panel */
 #sh-saved{pointer-events:auto;border-bottom:1px solid var(--bdr);margin-bottom:6px;padding-bottom:6px}
 .sh-saved-title{font-size:var(--fs-label);font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin-bottom:4px}/* UXP-135: the one eyebrow recipe (DL §4): 10px/600/.07em, was missing font-weight */
-#sh-saved-list{display:flex;flex-wrap:wrap;gap:4px;max-width:340px}
+#sh-saved-list{display:flex;flex-wrap:wrap;gap:4px}
 .sh-chip{display:inline-flex;align-items:center;gap:4px;font-family:var(--mono);font-size:var(--fs-xs);color:var(--fg);
   background:var(--bg);border:1px solid var(--bdr);border-radius:var(--r-md);padding:2px 8px;cursor:pointer;
-  max-width:300px}
+  max-width:100%}
 .sh-chip:hover{border-color:var(--acc)}
 .sh-chip:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .sh-chip-q{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -520,13 +520,13 @@ body:not(.v-standard):not(.v-lean) #search-hint .sh-row kbd:not([data-doc]){poin
 .sh-chip-x:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 /* workspace search results (WS-2): cross-doc hits — the interactive island atop the hint panel */
 #sh-workspace{pointer-events:auto;border-bottom:1px solid var(--bdr);margin-bottom:6px;padding-bottom:6px}
-#sh-workspace-list{display:flex;flex-direction:column;gap:1px;max-width:340px}
-.sh-ws-item{display:block;cursor:pointer;padding:4px 4px;border-radius:var(--r-sm);max-width:340px}
+#sh-workspace-list{display:flex;flex-direction:column;gap:1px}
+.sh-ws-item{display:block;cursor:pointer;padding:4px 4px;border-radius:var(--r-sm);overflow-wrap:anywhere}
 .sh-ws-item:hover{background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .sh-ws-item:focus-visible{background:color-mix(in srgb,var(--acc) 10%,transparent);outline:2px solid var(--acc);outline-offset:-2px}
 .sh-ws-title{color:var(--fg);font-size:var(--fs-sm)}
 .sh-ws-doc{color:var(--muted);font-size:var(--fs-xs)}
-.sh-ws-snip{color:var(--muted);font-size:var(--fs-xs);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:330px}
+.sh-ws-snip{color:var(--muted);font-size:var(--fs-xs);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #search-save{position:absolute;right:26px;top:50%;transform:translateY(-50%);cursor:pointer;color:var(--muted);
   font-size:var(--fs-sm);display:none;line-height:1;border:none;background:transparent;padding:2px}
 #search-save.on{display:block}

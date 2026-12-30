@@ -852,6 +852,42 @@ test('pills sit on the text baseline, stay balanced, and hovering one moves noth
   await pg.close();
 });
 
+test('saved searches, folder hits and errors use the search panel without losing the remove target', { skip: skip() }, async () => {
+  for (const width of [320, 390, 1280, 1366]) {
+    const pg = width < 500 ? await touchPage() : await fresh();
+    await pg.setViewportSize({ width, height: 760 });
+    await pg.evaluate(width => {
+      setVerbosity([320, 1280].includes(width) ? 'lean' : 'standard');
+      root.docId = 'live';
+      root.savedSearches = ['#trip', 'deadline ' + 'long-project-name-'.repeat(7)];
+      const other = mkRoot(); other.docId = 'other';
+      other.children = [mkNode('Budget' + 'proposal'.repeat(12))];
+      docLocation.resume({ name: 'ws' });
+      workspaceIndex = buildWorkspaceIndex([{ docId: 'other', name: 'Conference planning.opml', root: other }]);
+      render(); renderSavedSearches();
+    }, width);
+    for (const [query, section] of [['Budget', '#sh-workspace-list'], ['is:completelyinvalidfilter', '#sh-invalid']]) {
+      await pg.fill('#search-box', query);
+      await pg.waitForSelector(section);
+      await settle(pg);
+      const sizes = await pg.evaluate(section => {
+        const panel = document.querySelector('#search-hint'), style = getComputedStyle(panel);
+        const available = panel.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        return { available, extra: panel.scrollWidth - panel.clientWidth,
+          widths: [section, '#sh-saved-list'].map(sel => document.querySelector(sel).offsetWidth) };
+      }, section);
+      assert.equal(sizes.extra, 0, width + ': no sideways scrolling');
+      for (const w of sizes.widths) assert.ok(w >= sizes.available - 2, width + ': ' + JSON.stringify(sizes));
+    }
+    const remove = pg.locator('#sh-saved-list .sh-chip-x').last();
+    if (width < 500) await remove.tap({ timeout: 3000 });
+    else await remove.click({ timeout: 3000 });
+    assert.deepEqual(await pg.evaluate(() => root.savedSearches), ['#trip']);
+    assert.deepEqual(pageErrors, []);
+    await pg.context().close();
+  }
+});
+
 test('Explain distinguishes cancelling values, missing numbers and saved folder rows', { skip: skip() }, async () => {
   const pg = await fresh();
   await pillDoc(pg);
