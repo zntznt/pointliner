@@ -32123,7 +32123,7 @@ test('#803 wiring: focus is synchronous when the row exists; rAF only as fallbac
   assert.ok(_fix2.includes('function _focusNodeGo'), 'shared focus body missing');
   assert.match(_fix2, /function focusNode\(id\) \{ _focusNodeGo\(id, null\); \}/, 'focusNode must delegate');
   assert.match(_fix2, /function focusNodeAtOffset\(id, offset\) \{ _focusNodeGo\(id, offset\); \}/, 'focusNodeAtOffset must delegate');
-  assert.match(_fix2, /if \(document\.querySelector\(`\.node-content\[data-id="\$\{id\}"\]`\)\) go\(\);\s*\n\s*else requestAnimationFrame\(go\)/, 'sync-if-present gate missing');
+  assert.match(fnBody(_fix2, '_focusNodeGo'), /if \(document\.querySelector\(`\.node-content\[data-id="\$\{id\}"\]`\)\) \{ cancelCaretFrame\(\); go\(\); \}\s*else deferCaretFrame\(id, go\)/, 'only an unmounted target needs a guarded frame');
 });
 test('#809 wiring: evalCheck consults aggHasSkippedValues before evaluating', () => {
   assert.match(_fix2, /function evalCheck[\s\S]{0,900}aggHasSkippedValues\(node, raw\)\) return 'error'/, 'skipped-value guard missing from evalCheck');
@@ -32894,7 +32894,7 @@ test('dismissing the picker returns the caret where it was, and only once', () =
     'suppression must happen before closeIo reads the return target');
   // Why suppression rather than both: closeIo is synchronous, restoreChromeReturn defers to a rAF,
   // so running both lands the caret at 0 first and corrects it a frame later.
-  assert.ok(/requestAnimationFrame/.test(fnBody(_src, 'restoreChromeReturn')), 'restore is deferred to a frame');
+  assert.ok(/deferCaretFrame/.test(fnBody(_src, 'restoreChromeReturn')) && /requestAnimationFrame/.test(fnBody(_src, 'deferCaretFrame')), 'restore is deferred to a frame');
   assert.ok(/const ret = dialogSession\.close\(\);[\s\S]*\n  try \{ focusReturnTarget\(/.test(fnBody(_src, 'closeIo')), 'closeIo focuses synchronously');
   assert.match(_src, /close\(\) \{ const ret = returnTo; onCancel = returnTo = form = null;/, 'and nothing is left for the next close');
   // The nested-dialog path sets its own caret, so it must disarm rather than be overwritten.

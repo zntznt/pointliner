@@ -56,3 +56,10 @@ ID. Focus moves from the new first point to the unrelated second.
 The later intent should win both races. An uninterrupted offscreen request
 must still land, and focus on a mounted row must stay synchronous. Keep this
 race fix separate from the behavior-preserving ownership move.
+
+The fix shares one cancellable frame between chrome return and offscreen focus.
+A later press, focus event, navigation request or document adoption cancels
+that frame. The callback also checks object identity before scrolling or
+focusing. The offscreen focus case in `tests/browser/edit-boundaries.mjs`
+checks the uninterrupted offset, a press on an already-focused row, search
+focus, same-ID document replacement and a newer synchronous focus request.

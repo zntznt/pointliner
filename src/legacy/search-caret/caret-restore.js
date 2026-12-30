@@ -43,10 +43,9 @@ function armChromeReturn() {
   if (lastEdit && Date.now() - lastEdit.t < 400) chromeReturn = { id: lastEdit.id, offset: lastEdit.offset };
 }
 
-function restoreChromeReturn(closedDock) {
-  if (!chromeReturn) return false;
-  const { id, offset } = chromeReturn;
-  chromeReturn = null;
+// Chrome return and virtual-row navigation compete for one caret. A later
+// request supersedes the old one; a new document can reuse the same point ID.
+function deferCaretFrame(id, land) {
   cancelCaretFrame();
   const target = nodeById(id);
   if (!target) return false;
@@ -55,6 +54,16 @@ function restoreChromeReturn(closedDock) {
   caretFrame = requestAnimationFrame(() => {
     cancelCaretFrame();
     if (nodeById(id) !== target) return;
+    land();
+  });
+  return true;
+}
+
+function restoreChromeReturn(closedDock) {
+  if (!chromeReturn) return false;
+  const { id, offset } = chromeReturn;
+  chromeReturn = null;
+  return deferCaretFrame(id, () => {
     ensureRowVisible(id);
     const el = document.querySelector(`.node-content[data-id="${id}"]`);
     const node = nodeById(id);
@@ -68,7 +77,6 @@ function restoreChromeReturn(closedDock) {
     // refold/promote changed the text length. null → end of text.
     try { setCaretByOffset(el, caretRestoreOffset(offset, editableText(el).length)); } catch (_) {}
   });
-  return true;
 }
 // Where a returning caret lands: the saved offset clamped to the text, or its end when none was saved.
 function caretRestoreOffset(offset, max) { return Math.min(offset ?? max, max); }

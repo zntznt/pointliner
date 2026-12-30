@@ -1580,6 +1580,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `cancelCaretFrame`
 - `forgetDocumentCaret`
 - `armChromeReturn`
+- `deferCaretFrame` — Chrome return and virtual-row navigation compete for one caret. A later
 - `restoreChromeReturn`
 - `caretRestoreOffset` — Where a returning caret lands: the saved offset clamped to the text, or its end when none was saved.
 - `LINE_MARKER`

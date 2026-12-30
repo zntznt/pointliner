@@ -137,4 +137,47 @@ export function registerEditBoundaryTests({ test, skip, fresh }) {
     await pg.evaluate(() => redo());
     assert.deepEqual(await read(), ['Plan ahead', true, 1, true, original]);
   });
+
+  test('edit boundary: offscreen focus follows only the latest intent in the same document', { skip: skip() }, async t => {
+    const pg = await point(t, 'Start');
+    const outcomes = {};
+    for (const mode of ['uninterrupted', 'pointer', 'focus', 'switch', 'newer']) {
+      outcomes[mode] = await pg.evaluate(async mode => {
+        commitActiveEdit();
+        root.children = Array.from({ length: 500 }, (_, i) => mkNode('Row ' + i));
+        buildIndex(root); markDirty(); render(); window.scrollTo(0, 0);
+        const frame = () => new Promise(requestAnimationFrame);
+        await frame(); await frame();
+        const first = root.children[0], far = root.children.at(-1);
+        const row = id => document.querySelector(`#outline .node-content[data-id="${id}"]`);
+        if (row(far.id)) throw Error('expected an unmounted target');
+        // A second press on an already-focused point does not emit focusin.
+        if (mode === 'pointer' || mode === 'newer') focusNode(first.id);
+        focusNodeAtOffset(far.id, 2);
+        if (mode === 'pointer') {
+          row(first.id).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+          row(first.id).focus();
+        }
+        if (mode === 'focus') document.getElementById('search-box').focus();
+        if (mode === 'switch') {
+          const next = mkRoot();
+          next.children = [mkNode('First new'), Object.assign(mkNode('Other document'), { id: far.id })];
+          adoptDoc(next);
+        }
+        if (mode === 'newer') {
+          focusNode(first.id);
+          if (document.activeElement !== row(first.id)) throw Error('mounted focus must be synchronous');
+        }
+        await frame(); await frame();
+        const a = document.activeElement;
+        if (mode === 'focus') return a.id;
+        if (mode === 'switch') return [a.dataset.id === far.id, activeContentId === far.id];
+        return [a.textContent, activeContentId === a.dataset.id, mode === 'uninterrupted' ? getCaretOffset(a) : null];
+      }, mode);
+    }
+    assert.deepEqual(outcomes, {
+      uninterrupted: ['Row 499', true, 2], pointer: ['Row 0', true, null], focus: 'search-box',
+      switch: [false, false], newer: ['Row 0', true, null],
+    });
+  });
 }
