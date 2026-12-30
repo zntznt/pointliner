@@ -9729,6 +9729,44 @@ test('phone typing: the first letter keeps its line and a late keyboard pan is c
   assert.deepEqual(pageErrors, []);
 });
 
+test('phone rotation: a shrinking keyboard inset still brings the caret above the compact bar', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.evaluate(() => {
+    const doc = mkRoot();
+    doc.children = Array.from({ length: 60 }, () => mkNode('Point'));
+    adoptDoc(doc);
+    focusNodeAtOffset(root.children[25].id, 3);
+  });
+  await settle(pg);
+  // Deliver the visual resize separately from layout, with no typing to rescue the caret.
+  const resize = async (width, height) => {
+    await pg.evaluate(([width, height]) => {
+      Object.defineProperties(visualViewport, {
+        width: { configurable: true, value: width }, height: { configurable: true, value: height }
+      });
+      visualViewport.dispatchEvent(new Event('resize'));
+      if (height === 78) window.scrollBy(0, getSelection().getRangeAt(0).getBoundingClientRect().top - 75);
+    }, [width, height]);
+    await settle(pg);
+    return pg.evaluate(() => {
+      const sel = getSelection(), bar = editBar.getBoundingClientRect();
+      const caret = sel.getRangeAt(0).getBoundingClientRect();
+      return { tight: editBar.classList.contains('eb-tight'), height: bar.height, bottom: bar.bottom,
+        focused: document.activeElement.dataset.id === root.children[25].id && sel.isCollapsed &&
+          document.activeElement.contains(sel.focusNode), top: caret.top, caretHeight: caret.height, gap: bar.top - caret.bottom };
+    });
+  };
+  await resize(390, 330);
+  await pg.setViewportSize({ width: 874, height: 402 });
+  const r = await resize(874, 78);
+  assert.ok(r.tight && r.height > 0 && r.height <= 46 && Math.abs(r.bottom - 78) <= 1, JSON.stringify(r));
+  assert.ok(r.focused && r.caretHeight > 0 && r.top >= -1 && r.gap >= 0, JSON.stringify(r));
+  await pg.setViewportSize({ width: 390, height: 844 });
+  const p = await resize(390, 330);
+  assert.ok(p.focused && !p.tight && p.top >= -1 && p.gap >= 0 && p.height > 0 && Math.abs(p.bottom - 330) <= 1, JSON.stringify(p));
+  assert.deepEqual(pageErrors, []);
+});
+
 // #1883 — iOS pans the visual viewport over an unshrunk layout viewport for the keyboard. Chromium
 // cannot pan one, so the panned viewport is stood in for: with offsetTop 200, a caret at the top
 // of the layout viewport is above the screen and keepCaretInView must scroll up to it.

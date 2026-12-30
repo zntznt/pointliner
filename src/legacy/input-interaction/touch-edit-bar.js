@@ -40,6 +40,9 @@ function updateEditBar() {
 // Lift the bar to sit just above the on-screen keyboard. visualViewport shrinks when the
 // keyboard is up; its offsetTop+height is the visible bottom. Fall back to bottom:0.
 function positionEditBar() {
+  const vv = window.visualViewport;
+  editBar.classList.toggle('eb-tight', IS_TOUCH && vv?.scale === 1 &&
+    window.innerWidth > window.innerHeight && vv.height < 130);
   editBar.style.bottom = keyboardInset() + 'px';
   reseatToast();
 }
@@ -144,19 +147,30 @@ document.addEventListener('focusout', e => {
 });
 // Safari can finish panning after input. Recheck once, never chase a reader's swipe.
 if (IS_TOUCH && window.visualViewport) {
-  let pending;
-  const cancel = () => clearTimeout(pending);
+  const vv = window.visualViewport;
+  let pending, width = vv.width, rotating = false;
+  const cancel = () => { clearTimeout(pending); rotating = false; };
   document.addEventListener('pointerdown', cancel, true);
-  document.addEventListener('input', e => {
-    const el = e.target;
-    if (!el.matches?.('.node-content[data-editing]')) return;
+  const recheck = (el, rotation = false) => {
+    if (!el?.matches?.('.node-content[data-editing]')) return;
     cancel();
+    rotating = rotation;
     pending = setTimeout(() => {
+      rotating = false;
       if (el !== document.activeElement || !editBar.classList.contains('on') || window.visualViewport.scale > 1) return;
       positionEditBar();
       keepCaretInView(el);
     }, 120);
-  }, true);
+  };
+  document.addEventListener('input', e => recheck(e.target), true);
+  // Rotation can shrink the keyboard inset. Wait out the trailing height resizes,
+  // but never start a correction for a pan, a keyboard-only resize or a pinch.
+  vv.addEventListener('resize', () => {
+    if (vv.scale !== 1) return cancel();
+    const changed = vv.width !== width;
+    width = vv.width;
+    if (changed || rotating) recheck(document.activeElement, true);
+  });
 }
 // Both events matter: 'resize' fires when the keyboard opens/closes, but scrolling with
 // the keyboard up changes visualViewport.offsetTop via 'scroll' only — without it the bar

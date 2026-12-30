@@ -115,7 +115,7 @@ async function probe() {
           throw Error('Missing caret or deep tall-point edit: ' + name);
         const top = clientTop(), bottom = top + vv.height;
         return { name, letter, point, caret: { top: caret.top, bottom: caret.bottom },
-          viewport: { top, bottom, offset: vv.offsetTop, pageTop: vv.pageTop, scrollY }, toolbar: box(toolbar), editBar: box(bar),
+          viewport: { top, bottom, width: vv.width, offset: vv.offsetTop, pageTop: vv.pageTop, scrollY }, toolbar: box(toolbar), editBar: box(bar),
           gaps: { viewportTop: caret.top - top, viewportBottom: bottom - caret.bottom,
             toolbar: caret.top - box(toolbar).bottom, editBar: box(bar).top - caret.bottom } };
       }
@@ -165,6 +165,18 @@ async function probe() {
       await settled(2, 'continued', 'b');
       if (rows().length !== 3 || root.children.length !== 3 || root.children[2].id !== splitId)
         throw Error('Typing did not stay on the new point');
+      // A portrait keyboard can make the visible viewport wider than tall.
+      // Require a real width change, then a return to the original width.
+      const portraitWidth = vv.width;
+      for (const phase of ['landscape', 'portrait']) {
+        const rotated = () => phase === 'landscape' ? vv.width > portraitWidth : vv.width === portraitWidth;
+        await send({ trace: 'rotate-' + phase });
+        for (let n = 0; n < 100 && !rotated(); n++) await delay(100);
+        if (!rotated()) throw Error('No viewport change: ' + phase);
+        await settled(2, phase, null);
+        if (!rotated() || root.children[2]?.id !== splitId)
+          throw Error('Lost rotation or split point: ' + phase);
+      }
       // Require the actual edit-bar touch as well as native keyboard disappearance.
       const done = document.getElementById('eb-done');
       await new Promise(resolve => {
@@ -221,7 +233,7 @@ const server = createServer(async (req, res) => {
         console.log(JSON.stringify(record));
         if (record.trace === 'warm') warm = true;
         if (typeof record.hidden === 'boolean') hidden = record.hidden;
-        if (['calibrate-first', 'calibrate-tall', 'first', 'tall', 'return', 'next-letter', 'dismiss', 'done'].includes(record.trace)) target = record;
+        if (['calibrate-first', 'calibrate-tall', 'first', 'tall', 'return', 'next-letter', 'rotate-landscape', 'rotate-portrait', 'dismiss', 'done'].includes(record.trace)) target = record;
         if (record.trace === 'calibrate-first') ready = true;
         if (!record.trace) reports.push(record);
         res.writeHead(204);
@@ -293,7 +305,7 @@ try {
       fail(Error('XCUITest failed or unavailable: ' + (signal || code))));
   });
   assert(!interrupted && !child.killed, 'Interrupted');
-  assert.deepEqual(reports.map(r => r.name), ['first', 'tall', 'split', 'continued'], 'Missing keyboard evidence');
+  assert.deepEqual(reports.map(r => r.name), ['first', 'tall', 'split', 'continued', 'landscape', 'portrait'], 'Missing keyboard evidence');
   for (const r of reports) {
     for (const gap of ['viewportTop', 'viewportBottom', 'toolbar', 'editBar']) {
       assert(Number.isFinite(r.gaps[gap]) && r.gaps[gap] >= 0, r.name + ': invalid clearance ' + gap);
@@ -309,4 +321,4 @@ try {
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
-console.log('No overlap at first, tall, Return or continued typing; Done dismissed the software keyboard.');
+console.log('No overlap at first, tall, Return, continued typing or either rotation; Done dismissed the software keyboard.');

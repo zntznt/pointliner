@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import UIKit
 
 final class Keyboard: XCTestCase {
     private struct Target: Decodable {
@@ -80,8 +81,19 @@ final class Keyboard: XCTestCase {
             key.tap()
             XCTAssertTrue(keyboard.exists)
         }
+        // Only the disposable simulator changes orientation. Wait for the
+        // page's settled caret sample before moving to the next orientation.
+        _ = try await waitForTarget("rotate-landscape")
+        XCTAssertTrue(keyboard.exists)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        _ = try await waitForTarget("rotate-portrait")
+        XCTAssertTrue(safari.frame.width > safari.frame.height)
+        XCTAssertTrue(keyboard.exists && keyboard.frame.intersects(safari.frame))
+        XCUIDevice.shared.orientation = .portrait
         // Pointliner's own button, not Safari chrome or a keyboard accessory.
         _ = try await waitForTarget("dismiss")
+        XCTAssertTrue(safari.frame.height > safari.frame.width)
+        XCTAssertTrue(keyboard.exists && keyboard.frame.intersects(safari.frame))
         let done = safari.buttons.matching(NSPredicate(format: "label == %@", "Done editing")).firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 5), "Missing Done editing button")
         XCTAssertTrue(done.isHittable)

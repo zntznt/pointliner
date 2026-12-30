@@ -22,24 +22,29 @@ an existing device, installs a runtime or changes keyboard settings.
 ## Reading a run
 
 Keep the revision, simulator type/runtime, JSON records and exit status.
-Require exit zero, not just four measurements or Xcode's test summary.
+Require exit zero, not just six measurements or Xcode's test summary.
 
 - `first`: tap the first point and type A.
 - `tall`: stage line 50 of a 65-line point near the edit bar, tap and type X.
   This targets line 50 but asserts depth, not an exact character position.
 - `split`: press Return and measure the new point containing the suffix.
 - `continued`: type B without retapping; verify the same new point.
+- `landscape` → `portrait`: XCTest rotates the disposable simulator and
+  rotates it back without retapping. Safari must change viewport width and
+  restore it, with the same point focused and the software keyboard present
+  at each settled orientation.
 - `dismiss` → `done`: tap Pointliner's **Done editing** button. Safari must
   report a trusted touch, point focus must leave and the edit bar must hide.
   XCTest separately checks that the native keyboard disappears.
 
 The first two taps use a neutral calibration touch. Letter and Return keys
 must be hittable inside the native keyboard and produce trusted editor
-events. Each caret sample must match at 850 and 1150 ms after input. Gaps
+events. Each caret sample must match at 850 and 1150 ms after input or the
+observed viewport width change. Gaps
 to both visual viewport edges, toolbar and edit bar are in CSS pixels;
 zero passes, negative or missing fails. These are settled vertical samples,
 not proof against transient overlap, horizontal clipping or physical-device
-differences. Rotation and Capture are outside this test.
+differences. Capture is outside this test.
 
 Missing keys, first-run prompts, accessibility label changes or a hidden
 Safari page can block the probe. Inspect the last trace and XCTest failure;

@@ -144,7 +144,9 @@ function keepCaretInView(el) {
   const vv = window.visualViewport;
   const rootTop = vv?.offsetTop && Number.isFinite(vv.pageTop) ? document.documentElement.getBoundingClientRect().top : undefined;
   const [viewTop, viewBottom] = caretViewBand(vv, window.innerHeight, bar, rootTop);
-  const d = caretScrollDelta(r.top, r.bottom, viewTop, viewBottom, CARET_KEEP_MARGIN);
+  // In a one-line landscape viewport, leave a few pixels on either side of the caret.
+  const margin = bar && editBar.classList.contains('eb-tight') ? 4 : CARET_KEEP_MARGIN;
+  const d = caretScrollDelta(r.top, r.bottom, viewTop, viewBottom, margin);
   if (d) window.scrollBy(0, d);
 }
 // #1883: Safari can report a keyboard pan in offsetTop even when client rects
