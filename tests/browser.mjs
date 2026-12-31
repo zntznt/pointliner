@@ -1699,6 +1699,7 @@ test('zoom heading hierarchy: every title level is one size, descendants step do
       const shut = await look('.zoom-title');
       plain ??= shut;
       assert.equal(shut.size, size, `${at}: the title size`);
+      assert.equal(await pg.locator('.zoom-fitted,.zoom-capped').count(), 0, `${at}: a title that fits is left alone`);
       assert.deepEqual(shut, plain, `${at}: the title looks like a plain one`);
       const kids = await pg.evaluate(() => nodeById(zoomRoot.id).children.map(k => parseFloat(getComputedStyle(document.querySelector(`.node-content[data-id="${k.id}"] .md-h`)).fontSize)));
       assert.equal(kids.length, 4, `${at}: four levels measured`);
@@ -1726,12 +1727,41 @@ test('zoom heading hierarchy: every title level is one size, descendants step do
       await open(text);
       const shut = (await look('.zoom-title')).size;
       assert.ok(shut < size && shut >= 17, `${width}: a long title shrinks to fit: ${shut}`);
+      const h1 = await pg.evaluate(() => parseFloat(getComputedStyle(document.querySelector(`.node-content[data-id="${nodeById(zoomRoot.id).children[0].id}"] .md-h`)).fontSize));
+      assert.ok(shut - h1 >= 0.8, `${width}: a long title still outranks the h1 under it: ${shut}, ${h1}`);
+      // Whole lines, a cue while there is more below, and the end within reach.
+      const cap = await pg.evaluate(() => {
+        const e = document.querySelector('.zoom-title'), c = getComputedStyle(e), box = e.getBoundingClientRect();
+        const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), r = document.createRange(); let last = null; while (w.nextNode()) last = w.currentNode;
+        r.setStart(last, last.length - 1); r.setEnd(last, last.length);
+        const end = () => r.getBoundingClientRect().bottom - box.bottom, hidden = end();
+        e.scrollTop = 1e6; const reached = end(); e.scrollTop = 0;
+        return { lines: (box.height - 1) / parseFloat(c.lineHeight), share: box.height / innerHeight, cue: c.backgroundAttachment, hidden, reached };
+      });
+      assert.ok(cap.lines > 3 && Math.abs(cap.lines - Math.round(cap.lines)) < 0.02, `${width}: the cap cuts no line in half: ${cap.lines}`);
+      assert.ok(cap.share <= 0.401, `${width}: the title keeps to 40% of the window: ${cap.share}`);
+      assert.equal(cap.cue, 'local, scroll', `${width}: a cue says there is more`);
+      assert.ok(cap.hidden > 4 && cap.reached <= 4, `${width}: the end starts hidden and scrolls into view: ${cap.hidden}, ${cap.reached}`);
       await pg.click('.zoom-title'); await settle(pg);
       assert.equal((await look('.zoom-title[data-editing]')).size, shut, `${width}: opening a long title keeps its fitted size`);
+      await pg.evaluate(() => { const s = getSelection(); s.selectAllChildren(document.querySelector('.zoom-title')); s.collapseToEnd(); });
+      await pg.keyboard.type('ned'); await settle(pg);
+      assert.equal(await pg.evaluate(() => nodeById(zoomRoot.id).text), text + 'ned', `${width}: the end of a long title can be edited`);
+      const below = await pg.evaluate(() => { const e = document.querySelector('.zoom-title'), r = document.createRange(), t = e.lastChild;
+        r.setStart(t, t.length - 1); r.setEnd(t, t.length); return r.getBoundingClientRect().bottom - e.getBoundingClientRect().bottom; });
+      assert.ok(below <= 4, `${width}: typing at the end stays in view: ${below}`);
       await shutEditor();
       fitted.push(shut);
     }
     assert.equal(fitted[0], fitted[1], `${width}: a long heading fits like a long plain title`);
+    // Reduced motion gives every property a .01ms transition, so a measuring loop can read the size before its step.
+    const sizes = () => pg.evaluate(() => { const e = document.querySelector('.zoom-title');
+      return Array.from({ length: 50 }, (_, i) => { e.textContent = 'Long title words '.repeat(i + 1); fitZoomTitle(e); return parseFloat(e.style.fontSize); }); });
+    const free = await sizes();
+    assert.ok(free[0] === size && free.at(-1) === fitted[0], `${width}: precondition, from full size to the floor: ${free}`);
+    await pg.emulateMedia({ reducedMotion: 'reduce' });
+    assert.deepEqual(await sizes(), free, `${width}: reduced motion fits every title the same`);
+    await pg.emulateMedia({ reducedMotion: null });
   }
   assert.deepEqual(pageErrors, []);
   await pg.close();

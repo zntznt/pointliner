@@ -850,7 +850,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `zoomInto`
 - `zoomTo`
 - `returnToAncestor` — Only animate a user retracing the outline, not arbitrary jumps via zoomTo.
-- `ZOOM_TITLE_MIN` — Fit the zoomed point's title inside its max height (--zoom-title-max). Shrink the font
+- `ZOOM_TITLE_MIN` — Fit the zoomed point's title inside its max height (--zoom-title-max): tighten the leading, then
 - `fitZoomTitle`
 
 [`src/legacy/opml-commands-navigation/link-navigation.js`](../src/legacy/opml-commands-navigation/link-navigation.js)

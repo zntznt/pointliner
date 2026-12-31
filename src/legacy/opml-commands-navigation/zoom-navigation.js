@@ -100,7 +100,7 @@ function returnToAncestor(id) {
   const from = title && !matchMedia('(prefers-reduced-motion: reduce)').matches && firstCharRect(title);
   const bar = document.getElementById('toolbar');
   if (!from || from.bottom <= bar.getBoundingClientRect().bottom) return zoomTo(id);
-  const width = title.getBoundingClientRect().width, fontSize = getComputedStyle(title).fontSize;
+  const width = title.getBoundingClientRect().width, { fontSize, lineHeight } = getComputedStyle(title);
   const text = title.innerText, point = title.dataset.id;
   zoomTo(id);
   const outline = document.getElementById('outline');
@@ -115,7 +115,7 @@ function returnToAncestor(id) {
     copy.inert = true;
     copy.setAttribute('aria-hidden', 'true');
     copy.textContent = text;
-    Object.assign(copy.style, { width: width + 'px', fontSize });
+    Object.assign(copy.style, { width: width + 'px', fontSize, lineHeight });
     outline.appendChild(copy);
     const glyph = firstCharRect(copy), box = copy.getBoundingClientRect();
     const start = glideFrom(from, glyph, box), end = glideFrom(line, glyph, box);
@@ -130,23 +130,24 @@ function returnToAncestor(id) {
   });
 }
 
-// Fit the zoomed point's title inside its max height (--zoom-title-max). Shrink the font
-// from the CSS start size (--zoom-title-size, 30px desktop / 22px mobile) down to the
-// body-text floor; if it still overflows at the floor, the CSS max-height + overflow-y
-// let it scroll. Runs on zoom, on title edit, and on resize (width changes the wrap).
+// Fit the zoomed point's title inside its max height (--zoom-title-max): tighten the leading, then
+// shrink from --zoom-title-size to --zoom-title-min. If it still overflows, .zoom-capped scrolls it.
+// Runs on zoom, on title edit, and on resize (width changes the wrap).
 const ZOOM_TITLE_MIN = 17;   // px floor = body text size; never smaller
 function fitZoomTitle(el) {
   if (!el || !el.isConnected || el.classList.contains('zoom-title-base')) return;
-  // Start from the size the CSS wants (reads the custom property, so the mobile 22px and
-  // desktop 30px both work), then step down until it fits or hits the floor.
-  const start = parseFloat(getComputedStyle(el).getPropertyValue('--zoom-title-size')) || 30;
-  el.style.fontSize = start + 'px';
-  // If it already fits at the start size, done.
-  if (el.scrollHeight <= el.clientHeight) return;
-  let size = start;
-  while (size > ZOOM_TITLE_MIN && el.scrollHeight > el.clientHeight) {
-    size = Math.max(ZOOM_TITLE_MIN, size - 1);
+  const css = getComputedStyle(el), px = name => parseFloat(css.getPropertyValue(name)) || 0;
+  let size = px('--zoom-title-size') || 30;
+  const floor = Math.max(ZOOM_TITLE_MIN, px('--zoom-title-min')), top = el.scrollTop;
+  const over = () => el.scrollHeight > el.clientHeight;
+  el.classList.remove('zoom-fitted', 'zoom-capped');
+  el.style.fontSize = size + 'px';
+  if (!over()) return;
+  el.classList.add('zoom-fitted');
+  while (size > floor && over()) {
+    size = Math.max(floor, size - 1);
     el.style.fontSize = size + 'px';
   }
-  // At the floor it may still overflow — CSS overflow-y:auto scrolls it within the cap.
+  el.classList.toggle('zoom-capped', over());
+  el.scrollTop = top;   // measuring can move it under the caret
 }

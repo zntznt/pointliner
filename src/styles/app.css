@@ -459,10 +459,16 @@ body.base-zoom:not(.full-width) #vlist{max-width:720px;margin:0 auto}#search-emp
    the caret and any uncommitted text survive) at its real offset, without the window having to
    span every row in between. Not display:none, which would make it unfocusable. */
 #vlist>.node.vl-parked{position:absolute;left:0;right:0}
-/* The title wraps and is capped at --zoom-title-max height. fitZoomTitle() shrinks the
-   font (from --zoom-title-size down to the body-text floor) until the text fits; if it
-   still overflows at the floor, the title scrolls vertically within the cap. */
-.zoom-return,.zoom-title{--zoom-title-size:30px;--zoom-title-max:40vh;font-size:var(--zoom-title-size);font-weight:640;font-family:var(--display-font);font-variation-settings:'opsz' 60;letter-spacing:-.025em;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--bdr);outline:none;white-space:normal;overflow-wrap:break-word;max-height:var(--zoom-title-max);overflow-y:auto;cursor:text}
+/* The title wraps and is capped at --zoom-title-max height. When it overflows, fitZoomTitle()
+   tightens the leading (.zoom-fitted) and shrinks the font, but only to --zoom-title-min: a step
+   above the h1 of the page it heads (DL §2). Past that it scrolls (.zoom-capped). */
+.zoom-return,.zoom-title{--zoom-title-size:30px;--zoom-title-min:27px;--zoom-title-max:40vh;font-size:var(--zoom-title-size);font-weight:640;font-family:var(--display-font);font-variation-settings:'opsz' 60;letter-spacing:-.025em;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--bdr);outline:none;white-space:normal;overflow-wrap:break-word;max-height:var(--zoom-title-max);overflow-y:auto;cursor:text}
+.zoom-title,.zoom-title *{transition:none}/* reduced motion gives everything a .01ms transition, and fitZoomTitle would measure the size before its step */
+.zoom-fitted{line-height:1.2}
+/* Whole lines only, and a shade on the last one until the end is reached: the first layer scrolls
+   with the text and covers the second. Not a mask, which would clip the focus ring. The 40vh is
+   literal: with var() inside, a browser without round() would drop the cap instead of this line. */
+.zoom-capped{padding-bottom:0;max-height:calc(round(down,40vh - 1px,1.2em) + 1px);background:linear-gradient(var(--bg),var(--bg)) 0 100%/100% 24px no-repeat local,linear-gradient(to top,color-mix(in srgb,var(--fg) 22%,transparent),transparent) 0 100%/100% 24px no-repeat scroll}
 /* Opening a point: its line grows into the title, then the rest of the page fades in clear of it. */
 .zoom-glide{transform-origin:0 0;animation:zoom-glide var(--dur-move) cubic-bezier(.2,.8,.3,1)}
 .zoom-glide~*{animation:zoom-rest var(--dur-move) ease-out}
@@ -2545,7 +2551,7 @@ html:has(body.eb-on){overflow-anchor:none}   /* anchoring fights our scroll corr
      Also catches .var-pill.var-dist, which renders the same spark for the same reason. */
   .est-spark,.est-preview-spark{display:none}
   .crumb{max-width:120px}
-  .zoom-title{--zoom-title-size:22px}
+  .zoom-title{--zoom-title-size:22px;--zoom-title-min:21px}
   /* UXP-121: the zoom-title drops to 22px here, but the body.zoomed heading cap is em-against-17px
      (h1 1.5em ~25.5px) and unscoped for mobile, so a `# child` out-sizes the title again — the
      DL §2 inversion reintroduced at this breakpoint. Step the zoomed headings down to sit under
