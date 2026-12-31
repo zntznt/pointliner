@@ -29,8 +29,8 @@ function fillAgendaDay(box, epochDay, items, mkItem, { repaint, expandable = tru
   if (todo || done) {
     const count = document.createElement('div'); count.className = 'agd-count'; count.setAttribute('aria-hidden', 'true');
     const parts = [];
-    if (todo) parts.push(`<span class="agd-todo">${todo} to do</span>`);
-    if (done) parts.push(`<span class="agd-done">${done} done</span>`);
+    if (todo) parts.push(`<span class="agd-todo">${todo}<span class="agd-word"> to do</span></span>`);
+    if (done) parts.push(`<span class="agd-done">${done}<span class="agd-word"> done</span></span>`);
     count.innerHTML = parts.join('<span class="agd-dot">·</span>');
     box.appendChild(count);
   }

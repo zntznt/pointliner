@@ -7985,6 +7985,54 @@ test('the month grid + never covers the day count, and has a full tap area on a 
   assert.deepEqual(pageErrors, []);
 });
 
+test('month day counts fit their cell on one line, keep the full spoken total, and leave Week its words', { skip: skip() }, async () => {
+  const measure = async (pg, view, todo, done) => {
+    await pg.evaluate(([view, todo, done]) => {
+      const due = formatEpochDays(dueDateToday());
+      const mk = text => { const n = mkNode(text); setDateProp(n, 'due', due); return n; };
+      root.children = [...Array.from({ length: todo }, (_, i) => mk('- [ ] Open ' + i)), ...Array.from({ length: done }, (_, i) => mk('- [x] Closed ' + i))];
+      buildIndex(root, null); markDirty(); render();
+      agendaShowDone = true; agendaView = view; openAgenda();
+    }, [view, todo, done]);
+    await settle(pg);
+    const got = await pg.evaluate(() => {
+      const cell = document.querySelector(':is(.agc-month-cur .agc-cell, .agw-col).today'), count = cell.querySelector('.agd-count');
+      count.scrollIntoView({ block: 'nearest' });
+      const more = cell.querySelector('.agd-more'), r = more?.getBoundingClientRect(), last = count.lastElementChild.getBoundingClientRect();
+      const mark = sel => { const e = count.querySelector(sel); return e ? getComputedStyle(e, '::before').content : 'none'; };
+      return {
+        fits: count.scrollWidth <= count.clientWidth && last.right <= count.getBoundingClientRect().right + .5,
+        oneLine: count.getBoundingClientRect().height < 16,
+        seen: count.innerText.replace(/\s+/g, ' ').trim(),
+        marks: [mark('.agd-todo') !== 'none', mark('.agd-done') !== 'none'],
+        label: cell.getAttribute('aria-label'),
+        more: !!more && more.contains(document.elementFromPoint(r.left + 6, r.top + 6)),
+      };
+    });
+    await pg.evaluate(() => closeAgenda());
+    return got;
+  };
+  const check = async (pg, where, cases) => {
+    for (const [todo, done, seen, marks] of cases) {
+      const got = await measure(pg, 'month', todo, done), at = `${where} ${todo}/${done}: ${JSON.stringify(got)}`;
+      assert.deepEqual([got.fits, got.oneLine, got.more], [true, true, true], at);
+      assert.deepEqual([got.seen.replace(/\s/g, ''), got.marks], [seen, marks], at);
+      assert.ok(got.label.endsWith(', ' + [todo && todo + ' to do', done && done + ' done'].filter(Boolean).join(', ')), at);
+    }
+  };
+  const pg = await touchPage();
+  for (const width of [320, 390]) {
+    await pg.setViewportSize({ width, height: 844 });
+    await check(pg, width + 'px', [[12, 0, '12', [true, false]], [0, 12, '12', [false, true]], [12, 3, '123', [false, true]], [12, 12, '1212', [false, true]]]);
+    const week = await measure(pg, 'week', 12, 3);
+    assert.deepEqual([week.seen.replace(/\s/g, ''), week.marks], ['12todo·3done', [false, false]], width + 'px Week keeps its words: ' + JSON.stringify(week));
+  }
+  assert.deepEqual(pageErrors, []);
+  const desk = await fresh();
+  await check(desk, 'desktop', [[12, 0, '12todo', [false, false]], [12, 3, '123', [false, true]]]);
+  assert.deepEqual(pageErrors, []);
+});
+
 test('#1894 a calendar weekday name renders as text in the agenda Week header, never as markup', { skip: skip() }, async () => {
   const pg = await fresh();
   const got = await pg.evaluate(() => {
