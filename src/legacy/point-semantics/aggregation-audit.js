@@ -1,7 +1,4 @@
-// Explicit children keeps its Explain label but walks the same rows as an implicit scope.
-function isChildAuditScope(scopeLabel) {
-  return !scopeLabel || scopeLabel === 'children';
-}
+import { isChildAuditScope, findSkippedChildTerm } from '../../core/aggregation-skips.mjs';
 
 // #809: does an aggregated property in `expr` skip a child's NON-EMPTY, non-numeric value?
 // A check must ERROR over a skipped value ("12o", stray text), never silently pass a sum
@@ -13,18 +10,7 @@ function aggHasSkippedValues(node, expr) {
 }
 
 function firstSkippedChildTerm(node, terms) {
-  // Keep this render/check path local: never run a search for an Explain affordance.
-  for (const term of terms) {
-    const { prop, depth, scopeLabel } = term;
-    let bad = false;
-    if (!isChildAuditScope(scopeLabel)) continue;
-    for (const ch of collectScoped(node, depth)) {
-      const p = (ch.props || []).find(x => (x.key || '').trim().toLowerCase() === prop.toLowerCase());
-      if (p && String(p.val).trim() !== '' && childPropNumber(ch, prop) === null) bad = true;
-    }
-    if (bad) return term;
-  }
-  return null;
+  return findSkippedChildTerm(node, terms, collectScoped, childPropNumber);
 }
 
 import { foldAggCase, parseAuditTerms } from '../../core/aggregation-terms.mjs';

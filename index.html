@@ -4848,16 +4848,7 @@ function isChildAuditScope(scopeLabel) {
   return !scopeLabel || scopeLabel === 'children';
 }
 
-// #809: does an aggregated property in `expr` skip a child's NON-EMPTY, non-numeric value?
-// A check must ERROR over a skipped value ("12o", stray text), never silently pass a sum
-// computed around the hole — the exact silent-wrong-success P4 exists to prevent. Bare
-// idents only (dotted base.col totals aggregate a base, not children — different animal);
-// date-shaped values parse to epoch-days, so they never flag. Pure; Node-testable.
-function aggHasSkippedValues(node, expr) {
-  return !!firstSkippedChildTerm(node, auditTerms(expr));
-}
-
-function firstSkippedChildTerm(node, terms) {
+function findSkippedChildTerm(node, terms, collectScoped, childPropNumber) {
   // Keep this render/check path local: never run a search for an Explain affordance.
   for (const term of terms) {
     const { prop, depth, scopeLabel } = term;
@@ -4870,6 +4861,19 @@ function firstSkippedChildTerm(node, terms) {
     if (bad) return term;
   }
   return null;
+}
+
+// #809: does an aggregated property in `expr` skip a child's NON-EMPTY, non-numeric value?
+// A check must ERROR over a skipped value ("12o", stray text), never silently pass a sum
+// computed around the hole — the exact silent-wrong-success P4 exists to prevent. Bare
+// idents only (dotted base.col totals aggregate a base, not children — different animal);
+// date-shaped values parse to epoch-days, so they never flag. Pure; Node-testable.
+function aggHasSkippedValues(node, expr) {
+  return !!firstSkippedChildTerm(node, auditTerms(expr));
+}
+
+function firstSkippedChildTerm(node, terms) {
+  return findSkippedChildTerm(node, terms, collectScoped, childPropNumber);
 }
 
 // #1863: the rollup words (reducer names and scope keywords) lowercased, outside "quoted queries".

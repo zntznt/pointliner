@@ -239,9 +239,13 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `rowPropVars` — The row's own properties as formula variables (#1656), so `cost: gal * ppg`
 - `childPropNumber`
 
-[`src/legacy/point-semantics/aggregation-audit.js`](../src/legacy/point-semantics/aggregation-audit.js)
+[`src/core/aggregation-skips.mjs`](../src/core/aggregation-skips.mjs)
 
 - `isChildAuditScope` — Explicit children keeps its Explain label but walks the same rows as an implicit scope.
+- `findSkippedChildTerm`
+
+[`src/legacy/point-semantics/aggregation-audit.js`](../src/legacy/point-semantics/aggregation-audit.js)
+
 - `aggHasSkippedValues` — #809: does an aggregated property in `expr` skip a child's NON-EMPTY, non-numeric value?
 - `firstSkippedChildTerm`
 
