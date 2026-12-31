@@ -1,5 +1,7 @@
 # Resume a planned change
 
+- [Document data · PR #2073](execution/document-data.md), part of #1833.
+
 - [Document model · PR #2072](execution/document-ownership.md), part of #1833.
 
 - [Variable resolution · PR #2071](execution/variable-resolution.md), part of #1833.
