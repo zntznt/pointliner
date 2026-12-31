@@ -8,6 +8,9 @@ discoverability / UX strategy in `guidance/ux.md`.
 
 See [Product hardening](product-hardening.md) for the six review milestones and their acceptance checks.
 
+To resume active work, use [guidance/execution.md](execution.md) to find the
+batch record on the issue's PR branch.
+
 The open-issue labels are the queue, so no list here can go stale:
 `gh issue list --label priority:high`, then `priority:med`, then `priority:low`.
 `standing-guard` issues are rules, not work; `experimental` issues (the live bridge) are parked

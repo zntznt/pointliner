@@ -110,6 +110,7 @@ have shipped in full and are retained as design rationale); a **ledger/reference
 
 | File | What it is |
 | --- | --- |
+| [execution.md](execution.md) | Resume a planned batch and check release evidence |
 | `roadmap.md` | Locked decisions + the phased plan; includes the completed bases-program record |
 | `product-hardening.md` | Six review milestones, acceptance checks and the visual review gate |
 | `trust-and-first-use.md` | Recovery, first-use and interaction execution plan |
