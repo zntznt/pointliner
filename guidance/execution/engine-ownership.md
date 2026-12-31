@@ -19,14 +19,16 @@
     "behavior"
   ],
   "blockers": [],
-  "next": "Review and pin scope, capture independent baseline and characterize registry dependencies before relocation.",
+  "next": "Verify independent architecture and behavior reviews, then run release preflight after exact-head CI.",
   "items": [
     {
       "id": "D",
       "owner": "baseline tester",
       "requires": [],
       "accept": "Freeze and replay seeded rolls, draw counts, next draw, nested and malformed grammar, limits, math results and errors, preview and promotion.",
-      "evidence": []
+      "evidence": [
+        "tests/test.mjs: All 72 original replay records matched after each move, including seeded draws and next values, previews, promotion, grammar, precision and errors."
+      ]
     },
     {
       "id": "A",
@@ -35,7 +37,9 @@
         "D"
       ],
       "accept": "Group expansion, conditions and runs. Preserve grammar resolution, recursion and output limits.",
-      "evidence": []
+      "evidence": [
+        "src/legacy/engines/grammar-runs.js: Nested and malformed results matched, depth 200 completed and 201 truncated, and the oversized repeat retained its truncated output digest."
+      ]
     },
     {
       "id": "B",
@@ -44,7 +48,9 @@
         "D"
       ],
       "accept": "Gather dice rolling and math evaluation, retaining isolated cores, seeded behavior, precision and variable substitution.",
-      "evidence": []
+      "evidence": [
+        "src/legacy/engines/dice-rolls.js: Seeded results and draw counts matched; repeated classification did not consume the promotion draw. Math precision and substitution cases passed."
+      ]
     },
     {
       "id": "C",
@@ -53,7 +59,9 @@
         "D"
       ],
       "accept": "Characterize registry dependencies then colocate attempts, helpers, ordered registry and dispatch. Preserve all four walks, precedence and literal handling.",
-      "evidence": []
+      "evidence": [
+        "src/legacy/engines/brace-kinds.js: All 39 kinds retained order and the same 115 application and four built-in dependencies. The four-walk census and literal fallback checks passed."
+      ]
     },
     {
       "id": "E",
@@ -64,7 +72,10 @@
         "C"
       ],
       "accept": "Enforce ownership, dependencies and initialization order with negative fixtures and update documentation.",
-      "evidence": []
+      "evidence": [
+        "tools/architecture-map.test.mjs: 59 architecture, boundary and workflow checks passed, rejecting owner loss, reordered helpers, editor coupling and a new eager read.",
+        "guidance/source-architecture.md: Updated engine entry points, dependency counts and initialization guidance."
+      ]
     },
     {
       "id": "F",
@@ -74,7 +85,10 @@
         "E"
       ],
       "accept": "Verify shell, bindings, startup effects, assembly, symbol index, undefined names, direct, VM and architecture checks, browser preview, promotion, reroll, undo/redo and offline reload.",
-      "evidence": []
+      "evidence": [
+        "src/manifest.json: Shell, 2630 named bindings and 256 ordered statements matched. Build, symbol index, undefined names, whitespace and 2822 combined direct, build and VM tests passed.",
+        "tests/browser.mjs: All nine Chromium checks passed on original and candidate including preview, promotion, reroll, grammar, undo/redo and offline reload."
+      ]
     }
   ]
 }
