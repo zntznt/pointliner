@@ -20,14 +20,16 @@ jobs:
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       PR_NUMBER: ${{ github.event.number }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      - run: npm ci --ignore-scripts --prefix tools/ci --no-audit --no-fund
+      - run: npm ci --prefix tools/ci --no-audit --no-fund && ln -s tools/ci/node_modules node_modules
+        env:
+          NPM_CONFIG_IGNORE_SCRIPTS: 'true'
       - name: Fetch the proposal as data only
         run: |
           git fetch --no-tags origin "refs/pull/$PR_NUMBER/head"

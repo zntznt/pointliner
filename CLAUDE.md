@@ -90,6 +90,8 @@ User-facing copy says **"point"** and **"pill"** (code keeps `node`/`artifact`).
 | Visual spec (the exact type, spacing, color and component values) | `guidance/visual-spec.md` | Active |
 | Plugin code-execution gate | `guidance/plugins-direction.md` | Locked |
 | Source layout, build contract and migration plan | `guidance/source-architecture.md` | Reference |
+| Dependency comparison, decisions and rollout | `guidance/dependency-ratchet.md` | Reference |
+| Historical coupling replay and review costs | `guidance/ratchet-calibration.md` | Reference |
 | Edit transitions, focus handoff and history | `guidance/edit-transitions.md` | Reference |
 | Architecture deep-dive (data model, engines, persistence) | `guidance/architecture-reference.md` | Reference |
 | Symbol map: every top-level declaration, by section (generated) | `guidance/code-index.md` | Generated |
