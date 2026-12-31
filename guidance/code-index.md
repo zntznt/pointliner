@@ -176,6 +176,23 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `variableResolutionScope`
 - `resolveVarDefs`
 
+[`src/legacy/document-model/aggregate-expressions.js`](../src/legacy/document-model/aggregate-expressions.js)
+
+- `checkQuery` — #1195: extract the search query embedded in a check's count("q") or sum|avg|min|max("q", prop),
+- `expandAggExpr`
+
+[`src/legacy/document-model/aggregate-diagnostics.js`](../src/legacy/document-model/aggregate-diagnostics.js)
+
+- `mathPrepassErrs` — #889: did the expandAggExpr pre-pass INTRODUCE a deterministic #ERR into an expression that
+- `firstEmptyRollup` — #557: the prop name of the FIRST rollup in `expr` whose scope matched ZERO values, or null. A
+- `emptyExtremalProp` — min/max over a QUOTED SEARCH that matched nothing (#1449). expandAggExpr collapses such a reducer
+- `depthExtremalProp` — The min/max DEPTH GAP, made actionable rather than closed. `sum(cost, 2)` reaches two levels down;
+- `childrenComputePillsNotProp` — #1200: an empty rollup ({= sum(fee)} that matched no `fee` property) has two distinguishable
+- `queryReducerLeaf` — #914: a QUOTED query reducer ({= count("q")} / {= sum("q", prop)}) that is subtree-scoped (no
+- `wordsScopeLeaf` — #950: a words(subtree)/words(children) count on a childless HEADING can only ever count the
+- `countWords` — Pure: an estimate-grade word count of prose — block + inline markdown, artifact tokens,
+- `subtreeWords` — Pure: word count over a SCOPE of `node`. The scope is the shared depth vocabulary (UXP-159):
+
 # Point semantics: to-dos, progress, pills
 
 ## TODO states & priorities (Org-style)
@@ -402,23 +419,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `convertUnits` — Same-dimension multiplicative convert; null on unknown unit / dimension mismatch / non-number.
 - `splitArgsTopLevel` — Split on TOP-LEVEL commas only (commas inside nested parens stay). Pure helper for convert().
 - `replaceConvert` — Replace every convert(valueExpr, from, to) with its numeric result (innermost-first, so
-
-[`src/legacy/units-appearance-dates/aggregate-expressions.js`](../src/legacy/units-appearance-dates/aggregate-expressions.js)
-
-- `checkQuery` — #1195: extract the search query embedded in a check's count("q") or sum|avg|min|max("q", prop),
-- `expandAggExpr`
-
-[`src/legacy/units-appearance-dates/aggregate-diagnostics.js`](../src/legacy/units-appearance-dates/aggregate-diagnostics.js)
-
-- `mathPrepassErrs` — #889: did the expandAggExpr pre-pass INTRODUCE a deterministic #ERR into an expression that
-- `firstEmptyRollup` — #557: the prop name of the FIRST rollup in `expr` whose scope matched ZERO values, or null. A
-- `emptyExtremalProp` — min/max over a QUOTED SEARCH that matched nothing (#1449). expandAggExpr collapses such a reducer
-- `depthExtremalProp` — The min/max DEPTH GAP, made actionable rather than closed. `sum(cost, 2)` reaches two levels down;
-- `childrenComputePillsNotProp` — #1200: an empty rollup ({= sum(fee)} that matched no `fee` property) has two distinguishable
-- `queryReducerLeaf` — #914: a QUOTED query reducer ({= count("q")} / {= sum("q", prop)}) that is subtree-scoped (no
-- `wordsScopeLeaf` — #950: a words(subtree)/words(children) count on a childless HEADING can only ever count the
-- `countWords` — Pure: an estimate-grade word count of prose — block + inline markdown, artifact tokens,
-- `subtreeWords` — Pure: word count over a SCOPE of `node`. The scope is the shared depth vocabulary (UXP-159):
 
 ## outline constraints / lint (F2)
 
