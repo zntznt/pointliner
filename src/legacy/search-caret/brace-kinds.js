@@ -598,10 +598,10 @@ const BRACE_KINDS = [
     // the anti-shred guard instead of being shredded into orphan pills; a bare-word chunk
     // ({see {color} sample}) fails templateAttempt and stays prose.
     sniff: (body) => templateAttempt(body),
-    classify: (t, body, env) => t.bodies.every(b => classifyBraceBody(b, env.rules, env.vars) === 'artifact') ? 'artifact' : 'invalid',
-    promote: (t, node, body, env) => t.bodies.every(b => classifyBraceBody(b, env.rules, env.vars) === 'artifact')
+    classify: (t, body, env) => firstInvalidTemplateBody(t, env.rules, env.vars) == null ? 'artifact' : 'invalid',
+    promote: (t, node, body, env) => firstInvalidTemplateBody(t, env.rules, env.vars) == null
       ? anonGrammarToken(node, body) : null,
-    resolve: (t, body, ctx) => t.bodies.every(b => classifyBraceBody(b, ctx.rules, ctx.vars) === 'artifact')
+    resolve: (t, body, ctx) => firstInvalidTemplateBody(t, ctx.rules, ctx.vars) == null
       ? expandTemplate(body, ctx) : `{${body}?}`,
     reason: templateReason,
   },

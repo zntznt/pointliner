@@ -21859,7 +21859,7 @@ const keywordKindReason = (p, body, env) => keywordReason(body, env.vars);
 // would leave the user rereading three groups looking for the bad one.
 function templateReason(p, body, env) {
   const ta = templateAttempt(body);
-  const bad = ta && ta.bodies.find(b => classifyBraceBody(b, env.rules, env.vars) !== 'artifact');
+  const bad = ta && firstInvalidTemplateBody(ta, env.rules, env.vars);
   if (bad == null) return undefined;
   const one = bad.trim();
   const named = /^[a-z_][\w]*$/i.test(one)
@@ -22479,10 +22479,10 @@ const BRACE_KINDS = [
     // the anti-shred guard instead of being shredded into orphan pills; a bare-word chunk
     // ({see {color} sample}) fails templateAttempt and stays prose.
     sniff: (body) => templateAttempt(body),
-    classify: (t, body, env) => t.bodies.every(b => classifyBraceBody(b, env.rules, env.vars) === 'artifact') ? 'artifact' : 'invalid',
-    promote: (t, node, body, env) => t.bodies.every(b => classifyBraceBody(b, env.rules, env.vars) === 'artifact')
+    classify: (t, body, env) => firstInvalidTemplateBody(t, env.rules, env.vars) == null ? 'artifact' : 'invalid',
+    promote: (t, node, body, env) => firstInvalidTemplateBody(t, env.rules, env.vars) == null
       ? anonGrammarToken(node, body) : null,
-    resolve: (t, body, ctx) => t.bodies.every(b => classifyBraceBody(b, ctx.rules, ctx.vars) === 'artifact')
+    resolve: (t, body, ctx) => firstInvalidTemplateBody(t, ctx.rules, ctx.vars) == null
       ? expandTemplate(body, ctx) : `{${body}?}`,
     reason: templateReason,
   },
@@ -22524,8 +22524,17 @@ function walkBraceKinds(kinds, attempt, walk, body, env, node, say) {
   return null;
 }
 
+// Only a top-level feedback walk rewinds. Nested template parts share successive
+// draws, and classification inside real promotion/generation keeps its draw order.
+let inSeededBraceWalk = false;
+function withBraceWalk(walk, claim) {
+  if (!_sessionRng || inSeededBraceWalk) return claim();
+  inSeededBraceWalk = true;
+  try { return walk === 'classify' ? _sessionRng.preview(claim) : claim(); }
+  finally { inSeededBraceWalk = false; }
+}
 function braceClaim(walk, body, env, node, say) {
-  return walkBraceKinds(BRACE_KINDS, BRACE_ATTEMPT, walk, body, env, node, say);
+  return withBraceWalk(walk, () => walkBraceKinds(BRACE_KINDS, BRACE_ATTEMPT, walk, body, env, node, say));
 }
 // The id of the kind a body classifies as, or null for prose. Pure; the census reads it.
 // test hook: the BRACE_KINDS census in tests/test.mjs is its only caller.
@@ -22580,12 +22589,13 @@ function templateAttempt(body) {
   for (const chunk of body.split(/\s+/)) if (chunk && chunk.indexOf('{') < 0) return null;  // a bare-word chunk = prose
   return { bodies };
 }
-// test hook: only tests/test.mjs calls it; the `template` kind in BRACE_KINDS runs the same check inline.
+function firstInvalidTemplateBody(t, rules, vars) {
+  return withBraceWalk('classify', () => t.bodies.find(b => classifyBraceBody(b, rules, vars) !== 'artifact'));
+}
+// test hook: only tests/test.mjs calls it.
 function templateParts(body, rules, vars) {
   const t = templateAttempt(body);
-  if (!t) return null;
-  for (const b of t.bodies) if (classifyBraceBody(b, rules, vars) !== 'artifact') return null;
-  return t;
+  return t && firstInvalidTemplateBody(t, rules, vars) == null ? t : null;
 }
 
 // A short, human reason a {body} that CLASSIFIES 'invalid' will not become a pill — the tooltip
@@ -33142,12 +33152,18 @@ const EST_Z95 = 1.6448536269514722;   // one-sided 95th-percentile z-score
 // Math.random, which would re-shape the distribution on every render).
 function rngFromSeed(seed) {
   let a = (seed >>> 0) || 1;
-  return function () {
+  const draw = function () {
     a = (a + 0x6D2B79F5) | 0;
     let t = Math.imul(a ^ (a >>> 15), 1 | a);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+  draw.preview = probe => {
+    const saved = a;
+    try { return probe(); }
+    finally { a = saved; }
+  };
+  return draw;
 }
 function estNewSeed() { return (Math.random() * 0x100000000) >>> 0; }
 

@@ -1687,6 +1687,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/search-caret/brace-dispatch.js`](../src/legacy/search-caret/brace-dispatch.js)
 
+- `inSeededBraceWalk` — Only a top-level feedback walk rewinds. Nested template parts share successive
+- `withBraceWalk`
 - `braceClaim`
 - `braceKindOf` — The id of the kind a body classifies as, or null for prose. Pure; the census reads it.
 - `classifyBraceBody`
@@ -1694,7 +1696,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 [`src/legacy/search-caret/template-bodies.js`](../src/legacy/search-caret/template-bodies.js)
 
 - `templateAttempt` — #916: a GLUE TEMPLATE body — nested balanced {…} groups optionally glued to bare literal
-- `templateParts` — test hook: only tests/test.mjs calls it; the `template` kind in BRACE_KINDS runs the same check inline.
+- `firstInvalidTemplateBody`
+- `templateParts` — test hook: only tests/test.mjs calls it.
 
 ## #1505: what a body that is about to be DELETED says about itself
 

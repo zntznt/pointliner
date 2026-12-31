@@ -96,7 +96,7 @@ const keywordKindReason = (p, body, env) => keywordReason(body, env.vars);
 // would leave the user rereading three groups looking for the bad one.
 function templateReason(p, body, env) {
   const ta = templateAttempt(body);
-  const bad = ta && ta.bodies.find(b => classifyBraceBody(b, env.rules, env.vars) !== 'artifact');
+  const bad = ta && firstInvalidTemplateBody(ta, env.rules, env.vars);
   if (bad == null) return undefined;
   const one = bad.trim();
   const named = /^[a-z_][\w]*$/i.test(one)
