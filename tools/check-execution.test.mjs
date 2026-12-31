@@ -22,7 +22,7 @@ const live = {
     .map(name => ({ name, status: 'COMPLETED', conclusion: 'SUCCESS' }))
 };
 const receipts = base.reviews.map(role => ({
-  role, reviewer: role + '-reader', evidence: 'verified saved value', head: live.headRefOid, verdict: 'pass'
+  role, reviewer: role + '-reader', evidence: 'verified saved value', head: live.headRefOid, base: base.base, verdict: 'pass'
 }));
 
 test('the actual pilot cannot ship precision alone, even with passing CI', () => {
@@ -30,7 +30,7 @@ test('the actual pilot cannot ship precision alone, even with passing CI', () =>
   const pilot = parseRecord(readFileSync(file, 'utf8'), 'math-engine');
   for (const i of pilot.items) if (i.id !== 'P') i.evidence = [];
   assert.deepEqual(pending(pilot).filter(id => /^[A-E]$/.test(id)).sort(), ['A', 'B', 'C', 'D', 'E']);
-  assert.throws(() => preflight(pilot, { ...live, number: pilot.pr, headRefName: pilot.branch }, receipts), /unfinished/);
+  assert.throws(() => preflight(pilot, { ...live, number: pilot.pr, headRefName: pilot.branch }, receipts, base.base), /unfinished/);
 });
 
 test('progress can be partial without blocking an unrelated fix', () => {
@@ -65,16 +65,17 @@ test('reject ambiguous records, invalid dependencies and missing owners', () => 
 });
 
 test('release requires clean current checks and separate, current reviews', () => {
-  preflight(complete, live, receipts);
-  assert.throws(() => preflight({ ...complete, blockers: ['open finding'] }, live, receipts), /unfinished/);
+  preflight(complete, live, receipts, base.base);
+  assert.throws(() => preflight(complete, live, receipts, 'd'.repeat(40)), /stale/);
+  assert.throws(() => preflight({ ...complete, blockers: ['open finding'] }, live, receipts, base.base), /unfinished/);
   for (const change of [{ headRefOid: 'c'.repeat(40) }, { state: 'MERGED' }, { isDraft: true },
     { statusCheckRollup: live.statusCheckRollup.slice(0, -1) },
     { statusCheckRollup: [...live.statusCheckRollup, { name: 'extra', status: 'QUEUED' }] },
     { statusCheckRollup: [...live.statusCheckRollup, { name: 'extra', status: 'COMPLETED', conclusion: 'FAILURE' }] }]) {
-    assert.throws(() => preflight(complete, { ...live, ...change }, receipts));
+    assert.throws(() => preflight(complete, { ...live, ...change }, receipts, base.base));
   }
   for (const review of [[], receipts.slice(1), ...[{ reviewer: 'writer' }, { reviewer: receipts[1].reviewer },
     { verdict: 'fail' }, { evidence: '' }].map(diff => [{ ...receipts[0], ...diff }, receipts[1]])]) {
-    assert.throws(() => preflight(complete, live, review));
+    assert.throws(() => preflight(complete, live, review, base.base));
   }
 });

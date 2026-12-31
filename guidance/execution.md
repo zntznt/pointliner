@@ -44,7 +44,7 @@ needs neither a record nor coordinator receipts.
 
 Reviewers must be independent of the implementation and each other. Examine
 the actual diff, test results and unresolved findings, not just filled fields.
-After pushing the complete candidate and fetching main, run from the exact PR
+Integrate current main before final review. After publishing, run from the PR
 head with GitHub CLI available:
 
     node tools/check-execution.mjs --release math-engine /path/to/reviews.json
@@ -52,7 +52,8 @@ head with GitHub CLI available:
 The local file is an array with one entry per review role, for example:
 
     { "role": "architecture", "reviewer": "independent-reader-1",
-      "head": "<full candidate SHA>", "verdict": "pass",
+      "head": "<full candidate SHA>", "base": "<full current main SHA>",
+      "verdict": "pass",
       "evidence": "<where to find the review and what it verified>" }
 
 Use distinct reviewer identifiers, never an implementation owner. The checker

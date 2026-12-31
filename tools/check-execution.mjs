@@ -76,12 +76,12 @@ export function compareScope(base, current, pr) {
 }
 
 // A receipt is an attestation to examine, not proof of who performed a review.
-export function preflight(r, live, reviews) {
+export function preflight(r, live, reviews, base) {
   assert.equal(pending(r).length, 0, 'unfinished: ' + pending(r).join(', '));
   assert(live.number === r.pr && live.state === 'OPEN' && live.baseRefName === 'main' &&
     live.headRefName === r.branch && live.mergeStateStatus === 'CLEAN' && !live.isDraft,
     'wrong PR, draft, or not clean');
-  assert(sha(live.headRefOid), 'missing head');
+  assert(sha(live.headRefOid) && sha(base), 'missing head or base');
   const checks = live.statusCheckRollup;
   for (const name of ['drift-guards', 'node-tests', 'mutation', 'browser-smoke', 'mutation-browser']) {
     assert(checks.some(c => c.name === name), 'missing check: ' + name);
@@ -93,7 +93,7 @@ export function preflight(r, live, reviews) {
   const seen = new Set();
   for (const role of r.reviews) {
     const v = reviews.find(x => x.role === role);
-    assert(v && v.head === live.headRefOid && v.verdict === 'pass' && text(v.evidence), 'missing, stale or failed review: ' + role);
+    assert(v && v.head === live.headRefOid && v.base === base && v.verdict === 'pass' && text(v.evidence), 'missing, stale or failed review: ' + role);
     assert(text(v.reviewer) && !seen.has(v.reviewer) && !r.items.some(i => i.owner === v.reviewer), 'independent reviewer required');
     seen.add(v.reviewer);
   }
@@ -139,13 +139,14 @@ function main(args) {
   assert(!git('status', '--porcelain', '--untracked-files=no'), 'uncommitted tracked edits');
   const base = git('ls-remote', 'origin', 'refs/heads/main').split(/\s/)[0];
   assert(sha(base), 'main unavailable');
+  git('merge-base', '--is-ancestor', base, 'HEAD');
   const original = records(base);
   assert(original.some(x => x.id === id), 'scope not registered on main');
   const committed = records('HEAD');
   compareScope(original, committed, r.pr);
   assert.deepEqual(r, committed.find(x => x.id === id), 'record differs from the published head');
   checkEvidence(r, new Set(git('ls-tree', '-r', '--name-only', 'HEAD').split('\n')));
-  preflight(r, live, JSON.parse(readFileSync(file, 'utf8')));
+  preflight(r, live, JSON.parse(readFileSync(file, 'utf8')), base);
   console.log('Preflight passed for ' + live.headRefOid + '; not authorization to merge.');
 }
 
