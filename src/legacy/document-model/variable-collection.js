@@ -1,5 +1,10 @@
 import { makeVarDeclState } from '../../core/variable-declarations.mjs';
 
+let _varsCacheVer = -1, _varsCached = {}; // doc-cache: collectVars — bespoke (Proxy/cycle side effects), registered read only
+let _varCycles        = new Set(); // names that participate in a reference cycle
+let _varShadowedKeys  = new Set(); // sidecar keys whose name is overridden by a later declaration
+let _varActiveExprs   = {};        // name -> expr for the last/active declaration of each var
+
 function collectVars(rootNode) {
   const useCache = rootNode === undefined;
   if (useCache) rootNode = root;

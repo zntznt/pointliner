@@ -3998,6 +3998,11 @@ function makeVarDeclState(packDefs = []) {
   return { defs, pickVals, dists, order, propScopes, add };
 }
 
+let _varsCacheVer = -1, _varsCached = {}; // doc-cache: collectVars — bespoke (Proxy/cycle side effects), registered read only
+let _varCycles        = new Set(); // names that participate in a reference cycle
+let _varShadowedKeys  = new Set(); // sidecar keys whose name is overridden by a later declaration
+let _varActiveExprs   = {};        // name -> expr for the last/active declaration of each var
+
 function collectVars(rootNode) {
   const useCache = rootNode === undefined;
   if (useCache) rootNode = root;
@@ -8257,6 +8262,7 @@ function renderContentHTML(node) {
 }
 regDocCache('varMapAt', { read: () => varDeclIndex() });
 regDocCache('renderPosVarMaps', {});
+regDocCache('collectVars', { read: () => collectVars() });
 
 // Add block prefix to nodes that have a type but no prefix in text (migration)
 // NOTE: bare keywords from pre-`#STATUS` saves (`TODO body`) are NOT migrated —
@@ -9221,11 +9227,6 @@ function withRenderContext(node, ctx, fn) {
     if (outside) renderVarMap = globalVarMap;   // outside a render, readers get the document map (its declared default)
   }
 }
-let _varsCacheVer = -1, _varsCached = {}; // doc-cache: collectVars — bespoke (Proxy/cycle side effects), registered read only
-regDocCache('collectVars', { read: () => collectVars() });
-let _varCycles        = new Set(); // names that participate in a reference cycle
-let _varShadowedKeys  = new Set(); // sidecar keys whose name is overridden by a later declaration
-let _varActiveExprs   = {};        // name -> expr for the last/active declaration of each var
 
 // ─── dice rolls ──────────────────────────────────────────────────────────────
 // A node carries a `dice` array of {key, expr, total, parts}; the text holds

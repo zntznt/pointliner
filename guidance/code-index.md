@@ -147,6 +147,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/document-model/variable-collection.js`](../src/legacy/document-model/variable-collection.js)
 
+- `_varsCacheVer`
+- `_varCycles`
+- `_varShadowedKeys`
+- `_varActiveExprs`
 - `collectVars`
 - `_varDeclIdxVer` — Positional variable resolution (Stage B): the map of variables visible AT a given node,
 - `varMapAt`
@@ -692,10 +696,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `renderVarMap` — Positional (per-node) variable map for the node currently rendering — the variables
 - `renderPosVarMap`
 - `withRenderContext` — #1832: the ONE place the per-point render globals are set and put back. Every route that paints a
-- `_varsCacheVer`
-- `_varCycles`
-- `_varShadowedKeys`
-- `_varActiveExprs`
 
 ## dice rolls
 
