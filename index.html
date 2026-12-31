@@ -2501,6 +2501,8 @@ body.agg-resizing{cursor:col-resize;user-select:none}
   .agc-cell .agd-done::before{content:'\f00c';font:900 .7em/1 'Font Awesome 6 Free'}
 }
 .agd-more{font-size:var(--fs-xs);font-weight:600;color:var(--acc);background:transparent;border:none;padding:1px 2px;cursor:pointer;line-height:1.3;flex-shrink:0;text-align:left;border-radius:var(--r-xs)}
+@container (max-width:60px){.agc-cell .agd-more>.agd-word{display:none}}/* "+24 more" needs 58px; its accessible name keeps the words */
+.agd-less{white-space:normal}/* an open day keeps its column's width, so this wraps on a phone */
 .agd-more:hover{background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .agd-more:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 @media(hover:none){
@@ -15887,7 +15889,7 @@ function mtInitGlobal() {
   document.addEventListener('mousedown', e => {
     if (mtSel && !e.target.closest('.md-table-host')) mtClearSelection();
   });
-  // delete / copy / escape on the active cell selection
+  // delete / copy on the active cell selection
   document.addEventListener('keydown', e => {
     if (!mtSel || keyIsForWindow(e)) return;
     if (document.activeElement?.classList?.contains('mt-cell')) return; // editing a cell
@@ -15905,8 +15907,6 @@ function mtInitGlobal() {
       e.preventDefault();
       const cells = (b.r1 - b.r0 + 1) * (b.c1 - b.c0 + 1);
       copyTextToClipboard(out.join('\n'), `Copied ${cells === 1 ? '1 cell' : cells + ' cells'}`, clipboardFailMessage('cells'));
-    } else if (e.key === 'Escape') {
-      mtClearSelection();
     }
   });
 }
@@ -24707,17 +24707,19 @@ rollPalette.addEventListener('click', e => {
   pickRollTemplate(chip.dataset.ins, Number(chip.dataset.caret) || 0);
 });
 rollPalette.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { e.preventDefault(); closeRollPalette(); qbRoll.focus(); return; }
+  if (e.key === 'Escape') {
+    if (isImeKey(e) || e.defaultPrevented || keyIsForWindow(e)) return;
+    e.preventDefault(); closeRollPalette(); qbRoll.focus(); return;
+  }
   const chips = [...rollPalette.querySelectorAll('.rp-chip')];
   const i = chips.indexOf(document.activeElement);
   if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); chips[(i + 1) % chips.length]?.focus(); }
   else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); chips[(i - 1 + chips.length) % chips.length]?.focus(); }
 });
-// tap-away / Escape-anywhere closes the palette (it is a transient popup, like the bullet menu)
+// tap-away closes the palette (it is a transient popup, like the bullet menu)
 document.addEventListener('click', e => {
   if (rollPaletteOpen() && !rollPalette.contains(e.target) && e.target !== qbRoll) closeRollPalette();
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && rollPaletteOpen()) closeRollPalette(); });
 
 updateQuickBar();
 
@@ -44746,7 +44748,7 @@ function fillAgendaDay(box, epochDay, items, mkItem, { repaint, expandable = tru
     // through to the month-switch. Elsewhere it's a button that expands the day in place.
     const more = document.createElement(expandable ? 'button' : 'div');
     more.className = 'agd-more';
-    more.textContent = '+' + hidden + ' more';
+    more.innerHTML = '+' + hidden + '<span class="agd-word"> more</span>';
     if (expandable) {
       more.type = 'button';
       more.setAttribute('aria-label', 'Show ' + hidden + ' more point' + (hidden !== 1 ? 's' : '') + ' for this day');
@@ -49963,9 +49965,11 @@ function builderStepBack() {
   else closeBuilder(true);
 }
 
-function outlineEscape({ prevented, targetId, selected }) {
+function outlineEscape({ prevented, targetId, palette, cells, selected }) {
   // Search blurs before bubbling, so activeElement alone can look like a stranded row.
   if (prevented || targetId === 'search-box') return null;
+  if (palette) return 'closePalette';
+  if (cells) return 'clearCells';
   return selected ? 'clear' : 'tryZoom';
 }
 
@@ -50018,9 +50022,13 @@ document.addEventListener('keydown', e => {
   if (e.key==='Escape') {
     const action = outlineEscape({
       prevented: e.defaultPrevented, targetId: e.target?.id,
+      palette: rollPaletteOpen(),
+      cells: !!mtSel && !document.activeElement?.classList?.contains('mt-cell'),
       selected: pointSelection.size > 0 && pointEdit.id == null
     });
-    if (action === 'clear') clearSelection();
+    if (action === 'closePalette') { e.preventDefault(); closeRollPalette(); }
+    else if (action === 'clearCells') { e.preventDefault(); mtClearSelection(); }
+    else if (action === 'clear') clearSelection();
     else if (action === 'tryZoom' && zoomRoot.id && pointEdit.id == null && isRowCursorHome(document.activeElement, document.body)) { e.preventDefault(); zoomOut(); }
     return;
   }

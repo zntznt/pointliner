@@ -45,9 +45,13 @@ document.addEventListener('keydown', e => {
   if (e.key==='Escape') {
     const action = outlineEscape({
       prevented: e.defaultPrevented, targetId: e.target?.id,
+      palette: rollPaletteOpen(),
+      cells: !!mtSel && !document.activeElement?.classList?.contains('mt-cell'),
       selected: pointSelection.size > 0 && pointEdit.id == null
     });
-    if (action === 'clear') clearSelection();
+    if (action === 'closePalette') { e.preventDefault(); closeRollPalette(); }
+    else if (action === 'clearCells') { e.preventDefault(); mtClearSelection(); }
+    else if (action === 'clear') clearSelection();
     else if (action === 'tryZoom' && zoomRoot.id && pointEdit.id == null && isRowCursorHome(document.activeElement, document.body)) { e.preventDefault(); zoomOut(); }
     return;
   }

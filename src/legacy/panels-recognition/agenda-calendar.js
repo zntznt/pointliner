@@ -72,7 +72,7 @@ function fillAgendaDay(box, epochDay, items, mkItem, { repaint, expandable = tru
     // through to the month-switch. Elsewhere it's a button that expands the day in place.
     const more = document.createElement(expandable ? 'button' : 'div');
     more.className = 'agd-more';
-    more.textContent = '+' + hidden + ' more';
+    more.innerHTML = '+' + hidden + '<span class="agd-word"> more</span>';
     if (expandable) {
       more.type = 'button';
       more.setAttribute('aria-label', 'Show ' + hidden + ' more point' + (hidden !== 1 ? 's' : '') + ' for this day');
