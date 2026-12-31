@@ -198,7 +198,7 @@ export function loadCores() {
     'parseRules', 'isYesNoOracle', 'runGrammar', 'expandTemplate', 'resolveBrace', 'condParts', 'condAttempt', 'condAttemptReason', 'condEmptyMessage', 'strCondVerdict',
     'recordVarReads', 'depsChanged',   // #827 item 5: input-dependency snapshot + stale-inputs compare
     'parseAlt', 'pickWeightedAlt', 'altWeight', 'deckTable', 'weightedOrder', 'deckSize', 'deckShortNote', 'modParts', 'bracedModParts', 'bracedDiceParts', 'applyMods', 'pluralize', 'pastTense', 'presentParticiple', 'fieldParts', 'fieldModParts',
-    'dottedVarParts', 'resolveDottedVar', 'varBaseName', 'varBaseDefs', 'varBaseDefsMemo', 'varMapAt', 'varDeclIndex', 'varDeclState', 'varBasePreview',   // variable bases (dotted projections)
+    'dottedVarParts', 'resolveDottedVar', 'varBaseName', 'varBaseDefs', 'varBaseDefsMemo', 'varMapAt', 'varDeclIndex', 'makeVarDeclState', 'varDeclState', 'varBasePreview',   // variable bases (dotted projections)
     'sniffBibtex', 'parseBibtex', 'parseBibEntryBody', 'bibToPoints', 'bibFieldText', 'bibTranslateLatex',
     'bibDropsLatex', 'bibAuthorNames', 'bibYear', 'bibCitation',   // #1265 BibTeX bridge (.bib -> citations in the footnote store)
     'emptyExtremalProp','depthExtremalProp',   // #1449 a quoted-search min/max that matched nothing (identity, not a division)
@@ -208,7 +208,7 @@ export function loadCores() {
     'rollLogEntry', 'grammarLogSource',   // #918 roll-log line + grammar source label (pure)
     'rollLogHome', 'rollLogToggleMessage', 'rollLogFirstEntryMessage',   // UXP-245: the log's door + what it says
     'collectVars', 'orphanedVarRefCount', 'exprNamesVar', 'declInCycle', 'freezeOrphanNote', 'shadowedDeclKeys', 'toastGate', 'toastLift', 'hintDwell', 'nudgeHold', 'collectRules', 'collectLinks', 'collectBrokenLinks', 'tokenUnderCaret', 'linkCandidates', 'linkCreateOption',
-    'renderPosVarMaps',   // #767 positional per-pill var maps
+    'renderPosVarMaps', 'resolveVarDefs', 'resolveVariableDefinitions', 'variableResolutionScope',   // #767 positional per-pill var maps
     'pillScopeAt', 'pillVarsAt',   // #1657 the one scope a pill, its dialog and the exports read
     'graphModel', 'graphLayout', 'clampPositions', 'graphNodeLabel',   // #516 relationship graph pure cores
     'docGraphModel',                                                   // 4b: the doc-level folder graph

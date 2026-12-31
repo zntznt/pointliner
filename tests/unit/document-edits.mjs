@@ -42,7 +42,7 @@ export function registerDocumentEditsTests({ test, between, _src, fnBody, nonEmp
   });
 
   test('document update: nothing else assigns the dirty flag or the edit count, in the app or in a browser test', () => {
-    const locals = nonEmpty(['normalizeGrSrcSpans', 'resolveVarDefs'], 'functions with a `dirty` of their own');
+    const locals = nonEmpty(['normalizeGrSrcSpans', 'resolveVariableDefinitions'], 'functions with a `dirty` of their own');
     let rest = _src.replace(EDITS, '');
     for (const name of locals) {
       const body = fnBody(_src, name);

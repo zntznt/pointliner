@@ -15847,6 +15847,54 @@ test('browser copy export reopens offline without borrowing the active document 
   assert.deepEqual(pageErrors, []);
 });
 
+test('variable replay: positional edits preserve a frozen pick through undo, redo and offline reload', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.context().setOffline(true);
+  const original = '[[var:a]] [[var:b]] [[var:c]] [[var:d]] [[var:e]] [[var:f]]';
+  const pick = { key: 'e', name: 'bonus', kind: 'pick', expr: '2d10', rolled: '9', faces: [3, 6], typed: true };
+  await pg.evaluate(([text, pick]) => {
+    commitActiveEdit();
+    const n = mkNode(text);
+    n.vars = [
+      { key: 'a', name: 'price', expr: '2', typed: true }, { key: 'b', name: 'price', expr: '' },
+      { key: 'c', name: 'price', expr: '5', typed: true }, { key: 'd', name: 'price', expr: '' },
+      pick, { key: 'f', name: 'bonus', expr: '' },
+    ];
+    root.children = [n]; buildIndex(root); markDirty(); render();
+  }, [original, pick]);
+  const read = async first => {
+    const values = await pg.locator('#outline .var-pill .var-val').allTextContents();
+    assert.deepEqual(values, [first, first, '5', '5', '9', '9']);
+    assert.deepEqual(await pg.evaluate(() => root.children[0].vars.find(v => v.key === 'e')), pick);
+    return pg.evaluate(() => root.children[0].text);
+  };
+  assert.equal(await read('2'), original);
+  await pg.evaluate(() => {
+    const c = document.querySelector('#outline .node-content');
+    enterEdit(c, root.children[0]); c.focus(); setCaretByOffset(c, '{price := 2'.length);
+  });
+  await pg.keyboard.press('Backspace');
+  await pg.keyboard.type('8');
+  await pg.keyboard.press('Escape');
+  await settle(pg);
+  const edited = await read('8');
+  assert.match(edited, /^\[\[var:[a-z0-9]+\]\]/i);
+  assert.equal(edited.slice(edited.indexOf(' ')), original.slice(original.indexOf(' ')));
+  for (const [key, first, text] of [['Control+z', '2', original], ['Control+Shift+z', '8', edited]]) {
+    await pg.keyboard.press(key);
+    await settle(pg);
+    if (await pg.locator('.node-content[data-editing]').count()) await pg.keyboard.press('Escape');
+    await settle(pg);
+    assert.equal(await read(first), text);
+  }
+  await slotHas(pg, edited);
+  await pg.reload();
+  await resumeOnlyDraft(pg);
+  await pg.waitForSelector('#outline .var-ref');
+  assert.equal(await read('8'), edited);
+  assert.deepEqual(pageErrors, []);
+});
+
 test('math replay: computed table keeps exact cells and column totals through offline reload', { skip: skip() }, async () => {
   const pg = await fresh();
   await pg.context().setOffline(true);
