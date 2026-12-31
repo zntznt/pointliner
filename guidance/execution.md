@@ -1,5 +1,7 @@
 # Resume a planned change
 
+- [Document model · PR #2072](execution/document-ownership.md), part of #1833.
+
 - [Variable resolution · PR #2071](execution/variable-resolution.md), part of #1833.
 
 - [Math engine · PR #2069](execution/math-engine.md), part of #1833.
