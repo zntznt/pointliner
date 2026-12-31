@@ -619,6 +619,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `migrateEmphasisText` — Add block prefix to nodes that have a type but no prefix in text (migration)
 - `migrateNodePrefixes`
 
+# Engines
+
+## dice rolls
+
 [`src/core/dice.mjs`](../src/core/dice.mjs)
 
 - `DICE_TERM_SRC` — #1831: THE dice term, the one grammar both engines read: MATH_DICE_RE is built from it, so a term
@@ -642,8 +646,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `diceFaces` — G5: the faces of a rollParsed result, one per die in the order rolled. An exploding die is one
 - `faceAt` — G5: face n (counted from 1) of a captured roll's faces, or null when there is no such die. A face
 - `capturedRollFaces` — #1779: the faces a captured roll ({fate := 2d10}) shows beside its total, so a result computed with
-
-# Engines
 
 ## generative grammar engine
 
@@ -700,9 +702,13 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `rollPickSource` — Expand a random-pick variable's source ONCE against the document namespace.
 - `rollPickRecord` — #1243: roll a pick var's source into its stored shape. A contest source ("A vs B") rolls both
 
+## math evaluation
+
 [`src/legacy/engines/math-evaluation.js`](../src/legacy/engines/math-evaluation.js)
 
 - `evalMath`
+
+## brace attempts and helpers
 
 [`src/legacy/engines/brace-attempts.js`](../src/legacy/engines/brace-attempts.js)
 

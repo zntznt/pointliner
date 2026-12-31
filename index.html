@@ -8327,7 +8327,8 @@ function migrateNodePrefixes(n) {
   n.children.forEach(migrateNodePrefixes);
 }
 
-// ═════════════════ DOMAIN: Engines ═════════════════
+// ═══ DOMAIN: Engines ═══
+// ─── dice rolls
 // A node carries a `dice` array of {key, expr, total, parts}; the text holds
 // [[dice:KEY]] tokens. mdInline reads from diceRenderList (set per-node render).
 
@@ -9126,6 +9127,7 @@ function rollPickRecord(source, rules = collectRules(), vars = collectVars()) {
   return rolled === null ? null : { rolled: String(rolled) };
 }
 
+// ─── math evaluation
 function evalMath(input, vars = {}, { requireSubtraction = false } = {}) {
   // Pre-process: collapse whitespace, lowercase, map Unicode math symbols
   const s = (input || '')
@@ -9315,6 +9317,7 @@ function evalMath(input, vars = {}, { requireSubtraction = false } = {}) {
   } catch (_) { return null; }
 }
 
+// ─── brace attempts and helpers
 // Classify a {body} the way promoteBraceBody will treat it on exitEdit. Pure —
 // rules/vars are explicit arguments (live callers pass collectRules()/collectVars())
 // and the branch order mirrors promoteBraceBody INCLUDING its fall-throughs: a

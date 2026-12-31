@@ -1,5 +1,6 @@
 
-// ═════════════════ DOMAIN: Engines ═════════════════
+// ═══ DOMAIN: Engines ═══
+// ─── dice rolls
 // A node carries a `dice` array of {key, expr, total, parts}; the text holds
 // [[dice:KEY]] tokens. mdInline reads from diceRenderList (set per-node render).
 

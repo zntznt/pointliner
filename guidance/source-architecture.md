@@ -26,7 +26,7 @@ during a mutation test: the runner temporarily edits the artifact to test its gu
 | `shell/` | HTML fragments, CSP, style/script boundaries, embedded OPML island and editor chrome. |
 | `assets/` | Embedded Font Awesome subset and typeface CSS. Keep font attribution. |
 | `styles/app.css` | App styles. Runtime palette changes also live in the script. |
-| `legacy/` | Strict-mode preamble, then 17 domain regions of one classic script. A domain can be one file or a directory of feature files. |
+| `legacy/` | Strict-mode preamble, then 18 domain regions of one classic script. A domain can be one file or a directory of feature files. |
 | `core/` | Standalone ES modules for numbers and durations, formatting, dice, workspace decisions, imports, grammar, tables, graph models and layout, timelines, calendar arithmetic, unit conversions, filename handling and save labels. |
 
 The assembler expands core imports, then concatenates literal bytes, including boundary whitespace. No separators,
@@ -49,7 +49,8 @@ registrations and other top-level work, use [manifest order](../src/manifest.jso
 |---|---|
 | [Editor chrome and startup](../src/legacy/chrome-boot-builder-autosave/) | See the [File menu boundaries](#file-menu-and-conversion-boundaries) below. `toolbar.js` and `theme-and-display.js` control the toolbar and theme. Guide entries and starter documents are separate from their dialogs. `startup.js` runs last. |
 | Saving and recovery | In the same directory, start at `autosave-queue.js` for scheduling, `version-store.js` for previous versions and OPFS, `local-autosave.js` for local storage, or `document-restore.js` for loading. |
-| [Math and authoring](../src/legacy/math-variables-authoring/) | Start at `math-evaluation.js` for expressions, `math-formatting.js` for display, or the matching pill, dialog or picker for editing. |
+| [Engines](../src/legacy/engines/) | Start at `dice-rolls.js` for session draws, `grammar-runs.js` for generation, `math-evaluation.js` for arithmetic and `brace-dispatch.js` for precedence. |
+| [Math and authoring](../src/legacy/math-variables-authoring/) | Start at `math-formatting.js` for display or the matching pill, dialog or picker for editing. |
 | [Rendering and bases](../src/legacy/render-bases/) | `outline.js` orchestrates rendering, `virtual-list.js` chooses the window and `outline-row.js` paints one point. For grids, follow `table-widget.js` → `cell-interaction.js` → `table-commit.js`. |
 | [Search and editing](../src/legacy/search-caret/) | Search parsing, matching, query results and highlighting are separate. `content-events.js` handles edit events, `edit-session.js` manages editing and `caret-restore.js` restores the insertion point. |
 | [Input and gestures](../src/legacy/input-interaction/) | Start with `keydown.js` or `paste.js`. Point selection, the point clipboard, formatting, touch controls and bullet menus have their own files. |
@@ -57,7 +58,7 @@ registrations and other top-level work, use [manifest order](../src/manifest.jso
 | [File and folder access](../src/legacy/persistence-workspace-formats/) | Start with `file-open-save.js` for standalone files, `folder-connection.js` for Connect and `workspace-file-writes.js` for folder saves. Import and export adapters live alongside them. |
 | [OPML and navigation](../src/legacy/opml-commands-navigation/) | `opml-reading.js` and `opml-writing.js` handle round trips. Command lists, icons, breadcrumbs, zoom and link navigation have separate files. |
 | [Tree editing and history](../src/legacy/tree-editing-history/) | Start with `point-structure.js`, `split-merge.js` or `undo-history.js` for point changes. |
-| [Generators and indexes](../src/legacy/generation-indexes/) | Follow `grammar-expansion.js` to `grammar-runs.js`. For links, start at `title-link-indexes.js` or `cross-document-index.js`. |
+| [Generators and indexes](../src/legacy/generation-indexes/) | Use `grammar-editing.js` for editing and `grammar-pills.js` for display. For links, start at `title-link-indexes.js` or `cross-document-index.js`. |
 | [Markdown and tables](../src/legacy/markdown-generators-tables/) | Start at `inline-markdown.js` or `block-markdown.js`. Table evaluation is separate from the rendered grid. |
 | [Point semantics](../src/legacy/point-semantics/) | See `todo-states.js` for task states and `aggregation-scope.js` for property values and rollup formatting. [Scope depth and traversal](../src/core/aggregation-scope.mjs) select descendants in preorder; callers decide whether to include the point itself. See [direct tests](../tests/core/aggregation-scope.test.mjs). |
 | [Units, appearance and dates](../src/legacy/units-appearance-dates/) | Calendar arithmetic, agenda collection and layout, and recurring tasks have separate files. See [legacy text migrations](../src/legacy/units-appearance-dates/migrations.js) for older documents. |
@@ -192,9 +193,9 @@ they test what ships, including the connections to legacy callers.
 |---|---|
 | Create a root or point | [Document factories](../src/core/document-factories.mjs) export `mkRoot`, `uid`, `ensureDocId` and `mkNode`. Only `uid` draws randomness. A root gets a point ID immediately but a portable document ID only when requested. [Direct tests](../tests/core/document-factories.test.mjs) cover both and the fresh record shapes. |
 | Install and interpret points | [Tree state](../src/legacy/document-model/tree-state.js) initializes `root` **before** the factory insertion point, so keep the factories as hoisted declarations. [Display](../src/legacy/document-model/display.js) owns names and captions. [Point type](../src/core/point-type.mjs) chooses the first matching block type. The model supplies lazy grammar checks so a heading does not need a document status lookup. [Index operations](../src/legacy/document-model/document-index.js) own the live maps, rebuilding them in place. |
-| Generate text (engine 1) | [Template expansion](../src/legacy/generation-indexes/grammar-expansion.js) picks weighted alternatives and scans templates. [Grammar runs](../src/legacy/generation-indexes/grammar-runs.js) own `runGrammar` and route `resolveBrace` through the registry. |
-| Roll dice | [Parsing](../src/core/dice.mjs) turns notation into terms. [Execution](../src/core/dice-roll.mjs) rolls those terms using a supplied draw function. [The session adapter](../src/legacy/markdown-generators-tables/dice-rolls.js) passes `srand` to the core and owns seed selection and roll IDs. |
-| Evaluate expressions (engine 2) | [Math evaluation](../src/legacy/math-variables-authoring/math-evaluation.js) owns `evalMath`, not brace precedence or pill creation. |
+| Generate text (engine 1) | [Template expansion](../src/legacy/engines/grammar-expansion.js) picks weighted alternatives and scans templates. [Grammar runs](../src/legacy/engines/grammar-runs.js) own `runGrammar` and route `resolveBrace` through the registry. |
+| Roll dice | [Parsing](../src/core/dice.mjs) turns notation into terms. [Execution](../src/core/dice-roll.mjs) rolls those terms using a supplied draw function. [The session adapter](../src/legacy/engines/dice-rolls.js) passes `srand` to the core and owns seed selection and roll IDs. |
+| Evaluate expressions (engine 2) | [Math evaluation](../src/legacy/engines/math-evaluation.js) owns `evalMath`, not brace precedence or pill creation. |
 | Interpret braces | [Feedback](../src/legacy/search-caret/brace-feedback.js) asks for classification. [Shorthand promotion](../src/legacy/math-variables-authoring/shorthand-promotion.js) supplies the point to mutate. Both share [dispatch and precedence](#all-commands-and-brace-precedence) with generation. |
 
 ### Persistence and import boundaries
@@ -224,7 +225,7 @@ finding inline code spans, and reading alternatives and rule lines, strictly for
 or line by line for a data pack. It is one module because the rule parser needs the
 splitter and core modules cannot import each other. Rule maps have no prototype, so
 `constructor` and `__proto__` are ordinary rule names. Picking, weights that read
-variables and expansion stay in [grammar-expansion.js](../src/legacy/generation-indexes/grammar-expansion.js). Use
+variables and expansion stay in [grammar-expansion.js](../src/legacy/engines/grammar-expansion.js). Use
 `tests/core/grammar-syntax.test.mjs` for standalone logic, and the grammar-rules and
 rule-weights groups in `tests/unit/` for what ships.
 
@@ -379,16 +380,18 @@ moving them out of rendering does not make them pure.
   cancellation. Splice the model text in folded coordinates, never the rendered
   row. Pass the original state object: entering edit can rebase its offset.
   Delegate slash commands before stripping text; slashApply does its own strip.
-- [Brace helpers](../src/legacy/search-caret/brace-kind-helpers.js) must load
-  before [the registry](../src/legacy/search-caret/brace-kinds.js). Keep the
-  39 declarations together in precedence order. [Dispatch](../src/legacy/search-caret/brace-dispatch.js)
+- [Brace helpers](../src/legacy/engines/brace-kind-helpers.js) must load
+  before [the registry](../src/legacy/engines/brace-kinds.js). Keep the
+  39 declarations together in precedence order. [Dispatch](../src/legacy/engines/brace-dispatch.js)
   passes this table and attempt defaults to the [ordered walk](../src/core/brace-walk.mjs).
   Only an undefined answer declines a claim. A null promotion keeps literal text.
 
 Run the [direct policy tests](../tests/core/builder-routing.test.mjs), the
 ordered ID and four-walk checks in `tests/test.mjs`, and the [browser routing
-cases](../tests/browser/builder-routing.mjs). The registry still references
-114 bindings. Splitting callbacks into separate lists would obscure precedence.
+cases](../tests/browser/builder-routing.mjs). The registry references 115 application bindings and four
+built-ins. Only `braceMarker`, `keywordKindReason` and `templateReason` are read
+directly during registry initialization. The other dependencies occur inside
+callbacks. Keep the session generator lookup lazy so reseeding takes effect. Splitting callbacks into separate lists would obscure precedence.
 Likewise, do not split guide entries or starter document data just for line counts.
 
 ## Test modules
