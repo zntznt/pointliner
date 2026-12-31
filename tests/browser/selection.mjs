@@ -146,7 +146,8 @@ export function registerSelectionTests({ test, skip, fresh, waitFn }) {
       'folded away, Delete takes nothing and lets go': [['ctrl Kid', 'ctrl Cub', 'fold Two', 'Delete'], '- | focus page', 'One,Two[Kid,Cub],Three,Four,Five'],
       'filtered': [['ctrl One', 'ctrl Three', 'search Three'], 'Three | bar 2 selected | focus bar'],
       'filter off': [['ctrl One', 'ctrl Three', 'search Three', 'search'], 'One Three | bar 2 selected | focus bar'],
-      'Escape in the search box ends both': [['ctrl One', 'find Three', 'Escape'], '- | focus page'],
+      'leaving Search reveals the selected point': [['ctrl One', 'find Three', 'Escape'], 'One | bar 1 selected | focus page'],
+      'the next Escape clears it': [['ctrl One', 'find Three', 'Escape', 'Escape'], '- | focus page'],
       'a range takes only the rows shown': [['search T', 'ctrl Two', 'shift Three', 'search'], 'Two Three | bar 2 selected | focus bar'],
     });
     await pg.close();
@@ -186,9 +187,12 @@ export function registerSelectionTests({ test, skip, fresh, waitFn }) {
       'one Escape from the text goes out and keeps the caret': [['open Two', 'Escape'], '- | focus Kid@3'],
       'the next leaves the cursor': [['open Two', 'Escape', 'Escape'], '- | on Kid | focus list'],
       'with nothing open, Escape goes out one level': [['crumb Two', 'Escape'], '- | focus page'],
-      'from a blank line made for the zoom, all the way home': [['crumb Kid', 'Escape'], '- | focus page'],
-      'from the title, Escape goes all the way home': [['crumb Kid', 'title', 'Escape'], '- | focus page'],
-      'from the search box too, one level': [['crumb Kid', 'find x', 'Escape'], '- | focus page | in Two'],
+      // P1-3: an Escape already used by the editor, title or Search must not also act on the outline.
+      'from a blank line one level up': [['crumb Kid', 'Escape'], '- | focus page | in Two'],
+      'from the title one level up': [['crumb Kid', 'title', 'Escape'], '- | focus page | in Two'],
+      'another Escape from the parent goes home': [['crumb Kid', 'title', 'Escape', 'Escape'], '- | focus page'],
+      'leaving Search restores the blank line': [['crumb Kid', 'find x', 'Escape'], '- | focus @0 | in Kid'],
+      'then leave the blank line one level up': [['crumb Kid', 'find x', 'Escape', 'Escape'], '- | focus page | in Two'],
       'a selection goes first': [['crumb Two', 'ctrl Cub', 'Escape'], '- | focus Cub@3 | in Two'],
       'the arrows stay inside': [['crumb Two', 'ArrowUp'], '- | on Cub | focus list | in Two'],
       'undo goes back to where the change was made': [['row Three', 'Control+d', 'crumb Two', 'Control+z'], '- | on Three | focus list'],

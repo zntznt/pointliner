@@ -9337,8 +9337,16 @@ test('typing in a window keeps its own keys, one Escape closes one window, and w
   // Zoomed in with points selected: the Escape that closes a dialog is spent on it.
   await behindWindow(pg, null, { focus: null });
   await pg.evaluate(() => { zoomTo(root.children[1].id); document.activeElement?.blur(); pointSelection.toggle(root.children[1].children[0].id); openDiceDialog({ title: 'Dice', onResult() {} }); }); await settle(pg);
-  await pg.evaluate(() => ioCard.querySelector('.io-foot button').focus());   // a field stops the key itself
+  // The window must own the original path even after close. The later defaultPrevented
+  // guard also protects the selection, so observing selection alone cannot prove ownership.
+  await pg.evaluate(() => {
+    ioCard.querySelector('.io-foot button').focus();
+    document.addEventListener('keydown', e => {
+      window.closingKey = [e.key, ioBack.classList.contains('on'), keyIsForWindow(e)];
+    }, { once: true });
+  });
   await pg.keyboard.press('Escape'); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => window.closingKey), ['Escape', false, true], 'the closed window still owns the bubbling key');
   assert.deepEqual(await pg.evaluate(() => [ioBack.classList.contains('on'), pointSelection.size, !!zoomRoot.id]), [false, 1, true], 'the selection and the zoom are still there');
   // Help, save and All commands belong to the app, not to a point.
   await behindWindow(pg, WINDOWS['a dialog']); await pg.keyboard.press('Control+/'); await settle(pg);
