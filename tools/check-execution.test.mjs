@@ -103,3 +103,12 @@ test('one unedited owner pin binds planning scope to the PR and branch', () => {
   assert.throws(() => validateAnchor(anchor, complete, 42, plan.branch, files), /evidence/);
   assert.throws(() => validateAnchor(anchor, plan, 42, plan.branch, [...files, 'index.html']), /documentation/);
 });
+
+test('preflight recognizes only the successful dependency ratchet commit status', () => {
+  const accepted = { __typename: 'StatusContext', context: 'dependency-ratchet', state: 'SUCCESS' };
+  const verify = patch => preflight(complete, { ...live,
+    statusCheckRollup: [...live.statusCheckRollup, { ...accepted, ...patch }] }, receipts, base.base);
+  verify({});
+  for (const patch of [{ state: 'FAILURE' }, { state: 'PENDING' }, { context: 'other' }])
+    assert.throws(() => verify(patch));
+});
