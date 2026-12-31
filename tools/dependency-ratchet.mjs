@@ -96,7 +96,8 @@ export function compareSnapshots(before, after) {
   if (key(before.domains) !== key(after.domains)) throw Error('DOMAIN set changed: '
     + key(before.domains) + ' -> ' + key(after.domains));
   const renames = callerRenames(before, after);
-  const remap = row => ({ ...row, caller: renames.get(row.caller) ?? row.caller });
+  const remap = row => ({ ...row, caller: renames.get(row.caller) ?? row.caller,
+    target: renames.get(row.target) ?? row.target });
   const priorEdges = index([...before.edges.values()].map(remap), edgeKey);
   const priorWriters = index([...before.writers.values()].map(remap), writerKey);
   const findings = [], increases = new Map();
@@ -125,7 +126,11 @@ export function compareSnapshots(before, after) {
   for (const [name, count] of Object.entries(after.metrics)) {
     if (typeof count === 'number') delta[name] = count - before.metrics[name];
   }
-  return { findings: sorted(findings), warnings: sorted(after.warnings),
+  // Surface newly uncertain sites separately; legacy argument passing is noisy.
+  const priorWarnings = new Set(before.warnings.map(row => writerKey(remap(row))));
+  const warnings = sorted(after.warnings);
+  return { findings: sorted(findings), warnings,
+    newWarnings: warnings.filter(row => !priorWarnings.has(writerKey(row))),
     metrics: { before: before.metrics, after: after.metrics, delta } };
 }
 

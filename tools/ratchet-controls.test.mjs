@@ -111,3 +111,17 @@ test('invalid input on either side cannot yield a clean comparison', () => {
     assert.throws(() => compareScripts(valid, invalid));
   }
 });
+
+test('a unique unchanged renamed function retains its consumers, not arbitrary substitutes', () => {
+  const code = (name, value) => app('function read(){return ' + name + '()}', 'function ' + name + '(){return ' + value + '}');
+  const base = code('cost', 3);
+  clean(base, code('price', 3));
+  assert.ok(select(compareScripts(base, code('price', 4)), 'edge').length);
+});
+
+test('report only newly uncertain sites in the short summary', () => {
+  const old = writes('state[key] = 1;'), extra = writes('state[key] = 1; delete state[key];');
+  const report = compareScripts(old, extra);
+  assert.equal(report.warnings.length, 2);
+  assert.deepEqual(report.newWarnings.map(w => w.operation), ['delete']);
+});
