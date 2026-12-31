@@ -91,7 +91,6 @@ function collectVars(rootNode) {
 // Shared across rows, so a returned map is read-only (resolveNodeScope copies; nothing writes one).
 // Pack vars (plugin formula vars) are global and always precede document declarations, as before.
 let _varDeclIdxVer = -1, _varDeclIdx = null; // doc-cache: varMapAt (one walk per generation; see DOC_CACHES)
-regDocCache('varMapAt', { read: () => varDeclIndex() });
 function varMapAt(targetNode) {
   if (!targetNode) return collectVars();                 // no anchor → global map (back-compat)
   const idx = varDeclIndex(targetNode);

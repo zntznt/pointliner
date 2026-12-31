@@ -141,6 +141,41 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `aliasesOf` — A point's alternate names — the reserved `aliases` property, comma-split, trimmed,
 - `nodeNames` — Every name a point answers to: canonical title first, then aliases (deduped
 
+[`src/core/variable-declarations.mjs`](../src/core/variable-declarations.mjs)
+
+- `makeVarDeclState` — Names such as constructor and __proto__ are legal. First sight fixes order;
+
+[`src/legacy/document-model/variable-collection.js`](../src/legacy/document-model/variable-collection.js)
+
+- `collectVars`
+- `_varDeclIdxVer` — Positional variable resolution (Stage B): the map of variables visible AT a given node,
+- `varMapAt`
+- `varDeclResolved` — The resolveVarDefs result after the first k declaring points, cached per k. Each builds on the
+- `varDeclIndex` — One depth-first walk: steps[i] = the add() calls of the i-th declaring point, in token order;
+- `varDeclState` — The accumulator after pack vars and the first k declaring points: what both positional readers
+
+[`src/legacy/document-model/variable-resolution.js`](../src/legacy/document-model/variable-resolution.js)
+
+- `collectNodeDecls` — Pull a node's variable DECLARATIONS (name → expr, with frozen pick value) into the
+- `_posVarMapCacheVer` — #767: per-pill POSITIONAL variable maps for a point that declares a variable in its OWN text.
+- `renderPosVarMaps`
+- `VAR_DISTS_KEY` — #952: THE DISTRIBUTION LANE. A variable may hold an uncertain quantity ({cost := 100 to 200}),
+- `varDistsOf`
+- `declInCycle` — #1870: is THIS declaration in a loop? Only when its own expression reads a looping name: an earlier,
+- `attachVarDists`
+- `varDistRec` — A distribution record for a name visible in `vars`, or null. Positional by construction: the
+- `varLaneRec` — G5: the lane also carries a CAPTURED ROLL ({c := 2d10}): its total is the number in `resolved`,
+- `varRollFaces` — G5: the faces of the captured roll `name` visible in `vars`, or null when it is not one.
+
+[`src/core/variable-resolution.mjs`](../src/core/variable-resolution.mjs)
+
+- `resolveVariableDefinitions` — Replay unchanged declarations by resolving their reads in order, preserving key order and cycles.
+
+[`src/legacy/document-model/variable-resolution.js`](../src/legacy/document-model/variable-resolution.js)
+
+- `variableResolutionScope`
+- `resolveVarDefs`
+
 # Point semantics: to-dos, progress, pills
 
 ## TODO states & priorities (Org-style)
@@ -576,41 +611,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `exprNamesVar` — Walk the entire tree in document order, evaluating each [[var:KEY]] token's
 - `orphanedVarRefCount`
 - `freezeOrphanNote` — #1146: the sentence appended to the freeze's own confirmation. Empty when nothing broke, so
-
-[`src/core/variable-declarations.mjs`](../src/core/variable-declarations.mjs)
-
-- `makeVarDeclState` — Names such as constructor and __proto__ are legal. First sight fixes order;
-
-[`src/legacy/units-appearance-dates/variable-collection.js`](../src/legacy/units-appearance-dates/variable-collection.js)
-
-- `collectVars`
-- `_varDeclIdxVer` — Positional variable resolution (Stage B): the map of variables visible AT a given node,
-- `varMapAt`
-- `varDeclResolved` — The resolveVarDefs result after the first k declaring points, cached per k. Each builds on the
-- `varDeclIndex` — One depth-first walk: steps[i] = the add() calls of the i-th declaring point, in token order;
-- `varDeclState` — The accumulator after pack vars and the first k declaring points: what both positional readers
-
-[`src/legacy/units-appearance-dates/variable-resolution.js`](../src/legacy/units-appearance-dates/variable-resolution.js)
-
-- `collectNodeDecls` — Pull a node's variable DECLARATIONS (name → expr, with frozen pick value) into the
-- `_posVarMapCacheVer` — #767: per-pill POSITIONAL variable maps for a point that declares a variable in its OWN text.
-- `renderPosVarMaps`
-- `VAR_DISTS_KEY` — #952: THE DISTRIBUTION LANE. A variable may hold an uncertain quantity ({cost := 100 to 200}),
-- `varDistsOf`
-- `declInCycle` — #1870: is THIS declaration in a loop? Only when its own expression reads a looping name: an earlier,
-- `attachVarDists`
-- `varDistRec` — A distribution record for a name visible in `vars`, or null. Positional by construction: the
-- `varLaneRec` — G5: the lane also carries a CAPTURED ROLL ({c := 2d10}): its total is the number in `resolved`,
-- `varRollFaces` — G5: the faces of the captured roll `name` visible in `vars`, or null when it is not one.
-
-[`src/core/variable-resolution.mjs`](../src/core/variable-resolution.mjs)
-
-- `resolveVariableDefinitions` — Replay unchanged declarations by resolving their reads in order, preserving key order and cycles.
-
-[`src/legacy/units-appearance-dates/variable-resolution.js`](../src/legacy/units-appearance-dates/variable-resolution.js)
-
-- `variableResolutionScope`
-- `resolveVarDefs`
 
 [`src/legacy/units-appearance-dates/migrations.js`](../src/legacy/units-appearance-dates/migrations.js)
 

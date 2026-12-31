@@ -183,7 +183,7 @@ test('column reduction delegates to the same reducer as ordinary totals', () => 
 });
 
 test('variable scope adapters isolate lookup from document state and caches', () => {
-  const read = file => readFileSync(new URL('../src/legacy/units-appearance-dates/' + file, import.meta.url), 'utf8');
+  const read = file => readFileSync(new URL('../src/legacy/document-model/' + file, import.meta.url), 'utf8');
   const check = code => checkDependencies(code, {
     variableResolutionScope: ['Proxy'],
     resolveVarDefs: ['resolveVariableDefinitions', 'evalMath', 'variableResolutionScope'],

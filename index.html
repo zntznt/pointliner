@@ -3979,6 +3979,346 @@ function nodeNames(node) {
   }
   return out;
 }
+// Names such as constructor and __proto__ are legal. First sight fixes order;
+// each later declaration replaces the expression and all optional records.
+function makeVarDeclState(packDefs = []) {
+  const defs = Object.create(null), pickVals = Object.create(null), dists = Object.create(null), order = [];
+  const propScopes = Object.create(null);
+  const add = (nm, expr, pick, dist, ps) => {
+    if (!(nm in defs)) order.push(nm);
+    defs[nm] = expr;
+    if (pick !== undefined) pickVals[nm] = pick; else delete pickVals[nm];
+    if (dist !== undefined) dists[nm] = dist; else delete dists[nm];
+    if (ps) propScopes[nm] = ps; else delete propScopes[nm];
+    return nm;
+  };
+  for (const pv of packDefs) {
+    add(pv.name.toLowerCase(), pv.expr, pv.kind === 'pick' ? String(pv.rolled ?? '') : undefined);
+  }
+  return { defs, pickVals, dists, order, propScopes, add };
+}
+
+function collectVars(rootNode) {
+  const useCache = rootNode === undefined;
+  if (useCache) rootNode = root;
+  if (useCache && _varsCacheVer === _varsVer) return _varsCached;
+  const { defs, pickVals, dists, order, propScopes, add } = makeVarDeclState(packVarDefs(rootNode?.plugins));
+  const lastKeyForName = Object.create(null); // name -> key of last declaration seen
+  const allKeysForName = Object.create(null); // name -> [all keys seen]
+  // Ordered event stream for positional shadowing: each declaration and each reference,
+  // in document order, as { name, key, isDecl }. A declaration is "shadowed" (dead) only if
+  // NO reference falls in its range — between it and the next same-name declaration (Stage B).
+  const events = [];
+  const ancStack = [];   // #1657: props at each name's declaring point
+  // #1870: per name, the last declaration whose expression does not read the name itself. A later
+  // `{hp := hp - 1}` loops, and that must not erase a valid `{hp := 10}` for every doc-wide reader.
+  const stable = Object.create(null);
+  function gather(node) {
+    const re = /\[\[var:([a-z0-9]+)\]\]/gi;
+    let m, ps;
+    while ((m = re.exec(node.text)) !== null) {
+      const v = node.vars?.find(v => v.key === m[1]);
+      if (!v?.name) continue;
+      const nm = v.name.toLowerCase();
+      if (v.expr) {              // declaration
+        const pick = v.kind === 'pick' ? String(v.rolled ?? '') : undefined;
+        const lane = varLaneRec(v);
+        ps ??= resolveNodeScope(node, ancStack.slice().reverse());
+        add(nm, v.expr, pick, lane, ps);
+        if (v.kind === 'pick' || !exprNamesVar(v.expr, nm)) stable[nm] = { expr: v.expr, pick, lane, ps };
+        lastKeyForName[nm] = v.key;
+        (allKeysForName[nm] ||= []).push(v.key);
+        events.push({ name: nm, key: v.key, isDecl: true });
+      } else {                  // display-only reference
+        events.push({ name: nm, key: v.key, isDecl: false });
+      }
+    }
+    // A variable base projects its rows as dotted defs at ITS document position (the same
+    // last-wins ordering as any declaration). Not pushed into `events`: there is no
+    // per-name [[var:]] pill to shadow-mark (cosmetic gap, documented in bases-direction).
+    if (isVarBase(node)) {
+      for (const d of varBaseDefsMemo(node)) add(d.name, d.expr, d.pick);
+    }
+    ancStack.push(node);
+    for (const c of node.children) gather(c);
+    ancStack.pop();
+  }
+  if (rootNode?.children) for (const c of rootNode.children) gather(c);
+  let { resolved, cycles } = resolveVarDefs(defs, pickVals, order, propScopes);
+  // #1870: a name whose last declaration loops reads its last declaration that does not, document-wide.
+  // The loop stays in `cycles`, so the looping pill and the panel still say so.
+  const back = [...cycles].filter(nm => stable[nm] && stable[nm].expr !== defs[nm]);
+  if (back.length) {
+    const d2 = Object.assign(Object.create(null), defs);   // defs stays the active exprs the panel shows
+    for (const nm of back) {
+      const st = stable[nm];
+      d2[nm] = st.expr;
+      if (st.pick !== undefined) pickVals[nm] = st.pick; else delete pickVals[nm];
+      if (st.lane) dists[nm] = st.lane; else delete dists[nm];
+      if (st.ps) propScopes[nm] = st.ps; else delete propScopes[nm];
+    }
+    resolved = resolveVarDefs(d2, pickVals, order, propScopes).resolved;
+  }
+  attachVarDists(resolved, dists);
+  // Only the live-document pass owns the display globals. An explicit-root call
+  // (e.g. workspace search resolving a FOREIGN doc's vars) must not clobber them:
+  // the next live collectVars() returns early on the still-valid cache and never
+  // refreshes these, so a foreign write would persist into the current doc's var
+  // panel / pill markers until the next markDirty().
+  if (useCache) {
+    _varShadowedKeys = shadowedDeclKeys(events);
+    _varActiveExprs  = defs;
+    _varCycles       = cycles;
+    _varsCacheVer = _varsVer; _varsCached = resolved;
+  }
+  return resolved;
+}
+
+// Positional variable resolution (Stage B): the map of variables visible AT a given node,
+// i.e. resolved from only the declarations that PRECEDE targetNode in document (depth-first)
+// order, nearest-preceding winning. A {name} reference reads the last declaration of `name`
+// above it, not one global value — so the same name can hold different values at different
+// points in the document (the deliberate model change recorded in
+// guidance/typed-var-declaration-proposal.md §9 / generation-direction.md §2).
+//
+// The map at a node depends only on HOW MANY declaring points precede it (its own included), so
+// varDeclIndex walks the document once per _varsVer generation and the resolved maps are cached by
+// that count: every row between two declarations shares one map, and a document that declares
+// nothing resolves once. (A walk per node is O(position), and one edit reads hundreds of nodes, the
+// window's rows plus the backlinks scan's pill-bearing points: guidance/performance.md, "varMapAt".)
+// Shared across rows, so a returned map is read-only (resolveNodeScope copies; nothing writes one).
+// Pack vars (plugin formula vars) are global and always precede document declarations, as before.
+let _varDeclIdxVer = -1, _varDeclIdx = null; // doc-cache: varMapAt (one walk per generation; see DOC_CACHES)
+function varMapAt(targetNode) {
+  if (!targetNode) return collectVars();                 // no anchor → global map (back-compat)
+  const idx = varDeclIndex(targetNode);
+  // own declarations count ({a:=5}{a} in one point resolves); a point outside the tree sees them all
+  return varDeclResolved(idx, idx.at.get(targetNode)?.[1] ?? idx.steps.length).resolved;
+}
+// The resolveVarDefs result after the first k declaring points, cached per k. Each builds on the
+// nearest cached count below it, so only the names declared in between (and their readers) evaluate.
+function varDeclResolved(idx, k) {
+  let rec = idx.maps.get(k);
+  if (rec) return rec;
+  let j = -1;
+  for (const c of idx.maps.keys()) if (c < k && c > j) j = c;
+  const prev = idx.maps.get(j), s = varDeclState(idx, k);
+  rec = resolveVarDefs(s.defs, s.pickVals, s.order, s.propScopes, prev, prev && idx.steps.slice(j, k).flatMap(st => st.map(a => a[0])));
+  attachVarDists(rec.resolved, s.dists);
+  idx.maps.set(k, rec);
+  return rec;
+}
+// One depth-first walk: steps[i] = the add() calls of the i-th declaring point, in token order;
+// at(node) = [declaring points strictly before node, ... at or before it]. Rebuilt on a new
+// generation, a new root, or a target the walk never met (a point added before the bump).
+function varDeclIndex(target) {
+  if (_varDeclIdxVer !== _varsVer || _varDeclIdx.root !== root || (target && !_varDeclIdx.at.has(target))) {
+    const steps = [], at = new Map(), anc = [];   // anc: #1657, nearest-first
+    (function walk(node) {
+      if (!node) return;
+      const mine = [], before = steps.length;
+      collectNodeDecls(node, (...a) => mine.push(a), anc);
+      if (mine.length) steps.push(mine);
+      at.set(node, [before, steps.length]);
+      if (node !== root) anc.unshift(node);
+      for (const c of node.children || []) walk(c);
+      if (node !== root) anc.shift();
+    })(root);
+    _varDeclIdx = { root, steps, at, maps: new Map() }; _varDeclIdxVer = _varsVer;
+  }
+  return _varDeclIdx;
+}
+// The accumulator after pack vars and the first k declaring points: what both positional readers
+// resolve from (renderPosVarMaps keeps adding the point's own declarations token by token).
+function varDeclState(idx, k) {
+  const state = makeVarDeclState(packVarDefs(root?.plugins));
+  for (let i = 0; i < k; i++) for (const a of idx.steps[i]) state.add(...a);
+  return state;
+}
+
+// Pull a node's variable DECLARATIONS (name → expr, with frozen pick value) into the
+// accumulator via `add(name, expr, pickVal|undefined)`, in the token order they appear in
+// the text. Mirrors collectVars' gather for one node. Display-only refs (empty expr) skipped.
+// `anc` (nearest-first) gives each declaration the props of its point (#1657), passed as add's 5th arg.
+function collectNodeDecls(node, add, anc = []) {
+  const re = /\[\[var:([a-z0-9]+)\]\]/gi;
+  let m, ps;
+  while ((m = re.exec(node.text || '')) !== null) {
+    const v = node.vars?.find(v => v.key === m[1]);
+    if (v?.name && v.expr) add(v.name.toLowerCase(), v.expr, v.kind === 'pick' ? String(v.rolled ?? '') : undefined,
+                               varLaneRec(v), ps ??= resolveNodeScope(node, anc));
+  }
+  // A variable base is a declaration site like any other: its projected rows enter the
+  // positional walk here (covers varMapAt AND renderPosVarMaps), after the node's own
+  // token decls. Guarded so a plain or query base contributes nothing.
+  if (isVarBase(node)) {
+    for (const d of varBaseDefsMemo(node)) add(d.name, d.expr, d.pick);
+  }
+}
+
+// #767: per-pill POSITIONAL variable maps for a point that declares a variable in its OWN text.
+// varMapAt gives one map per point (this point's own declarations collapsed last-wins), but the
+// model is nearest-declaration-ABOVE-the-reference — which, within a single point, means a {name}
+// reads only the declarations that appear before ITS token, and a reference before its declaration
+// sees nothing. So resolve, per inline-able token, the vars visible AT that token: every declaration
+// in points above (all precede every token here), plus this point's own declarations appearing
+// before the token. resolveVarDefs eagerly snapshots, so `defs` can grow in place between tokens.
+// Returns Map(key -> resolved map), or null for the common point that declares nothing inline —
+// every pill then shares varMapAt(node), an identical result at zero extra cost. Cached on _varsVer.
+let _posVarMapCacheVer = -1, _posVarMapCache = new Map(); // doc-cache: renderPosVarMaps (per-node; see DOC_CACHES)
+function renderPosVarMaps(node) {
+  if (!node || !(node.vars || []).some(v => v.name && v.expr && node.text.includes('[[var:' + v.key + ']]'))) return null;
+  if (_posVarMapCacheVer !== _varsVer) { _posVarMapCache = new Map(); _posVarMapCacheVer = _varsVer; }
+  if (node.id != null && _posVarMapCache.has(node.id)) return _posVarMapCache.get(node.id);
+  // every declaration from the points ABOVE this one (document order), from the shared index
+  const idx = varDeclIndex(node), k = idx.at.get(node)?.[0] ?? idx.steps.length;
+  const byKey = new Map(), ownProps = resolveNodeScope(node, ancestorsOf(node));
+  const RE = /\[\[(dice|math|var|grammar|est|markov|seq|query):([a-z0-9]+)\]\]/gi;
+  // Each token builds on the map before it; a token with no declaration since then shares that map
+  // (maps are read-only), and the first one is varMapAt's map for the points above.
+  let m, st = null, cur = varDeclResolved(idx, k), pending = [];
+  while ((m = RE.exec(node.text || '')) !== null) {
+    if (pending.length) {
+      st ??= varDeclState(idx, k);
+      const changed = pending.map(a => st.add(...a)); pending = [];
+      cur = resolveVarDefs(st.defs, st.pickVals, st.order, st.propScopes, cur, changed);
+      // the dists lane is a snapshot too — copy it, or every token would share the final map (#952)
+      attachVarDists(cur.resolved, Object.assign(Object.create(null), st.dists));
+    }
+    byKey.set(m[2], cur.resolved);
+    if (m[1] === 'var') {                                              // a declaration adds itself, so a
+      const v = node.vars?.find(x => x.key === m[2]);                  // LATER ref sees it, an earlier one not
+      if (v?.name && v.expr) pending.push([v.name.toLowerCase(), v.expr, v.kind === 'pick' ? String(v.rolled ?? '') : undefined,
+                                           varLaneRec(v), ownProps]);
+    }
+  }
+  if (node.id != null) _posVarMapCache.set(node.id, byKey);
+  return byKey;
+}
+
+// #952: THE DISTRIBUTION LANE. A variable may hold an uncertain quantity ({cost := 100 to 200}),
+// and that value is not a number or a string — it is a distribution. resolveVarDefs' contract is
+// `number | string` and every consumer assumes it (evalMath, mathErrorReason, formatVarValue,
+// vpRow, parseDice, computeTable, aggregateVarBaseColumn, the OPML round-trip), so a distribution
+// must NOT enter `resolved`. It rides a SIBLING channel instead, the way frozen picks already do.
+//
+// The channel is a non-enumerable property on the resolved map rather than a fourth return value,
+// so every existing call site that passes `resolved` around as `vars` carries the lane for free
+// and no signature changes. The key holds a '#' — illegal in a variable name (VAR_NAME_RE), so it
+// can never collide with a declared variable, and non-enumerable keeps it out of Object.keys /
+// JSON.stringify (the var panel's change signature, the base preview).
+const VAR_DISTS_KEY = '#dists';
+function varDistsOf(vars) {
+  return (vars && typeof vars === 'object' && vars[VAR_DISTS_KEY]) || null;
+}
+// #1870: is THIS declaration in a loop? Only when its own expression reads a looping name: an earlier,
+// valid `{hp := 10}` of a name that `{hp := hp - 1}` later loops is not, and keeps its value. Pure.
+function declInCycle(name, expr, cycles) {
+  return !!cycles?.has(String(name || '').toLowerCase()) && [...cycles].some(c => exprNamesVar(expr, c));
+}
+function attachVarDists(resolved, dists) {
+  if (dists && Object.keys(dists).length) {
+    Object.defineProperty(resolved, VAR_DISTS_KEY, { value: dists, enumerable: false, configurable: true });
+  }
+  return resolved;
+}
+// A distribution record for a name visible in `vars`, or null. Positional by construction: the
+// lane is built by the same walk that builds `resolved`, so a name resolves to the NEAREST
+// declaration above the reader. That is what makes correlation scope to the declaration rather
+// than to the name — a later redeclaration is a different record with its own seed.
+function varDistRec(vars, name) {
+  const d = varDistsOf(vars);
+  const rec = d && d[String(name || '').toLowerCase()];
+  return rec && rec.kind === 'dist' ? rec : null;
+}
+// G5: the lane also carries a CAPTURED ROLL ({c := 2d10}): its total is the number in `resolved`,
+// and its faces ride here, so face(c, n) can read one die. The record a declaration puts in the
+// lane, or undefined for a kind that rides `resolved` alone.
+function varLaneRec(v) {
+  return v && (v.kind === 'dist' || (v.kind === 'pick' && Array.isArray(v.faces))) ? v : undefined;
+}
+// G5: the faces of the captured roll `name` visible in `vars`, or null when it is not one.
+function varRollFaces(vars, name) {
+  const d = varDistsOf(vars);
+  const rec = d && d[String(name || '').toLowerCase()];
+  return rec && rec.kind === 'pick' && Array.isArray(rec.faces) ? rec.faces : null;
+}
+
+// Replay unchanged declarations by resolving their reads in order, preserving key order and cycles.
+function resolveVariableDefinitions(defs, pickVals, order, propScopes, prev, changed, evaluate, makeScope) {
+  const resolved = Object.create(null);
+  const memo = Object.create(null); // Includes failures as own keys with value undefined.
+  const stack = [];
+  const cycles = new Set();
+  // deps: per name, what its expression looked up (seen) and, in order, what it resolved (gets)
+  const deps = Object.create(null);
+  const note = (l, get) => {
+    const d = deps[stack[stack.length - 1]] ??= { gets: [], seen: [] };
+    d.seen.push(l); if (get) d.gets.push(l);
+    return l;
+  };
+  // rev: name -> the names whose expression looked it up, shared down a chain of results. It only
+  // grows (a redeclared name keeps its old edges), which can over-mark a name dirty, never under-mark.
+  const rev = prev?.rev ?? Object.create(null);
+  let dirty = null;
+  if (prev) {   // the changed names and everything that looked one up, transitively
+    dirty = new Set(changed);
+    for (const nm of dirty) for (const r of rev[nm] || []) dirty.add(r);
+  }
+  const has = k => typeof k === 'string' && note(k.toLowerCase()) in defs;
+  const get = k => resolve(note(String(k).toLowerCase(), true));
+  const scope = makeScope(has, get);
+  const scopeOf = name => {
+    const ps = propScopes?.[name];
+    if (!ps || !Object.keys(ps).length) return scope;
+    // A property shadows a variable without recording a dependency on it.
+    return makeScope(
+      k => typeof k === 'string' && (k.toLowerCase() in ps || note(k.toLowerCase()) in defs),
+      k => { const l = String(k).toLowerCase(); return l in ps ? ps[l] : resolve(note(l, true)); },
+    );
+  };
+  function resolve(name) {
+    if (name in memo) return memo[name];
+    // Never reroll a frozen pick. Only nonblank finite numeric strings become numbers.
+    if (name in pickVals) {
+      const s = pickVals[name];
+      const n = (typeof s === 'string' && s.trim() !== '' && Number.isFinite(Number(s))) ? Number(s) : s;
+      memo[name] = n; resolved[name] = n; return n;
+    }
+    if (!(name in defs)) return undefined;
+    const idx = stack.indexOf(name);
+    if (idx !== -1) {                       // cycle: flag the whole loop, bail
+      for (let i = idx; i < stack.length; i++) cycles.add(stack[i]);
+      cycles.add(name);
+      return undefined;
+    }
+    stack.push(name);
+    let val, ok;
+    if (dirty && !dirty.has(name) && name in prev.memo) {
+      const d = prev.deps[name];
+      if (d) for (const g of (deps[name] = d).gets) resolve(g);
+      val = prev.memo[name]; ok = val !== undefined;   // prev.memo holds only finite numbers or undefined
+    } else {
+      val = evaluate(defs[name], scopeOf(name)); ok = val !== null && isFinite(val);
+      for (const l of deps[name]?.seen || []) (rev[l] ??= new Set()).add(name);
+    }
+    stack.pop();
+    ok = ok && !cycles.has(name);
+    memo[name] = ok ? val : undefined;
+    if (ok) resolved[name] = val;
+    return memo[name];
+  }
+  for (const nm of order) resolve(nm);
+  return { resolved, cycles, memo, deps, rev };
+}
+
+function variableResolutionScope(has, get) {
+  return new Proxy({}, { has: (_, k) => has(k), get: (_, k) => get(k) });
+}
+
+function resolveVarDefs(defs, pickVals, order, propScopes, prev, changed) {
+  return resolveVariableDefinitions(defs, pickVals, order, propScopes, prev, changed, evalMath, variableResolutionScope);
+}
 
 
 // ═════════════ DOMAIN: Point semantics: to-dos, progress, pills ═════════════
@@ -7965,348 +8305,8 @@ function freezeOrphanNote(name, n) {
   if (!n || n < 1) return '';
   return ` ${n} point${n === 1 ? '' : 's'} using ${name} now show${n === 1 ? 's' : ''} no value. Undo to put it back.`;
 }
-// Names such as constructor and __proto__ are legal. First sight fixes order;
-// each later declaration replaces the expression and all optional records.
-function makeVarDeclState(packDefs = []) {
-  const defs = Object.create(null), pickVals = Object.create(null), dists = Object.create(null), order = [];
-  const propScopes = Object.create(null);
-  const add = (nm, expr, pick, dist, ps) => {
-    if (!(nm in defs)) order.push(nm);
-    defs[nm] = expr;
-    if (pick !== undefined) pickVals[nm] = pick; else delete pickVals[nm];
-    if (dist !== undefined) dists[nm] = dist; else delete dists[nm];
-    if (ps) propScopes[nm] = ps; else delete propScopes[nm];
-    return nm;
-  };
-  for (const pv of packDefs) {
-    add(pv.name.toLowerCase(), pv.expr, pv.kind === 'pick' ? String(pv.rolled ?? '') : undefined);
-  }
-  return { defs, pickVals, dists, order, propScopes, add };
-}
-
-function collectVars(rootNode) {
-  const useCache = rootNode === undefined;
-  if (useCache) rootNode = root;
-  if (useCache && _varsCacheVer === _varsVer) return _varsCached;
-  const { defs, pickVals, dists, order, propScopes, add } = makeVarDeclState(packVarDefs(rootNode?.plugins));
-  const lastKeyForName = Object.create(null); // name -> key of last declaration seen
-  const allKeysForName = Object.create(null); // name -> [all keys seen]
-  // Ordered event stream for positional shadowing: each declaration and each reference,
-  // in document order, as { name, key, isDecl }. A declaration is "shadowed" (dead) only if
-  // NO reference falls in its range — between it and the next same-name declaration (Stage B).
-  const events = [];
-  const ancStack = [];   // #1657: props at each name's declaring point
-  // #1870: per name, the last declaration whose expression does not read the name itself. A later
-  // `{hp := hp - 1}` loops, and that must not erase a valid `{hp := 10}` for every doc-wide reader.
-  const stable = Object.create(null);
-  function gather(node) {
-    const re = /\[\[var:([a-z0-9]+)\]\]/gi;
-    let m, ps;
-    while ((m = re.exec(node.text)) !== null) {
-      const v = node.vars?.find(v => v.key === m[1]);
-      if (!v?.name) continue;
-      const nm = v.name.toLowerCase();
-      if (v.expr) {              // declaration
-        const pick = v.kind === 'pick' ? String(v.rolled ?? '') : undefined;
-        const lane = varLaneRec(v);
-        ps ??= resolveNodeScope(node, ancStack.slice().reverse());
-        add(nm, v.expr, pick, lane, ps);
-        if (v.kind === 'pick' || !exprNamesVar(v.expr, nm)) stable[nm] = { expr: v.expr, pick, lane, ps };
-        lastKeyForName[nm] = v.key;
-        (allKeysForName[nm] ||= []).push(v.key);
-        events.push({ name: nm, key: v.key, isDecl: true });
-      } else {                  // display-only reference
-        events.push({ name: nm, key: v.key, isDecl: false });
-      }
-    }
-    // A variable base projects its rows as dotted defs at ITS document position (the same
-    // last-wins ordering as any declaration). Not pushed into `events`: there is no
-    // per-name [[var:]] pill to shadow-mark (cosmetic gap, documented in bases-direction).
-    if (isVarBase(node)) {
-      for (const d of varBaseDefsMemo(node)) add(d.name, d.expr, d.pick);
-    }
-    ancStack.push(node);
-    for (const c of node.children) gather(c);
-    ancStack.pop();
-  }
-  if (rootNode?.children) for (const c of rootNode.children) gather(c);
-  let { resolved, cycles } = resolveVarDefs(defs, pickVals, order, propScopes);
-  // #1870: a name whose last declaration loops reads its last declaration that does not, document-wide.
-  // The loop stays in `cycles`, so the looping pill and the panel still say so.
-  const back = [...cycles].filter(nm => stable[nm] && stable[nm].expr !== defs[nm]);
-  if (back.length) {
-    const d2 = Object.assign(Object.create(null), defs);   // defs stays the active exprs the panel shows
-    for (const nm of back) {
-      const st = stable[nm];
-      d2[nm] = st.expr;
-      if (st.pick !== undefined) pickVals[nm] = st.pick; else delete pickVals[nm];
-      if (st.lane) dists[nm] = st.lane; else delete dists[nm];
-      if (st.ps) propScopes[nm] = st.ps; else delete propScopes[nm];
-    }
-    resolved = resolveVarDefs(d2, pickVals, order, propScopes).resolved;
-  }
-  attachVarDists(resolved, dists);
-  // Only the live-document pass owns the display globals. An explicit-root call
-  // (e.g. workspace search resolving a FOREIGN doc's vars) must not clobber them:
-  // the next live collectVars() returns early on the still-valid cache and never
-  // refreshes these, so a foreign write would persist into the current doc's var
-  // panel / pill markers until the next markDirty().
-  if (useCache) {
-    _varShadowedKeys = shadowedDeclKeys(events);
-    _varActiveExprs  = defs;
-    _varCycles       = cycles;
-    _varsCacheVer = _varsVer; _varsCached = resolved;
-  }
-  return resolved;
-}
-
-// Positional variable resolution (Stage B): the map of variables visible AT a given node,
-// i.e. resolved from only the declarations that PRECEDE targetNode in document (depth-first)
-// order, nearest-preceding winning. A {name} reference reads the last declaration of `name`
-// above it, not one global value — so the same name can hold different values at different
-// points in the document (the deliberate model change recorded in
-// guidance/typed-var-declaration-proposal.md §9 / generation-direction.md §2).
-//
-// The map at a node depends only on HOW MANY declaring points precede it (its own included), so
-// varDeclIndex walks the document once per _varsVer generation and the resolved maps are cached by
-// that count: every row between two declarations shares one map, and a document that declares
-// nothing resolves once. (A walk per node is O(position), and one edit reads hundreds of nodes, the
-// window's rows plus the backlinks scan's pill-bearing points: guidance/performance.md, "varMapAt".)
-// Shared across rows, so a returned map is read-only (resolveNodeScope copies; nothing writes one).
-// Pack vars (plugin formula vars) are global and always precede document declarations, as before.
-let _varDeclIdxVer = -1, _varDeclIdx = null; // doc-cache: varMapAt (one walk per generation; see DOC_CACHES)
 regDocCache('varMapAt', { read: () => varDeclIndex() });
-function varMapAt(targetNode) {
-  if (!targetNode) return collectVars();                 // no anchor → global map (back-compat)
-  const idx = varDeclIndex(targetNode);
-  // own declarations count ({a:=5}{a} in one point resolves); a point outside the tree sees them all
-  return varDeclResolved(idx, idx.at.get(targetNode)?.[1] ?? idx.steps.length).resolved;
-}
-// The resolveVarDefs result after the first k declaring points, cached per k. Each builds on the
-// nearest cached count below it, so only the names declared in between (and their readers) evaluate.
-function varDeclResolved(idx, k) {
-  let rec = idx.maps.get(k);
-  if (rec) return rec;
-  let j = -1;
-  for (const c of idx.maps.keys()) if (c < k && c > j) j = c;
-  const prev = idx.maps.get(j), s = varDeclState(idx, k);
-  rec = resolveVarDefs(s.defs, s.pickVals, s.order, s.propScopes, prev, prev && idx.steps.slice(j, k).flatMap(st => st.map(a => a[0])));
-  attachVarDists(rec.resolved, s.dists);
-  idx.maps.set(k, rec);
-  return rec;
-}
-// One depth-first walk: steps[i] = the add() calls of the i-th declaring point, in token order;
-// at(node) = [declaring points strictly before node, ... at or before it]. Rebuilt on a new
-// generation, a new root, or a target the walk never met (a point added before the bump).
-function varDeclIndex(target) {
-  if (_varDeclIdxVer !== _varsVer || _varDeclIdx.root !== root || (target && !_varDeclIdx.at.has(target))) {
-    const steps = [], at = new Map(), anc = [];   // anc: #1657, nearest-first
-    (function walk(node) {
-      if (!node) return;
-      const mine = [], before = steps.length;
-      collectNodeDecls(node, (...a) => mine.push(a), anc);
-      if (mine.length) steps.push(mine);
-      at.set(node, [before, steps.length]);
-      if (node !== root) anc.unshift(node);
-      for (const c of node.children || []) walk(c);
-      if (node !== root) anc.shift();
-    })(root);
-    _varDeclIdx = { root, steps, at, maps: new Map() }; _varDeclIdxVer = _varsVer;
-  }
-  return _varDeclIdx;
-}
-// The accumulator after pack vars and the first k declaring points: what both positional readers
-// resolve from (renderPosVarMaps keeps adding the point's own declarations token by token).
-function varDeclState(idx, k) {
-  const state = makeVarDeclState(packVarDefs(root?.plugins));
-  for (let i = 0; i < k; i++) for (const a of idx.steps[i]) state.add(...a);
-  return state;
-}
-
-// Pull a node's variable DECLARATIONS (name → expr, with frozen pick value) into the
-// accumulator via `add(name, expr, pickVal|undefined)`, in the token order they appear in
-// the text. Mirrors collectVars' gather for one node. Display-only refs (empty expr) skipped.
-// `anc` (nearest-first) gives each declaration the props of its point (#1657), passed as add's 5th arg.
-function collectNodeDecls(node, add, anc = []) {
-  const re = /\[\[var:([a-z0-9]+)\]\]/gi;
-  let m, ps;
-  while ((m = re.exec(node.text || '')) !== null) {
-    const v = node.vars?.find(v => v.key === m[1]);
-    if (v?.name && v.expr) add(v.name.toLowerCase(), v.expr, v.kind === 'pick' ? String(v.rolled ?? '') : undefined,
-                               varLaneRec(v), ps ??= resolveNodeScope(node, anc));
-  }
-  // A variable base is a declaration site like any other: its projected rows enter the
-  // positional walk here (covers varMapAt AND renderPosVarMaps), after the node's own
-  // token decls. Guarded so a plain or query base contributes nothing.
-  if (isVarBase(node)) {
-    for (const d of varBaseDefsMemo(node)) add(d.name, d.expr, d.pick);
-  }
-}
-
-// #767: per-pill POSITIONAL variable maps for a point that declares a variable in its OWN text.
-// varMapAt gives one map per point (this point's own declarations collapsed last-wins), but the
-// model is nearest-declaration-ABOVE-the-reference — which, within a single point, means a {name}
-// reads only the declarations that appear before ITS token, and a reference before its declaration
-// sees nothing. So resolve, per inline-able token, the vars visible AT that token: every declaration
-// in points above (all precede every token here), plus this point's own declarations appearing
-// before the token. resolveVarDefs eagerly snapshots, so `defs` can grow in place between tokens.
-// Returns Map(key -> resolved map), or null for the common point that declares nothing inline —
-// every pill then shares varMapAt(node), an identical result at zero extra cost. Cached on _varsVer.
-let _posVarMapCacheVer = -1, _posVarMapCache = new Map(); // doc-cache: renderPosVarMaps (per-node; see DOC_CACHES)
 regDocCache('renderPosVarMaps', {});
-function renderPosVarMaps(node) {
-  if (!node || !(node.vars || []).some(v => v.name && v.expr && node.text.includes('[[var:' + v.key + ']]'))) return null;
-  if (_posVarMapCacheVer !== _varsVer) { _posVarMapCache = new Map(); _posVarMapCacheVer = _varsVer; }
-  if (node.id != null && _posVarMapCache.has(node.id)) return _posVarMapCache.get(node.id);
-  // every declaration from the points ABOVE this one (document order), from the shared index
-  const idx = varDeclIndex(node), k = idx.at.get(node)?.[0] ?? idx.steps.length;
-  const byKey = new Map(), ownProps = resolveNodeScope(node, ancestorsOf(node));
-  const RE = /\[\[(dice|math|var|grammar|est|markov|seq|query):([a-z0-9]+)\]\]/gi;
-  // Each token builds on the map before it; a token with no declaration since then shares that map
-  // (maps are read-only), and the first one is varMapAt's map for the points above.
-  let m, st = null, cur = varDeclResolved(idx, k), pending = [];
-  while ((m = RE.exec(node.text || '')) !== null) {
-    if (pending.length) {
-      st ??= varDeclState(idx, k);
-      const changed = pending.map(a => st.add(...a)); pending = [];
-      cur = resolveVarDefs(st.defs, st.pickVals, st.order, st.propScopes, cur, changed);
-      // the dists lane is a snapshot too — copy it, or every token would share the final map (#952)
-      attachVarDists(cur.resolved, Object.assign(Object.create(null), st.dists));
-    }
-    byKey.set(m[2], cur.resolved);
-    if (m[1] === 'var') {                                              // a declaration adds itself, so a
-      const v = node.vars?.find(x => x.key === m[2]);                  // LATER ref sees it, an earlier one not
-      if (v?.name && v.expr) pending.push([v.name.toLowerCase(), v.expr, v.kind === 'pick' ? String(v.rolled ?? '') : undefined,
-                                           varLaneRec(v), ownProps]);
-    }
-  }
-  if (node.id != null) _posVarMapCache.set(node.id, byKey);
-  return byKey;
-}
-
-// #952: THE DISTRIBUTION LANE. A variable may hold an uncertain quantity ({cost := 100 to 200}),
-// and that value is not a number or a string — it is a distribution. resolveVarDefs' contract is
-// `number | string` and every consumer assumes it (evalMath, mathErrorReason, formatVarValue,
-// vpRow, parseDice, computeTable, aggregateVarBaseColumn, the OPML round-trip), so a distribution
-// must NOT enter `resolved`. It rides a SIBLING channel instead, the way frozen picks already do.
-//
-// The channel is a non-enumerable property on the resolved map rather than a fourth return value,
-// so every existing call site that passes `resolved` around as `vars` carries the lane for free
-// and no signature changes. The key holds a '#' — illegal in a variable name (VAR_NAME_RE), so it
-// can never collide with a declared variable, and non-enumerable keeps it out of Object.keys /
-// JSON.stringify (the var panel's change signature, the base preview).
-const VAR_DISTS_KEY = '#dists';
-function varDistsOf(vars) {
-  return (vars && typeof vars === 'object' && vars[VAR_DISTS_KEY]) || null;
-}
-// #1870: is THIS declaration in a loop? Only when its own expression reads a looping name: an earlier,
-// valid `{hp := 10}` of a name that `{hp := hp - 1}` later loops is not, and keeps its value. Pure.
-function declInCycle(name, expr, cycles) {
-  return !!cycles?.has(String(name || '').toLowerCase()) && [...cycles].some(c => exprNamesVar(expr, c));
-}
-function attachVarDists(resolved, dists) {
-  if (dists && Object.keys(dists).length) {
-    Object.defineProperty(resolved, VAR_DISTS_KEY, { value: dists, enumerable: false, configurable: true });
-  }
-  return resolved;
-}
-// A distribution record for a name visible in `vars`, or null. Positional by construction: the
-// lane is built by the same walk that builds `resolved`, so a name resolves to the NEAREST
-// declaration above the reader. That is what makes correlation scope to the declaration rather
-// than to the name — a later redeclaration is a different record with its own seed.
-function varDistRec(vars, name) {
-  const d = varDistsOf(vars);
-  const rec = d && d[String(name || '').toLowerCase()];
-  return rec && rec.kind === 'dist' ? rec : null;
-}
-// G5: the lane also carries a CAPTURED ROLL ({c := 2d10}): its total is the number in `resolved`,
-// and its faces ride here, so face(c, n) can read one die. The record a declaration puts in the
-// lane, or undefined for a kind that rides `resolved` alone.
-function varLaneRec(v) {
-  return v && (v.kind === 'dist' || (v.kind === 'pick' && Array.isArray(v.faces))) ? v : undefined;
-}
-// G5: the faces of the captured roll `name` visible in `vars`, or null when it is not one.
-function varRollFaces(vars, name) {
-  const d = varDistsOf(vars);
-  const rec = d && d[String(name || '').toLowerCase()];
-  return rec && rec.kind === 'pick' && Array.isArray(rec.faces) ? rec.faces : null;
-}
-
-// Replay unchanged declarations by resolving their reads in order, preserving key order and cycles.
-function resolveVariableDefinitions(defs, pickVals, order, propScopes, prev, changed, evaluate, makeScope) {
-  const resolved = Object.create(null);
-  const memo = Object.create(null); // Includes failures as own keys with value undefined.
-  const stack = [];
-  const cycles = new Set();
-  // deps: per name, what its expression looked up (seen) and, in order, what it resolved (gets)
-  const deps = Object.create(null);
-  const note = (l, get) => {
-    const d = deps[stack[stack.length - 1]] ??= { gets: [], seen: [] };
-    d.seen.push(l); if (get) d.gets.push(l);
-    return l;
-  };
-  // rev: name -> the names whose expression looked it up, shared down a chain of results. It only
-  // grows (a redeclared name keeps its old edges), which can over-mark a name dirty, never under-mark.
-  const rev = prev?.rev ?? Object.create(null);
-  let dirty = null;
-  if (prev) {   // the changed names and everything that looked one up, transitively
-    dirty = new Set(changed);
-    for (const nm of dirty) for (const r of rev[nm] || []) dirty.add(r);
-  }
-  const has = k => typeof k === 'string' && note(k.toLowerCase()) in defs;
-  const get = k => resolve(note(String(k).toLowerCase(), true));
-  const scope = makeScope(has, get);
-  const scopeOf = name => {
-    const ps = propScopes?.[name];
-    if (!ps || !Object.keys(ps).length) return scope;
-    // A property shadows a variable without recording a dependency on it.
-    return makeScope(
-      k => typeof k === 'string' && (k.toLowerCase() in ps || note(k.toLowerCase()) in defs),
-      k => { const l = String(k).toLowerCase(); return l in ps ? ps[l] : resolve(note(l, true)); },
-    );
-  };
-  function resolve(name) {
-    if (name in memo) return memo[name];
-    // Never reroll a frozen pick. Only nonblank finite numeric strings become numbers.
-    if (name in pickVals) {
-      const s = pickVals[name];
-      const n = (typeof s === 'string' && s.trim() !== '' && Number.isFinite(Number(s))) ? Number(s) : s;
-      memo[name] = n; resolved[name] = n; return n;
-    }
-    if (!(name in defs)) return undefined;
-    const idx = stack.indexOf(name);
-    if (idx !== -1) {                       // cycle: flag the whole loop, bail
-      for (let i = idx; i < stack.length; i++) cycles.add(stack[i]);
-      cycles.add(name);
-      return undefined;
-    }
-    stack.push(name);
-    let val, ok;
-    if (dirty && !dirty.has(name) && name in prev.memo) {
-      const d = prev.deps[name];
-      if (d) for (const g of (deps[name] = d).gets) resolve(g);
-      val = prev.memo[name]; ok = val !== undefined;   // prev.memo holds only finite numbers or undefined
-    } else {
-      val = evaluate(defs[name], scopeOf(name)); ok = val !== null && isFinite(val);
-      for (const l of deps[name]?.seen || []) (rev[l] ??= new Set()).add(name);
-    }
-    stack.pop();
-    ok = ok && !cycles.has(name);
-    memo[name] = ok ? val : undefined;
-    if (ok) resolved[name] = val;
-    return memo[name];
-  }
-  for (const nm of order) resolve(nm);
-  return { resolved, cycles, memo, deps, rev };
-}
-
-function variableResolutionScope(has, get) {
-  return new Proxy({}, { has: (_, k) => has(k), get: (_, k) => get(k) });
-}
-
-function resolveVarDefs(defs, pickVals, order, propScopes, prev, changed) {
-  return resolveVariableDefinitions(defs, pickVals, order, propScopes, prev, changed, evalMath, variableResolutionScope);
-}
 
 // Add block prefix to nodes that have a type but no prefix in text (migration)
 // NOTE: bare keywords from pre-`#STATUS` saves (`TODO body`) are NOT migrated —
