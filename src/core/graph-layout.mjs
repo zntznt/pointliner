@@ -106,8 +106,10 @@ function graphLayout(model, opts = {}) {
     }
     temp = Math.max(temp - cool, 1);
   }
-  // UXP-243: separation AFTER the fit, not before. clampPositions rescales every point to fill the
-  // box, so any separation won before it would be squeezed straight back out by the rescale.
+  // No direction is up in a web, so lay it along the box's longer side.
+  const span = k => { const v = [...pos.values()].map(p => p[k]); return Math.max(...v) - Math.min(...v); };
+  if ((width - height) * (span('x') - span('y')) < 0) for (const p of pos.values()) [p.x, p.y] = [p.y, p.x];
+  // Separation AFTER the fit: the rescale would squeeze it straight back out.
   return relaxSeparation(clampPositions(pos, width, height, margin), GRAPH_MIN_SEP, width, height, margin);
 }
 
@@ -172,10 +174,25 @@ function relaxSeparation(pos, minDist, width, height, margin, rounds = 12) {
   return pos;
 }
 
+// The wordings a label may take, longest first, as id -> [text]. A cut that another title also starts
+// with would not say which point it is, so it is not offered. Pure.
+function graphLabelTexts(nodes) {
+  return new Map(nodes.map(n => {
+    const chars = [...n.title], out = [];
+    for (const max of [28, 20, 14, 8]) {
+      const cut = chars.length > max, head = cut ? chars.slice(0, max - 1).join('').trimEnd() : n.title;
+      if (cut && out.length && nodes.some(o => o !== n && o.title.startsWith(head))) break;
+      const text = cut ? head + '…' : head;
+      if (text !== out[out.length - 1]) out.push(text);
+    }
+    return [n.id, out];
+  }));
+}
+
 // Where each graph label goes: eight slots around its dot, busiest dots first, the first slot that
 // clears every dot, every placed label and the canvas edge, preferring one no edge runs through.
-// null = no slot is free, so the label waits for hover or focus. `items` are { id, x, y, r, w } with w
-// the measured text width; `edges` are { x1, y1, x2, y2 }. Pure.
+// `items` are { id, x, y, r } plus `widths`, the measured width of each wording, longest first (or one
+// `w`). Full wordings go first; `text` is the index used. null = no slot, so it waits for hover. Pure.
 function placeGraphLabels(items, edges, width, height, textH = 14, gap = 6) {
   const hits = (a, b) => Math.min(a.r, b.r) > Math.max(a.l, b.l) && Math.min(a.b, b.b) > Math.max(a.t, b.t);
   const crosses = (b, e) => {   // Liang-Barsky: does the segment enter the box
@@ -189,24 +206,64 @@ function placeGraphLabels(items, edges, width, height, textH = 14, gap = 6) {
     return true;
   };
   const dots = items.map(o => ({ id: o.id, l: o.x - o.r - 2, r: o.x + o.r + 2, t: o.y - o.r - 2, b: o.y + o.r + 2 }));
-  const placed = [], out = new Map();
-  for (const o of [...items].sort((a, b) => b.r - a.r || (a.id < b.id ? -1 : 1))) {
+  const bestSlot = (o, w, placed) => {
     const s = o.r + gap, v = s + textH / 2, d = o.r * .7 + gap;
     const slots = [['start', s, 0], ['end', -s, 0], ['middle', 0, v], ['middle', 0, -v],
       ['start', d, d + 3], ['start', d, -d - 3], ['end', -d, d + 3], ['end', -d, -d - 3]];
     let best = null;
     slots.forEach(([anchor, x, y], i) => {
-      const l = o.x + x - (anchor === 'end' ? o.w : anchor === 'middle' ? o.w / 2 : 0);
-      const box = { l: l - 2, r: l + o.w + 2, t: o.y + y - textH / 2, b: o.y + y + textH / 2 };
+      const l = o.x + x - (anchor === 'end' ? w : anchor === 'middle' ? w / 2 : 0);
+      const box = { l: l - 2, r: l + w + 2, t: o.y + y - textH / 2, b: o.y + y + textH / 2 };
       if (box.l < 8 || box.r > width - 8 || box.t < 8 || box.b > height - 8) return;
       if (placed.some(q => hits(box, q)) || dots.some(q => q.id !== o.id && hits(box, q))) return;
       const cost = edges.filter(e => crosses(box, e)).length * 10 + i;
       if (!best || cost < best.cost) best = { cost, anchor, x, y, box };
     });
-    if (best) placed.push(best.box);
-    out.set(o.id, best && { anchor: best.anchor, x: best.x, y: best.y });
+    return best;
+  };
+  // One pass: each label takes the first wording `pick` offers that has a slot clear of all the others.
+  const sweep = (order, out, pick) => {
+    for (const o of order) {
+      const widths = o.widths || [o.w], placed = [];
+      for (const [id, s] of out) if (id !== o.id) placed.push(s.box);
+      for (const text of pick(widths)) {
+        const slot = bestSlot(o, widths[text], placed);
+        if (slot) { out.set(o.id, { ...slot, text }); break; }
+      }
+    }
+    return out;
+  };
+  const full = () => [0], shortest = widths => [widths.length - 1], longest = widths => widths.keys();
+  const order = [...items].sort((a, b) => b.r - a.r || (a.id < b.id ? -1 : 1));
+  const missing = out => order.filter(o => !out.has(o.id));
+  let out = sweep(order, new Map(), full);
+  if (missing(out).length) sweep(order, out, longest);
+  // Still short of room: start everyone short, the stuck ones first, then let each grow back.
+  for (let i = 0, stuck = missing(out); stuck.length && i < 3; i++) {
+    const next = sweep([...stuck, ...order.filter(o => !stuck.includes(o))], new Map(), shortest);
+    stuck = missing(sweep(order, next, longest));
+    if (stuck.length < missing(out).length) out = next;
   }
-  return out;
+  return new Map(order.map(({ id }) => {
+    const s = out.get(id);
+    return [id, s ? { anchor: s.anchor, x: s.x, y: s.y, text: s.text } : null];
+  }));
+}
+
+// The whole title, for a hovered or focused dot: in the label's own slot `at` when one line fits there,
+// otherwise wrapped and centred on whichever side of the dot has more room. `measure` is text -> width;
+// `y` is the first line's centre. Pure.
+function openGraphLabel(o, at, title, measure, width, height, textH = 14, gap = 6) {
+  const w = measure(title), l = o.x + at.x - (at.anchor === 'end' ? w : at.anchor === 'middle' ? w / 2 : 0);
+  if (l >= 8 && l + w <= width - 8) return { anchor: at.anchor, x: at.x, y: at.y, lines: [title] };
+  const max = width - 16, lines = [];
+  for (const bit of (title.match(/\S+\s*/g) || [title]).flatMap(b => measure(b.trimEnd()) > max ? [...b] : [b])) {
+    const last = lines.length - 1;
+    if (last >= 0 && measure((lines[last] + bit).trimEnd()) <= max) lines[last] += bit; else lines.push(bit);
+  }
+  const rows = lines.map(s => s.trimEnd()), half = Math.max(...rows.map(measure)) / 2;
+  const x = Math.max(8 + half, Math.min(width - 8 - half, o.x)) - o.x, off = o.r + gap + textH / 2;
+  return { anchor: 'middle', x, y: o.y > height / 2 ? -off - (rows.length - 1) * textH : off, lines: rows };
 }
 
 // The radius a node's invisible hit circle can take without stealing its neighbour's tap: the floor,
@@ -239,4 +296,4 @@ function clampPositions(pos, width, height, margin) {
   return pos;
 }
 
-export { graphComponents, splitBox, graphLayout, GRAPH_TAP_MIN, nearestDistances, relaxSeparation, placeGraphLabels, tapRadius, clampPositions };
+export { graphComponents, splitBox, graphLayout, GRAPH_TAP_MIN, nearestDistances, relaxSeparation, graphLabelTexts, placeGraphLabels, openGraphLabel, tapRadius, clampPositions };

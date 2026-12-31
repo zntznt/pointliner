@@ -41,10 +41,11 @@ function templateAttempt(body) {
   for (const chunk of body.split(/\s+/)) if (chunk && chunk.indexOf('{') < 0) return null;  // a bare-word chunk = prose
   return { bodies };
 }
-// test hook: only tests/test.mjs calls it; the `template` kind in BRACE_KINDS runs the same check inline.
+function firstInvalidTemplateBody(t, rules, vars) {
+  return withBraceWalk('classify', () => t.bodies.find(b => classifyBraceBody(b, rules, vars) !== 'artifact'));
+}
+// test hook: only tests/test.mjs calls it.
 function templateParts(body, rules, vars) {
   const t = templateAttempt(body);
-  if (!t) return null;
-  for (const b of t.bodies) if (classifyBraceBody(b, rules, vars) !== 'artifact') return null;
-  return t;
+  return t && firstInvalidTemplateBody(t, rules, vars) == null ? t : null;
 }

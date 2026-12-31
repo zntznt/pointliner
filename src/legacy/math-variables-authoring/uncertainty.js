@@ -17,12 +17,18 @@ const EST_Z95 = 1.6448536269514722;   // one-sided 95th-percentile z-score
 // Math.random, which would re-shape the distribution on every render).
 function rngFromSeed(seed) {
   let a = (seed >>> 0) || 1;
-  return function () {
+  const draw = function () {
     a = (a + 0x6D2B79F5) | 0;
     let t = Math.imul(a ^ (a >>> 15), 1 | a);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+  draw.preview = probe => {
+    const saved = a;
+    try { return probe(); }
+    finally { a = saved; }
+  };
+  return draw;
 }
 function estNewSeed() { return (Math.random() * 0x100000000) >>> 0; }
 

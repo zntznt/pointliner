@@ -1687,6 +1687,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/search-caret/brace-dispatch.js`](../src/legacy/search-caret/brace-dispatch.js)
 
+- `inSeededBraceWalk` — Only a top-level feedback walk rewinds. Nested template parts share successive
+- `withBraceWalk`
 - `braceClaim`
 - `braceKindOf` — The id of the kind a body classifies as, or null for prose. Pure; the census reads it.
 - `classifyBraceBody`
@@ -1694,7 +1696,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 [`src/legacy/search-caret/template-bodies.js`](../src/legacy/search-caret/template-bodies.js)
 
 - `templateAttempt` — #916: a GLUE TEMPLATE body — nested balanced {…} groups optionally glued to bare literal
-- `templateParts` — test hook: only tests/test.mjs calls it; the `template` kind in BRACE_KINDS runs the same check inline.
+- `firstInvalidTemplateBody`
+- `templateParts` — test hook: only tests/test.mjs calls it.
 
 ## #1505: what a body that is about to be DELETED says about itself
 
@@ -2297,7 +2300,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `GRAPH_TAP_MIN` — UXP-243: the tap floor, and the separation the layout aims for so the floor actually fits.
 - `nearestDistances` — id -> distance to the closest OTHER node. O(n²), the same order as the layout's own repulsion
 - `relaxSeparation` — Push apart any pair closer than minDist, a few bounded rounds, re-clamped into the box each time.
+- `graphLabelTexts` — The wordings a label may take, longest first, as id -> [text]. A cut that another title also starts
 - `placeGraphLabels` — Where each graph label goes: eight slots around its dot, busiest dots first, the first slot that
+- `openGraphLabel` — The whole title, for a hovered or focused dot: in the label's own slot `at` when one line fits there,
 - `tapRadius` — The radius a node's invisible hit circle can take without stealing its neighbour's tap: the floor,
 - `clampPositions` — Fit a position map inside [margin, dim-margin], PRESERVING the layout's shape: one scale for
 
@@ -3520,6 +3525,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `openGraph`
 - `closeGraph`
 - `toggleGraph`
+- `graphDrawnSize` — A rotated phone gets a new layout once its canvas stops changing size.
+- `graphCanvasSize`
+- `graphFit`
+- `refitGraph`
 - `renderGraph`
 
 # Chrome, boot, builder & autosave

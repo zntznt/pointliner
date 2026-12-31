@@ -572,6 +572,72 @@ test('#1243 session seed — the same seed reproduces the same roll sequence; nu
   finally { c.resetRandom(); }
 });
 
+test('#2062 math feedback sees the next dice without spending document draws', () => {
+  const run = code => vm.runInContext(code, c._context);
+  const restore = run(`(() => {
+    const seed = root.seed, rng = _sessionRng;
+    return () => { root.seed = seed; _sessionRng = rng; };
+  })()`);
+  const draws = () => Array.from(run('Array.from({length: 4}, () => srand())'));
+  const expected = c.rngFromSeed(42);
+  const stream = Array.from({length: 5}, () => expected());
+  const classify = body => c.classifyBraceBody(body, {}, {});
+  try {
+    for (const [body, verdict] of [
+      ['= 1d6 + 2', 'artifact'], ['= 1d6 +', 'invalid'],
+      ['x := 1d6 * 2', 'artifact'], ['x := 1d6 *', 'invalid'],
+    ]) {
+      run('root.seed = 42; applyDocSeed()');
+      assert.equal(classify(body), verdict, body);
+      assert.deepEqual(draws(), stream.slice(0, 4), body);
+    }
+    run('root.seed = 42; applyDocSeed()');
+    c.braceAttemptReason('= 1d6 +', {}, {});
+    assert.deepEqual(draws(), stream.slice(0, 4), 'reason');
+
+    run('applyDocSeed()');
+    const sensitive = '= 0 / (1d6 - 4)';
+    assert.equal(classify(sensitive), 'invalid'); // first face 4: 0/0
+    assert.equal(c.makeMathResult('1d6 + 2').rolled, '(4) + 2');
+    assert.equal(classify(sensitive), 'artifact'); // next face 3
+    assert.deepEqual(draws(), stream.slice(1), 'only the actual roll advanced');
+
+    // A replay through the editor must freeze the same face as the direct roll.
+    run('applyDocSeed()');
+    const node = { text: '', grammar: [] };
+    assert.equal(classify('= 1d6 + 2'), 'artifact');
+    assert.ok(c.promoteBraceBody(node, '= 1d6 + 2'));
+    assert.equal(node.math[0].rolled, '(4) + 2');
+    assert.deepEqual(draws(), stream.slice(1), 'promotion spent exactly one draw');
+
+    // Siblings see successive faces (4, 3), not two copies of the first.
+    run('applyDocSeed()');
+    const bad = '{=1d6}{=0/(1d6-3)}', good = '{=1d6}{=0/(1d6-4)}';
+    assert.equal(classify(bad), 'invalid');
+    assert.equal(classify(good), 'artifact');
+    assert.equal(c.templateParts(bad, {}, {}), null);
+    assert.match(c.braceAttemptReason(bad, {}, {}), /1d6-3/);
+    assert.deepEqual(draws(), stream.slice(0, 4), 'the entire template is one preview');
+
+    // Real grammar walks retain their pre-fix sequence, including validation.
+    run('applyDocSeed()');
+    assert.equal(run("resolveBrace('{=1d6}{=1d6}', {rules:{},vars:{}})"), '65');
+    assert.equal(run('srand()'), stream[4]);
+    run('applyDocSeed()');
+    const glued = { text: '', grammar: [] };
+    assert.ok(c.promoteBraceBody(glued, '{=1d6}{=1d6}'));
+    assert.equal(glued.grammar[0].result, '52');
+
+    run('root.seed = null; applyDocSeed()');
+    c.seedSequence([0.6, 0]);
+    assert.equal(classify(sensitive), 'invalid');
+    assert.equal(classify(sensitive), 'artifact');
+  } finally {
+    c.resetRandom();
+    restore();
+  }
+});
+
 test('#1864 session seed — alternations, Markov, nested sequences and shuffles replay under the same seed', () => {
   // The seed dialog promises "dice, decks and rolls" reproduce. Before #1864 only dice did: every
   // other pick read Math.random, so an oracle or table roll diverged on the same seed.
@@ -30986,7 +31052,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1150335;
+  const MAX_COMMENT_BYTES = 1148412;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +

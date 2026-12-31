@@ -49,12 +49,12 @@ function openGraph() {
   const btn = document.getElementById('btn-graph');
   btn.classList.add('active'); btn.setAttribute('aria-pressed', 'true');
   renderGraph(panel);
-  // move focus into the panel so Escape/Tab are trapped here (P3) and a keyboard user
-  // starts on a control, not stranded on the now-hidden toolbar button
+  // focus moves into the panel, so Escape and Tab are trapped here (P3)
   requestAnimationFrame(() => panel.querySelector('.graph-close')?.focus());
 }
 function closeGraph() {
   graphOpen = false;
+  graphFit.disconnect();
   graphAnchorId = null;
   document.getElementById('graph-back').classList.remove('on');
   setTimeout(replayTip, 300);
@@ -64,6 +64,21 @@ function closeGraph() {
   panelGiveFocusBack(rf, btn);
 }
 function toggleGraph() { if (graphOpen) closeGraph(); else openGraph(); }
+
+// A rotated phone gets a new layout once its canvas stops changing size.
+let graphDrawnSize = '', graphFitTimer = 0;
+const graphCanvasSize = canvas => canvas.clientWidth + 'x' + canvas.clientHeight;
+const graphFit = new ResizeObserver(() => { clearTimeout(graphFitTimer); graphFitTimer = setTimeout(refitGraph, 100); });
+function refitGraph() {
+  const panel = document.getElementById('graph-panel');
+  if (!graphOpen || graphCanvasSize(panel.querySelector('.graph-canvas')) === graphDrawnSize) return;
+  const stops = () => [...panel.querySelectorAll('button,.graph-node')], isTab = n => n.matches('.graph-node[tabindex="0"]');
+  const was = stops(), focused = was.indexOf(document.activeElement), tab = was.findIndex(isTab);
+  renderGraph(panel);
+  const now = stops();
+  if (now[tab]) { now.find(isTab)?.setAttribute('tabindex', '-1'); now[tab].setAttribute('tabindex', '0'); }
+  now[focused]?.focus();
+}
 
 function renderGraph(panel) {
   panel.innerHTML = '';
@@ -189,6 +204,7 @@ function renderGraph(panel) {
 
   const canvas = document.createElement('div'); canvas.className = 'graph-canvas';
   panel.appendChild(canvas);
+  graphFit.disconnect();
 
   if (!model.nodes.length || nearbyAlone) {
     const empty = document.createElement('div'); empty.className = 'graph-empty';
@@ -205,9 +221,9 @@ function renderGraph(panel) {
     return;
   }
 
-  // size the layout to the canvas box (measured after it is in the DOM)
-  const rect = canvas.getBoundingClientRect();
-  const W = Math.max(rect.width, 320), H = Math.max(rect.height, 240);
+  // The real box, so one SVG unit is one pixel. Not getBoundingClientRect: the panel is still scaling in.
+  const W = canvas.clientWidth || 320, H = canvas.clientHeight || 240;
+  graphDrawnSize = graphCanvasSize(canvas); graphFit.observe(canvas);
   const pos = graphLayout(model, { width: W, height: H, margin: 40, iterations: 320 });
 
   const svg = document.createElementNS(SVG_NS, 'svg');
@@ -240,7 +256,7 @@ function renderGraph(panel) {
   // switch); the current document wears an accent ring so "you are here" is visible.
   const maxDeg = Math.max(...model.nodes.map(n => n.deg), 1);
   const near = nearestDistances(pos);   // UXP-243: how far each node's tap area may grow
-  const labels = [];
+  const wordings = graphLabelTexts(model.nodes), labels = [];
   let nodeIdx = 0;   // UXP-240: roving tab stop, seeded over model.nodes = <g> document order
   // #898: a Nearby node is a qualified id, so ONE call routes it — followLinkTarget already handles
   // same-doc zoom, cross-doc switch-then-zoom, and both missing cases with their own P4 messages.
@@ -264,17 +280,13 @@ function renderGraph(panel) {
     const g = document.createElementNS(SVG_NS, 'g');
     g.setAttribute('class', 'graph-node' + (n.broken ? ' graph-node-broken' : '') + (n.current ? ' graph-node-current' : ''));
     g.setAttribute('transform', `translate(${p.x},${p.y})`);
-    // UXP-240: one tab stop for the whole group; #graph-back's keydown walks DOCUMENT order,
-    // which the pass measured as already close to the force-directed layout (mean 86px between
-    // consecutive stops, 3 jumps over 200px across 41 nodes), so no spatial search is warranted.
-    // Broken nodes stay in the order: whether they should be focusable at all is UXP-242, open.
+    // One tab stop for the whole group; #graph-back's keydown walks document order, broken nodes too.
     g.setAttribute('tabindex', nodeIdx === 0 ? '0' : '-1');
     nodeIdx++;
     g.setAttribute('role', 'button');
-    const label = n.title.length > 28 ? n.title.slice(0, 27) + '…' : n.title;
+    const texts = wordings.get(n.id), label = texts[0];
     const docHint = nearbyDocOf(n.id);
-    // #1110: the ellipsis is a CANVAS constraint. The tooltip and the accessible name carry the
-    // whole title, so a screen reader is not read a truncation of a truncation.
+    // The ellipsis is a CANVAS constraint: the tooltip and the accessible name carry the whole title.
     if (docHint) { const tt = document.createElementNS(SVG_NS, 'title'); tt.textContent = n.title + ' · ' + docHint; g.appendChild(tt); }
     else if (n.title !== label) { const tt = document.createElementNS(SVG_NS, 'title'); tt.textContent = n.title; g.appendChild(tt); }
     g.setAttribute('aria-label',
@@ -287,10 +299,8 @@ function renderGraph(panel) {
       + (n.broken ? ' Activate to see what links here.' : folder ? ' Activate to open the document.'
          : docHint ? ' Activate to open it in that document.' : ' Activate to open.'));
     const r = 4 + Math.round((n.deg / maxDeg) * 7);
-    // UXP-243: an invisible tap target, FIRST so the visible dot keeps its own hover/focus paint.
-    // The label is not part of the target (`.graph-node text{pointer-events:none}`),
-    // so the circle is the whole of it: 8-22px, under the 24px floor. Sized to the real gap, so a
-    // crowded pair cannot end up with one dot swallowing its neighbour's tap.
+    // An invisible tap target, FIRST so the visible dot keeps its own hover/focus paint. Sized to the
+    // real gap, so a dot in a crowded pair cannot swallow its neighbour's tap.
     const hit = document.createElementNS(SVG_NS, 'circle');
     hit.setAttribute('class', 'graph-hit');
     hit.setAttribute('r', tapRadius(r, near.get(n.id) ?? Infinity));
@@ -299,19 +309,15 @@ function renderGraph(panel) {
     c.setAttribute('r', r);
     g.appendChild(c);
     const t = document.createElementNS(SVG_NS, 'text');
-    t.textContent = label;
     g.appendChild(t);
-    labels.push({ id: n.id, x: p.x, y: p.y, r, t });
+    labels.push({ id: n.id, x: p.x, y: p.y, r, g, t, title: n.title, texts, widths: [], held: new Set() });
     // mousedown+preventDefault keeps the caret invariant; the click twin fires navigation
     g.addEventListener('mousedown', ev => ev.preventDefault());
     if (!n.broken) {
       g.addEventListener('click', () => go(n.id));
       g.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); go(n.id); } });
     } else {
-      // UXP-242: a broken node is exactly the thing you opened the graph to investigate, so it
-      // names the missing target and where it is linked from instead of being an inert button.
-      // Computed on activation, not per render: broken nodes are rare and this keeps the render
-      // path unchanged. flashHint is the one feedback channel and also reaches #a11y-live (P3/P4).
+      // A broken node names the missing target and where it is linked from. Computed on activation.
       g.style.cursor = 'default';
       const say = () => {
         let label = '', sources = [];
@@ -336,16 +342,53 @@ function renderGraph(panel) {
     svg.appendChild(g);
   }
   canvas.appendChild(svg);
-  // Labels are placed once the text is in the page and can be measured.
+  // Labels are placed once the text is in the page and can be measured, one wording at a time across
+  // the whole web so each round costs a single reflow.
+  for (let i = 0; labels.some(l => i < l.texts.length); i++) {
+    const round = labels.filter(l => i < l.texts.length);
+    for (const l of round) l.t.textContent = l.texts[i];
+    for (const l of round) l.widths.push(l.t.getComputedTextLength());
+  }
   const lines = model.edges.map(e => ({ a: pos.get(e.a), b: pos.get(e.b) })).filter(e => e.a && e.b)
     .map(({ a, b }) => ({ x1: a.x, y1: a.y, x2: b.x, y2: b.y }));
-  const slots = placeGraphLabels(labels.map(l => ({ ...l, w: l.t.getComputedTextLength() })), lines, W, H);
+  const slots = placeGraphLabels(labels, lines, W, H);
+  const paint = (l, at) => {
+    l.t.setAttribute('text-anchor', at.anchor); l.t.setAttribute('x', at.x); l.t.setAttribute('y', at.y);
+    if (at.lines.length === 1) { l.t.textContent = at.lines[0]; return; }
+    l.t.replaceChildren(...at.lines.map((line, i) => {
+      const row = document.createElementNS(SVG_NS, 'tspan');
+      row.setAttribute('x', at.x); row.setAttribute('dy', i ? 14 : 0); row.textContent = line;
+      return row;
+    }));
+  };
+  // A hovered or focused dot shows its whole title, and any label that would sit under it steps aside.
+  const refresh = () => {
+    for (const l of labels) {
+      l.t.style.visibility = '';
+      const measure = s => { l.t.textContent = s; return l.t.getComputedTextLength(); };
+      const at = l.held.size ? (l.open ||= openGraphLabel(l, l.rest, l.title, measure, W, H)) : l.rest;
+      if (at !== l.shown) paint(l, l.shown = at);
+    }
+    for (const l of labels.filter(l => l.held.size)) {
+      const a = l.t.getBoundingClientRect();
+      for (const o of labels) {
+        const b = o.t.getBoundingClientRect();
+        if (!o.held.size && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) o.t.style.visibility = 'hidden';
+      }
+    }
+  };
   for (const l of labels) {
     const s = slots.get(l.id);
     if (!s) l.t.setAttribute('class', 'graph-label-crowded');
     const at = s || (l.x > W / 2 ? { anchor: 'end', x: -l.r - 6, y: 0 } : { anchor: 'start', x: l.r + 6, y: 0 });
-    l.t.setAttribute('text-anchor', at.anchor); l.t.setAttribute('x', at.x); l.t.setAttribute('y', at.y);
+    l.rest = { ...at, lines: [l.texts[s ? s.text : 0]] };
+    // Not for touch: a label that changes under a tap can cost iOS the click.
+    l.g.addEventListener('pointerenter', ev => { if (ev.pointerType !== 'touch') { l.held.add('pointer'); refresh(); } });
+    l.g.addEventListener('pointerleave', () => { if (l.held.delete('pointer')) refresh(); });
+    l.g.addEventListener('focus', () => { l.held.add('focus'); refresh(); });
+    l.g.addEventListener('blur', () => { if (l.held.delete('focus')) refresh(); });
   }
+  refresh();
 }
 
 // #898: snapshot the point the caret is in BEFORE this mousedown moves focus and ends the edit.
@@ -358,21 +401,15 @@ document.getElementById('graph-back').addEventListener('keydown', e => {
   // trap Tab within the panel (a modal), like the io-card dialogs
   if (e.key !== 'Tab') return;
   const panel = document.getElementById('graph-panel');
-  // UXP-240: `:not([tabindex="-1"])` is load-bearing, not tidiness. A roved-out item is skipped by
-  // native Tab, so counting it here would make `last` an element Tab can never reach — the wrap
-  // would never fire and Tab would escape the modal. Bites the timeline (its rows are <button>s)
-  // and is carried here too so the two traps stay identical.
+  // `:not([tabindex="-1"])`: native Tab skips a roved-out item, so as `last` it would never fire the wrap.
   const focusable = [...panel.querySelectorAll('[tabindex="0"],button:not(:disabled):not([tabindex="-1"])')];
   if (!focusable.length) return;
   const first = focusable[0], last = focusable[focusable.length - 1];
   if (e.shiftKey && (document.activeElement === first || document.activeElement === panel)) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 });
-// UXP-240: arrow navigation WITHIN the node group (one tab stop for the whole web). Document order,
-// per the owner decision: the pass measured it as already tracking the layout closely. All four
-// arrows walk that one order — a graph LOOKS two-dimensional, so leaving Up/Down dead would be a
-// silent no-op on the keys a user reaches for first. PageUp/PageDown are deliberately NOT claimed
-// (the graph has no groups), so they keep scrolling the panel.
+// Arrow navigation WITHIN the node group: all four arrows walk document order. PageUp/PageDown are not
+// claimed (the graph has no groups), so they keep scrolling the panel.
 document.getElementById('graph-back').addEventListener('keydown', e => {
   if (!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return;
   const panel = document.getElementById('graph-panel');

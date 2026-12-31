@@ -292,9 +292,12 @@ the one handler) marks click-for-menu vs click-the-name-to-rename; the whitespac
 UXP-21 established keeps working alongside it.
 
 **Decision: the link graph.** Only dots and edges are painted, never a tap area. A label takes the first
-of eight slots that touches no dot and no other label (`placeGraphLabels`), busiest dots first; one with no
-free slot waits for hover or focus, and its name stays in the accessible label. Groups that share no link
-each get a share of the canvas by size.
+of eight slots that touches no dot and no other label (`placeGraphLabels`), busiest dots first. One with no
+free slot is shortened with an ellipsis (28, 20, 14, then 8 characters), never to a cut that another title
+also starts with; its neighbours may shorten to make room. Only a label that still has no slot waits for
+hover or focus. Hover or focus shows the whole title, and the accessible label always carries it. Groups
+that share no link each get a share of the canvas by size. The web is laid out again when its canvas
+changes size.
 
 **Decision: chrome control grammar.**
 - **Active toggles wear the tint recipe** (16% accent mix + accent ink; chips add the 35% border),

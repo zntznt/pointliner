@@ -7991,6 +7991,55 @@ test('phone agenda fits every navigation button and all seven month columns', { 
   assert.deepEqual(pageErrors, []);
 });
 
+test('both month peeks show whole dates in light and dark, and a wide week keeps its scroll and alignment', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.setViewportSize({ width: 1280, height: 844 });
+  await pg.evaluate(() => {
+    root.children = [mkNode('Return train tickets')]; buildIndex(root, null); markDirty(); render();
+    agendaView = 'month'; openAgenda();
+    agendaMonth = ymdToEpoch(2026, 12, 15); renderAgenda();
+  });
+  // Bounds of the painted digits, not of their box, against the pane that clips them.
+  const peek = side => pg.evaluate(side => {
+    const pane = document.querySelector('.agc-months').getBoundingClientRect();
+    return [...document.querySelectorAll(`.agc-month-${side} .agc-week > :${side === 'next' ? 'first' : 'last'}-child`)].map(cell => {
+      const date = cell.querySelector('.agc-dom'), range = document.createRange(); range.selectNodeContents(date);
+      const t = range.getBoundingClientRect(), c = cell.getBoundingClientRect();
+      return { date: date.textContent, cut: side === 'next' ? c.right > pane.right + 1 : c.left < pane.left - 1,
+        whole: t.width > 0 && t.left >= Math.max(pane.left, c.left) - .5 && t.right <= Math.min(pane.right, c.right) + .5 };
+    });
+  }, side);
+  const whole = dates => dates.map(date => ({ date, cut: true, whole: true }));
+  const grounds = new Set();
+  for (const theme of ['light', 'dark']) {
+    grounds.add(await pg.evaluate(theme => { forcedTheme = theme; applyTheme(); return getComputedStyle(document.body).backgroundColor; }, theme));
+    await settle(pg);
+    assert.deepEqual(await peek('prev'), whole(['7', '14', '21', '28', '5', '12']), theme + ': November, last column');
+    assert.deepEqual(await peek('next'), whole(['27', '3', '10', '17', '24', '31']), theme + ': January, first column');
+  }
+  assert.equal(grounds.size, 2, 'precondition: both themes painted');
+
+  await pg.evaluate(() => {
+    closeAgenda();
+    root.calendar = normalizeCalendar({ months: ['One', 'Two', 'Three'].map(name => ({ name, days: 30 })), week: { length: 10 }, current: 45 });
+    buildIndex(root, null); markDirty(); render(); agendaView = 'month'; openAgenda();
+  });
+  await settle(pg);
+  const wide = await pg.evaluate(() => {
+    const pane = document.querySelector('.ag-calendar.cal-wide .agc-months');
+    pane.scrollLeft = pane.scrollWidth;
+    const p = pane.getBoundingClientRect(), month = pane.querySelector('.agc-month-next').getBoundingClientRect();
+    const gaps = [...pane.querySelectorAll('.agc-month-next .agc-cell')].map(cell => {
+      const range = document.createRange(); range.selectNodeContents(cell.querySelector('.agc-dom'));
+      return cell.getBoundingClientRect().right - range.getBoundingClientRect().right;
+    });
+    return { overflow: getComputedStyle(pane).overflowX, scrolls: pane.scrollLeft > 0, reached: month.right <= p.right + 1,
+      cells: gaps.length, right: gaps.every(g => g >= 0 && g <= 8) };
+  });
+  assert.deepEqual(wide, { overflow: 'auto', scrolls: true, reached: true, cells: 30, right: true });
+  assert.deepEqual(pageErrors, []);
+});
+
 test('the month grid + never covers the day count, and has a full tap area on a phone', { skip: skip() }, async () => {
   const measure = async pg => {
     await pg.evaluate(() => {
@@ -8873,6 +8922,121 @@ test('the graph paints dots and not their tap circles, and no label sits on anot
   assert.ok(seen.shown >= 9, `most labels are shown on a desktop canvas (${seen.shown} of 11)`);
   assert.equal(seen.clash, 0, 'no two labels overlap');
   await pg.close();
+});
+
+test('every dot on a phone graph is named, at full size, and opens on one tap', { skip: skip() }, async () => {
+  for (const width of [320, 390]) {
+    const ctx = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: true, isMobile: true });
+    const pg = await ctx.newPage();
+    await pg.goto(APP);
+    await dismissWelcomeByKey(pg);
+    // The layout is seeded by point id, so fixed ids make each web repeatable and several make it a fair sample.
+    for (const seed of ['a', 'b', 'c', 'd']) {
+      const at = `${width}px, web ${seed}`;
+      const names = await pg.evaluate((seed) => {
+        if (graphOpen) closeGraph();
+        zoomTo(null);
+        const names = ['Hollow Coast', 'The merchant Aldous', 'A debt unpaid', 'Sergeant Voss', 'The lighthouse', 'Salt road', 'Old harbor', 'Smugglers cove', 'The drowned bell', 'Mother Ingrid', 'Festival of lamps'];
+        const ns = names.map((t, i) => Object.assign(mkNode(t), { type: 'ul', id: seed + 'graph' + i }));
+        for (const [a, b] of [[0, 1], [0, 3], [0, 4], [0, 6], [1, 2], [1, 6], [4, 8], [5, 6], [6, 7], [7, 1], [9, 10]]) ns[a].text += ` [[#${ns[b].id}|${names[b]}]]`;
+        root.children = ns; buildIndex(root); markDirty(); render(); openGraph();
+        return names;
+      }, seed);
+      await settle(pg);
+      const seen = await pg.evaluate(() => {
+        const svg = document.querySelector('.graph-canvas svg'), box = svg.getBoundingClientRect(), boxes = [], out = { clash: 0, outside: 0 };
+        const nodes = [...document.querySelectorAll('.graph-node')];
+        for (const g of nodes) {
+          const t = g.querySelector('text');
+          if (getComputedStyle(t).visibility !== 'hidden') boxes.push({ text: t.textContent, r: t.getBoundingClientRect() });
+        }
+        boxes.forEach(({ r: a }, i) => {
+          if (a.left < box.left || a.right > box.right || a.top < box.top || a.bottom > box.bottom) out.outside++;
+          boxes.forEach(({ r: b }, j) => { if (j > i && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) out.clash++; });
+        });
+        return { ...out, scale: svg.getScreenCTM().a, shown: boxes.map(b => b.text), aria: nodes.map(g => g.getAttribute('aria-label')),
+          target: Math.min(...nodes.map(g => g.querySelector('.graph-hit').getBoundingClientRect().width)) };
+      });
+      assert.ok(Math.abs(seen.scale - 1) < .01, `${at}: the drawing is not shrunk (scale ${seen.scale})`);
+      assert.ok(seen.target >= 23.5, `${at}: every tap target keeps its 24px (${seen.target})`);
+      assert.equal(new Set(seen.shown).size, 11, `${at}: 11 dots, 11 different visible labels (${seen.shown.join(' / ')})`);
+      assert.equal(seen.clash + seen.outside, 0, `${at}: no label overlaps another or leaves the canvas`);
+      for (const n of names) assert.ok(seen.aria.some(a => a.startsWith(n)), `${at}: ${n} keeps its accessible name`);
+
+      // Focus opens the whole title, on the canvas and with nothing drawn across it; blur puts the label back.
+      const opened = await pg.evaluate(() => {
+        const box = document.querySelector('.graph-canvas').getBoundingClientRect(), squash = s => s.replace(/\s/g, '');
+        const texts = [...document.querySelectorAll('.graph-node text')], bad = [];
+        for (const g of document.querySelectorAll('.graph-node')) {
+          const t = g.querySelector('text'), before = t.textContent; g.focus();
+          const a = t.getBoundingClientRect(), name = g.getAttribute('aria-label');
+          const covered = texts.some(o => { const b = o.getBoundingClientRect(); return o !== t && getComputedStyle(o).visibility !== 'hidden' && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1; });
+          if (squash(t.textContent) !== squash(name.replace(/, \d+ links?\..*$/, ''))) bad.push('not whole: ' + t.textContent);
+          if (covered || a.left < box.left || a.right > box.right) bad.push('covered or cut: ' + t.textContent);
+          g.blur(); if (t.textContent !== before) bad.push('not restored: ' + before);
+        }
+        return bad;
+      });
+      assert.deepEqual(opened, [], at);
+
+      const dot = await pg.evaluate(() => {
+        const nodes = [...document.querySelectorAll('.graph-node')], g = nodes.find(g => g.querySelector('text').textContent.endsWith('…')) || nodes[0];
+        const r = g.querySelector('.graph-hit').getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2, name: g.getAttribute('aria-label') };
+      });
+      await pg.touchscreen.tap(dot.x, dot.y);
+      await settle(pg);
+      const landed = await pg.evaluate(() => ({ graphOpen, text: nodeById(zoomRoot.id)?.text || '' }));
+      assert.equal(landed.graphOpen, false, `${at}: one tap leaves the graph`);
+      assert.ok(names.some(n => landed.text.startsWith(n) && dot.name.startsWith(n)), `${at}: and opens the dot that was tapped (${dot.name} -> ${landed.text})`);
+    }
+    await ctx.close();
+  }
+});
+
+test('rotating a phone lays the open graph out again and keeps your place in it', { skip: skip() }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const pg = await ctx.newPage();
+  await pg.goto(APP);
+  await dismissWelcomeByKey(pg);
+  await pg.evaluate(() => {
+    const ns = ['Hollow Coast', 'Sergeant Voss', 'Salt road', 'Old harbor', 'Mother Ingrid'].map((t, i) => Object.assign(mkNode(t), { type: 'ul', id: 'turn' + i }));
+    for (const i of [0, 1, 2, 3]) ns[i].text += ` [[#${ns[i + 1].id}|next]]`;
+    root.children = ns; buildIndex(root); markDirty(); render(); openGraph();
+  });
+  await settle(pg);
+  await pg.evaluate(() => document.querySelector('.graph-node').focus());
+  await pg.keyboard.press('ArrowRight'); await pg.keyboard.press('ArrowRight');
+  const look = () => pg.evaluate(() => {
+    const c = document.querySelector('.graph-canvas'), svg = c.querySelector('svg'), nodes = [...c.querySelectorAll('.graph-node')], box = c.getBoundingClientRect();
+    return { fits: svg.getAttribute('viewBox') === `0 0 ${c.clientWidth} ${c.clientHeight}`, wide: c.clientWidth > c.clientHeight,
+      focus: nodes.indexOf(document.activeElement), stops: nodes.flatMap((g, i) => g.getAttribute('tabindex') === '0' ? [i] : []),
+      onClose: document.activeElement.matches('.graph-close'),
+      outside: nodes.filter(g => { const r = g.querySelector('circle:not(.graph-hit)').getBoundingClientRect(); return r.left < box.left || r.right > box.right || r.top < box.top || r.bottom > box.bottom; }).length };
+  });
+  const turn = async (width, height) => {
+    await pg.evaluate(() => { window.__svg = document.querySelector('.graph-canvas svg'); });
+    await pg.setViewportSize({ width, height });
+    await waitFn(pg, () => document.querySelector('.graph-canvas svg') !== window.__svg, null, 5000);
+    await pg.evaluate(() => { window.__svg = document.querySelector('.graph-canvas svg'); });
+    await settle(pg);
+  };
+  const drawnOnce = () => pg.evaluate(() => document.querySelector('.graph-canvas svg') === window.__svg);
+
+  assert.deepEqual(await look(), { fits: true, wide: false, focus: 2, stops: [2], onClose: false, outside: 0 }, 'precondition: upright, on the third dot');
+  await turn(844, 390);
+  assert.deepEqual(await look(), { fits: true, wide: true, focus: 2, stops: [2], onClose: false, outside: 0 }, 'on its side: a new layout, the same dot focused and the only tab stop');
+  assert.ok(await drawnOnce(), 'one turn draws once, not in a loop');
+
+  await pg.evaluate(() => document.querySelector('.graph-close').focus());
+  await turn(390, 844);
+  assert.deepEqual(await look(), { fits: true, wide: false, focus: -1, stops: [2], onClose: true, outside: 0 }, 'upright again: a focused header button keeps focus and the dots keep their tab stop');
+
+  await pg.evaluate(() => closeGraph());
+  await pg.setViewportSize({ width: 844, height: 390 });
+  await settle(pg);
+  assert.ok(await drawnOnce(), 'a closed graph is not drawn again');
+  await ctx.close();
 });
 
 // 67. #1510 — the concept guide filtered 94 nav entries to 18 to 0 with focus still in its search
