@@ -49,12 +49,12 @@ function openGraph() {
   const btn = document.getElementById('btn-graph');
   btn.classList.add('active'); btn.setAttribute('aria-pressed', 'true');
   renderGraph(panel);
-  // move focus into the panel so Escape/Tab are trapped here (P3) and a keyboard user
-  // starts on a control, not stranded on the now-hidden toolbar button
+  // focus moves into the panel, so Escape and Tab are trapped here (P3)
   requestAnimationFrame(() => panel.querySelector('.graph-close')?.focus());
 }
 function closeGraph() {
   graphOpen = false;
+  graphFit.disconnect();
   graphAnchorId = null;
   document.getElementById('graph-back').classList.remove('on');
   setTimeout(replayTip, 300);
@@ -64,6 +64,21 @@ function closeGraph() {
   panelGiveFocusBack(rf, btn);
 }
 function toggleGraph() { if (graphOpen) closeGraph(); else openGraph(); }
+
+// A rotated phone gets a new layout once its canvas stops changing size.
+let graphDrawnSize = '', graphFitTimer = 0;
+const graphCanvasSize = canvas => canvas.clientWidth + 'x' + canvas.clientHeight;
+const graphFit = new ResizeObserver(() => { clearTimeout(graphFitTimer); graphFitTimer = setTimeout(refitGraph, 100); });
+function refitGraph() {
+  const panel = document.getElementById('graph-panel');
+  if (!graphOpen || graphCanvasSize(panel.querySelector('.graph-canvas')) === graphDrawnSize) return;
+  const stops = () => [...panel.querySelectorAll('button,.graph-node')], isTab = n => n.matches('.graph-node[tabindex="0"]');
+  const was = stops(), focused = was.indexOf(document.activeElement), tab = was.findIndex(isTab);
+  renderGraph(panel);
+  const now = stops();
+  if (now[tab]) { now.find(isTab)?.setAttribute('tabindex', '-1'); now[tab].setAttribute('tabindex', '0'); }
+  now[focused]?.focus();
+}
 
 function renderGraph(panel) {
   panel.innerHTML = '';
@@ -189,6 +204,7 @@ function renderGraph(panel) {
 
   const canvas = document.createElement('div'); canvas.className = 'graph-canvas';
   panel.appendChild(canvas);
+  graphFit.disconnect();
 
   if (!model.nodes.length || nearbyAlone) {
     const empty = document.createElement('div'); empty.className = 'graph-empty';
@@ -207,6 +223,7 @@ function renderGraph(panel) {
 
   // The real box, so one SVG unit is one pixel. Not getBoundingClientRect: the panel is still scaling in.
   const W = canvas.clientWidth || 320, H = canvas.clientHeight || 240;
+  graphDrawnSize = graphCanvasSize(canvas); graphFit.observe(canvas);
   const pos = graphLayout(model, { width: W, height: H, margin: 40, iterations: 320 });
 
   const svg = document.createElementNS(SVG_NS, 'svg');
@@ -300,10 +317,7 @@ function renderGraph(panel) {
       g.addEventListener('click', () => go(n.id));
       g.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); go(n.id); } });
     } else {
-      // UXP-242: a broken node is exactly the thing you opened the graph to investigate, so it
-      // names the missing target and where it is linked from instead of being an inert button.
-      // Computed on activation, not per render: broken nodes are rare and this keeps the render
-      // path unchanged. flashHint is the one feedback channel and also reaches #a11y-live (P3/P4).
+      // A broken node names the missing target and where it is linked from. Computed on activation.
       g.style.cursor = 'default';
       const say = () => {
         let label = '', sources = [];
@@ -387,21 +401,15 @@ document.getElementById('graph-back').addEventListener('keydown', e => {
   // trap Tab within the panel (a modal), like the io-card dialogs
   if (e.key !== 'Tab') return;
   const panel = document.getElementById('graph-panel');
-  // UXP-240: `:not([tabindex="-1"])` is load-bearing, not tidiness. A roved-out item is skipped by
-  // native Tab, so counting it here would make `last` an element Tab can never reach — the wrap
-  // would never fire and Tab would escape the modal. Bites the timeline (its rows are <button>s)
-  // and is carried here too so the two traps stay identical.
+  // `:not([tabindex="-1"])`: native Tab skips a roved-out item, so as `last` it would never fire the wrap.
   const focusable = [...panel.querySelectorAll('[tabindex="0"],button:not(:disabled):not([tabindex="-1"])')];
   if (!focusable.length) return;
   const first = focusable[0], last = focusable[focusable.length - 1];
   if (e.shiftKey && (document.activeElement === first || document.activeElement === panel)) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 });
-// UXP-240: arrow navigation WITHIN the node group (one tab stop for the whole web). Document order,
-// per the owner decision: the pass measured it as already tracking the layout closely. All four
-// arrows walk that one order — a graph LOOKS two-dimensional, so leaving Up/Down dead would be a
-// silent no-op on the keys a user reaches for first. PageUp/PageDown are deliberately NOT claimed
-// (the graph has no groups), so they keep scrolling the panel.
+// Arrow navigation WITHIN the node group: all four arrows walk document order. PageUp/PageDown are not
+// claimed (the graph has no groups), so they keep scrolling the panel.
 document.getElementById('graph-back').addEventListener('keydown', e => {
   if (!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return;
   const panel = document.getElementById('graph-panel');

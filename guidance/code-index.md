@@ -3525,6 +3525,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `openGraph`
 - `closeGraph`
 - `toggleGraph`
+- `graphDrawnSize` — A rotated phone gets a new layout once its canvas stops changing size.
+- `graphCanvasSize`
+- `graphFit`
+- `refitGraph`
 - `renderGraph`
 
 # Chrome, boot, builder & autosave

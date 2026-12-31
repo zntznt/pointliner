@@ -8994,6 +8994,51 @@ test('every dot on a phone graph is named, at full size, and opens on one tap', 
   }
 });
 
+test('rotating a phone lays the open graph out again and keeps your place in it', { skip: skip() }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const pg = await ctx.newPage();
+  await pg.goto(APP);
+  await dismissWelcomeByKey(pg);
+  await pg.evaluate(() => {
+    const ns = ['Hollow Coast', 'Sergeant Voss', 'Salt road', 'Old harbor', 'Mother Ingrid'].map((t, i) => Object.assign(mkNode(t), { type: 'ul', id: 'turn' + i }));
+    for (const i of [0, 1, 2, 3]) ns[i].text += ` [[#${ns[i + 1].id}|next]]`;
+    root.children = ns; buildIndex(root); markDirty(); render(); openGraph();
+  });
+  await settle(pg);
+  await pg.evaluate(() => document.querySelector('.graph-node').focus());
+  await pg.keyboard.press('ArrowRight'); await pg.keyboard.press('ArrowRight');
+  const look = () => pg.evaluate(() => {
+    const c = document.querySelector('.graph-canvas'), svg = c.querySelector('svg'), nodes = [...c.querySelectorAll('.graph-node')], box = c.getBoundingClientRect();
+    return { fits: svg.getAttribute('viewBox') === `0 0 ${c.clientWidth} ${c.clientHeight}`, wide: c.clientWidth > c.clientHeight,
+      focus: nodes.indexOf(document.activeElement), stops: nodes.flatMap((g, i) => g.getAttribute('tabindex') === '0' ? [i] : []),
+      onClose: document.activeElement.matches('.graph-close'),
+      outside: nodes.filter(g => { const r = g.querySelector('circle:not(.graph-hit)').getBoundingClientRect(); return r.left < box.left || r.right > box.right || r.top < box.top || r.bottom > box.bottom; }).length };
+  });
+  const turn = async (width, height) => {
+    await pg.evaluate(() => { window.__svg = document.querySelector('.graph-canvas svg'); });
+    await pg.setViewportSize({ width, height });
+    await waitFn(pg, () => document.querySelector('.graph-canvas svg') !== window.__svg, null, 5000);
+    await pg.evaluate(() => { window.__svg = document.querySelector('.graph-canvas svg'); });
+    await settle(pg);
+  };
+  const drawnOnce = () => pg.evaluate(() => document.querySelector('.graph-canvas svg') === window.__svg);
+
+  assert.deepEqual(await look(), { fits: true, wide: false, focus: 2, stops: [2], onClose: false, outside: 0 }, 'precondition: upright, on the third dot');
+  await turn(844, 390);
+  assert.deepEqual(await look(), { fits: true, wide: true, focus: 2, stops: [2], onClose: false, outside: 0 }, 'on its side: a new layout, the same dot focused and the only tab stop');
+  assert.ok(await drawnOnce(), 'one turn draws once, not in a loop');
+
+  await pg.evaluate(() => document.querySelector('.graph-close').focus());
+  await turn(390, 844);
+  assert.deepEqual(await look(), { fits: true, wide: false, focus: -1, stops: [2], onClose: true, outside: 0 }, 'upright again: a focused header button keeps focus and the dots keep their tab stop');
+
+  await pg.evaluate(() => closeGraph());
+  await pg.setViewportSize({ width: 844, height: 390 });
+  await settle(pg);
+  assert.ok(await drawnOnce(), 'a closed graph is not drawn again');
+  await ctx.close();
+});
+
 // 67. #1510 — the concept guide filtered 94 nav entries to 18 to 0 with focus still in its search
 // box and said nothing at any step, kept the previous entry on screen in full beside a "No results"
 // nav, and answered ArrowDown/Enter on the empty state with nothing at all. Driven, because all
