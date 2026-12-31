@@ -310,9 +310,17 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `hasRollupFor` — A numeric property is worth a sum() nudge only when it can actually roll up — i.e.
 - `nudgeSumKey`
 - `nudgeRollTag` — A tag is worth a {roll: #tag} nudge once its roster is big enough to be a real
-- `reduceAgg` — The reducer's identity semantics, shared by the child-prop rollups AND the query
+
+[`src/core/aggregation-reduction.mjs`](../src/core/aggregation-reduction.mjs)
+
+- `reduceResolvedAgg` — Values arrive in source order. Empty extrema are identities so constraints stay vacuously true.
+- `reduceResolvedColumn` — Missing columns and unknown reducers stay literal (#ERR); matched text-only columns reduce as empty.
+
+[`src/legacy/point-semantics/depth-hints.js`](../src/legacy/point-semantics/depth-hints.js)
+
+- `reduceAgg` — Query counts measure matches, not numeric values, so callers count them separately.
 - `aggregateChildren`
-- `_aggColReCache` — Substitute every sum|avg|count|min|max(propName) in a math expression with its
+- `_aggColReCache`
 - `aggregateVarBaseColumn`
 
 # Units, lint, appearance, dates & journal

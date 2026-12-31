@@ -5278,21 +5278,32 @@ function nudgeRollTag(tagList, threshold = 3) {
   return top ? top.name : null;
 }
 
-// The reducer's identity semantics, shared by the child-prop rollups AND the query
-// reducers (SR-8 / #877) so both agree on the empty-set answer: count = length; min/max
-// return their IDENTITY element on an empty set (+∞ / −∞), not 0 — so a constraint like
-// `min(start) >= kickoff` with no qualifying value is vacuously TRUE instead of spuriously
-// failing on a 0 sentinel (formatMathResult already renders ±∞); sum/avg of nothing → 0.
-// Pure; `vals` are the already-numeric, already-filtered values. (count over a query is a
-// cardinality of MATCHES, computed by the caller — it never reaches here.)
-function reduceAgg(fn, vals) {
+// Values arrive in source order. Empty extrema are identities so constraints stay vacuously true.
+function reduceResolvedAgg(fn, vals, snappedSum, unknown = 0) {
   if (fn === 'count') return vals.length;
   if (fn === 'min') return vals.length ? Math.min(...vals) : Infinity;
   if (fn === 'max') return vals.length ? Math.max(...vals) : -Infinity;
-  if (!vals.length) return 0;
-  if (fn === 'sum') return snappedSum(vals);   // #1694
-  if (fn === 'avg') return snappedSum(vals) / vals.length;
-  return 0;
+  if (fn === 'sum') return vals.length ? snappedSum(vals) : 0;
+  if (fn === 'avg') return vals.length ? snappedSum(vals) / vals.length : 0;
+  return unknown;
+}
+
+// Missing columns and unknown reducers stay literal (#ERR); matched text-only columns reduce as empty.
+function reduceResolvedColumn(fn, vars, re, snappedSum) {
+  const vals = [];
+  let matched = false;
+  for (const k of Object.keys(vars || {})) {
+    if (!re.test(k)) continue;
+    matched = true;
+    const v = vars[k];
+    if (typeof v === 'number' && isFinite(v)) vals.push(v);
+  }
+  return matched ? reduceResolvedAgg(fn, vals, snappedSum, null) : null;
+}
+
+// Query counts measure matches, not numeric values, so callers count them separately.
+function reduceAgg(fn, vals) {
+  return reduceResolvedAgg(fn, vals, snappedSum);
 }
 function aggregateChildren(node, fn, prop, depth = 1) {
   // `depth` selects how deep the rollup reaches (UXP-159): 1 = direct children (the default),
@@ -5305,20 +5316,6 @@ function aggregateChildren(node, fn, prop, depth = 1) {
   }
   return reduceAgg(fn, vals);
 }
-// Substitute every sum|avg|count|min|max(propName) in a math expression with its
-// computed value over `node`'s direct children. A SINGLE bare-identifier argument is
-// required (a property name shaped like an identifier). sum/avg/count are not evalMath
-// names, so no clash; min/max ARE evalMath's numeric variadics, but those require ≥2
-// args — single-arg `min(ident)` is already an error there, so this overload is purely
-// additive (a comma'd `min(a, b)` keeps the numeric path; the regex needs one ident,
-// no comma). The spreadsheet MIN(col) vs MIN(a,b) split. Pure; a null node aggregates
-// over an empty child set, which is how node-less validation stays valid.
-// Column totals over a NAMED variable base: aggregate the numeric values of every key
-// matching base.<row>.col in the resolved vars map ({= sum(Monsters.HP)} adds the HP cell
-// of every row, dice-cell rolls included since they resolve as numbers). Returns null when
-// NO key matches (the base/column doesn't exist — the caller leaves the call literal so
-// evalMath surfaces a visible #ERR, P4); a matched-but-non-numeric column aggregates its
-// numerics (sum 0 / count 0 / min-max identity, parallel to the child rollups). Pure.
 const _aggColReCache = new Map();   // 'base.col' -> compiled matcher; bounded by distinct totals in the doc
 function aggregateVarBaseColumn(fn, base, col, vars) {
   // base/col are \w-only idents, regex-safe; a column-total pill re-runs this every
@@ -5326,17 +5323,7 @@ function aggregateVarBaseColumn(fn, base, col, vars) {
   const reKey = base + '.' + col;
   let re = _aggColReCache.get(reKey);
   if (!re) { re = new RegExp('^' + base + '\\.[a-z0-9_]+\\.' + col + '$'); _aggColReCache.set(reKey, re); }
-  const vals = [];
-  let matched = false;
-  for (const k of Object.keys(vars || {})) {
-    if (!re.test(k)) continue;
-    matched = true;
-    const v = vars[k];
-    if (typeof v === 'number' && isFinite(v)) vals.push(v);
-  }
-  if (!matched) return null;
-  // the shared identity semantics; an unknown reducer stays null (literal → #ERR), not reduceAgg's 0
-  return ['count', 'sum', 'avg', 'min', 'max'].includes(fn) ? reduceAgg(fn, vals) : null;
+  return reduceResolvedColumn(fn, vars, re, snappedSum);
 }
 
 
