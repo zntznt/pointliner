@@ -15631,6 +15631,109 @@ test('desktop strips keep their compact single row', { skip: skip() }, async () 
   assert.deepEqual(pageErrors, []);
 });
 
+test('the selection type menu draws no divider under its only row', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const r = await pg.evaluate(() => {
+    commitActiveEdit(); document.activeElement?.blur();
+    root.children = [mkNode('One'), mkNode('Two')]; buildIndex(root, null); markDirty(); render();
+    const el = document.querySelector('.node-content'), n = root.children[0];
+    const row = () => { const t = bpop.querySelector('.bpop-types'), css = getComputedStyle(t);
+      return { shown: t.offsetHeight > 0, last: t === bpop.lastElementChild, line: css.borderBottomWidth, gap: css.marginBottom }; };
+    for (const p of root.children) pointSelection.toggle(p.id);
+    showSelTypeMenu(el); const selection = row(); hideBpop();
+    showBulletPopup(n.id, el, { keyboard: true }); const point = row(); hideBpop();
+    return { selection, point };
+  });
+  assert.deepEqual(r.selection, { shown: true, last: true, line: '0px', gap: '0px' });
+  assert.deepEqual(r.point, { shown: true, last: false, line: '1px', gap: '4px' }, 'the point menu keeps its divider');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('All commands on a phone shows six commands and keeps the detail reachable', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  try {
+    await pg.evaluate(() => launchBuilder());
+    await settle(pg);
+    const look = () => pg.evaluate(() => {
+      const box = s => document.querySelector(s).getBoundingClientRect();
+      const nav = box('.builder-nav'), pane = box('.builder-pane');
+      const whole = [...document.querySelectorAll('.builder-item')].filter(e => { const r = e.getBoundingClientRect(); return r.height > 0 && r.top >= nav.top && r.bottom <= nav.bottom; });
+      const hit = document.elementFromPoint(pane.left + pane.width / 2, pane.top + pane.height / 2);
+      return { whole: whole.length, detail: Math.round(pane.height), stacked: nav.bottom <= pane.top + 1,
+        fits: pane.bottom <= innerHeight, hit: !!hit?.closest('.builder-pane') };
+    });
+    const r = await look();
+    assert.ok(r.whole >= 6, 'whole commands in view: ' + JSON.stringify(r));
+    assert.ok(r.detail >= 190 && r.stacked && r.fits && r.hit, 'the detail stays on screen: ' + JSON.stringify(r));
+    // the detail follows a tap, and its end can be scrolled to
+    await pg.locator('.builder-item').nth(4).tap();
+    await settle(pg);
+    const end = await pg.locator('.builder-pane').evaluate(e => { e.scrollTop = e.scrollHeight;
+      return [e.innerText.trim().length > 0, Math.abs(e.scrollHeight - e.clientHeight - e.scrollTop) <= 1]; });
+    assert.deepEqual(end, [true, true]);
+    // few results: the list shrinks to them instead of holding a blank block
+    await pg.locator('.builder-search').fill('numbered');
+    await settle(pg);
+    const few = await pg.locator('.builder-nav').evaluate(e => [e.querySelectorAll('.builder-item').length, e.scrollHeight - e.clientHeight, e.getBoundingClientRect().height]);
+    assert.ok(few[0] >= 1 && few[0] < 6 && few[1] <= 1 && few[2] < 480, JSON.stringify(few));
+    assert.deepEqual(pageErrors, []);
+  } finally { await touchCtx.close(); }
+});
+
+test('the save status takes the same focus ring as its toolbar neighbours', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => { commitActiveEdit(); document.activeElement?.blur(); root.children[0].text = 'A draft'; markDirty(); });
+  const ring = async sel => {
+    await pg.keyboard.press('Tab');   // a key press, so a scripted focus counts as keyboard focus
+    return pg.evaluate(s => { const e = [...document.querySelectorAll(s)].find(e => e.offsetWidth); e.focus();
+      const c = getComputedStyle(e); return [document.activeElement === e, e.matches(':focus-visible'), c.outlineStyle, c.outlineWidth, c.outlineOffset, c.outlineColor]; }, sel);
+  };
+  const chip = await ring('#save-status'), neighbour = await ring('#toolbar-row .tbtn-toggle:enabled');
+  assert.deepEqual(chip.slice(0, 5), [true, true, 'solid', '2px', '2px']);
+  assert.deepEqual(chip, neighbour);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('Board and Calendar stay readable at 4.5:1 while the base has no column for them', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const r = await pg.evaluate(() => {
+    commitActiveEdit(); document.activeElement?.blur();
+    const b = Object.assign(mkNode('| Name | Qty |\n| --- | --- |\n| Rope | 2 |'), { type: 'base' });
+    root.children = [b]; buildIndex(root, null); mtRecompute(b); markDirty(); render();
+    const still = document.createElement('style'); still.textContent = '*{transition:none!important}'; document.head.appendChild(still);
+    const cx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const rgba = s => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = s; cx.fillRect(0, 0, 1, 1); return [...cx.getImageData(0, 0, 1, 1).data]; };
+    const lum = c => c.slice(0, 3).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })
+      .reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const out = [];
+    for (const theme of ['light', 'dark']) {
+      forcedTheme = theme; applyTheme();
+      for (const e of document.querySelectorAll('.mt-view-btn[aria-disabled="true"]')) {
+        let bg = null, fade = 1;
+        for (let p = e; p; p = p.parentElement) { const c = getComputedStyle(p); fade *= +c.opacity;
+          if (!bg && rgba(c.backgroundColor)[3] === 255) bg = rgba(c.backgroundColor); }
+        // opacity counts: it is what faded these, and the computed color never shows it
+        const ink = rgba(getComputedStyle(e).color).map((v, i) => v * fade + bg[i] * (1 - fade));
+        const [x, y] = [lum(ink), lum(bg)].sort((p, q) => q - p);
+        out.push({ theme, view: e.dataset.view, ratio: +((x + 0.05) / (y + 0.05)).toFixed(2), edge: getComputedStyle(e).borderTopStyle });
+      }
+    }
+    const open = document.querySelector('.mt-view-btn[data-view="cards"]');
+    return { out, open: getComputedStyle(open).borderTopStyle };
+  });
+  assert.deepEqual(r.out.map(o => o.theme + ' ' + o.view), ['light board', 'light calendar', 'dark board', 'dark calendar']);
+  assert.ok(r.out.every(o => o.ratio >= 4.5), JSON.stringify(r.out));
+  assert.ok(r.out.every(o => o.edge === 'dashed') && r.open === 'solid', 'the dashed edge, not faintness, says unavailable');
+  for (const [view, word] of [['board', /Status/], ['calendar', /Date/]]) {
+    await pg.locator('.mt-view-btn[data-view="' + view + '"]').click({ force: true });   // aria-disabled, yet it answers
+    assert.match(await pg.evaluate(() => document.getElementById('flash-hint')?.textContent || ''), word, view + ' still explains itself');
+  }
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 browserModules.register('dialog-lifecycle', registerDialogLifecycleTests, { skip, fresh, waitFn, seedOverlays, drivers: OVERLAY_DRIVERS });
 browserModules.register('builder-routing', registerBuilderRoutingTests, { skip, fresh, settle });
 browserModules.register('edit-boundaries', registerEditBoundaryTests, { skip, fresh });
