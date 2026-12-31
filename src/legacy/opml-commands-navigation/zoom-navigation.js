@@ -104,8 +104,9 @@ function returnToAncestor(id) {
   const text = title.innerText, point = title.dataset.id;
   zoomTo(id);
   const outline = document.getElementById('outline');
-  // Wait for breadcrumb layout and caret restoration. Another zoom cancels the trip.
-  requestAnimationFrame(() => {
+  // Runs after syncBodyPad's older observer, before paint. Another zoom cancels it.
+  new ResizeObserver((_, seen) => {
+    seen.disconnect();
     if (zoomRoot.id !== id) return;
     const row = outline.querySelector(`.node-content[data-id="${CSS.escape(point)}"]`);
     const line = firstCharRect(row);
@@ -127,7 +128,7 @@ function returnToAncestor(id) {
     const clear = () => { copy.remove(); row.classList.remove('zoom-landing'); };
     copy.addEventListener('animationend', clear);
     copy.addEventListener('animationcancel', clear);
-  });
+  }).observe(bar);
 }
 
 // Fit the zoomed point's title inside its max height (--zoom-title-max): tighten the leading, then

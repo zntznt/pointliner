@@ -3639,6 +3639,30 @@ test('#1465 the selection bar is reachable, announced, and does not steal Tab', 
   assert.notEqual(done.active, 'BODY', 'and focus returns to the outline rather than going homeless');
 });
 
+test('#1836 Escape leaves Search, then clears the selection, then zooms out', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    const parent = mkNode('Parent');
+    parent.children = [mkNode('One'), mkNode('Two')];
+    root.children = [parent];
+    buildIndex(root, null); markDirty(); zoomTo(parent.id);
+    document.activeElement.blur();
+    moveRowCursor(parent.children[0].id);
+  });
+  const press = async key => { await pg.keyboard.press(key); await settle(pg); };
+  const state = () => pg.evaluate(() => [document.activeElement.id === 'search-box', pointSelection.size, !!zoomRoot.id]);
+  await settle(pg);
+  await press('Shift+ArrowDown');
+  for (const size of [2, 0]) {
+    await press('Control+f');
+    assert.deepEqual(await state(), [true, size, true]);
+    await press('Escape');
+    assert.deepEqual(await state(), [false, size, true]);
+    await press('Escape');
+    assert.deepEqual(await state(), [false, 0, size === 2]);
+  }
+});
+
 test('#1836 Tab in search moves focus without indenting a retained outline selection', { skip: skip() }, async () => {
   const pg = await fresh();
   await pg.evaluate(() => {
@@ -7918,6 +7942,97 @@ test('phone agenda fits every navigation button and all seven month columns', { 
   assert.deepEqual(pageErrors, []);
 });
 
+test('the month grid + never covers the day count, and has a full tap area on a phone', { skip: skip() }, async () => {
+  const measure = async pg => {
+    await pg.evaluate(() => {
+      const task = mkNode('Return train tickets');
+      setDateProp(task, 'due', formatEpochDays(dueDateToday()));
+      root.children = [task]; buildIndex(root, null); markDirty(); render();
+      agendaView = 'month'; openAgenda();
+    });
+    await settle(pg);
+    return pg.evaluate(() => {
+      const cell = document.querySelector('.agc-month-cur .agc-cell.today');
+      cell.scrollIntoView({ block: 'nearest' });
+      const add = cell.querySelector('.agc-add'), chip = cell.querySelector('.agc-item');
+      const box = e => e.getBoundingClientRect();
+      const a = box(add), c = box(cell), k = box(chip), x = a.left + a.width / 2, y = a.top + a.height / 2;
+      const run = (len, at) => Array.from({ length: Math.floor(len) }, (_, i) => at(i + .5)).filter(p => document.elementFromPoint(...p) === add).length;
+      return {
+        clear: a.bottom <= box(cell.querySelector('.agd-count')).top && a.right <= box(cell.querySelector('.agc-dom')).left,
+        chipShown: k.height > 0 && k.bottom <= c.bottom,
+        chipTop: chip.contains(document.elementFromPoint(k.left + 4, k.top + 1)),
+        wide: run(c.width, i => [c.left + i, y]), tall: run(c.height, i => [x, c.top + i]),
+        overlay: getComputedStyle(add, '::after').content !== 'none',
+        beside: [a.right + 6, a.bottom + 6],
+      };
+    });
+  };
+  const pg = await touchPage();
+  for (const width of [320, 390]) {
+    await pg.setViewportSize({ width, height: 844 });
+    const got = await measure(pg);
+    assert.deepEqual([got.clear, got.chipShown, got.chipTop], [true, true, true], width + 'px: ' + JSON.stringify(got));
+    assert.ok(got.wide >= 24 && got.tall >= 24, width + 'px: tap area ' + got.wide + 'x' + got.tall);
+    await pg.touchscreen.tap(...got.beside); await settle(pg);
+    assert.equal(await pg.evaluate(() => captureDue === dueDateToday()), true, width + 'px: a tap beside the painted box schedules that day');
+    await pg.evaluate(() => { closeCapture(); closeAgenda(); });
+  }
+  assert.deepEqual(pageErrors, []);
+  const desk = await fresh();
+  const got = await measure(desk);
+  assert.deepEqual([got.clear, got.chipShown, got.overlay], [true, true, false], 'desktop keeps its 16px box and no overlay: ' + JSON.stringify(got));
+  assert.deepEqual(pageErrors, []);
+});
+
+test('month day counts fit their cell on one line, keep the full spoken total, and leave Week its words', { skip: skip() }, async () => {
+  const measure = async (pg, view, todo, done) => {
+    await pg.evaluate(([view, todo, done]) => {
+      const due = formatEpochDays(dueDateToday());
+      const mk = text => { const n = mkNode(text); setDateProp(n, 'due', due); return n; };
+      root.children = [...Array.from({ length: todo }, (_, i) => mk('- [ ] Open ' + i)), ...Array.from({ length: done }, (_, i) => mk('- [x] Closed ' + i))];
+      buildIndex(root, null); markDirty(); render();
+      agendaShowDone = true; agendaView = view; openAgenda();
+    }, [view, todo, done]);
+    await settle(pg);
+    const got = await pg.evaluate(() => {
+      const cell = document.querySelector(':is(.agc-month-cur .agc-cell, .agw-col).today'), count = cell.querySelector('.agd-count');
+      count.scrollIntoView({ block: 'nearest' });
+      const more = cell.querySelector('.agd-more'), r = more?.getBoundingClientRect(), last = count.lastElementChild.getBoundingClientRect();
+      const mark = sel => { const e = count.querySelector(sel); return e ? getComputedStyle(e, '::before').content : 'none'; };
+      return {
+        fits: count.scrollWidth <= count.clientWidth && last.right <= count.getBoundingClientRect().right + .5,
+        oneLine: count.getBoundingClientRect().height < 16,
+        seen: count.innerText.replace(/\s+/g, ' ').trim(),
+        marks: [mark('.agd-todo') !== 'none', mark('.agd-done') !== 'none'],
+        label: cell.getAttribute('aria-label'),
+        more: !!more && more.contains(document.elementFromPoint(r.left + 6, r.top + 6)),
+      };
+    });
+    await pg.evaluate(() => closeAgenda());
+    return got;
+  };
+  const check = async (pg, where, cases) => {
+    for (const [todo, done, seen, marks] of cases) {
+      const got = await measure(pg, 'month', todo, done), at = `${where} ${todo}/${done}: ${JSON.stringify(got)}`;
+      assert.deepEqual([got.fits, got.oneLine, got.more], [true, true, true], at);
+      assert.deepEqual([got.seen.replace(/\s/g, ''), got.marks], [seen, marks], at);
+      assert.ok(got.label.endsWith(', ' + [todo && todo + ' to do', done && done + ' done'].filter(Boolean).join(', ')), at);
+    }
+  };
+  const pg = await touchPage();
+  for (const width of [320, 390]) {
+    await pg.setViewportSize({ width, height: 844 });
+    await check(pg, width + 'px', [[12, 0, '12', [true, false]], [0, 12, '12', [false, true]], [12, 3, '123', [false, true]], [12, 12, '1212', [false, true]]]);
+    const week = await measure(pg, 'week', 12, 3);
+    assert.deepEqual([week.seen.replace(/\s/g, ''), week.marks], ['12todo·3done', [false, false]], width + 'px Week keeps its words: ' + JSON.stringify(week));
+  }
+  assert.deepEqual(pageErrors, []);
+  const desk = await fresh();
+  await check(desk, 'desktop', [[12, 0, '12todo', [false, false]], [12, 3, '123', [false, true]]]);
+  assert.deepEqual(pageErrors, []);
+});
+
 test('#1894 a calendar weekday name renders as text in the agenda Week header, never as markup', { skip: skip() }, async () => {
   const pg = await fresh();
   const got = await pg.evaluate(() => {
@@ -9222,8 +9337,16 @@ test('typing in a window keeps its own keys, one Escape closes one window, and w
   // Zoomed in with points selected: the Escape that closes a dialog is spent on it.
   await behindWindow(pg, null, { focus: null });
   await pg.evaluate(() => { zoomTo(root.children[1].id); document.activeElement?.blur(); pointSelection.toggle(root.children[1].children[0].id); openDiceDialog({ title: 'Dice', onResult() {} }); }); await settle(pg);
-  await pg.evaluate(() => ioCard.querySelector('.io-foot button').focus());   // a field stops the key itself
+  // The window must own the original path even after close. The later defaultPrevented
+  // guard also protects the selection, so observing selection alone cannot prove ownership.
+  await pg.evaluate(() => {
+    ioCard.querySelector('.io-foot button').focus();
+    document.addEventListener('keydown', e => {
+      window.closingKey = [e.key, ioBack.classList.contains('on'), keyIsForWindow(e)];
+    }, { once: true });
+  });
   await pg.keyboard.press('Escape'); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => window.closingKey), ['Escape', false, true], 'the closed window still owns the bubbling key');
   assert.deepEqual(await pg.evaluate(() => [ioBack.classList.contains('on'), pointSelection.size, !!zoomRoot.id]), [false, 1, true], 'the selection and the zoom are still there');
   // Help, save and All commands belong to the app, not to a point.
   await behindWindow(pg, WINDOWS['a dialog']); await pg.keyboard.press('Control+/'); await settle(pg);
@@ -15300,7 +15423,7 @@ test('opening a point: its line becomes the title, and stays still when it shoul
 
 test('returning to an ancestor: the title lands on its own line without moving the editor', { skip: skip() }, async () => {
   const pg = await fresh();
-  const back = mode => pg.evaluate(async mode => {
+  const back = (mode, surface = pg) => surface.evaluate(async mode => {
     const parent = mkNode('Parent'), point = mkNode('Point'), child = mkNode('Inside');
     root.children = [mkNode('Before'), parent];
     parent.children = [mkNode('Sibling'), point]; point.children = [child];
@@ -15309,28 +15432,48 @@ test('returning to an ancestor: the title lands on its own line without moving t
     buildIndex(root); markDirty(); zoomTo(point.id); focusNode(child.id);
     await new Promise(requestAnimationFrame);
     await new Promise(requestAnimationFrame);
+    // Dispatch between frames like a real click, not inside rAF where resize would precede the next frame.
+    await new Promise(resolve => setTimeout(resolve, 0));
     const title = firstCharRect(document.querySelector('.zoom-title'));
+    const bar = document.getElementById('toolbar'), barWas = bar.offsetHeight;
     if (mode === 'escape') document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     else document.querySelector('#breadcrumb-row .crumb').click();
     if (mode === 'interrupt') zoomTo(point.id);
+    // Two frames: the page moves up under a shorter toolbar only after the first one's callbacks.
+    await new Promise(requestAnimationFrame);
     await new Promise(requestAnimationFrame);
     const copy = document.querySelector('.zoom-return');
     if (!copy) return null;
     const row = document.querySelector(`.node-content[data-id="${point.id}"]`);
-    const [motion] = copy.getAnimations();
+    const [motion] = copy.getAnimations(), span = motion.effect.getTiming().duration;
+    const runs = document.getAnimations().filter(a => a.animationName?.startsWith('zoom-'));
     const offset = (time, dest) => {
-      motion.pause(); motion.currentTime = time;
+      runs.forEach(a => { a.pause(); a.currentTime = time; });
       const rect = firstCharRect(copy);
       return Math.max(...['left', 'top', 'height'].map(k => Math.abs(rect[k] - dest[k])));
     };
-    const start = offset(0, title), end = offset(motion.effect.getTiming().duration, firstCharRect(row));
+    const start = offset(0, title), line = firstCharRect(row);
+    let block = row; while (block.parentElement.id !== 'outline') block = block.parentElement;
+    const under = +getComputedStyle(block).opacity;
+    // The furthest the travelling title is from its line while that line shows too.
+    let apart = 0, both = 0;
+    for (let i = 0; i <= 20; i++) {
+      const off = offset(span * i / 20, line);
+      if (+getComputedStyle(row).opacity > 0) { both++; apart = Math.max(apart, off); }
+    }
+    const end = offset(span, line);
     const focus = document.activeElement.dataset.id === child.id;
-    motion.finish();
-    return { start, end, focus, inert: copy.inert, correctRoot: zoomRoot.id === (mode === 'escape' ? parent.id : null) };
+    runs.forEach(a => a.finish());
+    return { start, end, under, apart, both, focus, shrank: barWas - bar.offsetHeight, inert: copy.inert, correctRoot: zoomRoot.id === (mode === 'escape' ? parent.id : null) };
   }, mode);
+  const clean = r => {
+    assert.equal(r.under, 0, 'the title sets off over no other text');
+    assert.ok(r.both && r.apart < 1, `never two titles in two places: ${JSON.stringify(r)}`);
+  };
   for (const mode of ['escape', 'home']) {
     const result = await back(mode);
     assert.ok(result?.correctRoot && result.inert, mode);
+    clean(result);
     assert.ok(result.start < 1 && result.end < 1, JSON.stringify(result));
     if (mode === 'escape') assert.ok(result.focus);
     await pg.waitForSelector('.zoom-return,.zoom-landing', { state: 'detached', timeout: 2000 });
@@ -15339,11 +15482,18 @@ test('returning to an ancestor: the title lands on its own line without moving t
   await settle(pg);
   const narrow = await back('home');
   assert.ok(narrow && narrow.start < 1 && narrow.end < 1, JSON.stringify(narrow));
+  clean(narrow);
   assert.equal(await back('below'), null);
   assert.equal(await back('hidden'), null);
   assert.equal(await back('interrupt'), null);
   await pg.emulateMedia({ reducedMotion: 'reduce' });
   assert.equal(await back('home'), null);
+  // A narrow desktop can keep the breadcrumb inline; touch actually drops the extra row.
+  const phone = await touchPage();
+  const touch = await back('home', phone);
+  assert.ok(touch?.shrank > 0 && touch.start < 1 && touch.end < 1, JSON.stringify(touch));
+  clean(touch);
+  await phone.context().close();
 });
 
 test('browser copy export reopens offline without borrowing the active document or losing sidecars', { skip: skip() }, async () => {

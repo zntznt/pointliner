@@ -182,6 +182,7 @@ async function probe() {
           throw Error('Lost rotation or split point: ' + phase);
       }
       // Require the actual edit-bar touch as well as native keyboard disappearance.
+      const typingHeight = vv.height;
       const done = document.getElementById('eb-done');
       await new Promise(resolve => {
         done.addEventListener('pointerup', e => {
@@ -189,7 +190,17 @@ async function probe() {
         }, { once: true });
         void send({ trace: 'dismiss' });
       });
-      await delay(850);
+      // Safari may hide the editing UI before it returns the keyboard's space.
+      // Publish calibration only after the portrait viewport has expanded and settled.
+      let stable = 0, previous = 0;
+      for (let n = 0; n < 50 && stable < 3; n++) {
+        await delay(100);
+        const height = vv.height;
+        stable = vv.width === portraitWidth && height > typingHeight + 100 && height === previous
+          ? stable + 1 : 0;
+        previous = height;
+      }
+      if (stable < 3) throw Error('Viewport did not settle after Done: ' + typingHeight + ' -> ' + vv.height);
       if (document.hidden || document.activeElement?.matches('.node-content') ||
           bar.classList.contains('on') || bar.getAttribute('aria-hidden') !== 'true')
         throw Error('Done editing did not exit point editing');

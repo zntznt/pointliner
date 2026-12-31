@@ -35,7 +35,10 @@ Require exit zero, not just six measurements or Xcode's test summary.
   at each settled orientation.
 - `dismiss` → `done`: tap Pointliner's **Done editing** button. Safari must
   report a trusted touch, point focus must leave and the edit bar must hide.
-  XCTest separately checks that the native keyboard disappears.
+  Before publishing the Capture calibration target, wait up to five
+  seconds for the portrait viewport to regain more than 100 CSS pixels
+  and hold its height for 300 ms. XCTest separately checks that the
+  native keyboard disappears and that the calibration dimensions match.
 - `capture-type` → `capture-submit` → `captured`: from display mode, tap
   **Capture to inbox** on the quick bar. Type A on the software keyboard
   without tapping the text field first. Check the input and submit button

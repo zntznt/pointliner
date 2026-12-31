@@ -475,8 +475,10 @@ body.base-zoom:not(.full-width) #vlist{max-width:720px;margin:0 auto}#search-emp
 .zoom-glide{transform-origin:0 0;animation:zoom-glide var(--dur-move) cubic-bezier(.2,.8,.3,1)}
 .zoom-glide~*{animation:zoom-rest var(--dur-move) ease-out}
 .zoom-return{position:fixed;top:0;left:0;z-index:1;pointer-events:none;overflow:hidden;margin:0;padding:0;border:0;transform-origin:0 0;animation:zoom-back var(--dur-move) cubic-bezier(.4,0,.2,1) forwards}
-.zoom-landing,#outline:has(>.zoom-return)>.zoom-title{animation:zoom-rest var(--dur-move) ease-out}
-@keyframes zoom-back{60%{opacity:1}to{transform:var(--glide);opacity:0}}
+#outline:has(>.zoom-return)>:not(.zoom-return){animation:zoom-rest var(--dur-move) ease-out}
+.zoom-landing{animation:zoom-land var(--dur-move) ease-out}
+@keyframes zoom-back{75%{transform:var(--glide);opacity:1}to{transform:var(--glide);opacity:0}}
+@keyframes zoom-land{from,75%{opacity:0}}
 @keyframes zoom-glide{from{transform:var(--glide)}}
 @keyframes zoom-rest{from,40%{opacity:0}}
 .zoom-title:empty::before{content:'(untitled)';color:var(--muted);font-style:italic;font-weight:400;pointer-events:none}
@@ -2278,7 +2280,7 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 .agc-grid{position:relative;display:grid;grid-template-columns:repeat(var(--cal-cols,7),1fr);grid-template-rows:repeat(var(--cal-rows,6),1fr);gap:2px;height:min(52vh,360px)}/* #527: cols set per-view, rows per-month (fiction months vary); absent = the identical 7x6 */
 .ag-calendar.cal-wide .agc-months{overflow-x:auto}.ag-calendar.cal-wide .agc-month{flex:0 0 max(min(100%,520px),calc(var(--cal-cols,7)*44px))}/* #527: a wide fiction week scrolls past the 44px fit floor rather than shrinking cells below it */
 .agc-week{display:contents}
-.agc-cell{position:relative;min-height:0;min-width:0;border-radius:var(--r-sm);padding:4px 4px;display:flex;flex-direction:column;gap:2px;background:color-mix(in srgb,var(--fg) 3.5%,transparent);cursor:default;overflow:hidden}
+.agc-cell{position:relative;container-type:inline-size;min-height:0;min-width:0;border-radius:var(--r-sm);padding:4px 4px;display:flex;flex-direction:column;gap:2px;background:color-mix(in srgb,var(--fg) 3.5%,transparent);cursor:default;overflow:hidden}
 .agc-cell:focus-visible{outline:2px solid var(--acc);outline-offset:-1px}
 /* #463: the "add a point due this day" affordance — top-left of the cell, hover-revealed on
    desktop (opacity), always shown on touch (no hover). A real button, focus-visible. */
@@ -2287,7 +2289,7 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 .agc-add:hover{color:var(--acc);border-color:var(--acc)}
 .agc-add:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .agc-cell.agd-expanded .agc-add{display:none}/* a fully-expanded day is a list to read, not a target */
-@media(hover:none){.agc-add{opacity:1;width:20px;height:20px}}
+@media(hover:none){.agc-add{opacity:1}.agc-add::after{content:'';position:absolute;inset:-3px -15px -15px -3px}}/* 32px to tap, 16px painted: a larger box covers the count below it, a larger overlay takes the first chip's tap */
 .agc-cell.oom{background:color-mix(in srgb,var(--fg) 1.5%,transparent)}/* UXP-173: recess an out-of-month cell by role (a fainter background), not by fading its point chips under the floor (DL §3) */
 .agc-cell.oom .agc-dom{color:var(--muted)}
 .agc-cell.today{background:color-mix(in srgb,var(--acc) 10%,transparent);outline:1px solid color-mix(in srgb,var(--acc) 35%,transparent)}
@@ -2317,6 +2319,16 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 .agd-todo{color:var(--acc)}
 .agd-done{color:var(--muted)}
 .agd-dot{opacity:.5}
+/* A month cell never fits both labels, and a phone's fits neither: the to-do box and done check stand in for the words */
+.agc-cell .agd-dot,.agc-cell .agd-count>:not(:only-child)>.agd-word{display:none}
+.agc-cell .agd-count>*::before{margin-right:1px}
+.agc-cell .agd-done:not(:only-child)::before{content:'\f00c';font:900 .7em/1 'Font Awesome 6 Free'}
+@container (max-width:52px){
+  .agc-cell .agd-count{gap:2px}
+  .agc-cell .agd-word{display:none}
+  .agc-cell .agd-todo:only-child::before{content:'\f0c8';font:400 .7em/1 'Font Awesome 6 Free'}
+  .agc-cell .agd-done::before{content:'\f00c';font:900 .7em/1 'Font Awesome 6 Free'}
+}
 .agd-more{font-size:var(--fs-xs);font-weight:600;color:var(--acc);background:transparent;border:none;padding:1px 2px;cursor:pointer;line-height:1.3;flex-shrink:0;text-align:left;border-radius:var(--r-xs)}
 .agd-more:hover{background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .agd-more:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
@@ -2342,7 +2354,7 @@ body.agg-resizing{cursor:col-resize;user-select:none}
   .agc-head{grid-template-columns:minmax(0,1fr)}
   .agc-today{grid-column:1;justify-self:center}
   .agc-cell{padding-inline:2px}
-  .agc-cell.today .agc-dom{padding:0 1px}/* a ~40px cell holds the 20px add button and the date side by side */
+  .agc-cell.today .agc-dom{padding:0 1px}/* a ~40px cell holds the 16px add button and the date side by side */
   .agc-add{left:0}
   .agc-item{padding-inline:2px}
 }
