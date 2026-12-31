@@ -181,3 +181,20 @@ test('column reduction delegates to the same reducer as ordinary totals', () => 
   assert.equal(refs.length, 1);
   assert.equal(refs[0].identifier.parent.callee, refs[0].identifier);
 });
+
+test('variable scope adapters isolate lookup from document state and caches', () => {
+  const read = file => readFileSync(new URL('../src/legacy/units-appearance-dates/' + file, import.meta.url), 'utf8');
+  const check = code => checkDependencies(code, {
+    variableResolutionScope: ['Proxy'],
+    resolveVarDefs: ['resolveVariableDefinitions', 'evalMath', 'variableResolutionScope'],
+  }, ['resolveVariableDefinitions']);
+  const resolution = read('variable-resolution.js');
+  check(resolution);
+  assert.throws(() => check(resolution.replace('return new Proxy(', 'root.id; return new Proxy(')),
+    /variableResolutionScope depends on root/);
+  assert.throws(() => check(resolution.replace('return resolveVariableDefinitions(', '_varsCached; return resolveVariableDefinitions(')),
+    /resolveVarDefs depends on _varsCached/);
+  checkDependencies(read('variable-collection.js'), {
+    varDeclState: ['makeVarDeclState', 'packVarDefs', 'root'],
+  }, ['makeVarDeclState']);
+});

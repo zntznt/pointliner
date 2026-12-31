@@ -66,6 +66,22 @@ registrations and other top-level work, use [manifest order](../src/manifest.jso
 | [Refile and capture](../src/legacy/refile-capture-strips/) | Start with `refile-targets.js` for destinations or `capture-strip.js` for quick entry. `stripKeyEscapes` reads the event and textarea edit flag; [strip-keys.mjs](../src/core/strip-keys.mjs) decides which chords reach global shortcuts ([direct tests](../tests/core/strip-keys.test.mjs)). `journal-strip.js` submits notes; `journal-navigation.js` opens the destination. |
 | [Document model](../src/legacy/document-model.js) | Shared document state and file binding remain in one file. The strict-mode preamble is also a single file. |
 
+### Follow a variable
+
+[Declaration state](../src/core/variable-declarations.mjs) seeds pack values
+and replaces each name’s expression and optional records together. First
+appearance fixes the order; a later formula clears a frozen pick. Document
+lookup and per-token lookup feed it different prefixes of the document.
+`variable-collection.js` owns traversal, stable fallback and index caches.
+
+[Resolution](../src/core/variable-resolution.mjs) receives an evaluator and
+a scope factory from `variable-resolution.js`. Presence checks include missing
+names so a later declaration invalidates earlier dependents. Value reads are
+replayed in order to reconstruct key order and cycles. The reverse index is
+shared across successive prefixes and can over-invalidate after a redefinition.
+Do not prune it without checking the seeded walk, the evaluation-count bound
+and the fixed `variable replay:` cases.
+
 ### Follow a calculation
 
 - [Precision](../src/core/precision.mjs) owns cancellation, spreadsheet rounding
