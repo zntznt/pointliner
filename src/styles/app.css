@@ -2287,7 +2287,7 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 .agc-add:hover{color:var(--acc);border-color:var(--acc)}
 .agc-add:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .agc-cell.agd-expanded .agc-add{display:none}/* a fully-expanded day is a list to read, not a target */
-@media(hover:none){.agc-add{opacity:1;width:20px;height:20px}}
+@media(hover:none){.agc-add{opacity:1}.agc-add::after{content:'';position:absolute;inset:-3px -15px -15px -3px}}/* 32px to tap, 16px painted: a larger box covers the count below it, a larger overlay takes the first chip's tap */
 .agc-cell.oom{background:color-mix(in srgb,var(--fg) 1.5%,transparent)}/* UXP-173: recess an out-of-month cell by role (a fainter background), not by fading its point chips under the floor (DL §3) */
 .agc-cell.oom .agc-dom{color:var(--muted)}
 .agc-cell.today{background:color-mix(in srgb,var(--acc) 10%,transparent);outline:1px solid color-mix(in srgb,var(--acc) 35%,transparent)}
@@ -2342,7 +2342,7 @@ body.agg-resizing{cursor:col-resize;user-select:none}
   .agc-head{grid-template-columns:minmax(0,1fr)}
   .agc-today{grid-column:1;justify-self:center}
   .agc-cell{padding-inline:2px}
-  .agc-cell.today .agc-dom{padding:0 1px}/* a ~40px cell holds the 20px add button and the date side by side */
+  .agc-cell.today .agc-dom{padding:0 1px}/* a ~40px cell holds the 16px add button and the date side by side */
   .agc-add{left:0}
   .agc-item{padding-inline:2px}
 }

@@ -1,4 +1,5 @@
 
+import { outlineEscape } from '../../core/outline-escape.mjs';
 import { nativeFieldOwnsHistory } from '../../core/history-keys.mjs';
 document.addEventListener('keydown', e => {
   if (isImeKey(e)) return;
@@ -39,6 +40,15 @@ document.addEventListener('keydown', e => {
     const own = ctrl && e.key==='f' && (fileMenu.classList.contains('on') ? fileMenu : ioCard).querySelector('.guide-search');
     if (own) { e.preventDefault(); own.focus(); own.select(); }
     else if (ctrl && !e.shiftKey && (e.key==='d' || e.key==='D')) { e.preventDefault(); }   // not the browser's bookmark box
+    return;
+  }
+  if (e.key==='Escape') {
+    const action = outlineEscape({
+      prevented: e.defaultPrevented, targetId: e.target?.id,
+      selected: pointSelection.size > 0 && pointEdit.id == null
+    });
+    if (action === 'clear') clearSelection();
+    else if (action === 'tryZoom' && zoomRoot.id && pointEdit.id == null && isRowCursorHome(document.activeElement, document.body)) { e.preventDefault(); zoomOut(); }
     return;
   }
   if (ctrl && e.shiftKey && e.key==='V') { e.preventDefault(); toggleVarPanel(); return; }
@@ -192,11 +202,6 @@ document.addEventListener('keydown', e => {
   // (no forward-Delete). Safe here: this block only runs when not editing text
   // (pointEdit.id == null), so in-text Backspace is never intercepted.
   if ((e.key==='Delete' || e.key==='Backspace') && pointSelection.size > 0 && pointEdit.id == null && !ctrl && outlineOwnsKeys()) { e.preventDefault(); deleteSelected(); }
-  if (e.key==='Escape' && pointSelection.size > 0 && pointEdit.id == null) { clearSelection(); }
-  // Zoomed with focus stranded on <body> (#816) (a dialog close, a stray blur), the
-  // advertised Esc = zoom out must still fire even though the title/content handlers
-  // can't see the key. Runs after the selection-clear above (back-out order, P1-3).
-  else if (e.key==='Escape' && zoomRoot.id && pointEdit.id == null && isRowCursorHome(document.activeElement, document.body)) { e.preventDefault(); zoomOut(); }
   // #1836: Ctrl+F can leave a range selected. Tab belongs to search then, not the range.
   if (e.key==='Tab' && pointSelection.size > 0 && pointEdit.id == null && outlineOwnsKeys()) {
     e.preventDefault();

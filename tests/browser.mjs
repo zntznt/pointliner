@@ -3639,6 +3639,30 @@ test('#1465 the selection bar is reachable, announced, and does not steal Tab', 
   assert.notEqual(done.active, 'BODY', 'and focus returns to the outline rather than going homeless');
 });
 
+test('#1836 Escape leaves Search, then clears the selection, then zooms out', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    const parent = mkNode('Parent');
+    parent.children = [mkNode('One'), mkNode('Two')];
+    root.children = [parent];
+    buildIndex(root, null); markDirty(); zoomTo(parent.id);
+    document.activeElement.blur();
+    moveRowCursor(parent.children[0].id);
+  });
+  const press = async key => { await pg.keyboard.press(key); await settle(pg); };
+  const state = () => pg.evaluate(() => [document.activeElement.id === 'search-box', pointSelection.size, !!zoomRoot.id]);
+  await settle(pg);
+  await press('Shift+ArrowDown');
+  for (const size of [2, 0]) {
+    await press('Control+f');
+    assert.deepEqual(await state(), [true, size, true]);
+    await press('Escape');
+    assert.deepEqual(await state(), [false, size, true]);
+    await press('Escape');
+    assert.deepEqual(await state(), [false, 0, size === 2]);
+  }
+});
+
 test('#1836 Tab in search moves focus without indenting a retained outline selection', { skip: skip() }, async () => {
   const pg = await fresh();
   await pg.evaluate(() => {
@@ -7915,6 +7939,49 @@ test('phone agenda fits every navigation button and all seven month columns', { 
       await pg.evaluate(() => closeAgenda());
     }
   }
+  assert.deepEqual(pageErrors, []);
+});
+
+test('the month grid + never covers the day count, and has a full tap area on a phone', { skip: skip() }, async () => {
+  const measure = async pg => {
+    await pg.evaluate(() => {
+      const task = mkNode('Return train tickets');
+      setDateProp(task, 'due', formatEpochDays(dueDateToday()));
+      root.children = [task]; buildIndex(root, null); markDirty(); render();
+      agendaView = 'month'; openAgenda();
+    });
+    await settle(pg);
+    return pg.evaluate(() => {
+      const cell = document.querySelector('.agc-month-cur .agc-cell.today');
+      cell.scrollIntoView({ block: 'nearest' });
+      const add = cell.querySelector('.agc-add'), chip = cell.querySelector('.agc-item');
+      const box = e => e.getBoundingClientRect();
+      const a = box(add), c = box(cell), k = box(chip), x = a.left + a.width / 2, y = a.top + a.height / 2;
+      const run = (len, at) => Array.from({ length: Math.floor(len) }, (_, i) => at(i + .5)).filter(p => document.elementFromPoint(...p) === add).length;
+      return {
+        clear: a.bottom <= box(cell.querySelector('.agd-count')).top && a.right <= box(cell.querySelector('.agc-dom')).left,
+        chipShown: k.height > 0 && k.bottom <= c.bottom,
+        chipTop: chip.contains(document.elementFromPoint(k.left + 4, k.top + 1)),
+        wide: run(c.width, i => [c.left + i, y]), tall: run(c.height, i => [x, c.top + i]),
+        overlay: getComputedStyle(add, '::after').content !== 'none',
+        beside: [a.right + 6, a.bottom + 6],
+      };
+    });
+  };
+  const pg = await touchPage();
+  for (const width of [320, 390]) {
+    await pg.setViewportSize({ width, height: 844 });
+    const got = await measure(pg);
+    assert.deepEqual([got.clear, got.chipShown, got.chipTop], [true, true, true], width + 'px: ' + JSON.stringify(got));
+    assert.ok(got.wide >= 24 && got.tall >= 24, width + 'px: tap area ' + got.wide + 'x' + got.tall);
+    await pg.touchscreen.tap(...got.beside); await settle(pg);
+    assert.equal(await pg.evaluate(() => captureDue === dueDateToday()), true, width + 'px: a tap beside the painted box schedules that day');
+    await pg.evaluate(() => { closeCapture(); closeAgenda(); });
+  }
+  assert.deepEqual(pageErrors, []);
+  const desk = await fresh();
+  const got = await measure(desk);
+  assert.deepEqual([got.clear, got.chipShown, got.overlay], [true, true, false], 'desktop keeps its 16px box and no overlay: ' + JSON.stringify(got));
   assert.deepEqual(pageErrors, []);
 });
 

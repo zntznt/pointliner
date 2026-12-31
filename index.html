@@ -2458,7 +2458,7 @@ body.agg-resizing{cursor:col-resize;user-select:none}
 .agc-add:hover{color:var(--acc);border-color:var(--acc)}
 .agc-add:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .agc-cell.agd-expanded .agc-add{display:none}/* a fully-expanded day is a list to read, not a target */
-@media(hover:none){.agc-add{opacity:1;width:20px;height:20px}}
+@media(hover:none){.agc-add{opacity:1}.agc-add::after{content:'';position:absolute;inset:-3px -15px -15px -3px}}/* 32px to tap, 16px painted: a larger box covers the count below it, a larger overlay takes the first chip's tap */
 .agc-cell.oom{background:color-mix(in srgb,var(--fg) 1.5%,transparent)}/* UXP-173: recess an out-of-month cell by role (a fainter background), not by fading its point chips under the floor (DL §3) */
 .agc-cell.oom .agc-dom{color:var(--muted)}
 .agc-cell.today{background:color-mix(in srgb,var(--acc) 10%,transparent);outline:1px solid color-mix(in srgb,var(--acc) 35%,transparent)}
@@ -2513,7 +2513,7 @@ body.agg-resizing{cursor:col-resize;user-select:none}
   .agc-head{grid-template-columns:minmax(0,1fr)}
   .agc-today{grid-column:1;justify-self:center}
   .agc-cell{padding-inline:2px}
-  .agc-cell.today .agc-dom{padding:0 1px}/* a ~40px cell holds the 20px add button and the date side by side */
+  .agc-cell.today .agc-dom{padding:0 1px}/* a ~40px cell holds the 16px add button and the date side by side */
   .agc-add{left:0}
   .agc-item{padding-inline:2px}
 }
@@ -49950,6 +49950,12 @@ function builderStepBack() {
   else closeBuilder(true);
 }
 
+function outlineEscape({ prevented, targetId, selected }) {
+  // Search blurs before bubbling, so activeElement alone can look like a stranded row.
+  if (prevented || targetId === 'search-box') return null;
+  return selected ? 'clear' : 'tryZoom';
+}
+
 // Points and table cells take text but use document history. A rebuilt strip delegates until its first edit.
 function nativeFieldOwnsHistory({ tag, takesText, strip, typed }) {
   if (tag === 'TEXTAREA') return !strip || typed === true;
@@ -49994,6 +50000,15 @@ document.addEventListener('keydown', e => {
     const own = ctrl && e.key==='f' && (fileMenu.classList.contains('on') ? fileMenu : ioCard).querySelector('.guide-search');
     if (own) { e.preventDefault(); own.focus(); own.select(); }
     else if (ctrl && !e.shiftKey && (e.key==='d' || e.key==='D')) { e.preventDefault(); }   // not the browser's bookmark box
+    return;
+  }
+  if (e.key==='Escape') {
+    const action = outlineEscape({
+      prevented: e.defaultPrevented, targetId: e.target?.id,
+      selected: pointSelection.size > 0 && pointEdit.id == null
+    });
+    if (action === 'clear') clearSelection();
+    else if (action === 'tryZoom' && zoomRoot.id && pointEdit.id == null && isRowCursorHome(document.activeElement, document.body)) { e.preventDefault(); zoomOut(); }
     return;
   }
   if (ctrl && e.shiftKey && e.key==='V') { e.preventDefault(); toggleVarPanel(); return; }
@@ -50147,11 +50162,6 @@ document.addEventListener('keydown', e => {
   // (no forward-Delete). Safe here: this block only runs when not editing text
   // (pointEdit.id == null), so in-text Backspace is never intercepted.
   if ((e.key==='Delete' || e.key==='Backspace') && pointSelection.size > 0 && pointEdit.id == null && !ctrl && outlineOwnsKeys()) { e.preventDefault(); deleteSelected(); }
-  if (e.key==='Escape' && pointSelection.size > 0 && pointEdit.id == null) { clearSelection(); }
-  // Zoomed with focus stranded on <body> (#816) (a dialog close, a stray blur), the
-  // advertised Esc = zoom out must still fire even though the title/content handlers
-  // can't see the key. Runs after the selection-clear above (back-out order, P1-3).
-  else if (e.key==='Escape' && zoomRoot.id && pointEdit.id == null && isRowCursorHome(document.activeElement, document.body)) { e.preventDefault(); zoomOut(); }
   // #1836: Ctrl+F can leave a range selected. Tab belongs to search then, not the range.
   if (e.key==='Tab' && pointSelection.size > 0 && pointEdit.id == null && outlineOwnsKeys()) {
     e.preventDefault();
