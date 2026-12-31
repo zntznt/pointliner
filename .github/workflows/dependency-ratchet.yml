@@ -1,0 +1,62 @@
+name: Trusted dependency ratchet
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+permissions: {}
+
+# The proposed workflow cannot decide what is executed. Do not checkout the
+# head, restore caches, execute candidate modules or install from its lockfile.
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.number }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - run: npm ci --prefix tools/ci --no-audit --no-fund && ln -s tools/ci/node_modules node_modules
+        env:
+          NPM_CONFIG_IGNORE_SCRIPTS: 'true'
+      - name: Fetch the proposal as data only
+        run: |
+          git fetch --no-tags origin "refs/pull/$PR_NUMBER/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
+      - run: node tools/check-ratchet.mjs "$BASE_SHA" "$HEAD_SHA" --ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # Only this job can publish a status. It never checks out or parses source.
+  publish:
+    # Shadow mode by default. Enable only after live comparison controls.
+    if: always() && vars.POINTLINER_RATCHET_PUBLISH == 'true'
+    needs: compare
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      statuses: write
+    steps:
+      - name: Report on the head, not on the base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.compare.result }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          state=failure
+          if [ "$RESULT" = success ]; then state=success; fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" \
+            -f context=dependency-ratchet -f state="$state" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            -f description="Trusted base comparison: $RESULT"

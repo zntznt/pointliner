@@ -246,6 +246,8 @@ Use `tests/core/tables.test.mjs` and `tests/core/query-base.test.mjs` for standa
 logic. The assembled behavior is covered by the table and query-base groups in
 `tests/unit/` and the interactive grid cases in `tests/browser/table-view.mjs`.
 
+See [the dependency ratchet](dependency-ratchet.md) for current comparison rules, diagnostics and review.
+
 ## Dependency baseline at `35ca2fe`
 
 The 17 existing DOMAIN banners are useful cut points, not independent modules.

@@ -87,6 +87,10 @@ export function preflight(r, live, reviews, base) {
     assert(checks.some(c => c.name === name), 'missing check: ' + name);
   }
   for (const c of checks) {
+    if (c.__typename === 'StatusContext' && c.context === 'dependency-ratchet') {
+      assert.equal(c.state, 'SUCCESS', 'not green: dependency-ratchet');
+      continue;
+    }
     assert(c.status === 'COMPLETED' && c.conclusion === 'SUCCESS', 'not green: ' + c.name);
   }
   assert(Array.isArray(reviews) && reviews.length === r.reviews.length, 'missing or extra reviews');

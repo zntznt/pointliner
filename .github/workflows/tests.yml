@@ -267,3 +267,4 @@ jobs:
       - run: npm ci --prefix tools/ci --no-audit --no-fund && ln -s tools/ci/node_modules node_modules
       - run: node tools/check-undefined-names.mjs --self-test
       - run: node --test tools/architecture-map.test.mjs tools/core-boundaries.test.mjs
+      - run: node --test --test-concurrency=1 tools/ratchet-*.test.mjs

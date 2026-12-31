@@ -1,0 +1,131 @@
+# Reviewing cross-domain dependencies
+
+A domain is the named region of the assembled classic script under a DOMAIN
+banner. This is a static model of references, not a claim about runtime calls.
+No dependency budget lives in this file. The PR base is the budget.
+
+## Reproduce a comparison
+
+Use a trusted checkout with the pinned CI dependencies and the proposed commits
+available locally. Do not run a contributor's scripts to decide their approval.
+
+```sh
+git fetch origin main
+npm ci --ignore-scripts --prefix tools/ci
+base=$(git rev-parse origin/main)
+pr=2075  # replace with the proposal number
+git fetch --no-tags origin "refs/pull/$pr/head"
+head=$(git rev-parse FETCH_HEAD)
+printf 'Comparing %s to %s\n' "$base" "$head"  # check against GitHub
+node tools/check-ratchet.mjs "$base" "$head"
+node tools/check-ratchet.mjs "$base" "$head" --json > comparison.json
+node --test --test-concurrency=1 tools/ratchet-*.test.mjs
+```
+
+The head must contain the base. A nonzero exit means **not approved**.
+The JSON report is still emitted when the comparison works but review is due.
+No JSON means investigate the input or analyzer first. Local mode does not
+fetch reviews or grant exceptions. The comparison uses committed files only.
+For an individual binding, run `node tools/architecture-map.mjs NAME` on the
+corresponding trusted build. The summary limits long lists, not enforcement.
+
+## What to do when a change fails
+
+1. Read the directional pair, then the caller and target. For instance, two
+   reads of one binding instead of one increase `references`. A new distinct
+   binding can increase `surface` even if total reads stay flat. The first
+   relationship for a previously empty pair starts at zero.
+2. A new caller-to-binding `edge` or a new `writer` requires review even if
+   something else disappears. Check whether the owning domain already has
+   an operation you can use. Do not move a banner to silence a finding.
+3. If intentional, explain the design, use the exact findings below and
+   request independent review. Reductions need no record and become the
+   next ceiling. Removing stale dependencies never creates reusable credit.
+4. A new, renamed or missing domain is not an ordinary exception. Stop and
+   first review a separate, explicit identity migration in the trusted policy.
+   Missing history, ambiguous input or unreadable decisions are not waivable.
+
+Names, not line numbers or banner positions, identify endpoints. A unique
+function or function-valued initializer renamed in the same domain with
+identical surrounding source retains identity when both names are otherwise
+absent. Ambiguous renames and simultaneous body changes are not guessed.
+Top-level effects use `@top`. Nested functions share their top-level owner.
+Cycle counts are multi-binding strongly connected components; internal
+reference growth and cycles are informational, not extra gates.
+
+### State ownership
+
+Writers include the operation and statically known property path, not just
+the number of assignments. A binding write has path `.`. Destructuring,
+updates, deletion, loops, simple aliases and recognized built-in collection
+mutators are inspected. Ordinary built-ins and static binding identity are
+assumed. Unknown keys, uncertain aliases, possible mutators and argument
+passing are warnings, not proof. Review `newWarnings` first; `warnings` includes
+legacy sites. This is not heap or interprocedural analysis. Dynamic dispatch,
+reflection, proxies, method overrides, indirect returns and effects hidden
+inside called functions may be missed or misattributed. The graph measures
+references to application bindings, not browser globals.
+
+## Exact change records
+
+Append to [architecture-decisions.json](architecture-decisions.json). Never
+edit old rows. For a single permanent decision covering all findings, start
+with this draft, inspect every entry and fill both explanations:
+
+```sh
+jq '{base, findings, rationale:"", alternatives:"", intent:"permanent"}' comparison.json
+```
+
+The ordered findings must match the current comparison exactly. No wildcard
+or spare allowance. For temporary work use `"intent":"temporary"` and add
+`"expires":"YYYY-MM-DD"` and `"followUp":"#123"` with a real issue. Open debt
+is reported on subsequent checks and blocks from the UTC expiry day. To close
+it, append a row with the current `base`, `resolves` (one-based original
+record number) and `rationale`. Reviewers verify the issue and removal or
+explicit permanent adoption; a note does not prove remediation. Put closures
+before a new finding decision. Expiry is evaluated when a check runs, not
+by a background timer.
+
+Changes to decisions or protected tooling (including tests, CI lockfiles
+and workflows) require an independent GitHub **Approve** review, even if
+the product is unchanged. Governance-only changes do not need a fabricated
+finding. The latest decisive review from an eligible human owner, member or
+collaborator other than the PR author must be on this head, with exactly:
+
+```text
+Pointliner ratchet: <full-base-sha> <full-head-sha>
+```
+
+Use the actual IDs, not bracketed placeholders. Re-run the trusted workflow
+after review or dismissal. If the base or head changes, refresh the decision
+and obtain fresh review. A PR comment, local receipt or author approval is
+insufficient. Without another eligible reviewer, change the implementation
+to avoid the violation or arrange independent review; there is no override.
+
+## Trust and activation
+
+The [trusted workflow](../.github/workflows/dependency-ratchet.yml) runs from
+the default branch for PRs targeting main. Only the base is checked out.
+The proposed commit is fetched as Git objects; the trusted comparison reads
+HTML and ledger blobs and path changes, never proposed code as a module.
+Only the separate publisher gets status-write permission. The normal PR
+suite runs the proposed tests but is not the authorization source.
+
+The installation PR cannot run its own default-branch workflow. By default
+the comparison runs in shadow mode: no commit status is published and
+preflight does not demand one. After shadow validation, an owner can authorize
+a separate publication test by setting the repository variable
+`POINTLINER_RATCHET_PUBLISH` to `true`. Publication means failed statuses
+also fail local release preflight. Only the ruleset can require the presence
+of that status on every PR; preflight already requires a clean merge state.
+Before
+requiring the status, confirm independent reviewer availability, exercise
+a clean PR, an intentional failing fixture, and approval, stale-review and
+reduction cases on disposable branches. Confirm the status on the exact
+head and inspect the linked trusted run. Only then, with owner approval,
+add the required check without weakening existing rules. A status name
+alone is not proof of provenance: other jobs with the same publisher identity
+may also post statuses. Verify the trusted run and permissions before relying
+on settings. Re-run before merge to refresh debt and reviews. A failed rollout
+is a release blocker for activation, not a reason to skip enforcement.
+See [calibration](ratchet-calibration.md) for the measured adoption cost.
