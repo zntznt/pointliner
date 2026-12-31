@@ -1,4 +1,5 @@
 
+// ─── brace attempts and helpers
 // Classify a {body} the way promoteBraceBody will treat it on exitEdit. Pure —
 // rules/vars are explicit arguments (live callers pass collectRules()/collectVars())
 // and the branch order mirrors promoteBraceBody INCLUDING its fall-throughs: a

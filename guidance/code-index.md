@@ -619,6 +619,142 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `migrateEmphasisText` — Add block prefix to nodes that have a type but no prefix in text (migration)
 - `migrateNodePrefixes`
 
+# Engines
+
+## dice rolls
+
+[`src/core/dice.mjs`](../src/core/dice.mjs)
+
+- `DICE_TERM_SRC` — #1831: THE dice term, the one grammar both engines read: MATH_DICE_RE is built from it, so a term
+- `parseDice` — Parse "XdY" dice notation with +/- modifiers and multiple terms, e.g.
+
+[`src/legacy/engines/dice-rolls.js`](../src/legacy/engines/dice-rolls.js)
+
+- `_sessionRng` — #1243 (deferred): the document session RNG. When a doc carries a seed, the FROZEN/on-action draws
+- `srand`
+- `applyDocSeed` — (Re)seed the session RNG from the current doc. Called on every doc load and whenever the seed is
+- `setDocSeed` — Set or clear the document session seed and re-seed the RNG. A number activates reproducible draws;
+
+[`src/core/dice-roll.mjs`](../src/core/dice-roll.mjs)
+
+- `rollDiceTerms` — Roll a parsed term list into {total, parts} — parts keep individual roll chains.
+
+[`src/legacy/engines/dice-rolls.js`](../src/legacy/engines/dice-rolls.js)
+
+- `rollParsed`
+- `diceKey`
+- `diceFaces` — G5: the faces of a rollParsed result, one per die in the order rolled. An exploding die is one
+- `faceAt` — G5: face n (counted from 1) of a captured roll's faces, or null when there is no such die. A face
+- `capturedRollFaces` — #1779: the faces a captured roll ({fate := 2d10}) shows beside its total, so a result computed with
+
+## generative grammar engine
+
+[`src/legacy/engines/grammar-expansion.js`](../src/legacy/engines/grammar-expansion.js)
+
+- `DICE_SNIFF`
+- `diceShaped` — Does a body look like a roll? Dice first ({2d6+a}), OR a die inside a body that is otherwise
+- `diceArithProbe` — The body with every die read as 1, when what is left is arithmetic (any name reads as 1 too),
+- `DICE_ATTEMPT` — A die STARTED but missing its number of sides: {2d}, {2d+3}, {10d}. The `d` must be followed by
+
+[`src/core/grammar-syntax.mjs`](../src/core/grammar-syntax.mjs)
+
+- `splitTopLevel` — Split `str` on top-level `sep`, ignoring separators nested inside {...}.
+- `braceDepthExceeds` — The brace walks that call matchBrace from every `{` (mdInline's nested pass, promoteInlineShorthand)
+- `matchBrace` — Index of the `}` matching the `{` at `open`; -1 if unmatched.
+- `codeFenceRanges` — Inclusive bounds. An unclosed fence also protects the final caret position.
+- `codeSpanRanges` — The promoter and live highlighter both leave authored code literal.
+- `inCodeSpan`
+- `parseAlt` — One alternative "template 2" → {template, weight}; trailing integer = weight.
+- `parseRules` — Parse a multi-line definition into {rules:{name:[{template,weight}]}, order:[]}.
+- `parseRulesLoose` — #582: the TOLERANT twin of parseRules, for DATA PACKS ONLY. The strict parseRules
+
+[`src/legacy/engines/grammar-expansion.js`](../src/legacy/engines/grammar-expansion.js)
+
+- `altWeight` — Weighted random choice among [{...,weight}] entries.
+- `pickWeightedAlt`
+- `GRAMMAR_OUTPUT_CAP` — Replace every {...} in a template via resolveBrace, recursively.
+- `expandTemplate`
+
+[`src/legacy/engines/grammar-conditions.js`](../src/legacy/engines/grammar-conditions.js)
+
+- `condParts` — Parse a conditional brace body `COND : THEN [| ELSE]` (Ink-style conditional
+- `splitCondTop` — splitCondTop(str, sep) — splitTopLevel plus QUOTE awareness, for the conditional only. #1363.
+- `condAttempt` — condAttempt(body) — TRUE when a body reads as an attempted TEST that condParts refused.
+- `condAttemptReason` — condAttemptReason(body): the P4 half of condAttempt. Name the fix, not just the miss.
+- `MARKER_KEYWORDS` — unresolvedRefs(result) / unresolvedNote(...) — the SAME courtesy #1361 gave a conditional, for a
+- `unresolvedRefs`
+- `unresolvedNote` — `verb` is the pill's own re-run word (re-generate / re-roll / draw again), so the advice matches
+- `condEmptyMessage` — condEmptyMessage(cond, vars) — what a conditional whose TEST could not be read should say.
+- `strCondVerdict` — String-equality conditional arm (#540). A conditional's test is normally an evalMath
+
+[`src/legacy/engines/grammar-runs.js`](../src/legacy/engines/grammar-runs.js)
+
+- `resolveBrace` — Resolve one {...} body. Content-sniffed: a conditional `cond: a|b` (a comparison
+- `expandRule` — Expand a named rule, guarding against cycles (↻) and runaway depth (…). A rule
+
+## input-dependency snapshot (#827 item 5)
+
+[`src/legacy/engines/grammar-runs.js`](../src/legacy/engines/grammar-runs.js)
+
+- `recordVarReads` — A grammar pill freezes its expansion by design (a document must not rewrite
+- `depsChanged` — Has any recorded input changed since the freeze? `deps` is the roll-time
+- `runGrammar` — Run a grammar definition, merged with document-wide rules. Local rules win.
+- `rollPickSource` — Expand a random-pick variable's source ONCE against the document namespace.
+- `rollPickRecord` — #1243: roll a pick var's source into its stored shape. A contest source ("A vs B") rolls both
+
+## math evaluation
+
+[`src/legacy/engines/math-evaluation.js`](../src/legacy/engines/math-evaluation.js)
+
+- `evalMath`
+
+## brace attempts and helpers
+
+[`src/legacy/engines/brace-attempts.js`](../src/legacy/engines/brace-attempts.js)
+
+- `isQuotedLiteral` — The ONE quote-literal test the three lockstep functions share (#521/#522). A body is a
+- `GENERATE_FORM_HINT` — #1501: the generate keywords whose form commits on a COLON -- {shuffle: a | b}, {3x: template},
+- `COLON_COMMIT_KEYWORDS`
+- `FAMILY_NAME_CUE` — #1538: a FAMILY NAME is not a keyword, so it gets a teaching cue instead of a pill.
+- `FAMILY_NAME_RE` — `deck:` and `deck: …`, never `deck := …` (a variable named deck) and never `rule deck: …` (a rule).
+- `familyNameAttempt` — The family name a body uses as if it were a keyword, lowercased, or null. Pure.
+- `REPEAT_KEYWORD_RE`
+- `colonlessGenerateKeyword`
+- `colonlessGenerateAttempt`
+
+[`src/legacy/engines/brace-kind-helpers.js`](../src/legacy/engines/brace-kind-helpers.js)
+
+- `BRACE_ATTEMPT`
+- `braceMarker`
+- `anonGrammarToken` — Anonymous grammar wrapping `origin: <src>`: the record most promotions ride (unfold, refold, prune,
+- `displayVarToken`
+- `ownKey`
+- `braceRefResolves` — A reference reads when a rule or a variable of that name exists. Dotted names check the dotted
+- `keywordReason` — What a keyword-committed body that did not parse says about itself. One function for every keyword
+- `keywordKindReason`
+- `templateReason` — An attempted glue template ({{The} {Rusty|Gilded} {Flagon|Crown}}): the shape is right, so the fault
+- `BARE_KEYWORD_REASON` — A generator keyword typed with no argument ({oracle}, {roll}, {shuffle}, {deck}) reads as a bare
+- `dottedVarReads` — The long dotted reference a body names, when the longest dotted prefix is a real variable, or null.
+- `diceish`
+
+## #1814: BRACE_KINDS, the one ordered table every brace walk reads
+
+[`src/legacy/engines/brace-kinds.js`](../src/legacy/engines/brace-kinds.js)
+
+- `BRACE_KINDS` — A {body} is asked four questions, by four walks that used to be four hand-ordered if-chains:
+
+[`src/core/brace-walk.mjs`](../src/core/brace-walk.mjs)
+
+- `walkBraceKinds` — The first kind that claims `body` for `walk`, and what it answered, or null when none does. Pure as
+- `inSeededBraceWalk` — Only a top-level feedback walk rewinds. Nested template parts share successive
+
+[`src/legacy/engines/brace-dispatch.js`](../src/legacy/engines/brace-dispatch.js)
+
+- `withBraceWalk`
+- `braceClaim`
+- `braceKindOf` — The id of the kind a body classifies as, or null for prose. Pure; the census reads it.
+- `classifyBraceBody`
+
 # Markdown, generators & tables
 
 ## markdown
@@ -696,32 +832,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `renderVarMap` — Positional (per-node) variable map for the node currently rendering — the variables
 - `renderPosVarMap`
 - `withRenderContext` — #1832: the ONE place the per-point render globals are set and put back. Every route that paints a
-
-## dice rolls
-
-[`src/core/dice.mjs`](../src/core/dice.mjs)
-
-- `DICE_TERM_SRC` — #1831: THE dice term, the one grammar both engines read: MATH_DICE_RE is built from it, so a term
-- `parseDice` — Parse "XdY" dice notation with +/- modifiers and multiple terms, e.g.
-
-[`src/legacy/markdown-generators-tables/dice-rolls.js`](../src/legacy/markdown-generators-tables/dice-rolls.js)
-
-- `_sessionRng` — #1243 (deferred): the document session RNG. When a doc carries a seed, the FROZEN/on-action draws
-- `srand`
-- `applyDocSeed` — (Re)seed the session RNG from the current doc. Called on every doc load and whenever the seed is
-- `setDocSeed` — Set or clear the document session seed and re-seed the RNG. A number activates reproducible draws;
-
-[`src/core/dice-roll.mjs`](../src/core/dice-roll.mjs)
-
-- `rollDiceTerms` — Roll a parsed term list into {total, parts} — parts keep individual roll chains.
-
-[`src/legacy/markdown-generators-tables/dice-rolls.js`](../src/legacy/markdown-generators-tables/dice-rolls.js)
-
-- `rollParsed`
-- `diceKey`
-- `diceFaces` — G5: the faces of a rollParsed result, one per die in the order rolled. An exploding die is one
-- `faceAt` — G5: face n (counted from 1) of a captured roll's faces, or null when there is no such die. A face
-- `capturedRollFaces` — #1779: the faces a captured roll ({fate := 2d10}) shows beside its total, so a result computed with
 
 [`src/legacy/markdown-generators-tables/versus.js`](../src/legacy/markdown-generators-tables/versus.js)
 
@@ -1697,51 +1807,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 - `attachSwipeIndent` — Swipe-to-indent for touch (single point). Bound on the row content; active only in
 
-[`src/legacy/search-caret/brace-attempts.js`](../src/legacy/search-caret/brace-attempts.js)
-
-- `isQuotedLiteral` — The ONE quote-literal test the three lockstep functions share (#521/#522). A body is a
-- `GENERATE_FORM_HINT` — #1501: the generate keywords whose form commits on a COLON -- {shuffle: a | b}, {3x: template},
-- `COLON_COMMIT_KEYWORDS`
-- `FAMILY_NAME_CUE` — #1538: a FAMILY NAME is not a keyword, so it gets a teaching cue instead of a pill.
-- `FAMILY_NAME_RE` — `deck:` and `deck: …`, never `deck := …` (a variable named deck) and never `rule deck: …` (a rule).
-- `familyNameAttempt` — The family name a body uses as if it were a keyword, lowercased, or null. Pure.
-- `REPEAT_KEYWORD_RE`
-- `colonlessGenerateKeyword`
-- `colonlessGenerateAttempt`
-
-[`src/legacy/search-caret/brace-kind-helpers.js`](../src/legacy/search-caret/brace-kind-helpers.js)
-
-- `BRACE_ATTEMPT`
-- `braceMarker`
-- `anonGrammarToken` — Anonymous grammar wrapping `origin: <src>`: the record most promotions ride (unfold, refold, prune,
-- `displayVarToken`
-- `ownKey`
-- `braceRefResolves` — A reference reads when a rule or a variable of that name exists. Dotted names check the dotted
-- `keywordReason` — What a keyword-committed body that did not parse says about itself. One function for every keyword
-- `keywordKindReason`
-- `templateReason` — An attempted glue template ({{The} {Rusty|Gilded} {Flagon|Crown}}): the shape is right, so the fault
-- `BARE_KEYWORD_REASON` — A generator keyword typed with no argument ({oracle}, {roll}, {shuffle}, {deck}) reads as a bare
-- `dottedVarReads` — The long dotted reference a body names, when the longest dotted prefix is a real variable, or null.
-- `diceish`
-
-## #1814: BRACE_KINDS, the one ordered table every brace walk reads
-
-[`src/legacy/search-caret/brace-kinds.js`](../src/legacy/search-caret/brace-kinds.js)
-
-- `BRACE_KINDS` — A {body} is asked four questions, by four walks that used to be four hand-ordered if-chains:
-
-[`src/core/brace-walk.mjs`](../src/core/brace-walk.mjs)
-
-- `walkBraceKinds` — The first kind that claims `body` for `walk`, and what it answered, or null when none does. Pure as
-- `inSeededBraceWalk` — Only a top-level feedback walk rewinds. Nested template parts share successive
-
-[`src/legacy/search-caret/brace-dispatch.js`](../src/legacy/search-caret/brace-dispatch.js)
-
-- `withBraceWalk`
-- `braceClaim`
-- `braceKindOf` — The id of the kind a body classifies as, or null for prose. Pure; the census reads it.
-- `classifyBraceBody`
-
 [`src/legacy/search-caret/template-bodies.js`](../src/legacy/search-caret/template-bodies.js)
 
 - `templateAttempt` — #916: a GLUE TEMPLATE body — nested balanced {…} groups optionally glued to bare literal
@@ -2141,46 +2206,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `rolltableDefToRules` — Convert a legacy roll-table definition to a single grammar rule line:
 - `migrateRolltables` — Per-node legacy migration (called from migrateNodePrefixes, which recurses):
 
-## generative grammar engine
-
-[`src/legacy/generation-indexes/grammar-expansion.js`](../src/legacy/generation-indexes/grammar-expansion.js)
-
-- `DICE_SNIFF`
-- `diceShaped` — Does a body look like a roll? Dice first ({2d6+a}), OR a die inside a body that is otherwise
-- `diceArithProbe` — The body with every die read as 1, when what is left is arithmetic (any name reads as 1 too),
-- `DICE_ATTEMPT` — A die STARTED but missing its number of sides: {2d}, {2d+3}, {10d}. The `d` must be followed by
-
-[`src/core/grammar-syntax.mjs`](../src/core/grammar-syntax.mjs)
-
-- `splitTopLevel` — Split `str` on top-level `sep`, ignoring separators nested inside {...}.
-- `braceDepthExceeds` — The brace walks that call matchBrace from every `{` (mdInline's nested pass, promoteInlineShorthand)
-- `matchBrace` — Index of the `}` matching the `{` at `open`; -1 if unmatched.
-- `codeFenceRanges` — Inclusive bounds. An unclosed fence also protects the final caret position.
-- `codeSpanRanges` — The promoter and live highlighter both leave authored code literal.
-- `inCodeSpan`
-- `parseAlt` — One alternative "template 2" → {template, weight}; trailing integer = weight.
-- `parseRules` — Parse a multi-line definition into {rules:{name:[{template,weight}]}, order:[]}.
-- `parseRulesLoose` — #582: the TOLERANT twin of parseRules, for DATA PACKS ONLY. The strict parseRules
-
-[`src/legacy/generation-indexes/grammar-expansion.js`](../src/legacy/generation-indexes/grammar-expansion.js)
-
-- `altWeight` — Weighted random choice among [{...,weight}] entries.
-- `pickWeightedAlt`
-- `GRAMMAR_OUTPUT_CAP` — Replace every {...} in a template via resolveBrace, recursively.
-- `expandTemplate`
-
-[`src/legacy/generation-indexes/grammar-conditions.js`](../src/legacy/generation-indexes/grammar-conditions.js)
-
-- `condParts` — Parse a conditional brace body `COND : THEN [| ELSE]` (Ink-style conditional
-- `splitCondTop` — splitCondTop(str, sep) — splitTopLevel plus QUOTE awareness, for the conditional only. #1363.
-- `condAttempt` — condAttempt(body) — TRUE when a body reads as an attempted TEST that condParts refused.
-- `condAttemptReason` — condAttemptReason(body): the P4 half of condAttempt. Name the fix, not just the miss.
-- `MARKER_KEYWORDS` — unresolvedRefs(result) / unresolvedNote(...) — the SAME courtesy #1361 gave a conditional, for a
-- `unresolvedRefs`
-- `unresolvedNote` — `verb` is the pill's own re-run word (re-generate / re-roll / draw again), so the advice matches
-- `condEmptyMessage` — condEmptyMessage(cond, vars) — what a conditional whose TEST could not be read should say.
-- `strCondVerdict` — String-equality conditional arm (#540). A conditional's test is normally an evalMath
-
 ## text modifiers (A1)
 
 [`src/legacy/generation-indexes/text-modifiers.js`](../src/legacy/generation-indexes/text-modifiers.js)
@@ -2228,21 +2253,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `shuffledIndices` — A fresh shuffled [0..n-1] (Fisher–Yates; routes through Math.random so tests can seed it). `rng`
 - `nextSeqIndex` — Advance a sequence record's state and return the index of the item to emit, or
 - `advanceSeq` — Advance a sequence and return its emitted text — the chosen item expanded
-
-[`src/legacy/generation-indexes/grammar-runs.js`](../src/legacy/generation-indexes/grammar-runs.js)
-
-- `resolveBrace` — Resolve one {...} body. Content-sniffed: a conditional `cond: a|b` (a comparison
-- `expandRule` — Expand a named rule, guarding against cycles (↻) and runaway depth (…). A rule
-
-## input-dependency snapshot (#827 item 5)
-
-[`src/legacy/generation-indexes/grammar-runs.js`](../src/legacy/generation-indexes/grammar-runs.js)
-
-- `recordVarReads` — A grammar pill freezes its expansion by design (a document must not rewrite
-- `depsChanged` — Has any recorded input changed since the freeze? `deps` is the roll-time
-- `runGrammar` — Run a grammar definition, merged with document-wide rules. Local rules win.
-- `rollPickSource` — Expand a random-pick variable's source ONCE against the document namespace.
-- `rollPickRecord` — #1243: roll a pick var's source into its stored shape. A contest source ("A vs B") rolls both
 
 [`src/legacy/generation-indexes/rules-data-packs.js`](../src/legacy/generation-indexes/rules-data-packs.js)
 
@@ -2562,10 +2572,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `oracleCompletions`
 - `meterTokenAt` — {meter: prop/prop} — the identifier token at the caret, and completion over the point's
 - `meterCompletions`
-
-[`src/legacy/math-variables-authoring/math-evaluation.js`](../src/legacy/math-variables-authoring/math-evaluation.js)
-
-- `evalMath`
 
 [`src/legacy/math-variables-authoring/math-formatting.js`](../src/legacy/math-variables-authoring/math-formatting.js)
 

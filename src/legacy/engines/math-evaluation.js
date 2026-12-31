@@ -1,4 +1,5 @@
 
+// ─── math evaluation
 function evalMath(input, vars = {}, { requireSubtraction = false } = {}) {
   // Pre-process: collapse whitespace, lowercase, map Unicode math symbols
   const s = (input || '')
