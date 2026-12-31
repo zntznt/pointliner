@@ -28621,6 +28621,39 @@ test('#827: show-done defaults ON; the button ships pressed; a persisted prefere
 });
 
 // ── Code-quality audit fixes: derived-hint re-derivation + sidecar carry ──
+test('deriveTypeFromText: consult live states only for a leading status candidate', () => {
+  const local = loadCores(), ctx = local._context;
+  const { knownStates } = ctx;
+  let reads = 0;
+  ctx.knownStates = () => { reads++; return knownStates(); };
+  const install = vm.runInContext('(children) => { root.children = children; resetDocCaches(); }', ctx);
+  install([{ text: '[[seq:f]]', children: [], seq: [
+    { key: 'f', name: 'Flow', states: ['DOING', 'SHIPPED'], doneFrom: 1 }
+  ] }]);
+  for (const [text, hint] of [['SHIPPED work', null], ['#SHIPPEDx', null], ['# SHIPPED', 'h1'],
+    ['- [ ] #SHIPPED', 'todo'], ['1. #SHIPPED', 'ol']]) {
+    assert.equal(local.deriveTypeFromText(text), hint, text);
+  }
+  assert.equal(reads, 0);
+  assert.equal(local.deriveTypeFromText('#DOING work'), 'todo');
+  assert.equal(reads, 1);
+  const n = { text: '#SHIPPED[#A] work', type: 'para', folded: true, checked: false };
+  local.rederiveFromText(n);
+  assert.deepEqual([n.type, n.folded, n.checked], ['para', true, true]);
+  install([]);
+  assert.equal(local.deriveTypeFromText('#DOING work'), null);
+  local.rederiveFromText(n);
+  assert.equal(n.checked, false);
+});
+
+test('rederiveFromText: only a point that stays a base loses cards', () => {
+  for (const [text, type, cards] of [['plain', 'base', false], ['## Title', 'h2', true]]) {
+    const n = { text, type: 'base', folded: true, cards: true };
+    c.rederiveFromText(n);
+    assert.deepEqual([n.type, n.folded, n.cards], [type, false, cards]);
+  }
+});
+
 test('rederiveFromText: restores BOTH type and checked from text (audit #2/#3 — checked was dropped)', () => {
   // the bug: applyEntry (undo) and exitZoomEdit re-derived type but forgot checked, so an
   // undone/edited to-do kept a stale checked and isVisible filtered the intact row out.
@@ -31064,7 +31097,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1148412;
+  const MAX_COMMENT_BYTES = 1147866;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +

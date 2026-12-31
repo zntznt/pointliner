@@ -224,28 +224,15 @@ function textBlockPrefix(text) {
   return best;
 }
 
+import { classifyPointText } from '../core/point-type.mjs';
 function deriveTypeFromText(text) {
-  if (!text) return null;
-  if (text.startsWith('###### ')) return 'h6';
-  if (text.startsWith('##### '))  return 'h5';
-  if (text.startsWith('#### '))   return 'h4';
-  if (text.startsWith('### ')) return 'h3';
-  if (text.startsWith('## '))  return 'h2';
-  if (text.startsWith('# '))   return 'h1';
-  if (text.startsWith('> '))   return 'quote';
-  if (text.startsWith('```'))  return 'code';
-  // divider: first line is a thematic break (---/***/___ — HR_RE, the same rule
-  // mdToHtml renders <hr> from). Markdown-first (UXP-26): the break lives in the
-  // text; any lines below it are the divider's hover-reveal section label. Note
-  // the order ABOVE matters only for prefixes — a break can't collide with them.
-  if (HR_RE.test(text.split('\n', 1)[0])) return 'divider';
-  // to-do: task form (`- [ ]` first line) or state-keyword form — any state of
-  // any sequence (default TODO/NEXT/… or user-declared), markdown-first.
-  // The type is a derived hint here exactly like headings — the markdown renders.
-  if (TASK_FIRST_RE.test(text) || parseTodo(text).keyword) return 'todo';
-  // ol: first line matches OL_RE (any N. marks list-ness; UXP-25)
-  if (OL_RE.test(text.split('\n', 1)[0])) return 'ol';
-  return null;
+  // Defer grammar reads until their turn, including document states inside parseTodo.
+  return classifyPointText(text, {
+    isDivider: line => HR_RE.test(line),
+    isTask: value => TASK_FIRST_RE.test(value),
+    hasStatus: value => parseTodo(value).keyword,
+    isOrdered: line => OL_RE.test(line),
+  });
 }
 
 // Re-derive BOTH derived hints (type AND checked) from node.text, the single source of truth.

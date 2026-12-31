@@ -86,6 +86,27 @@ test('manifest JS parts are complete strict-script units and match the shipped s
   assert.ok(code === '\n' + parts.join(''), 'all application JavaScript comes from the declared parts');
 });
 
+function checkDependencies(code, allowed, imports = []) {
+  const { ast, scopeManager } = parseSource(code, 'module');
+  for (const [name, deps] of Object.entries(allowed)) {
+    const fn = ast.body.find(n => n.type === 'FunctionDeclaration' && n.id.name === name);
+    assert.ok(fn, 'missing function: ' + name);
+    // Function scope catches same-file bindings such as root, unlike globalScope.through.
+    const refs = scopeManager.acquire(fn).through;
+    for (const dep of imports.filter(d => deps.includes(d))) {
+      assert.ok(refs.some(r => r.identifier.name === dep), `${name} must use ${dep}`);
+    }
+    for (const ref of refs) {
+      const dep = ref.identifier.name;
+      assert.ok(deps.includes(dep), `${name} depends on ${dep}`);
+      assert.ok(!ref.isWrite(), `${name} rebinds ${dep}`);
+      if (imports.includes(dep)) {
+        assert.equal(ref.resolved?.defs[0]?.type, 'ImportBinding', `${name} must import ${dep}`);
+      }
+    }
+  }
+}
+
 test('document index functions stay within their direct nonlocal dependencies', () => {
   const allowed = {
     indexTree: [],
@@ -96,23 +117,24 @@ test('document index functions stay within their direct nonlocal dependencies', 
     ancestorsOf: ['parentOf', 'undefined', 'root'],
     pathTo: ['nodeMap', 'parentMap'],
   };
-  function check(code) {
-    const { ast, scopeManager } = parseSource(code, 'module');
-    for (const [name, deps] of Object.entries(allowed)) {
-      const fn = ast.body.find(n => n.type === 'FunctionDeclaration' && n.id.name === name);
-      assert.ok(fn, 'missing document index function: ' + name);
-      for (const ref of scopeManager.acquire(fn).through) {
-        const dep = ref.identifier.name;
-        assert.ok(deps.includes(dep), `${name} depends on ${dep}`);
-        assert.ok(!ref.isWrite(), `${name} rebinds ${dep}`);
-      }
-    }
-  }
+  const check = code => checkDependencies(code, allowed);
   const code = readFileSync(new URL('../src/legacy/units-appearance-dates/document-index.js', import.meta.url), 'utf8');
   check(code);
   const inject = statement => code.replace(/function nodeById\([^)]*\)\s*\{/, '$& ' + statement);
   assert.throws(() => check(inject('document.title;')), /nodeById depends on document/);
   assert.throws(() => check(inject('nodeMap = null;')), /nodeById rebinds nodeMap/);
+});
+
+test('point text derivation stays within its direct nonlocal dependencies', () => {
+  const check = code => checkDependencies(code, {
+    deriveTypeFromText: ['HR_RE', 'TASK_FIRST_RE', 'parseTodo', 'OL_RE', 'classifyPointText'],
+    rederiveFromText: ['deriveTypeFromText', 'BLOCK_PREFIX_MAP', 'todoDoneFromText'],
+  }, ['classifyPointText']);
+  const code = readFileSync(new URL('../src/legacy/document-model.js', import.meta.url), 'utf8');
+  check(code);
+  const inject = statement => code.replace(/function deriveTypeFromText\([^)]*\)\s*\{/, '$& ' + statement);
+  assert.throws(() => check(inject('root.id;')), /deriveTypeFromText depends on root/);
+  assert.throws(() => check(inject('parseTodo = null;')), /deriveTypeFromText rebinds parseTodo/);
 });
 
 test('the File menu summary depends only on the shared filename formatter', () => {
