@@ -18996,6 +18996,18 @@ test('Slice 3: a roll inside math freezes and re-rolls (the two-engine seam)', (
   assert.equal(c.classifyBraceBody('= max(1d6, 1d8)', {}, {}), 'artifact');
 });
 
+test('#1833 freezing a die needs no document lookup and keeps the modifier live', () => {
+  const isolated = loadCores();
+  vm.runInContext('collectVars = () => { throw Error("a matched die read document variables"); }', isolated._context);
+  isolated.seedSequence([0]);
+  try {
+    const frozen = isolated.freezeDiceInExpr('1d6 + STR');
+    assert.equal(frozen, '(1) + STR');
+    assert.equal(isolated.evalMath(frozen, { str: 2 }), 3);
+    assert.equal(isolated.evalMath(frozen, { str: 9 }), 10);
+  } finally { isolated.resetRandom(); }
+});
+
 test('#1831 a dice term means the same in a roll and in a calculation', () => {
   // MATH_DICE_RE is parseDice's own term, so it takes each whole valid term, suffix included
   for (const t of ['4d6r1kh3', '2d6!', '6d10>=7', '4dF', 'd20', '4d6dl1']) {

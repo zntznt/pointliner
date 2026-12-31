@@ -11,7 +11,7 @@ const MATH_DICE_RE = new RegExp('(?<![\\w.])' + DICE_TERM_SRC);   // #1831: pars
 function mathHasDice(expr) { return new RegExp(MATH_DICE_RE.source, 'i').test(String(expr == null ? '' : expr)); }
 // One roll of a single dice term → its total, or null if it doesn't parse.
 function rollDiceTerm(term) {
-  const parsed = parseDice(term, collectVars());
+  const parsed = parseDice(term);
   return parsed ? rollParsed(parsed).total : null;
 }
 // Substitute every dice term with its parenthesized rolled total; non-dice text (props, vars, sum(),
