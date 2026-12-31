@@ -49,9 +49,18 @@ jobs:
     timeout-minutes: 5   # these read files, they do not run a suite
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 2  # include the PR merge commit's base parent
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
+      - run: node --test tools/check-execution.test.mjs
+      - run: node tools/check-execution.mjs
+      - if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_NUMBER: ${{ github.event.number }}
+        run: node tools/check-execution.mjs --base "$BASE_SHA" "$PR_NUMBER"
       # #1130: the PreToolUse hook has its own self-check, which until now nothing
       # ran. A guard whose test is never executed rots exactly like the guard it
       # tests, so CI runs it. It spawns the hook as a subprocess rather than
