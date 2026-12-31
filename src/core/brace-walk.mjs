@@ -11,4 +11,17 @@ function walkBraceKinds(kinds, attempt, walk, body, env, node, say) {
   }
   return null;
 }
-export { walkBraceKinds };
+
+// Only a top-level feedback walk rewinds. Nested template parts share successive
+// draws, and classification inside real promotion/generation keeps its draw order.
+function inSeededBraceWalk(getRng) {
+  let active = false;
+  return function (walk, claim) {
+    const _sessionRng = getRng();
+    if (!_sessionRng || active) return claim();
+    active = true;
+    try { return walk === 'classify' ? _sessionRng.preview(claim) : claim(); }
+    finally { active = false; }
+  };
+}
+export { walkBraceKinds, inSeededBraceWalk };

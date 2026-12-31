@@ -1684,10 +1684,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 [`src/core/brace-walk.mjs`](../src/core/brace-walk.mjs)
 
 - `walkBraceKinds` — The first kind that claims `body` for `walk`, and what it answered, or null when none does. Pure as
+- `inSeededBraceWalk` — Only a top-level feedback walk rewinds. Nested template parts share successive
 
 [`src/legacy/search-caret/brace-dispatch.js`](../src/legacy/search-caret/brace-dispatch.js)
 
-- `inSeededBraceWalk` — Only a top-level feedback walk rewinds. Nested template parts share successive
 - `withBraceWalk`
 - `braceClaim`
 - `braceKindOf` — The id of the kind a body classifies as, or null for prose. Pure; the census reads it.
