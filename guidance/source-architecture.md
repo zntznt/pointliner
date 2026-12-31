@@ -60,7 +60,7 @@ registrations and other top-level work, use [manifest order](../src/manifest.jso
 | [Generators and indexes](../src/legacy/generation-indexes/) | Follow `grammar-expansion.js` to `grammar-runs.js`. For links, start at `title-link-indexes.js` or `cross-document-index.js`. |
 | [Markdown and tables](../src/legacy/markdown-generators-tables/) | Start at `inline-markdown.js` or `block-markdown.js`. Table evaluation is separate from the rendered grid. |
 | [Point semantics](../src/legacy/point-semantics/) | See `todo-states.js` for task states and `aggregation-scope.js` for property values and rollup formatting. [Scope depth and traversal](../src/core/aggregation-scope.mjs) select descendants in preorder; callers decide whether to include the point itself. See [direct tests](../tests/core/aggregation-scope.test.mjs). |
-| [Units, appearance and dates](../src/legacy/units-appearance-dates/) | Calendar arithmetic, agenda collection and layout, recurring tasks, and variable resolution have separate files. See [legacy text migrations](../src/legacy/units-appearance-dates/migrations.js) for older documents. |
+| [Units, appearance and dates](../src/legacy/units-appearance-dates/) | Calendar arithmetic, agenda collection and layout, and recurring tasks have separate files. See [legacy text migrations](../src/legacy/units-appearance-dates/migrations.js) for older documents. |
 | [Commands and dialogs](../src/legacy/command-menus-dialog-shell/) | Follow `slash-menu.js` to `slash-apply.js`. For dialog lifecycle, start at `dialog-controls.js`. |
 | [Notes and properties](../src/legacy/notes-properties-dialogs/) | Start at `notes.js` or `property-editor.js`. Calendar, units and pack editors have separate files. |
 | [Refile and capture](../src/legacy/refile-capture-strips/) | Start with `refile-targets.js` for destinations or `capture-strip.js` for quick entry. `stripKeyEscapes` reads the event and textarea edit flag; [strip-keys.mjs](../src/core/strip-keys.mjs) decides which chords reach global shortcuts ([direct tests](../tests/core/strip-keys.test.mjs)). `journal-strip.js` submits notes; `journal-navigation.js` opens the destination. |
@@ -90,10 +90,18 @@ is hoisted; the initial root is created before view state is initialized.
 and replaces each name’s expression and optional records together. First
 appearance fixes the order; a later formula clears a frozen pick. Document
 lookup and per-token lookup feed it different prefixes of the document.
-`variable-collection.js` owns traversal, stable fallback and index caches.
+[Variable collection](../src/legacy/document-model/variable-collection.js)
+owns traversal, stable fallback, cycle and shadow records and index caches.
+The three [registrations](../src/legacy/units-appearance-dates/variable-cache-registration.js)
+remain after agenda collection to preserve startup order. Render context
+holds the current paint's snapshot, not the live cache.
+[Reference analysis](../src/legacy/document-model/variable-references.js)
+counts references and identifies shadowed declarations. Only the
+[editor](../src/legacy/math-variables-authoring/variable-ripple.js) warns,
+asks whether to revert and restores text.
 
 [Resolution](../src/core/variable-resolution.mjs) receives an evaluator and
-a scope factory from `variable-resolution.js`. Presence checks include missing
+a scope factory from [the document adapter](../src/legacy/document-model/variable-resolution.js). Presence checks include missing
 names so a later declaration invalidates earlier dependents. Value reads are
 replayed in order to reconstruct key order and cycles. The reverse index is
 shared across successive prefixes and can over-invalidate after a redefinition.
@@ -101,6 +109,11 @@ Do not prune it without checking the seeded walk, the evaluation-count bound
 and the fixed `variable replay:` cases.
 
 ### Follow a calculation
+
+[Aggregate expansion](../src/legacy/document-model/aggregate-expressions.js)
+recognizes scoped queries and substitutes numeric results before evaluation.
+[Diagnostics](../src/legacy/document-model/aggregate-diagnostics.js) identify
+empty scopes and missing properties. Audit presentation stays in point semantics.
 
 - [Precision](../src/core/precision.mjs) owns cancellation, spreadsheet rounding
   and comparison verdicts. They have different thresholds. The parser in
