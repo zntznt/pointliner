@@ -10,7 +10,8 @@ import { application, protectedPath } from './check-ratchet.mjs';
 test('require one classic script; ignore inert payloads', () => {
   const app = '<script>let x;</script>';
   assert.equal(application('<script type="application/json">{}</script>' + app), 'let x;');
-  for (const html of ['', app + app, '<script type="module">x</script>', '<script>broken'])
+  for (const html of ['', app + app, app + '<script>bad(', app + '<script', app + '<script>x()</script',
+    '<script type="module">x</script>', '<script>broken'])
     assert.throws(() => application(html));
 });
 
@@ -73,5 +74,6 @@ test('trusted workflow isolates status publication from the read-only comparison
   assert.match(analysis, /check-ratchet.mjs "\$BASE_SHA" "\$HEAD_SHA" --ci/);
   assert.doesNotMatch(analysis, /: write|git (switch|checkout|merge) /);
   assert.match(publish, /statuses: write/);
+  assert.match(publish, /if: always\(\) && vars.POINTLINER_RATCHET_PUBLISH == 'true'/);
   assert.doesNotMatch(publish, /checkout|node |npm /);
 });

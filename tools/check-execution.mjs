@@ -205,12 +205,6 @@ function main(args) {
   compareScope(original, committed, r.pr);
   assert.deepEqual(r, committed.find(x => x.id === id), 'record differs from the published head');
   checkEvidence(r, new Set(git('ls-tree', '-r', '--name-only', 'HEAD').split('\n')));
-  // A pull_request_target check is published on the PR head as a commit
-  // status. The first PR adding the workflow cannot yet have that status.
-  if (git('ls-tree', base, '--', '.github/workflows/dependency-ratchet.yml')) {
-    assert(live.statusCheckRollup.some(c => c.__typename === 'StatusContext' &&
-      c.context === 'dependency-ratchet' && c.state === 'SUCCESS'), 'missing trusted ratchet status');
-  }
   preflight(r, live, JSON.parse(readFileSync(file, 'utf8')), base);
   console.log('Preflight passed for ' + live.headRefOid + '; not authorization to merge.');
 }

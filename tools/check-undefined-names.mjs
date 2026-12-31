@@ -53,9 +53,9 @@ export const CONFUSABLE_GLOBALS = [
 
 const JS_TYPES = new Set(['', 'text/javascript', 'application/javascript', 'module']);
 
-// Pure: every inline JavaScript <script> in an HTML string, as { code, line, col, module }.
+// Pure: every inline JavaScript <script> in an HTML string, as { code, start, line, col, module }.
 // `line`/`col` are 1-based and locate the first character of `code` in the HTML.
-export function inlineScripts(html) {
+export function inlineScripts(html, { strict = false } = {}) {
   const out = [];
   const lower = html.toLowerCase();
   let p = 0;
@@ -68,10 +68,13 @@ export function inlineScripts(html) {
       p = e + 3; continue;
     }
     const tagEnd = lower.indexOf('>', s);
+    if (strict && tagEnd < 0) throw Error('Unterminated script tag');
     if (tagEnd < 0) break;
     const attrs = html.slice(s + 7, tagEnd);
     if (!/^[\s>/]/.test(html[s + 7] || '>')) { p = s + 7; continue; }   // `<scripts`, not a script tag
     const end = lower.indexOf('</script', tagEnd + 1);
+    if (strict && (end < 0 || !/^<\/script\s*>/i.test(html.slice(end))))
+      throw Error('Missing or malformed script closing tag');
     if (end < 0) break;
     const type = ((/\btype\s*=\s*["']?([^"'\s>]+)/i.exec(attrs) || [])[1] || '').toLowerCase();
     if (!/\bsrc\s*=/i.test(attrs) && JS_TYPES.has(type)) {

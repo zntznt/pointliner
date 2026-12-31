@@ -20,7 +20,7 @@ const decisions = ref => ref === bootstrap ? [] : JSON.parse(blob(ref, ledger));
 const sha = s => typeof s === 'string' && /^[a-f0-9]{40}$/.test(s);
 
 export function application(html) {
-  const scripts = inlineScripts(html);
+  const scripts = inlineScripts(html, { strict: true });
   assert(scripts.length === 1 && !scripts[0].module && scripts[0].code.trim(),
     'Expected one non-empty classic application script');
   return scripts[0].code;

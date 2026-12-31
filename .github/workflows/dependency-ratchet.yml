@@ -38,7 +38,8 @@ jobs:
 
   # Only this job can publish a status. It never checks out or parses source.
   publish:
-    if: always()
+    # Shadow mode by default. Enable only after live comparison controls.
+    if: always() && vars.POINTLINER_RATCHET_PUBLISH == 'true'
     needs: compare
     runs-on: ubuntu-latest
     timeout-minutes: 2

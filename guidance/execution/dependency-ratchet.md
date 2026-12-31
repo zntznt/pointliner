@@ -91,7 +91,7 @@
       "requires": [],
       "accept": "PR code and expectations cannot grant approval. Use trusted base logic on data only. Verify actual GitHub constraints. Separate bootstrap, activation and live proof from the candidate; no settings changes in this PR.",
       "evidence": [
-        ".github/workflows/dependency-ratchet.yml: Base-only execution and separate publisher passed actionlint and structural tests. Proposed policy did not execute in the Git fixture. Live activation pending; eight existing required checks and only one collaborator verified."
+        ".github/workflows/dependency-ratchet.yml: Base-only execution and separate publisher passed actionlint and structural tests. Proposed policy did not execute in the Git fixture. Shadow mode by default; publication switch absent. Live activation pending; eight existing required checks and only one collaborator verified."
       ]
     },
     {
@@ -109,7 +109,7 @@
       "requires": [],
       "accept": "No changes to shipped HTML, runtime, editor, storage or dependencies.",
       "evidence": [
-        "index.html: Byte identical to e6a7f881, no src or dependency changes. Build, symbol index, whitespace and 96 focused checks passed."
+        "index.html: Byte identical to e6a7f881, no src or dependency changes. Build, symbol index, whitespace and 97 focused checks passed."
       ]
     }
   ]
