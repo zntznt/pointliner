@@ -40818,6 +40818,34 @@ test('bare cross-document links do not get caption-caret repositioning', () => {
     'only same-document links with an explicit pipe have a caption slot');
 });
 
+test('#1833 index walks and subtree removal preserve the surrounding tree', () => {
+  const { root, nodeById, parentOf, ancestorsOf, pathTo, deregisterSubtree, heightCache } =
+    vm.runInContext(`(() => {
+      const point = (id, ...children) => ({ id, children });
+      root = point('root', point('top', point('branch', point('leaf')), point('sibling')));
+      buildIndex(root);
+      return { root, nodeById, parentOf, ancestorsOf, pathTo, deregisterSubtree, heightCache };
+    })()`, loadCores()._context);
+  const [top] = root.children, [branch, sibling] = top.children, [leaf] = branch.children;
+  assert.equal(parentOf('root'), null);
+  assert.equal(parentOf('missing'), undefined);
+  assert.deepEqual([...ancestorsOf(leaf)], [branch, top]);
+  assert.deepEqual([...pathTo('leaf')], [root, top, branch, leaf]);
+
+  for (const node of [branch, leaf, sibling]) heightCache.set(node.id, 32);
+  top.children.shift();
+  deregisterSubtree(branch);
+  for (const id of ['branch', 'leaf']) {
+    assert.equal(nodeById(id), null);
+    assert.equal(parentOf(id), undefined);
+    assert.equal(heightCache.has(id), false);
+  }
+  assert.equal(pathTo('leaf'), null);
+  assert.equal(nodeById('sibling'), sibling);
+  assert.equal(parentOf('sibling'), top);
+  assert.equal(heightCache.get('sibling'), 32);
+});
+
 // #1639: snapshot undo (and every other root swap) rebuilt the node index on top of the old one, so
 // a point the undo removed stayed reachable through nodeById while absent from the live tree.
 test('#1639 indexTree rebuilds the index from scratch, dropping ids no longer in the tree', () => {
