@@ -16579,9 +16579,7 @@ test('#1871 firstPillNudgeText: a random pill answers again, a calculation recal
 });
 
 test('#585 pack pick vars: editor wiring (parse classifies, save rolls, seeds pickVals) (src pins)', () => {
-  // the collectVars/varMapAt seeds must route a pick var's frozen roll into pickVals
-  assert.ok(_src.includes("if (pv.kind === 'pick') pickVals[nm] = String(pv.rolled ?? '')"), 'collectVars must seed a pack pick into pickVals');
-  assert.ok(_src.includes("pv.kind === 'pick' ? String(pv.rolled ?? '') : undefined"), 'varMapAt must seed a pack pick into its pick slot');
+  // The #585 document and variable replay tests exercise both frozen pick readers.
   // the save path rolls the classified picks (freeze on save, not per-keystroke)
   assert.ok(_src.includes('rollPackPickVars(vp.vars)'), 'the pack editor save must freeze picks via rollPackPickVars');
   assert.ok(_src.includes('vars: frozen'), 'the saved pack must store the frozen vars');

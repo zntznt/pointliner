@@ -553,6 +553,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `orphanedVarRefCount`
 - `freezeOrphanNote` — #1146: the sentence appended to the freeze's own confirmation. Empty when nothing broke, so
 
+[`src/core/variable-declarations.mjs`](../src/core/variable-declarations.mjs)
+
+- `makeVarDeclState` — Names such as constructor and __proto__ are legal. First sight fixes order;
+
 [`src/legacy/units-appearance-dates/variable-collection.js`](../src/legacy/units-appearance-dates/variable-collection.js)
 
 - `collectVars`

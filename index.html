@@ -7935,26 +7935,37 @@ function freezeOrphanNote(name, n) {
   if (!n || n < 1) return '';
   return ` ${n} point${n === 1 ? '' : 's'} using ${name} now show${n === 1 ? 's' : ''} no value. Undo to put it back.`;
 }
+// Names such as constructor and __proto__ are legal. First sight fixes order;
+// each later declaration replaces the expression and all optional records.
+function makeVarDeclState(packDefs = []) {
+  const defs = Object.create(null), pickVals = Object.create(null), dists = Object.create(null), order = [];
+  const propScopes = Object.create(null);
+  const add = (nm, expr, pick, dist, ps) => {
+    if (!(nm in defs)) order.push(nm);
+    defs[nm] = expr;
+    if (pick !== undefined) pickVals[nm] = pick; else delete pickVals[nm];
+    if (dist !== undefined) dists[nm] = dist; else delete dists[nm];
+    if (ps) propScopes[nm] = ps; else delete propScopes[nm];
+    return nm;
+  };
+  for (const pv of packDefs) {
+    add(pv.name.toLowerCase(), pv.expr, pv.kind === 'pick' ? String(pv.rolled ?? '') : undefined);
+  }
+  return { defs, pickVals, dists, order, propScopes, add };
+}
 
 function collectVars(rootNode) {
   const useCache = rootNode === undefined;
   if (useCache) rootNode = root;
   if (useCache && _varsCacheVer === _varsVer) return _varsCached;
-  // Pass 1: gather declarations in document order (last declaration of a name wins).
-  // All name-keyed maps are null-proto: VAR_NAME_RE accepts `constructor`/`__proto__`,
-  // and on a plain object those hit Object.prototype (`'constructor' in {}` is true,
-  // `allKeysForName.constructor` is a truthy function — `||= []` skips, `.push` throws).
-  const defs = Object.create(null);         // lowercase name -> expr string (last wins)
-  const pickVals = Object.create(null);     // lowercase name -> frozen rolled string (random picks only)
-  const dists = Object.create(null);        // lowercase name -> distribution record (#952 — the sibling lane)
-  const order = [];        // names in first-seen order, for deterministic resolution
+  const { defs, pickVals, dists, order, propScopes, add } = makeVarDeclState(packVarDefs(rootNode?.plugins));
   const lastKeyForName = Object.create(null); // name -> key of last declaration seen
   const allKeysForName = Object.create(null); // name -> [all keys seen]
   // Ordered event stream for positional shadowing: each declaration and each reference,
   // in document order, as { name, key, isDecl }. A declaration is "shadowed" (dead) only if
   // NO reference falls in its range — between it and the next same-name declaration (Stage B).
   const events = [];
-  const propScopes = Object.create(null), ancStack = [];   // #1657: props at each name's declaring point
+  const ancStack = [];   // #1657: props at each name's declaring point
   // #1870: per name, the last declaration whose expression does not read the name itself. A later
   // `{hp := hp - 1}` loops, and that must not erase a valid `{hp := 10}` for every doc-wide reader.
   const stable = Object.create(null);
@@ -7966,18 +7977,11 @@ function collectVars(rootNode) {
       if (!v?.name) continue;
       const nm = v.name.toLowerCase();
       if (v.expr) {              // declaration
-        if (!(nm in defs)) order.push(nm);
-        defs[nm] = v.expr;
-        // A random pick's value is its frozen `rolled` string, never an evaluation
-        // of expr (which holds the grammar source). Last declaration of a name wins
-        // across kinds, so a later formula clears an earlier pick and vice versa.
-        if (v.kind === 'pick') pickVals[nm] = String(v.rolled ?? '');
-        else delete pickVals[nm];
-        // #952: a distribution declaration claims the name in the sibling lane and, because a
-        // later formula/pick of the same name must clear it, the delete is unconditional first.
-        const lane = varLaneRec(v); if (lane) dists[nm] = lane; else delete dists[nm];   // G5: a captured roll's faces too
-        propScopes[nm] = ps ??= resolveNodeScope(node, ancStack.slice().reverse());
-        if (v.kind === 'pick' || !exprNamesVar(v.expr, nm)) stable[nm] = { expr: v.expr, pick: pickVals[nm], lane, ps: propScopes[nm] };
+        const pick = v.kind === 'pick' ? String(v.rolled ?? '') : undefined;
+        const lane = varLaneRec(v);
+        ps ??= resolveNodeScope(node, ancStack.slice().reverse());
+        add(nm, v.expr, pick, lane, ps);
+        if (v.kind === 'pick' || !exprNamesVar(v.expr, nm)) stable[nm] = { expr: v.expr, pick, lane, ps };
         lastKeyForName[nm] = v.key;
         (allKeysForName[nm] ||= []).push(v.key);
         events.push({ name: nm, key: v.key, isDecl: true });
@@ -7989,28 +7993,11 @@ function collectVars(rootNode) {
     // last-wins ordering as any declaration). Not pushed into `events`: there is no
     // per-name [[var:]] pill to shadow-mark (cosmetic gap, documented in bases-direction).
     if (isVarBase(node)) {
-      for (const d of varBaseDefsMemo(node)) {
-        if (!(d.name in defs)) order.push(d.name);
-        defs[d.name] = d.expr;
-        if (d.pick !== undefined) pickVals[d.name] = d.pick;
-        else delete pickVals[d.name];
-        delete dists[d.name];   // #952: a base row redeclaring the name clears any distribution above it
-        delete propScopes[d.name];
-      }
+      for (const d of varBaseDefsMemo(node)) add(d.name, d.expr, d.pick);
     }
     ancStack.push(node);
     for (const c of node.children) gather(c);
     ancStack.pop();
-  }
-  // Pack variables (formula-only) declared FIRST, so a document var of the same name
-  // overrides on collision (last-wins). They resolve through the same evalMath +
-  // cycle-detection path below, so a bad/cyclic pack expr fails visibly like any var.
-  for (const pv of packVarDefs(rootNode?.plugins)) {
-    const nm = pv.name.toLowerCase();
-    if (!(nm in defs)) order.push(nm);
-    defs[nm] = pv.expr;
-    if (pv.kind === 'pick') pickVals[nm] = String(pv.rolled ?? '');   // #585: a pack pick var resolves to its frozen roll
-    else delete pickVals[nm];
   }
   if (rootNode?.children) for (const c of rootNode.children) gather(c);
   let { resolved, cycles } = resolveVarDefs(defs, pickVals, order, propScopes);
@@ -8101,21 +8088,9 @@ function varDeclIndex(target) {
 // The accumulator after pack vars and the first k declaring points: what both positional readers
 // resolve from (renderPosVarMaps keeps adding the point's own declarations token by token).
 function varDeclState(idx, k) {
-  const defs = Object.create(null), pickVals = Object.create(null), dists = Object.create(null), order = [];
-  const propScopes = Object.create(null);
-  const add = (nm, expr, pick, dist, ps) => {
-    if (!(nm in defs)) order.push(nm);
-    defs[nm] = expr;
-    if (pick !== undefined) pickVals[nm] = pick; else delete pickVals[nm];
-    if (dist !== undefined) dists[nm] = dist; else delete dists[nm];   // #952 sibling lane
-    if (ps) propScopes[nm] = ps; else delete propScopes[nm];
-    return nm;
-  };
-  // Pack (plugin) vars first — global, always in scope, overridden by any document decl above.
-  // #585: a pack pick var passes its frozen roll through the `pick` slot, like a document pick.
-  for (const pv of packVarDefs(root?.plugins)) add(pv.name.toLowerCase(), pv.expr, pv.kind === 'pick' ? String(pv.rolled ?? '') : undefined);
-  for (let i = 0; i < k; i++) for (const a of idx.steps[i]) add(...a);
-  return { defs, pickVals, dists, order, propScopes, add };
+  const state = makeVarDeclState(packVarDefs(root?.plugins));
+  for (let i = 0; i < k; i++) for (const a of idx.steps[i]) state.add(...a);
+  return state;
 }
 
 // Pull a node's variable DECLARATIONS (name → expr, with frozen pick value) into the
