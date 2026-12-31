@@ -619,6 +619,34 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `migrateEmphasisText` — Add block prefix to nodes that have a type but no prefix in text (migration)
 - `migrateNodePrefixes`
 
+[`src/core/dice.mjs`](../src/core/dice.mjs)
+
+- `DICE_TERM_SRC` — #1831: THE dice term, the one grammar both engines read: MATH_DICE_RE is built from it, so a term
+- `parseDice` — Parse "XdY" dice notation with +/- modifiers and multiple terms, e.g.
+
+[`src/legacy/engines/dice-rolls.js`](../src/legacy/engines/dice-rolls.js)
+
+- `_sessionRng` — #1243 (deferred): the document session RNG. When a doc carries a seed, the FROZEN/on-action draws
+- `srand`
+- `applyDocSeed` — (Re)seed the session RNG from the current doc. Called on every doc load and whenever the seed is
+- `setDocSeed` — Set or clear the document session seed and re-seed the RNG. A number activates reproducible draws;
+
+[`src/core/dice-roll.mjs`](../src/core/dice-roll.mjs)
+
+- `rollDiceTerms` — Roll a parsed term list into {total, parts} — parts keep individual roll chains.
+
+[`src/legacy/engines/dice-rolls.js`](../src/legacy/engines/dice-rolls.js)
+
+- `rollParsed`
+- `diceKey`
+- `diceFaces` — G5: the faces of a rollParsed result, one per die in the order rolled. An exploding die is one
+- `faceAt` — G5: face n (counted from 1) of a captured roll's faces, or null when there is no such die. A face
+- `capturedRollFaces` — #1779: the faces a captured roll ({fate := 2d10}) shows beside its total, so a result computed with
+
+[`src/legacy/engines/math-evaluation.js`](../src/legacy/engines/math-evaluation.js)
+
+- `evalMath`
+
 # Markdown, generators & tables
 
 ## markdown
@@ -696,32 +724,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `renderVarMap` — Positional (per-node) variable map for the node currently rendering — the variables
 - `renderPosVarMap`
 - `withRenderContext` — #1832: the ONE place the per-point render globals are set and put back. Every route that paints a
-
-## dice rolls
-
-[`src/core/dice.mjs`](../src/core/dice.mjs)
-
-- `DICE_TERM_SRC` — #1831: THE dice term, the one grammar both engines read: MATH_DICE_RE is built from it, so a term
-- `parseDice` — Parse "XdY" dice notation with +/- modifiers and multiple terms, e.g.
-
-[`src/legacy/markdown-generators-tables/dice-rolls.js`](../src/legacy/markdown-generators-tables/dice-rolls.js)
-
-- `_sessionRng` — #1243 (deferred): the document session RNG. When a doc carries a seed, the FROZEN/on-action draws
-- `srand`
-- `applyDocSeed` — (Re)seed the session RNG from the current doc. Called on every doc load and whenever the seed is
-- `setDocSeed` — Set or clear the document session seed and re-seed the RNG. A number activates reproducible draws;
-
-[`src/core/dice-roll.mjs`](../src/core/dice-roll.mjs)
-
-- `rollDiceTerms` — Roll a parsed term list into {total, parts} — parts keep individual roll chains.
-
-[`src/legacy/markdown-generators-tables/dice-rolls.js`](../src/legacy/markdown-generators-tables/dice-rolls.js)
-
-- `rollParsed`
-- `diceKey`
-- `diceFaces` — G5: the faces of a rollParsed result, one per die in the order rolled. An exploding die is one
-- `faceAt` — G5: face n (counted from 1) of a captured roll's faces, or null when there is no such die. A face
-- `capturedRollFaces` — #1779: the faces a captured roll ({fate := 2d10}) shows beside its total, so a result computed with
 
 [`src/legacy/markdown-generators-tables/versus.js`](../src/legacy/markdown-generators-tables/versus.js)
 
@@ -2562,10 +2564,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `oracleCompletions`
 - `meterTokenAt` — {meter: prop/prop} — the identifier token at the caret, and completion over the point's
 - `meterCompletions`
-
-[`src/legacy/math-variables-authoring/math-evaluation.js`](../src/legacy/math-variables-authoring/math-evaluation.js)
-
-- `evalMath`
 
 [`src/legacy/math-variables-authoring/math-formatting.js`](../src/legacy/math-variables-authoring/math-formatting.js)
 

@@ -8327,6 +8327,368 @@ function migrateNodePrefixes(n) {
   n.children.forEach(migrateNodePrefixes);
 }
 
+// ═════════════════ DOMAIN: Engines ═════════════════
+// A node carries a `dice` array of {key, expr, total, parts}; the text holds
+// [[dice:KEY]] tokens. mdInline reads from diceRenderList (set per-node render).
+
+// #1831: THE dice term, the one grammar both engines read: MATH_DICE_RE is built from it, so a term
+// means the same in {3d6>4} and {= 3d6>4}. NdM / NdF + optional ! (exploding) + optional rK (reroll
+// <=K once) + optional kh/kl/dl/dh N + optional success comparison (>=,<=,>,<,= N). 8 groups.
+const DICE_TERM_SRC = '(\\d*)d([0-9]+|[Ff])(!)?(?:r(\\d+))?(?:(kh|kl|dl|dh)(\\d+))?(?:(>=|<=|>|<|=)(\\d+))?';
+
+// Parse "XdY" dice notation with +/- modifiers and multiple terms, e.g.
+// "4d6-2+5d12" or "d20+5". Returns an array of terms, or null if malformed.
+// vars is an optional {name: value} map (from collectVars) so dice expressions
+// can reference document variables, e.g. "2d6+str_mod" where str_mod = 3.
+function parseDice(input, vars = {}) {
+  const expr = (input || '').replace(/\s+/g, '');
+  if (!expr) return null;
+  // a dice term  |  flat number  |  variable
+  const re = new RegExp('([+-]?)(?:' + DICE_TERM_SRC + '|(\\d+)|([a-z_][a-z0-9_]*))', 'gi');
+  const terms = [];
+  let m, consumed = 0;
+  while ((m = re.exec(expr)) !== null) {
+    if (m.index !== consumed) return null;
+    if (terms.length && !m[1]) return null;               // #1831: terms join by + or -, so 4d6d1 is no 4d6 + 1d1
+    consumed = re.lastIndex;
+    const sign = m[1] === '-' ? -1 : 1;
+    if (m[3] !== undefined) {                              // dice term
+      const count = m[2] === '' ? 1 : parseInt(m[2], 10);
+      const fate = /^[Ff]$/.test(m[3]);
+      const sides = fate ? 'F' : parseInt(m[3], 10);
+      if (!fate && (sides < 1 || sides > 100000)) return null;
+      if (count < 1 || count > 999) return null;
+      if (fate && m[4]) return null;                       // exploding Fate makes no sense
+      if (sides === 1 && m[4]) return null;                // #1697: a d1 always rolls its max, so it would explode to the cap
+      const exploding = !!m[4];
+      // reroll-once (rK): reroll any die whose value ≤ K a single time, then keep the
+      // new value. v1 excludes Fate (no numeric face), exploding (odd combo), and
+      // success pools (below); keep/drop IS allowed — the canonical 4d6r1kh3.
+      let reroll;
+      if (m[5] !== undefined) {
+        if (fate || exploding) return null;
+        reroll = parseInt(m[5], 10);
+        if (reroll < 1 || reroll >= sides) return null;    // threshold must leave something to keep
+      }
+      let keepMode = m[6] || undefined;
+      let keepCount = m[7] !== undefined ? parseInt(m[7], 10) : undefined;
+      if (keepMode === 'dl') { keepMode = 'kh'; keepCount = count - keepCount; }
+      else if (keepMode === 'dh') { keepMode = 'kl'; keepCount = count - keepCount; }
+      if (keepCount !== undefined && (keepCount < 1 || keepCount > count)) return null;
+      // success-counting pool: a comparison suffix (>=, <=, >, <, =) turns the term
+      // into "count the dice that satisfy the comparison" instead of summing pips.
+      let success;
+      if (m[8] !== undefined) {
+        if (fate) return null;       // success counting on Fate dice: not in v1
+        if (keepMode) return null;   // keep/drop + success is ambiguous: disallow in v1
+        if (reroll !== undefined) return null;   // reroll + success pool: not in v1
+        success = { op: m[8], target: parseInt(m[9], 10) };
+      }
+      terms.push({ sign, kind: 'dice', count, sides, exploding, reroll, keepMode, keepCount, success });
+    } else if (m[10] !== undefined) {                      // flat number
+      terms.push({ sign, kind: 'mod', value: parseInt(m[10], 10) });
+    } else {                                               // variable identifier
+      const val = vars[m[11].toLowerCase()];
+      if (!Number.isFinite(val)) return null;   // unknown var, or non-numeric (incl. inherited Object keys like `constructor`)
+      terms.push({ sign, kind: 'mod', value: Math.round(val) });
+    }
+  }
+  if (consumed !== expr.length) return null;
+  if (!terms.some(t => t.kind === 'dice')) return null;
+  // A success pool stands alone — no mixing with modifiers or a second term in v1.
+  if (terms.some(t => t.success) && terms.length !== 1) return null;
+  return terms;
+}
+
+// #1243 (deferred): the document session RNG. When a doc carries a seed, the FROZEN/on-action draws
+// (dice, deck shuffles, a roll's pick) come from a mulberry32 stream seeded by root.seed, so opening a
+// shared doc with the same seed reproduces the same session. `srand` falls back to Math.random when no
+// seed is set, so default docs behave exactly as before and the test harness's Math.random hook still
+// works. It is NOT used for keys/ids (those must stay unique). #1864: every generator pick routes
+// through it (dice, alternations, Markov steps, nested sequences and shuffles), so the seed dialog's
+// promise covers oracle answers and table rolls, not only dice.
+let _sessionRng = null;
+function srand() { return _sessionRng ? _sessionRng() : Math.random(); }
+// (Re)seed the session RNG from the current doc. Called on every doc load and whenever the seed is
+// set, so a fresh session (of on-action re-rolls) starts from the doc's seed and is reproducible.
+function applyDocSeed() { _sessionRng = (typeof root !== 'undefined' && root && root.seed != null) ? rngFromSeed(root.seed) : null; }
+// Set or clear the document session seed and re-seed the RNG. A number activates reproducible draws;
+// null returns the doc to fresh Math.random randomness. Dirties for autosave/round-trip.
+function setDocSeed(seed) { root.seed = (seed == null) ? null : (Number(seed) >>> 0); applyDocSeed(); markDirty(); }
+
+// Roll a parsed term list into {total, parts} — parts keep individual roll chains.
+function rollDiceTerms(terms, draw) {
+  function rnd(sides) { return 1 + Math.floor(draw() * sides); }
+  let total = 0;
+  const parts = terms.map(t => {
+    if (t.kind === 'mod') { total += t.sign * t.value; return { sign: t.sign, kind: 'mod', value: t.value }; }
+    const { count, sides, exploding, reroll, keepMode, keepCount } = t;
+    // Build roll chains: each element is an array (length>1 when exploding).
+    // rerolledFrom[i] holds a die's original value when reroll (rK) replaced it.
+    const rolls = [];
+    const rerolledFrom = [];
+    for (let i = 0; i < count; i++) {
+      if (sides === 'F') {
+        rolls.push([Math.floor(draw() * 3) - 1]); rerolledFrom.push(null);  // Fate: −1 / 0 / +1
+      } else if (exploding) {
+        const chain = [rnd(sides)];
+        while (chain[chain.length - 1] === sides && chain.length < 100) chain.push(rnd(sides));
+        rolls.push(chain); rerolledFrom.push(null);
+      } else {
+        let v = rnd(sides);
+        // reroll-once: a die at or below the threshold is rerolled a single time
+        if (reroll !== undefined && v <= reroll) { rerolledFrom.push(v); v = rnd(sides); }
+        else rerolledFrom.push(null);
+        rolls.push([v]);
+      }
+    }
+    const dieVals = rolls.map(c => c.reduce((a, b) => a + b, 0));
+    // success-counting pool: count the dice that satisfy the comparison; the
+    // result is the NUMBER of successes, not the pip sum (e.g. 6d6<=4 over
+    // 1,2,3,4,5,6 → 4 successes). Disallowed with keep/drop, so all dice count.
+    if (t.success) {
+      const { op, target } = t.success;
+      const ok = (v) => op === '>=' ? v >= target : op === '<=' ? v <= target
+        : op === '>' ? v > target : op === '<' ? v < target : v === target;
+      // In a pool each rolled face is its own die — including faces produced by
+      // exploding — so test every face in every chain independently and count all
+      // hits (e.g. 6d6!>=5 where one die rolls 6→5 yields TWO successes). hits is
+      // nested parallel to rolls so the display can mark each face.
+      const hits = rolls.map(chain => chain.map(ok));
+      const successes = hits.reduce((n, ch) => n + ch.filter(hit => hit).length, 0);
+      total += t.sign * successes;
+      return { sign: t.sign, kind: 'dice', count, sides, exploding, success: t.success, rolls, hits, successes };
+    }
+    // Determine which dice are kept
+    let kept;
+    if (keepMode) {
+      const indexed = dieVals.map((v, i) => ({ v, i }))
+        .sort((a, b) => keepMode === 'kh' ? b.v - a.v : a.v - b.v);
+      const keptSet = new Set(indexed.slice(0, keepCount).map(x => x.i));
+      kept = dieVals.map((_, i) => keptSet.has(i));
+    } else {
+      kept = dieVals.map(() => true);
+    }
+    const sum = dieVals.reduce((acc, v, i) => kept[i] ? acc + v : acc, 0);
+    total += t.sign * sum;
+    return { sign: t.sign, kind: 'dice', count, sides, exploding, reroll, keepMode, keepCount, rolls, rerolledFrom, kept, sum };
+  });
+  return { total, parts };
+}
+
+
+function rollParsed(terms) { return rollDiceTerms(terms, srand); }
+
+function diceKey() { return 'r' + Math.random().toString(36).slice(2, 9); }
+
+// G5: the faces of a rollParsed result, one per die in the order rolled. An exploding die is one
+// die, its chain added up; a dropped die (4d6kh3) is still a face. What face(c, n) reads. Pure.
+function diceFaces(result) {
+  return (result?.parts || []).filter(p => p.kind === 'dice').flatMap(p => p.rolls.map(c => c.reduce((a, b) => a + b, 0)));
+}
+// G5: face n (counted from 1) of a captured roll's faces, or null when there is no such die. A face
+// read from a hand-edited file that is not a number is no die either: it is substituted into math. Pure.
+function faceAt(faces, n) {
+  const f = Array.isArray(faces) && Number.isInteger(n) && n >= 1 && n <= faces.length ? faces[n - 1] : null;
+  return typeof f === 'number' && Number.isFinite(f) ? f : null;
+}
+
+// #1779: the faces a captured roll ({fate := 2d10}) shows beside its total, so a result computed with
+// face() can be checked by eye. Null for one die (its face is the total) or a record with a bad face. Pure.
+function capturedRollFaces(v) {
+  const f = v && Array.isArray(v.faces) ? v.faces : null;
+  return f && f.length > 1 && f.every(n => typeof n === 'number' && Number.isFinite(n)) ? f : null;
+}
+
+function evalMath(input, vars = {}, { requireSubtraction = false } = {}) {
+  // Pre-process: collapse whitespace, lowercase, map Unicode math symbols
+  const s = (input || '')
+    .replace(/\s+/g, '')
+    .toLowerCase()
+    .replace(/π/g, 'pi')
+    .replace(/τ/g, 'tau')
+    .replace(/×/g, '*')
+    .replace(/÷/g, '/')
+    .replace(/−/g, '-')
+    .replace(/≥/g, '>=')
+    .replace(/≤/g, '<=')
+    .replace(/≠/g, '!=');
+  if (!s) return null;
+  let pos = 0;
+  let sawSubtraction = false;
+  const peek = () => s[pos] || '';
+  const eat  = () => s[pos++];
+  const expect = ch => { if (s[pos] !== ch) throw 0; pos++; };
+
+  function number() {
+    let n = '';
+    while (/[0-9]/.test(peek())) n += eat();
+    if (peek() === '.') { n += eat(); while (/[0-9]/.test(peek())) n += eat(); }
+    if (!n) throw 0;
+    // scientific notation: only when 'e' is followed by digit or sign
+    if (peek() === 'e' && /[0-9+\-]/.test(s[pos + 1] || '')) {
+      n += eat();
+      if (peek() === '+' || peek() === '-') n += eat();
+      while (/[0-9]/.test(peek())) n += eat();
+    }
+    const v = parseFloat(n);
+    if (isNaN(v)) throw 0;
+    return v;
+  }
+
+  // `today` is the one dynamic constant — recomputed per call so a session left
+  // open across midnight (or a doc opened the next day without reload) stays current.
+  // The static tables (MATH_CONSTS/FN1/FN2/FN3) are hoisted to module scope above.
+  const _today = dueDateToday();
+  // if() and ?: share this: a NaN condition is no verdict (→ the final isNaN gate → null), as cmp()
+  // and and()/or()/not() refuse a NaN operand, instead of silently taking the else branch (#1696).
+  const pick = (cond, thenV, elseV) => isNaN(cond) ? NaN : cond ? thenV : elseV;
+
+  function ident() {
+    let name = '';
+    while (/[a-z0-9_]/.test(peek())) name += eat();
+    // Dotted names (variable-base projections: orc.hp, monsters.orc.hp): consume a `.` only
+    // when an identifier char follows, so `3.5`, `.5` and a trailing `x.5` keep their
+    // meaning (the dot stays unconsumed and the expression fails). A dotted name that is not
+    // in `vars` throws → null.
+    while (peek() === '.' && /[a-z_]/.test(s[pos + 1] || '')) {
+      name += eat();
+      while (/[a-z0-9_]/.test(peek())) name += eat();
+    }
+    // #1695: a declared variable wins over a constant of the same name, as it already does in dice.
+    const isVar = peek() !== '(' && name in vars;
+    if (!isVar && name === 'today') return _today;            // dynamic — stays current per call
+    if (!isVar && name in MATH_CONSTS) return MATH_CONSTS[name];
+    // When followed by '(' treat as a function call — don't let a document variable
+    // named 'year'/'month'/'day'/etc. shadow a built-in function.
+    if (peek() !== '(') {
+      // Document variable (no parens). `vars` is the resolved plain null-proto map
+      // ({name: number|string}) from collectVars/varMapAt — resolution already happened,
+      // so there is no Proxy here. The `typeof v === 'number'` guard below is the real
+      // type safety: a string-valued pick var and a missing name both fail to null
+      // instead of going NaN downstream.
+      if (name in vars) {
+        const v = vars[name];
+        if (typeof v === 'number') return v;
+      }
+      throw 0;
+    }
+    if (name === 'if') {
+      // if(cond, then, else) — function form of ternary
+      expect('(');
+      const cond = ternary();
+      expect(',');
+      const thenV = ternary();
+      expect(',');
+      const elseV = ternary();
+      expect(')');
+      return pick(cond, thenV, elseV);
+    }
+    if (name in FN1 || name in FN2 || name in FN3 || name === 'min' || name === 'max' || name === 'avg' || name === 'and' || name === 'or') {
+      expect('(');
+      const args = [];
+      if (peek() !== ')') {
+        args.push(ternary());
+        while (peek() === ',') { eat(); args.push(ternary()); }
+      }
+      expect(')');
+      // #827: dispatch by ARITY, not first-table-wins — a name may be overloaded across tables
+      // (log is 1-arg base-10 in FN1 AND 2-arg log(x, base) in FN2). Arg count picks the table;
+      // a name present but at the wrong arity falls through to the throw below (still an error).
+      if (args.length === 1 && name in FN1) return FN1[name](args[0]);
+      if (args.length === 2 && name in FN2) return FN2[name](args[0], args[1]);
+      if (args.length === 3 && name in FN3) return FN3[name](args[0], args[1], args[2]);
+      if ((name in FN1 || name in FN2 || name in FN3) && !(name === 'min' || name === 'max' || name === 'avg')) throw 0;
+      if (args.length < 2) throw 0;
+      // #544: avg is a variadic mean beside min/max. Like them, it requires ≥2 args, so the single-
+      // bare-identifier child rollup avg(prop) (substituted before evalMath by expandAggExpr) is
+      // untouched — avg(2, 4) is the numeric mean, avg(cost) stays the aggregation.
+      if (name === 'min' || name === 'max' || name === 'avg')
+        return name === 'min' ? Math.min(...args) : name === 'max' ? Math.max(...args) : snappedSum(args) / args.length;
+      // and/or — variadic like min/max, returning 0/1 over nonzero-is-true operands.
+      // Eager on purpose: operands are pure numbers, there is nothing to short-circuit.
+      // A NaN operand propagates (→ the final isNaN gate → null) so a failed
+      // sub-expression fails the whole test instead of reading as false.
+      if (args.some(a => isNaN(a))) return NaN;
+      return (name === 'and' ? args.every(a => a !== 0) : args.some(a => a !== 0)) ? 1 : 0;
+    }
+    throw 0;
+  }
+
+  function atom() {
+    if (peek() === '(') { eat(); const v = ternary(); expect(')'); return v; }
+    if (/[0-9.]/.test(peek())) return number();
+    if (/[a-z]/.test(peek())) return ident();
+    throw 0;
+  }
+  // √ as unary prefix: √9 = 3, √(9+7) = 4
+  function unary() {
+    if (peek() === '-') { eat(); return -unary(); }
+    if (peek() === '+') { eat(); return  unary(); }
+    if (peek() === '√') { eat(); return Math.sqrt(unary()); }
+    return atom();
+  }
+  function power() {
+    const base = unary();
+    if (peek() === '^') { eat(); return Math.pow(base, power()); } // right-assoc
+    return base;
+  }
+  function mulDiv() {
+    let v = power();
+    for (;;) {
+      const op = peek();
+      if (op !== '*' && op !== '/' && op !== '%') break;
+      eat();
+      const r = power();
+      v = op === '*' ? v * r : op === '/' ? v / r : ((v % r + r) % r);
+    }
+    return v;
+  }
+  function addSub() {
+    let v = mulDiv();
+    for (;;) {
+      const op = peek();
+      if (op !== '+' && op !== '-') break;
+      eat();
+      const w = mulDiv();
+      sawSubtraction ||= op === '-';
+      v = noiseSnap(op === '+' ? v + w : v - w, Math.max(Math.abs(v), Math.abs(w)));   // #1694
+    }
+    return v;
+  }
+  // Comparison: returns 1 (true) or 0 (false). Only one comparison per cmp()
+  // call — chaining (a < b < c) is not supported; use ternary for that.
+  function cmp() {
+    const left = addSub();
+    const ch = peek();
+    let op = '';
+    if ((ch === '>' || ch === '<') ) { op = eat(); if (peek() === '=') op += eat(); }
+    else if (ch === '=' && s[pos + 1] === '=') { op = eat() + eat(); }
+    else if (ch === '!' && s[pos + 1] === '=') { op = eat() + eat(); }
+    if (!op) return left;
+    const right = addSub();
+    return compareMathNumbers(left, op, right);
+  }
+  // Ternary: cond ? then : else  (right-associative; else branch can itself be a ternary)
+  function ternary() {
+    const cond = cmp();
+    if (peek() !== '?') return cond;
+    eat(); // '?'
+    const thenV = ternary();
+    expect(':');
+    const elseV = ternary();
+    return pick(cond, thenV, elseV);
+  }
+
+  try {
+    const result = ternary();
+    if (pos !== s.length) return null;   // unconsumed trailing characters
+    if (requireSubtraction && !sawSubtraction) return null;
+    if (isNaN(result)) return null;
+    return result;                        // Infinity/-Infinity are valid results
+  } catch (_) { return null; }
+}
+
 
 // ══════════════════ DOMAIN: Markdown, generators & tables ══════════════════
 // ─── markdown ─────────────────────────────────────────────────────────────────
@@ -9226,179 +9588,6 @@ function withRenderContext(node, ctx, fn) {
       grammarRenderList, seqRenderList, queryRenderList, cookieNode, renderVarMap, renderPosVarMap] = saved;
     if (outside) renderVarMap = globalVarMap;   // outside a render, readers get the document map (its declared default)
   }
-}
-
-// ─── dice rolls ──────────────────────────────────────────────────────────────
-// A node carries a `dice` array of {key, expr, total, parts}; the text holds
-// [[dice:KEY]] tokens. mdInline reads from diceRenderList (set per-node render).
-
-// #1831: THE dice term, the one grammar both engines read: MATH_DICE_RE is built from it, so a term
-// means the same in {3d6>4} and {= 3d6>4}. NdM / NdF + optional ! (exploding) + optional rK (reroll
-// <=K once) + optional kh/kl/dl/dh N + optional success comparison (>=,<=,>,<,= N). 8 groups.
-const DICE_TERM_SRC = '(\\d*)d([0-9]+|[Ff])(!)?(?:r(\\d+))?(?:(kh|kl|dl|dh)(\\d+))?(?:(>=|<=|>|<|=)(\\d+))?';
-
-// Parse "XdY" dice notation with +/- modifiers and multiple terms, e.g.
-// "4d6-2+5d12" or "d20+5". Returns an array of terms, or null if malformed.
-// vars is an optional {name: value} map (from collectVars) so dice expressions
-// can reference document variables, e.g. "2d6+str_mod" where str_mod = 3.
-function parseDice(input, vars = {}) {
-  const expr = (input || '').replace(/\s+/g, '');
-  if (!expr) return null;
-  // a dice term  |  flat number  |  variable
-  const re = new RegExp('([+-]?)(?:' + DICE_TERM_SRC + '|(\\d+)|([a-z_][a-z0-9_]*))', 'gi');
-  const terms = [];
-  let m, consumed = 0;
-  while ((m = re.exec(expr)) !== null) {
-    if (m.index !== consumed) return null;
-    if (terms.length && !m[1]) return null;               // #1831: terms join by + or -, so 4d6d1 is no 4d6 + 1d1
-    consumed = re.lastIndex;
-    const sign = m[1] === '-' ? -1 : 1;
-    if (m[3] !== undefined) {                              // dice term
-      const count = m[2] === '' ? 1 : parseInt(m[2], 10);
-      const fate = /^[Ff]$/.test(m[3]);
-      const sides = fate ? 'F' : parseInt(m[3], 10);
-      if (!fate && (sides < 1 || sides > 100000)) return null;
-      if (count < 1 || count > 999) return null;
-      if (fate && m[4]) return null;                       // exploding Fate makes no sense
-      if (sides === 1 && m[4]) return null;                // #1697: a d1 always rolls its max, so it would explode to the cap
-      const exploding = !!m[4];
-      // reroll-once (rK): reroll any die whose value ≤ K a single time, then keep the
-      // new value. v1 excludes Fate (no numeric face), exploding (odd combo), and
-      // success pools (below); keep/drop IS allowed — the canonical 4d6r1kh3.
-      let reroll;
-      if (m[5] !== undefined) {
-        if (fate || exploding) return null;
-        reroll = parseInt(m[5], 10);
-        if (reroll < 1 || reroll >= sides) return null;    // threshold must leave something to keep
-      }
-      let keepMode = m[6] || undefined;
-      let keepCount = m[7] !== undefined ? parseInt(m[7], 10) : undefined;
-      if (keepMode === 'dl') { keepMode = 'kh'; keepCount = count - keepCount; }
-      else if (keepMode === 'dh') { keepMode = 'kl'; keepCount = count - keepCount; }
-      if (keepCount !== undefined && (keepCount < 1 || keepCount > count)) return null;
-      // success-counting pool: a comparison suffix (>=, <=, >, <, =) turns the term
-      // into "count the dice that satisfy the comparison" instead of summing pips.
-      let success;
-      if (m[8] !== undefined) {
-        if (fate) return null;       // success counting on Fate dice: not in v1
-        if (keepMode) return null;   // keep/drop + success is ambiguous: disallow in v1
-        if (reroll !== undefined) return null;   // reroll + success pool: not in v1
-        success = { op: m[8], target: parseInt(m[9], 10) };
-      }
-      terms.push({ sign, kind: 'dice', count, sides, exploding, reroll, keepMode, keepCount, success });
-    } else if (m[10] !== undefined) {                      // flat number
-      terms.push({ sign, kind: 'mod', value: parseInt(m[10], 10) });
-    } else {                                               // variable identifier
-      const val = vars[m[11].toLowerCase()];
-      if (!Number.isFinite(val)) return null;   // unknown var, or non-numeric (incl. inherited Object keys like `constructor`)
-      terms.push({ sign, kind: 'mod', value: Math.round(val) });
-    }
-  }
-  if (consumed !== expr.length) return null;
-  if (!terms.some(t => t.kind === 'dice')) return null;
-  // A success pool stands alone — no mixing with modifiers or a second term in v1.
-  if (terms.some(t => t.success) && terms.length !== 1) return null;
-  return terms;
-}
-
-// #1243 (deferred): the document session RNG. When a doc carries a seed, the FROZEN/on-action draws
-// (dice, deck shuffles, a roll's pick) come from a mulberry32 stream seeded by root.seed, so opening a
-// shared doc with the same seed reproduces the same session. `srand` falls back to Math.random when no
-// seed is set, so default docs behave exactly as before and the test harness's Math.random hook still
-// works. It is NOT used for keys/ids (those must stay unique). #1864: every generator pick routes
-// through it (dice, alternations, Markov steps, nested sequences and shuffles), so the seed dialog's
-// promise covers oracle answers and table rolls, not only dice.
-let _sessionRng = null;
-function srand() { return _sessionRng ? _sessionRng() : Math.random(); }
-// (Re)seed the session RNG from the current doc. Called on every doc load and whenever the seed is
-// set, so a fresh session (of on-action re-rolls) starts from the doc's seed and is reproducible.
-function applyDocSeed() { _sessionRng = (typeof root !== 'undefined' && root && root.seed != null) ? rngFromSeed(root.seed) : null; }
-// Set or clear the document session seed and re-seed the RNG. A number activates reproducible draws;
-// null returns the doc to fresh Math.random randomness. Dirties for autosave/round-trip.
-function setDocSeed(seed) { root.seed = (seed == null) ? null : (Number(seed) >>> 0); applyDocSeed(); markDirty(); }
-
-// Roll a parsed term list into {total, parts} — parts keep individual roll chains.
-function rollDiceTerms(terms, draw) {
-  function rnd(sides) { return 1 + Math.floor(draw() * sides); }
-  let total = 0;
-  const parts = terms.map(t => {
-    if (t.kind === 'mod') { total += t.sign * t.value; return { sign: t.sign, kind: 'mod', value: t.value }; }
-    const { count, sides, exploding, reroll, keepMode, keepCount } = t;
-    // Build roll chains: each element is an array (length>1 when exploding).
-    // rerolledFrom[i] holds a die's original value when reroll (rK) replaced it.
-    const rolls = [];
-    const rerolledFrom = [];
-    for (let i = 0; i < count; i++) {
-      if (sides === 'F') {
-        rolls.push([Math.floor(draw() * 3) - 1]); rerolledFrom.push(null);  // Fate: −1 / 0 / +1
-      } else if (exploding) {
-        const chain = [rnd(sides)];
-        while (chain[chain.length - 1] === sides && chain.length < 100) chain.push(rnd(sides));
-        rolls.push(chain); rerolledFrom.push(null);
-      } else {
-        let v = rnd(sides);
-        // reroll-once: a die at or below the threshold is rerolled a single time
-        if (reroll !== undefined && v <= reroll) { rerolledFrom.push(v); v = rnd(sides); }
-        else rerolledFrom.push(null);
-        rolls.push([v]);
-      }
-    }
-    const dieVals = rolls.map(c => c.reduce((a, b) => a + b, 0));
-    // success-counting pool: count the dice that satisfy the comparison; the
-    // result is the NUMBER of successes, not the pip sum (e.g. 6d6<=4 over
-    // 1,2,3,4,5,6 → 4 successes). Disallowed with keep/drop, so all dice count.
-    if (t.success) {
-      const { op, target } = t.success;
-      const ok = (v) => op === '>=' ? v >= target : op === '<=' ? v <= target
-        : op === '>' ? v > target : op === '<' ? v < target : v === target;
-      // In a pool each rolled face is its own die — including faces produced by
-      // exploding — so test every face in every chain independently and count all
-      // hits (e.g. 6d6!>=5 where one die rolls 6→5 yields TWO successes). hits is
-      // nested parallel to rolls so the display can mark each face.
-      const hits = rolls.map(chain => chain.map(ok));
-      const successes = hits.reduce((n, ch) => n + ch.filter(hit => hit).length, 0);
-      total += t.sign * successes;
-      return { sign: t.sign, kind: 'dice', count, sides, exploding, success: t.success, rolls, hits, successes };
-    }
-    // Determine which dice are kept
-    let kept;
-    if (keepMode) {
-      const indexed = dieVals.map((v, i) => ({ v, i }))
-        .sort((a, b) => keepMode === 'kh' ? b.v - a.v : a.v - b.v);
-      const keptSet = new Set(indexed.slice(0, keepCount).map(x => x.i));
-      kept = dieVals.map((_, i) => keptSet.has(i));
-    } else {
-      kept = dieVals.map(() => true);
-    }
-    const sum = dieVals.reduce((acc, v, i) => kept[i] ? acc + v : acc, 0);
-    total += t.sign * sum;
-    return { sign: t.sign, kind: 'dice', count, sides, exploding, reroll, keepMode, keepCount, rolls, rerolledFrom, kept, sum };
-  });
-  return { total, parts };
-}
-
-
-function rollParsed(terms) { return rollDiceTerms(terms, srand); }
-
-function diceKey() { return 'r' + Math.random().toString(36).slice(2, 9); }
-
-// G5: the faces of a rollParsed result, one per die in the order rolled. An exploding die is one
-// die, its chain added up; a dropped die (4d6kh3) is still a face. What face(c, n) reads. Pure.
-function diceFaces(result) {
-  return (result?.parts || []).filter(p => p.kind === 'dice').flatMap(p => p.rolls.map(c => c.reduce((a, b) => a + b, 0)));
-}
-// G5: face n (counted from 1) of a captured roll's faces, or null when there is no such die. A face
-// read from a hand-edited file that is not a number is no die either: it is substituted into math. Pure.
-function faceAt(faces, n) {
-  const f = Array.isArray(faces) && Number.isInteger(n) && n >= 1 && n <= faces.length ? faces[n - 1] : null;
-  return typeof f === 'number' && Number.isFinite(f) ? f : null;
-}
-
-// #1779: the faces a captured roll ({fate := 2d10}) shows beside its total, so a result computed with
-// face() can be checked by eye. Null for one die (its face is the total) or a record with a bad face. Pure.
-function capturedRollFaces(v) {
-  const f = v && Array.isArray(v.faces) ? v.faces : null;
-  return f && f.length > 1 && f.every(n => typeof n === 'number' && Number.isFinite(n)) ? f : null;
 }
 
 // #1243 opposed rolls. Split "A vs B" into its two dice-expression sides at the top level. Exactly
@@ -32668,195 +32857,6 @@ function meterCompletions(prefix, propKeys) {
   if (!lo) return [];
   return (propKeys || []).filter(k => k.toLowerCase().startsWith(lo))
     .map(k => ({ name: k, group: 'op-prop', insert: k, caretBack: 0, hint: 'property', desc: 'a property on this point', guide: 'meter' }));
-}
-
-function evalMath(input, vars = {}, { requireSubtraction = false } = {}) {
-  // Pre-process: collapse whitespace, lowercase, map Unicode math symbols
-  const s = (input || '')
-    .replace(/\s+/g, '')
-    .toLowerCase()
-    .replace(/π/g, 'pi')
-    .replace(/τ/g, 'tau')
-    .replace(/×/g, '*')
-    .replace(/÷/g, '/')
-    .replace(/−/g, '-')
-    .replace(/≥/g, '>=')
-    .replace(/≤/g, '<=')
-    .replace(/≠/g, '!=');
-  if (!s) return null;
-  let pos = 0;
-  let sawSubtraction = false;
-  const peek = () => s[pos] || '';
-  const eat  = () => s[pos++];
-  const expect = ch => { if (s[pos] !== ch) throw 0; pos++; };
-
-  function number() {
-    let n = '';
-    while (/[0-9]/.test(peek())) n += eat();
-    if (peek() === '.') { n += eat(); while (/[0-9]/.test(peek())) n += eat(); }
-    if (!n) throw 0;
-    // scientific notation: only when 'e' is followed by digit or sign
-    if (peek() === 'e' && /[0-9+\-]/.test(s[pos + 1] || '')) {
-      n += eat();
-      if (peek() === '+' || peek() === '-') n += eat();
-      while (/[0-9]/.test(peek())) n += eat();
-    }
-    const v = parseFloat(n);
-    if (isNaN(v)) throw 0;
-    return v;
-  }
-
-  // `today` is the one dynamic constant — recomputed per call so a session left
-  // open across midnight (or a doc opened the next day without reload) stays current.
-  // The static tables (MATH_CONSTS/FN1/FN2/FN3) are hoisted to module scope above.
-  const _today = dueDateToday();
-  // if() and ?: share this: a NaN condition is no verdict (→ the final isNaN gate → null), as cmp()
-  // and and()/or()/not() refuse a NaN operand, instead of silently taking the else branch (#1696).
-  const pick = (cond, thenV, elseV) => isNaN(cond) ? NaN : cond ? thenV : elseV;
-
-  function ident() {
-    let name = '';
-    while (/[a-z0-9_]/.test(peek())) name += eat();
-    // Dotted names (variable-base projections: orc.hp, monsters.orc.hp): consume a `.` only
-    // when an identifier char follows, so `3.5`, `.5` and a trailing `x.5` keep their
-    // meaning (the dot stays unconsumed and the expression fails). A dotted name that is not
-    // in `vars` throws → null.
-    while (peek() === '.' && /[a-z_]/.test(s[pos + 1] || '')) {
-      name += eat();
-      while (/[a-z0-9_]/.test(peek())) name += eat();
-    }
-    // #1695: a declared variable wins over a constant of the same name, as it already does in dice.
-    const isVar = peek() !== '(' && name in vars;
-    if (!isVar && name === 'today') return _today;            // dynamic — stays current per call
-    if (!isVar && name in MATH_CONSTS) return MATH_CONSTS[name];
-    // When followed by '(' treat as a function call — don't let a document variable
-    // named 'year'/'month'/'day'/etc. shadow a built-in function.
-    if (peek() !== '(') {
-      // Document variable (no parens). `vars` is the resolved plain null-proto map
-      // ({name: number|string}) from collectVars/varMapAt — resolution already happened,
-      // so there is no Proxy here. The `typeof v === 'number'` guard below is the real
-      // type safety: a string-valued pick var and a missing name both fail to null
-      // instead of going NaN downstream.
-      if (name in vars) {
-        const v = vars[name];
-        if (typeof v === 'number') return v;
-      }
-      throw 0;
-    }
-    if (name === 'if') {
-      // if(cond, then, else) — function form of ternary
-      expect('(');
-      const cond = ternary();
-      expect(',');
-      const thenV = ternary();
-      expect(',');
-      const elseV = ternary();
-      expect(')');
-      return pick(cond, thenV, elseV);
-    }
-    if (name in FN1 || name in FN2 || name in FN3 || name === 'min' || name === 'max' || name === 'avg' || name === 'and' || name === 'or') {
-      expect('(');
-      const args = [];
-      if (peek() !== ')') {
-        args.push(ternary());
-        while (peek() === ',') { eat(); args.push(ternary()); }
-      }
-      expect(')');
-      // #827: dispatch by ARITY, not first-table-wins — a name may be overloaded across tables
-      // (log is 1-arg base-10 in FN1 AND 2-arg log(x, base) in FN2). Arg count picks the table;
-      // a name present but at the wrong arity falls through to the throw below (still an error).
-      if (args.length === 1 && name in FN1) return FN1[name](args[0]);
-      if (args.length === 2 && name in FN2) return FN2[name](args[0], args[1]);
-      if (args.length === 3 && name in FN3) return FN3[name](args[0], args[1], args[2]);
-      if ((name in FN1 || name in FN2 || name in FN3) && !(name === 'min' || name === 'max' || name === 'avg')) throw 0;
-      if (args.length < 2) throw 0;
-      // #544: avg is a variadic mean beside min/max. Like them, it requires ≥2 args, so the single-
-      // bare-identifier child rollup avg(prop) (substituted before evalMath by expandAggExpr) is
-      // untouched — avg(2, 4) is the numeric mean, avg(cost) stays the aggregation.
-      if (name === 'min' || name === 'max' || name === 'avg')
-        return name === 'min' ? Math.min(...args) : name === 'max' ? Math.max(...args) : snappedSum(args) / args.length;
-      // and/or — variadic like min/max, returning 0/1 over nonzero-is-true operands.
-      // Eager on purpose: operands are pure numbers, there is nothing to short-circuit.
-      // A NaN operand propagates (→ the final isNaN gate → null) so a failed
-      // sub-expression fails the whole test instead of reading as false.
-      if (args.some(a => isNaN(a))) return NaN;
-      return (name === 'and' ? args.every(a => a !== 0) : args.some(a => a !== 0)) ? 1 : 0;
-    }
-    throw 0;
-  }
-
-  function atom() {
-    if (peek() === '(') { eat(); const v = ternary(); expect(')'); return v; }
-    if (/[0-9.]/.test(peek())) return number();
-    if (/[a-z]/.test(peek())) return ident();
-    throw 0;
-  }
-  // √ as unary prefix: √9 = 3, √(9+7) = 4
-  function unary() {
-    if (peek() === '-') { eat(); return -unary(); }
-    if (peek() === '+') { eat(); return  unary(); }
-    if (peek() === '√') { eat(); return Math.sqrt(unary()); }
-    return atom();
-  }
-  function power() {
-    const base = unary();
-    if (peek() === '^') { eat(); return Math.pow(base, power()); } // right-assoc
-    return base;
-  }
-  function mulDiv() {
-    let v = power();
-    for (;;) {
-      const op = peek();
-      if (op !== '*' && op !== '/' && op !== '%') break;
-      eat();
-      const r = power();
-      v = op === '*' ? v * r : op === '/' ? v / r : ((v % r + r) % r);
-    }
-    return v;
-  }
-  function addSub() {
-    let v = mulDiv();
-    for (;;) {
-      const op = peek();
-      if (op !== '+' && op !== '-') break;
-      eat();
-      const w = mulDiv();
-      sawSubtraction ||= op === '-';
-      v = noiseSnap(op === '+' ? v + w : v - w, Math.max(Math.abs(v), Math.abs(w)));   // #1694
-    }
-    return v;
-  }
-  // Comparison: returns 1 (true) or 0 (false). Only one comparison per cmp()
-  // call — chaining (a < b < c) is not supported; use ternary for that.
-  function cmp() {
-    const left = addSub();
-    const ch = peek();
-    let op = '';
-    if ((ch === '>' || ch === '<') ) { op = eat(); if (peek() === '=') op += eat(); }
-    else if (ch === '=' && s[pos + 1] === '=') { op = eat() + eat(); }
-    else if (ch === '!' && s[pos + 1] === '=') { op = eat() + eat(); }
-    if (!op) return left;
-    const right = addSub();
-    return compareMathNumbers(left, op, right);
-  }
-  // Ternary: cond ? then : else  (right-associative; else branch can itself be a ternary)
-  function ternary() {
-    const cond = cmp();
-    if (peek() !== '?') return cond;
-    eat(); // '?'
-    const thenV = ternary();
-    expect(':');
-    const elseV = ternary();
-    return pick(cond, thenV, elseV);
-  }
-
-  try {
-    const result = ternary();
-    if (pos !== s.length) return null;   // unconsumed trailing characters
-    if (requireSubtraction && !sawSubtraction) return null;
-    if (isNaN(result)) return null;
-    return result;                        // Infinity/-Infinity are valid results
-  } catch (_) { return null; }
 }
 
 function formatEpochDays(n, cal = activeCalendar()) {
