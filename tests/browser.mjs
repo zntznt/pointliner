@@ -3663,6 +3663,55 @@ test('#1836 Escape leaves Search, then clears the selection, then zooms out', { 
   }
 });
 
+test('#1836 Escape clears a dragged cell range before leaving zoom', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    const parent = mkNode('Parent');
+    const table = mkNode('| Task | Cost |\n| --- | --- |\n| Roof | 1200 |\n| Paint | 300 |');
+    table.type = 'base'; parent.children = [table]; root.children = [parent];
+    buildIndex(root, null); markDirty(); zoomTo(parent.id);
+  });
+  await settle(pg);
+  const a = await pg.locator('.mt-cell[data-r="1"][data-c="0"]').boundingBox();
+  const b = await pg.locator('.mt-cell[data-r="2"][data-c="1"]').boundingBox();
+  await pg.mouse.move(a.x + 5, a.y + 5); await pg.mouse.down();
+  await pg.mouse.move(b.x + 5, b.y + 5, { steps: 5 }); await pg.mouse.up(); await settle(pg);
+  const state = () => pg.evaluate(() => [document.querySelectorAll('.mt-cell.mt-selected').length, !!mtSel, !!zoomRoot.id]);
+  assert.deepEqual(await state(), [4, true, true]);
+  await pg.evaluate(() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown',
+    { key: 'Escape', isComposing: true, bubbles: true, cancelable: true })));
+  assert.deepEqual(await state(), [4, true, true]);
+  await pg.keyboard.press('Escape'); await settle(pg);
+  assert.deepEqual(await state(), [0, false, true]);
+  await pg.keyboard.press('Escape'); await settle(pg);
+  assert.deepEqual(await state(), [0, false, false]);
+});
+
+test('#1836 Escape closes the roll palette before a retained point selection', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    root.children = [mkNode('One'), mkNode('Two')];
+    buildIndex(root, null); markDirty(); render();
+    document.activeElement.blur(); moveRowCursor(root.children[0].id);
+  });
+  await settle(pg);
+  await pg.keyboard.press('Shift+ArrowDown'); await settle(pg);
+  await pg.evaluate(() => openRollPalette()); await settle(pg);
+  const state = () => pg.evaluate(() => [rollPaletteOpen(), pointSelection.size]);
+  assert.deepEqual(await state(), [true, 2]);
+  await pg.evaluate(() => {
+    const chip = rollPalette.querySelector('.rp-chip');
+    chip.focus();
+    chip.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 229, bubbles: true, cancelable: true }));
+    chip.blur();
+  });
+  assert.deepEqual(await state(), [true, 2]);
+  await pg.keyboard.press('Escape'); await settle(pg);
+  assert.deepEqual(await state(), [false, 2]);
+  await pg.keyboard.press('Escape'); await settle(pg);
+  assert.deepEqual(await state(), [false, 0]);
+});
+
 test('#1836 Tab in search moves focus without indenting a retained outline selection', { skip: skip() }, async () => {
   const pg = await fresh();
   await pg.evaluate(() => {

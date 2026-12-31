@@ -41,7 +41,7 @@ function mtInitGlobal() {
   document.addEventListener('mousedown', e => {
     if (mtSel && !e.target.closest('.md-table-host')) mtClearSelection();
   });
-  // delete / copy / escape on the active cell selection
+  // delete / copy on the active cell selection
   document.addEventListener('keydown', e => {
     if (!mtSel || keyIsForWindow(e)) return;
     if (document.activeElement?.classList?.contains('mt-cell')) return; // editing a cell
@@ -59,8 +59,6 @@ function mtInitGlobal() {
       e.preventDefault();
       const cells = (b.r1 - b.r0 + 1) * (b.c1 - b.c0 + 1);
       copyTextToClipboard(out.join('\n'), `Copied ${cells === 1 ? '1 cell' : cells + ' cells'}`, clipboardFailMessage('cells'));
-    } else if (e.key === 'Escape') {
-      mtClearSelection();
     }
   });
 }

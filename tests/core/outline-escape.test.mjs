@@ -21,3 +21,13 @@ test('outline Escape uses the original target after the window guard', () => {
   assert.ok(src.includes('if (keyIsForWindow(e))'));
   assert.ok(src.indexOf('if (keyIsForWindow(e))') < src.indexOf('outlineEscape({'));
 });
+
+test('palette and cells precede point selection and zoom, but never a target claim', () => {
+  for (const selected of [true, false]) {
+    const layers = { palette: true, cells: true, selected };
+    assert.equal(outlineEscape({ ...layers, prevented: true }), null);
+    assert.equal(outlineEscape({ ...layers, targetId: 'search-box' }), null);
+    assert.equal(outlineEscape(layers), 'closePalette');
+    assert.equal(outlineEscape({ ...layers, palette: false }), 'clearCells');
+  }
+});

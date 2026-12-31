@@ -133,16 +133,18 @@ rollPalette.addEventListener('click', e => {
   pickRollTemplate(chip.dataset.ins, Number(chip.dataset.caret) || 0);
 });
 rollPalette.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { e.preventDefault(); closeRollPalette(); qbRoll.focus(); return; }
+  if (e.key === 'Escape') {
+    if (isImeKey(e) || e.defaultPrevented || keyIsForWindow(e)) return;
+    e.preventDefault(); closeRollPalette(); qbRoll.focus(); return;
+  }
   const chips = [...rollPalette.querySelectorAll('.rp-chip')];
   const i = chips.indexOf(document.activeElement);
   if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); chips[(i + 1) % chips.length]?.focus(); }
   else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); chips[(i - 1 + chips.length) % chips.length]?.focus(); }
 });
-// tap-away / Escape-anywhere closes the palette (it is a transient popup, like the bullet menu)
+// tap-away closes the palette (it is a transient popup, like the bullet menu)
 document.addEventListener('click', e => {
   if (rollPaletteOpen() && !rollPalette.contains(e.target) && e.target !== qbRoll) closeRollPalette();
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && rollPaletteOpen()) closeRollPalette(); });
 
 updateQuickBar();
