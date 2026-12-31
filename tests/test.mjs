@@ -6214,6 +6214,38 @@ test('varBaseDefs — mixed/stale/other token cells still skip (PR D)', () => {
   assert.deepEqual(host(names), ['orc.name'], 'token+text, stale token, and non-dice/grammar tokens all skip');
 });
 
+// Cross the assembled parser, promotion and display boundaries with values captured on bc399722.
+test('math replay: formula values and promoted pill records', () => {
+  const vars = { stock: 0, price: 25 };
+  for (const [expr, raw, result, chooser = false] of [
+    ['1==1.000000000004', 1, '1'], ['1==1.000000000006', 0, '0'],
+    ['if(stock>0, price, 0)', 0, '0', true], ['1>0?1:0', 1, '1', true],
+    ['1/3', 1 / 3, '0.33333333'], ['-0', -0, '0'], ['1/0', Infinity, '∞'],
+    ['roundto(0.15,0.1)', 0.2, '0.2'], ['roundto(2.675,0.01)', 2.68, '2.68'],
+    ['1234567890123456', 1234567890123456, '1,234,567,890,123,456'],
+    ['convert(1,km,mi)', null, '0.6214'], ['convert(1,km,mi)*2', null, '1.2427424'],
+    ['convert(1,km,s)', null, '#ERR'], ['sum(stock.absent)', null, '#ERR'],
+  ]) {
+    assert.equal(c.evalMath(expr, vars), raw, expr);
+    assert.equal(c.isChooserExpr(expr), chooser, expr);
+    const { key, ...record } = c.makeMathResult(expr, vars);
+    assert.ok(key, expr);
+    assert.deepEqual(record, { expr, result, fmt: undefined }, expr);
+  }
+  assert.equal(c.makeMathResult('0/0'), null);
+});
+
+test('math replay: projected column distinguishes missing, text and stored precision', () => {
+  const vars = { 'stock.rope.total': 0.333333333333333, 'stock.rope.item': 'Rope' };
+  for (const [col, raw, shown] of [
+    ['absent', null, null], ['item', 0, '0'], ['total', 0.333333333333333, '0.33333333'],
+  ]) {
+    const expr = `sum(stock.${col})`;
+    assert.equal(c.aggregateVarBaseColumn('sum', 'stock', col, vars), raw, expr);
+    assert.equal(c.evalMathLikePill(expr, null, vars), shown, expr);
+  }
+});
+
 test('aggregateVarBaseColumn + expandAggExpr — named-base column totals (PR D)', () => {
   const vars = { 'monsters.orc.hp': 12, 'monsters.goblin.hp': 7, 'monsters.orc.type': 'undead',
                  'monsters.orc.name': 'Orc', 'other.a.hp': 99, hp: 3 };

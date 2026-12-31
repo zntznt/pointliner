@@ -15847,6 +15847,33 @@ test('browser copy export reopens offline without borrowing the active document 
   assert.deepEqual(pageErrors, []);
 });
 
+test('math replay: computed table keeps exact cells and column totals through offline reload', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.context().setOffline(true);
+  await pg.evaluate(() => {
+    commitActiveEdit();
+    const n = mkNode('| Item | Cost | Total |\n| --- | --- | --- |\n| Rope | 1 | 0 |\n#+TBLFM: $3=$2/3');
+    n.type = 'base';
+    n.varbase = { name: 'stock' };
+    root.children = [n]; buildIndex(root); markDirty();
+    mtRecompute(n);
+    render();
+  });
+  const read = () => pg.evaluate(() => {
+    const n = root.children[0], vars = collectVars(), total = vars['stock.rope.total'];
+    return [n.text, total, formatVarValue(total), evalMathLikePill('sum(stock.total)', n, vars)];
+  });
+  const expected = ['| Item | Cost | Total |\n| --- | --- | --- |\n| Rope | 1 | 0.333333333333333 |\n#+TBLFM: $3=$2/3',
+    0.333333333333333, '0.33333333', '0.33333333'];
+  assert.deepEqual(await read(), expected);
+  await slotHas(pg, '0.333333333333333');
+  await pg.reload();
+  await resumeOnlyDraft(pg);
+  await pg.waitForSelector('.md-table-host', { timeout: 10000 });
+  assert.deepEqual(await read(), expected);
+  assert.deepEqual(pageErrors, []);
+});
+
 test('standalone distribution: index.html alone computes and reloads offline', { skip: skip() }, async t => {
   if (!browser) assert.fail(launchErr || 'no browser was launched');
   const dir = mkdtempSync(join(tmpdir(), 'pl-standalone-'));
