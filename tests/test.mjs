@@ -9147,6 +9147,45 @@ test('#1116 the freeze writes what the pill SHOWS, not a value from a different 
   assert.ok(/node\.type === 'para'/.test(fz), 'the prose flag is passed, so freeze and export agree');
 });
 
+test('#2073 typed declaration ripple: announce values first, then offer one Keep or Undo', () => {
+  const ctx = loadCores()._context;
+  const edit = vm.runInContext(`(rename => {
+    const log = [], choices = [];
+    announce = message => log.push(message);
+    openConfirmDialog = options => ({ then(answer) { log.push(options); choices.push(answer); } });
+    markDirty = () => log.push('dirty');
+    render = () => log.push('render');
+    const decl = (name, expr) => ({ typed: true, name, expr });
+    const point = { id: 'edit', text: 'edited', vars: [decl('rate', '6'), decl('tax', '4')], children: [] };
+    if (rename) point.vars.push(decl('cost', '3'));
+    const ref = (id, ...names) => ({ id, text: '', vars: names.map(name => ({ name, expr: '' })), children: [] });
+    root = { id: 'root', children: [point, ref('a', 'rate', 'tax', 'price', 'other'), ref('b', 'tax', 'PRICE')] };
+    warnVarDeclRipple(point, { price: '3', other: '7', rate: '1', tax: '2' }, 'original');
+    return { point, log, choices };
+  })`, ctx);
+  for (const rename of [true, false]) for (const keep of [true, false]) {
+    const { point, log, choices } = edit(rename);
+    const what = rename ? 'Renamed price to cost.' : 'Removed price.';
+    const expected = [
+      'Updated rate. 1 reference now shows 6.',
+      'Updated tax. 2 references now show 4.',
+      what + ' 2 references are now undefined.',
+      {
+        title: rename ? 'Rename variable?' : 'Remove variable?',
+        message: what + ' 2 points that reference price now show an undefined variable. Keep this change or undo it?',
+        confirmLabel: 'Keep', cancelLabel: 'Undo',
+      },
+    ];
+    assert.deepEqual(host(log), expected);
+    assert.equal(point.text, 'edited');
+    assert.equal(choices.length, 1, 'other also disappeared but must not open a second dialog');
+    choices[0](keep);
+    assert.equal(point.text, keep ? 'edited' : 'original');
+    if (!keep) expected.push('dirty', 'render', 'Reverted. price restored.');
+    assert.deepEqual(host(log), expected);
+  }
+});
+
 // ── #1146: freezing a DECLARATION orphans every reference to it, and said nothing about it ──
 // Reproduced on main before any fix: `{who := Maren Osk | Halvard | Sister Ivy}` with two `{who}`
 // references, freeze the declaration, and both references fall to the `var-undef` dash. The issue

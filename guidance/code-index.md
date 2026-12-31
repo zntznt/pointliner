@@ -176,6 +176,14 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `variableResolutionScope`
 - `resolveVarDefs`
 
+[`src/legacy/document-model/variable-references.js`](../src/legacy/document-model/variable-references.js)
+
+- `countVarRefs` — Count display-only `{name}` references to a variable across the document (the
+- `typedVarDeclSnapshot` — Snapshot a node's TYPED variable declarations as name→displayValue, for before/after
+- `shadowedDeclKeys` — Identify shadowed declarations POSITIONALLY (Stage B) from the ordered events stream
+- `exprNamesVar` — Walk the entire tree in document order, evaluating each [[var:KEY]] token's
+- `orphanedVarRefCount`
+
 [`src/legacy/document-model/aggregate-expressions.js`](../src/legacy/document-model/aggregate-expressions.js)
 
 - `checkQuery` — #1195: extract the search query embedded in a check's count("q") or sum|avg|min|max("q", prop),
@@ -601,16 +609,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `needsScopedRenderContext` — Whether this row may need positional variables or document grammar. Conservatively keep
 - `todoLineHtml` — An Org-keyword line: its state badge and priority chip, then the body as normal markdown.
 - `renderContentHTML` — Render a node's display HTML with its dice/markov/grammar data in scope so
-
-[`src/legacy/units-appearance-dates/variable-ripple.js`](../src/legacy/units-appearance-dates/variable-ripple.js)
-
-- `countVarRefs` — Count display-only `{name}` references to a variable across the document (the
-- `typedVarDeclSnapshot` — Snapshot a node's TYPED variable declarations as name→displayValue, for before/after
-- `warnVarDeclRipple` — Ripple warning for a typed `{name := expr}` declaration edited in this node (O1a):
-- `shadowedDeclKeys` — Identify shadowed declarations POSITIONALLY (Stage B) from the ordered events stream
-- `exprNamesVar` — Walk the entire tree in document order, evaluating each [[var:KEY]] token's
-- `orphanedVarRefCount`
-- `freezeOrphanNote` — #1146: the sentence appended to the freeze's own confirmation. Empty when nothing broke, so
 
 [`src/legacy/units-appearance-dates/migrations.js`](../src/legacy/units-appearance-dates/migrations.js)
 
@@ -2687,6 +2685,11 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `emptyRollupTip` — Why a roll-up found no KEY below its point, and what to do. Pure.
 - `totalBesideTip` — A total goes at the end of its list on paper, but a roll-up reads the points BELOW it, so one written
 - `renderMathPill` — Render a math pill. `opts.preview` renders it for a DIALOG PREVIEW rather than for the document
+
+[`src/legacy/math-variables-authoring/variable-ripple.js`](../src/legacy/math-variables-authoring/variable-ripple.js)
+
+- `warnVarDeclRipple` — Ripple warning for a typed `{name := expr}` declaration edited in this node (O1a):
+- `freezeOrphanNote` — #1146: the sentence appended to the freeze's own confirmation. Empty when nothing broke, so
 
 [`src/legacy/math-variables-authoring/variable-pill.js`](../src/legacy/math-variables-authoring/variable-pill.js)
 
