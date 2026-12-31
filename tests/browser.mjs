@@ -8082,6 +8082,63 @@ test('month day counts fit their cell on one line, keep the full spoken total, a
   assert.deepEqual(pageErrors, []);
 });
 
+test('an overflowing month day shows its whole "+N", and a tap opens every point and folds it again', { skip: skip() }, async () => {
+  const day = '.agc-month-cur .agc-cell.today', col = '.agw-col.today';
+  const open = async (pg, view) => {
+    await pg.evaluate(view => {
+      const due = formatEpochDays(dueDateToday());
+      const mk = text => { const n = mkNode(text); setDateProp(n, 'due', due); return n; };
+      root.children = Array.from({ length: 24 }, (_, i) => mk(i < 12 ? '- [ ] Open ' + i : '- [x] Closed ' + i));
+      buildIndex(root, null); markDirty(); render();
+      _agExpandedDay = null; agendaShowDone = true; agendaView = view; openAgenda();
+    }, view);
+    await settle(pg);
+  };
+  const door = (pg, box) => pg.evaluate(box => {
+    const cell = document.querySelector(box), b = cell.querySelector('.agd-more');
+    b.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    const text = document.createRange(); text.selectNodeContents(b);
+    const t = text.getBoundingClientRect(), c = cell.getBoundingClientRect();
+    return { seen: b.innerText.replace(/\s+/g, ' ').trim(), label: b.getAttribute('aria-label'), open: cell.classList.contains('agd-expanded'),
+      fits: t.width > 0 && t.left >= c.left && t.right <= c.right + .5 && t.top >= c.top && t.bottom <= c.bottom + .5 };
+  }, box);
+  const shut = { seen: '+24', label: 'Show 24 more points for this day', open: false, fits: true };
+  const opened = { seen: 'Show less', label: 'Collapse this day', open: true, fits: true };
+  const pg = await touchPage();
+  for (const width of [320, 390, 440]) {
+    await pg.setViewportSize({ width, height: 844 });
+    await open(pg, 'month');
+    assert.deepEqual(await door(pg, day), shut, width + 'px: starts folded');
+    await pg.locator(day + ' .agd-more').tap({ timeout: 3000 }); await settle(pg);
+    assert.deepEqual(await door(pg, day), opened, width + 'px: a tap opens the day');
+    const reached = await pg.evaluate(day => [...document.querySelectorAll(day + ' .agc-item')].filter(e => {
+      e.scrollIntoView({ block: 'center', behavior: 'instant' });
+      const r = e.getBoundingClientRect();
+      return e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    }).map(e => e.getAttribute('aria-label').split(',')[0]), day);
+    assert.equal(new Set(reached).size, 24, width + 'px: every point scrolls into reach: ' + reached);
+    await pg.locator(day + ' .agd-more').tap({ timeout: 3000 }); await settle(pg);
+    assert.deepEqual(await door(pg, day), shut, width + 'px: a second tap folds it');
+    await pg.evaluate(() => closeAgenda());
+    await open(pg, 'week');
+    const week = await door(pg, col);
+    assert.match(week.seen, /^\+\d+ more$/, width + 'px: Week keeps its words');
+    assert.equal(week.fits, true, width + 'px Week: ' + JSON.stringify(week));
+    await pg.evaluate(() => closeAgenda());
+  }
+  await open(pg, 'month');
+  await pg.locator(day + ' .agd-more').tap({ timeout: 3000 }); await settle(pg);
+  const last = pg.locator(day + ' .agc-item').last();
+  const title = (await last.getAttribute('aria-label')).split(',')[0];
+  await last.tap({ timeout: 3000 }); await settle(pg);
+  assert.match(await pg.evaluate(() => nodeById(zoomRoot.id)?.text || ''), new RegExp(title + '$'), 'a tap on the last point opens that point');
+  assert.deepEqual(pageErrors, []);
+  const desk = await fresh();
+  await open(desk, 'month');
+  assert.deepEqual(await door(desk, day), { ...shut, seen: '+24 more' }, 'desktop keeps the word');
+  assert.deepEqual(pageErrors, []);
+});
+
 test('#1894 a calendar weekday name renders as text in the agenda Week header, never as markup', { skip: skip() }, async () => {
   const pg = await fresh();
   const got = await pg.evaluate(() => {
