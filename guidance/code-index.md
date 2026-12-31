@@ -704,6 +704,51 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 - `evalMath`
 
+[`src/legacy/engines/brace-attempts.js`](../src/legacy/engines/brace-attempts.js)
+
+- `isQuotedLiteral` — The ONE quote-literal test the three lockstep functions share (#521/#522). A body is a
+- `GENERATE_FORM_HINT` — #1501: the generate keywords whose form commits on a COLON -- {shuffle: a | b}, {3x: template},
+- `COLON_COMMIT_KEYWORDS`
+- `FAMILY_NAME_CUE` — #1538: a FAMILY NAME is not a keyword, so it gets a teaching cue instead of a pill.
+- `FAMILY_NAME_RE` — `deck:` and `deck: …`, never `deck := …` (a variable named deck) and never `rule deck: …` (a rule).
+- `familyNameAttempt` — The family name a body uses as if it were a keyword, lowercased, or null. Pure.
+- `REPEAT_KEYWORD_RE`
+- `colonlessGenerateKeyword`
+- `colonlessGenerateAttempt`
+
+[`src/legacy/engines/brace-kind-helpers.js`](../src/legacy/engines/brace-kind-helpers.js)
+
+- `BRACE_ATTEMPT`
+- `braceMarker`
+- `anonGrammarToken` — Anonymous grammar wrapping `origin: <src>`: the record most promotions ride (unfold, refold, prune,
+- `displayVarToken`
+- `ownKey`
+- `braceRefResolves` — A reference reads when a rule or a variable of that name exists. Dotted names check the dotted
+- `keywordReason` — What a keyword-committed body that did not parse says about itself. One function for every keyword
+- `keywordKindReason`
+- `templateReason` — An attempted glue template ({{The} {Rusty|Gilded} {Flagon|Crown}}): the shape is right, so the fault
+- `BARE_KEYWORD_REASON` — A generator keyword typed with no argument ({oracle}, {roll}, {shuffle}, {deck}) reads as a bare
+- `dottedVarReads` — The long dotted reference a body names, when the longest dotted prefix is a real variable, or null.
+- `diceish`
+
+## #1814: BRACE_KINDS, the one ordered table every brace walk reads
+
+[`src/legacy/engines/brace-kinds.js`](../src/legacy/engines/brace-kinds.js)
+
+- `BRACE_KINDS` — A {body} is asked four questions, by four walks that used to be four hand-ordered if-chains:
+
+[`src/core/brace-walk.mjs`](../src/core/brace-walk.mjs)
+
+- `walkBraceKinds` — The first kind that claims `body` for `walk`, and what it answered, or null when none does. Pure as
+- `inSeededBraceWalk` — Only a top-level feedback walk rewinds. Nested template parts share successive
+
+[`src/legacy/engines/brace-dispatch.js`](../src/legacy/engines/brace-dispatch.js)
+
+- `withBraceWalk`
+- `braceClaim`
+- `braceKindOf` — The id of the kind a body classifies as, or null for prose. Pure; the census reads it.
+- `classifyBraceBody`
+
 # Markdown, generators & tables
 
 ## markdown
@@ -1755,51 +1800,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 [`src/legacy/search-caret/swipe-indent.js`](../src/legacy/search-caret/swipe-indent.js)
 
 - `attachSwipeIndent` — Swipe-to-indent for touch (single point). Bound on the row content; active only in
-
-[`src/legacy/search-caret/brace-attempts.js`](../src/legacy/search-caret/brace-attempts.js)
-
-- `isQuotedLiteral` — The ONE quote-literal test the three lockstep functions share (#521/#522). A body is a
-- `GENERATE_FORM_HINT` — #1501: the generate keywords whose form commits on a COLON -- {shuffle: a | b}, {3x: template},
-- `COLON_COMMIT_KEYWORDS`
-- `FAMILY_NAME_CUE` — #1538: a FAMILY NAME is not a keyword, so it gets a teaching cue instead of a pill.
-- `FAMILY_NAME_RE` — `deck:` and `deck: …`, never `deck := …` (a variable named deck) and never `rule deck: …` (a rule).
-- `familyNameAttempt` — The family name a body uses as if it were a keyword, lowercased, or null. Pure.
-- `REPEAT_KEYWORD_RE`
-- `colonlessGenerateKeyword`
-- `colonlessGenerateAttempt`
-
-[`src/legacy/search-caret/brace-kind-helpers.js`](../src/legacy/search-caret/brace-kind-helpers.js)
-
-- `BRACE_ATTEMPT`
-- `braceMarker`
-- `anonGrammarToken` — Anonymous grammar wrapping `origin: <src>`: the record most promotions ride (unfold, refold, prune,
-- `displayVarToken`
-- `ownKey`
-- `braceRefResolves` — A reference reads when a rule or a variable of that name exists. Dotted names check the dotted
-- `keywordReason` — What a keyword-committed body that did not parse says about itself. One function for every keyword
-- `keywordKindReason`
-- `templateReason` — An attempted glue template ({{The} {Rusty|Gilded} {Flagon|Crown}}): the shape is right, so the fault
-- `BARE_KEYWORD_REASON` — A generator keyword typed with no argument ({oracle}, {roll}, {shuffle}, {deck}) reads as a bare
-- `dottedVarReads` — The long dotted reference a body names, when the longest dotted prefix is a real variable, or null.
-- `diceish`
-
-## #1814: BRACE_KINDS, the one ordered table every brace walk reads
-
-[`src/legacy/search-caret/brace-kinds.js`](../src/legacy/search-caret/brace-kinds.js)
-
-- `BRACE_KINDS` — A {body} is asked four questions, by four walks that used to be four hand-ordered if-chains:
-
-[`src/core/brace-walk.mjs`](../src/core/brace-walk.mjs)
-
-- `walkBraceKinds` — The first kind that claims `body` for `walk`, and what it answered, or null when none does. Pure as
-- `inSeededBraceWalk` — Only a top-level feedback walk rewinds. Nested template parts share successive
-
-[`src/legacy/search-caret/brace-dispatch.js`](../src/legacy/search-caret/brace-dispatch.js)
-
-- `withBraceWalk`
-- `braceClaim`
-- `braceKindOf` — The id of the kind a body classifies as, or null for prose. Pure; the census reads it.
-- `classifyBraceBody`
 
 [`src/legacy/search-caret/template-bodies.js`](../src/legacy/search-caret/template-bodies.js)
 
