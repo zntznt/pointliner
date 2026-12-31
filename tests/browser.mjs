@@ -8924,6 +8924,76 @@ test('the graph paints dots and not their tap circles, and no label sits on anot
   await pg.close();
 });
 
+test('every dot on a phone graph is named, at full size, and opens on one tap', { skip: skip() }, async () => {
+  for (const width of [320, 390]) {
+    const ctx = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: true, isMobile: true });
+    const pg = await ctx.newPage();
+    await pg.goto(APP);
+    await dismissWelcomeByKey(pg);
+    // The layout is seeded by point id, so fixed ids make each web repeatable and several make it a fair sample.
+    for (const seed of ['a', 'b', 'c', 'd']) {
+      const at = `${width}px, web ${seed}`;
+      const names = await pg.evaluate((seed) => {
+        if (graphOpen) closeGraph();
+        zoomTo(null);
+        const names = ['Hollow Coast', 'The merchant Aldous', 'A debt unpaid', 'Sergeant Voss', 'The lighthouse', 'Salt road', 'Old harbor', 'Smugglers cove', 'The drowned bell', 'Mother Ingrid', 'Festival of lamps'];
+        const ns = names.map((t, i) => Object.assign(mkNode(t), { type: 'ul', id: seed + 'graph' + i }));
+        for (const [a, b] of [[0, 1], [0, 3], [0, 4], [0, 6], [1, 2], [1, 6], [4, 8], [5, 6], [6, 7], [7, 1], [9, 10]]) ns[a].text += ` [[#${ns[b].id}|${names[b]}]]`;
+        root.children = ns; buildIndex(root); markDirty(); render(); openGraph();
+        return names;
+      }, seed);
+      await settle(pg);
+      const seen = await pg.evaluate(() => {
+        const svg = document.querySelector('.graph-canvas svg'), box = svg.getBoundingClientRect(), boxes = [], out = { clash: 0, outside: 0 };
+        const nodes = [...document.querySelectorAll('.graph-node')];
+        for (const g of nodes) {
+          const t = g.querySelector('text');
+          if (getComputedStyle(t).visibility !== 'hidden') boxes.push({ text: t.textContent, r: t.getBoundingClientRect() });
+        }
+        boxes.forEach(({ r: a }, i) => {
+          if (a.left < box.left || a.right > box.right || a.top < box.top || a.bottom > box.bottom) out.outside++;
+          boxes.forEach(({ r: b }, j) => { if (j > i && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) out.clash++; });
+        });
+        return { ...out, scale: svg.getScreenCTM().a, shown: boxes.map(b => b.text), aria: nodes.map(g => g.getAttribute('aria-label')),
+          target: Math.min(...nodes.map(g => g.querySelector('.graph-hit').getBoundingClientRect().width)) };
+      });
+      assert.ok(Math.abs(seen.scale - 1) < .01, `${at}: the drawing is not shrunk (scale ${seen.scale})`);
+      assert.ok(seen.target >= 23.5, `${at}: every tap target keeps its 24px (${seen.target})`);
+      assert.equal(new Set(seen.shown).size, 11, `${at}: 11 dots, 11 different visible labels (${seen.shown.join(' / ')})`);
+      assert.equal(seen.clash + seen.outside, 0, `${at}: no label overlaps another or leaves the canvas`);
+      for (const n of names) assert.ok(seen.aria.some(a => a.startsWith(n)), `${at}: ${n} keeps its accessible name`);
+
+      // Focus opens the whole title, on the canvas and with nothing drawn across it; blur puts the label back.
+      const opened = await pg.evaluate(() => {
+        const box = document.querySelector('.graph-canvas').getBoundingClientRect(), squash = s => s.replace(/\s/g, '');
+        const texts = [...document.querySelectorAll('.graph-node text')], bad = [];
+        for (const g of document.querySelectorAll('.graph-node')) {
+          const t = g.querySelector('text'), before = t.textContent; g.focus();
+          const a = t.getBoundingClientRect(), name = g.getAttribute('aria-label');
+          const covered = texts.some(o => { const b = o.getBoundingClientRect(); return o !== t && getComputedStyle(o).visibility !== 'hidden' && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1; });
+          if (squash(t.textContent) !== squash(name.replace(/, \d+ links?\..*$/, ''))) bad.push('not whole: ' + t.textContent);
+          if (covered || a.left < box.left || a.right > box.right) bad.push('covered or cut: ' + t.textContent);
+          g.blur(); if (t.textContent !== before) bad.push('not restored: ' + before);
+        }
+        return bad;
+      });
+      assert.deepEqual(opened, [], at);
+
+      const dot = await pg.evaluate(() => {
+        const nodes = [...document.querySelectorAll('.graph-node')], g = nodes.find(g => g.querySelector('text').textContent.endsWith('…')) || nodes[0];
+        const r = g.querySelector('.graph-hit').getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2, name: g.getAttribute('aria-label') };
+      });
+      await pg.touchscreen.tap(dot.x, dot.y);
+      await settle(pg);
+      const landed = await pg.evaluate(() => ({ graphOpen, text: nodeById(zoomRoot.id)?.text || '' }));
+      assert.equal(landed.graphOpen, false, `${at}: one tap leaves the graph`);
+      assert.ok(names.some(n => landed.text.startsWith(n) && dot.name.startsWith(n)), `${at}: and opens the dot that was tapped (${dot.name} -> ${landed.text})`);
+    }
+    await ctx.close();
+  }
+});
+
 // 67. #1510 — the concept guide filtered 94 nav entries to 18 to 0 with focus still in its search
 // box and said nothing at any step, kept the previous entry on screen in full beside a "No results"
 // nav, and answered ArrowDown/Enter on the empty state with nothing at all. Driven, because all

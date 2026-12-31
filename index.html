@@ -30241,8 +30241,10 @@ function graphLayout(model, opts = {}) {
     }
     temp = Math.max(temp - cool, 1);
   }
-  // UXP-243: separation AFTER the fit, not before. clampPositions rescales every point to fill the
-  // box, so any separation won before it would be squeezed straight back out by the rescale.
+  // No direction is up in a web, so lay it along the box's longer side.
+  const span = k => { const v = [...pos.values()].map(p => p[k]); return Math.max(...v) - Math.min(...v); };
+  if ((width - height) * (span('x') - span('y')) < 0) for (const p of pos.values()) [p.x, p.y] = [p.y, p.x];
+  // Separation AFTER the fit: the rescale would squeeze it straight back out.
   return relaxSeparation(clampPositions(pos, width, height, margin), GRAPH_MIN_SEP, width, height, margin);
 }
 
@@ -30307,10 +30309,25 @@ function relaxSeparation(pos, minDist, width, height, margin, rounds = 12) {
   return pos;
 }
 
+// The wordings a label may take, longest first, as id -> [text]. A cut that another title also starts
+// with would not say which point it is, so it is not offered. Pure.
+function graphLabelTexts(nodes) {
+  return new Map(nodes.map(n => {
+    const chars = [...n.title], out = [];
+    for (const max of [28, 20, 14, 8]) {
+      const cut = chars.length > max, head = cut ? chars.slice(0, max - 1).join('').trimEnd() : n.title;
+      if (cut && out.length && nodes.some(o => o !== n && o.title.startsWith(head))) break;
+      const text = cut ? head + '…' : head;
+      if (text !== out[out.length - 1]) out.push(text);
+    }
+    return [n.id, out];
+  }));
+}
+
 // Where each graph label goes: eight slots around its dot, busiest dots first, the first slot that
 // clears every dot, every placed label and the canvas edge, preferring one no edge runs through.
-// null = no slot is free, so the label waits for hover or focus. `items` are { id, x, y, r, w } with w
-// the measured text width; `edges` are { x1, y1, x2, y2 }. Pure.
+// `items` are { id, x, y, r } plus `widths`, the measured width of each wording, longest first (or one
+// `w`). Full wordings go first; `text` is the index used. null = no slot, so it waits for hover. Pure.
 function placeGraphLabels(items, edges, width, height, textH = 14, gap = 6) {
   const hits = (a, b) => Math.min(a.r, b.r) > Math.max(a.l, b.l) && Math.min(a.b, b.b) > Math.max(a.t, b.t);
   const crosses = (b, e) => {   // Liang-Barsky: does the segment enter the box
@@ -30324,24 +30341,64 @@ function placeGraphLabels(items, edges, width, height, textH = 14, gap = 6) {
     return true;
   };
   const dots = items.map(o => ({ id: o.id, l: o.x - o.r - 2, r: o.x + o.r + 2, t: o.y - o.r - 2, b: o.y + o.r + 2 }));
-  const placed = [], out = new Map();
-  for (const o of [...items].sort((a, b) => b.r - a.r || (a.id < b.id ? -1 : 1))) {
+  const bestSlot = (o, w, placed) => {
     const s = o.r + gap, v = s + textH / 2, d = o.r * .7 + gap;
     const slots = [['start', s, 0], ['end', -s, 0], ['middle', 0, v], ['middle', 0, -v],
       ['start', d, d + 3], ['start', d, -d - 3], ['end', -d, d + 3], ['end', -d, -d - 3]];
     let best = null;
     slots.forEach(([anchor, x, y], i) => {
-      const l = o.x + x - (anchor === 'end' ? o.w : anchor === 'middle' ? o.w / 2 : 0);
-      const box = { l: l - 2, r: l + o.w + 2, t: o.y + y - textH / 2, b: o.y + y + textH / 2 };
+      const l = o.x + x - (anchor === 'end' ? w : anchor === 'middle' ? w / 2 : 0);
+      const box = { l: l - 2, r: l + w + 2, t: o.y + y - textH / 2, b: o.y + y + textH / 2 };
       if (box.l < 8 || box.r > width - 8 || box.t < 8 || box.b > height - 8) return;
       if (placed.some(q => hits(box, q)) || dots.some(q => q.id !== o.id && hits(box, q))) return;
       const cost = edges.filter(e => crosses(box, e)).length * 10 + i;
       if (!best || cost < best.cost) best = { cost, anchor, x, y, box };
     });
-    if (best) placed.push(best.box);
-    out.set(o.id, best && { anchor: best.anchor, x: best.x, y: best.y });
+    return best;
+  };
+  // One pass: each label takes the first wording `pick` offers that has a slot clear of all the others.
+  const sweep = (order, out, pick) => {
+    for (const o of order) {
+      const widths = o.widths || [o.w], placed = [];
+      for (const [id, s] of out) if (id !== o.id) placed.push(s.box);
+      for (const text of pick(widths)) {
+        const slot = bestSlot(o, widths[text], placed);
+        if (slot) { out.set(o.id, { ...slot, text }); break; }
+      }
+    }
+    return out;
+  };
+  const full = () => [0], shortest = widths => [widths.length - 1], longest = widths => widths.keys();
+  const order = [...items].sort((a, b) => b.r - a.r || (a.id < b.id ? -1 : 1));
+  const missing = out => order.filter(o => !out.has(o.id));
+  let out = sweep(order, new Map(), full);
+  if (missing(out).length) sweep(order, out, longest);
+  // Still short of room: start everyone short, the stuck ones first, then let each grow back.
+  for (let i = 0, stuck = missing(out); stuck.length && i < 3; i++) {
+    const next = sweep([...stuck, ...order.filter(o => !stuck.includes(o))], new Map(), shortest);
+    stuck = missing(sweep(order, next, longest));
+    if (stuck.length < missing(out).length) out = next;
   }
-  return out;
+  return new Map(order.map(({ id }) => {
+    const s = out.get(id);
+    return [id, s ? { anchor: s.anchor, x: s.x, y: s.y, text: s.text } : null];
+  }));
+}
+
+// The whole title, for a hovered or focused dot: in the label's own slot `at` when one line fits there,
+// otherwise wrapped and centred on whichever side of the dot has more room. `measure` is text -> width;
+// `y` is the first line's centre. Pure.
+function openGraphLabel(o, at, title, measure, width, height, textH = 14, gap = 6) {
+  const w = measure(title), l = o.x + at.x - (at.anchor === 'end' ? w : at.anchor === 'middle' ? w / 2 : 0);
+  if (l >= 8 && l + w <= width - 8) return { anchor: at.anchor, x: at.x, y: at.y, lines: [title] };
+  const max = width - 16, lines = [];
+  for (const bit of (title.match(/\S+\s*/g) || [title]).flatMap(b => measure(b.trimEnd()) > max ? [...b] : [b])) {
+    const last = lines.length - 1;
+    if (last >= 0 && measure((lines[last] + bit).trimEnd()) <= max) lines[last] += bit; else lines.push(bit);
+  }
+  const rows = lines.map(s => s.trimEnd()), half = Math.max(...rows.map(measure)) / 2;
+  const x = Math.max(8 + half, Math.min(width - 8 - half, o.x)) - o.x, off = o.r + gap + textH / 2;
+  return { anchor: 'middle', x, y: o.y > height / 2 ? -off - (rows.length - 1) * textH : off, lines: rows };
 }
 
 // The radius a node's invisible hit circle can take without stealing its neighbour's tap: the floor,
@@ -45333,9 +45390,8 @@ function renderGraph(panel) {
     return;
   }
 
-  // size the layout to the canvas box (measured after it is in the DOM)
-  const rect = canvas.getBoundingClientRect();
-  const W = Math.max(rect.width, 320), H = Math.max(rect.height, 240);
+  // The real box, so one SVG unit is one pixel. Not getBoundingClientRect: the panel is still scaling in.
+  const W = canvas.clientWidth || 320, H = canvas.clientHeight || 240;
   const pos = graphLayout(model, { width: W, height: H, margin: 40, iterations: 320 });
 
   const svg = document.createElementNS(SVG_NS, 'svg');
@@ -45368,7 +45424,7 @@ function renderGraph(panel) {
   // switch); the current document wears an accent ring so "you are here" is visible.
   const maxDeg = Math.max(...model.nodes.map(n => n.deg), 1);
   const near = nearestDistances(pos);   // UXP-243: how far each node's tap area may grow
-  const labels = [];
+  const wordings = graphLabelTexts(model.nodes), labels = [];
   let nodeIdx = 0;   // UXP-240: roving tab stop, seeded over model.nodes = <g> document order
   // #898: a Nearby node is a qualified id, so ONE call routes it — followLinkTarget already handles
   // same-doc zoom, cross-doc switch-then-zoom, and both missing cases with their own P4 messages.
@@ -45392,17 +45448,13 @@ function renderGraph(panel) {
     const g = document.createElementNS(SVG_NS, 'g');
     g.setAttribute('class', 'graph-node' + (n.broken ? ' graph-node-broken' : '') + (n.current ? ' graph-node-current' : ''));
     g.setAttribute('transform', `translate(${p.x},${p.y})`);
-    // UXP-240: one tab stop for the whole group; #graph-back's keydown walks DOCUMENT order,
-    // which the pass measured as already close to the force-directed layout (mean 86px between
-    // consecutive stops, 3 jumps over 200px across 41 nodes), so no spatial search is warranted.
-    // Broken nodes stay in the order: whether they should be focusable at all is UXP-242, open.
+    // One tab stop for the whole group; #graph-back's keydown walks document order, broken nodes too.
     g.setAttribute('tabindex', nodeIdx === 0 ? '0' : '-1');
     nodeIdx++;
     g.setAttribute('role', 'button');
-    const label = n.title.length > 28 ? n.title.slice(0, 27) + '…' : n.title;
+    const texts = wordings.get(n.id), label = texts[0];
     const docHint = nearbyDocOf(n.id);
-    // #1110: the ellipsis is a CANVAS constraint. The tooltip and the accessible name carry the
-    // whole title, so a screen reader is not read a truncation of a truncation.
+    // The ellipsis is a CANVAS constraint: the tooltip and the accessible name carry the whole title.
     if (docHint) { const tt = document.createElementNS(SVG_NS, 'title'); tt.textContent = n.title + ' · ' + docHint; g.appendChild(tt); }
     else if (n.title !== label) { const tt = document.createElementNS(SVG_NS, 'title'); tt.textContent = n.title; g.appendChild(tt); }
     g.setAttribute('aria-label',
@@ -45415,10 +45467,8 @@ function renderGraph(panel) {
       + (n.broken ? ' Activate to see what links here.' : folder ? ' Activate to open the document.'
          : docHint ? ' Activate to open it in that document.' : ' Activate to open.'));
     const r = 4 + Math.round((n.deg / maxDeg) * 7);
-    // UXP-243: an invisible tap target, FIRST so the visible dot keeps its own hover/focus paint.
-    // The label is not part of the target (`.graph-node text{pointer-events:none}`),
-    // so the circle is the whole of it: 8-22px, under the 24px floor. Sized to the real gap, so a
-    // crowded pair cannot end up with one dot swallowing its neighbour's tap.
+    // An invisible tap target, FIRST so the visible dot keeps its own hover/focus paint. Sized to the
+    // real gap, so a dot in a crowded pair cannot swallow its neighbour's tap.
     const hit = document.createElementNS(SVG_NS, 'circle');
     hit.setAttribute('class', 'graph-hit');
     hit.setAttribute('r', tapRadius(r, near.get(n.id) ?? Infinity));
@@ -45427,9 +45477,8 @@ function renderGraph(panel) {
     c.setAttribute('r', r);
     g.appendChild(c);
     const t = document.createElementNS(SVG_NS, 'text');
-    t.textContent = label;
     g.appendChild(t);
-    labels.push({ id: n.id, x: p.x, y: p.y, r, t });
+    labels.push({ id: n.id, x: p.x, y: p.y, r, g, t, title: n.title, texts, widths: [], held: new Set() });
     // mousedown+preventDefault keeps the caret invariant; the click twin fires navigation
     g.addEventListener('mousedown', ev => ev.preventDefault());
     if (!n.broken) {
@@ -45464,16 +45513,53 @@ function renderGraph(panel) {
     svg.appendChild(g);
   }
   canvas.appendChild(svg);
-  // Labels are placed once the text is in the page and can be measured.
+  // Labels are placed once the text is in the page and can be measured, one wording at a time across
+  // the whole web so each round costs a single reflow.
+  for (let i = 0; labels.some(l => i < l.texts.length); i++) {
+    const round = labels.filter(l => i < l.texts.length);
+    for (const l of round) l.t.textContent = l.texts[i];
+    for (const l of round) l.widths.push(l.t.getComputedTextLength());
+  }
   const lines = model.edges.map(e => ({ a: pos.get(e.a), b: pos.get(e.b) })).filter(e => e.a && e.b)
     .map(({ a, b }) => ({ x1: a.x, y1: a.y, x2: b.x, y2: b.y }));
-  const slots = placeGraphLabels(labels.map(l => ({ ...l, w: l.t.getComputedTextLength() })), lines, W, H);
+  const slots = placeGraphLabels(labels, lines, W, H);
+  const paint = (l, at) => {
+    l.t.setAttribute('text-anchor', at.anchor); l.t.setAttribute('x', at.x); l.t.setAttribute('y', at.y);
+    if (at.lines.length === 1) { l.t.textContent = at.lines[0]; return; }
+    l.t.replaceChildren(...at.lines.map((line, i) => {
+      const row = document.createElementNS(SVG_NS, 'tspan');
+      row.setAttribute('x', at.x); row.setAttribute('dy', i ? 14 : 0); row.textContent = line;
+      return row;
+    }));
+  };
+  // A hovered or focused dot shows its whole title, and any label that would sit under it steps aside.
+  const refresh = () => {
+    for (const l of labels) {
+      l.t.style.visibility = '';
+      const measure = s => { l.t.textContent = s; return l.t.getComputedTextLength(); };
+      const at = l.held.size ? (l.open ||= openGraphLabel(l, l.rest, l.title, measure, W, H)) : l.rest;
+      if (at !== l.shown) paint(l, l.shown = at);
+    }
+    for (const l of labels.filter(l => l.held.size)) {
+      const a = l.t.getBoundingClientRect();
+      for (const o of labels) {
+        const b = o.t.getBoundingClientRect();
+        if (!o.held.size && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) o.t.style.visibility = 'hidden';
+      }
+    }
+  };
   for (const l of labels) {
     const s = slots.get(l.id);
     if (!s) l.t.setAttribute('class', 'graph-label-crowded');
     const at = s || (l.x > W / 2 ? { anchor: 'end', x: -l.r - 6, y: 0 } : { anchor: 'start', x: l.r + 6, y: 0 });
-    l.t.setAttribute('text-anchor', at.anchor); l.t.setAttribute('x', at.x); l.t.setAttribute('y', at.y);
+    l.rest = { ...at, lines: [l.texts[s ? s.text : 0]] };
+    // Not for touch: a label that changes under a tap can cost iOS the click.
+    l.g.addEventListener('pointerenter', ev => { if (ev.pointerType !== 'touch') { l.held.add('pointer'); refresh(); } });
+    l.g.addEventListener('pointerleave', () => { if (l.held.delete('pointer')) refresh(); });
+    l.g.addEventListener('focus', () => { l.held.add('focus'); refresh(); });
+    l.g.addEventListener('blur', () => { if (l.held.delete('focus')) refresh(); });
   }
+  refresh();
 }
 
 // #898: snapshot the point the caret is in BEFORE this mousedown moves focus and ends the edit.
