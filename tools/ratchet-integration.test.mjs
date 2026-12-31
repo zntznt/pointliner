@@ -10,7 +10,10 @@ import { application, protectedPath } from './check-ratchet.mjs';
 test('require one classic script; ignore inert payloads', () => {
   const app = '<script>let x;</script>';
   assert.equal(application('<script type="application/json">{}</script>' + app), 'let x;');
-  for (const html of ['', app + app, app + '<script>bad(', app + '<script', app + '<script>x()</script',
+  assert.equal(application('İ' + app), 'let x;');
+  for (const html of [app + '<script data-type="example">function (</script>',
+    app + '<script data-src="example">function (</script>', app + '<script src="extra.js"></script>',
+    app + '<!--<script>broken', '', app + app, app + '<script>bad(', app + '<script', app + '<script>x()</script',
     '<script type="module">x</script>', '<script>broken'])
     assert.throws(() => application(html));
 });

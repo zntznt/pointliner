@@ -57,13 +57,15 @@ const JS_TYPES = new Set(['', 'text/javascript', 'application/javascript', 'modu
 // `line`/`col` are 1-based and locate the first character of `code` in the HTML.
 export function inlineScripts(html, { strict = false } = {}) {
   const out = [];
-  const lower = html.toLowerCase();
+  // ASCII folding keeps source offsets even when Unicode lowercasing expands.
+  const lower = strict ? html.replace(/[A-Z]/g, c => c.toLowerCase()) : html.toLowerCase();
   let p = 0;
   for (;;) {
     const c = lower.indexOf('<!--', p), s = lower.indexOf('<script', p);
     if (s < 0) break;
     if (c >= 0 && c < s) {                        // a comment comes first: skip it whole
       const e = lower.indexOf('-->', c + 4);
+      if (strict && e < 0) throw Error('Unterminated comment before script');
       if (e < 0) break;
       p = e + 3; continue;
     }
@@ -72,6 +74,10 @@ export function inlineScripts(html, { strict = false } = {}) {
     if (tagEnd < 0) break;
     const attrs = html.slice(s + 7, tagEnd);
     if (!/^[\s>/]/.test(html[s + 7] || '>')) { p = s + 7; continue; }   // `<scripts`, not a script tag
+    // The ratchet accepts only the actual shell contract, not arbitrary
+    // HTML attributes. In particular data-type/data-src are NOT type/src.
+    if (strict && attrs !== '' && attrs !== ' type="application/xml" id="pl-embedded-doc"' &&
+        attrs !== ' type="application/json"') throw Error('Unexpected script attributes');
     const end = lower.indexOf('</script', tagEnd + 1);
     if (strict && (end < 0 || !/^<\/script\s*>/i.test(html.slice(end))))
       throw Error('Missing or malformed script closing tag');
