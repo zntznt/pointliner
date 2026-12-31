@@ -74,6 +74,22 @@ export function mutations(source, graph) {
   // input. Refuse to produce a partial inventory if the search explodes.
   let budget = 100000 + source.text.length;
 
+  // A single plain assignment in the same statement list as the later
+  // access dominates that access. Do not infer this across branches,
+  // expression short-circuits, function boundaries or reassignment.
+  function assignedBefore(ref, use) {
+    const assignment = ref.identifier.parent;
+    const stmt = assignment.parent;
+    if (assignment.type !== 'AssignmentExpression' || assignment.operator !== '=' ||
+        stmt.type !== 'ExpressionStatement' || stmt.parent.type !== 'BlockStatement') return false;
+    let node = use;
+    while (node.parent && node.parent !== stmt.parent) {
+      if (/Function/.test(node.type)) return false;
+      node = node.parent;
+    }
+    return node.parent === stmt.parent && stmt.range[1] <= node.range[0];
+  }
+
   // Rebinding a local alias isn't a write through it. Follow aliases only for
   // receiver/property access. Multiple assignments are candidates, not proof.
   function* trace(expr, keys = [], uncertain = false, seen = new Set()) {
@@ -99,7 +115,7 @@ export function mutations(source, graph) {
         if (!path) continue;
         const loop = r.writeExpr.parent.type === 'ForOfStatement';
         if (r.writeExpr.parent.type === 'ForInStatement') continue;
-        const ambiguous = origins.length !== 1 || !r.init || loop || v.defs[0].type === 'Parameter';
+        const ambiguous = origins.length !== 1 || (!r.init && !assignedBefore(r, n)) || loop || v.defs[0].type === 'Parameter';
         yield* trace(r.writeExpr, [...(loop ? [null] : path), ...keys], uncertain || ambiguous, seen);
       }
       seen.delete(v);

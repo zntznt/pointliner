@@ -125,3 +125,17 @@ test('report only newly uncertain sites in the short summary', () => {
   assert.equal(report.warnings.length, 2);
   assert.deepEqual(report.newWarnings.map(w => w.operation), ['delete']);
 });
+
+test('a single dominating assignment is a traceable alias; conditional writes remain uncertain', () => {
+  const assigned = tail => writes('let a; a = state; ' + tail);
+  for (const statement of ['a.x = 2;', 'a.x++;']) {
+    const report = compareScripts(assigned('return a.x;'), assigned(statement));
+    assert.deepEqual(select(report, 'writer').map(w => [w.target, w.path]), [['state', '.x']]);
+  }
+  for (const prefix of ['if (key) a = state;', 'key && (a = state);', 'a = state; a = {};']) {
+    const before = 'let a; ' + prefix;
+    const report = compareScripts(writes(before + ' return a.x;'), writes(before + ' a.x++;'));
+    assert.equal(select(report, 'writer').length, 0);
+    assert.ok(report.warnings.some(w => w.target === 'state'));
+  }
+});
