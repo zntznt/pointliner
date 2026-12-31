@@ -310,9 +310,17 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `hasRollupFor` — A numeric property is worth a sum() nudge only when it can actually roll up — i.e.
 - `nudgeSumKey`
 - `nudgeRollTag` — A tag is worth a {roll: #tag} nudge once its roster is big enough to be a real
-- `reduceAgg` — The reducer's identity semantics, shared by the child-prop rollups AND the query
+
+[`src/core/aggregation-reduction.mjs`](../src/core/aggregation-reduction.mjs)
+
+- `reduceResolvedAgg` — Values arrive in source order. Empty extrema are identities so constraints stay vacuously true.
+- `reduceResolvedColumn` — Missing columns and unknown reducers stay literal (#ERR); matched text-only columns reduce as empty.
+
+[`src/legacy/point-semantics/depth-hints.js`](../src/legacy/point-semantics/depth-hints.js)
+
+- `reduceAgg` — Query counts measure matches, not numeric values, so callers count them separately.
 - `aggregateChildren`
-- `_aggColReCache` — Substitute every sum|avg|count|min|max(propName) in a math expression with its
+- `_aggColReCache`
 - `aggregateVarBaseColumn`
 
 # Units, lint, appearance, dates & journal
@@ -2490,8 +2498,18 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `utcMs` — #1867: Date.UTC with the year read as written. Date.UTC maps years 0-99 to 1900-1999 (eom of
 - `ymdToEpoch`
 - `daysInMonthOf`
+
+[`src/core/precision.mjs`](../src/core/precision.mjs)
+
+- `noiseSnap` — #1694: float noise is snapped where it is MADE, relative to the operands that made it, never by
+- `snappedSum`
 - `roundHalfAway` — #1741: a spreadsheet's ROUND (half away from zero), not Math.round's half toward +Infinity.
 - `snap15` — #1868: x snapped to 15 s.f. before a half-way test. 0.15 / 0.1 is 1.4999999999999998 and 2.675 * 100
+- `roundToStep`
+- `compareMathNumbers`
+
+[`src/legacy/math-variables-authoring/math-functions.js`](../src/legacy/math-variables-authoring/math-functions.js)
+
 - `FN1`
 - `intGcd` — #544: integer GCD (Euclid), inputs rounded + made positive. gcd(n,0)=|n|, gcd(0,0)=0. Shared by
 - `FN2`
@@ -2528,28 +2546,30 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 [`src/legacy/math-variables-authoring/math-formatting.js`](../src/legacy/math-variables-authoring/math-formatting.js)
 
 - `formatEpochDays`
-- `isDateExpr`
-- `MOON_GLYPHS` — #649: a bare moonphase(…) pill displays its 0..1 result as a moon glyph (like asdate → an ISO
-- `moonGlyph`
-- `isChooserExpr` — Glyph-format only a BARE moonphase call (the whole expression), so composing it for the raw number
+
+[`src/core/expression-kind.mjs`](../src/core/expression-kind.mjs)
+
+- `isDateExpr` — Display hints, not a parser. asdate matches a prefix; moonphase and convert require a closing parenthesis at the end.
+- `isChooserExpr`
 - `isMoonExpr`
-- `isConvertExpr` — #983: a BARE convert (the whole expression) rounds for display. Same rule as isMoonExpr above and
-- `formatConvertResult` — 4 significant figures, not N decimal places. Two decimals reads fine at 289.68 and destroys
-- `formatMathDisplay`
-- `noiseSnap` — #1694: float noise is snapped where it is MADE, relative to the operands that made it, never by
-- `snappedSum`
+- `isConvertExpr`
+- `isBooleanResult` — A chooser returns a quantity even when its condition contains a comparison and it picks 0 or 1.
 
 [`src/core/format.mjs`](../src/core/format.mjs)
 
 - `formatMathResult`
 - `formatCellValue` — The value a table formula WRITES into node.text (#1694). formatMathResult's 8 s.f. is a display
+- `moonGlyph`
+- `formatConvertResult` — Four significant figures preserve small conversions. Keep whole numbers exact and avoid forcing an exponent.
+- `groupThousands`
+- `formatNumericValue` — Display only. Affixes keep the conversion default; explicit precision or duration replaces it.
+- `parseNumFmt` — Decimals take priority if both precisions arrive. Blank fields leave no format record.
+- `formatVarValue` — Random picks are text even when they look numeric.
 
 [`src/legacy/math-variables-authoring/math-formatting.js`](../src/legacy/math-variables-authoring/math-formatting.js)
 
-- `groupThousands` — #946: DISPLAY-only number formatting — thousands separators by default, plus an optional
+- `formatMathDisplay`
 - `formatNumDisplay`
-- `parseNumFmt` — Pure: build a lean fmt record from the math dialog's three text fields (or null when all blank),
-- `formatVarValue` — A resolved variable value is a number (formula var) or a string (random pick).
 - `mathKey`
 
 ## a roll inside math: {= 1d6 + 2}

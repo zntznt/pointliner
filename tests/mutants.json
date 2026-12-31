@@ -4026,6 +4026,15 @@
       "kills": "#1584 the paste and Calculate doors call the cores"
     },
     {
+      "id": "math-verdict-ignores-expression",
+      "suite": "unit",
+      "why": "A boolean decision based on the numeric result alone turns chosen quantities into verdicts.",
+      "file": "index.html",
+      "find": "const isBoolPill = isBooleanResult(fresh, m.expr);",
+      "replace": "const isBoolPill = fresh === 0 || fresh === 1;",
+      "kills": "#1332 a comparison/boolean math pill renders"
+    },
+    {
       "id": "nudge-fired-by-renderer",
       "suite": "unit",
       "why": "#1584: renderMathPill firing the decimals tip itself puts localStorage and a toast inside mdInline, mdToHtml and every export",

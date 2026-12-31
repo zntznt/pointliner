@@ -173,7 +173,7 @@ export function loadCores() {
     'parseVersus', 'versusKind', 'rollVersus', 'versusSide', 'versusSideKind', 'versusValid', 'rollPickRecord', 'versusVerdict', 'versusPov',   // #1243 opposed/margin rolls (contest cores; sides may be a roll, a constant, or a variable)
     'pointRerollPlan',      // G4: the random pills of one point, in reading order, for Re-roll this point
     'roundHalfAway',        // #1741: round/roundto use the spreadsheet's half-away-from-zero rule
-    'snap15', 'utcMs', 'foldAggCase',   // #1868 halves snapped before rounding; #1867 years 0-99 as written; #1863 SUM( reads as sum(
+    'snap15', 'roundToStep', 'compareMathNumbers', 'utcMs', 'foldAggCase',   // #1868 halves snapped before rounding; #1867 years 0-99 as written; #1863 SUM( reads as sum(
     'checkQuery',           // #1195: the query embedded in a check, for the reveal-offenders affordance
     'deepCloneNodeNewIds', '_cloneNodeNewIds', 'remapClonedLinks', 'uid',   // clone + internal-link remap
     'distReadout', 'sampleGenerator', 'distChanceAtLeast', 'distChanceAtMost', 'pickOneHit',   // distribution peek
@@ -202,7 +202,7 @@ export function loadCores() {
     'sniffBibtex', 'parseBibtex', 'parseBibEntryBody', 'bibToPoints', 'bibFieldText', 'bibTranslateLatex',
     'bibDropsLatex', 'bibAuthorNames', 'bibYear', 'bibCitation',   // #1265 BibTeX bridge (.bib -> citations in the footnote store)
     'emptyExtremalProp','depthExtremalProp',   // #1449 a quoted-search min/max that matched nothing (identity, not a division)
-    'aggregateVarBaseColumn',   // variable-base column totals (PR D)
+    'aggregateVarBaseColumn', 'reduceResolvedAgg', 'reduceResolvedColumn',   // variable-base column totals (PR D)
     'seqParts', 'deckSearchHint', 'dealHits', 'shuffledIndices', 'nextSeqIndex', 'advanceSeq', 'makeSeqGen', 'repeatParts',
     'templateParts', 'templateAttempt',   // #916 glue templates ({Ael|Bor}{ric|wyn} as one pill)
     'rollLogEntry', 'grammarLogSource',   // #918 roll-log line + grammar source label (pure)
@@ -313,7 +313,7 @@ export function loadCores() {
     'deriveTypeFromText','isTaskFirst','todoDoneFromText','rederiveFromText','continuationPrefix','toggleTaskLine',
     'taskShortcutAt','taskShortcutSay',   // #1471: what Ctrl/Cmd+Shift+X does, and what it says about it
     'cloneArtifactSidecars','mergeArtifactSidecars',
-    'pruneArtifacts','restoreArtifacts','isChooserExpr','actionPillDesc',   // #1507: what a prune DROPPED, and putting it back
+    'pruneArtifacts','restoreArtifacts','isChooserExpr', 'isBooleanResult', 'formatNumericValue','actionPillDesc',   // #1507: what a prune DROPPED, and putting it back
     'firstTaskChecked','setFirstTaskChecked',   // bulk checkbox toggle cores
     'migrateTodoText','migrateNodePrefixes','migrateEmphasisText','textForDisplay',
     'collectCallables','filterBraceCandidates','filterBraceForms',

@@ -5278,21 +5278,32 @@ function nudgeRollTag(tagList, threshold = 3) {
   return top ? top.name : null;
 }
 
-// The reducer's identity semantics, shared by the child-prop rollups AND the query
-// reducers (SR-8 / #877) so both agree on the empty-set answer: count = length; min/max
-// return their IDENTITY element on an empty set (+∞ / −∞), not 0 — so a constraint like
-// `min(start) >= kickoff` with no qualifying value is vacuously TRUE instead of spuriously
-// failing on a 0 sentinel (formatMathResult already renders ±∞); sum/avg of nothing → 0.
-// Pure; `vals` are the already-numeric, already-filtered values. (count over a query is a
-// cardinality of MATCHES, computed by the caller — it never reaches here.)
-function reduceAgg(fn, vals) {
+// Values arrive in source order. Empty extrema are identities so constraints stay vacuously true.
+function reduceResolvedAgg(fn, vals, snappedSum, unknown = 0) {
   if (fn === 'count') return vals.length;
   if (fn === 'min') return vals.length ? Math.min(...vals) : Infinity;
   if (fn === 'max') return vals.length ? Math.max(...vals) : -Infinity;
-  if (!vals.length) return 0;
-  if (fn === 'sum') return snappedSum(vals);   // #1694
-  if (fn === 'avg') return snappedSum(vals) / vals.length;
-  return 0;
+  if (fn === 'sum') return vals.length ? snappedSum(vals) : 0;
+  if (fn === 'avg') return vals.length ? snappedSum(vals) / vals.length : 0;
+  return unknown;
+}
+
+// Missing columns and unknown reducers stay literal (#ERR); matched text-only columns reduce as empty.
+function reduceResolvedColumn(fn, vars, re, snappedSum) {
+  const vals = [];
+  let matched = false;
+  for (const k of Object.keys(vars || {})) {
+    if (!re.test(k)) continue;
+    matched = true;
+    const v = vars[k];
+    if (typeof v === 'number' && isFinite(v)) vals.push(v);
+  }
+  return matched ? reduceResolvedAgg(fn, vals, snappedSum, null) : null;
+}
+
+// Query counts measure matches, not numeric values, so callers count them separately.
+function reduceAgg(fn, vals) {
+  return reduceResolvedAgg(fn, vals, snappedSum);
 }
 function aggregateChildren(node, fn, prop, depth = 1) {
   // `depth` selects how deep the rollup reaches (UXP-159): 1 = direct children (the default),
@@ -5305,20 +5316,6 @@ function aggregateChildren(node, fn, prop, depth = 1) {
   }
   return reduceAgg(fn, vals);
 }
-// Substitute every sum|avg|count|min|max(propName) in a math expression with its
-// computed value over `node`'s direct children. A SINGLE bare-identifier argument is
-// required (a property name shaped like an identifier). sum/avg/count are not evalMath
-// names, so no clash; min/max ARE evalMath's numeric variadics, but those require ≥2
-// args — single-arg `min(ident)` is already an error there, so this overload is purely
-// additive (a comma'd `min(a, b)` keeps the numeric path; the regex needs one ident,
-// no comma). The spreadsheet MIN(col) vs MIN(a,b) split. Pure; a null node aggregates
-// over an empty child set, which is how node-less validation stays valid.
-// Column totals over a NAMED variable base: aggregate the numeric values of every key
-// matching base.<row>.col in the resolved vars map ({= sum(Monsters.HP)} adds the HP cell
-// of every row, dice-cell rolls included since they resolve as numbers). Returns null when
-// NO key matches (the base/column doesn't exist — the caller leaves the call literal so
-// evalMath surfaces a visible #ERR, P4); a matched-but-non-numeric column aggregates its
-// numerics (sum 0 / count 0 / min-max identity, parallel to the child rollups). Pure.
 const _aggColReCache = new Map();   // 'base.col' -> compiled matcher; bounded by distinct totals in the doc
 function aggregateVarBaseColumn(fn, base, col, vars) {
   // base/col are \w-only idents, regex-safe; a column-total pill re-runs this every
@@ -5326,17 +5323,7 @@ function aggregateVarBaseColumn(fn, base, col, vars) {
   const reKey = base + '.' + col;
   let re = _aggColReCache.get(reKey);
   if (!re) { re = new RegExp('^' + base + '\\.[a-z0-9_]+\\.' + col + '$'); _aggColReCache.set(reKey, re); }
-  const vals = [];
-  let matched = false;
-  for (const k of Object.keys(vars || {})) {
-    if (!re.test(k)) continue;
-    matched = true;
-    const v = vars[k];
-    if (typeof v === 'number' && isFinite(v)) vals.push(v);
-  }
-  if (!matched) return null;
-  // the shared identity semantics; an unknown reducer stays null (literal → #ERR), not reduceAgg's 0
-  return ['count', 'sum', 'avg', 'min', 'max'].includes(fn) ? reduceAgg(fn, vals) : null;
+  return reduceResolvedColumn(fn, vars, re, snappedSum);
 }
 
 
@@ -32423,6 +32410,17 @@ function daysInMonthOf(y, m, cal) {   // days in month m of intrinsic year y
   if (cal) return (m >= 1 && m <= cal.months.length) ? cal.months[m - 1].days : NaN;
   return new Date(utcMs(y, m, 0)).getUTCDate();   // day 0 of month m+1 = last day of m (leap-aware)
 }
+// #1694: float noise is snapped where it is MADE, relative to the operands that made it, never by
+// absolute size at display (that printed Planck's 6.626e-34 as 0). A result under 1e-12 of its
+// operands' scale is cancellation dust (0.1+0.2-0.3, sin(pi)); 1e-12 is the 12 s.f. the comparison
+// snap in evalMath uses, so a pill and a comparison agree on what is zero.
+function noiseSnap(r, scale) {
+  return isFinite(scale) && Math.abs(r) <= 1e-12 * Math.abs(scale) ? 0 : r;
+}
+function snappedSum(vals) {
+  return noiseSnap(vals.reduce((a, b) => a + b, 0), vals.reduce((a, b) => a + Math.abs(b), 0));
+}
+
 // #1741: a spreadsheet's ROUND (half away from zero), not Math.round's half toward +Infinity.
 // round(-2.5) is -3 and round(-0.5) is -1; `+ 0` turns a negative zero into 0.
 function roundHalfAway(x) { return (x < 0 ? -Math.round(-x) : Math.round(x)) + 0; }
@@ -32430,6 +32428,22 @@ function roundHalfAway(x) { return (x < 0 ? -Math.round(-x) : Math.round(x)) + 0
 // is 267.49999999999997, so a bare round lands a decimal half on the wrong side (roundto(0.15, 0.1) was
 // 0.1, Excel's MROUND 0.2). 15 s.f. is every digit a double holds reliably, the cut formatCellValue uses.
 function snap15(x) { return parseFloat(x.toPrecision(15)); }
+function roundToStep(x, step) { return step === 0 ? x : roundHalfAway(snap15(x / step)) * step + 0; }
+
+function compareMathNumbers(left, op, right) {
+  // A NaN side is no verdict (→ the final isNaN gate → null), as and()/or() propagate it.
+  if (Number.isNaN(+left) || Number.isNaN(+right)) return Number.NaN;
+  // Compare what the pill shows: formatMathResult prints at most 10 s.f., so snap non-integers to 12
+  // (never fewer than their integer digits) to wash out float dust; integers and ±Infinity stay exact.
+  const snap = x => Number.isInteger(x) || !isFinite(x) ? x : parseFloat(x.toPrecision(Math.max(12, Math.ceil(Math.log10(Math.abs(x))))));
+  left = snap(left); right = snap(right);
+  if (op === '>')  return left > right  ? 1 : 0;
+  if (op === '>=') return left >= right ? 1 : 0;
+  if (op === '<')  return left < right  ? 1 : 0;
+  if (op === '<=') return left <= right ? 1 : 0;
+  if (op === '==' || op === '!=') return (left === right) === (op === '==') ? 1 : 0;
+  throw 0;
+}
 const FN1 = Object.assign(Object.create(null), {
   sqrt: Math.sqrt, abs: Math.abs, floor: Math.floor, ceil: Math.ceil,
   round: roundHalfAway, sin: x => noiseSnap(Math.sin(x), x), cos: x => noiseSnap(Math.cos(x), x), tan: x => noiseSnap(Math.tan(x), x),   // #1694: sin(pi) is 0
@@ -32498,7 +32512,7 @@ const FN2 = Object.assign(Object.create(null), {
   // #544 numeric additions (units-adjacent, B4 lane): all pure, calendar-independent.
   gcd: (a, b) => intGcd(a, b),                                     // greatest common divisor (integers)
   lcm: (a, b) => { const g = intGcd(a, b); return g === 0 ? 0 : Math.abs(Math.round(a) * Math.round(b)) / g; }, // least common multiple
-  roundto: (x, step) => step === 0 ? x : roundHalfAway(snap15(x / step)) * step + 0,  // round x to the nearest multiple of step
+  roundto: roundToStep,  // round x to the nearest multiple of step
   // #544 date additions (B5 lane). addmonths is calendar-aware (fiction month count + lengths, day
   // clamped like spreadsheet EDATE); workdaysbetween is Mon-Fri, a Gregorian-only concept.
   addmonths: (d, n) => {                                           // shift d by n calendar months, day-clamped
@@ -32908,26 +32922,15 @@ function evalMath(input, vars = {}, { requireSubtraction = false } = {}) {
   // Comparison: returns 1 (true) or 0 (false). Only one comparison per cmp()
   // call — chaining (a < b < c) is not supported; use ternary for that.
   function cmp() {
-    let left = addSub();
+    const left = addSub();
     const ch = peek();
     let op = '';
     if ((ch === '>' || ch === '<') ) { op = eat(); if (peek() === '=') op += eat(); }
     else if (ch === '=' && s[pos + 1] === '=') { op = eat() + eat(); }
     else if (ch === '!' && s[pos + 1] === '=') { op = eat() + eat(); }
     if (!op) return left;
-    let right = addSub();
-    // A NaN side is no verdict (→ the final isNaN gate → null), as and()/or() propagate it.
-    if (isNaN(left) || isNaN(right)) return NaN;
-    // Compare what the pill shows: formatMathResult prints at most 10 s.f., so snap non-integers to 12
-    // (never fewer than their integer digits) to wash out float dust; integers and ±Infinity stay exact.
-    const snap = x => Number.isInteger(x) || !isFinite(x) ? x : parseFloat(x.toPrecision(Math.max(12, Math.ceil(Math.log10(Math.abs(x))))));
-    left = snap(left); right = snap(right);
-    if (op === '>')  return left > right  ? 1 : 0;
-    if (op === '>=') return left >= right ? 1 : 0;
-    if (op === '<')  return left < right  ? 1 : 0;
-    if (op === '<=') return left <= right ? 1 : 0;
-    if (op === '==' || op === '!=') return (left === right) === (op === '==') ? 1 : 0;
-    throw 0;
+    const right = addSub();
+    return compareMathNumbers(left, op, right);
   }
   // Ternary: cond ? then : else  (right-associative; else branch can itself be a ternary)
   function ternary() {
@@ -32964,75 +32967,20 @@ function formatEpochDays(n, cal = activeCalendar()) {
   const day = String(d.getUTCDate()).padStart(2, '0');
   return `${d.getUTCFullYear()}-${m}-${day}`;
 }
+
+// Display hints, not a parser. asdate matches a prefix; moonphase and convert require a closing parenthesis at the end.
 function isDateExpr(expr) { return /^\s*asdate\s*\(/i.test(expr || ''); }
-// #649: a bare moonphase(…) pill displays its 0..1 result as a moon glyph (like asdate → an ISO
-// date). Eight phases; 0 and 1 both land on new. Compose it in a bigger expression to get the number.
-const MOON_GLYPHS = ['🌑', '🌒', '🌓', '🌔', '🌕', '🌖', '🌗', '🌘'];   // new → waxing → full → waning
-function moonGlyph(phase) {
-  if (!isFinite(phase)) return '#ERR';
-  const p = ((phase % 1) + 1) % 1;                                   // normalize to [0, 1)
-  return MOON_GLYPHS[Math.round(p * 8) % 8];
-}
-// Glyph-format only a BARE moonphase call (the whole expression), so composing it for the raw number
-// works: moonphase(d, 28, 0) → 🌒, but moonphase(d, 28, 0) * 8 or floor(moonphase(…) * 8) → a number.
-// #1572: does this expression CHOOSE a value rather than test one? A ternary or if() answers with
-// the branch it picked, so its result is a quantity even when that quantity happens to be 0 or 1 --
-// and 0 is the standard "else". Pure and DOM-free so the rule is testable on its own; renderMathPill
-// reads it to decide whether a 0/1 may be drawn as a pass/fail glyph.
 function isChooserExpr(expr) {
   const e = String(expr || '');
   return e.includes('?') || /\bif\s*\(/i.test(e);
 }
 function isMoonExpr(expr) { return /^\s*moonphase\s*\(.*\)\s*$/i.test(expr || ''); }
-// #983: a BARE convert (the whole expression) rounds for display. Same rule as isMoonExpr above and
-// for the same reason: replaceConvert substitutes the converted number back into the expression as
-// TEXT before evalMath runs, and the guide promises convert() composes
-// ({= convert(weight, kg, lb) * price}) — so rounding anything but a bare call would corrupt the
-// arithmetic that follows. A composed expression keeps full precision.
 function isConvertExpr(expr) { return /^\s*convert\s*\(.*\)\s*$/i.test(expr || ''); }
-
-// 4 significant figures, not N decimal places. Two decimals reads fine at 289.68 and destroys
-// `1 in -> m`, printing 0.03 for 0.0254. Significant
-// figures are scale-independent, so a small conversion survives.
-//
-// Two escapes, both toward MORE precision, never less:
-//   * a whole number is already exact and prints plainly (1000 m -> km is `1`, not `1.000`);
-//   * a magnitude outside fixed notation would come back as `1.609e+5`, so it falls through to the
-//     full-precision formatter rather than rounding away integer digits.
-function formatConvertResult(n) {
-  if (typeof n !== 'number' || !isFinite(n)) return formatMathResult(n);
-  if (Number.isInteger(n) && Math.abs(n) < 1e15) return String(n);
-  const s = n.toPrecision(4);
-  return /e/i.test(s) ? formatMathResult(n) : s;
+// A chooser returns a quantity even when its condition contains a comparison and it picks 0 or 1.
+function isBooleanResult(value, expr) {
+  return (value === 0 || value === 1) && !isChooserExpr(expr) && !isMoonExpr(expr) && !isDateExpr(expr)
+    && (/(?:[<>]=?|[=!]=)/.test(expr) || /\b(?:and|or|not|xor)\s*\(/i.test(expr));
 }
-
-function formatMathDisplay(v, expr, fmt) {
-  // #946: a plain-number result groups thousands (and honors a per-pill fmt); dates/moon are their
-  // own display forms and never group.
-  return isMoonExpr(expr) ? moonGlyph(v)
-    : isDateExpr(expr) ? formatEpochDays(v)
-    // #983: the conversion default yields to an explicit per-pill decimals (#946) — that is the user
-    // stating a precision. A fmt carrying only a prefix/suffix is not a precision, so it still gets
-    // the default, and keeps its affixes.
-    // #1175: an explicit SIGFIGS is equally the user stating a precision, so it yields to that too.
-    // E.g. convert(12.4, mg, g) defaults to 0.01240 (exactly 4 s.f.) and an
-    // author who says 3 s.f. gets 0.0124.
-    : (isConvertExpr(expr) && !(fmt && (Number.isInteger(fmt.decimals) || Number.isInteger(fmt.sigfigs) || fmt.time)))
-      ? (fmt?.prefix || '') + groupThousands(formatConvertResult(v)) + (fmt?.suffix || '')
-    : formatNumDisplay(v, fmt);
-}
-
-// #1694: float noise is snapped where it is MADE, relative to the operands that made it, never by
-// absolute size at display (that printed Planck's 6.626e-34 as 0). A result under 1e-12 of its
-// operands' scale is cancellation dust (0.1+0.2-0.3, sin(pi)); 1e-12 is the 12 s.f. the comparison
-// snap in evalMath uses, so a pill and a comparison agree on what is zero.
-function noiseSnap(r, scale) {
-  return isFinite(scale) && Math.abs(r) <= 1e-12 * Math.abs(scale) ? 0 : r;
-}
-function snappedSum(vals) {
-  return noiseSnap(vals.reduce((a, b) => a + b, 0), vals.reduce((a, b) => a + Math.abs(b), 0));
-}
-
 function formatMathResult(n) {
   if (!isFinite(n)) return n > 0 ? '∞' : n < 0 ? '-∞' : 'NaN';
   // An exact integer prints in full — never round-trip it through toPrecision(10),
@@ -33054,18 +33002,29 @@ function formatCellValue(n) {
   return Number.isInteger(n) && Math.abs(n) < 1e15 ? String(n) : String(parseFloat(n.toPrecision(15)));
 }
 
-// #946: DISPLAY-only number formatting — thousands separators by default, plus an optional
-// per-pill format (fixed decimals / prefix / suffix). It is NEVER the value written back into
-// node.text: formatMathResult stays the canonical, separator-free formatter that table recompute
-// serializes (a grouped "840,000" persisted into a cell would stop re-parsing as a number). Used
-// only at the render sinks — math + variable pills and base number cells — so a big number reads
-// "840,000", a money model "$1,200.00", a mass "12 kg". `fmt` = { decimals?, prefix?, suffix? }.
+function moonGlyph(phase) {
+  if (!isFinite(phase)) return '#ERR';
+  const p = ((phase % 1) + 1) % 1;                                   // normalize to [0, 1)
+  return ['🌑', '🌒', '🌓', '🌔', '🌕', '🌖', '🌗', '🌘'][Math.round(p * 8) % 8];
+}
+
+// Four significant figures preserve small conversions. Keep whole numbers exact and avoid forcing an exponent.
+function formatConvertResult(n) {
+  if (typeof n !== 'number' || !isFinite(n)) return formatMathResult(n);
+  if (Number.isInteger(n) && Math.abs(n) < 1e15) return String(n);
+  const s = n.toPrecision(4);
+  return /e/i.test(s) ? formatMathResult(n) : s;
+}
 function groupThousands(s) {
   const m = /^(-?)(\d+)(\.\d+)?$/.exec(s);
   if (!m) return s;   // ∞ / NaN / already-formatted → untouched
   return m[1] + m[2].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (m[3] || '');
 }
-function formatNumDisplay(n, fmt) {
+
+// Display only. Affixes keep the conversion default; explicit precision or duration replaces it.
+function formatNumericValue(n, fmt, roundHalfAway, snap15, formatDuration, bareConvert = false) {
+  if (bareConvert && !(fmt && (Number.isInteger(fmt.decimals) || Number.isInteger(fmt.sigfigs) || fmt.time)))
+    return (fmt?.prefix || '') + groupThousands(formatConvertResult(n)) + (fmt?.suffix || '');
   if (typeof n !== 'number' || !isFinite(n)) return formatMathResult(n);   // ∞ / NaN / non-number
   // #1666: an h:mm display is a different shape, not a precision, so it wins over decimals/sigfigs
   if (fmt?.time) return (fmt.prefix || '') + formatDuration(n) + (fmt.suffix || '');
@@ -33081,21 +33040,14 @@ function formatNumDisplay(n, fmt) {
     // (2.5 at 3 s.f. is "2.50") for the same reason an explicit decimals keeps them: the author asked
     // for exactly that many, and in significant figures a trailing zero IS the precision claim.
     body = fmt.sigfigs >= 1 && fmt.sigfigs <= 100 ? n.toPrecision(fmt.sigfigs) : formatMathResult(n);   // a file's fmt record is unchecked; toPrecision throws outside 1..100
-    if (/e/i.test(body)) body = formatMathResult(n);   // an exponent is never shown to the user
+    if (/e/i.test(body)) body = formatMathResult(n);   // fall back to the normal display for exponents
   } else {
     body = formatMathResult(n);
   }
   return (fmt?.prefix || '') + groupThousands(body) + (fmt?.suffix || '');
 }
-// Pure: build a lean fmt record from the math dialog's three text fields (or null when all blank),
-// so an ordinary math pill carries no fmt. Decimals must be a non-negative integer 0-20.
-// #1175: `sigfigs` is a 4th POSITIONAL param so the three existing 3-arg call shapes keep working
-// byte-identically. Significant figures and decimal places are alternatives, never a pair: the
-// dialogs blank one when the other is typed (`exclusiveWith`), so a record carries at most one.
-// If both somehow arrive, DECIMALS WINS and sigfigs is dropped, which preserves every record that
-// exists today. That branch is unreachable through the UI; it is belt-and-braces for an imported or
-// hand-edited OPML.
-// #1666: `time` (the h:mm checkbox) is a 5th positional param for the same reason.
+
+// Decimals take priority if both precisions arrive. Blank fields leave no format record.
 function parseNumFmt(decimals, prefix, suffix, sigfigs, time) {
   const fmt = {};
   const d = String(decimals ?? '').trim();
@@ -33111,10 +33063,18 @@ function parseNumFmt(decimals, prefix, suffix, sigfigs, time) {
   return Object.keys(fmt).length ? fmt : null;
 }
 
-// A resolved variable value is a number (formula var) or a string (random pick).
-// Use this — not formatMathResult directly — anywhere a varMap value is displayed,
-// or a pick's text value renders as "NaN".
-function formatVarValue(v) { return typeof v === 'string' ? v : formatNumDisplay(v); }   // #946: group thousands
+// Random picks are text even when they look numeric.
+function formatVarValue(v) { return typeof v === 'string' ? v : groupThousands(formatMathResult(v)); }
+
+function formatMathDisplay(v, expr, fmt) {
+  return isMoonExpr(expr) ? moonGlyph(v)
+    : isDateExpr(expr) ? formatEpochDays(v)
+    : formatNumericValue(v, fmt, roundHalfAway, snap15, formatDuration, isConvertExpr(expr));
+}
+
+function formatNumDisplay(n, fmt) {
+  return formatNumericValue(n, fmt, roundHalfAway, snap15, formatDuration);
+}
 
 function mathKey() { return 'x' + Math.random().toString(36).slice(2, 9); }
 
@@ -34121,18 +34081,7 @@ function renderMathPill(key, m, opts = {}) {
       + `</span>`;
   }
   const display = formatMathDisplay(fresh, m.expr, rollupFmt(cookieNode, m.expr, m.fmt));   // #946: grouping + optional per-pill format; #1666: an h:mm column's total reads h:mm
-  // A comparison / boolean pill ({= score >= 60}) computes 1 or 0, which reads poorly as a bare
-  // "1"/"0" (#1332). When the expression is a TEST (a comparison
-  // or and/or/not/xor) AND the value is exactly 1 or 0, show a pass/fail glyph instead of the number. A numeric
-  // result that merely passes through a comparison sub-term (e.g. (a>b)+2 → 2) is not 0/1, so it stays a number;
-  // moon/date displays are excluded. Assistive tech gets the words, not the glyph.
-  // A CHOOSER returns the value it picked, not a truth value, and 0 is the standard "else" (#1572).
-  // The test below looks for a comparison ANYWHERE in the expression, so without this exclusion
-  // `{= if(stock>0, price, 0)}` would show `= ✗` for what is really a price of 0 (and dispVal
-  // discards m.fmt, so formatting it as $0.00 would not help).
-  const isChooser = isChooserExpr(m.expr);
-  const isBoolPill = (fresh === 0 || fresh === 1) && !isChooser && !isMoonExpr(m.expr) && !isDateExpr(m.expr)
-    && (/(?:[<>]=?|[=!]=)/.test(m.expr) || /\b(?:and|or|not|xor)\s*\(/i.test(m.expr));
+  const isBoolPill = isBooleanResult(fresh, m.expr);
   const dispVal = isBoolPill ? (fresh === 1 ? '✓' : '✗') : display;
   const ariaVal = isBoolPill ? (fresh === 1 ? 'true' : 'false') : display;
   const boolCls = isBoolPill ? (fresh === 1 ? ' math-bool-true' : ' math-bool-false') : '';

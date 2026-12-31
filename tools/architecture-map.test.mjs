@@ -148,3 +148,36 @@ test('the File menu summary depends only on the shared filename formatter', () =
   assert.deepEqual([...new Set(refs.map(ref => ref.identifier.name))], ['displayName']);
   assert.ok(refs.every(ref => !ref.isWrite()));
 });
+
+test('numeric presentation and reduction adapters cannot read the document', () => {
+  const legacy = path => readFileSync(new URL('../src/legacy/' + path, import.meta.url), 'utf8');
+  const display = legacy('math-variables-authoring/math-formatting.js');
+  const numeric = ['formatNumericValue', 'roundHalfAway', 'snap15', 'formatDuration'];
+  const checkDisplay = code => checkDependencies(code, {
+    formatNumDisplay: numeric,
+    formatMathDisplay: [...numeric, 'isMoonExpr', 'moonGlyph', 'isDateExpr', 'formatEpochDays', 'isConvertExpr'],
+  }, ['isMoonExpr', 'moonGlyph', 'isDateExpr', 'isConvertExpr', 'formatNumericValue']);
+  checkDisplay(display);
+  assert.throws(() => checkDisplay(display.replace('return formatNumericValue(', 'document.title; return formatNumericValue(')),
+    /formatNumDisplay depends on document/);
+
+  const reductions = legacy('point-semantics/depth-hints.js');
+  const checkReductions = code => checkDependencies(code, {
+    reduceAgg: ['reduceResolvedAgg', 'snappedSum'],
+    aggregateVarBaseColumn: ['_aggColReCache', 'RegExp', 'reduceResolvedColumn', 'snappedSum'],
+  }, ['reduceResolvedAgg', 'reduceResolvedColumn']);
+  checkReductions(reductions);
+  assert.throws(() => checkReductions(reductions.replace('return reduceResolvedColumn(', 'root.id; return reduceResolvedColumn(')),
+    /aggregateVarBaseColumn depends on root/);
+});
+
+test('column reduction delegates to the same reducer as ordinary totals', () => {
+  const code = readFileSync(new URL('../src/core/aggregation-reduction.mjs', import.meta.url), 'utf8');
+  const { ast, scopeManager } = parseSource(code, 'module');
+  const column = ast.body.find(node => node.id?.name === 'reduceResolvedColumn');
+  const reducer = ast.body.find(node => node.id?.name === 'reduceResolvedAgg');
+  assert.equal(reducer?.type, 'FunctionDeclaration');
+  const refs = scopeManager.acquire(column).through.filter(ref => ref.resolved?.defs[0]?.node === reducer);
+  assert.equal(refs.length, 1);
+  assert.equal(refs[0].identifier.parent.callee, refs[0].identifier);
+});

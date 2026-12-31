@@ -43,13 +43,7 @@ function daysInMonthOf(y, m, cal) {   // days in month m of intrinsic year y
   if (cal) return (m >= 1 && m <= cal.months.length) ? cal.months[m - 1].days : NaN;
   return new Date(utcMs(y, m, 0)).getUTCDate();   // day 0 of month m+1 = last day of m (leap-aware)
 }
-// #1741: a spreadsheet's ROUND (half away from zero), not Math.round's half toward +Infinity.
-// round(-2.5) is -3 and round(-0.5) is -1; `+ 0` turns a negative zero into 0.
-function roundHalfAway(x) { return (x < 0 ? -Math.round(-x) : Math.round(x)) + 0; }
-// #1868: x snapped to 15 s.f. before a half-way test. 0.15 / 0.1 is 1.4999999999999998 and 2.675 * 100
-// is 267.49999999999997, so a bare round lands a decimal half on the wrong side (roundto(0.15, 0.1) was
-// 0.1, Excel's MROUND 0.2). 15 s.f. is every digit a double holds reliably, the cut formatCellValue uses.
-function snap15(x) { return parseFloat(x.toPrecision(15)); }
+import { noiseSnap, snappedSum, roundHalfAway, snap15, roundToStep, compareMathNumbers } from '../../core/precision.mjs';
 const FN1 = Object.assign(Object.create(null), {
   sqrt: Math.sqrt, abs: Math.abs, floor: Math.floor, ceil: Math.ceil,
   round: roundHalfAway, sin: x => noiseSnap(Math.sin(x), x), cos: x => noiseSnap(Math.cos(x), x), tan: x => noiseSnap(Math.tan(x), x),   // #1694: sin(pi) is 0
@@ -118,7 +112,7 @@ const FN2 = Object.assign(Object.create(null), {
   // #544 numeric additions (units-adjacent, B4 lane): all pure, calendar-independent.
   gcd: (a, b) => intGcd(a, b),                                     // greatest common divisor (integers)
   lcm: (a, b) => { const g = intGcd(a, b); return g === 0 ? 0 : Math.abs(Math.round(a) * Math.round(b)) / g; }, // least common multiple
-  roundto: (x, step) => step === 0 ? x : roundHalfAway(snap15(x / step)) * step + 0,  // round x to the nearest multiple of step
+  roundto: roundToStep,  // round x to the nearest multiple of step
   // #544 date additions (B5 lane). addmonths is calendar-aware (fiction month count + lengths, day
   // clamped like spreadsheet EDATE); workdaysbetween is Mon-Fri, a Gregorian-only concept.
   addmonths: (d, n) => {                                           // shift d by n calendar months, day-clamped

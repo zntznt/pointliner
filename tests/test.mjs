@@ -6214,6 +6214,38 @@ test('varBaseDefs — mixed/stale/other token cells still skip (PR D)', () => {
   assert.deepEqual(host(names), ['orc.name'], 'token+text, stale token, and non-dice/grammar tokens all skip');
 });
 
+// Cross the assembled parser, promotion and display boundaries with values captured on bc399722.
+test('math replay: formula values and promoted pill records', () => {
+  const vars = { stock: 0, price: 25 };
+  for (const [expr, raw, result, chooser = false] of [
+    ['1==1.000000000004', 1, '1'], ['1==1.000000000006', 0, '0'],
+    ['if(stock>0, price, 0)', 0, '0', true], ['1>0?1:0', 1, '1', true],
+    ['1/3', 1 / 3, '0.33333333'], ['-0', -0, '0'], ['1/0', Infinity, '∞'],
+    ['roundto(0.15,0.1)', 0.2, '0.2'], ['roundto(2.675,0.01)', 2.68, '2.68'],
+    ['1234567890123456', 1234567890123456, '1,234,567,890,123,456'],
+    ['convert(1,km,mi)', null, '0.6214'], ['convert(1,km,mi)*2', null, '1.2427424'],
+    ['convert(1,km,s)', null, '#ERR'], ['sum(stock.absent)', null, '#ERR'],
+  ]) {
+    assert.equal(c.evalMath(expr, vars), raw, expr);
+    assert.equal(c.isChooserExpr(expr), chooser, expr);
+    const { key, ...record } = c.makeMathResult(expr, vars);
+    assert.ok(key, expr);
+    assert.deepEqual(record, { expr, result, fmt: undefined }, expr);
+  }
+  assert.equal(c.makeMathResult('0/0'), null);
+});
+
+test('math replay: projected column distinguishes missing, text and stored precision', () => {
+  const vars = { 'stock.rope.total': 0.333333333333333, 'stock.rope.item': 'Rope' };
+  for (const [col, raw, shown] of [
+    ['absent', null, null], ['item', 0, '0'], ['total', 0.333333333333333, '0.33333333'],
+  ]) {
+    const expr = `sum(stock.${col})`;
+    assert.equal(c.aggregateVarBaseColumn('sum', 'stock', col, vars), raw, expr);
+    assert.equal(c.evalMathLikePill(expr, null, vars), shown, expr);
+  }
+});
+
 test('aggregateVarBaseColumn + expandAggExpr — named-base column totals (PR D)', () => {
   const vars = { 'monsters.orc.hp': 12, 'monsters.goblin.hp': 7, 'monsters.orc.type': 'undead',
                  'monsters.orc.name': 'Orc', 'other.a.hp': 99, hp: 3 };
@@ -11573,12 +11605,15 @@ test('4c wiring: the query dialog folder checkbox, the pill folder branch, and t
 
 test('#1332 a comparison/boolean math pill renders a pass/fail glyph, not bare 1/0', () => {
   const rmp = fnBody(_src, 'renderMathPill');
-  assert.ok(rmp.includes('const isBoolPill ='), 'a boolean pill is detected');
-  assert.ok(/\(fresh === 0 \|\| fresh === 1\)/.test(rmp), 'only a 0/1 result qualifies — a numeric 2 (e.g. (a>b)+2) stays a number');
-  assert.ok(rmp.includes('/(?:[<>]=?|[=!]=)/.test(m.expr)') && rmp.includes('and|or|not|xor'), 'the expression must be a comparison or a boolean function');
+  assert.ok(rmp.includes('const isBoolPill = isBooleanResult(fresh, m.expr);'), 'renderMathPill classifies the current value and expression');
+  for (const expr of ['hp > 0', 'and(a,b)', 'or(a,b)', 'xor(a,b)', 'not(done)']) {
+    for (const n of [0, 1]) assert.equal(c.isBooleanResult(n, expr), true, expr);
+    assert.equal(c.isBooleanResult(2, expr), false, expr);
+  }
+  for (const expr of ['moonphase(a>b, 28, 0)', 'asdate(a>b)', '2+2'])
+    assert.equal(c.isBooleanResult(1, expr), false, expr);
   assert.ok(rmp.includes("fresh === 1 ? '✓' : '✗'"), 'true → ✓, false → ✗');
   assert.ok(rmp.includes("fresh === 1 ? 'true' : 'false'") && rmp.includes('ariaVal'), 'assistive tech gets the words, not the glyph');
-  assert.ok(rmp.includes('!isMoonExpr(m.expr) && !isDateExpr(m.expr)'), 'a moon/date display is never turned into a pass/fail');
   assert.ok(_src.includes('.math-bool-true .math-result') && _src.includes('.math-bool-false .math-result'), 'pass/fail colored to the check palette (ok/bad)');
 });
 
@@ -12244,11 +12279,8 @@ test('#1572 a chooser answers with the value it picked, so it is never a pass/fa
   assert.equal(c.isChooserExpr(''), false, 'and nothing is not a chooser');
   assert.equal(c.isChooserExpr(null), false);
 
-  // #1133, the call site: a tested core proves nothing about whether anything reads it.
-  const rmp = fnBody(_src, 'renderMathPill');
-  assert.ok(rmp.includes('const isChooser = isChooserExpr(m.expr);'), 'renderMathPill asks the core');
-  assert.match(rmp, /const isBoolPill = \(fresh === 0 \|\| fresh === 1\) && !isChooser/,
-    'and a chooser is excluded from the glyph rule');
+  for (const expr of ['if(stock>0, price, 0)', 'a>b?1:0'])
+    for (const n of [0, 1]) assert.equal(c.isBooleanResult(n, expr), false, expr);
 });
 
 test('Slice 1: a divide-by-zero renders an informative #ERR, not a confident ∞ (src pin)', () => {
@@ -19287,7 +19319,7 @@ test('reduceAgg — shared identity semantics (SR-8)', () => {
   assert.equal(c.reduceAgg('max', []), -Infinity, 'max of ∅ → -∞');
 });
 
-test('aggregateVarBaseColumn reduces through reduceAgg: the two agree on every edge case', () => {
+test('column and child reductions agree on shared identities and finite values', () => {
   const cases = {
     'empty (matched, no numerics)': { 'b.x.c': 'text', 'b.y.c': NaN },
     'non-finite dropped': { 'b.x.c': 3, 'b.y.c': Infinity, 'b.z.c': NaN, 'b.w.c': '7' },
@@ -19298,7 +19330,7 @@ test('aggregateVarBaseColumn reduces through reduceAgg: the two agree on every e
     for (const fn of ['count', 'sum', 'avg', 'min', 'max'])
       assert.equal(c.aggregateVarBaseColumn(fn, 'b', 'c', vars), c.reduceAgg(fn, numeric(vars)), `${label}: ${fn}`);
   assert.equal(c.aggregateVarBaseColumn('median', 'b', 'c', cases.numbers), null, 'an unknown reducer stays null (literal → #ERR), not reduceAgg\'s 0');
-  assert.ok(fnBody(_src, 'aggregateVarBaseColumn').includes('reduceAgg(fn, vals)'), 'one reducer, not a second copy');
+  assert.equal(c.reduceAgg('median', [1, 2]), 0, 'the generic reducer retains its distinct fallback');
 });
 
 test('queryReduceMemo — a doc-wide query reducer is memoized per generation, and an edit invalidates it', () => {
@@ -31111,7 +31143,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1147175;
+  const MAX_COMMENT_BYTES = 1141345;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
@@ -32460,7 +32492,8 @@ test('#946 parseNumFmt — a lean fmt or null; decimals bounded 0-20', () => {
   // the display sinks use the display formatter: renderMathPill + the number cell + formatVarValue
   assert.ok(/const display = formatMathDisplay\(fresh, m\.expr, rollupFmt\(cookieNode, m\.expr, m\.fmt\)\)/.test(_src), 'renderMathPill groups + honors the per-pill format');
   assert.ok(/return escHtml\(formatNumDisplay\(n, node\.colFmt\?\.\[c\]\)\)/.test(_src), 'a base number cell groups + honors the per-column format (ε, display only)');
-  assert.ok(/function formatVarValue\(v\) \{ return typeof v === 'string' \? v : formatNumDisplay\(v\); \}/.test(_src), 'variable values group too');
+  assert.equal(c.formatVarValue(12345.67), '12,345.67');
+  assert.equal(c.formatVarValue('12345.67'), '12345.67');
 });
 
 test('#945 link picker embeds on Shift+Enter / Shift+click (src pins)', () => {
@@ -37248,14 +37281,13 @@ test('#983 the display branch: convert rounds, everything else is untouched', ()
   const fmd = fnBody(_src, 'formatMathDisplay');
   assert.ok(/isMoonExpr\(expr\) \? moonGlyph\(v\)/.test(fmd) && /isDateExpr\(expr\) \? formatEpochDays\(v\)/.test(fmd),
     'the moon and date branches are unchanged and still come first');
-  // #1175: the escape now yields to an explicit sigfigs as well, for the SAME stated reason — that is
-  // also the author stating a precision. Both must be named: dropping either one silently returns a
-  // lab notebook to the 4-s.f. default it explicitly overrode.
-  assert.ok(/isConvertExpr\(expr\) && !\(fmt && \(Number\.isInteger\(fmt\.decimals\) \|\| Number\.isInteger\(fmt\.sigfigs\) \|\| fmt\.time\)\)/.test(fmd),
-    'an explicit per-pill decimals OR sigfigs OR h:mm (#1666) wins: that is the user stating a display');
-  assert.ok(/\(fmt\?\.prefix \|\| ''\) \+ groupThousands\(formatConvertResult\(v\)\) \+ \(fmt\?\.suffix \|\| ''\)/.test(fmd),
-    'a fmt carrying only affixes still gets the default, and keeps its affixes');
-  assert.ok(/: formatNumDisplay\(v, fmt\);/.test(fmd), 'every other expression falls through unchanged');
+  const expr = 'convert(180, mi, km)';
+  const display = fmt => c.formatMathDisplay(289.68192, expr, fmt);
+  assert.equal(display({ prefix: '~', suffix: ' km' }), '~289.7 km');
+  assert.equal(display({ decimals: 2 }), '289.68');
+  assert.equal(display({ sigfigs: 6 }), '289.682');
+  assert.equal(display({ time: true }), c.formatDuration(289.68192));
+  assert.equal(c.formatMathDisplay(289.68192, expr + '*1'), '289.68192');
   // The rounding must NOT have been put where the issue implies — inside the conversion itself.
   const rc = fnBody(_src, 'replaceConvert');
   assert.ok(!/toPrecision|toFixed|formatConvertResult/.test(rc),

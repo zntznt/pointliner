@@ -113,18 +113,7 @@ function renderMathPill(key, m, opts = {}) {
       + `</span>`;
   }
   const display = formatMathDisplay(fresh, m.expr, rollupFmt(cookieNode, m.expr, m.fmt));   // #946: grouping + optional per-pill format; #1666: an h:mm column's total reads h:mm
-  // A comparison / boolean pill ({= score >= 60}) computes 1 or 0, which reads poorly as a bare
-  // "1"/"0" (#1332). When the expression is a TEST (a comparison
-  // or and/or/not/xor) AND the value is exactly 1 or 0, show a pass/fail glyph instead of the number. A numeric
-  // result that merely passes through a comparison sub-term (e.g. (a>b)+2 → 2) is not 0/1, so it stays a number;
-  // moon/date displays are excluded. Assistive tech gets the words, not the glyph.
-  // A CHOOSER returns the value it picked, not a truth value, and 0 is the standard "else" (#1572).
-  // The test below looks for a comparison ANYWHERE in the expression, so without this exclusion
-  // `{= if(stock>0, price, 0)}` would show `= ✗` for what is really a price of 0 (and dispVal
-  // discards m.fmt, so formatting it as $0.00 would not help).
-  const isChooser = isChooserExpr(m.expr);
-  const isBoolPill = (fresh === 0 || fresh === 1) && !isChooser && !isMoonExpr(m.expr) && !isDateExpr(m.expr)
-    && (/(?:[<>]=?|[=!]=)/.test(m.expr) || /\b(?:and|or|not|xor)\s*\(/i.test(m.expr));
+  const isBoolPill = isBooleanResult(fresh, m.expr);
   const dispVal = isBoolPill ? (fresh === 1 ? '✓' : '✗') : display;
   const ariaVal = isBoolPill ? (fresh === 1 ? 'true' : 'false') : display;
   const boolCls = isBoolPill ? (fresh === 1 ? ' math-bool-true' : ' math-bool-false') : '';

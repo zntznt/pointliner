@@ -20,7 +20,7 @@ Use the version on main as the scope baseline. Keep progress on this PR branch.
   ],
   "reviews": ["architecture", "behavior"],
   "blockers": [],
-  "next": "After reconciling ownership and confirming scope, have D freeze read-only fixtures from the pinned base before any further math edits.",
+  "next": "Verify independent architecture and behavior reviews, then check the published head against current main and CI before release.",
   "items": [
     {
       "id": "P",
@@ -34,35 +34,35 @@ Use the version on main as the scope baseline. Keep progress on this PR branch.
       "owner": "numeric rules maintainer",
       "requires": ["P"],
       "accept": "Directly test all six comparisons at 12 digits separately from 15-digit rounding and cancellation. Preserve large integers, infinities, NaN, signed zero, negative halves, 0.15/0.1, 2.675 at two decimals and zero-step roundto. Keep parsing and conditional evaluation in the parser.",
-      "evidence": []
+      "evidence": ["tests/core/precision.test.mjs: passed all six comparison operators and both rounding scales, including infinities and signed zero."]
     },
     {
       "id": "B",
       "owner": "display maintainer",
       "requires": ["A"],
       "accept": "Separate formatting and expression classification from storage. Distinguish 0/1 choosers from verdicts and bare from composed conversions. Test invalid formats, decimal precedence, trailing zeros, grouping, affixes, durations, scientific values and text; preserve accessible output and exact serialized cells through reload.",
-      "evidence": []
+      "evidence": ["tests/core/format.test.mjs: display and persisted precision, invalid formats and conversion overrides passed.", "tests/browser.mjs: chooser and verdict output and accessible labels passed in Chromium."]
     },
     {
       "id": "C",
       "owner": "aggregation maintainer",
       "requires": ["P"],
       "accept": "Share one ordered reducer over resolved data. Test missing vs empty or text-only columns, finite filtering, empty extrema, count, cancellation and distinct 0/null fallbacks across child, variable-base, query, folder and Explain paths. Keep table sums separate.",
-      "evidence": []
+      "evidence": ["tests/core/aggregation-reduction.test.mjs: ordered sums, empty identities, finite filtering and missing versus text-only columns passed.", "tests/test.mjs: column, child, query, folder and Explain coverage passed."]
     },
     {
       "id": "D",
       "owner": "independent regression tester",
       "requires": [],
       "accept": "Capture expectations from original main, then replay unchanged fixtures against the integrated candidate. Compare formula to pill, variable to formatted value and column to aggregate and table save/reload. Demonstrate detection of a shifted comparison boundary, misclassified chooser and missing column returning zero.",
-      "evidence": []
+      "evidence": ["tests/test.mjs: replay matched bc399722; changing comparison digits, chooser classification or missing-column behavior failed the replay.", "tests/browser.mjs: offline reload retained 0.333333333333333 in the cell and 0.33333333 on display."]
     },
     {
       "id": "E",
       "owner": "integrator",
       "requires": ["P", "A", "B", "C", "D"],
       "accept": "Prove checkDependencies rejects a forbidden root or document read. Verify assembled build and initialization order, document ownership in guidance/source-architecture.md and regenerate guidance/code-index.md.",
-      "evidence": []
+      "evidence": ["tools/architecture-map.test.mjs: root and document injections rejected; assembled order and all 47 architecture and core checks passed.", "guidance/source-architecture.md: numeric ownership documented; symbol index, build and undefined-name checks passed."]
     }
   ]
 }
