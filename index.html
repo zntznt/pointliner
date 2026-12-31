@@ -8500,6 +8500,632 @@ function capturedRollFaces(v) {
   return f && f.length > 1 && f.every(n => typeof n === 'number' && Number.isFinite(n)) ? f : null;
 }
 
+// ─── generative grammar engine ───────────────────────────────────────────────
+// A recursive-substitution engine (Tracery-style) that is the generative core:
+// alternation {a|b|c}, named rule refs {name}, dice {2d6}, and expressions
+// {= 2*r} all share one brace syntax and can nest. Rules are document-wide
+// (see collectRules) so any grammar pill can reference rules declared anywhere.
+// Pure: no DOM. Tested standalone in Node (see working notes).
+
+const DICE_SNIFF = /^[+-]?\d*d[0-9Ff]/i;
+// Does a body look like a roll? Dice first ({2d6+a}), OR a die inside a body that is otherwise
+// arithmetic ({a+1d6}, {2*1d6+a}), so the operand order never decides (G1). Prose with a die in it
+// ({roll a d6 later}) is not arithmetic, so it stays prose. A sniff only: parseDice still decides.
+function diceShaped(body) {
+  const s = String(body == null ? '' : body);
+  if (DICE_SNIFF.test(s.replace(/\s/g, ''))) return true;
+  return mathHasDice(s) && diceArithProbe(s) !== null;
+}
+// The body with every die read as 1, when what is left is arithmetic (any name reads as 1 too),
+// else null. diceShaped's test, and the cue's way to ask what is wrong besides the dice (#1776).
+function diceArithProbe(s) {
+  const probe = String(s).replace(new RegExp(MATH_DICE_RE.source, 'gi'), '1');
+  // two operands with only a space between them are words, not math (evalMath ignores the space)
+  return !/[\w.)]\s+[\w.(]/.test(probe) && evalMath(probe, _VAR_PROBE) !== null ? probe : null;
+}
+// A die STARTED but missing its number of sides: {2d}, {2d+3}, {10d}. The `d` must be followed by
+// end-of-body or a +/- modifier, so prose like {2days}/{2dogs} (a letter after d) stays literal and
+// a valid/other-broken die ({2d6}, {2d6x}) is left to DICE_SNIFF. Used to flag the faceless attempt
+// as an ATTEMPT (a .brace-attempt cue), not silent plain text.
+const DICE_ATTEMPT = /^[+-]?\d+d(?=$|[+\-])/i;
+
+// Split `str` on top-level `sep`, ignoring separators nested inside {...}.
+function splitTopLevel(str, sep) {
+  const out = []; let depth = 0, cur = '';
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    if (ch === '{') { depth++; cur += ch; }
+    else if (ch === '}') { depth = Math.max(0, depth - 1); cur += ch; }
+    else if (ch === sep && depth === 0) { out.push(cur); cur = ''; }
+    else cur += ch;
+  }
+  out.push(cur);
+  return out;
+}
+
+// The brace walks that call matchBrace from every `{` (mdInline's nested pass, promoteInlineShorthand)
+// cost O(length x nesting depth), so a hostile `{{{…}}}` five thousand deep took over 20 s to render.
+// Real pills nest a handful deep (4 is the deepest in the guide); past 32 the walks are skipped.
+// A literal default, not a const: mdInline sits far above this line and may run before it does.
+function braceDepthExceeds(s, max = 32) {
+  let d = 0;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '{') { if (++d > max) return true; }
+    else if (s[i] === '}' && d) d--;
+  }
+  return false;
+}
+
+// Index of the `}` matching the `{` at `open`; -1 if unmatched.
+function matchBrace(str, open) {
+  let depth = 0;
+  for (let i = open; i < str.length; i++) {
+    if (str[i] === '{') depth++;
+    else if (str[i] === '}') { depth--; if (depth === 0) return i; }
+  }
+  return -1;
+}
+
+// Inclusive bounds. An unclosed fence also protects the final caret position.
+function codeFenceRanges(text) {
+  const ranges = [];
+  if (!text.includes('```')) return ranges;
+  let open = -1, pos = 0;
+  for (const line of text.split('\n')) {
+    if (/^\s*```/.test(line)) {
+      if (open < 0) open = pos;
+      else { ranges.push([open, pos + line.length - 1]); open = -1; }
+    }
+    pos += line.length + 1;
+  }
+  if (open >= 0) ranges.push([open, text.length]);
+  return ranges;
+}
+
+// The promoter and live highlighter both leave authored code literal.
+function codeSpanRanges(text) {
+  const ranges = codeFenceRanges(text);
+  const re = /`([^`\n]+)`/g;
+  let m;
+  while ((m = re.exec(text)) !== null) ranges.push([m.index, m.index + m[0].length - 1]);
+  return ranges;
+}
+function inCodeSpan(ranges, i) {
+  for (const [s, e] of ranges) if (i >= s && i <= e) return true;
+  return false;
+}
+
+// One alternative "template 2" → {template, weight}; trailing integer = weight.
+// Parse one alternation alt → { template, weight } or { template, weightExpr }.
+// The trailing weight is a bare integer (`b 2`) OR a `{= expr}` brace (`b {= str}`
+// — A5 dynamic odds: resolved at pick time against the doc vars, reusing the math
+// form, no new sigil). A weight is taken only when a non-empty template precedes
+// it, so a bare computed-value alt (`{= 2d6}`) stays content, not a zero-template
+// weight. Same trailing-token convention as the numeric weight it extends.
+function parseAlt(a) {
+  // The weight EXPRESSION may not span a brace (#1354). A conditional or repeat is promoted as
+  // `origin: {BODY}`, so the body's OWN closing `}` sits at the end of the string and a
+  // brace-spanning capture would swallow everything from the first ` {=` to it:
+  //   {cost > budget: OVER by {= cost - budget} | under}
+  //     → template "{cost > budget: OVER by",  weightExpr "cost - budget} | under"
+  // A weight is a math expression and evalMath is number-only by contract, so a legitimate weight
+  // never contains a brace — [^{}] is the whole fence, and it is what lets ` {=` inside a branch
+  // mean "a computed value here" instead of "a weight for this alternative".
+  // templateAttempt carries the MIRROR of this pattern as a guard; the two move together.
+  const em = a.match(/^([\s\S]*?\S)\s+\{=\s*([^{}]+?)\s*\}\s*$/);
+  if (em) return { template: em[1].trim(), weightExpr: em[2].trim() };
+  // The template must be NON-EMPTY, exactly as the `{= }` weight pattern above requires with its
+  // `\S` (#1378). Without it a lone integer alternative ` 2 ` parses as "empty template, weight 2",
+  // so `{damage := 1 | 2 | 3}` would roll empty. A weight needs something to weigh; an alternative
+  // that is only a number is an ITEM.
+  const wm = a.match(/^([\s\S]*?\S)\s+(\d+)\s*$/);
+  return { template: (wm ? wm[1] : a).trim(), weight: wm ? parseInt(wm[2], 10) : 1 };
+}
+
+// Parse a multi-line definition into {rules:{name:[{template,weight}]}, order:[]}.
+// "name: a | b 2 | c" per line; "//" lines are comments. null if malformed.
+function parseRules(def) {
+  const rules = Object.create(null); const order = [];  // null-proto: rules named `constructor`/`__proto__` must be real keys, not prototype hits
+  for (const raw of (def || '').split('\n')) {
+    const line = raw.trim();
+    if (!line || line.startsWith('//')) continue;
+    const ci = line.indexOf(':');
+    if (ci < 0) return null;
+    const name = line.slice(0, ci).trim().toLowerCase();
+    // Dotted names register a sub-rule field (A6 hierarchical items): `sword.damage: 1d8`
+    // keys a rule `sword.damage`, read via {weapon.damage}. A stray/empty segment
+    // (`.x`, `a..b`) is rejected, like a bare bad name.
+    if (!/^[a-z_][\w]*(\.[a-z_][\w]*)*$/.test(name)) return null;
+    const rhs = line.slice(ci + 1).trim();
+    if (!rhs) return null;
+    // Keep an alt with a non-empty template and either a static weight ≥ 1 OR a
+    // dynamic {= expr} weight (which has no numeric `weight`, only `weightExpr`), so the
+    // rule-level `a | b {= w}` and the inline `{a|b {= w}}` forms agree (P5).
+    const alts = splitTopLevel(rhs, '|').map(parseAlt).filter(a => a.template !== '' && (a.weightExpr != null || a.weight >= 1));
+    if (!alts.length) return null;
+    if (!(name in rules)) order.push(name);
+    rules[name] = alts;
+  }
+  return order.length ? { rules, order } : null;
+}
+
+// #582: the TOLERANT twin of parseRules, for DATA PACKS ONLY. The strict parseRules
+// returns null on the first bad line — the right contract for a `[[grammar:]]` pill
+// (an invalid body stays literal text, the documented escape hatch), but total silent
+// data loss for a hand-authored pack (one fat-fingered colon, or a `#` section header,
+// zeroes every rule). This keeps the good rules and reports what it dropped, so a big
+// pack survives a typo. Per-line semantics are IDENTICAL to strict parsing because each
+// line is fed through parseRules itself (no logic fork): a line parses here iff it would
+// parse there. `#` comment lines are skipped, matching the existing `//` support and the
+// tag-sigil convention used everywhere else. Pure; returns { rules, order, dropped:[…] }
+// where dropped is the list of offending source lines (for a P4 count in the manager).
+function parseRulesLoose(def) {
+  const rules = Object.create(null); const order = []; const dropped = [];
+  for (const raw of (def || '').split('\n')) {
+    const line = raw.trim();
+    if (!line || line.startsWith('//') || line.startsWith('#')) continue;   // blank / comment
+    const one = parseRules(line);                                           // reuse the strict per-line parser
+    if (!one) { dropped.push(line); continue; }                             // bad line: drop it, keep the rest
+    for (const name of one.order) { if (!(name in rules)) order.push(name); rules[name] = one.rules[name]; }
+  }
+  return { rules, order, dropped };
+}
+
+// Weighted random choice among [{...,weight}] entries.
+// Weighted random pick. A weight may be a static number or a `{= expr}` resolved
+// now against `vars` (A5). An unresolved expr → neutral weight 1 (the alt is not
+// dropped); a numeric ≤ 0 → 0, so `{= cond ? 1 : 0}` can conditionally disable an
+// alt. An all-zero total falls back to the last alt rather than dividing by zero.
+function altWeight(a, vars = {}) {
+  if (a.weightExpr != null) {
+    const v = evalMath(a.weightExpr, vars);
+    return v === null ? 1 : Math.max(0, v);
+  }
+  return a.weight;
+}
+function pickWeightedAlt(alts, vars = {}) {
+  const ws = alts.map(a => altWeight(a, vars));
+  const total = ws.reduce((s, w) => s + w, 0);
+  if (total <= 0) return alts[alts.length - 1];
+  let r = srand() * total;
+  for (let i = 0; i < alts.length; i++) { r -= ws[i]; if (r < 0) return alts[i]; }
+  return alts[alts.length - 1];
+}
+
+// Replace every {...} in a template via resolveBrace, recursively.
+// A running output budget on the ctx catches the {Nx:} repeat
+// bomb — {99x:{99x:{99x:{99x:a}}}} multiplies WIDTH inside a single depth increment, so expandRule's
+// depth>200 / cycle (↻) guards never fire, and it OOM-crashes the tab (and re-detonates on every
+// reopen, since the text persists). expandTemplate is the one chokepoint every character flows
+// through, so budgeting HERE covers repeat, deep recursion, and any future blowup at one point. Past
+// the cap, expansion stops and returns the existing `…` truncation marker (mirrors the ↻/… hatches).
+const GRAMMAR_OUTPUT_CAP = 100000;   // chars — a legit expansion is tiny; this only trips a bomb
+function expandTemplate(tpl, ctx) {
+  if (ctx && ctx.emitted === undefined) ctx.emitted = 0;   // seed the shared budget on first entry
+  let out = '', i = 0;
+  while (i < tpl.length) {
+    if (ctx && ctx.emitted + out.length > GRAMMAR_OUTPUT_CAP) return out + '…';   // budget blown → truncate
+    if (tpl[i] === '{') {
+      const j = matchBrace(tpl, i);
+      if (j < 0) { out += tpl[i++]; continue; }
+      out += resolveBrace(tpl.slice(i + 1, j), ctx);
+      i = j + 1;
+    } else out += tpl[i++];
+  }
+  if (ctx) ctx.emitted += out.length;   // account this frame's output against the shared budget
+  return out;
+}
+
+// Parse a conditional brace body `COND : THEN [| ELSE]` (Ink-style conditional
+// text — emit THEN when COND holds, else ELSE). COND is an evalMath comparison;
+// THEN/ELSE are grammar templates (ELSE optional → ''). Detection is purely
+// SYNTACTIC — a top-level `:` whose left side is a single (no top-level `|`)
+// comparison — so it never depends on whether a variable is defined yet, and a
+// plain alternation `{a|b}` or rule definition never reads as a conditional. A
+// leading `=` ({= expr}) is an expression, not a conditional. Returns the parts
+// or null. THEN is the text before the first top-level `|`, ELSE is the rest;
+// to alternate inside a branch, wrap it in braces (`{c>0: {a|b} | x}`).
+function condParts(body) {
+  body = (body || '').trim();
+  if (!body || body[0] === '=') return null;
+  // #1363: quote-aware for the two splits that decide what the CONDITION is, so a quoted query
+  // carrying a `:` or a `|` (count("is:todo"), count("#a | #b")) reaches the test intact.
+  const segs = splitCondTop(body, ':');
+  if (segs.length < 2) return null;                               // no top-level `:`
+  const cond = segs[0].trim();
+  if (!cond || splitCondTop(cond, '|').length > 1) return null;   // a `|` before the `:` → alternation, not a conditional
+  // A comparison, OR a bare FUNCTION CALL. #1365: the comparison requirement exists to keep detection
+  // syntactic and to stay clear of the inline rule definition `{name: a | b}` — but that ambiguity is
+  // only real for a BARE IDENTIFIER. A rule name cannot contain a paren, so `{here("is:done"): ✓ | ☐}`
+  // and `{and(a, b): both | not both}` are unambiguous on their face and need no marker to disambiguate
+  // them. Nonzero is true, the same truthiness and()/or()/not() already use, so a predicate or a count
+  // reads as a test directly: `{count("is:todo"): still going | all done}` is the ∃ form without the
+  // `> 0`. A call that will not evaluate still fails visibly through evalMath's null, as before.
+  if (!/==|!=|<|>/.test(cond) && !/^[a-z_]\w*\s*\(/i.test(cond)) return null;
+  const rest = body.slice(segs[0].length + 1);
+  const alts = splitTopLevel(rest, '|');
+  return { cond, then: alts[0].trim(), else: alts.length > 1 ? alts.slice(1).join('|').trim() : '' };
+}
+
+// splitCondTop(str, sep) — splitTopLevel plus QUOTE awareness, for the conditional only. #1363.
+//
+// splitTopLevel tracks brace depth alone, so a `:` inside a quoted search would split the
+// conditional before its own separator:
+//   splitTopLevel('count("is:todo") > 0: yes | no', ':') → ['count("is', 'todo") > 0', ' yes | no']
+// The same applies to `|`: condParts rejects a condition carrying a top-level
+// pipe (that is how it tells a conditional from an alternation), so `count("#a | #b") > 0` needs this.
+//
+// DELIBERATELY NOT a change to splitTopLevel itself. That function is shared by templates,
+// alternations, decks and rule bodies, where a quote is ordinary prose and protecting it would
+// change unrelated behaviour. Only the two splits that decide what the CONDITION is use this.
+// The ARM split keeps splitTopLevel: arms are grammar templates, and `{c: he said "a | b" | none}`
+// is genuinely ambiguous — a quote there is prose, not a delimiter.
+function splitCondTop(str, sep) {
+  const out = []; let depth = 0, q = '', cur = '';
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    if (q) { cur += ch; if (ch === q) q = ''; continue; }   // inside a quoted run: nothing separates
+    if (ch === '"' || ch === "'") { q = ch; cur += ch; }
+    else if (ch === '{') { depth++; cur += ch; }
+    else if (ch === '}') { depth = Math.max(0, depth - 1); cur += ch; }
+    else if (ch === sep && depth === 0) { out.push(cur); cur = ''; }
+    else cur += ch;
+  }
+  out.push(cur);
+  return out;
+}
+
+// condAttempt(body) — TRUE when a body reads as an attempted TEST that condParts refused.
+//
+// condParts requires a real comparison (`==`/`!=`/`<`/`>`) so detection stays syntactic. A
+// body that misses that gate does not stay put: it falls through to the ALTERNATION branch, and
+// `{COND: THEN | ELSE}` becomes a 50/50 coin flip between the literal strings "COND: THEN" and
+// "ELSE", frozen, with an ordinary pill and a "Click to re-generate" tooltip (#1359).
+//
+// The remedy is the same KEYWORD-COMMIT shape `seq`/`rule`/`shuffle`/`markov`/`prop` already carry: once the
+// text commits to being a test, a tail that will not parse is an ATTEMPT, never prose.
+//
+// The tells are a CLOSED SET, and every one of them is a character or word a rule NAME can never
+// contain — so the inline rule-definition form `{name: a | b}` is untouched by construction, and no
+// resolution lookup is involved (P1: meaning never depends on whether something happens to exist).
+//   ≥ ≤ ≠   the typographic comparisons — evalMath maps them, condParts' sniff never listed them
+//   || &&   the programmer's reflex for the connectives
+//   = alone a single equals where == was meant
+//   and/or/not, or any fn( — the logic functions, which DO evaluate; only the sniff blocked them
+//
+// DELIBERATELY OUT: a bare identifier on the left (`{done: finished | still going}`). That is
+// genuinely ambiguous with the inline rule definition, and the record is explicit that ambiguity of
+// this kind is settled by a reserved keyword rather than by inference. Closing it needs the
+// truthiness FORM decided and signed off, so it stays a coin flip here and is filed, not fudged.
+// Also out: a multi-word left side with no tell (`{mood is angry: yell | calm}`) — widening to "any
+// left side that is not a valid name" would reclassify prose-ish bodies and is its own decision.
+function condAttempt(body) {
+  body = (body || '').trim();
+  if (!body || body[0] === '=') return false;
+  // #1363: read the boundary the quote-aware way, but fall back to the plain split when an
+  // UNBALANCED quote means the quote-aware one never finds a boundary. Without that fallback a
+  // half-typed `{count("is:todo) > 0: yes | no}` would stop being an attempt and become a
+  // coin flip.
+  const segs = splitCondTop(body, ':'), plain = splitTopLevel(body, ':');
+  if (plain.length < 2) return false;                // no top-level `:` under either reading
+  const left = (segs.length > 1 ? segs[0] : plain[0]).trim();
+  if (!left) return false;
+  if (condParts(body)) return false;                 // a real conditional, not an attempt
+  if (/^[a-z_]\w*(\.[a-z_]\w*)*$/i.test(left)) return false;   // a valid rule NAME → the rule form
+  if ((body.match(/"/g) || []).length % 2 === 1) return true;    // an unclosed quote is an attempt
+  return /≥|≤|≠|\|\||&&|\band\b|\bor\b|\bnot\b|[a-z_]\w*\s*\(|(^|[^<>!=])=([^=]|$)/i.test(left);
+}
+
+// condAttemptReason(body): the P4 half of condAttempt. Name the fix, not just the miss.
+// Each arm answers the tell that made it an attempt, and shows the
+// working form, because a cue that is not followable is the defect it was written to close. Pure.
+function condAttemptReason(body) {
+  const left = splitCondTop((body || '').trim(), ':')[0] || '';
+  // An unclosed quote lets a `:` inside the search split the test from its answers, so the test
+  // loses its comparison. The marker shows the split
+  // point (`{count("is?}`), which is the diagnosis; this sentence is what makes it readable.
+  if ((left.match(/"/g) || []).length % 2 === 1)
+    return 'A search inside a test cannot contain a colon, because the colon is what separates the test from its answers. Try a tag: {count("#todo") > 0: still going | all done}.';
+  if (/≥|≤|≠/.test(left))
+    return 'A test compares with >=, <= and != rather than the typed symbols. Try {score >= 70: pass | resit}.';
+  if (/\|\||&&/.test(left))
+    return 'A test joins conditions with or(…) and and(…) rather than || and &&. Try {or(hp < 5, cursed > 0): rest | press on}.';
+  if (/(^|[^<>!=])=([^=]|$)/.test(left))
+    return 'A test compares with == rather than a single =. Try {danger == 5: yes | no}.';
+  return 'A test needs a comparison, so and(…), or(…) and not(…) take comparisons of their own. Try {and(cost > 30, qty < 5): both | not both}.';
+}
+
+// unresolvedRefs(result) / unresolvedNote(...) — the SAME courtesy #1361 gave a conditional, for a
+// result that is only PARTLY unresolved.
+//
+// resolveBrace writes a `{name?}` marker wherever a name has no rule and no variable, and a record
+// is expanded ONCE, at creation. So a rule declared above the rules it calls freezes its markers
+// forever: `{rule tavern: The {adjective} {noun}}` written above `adjective` opens reading
+// "The {adjective?} {noun?}" on every load. The empty-state branch below cannot see it, because
+// it tests the WHOLE result (`^\{…\?\}$`) and this result is mostly real text.
+//
+// Nothing new is minted for the copy. A name that still does not resolve gets braceAttemptReason,
+// the exact sentence plain text already gives for the same miss, so `{adjective}` is explained the
+// same way whether it is loose in a point or frozen inside a pill (P1). A name that DOES resolve
+// now is the #1361 case in a different tense: it is not missing, the pill is simply older than it.
+const MARKER_KEYWORDS = new Set(['cond', 'markov', 'est', 'meter']);   // keyword sentinels, not name lookups
+function unresolvedRefs(result) {
+  const out = [];
+  for (const m of String(result ?? '').matchAll(/\{([A-Za-z_][A-Za-z0-9_.]*)\?\}/g)) {
+    const name = m[1];
+    if (MARKER_KEYWORDS.has(name.toLowerCase())) continue;
+    if (!out.includes(name)) out.push(name);
+  }
+  return out;
+}
+// `verb` is the pill's own re-run word (re-generate / re-roll / draw again), so the advice matches
+// the gesture that pill actually offers. Returns '' for a clean result. Pure.
+function unresolvedNote(result, rules, vars, verb) {
+  const names = unresolvedRefs(result);
+  if (!names.length) return '';
+  const has = (n) => {
+    const base = String(n).split('.')[0].toLowerCase();
+    return !!((rules && rules[base]) || (vars && Object.prototype.hasOwnProperty.call(vars, base)));
+  };
+  // Report the one that is still MISSING first: that is the actionable half, and a click will not
+  // fix it. Naming the first (rather than all) follows braceAttemptReason's template arm, which
+  // names the first failing part so the reader is not left re-reading three groups.
+  const missing = names.find(n => !has(n));
+  if (missing) return braceAttemptReason(missing, rules || Object.create(null), vars || Object.create(null));
+  return `“${names[0]}” has a value now, but this was generated before it did. Click to ${verb}`;
+}
+
+// condEmptyMessage(cond, vars) — what a conditional whose TEST could not be read should say.
+//
+// #1361. `resolveBrace` returns `{COND?}` when a condition will not resolve, and renderGrammarPill
+// funnels every `{…?}` marker through one branch shared with `{roll:}` — the CSS comment says so
+// ("a roll/cond that matched nothing"). For a roll the copy is right. For a conditional it is
+// not: nothing is MATCHED (a name failed to resolve), and a conditional re-judges to the same
+// answer on a click, so this names the term that actually failed.
+//
+// No new copy is minted here: the reason comes from mathReasonPhrase, the same phrase the #ERR pill
+// and the /check dialog already speak, so a name that will not resolve is explained one way
+// everywhere (P1). Returns { shown, cta }. Pure — vars are explicit.
+function condEmptyMessage(cond, vars) {
+  const c = String(cond || '').trim();
+  const v = vars || {};
+  // Which arm judged it decides how to explain it. strCondVerdict answers null when the condition is
+  // not a text comparison at all, NaN when it is one whose reference will not resolve.
+  const sv = strCondVerdict(c, v);
+  const isText = sv !== null;
+  // NB mathErrorReason returns '' (not null) for an expression it finds nothing wrong with, so this
+  // is a FALSY test, not `=== null`.
+  const reason = isText ? '' : mathErrorReason(c, v);
+  const readsNow = isText ? !isNaN(sv) : !reason;
+  // A conditional written ABOVE the variable it reads freezes unresolved on load (promotion walks
+  // top-down) and ONE CLICK fixes it. Telling that user to "give the name a value" is wrong twice:
+  // the value exists, and the fix is a click. Derived from whether the test reads NOW rather than
+  // from the stale flag, because a pill that never resolved recorded no deps and so is never
+  // "stale".
+  if (readsNow)
+    return { shown: 'can’t tell yet',
+             cta: `“${c}” has a value now, but this was judged before it did. Click to re-judge` };
+  if (isText)
+    return { shown: 'can’t tell yet',
+             cta: `Could not read the test “${c}”. A text test compares a name with a quoted word, so the name needs a value. Click to edit` };
+  const phrase = mathReasonPhrase(reason, c);
+  return {
+    shown: 'can’t tell yet',
+    cta: phrase ? `Could not read the test “${c}”: ${phrase}. Click to edit`
+                : `Could not read the test “${c}”. Check the names it uses. Click to edit`,
+  };
+}
+
+// String-equality conditional arm (#540). A conditional's test is normally an evalMath
+// comparison — number-only, so a TEXT pick var ({mood := {angry|calm}}) could never drive
+// a branch (#429 fixed the numeric half; this is the text half). A condition qualifies
+// only when it is a single == / != with a QUOTED side ({mood == "angry"}) — the quote is
+// the sniff anchor, reusing the inventory's existing text escape hatch, so detection
+// stays syntactic and no numeric condition changes meaning. The unquoted side must be a
+// bare identifier resolving through the VARS map (rules are re-rolled per evaluation, so
+// comparing one would be a coin flip, not a test — deliberately out). Comparison is
+// trimmed + case-insensitive, matching the engine's lowercased-identifier conventions.
+// The conditional's own splits (the `:` boundary and the `|` check
+// that tells a conditional from an alternation) are quote-aware (#1363), so `mood == "a:b"`
+// and `count("is:todo") > 0` reach the test intact. The ARM split is deliberately still
+// plain: a quote in a branch is prose, not a delimiter. evalMath never sees any of this — its number-only
+// contract is untouched. Returns 1/0 (verdict), null (not a string condition — caller
+// falls through to evalMath), or NaN (string condition, unresolvable ref → {cond?}).
+function strCondVerdict(cond, vars) {
+  const m = /^(.+?)\s*(==|!=)\s*(.+)$/s.exec((cond || '').trim());
+  if (!m) return null;
+  const lq = isQuotedLiteral(m[1]), rq = isQuotedLiteral(m[3]);
+  if (!lq && !rq) return null;                          // no quoted side → numeric comparison
+  const side = s => {
+    s = s.trim();
+    if (isQuotedLiteral(s)) return s.slice(1, -1);
+    if (!/^[a-z_]\w*$/i.test(s)) return undefined;      // only a bare name can resolve as text
+    const low = s.toLowerCase();
+    if (vars && Object.prototype.hasOwnProperty.call(vars, low)) return String(formatVarValue(vars[low]));
+    return undefined;
+  };
+  const a = side(m[1]), b = side(m[3]);
+  if (a === undefined || b === undefined) return NaN;
+  const eq = a.trim().toLowerCase() === b.trim().toLowerCase();
+  return (m[2] === '==') === eq ? 1 : 0;
+}
+
+// Resolve one {...} body. Content-sniffed: a conditional `cond: a|b` (a comparison
+// before a top-level `:`) → THEN/ELSE branch; top-level `|` → alternation; leading
+// `=` → expression; dice pattern → roll; a bare identifier → a named rule (grammar
+// rule or named roll table) if one exists, otherwise a document variable's value,
+// otherwise an undefined-name marker.
+function resolveBrace(body, ctx) {
+  body = body.trim();
+  if (body === '') return '';
+  const hit = braceClaim('resolve', body, ctx);
+  return hit ? hit.answer : body;   // prose nested in a rule reads as its own text
+}
+
+// Expand a named rule, guarding against cycles (↻) and runaway depth (…). A rule
+// value is either a weighted-alternation array (grammar rule / named table) or a
+// typed descriptor — currently {kind:'markov', …}, which runs a stateful walk
+// and joins the path. Each visited state is itself expanded so a chain can emit
+// composable text.
+function expandRule(name, ctx) {
+  const rule = ctx.rules[name];
+  if (!rule) return `{${name}?}`;
+  if (ctx.stack.includes(name)) return '↻';
+  if (ctx.depth > 200) return '…';
+  ctx.stack.push(name); ctx.depth++;
+  let out;
+  if (Array.isArray(rule)) {
+    out = expandTemplate(pickWeightedAlt(rule, ctx.vars).template, ctx);
+  } else if (rule.kind === 'markov') {
+    out = walkMarkov(rule.parsed, rule.start, rule.steps).map(s => expandTemplate(s, ctx)).join(' → ');
+  } else {
+    out = '';
+  }
+  ctx.stack.pop(); ctx.depth--;
+  return out;
+}
+
+// ─── input-dependency snapshot (#827 item 5) ─────────────────────────────────
+// A grammar pill freezes its expansion by design (a document must not rewrite
+// itself), but a frozen conditional ({r == 20: crit | miss}) reads variables —
+// and when a referenced variable is later re-rolled, the pill keeps showing a
+// branch its inputs no longer support. The fix is DISPLAY-LAYER only: record, at
+// roll time, WHICH variables the taken expansion path actually consulted and the
+// value each had, then compare that snapshot against the live map at render and
+// whisper "Inputs changed" when they differ. Freeze semantics, click behavior,
+// and export output are untouched.
+//
+// recordVarReads wraps the resolved vars map handed to an expansion in a Proxy
+// that notes every consulted name into `deps` — {name: value} for a hit,
+// {name: null} for a miss (a `{name?}` marker still DEPENDS on the name being
+// undefined; declaring it later is an input change — deliberate). Every read
+// site funnels through the map object itself — resolveBrace's hasOwnProperty +
+// [name], evalMath's `name in vars` + vars[name], strCondVerdict, parseDice
+// variable modifiers, pickWeightedAlt's {= expr} weights, resolveDottedVar — so
+// the traps see the true dependency set with zero per-site instrumentation, and
+// only the TAKEN path records (dice/randomness in the output never enter deps:
+// the snapshot is about input VALUES, not whether a re-roll would differ).
+// Resolved-map values are finite numbers or strings (resolveVarDefs), so `deps`
+// is JSON-safe and rides the _grammar OPML attribute with the rest of the
+// record. Rule names never reach the vars map (rules are checked first), so
+// rule edits are deliberately out of scope for v1. Pure; Node-testable.
+function recordVarReads(vars, deps) {
+  const note = k => {
+    if (typeof k !== 'string') return false;
+    // #952: the distribution lane is not a variable read. Its key can never be a variable name
+    // (VAR_NAME_RE has no '#'), and recording it would both pollute the dep set and make
+    // depsChanged compare a record object on every re-roll check.
+    if (k === VAR_DISTS_KEY) return Object.prototype.hasOwnProperty.call(vars, k);
+    const has = Object.prototype.hasOwnProperty.call(vars, k);
+    deps[k] = has ? vars[k] : null;
+    return has;
+  };
+  return new Proxy(vars, {
+    get: (t, k) => { note(k); return t[k]; },
+    has: (t, k) => typeof k === 'string' ? note(k) : k in t,
+    getOwnPropertyDescriptor: (t, k) => { note(k); return Object.getOwnPropertyDescriptor(t, k); },
+  });
+}
+
+// Has any recorded input changed since the freeze? `deps` is the roll-time
+// snapshot ({name: value|null}); `vars` is the live resolved map the NEXT
+// re-roll would use (rerollGrammar → runGrammar → collectVars()), so the
+// comparison target and the re-roll input are the same map by construction.
+// A null snapshot entry means "was undefined at roll time" and changes by the
+// name becoming defined. Values compare strictly — a number/string type flip is
+// a real change (resolveVarDefs types follow the value). Records with no deps
+// (pre-feature docs, purely random pills) never whisper. Pure; never throws on
+// malformed deps (hostile OPML degrades to a harmless whisper, cleared by the
+// next click).
+function depsChanged(deps, vars) {
+  if (!deps || typeof deps !== 'object' || !vars) return false;
+  for (const name of Object.keys(deps)) {
+    const then = deps[name];
+    const has = Object.prototype.hasOwnProperty.call(vars, name);
+    if (then === null) { if (has) return true; continue; }
+    if (!has || vars[name] !== then) return true;
+  }
+  return false;
+}
+
+// Run a grammar definition, merged with document-wide rules. Local rules win.
+// Returns the expanded string, or null if the definition is malformed / origin
+// rule is missing. When `depsOut` (a plain object) is given, the vars map is
+// wrapped in recordVarReads so the caller receives the expansion's input
+// snapshot (#827 item 5) — omitted by previews, so recording
+// costs nothing outside the freeze paths.
+function runGrammar(def, origin, docRules = null, vars = null, depsOut = null) {
+  const parsed = parseRules(def);
+  if (!parsed) return null;
+  const rules = Object.assign(Object.create(null), docRules || collectRules(), parsed.rules);  // null-proto merge: don't reintroduce Object.prototype keys
+  const start = (origin && origin.toLowerCase()) || parsed.order[0];
+  if (!rules[start]) return null;
+  const baseVars = vars || collectVars();
+  return expandRule(start, { rules, vars: depsOut ? recordVarReads(baseVars, depsOut) : baseVars, depth: 0, stack: [] });
+}
+
+// Expand a random-pick variable's source ONCE against the document namespace.
+// The source is either a brace body — alternation (`dragon|wyrm 2|drake`), dice
+// (`2d6`), or a bare rule/table/chain/variable name (`color`) — or a template
+// with embedded braces (`{color} {beast}`). Runs only at declaration and on
+// explicit re-roll; the result is frozen on the var record (see collectVars).
+// Pure when rules+vars are passed; the no-arg form reads the live document.
+// Returns the expanded string, or null for an empty source.
+function rollPickSource(source, rules = collectRules(), vars = collectVars()) {
+  source = (source || '').trim();
+  if (!source) return null;
+  // A glue-template VALUE arrives fully brace-wrapped ({hero := {{Ael|Bor}{ric|wyn}}}
+  // stores `{{Ael|Bor}{ric|wyn}}`). expandTemplate would see the whole thing as ONE outer group and
+  // hand resolveBrace a template-shaped body it can't expand, freezing the RAW grammar. Strip one
+  // fully-enclosing wrapper when its inner is itself a template (contains `{…}`), so the inner glue
+  // expands. A `{2d6}` / `{a|b}` / `{color}` inner has no brace and is left untouched.
+  if (source[0] === '{' && matchBrace(source, 0) === source.length - 1) {
+    const inner = source.slice(1, -1);
+    if (inner.includes('{')) source = inner.trim();
+  }
+  const ctx = { rules, vars, depth: 0, stack: [] };
+  // Top-level alternation and brace-free sources are brace *bodies* (resolveBrace
+  // sniffs alternation / dice / bare names / a "quoted" literal); a brace-bearing
+  // non-alternation is a template whose embedded {…} expand in place. A fully-quoted
+  // source is a body too (the literal-string escape) even when it embeds {…} — so
+  // resolveBrace's quote-strip handles `"say {hello}"` instead of leaving the quotes.
+  const q = source[0], quoted = (q === '"' || q === "'") && source[source.length - 1] === q && source.length >= 2;
+  // G1: dice inside arithmetic a dice pill cannot read ({c := (a+1d6)*2}) rolls through the
+  // dice-in-math freeze path, so the var captures a number instead of its own formula text.
+  if (!quoted && !source.includes('{') && mathHasDice(source) && !parseDice(source, vars)) {
+    const v = diceMathRoll(source, vars);
+    if (v !== null) return String(v);   // the raw total, like the dice arm of resolveBrace
+  }
+  const isBody = quoted || splitTopLevel(source, '|').length > 1 || !source.includes('{');
+  return isBody ? resolveBrace(source, ctx) : expandTemplate(source, ctx);
+}
+
+// #1243: roll a pick var's source into its stored shape. A contest source ("A vs B") rolls both
+// sides and freezes the MARGIN as `rolled` (so it feeds evalMath through the var channel like any
+// captured die), plus a `versus` record for the two-sided display. Any other source rolls through
+// rollPickSource unchanged. Returns { rolled, versus? } or null when the source cannot roll.
+function rollPickRecord(source, rules = collectRules(), vars = collectVars()) {
+  const vs = parseVersus(source);
+  if (vs) {
+    const r = rollVersus(vs.left, vs.right, vars);
+    if (!r) return null;
+    return { rolled: String(r.margin), versus: {
+      left: r.left, right: r.right, leftTotal: r.leftTotal, rightTotal: r.rightTotal,
+      margin: r.margin, leftKind: r.leftKind, rightKind: r.rightKind, mismatch: r.mismatch,
+      leftFixed: r.leftFixed, rightFixed: r.rightFixed,   // #1243: which side is a fixed target (a DC / a variable), for the "beat by / short by" read
+    } };
+  }
+  // G5: a plain dice source keeps its faces as well as its total, so face(c, n) can read one die.
+  // The same roll rollPickSource's dice arm would make, so nothing else about the value changes.
+  const src = String(source || '').trim();
+  if (diceShaped(src)) {
+    const terms = parseDice(src, vars);
+    if (terms) { const r = rollParsed(terms); return { rolled: String(r.total), faces: diceFaces(r) }; }
+  }
+  const rolled = rollPickSource(source, rules, vars);
+  return rolled === null ? null : { rolled: String(rolled) };
+}
+
 function evalMath(input, vars = {}, { requireSubtraction = false } = {}) {
   // Pre-process: collapse whitespace, lowercase, map Unicode math symbols
   const s = (input || '')
@@ -28245,456 +28871,6 @@ function migrateRolltables(n) {
   delete n.rolltable;
 }
 
-// ─── generative grammar engine ───────────────────────────────────────────────
-// A recursive-substitution engine (Tracery-style) that is the generative core:
-// alternation {a|b|c}, named rule refs {name}, dice {2d6}, and expressions
-// {= 2*r} all share one brace syntax and can nest. Rules are document-wide
-// (see collectRules) so any grammar pill can reference rules declared anywhere.
-// Pure: no DOM. Tested standalone in Node (see working notes).
-
-const DICE_SNIFF = /^[+-]?\d*d[0-9Ff]/i;
-// Does a body look like a roll? Dice first ({2d6+a}), OR a die inside a body that is otherwise
-// arithmetic ({a+1d6}, {2*1d6+a}), so the operand order never decides (G1). Prose with a die in it
-// ({roll a d6 later}) is not arithmetic, so it stays prose. A sniff only: parseDice still decides.
-function diceShaped(body) {
-  const s = String(body == null ? '' : body);
-  if (DICE_SNIFF.test(s.replace(/\s/g, ''))) return true;
-  return mathHasDice(s) && diceArithProbe(s) !== null;
-}
-// The body with every die read as 1, when what is left is arithmetic (any name reads as 1 too),
-// else null. diceShaped's test, and the cue's way to ask what is wrong besides the dice (#1776).
-function diceArithProbe(s) {
-  const probe = String(s).replace(new RegExp(MATH_DICE_RE.source, 'gi'), '1');
-  // two operands with only a space between them are words, not math (evalMath ignores the space)
-  return !/[\w.)]\s+[\w.(]/.test(probe) && evalMath(probe, _VAR_PROBE) !== null ? probe : null;
-}
-// A die STARTED but missing its number of sides: {2d}, {2d+3}, {10d}. The `d` must be followed by
-// end-of-body or a +/- modifier, so prose like {2days}/{2dogs} (a letter after d) stays literal and
-// a valid/other-broken die ({2d6}, {2d6x}) is left to DICE_SNIFF. Used to flag the faceless attempt
-// as an ATTEMPT (a .brace-attempt cue), not silent plain text.
-const DICE_ATTEMPT = /^[+-]?\d+d(?=$|[+\-])/i;
-
-// Split `str` on top-level `sep`, ignoring separators nested inside {...}.
-function splitTopLevel(str, sep) {
-  const out = []; let depth = 0, cur = '';
-  for (let i = 0; i < str.length; i++) {
-    const ch = str[i];
-    if (ch === '{') { depth++; cur += ch; }
-    else if (ch === '}') { depth = Math.max(0, depth - 1); cur += ch; }
-    else if (ch === sep && depth === 0) { out.push(cur); cur = ''; }
-    else cur += ch;
-  }
-  out.push(cur);
-  return out;
-}
-
-// The brace walks that call matchBrace from every `{` (mdInline's nested pass, promoteInlineShorthand)
-// cost O(length x nesting depth), so a hostile `{{{…}}}` five thousand deep took over 20 s to render.
-// Real pills nest a handful deep (4 is the deepest in the guide); past 32 the walks are skipped.
-// A literal default, not a const: mdInline sits far above this line and may run before it does.
-function braceDepthExceeds(s, max = 32) {
-  let d = 0;
-  for (let i = 0; i < s.length; i++) {
-    if (s[i] === '{') { if (++d > max) return true; }
-    else if (s[i] === '}' && d) d--;
-  }
-  return false;
-}
-
-// Index of the `}` matching the `{` at `open`; -1 if unmatched.
-function matchBrace(str, open) {
-  let depth = 0;
-  for (let i = open; i < str.length; i++) {
-    if (str[i] === '{') depth++;
-    else if (str[i] === '}') { depth--; if (depth === 0) return i; }
-  }
-  return -1;
-}
-
-// Inclusive bounds. An unclosed fence also protects the final caret position.
-function codeFenceRanges(text) {
-  const ranges = [];
-  if (!text.includes('```')) return ranges;
-  let open = -1, pos = 0;
-  for (const line of text.split('\n')) {
-    if (/^\s*```/.test(line)) {
-      if (open < 0) open = pos;
-      else { ranges.push([open, pos + line.length - 1]); open = -1; }
-    }
-    pos += line.length + 1;
-  }
-  if (open >= 0) ranges.push([open, text.length]);
-  return ranges;
-}
-
-// The promoter and live highlighter both leave authored code literal.
-function codeSpanRanges(text) {
-  const ranges = codeFenceRanges(text);
-  const re = /`([^`\n]+)`/g;
-  let m;
-  while ((m = re.exec(text)) !== null) ranges.push([m.index, m.index + m[0].length - 1]);
-  return ranges;
-}
-function inCodeSpan(ranges, i) {
-  for (const [s, e] of ranges) if (i >= s && i <= e) return true;
-  return false;
-}
-
-// One alternative "template 2" → {template, weight}; trailing integer = weight.
-// Parse one alternation alt → { template, weight } or { template, weightExpr }.
-// The trailing weight is a bare integer (`b 2`) OR a `{= expr}` brace (`b {= str}`
-// — A5 dynamic odds: resolved at pick time against the doc vars, reusing the math
-// form, no new sigil). A weight is taken only when a non-empty template precedes
-// it, so a bare computed-value alt (`{= 2d6}`) stays content, not a zero-template
-// weight. Same trailing-token convention as the numeric weight it extends.
-function parseAlt(a) {
-  // The weight EXPRESSION may not span a brace (#1354). A conditional or repeat is promoted as
-  // `origin: {BODY}`, so the body's OWN closing `}` sits at the end of the string and a
-  // brace-spanning capture would swallow everything from the first ` {=` to it:
-  //   {cost > budget: OVER by {= cost - budget} | under}
-  //     → template "{cost > budget: OVER by",  weightExpr "cost - budget} | under"
-  // A weight is a math expression and evalMath is number-only by contract, so a legitimate weight
-  // never contains a brace — [^{}] is the whole fence, and it is what lets ` {=` inside a branch
-  // mean "a computed value here" instead of "a weight for this alternative".
-  // templateAttempt carries the MIRROR of this pattern as a guard; the two move together.
-  const em = a.match(/^([\s\S]*?\S)\s+\{=\s*([^{}]+?)\s*\}\s*$/);
-  if (em) return { template: em[1].trim(), weightExpr: em[2].trim() };
-  // The template must be NON-EMPTY, exactly as the `{= }` weight pattern above requires with its
-  // `\S` (#1378). Without it a lone integer alternative ` 2 ` parses as "empty template, weight 2",
-  // so `{damage := 1 | 2 | 3}` would roll empty. A weight needs something to weigh; an alternative
-  // that is only a number is an ITEM.
-  const wm = a.match(/^([\s\S]*?\S)\s+(\d+)\s*$/);
-  return { template: (wm ? wm[1] : a).trim(), weight: wm ? parseInt(wm[2], 10) : 1 };
-}
-
-// Parse a multi-line definition into {rules:{name:[{template,weight}]}, order:[]}.
-// "name: a | b 2 | c" per line; "//" lines are comments. null if malformed.
-function parseRules(def) {
-  const rules = Object.create(null); const order = [];  // null-proto: rules named `constructor`/`__proto__` must be real keys, not prototype hits
-  for (const raw of (def || '').split('\n')) {
-    const line = raw.trim();
-    if (!line || line.startsWith('//')) continue;
-    const ci = line.indexOf(':');
-    if (ci < 0) return null;
-    const name = line.slice(0, ci).trim().toLowerCase();
-    // Dotted names register a sub-rule field (A6 hierarchical items): `sword.damage: 1d8`
-    // keys a rule `sword.damage`, read via {weapon.damage}. A stray/empty segment
-    // (`.x`, `a..b`) is rejected, like a bare bad name.
-    if (!/^[a-z_][\w]*(\.[a-z_][\w]*)*$/.test(name)) return null;
-    const rhs = line.slice(ci + 1).trim();
-    if (!rhs) return null;
-    // Keep an alt with a non-empty template and either a static weight ≥ 1 OR a
-    // dynamic {= expr} weight (which has no numeric `weight`, only `weightExpr`), so the
-    // rule-level `a | b {= w}` and the inline `{a|b {= w}}` forms agree (P5).
-    const alts = splitTopLevel(rhs, '|').map(parseAlt).filter(a => a.template !== '' && (a.weightExpr != null || a.weight >= 1));
-    if (!alts.length) return null;
-    if (!(name in rules)) order.push(name);
-    rules[name] = alts;
-  }
-  return order.length ? { rules, order } : null;
-}
-
-// #582: the TOLERANT twin of parseRules, for DATA PACKS ONLY. The strict parseRules
-// returns null on the first bad line — the right contract for a `[[grammar:]]` pill
-// (an invalid body stays literal text, the documented escape hatch), but total silent
-// data loss for a hand-authored pack (one fat-fingered colon, or a `#` section header,
-// zeroes every rule). This keeps the good rules and reports what it dropped, so a big
-// pack survives a typo. Per-line semantics are IDENTICAL to strict parsing because each
-// line is fed through parseRules itself (no logic fork): a line parses here iff it would
-// parse there. `#` comment lines are skipped, matching the existing `//` support and the
-// tag-sigil convention used everywhere else. Pure; returns { rules, order, dropped:[…] }
-// where dropped is the list of offending source lines (for a P4 count in the manager).
-function parseRulesLoose(def) {
-  const rules = Object.create(null); const order = []; const dropped = [];
-  for (const raw of (def || '').split('\n')) {
-    const line = raw.trim();
-    if (!line || line.startsWith('//') || line.startsWith('#')) continue;   // blank / comment
-    const one = parseRules(line);                                           // reuse the strict per-line parser
-    if (!one) { dropped.push(line); continue; }                             // bad line: drop it, keep the rest
-    for (const name of one.order) { if (!(name in rules)) order.push(name); rules[name] = one.rules[name]; }
-  }
-  return { rules, order, dropped };
-}
-
-// Weighted random choice among [{...,weight}] entries.
-// Weighted random pick. A weight may be a static number or a `{= expr}` resolved
-// now against `vars` (A5). An unresolved expr → neutral weight 1 (the alt is not
-// dropped); a numeric ≤ 0 → 0, so `{= cond ? 1 : 0}` can conditionally disable an
-// alt. An all-zero total falls back to the last alt rather than dividing by zero.
-function altWeight(a, vars = {}) {
-  if (a.weightExpr != null) {
-    const v = evalMath(a.weightExpr, vars);
-    return v === null ? 1 : Math.max(0, v);
-  }
-  return a.weight;
-}
-function pickWeightedAlt(alts, vars = {}) {
-  const ws = alts.map(a => altWeight(a, vars));
-  const total = ws.reduce((s, w) => s + w, 0);
-  if (total <= 0) return alts[alts.length - 1];
-  let r = srand() * total;
-  for (let i = 0; i < alts.length; i++) { r -= ws[i]; if (r < 0) return alts[i]; }
-  return alts[alts.length - 1];
-}
-
-// Replace every {...} in a template via resolveBrace, recursively.
-// A running output budget on the ctx catches the {Nx:} repeat
-// bomb — {99x:{99x:{99x:{99x:a}}}} multiplies WIDTH inside a single depth increment, so expandRule's
-// depth>200 / cycle (↻) guards never fire, and it OOM-crashes the tab (and re-detonates on every
-// reopen, since the text persists). expandTemplate is the one chokepoint every character flows
-// through, so budgeting HERE covers repeat, deep recursion, and any future blowup at one point. Past
-// the cap, expansion stops and returns the existing `…` truncation marker (mirrors the ↻/… hatches).
-const GRAMMAR_OUTPUT_CAP = 100000;   // chars — a legit expansion is tiny; this only trips a bomb
-function expandTemplate(tpl, ctx) {
-  if (ctx && ctx.emitted === undefined) ctx.emitted = 0;   // seed the shared budget on first entry
-  let out = '', i = 0;
-  while (i < tpl.length) {
-    if (ctx && ctx.emitted + out.length > GRAMMAR_OUTPUT_CAP) return out + '…';   // budget blown → truncate
-    if (tpl[i] === '{') {
-      const j = matchBrace(tpl, i);
-      if (j < 0) { out += tpl[i++]; continue; }
-      out += resolveBrace(tpl.slice(i + 1, j), ctx);
-      i = j + 1;
-    } else out += tpl[i++];
-  }
-  if (ctx) ctx.emitted += out.length;   // account this frame's output against the shared budget
-  return out;
-}
-
-// Parse a conditional brace body `COND : THEN [| ELSE]` (Ink-style conditional
-// text — emit THEN when COND holds, else ELSE). COND is an evalMath comparison;
-// THEN/ELSE are grammar templates (ELSE optional → ''). Detection is purely
-// SYNTACTIC — a top-level `:` whose left side is a single (no top-level `|`)
-// comparison — so it never depends on whether a variable is defined yet, and a
-// plain alternation `{a|b}` or rule definition never reads as a conditional. A
-// leading `=` ({= expr}) is an expression, not a conditional. Returns the parts
-// or null. THEN is the text before the first top-level `|`, ELSE is the rest;
-// to alternate inside a branch, wrap it in braces (`{c>0: {a|b} | x}`).
-function condParts(body) {
-  body = (body || '').trim();
-  if (!body || body[0] === '=') return null;
-  // #1363: quote-aware for the two splits that decide what the CONDITION is, so a quoted query
-  // carrying a `:` or a `|` (count("is:todo"), count("#a | #b")) reaches the test intact.
-  const segs = splitCondTop(body, ':');
-  if (segs.length < 2) return null;                               // no top-level `:`
-  const cond = segs[0].trim();
-  if (!cond || splitCondTop(cond, '|').length > 1) return null;   // a `|` before the `:` → alternation, not a conditional
-  // A comparison, OR a bare FUNCTION CALL. #1365: the comparison requirement exists to keep detection
-  // syntactic and to stay clear of the inline rule definition `{name: a | b}` — but that ambiguity is
-  // only real for a BARE IDENTIFIER. A rule name cannot contain a paren, so `{here("is:done"): ✓ | ☐}`
-  // and `{and(a, b): both | not both}` are unambiguous on their face and need no marker to disambiguate
-  // them. Nonzero is true, the same truthiness and()/or()/not() already use, so a predicate or a count
-  // reads as a test directly: `{count("is:todo"): still going | all done}` is the ∃ form without the
-  // `> 0`. A call that will not evaluate still fails visibly through evalMath's null, as before.
-  if (!/==|!=|<|>/.test(cond) && !/^[a-z_]\w*\s*\(/i.test(cond)) return null;
-  const rest = body.slice(segs[0].length + 1);
-  const alts = splitTopLevel(rest, '|');
-  return { cond, then: alts[0].trim(), else: alts.length > 1 ? alts.slice(1).join('|').trim() : '' };
-}
-
-// splitCondTop(str, sep) — splitTopLevel plus QUOTE awareness, for the conditional only. #1363.
-//
-// splitTopLevel tracks brace depth alone, so a `:` inside a quoted search would split the
-// conditional before its own separator:
-//   splitTopLevel('count("is:todo") > 0: yes | no', ':') → ['count("is', 'todo") > 0', ' yes | no']
-// The same applies to `|`: condParts rejects a condition carrying a top-level
-// pipe (that is how it tells a conditional from an alternation), so `count("#a | #b") > 0` needs this.
-//
-// DELIBERATELY NOT a change to splitTopLevel itself. That function is shared by templates,
-// alternations, decks and rule bodies, where a quote is ordinary prose and protecting it would
-// change unrelated behaviour. Only the two splits that decide what the CONDITION is use this.
-// The ARM split keeps splitTopLevel: arms are grammar templates, and `{c: he said "a | b" | none}`
-// is genuinely ambiguous — a quote there is prose, not a delimiter.
-function splitCondTop(str, sep) {
-  const out = []; let depth = 0, q = '', cur = '';
-  for (let i = 0; i < str.length; i++) {
-    const ch = str[i];
-    if (q) { cur += ch; if (ch === q) q = ''; continue; }   // inside a quoted run: nothing separates
-    if (ch === '"' || ch === "'") { q = ch; cur += ch; }
-    else if (ch === '{') { depth++; cur += ch; }
-    else if (ch === '}') { depth = Math.max(0, depth - 1); cur += ch; }
-    else if (ch === sep && depth === 0) { out.push(cur); cur = ''; }
-    else cur += ch;
-  }
-  out.push(cur);
-  return out;
-}
-
-// condAttempt(body) — TRUE when a body reads as an attempted TEST that condParts refused.
-//
-// condParts requires a real comparison (`==`/`!=`/`<`/`>`) so detection stays syntactic. A
-// body that misses that gate does not stay put: it falls through to the ALTERNATION branch, and
-// `{COND: THEN | ELSE}` becomes a 50/50 coin flip between the literal strings "COND: THEN" and
-// "ELSE", frozen, with an ordinary pill and a "Click to re-generate" tooltip (#1359).
-//
-// The remedy is the same KEYWORD-COMMIT shape `seq`/`rule`/`shuffle`/`markov`/`prop` already carry: once the
-// text commits to being a test, a tail that will not parse is an ATTEMPT, never prose.
-//
-// The tells are a CLOSED SET, and every one of them is a character or word a rule NAME can never
-// contain — so the inline rule-definition form `{name: a | b}` is untouched by construction, and no
-// resolution lookup is involved (P1: meaning never depends on whether something happens to exist).
-//   ≥ ≤ ≠   the typographic comparisons — evalMath maps them, condParts' sniff never listed them
-//   || &&   the programmer's reflex for the connectives
-//   = alone a single equals where == was meant
-//   and/or/not, or any fn( — the logic functions, which DO evaluate; only the sniff blocked them
-//
-// DELIBERATELY OUT: a bare identifier on the left (`{done: finished | still going}`). That is
-// genuinely ambiguous with the inline rule definition, and the record is explicit that ambiguity of
-// this kind is settled by a reserved keyword rather than by inference. Closing it needs the
-// truthiness FORM decided and signed off, so it stays a coin flip here and is filed, not fudged.
-// Also out: a multi-word left side with no tell (`{mood is angry: yell | calm}`) — widening to "any
-// left side that is not a valid name" would reclassify prose-ish bodies and is its own decision.
-function condAttempt(body) {
-  body = (body || '').trim();
-  if (!body || body[0] === '=') return false;
-  // #1363: read the boundary the quote-aware way, but fall back to the plain split when an
-  // UNBALANCED quote means the quote-aware one never finds a boundary. Without that fallback a
-  // half-typed `{count("is:todo) > 0: yes | no}` would stop being an attempt and become a
-  // coin flip.
-  const segs = splitCondTop(body, ':'), plain = splitTopLevel(body, ':');
-  if (plain.length < 2) return false;                // no top-level `:` under either reading
-  const left = (segs.length > 1 ? segs[0] : plain[0]).trim();
-  if (!left) return false;
-  if (condParts(body)) return false;                 // a real conditional, not an attempt
-  if (/^[a-z_]\w*(\.[a-z_]\w*)*$/i.test(left)) return false;   // a valid rule NAME → the rule form
-  if ((body.match(/"/g) || []).length % 2 === 1) return true;    // an unclosed quote is an attempt
-  return /≥|≤|≠|\|\||&&|\band\b|\bor\b|\bnot\b|[a-z_]\w*\s*\(|(^|[^<>!=])=([^=]|$)/i.test(left);
-}
-
-// condAttemptReason(body): the P4 half of condAttempt. Name the fix, not just the miss.
-// Each arm answers the tell that made it an attempt, and shows the
-// working form, because a cue that is not followable is the defect it was written to close. Pure.
-function condAttemptReason(body) {
-  const left = splitCondTop((body || '').trim(), ':')[0] || '';
-  // An unclosed quote lets a `:` inside the search split the test from its answers, so the test
-  // loses its comparison. The marker shows the split
-  // point (`{count("is?}`), which is the diagnosis; this sentence is what makes it readable.
-  if ((left.match(/"/g) || []).length % 2 === 1)
-    return 'A search inside a test cannot contain a colon, because the colon is what separates the test from its answers. Try a tag: {count("#todo") > 0: still going | all done}.';
-  if (/≥|≤|≠/.test(left))
-    return 'A test compares with >=, <= and != rather than the typed symbols. Try {score >= 70: pass | resit}.';
-  if (/\|\||&&/.test(left))
-    return 'A test joins conditions with or(…) and and(…) rather than || and &&. Try {or(hp < 5, cursed > 0): rest | press on}.';
-  if (/(^|[^<>!=])=([^=]|$)/.test(left))
-    return 'A test compares with == rather than a single =. Try {danger == 5: yes | no}.';
-  return 'A test needs a comparison, so and(…), or(…) and not(…) take comparisons of their own. Try {and(cost > 30, qty < 5): both | not both}.';
-}
-
-// unresolvedRefs(result) / unresolvedNote(...) — the SAME courtesy #1361 gave a conditional, for a
-// result that is only PARTLY unresolved.
-//
-// resolveBrace writes a `{name?}` marker wherever a name has no rule and no variable, and a record
-// is expanded ONCE, at creation. So a rule declared above the rules it calls freezes its markers
-// forever: `{rule tavern: The {adjective} {noun}}` written above `adjective` opens reading
-// "The {adjective?} {noun?}" on every load. The empty-state branch below cannot see it, because
-// it tests the WHOLE result (`^\{…\?\}$`) and this result is mostly real text.
-//
-// Nothing new is minted for the copy. A name that still does not resolve gets braceAttemptReason,
-// the exact sentence plain text already gives for the same miss, so `{adjective}` is explained the
-// same way whether it is loose in a point or frozen inside a pill (P1). A name that DOES resolve
-// now is the #1361 case in a different tense: it is not missing, the pill is simply older than it.
-const MARKER_KEYWORDS = new Set(['cond', 'markov', 'est', 'meter']);   // keyword sentinels, not name lookups
-function unresolvedRefs(result) {
-  const out = [];
-  for (const m of String(result ?? '').matchAll(/\{([A-Za-z_][A-Za-z0-9_.]*)\?\}/g)) {
-    const name = m[1];
-    if (MARKER_KEYWORDS.has(name.toLowerCase())) continue;
-    if (!out.includes(name)) out.push(name);
-  }
-  return out;
-}
-// `verb` is the pill's own re-run word (re-generate / re-roll / draw again), so the advice matches
-// the gesture that pill actually offers. Returns '' for a clean result. Pure.
-function unresolvedNote(result, rules, vars, verb) {
-  const names = unresolvedRefs(result);
-  if (!names.length) return '';
-  const has = (n) => {
-    const base = String(n).split('.')[0].toLowerCase();
-    return !!((rules && rules[base]) || (vars && Object.prototype.hasOwnProperty.call(vars, base)));
-  };
-  // Report the one that is still MISSING first: that is the actionable half, and a click will not
-  // fix it. Naming the first (rather than all) follows braceAttemptReason's template arm, which
-  // names the first failing part so the reader is not left re-reading three groups.
-  const missing = names.find(n => !has(n));
-  if (missing) return braceAttemptReason(missing, rules || Object.create(null), vars || Object.create(null));
-  return `“${names[0]}” has a value now, but this was generated before it did. Click to ${verb}`;
-}
-
-// condEmptyMessage(cond, vars) — what a conditional whose TEST could not be read should say.
-//
-// #1361. `resolveBrace` returns `{COND?}` when a condition will not resolve, and renderGrammarPill
-// funnels every `{…?}` marker through one branch shared with `{roll:}` — the CSS comment says so
-// ("a roll/cond that matched nothing"). For a roll the copy is right. For a conditional it is
-// not: nothing is MATCHED (a name failed to resolve), and a conditional re-judges to the same
-// answer on a click, so this names the term that actually failed.
-//
-// No new copy is minted here: the reason comes from mathReasonPhrase, the same phrase the #ERR pill
-// and the /check dialog already speak, so a name that will not resolve is explained one way
-// everywhere (P1). Returns { shown, cta }. Pure — vars are explicit.
-function condEmptyMessage(cond, vars) {
-  const c = String(cond || '').trim();
-  const v = vars || {};
-  // Which arm judged it decides how to explain it. strCondVerdict answers null when the condition is
-  // not a text comparison at all, NaN when it is one whose reference will not resolve.
-  const sv = strCondVerdict(c, v);
-  const isText = sv !== null;
-  // NB mathErrorReason returns '' (not null) for an expression it finds nothing wrong with, so this
-  // is a FALSY test, not `=== null`.
-  const reason = isText ? '' : mathErrorReason(c, v);
-  const readsNow = isText ? !isNaN(sv) : !reason;
-  // A conditional written ABOVE the variable it reads freezes unresolved on load (promotion walks
-  // top-down) and ONE CLICK fixes it. Telling that user to "give the name a value" is wrong twice:
-  // the value exists, and the fix is a click. Derived from whether the test reads NOW rather than
-  // from the stale flag, because a pill that never resolved recorded no deps and so is never
-  // "stale".
-  if (readsNow)
-    return { shown: 'can’t tell yet',
-             cta: `“${c}” has a value now, but this was judged before it did. Click to re-judge` };
-  if (isText)
-    return { shown: 'can’t tell yet',
-             cta: `Could not read the test “${c}”. A text test compares a name with a quoted word, so the name needs a value. Click to edit` };
-  const phrase = mathReasonPhrase(reason, c);
-  return {
-    shown: 'can’t tell yet',
-    cta: phrase ? `Could not read the test “${c}”: ${phrase}. Click to edit`
-                : `Could not read the test “${c}”. Check the names it uses. Click to edit`,
-  };
-}
-
-// String-equality conditional arm (#540). A conditional's test is normally an evalMath
-// comparison — number-only, so a TEXT pick var ({mood := {angry|calm}}) could never drive
-// a branch (#429 fixed the numeric half; this is the text half). A condition qualifies
-// only when it is a single == / != with a QUOTED side ({mood == "angry"}) — the quote is
-// the sniff anchor, reusing the inventory's existing text escape hatch, so detection
-// stays syntactic and no numeric condition changes meaning. The unquoted side must be a
-// bare identifier resolving through the VARS map (rules are re-rolled per evaluation, so
-// comparing one would be a coin flip, not a test — deliberately out). Comparison is
-// trimmed + case-insensitive, matching the engine's lowercased-identifier conventions.
-// The conditional's own splits (the `:` boundary and the `|` check
-// that tells a conditional from an alternation) are quote-aware (#1363), so `mood == "a:b"`
-// and `count("is:todo") > 0` reach the test intact. The ARM split is deliberately still
-// plain: a quote in a branch is prose, not a delimiter. evalMath never sees any of this — its number-only
-// contract is untouched. Returns 1/0 (verdict), null (not a string condition — caller
-// falls through to evalMath), or NaN (string condition, unresolvable ref → {cond?}).
-function strCondVerdict(cond, vars) {
-  const m = /^(.+?)\s*(==|!=)\s*(.+)$/s.exec((cond || '').trim());
-  if (!m) return null;
-  const lq = isQuotedLiteral(m[1]), rq = isQuotedLiteral(m[3]);
-  if (!lq && !rq) return null;                          // no quoted side → numeric comparison
-  const side = s => {
-    s = s.trim();
-    if (isQuotedLiteral(s)) return s.slice(1, -1);
-    if (!/^[a-z_]\w*$/i.test(s)) return undefined;      // only a bare name can resolve as text
-    const low = s.toLowerCase();
-    if (vars && Object.prototype.hasOwnProperty.call(vars, low)) return String(formatVarValue(vars[low]));
-    return undefined;
-  };
-  const a = side(m[1]), b = side(m[3]);
-  if (a === undefined || b === undefined) return NaN;
-  const eq = a.trim().toLowerCase() === b.trim().toLowerCase();
-  return (m[2] === '==') === eq ? 1 : 0;
-}
-
 // ─── text modifiers (A1) ─────────────────────────────────────────────────────
 // A `.mod` suffix on a rule/variable reference shapes its output: {beast.a} →
 // "an ogre", {noun.s} → "foxes", {name.cap} → "Name", chainable {beast.a.cap} →
@@ -29133,182 +29309,6 @@ function advanceSeq(rec, rules = collectRules(), vars = collectVars()) {
     out.push(expandTemplate(items[idx], { rules, vars, depth: 0, stack: [] }));
   }
   return out.join(' ').trim();
-}
-
-// Resolve one {...} body. Content-sniffed: a conditional `cond: a|b` (a comparison
-// before a top-level `:`) → THEN/ELSE branch; top-level `|` → alternation; leading
-// `=` → expression; dice pattern → roll; a bare identifier → a named rule (grammar
-// rule or named roll table) if one exists, otherwise a document variable's value,
-// otherwise an undefined-name marker.
-function resolveBrace(body, ctx) {
-  body = body.trim();
-  if (body === '') return '';
-  const hit = braceClaim('resolve', body, ctx);
-  return hit ? hit.answer : body;   // prose nested in a rule reads as its own text
-}
-
-// Expand a named rule, guarding against cycles (↻) and runaway depth (…). A rule
-// value is either a weighted-alternation array (grammar rule / named table) or a
-// typed descriptor — currently {kind:'markov', …}, which runs a stateful walk
-// and joins the path. Each visited state is itself expanded so a chain can emit
-// composable text.
-function expandRule(name, ctx) {
-  const rule = ctx.rules[name];
-  if (!rule) return `{${name}?}`;
-  if (ctx.stack.includes(name)) return '↻';
-  if (ctx.depth > 200) return '…';
-  ctx.stack.push(name); ctx.depth++;
-  let out;
-  if (Array.isArray(rule)) {
-    out = expandTemplate(pickWeightedAlt(rule, ctx.vars).template, ctx);
-  } else if (rule.kind === 'markov') {
-    out = walkMarkov(rule.parsed, rule.start, rule.steps).map(s => expandTemplate(s, ctx)).join(' → ');
-  } else {
-    out = '';
-  }
-  ctx.stack.pop(); ctx.depth--;
-  return out;
-}
-
-// ─── input-dependency snapshot (#827 item 5) ─────────────────────────────────
-// A grammar pill freezes its expansion by design (a document must not rewrite
-// itself), but a frozen conditional ({r == 20: crit | miss}) reads variables —
-// and when a referenced variable is later re-rolled, the pill keeps showing a
-// branch its inputs no longer support. The fix is DISPLAY-LAYER only: record, at
-// roll time, WHICH variables the taken expansion path actually consulted and the
-// value each had, then compare that snapshot against the live map at render and
-// whisper "Inputs changed" when they differ. Freeze semantics, click behavior,
-// and export output are untouched.
-//
-// recordVarReads wraps the resolved vars map handed to an expansion in a Proxy
-// that notes every consulted name into `deps` — {name: value} for a hit,
-// {name: null} for a miss (a `{name?}` marker still DEPENDS on the name being
-// undefined; declaring it later is an input change — deliberate). Every read
-// site funnels through the map object itself — resolveBrace's hasOwnProperty +
-// [name], evalMath's `name in vars` + vars[name], strCondVerdict, parseDice
-// variable modifiers, pickWeightedAlt's {= expr} weights, resolveDottedVar — so
-// the traps see the true dependency set with zero per-site instrumentation, and
-// only the TAKEN path records (dice/randomness in the output never enter deps:
-// the snapshot is about input VALUES, not whether a re-roll would differ).
-// Resolved-map values are finite numbers or strings (resolveVarDefs), so `deps`
-// is JSON-safe and rides the _grammar OPML attribute with the rest of the
-// record. Rule names never reach the vars map (rules are checked first), so
-// rule edits are deliberately out of scope for v1. Pure; Node-testable.
-function recordVarReads(vars, deps) {
-  const note = k => {
-    if (typeof k !== 'string') return false;
-    // #952: the distribution lane is not a variable read. Its key can never be a variable name
-    // (VAR_NAME_RE has no '#'), and recording it would both pollute the dep set and make
-    // depsChanged compare a record object on every re-roll check.
-    if (k === VAR_DISTS_KEY) return Object.prototype.hasOwnProperty.call(vars, k);
-    const has = Object.prototype.hasOwnProperty.call(vars, k);
-    deps[k] = has ? vars[k] : null;
-    return has;
-  };
-  return new Proxy(vars, {
-    get: (t, k) => { note(k); return t[k]; },
-    has: (t, k) => typeof k === 'string' ? note(k) : k in t,
-    getOwnPropertyDescriptor: (t, k) => { note(k); return Object.getOwnPropertyDescriptor(t, k); },
-  });
-}
-
-// Has any recorded input changed since the freeze? `deps` is the roll-time
-// snapshot ({name: value|null}); `vars` is the live resolved map the NEXT
-// re-roll would use (rerollGrammar → runGrammar → collectVars()), so the
-// comparison target and the re-roll input are the same map by construction.
-// A null snapshot entry means "was undefined at roll time" and changes by the
-// name becoming defined. Values compare strictly — a number/string type flip is
-// a real change (resolveVarDefs types follow the value). Records with no deps
-// (pre-feature docs, purely random pills) never whisper. Pure; never throws on
-// malformed deps (hostile OPML degrades to a harmless whisper, cleared by the
-// next click).
-function depsChanged(deps, vars) {
-  if (!deps || typeof deps !== 'object' || !vars) return false;
-  for (const name of Object.keys(deps)) {
-    const then = deps[name];
-    const has = Object.prototype.hasOwnProperty.call(vars, name);
-    if (then === null) { if (has) return true; continue; }
-    if (!has || vars[name] !== then) return true;
-  }
-  return false;
-}
-
-// Run a grammar definition, merged with document-wide rules. Local rules win.
-// Returns the expanded string, or null if the definition is malformed / origin
-// rule is missing. When `depsOut` (a plain object) is given, the vars map is
-// wrapped in recordVarReads so the caller receives the expansion's input
-// snapshot (#827 item 5) — omitted by previews, so recording
-// costs nothing outside the freeze paths.
-function runGrammar(def, origin, docRules = null, vars = null, depsOut = null) {
-  const parsed = parseRules(def);
-  if (!parsed) return null;
-  const rules = Object.assign(Object.create(null), docRules || collectRules(), parsed.rules);  // null-proto merge: don't reintroduce Object.prototype keys
-  const start = (origin && origin.toLowerCase()) || parsed.order[0];
-  if (!rules[start]) return null;
-  const baseVars = vars || collectVars();
-  return expandRule(start, { rules, vars: depsOut ? recordVarReads(baseVars, depsOut) : baseVars, depth: 0, stack: [] });
-}
-
-// Expand a random-pick variable's source ONCE against the document namespace.
-// The source is either a brace body — alternation (`dragon|wyrm 2|drake`), dice
-// (`2d6`), or a bare rule/table/chain/variable name (`color`) — or a template
-// with embedded braces (`{color} {beast}`). Runs only at declaration and on
-// explicit re-roll; the result is frozen on the var record (see collectVars).
-// Pure when rules+vars are passed; the no-arg form reads the live document.
-// Returns the expanded string, or null for an empty source.
-function rollPickSource(source, rules = collectRules(), vars = collectVars()) {
-  source = (source || '').trim();
-  if (!source) return null;
-  // A glue-template VALUE arrives fully brace-wrapped ({hero := {{Ael|Bor}{ric|wyn}}}
-  // stores `{{Ael|Bor}{ric|wyn}}`). expandTemplate would see the whole thing as ONE outer group and
-  // hand resolveBrace a template-shaped body it can't expand, freezing the RAW grammar. Strip one
-  // fully-enclosing wrapper when its inner is itself a template (contains `{…}`), so the inner glue
-  // expands. A `{2d6}` / `{a|b}` / `{color}` inner has no brace and is left untouched.
-  if (source[0] === '{' && matchBrace(source, 0) === source.length - 1) {
-    const inner = source.slice(1, -1);
-    if (inner.includes('{')) source = inner.trim();
-  }
-  const ctx = { rules, vars, depth: 0, stack: [] };
-  // Top-level alternation and brace-free sources are brace *bodies* (resolveBrace
-  // sniffs alternation / dice / bare names / a "quoted" literal); a brace-bearing
-  // non-alternation is a template whose embedded {…} expand in place. A fully-quoted
-  // source is a body too (the literal-string escape) even when it embeds {…} — so
-  // resolveBrace's quote-strip handles `"say {hello}"` instead of leaving the quotes.
-  const q = source[0], quoted = (q === '"' || q === "'") && source[source.length - 1] === q && source.length >= 2;
-  // G1: dice inside arithmetic a dice pill cannot read ({c := (a+1d6)*2}) rolls through the
-  // dice-in-math freeze path, so the var captures a number instead of its own formula text.
-  if (!quoted && !source.includes('{') && mathHasDice(source) && !parseDice(source, vars)) {
-    const v = diceMathRoll(source, vars);
-    if (v !== null) return String(v);   // the raw total, like the dice arm of resolveBrace
-  }
-  const isBody = quoted || splitTopLevel(source, '|').length > 1 || !source.includes('{');
-  return isBody ? resolveBrace(source, ctx) : expandTemplate(source, ctx);
-}
-
-// #1243: roll a pick var's source into its stored shape. A contest source ("A vs B") rolls both
-// sides and freezes the MARGIN as `rolled` (so it feeds evalMath through the var channel like any
-// captured die), plus a `versus` record for the two-sided display. Any other source rolls through
-// rollPickSource unchanged. Returns { rolled, versus? } or null when the source cannot roll.
-function rollPickRecord(source, rules = collectRules(), vars = collectVars()) {
-  const vs = parseVersus(source);
-  if (vs) {
-    const r = rollVersus(vs.left, vs.right, vars);
-    if (!r) return null;
-    return { rolled: String(r.margin), versus: {
-      left: r.left, right: r.right, leftTotal: r.leftTotal, rightTotal: r.rightTotal,
-      margin: r.margin, leftKind: r.leftKind, rightKind: r.rightKind, mismatch: r.mismatch,
-      leftFixed: r.leftFixed, rightFixed: r.rightFixed,   // #1243: which side is a fixed target (a DC / a variable), for the "beat by / short by" read
-    } };
-  }
-  // G5: a plain dice source keeps its faces as well as its total, so face(c, n) can read one die.
-  // The same roll rollPickSource's dice arm would make, so nothing else about the value changes.
-  const src = String(source || '').trim();
-  if (diceShaped(src)) {
-    const terms = parseDice(src, vars);
-    if (terms) { const r = rollParsed(terms); return { rolled: String(r.total), faces: diceFaces(r) }; }
-  }
-  const rolled = rollPickSource(source, rules, vars);
-  return rolled === null ? null : { rolled: String(rolled) };
 }
 
 // Document-wide rule map: walk the whole tree and merge into one namespace
