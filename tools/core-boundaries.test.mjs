@@ -46,6 +46,7 @@ function check(code) {
     if ((name === 'Object' || name === 'JSON' || name === 'Array') && dataCall(identifier)) continue;
     assert.ok(allowed.has(name), 'ambient dependency: ' + name);
   }
+  return scope;
 }
 
 const root = new URL('../src/core/', import.meta.url);
@@ -53,6 +54,12 @@ const names = readdirSync(root).filter(n => n.endsWith('.mjs'));
 assert.ok(names.length, 'no core modules found');
 for (const name of names)
   test(name + ' is standalone', () => check(readFileSync(new URL(name, root), 'utf8')));
+
+test('document factories use no ambient inputs outside uid', () => {
+  const scope = check(readFileSync(new URL('document-factories.mjs', root), 'utf8'));
+  assert.deepEqual(scope.through.map(ref => [ref.from.block.id?.name, ref.identifier.name]),
+    [['uid', 'Math']]);
+});
 
 test('boundary distinguishes local names from hidden inputs and rejects module side effects', () => {
   const sample = expr => `function f(root) { return ${expr}; } export { f };`;

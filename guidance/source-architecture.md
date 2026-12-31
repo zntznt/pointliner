@@ -124,6 +124,16 @@ Run `node --test tests/core/*.test.mjs` for direct imports without a browser or 
 Keep the existing VM suite and mutation targets on the assembled HTML as well:
 they test what ships, including the connections to legacy callers.
 
+### Document primitives and engine entry points
+
+| Operation | Source owner |
+|---|---|
+| Create a root or point | [Document factories](../src/core/document-factories.mjs) export `mkRoot`, `uid`, `ensureDocId` and `mkNode`. Only `uid` draws randomness. A root gets a point ID immediately but a portable document ID only when requested. [Direct tests](../tests/core/document-factories.test.mjs) cover both and the fresh record shapes. |
+| Install and interpret points | [Document model](../src/legacy/document-model.js) initializes `root` **before** the factory insertion point, so keep the factories as hoisted declarations. It owns type derivation, display names and the live maps. [Index operations](../src/legacy/units-appearance-dates/migrations-and-index.js) populate and query those maps. |
+| Generate text (engine 1) | [Template expansion](../src/legacy/generation-indexes/grammar-expansion.js) picks weighted alternatives and scans templates. [Grammar runs](../src/legacy/generation-indexes/grammar-runs.js) own `runGrammar` and route `resolveBrace` through the registry. [Dice](../src/core/dice.mjs) owns `parseDice`. |
+| Evaluate expressions (engine 2) | [Math evaluation](../src/legacy/math-variables-authoring/math-evaluation.js) owns `evalMath`, not brace precedence or pill creation. |
+| Interpret braces | [Feedback](../src/legacy/search-caret/brace-feedback.js) asks for classification. [Shorthand promotion](../src/legacy/math-variables-authoring/shorthand-promotion.js) supplies the point to mutate. Both share [dispatch and precedence](#all-commands-and-brace-precedence) with generation. |
+
 ### Persistence and import boundaries
 
 Once the caller installs a whole document, `initializeLoadedDocument` in

@@ -80,10 +80,16 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `parentMap`
 - `pointSelection` — The one owner of the picked points, their anchor and the row cursor. State only: drawing, speech and focus
 - `nodeClipboard`
+
+[`src/core/document-factories.mjs`](../src/core/document-factories.mjs)
+
 - `mkRoot`
 - `uid`
 - `ensureDocId`
 - `mkNode`
+
+[`src/legacy/document-model.js`](../src/legacy/document-model.js)
+
 - `inheritedType` — type that a new Enter-sibling should inherit
 - `BLOCK_PREFIX_MAP` — Block types that store their markdown prefix in node.text
 - `textBlockPrefix` — Which block prefix the TEXT actually carries, longest first (#1463). node.type is a DERIVED HINT
