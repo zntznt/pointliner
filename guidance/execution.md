@@ -1,0 +1,65 @@
+# Resume a planned change
+
+- [Math engine · PR #2069](execution/math-engine.md), part of #1833.
+  This is the agreed scope. Check the PR branch for progress and GitHub for
+  current status. If the branch predates the record, bring main into the
+  integration branch before resuming. Do not start a second PR.
+
+## Takeover
+
+Read [the working rules](../AGENTS.md) and the relevant record. Compare its
+base, branch and intended outcomes with the current diff, checks, outstanding
+reviews, worktrees and active assignments. An owner is a responsibility, not
+proof that someone is working. Resolve conflicting claims before dispatch.
+Run `node tools/check-execution.mjs` from the root. It reports gaps, **not**
+release approval. Resume the first unblocked task. A fresh checkout cannot
+see unsent work: publish checkpoints on the existing branch when authorized
+or explicitly hand off any unpushed changes.
+
+## Records
+
+Use this for planned multi-part work, not every fix. Copy the shape of the
+math record into `guidance/execution/<id>.md` and link it above. Register the
+original scope on main before relying on the automated scope comparison.
+Reference the agreed scope on the issue or PR. No machine-specific paths,
+private receipts or local sessions. One JSON block per file. Keep the prose
+for constraints the checker cannot decide.
+
+The coordinator edits owners, blockers, next action and evidence only. An
+empty evidence list means unfinished. Otherwise cite a tracked test or
+document as `path: observed result` for each claim. Keep review receipts
+outside Git. Dependencies describe acceptance order, not when a writer can
+start. Record a concrete next action even when waiting for verification.
+Do not silently narrow the original objective, exclusions, review roles,
+IDs, dependency list or acceptance criteria. Stop and get a scope decision
+if the frozen plan is wrong; this checker does not authorize exceptions.
+
+In PR CI, drift-guards compares records with the base commit. Only the
+registered PR may update its progress; its check stays red until evidence is
+complete and blockers are cleared. An in-progress record on main does not
+block other work. A new record is not its own baseline. A standalone fix
+needs neither a record nor coordinator receipts.
+
+## Release
+
+Reviewers must be independent of the implementation and each other. Examine
+the actual diff, test results and unresolved findings, not just filled fields.
+Integrate current main before final review. After publishing, run from the PR
+head with GitHub CLI available:
+
+    node tools/check-execution.mjs --release math-engine /path/to/reviews.json
+
+The local file is an array with one entry per review role, for example:
+
+    { "role": "architecture", "reviewer": "independent-reader-1",
+      "head": "<full candidate SHA>", "base": "<full current main SHA>",
+      "verdict": "pass",
+      "evidence": "<where to find the review and what it verified>" }
+
+Use distinct reviewer identifiers, never an implementation owner. The checker
+checks attestations, not identity or the truth of their contents. It reads
+GitHub checks; it never approves, pushes or merges. A stale or unavailable
+result is not success. Recheck after head or base changes, and merge only the
+authorized SHA. Verify the actual merged commit and live artifact; record
+the result on the PR, not as a prediction in a commit. For historical records,
+the PR is authoritative for merge and release status.

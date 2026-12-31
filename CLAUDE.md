@@ -2,6 +2,10 @@
 
 A single-file, offline, vanilla-JS outliner. Every point can generate (`{2d6}`) or compute (`{= sum(cost)}`). Edit `src/`, not the generated `index.html`. The committed HTML runs as-is: no install, network or accounts.
 
+Before implementation, after compaction, on takeover and before release, follow
+[AGENTS.md](AGENTS.md) and reconcile the [execution plan](guidance/execution.md)
+with the live branch, PR, checks and active workers. Prior approval is not authorization.
+
 ## Commands
 
 ```bash
