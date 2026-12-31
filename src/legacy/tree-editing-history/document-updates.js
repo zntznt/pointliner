@@ -1,20 +1,6 @@
 
 // ─── dirty ────────────────────────────────────────────────────────────────────
 
-// A document swap invalidates cached calculations like an edit, but doesn't advance the edit
-// generation. It also clears caches that hold references to the outgoing tree.
-//
-// THE REGISTRY IS DOC_CACHES (declared at the top of the script), not a list in this comment.
-// The hand-kept eleven-called-nine list that used to live here is exactly what drifted: every new
-// cache needed three unconnected manual edits (marker, this list, the test), and by cache 11 all
-// three disagreed. Now `regDocCache` at the cache site is the one edit; the marker-parity test
-// holds `// doc-cache: <name>` markers and registrations in set-equality, and the derived protocol
-// test in tests/test.mjs exercises every entry that carries a `read`. New whole-tree caches go
-// through makeDocCache (collectPropKeys is the living example) and are auto-covered the day they
-// land.
-//
-// Call beside every buildIndex(root, null) that swaps the tree (UXP-32).
-function resetDocCaches() { _varsVer++; for (const e of DOC_CACHES) if (e.reset) e.reset(); }
 let _seenToday = null;   // #1866: the day syncDayRollover last saw
 // #1866: a new day is an invalidation with no edit. evalMath reads `today` per call, but collectVars,
 // queryRowsMemo (due:overdue) and every makeDocCache key on _varsVer, so a planner left open overnight

@@ -3487,31 +3487,15 @@ const shareableShell = document.documentElement.cloneNode(true);
 shareableShell.querySelector('#pl-embedded-doc').replaceChildren();
 
 // ─── doc-cache registry ──────────────────────────────────────────────────────
-// Every cross-node cache in the file registers here, so resetDocCaches() AND the invalidation test
-// in tests/test.mjs DERIVE their coverage instead of enumerating it by hand. That is the cure for
-// the drift class this replaced: the old convention needed three unconnected manual edits per new
-// cache (a marker comment, the resetDocCaches list, the test's collector list), and by cache 11 the
-// docs said "nine", the markers counted to eleven, and number 9 was skipped. A structure cannot
-// drift from itself.
-//
-// Declared HERE, above the first cache site (~line 3400): registration calls run at top level in
-// file order, so the registry must exist before any of them. Two entry kinds:
-//   read  — zero-arg probe returning the cached value (an identity-comparable object). Present →
-//           the derived test auto-covers this cache (same generation: identical object; after a
-//           resetDocCaches() bump: fresh object). Every generation-checked cache should carry one.
-//   reset — called by resetDocCaches(); for the explicit-clear Maps (the doc-swap family).
-// Every registered name must also appear at its cache site as a `// doc-cache: <name>` marker —
-// the parity test holds the two in set-equality, so an unregistered cache fails CI.
+// Registrations run at top level. Pair each with a doc-cache marker at its site.
+// A read probe returns the same object within a generation; reset clears retained tree references.
+let _varsVer = 0;
 const DOC_CACHES = [];
 function regDocCache(name, entry) { DOC_CACHES.push({ name, ...entry }); return entry; }
 function docCaches() { return DOC_CACHES; }   // test hook: a function declaration, so load-cores can harvest the registry
-// makeDocCache(name, compute) — the sanctioned door for a NEW whole-tree cache: the standard
-// dual-mode collector (an explicit rootNode bypasses the cache — that is what makes it testable
-// over a plain tree; no-arg reads the live document, cached per _varsVer generation) with the
-// registry entry built in, so cache twelve is auto-covered by the derived test the day it lands.
-// Tenants include collectPropKeys, collectSequences, collectTags and collectLinks (#1839). The rest stay
-// bespoke-but-registered for load-bearing quirks: knownStates and collectCallables hand their rootNode to
-// another cached collector, and the factory always passes an explicit root, which would bypass that cache.
+
+// Explicit roots bypass the cache. Collectors forwarding an optional root to another
+// cached collector register separately: passing the live root would bypass its cache.
 function makeDocCache(name, compute) {
   const slot = { ver: -1, val: null };
   const fn = (rootNode) => {
@@ -3523,9 +3507,44 @@ function makeDocCache(name, compute) {
   return fn;
 }
 
+const documentEdits = (() => {
+  let dirty = false, generation = 0;
+  return Object.freeze({
+    get dirty() { return dirty; },
+    get generation() { return generation; },
+    // Even while dirty, each edit invalidates in-flight saves and cached calculations.
+    edit() {
+      dirty = true; generation++;
+      _varsVer++;
+    },
+    saved() { dirty = false; },
+    // The file lacks edits already counted.
+    missingFromFile() { dirty = true; },
+  });
+})();
+
+// Reset after a tree swap or day rollover without advancing the edit generation.
+function resetDocCaches() { _varsVer++; for (const e of DOC_CACHES) if (e.reset) e.reset(); }
+
 // ─── model ───────────────────────────────────────────────────────────────────
 
 let root      = mkRoot();
+let undoStack = [];
+let redoStack = [];
+
+function mkRoot() {
+  return { id: uid(), text: '', note: '', type: 'ul', children: [], checked: false, collapsed: false, footnotes: [], dice: [], markov: [], math: [], vars: [], grammar: [], est: [], savedSearches: [], templates: [], inboxes: [], plugins: [], docId: null, seed: null, journal: { mode: 'append', targetId: null }, rollLog: { on: false, targetId: null }, appearance: { tags: {}, props: {} }, calendar: null, calendars: {}, gamelog: null, allowWebImages: false };
+}
+function uid() { return Math.random().toString(36).slice(2, 10); }
+function ensureDocId(root, gen) {
+  if (!gen) gen = uid;
+  if (!root.docId) root.docId = gen();
+  return root.docId;
+}
+function mkNode(text = '', type = 'ul') {
+  return { id: uid(), text, note: '', type, checked: false, children: [], collapsed: false, folded: false, footnotes: [], dice: [], markov: [], math: [], vars: [], grammar: [], est: [], seq: [], props: [], query: [], baseRows: null };
+}
+
 // The one owner of the zoom: the point the page is opened on, null at home. Not DOM focus, not the row cursor.
 const zoomRoot = (() => {
   let at = null;
@@ -3576,21 +3595,6 @@ const heightCache = new Map(); // node id → measured px height
 let vlist = null, vTop = null, vBot = null;
 let winStart = 0, winEnd = -1;
 let printing = false;   // paper has no scroll: the window is every row while true
-const documentEdits = (() => {
-  let dirty = false, generation = 0;
-  return Object.freeze({
-    get dirty() { return dirty; },
-    get generation() { return generation; },
-    // Even while dirty, each edit invalidates in-flight saves and cached calculations.
-    edit() {
-      dirty = true; generation++;
-      _varsVer++;
-    },
-    saved() { dirty = false; },
-    // The file lacks edits already counted.
-    missingFromFile() { dirty = true; },
-  });
-})();
 let _savePending = false;   // #1268: a debounced autosave is scheduled but not yet written ("Saving…")
 let _lastSavedAt = 0;       // #1268: epoch-ms of the last completed autosave write, for the "Saved <time>" chip
 // Save uses handle. Only a folder target also receives autosaves.
@@ -3648,10 +3652,48 @@ const docLocation = (() => {
     disconnect() { directory = pending = null; folderId = folderKey = null; folderChanged(); },
   });
 })();
-let undoStack = [];
-let redoStack = [];
 const nodeMap   = new Map(); // id → node
 const parentMap = new Map(); // id → parent node (null for root)
+
+// #1639: a full REBUILD, not an add. Every caller passes the whole root, and a root swap (snapshot
+// undo, adoptDoc, the autosave reconcile) or a splice that skipped deregisterSubtree would otherwise
+// leave points that are no longer in the tree answering nodeById. Clearing first is the one place
+// all of them route through.
+function indexTree(rootNode, nmap, pmap) {
+  nmap.clear(); pmap.clear();
+  const walk = (n, parent) => {
+    nmap.set(n.id, n);
+    pmap.set(n.id, parent);
+    for (const c of n.children) walk(c, n);
+  };
+  walk(rootNode, null);
+}
+function buildIndex(rootNode) { indexTree(rootNode, nodeMap, parentMap); }
+function deregisterSubtree(n) {
+  nodeMap.delete(n.id);
+  parentMap.delete(n.id);
+  heightCache.delete(n.id);
+  for (const c of n.children) deregisterSubtree(c);
+}
+function nodeById(id) { return nodeMap.get(id) ?? null; }
+function parentOf(id) { return parentMap.has(id) ? parentMap.get(id) : undefined; }
+// The chain of ancestor NODES above `node`, nearest-first (parent, grandparent, …),
+// stopping at the root (the root's config-only node is excluded — it holds no user props).
+// The bridge that feeds resolveNodeScope its `ancestors` at each of the four scope sites (#461).
+function ancestorsOf(node) {
+  const chain = [];
+  let p = node ? parentOf(node.id) : undefined;
+  while (p && p !== root) { chain.push(p); p = parentOf(p.id); }
+  return chain;
+}
+function pathTo(id) {
+  if (!nodeMap.has(id)) return null;
+  const path = [];
+  let cur = nodeMap.get(id);
+  while (cur) { path.push(cur); cur = parentMap.get(cur.id) ?? null; }
+  path.reverse();
+  return path;
+}
 // The one owner of the picked points, their anchor and the row cursor. State only: drawing, speech and focus
 // stay with its callers. Not the zoom, DOM focus or the text caret.
 const pointSelection = (() => {
@@ -3680,18 +3722,6 @@ const pointSelection = (() => {
 })();
 let nodeClipboard = null;
 
-function mkRoot() {
-  return { id: uid(), text: '', note: '', type: 'ul', children: [], checked: false, collapsed: false, footnotes: [], dice: [], markov: [], math: [], vars: [], grammar: [], est: [], savedSearches: [], templates: [], inboxes: [], plugins: [], docId: null, seed: null, journal: { mode: 'append', targetId: null }, rollLog: { on: false, targetId: null }, appearance: { tags: {}, props: {} }, calendar: null, calendars: {}, gamelog: null, allowWebImages: false };
-}
-function uid() { return Math.random().toString(36).slice(2, 10); }
-function ensureDocId(root, gen) {
-  if (!gen) gen = uid;
-  if (!root.docId) root.docId = gen();
-  return root.docId;
-}
-function mkNode(text = '', type = 'ul') {
-  return { id: uid(), text, note: '', type, checked: false, children: [], collapsed: false, folded: false, footnotes: [], dice: [], markov: [], math: [], vars: [], grammar: [], est: [], seq: [], props: [], query: [], baseRows: null };
-}
 // type that a new Enter-sibling should inherit
 function inheritedType(type) {
   // headings, dividers and tables don't propagate to a new sibling — a new
@@ -8341,46 +8371,6 @@ function migrateNodePrefixes(n) {
   n.children.forEach(migrateNodePrefixes);
 }
 
-// #1639: a full REBUILD, not an add. Every caller passes the whole root, and a root swap (snapshot
-// undo, adoptDoc, the autosave reconcile) or a splice that skipped deregisterSubtree would otherwise
-// leave points that are no longer in the tree answering nodeById. Clearing first is the one place
-// all of them route through.
-function indexTree(rootNode, nmap, pmap) {
-  nmap.clear(); pmap.clear();
-  const walk = (n, parent) => {
-    nmap.set(n.id, n);
-    pmap.set(n.id, parent);
-    for (const c of n.children) walk(c, n);
-  };
-  walk(rootNode, null);
-}
-function buildIndex(rootNode) { indexTree(rootNode, nodeMap, parentMap); }
-function deregisterSubtree(n) {
-  nodeMap.delete(n.id);
-  parentMap.delete(n.id);
-  heightCache.delete(n.id);
-  for (const c of n.children) deregisterSubtree(c);
-}
-function nodeById(id) { return nodeMap.get(id) ?? null; }
-function parentOf(id) { return parentMap.has(id) ? parentMap.get(id) : undefined; }
-// The chain of ancestor NODES above `node`, nearest-first (parent, grandparent, …),
-// stopping at the root (the root's config-only node is excluded — it holds no user props).
-// The bridge that feeds resolveNodeScope its `ancestors` at each of the four scope sites (#461).
-function ancestorsOf(node) {
-  const chain = [];
-  let p = node ? parentOf(node.id) : undefined;
-  while (p && p !== root) { chain.push(p); p = parentOf(p.id); }
-  return chain;
-}
-function pathTo(id) {
-  if (!nodeMap.has(id)) return null;
-  const path = [];
-  let cur = nodeMap.get(id);
-  while (cur) { path.push(cur); cur = parentMap.get(cur.id) ?? null; }
-  path.reverse();
-  return path;
-}
-
 
 // ══════════════════ DOMAIN: Markdown, generators & tables ══════════════════
 // ─── markdown ─────────────────────────────────────────────────────────────────
@@ -9281,7 +9271,7 @@ function withRenderContext(node, ctx, fn) {
     if (outside) renderVarMap = globalVarMap;   // outside a render, readers get the document map (its declared default)
   }
 }
-let _varsCacheVer = -1, _varsVer = 0, _varsCached = {}; // doc-cache: collectVars — bespoke (Proxy/cycle side effects), registered read only; _varsVer is the shared generation counter (see DOC_CACHES)
+let _varsCacheVer = -1, _varsCached = {}; // doc-cache: collectVars — bespoke (Proxy/cycle side effects), registered read only
 regDocCache('collectVars', { read: () => collectVars() });
 let _varCycles        = new Set(); // names that participate in a reference cycle
 let _varShadowedKeys  = new Set(); // sidecar keys whose name is overridden by a later declaration
@@ -37819,20 +37809,6 @@ function performMultiDrop(ids, targetId, position) {
 
 // ─── dirty ────────────────────────────────────────────────────────────────────
 
-// A document swap invalidates cached calculations like an edit, but doesn't advance the edit
-// generation. It also clears caches that hold references to the outgoing tree.
-//
-// THE REGISTRY IS DOC_CACHES (declared at the top of the script), not a list in this comment.
-// The hand-kept eleven-called-nine list that used to live here is exactly what drifted: every new
-// cache needed three unconnected manual edits (marker, this list, the test), and by cache 11 all
-// three disagreed. Now `regDocCache` at the cache site is the one edit; the marker-parity test
-// holds `// doc-cache: <name>` markers and registrations in set-equality, and the derived protocol
-// test in tests/test.mjs exercises every entry that carries a `read`. New whole-tree caches go
-// through makeDocCache (collectPropKeys is the living example) and are auto-covered the day they
-// land.
-//
-// Call beside every buildIndex(root, null) that swaps the tree (UXP-32).
-function resetDocCaches() { _varsVer++; for (const e of DOC_CACHES) if (e.reset) e.reset(); }
 let _seenToday = null;   // #1866: the day syncDayRollover last saw
 // #1866: a new day is an invalidation with no edit. evalMath reads `today` per call, but collectVars,
 // queryRowsMemo (due:overdue) and every makeDocCache key on _varsVer, so a planner left open overnight

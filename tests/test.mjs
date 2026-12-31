@@ -297,11 +297,17 @@ function codeMask(src) {
   }
   return mask;
 }
-let _maskCache = new WeakMap();
+// Start the scanner afresh at each executable script. Quotes and slashes in
+// markup and styles are not JS delimiters. Keep offsets in the original HTML.
 function maskFor(src) {
-  const key = { };   // WeakMap needs an object; cache on the string via a Map instead
   if (!maskFor._m) maskFor._m = new Map();
-  if (!maskFor._m.has(src)) maskFor._m.set(src, codeMask(src));
+  if (!maskFor._m.has(src)) {
+    if (/^\s*<!doctype html/i.test(src)) {
+      const mask = new Uint8Array(src.length);
+      for (const { code, start } of inlineScripts(src)) mask.set(codeMask(code), start);
+      maskFor._m.set(src, mask);
+    } else maskFor._m.set(src, codeMask(src));
+  }
   return maskFor._m.get(src);
 }
 
@@ -31215,7 +31221,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1138819;
+  const MAX_COMMENT_BYTES = 1136357;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
@@ -38092,6 +38098,14 @@ test('#1373: the pill-tooltip policy is per-repaint, not a post-render sweep', (
   assert.deepEqual(unpaired, [], 'every repaint site re-applies the tooltip policy on the same line');
 });
 
+test('#1370: markup cannot hide the first function in a script', () => {
+  const html = "<!DOCTYPE html><p>It's a test</p><script type='application/xml'>{data}</script>"
+    + "<script>function first() { return 1; }</script><script>function last() { return 2; }</script>";
+  assert.equal(maskFor(html)[html.indexOf('{data}')], 0);
+  assert.equal(fnBody(html, 'first'), '{ return 1; }');
+  assert.equal(fnBody(html, 'last'), '{ return 2; }');
+});
+
 test('#1370: no fnBody pin reads past the end of its own function', () => {
   // The helper brace-matches, and a brace inside a string, template, comment or regex is not a brace.
   // Measured on the naive version: 10 of the pinned functions never balanced and EIGHT returned the
@@ -40999,6 +41013,40 @@ test('#1833 index walks and subtree removal preserve the surrounding tree', () =
   assert.equal(nodeById('sibling'), sibling);
   assert.equal(parentOf('sibling'), top);
   assert.equal(heightCache.get('sibling'), 32);
+});
+
+test('#1833 rebuilding the live maps in place rebinds reused IDs and forgets old parents', () => {
+  const ctx = loadCores()._context;
+  const { nodeMap, parentMap, nodeById, parentOf, replace } = vm.runInContext(`({
+    nodeMap, parentMap, nodeById, parentOf, replace: tree => { root = tree; buildIndex(root); }
+  })`, ctx);
+  const point = (id, ...children) => ({ id, children });
+  replace(point('old', point('same')));
+  const child = point('same'), tree = point('new', child);
+  replace(tree);
+  assert.equal(vm.runInContext('nodeMap', ctx), nodeMap);
+  assert.equal(vm.runInContext('parentMap', ctx), parentMap);
+  assert.equal(nodeById('same'), child);
+  assert.equal(parentOf('same'), tree);
+  assert.equal(nodeById('old'), null);
+  assert.equal(parentOf('old'), undefined);
+});
+
+test('#1833 edits advance both generations, only a reset clears swap-only entries', () => {
+  const { documentEdits, resetDocCaches, memo, version } = vm.runInContext(
+    '({ documentEdits, resetDocCaches, memo: _qrMemo, version: () => _varsVer })', loadCores()._context);
+  documentEdits.saved();
+  const start = documentEdits.generation, cache = version();
+  const state = () => [documentEdits.generation - start, version() - cache, documentEdits.dirty, memo.has('probe')];
+  memo.set('probe', {});
+  documentEdits.edit();
+  documentEdits.edit();
+  assert.deepEqual(state(), [2, 2, true, true]);
+  resetDocCaches();
+  assert.deepEqual(state(), [2, 3, true, false]);
+  documentEdits.saved();
+  resetDocCaches();
+  assert.deepEqual(state(), [2, 4, false, false]);
 });
 
 // #1639: snapshot undo (and every other root swap) rebuilt the node index on top of the old one, so

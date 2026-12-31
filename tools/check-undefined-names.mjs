@@ -79,7 +79,7 @@ export function inlineScripts(html) {
       const before = html.slice(0, start);
       const line = before.split('\n').length;
       const col = start - (before.lastIndexOf('\n') + 1) + 1;
-      out.push({ code: html.slice(start, end), line, col, module: type === 'module' });
+      out.push({ code: html.slice(start, end), start, line, col, module: type === 'module' });
     }
     p = end + 9;
   }

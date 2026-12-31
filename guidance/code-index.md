@@ -18,24 +18,39 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## (unmarked)
 
-[`src/legacy/document-model.js`](../src/legacy/document-model.js)
+[`src/legacy/document-model/shell.js`](../src/legacy/document-model/shell.js)
 
 - `shareableShell` — ═════════════════════ DOMAIN: Document model & caches ═════════════════════
 
 ## doc-cache registry
 
-[`src/legacy/document-model.js`](../src/legacy/document-model.js)
+[`src/legacy/document-model/cache-lifecycle.js`](../src/legacy/document-model/cache-lifecycle.js)
 
-- `DOC_CACHES` — Every cross-node cache in the file registers here, so resetDocCaches() AND the invalidation test
+- `_varsVer` — Registrations run at top level. Pair each with a doc-cache marker at its site.
+- `DOC_CACHES`
 - `regDocCache`
 - `docCaches`
-- `makeDocCache` — makeDocCache(name, compute) — the sanctioned door for a NEW whole-tree cache: the standard
+- `makeDocCache` — Explicit roots bypass the cache. Collectors forwarding an optional root to another
+- `documentEdits`
+- `resetDocCaches` — Reset after a tree swap or day rollover without advancing the edit generation.
 
 ## model
 
-[`src/legacy/document-model.js`](../src/legacy/document-model.js)
+[`src/legacy/document-model/tree-state.js`](../src/legacy/document-model/tree-state.js)
 
 - `root`
+- `undoStack`
+- `redoStack`
+
+[`src/core/document-factories.mjs`](../src/core/document-factories.mjs)
+
+- `mkRoot`
+- `uid`
+- `ensureDocId`
+- `mkNode`
+
+[`src/legacy/document-model/view-state.js`](../src/legacy/document-model/view-state.js)
+
 - `zoomRoot` — The one owner of the zoom: the point the page is opened on, null at home. Not DOM focus, not the row cursor.
 - `showDone`
 - `showNotes`
@@ -51,7 +66,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 ## virtualization state
 
-[`src/legacy/document-model.js`](../src/legacy/document-model.js)
+[`src/legacy/document-model/view-state.js`](../src/legacy/document-model/view-state.js)
 
 - `IND`
 - `computeIndent`
@@ -69,26 +84,32 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `vlist`
 - `winStart`
 - `printing`
-- `documentEdits`
+
+[`src/legacy/document-model/bindings.js`](../src/legacy/document-model/bindings.js)
+
 - `_savePending`
 - `_lastSavedAt`
 - `fileBinding` — Save uses handle. Only a folder target also receives autosaves.
 - `docLocation` — docId travels with the outline. These marks identify the file it came from:
-- `undoStack`
-- `redoStack`
+
+[`src/legacy/document-model/document-index.js`](../src/legacy/document-model/document-index.js)
+
 - `nodeMap`
 - `parentMap`
+- `indexTree` — #1639: a full REBUILD, not an add. Every caller passes the whole root, and a root swap (snapshot
+- `buildIndex`
+- `deregisterSubtree`
+- `nodeById`
+- `parentOf`
+- `ancestorsOf` — The chain of ancestor NODES above `node`, nearest-first (parent, grandparent, …),
+- `pathTo`
+
+[`src/legacy/document-model/selection.js`](../src/legacy/document-model/selection.js)
+
 - `pointSelection` — The one owner of the picked points, their anchor and the row cursor. State only: drawing, speech and focus
 - `nodeClipboard`
 
-[`src/core/document-factories.mjs`](../src/core/document-factories.mjs)
-
-- `mkRoot`
-- `uid`
-- `ensureDocId`
-- `mkNode`
-
-[`src/legacy/document-model.js`](../src/legacy/document-model.js)
+[`src/legacy/document-model/point-types.js`](../src/legacy/document-model/point-types.js)
 
 - `inheritedType` — type that a new Enter-sibling should inherit
 - `BLOCK_PREFIX_MAP` — Block types that store their markdown prefix in node.text
@@ -98,11 +119,14 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 - `classifyPointText`
 
-[`src/legacy/document-model.js`](../src/legacy/document-model.js)
+[`src/legacy/document-model/point-types.js`](../src/legacy/document-model/point-types.js)
 
 - `deriveTypeFromText`
 - `refreshPointType` — Explicit paragraphs keep their mode even when the first line looks like a heading or task.
 - `rederiveFromText` — History and zoom restore the checked hint without triggering completion actions.
+
+[`src/legacy/document-model/display.js`](../src/legacy/document-model/display.js)
+
 - `textForDisplay` — Text shown in rendered (non-edit) view — block prefix stripped. Also strips a
 - `LINK_RESOLVE_DEPTH` — Render `[[…]]` link tokens in a title to legible PLAIN TEXT for the no-pill,
 - `LINK_HIDDEN_TEXT`
@@ -592,16 +616,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 - `migrateEmphasisText` — Add block prefix to nodes that have a type but no prefix in text (migration)
 - `migrateNodePrefixes`
-
-[`src/legacy/units-appearance-dates/document-index.js`](../src/legacy/units-appearance-dates/document-index.js)
-
-- `indexTree` — #1639: a full REBUILD, not an add. Every caller passes the whole root, and a root swap (snapshot
-- `buildIndex`
-- `deregisterSubtree`
-- `nodeById`
-- `parentOf`
-- `ancestorsOf` — The chain of ancestor NODES above `node`, nearest-first (parent, grandparent, …),
-- `pathTo`
 
 # Markdown, generators & tables
 
@@ -2947,7 +2961,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/tree-editing-history/document-updates.js`](../src/legacy/tree-editing-history/document-updates.js)
 
-- `resetDocCaches` — A document swap invalidates cached calculations like an edit, but doesn't advance the edit
 - `_seenToday`
 - `syncDayRollover` — #1866: a new day is an invalidation with no edit. evalMath reads `today` per call, but collectVars,
 - `diskTargetOpen` — UXP-103: the persistence signals must all mean the SAME thing — "unsaved to a named disk

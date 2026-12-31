@@ -118,7 +118,7 @@ test('document index functions stay within their direct nonlocal dependencies', 
     pathTo: ['nodeMap', 'parentMap'],
   };
   const check = code => checkDependencies(code, allowed);
-  const code = readFileSync(new URL('../src/legacy/units-appearance-dates/document-index.js', import.meta.url), 'utf8');
+  const code = readFileSync(new URL('../src/legacy/document-model/document-index.js', import.meta.url), 'utf8');
   check(code);
   const inject = statement => code.replace(/function nodeById\([^)]*\)\s*\{/, '$& ' + statement);
   assert.throws(() => check(inject('document.title;')), /nodeById depends on document/);
@@ -131,7 +131,7 @@ test('point text derivation stays within its direct nonlocal dependencies', () =
     refreshPointType: ['deriveTypeFromText', 'BLOCK_PREFIX_MAP'],
     rederiveFromText: ['refreshPointType', 'todoDoneFromText'],
   }, ['classifyPointText']);
-  const code = readFileSync(new URL('../src/legacy/document-model.js', import.meta.url), 'utf8');
+  const code = readFileSync(new URL('../src/legacy/document-model/point-types.js', import.meta.url), 'utf8');
   check(code);
   const inject = statement => code.replace(/function deriveTypeFromText\([^)]*\)\s*\{/, '$& ' + statement);
   assert.throws(() => check(inject('root.id;')), /deriveTypeFromText depends on root/);
@@ -197,4 +197,38 @@ test('variable scope adapters isolate lookup from document state and caches', ()
   checkDependencies(read('variable-collection.js'), {
     varDeclState: ['makeVarDeclState', 'packVarDefs', 'root'],
   }, ['makeVarDeclState']);
+});
+
+test('the document owns its tree, live index and cache lifecycle before any cache tenant', () => {
+  const read = path => readFileSync(new URL('../src/' + path, import.meta.url), 'utf8');
+  const manifest = JSON.parse(read('manifest.json'));
+  const part = name => 'legacy/document-model/' + name + '.js';
+  const startup = ['legacy/preamble.js', ...['shell', 'cache-lifecycle', 'tree-state'].map(part)];
+  assert.deepEqual(manifest.filter(path => path.endsWith('.js')).slice(0, startup.length), startup);
+
+  function checkOwner(code, names, allowedGlobals) {
+    const { scopeManager } = parseSource(code, 'module');
+    const scope = scopeManager.scopes.find(s => s.type === 'module');
+    for (const name of names) assert.ok(scope.set.has(name), 'missing local owner: ' + name);
+    if (!allowedGlobals) return;
+    for (const ref of scope.through) {
+      const name = ref.identifier.name;
+      assert.ok(allowedGlobals.includes(name) && !ref.isWrite(), 'unexpected dependency: ' + name);
+    }
+  }
+
+  const lifecycle = read(part('cache-lifecycle'));
+  const checkLifecycle = code => checkOwner(code,
+    ['_varsVer', 'DOC_CACHES', 'documentEdits', 'regDocCache', 'makeDocCache', 'docCaches', 'resetDocCaches'],
+    ['Object', 'root', 'undefined']);
+  checkLifecycle(lifecycle);
+  assert.throws(() => checkLifecycle(lifecycle.replace('dirty = true;', 'render(); dirty = true;')),
+    /unexpected dependency: render/);
+  assert.throws(() => checkLifecycle(lifecycle.replace('let _varsVer = 0;', '')), /missing local owner: _varsVer/);
+
+  checkOwner(read(part('tree-state')), ['root', 'undoStack', 'redoStack', 'mkRoot', 'mkNode'], []);
+  checkOwner(read(part('document-index')), ['nodeMap', 'parentMap'], ['Map', 'heightCache', 'root', 'undefined']);
+  checkOwner(read(part('view-state')), ['zoomRoot', 'searchQuery', 'heightCache']);
+  checkOwner(read(part('selection')), ['pointSelection']);
+  checkOwner(read(part('bindings')), ['fileBinding', 'docLocation']);
 });
