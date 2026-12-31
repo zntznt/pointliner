@@ -560,10 +560,13 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `varRollFaces` — G5: the faces of the captured roll `name` visible in `vars`, or null when it is not one.
 - `resolveVarDefs` — Resolve a name→expr `defs` map (+ frozen `pickVals` + first-seen `order`) into a
 
-[`src/legacy/units-appearance-dates/migrations-and-index.js`](../src/legacy/units-appearance-dates/migrations-and-index.js)
+[`src/legacy/units-appearance-dates/migrations.js`](../src/legacy/units-appearance-dates/migrations.js)
 
 - `migrateEmphasisText` — Add block prefix to nodes that have a type but no prefix in text (migration)
 - `migrateNodePrefixes`
+
+[`src/legacy/units-appearance-dates/document-index.js`](../src/legacy/units-appearance-dates/document-index.js)
+
 - `indexTree` — #1639: a full REBUILD, not an add. Every caller passes the whole root, and a root swap (snapshot
 - `buildIndex`
 - `deregisterSubtree`
@@ -1684,10 +1687,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 [`src/core/brace-walk.mjs`](../src/core/brace-walk.mjs)
 
 - `walkBraceKinds` — The first kind that claims `body` for `walk`, and what it answered, or null when none does. Pure as
+- `inSeededBraceWalk` — Only a top-level feedback walk rewinds. Nested template parts share successive
 
 [`src/legacy/search-caret/brace-dispatch.js`](../src/legacy/search-caret/brace-dispatch.js)
 
-- `inSeededBraceWalk` — Only a top-level feedback walk rewinds. Nested template parts share successive
 - `withBraceWalk`
 - `braceClaim`
 - `braceKindOf` — The id of the kind a body classifies as, or null for prose. Pure; the census reads it.

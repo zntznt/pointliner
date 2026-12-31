@@ -1,14 +1,6 @@
-import { walkBraceKinds } from '../../core/brace-walk.mjs';
+import { walkBraceKinds, inSeededBraceWalk } from '../../core/brace-walk.mjs';
 
-// Only a top-level feedback walk rewinds. Nested template parts share successive
-// draws, and classification inside real promotion/generation keeps its draw order.
-let inSeededBraceWalk = false;
-function withBraceWalk(walk, claim) {
-  if (!_sessionRng || inSeededBraceWalk) return claim();
-  inSeededBraceWalk = true;
-  try { return walk === 'classify' ? _sessionRng.preview(claim) : claim(); }
-  finally { inSeededBraceWalk = false; }
-}
+const withBraceWalk = inSeededBraceWalk(() => _sessionRng);
 function braceClaim(walk, body, env, node, say) {
   return withBraceWalk(walk, () => walkBraceKinds(BRACE_KINDS, BRACE_ATTEMPT, walk, body, env, node, say));
 }

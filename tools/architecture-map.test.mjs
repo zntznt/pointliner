@@ -86,6 +86,35 @@ test('manifest JS parts are complete strict-script units and match the shipped s
   assert.ok(code === '\n' + parts.join(''), 'all application JavaScript comes from the declared parts');
 });
 
+test('document index functions stay within their direct nonlocal dependencies', () => {
+  const allowed = {
+    indexTree: [],
+    buildIndex: ['indexTree', 'nodeMap', 'parentMap'],
+    deregisterSubtree: ['nodeMap', 'parentMap', 'heightCache', 'deregisterSubtree'],
+    nodeById: ['nodeMap'],
+    parentOf: ['parentMap', 'undefined'],
+    ancestorsOf: ['parentOf', 'undefined', 'root'],
+    pathTo: ['nodeMap', 'parentMap'],
+  };
+  function check(code) {
+    const { ast, scopeManager } = parseSource(code, 'module');
+    for (const [name, deps] of Object.entries(allowed)) {
+      const fn = ast.body.find(n => n.type === 'FunctionDeclaration' && n.id.name === name);
+      assert.ok(fn, 'missing document index function: ' + name);
+      for (const ref of scopeManager.acquire(fn).through) {
+        const dep = ref.identifier.name;
+        assert.ok(deps.includes(dep), `${name} depends on ${dep}`);
+        assert.ok(!ref.isWrite(), `${name} rebinds ${dep}`);
+      }
+    }
+  }
+  const code = readFileSync(new URL('../src/legacy/units-appearance-dates/document-index.js', import.meta.url), 'utf8');
+  check(code);
+  const inject = statement => code.replace(/function nodeById\([^)]*\)\s*\{/, '$& ' + statement);
+  assert.throws(() => check(inject('document.title;')), /nodeById depends on document/);
+  assert.throws(() => check(inject('nodeMap = null;')), /nodeById rebinds nodeMap/);
+});
+
 test('the File menu summary depends only on the shared filename formatter', () => {
   const path = '../src/legacy/chrome-boot-builder-autosave/file-menu-summary.js';
   const { ast, scopeManager } = parseSource(readFileSync(new URL(path, import.meta.url), 'utf8'), 'module');

@@ -22527,13 +22527,18 @@ function walkBraceKinds(kinds, attempt, walk, body, env, node, say) {
 
 // Only a top-level feedback walk rewinds. Nested template parts share successive
 // draws, and classification inside real promotion/generation keeps its draw order.
-let inSeededBraceWalk = false;
-function withBraceWalk(walk, claim) {
-  if (!_sessionRng || inSeededBraceWalk) return claim();
-  inSeededBraceWalk = true;
-  try { return walk === 'classify' ? _sessionRng.preview(claim) : claim(); }
-  finally { inSeededBraceWalk = false; }
+function inSeededBraceWalk(getRng) {
+  let active = false;
+  return function (walk, claim) {
+    const _sessionRng = getRng();
+    if (!_sessionRng || active) return claim();
+    active = true;
+    try { return walk === 'classify' ? _sessionRng.preview(claim) : claim(); }
+    finally { active = false; }
+  };
 }
+
+const withBraceWalk = inSeededBraceWalk(() => _sessionRng);
 function braceClaim(walk, body, env, node, say) {
   return withBraceWalk(walk, () => walkBraceKinds(BRACE_KINDS, BRACE_ATTEMPT, walk, body, env, node, say));
 }
@@ -33129,7 +33134,7 @@ const MATH_DICE_RE = new RegExp('(?<![\\w.])' + DICE_TERM_SRC);   // #1831: pars
 function mathHasDice(expr) { return new RegExp(MATH_DICE_RE.source, 'i').test(String(expr == null ? '' : expr)); }
 // One roll of a single dice term → its total, or null if it doesn't parse.
 function rollDiceTerm(term) {
-  const parsed = parseDice(term, collectVars());
+  const parsed = parseDice(term);
   return parsed ? rollParsed(parsed).total : null;
 }
 // Substitute every dice term with its parenthesized rolled total; non-dice text (props, vars, sum(),
