@@ -15376,6 +15376,8 @@ test('returning to an ancestor: the title lands on its own line without moving t
     buildIndex(root); markDirty(); zoomTo(point.id); focusNode(child.id);
     await new Promise(requestAnimationFrame);
     await new Promise(requestAnimationFrame);
+    // Dispatch between frames like a real click, not inside rAF where resize would precede the next frame.
+    await new Promise(resolve => setTimeout(resolve, 0));
     const title = firstCharRect(document.querySelector('.zoom-title'));
     const bar = document.getElementById('toolbar'), barWas = bar.offsetHeight;
     if (mode === 'escape') document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
