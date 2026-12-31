@@ -297,11 +297,17 @@ function codeMask(src) {
   }
   return mask;
 }
-let _maskCache = new WeakMap();
+// Start the scanner afresh at each executable script. Quotes and slashes in
+// markup and styles are not JS delimiters. Keep offsets in the original HTML.
 function maskFor(src) {
-  const key = { };   // WeakMap needs an object; cache on the string via a Map instead
   if (!maskFor._m) maskFor._m = new Map();
-  if (!maskFor._m.has(src)) maskFor._m.set(src, codeMask(src));
+  if (!maskFor._m.has(src)) {
+    if (/^\s*<!doctype html/i.test(src)) {
+      const mask = new Uint8Array(src.length);
+      for (const { code, start } of inlineScripts(src)) mask.set(codeMask(code), start);
+      maskFor._m.set(src, mask);
+    } else maskFor._m.set(src, codeMask(src));
+  }
   return maskFor._m.get(src);
 }
 
@@ -38090,6 +38096,14 @@ test('#1373: the pill-tooltip policy is per-repaint, not a post-render sweep', (
   assert.ok(sites.length >= 9, `expected the known repaint sites, found ${sites.length}`);
   const unpaired = sites.filter(l => !/applyPillTitlePolicy\(/.test(l));
   assert.deepEqual(unpaired, [], 'every repaint site re-applies the tooltip policy on the same line');
+});
+
+test('#1370: markup cannot hide the first function in a script', () => {
+  const html = "<!DOCTYPE html><p>It's a test</p><script type='application/xml'>{data}</script>"
+    + "<script>function first() { return 1; }</script><script>function last() { return 2; }</script>";
+  assert.equal(maskFor(html)[html.indexOf('{data}')], 0);
+  assert.equal(fnBody(html, 'first'), '{ return 1; }');
+  assert.equal(fnBody(html, 'last'), '{ return 2; }');
 });
 
 test('#1370: no fnBody pin reads past the end of its own function', () => {
