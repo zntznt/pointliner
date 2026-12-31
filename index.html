@@ -3715,7 +3715,7 @@ function textBlockPrefix(text) {
   return best;
 }
 
-function deriveTypeFromText(text) {
+function classifyPointText(text, rules) {
   if (!text) return null;
   if (text.startsWith('###### ')) return 'h6';
   if (text.startsWith('##### '))  return 'h5';
@@ -3725,33 +3725,36 @@ function deriveTypeFromText(text) {
   if (text.startsWith('# '))   return 'h1';
   if (text.startsWith('> '))   return 'quote';
   if (text.startsWith('```'))  return 'code';
-  // divider: first line is a thematic break (---/***/___ — HR_RE, the same rule
-  // mdToHtml renders <hr> from). Markdown-first (UXP-26): the break lives in the
-  // text; any lines below it are the divider's hover-reveal section label. Note
-  // the order ABOVE matters only for prefixes — a break can't collide with them.
-  if (HR_RE.test(text.split('\n', 1)[0])) return 'divider';
-  // to-do: task form (`- [ ]` first line) or state-keyword form — any state of
-  // any sequence (default TODO/NEXT/… or user-declared), markdown-first.
-  // The type is a derived hint here exactly like headings — the markdown renders.
-  if (TASK_FIRST_RE.test(text) || parseTodo(text).keyword) return 'todo';
-  // ol: first line matches OL_RE (any N. marks list-ness; UXP-25)
-  if (OL_RE.test(text.split('\n', 1)[0])) return 'ol';
+  const firstLine = text.split('\n', 1)[0];
+  if (rules.isDivider(firstLine)) return 'divider';
+  if (rules.isTask(text) || rules.hasStatus(text)) return 'todo';
+  if (rules.isOrdered(firstLine)) return 'ol';
   return null;
 }
+function deriveTypeFromText(text) {
+  // Defer grammar reads until their turn, including document states inside parseTodo.
+  return classifyPointText(text, {
+    isDivider: line => HR_RE.test(line),
+    isTask: value => TASK_FIRST_RE.test(value),
+    hasStatus: value => parseTodo(value).keyword,
+    isOrdered: line => OL_RE.test(line),
+  });
+}
 
-// Re-derive BOTH derived hints (type AND checked) from node.text, the single source of truth.
-// Every path that restores/replaces node.text must call this (undo/redo applyEntry, exitZoomEdit):
-// a stale `checked` makes isVisible hide the row with Show-Done off. Matches exitEdit's fallback.
-function rederiveFromText(node) {
-  if (!node) return;
-  // A paragraph is an explicit mode, never a derived hint: markdown on its first line
-  // (`# `, `> `, `- [ ]`) styles the prose via mdToHtml without changing what the point
-  // IS — the same guard as checkMdBlockPrefix and exitEdit. Only explicit doors leave para.
+// Explicit paragraphs keep their mode even when the first line looks like a heading or task.
+// Edit and restore share the type rules, but only a live commit can advance a recurring task.
+function refreshPointType(node) {
   const t = node.type === 'para' ? null : deriveTypeFromText(node.text);
   if (t) node.type = t;
   else if (node.type in BLOCK_PREFIX_MAP || node.type === 'todo' || node.type === 'divider' || node.type === 'ol') node.type = 'ul';
   if (node.type !== 'para') node.folded = false;   // the fold is para-only; clear it when the text derives another type
   if (node.type === 'base') node.cards = false;   // #955: a base is its own widget, never a corkboard
+}
+
+// History and zoom restore the checked hint without triggering completion actions.
+function rederiveFromText(node) {
+  if (!node) return;
+  refreshPointType(node);
   node.checked = todoDoneFromText(node.text);
 }
 
@@ -23055,16 +23058,7 @@ function exitEdit(content, node) {
     _typedWidths = { id: node.id, spans: rebaseSpans(_promotedEdits, lr.edits) };
     if (lr.unresolved.length) maybeNudgeTypedLink(lr.unresolved[0]); }
   warnVarDeclRipple(node, declsBefore, prevText); // announce value changes / confirm orphaning renames
-  // A paragraph never re-derives: `# `/`> `/`- [ ]` on ANY line (the first included) is
-  // markdown rendered inside the prose, not a change of what the point IS (see
-  // checkMdBlockPrefix — the same guard, live). Only explicit doors leave para.
-  const et = node.type === 'para' ? null : deriveTypeFromText(node.text);
-  if (et) node.type = et;
-  else if (node.type in BLOCK_PREFIX_MAP || node.type === 'todo' || node.type === 'divider' || node.type === 'ol') node.type = 'ul';
-  if (node.type !== 'para') node.folded = false;   // the fold is para-only (matches rederiveFromText)
-  if (node.type === 'base') node.cards = false;   // #955: a base is its own widget, never a corkboard
-  // Derive checked from the text (keyword DONE / all task markers checked) so
-  // strikethrough + hide-done stay in sync — text is the source of truth
+  refreshPointType(node);
   const wasDone = todoDoneFromText(prevText);
   // UXP-143: unify the "Done, now hidden" cue across ALL commit paths (typing #DONE, the
   // keyboard state-cycle chord, etc.) at the ONE chokepoint every edit passes through, rather

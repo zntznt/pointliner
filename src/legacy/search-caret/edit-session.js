@@ -125,16 +125,7 @@ function exitEdit(content, node) {
     _typedWidths = { id: node.id, spans: rebaseSpans(_promotedEdits, lr.edits) };
     if (lr.unresolved.length) maybeNudgeTypedLink(lr.unresolved[0]); }
   warnVarDeclRipple(node, declsBefore, prevText); // announce value changes / confirm orphaning renames
-  // A paragraph never re-derives: `# `/`> `/`- [ ]` on ANY line (the first included) is
-  // markdown rendered inside the prose, not a change of what the point IS (see
-  // checkMdBlockPrefix — the same guard, live). Only explicit doors leave para.
-  const et = node.type === 'para' ? null : deriveTypeFromText(node.text);
-  if (et) node.type = et;
-  else if (node.type in BLOCK_PREFIX_MAP || node.type === 'todo' || node.type === 'divider' || node.type === 'ol') node.type = 'ul';
-  if (node.type !== 'para') node.folded = false;   // the fold is para-only (matches rederiveFromText)
-  if (node.type === 'base') node.cards = false;   // #955: a base is its own widget, never a corkboard
-  // Derive checked from the text (keyword DONE / all task markers checked) so
-  // strikethrough + hide-done stay in sync — text is the source of truth
+  refreshPointType(node);
   const wasDone = todoDoneFromText(prevText);
   // UXP-143: unify the "Done, now hidden" cue across ALL commit paths (typing #DONE, the
   // keyboard state-cycle chord, etc.) at the ONE chokepoint every edit passes through, rather

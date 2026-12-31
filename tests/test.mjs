@@ -5688,8 +5688,8 @@ test('a paragraph is an explicit mode: markdown on the FIRST line styles it, nev
   // wiring pins: the same guard at the LIVE site and the exitEdit site
   assert.ok(fnBody(_src, 'checkMdBlockPrefix').includes("if (node.type === 'para') return false"),
     'checkMdBlockPrefix must never re-type a paragraph live');
-  assert.match(_src, /const et = node\.type === 'para' \? null : deriveTypeFromText\(node\.text\);/,
-    'exitEdit must never re-type a paragraph on commit');
+  assert.match(fnBody(_src, 'exitEdit'), /refreshPointType\(node\);[\s\S]*commitTodoDone\(node, wasDone,/,
+    'commit refreshes the same type as restore before handling task completion');
 });
 
 test('toOpml — strips lone surrogates and U+FFFE/U+FFFF; valid emoji pairs survive', () => {
@@ -15697,7 +15697,8 @@ test('capture: UI wiring + front doors present (src pins)', () => {
   // captured text is markdown-aware (a typed - [ ] becomes a to-do)
   assert.match(fnBody(_src, 'appendStripPoint'), /promoteLoadedShorthand\(n,[\s\S]*rederiveFromText\(n\);\s*stampNewPoints\(\[n\]\);/);
   const derive = fnBody(_src, 'rederiveFromText');
-  assert.ok(derive.includes('deriveTypeFromText(node.text)') && derive.includes('todoDoneFromText(node.text)'), 'capture not markdown-aware');
+  assert.ok(derive.includes('refreshPointType(node)') && derive.includes('todoDoneFromText(node.text)'), 'capture refreshes type and completion');
+  assert.ok(fnBody(_src, 'refreshPointType').includes('deriveTypeFromText(node.text)'), 'capture not markdown-aware');
 });
 
 test('#566 touch quick bar: wiring, swap discipline, and the bottom-stack integration (src pins)', () => {
@@ -28621,6 +28622,39 @@ test('#827: show-done defaults ON; the button ships pressed; a persisted prefere
 });
 
 // ── Code-quality audit fixes: derived-hint re-derivation + sidecar carry ──
+test('deriveTypeFromText: consult live states only for a leading status candidate', () => {
+  const local = loadCores(), ctx = local._context;
+  const { knownStates } = ctx;
+  let reads = 0;
+  ctx.knownStates = () => { reads++; return knownStates(); };
+  const install = vm.runInContext('(children) => { root.children = children; resetDocCaches(); }', ctx);
+  install([{ text: '[[seq:f]]', children: [], seq: [
+    { key: 'f', name: 'Flow', states: ['DOING', 'SHIPPED'], doneFrom: 1 }
+  ] }]);
+  for (const [text, hint] of [['SHIPPED work', null], ['#SHIPPEDx', null], ['# SHIPPED', 'h1'],
+    ['- [ ] #SHIPPED', 'todo'], ['1. #SHIPPED', 'ol']]) {
+    assert.equal(local.deriveTypeFromText(text), hint, text);
+  }
+  assert.equal(reads, 0);
+  assert.equal(local.deriveTypeFromText('#DOING work'), 'todo');
+  assert.equal(reads, 1);
+  const n = { text: '#SHIPPED[#A] work', type: 'para', folded: true, checked: false };
+  local.rederiveFromText(n);
+  assert.deepEqual([n.type, n.folded, n.checked], ['para', true, true]);
+  install([]);
+  assert.equal(local.deriveTypeFromText('#DOING work'), null);
+  local.rederiveFromText(n);
+  assert.equal(n.checked, false);
+});
+
+test('rederiveFromText: only a point that stays a base loses cards', () => {
+  for (const [text, type, cards] of [['plain', 'base', false], ['## Title', 'h2', true]]) {
+    const n = { text, type: 'base', folded: true, cards: true };
+    c.rederiveFromText(n);
+    assert.deepEqual([n.type, n.folded, n.cards], [type, false, cards]);
+  }
+});
+
 test('rederiveFromText: restores BOTH type and checked from text (audit #2/#3 — checked was dropped)', () => {
   // the bug: applyEntry (undo) and exitZoomEdit re-derived type but forgot checked, so an
   // undone/edited to-do kept a stale checked and isVisible filtered the intact row out.
@@ -31064,7 +31098,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1148412;
+  const MAX_COMMENT_BYTES = 1147175;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
@@ -37056,9 +37090,13 @@ test('#955 node.cards round-trips, and never sticks to a base', () => {
   // Only when set — an untouched document must stay byte-clean.
   const plain = c.mkRoot(); plain.children = [c.mkNode('Chapter')];
   assert.ok(!/_cards/.test(c.toOpml(plain)), 'and is absent when off');
-  // The type guard, the same three-site rule node.folded owes.
-  assert.equal((_src.match(/if \(node\.type === 'base'\) node\.cards = false;/g) || []).length, 3,
-    'a base is never a corkboard, cleared in all three places folded is (rederive, applyBlockCmd, exitEdit)');
+  for (const caller of ['exitEdit', 'rederiveFromText']) {
+    assert.ok(fnBody(_src, caller).includes('refreshPointType(node)'), caller + ' refreshes the point type');
+  }
+  for (const owner of ['refreshPointType', 'applyBlockCmd']) {
+    assert.ok(fnBody(_src, owner).includes("if (node.type === 'base') node.cards = false;"),
+      owner + ' keeps a base from becoming a corkboard');
+  }
   assert.ok(/cards: el\.getAttribute\('_cards'\) === 'true'/.test(_src), 'and it parses back');
 });
 

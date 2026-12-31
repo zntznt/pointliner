@@ -93,8 +93,16 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `inheritedType` — type that a new Enter-sibling should inherit
 - `BLOCK_PREFIX_MAP` — Block types that store their markdown prefix in node.text
 - `textBlockPrefix` — Which block prefix the TEXT actually carries, longest first (#1463). node.type is a DERIVED HINT
+
+[`src/core/point-type.mjs`](../src/core/point-type.mjs)
+
+- `classifyPointText`
+
+[`src/legacy/document-model.js`](../src/legacy/document-model.js)
+
 - `deriveTypeFromText`
-- `rederiveFromText` — Re-derive BOTH derived hints (type AND checked) from node.text, the single source of truth.
+- `refreshPointType` — Explicit paragraphs keep their mode even when the first line looks like a heading or task.
+- `rederiveFromText` — History and zoom restore the checked hint without triggering completion actions.
 - `textForDisplay` — Text shown in rendered (non-edit) view — block prefix stripped. Also strips a
 - `LINK_RESOLVE_DEPTH` — Render `[[…]]` link tokens in a title to legible PLAIN TEXT for the no-pill,
 - `LINK_HIDDEN_TEXT`
