@@ -1,5 +1,7 @@
 # Resume a planned change
 
+- [Variable resolution · PR #2071](execution/variable-resolution.md), part of #1833.
+
 - [Math engine · PR #2069](execution/math-engine.md), part of #1833.
   This is the agreed scope. Check the PR branch for progress and GitHub for
   current status. If the branch predates the record, bring main into the
