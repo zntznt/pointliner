@@ -678,8 +678,14 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `srand`
 - `applyDocSeed` — (Re)seed the session RNG from the current doc. Called on every doc load and whenever the seed is
 - `setDocSeed` — Set or clear the document session seed and re-seed the RNG. A number activates reproducible draws;
-- `rnd`
-- `rollParsed` — Roll a parsed term list into {total, parts} — parts keep individual roll chains.
+
+[`src/core/dice-roll.mjs`](../src/core/dice-roll.mjs)
+
+- `rollDiceTerms` — Roll a parsed term list into {total, parts} — parts keep individual roll chains.
+
+[`src/legacy/markdown-generators-tables/dice-rolls.js`](../src/legacy/markdown-generators-tables/dice-rolls.js)
+
+- `rollParsed`
 - `diceKey`
 - `diceFaces` — G5: the faces of a rollParsed result, one per die in the order rolled. An exploding die is one
 - `faceAt` — G5: face n (counted from 1) of a captured roll's faces, or null when there is no such die. A face

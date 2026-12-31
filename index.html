@@ -9423,10 +9423,9 @@ function applyDocSeed() { _sessionRng = (typeof root !== 'undefined' && root && 
 // null returns the doc to fresh Math.random randomness. Dirties for autosave/round-trip.
 function setDocSeed(seed) { root.seed = (seed == null) ? null : (Number(seed) >>> 0); applyDocSeed(); markDirty(); }
 
-function rnd(sides) { return 1 + Math.floor(srand() * sides); }
-
 // Roll a parsed term list into {total, parts} — parts keep individual roll chains.
-function rollParsed(terms) {
+function rollDiceTerms(terms, draw) {
+  function rnd(sides) { return 1 + Math.floor(draw() * sides); }
   let total = 0;
   const parts = terms.map(t => {
     if (t.kind === 'mod') { total += t.sign * t.value; return { sign: t.sign, kind: 'mod', value: t.value }; }
@@ -9437,7 +9436,7 @@ function rollParsed(terms) {
     const rerolledFrom = [];
     for (let i = 0; i < count; i++) {
       if (sides === 'F') {
-        rolls.push([Math.floor(srand() * 3) - 1]); rerolledFrom.push(null);  // Fate: −1 / 0 / +1 (session-seeded)
+        rolls.push([Math.floor(draw() * 3) - 1]); rerolledFrom.push(null);  // Fate: −1 / 0 / +1
       } else if (exploding) {
         const chain = [rnd(sides)];
         while (chain[chain.length - 1] === sides && chain.length < 100) chain.push(rnd(sides));
@@ -9463,7 +9462,7 @@ function rollParsed(terms) {
       // hits (e.g. 6d6!>=5 where one die rolls 6→5 yields TWO successes). hits is
       // nested parallel to rolls so the display can mark each face.
       const hits = rolls.map(chain => chain.map(ok));
-      const successes = hits.reduce((n, ch) => n + ch.filter(Boolean).length, 0);
+      const successes = hits.reduce((n, ch) => n + ch.filter(hit => hit).length, 0);
       total += t.sign * successes;
       return { sign: t.sign, kind: 'dice', count, sides, exploding, success: t.success, rolls, hits, successes };
     }
@@ -9483,6 +9482,9 @@ function rollParsed(terms) {
   });
   return { total, parts };
 }
+
+
+function rollParsed(terms) { return rollDiceTerms(terms, srand); }
 
 function diceKey() { return 'r' + Math.random().toString(36).slice(2, 9); }
 

@@ -55,6 +55,22 @@ assert.ok(names.length, 'no core modules found');
 for (const name of names)
   test(name + ' is standalone', () => check(readFileSync(new URL(name, root), 'utf8')));
 
+function checkDiceRoll(code) {
+  for (const { identifier } of check(code).through) {
+    if (identifier.name !== 'Math') continue;
+    const member = identifier.parent;
+    assert.ok(member.type === 'MemberExpression' && member.object === identifier &&
+      !member.computed && member.property.name === 'floor', 'dice-roll may only use Math.floor');
+  }
+}
+
+test('dice-roll takes randomness from its caller', () => {
+  const sample = expr => `function roll(draw) { return ${expr}; } export { roll };`;
+  checkDiceRoll(sample('Math.floor(draw() * 6)'));
+  assert.throws(() => checkDiceRoll(sample('Math.floor(Math.random() * 6)')), /only use Math.floor/);
+  checkDiceRoll(readFileSync(new URL('dice-roll.mjs', root), 'utf8'));
+});
+
 test('document factories use no ambient inputs outside uid', () => {
   const scope = check(readFileSync(new URL('document-factories.mjs', root), 'utf8'));
   assert.deepEqual(scope.through.map(ref => [ref.from.block.id?.name, ref.identifier.name]),
