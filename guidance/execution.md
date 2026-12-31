@@ -21,9 +21,23 @@ or explicitly hand off any unpushed changes.
 ## Records
 
 Use this for planned multi-part work, not every fix. Copy the shape of the
-math record into `guidance/execution/<id>.md` and link it above. Register the
-original scope on main before relying on the automated scope comparison.
-Reference the agreed scope on the issue or PR. No machine-specific paths,
+math record into `guidance/execution/<id>.md` and link it above. If the
+record is already on main it is authoritative. Otherwise, open the planned
+PR with its design note to get a number. Commit the blank record before
+implementation. Relative to the recorded base only the plan, record and
+this index may change. After independent scope review, the repository
+owner posts a single unedited comment on that PR with this first line:
+
+    Pointliner scope: <id> #<PR number> <full planning commit SHA>
+
+Keep the commit in the branch history; merging main is fine, rewriting
+the anchor is not. The owner comment attests to scope review, not release.
+PR checks and release preflight use read-only GitHub access and git ancestry
+to verify the anchor. Missing history, inaccessible comments, edits or
+duplicate pins require investigation, not a new approval inferred from chat.
+The default handoff command needs no network.
+
+No machine-specific paths,
 private receipts or local sessions. One JSON block per file. Keep the prose
 for constraints the checker cannot decide.
 
@@ -39,7 +53,7 @@ if the frozen plan is wrong; this checker does not authorize exceptions.
 In PR CI, drift-guards compares records with the base commit. Only the
 registered PR may update its progress; its check stays red until evidence is
 complete and blockers are cleared. An in-progress record on main does not
-block other work. A new record is not its own baseline. A standalone fix
+block other work. A new record needs its external anchor. A standalone fix
 needs neither a record nor coordinator receipts.
 
 ## Release

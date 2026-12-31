@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { checkEvidence, compareScope, parseRecord, pending, preflight } from './check-execution.mjs';
+import { anchoredRecord, scopeAnchor, validateAnchor, checkEvidence, compareScope, parseRecord, pending, preflight } from './check-execution.mjs';
 
 const base = {
   id: 'sample', issue: 1, pr: 42, branch: 'fix/sample', base: 'a'.repeat(40),
@@ -78,4 +78,28 @@ test('release requires clean current checks and separate, current reviews', () =
     { verdict: 'fail' }, { evidence: '' }].map(diff => [{ ...receipts[0], ...diff }, receipts[1]])]) {
     assert.throws(() => preflight(complete, live, review, base.base));
   }
+});
+
+test('one unedited owner pin binds planning scope to the PR and branch', () => {
+  const pin = { author_association: 'OWNER', created_at: 't1', updated_at: 't1',
+    body: 'Pointliner scope: sample #42 ' + 'c'.repeat(40) + '\n\nScope review passed.' };
+  const anchor = scopeAnchor([pin], 42);
+  assert.deepEqual(anchor, { id: 'sample', sha: 'c'.repeat(40) });
+  assert.equal(scopeAnchor([], 42), null);
+  assert.equal(scopeAnchor([{ ...pin, author_association: 'CONTRIBUTOR' }], 42), null);
+  assert.throws(() => scopeAnchor([pin, pin], 42), /ambiguous/);
+  assert.throws(() => scopeAnchor([{ ...pin, updated_at: 't2' }], 42), /edited/);
+  assert.throws(() => scopeAnchor([pin], 43), /foreign/);
+  assert.equal(anchoredRecord([], [], null), null);
+  assert.throws(() => anchoredRecord([], [complete], null), /missing external/);
+  assert.throws(() => anchoredRecord([], [], anchor), /missing or unexpected/);
+  assert.throws(() => anchoredRecord([base], [complete], anchor), /cannot be replaced/);
+  assert.equal(anchoredRecord([], [complete], anchor), complete);
+  const plan = structuredClone(base);
+  plan.items[0].evidence = [];
+  const files = ['guidance/execution/sample.md', 'guidance/plans/sample.md', 'guidance/execution.md'];
+  validateAnchor(anchor, plan, 42, plan.branch, files);
+  assert.throws(() => validateAnchor(anchor, plan, 42, 'other', files), /match/);
+  assert.throws(() => validateAnchor(anchor, complete, 42, plan.branch, files), /evidence/);
+  assert.throws(() => validateAnchor(anchor, plan, 42, plan.branch, [...files, 'index.html']), /documentation/);
 });

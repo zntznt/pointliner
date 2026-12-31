@@ -1,4 +1,4 @@
-// Offline by default. Only the coordinator's --release preflight contacts GitHub.
+// Offline by default. PR scope verification and release preflight read GitHub.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -106,6 +106,59 @@ function records(ref) {
     parseRecord(ref ? git('show', ref + ':' + p) : read(p), p.slice(dir.length + 1, -3)));
 }
 
+// For newly governed work the owner pins a reviewed, plan-only ancestor
+// outside the candidate. A record already on main always takes precedence.
+export function scopeAnchor(comments, pr) {
+  const pins = comments.filter(c => c.author_association === 'OWNER' && c.body.startsWith('Pointliner scope:'));
+  if (!pins.length) return null;
+  assert.equal(pins.length, 1, 'ambiguous scope anchors');
+  const [pin] = pins;
+  assert(pin.created_at && pin.updated_at === pin.created_at, 'edited scope anchor');
+  const match = /^Pointliner scope: ([a-z0-9-]+) #([1-9]\d*) ([0-9a-f]{40})$/.exec(pin.body.split(/\r?\n/)[0]);
+  assert(match && Number(match[2]) === pr, 'invalid or foreign scope anchor');
+  return { id: match[1], sha: match[3] };
+}
+
+export function validateAnchor(anchor, original, pr, branch, changes) {
+  assert(original && original.id === anchor.id && original.pr === pr &&
+    original.branch === branch, 'anchor does not match the PR');
+  assert(original.items.every(i => !i.evidence.length), 'scope already claims evidence');
+  assert(changes.includes(dir + '/' + anchor.id + '.md') && changes.every(path => path === dir + '/' + anchor.id + '.md' ||
+    path === 'guidance/execution.md' || path === 'guidance/plans/' + anchor.id + '.md'),
+    'scope commit must be documentation only');
+}
+
+export function anchoredRecord(previous, additions, anchor) {
+  if (!anchor) {
+    assert(!additions.length, 'missing external scope anchor');
+    return null;
+  }
+  assert(!previous.some(old => old.id === anchor.id), 'existing scope cannot be replaced');
+  assert(additions.length === 1 && additions[0].id === anchor.id, 'missing or unexpected execution record');
+  return additions[0];
+}
+
+function registeredScope(base, current, pr, head, branch) {
+  const previous = records(base);
+  const additions = current.filter(r => !previous.some(old => old.id === r.id));
+  if (previous.some(r => r.pr === pr)) {
+    assert(!additions.length, 'unexpected additional scope');
+    return previous;
+  }
+  const lines = run('gh', 'api', 'repos/{owner}/{repo}/issues/' + pr + '/comments?per_page=100',
+    '--paginate', '--jq', '.[] | select(.author_association=="OWNER" and (.body | startswith("Pointliner scope:"))) | @json');
+  const anchor = scopeAnchor(lines ? lines.split('\n').map(line => JSON.parse(line)) : [], pr);
+  if (!anchoredRecord(previous, additions, anchor)) return previous;
+  git('merge-base', '--is-ancestor', anchor.sha, head);
+  const original = records(anchor.sha).find(r => r.id === anchor.id);
+  assert(original, 'no record at the pinned commit');
+  git('merge-base', '--is-ancestor', original.base, base);
+  git('merge-base', '--is-ancestor', original.base, anchor.sha);
+  const changes = git('diff', '--no-renames', '--name-only', original.base, anchor.sha).split('\n');
+  validateAnchor(anchor, original, pr, branch, changes);
+  return [...previous, original];
+}
+
 function main(args) {
   const current = records();
   assert(current.length && new Set(current.map(r => r.pr)).size === current.length, 'missing records or duplicate PR');
@@ -122,7 +175,10 @@ function main(args) {
   assert(args.length === 3, 'expected --base SHA PR or --release ID REVIEWS.json');
   if (mode === '--base') {
     assert(sha(id) && /^[1-9]\d*$/.test(file), 'invalid PR base');
-    const base = records(id);
+    const head = process.env.EXECUTION_HEAD || git('rev-parse', 'HEAD');
+    assert(sha(head), 'invalid PR head');
+    const branch = process.env.EXECUTION_BRANCH || git('branch', '--show-current');
+    const base = registeredScope(id, current, Number(file), head, branch);
     compareScope(base, current, Number(file));
     const governed = base.find(r => r.pr === Number(file));
     if (governed) checkEvidence(current.find(r => r.id === governed.id),
@@ -140,9 +196,8 @@ function main(args) {
   const base = git('ls-remote', 'origin', 'refs/heads/main').split(/\s/)[0];
   assert(sha(base), 'main unavailable');
   git('merge-base', '--is-ancestor', base, 'HEAD');
-  const original = records(base);
-  assert(original.some(x => x.id === id), 'scope not registered on main');
   const committed = records('HEAD');
+  const original = registeredScope(base, committed, r.pr, live.headRefOid, live.headRefName);
   compareScope(original, committed, r.pr);
   assert.deepEqual(r, committed.find(x => x.id === id), 'record differs from the published head');
   checkEvidence(r, new Set(git('ls-tree', '-r', '--name-only', 'HEAD').split('\n')));

@@ -1,8 +1,8 @@
-# Variable resolution and dependency replay · proposed scope (refs #1833)
+# Variable resolution and dependency replay · scope (refs #1833)
 
-Source baseline: f20028981e0e0b78bbaf1e89ca7024cf6ceb2330. Planning only.
-One product branch, refactor/variable-resolution. No product PR or active
-assignments yet. Reconcile main, open PRs, quota and active work before starting.
+Source baseline: f20028981e0e0b78bbaf1e89ca7024cf6ceb2330. One product
+branch, refactor/variable-resolution. See the [execution record](../execution/variable-resolution.md)
+and #2071 for progress.
 
 ## Outcome
 
@@ -17,21 +17,11 @@ again. The two uses should still read 2 and 5. Undo, redo and offline reload
 must keep the correct values. Whole-document lookup and point-local lookup
 intentionally differ; do not make every reader use the last declaration.
 
-## Before editing
+## Registration
 
-The existing release checker needs a numbered record on main. It cannot
-verify a new record against itself. Do not guess a PR number, modify the
-closed math record, silently skip preflight or mark the work complete.
-Choose the registration path before implementation. Preferred for one PR:
-freeze an independently verified planning commit on the same branch, pin
-its immutable SHA and PR identity outside the candidate in the issue, and
-support that reference explicitly in both CI and release preflight. Require
-an independent approval of that anchor, verify ancestry and fail closed on
-missing or changed evidence. Keep main authoritative for existing records.
-Test scope removal, changed acceptance, foreign PR and stale anchor rejection.
-This requires an explicit workflow decision; it is not supported today.
-Alternative without changing policy: register scope on main separately via
-the existing process. No automatic release or bypass of existing checks.
+The owner pin on #2071 identifies the reviewed planning commit. Follow the
+[registration rules](../execution.md) for later batches. A scope review is not
+a release approval. Never edit the closed math record to register a new batch.
 
 ## Work breakdown
 
