@@ -3281,6 +3281,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `searchDebounce`
 - `applySearch` — Apply a search query and re-render. Heavy keystroke-driven searches go
 - `renderSearchProblems` — The #sh-invalid island: the search box's rendering of searchTermProblems. Returns the problems
+- `leaveSearch`
 
 ## saved searches wiring
 

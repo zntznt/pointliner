@@ -35,13 +35,13 @@ function searchMatchCounts(vp) {
   (root.children || []).forEach(c => walk(c, seed, vp === root));
   return { inScope, inDoc };
 }
-function searchEmptySay(query, inDoc, zoomed, inNote) {
+function searchEmptySay(query, inDoc, zoomed, inNote, touch) {
   const where = inNote ? 'Nothing in this document matches ' : 'Nothing matches ';
   const head = zoomed && inDoc > 0
     ? 'Nothing in this zoom matches \u201c' + query + '\u201d. '
       + (inDoc === 1 ? '1 match is' : inDoc + ' matches are') + ' elsewhere in this document.'
     : where + '\u201c' + query + '\u201d.';
-  return head + ' Press Esc to clear';
+  return touch ? head : head + ' Press Esc to clear';
 }
 
 // ─── search wiring ────────────────────────────────────────────────────────────
@@ -91,6 +91,14 @@ function renderSearchProblems(terms) {
   const el = document.getElementById('sh-invalid');
   if (el) { el.textContent = problems.map(p => p.message).join(' '); el.hidden = !problems.length; }
   return problems;
+}
+
+function leaveSearch() {
+  const sb = document.getElementById('search-box');
+  sb.value = '';
+  applySearch('');
+  sb.blur();
+  restoreChromeReturn(); // back to exactly where the caret stood before the excursion
 }
 
 document.getElementById('search-box').addEventListener('input', function() {
@@ -431,10 +439,7 @@ function chipAriaLabel(label) {
 document.getElementById('search-box').addEventListener('keydown', e => {
   if (isImeKey(e)) { e.stopPropagation(); return; }
   if (e.key === 'Escape') {
-    document.getElementById('search-box').value = '';
-    applySearch('');
-    document.getElementById('search-box').blur();
-    restoreChromeReturn(); // back to exactly where the caret stood before the excursion
+    leaveSearch();
   } else if (e.key === 'ArrowDown') {
     // step from the search field into the outline: first match while filtering,
     // else the first displayed point

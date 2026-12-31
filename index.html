@@ -227,6 +227,7 @@ button,[contenteditable],input{touch-action:manipulation}
 }}
 body{background:var(--bg);color:var(--fg);font-family:var(--font);font-size:1.0625rem;line-height:var(--lh);min-height:100vh;padding-top:44px}/* UXP-191: rem, not 17px — 1.0625rem == 17px at the default 16px root but now honors the browser's font-size preference (P3-3, the primary low-vision control) that a bare px silently overrode. The whole em cascade (h1.md-h 2em, the body.zoomed step-downs, fitZoomTitle's px measure) rides on this unchanged. ponytail: measure stays max-width:720px (a cap that collapses to viewport, never breaks; re-clamp to ch if large-font CPL drift is judged worth it) */
 ::selection{background:color-mix(in srgb,var(--acc) 22%,transparent)}
+::placeholder{color:var(--muted);opacity:1}/* UXP-107: no fade; typed text is --fg, so --muted already reads lighter */
 html{scrollbar-width:thin;scrollbar-color:var(--cb) transparent}
 
 /* toolbar */
@@ -402,6 +403,7 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 /* Only mutually exclusive choices tint the row. Independent switches mark the box. */
 .fm-choice.cur,.fm-choice.cur:hover{background:color-mix(in srgb,var(--acc) 16%,transparent)}
 .fm-choice.cur .fm-choice-name{color:var(--acc)}
+.fm-choice.cur .fm-choice-desc{color:var(--fg)}
 .tfr-grip{order:1;display:grid;grid-template-columns:repeat(2,3px);gap:2px;place-content:center;flex:0 0 24px;height:24px;margin:-2px -4px -2px 0;cursor:grab;color:var(--muted);touch-action:none}
 .tfr-grip:active{cursor:grabbing;color:var(--acc)}
 .tfr-grip::before,.tfr-grip::after{content:''}
@@ -433,7 +435,6 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
 #search-box{width:clamp(150px,40vw,220px);height:28px;padding:5px 44px 5px 30px;border:1px solid var(--bdr-ui);border-radius:var(--r-md);background:var(--bg);color:var(--fg);font:inherit;font-size:var(--fs-md);outline:none;transition:width var(--dur-move) cubic-bezier(.2,.8,.3,1),border-color var(--dur-fast),box-shadow var(--dur-fast)}
 #search-box:focus{border-color:var(--acc);background:var(--hbg);box-shadow:0 0 0 2px var(--ring)}
 #search-box:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
-#search-box::placeholder{color:var(--muted)}
 /* Centered, it opens only into the room fitToolbar measured. :where lets the in-row widths below win. */
 :where(#search-wrap:focus-within) #search-box{width:clamp(220px,var(--search-room,220px),672px)}
 #search-wrap::before{content:'\f002';font-family:'Font Awesome 6 Free';font-weight:900;position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:var(--fs-xs);pointer-events:none}
@@ -619,9 +620,10 @@ body.base-zoom #outline{max-width:none}
 body.base-zoom:not(.full-width) #vlist{max-width:720px;margin:0 auto}#search-empty{max-width:720px;margin:40px auto;padding:0 16px;color:var(--muted);font-size:var(--fs-md);text-align:center;line-height:1.6}
 /* #1509: the way out of a zoom that is hiding matches. Tokens only (design-language: no literal
    colours), so it follows the theme through both homes. */
-.se-zoomout{margin-top:10px;font-size:var(--fs-md);font-weight:600;color:var(--acc);background:transparent;border:1px solid var(--bdr-ui);border-radius:var(--r-sm);padding:4px 10px;cursor:pointer}
-.se-zoomout:hover{background:color-mix(in srgb,var(--acc) 10%,transparent);border-color:var(--acc)}
-.se-zoomout:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.se-zoomout,.se-clear{margin-top:10px;font-size:var(--fs-md);font-weight:600;color:var(--acc);background:transparent;border:1px solid var(--bdr-ui);border-radius:var(--r-sm);padding:4px 10px;cursor:pointer}
+.se-zoomout:hover,.se-clear:hover{background:color-mix(in srgb,var(--acc) 10%,transparent);border-color:var(--acc)}
+.se-zoomout:focus-visible,.se-clear:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+@media(hover:none){.se-zoomout,.se-clear{min-height:38px;margin-inline:4px}}
 /* virtual list: only a window of rows is in the DOM; spacers reserve the rest */
 #vlist{position:relative}#vlist:focus{outline:none}
 .vspacer{flex:none;width:100%}
@@ -1239,7 +1241,7 @@ th.mt-col-computed .mt-name-pill:not(:focus):not(:empty)::before{content:'Σ\00a
    error), backed by the title/aria "Inputs changed. Click to re-generate" suffix.
    Anchored to the pill box, not .gr-ico, so the hover icon-spin doesn't swing it.
    Result ink and pill chrome are untouched — identity at whisper level. */
-.gr-roll.gr-stale::after{content:'';position:absolute;top:-2px;right:3px;width:5px;height:5px;border-radius:50%;background:var(--info);pointer-events:none}
+.gr-roll.gr-stale::before{content:'';position:absolute;top:-2px;right:3px;width:5px;height:5px;border-radius:50%;background:var(--info);pointer-events:none}
 /* a frozen pick holding an unresolved {name?} wears the SAME --info dot as a stale grammar pill:
    one state, one mark, so the tip is never the only thing that says so (P3-4) */
 .var-pill.var-stale{position:relative}
@@ -1248,7 +1250,7 @@ th.mt-col-computed .mt-name-pill:not(:focus):not(:empty)::before{content:'Σ\00a
    visibly degraded, same dashed language as .query-folder-off, tooltip says why (P4). */
 .gr-roll.gr-folder-off{border-style:dashed}
 @keyframes roll-pop{0%{opacity:.3;transform:scale(.88)}60%{transform:scale(1.04)}100%{opacity:1;transform:scale(1)}}
-.gr-roll.gr-rolled .gr-result{display:inline-block;animation:roll-pop var(--dur-pop) cubic-bezier(.2,.8,.3,1)}
+.gr-roll.gr-rolled .gr-result{animation:roll-pop var(--dur-pop) cubic-bezier(.2,.8,.3,1)}
 .gr-preview-result{font-weight:600;color:var(--acc)}
 /* grammar source, shown while editing so {…} artifacts read as editable text */
 .gr-src{font-family:var(--mono);font-size:var(--em-md);background:color-mix(in srgb,var(--acc) 10%,var(--cbg));color:var(--acc);border-radius:var(--r-sm);padding:.5px 3px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
@@ -1645,7 +1647,9 @@ body.zoomed :is(.nt-h4,h4.md-h){--h-size:1}
   transition:border-color var(--dur-fast),background var(--dur-fast);
   background:color-mix(in srgb,var(--pill) 9%,transparent);
   border-color:color-mix(in srgb,var(--pill) 24%,transparent)}
-.gr-roll{display:inline;-webkit-box-decoration-break:clone;box-decoration-break:clone}   /* a generated sentence flows with its line */
+.gr-roll{display:inline;white-space:nowrap;-webkit-box-decoration-break:clone;box-decoration-break:clone}   /* a generated sentence flows with its line */
+/* Only the result may wrap; keep the edit control before it in the markup to avoid an empty final fragment. */
+.gr-roll>.gr-result{white-space:normal}
 .query-pill-count:hover,.mk-roll:hover,.gr-roll:hover,.math-roll:hover,.var-pill:hover,.seq-pill:hover,.est-pill:hover,.dice-roll:hover{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent)}
 /* The pill shows its RESULT (visual-spec §3). The recipe stays in the markup and comes back only when
    something is wrong, because then it is the thing to fix; otherwise it is in the tooltip and editor. */
@@ -1687,6 +1691,7 @@ body.zoomed :is(.nt-h4,h4.md-h){--h-size:1}
 
 /* search highlight */
 mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
+.hashtag mark{color:var(--fg);background:linear-gradient(var(--hl),var(--hl)) var(--bg)}/* opaque, or the tag and selected-row tints beneath drag it under 4.5:1 */
 .search-ctx{opacity:.75}
 .search-ctx .node-content{pointer-events:none}
 
@@ -1892,7 +1897,6 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .io-field{margin-bottom:12px}
 .io-field label{display:block;font-size:var(--fs-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin-bottom:6px}/* UXP-154: the one eyebrow recipe (DL §4) */
 .io-field input,.io-field select{width:100%;min-height:36px;font-family:var(--font);font-size:var(--fs-md);color:var(--fg);background:var(--bg);border:1px solid var(--bdr-ui);border-radius:var(--r-md);padding:8px 12px;outline:none;transition:border-color var(--dur-fast),box-shadow var(--dur-fast)}
-.io-field input::placeholder{color:var(--muted)}/* UXP-107: no opacity; filled text is --fg, so --muted already reads lighter than typed input */
 .io-field input:focus,.io-field select:focus{border-color:var(--acc);box-shadow:0 0 0 2px var(--ring)}
 .io-disclose>summary{cursor:pointer;font-size:var(--fs-md);font-weight:500;color:var(--fg);padding:4px 0;margin-bottom:6px}
 .io-disclose>summary:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:var(--r-sm)}
@@ -1931,7 +1935,6 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .io-field textarea{width:100%;font-family:var(--font);font-size:var(--fs-md);color:var(--fg);background:var(--bg);border:1px solid var(--bdr-ui);border-radius:var(--r-md);padding:8px 12px;outline:none;resize:vertical;line-height:1.5;transition:border-color var(--dur-fast),box-shadow var(--dur-fast)}
 .io-field textarea.io-mono{font-family:var(--mono)}
 .io-field textarea:focus{border-color:var(--acc);box-shadow:0 0 0 2px var(--ring)}
-.io-field textarea::placeholder{color:var(--muted)}/* UXP-107: no opacity fade (see input::placeholder) */
 .io-hint{font-size:var(--fs-xs);color:var(--muted);margin-top:6px;line-height:1.45}
 /* checkbox field (io-check): box then a normal-case inline label (not the uppercase eyebrow). */
 .io-field.io-check{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
@@ -2134,7 +2137,6 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .fm-tier-ind:hover{background:color-mix(in srgb,var(--acc) 16%,transparent);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
 .fm-tier-ind:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .guide-search{flex:1;height:32px;border:1px solid var(--bdr-ui);border-radius:var(--r-md);padding:0 12px;font-family:inherit;font-size:var(--fs-md);background:var(--bg);color:var(--fg);min-width:0}
-.guide-search::placeholder{color:var(--muted)}
 .guide-search:focus,.guide-topics:focus-visible{outline:2px solid var(--acc);outline-offset:-1px}
 .guide-close{order:1;/* before the search in the DOM, so Tab from it still reaches the topics */flex-shrink:0;width:28px;height:28px;font-size:var(--fs-lg)}
 .guide-body{display:flex;flex:1;overflow:hidden;min-height:0}
@@ -2201,7 +2203,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 /* clamped to two lines: unclamped, the long entries (Secret, Base, Paragraph) ran to five lines
    and the list lost its even rhythm. The full text is still one keystroke away in the doc pane. */
 .builder-item>.cmd-info>.cmd-desc{font-size:var(--fs-xs);font-weight:400;color:var(--muted);line-height:1.35;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.builder-item>.builder-typed{font-family:var(--mono);font-size:var(--fs-label);font-weight:400;color:var(--muted);white-space:nowrap;flex-shrink:0;padding-top:1px}
+.builder-item>.builder-typed{font-family:var(--mono);font-size:var(--fs-xs);font-weight:400;color:var(--muted);white-space:nowrap;flex-shrink:0;padding-top:1px}
 .builder-item+.builder-item{margin-top:4px}
 .builder-item:hover{background:var(--row-hover)}
 .builder-item .cmd-icon{width:18px;height:18px;display:flex;align-items:center;justify-content:center;font-size:var(--fs-sm);flex-shrink:0;color:var(--muted)}
@@ -2209,6 +2211,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .builder-item.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc)}
 .builder-item.active .cmd-label{font-weight:600}
 .builder-item.active .cmd-icon{color:var(--acc)}
+.builder-item.active :is(.cmd-desc,.builder-typed){color:var(--fg)}/* --muted on the 16% tint is 4.1:1 in dark */
 .builder-item:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
 .builder-no-results{font-size:var(--fs-sm);color:var(--muted);padding:16px;text-align:center}
 .builder-pane .guide-entry{margin-bottom:16px;padding-bottom:16px}
@@ -2901,6 +2904,9 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
      it is the later sibling) keeps a near-pencil tap opening edit instead of re-rolling. */
   .dice-roll::before,.mk-roll::before,.gr-roll::before,.math-roll::before,.est-pill::before,.var-pill::before{
     content:'';position:absolute;left:0;right:0;top:-5px;bottom:-5px}
+  /* Share the expanded tap target with the stale dot; a trailing pseudo-element can wrap alone. */
+  .gr-roll.gr-stale::before{top:-5px;right:0;width:auto;height:auto;border-radius:0;pointer-events:auto;
+    background:radial-gradient(circle at calc(100% - 5.5px) 5.5px,var(--info) 2px,transparent 3px)}
   /* table row handle: wider tap target on touch, always show the grip cue */
   /* min-width, not just width: in an over-constrained table, auto layout treats a
      length on an EMPTY cell as a soft preference and crushes the handle to ~2px;
@@ -12104,10 +12110,9 @@ function render() {
   // banner is actually about to show AND the view is zoomed,
   // so the walk never runs on the common path.
   const seDoc = (seShow && zoomRoot.id != null) ? searchMatchCounts(vp).inDoc : 0;
-  seEl.textContent = searchEmptySay(searchQuery, seDoc, zoomRoot.id != null, !!docLocation.directory);
+  seEl.textContent = searchEmptySay(searchQuery, seDoc, zoomRoot.id != null, !!docLocation.directory, IS_TOUCH);
   seEl.hidden = !seShow;
-  // ...and the way out. The count alone still leaves the reader to work out that zooming out is the
-  // move; this is the same "here is the door" the cross-document list ships (WS-2).
+  // ...and the way out: the count alone leaves the reader to work out that zooming out is the move.
   if (seShow && seDoc > 0) {
     const out = document.createElement('button');
     out.type = 'button'; out.className = 'se-zoomout';
@@ -12123,6 +12128,17 @@ function render() {
     seEl.appendChild(out);
   }
   container.appendChild(seEl);
+  // Touch has no Esc, and a phone's collapsed search box hides its ✕.
+  if (seShow && IS_TOUCH) {
+    const clear = document.createElement('button');
+    clear.type = 'button'; clear.className = 'se-clear';
+    clear.textContent = 'Clear search';
+    clear.addEventListener('mousedown', e => e.preventDefault());
+    clear.addEventListener('click', () => { leaveSearch(); announce('Search cleared'); });
+    if (!seDoc) seEl.appendChild(document.createElement('br'));
+    seEl.appendChild(clear);
+    container.querySelector(':scope > .ghost-row')?.before(seEl);
+  }
 
   measureTops();
   winStart = 0; winEnd = -1;
@@ -30962,8 +30978,8 @@ function renderSeqGenPill(key, g) {
   return `<span class="gr-roll gr-seq${ended ? ' gr-seq-end' : ''}${willRecycle ? ' gr-seq-last' : ''}${seqNote ? ' gr-stale' : ''}" data-key="${escQ(key)}" data-seq="${escQ(g.mode)}" contenteditable="false" tabindex="-1" title="Deck (${escQ(modeLabel)}). ${escQ(left + cta)}"`
     + ` aria-label="Deck (${escQ(modeLabel)}): ${escQ(ariaVal)}${willRecycle ? ' (last card)' : ''}. ${escQ(left + cta)}">`
     + `<span class="gr-ico"><i class="fa-solid fa-clone"></i></span>`
-    + `<span class="gr-result">${escHtml(shown)}</span>`
     + `<span class="gr-edit" role="button" tabindex="-1" aria-label="Edit deck" title="Edit deck"><i class="fa-solid fa-pen" aria-hidden="true"></i></span>`
+    + `<span class="gr-result">${escHtml(shown)}</span>`
     + `</span>`;
 }
 
@@ -31082,9 +31098,9 @@ function renderGrammarPill(key, g) {
   return `<span class="gr-roll${stale || unresNote ? ' gr-stale' : ''}${scopeCls}" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${name ? `{${escQ(name)}}. ${escQ(cta)}` : (oracleBand ? `Oracle (${escQ(oracleBand)}). ${escQ(cta)}` : escQ(cta))}"`
     + ` aria-label="${kindLabel}: ${escQ(shownResult)}. ${escQ(cta)}">`
     + `<span class="gr-ico"><i class="fa-solid fa-shuffle"></i></span>`
+    + `<span class="gr-edit" role="button" tabindex="-1" aria-label="${editLbl}" title="${editLbl}"><i class="fa-solid fa-pen" aria-hidden="true"></i></span>`
     + nameTag
     + `<span class="gr-result${valence}${emptyMark || oracleErr ? ' gr-empty' : ''}">${escHtml(shownResult)}</span>`
-    + `<span class="gr-edit" role="button" tabindex="-1" aria-label="${editLbl}" title="${editLbl}"><i class="fa-solid fa-pen" aria-hidden="true"></i></span>`
     + `</span>`;
 }
 
@@ -41758,13 +41774,13 @@ function searchMatchCounts(vp) {
   (root.children || []).forEach(c => walk(c, seed, vp === root));
   return { inScope, inDoc };
 }
-function searchEmptySay(query, inDoc, zoomed, inNote) {
+function searchEmptySay(query, inDoc, zoomed, inNote, touch) {
   const where = inNote ? 'Nothing in this document matches ' : 'Nothing matches ';
   const head = zoomed && inDoc > 0
     ? 'Nothing in this zoom matches \u201c' + query + '\u201d. '
       + (inDoc === 1 ? '1 match is' : inDoc + ' matches are') + ' elsewhere in this document.'
     : where + '\u201c' + query + '\u201d.';
-  return head + ' Press Esc to clear';
+  return touch ? head : head + ' Press Esc to clear';
 }
 
 // ─── search wiring ────────────────────────────────────────────────────────────
@@ -41814,6 +41830,14 @@ function renderSearchProblems(terms) {
   const el = document.getElementById('sh-invalid');
   if (el) { el.textContent = problems.map(p => p.message).join(' '); el.hidden = !problems.length; }
   return problems;
+}
+
+function leaveSearch() {
+  const sb = document.getElementById('search-box');
+  sb.value = '';
+  applySearch('');
+  sb.blur();
+  restoreChromeReturn(); // back to exactly where the caret stood before the excursion
 }
 
 document.getElementById('search-box').addEventListener('input', function() {
@@ -42154,10 +42178,7 @@ function chipAriaLabel(label) {
 document.getElementById('search-box').addEventListener('keydown', e => {
   if (isImeKey(e)) { e.stopPropagation(); return; }
   if (e.key === 'Escape') {
-    document.getElementById('search-box').value = '';
-    applySearch('');
-    document.getElementById('search-box').blur();
-    restoreChromeReturn(); // back to exactly where the caret stood before the excursion
+    leaveSearch();
   } else if (e.key === 'ArrowDown') {
     // step from the search field into the outline: first match while filtering,
     // else the first displayed point

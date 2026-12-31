@@ -253,10 +253,9 @@ function render() {
   // banner is actually about to show AND the view is zoomed,
   // so the walk never runs on the common path.
   const seDoc = (seShow && zoomRoot.id != null) ? searchMatchCounts(vp).inDoc : 0;
-  seEl.textContent = searchEmptySay(searchQuery, seDoc, zoomRoot.id != null, !!docLocation.directory);
+  seEl.textContent = searchEmptySay(searchQuery, seDoc, zoomRoot.id != null, !!docLocation.directory, IS_TOUCH);
   seEl.hidden = !seShow;
-  // ...and the way out. The count alone still leaves the reader to work out that zooming out is the
-  // move; this is the same "here is the door" the cross-document list ships (WS-2).
+  // ...and the way out: the count alone leaves the reader to work out that zooming out is the move.
   if (seShow && seDoc > 0) {
     const out = document.createElement('button');
     out.type = 'button'; out.className = 'se-zoomout';
@@ -272,6 +271,17 @@ function render() {
     seEl.appendChild(out);
   }
   container.appendChild(seEl);
+  // Touch has no Esc, and a phone's collapsed search box hides its ✕.
+  if (seShow && IS_TOUCH) {
+    const clear = document.createElement('button');
+    clear.type = 'button'; clear.className = 'se-clear';
+    clear.textContent = 'Clear search';
+    clear.addEventListener('mousedown', e => e.preventDefault());
+    clear.addEventListener('click', () => { leaveSearch(); announce('Search cleared'); });
+    if (!seDoc) seEl.appendChild(document.createElement('br'));
+    seEl.appendChild(clear);
+    container.querySelector(':scope > .ghost-row')?.before(seEl);
+  }
 
   measureTops();
   winStart = 0; winEnd = -1;

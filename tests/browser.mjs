@@ -7934,6 +7934,59 @@ test('#1894 a calendar weekday name renders as text in the agenda Week header, n
   await pg.close();
 });
 
+// A phone has no Esc and its collapsed search box hides the ✕, so an empty result carries its own way
+// out. Real taps, with the box focused, with it collapsed, and inside a zoom that hides the match.
+test('touch empty search offers one tap to clear, before New point', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.evaluate(() => {
+    const mk = (t, kids = []) => { const n = mkNode(t); n.type = 'ul'; n.children = kids; return n; };
+    root.children = [mk('Garden', [mk('Order seeds')]), mk('Admin', [mk('Invoice filed')])];
+    buildIndex(root, null); markDirty(); render();
+  });
+  for (const { q, zoom, collapsed } of [
+    { q: 'zzzz', zoom: false, collapsed: false },
+    { q: 'zzzz', zoom: false, collapsed: true },
+    { q: 'seeds', zoom: true, collapsed: true },
+  ]) {
+    const at = JSON.stringify({ q, zoom, collapsed });
+    await pg.evaluate(z => { zoomRoot.to(z ? root.children[1].id : null); render(); }, zoom);
+    await settle(pg);
+    await pg.locator('#search-box').tap();
+    await pg.keyboard.type(q);
+    await waitFn(pg, want => searchQuery === want, q);
+    if (collapsed) await pg.evaluate(() => document.getElementById('search-box').blur());
+    await settle(pg);
+    const shown = await pg.evaluate(() => {
+      const box = s => document.querySelector(s)?.getBoundingClientRect();
+      const e = document.getElementById('search-empty');
+      const clear = box('.se-clear'), out = box('.se-zoomout'), ghost = box('.ghost-row');
+      return { hidden: e.hidden, text: e.textContent, height: clear?.height, bottom: clear?.bottom,
+        left: clear?.left, right: clear?.right, ghostTop: ghost?.top, ghostHeight: ghost?.height,
+        cross: getComputedStyle(document.getElementById('search-clear')).display !== 'none',
+        showAll: !!out, apart: !out || out.right <= clear?.left || out.bottom <= clear?.top };
+    });
+    const saw = at + ' ' + JSON.stringify(shown);
+    assert.equal(shown.hidden, false, saw);
+    assert.doesNotMatch(shown.text, /\bEsc\b/, 'names no key a phone lacks: ' + saw);
+    assert.ok(shown.height >= 36 && shown.left >= 0 && shown.right <= 390, 'a real tap target on screen: ' + saw);
+    assert.ok(shown.ghostHeight > 0 && shown.bottom <= shown.ghostTop, 'above New point: ' + saw);
+    assert.equal(shown.cross, !collapsed, 'precondition: the collapsed box hides its own ✕: ' + saw);
+    assert.equal(shown.showAll, zoom, 'Show all stays, only when the zoom hides a match: ' + saw);
+    assert.ok(shown.apart, 'the two buttons do not overlap: ' + saw);
+    await pg.locator('.se-clear').tap({ timeout: 3000 });
+    await settle(pg);
+    const after = await pg.evaluate(() => ({
+      query: searchQuery, box: document.getElementById('search-box').value,
+      searching: document.activeElement === document.getElementById('search-box'),
+      editing: !!document.querySelector('[data-editing]'), zoomed: zoomRoot.id != null,
+      rows: document.querySelectorAll('.node-content[data-id]').length > 0,
+      button: !!document.querySelector('.se-clear'),
+    }));
+    assert.deepEqual(after, { query: '', box: '', searching: false, editing: false, zoomed: zoom, rows: true, button: false }, at);
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
 // 66. #1509 — a search while ZOOMED counted only inside the zoom and said nothing about it. The
 // announcement and the empty state both did it. Driven, because the defect is the gap between a
 // number and what the reader thinks it covers: the counter was correct for its own scope, so no
@@ -9772,6 +9825,65 @@ test('#1881 a swipe or long-press move on a point not being edited stays out of 
     'the bullet menu Move down reorders without entering edit');
   assert.deepEqual(pageErrors, [], 'no page errors on the touch surface');
   await touchCtx.close();
+});
+
+// A generated pill is inline and may span lines. A re-roll made its result inline-block for the pop, so
+// the line could break around it and leave the pill's edge as an empty capsule. Sweep widths 1px at a time.
+test('grammar fragments: every piece of a generated pill holds words, and a long one still wraps', { skip: skip() }, async () => {
+  for (const [device, open] of [['desktop', fresh], ['touch', touchPage]]) {
+    const pg = await open();
+    await pg.evaluate(() => {
+      const line = 'the old lighthouse keeper counted nine ships before the fog came in';
+      root.children = [
+        'An omen for the evening {owl | owl}.',
+        `Omen {${line} | ${line}}.`,
+        // At the end of a mixed line the trailing pencil can wrap by itself, unlike before punctuation.
+        'Roll {2d6+3}, cost {= 12*4}, stock {gold := 250}, wait {est: 5 to 10}, omen {hare | hare}'
+      ].map(t => mkNode(t));   // equal arms: the result is fixed
+      buildIndex(root, null); markDirty(); render();
+      root.children.forEach(n => promoteInlineShorthand(n));
+      buildIndex(root, null); markDirty(); render(); document.activeElement?.blur();
+    });
+    await settle(pg);
+    const seen = await pg.evaluate(() => [...document.querySelectorAll('#outline .node-content .gr-roll')].flatMap((pill, i) => {
+      const el = pill.closest('.node-content'), css = el.style.cssText;
+      const textRects = n => { const r = document.createRange(); r.selectNodeContents(n); return [...r.getClientRects()].filter(q => q.width > 1); };
+      const label = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+      const result = pill.querySelector('.gr-result').firstChild;
+      const inside = (q, f) => { const x = (q.left + q.right) / 2, y = (q.top + q.bottom) / 2; return x > f.left && x < f.right && y > f.top && y < f.bottom; };
+      const at = w => { el.style.cssText = `flex:none;max-width:none;width:${w}px`; return el.getBoundingClientRect(); };
+      const out = ['', 'gr-stale', 'gr-rolled'].map(state => {
+        if (state) pill.classList.add(state);
+        const fades = +getComputedStyle(result.parentNode).opacity < 1;   // the pop's first frame: opacity shows on inline text, a transform does not
+        const left = at(1000).left, fit = Math.round(pill.getBoundingClientRect().right - left);   // the width the short pill just fits
+        const [from, to] = i === 1 ? [200, 320] : [fit - 30, fit + 50];
+        const empty = [], spill = [], split = new Set(), besideLabel = new Set();
+        for (let w = to; w >= from; w--) {
+          const box = at(w), frags = [...pill.getClientRects()], words = textRects(result);
+          if (frags.some(f => !words.some(q => inside(q, f)))) empty.push(w);
+          if (words.some(q => q.right > box.right + 1)) spill.push(w);   // the words, not the cloned border
+          split.add(frags.length > 1);
+          besideLabel.add((frags[0].top + frags[0].bottom) / 2 < textRects(label)[0].bottom);
+        }
+        if (state) pill.classList.remove(state);
+        return { pill: ['short', 'long', 'terminal'][i], state: state || 'fresh', fades, empty, spill, split: [...split], besideLabel: [...besideLabel] };
+      });
+      el.style.cssText = css;
+      return out;
+    }));
+    assert.equal(seen.length, 9, 'precondition: all three pills measured fresh, stale and re-rolled');
+    for (const r of seen) {
+      const who = `${device} ${r.pill} ${r.state}`, long = r.pill === 'long';
+      assert.deepEqual(r.empty, [], `${who}: no piece without words, at any width`);
+      assert.deepEqual(r.spill, [], `${who}: no words past the text box, at any width`);
+      assert.equal(r.fades, r.state === 'gr-rolled', `${who}: only a re-roll fades its result in`);
+      assert.deepEqual(r.split, [long], `${who}: only the sentence splits`);
+      assert.deepEqual(r.besideLabel, long ? [true] : [true, false],
+        `${who}: ${long ? 'the sentence starts on the line it belongs to' : 'the sweep must cross the wrap, or it proved nothing'}`);
+    }
+    assert.deepEqual(pageErrors, []);
+    await pg.context().close();
+  }
 });
 
 // #1826 — reflow at 320px (WCAG 1.4.10, the 400% case of 1280x1024): a long pill was nowrap and

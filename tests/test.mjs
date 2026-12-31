@@ -2049,6 +2049,11 @@ test('#1509 the empty state says what the zoom is hiding, and only then', () => 
     'the workspace wording names the document');
   assert.equal(E('x', 0, true, false), 'Nothing matches “x”. Press Esc to clear',
     'zoomed with nothing elsewhere is not blamed on the zoom');
+  // Touch has no Esc: the same sentences without the key. render() adds a Clear search button there.
+  assert.equal(E('x', 0, false, false, true), 'Nothing matches “x”.');
+  assert.equal(E('x', 0, false, true, true), 'Nothing in this document matches “x”.');
+  assert.equal(E('x', 2, true, false, true),
+    'Nothing in this zoom matches “x”. 2 matches are elsewhere in this document.');
 });
 
 test('#1509 the count, the empty state and the way out are all wired', () => {
@@ -2056,8 +2061,10 @@ test('#1509 the count, the empty state and the way out are all wired', () => {
   assert.match(fnBody(_src, 'applySearch'), /searchScopeSay\(n, docN, zoomRoot\.id != null\)/,
     'the announcement uses the scope-aware sentence');
   const rend = fnBody(_src, 'render');
-  assert.match(rend, /searchEmptySay\(searchQuery, seDoc, zoomRoot\.id != null, !!docLocation\.directory\)/,
+  assert.match(rend, /searchEmptySay\(searchQuery, seDoc, zoomRoot\.id != null, !!docLocation\.directory, IS_TOUCH\)/,
     'and so does the empty state');
+  assert.match(rend, /if \(seShow && IS_TOUCH\) \{[\s\S]{0,120}className = 'se-clear'/,
+    'Clear search is for touch only: a desktop has Esc and a visible ✕');
   // the document count is paid for ONLY when the banner is about to show AND the view is zoomed,
   // so the common path keeps the walk it always had
   assert.match(rend, /const seDoc = \(seShow && zoomRoot\.id != null\) \? searchMatchCounts\(vp\)\.inDoc : 0;/,
