@@ -18654,6 +18654,80 @@ test('#1657 a := declaration sees its own point and ancestor props (collectVars,
   }
 });
 
+// Fixed observations from f2002898. The traversal oracle below shares the resolver and cannot catch its drift.
+test('variable replay: missing reads, ordered diamond, cycles and retained reverse edges', () => {
+  const ctx = c._context, orig = ctx.evalMath;
+  const defs = {
+    top: 'left + right', left: 'late + 1', right: 'late + 2', self: 'self + 1', a: 'b', b: 'a',
+    local: 'late + die', die: 'd6', word: 'pick', broken: 'absent',
+  };
+  const tail = [['die', 4], ['local', 24], ['word', 'fox']];
+  let evals = 0, draws = 0, prev;
+  ctx.evalMath = (...args) => { evals++; return orig(...args); };
+  c.setRandom(() => { draws++; return 0; });
+  function step(patch, count, expected) {
+    Object.assign(defs, patch);
+    const args = [defs, { die: '04', word: 'fox' }, Object.keys(defs), { local: { late: 20 } }];
+    evals = 0;
+    const r = ctx.resolveVarDefs(...args, prev, Object.keys(patch));
+    assert.equal(evals, count);
+    assert.deepEqual(Object.entries(r.resolved), [...expected, ...tail]);
+    assert.deepEqual([...r.cycles], ['self', 'a', 'b']);
+    if (prev) assert.equal(r.rev, prev.rev);
+    const fresh = ctx.resolveVarDefs(...args);
+    for (const key of ['resolved', 'memo', 'deps']) assert.deepEqual(Object.entries(r[key]), Object.entries(fresh[key]));
+    assert.deepEqual([...fresh.cycles], [...r.cycles]);
+    assert.equal(draws, 0);
+    prev = r;
+    return r;
+  }
+  try {
+    const first = step({}, 8, []);
+    assert.deepEqual(Object.keys(first.memo), ['left', 'top', 'right', 'self', 'b', 'a', 'die', 'local', 'word', 'broken']);
+    assert.equal(first.memo.broken, undefined);
+    assert.deepEqual(host(first.deps.left), { gets: [], seen: ['late', 'late'] });
+    assert.deepEqual(host(first.deps.local), { gets: ['die'], seen: ['die', 'die', 'die'] });
+    const next = step({ late: '5' }, 4, [['late', 5], ['left', 6], ['right', 7], ['top', 13]]);
+    assert.deepEqual(host(next.deps.top), { gets: ['left', 'right'], seen: ['left', 'left', 'left', 'right', 'right', 'right'] });
+    step({ left: '2' }, 2, [['left', 2], ['late', 5], ['right', 7], ['top', 9]]);
+    assert.deepEqual([...next.rev.late], ['left', 'right']); // the old left edge survives replacement
+    step({ late: '9' }, 4, [['left', 2], ['late', 9], ['right', 11], ['top', 13]]);
+  } finally {
+    ctx.evalMath = orig;
+    c.resetRandom();
+  }
+});
+
+test('variable replay: token snapshots replace pack and frozen picks without leaking faces or distributions', () => {
+  const root = c.mkRoot(), n = c.mkNode('[[var:a]] [[var:b]] [[var:c]] [[var:d]] [[var:e]] [[var:f]]');
+  root.plugins = [{ id: 'p', vars: [{ name: 'price', kind: 'pick', expr: 'd6', rolled: '6' }] }];
+  n.vars = [
+    { key: 'a', name: 'price', expr: 'd6', kind: 'pick', rolled: '2', faces: [2] },
+    { key: 'b', name: 'price', expr: '' },
+    { key: 'c', name: 'cost', expr: '2 to 6', kind: 'dist', seed: 72 },
+    { key: 'd', name: 'price', expr: '5' },
+    { key: 'e', name: 'price', expr: '' },
+    { key: 'f', name: 'cost', expr: '7' },
+  ];
+  root.children.push(n);
+  const final = [['price', 5], ['cost', 7]];
+  assert.deepEqual(Object.entries(c.collectVars(root)), final);
+  c._context.__vdRoot = root;
+  vm.runInContext('root = __vdRoot; buildIndex(root); resetDocCaches();', c._context);
+  try {
+    const pos = c.renderPosVarMaps(n);
+    assert.deepEqual([...pos].map(([key, map]) => [key, map.price]), [['a', 6], ['b', 2], ['c', 2], ['d', 2], ['e', 5], ['f', 5]]);
+    assert.deepEqual({ ...c.varDistsOf(pos.get('d')) }, { price: n.vars[0], cost: n.vars[2] });
+    assert.deepEqual({ ...c.varDistsOf(pos.get('e')) }, { cost: n.vars[2] });
+    for (const map of [c.collectVars(), c.varMapAt(n)]) {
+      assert.deepEqual(Object.entries(map), final);
+      assert.equal(c.varDistsOf(map), null);
+    }
+  } finally {
+    vm.runInContext('root = mkRoot(); buildIndex(root); resetDocCaches();', c._context);
+  }
+});
+
 // A seeded document: nested, with redeclarations of a small name pool (shadowing), typed and
 // untyped, pick and distribution declarations, cycles (a := b + 1 beside b := a + 1), references,
 // point props a declaration reads (#1657), variable bases, collapsed and done branches, and
