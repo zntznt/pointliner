@@ -8957,6 +8957,33 @@ test('with a window up, no shortcut changes the outline behind it', { skip: skip
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });
+test('#1836 Search and native textareas undo their text without stepping document history', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await behindWindow(pg, null, { focus: null });
+  await pg.evaluate(() => { pushUndo(); root.children[1].text = 'Later'; markDirty(); render(); });
+  await pg.keyboard.press('Control+z'); await settle(pg);
+  const history = () => pg.evaluate(() => [root.children[1].text, undoStack.length, redoStack.length]);
+  assert.deepEqual(await history(), ['Two!', 1, 1], 'both document directions are live');
+
+  for (const id of ['search-box', 'plain-textarea']) {
+    if (id === 'search-box') await pg.keyboard.press('Control+f');
+    else await pg.evaluate(id => {
+      const field = document.createElement('textarea');
+      field.id = id; document.body.append(field); field.focus();
+    }, id);
+    const state = () => pg.evaluate(() => [document.activeElement.id, document.activeElement.value]);
+    await pg.keyboard.type('T'); await settle(pg);
+    assert.deepEqual(await state(), [id, 'T']);
+    for (const [key, value] of [['Control+z', ''], ['Control+y', 'T']]) {
+      await pg.keyboard.press(key); await settle(pg);
+      assert.deepEqual(await history(), ['Two!', 1, 1], id + ': ' + key);
+      assert.deepEqual(await state(), [id, value], id + ': native ' + key);
+    }
+    await pg.keyboard.press('Control+Shift+z'); await settle(pg);
+    assert.deepEqual(await history(), ['Two!', 1, 1], id + ': alternate redo');
+  }
+  assert.deepEqual(pageErrors, []);
+});
 test('a point menu under a resting mouse changes no shortcut, and one you are in answers for its own point', { skip: skip() }, async () => {
   const pg = await fresh();
   const rest = async t => { await pg.mouse.move(2, 2); await pg.locator('.node-row', { hasText: t }).first().locator('.bullet').hover(); await waitFn(pg, () => bpop.classList.contains('on')); };

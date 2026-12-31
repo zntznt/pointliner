@@ -49949,6 +49949,11 @@ function builderStepBack() {
   else closeBuilder(true);
 }
 
+// Points and table cells take text but use document history. A rebuilt strip delegates until its first edit.
+function nativeFieldOwnsHistory({ tag, takesText, strip, typed }) {
+  if (tag === 'TEXTAREA') return !strip || typed === true;
+  return tag === 'INPUT' && takesText === true;
+}
 document.addEventListener('keydown', e => {
   if (isImeKey(e)) return;
   const ctrl = e.ctrlKey || e.metaKey;
@@ -50031,7 +50036,8 @@ document.addEventListener('keydown', e => {
   // panel's collapse / task-toggle rows work when you're navigating rows.
   // Skip entirely when a plain text input (search box, dialog field) has focus, so a stale
   // row cursor can't be acted on from an unrelated field.
-  const inTextInput = (() => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'); })();
+  const active = document.activeElement;
+  const inTextInput = active?.tagName === 'INPUT' || active?.tagName === 'TEXTAREA';
   const kbdTargetId = () => menuPointId() ?? pointEdit.id ?? pointSelection.cursor ?? pointSelection.anchor;
   if (!inTextInput) {
     // ⌘/Ctrl+. collapse · ⌘/Ctrl+, expand — from the cursor state (the edit-context handler
@@ -50090,13 +50096,16 @@ document.addEventListener('keydown', e => {
   // Some browsers reserve these for tab switching and won't deliver the event — the toolbar
   // control (and the menu) is the reliable path; this is a best-effort accelerator.
   if (ctrl && !e.shiftKey && !e.altKey && /^Digit[1-6]$/.test(e.code)) { e.preventDefault(); collapseToLevel(+e.code.slice(5)); return; }
-  if (ctrl && !e.shiftKey && e.key==='z') { e.preventDefault(); undo(); }
-  // Accept both 'z' and 'Z' for Ctrl/Cmd+Shift+Z redo: with Ctrl held, browsers report
-  // the LOWERCASE key even though Shift is down. Undo above already uses lowercase 'z'. (#827)
-  if (ctrl && (e.key==='y' || (e.shiftKey && (e.key==='z' || e.key==='Z')))) { e.preventDefault(); redo(); }
-  // multi-select shortcuts. #1617: never from a field that takes text (takesTypedText): there the
-  // three chords are the field's own, for its own text.
   const fieldOwnsClipboard = takesTypedText(document.activeElement);
+  const fieldOwnsHistory = nativeFieldOwnsHistory({
+    tag: active?.tagName, takesText: fieldOwnsClipboard,
+    strip: active?.tagName === 'TEXTAREA' && active.classList.contains('cap-input'),
+    typed: active?.dataset?.typed === '1',
+  });
+  if (!fieldOwnsHistory) {
+    if (ctrl && !e.shiftKey && e.key==='z') { e.preventDefault(); undo(); }
+    if (ctrl && (e.key==='y' || (e.shiftKey && (e.key==='z' || e.key==='Z')))) { e.preventDefault(); redo(); }
+  }
   if (ctrl && e.key==='c' && !e.shiftKey && pointSelection.size > 0 && !fieldOwnsClipboard) { e.preventDefault(); copySelection(); }
   if (ctrl && e.key==='x' && pointSelection.size > 0 && !fieldOwnsClipboard) { e.preventDefault(); cutSelection(); }
   if (ctrl && e.key==='v' && nodeClipboard && pointEdit.id == null && !fieldOwnsClipboard) {

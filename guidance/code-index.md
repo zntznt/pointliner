@@ -3761,6 +3761,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `openBuilder`
 - `builderStepBack` — Escape in All commands: out of the form that is open, else out of the window.
 
+[`src/core/history-keys.mjs`](../src/core/history-keys.mjs)
+
+- `nativeFieldOwnsHistory` — Points and table cells take text but use document history. A rebuilt strip delegates until its first edit.
+
 [`src/legacy/chrome-boot-builder-autosave/shortcuts-and-print.js`](../src/legacy/chrome-boot-builder-autosave/shortcuts-and-print.js)
 
 - `setPrinting`
