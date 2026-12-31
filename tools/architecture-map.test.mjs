@@ -233,21 +233,22 @@ test('the document owns its tree, live index and cache lifecycle before any cach
   checkOwner(read(part('bindings')), ['fileBinding', 'docLocation']);
 });
 
+function checkPart(code, owners, allowed, writes = []) {
+  const scope = parseSource(code, 'module').scopeManager.scopes.find(s => s.type === 'module');
+  for (const name of owners) assert.ok(scope.set.has(name), 'missing owner: ' + name);
+  const deps = new Set(allowed.trim().split(/\s+/));
+  for (const ref of scope.through) {
+    const name = ref.identifier.name;
+    assert.ok(deps.has(name), 'unexpected dependency: ' + name);
+    assert.ok(!ref.isWrite() || writes.includes(name), 'unexpected write: ' + name);
+  }
+  return scope;
+}
+
 test('document data owns computation, not editor effects or cache registration order', () => {
   const read = path => readFileSync(new URL('../src/legacy/' + path + '.js', import.meta.url), 'utf8');
   const data = part => read('document-model/' + part);
-  function check(code, owners, allowed, writes = []) {
-    const scope = parseSource(code, 'module').scopeManager.scopes.find(s => s.type === 'module');
-    for (const name of owners) assert.ok(scope.set.has(name), 'missing owner: ' + name);
-    const deps = new Set(allowed.trim().split(/\s+/));
-    for (const ref of scope.through) {
-      const name = ref.identifier.name;
-      assert.ok(deps.has(name), 'unexpected dependency: ' + name);
-      assert.ok(!ref.isWrite() || writes.includes(name), 'unexpected write: ' + name);
-    }
-  }
-
-  const references = code => check(code, ['countVarRefs', 'typedVarDeclSnapshot', 'shadowedDeclKeys',
+  const references = code => checkPart(code, ['countVarRefs', 'typedVarDeclSnapshot', 'shadowedDeclKeys',
     'exprNamesVar', 'orphanedVarRefCount'], 'Object Set String root');
   const refs = data('variable-references');
   references(refs);
@@ -255,25 +256,100 @@ test('document data owns computation, not editor effects or cache registration o
   assert.throws(() => references(refs + '\nroot = null;'), /unexpected write: root/);
   assert.throws(() => references(refs.replace('function countVarRefs', 'function moved')), /missing owner: countVarRefs/);
 
-  check(data('variable-collection'), ['collectVars', 'varMapAt', 'varDeclIndex', '_varsCacheVer',
+  checkPart(data('variable-collection'), ['collectVars', 'varMapAt', 'varDeclIndex', '_varsCacheVer',
     '_varsCached', '_varCycles', '_varShadowedKeys', '_varActiveExprs'],
     `Map Object Set String _varsVer attachVarDists collectNodeDecls exprNamesVar isVarBase packVarDefs
      resolveNodeScope resolveVarDefs root shadowedDeclKeys undefined varBaseDefsMemo varLaneRec`);
-  check(data('variable-resolution'), ['resolveVarDefs', 'renderPosVarMaps', 'collectNodeDecls'],
+  checkPart(data('variable-resolution'), ['resolveVarDefs', 'renderPosVarMaps', 'collectNodeDecls'],
     `Array Map Object Proxy String _varsVer ancestorsOf evalMath exprNamesVar isVarBase resolveNodeScope
      undefined varBaseDefsMemo varDeclIndex varDeclResolved varDeclState`);
   // Seeded simulation temporarily swaps the session generator, restoring it in finally.
-  check(data('aggregate-expressions'), ['checkQuery', 'expandAggExpr'],
+  checkPart(data('aggregate-expressions'), ['checkQuery', 'expandAggExpr'],
     `EST_N Infinity JSON Math Number SIM_MAX SIM_WORK_MAX String _sessionRng _simMemo aggregateChildren
      aggregateVarBaseColumn allSequences collectLinks collectVars distChanceOver distChanceUnder distQuantile
      evalMath faceAt foldAggCase hashSeedStr hypergeomAtLeast parseDice parseSearchQuery queryMatchesNode
      queryReduceFolder queryReduceMemo replaceConvert resolveScopeDepth rngFromSeed root sampleGenerator
      simDiceCost simulateChance subtreeWords undefined unitTable varDistDraw varDistRec varRollFaces`, ['_sessionRng']);
-  check(data('aggregate-diagnostics'), ['firstEmptyRollup', 'queryReducerLeaf', 'mathPrepassErrs'],
+  checkPart(data('aggregate-diagnostics'), ['firstEmptyRollup', 'queryReducerLeaf', 'mathPrepassErrs'],
     'Infinity RegExp String childPropNumber collectScoped expandAggExpr foldAggCase isFinite resolveScopeDepth undefined');
   const editor = parseSource(read('math-variables-authoring/variable-ripple'), 'module').ast;
   assert.deepEqual(editor.body.map(fn => fn.id?.name), ['warnVarDeclRipple', 'freezeOrphanNote']);
   const registrations = parseSource(read('units-appearance-dates/variable-cache-registration'), 'module').ast;
   assert.deepEqual(registrations.body.map(s => [s.expression.callee.name, s.expression.arguments[0].value]),
     ['varMapAt', 'renderPosVarMaps', 'collectVars'].map(name => ['regDocCache', name]));
+});
+
+test('engine parts keep their owners, direct dependencies and registry initialization order', () => {
+  const read = path => readFileSync(new URL('../src/' + path, import.meta.url), 'utf8');
+  const parts = {
+    'dice-rolls': [['_sessionRng', 'srand', 'rollParsed', 'diceFaces'],
+      'Array Math Number markDirty rngFromSeed root'],
+    'grammar-expansion': [['GRAMMAR_OUTPUT_CAP', 'expandTemplate', 'pickWeightedAlt'],
+      'MATH_DICE_RE Math RegExp String _VAR_PROBE evalMath mathHasDice resolveBrace srand undefined'],
+    'grammar-conditions': [['condParts', 'condAttempt', 'strCondVerdict'],
+      `Math NaN Object Set String braceAttemptReason formatVarValue isNaN isQuotedLiteral
+       mathErrorReason mathReasonPhrase splitTopLevel undefined`],
+    'grammar-runs': [['resolveBrace', 'expandRule', 'runGrammar', 'rollPickRecord'],
+      `Array Object Proxy String VAR_DISTS_KEY braceClaim collectRules collectVars diceFaces
+       diceMathRoll diceShaped expandTemplate matchBrace mathHasDice parseDice parseRules parseVersus
+       pickWeightedAlt rollParsed rollVersus splitTopLevel walkMarkov`],
+    'math-evaluation': [['evalMath'],
+      `FN1 FN2 FN3 MATH_CONSTS Math NaN compareMathNumbers dueDateToday isNaN noiseSnap parseFloat
+       snappedSum`],
+    'brace-attempts': [['GENERATE_FORM_HINT', 'FAMILY_NAME_CUE', 'familyNameAttempt'],
+      'Object RegExp String'],
+    'brace-kind-helpers': [['BRACE_ATTEMPT', 'braceMarker', 'keywordKindReason', 'templateReason'],
+      `DICE_ATTEMPT EMPTY_STUB_FORM FAMILY_NAME_CUE Object deckSearchHint diceShaped dottedVarParts
+       firstInvalidTemplateBody makeGrammarRoll oracleOdds oracleParts resolveDottedVar
+       templateAttempt undefined varKey`],
+    'brace-kinds': [['BRACE_KINDS'],
+      `BARE_KEYWORD_REASON DICE_ATTEMPT FAMILY_NAME_CUE GENERATE_FORM_HINT GRAMMAR_OUTPUT_CAP Math
+       REPEAT_KEYWORD_RE String altWeight ancestorsOf anonGrammarToken applyMods braceBodyIsEmptyStub
+       braceMarker braceRefResolves bracedDiceParts bracedModParts classifyBraceBody collectVars
+       colonlessGenerateKeyword colonlessKeywordPick condAttempt condAttemptReason condParts
+       cookieNode countParts dateDeclParts dateFormsHint dealHits deckSearchHint deckTable
+       diceArithProbe diceMathRoll diceShaped diceish displayVarToken dottedVarReads estNewSeed
+       estParts evalMath evalMathLikePill expandAggExpr expandRule expandTemplate familyNameAttempt
+       fieldModParts fieldParts firstInvalidTemplateBody formatDist formatVarValue freezeDiceInExpr
+       isNaN isQuotedLiteral keywordCommitted keywordKindReason makeDiceRoll makeEstRoll
+       makeGrammarRoll makeMathResult makeSeqGen makeTypedMarkovRoll markovParts mathErrorReason
+       mathHabitPhrase mathHasDice mathPrepassErrs mathReasonPhrase mathUnknownName modParts
+       oracleOdds oracleOddsBody oracleParts ownKey parseActionPill parseAlt parseDice parseDueDate
+       parseMeter parseVarDecl parseVersus pickFromQuery pickWeightedAlt propDeclParts queryHits
+       queryHitsFolder queryKey queryParts queryRows repeatParts resetDocCaches resolveDottedVar
+       resolveField resolveNodeScope rollParsed rollParts rollPickRecord rollVersus root ruleDeclParts
+       sampleUncertain seqDeclParts seqKey seqParts setDateProp setProp shuffledIndices splitCondTop
+       splitTopLevel srand strCondVerdict templateAttempt templateReason undefined varDeclKind
+       varDistRec varKey versusText versusValid weightedOrder`],
+    'brace-dispatch': [['withBraceWalk', 'braceClaim', 'braceKindOf', 'classifyBraceBody'],
+      'BRACE_ATTEMPT BRACE_KINDS String _sessionRng']
+  };
+  const path = name => 'legacy/engines/' + name + '.js';
+  const expected = Object.keys(parts).map(path);
+  function checkOrder(files) {
+    const start = files.indexOf(expected[0]);
+    assert.deepEqual(files.filter(f => f.startsWith('legacy/engines/')), expected, 'engine order');
+    assert.deepEqual(files.slice(start, start + expected.length), expected, 'split engines');
+  }
+  const files = JSON.parse(read('manifest.json'));
+  checkOrder(files);
+  const swapped = files.slice();
+  const i = files.indexOf(path('brace-kinds'));
+  [swapped[i - 1], swapped[i]] = [swapped[i], swapped[i - 1]];
+  assert.throws(() => checkOrder(swapped), /engine order/);
+
+  function check(name, code) {
+    const scope = checkPart(code, ...parts[name]);
+    if (name !== 'brace-kinds') return;
+    // Only the three helper values are read directly. Other references belong to callbacks.
+    assert.deepEqual([...scope.set.keys()], ['BRACE_KINDS']);
+    const eager = scope.through.filter(r => r.from === scope).map(r => r.identifier.name);
+    assert.deepEqual([...new Set(eager)].sort(), ['braceMarker', 'keywordKindReason', 'templateReason'],
+      'registry initialization');
+  }
+  for (const name of Object.keys(parts)) check(name, read(path(name)));
+  const registry = read(path('brace-kinds'));
+  assert.throws(() => check('brace-kinds', registry + '\n() => render();'), /unexpected dependency: render/);
+  assert.throws(() => check('brace-kinds', registry + '\nroot;'), /registry initialization/);
+  assert.throws(() => check('grammar-runs', 'function runGrammar() {}'), /missing owner: resolveBrace/);
 });
