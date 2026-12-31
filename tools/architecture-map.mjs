@@ -17,8 +17,7 @@ export function parseSource(code, sourceType = 'script', visitors = {}) {
   return source;
 }
 
-export function analyze(code) {
-  const source = parseSource(code);
+export function analyze(code, source = parseSource(code)) {
   const banners = source.getAllComments().filter(c => c.type === 'Line' && /^\s*═+ DOMAIN:/.test(c.value));
   if (!banners.length) throw Error('Missing DOMAIN banners');
   const domains = banners.map(c => c.value.split('DOMAIN:')[1].replace(/═+$/, '').trim());
