@@ -41001,6 +41001,40 @@ test('#1833 index walks and subtree removal preserve the surrounding tree', () =
   assert.equal(heightCache.get('sibling'), 32);
 });
 
+test('#1833 rebuilding the live maps in place rebinds reused IDs and forgets old parents', () => {
+  const ctx = loadCores()._context;
+  const { nodeMap, parentMap, nodeById, parentOf, replace } = vm.runInContext(`({
+    nodeMap, parentMap, nodeById, parentOf, replace: tree => { root = tree; buildIndex(root); }
+  })`, ctx);
+  const point = (id, ...children) => ({ id, children });
+  replace(point('old', point('same')));
+  const child = point('same'), tree = point('new', child);
+  replace(tree);
+  assert.equal(vm.runInContext('nodeMap', ctx), nodeMap);
+  assert.equal(vm.runInContext('parentMap', ctx), parentMap);
+  assert.equal(nodeById('same'), child);
+  assert.equal(parentOf('same'), tree);
+  assert.equal(nodeById('old'), null);
+  assert.equal(parentOf('old'), undefined);
+});
+
+test('#1833 edits advance both generations, only a reset clears swap-only entries', () => {
+  const { documentEdits, resetDocCaches, memo, version } = vm.runInContext(
+    '({ documentEdits, resetDocCaches, memo: _qrMemo, version: () => _varsVer })', loadCores()._context);
+  documentEdits.saved();
+  const start = documentEdits.generation, cache = version();
+  const state = () => [documentEdits.generation - start, version() - cache, documentEdits.dirty, memo.has('probe')];
+  memo.set('probe', {});
+  documentEdits.edit();
+  documentEdits.edit();
+  assert.deepEqual(state(), [2, 2, true, true]);
+  resetDocCaches();
+  assert.deepEqual(state(), [2, 3, true, false]);
+  documentEdits.saved();
+  resetDocCaches();
+  assert.deepEqual(state(), [2, 4, false, false]);
+});
+
 // #1639: snapshot undo (and every other root swap) rebuilt the node index on top of the old one, so
 // a point the undo removed stayed reachable through nodeById while absent from the live tree.
 test('#1639 indexTree rebuilds the index from scratch, dropping ids no longer in the tree', () => {
