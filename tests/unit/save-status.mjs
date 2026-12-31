@@ -56,6 +56,9 @@ export function registerSaveStatusTests({ test, c, _src, between }) {
     assert.match(welcome, /Browser saving is unavailable\. Save to a file to keep your work/);
     const saving = between(_src, "id:'saving', cat:'files'", "related:['export'");
     assert.match(welcome, /roll back if an earlier copy is available/);
+    assert.match(saving, /when browser storage is available/);
+    assert.match(saving, /New\?[^.]+File → Recover browser copies[^.]+Download copy/);
+    assert.match(saving, /current document[^.]+File → Restore earlier version/);
     assert.match(saving, /at most one restore point per document/);
     assert.match(saving, /a restore point may not be available/);
     // #1587: "a library of documents" was the banned folder synonym; the pointer to the folder model stays

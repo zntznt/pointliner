@@ -104,8 +104,8 @@ function renderSeqGenPill(key, g) {
   return `<span class="gr-roll gr-seq${ended ? ' gr-seq-end' : ''}${willRecycle ? ' gr-seq-last' : ''}${seqNote ? ' gr-stale' : ''}" data-key="${escQ(key)}" data-seq="${escQ(g.mode)}" contenteditable="false" tabindex="-1" title="Deck (${escQ(modeLabel)}). ${escQ(left + cta)}"`
     + ` aria-label="Deck (${escQ(modeLabel)}): ${escQ(ariaVal)}${willRecycle ? ' (last card)' : ''}. ${escQ(left + cta)}">`
     + `<span class="gr-ico"><i class="fa-solid fa-clone"></i></span>`
-    + `<span class="gr-result">${escHtml(shown)}</span>`
     + `<span class="gr-edit" role="button" tabindex="-1" aria-label="Edit deck" title="Edit deck"><i class="fa-solid fa-pen" aria-hidden="true"></i></span>`
+    + `<span class="gr-result">${escHtml(shown)}</span>`
     + `</span>`;
 }
 
@@ -224,8 +224,8 @@ function renderGrammarPill(key, g) {
   return `<span class="gr-roll${stale || unresNote ? ' gr-stale' : ''}${scopeCls}" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${name ? `{${escQ(name)}}. ${escQ(cta)}` : (oracleBand ? `Oracle (${escQ(oracleBand)}). ${escQ(cta)}` : escQ(cta))}"`
     + ` aria-label="${kindLabel}: ${escQ(shownResult)}. ${escQ(cta)}">`
     + `<span class="gr-ico"><i class="fa-solid fa-shuffle"></i></span>`
+    + `<span class="gr-edit" role="button" tabindex="-1" aria-label="${editLbl}" title="${editLbl}"><i class="fa-solid fa-pen" aria-hidden="true"></i></span>`
     + nameTag
     + `<span class="gr-result${valence}${emptyMark || oracleErr ? ' gr-empty' : ''}">${escHtml(shownResult)}</span>`
-    + `<span class="gr-edit" role="button" tabindex="-1" aria-label="${editLbl}" title="${editLbl}"><i class="fa-solid fa-pen" aria-hidden="true"></i></span>`
     + `</span>`;
 }

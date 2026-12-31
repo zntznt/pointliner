@@ -244,8 +244,15 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `isChildAuditScope` — Explicit children keeps its Explain label but walks the same rows as an implicit scope.
 - `aggHasSkippedValues` — #809: does an aggregated property in `expr` skip a child's NON-EMPTY, non-numeric value?
 - `firstSkippedChildTerm`
+
+[`src/core/aggregation-terms.mjs`](../src/core/aggregation-terms.mjs)
+
 - `foldAggCase` — #1863: the rollup words (reducer names and scope keywords) lowercased, outside "quoted queries".
-- `auditTerms` — Shape only: no document access on the eligibility path. Consume quoted strings
+- `parseAuditTerms` — Shape only: no document access on the eligibility path. Consume quoted strings
+
+[`src/legacy/point-semantics/aggregation-audit.js`](../src/legacy/point-semantics/aggregation-audit.js)
+
+- `auditTerms`
 - `isAuditableAgg`
 - `auditAgg`
 - `auditNonNumericRows` — Once a non-empty invalid value triggers the partial cue, include blank values
@@ -843,7 +850,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `zoomInto`
 - `zoomTo`
 - `returnToAncestor` — Only animate a user retracing the outline, not arbitrary jumps via zoomTo.
-- `ZOOM_TITLE_MIN` — Fit the zoomed point's title inside its max height (--zoom-title-max). Shrink the font
+- `ZOOM_TITLE_MIN` — Fit the zoomed point's title inside its max height (--zoom-title-max): tighten the leading, then
 - `fitZoomTitle`
 
 [`src/legacy/opml-commands-navigation/link-navigation.js`](../src/legacy/opml-commands-navigation/link-navigation.js)
@@ -3274,6 +3281,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `searchDebounce`
 - `applySearch` — Apply a search query and re-render. Heavy keystroke-driven searches go
 - `renderSearchProblems` — The #sh-invalid island: the search box's rendering of searchTermProblems. Returns the problems
+- `leaveSearch`
 
 ## saved searches wiring
 

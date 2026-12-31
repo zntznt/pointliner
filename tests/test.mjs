@@ -1859,7 +1859,7 @@ test('#1428 `check` is app machinery, not a user column — and that half is loa
 // selection behind the scrim and Backspace took the document from 5 points to 1, while focus never
 // left BUTTON.graph-close. Measured again on the File menu. The arrow branch guarded on element
 // TYPE (ae.tagName === 'INPUT') and the Delete/Backspace branch had NO focus guard at all.
-test('#1512 the outline acts on arrows and Delete only when it owns the keyboard', () => {
+test('#1512 the outline acts on arrows, Delete and selection Tab only when it owns the keyboard', () => {
   // the handler is an anonymous listener, so the predicate is sliced by its own markers
   const owns = between(_src, 'const outlineOwnsKeys = ()', '  };');
 
@@ -1886,14 +1886,12 @@ test('#1512 the outline acts on arrows and Delete only when it owns the keyboard
   assert.match(owns, /closest\('#outline, #node-sel-bar'\)/,
     'and so does the outline with its own selection chrome, or bulk delete stops working');
 
-  // BOTH branches ask, or the one with no guard is still the one that deletes points.
+  // Check each branch independently: a missing guard can change the outline from another surface.
   assert.match(_src, /\(e\.key==='Delete' \|\| e\.key==='Backspace'\)[^\n]*&& outlineOwnsKeys\(\)/,
     'the delete branch must ask -- it had no focus guard at all, and it is the destructive one');
   assert.match(_src, /if \(!outlineOwnsKeys\(\)\) return;/, 'and so must the arrow branch');
-  // exactly the two branches ask (the arrow-key one and the destructive one). The declaration is
-  // `const outlineOwnsKeys = () =>` and does not match, so this counts CALL SITES only.
-  const asks = nonEmpty(_src.match(/outlineOwnsKeys\(\)/g) || [], 'outlineOwnsKeys call sites');
-  assert.equal(asks.length, 2, `both branches ask and nothing else does; found ${asks.length}`);
+  assert.match(_src, /e\.key==='Tab' && pointSelection\.size > 0[^\n]*&& outlineOwnsKeys\(\)/,
+    'Tab must not change the depth of a retained range while search has focus');
 });
 
 // #1793: a base grid is an island INSIDE #outline, so containment alone said the outline owned a
@@ -2051,6 +2049,11 @@ test('#1509 the empty state says what the zoom is hiding, and only then', () => 
     'the workspace wording names the document');
   assert.equal(E('x', 0, true, false), 'Nothing matches “x”. Press Esc to clear',
     'zoomed with nothing elsewhere is not blamed on the zoom');
+  // Touch has no Esc: the same sentences without the key. render() adds a Clear search button there.
+  assert.equal(E('x', 0, false, false, true), 'Nothing matches “x”.');
+  assert.equal(E('x', 0, false, true, true), 'Nothing in this document matches “x”.');
+  assert.equal(E('x', 2, true, false, true),
+    'Nothing in this zoom matches “x”. 2 matches are elsewhere in this document.');
 });
 
 test('#1509 the count, the empty state and the way out are all wired', () => {
@@ -2058,8 +2061,10 @@ test('#1509 the count, the empty state and the way out are all wired', () => {
   assert.match(fnBody(_src, 'applySearch'), /searchScopeSay\(n, docN, zoomRoot\.id != null\)/,
     'the announcement uses the scope-aware sentence');
   const rend = fnBody(_src, 'render');
-  assert.match(rend, /searchEmptySay\(searchQuery, seDoc, zoomRoot\.id != null, !!docLocation\.directory\)/,
+  assert.match(rend, /searchEmptySay\(searchQuery, seDoc, zoomRoot\.id != null, !!docLocation\.directory, IS_TOUCH\)/,
     'and so does the empty state');
+  assert.match(rend, /if \(seShow && IS_TOUCH\) \{[\s\S]{0,120}className = 'se-clear'/,
+    'Clear search is for touch only: a desktop has Esc and a visible ✕');
   // the document count is paid for ONLY when the banner is about to show AND the view is zoomed,
   // so the common path keeps the walk it always had
   assert.match(rend, /const seDoc = \(seShow && zoomRoot\.id != null\) \? searchMatchCounts\(vp\)\.inDoc : 0;/,

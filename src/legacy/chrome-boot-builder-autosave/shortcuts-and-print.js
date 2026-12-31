@@ -192,7 +192,8 @@ document.addEventListener('keydown', e => {
   // advertised Esc = zoom out must still fire even though the title/content handlers
   // can't see the key. Runs after the selection-clear above (back-out order, P1-3).
   else if (e.key==='Escape' && zoomRoot.id && pointEdit.id == null && isRowCursorHome(document.activeElement, document.body)) { e.preventDefault(); zoomOut(); }
-  if (e.key==='Tab' && pointSelection.size > 0 && pointEdit.id == null) {
+  // #1836: Ctrl+F can leave a range selected. Tab belongs to search then, not the range.
+  if (e.key==='Tab' && pointSelection.size > 0 && pointEdit.id == null && outlineOwnsKeys()) {
     e.preventDefault();
     if (e.shiftKey) outdentSelected(); else indentSelected();
   }

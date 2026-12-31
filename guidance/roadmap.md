@@ -20,29 +20,14 @@ barrier there, and the per-request rotating token is the only guard. The bridge 
 requests with no, empty or wrong `Authorization` are refused from both roles.
 
 ## Decisions locked
-1. **Positioning: lead with solo-RPG; the engine stays two-family (#515, decided 2026-07-13).**
-   The `{…}`→pill engine keeps both families — GENERATE (dice/grammar/oracles/decks) and COMPUTE
-   (math/rollups/estimates/checks) — and the build order may still interleave them (that is a
-   build-order question, not a pitch). But the **pitch is single-customer**: the README and the
-   first-run framing name the **solo-RPG player** as THE customer, because solo-RPG is the one
-   surface where every feature (dice, oracle, grammar, decks, rollups, checks, journal, agenda) is
-   wanted by the same person at the same moment. The general-outliner framing is **demoted from
-   headline to substrate** ("it is also a sharp computational outliner" as the pleasant surprise).
-   Rationale: two independent product reviews converged on this as the top finding — "balance both"
-   was a build-order instruction masquerading as positioning, and the two-identity pitch is the PKM
-   graveyard (capable, the default for no one). The evidence already leans this way: 13 solo-RPG
-   worked cases in `guide/solo-rpg/` vs zero PKM-specific content, and the PKM flank
-   (outliner + links + search) is commoditized parity against Obsidian/Logseq/Roam, not preference.
-   Costs almost nothing (both engines + the corpus exist); it is a pitch change, not a feature cut.
-   *(Supersedes the former "Direction: balance both" — which conflated build order with positioning.
-   Build-order interleaving of PKM and generative features is unchanged; only the customer the pitch
-   names is now decided.)*
-   **Amended (owner, 2026-07-16/17):** the "THE customer" phrasing mistook the founding problem
-   for the product. **The identity is the substrate — a tool for thought**: an instrument for
-   freeform, adaptable thinking in writing. Solo-RPG is the origin and stays served structurally
-   (the discipline builds general instruments and the table's needs are met as instances of them),
-   but it is provenance, not positioning — docs, copy, and pitches lead with the tool and do not
-   retell the origin story. Canonical statement: `guidance/product-identity.md` §2.
+1. **Positioning: a tool for thinking in writing.** Follow
+   [Product identity §2](product-identity.md#2-the-passion-is-the-substrate-tools-for-thought-owner-2026-07-17)
+   for the README, first run and product copy. Lead with what readers can do in their
+   own writing: restructure a plan, track a changing value or generate a result.
+   Solo play remains a worked example in `guide/solo-rpg/`, not a prerequisite.
+   The owner’s July 16–17, 2026 amendment supersedes the single-audience framing
+   in #515 (July 13). The engine decision stands: GENERATE (dice, grammars, oracles
+   and decks) and COMPUTE (math, rollups, estimates and checks) can advance together.
 2. **Link scope: multi-document Zettelkasten** — a workspace of many notes/files, with
    **cross-file *and* same-file** linking on top.
 3. **Mirrors / cloned items: shelved** — hardest item, conflicts with the strict
@@ -235,8 +220,7 @@ the search box, click to switch+zoom. See `guidance/features.md`.
 ### Interleaving (build order)
 Drop a contained generative feature between the heavy phases — e.g. another `evalMath`
 primitive, a dice/oracle variant, or a grammar feature — so both engine FAMILIES keep moving and
-Phase 1's weight is broken up. (This is a build-order convenience, not a positioning statement:
-per decision #1 the PITCH leads with solo-RPG even while the engine stays two-family.)
+Phase 1's weight is broken up. This is a scheduling choice, not a change in audience.
 
 ### Next directions (June 2026)
 With Phases 0–3 + cross-file links + whole-folder search delivered, the planned roadmap is

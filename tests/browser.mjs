@@ -1677,6 +1677,95 @@ test('a click or a double-click in the big title of an opened point lands on the
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });
+// A heading in the masthead took the browser's own 2em, margins and bold, and a ### child outgrew a ## one.
+test('zoom heading hierarchy: every title level is one size, descendants step down, and editing moves nothing', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const open = async text => {
+    await pg.evaluate(t => { document.activeElement?.blur(); if (zoomRoot.id) zoomTo(null); const n = mkNode(t); n.children = ['# One', '## Two', '### Three', '#### Four'].map(k => mkNode(k));
+      [n, ...n.children].forEach(rederiveFromText); root.children = [n]; buildIndex(root, null); markDirty(); render(); zoomTo(n.id); document.activeElement?.blur(); }, text);
+    await settle(pg);
+  };
+  // What the reader sees: the heading while closed, the raw text's own box while open.
+  const look = sel => pg.evaluate(s => { const box = document.querySelector(s), c = getComputedStyle(box.querySelector('.md-h') || box);
+    return { size: parseFloat(c.fontSize), weight: c.fontWeight, track: c.letterSpacing, lead: c.lineHeight, face: c.fontFamily, opsz: c.fontVariationSettings, height: Math.round(box.getBoundingClientRect().height) }; }, sel);
+  const shutEditor = async () => { await pg.evaluate(() => document.activeElement?.blur()); await settle(pg); };
+  for (const [width, height, size] of [[390, 844, 22], [1280, 800, 30]]) {
+    await pg.setViewportSize({ width, height });
+    let plain = null;
+    for (const text of ['Plan', '# Plan', '## Plan', '### Plan']) {
+      const at = `${width}, ${text}`;
+      await open(text);
+      assert.equal(await pg.locator('.zoom-title .md-h').count(), text === 'Plan' ? 0 : 1, `${at}: precondition, the title is a real heading`);
+      const shut = await look('.zoom-title');
+      plain ??= shut;
+      assert.equal(shut.size, size, `${at}: the title size`);
+      assert.equal(await pg.locator('.zoom-fitted,.zoom-capped').count(), 0, `${at}: a title that fits is left alone`);
+      assert.deepEqual(shut, plain, `${at}: the title looks like a plain one`);
+      const kids = await pg.evaluate(() => nodeById(zoomRoot.id).children.map(k => parseFloat(getComputedStyle(document.querySelector(`.node-content[data-id="${k.id}"] .md-h`)).fontSize)));
+      assert.equal(kids.length, 4, `${at}: four levels measured`);
+      [shut.size, ...kids].forEach((s, i, all) => assert.ok(!i || all[i - 1] - s >= 0.8, `${at}: title, then h1 to h4, step down: ${all}`));
+      assert.ok(kids[3] >= 17, `${at}: h4 is no smaller than body text: ${kids}`);
+      await pg.click('.zoom-title'); await settle(pg);
+      assert.equal(await pg.textContent('.zoom-title[data-editing]'), text, `${at}: the click opened the raw text`);
+      assert.deepEqual(await look('.zoom-title'), shut, `${at}: opening the title moves nothing`);
+      await pg.keyboard.press('End'); await pg.keyboard.type('ned'); await settle(pg);
+      assert.equal(await pg.evaluate(() => nodeById(zoomRoot.id).text), text + 'ned', `${at}: typing reaches the point`);
+      assert.deepEqual(await look('.zoom-title'), shut, `${at}: typing moves nothing`);
+      await shutEditor();
+      assert.deepEqual(await look('.zoom-title'), shut, `${at}: closing the title moves nothing`);
+    }
+    for (const id of await pg.evaluate(() => nodeById(zoomRoot.id).children.map(k => k.id))) {
+      const sel = `.node-content[data-id="${id}"]`, shut = await look(sel);
+      await pg.click(sel); await settle(pg);
+      const raw = await pg.textContent(sel + '[data-editing]');
+      assert.match(raw, /^#/, `${width}: the click opened the raw heading`);
+      assert.deepEqual(await look(sel), shut, `${width}, ${raw}: opening a descendant moves nothing`);
+      await shutEditor();
+    }
+    const long = 'Long title words '.repeat(40).trim(), fitted = [];
+    for (const text of [long, '# ' + long]) {
+      await open(text);
+      const shut = (await look('.zoom-title')).size;
+      assert.ok(shut < size && shut >= 17, `${width}: a long title shrinks to fit: ${shut}`);
+      const h1 = await pg.evaluate(() => parseFloat(getComputedStyle(document.querySelector(`.node-content[data-id="${nodeById(zoomRoot.id).children[0].id}"] .md-h`)).fontSize));
+      assert.ok(shut - h1 >= 0.8, `${width}: a long title still outranks the h1 under it: ${shut}, ${h1}`);
+      // Whole lines, a cue while there is more below, and the end within reach.
+      const cap = await pg.evaluate(() => {
+        const e = document.querySelector('.zoom-title'), c = getComputedStyle(e), box = e.getBoundingClientRect();
+        const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), r = document.createRange(); let last = null; while (w.nextNode()) last = w.currentNode;
+        r.setStart(last, last.length - 1); r.setEnd(last, last.length);
+        const end = () => r.getBoundingClientRect().bottom - box.bottom, hidden = end();
+        e.scrollTop = 1e6; const reached = end(); e.scrollTop = 0;
+        return { lines: (box.height - 1) / parseFloat(c.lineHeight), share: box.height / innerHeight, cue: c.backgroundAttachment, hidden, reached };
+      });
+      assert.ok(cap.lines > 3 && Math.abs(cap.lines - Math.round(cap.lines)) < 0.02, `${width}: the cap cuts no line in half: ${cap.lines}`);
+      assert.ok(cap.share <= 0.401, `${width}: the title keeps to 40% of the window: ${cap.share}`);
+      assert.equal(cap.cue, 'local, scroll', `${width}: a cue says there is more`);
+      assert.ok(cap.hidden > 4 && cap.reached <= 4, `${width}: the end starts hidden and scrolls into view: ${cap.hidden}, ${cap.reached}`);
+      await pg.click('.zoom-title'); await settle(pg);
+      assert.equal((await look('.zoom-title[data-editing]')).size, shut, `${width}: opening a long title keeps its fitted size`);
+      await pg.evaluate(() => { const s = getSelection(); s.selectAllChildren(document.querySelector('.zoom-title')); s.collapseToEnd(); });
+      await pg.keyboard.type('ned'); await settle(pg);
+      assert.equal(await pg.evaluate(() => nodeById(zoomRoot.id).text), text + 'ned', `${width}: the end of a long title can be edited`);
+      const below = await pg.evaluate(() => { const e = document.querySelector('.zoom-title'), r = document.createRange(), t = e.lastChild;
+        r.setStart(t, t.length - 1); r.setEnd(t, t.length); return r.getBoundingClientRect().bottom - e.getBoundingClientRect().bottom; });
+      assert.ok(below <= 4, `${width}: typing at the end stays in view: ${below}`);
+      await shutEditor();
+      fitted.push(shut);
+    }
+    assert.equal(fitted[0], fitted[1], `${width}: a long heading fits like a long plain title`);
+    // Reduced motion gives every property a .01ms transition, so a measuring loop can read the size before its step.
+    const sizes = () => pg.evaluate(() => { const e = document.querySelector('.zoom-title');
+      return Array.from({ length: 50 }, (_, i) => { e.textContent = 'Long title words '.repeat(i + 1); fitZoomTitle(e); return parseFloat(e.style.fontSize); }); });
+    const free = await sizes();
+    assert.ok(free[0] === size && free.at(-1) === fitted[0], `${width}: precondition, from full size to the floor: ${free}`);
+    await pg.emulateMedia({ reducedMotion: 'reduce' });
+    assert.deepEqual(await sizes(), free, `${width}: reduced motion fits every title the same`);
+    await pg.emulateMedia({ reducedMotion: null });
+  }
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
 // The first press swaps in the raw text, so the second falls on whatever slid under the pointer.
 test('a double-click selects the word pressed, exactly, whatever the line hides before it', { skip: skip() }, async () => {
   const pg = await fresh();
@@ -3548,6 +3637,24 @@ test('#1465 the selection bar is reachable, announced, and does not steal Tab', 
   const done = await st();
   assert.equal(done.n, 0, 'Escape clears the selection');
   assert.notEqual(done.active, 'BODY', 'and focus returns to the outline rather than going homeless');
+});
+
+test('#1836 Tab in search moves focus without indenting a retained outline selection', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    root.children = [mkNode('One'), mkNode('Two'), mkNode('Three')];
+    buildIndex(root, null); markDirty(); render();
+    const c = document.querySelectorAll('.node-content[data-id]')[1];
+    enterEdit(c, nodeById(c.dataset.id)); c.focus();
+  });
+  await settle(pg);
+  await pg.keyboard.press('Escape'); await settle(pg);
+  await pg.keyboard.press('Shift+ArrowDown'); await settle(pg);
+  await pg.keyboard.press('Control+f'); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => [document.activeElement.id, pointSelection.size]), ['search-box', 2]);
+  await pg.keyboard.press('Tab'); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => root.children.map(n => n.text)), ['One', 'Two', 'Three']);
+  assert.notEqual(await pg.evaluate(() => document.activeElement.id), 'search-box');
 });
 
 // 22. #1467 — a base cell must edit its SOURCE, not the internal token.
@@ -7827,6 +7934,59 @@ test('#1894 a calendar weekday name renders as text in the agenda Week header, n
   await pg.close();
 });
 
+// A phone has no Esc and its collapsed search box hides the ✕, so an empty result carries its own way
+// out. Real taps, with the box focused, with it collapsed, and inside a zoom that hides the match.
+test('touch empty search offers one tap to clear, before New point', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.evaluate(() => {
+    const mk = (t, kids = []) => { const n = mkNode(t); n.type = 'ul'; n.children = kids; return n; };
+    root.children = [mk('Garden', [mk('Order seeds')]), mk('Admin', [mk('Invoice filed')])];
+    buildIndex(root, null); markDirty(); render();
+  });
+  for (const { q, zoom, collapsed } of [
+    { q: 'zzzz', zoom: false, collapsed: false },
+    { q: 'zzzz', zoom: false, collapsed: true },
+    { q: 'seeds', zoom: true, collapsed: true },
+  ]) {
+    const at = JSON.stringify({ q, zoom, collapsed });
+    await pg.evaluate(z => { zoomRoot.to(z ? root.children[1].id : null); render(); }, zoom);
+    await settle(pg);
+    await pg.locator('#search-box').tap();
+    await pg.keyboard.type(q);
+    await waitFn(pg, want => searchQuery === want, q);
+    if (collapsed) await pg.evaluate(() => document.getElementById('search-box').blur());
+    await settle(pg);
+    const shown = await pg.evaluate(() => {
+      const box = s => document.querySelector(s)?.getBoundingClientRect();
+      const e = document.getElementById('search-empty');
+      const clear = box('.se-clear'), out = box('.se-zoomout'), ghost = box('.ghost-row');
+      return { hidden: e.hidden, text: e.textContent, height: clear?.height, bottom: clear?.bottom,
+        left: clear?.left, right: clear?.right, ghostTop: ghost?.top, ghostHeight: ghost?.height,
+        cross: getComputedStyle(document.getElementById('search-clear')).display !== 'none',
+        showAll: !!out, apart: !out || out.right <= clear?.left || out.bottom <= clear?.top };
+    });
+    const saw = at + ' ' + JSON.stringify(shown);
+    assert.equal(shown.hidden, false, saw);
+    assert.doesNotMatch(shown.text, /\bEsc\b/, 'names no key a phone lacks: ' + saw);
+    assert.ok(shown.height >= 36 && shown.left >= 0 && shown.right <= 390, 'a real tap target on screen: ' + saw);
+    assert.ok(shown.ghostHeight > 0 && shown.bottom <= shown.ghostTop, 'above New point: ' + saw);
+    assert.equal(shown.cross, !collapsed, 'precondition: the collapsed box hides its own ✕: ' + saw);
+    assert.equal(shown.showAll, zoom, 'Show all stays, only when the zoom hides a match: ' + saw);
+    assert.ok(shown.apart, 'the two buttons do not overlap: ' + saw);
+    await pg.locator('.se-clear').tap({ timeout: 3000 });
+    await settle(pg);
+    const after = await pg.evaluate(() => ({
+      query: searchQuery, box: document.getElementById('search-box').value,
+      searching: document.activeElement === document.getElementById('search-box'),
+      editing: !!document.querySelector('[data-editing]'), zoomed: zoomRoot.id != null,
+      rows: document.querySelectorAll('.node-content[data-id]').length > 0,
+      button: !!document.querySelector('.se-clear'),
+    }));
+    assert.deepEqual(after, { query: '', box: '', searching: false, editing: false, zoomed: zoom, rows: true, button: false }, at);
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
 // 66. #1509 — a search while ZOOMED counted only inside the zoom and said nothing about it. The
 // announcement and the empty state both did it. Driven, because the defect is the gap between a
 // number and what the reader thinks it covers: the counter was correct for its own scope, so no
@@ -9665,6 +9825,65 @@ test('#1881 a swipe or long-press move on a point not being edited stays out of 
     'the bullet menu Move down reorders without entering edit');
   assert.deepEqual(pageErrors, [], 'no page errors on the touch surface');
   await touchCtx.close();
+});
+
+// A generated pill is inline and may span lines. A re-roll made its result inline-block for the pop, so
+// the line could break around it and leave the pill's edge as an empty capsule. Sweep widths 1px at a time.
+test('grammar fragments: every piece of a generated pill holds words, and a long one still wraps', { skip: skip() }, async () => {
+  for (const [device, open] of [['desktop', fresh], ['touch', touchPage]]) {
+    const pg = await open();
+    await pg.evaluate(() => {
+      const line = 'the old lighthouse keeper counted nine ships before the fog came in';
+      root.children = [
+        'An omen for the evening {owl | owl}.',
+        `Omen {${line} | ${line}}.`,
+        // At the end of a mixed line the trailing pencil can wrap by itself, unlike before punctuation.
+        'Roll {2d6+3}, cost {= 12*4}, stock {gold := 250}, wait {est: 5 to 10}, omen {hare | hare}'
+      ].map(t => mkNode(t));   // equal arms: the result is fixed
+      buildIndex(root, null); markDirty(); render();
+      root.children.forEach(n => promoteInlineShorthand(n));
+      buildIndex(root, null); markDirty(); render(); document.activeElement?.blur();
+    });
+    await settle(pg);
+    const seen = await pg.evaluate(() => [...document.querySelectorAll('#outline .node-content .gr-roll')].flatMap((pill, i) => {
+      const el = pill.closest('.node-content'), css = el.style.cssText;
+      const textRects = n => { const r = document.createRange(); r.selectNodeContents(n); return [...r.getClientRects()].filter(q => q.width > 1); };
+      const label = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+      const result = pill.querySelector('.gr-result').firstChild;
+      const inside = (q, f) => { const x = (q.left + q.right) / 2, y = (q.top + q.bottom) / 2; return x > f.left && x < f.right && y > f.top && y < f.bottom; };
+      const at = w => { el.style.cssText = `flex:none;max-width:none;width:${w}px`; return el.getBoundingClientRect(); };
+      const out = ['', 'gr-stale', 'gr-rolled'].map(state => {
+        if (state) pill.classList.add(state);
+        const fades = +getComputedStyle(result.parentNode).opacity < 1;   // the pop's first frame: opacity shows on inline text, a transform does not
+        const left = at(1000).left, fit = Math.round(pill.getBoundingClientRect().right - left);   // the width the short pill just fits
+        const [from, to] = i === 1 ? [200, 320] : [fit - 30, fit + 50];
+        const empty = [], spill = [], split = new Set(), besideLabel = new Set();
+        for (let w = to; w >= from; w--) {
+          const box = at(w), frags = [...pill.getClientRects()], words = textRects(result);
+          if (frags.some(f => !words.some(q => inside(q, f)))) empty.push(w);
+          if (words.some(q => q.right > box.right + 1)) spill.push(w);   // the words, not the cloned border
+          split.add(frags.length > 1);
+          besideLabel.add((frags[0].top + frags[0].bottom) / 2 < textRects(label)[0].bottom);
+        }
+        if (state) pill.classList.remove(state);
+        return { pill: ['short', 'long', 'terminal'][i], state: state || 'fresh', fades, empty, spill, split: [...split], besideLabel: [...besideLabel] };
+      });
+      el.style.cssText = css;
+      return out;
+    }));
+    assert.equal(seen.length, 9, 'precondition: all three pills measured fresh, stale and re-rolled');
+    for (const r of seen) {
+      const who = `${device} ${r.pill} ${r.state}`, long = r.pill === 'long';
+      assert.deepEqual(r.empty, [], `${who}: no piece without words, at any width`);
+      assert.deepEqual(r.spill, [], `${who}: no words past the text box, at any width`);
+      assert.equal(r.fades, r.state === 'gr-rolled', `${who}: only a re-roll fades its result in`);
+      assert.deepEqual(r.split, [long], `${who}: only the sentence splits`);
+      assert.deepEqual(r.besideLabel, long ? [true] : [true, false],
+        `${who}: ${long ? 'the sentence starts on the line it belongs to' : 'the sweep must cross the wrap, or it proved nothing'}`);
+    }
+    assert.deepEqual(pageErrors, []);
+    await pg.context().close();
+  }
 });
 
 // #1826 — reflow at 320px (WCAG 1.4.10, the 400% case of 1280x1024): a long pill was nowrap and

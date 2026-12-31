@@ -123,7 +123,9 @@
     {"id": "typing-behind-a-window", "suite": "browser", "why": "focus that slipped behind a window let typing into the hidden point", "file": "index.html", "find": "  const behind = !!e.target.closest?.('#outline'), nowhere", "replace": "  const behind = false, nowhere", "kills": "a key pressed behind a window"},
     {"id": "escape-goes-to-the-window-underneath", "suite": "browser", "why": "with the guide over the graph, Escape from nowhere closed the hidden graph", "file": "index.html", "find": "['file-menu', 'io-back', 'graph-back', 'timeline-back'];", "replace": "['file-menu', 'graph-back', 'timeline-back', 'io-back'];", "kills": "with windows stacked, or a form in one"},
     {"id": "graph-forgets-the-caret", "suite": "browser", "why": "the graph gave the point back with the caret at its end", "file": "index.html", "find": "  if (panelReturnCaret != null && el.dataset.editing) try", "replace": "  if (false) try", "kills": "closing the graph or the timeline"},
-    {"id": "1826-pill-nowrap-browser", "suite": "browser", "why": "#1826: driven, a nowrap pill at 320px scrolls the page sideways", "file": "index.html", "find": "  white-space:normal;overflow-wrap:break-word;overflow:visible;cursor:pointer;user-select:none;", "replace": "  white-space:nowrap;overflow:visible;cursor:pointer;user-select:none;", "kills": "#1826 at 320px"},
+    {"id": "1826-pill-nowrap-browser", "suite": "browser", "why": "#1826: driven, a nowrap pill at 320px scrolls the page sideways", "file": "index.html", "find": ".gr-roll>.gr-result{white-space:normal}", "replace": ".gr-roll>.gr-result{white-space:nowrap}", "kills": "#1826 at 320px"},
+    {"id": "grammar-terminal-wrap", "suite": "browser", "why": "a trailing stale marker can leave a fragment with no result text", "file": "index.html", "find": ".gr-roll.gr-stale::before{content:", "replace": ".gr-roll.gr-stale::after{content:", "kills": "grammar fragments"},
+    {"id": "grammar-reroll-inline-block", "suite": "browser", "why": "an inline-block result after a re-roll breaks away from its pill, leaving an empty capsule on another line", "file": "index.html", "find": ".gr-roll.gr-rolled .gr-result{animation:", "replace": ".gr-roll.gr-rolled .gr-result{display:inline-block;animation:", "kills": "grammar fragments"},
     {"id": "journal-day-opens-without-a-caret", "suite": "browser", "why": "a journal day is opened to write in: by tap it must keep the caret in its blank line", "file": "index.html", "find": "  if (!toWrite && IS_TOUCH && document.body", "replace": "  if (IS_TOUCH && document.body", "kills": "opening a point by tap is for reading"},
     {"id": "opened-by-tap-raises-the-keyboard", "suite": "browser", "why": "tapping a bullet to read a point put its first child into edit, keyboard and all", "file": "index.html", "find": "  if (!toWrite && IS_TOUCH && document.body.classList.contains('pointer-nav')) document.activeElement?.blur();\n  else if (vp?.children?.length)", "replace": "  if (vp?.children?.length)", "kills": "opening a point by tap is for reading"},
     {"id": "keyboard-zoom-on-touch-loses-the-caret", "suite": "browser", "why": "a tablet with a keyboard zooms to work: the caret belongs in the list, as on a desktop", "file": "index.html", "find": "  if (!toWrite && IS_TOUCH && document.body.classList.contains('pointer-nav')) document", "replace": "  if (!toWrite && IS_TOUCH) document", "kills": "opening a point by tap is for reading"},
@@ -1485,6 +1487,15 @@
       "kills": "the count, the empty state and the way out are all wired"
     },
     {
+      "id": "touch-clear-search-below-new-point",
+      "suite": "browser",
+      "why": "below New point, the way out of an empty phone search sits under a button that adds a point",
+      "file": "index.html",
+      "find": "    container.querySelector(':scope > .ghost-row')?.before(seEl);\n",
+      "replace": "",
+      "kills": "touch empty search offers one tap to clear"
+    },
+    {
       "id": "filter-count-stutters",
       "suite": "unit",
       "why": "re-reading the same count on every keystroke is a stutter that trains the listener to tune the region out",
@@ -1539,13 +1550,22 @@
       "kills": "every reader of the chip set honours the marker"
     },
     {
+      "id": "selection-tab-leaks-into-search",
+      "suite": "browser",
+      "why": "Tab in Search must move focus, not indent a range left selected in the outline.",
+      "file": "index.html",
+      "find": "e.key==='Tab' && pointSelection.size > 0 && pointEdit.id == null && outlineOwnsKeys()",
+      "replace": "e.key==='Tab' && pointSelection.size > 0 && pointEdit.id == null",
+      "kills": "#1836 Tab in search moves focus"
+    },
+    {
       "id": "ownership-gate-back-to-element-type",
       "suite": "unit",
       "why": "type is the wrong predicate: one Tab apart in one dialog, its INPUT was inert and the BUTTON beside it cut the document",
       "file": "index.html",
       "find": "    const a = document.activeElement;\n    if (isRowCursorHome(a, document.body)) return true;      // the row-cursor state (#1824: #vlist or <body>)\n    // An interactive grid (a base, a Table view, a calendar) is an island INSIDE #outline: its cells\n    // own their arrows and Backspace, so the row cursor must not move or select behind them. (#1793)\n    if (a.closest('[role=grid]')) return false;\n    return !!a.closest('#outline, #node-sel-bar');           // the outline and its own selection chrome",
       "replace": "    const a = document.activeElement;\n    return !(a && a.tagName === 'INPUT');",
-      "kills": "the outline acts on arrows and Delete only when it owns the keyboard"
+      "kills": "the outline acts on arrows, Delete and selection Tab only when it owns the keyboard"
     },
     {
       "id": "1793-grid-keys-leak-to-outline",
@@ -1563,7 +1583,7 @@
       "file": "index.html",
       "find": "    if (document.getElementById('bpop')?.classList.contains('on')) return false;",
       "replace": "    ;",
-      "kills": "the outline acts on arrows and Delete only when it owns the keyboard"
+      "kills": "the outline acts on arrows, Delete and selection Tab only when it owns the keyboard"
     },
     {
       "id": "template-chip-runs-the-template",
