@@ -7991,6 +7991,55 @@ test('phone agenda fits every navigation button and all seven month columns', { 
   assert.deepEqual(pageErrors, []);
 });
 
+test('both month peeks show whole dates in light and dark, and a wide week keeps its scroll and alignment', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.setViewportSize({ width: 1280, height: 844 });
+  await pg.evaluate(() => {
+    root.children = [mkNode('Return train tickets')]; buildIndex(root, null); markDirty(); render();
+    agendaView = 'month'; openAgenda();
+    agendaMonth = ymdToEpoch(2026, 12, 15); renderAgenda();
+  });
+  // Bounds of the painted digits, not of their box, against the pane that clips them.
+  const peek = side => pg.evaluate(side => {
+    const pane = document.querySelector('.agc-months').getBoundingClientRect();
+    return [...document.querySelectorAll(`.agc-month-${side} .agc-week > :${side === 'next' ? 'first' : 'last'}-child`)].map(cell => {
+      const date = cell.querySelector('.agc-dom'), range = document.createRange(); range.selectNodeContents(date);
+      const t = range.getBoundingClientRect(), c = cell.getBoundingClientRect();
+      return { date: date.textContent, cut: side === 'next' ? c.right > pane.right + 1 : c.left < pane.left - 1,
+        whole: t.width > 0 && t.left >= Math.max(pane.left, c.left) - .5 && t.right <= Math.min(pane.right, c.right) + .5 };
+    });
+  }, side);
+  const whole = dates => dates.map(date => ({ date, cut: true, whole: true }));
+  const grounds = new Set();
+  for (const theme of ['light', 'dark']) {
+    grounds.add(await pg.evaluate(theme => { forcedTheme = theme; applyTheme(); return getComputedStyle(document.body).backgroundColor; }, theme));
+    await settle(pg);
+    assert.deepEqual(await peek('prev'), whole(['7', '14', '21', '28', '5', '12']), theme + ': November, last column');
+    assert.deepEqual(await peek('next'), whole(['27', '3', '10', '17', '24', '31']), theme + ': January, first column');
+  }
+  assert.equal(grounds.size, 2, 'precondition: both themes painted');
+
+  await pg.evaluate(() => {
+    closeAgenda();
+    root.calendar = normalizeCalendar({ months: ['One', 'Two', 'Three'].map(name => ({ name, days: 30 })), week: { length: 10 }, current: 45 });
+    buildIndex(root, null); markDirty(); render(); agendaView = 'month'; openAgenda();
+  });
+  await settle(pg);
+  const wide = await pg.evaluate(() => {
+    const pane = document.querySelector('.ag-calendar.cal-wide .agc-months');
+    pane.scrollLeft = pane.scrollWidth;
+    const p = pane.getBoundingClientRect(), month = pane.querySelector('.agc-month-next').getBoundingClientRect();
+    const gaps = [...pane.querySelectorAll('.agc-month-next .agc-cell')].map(cell => {
+      const range = document.createRange(); range.selectNodeContents(cell.querySelector('.agc-dom'));
+      return cell.getBoundingClientRect().right - range.getBoundingClientRect().right;
+    });
+    return { overflow: getComputedStyle(pane).overflowX, scrolls: pane.scrollLeft > 0, reached: month.right <= p.right + 1,
+      cells: gaps.length, right: gaps.every(g => g >= 0 && g <= 8) };
+  });
+  assert.deepEqual(wide, { overflow: 'auto', scrolls: true, reached: true, cells: 30, right: true });
+  assert.deepEqual(pageErrors, []);
+});
+
 test('the month grid + never covers the day count, and has a full tap area on a phone', { skip: skip() }, async () => {
   const measure = async pg => {
     await pg.evaluate(() => {
