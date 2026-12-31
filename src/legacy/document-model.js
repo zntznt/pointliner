@@ -235,19 +235,20 @@ function deriveTypeFromText(text) {
   });
 }
 
-// Re-derive BOTH derived hints (type AND checked) from node.text, the single source of truth.
-// Every path that restores/replaces node.text must call this (undo/redo applyEntry, exitZoomEdit):
-// a stale `checked` makes isVisible hide the row with Show-Done off. Matches exitEdit's fallback.
-function rederiveFromText(node) {
-  if (!node) return;
-  // A paragraph is an explicit mode, never a derived hint: markdown on its first line
-  // (`# `, `> `, `- [ ]`) styles the prose via mdToHtml without changing what the point
-  // IS — the same guard as checkMdBlockPrefix and exitEdit. Only explicit doors leave para.
+// Explicit paragraphs keep their mode even when the first line looks like a heading or task.
+// Edit and restore share the type rules, but only a live commit can advance a recurring task.
+function refreshPointType(node) {
   const t = node.type === 'para' ? null : deriveTypeFromText(node.text);
   if (t) node.type = t;
   else if (node.type in BLOCK_PREFIX_MAP || node.type === 'todo' || node.type === 'divider' || node.type === 'ol') node.type = 'ul';
   if (node.type !== 'para') node.folded = false;   // the fold is para-only; clear it when the text derives another type
   if (node.type === 'base') node.cards = false;   // #955: a base is its own widget, never a corkboard
+}
+
+// History and zoom restore the checked hint without triggering completion actions.
+function rederiveFromText(node) {
+  if (!node) return;
+  refreshPointType(node);
   node.checked = todoDoneFromText(node.text);
 }
 

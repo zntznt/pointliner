@@ -128,7 +128,8 @@ test('document index functions stay within their direct nonlocal dependencies', 
 test('point text derivation stays within its direct nonlocal dependencies', () => {
   const check = code => checkDependencies(code, {
     deriveTypeFromText: ['HR_RE', 'TASK_FIRST_RE', 'parseTodo', 'OL_RE', 'classifyPointText'],
-    rederiveFromText: ['deriveTypeFromText', 'BLOCK_PREFIX_MAP', 'todoDoneFromText'],
+    refreshPointType: ['deriveTypeFromText', 'BLOCK_PREFIX_MAP'],
+    rederiveFromText: ['refreshPointType', 'todoDoneFromText'],
   }, ['classifyPointText']);
   const code = readFileSync(new URL('../src/legacy/document-model.js', import.meta.url), 'utf8');
   check(code);

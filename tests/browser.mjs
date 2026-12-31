@@ -13139,6 +13139,36 @@ test('editing integrity: a later interaction wins over Escape before the caret f
   await pg.close();
 });
 
+test('#1833 commit, undo and redo keep folded paragraphs explicit and derive headings from text', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const read = () => pg.evaluate(() => {
+    const n = root.children[0];
+    return [n.text, n.type, !!n.folded];
+  });
+  for (const [before, after] of [
+    [['Prose', 'para', true], ['# Title', 'para', true]],
+    [['# Title', 'h1', false], ['Prose', 'ul', false]],
+  ]) {
+    await pg.evaluate(([text, type, folded]) => {
+      commitActiveEdit();
+      const n = mkNode(text, type);
+      n.folded = folded;
+      root.children = [n]; buildIndex(root); markDirty(); render();
+      const el = document.querySelector('.node-content');
+      enterEdit(el, n); el.focus();
+    }, before);
+    await pg.keyboard.press('ControlOrMeta+a');
+    await pg.keyboard.insertText(after[0]);
+    await pg.evaluate(() => commitActiveEdit());
+    assert.deepEqual(await read(), after, 'commit');
+    await pg.evaluate(() => undo());
+    assert.deepEqual(await read(), before, 'undo');
+    await pg.evaluate(() => redo());
+    assert.deepEqual(await read(), after, 'redo');
+  }
+  await pg.close();
+});
+
 test('editing integrity: undo table demotion restores the widget, projection and formula', { skip: skip() }, async () => {
   const pg = await fresh();
   for (const variable of [false, true]) {

@@ -101,7 +101,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 [`src/legacy/document-model.js`](../src/legacy/document-model.js)
 
 - `deriveTypeFromText`
-- `rederiveFromText` — Re-derive BOTH derived hints (type AND checked) from node.text, the single source of truth.
+- `refreshPointType` — Explicit paragraphs keep their mode even when the first line looks like a heading or task.
+- `rederiveFromText` — History and zoom restore the checked hint without triggering completion actions.
 - `textForDisplay` — Text shown in rendered (non-edit) view — block prefix stripped. Also strips a
 - `LINK_RESOLVE_DEPTH` — Render `[[…]]` link tokens in a title to legible PLAIN TEXT for the no-pill,
 - `LINK_HIDDEN_TEXT`
