@@ -158,26 +158,15 @@ function evalMath(input, vars = {}, { requireSubtraction = false } = {}) {
   // Comparison: returns 1 (true) or 0 (false). Only one comparison per cmp()
   // call — chaining (a < b < c) is not supported; use ternary for that.
   function cmp() {
-    let left = addSub();
+    const left = addSub();
     const ch = peek();
     let op = '';
     if ((ch === '>' || ch === '<') ) { op = eat(); if (peek() === '=') op += eat(); }
     else if (ch === '=' && s[pos + 1] === '=') { op = eat() + eat(); }
     else if (ch === '!' && s[pos + 1] === '=') { op = eat() + eat(); }
     if (!op) return left;
-    let right = addSub();
-    // A NaN side is no verdict (→ the final isNaN gate → null), as and()/or() propagate it.
-    if (isNaN(left) || isNaN(right)) return NaN;
-    // Compare what the pill shows: formatMathResult prints at most 10 s.f., so snap non-integers to 12
-    // (never fewer than their integer digits) to wash out float dust; integers and ±Infinity stay exact.
-    const snap = x => Number.isInteger(x) || !isFinite(x) ? x : parseFloat(x.toPrecision(Math.max(12, Math.ceil(Math.log10(Math.abs(x))))));
-    left = snap(left); right = snap(right);
-    if (op === '>')  return left > right  ? 1 : 0;
-    if (op === '>=') return left >= right ? 1 : 0;
-    if (op === '<')  return left < right  ? 1 : 0;
-    if (op === '<=') return left <= right ? 1 : 0;
-    if (op === '==' || op === '!=') return (left === right) === (op === '==') ? 1 : 0;
-    throw 0;
+    const right = addSub();
+    return compareMathNumbers(left, op, right);
   }
   // Ternary: cond ? then : else  (right-associative; else branch can itself be a ternary)
   function ternary() {

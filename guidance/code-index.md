@@ -2490,8 +2490,18 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `utcMs` — #1867: Date.UTC with the year read as written. Date.UTC maps years 0-99 to 1900-1999 (eom of
 - `ymdToEpoch`
 - `daysInMonthOf`
+
+[`src/core/precision.mjs`](../src/core/precision.mjs)
+
+- `noiseSnap` — #1694: float noise is snapped where it is MADE, relative to the operands that made it, never by
+- `snappedSum`
 - `roundHalfAway` — #1741: a spreadsheet's ROUND (half away from zero), not Math.round's half toward +Infinity.
 - `snap15` — #1868: x snapped to 15 s.f. before a half-way test. 0.15 / 0.1 is 1.4999999999999998 and 2.675 * 100
+- `roundToStep`
+- `compareMathNumbers`
+
+[`src/legacy/math-variables-authoring/math-functions.js`](../src/legacy/math-variables-authoring/math-functions.js)
+
 - `FN1`
 - `intGcd` — #544: integer GCD (Euclid), inputs rounded + made positive. gcd(n,0)=|n|, gcd(0,0)=0. Shared by
 - `FN2`
@@ -2536,11 +2546,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `isConvertExpr` — #983: a BARE convert (the whole expression) rounds for display. Same rule as isMoonExpr above and
 - `formatConvertResult` — 4 significant figures, not N decimal places. Two decimals reads fine at 289.68 and destroys
 - `formatMathDisplay`
-
-[`src/core/precision.mjs`](../src/core/precision.mjs)
-
-- `noiseSnap` — #1694: float noise is snapped where it is MADE, relative to the operands that made it, never by
-- `snappedSum`
 
 [`src/core/format.mjs`](../src/core/format.mjs)
 

@@ -72,8 +72,6 @@ function formatMathDisplay(v, expr, fmt) {
     : formatNumDisplay(v, fmt);
 }
 
-import { noiseSnap, snappedSum } from '../../core/precision.mjs';
-
 import { formatMathResult, formatCellValue } from '../../core/format.mjs';
 
 // #946: DISPLAY-only number formatting — thousands separators by default, plus an optional
