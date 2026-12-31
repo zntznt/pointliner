@@ -15367,7 +15367,7 @@ test('opening a point: its line becomes the title, and stays still when it shoul
 
 test('returning to an ancestor: the title lands on its own line without moving the editor', { skip: skip() }, async () => {
   const pg = await fresh();
-  const back = mode => pg.evaluate(async mode => {
+  const back = (mode, surface = pg) => surface.evaluate(async mode => {
     const parent = mkNode('Parent'), point = mkNode('Point'), child = mkNode('Inside');
     root.children = [mkNode('Before'), parent];
     parent.children = [mkNode('Sibling'), point]; point.children = [child];
@@ -15377,27 +15377,45 @@ test('returning to an ancestor: the title lands on its own line without moving t
     await new Promise(requestAnimationFrame);
     await new Promise(requestAnimationFrame);
     const title = firstCharRect(document.querySelector('.zoom-title'));
+    const bar = document.getElementById('toolbar'), barWas = bar.offsetHeight;
     if (mode === 'escape') document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     else document.querySelector('#breadcrumb-row .crumb').click();
     if (mode === 'interrupt') zoomTo(point.id);
+    // Two frames: the page moves up under a shorter toolbar only after the first one's callbacks.
+    await new Promise(requestAnimationFrame);
     await new Promise(requestAnimationFrame);
     const copy = document.querySelector('.zoom-return');
     if (!copy) return null;
     const row = document.querySelector(`.node-content[data-id="${point.id}"]`);
-    const [motion] = copy.getAnimations();
+    const [motion] = copy.getAnimations(), span = motion.effect.getTiming().duration;
+    const runs = document.getAnimations().filter(a => a.animationName?.startsWith('zoom-'));
     const offset = (time, dest) => {
-      motion.pause(); motion.currentTime = time;
+      runs.forEach(a => { a.pause(); a.currentTime = time; });
       const rect = firstCharRect(copy);
       return Math.max(...['left', 'top', 'height'].map(k => Math.abs(rect[k] - dest[k])));
     };
-    const start = offset(0, title), end = offset(motion.effect.getTiming().duration, firstCharRect(row));
+    const start = offset(0, title), line = firstCharRect(row);
+    let block = row; while (block.parentElement.id !== 'outline') block = block.parentElement;
+    const under = +getComputedStyle(block).opacity;
+    // The furthest the travelling title is from its line while that line shows too.
+    let apart = 0, both = 0;
+    for (let i = 0; i <= 20; i++) {
+      const off = offset(span * i / 20, line);
+      if (+getComputedStyle(row).opacity > 0) { both++; apart = Math.max(apart, off); }
+    }
+    const end = offset(span, line);
     const focus = document.activeElement.dataset.id === child.id;
-    motion.finish();
-    return { start, end, focus, inert: copy.inert, correctRoot: zoomRoot.id === (mode === 'escape' ? parent.id : null) };
+    runs.forEach(a => a.finish());
+    return { start, end, under, apart, both, focus, shrank: barWas - bar.offsetHeight, inert: copy.inert, correctRoot: zoomRoot.id === (mode === 'escape' ? parent.id : null) };
   }, mode);
+  const clean = r => {
+    assert.equal(r.under, 0, 'the title sets off over no other text');
+    assert.ok(r.both && r.apart < 1, `never two titles in two places: ${JSON.stringify(r)}`);
+  };
   for (const mode of ['escape', 'home']) {
     const result = await back(mode);
     assert.ok(result?.correctRoot && result.inert, mode);
+    clean(result);
     assert.ok(result.start < 1 && result.end < 1, JSON.stringify(result));
     if (mode === 'escape') assert.ok(result.focus);
     await pg.waitForSelector('.zoom-return,.zoom-landing', { state: 'detached', timeout: 2000 });
@@ -15406,11 +15424,18 @@ test('returning to an ancestor: the title lands on its own line without moving t
   await settle(pg);
   const narrow = await back('home');
   assert.ok(narrow && narrow.start < 1 && narrow.end < 1, JSON.stringify(narrow));
+  clean(narrow);
   assert.equal(await back('below'), null);
   assert.equal(await back('hidden'), null);
   assert.equal(await back('interrupt'), null);
   await pg.emulateMedia({ reducedMotion: 'reduce' });
   assert.equal(await back('home'), null);
+  // A narrow desktop can keep the breadcrumb inline; touch actually drops the extra row.
+  const phone = await touchPage();
+  const touch = await back('home', phone);
+  assert.ok(touch?.shrank > 0 && touch.start < 1 && touch.end < 1, JSON.stringify(touch));
+  clean(touch);
+  await phone.context().close();
 });
 
 test('browser copy export reopens offline without borrowing the active document or losing sidecars', { skip: skip() }, async () => {

@@ -646,8 +646,10 @@ body.base-zoom:not(.full-width) #vlist{max-width:720px;margin:0 auto}#search-emp
 .zoom-glide{transform-origin:0 0;animation:zoom-glide var(--dur-move) cubic-bezier(.2,.8,.3,1)}
 .zoom-glide~*{animation:zoom-rest var(--dur-move) ease-out}
 .zoom-return{position:fixed;top:0;left:0;z-index:1;pointer-events:none;overflow:hidden;margin:0;padding:0;border:0;transform-origin:0 0;animation:zoom-back var(--dur-move) cubic-bezier(.4,0,.2,1) forwards}
-.zoom-landing,#outline:has(>.zoom-return)>.zoom-title{animation:zoom-rest var(--dur-move) ease-out}
-@keyframes zoom-back{60%{opacity:1}to{transform:var(--glide);opacity:0}}
+#outline:has(>.zoom-return)>:not(.zoom-return){animation:zoom-rest var(--dur-move) ease-out}
+.zoom-landing{animation:zoom-land var(--dur-move) ease-out}
+@keyframes zoom-back{75%{transform:var(--glide);opacity:1}to{transform:var(--glide);opacity:0}}
+@keyframes zoom-land{from,75%{opacity:0}}
 @keyframes zoom-glide{from{transform:var(--glide)}}
 @keyframes zoom-rest{from,40%{opacity:0}}
 .zoom-title:empty::before{content:'(untitled)';color:var(--muted);font-style:italic;font-weight:400;pointer-events:none}
@@ -11459,8 +11461,9 @@ function returnToAncestor(id) {
   const text = title.innerText, point = title.dataset.id;
   zoomTo(id);
   const outline = document.getElementById('outline');
-  // Wait for breadcrumb layout and caret restoration. Another zoom cancels the trip.
-  requestAnimationFrame(() => {
+  // Runs after syncBodyPad's older observer, before paint. Another zoom cancels it.
+  new ResizeObserver((_, seen) => {
+    seen.disconnect();
     if (zoomRoot.id !== id) return;
     const row = outline.querySelector(`.node-content[data-id="${CSS.escape(point)}"]`);
     const line = firstCharRect(row);
@@ -11482,7 +11485,7 @@ function returnToAncestor(id) {
     const clear = () => { copy.remove(); row.classList.remove('zoom-landing'); };
     copy.addEventListener('animationend', clear);
     copy.addEventListener('animationcancel', clear);
-  });
+  }).observe(bar);
 }
 
 // Fit the zoomed point's title inside its max height (--zoom-title-max): tighten the leading, then
