@@ -669,9 +669,22 @@ test('#1243 session seed — round-trips in the head; a seed-free doc stays byte
   assert.ok(!/_seed/.test(c.toOpml(c.mkRoot())), 'no seed means no _seed element (default docs unchanged)');
 });
 
+test('#1243 ordinary and Fate dice draw from the live session in order', () => {
+  const local = loadCores();
+  const tape = [0, 0.99, 0.5];
+  local.setRandom(() => assert.fail('dice bypassed the session stream'));
+  try {
+    local._context.drawNext = () => tape.shift();
+    vm.runInContext('_sessionRng = drawNext', local._context);
+    const { parts } = local.rollParsed(local.parseDice('d6+dF'));
+    assert.equal(parts[0].rolls[0][0], 1);
+    assert.equal(parts[1].rolls[0][0], 1);
+    assert.deepEqual(tape, [0.5]);
+  } finally { local.resetRandom(); }
+});
+
 test('#1243 session seed — wiring (routing, load reset, File-menu door)', () => {
   assert.ok(/function srand\(\) \{ return _sessionRng \? _sessionRng\(\) : Math\.random\(\); \}/.test(_src), 'srand falls back to Math.random when no seed is set');
-  assert.ok(/function rnd\(sides\) \{ return 1 \+ Math\.floor\(srand\(\) \* sides\); \}/.test(_src), 'dice route through srand');
   assert.ok(/shuffledIndices\(n, srand\)/.test(_src), 'a stateful deck draw routes through srand');
   assert.ok(/hits\[Math\.floor\(srand\(\) \* hits\.length\)\]/.test(_src), 'a roll pick routes through srand');
   assert.match(fnBody(_src, 'initializeLoadedDocument'), /applyDocSeed\(\);/, 'every load resets the random stream');
