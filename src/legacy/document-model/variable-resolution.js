@@ -29,7 +29,6 @@ function collectNodeDecls(node, add, anc = []) {
 // Returns Map(key -> resolved map), or null for the common point that declares nothing inline —
 // every pill then shares varMapAt(node), an identical result at zero extra cost. Cached on _varsVer.
 let _posVarMapCacheVer = -1, _posVarMapCache = new Map(); // doc-cache: renderPosVarMaps (per-node; see DOC_CACHES)
-regDocCache('renderPosVarMaps', {});
 function renderPosVarMaps(node) {
   if (!node || !(node.vars || []).some(v => v.name && v.expr && node.text.includes('[[var:' + v.key + ']]'))) return null;
   if (_posVarMapCacheVer !== _varsVer) { _posVarMapCache = new Map(); _posVarMapCacheVer = _varsVer; }

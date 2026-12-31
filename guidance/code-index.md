@@ -141,6 +141,70 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `aliasesOf` — A point's alternate names — the reserved `aliases` property, comma-split, trimmed,
 - `nodeNames` — Every name a point answers to: canonical title first, then aliases (deduped
 
+[`src/core/variable-declarations.mjs`](../src/core/variable-declarations.mjs)
+
+- `makeVarDeclState` — Names such as constructor and __proto__ are legal. First sight fixes order;
+
+[`src/legacy/document-model/variable-collection.js`](../src/legacy/document-model/variable-collection.js)
+
+- `_varsCacheVer`
+- `_varCycles`
+- `_varShadowedKeys`
+- `_varActiveExprs`
+- `collectVars`
+- `_varDeclIdxVer` — Positional variable resolution (Stage B): the map of variables visible AT a given node,
+- `varMapAt`
+- `varDeclResolved` — The resolveVarDefs result after the first k declaring points, cached per k. Each builds on the
+- `varDeclIndex` — One depth-first walk: steps[i] = the add() calls of the i-th declaring point, in token order;
+- `varDeclState` — The accumulator after pack vars and the first k declaring points: what both positional readers
+
+[`src/legacy/document-model/variable-resolution.js`](../src/legacy/document-model/variable-resolution.js)
+
+- `collectNodeDecls` — Pull a node's variable DECLARATIONS (name → expr, with frozen pick value) into the
+- `_posVarMapCacheVer` — #767: per-pill POSITIONAL variable maps for a point that declares a variable in its OWN text.
+- `renderPosVarMaps`
+- `VAR_DISTS_KEY` — #952: THE DISTRIBUTION LANE. A variable may hold an uncertain quantity ({cost := 100 to 200}),
+- `varDistsOf`
+- `declInCycle` — #1870: is THIS declaration in a loop? Only when its own expression reads a looping name: an earlier,
+- `attachVarDists`
+- `varDistRec` — A distribution record for a name visible in `vars`, or null. Positional by construction: the
+- `varLaneRec` — G5: the lane also carries a CAPTURED ROLL ({c := 2d10}): its total is the number in `resolved`,
+- `varRollFaces` — G5: the faces of the captured roll `name` visible in `vars`, or null when it is not one.
+
+[`src/core/variable-resolution.mjs`](../src/core/variable-resolution.mjs)
+
+- `resolveVariableDefinitions` — Replay unchanged declarations by resolving their reads in order, preserving key order and cycles.
+
+[`src/legacy/document-model/variable-resolution.js`](../src/legacy/document-model/variable-resolution.js)
+
+- `variableResolutionScope`
+- `resolveVarDefs`
+
+[`src/legacy/document-model/variable-references.js`](../src/legacy/document-model/variable-references.js)
+
+- `countVarRefs` — Count display-only `{name}` references to a variable across the document (the
+- `typedVarDeclSnapshot` — Snapshot a node's TYPED variable declarations as name→displayValue, for before/after
+- `shadowedDeclKeys` — Identify shadowed declarations POSITIONALLY (Stage B) from the ordered events stream
+- `exprNamesVar` — Walk the entire tree in document order, evaluating each [[var:KEY]] token's
+- `orphanedVarRefCount`
+
+[`src/legacy/document-model/aggregate-expressions.js`](../src/legacy/document-model/aggregate-expressions.js)
+
+- `checkQuery` — #1195: extract the search query embedded in a check's count("q") or sum|avg|min|max("q", prop),
+- `expandAggExpr`
+
+[`src/legacy/document-model/aggregate-diagnostics.js`](../src/legacy/document-model/aggregate-diagnostics.js)
+
+- `mathPrepassErrs` — #889: did the expandAggExpr pre-pass INTRODUCE a deterministic #ERR into an expression that
+- `firstEmptyRollup` — #557: the prop name of the FIRST rollup in `expr` whose scope matched ZERO values, or null. A
+- `emptyExtremalProp` — min/max over a QUOTED SEARCH that matched nothing (#1449). expandAggExpr collapses such a reducer
+- `depthExtremalProp` — The min/max DEPTH GAP, made actionable rather than closed. `sum(cost, 2)` reaches two levels down;
+- `childrenComputePillsNotProp` — #1200: an empty rollup ({= sum(fee)} that matched no `fee` property) has two distinguishable
+- `queryReducerLeaf` — #914: a QUOTED query reducer ({= count("q")} / {= sum("q", prop)}) that is subtree-scoped (no
+- `wordsScopeLeaf` — #950: a words(subtree)/words(children) count on a childless HEADING can only ever count the
+- `countWords` — Pure: an estimate-grade word count of prose — block + inline markdown, artifact tokens,
+- `subtreeWords` — Pure: word count over a SCOPE of `node`. The scope is the shared depth vocabulary (UXP-159):
+
 # Point semantics: to-dos, progress, pills
 
 ## TODO states & priorities (Org-style)
@@ -368,23 +432,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `splitArgsTopLevel` — Split on TOP-LEVEL commas only (commas inside nested parens stay). Pure helper for convert().
 - `replaceConvert` — Replace every convert(valueExpr, from, to) with its numeric result (innermost-first, so
 
-[`src/legacy/units-appearance-dates/aggregate-expressions.js`](../src/legacy/units-appearance-dates/aggregate-expressions.js)
-
-- `checkQuery` — #1195: extract the search query embedded in a check's count("q") or sum|avg|min|max("q", prop),
-- `expandAggExpr`
-
-[`src/legacy/units-appearance-dates/aggregate-diagnostics.js`](../src/legacy/units-appearance-dates/aggregate-diagnostics.js)
-
-- `mathPrepassErrs` — #889: did the expandAggExpr pre-pass INTRODUCE a deterministic #ERR into an expression that
-- `firstEmptyRollup` — #557: the prop name of the FIRST rollup in `expr` whose scope matched ZERO values, or null. A
-- `emptyExtremalProp` — min/max over a QUOTED SEARCH that matched nothing (#1449). expandAggExpr collapses such a reducer
-- `depthExtremalProp` — The min/max DEPTH GAP, made actionable rather than closed. `sum(cost, 2)` reaches two levels down;
-- `childrenComputePillsNotProp` — #1200: an empty rollup ({= sum(fee)} that matched no `fee` property) has two distinguishable
-- `queryReducerLeaf` — #914: a QUOTED query reducer ({= count("q")} / {= sum("q", prop)}) that is subtree-scoped (no
-- `wordsScopeLeaf` — #950: a words(subtree)/words(children) count on a childless HEADING can only ever count the
-- `countWords` — Pure: an estimate-grade word count of prose — block + inline markdown, artifact tokens,
-- `subtreeWords` — Pure: word count over a SCOPE of `node`. The scope is the shared depth vocabulary (UXP-159):
-
 ## outline constraints / lint (F2)
 
 [`src/legacy/units-appearance-dates/appearance-and-stamps.js`](../src/legacy/units-appearance-dates/appearance-and-stamps.js)
@@ -567,51 +614,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `todoLineHtml` — An Org-keyword line: its state badge and priority chip, then the body as normal markdown.
 - `renderContentHTML` — Render a node's display HTML with its dice/markov/grammar data in scope so
 
-[`src/legacy/units-appearance-dates/variable-ripple.js`](../src/legacy/units-appearance-dates/variable-ripple.js)
-
-- `countVarRefs` — Count display-only `{name}` references to a variable across the document (the
-- `typedVarDeclSnapshot` — Snapshot a node's TYPED variable declarations as name→displayValue, for before/after
-- `warnVarDeclRipple` — Ripple warning for a typed `{name := expr}` declaration edited in this node (O1a):
-- `shadowedDeclKeys` — Identify shadowed declarations POSITIONALLY (Stage B) from the ordered events stream
-- `exprNamesVar` — Walk the entire tree in document order, evaluating each [[var:KEY]] token's
-- `orphanedVarRefCount`
-- `freezeOrphanNote` — #1146: the sentence appended to the freeze's own confirmation. Empty when nothing broke, so
-
-[`src/core/variable-declarations.mjs`](../src/core/variable-declarations.mjs)
-
-- `makeVarDeclState` — Names such as constructor and __proto__ are legal. First sight fixes order;
-
-[`src/legacy/units-appearance-dates/variable-collection.js`](../src/legacy/units-appearance-dates/variable-collection.js)
-
-- `collectVars`
-- `_varDeclIdxVer` — Positional variable resolution (Stage B): the map of variables visible AT a given node,
-- `varMapAt`
-- `varDeclResolved` — The resolveVarDefs result after the first k declaring points, cached per k. Each builds on the
-- `varDeclIndex` — One depth-first walk: steps[i] = the add() calls of the i-th declaring point, in token order;
-- `varDeclState` — The accumulator after pack vars and the first k declaring points: what both positional readers
-
-[`src/legacy/units-appearance-dates/variable-resolution.js`](../src/legacy/units-appearance-dates/variable-resolution.js)
-
-- `collectNodeDecls` — Pull a node's variable DECLARATIONS (name → expr, with frozen pick value) into the
-- `_posVarMapCacheVer` — #767: per-pill POSITIONAL variable maps for a point that declares a variable in its OWN text.
-- `renderPosVarMaps`
-- `VAR_DISTS_KEY` — #952: THE DISTRIBUTION LANE. A variable may hold an uncertain quantity ({cost := 100 to 200}),
-- `varDistsOf`
-- `declInCycle` — #1870: is THIS declaration in a loop? Only when its own expression reads a looping name: an earlier,
-- `attachVarDists`
-- `varDistRec` — A distribution record for a name visible in `vars`, or null. Positional by construction: the
-- `varLaneRec` — G5: the lane also carries a CAPTURED ROLL ({c := 2d10}): its total is the number in `resolved`,
-- `varRollFaces` — G5: the faces of the captured roll `name` visible in `vars`, or null when it is not one.
-
-[`src/core/variable-resolution.mjs`](../src/core/variable-resolution.mjs)
-
-- `resolveVariableDefinitions` — Replay unchanged declarations by resolving their reads in order, preserving key order and cycles.
-
-[`src/legacy/units-appearance-dates/variable-resolution.js`](../src/legacy/units-appearance-dates/variable-resolution.js)
-
-- `variableResolutionScope`
-- `resolveVarDefs`
-
 [`src/legacy/units-appearance-dates/migrations.js`](../src/legacy/units-appearance-dates/migrations.js)
 
 - `migrateEmphasisText` — Add block prefix to nodes that have a type but no prefix in text (migration)
@@ -694,10 +696,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `renderVarMap` — Positional (per-node) variable map for the node currently rendering — the variables
 - `renderPosVarMap`
 - `withRenderContext` — #1832: the ONE place the per-point render globals are set and put back. Every route that paints a
-- `_varsCacheVer`
-- `_varCycles`
-- `_varShadowedKeys`
-- `_varActiveExprs`
 
 ## dice rolls
 
@@ -2687,6 +2685,11 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `emptyRollupTip` — Why a roll-up found no KEY below its point, and what to do. Pure.
 - `totalBesideTip` — A total goes at the end of its list on paper, but a roll-up reads the points BELOW it, so one written
 - `renderMathPill` — Render a math pill. `opts.preview` renders it for a DIALOG PREVIEW rather than for the document
+
+[`src/legacy/math-variables-authoring/variable-ripple.js`](../src/legacy/math-variables-authoring/variable-ripple.js)
+
+- `warnVarDeclRipple` — Ripple warning for a typed `{name := expr}` declaration edited in this node (O1a):
+- `freezeOrphanNote` — #1146: the sentence appended to the freeze's own confirmation. Empty when nothing broke, so
 
 [`src/legacy/math-variables-authoring/variable-pill.js`](../src/legacy/math-variables-authoring/variable-pill.js)
 

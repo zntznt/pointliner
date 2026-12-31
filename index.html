@@ -3979,6 +3979,891 @@ function nodeNames(node) {
   }
   return out;
 }
+// Names such as constructor and __proto__ are legal. First sight fixes order;
+// each later declaration replaces the expression and all optional records.
+function makeVarDeclState(packDefs = []) {
+  const defs = Object.create(null), pickVals = Object.create(null), dists = Object.create(null), order = [];
+  const propScopes = Object.create(null);
+  const add = (nm, expr, pick, dist, ps) => {
+    if (!(nm in defs)) order.push(nm);
+    defs[nm] = expr;
+    if (pick !== undefined) pickVals[nm] = pick; else delete pickVals[nm];
+    if (dist !== undefined) dists[nm] = dist; else delete dists[nm];
+    if (ps) propScopes[nm] = ps; else delete propScopes[nm];
+    return nm;
+  };
+  for (const pv of packDefs) {
+    add(pv.name.toLowerCase(), pv.expr, pv.kind === 'pick' ? String(pv.rolled ?? '') : undefined);
+  }
+  return { defs, pickVals, dists, order, propScopes, add };
+}
+
+let _varsCacheVer = -1, _varsCached = {}; // doc-cache: collectVars — bespoke (Proxy/cycle side effects), registered read only
+let _varCycles        = new Set(); // names that participate in a reference cycle
+let _varShadowedKeys  = new Set(); // sidecar keys whose name is overridden by a later declaration
+let _varActiveExprs   = {};        // name -> expr for the last/active declaration of each var
+
+function collectVars(rootNode) {
+  const useCache = rootNode === undefined;
+  if (useCache) rootNode = root;
+  if (useCache && _varsCacheVer === _varsVer) return _varsCached;
+  const { defs, pickVals, dists, order, propScopes, add } = makeVarDeclState(packVarDefs(rootNode?.plugins));
+  const lastKeyForName = Object.create(null); // name -> key of last declaration seen
+  const allKeysForName = Object.create(null); // name -> [all keys seen]
+  // Ordered event stream for positional shadowing: each declaration and each reference,
+  // in document order, as { name, key, isDecl }. A declaration is "shadowed" (dead) only if
+  // NO reference falls in its range — between it and the next same-name declaration (Stage B).
+  const events = [];
+  const ancStack = [];   // #1657: props at each name's declaring point
+  // #1870: per name, the last declaration whose expression does not read the name itself. A later
+  // `{hp := hp - 1}` loops, and that must not erase a valid `{hp := 10}` for every doc-wide reader.
+  const stable = Object.create(null);
+  function gather(node) {
+    const re = /\[\[var:([a-z0-9]+)\]\]/gi;
+    let m, ps;
+    while ((m = re.exec(node.text)) !== null) {
+      const v = node.vars?.find(v => v.key === m[1]);
+      if (!v?.name) continue;
+      const nm = v.name.toLowerCase();
+      if (v.expr) {              // declaration
+        const pick = v.kind === 'pick' ? String(v.rolled ?? '') : undefined;
+        const lane = varLaneRec(v);
+        ps ??= resolveNodeScope(node, ancStack.slice().reverse());
+        add(nm, v.expr, pick, lane, ps);
+        if (v.kind === 'pick' || !exprNamesVar(v.expr, nm)) stable[nm] = { expr: v.expr, pick, lane, ps };
+        lastKeyForName[nm] = v.key;
+        (allKeysForName[nm] ||= []).push(v.key);
+        events.push({ name: nm, key: v.key, isDecl: true });
+      } else {                  // display-only reference
+        events.push({ name: nm, key: v.key, isDecl: false });
+      }
+    }
+    // A variable base projects its rows as dotted defs at ITS document position (the same
+    // last-wins ordering as any declaration). Not pushed into `events`: there is no
+    // per-name [[var:]] pill to shadow-mark (cosmetic gap, documented in bases-direction).
+    if (isVarBase(node)) {
+      for (const d of varBaseDefsMemo(node)) add(d.name, d.expr, d.pick);
+    }
+    ancStack.push(node);
+    for (const c of node.children) gather(c);
+    ancStack.pop();
+  }
+  if (rootNode?.children) for (const c of rootNode.children) gather(c);
+  let { resolved, cycles } = resolveVarDefs(defs, pickVals, order, propScopes);
+  // #1870: a name whose last declaration loops reads its last declaration that does not, document-wide.
+  // The loop stays in `cycles`, so the looping pill and the panel still say so.
+  const back = [...cycles].filter(nm => stable[nm] && stable[nm].expr !== defs[nm]);
+  if (back.length) {
+    const d2 = Object.assign(Object.create(null), defs);   // defs stays the active exprs the panel shows
+    for (const nm of back) {
+      const st = stable[nm];
+      d2[nm] = st.expr;
+      if (st.pick !== undefined) pickVals[nm] = st.pick; else delete pickVals[nm];
+      if (st.lane) dists[nm] = st.lane; else delete dists[nm];
+      if (st.ps) propScopes[nm] = st.ps; else delete propScopes[nm];
+    }
+    resolved = resolveVarDefs(d2, pickVals, order, propScopes).resolved;
+  }
+  attachVarDists(resolved, dists);
+  // Only the live-document pass owns the display globals. An explicit-root call
+  // (e.g. workspace search resolving a FOREIGN doc's vars) must not clobber them:
+  // the next live collectVars() returns early on the still-valid cache and never
+  // refreshes these, so a foreign write would persist into the current doc's var
+  // panel / pill markers until the next markDirty().
+  if (useCache) {
+    _varShadowedKeys = shadowedDeclKeys(events);
+    _varActiveExprs  = defs;
+    _varCycles       = cycles;
+    _varsCacheVer = _varsVer; _varsCached = resolved;
+  }
+  return resolved;
+}
+
+// Positional variable resolution (Stage B): the map of variables visible AT a given node,
+// i.e. resolved from only the declarations that PRECEDE targetNode in document (depth-first)
+// order, nearest-preceding winning. A {name} reference reads the last declaration of `name`
+// above it, not one global value — so the same name can hold different values at different
+// points in the document (the deliberate model change recorded in
+// guidance/typed-var-declaration-proposal.md §9 / generation-direction.md §2).
+//
+// The map at a node depends only on HOW MANY declaring points precede it (its own included), so
+// varDeclIndex walks the document once per _varsVer generation and the resolved maps are cached by
+// that count: every row between two declarations shares one map, and a document that declares
+// nothing resolves once. (A walk per node is O(position), and one edit reads hundreds of nodes, the
+// window's rows plus the backlinks scan's pill-bearing points: guidance/performance.md, "varMapAt".)
+// Shared across rows, so a returned map is read-only (resolveNodeScope copies; nothing writes one).
+// Pack vars (plugin formula vars) are global and always precede document declarations, as before.
+let _varDeclIdxVer = -1, _varDeclIdx = null; // doc-cache: varMapAt (one walk per generation; see DOC_CACHES)
+function varMapAt(targetNode) {
+  if (!targetNode) return collectVars();                 // no anchor → global map (back-compat)
+  const idx = varDeclIndex(targetNode);
+  // own declarations count ({a:=5}{a} in one point resolves); a point outside the tree sees them all
+  return varDeclResolved(idx, idx.at.get(targetNode)?.[1] ?? idx.steps.length).resolved;
+}
+// The resolveVarDefs result after the first k declaring points, cached per k. Each builds on the
+// nearest cached count below it, so only the names declared in between (and their readers) evaluate.
+function varDeclResolved(idx, k) {
+  let rec = idx.maps.get(k);
+  if (rec) return rec;
+  let j = -1;
+  for (const c of idx.maps.keys()) if (c < k && c > j) j = c;
+  const prev = idx.maps.get(j), s = varDeclState(idx, k);
+  rec = resolveVarDefs(s.defs, s.pickVals, s.order, s.propScopes, prev, prev && idx.steps.slice(j, k).flatMap(st => st.map(a => a[0])));
+  attachVarDists(rec.resolved, s.dists);
+  idx.maps.set(k, rec);
+  return rec;
+}
+// One depth-first walk: steps[i] = the add() calls of the i-th declaring point, in token order;
+// at(node) = [declaring points strictly before node, ... at or before it]. Rebuilt on a new
+// generation, a new root, or a target the walk never met (a point added before the bump).
+function varDeclIndex(target) {
+  if (_varDeclIdxVer !== _varsVer || _varDeclIdx.root !== root || (target && !_varDeclIdx.at.has(target))) {
+    const steps = [], at = new Map(), anc = [];   // anc: #1657, nearest-first
+    (function walk(node) {
+      if (!node) return;
+      const mine = [], before = steps.length;
+      collectNodeDecls(node, (...a) => mine.push(a), anc);
+      if (mine.length) steps.push(mine);
+      at.set(node, [before, steps.length]);
+      if (node !== root) anc.unshift(node);
+      for (const c of node.children || []) walk(c);
+      if (node !== root) anc.shift();
+    })(root);
+    _varDeclIdx = { root, steps, at, maps: new Map() }; _varDeclIdxVer = _varsVer;
+  }
+  return _varDeclIdx;
+}
+// The accumulator after pack vars and the first k declaring points: what both positional readers
+// resolve from (renderPosVarMaps keeps adding the point's own declarations token by token).
+function varDeclState(idx, k) {
+  const state = makeVarDeclState(packVarDefs(root?.plugins));
+  for (let i = 0; i < k; i++) for (const a of idx.steps[i]) state.add(...a);
+  return state;
+}
+
+// Pull a node's variable DECLARATIONS (name → expr, with frozen pick value) into the
+// accumulator via `add(name, expr, pickVal|undefined)`, in the token order they appear in
+// the text. Mirrors collectVars' gather for one node. Display-only refs (empty expr) skipped.
+// `anc` (nearest-first) gives each declaration the props of its point (#1657), passed as add's 5th arg.
+function collectNodeDecls(node, add, anc = []) {
+  const re = /\[\[var:([a-z0-9]+)\]\]/gi;
+  let m, ps;
+  while ((m = re.exec(node.text || '')) !== null) {
+    const v = node.vars?.find(v => v.key === m[1]);
+    if (v?.name && v.expr) add(v.name.toLowerCase(), v.expr, v.kind === 'pick' ? String(v.rolled ?? '') : undefined,
+                               varLaneRec(v), ps ??= resolveNodeScope(node, anc));
+  }
+  // A variable base is a declaration site like any other: its projected rows enter the
+  // positional walk here (covers varMapAt AND renderPosVarMaps), after the node's own
+  // token decls. Guarded so a plain or query base contributes nothing.
+  if (isVarBase(node)) {
+    for (const d of varBaseDefsMemo(node)) add(d.name, d.expr, d.pick);
+  }
+}
+
+// #767: per-pill POSITIONAL variable maps for a point that declares a variable in its OWN text.
+// varMapAt gives one map per point (this point's own declarations collapsed last-wins), but the
+// model is nearest-declaration-ABOVE-the-reference — which, within a single point, means a {name}
+// reads only the declarations that appear before ITS token, and a reference before its declaration
+// sees nothing. So resolve, per inline-able token, the vars visible AT that token: every declaration
+// in points above (all precede every token here), plus this point's own declarations appearing
+// before the token. resolveVarDefs eagerly snapshots, so `defs` can grow in place between tokens.
+// Returns Map(key -> resolved map), or null for the common point that declares nothing inline —
+// every pill then shares varMapAt(node), an identical result at zero extra cost. Cached on _varsVer.
+let _posVarMapCacheVer = -1, _posVarMapCache = new Map(); // doc-cache: renderPosVarMaps (per-node; see DOC_CACHES)
+function renderPosVarMaps(node) {
+  if (!node || !(node.vars || []).some(v => v.name && v.expr && node.text.includes('[[var:' + v.key + ']]'))) return null;
+  if (_posVarMapCacheVer !== _varsVer) { _posVarMapCache = new Map(); _posVarMapCacheVer = _varsVer; }
+  if (node.id != null && _posVarMapCache.has(node.id)) return _posVarMapCache.get(node.id);
+  // every declaration from the points ABOVE this one (document order), from the shared index
+  const idx = varDeclIndex(node), k = idx.at.get(node)?.[0] ?? idx.steps.length;
+  const byKey = new Map(), ownProps = resolveNodeScope(node, ancestorsOf(node));
+  const RE = /\[\[(dice|math|var|grammar|est|markov|seq|query):([a-z0-9]+)\]\]/gi;
+  // Each token builds on the map before it; a token with no declaration since then shares that map
+  // (maps are read-only), and the first one is varMapAt's map for the points above.
+  let m, st = null, cur = varDeclResolved(idx, k), pending = [];
+  while ((m = RE.exec(node.text || '')) !== null) {
+    if (pending.length) {
+      st ??= varDeclState(idx, k);
+      const changed = pending.map(a => st.add(...a)); pending = [];
+      cur = resolveVarDefs(st.defs, st.pickVals, st.order, st.propScopes, cur, changed);
+      // the dists lane is a snapshot too — copy it, or every token would share the final map (#952)
+      attachVarDists(cur.resolved, Object.assign(Object.create(null), st.dists));
+    }
+    byKey.set(m[2], cur.resolved);
+    if (m[1] === 'var') {                                              // a declaration adds itself, so a
+      const v = node.vars?.find(x => x.key === m[2]);                  // LATER ref sees it, an earlier one not
+      if (v?.name && v.expr) pending.push([v.name.toLowerCase(), v.expr, v.kind === 'pick' ? String(v.rolled ?? '') : undefined,
+                                           varLaneRec(v), ownProps]);
+    }
+  }
+  if (node.id != null) _posVarMapCache.set(node.id, byKey);
+  return byKey;
+}
+
+// #952: THE DISTRIBUTION LANE. A variable may hold an uncertain quantity ({cost := 100 to 200}),
+// and that value is not a number or a string — it is a distribution. resolveVarDefs' contract is
+// `number | string` and every consumer assumes it (evalMath, mathErrorReason, formatVarValue,
+// vpRow, parseDice, computeTable, aggregateVarBaseColumn, the OPML round-trip), so a distribution
+// must NOT enter `resolved`. It rides a SIBLING channel instead, the way frozen picks already do.
+//
+// The channel is a non-enumerable property on the resolved map rather than a fourth return value,
+// so every existing call site that passes `resolved` around as `vars` carries the lane for free
+// and no signature changes. The key holds a '#' — illegal in a variable name (VAR_NAME_RE), so it
+// can never collide with a declared variable, and non-enumerable keeps it out of Object.keys /
+// JSON.stringify (the var panel's change signature, the base preview).
+const VAR_DISTS_KEY = '#dists';
+function varDistsOf(vars) {
+  return (vars && typeof vars === 'object' && vars[VAR_DISTS_KEY]) || null;
+}
+// #1870: is THIS declaration in a loop? Only when its own expression reads a looping name: an earlier,
+// valid `{hp := 10}` of a name that `{hp := hp - 1}` later loops is not, and keeps its value. Pure.
+function declInCycle(name, expr, cycles) {
+  return !!cycles?.has(String(name || '').toLowerCase()) && [...cycles].some(c => exprNamesVar(expr, c));
+}
+function attachVarDists(resolved, dists) {
+  if (dists && Object.keys(dists).length) {
+    Object.defineProperty(resolved, VAR_DISTS_KEY, { value: dists, enumerable: false, configurable: true });
+  }
+  return resolved;
+}
+// A distribution record for a name visible in `vars`, or null. Positional by construction: the
+// lane is built by the same walk that builds `resolved`, so a name resolves to the NEAREST
+// declaration above the reader. That is what makes correlation scope to the declaration rather
+// than to the name — a later redeclaration is a different record with its own seed.
+function varDistRec(vars, name) {
+  const d = varDistsOf(vars);
+  const rec = d && d[String(name || '').toLowerCase()];
+  return rec && rec.kind === 'dist' ? rec : null;
+}
+// G5: the lane also carries a CAPTURED ROLL ({c := 2d10}): its total is the number in `resolved`,
+// and its faces ride here, so face(c, n) can read one die. The record a declaration puts in the
+// lane, or undefined for a kind that rides `resolved` alone.
+function varLaneRec(v) {
+  return v && (v.kind === 'dist' || (v.kind === 'pick' && Array.isArray(v.faces))) ? v : undefined;
+}
+// G5: the faces of the captured roll `name` visible in `vars`, or null when it is not one.
+function varRollFaces(vars, name) {
+  const d = varDistsOf(vars);
+  const rec = d && d[String(name || '').toLowerCase()];
+  return rec && rec.kind === 'pick' && Array.isArray(rec.faces) ? rec.faces : null;
+}
+
+// Replay unchanged declarations by resolving their reads in order, preserving key order and cycles.
+function resolveVariableDefinitions(defs, pickVals, order, propScopes, prev, changed, evaluate, makeScope) {
+  const resolved = Object.create(null);
+  const memo = Object.create(null); // Includes failures as own keys with value undefined.
+  const stack = [];
+  const cycles = new Set();
+  // deps: per name, what its expression looked up (seen) and, in order, what it resolved (gets)
+  const deps = Object.create(null);
+  const note = (l, get) => {
+    const d = deps[stack[stack.length - 1]] ??= { gets: [], seen: [] };
+    d.seen.push(l); if (get) d.gets.push(l);
+    return l;
+  };
+  // rev: name -> the names whose expression looked it up, shared down a chain of results. It only
+  // grows (a redeclared name keeps its old edges), which can over-mark a name dirty, never under-mark.
+  const rev = prev?.rev ?? Object.create(null);
+  let dirty = null;
+  if (prev) {   // the changed names and everything that looked one up, transitively
+    dirty = new Set(changed);
+    for (const nm of dirty) for (const r of rev[nm] || []) dirty.add(r);
+  }
+  const has = k => typeof k === 'string' && note(k.toLowerCase()) in defs;
+  const get = k => resolve(note(String(k).toLowerCase(), true));
+  const scope = makeScope(has, get);
+  const scopeOf = name => {
+    const ps = propScopes?.[name];
+    if (!ps || !Object.keys(ps).length) return scope;
+    // A property shadows a variable without recording a dependency on it.
+    return makeScope(
+      k => typeof k === 'string' && (k.toLowerCase() in ps || note(k.toLowerCase()) in defs),
+      k => { const l = String(k).toLowerCase(); return l in ps ? ps[l] : resolve(note(l, true)); },
+    );
+  };
+  function resolve(name) {
+    if (name in memo) return memo[name];
+    // Never reroll a frozen pick. Only nonblank finite numeric strings become numbers.
+    if (name in pickVals) {
+      const s = pickVals[name];
+      const n = (typeof s === 'string' && s.trim() !== '' && Number.isFinite(Number(s))) ? Number(s) : s;
+      memo[name] = n; resolved[name] = n; return n;
+    }
+    if (!(name in defs)) return undefined;
+    const idx = stack.indexOf(name);
+    if (idx !== -1) {                       // cycle: flag the whole loop, bail
+      for (let i = idx; i < stack.length; i++) cycles.add(stack[i]);
+      cycles.add(name);
+      return undefined;
+    }
+    stack.push(name);
+    let val, ok;
+    if (dirty && !dirty.has(name) && name in prev.memo) {
+      const d = prev.deps[name];
+      if (d) for (const g of (deps[name] = d).gets) resolve(g);
+      val = prev.memo[name]; ok = val !== undefined;   // prev.memo holds only finite numbers or undefined
+    } else {
+      val = evaluate(defs[name], scopeOf(name)); ok = val !== null && isFinite(val);
+      for (const l of deps[name]?.seen || []) (rev[l] ??= new Set()).add(name);
+    }
+    stack.pop();
+    ok = ok && !cycles.has(name);
+    memo[name] = ok ? val : undefined;
+    if (ok) resolved[name] = val;
+    return memo[name];
+  }
+  for (const nm of order) resolve(nm);
+  return { resolved, cycles, memo, deps, rev };
+}
+
+function variableResolutionScope(has, get) {
+  return new Proxy({}, { has: (_, k) => has(k), get: (_, k) => get(k) });
+}
+
+function resolveVarDefs(defs, pickVals, order, propScopes, prev, changed) {
+  return resolveVariableDefinitions(defs, pickVals, order, propScopes, prev, changed, evalMath, variableResolutionScope);
+}
+
+// Count display-only `{name}` references to a variable across the document (the
+// declaration nodes themselves are excluded — a reference has an empty expr). Used by the
+// typed-declaration ripple warning to say "N references". Pure walk over the live tree.
+function countVarRefs(name) {
+  const target = (name || '').toLowerCase();
+  let n = 0;
+  (function walk(node) {
+    if (!node) return;
+    for (const v of node.vars || []) {
+      if (!v.expr && (v.name || '').toLowerCase() === target) n++;
+    }
+    for (const c of node.children || []) walk(c);
+  })(root);
+  return n;
+}
+
+// Snapshot a node's TYPED variable declarations as name→displayValue, for before/after
+// comparison on edit-commit (the ripple warning). Value = the frozen pick `rolled` or the
+// formula `expr`. Only typed declarations participate (dialog vars edit via the dialog).
+function typedVarDeclSnapshot(node) {
+  const m = Object.create(null);
+  for (const v of node.vars || []) {
+    if (v.typed && v.name && v.expr) m[v.name.toLowerCase()] = v.kind === 'pick' ? String(v.rolled ?? '') : v.expr;
+  }
+  return m;
+}
+
+// Identify shadowed declarations POSITIONALLY (Stage B) from the ordered events stream
+// ({name, key, isDecl} in document order). A declaration is shadowed ONLY when a LATER
+// same-name declaration exists AND no reference falls in its range (after it, before that
+// later declaration). With no later declaration, nothing shadows it: a variable consumed
+// only by math/grammar pills (which emit no reference events) stays LIVE, and the
+// "Shadowed by a later declaration" tooltip is true by construction (#403). Pure, Node-testable.
+function shadowedDeclKeys(events) {
+  const out = new Set();
+  for (let i = 0; i < events.length; i++) {
+    const e = events[i];
+    if (!e.isDecl) continue;
+    let live = false, laterDecl = false;
+    for (let j = i + 1; j < events.length; j++) {
+      if (events[j].name !== e.name) continue;
+      if (events[j].isDecl) { laterDecl = true; break; }  // the next same-name declaration ends the range
+      live = true; break;                                  // a reference falls in range
+    }
+    if (!live && laterDecl) out.add(e.key);
+  }
+  return out;
+}
+
+// Walk the entire tree in document order, evaluating each [[var:KEY]] token's
+// expression to build a name→number map available in math and dice formulas.
+// Variables may reference OTHER variables (e.g. area = pi*r^2 where r is a var);
+// references are resolved lazily and reference cycles (a→b→a) are detected and
+// broken instead of overflowing the stack. Result is cached per markDirty() gen.
+// #1146: how many display-only references to `name` would be left with no value if the
+// document's declarations of that name were gone. Freezing a DECLARATION pill to text drops its
+// record (pruneArtifacts), so the name leaves collectVars and every {name} elsewhere degrades to
+// the `var-undef` dash. The references DO say so on their own (dashed --del border, "Variable not
+// found. Click to edit"), but they can be anywhere in the document, including off screen, so the
+// destructive action names them.
+//
+// Counted POSITIONALLY, because that is how a reference actually resolves: `{name}` reads the
+// nearest declaration ABOVE it in document order (#767 renderPosVarMaps / Stage B), not the
+// document-wide last-win: with the surviving declaration BELOW the
+// reference, the reference reads the dash. So walk in
+// pre-order and count references that have seen no declaration of the name yet.
+// DOM-free: takes a root, walks the same [[var:key]] + node.vars pairing collectVars does.
+// #1418: does this expression NAME this variable? The same identifier scan mathErrorReason uses --
+// a dotted name is ONE identifier, and a name followed by '(' is a function call, not a variable --
+// lifted here so the orphan count and the error reason agree about what a reference is. Pure.
+function exprNamesVar(expr, name) {
+  const nm = String(name || '').toLowerCase();
+  if (!nm) return false;
+  const s = String(expr || '');
+  const re = /[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*/g;
+  let m;
+  while ((m = re.exec(s)) !== null) {
+    if (/^\s*\(/.test(s.slice(re.lastIndex))) continue;   // a call, not a variable
+    if (m[0].toLowerCase() === nm) return true;
+  }
+  return false;
+}
+
+function orphanedVarRefCount(rootNode, name) {
+  const nm = String(name || '').toLowerCase();
+  if (!nm) return 0;
+  let orphans = 0, declaredAbove = false;
+  (function walk(node) {
+    if (!node) return;
+    const re = /\[\[var:([a-z0-9]+)\]\]/gi;
+    let m;
+    while ((m = re.exec(node.text || '')) !== null) {
+      const v = node.vars?.find(v => v.key === m[1]);
+      if (!v?.name || v.name.toLowerCase() !== nm) continue;
+      if (v.expr) declaredAbove = true;            // a declaration covers every reference after it
+      else if (!declaredAbove) orphans++;          // a reference with nothing above it has no value
+    }
+    // A reference is a reference whichever engine holds it (#1418): count the EXPRESSION pills that
+    // name it too, or freezing a declaration says "nothing broken" while `{= total * 2}` drops to #ERR.
+    //
+    // Within a single point the var tokens are read before the expressions, so a point that both
+    // declares and uses the name on one line is treated as declaration-first. That is the common
+    // reading order and the count is a warning rather than a contract; it is not worth a second pass.
+    for (const rec of [...(node.math || []), ...(node.est || [])])
+      if (node.text.includes(`[[math:${rec.key}]]`) || node.text.includes(`[[est:${rec.key}]]`))
+        if (!declaredAbove && exprNamesVar(rec.expr, nm)) orphans++;
+    // a variable whose own expression names it breaks too, and its dependents after it -- counted
+    // one level, which is what the sentence can honestly claim.
+    for (const v of node.vars || [])
+      if (v.expr && v.name && v.name.toLowerCase() !== nm && node.text.includes(`[[var:${v.key}]]`)
+          && !declaredAbove && exprNamesVar(v.expr, nm)) orphans++;
+    for (const c of node.children || []) walk(c);
+  })(rootNode);
+  return orphans;
+}
+
+// #1195: extract the search query embedded in a check's count("q") or sum|avg|min|max("q", prop),
+// so a FAILING check can reveal the points that query flags (a prose/structural check "points at
+// words"). Mirrors the SAME two patterns expandAggExpr substitutes to a number (kept in sync by a
+// source test), but NON-global so it reads only the first match without touching a shared lastIndex.
+// Returns { query, scope:'subtree'|'document'|'folder', fn } for the earliest embedded query in source
+// order, or null for a pure-numeric check (no quoted query arg). Pure / DOM-free (returns null on no
+// match, never throws). An empty query ("") is returned as-is; the caller guards it (nothing to reveal).
+function checkQuery(expr) {
+  if (!expr) return null;
+  const s = foldAggCase(expr);
+  const cm = /\bcount\s*\(\s*"([^"]*)"\s*(?:,\s*(folder|document|doc)\s*)?\)/.exec(s);
+  const rm = /\b(sum|avg|min|max)\s*\(\s*"([^"]*)"\s*,\s*[A-Za-z_]\w*\s*(?:,\s*(folder|document|doc)\s*)?\)/.exec(s);
+  const normScope = w => w === 'folder' ? 'folder' : (w === 'document' || w === 'doc') ? 'document' : 'subtree';
+  if (cm && (!rm || cm.index <= rm.index)) return { query: cm[1], scope: normScope(cm[2]), fn: 'count' };
+  if (rm) return { query: rm[2], scope: normScope(rm[3]), fn: rm[1] };
+  return null;
+}
+
+function expandAggExpr(expr, node, vars = null) {
+  if (!expr) return expr;
+  let e = foldAggCase(expr);
+  // Lazy vars: only resolved when a dotted (variable-base column) prop is actually seen,
+  // so the common bare-prop path pays nothing. Callers with a positional map pass it in.
+  const varsMap = () => (vars ??= collectVars());
+  // A dotted prop = a variable-base COLUMN total (base.col, NAMED bases only — an
+  // unprefixed base's columns would be ambiguous with the child-prop rollups). Exactly 2
+  // segments and no scope arg; anything else stays literal → visible #ERR.
+  const dottedArm = (m, fn, prop, scope) => {
+    const segs = prop.split('.');
+    if (segs.length !== 2 || scope !== undefined) return m;
+    const v = aggregateVarBaseColumn(fn, segs[0].toLowerCase(), segs[1].toLowerCase(), varsMap());
+    return v === null ? m : '(' + v + ')';
+  };
+  // count("query") — the QUERY-count overload (F5-lite): a QUOTED argument counts the
+  // points matching a search within the node's subtree, substituted to a number here so
+  // evalMath never sees a string (the same translation model as every rollup below).
+  // Disambiguation is the quote itself (a bare identifier stays the child-prop count),
+  // mirroring the min/max numeric-vs-rollup split. With and()/or() this covers the cheap
+  // 80% of the F5 "structural / existence checks" frontier: `count("-has:hp") == 0`
+  // asserts every descendant carries hp; `count("is:todo") <= 5` caps a section's open
+  // tasks. A node-less caller (dialog validation) counts an empty scope → 0, like the
+  // rollups. v1 fence: the argument cannot contain a double quote (no "exact phrase").
+  // 4c: an optional trailing `, folder` widens the count to the whole reading set (own doc
+  // live, other docs as saved) via the gen-memoized queryReduceFolder. Only the word `folder`
+  // matches; any other scope word leaves the call literal → visible #ERR (P4).
+  // #914: a `, document` (or `, doc`) widener reaches the WHOLE current document (root), not just the
+  // node's subtree — the explicit way a dashboard pill on a leaf searches the doc, without changing
+  // the default subtree meaning of every existing reducer. `, folder` still widens to the notebook.
+  if (/\bcount\s*\(\s*"/.test(e)) {
+    e = e.replace(/\bcount\s*\(\s*"([^"]*)"\s*(?:,\s*(folder|document|doc)\s*)?\)/g,
+      (_, q, sc) => '(' + (sc === 'folder' ? queryReduceFolder('count', q, null) : queryReduceMemo('count', q, null, sc ? root : node)) + ')');
+  }
+  // here("query") — is THIS point one the query would match? #1365. The app knows a great deal about
+  // every point (its tags, its state, whether it is done, overdue, owned) and exposed all of it as
+  // search predicates, through {query:}/{roll:}/count(), but only about OTHER points. This lets a
+  // conditional ask about its own point: `{here("is:done"): ✓ | ☐}`.
+  //
+  // Shape follows count("query") exactly, and deliberately: the quoted argument is the SAME search
+  // language (no second predicate vocabulary to invent or keep in sync), it substitutes to a literal
+  // 1/0 here so evalMath's number-only contract is untouched, and being a plain 1/0 it composes with
+  // and()/or()/not() — a predicate becomes a first-class proposition. count asks about the points
+  // BELOW this one; here asks about this one. A node-less caller (a dialog preview) answers 0, the
+  // same empty-scope answer the rollups give.
+  //
+  // Scope is the host point ALONE, never its subtree — the subtree is what count() is for. Tag
+  // inheritance still applies through queryMatchesNode's own ancestor default, so a point inside a
+  // #project section answers to #project the way search says it does.
+  if (/\bhere\s*\(\s*"/.test(e)) {
+    e = e.replace(/\bhere\s*\(\s*"([^"]*)"\s*\)/g, (_, q) => {
+      if (!node) return '(0)';
+      // No empty-query guard: queryMatchesNode already answers false for an empty term list, and a
+      // mutation proved the guard dead. The contract that `here("")` is 0 rather than vacuously true
+      // lives in the test instead, so a future change to the matcher fails loudly rather than being
+      // absorbed by a line nobody could break.
+      return '(' + (queryMatchesNode(parseSearchQuery(q), node, allSequences(root), varsMap(), collectLinks(root)) ? 1 : 0) + ')';
+    });
+  }
+  // sum/avg/min/max("query", prop) — REDUCE a property over a live query set (SR-8 / #877), the
+  // generalization of count("query"). The quoted 1st arg is the search, the 2nd a property key, so
+  // {= sum("is:task", cost)} totals the cost of every point matching the query within the node's
+  // subtree, {= avg("#risk", severity)} averages a tag's severity, {= max("due:overdue", cost)} the
+  // priciest overdue item. Substituted to a number here like every rollup. The quoted 1st arg keeps
+  // it distinct from the bare child-prop rollup below (which requires an identifier first arg), so
+  // there is no ambiguity and no ordering dependency. A node-less caller (validation) reduces an
+  // empty scope → the identity, silent like count("query"). v1 fence: the query cannot contain a
+  // double quote (matches count("query")).
+  // 4c: same optional `, folder` third arg as count("query") — {= sum("has:cost", cost, folder)}
+  // reduces across the whole reading set. Any other third word → literal → #ERR.
+  if (/\b(?:sum|avg|min|max)\s*\(\s*"/.test(e)) {
+    e = e.replace(/\b(sum|avg|min|max)\s*\(\s*"([^"]*)"\s*,\s*([A-Za-z_]\w*)\s*(?:,\s*(folder|document|doc)\s*)?\)/g,
+      (m, fn, q, prop, sc) => '(' + (sc === 'folder' ? queryReduceFolder(fn, q, prop) : queryReduceMemo(fn, q, prop, sc ? root : node)) + ')');
+  }
+  // sum/avg/count are NOT evalMath functions — the rollup is their only meaning — so the
+  // 2nd arg can be a keyword scope OR a numeric depth: sum(cost) = direct children (default),
+  // sum(cost, subtree) = whole subtree, sum(cost, 2) = two levels. An UNRECOGNIZED scope leaves
+  // the call literal so evalMath surfaces #ERR (never a silent wrong depth).
+  if (/\b(?:sum|avg|count)\s*\(/.test(e)) {
+    e = e.replace(/\b(sum|avg|count)\s*\(\s*([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*(?:,\s*(self|children|subtree|document|doc|\d+)\s*)?\)/g,
+      (m, fn, prop, scope) => {
+        if (prop.includes('.')) return dottedArm(m, fn, prop, scope);   // base.col column total
+        // #1320: `document`/`doc` widens a bare rollup to the WHOLE document (root's subtree), the same
+        // widener word the query rollups above already take (count("q", document), sum("q", cost, document)).
+        // P1: one scope word, one meaning across both rollup families.
+        const sc = scope && String(scope).toLowerCase();
+        if (sc === 'document' || sc === 'doc') return '(' + aggregateChildren(root, fn, prop, Infinity) + ')';
+        const depth = scope === undefined ? 1 : resolveScopeDepth(scope);
+        if (depth === null) return m;   // bad scope → literal → #ERR downstream
+        return '(' + aggregateChildren(node, fn, prop, depth) + ')';
+      });
+  }
+  // min/max ALSO exist as evalMath's numeric variadic (min(a, b, …)). So the numeric-floor
+  // idiom `max(hp, 10)` must NOT be captured as an aggregation (#448): only a KEYWORD scope
+  // (self/children/subtree) marks a rollup here — a numeric 2nd arg stays a variadic arg and
+  // falls through to evalMath. `max(cost)` (1 arg) and `max(cost, subtree)` still roll up;
+  // `max(hp, 10)` / `min(x, 5)` compute the numeric max/min the user intends.
+  if (/\b(?:min|max)\s*\(/.test(e)) {
+    e = e.replace(/\b(min|max)\s*\(\s*([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*(?:,\s*(self|children|subtree|document|doc)\s*)?\)/g,
+      (m, fn, prop, scope) => {
+        if (prop.includes('.')) return dottedArm(m, fn, prop, scope);   // base.col column extremal
+        // #1320: `document`/`doc` widens to the whole document, same as the sum/avg/count arm above (P1).
+        const sc = scope && String(scope).toLowerCase();
+        if (sc === 'document' || sc === 'doc') return '(' + aggregateChildren(root, fn, prop, Infinity) + ')';
+        const depth = scope === undefined ? 1 : resolveScopeDepth(scope);
+        if (depth === null) return m;
+        return '(' + aggregateChildren(node, fn, prop, depth) + ')';
+      });
+  }
+  // words(scope) — a prose word count over a SCOPE of the render node, substituted to a
+  // number before evalMath (the same translation model as the property rollups above).
+  // The scope is an explicit closed-set keyword: subtree (self + all descendants), self,
+  // or children (direct only, parallel to the prop rollups). Reading time falls out of
+  // composition — {= words(subtree) / 200} — so there is no separate readtime function.
+  // An unknown scope is left literal → evalMath surfaces #ERR (P4), never a silent miscount.
+  if (/\bwords\s*\(/.test(e)) {
+    // words() shares the depth vocabulary (UXP-159): words(subtree|self|children) plus words(2)
+    // for an exact depth. A bad scope stays literal so evalMath surfaces #ERR (P4).
+    // #827: per-point notes are excluded by default; `words(scope, notes)` opts them in. The
+    // opt-in is an optional second closed-keyword argument, mirroring the sum(prop, scope)
+    // two-arg form already in this family — no new delimiter (P5) — and it composes with every
+    // scope, including numeric depths, where a parallel keyword set (subtree_notes, …) could not
+    // spell words(2, notes). Any other second token fails the match → literal → #ERR (P4).
+    e = e.replace(/\bwords\s*\(\s*(self|children|subtree|\d+)\s*(?:,\s*(notes)\s*)?\)/g,
+      (_, scope, notes) => '(' + subtreeWords(node, scope, notes !== undefined) + ')');
+  }
+  // #1101: percentile(name, n) / chanceover(name, t) / chanceunder(name, t) — ask a DECLARED
+  // distribution (#952) for a number. "What should I budget to be safe nine times in ten" is
+  // percentile(cost, 90); "what are the odds this runs over 500" is chanceover(cost, 500).
+  //
+  // This does NOT move the distribution-in-math fence. Like every rollup above, the pre-pass
+  // substitutes a SCALAR before evalMath parses anything — a percentile is a number, so it
+  // composes ({= percentile(cost, 90) * 1.1}) for the same reason sum(prop) always has. A
+  // distribution itself still cannot enter evalMath, and {= cost * 3} still fails.
+  //
+  // The draw comes from varDistDraw, which is seeded, so the answer is stable until the
+  // declaration is re-sampled AND it is the same draw the pill shows — asking for the p90 of a
+  // number you can see on screen must not silently sample a different one.
+  //
+  // The second argument may be a literal or a declared variable (chanceover(cost, budget) is the
+  // natural question), but not yet an arbitrary expression. Anything unrecognised — a name that
+  // is not a distribution, an unresolvable threshold — leaves the call LITERAL so evalMath
+  // surfaces #ERR, never a confidently wrong number (P4).
+  if (/\b(?:percentile|chanceover|chanceunder)\s*\(/.test(e)) {
+    e = e.replace(/\b(percentile|chanceover|chanceunder)\s*\(\s*([A-Za-z_]\w*)\s*,\s*(-?\d+(?:\.\d+)?|[A-Za-z_]\w*)\s*\)/g,
+      (m, fn, name, arg) => {
+        const vars = varsMap();
+        const rec = varDistRec(vars, name);
+        if (!rec) return m;                                   // not a distribution → literal → #ERR
+        const n = /^[A-Za-z_]/.test(arg) ? evalMath(arg, vars) : Number(arg);
+        if (n === null || !Number.isFinite(n)) return m;      // unresolvable threshold → literal → #ERR
+        const samples = varDistDraw(rec, EST_N, vars);
+        if (!samples) return m;
+        const v = fn === 'percentile' ? distQuantile(samples, n / 100)
+                : fn === 'chanceover' ? distChanceOver(samples, n)
+                :                       distChanceUnder(samples, n);
+        return v === null ? m : '(' + v + ')';
+      });
+  }
+  // G5: face(c, n) → die n (counted from 1) of the roll captured in `c` ({c := 2d10}). A scalar
+  // substitution like percentile, read from the same lane, so a match is `face(c, 1) == face(c, 2)`.
+  // n is a literal or a resolved expression. Not a captured roll, or no such die, leaves the call
+  // literal so evalMath surfaces #ERR and mathErrorReason says which (P4).
+  if (/\bface\s*\(/i.test(e)) {
+    e = e.replace(/\bface\s*\(\s*([A-Za-z_]\w*)\s*,\s*([^,()]+?)\s*\)/gi, (m, name, arg) => {
+      const vars = varsMap();
+      const v = faceAt(varRollFaces(vars, name), /^\d+$/.test(arg.trim()) ? Number(arg) : evalMath(arg, vars));
+      return v === null ? m : '(' + v + ')';
+    });
+  }
+  // #1298: hypergeom(pop, successes, draws, atleast) → the PERCENTAGE odds of drawing at least
+  // `atleast` successes WITHOUT replacement. A scalar substitution like percentile, so it composes
+  // ({= round(hypergeom(60, 24, 10, 3))}% reads as a sentence). Each arg is a literal or a resolved
+  // variable/expression; anything unresolvable leaves the call literal so evalMath surfaces #ERR (P4).
+  if (/\bhypergeom\s*\(/.test(e)) {
+    e = e.replace(/\bhypergeom\s*\(\s*([^,()]+?)\s*,\s*([^,()]+?)\s*,\s*([^,()]+?)\s*,\s*([^,()]+?)\s*\)/g,
+      (m, a, b, c, d) => {
+        const vars = varsMap();
+        const nums = [a, b, c, d].map(x => /^-?\d+(?:\.\d+)?$/.test(x.trim()) ? Number(x) : evalMath(x, vars));
+        if (nums.some(v => v === null || !Number.isFinite(v))) return m;   // unresolvable arg → #ERR
+        const v = hypergeomAtLeast(nums[0], nums[1], nums[2], nums[3]);
+        return v === null ? m : '(' + v + ')';
+      });
+  }
+  // #1298: simulate(N, diceExpr, <op> threshold) → the PERCENTAGE of N rolls of diceExpr satisfying
+  // the comparison. Reuses the generative engine (parseDice/rollParsed via sampleGenerator) the dice
+  // pill and the distribution peek already roll with — engine-1 feeding engine-2 as a composable
+  // number. Seeded from the call text so the answer is STABLE across renders and decorrelated per
+  // call; the session RNG is saved and restored so nothing else is touched. Not a dice expression,
+  // an unresolvable N/threshold, or N < 1 → literal → #ERR (P4).
+  // ponytail: dice only (the peek covers deck/grammar sims); N capped at SIM_MAX, total dice rolled
+  // capped at SIM_WORK_MAX (#ERR above it), and the result memoized in _simMemo per call + terms.
+  if (/\bsimulate\s*\(/.test(e)) {
+    e = e.replace(/\bsimulate\s*\(\s*([^,()]+?)\s*,\s*([^,()]+?)\s*,\s*(>=|<=|==|!=|>|<|=)\s*([^,()]+?)\s*\)/g,
+      (m, nExpr, dice, op, thExpr) => {
+        const vars = varsMap();
+        const N  = /^\d+$/.test(nExpr.trim()) ? Number(nExpr) : evalMath(nExpr, vars);
+        const th = /^-?\d+(?:\.\d+)?$/.test(thExpr.trim()) ? Number(thExpr) : evalMath(thExpr, vars);
+        if (N === null || !Number.isFinite(N) || N < 1) return m;
+        if (th === null || !Number.isFinite(th)) return m;
+        const terms = parseDice(dice, vars);
+        if (!terms) return m;                                             // not a dice expression → #ERR
+        const trials = Math.min(SIM_MAX, Math.max(1, Math.round(N)));
+        if (trials * simDiceCost(terms) > SIM_WORK_MAX) return m;         // too much work for one paint → #ERR
+        const seedStr = dice + '|' + op + th + '|' + trials;
+        // The result is a pure function of the seed text and the parsed terms (which carry any
+        // variable's resolved value), so memoize it: a paint must not re-run the Monte Carlo.
+        const key = seedStr + '|' + JSON.stringify(terms);
+        let v = _simMemo.get(key);
+        if (v === undefined) {
+          const saved = _sessionRng;
+          _sessionRng = rngFromSeed(hashSeedStr(seedStr));
+          let outcomes;
+          try { outcomes = sampleGenerator('dice', { expr: dice }, trials, { vars }); }
+          finally { _sessionRng = saved; }
+          v = simulateChance(outcomes, op, th);
+          if (_simMemo.size >= 500) _simMemo.clear();   // bounded: a few hundred distinct calls
+          _simMemo.set(key, v);
+        }
+        return v === null ? m : '(' + v + ')';
+      });
+  }
+  // convert(valueExpr, from, to) — unit conversion over the doc's table (built-ins + declared
+  // units), substituted to a number before evalMath (the rollup model, so units stay function-
+  // shaped and evalMath stays number-only). The value arg is itself evaluated, so it composes
+  // with variables and the rollups substituted above; from/to are bare unit names. #875.
+  if (/\bconvert\s*\(/i.test(e)) {
+    e = replaceConvert(e, v => evalMath(v, varsMap()), unitTable());
+  }
+  return e;
+}
+
+// #889: did the expandAggExpr pre-pass INTRODUCE a deterministic #ERR into an expression that
+// did not already carry the sentinel? That happens when a cross-dimension convert() (a length
+// to a mass) has no answer, so replaceConvert substitutes #ERR. This is the signal that a
+// {= …} is a REAL calculation that errors — it should promote to a loud #ERR pill on every
+// path (the doc-promised behavior), distinct from prose that merely is not math (stays literal).
+// The `!raw.includes('#ERR')` guard keeps a body that literally typed the sentinel out of the pill
+// path. Pure; classifyBraceBody + makeMathResult call it so classify and promote agree (lockstep).
+function mathPrepassErrs(expr) {
+  const raw = String(expr || '');
+  if (!raw || raw.includes('#ERR')) return false;
+  const pre = expandAggExpr(raw, null);
+  return typeof pre === 'string' && pre.includes('#ERR');
+}
+
+// #557: the prop name of the FIRST rollup in `expr` whose scope matched ZERO values, or null. A
+// sum/avg of nothing is 0, pixel-identical to a genuine computed 0, so a pill pointed at the wrong
+// subtree (or a typo'd prop) shows a confident wrong number. count() stays excluded in both modes:
+// 0 IS its honest answer.
+//
+// `opts.extrema` (#1171) additionally matches min/max, and exists because the two callers want
+// different answers:
+//   - DISPLAY (the math pill's cue) opts IN: ±∞ ("Top mark -∞") is visibly odd but tells the
+//     reader nothing to DO, while the cue names both causes. Visible is not the
+//     same as actionable.
+//   - CHECKS keep the default (false), so min/max over an empty scope stay VACUOUSLY TRUE, which is
+//     the standard convention and the recorded intent. Widening this for checks would silently turn
+//     `max(score) <= 100` from a pass into an error state, which is a semantic change, not a cue.
+// Pure; mirrors the parse in expandAggExpr so detection and computation agree on scope/depth.
+function firstEmptyRollup(expr, node, opts = {}) {
+  const fns = opts.extrema ? 'sum|avg|min|max' : 'sum|avg';
+  expr = foldAggCase(expr);
+  if (!expr || !new RegExp(`\\b(?:${fns})\\s*\\(`).test(expr)) return null;
+  const re = new RegExp(`\\b(?:${fns})\\s*\\(\\s*([A-Za-z_]\\w*)\\s*(?:,\\s*(self|children|subtree|\\d+)\\s*)?\\)`, 'g');
+  let m;
+  while ((m = re.exec(String(expr)))) {
+    // min(price, 2) compares two scalars; only a word can scope an extremum.
+    if (/^(?:min|max)/.test(m[0]) && /^\d+$/.test(m[2])) continue;
+    const prop = m[1];
+    const depth = m[2] === undefined ? 1 : resolveScopeDepth(m[2]);
+    if (depth === null) continue;   // a bad scope is an #ERR concern, not an empty-match one
+    // #1656: a column whose values are all PRESENT but unreadable is not empty; that is a partial
+    // total ("N not counted"), and "No cost below this point" would be false.
+    const any = collectScoped(node || {}, depth).some(c => (c.props || []).some(x =>
+      (x.key || '').trim().toLowerCase() === prop.toLowerCase() && String(x.val ?? '').trim() !== ''));
+    if (!any) return prop;
+  }
+  return null;
+}
+
+// min/max over a QUOTED SEARCH that matched nothing (#1449). expandAggExpr collapses such a reducer
+// to the extremal identity (max → -Infinity, min → +Infinity) exactly as the BARE form does, but
+// firstEmptyRollup's regex only matches a bare identifier, so this gives `max("due:overdue", cost)`
+// the same "nothing matched" cue its sibling `max(cost)` gets instead of a divide-by-zero message:
+// ±Infinity is the identity element here, not n/0.
+//
+// Keyed on the SIGN, which is what makes this safe: an empty max can only be -Infinity and an empty
+// min only +Infinity, so a genuine n/0 of the opposite sign is not claimed. Returns the rolled-up
+// property so the existing cue can name it, or null. Pure + Node-testable.
+function emptyExtremalProp(expr, value) {
+  if (value !== Infinity && value !== -Infinity) return null;
+  const fn = value === -Infinity ? 'max' : 'min';
+  const m = new RegExp('\\b' + fn + '\\s*\\(\\s*"[^"]*"\\s*,\\s*([A-Za-z_]\\w*)\\s*(?:,[^)]*)?\\)').exec(foldAggCase(expr));
+  return m ? m[1] : null;
+}
+
+// The min/max DEPTH GAP, made actionable rather than closed. `sum(cost, 2)` reaches two levels down;
+// `min(cost, 2)` cannot mean that, because `min(a, b)` is evalMath's numeric variadic and that
+// spelling is already taken (#448). So min/max accept WORD scopes only, and someone who writes
+// min(cost, 2) expecting a depth gets a bare #ERR with nothing to go on: the numeric reading failed
+// because `cost` is a child PROPERTY, not a number in scope, and nothing said so.
+//
+// This detects exactly that state so the error can name the trap and the door. It fires only when
+// the numeric reading ALREADY failed and the depth reading is the plausible one (something below
+// really does carry the property), so a working `min(hp, 10)` never reaches it.
+//
+// DELIBERATELY NOT CLOSED by making the numeric argument mean depth when the identifier does not
+// resolve. That rule is available and looks free -- it changes only expressions that are errors
+// today -- but it makes the meaning depend on what happens to be declared: a working min(cost, 2)
+// depth rollup would flip silently to the two-value min the day someone adds `{cost := 7}` to that
+// point. A missing capability is better than a formula that changes answer behind you (P1).
+// Returns the property name, or null. Pure.
+function depthExtremalProp(expr, node, scope = null) {
+  const m = /\b(?:min|max)\s*\(\s*([A-Za-z_]\w*)\s*,\s*(\d+)\s*\)/.exec(foldAggCase(expr));
+  if (!m) return null;
+  if (resolveScopeDepth(m[2]) === null) return null;     // 0 is not a depth; `self` spells that
+  const prop = m[1];
+  const v = scope ? scope[prop] : undefined;             // the numeric reading computes -> not this trap
+  if (typeof v === 'number' && isFinite(v)) return null;
+  // Look at the WHOLE subtree, not the depth that was typed: props sitting deeper than the number
+  // asked for are the same mistake, and the tip points at `subtree` either way.
+  return collectScoped(node || {}, Infinity).some(c => childPropNumber(c, prop) !== null) ? prop : null;
+}
+
+// #1200: an empty rollup ({= sum(fee)} that matched no `fee` property) has two distinguishable
+// causes, and only one is a typo. "No child has a `fee` property" is a name/scope mistake. But if the
+// children COMPUTE their values with pills (a `{= words * rate}` on each row) and simply never stored
+// a `fee` PROPERTY, the cause is that a rollup reads stored properties, not pill results — a real
+// dead-end after the engine just did the per-row work. Detect that second state so the cue can name
+// it: EVERY scoped child computes a pill (math / declared var / estimate) AND none carries the
+// rolled-up property. Every, not some (#1879): one computed Total among plain rows is not "the points
+// below compute their values". Pure; same collectScoped scope as firstEmptyRollup so they agree.
+function childrenComputePillsNotProp(node, prop, depth = 1) {
+  const kids = collectScoped(node || {}, depth);
+  if (!kids.length) return false;
+  const computes = c => (c.math?.length) || (c.vars?.length) || (c.est?.length);
+  if (!kids.every(computes) || !kids.every(c => childPropNumber(c, prop) === null)) return false;
+  // #1709: the prop stored DEEPER means those pills are subtotals, and widening the scope is the fix
+  return !collectScoped(node || {}, Infinity).some(c => childPropNumber(c, prop) !== null);
+}
+
+// #914: a QUOTED query reducer ({= count("q")} / {= sum("q", prop)}) that is subtree-scoped (no
+// `, folder` / `, document` widener) on a point with NO descendants can only ever return the
+// identity, because there is nothing below it to search — almost always a "dashboard" pill dropped
+// on a leaf. That STRUCTURAL emptiness (zero candidate points in scope) is a different fact from
+// "candidates exist, none matched" (a legitimate dynamic 0, which deliberately stays silent), so it
+// earns a quiet P4 cue instead of a number that reads as broken. Pure (explicit node).
+function queryReducerLeaf(expr, node) {
+  if (!expr || !node) return false;
+  const s = foldAggCase(expr);
+  if (!/\b(?:count|sum|avg|min|max)\s*\(\s*"/.test(s)) return false;   // a quoted reducer is present…
+  if (/,\s*(?:folder|document|doc)\s*\)/.test(s)) return false;         // …but not one already widened past the subtree
+  return collectScoped(node, Infinity).length === 0;                    // …and the node has nothing below it
+}
+
+// #950: a words(subtree)/words(children) count on a childless HEADING can only ever count the
+// heading's own words — almost always a writer who put the pill on a heading while the prose sits
+// in a SIBLING (an outliner mental model a Scrivener refugee won't guess), so the small number reads
+// as correct. words(self) is legitimately just this line, so it is excluded. Pure (explicit node).
+// Gated to headings: on a childless PARAGRAPH, words(subtree) === words(self) and
+// legitimately counts that point's own prose, so firing "nothing below" beside a real, non-zero
+// count (e.g. `= 17 nothing below`) would contradict itself.
+function wordsScopeLeaf(expr, node) {
+  if (!expr || !node) return false;
+  if (!/^h[1-6]$/.test(node.type || '')) return false;   // only a heading; prose points self-count
+  if (!/\bwords\s*\(\s*(?:subtree|children)\b/i.test(String(expr))) return false;
+  return (node.children || []).length === 0;
+}
+
+// Pure: an estimate-grade word count of prose — block + inline markdown, artifact tokens,
+// links and footnote refs stripped so only readable words count (a link's label counts,
+// its token/url does not). A "word" is a run of letters/digits (apostrophes/hyphens
+// internal). Node-testable.
+function countWords(text) {
+  const s = String(text || '')
+    .replace(/^[ \t]*(?:#{1,6}|>|\d+\.|[-*+])[ \t]+(?:\[[ xX]\][ \t]*)?/gm, ' ') // heading/quote/list/task markers
+    .replace(/\[\[[^\]\n]*?\|([^\]\n]*)\]\]/g, ' $1 ')   // [[…|label]] / [[#id|label]] → keep the label
+    .replace(/\[\[[^\]\n]*\]\]/g, ' ')                   // [[type:key]] artifact tokens / bare [[#id]] → drop
+    .replace(/\[\^[^\]\n]+\]/g, ' ')                     // [^footnote] refs → drop
+    .replace(/!?\[([^\]]*)\]\([^)\n]*\)/g, ' $1 ');      // [text](url) / ![alt](url) → text/alt (drops the url)
+  const m = s.match(/[\p{L}\p{N}][\p{L}\p{N}'’\-]*/gu);
+  return m ? m.length : 0;
+}
+
+// Pure: word count over a SCOPE of `node`. The scope is the shared depth vocabulary (UXP-159):
+//   self     → node's own text only
+//   children → direct children only, NOT self (the legacy count-the-parts keyword)
+//   subtree  → node's own words PLUS every descendant's (self-inclusive)
+//   N (a depth) → node's own words plus descendants down to N levels (self-inclusive)
+// The keyword `children` keeps its historical NO-self meaning; a numeric depth is self-inclusive (a
+// number reads as "me plus N levels down"), so words(children) and words(1) intentionally differ.
+// Per-point notes are EXCLUDED by default (#827 owner decision: a note is annotation about the
+// prose, not the prose a writing target measures); `withNotes` opts them back in, spelled
+// `words(scope, notes)` at the expr layer. `scope` may be a keyword or a number. Node-testable.
+function subtreeWords(node, scope, withNotes = false) {
+  if (!node) return 0;
+  const own = n => countWords(n.text) + (withNotes ? countWords(n.note) : 0);
+  const t = String(scope == null ? '' : scope).trim().toLowerCase();
+  if (t === 'self') return own(node);
+  if (t === 'children') return (node.children || []).reduce((a, c) => a + own(c), 0);  // legacy: no self
+  const depth = resolveScopeDepth(t);
+  if (depth === null) return 0;                          // unknown → 0
+  return collectScoped(node, depth).reduce((a, c) => a + own(c), own(node));  // subtree / N: self-inclusive
+}
 
 
 // ═════════════ DOMAIN: Point semantics: to-dos, progress, pills ═════════════
@@ -5539,430 +6424,6 @@ function replaceConvert(str, evalFn, table) {
     s = s.slice(0, start) + repl + s.slice(close + 1);
   }
   return s;
-}
-
-// #1195: extract the search query embedded in a check's count("q") or sum|avg|min|max("q", prop),
-// so a FAILING check can reveal the points that query flags (a prose/structural check "points at
-// words"). Mirrors the SAME two patterns expandAggExpr substitutes to a number (kept in sync by a
-// source test), but NON-global so it reads only the first match without touching a shared lastIndex.
-// Returns { query, scope:'subtree'|'document'|'folder', fn } for the earliest embedded query in source
-// order, or null for a pure-numeric check (no quoted query arg). Pure / DOM-free (returns null on no
-// match, never throws). An empty query ("") is returned as-is; the caller guards it (nothing to reveal).
-function checkQuery(expr) {
-  if (!expr) return null;
-  const s = foldAggCase(expr);
-  const cm = /\bcount\s*\(\s*"([^"]*)"\s*(?:,\s*(folder|document|doc)\s*)?\)/.exec(s);
-  const rm = /\b(sum|avg|min|max)\s*\(\s*"([^"]*)"\s*,\s*[A-Za-z_]\w*\s*(?:,\s*(folder|document|doc)\s*)?\)/.exec(s);
-  const normScope = w => w === 'folder' ? 'folder' : (w === 'document' || w === 'doc') ? 'document' : 'subtree';
-  if (cm && (!rm || cm.index <= rm.index)) return { query: cm[1], scope: normScope(cm[2]), fn: 'count' };
-  if (rm) return { query: rm[2], scope: normScope(rm[3]), fn: rm[1] };
-  return null;
-}
-
-function expandAggExpr(expr, node, vars = null) {
-  if (!expr) return expr;
-  let e = foldAggCase(expr);
-  // Lazy vars: only resolved when a dotted (variable-base column) prop is actually seen,
-  // so the common bare-prop path pays nothing. Callers with a positional map pass it in.
-  const varsMap = () => (vars ??= collectVars());
-  // A dotted prop = a variable-base COLUMN total (base.col, NAMED bases only — an
-  // unprefixed base's columns would be ambiguous with the child-prop rollups). Exactly 2
-  // segments and no scope arg; anything else stays literal → visible #ERR.
-  const dottedArm = (m, fn, prop, scope) => {
-    const segs = prop.split('.');
-    if (segs.length !== 2 || scope !== undefined) return m;
-    const v = aggregateVarBaseColumn(fn, segs[0].toLowerCase(), segs[1].toLowerCase(), varsMap());
-    return v === null ? m : '(' + v + ')';
-  };
-  // count("query") — the QUERY-count overload (F5-lite): a QUOTED argument counts the
-  // points matching a search within the node's subtree, substituted to a number here so
-  // evalMath never sees a string (the same translation model as every rollup below).
-  // Disambiguation is the quote itself (a bare identifier stays the child-prop count),
-  // mirroring the min/max numeric-vs-rollup split. With and()/or() this covers the cheap
-  // 80% of the F5 "structural / existence checks" frontier: `count("-has:hp") == 0`
-  // asserts every descendant carries hp; `count("is:todo") <= 5` caps a section's open
-  // tasks. A node-less caller (dialog validation) counts an empty scope → 0, like the
-  // rollups. v1 fence: the argument cannot contain a double quote (no "exact phrase").
-  // 4c: an optional trailing `, folder` widens the count to the whole reading set (own doc
-  // live, other docs as saved) via the gen-memoized queryReduceFolder. Only the word `folder`
-  // matches; any other scope word leaves the call literal → visible #ERR (P4).
-  // #914: a `, document` (or `, doc`) widener reaches the WHOLE current document (root), not just the
-  // node's subtree — the explicit way a dashboard pill on a leaf searches the doc, without changing
-  // the default subtree meaning of every existing reducer. `, folder` still widens to the notebook.
-  if (/\bcount\s*\(\s*"/.test(e)) {
-    e = e.replace(/\bcount\s*\(\s*"([^"]*)"\s*(?:,\s*(folder|document|doc)\s*)?\)/g,
-      (_, q, sc) => '(' + (sc === 'folder' ? queryReduceFolder('count', q, null) : queryReduceMemo('count', q, null, sc ? root : node)) + ')');
-  }
-  // here("query") — is THIS point one the query would match? #1365. The app knows a great deal about
-  // every point (its tags, its state, whether it is done, overdue, owned) and exposed all of it as
-  // search predicates, through {query:}/{roll:}/count(), but only about OTHER points. This lets a
-  // conditional ask about its own point: `{here("is:done"): ✓ | ☐}`.
-  //
-  // Shape follows count("query") exactly, and deliberately: the quoted argument is the SAME search
-  // language (no second predicate vocabulary to invent or keep in sync), it substitutes to a literal
-  // 1/0 here so evalMath's number-only contract is untouched, and being a plain 1/0 it composes with
-  // and()/or()/not() — a predicate becomes a first-class proposition. count asks about the points
-  // BELOW this one; here asks about this one. A node-less caller (a dialog preview) answers 0, the
-  // same empty-scope answer the rollups give.
-  //
-  // Scope is the host point ALONE, never its subtree — the subtree is what count() is for. Tag
-  // inheritance still applies through queryMatchesNode's own ancestor default, so a point inside a
-  // #project section answers to #project the way search says it does.
-  if (/\bhere\s*\(\s*"/.test(e)) {
-    e = e.replace(/\bhere\s*\(\s*"([^"]*)"\s*\)/g, (_, q) => {
-      if (!node) return '(0)';
-      // No empty-query guard: queryMatchesNode already answers false for an empty term list, and a
-      // mutation proved the guard dead. The contract that `here("")` is 0 rather than vacuously true
-      // lives in the test instead, so a future change to the matcher fails loudly rather than being
-      // absorbed by a line nobody could break.
-      return '(' + (queryMatchesNode(parseSearchQuery(q), node, allSequences(root), varsMap(), collectLinks(root)) ? 1 : 0) + ')';
-    });
-  }
-  // sum/avg/min/max("query", prop) — REDUCE a property over a live query set (SR-8 / #877), the
-  // generalization of count("query"). The quoted 1st arg is the search, the 2nd a property key, so
-  // {= sum("is:task", cost)} totals the cost of every point matching the query within the node's
-  // subtree, {= avg("#risk", severity)} averages a tag's severity, {= max("due:overdue", cost)} the
-  // priciest overdue item. Substituted to a number here like every rollup. The quoted 1st arg keeps
-  // it distinct from the bare child-prop rollup below (which requires an identifier first arg), so
-  // there is no ambiguity and no ordering dependency. A node-less caller (validation) reduces an
-  // empty scope → the identity, silent like count("query"). v1 fence: the query cannot contain a
-  // double quote (matches count("query")).
-  // 4c: same optional `, folder` third arg as count("query") — {= sum("has:cost", cost, folder)}
-  // reduces across the whole reading set. Any other third word → literal → #ERR.
-  if (/\b(?:sum|avg|min|max)\s*\(\s*"/.test(e)) {
-    e = e.replace(/\b(sum|avg|min|max)\s*\(\s*"([^"]*)"\s*,\s*([A-Za-z_]\w*)\s*(?:,\s*(folder|document|doc)\s*)?\)/g,
-      (m, fn, q, prop, sc) => '(' + (sc === 'folder' ? queryReduceFolder(fn, q, prop) : queryReduceMemo(fn, q, prop, sc ? root : node)) + ')');
-  }
-  // sum/avg/count are NOT evalMath functions — the rollup is their only meaning — so the
-  // 2nd arg can be a keyword scope OR a numeric depth: sum(cost) = direct children (default),
-  // sum(cost, subtree) = whole subtree, sum(cost, 2) = two levels. An UNRECOGNIZED scope leaves
-  // the call literal so evalMath surfaces #ERR (never a silent wrong depth).
-  if (/\b(?:sum|avg|count)\s*\(/.test(e)) {
-    e = e.replace(/\b(sum|avg|count)\s*\(\s*([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*(?:,\s*(self|children|subtree|document|doc|\d+)\s*)?\)/g,
-      (m, fn, prop, scope) => {
-        if (prop.includes('.')) return dottedArm(m, fn, prop, scope);   // base.col column total
-        // #1320: `document`/`doc` widens a bare rollup to the WHOLE document (root's subtree), the same
-        // widener word the query rollups above already take (count("q", document), sum("q", cost, document)).
-        // P1: one scope word, one meaning across both rollup families.
-        const sc = scope && String(scope).toLowerCase();
-        if (sc === 'document' || sc === 'doc') return '(' + aggregateChildren(root, fn, prop, Infinity) + ')';
-        const depth = scope === undefined ? 1 : resolveScopeDepth(scope);
-        if (depth === null) return m;   // bad scope → literal → #ERR downstream
-        return '(' + aggregateChildren(node, fn, prop, depth) + ')';
-      });
-  }
-  // min/max ALSO exist as evalMath's numeric variadic (min(a, b, …)). So the numeric-floor
-  // idiom `max(hp, 10)` must NOT be captured as an aggregation (#448): only a KEYWORD scope
-  // (self/children/subtree) marks a rollup here — a numeric 2nd arg stays a variadic arg and
-  // falls through to evalMath. `max(cost)` (1 arg) and `max(cost, subtree)` still roll up;
-  // `max(hp, 10)` / `min(x, 5)` compute the numeric max/min the user intends.
-  if (/\b(?:min|max)\s*\(/.test(e)) {
-    e = e.replace(/\b(min|max)\s*\(\s*([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*(?:,\s*(self|children|subtree|document|doc)\s*)?\)/g,
-      (m, fn, prop, scope) => {
-        if (prop.includes('.')) return dottedArm(m, fn, prop, scope);   // base.col column extremal
-        // #1320: `document`/`doc` widens to the whole document, same as the sum/avg/count arm above (P1).
-        const sc = scope && String(scope).toLowerCase();
-        if (sc === 'document' || sc === 'doc') return '(' + aggregateChildren(root, fn, prop, Infinity) + ')';
-        const depth = scope === undefined ? 1 : resolveScopeDepth(scope);
-        if (depth === null) return m;
-        return '(' + aggregateChildren(node, fn, prop, depth) + ')';
-      });
-  }
-  // words(scope) — a prose word count over a SCOPE of the render node, substituted to a
-  // number before evalMath (the same translation model as the property rollups above).
-  // The scope is an explicit closed-set keyword: subtree (self + all descendants), self,
-  // or children (direct only, parallel to the prop rollups). Reading time falls out of
-  // composition — {= words(subtree) / 200} — so there is no separate readtime function.
-  // An unknown scope is left literal → evalMath surfaces #ERR (P4), never a silent miscount.
-  if (/\bwords\s*\(/.test(e)) {
-    // words() shares the depth vocabulary (UXP-159): words(subtree|self|children) plus words(2)
-    // for an exact depth. A bad scope stays literal so evalMath surfaces #ERR (P4).
-    // #827: per-point notes are excluded by default; `words(scope, notes)` opts them in. The
-    // opt-in is an optional second closed-keyword argument, mirroring the sum(prop, scope)
-    // two-arg form already in this family — no new delimiter (P5) — and it composes with every
-    // scope, including numeric depths, where a parallel keyword set (subtree_notes, …) could not
-    // spell words(2, notes). Any other second token fails the match → literal → #ERR (P4).
-    e = e.replace(/\bwords\s*\(\s*(self|children|subtree|\d+)\s*(?:,\s*(notes)\s*)?\)/g,
-      (_, scope, notes) => '(' + subtreeWords(node, scope, notes !== undefined) + ')');
-  }
-  // #1101: percentile(name, n) / chanceover(name, t) / chanceunder(name, t) — ask a DECLARED
-  // distribution (#952) for a number. "What should I budget to be safe nine times in ten" is
-  // percentile(cost, 90); "what are the odds this runs over 500" is chanceover(cost, 500).
-  //
-  // This does NOT move the distribution-in-math fence. Like every rollup above, the pre-pass
-  // substitutes a SCALAR before evalMath parses anything — a percentile is a number, so it
-  // composes ({= percentile(cost, 90) * 1.1}) for the same reason sum(prop) always has. A
-  // distribution itself still cannot enter evalMath, and {= cost * 3} still fails.
-  //
-  // The draw comes from varDistDraw, which is seeded, so the answer is stable until the
-  // declaration is re-sampled AND it is the same draw the pill shows — asking for the p90 of a
-  // number you can see on screen must not silently sample a different one.
-  //
-  // The second argument may be a literal or a declared variable (chanceover(cost, budget) is the
-  // natural question), but not yet an arbitrary expression. Anything unrecognised — a name that
-  // is not a distribution, an unresolvable threshold — leaves the call LITERAL so evalMath
-  // surfaces #ERR, never a confidently wrong number (P4).
-  if (/\b(?:percentile|chanceover|chanceunder)\s*\(/.test(e)) {
-    e = e.replace(/\b(percentile|chanceover|chanceunder)\s*\(\s*([A-Za-z_]\w*)\s*,\s*(-?\d+(?:\.\d+)?|[A-Za-z_]\w*)\s*\)/g,
-      (m, fn, name, arg) => {
-        const vars = varsMap();
-        const rec = varDistRec(vars, name);
-        if (!rec) return m;                                   // not a distribution → literal → #ERR
-        const n = /^[A-Za-z_]/.test(arg) ? evalMath(arg, vars) : Number(arg);
-        if (n === null || !Number.isFinite(n)) return m;      // unresolvable threshold → literal → #ERR
-        const samples = varDistDraw(rec, EST_N, vars);
-        if (!samples) return m;
-        const v = fn === 'percentile' ? distQuantile(samples, n / 100)
-                : fn === 'chanceover' ? distChanceOver(samples, n)
-                :                       distChanceUnder(samples, n);
-        return v === null ? m : '(' + v + ')';
-      });
-  }
-  // G5: face(c, n) → die n (counted from 1) of the roll captured in `c` ({c := 2d10}). A scalar
-  // substitution like percentile, read from the same lane, so a match is `face(c, 1) == face(c, 2)`.
-  // n is a literal or a resolved expression. Not a captured roll, or no such die, leaves the call
-  // literal so evalMath surfaces #ERR and mathErrorReason says which (P4).
-  if (/\bface\s*\(/i.test(e)) {
-    e = e.replace(/\bface\s*\(\s*([A-Za-z_]\w*)\s*,\s*([^,()]+?)\s*\)/gi, (m, name, arg) => {
-      const vars = varsMap();
-      const v = faceAt(varRollFaces(vars, name), /^\d+$/.test(arg.trim()) ? Number(arg) : evalMath(arg, vars));
-      return v === null ? m : '(' + v + ')';
-    });
-  }
-  // #1298: hypergeom(pop, successes, draws, atleast) → the PERCENTAGE odds of drawing at least
-  // `atleast` successes WITHOUT replacement. A scalar substitution like percentile, so it composes
-  // ({= round(hypergeom(60, 24, 10, 3))}% reads as a sentence). Each arg is a literal or a resolved
-  // variable/expression; anything unresolvable leaves the call literal so evalMath surfaces #ERR (P4).
-  if (/\bhypergeom\s*\(/.test(e)) {
-    e = e.replace(/\bhypergeom\s*\(\s*([^,()]+?)\s*,\s*([^,()]+?)\s*,\s*([^,()]+?)\s*,\s*([^,()]+?)\s*\)/g,
-      (m, a, b, c, d) => {
-        const vars = varsMap();
-        const nums = [a, b, c, d].map(x => /^-?\d+(?:\.\d+)?$/.test(x.trim()) ? Number(x) : evalMath(x, vars));
-        if (nums.some(v => v === null || !Number.isFinite(v))) return m;   // unresolvable arg → #ERR
-        const v = hypergeomAtLeast(nums[0], nums[1], nums[2], nums[3]);
-        return v === null ? m : '(' + v + ')';
-      });
-  }
-  // #1298: simulate(N, diceExpr, <op> threshold) → the PERCENTAGE of N rolls of diceExpr satisfying
-  // the comparison. Reuses the generative engine (parseDice/rollParsed via sampleGenerator) the dice
-  // pill and the distribution peek already roll with — engine-1 feeding engine-2 as a composable
-  // number. Seeded from the call text so the answer is STABLE across renders and decorrelated per
-  // call; the session RNG is saved and restored so nothing else is touched. Not a dice expression,
-  // an unresolvable N/threshold, or N < 1 → literal → #ERR (P4).
-  // ponytail: dice only (the peek covers deck/grammar sims); N capped at SIM_MAX, total dice rolled
-  // capped at SIM_WORK_MAX (#ERR above it), and the result memoized in _simMemo per call + terms.
-  if (/\bsimulate\s*\(/.test(e)) {
-    e = e.replace(/\bsimulate\s*\(\s*([^,()]+?)\s*,\s*([^,()]+?)\s*,\s*(>=|<=|==|!=|>|<|=)\s*([^,()]+?)\s*\)/g,
-      (m, nExpr, dice, op, thExpr) => {
-        const vars = varsMap();
-        const N  = /^\d+$/.test(nExpr.trim()) ? Number(nExpr) : evalMath(nExpr, vars);
-        const th = /^-?\d+(?:\.\d+)?$/.test(thExpr.trim()) ? Number(thExpr) : evalMath(thExpr, vars);
-        if (N === null || !Number.isFinite(N) || N < 1) return m;
-        if (th === null || !Number.isFinite(th)) return m;
-        const terms = parseDice(dice, vars);
-        if (!terms) return m;                                             // not a dice expression → #ERR
-        const trials = Math.min(SIM_MAX, Math.max(1, Math.round(N)));
-        if (trials * simDiceCost(terms) > SIM_WORK_MAX) return m;         // too much work for one paint → #ERR
-        const seedStr = dice + '|' + op + th + '|' + trials;
-        // The result is a pure function of the seed text and the parsed terms (which carry any
-        // variable's resolved value), so memoize it: a paint must not re-run the Monte Carlo.
-        const key = seedStr + '|' + JSON.stringify(terms);
-        let v = _simMemo.get(key);
-        if (v === undefined) {
-          const saved = _sessionRng;
-          _sessionRng = rngFromSeed(hashSeedStr(seedStr));
-          let outcomes;
-          try { outcomes = sampleGenerator('dice', { expr: dice }, trials, { vars }); }
-          finally { _sessionRng = saved; }
-          v = simulateChance(outcomes, op, th);
-          if (_simMemo.size >= 500) _simMemo.clear();   // bounded: a few hundred distinct calls
-          _simMemo.set(key, v);
-        }
-        return v === null ? m : '(' + v + ')';
-      });
-  }
-  // convert(valueExpr, from, to) — unit conversion over the doc's table (built-ins + declared
-  // units), substituted to a number before evalMath (the rollup model, so units stay function-
-  // shaped and evalMath stays number-only). The value arg is itself evaluated, so it composes
-  // with variables and the rollups substituted above; from/to are bare unit names. #875.
-  if (/\bconvert\s*\(/i.test(e)) {
-    e = replaceConvert(e, v => evalMath(v, varsMap()), unitTable());
-  }
-  return e;
-}
-
-// #889: did the expandAggExpr pre-pass INTRODUCE a deterministic #ERR into an expression that
-// did not already carry the sentinel? That happens when a cross-dimension convert() (a length
-// to a mass) has no answer, so replaceConvert substitutes #ERR. This is the signal that a
-// {= …} is a REAL calculation that errors — it should promote to a loud #ERR pill on every
-// path (the doc-promised behavior), distinct from prose that merely is not math (stays literal).
-// The `!raw.includes('#ERR')` guard keeps a body that literally typed the sentinel out of the pill
-// path. Pure; classifyBraceBody + makeMathResult call it so classify and promote agree (lockstep).
-function mathPrepassErrs(expr) {
-  const raw = String(expr || '');
-  if (!raw || raw.includes('#ERR')) return false;
-  const pre = expandAggExpr(raw, null);
-  return typeof pre === 'string' && pre.includes('#ERR');
-}
-
-// #557: the prop name of the FIRST rollup in `expr` whose scope matched ZERO values, or null. A
-// sum/avg of nothing is 0, pixel-identical to a genuine computed 0, so a pill pointed at the wrong
-// subtree (or a typo'd prop) shows a confident wrong number. count() stays excluded in both modes:
-// 0 IS its honest answer.
-//
-// `opts.extrema` (#1171) additionally matches min/max, and exists because the two callers want
-// different answers:
-//   - DISPLAY (the math pill's cue) opts IN: ±∞ ("Top mark -∞") is visibly odd but tells the
-//     reader nothing to DO, while the cue names both causes. Visible is not the
-//     same as actionable.
-//   - CHECKS keep the default (false), so min/max over an empty scope stay VACUOUSLY TRUE, which is
-//     the standard convention and the recorded intent. Widening this for checks would silently turn
-//     `max(score) <= 100` from a pass into an error state, which is a semantic change, not a cue.
-// Pure; mirrors the parse in expandAggExpr so detection and computation agree on scope/depth.
-function firstEmptyRollup(expr, node, opts = {}) {
-  const fns = opts.extrema ? 'sum|avg|min|max' : 'sum|avg';
-  expr = foldAggCase(expr);
-  if (!expr || !new RegExp(`\\b(?:${fns})\\s*\\(`).test(expr)) return null;
-  const re = new RegExp(`\\b(?:${fns})\\s*\\(\\s*([A-Za-z_]\\w*)\\s*(?:,\\s*(self|children|subtree|\\d+)\\s*)?\\)`, 'g');
-  let m;
-  while ((m = re.exec(String(expr)))) {
-    // min(price, 2) compares two scalars; only a word can scope an extremum.
-    if (/^(?:min|max)/.test(m[0]) && /^\d+$/.test(m[2])) continue;
-    const prop = m[1];
-    const depth = m[2] === undefined ? 1 : resolveScopeDepth(m[2]);
-    if (depth === null) continue;   // a bad scope is an #ERR concern, not an empty-match one
-    // #1656: a column whose values are all PRESENT but unreadable is not empty; that is a partial
-    // total ("N not counted"), and "No cost below this point" would be false.
-    const any = collectScoped(node || {}, depth).some(c => (c.props || []).some(x =>
-      (x.key || '').trim().toLowerCase() === prop.toLowerCase() && String(x.val ?? '').trim() !== ''));
-    if (!any) return prop;
-  }
-  return null;
-}
-
-// min/max over a QUOTED SEARCH that matched nothing (#1449). expandAggExpr collapses such a reducer
-// to the extremal identity (max → -Infinity, min → +Infinity) exactly as the BARE form does, but
-// firstEmptyRollup's regex only matches a bare identifier, so this gives `max("due:overdue", cost)`
-// the same "nothing matched" cue its sibling `max(cost)` gets instead of a divide-by-zero message:
-// ±Infinity is the identity element here, not n/0.
-//
-// Keyed on the SIGN, which is what makes this safe: an empty max can only be -Infinity and an empty
-// min only +Infinity, so a genuine n/0 of the opposite sign is not claimed. Returns the rolled-up
-// property so the existing cue can name it, or null. Pure + Node-testable.
-function emptyExtremalProp(expr, value) {
-  if (value !== Infinity && value !== -Infinity) return null;
-  const fn = value === -Infinity ? 'max' : 'min';
-  const m = new RegExp('\\b' + fn + '\\s*\\(\\s*"[^"]*"\\s*,\\s*([A-Za-z_]\\w*)\\s*(?:,[^)]*)?\\)').exec(foldAggCase(expr));
-  return m ? m[1] : null;
-}
-
-// The min/max DEPTH GAP, made actionable rather than closed. `sum(cost, 2)` reaches two levels down;
-// `min(cost, 2)` cannot mean that, because `min(a, b)` is evalMath's numeric variadic and that
-// spelling is already taken (#448). So min/max accept WORD scopes only, and someone who writes
-// min(cost, 2) expecting a depth gets a bare #ERR with nothing to go on: the numeric reading failed
-// because `cost` is a child PROPERTY, not a number in scope, and nothing said so.
-//
-// This detects exactly that state so the error can name the trap and the door. It fires only when
-// the numeric reading ALREADY failed and the depth reading is the plausible one (something below
-// really does carry the property), so a working `min(hp, 10)` never reaches it.
-//
-// DELIBERATELY NOT CLOSED by making the numeric argument mean depth when the identifier does not
-// resolve. That rule is available and looks free -- it changes only expressions that are errors
-// today -- but it makes the meaning depend on what happens to be declared: a working min(cost, 2)
-// depth rollup would flip silently to the two-value min the day someone adds `{cost := 7}` to that
-// point. A missing capability is better than a formula that changes answer behind you (P1).
-// Returns the property name, or null. Pure.
-function depthExtremalProp(expr, node, scope = null) {
-  const m = /\b(?:min|max)\s*\(\s*([A-Za-z_]\w*)\s*,\s*(\d+)\s*\)/.exec(foldAggCase(expr));
-  if (!m) return null;
-  if (resolveScopeDepth(m[2]) === null) return null;     // 0 is not a depth; `self` spells that
-  const prop = m[1];
-  const v = scope ? scope[prop] : undefined;             // the numeric reading computes -> not this trap
-  if (typeof v === 'number' && isFinite(v)) return null;
-  // Look at the WHOLE subtree, not the depth that was typed: props sitting deeper than the number
-  // asked for are the same mistake, and the tip points at `subtree` either way.
-  return collectScoped(node || {}, Infinity).some(c => childPropNumber(c, prop) !== null) ? prop : null;
-}
-
-// #1200: an empty rollup ({= sum(fee)} that matched no `fee` property) has two distinguishable
-// causes, and only one is a typo. "No child has a `fee` property" is a name/scope mistake. But if the
-// children COMPUTE their values with pills (a `{= words * rate}` on each row) and simply never stored
-// a `fee` PROPERTY, the cause is that a rollup reads stored properties, not pill results — a real
-// dead-end after the engine just did the per-row work. Detect that second state so the cue can name
-// it: EVERY scoped child computes a pill (math / declared var / estimate) AND none carries the
-// rolled-up property. Every, not some (#1879): one computed Total among plain rows is not "the points
-// below compute their values". Pure; same collectScoped scope as firstEmptyRollup so they agree.
-function childrenComputePillsNotProp(node, prop, depth = 1) {
-  const kids = collectScoped(node || {}, depth);
-  if (!kids.length) return false;
-  const computes = c => (c.math?.length) || (c.vars?.length) || (c.est?.length);
-  if (!kids.every(computes) || !kids.every(c => childPropNumber(c, prop) === null)) return false;
-  // #1709: the prop stored DEEPER means those pills are subtotals, and widening the scope is the fix
-  return !collectScoped(node || {}, Infinity).some(c => childPropNumber(c, prop) !== null);
-}
-
-// #914: a QUOTED query reducer ({= count("q")} / {= sum("q", prop)}) that is subtree-scoped (no
-// `, folder` / `, document` widener) on a point with NO descendants can only ever return the
-// identity, because there is nothing below it to search — almost always a "dashboard" pill dropped
-// on a leaf. That STRUCTURAL emptiness (zero candidate points in scope) is a different fact from
-// "candidates exist, none matched" (a legitimate dynamic 0, which deliberately stays silent), so it
-// earns a quiet P4 cue instead of a number that reads as broken. Pure (explicit node).
-function queryReducerLeaf(expr, node) {
-  if (!expr || !node) return false;
-  const s = foldAggCase(expr);
-  if (!/\b(?:count|sum|avg|min|max)\s*\(\s*"/.test(s)) return false;   // a quoted reducer is present…
-  if (/,\s*(?:folder|document|doc)\s*\)/.test(s)) return false;         // …but not one already widened past the subtree
-  return collectScoped(node, Infinity).length === 0;                    // …and the node has nothing below it
-}
-
-// #950: a words(subtree)/words(children) count on a childless HEADING can only ever count the
-// heading's own words — almost always a writer who put the pill on a heading while the prose sits
-// in a SIBLING (an outliner mental model a Scrivener refugee won't guess), so the small number reads
-// as correct. words(self) is legitimately just this line, so it is excluded. Pure (explicit node).
-// Gated to headings: on a childless PARAGRAPH, words(subtree) === words(self) and
-// legitimately counts that point's own prose, so firing "nothing below" beside a real, non-zero
-// count (e.g. `= 17 nothing below`) would contradict itself.
-function wordsScopeLeaf(expr, node) {
-  if (!expr || !node) return false;
-  if (!/^h[1-6]$/.test(node.type || '')) return false;   // only a heading; prose points self-count
-  if (!/\bwords\s*\(\s*(?:subtree|children)\b/i.test(String(expr))) return false;
-  return (node.children || []).length === 0;
-}
-
-// Pure: an estimate-grade word count of prose — block + inline markdown, artifact tokens,
-// links and footnote refs stripped so only readable words count (a link's label counts,
-// its token/url does not). A "word" is a run of letters/digits (apostrophes/hyphens
-// internal). Node-testable.
-function countWords(text) {
-  const s = String(text || '')
-    .replace(/^[ \t]*(?:#{1,6}|>|\d+\.|[-*+])[ \t]+(?:\[[ xX]\][ \t]*)?/gm, ' ') // heading/quote/list/task markers
-    .replace(/\[\[[^\]\n]*?\|([^\]\n]*)\]\]/g, ' $1 ')   // [[…|label]] / [[#id|label]] → keep the label
-    .replace(/\[\[[^\]\n]*\]\]/g, ' ')                   // [[type:key]] artifact tokens / bare [[#id]] → drop
-    .replace(/\[\^[^\]\n]+\]/g, ' ')                     // [^footnote] refs → drop
-    .replace(/!?\[([^\]]*)\]\([^)\n]*\)/g, ' $1 ');      // [text](url) / ![alt](url) → text/alt (drops the url)
-  const m = s.match(/[\p{L}\p{N}][\p{L}\p{N}'’\-]*/gu);
-  return m ? m.length : 0;
-}
-
-// Pure: word count over a SCOPE of `node`. The scope is the shared depth vocabulary (UXP-159):
-//   self     → node's own text only
-//   children → direct children only, NOT self (the legacy count-the-parts keyword)
-//   subtree  → node's own words PLUS every descendant's (self-inclusive)
-//   N (a depth) → node's own words plus descendants down to N levels (self-inclusive)
-// The keyword `children` keeps its historical NO-self meaning; a numeric depth is self-inclusive (a
-// number reads as "me plus N levels down"), so words(children) and words(1) intentionally differ.
-// Per-point notes are EXCLUDED by default (#827 owner decision: a note is annotation about the
-// prose, not the prose a writing target measures); `withNotes` opts them back in, spelled
-// `words(scope, notes)` at the expr layer. `scope` may be a keyword or a number. Node-testable.
-function subtreeWords(node, scope, withNotes = false) {
-  if (!node) return 0;
-  const own = n => countWords(n.text) + (withNotes ? countWords(n.note) : 0);
-  const t = String(scope == null ? '' : scope).trim().toLowerCase();
-  if (t === 'self') return own(node);
-  if (t === 'children') return (node.children || []).reduce((a, c) => a + own(c), 0);  // legacy: no self
-  const depth = resolveScopeDepth(t);
-  if (depth === null) return 0;                          // unknown → 0
-  return collectScoped(node, depth).reduce((a, c) => a + own(c), own(node));  // subtree / N: self-inclusive
 }
 
 // ─── outline constraints / lint (F2) ─────────────────────────────────────────
@@ -7799,514 +8260,9 @@ function renderContentHTML(node) {
   sayLongDecimalShown();
   return html;
 }
-
-// Count display-only `{name}` references to a variable across the document (the
-// declaration nodes themselves are excluded — a reference has an empty expr). Used by the
-// typed-declaration ripple warning to say "N references". Pure walk over the live tree.
-function countVarRefs(name) {
-  const target = (name || '').toLowerCase();
-  let n = 0;
-  (function walk(node) {
-    if (!node) return;
-    for (const v of node.vars || []) {
-      if (!v.expr && (v.name || '').toLowerCase() === target) n++;
-    }
-    for (const c of node.children || []) walk(c);
-  })(root);
-  return n;
-}
-
-// Snapshot a node's TYPED variable declarations as name→displayValue, for before/after
-// comparison on edit-commit (the ripple warning). Value = the frozen pick `rolled` or the
-// formula `expr`. Only typed declarations participate (dialog vars edit via the dialog).
-function typedVarDeclSnapshot(node) {
-  const m = Object.create(null);
-  for (const v of node.vars || []) {
-    if (v.typed && v.name && v.expr) m[v.name.toLowerCase()] = v.kind === 'pick' ? String(v.rolled ?? '') : v.expr;
-  }
-  return m;
-}
-
-// Ripple warning for a typed `{name := expr}` declaration edited in this node (O1a):
-//  - VALUE change (same name, new value), references exist  → announce-after (non-blocking).
-//  - RENAME (old name gone, references to it now orphaned)  → announce + confirm-after with
-//    one-click Undo (the edit already committed; Undo reverts via the recorded text edit).
-// `before` is the name→value map captured pre-edit; `node` is post-promote; `prevText` is the
-// pre-edit text for the revert. Reference counts use the just-rebuilt tree (post-markDirty the
-// caller bumps _varsVer; we count against `root` which already includes this node's new text).
-function warnVarDeclRipple(node, before, prevText) {
-  const after = typedVarDeclSnapshot(node);
-  // VALUE changes: a name present before and after with a different value.
-  for (const nm of Object.keys(after)) {
-    if (nm in before && before[nm] !== after[nm]) {
-      const refs = countVarRefs(nm);
-      if (refs > 0) announce(`Updated ${nm}. ${refs} reference${refs === 1 ? '' : 's'} now show${refs === 1 ? 's' : ''} ${after[nm]}.`);   // #616: conjugate the verb on the count
-    }
-  }
-  // RENAMES: a name present before but gone after, whose references are now orphaned. Only
-  // warn when it looks like a rename (the declaration didn't simply get deleted — a new typed
-  // decl with the OLD value appeared), and only when references actually existed.
-  for (const nm of Object.keys(before)) {
-    if (nm in after) continue;                       // still declared → not a rename-away
-    const refs = countVarRefs(nm);                   // references to the OLD name, now undefined
-    if (refs === 0) continue;                        // nothing orphaned → silent
-    const newName = Object.keys(after).find(k => !(k in before) && after[k] === before[nm]);
-    const what = newName ? `Renamed ${nm} to ${newName}.` : `Removed ${nm}.`;
-    announce(`${what} ${refs} reference${refs === 1 ? '' : 's'} ${refs === 1 ? 'is' : 'are'} now undefined.`);
-    // Confirm-after with revert. The edit already stands; offer a keyboard-solvable undo.
-    openConfirmDialog({
-      title: newName ? 'Rename variable?' : 'Remove variable?',
-      message: `${what} ${refs} point${refs === 1 ? '' : 's'} that reference${refs === 1 ? 's' : ''} ${nm} now show${refs === 1 ? 's' : ''} an undefined variable. Keep this change or undo it?`,
-      confirmLabel: 'Keep', cancelLabel: 'Undo',
-    }).then(keep => {
-      if (keep) return;
-      // Undo: restore the pre-edit text for this node and re-render.
-      node.text = prevText;
-      resetDocCaches(); buildIndex(root, null); markDirty(); render();
-      announce(`Reverted. ${nm} restored.`);
-    });
-    break; // one rename warning per commit is enough
-  }
-}
-
-// Identify shadowed declarations POSITIONALLY (Stage B) from the ordered events stream
-// ({name, key, isDecl} in document order). A declaration is shadowed ONLY when a LATER
-// same-name declaration exists AND no reference falls in its range (after it, before that
-// later declaration). With no later declaration, nothing shadows it: a variable consumed
-// only by math/grammar pills (which emit no reference events) stays LIVE, and the
-// "Shadowed by a later declaration" tooltip is true by construction (#403). Pure, Node-testable.
-function shadowedDeclKeys(events) {
-  const out = new Set();
-  for (let i = 0; i < events.length; i++) {
-    const e = events[i];
-    if (!e.isDecl) continue;
-    let live = false, laterDecl = false;
-    for (let j = i + 1; j < events.length; j++) {
-      if (events[j].name !== e.name) continue;
-      if (events[j].isDecl) { laterDecl = true; break; }  // the next same-name declaration ends the range
-      live = true; break;                                  // a reference falls in range
-    }
-    if (!live && laterDecl) out.add(e.key);
-  }
-  return out;
-}
-
-// Walk the entire tree in document order, evaluating each [[var:KEY]] token's
-// expression to build a name→number map available in math and dice formulas.
-// Variables may reference OTHER variables (e.g. area = pi*r^2 where r is a var);
-// references are resolved lazily and reference cycles (a→b→a) are detected and
-// broken instead of overflowing the stack. Result is cached per markDirty() gen.
-// #1146: how many display-only references to `name` would be left with no value if the
-// document's declarations of that name were gone. Freezing a DECLARATION pill to text drops its
-// record (pruneArtifacts), so the name leaves collectVars and every {name} elsewhere degrades to
-// the `var-undef` dash. The references DO say so on their own (dashed --del border, "Variable not
-// found. Click to edit"), but they can be anywhere in the document, including off screen, so the
-// destructive action names them.
-//
-// Counted POSITIONALLY, because that is how a reference actually resolves: `{name}` reads the
-// nearest declaration ABOVE it in document order (#767 renderPosVarMaps / Stage B), not the
-// document-wide last-win: with the surviving declaration BELOW the
-// reference, the reference reads the dash. So walk in
-// pre-order and count references that have seen no declaration of the name yet.
-// DOM-free: takes a root, walks the same [[var:key]] + node.vars pairing collectVars does.
-// #1418: does this expression NAME this variable? The same identifier scan mathErrorReason uses --
-// a dotted name is ONE identifier, and a name followed by '(' is a function call, not a variable --
-// lifted here so the orphan count and the error reason agree about what a reference is. Pure.
-function exprNamesVar(expr, name) {
-  const nm = String(name || '').toLowerCase();
-  if (!nm) return false;
-  const s = String(expr || '');
-  const re = /[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*/g;
-  let m;
-  while ((m = re.exec(s)) !== null) {
-    if (/^\s*\(/.test(s.slice(re.lastIndex))) continue;   // a call, not a variable
-    if (m[0].toLowerCase() === nm) return true;
-  }
-  return false;
-}
-
-function orphanedVarRefCount(rootNode, name) {
-  const nm = String(name || '').toLowerCase();
-  if (!nm) return 0;
-  let orphans = 0, declaredAbove = false;
-  (function walk(node) {
-    if (!node) return;
-    const re = /\[\[var:([a-z0-9]+)\]\]/gi;
-    let m;
-    while ((m = re.exec(node.text || '')) !== null) {
-      const v = node.vars?.find(v => v.key === m[1]);
-      if (!v?.name || v.name.toLowerCase() !== nm) continue;
-      if (v.expr) declaredAbove = true;            // a declaration covers every reference after it
-      else if (!declaredAbove) orphans++;          // a reference with nothing above it has no value
-    }
-    // A reference is a reference whichever engine holds it (#1418): count the EXPRESSION pills that
-    // name it too, or freezing a declaration says "nothing broken" while `{= total * 2}` drops to #ERR.
-    //
-    // Within a single point the var tokens are read before the expressions, so a point that both
-    // declares and uses the name on one line is treated as declaration-first. That is the common
-    // reading order and the count is a warning rather than a contract; it is not worth a second pass.
-    for (const rec of [...(node.math || []), ...(node.est || [])])
-      if (node.text.includes(`[[math:${rec.key}]]`) || node.text.includes(`[[est:${rec.key}]]`))
-        if (!declaredAbove && exprNamesVar(rec.expr, nm)) orphans++;
-    // a variable whose own expression names it breaks too, and its dependents after it -- counted
-    // one level, which is what the sentence can honestly claim.
-    for (const v of node.vars || [])
-      if (v.expr && v.name && v.name.toLowerCase() !== nm && node.text.includes(`[[var:${v.key}]]`)
-          && !declaredAbove && exprNamesVar(v.expr, nm)) orphans++;
-    for (const c of node.children || []) walk(c);
-  })(rootNode);
-  return orphans;
-}
-
-// #1146: the sentence appended to the freeze's own confirmation. Empty when nothing broke, so
-// the common case reads unchanged. Names the remedy (undo), per the house rule
-// that a message names the fix and not just the miss. AP punctuation, no em dash.
-function freezeOrphanNote(name, n) {
-  if (!n || n < 1) return '';
-  return ` ${n} point${n === 1 ? '' : 's'} using ${name} now show${n === 1 ? 's' : ''} no value. Undo to put it back.`;
-}
-// Names such as constructor and __proto__ are legal. First sight fixes order;
-// each later declaration replaces the expression and all optional records.
-function makeVarDeclState(packDefs = []) {
-  const defs = Object.create(null), pickVals = Object.create(null), dists = Object.create(null), order = [];
-  const propScopes = Object.create(null);
-  const add = (nm, expr, pick, dist, ps) => {
-    if (!(nm in defs)) order.push(nm);
-    defs[nm] = expr;
-    if (pick !== undefined) pickVals[nm] = pick; else delete pickVals[nm];
-    if (dist !== undefined) dists[nm] = dist; else delete dists[nm];
-    if (ps) propScopes[nm] = ps; else delete propScopes[nm];
-    return nm;
-  };
-  for (const pv of packDefs) {
-    add(pv.name.toLowerCase(), pv.expr, pv.kind === 'pick' ? String(pv.rolled ?? '') : undefined);
-  }
-  return { defs, pickVals, dists, order, propScopes, add };
-}
-
-function collectVars(rootNode) {
-  const useCache = rootNode === undefined;
-  if (useCache) rootNode = root;
-  if (useCache && _varsCacheVer === _varsVer) return _varsCached;
-  const { defs, pickVals, dists, order, propScopes, add } = makeVarDeclState(packVarDefs(rootNode?.plugins));
-  const lastKeyForName = Object.create(null); // name -> key of last declaration seen
-  const allKeysForName = Object.create(null); // name -> [all keys seen]
-  // Ordered event stream for positional shadowing: each declaration and each reference,
-  // in document order, as { name, key, isDecl }. A declaration is "shadowed" (dead) only if
-  // NO reference falls in its range — between it and the next same-name declaration (Stage B).
-  const events = [];
-  const ancStack = [];   // #1657: props at each name's declaring point
-  // #1870: per name, the last declaration whose expression does not read the name itself. A later
-  // `{hp := hp - 1}` loops, and that must not erase a valid `{hp := 10}` for every doc-wide reader.
-  const stable = Object.create(null);
-  function gather(node) {
-    const re = /\[\[var:([a-z0-9]+)\]\]/gi;
-    let m, ps;
-    while ((m = re.exec(node.text)) !== null) {
-      const v = node.vars?.find(v => v.key === m[1]);
-      if (!v?.name) continue;
-      const nm = v.name.toLowerCase();
-      if (v.expr) {              // declaration
-        const pick = v.kind === 'pick' ? String(v.rolled ?? '') : undefined;
-        const lane = varLaneRec(v);
-        ps ??= resolveNodeScope(node, ancStack.slice().reverse());
-        add(nm, v.expr, pick, lane, ps);
-        if (v.kind === 'pick' || !exprNamesVar(v.expr, nm)) stable[nm] = { expr: v.expr, pick, lane, ps };
-        lastKeyForName[nm] = v.key;
-        (allKeysForName[nm] ||= []).push(v.key);
-        events.push({ name: nm, key: v.key, isDecl: true });
-      } else {                  // display-only reference
-        events.push({ name: nm, key: v.key, isDecl: false });
-      }
-    }
-    // A variable base projects its rows as dotted defs at ITS document position (the same
-    // last-wins ordering as any declaration). Not pushed into `events`: there is no
-    // per-name [[var:]] pill to shadow-mark (cosmetic gap, documented in bases-direction).
-    if (isVarBase(node)) {
-      for (const d of varBaseDefsMemo(node)) add(d.name, d.expr, d.pick);
-    }
-    ancStack.push(node);
-    for (const c of node.children) gather(c);
-    ancStack.pop();
-  }
-  if (rootNode?.children) for (const c of rootNode.children) gather(c);
-  let { resolved, cycles } = resolveVarDefs(defs, pickVals, order, propScopes);
-  // #1870: a name whose last declaration loops reads its last declaration that does not, document-wide.
-  // The loop stays in `cycles`, so the looping pill and the panel still say so.
-  const back = [...cycles].filter(nm => stable[nm] && stable[nm].expr !== defs[nm]);
-  if (back.length) {
-    const d2 = Object.assign(Object.create(null), defs);   // defs stays the active exprs the panel shows
-    for (const nm of back) {
-      const st = stable[nm];
-      d2[nm] = st.expr;
-      if (st.pick !== undefined) pickVals[nm] = st.pick; else delete pickVals[nm];
-      if (st.lane) dists[nm] = st.lane; else delete dists[nm];
-      if (st.ps) propScopes[nm] = st.ps; else delete propScopes[nm];
-    }
-    resolved = resolveVarDefs(d2, pickVals, order, propScopes).resolved;
-  }
-  attachVarDists(resolved, dists);
-  // Only the live-document pass owns the display globals. An explicit-root call
-  // (e.g. workspace search resolving a FOREIGN doc's vars) must not clobber them:
-  // the next live collectVars() returns early on the still-valid cache and never
-  // refreshes these, so a foreign write would persist into the current doc's var
-  // panel / pill markers until the next markDirty().
-  if (useCache) {
-    _varShadowedKeys = shadowedDeclKeys(events);
-    _varActiveExprs  = defs;
-    _varCycles       = cycles;
-    _varsCacheVer = _varsVer; _varsCached = resolved;
-  }
-  return resolved;
-}
-
-// Positional variable resolution (Stage B): the map of variables visible AT a given node,
-// i.e. resolved from only the declarations that PRECEDE targetNode in document (depth-first)
-// order, nearest-preceding winning. A {name} reference reads the last declaration of `name`
-// above it, not one global value — so the same name can hold different values at different
-// points in the document (the deliberate model change recorded in
-// guidance/typed-var-declaration-proposal.md §9 / generation-direction.md §2).
-//
-// The map at a node depends only on HOW MANY declaring points precede it (its own included), so
-// varDeclIndex walks the document once per _varsVer generation and the resolved maps are cached by
-// that count: every row between two declarations shares one map, and a document that declares
-// nothing resolves once. (A walk per node is O(position), and one edit reads hundreds of nodes, the
-// window's rows plus the backlinks scan's pill-bearing points: guidance/performance.md, "varMapAt".)
-// Shared across rows, so a returned map is read-only (resolveNodeScope copies; nothing writes one).
-// Pack vars (plugin formula vars) are global and always precede document declarations, as before.
-let _varDeclIdxVer = -1, _varDeclIdx = null; // doc-cache: varMapAt (one walk per generation; see DOC_CACHES)
 regDocCache('varMapAt', { read: () => varDeclIndex() });
-function varMapAt(targetNode) {
-  if (!targetNode) return collectVars();                 // no anchor → global map (back-compat)
-  const idx = varDeclIndex(targetNode);
-  // own declarations count ({a:=5}{a} in one point resolves); a point outside the tree sees them all
-  return varDeclResolved(idx, idx.at.get(targetNode)?.[1] ?? idx.steps.length).resolved;
-}
-// The resolveVarDefs result after the first k declaring points, cached per k. Each builds on the
-// nearest cached count below it, so only the names declared in between (and their readers) evaluate.
-function varDeclResolved(idx, k) {
-  let rec = idx.maps.get(k);
-  if (rec) return rec;
-  let j = -1;
-  for (const c of idx.maps.keys()) if (c < k && c > j) j = c;
-  const prev = idx.maps.get(j), s = varDeclState(idx, k);
-  rec = resolveVarDefs(s.defs, s.pickVals, s.order, s.propScopes, prev, prev && idx.steps.slice(j, k).flatMap(st => st.map(a => a[0])));
-  attachVarDists(rec.resolved, s.dists);
-  idx.maps.set(k, rec);
-  return rec;
-}
-// One depth-first walk: steps[i] = the add() calls of the i-th declaring point, in token order;
-// at(node) = [declaring points strictly before node, ... at or before it]. Rebuilt on a new
-// generation, a new root, or a target the walk never met (a point added before the bump).
-function varDeclIndex(target) {
-  if (_varDeclIdxVer !== _varsVer || _varDeclIdx.root !== root || (target && !_varDeclIdx.at.has(target))) {
-    const steps = [], at = new Map(), anc = [];   // anc: #1657, nearest-first
-    (function walk(node) {
-      if (!node) return;
-      const mine = [], before = steps.length;
-      collectNodeDecls(node, (...a) => mine.push(a), anc);
-      if (mine.length) steps.push(mine);
-      at.set(node, [before, steps.length]);
-      if (node !== root) anc.unshift(node);
-      for (const c of node.children || []) walk(c);
-      if (node !== root) anc.shift();
-    })(root);
-    _varDeclIdx = { root, steps, at, maps: new Map() }; _varDeclIdxVer = _varsVer;
-  }
-  return _varDeclIdx;
-}
-// The accumulator after pack vars and the first k declaring points: what both positional readers
-// resolve from (renderPosVarMaps keeps adding the point's own declarations token by token).
-function varDeclState(idx, k) {
-  const state = makeVarDeclState(packVarDefs(root?.plugins));
-  for (let i = 0; i < k; i++) for (const a of idx.steps[i]) state.add(...a);
-  return state;
-}
-
-// Pull a node's variable DECLARATIONS (name → expr, with frozen pick value) into the
-// accumulator via `add(name, expr, pickVal|undefined)`, in the token order they appear in
-// the text. Mirrors collectVars' gather for one node. Display-only refs (empty expr) skipped.
-// `anc` (nearest-first) gives each declaration the props of its point (#1657), passed as add's 5th arg.
-function collectNodeDecls(node, add, anc = []) {
-  const re = /\[\[var:([a-z0-9]+)\]\]/gi;
-  let m, ps;
-  while ((m = re.exec(node.text || '')) !== null) {
-    const v = node.vars?.find(v => v.key === m[1]);
-    if (v?.name && v.expr) add(v.name.toLowerCase(), v.expr, v.kind === 'pick' ? String(v.rolled ?? '') : undefined,
-                               varLaneRec(v), ps ??= resolveNodeScope(node, anc));
-  }
-  // A variable base is a declaration site like any other: its projected rows enter the
-  // positional walk here (covers varMapAt AND renderPosVarMaps), after the node's own
-  // token decls. Guarded so a plain or query base contributes nothing.
-  if (isVarBase(node)) {
-    for (const d of varBaseDefsMemo(node)) add(d.name, d.expr, d.pick);
-  }
-}
-
-// #767: per-pill POSITIONAL variable maps for a point that declares a variable in its OWN text.
-// varMapAt gives one map per point (this point's own declarations collapsed last-wins), but the
-// model is nearest-declaration-ABOVE-the-reference — which, within a single point, means a {name}
-// reads only the declarations that appear before ITS token, and a reference before its declaration
-// sees nothing. So resolve, per inline-able token, the vars visible AT that token: every declaration
-// in points above (all precede every token here), plus this point's own declarations appearing
-// before the token. resolveVarDefs eagerly snapshots, so `defs` can grow in place between tokens.
-// Returns Map(key -> resolved map), or null for the common point that declares nothing inline —
-// every pill then shares varMapAt(node), an identical result at zero extra cost. Cached on _varsVer.
-let _posVarMapCacheVer = -1, _posVarMapCache = new Map(); // doc-cache: renderPosVarMaps (per-node; see DOC_CACHES)
 regDocCache('renderPosVarMaps', {});
-function renderPosVarMaps(node) {
-  if (!node || !(node.vars || []).some(v => v.name && v.expr && node.text.includes('[[var:' + v.key + ']]'))) return null;
-  if (_posVarMapCacheVer !== _varsVer) { _posVarMapCache = new Map(); _posVarMapCacheVer = _varsVer; }
-  if (node.id != null && _posVarMapCache.has(node.id)) return _posVarMapCache.get(node.id);
-  // every declaration from the points ABOVE this one (document order), from the shared index
-  const idx = varDeclIndex(node), k = idx.at.get(node)?.[0] ?? idx.steps.length;
-  const byKey = new Map(), ownProps = resolveNodeScope(node, ancestorsOf(node));
-  const RE = /\[\[(dice|math|var|grammar|est|markov|seq|query):([a-z0-9]+)\]\]/gi;
-  // Each token builds on the map before it; a token with no declaration since then shares that map
-  // (maps are read-only), and the first one is varMapAt's map for the points above.
-  let m, st = null, cur = varDeclResolved(idx, k), pending = [];
-  while ((m = RE.exec(node.text || '')) !== null) {
-    if (pending.length) {
-      st ??= varDeclState(idx, k);
-      const changed = pending.map(a => st.add(...a)); pending = [];
-      cur = resolveVarDefs(st.defs, st.pickVals, st.order, st.propScopes, cur, changed);
-      // the dists lane is a snapshot too — copy it, or every token would share the final map (#952)
-      attachVarDists(cur.resolved, Object.assign(Object.create(null), st.dists));
-    }
-    byKey.set(m[2], cur.resolved);
-    if (m[1] === 'var') {                                              // a declaration adds itself, so a
-      const v = node.vars?.find(x => x.key === m[2]);                  // LATER ref sees it, an earlier one not
-      if (v?.name && v.expr) pending.push([v.name.toLowerCase(), v.expr, v.kind === 'pick' ? String(v.rolled ?? '') : undefined,
-                                           varLaneRec(v), ownProps]);
-    }
-  }
-  if (node.id != null) _posVarMapCache.set(node.id, byKey);
-  return byKey;
-}
-
-// #952: THE DISTRIBUTION LANE. A variable may hold an uncertain quantity ({cost := 100 to 200}),
-// and that value is not a number or a string — it is a distribution. resolveVarDefs' contract is
-// `number | string` and every consumer assumes it (evalMath, mathErrorReason, formatVarValue,
-// vpRow, parseDice, computeTable, aggregateVarBaseColumn, the OPML round-trip), so a distribution
-// must NOT enter `resolved`. It rides a SIBLING channel instead, the way frozen picks already do.
-//
-// The channel is a non-enumerable property on the resolved map rather than a fourth return value,
-// so every existing call site that passes `resolved` around as `vars` carries the lane for free
-// and no signature changes. The key holds a '#' — illegal in a variable name (VAR_NAME_RE), so it
-// can never collide with a declared variable, and non-enumerable keeps it out of Object.keys /
-// JSON.stringify (the var panel's change signature, the base preview).
-const VAR_DISTS_KEY = '#dists';
-function varDistsOf(vars) {
-  return (vars && typeof vars === 'object' && vars[VAR_DISTS_KEY]) || null;
-}
-// #1870: is THIS declaration in a loop? Only when its own expression reads a looping name: an earlier,
-// valid `{hp := 10}` of a name that `{hp := hp - 1}` later loops is not, and keeps its value. Pure.
-function declInCycle(name, expr, cycles) {
-  return !!cycles?.has(String(name || '').toLowerCase()) && [...cycles].some(c => exprNamesVar(expr, c));
-}
-function attachVarDists(resolved, dists) {
-  if (dists && Object.keys(dists).length) {
-    Object.defineProperty(resolved, VAR_DISTS_KEY, { value: dists, enumerable: false, configurable: true });
-  }
-  return resolved;
-}
-// A distribution record for a name visible in `vars`, or null. Positional by construction: the
-// lane is built by the same walk that builds `resolved`, so a name resolves to the NEAREST
-// declaration above the reader. That is what makes correlation scope to the declaration rather
-// than to the name — a later redeclaration is a different record with its own seed.
-function varDistRec(vars, name) {
-  const d = varDistsOf(vars);
-  const rec = d && d[String(name || '').toLowerCase()];
-  return rec && rec.kind === 'dist' ? rec : null;
-}
-// G5: the lane also carries a CAPTURED ROLL ({c := 2d10}): its total is the number in `resolved`,
-// and its faces ride here, so face(c, n) can read one die. The record a declaration puts in the
-// lane, or undefined for a kind that rides `resolved` alone.
-function varLaneRec(v) {
-  return v && (v.kind === 'dist' || (v.kind === 'pick' && Array.isArray(v.faces))) ? v : undefined;
-}
-// G5: the faces of the captured roll `name` visible in `vars`, or null when it is not one.
-function varRollFaces(vars, name) {
-  const d = varDistsOf(vars);
-  const rec = d && d[String(name || '').toLowerCase()];
-  return rec && rec.kind === 'pick' && Array.isArray(rec.faces) ? rec.faces : null;
-}
-
-// Replay unchanged declarations by resolving their reads in order, preserving key order and cycles.
-function resolveVariableDefinitions(defs, pickVals, order, propScopes, prev, changed, evaluate, makeScope) {
-  const resolved = Object.create(null);
-  const memo = Object.create(null); // Includes failures as own keys with value undefined.
-  const stack = [];
-  const cycles = new Set();
-  // deps: per name, what its expression looked up (seen) and, in order, what it resolved (gets)
-  const deps = Object.create(null);
-  const note = (l, get) => {
-    const d = deps[stack[stack.length - 1]] ??= { gets: [], seen: [] };
-    d.seen.push(l); if (get) d.gets.push(l);
-    return l;
-  };
-  // rev: name -> the names whose expression looked it up, shared down a chain of results. It only
-  // grows (a redeclared name keeps its old edges), which can over-mark a name dirty, never under-mark.
-  const rev = prev?.rev ?? Object.create(null);
-  let dirty = null;
-  if (prev) {   // the changed names and everything that looked one up, transitively
-    dirty = new Set(changed);
-    for (const nm of dirty) for (const r of rev[nm] || []) dirty.add(r);
-  }
-  const has = k => typeof k === 'string' && note(k.toLowerCase()) in defs;
-  const get = k => resolve(note(String(k).toLowerCase(), true));
-  const scope = makeScope(has, get);
-  const scopeOf = name => {
-    const ps = propScopes?.[name];
-    if (!ps || !Object.keys(ps).length) return scope;
-    // A property shadows a variable without recording a dependency on it.
-    return makeScope(
-      k => typeof k === 'string' && (k.toLowerCase() in ps || note(k.toLowerCase()) in defs),
-      k => { const l = String(k).toLowerCase(); return l in ps ? ps[l] : resolve(note(l, true)); },
-    );
-  };
-  function resolve(name) {
-    if (name in memo) return memo[name];
-    // Never reroll a frozen pick. Only nonblank finite numeric strings become numbers.
-    if (name in pickVals) {
-      const s = pickVals[name];
-      const n = (typeof s === 'string' && s.trim() !== '' && Number.isFinite(Number(s))) ? Number(s) : s;
-      memo[name] = n; resolved[name] = n; return n;
-    }
-    if (!(name in defs)) return undefined;
-    const idx = stack.indexOf(name);
-    if (idx !== -1) {                       // cycle: flag the whole loop, bail
-      for (let i = idx; i < stack.length; i++) cycles.add(stack[i]);
-      cycles.add(name);
-      return undefined;
-    }
-    stack.push(name);
-    let val, ok;
-    if (dirty && !dirty.has(name) && name in prev.memo) {
-      const d = prev.deps[name];
-      if (d) for (const g of (deps[name] = d).gets) resolve(g);
-      val = prev.memo[name]; ok = val !== undefined;   // prev.memo holds only finite numbers or undefined
-    } else {
-      val = evaluate(defs[name], scopeOf(name)); ok = val !== null && isFinite(val);
-      for (const l of deps[name]?.seen || []) (rev[l] ??= new Set()).add(name);
-    }
-    stack.pop();
-    ok = ok && !cycles.has(name);
-    memo[name] = ok ? val : undefined;
-    if (ok) resolved[name] = val;
-    return memo[name];
-  }
-  for (const nm of order) resolve(nm);
-  return { resolved, cycles, memo, deps, rev };
-}
-
-function variableResolutionScope(has, get) {
-  return new Proxy({}, { has: (_, k) => has(k), get: (_, k) => get(k) });
-}
-
-function resolveVarDefs(defs, pickVals, order, propScopes, prev, changed) {
-  return resolveVariableDefinitions(defs, pickVals, order, propScopes, prev, changed, evalMath, variableResolutionScope);
-}
+regDocCache('collectVars', { read: () => collectVars() });
 
 // Add block prefix to nodes that have a type but no prefix in text (migration)
 // NOTE: bare keywords from pre-`#STATUS` saves (`TODO body`) are NOT migrated —
@@ -9271,11 +9227,6 @@ function withRenderContext(node, ctx, fn) {
     if (outside) renderVarMap = globalVarMap;   // outside a render, readers get the document map (its declared default)
   }
 }
-let _varsCacheVer = -1, _varsCached = {}; // doc-cache: collectVars — bespoke (Proxy/cycle side effects), registered read only
-regDocCache('collectVars', { read: () => collectVars() });
-let _varCycles        = new Set(); // names that participate in a reference cycle
-let _varShadowedKeys  = new Set(); // sidecar keys whose name is overridden by a later declaration
-let _varActiveExprs   = {};        // name -> expr for the last/active declaration of each var
 
 // ─── dice rolls ──────────────────────────────────────────────────────────────
 // A node carries a `dice` array of {key, expr, total, parts}; the text holds
@@ -34196,6 +34147,56 @@ function renderMathPill(key, m, opts = {}) {
     + explain
     + pencil
     + `</span>`;
+}
+
+// Ripple warning for a typed `{name := expr}` declaration edited in this node (O1a):
+//  - VALUE change (same name, new value), references exist  → announce-after (non-blocking).
+//  - RENAME (old name gone, references to it now orphaned)  → announce + confirm-after with
+//    one-click Undo (the edit already committed; Undo reverts via the recorded text edit).
+// `before` is the name→value map captured pre-edit; `node` is post-promote; `prevText` is the
+// pre-edit text for the revert. Reference counts use the just-rebuilt tree (post-markDirty the
+// caller bumps _varsVer; we count against `root` which already includes this node's new text).
+function warnVarDeclRipple(node, before, prevText) {
+  const after = typedVarDeclSnapshot(node);
+  // VALUE changes: a name present before and after with a different value.
+  for (const nm of Object.keys(after)) {
+    if (nm in before && before[nm] !== after[nm]) {
+      const refs = countVarRefs(nm);
+      if (refs > 0) announce(`Updated ${nm}. ${refs} reference${refs === 1 ? '' : 's'} now show${refs === 1 ? 's' : ''} ${after[nm]}.`);   // #616: conjugate the verb on the count
+    }
+  }
+  // RENAMES: a name present before but gone after, whose references are now orphaned. Only
+  // warn when it looks like a rename (the declaration didn't simply get deleted — a new typed
+  // decl with the OLD value appeared), and only when references actually existed.
+  for (const nm of Object.keys(before)) {
+    if (nm in after) continue;                       // still declared → not a rename-away
+    const refs = countVarRefs(nm);                   // references to the OLD name, now undefined
+    if (refs === 0) continue;                        // nothing orphaned → silent
+    const newName = Object.keys(after).find(k => !(k in before) && after[k] === before[nm]);
+    const what = newName ? `Renamed ${nm} to ${newName}.` : `Removed ${nm}.`;
+    announce(`${what} ${refs} reference${refs === 1 ? '' : 's'} ${refs === 1 ? 'is' : 'are'} now undefined.`);
+    // Confirm-after with revert. The edit already stands; offer a keyboard-solvable undo.
+    openConfirmDialog({
+      title: newName ? 'Rename variable?' : 'Remove variable?',
+      message: `${what} ${refs} point${refs === 1 ? '' : 's'} that reference${refs === 1 ? 's' : ''} ${nm} now show${refs === 1 ? 's' : ''} an undefined variable. Keep this change or undo it?`,
+      confirmLabel: 'Keep', cancelLabel: 'Undo',
+    }).then(keep => {
+      if (keep) return;
+      // Undo: restore the pre-edit text for this node and re-render.
+      node.text = prevText;
+      resetDocCaches(); buildIndex(root, null); markDirty(); render();
+      announce(`Reverted. ${nm} restored.`);
+    });
+    break; // one rename warning per commit is enough
+  }
+}
+
+// #1146: the sentence appended to the freeze's own confirmation. Empty when nothing broke, so
+// the common case reads unchanged. Names the remedy (undo), per the house rule
+// that a message names the fix and not just the miss. AP punctuation, no em dash.
+function freezeOrphanNote(name, n) {
+  if (!n || n < 1) return '';
+  return ` ${n} point${n === 1 ? '' : 's'} using ${name} now show${n === 1 ? 's' : ''} no value. Undo to put it back.`;
 }
 
 function varKey() { return 'v' + Math.random().toString(36).slice(2, 9); }

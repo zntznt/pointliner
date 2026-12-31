@@ -76,8 +76,3 @@ function withRenderContext(node, ctx, fn) {
     if (outside) renderVarMap = globalVarMap;   // outside a render, readers get the document map (its declared default)
   }
 }
-let _varsCacheVer = -1, _varsCached = {}; // doc-cache: collectVars — bespoke (Proxy/cycle side effects), registered read only
-regDocCache('collectVars', { read: () => collectVars() });
-let _varCycles        = new Set(); // names that participate in a reference cycle
-let _varShadowedKeys  = new Set(); // sidecar keys whose name is overridden by a later declaration
-let _varActiveExprs   = {};        // name -> expr for the last/active declaration of each var

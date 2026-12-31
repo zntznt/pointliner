@@ -183,7 +183,7 @@ test('column reduction delegates to the same reducer as ordinary totals', () => 
 });
 
 test('variable scope adapters isolate lookup from document state and caches', () => {
-  const read = file => readFileSync(new URL('../src/legacy/units-appearance-dates/' + file, import.meta.url), 'utf8');
+  const read = file => readFileSync(new URL('../src/legacy/document-model/' + file, import.meta.url), 'utf8');
   const check = code => checkDependencies(code, {
     variableResolutionScope: ['Proxy'],
     resolveVarDefs: ['resolveVariableDefinitions', 'evalMath', 'variableResolutionScope'],
@@ -231,4 +231,49 @@ test('the document owns its tree, live index and cache lifecycle before any cach
   checkOwner(read(part('view-state')), ['zoomRoot', 'searchQuery', 'heightCache']);
   checkOwner(read(part('selection')), ['pointSelection']);
   checkOwner(read(part('bindings')), ['fileBinding', 'docLocation']);
+});
+
+test('document data owns computation, not editor effects or cache registration order', () => {
+  const read = path => readFileSync(new URL('../src/legacy/' + path + '.js', import.meta.url), 'utf8');
+  const data = part => read('document-model/' + part);
+  function check(code, owners, allowed, writes = []) {
+    const scope = parseSource(code, 'module').scopeManager.scopes.find(s => s.type === 'module');
+    for (const name of owners) assert.ok(scope.set.has(name), 'missing owner: ' + name);
+    const deps = new Set(allowed.trim().split(/\s+/));
+    for (const ref of scope.through) {
+      const name = ref.identifier.name;
+      assert.ok(deps.has(name), 'unexpected dependency: ' + name);
+      assert.ok(!ref.isWrite() || writes.includes(name), 'unexpected write: ' + name);
+    }
+  }
+
+  const references = code => check(code, ['countVarRefs', 'typedVarDeclSnapshot', 'shadowedDeclKeys',
+    'exprNamesVar', 'orphanedVarRefCount'], 'Object Set String root');
+  const refs = data('variable-references');
+  references(refs);
+  assert.throws(() => references(refs + '\nannounce("changed");'), /unexpected dependency: announce/);
+  assert.throws(() => references(refs + '\nroot = null;'), /unexpected write: root/);
+  assert.throws(() => references(refs.replace('function countVarRefs', 'function moved')), /missing owner: countVarRefs/);
+
+  check(data('variable-collection'), ['collectVars', 'varMapAt', 'varDeclIndex', '_varsCacheVer',
+    '_varsCached', '_varCycles', '_varShadowedKeys', '_varActiveExprs'],
+    `Map Object Set String _varsVer attachVarDists collectNodeDecls exprNamesVar isVarBase packVarDefs
+     resolveNodeScope resolveVarDefs root shadowedDeclKeys undefined varBaseDefsMemo varLaneRec`);
+  check(data('variable-resolution'), ['resolveVarDefs', 'renderPosVarMaps', 'collectNodeDecls'],
+    `Array Map Object Proxy String _varsVer ancestorsOf evalMath exprNamesVar isVarBase resolveNodeScope
+     undefined varBaseDefsMemo varDeclIndex varDeclResolved varDeclState`);
+  // Seeded simulation temporarily swaps the session generator, restoring it in finally.
+  check(data('aggregate-expressions'), ['checkQuery', 'expandAggExpr'],
+    `EST_N Infinity JSON Math Number SIM_MAX SIM_WORK_MAX String _sessionRng _simMemo aggregateChildren
+     aggregateVarBaseColumn allSequences collectLinks collectVars distChanceOver distChanceUnder distQuantile
+     evalMath faceAt foldAggCase hashSeedStr hypergeomAtLeast parseDice parseSearchQuery queryMatchesNode
+     queryReduceFolder queryReduceMemo replaceConvert resolveScopeDepth rngFromSeed root sampleGenerator
+     simDiceCost simulateChance subtreeWords undefined unitTable varDistDraw varDistRec varRollFaces`, ['_sessionRng']);
+  check(data('aggregate-diagnostics'), ['firstEmptyRollup', 'queryReducerLeaf', 'mathPrepassErrs'],
+    'Infinity RegExp String childPropNumber collectScoped expandAggExpr foldAggCase isFinite resolveScopeDepth undefined');
+  const editor = parseSource(read('math-variables-authoring/variable-ripple'), 'module').ast;
+  assert.deepEqual(editor.body.map(fn => fn.id?.name), ['warnVarDeclRipple', 'freezeOrphanNote']);
+  const registrations = parseSource(read('units-appearance-dates/variable-cache-registration'), 'module').ast;
+  assert.deepEqual(registrations.body.map(s => [s.expression.callee.name, s.expression.arguments[0].value]),
+    ['varMapAt', 'renderPosVarMaps', 'collectVars'].map(name => ['regDocCache', name]));
 });

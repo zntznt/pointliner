@@ -1,5 +1,10 @@
 import { makeVarDeclState } from '../../core/variable-declarations.mjs';
 
+let _varsCacheVer = -1, _varsCached = {}; // doc-cache: collectVars — bespoke (Proxy/cycle side effects), registered read only
+let _varCycles        = new Set(); // names that participate in a reference cycle
+let _varShadowedKeys  = new Set(); // sidecar keys whose name is overridden by a later declaration
+let _varActiveExprs   = {};        // name -> expr for the last/active declaration of each var
+
 function collectVars(rootNode) {
   const useCache = rootNode === undefined;
   if (useCache) rootNode = root;
@@ -91,7 +96,6 @@ function collectVars(rootNode) {
 // Shared across rows, so a returned map is read-only (resolveNodeScope copies; nothing writes one).
 // Pack vars (plugin formula vars) are global and always precede document declarations, as before.
 let _varDeclIdxVer = -1, _varDeclIdx = null; // doc-cache: varMapAt (one walk per generation; see DOC_CACHES)
-regDocCache('varMapAt', { read: () => varDeclIndex() });
 function varMapAt(targetNode) {
   if (!targetNode) return collectVars();                 // no anchor → global map (back-compat)
   const idx = varDeclIndex(targetNode);
