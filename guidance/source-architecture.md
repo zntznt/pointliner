@@ -60,11 +60,29 @@ registrations and other top-level work, use [manifest order](../src/manifest.jso
 | [Generators and indexes](../src/legacy/generation-indexes/) | Follow `grammar-expansion.js` to `grammar-runs.js`. For links, start at `title-link-indexes.js` or `cross-document-index.js`. |
 | [Markdown and tables](../src/legacy/markdown-generators-tables/) | Start at `inline-markdown.js` or `block-markdown.js`. Table evaluation is separate from the rendered grid. |
 | [Point semantics](../src/legacy/point-semantics/) | See `todo-states.js` for task states and `aggregation-scope.js` for property values and rollup formatting. [Scope depth and traversal](../src/core/aggregation-scope.mjs) select descendants in preorder; callers decide whether to include the point itself. See [direct tests](../tests/core/aggregation-scope.test.mjs). |
-| [Units, appearance and dates](../src/legacy/units-appearance-dates/) | Calendar arithmetic, agenda collection and layout, recurring tasks, and variable resolution have separate files. [Legacy text migrations](../src/legacy/units-appearance-dates/migrations.js) and [document index operations](../src/legacy/units-appearance-dates/document-index.js) stay adjacent to preserve script order. |
+| [Units, appearance and dates](../src/legacy/units-appearance-dates/) | Calendar arithmetic, agenda collection and layout, recurring tasks, and variable resolution have separate files. See [legacy text migrations](../src/legacy/units-appearance-dates/migrations.js) for older documents. |
 | [Commands and dialogs](../src/legacy/command-menus-dialog-shell/) | Follow `slash-menu.js` to `slash-apply.js`. For dialog lifecycle, start at `dialog-controls.js`. |
 | [Notes and properties](../src/legacy/notes-properties-dialogs/) | Start at `notes.js` or `property-editor.js`. Calendar, units and pack editors have separate files. |
 | [Refile and capture](../src/legacy/refile-capture-strips/) | Start with `refile-targets.js` for destinations or `capture-strip.js` for quick entry. `stripKeyEscapes` reads the event and textarea edit flag; [strip-keys.mjs](../src/core/strip-keys.mjs) decides which chords reach global shortcuts ([direct tests](../tests/core/strip-keys.test.mjs)). `journal-strip.js` submits notes; `journal-navigation.js` opens the destination. |
-| [Document model](../src/legacy/document-model.js) | Shared document state and file binding remain in one file. The strict-mode preamble is also a single file. |
+| [Document model](../src/legacy/document-model/) | Start at `tree-state.js` for root and history, `document-index.js` for lookup and eviction, and `cache-lifecycle.js` for edit and reset semantics. View, selection and file bindings have separate owners. |
+
+### Follow a document change
+
+The [shell](../src/legacy/document-model/shell.js) captures a clean export
+template before rendering. The [lifecycle](../src/legacy/document-model/cache-lifecycle.js)
+then installs the registry before the first cache tenant. The tree factory
+is hoisted; the initial root is created before view state is initialized.
+
+- An edit advances the edit generation and the cache generation. Saving
+  clears the dirty flag, not those generations. Scheduling stays in
+  [document updates](../src/legacy/tree-editing-history/document-updates.js).
+- A document swap rebuilds the index and resets caches. A reset advances
+  the cache generation and clears registered swap-only entries without
+  recording an edit. Day rollover also resets without an edit.
+- A subtree removal evicts node, parent and measured height entries.
+  Rebuilding instead clears and repopulates both maps in place. A reused ID
+  must resolve to the incoming object. The root has a null parent; a missing
+  ID has no parent entry. Ancestors exclude the root, while paths include it.
 
 ### Follow a variable
 
@@ -160,7 +178,7 @@ they test what ships, including the connections to legacy callers.
 | Operation | Source owner |
 |---|---|
 | Create a root or point | [Document factories](../src/core/document-factories.mjs) export `mkRoot`, `uid`, `ensureDocId` and `mkNode`. Only `uid` draws randomness. A root gets a point ID immediately but a portable document ID only when requested. [Direct tests](../tests/core/document-factories.test.mjs) cover both and the fresh record shapes. |
-| Install and interpret points | [Document model](../src/legacy/document-model.js) initializes `root` **before** the factory insertion point, so keep the factories as hoisted declarations. It owns display names and the live maps. [Point type](../src/core/point-type.mjs) chooses the first matching block type. The model supplies lazy grammar checks so a heading does not need a document status lookup. [Index operations](../src/legacy/units-appearance-dates/document-index.js) populate and query those maps. |
+| Install and interpret points | [Tree state](../src/legacy/document-model/tree-state.js) initializes `root` **before** the factory insertion point, so keep the factories as hoisted declarations. [Display](../src/legacy/document-model/display.js) owns names and captions. [Point type](../src/core/point-type.mjs) chooses the first matching block type. The model supplies lazy grammar checks so a heading does not need a document status lookup. [Index operations](../src/legacy/document-model/document-index.js) own the live maps, rebuilding them in place. |
 | Generate text (engine 1) | [Template expansion](../src/legacy/generation-indexes/grammar-expansion.js) picks weighted alternatives and scans templates. [Grammar runs](../src/legacy/generation-indexes/grammar-runs.js) own `runGrammar` and route `resolveBrace` through the registry. |
 | Roll dice | [Parsing](../src/core/dice.mjs) turns notation into terms. [Execution](../src/core/dice-roll.mjs) rolls those terms using a supplied draw function. [The session adapter](../src/legacy/markdown-generators-tables/dice-rolls.js) passes `srand` to the core and owns seed selection and roll IDs. |
 | Evaluate expressions (engine 2) | [Math evaluation](../src/legacy/math-variables-authoring/math-evaluation.js) owns `evalMath`, not brace precedence or pill creation. |
@@ -421,9 +439,9 @@ original runners still contain most tests. Keep the existing entry paths stable.
 | Boundary | First intervention | Behavior to preserve |
 |---|---|---|
 | Dialog lifecycle (done) | `dialogSession` in [dialog-controls.js](../src/legacy/command-menus-dialog-shell/dialog-controls.js) alone holds the cancel, the focus target, the backdrop and the form inside All commands. Dialogs call it; `closeIo()` stays the way to close. A test fails on any other writer. | Cancel, nested dialogs, focus return and keyboard dismissal. |
-| Selection and zoom (done) | `pointSelection` and `zoomRoot`, two separate owners in `document-model.js`, hold the picked points with their anchor and row cursor, and the point the page is opened on. Saved work still calls the zoom `focusedId`. Tests fail on any other writer. DOM focus and the text caret are not part of either. | Range selection, zoom, undo and document replacement. |
-| File binding (handles private) | `fileBinding` in `document-model.js` owns the manual and folder save targets. Read them through `handle` and `folderHandle`; change them through standalone, folder, release or leaveFolder. The handle is distinct from the name and origin of the document. | Failure and retry, deletion, Save As, reconnect and edits during writes. |
-| Document location | `docLocation` in `document-model.js` owns the filename, active or pending directory, folder identity and autosave keys. Use `folderFile` for a folder rename and `rename` for a display name alone. The portable `root.docId` belongs to the outline and is not evidence that a file is safe to replace. | Same-named copies, Save As, rename, restore and reconnect. |
+| Selection and zoom (done) | `pointSelection` and `zoomRoot`, in `selection.js` and `view-state.js` respectively, hold the picked points with their anchor and row cursor, and the point the page is opened on. Saved work still calls the zoom `focusedId`. Tests fail on any other writer. DOM focus and the text caret are not part of either. | Range selection, zoom, undo and document replacement. |
+| File binding (handles private) | `fileBinding` in `bindings.js` owns the manual and folder save targets. Read them through `handle` and `folderHandle`; change them through standalone, folder, release or leaveFolder. The handle is distinct from the name and origin of the document. | Failure and retry, deletion, Save As, reconnect and edits during writes. |
+| Document location | `docLocation` in `bindings.js` owns the filename, active or pending directory, folder identity and autosave keys. Use `folderFile` for a folder rename and `rename` for a display name alone. The portable `root.docId` belongs to the outline and is not evidence that a file is safe to replace. | Same-named copies, Save As, rename, restore and reconnect. |
 | Workspace link index | [workspaceLinks](../src/legacy/persistence-workspace-formats/workspace-link-index.js) alone publishes `workspaceIndex`. Every folder revision clears the active scan, cached roots and delayed refresh, not the generation counter. A scan reads a private snapshot; only the newest scan can publish, including any concurrent saves. | [Delayed-read tests](../tests/unit/workspace-index.mjs) cover switching between files with identical metadata, reconnect, overlapping scans, failures and throttled saves. |
 | Disk versions | [fileVersions](../src/legacy/persistence-workspace-formats/file-versions.js) keeps the active folder timestamp and size together. Disconnect retains that snapshot for manual saves. Successful manual writes replace it with exact text per handle. Reconnect consumes the lost-access timestamp once. | External edits, disconnect during a write, same-time changes of size, retry and reconnect. |
 | Document updates (edit and saved state) | `documentEdits` owns the dirty flag and edit generation behind read-only getters. Only `edit()` advances the generation and invalidates the cache; `saved()` and `missingFromFile()` change only the flag. `markDirty` records the edit before refreshing indicators and scheduling autosave and panel updates. Document replacement still resets caches without recording an edit. | Exactly one undo step, cache invalidation and no stale clean status. |

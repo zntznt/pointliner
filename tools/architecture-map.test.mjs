@@ -118,7 +118,7 @@ test('document index functions stay within their direct nonlocal dependencies', 
     pathTo: ['nodeMap', 'parentMap'],
   };
   const check = code => checkDependencies(code, allowed);
-  const code = readFileSync(new URL('../src/legacy/units-appearance-dates/document-index.js', import.meta.url), 'utf8');
+  const code = readFileSync(new URL('../src/legacy/document-model/document-index.js', import.meta.url), 'utf8');
   check(code);
   const inject = statement => code.replace(/function nodeById\([^)]*\)\s*\{/, '$& ' + statement);
   assert.throws(() => check(inject('document.title;')), /nodeById depends on document/);
@@ -131,7 +131,7 @@ test('point text derivation stays within its direct nonlocal dependencies', () =
     refreshPointType: ['deriveTypeFromText', 'BLOCK_PREFIX_MAP'],
     rederiveFromText: ['refreshPointType', 'todoDoneFromText'],
   }, ['classifyPointText']);
-  const code = readFileSync(new URL('../src/legacy/document-model.js', import.meta.url), 'utf8');
+  const code = readFileSync(new URL('../src/legacy/document-model/point-types.js', import.meta.url), 'utf8');
   check(code);
   const inject = statement => code.replace(/function deriveTypeFromText\([^)]*\)\s*\{/, '$& ' + statement);
   assert.throws(() => check(inject('root.id;')), /deriveTypeFromText depends on root/);

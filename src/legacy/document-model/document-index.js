@@ -1,3 +1,5 @@
+const nodeMap   = new Map(); // id → node
+const parentMap = new Map(); // id → parent node (null for root)
 
 // #1639: a full REBUILD, not an add. Every caller passes the whole root, and a root swap (snapshot
 // undo, adoptDoc, the autosave reconcile) or a splice that skipped deregisterSubtree would otherwise
