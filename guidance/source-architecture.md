@@ -66,6 +66,21 @@ registrations and other top-level work, use [manifest order](../src/manifest.jso
 | [Refile and capture](../src/legacy/refile-capture-strips/) | Start with `refile-targets.js` for destinations or `capture-strip.js` for quick entry. `stripKeyEscapes` reads the event and textarea edit flag; [strip-keys.mjs](../src/core/strip-keys.mjs) decides which chords reach global shortcuts ([direct tests](../tests/core/strip-keys.test.mjs)). `journal-strip.js` submits notes; `journal-navigation.js` opens the destination. |
 | [Document model](../src/legacy/document-model.js) | Shared document state and file binding remain in one file. The strict-mode preamble is also a single file. |
 
+### Follow a calculation
+
+- [Precision](../src/core/precision.mjs) owns cancellation, spreadsheet rounding
+  and comparison verdicts. They have different thresholds. The parser in
+  `math-evaluation.js` still consumes operators and chooses branches;
+  `math-functions.js` expands precision before the function registry uses it.
+- [Expression hints](../src/core/expression-kind.mjs) distinguish a chosen number
+  from a verdict. [Formatting](../src/core/format.mjs) keeps stored table cells
+  separate from displayed values. The adapter in `math-formatting.js` supplies
+  rounding, duration and calendar behavior. The pill owns markup and speech.
+- [Reduction](../src/core/aggregation-reduction.mjs) receives ordered values or a
+  resolved variable map, not a document. `depth-hints.js` keeps traversal and
+  the compiled column matcher cache. It passes in the same snapped sum used by
+  tables. A missing column is not a matched column with no numbers.
+
 [Aggregation terms](../src/core/aggregation-terms.mjs) folds rollup keywords
 outside quotes and classifies expression shapes without reading points or running
 queries. The legacy `auditTerms` wrapper passes in `resolveScopeDepth` because
