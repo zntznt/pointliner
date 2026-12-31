@@ -2538,26 +2538,30 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 [`src/legacy/math-variables-authoring/math-formatting.js`](../src/legacy/math-variables-authoring/math-formatting.js)
 
 - `formatEpochDays`
-- `isDateExpr`
-- `MOON_GLYPHS` — #649: a bare moonphase(…) pill displays its 0..1 result as a moon glyph (like asdate → an ISO
-- `moonGlyph`
-- `isChooserExpr` — Glyph-format only a BARE moonphase call (the whole expression), so composing it for the raw number
+
+[`src/core/expression-kind.mjs`](../src/core/expression-kind.mjs)
+
+- `isDateExpr` — Display hints, not a parser. asdate matches a prefix; moonphase and convert require a closing parenthesis at the end.
+- `isChooserExpr`
 - `isMoonExpr`
-- `isConvertExpr` — #983: a BARE convert (the whole expression) rounds for display. Same rule as isMoonExpr above and
-- `formatConvertResult` — 4 significant figures, not N decimal places. Two decimals reads fine at 289.68 and destroys
-- `formatMathDisplay`
+- `isConvertExpr`
+- `isBooleanResult` — A chooser returns a quantity even when its condition contains a comparison and it picks 0 or 1.
 
 [`src/core/format.mjs`](../src/core/format.mjs)
 
 - `formatMathResult`
 - `formatCellValue` — The value a table formula WRITES into node.text (#1694). formatMathResult's 8 s.f. is a display
+- `moonGlyph`
+- `formatConvertResult` — Four significant figures preserve small conversions. Keep whole numbers exact and avoid forcing an exponent.
+- `groupThousands`
+- `formatNumericValue` — Display only. Affixes keep the conversion default; explicit precision or duration replaces it.
+- `parseNumFmt` — Decimals take priority if both precisions arrive. Blank fields leave no format record.
+- `formatVarValue` — Random picks are text even when they look numeric.
 
 [`src/legacy/math-variables-authoring/math-formatting.js`](../src/legacy/math-variables-authoring/math-formatting.js)
 
-- `groupThousands` — #946: DISPLAY-only number formatting — thousands separators by default, plus an optional
+- `formatMathDisplay`
 - `formatNumDisplay`
-- `parseNumFmt` — Pure: build a lean fmt record from the math dialog's three text fields (or null when all blank),
-- `formatVarValue` — A resolved variable value is a number (formula var) or a string (random pick).
 - `mathKey`
 
 ## a roll inside math: {= 1d6 + 2}
