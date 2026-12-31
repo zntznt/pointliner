@@ -1,5 +1,7 @@
 # Resume a planned change
 
+- [Dependency ratchet · PR #2075](execution/dependency-ratchet.md), part of #1833.
+
 - [Engines · PR #2074](execution/engine-ownership.md), part of #1833.
 
 - [Document data · PR #2073](execution/document-data.md), part of #1833.
