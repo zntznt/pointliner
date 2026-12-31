@@ -578,7 +578,15 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `varDistRec` — A distribution record for a name visible in `vars`, or null. Positional by construction: the
 - `varLaneRec` — G5: the lane also carries a CAPTURED ROLL ({c := 2d10}): its total is the number in `resolved`,
 - `varRollFaces` — G5: the faces of the captured roll `name` visible in `vars`, or null when it is not one.
-- `resolveVarDefs` — Resolve a name→expr `defs` map (+ frozen `pickVals` + first-seen `order`) into a
+
+[`src/core/variable-resolution.mjs`](../src/core/variable-resolution.mjs)
+
+- `resolveVariableDefinitions` — Replay unchanged declarations by resolving their reads in order, preserving key order and cycles.
+
+[`src/legacy/units-appearance-dates/variable-resolution.js`](../src/legacy/units-appearance-dates/variable-resolution.js)
+
+- `variableResolutionScope`
+- `resolveVarDefs`
 
 [`src/legacy/units-appearance-dates/migrations.js`](../src/legacy/units-appearance-dates/migrations.js)
 

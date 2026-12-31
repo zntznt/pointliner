@@ -108,87 +108,12 @@ function varRollFaces(vars, name) {
   return rec && rec.kind === 'pick' && Array.isArray(rec.faces) ? rec.faces : null;
 }
 
-// Resolve a name→expr `defs` map (+ frozen `pickVals` + first-seen `order`) into a
-// name→value map, shared by collectVars (global) and varMapAt (positional). A Proxy lets
-// evalMath's `name in vars` / `vars[name]` drive on-demand resolution of dependencies;
-// `stack` tracks the active chain so a re-entered name is recognised as a cycle (and every
-// member of that cycle is flagged) rather than recursing forever. Pure: no globals, no DOM.
-// #1657: `propScopes` (optional) maps a name to the props visible at its DECLARING point
-// (resolveNodeScope over that point and its ancestors), so `{tot := r1 + r2}` reads the point's
-// own `r1` exactly as a `{= r1 + r2}` beside it does. Props win over variables, as in a pill.
-// Incremental: `prev` is an earlier result over a SUBSET of these declarations and `changed` the
-// names declared since. A name whose expression never looked up a changed name (directly or through
-// what it read) has the same value, so it is replayed from `prev` instead of evaluated: its reads are
-// re-resolved in the same order, which keeps `resolved`'s key order and the cycle flags identical.
-// That turns the positional maps (one per declaration count) from O(n^2) evaluations into O(n).
+import { resolveVariableDefinitions } from '../../core/variable-resolution.mjs';
+
+function variableResolutionScope(has, get) {
+  return new Proxy({}, { has: (_, k) => has(k), get: (_, k) => get(k) });
+}
+
 function resolveVarDefs(defs, pickVals, order, propScopes, prev, changed) {
-  const resolved = Object.create(null);   // name -> number (successful only; the returned map)
-  const memo = Object.create(null);       // name -> number | undefined (incl. failures) — null-proto, or `'constructor' in memo` short-circuits to the Object function
-  const stack = [];
-  const cycles = new Set();
-  // deps: per name, what its expression looked up (seen) and, in order, what it resolved (gets)
-  const deps = Object.create(null);
-  const note = (l, get) => {
-    const d = deps[stack[stack.length - 1]] ??= { gets: [], seen: [] };
-    d.seen.push(l); if (get) d.gets.push(l);
-    return l;
-  };
-  // rev: name -> the names whose expression looked it up, shared down a chain of results. It only
-  // grows (a redeclared name keeps its old edges), which can over-mark a name dirty, never under-mark.
-  const rev = prev?.rev ?? Object.create(null);
-  let dirty = null;
-  if (prev) {   // the changed names and everything that looked one up, transitively
-    dirty = new Set(changed);
-    for (const nm of dirty) for (const r of rev[nm] || []) dirty.add(r);
-  }
-  const proxy = new Proxy({}, {
-    has: (_, k) => typeof k === 'string' && note(k.toLowerCase()) in defs,
-    get: (_, k) => resolve(note(String(k).toLowerCase(), true)),
-  });
-  const scopeOf = name => {
-    const ps = propScopes?.[name];
-    if (!ps || !Object.keys(ps).length) return proxy;
-    return new Proxy({}, {
-      has: (_, k) => typeof k === 'string' && (k.toLowerCase() in ps || note(k.toLowerCase()) in defs),
-      get: (_, k) => { const l = String(k).toLowerCase(); return l in ps ? ps[l] : resolve(note(l, true)); },
-    });
-  };
-  function resolve(name) {
-    if (name in memo) return memo[name];
-    // Random pick: return the frozen rolled value. The grammar engine ran at
-    // declaration / explicit re-roll time — resolution must never re-roll, or the
-    // value would change on every render pass. A roll that IS a number resolves as
-    // one, so a captured die ({r := 1d20}) composes with conditionals and math
-    // ({r == 20: …}, {= r + mod}); any other pick stays a string and fails math
-    // visibly (the type-safety contract is for text, not for numbers it mislabels).
-    if (name in pickVals) {
-      const s = pickVals[name];
-      const n = (typeof s === 'string' && s.trim() !== '' && Number.isFinite(Number(s))) ? Number(s) : s;
-      memo[name] = n; resolved[name] = n; return n;
-    }
-    if (!(name in defs)) return undefined;
-    const idx = stack.indexOf(name);
-    if (idx !== -1) {                       // cycle: flag the whole loop, bail
-      for (let i = idx; i < stack.length; i++) cycles.add(stack[i]);
-      cycles.add(name);
-      return undefined;
-    }
-    stack.push(name);
-    let val, ok;
-    if (dirty && !dirty.has(name) && name in prev.memo) {
-      const d = prev.deps[name];
-      if (d) for (const g of (deps[name] = d).gets) resolve(g);
-      val = prev.memo[name]; ok = val !== undefined;   // prev.memo holds only finite numbers or undefined
-    } else {
-      val = evalMath(defs[name], scopeOf(name)); ok = val !== null && isFinite(val);
-      for (const l of deps[name]?.seen || []) (rev[l] ??= new Set()).add(name);
-    }
-    stack.pop();
-    ok = ok && !cycles.has(name);
-    memo[name] = ok ? val : undefined;
-    if (ok) resolved[name] = val;
-    return memo[name];
-  }
-  for (const nm of order) resolve(nm);
-  return { resolved, cycles, memo, deps, rev };
+  return resolveVariableDefinitions(defs, pickVals, order, propScopes, prev, changed, evalMath, variableResolutionScope);
 }
