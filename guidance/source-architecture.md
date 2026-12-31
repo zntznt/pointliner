@@ -70,11 +70,13 @@ registrations and other top-level work, use [manifest order](../src/manifest.jso
 outside quotes and classifies expression shapes without reading points or running
 queries. The legacy `auditTerms` wrapper passes in `resolveScopeDepth` because
 cores cannot import each other. [Direct tests](../tests/core/aggregation-terms.test.mjs)
-use the same resolver. Keep contributor selection, property conversion and
-workspace searches in legacy code: they need point data or application state.
+use the same resolver.
 
-For partial totals, `point-semantics/aggregation-audit.js` keeps two decisions
-separate. A nonempty invalid value triggers the cue (`aggHasSkippedValues`).
+[Skipped child values](../src/core/aggregation-skips.mjs) selects the first local
+term with a nonempty invalid value for both the partial cue and Explain.
+The legacy `firstSkippedChildTerm` supplies scope traversal and property conversion;
+the policy never runs workspace searches. [Direct tests](../tests/core/aggregation-skips.test.mjs)
+use real traversal and supply conversion results.
 Once triggered, `auditNonNumericRows` selects missing rows with the property,
 including blanks, without reading Explain's reason text. The math pill
 (`math-variables-authoring/math-pill.js`) formats the count and names.
