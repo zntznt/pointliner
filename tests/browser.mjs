@@ -8974,13 +8974,11 @@ test('#1836 Search and native textareas undo their text without stepping documen
     const state = () => pg.evaluate(() => [document.activeElement.id, document.activeElement.value]);
     await pg.keyboard.type('T'); await settle(pg);
     assert.deepEqual(await state(), [id, 'T']);
-    for (const [key, value] of [['Control+z', ''], ['Control+y', 'T']]) {
+    for (const [key, value] of [['Control+z', ''], ['Control+y', 'T'], ['Control+z', ''], ['Control+Shift+z', 'T']]) {
       await pg.keyboard.press(key); await settle(pg);
       assert.deepEqual(await history(), ['Two!', 1, 1], id + ': ' + key);
       assert.deepEqual(await state(), [id, value], id + ': native ' + key);
     }
-    await pg.keyboard.press('Control+Shift+z'); await settle(pg);
-    assert.deepEqual(await history(), ['Two!', 1, 1], id + ': alternate redo');
   }
   assert.deepEqual(pageErrors, []);
 });
