@@ -2536,6 +2536,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `isConvertExpr` — #983: a BARE convert (the whole expression) rounds for display. Same rule as isMoonExpr above and
 - `formatConvertResult` — 4 significant figures, not N decimal places. Two decimals reads fine at 289.68 and destroys
 - `formatMathDisplay`
+
+[`src/core/precision.mjs`](../src/core/precision.mjs)
+
 - `noiseSnap` — #1694: float noise is snapped where it is MADE, relative to the operands that made it, never by
 - `snappedSum`
 
