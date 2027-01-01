@@ -3663,6 +3663,120 @@ test('#1836 Escape leaves Search, then clears the selection, then zooms out', { 
   }
 });
 
+const rangeHeader = '| Task | Cost | Side |\n| --- | --- | --- |\n';
+const rangeFull = rangeHeader + '| Roof | 1200 | A |\n| Paint | 300 | B |';
+const rangeEmpty = rangeHeader + '|  |  | A |\n|  |  | B |';
+
+async function dragKeyboardRange(pg, reverse = false) {
+  await pg.evaluate(text => {
+    const parent = mkNode('Parent'), table = mkNode(text);
+    table.type = 'base'; parent.children = [table, mkNode('Neighbor')]; root.children = [parent];
+    buildIndex(root, null); markDirty(); zoomTo(parent.id);
+    window.rangeWrites = [];
+    navigator.clipboard.writeText = async text => { rangeWrites.push(text); };
+  }, rangeFull);
+  await settle(pg);
+  const a = await pg.locator('.mt-cell[data-r="1"][data-c="0"]').boundingBox();
+  const b = await pg.locator('.mt-cell[data-r="2"][data-c="1"]').boundingBox();
+  const [start, end] = reverse ? [b, a] : [a, b];
+  await pg.mouse.move(start.x + 5, start.y + 5); await pg.mouse.down();
+  await pg.mouse.move(end.x + 5, end.y + 5, { steps: 5 }); await pg.mouse.up(); await settle(pg);
+  assert.equal(await pg.locator('.mt-cell.mt-selected').count(), 4);
+}
+
+async function assertRangeDocument(pg, text, undo, redo) {
+  assert.deepEqual(await pg.evaluate(() => [
+    root.children.map(p => [p.text, p.children.map(c => c.text)]), undoStack.length, redoStack.length
+  ]), [[['Parent', [text, 'Neighbor']]], undo, redo]);
+  assert.deepEqual(pageErrors, []);
+}
+
+for (const key of ['Backspace', 'Delete']) {
+  test(`#1836 Search owns copy, ${key} and history after a range drag`, { skip: skip() }, async () => {
+    const pg = await fresh();
+    await dragKeyboardRange(pg);
+    await pg.keyboard.press('Control+f');
+    await pg.keyboard.type('Roof');
+    await settle(pg);
+    await pg.keyboard.press('Shift+ArrowLeft'); await pg.keyboard.press('Shift+ArrowLeft');
+    // Read back the native copy via a real paste without changing the field's undo history.
+    await pg.evaluate(() => document.addEventListener('paste', e => {
+      window.queryPaste = e.clipboardData.getData('text/plain');
+      e.preventDefault(); e.stopImmediatePropagation();
+    }, { once: true, capture: true }));
+    await pg.keyboard.press('Control+c');
+    await pg.keyboard.press('Control+v');
+    assert.deepEqual(await pg.evaluate(() => [rangeWrites, window.queryPaste]), [[], 'of']);
+    for (const [command, query] of [[key, 'Ro'], ['Control+z', 'Roof'], ['Control+y', 'Ro']]) {
+      await pg.keyboard.press(command); await settle(pg);
+      assert.deepEqual(await pg.evaluate(() => [document.activeElement.id, document.activeElement.value]),
+        ['search-box', query], command);
+      await assertRangeDocument(pg, rangeFull, 0, 0);
+    }
+  });
+
+  test(`#1836 dragged range copies one TSV and ${key} makes one reversible edit`, { skip: skip() }, async () => {
+    const pg = await fresh();
+    await dragKeyboardRange(pg, key === 'Delete');
+    await pg.evaluate(() => { mtInitGlobal(); mtInitGlobal(); });
+    await pg.keyboard.press('Control+c'); await settle(pg);
+    assert.deepEqual(await pg.evaluate(() => rangeWrites), ['Roof\t1200\nPaint\t300']);
+    await assertRangeDocument(pg, rangeFull, 0, 0);
+    await pg.keyboard.press(key); await settle(pg);
+    await assertRangeDocument(pg, rangeEmpty, 1, 0);
+    await pg.keyboard.press('Control+z'); await settle(pg);
+    await assertRangeDocument(pg, rangeFull, 0, 1);
+    await pg.keyboard.press('Control+y'); await settle(pg);
+    await assertRangeDocument(pg, rangeEmpty, 1, 0);
+  });
+}
+
+test('#1836 modified range keys leave the selection intact', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await dragKeyboardRange(pg);
+  await pg.keyboard.press('Control+Alt+c');
+  await pg.keyboard.press('Control+Delete');
+  await assertRangeDocument(pg, rangeFull, 0, 0);
+  assert.deepEqual(await pg.evaluate(() => rangeWrites), []);
+  await pg.keyboard.press('Meta+c');
+  assert.deepEqual(await pg.evaluate(() => rangeWrites), ['Roof\t1200\nPaint\t300']);
+});
+
+test('#1836 locally prevented range keys leave the selection intact', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await dragKeyboardRange(pg);
+  await pg.evaluate(() => document.activeElement.addEventListener('keydown', e => e.preventDefault(), { once: true }));
+  await pg.keyboard.press('Backspace');
+  await assertRangeDocument(pg, rangeFull, 0, 0);
+  await pg.keyboard.press('Meta+c');
+  assert.deepEqual(await pg.evaluate(() => rangeWrites), ['Roof\t1200\nPaint\t300']);
+});
+
+test('#1836 synthetic composing range keys leave the selection intact', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await dragKeyboardRange(pg);
+  await pg.evaluate(() => {
+    for (const init of [{ key: 'c', ctrlKey: true }, { key: 'Delete' }]) {
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown',
+        { ...init, isComposing: true, bubbles: true, cancelable: true }));
+    }
+  });
+  await assertRangeDocument(pg, rangeFull, 0, 0);
+  assert.deepEqual(await pg.evaluate(() => rangeWrites), []);
+  assert.equal(await pg.locator('.mt-cell.mt-selected').count(), 4);
+});
+
+test('#1836 keyboard outline selection takes over copy after a range drag', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await dragKeyboardRange(pg);
+  await pg.keyboard.press('ArrowDown'); await settle(pg);
+  await pg.keyboard.press('Shift+ArrowDown'); await settle(pg);
+  assert.equal(await pg.evaluate(() => pointSelection.size), 2);
+  await pg.keyboard.press('Control+c'); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => rangeWrites), [`- ${rangeFull}\n- Neighbor`]);
+  await assertRangeDocument(pg, rangeFull, 0, 0);
+});
+
 test('#1836 Escape clears a dragged cell range before leaving zoom', { skip: skip() }, async () => {
   const pg = await fresh();
   await pg.evaluate(() => {
