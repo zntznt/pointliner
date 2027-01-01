@@ -59,8 +59,14 @@ export function registerDocumentLocationTests({ test, between, _src, fnBody }) {
   const BINDING = between(_src, 'const fileBinding = (() => {', '\n})();') + '\n})();';
   test('fileBinding: each change leaves Save and autosave on the right file', () => {
     const make = new Function(BINDING + 'return { to: fileBinding, at: () => [fileBinding.handle, fileBinding.folderHandle] };');
-    assert.deepEqual(Object.keys(make().to), ['handle', 'folderHandle', 'standalone', 'folder', 'release', 'leaveFolder']);
+    assert.deepEqual(Object.keys(make().to), ['revision', 'handle', 'folderHandle', 'standalone', 'folder', 'release', 'leaveFolder']);
     assert.ok(Object.isFrozen(make().to));
+    const binding = make().to;
+    for (const change of ['standalone', 'standalone', 'folder', 'leaveFolder', 'release']) {
+      const before = binding.revision;
+      binding[change]('same handle');
+      assert.equal(binding.revision, before + 1, change + ' retires earlier work even on the same file');
+    }
     // From every state the app can be in: no file, a standalone file, a folder file.
     for (const from of [() => {}, b => b.standalone('old'), b => b.folder('old')]) {
       const after = (change, ...args) => { const b = make(); from(b.to); const was = b.at()[0]; b.to[change](...args); return [b.at(), was]; };

@@ -16,7 +16,7 @@ function updateTitle() {
   document.title = docLocation.name === 'unsaved' ? 'Pointliner' : `${displayName(docLocation.name)} · Pointliner`;
 }
 // Refresh the menu-header filename display (bare name, no extension).
-function renderFileName() {
+function renderFileName({ keepEditing = false } = {}) {
   const el = document.getElementById('file-name');
-  if (el) el.textContent = displayName(docLocation.name);
+  if (el && !(keepEditing && el.classList.contains('editing'))) el.textContent = displayName(docLocation.name);
 }

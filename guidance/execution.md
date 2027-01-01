@@ -1,5 +1,7 @@
 # Resume a planned change
 
+- [Standalone rename · PR #2084](execution/standalone-rename.md), #2083.
+
 - [Safe point removal · PR #2082](execution/safe-point-removal.md), #2081.
 
 - [Keyboard precedence · PR #2080](execution/keyboard-precedence.md), part of #1836.

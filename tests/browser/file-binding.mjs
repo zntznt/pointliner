@@ -63,6 +63,51 @@ export function registerFileBindingTests({ test, skip, newContext, swOrigin, boo
   // Restore points are at least five minutes apart. This lets the next edit keep one.
   const fiveMinutesLater = pg => pg.evaluate(() => { _lastSnapshotAt = 0; });
 
+  test('#2083 standalone rename survives reload and Save writes the moved file', { skip: skip() }, async t => {
+    const pg = await start(t, { legacy: true });
+    await open(pg, 'a.opml', 'ONLY-A');
+    const other = await read(pg, 'b.opml');
+    await pg.evaluate(async () => {
+      sessionStorage.setItem('__allowed', 'granted');
+      await commitFileName('renamed');
+    });
+    await edit(pg, 'moved to new name');
+    await save(pg);
+    assert.match(await read(pg, 'renamed.opml'), /moved to new name/);
+    await pg.reload();
+    await waitFn(pg, () => fileBinding.handle?.name === 'renamed.opml');
+    await edit(pg, 'after reload');
+    await save(pg);
+    assert.match(await read(pg, 'renamed.opml'), /after reload/);
+    assert.equal(await read(pg, 'b.opml'), other);
+    assert.deepEqual(pg.__errs, []);
+  });
+
+  test('#2083 a physical move finishing after a switch cannot divert the next Save', { skip: skip() }, async t => {
+    const pg = await start(t);
+    await open(pg, 'a.opml', 'ONLY-A');
+    const original = await read(pg, 'a.opml');
+    await pg.evaluate(async () => {
+      const move = FileSystemFileHandle.prototype.move;
+      let start;
+      const started = new Promise(r => { start = r; }), gate = new Promise(r => { window.releaseMove = r; });
+      FileSystemFileHandle.prototype.move = async function(name) {
+        start(); await gate;
+        return move.call(this, name);
+      };
+      window.moving = commitFileName('renamed');
+      await started;
+    });
+    await open(pg, 'b.opml', 'ONLY-B');
+    await pg.evaluate(() => { window.releaseMove(); return window.moving; });
+    assert.equal(await pg.evaluate(() => docLocation.name), 'b.opml');
+    await edit(pg, 'edited B');
+    await save(pg);
+    assert.equal(await read(pg, 'renamed.opml'), original);
+    assert.match(await read(pg, 'b.opml'), /edited B/);
+    assert.deepEqual(pg.__errs, []);
+  });
+
   test('file binding: standalone Save protects external edits and Save As starts a fresh anchor', { skip: skip() }, async t => {
     const pg = await start(t);
     await open(pg, 'a.opml', 'ONLY-A');

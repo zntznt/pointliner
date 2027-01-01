@@ -1,15 +1,16 @@
 let _savePending = false;   // #1268: a debounced autosave is scheduled but not yet written ("Saving…")
 let _lastSavedAt = 0;       // #1268: epoch-ms of the last completed autosave write, for the "Saved <time>" chip
-// Save uses handle. Only a folder target also receives autosaves.
+// Rebinding even the same handle retires pending renames.
 const fileBinding = (() => {
-  let fileHandle = null, workspaceFile = null;
+  let fileHandle = null, workspaceFile = null, revision = 0;
   return Object.freeze({
+    get revision() { return revision; },
     get handle() { return fileHandle; },
     get folderHandle() { return workspaceFile; },
-    standalone(h) { fileHandle = h; workspaceFile = null; },
-    folder(h) { fileHandle = workspaceFile = h; },
-    release() { fileHandle = workspaceFile = null; },
-    leaveFolder() { workspaceFile = null; },
+    standalone(h) { revision++; fileHandle = h; workspaceFile = null; },
+    folder(h) { revision++; fileHandle = workspaceFile = h; },
+    release() { revision++; fileHandle = workspaceFile = null; },
+    leaveFolder() { revision++; workspaceFile = null; },
   });
 })();
 // docId travels with the outline. These marks identify the file it came from:
