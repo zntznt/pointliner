@@ -6,10 +6,7 @@ document.addEventListener('keydown', e => {
   const ctrl = e.ctrlKey || e.metaKey;
   if (e.key==='Escape' && fileMenu.classList.contains('on')) { e.preventDefault(); closeFileMenuToCaret(); return; }
   if (e.key==='Escape' && menuPointId()) { e.preventDefault(); hideBpop(); return; }   // a right-clicked menu: focus is still on the bullet
-  // #1465 C2: F6 is the door into the docked panels (footnotes / linked from / variables) and,
-  // one step past the last of them, the way back out — see ux-discipline §3. Not claimed when no
-  // docked panel is open (the browser's own F6 still works) and never while a modal holds focus,
-  // which would otherwise be a way to escape a dialog sideways.
+  // #1465 C2: F6 is the door into the docked panels, never a way out of a dialog.
   if (e.key==='F6' && !ctrl && !e.altKey && !keyIsForWindow(e) && !document.activeElement?.closest?.('[aria-modal="true"],[role="dialog"]')) {
     if (stepDockedPanels(e.shiftKey)) { e.preventDefault(); return; }
   }
@@ -42,18 +39,27 @@ document.addEventListener('keydown', e => {
     else if (ctrl && !e.shiftKey && (e.key==='d' || e.key==='D')) { e.preventDefault(); }   // not the browser's bookmark box
     return;
   }
+  const range = mtSel;
+  const atHome = isRowCursorHome(document.activeElement, document.body);
   if (e.key==='Escape') {
     const action = outlineEscape({
       prevented: e.defaultPrevented, targetId: e.target?.id,
       palette: rollPaletteOpen(),
-      cells: !!mtSel && !document.activeElement?.classList?.contains('mt-cell'),
+      cells: !!range && !document.activeElement?.classList?.contains('mt-cell'),
       selected: pointSelection.size > 0 && pointEdit.id == null
     });
     if (action === 'closePalette') { e.preventDefault(); closeRollPalette(); }
     else if (action === 'clearCells') { e.preventDefault(); mtClearSelection(); }
     else if (action === 'clear') clearSelection();
-    else if (action === 'tryZoom' && zoomRoot.id && pointEdit.id == null && isRowCursorHome(document.activeElement, document.body)) { e.preventDefault(); zoomOut(); }
+    else if (action === 'tryZoom' && zoomRoot.id && pointEdit.id == null && atHome) { e.preventDefault(); zoomOut(); }
     return;
+  }
+  if (e.key === 'Delete' || e.key === 'Backspace' || (ctrl && (e.key === 'c' || e.key === 'C'))) {
+    if (e.defaultPrevented) return;
+    if (range) {
+      range.handleKey(e, !atHome);
+      return;
+    }
   }
   if (ctrl && e.shiftKey && e.key==='V') { e.preventDefault(); toggleVarPanel(); return; }
   if (ctrl && e.shiftKey && (e.key==='I' || e.key==='i')) { e.preventDefault(); toggleCapture(); return; }   // I = Inbox: toggle the capture strip (default slot)
@@ -177,14 +183,7 @@ document.addEventListener('keydown', e => {
     const id = el?.dataset?.id ?? pointSelection.cursor ?? pointSelection.anchor ?? (flatRows.length ? flatRows[flatRows.length - 1].node.id : null);
     if (id) pasteFromNodeClipboard(id);
   }
-  // DOES THE OUTLINE OWN THE KEYBOARD RIGHT NOW? Any focused non-input outside the outline must not
-  // reach the arrow and Delete/Backspace branches (#1512). What matters is not what the focused
-  // element IS but WHOSE surface it belongs to.
-  //
-  // Containment, not identity. `<body>` is the row-cursor state, so it must stay true -- but a bare
-  // `activeElement === document.body` gate (the Enter branch's rule) would BREAK bulk delete:
-  // Shift+ArrowDown moves focus onto the selection action bar, so at the moment Backspace
-  // is pressed in the legitimate flow the active element is BUTTON.nsb-btn, not <body>.
+  // Body and the selection bar both own outline actions; other surfaces do not.
   const outlineOwnsKeys = () => {
     // A MODAL LAYER owns its own keys while it is up, wherever focus happens to sit: the bullet popup
     // can be open with focus still on <body>, which the containment test below cannot tell apart from
@@ -223,6 +222,7 @@ document.addEventListener('keydown', e => {
     // one of the many things that is not ours. (#1512)
     if (!outlineOwnsKeys()) return;
     if (!flatRows.length) return;
+    if (range) range.dismiss();
     const dir = e.key === 'ArrowDown' ? 1 : -1;
     // Ask flatIndex (#1522), not the variable. `??` cannot see a stale id, and the defence belongs
     // here as well as in adoptDoc: any future path that leaves a cursor behind gets a working arrow

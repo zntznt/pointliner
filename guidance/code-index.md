@@ -1372,9 +1372,13 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 - `mtWireCells` — #955: the cell edit/nav layer, shared by the table and the NON-TABLE views. It closes over only
 
+[`src/core/range-keys.mjs`](../src/core/range-keys.mjs)
+
+- `rangeKeyAction`
+
 [`src/legacy/render-bases/selection-gestures.js`](../src/legacy/render-bases/selection-gestures.js)
 
-- `mtInitGlobal` — global gesture + keyboard handlers for table cell selection (attached once)
+- `mtInitGlobal`
 
 [`src/legacy/render-bases/outline-row.js`](../src/legacy/render-bases/outline-row.js)
 
