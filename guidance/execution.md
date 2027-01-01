@@ -1,5 +1,7 @@
 # Resume a planned change
 
+- [Safe point removal · PR #2082](execution/safe-point-removal.md), #2081.
+
 - [Keyboard precedence · PR #2080](execution/keyboard-precedence.md), part of #1836.
 
 - [Keyboard ownership · PR #2079](execution/keyboard-ownership.md), part of #1836.

@@ -21756,8 +21756,10 @@ test('UXP-68 wiring: Backspace-at-start merges up via mergeUpInto', () => {
   assert.ok(_mergeUp.includes('unfoldedPrefixLen(target, joinPrefix)'),
     'mergeUpInto lands the caret at the folded join');
   // keydown gate: only when the selection is collapsed at offset 0
-  assert.match(_src, /getCaretOffset\(content\) === 0 && mergeUpInto\(id\)/,
-    'Backspace handler gates merge-up on caret offset 0');
+  assert.match(fnBody(_src, 'onKeyDown'), /!sel\?\.isCollapsed\) return;[\s\S]*getCaretOffset\(content\) === 0\)\) \{\s*if \(deleteNode\(id, true, \{ join: !blank, inspectEdit \}\)\) e\.preventDefault\(\)/,
+    'Backspace offers a join only at collapsed offset zero');
+  assert.match(fnBody(_src, 'deleteNode'), /if \(backspace\.join\) return mergeUpInto\(id, refuse\);/,
+    'join decisions reach the guarded merge');
 });
 
 // ─── flatRowStep ──────────────────────────────────────────────────────────────
@@ -30781,7 +30783,8 @@ test('#1882 undo toasts name the ↺ button on touch, and keycaps hide on a phon
   assert.equal(c.undoHint(false, 'Ctrl'), 'Ctrl+Z to undo');
   assert.equal(c.undoHint(false, '⌘'), '⌘+Z to undo');
   // census: every toast that offers an undo goes through the helper, none hardcodes the chord
-  const sites = nonEmpty([..._src.matchAll(/flashHint\(`[^`]*undoHint\(IS_TOUCH, MOD\)\}`\)/g)], 'undoHint toasts');
+  assert.match(fnBody(_src, 'deleteNode'), /const notify = flashHint;/);
+  const sites = nonEmpty([..._src.matchAll(/(?:flashHint|notify)\(`[^`]*undoHint\(IS_TOUCH, MOD\)\}`\)/g)], 'undoHint toasts');
   assert.equal(sites.length, 4, 'capture, bulk delete, delete and duplicate');
   assert.equal(_src.match(/\$\{MOD\}\+Z to undo/g), null, 'no toast names MOD+Z directly');
   assert.ok(_src.includes('@media(hover:none) and (pointer:coarse){.cmd-key,#search-key{display:none}}'),
@@ -31260,7 +31263,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1135066;
+  const MAX_COMMENT_BYTES = 1132594;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
@@ -39815,7 +39818,7 @@ test('#1470 every keyboard twin inside a point is an atomic island (census)', ()
 
   // The family, enumerated from the KEYBOARD TWINS rather than a hand list: every selector
   // onKeyDown reaches for with closest() is a control the user can stand on inside a point.
-  const i = _src.indexOf('function onKeyDown(e, id, content)');
+  const i = _src.indexOf('function onKeyDown(e, id, content, inspectEdit)');
   const j = _src.indexOf('// Point-actions menu: the OS-standard', i);
   assert.ok(i > 0 && j > i, 'the onKeyDown twin block must be locatable');
   const twinBlock = _src.slice(i, j);

@@ -63,15 +63,7 @@ function mergeBodyText(node) {
   return t;
 }
 
-// Token-keyed sidecars (the 8 with prune functions). Cloned whole onto a split's new
-// half; each node's pruneArtifacts then sheds the records whose token lives elsewhere
-// (clone-both-then-prune — safer than partitioning by key). props/note stay on the
-// source: a split continues the text, not the point's metadata.
-// The token-in-text sidecars carried across an Enter-split / Backspace-merge (they follow their
-// [[type:key]] token in node.text). `query` belongs here: a [[query:KEY]] token moves with the
-// text, and without its node.query record the embedded search renders as query-bad ("missing
-// data"). props/note/baseRows are point-level
-// METADATA, deliberately NOT carried — a split continues the text, not the point's metadata.
+// A split clones token records; a join rekeys and carries them. Notes and properties belong to the point.
 const ARTIFACT_SIDECARS = ['footnotes','dice','markov','math','vars','grammar','est','seq','query'];
 function cloneArtifactSidecars(srcNode, dst) {
   for (const k of ARTIFACT_SIDECARS) {
@@ -98,38 +90,18 @@ function mergeArtifactSidecars(srcNode, dst) {
   }
 }
 
-// Is this point a placeholder, or did a reader put something in it? ONE answer (#1580), shared by
-// every door that removes, replaces or fills a point it judges empty (dropProvisionalChild,
-// stampTemplate, insertRecipe, the spreadsheet paste) and by docIsBlank, so no door keeps its own
-// field list that misses something the save path keeps.
-//
-// The fields are the ones toOpml writes for a point (plus the legacy per-point footnotes an old file
-// can still carry until they are lifted into the store), minus `children` (judged by isEmptyPoint, so
-// docIsBlank can walk them itself) and minus pure STATE: id, type, checked, collapsed, folded, cards,
-// noexport and baseRows say how a point is shown, and a placeholder carrying one is still a
-// placeholder. A test reads toOpml and fails on any persisted field left unclassified, so this list
-// cannot drift from what a save keeps.
-const POINT_CONTENT_FIELDS = ['text', 'note', 'props', ...ARTIFACT_SIDECARS, 'qbase', 'varbase', 'view', 'colW', 'colRole', 'colFmt', 'xattrs'];   // xattrs: a newer build's data (#1842)
-// A field holds something when toOpml would write it: non-blank text, an array with a non-null entry
-// (an all-null colW is skipped on save), or any other set value.
-//
-// `ignoreStamps` is for the doors that FILL or REPLACE a point in place: /template, a Patterns recipe
-// and a pasted spreadsheet. The created/edited stamps show no chip (hasVisibleProps), so a point the
-// reader typed into and cleared again looks exactly like a fresh one while it still carries them.
-// Counting them would send a recipe or a table below that blank line, the orphan the in-place fill
-// exists to avoid (#1596). A fill writes
-// the point's props or replaces the point, so the stamps leave with the placeholder they described.
-// A note or any other property still counts. Removing the point render minted for a zoom
-// (provisionalToDrop, #1613) asks the same way, for the same reason: the stamps are all a cleared point
-// keeps. The default (counting them) is still what docIsBlank uses.
-function pointHasOwnContent(n, { ignoreStamps = false } = {}) {
-  return !!n && POINT_CONTENT_FIELDS.some(k => {
-    const v = n[k];
-    if (k === 'props' && ignoreStamps) return Array.isArray(v) && v.some(p => p && !TIMESTAMP_KEYS.has(String(p.key || '').trim().toLowerCase()));
-    if (typeof v === 'string') return v.trim() !== '';
-    if (Array.isArray(v)) return v.some(x => x != null);
-    return !!v;
-  });
+// #1580: classified against the fields toOpml persists. Only disposable placeholders ignore stamps.
+const POINT_CONTENT_FIELDS = ['text', 'note', 'props', ...ARTIFACT_SIDECARS, 'qbase', 'varbase', 'view', 'colW', 'colRole', 'colFmt', 'xattrs'];
+import { firstPointField, removalMessage } from '../../core/point-removal.mjs';
+
+function pointHasOwnContent(n, { ignoreStamps = false, fields = POINT_CONTENT_FIELDS } = {}) {
+  return !!firstPointField(n, fields, ignoreStamps ? TIMESTAMP_KEYS : null);
+}
+const POINT_ONLY_FIELDS = POINT_CONTENT_FIELDS.filter(k => k !== 'text' && !ARTIFACT_SIDECARS.includes(k));
+function backspaceRefusal(node, inspectEdit) {
+  if (node.noexport) return removalMessage('noexport');
+  const field = POINT_ONLY_FIELDS.find(k => pointHasOwnContent(node, { ignoreStamps: true, fields: [k] }));
+  return removalMessage(field || inspectEdit());
 }
 // Empty means no own content and no children: the shape of a fresh mkNode and of the point render mints.
 function isEmptyPoint(n, opts) {
@@ -242,7 +214,7 @@ function insertSiblingAfter(id) {
 // carry the children + sidecars, drop the emptied point, land the caret at the join.
 // Returns true when it merged (caller preventDefaults), false when there is no valid
 // target above (first point, or a base/code block that text must not merge into).
-function mergeUpInto(id) {
+function mergeUpInto(id, refuse) {
   const node = nodeById(id);
   const parent = parentOf(id);
   if (!node || !parent || node.type === 'code') return false;
@@ -251,6 +223,7 @@ function mergeUpInto(id) {
   if (idx > 0) target = lastVis(parent.children[idx - 1]);
   else if (parent.id !== root.id && parent.id !== zoomRoot.id) target = parent;
   if (!target || target.type === 'base' || target.type === 'code') return false;
+  if (refuse(node)) return true;
 
   const ed = document.querySelector(`.node-content[data-id="${id}"][data-editing]`);
   if (ed) { flushActiveTextEdit(); ed.blur(); }   // commit the active edit → node.text final + folded

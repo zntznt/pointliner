@@ -2901,12 +2901,22 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `inFence` — Pure (issue #405): would a split at `offset` break a fenced code block of `text`?
 - `mergeUpText` — Pure core (UXP-68): merge `body` (the prefix-stripped trailing point) onto the end of
 - `mergeBodyText` — The body a merge carries up (#818): the marker/keyword prefix
-- `ARTIFACT_SIDECARS` — Token-keyed sidecars (the 8 with prune functions). Cloned whole onto a split's new
+- `ARTIFACT_SIDECARS` — A split clones token records; a join rekeys and carries them. Notes and properties belong to the point.
 - `cloneArtifactSidecars`
 - `rekeyPills` — New keys for a point's pills, in its records and its text, so a copied or joined pill is never taken for another. Fresh
 - `mergeArtifactSidecars` — Merge counterpart (UXP-68): append a merged-away point's sidecar records onto the
-- `POINT_CONTENT_FIELDS` — Is this point a placeholder, or did a reader put something in it? ONE answer (#1580), shared by
-- `pointHasOwnContent` — A field holds something when toOpml would write it: non-blank text, an array with a non-null entry
+- `POINT_CONTENT_FIELDS` — #1580: classified against the fields toOpml persists. Only disposable placeholders ignore stamps.
+
+[`src/core/point-removal.mjs`](../src/core/point-removal.mjs)
+
+- `firstPointField`
+- `removalMessage`
+
+[`src/legacy/tree-editing-history/split-merge.js`](../src/legacy/tree-editing-history/split-merge.js)
+
+- `pointHasOwnContent`
+- `POINT_ONLY_FIELDS`
+- `backspaceRefusal`
 - `isEmptyPoint` — Empty means no own content and no children: the shape of a fresh mkNode and of the point render mints.
 - `insertSiblingAfter`
 - `mergeUpInto` — UXP-68: Backspace at offset 0 of a non-empty point merges it UP into the previous

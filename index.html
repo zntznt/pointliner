@@ -21829,6 +21829,7 @@ function termMatchesNode(term, node, seqs, vars, links,
     // links param already plumbed for is:broken; a title/text match is not a link.
     if (term.value === 'orphan') {
       const lk = links || collectLinks();
+      if (term.includeHidden) return !lk.localTargets.has(node.id);
       return !((lk.backlinks[node.id] || []).length);
     }
     // #468: is:duplicate-title — this point's display title collides (case-insensitively) with
@@ -23145,7 +23146,7 @@ function attachContentEvents(content, node) {
     // rather than a special case for letters. Cheap: caretScrollDelta returns 0, and nothing moves,
     // whenever the caret is already on screen, which is nearly every keystroke.
     keepCaretInView(content);
-    node.text = editableText(content); markDirty();
+    syncBuffer();
     scheduleReconcile(); // row may have grown/shrunk a line — keep offsets honest
     if (checkInlineHighlight(content, node)) { hideBraceMenu(); tagPicker.hide(); emojiPicker.hide(); return; } // typed {2d6} / {=x} / {a|b} → grammar-styled text (promotes to a pill on exit)
     // Re-bind any .gr-src span the browser merged typed text into (UXP-28) —
@@ -23173,7 +23174,7 @@ function attachContentEvents(content, node) {
   // pickers can re-derive against the committed text.
   content.addEventListener('compositionend', () => {
     if (!content.dataset.editing) return;
-    node.text = editableText(content); markDirty();
+    syncBuffer();
     if (normalizeGrSrcSpans(content, node)) { hideBraceMenu(); tagPicker.hide(); emojiPicker.hide(); hideBracePreview(); return; }
     checkSlash(content, node.id);
     checkLinkTrigger(content, node.id);
@@ -23189,8 +23190,24 @@ function attachContentEvents(content, node) {
     if (CARET_KEEP_KEYS.has(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && content.dataset.editing) {
       requestAnimationFrame(() => keepCaretInView(content));
     }
-    onKeyDown(e, node.id, content);
+    onKeyDown(e, node.id, content, inspectEdit);
   });
+  function syncBuffer() {
+    node.text = editableText(content);
+    markDirty();
+  }
+
+  // Only at a removal boundary. A pending property becomes metadata on blur, too late to rescue it.
+  function inspectEdit() {
+    if (!termMatchesNode({ kind: 'is', value: 'orphan', includeHidden: true }, node)) return 'link';
+    const text = editableText(content);
+    if (!/\{\s*(prop|date)\s/i.test(text)) return null;
+    let pending = false;
+    highlightGrammarText(text, null, brace => {
+      if (/^\{\s*(prop|date)\s+[^:{}]+:\s*\S[\s\S]*\}$/i.test(brace)) pending = true;
+    });
+    return pending ? 'props' : null;
+  }
   content.addEventListener('paste', e => handlePaste(e, node, content));
   content.addEventListener('mouseup', updateSelToolbar);
   content.addEventListener('keyup', updateSelToolbar);
@@ -23514,7 +23531,7 @@ function braceTypeLabel(body, rules, vars) {
 // unfoldedSet: optional Set of {sh} strings from the current unfold session —
 // always highlighted even if classifyBraceBody says it would not promote (e.g. {color} when
 // the rule isn't defined yet in this document).
-function highlightGrammarText(str, unfoldedSet) {
+function highlightGrammarText(str, unfoldedSet, onArtifact) {
   let out = '', run = '', i = 0;
   const rules = collectRules(), vars = collectVars();
   const codeSpans = codeSpanRanges(str);   // a `{2d6}` inside inline code is literal, not grammar-styled (matches promote)
@@ -23526,6 +23543,7 @@ function highlightGrammarText(str, unfoldedSet) {
         const brace = str.slice(i, j + 1);
         const cls = (unfoldedSet && unfoldedSet.has(brace)) ? 'artifact'
           : classifyBraceBody(str.slice(i + 1, j), rules, vars);
+        if (cls === 'artifact') onArtifact?.(brace);
         if (cls !== 'literal') {
           flush();
           // NO caret anchor after a .gr-src span (unlike atomic pills below). The span
@@ -24213,7 +24231,7 @@ function isImeKey(e) {
   return e.isComposing || e.keyCode === 229;
 }
 
-function onKeyDown(e, id, content) {
+function onKeyDown(e, id, content, inspectEdit) {
   if (e.defaultPrevented || isImeKey(e)) return;
   const ctrl = e.ctrlKey || e.metaKey;
   // Static-table "Convert to base": keyboard activation of the focused ▦ button, the
@@ -24482,12 +24500,11 @@ function onKeyDown(e, id, content) {
   }
   else if (e.key==='Backspace') {
     const node = nodeById(id);
-    if (node && content.textContent==='' && node.children.length===0) { e.preventDefault(); deleteNode(id); }
-    else if (node && node.type !== 'base') {
-      // UXP-68: Backspace at the very start of a non-empty point merges it up into the
-      // previous visible point (peer-standard; the inverse of the UXP-60 Enter-split).
-      const sel = window.getSelection();
-      if (content.dataset.editing && sel && sel.isCollapsed && getCaretOffset(content) === 0 && mergeUpInto(id)) e.preventDefault();
+    const sel = window.getSelection();
+    if (!node || !content.dataset.editing || !sel?.isCollapsed) return;
+    const blank = content.textContent === '' && node.children.length === 0;
+    if (blank || (node.type !== 'base' && getCaretOffset(content) === 0)) {
+      if (deleteNode(id, true, { join: !blank, inspectEdit })) e.preventDefault();
     }
   }
   else if (e.key==='ArrowUp'   && e.altKey)  { e.preventDefault(); moveNode(id,-1); }
@@ -29874,25 +29891,26 @@ function filterTagCandidates(tags, prefix) {
 // doc-cache: collectLinks (see DOC_CACHES), built by makeDocCache; the hoisted wrapper keeps earlier callers and load-cores harvesting unchanged.
 function collectLinks(rootNode) { return _linksCache(rootNode); }
 const _linksCache = makeDocCache('collectLinks', (rootNode) => {
-  const outgoing = {};   // sourceId -> [{ target, label, mirror }]  (every occurrence)
-  const backlinks = {};  // targetId -> [sourceId]                   (each source once)
+  const outgoing = Object.create(null);   // sourceId -> [{ target, label, mirror }]  (every occurrence)
+  const backlinks = Object.create(null);  // targetId -> [sourceId]                   (each source once)
   const ids = new Set(); // every node id, to flag broken targets
   // Log entries carry a link back to the point that produced them, which would otherwise
   // make every logged result a backlink on that point and a node in the link graph. A machine-written
   // bookkeeping line is not authored intent, and a heavy user would drown the backlinks panel and the
   // graph in dated noise, so the log subtree is indexed for IDENTITY (ids, so links INTO it still
-  // resolve and are not reported broken) but its own link tokens are not collected.
+  // resolve) but its tokens only protect removal, like notes and properties.
   const logHome = rollLogHome(rootNode);
+  const localTargets = new Set(); // removal also protects log references and qualified links to this document
   // #1584: the one link grammar, read whole and the cross-doc tokens skipped (those are the
   // workspace index's). A same-doc-only regex would find `[[#x]]` INSIDE the caption of
   // `[[d#n|[[#x]]`, a backlink to x that the renderer, which reads one cross-doc link, never draws.
   const re = linkTokenRe();
-  function walk(n, inLog) {
-    ids.add(n.id);
-    if (inLog) { for (const c of n.children) walk(c, true); return; }
-    const seen = new Set();
+  function scan(text, source) {
+    const seen = source && new Set();
     let m; re.lastIndex = 0;
-    while ((m = re.exec(n.text)) !== null) {
+    while ((m = re.exec(text)) !== null) {
+      if (!m[1] || m[1] === rootNode.docId) localTargets.add(m[2]);
+      if (!source) continue;
       if (m[1]) continue;   // [[docId#…]]: a cross-doc link, not this document's
       // m[3] distinguishes the two empty-caption forms that both collapse to label '':
       //   [[#id]]   → m[3] === undefined → a PLAIN link (renders the target's title)
@@ -29900,14 +29918,21 @@ const _linksCache = makeDocCache('collectLinks', (rootNode) => {
       // A non-empty label ([[#id|text]]) is a fixed caption, never a mirror. `mirror` carries
       // the bit `?? ''` would otherwise lose, so the index can tell a transclusion from a plain ref.
       const target = m[2], label = m[3] ?? '', mirror = m[3] === '';
-      (outgoing[n.id] ||= []).push({ target, label, mirror });
-      if (!seen.has(target)) { seen.add(target); (backlinks[target] ||= []).push(n.id); }
+      (outgoing[source.id] ||= []).push({ target, label, mirror });
+      if (!seen.has(target)) { seen.add(target); (backlinks[target] ||= []).push(source.id); }
     }
-    for (const c of n.children) walk(c, false);
   }
+  function walk(n, inLog) {
+    ids.add(n.id);
+    scan(n.text, inLog ? null : n);
+    if (n.note) scan(n.note);
+    for (const p of n.props || []) if (p?.val) scan(p.val);
+    for (const c of n.children) walk(c, inLog);
+  }
+  for (const f of rootNode?.footnotes || []) if (f?.text) scan(f.text);
   if (rootNode?.children) for (const c of rootNode.children) walk(c, c === logHome);
   const broken = Object.keys(backlinks).filter(t => !ids.has(t));
-  const result = { outgoing, backlinks, broken };
+  const result = { outgoing, backlinks, broken, localTargets };
   return result;
 });
 
@@ -36927,15 +36952,7 @@ function mergeBodyText(node) {
   return t;
 }
 
-// Token-keyed sidecars (the 8 with prune functions). Cloned whole onto a split's new
-// half; each node's pruneArtifacts then sheds the records whose token lives elsewhere
-// (clone-both-then-prune — safer than partitioning by key). props/note stay on the
-// source: a split continues the text, not the point's metadata.
-// The token-in-text sidecars carried across an Enter-split / Backspace-merge (they follow their
-// [[type:key]] token in node.text). `query` belongs here: a [[query:KEY]] token moves with the
-// text, and without its node.query record the embedded search renders as query-bad ("missing
-// data"). props/note/baseRows are point-level
-// METADATA, deliberately NOT carried — a split continues the text, not the point's metadata.
+// A split clones token records; a join rekeys and carries them. Notes and properties belong to the point.
 const ARTIFACT_SIDECARS = ['footnotes','dice','markov','math','vars','grammar','est','seq','query'];
 function cloneArtifactSidecars(srcNode, dst) {
   for (const k of ARTIFACT_SIDECARS) {
@@ -36962,38 +36979,36 @@ function mergeArtifactSidecars(srcNode, dst) {
   }
 }
 
-// Is this point a placeholder, or did a reader put something in it? ONE answer (#1580), shared by
-// every door that removes, replaces or fills a point it judges empty (dropProvisionalChild,
-// stampTemplate, insertRecipe, the spreadsheet paste) and by docIsBlank, so no door keeps its own
-// field list that misses something the save path keeps.
-//
-// The fields are the ones toOpml writes for a point (plus the legacy per-point footnotes an old file
-// can still carry until they are lifted into the store), minus `children` (judged by isEmptyPoint, so
-// docIsBlank can walk them itself) and minus pure STATE: id, type, checked, collapsed, folded, cards,
-// noexport and baseRows say how a point is shown, and a placeholder carrying one is still a
-// placeholder. A test reads toOpml and fails on any persisted field left unclassified, so this list
-// cannot drift from what a save keeps.
-const POINT_CONTENT_FIELDS = ['text', 'note', 'props', ...ARTIFACT_SIDECARS, 'qbase', 'varbase', 'view', 'colW', 'colRole', 'colFmt', 'xattrs'];   // xattrs: a newer build's data (#1842)
-// A field holds something when toOpml would write it: non-blank text, an array with a non-null entry
-// (an all-null colW is skipped on save), or any other set value.
-//
-// `ignoreStamps` is for the doors that FILL or REPLACE a point in place: /template, a Patterns recipe
-// and a pasted spreadsheet. The created/edited stamps show no chip (hasVisibleProps), so a point the
-// reader typed into and cleared again looks exactly like a fresh one while it still carries them.
-// Counting them would send a recipe or a table below that blank line, the orphan the in-place fill
-// exists to avoid (#1596). A fill writes
-// the point's props or replaces the point, so the stamps leave with the placeholder they described.
-// A note or any other property still counts. Removing the point render minted for a zoom
-// (provisionalToDrop, #1613) asks the same way, for the same reason: the stamps are all a cleared point
-// keeps. The default (counting them) is still what docIsBlank uses.
-function pointHasOwnContent(n, { ignoreStamps = false } = {}) {
-  return !!n && POINT_CONTENT_FIELDS.some(k => {
-    const v = n[k];
-    if (k === 'props' && ignoreStamps) return Array.isArray(v) && v.some(p => p && !TIMESTAMP_KEYS.has(String(p.key || '').trim().toLowerCase()));
+// #1580: classified against the fields toOpml persists. Only disposable placeholders ignore stamps.
+const POINT_CONTENT_FIELDS = ['text', 'note', 'props', ...ARTIFACT_SIDECARS, 'qbase', 'varbase', 'view', 'colW', 'colRole', 'colFmt', 'xattrs'];
+function firstPointField(node, fields, stamps) {
+  if (!node) return null;
+  return fields.find(key => {
+    const v = node[key];
+    if (key === 'props' && stamps) return Array.isArray(v) && v.some(p => p && !stamps.has(String(p.key || '').trim().toLowerCase()));
     if (typeof v === 'string') return v.trim() !== '';
     if (Array.isArray(v)) return v.some(x => x != null);
     return !!v;
-  });
+  }) ?? null;
+}
+
+function removalMessage(field) {
+  if (!field) return null;
+  if (field === 'note') return 'Point kept. Move or clear its note first.';
+  if (field === 'props') return 'Point kept. Move or clear its properties first.';
+  if (field === 'noexport') return 'Point kept. Excluded from export. Use the bullet menu to change that.';
+  if (field === 'link') return 'Point kept. Change the links to this point first.';
+  return 'Point kept. Its settings can’t be joined. To delete it, use the bullet menu.';
+}
+
+function pointHasOwnContent(n, { ignoreStamps = false, fields = POINT_CONTENT_FIELDS } = {}) {
+  return !!firstPointField(n, fields, ignoreStamps ? TIMESTAMP_KEYS : null);
+}
+const POINT_ONLY_FIELDS = POINT_CONTENT_FIELDS.filter(k => k !== 'text' && !ARTIFACT_SIDECARS.includes(k));
+function backspaceRefusal(node, inspectEdit) {
+  if (node.noexport) return removalMessage('noexport');
+  const field = POINT_ONLY_FIELDS.find(k => pointHasOwnContent(node, { ignoreStamps: true, fields: [k] }));
+  return removalMessage(field || inspectEdit());
 }
 // Empty means no own content and no children: the shape of a fresh mkNode and of the point render mints.
 function isEmptyPoint(n, opts) {
@@ -37106,7 +37121,7 @@ function insertSiblingAfter(id) {
 // carry the children + sidecars, drop the emptied point, land the caret at the join.
 // Returns true when it merged (caller preventDefaults), false when there is no valid
 // target above (first point, or a base/code block that text must not merge into).
-function mergeUpInto(id) {
+function mergeUpInto(id, refuse) {
   const node = nodeById(id);
   const parent = parentOf(id);
   if (!node || !parent || node.type === 'code') return false;
@@ -37115,6 +37130,7 @@ function mergeUpInto(id) {
   if (idx > 0) target = lastVis(parent.children[idx - 1]);
   else if (parent.id !== root.id && parent.id !== zoomRoot.id) target = parent;
   if (!target || target.type === 'base' || target.type === 'code') return false;
+  if (refuse(node)) return true;
 
   const ed = document.querySelector(`.node-content[data-id="${id}"][data-editing]`);
   if (ed) { flushActiveTextEdit(); ed.blur(); }   // commit the active edit → node.text final + folded
@@ -37210,24 +37226,36 @@ function outdentNode(id, refocus = true) {
   if (off !== null) resumeAtOffset(id, off); else if (refocus) focusNode(id);
 }
 
-function deleteNode(id, refocus = true) {   // refocus as moveNode: a list table puts focus back itself
+function deleteNode(id, refocus = true, backspace = null) {   // refocus as moveNode: a list table puts focus back itself
   const parent = parentOf(id);
   if (!parent) return;
-  pushUndo();
   const idx = parent.children.findIndex(c => c.id === id);
+  const notify = flashHint;
+  if (backspace) {
+    const refuse = node => {
+      const reason = backspaceRefusal(node, backspace.inspectEdit);
+      if (!reason) return false;
+      notify(reason);
+      return true;
+    };
+    if (backspace.join) return mergeUpInto(id, refuse);
+    if (refuse(parent.children[idx])) return true;
+  }
+  pushUndo();
   const [removedNode] = parent.children.splice(idx,1);
   deregisterSubtree(removedNode);
   markDirty();
   // Confirm destruction of real content (UXP-12). Backspace on an empty leaf is
   // an editing-flow delete — visible at the caret — and stays quiet.
   if (removedNode.children.length || removedNode.text.trim()) {
-    flashHint(`Deleted ${ptsLabel(countPoints(removedNode))}. ${undoHint(IS_TOUCH, MOD)}`);
+    notify(`Deleted ${ptsLabel(countPoints(removedNode))}. ${undoHint(IS_TOUCH, MOD)}`);
   }
   let ft = null;
   if (idx > 0) ft = lastVis(parent.children[idx-1]).id;
   else if (parent.id !== root.id && parent.id !== zoomRoot.id) ft = parent.id;
   render();
   if (ft && refocus) focusNode(ft);
+  if (backspace) return true;
 }
 // The outline's delete and its confirm (a base asks first). True when deleted. Bullet and row menus share it.
 async function deletePointConfirmed(id, refocus = true) {

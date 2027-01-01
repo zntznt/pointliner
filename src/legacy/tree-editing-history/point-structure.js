@@ -64,24 +64,36 @@ function outdentNode(id, refocus = true) {
   if (off !== null) resumeAtOffset(id, off); else if (refocus) focusNode(id);
 }
 
-function deleteNode(id, refocus = true) {   // refocus as moveNode: a list table puts focus back itself
+function deleteNode(id, refocus = true, backspace = null) {   // refocus as moveNode: a list table puts focus back itself
   const parent = parentOf(id);
   if (!parent) return;
-  pushUndo();
   const idx = parent.children.findIndex(c => c.id === id);
+  const notify = flashHint;
+  if (backspace) {
+    const refuse = node => {
+      const reason = backspaceRefusal(node, backspace.inspectEdit);
+      if (!reason) return false;
+      notify(reason);
+      return true;
+    };
+    if (backspace.join) return mergeUpInto(id, refuse);
+    if (refuse(parent.children[idx])) return true;
+  }
+  pushUndo();
   const [removedNode] = parent.children.splice(idx,1);
   deregisterSubtree(removedNode);
   markDirty();
   // Confirm destruction of real content (UXP-12). Backspace on an empty leaf is
   // an editing-flow delete — visible at the caret — and stays quiet.
   if (removedNode.children.length || removedNode.text.trim()) {
-    flashHint(`Deleted ${ptsLabel(countPoints(removedNode))}. ${undoHint(IS_TOUCH, MOD)}`);
+    notify(`Deleted ${ptsLabel(countPoints(removedNode))}. ${undoHint(IS_TOUCH, MOD)}`);
   }
   let ft = null;
   if (idx > 0) ft = lastVis(parent.children[idx-1]).id;
   else if (parent.id !== root.id && parent.id !== zoomRoot.id) ft = parent.id;
   render();
   if (ft && refocus) focusNode(ft);
+  if (backspace) return true;
 }
 // The outline's delete and its confirm (a base asks first). True when deleted. Bullet and row menus share it.
 async function deletePointConfirmed(id, refocus = true) {

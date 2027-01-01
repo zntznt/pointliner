@@ -42,7 +42,7 @@ function isImeKey(e) {
   return e.isComposing || e.keyCode === 229;
 }
 
-function onKeyDown(e, id, content) {
+function onKeyDown(e, id, content, inspectEdit) {
   if (e.defaultPrevented || isImeKey(e)) return;
   const ctrl = e.ctrlKey || e.metaKey;
   // Static-table "Convert to base": keyboard activation of the focused ▦ button, the
@@ -311,12 +311,11 @@ function onKeyDown(e, id, content) {
   }
   else if (e.key==='Backspace') {
     const node = nodeById(id);
-    if (node && content.textContent==='' && node.children.length===0) { e.preventDefault(); deleteNode(id); }
-    else if (node && node.type !== 'base') {
-      // UXP-68: Backspace at the very start of a non-empty point merges it up into the
-      // previous visible point (peer-standard; the inverse of the UXP-60 Enter-split).
-      const sel = window.getSelection();
-      if (content.dataset.editing && sel && sel.isCollapsed && getCaretOffset(content) === 0 && mergeUpInto(id)) e.preventDefault();
+    const sel = window.getSelection();
+    if (!node || !content.dataset.editing || !sel?.isCollapsed) return;
+    const blank = content.textContent === '' && node.children.length === 0;
+    if (blank || (node.type !== 'base' && getCaretOffset(content) === 0)) {
+      if (deleteNode(id, true, { join: !blank, inspectEdit })) e.preventDefault();
     }
   }
   else if (e.key==='ArrowUp'   && e.altKey)  { e.preventDefault(); moveNode(id,-1); }
