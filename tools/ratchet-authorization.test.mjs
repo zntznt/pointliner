@@ -84,3 +84,15 @@ test('even an expired record can be resolved, but only by reviewed append agains
   }
   assert.throws(() => authorize({ ...resolved, findings, reviews: [approved] }), /exact findings/);
 });
+
+test('approval guidance appears only after ledger validation and never grants approval', () => {
+  const expected = 'Pointliner ratchet: ' + base + ' ' + head;
+  for (const reviews of [undefined, []]) {
+    assert.throws(() => authorize({ ...exception, reviews }), error =>
+      error.message.startsWith('Decision matches the findings.') &&
+      /re-run the trusted workflow/i.test(error.message) && error.message.endsWith(expected));
+    assert.throws(() => authorize({ ...exception, reviews, proposed: [{ ...decision, findings: findings.slice(0, 1) }] }),
+      /exactly the current findings/);
+  }
+  assert.throws(() => authorize({ ...clean, protectedFiles: ['tools/check-ratchet.mjs'] }), /Protected tooling changed/);
+});

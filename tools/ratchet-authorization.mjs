@@ -11,7 +11,11 @@ function date(value) {
     && new Date(value).toISOString().slice(0, 10) === value;
 }
 
-function approval(reviews, author, base, head) {
+function approval(reviews, author, base, head, reason) {
+  const marker = 'Pointliner ratchet: ' + base + ' ' + head;
+  const instructions = ' Re-run the trusted workflow after review. Exact review body: ' + marker;
+  if (!text(author) || !Array.isArray(reviews))
+    throw new Error(reason + ' Missing GitHub review evidence. Request independent approval.' + instructions);
   const latest = new Map();
   for (const review of reviews) {
     if (review?.state === 'COMMENTED' || review?.state === 'PENDING') continue;
@@ -20,14 +24,13 @@ function approval(reviews, author, base, head) {
     latest.set(review.user.login.toLowerCase(), review);
   }
 
-  const marker = 'Pointliner ratchet: ' + base + ' ' + head;
   for (const [login, review] of latest) {
     if (login !== author.toLowerCase() && review.user.type === 'User'
         && ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(review.author_association)
         && review.state === 'APPROVED' && review.commit_id === head
         && text(review.body) && review.body.trim() === marker) return login;
   }
-  throw new Error('Independent GitHub approval required with review body: ' + marker);
+  throw new Error(reason + ' Independent GitHub approval required.' + instructions);
 }
 
 function validate(record, index) {
@@ -85,8 +88,9 @@ export function authorize({ base, head, author, reviews, findings, previous, pro
   if (expired.length) throw new Error('Expired ratchet debt; append reviewed resolution(s): ' + expired.join('; '));
   if (findings.length && !covered) throw new Error('Append a decision for the exact findings against ' + base);
   if (protectedFiles.length || proposed.length !== previous.length) {
-    if (!text(author) || !Array.isArray(reviews)) throw new Error('Missing GitHub review evidence');
-    const login = approval(reviews, author, base, head);
+    const reason = covered ? 'Decision matches the findings.' :
+      proposed.length !== previous.length ? 'Ledger resolution recorded.' : 'Protected tooling changed.';
+    const login = approval(reviews, author, base, head, reason);
     notes.push('Ratchet approved by ' + login + ' for ' + base + ' -> ' + head);
     if (protectedFiles.length) notes.push('Governance: ' + protectedFiles.join(', '));
   }

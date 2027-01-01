@@ -55,6 +55,18 @@ export function compareCommits(base, head) {
   };
 }
 
+// Keep chronological page order without relying on gh's newer --slurp.
+// Encode each record separately so line breaks inside a review stay escaped.
+export function readReviews(path, invoke = run) {
+  const rows = invoke('gh', 'api', '--paginate', path + '/reviews?per_page=100', '--jq', '.[] | @json').trim();
+  if (!rows) return [];
+  return rows.split('\n').map(line => {
+    const review = JSON.parse(line);
+    assert(typeof review?.state === 'string', 'Malformed GitHub review response');
+    return review;
+  });
+}
+
 // Resolve live review evidence outside the proposed tree. An API failure is not approval.
 function evidence(base, head, number) {
   assert(/^[1-9]\d*$/.test(number) && git('rev-parse', 'HEAD').trim() === base,
@@ -63,8 +75,45 @@ function evidence(base, head, number) {
   const pr = JSON.parse(run('gh', 'api', path));
   assert(pr.state === 'open' && pr.base.ref === 'main' && pr.base.sha === base && pr.head.sha === head,
     'PR changed; rerun on current main and head');
-  const reviews = JSON.parse(run('gh', 'api', '--paginate', '--slurp', path + '/reviews?per_page=100')).flat();
-  return { author: pr.user.login, reviews };
+  return { author: pr.user.login, reviews: readReviews(path) };
+}
+
+// Presentation only: the original finding order is part of exact decisions.
+// Never let a large migration displace a new writer from the short report.
+export function findingSummary(findings) {
+  if (!findings.length) return [];
+  const groups = new Map();
+  const counts = { writer: 0, edge: 0, references: 0, surface: 0 };
+  for (const item of findings) {
+    const pair = JSON.stringify(item.source) + ' -> ' + JSON.stringify(item.owner);
+    if (!groups.has(pair)) groups.set(pair, []);
+    groups.get(pair).push(item);
+    counts[item.kind]++;
+  }
+  const lines = [`New writers: ${counts.writer}; new edges: ${counts.edge}; pairs with more references: ${counts.references}; pairs with wider surface: ${counts.surface}`];
+  const ordered = [...groups.keys()].sort();
+  for (const pair of ordered) {
+    const writers = groups.get(pair).filter(f => f.kind === 'writer');
+    if (!writers.length) continue;
+    lines.push('Writers: ' + pair);
+    for (const writer of writers) lines.push('  ' + JSON.stringify(writer));
+  }
+  let remaining = 30;
+  for (const pair of ordered) {
+    const other = groups.get(pair).filter(f => f.kind !== 'writer');
+    if (!other.length) continue;
+    lines.push('Review: ' + pair + ' (' + other.length + ')');
+    for (const item of other.slice(0, remaining)) {
+      const { source, owner, details, ...change } = item;
+      if (details) {
+        change.examples = details.slice(0, 3);
+        change.more = details.length - change.examples.length;
+      }
+      lines.push('  ' + JSON.stringify(change));
+      remaining--;
+    }
+  }
+  return lines;
 }
 
 function main([base, head, mode, ...extra]) {
@@ -80,7 +129,7 @@ function main([base, head, mode, ...extra]) {
     for (const item of newWarnings.slice(0, 5)) console.log('Inspect:', JSON.stringify(item));
     console.log('Local investigation: guidance/dependency-ratchet.md');
     if (protectedFiles.length) console.log('Governance changes:', JSON.stringify(protectedFiles));
-    for (const item of findings.slice(0, 30)) console.log('Review:', JSON.stringify(item));
+    for (const line of findingSummary(findings)) console.log(line);
     if (findings.length) console.log('Inspect all', findings.length, 'findings: node tools/check-ratchet.mjs', base, head, '--json');
   }
   const proof = mode === '--ci' ? evidence(base, head, process.env.PR_NUMBER) : {};
