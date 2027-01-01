@@ -1,0 +1,60 @@
+# Safe point removal
+
+[Plan](../plans/safe-point-removal.md) · #2082 · #2081.
+
+```json
+{
+  "id": "safe-point-removal",
+  "issue": 2081,
+  "pr": 2082,
+  "branch": "fix/safe-point-removal",
+  "base": "38e0c5443e3776b499e769e1afcb0578f0f82115",
+  "objective": "Prevent silent loss of point content and incoming local references when Backspace removes a point.",
+  "exclusions": [
+    "No schema change, unrelated keyboard or persistence fixes, new dialog or change to deliberate whole-point deletion."
+  ],
+  "reviews": [
+    "architecture",
+    "behavior"
+  ],
+  "blockers": [],
+  "next": "Review and anchor before implementation.",
+  "items": [
+    {
+      "id": "A",
+      "owner": "Browser characterization",
+      "accept": "Reproduce loss of notes, costs, annotated blanks and local references on main with ordinary editing controls.",
+      "requires": [],
+      "evidence": []
+    },
+    {
+      "id": "B",
+      "owner": "Removal policy",
+      "accept": "Classify non-transferable authored state and incoming local ID links; retain safe joins and disposable placeholders.",
+      "requires": [
+        "A"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "C",
+      "owner": "Editing integration",
+      "accept": "Protect both implicit Backspace removal routes before mutation. Preserve focus and history and give visible and announced guidance.",
+      "requires": [
+        "A",
+        "B"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "D",
+      "owner": "Independent verification",
+      "accept": "Verify OPML, totals, caret, history, safe joins, controls, assembly, tests and dependency comparison.",
+      "requires": [
+        "C"
+      ],
+      "evidence": []
+    }
+  ]
+}
+```
