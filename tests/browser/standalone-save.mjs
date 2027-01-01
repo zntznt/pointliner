@@ -222,4 +222,89 @@ export function registerStandaloneSaveTests({ test, skip, fresh }) {
     });
     assert.deepEqual(result, [[[0, [], 'copy.opml', true], [0, ['Later.opml'], 'Later.opml', false]], 'After cancel.opml']);
   });
+
+  test('#2083 moves and saves share request order without losing edits or conflict protection', { skip: skip() }, async () => {
+    const pg = await fresh();
+    for (const moveFirst of [true, false]) {
+      const result = await pg.evaluate(async moveFirst => {
+        let start, finish, disk = '';
+        const started = new Promise(r => { start = r; }), gate = new Promise(r => { finish = r; });
+        const log = [];
+        const handle = {
+          name: 'A.opml',
+          async move(name) {
+            log.push('moving');
+            if (moveFirst) { start(); await gate; }
+            this.name = name; log.push('moved');
+          },
+          async getFile() { log.push('read'); return new Blob([disk]); },
+          async createWritable() {
+            let snapshot;
+            log.push('open');
+            return { async write(data) { snapshot = data; }, async close() {
+              if (!moveFirst) { start(); await gate; }
+              disk = snapshot; log.push('closed');
+            } };
+          },
+        };
+        fileBinding.standalone(handle); docLocation.rename(handle.name);
+        fileVersions.recordText(handle, disk);
+        root.children[0].text = 'snapshot'; markDirty();
+        const move = () => commitFileName('New');
+        const first = moveFirst ? move() : saveFile();
+        await started;
+        const second = moveFirst ? saveFile() : move();
+        await Promise.resolve();
+        const during = log.slice();
+        root.children[0].text = 'later'; markDirty();
+        finish(); await Promise.all([first, second]);
+        const after = [log.slice(), fromOpml(disk).children[0].text, documentEdits.dirty, docLocation.name];
+        const saved = disk;
+        disk = 'external';
+        await saveFile();
+        const conflict = [disk, log.at(-1), documentEdits.dirty];
+        disk = saved;
+        await saveFile();
+        return [during, after, conflict, fromOpml(disk).children[0].text, documentEdits.dirty];
+      }, moveFirst);
+      const saving = ['read', 'open', 'closed'], moving = ['moving', 'moved'];
+      assert.deepEqual(result, [moveFirst ? ['moving'] : ['read', 'open'],
+        [moveFirst ? moving.concat(saving) : saving.concat(moving), 'snapshot', true, 'New.opml'],
+        ['external', 'read', true], 'later', false]);
+    }
+  });
+
+  test('#2083 a late move leaves the next filename edit and caret alone', { skip: skip() }, async () => {
+    const pg = await fresh();
+    await pg.evaluate(() => {
+      docLocation.rename('A.opml');
+      fileBinding.standalone({ move: () => new Promise(resolve => { window.finishMove = resolve; }) });
+      openFileMenu();
+      window.renaming = commitFileName('New');
+    });
+    await pg.click('#file-name', { timeout: 4000 });
+    await pg.keyboard.type('Another');
+    await pg.keyboard.press('ArrowLeft');
+    const editing = () => pg.evaluate(() => [document.activeElement.id, document.getElementById('file-name').textContent, getSelection().anchorOffset]);
+    const before = await editing();
+    assert.deepEqual(before, ['file-name', 'Another', 6]);
+    await pg.evaluate(() => { window.finishMove(); return window.renaming; });
+    assert.deepEqual(await editing(), before);
+    await pg.keyboard.press('Escape');
+    assert.equal(await pg.textContent('#file-name'), 'New');
+  });
+
+  test('#2083 download-only rename keeps the chosen filename', { skip: skip() }, async () => {
+    const pg = await fresh();
+    const result = await pg.evaluate(async () => {
+      fileBinding.release();
+      await commitFileName('Draft');
+      const state = [docLocation.name, documentEdits.dirty];
+      let downloaded;
+      HTMLAnchorElement.prototype.click = function () { downloaded = this.download; };
+      dlOpml();
+      return [...state, downloaded];
+    });
+    assert.deepEqual(result, ['Draft.opml', true, 'Draft.opml']);
+  });
 }
