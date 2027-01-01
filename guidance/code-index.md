@@ -89,7 +89,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 - `_savePending`
 - `_lastSavedAt`
-- `fileBinding` — Save uses handle. Only a folder target also receives autosaves.
+- `fileBinding` — Rebinding even the same handle retires pending renames.
 - `docLocation` — docId travels with the outline. These marks identify the file it came from:
 
 [`src/legacy/document-model/document-index.js`](../src/legacy/document-model/document-index.js)
@@ -3077,7 +3077,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `saveAsFile`
 - `dlOpml`
 - `checkStandaloneVersion` — Compare the actual OPML read, not a serialization of the adopted document: migrations
-- `standaloneWrites` — Serialize saves across handles, including a folder move still pending after disconnect.
+- `standaloneWrites` — Serialize standalone moves and writes. A failed operation must not stall the next.
 - `writeH`
 
 ## workspace folder (connect · persist · reconnect)
