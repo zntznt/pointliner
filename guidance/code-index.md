@@ -2181,7 +2181,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 [`src/legacy/command-menus-dialog-shell/dialog-return.js`](../src/legacy/command-menus-dialog-shell/dialog-return.js)
 
 - `closeIo`
-- `focusReturnTarget` — #1723: a point's focus handler enters edit and rebuilds its HTML, so a plain focus() would leave the caret
+- `focusReturnTarget` — Focus rebuilds point HTML at offset 0. Restore the Link endpoint or default to the end.
 - `liveReturnTarget` — #1705: the element a dialog captured on open is stale by the time a COMMIT closes it, because the
 - `returnTwin` — The DOM half: a point by its data-id, a base control by the stable key refreshTable already uses.
 - `closeBuilderWindow` — Close the builder window after a nested dialog submits. Clears builder state, ioCard, and the overlay scrim.
@@ -3851,6 +3851,11 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `openBuilder`
 - `builderStepBack` — Escape in All commands: out of the form that is open, else out of the window.
 
+[`src/core/keyboard-precedence.mjs`](../src/core/keyboard-precedence.mjs)
+
+- `commandKey`
+- `popupKey`
+
 [`src/core/outline-escape.mjs`](../src/core/outline-escape.mjs)
 
 - `outlineEscape`
@@ -3861,6 +3866,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/chrome-boot-builder-autosave/shortcuts-and-print.js`](../src/legacy/chrome-boot-builder-autosave/shortcuts-and-print.js)
 
+- `popupAfterKey` — A requested popup lends its target to one command. Close it after that command,
 - `setPrinting`
 - `syncBottomDockedPanels` — Keep every bottom-docked panel above the software keyboard; each sync function no-ops its
 

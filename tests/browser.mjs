@@ -3897,14 +3897,14 @@ test('#1836 Tab in search moves focus without indenting a retained outline selec
 });
 
 // "milk" selected in the open point, and the toolbar entered with Alt+F10. Needs an open point.
-async function armToolbar(pg) {
-  await pg.evaluate(() => {
+async function armToolbar(pg, backward = false) {
+  await pg.evaluate(backward => {
     root.children[0].text = 'Buy milk now';
     const c = document.querySelector('.node-content[data-editing]');
-    c.innerHTML = editModeHTML(root.children[0]); setCaretByOffset(c, 4);
-  });
+    c.innerHTML = editModeHTML(root.children[0]); setCaretByOffset(c, backward ? 8 : 4);
+  }, backward);
   await settle(pg);
-  for (let i = 0; i < 4; i++) await pg.keyboard.press('Shift+ArrowRight');
+  for (let i = 0; i < 4; i++) await pg.keyboard.press(backward ? 'Shift+ArrowLeft' : 'Shift+ArrowRight');
   await settle(pg);
   await pg.keyboard.press('Alt+F10');
   assert.deepEqual(await toolbarState(pg), { active: ['Bold'], sel: 'milk', texts: ['Buy milk now'] }, 'precondition: the toolbar has the keys');
@@ -3913,8 +3913,8 @@ const toolbarState = pg => pg.evaluate(() => ({
   active: [...document.querySelectorAll('#sel-tb .kb-active')].map(el => el.getAttribute('aria-label')),
   sel: String(getSelection()), texts: root.children.map(n => n.text),
 }));
-async function openToolbarLink(pg, key) {
-  await armToolbar(pg);
+async function openToolbarLink(pg, key, backward = false) {
+  await armToolbar(pg, backward);
   for (let i = 0; i < 12 && (await toolbarState(pg)).active[0] !== 'Link'; i++) await pg.keyboard.press('ArrowRight');
   assert.deepEqual((await toolbarState(pg)).active, ['Link']);
   await pg.keyboard.press(key); await settle(pg);
@@ -3968,14 +3968,16 @@ test('#1836 Link from the keyboard toolbar opens one dialog, which then owns its
 
 test('#1836 cancelling the toolbar link dialog returns the caret to the selected words', { skip: skip() }, async () => {
   const pg = await fresh();
-  await blankWithCaret(pg);
-  await openToolbarLink(pg, 'Enter');
-  await pg.keyboard.press('Escape'); await settle(pg);
-  const at = await pg.evaluate(() => {
-    const c = document.activeElement;
-    return c.matches('.node-content[data-editing]') ? getCaretOffset(c) : null;
-  });
-  assert.ok(at >= 4 && at <= 8, `the caret belongs at "milk" (4 to 8), got ${at}`);
+  for (const backward of [false, true]) {
+    await blankWithCaret(pg);
+    await openToolbarLink(pg, 'Enter', backward);
+    await pg.keyboard.press('Escape'); await settle(pg);
+    const at = await pg.evaluate(() => {
+      const c = document.activeElement;
+      return c.matches('.node-content[data-editing]') ? getCaretOffset(c) : null;
+    });
+    assert.equal(at, backward ? 4 : 8);
+  }
   assert.deepEqual(pageErrors, []);
 });
 
@@ -4030,28 +4032,7 @@ test('#1836 right-click pill dismissal never rolls or leaves the zoomed point', 
   assert.deepEqual(pageErrors, []);
 });
 
-test('#1836 a key consumed by the focused control runs no outline command', { skip: skip() }, async () => {
-  const pg = await fresh();
-  const bad = [];
-  for (const key of ['Tab', 'Shift+ArrowDown', 'Control+d', 'Control+x', 'Control+z', 'Control+Shift+s', 'Control+Shift+Backspace', 'Control+Shift+i']) {
-    await behindWindow(pg, null, { selected: true, focus: null });
-    const was = await outlineNow(pg);
-    await pg.evaluate(() => {
-      window.consumed = 0;
-      window.consumer?.abort(); window.consumer = new AbortController();   // focus can be on <body>, which outlives the render
-      document.activeElement.addEventListener('keydown', e => {
-        if (/^(Control|Shift)$/.test(e.key)) return;
-        e.preventDefault(); window.consumed++;
-      }, { signal: window.consumer.signal });
-    });
-    await pg.keyboard.press(key); await settle(pg);
-    assert.equal(await pg.evaluate(() => window.consumed), 1, `precondition: ${key} was consumed once`);
-    const now = await outlineNow(pg);
-    if (now !== was) bad.push(`${key}: ${was} -> ${now}`);
-  }
-  assert.deepEqual(bad, []);
-  assert.deepEqual(pageErrors, []);
-});
+
 
 // 22. #1467 — a base cell must edit its SOURCE, not the internal token.
 // Driven because all three claims are about what the cell shows and what survives a focus cycle,
@@ -9648,6 +9629,29 @@ const behindWindow = async (pg, open, { selected = false, focus = 'button:not([d
 };
 const outlineNow = pg => pg.evaluate(() => { const f = n => n.children.map(c => c.text + (c.collapsed ? '-' : '') + (c.children.length ? '[' + f(c) + ']' : '')).join();
   return [f(root), pointSelection.size, JSON.stringify(root.inboxes ?? null), undoStack.length, redoStack.length, ['capture-strip', 'journal-strip', 'var-panel'].filter(i => document.getElementById(i)?.classList.contains('on')).join()].join(' | '); });
+test('#1836 a key consumed by the focused control runs no outline command', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const bad = [];
+  for (const key of ['Tab', 'Shift+ArrowDown', 'Control+d', 'Control+x', 'Control+z', 'Control+Shift+s', 'Control+Shift+Backspace', 'Control+Shift+i', 'Control+k']) {
+    await behindWindow(pg, null, { selected: true, focus: null });
+    const was = await outlineNow(pg);
+    await pg.evaluate(() => {
+      window.consumed = 0;
+      window.consumer?.abort(); window.consumer = new AbortController();   // focus can be on <body>, which outlives the render
+      document.activeElement.addEventListener('keydown', e => {
+        if (/^(Control|Shift)$/.test(e.key)) return;
+        e.preventDefault(); window.consumed++;
+      }, { signal: window.consumer.signal });
+    });
+    await pg.keyboard.press(key); await settle(pg);
+    assert.equal(await pg.evaluate(() => window.consumed), 1, `precondition: ${key} was consumed once`);
+    const now = await outlineNow(pg);
+    assert.equal(await pg.evaluate(() => ioBack.classList.contains('on')), false, key);
+    if (now !== was) bad.push(`${key}: ${was} -> ${now}`);
+  }
+  assert.deepEqual(bad, []);
+  assert.deepEqual(pageErrors, []);
+});
 test('with a window up, no shortcut changes the outline behind it', { skip: skip() }, async () => {
   const pg = await fresh();
   const bad = [];

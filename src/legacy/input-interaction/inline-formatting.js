@@ -81,6 +81,7 @@ function applyInlineFormat(fmt) {
   }
   const cell = anchorEl?.closest?.('.mt-cell');
   const cnt = anchorEl?.closest?.('.node-content');
+  const nd = !cell && cnt ? nodeById(cnt.dataset.id) : null;
   // Link needs a URL — collect it in the dialog rather than wrapping inline.
   if (fmt === 'link') {
     if (cell) {
@@ -106,8 +107,10 @@ function applyInlineFormat(fmt) {
     const nodeId = cnt.dataset.id;
     const start = rangeOffset(cnt, range.startContainer, range.startOffset);
     const end   = rangeOffset(cnt, range.endContainer, range.endOffset);
+    const backward = sel.focusNode === range.startContainer && sel.focusOffset === range.startOffset;
     hideSelTb();
     openInsertDialog({
+      place: { node: nd, nodeId, offset: backward ? start : end },   // the caret is the selection's moving end
       icon: { fa:'fa-solid fa-link', fb:'⌘' },
       title: 'Insert link',
       submitLabel: 'Insert link',
@@ -125,6 +128,6 @@ function applyInlineFormat(fmt) {
   document.execCommand('insertText', false, wrapped);
   // Cell selections need no manual sync — the insertText fires 'input' on the cell
   // and the base host's input handler commits the model.
-  if (!cell && cnt) { const nd = nodeById(cnt.dataset.id); if (nd) { nd.text = editableText(cnt); markDirty(); } }
+  if (nd) { nd.text = editableText(cnt); markDirty(); }
   hideSelTb();
 }

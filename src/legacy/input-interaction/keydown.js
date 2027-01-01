@@ -42,7 +42,7 @@ function isImeKey(e) {
 }
 
 function onKeyDown(e, id, content) {
-  if (isImeKey(e)) return;
+  if (e.defaultPrevented || isImeKey(e)) return;
   const ctrl = e.ctrlKey || e.metaKey;
   // Static-table "Convert to base": keyboard activation of the focused ▦ button, the
   // P3-2 keydown path beside its mousedown handler. (Tab-focus itself rides UXP-14.)
@@ -175,38 +175,42 @@ function onKeyDown(e, id, content) {
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
     hideInlineMenus();
   }
-  // #945: Shift+Enter in the [[ link picker inserts the MIRROR/embed form ([[#id|]]) instead of a
-  // title reference — the discoverable keyboard door to transclusion. Handled before the generic
-  // sweep because that sweep calls apply() with no key info; a plain Enter still title-references.
-  if (lpState && isLpMenuOpen() && e.key === 'Enter' && e.shiftKey) { e.preventDefault(); lpApply(true); return; }
-  // The single-column inline picker menus (link / slash / brace / tag / emoji) all navigate
-  // identically: ↓/↑ move, Enter/Tab apply, Escape hide (#450). Only one is ever open, so a
-  // table-driven sweep serves all five. The sizePicker below is NOT in the set
-  // — it's a 2D grid (←/→ too) that also swallows every other key while it owns the popup.
-  for (const m of INLINE_MENU_NAV) {
-    if (!m.open()) continue;
-    if (e.key==='ArrowDown')            { e.preventDefault(); m.move(1);  return; }
-    if (e.key==='ArrowUp')              { e.preventDefault(); m.move(-1); return; }
-    if (e.key==='Enter'||e.key==='Tab') {
-      // #804/#913: a menu may decline the apply for THIS key — it closes and the key falls
-      // through to its structural meaning (Enter = new point, Tab = indent) instead of being
-      // swallowed. canApply receives the key so a menu can accept Tab (autocomplete "complete")
-      // while declining an unengaged Enter (the tag picker: don't swap the typed tag on Enter).
-      if (m.canApply && !m.canApply(e.key)) { m.hide(); break; }
-      e.preventDefault(); m.apply();  return;
+  if (pickerHandledKey()) return;
+  function pickerHandledKey() {
+    // #945: Shift+Enter in the [[ link picker inserts the MIRROR/embed form ([[#id|]]) instead of a
+    // title reference — the discoverable keyboard door to transclusion. Handled before the generic
+    // sweep because that sweep calls apply() with no key info; a plain Enter still title-references.
+    if (lpState && isLpMenuOpen() && e.key === 'Enter' && e.shiftKey) { e.preventDefault(); lpApply(true); return true; }
+    // The single-column inline picker menus (link / slash / brace / tag / emoji) all navigate
+    // identically: ↓/↑ move, Enter/Tab apply, Escape hide (#450). Only one is ever open, so a
+    // table-driven sweep serves all five. The sizePicker below is NOT in the set
+    // — it's a 2D grid (←/→ too) that also swallows every other key while it owns the popup.
+    for (const m of INLINE_MENU_NAV) {
+      if (!m.open()) continue;
+      if (e.key==='ArrowDown')            { e.preventDefault(); m.move(1);  return true; }
+      if (e.key==='ArrowUp')              { e.preventDefault(); m.move(-1); return true; }
+      if (e.key==='Enter'||e.key==='Tab') {
+        // #804/#913: a menu may decline the apply for THIS key — it closes and the key falls
+        // through to its structural meaning (Enter = new point, Tab = indent) instead of being
+        // swallowed. canApply receives the key so a menu can accept Tab (autocomplete "complete")
+        // while declining an unengaged Enter (the tag picker: don't swap the typed tag on Enter).
+        if (m.canApply && !m.canApply(e.key)) { m.hide(); break; }
+        e.preventDefault(); m.apply();  return true;
+      }
+      if (e.key==='Escape')               { e.preventDefault(); m.hide();   return true; }
+      if (e.key==='F1' && m.help)         { e.preventDefault(); m.help();   return true; }   // help for the highlighted row (preventDefault beats the browser's own F1)
+      break;   // this menu owns the popup; unhandled keys fall through
     }
-    if (e.key==='Escape')               { e.preventDefault(); m.hide();   return; }
-    if (e.key==='F1' && m.help)         { e.preventDefault(); m.help();   return; }   // help for the highlighted row (preventDefault beats the browser's own F1)
-    break;   // this menu owns the popup; unhandled keys fall through
-  }
-  if (isSizePickerOpen()) {
-    if (e.key==='ArrowRight') { e.preventDefault(); sizePickerMove(0, 1); return; }
-    if (e.key==='ArrowLeft')  { e.preventDefault(); sizePickerMove(0,-1); return; }
-    if (e.key==='ArrowDown')  { e.preventDefault(); sizePickerMove(1, 0); return; }
-    if (e.key==='ArrowUp')    { e.preventDefault(); sizePickerMove(-1,0); return; }
-    if (e.key==='Enter'||e.key==='Tab') { e.preventDefault(); sizePickerConfirm(); return; }
-    if (e.key==='Escape')     { e.preventDefault(); closeSizePicker(); return; }
-    e.preventDefault(); return; // swallow other keys while the picker owns the popup
+    if (isSizePickerOpen()) {
+      if (e.key==='ArrowRight') { e.preventDefault(); sizePickerMove(0, 1); return true; }
+      if (e.key==='ArrowLeft')  { e.preventDefault(); sizePickerMove(0,-1); return true; }
+      if (e.key==='ArrowDown')  { e.preventDefault(); sizePickerMove(1, 0); return true; }
+      if (e.key==='ArrowUp')    { e.preventDefault(); sizePickerMove(-1,0); return true; }
+      if (e.key==='Enter'||e.key==='Tab') { e.preventDefault(); sizePickerConfirm(); return true; }
+      if (e.key==='Escape')     { e.preventDefault(); closeSizePicker(); return true; }
+      e.preventDefault(); return true; // swallow other keys while the picker owns the popup
+    }
+    return false;
   }
   // Inline keyboard chords (keyboard-a11y, P3): edit-mode shortcuts for link navigation,
   // task toggling, and to-do state/priority cycling — added alongside mousedown handlers,

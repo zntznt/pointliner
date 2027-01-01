@@ -1,4 +1,4 @@
-function closeIo() {
+function closeIo(place) {
   if (ioCard.classList.contains('builder-open')) { closeBuilderWindow(); return; }
   const ret = dialogSession.close();
   ioCard.classList.remove('guide-open');
@@ -10,19 +10,20 @@ function closeIo() {
   setTimeout(replayTip, 300);
   setTimeout(maybeShowTouchHint, 900);   // #1880: a touch tip deferred by this dialog lands now, over the outline
   if (!ret) return;
-  try { focusReturnTarget(liveReturnTarget(ret, returnTwin)); } catch (_) {}
+  try { focusReturnTarget(liveReturnTarget(ret, returnTwin), place); } catch (_) {}
   // #1705: a commit that renders AFTER closing detaches the target again; follow it one frame on.
   requestAnimationFrame(() => {
-    if (document.activeElement === document.body) try { focusReturnTarget(liveReturnTarget(ret, returnTwin)); } catch (_) {}
+    if (document.activeElement === document.body) try { focusReturnTarget(liveReturnTarget(ret, returnTwin), place); } catch (_) {}
   });
 }
-// #1723: a point's focus handler enters edit and rebuilds its HTML, so a plain focus() would leave the caret
-// at offset 0. A point focus MOVED here gets the caret at its end.
-function focusReturnTarget(el) {
+// Focus rebuilds point HTML at offset 0. Restore the Link endpoint or default to the end.
+function focusReturnTarget(el, place) {
   const had = document.activeElement === el;
   el.focus();
-  if (had || !el.classList.contains('node-content') || !el.dataset.editing || nodeById(el.dataset.id)?.type === 'base') return;
-  try { setCaretByOffset(el, caretRestoreOffset(null, editableText(el).length)); } catch (_) {}
+  if (had || !el.classList.contains('node-content') || !el.dataset.editing) return;
+  const node = nodeById(el.dataset.id);
+  if (node?.type === 'base') return;
+  try { setCaretByOffset(el, caretRestoreOffset(place?.node && place.node === node ? place.offset : null, editableText(el).length)); } catch (_) {}
 }
 // #1705: the element a dialog captured on open is stale by the time a COMMIT closes it, because the
 // commit re-rendered (render() for a point, refreshTable() for a base widget) and replaced it with a
@@ -91,7 +92,7 @@ ioBack.addEventListener('mousedown', e => {
 // Escape: universal cancel for ANY open io-card dialog (P1-3 outward-resolve order).
 // Routed through the session so every dialog gets Esc-to-close for free.
 ioBack.addEventListener('keydown', e => {
-  if (isImeKey(e)) return;
+  if (e.defaultPrevented || isImeKey(e)) return;
   if (e.key === 'Escape') {
     if (dialogSession.isOpen()) { e.preventDefault(); e.target === ioCard && ioCard.classList.contains('builder-open') ? builderStepBack() : dialogSession.cancel(); }
     return;

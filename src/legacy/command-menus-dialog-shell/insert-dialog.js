@@ -22,9 +22,10 @@ function openInsertDialog(opts) {
     apply: () => {},                      // fields self-restore from _useDraft as they are built
     onCancel: () => {
       if (isNested) { dialogSession.form?.cancel(); dialogSession.closeForm(); return; }
-      closeIo();
+      closeIo(opts.place);
     },
   });
+  if (opts.place) heldPlace = opts.place;   // where a cancel puts the caret, moved along when its point is reopened
 
   if (opts.lede) { const p = document.createElement('p'); p.className = 'io-lede'; p.textContent = opts.lede.replace(/\+ /g, '+\u00a0'); root.appendChild(p); }
   const inputs = {};

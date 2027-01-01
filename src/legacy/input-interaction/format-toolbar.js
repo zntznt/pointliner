@@ -72,8 +72,9 @@ function endSelTbKbd() {
   if (selTbKbd.host?.getAttribute('aria-activedescendant')?.startsWith('seltb-opt-')) selTbKbd.host.removeAttribute('aria-activedescendant');
   selTbKbd = null;
 }
-// capture phase: ahead of the point's own Enter (new point) and Escape (leave the point)
-document.addEventListener('keydown', e => {
+// outline capture: after document's window guard, before the point's Enter and Escape
+document.getElementById('outline').addEventListener('keydown', e => {
+  if (e.defaultPrevented || isImeKey(e)) return;
   const items = selTb.classList.contains('on') ? selTbItems() : [];
   const step = selTbKey(e, selTbKbd ? selTbKbd.idx : null, items.length);
   if (!step) return;

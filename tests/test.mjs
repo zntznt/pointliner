@@ -31260,7 +31260,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1135274;
+  const MAX_COMMENT_BYTES = 1135142;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
@@ -31817,7 +31817,7 @@ test('#1705 a dialog that commits hands focus to the re-rendered twin of its ret
     'the query strip head is a stable target, so Save on Edit query base can find it again');
 
   const ci = fnBody(_src, 'closeIo');
-  assert.equal((ci.match(/focusReturnTarget\(liveReturnTarget\(ret, returnTwin\)\)/g) || []).length, 2,
+  assert.equal((ci.match(/focusReturnTarget\(liveReturnTarget\(ret, returnTwin\), place\)/g) || []).length, 2,
     'closeIo focuses the live twin now AND again one frame on');
   assert.match(ci, /requestAnimationFrame\(\(\) => \{\s*if \(document\.activeElement === document\.body\)/,
     'the second pass only fills an empty focus, never moves a real one');
@@ -31828,7 +31828,7 @@ test('#1705 a dialog that commits hands focus to the re-rendered twin of its ret
   assert.equal(c.caretRestoreOffset(9, 4), 4, 'and clamped to the text');
   assert.equal(c.caretRestoreOffset(0, 4), 0, 'offset 0 is a real offset, not "none"');
   const fr = fnBody(_src, 'focusReturnTarget');
-  assert.match(fr, /setCaretByOffset\(el, caretRestoreOffset\(null, editableText\(el\)\.length\)\)/, 'a returned point gets its caret at the end');
+  assert.match(fr, /setCaretByOffset\(el, caretRestoreOffset\(place\?\.node && place\.node === node \? place\.offset : null, editableText\(el\)\.length\)\)/, 'a returned point gets its caret at the end');
   assert.match(fr, /const had = document\.activeElement === el;[\s\S]*if \(had \|\|/, 'but a caret that never left is not moved');
   assert.match(fnBody(_src, 'restoreChromeReturn'), /caretRestoreOffset\(offset, editableText\(el\)\.length\)/, 'the chrome door shares the rule');
   assert.match(tw, /\.node-content\[data-id=/, 'a point is found again by its id');
@@ -32620,7 +32620,7 @@ test('#945 link picker embeds on Shift+Enter / Shift+click (src pins)', () => {
   assert.ok(lp.includes("const pipe = asMirror ? '|' : '';"), 'the mirror pipe is empty unless embedding');
   assert.ok(/token = `\[\[#\$\{nn\.id\}\$\{pipe\}\]\]`/.test(lp) && /`\[\[#\$\{chosen\.id\}\$\{pipe\}\]\]`/.test(lp), 'the pipe threads into the created + picked tokens');
   // Shift+Enter routes to the mirror apply before the generic sweep; Shift+click too
-  assert.ok(_src.includes("if (lpState && isLpMenuOpen() && e.key === 'Enter' && e.shiftKey) { e.preventDefault(); lpApply(true); return; }"), 'Shift+Enter embeds');
+  assert.ok(_src.includes("if (lpState && isLpMenuOpen() && e.key === 'Enter' && e.shiftKey) { e.preventDefault(); lpApply(true); return true; }"), 'Shift+Enter embeds');
   assert.ok(/lpState\.activeIdx = i; lpApply\(e\.shiftKey\)/.test(_src), 'Shift+click embeds');
   // the hint teaches it (discoverability)
   assert.ok(_src.includes("'Enter links · Shift+Enter embeds'"), 'the picker shows the embed hint');
@@ -39933,7 +39933,7 @@ test('#1465 C2 F6 is wired, guarded, and unclaimed when there is nothing to visi
 
   // Esc is the other way home, and it does not steal the footnote editor's own Esc.
   const esc = between(_src, "// Esc from inside a docked panel is the other way home",
-                            "// Help chords all open the ONE help surface");
+                            "if (!e.defaultPrevented) documentKeys();");
   assert.match(esc, /e\.key==='Escape' && focusedDockedPanel\(\)/);
   assert.match(esc, /leaveDockedPanel\(focusedDockedPanel\(\)\)/);
   assert.match(_src, /if \(e\.key === 'Escape'\) \{ e\.stopPropagation\(\); returnToFnRef\(key\); \}/,
@@ -40784,7 +40784,7 @@ test('#1586 every mousedown that acts has a keyboard twin, or a named and checke
     'renderBraceMenu:el':   { why: 'the { picker: aria-activedescendant', proof: /braceState\.content\?\.setAttribute\('aria-activedescendant'/ },
     'renderBraceMenu:help': { why: 'the F1 twin for the highlighted row (ux-discipline §3)', proof: /if \(e\.key==='F1' && m\.help\)/ },
     'makeSigilPicker:el':   { why: 'the # and : pickers: aria-activedescendant', proof: /p\.state\.content\?\.setAttribute\('aria-activedescendant'/ },
-    'renderSizePicker:cell': { why: 'the table size grid: arrows size it and Enter creates, from the caret', proof: /if \(e\.key==='Enter'\|\|e\.key==='Tab'\) \{ e\.preventDefault\(\); sizePickerConfirm\(\); return; \}/ },
+    'renderSizePicker:cell': { why: 'the table size grid: arrows size it and Enter creates, from the caret', proof: /if \(e\.key==='Enter'\|\|e\.key==='Tab'\) \{ e\.preventDefault\(\); sizePickerConfirm\(\); return true; \}/ },
     'renderTreeRows:row':   { why: 'the point-tree picker: its search box owns ↑/↓/Enter (activedescendant)', proof: /search\.setAttribute\('aria-activedescendant', 'tp-opt-' \+ activeIdx\)/ },
     'showCellEditorPop:b':  { why: 'the status popover is the pointer path; the cell’s Shift+F10 menu "Set to" rows are its keyboard twin', proof: /addSection\('Set to', true\);/ },
     'showCellEditorPop:none': { why: 'its Clear, twinned by the same menu’s Clear row', proof: /addItem\('Clear', \{ active: curVal === '', onApply/ },
