@@ -1,5 +1,7 @@
 # Resume a planned change
 
+- [Ratchet diagnostics · PR #2077](execution/ratchet-diagnostics.md), part of #1833.
+
 - [Dependency ratchet · PR #2075](execution/dependency-ratchet.md), part of #1833.
 
 - [Engines · PR #2074](execution/engine-ownership.md), part of #1833.
