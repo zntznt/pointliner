@@ -50,7 +50,8 @@
       "evidence": [
         "tests/browser.mjs: Chromium verified calendar then Schedule dismissal, no roll, undo or zoom on pill dismissal, Link activation once, composition and the covered toolbar, plus a focused control preventing document commands.",
         "tests/browser.mjs: Reproduced three further failures at ac1a321e with synthetic input: size grid blocked app chords, Escape before Shift+F10 focus escaped the menu, and composing left hover visible. All three passed after correction in a nine-test Chromium rerun. Ctrl and Meta routing used instrumented commands, not native file dialogs.",
-        "tests/browser.mjs: A second review reproduced blocked strip and history chords and a menu lost on keyboard takeover. Ten targeted tests passed after delegating modified keys, blocking unmatched paste in the grid and retaining the newly keyboard-owned popup. Removing post-command cleanup still failed its guard."
+        "tests/browser.mjs: A second review reproduced blocked strip and history chords and a menu lost on keyboard takeover. Ten targeted tests passed after delegating modified keys, blocking unmatched paste in the grid and retaining the newly keyboard-owned popup. Removing post-command cleanup still failed its guard.",
+        "tests/browser.mjs: Ctrl+Shift+Backspace merged at offset zero and selected an adjacent atomic pill. Both now delete the intended point in one undoable step. Plain chip selection remains intact. Passive hover cleanup now runs even on claimed keys without consuming them."
       ]
     },
     {
