@@ -615,6 +615,89 @@ test('#1802 dragging a bullet reorders and nests the point, alone and as a selec
   assert.deepEqual(pageErrors, []);
 });
 
+test('#2081 Backspace preserves an annotated expense, its total, editor and unrelated history', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    document.activeElement.blur();
+    const total = mkNode('Expenses {= sum(cost)}'), train = mkNode('Train'), stay = mkNode('Stay');
+    setProp(train, 'cost', '80'); setProp(stay, 'cost', '140');
+    stay.note = 'Check breakfast'; stay.children = [mkNode('Book room')];
+    total.children = [train, stay]; root.children = [total, mkNode('Before')];
+    buildIndex(root, null); promoteInlineShorthand(total); markDirty(); render();
+    undoStack.length = redoStack.length = 0; pushUndo(); root.children[1].text = 'After';
+    markDirty(); render(); focusNodeAtOffset(stay.id, 0);
+  });
+  await settle(pg);
+  const read = () => pg.evaluate(() => {
+    const [parent, other] = fromOpml(toOpml(root)).children;
+    return [parent.children.map(n => [n.text, n.note, n.props.find(p => p.key === 'cost')?.val, n.children.length]),
+      document.querySelector('.math-roll')?.innerText, other?.text];
+  });
+  const expected = [[['Train', '', '80', 0], ['Stay', 'Check breakfast', '140', 1]], '220'];
+  assert.deepEqual(await read(), [...expected, 'After']);
+  await pg.keyboard.press('Backspace'); await settle(pg);
+  assert.deepEqual(await read(), [...expected, 'After']);
+  const state = await pg.evaluate(() => {
+    const a = document.activeElement, tip = document.getElementById('flash-hint');
+    return [a.dataset.id === root.children[0].children[1].id, getCaretOffset(a), undoStack.length,
+      !!tip?.getClientRects().length, tip?.textContent, document.getElementById('a11y-live').textContent];
+  });
+  assert.deepEqual(state.slice(0, 4), [true, 0, 1, true]);
+  assert.match(state[4], /note/i); assert.equal(state[5], state[4]);
+  await pg.keyboard.press('Control+z'); await settle(pg);
+  assert.deepEqual(await read(), [...expected, 'Before']);
+  await pg.keyboard.press('Control+y'); await settle(pg);
+  assert.deepEqual(await read(), [...expected, 'After']);
+  assert.deepEqual(pageErrors, []);
+});
+
+test('#2081 text-empty leaves keep authored data but not disposable timestamps', { skip: skip() }, async () => {
+  const pg = await fresh();
+  for (const field of ['note', 'property', 'extension', 'stamp', 'blank']) {
+    await pg.evaluate(field => {
+      document.activeElement.blur();
+      const n = mkNode('');
+      if (field === 'note') n.note = 'Keep me';
+      if (field === 'property') setProp(n, 'due', '2027-01-01');
+      if (field === 'extension') n.xattrs = { _future: 'value' };
+      if (field === 'stamp') n.props = [{ key: 'created', val: '2026-12-01' }];
+      root.children = [mkNode('First'), n, mkNode('Last')]; buildIndex(root, null);
+      markDirty(); render(); undoStack.length = redoStack.length = 0; focusNodeAtOffset(n.id, 0);
+    }, field);
+    await settle(pg);
+    const before = await pg.evaluate(() => [toOpml(root), document.activeElement.dataset.id]);
+    await pg.keyboard.press('Backspace'); await settle(pg);
+    if (field === 'stamp' || field === 'blank') {
+      assert.deepEqual(await pg.evaluate(() => [root.children.length, undoStack.length]), [2, 1], field);
+    } else {
+      assert.deepEqual(await pg.evaluate(() => [toOpml(root), document.activeElement.dataset.id, undoStack.length]), [...before, 0], field);
+      await pg.keyboard.type('x'); await pg.keyboard.press('Escape'); await settle(pg);
+      assert.equal(await pg.evaluate(() => root.children[1].text), 'x');
+    }
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
+test('#2081 incoming point IDs survive Backspace on empty and nonempty targets', { skip: skip() }, async () => {
+  const pg = await fresh();
+  for (const caption of ['', '|label', '|', 'external']) {
+    await pg.evaluate(caption => {
+      document.activeElement.blur();
+      const n = mkNode(caption === '|' ? '' : 'B');
+      const link = caption === 'external' ? '[[elsewhere#' + n.id + ']]' : '[[#' + n.id + caption + ']]';
+      root.children = [mkNode('A'), n, mkNode(link)];
+      buildIndex(root, null); markDirty(); render(); undoStack.length = redoStack.length = 0;
+      focusNodeAtOffset(n.id, 0);
+    }, caption);
+    await settle(pg);
+    const id = await pg.evaluate(() => root.children[1].id);
+    await pg.keyboard.press('Backspace'); await settle(pg);
+    const after = await pg.evaluate(id => [!!nodeById(id), undoStack.length, root.children[0].text], id);
+    assert.deepEqual(after, caption === 'external' ? [false, 1, 'AB'] : [true, 0, 'A'], caption);
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
 test('#1802 Backspace merges a point and its children up, and Alt+Up/Down move a point with its subtree', { skip: skip() }, async () => {
   const pg = await fresh();
   await threePoints(pg, { B: ['b1', 'b2'] });
