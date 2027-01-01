@@ -24393,6 +24393,7 @@ function onKeyDown(e, id, content) {
   // never replacing them (caret invariant). All guarded by Ctrl/⌘+Shift to avoid colliding
   // with plain-text editing; no Alt+letter (Mac-unsafe).
   if (ctrl && e.shiftKey) {
+    if (e.key === 'Backspace') return; // document deletes the point, even at offset zero or beside a pill
     const node = nodeById(id);
     if (node) {
       // Follow link under caret (Ctrl/⌘ + Shift + Enter)
@@ -50018,11 +50019,11 @@ function commandKey(e) {
   return !(e.defaultPrevented || e.isComposing || e.keyCode === 229);
 }
 function popupKey(e, { asked, keyboard, inside, pill }) {
-  if (e.defaultPrevented || /^(Control|Shift|Alt|AltGraph|Meta|CapsLock|NumLock|Fn)$/.test(e.key)) return 'ignore';
-  if (!commandKey(e)) return !asked && !keyboard && !inside ? 'hover' : 'ignore';
+  if (/^(Control|Shift|Alt|AltGraph|Meta|CapsLock|NumLock|Fn)$/.test(e.key)) return 'ignore';
+  if (!asked && !keyboard && !inside) return 'hover';
+  if (!commandKey(e)) return 'ignore';
   if (inside) return 'pass';
   if (keyboard) return asked && e.key === 'Escape' ? 'dismiss' : 'pass';
-  if (!asked) return 'hover';
   return e.key === 'Escape' || (pill && (e.key === 'Enter' || e.key === ' ')) ? 'dismiss' : 'after';
 }
 function outlineEscape({ prevented, targetId, palette, cells, selected }) {

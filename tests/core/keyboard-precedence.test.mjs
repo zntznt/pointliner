@@ -21,11 +21,11 @@ test('a command key is any key that is neither claimed nor part of a composition
   }
 });
 
-test('composition clears only hover; claimed keys and modifiers leave popups alone', () => {
+test('composing and claimed keys clear only hover; modifiers leave popups alone', () => {
   for (const state of states) {
     for (const key of keys) {
       for (const claim of claims) {
-        const hover = !claim.defaultPrevented && !state.asked && !state.keyboard && !state.inside;
+        const hover = !state.asked && !state.keyboard && !state.inside;
         assert.equal(popupKey({ key, ...claim }, state), hover ? 'hover' : 'ignore', JSON.stringify({ key, claim, state }));
       }
     }

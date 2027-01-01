@@ -222,6 +222,7 @@ function onKeyDown(e, id, content) {
   // never replacing them (caret invariant). All guarded by Ctrl/⌘+Shift to avoid colliding
   // with plain-text editing; no Alt+letter (Mac-unsafe).
   if (ctrl && e.shiftKey) {
+    if (e.key === 'Backspace') return; // document deletes the point, even at offset zero or beside a pill
     const node = nodeById(id);
     if (node) {
       // Follow link under caret (Ctrl/⌘ + Shift + Enter)

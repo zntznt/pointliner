@@ -3897,6 +3897,33 @@ test('#1836 Tab in search moves focus without indenting a retained outline selec
 });
 
 // "milk" selected in the open point, and the toolbar entered with Alt+F10. Needs an open point.
+test('#1836 delete-point chord never merges at the start or selects an adjacent pill', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const cases = [];
+  for (const pill of [false, true]) {
+    await pg.evaluate(pill => {
+      const n = mkNode(pill ? 'a [[query:q1]]' : 'Middle');
+      if (pill) n.query = [{ key: 'q1', expr: 'is:todo', scope: 'folder' }];
+      root.children = [mkNode('First'), n, mkNode('Last')]; buildIndex(root); markDirty(); render();
+    }, pill);
+    await settle(pg);
+    await pg.evaluate(() => focusNodeAtOffset(root.children[1].id, 0)); await settle(pg);
+    const before = await pg.evaluate(pill => {
+      const c = document.activeElement;
+      if (pill) getSelection().collapse(c.lastChild, c.lastChild.data.length);
+      return [root.children.map(n => n.text), undoStack.length, !!pillChipBeside(c, true), getCaretOffset(c)];
+    }, pill);
+    assert.equal(before[2], pill);
+    if (!pill) assert.equal(before[3], 0);
+    await pg.keyboard.press('Control+Shift+Backspace'); await settle(pg);
+    const after = await pg.evaluate(() => [root.children.map(n => n.text), undoStack.length]);
+    await pg.keyboard.press('Control+z'); await settle(pg);
+    cases.push([after[0], after[1] - before[1], await pg.evaluate(() => root.children.map(n => n.text).join('|')) === before[0].join('|')]);
+  }
+  assert.deepEqual(cases, [false, true].map(() => [['First', 'Last'], 1, true]));
+  assert.deepEqual(pageErrors, []);
+});
+
 test('#1836 size grid delegates app shortcuts without accepting a table', { skip: skip() }, async () => {
   const pg = await fresh();
   await blankWithCaret(pg);
