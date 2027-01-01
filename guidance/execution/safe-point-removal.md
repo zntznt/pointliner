@@ -18,7 +18,7 @@
     "behavior"
   ],
   "blockers": [],
-  "next": "Require current-head independent reviews, CI and release preflight before authorization.",
+  "next": "Recheck this evidence-only update with independent reviews and CI. Require one unambiguous trusted comparison and release preflight before merge authorization.",
   "items": [
     {
       "id": "A",
@@ -60,7 +60,9 @@
         "C"
       ],
       "evidence": [
-        "index.html: 14 targeted browser checks passed; six removal cases rerun together including the new exclusion regression. OPML, totals, history, safe joins, Markdown and plain text checked. 2880 unit/tool tests passed, six removal mutants killed including a link held only in a note. Assembly and dependency checks passed."
+        "index.html: 14 targeted browser checks passed; six removal cases rerun together including the new exclusion regression. OPML, totals, history, safe joins, Markdown and plain text checked. 2880 unit/tool tests passed, six removal mutants killed including a link held only in a note. Assembly and dependency checks passed.",
+        "tests/browser.mjs: Both smoke shards, mutation suites and layout checks passed on fe8c1ad8. Independent reviews confirmed the export exclusion and links outside point text. First-use tips may interrupt feedback; configured destinations are not link tokens.",
+        "tools/check-execution.mjs: Preflight correctly rejected duplicate successful comparisons on fe8c1ad8 after simultaneous push and description edit. Revalidate on this new head without editing the PR description."
       ]
     }
   ]
