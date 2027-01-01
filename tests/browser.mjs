@@ -704,7 +704,7 @@ test('#2081 text-empty leaves keep authored data but not disposable timestamps',
 
 test('#2081 incoming point IDs survive Backspace on empty and nonempty targets', { skip: skip() }, async () => {
   const pg = await fresh();
-  for (const caption of ['', '|label', '|', 'qualified', 'log', 'external']) {
+  for (const caption of ['', '|label', '|', 'qualified', 'log', 'note', 'property', 'footnote', 'external']) {
     await pg.evaluate(caption => {
       document.activeElement.blur();
       const n = mkNode(caption === '|' ? '' : 'B');
@@ -712,6 +712,13 @@ test('#2081 incoming point IDs survive Backspace on empty and nonempty targets',
       const doc = caption === 'external' ? 'elsewhere' : caption === 'qualified' ? root.docId : '';
       const link = '[[' + doc + '#' + n.id + (caption.startsWith('|') ? caption : '') + ']]';
       root.children = [mkNode('A'), n, mkNode(link)];
+      root.footnotes = [];
+      if (['note', 'property', 'footnote'].includes(caption)) {
+        const ref = root.children[2]; ref.text = 'Reference';
+        if (caption === 'note') ref.note = link;
+        if (caption === 'property') setProp(ref, 'source', link);
+        if (caption === 'footnote') { ref.text += ' [^1]'; root.footnotes = [{ id: '1', text: link }]; }
+      }
       root.rollLog = caption === 'log' ? { targetId: root.children[2].id } : null;
       buildIndex(root, null); markDirty(); render(); undoStack.length = redoStack.length = 0;
       focusNodeAtOffset(n.id, 0);

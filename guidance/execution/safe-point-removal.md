@@ -60,7 +60,7 @@
         "C"
       ],
       "evidence": [
-        "index.html: 14 targeted browser checks passed; six removal cases rerun together including the new exclusion regression. OPML, totals, history, safe joins, Markdown and plain text checked. 2880 unit/tool tests passed, five removal mutants killed. Assembly and dependency checks passed."
+        "index.html: 14 targeted browser checks passed; six removal cases rerun together including the new exclusion regression. OPML, totals, history, safe joins, Markdown and plain text checked. 2880 unit/tool tests passed, six removal mutants killed including a link held only in a note. Assembly and dependency checks passed."
       ]
     }
   ]
