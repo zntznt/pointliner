@@ -18,35 +18,43 @@
     "release-reliability"
   ],
   "blockers": [],
-  "next": "Review and pin scope. Release requires an eligible non-author GitHub review, not yet available.",
+  "next": "Blocked for release: the trusted base lacks mode markers and no eligible non-author GitHub reviewer is available. Obtain an owner decision on installation. Do not activate; live lifecycle validation remains outstanding.",
   "items": [
     {
       "id": "A",
       "owner": "Release checker",
       "accept": "Bind comparison and publication to trusted workflow, PR, base, head, attempt and verified mode. Reject uncertain evidence.",
       "requires": [],
-      "evidence": []
+      "evidence": [
+        "tools/check-execution.mjs: Verified synthetic shadow and published modes; rejected missing base pin, mismatched attempt, stale status and ambiguous evidence."
+      ]
     },
     {
       "id": "B",
       "owner": "Review policy analyst",
       "accept": "Document eligible reviewer availability, independent automation feasibility and release constraints.",
       "requires": [],
-      "evidence": []
+      "evidence": [
+        "guidance/dependency-ratchet.md: Collaborator check found only the author. Independent review assessment retained human eligibility and advisory-only automation."
+      ]
     },
     {
       "id": "C",
       "owner": "Test maintainer",
       "accept": "Replay #2077 and verify positive, negative, stale and ambiguous rollups and review lifecycle with fixtures.",
       "requires": [],
-      "evidence": []
+      "evidence": [
+        "tools/check-execution.test.mjs: All 13 execution tests passed, including the #2077 failure pattern. Existing review controls passed for stale, dismissed and superseded approvals."
+      ]
     },
     {
       "id": "D",
       "owner": "Rollout analyst",
       "accept": "Map trusted evidence, rerun, clean and adverse live validation, activation and rollback procedure.",
       "requires": [],
-      "evidence": []
+      "evidence": [
+        "guidance/dependency-ratchet.md: Run 53086372424 confirmed a successful comparison and skipped publication without mode markers. Documented fresh events, full reruns and rollback conditions."
+      ]
     },
     {
       "id": "E",
@@ -58,7 +66,9 @@
         "C",
         "D"
       ],
-      "evidence": []
+      "evidence": [
+        "guidance/code-index.md: Assembly and symbol checks passed with 2576 declarations. 93 focused architecture and ratchet tests plus 13 execution tests passed. No application changes. Live approval and new marker validation remain outstanding."
+      ]
     }
   ]
 }
