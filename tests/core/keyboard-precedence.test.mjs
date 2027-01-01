@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { commandKey, popupKey } from '../../src/core/keyboard-precedence.mjs';
+import { gridDelegates } from '../../src/core/size-grid-keys.mjs';
 
 const states = Array.from({ length: 16 }, (_, mask) => ({
   asked: !!(mask & 1), keyboard: !!(mask & 2), inside: !!(mask & 4), pill: !!(mask & 8),
@@ -20,11 +21,12 @@ test('a command key is any key that is neither claimed nor part of a composition
   }
 });
 
-test('a popup ignores claimed, composing and modifier-only keys in every state', () => {
+test('composition clears only hover; claimed keys and modifiers leave popups alone', () => {
   for (const state of states) {
     for (const key of keys) {
       for (const claim of claims) {
-        assert.equal(popupKey({ key, ...claim }, state), 'ignore', JSON.stringify({ key, claim, state }));
+        const hover = !claim.defaultPrevented && !state.asked && !state.keyboard && !state.inside;
+        assert.equal(popupKey({ key, ...claim }, state), hover ? 'hover' : 'ignore', JSON.stringify({ key, claim, state }));
       }
     }
     for (const key of ['Control', 'Shift', 'Alt', 'AltGraph', 'Meta', 'CapsLock', 'NumLock', 'Fn']) {
@@ -35,7 +37,10 @@ test('a popup ignores claimed, composing and modifier-only keys in every state',
 
 test('a popup the keyboard opened or holds focus keeps its own keys', () => {
   for (const state of states.filter(s => s.keyboard || s.inside)) {
-    for (const key of keys) assert.equal(popupKey({ key }, state), 'pass', JSON.stringify({ key, state }));
+    for (const key of keys) {
+      const earlyEscape = state.asked && !state.inside && key === 'Escape';
+      assert.equal(popupKey({ key }, state), earlyEscape ? 'dismiss' : 'pass', JSON.stringify({ key, state }));
+    }
   }
 });
 
@@ -54,4 +59,14 @@ test('a requested popup is dismissed by Escape, and by Enter or Space only on a 
       assert.equal(popupKey({ key }, { ...requested, pill }), dismissing.includes(key) ? 'dismiss' : 'after', JSON.stringify({ key, pill }));
     }
   }
+});
+
+test('the size grid yields app commands but not typing or structural keys', () => {
+  for (const mod of ['ctrlKey', 'metaKey']) {
+    for (const key of ['s', 'o', 'k', '/', 'f']) assert.equal(gridDelegates({ key, [mod]: true }), true);
+    for (const key of ['?', '.', ',']) assert.equal(gridDelegates({ key, shiftKey: true, [mod]: true }), true);
+    for (const key of ['Enter', 'Escape', 'ArrowDown', 'Tab', 'F6']) assert.equal(gridDelegates({ key, [mod]: true }), false);
+  }
+  assert.equal(gridDelegates({ key: 'F6' }), true);
+  assert.equal(gridDelegates({ key: 's' }), false);
 });

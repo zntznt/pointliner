@@ -1878,6 +1878,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `tableBlockEnd` — Shared GFM table-block detector (the ONE detector, reused by findFirstTableRange
 - `parseMLlines` — The multi-line paste: pasted lines -> a tree of { text, children } points. A GFM table
 
+[`src/core/size-grid-keys.mjs`](../src/core/size-grid-keys.mjs)
+
+- `gridDelegates`
+
 ## keydown
 
 [`src/legacy/input-interaction/keydown.js`](../src/legacy/input-interaction/keydown.js)

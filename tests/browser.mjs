@@ -3897,6 +3897,66 @@ test('#1836 Tab in search moves focus without indenting a retained outline selec
 });
 
 // "milk" selected in the open point, and the toolbar entered with Alt+F10. Needs an open point.
+test('#1836 size grid delegates app shortcuts without accepting a table', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await blankWithCaret(pg);
+  await pg.evaluate(() => { verbosity = 'standard'; });
+  await pg.keyboard.type('@table'); await settle(pg);
+  await pg.evaluate(() => {
+    slashState.activeIdx = slashState.matches.findIndex(c => c.id === 'table'); slashApply();
+  });
+  await settle(pg);
+  const calls = await pg.evaluate(() => {
+    if (!isSizePickerOpen()) return null;
+    const seen = [], old = [saveFile, openFile, launchBuilder, toggleGuide];
+    try {
+      [saveFile, openFile, launchBuilder, toggleGuide] = old.map((_, i) => () => seen.push(i));
+      for (const mod of ['ctrlKey', 'metaKey']) for (const key of ['s', 'o', 'k', '/']) {
+        document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, [mod]: true, bubbles: true, cancelable: true }));
+      }
+      return [seen, isSizePickerOpen(), root.children.length];
+    } finally { [saveFile, openFile, launchBuilder, toggleGuide] = old; }
+  });
+  assert.deepEqual(calls, [[0,1,2,3,0,1,2,3], true, 1]);
+  assert.deepEqual(pageErrors, []);
+});
+
+test('#1836 Escape before menu focus dismisses only the requested menu', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    const parent = mkNode('Parent'); parent.children = [mkNode('Child')]; root.children = [parent];
+    buildIndex(root, null); markDirty(); zoomTo(parent.id);
+  });
+  await settle(pg);
+  const result = await pg.evaluate(() => {
+    const parent = root.children[0];
+    moveRowCursor(parent.children[0].id);
+    const send = (key, shiftKey) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }));
+    send('F10', true);
+    if (!bpop.classList.contains('on') || bpop.contains(document.activeElement)) return null;
+    send('Escape', false);
+    return [bpop.classList.contains('on'), zoomRoot.id === parent.id];
+  });
+  assert.deepEqual(result, [false, true]);
+  await settle(pg);
+  assert.equal(await pg.evaluate(() => bpop.contains(document.activeElement)), false);
+  assert.deepEqual(pageErrors, []);
+});
+
+test('#1836 composition clears a hover popup without claiming the key', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => { root.children = [mkNode('A'), mkNode('B')]; buildIndex(root, null); render(); });
+  await settle(pg);
+  await pg.locator('.bullet').nth(1).hover();
+  await waitFn(pg, () => bpop.classList.contains('on'));
+  assert.deepEqual(await pg.evaluate(() => {
+    const e = new KeyboardEvent('keydown', { key: 'Process', isComposing: true, bubbles: true, cancelable: true });
+    document.activeElement.dispatchEvent(e);
+    return [bpop.classList.contains('on'), e.defaultPrevented];
+  }), [false, false]);
+  assert.deepEqual(pageErrors, []);
+});
+
 async function armToolbar(pg, backward = false) {
   await pg.evaluate(backward => {
     root.children[0].text = 'Buy milk now';

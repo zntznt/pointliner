@@ -1,4 +1,5 @@
 
+import { gridDelegates } from '../../core/size-grid-keys.mjs';
 // ─── keydown ─────────────────────────────────────────────────────────────────
 
 // Close every caret-anchored picker + the brace preview in one call. The menus re-derive
@@ -178,13 +179,13 @@ function onKeyDown(e, id, content) {
   if (pickerHandledKey()) return;
   function pickerHandledKey() {
     // #945: Shift+Enter in the [[ link picker inserts the MIRROR/embed form ([[#id|]]) instead of a
-    // title reference — the discoverable keyboard door to transclusion. Handled before the generic
+    // title reference. Handle before the generic
     // sweep because that sweep calls apply() with no key info; a plain Enter still title-references.
     if (lpState && isLpMenuOpen() && e.key === 'Enter' && e.shiftKey) { e.preventDefault(); lpApply(true); return true; }
     // The single-column inline picker menus (link / slash / brace / tag / emoji) all navigate
     // identically: ↓/↑ move, Enter/Tab apply, Escape hide (#450). Only one is ever open, so a
     // table-driven sweep serves all five. The sizePicker below is NOT in the set
-    // — it's a 2D grid (←/→ too) that also swallows every other key while it owns the popup.
+    // — it's a 2D grid (←/→ too) that keeps typing out of the point.
     for (const m of INLINE_MENU_NAV) {
       if (!m.open()) continue;
       if (e.key==='ArrowDown')            { e.preventDefault(); m.move(1);  return true; }
@@ -202,6 +203,7 @@ function onKeyDown(e, id, content) {
       break;   // this menu owns the popup; unhandled keys fall through
     }
     if (isSizePickerOpen()) {
+      if (gridDelegates(e)) return true; // skip point editing, leave the app chord unclaimed
       if (e.key==='ArrowRight') { e.preventDefault(); sizePickerMove(0, 1); return true; }
       if (e.key==='ArrowLeft')  { e.preventDefault(); sizePickerMove(0,-1); return true; }
       if (e.key==='ArrowDown')  { e.preventDefault(); sizePickerMove(1, 0); return true; }
