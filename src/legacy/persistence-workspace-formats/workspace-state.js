@@ -25,8 +25,7 @@ const LASTFILE_KEY  = 'lastFile';   // IndexedDB: the last STANDALONE (non-folde
 
 // Names and even document ids can coincide for different files. Pair the
 // remembered handle with this opening's autosave, never with the path alone.
-async function saveLastFileHandle(handle, name) {
-  const standaloneKey = docLocation.markStandalone();
+async function saveLastFileHandle(handle, name, standaloneKey = docLocation.markStandalone()) {
   try { await idbSet(LASTFILE_KEY, { handle, name, standaloneKey }); } catch (_) {}
 }
 // Which folder file the document on screen came from. It travels with the autosave, so a reopen can

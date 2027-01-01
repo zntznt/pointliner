@@ -45,12 +45,25 @@ async function commitFileName(rawDisplay) {
     return;
   }
 
-  if (hasFSA && fileBinding.handle && fileBinding.handle.move) {
-    try { await fileBinding.handle.move(next); } catch (e) { flashError('Could not rename the file: ' + (e.message || e)); return; }
+  const binding = fileBinding, { handle, revision } = binding;
+  const location = docLocation, folderRevision = location.folderRevision;
+  const current = () => binding.revision === revision && location.folderRevision === folderRevision && !location.directory;
+  if (hasFSA && handle?.move) {
+    const move = standaloneWrites.then(async () => {
+      if (current()) await handle.move(next);
+    });
+    standaloneWrites = move.catch(() => {});
+    try { await move; }
+    catch (e) {
+      if (current()) flashError('Could not rename the file: ' + (e.message || e));
+      return;
+    }
+    if (!current()) return;
+    saveLastFileHandle(handle, next, location.standaloneKey || undefined);
   }
-  docLocation.rename(next);
-  renderFileName(); updateTitle(); markDirty();
-  flashHint('Renamed to “' + displayName(docLocation.name) + '”');
+  location.rename(next);
+  renderFileName({ keepEditing: true }); updateTitle(); markDirty();
+  flashHint('Renamed to “' + displayName(location.name) + '”');
 }
 
 async function openFile() {
@@ -159,7 +172,7 @@ async function checkStandaloneVersion(handle, creating = false) {
   throw new Error('The file may have changed elsewhere. Use Save As with a different name to keep your edits.');
 }
 
-// Serialize saves across handles, including a folder move still pending after disconnect.
+// Serialize standalone moves and writes. A failed operation must not stall the next.
 let standaloneWrites = Promise.resolve();
 async function writeH(h, { creating = false, saveAs = false } = {}) {
   try {

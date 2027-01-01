@@ -3597,16 +3597,17 @@ let winStart = 0, winEnd = -1;
 let printing = false;   // paper has no scroll: the window is every row while true
 let _savePending = false;   // #1268: a debounced autosave is scheduled but not yet written ("Saving…")
 let _lastSavedAt = 0;       // #1268: epoch-ms of the last completed autosave write, for the "Saved <time>" chip
-// Save uses handle. Only a folder target also receives autosaves.
+// Rebinding even the same handle retires pending renames.
 const fileBinding = (() => {
-  let fileHandle = null, workspaceFile = null;
+  let fileHandle = null, workspaceFile = null, revision = 0;
   return Object.freeze({
+    get revision() { return revision; },
     get handle() { return fileHandle; },
     get folderHandle() { return workspaceFile; },
-    standalone(h) { fileHandle = h; workspaceFile = null; },
-    folder(h) { fileHandle = workspaceFile = h; },
-    release() { fileHandle = workspaceFile = null; },
-    leaveFolder() { workspaceFile = null; },
+    standalone(h) { revision++; fileHandle = h; workspaceFile = null; },
+    folder(h) { revision++; fileHandle = workspaceFile = h; },
+    release() { revision++; fileHandle = workspaceFile = null; },
+    leaveFolder() { revision++; workspaceFile = null; },
   });
 })();
 // docId travels with the outline. These marks identify the file it came from:
@@ -38247,9 +38248,9 @@ function updateTitle() {
   document.title = docLocation.name === 'unsaved' ? 'Pointliner' : `${displayName(docLocation.name)} · Pointliner`;
 }
 // Refresh the menu-header filename display (bare name, no extension).
-function renderFileName() {
+function renderFileName({ keepEditing = false } = {}) {
   const el = document.getElementById('file-name');
-  if (el) el.textContent = displayName(docLocation.name);
+  if (el && !(keepEditing && el.classList.contains('editing'))) el.textContent = displayName(docLocation.name);
 }
 
 
@@ -38550,12 +38551,25 @@ async function commitFileName(rawDisplay) {
     return;
   }
 
-  if (hasFSA && fileBinding.handle && fileBinding.handle.move) {
-    try { await fileBinding.handle.move(next); } catch (e) { flashError('Could not rename the file: ' + (e.message || e)); return; }
+  const binding = fileBinding, { handle, revision } = binding;
+  const location = docLocation, folderRevision = location.folderRevision;
+  const current = () => binding.revision === revision && location.folderRevision === folderRevision && !location.directory;
+  if (hasFSA && handle?.move) {
+    const move = standaloneWrites.then(async () => {
+      if (current()) await handle.move(next);
+    });
+    standaloneWrites = move.catch(() => {});
+    try { await move; }
+    catch (e) {
+      if (current()) flashError('Could not rename the file: ' + (e.message || e));
+      return;
+    }
+    if (!current()) return;
+    saveLastFileHandle(handle, next, location.standaloneKey || undefined);
   }
-  docLocation.rename(next);
-  renderFileName(); updateTitle(); markDirty();
-  flashHint('Renamed to “' + displayName(docLocation.name) + '”');
+  location.rename(next);
+  renderFileName({ keepEditing: true }); updateTitle(); markDirty();
+  flashHint('Renamed to “' + displayName(location.name) + '”');
 }
 
 async function openFile() {
@@ -38664,7 +38678,7 @@ async function checkStandaloneVersion(handle, creating = false) {
   throw new Error('The file may have changed elsewhere. Use Save As with a different name to keep your edits.');
 }
 
-// Serialize saves across handles, including a folder move still pending after disconnect.
+// Serialize standalone moves and writes. A failed operation must not stall the next.
 let standaloneWrites = Promise.resolve();
 async function writeH(h, { creating = false, saveAs = false } = {}) {
   try {
@@ -38734,8 +38748,7 @@ const LASTFILE_KEY  = 'lastFile';   // IndexedDB: the last STANDALONE (non-folde
 
 // Names and even document ids can coincide for different files. Pair the
 // remembered handle with this opening's autosave, never with the path alone.
-async function saveLastFileHandle(handle, name) {
-  const standaloneKey = docLocation.markStandalone();
+async function saveLastFileHandle(handle, name, standaloneKey = docLocation.markStandalone()) {
   try { await idbSet(LASTFILE_KEY, { handle, name, standaloneKey }); } catch (_) {}
 }
 // Which folder file the document on screen came from. It travels with the autosave, so a reopen can

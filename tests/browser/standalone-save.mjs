@@ -102,6 +102,7 @@ export function registerStandaloneSaveTests({ test, skip, fresh }) {
           const b = make('B');
           b.doc.docId = a.doc.docId;
           const pending = commitFileName('Moved A');
+          const queued = commitFileName('Never move');
           await Promise.race([entered, pending.then(() => { throw new Error('move never started'); })]);
           adopt(b);
           if (revisit) adopt(a);
@@ -118,9 +119,11 @@ export function registerStandaloneSaveTests({ test, skip, fresh }) {
             dirty: documentEdits.dirty, generation: documentEdits.generation,
             history: JSON.stringify([undoStack, redoStack]), bytes: toOpml(root),
           });
+          const paint = () => new Promise(resolve => requestAnimationFrame(() => resolve()));
+          await paint();
           const before = state(), undoCount = undoStack.length;
           release();
-          await pending;
+          await Promise.all([pending, queued]); await paint();
           const after = state(), earlyWrites = writes.slice();
           if (!revisit) await saveFile();
           return { before, after, undoCount, moves, earlyWrites, writes, dirty: documentEdits.dirty };
@@ -138,5 +141,85 @@ export function registerStandaloneSaveTests({ test, skip, fresh }) {
         await pg.close();
       }
     }
+  });
+
+  test('#2083 standalone moves run one at a time and preserve the reopen key', { skip: skip() }, async () => {
+    const pg = await fresh();
+    const result = await pg.evaluate(async () => {
+      const calls = [], remembered = [];
+      let start, finish;
+      const started = new Promise(r => { start = r; }), gate = new Promise(r => { finish = r; });
+      const handle = { name: 'A.opml', async move(name) {
+        calls.push(name);
+        if (calls.length === 1) { start(); await gate; }
+        this.name = name;
+      } };
+      fileBinding.standalone(handle);
+      docLocation.rename(handle.name);
+      const key = docLocation.markStandalone();
+      idbSet = async (k, v) => {
+        if (k === LASTFILE_KEY) remembered.push([v.handle === handle, v.name, v.standaloneKey === key]);
+      };
+      const first = commitFileName('First');
+      await started;
+      const second = commitFileName('Second');
+      await Promise.resolve();
+      const during = calls.slice();
+      root.children[0].text = 'new edit'; markDirty();
+      finish(); await Promise.all([first, second]);
+      await new Promise(r => requestAnimationFrame(() => r()));
+      return [during, calls, remembered, handle.name, docLocation.name, document.title,
+        root.children[0].text, documentEdits.dirty, document.getElementById('a11y-live').textContent];
+    });
+    assert.deepEqual(result, [['First.opml'], ['First.opml', 'Second.opml'],
+      [[true, 'First.opml', true], [true, 'Second.opml', true]], 'Second.opml', 'Second.opml',
+      'Second · Pointliner', 'new edit', true, 'Renamed to “Second”']);
+  });
+
+  test('#2083 failed move reports the error, stays clean and allows retry', { skip: skip() }, async () => {
+    const pg = await fresh();
+    const result = await pg.evaluate(async () => {
+      let attempts = 0;
+      fileBinding.standalone({ async move() { if (++attempts === 1) throw new Error('busy'); } });
+      docLocation.rename('A.opml'); markClean();
+      const gen = documentEdits.generation;
+      await commitFileName('New');
+      await new Promise(r => requestAnimationFrame(() => r()));
+      const before = [docLocation.name, documentEdits.generation === gen, documentEdits.dirty,
+        document.getElementById('a11y-live').textContent];
+      await commitFileName('New');
+      return [before, attempts, docLocation.name, documentEdits.dirty];
+    });
+    assert.deepEqual(result, [['A.opml', true, false, 'Could not rename the file: busy'], 2, 'New.opml', true]);
+  });
+
+  test('#2083 pending Save As invalidates a queued rename only on successful rebind', { skip: skip() }, async () => {
+    const pg = await fresh();
+    const result = await pg.evaluate(async () => {
+      const cases = [];
+      for (const fail of [false, true]) {
+        let start, finish;
+        const started = new Promise(r => { start = r; }), gate = new Promise(r => { finish = r; });
+        const moves = [];
+        const old = { name: 'A.opml', async move(name) { moves.push(name); } };
+        const copy = { name: 'copy.opml', async isSameEntry() { return false; }, async createWritable() {
+          return { async write() {}, async close() { start(); await gate; if (fail) throw new Error('full'); } };
+        } };
+        fileBinding.standalone(old); docLocation.rename(old.name);
+        window.showSaveFilePicker = async () => copy;
+        const saving = saveAsFile();
+        await started;
+        const rename = commitFileName('Later');
+        await Promise.resolve();
+        const count = moves.length;
+        finish(); await Promise.all([saving, rename]);
+        cases.push([count, moves.slice(), docLocation.name, fileBinding.handle === copy]);
+      }
+      runPicker = async () => ({ ok: false, outcome: 'cancelled' });
+      await saveAsFile();
+      await commitFileName('After cancel');
+      return [cases, docLocation.name];
+    });
+    assert.deepEqual(result, [[[0, [], 'copy.opml', true], [0, ['Later.opml'], 'Later.opml', false]], 'After cancel.opml']);
   });
 }
