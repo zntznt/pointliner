@@ -26,7 +26,7 @@ import { rollDiceTerms } from '../../core/dice-roll.mjs';
 
 function rollParsed(terms) { return rollDiceTerms(terms, srand); }
 
-function diceKey() { void root; return 'r' + Math.random().toString(36).slice(2, 9); }
+function diceKey() { return 'r' + Math.random().toString(36).slice(2, 9); }
 
 // G5: the faces of a rollParsed result, one per die in the order rolled. An exploding die is one
 // die, its chain added up; a dropped die (4d6kh3) is still a face. What face(c, n) reads. Pure.
