@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, writeFileSync, rmSync, readFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { application, protectedPath } from './check-ratchet.mjs';
+import { application, protectedPath, readReviews } from './check-ratchet.mjs';
 
 test('require one classic script; ignore inert payloads', () => {
   const app = '<script>let x;</script>';
@@ -79,4 +79,19 @@ test('trusted workflow isolates status publication from the read-only comparison
   assert.match(publish, /statuses: write/);
   assert.match(publish, /if: always\(\) && vars.POINTLINER_RATCHET_PUBLISH == 'true'/);
   assert.doesNotMatch(publish, /checkout|node |npm /);
+});
+
+test('paginated reviews retain chronological order and embedded line breaks on older gh', () => {
+  const path = 'repos/{owner}/{repo}/pulls/10';
+  const records = Array.from({ length: 101 }, (_, i) => ({
+    id: i, state: i === 100 ? 'DISMISSED' : 'APPROVED', body: 'note\n"quoted"'
+  }));
+  assert.deepEqual(readReviews(path, (...args) => {
+    assert.deepEqual(args, ['gh', 'api', '--paginate', path + '/reviews?per_page=100', '--jq', '.[] | @json']);
+    return records.map(r => JSON.stringify(r)).join('\n') + '\n';
+  }), records);
+  assert.deepEqual(readReviews(path, () => ''), []);
+  for (const bad of ['{', 'null', '[]', '{"state":"APPROVED"}\n{}'])
+    assert.throws(() => readReviews(path, () => bad));
+  assert.throws(() => readReviews(path, () => { throw Error('unavailable'); }), /unavailable/);
 });

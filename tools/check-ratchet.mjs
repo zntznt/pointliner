@@ -55,6 +55,18 @@ export function compareCommits(base, head) {
   };
 }
 
+// Keep chronological page order without relying on gh's newer --slurp.
+// Encode each record separately so line breaks inside a review stay escaped.
+export function readReviews(path, invoke = run) {
+  const rows = invoke('gh', 'api', '--paginate', path + '/reviews?per_page=100', '--jq', '.[] | @json').trim();
+  if (!rows) return [];
+  return rows.split('\n').map(line => {
+    const review = JSON.parse(line);
+    assert(typeof review?.state === 'string', 'Malformed GitHub review response');
+    return review;
+  });
+}
+
 // Resolve live review evidence outside the proposed tree. An API failure is not approval.
 function evidence(base, head, number) {
   assert(/^[1-9]\d*$/.test(number) && git('rev-parse', 'HEAD').trim() === base,
@@ -63,8 +75,7 @@ function evidence(base, head, number) {
   const pr = JSON.parse(run('gh', 'api', path));
   assert(pr.state === 'open' && pr.base.ref === 'main' && pr.base.sha === base && pr.head.sha === head,
     'PR changed; rerun on current main and head');
-  const reviews = JSON.parse(run('gh', 'api', '--paginate', '--slurp', path + '/reviews?per_page=100')).flat();
-  return { author: pr.user.login, reviews };
+  return { author: pr.user.login, reviews: readReviews(path) };
 }
 
 function main([base, head, mode, ...extra]) {
