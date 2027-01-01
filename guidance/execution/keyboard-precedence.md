@@ -48,7 +48,8 @@
         "B"
       ],
       "evidence": [
-        "tests/browser.mjs: Chromium verified calendar then Schedule dismissal, no roll, undo or zoom on pill dismissal, Link activation once, composition and the covered toolbar, plus a focused control preventing document commands."
+        "tests/browser.mjs: Chromium verified calendar then Schedule dismissal, no roll, undo or zoom on pill dismissal, Link activation once, composition and the covered toolbar, plus a focused control preventing document commands.",
+        "tests/browser.mjs: Reproduced three further failures at ac1a321e with synthetic input: size grid blocked app chords, Escape before Shift+F10 focus escaped the menu, and composing left hover visible. All three passed after correction in a nine-test Chromium rerun. Ctrl and Meta routing used instrumented commands, not native file dialogs."
       ]
     },
     {
@@ -73,7 +74,7 @@
       ],
       "evidence": [
         "tests/browser.mjs: 37 paired offline Chromium replays including strip and table clipboard, history, panel and toolbar combinations completed without page errors. Only propagation of dismissed Escape changed, apart from generated dice IDs. No native macOS or WebKit result.",
-        "index.html: Single-file assembly and symbol checks passed, 2686 unit and policy tests, 140 core tests and 55 boundary and map tests passed (overlapping sets). Comparison: three fewer references, no new edges, writers or cycles. The new potential argument effect passes the same mtSel snapshot to the local outline handler for dismissal; no new mutation.",
+        "index.html: Single-file assembly and symbol checks passed, 2878 combined unit, core, boundary and map tests passed. Comparison: three fewer references, no new edges, writers or cycles. The new potential argument effect passes the same mtSel snapshot to the local outline handler for dismissal; no new mutation.",
         "tests/mutants.json: Removing the claimed-key gate failed its browser guard. All 43 targeted Chromium tests passed on the assembled file; runtime registration capture confirmed the seven to five document listener change."
       ]
     }
