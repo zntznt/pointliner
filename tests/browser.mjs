@@ -615,6 +615,30 @@ test('#1802 dragging a bullet reorders and nests the point, alone and as a selec
   assert.deepEqual(pageErrors, []);
 });
 
+test('#2081 Backspace keeps an excluded subtree out of exports', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    document.activeElement.blur();
+    const hidden = mkNode('Draft'); hidden.noexport = true; hidden.children = [mkNode('Private')];
+    root.children = [mkNode('Public'), hidden]; buildIndex(root, null); markDirty(); render();
+    focusNodeAtOffset(hidden.id, 0); undoStack.length = 0;
+  });
+  await settle(pg);
+  const read = () => pg.evaluate(() => {
+    const n = root.children[1];
+    return [n?.id, n?.noexport, n?.text, n?.children[0]?.text, undoStack.length,
+      document.activeElement.dataset.id, toMarkdown(root), toPlainText(root)];
+  });
+  const before = await read();
+  assert.deepEqual(before.slice(1, 6), [true, 'Draft', 'Private', 0, before[0]]);
+  for (const output of before.slice(6)) {
+    assert.match(output, /Public/); assert.doesNotMatch(output, /Draft|Private/);
+  }
+  await pg.keyboard.press('Backspace'); await settle(pg);
+  assert.deepEqual(await read(), before);
+  assert.deepEqual(pageErrors, []);
+});
+
 test('#2081 Backspace preserves an annotated expense, its total, editor and unrelated history', { skip: skip() }, async () => {
   const pg = await fresh();
   await pg.evaluate(() => {

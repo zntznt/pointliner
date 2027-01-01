@@ -13,6 +13,7 @@ function removalMessage(field) {
   if (!field) return null;
   if (field === 'note') return 'Point kept. Move or clear its note first.';
   if (field === 'props') return 'Point kept. Move or clear its properties first.';
+  if (field === 'noexport') return 'Point kept. Excluded from export. Use the bullet menu to change that.';
   if (field === 'link') return 'Point kept. Change the links to this point first.';
   return 'Point kept. Its settings can’t be joined. To delete it, use the bullet menu.';
 }

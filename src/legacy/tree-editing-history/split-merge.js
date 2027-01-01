@@ -99,6 +99,7 @@ function pointHasOwnContent(n, { ignoreStamps = false, fields = POINT_CONTENT_FI
 }
 const POINT_ONLY_FIELDS = POINT_CONTENT_FIELDS.filter(k => k !== 'text' && !ARTIFACT_SIDECARS.includes(k));
 function backspaceRefusal(node, inspectEdit) {
+  if (node.noexport) return removalMessage('noexport');
   const field = POINT_ONLY_FIELDS.find(k => pointHasOwnContent(node, { ignoreStamps: true, fields: [k] }));
   return removalMessage(field || inspectEdit());
 }
