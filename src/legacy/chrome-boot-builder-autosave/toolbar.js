@@ -292,7 +292,7 @@ document.getElementById('btn-restore')?.addEventListener('click', async (e) => {
     fn.contentEditable = 'false';
     fn.classList.remove('editing');
     const typed = fn.textContent;
-    if (commit) commitFileName(typed);
+    if (commit && typed !== prevText) commitFileName(typed);
     renderFileName();                          // repaint canonical display name either way
   };
 

@@ -53,7 +53,7 @@
       "accept": "Review success and failure guidance, suppress stale feedback and preserve download naming and folder controls.",
       "requires": [],
       "evidence": [
-        "tests/browser/standalone-save.mjs: Active error and success announcements, second edit caret, download naming and stale feedback passed. Existing folder and keyboard checks passed."
+        "tests/browser/standalone-save.mjs: Active error and success announcements, second edit caret, download naming and stale feedback passed. Existing folder and keyboard checks passed. Untouched blur no longer reverses a move; a subsequent edited name still commits."
       ]
     },
     {
@@ -67,7 +67,7 @@
         "D"
       ],
       "evidence": [
-        "index.html: Current assembly and symbol index. 2880 unit/tool tests passed, 20 targeted browser cases plus two private storage cases passed, eight new mutants killed. Dependency comparison passed without new cross-domain edges, writers or cycles."
+        "index.html: Current assembly and symbol index. 2880 unit/tool tests passed, 20 targeted browser cases plus two private storage cases passed, nine new mutants killed. Dependency comparison passed without new cross-domain edges, writers or cycles."
       ]
     }
   ]

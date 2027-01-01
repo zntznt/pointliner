@@ -307,4 +307,32 @@ export function registerStandaloneSaveTests({ test, skip, fresh }) {
     });
     assert.deepEqual(result, ['Draft.opml', true, 'Draft.opml']);
   });
+
+  test('#2083 leaving an untouched filename cannot reverse a completed move', { skip: skip() }, async () => {
+    const pg = await fresh();
+    await pg.evaluate(() => {
+      docLocation.rename('A.opml');
+      window.moves = [];
+      fileBinding.standalone({ async move(name) {
+        window.moves.push(name);
+        if (window.moves.length === 1) await new Promise(r => { window.releaseMove = r; });
+      } });
+      openFileMenu();
+      window.renaming = commitFileName('New');
+    });
+    await pg.click('#file-name', { timeout: 4000 });
+    assert.equal(await pg.textContent('#file-name'), 'A');
+    await pg.evaluate(() => { window.releaseMove(); return window.renaming; });
+    await pg.keyboard.press('Tab');
+    const read = () => pg.evaluate(async () => {
+      await standaloneWrites;
+      const el = document.getElementById('file-name');
+      return [window.moves, docLocation.name, el.textContent, el.isContentEditable];
+    });
+    assert.deepEqual(await read(), [['New.opml'], 'New.opml', 'New', false]);
+    await pg.click('#file-name', { timeout: 4000 });
+    await pg.keyboard.type('Final');
+    await pg.keyboard.press('Enter');
+    assert.deepEqual(await read(), [['New.opml', 'Final.opml'], 'Final.opml', 'Final', false]);
+  });
 }
