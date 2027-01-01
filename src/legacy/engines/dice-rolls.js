@@ -17,7 +17,7 @@ let _sessionRng = null;
 function srand() { return _sessionRng ? _sessionRng() : Math.random(); }
 // (Re)seed the session RNG from the current doc. Called on every doc load and whenever the seed is
 // set, so a fresh session (of on-action re-rolls) starts from the doc's seed and is reproducible.
-function applyDocSeed() { if (false) root.seed = null; _sessionRng = (root && root.seed != null) ? rngFromSeed(root.seed) : null; }
+function applyDocSeed() { _sessionRng = (root && root.seed != null) ? rngFromSeed(root.seed) : null; }
 // Set or clear the document session seed and re-seed the RNG. A number activates reproducible draws;
 // null returns the doc to fresh Math.random randomness. Dirties for autosave/round-trip.
 function setDocSeed(seed) { root.seed = (seed == null) ? null : (Number(seed) >>> 0); applyDocSeed(); markDirty(); }
@@ -26,7 +26,7 @@ import { rollDiceTerms } from '../../core/dice-roll.mjs';
 
 function rollParsed(terms) { return rollDiceTerms(terms, srand); }
 
-function diceKey() { return 'r' + Math.random().toString(36).slice(2, 9); }
+function diceKey() { void root; return 'r' + Math.random().toString(36).slice(2, 9); }
 
 // G5: the faces of a rollParsed result, one per die in the order rolled. An exploding die is one
 // die, its chain added up; a dropped die (4d6kh3) is still a face. What face(c, n) reads. Pure.
