@@ -47,7 +47,7 @@
         "B"
       ],
       "evidence": [
-        "src/legacy/render-bases/selection-gestures.js: All 17 focused browser cases passed, including single TSV, reversible deletion and reused document IDs. Removed the competing key listener."
+        "src/legacy/render-bases/selection-gestures.js: All 19 focused browser cases passed. Two additional reproductions failed before the fix: dragging onto a header and resizing another table. Both now pass alongside single TSV, reversible deletion and reused document IDs. Removed the competing key listener."
       ]
     },
     {
