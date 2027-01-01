@@ -18,35 +18,43 @@
     "behavior"
   ],
   "blockers": [],
-  "next": "Review and anchor before implementation.",
+  "next": "Confirm independent architecture and behavior reviews and CI for this head. Run release preflight before authorization.",
   "items": [
     {
       "id": "A",
       "owner": "Characterization",
       "accept": "Reproduce stale success and rejection; assert active identity, title, dirty state, history and subsequent Save bytes.",
       "requires": [],
-      "evidence": []
+      "evidence": [
+        "tests/browser/standalone-save.mjs: The baseline changed the active title and generation. Controlled success and rejection now preserve history, identity and feedback on B and a reopened A."
+      ]
     },
     {
       "id": "B",
       "owner": "Ownership",
       "accept": "Guard activation and binding across adoption, revisit, Save As and edits without confusing typing with a switch.",
       "requires": [],
-      "evidence": []
+      "evidence": [
+        "src/legacy/document-model/bindings.js: A binding revision retires stale moves even for the same handle; typing leaves ownership intact. Rename preserves the reopen key."
+      ]
     },
     {
       "id": "C",
       "owner": "Ordering",
       "accept": "Verify serialized moves, concurrent saves, cancellation, conflicts and failure recovery with controlled handles.",
       "requires": [],
-      "evidence": []
+      "evidence": [
+        "tests/browser/file-binding.mjs: Real moves and writes in disposable browser storage passed across a document switch and a legacy reload. Picker and permission answers simulated. Controlled tests cover ordering, conflicts, cancellation and retry."
+      ]
     },
     {
       "id": "D",
       "owner": "Feedback",
       "accept": "Review success and failure guidance, suppress stale feedback and preserve download naming and folder controls.",
       "requires": [],
-      "evidence": []
+      "evidence": [
+        "tests/browser/standalone-save.mjs: Active error and success announcements, second edit caret, download naming and stale feedback passed. Existing folder and keyboard checks passed."
+      ]
     },
     {
       "id": "E",
@@ -58,7 +66,9 @@
         "C",
         "D"
       ],
-      "evidence": []
+      "evidence": [
+        "index.html: Current assembly and symbol index. 2880 unit/tool tests passed, 20 targeted browser cases plus two private storage cases passed, eight new mutants killed. Dependency comparison passed without new cross-domain edges, writers or cycles."
+      ]
     }
   ]
 }
