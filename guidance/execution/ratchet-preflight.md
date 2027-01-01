@@ -44,7 +44,7 @@
       "accept": "Replay #2077 and verify positive, negative, stale and ambiguous rollups and review lifecycle with fixtures.",
       "requires": [],
       "evidence": [
-        "tools/check-execution.test.mjs: All 13 execution tests passed, including the #2077 failure pattern. Existing review controls passed for stale, dismissed and superseded approvals."
+        "tools/check-execution.test.mjs: All 14 execution tests passed, including the #2077 failure pattern. Existing review controls passed for stale, dismissed and superseded approvals."
       ]
     },
     {
@@ -67,7 +67,7 @@
         "D"
       ],
       "evidence": [
-        "guidance/code-index.md: Assembly and symbol checks passed with 2576 declarations. 93 focused architecture and ratchet tests plus 13 execution tests passed. No application changes. Live approval and new marker validation remain outstanding."
+        "guidance/code-index.md: Assembly and symbol checks passed with 2576 declarations. 93 focused architecture and ratchet tests plus 14 execution tests passed. No application changes. Live approval and new marker validation remain outstanding."
       ]
     }
   ]

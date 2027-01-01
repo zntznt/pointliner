@@ -140,17 +140,17 @@ function verifyRatchet(live, base, proof) {
   return null;
 }
 
-function readRatchet(live, base) {
-  const blob = git('rev-parse', base + ':' + workflow);
+export function readRatchet(live, base, execute = run) {
+  const blob = execute('git', 'rev-parse', base + ':' + workflow);
   assert.equal(blob, workflowBlob, 'unverified base workflow; no trusted publication mode');
-  const api = path => JSON.parse(run('gh', 'api', 'repos/' + repository + '/' + path));
+  const api = path => JSON.parse(execute('gh', 'api', 'repos/' + repository + '/' + path));
   const head = live.headRefOid;
   const latest = () => api('actions/workflows/dependency-ratchet.yml/runs?event=pull_request_target&head_sha=' +
     head + '&per_page=1').workflow_runs[0];
   const w = latest();
   assert(w && Number.isSafeInteger(w.id) && Number.isSafeInteger(w.run_attempt), 'missing ratchet run');
   const { jobs } = api('actions/runs/' + w.id + '/attempts/' + w.run_attempt + '/jobs');
-  const lines = run('gh', 'api', 'repos/' + repository + '/commits/' + head + '/statuses?per_page=100',
+  const lines = execute('gh', 'api', 'repos/' + repository + '/commits/' + head + '/statuses?per_page=100',
     '--paginate', '--jq', '.[] | select(.context=="dependency-ratchet") | @json');
   const statuses = lines ? lines.split('\n').map(line => JSON.parse(line)) : [];
   const fresh = latest();

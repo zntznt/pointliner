@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { anchoredRecord, scopeAnchor, validateAnchor, checkEvidence, compareScope, parseRecord, pending, preflight, workflowBlob } from './check-execution.mjs';
+import { anchoredRecord, scopeAnchor, validateAnchor, checkEvidence, compareScope, parseRecord, pending, preflight, readRatchet, workflowBlob } from './check-execution.mjs';
 
 const base = {
   id: 'sample', issue: 1, pr: 42, branch: 'fix/sample', base: 'a'.repeat(40),
@@ -254,4 +254,30 @@ test('a fresh rerun supersedes the previous attempt only after it publishes', ()
   assert.throws(() => preflight(complete, live, receipts, base.base, proof));
   statuses.unshift({ ...statuses[0], target_url: statuses[0].target_url.replace('attempts/1', 'attempts/2') });
   preflight(complete, live, receipts, base.base, proof);
+});
+
+test('read the trusted base and full attempt; reject a rerun during collection', () => {
+  const { live, run, jobs, statuses, proof } = fixture(true);
+  function collect(change) {
+    const calls = [
+      [['git', 'rev-parse', base.base + ':.github/workflows/dependency-ratchet.yml'], workflowBlob],
+      [['actions/workflows/dependency-ratchet.yml/runs?event=pull_request_target&head_sha=' + head + '&per_page=1'],
+        JSON.stringify({ workflow_runs: [run] })],
+      [['actions/runs/123/attempts/1/jobs'], JSON.stringify({ jobs })],
+      [['commits/' + head + '/statuses?per_page=100', '--paginate', '--jq',
+        '.[] | select(.context=="dependency-ratchet") | @json'], JSON.stringify(statuses[0])]
+    ];
+    calls.push([calls[1][0], JSON.stringify({ workflow_runs: [{ ...run, ...change }] })]);
+    const result = readRatchet(live, base.base, (...args) => {
+      const [[path, ...rest], output] = calls.shift();
+      assert.deepEqual(args, path === 'git' ? [path, ...rest] :
+        ['gh', 'api', 'repos/zntznt/pointliner/' + path, ...rest]);
+      return output;
+    });
+    assert.equal(calls.length, 0);
+    return result;
+  }
+  assert.deepEqual(collect({}), proof);
+  for (const patch of [{ run_attempt: 2 }, { id: 124 }, { conclusion: null }])
+    assert.throws(() => collect(patch), /run changed/);
 });
