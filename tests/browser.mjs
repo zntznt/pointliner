@@ -680,12 +680,15 @@ test('#2081 text-empty leaves keep authored data but not disposable timestamps',
 
 test('#2081 incoming point IDs survive Backspace on empty and nonempty targets', { skip: skip() }, async () => {
   const pg = await fresh();
-  for (const caption of ['', '|label', '|', 'external']) {
+  for (const caption of ['', '|label', '|', 'qualified', 'log', 'external']) {
     await pg.evaluate(caption => {
       document.activeElement.blur();
       const n = mkNode(caption === '|' ? '' : 'B');
-      const link = caption === 'external' ? '[[elsewhere#' + n.id + ']]' : '[[#' + n.id + caption + ']]';
+      root.docId = 'here';
+      const doc = caption === 'external' ? 'elsewhere' : caption === 'qualified' ? root.docId : '';
+      const link = '[[' + doc + '#' + n.id + (caption.startsWith('|') ? caption : '') + ']]';
       root.children = [mkNode('A'), n, mkNode(link)];
+      root.rollLog = caption === 'log' ? { targetId: root.children[2].id } : null;
       buildIndex(root, null); markDirty(); render(); undoStack.length = redoStack.length = 0;
       focusNodeAtOffset(n.id, 0);
     }, caption);
@@ -695,6 +698,50 @@ test('#2081 incoming point IDs survive Backspace on empty and nonempty targets',
     const after = await pg.evaluate(id => [!!nodeById(id), undoStack.length, root.children[0].text], id);
     assert.deepEqual(after, caption === 'external' ? [false, 1, 'AB'] : [true, 0, 'A'], caption);
   }
+  assert.deepEqual(pageErrors, []);
+});
+
+test('#2081 a live declaration must not disappear on the blur that precedes a join', { skip: skip() }, async () => {
+  const pg = await fresh();
+  for (const [text, protect] of [['Stay {prop cost: 140}', true], ['Stay {date due: 2027-01-02}', true],
+      ['Literal `{prop cost: 140}`', false], ['Invalid {date due: rubbish}', false], ['Clear {prop cost: }', false]]) {
+    await pg.evaluate(() => {
+      document.activeElement.blur(); root.children = [mkNode('A'), mkNode('')];
+      buildIndex(root, null); markDirty(); render(); focusNodeAtOffset(root.children[1].id, 0);
+    });
+    await settle(pg);
+    await pg.keyboard.insertText(text); await settle(pg);
+    const before = await pg.evaluate(() => {
+      setCaretByOffset(document.activeElement, 0);
+      return [documentEdits.generation, undoStack.length, document.activeElement.dataset.id];
+    });
+    await pg.keyboard.press('Backspace'); await settle(pg);
+    assert.equal(await pg.evaluate(() => root.children.length), protect ? 2 : 1, text);
+    if (protect) {
+      assert.deepEqual(await pg.evaluate(() => [documentEdits.generation, undoStack.length, document.activeElement.dataset.id]), before);
+      await pg.keyboard.press('Escape'); await settle(pg);
+      assert.equal(await pg.evaluate(() => root.children[1].props.some(p => p.key === 'cost' || p.key === 'due')), true);
+    }
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
+test('#2081 clearing selected text is not permission to delete the annotated point', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    document.activeElement.blur();
+    const n = mkNode('abc'); n.note = 'Keep';
+    root.children = [mkNode('A'), n, mkNode('C')]; buildIndex(root, null); markDirty(); render(); focusNodeAtOffset(n.id, 0);
+  });
+  await settle(pg);
+  await pg.keyboard.press('Control+a'); await pg.keyboard.press('Backspace'); await settle(pg);
+  const state = () => pg.evaluate(() => [root.children.length, editableText(document.activeElement), root.children[1].note, documentEdits.generation, undoStack.length]);
+  const before = await state();
+  assert.deepEqual(before.slice(0,3), [3, '', 'Keep']);
+  await pg.keyboard.press('Backspace'); await settle(pg);
+  assert.deepEqual(await state(), before);
+  await pg.keyboard.press('Control+Shift+Backspace'); await settle(pg);
+  assert.equal(await pg.evaluate(() => root.children.length), 2);
   assert.deepEqual(pageErrors, []);
 });
 
