@@ -5,7 +5,7 @@
 // unfoldedSet: optional Set of {sh} strings from the current unfold session —
 // always highlighted even if classifyBraceBody says it would not promote (e.g. {color} when
 // the rule isn't defined yet in this document).
-function highlightGrammarText(str, unfoldedSet) {
+function highlightGrammarText(str, unfoldedSet, onArtifact) {
   let out = '', run = '', i = 0;
   const rules = collectRules(), vars = collectVars();
   const codeSpans = codeSpanRanges(str);   // a `{2d6}` inside inline code is literal, not grammar-styled (matches promote)
@@ -17,6 +17,7 @@ function highlightGrammarText(str, unfoldedSet) {
         const brace = str.slice(i, j + 1);
         const cls = (unfoldedSet && unfoldedSet.has(brace)) ? 'artifact'
           : classifyBraceBody(str.slice(i + 1, j), rules, vars);
+        if (cls === 'artifact') onArtifact?.(brace);
         if (cls !== 'literal') {
           flush();
           // NO caret anchor after a .gr-src span (unlike atomic pills below). The span

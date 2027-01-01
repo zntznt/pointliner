@@ -2915,6 +2915,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 [`src/legacy/tree-editing-history/split-merge.js`](../src/legacy/tree-editing-history/split-merge.js)
 
 - `pointHasOwnContent`
+- `POINT_ONLY_FIELDS`
+- `backspaceRefusal`
 - `isEmptyPoint` — Empty means no own content and no children: the shape of a fresh mkNode and of the point render mints.
 - `insertSiblingAfter`
 - `mergeUpInto` — UXP-68: Backspace at offset 0 of a non-empty point merges it UP into the previous

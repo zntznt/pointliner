@@ -94,8 +94,13 @@ function mergeArtifactSidecars(srcNode, dst) {
 const POINT_CONTENT_FIELDS = ['text', 'note', 'props', ...ARTIFACT_SIDECARS, 'qbase', 'varbase', 'view', 'colW', 'colRole', 'colFmt', 'xattrs'];
 import { firstPointField, removalMessage } from '../../core/point-removal.mjs';
 
-function pointHasOwnContent(n, { ignoreStamps = false } = {}) {
-  return !!firstPointField(n, POINT_CONTENT_FIELDS, ignoreStamps ? TIMESTAMP_KEYS : null);
+function pointHasOwnContent(n, { ignoreStamps = false, fields = POINT_CONTENT_FIELDS } = {}) {
+  return !!firstPointField(n, fields, ignoreStamps ? TIMESTAMP_KEYS : null);
+}
+const POINT_ONLY_FIELDS = POINT_CONTENT_FIELDS.filter(k => k !== 'text' && !ARTIFACT_SIDECARS.includes(k));
+function backspaceRefusal(node, inspectEdit) {
+  const field = POINT_ONLY_FIELDS.find(k => pointHasOwnContent(node, { ignoreStamps: true, fields: [k] }));
+  return removalMessage(field || inspectEdit());
 }
 // Empty means no own content and no children: the shape of a fresh mkNode and of the point render mints.
 function isEmptyPoint(n, opts) {
@@ -208,7 +213,7 @@ function insertSiblingAfter(id) {
 // carry the children + sidecars, drop the emptied point, land the caret at the join.
 // Returns true when it merged (caller preventDefaults), false when there is no valid
 // target above (first point, or a base/code block that text must not merge into).
-function mergeUpInto(id) {
+function mergeUpInto(id, refuse) {
   const node = nodeById(id);
   const parent = parentOf(id);
   if (!node || !parent || node.type === 'code') return false;
@@ -217,6 +222,7 @@ function mergeUpInto(id) {
   if (idx > 0) target = lastVis(parent.children[idx - 1]);
   else if (parent.id !== root.id && parent.id !== zoomRoot.id) target = parent;
   if (!target || target.type === 'base' || target.type === 'code') return false;
+  if (refuse(node)) return true;
 
   const ed = document.querySelector(`.node-content[data-id="${id}"][data-editing]`);
   if (ed) { flushActiveTextEdit(); ed.blur(); }   // commit the active edit → node.text final + folded

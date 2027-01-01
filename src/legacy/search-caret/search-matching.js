@@ -100,6 +100,7 @@ function termMatchesNode(term, node, seqs, vars, links,
     // links param already plumbed for is:broken; a title/text match is not a link.
     if (term.value === 'orphan') {
       const lk = links || collectLinks();
+      if (term.includeHidden) return !lk.localTargets.has(node.id);
       return !((lk.backlinks[node.id] || []).length);
     }
     // #468: is:duplicate-title — this point's display title collides (case-insensitively) with

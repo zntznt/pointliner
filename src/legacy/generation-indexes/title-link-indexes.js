@@ -93,8 +93,8 @@ function filterTagCandidates(tags, prefix) {
 // doc-cache: collectLinks (see DOC_CACHES), built by makeDocCache; the hoisted wrapper keeps earlier callers and load-cores harvesting unchanged.
 function collectLinks(rootNode) { return _linksCache(rootNode); }
 const _linksCache = makeDocCache('collectLinks', (rootNode) => {
-  const outgoing = {};   // sourceId -> [{ target, label, mirror }]  (every occurrence)
-  const backlinks = {};  // targetId -> [sourceId]                   (each source once)
+  const outgoing = Object.create(null);   // sourceId -> [{ target, label, mirror }]  (every occurrence)
+  const backlinks = Object.create(null);  // targetId -> [sourceId]                   (each source once)
   const ids = new Set(); // every node id, to flag broken targets
   // Log entries carry a link back to the point that produced them, which would otherwise
   // make every logged result a backlink on that point and a node in the link graph. A machine-written
@@ -102,16 +102,18 @@ const _linksCache = makeDocCache('collectLinks', (rootNode) => {
   // graph in dated noise, so the log subtree is indexed for IDENTITY (ids, so links INTO it still
   // resolve and are not reported broken) but its own link tokens are not collected.
   const logHome = rollLogHome(rootNode);
+  const localTargets = new Set(); // removal also protects log references and qualified links to this document
   // #1584: the one link grammar, read whole and the cross-doc tokens skipped (those are the
   // workspace index's). A same-doc-only regex would find `[[#x]]` INSIDE the caption of
   // `[[d#n|[[#x]]`, a backlink to x that the renderer, which reads one cross-doc link, never draws.
   const re = linkTokenRe();
   function walk(n, inLog) {
     ids.add(n.id);
-    if (inLog) { for (const c of n.children) walk(c, true); return; }
     const seen = new Set();
     let m; re.lastIndex = 0;
     while ((m = re.exec(n.text)) !== null) {
+      if (!m[1] || m[1] === rootNode.docId) localTargets.add(m[2]);
+      if (inLog) continue;
       if (m[1]) continue;   // [[docId#…]]: a cross-doc link, not this document's
       // m[3] distinguishes the two empty-caption forms that both collapse to label '':
       //   [[#id]]   → m[3] === undefined → a PLAIN link (renders the target's title)
@@ -122,10 +124,10 @@ const _linksCache = makeDocCache('collectLinks', (rootNode) => {
       (outgoing[n.id] ||= []).push({ target, label, mirror });
       if (!seen.has(target)) { seen.add(target); (backlinks[target] ||= []).push(n.id); }
     }
-    for (const c of n.children) walk(c, false);
+    for (const c of n.children) walk(c, inLog);
   }
   if (rootNode?.children) for (const c of rootNode.children) walk(c, c === logHome);
   const broken = Object.keys(backlinks).filter(t => !ids.has(t));
-  const result = { outgoing, backlinks, broken };
+  const result = { outgoing, backlinks, broken, localTargets };
   return result;
 });

@@ -144,7 +144,7 @@ function attachContentEvents(content, node) {
     // rather than a special case for letters. Cheap: caretScrollDelta returns 0, and nothing moves,
     // whenever the caret is already on screen, which is nearly every keystroke.
     keepCaretInView(content);
-    node.text = editableText(content); markDirty();
+    syncBuffer();
     scheduleReconcile(); // row may have grown/shrunk a line — keep offsets honest
     if (checkInlineHighlight(content, node)) { hideBraceMenu(); tagPicker.hide(); emojiPicker.hide(); return; } // typed {2d6} / {=x} / {a|b} → grammar-styled text (promotes to a pill on exit)
     // Re-bind any .gr-src span the browser merged typed text into (UXP-28) —
@@ -172,7 +172,7 @@ function attachContentEvents(content, node) {
   // pickers can re-derive against the committed text.
   content.addEventListener('compositionend', () => {
     if (!content.dataset.editing) return;
-    node.text = editableText(content); markDirty();
+    syncBuffer();
     if (normalizeGrSrcSpans(content, node)) { hideBraceMenu(); tagPicker.hide(); emojiPicker.hide(); hideBracePreview(); return; }
     checkSlash(content, node.id);
     checkLinkTrigger(content, node.id);
@@ -188,8 +188,24 @@ function attachContentEvents(content, node) {
     if (CARET_KEEP_KEYS.has(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && content.dataset.editing) {
       requestAnimationFrame(() => keepCaretInView(content));
     }
-    onKeyDown(e, node.id, content);
+    onKeyDown(e, node.id, content, inspectEdit);
   });
+  function syncBuffer() {
+    node.text = editableText(content);
+    markDirty();
+  }
+
+  // Only at a removal boundary. A pending property becomes metadata on blur, too late to rescue it.
+  function inspectEdit() {
+    if (!termMatchesNode({ kind: 'is', value: 'orphan', includeHidden: true }, node)) return 'link';
+    const text = editableText(content);
+    if (!/\{\s*(prop|date)\s/i.test(text)) return null;
+    let pending = false;
+    highlightGrammarText(text, null, brace => {
+      if (/^\{\s*(prop|date)\s+[^:{}]+:\s*\S[\s\S]*\}$/i.test(brace)) pending = true;
+    });
+    return pending ? 'props' : null;
+  }
   content.addEventListener('paste', e => handlePaste(e, node, content));
   content.addEventListener('mouseup', updateSelToolbar);
   content.addEventListener('keyup', updateSelToolbar);
