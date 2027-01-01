@@ -18,14 +18,16 @@
     "behavior"
   ],
   "blockers": [],
-  "next": "Review and anchor before implementation.",
+  "next": "Require current-head independent reviews, CI and release preflight before authorization.",
   "items": [
     {
       "id": "A",
       "owner": "Browser characterization",
       "accept": "Reproduce loss of notes, costs, annotated blanks and local references on main with ordinary editing controls.",
       "requires": [],
-      "evidence": []
+      "evidence": [
+        "tests/browser.mjs: Three regressions reproduced on main; annotated costs, blanks and incoming IDs now survive Backspace."
+      ]
     },
     {
       "id": "B",
@@ -34,7 +36,9 @@
       "requires": [
         "A"
       ],
-      "evidence": []
+      "evidence": [
+        "src/core/point-removal.mjs: Persisted-field classification excludes transferable text and timestamps; strict incoming ID lookup includes hidden links."
+      ]
     },
     {
       "id": "C",
@@ -44,7 +48,9 @@
         "A",
         "B"
       ],
-      "evidence": []
+      "evidence": [
+        "src/legacy/input-interaction/keydown.js: Both paths refuse before blur; caret and history unchanged at 320, 390 and 1366 CSS pixels in Chromium."
+      ]
     },
     {
       "id": "D",
@@ -53,7 +59,9 @@
       "requires": [
         "C"
       ],
-      "evidence": []
+      "evidence": [
+        "index.html: 14 targeted browser checks passed including OPML, totals, history and safe joins; 2880 unit and tool tests passed, four removal mutants killed. Assembly and dependency checks passed."
+      ]
     }
   ]
 }
