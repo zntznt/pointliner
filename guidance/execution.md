@@ -1,5 +1,7 @@
 # Resume a planned change
 
+- [Release preflight · PR #2078](execution/ratchet-preflight.md), follow-up to #1833.
+
 - [Ratchet diagnostics · PR #2077](execution/ratchet-diagnostics.md), part of #1833.
 
 - [Dependency ratchet · PR #2075](execution/dependency-ratchet.md), part of #1833.

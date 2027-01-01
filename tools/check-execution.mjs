@@ -75,18 +75,105 @@ export function compareScope(base, current, pr) {
   }
 }
 
+// Only this reviewed workflow emits the two mutually exclusive mode steps.
+// Check the PR BASE blob, never the candidate's copy of its own workflow.
+const repository = 'zntznt/pointliner';
+const workflow = '.github/workflows/dependency-ratchet.yml';
+export const workflowBlob = 'd1322777fce71a99bdcbe0c859e2ed3addb9937d';
+const context = 'dependency-ratchet';
+
+function only(items, test, label) {
+  const matches = items.filter(test);
+  assert.equal(matches.length, 1, 'missing or ambiguous ' + label);
+  return matches[0];
+}
+
+function verifyRatchet(live, base, proof) {
+  assert(proof && proof.workflowBlob === workflowBlob, 'unverified base workflow; no trusted publication mode');
+  const { run: w, jobs, statuses } = proof;
+  const checks = live.statusCheckRollup;
+  assert(w.repository.full_name === repository && w.path === workflow && w.event === 'pull_request_target' &&
+    w.status === 'completed' && w.conclusion === 'success' && w.head_sha === live.headRefOid &&
+    Number.isSafeInteger(w.id) && w.id > 0 && Number.isSafeInteger(w.run_attempt) && w.run_attempt > 0,
+    'untrusted or unsuccessful ratchet run');
+  const [pr] = w.pull_requests;
+  assert(w.pull_requests.length === 1 && pr.number === live.number && pr.base.ref === 'main' &&
+    pr.base.sha === base && pr.head.sha === live.headRefOid, 'ambiguous or stale ratchet PR');
+  const url = 'https://github.com/' + repository + '/actions/runs/' + w.id;
+  assert.equal(jobs.length, 2, 'unexpected ratchet jobs');
+  function job(name, result) {
+    const j = only(jobs, x => x.name === name, name);
+    const c = only(checks, x => x.name === name, name + ' check');
+    assert(j.run_id === w.id && j.run_attempt === w.run_attempt && Number.isSafeInteger(j.id) && j.id > 0 &&
+      j.html_url === url + '/job/' + j.id && j.status === 'completed' && j.conclusion === result &&
+      c.__typename === 'CheckRun' && c.workflowName === 'Trusted dependency ratchet' &&
+      c.detailsUrl === j.html_url && c.status === 'COMPLETED' && c.conclusion === result.toUpperCase(),
+      'unverified ratchet job: ' + name);
+    return { j, c };
+  }
+  const { j: compare } = job('compare', 'success');
+  // PR associations can reflect later changes. Bind the immutable event pair too.
+  const suffix = ' PR ' + live.number + ' ' + base + ' ' + live.headRefOid + ' attempt ' + w.run_attempt;
+  const markers = compare.steps.filter(s => s.name.startsWith('Ratchet '));
+  assert.equal(markers.length, 2, 'missing or ambiguous mode markers');
+  function marker(mode) {
+    const step = only(markers, s => s.name === 'Ratchet ' + mode + suffix, mode + ' marker');
+    assert.equal(step.status, 'completed', 'unfinished mode marker');
+    return step.conclusion;
+  }
+  const shadow = marker('shadow');
+  const publishing = marker('publishing');
+  assert((shadow === 'success' && publishing === 'skipped') ||
+    (shadow === 'skipped' && publishing === 'success'), 'unknown publication mode');
+  const disabled = shadow === 'success';
+  const publisher = job('publish', disabled ? 'skipped' : 'success');
+  assert.notEqual(compare.id, publisher.j.id, 'duplicate job identity');
+  const reported = checks.filter(c => c.context === context);
+  const latest = statuses.find(s => s.context === context);
+  if (disabled) {
+    assert(!reported.length && !latest, 'unexpected status in shadow mode');
+    return publisher.c;
+  }
+  assert(reported.length === 1 && reported[0].__typename === 'StatusContext' && reported[0].state === 'SUCCESS' &&
+    latest?.state === 'success' && latest.creator?.login === 'github-actions[bot]' &&
+    latest.target_url === url + '/attempts/' + w.run_attempt, 'missing or stale publication');
+  return null;
+}
+
+export function readRatchet(live, base, execute = run) {
+  const blob = execute('git', 'rev-parse', base + ':' + workflow);
+  assert.equal(blob, workflowBlob, 'unverified base workflow; no trusted publication mode');
+  const api = path => JSON.parse(execute('gh', 'api', 'repos/' + repository + '/' + path));
+  const head = live.headRefOid;
+  const latest = () => api('actions/workflows/dependency-ratchet.yml/runs?event=pull_request_target&head_sha=' +
+    head + '&per_page=1').workflow_runs[0];
+  const w = latest();
+  assert(w && Number.isSafeInteger(w.id) && Number.isSafeInteger(w.run_attempt), 'missing ratchet run');
+  const { jobs } = api('actions/runs/' + w.id + '/attempts/' + w.run_attempt + '/jobs');
+  const lines = execute('gh', 'api', 'repos/' + repository + '/commits/' + head + '/statuses?per_page=100',
+    '--paginate', '--jq', '.[] | select(.context=="dependency-ratchet") | @json');
+  const statuses = lines ? lines.split('\n').map(line => JSON.parse(line)) : [];
+  const fresh = latest();
+  assert(fresh?.id === w.id && fresh.run_attempt === w.run_attempt && fresh.conclusion === 'success',
+    'ratchet run changed or unsuccessful');
+  return { run: w, jobs, statuses, workflowBlob: blob };
+}
+
 // A receipt is an attestation to examine, not proof of who performed a review.
-export function preflight(r, live, reviews, base) {
+export function preflight(r, live, reviews, base, proof) {
   assert.equal(pending(r).length, 0, 'unfinished: ' + pending(r).join(', '));
   assert(live.number === r.pr && live.state === 'OPEN' && live.baseRefName === 'main' &&
     live.headRefName === r.branch && live.mergeStateStatus === 'CLEAN' && !live.isDraft,
     'wrong PR, draft, or not clean');
   assert(sha(live.headRefOid) && sha(base), 'missing head or base');
   const checks = live.statusCheckRollup;
-  for (const name of ['drift-guards', 'node-tests', 'mutation', 'browser-smoke', 'mutation-browser']) {
+  for (const name of ['drift-guards', 'node-tests', 'mutation', 'browser-smoke', 'mutation-browser',
+    'ux-conformance', 'commit-hygiene', 'undefined-names']) {
     assert(checks.some(c => c.name === name), 'missing check: ' + name);
   }
+  const allowedSkip = verifyRatchet(live, base, proof);
   for (const c of checks) {
+    if (c === allowedSkip) continue;
     if (c.__typename === 'StatusContext' && c.context === 'dependency-ratchet') {
       assert.equal(c.state, 'SUCCESS', 'not green: dependency-ratchet');
       continue;
@@ -205,7 +292,7 @@ function main(args) {
   compareScope(original, committed, r.pr);
   assert.deepEqual(r, committed.find(x => x.id === id), 'record differs from the published head');
   checkEvidence(r, new Set(git('ls-tree', '-r', '--name-only', 'HEAD').split('\n')));
-  preflight(r, live, JSON.parse(readFileSync(file, 'utf8')), base);
+  preflight(r, live, JSON.parse(readFileSync(file, 'utf8')), base, readRatchet(live, base));
   console.log('Preflight passed for ' + live.headRefOid + '; not authorization to merge.');
 }
 
