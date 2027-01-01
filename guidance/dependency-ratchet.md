@@ -27,7 +27,10 @@ The JSON report is still emitted when the comparison works but review is due.
 No JSON means investigate the input or analyzer first. Local mode does not
 fetch reviews or grant exceptions. The comparison uses committed files only.
 For an individual binding, run `node tools/architecture-map.mjs NAME` on the
-corresponding trusted build. The summary limits long lists, not enforcement.
+corresponding trusted build. The summary groups findings by direction. All new writers appear first.
+Only non-writer details are limited (30 entries and three examples per
+growth entry). Use JSON for every finding in its original decision order.
+The CLI reads paginated reviews without requiring `gh api --slurp`.
 
 ## What to do when a change fails
 
@@ -96,8 +99,13 @@ collaborator other than the PR author must be on this head, with exactly:
 Pointliner ratchet: <full-base-sha> <full-head-sha>
 ```
 
-Use the actual IDs, not bracketed placeholders. Re-run the trusted workflow
-after review or dismissal. If the base or head changes, refresh the decision
+Use the actual IDs, not bracketed placeholders. “Decision matches the
+findings” means the record is valid, **not** approved. The local command
+cannot establish GitHub approval and still exits nonzero. A stale base or
+mismatched record needs correction before requesting review. After approval
+or dismissal, open **Actions → Trusted dependency ratchet**, select the run
+for the current proposal and re-run all jobs. A review alone does not trigger
+another comparison. If the base or head changes, refresh the decision
 and obtain fresh review. A PR comment, local receipt or author approval is
 insufficient. Without another eligible reviewer, change the implementation
 to avoid the violation or arrange independent review; there is no override.
