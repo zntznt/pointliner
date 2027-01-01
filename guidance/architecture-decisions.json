@@ -1,1 +1,1 @@
-[]
+[{"base": "f15f1dbf5b8121c1dec960a52395eed83a7dff19", "findings": [{"kind": "references", "source": "Engines", "owner": "Document model & caches", "before": 27, "after": 28, "details": [{"caller": "applyDocSeed", "target": "root", "before": 4, "after": 5}]}], "rationale": "Disposable approval control", "alternatives": "Keep existing call", "intent": "permanent"}]
