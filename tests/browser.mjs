@@ -3667,17 +3667,21 @@ const rangeHeader = '| Task | Cost | Side |\n| --- | --- | --- |\n';
 const rangeFull = rangeHeader + '| Roof | 1200 | A |\n| Paint | 300 | B |';
 const rangeEmpty = rangeHeader + '|  |  | A |\n|  |  | B |';
 
-async function dragKeyboardRange(pg, reverse = false) {
-  await pg.evaluate(text => {
+async function dragKeyboardRange(pg, reverse = false, secondTable = false) {
+  await pg.evaluate(([text, second]) => {
     const parent = mkNode('Parent'), table = mkNode(text);
     table.type = 'base'; parent.children = [table, mkNode('Neighbor')]; root.children = [parent];
+    if (second) {
+      const other = mkNode(text); other.type = 'base'; parent.children.push(other);
+    }
     buildIndex(root, null); markDirty(); zoomTo(parent.id);
     window.rangeWrites = [];
     navigator.clipboard.writeText = async text => { rangeWrites.push(text); };
-  }, rangeFull);
+  }, [rangeFull, secondTable]);
   await settle(pg);
-  const a = await pg.locator('.mt-cell[data-r="1"][data-c="0"]').boundingBox();
-  const b = await pg.locator('.mt-cell[data-r="2"][data-c="1"]').boundingBox();
+  const table = pg.locator('.md-table-host').first();
+  const a = await table.locator('.mt-cell[data-r="1"][data-c="0"]').boundingBox();
+  const b = await table.locator('.mt-cell[data-r="2"][data-c="1"]').boundingBox();
   const [start, end] = reverse ? [b, a] : [a, b];
   await pg.mouse.move(start.x + 5, start.y + 5); await pg.mouse.down();
   await pg.mouse.move(end.x + 5, end.y + 5, { steps: 5 }); await pg.mouse.up(); await settle(pg);
@@ -3749,6 +3753,33 @@ test('#1836 range cannot edit another OPML document with the same IDs', { skip: 
   await pg.keyboard.press('Delete');
   assert.deepEqual(await pg.evaluate(() => [root.children[0].children[0].text, undoStack.length]), before);
   assert.deepEqual(await pg.evaluate(() => rangeWrites), []);
+  assert.deepEqual(pageErrors, []);
+});
+
+test('#1836 dragging up to a column name stops at the first data row', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await dragKeyboardRange(pg);
+  const start = await pg.locator('.mt-cell[data-r="2"][data-c="1"]').boundingBox();
+  const end = await pg.locator('.mt-name-pill[data-c="0"]').boundingBox();
+  await pg.mouse.move(start.x + 5, start.y + 5); await pg.mouse.down();
+  await pg.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 5 }); await pg.mouse.up();
+  assert.equal(await pg.locator('.mt-selected').count(), 4);
+  await pg.keyboard.press('Control+c');
+  assert.deepEqual(await pg.evaluate(() => rangeWrites), ['Roof\t1200\nPaint\t300']);
+  await pg.keyboard.press('Delete');
+  await assertRangeDocument(pg, rangeEmpty, 1, 0);
+});
+
+test('#1836 resizing another table releases the previous range before Delete', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await dragKeyboardRange(pg, false, true);
+  const grip = await pg.locator('.md-table-host').nth(1).locator('.mt-col-resize').first().boundingBox();
+  await pg.mouse.move(grip.x + grip.width / 2, grip.y + 5); await pg.mouse.down();
+  await pg.mouse.move(grip.x + 25, grip.y + 5, { steps: 4 }); await pg.mouse.up(); await settle(pg);
+  assert.equal(await pg.evaluate(() => root.children[0].children[2].colW[0] > 0), true);
+  await pg.keyboard.press('Delete');
+  assert.deepEqual(await pg.evaluate(() => root.children[0].children.map(n => n.text)), [rangeFull, 'Neighbor', rangeFull]);
+  assert.equal(await pg.locator('.mt-selected').count(), 0);
   assert.deepEqual(pageErrors, []);
 });
 

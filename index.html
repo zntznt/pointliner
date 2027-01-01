@@ -17467,7 +17467,7 @@ function mtInitGlobal() {
     const cell = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.mt-cell');
     const host = cell?.closest('.md-table-host');
     if (!host || host.dataset.id !== mtDrag.node.id) return;
-    const r = +cell.dataset.r, c = +cell.dataset.c;
+    const r = Math.max(1, +cell.dataset.r), c = +cell.dataset.c;
     if (!mtDrag.started) {
       if (r === mtDrag.r0 && c === mtDrag.c0) return; // same cell: let it be edited
       mtDrag.started = true;
@@ -17492,8 +17492,8 @@ function mtInitGlobal() {
     mtDrag = null;
   });
   document.addEventListener('mousedown', e => {
-    if (mtSel && !e.target.closest('.md-table-host')) mtClearSelection();
-  });
+    if (mtSel && owners.get(e.target.closest('.md-table-host'))?.range !== mtSel) mtClearSelection();
+  }, true);
   document.addEventListener('focusin', e => {
     if (mtSel && e.target !== document.body && e.target.id !== 'vlist') mtClearSelection();
   });
