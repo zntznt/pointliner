@@ -203,7 +203,10 @@ function onKeyDown(e, id, content) {
       break;   // this menu owns the popup; unhandled keys fall through
     }
     if (isSizePickerOpen()) {
-      if (gridDelegates(e)) return true; // skip point editing, leave the app chord unclaimed
+      if (gridDelegates(e)) {
+        e.sizeGridFallback = e.key !== 'F6';
+        return true;
+      }
       if (e.key==='ArrowRight') { e.preventDefault(); sizePickerMove(0, 1); return true; }
       if (e.key==='ArrowLeft')  { e.preventDefault(); sizePickerMove(0,-1); return true; }
       if (e.key==='ArrowDown')  { e.preventDefault(); sizePickerMove(1, 0); return true; }

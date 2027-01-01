@@ -25,7 +25,8 @@ document.addEventListener('keydown', e => {
     if (!commandKey(e)) return;
     appAndWindowKeys();
   } finally {
-    if (popupAfterKey.has(e)) hideBpop();
+    if (e.sizeGridFallback) e.preventDefault(); // unmatched chords must not edit behind the grid
+    if (popupAfterKey.has(e) && bpopReturnFocus == null) hideBpop();
   }
 
   function appAndWindowKeys() {

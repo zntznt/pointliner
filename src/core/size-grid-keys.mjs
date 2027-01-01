@@ -1,8 +1,6 @@
 function gridDelegates(e) {
   if (e.key === 'F6') return !e.ctrlKey && !e.metaKey && !e.altKey;
-  if (!e.ctrlKey && !e.metaKey) return false;
-  return ['s', 'o', 'f', '/'].includes(e.key)
-    || (!e.shiftKey && !e.altKey && (e.key === 'k' || e.key === 'K'))
-    || (!!e.shiftKey && ['?', '.', '>', ',', '<'].includes(e.key));
+  if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Escape'].includes(e.key)) return false;
+  return !!(e.ctrlKey || e.metaKey || e.altKey);
 }
 export { gridDelegates };

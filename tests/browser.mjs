@@ -3908,16 +3908,20 @@ test('#1836 size grid delegates app shortcuts without accepting a table', { skip
   await settle(pg);
   const calls = await pg.evaluate(() => {
     if (!isSizePickerOpen()) return null;
-    const seen = [], old = [saveFile, openFile, launchBuilder, toggleGuide];
+    const seen = [], old = [saveFile, openFile, launchBuilder, toggleGuide, toggleCapture, cycleJournalMode, toggleVarPanel, openCaptureDialog, cycleDocTab, undo, redo];
     try {
-      [saveFile, openFile, launchBuilder, toggleGuide] = old.map((_, i) => () => seen.push(i));
-      for (const mod of ['ctrlKey', 'metaKey']) for (const key of ['s', 'o', 'k', '/']) {
-        document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, [mod]: true, bubbles: true, cancelable: true }));
+      [saveFile, openFile, launchBuilder, toggleGuide, toggleCapture, cycleJournalMode, toggleVarPanel, openCaptureDialog, cycleDocTab, undo, redo] = old.map((_, i) => () => seen.push(i));
+      const chords = ['s', 'o', 'k', '/', 'I', 'J', 'V', '!', '}', 'z', 'Z'];
+      for (const mod of ['ctrlKey', 'metaKey']) for (const key of chords) {
+        const e = new KeyboardEvent('keydown', { key, code: key === '!' ? 'Digit1' : '', shiftKey: 'IJV!}Z'.includes(key), [mod]: true, bubbles: true, cancelable: true });
+        document.activeElement.dispatchEvent(e);
       }
-      return [seen, isSizePickerOpen(), root.children.length];
-    } finally { [saveFile, openFile, launchBuilder, toggleGuide] = old; }
+      const paste = new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, bubbles: true, cancelable: true });
+      document.activeElement.dispatchEvent(paste);
+      return [seen, isSizePickerOpen(), root.children.length, paste.defaultPrevented];
+    } finally { [saveFile, openFile, launchBuilder, toggleGuide, toggleCapture, cycleJournalMode, toggleVarPanel, openCaptureDialog, cycleDocTab, undo, redo] = old; }
   });
-  assert.deepEqual(calls, [[0,1,2,3,0,1,2,3], true, 1]);
+  assert.deepEqual(calls, [Array.from({ length: 22 }, (_, i) => i % 11), true, 1, true]);
   assert.deepEqual(pageErrors, []);
 });
 
@@ -9783,6 +9787,22 @@ test('a point menu under a resting mouse changes no shortcut, and one you are in
   assert.equal(await pg.evaluate(() => root.inboxes?.[0] === root.children[0].id), true, 'and the inbox set from it is that point');
   await pg.close();
 });
+test('#1836 a right-clicked menu handed to the keyboard keeps focus', { skip: skip() }, async () => {
+  const pg = await fresh();
+  for (const key of ['Enter', 'Space', 'Shift+F10']) {
+    await behindWindow(pg, null, { focus: null });
+    const bullet = pg.locator('.bullet').first();
+    await bullet.click({ button: 'right' });
+    assert.equal(await pg.evaluate(() => bpop.classList.contains('on') && bpopReturnFocus == null), true);
+    if (key === 'Shift+F10') await pg.evaluate(() => document.activeElement.blur());
+    else await bullet.focus();
+    await pg.keyboard.press(key); await settle(pg);
+    assert.deepEqual(await pg.evaluate(() => [bpop.classList.contains('on'), bpop.contains(document.activeElement), bpop.dataset.id === root.children[0].id]), [true, true, true], key);
+    await pg.keyboard.press('Escape'); await settle(pg);
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
 test('a right-click opens the point menu at once, so no shortcut can beat it, and Escape closes only that', { skip: skip() }, async () => {
   const pg = await fresh();
   const rc = n => pg.locator('.bullet').nth(n).click({ button: 'right' });

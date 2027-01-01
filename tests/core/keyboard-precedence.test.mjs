@@ -64,7 +64,7 @@ test('a requested popup is dismissed by Escape, and by Enter or Space only on a 
 test('the size grid yields app commands but not typing or structural keys', () => {
   for (const mod of ['ctrlKey', 'metaKey']) {
     for (const key of ['s', 'o', 'k', '/', 'f']) assert.equal(gridDelegates({ key, [mod]: true }), true);
-    for (const key of ['?', '.', ',']) assert.equal(gridDelegates({ key, shiftKey: true, [mod]: true }), true);
+    for (const key of ['?', '.', ',', 'I', 'V', 'J', '}', '!', 'Z']) assert.equal(gridDelegates({ key, shiftKey: true, [mod]: true }), true);
     for (const key of ['Enter', 'Escape', 'ArrowDown', 'Tab', 'F6']) assert.equal(gridDelegates({ key, [mod]: true }), false);
   }
   assert.equal(gridDelegates({ key: 'F6' }), true);
