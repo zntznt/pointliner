@@ -289,7 +289,7 @@ export function loadCores() {
     'workspaceAffordance', 'workspaceFileName', 'firstLineTitle',
     'uniqueWorkspaceName', 'workspaceDocList', 'tabAdd', 'tabClose', 'tabCycle',
     'docIsBlank', 'starterReadySay', 'connectWriteDecision',       // #839: connect-collision guard cores
-    'isEmptyPoint', 'pointHasOwnContent',       // #1580: the one "is this point a placeholder" predicate
+    'firstPointField', 'removalMessage', 'isEmptyPoint', 'pointHasOwnContent',       // #1580: the one "is this point a placeholder" predicate
     'provisionalToDrop', 'zoomCleanupFromStored', 'zoomCleanupCopy',   // #1613: which zoom point goes on zoom out, the stored setting, and its words
     'reconcileAction', 'bootPrefersFile', 'tmpWriteName', 'recoveryTreeIssue', 'decodeBootCopy',   // sync-safety + WAVE-3 ingestion depth clamp
     'writeOutcome', 'sameSavedOpml', 'bootCopyDiverged', 'reopenKnownFileMod',            // a write that awaited across an edit or a swap; a kept boot copy the file lacks
