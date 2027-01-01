@@ -62,4 +62,81 @@ export function registerStandaloneSaveTests({ test, skip, fresh }) {
     const original = ['old.opml', true, true, true, null, false];
     assert.deepEqual(result, [original, original, ['copy.opml', false, false, false, 'copy.opml', false], true]);
   });
+
+  test('#2083 stale rename success and failure cannot affect a different activation', { skip: skip() }, async () => {
+    for (const rejectMove of [false, true]) {
+      for (const revisit of [false, true]) {
+        const pg = await fresh();
+        const result = await pg.evaluate(async ({ rejectMove, revisit }) => {
+          const writes = [], moves = [];
+          let release, started;
+          const entered = new Promise(resolve => { started = resolve; });
+          const gate = new Promise((resolve, reject) => {
+            release = () => rejectMove ? reject(new Error('A move failed')) : resolve();
+          });
+          const make = key => {
+            const doc = mkRoot();
+            doc.children = [mkNode(`Only ${key}`)];
+            const name = 'Notes.opml';
+            const handle = {
+              name, kind: 'file',
+              async move(next) { moves.push([key, next]); started(); await gate; },
+              async getFile() { return new File([disk], name); },
+              async queryPermission() { return 'granted'; },
+              async requestPermission() { return 'granted'; },
+              async createWritable() {
+                let bytes = '';
+                return {
+                  async write(data) { bytes += data; },
+                  async close() { disk = bytes; writes.push([key, bytes]); },
+                };
+              },
+            };
+            let disk = toOpml(doc);
+            fileVersions.recordText(handle, disk);
+            return { doc, handle };
+          };
+          const adopt = ({ doc, handle }) => adoptDoc(doc, { fileName: handle.name, fileHandle: handle });
+          const a = make('A');
+          adopt(a);
+          const b = make('B');
+          b.doc.docId = a.doc.docId;
+          const pending = commitFileName('Moved A');
+          await Promise.race([entered, pending.then(() => { throw new Error('move never started'); })]);
+          adopt(b);
+          if (revisit) adopt(a);
+          const active = revisit ? a : b;
+          pushUndo();
+          root.children[0].text += ' edited';
+          if (!revisit) markDirty();
+          render();
+          const state = () => ({
+            toast: document.getElementById('flash-hint')?.textContent, live: document.getElementById('a11y-live').textContent,
+            sameRoot: root === active.doc, sameHandle: fileBinding.handle === active.handle,
+            name: docLocation.name, title: document.title,
+            header: document.getElementById('file-name').textContent,
+            dirty: documentEdits.dirty, generation: documentEdits.generation,
+            history: JSON.stringify([undoStack, redoStack]), bytes: toOpml(root),
+          });
+          const before = state(), undoCount = undoStack.length;
+          release();
+          await pending;
+          const after = state(), earlyWrites = writes.slice();
+          if (!revisit) await saveFile();
+          return { before, after, undoCount, moves, earlyWrites, writes, dirty: documentEdits.dirty };
+        }, { rejectMove, revisit });
+        assert.deepEqual(result.moves, [['A', 'Moved A.opml']]);
+        assert.equal(result.before.sameRoot && result.before.sameHandle, true);
+        assert.equal(result.before.title, 'Notes · Pointliner');
+        assert.equal(result.before.header, 'Notes');
+        assert.equal(result.undoCount, 1);
+        assert.match(result.before.bytes, revisit ? /Only A edited/ : /Only B edited/);
+        assert.deepEqual(result.after, result.before);
+        assert.deepEqual(result.earlyWrites, []);
+        assert.deepEqual(result.writes, revisit ? [] : [['B', result.before.bytes]]);
+        assert.equal(result.dirty, false);
+        await pg.close();
+      }
+    }
+  });
 }
