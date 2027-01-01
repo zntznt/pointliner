@@ -136,6 +136,12 @@ export function registerDialogLifecycleTests({ test, skip, fresh, waitFn, seedOv
       await run(pg, js || d[0]);
       if (await pg.evaluate(() => ioBack.classList.contains('on'))) await pg.keyboard.press('Escape');
       (seen[name] ??= {})[how] = await state(pg);
+      if (name === 'File menu' && how === 'under a question') {
+        // The question owns the first Escape. Only a second press leaves File for the original caret.
+        assert.equal(seen[name][how], 'fm-search x1 [left: File menu]');
+        await pg.keyboard.press('Escape');
+        seen[name][how] = await state(pg);
+      }
     }
     // A form's fields answer Escape themselves, so the X is what shows whose cancel is live.
     for (const name of ['confirm', 'changed on disk', 'shared identity']) {
