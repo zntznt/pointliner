@@ -119,21 +119,51 @@ HTML and ledger blobs and path changes, never proposed code as a module.
 Only the separate publisher gets status-write permission. The normal PR
 suite runs the proposed tests but is not the authorization source.
 
-The installation PR cannot run its own default-branch workflow. By default
-the comparison runs in shadow mode: no commit status is published and
-preflight does not demand one. After shadow validation, an owner can authorize
-a separate publication test by setting the repository variable
-`POINTLINER_RATCHET_PUBLISH` to `true`. Publication means failed statuses
-also fail local release preflight. Only the ruleset can require the presence
-of that status on every PR; preflight already requires a clean merge state.
-Before
-requiring the status, confirm independent reviewer availability, exercise
-a clean PR, an intentional failing fixture, and approval, stale-review and
-reduction cases on disposable branches. Confirm the status on the exact
-head and inspect the linked trusted run. Only then, with owner approval,
-add the required check without weakening existing rules. A status name
-alone is not proof of provenance: other jobs with the same publisher identity
-may also post statuses. Verify the trusted run and permissions before relying
-on settings. Re-run before merge to refresh debt and reviews. A failed rollout
-is a release blocker for activation, not a reason to skip enforcement.
+### Release evidence
+
+The release checker pins the reviewed workflow blob from the **base**. A
+proposal cannot install its own proof. If the base lacks markers, or the
+pin and base disagree, stop for owner review. Do not substitute the head
+workflow. Review changes to the pin and workflow together. In particular,
+#2078 cannot certify its own installation using the previous workflow.
+
+Inspect the latest full attempt for this head. Its comparison must succeed
+and record the PR number, event base and head, and attempt in exactly one
+successful mode step. The opposite step must be skipped.
+
+- **Shadow:** only the matching publisher may be skipped. A missing status
+  or today's repository variable value is not proof of the mode at run time.
+- **Publishing:** the publisher must succeed. The current head's latest
+  `dependency-ratchet` status must be successful and link to this attempt.
+  A status alone never substitutes for the trusted comparison. Other jobs
+  can share the same publisher identity.
+
+After a review, dismissal or reversal, rerun **all** jobs and recheck live
+reviews immediately before merging. A green run is not a subscription to
+review changes. A moved base or head requires a new PR event for that pair,
+not a rerun of the old event. Confirm eligibility again if access changed.
+
+### Who can approve
+
+If the author is the only eligible collaborator, protected changes cannot
+ship under this policy. A second process under the author's account is not
+independent. Automated reviews are advisory. A future approval service would
+need independent control of deployment, rules and credentials, auditable
+decisions bound to repository, PR and both commits, and live invalidation
+after reversal, access removal or commit movement. Changing eligibility
+requires separate policy approval under the existing rules.
+
+### Rollout
+
+On disposable, never-merge PRs record the exact pair, attempt and outcome
+for a clean change, reduction, growth, valid approval, dismissal, and head
+and base movement. Verify failures as well as successes; close and remove
+the test branches. Do not activate if stale approvals can still survive.
+
+Obtain owner approval before setting `POINTLINER_RATCHET_PUBLISH` to
+`true`. Verify successful and failed statuses on their exact heads and
+observe ordinary PRs. Obtain separate approval before requiring the status.
+On mismatch stop, report the evidence, and request approval to restore the
+prior configuration. Never silently remove a required check.
+
 See [calibration](ratchet-calibration.md) for the measured adoption cost.
