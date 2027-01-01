@@ -17,7 +17,7 @@ let _sessionRng = null;
 function srand() { return _sessionRng ? _sessionRng() : Math.random(); }
 // (Re)seed the session RNG from the current doc. Called on every doc load and whenever the seed is
 // set, so a fresh session (of on-action re-rolls) starts from the doc's seed and is reproducible.
-function applyDocSeed() { void root; _sessionRng = (typeof root !== 'undefined' && root && root.seed != null) ? rngFromSeed(root.seed) : null; }
+function applyDocSeed() { _sessionRng = (typeof root !== 'undefined' && root && root.seed != null) ? rngFromSeed(root.seed) : null; }
 // Set or clear the document session seed and re-seed the RNG. A number activates reproducible draws;
 // null returns the doc to fresh Math.random randomness. Dirties for autosave/round-trip.
 function setDocSeed(seed) { root.seed = (seed == null) ? null : (Number(seed) >>> 0); applyDocSeed(); markDirty(); }

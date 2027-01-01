@@ -92,3 +92,4 @@ export function authorize({ base, head, author, reviews, findings, previous, pro
   }
   return notes;
 }
+// Fixture: verify governance review.
