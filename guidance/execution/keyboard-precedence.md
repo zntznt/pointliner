@@ -18,21 +18,26 @@
     "architecture"
   ],
   "blockers": [],
-  "next": "Review and pin scope before characterization.",
+  "next": "Require exact-head reviews, green CI and release preflight before merge authorization. Keep #1836 open pending final ownership review.",
   "items": [
     {
       "id": "A",
       "owner": "Browser characterization",
       "accept": "Document actual command ownership, baseline reproductions and already passing controls.",
       "requires": [],
-      "evidence": []
+      "evidence": [
+        "tests/browser.mjs: On a359d146 Chromium, six failures: claimed keys acted again, toolbar IME and behind-window Alt+F10 leaked, Schedule Escape closed two layers, pill dismissal rerolled or zoomed out, Link cancellation returned at 12. Toolbar Link submission was a passing control. IME and covered-target F10 were synthetic."
+      ]
     },
     {
       "id": "B",
       "owner": "Policy maintainer",
       "accept": "Define explicit tested precedence, preserving local editing, composition and observer behavior.",
       "requires": [],
-      "evidence": []
+      "evidence": [
+        "src/core/keyboard-precedence.mjs: Unit matrix passed for claimed, composing, modifier, focused, hover and requested popup cases. Capture dismisses an explicit popup before activation; bubble runs app/window, panel, document, clipboard and outline fallbacks only for unclaimed keys. Existing native history, range, strip and Escape rules remain local.",
+        "src/legacy/chrome-boot-builder-autosave/shortcuts-and-print.js: Five document registrations remain: popup capture and command bubble share one event; the behind-window guard precedes outline capture. Pointer modality and pending word repair observe without consuming. Toolbar is scoped to outline capture; point pickers yield only on decline."
+      ]
     },
     {
       "id": "C",
@@ -42,7 +47,9 @@
         "A",
         "B"
       ],
-      "evidence": []
+      "evidence": [
+        "tests/browser.mjs: Chromium verified calendar then Schedule dismissal, no roll, undo or zoom on pill dismissal, Link activation once, composition and the covered toolbar, plus a focused control preventing document commands."
+      ]
     },
     {
       "id": "D",
@@ -52,7 +59,9 @@
         "A",
         "B"
       ],
-      "evidence": []
+      "evidence": [
+        "src/legacy/command-menus-dialog-shell/dialog-return.js: Link cancellation restored 8 forward and 4 backward in Buy milk now. Independent offline checks of strip drafts, history and panel navigation matched baseline. Both F6 directions returned to point kb at 6 after rebuilding; pending Capture return did not override another click, removal or document replacement."
+      ]
     },
     {
       "id": "E",
@@ -62,7 +71,11 @@
         "C",
         "D"
       ],
-      "evidence": []
+      "evidence": [
+        "tests/browser.mjs: 37 paired offline Chromium replays including strip and table clipboard, history, panel and toolbar combinations completed without page errors. Only propagation of dismissed Escape changed, apart from generated dice IDs. No native macOS or WebKit result.",
+        "index.html: Single-file assembly and symbol checks passed, 2686 unit and policy tests, 140 core tests and 55 boundary and map tests passed (overlapping sets). Comparison: three fewer references, no new edges, writers or cycles. The new potential argument effect passes the same mtSel snapshot to the local outline handler for dismissal; no new mutation.",
+        "tests/mutants.json: Removing the claimed-key gate failed its browser guard. All 43 targeted Chromium tests passed on the assembled file; runtime registration capture confirmed the seven to five document listener change."
+      ]
     }
   ]
 }
