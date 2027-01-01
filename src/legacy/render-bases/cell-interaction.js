@@ -9,6 +9,7 @@
 // no branch anywhere. Interaction is net-new only where a view has no owning editor for its data
 // (base-views-vision.md §0.2).
 function mtWireCells(host, node) {
+  const recordEdit = before => recordTextEdit(node.id, before, node.text);
 
   // cell editing: show raw text on focus, render markdown on blur
   host.addEventListener('focusin', e => {
@@ -110,7 +111,7 @@ function mtWireCells(host, node) {
     if (raw !== enteredWith && isVarBase(node)) { repaintComputedDependents(node.id); scheduleVarBaseRender(host); }
     // #1387: the edit is fully settled (commit, promote, epilogue) — record it as ONE text entry.
     if (_mtCellEditStart && _mtCellEditStart.id === node.id) {
-      if (!untouched) recordTextEdit(node.id, _mtCellEditStart.text, node.text);   // tidying a loosely written table is no edit: it would end redo
+      if (!untouched) recordEdit(_mtCellEditStart.text);   // tidying a loosely written table is no edit: it would end redo
       _mtCellEditStart = null;
     }
     scheduleReconcile();
@@ -196,7 +197,7 @@ function mtWireCells(host, node) {
     // the header row (the name pills) is the column-control surface, not part of a
     // rectangular data selection — a header drag reorders the column instead.
     if (+cell.dataset.r === 0) return;
-    mtDrag = { nodeId:node.id, r0:+cell.dataset.r, c0:+cell.dataset.c, started:false };
+    mtDrag = { node, recordEdit, r0:+cell.dataset.r, c0:+cell.dataset.c, started:false };
   });
   host.addEventListener('mouseup', () => { mtPointerFocus = false; });
 

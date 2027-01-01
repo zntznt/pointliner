@@ -17087,6 +17087,7 @@ function buildTableWidget(node, readOnly) {
 // no branch anywhere. Interaction is net-new only where a view has no owning editor for its data
 // (base-views-vision.md §0.2).
 function mtWireCells(host, node) {
+  const recordEdit = before => recordTextEdit(node.id, before, node.text);
 
   // cell editing: show raw text on focus, render markdown on blur
   host.addEventListener('focusin', e => {
@@ -17188,7 +17189,7 @@ function mtWireCells(host, node) {
     if (raw !== enteredWith && isVarBase(node)) { repaintComputedDependents(node.id); scheduleVarBaseRender(host); }
     // #1387: the edit is fully settled (commit, promote, epilogue) — record it as ONE text entry.
     if (_mtCellEditStart && _mtCellEditStart.id === node.id) {
-      if (!untouched) recordTextEdit(node.id, _mtCellEditStart.text, node.text);   // tidying a loosely written table is no edit: it would end redo
+      if (!untouched) recordEdit(_mtCellEditStart.text);   // tidying a loosely written table is no edit: it would end redo
       _mtCellEditStart = null;
     }
     scheduleReconcile();
@@ -17274,7 +17275,7 @@ function mtWireCells(host, node) {
     // the header row (the name pills) is the column-control surface, not part of a
     // rectangular data selection — a header drag reorders the column instead.
     if (+cell.dataset.r === 0) return;
-    mtDrag = { nodeId:node.id, r0:+cell.dataset.r, c0:+cell.dataset.c, started:false };
+    mtDrag = { node, recordEdit, r0:+cell.dataset.r, c0:+cell.dataset.c, started:false };
   });
   host.addEventListener('mouseup', () => { mtPointerFocus = false; });
 
@@ -17441,9 +17442,18 @@ function mtWireCells(host, node) {
 }
 
 
-// global gesture + keyboard handlers for table cell selection (attached once)
+function rangeKeyAction(event, rangeActive, nativeOwner) {
+  if (!rangeActive || nativeOwner || !event || event.defaultPrevented || event.isComposing || event.keyCode === 229) return null;
+  const { key, ctrlKey, metaKey, altKey, shiftKey } = event;
+  if (altKey || shiftKey) return null;
+  if (key === 'Delete' || key === 'Backspace') return ctrlKey || metaKey ? null : 'clear';
+  if ((key === 'c' || key === 'C') && !!ctrlKey !== !!metaKey) return 'copy';
+  return null;
+}
 function mtInitGlobal() {
   if (mtGlobalInit) return; mtGlobalInit = true;
+  // A replaced widget must not keep its document alive or lend its range to a reused ID.
+  const owners = new WeakMap();
   document.addEventListener('mousemove', e => {
     if (mtColResize) {
       const host = mtHost(mtColResize.nodeId); if (!host) return;
@@ -17455,15 +17465,18 @@ function mtInitGlobal() {
     }
     if (!mtDrag) return;
     const cell = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.mt-cell');
-    if (!cell || cell.closest('.md-table-host')?.dataset.id !== mtDrag.nodeId) return;
-    const r = +cell.dataset.r, c = +cell.dataset.c;
+    const host = cell?.closest('.md-table-host');
+    if (!host || host.dataset.id !== mtDrag.node.id) return;
+    const r = Math.max(1, +cell.dataset.r), c = +cell.dataset.c;
     if (!mtDrag.started) {
       if (r === mtDrag.r0 && c === mtDrag.c0) return; // same cell: let it be edited
       mtDrag.started = true;
       if (document.activeElement?.classList?.contains('mt-cell')) document.activeElement.blur();
       window.getSelection()?.removeAllRanges();
     }
-    mtSel = { nodeId:mtDrag.nodeId, r0:mtDrag.r0, c0:mtDrag.c0, r1:r, c1:c };
+    const { node, recordEdit, r0, c0 } = mtDrag;
+    mtSel = { nodeId:node.id, r0, c0, r1:r, c1:c, handleKey, dismiss: mtClearSelection };
+    owners.set(host, { node, text:node.text, recordEdit, range:mtSel });
     mtApplySelection();
     e.preventDefault();
   });
@@ -17478,30 +17491,40 @@ function mtInitGlobal() {
     }
     mtDrag = null;
   });
-  // clear selection when clicking outside any table
   document.addEventListener('mousedown', e => {
-    if (mtSel && !e.target.closest('.md-table-host')) mtClearSelection();
+    if (mtSel && owners.get(e.target.closest('.md-table-host'))?.range !== mtSel) mtClearSelection();
+  }, true);
+  document.addEventListener('focusin', e => {
+    if (mtSel && e.target !== document.body && e.target.id !== 'vlist') mtClearSelection();
   });
-  // delete / copy on the active cell selection
-  document.addEventListener('keydown', e => {
-    if (!mtSel || keyIsForWindow(e)) return;
-    if (document.activeElement?.classList?.contains('mt-cell')) return; // editing a cell
-    if (e.key === 'Delete' || e.key === 'Backspace') {
-      e.preventDefault();
-      const node = nodeById(mtSel.nodeId); if (!node) return;
-      const m = mtModel(node), b = mtSelRect();
+
+  function handleKey(e, nativeOwner) {
+    const host = mtHost(mtSel.nodeId);
+    const owner = owners.get(host);
+    const current = owner?.range === mtSel && nodeById(mtSel.nodeId) === owner.node &&
+      owner.node.text === owner.text && !!host.querySelector('.mt-selected');
+    const action = rangeKeyAction(e, current, nativeOwner);
+    if (!current) mtClearSelection();
+    if (!action) return;
+    e.preventDefault();
+    const { node, text, recordEdit } = owner;
+    const m = mtModel(node), b = mtSelRect();
+    if (b.r0 < 1 || b.r1 >= m.rows.length || b.c0 < 0 || b.c1 >= m.aligns.length) {
+      mtClearSelection();
+      return;
+    }
+    if (action === 'clear') {
       for (let r=b.r0;r<=b.r1;r++) for (let c=b.c0;c<=b.c1;c++) m.rows[r][c] = '';
-      mtCommit(node,m); refreshTable(node); mtSel = null;
-    } else if ((e.ctrlKey||e.metaKey) && e.key === 'c') {
-      const node = nodeById(mtSel.nodeId); if (!node) return;
-      const m = mtModel(node), b = mtSelRect(), out = [];
-      for (let r=b.r0;r<=b.r1;r++) { const row=[]; for (let c=b.c0;c<=b.c1;c++) row.push(m.rows[r][c]||''); out.push(row.join('\t')); }
-      // #1585: this copy owns the key (no native copy racing it afterwards), and says what landed.
-      e.preventDefault();
+      mtClearSelection();
+      mtCommit(node, m);
+      refreshTable(node);
+      recordEdit(text);
+    } else if (action === 'copy') {
+      const out = m.rows.slice(b.r0, b.r1 + 1).map(row => row.slice(b.c0, b.c1 + 1).join('\t'));
       const cells = (b.r1 - b.r0 + 1) * (b.c1 - b.c0 + 1);
       copyTextToClipboard(out.join('\n'), `Copied ${cells === 1 ? '1 cell' : cells + ' cells'}`, clipboardFailMessage('cells'));
     }
-  });
+  }
 }
 
 // Total descendant count for a node's collapse-count badge. Memoized on _varsVer (#451
@@ -49990,10 +50013,7 @@ document.addEventListener('keydown', e => {
   const ctrl = e.ctrlKey || e.metaKey;
   if (e.key==='Escape' && fileMenu.classList.contains('on')) { e.preventDefault(); closeFileMenuToCaret(); return; }
   if (e.key==='Escape' && menuPointId()) { e.preventDefault(); hideBpop(); return; }   // a right-clicked menu: focus is still on the bullet
-  // #1465 C2: F6 is the door into the docked panels (footnotes / linked from / variables) and,
-  // one step past the last of them, the way back out — see ux-discipline §3. Not claimed when no
-  // docked panel is open (the browser's own F6 still works) and never while a modal holds focus,
-  // which would otherwise be a way to escape a dialog sideways.
+  // #1465 C2: F6 is the door into the docked panels, never a way out of a dialog.
   if (e.key==='F6' && !ctrl && !e.altKey && !keyIsForWindow(e) && !document.activeElement?.closest?.('[aria-modal="true"],[role="dialog"]')) {
     if (stepDockedPanels(e.shiftKey)) { e.preventDefault(); return; }
   }
@@ -50026,18 +50046,27 @@ document.addEventListener('keydown', e => {
     else if (ctrl && !e.shiftKey && (e.key==='d' || e.key==='D')) { e.preventDefault(); }   // not the browser's bookmark box
     return;
   }
+  const range = mtSel;
+  const atHome = isRowCursorHome(document.activeElement, document.body);
   if (e.key==='Escape') {
     const action = outlineEscape({
       prevented: e.defaultPrevented, targetId: e.target?.id,
       palette: rollPaletteOpen(),
-      cells: !!mtSel && !document.activeElement?.classList?.contains('mt-cell'),
+      cells: !!range && !document.activeElement?.classList?.contains('mt-cell'),
       selected: pointSelection.size > 0 && pointEdit.id == null
     });
     if (action === 'closePalette') { e.preventDefault(); closeRollPalette(); }
     else if (action === 'clearCells') { e.preventDefault(); mtClearSelection(); }
     else if (action === 'clear') clearSelection();
-    else if (action === 'tryZoom' && zoomRoot.id && pointEdit.id == null && isRowCursorHome(document.activeElement, document.body)) { e.preventDefault(); zoomOut(); }
+    else if (action === 'tryZoom' && zoomRoot.id && pointEdit.id == null && atHome) { e.preventDefault(); zoomOut(); }
     return;
+  }
+  if (e.key === 'Delete' || e.key === 'Backspace' || (ctrl && (e.key === 'c' || e.key === 'C'))) {
+    if (e.defaultPrevented) return;
+    if (range) {
+      range.handleKey(e, !atHome);
+      return;
+    }
   }
   if (ctrl && e.shiftKey && e.key==='V') { e.preventDefault(); toggleVarPanel(); return; }
   if (ctrl && e.shiftKey && (e.key==='I' || e.key==='i')) { e.preventDefault(); toggleCapture(); return; }   // I = Inbox: toggle the capture strip (default slot)
@@ -50161,14 +50190,7 @@ document.addEventListener('keydown', e => {
     const id = el?.dataset?.id ?? pointSelection.cursor ?? pointSelection.anchor ?? (flatRows.length ? flatRows[flatRows.length - 1].node.id : null);
     if (id) pasteFromNodeClipboard(id);
   }
-  // DOES THE OUTLINE OWN THE KEYBOARD RIGHT NOW? Any focused non-input outside the outline must not
-  // reach the arrow and Delete/Backspace branches (#1512). What matters is not what the focused
-  // element IS but WHOSE surface it belongs to.
-  //
-  // Containment, not identity. `<body>` is the row-cursor state, so it must stay true -- but a bare
-  // `activeElement === document.body` gate (the Enter branch's rule) would BREAK bulk delete:
-  // Shift+ArrowDown moves focus onto the selection action bar, so at the moment Backspace
-  // is pressed in the legitimate flow the active element is BUTTON.nsb-btn, not <body>.
+  // Body and the selection bar both own outline actions; other surfaces do not.
   const outlineOwnsKeys = () => {
     // A MODAL LAYER owns its own keys while it is up, wherever focus happens to sit: the bullet popup
     // can be open with focus still on <body>, which the containment test below cannot tell apart from
@@ -50207,6 +50229,7 @@ document.addEventListener('keydown', e => {
     // one of the many things that is not ours. (#1512)
     if (!outlineOwnsKeys()) return;
     if (!flatRows.length) return;
+    if (range) range.dismiss();
     const dir = e.key === 'ArrowDown' ? 1 : -1;
     // Ask flatIndex (#1522), not the variable. `??` cannot see a stale id, and the defence belongs
     // here as well as in adoptDoc: any future path that leaves a cursor behind gets a working arrow

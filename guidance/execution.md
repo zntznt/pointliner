@@ -1,5 +1,7 @@
 # Resume a planned change
 
+- [Keyboard ownership · PR #2079](execution/keyboard-ownership.md), part of #1836.
+
 - [Release preflight · PR #2078](execution/ratchet-preflight.md), follow-up to #1833.
 
 - [Ratchet diagnostics · PR #2077](execution/ratchet-diagnostics.md), part of #1833.

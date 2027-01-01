@@ -31260,7 +31260,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1136357;
+  const MAX_COMMENT_BYTES = 1135274;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
@@ -32686,7 +32686,8 @@ test('#817 wiring: keyboard paste targets the row cursor before the last-row fal
 test('#816 wiring: zoom focuses the title; stranded-focus Esc zooms out', () => {
   assert.match(_fix4, /function zoomInto[\s\S]{0,800}focusNode\(vp\.children\[0\]\.id\)/, 'zoomInto must focus the first child (Esc there zooms out)');
   assert.match(_fix4, /function zoomInto[\s\S]{0,900}querySelector\('\.zoom-title'\)\?\.focus\(\)/, 'childless fallback: the title');
-  assert.match(_fix4, /zoomRoot\.id && pointEdit\.id == null && isRowCursorHome\(document\.activeElement, document\.body\)\) \{ e\.preventDefault\(\); zoomOut\(\); \}/, 'global Esc fallback missing');
+  assert.match(_fix4, /const atHome = isRowCursorHome\(document\.activeElement, document\.body\)/);
+  assert.match(_fix4, /zoomRoot\.id && pointEdit\.id == null && atHome\) \{ e\.preventDefault\(\); zoomOut\(\); \}/, 'global Esc fallback missing');
 });
 
 // ─── test-user review fix batch 5 (#812/#821/#822/#825) ───────────────────────
@@ -39406,6 +39407,14 @@ test('#1387 every base op that reshapes or destroys data records undo', () => {
   }
 });
 
+test('#1836 the document routes range keys once, through the active widget', () => {
+  const gestures = fnBody(_src, 'mtInitGlobal');
+  assert.doesNotMatch(gestures, /addEventListener\(['"]keydown/);
+  assert.equal(gestures.match(/rangeKeyAction\(e, current, nativeOwner\)/g)?.length, 1);
+  const shortcuts = between(_src, 'const range = mtSel;', 'const kbdTargetId =');
+  assert.match(shortcuts, /range\.handleKey\(e, !atHome\);\s+return;/);
+});
+
 test('#1387 a cell edit is one undo step, taken across the focus session', () => {
   const wire = between(_src, 'function mtWireCells', 'column menu toggle; row menu toggle');
   // captured at focusin, because the per-keystroke input handler has already overwritten node.text
@@ -39413,7 +39422,8 @@ test('#1387 a cell edit is one undo step, taken across the focus session', () =>
   assert.ok(/_mtCellEditStart = \{ id: node\.id, text: node\.text \};/.test(wire),
     'the base text is captured as the edit BEGINS');
   const iIn = wire.indexOf('_mtCellEditStart = { id:');
-  const iOut = wire.indexOf('recordTextEdit(node.id, _mtCellEditStart.text, node.text)');
+  assert.ok(wire.includes('const recordEdit = before => recordTextEdit(node.id, before, node.text)'));
+  const iOut = wire.indexOf('recordEdit(_mtCellEditStart.text)');
   assert.ok(iIn > -1 && iOut > iIn, 'captured on focusin, recorded on focusout, in that order');
   assert.ok(/if \(_mtCellEditStart && _mtCellEditStart\.id === node\.id\) \{/.test(wire),
     'and only for the base it was captured on');
@@ -39446,9 +39456,11 @@ test('#1387 census: no writer to a base model escapes undo by omission', () => {
     'mtSpliceCell',      // the inline splice used by the cell slash/artifact inserts — in-session
     'cellSlashApply',    // sets the cell text then commits, still focused — in-session
     'mtWireCells',       // the handlers THEMSELVES, which is where the session record lives
-    'mtInitGlobal',      // one-time wiring, no user mutation
   ]);
-  const missing = callers.filter(f => !EXEMPT.has(f.name) && !/\bpushUndo\(\)/.test(f.body)).map(f => f.name);
+  const missing = callers.filter(f => {
+    if (f.name === 'mtInitGlobal') return !/mtCommit\(node, m\);\s+refreshTable\(node\);\s+recordEdit\(text\);/.test(f.body);
+    return !EXEMPT.has(f.name) && !/\bpushUndo\(\)/.test(f.body);
+  }).map(f => f.name);
   assert.deepEqual(missing, [], 'every base writer records undo or is a named in-session exemption');
   // and the exemptions must still exist, so a rename cannot quietly empty the list
   for (const name of nonEmpty([...EXEMPT], 'the exemptions')) {
