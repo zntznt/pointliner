@@ -3691,8 +3691,8 @@ async function assertRangeDocument(pg, text, undo, redo) {
   assert.deepEqual(pageErrors, []);
 }
 
-for (const key of ['Backspace', 'Delete']) {
-  test(`#1836 Search owns copy, ${key} and history after a range drag`, { skip: skip() }, async () => {
+test('#1836 Search owns copy, deletion and history after a range drag', { skip: skip() }, async () => {
+  for (const key of ['Backspace', 'Delete']) {
     const pg = await fresh();
     await dragKeyboardRange(pg);
     await pg.keyboard.press('Control+f');
@@ -3713,9 +3713,11 @@ for (const key of ['Backspace', 'Delete']) {
         ['search-box', query], command);
       await assertRangeDocument(pg, rangeFull, 0, 0);
     }
-  });
+  }
+});
 
-  test(`#1836 dragged range copies one TSV and ${key} makes one reversible edit`, { skip: skip() }, async () => {
+test('#1836 dragged range copies one TSV and deletion makes one reversible edit', { skip: skip() }, async () => {
+  for (const key of ['Backspace', 'Delete']) {
     const pg = await fresh();
     await dragKeyboardRange(pg, key === 'Delete');
     await pg.evaluate(() => { mtInitGlobal(); mtInitGlobal(); });
@@ -3728,8 +3730,27 @@ for (const key of ['Backspace', 'Delete']) {
     await assertRangeDocument(pg, rangeFull, 0, 1);
     await pg.keyboard.press('Control+y'); await settle(pg);
     await assertRangeDocument(pg, rangeEmpty, 1, 0);
+  }
+});
+
+test('#1836 range cannot edit another OPML document with the same IDs', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await dragKeyboardRange(pg);
+  const before = await pg.evaluate(() => {
+    const replacement = fromOpml(toOpml(root));
+    replacement.children[0].children[0].text = replacement.children[0].children[0].text.replace('Roof', 'Door');
+    adoptDoc(replacement);
+    render();
+    return [root.children[0].children[0].text, undoStack.length];
   });
-}
+  await settle(pg);
+  assert.equal(before[0], rangeFull.replace('Roof', 'Door'));
+  await pg.keyboard.press('Control+c');
+  await pg.keyboard.press('Delete');
+  assert.deepEqual(await pg.evaluate(() => [root.children[0].children[0].text, undoStack.length]), before);
+  assert.deepEqual(await pg.evaluate(() => rangeWrites), []);
+  assert.deepEqual(pageErrors, []);
+});
 
 test('#1836 modified range keys leave the selection intact', { skip: skip() }, async () => {
   const pg = await fresh();
